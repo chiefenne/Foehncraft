@@ -70,7 +70,7 @@ pub struct RadiationSection {
     /// Energy bundles of a radiation call (about; every emitter gets its
     /// share of the power, at least one).
     pub bundles: u64,
-    /// Energy solves (outer iterations, or steps of a transient run)
+    /// Energy solves (outer iterations; a transient step has several)
     /// between two radiation calls; the first solve makes one.
     pub interval: u32,
     /// Calls in the running mean of the net powers (at least; the window
@@ -78,6 +78,17 @@ pub struct RadiationSection {
     pub average: u32,
     /// Batches of the statistical error of a call (≥ 2).
     pub batches: u32,
+    /// A steady run stops when, besides the residuals, the running mean of
+    /// the net wall powers changed in the last call by less than this
+    /// fraction of the largest one (and the window of `average` calls is
+    /// full).
+    pub tolerance: f64,
+    /// A steady run stops only when the radiation balance of the running
+    /// mean closes to this fraction of the largest wall group (absorbed
+    /// minus emitted over walls and gas, plus what escapes); while it does
+    /// not, the temperatures still move and the window stays at `average`
+    /// calls.
+    pub balance: f64,
     /// Emissivity of the walls (boundaries of the mesh of `type = "wall"`
     /// or `"slip-wall"`) that bound a radiating gas, by boundary.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -92,6 +103,8 @@ impl Default for RadiationSection {
             interval: 10,
             average: 10,
             batches: 8,
+            tolerance: 1e-3,
+            balance: 1e-2,
             emissivity: BTreeMap::new(),
         }
     }
@@ -175,6 +188,16 @@ pub struct Coupling {
     groups: Vec<String>,
     solves: u64,
     calls: u64,
+    /// The relative change of the running mean of the wall groups in the
+    /// last call.
+    change: f64,
+    /// The relative imbalance of the running mean in the last call.
+    imbalance: f64,
+    /// The call from which the window of the running mean grows (the last
+    /// call whose mean did not balance).
+    since: u64,
+    /// Running mean of the escaped power (W).
+    mean_escaped: f64,
     /// Running means of the net powers (W): per cell and per boundary face
     /// of the radiation mesh.
     mean_cell: Vec<f64>,
@@ -235,11 +258,17 @@ impl Coupling {
                     .into(),
             ));
         }
-        if sec.bundles == 0 || sec.interval == 0 || sec.average == 0 || sec.batches < 2 {
+        if sec.bundles == 0
+            || sec.interval == 0
+            || sec.average == 0
+            || sec.batches < 2
+            || !(sec.tolerance > 0.0 && sec.tolerance < 1.0)
+            || !(sec.balance > 0.0 && sec.balance < 1.0)
+        {
             return Err(err(format!(
-                "[radiation] needs bundles ≥ 1, interval ≥ 1, average ≥ 1 and batches ≥ 2 \
-                 (given {}, {}, {}, {})",
-                sec.bundles, sec.interval, sec.average, sec.batches
+                "[radiation] needs bundles ≥ 1, interval ≥ 1, average ≥ 1, batches ≥ 2 and \
+                 0 < tolerance, balance < 1 (given {}, {}, {}, {}, {}, {})",
+                sec.bundles, sec.interval, sec.average, sec.batches, sec.tolerance, sec.balance
             )));
         }
         for (b, &e) in &sec.emissivity {
@@ -532,10 +561,25 @@ impl Coupling {
             groups,
             solves: 0,
             calls: 0,
+            change: f64::INFINITY,
+            imbalance: f64::INFINITY,
+            since: 0,
+            mean_escaped: 0.0,
             mean_cell: vec![0.0; n_cells],
             mean_face: vec![0.0; nb],
             summary: RadiationSummary::default(),
         }))
+    }
+
+    /// Whether a steady run may stop: the window of the running mean is
+    /// full and the last call changed the mean net power of the wall groups
+    /// by less than `tolerance` of the largest. Between calls the energy
+    /// converges to the sources of the last call, so the residuals alone do
+    /// not tell whether the radiation has settled.
+    pub fn settled(&self) -> bool {
+        self.calls >= self.since + u64::from(self.section.average).max(2)
+            && self.change < self.section.tolerance
+            && self.imbalance < self.section.balance
     }
 
     /// The summary of the last call.
@@ -620,21 +664,44 @@ impl Coupling {
         // the run to half of its calls, so the noise falls as the run
         // settles while the early calls (far from the final temperatures)
         // drop out
-        let window = u64::from(self.section.average).max(self.calls / 2);
+        let window = u64::from(self.section.average).max((self.calls - self.since) / 2);
         let wgt = 1.0 / (self.calls.min(window) as f64);
         let sfirst = self.mesh.n_interior_faces();
+        // only the absorbed powers are averaged: the emission is known
+        // exactly from the temperatures of each solve, so the mean does not
+        // lag behind the temperatures while they still move
         for (c, m) in self.mean_cell.iter_mut().enumerate() {
-            let p = sol.source[c] * self.geo.cell_volume[c];
+            let p = sol.absorbed[c] as f64 * sol.quantum;
             *m += wgt * (p - *m);
         }
         let area = |f: usize| -> f64 {
             let a = self.geo.face_area[sfirst + f];
             (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
         };
+        self.mean_escaped += wgt * (sol.ledger.escaped as f64 * sol.quantum - self.mean_escaped);
         for (f, m) in self.mean_face.iter_mut().enumerate() {
-            let p = sol.wall_net[f] * area(f);
+            let p = sol.wall_absorbed[f] as f64 * sol.quantum;
             *m += wgt * (p - *m);
         }
+        let t4 = |x: f64| x * x * x * x;
+        // the net powers of the mean: absorbed minus the exact emission
+        let net_cell: Vec<f64> = (0..self.cell.len())
+            .map(|c| {
+                self.mean_cell[c]
+                    - 4.0 * self.kappa[c] * SIGMA * t4(t_sub[c]) * self.geo.cell_volume[c]
+            })
+            .collect();
+        let net_face: Vec<f64> = self
+            .faces
+            .iter()
+            .enumerate()
+            .map(|(f, fc)| match fc.role {
+                Role::Interface { .. } | Role::Wall { .. } => {
+                    self.mean_face[f] - fc.eps * SIGMA * t4(tf[f]) * area(f)
+                }
+                Role::Mirror | Role::Open => 0.0,
+            })
+            .collect();
         // the rows S = Q − G (T − T*) as (cell, Q + G T*, G) and Q
         let t3 = |x: f64| x * x * x;
         let mut rows: Vec<(u32, f64, f64)> = Vec::new();
@@ -642,14 +709,14 @@ impl Coupling {
         for (c, &full) in self.cell.iter().enumerate() {
             let tc = t_sub[c];
             let g = 16.0 * self.kappa[c] * SIGMA * t3(tc) * self.geo.cell_volume[c];
-            let q = self.mean_cell[c];
+            let q = net_cell[c];
             if q != 0.0 || g != 0.0 {
                 rows.push((full, q + g * tc, g));
                 qs.push(q);
             }
         }
         for (f, fc) in self.faces.iter().enumerate() {
-            let q = self.mean_face[f];
+            let q = net_face[f];
             let (cell, g, tc) = match fc.role {
                 Role::Interface { gas, other, face } => {
                     let (x, w) = face_t(gas as usize, other as usize, face as usize);
@@ -677,12 +744,33 @@ impl Coupling {
             }
             let g = fc.group as usize;
             let a = area(f);
-            net[g] += self.mean_face[f];
+            net[g] += net_face[f];
             ar[g] += a;
             tm[g] += tf[f] * a;
             err2[g] += (sol.wall_net_error[f] * a).powi(2);
         }
         let largest = net.iter().fold(0.0f64, |m, &x| m.max(x.abs()));
+        let old: Vec<f64> = self.summary.walls.iter().map(|w| w.net).collect();
+        let new: Vec<f64> = (0..ng).filter(|&g| ar[g] > 0.0).map(|g| net[g]).collect();
+        self.change = if old.len() == new.len() && largest > 0.0 {
+            old.iter()
+                .zip(&new)
+                .fold(0.0f64, |m, (a, b)| m.max((a - b).abs()))
+                / largest
+        } else if largest > 0.0 {
+            f64::INFINITY
+        } else {
+            0.0
+        };
+        let gas: f64 = net_cell.iter().sum();
+        self.imbalance = if largest > 0.0 {
+            (net.iter().sum::<f64>() + gas + self.mean_escaped).abs() / largest
+        } else {
+            0.0
+        };
+        if self.imbalance >= self.section.balance {
+            self.since = self.calls;
+        }
         let rel = if largest > 0.0 {
             err2.iter().fold(0.0f64, |m, &x| m.max(x.sqrt())) / largest
         } else {
@@ -702,7 +790,7 @@ impl Coupling {
                     temperature: tm[g] / ar[g],
                 })
                 .collect(),
-            gas: self.mean_cell.iter().sum(),
+            gas,
             escaped: sol.ledger.escaped as f64 * sol.quantum,
             relative_error: rel,
             ledger_closed: closed,

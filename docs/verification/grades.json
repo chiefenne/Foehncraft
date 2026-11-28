@@ -921,7 +921,24 @@
     "the solids carry T across plain pairs, without the trend of the fluids (exact only for a small trend against the temperature differences of the module)",
     "no fixed-temperature or convection walls in a heat-flux part (THM010): that needs the wall-temperature mode (D109 (2)), not built for the energy equation",
     "laminar cases only, no turbulent or 3D-flow reference case (a finned or ribbed module against a correlation)",
-    "no radiation across gaps yet (R1b)"
+    "radiation across gaps: feature cht.radiation (R1b)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "cht.radiation",
+   "title": "Thermal radiation across gas gaps and enclosures of a conjugate case: Monte Carlo bundles coupled to the energy equation, periodic wrap (R1b)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "conjugate cases only (RAD001 without a solid region)",
+    "grey gas and grey diffuse walls: no scattering, no band models (RA2 and later)",
+    "one rank, CPU threads: the GPU transport is not wired into the coupling",
+    "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)",
+    "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))",
+    "transient runs run the same coupling but have no reference case"
    ],
    "range": {}
   },

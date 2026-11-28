@@ -1,11 +1,12 @@
 # Thermal radiation
 
-Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field. The `[radiation]` keys of the case file and the coupling to the energy equation come with R1b.
+Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field; with R1b (recipe 380) `[radiation]` couples it to the energy equation of a conjugate case.
 
 | # | Recipe |
 |---|---|
 | 259 | [Compute the radiation of a prescribed temperature field, and check it](#radiation-call) |
 | 281 | [Follow chosen bundles of a radiation call](#radiation-paths) |
+| 380 | [Couple radiation across gas gaps to a conjugate case (concentric pipes, enclosures, transparent or participating gas)](#radiation-gaps) |
 
 ---
 
@@ -147,3 +148,94 @@ python3 -m tools.plot.radiation_paths output/figures output/furnace
 ```
 
 [↑ back to top](#thermal-radiation)
+
+<a id="radiation-gaps"></a>
+## 380. Couple radiation across gas gaps to a conjugate case (concentric pipes, enclosures, transparent or participating gas)
+
+**When.** Gas gaps or enclosures between solids where radiation carries a
+noticeable part of the heat. Examples are an air gap between concentric
+pipes, an insulated double wall, a cavity in a component, or an
+enclosure around a hot part. Any number of fluids and solids may be in the
+case. Radiation runs in the gas regions you name and stays off in the
+others (a liquid, an opaque fluid).
+
+**The keys.**
+
+```toml
+[radiation]
+regions = ["gap", "cavity"]        # fluid regions whose gas radiates ("fluid": every fluid cell)
+bundles = 100000                   # energy bundles per call
+interval = 10                      # energy solves (outer iterations) between calls
+average = 10                       # calls in the running mean, at least (it grows to half the calls)
+tolerance = 1e-3                   # steady stop: the mean wall powers changed less than this in a call
+balance = 1e-2                     # steady stop: the radiation balance of the mean closes to this
+emissivity = { outer_wall = 0.9 }  # walls of the mesh that bound a radiating gas
+
+[materials.tube-steel]
+emissivity = 0.8                   # every solid (or fluid) a radiating gas sees
+
+[materials.flue-gas]
+absorption_coefficient = 20.0      # 1/m, grey gas; 0 or missing: transparent
+```
+
+**What happens.** The cells of the regions form the radiation mesh. A
+face to a cell that does not radiate is a grey diffuse wall at the face
+temperature. That temperature comes from the two cells' temperatures,
+weighted by their conductances k/δ, and the wall takes the material's
+`emissivity`. A wall of the mesh keeps its kind: `wall` and `slip-wall`
+are grey at the boundary temperature with `emissivity.<boundary>`;
+`symmetry` and `wedge` are mirrors (an axisymmetric wedge is the full
+ring); inlets and outlets are open to surroundings at 0 K. Periodic pairs
+of the gas are kept, and bundles wrap through them, so one periodic module
+radiates like the infinitely long device.
+
+The running mean holds what the gas cells and the surfaces absorb; their
+emission is computed exactly from the temperatures of each solve, so the
+mean does not lag behind the temperatures while they still move. The net
+powers enter the energy rows as linearised sources:
+
+- in the gas, the emission is implicit (16κσT³V on the diagonal);
+- a solid surface hands what it absorbs to the solid cell behind it;
+- a wall of the mesh hands it to the gas cell, unless the wall has a fixed
+  temperature, which takes it out of the domain.
+
+A steady run stops when the residuals are below `[solver] tolerance` and,
+in addition, the window of `average` calls is full and the last call
+changed the mean net power of every wall group by less than
+`[radiation] tolerance` of the largest, and the radiation balance of the
+mean (absorbed minus emitted over the walls and the gas, plus what
+escapes) closes to `[radiation] balance` of the largest wall group. While
+it does not, the window stays at `average` calls. The residuals alone
+cannot tell: between calls the energy converges to the sources of the
+last call.
+
+**What to check.** `result.json` → `solves[-1].radiation`. `walls` gives
+the net power each wall group absorbs (W, positive in) with its area and
+mean temperature; the groups are `interface-<region>` (or
+`interface-<gas>-<solid>` for a fluid region of its own) and the boundary
+names. `gas` is the net power the gas absorbs, and in a steady state it
+is balanced by conduction and convection. `relative_error` is the
+statistical error of the largest group from the batches of the last call;
+raise `bundles` when it is above about 1 %. `ledger_closed` says whether
+the Monte Carlo account closed in every call. The thermal account of the
+ledger has the term `thermal radiation`, which is zero in a closed
+enclosure up to round-off.
+
+**Cost.** A call costs about `bundles` times the cells a bundle crosses.
+`interval` spreads that over the iterations: 10 to 20 for a steady run.
+In a transient run, count the outer iterations of a step: an `interval`
+equal to them gives one call per step.
+
+**Limits.** Conjugate cases only (RAD001 without a solid region). Grey
+gas and grey diffuse walls: no scattering, no band models (RA2 and later
+in the [advanced path](../assessments/radiation-advanced-models-path.md)).
+One rank, CPU threads (the GPU transport is not wired into the coupling
+yet). The face temperature of a wall leaves out the radiative flux in its
+own interpolation; the error is q δ/(k₁ + k₂), a few millikelvin on metal
+walls.
+
+**The cases** (gallery 380):
+
+```
+target/release/foehn flow examples/cases/flow/cht_concentric_pipes_radiation_periodic.toml --out output/radiation
+```

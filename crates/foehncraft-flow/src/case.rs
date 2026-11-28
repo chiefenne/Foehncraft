@@ -3593,7 +3593,9 @@ pub fn run_steered(
             let mut done = gas_done
                 && steady_spray
                     .as_mut()
-                    .is_none_or(|s| s.settled(it, gas_done));
+                    .is_none_or(|s| s.settled(it, gas_done))
+                // thermal radiation (R1b): right after a radiation call
+                && crate::cht::radiation_settled(&fl);
             // the coupling residual of the circuit behind the walls (SF7c)
             if let Some(w) = walls.as_mut() {
                 let settled = w.settled(&mut fl, it, done)?;

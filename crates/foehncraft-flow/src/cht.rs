@@ -920,6 +920,15 @@ pub fn attach(fl: &mut crate::simplec::Flow, view: Arc<FluidView>) -> Result<()>
     Ok(())
 }
 
+/// Whether the radiation of a conjugate case lets a steady run stop (R1b,
+/// [`crate::radiation::Coupling::settled`]); true without radiation.
+pub fn radiation_settled(fl: &crate::simplec::Flow) -> bool {
+    fl.cht
+        .as_deref()
+        .and_then(|c| c.radiation.as_deref())
+        .is_none_or(|r| r.settled())
+}
+
 /// The radiation summary of a conjugate case with `[radiation]` (R1b).
 pub fn radiation_summary(fl: &crate::simplec::Flow) -> Option<crate::radiation::RadiationSummary> {
     let c = fl.cht.as_deref()?;

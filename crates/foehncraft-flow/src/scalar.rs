@@ -60,6 +60,10 @@ use foehncraft_mesh::{Geometry, Mesh};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// The linearised radiation sources of the energy rows (R1b): the rows
+/// (cell, Q + G T*, G) and Q per row.
+pub(crate) type RadiationRows = (Vec<(u32, f64, f64)>, Vec<f64>);
+
 /// Temperature, specific heat and conductivity per cell (the gas the
 /// parcels see, SP2b).
 pub(crate) type CellGas = (Vec<f64>, Vec<f64>, Vec<f64>);
@@ -828,7 +832,7 @@ struct EnergyField {
     /// Thermal radiation (R1b): per cell (cell, Q + G T*, G) in W and W/K,
     /// S = Q − G (T − T*), with Q the averaged net radiative power at the
     /// temperature T* of the last radiation call; and Q per row.
-    radiation_heat: Option<(Vec<(u32, f64, f64)>, Vec<f64>)>,
+    radiation_heat: Option<RadiationRows>,
     /// The heat release of a steady turbulent flame (SF3) linear in the
     /// species: q = A + Σ B_j Y_j per cell (W/m³), with Y_j the current
     /// mass fractions of the species fields `phi` (replaces
@@ -2700,7 +2704,7 @@ impl Scalars {
     pub(crate) fn set_energy_radiation(
         &mut self,
         dev: &mut dyn FlowDevice,
-        rows: Option<(Vec<(u32, f64, f64)>, Vec<f64>)>,
+        rows: Option<RadiationRows>,
     ) -> Result<()> {
         let nc = self.nc;
         let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) else {

@@ -1098,7 +1098,23 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/cht_periodic.rs::sources_and_expression_fluxes_count_in_the_jump", what = "the walled channel heated by volume sources in the slabs (Nu 140/17 to 1 %) or by a heat flux 0.5 + 0.5 x: the same jump 4 mK, the ledger closed to 10⁻⁸" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/cht_periodic.rs::periodic_energy_conditions_are_checked", what = "THM010 and THM003 for misplaced or incomplete heat-flux pairs and for a fixed-temperature wall in a heat-flux part" },
 ]
-gaps = ["steady only (ENE006 in a time loop)", "the solids carry T across plain pairs, without the trend of the fluids (exact only for a small trend against the temperature differences of the module)", "no fixed-temperature or convection walls in a heat-flux part (THM010): that needs the wall-temperature mode (D109 (2)), not built for the energy equation", "laminar cases only, no turbulent or 3D-flow reference case (a finned or ribbed module against a correlation)", "no radiation across gaps yet (R1b)"]
+gaps = ["steady only (ENE006 in a time loop)", "the solids carry T across plain pairs, without the trend of the fluids (exact only for a small trend against the temperature differences of the module)", "no fixed-temperature or convection walls in a heat-flux part (THM010): that needs the wall-temperature mode (D109 (2)), not built for the energy equation", "laminar cases only, no turbulent or 3D-flow reference case (a finned or ribbed module against a correlation)", "radiation across gaps: feature cht.radiation (R1b)"]
+
+[[feature]]
+id = "cht.radiation"
+area = "Conjugate heat transfer"
+title = "Thermal radiation across gas gaps and enclosures of a conjugate case: Monte Carlo bundles coupled to the energy equation, periodic wrap (R1b)"
+switch = "[radiation] regions; [materials.<name>] emissivity, absorption_coefficient"
+decisions = ["D107", "D255", "D257"]
+evidence = [
+  { kind = "exact", case = "cht_concentric_pipes_radiation_periodic", test = "crates/foehncraft-flow/tests/cht_periodic.rs::concentric_pipes_with_radiation_across_the_gap", what = "two concentric pipes with a transparent air gap between grey steel walls (ε 0.8), wedge mirrors and the gap's periodic pair: q' 44.233 W/m against the exact 44.226 W/m of conduction and radiation in parallel in the series of resistances (28.73 W/m without radiation); the tubes exchange the same radiation to 4·10⁻⁴", doc = "docs/gallery/radiation.md#radiation-gaps" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/cht_periodic.rs::participating_gas_slab_reaches_radiative_equilibrium", what = "a grey gas slab (κL = 1) of negligible conductivity between black solid walls, coupled through the energy equation: Ψ 0.5516 against 0.55341 of the exact integral equation (own quadrature, Heaslet and Warming 1965), the gas keeps nothing" },
+  { kind = "exact", test = "crates/foehncraft-radiation/tests/periodic.rs::grey_concentric_cylinders_across_a_transparent_gap", what = "grey concentric cylinders, ring periodic along the axis: the net exchange within 1.3·10⁻⁴ of A₁σ(T₁⁴ − T₂⁴)/(1/ε₁ + A₁/A₂ (1/ε₂ − 1)) for ε 0.8/0.8 and 0.3/0.9" },
+  { kind = "exact", test = "crates/foehncraft-radiation/tests/periodic.rs::slab_with_periodic_sides_is_the_infinite_slab", what = "isothermal grey slab with periodic sides on hexahedra and polyhedra: the wall flux within three standard errors of σT⁴(1 − 2E₃(τ)), τ 0.1 and 1" },
+  { kind = "exact", test = "crates/foehncraft-radiation/tests/periodic.rs::grey_plates_with_periodic_sides", what = "grey parallel plates with periodic sides: 5·10⁻⁷ from σ(T₁⁴ − T₂⁴)/(1/ε₁ + 1/ε₂ − 1), no bundle lost" },
+  { kind = "exact", test = "crates/foehncraft-radiation/tests/periodic.rs::grey_gas_in_radiative_equilibrium_between_periodic_sides", what = "grey gas brought to radiative equilibrium by repeated calls: Ψ 0.5536 against 0.55341, the emissive power of every layer within 0.01 of the exact φ" },
+]
+gaps = ["conjugate cases only (RAD001 without a solid region)", "grey gas and grey diffuse walls: no scattering, no band models (RA2 and later)", "one rank, CPU threads: the GPU transport is not wired into the coupling", "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)", "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))", "transient runs run the same coupling but have no reference case"]
 
 [[feature]]
 id = "cht.turbulent"
