@@ -769,25 +769,33 @@ pub enum VofOp {
     Reconstruct,
 }
 
-/// The buffers of [`FlowDevice::two_fluid_eliminate`].
+/// The buffers of one dispersed phase of
+/// [`FlowDevice::two_fluid_eliminate`].
 #[derive(Clone, Copy, Debug)]
-pub struct EliminateBufs {
-    /// α_g per cell.
+pub struct EliminatePhase {
+    /// α_k per cell.
     pub alpha: Buf,
-    /// K V per cell.
+    /// K_k V per cell.
     pub kv: Buf,
-    /// The diagonals of the gas rows.
-    pub diag_g: Buf3,
+    /// The diagonals of the phase's rows.
+    pub diag: Buf3,
+    /// The solved velocity of the phase (in and out).
+    pub u: Buf3,
+    /// d, d^s, d^C of the phase (in and out).
+    pub d: [Buf; 3],
+}
+
+/// The buffers of [`FlowDevice::two_fluid_eliminate`].
+#[derive(Clone, Debug)]
+pub struct EliminateBufs {
+    /// The dispersed phases (1 to `foehncraft_kernels::twofluid::MAX_DISP`).
+    pub phases: Vec<EliminatePhase>,
     /// The diagonals of the liquid rows.
     pub diag_l: Buf3,
-    /// The solved gas velocity (in and out).
-    pub ug: Buf3,
     /// The solved liquid velocity (in and out).
     pub ul: Buf3,
-    /// The liquid velocity of the gas rows.
+    /// The liquid velocity of the rows of the dispersed phases.
     pub ul_lag: Buf3,
-    /// d, d^s, d^C of the gas (in and out).
-    pub d_g: [Buf; 3],
     /// d, d^s, d^C of the liquid (in and out).
     pub d_l: [Buf; 3],
 }
@@ -811,6 +819,9 @@ pub enum TwoFluidOp {
 pub struct TwoFluidBufs {
     /// α_g per cell.
     pub alpha: Option<Buf>,
+    /// The total fraction of all dispersed phases per cell (MP5; `None`:
+    /// α_g, one dispersed phase).
+    pub alpha_tot: Option<Buf>,
     /// Liquid velocity.
     pub ul: Option<Buf3>,
     /// Gas velocity.
@@ -1145,11 +1156,12 @@ pub trait FlowDevice {
         b: &TwoFluidBufs,
         k: &foehncraft_kernels::twofluid::Constants<f64>,
     ) -> Result<()>;
-    /// The partial elimination of the drag (MP3, D353): per cell the solved
-    /// velocities `ug`, `ul` of both phases are replaced by the exact
-    /// solution of the cell's drag pair, and `d_g`, `d_l` (d, d^s, d^C as
-    /// V/a of the separate rows in, the phase coefficients D out, see
-    /// `foehncraft_kernels::twofluid::eliminate_d`).
+    /// The partial elimination of the drag (MP3, D353; MP5, D380): per cell
+    /// the solved velocities of the dispersed phases and the liquid are
+    /// replaced by the exact solution of the cell's drag system, and the
+    /// `d` of the phases (d, d^s, d^C as V/a of the separate rows in, the
+    /// phase coefficients D out, see
+    /// `foehncraft_kernels::twofluid::eliminate_d_many`).
     fn two_fluid_eliminate(&mut self, b: &EliminateBufs) -> Result<()>;
     /// The heated wall faces of the boiling (MP4): per slot its near-wall
     /// cell, area (m²), cell-centre wall distance (m) and heat flux (W/m²);

@@ -3475,6 +3475,9 @@ pub struct TwoFluidArgs {
     pub k: crate::twofluid::Constants<f64>,
     /// α_g per cell.
     pub alpha: Raw<f64>,
+    /// The total fraction of all dispersed phases per cell (MP5; empty:
+    /// α_g, one dispersed phase).
+    pub alpha_tot: Raw<f64>,
     /// Liquid velocity.
     pub ul: Raw3,
     /// Gas velocity.
@@ -3542,6 +3545,7 @@ impl Entry for TwoFluidCells {
             let inp = crate::twofluid::CellIn {
                 volume: a.m.volume.get(),
                 alpha: a.alpha.get(),
+                alpha_tot: a.alpha_tot.get(),
                 ul: a.ul.v(),
                 ug: a.ug.v(),
                 grad_ul: [g[0].v(), g[1].v(), g[2].v()],
@@ -3566,7 +3570,12 @@ impl Entry for TwoFluidCells {
                 a.grad_alpha.z.read(c),
             ];
             let bg = crate::twofluid::cell_body(&a.k, true, r.alpha_td, r.disp, ga);
-            let bl = crate::twofluid::cell_body(&a.k, false, al, r.disp, ga);
+            let at = if a.alpha_tot.len == 0 {
+                al
+            } else {
+                a.alpha_tot.read(c)
+            };
+            let bl = crate::twofluid::cell_body(&a.k, false, at, r.disp, ga);
             *a.body_g.x.out().add(c) = bg[0];
             *a.body_g.y.out().add(c) = bg[1];
             *a.body_g.z.out().add(c) = bg[2];
@@ -3617,66 +3626,95 @@ impl Entry for TwoFluidFaces {
     }
 }
 
-/// Arguments of [`TwoFluidEliminate`].
+/// Arguments of [`TwoFluidEliminate`] (MP5: up to
+/// [`crate::twofluid::MAX_DISP`] dispersed phases).
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TwoFluidElimArgs {
     /// Mesh.
     pub m: Mesh,
-    /// α_g per cell.
-    pub alpha: Raw<f64>,
-    /// K V per cell.
-    pub kv: Raw<f64>,
-    /// The diagonals of the gas rows.
-    pub diag_g: Raw3,
+    /// The number of dispersed phases (1 to `MAX_DISP`).
+    pub nd: u32,
+    /// Padding to 8 bytes.
+    pub pad: u32,
+    /// α_k per cell of the dispersed phases.
+    pub alpha: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// K_k V per cell.
+    pub kv: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// The diagonals of the rows of the dispersed phases.
+    pub diag_d: [Raw3; crate::twofluid::MAX_DISP],
+    /// The solved velocities of the dispersed phases (in and out).
+    pub ud: [Raw3; crate::twofluid::MAX_DISP],
+    /// d, d^s, d^C of the dispersed phases (V/a without α in, D out).
+    pub d_d: [[Raw<f64>; 3]; crate::twofluid::MAX_DISP],
     /// The diagonals of the liquid rows.
     pub diag_l: Raw3,
-    /// The solved gas velocity (in and out).
-    pub ug: Raw3,
     /// The solved liquid velocity (in and out).
     pub ul: Raw3,
-    /// The liquid velocity of the gas rows.
+    /// The liquid velocity of the rows of the dispersed phases.
     pub ul_lag: Raw3,
-    /// d, d^s, d^C of the gas (V/a without α in, D out).
-    pub d_g: [Raw<f64>; 3],
-    /// d, d^s, d^C of the liquid (as `d_g`).
+    /// d, d^s, d^C of the liquid (as `d_d`).
     pub d_l: [Raw<f64>; 3],
 }
 
 /// The partial elimination of the drag of cell `c`
-/// ([`crate::twofluid::eliminate`], [`crate::twofluid::eliminate_d`]).
+/// ([`crate::twofluid::eliminate_many`],
+/// [`crate::twofluid::eliminate_d_many`]); with one dispersed phase the
+/// pair of [`crate::twofluid::eliminate`] and
+/// [`crate::twofluid::eliminate_d`], bit for bit.
 pub struct TwoFluidEliminate;
 impl Entry for TwoFluidEliminate {
     type Args = TwoFluidElimArgs;
     const NAME: &'static str = "two_fluid_eliminate";
     #[inline(always)]
     unsafe fn run(c: usize, a: &TwoFluidElimArgs) {
+        use crate::twofluid::{MAX_DISP, eliminate_d_many, eliminate_many};
         // SAFETY: guaranteed by the caller.
         unsafe {
-            let kv = a.kv.read(c);
-            let alpha = a.alpha.read(c);
+            let nd = (a.nd as usize).min(MAX_DISP);
             let v = a.m.volume.read(c);
-            let comps = [
-                (a.diag_g.x, a.diag_l.x, a.ug.x, a.ul.x, a.ul_lag.x),
-                (a.diag_g.y, a.diag_l.y, a.ug.y, a.ul.y, a.ul_lag.y),
-                (a.diag_g.z, a.diag_l.z, a.ug.z, a.ul.z, a.ul_lag.z),
-            ];
-            for (dg, dl, ug, ul, lag) in comps {
-                let (g, l) = crate::twofluid::eliminate(
-                    kv,
-                    dg.read(c),
-                    dl.read(c),
-                    ug.read(c),
-                    ul.read(c),
-                    lag.read(c),
-                );
-                *ug.out().add(c) = g;
-                *ul.out().add(c) = l;
+            let mut kv = [0.0; MAX_DISP];
+            let mut al = [0.0; MAX_DISP];
+            for k in 0..nd {
+                kv[k] = a.kv[k].read(c);
+                al[k] = a.alpha[k].read(c);
             }
-            for (g, l) in a.d_g.into_iter().zip(a.d_l) {
-                let (x, y) = crate::twofluid::eliminate_d(v, kv, alpha, g.read(c), l.read(c));
-                *g.out().add(c) = x;
-                *l.out().add(c) = y;
+            for comp in 0..3 {
+                let pick = |r: Raw3| match comp {
+                    0 => r.x,
+                    1 => r.y,
+                    _ => r.z,
+                };
+                let mut ad = [0.0; MAX_DISP];
+                let mut ud = [0.0; MAX_DISP];
+                for k in 0..nd {
+                    ad[k] = pick(a.diag_d[k]).read(c);
+                    ud[k] = pick(a.ud[k]).read(c);
+                }
+                let (o, l) = eliminate_many(
+                    nd,
+                    &kv,
+                    &ad,
+                    pick(a.diag_l).read(c),
+                    &ud,
+                    pick(a.ul).read(c),
+                    pick(a.ul_lag).read(c),
+                );
+                for k in 0..nd {
+                    *pick(a.ud[k]).out().add(c) = o[k];
+                }
+                *pick(a.ul).out().add(c) = l;
+            }
+            for i in 0..3 {
+                let mut dd = [0.0; MAX_DISP];
+                for k in 0..nd {
+                    dd[k] = a.d_d[k][i].read(c);
+                }
+                let (o, l) = eliminate_d_many(nd, v, &kv, &al, &dd, a.d_l[i].read(c));
+                for k in 0..nd {
+                    *a.d_d[k][i].out().add(c) = o[k];
+                }
+                *a.d_l[i].out().add(c) = l;
             }
         }
     }

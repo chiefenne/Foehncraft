@@ -1458,7 +1458,15 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
     ) -> Result<()> {
         self.not_on_ranks("the two-fluid model")?;
         let one = [
-            b.alpha, b.wall_y, b.nu_t, b.alpha_b, b.alpha_gf, b.alpha_lf, b.mu_eff, b.cell_h,
+            b.alpha,
+            b.alpha_tot,
+            b.wall_y,
+            b.nu_t,
+            b.alpha_b,
+            b.alpha_gf,
+            b.alpha_lf,
+            b.mu_eff,
+            b.cell_h,
             b.diam,
         ];
         let three = [b.ul, b.ug, b.wall_n, b.grad_alpha];
@@ -1495,6 +1503,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             m: self.m,
             k: *kc,
             alpha: o(b.alpha),
+            alpha_tot: o(b.alpha_tot),
             ul: o3(b.ul),
             ug: o3(b.ug),
             grad_ul: b.grad_ul.map_or(RawGrad::default(), |g| RawGrad {
@@ -1738,33 +1747,43 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
     }
 
     fn two_fluid_eliminate(&mut self, b: &super::EliminateBufs) -> Result<()> {
+        use foehncraft_kernels::twofluid::MAX_DISP;
         self.not_on_ranks("the two-fluid model")?;
-        let outs: Vec<Buf> =
-            b.ug.all()
-                .into_iter()
-                .chain(b.ul.all())
-                .chain(b.d_g)
-                .chain(b.d_l)
-                .collect();
-        let ins: Vec<Buf> = [b.alpha, b.kv]
-            .into_iter()
-            .chain(b.diag_g.all())
-            .chain(b.diag_l.all())
-            .chain(b.ul_lag.all())
-            .collect();
+        let nd = b.phases.len();
+        ensure!(
+            (1..=MAX_DISP).contains(&nd),
+            "flow device: {nd} dispersed phases (1 to {MAX_DISP} are supported)"
+        );
+        let mut outs: Vec<Buf> = b.ul.all().into_iter().chain(b.d_l).collect();
+        let mut ins: Vec<Buf> = b.diag_l.all().into_iter().chain(b.ul_lag.all()).collect();
+        for p in &b.phases {
+            outs.extend(p.u.all());
+            outs.extend(p.d);
+            ins.extend([p.alpha, p.kv]);
+            ins.extend(p.diag.all());
+        }
         check(&outs, &ins)?;
-        let args = e::TwoFluidElimArgs {
+        let mut args = e::TwoFluidElimArgs {
             m: self.m,
-            alpha: self.r(b.alpha),
-            kv: self.r(b.kv),
-            diag_g: self.r3(b.diag_g),
+            nd: nd as u32,
+            pad: 0,
+            alpha: [Raw::EMPTY; MAX_DISP],
+            kv: [Raw::EMPTY; MAX_DISP],
+            diag_d: [Raw3::default(); MAX_DISP],
+            ud: [Raw3::default(); MAX_DISP],
+            d_d: [[Raw::EMPTY; 3]; MAX_DISP],
             diag_l: self.r3(b.diag_l),
-            ug: self.r3(b.ug),
             ul: self.r3(b.ul),
             ul_lag: self.r3(b.ul_lag),
-            d_g: b.d_g.map(|x| self.r(x)),
             d_l: b.d_l.map(|x| self.r(x)),
         };
+        for (k, p) in b.phases.iter().enumerate() {
+            args.alpha[k] = self.r(p.alpha);
+            args.kv[k] = self.r(p.kv);
+            args.diag_d[k] = self.r3(p.diag);
+            args.ud[k] = self.r3(p.u);
+            args.d_d[k] = p.d.map(|x| self.r(x));
+        }
         self.go::<e::TwoFluidEliminate>(self.nc, &args)
     }
 

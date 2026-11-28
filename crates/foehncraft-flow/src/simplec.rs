@@ -845,6 +845,10 @@ pub struct Physics {
     /// temperatures, the bubble diameter, the vapour generation), as last
     /// stepped, for the output.
     pub boiling_fields: Option<ReactionFields>,
+    /// The fraction and velocity of each dispersed phase of a two-fluid
+    /// case with several phases (MP5), named `alpha_<phase>` and
+    /// `<phase>_velocity_x`.
+    pub phase_fields: Option<ReactionFields>,
 }
 
 impl Physics {
@@ -870,6 +874,7 @@ impl Physics {
             gas_velocity: None,
             reaction_fields: None,
             boiling_fields: None,
+            phase_fields: None,
         }
     }
 
