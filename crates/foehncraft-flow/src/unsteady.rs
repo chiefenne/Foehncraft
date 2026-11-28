@@ -2616,7 +2616,10 @@ fn run_one<F: FnMut(&str)>(
             csv.row(&v.csv_row(n, tr.clock.time, &geo.cell_centroid));
         }
         if let (Some(t), Some(csv)) = (fl.two_fluid.as_deref(), two_fluid_csv.as_mut()) {
+            // flushed with every row: a failed step (an error, not only a
+            // divergence) leaves the rows up to the step before it
             csv.row(&t.csv_row(n, tr.clock.time));
+            csv.flush()?;
         }
         if let (Some(ch), Some(csv)) = (chem.as_ref(), chem_csv.as_mut())
             && let Some(row) = ch.csv_row(n)

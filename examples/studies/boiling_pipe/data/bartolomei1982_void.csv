@@ -1,5 +1,5 @@
-# Bartolomei, Bashkirov et al. (1982), Thermal Engineering 29(3): measured cross-section-average void fraction vs equilibrium quality.
-# Points taken from the vector content of Fig. 5 of Zou, Zhao, Zhang, INL report (OSTI 1480427, 2018); tube ID 12 mm, wall 2 mm, heated length 1.5 m; void uncertainty +-0.04 (as stated there).
+# Bartolomei et al. (1982), Thermal Engineering 29(3), 132-135: measured cross-section-average void fraction vs equilibrium quality.
+# Points taken from the vector content of Fig. 5 of Zou, Zhao, Zhang, INL/JOU-17-42573 (OSTI 1480427, 2018); tube ID 12 mm, wall 2 mm, heated length 1.5 m; void uncertainty +-0.04 (as stated there).
 # Extraction: exact marker centres from the PDF drawing commands (pdfplumber), mapped with the axes frame; resolution about 0.001.
 case,p_MPa,G_kg_m2s,q_MW_m2,T_inlet_K,x_e,void
 B-5,6.81,998,0.44,521,-0.1184,0.0

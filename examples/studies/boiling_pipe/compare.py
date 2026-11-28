@@ -3,7 +3,7 @@ averaged void fraction of the two-fluid model against the measurements of
 Bartolomei et al. (1982), as void fraction over the equilibrium quality.
 
     foehn flow examples/cases/flow/boiling_pipe_bartolomei_b7.toml --out OUT/b7
-    (likewise b5, b9, b11, b12, b13)
+    (likewise b5, b11, b12, b13; B-9 has measured points only)
     python3 examples/studies/boiling_pipe/compare.py OUT [--chart FILE] [--fields NAME]
 
 Reads OUT/<case>/fields.vtkhdf (or the file named by --fields) of every
@@ -145,7 +145,15 @@ def main() -> None:
                 if case in runs:
                     ax.plot(*runs[case], color=col, lw=1.8, label=label)
                 pts = data.get(case, [])
-                ax.plot([q for q, _ in pts], [a for _, a in pts], "o", mfc="none", color=col, ms=4)
+                ax.plot(
+                    [q for q, _ in pts],
+                    [a for _, a in pts],
+                    "o",
+                    mfc="none",
+                    color=col,
+                    ms=4,
+                    label=None if case in runs else f"{label} (data only)",
+                )
             ax.set_xlabel("equilibrium quality $x_e$")
             ax.set_xlim(-0.2, 0.1)
             ax.grid(alpha=0.3)

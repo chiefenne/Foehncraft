@@ -654,11 +654,24 @@ impl TwoFluid {
         } else {
             1
         };
-        anyhow::ensure!(
-            n <= 100_000,
-            "[two_fluid]: {n} sub-steps of α in one time step (outflow Courant number {co:.3e}); \
-             the time step is far too long for the gas velocity"
-        );
+        if n > 100_000 {
+            // name the cell, so that the cause can be looked at
+            let r = dev.download(self.work)?;
+            let a = dev.download(self.gas.alpha)?;
+            let c = (0..r.len().min(a.len()))
+                .max_by(|&i, &j| r[i].total_cmp(&r[j]))
+                .unwrap_or(0);
+            let x = &fl.disc.cell_centroid;
+            anyhow::bail!(
+                "[two_fluid]: {n} sub-steps of α in one time step (outflow Courant number \
+                 {co:.3e}, largest in cell {c} at ({:.4}, {:.4}, {:.4}) m with α_g {:.3e}); \
+                 the gas velocity has run away or the time step is far too long",
+                x.x[c],
+                x.y[c],
+                x.z[c],
+                a[c]
+            );
+        }
         let h = dt / n as f64;
         let fl_host = dev.download(self.flux)?;
         let mut clip = 0.0;

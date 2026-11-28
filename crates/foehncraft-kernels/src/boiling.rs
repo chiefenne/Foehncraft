@@ -82,8 +82,12 @@ use foehncraft_core::Real;
 /// C_μ of u_τ = C_μ^¼ √k.
 pub const C_MU: f64 = 0.09;
 
-/// The largest α_g after the phase change of a step.
-pub const ALPHA_MAX: f64 = 0.999;
+/// The largest α_g after the phase change of a step. The bubbly-flow
+/// closures have no annular or mist regime: a cell nearly free of liquid
+/// leaves the liquid's momentum and turbulence without a phase to describe
+/// (in B-7 a wall cell at 0.999 drove k to 16 m²/s² and the run diverged).
+/// Vapour beyond 0.95 condenses at once, with its latent heat to the liquid.
+pub const ALPHA_MAX: f64 = 0.95;
 
 /// The constants of the boiling (saturation state and closures).
 #[repr(C)]
@@ -357,7 +361,7 @@ pub fn wall_split<T: Real>(c: &Constants<T>, w: &WallIn<T>) -> WallSplit<T> {
     while total(hi) < T::ZERO && i < 60 {
         lo = hi;
         step = step + step;
-        hi = hi + step;
+        hi += step;
         i += 1;
     }
     if total(lo) > T::ZERO {
@@ -399,6 +403,9 @@ pub struct CellOut<T> {
     pub h_l: T,
     /// See `h_l`.
     pub h_g: T,
+    /// The heat that the vapour condensed by the cap `ALPHA_MAX` releases
+    /// to the liquid (W/m³): Γ_cap (h_fg + c_p,g (T_g − T_sat)).
+    pub q_cap: T,
 }
 
 /// The phase change of one cell over the step `dt`: from α* (after the
@@ -437,7 +444,10 @@ pub fn phase_change<T: Real>(
     } else {
         (a + dt * (a * r + m_w) / c.rho_g, a)
     };
-    let an = an.min_of(T::from_f64(ALPHA_MAX));
+    // the vapour beyond the cap condenses, its latent heat to the liquid
+    let capped = an.min_of(T::from_f64(ALPHA_MAX));
+    let q_cap = c.rho_g * (an - capped) / dt * latent_vapour(c, t_g);
+    let an = capped;
     let gamma = c.rho_g * (an - a) / dt;
     CellOut {
         alpha: an,
@@ -446,6 +456,7 @@ pub fn phase_change<T: Real>(
         gamma,
         h_l: hl * ai,
         h_g: hg * ai,
+        q_cap,
     }
 }
 
@@ -473,7 +484,7 @@ pub fn energy_sources<T: Real>(
     let al = o.h_l + to_l * c.cp_l;
     let ag = o.h_g + to_g * c.cp_g;
     [
-        (al * ts + q_wall) / cap_l,
+        (al * ts + q_wall + o.q_cap) / cap_l,
         -al / cap_l,
         (ag * ts + q_wall_g) / cap_g,
         -ag / cap_g,
@@ -623,6 +634,27 @@ mod tests {
         assert!(o.alpha > 0.0 && o.alpha < 0.2, "{}", o.alpha);
         assert!(o.gamma < 0.0);
         assert!((o.gamma - c.rho_g * (o.alpha - 0.2) / 10.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn vapour_is_capped_below_a_dry_cell() {
+        // strong wall vapour into a nearly full cell: α stops at ALPHA_MAX
+        // and the excess counts as condensation (Γ_i < 0, Γ = Γ_i + m_w)
+        let c = water();
+        let o = phase_change(&c, 0.94, c.t_sat, c.t_sat, 0.1, 1000.0, 1e-3);
+        assert_eq!(o.alpha, ALPHA_MAX);
+        assert!(o.gamma_i < 0.0, "{}", o.gamma_i);
+        assert!((o.gamma - o.gamma_i - 1000.0).abs() < 1e-9);
+        // the condensed excess gives its latent heat to the liquid, so the
+        // energy of the step is kept: Γ_cap = m_w − (Γ of the capped step)
+        let excess = 1000.0 - c.rho_g * (ALPHA_MAX - 0.94) / 1e-3;
+        assert!(
+            (o.q_cap - excess * c.h_fg).abs() < 1e-6 * o.q_cap,
+            "{}",
+            o.q_cap
+        );
+        let unc = phase_change(&c, 0.5, c.t_sat, c.t_sat, 0.1, 1000.0, 1e-3);
+        assert_eq!(unc.q_cap, 0.0);
     }
 
     #[test]

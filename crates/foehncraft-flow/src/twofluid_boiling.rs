@@ -566,6 +566,23 @@ pub(super) fn energy(fl: &mut Flow, tf: &mut TwoFluid, dt: f64) -> Result<()> {
     r
 }
 
+/// The temperature equation of one phase: the phase, its mass flux, the
+/// temperature and its old level, S_u, S_p, the capacity, the boundary
+/// arrays (a, b), c_p, k and the turbulent conductivity factor.
+type PhaseEnergy<'a> = (
+    &'a Phase,
+    Buf,
+    Buf,
+    Buf,
+    Buf,
+    Buf,
+    Buf,
+    (Buf, Buf),
+    f64,
+    f64,
+    f64,
+);
+
 fn energy_inner(fl: &mut Flow, tf: &TwoFluid, bo: &mut Boil, dt: f64) -> Result<()> {
     let w = fl.w;
     let mu_l = tf.k.mu_l;
@@ -573,19 +590,7 @@ fn energy_inner(fl: &mut Flow, tf: &TwoFluid, bo: &mut Boil, dt: f64) -> Result<
     let lm = fl.f.mass_flux;
     let gm = tf.gas_f.mass_flux;
     let dev = fl.dev.as_mut();
-    let phases: [(
-        &Phase,
-        Buf,
-        Buf,
-        Buf,
-        Buf,
-        Buf,
-        Buf,
-        (Buf, Buf),
-        f64,
-        f64,
-        f64,
-    ); 2] = [
+    let phases: [PhaseEnergy; 2] = [
         (
             &tf.liq, lm, bo.b.t_l, bo.t_l_old, bo.b.su_l, bo.b.sp_l, bo.b.cap_l, bo.bc_l, k.cp_l,
             k.k_l, 1.0,

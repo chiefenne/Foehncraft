@@ -120,14 +120,23 @@ fn refusals() {
 /// The Bartolomei B-7 tube (MP4) cut to 0.3 m on a coarse mesh, with the
 /// liquid entering 15 K below saturation so that it boils at once.
 fn boiling_case() -> String {
-    std::fs::read_to_string(cases().join("boiling_pipe_bartolomei_b7.toml"))
+    let mut text = std::fs::read_to_string(cases().join("boiling_pipe_bartolomei_b7.toml"))
         .unwrap()
-        .replace("\r\n", "\n")
-        .replace("upper = [1.5, 0.006, 0.001]", "upper = [0.3, 0.006, 0.001]")
-        .replace("cells = [300, 12, 1]", "cells = [30, 12, 1]")
-        .replace("xmin = 466.0", "xmin = 542.4")
-        .replace("steps = 2000", "steps = 60")
-        .replace("fields_every = 500", "fields_every = 60")
+        .replace("\r\n", "\n");
+    for (from, to) in [
+        ("upper = [1.5, 0.006, 0.001]", "upper = [0.3, 0.006, 0.001]"),
+        ("cells = [300, 12, 1]", "cells = [30, 12, 1]"),
+        ("xmin = 466.0", "xmin = 542.4"),
+        ("steps = 4000", "steps = 120"),
+        ("fields_every = 1000", "fields_every = 120"),
+    ] {
+        assert!(
+            text.contains(from),
+            "the B-7 case file no longer has `{from}`"
+        );
+        text = text.replace(from, to);
+    }
+    text
 }
 
 /// Wall boiling (L3, stage MP4, D357 to D359): the heat the walls take is

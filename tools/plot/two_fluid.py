@@ -10,6 +10,16 @@ measurements of Wang et al. (1987).
     target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg01.toml --out output/bubbly_pipe/jg01
     target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg04.toml --out output/bubbly_pipe/jg04
     python3 -m tools.plot.two_fluid pipe OUT_DIR output/bubbly_pipe
+
+boiling: boiling_pipe.png (stage MP4), the void fraction and the liquid
+temperature along the heated Bartolomei tube of one case (axis to wall,
+mirrored, the radius stretched) and the cross-section averaged void over
+the equilibrium quality of every case run, against Bartolomei et al.
+(1982).
+
+    target/release/foehn flow examples/cases/flow/boiling_pipe_bartolomei_b12.toml --out output/boiling_pipe/b12
+    (likewise b5, b7, b11, b13)
+    python3 -m tools.plot.two_fluid boiling OUT_DIR output/boiling_pipe b12
 """
 import csv
 import os
@@ -116,11 +126,78 @@ def pipe(out_dir, base):
     print(f"wrote {out}")
 
 
+def boiling(out_dir, base, show):
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "examples", "studies", "boiling_pipe"))
+    import compare
+
+    radius = 0.006
+    fpath = os.path.join(base, show, "fields.vtkhdf")
+    x, r, d = cells(fpath)
+    xs, rs = np.unique(np.round(x, 9)), np.unique(np.round(r, 9))
+    nx, nr = len(xs), len(rs)
+    rr = np.concatenate([-rs[::-1], rs]) / radius
+    fig = plt.figure(figsize=(14.0, 6.4))
+    gs = fig.add_gridspec(2, 2, width_ratios=[2.3, 1.0], hspace=0.38, wspace=0.18)
+    p = compare.CASES[show]
+    t_sat = p[4]
+    for row, (name, label, cmap) in enumerate(
+        (
+            ("volume_fraction", "vapour fraction α_g", RAINBOW),
+            ("liquid_temperature", "liquid temperature − T_sat (K)", RAINBOW),
+        )
+    ):
+        v = need(d, name, fpath)
+        V = v.reshape(nr, nx)
+        if name == "liquid_temperature":
+            V = V - t_sat
+            kw = dict(vmin=float(V.min()), vmax=float(V.max()))
+        else:
+            kw = dict(vmin=0.0, vmax=max(0.05, float(np.quantile(v, 0.995))))
+        ax = fig.add_subplot(gs[row, 0])
+        m = ax.pcolormesh(xs, rr, np.concatenate([V[::-1], V]), cmap=cmap, shading="nearest", **kw)
+        ax.set_ylabel("r/R")
+        ax.set_title(
+            f"{show.upper()}: {label}; {p[0] / 1e6:.2f} MPa, G {p[1]:.0f} kg/(m² s), q {p[2] / 1e6:.2f} MW/m² "
+            "(radius stretched)",
+            fontsize=10,
+        )
+        if row == 1:
+            ax.set_xlabel("x (m), water flows upwards, heated wall at r/R = ±1")
+        fig.colorbar(m, ax=ax, pad=0.01)
+    axv = fig.add_subplot(gs[:, 1])
+    data = compare.read_data()
+    colours = ["#d62728", "#1f77b4", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf"]
+    for col, case in zip(colours, compare.CASES):
+        run = os.path.join(base, case, "fields.vtkhdf")
+        if not os.path.exists(run):
+            continue
+        st = compare.averaged(run)
+        xe = [compare.quality(case, xv) for xv, _ in st]
+        al = [av for _, av in st]
+        axv.plot(xe, al, color=col, lw=2.0, label=f"Foehncraft {case.upper()}")
+        pts = data.get(case, [])
+        axv.plot([q for q, _ in pts], [a for _, a in pts], "o", color=col, mfc="white", mew=1.4, ms=4.5,
+                 label=f"Bartolomei {case.upper()}")
+    axv.set_xlim(-0.2, 0.1)
+    axv.set_ylim(-0.02, 0.65)
+    axv.set_xlabel("equilibrium quality $x_e$")
+    axv.set_ylabel("cross-section averaged void fraction")
+    axv.grid(alpha=0.3)
+    axv.legend(fontsize=7.5, frameon=False, loc="upper left", ncol=2)
+    out = os.path.join(out_dir, "boiling_pipe.png")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
+    print(f"wrote {out}")
+
+
 def main():
-    if len(sys.argv) < 4 or sys.argv[1] != "pipe":
+    if len(sys.argv) >= 4 and sys.argv[1] == "pipe":
+        os.makedirs(sys.argv[2], exist_ok=True)
+        pipe(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) >= 5 and sys.argv[1] == "boiling":
+        os.makedirs(sys.argv[2], exist_ok=True)
+        boiling(sys.argv[2], sys.argv[3], sys.argv[4])
+    else:
         raise SystemExit(__doc__)
-    os.makedirs(sys.argv[2], exist_ok=True)
-    pipe(sys.argv[2], sys.argv[3])
 
 
 if __name__ == "__main__":

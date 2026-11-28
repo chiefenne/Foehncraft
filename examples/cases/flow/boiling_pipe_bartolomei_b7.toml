@@ -10,7 +10,8 @@
 # with 12 equal cells of 0.5 mm across the radius (first-cell y⁺ about
 # 100, in the range of the wall functions of the heat flux partitioning,
 # and cells of at least half a bubble size, as MP3 found) and 300 along;
-# 2 s of flow (1.7 flow-throughs) with steps of 1 ms. The liquid has
+# 2 s of flow (1.7 flow-throughs) with steps of 0.5 ms (the vapour
+# made at 6.8 MPa speeds the mixture to a Courant number above 2 at 1 ms). The liquid has
 # constant properties: density, viscosity and
 # conductivity of IAPWS-IF97 at T_sat − 10 K, where the vapour forms, and
 # the mean specific heat (h′(T_sat) − h(T_in))/(T_sat − T_in), so that the
@@ -83,11 +84,11 @@ log_every = 100
 
 [time]
 scheme = "bdf1"
-time_step = 1.0e-3
-steps = 2000
+time_step = 5.0e-4
+steps = 4000
 
 [output]
-fields_every = 500
+fields_every = 1000
 
 [verification]
 require_convergence = false

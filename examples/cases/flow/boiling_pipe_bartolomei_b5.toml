@@ -73,11 +73,11 @@ log_every = 100
 
 [time]
 scheme = "bdf1"
-time_step = 1.0e-3
-steps = 2000
+time_step = 5.0e-4
+steps = 4000
 
 [output]
-fields_every = 500
+fields_every = 1000
 
 [verification]
 require_convergence = false
