@@ -1,0 +1,144 @@
+# A finned pipe in crossflow, one periodic slice: water-glycol in a copper
+# pipe, a branched aluminium fin around it, air across it (periodic
+# conjugate heat transfer with two fluids, D109 (1), D112, D194).
+#
+#   python3 examples/meshes/finned_pipe_slice.py       # writes the mesh
+#   cargo run --release -p foehncraft-cli -- flow examples/studies/finned_pipe/periodic_slice.toml
+#
+# The mesh is a parametric profile made for this example (see the script):
+# a 10 x 0.4 mm copper pipe in an aluminium fin 53 mm wide and 29 mm high
+# (179 mm² of aluminium), in an air box 160 mm by 90 mm, extruded by a
+# slice of 10 mm along the pipe in three prism layers (46 896 cells).
+#
+# Every outer face is periodic, so the slice is one module of a long pipe
+# in a bank of equal fins, with no inlet, outlet or far-field walls whose
+# local influence would show:
+#
+# - along the pipe (z): one pair per region. The water pair is driven by
+#   its mass flow (0.2 m/s mean, Re 640) and takes the heat-flux mode with
+#   the bulk temperature 5 °C: T rises per slice by the jump
+#   Δ = Q/(ṁ c_p), Q the heat that enters the water through the pipe
+#   wall. Pipe, fin and air cross their pairs unchanged.
+# - across the stream (x): the air pair, driven by 0.3 m/s mean velocity
+#   through the box section, with the heat-flux mode and the bulk
+#   temperature 15 °C on the upstream side: each fin of the bank sees air
+#   at 15 °C, which leaves it cooler by the jump.
+# - sideways (y): plain periodic, the spacing of the bank.
+#
+# Each drive acts only on its own fluid (the water and the air are two
+# fluid parts, joined only through the solids), and each fluid part has its
+# own pressure level. The heat per metre of pipe is the Q of the water
+# pair divided by the slice length (W/m); the result summary gives Q, the
+# jumps and the bulk temperatures on both sides of each pair.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/finned_pipe_slice.msh"
+renumber = "rcm"
+
+[fluid]
+material = "air"
+temperature = 288.15
+
+[materials.water-glycol]
+kind = "liquid"
+description = "a water-glycol mixture at 5 °C with constant properties (round numbers of the kind found in coolant data sheets; not a database material)"
+density = 1040.0
+viscosity = 3.0e-3
+specific_heat = 3700.0
+conductivity = 0.48
+
+[materials.copper]
+kind = "solid"
+description = "pure copper at room temperature, constant properties (Incropera et al., Table A.1)"
+density = 8933.0
+specific_heat = 385.0
+conductivity = 401.0
+
+[materials.aluminium-fin]
+kind = "solid"
+description = "an aluminium fin alloy, constant typical properties"
+density = 2700.0
+specific_heat = 900.0
+conductivity = 200.0
+
+[regions.water]
+kind = "fluid"
+zones = ["water"]
+material = "water-glycol"
+temperature = 278.15
+
+[regions.pipe]
+kind = "solid"
+zones = ["pipe"]
+material = "copper"
+
+[regions.fin]
+kind = "solid"
+zones = ["fin"]
+material = "aluminium-fin"
+
+[energy]
+initial = 283.15
+temperature_dependent = false
+
+# along the pipe
+[boundary.water_z0]
+type = "periodic"
+partner = "water_z1"
+mass_flow = 0.013826               # kg/s: 0.2 m/s in the 9.2 mm bore
+[boundary.water_z0.energy]
+periodic = "heat-flux"
+bulk_temperature = 278.15          # 5 °C
+[boundary.water_z1]
+type = "periodic"
+[boundary.pipe_z0]
+type = "periodic"
+partner = "pipe_z1"
+[boundary.pipe_z1]
+type = "periodic"
+[boundary.fin_z0]
+type = "periodic"
+partner = "fin_z1"
+[boundary.fin_z1]
+type = "periodic"
+[boundary.air_z0]
+type = "periodic"
+partner = "air_z1"
+[boundary.air_z1]
+type = "periodic"
+
+# across the stream
+[boundary.air_x0]
+type = "periodic"
+partner = "air_x1"
+mass_flow = 3.3075e-4              # kg/s: 0.3 m/s through 90 mm x 10 mm
+[boundary.air_x0.energy]
+periodic = "heat-flux"
+bulk_temperature = 288.15          # 15 °C upstream
+[boundary.air_x1]
+type = "periodic"
+
+# sideways
+[boundary.air_y0]
+type = "periodic"
+partner = "air_y1"
+[boundary.air_y1]
+type = "periodic"
+
+[solver]
+algorithm = "simplec"
+tolerance = 1e-8
+max_iterations = 3000
+
+[solver.momentum]
+relaxation = 0.5                   # 0.7 diverges in the first iterations
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-10
+max_iter = 300
+
+[output]
+wall_csv = false

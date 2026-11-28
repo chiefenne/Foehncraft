@@ -606,6 +606,27 @@ impl Conduction {
         Ok(())
     }
 
+    /// The heat flow (W) of the last correction into the cells with
+    /// `member` true through the interface faces to the other cells.
+    pub fn heat_into(&self, member: &[bool]) -> f64 {
+        use foehncraft_core::exact::ExactSumIter as _;
+        self.faces
+            .iter()
+            .zip(&self.heat)
+            .map(|(fa, &q)| {
+                let (o, n) = (
+                    member.get(fa.o as usize) == Some(&true),
+                    member.get(fa.n as usize) == Some(&true),
+                );
+                match (o, n) {
+                    (true, false) => -q,
+                    (false, true) => q,
+                    _ => 0.0,
+                }
+            })
+            .exact_sum()
+    }
+
     /// The heat flows and face temperatures of the interface faces from
     /// the temperature `phi` after the solve (with the gradients of the
     /// last sweep), so that the report is not one solve behind.
