@@ -88,9 +88,21 @@ temperature = 300.0            # inlets need one (THM011)
 
 The condition follows from the keys, so there is no `type` key. Walls and
 slip walls take any of them; walls without a table are adiabatic and the
-check lists them once (THM005). Outlets keep a zero gradient, symmetry
-planes and wedges pass no heat, and periodic pairs carry T across: an
-energy table there is refused (THM003), as a flux at an inlet is.
+check lists them once (THM005). Outlets keep a zero gradient where the
+flow leaves; where it flows back in (a wake or a recirculation that
+reaches the outlet) the face takes the outlet's `temperature` as a fixed
+value, or without one the temperature of its cell in the last iteration:
+
+```toml
+[boundary.outlet.energy]
+temperature = 300.0            # K: the air that flows back in
+```
+
+Give it whenever the flow may enter through an outlet: a zero gradient
+there would let the inflow take heat out of the matrix diagonal of its
+cell, and a conjugate run can then run away. Symmetry planes and wedges
+pass no heat and periodic pairs carry T across: an energy table there is
+refused (THM003), as a flux at an inlet or an outlet is.
 
 The check before the run (`foehn flow --check`) also refuses:
 - two conditions or none in one table, or a table of an unknown boundary

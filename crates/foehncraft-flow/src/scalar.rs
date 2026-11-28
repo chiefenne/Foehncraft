@@ -733,6 +733,16 @@ struct EnergyField {
     mu_eff_cp: Buf,
     /// Per boundary face.
     conds: Vec<ECond>,
+    /// The faces of the outlets (boundary face index) with the temperature
+    /// of their backflow (`[boundary.<outlet>.energy] temperature`), or
+    /// none: where the flow enters through them the face takes that
+    /// temperature (else the cell's of the last iteration) as a fixed
+    /// value, so the inflow never takes from the diagonal of its cell.
+    outflow: Vec<(usize, Option<Value>)>,
+    /// The coefficients (a, b) of the outlet faces at the last solve, in
+    /// the order of `outflow`: the solve applies them, the boundary state
+    /// between the iterations is a zero gradient, the summary books them.
+    outflow_ab: Vec<(f64, f64)>,
     /// Host copies of the connectivity and geometry.
     owner: Vec<u32>,
     neighbour: Vec<u32>,
@@ -1889,6 +1899,17 @@ impl Scalars {
             if let (Some(e), false) = (f.energy.as_deref(), tr) {
                 energy_levels(dev, e, f.phi, f.grad, conv)?;
             }
+            // the backflow condition of the outlets holds for the solve
+            // only: between the iterations an outlet is a zero gradient
+            // again, the state a restart rebuilds (D93)
+            if let Some(e) = f.energy.as_deref().filter(|e| !e.outflow.is_empty()) {
+                let (mut a, mut b) = (dev.download(f.bc_a)?, dev.download(f.bc_b)?);
+                for (fb, _) in &e.outflow {
+                    (a[*fb], b[*fb]) = (1.0, 0.0);
+                }
+                dev.upload(f.bc_a, &a)?;
+                dev.upload(f.bc_b, &b)?;
+            }
         }
         refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)?;
         Ok(out)
@@ -2180,11 +2201,18 @@ impl Scalars {
         self.fields
             .iter()
             .map(|f| {
+                let (mut a, mut b) = (dev.download(f.bc_a)?, dev.download(f.bc_b)?);
+                // the outlets as the last solve had them (backflow)
+                if let Some(e) = f.energy.as_deref() {
+                    for ((fb, _), &(ao, bo)) in e.outflow.iter().zip(&e.outflow_ab) {
+                        (a[*fb], b[*fb]) = (ao, bo);
+                    }
+                }
                 Ok((
                     f.name.clone(),
                     dev.download(f.phi)?,
-                    dev.download(f.bc_a)?,
-                    dev.download(f.bc_b)?,
+                    a,
+                    b,
                     dev.download(f.gamma)?,
                 ))
             })
@@ -3240,6 +3268,19 @@ impl Scalars {
                 conds[f - ni] = c.clone();
             }
         }
+        let mut outflow = Vec::new();
+        for p in &mesh.boundaries {
+            let Some(bc) = case.boundary.get(&p.name) else {
+                continue;
+            };
+            if crate::energy::side(bc) != crate::energy::Side::Outlet {
+                continue;
+            }
+            let back = crate::energy::backflow_temperature(case, env, &p.name)?;
+            for f in p.range() {
+                outflow.push((f - ni, back.clone()));
+            }
+        }
         let dn: Vec<f64> = (ni..nf)
             .map(|f| {
                 let (s, _) = geo.normal_area(f);
@@ -3596,6 +3637,8 @@ impl Scalars {
             (Vec::new(), Vec::new())
         };
         let energy = EnergyField {
+            outflow_ab: vec![(1.0, 0.0); outflow.len()],
+            outflow,
             dependent: sec.temperature_dependent,
             viscous_heating: sec.viscous_heating,
             source,
@@ -3979,7 +4022,8 @@ fn refresh_energy(
     let nf = e.owner.len();
     let ni = e.neighbour.len();
     let nb = nf - ni;
-    let tf: Vec<f64> = (0..nf)
+    let m = dev.download(mass_flux)?;
+    let mut tf: Vec<f64> = (0..nf)
         .map(|f| {
             let o = e.owner[f] as usize;
             if f < ni {
@@ -3990,6 +4034,15 @@ fn refresh_energy(
             }
         })
         .collect();
+    // an outlet face from the present flux and T only, not the condition
+    // of the last refresh (a restart does not store it, D93)
+    for (fb, back) in &e.outflow {
+        let f = ni + *fb;
+        tf[f] = match back {
+            Some(v) if m[f] < 0.0 => v.at(xf[*fb], t),
+            _ => tv[e.owner[f] as usize],
+        };
+    }
     let dep = e.dependent;
     // the material of a cell; a halo cell (on ranks, one material only, see
     // `add_energy`) has the fluid's
@@ -4158,7 +4211,6 @@ fn refresh_energy(
         .collect();
     let cap: Vec<f64> = e.cp_cell.iter().zip(&rho).map(|(c, r)| r * c).collect();
     dev.upload(e.capacity, &cap)?;
-    let m = dev.download(mass_flux)?;
     let cf: Vec<f64> = m.iter().zip(&e.cp_face).map(|(m, c)| m * c).collect();
     dev.upload(e.cflux, &cf)?;
     // the solid phase of the cycle loop (D204): the fluid–solid faces with
@@ -4247,6 +4299,19 @@ fn refresh_energy(
                 b[fb] = b_old[fb];
             }
         }
+    }
+    // backflow at the outlets: the given temperature, or the cell's of the
+    // last iteration, as a fixed value (a zero gradient would let the
+    // inflow take ṁ c_p from the diagonal of the cell)
+    for (k, (fb, back)) in e.outflow.iter().enumerate() {
+        let fb = *fb;
+        if m[ni + fb] < 0.0 {
+            a[fb] = 0.0;
+            b[fb] = back
+                .as_ref()
+                .map_or(tv[e.owner[ni + fb] as usize], |v| v.at(xf[fb], t));
+        }
+        e.outflow_ab[k] = (a[fb], b[fb]);
     }
     dev.upload(bc_a, &a)?;
     dev.upload(bc_b, &b)?;
