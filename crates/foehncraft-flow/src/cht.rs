@@ -338,6 +338,32 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
             );
         }
     }
+    // a region of zones without cells is a mesh that lost its zones (or a
+    // zone box that misses the domain), not an empty region to ignore
+    let mut count = vec![0usize; mesh.zones.len()];
+    for &z in &mesh.cell_zone {
+        if let Some(n) = count.get_mut(z as usize) {
+            *n += 1;
+        }
+    }
+    for (name, r) in &full_case.regions {
+        let n: usize = r
+            .zones
+            .iter()
+            .filter_map(|z| mesh.zones.iter().position(|y| y == z))
+            .map(|k| count[k])
+            .sum();
+        crate::need!(
+            n > 0,
+            REG_ZONE,
+            "[regions.{name}] has no cells: its zones {} hold no cell of the mesh",
+            r.zones
+                .iter()
+                .map(|z| format!("`{z}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
     let solid = solid_cells(&full_case, &mesh);
     let nc = mesh.n_cells;
     let mut local = vec![u32::MAX; nc];
@@ -385,11 +411,47 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
         }
     }
     let ni = mesh.n_interior_faces();
-    crate::need!(
-        mesh.periodic.is_none(),
-        ENE_UNSUPPORTED,
-        "periodic boundaries with solid regions are not in this version"
-    );
+    // periodic pairs through solid regions: the periodic faces of the
+    // fluid cells become boundary faces of their side again and are
+    // paired anew on the fluid view; those of the solids stay in the full
+    // mesh, where the energy equation conducts across them
+    let mut fluid_pairs: Vec<usize> = Vec::new();
+    if let Some(per) = &mesh.periodic {
+        for f in per.start..ni {
+            let (o, n) = (mesh.owner[f] as usize, mesh.neighbour[f] as usize);
+            let k = per.pair[f - per.start] as usize;
+            let pr = &per.pairs[k];
+            match (&solid[o], &solid[n]) {
+                (None, None) => {
+                    if !fluid_pairs.contains(&k) {
+                        fluid_pairs.push(k);
+                        b.declare_boundary(&pr.a);
+                        b.declare_boundary(&pr.b);
+                    }
+                }
+                (Some(a), Some(c)) if a == c => {}
+                (so, sn) => {
+                    let label = |r: &Option<String>| {
+                        r.as_ref()
+                            .map_or_else(|| "the fluid".to_string(), |r| format!("solid `{r}`"))
+                    };
+                    return Err(crate::diag::err(crate::diag::Diagnostic::new(
+                        crate::diag::ENE_UNSUPPORTED,
+                        format!(
+                            "periodic pair `{}`–`{}`: a face of {} meets a face of {} across \
+                             the pair (face at {:?}); the regions must repeat on both sides",
+                            pr.a,
+                            pr.b,
+                            label(so),
+                            label(sn),
+                            crate::fluids::face_centroid(&mesh, f)
+                        ),
+                    )));
+                }
+            }
+        }
+        fluid_pairs.sort_unstable();
+    }
     // (insertion order) full face and flip
     let mut inserted: Vec<(u32, bool)> = Vec::new();
     let mut interfaces = Vec::new();
@@ -400,9 +462,22 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
         }
         v
     };
+    let per_start = mesh.periodic_start();
     for f in 0..mesh.n_faces() {
         let o = mesh.owner[f] as usize;
-        if f < ni {
+        if f >= per_start && f < ni {
+            if solid[o].is_none() {
+                let per = mesh.periodic.as_ref().expect("periodic faces");
+                let pr = &per.pairs[per.pair[f - per_start] as usize];
+                let name = if pr.a_faces.contains(&f) {
+                    &pr.a
+                } else {
+                    &pr.b
+                };
+                b.add_boundary(&remap(mesh.face(f), false), local[o], name);
+                inserted.push((f as u32, false));
+            }
+        } else if f < ni {
             let n = mesh.neighbour[f] as usize;
             match (&solid[o], &solid[n]) {
                 (None, None) => {
@@ -443,14 +518,38 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
     let (fluid, order) = b
         .finish_with_order()
         .map_err(|e| anyhow!("fluid view: {e}"))?;
-    let face: Vec<u32> = order.iter().map(|&i| inserted[i as usize].0).collect();
-    let flip: Vec<bool> = order.iter().map(|&i| inserted[i as usize].1).collect();
+    let mut face: Vec<u32> = order.iter().map(|&i| inserted[i as usize].0).collect();
+    let mut flip: Vec<bool> = order.iter().map(|&i| inserted[i as usize].1).collect();
+    // the fluid's periodic pairs, with the translations of the full mesh
+    let fluid = match &mesh.periodic {
+        Some(per) if !fluid_pairs.is_empty() => {
+            let specs: Vec<foehncraft_mesh::periodic::PairSpec> = fluid_pairs
+                .iter()
+                .map(|&k| foehncraft_mesh::periodic::PairSpec {
+                    a: per.pairs[k].a.clone(),
+                    b: per.pairs[k].b.clone(),
+                    translation: Some(per.pairs[k].translation),
+                })
+                .collect();
+            let (m, ord) = foehncraft_mesh::periodic::pair_with_order(&fluid, &specs)
+                .map_err(|e| anyhow!("fluid view: {e}"))?;
+            face = ord.iter().map(|&i| face[i]).collect();
+            flip = ord.iter().map(|&i| flip[i]).collect();
+            m
+        }
+        _ => fluid,
+    };
     let fgeo = Geometry::compute(&fluid);
     // the case of the flow: the boundaries of the fluid view, the
     // interfaces as walls at rest
     let mut fc = full_case.clone();
-    fc.boundary
-        .retain(|name, _| fluid.boundaries.iter().any(|p| &p.name == name));
+    fc.boundary.retain(|name, _| {
+        fluid.boundaries.iter().any(|p| &p.name == name)
+            || fluid
+                .periodic
+                .as_ref()
+                .is_some_and(|p| p.pair_of(name).is_some())
+    });
     for name in &interfaces {
         let wall: crate::bc::BoundaryCondition =
             toml::from_str("type = \"wall\"").map_err(|e| anyhow!("interface wall: {e}"))?;

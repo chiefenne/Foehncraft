@@ -50,7 +50,7 @@ use crate::device::{
 use crate::diag::{self, Diagnostic};
 use crate::expr::{self, Env, Scalar, Value, Vars};
 use crate::limiter::{EpsilonScaling, LimiterFunction};
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use foehncraft_core::exact::ExactSumIter as _;
 use foehncraft_fv::disc::Discretisation;
 use foehncraft_fv::problem::BoundaryKind;
@@ -777,6 +777,11 @@ struct EnergyField {
     /// The conduction across region interfaces and in orthotropic solids
     /// (stage 7d2): contact resistances, one-sided gradients, cross terms.
     cond: Option<crate::conduction::Conduction>,
+    /// The heat-flux mode on periodic pairs (D109 (1)).
+    periodic: Vec<EnergyPeriodic>,
+    /// With the heat-flux mode in a domain whose temperature no boundary
+    /// fixes: the heat of all flux walls (W), which the jumps carry out.
+    periodic_total: Option<f64>,
     /// The heat sources of single regions (`[[energy.sources]]`): the
     /// cells and the power density (W/m³) as a value of x, y, z, t.
     region_src: Vec<(Vec<u32>, RegionSrc)>,
@@ -938,6 +943,84 @@ struct HeatFlux {
     /// x_f − x_P and x_f − (x_N + T) per face of side `b`, for the face
     /// values from both sides with their gradients.
     to_face: Vec<([f64; 3], [f64; 3])>,
+}
+
+impl HeatFlux {
+    /// The heat-flux mode on pair `k` of the periodic mesh `mesh`, with
+    /// the bulk value and its side.
+    fn on(
+        dev: &mut dyn FlowDevice,
+        mesh: &Mesh,
+        geo: &Geometry,
+        k: usize,
+        bulk: (f64, f64),
+    ) -> Result<Self> {
+        let per = mesh.periodic.as_ref().context("a periodic mesh")?;
+        let pair = &per.pairs[k];
+        let np = per.len();
+        let mut sign = vec![0.0; np];
+        for f in pair.a_faces.clone() {
+            sign[f - per.start] = -1.0;
+        }
+        for f in pair.b_faces.clone() {
+            sign[f - per.start] = 1.0;
+        }
+        let sign_b = dev.alloc(np)?;
+        dev.upload(sign_b, &sign)?;
+        let faces: Vec<u32> = pair.b_faces.clone().map(|f| f as u32).collect();
+        Ok(HeatFlux {
+            pair: k,
+            sign: sign_b,
+            q_in: 0.0,
+            delta: 0.0,
+            bulk,
+            owners: faces.iter().map(|&f| mesh.owner[f as usize]).collect(),
+            across: faces.iter().map(|&f| mesh.neighbour[f as usize]).collect(),
+            to_face: faces
+                .iter()
+                .map(|&f| {
+                    let f = f as usize;
+                    let xf = geo.face_centroid[f];
+                    let xo = geo.cell_centroid[mesh.owner[f] as usize];
+                    let xn = geo.cell_centroid[mesh.neighbour[f] as usize];
+                    let t = per.shift[f - per.start];
+                    (
+                        [xf[0] - xo[0], xf[1] - xo[1], xf[2] - xo[2]],
+                        [
+                            xf[0] - xn[0] - t[0],
+                            xf[1] - xn[1] - t[1],
+                            xf[2] - xn[2] - t[2],
+                        ],
+                    )
+                })
+                .collect(),
+            faces,
+        })
+    }
+}
+
+/// The largest implicit relaxation of a steady energy solve with the
+/// heat-flux mode of a periodic pair in a domain without a fixed
+/// temperature (see [`Scalars::solve`]).
+pub const PERIODIC_ENERGY_RELAXATION: f64 = 0.9;
+
+/// The heat-flux mode of the energy equation on one periodic pair (D109
+/// (1)): the fluid part of the pair gains the heat Q through its walls and
+/// interfaces, T jumps by Δ = Q/Σ ṁ c_p per period, and the part is shifted
+/// after each steady solve so that its bulk temperature is the given one.
+#[derive(Debug, Clone)]
+struct EnergyPeriodic {
+    /// The pair, its jump and bulk value (Δ in K).
+    hf: HeatFlux,
+    /// The cells of the fluid part (of the energy mesh) and per cell
+    /// whether it is one of them.
+    cells: Vec<u32>,
+    member: Vec<bool>,
+    /// The heat flow of the given flux walls of the part (W).
+    q_walls: f64,
+    /// Q of the last jump (W) and Σ ṁ c_p through side `b` (W/K).
+    q: f64,
+    capacity_flow: f64,
 }
 
 /// Device copy of one scalar on the host (restart, output).
@@ -1303,46 +1386,8 @@ impl Scalars {
                         heat_flux.is_none(),
                         "[scalars.{name}]: the heat-flux mode on more than one periodic pair"
                     );
-                    let np = per.len();
-                    let mut sign = vec![0.0; np];
-                    for f in pair.a_faces.clone() {
-                        sign[f - per.start] = -1.0;
-                    }
-                    for f in pair.b_faces.clone() {
-                        sign[f - per.start] = 1.0;
-                    }
-                    let sign_b = dev.alloc(np)?;
-                    dev.upload(sign_b, &sign)?;
-                    jump = Some(dev.alloc(np)?);
-                    let faces: Vec<u32> = pair.b_faces.clone().map(|f| f as u32).collect();
-                    heat_flux = Some(HeatFlux {
-                        pair: k,
-                        sign: sign_b,
-                        q_in: 0.0,
-                        delta: 0.0,
-                        bulk,
-                        owners: faces.iter().map(|&f| mesh.owner[f as usize]).collect(),
-                        across: faces.iter().map(|&f| mesh.neighbour[f as usize]).collect(),
-                        to_face: faces
-                            .iter()
-                            .map(|&f| {
-                                let f = f as usize;
-                                let xf = geo.face_centroid[f];
-                                let xo = geo.cell_centroid[mesh.owner[f] as usize];
-                                let xn = geo.cell_centroid[mesh.neighbour[f] as usize];
-                                let t = per.shift[f - per.start];
-                                (
-                                    [xf[0] - xo[0], xf[1] - xo[1], xf[2] - xo[2]],
-                                    [
-                                        xf[0] - xn[0] - t[0],
-                                        xf[1] - xn[1] - t[1],
-                                        xf[2] - xn[2] - t[2],
-                                    ],
-                                )
-                            })
-                            .collect(),
-                        faces,
-                    });
+                    jump = Some(dev.alloc(per.len())?);
+                    heat_flux = Some(HeatFlux::on(dev, mesh, geo, k, bulk)?);
                 }
             }
             fields.push(Field {
@@ -1537,6 +1582,17 @@ impl Scalars {
         for f in self.fields.iter_mut() {
             let s = f.settings.clone();
             let alpha = s.alpha(tr);
+            // the heat-flux mode in a domain whose temperature no boundary
+            // fixes: the steady rows alone are singular (all flux
+            // conditions), and the Krylov solver stalls on them; the
+            // implicit relaxation of at most PERIODIC_ENERGY_RELAXATION
+            // makes them regular and leaves the converged field unchanged
+            let alpha = match f.energy.as_deref() {
+                Some(e) if !tr && e.periodic_total.is_some() => {
+                    alpha.min(PERIODIC_ENERGY_RELAXATION)
+                }
+                _ => alpha,
+            };
             // the energy equation: properties from the current T, the heat
             // capacity flux, the boundary coefficients and the heat source
             let mut conv = mass_flux;
@@ -1552,6 +1608,7 @@ impl Scalars {
                 })
                 .and_then(|e| e.robin_sp);
             let mut mus = turb.map(|tc| (tc.mu, tc.mu_eff));
+            let jump_b = f.jump;
             if let Some(e) = f.energy.as_deref_mut() {
                 refresh_energy(
                     dev,
@@ -1579,6 +1636,8 @@ impl Scalars {
                 )?;
                 conv = e.cflux;
                 capacity = Some(e.capacity);
+                // the heat-flux mode of periodic pairs (D109 (1))
+                energy_jumps(dev, e, conv, jump_b)?;
                 if let Some(tc) = turb {
                     // the turbulent conductivity c_p μ_t/Pr_t and the
                     // Prandtl number μ c_p/k of the thermal law
@@ -1833,6 +1892,9 @@ impl Scalars {
                 };
                 dev.subtract(f.phi, at - hf.bulk.0)?;
             }
+            if let (Some(e), false) = (f.energy.as_deref(), tr) {
+                energy_levels(dev, e, f.phi, f.grad, conv)?;
+            }
         }
         refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)?;
         Ok(out)
@@ -1853,6 +1915,26 @@ impl Scalars {
                     Ok(Some((hf.pair, hf.delta, b - hf.delta, b)))
                 }
                 None => Ok(None),
+            })
+            .collect()
+    }
+
+    /// The heat-flux pairs of the energy equation: (pair, Δ (K), bulk
+    /// temperature on side `a` and side `b` (K), Q (W)).
+    pub fn energy_periodic_bulk(&self, dev: &mut dyn FlowDevice) -> Result<Vec<PairHeat>> {
+        let Some(f) = self
+            .fields
+            .iter()
+            .find(|f| f.energy.as_deref().is_some_and(|e| !e.periodic.is_empty()))
+        else {
+            return Ok(Vec::new());
+        };
+        let e = f.energy.as_deref().expect("the energy equation");
+        e.periodic
+            .iter()
+            .map(|p| {
+                let (b, _) = bulk_of(dev, f.phi, f.grad, e.cflux, &p.hf)?;
+                Ok((p.hf.pair, p.hf.delta, b - p.hf.delta, b, p.q))
             })
             .collect()
     }
@@ -3559,6 +3641,8 @@ impl Scalars {
             iface_law: (turb.law, turb.prt),
             iface_g: Vec::new(),
             cond,
+            periodic: Vec::new(),
+            periodic_total: None,
             region_src,
             normals,
             areas,
@@ -3577,6 +3661,34 @@ impl Scalars {
             mat_cell,
             regions,
         };
+        let mut energy = energy;
+        energy.periodic = energy_periodic(dev, mesh, geo, case, &energy, &energy.conds)?;
+        // a domain without a temperature or convection boundary: the jumps
+        // must carry out exactly the heat of the flux walls, else the
+        // all-Neumann system has no solution
+        if !energy.periodic.is_empty() {
+            let mut q = 0.0;
+            let mut anchored = false;
+            for (fb, c) in energy.conds.iter().enumerate() {
+                match c {
+                    ECond::Flux(v) => {
+                        let f = ni + fb;
+                        q += v.at(geo.face_centroid[f], 0.0) * geo.normal_area(f).1;
+                    }
+                    ECond::Temperature(_) | ECond::Convection(..) => anchored = true,
+                    ECond::Zero => {}
+                }
+            }
+            // the heat put in: flux walls and every volume source
+            q += part_source(&energy, geo, &vec![true; mesh.n_cells]);
+            energy.periodic_total = (!anchored).then_some(q);
+        }
+        let jump = if energy.periodic.is_empty() {
+            None
+        } else {
+            let per = mesh.periodic.as_ref().context("a periodic mesh")?;
+            Some(dev.alloc(per.len())?)
+        };
         let grad = Buf3 {
             x: dev.alloc(nc)?,
             y: dev.alloc(nc)?,
@@ -3589,7 +3701,7 @@ impl Scalars {
             psi,
             bc_a,
             bc_b,
-            jump: None,
+            jump,
             heat_flux: None,
             lsq: lsq_b,
             gamma,
@@ -3612,6 +3724,248 @@ impl Scalars {
         });
         Ok(())
     }
+}
+
+/// One heat-flux pair of the energy equation in the summaries: (pair,
+/// Δ (K), bulk temperature on side `a` and side `b` (K), Q (W)).
+pub type PairHeat = (usize, f64, f64, f64, f64);
+
+/// The heat-flux mode of the energy equation per periodic pair whose side
+/// has `periodic = "heat-flux"` (D109 (1)): the fluid part that the pair's
+/// faces belong to (fluid cells joined by faces between two fluid cells),
+/// the heat flow of its flux walls and volume sources; THM010 when the
+/// part has a boundary whose heat flow follows the temperature (a fixed
+/// temperature, a convection condition).
+fn energy_periodic(
+    dev: &mut dyn FlowDevice,
+    mesh: &Mesh,
+    geo: &Geometry,
+    case: &crate::case::FlowCase,
+    e: &EnergyField,
+    conds: &[ECond],
+) -> Result<Vec<EnergyPeriodic>> {
+    use crate::scalar::PeriodicMode;
+    let Some(per) = &mesh.periodic else {
+        return Ok(Vec::new());
+    };
+    let nc = mesh.n_cells;
+    let ni = mesh.n_interior_faces();
+    let fluid = |c: usize| e.mats[e.mat_cell[c] as usize].fluid;
+    let mut out = Vec::new();
+    for (k, pair) in per.pairs.iter().enumerate() {
+        let given = [(&pair.a, -1.0), (&pair.b, 1.0)]
+            .into_iter()
+            .find_map(|(b, sd)| {
+                case.boundary_energy
+                    .get(b)
+                    .filter(|t| t.periodic == Some(PeriodicMode::HeatFlux))
+                    .map(|t| (b.clone(), t.bulk_temperature.unwrap_or(0.0), sd))
+            });
+        let Some((side, bulk, sd)) = given else {
+            continue;
+        };
+        let err = |msg: String| {
+            crate::diag::err(
+                crate::diag::Diagnostic::new(
+                    crate::diag::ENE_BOUNDARY,
+                    format!("[boundary.{side}.energy] periodic = \"heat-flux\": {msg}"),
+                )
+                .key(format!("boundary.{side}.energy")),
+            )
+        };
+        // the thermal part of the pair: from the owners of its faces through
+        // the faces between cells of the materials that the pair crosses
+        // (a pair of fluid faces: that fluid; a pair across a fluid and its
+        // walls: both, which then carry the same jump)
+        let mut on_pair = vec![false; e.mats.len()];
+        for f in pair.a_faces.clone().chain(pair.b_faces.clone()) {
+            on_pair[e.mat_cell[mesh.owner[f] as usize] as usize] = true;
+        }
+        let inside = |c: usize| on_pair[e.mat_cell[c] as usize];
+        let mut member = vec![false; nc];
+        let mut stack: Vec<usize> = Vec::new();
+        for f in pair.a_faces.clone().chain(pair.b_faces.clone()) {
+            let o = mesh.owner[f] as usize;
+            if !member[o] {
+                member[o] = true;
+                stack.push(o);
+            }
+        }
+        while let Some(c) = stack.pop() {
+            for (f, _) in mesh.cell_face_iter(c) {
+                if f >= ni {
+                    continue;
+                }
+                let (o, n) = (mesh.owner[f] as usize, mesh.neighbour[f] as usize);
+                let other = if o == c { n } else { o };
+                if other < nc && !member[other] && inside(other) {
+                    member[other] = true;
+                    stack.push(other);
+                }
+            }
+        }
+        if !(0..nc).any(|c| member[c] && fluid(c)) {
+            return Err(err(format!(
+                "the pair `{}`–`{}` has no fluid faces: the heat-flux mode is the trend of a \
+                 fluid that gains heat",
+                pair.a, pair.b
+            )));
+        }
+        let mut q_walls = 0.0;
+        for f in ni..mesh.n_faces() {
+            let o = mesh.owner[f] as usize;
+            if !member[o] {
+                continue;
+            }
+            match &conds[f - ni] {
+                ECond::Zero => {}
+                ECond::Flux(v) => {
+                    // a steady run: an expression of x, y, z at its face
+                    q_walls += v.at(geo.face_centroid[f], 0.0) * geo.normal_area(f).1;
+                }
+                ECond::Temperature(_) | ECond::Convection(..) => {
+                    let b = mesh
+                        .boundary_of(f)
+                        .map_or("?", |p| mesh.boundaries[p].name.as_str());
+                    return Err(err(format!(
+                        "boundary `{b}` of the part of the pair (regions {}) has a temperature \
+                         or a convection condition: its heat flow follows the temperature \
+                         level, so the part has no linear thermally developed state; use flux \
+                         walls, or give the regions of the pair periodic pairs of their own \
+                         (the heat-flux mode on the fluid's pair, the plain mode on the \
+                         others)",
+                        e.regions
+                            .iter()
+                            .zip(&on_pair)
+                            .filter(|(_, o)| **o)
+                            .map(|(r, _)| r.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )));
+                }
+            }
+        }
+        let cells: Vec<u32> = (0..nc as u32).filter(|&c| member[c as usize]).collect();
+        // the volume sources of the part are a constant part of Q
+        q_walls += part_source(e, geo, &member);
+        out.push(EnergyPeriodic {
+            hf: HeatFlux::on(dev, mesh, geo, k, (bulk, sd))?,
+            cells,
+            member,
+            q_walls,
+            q: 0.0,
+            capacity_flow: 0.0,
+        });
+    }
+    Ok(out)
+}
+
+/// The heat of the volume sources in the cells of `member` (W), steady:
+/// `[energy] source` and the region sources at t = 0.
+fn part_source(e: &EnergyField, geo: &Geometry, member: &[bool]) -> f64 {
+    let mut q = Vec::new();
+    if let Some(src) = &e.source {
+        for (c, m) in member.iter().enumerate() {
+            if *m {
+                q.push(src.at(e.cells[c], 0.0) * geo.cell_volume[c]);
+            }
+        }
+    }
+    for (cells, src) in &e.region_src {
+        for &c in cells {
+            let c = c as usize;
+            if member.get(c) != Some(&true) {
+                continue;
+            }
+            q.push(match src {
+                RegionSrc::Density(v) => v.at(e.cells[c], 0.0) * geo.cell_volume[c],
+                RegionSrc::Power(p, vol) => p.at([0.0; 3], 0.0) / vol * geo.cell_volume[c],
+            });
+        }
+    }
+    q.iter().copied().exact_sum()
+}
+
+/// The jumps of the heat-flux mode of the energy equation before a solve:
+/// Δ = Q/Σ Ċ per pair, Q from the interface heat flows of the last solve
+/// and the flux walls, Ċ the heat capacity flux `conv`.
+fn energy_jumps(
+    dev: &mut dyn FlowDevice,
+    e: &mut EnergyField,
+    conv: Buf,
+    jump: Option<Buf>,
+) -> Result<()> {
+    let Some(jump) = jump else {
+        return Ok(());
+    };
+    if e.periodic.is_empty() {
+        return Ok(());
+    }
+    dev.fill(jump, 0.0)?;
+    for i in 0..e.periodic.len() {
+        let q_if = e
+            .cond
+            .as_ref()
+            .map_or(0.0, |c| c.heat_into(&e.periodic[i].member));
+        let p = &mut e.periodic[i];
+        let m = dev.gather(conv, &p.hf.faces)?;
+        let den = m.iter().copied().exact_sum();
+        anyhow::ensure!(
+            den.abs() > 0.0,
+            "the heat-flux mode of the energy equation needs a flow through the periodic pair"
+        );
+        p.q = q_if + p.q_walls;
+        p.capacity_flow = den;
+    }
+    // without a fixed temperature the jumps take out exactly the heat of
+    // the flux walls (the interface heat of the last solve does not sum
+    // to it before convergence): the difference spread over the pairs by
+    // their |Q|
+    if let Some(total) = e.periodic_total {
+        let sum: f64 = e.periodic.iter().map(|p| p.q).exact_sum();
+        let w: f64 = e.periodic.iter().map(|p| p.q.abs()).exact_sum();
+        let n = e.periodic.len() as f64;
+        for p in &mut e.periodic {
+            let share = if w > 0.0 { p.q.abs() / w } else { 1.0 / n };
+            p.q -= (sum - total) * share;
+        }
+    }
+    for p in &e.periodic {
+        dev.lincomb(jump, 1.0, jump, p.q / p.capacity_flow, p.hf.sign)?;
+    }
+    for p in &mut e.periodic {
+        p.hf.delta = p.q / p.capacity_flow;
+    }
+    Ok(())
+}
+
+/// The level of the heat-flux mode of the energy equation after a steady
+/// solve: each part shifted so that its bulk temperature on the given side
+/// is the given one.
+fn energy_levels(
+    dev: &mut dyn FlowDevice,
+    e: &EnergyField,
+    phi: Buf,
+    grad: Buf3,
+    conv: Buf,
+) -> Result<()> {
+    if e.periodic.is_empty() {
+        return Ok(());
+    }
+    let mut t = dev.download(phi)?;
+    for p in &e.periodic {
+        let (bulk_b, _) = bulk_of(dev, phi, grad, conv, &p.hf)?;
+        let at = if p.hf.bulk.1 < 0.0 {
+            bulk_b - p.hf.delta
+        } else {
+            bulk_b
+        };
+        let shift = at - p.hf.bulk.0;
+        for &c in &p.cells {
+            t[c as usize] -= shift;
+        }
+    }
+    dev.upload(phi, &t)
 }
 
 /// The energy refresh before a solve (stage 7a1): c_p, k (and μ) from the
@@ -4614,6 +4968,7 @@ pub(crate) fn summaries_on(
     let mut data = sc.host_data(fl.dev.as_mut())?;
     // the heat-flux pairs: Δ and the bulk values of the level fix
     let deltas = sc.periodic_bulk(fl.dev.as_mut(), fl.f.mass_flux)?;
+    let energy_pairs = sc.energy_periodic_bulk(fl.dev.as_mut())?;
     let mut m = fl.dev.download(fl.f.mass_flux)?;
     // the flow relative to a deforming mesh (stage MS0; one rank only)
     if let Some(gf) = &fl.phys.grid_flux {
@@ -4785,6 +5140,15 @@ pub(crate) fn summaries_on(
             Some(_) => sc.energy_held_storage(fl.dev.as_mut())?,
             None => 0.0,
         };
+        // the heat-flux mode of the energy equation: the heat that leaves
+        // with the jump of each pair, ṁ c_p Δ, is convection out of the
+        // module
+        if heat.is_some() {
+            for p in &energy_pairs {
+                bal.convection -= p.4;
+                largest = largest.max(p.4.abs());
+            }
+        }
         let energy = heat.as_ref().map(|(_, src)| {
             bal.source = *src;
             largest = largest.max(src.abs());
@@ -4851,7 +5215,13 @@ pub(crate) fn summaries_on(
         // diffusive flux into the domain the axial conduction
         if let Some(per) = &mesh.periodic {
             for (k, pair) in per.pairs.iter().enumerate() {
-                let hf = delta.filter(|d| d.0 == k);
+                let hf = delta.filter(|d| d.0 == k).or_else(|| {
+                    energy_pairs
+                        .iter()
+                        .filter(|_| heat.is_some())
+                        .find(|d| d.0 == k)
+                        .map(|d| (d.0, d.1, d.2, d.3))
+                });
                 let dk = hf.map_or(0.0, |d| d.1);
                 for (bname, faces, sd, bulk) in [
                     (&pair.a, pair.a_faces.clone(), -1.0, hf.map(|d| d.2)),

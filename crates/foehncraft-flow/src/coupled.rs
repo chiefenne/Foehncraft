@@ -1159,6 +1159,11 @@ impl Flow {
             self.dev.scale_entry(pval, pos, 2.0)?;
             self.dev.scale_entry(w.pval, pos, 2.0)?;
         }
+        for i in 0..self.part_references.len() {
+            let pos = self.disc.sell.pos(self.part_references[i], 0);
+            self.dev.scale_entry(pval, pos, 2.0)?;
+            self.dev.scale_entry(w.pval, pos, 2.0)?;
+        }
         self.dev.sync()?;
         self.timings.pressure_assembly += tm.elapsed().as_secs_f64();
         let rebuild = (self.iteration - 1).is_multiple_of(s.amg_rebuild);
@@ -1202,6 +1207,10 @@ impl Flow {
         self.dev.pressure_rows(w.cf, w.mc, w.pval, w.prhs)?;
         if let Some(rc) = self.reference_cell {
             let pos = self.disc.sell.pos(rc, 0);
+            self.dev.scale_entry(w.pval, pos, 2.0)?;
+        }
+        for i in 0..self.part_references.len() {
+            let pos = self.disc.sell.pos(self.part_references[i], 0);
             self.dev.scale_entry(w.pval, pos, 2.0)?;
         }
         self.dev.fill(w.pc, 0.0)?;

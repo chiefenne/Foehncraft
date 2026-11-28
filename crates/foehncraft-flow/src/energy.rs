@@ -851,6 +851,19 @@ pub struct EnergyBoundary {
     /// The ambient temperature of `heat_transfer_coefficient` (K).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ambient_temperature: Option<Scalar>,
+    /// On a side of a periodic pair: `"periodic"` (T crosses unchanged, the
+    /// default) or `"heat-flux"`, the thermally developed mode of a fluid
+    /// that gains or loses heat (D109 (1)): T rises by the jump
+    /// Δ = Q/(ṁ c_p) per period, Q the heat that enters the fluid part of
+    /// the pair through its walls and interfaces, and the level follows
+    /// from `bulk_temperature`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub periodic: Option<crate::scalar::PeriodicMode>,
+    /// The bulk (mixing-cup) temperature (K) of the fluid on this side of a
+    /// `periodic = "heat-flux"` pair: where along the long duct the module
+    /// sits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bulk_temperature: Option<f64>,
 }
 
 /// Moves the per-physics sub-tables `energy` out of the
@@ -918,6 +931,67 @@ pub(crate) enum Condition {
     HeatFlux(expr::Value),
     /// h and T_amb.
     Convection(expr::Value, expr::Value),
+}
+
+/// `[boundary.<side>.energy]` of a periodic pair: `periodic` and
+/// `bulk_temperature` (ENE002), only on a side of a pair (THM003).
+fn validate_periodic_energy(
+    case: &crate::case::FlowCase,
+    b: &str,
+    t: &EnergyBoundary,
+    bc: &BoundaryCondition,
+) -> Result<()> {
+    use crate::scalar::PeriodicMode;
+    let key = format!("boundary.{b}.energy");
+    crate::need!(
+        side(bc) == Side::Periodic,
+        THM_SIDE,
+        "[{key}]: `periodic` and `bulk_temperature` belong to a side of a periodic pair; \
+         `{b}` is a {}",
+        bc.type_name()
+    );
+    crate::need!(
+        t.count() == 0 && t.ambient_temperature.is_none(),
+        ENE_BOUNDARY,
+        "[{key}]: a periodic side takes only `periodic` and `bulk_temperature`"
+    );
+    match t.periodic.unwrap_or(PeriodicMode::Periodic) {
+        PeriodicMode::Periodic => crate::need!(
+            t.bulk_temperature.is_none(),
+            ENE_BOUNDARY,
+            "[{key}]: `bulk_temperature` belongs to `periodic = \"heat-flux\"`"
+        ),
+        PeriodicMode::HeatFlux => {
+            let tb = t.bulk_temperature;
+            crate::need!(
+                tb.is_some_and(|v| v.is_finite() && v > 0.0),
+                ENE_BOUNDARY,
+                "[{key}]: `periodic = \"heat-flux\"` needs `bulk_temperature` (K, > 0): the \
+                 mixing-cup temperature of the fluid on this side, which fixes the level of \
+                 the thermally developed field"
+            );
+            crate::need!(
+                case.time.is_none(),
+                ENE_UNSUPPORTED,
+                "[{key}]: the heat-flux mode of the energy equation is steady in this version"
+            );
+            let partner = crate::bc::periodic_pairs(&case.boundary)?
+                .into_iter()
+                .find(|p| p.spec.a == b || p.spec.b == b)
+                .map(|p| if p.spec.a == b { p.spec.b } else { p.spec.a });
+            if let Some(o) = partner
+                && let Some(ot) = case.boundary_energy.get(&o)
+            {
+                crate::need!(
+                    ot.periodic.is_none() && ot.bulk_temperature.is_none(),
+                    ENE_BOUNDARY,
+                    "[{key}] and [boundary.{o}.energy]: give the periodic mode on one side of \
+                     the pair"
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 impl EnergyBoundary {
@@ -1106,6 +1180,10 @@ pub fn validate(case: &crate::case::FlowCase, env: &Env) -> Result<()> {
                 .key(key),
             ));
         };
+        if t.periodic.is_some() || t.bulk_temperature.is_some() {
+            validate_periodic_energy(case, b, t, bc)?;
+            continue;
+        }
         crate::need!(
             t.count() == 1,
             ENE_BOUNDARY,
@@ -1199,10 +1277,14 @@ pub fn validate(case: &crate::case::FlowCase, env: &Env) -> Result<()> {
     // convection boundary (THM001); without one, a net heat input has no
     // way out (THM002)
     if !transient {
+        // (the heat-flux mode of a periodic pair carries the heat out
+        // through the jump and fixes the level by its bulk temperature)
         let anchored = case.boundary.iter().any(|(b, bc)| {
             side(bc) == Side::Inlet
                 || case.boundary_energy.get(b).is_some_and(|t| {
-                    t.temperature.is_some() || t.heat_transfer_coefficient.is_some()
+                    t.temperature.is_some()
+                        || t.heat_transfer_coefficient.is_some()
+                        || t.bulk_temperature.is_some()
                 })
         });
         if !anchored {

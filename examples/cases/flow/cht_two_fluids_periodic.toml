@@ -1,0 +1,125 @@
+# Water and a light oil on the two sides of a steel plate, one periodic
+# module of a long parallel-flow exchanger: two fluids, each with a
+# periodic pair of its own, its own mass-flow drive and its own heat-flux
+# mode, and the plate with a plain periodic pair (periodic conjugate heat
+# transfer, D109 (1), D112, D194).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cht_two_fluids_periodic.toml
+#
+# The channels of cht_counterflow_two_fluids.toml (2 mm water, 0.5 mm
+# steel, 2 mm oil) on a module of L = 10 mm. Each drive acts only on the
+# fluid part its pair belongs to: 0.2 g/s water and 0.17 g/s oil per mm
+# depth (U = 0.1 m/s each). The bulk temperatures at xmin are given, 340 K
+# water and 300 K oil; the heat the water gives off per module,
+#
+#   Q = U A (T_b,water − T_b,oil),   1/U = 1/h_w + t/k_p + 1/h_o,
+#
+# with the fully developed h = 5.385 k / (2 h) of a channel heated on one
+# side, is 0.057 W, and the jumps are Δ = −Q/(ṁ c_p) for the water and
+# +Q/(ṁ c_p) for the oil (about 0.07 K and 0.17 K, small against the
+# 40 K between the fluids, so the plate's plain periodicity is a fair
+# approximation of its trend).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.01, 0.0045, 0.001]
+cells = [10, 18, 1]
+split = [
+  { boundary = "xmin", axis = "y", at = 0.0025, name = "oil_a" },
+  { boundary = "xmin", axis = "y", at = 0.002, name = "plate_a" },
+  { boundary = "xmax", axis = "y", at = 0.0025, name = "oil_b" },
+  { boundary = "xmax", axis = "y", at = 0.002, name = "plate_b" },
+]
+zones = [
+  { name = "water", lower = [0.0, 0.0, 0.0], upper = [0.01, 0.002, 0.001] },
+  { name = "plate", lower = [0.0, 0.002, 0.0], upper = [0.01, 0.0025, 0.001] },
+  { name = "oil", lower = [0.0, 0.0025, 0.0], upper = [0.01, 0.0045, 0.001] },
+]
+
+[fluid]
+material = "water"
+temperature = 320.0
+
+[materials.light-oil]
+kind = "liquid"
+description = "a made-up light oil with constant properties (not a database material)"
+density = 850.0
+viscosity = 0.005
+specific_heat = 2000.0
+conductivity = 0.13
+
+[materials.plate-steel]
+kind = "solid"
+description = "a stainless steel plate with constant properties"
+density = 7900.0
+specific_heat = 500.0
+conductivity = 15.0
+
+[regions.water]
+kind = "fluid"
+zones = ["water"]
+
+[regions.oil]
+kind = "fluid"
+zones = ["oil"]
+material = "light-oil"
+
+[regions.plate]
+kind = "solid"
+zones = ["plate"]
+material = "plate-steel"
+
+[energy]
+initial = 320.0
+temperature_dependent = false
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+mass_flow = 1.9931e-4              # kg/s: water, U = 0.1 m/s
+[boundary.xmin.energy]
+periodic = "heat-flux"
+bulk_temperature = 340.0
+[boundary.xmax]
+type = "periodic"
+
+[boundary.oil_a]
+type = "periodic"
+partner = "oil_b"
+mass_flow = 1.7e-4                 # kg/s: oil, U = 0.1 m/s
+[boundary.oil_a.energy]
+periodic = "heat-flux"
+bulk_temperature = 300.0
+[boundary.oil_b]
+type = "periodic"
+
+[boundary.plate_a]
+type = "periodic"
+partner = "plate_b"
+[boundary.plate_b]
+type = "periodic"
+
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-9
+max_iterations = 3000
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-12
+max_iter = 300
+
+[output]
+vtkhdf = false
+wall_csv = false

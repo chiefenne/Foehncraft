@@ -901,11 +901,27 @@
     "gaps written"
    ],
    "gaps": [
-    "V7.33 in its planar form only (no double pipe, no thin-wall run: thin walls between fluids come with MF-D)",
+    "V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; no thin-wall run: thin walls between fluids come with MF-D)",
     "V7.34 (closed parts with their own reference and p₀) and V7.35 (tube-and-fin cell) not built yet (MF-B, MF-D)",
     "variable density, gravity, rotating zones and passive scalars refused with several fluids (REG006)",
     "one turbulence model for all fluids (models per region: MF-C)",
     "the shell and tube exchanger (application 203) is a demonstration: one mesh, the water-side heat flows swing by a few percent (C3), constant fluid properties, no comparison with a tube-bank correlation"
+   ],
+   "range": {}
+  },
+  {
+   "id": "cht.periodic",
+   "title": "Periodic conjugate heat transfer: pairs through fluids and solids, the developed temperature per fluid",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "steady only (ENE006 in a time loop)",
+    "the solids carry T across plain pairs, without the trend of the fluids (exact only for a small trend against the temperature differences of the module)",
+    "no fixed-temperature or convection walls in a heat-flux part (THM010): that needs the wall-temperature mode (D109 (2)), not built for the energy equation",
+    "laminar cases only, no turbulent or 3D-flow reference case (a finned or ribbed module against a correlation)",
+    "no radiation across gaps yet (R1b)"
    ],
    "range": {}
   },

@@ -1082,7 +1082,23 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/fluids.rs::two_fluids_touching_are_refused", what = "REG004 for two fluids sharing a face" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/fluids.rs::a_part_without_pressure_level_is_refused", what = "REG003 for a fluid part without a pressure boundary" },
 ]
-gaps = ["V7.33 in its planar form only (no double pipe, no thin-wall run: thin walls between fluids come with MF-D)", "V7.34 (closed parts with their own reference and p₀) and V7.35 (tube-and-fin cell) not built yet (MF-B, MF-D)", "variable density, gravity, rotating zones and passive scalars refused with several fluids (REG006)", "one turbulence model for all fluids (models per region: MF-C)", "the shell and tube exchanger (application 203) is a demonstration: one mesh, the water-side heat flows swing by a few percent (C3), constant fluid properties, no comparison with a tube-bank correlation"]
+gaps = ["V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; no thin-wall run: thin walls between fluids come with MF-D)", "V7.34 (closed parts with their own reference and p₀) and V7.35 (tube-and-fin cell) not built yet (MF-B, MF-D)", "variable density, gravity, rotating zones and passive scalars refused with several fluids (REG006)", "one turbulence model for all fluids (models per region: MF-C)", "the shell and tube exchanger (application 203) is a demonstration: one mesh, the water-side heat flows swing by a few percent (C3), constant fluid properties, no comparison with a tube-bank correlation"]
+
+[[feature]]
+id = "cht.periodic"
+area = "Conjugate heat transfer"
+title = "Periodic conjugate heat transfer: pairs through fluids and solids, the developed temperature per fluid"
+switch = "[boundary.<name>.energy] periodic = \"heat-flux\", bulk_temperature"
+decisions = ["D109", "D112", "D194"]
+evidence = [
+  { kind = "exact", case = "cht_concentric_pipes_periodic", what = "two concentric pipes with an air gap on a 5° wedge, three fluids and three solids with their own pairs: 28.733 W/m against the series of the developed laminar resistances (Nu 48/11 and 5.7776, the exact annulus value), 28.73 W/m; the four interfaces agree to 10⁻⁴", doc = "docs/gallery/energy.md#periodic-cht" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/cht_periodic.rs::concentric_pipes_pass_the_series_heat_flow", what = "q' within 1 % of 28.73 W/m, the layers to 10⁻³, the insulation below 10⁻⁵, the bulk temperatures 360 K and 300 K to 10⁻⁹ K" },
+  { kind = "exact", case = "cht_channel_walls_periodic", test = "crates/foehncraft-flow/tests/cht_periodic.rs::walled_channel_takes_the_developed_nusselt_number", what = "one pair across a channel and its two conducting slabs heated from outside: Nu 8.257 against 140/17 = 8.235" },
+  { kind = "consistency", case = "cht_two_fluids_periodic", test = "crates/foehncraft-flow/tests/cht_periodic.rs::two_fluids_take_their_own_drives_and_jumps", what = "water and oil across a plate, each with its own drive and jump: Q within 2 % of the series value, the two jumps carry the same Q" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/cht_periodic.rs::sources_and_expression_fluxes_count_in_the_jump", what = "the walled channel heated by volume sources in the slabs (Nu 140/17 to 1 %) or by a heat flux 0.5 + 0.5 x: the same jump 4 mK, the ledger closed to 10⁻⁸" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/cht_periodic.rs::periodic_energy_conditions_are_checked", what = "THM010 and THM003 for misplaced or incomplete heat-flux pairs and for a fixed-temperature wall in a heat-flux part" },
+]
+gaps = ["steady only (ENE006 in a time loop)", "the solids carry T across plain pairs, without the trend of the fluids (exact only for a small trend against the temperature differences of the module)", "no fixed-temperature or convection walls in a heat-flux part (THM010): that needs the wall-temperature mode (D109 (2)), not built for the energy equation", "laminar cases only, no turbulent or 3D-flow reference case (a finned or ribbed module against a correlation)", "no radiation across gaps yet (R1b)"]
 
 [[feature]]
 id = "cht.turbulent"
