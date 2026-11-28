@@ -1,3 +1,1 @@
-### Fixed
-
-- A static-pressure outlet with backflow no longer lets the energy equation run away in conjugate cases: an outlet takes a `temperature` for the flow that enters through it (`[boundary.<outlet>.energy] temperature = ...`). Without one, it uses the lagged cell value. Any other energy key at an outlet is refused (THM003).
+- **Backflow at an energy outlet.** At a static-pressure outlet with backflow, the zero-gradient temperature let the energy equation run away in conjugate cases. The flow that enters now takes the outlet's `temperature` (`[boundary.<outlet>.energy] temperature = ...`), or the lagged cell value without one. Any other energy key at an outlet is refused (THM003).
