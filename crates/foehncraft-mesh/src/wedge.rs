@@ -119,7 +119,7 @@ pub fn revolve(m: &Mesh, angle: f64) -> Result<Mesh, String> {
             order.push(k);
         }
     }
-    let mut out = soup.finish(&order, |b: BoundaryFace| {
+    let out = soup.finish(&order, |b: BoundaryFace| {
         let mut v = b.nodes.to_vec();
         v.sort_unstable();
         names

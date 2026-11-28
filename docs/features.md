@@ -130,7 +130,14 @@ validated range, one mesh only, …) in its report and its JSON result.
   each with its own pressure level; a water / oil counterflow exchanger
   across a steel plate meets ε–NTU to 0.07 %, and a shell and tube
   exchanger runs hot air, water and steel in one case on 0.48 M
-  tetrahedra (application 203, a demonstration on one mesh).
+  tetrahedra (application 203, a demonstration on one mesh). Periodic
+  conjugate heat transfer (D109 (1)): periodic pairs through fluids and
+  solids, a mass-flow drive and a pressure level per fluid part, and the
+  thermally developed heat-flux mode of the energy equation with a bulk
+  temperature per fluid (steady); one module of two concentric pipes with
+  an air gap (three fluids, three solids, no inlet or outlet) passes 28.733
+  W/m against the exact series of the developed laminar resistances,
+  28.73 W/m.
 - **Gravity and buoyancy.** `[gravity]` and the Boussinesq buoyancy
   (`[buoyancy] model = "boussinesq"`) in SIMPLEC and the coupled algorithm.
   The solver works with the reduced pressure p′ = p − ρ_ref g·(x − x_ref)

@@ -1915,10 +1915,7 @@ impl Scalars {
 
     /// The heat-flux pairs of the energy equation: (pair, Δ (K), bulk
     /// temperature on side `a` and side `b` (K), Q (W)).
-    pub fn energy_periodic_bulk(
-        &self,
-        dev: &mut dyn FlowDevice,
-    ) -> Result<Vec<(usize, f64, f64, f64, f64)>> {
+    pub fn energy_periodic_bulk(&self, dev: &mut dyn FlowDevice) -> Result<Vec<PairHeat>> {
         let Some(f) = self
             .fields
             .iter()
@@ -3655,18 +3652,15 @@ impl Scalars {
             for (fb, c) in energy.conds.iter().enumerate() {
                 match c {
                     ECond::Flux(v) => {
-                        q += v.constant().unwrap_or(0.0) * geo.normal_area(ni + fb).1;
+                        let f = ni + fb;
+                        q += v.at(geo.face_centroid[f], 0.0) * geo.normal_area(f).1;
                     }
                     ECond::Temperature(_) | ECond::Convection(..) => anchored = true,
                     ECond::Zero => {}
                 }
             }
-            crate::need!(
-                anchored || (energy.source.is_none() && energy.region_src.is_empty()),
-                ENE_UNSUPPORTED,
-                "the heat-flux mode of a periodic pair in a domain without a temperature or \
-                 convection boundary and with volume heat sources is not in this version"
-            );
+            // the heat put in: flux walls and every volume source
+            q += part_source(&energy, geo, &vec![true; mesh.n_cells]);
             energy.periodic_total = (!anchored).then_some(q);
         }
         let jump = if energy.periodic.is_empty() {
@@ -3712,12 +3706,16 @@ impl Scalars {
     }
 }
 
+/// One heat-flux pair of the energy equation in the summaries: (pair,
+/// Δ (K), bulk temperature on side `a` and side `b` (K), Q (W)).
+pub type PairHeat = (usize, f64, f64, f64, f64);
+
 /// The heat-flux mode of the energy equation per periodic pair whose side
 /// has `periodic = "heat-flux"` (D109 (1)): the fluid part that the pair's
 /// faces belong to (fluid cells joined by faces between two fluid cells),
-/// the heat flow of its flux walls; ENE002 when the part has a boundary
-/// whose heat flow follows the temperature (a fixed temperature, a
-/// convection condition, an inlet) or a volume source.
+/// the heat flow of its flux walls and volume sources; THM010 when the
+/// part has a boundary whose heat flow follows the temperature (a fixed
+/// temperature, a convection condition).
 fn energy_periodic(
     dev: &mut dyn FlowDevice,
     mesh: &Mesh,
@@ -3802,10 +3800,8 @@ fn energy_periodic(
             match &conds[f - ni] {
                 ECond::Zero => {}
                 ECond::Flux(v) => {
-                    let q = v.constant().ok_or_else(|| {
-                        err("a heat flux given as an expression on a wall of the part".into())
-                    })?;
-                    q_walls += q * geo.normal_area(f).1;
+                    // a steady run: an expression of x, y, z at its face
+                    q_walls += v.at(geo.face_centroid[f], 0.0) * geo.normal_area(f).1;
                 }
                 ECond::Temperature(_) | ECond::Convection(..) => {
                     let b = mesh
@@ -3829,16 +3825,9 @@ fn energy_periodic(
                 }
             }
         }
-        if e.source.is_some()
-            || e.region_src
-                .iter()
-                .any(|(cs, _)| cs.iter().any(|&c| member.get(c as usize) == Some(&true)))
-        {
-            return Err(err(
-                "a volume heat source in the fluid part is not counted in Q in this version".into(),
-            ));
-        }
         let cells: Vec<u32> = (0..nc as u32).filter(|&c| member[c as usize]).collect();
+        // the volume sources of the part are a constant part of Q
+        q_walls += part_source(e, geo, &member);
         out.push(EnergyPeriodic {
             hf: HeatFlux::on(dev, mesh, geo, k, (bulk, sd))?,
             cells,
@@ -3849,6 +3838,32 @@ fn energy_periodic(
         });
     }
     Ok(out)
+}
+
+/// The heat of the volume sources in the cells of `member` (W), steady:
+/// `[energy] source` and the region sources at t = 0.
+fn part_source(e: &EnergyField, geo: &Geometry, member: &[bool]) -> f64 {
+    let mut q = Vec::new();
+    if let Some(src) = &e.source {
+        for (c, m) in member.iter().enumerate() {
+            if *m {
+                q.push(src.at(e.cells[c], 0.0) * geo.cell_volume[c]);
+            }
+        }
+    }
+    for (cells, src) in &e.region_src {
+        for &c in cells {
+            let c = c as usize;
+            if member.get(c) != Some(&true) {
+                continue;
+            }
+            q.push(match src {
+                RegionSrc::Density(v) => v.at(e.cells[c], 0.0) * geo.cell_volume[c],
+                RegionSrc::Power(p, vol) => p.at([0.0; 3], 0.0) / vol * geo.cell_volume[c],
+            });
+        }
+    }
+    q.iter().copied().exact_sum()
 }
 
 /// The jumps of the heat-flux mode of the energy equation before a solve:

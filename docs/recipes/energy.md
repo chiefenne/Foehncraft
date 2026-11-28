@@ -1145,10 +1145,13 @@ it a heat flux on a wall, or the heat has nowhere to go.
 given one on the side with the key); the heat flow of the `interface-…`
 boundaries; the ledger books ṁ c_p Δ of each pair as convection and closes.
 
-**Limits.** Steady runs only (ENE006 in a time loop). The fluid of a
-heat-flux pair may have no fixed-temperature or convection wall, no
-volume source and no expression flux (THM010 names them); give such a wall
-its own periodic pair or a heat flux. The solids carry their temperature
+**Limits.** Steady runs only (ENE006 in a time loop). Q counts the heat
+fluxes of the walls (numbers or expressions of x, y, z) and the volume
+sources of the part. The fluid of a heat-flux pair may have no
+fixed-temperature or convection wall (THM010): with those the developed
+state is not a linear trend but an exponential decay towards the wall
+temperature (the wall-temperature mode of D109, not built yet); give such
+a wall its own periodic pair or a heat flux. The solids carry their temperature
 across unchanged, which is exact when the trend of the fluids is small
 against the temperature differences across the module (as in the cases).
 

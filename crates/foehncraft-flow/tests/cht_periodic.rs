@@ -113,6 +113,47 @@ fn walled_channel_takes_the_developed_nusselt_number() {
     assert!((e.convection + 0.4).abs() < 1e-9, "{e:?}");
 }
 
+/// The heat of the walled channel put in other ways: as a volume source
+/// in each slab (the interface flux stays uniform, so Nu is the same) and
+/// as a heat flux that grows along x with the same total. Q counts both,
+/// so the jump and the ledger are those of the plain flux walls.
+#[test]
+fn sources_and_expression_fluxes_count_in_the_jump() {
+    let base = text("cht_channel_walls_periodic.toml");
+    let walls = "[boundary.ymin.energy]\nheat_flux = 1.0\n";
+    let sources = base
+        .replace(walls, "")
+        .replace("[boundary.ymax.energy]\nheat_flux = 1.0\n", "")
+        .replace(
+            "[energy]\ninitial = 300.0\n",
+            "[energy]\ninitial = 300.0\n[[energy.sources]]\nregion = \"lower\"\npower = 0.2\n\
+             [[energy.sources]]\nregion = \"upper\"\npower_density = 5.0\n",
+        );
+    assert_ne!(sources, base);
+    let ramp = base.replace(
+        walls,
+        "[boundary.ymin.energy]\nheat_flux = \"0.5 + 0.5*x\"\n",
+    );
+    assert_ne!(ramp, base);
+    for (name, text) in [("sources", sources), ("ramp", ramp)] {
+        let r = run_case(&text, name);
+        assert!(r.failures.is_empty(), "{name}: {:?}", r.failures);
+        assert!(r.solves[0].converged, "{name}");
+        let t = temperature(&r);
+        let b = |n: &str| t.boundaries.iter().find(|b| b.boundary == n).unwrap();
+        let (ta, tb) = (b("xmin").mixed_mean.unwrap(), b("xmax").mixed_mean.unwrap());
+        assert!((ta - 300.0).abs() < 1e-9, "{name}: {ta}");
+        assert!((tb - ta - 4e-3).abs() < 1e-6, "{name}: {tb} {ta}");
+        let e = t.energy.as_ref().unwrap();
+        assert!(e.relative < 1e-8, "{name}: {e:?}");
+        if name == "sources" {
+            let tw = b("interface-lower").mean - 2e-3;
+            let nu = 2.0 / (tw - ta);
+            assert!((nu / (140.0 / 17.0) - 1.0).abs() < 0.01, "Nu = {nu}");
+        }
+    }
+}
+
 /// Water and oil on the two sides of a steel plate, each with its own
 /// periodic pair, drive and heat-flux mode: each drive gives its own mass
 /// flow (the parabolic profile needs 12 μ U / h² of each fluid), and the
