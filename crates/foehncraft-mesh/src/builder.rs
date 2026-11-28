@@ -195,6 +195,7 @@ pub struct CellSoup {
     nodes: Vec<u32>,
     zone: Vec<u32>,
     zones: Vec<String>,
+    turned: usize,
 }
 
 /// What [`CellSoup::finish`] needs to know about an unmatched face to name
@@ -224,6 +225,12 @@ impl CellSoup {
     /// Number of cells added.
     pub fn n_cells(&self) -> usize {
         self.cell_ptr.len() - 1
+    }
+
+    /// Number of cells whose faces were given inward (a negative volume,
+    /// an inverted element) and were turned outward.
+    pub fn turned(&self) -> usize {
+        self.turned
     }
 
     /// Nodes.
@@ -272,6 +279,7 @@ impl CellSoup {
             vol += crate::geometry::dot(s, sub(c, centre));
         }
         if vol < 0.0 {
+            self.turned += 1;
             for f in first_face..last_face {
                 let (a, b) = (self.face_ptr[f] as usize, self.face_ptr[f + 1] as usize);
                 self.nodes[a + 1..b].reverse();
@@ -303,6 +311,7 @@ impl CellSoup {
             nodes,
             zone,
             zones,
+            turned: _,
         } = self;
         let nf = face_ptr.len() - 1;
         let nc = cell_ptr.len() - 1;
