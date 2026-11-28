@@ -14,6 +14,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 202 | [A thin-skin wall under a pulsating channel: the skin swing, fully coupled cycles at the end and the CHT restart](#cht-cycle-skin) | 7 | `[energy.cycle]` `skin`, `skin_harmonics`, `resolved_cycles`, `cycle_faces.csv` `t_wall_amplitude`, CHT `restart.h5` |
 | 208 | [A heated wall warmed up with the flow held, and a pulsating channel warmed up by the cycle loop](#cht-frozen-flow) | 7 | `[energy.frozen_flow]` `time_step`, `refresh_change`, `start`, `result.json` `frozen_flow`; `[energy.cycle] solid = "transient"`, `march_cycles`, `march_steps`, `cycle_coupling.csv` `march_jump` |
 | 206 | [Water and oil in counterflow across a steel plate: two fluids in one conjugate case](#two-fluids) | 7 | `[regions.<name>] kind = "fluid"` with `material`, `temperature`, fluid parts, REG003–REG006 |
+| 379 | [Two concentric pipes with an air gap, one periodic module: three fluids and three solids](#periodic-cht) | 7 | periodic pairs through solid regions, `[boundary.<name>.energy] periodic = "heat-flux"`, `bulk_temperature`, a `mass_flow` drive per fluid part |
 | 221 | [Start values per region and per fluid part: every domain of an exchanger starts on its own](#start-values) | 7 | `[regions.<name>.initial]`, `temperature = "inlet"`, the start pressure of every fluid part from its own boundaries, REG007–REG010, `flow.json` `start_values` |
 | 238 | [The conservation ledger as data: a heated cavity's mass, kinetic and thermal accounts](#ledger) | 7 | `result.json` `balance.last.ledger` and `pairs`, `Rates::book`, thermal account |
 | 186 | [A warm strip in a closed air enclosure, and a stratified box that stays at rest](#buoyancy) | 7 | `[gravity]`, `[buoyancy] model = "boussinesq"`, `expansion_coefficient`, `static_pressure` |
@@ -691,6 +692,73 @@ cargo build --release -p foehncraft-cli
 target/release/foehn flow examples/cases/flow/cht_counterflow_two_fluids.toml --out output/two_fluids
 pip install matplotlib h5py numpy
 python3 -m tools.plot.cht_two_fluids docs/figures/gallery output/two_fluids
+```
+
+<a id="periodic-cht"></a>
+## 379. Two concentric pipes with an air gap, one periodic module: three fluids and three solids
+
+<img src="../figures/gallery/cht_concentric_pipes_periodic.png" alt="Left: a cut-away view of a pipe-in-pipe exchanger, a quarter removed, coloured by the computed temperature: hot water at about 360 K in the 10 mm core, a thin steel tube, an air gap in which the temperature falls steeply from about 357 K to 306 K, a second steel tube, cold oil near 300 K in the annulus and an insulating shell outside. Right: the temperature and the axial velocity along the radius with the six layers shaded: the temperature is nearly flat in the water and in the steel, falls by 50 K across the 4 mm air gap and flattens again in the oil; the velocity is a parabola in the water, zero in the gap and a skewed parabola in the annulus. The title gives the heat flow, 28.73 W per metre, equal to the series of the developed laminar resistances" width="1320" height="572">
+
+**The case.** `cht_concentric_pipes_periodic.toml` is one module, 20 mm
+long, of a long pipe-in-pipe exchanger, a made-up geometry: hot water in a
+10 mm core, a steel tube, an air gap at rest from 11 to 15 mm, a second
+steel tube, cold oil in the annulus from 16 to 24 mm and an insulating
+shell, adiabatic outside. The mesh is an axisymmetric wedge of 5° about the
+x axis (`[mesh.generate] wedge`, y is the radius), with one cell zone per
+layer. Every layer has a periodic pair of its own at the two ends of the
+module (`split` names them): three fluids and three solids, with no inlet
+and no outlet at all.
+
+The two flowing fluids take a mass-flow drive and the heat-flux mode of
+the energy equation:
+
+```toml
+[boundary.oil_a]
+type = "periodic"
+partner = "oil_b"
+mass_flow = 5.9342e-4              # kg/s
+[boundary.oil_a.energy]
+periodic = "heat-flux"
+bulk_temperature = 300.0
+```
+
+The drive acts only on the fluid part its pair belongs to, so the water
+and the oil each carry their own mass flow and their own pressure level;
+the air gap is a closed fluid part with a plain pair and stays at rest. In
+the heat-flux mode the temperature rises across the pair by Δ = Q/(ṁ c_p),
+Q the heat the walls and the conduction interfaces put into that fluid in
+the outer iteration, and after each energy solve the fluid is shifted to
+the given bulk temperature on the pair (the thermally developed flow of
+Patankar, Liu and Sparrow 1977, D109 (1)). The tubes, the gap and the
+shell carry their temperature across plain pairs. A pair may cut through a
+fluid and its walls at once (`cht_channel_walls_periodic.toml`, one pair
+and one jump) or give each region a pair of its own, as here.
+
+**Reference.** Nothing varies along the axis but the small linear trend of
+the two fluids (0.015 K and 0.007 K per module against the 60 K between
+them), so the heat flows radially through the series of the resistances
+per metre: 1/(π k Nu) for the water with Nu = 48/11, ln(r₂/r₁)/(2π k) for
+the tubes and the gap, and D_h/(2π r_i k Nu) for the oil with Nu = 5.7776
+on the heated inner wall of an annulus with r_i/r_o = 2/3 and an insulated
+outer wall (from the exact velocity profile; Shah and London 1978
+tabulate the same values). The air gap carries 84 % of R = 2.0887 K m/W,
+so q′ = 60 K / R = 28.73 W/m.
+
+**Result.** The heat flow through the layers is 28.733 W/m (the four
+interfaces agree to 0.01 %), equal to the reference in all four digits;
+the insulation takes less than 10⁻⁶ of it.
+The bulk temperatures are the given 360 K and 300 K, and the gap stays at
+rest. The run converges in 1683 SIMPLEC iterations, 2 s on 208 cells.
+`cht_two_fluids_periodic.toml` is the plane version (water and oil on the
+two sides of a steel plate), `cht_channel_walls_periodic.toml` a channel
+between two conducting slabs heated from outside (Nu = 8.257 against
+140/17 = 8.235). Radiation across the gap is the next step.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/cht_concentric_pipes_periodic.toml --out output/concentric
+pip install matplotlib numpy
+python3 -m tools.plot.cht_concentric_pipes output/concentric docs/figures/gallery/cht_concentric_pipes_periodic.png
 ```
 
 <a id="buoyancy"></a>

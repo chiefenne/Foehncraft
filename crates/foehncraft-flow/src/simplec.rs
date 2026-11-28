@@ -1131,6 +1131,11 @@ pub struct Flow {
     /// On ranks: the rank that owns the reference cell (every rank knows
     /// it; its value there is handed to all, MPI).
     pub reference_rank: Option<usize>,
+    /// One cell of each closed fluid part driven through a periodic pair
+    /// in a case whose pressure level a boundary fixes elsewhere (the
+    /// water of a pipe beside an air stream with an outlet): its pressure
+    /// correction is pinned like that of the reference cell.
+    pub(crate) part_references: Vec<usize>,
     /// Phase timings.
     pub timings: Timings,
     /// Multigrid setups done.
@@ -1244,6 +1249,48 @@ pub(crate) struct PeriodicDriving {
     pub plane: Buf,
     /// β (N/m³).
     pub beta: f64,
+    /// The cells the force acts on when they are not all cells (the fluid
+    /// part that the pair belongs to, in a case of several parts): 1 or 0
+    /// per cell, and the same times the cell volume.
+    pub cells: Option<(Buf, Buf)>,
+}
+
+/// The connected parts of the cells of `disc` (joined by interior and
+/// periodic faces): the part of every cell and the number of parts.
+fn cell_parts(disc: &Discretisation) -> (Vec<u32>, usize) {
+    let nc = disc.n_cells;
+    let mut up: Vec<u32> = (0..nc as u32).collect();
+    fn root(up: &mut [u32], mut c: u32) -> u32 {
+        while up[c as usize] != c {
+            let g = up[up[c as usize] as usize];
+            up[c as usize] = g;
+            c = g;
+        }
+        c
+    }
+    for f in 0..disc.n_interior {
+        let (o, n) = (disc.owner[f], disc.neighbour[f]);
+        if (o as usize) >= nc || (n as usize) >= nc {
+            continue;
+        }
+        let (a, b) = (root(&mut up, o), root(&mut up, n));
+        if a != b {
+            let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+            up[hi as usize] = lo;
+        }
+    }
+    let mut id = vec![u32::MAX; nc];
+    let mut part = vec![0u32; nc];
+    let mut n = 0u32;
+    for (c, pc) in part.iter_mut().enumerate() {
+        let r = root(&mut up, c as u32) as usize;
+        if id[r] == u32::MAX {
+            id[r] = n;
+            n += 1;
+        }
+        *pc = id[r];
+    }
+    (part, n as usize)
 }
 
 /// The convective outlets of a transient run (D29): the device buffers of
@@ -1670,12 +1717,71 @@ impl Flow {
         } else {
             None
         };
+        // several fluid parts with periodic pairs (one rank): the closed
+        // parts get reference cells, the driving acts on its own part
+        let (part, n_parts) = if bc.drives.is_empty() || target.ranks.is_some() {
+            (Vec::new(), 1)
+        } else {
+            cell_parts(&disc)
+        };
+        let mut part_references = Vec::new();
+        if n_parts > 1 {
+            let ni = disc.n_interior;
+            let mut pinned = vec![false; n_parts];
+            for (fb, &k) in bc.flux_kind.iter().enumerate() {
+                if k == foehncraft_kernels::flow::FLUX_PRESSURE
+                    || k == foehncraft_kernels::flow::FLUX_PRESSURE_NO_BACKFLOW
+                {
+                    pinned[part[disc.owner[ni + fb] as usize] as usize] = true;
+                }
+            }
+            if let Some(r) = reference_cell {
+                pinned[part[r] as usize] = true;
+            }
+            let mut closed_periodic = vec![false; n_parts];
+            for f in disc.periodic..ni {
+                closed_periodic[part[disc.owner[f] as usize] as usize] = true;
+            }
+            for k in 0..n_parts {
+                if closed_periodic[k]
+                    && !pinned[k]
+                    && let Some(c) = part.iter().position(|&p| p as usize == k)
+                {
+                    part_references.push(c);
+                }
+            }
+        }
         let mut periodic = Vec::new();
         for d in &bc.drives {
             let mut v = vec![0.0; nf];
             v[d.b_faces.clone()].iter_mut().for_each(|x| *x = 1.0);
             let plane = dev.alloc(nf)?;
             dev.upload(plane, &v)?;
+            let cells = if n_parts > 1 && d.drive != crate::bc::Drive::None {
+                let mut on = vec![false; n_parts];
+                for f in d.b_faces.clone() {
+                    on[part[disc.owner[f] as usize] as usize] = true;
+                }
+                let mask: Vec<f64> = part
+                    .iter()
+                    .map(|&p| if on[p as usize] { 1.0 } else { 0.0 })
+                    .collect();
+                if mask.iter().all(|&m| m == 1.0) {
+                    None
+                } else {
+                    let mv: Vec<f64> = mask
+                        .iter()
+                        .zip(&disc.cell_volume)
+                        .map(|(m, v)| m * v)
+                        .collect();
+                    let (b0, b1) = (dev.alloc(nc)?, dev.alloc(nc)?);
+                    dev.upload(b0, &mask)?;
+                    dev.upload(b1, &mv)?;
+                    Some((b0, b1))
+                }
+            } else {
+                None
+            };
             periodic.push(PeriodicDriving {
                 drive: d.drive,
                 direction: d.direction,
@@ -1684,6 +1790,7 @@ impl Flow {
                     crate::bc::Drive::PressureGradient(g) => g,
                     _ => 0.0,
                 },
+                cells,
             });
         }
         let unit_flux = if periodic
@@ -1712,6 +1819,7 @@ impl Flow {
             settings,
             reference_cell,
             reference_rank,
+            part_references,
             timings: Timings::default(),
             amg_setups: 0,
             amg_matrix: None,
@@ -1761,7 +1869,7 @@ impl Flow {
     /// of the periodic pairs (D29).
     pub fn body_force(&self) -> [f64; 3] {
         let mut b = self.phys.body_force;
-        for d in &self.periodic {
+        for d in self.periodic.iter().filter(|d| d.cells.is_none()) {
             for (bi, ti) in b.iter_mut().zip(d.direction) {
                 *bi += d.beta * ti;
             }
@@ -1809,7 +1917,10 @@ impl Flow {
                 continue;
             };
             for (g, t) in w.gpc.all().into_iter().zip(d.direction) {
-                self.dev.lincomb(g, t, w.dc, 0.0, w.dc)?;
+                match d.cells {
+                    Some((mask, _)) => self.dev.product(g, t, w.dc, mask)?,
+                    None => self.dev.lincomb(g, t, w.dc, 0.0, w.dc)?,
+                }
             }
             self.dev.delta_flux(w.gpc, unit)?;
             let k = self.dev.dot(unit, d.plane)?;
@@ -1958,7 +2069,7 @@ impl Flow {
             .iter()
             .any(|d| matches!(d.drive, crate::bc::Drive::MassFlow(_)))
         {
-            started = self.with_mass_flow(u);
+            started = self.with_mass_flow(u)?;
             &started
         } else {
             u
@@ -1998,10 +2109,17 @@ impl Flow {
     /// translation of each periodic pair driven by its mass flow (D29)
     /// added, so that the flow through side `b` (from the owner
     /// velocities) is the prescribed one.
-    fn with_mass_flow(&self, u: &Soa3) -> Soa3 {
+    fn with_mass_flow(&mut self, u: &Soa3) -> Result<Soa3> {
+        let mut masks = Vec::with_capacity(self.periodic.len());
+        for i in 0..self.periodic.len() {
+            masks.push(match self.periodic[i].cells {
+                Some((m, _)) => Some(self.dev.download(m)?),
+                None => None,
+            });
+        }
         let mut u = u.clone();
         let d = &self.disc;
-        for (pd, bd) in self.periodic.iter().zip(&self.bc.drives) {
+        for ((pd, bd), mask) in self.periodic.iter().zip(&self.bc.drives).zip(&masks) {
             let crate::bc::Drive::MassFlow(target) = pd.drive else {
                 continue;
             };
@@ -2017,13 +2135,16 @@ impl Flow {
             if q_unit > 0.0 {
                 let du = (target - q) / q_unit;
                 for c in 0..d.n_cells {
+                    if mask.as_ref().is_some_and(|m| m[c] == 0.0) {
+                        continue;
+                    }
                     u.x[c] += du * pd.direction[0];
                     u.y[c] += du * pd.direction[1];
                     u.z[c] += du * pd.direction[2];
                 }
             }
         }
-        u
+        Ok(u)
     }
 
     /// Potential-flow start (D52): the velocity of the potential φ that
@@ -2484,6 +2605,15 @@ impl Flow {
                 self.dev.lincomb(r, 1.0, r, 1.0, q)?;
             }
         }
+        // the driving of a periodic pair that acts on its own fluid part
+        for i in 0..self.periodic.len() {
+            let d = self.periodic[i];
+            if let Some((_, mv)) = d.cells {
+                for (r, t) in w.rhs.all().into_iter().zip(d.direction) {
+                    self.dev.lincomb(r, 1.0, r, d.beta * t, mv)?;
+                }
+            }
+        }
         if let Some(src) = self.buoyancy_source {
             for (r, q) in w.rhs.all().into_iter().zip(src.all()) {
                 self.dev.lincomb(r, 1.0, r, 1.0, q)?;
@@ -2658,6 +2788,10 @@ impl Flow {
         }
         if let Some(r) = self.reference_cell {
             let pos = self.disc.sell.pos(r, 0);
+            self.dev.scale_entry(w.pval, pos, 2.0)?;
+        }
+        for i in 0..self.part_references.len() {
+            let pos = self.disc.sell.pos(self.part_references[i], 0);
             self.dev.scale_entry(w.pval, pos, 2.0)?;
         }
         self.dev.sync()?;

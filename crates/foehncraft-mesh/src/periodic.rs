@@ -68,8 +68,13 @@ fn mean_centroid(s: &Side) -> [f64; 3] {
 
 /// The mesh with the faces of the requested pairs made periodic.
 pub fn pair(mesh: &Mesh, specs: &[PairSpec]) -> Result<Mesh, String> {
+    pair_with_order(mesh, specs).map(|(m, _)| m)
+}
+
+/// [`pair`], with the face of `mesh` behind each face of the new mesh.
+pub fn pair_with_order(mesh: &Mesh, specs: &[PairSpec]) -> Result<(Mesh, Vec<usize>), String> {
     if specs.is_empty() {
-        return Ok(mesh.clone());
+        return Ok((mesh.clone(), (0..mesh.n_faces()).collect()));
     }
     if mesh.periodic.is_some() {
         return Err("the mesh is paired already".into());
@@ -279,7 +284,7 @@ pub fn pair(mesh: &Mesh, specs: &[PairSpec]) -> Result<Mesh, String> {
     });
     m.build_cell_faces();
     m.validate()?;
-    Ok(m)
+    Ok((m, order))
 }
 
 #[cfg(test)]

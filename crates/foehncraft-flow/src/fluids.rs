@@ -141,12 +141,6 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         Some("passive scalars")
     } else if case.boundary.values().any(|b| b.is_convective_outlet()) {
         Some("a convective outlet")
-    } else if case
-        .boundary
-        .values()
-        .any(|b| matches!(b, BoundaryCondition::Periodic { .. }))
-    {
-        Some("a periodic boundary")
     } else {
         None
     };
@@ -265,8 +259,17 @@ pub fn check(case: &FlowCase, mesh: &Mesh) -> Result<Vec<PartInfo>> {
         i.regions.sort();
         i.fluids.sort();
     }
+    // a closed part driven through a periodic pair takes a reference cell
+    // of its own (the flow solver pins its pressure level)
+    let mut periodic = vec![false; p.n];
+    for f in mesh.periodic_start()..mesh.n_interior_faces() {
+        periodic[p.part[mesh.owner[f] as usize] as usize] = true;
+    }
     if p.n > 1
-        && let Some((k, i)) = out.iter().enumerate().find(|(_, i)| !i.pressure)
+        && let Some((k, i)) = out
+            .iter()
+            .enumerate()
+            .find(|(k, i)| !i.pressure && !periodic[*k])
     {
         return Err(diag::err(
             Diagnostic::new(
@@ -292,7 +295,7 @@ pub fn check(case: &FlowCase, mesh: &Mesh) -> Result<Vec<PartInfo>> {
     Ok(out)
 }
 
-fn face_centroid(mesh: &Mesh, f: usize) -> [f64; 3] {
+pub(crate) fn face_centroid(mesh: &Mesh, f: usize) -> [f64; 3] {
     let nodes = mesh.face(f);
     let mut x = [0.0; 3];
     for &v in nodes {
