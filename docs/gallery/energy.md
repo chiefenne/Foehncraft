@@ -14,7 +14,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 202 | [A thin-skin wall under a pulsating channel: the skin swing, fully coupled cycles at the end and the CHT restart](#cht-cycle-skin) | 7 | `[energy.cycle]` `skin`, `skin_harmonics`, `resolved_cycles`, `cycle_faces.csv` `t_wall_amplitude`, CHT `restart.h5` |
 | 208 | [A heated wall warmed up with the flow held, and a pulsating channel warmed up by the cycle loop](#cht-frozen-flow) | 7 | `[energy.frozen_flow]` `time_step`, `refresh_change`, `start`, `result.json` `frozen_flow`; `[energy.cycle] solid = "transient"`, `march_cycles`, `march_steps`, `cycle_coupling.csv` `march_jump` |
 | 206 | [Water and oil in counterflow across a steel plate: two fluids in one conjugate case](#two-fluids) | 7 | `[regions.<name>] kind = "fluid"` with `material`, `temperature`, fluid parts, REG003–REG006 |
-| 374 | [Two concentric pipes with an air gap, one periodic module: three fluids and three solids](#periodic-cht) | 7 | periodic pairs through solid regions, `[boundary.<name>.energy] periodic = "heat-flux"`, `bulk_temperature`, a `mass_flow` drive per fluid part |
+| 379 | [Two concentric pipes with an air gap, one periodic module: three fluids and three solids](#periodic-cht) | 7 | periodic pairs through solid regions, `[boundary.<name>.energy] periodic = "heat-flux"`, `bulk_temperature`, a `mass_flow` drive per fluid part |
 | 221 | [Start values per region and per fluid part: every domain of an exchanger starts on its own](#start-values) | 7 | `[regions.<name>.initial]`, `temperature = "inlet"`, the start pressure of every fluid part from its own boundaries, REG007–REG010, `flow.json` `start_values` |
 | 238 | [The conservation ledger as data: a heated cavity's mass, kinetic and thermal accounts](#ledger) | 7 | `result.json` `balance.last.ledger` and `pairs`, `Rates::book`, thermal account |
 | 186 | [A warm strip in a closed air enclosure, and a stratified box that stays at rest](#buoyancy) | 7 | `[gravity]`, `[buoyancy] model = "boussinesq"`, `expansion_coefficient`, `static_pressure` |
@@ -695,7 +695,7 @@ python3 -m tools.plot.cht_two_fluids docs/figures/gallery output/two_fluids
 ```
 
 <a id="periodic-cht"></a>
-## 374. Two concentric pipes with an air gap, one periodic module: three fluids and three solids
+## 379. Two concentric pipes with an air gap, one periodic module: three fluids and three solids
 
 <img src="../figures/gallery/cht_concentric_pipes_periodic.png" alt="Left: a cut-away view of a pipe-in-pipe exchanger, a quarter removed, coloured by the computed temperature: hot water at about 360 K in the 10 mm core, a thin steel tube, an air gap in which the temperature falls steeply from about 357 K to 306 K, a second steel tube, cold oil near 300 K in the annulus and an insulating shell outside. Right: the temperature and the axial velocity along the radius with the six layers shaded: the temperature is nearly flat in the water and in the steel, falls by 50 K across the 4 mm air gap and flattens again in the oil; the velocity is a parabola in the water, zero in the gap and a skewed parabola in the annulus. The title gives the heat flow, 28.73 W per metre, equal to the series of the developed laminar resistances" width="1320" height="572">
 

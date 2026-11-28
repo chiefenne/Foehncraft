@@ -1,4 +1,4 @@
-"""Two concentric pipes with an air gap, one periodic module (gallery entry 374).
+"""Two concentric pipes with an air gap, one periodic module (gallery entry 379).
 
 cht_concentric_pipes_periodic.png: left, a cut-away view of a length of
 the pipe-in-pipe exchanger with the computed temperature revolved about

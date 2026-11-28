@@ -14,7 +14,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 202 | [Get the swing of the wall temperature from the cycle loop, and restart a conjugate run](#cht-cycle-skin) |
 | 208 | [Warm up a conjugate run with the flow held, or the warm-up history of a periodic flow](#cht-frozen-flow) |
 | 206 | [Put several fluids in one conjugate case (water and air in a heat exchanger)](#two-fluids) |
-| 374 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
+| 379 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
 | 186 | [Switch on gravity and buoyancy; which pressure do my boundary values mean](#buoyancy) |
@@ -124,7 +124,7 @@ target/release/foehn flow examples/cases/flow/conduction_mms.toml --out output/c
 run on the host: on a GPU every outer iteration copies the temperature
 down and the properties up. With a turbulence model the wall functions and
 the turbulence sources still use the reference viscosity. The
-streamwise-periodic heat-flux mode of the energy equation (recipe 374)
+streamwise-periodic heat-flux mode of the energy equation (recipe 379)
 is steady only.
 
 ---
@@ -188,7 +188,7 @@ refuses:
 - solid regions without `[energy]` (REG001);
 - solids together with a sliding mesh, a restart or passive scalars, an
   orthotropic solid conductivity, or a mesh with no fluid cell (ENE006).
-  Periodic pairs through solids are allowed since PR 374 (recipe 374). A turbulence model is allowed since PR 158 (recipe 158),
+  Periodic pairs through solids are allowed since PR 379 (recipe 379). A turbulence model is allowed since PR 158 (recipe 158),
   a time loop since PR 159 (recipe 159).
 
 ```
@@ -1098,7 +1098,7 @@ target/release/foehn flow examples/cases/flow/cht_two_fluids_start.toml --out ou
 ```
 
 <a id="periodic-cht"></a>
-## 374. Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid
+## 379. Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid
 
 **When.** A long exchanger or pipe bundle whose flow and
 temperature repeat from module to module, apart from a linear trend of the
@@ -1152,7 +1152,7 @@ its own periodic pair or a heat flux. The solids carry their temperature
 across unchanged, which is exact when the trend of the fluids is small
 against the temperature differences across the module (as in the cases).
 
-**The cases** (gallery 374):
+**The cases** (gallery 379):
 
 ```
 target/release/foehn flow examples/cases/flow/cht_concentric_pipes_periodic.toml --out output/concentric
