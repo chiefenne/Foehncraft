@@ -119,7 +119,9 @@ fn heated_wall_passes_its_power_to_the_fluid() {
 
 /// An intermediate result (`.result_N`) of a steady conjugate case is
 /// written on the full mesh with the temperature of the energy view, so a
-/// derived wall heat flux finds it (it was refused with CASE005).
+/// derived wall heat flux finds it (it was refused with CASE005). The
+/// fields file needs the `hdf5` feature.
+#[cfg(feature = "hdf5")]
 #[test]
 fn intermediate_result_of_a_conjugate_case_has_the_temperature() {
     let t = text("cht_heated_wall.toml")
