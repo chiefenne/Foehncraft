@@ -1929,7 +1929,15 @@ fn run_one<F: FnMut(&str)>(
             out,
             &suffix_name("two_fluid", desc, last),
             &crate::case::csv_preamble("two_fluid", name, None, crate::twofluid::CSV_UNITS),
-            &crate::twofluid::csv_head(case.two_fluid.boiling.is_some()),
+            &crate::twofluid::csv_head(
+                case.two_fluid.boiling.is_some(),
+                &case
+                    .two_fluid
+                    .dispersed()
+                    .into_iter()
+                    .map(|g| g.name)
+                    .collect::<Vec<_>>(),
+            ),
             cont,
         )?)
     };

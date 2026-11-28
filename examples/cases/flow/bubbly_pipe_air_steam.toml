@@ -1,0 +1,95 @@
+# Bubbly up-flow of water, air and steam bubbles (L3, stage MP5, D380): the
+# pipe of Wang et al. (1987) with water at 100 °C and two kinds of gas, air
+# bubbles of 3 mm and steam bubbles of 7 mm, each its own dispersed phase
+# with its own momentum equation and slip.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/bubbly_pipe_air_steam.toml --out output/bubbly_pipe/air_steam
+#
+# The steam is saturated at 1 atm (0.5977 kg/m³, 12.3 µPa s, IAPWS-IF97), the
+# air at 373 K (0.946 kg/m³, 21.9 µPa s), the water 958.4 kg/m³ and
+# 0.282 mPa s with σ = 58.9 mN/m (IAPWS). The phases are isothermal: no
+# evaporation or condensation between them, the steam is a gas of its own
+# density, size and slip (boiling with a second dispersed phase is a later
+# stage). Gas fluxes at the inlet: air j = 0.16 m/s, steam 0.24 m/s, in all
+# 0.4 m/s of the case bubbly_pipe_wang_jg04.toml, with water at j_L =
+# 1.08 m/s; mesh, turbulence and the other settings as that case.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.4, 0.028575, 0.001]
+cells = [240, 24, 1]
+wedge = 2.0
+
+[fluid]
+density = 958.4
+viscosity = 2.82e-4
+
+[gravity]
+vector = [-9.81, 0.0, 0.0]
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [1.4243, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 100.0
+
+[two_fluid]
+surface_tension = 0.0589
+
+[[two_fluid.phase]]
+name = "air"
+density = 0.946
+viscosity = 2.19e-5
+diameter = 3.0e-3
+[two_fluid.phase.inflow.xmin]
+alpha = 0.0970
+
+[[two_fluid.phase]]
+name = "steam"
+density = 0.5977
+viscosity = 1.227e-5
+diameter = 7.0e-3
+[two_fluid.phase.inflow.xmin]
+alpha = 0.1447
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.4243, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 100.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-5
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-3
+steps = 1250
+
+[output]
+fields_every = 1250
+
+[[output.lines]]
+name = "ld35"
+from = [2.0, 0.0, 0.0]
+to = [2.0, 0.028575, 0.0]
+points = 58
+
+[verification]
+require_convergence = false

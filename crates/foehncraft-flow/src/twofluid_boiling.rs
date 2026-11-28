@@ -143,7 +143,15 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             "[two_fluid.boiling] liquid_specific_heat and liquid_conductivity must be > 0".into(),
         ));
     }
-    if let Some(g) = &t.gas {
+    let phases = t.dispersed();
+    if phases.len() > 1 {
+        return Err(diag::err(Diagnostic::new(
+            diag::TWO_FLUID_UNSUPPORTED,
+            "[two_fluid.boiling] works with one dispersed phase (the vapour) in this version"
+                .to_string(),
+        )));
+    }
+    if let Some(g) = phases.first() {
         let rv = sat.vapour.rho;
         if ((g.density - rv) / rv).abs() > 0.02 {
             return Err(bad(
@@ -268,10 +276,18 @@ fn constants(
         cp_l: b.liquid_specific_heat,
         k_l: b.liquid_conductivity,
         mu_l: case.mu(),
-        rho_g: case.two_fluid.gas.as_ref().map_or(v.rho, |g| g.density),
+        rho_g: case
+            .two_fluid
+            .dispersed()
+            .first()
+            .map_or(v.rho, |g| g.density),
         cp_g: v.cp,
         k_g: crate::steam::conductivity(v),
-        mu_g: case.two_fluid.gas.as_ref().map_or(1e-5, |g| g.viscosity),
+        mu_g: case
+            .two_fluid
+            .dispersed()
+            .first()
+            .map_or(1e-5, |g| g.viscosity),
         g: (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt(),
         site_m: b.nucleation_m.unwrap_or(185.0),
         site_p: b.nucleation_p.unwrap_or(1.805),
@@ -537,11 +553,11 @@ pub(super) fn phase_change(fl: &mut Flow, tf: &mut TwoFluid, dt: f64) -> Result<
     let dev = fl.dev.as_mut();
     let mut b = bo.b;
     dev.copy(tk, b.tk)?;
-    dev.copy(tf.gas.alpha, b.alpha)?;
+    dev.copy(tf.disp[0].ph.alpha, b.alpha)?;
     for (s, t) in fl.f.u.all().into_iter().zip(b.ul.all()) {
         dev.copy(s, t)?;
     }
-    for (s, t) in tf.gas_f.u.all().into_iter().zip(b.ug.all()) {
+    for (s, t) in tf.disp[0].f.u.all().into_iter().zip(b.ug.all()) {
         dev.copy(s, t)?;
     }
     dev.copy(b.t_l, bo.t_l_old)?;
@@ -551,7 +567,7 @@ pub(super) fn phase_change(fl: &mut Flow, tf: &mut TwoFluid, dt: f64) -> Result<
     dev.boiling(BoilingOp::Wall, &b, &bo.k, dt)?;
     dev.boiling(BoilingOp::WallCells, &b, &bo.k, dt)?;
     dev.boiling(BoilingOp::Cells, &b, &bo.k, dt)?;
-    dev.copy(b.alpha_out, tf.gas.alpha)?;
+    dev.copy(b.alpha_out, tf.disp[0].ph.alpha)?;
     Ok(())
 }
 
@@ -588,7 +604,7 @@ fn energy_inner(fl: &mut Flow, tf: &TwoFluid, bo: &mut Boil, dt: f64) -> Result<
     let mu_l = tf.k.mu_l;
     let k = bo.k;
     let lm = fl.f.mass_flux;
-    let gm = tf.gas_f.mass_flux;
+    let gm = tf.disp[0].f.mass_flux;
     let dev = fl.dev.as_mut();
     let phases: [PhaseEnergy; 2] = [
         (
@@ -596,7 +612,7 @@ fn energy_inner(fl: &mut Flow, tf: &TwoFluid, bo: &mut Boil, dt: f64) -> Result<
             k.k_l, 1.0,
         ),
         (
-            &tf.gas,
+            &tf.disp[0].ph,
             gm,
             bo.b.t_g,
             bo.t_g_old,
@@ -722,9 +738,9 @@ pub(super) fn download(fl: &mut Flow, tf: &mut TwoFluid) -> Result<()> {
     t.max_wall_temperature = tw.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     // the enthalpy through the boundaries
     let ml = dev.download(fl.f.mass_flux)?;
-    let mg = dev.download(tf.gas_f.mass_flux)?;
+    let mg = dev.download(tf.disp[0].f.mass_flux)?;
     let alf = dev.download(tf.liq.alpha_f)?;
-    let agf = dev.download(tf.gas.alpha_f)?;
+    let agf = dev.download(tf.disp[0].ph.alpha_f)?;
     let owner = &fl.disc.owner;
     let mut parts = Vec::new();
     for f in ni..ml.len() {

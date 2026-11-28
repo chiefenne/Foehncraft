@@ -117,6 +117,186 @@ fn refusals() {
     assert_eq!(refused(&vof), "TWF002");
 }
 
+/// The column of `two_fluid_column.toml` with its gas written as phases
+/// (`phases`: name, share of the inflow fraction).
+fn column_with_phases(phases: &[(&str, f64)]) -> String {
+    let base = std::fs::read_to_string(cases().join("two_fluid_column.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let from = "[two_fluid.gas]\nname = \"air\"\ndensity = 1.2\nviscosity = 1.8e-5\ndiameter = 4.0e-3\n[two_fluid.inflow.ymin]\nalpha = 0.05\n";
+    assert!(base.contains(from), "the column case file changed");
+    let mut to = String::new();
+    for (name, share) in phases {
+        to.push_str(&format!(
+            "[[two_fluid.phase]]\nname = \"{name}\"\ndensity = 1.2\nviscosity = 1.8e-5\ndiameter = 4.0e-3\n[two_fluid.phase.inflow.ymin]\nalpha = {}\n",
+            0.05 * share
+        ));
+    }
+    base.replace(from, &to)
+}
+
+/// The text of the file `name` of a run of `text`.
+fn run_file(text: &str, tag: &str, name: &str) -> String {
+    let case = FlowCase::from_toml(text, &cases()).unwrap();
+    let dir = out(tag);
+    run(&case, tag, &dir, |_| {}).unwrap();
+    std::fs::read_to_string(dir.join(name))
+        .unwrap()
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// One dispersed phase written as `[[two_fluid.phase]]` is the shorthand
+/// `[two_fluid.gas]` bit for bit (MP5, D380): the same rows of the run
+/// table, the profile line and the run's balances.
+#[test]
+fn one_listed_phase_is_the_shorthand() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_column.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let one = column_with_phases(&[("air", 1.0)]);
+    for name in ["two_fluid.csv", "line_axis.csv", "history.csv"] {
+        let a = run_file(&base, "short", name);
+        let b = run_file(&one, "listed", name);
+        // (the phase fraction columns of the listed form are the same
+        // numbers; every row of the shorthand's file is the listed one)
+        assert_eq!(a, b, "{name} differs");
+    }
+}
+
+/// Two identical phases with half the fraction each behave as one phase
+/// of the whole fraction: the drag of each is proportional to its own
+/// fraction with the swarm of the total, so the slip, the total fraction
+/// and the gas volume of the column are those of the single phase.
+#[test]
+fn identical_phases_equal_one() {
+    let one = column_with_phases(&[("air", 1.0)]);
+    let two = column_with_phases(&[("a", 0.5), ("b", 0.5)]);
+    let table_of = |text: &str, tag: &str| {
+        let case = FlowCase::from_toml(text, &cases()).unwrap();
+        let dir = out(tag);
+        run(&case, tag, &dir, |_| {}).unwrap();
+        (
+            table(&dir.join("line_axis.csv")),
+            table(&dir.join("two_fluid.csv")),
+        )
+    };
+    let ((h1, r1), (c1, t1)) = table_of(&one, "id_one");
+    let ((h2, r2), (c2, t2)) = table_of(&two, "id_two");
+    let col = |h: &[String], n: &str| h.iter().position(|x| x == n).unwrap();
+    let (a1, v1, g1) = (col(&h1, "alpha_gas"), col(&h1, "v"), col(&h1, "v_gas"));
+    let (a2, v2, ga, gb) = (
+        col(&h2, "alpha_gas"),
+        col(&h2, "v"),
+        col(&h2, "a_velocity_y"),
+        col(&h2, "b_velocity_y"),
+    );
+    assert_eq!(r1.len(), r2.len());
+    for (x, y) in r1.iter().zip(&r2) {
+        assert!((x[a1] - y[a2]).abs() < 1e-3 * x[a1].max(1e-3), "alpha");
+        assert!((x[g1] - x[v1] - (y[ga] - y[v2])).abs() < 2e-3, "slip a");
+        assert!((y[ga] - y[gb]).abs() < 1e-6, "the phases move differently");
+    }
+    let vol = |h: &[String], t: &[Vec<f64>]| {
+        t.last().unwrap()[h.iter().position(|x| x == "volume").unwrap()]
+    };
+    let (va, vb) = (vol(&c1, &t1), vol(&c2, &t2));
+    assert!((va - vb).abs() < 2e-3 * va, "volume {va} against {vb}");
+    // the remainder form holds: α_l advected with its own flux adds up
+    let e = c2.iter().position(|x| x == "alpha_sum_error").unwrap();
+    assert!(t2.iter().all(|r| r[e] < 2e-2), "the sum check");
+}
+
+/// Air bubbles and oil droplets in water (MP5): each phase has its own
+/// slip, the drag of each balances its own buoyancy less the pressure
+/// gradient the mixture carries, K_k u_k = α_k g (Δρ_k − Σ_j α_j Δρ_j).
+#[test]
+fn three_phase_column_drag_balance() {
+    use foehncraft_flow::twofluid::TwoFluid;
+    use foehncraft_kernels::twofluid::drag_k_swarm;
+    let text = std::fs::read_to_string(cases().join("two_fluid_column_three_phase.toml")).unwrap();
+    let case = FlowCase::from_toml(&text, &cases()).unwrap();
+    let dir = out("three");
+    run(&case, "three", &dir, |_| {}).unwrap();
+    let (head, rows) = table(&dir.join("line_axis.csv"));
+    let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+    let (cy, cv, ct) = (col("y"), col("v"), col("alpha_gas"));
+    let kcs = TwoFluid::constants_all(&case).unwrap();
+    let names = ["air", "oil"];
+    let g = 9.81;
+    let mut n = 0;
+    for r in rows.iter().filter(|r| r[cy] > 0.09 && r[cy] < 0.17) {
+        let at = r[ct];
+        let a: Vec<f64> = names
+            .iter()
+            .map(|m| r[col(&format!("alpha_{m}"))])
+            .collect();
+        let buoy: f64 = a
+            .iter()
+            .zip(&kcs)
+            .map(|(a, c)| a * (c.rho_l - c.rho_g))
+            .sum::<f64>()
+            * g;
+        for (i, m) in names.iter().enumerate() {
+            let slip = r[col(&format!("{m}_velocity_y"))] - r[cv];
+            let c = &kcs[i];
+            let k = drag_k_swarm(c, a[i], at, slip.abs(), c.d);
+            let want = a[i] * ((c.rho_l - c.rho_g) * g - buoy);
+            assert!(
+                (k * slip - want).abs() < 3e-3 * want,
+                "y {:.3} {m}: K u {:.5} against {want:.5} (alpha {:?})",
+                r[cy],
+                k * slip,
+                a
+            );
+        }
+        n += 1;
+    }
+    assert!(n > 8, "too few points in the filled column ({n})");
+    let (head, rows) = table(&dir.join("two_fluid.csv"));
+    let e = head.iter().position(|h| h == "alpha_sum_error").unwrap();
+    assert!(rows.iter().all(|r| r[e] < 2e-2), "the sum check");
+    let (head, rows) = table(&dir.join("history.csv"));
+    let outer = head.iter().position(|h| h == "outer").unwrap();
+    assert!(rows.last().unwrap()[outer] <= 4.0);
+}
+
+/// The settings that several phases do not work with (MP5).
+#[test]
+fn phase_refusals() {
+    let two = column_with_phases(&[("a", 0.5), ("b", 0.5)]);
+    // both forms
+    let both = two.replace(
+        "[boundary.ymin]\n",
+        "[two_fluid.gas]\nname = \"x\"\ndensity = 1.2\nviscosity = 1.8e-5\ndiameter = 4.0e-3\n\n[boundary.ymin]\n",
+    );
+    assert_eq!(refused(&both), "TWF001");
+    // the same name twice, and a name that cannot be a column
+    assert_eq!(
+        refused(&two.replace("name = \"b\"", "name = \"a\"")),
+        "TWF001"
+    );
+    assert_eq!(
+        refused(&two.replace("name = \"b\"", "name = \"b b\"")),
+        "TWF001"
+    );
+    // the fractions fill the channel
+    assert_eq!(
+        refused(&two.replace("alpha = 0.025", "alpha = 0.6")),
+        "TWF001"
+    );
+    // more phases than the device eliminates
+    let mut many = column_with_phases(&[("p0", 0.1)]);
+    for i in 1..=8 {
+        many.push_str(&format!(
+            "\n[[two_fluid.phase]]\nname = \"p{i}\"\ndensity = 1.2\nviscosity = 1.8e-5\ndiameter = 4.0e-3\n"
+        ));
+    }
+    assert_eq!(refused(&many), "TWF001");
+}
+
 /// The Bartolomei B-7 tube (MP4) cut to 0.3 m on a coarse mesh, with the
 /// liquid entering 15 K below saturation so that it boils at once.
 fn boiling_case() -> String {
@@ -193,4 +373,15 @@ fn boiling_refusals() {
     // with [energy] as well
     let energy = format!("{base}\n[energy]\ninitial = 500.0\n");
     assert_eq!(refused(&energy), "TWF002");
+    // with a second dispersed phase (MP5): the boiling has one
+    let listed = base.replace(
+        "[two_fluid.gas]\nname = \"steam\"\n",
+        "[[two_fluid.phase]]\nname = \"steam\"\n",
+    );
+    let second = listed.replace(
+        "\n[two_fluid.boiling]\npressure",
+        "\n[[two_fluid.phase]]\nname = \"b\"\ndensity = 35.5932\nviscosity = 2.0e-5\ndiameter = 1.0e-3\n\n[two_fluid.boiling]\npressure",
+    );
+    assert_ne!(second, listed);
+    assert_eq!(refused(&second), "TWF002");
 }

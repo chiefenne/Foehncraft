@@ -1,0 +1,96 @@
+# Bubbly up-flow with two bubble sizes as two velocity groups (L3, stage
+# MP5, D380): the air of Wang et al. (1987) at j_G = 0.4 m/s split into small
+# bubbles of 3 mm (70 % of the gas flux) and large ones of 7 mm (30 %).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/bubbly_pipe_two_sizes.toml --out output/bubbly_pipe/two_sizes
+#
+# The lift of Tomiyama et al. (2002) changes sign at a bubble diameter of
+# about 5.8 mm in air–water (Eo_d = 4 of the horizontal diameter): the
+# small bubbles are pushed to the wall (the wall peak of the void profile
+# of Wang et al.), the large ones to the core. A single size cannot show
+# both; each phase here has its own momentum equation and slip, with the
+# pressure, the liquid and the swarm correction of the drag shared (the
+# inhomogeneous MUSIG form of Krepper et al. 2007 and Frank et al. 2005 with
+# two velocity groups, closures on the total dispersed fraction). Mesh,
+# turbulence and the other settings as bubbly_pipe_wang_jg04.toml;
+# the liquid and the total gas fraction at the inlet are those of that case.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.4, 0.028575, 0.001]
+cells = [240, 24, 1]
+wedge = 2.0
+
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+
+[gravity]
+vector = [-9.81, 0.0, 0.0]
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [1.4243, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 100.0
+
+[two_fluid]
+surface_tension = 0.072
+
+[[two_fluid.phase]]
+name = "small"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 3.0e-3
+[two_fluid.phase.inflow.xmin]
+alpha = 0.1692
+
+[[two_fluid.phase]]
+name = "large"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 7.0e-3
+[two_fluid.phase.inflow.xmin]
+alpha = 0.0725
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.4243, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 100.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-5
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-3
+steps = 1250
+
+[output]
+fields_every = 1250
+
+[[output.lines]]
+name = "ld35"
+from = [2.0, 0.0, 0.0]
+to = [2.0, 0.028575, 0.0]
+points = 58
+
+[verification]
+require_convergence = false

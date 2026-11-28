@@ -936,6 +936,30 @@ Found with the circuits behind the walls (SF7c, #356):
 - **Wedge meshes have prisms at the axis.** A plot tool that reshaped the
   VTKHDF connectivity to eight nodes per cell failed; use `Offsets`.
 
+## Several dispersed phases in the two-fluid model
+
+- **"Bit for bit" includes the order of the sums of the booking.** The
+  first version added the boundary volume of a step to `volume_out` once
+  per step instead of once per α sub-step: the solution and every field
+  were identical, but the last digits of `volume_out` differed from the
+  MP4 binary. Compare the tables and the field files with the old binary
+  (`cmp`, `md5sum`) before calling a refactor bitwise, and accumulate the
+  running totals exactly as before (#375, D381).
+- **A new phase relaxes over a length, not at once.** The inlet gas
+  velocity is the liquid's plus the rise speed of one isolated bubble; in
+  a mixture the slip is smaller, and the phase relaxes over about its
+  momentum time times the speed (2 cm for 2 mm oil droplets at 0.5 m/s).
+  A drag-balance test must start its window beyond that (the first
+  version took y > 0.03 m and was 3 % off at the first rows).
+- **A fixed-size argument block limits the phases.** The elimination entry
+  carries its buffers for up to 8 phases in one argument block of the
+  device launch (at most 4096 bytes, tested in `entry.rs`); more phases
+  need a launch per group or a smaller block.
+- **A boundary is an inflow for all phases or for none.** The face arrays
+  have one flag per boundary face; a phase without an entry at an inflow
+  boundary has α = 0 there (not a zero-gradient value), or its face
+  value would copy the cell and feed the phase from the wall.
+
 ## Wall boiling in the two-fluid model
 
 - **Mass leaves a phase at its own enthalpy.** With the exchange written as

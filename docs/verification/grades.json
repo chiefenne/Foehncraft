@@ -2166,11 +2166,28 @@
    "gaps": [
     "the wall peaks of the Wang pipes are about twice the measured ones (0.32 against 0.16, 0.93 against 0.42) and the core at j_G 0.1 is 39 % low: too much gas held in the wall layer; one bubble size, no bubble-induced source in k and omega; one mesh per case, no mesh study",
     "the averaged model needs cells of about half a bubble or more: on a pipe mesh graded to 0.3 mm wall cells (d = 3 mm) the gas piles into the wall cells; the wall lubrication takes y at least d/2 (D353)",
-    "one bubble size, isothermal, no mass transfer; N phases and size groups follow in MP5 to MP8 (D373 to D376)",
+    "one bubble size per phase, isothermal, no mass transfer; size groups follow in MP6 to MP8 (D373 to D376); several phases are multiphase.two-fluid-phases (MP5)",
     "transient BDF1 only, one process; no VOF, energy, scalars, sprays, immersed bodies, regions, moving meshes, periodic boundaries or restart (TWF002); the GPU (PTX) entries are built but not yet run on a GPU",
     "the dispersion limiter alpha* = max(alpha_g, h |grad alpha_g|) (D354) is a grid-scale device, not a closure",
     "the [balance] ledger (BAL001, BAL003) accounts the liquid as a single phase and warns in a two-fluid run; the check of the run is the boundary volume account of both phases",
     "the turbulence is the liquid's model with the Sato viscosity only: no bubble-induced source in k and omega (Rzehak & Krepper 2013)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "multiphase.two-fluid-phases",
+   "title": "N dispersed phases in the two-fluid model: phase list, exact drag elimination (arrowhead, O(N)), one volume-continuity pressure, closures on the total dispersed fraction, sum check (L3, MP5, D380 to D383)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "dispersed phases drag only against the liquid: no drag between dispersed phases (the general N x N drag matrix), no second continuous liquid, no phase change between dispersed phases; [two_fluid.boiling] works with one dispersed phase only (TWF002)",
+    "the two-size and air-steam pipes are demonstrations, not validations: the size split is chosen (Wang et al. measured about 3 mm), no measured profile of two size groups is compared; the total void in the core (0.187) is above the measured 0.118 of the single size and the large-bubble fraction forms a core blob at L/D 8 to 20 that leaves slowly",
+    "the liquid-advection check alpha_sum_error is 0.009 in the two-size pipe and 0.006 to 0.011 in the air-steam pipe with spikes to 0.07 and 0.045 at its last step (the face fractions of the pressure equation and of the advection are not the same upwind values, and the steam blob at the axis reaches a total fraction of 0.93); it is a health number, not a bound, and the air-steam pipe is not a converged result",
+    "memory and time grow with the number of phases: one full field set and one momentum solve per dispersed phase and outer iteration; at most 8 phases in one device call; one bubble size per phase until MP6; transient BDF1, one process; the GPU (PTX) entries are built but not yet run on a GPU",
+    "the explicit alpha advection of several phases can overshoot the total fraction; where it passes 1 - 1e-5 the phases are scaled down together (sum_clipped), a limiter, not a closure"
    ],
    "range": {}
   },

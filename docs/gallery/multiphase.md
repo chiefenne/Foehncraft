@@ -8,6 +8,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 358 | [Water evaporates and a vapour film boils, against exact solutions and Berenson](#vof-phase-change) | MP2 | `[energy]` with two phases, `[vof.phase_change]`, `phase_change_rate`, `examples/meshes/sphere_sector.py` |
 | 368 | [Bubbly up-flow in a pipe with the two-fluid model, against Wang et al. (1987)](#two-fluid-pipe) | MP3 | `[two_fluid]`, `[two_fluid.gas]`, `[two_fluid.inflow.<boundary>]`, `volume_fraction`, `gas_velocity_x/y/z`, line columns `alpha_gas` |
 | 373 | [Subcooled boiling in a heated tube, against Bartolomei et al. (1982)](#wall-boiling) | MP4 | `[two_fluid.boiling]`, `heat_flux`, `liquid_temperature`, `vapour_temperature`, `vapour_generation`, `two_fluid.csv` heat columns |
+| 375 | [Several dispersed phases in the two-fluid model: gas, oil, two bubble sizes, air and steam](#n-phase-two-fluid) | MP5 | `[[two_fluid.phase]]`, `[two_fluid.phase.inflow.<boundary>]`, `alpha_<name>`, `<name>_velocity_x/y/z`, `alpha_sum_error`, `sum_clipped` |
 
 ---
 
@@ -144,4 +145,32 @@ target/release/foehn flow examples/cases/flow/boiling_pipe_bartolomei_b7.toml --
 # likewise b5, b11, b12, b13 (about 10 to 16 min each on two cores)
 python3 examples/studies/boiling_pipe/compare.py output/boiling_pipe
 python3 -m tools.plot.two_fluid boiling docs/figures/gallery output/boiling_pipe b7
+```
+
+<a id="n-phase-two-fluid"></a>
+## 375. Several dispersed phases in the two-fluid model: gas, oil, two bubble sizes, air and steam
+
+<img src="../figures/gallery/two_fluid_two_sizes.png" alt="Left, two maps of the Wang et al. pipe with bubbles of two sizes, 42 pipe diameters long, the radius stretched and mirrored about the axis, water flowing from left to right. Top, the small 3 mm bubbles: a thin layer of red and orange, 0.6 to 0.75, hugs both walls from the inlet on, the core is dark blue below 0.1. Bottom, the large 7 mm bubbles: a red blob of 0.45 sits at the axis between 8 and 18 diameters and fades to cyan, about 0.1, further downstream; the wall region is blue. Right, the radial profiles at L/D = 35: the small bubbles (blue) rise from 0.05 at the axis to 0.43 at the wall, the large ones (red) fall from 0.14 at the axis to zero at the wall, the total (black) is 0.19 in the core and 0.62 at the wall, above the measured 0.12 core and 0.4 wall points of Wang et al. for 3 mm bubbles." width="1303" height="675">
+
+<img src="../figures/gallery/two_fluid_air_steam.png" alt="Left, two maps of the same pipe with water at 100 degrees, 3 mm air bubbles on top and 7 mm steam bubbles below. The air bubbles gather in a layer of 0.2 to 0.35 at the walls (red and yellow, mostly orange from 20 diameters on) and are below 0.1 at the axis. The steam bubbles form a red blob of 0.65 at the axis between 8 and 17 diameters and stay at about 0.2 (cyan to green) in the core further down, with blue at the wall. Right, profiles at L/D = 35: air (blue) from 0.05 at the axis to 0.23 at the wall, steam (red) from 0.23 at the axis to 0.04 at the wall, total (black) between 0.20 and 0.28, with the measured points of Wang et al. for 3 mm bubbles, 0.12 in the core and 0.41 at the wall." width="1303" height="675">
+
+The two-fluid model of 368 and 373 carried one dispersed phase. `[[two_fluid.phase]]` now gives it any number of them, up to 8, against the liquid: gas bubbles and oil droplets together, bubbles of several sizes as velocity groups, air and steam. Each phase has its own density, viscosity, diameter, inflow, momentum equation and closures (drag, lift, wall lubrication, turbulent dispersion, bubble-induced viscosity, each optionally per phase, defaulting to the `[two_fluid]` setting); `[two_fluid.gas]` stays as the shorthand for one phase and gives the same run bit for bit.
+
+The liquid is the remainder, α_l = 1 − Σ α_k. One pressure comes from the continuity of the total volume. The drag of each cell couples every dispersed phase to the liquid only, an arrowhead matrix, which is eliminated exactly by a Schur complement of the liquid in O(N) work. The swarm correction of the drag, the dispersion and the cap regime see the total dispersed fraction (Frank et al. 2005; Ishii & Zuber 1979); the lift, the wall force and the drag coefficient of a phase use its own fraction and diameter. Each step also advects the liquid with its own flux and reports the largest |α_l + Σ α_k − 1| as `alpha_sum_error`, a health number of the explicit advection; where the phases together would pass 1 − 10⁻⁵ they are scaled down together and the volume is booked as `sum_clipped`.
+
+The runs:
+- **Gas–oil–water column** (`two_fluid_column_three_phase.toml`, 20 s): air bubbles of 4 mm and oil droplets of 2 mm (850 kg/m³, 10 mPa s) in a uniform column. The drag of each phase balances its buoyancy less the pressure gradient of the mixture, K_k u_k = α_k g (Δρ_k − Σ_j α_j Δρ_j), within 0.3 % (slips 0.226 and 0.054 m/s, α_air 0.0302, α_oil 0.0408).
+- **Two bubble sizes** (`bubbly_pipe_two_sizes.toml`): the air of Wang et al. at j_G = 0.4 m/s, 70 % of the gas flux as 3 mm and 30 % as 7 mm bubbles. The lift of Tomiyama changes sign at about 5.8 mm in air–water, and so do the two profiles at L/D = 35: the small bubbles peak at the wall (0.62 in total there) and the large ones in the core (0.137 against 0.050). A single size gives only one of the two. The size split is chosen, Wang measured about 3 mm, and the total void in the core, 0.187, is above the measured 0.118: a demonstration, not a validation.
+- **Water, air and steam** (`bubbly_pipe_air_steam.toml`): the same pipe with water at 100 °C, 3 mm air bubbles and 7 mm steam bubbles of their own density and slip, isothermal (no evaporation or condensation; boiling with a second dispersed phase is a later card). At L/D = 35 the steam holds the core (0.233 against air 0.048) and the air the wall (0.226 against steam 0.040). This run is the hardest on the sum check: `alpha_sum_error` is mostly 0.006 to 0.011, with a spike to 0.07 at step 401 and 0.045 at the last step; the α sub-steps rise to 18 and the total fraction reaches 0.93 in the steam blob at the axis (0.73 at the end). It runs without clipping trouble, but it is not a converged result.
+
+What does not work yet: drag between the dispersed phases (the general N × N drag matrix), a second continuous liquid, and phase change between dispersed phases; `[two_fluid.boiling]` takes one dispersed phase (TWF002). Each broadening is its own later card. One bubble size per phase until the size groups of MP6.
+
+One phase written either way is bit for bit the MP4 model: tables, histories, lines and field files of the bubble column, a boiling case and a turbulent pipe are identical to the binary of MP4. The tests (`crates/foehncraft-flow/tests/twofluid.rs`, `crates/foehncraft-kernels/src/twofluid.rs`) cover the elimination of every row of the arrowhead system, two equal phases acting as one, the drag balance of the column, and the refusals TWF001 and TWF002.
+
+```sh
+target/release/foehn flow examples/cases/flow/two_fluid_column_three_phase.toml
+target/release/foehn flow examples/cases/flow/bubbly_pipe_two_sizes.toml --out output/bubbly_pipe/two_sizes
+target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam.toml --out output/bubbly_pipe/air_steam
+python3 -m tools.plot.two_fluid phases docs/figures/gallery output/bubbly_pipe/two_sizes "small=small bubbles, 3 mm" "large=large bubbles, 7 mm"
+python3 -m tools.plot.two_fluid phases docs/figures/gallery output/bubbly_pipe/air_steam "air=air bubbles, 3 mm" "steam=steam bubbles, 7 mm"
 ```

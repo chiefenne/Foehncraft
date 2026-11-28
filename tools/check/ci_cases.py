@@ -84,8 +84,8 @@ FLOW = {
         "mixed_convection_channel",
         "spray_duct", "spray_datums", "spray_dispersion",
         "spray_cooling_steady", "spray_heptane_evaporation",
-        # two fluids (L3, MP1); evaporation (MP2); the two-fluid column (MP3)
-        "vof_static_drop", "vof_stefan", "two_fluid_column",
+        # two fluids (L3, MP1); evaporation (MP2); the two-fluid columns (MP3, MP5)
+        "vof_static_drop", "vof_stefan", "two_fluid_column", "two_fluid_column_three_phase",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
     ],
@@ -94,6 +94,7 @@ FLOW = {
         # wall boiling in the Bartolomei tube (MP4)
         "vof_dam_break", "vof_scriven", "vof_film_boiling",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
+        "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam",
         "boiling_pipe_bartolomei_b5", "boiling_pipe_bartolomei_b7",
         "boiling_pipe_bartolomei_b11", "boiling_pipe_bartolomei_b12", "boiling_pipe_bartolomei_b13",
         "cylinder_re100", "cylinder_re100_short", "cylinder_re100_statistics", "cylinder_re100_convective", "cylinder_re20_gci",
@@ -140,6 +141,9 @@ ARGS = {
     # bubbly pipes (MP3): 4 s of flow in the gallery, the first 0.4 s here
     F + "bubbly_pipe_wang_jg01.toml": ["--set", "time.steps=200"],
     F + "bubbly_pipe_wang_jg04.toml": ["--set", "time.steps=200"],
+    # two dispersed phases (MP5): 2.5 s in the gallery, the first 0.4 s here
+    F + "bubbly_pipe_two_sizes.toml": ["--set", "time.steps=200"],
+    F + "bubbly_pipe_air_steam.toml": ["--set", "time.steps=200"],
     # wall boiling (MP4): 2 s of flow in the gallery, the first 0.1 s here
     F + "boiling_pipe_bartolomei_b5.toml": ["--set", "time.steps=200"],
     F + "boiling_pipe_bartolomei_b7.toml": ["--set", "time.steps=200"],
