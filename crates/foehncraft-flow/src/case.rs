@@ -3780,19 +3780,43 @@ pub fn run_steered(
                 let lagged = fl.lagged()?;
                 fl.update_boundaries()?;
                 fl.gradients()?;
-                let sol = out_sol!();
-                if lead {
-                    write_fields(
-                        &case,
-                        &out.join(format!("fields_{it:06}.vtkhdf")),
-                        &mesh,
-                        &geo,
-                        &sol,
-                        analytic.as_ref(),
-                        Some((it, None)),
-                    )?;
+                let path = out.join(format!("fields_{it:06}.vtkhdf"));
+                if case.fluid_view.is_some() {
+                    // conjugate heat transfer: the fields on the full mesh,
+                    // with the temperature of the energy view, as at the end
+                    let st = fl.state()?;
+                    let full = crate::cht::full_state(&mut fl, &st)?;
+                    if let (Some(v), Some(c)) = (&case.fluid_view, fl.cht.as_deref()) {
+                        let sol = Solution {
+                            state: full,
+                            disc: &c.fe.disc,
+                            phys: c.fe.physics(),
+                        };
+                        write_fields(
+                            &v.full_case,
+                            &path,
+                            &v.mesh,
+                            &v.geo,
+                            &sol,
+                            None,
+                            Some((it, None)),
+                        )?;
+                    }
+                } else {
+                    let sol = out_sol!();
+                    if lead {
+                        write_fields(
+                            &case,
+                            &path,
+                            &mesh,
+                            &geo,
+                            &sol,
+                            analytic.as_ref(),
+                            Some((it, None)),
+                        )?;
+                    }
+                    drop(sol);
                 }
-                drop(sol);
                 fl.set_lagged(&lagged)?;
                 lg.note(&format!(
                     "fields of iteration {it} written (fields_{it:06}.vtkhdf)"
