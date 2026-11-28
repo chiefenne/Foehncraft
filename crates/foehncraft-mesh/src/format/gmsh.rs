@@ -568,6 +568,7 @@ pub fn parse(bytes: &[u8]) -> Result<GmshMesh, String> {
         points: raw.nodes.clone(),
         face_word: "surface elements",
         group_word: "surface physical group",
+        warn_inverted: true,
         ..Default::default()
     };
     // cells: volume physical groups are the zones

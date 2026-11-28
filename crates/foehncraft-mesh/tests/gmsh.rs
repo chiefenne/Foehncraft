@@ -94,3 +94,33 @@ fn second_order_is_refused() {
     let e = gmsh::parse(b"$MeshFormat\n2.2 0 8\n$EndMeshFormat\n").unwrap_err();
     assert!(e.contains("4.1"), "{e}");
 }
+
+/// A prism with its nodes in inverted order (the top triangle first, a
+/// negative volume) is turned outward and reported with a warning; in the
+/// order of the format it loads without one.
+#[test]
+fn inverted_prisms_are_turned_with_a_warning() {
+    let msh = |order: &str| {
+        format!(
+            "$MeshFormat\n4.1 0 8\n$EndMeshFormat\n$Nodes\n1 6 1 6\n3 1 0 6\n1\n2\n3\n4\n5\n6\n\
+             0 0 0\n1 0 0\n0 1 0\n0 0 1\n1 0 1\n0 1 1\n$EndNodes\n\
+             $Elements\n1 1 1 1\n3 1 6 1\n1 {order}\n$EndElements\n"
+        )
+    };
+    let good = gmsh::parse(msh("1 2 3 4 5 6").as_bytes()).unwrap();
+    assert!(
+        !good.warnings.iter().any(|w| w.contains("inverted")),
+        "{:?}",
+        good.warnings
+    );
+    let bad = gmsh::parse(msh("4 5 6 1 2 3").as_bytes()).unwrap();
+    let w = bad.warnings.iter().find(|w| w.contains("inverted"));
+    assert!(
+        w.is_some_and(|w| w.starts_with("1 cell (prisms)")),
+        "{:?}",
+        bad.warnings
+    );
+    bad.mesh.validate().unwrap();
+    let geo = Geometry::compute(&bad.mesh);
+    assert!((geo.cell_volume[0] - 0.5).abs() < 1e-14);
+}

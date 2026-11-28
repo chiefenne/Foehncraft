@@ -340,6 +340,12 @@ pub struct ElementMesh {
     /// What names a boundary in the file, in warnings
     /// (`surface physical group`, `marker`).
     pub group_word: &'static str,
+    /// The node order of the file's elements is the one of the face tables
+    /// of [`Self::into_mesh`] (Gmsh's), so a cell that the builder turns
+    /// is an inverted element and gets a warning. Formats with another
+    /// convention (VTK's wedges) leave it false: their cells are turned
+    /// silently.
+    pub warn_inverted: bool,
 }
 
 /// The faces of the polyhedra of an [`ElementMesh`], kept as VTK face
@@ -607,6 +613,7 @@ impl ElementMesh {
             boundaries,
             face_word,
             group_word,
+            warn_inverted,
         } = self;
         let n_cells = cell_kind.len();
         if n_cells == 0 {
@@ -649,7 +656,19 @@ impl ElementMesh {
         // the renumbered faces of one polyhedron
         let mut buf: Vec<u32> = Vec::new();
         let mut ends: Vec<usize> = Vec::new();
+        let mut turned_kinds: Vec<CellKind> = Vec::new();
+        let mut turned = 0usize;
         for (c, &kind) in cell_kind.iter().enumerate() {
+            let before = soup.turned();
+            let mut note = |soup: &CellSoup| {
+                // polyhedra may come with faces of either orientation
+                if warn_inverted && soup.turned() > before && kind != CellKind::Polyhedron {
+                    turned += 1;
+                    if !turned_kinds.contains(&kind) {
+                        turned_kinds.push(kind);
+                    }
+                }
+            };
             if kind == CellKind::Polyhedron {
                 buf.clear();
                 ends.clear();
@@ -667,6 +686,7 @@ impl ElementMesh {
                     }),
                     cell_zone[c],
                 );
+                note(&soup);
                 continue;
             }
             let e = &cell_nodes[at..at + kind.nodes()];
@@ -707,6 +727,7 @@ impl ElementMesh {
                 }
                 CellKind::Polyhedron => unreachable!(),
             }
+            note(&soup);
         }
         drop((poly, cell_nodes, cell_kind, cell_zone, buf, ends));
         let zones = if zones.is_empty() {
@@ -718,6 +739,28 @@ impl ElementMesh {
 
         // boundary faces by their sorted nodes
         let mut warnings = Vec::new();
+        // the soup turns cells with inward faces; for the standard
+        // elements that is a node order against the convention of the
+        // format (an inverted element), which the user should know about
+        if turned > 0 {
+            let mut kinds: Vec<&str> = Vec::new();
+            for (kind, name) in [
+                (CellKind::Tetrahedron, "tetrahedra"),
+                (CellKind::Hexahedron, "hexahedra"),
+                (CellKind::Prism, "prisms"),
+                (CellKind::Pyramid, "pyramids"),
+            ] {
+                if turned_kinds.contains(&kind) {
+                    kinds.push(name);
+                }
+            }
+            warnings.push(format!(
+                "{turned} {} ({}) had their nodes in inverted order (negative volume) and \
+                 were turned outward; check the element orientation of the mesh generator",
+                if turned == 1 { "cell" } else { "cells" },
+                kinds.join(", ")
+            ));
+        }
         let mut named: HashMap<Vec<u32>, u32> = HashMap::new();
         let mut skipped = 0usize;
         for (f, &b) in face_boundary.iter().enumerate() {
