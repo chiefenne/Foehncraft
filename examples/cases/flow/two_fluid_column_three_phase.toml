@@ -1,0 +1,94 @@
+# Bubble column with two dispersed phases and water (L3, stage MP5, D380).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_fluid_column_three_phase.toml
+#
+# Gas–oil–water in a vertical channel 20 mm wide and 200 mm high with slip
+# side walls, laminar, no lift and no wall force, so that the flow stays
+# uniform across (as two_fluid_column.toml). Air bubbles of 4 mm and oil
+# droplets of 2 mm (850 kg/m³, 10 mPa s, σ = 0.03 N/m against water) enter
+# with the water at 0.5 m/s, α_air = 0.03 and α_oil = 0.04, each at the
+# water speed plus its terminal speed. Each phase has its own momentum
+# equation, drag against the water and slip; they are coupled through the
+# one pressure and through the total dispersed fraction of the swarm
+# correction of the drag (Ishii & Zuber 1979).
+#
+# Check (exact for this drag law): in the uniform column the drag of each
+# phase balances its buoyancy, K_k (u_k − u_l) = α_k (ρ_l − ρ_k) g, with K_k
+# proportional to α_k and the mixture viscosity and the cap regime of the
+# total fraction; the slip of each phase follows from its own diameter and
+# density (the test solves it with the kernel's drag), and the fractions
+# of the column are j_k/u_k of the inflow. About 20 s.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.02, 0.2, 0.001]
+cells = [4, 40, 1]
+
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[initial]
+velocity = [0.0, 0.5, 0.0]
+
+[two_fluid]
+surface_tension = 0.072
+lift = "none"
+wall_lubrication = "none"
+
+[[two_fluid.phase]]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 4.0e-3
+[two_fluid.phase.inflow.ymin]
+alpha = 0.03
+
+[[two_fluid.phase]]
+name = "oil"
+density = 850.0
+viscosity = 1.0e-2
+diameter = 2.0e-3
+surface_tension = 0.03
+[two_fluid.phase.inflow.ymin]
+alpha = 0.04
+
+[boundary.ymin]
+type = "velocity-inlet"
+velocity = [0.0, 0.5, 0.0]
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-6
+log_every = 20
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-3
+steps = 300
+
+[[output.lines]]
+name = "axis"
+from = [0.01, 0.0, 0.0005]
+to = [0.01, 0.2, 0.0005]
+points = 41
+
+[verification]
+require_convergence = false

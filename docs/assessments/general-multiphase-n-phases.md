@@ -146,6 +146,8 @@ Moments are the more elegant and the more fragile route (realizability, moment i
 | MP8 resolved and dispersed together | morphology-adaptive coupling of MP1 VOF and the N-phase core | rising bubble, drum free surface with bubbles | not sized yet |
 | later | interface-resolved N-phase DNS (conservative phase field after Huang et al.), graphics benchmark of section 4.1 | | not sized yet |
 
+**MP5 as built (2026-11-28, #375, D380 to D383).** The owner chose (card D380) the dispersed phases against the liquid: each dispersed phase has drag, lift, wall lubrication, dispersion and bubble viscosity against the continuous liquid, so the drag matrix of a cell is an arrowhead and the partial elimination is a Schur complement of the liquid in O(N) instead of a general N × N solve (the general matrix, for drag between dispersed phases, stays a later card). Everything else of section 4.2 is as planned: the phases are a list (up to 8), the pressure sums the volume continuity of all phases, the closures see the total dispersed fraction, the liquid is the remainder with its own advection as the Σα − 1 check, and one dispersed phase is bit for bit the MP3/MP4 model. Memory: one full field set per dispersed phase.
+
 **Agents first (D77 to D87).** Every phase and every size class appears in the structured output: per-phase volume and mass ledgers, Σα − 1, size histograms per region, d32 fields, breakup and coalescence rates, so an agent can check a polydisperse run without a picture.
 
 ## 7. Requirement text (added to L3)

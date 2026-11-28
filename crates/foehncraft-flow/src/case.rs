@@ -3780,19 +3780,43 @@ pub fn run_steered(
                 let lagged = fl.lagged()?;
                 fl.update_boundaries()?;
                 fl.gradients()?;
-                let sol = out_sol!();
-                if lead {
-                    write_fields(
-                        &case,
-                        &out.join(format!("fields_{it:06}.vtkhdf")),
-                        &mesh,
-                        &geo,
-                        &sol,
-                        analytic.as_ref(),
-                        Some((it, None)),
-                    )?;
+                let path = out.join(format!("fields_{it:06}.vtkhdf"));
+                if case.fluid_view.is_some() {
+                    // conjugate heat transfer: the fields on the full mesh,
+                    // with the temperature of the energy view, as at the end
+                    let st = fl.state()?;
+                    let full = crate::cht::full_state(&mut fl, &st)?;
+                    if let (Some(v), Some(c)) = (&case.fluid_view, fl.cht.as_deref()) {
+                        let sol = Solution {
+                            state: full,
+                            disc: &c.fe.disc,
+                            phys: c.fe.physics(),
+                        };
+                        write_fields(
+                            &v.full_case,
+                            &path,
+                            &v.mesh,
+                            &v.geo,
+                            &sol,
+                            None,
+                            Some((it, None)),
+                        )?;
+                    }
+                } else {
+                    let sol = out_sol!();
+                    if lead {
+                        write_fields(
+                            &case,
+                            &path,
+                            &mesh,
+                            &geo,
+                            &sol,
+                            analytic.as_ref(),
+                            Some((it, None)),
+                        )?;
+                    }
+                    drop(sol);
                 }
-                drop(sol);
                 fl.set_lagged(&lagged)?;
                 lg.note(&format!(
                     "fields of iteration {it} written (fields_{it:06}.vtkhdf)"
@@ -5234,6 +5258,19 @@ pub(crate) fn write_outputs(
             units.push_str(", alpha_gas -, u_gas v_gas w_gas m/s (cell values)");
             head.push_str(",alpha_gas,u_gas,v_gas,w_gas");
         }
+        // (several dispersed phases, MP5: alpha_gas is the total)
+        let phase_cols = match (&fl.phys.phase_fields, &fl.phys.vof_alpha) {
+            (Some(r), Some(_)) if !case.two_fluid.is_empty() => Some(r.clone()),
+            _ => None,
+        };
+        if let Some(r) = &phase_cols {
+            units.push_str(", alpha_gas -(total dispersed)");
+            head.push_str(",alpha_gas");
+            for (n, _) in r.iter() {
+                let _ = write!(units, ", {n} (cell value)");
+                let _ = write!(head, ",{n}");
+            }
+        }
         // rotating machinery (D183): the relative velocity and the
         // cylindrical components about the axis of the zone
         let frames = crate::derived::Frames::new(case);
@@ -5281,6 +5318,12 @@ pub(crate) fn write_outputs(
             }
             if let Some((a, g)) = &two_fluid {
                 let _ = write!(csv, ",{:e},{:e},{:e},{:e}", a[c], g[0][c], g[1][c], g[2][c]);
+            }
+            if let (Some(r), Some(a)) = (&phase_cols, &fl.phys.vof_alpha) {
+                let _ = write!(csv, ",{:e}", a[c]);
+                for (_, v) in r.iter() {
+                    let _ = write!(csv, ",{:e}", v[c]);
+                }
             }
             if let Some(fr) = &frames {
                 let t = fr.at(mesh, c, x, u);
@@ -5448,6 +5491,15 @@ pub(crate) fn write_fields(
             fields.push(CellField { name, values });
         }
     }
+    // the fraction and velocity of each dispersed phase (MP5)
+    if let Some(r) = &fl.phys.phase_fields {
+        for (name, values) in r.iter() {
+            fields.push(CellField {
+                name: name.as_str(),
+                values,
+            });
+        }
+    }
     // and its phase-change rate (MP2)
     if let Some(a) = &fl.phys.vof_phase_change {
         fields.push(CellField {
@@ -5457,6 +5509,12 @@ pub(crate) fn write_fields(
     }
     // the fields of the reactions (SF3)
     if let Some(r) = &fl.phys.reaction_fields {
+        for (name, values) in r.iter() {
+            fields.push(CellField { name, values });
+        }
+    }
+    // the fields of the wall boiling (MP4)
+    if let Some(r) = &fl.phys.boiling_fields {
         for (name, values) in r.iter() {
             fields.push(CellField { name, values });
         }

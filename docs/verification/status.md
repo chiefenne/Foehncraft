@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**168 features: 49 verified, 116 partial, 3 unverified.**
+**170 features: 49 verified, 118 partial, 3 unverified.**
 
 ## How a grade is computed
 
@@ -193,6 +193,8 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [Two fluids by the volume of fluid: THINC, CICSAM, balanced gravity and surface tension (L3, MP1, D293)](#multiphase-vof) | partial |
 | Multiphase | [Energy and phase change in the volume of fluid: mixture energy, interface cells held at T_sat, volume source in the continuity (L3, MP2, SF14, D351)](#multiphase-vof-phase-change) | partial |
 | Multiphase | [Two-fluid (Euler-Euler) model of dispersed bubbles: two momentum equations, one volume-continuity pressure, drag by partial elimination, lift, wall lubrication, dispersion, bubble-induced viscosity (L3, MP3, D352 to D356)](#multiphase-two-fluid) | partial |
+| Multiphase | [N dispersed phases in the two-fluid model: phase list, exact drag elimination (arrowhead, O(N)), one volume-continuity pressure, closures on the total dispersed fraction, sum check (L3, MP5, D380 to D383)](#multiphase-two-fluid-phases) | partial |
+| Multiphase | [Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)](#multiphase-wall-boiling) | partial |
 
 ## Meshes
 
@@ -3103,8 +3105,61 @@ Gaps:
 
 - the wall peaks of the Wang pipes are about twice the measured ones (0.32 against 0.16, 0.93 against 0.42) and the core at j_G 0.1 is 39 % low: too much gas held in the wall layer; one bubble size, no bubble-induced source in k and omega; one mesh per case, no mesh study
 - the averaged model needs cells of about half a bubble or more: on a pipe mesh graded to 0.3 mm wall cells (d = 3 mm) the gas piles into the wall cells; the wall lubrication takes y at least d/2 (D353)
-- one bubble size, isothermal, no mass transfer; N phases and size groups follow in MP5 to MP8 (D373 to D376)
+- one bubble size per phase, isothermal, no mass transfer; size groups follow in MP6 to MP8 (D373 to D376); several phases are multiphase.two-fluid-phases (MP5)
 - transient BDF1 only, one process; no VOF, energy, scalars, sprays, immersed bodies, regions, moving meshes, periodic boundaries or restart (TWF002); the GPU (PTX) entries are built but not yet run on a GPU
 - the dispersion limiter alpha* = max(alpha_g, h |grad alpha_g|) (D354) is a grid-scale device, not a closure
 - the [balance] ledger (BAL001, BAL003) accounts the liquid as a single phase and warns in a two-fluid run; the check of the run is the boundary volume account of both phases
 - the turbulence is the liquid's model with the Sato viscosity only: no bubble-induced source in k and omega (Rzehak & Krepper 2013)
+
+<a id="multiphase-two-fluid-phases"></a>
+
+### N dispersed phases in the two-fluid model: phase list, exact drag elimination (arrowhead, O(N)), one volume-continuity pressure, closures on the total dispersed fraction, sum check (L3, MP5, D380 to D383)
+
+**partial** (a model without reference data; gaps written) · id `multiphase.two-fluid-phases` · switch `[[two_fluid.phase]]` · decisions D380, D381, D382, D383
+
+- exact: [`one_dispersed_phase_is_the_pair`](../../crates/foehncraft-kernels/src/twofluid.rs): with one dispersed phase the N-phase elimination and its D coefficients equal the 2 x 2 pair bit for bit
+- exact: [`several_phases_solve_the_arrowhead_system`](../../crates/foehncraft-kernels/src/twofluid.rs): three dispersed phases: every row of the drag system solved to 1e-12, a phase without drag keeps its velocity exactly, two equal phases act as one of twice the drag and fraction
+- exact: [`swarm_drag_sees_the_total_fraction`](../../crates/foehncraft-kernels/src/twofluid.rs): the drag of a phase among others equals that of one phase when the total is its own, and tends to Stokes with the mixture viscosity of the total fraction
+- exact: [`one_listed_phase_is_the_shorthand`](../../crates/foehncraft-flow/tests/twofluid.rs): one [[two_fluid.phase]] gives the run table, the profile line and the history of [two_fluid.gas] bit for bit
+- exact: [`identical_phases_equal_one`](../../crates/foehncraft-flow/tests/twofluid.rs): two identical phases of half the fraction: slip within 2e-3 m/s, total fraction within 0.1 % and gas volume within 0.2 % of the single phase of the bubble column; both phases move alike
+- exact: [`three_phase_column_drag_balance`](../../crates/foehncraft-flow/tests/twofluid.rs): air bubbles and oil droplets in the column: the drag of each phase balances its buoyancy less the mixture's pressure gradient, K_k u_k = alpha_k g (drho_k - sum alpha_j drho_j), within 0.3 % in every row of the filled column ([results](../gallery/multiphase.md#n-phase-two-fluid))
+- exact: [`two_fluid_column_three_phase`](../../examples/cases/flow/two_fluid_column_three_phase.toml): the case of the test above (gas, oil and water): slips 0.226 m/s (air) and 0.054 m/s (oil), alpha 0.0302 and 0.0408, drag balance of each phase within 0.3 % (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/multiphase.md#n-phase-two-fluid))
+- contract (diagnostics): [`phase_refusals`](../../crates/foehncraft-flow/tests/twofluid.rs): TWF001 for both forms, a repeated or unusable phase name, fractions that fill the channel and more than 8 phases; TWF002 for boiling with a second dispersed phase (boiling_refusals)
+- consistency: [`two_fluid_column`](../../examples/cases/flow/two_fluid_column.toml): bit-for-bit regression: the MP4 binary and this one give identical two_fluid.csv, line and history files for the bubble column, a shortened B-7 boiling case and a turbulent Wang pipe (150 steps), field files identical (checked once at the merge of MP5, no test keeps the old binary) (passes in CI (set linux-3), not yet in the manual)
+- consistency: [`bubbly_pipe_two_sizes`](../../examples/cases/flow/bubbly_pipe_two_sizes.toml): the Wang pipe with 70 % of the gas flux as 3 mm and 30 % as 7 mm bubbles, 2.5 s: at L/D = 35 the small bubbles peak at the wall (0.62) and the large ones in the core (0.137 against 0.050), the lift reversal of Tomiyama; alpha_sum_error 0.009; the size split is chosen, not measured (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#n-phase-two-fluid))
+- consistency: [`bubbly_pipe_air_steam`](../../examples/cases/flow/bubbly_pipe_air_steam.toml): water at 100 C with 3 mm air bubbles and 7 mm steam bubbles, isothermal: runs 2.5 s; at L/D = 35 the 7 mm steam bubbles hold the core (0.233 against air 0.048) and the 3 mm air bubbles the wall (0.226 against steam 0.040); the sum check is mostly 0.006 to 0.011, with a spike to 0.07 and 0.045 at the last step, up to 18 alpha sub-steps, the total fraction reaching 0.93 in the steam blob at the axis (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#n-phase-two-fluid))
+
+Gaps:
+
+- dispersed phases drag only against the liquid: no drag between dispersed phases (the general N x N drag matrix), no second continuous liquid, no phase change between dispersed phases; [two_fluid.boiling] works with one dispersed phase only (TWF002)
+- the two-size and air-steam pipes are demonstrations, not validations: the size split is chosen (Wang et al. measured about 3 mm), no measured profile of two size groups is compared; the total void in the core (0.187) is above the measured 0.118 of the single size and the large-bubble fraction forms a core blob at L/D 8 to 20 that leaves slowly
+- the liquid-advection check alpha_sum_error is 0.009 in the two-size pipe and 0.006 to 0.011 in the air-steam pipe with spikes to 0.07 and 0.045 at its last step (the face fractions of the pressure equation and of the advection are not the same upwind values, and the steam blob at the axis reaches a total fraction of 0.93); it is a health number, not a bound, and the air-steam pipe is not a converged result
+- memory and time grow with the number of phases: one full field set and one momentum solve per dispersed phase and outer iteration; at most 8 phases in one device call; one bubble size per phase until MP6; transient BDF1, one process; the GPU (PTX) entries are built but not yet run on a GPU
+- the explicit alpha advection of several phases can overshoot the total fraction; where it passes 1 - 1e-5 the phases are scaled down together (sum_clipped), a limiter, not a closure
+
+<a id="multiphase-wall-boiling"></a>
+
+### Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)
+
+**partial** (gaps written) · id `multiphase.wall-boiling` · switch `[two_fluid.boiling]` · decisions D357, D358, D359
+
+- exact: [`split_closes_the_wall_flux`](../../crates/foehncraft-kernels/src/boiling.rs): the convection, quenching and evaporation parts at the root wall temperature add up to the prescribed wall flux
+- exact: [`interface_exchanges_the_latent_heat`](../../crates/foehncraft-kernels/src/boiling.rs): the heat both phases give the interface is the interface mass transfer times its enthalpy jump
+- exact: [`dry_wall_heats_the_vapour`](../../crates/foehncraft-kernels/src/boiling.rs): above the dryout void a dry part of the wall heats the vapour and the split still closes
+- exact: [`vapour_is_capped_below_a_dry_cell`](../../crates/foehncraft-kernels/src/boiling.rs): the void after the phase change stops at 0.95 and the excess counts as condensation
+- consistency: [`wall_boiling_heats_and_makes_vapour`](../../crates/foehncraft-flow/tests/twofluid.rs): a 0.3 m piece of the B-7 tube: the walls take the prescribed heat, make vapour, stay a few kelvin above saturation, and the volume account of both phases with the vapour made closes
+- contract (diagnostics): [`boiling_refusals`](../../crates/foehncraft-flow/tests/twofluid.rs): TWF001 for a laminar case, a heat flux on a non-wall boundary and a gas density other than saturated steam; TWF002 for [energy]
+- reference-data: [`boiling_pipe_bartolomei_b12`](../../examples/cases/flow/boiling_pipe_bartolomei_b12.toml): Bartolomei et al. 1982 B-12 (14.75 MPa, 1.13 MW/m2): mean void deviation 0.021 (largest 0.089, measured +-0.04), onset x_e -0.100 against -0.101; enthalpy out within 0.3 % of the wall heat (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#wall-boiling))
+- reference-data: [`boiling_pipe_bartolomei_b11`](../../examples/cases/flow/boiling_pipe_bartolomei_b11.toml): B-11 (14.74 MPa, 0.77 MW/m2): mean deviation 0.039 (largest 0.084), onset x_e -0.101 against -0.059 (early); enthalpy out within 0.5 % (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#wall-boiling))
+- reference-data: [`boiling_pipe_bartolomei_b13`](../../examples/cases/flow/boiling_pipe_bartolomei_b13.toml): B-13 (14.70 MPa, 1.72 MW/m2): mean deviation 0.023 (largest 0.083), onset x_e -0.161 against -0.171; enthalpy out within 0.9 % (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#wall-boiling))
+- reference-data: [`boiling_pipe_bartolomei_b5`](../../examples/cases/flow/boiling_pipe_bartolomei_b5.toml): B-5 (6.81 MPa, 0.44 MW/m2): mean deviation 0.034 (largest 0.080), onset x_e -0.069 against -0.042; enthalpy out within 1.3 % (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#wall-boiling))
+- reference-data: [`boiling_pipe_bartolomei_b7`](../../examples/cases/flow/boiling_pipe_bartolomei_b7.toml): B-7 (6.84 MPa, 1.13 MW/m2): onset x_e -0.129 against -0.124 and enthalpy out within 0.6 %, but mean deviation 0.071 (largest 0.182): the void is low between the onset and saturation and high after it (passes in CI (set long), not yet in the manual) ([results](../gallery/multiphase.md#wall-boiling))
+
+Gaps:
+
+- at 6.8 MPa the void between the onset and saturation is low (B-7 0.03 against 0.17 at x_e -0.055) and high after saturation (0.61 against 0.54): bubbly-flow closures of one local bubble size; at 14.7 MPa the runs lie within the measured band
+- the near-wall void forms patches and stationary axial waves of a few centimetres between the onset and saturation (the condensation of the wall vapour is bistable at the cell scale); the averaged void then wiggles along x_e
+- the void after the phase change is capped at 0.95 (D357 (6)): no annular or mist regime, no post-CHF heat transfer; the dryout split only begins it
+- water only (IAPWS-IF97 at one system pressure), heat flux walls only (no conjugate wall), one bubble size per cell from the subcooling; transient BDF1, one process; the GPU (PTX) entries are built but not yet run on a GPU
+- one mesh per case (12 radial cells of 0.5 mm, about half a departure bubble), no mesh study; 0.25 mm wall cells filled with vapour and diverged
+- Bartolomei B-9 (6.8 MPa, 2 MW/m2, void beyond 0.7) has no case: it diverges after 0.5 s at 0.5 ms (backflow through the outlet into the boiling wall cells; backflow = "suppress" did not cure it) and after 1.1 s at 0.25 ms, as the flow leaves the bubbly regime of the closures; its measured points stay in the study

@@ -10,7 +10,7 @@
 
 ---
 
-> **Status: release 1.3.0.** Incompressible and low-Mach flow, laminar and
+> **Status: release 1.4.0.** Incompressible and low-Mach flow, laminar and
 > RANS, the energy equation, conjugate heat transfer with several fluids and
 > solids, buoyancy and rotating machinery, on CPUs and NVIDIA GPUs and on
 > several MPI ranks, with the first multiphysics modules: Lagrangian sprays,
@@ -114,7 +114,7 @@ slips and the refusals of the action table:
 - **Meshes.** Polyhedral cells in 2D and 3D, read from Gmsh, SU2, CGNS, OpenFOAM, Fluent `.msh`, VTK and VTKHDF.
 - **Flow.** Steady and transient; SIMPLEC, PISO and a coupled solver; RANS from k-ω SST to k-ε-ζ-f₀.
 - **Heat.** The energy equation, conjugate heat transfer with several fluids and solids (also as one periodic module of a long exchanger), buoyancy, low-Mach density, Monte Carlo radiation.
-- **More physics.** Rotating machinery (moving frame, sliding mesh), Lagrangian sprays with evaporation (water and fuel liquids, 1/3-rule film, high-pressure droplet surface), breakup and drop collisions, multi-hole injectors described by their mounting and holes and drawn as standard or own tips, species and reacting flows (laminar, and turbulent with the eddy dissipation concept or model), water and steam (IAPWS-IF97) with boiler tube circuits coupled to the walls of a 3D flow, two fluids by the volume of fluid with evaporation and film boiling, dispersed bubbles by the two-fluid (Euler–Euler) model, porous regions, immersed bodies (penalised or cut out of the mesh, primitive shapes and STL surfaces, wall functions on cut walls, conjugate heat transfer through cut cells, inlets and turning walls on cut bodies, near-body refinement with hanging-node faces), deforming meshes, linear structures.
+- **More physics.** Rotating machinery (moving frame, sliding mesh), Lagrangian sprays with evaporation (water and fuel liquids, 1/3-rule film, high-pressure droplet surface), breakup and drop collisions, multi-hole injectors described by their mounting and holes and drawn as standard or own tips, species and reacting flows (laminar, and turbulent with the eddy dissipation concept or model), water and steam (IAPWS-IF97) with boiler tube circuits coupled to the walls of a 3D flow, two fluids by the volume of fluid with evaporation and film boiling, dispersed bubbles by the two-fluid (Euler–Euler) model with any number of dispersed phases (sizes, air and steam, oil) and subcooled wall boiling (Kurul & Podowski, liquid and vapour temperatures), porous regions, immersed bodies (penalised or cut out of the mesh, primitive shapes and STL surfaces, wall functions on cut walls, conjugate heat transfer through cut cells, inlets and turning walls on cut bodies, near-body refinement with hanging-node faces), deforming meshes, linear structures.
 - **Hardware.** CPUs and NVIDIA GPUs in one process; MPI ranks with results bitwise equal to one rank.
 - **Driving it.** TOML case files, the `foehn` command, a Python package, and an MCP server for AI assistants.
 
@@ -165,25 +165,66 @@ turbulence.
 
 ## Install
 
+### Quick install with Kraxn
+
+**Kraxn** is the installer of FoehnCraft, MurmelCraft and KoflCraft: one file for your
+system that needs nothing else on the computer (no Rust, no Python, no
+package manager). It downloads the programs from the releases, checks them
+against `SHA256SUMS.txt` and installs them for you or for every user, with
+versions side by side and the PATH set. If you want, it also sets up
+FoehnCraft's Python with Gmsh, NumPy, Matplotlib and h5py, the examples, the MCP servers of your AI assistants, and the
+build environment for building from source (Rust, a C compiler, CMake, on
+the Mac Apple's Command Line Tools).
+
+1. Download Kraxn from the
+   [latest release](https://github.com/chiefenne/Foehncraft/releases/latest):
+
+   | System | File |
+   |---|---|
+   | macOS 11 or newer, Apple silicon and Intel | `kraxn-<v>-macos-universal.dmg` |
+   | Windows 10 or 11, x86-64 | `kraxn-<v>-windows-x86_64.exe` |
+   | Linux x86-64 or 64-bit ARM (glibc 2.28 or newer) | `kraxn-<v>-linux-x86_64.tar.gz` or `kraxn-<v>-linux-aarch64.tar.gz` |
+
+2. Start it:
+   - **macOS:** open the `.dmg` and drag Kraxn into Applications, then
+     open it. Kraxn is not signed with an Apple Developer ID, so the first
+     time macOS refuses it ("cannot be opened" or "cannot verify the
+     developer"): open System Settings ▸ Privacy & Security, scroll down
+     and click **Open Anyway** (on macOS 14 and older a right-click on
+     Kraxn ▸ **Open** ▸ **Open** also works). Or in Terminal:
+     `xattr -dr com.apple.quarantine /Applications/Kraxn.app`.
+   - **Windows:** double-click the `.exe`. When SmartScreen says
+     "Windows protected your PC", click **More info** ▸ **Run anyway**.
+   - **Linux:** in a terminal,
+     `tar xzf kraxn-*-linux-*.tar.gz && ./kraxn-*/kraxn`. On a desktop
+     the window opens; over SSH or on a server Kraxn asks the same
+     questions in the terminal.
+
+3. Choose the programs, for you or for every user, and the extras, then
+   **Install**. To build from source yourself, tick **Set up the build
+   environment** too (or only that). Kraxn asks for administrator rights only for the steps
+   that need them, checks every download and starts each program once at
+   the end (`foehn info`). The programs it installs start without the
+   macOS question above, because Kraxn downloads them itself.
+
+Kraxn also updates, switches the default version and uninstalls (**Manage
+what is installed**), installs from a folder of downloaded files without
+internet, and repeats an install from a plan file (`kraxn apply
+plan.toml`, for scripts and clusters). Everything is in
+[Kraxn's guide](https://github.com/chiefenne/MurmelCraft/blob/main/docs/kraxn.md).
+
 ### Download a release
 
-Ready-to-run programs are attached to each
-[release](https://github.com/chiefenne/Foehncraft/releases/latest), with
+To install by hand instead: the ready-to-run programs are attached to
+each [release](https://github.com/chiefenne/Foehncraft/releases/latest), with
 `SHA256SUMS.txt` to check them:
 
 | System | File | Then |
 |---|---|---|
 | macOS 11 or newer, Apple silicon and Intel | `foehncraft-<version>-macos-universal.tar.gz` | unpack, run `./foehn info` |
 | Linux x86-64 (glibc 2.28 or newer: RHEL/Rocky/Alma 8 and 9, Debian 11-13, Ubuntu 20.04 and newer; v1.2.0 needs 2.39) | `foehncraft-<version>-linux-x86_64.tar.gz` | unpack, run `./foehn info` |
-| Linux aarch64, 64-bit ARM (glibc 2.28 or newer; from the next release on) | `foehncraft-<version>-linux-aarch64.tar.gz` | unpack, run `./foehn info` |
+| Linux aarch64, 64-bit ARM (glibc 2.28 or newer; from v1.4.0 on) | `foehncraft-<version>-linux-aarch64.tar.gz` | unpack, run `./foehn info` |
 | Windows 10 or 11, x86-64 | `foehncraft-<version>-windows-x86_64.zip` | unpack, run `foehn.exe info` |
-
-From the next release on, each release also carries **Kraxn**, a window
-that installs FoehnCraft, MurmelCraft and KoflCraft for you or for every
-user, with versions side by side, the PATH, Python and Gmsh, the examples
-and the AI assistants' MCP servers: `kraxn-<v>-macos-universal.dmg`,
-`kraxn-<v>-windows-x86_64.exe` or `kraxn-<v>-linux-<x86_64|aarch64>.tar.gz`
-([Kraxn's guide](https://github.com/chiefenne/MurmelCraft/blob/main/docs/kraxn.md)).
 
 Each one holds `foehn`, built with HDF5, METIS and BLAKE3 (no MPI and no GPU
 backend: for those, build from source as below). To call it by name, put the
@@ -414,7 +455,7 @@ Innsbruck since the early twentieth century. The command is `foehn`.
 
 ## Contributing
 
-The project is at release 1.3.0 and has one maintainer. Comments on the
+The project is at release 1.4.0 and has one maintainer. Comments on the
 requirements are welcome as GitHub issues. [CONTRIBUTING.md](CONTRIBUTING.md)
 has the rules every pull request follows, among them that it keeps this
 README and the documentation up to date with what it changes.

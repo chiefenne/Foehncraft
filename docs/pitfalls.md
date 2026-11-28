@@ -935,3 +935,75 @@ Found with the circuits behind the walls (SF7c, #356):
   ledger still accounts the liquid only and warns (BAL001, BAL003).
 - **Wedge meshes have prisms at the axis.** A plot tool that reshaped the
   VTKHDF connectivity to eight nodes per cell failed; use `Offsets`.
+
+## Several dispersed phases in the two-fluid model
+
+- **"Bit for bit" includes the order of the sums of the booking.** The
+  first version added the boundary volume of a step to `volume_out` once
+  per step instead of once per α sub-step: the solution and every field
+  were identical, but the last digits of `volume_out` differed from the
+  MP4 binary. Compare the tables and the field files with the old binary
+  (`cmp`, `md5sum`) before calling a refactor bitwise, and accumulate the
+  running totals exactly as before (#375, D381).
+- **A new phase relaxes over a length, not at once.** The inlet gas
+  velocity is the liquid's plus the rise speed of one isolated bubble; in
+  a mixture the slip is smaller, and the phase relaxes over about its
+  momentum time times the speed (2 cm for 2 mm oil droplets at 0.5 m/s).
+  A drag-balance test must start its window beyond that (the first
+  version took y > 0.03 m and was 3 % off at the first rows).
+- **A fixed-size argument block limits the phases.** The elimination entry
+  carries its buffers for up to 8 phases in one argument block of the
+  device launch (at most 4096 bytes, tested in `entry.rs`); more phases
+  need a launch per group or a smaller block.
+- **A boundary is an inflow for all phases or for none.** The face arrays
+  have one flag per boundary face; a phase without an entry at an inflow
+  boundary has α = 0 there (not a zero-gradient value), or its face
+  value would copy the cell and feed the phase from the wall.
+
+## Wall boiling in the two-fluid model
+
+- **Mass leaves a phase at its own enthalpy.** With the exchange written as
+  Γ c_p,g (T_sat − T_g) for condensing vapour, the vapour temperature of a
+  B-7 run fell to −6·10²¹ K in 300 steps: that term grows the departure
+  from T_sat where the vapour condenses (rate about 1200 1/s at 2 ms). The
+  mass that crosses the interface leaves at its own enthalpy and arrives
+  at saturation, Γ_i divides the interface heat by the enthalpy jump of
+  that mass, and every exchange term damps (#373, D357).
+- **Wall cells thinner than half a bubble fill with vapour.** With 0.25 mm
+  wall cells in the 12 mm Bartolomei tube the wall cells reached α = 0.99
+  and the run diverged; 0.5 mm cells (12 across the radius) are the MP3
+  rule of about d/2 again.
+- **The sudden void rise is the net vapour generation point.** The
+  wall-cell void of B-7 jumps from 0.03 to 0.5 within 25 ms near x = 0.65 m.
+  That is where the bulk is 38 K below saturation, the point of Saha &
+  Zuber: the bulk bubble size grows with the falling subcooling, the
+  condensing area falls with it, and the vapour stays. Not a numerical
+  fault; it moves neither with the step nor without lift.
+- **Low pressure needs a shorter step.** At 6.8 MPa the vapour made at the
+  wall has about four times the volume of the liquid coming in; the
+  mixture accelerates and the Courant number reached 2.5 at 1 ms, where
+  the outer iterations stopped converging and the run diverged after 1 s.
+  The 6.8 MPa cases take 0.5 ms, the 14.7 MPa cases 1 ms. B-9 (2 MW/m²)
+  diverged even at 0.25 ms, after 1.1 s, as its void passed 0.7: beyond
+  the bubbly regime of the closures, it has no case file.
+- **A wall cell nearly full of vapour.** The bubbly-flow closures have no
+  annular regime: a B-7 wall cell at α = 0.999 drove the liquid k to
+  16 m²/s² and the pressure CG to NaN after 1 s. The phase change caps α
+  at 0.95; in B-7 the cap acts in some wall cell in half the steps. The
+  excess condenses and its latent heat must go to the liquid: without
+  that source B-9 lost 19 % of its wall heat.
+- **Backflow at the outlet.** Where the heated
+  wall ends at a pressure outlet, liquid and vapour flowed back in through
+  the outlet beside the wall at 1 to 2 m/s in B-9 (2 MW/m², 0.5 ms), into
+  the cells that boil hardest; within one step the outer iterations
+  diverged and the gas left a cell at 10⁸ m/s. `backflow = "suppress"`
+  moved the failure on by 23 steps only; at 0.25 ms the run got to 1.1 s.
+- **The outlet enthalpy swings.** The enthalpy out less in of
+  `two_fluid.csv` swings by several times the wall heat from step to step
+  while vapour patches form and condense (each changes the outlet volume
+  flow at once in an incompressible model); compare its average over the
+  last 0.5 s with the wall heat.
+- **`fields_last_valid.vtkhdf` carries the ν_t of the failed step.** After
+  a divergence, the turbulent viscosity in that file had hit its limit
+  everywhere while k and ω were those of the last valid step; read ν_t from
+  k/ω there, not from the file.

@@ -152,18 +152,42 @@ pub fn drag_cd_re<T: Real>(re: T, eo: T, alpha: T) -> T {
 /// the residual fraction) and slip `ur` (m/s).
 #[inline(always)]
 pub fn drag_k<T: Real>(c: &Constants<T>, alpha: T, ur: T) -> T {
+    drag_k_d(c, alpha, ur, c.d)
+}
+
+/// [`drag_k`] of bubbles of the diameter `d` (m).
+#[inline(always)]
+pub fn drag_k_d<T: Real>(c: &Constants<T>, alpha: T, ur: T, d: T) -> T {
+    drag_k_swarm(c, alpha, alpha, ur, d)
+}
+
+/// [`drag_k_d`] of a phase of the fraction `alpha` among several dispersed
+/// phases of the total fraction `total` (MP5, D380): K is proportional to
+/// the phase's own fraction, while the mixture viscosity and the cap
+/// regime of the swarm correction see the total dispersed fraction
+/// (Frank et al. 2005, Sec. 2.4). With `total = alpha` (one dispersed
+/// phase) it is [`drag_k_d`], bit for bit.
+#[inline(always)]
+pub fn drag_k_swarm<T: Real>(c: &Constants<T>, alpha: T, total: T, ur: T, d: T) -> T {
     let a = alpha.max_of(c.alpha_min).min_of(T::ONE - c.alpha_min);
-    let mu_m = c.mu_l / (T::ONE - a);
-    let re = c.rho_l * ur * c.d / mu_m;
-    let eo = eotvos(c, c.d);
-    T::from_f64(0.75) * drag_cd_re(re, eo, a) * mu_m * a / (c.d * c.d)
+    let at = total.max_of(c.alpha_min).min_of(T::ONE - c.alpha_min);
+    let mu_m = c.mu_l / (T::ONE - at);
+    let re = c.rho_l * ur * d / mu_m;
+    let eo = eotvos(c, d);
+    T::from_f64(0.75) * drag_cd_re(re, eo, at) * mu_m * a / (d * d)
 }
 
 /// C_L of Tomiyama et al. (2002) at the bubble Reynolds number `re`.
 #[inline(always)]
 pub fn lift_tomiyama<T: Real>(c: &Constants<T>, re: T) -> T {
-    let eo = eotvos(c, c.d);
-    let dh = c.d * pow(T::ONE + T::from_f64(0.163) * pow(eo, 0.757), 1.0 / 3.0);
+    lift_tomiyama_d(c, re, c.d)
+}
+
+/// [`lift_tomiyama`] of bubbles of the diameter `d` (m).
+#[inline(always)]
+pub fn lift_tomiyama_d<T: Real>(c: &Constants<T>, re: T, d: T) -> T {
+    let eo = eotvos(c, d);
+    let dh = d * pow(T::ONE + T::from_f64(0.163) * pow(eo, 0.757), 1.0 / 3.0);
     let e = eotvos(c, dh);
     let f =
         T::from_f64(0.00105) * e * e * e - T::from_f64(0.0159) * e * e - T::from_f64(0.0204) * e
@@ -220,6 +244,9 @@ pub struct CellIn<'a, T> {
     pub volume: &'a [T],
     /// α_g per cell.
     pub alpha: &'a [T],
+    /// The total fraction of all dispersed phases per cell (MP5); empty:
+    /// `alpha` (one dispersed phase).
+    pub alpha_tot: &'a [T],
     /// Liquid velocity.
     pub ul: Vec3<'a, T>,
     /// Gas velocity.
@@ -237,6 +264,9 @@ pub struct CellIn<'a, T> {
     pub h: &'a [T],
     /// ∇α_g per cell.
     pub grad_alpha: Vec3<'a, T>,
+    /// The bubble diameter per cell (m; MP4, the size of the local
+    /// subcooling); empty: the constant d.
+    pub diam: &'a [T],
 }
 
 /// The gas fraction α* of the turbulent dispersion of a cell: α_g, but at
@@ -262,21 +292,31 @@ pub unsafe fn cell_forces<T: Real>(c: usize, inp: &CellIn<T>, k: &Constants<T>) 
     unsafe {
         let vol = ld(inp.volume, c);
         let a = ld(inp.alpha, c).max_of(T::ZERO).min_of(T::ONE);
+        let a_tot = if inp.alpha_tot.is_empty() {
+            a
+        } else {
+            ld(inp.alpha_tot, c).max_of(a).min_of(T::ONE)
+        };
         let ul = inp.ul.at(c);
         let ug = inp.ug.at(c);
         let ur = sub(ug, ul);
         let urm = dot(ur, ur).sqrt_of();
-        let kk = drag_k(k, a, urm);
-        let re = k.rho_l * urm * k.d / k.mu_l;
+        let dd = if inp.diam.is_empty() {
+            k.d
+        } else {
+            ld(inp.diam, c)
+        };
+        let kk = drag_k_swarm(k, a, a_tot, urm, dd);
+        let re = k.rho_l * urm * dd / k.mu_l;
         let mut f = [T::ZERO; 3];
         // lift
         let cl = match k.lift {
-            LIFT_TOMIYAMA => lift_tomiyama(k, re),
+            LIFT_TOMIYAMA => lift_tomiyama_d(k, re, dd),
             LIFT_CONSTANT => k.c_lift,
             _ => T::ZERO,
         };
         let cl = if k.lift_damping != 0 {
-            cl * lift_wall_damping(ld(inp.wall_y, c) / k.d)
+            cl * lift_wall_damping(ld(inp.wall_y, c) / dd)
         } else {
             cl
         };
@@ -298,28 +338,28 @@ pub unsafe fn cell_forces<T: Real>(c: usize, inp: &CellIn<T>, k: &Constants<T>) 
             // centres take the force at y = d/2, where (d/2y)² = 1; the
             // force of the formula there grows as 1/y² and drove the gas
             // of the wall cells at tens of m/s at a pipe inlet, D353)
-            let y = ld(inp.wall_y, c).max_of(T::from_f64(0.5) * k.d);
+            let y = ld(inp.wall_y, c).max_of(T::from_f64(0.5) * dd);
             if y > T::ZERO && y.to_f64().is_finite() {
                 let n = inp.wall_n.at(c);
                 let un = dot(ur, n);
                 let par = [ur[0] - un * n[0], ur[1] - un * n[1], ur[2] - un * n[2]];
                 let u2 = dot(par, par);
-                let eo = eotvos(k, k.d);
+                let eo = eotvos(k, dd);
                 let fw = if re > T::ZERO {
                     (T::from_f64(7.0) / pow(re, 1.9)).max_of(T::from_f64(0.0217) * eo)
                 } else {
                     T::from_f64(0.0217) * eo
                 };
                 // (2/d) f (d/2y)² = f d/(2 y²)
-                let s = fw * k.d / (T::from_f64(2.0) * y * y) * a * k.rho_l * u2;
+                let s = fw * dd / (T::from_f64(2.0) * y * y) * a * k.rho_l * u2;
                 f = [f[0] + s * n[0], f[1] + s * n[1], f[2] + s * n[2]];
             }
         }
-        let mu_bit = k.sato * k.rho_l * a * k.d * urm;
+        let mu_bit = k.sato * k.rho_l * a * dd * urm;
         let a_td = alpha_dispersion(a, ld(inp.h, c), inp.grad_alpha.at(c), k.alpha_min);
         let disp = if k.c_td > T::ZERO && !inp.nu_t.is_empty() {
             let ag = a_td;
-            let al = (T::ONE - a).max_of(k.alpha_min);
+            let al = (T::ONE - a_tot).max_of(k.alpha_min);
             k.c_td * kk * ld(inp.nu_t, c) / T::from_f64(SIGMA_TD) * (T::ONE / ag + T::ONE / al)
         } else {
             T::ZERO
@@ -375,6 +415,129 @@ pub fn eliminate_d<T: Real>(v: T, kv: T, alpha_g: T, dg: T, dl: T) -> (T, T) {
         v * (al * alpha_g + kv * al_) / det,
         v * (ag * al_ + kv * alpha_g) / det,
     )
+}
+
+/// The most dispersed phases one device call eliminates (MP5, D380).
+pub const MAX_DISP: usize = 8;
+
+/// Partial elimination of the drag of one velocity component of a cell
+/// with `nd` dispersed phases (MP5, D380): [`eliminate`] for a liquid
+/// that has drag with each of them. The rows of the dispersed phases k were
+/// solved with their drag K_k V on the diagonals `a[k]` and the liquid
+/// `ul_lag` in the source, the liquid's row with the solved `u[k]`; with
+/// H_k = a_k u_k − K_k V u_l,lag and H_l = a_l u_l − Σ_k K_k V u_k the
+/// system
+///   a_k u_k − K_k V u_l = H_k,   a_l u_l − Σ_k K_k V u_k = H_l
+/// has an arrowhead matrix (symmetric, diagonally dominant), solved in
+/// O(nd) by the Schur complement of the liquid:
+///   u_l (a_l − Σ K_k² V²/a_k) = H_l + Σ K_k V H_k/a_k,
+///   u_k = (H_k + K_k V u_l)/a_k.
+/// With `nd` = 1 it is [`eliminate`] itself. Returns the solved
+/// `(u[..nd], u_l)`; a singular system (no drag) keeps the solved values.
+#[inline(always)]
+pub fn eliminate_many<T: Real>(
+    nd: usize,
+    kv: &[T; MAX_DISP],
+    a: &[T; MAX_DISP],
+    al: T,
+    u: &[T; MAX_DISP],
+    ul: T,
+    ul_lag: T,
+) -> ([T; MAX_DISP], T) {
+    if nd == 1 {
+        let (g, l) = eliminate(kv[0], a[0], al, u[0], ul, ul_lag);
+        let mut o = *u;
+        o[0] = g;
+        return (o, l);
+    }
+    let mut s = T::ZERO;
+    let mut sh = T::ZERO;
+    let mut sku = T::ZERO;
+    let mut h = [T::ZERO; MAX_DISP];
+    for k in 0..nd.min(MAX_DISP) {
+        if kv[k] == T::ZERO {
+            continue;
+        }
+        h[k] = a[k] * u[k] - kv[k] * ul_lag;
+        let q = kv[k] / a[k];
+        s += q * kv[k];
+        sh += q * h[k];
+        sku += kv[k] * u[k];
+    }
+    let det = al - s;
+    if det.partial_cmp(&T::ZERO) != Some(core::cmp::Ordering::Greater) || s == T::ZERO {
+        return (*u, ul);
+    }
+    let hl = al * ul - sku;
+    let nl = (hl + sh) / det;
+    let mut o = *u;
+    for k in 0..nd.min(MAX_DISP) {
+        if kv[k] != T::ZERO {
+            o[k] = (h[k] + kv[k] * nl) / a[k];
+        }
+    }
+    (o, nl)
+}
+
+/// The phase coefficients of the eliminated system of [`eliminate_many`]
+/// (D_k = ∂u_k/∂(−∇p) V of every phase, MP5): the solution x of the same
+/// system with the fractions on the right, a_k x_k − K_k V x_l = α_k,
+/// a_l x_l − Σ K_k V x_k = α_l, times V. `d` holds the separate rows'
+/// V/a_k (without the phase fractions) in and D_k out; `dl` the liquid's
+/// in the same way, `alpha` the fractions of the dispersed phases and
+/// `v` the cell volume. With `nd` = 1 it is [`eliminate_d`]; without drag
+/// D_k = α_k d_k. Returns (D[..nd], D_l).
+#[inline(always)]
+pub fn eliminate_d_many<T: Real>(
+    nd: usize,
+    v: T,
+    kv: &[T; MAX_DISP],
+    alpha: &[T; MAX_DISP],
+    d: &[T; MAX_DISP],
+    dl: T,
+) -> ([T; MAX_DISP], T) {
+    if nd == 1 {
+        let (g, l) = eliminate_d(v, kv[0], alpha[0], d[0], dl);
+        let mut o = *d;
+        o[0] = g;
+        return (o, l);
+    }
+    let mut at = T::ZERO;
+    for &a in alpha.iter().take(nd) {
+        at += a;
+    }
+    let al_ = T::ONE - at;
+    let al = v / dl;
+    let mut s = T::ZERO;
+    let mut sa = T::ZERO;
+    let mut a = [T::ZERO; MAX_DISP];
+    for k in 0..nd.min(MAX_DISP) {
+        a[k] = v / d[k];
+        if kv[k] == T::ZERO {
+            continue;
+        }
+        let q = kv[k] / a[k];
+        s += q * kv[k];
+        sa += q * alpha[k];
+    }
+    let det = al - s;
+    let mut o = *d;
+    if det.partial_cmp(&T::ZERO) != Some(core::cmp::Ordering::Greater) || s == T::ZERO {
+        for k in 0..nd.min(MAX_DISP) {
+            o[k] = alpha[k] * d[k];
+        }
+        return (o, al_ * dl);
+    }
+    let xl = (al_ + sa) / det;
+    for k in 0..nd.min(MAX_DISP) {
+        let x = if kv[k] == T::ZERO {
+            alpha[k] / a[k]
+        } else {
+            (alpha[k] + kv[k] * xl) / a[k]
+        };
+        o[k] = v * x;
+    }
+    (o, v * xl)
 }
 
 /// The cell force per unit phase volume b_k of the gas (`gas`) or the
@@ -509,5 +672,102 @@ pub unsafe fn face_arrays<T: Real>(f: usize, inp: &FaceIn<T>, k: &Constants<T>) 
             off_l: disp / al * jump,
             td,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With one dispersed phase the N-phase elimination is the pair of
+    /// [`eliminate`] and [`eliminate_d`] bit for bit.
+    #[test]
+    fn one_dispersed_phase_is_the_pair() {
+        let (kv, ag, al) = (3.0_f64, 5.0, 40.0);
+        let (ug, ul, lag) = (0.7_f64, 0.4, 0.45);
+        let mut k = [0.0; MAX_DISP];
+        let mut a = [0.0; MAX_DISP];
+        let mut u = [0.0; MAX_DISP];
+        (k[0], a[0], u[0]) = (kv, ag, ug);
+        let (o, l) = eliminate_many(1, &k, &a, al, &u, ul, lag);
+        let (g0, l0) = eliminate(kv, ag, al, ug, ul, lag);
+        assert_eq!((o[0].to_bits(), l.to_bits()), (g0.to_bits(), l0.to_bits()));
+        let mut al_ = [0.0; MAX_DISP];
+        al_[0] = 0.25;
+        let mut d = [0.0; MAX_DISP];
+        d[0] = 0.1;
+        let (o, l) = eliminate_d_many(1, 2.0, &k, &al_, &d, 0.3);
+        let (g0, l0) = eliminate_d(2.0, kv, 0.25, 0.1, 0.3);
+        assert_eq!((o[0].to_bits(), l.to_bits()), (g0.to_bits(), l0.to_bits()));
+    }
+
+    /// Three dispersed phases: the solution satisfies every row of the
+    /// arrowhead system, and the coefficients D solve the same system with
+    /// the fractions on the right.
+    #[test]
+    fn several_phases_solve_the_arrowhead_system() {
+        let nd = 3;
+        let k = [3.0_f64, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let a = [5.0_f64, 4.0, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+        let u = [0.7_f64, 0.6, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let (al, ul, lag) = (40.0_f64, 0.4, 0.45);
+        let (o, l) = eliminate_many(nd, &k, &a, al, &u, ul, lag);
+        // the rows: a_k u_k' − K_k u_l' = a_k u_k − K_k lag
+        for i in 0..nd {
+            let lhs = a[i] * o[i] - k[i] * l;
+            let rhs = a[i] * u[i] - k[i] * lag;
+            assert!((lhs - rhs).abs() < 1e-12, "row {i}: {lhs} against {rhs}");
+        }
+        let sum: f64 = (0..nd).map(|i| k[i] * u[i]).sum();
+        let sum_new: f64 = (0..nd).map(|i| k[i] * o[i]).sum();
+        assert!((al * l - sum_new - (al * ul - sum)).abs() < 1e-12);
+        // a phase without drag keeps its velocity exactly
+        assert_eq!(o[2], u[2]);
+        // D: two phases with the same K, a and α behave as one phase of
+        // twice the K and α with the diagonal of both (half the V/a)
+        let v = 2.0;
+        let (alpha, dd) = ([0.1_f64, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 0.05_f64);
+        let kk = [1.2_f64, 1.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let d2 = [dd, dd, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+        let (dm, dlm) = eliminate_d_many(2, v, &kk, &alpha, &d2, 0.2);
+        // as one phase: the same liquid, the drag and fraction doubled, a
+        // diagonal that is the sum of the two rows' (V/d is additive)
+        let (d1, dl1) = eliminate_d(v, 2.4, 0.2, dd / 2.0, 0.2);
+        // (each phase moves like the combined one)
+        assert!((dm[0] - d1).abs() < 1e-12 * d1.abs(), "{dm:?} {d1}");
+        assert!((dm[1] - d1).abs() < 1e-12 * d1.abs(), "{dm:?} {d1}");
+        assert!((dlm - dl1).abs() < 1e-12 * dl1.abs(), "{dlm} {dl1}");
+    }
+
+    /// The swarm correction: with the total fraction equal to the phase's
+    /// own it is the drag of one phase; more fraction from other phases
+    /// raises the mixture viscosity and with it K per unit α.
+    #[test]
+    fn swarm_drag_sees_the_total_fraction() {
+        let c = Constants::<f64> {
+            rho_l: 998.2,
+            rho_g: 1.2,
+            mu_l: 1.0e-3,
+            mu_g: 1.8e-5,
+            sigma: 0.072,
+            d: 4.0e-3,
+            g: [0.0, -9.81, 0.0],
+            lift: LIFT_NONE,
+            c_lift: 0.0,
+            lift_damping: 0,
+            wall: WALL_NONE,
+            c_td: 0.0,
+            sato: 0.0,
+            alpha_min: 1e-6,
+        };
+        let one = drag_k_d(&c, 0.05, 0.01, c.d);
+        assert_eq!(
+            drag_k_swarm(&c, 0.05, 0.05, 0.01, c.d).to_bits(),
+            one.to_bits()
+        );
+        // Stokes regime: K = 18 μ α/((1 − α_tot) d²)
+        let k2 = drag_k_swarm(&c, 0.05, 0.25, 1e-9, c.d);
+        let stokes = 18.0 * c.mu_l * 0.05 / (0.75 * c.d * c.d);
+        assert!((k2 / stokes - 1.0).abs() < 1e-4, "{k2} {stokes}");
     }
 }

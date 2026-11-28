@@ -197,3 +197,101 @@ steps = 2000
 
 
 **Mesh and inlet.** The model averages over the bubbles, so keep the cells at about half a bubble or larger: 1.2 mm cells for 3 mm bubbles in the pipe of [gallery 368](../gallery/multiphase.md#two-fluid-pipe). A mesh graded to cells ten times smaller than the bubbles piles the gas into the wall cells. Give a pipe inlet the turbulence of a developed flow (`viscosity_ratio = 100` at Re ≈ 60 000), or the core stays laminar over tens of diameters and the dispersion is too weak.
+
+<a id="wall-boiling"></a>
+## 373. Boil a liquid at a heated wall (two-fluid wall boiling)
+
+`[two_fluid.boiling]` adds heat and phase change to the two-fluid model of recipe 368 (L3, MP4, D357 to D359): the heat of a heated wall splits after Kurul & Podowski into convection, quenching and evaporation, the liquid and the vapour each have a temperature equation, the bubbles condense or grow in the bulk, and above a near-wall void of 0.9 the dry part of the wall heats the vapour. The fluid is water at the pressure you give (IAPWS-IF97 saturation).
+
+**1. Give the liquid as `[fluid]` and the vapour as `[two_fluid.gas]`, at the saturation state.** The gas density must be that of saturated steam at `pressure` (within 2 %; `foehn steam --pressure 6.84e6` prints it). A turbulence model is needed (the wall functions of the split).
+
+```toml
+[fluid]
+density = 761.73          # liquid at T_sat − 10 K (IAPWS-IF97)
+viscosity = 9.616e-5
+
+[turbulence]
+model = "k-omega-sst"
+
+[two_fluid]
+[two_fluid.gas]
+name = "steam"
+density = 35.5932         # saturated steam at 6.84 MPa
+viscosity = 1.882e-5
+diameter = 1.0e-3         # replaced by the bulk size law below
+
+[two_fluid.boiling]
+pressure = 6.84e6         # Pa absolute: T_sat 557.42 K, h_fg
+liquid_specific_heat = 4773.3   # J/(kg K): the mean between T_in and T_sat
+liquid_conductivity = 0.5897
+[two_fluid.boiling.inflow_temperature]
+xmin = 466.0              # K, the liquid entering
+[two_fluid.boiling.heat_flux]
+ymax = 1.13e6             # W/m² into the fluid, on a wall boundary
+```
+
+A mean specific heat (h′(T_sat) − h(T_in))/(T_sat − T_in) keeps the heat balance and the equilibrium quality those of the real enthalpy.
+
+**2. The closures (defaults shown).** Change one only with a reason from the literature.
+
+```toml
+nucleation_m = 185.0           # Lemmert & Chawla site density (m ΔT)^p
+nucleation_p = 1.805
+departure_reference = 0.6e-3   # Tolubinsky & Kostanchuk d_w, m
+departure_subcooling = 45.0    # K
+departure_max = 1.4e-3         # m
+influence_factor = 4.0         # bubble area K π d_w² n/4
+area_max = 1.0
+reference_y_plus = 250.0       # y⁺ of the liquid temperature of quenching and subcooling
+diameter_cold = 0.1e-3         # bulk bubbles: 0.1 mm at 13.5 K subcooling ...
+subcooling_cold = 13.5
+diameter_hot = 2.0e-3          # ... to 2 mm at 5 K superheat
+subcooling_hot = -5.0
+vapour_nusselt = 2.0           # vapour side of the interface
+dryout_void = 0.9              # near-wall void where the dry part begins (1: off)
+turbulent_prandtl = 0.85
+```
+
+**3. Mesh and step.** Keep the wall cells at about half a bubble or larger (0.5 mm in the 12 mm tube of [gallery 373](../gallery/multiphase.md#wall-boiling)): 0.25 mm wall cells fill with vapour and the run diverges. Steps of 1 ms at 14.7 MPa and 0.5 ms at 6.8 MPa (the vapour made has more volume at lower pressure), BDF1 and PISO with 10 outer iterations; run a few flow-throughs. The closures describe bubbly flow: where the void passes about 0.7 (Bartolomei B-9, 2 MW/m² at 6.8 MPa) the run can diverge, and a void above 0.95 is condensed at once.
+
+**4. Read the results.** The field files add `liquid_temperature`, `vapour_temperature`, `bubble_diameter` and `vapour_generation` (kg/(m³ s), negative where the vapour condenses). `two_fluid.csv` gets per step the wall heat, its evaporation part and its vapour part, the vapour made at the walls and in the bulk, the largest wall temperature and the enthalpy flowing out less in. That last one swings with the vapour volume made and condensed (at 6.8 MPa the vapour made at the wall has about four times the volume of the liquid flowing in); average it over the last part of the run before you compare it with the wall heat.
+
+**5. Compare with the measurements.** `examples/studies/boiling_pipe/compare.py OUT` reads the cases in `OUT/<case>` and prints, per Bartolomei case, the deviation of the averaged void and the quality where the void starts; `--chart FILE` draws the curves.
+
+<a id="n-phase-two-fluid"></a>
+## 375. Bubbles of several sizes or kinds (N dispersed phases)
+
+`[[two_fluid.phase]]` gives the two-fluid model of recipe 368 any number of dispersed phases against the liquid of `[fluid]` (L3, MP5, D380 to D383, up to 8): air and steam bubbles, bubbles of two sizes, oil droplets. Each phase has its own momentum equation, size, slip and closures; the liquid, the pressure and the swarm correction of the drag are shared. One phase written this way is bit for bit the `[two_fluid.gas]` of recipe 368.
+
+**1. One table per phase.** Name (letters, digits, `_`: it names the output fields and columns), density below the liquid's, viscosity, diameter, and the inflow per boundary. Use either `[two_fluid.gas]` or the list, not both.
+
+```toml
+[two_fluid]
+surface_tension = 0.072          # N/m, air-water; a phase can have its own
+
+[[two_fluid.phase]]
+name = "small"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 3.0e-3
+[two_fluid.phase.inflow.xmin]
+alpha = 0.1692                   # α of this phase at the inlet
+
+[[two_fluid.phase]]
+name = "large"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 7.0e-3
+[two_fluid.phase.inflow.xmin]
+alpha = 0.0725
+```
+
+A boundary named in the inflow of any phase is an inflow for all of them; a phase without an entry there has α = 0. The fractions of all phases, at the start and at an inflow, must add up to less than 1. The inlet gas velocity of a phase is the liquid's plus its own terminal rise speed, unless you give `velocity`.
+
+**2. Closures per phase.** `lift`, `lift_coefficient`, `lift_wall_damping`, `wall_lubrication`, `turbulent_dispersion` and `bubble_viscosity` are those of `[two_fluid]` unless a phase sets its own. The lift of Tomiyama et al. changes sign at a bubble diameter of about 5.8 mm in air–water: bubbles of 3 mm go to the wall, of 7 mm to the core, which is why two velocity groups show what one size cannot. The drag of each phase takes its own fraction, size and slip and the mixture viscosity of the total dispersed fraction.
+
+**3. Mesh and step.** As recipe 368: cells of about half the largest bubble or larger. Each phase costs one more set of field buffers and one more momentum solve per outer iteration, so run time and memory grow with the number of phases (the two-size pipe of the gallery takes 5.7 minutes on one core for 1250 steps).
+
+**4. Read the results.** With several phases the field files carry `volume_fraction` (the total), `alpha_<name>` and `<name>_velocity_x/y/z` per phase; line files the same names and `alpha_gas` for the total; `two_fluid.csv` the total volume, α range and residual and per phase `volume_<name>` and `alpha_max_<name>`. Two checks of the run are there: `alpha_sum_error`, the largest |α_l + Σ α_k − 1| of the step with the liquid advected with its own flux (about 1 % in the gallery pipes, with short spikes to several percent where a dense blob passes; a growing value means the time step is too long or a phase has run away), and `sum_clipped`, the volume removed where the phases together passed 1 − 10⁻⁵.
+
+**5. What it does not do yet.** The phases do not drag each other (only against the liquid), there is no second liquid, and `[two_fluid.boiling]` works with one dispersed phase only (TWF002). Each is a later card.

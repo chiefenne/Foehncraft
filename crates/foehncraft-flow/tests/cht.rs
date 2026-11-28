@@ -117,6 +117,34 @@ fn heated_wall_passes_its_power_to_the_fluid() {
     assert!(b("interface-wall").mean > 300.0 && b("interface-wall").mean < b("ymin").mean);
 }
 
+/// An intermediate result (`.result_N`) of a steady conjugate case is
+/// written on the full mesh with the temperature of the energy view, so a
+/// derived wall heat flux finds it (it was refused with CASE005). The
+/// fields file needs the `hdf5` feature.
+#[cfg(feature = "hdf5")]
+#[test]
+fn intermediate_result_of_a_conjugate_case_has_the_temperature() {
+    let t = text("cht_heated_wall.toml")
+        .replace("cells = [80, 30, 1]", "cells = [20, 8, 1]")
+        .replace("max_iterations = 2000", "max_iterations = 8")
+        .replace("require_convergence = true", "require_convergence = false")
+        .replace(
+            "wall_csv = false",
+            "wall_csv = false\nderived = [\"wall-heat-flux\"]",
+        );
+    let dir = out("intermediate_result");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(".result_5"), "").unwrap();
+    let r = run(&parse(&t), "intermediate_result", &dir, |_| {});
+    let written = dir.join("fields_000005.vtkhdf").exists();
+    let log = std::fs::read_to_string(dir.join("flow.log")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    let r = r.unwrap();
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    assert!(written, "{log}");
+    assert!(log.contains("fields of iteration 5 written"), "{log}");
+}
+
 /// The diagnostics of solid regions.
 #[test]
 fn solid_regions_are_checked() {
