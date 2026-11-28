@@ -257,3 +257,41 @@ turbulent_prandtl = 0.85
 **4. Read the results.** The field files add `liquid_temperature`, `vapour_temperature`, `bubble_diameter` and `vapour_generation` (kg/(m³ s), negative where the vapour condenses). `two_fluid.csv` gets per step the wall heat, its evaporation part and its vapour part, the vapour made at the walls and in the bulk, the largest wall temperature and the enthalpy flowing out less in. That last one swings with the vapour volume made and condensed (at 6.8 MPa the vapour made at the wall has about four times the volume of the liquid flowing in); average it over the last part of the run before you compare it with the wall heat.
 
 **5. Compare with the measurements.** `examples/studies/boiling_pipe/compare.py OUT` reads the cases in `OUT/<case>` and prints, per Bartolomei case, the deviation of the averaged void and the quality where the void starts; `--chart FILE` draws the curves.
+
+<a id="n-phase-two-fluid"></a>
+## 375. Bubbles of several sizes or kinds (N dispersed phases)
+
+`[[two_fluid.phase]]` gives the two-fluid model of recipe 368 any number of dispersed phases against the liquid of `[fluid]` (L3, MP5, D380 to D383, up to 8): air and steam bubbles, bubbles of two sizes, oil droplets. Each phase has its own momentum equation, size, slip and closures; the liquid, the pressure and the swarm correction of the drag are shared. One phase written this way is bit for bit the `[two_fluid.gas]` of recipe 368.
+
+**1. One table per phase.** Name (letters, digits, `_`: it names the output fields and columns), density below the liquid's, viscosity, diameter, and the inflow per boundary. Use either `[two_fluid.gas]` or the list, not both.
+
+```toml
+[two_fluid]
+surface_tension = 0.072          # N/m, air-water; a phase can have its own
+
+[[two_fluid.phase]]
+name = "small"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 3.0e-3
+[two_fluid.phase.inflow.xmin]
+alpha = 0.1692                   # α of this phase at the inlet
+
+[[two_fluid.phase]]
+name = "large"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 7.0e-3
+[two_fluid.phase.inflow.xmin]
+alpha = 0.0725
+```
+
+A boundary named in the inflow of any phase is an inflow for all of them; a phase without an entry there has α = 0. The fractions of all phases, at the start and at an inflow, must add up to less than 1. The inlet gas velocity of a phase is the liquid's plus its own terminal rise speed, unless you give `velocity`.
+
+**2. Closures per phase.** `lift`, `lift_coefficient`, `lift_wall_damping`, `wall_lubrication`, `turbulent_dispersion` and `bubble_viscosity` are those of `[two_fluid]` unless a phase sets its own. The lift of Tomiyama et al. changes sign at a bubble diameter of about 5.8 mm in air–water: bubbles of 3 mm go to the wall, of 7 mm to the core, which is why two velocity groups show what one size cannot. The drag of each phase takes its own fraction, size and slip and the mixture viscosity of the total dispersed fraction.
+
+**3. Mesh and step.** As recipe 368: cells of about half the largest bubble or larger. Each phase costs one more set of field buffers and one more momentum solve per outer iteration, so run time and memory grow with the number of phases (the two-size pipe of the gallery takes 5.7 minutes on one core for 1250 steps).
+
+**4. Read the results.** With several phases the field files carry `volume_fraction` (the total), `alpha_<name>` and `<name>_velocity_x/y/z` per phase; line files the same names and `alpha_gas` for the total; `two_fluid.csv` the total volume, α range and residual and per phase `volume_<name>` and `alpha_max_<name>`. Two checks of the run are there: `alpha_sum_error`, the largest |α_l + Σ α_k − 1| of the step with the liquid advected with its own flux (about 1 % in the gallery pipes, with short spikes to several percent where a dense blob passes; a growing value means the time step is too long or a phase has run away), and `sum_clipped`, the volume removed where the phases together passed 1 − 10⁻⁵.
+
+**5. What it does not do yet.** The phases do not drag each other (only against the liquid), there is no second liquid, and `[two_fluid.boiling]` works with one dispersed phase only (TWF002). Each is a later card.

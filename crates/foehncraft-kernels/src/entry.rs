@@ -3667,6 +3667,7 @@ impl Entry for TwoFluidEliminate {
     type Args = TwoFluidElimArgs;
     const NAME: &'static str = "two_fluid_eliminate";
     #[inline(always)]
+    #[allow(clippy::needless_range_loop)]
     unsafe fn run(c: usize, a: &TwoFluidElimArgs) {
         use crate::twofluid::{MAX_DISP, eliminate_d_many, eliminate_many};
         // SAFETY: guaranteed by the caller.

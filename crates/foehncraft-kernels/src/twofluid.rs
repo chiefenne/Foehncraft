@@ -503,8 +503,8 @@ pub fn eliminate_d_many<T: Real>(
         return (o, l);
     }
     let mut at = T::ZERO;
-    for k in 0..nd.min(MAX_DISP) {
-        at += alpha[k];
+    for &a in alpha.iter().take(nd) {
+        at += a;
     }
     let al_ = T::ONE - at;
     let al = v / dl;
