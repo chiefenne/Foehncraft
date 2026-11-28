@@ -145,6 +145,84 @@ fn intermediate_result_of_a_conjugate_case_has_the_temperature() {
     assert!(log.contains("fields of iteration 5 written"), "{log}");
 }
 
+/// A heated block in a channel whose wake reaches the static-pressure
+/// outlet: the backflow takes the outlet's `temperature` (300 K) as a fixed
+/// value where the flow enters, the outflow keeps a zero gradient. The run
+/// converges and the block's 20 W leave through the outlet; an outlet with a
+/// heat flux is refused (THM003).
+#[test]
+fn outlet_backflow_takes_its_temperature() {
+    let text = r#"case_format = "0.6"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [4.0, 1.0, 0.05]
+cells = [80, 20, 1]
+zones = [
+  { name = "block", lower = [3.4, 0.0, 0.0], upper = [3.8, 0.6, 0.05] },
+]
+[fluid]
+density = 1.0
+viscosity = 0.002
+specific_heat = 1000.0
+conductivity = 2.0
+[materials.metal]
+kind = "solid"
+density = 2700.0
+specific_heat = 900.0
+conductivity = 200.0
+[regions.block]
+kind = "solid"
+zones = ["block"]
+material = "metal"
+[energy]
+initial = 300.0
+temperature_dependent = false
+[[energy.sources]]
+region = "block"
+power = 20.0
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.xmax.energy]
+temperature = 300.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[solver]
+max_iterations = 2500
+tolerance = 1e-8
+[verification]
+require_convergence = false
+[output]
+vtkhdf = false
+wall_csv = false
+"#;
+    let r = run_case(&parse(text), "outlet_backflow");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    let s = &r.solves[0];
+    assert!(s.converged);
+    let t = temperature(&r);
+    assert!(t.max < 311.0 && t.min > 299.9, "{} {}", t.min, t.max);
+    let e = t.energy.as_ref().unwrap();
+    assert!(e.relative < 1e-3, "{e:?}");
+    let (code, msg) = refused(&text.replace(
+        "[boundary.xmax.energy]\ntemperature = 300.0",
+        "[boundary.xmax.energy]\nheat_flux = 10.0",
+    ));
+    assert_eq!(code, "THM003", "{msg}");
+}
+
 /// The diagnostics of solid regions.
 #[test]
 fn solid_regions_are_checked() {

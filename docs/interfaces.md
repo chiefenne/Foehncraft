@@ -416,7 +416,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `ENE007` | warning | A steady run that converged while its heat balance does not close (imbalance above 1 % of the largest heat flow): the temperature residual is small but the energy solve is not converged; tighten `[solver.energy] tolerance` and raise `max_iter`. |
 | `THM001` | error | A steady run whose boundaries leave the temperature level undetermined: no inlet and no `temperature` or convection boundary, and no net heat input. |
 | `THM002` | error | A steady run with a net heat input (heat flux, heat flow, source or viscous heating) and no way for the heat to leave: no inlet and no `temperature` or convection boundary. |
-| `THM003` | error | A thermal condition on a boundary that cannot carry it: a flux or convection at an inlet, any condition at an outlet, a periodic boundary, a symmetry plane or a wedge. |
+| `THM003` | error | A thermal condition on a boundary that cannot carry it: a flux or convection at an inlet or an outlet (an outlet takes only the `temperature` of its backflow), a periodic boundary, a symmetry plane or a wedge. |
 | `THM004` | error | A thermal value out of range: a temperature or ambient temperature ≤ 0 K, a heat-transfer coefficient ≤ 0, a heat flow that is not finite. |
 | `THM005` | warning | Walls without a `[boundary.<name>.energy]` table in a run with the energy equation: they are adiabatic (listed once). |
 | `THM009` | error | A `[boundary.<name>.energy]` table without `[energy]`: the energy equation is solved only with an `[energy]` table. |

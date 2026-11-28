@@ -41,8 +41,10 @@
 //! The condition follows from the keys of the table (no `type` key, D156).
 //! Boundaries without an `energy` table: walls and slip walls are
 //! adiabatic (THM005 lists them), symmetry planes and wedges pass no heat
-//! and take no table (THM003), outlets have a zero normal gradient (the
-//! backflow carries the owner value), periodic pairs carry T across;
+//! and take no table (THM003), outlets have a zero normal gradient where
+//! the flow leaves and, where it flows back in, the `temperature` of their
+//! table as a fixed value (without one the cell's temperature of the last
+//! iteration), periodic pairs carry T across;
 //! inlets need a `temperature` (THM011).
 
 use crate::bc::BoundaryCondition;
@@ -829,7 +831,8 @@ fn default_prt() -> f64 {
 #[serde(deny_unknown_fields)]
 pub struct EnergyBoundary {
     /// Fixed temperature (K): a number or an expression of x, y, z and, in
-    /// a transient case, t. Inlets and walls.
+    /// a transient case, t. Inlets and walls; on an outlet the temperature
+    /// of the flow that enters through it (backflow).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature: Option<Scalar>,
     /// Heat flux into the fluid (W/m²): a number or an expression. Walls,
@@ -928,6 +931,25 @@ impl EnergyBoundary {
 
 /// The compiled condition of every boundary of the case (by name), with
 /// `area` the area of each boundary (for `heat_flow`).
+/// The temperature of the backflow of outlet `name`
+/// (`[boundary.<name>.energy] temperature`), if given.
+pub(crate) fn backflow_temperature(
+    case: &crate::case::FlowCase,
+    env: &Env,
+    name: &str,
+) -> Result<Option<expr::Value>> {
+    let vars = Vars::SPACE.with(if case.time.is_some() {
+        Vars::T
+    } else {
+        Vars::NONE
+    });
+    case.boundary_energy
+        .get(name)
+        .and_then(|t| t.temperature.as_ref())
+        .map(|v| expr::value(v, env, vars, &format!("boundary.{name}.energy.temperature")))
+        .transpose()
+}
+
 pub(crate) fn conditions(
     case: &crate::case::FlowCase,
     env: &Env,
@@ -951,7 +973,10 @@ pub(crate) fn conditions(
             );
             continue;
         }
+        // an outlet's `temperature` is the one of its backflow
+        // (`backflow_temperature`); its faces keep a zero gradient
         let c = match case.boundary_energy.get(name) {
+            _ if side(bc) == Side::Outlet => Condition::ZeroGradient,
             None => Condition::ZeroGradient,
             Some(t) => {
                 if let Some(v) = &t.temperature {
@@ -1095,8 +1120,8 @@ pub fn validate(case: &crate::case::FlowCase, env: &Env) -> Result<()> {
         let sd = side(bc);
         let ok = match sd {
             Side::Wall => true,
-            Side::Inlet => t.temperature.is_some(),
-            Side::Symmetry | Side::Outlet | Side::Periodic => false,
+            Side::Inlet | Side::Outlet => t.temperature.is_some(),
+            Side::Symmetry | Side::Periodic => false,
         };
         crate::need!(
             ok,
@@ -1106,7 +1131,9 @@ pub fn validate(case: &crate::case::FlowCase, env: &Env) -> Result<()> {
             match sd {
                 Side::Inlet => "a `temperature`, not a flux or a convection condition",
                 Side::Symmetry => "no energy condition (no heat crosses it)",
-                Side::Outlet => "no energy condition (outlets keep a zero normal gradient)",
+                Side::Outlet =>
+                    "only a `temperature`, the one of its backflow (outflow keeps a zero normal \
+                     gradient)",
                 _ =>
                     "no energy condition (T crosses the periodic pair; the periodic heat-flux \
                       mode of the energy equation is not in this version)",

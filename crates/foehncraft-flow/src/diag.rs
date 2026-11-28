@@ -200,7 +200,7 @@ codes! {
     ENE_BALANCE = "ENE007", Warning, "A steady run that converged while its heat balance does not close (imbalance above 1 % of the largest heat flow): the temperature residual is small but the energy solve is not converged; tighten `[solver.energy] tolerance` and raise `max_iter`.";
     THM_LEVEL = "THM001", Error, "A steady run whose boundaries leave the temperature level undetermined: no inlet and no `temperature` or convection boundary, and no net heat input.";
     THM_DRIFT = "THM002", Error, "A steady run with a net heat input (heat flux, heat flow, source or viscous heating) and no way for the heat to leave: no inlet and no `temperature` or convection boundary.";
-    THM_SIDE = "THM003", Error, "A thermal condition on a boundary that cannot carry it: a flux or convection at an inlet, any condition at an outlet, a periodic boundary, a symmetry plane or a wedge.";
+    THM_SIDE = "THM003", Error, "A thermal condition on a boundary that cannot carry it: a flux or convection at an inlet or an outlet (an outlet takes only the `temperature` of its backflow), a periodic boundary, a symmetry plane or a wedge.";
     THM_RANGE = "THM004", Error, "A thermal value out of range: a temperature or ambient temperature ≤ 0 K, a heat-transfer coefficient ≤ 0, a heat flow that is not finite.";
     THM_ADIABATIC = "THM005", Warning, "Walls without a `[boundary.<name>.energy]` table in a run with the energy equation: they are adiabatic (listed once).";
     BUO_NO_GRAVITY = "BUO001", Error, "`[gravity]` with a vector of zero length, or a buoyancy model without `[gravity]`.";

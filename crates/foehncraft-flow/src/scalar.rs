@@ -733,6 +733,12 @@ struct EnergyField {
     mu_eff_cp: Buf,
     /// Per boundary face.
     conds: Vec<ECond>,
+    /// The faces of the outlets (boundary face index) with the temperature
+    /// of their backflow (`[boundary.<outlet>.energy] temperature`), or
+    /// none: where the flow enters through them the face takes that
+    /// temperature (else the cell's of the last iteration) as a fixed
+    /// value, so the inflow never takes from the diagonal of its cell.
+    outflow: Vec<(usize, Option<Value>)>,
     /// Host copies of the connectivity and geometry.
     owner: Vec<u32>,
     neighbour: Vec<u32>,
@@ -3158,6 +3164,19 @@ impl Scalars {
                 conds[f - ni] = c.clone();
             }
         }
+        let mut outflow = Vec::new();
+        for p in &mesh.boundaries {
+            let Some(bc) = case.boundary.get(&p.name) else {
+                continue;
+            };
+            if crate::energy::side(bc) != crate::energy::Side::Outlet {
+                continue;
+            }
+            let back = crate::energy::backflow_temperature(case, env, &p.name)?;
+            for f in p.range() {
+                outflow.push((f - ni, back.clone()));
+            }
+        }
         let dn: Vec<f64> = (ni..nf)
             .map(|f| {
                 let (s, _) = geo.normal_area(f);
@@ -3514,6 +3533,7 @@ impl Scalars {
             (Vec::new(), Vec::new())
         };
         let energy = EnergyField {
+            outflow,
             dependent: sec.temperature_dependent,
             viscous_heating: sec.viscous_heating,
             source,
@@ -3892,6 +3912,18 @@ fn refresh_energy(
                 a[fb] = a_old[fb];
                 b[fb] = b_old[fb];
             }
+        }
+    }
+    // backflow at the outlets: the given temperature, or the cell's of the
+    // last iteration, as a fixed value (a zero gradient would let the
+    // inflow take ṁ c_p from the diagonal of the cell)
+    for (fb, back) in &e.outflow {
+        let fb = *fb;
+        if m[ni + fb] < 0.0 {
+            a[fb] = 0.0;
+            b[fb] = back
+                .as_ref()
+                .map_or(tv[e.owner[ni + fb] as usize], |v| v.at(xf[fb], t));
         }
     }
     dev.upload(bc_a, &a)?;
