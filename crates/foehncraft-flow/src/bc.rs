@@ -1872,7 +1872,10 @@ pub fn check<'a>(
     if let Ok(pairs) = periodic_pairs(bcs)
         && !ctx.body_force
     {
-        for pc in pairs.iter().filter(|p| p.drive == Drive::None) {
+        // (a pair beside a driven one is a side of the module: the flow
+        // that crosses it is that of the driven pair)
+        let driven = pairs.iter().any(|p| p.drive != Drive::None);
+        for pc in pairs.iter().filter(|p| p.drive == Drive::None && !driven) {
             push(
                 Level::Warning,
                 diag::BC_PERIODIC_UNDRIVEN,

@@ -14,6 +14,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 202 | [Get the swing of the wall temperature from the cycle loop, and restart a conjugate run](#cht-cycle-skin) |
 | 208 | [Warm up a conjugate run with the flow held, or the warm-up history of a periodic flow](#cht-frozen-flow) |
 | 206 | [Put several fluids in one conjugate case (water and air in a heat exchanger)](#two-fluids) |
+| 374 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
 | 186 | [Switch on gravity and buoyancy; which pressure do my boundary values mean](#buoyancy) |
@@ -123,8 +124,8 @@ target/release/foehn flow examples/cases/flow/conduction_mms.toml --out output/c
 run on the host: on a GPU every outer iteration copies the temperature
 down and the properties up. With a turbulence model the wall functions and
 the turbulence sources still use the reference viscosity. The
-streamwise-periodic heat-flux mode of the passive scalars is not yet
-available for the energy equation.
+streamwise-periodic heat-flux mode of the energy equation (recipe 374)
+is steady only.
 
 ---
 
@@ -186,8 +187,8 @@ refuses:
 - a zone the mesh does not have (REG002);
 - solid regions without `[energy]` (REG001);
 - solids together with a sliding mesh, a restart or passive scalars, an
-  orthotropic solid conductivity, a periodic mesh, or a mesh with no fluid
-  cell (ENE006). A turbulence model is allowed since PR 158 (recipe 158),
+  orthotropic solid conductivity, or a mesh with no fluid cell (ENE006).
+  Periodic pairs through solids are allowed since PR 374 (recipe 374). A turbulence model is allowed since PR 158 (recipe 158),
   a time loop since PR 159 (recipe 159).
 
 ```
@@ -1094,6 +1095,69 @@ restart replaces the start values.
 
 ```
 target/release/foehn flow examples/cases/flow/cht_two_fluids_start.toml --out output/start_run
+```
+
+<a id="periodic-cht"></a>
+## 374. Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid
+
+**When.** A long exchanger or pipe bundle whose flow and
+temperature repeat from module to module, apart from a linear trend of the
+bulk temperatures: a module with periodic ends instead of the whole
+length, and no inlet or outlet effects.
+
+**The pairs.** Give every region that reaches the ends of the module a
+periodic pair, one boundary per region (`[mesh.generate] split`, or the
+physical groups of a mesh file). A pair may also cut through a fluid and
+its walls at once; a pair whose two sides meet different regions is
+refused (ENE006).
+
+```toml
+# a flowing fluid: its own drive and the developed temperature
+[boundary.water_a]
+type = "periodic"
+partner = "water_b"
+mass_flow = 1.309e-4               # kg/s through the pair, this side in
+[boundary.water_a.energy]
+periodic = "heat-flux"             # T rises by Q/(m c_p) across the pair
+bulk_temperature = 360.0           # K: the mixing-cup T on this side
+[boundary.water_b]
+type = "periodic"
+
+# a solid, or a fluid at rest: a plain pair carries T across
+[boundary.tube_a]
+type = "periodic"
+partner = "tube_b"
+[boundary.tube_b]
+type = "periodic"
+```
+
+Each fluid part (fluid cells connected by faces) takes the drives of its
+own pairs; a closed part without a pressure boundary gets a pressure
+reference of its own, and a fluid part that is held at zero net flow takes
+`mass_flow = 0.0`. Q in the heat-flux mode is the heat the walls and the
+conduction interfaces put into the fluid of the pair; the level follows
+from the bulk temperature. Two fluids at two bulk temperatures exchange
+heat through the solids with no inlet and no outlet; with one fluid, give
+it a heat flux on a wall, or the heat has nowhere to go.
+
+**What to check.** The `periodic … mass flow` lines of the log; the
+`mixed_mean` of the pairs in `result.json` (the bulk temperatures, the
+given one on the side with the key); the heat flow of the `interface-…`
+boundaries; the ledger books ṁ c_p Δ of each pair as convection and closes.
+
+**Limits.** Steady runs only (ENE006 in a time loop). The fluid of a
+heat-flux pair may have no fixed-temperature or convection wall, no
+volume source and no expression flux (THM010 names them); give such a wall
+its own periodic pair or a heat flux. The solids carry their temperature
+across unchanged, which is exact when the trend of the fluids is small
+against the temperature differences across the module (as in the cases).
+
+**The cases** (gallery 374):
+
+```
+target/release/foehn flow examples/cases/flow/cht_concentric_pipes_periodic.toml --out output/concentric
+target/release/foehn flow examples/cases/flow/cht_two_fluids_periodic.toml --out output/plate
+target/release/foehn flow examples/cases/flow/cht_channel_walls_periodic.toml --out output/walls
 ```
 
 <a id="ledger"></a>

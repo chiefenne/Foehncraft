@@ -4,6 +4,7 @@
 mod cht_acceleration;
 mod cht_cycle;
 mod cht_frozen;
+mod cht_periodic;
 mod coupled;
 mod datums;
 mod droplet_validation;

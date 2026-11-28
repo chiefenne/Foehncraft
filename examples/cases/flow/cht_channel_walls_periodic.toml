@@ -1,0 +1,99 @@
+# Laminar channel between two conducting walls, heated from outside, on
+# one periodic module: the heat-flux mode of the energy equation through
+# solid regions (periodic conjugate heat transfer, D109 (1), D112).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cht_channel_walls_periodic.toml
+#
+# Fluid layer 0.2 < y < 1.2 m (h = 1 m) between two solid slabs 0.2 m thick
+# (k_s = 10 W/(m K)), module length L = 2 m, depth 0.1 m. Plane Poiseuille
+# flow driven by the mass flow 0.1 kg/s (U = 1 m/s, Re = 10, Pe = 1000);
+# the outer faces of both slabs take q = 1 W/m². One periodic pair crosses
+# the fluid and both slabs: they carry the same jump
+#
+#   Δ = Q / (ṁ c_p) = 0.4 W / 100 W/K = 4 mK per module,
+#
+# Q the heat of the flux walls of the pair's part. The fully developed
+# state is the one of the open heated channel: the slabs conduct the flux
+# straight through (ΔT = q t / k_s = 20 mK), the fluid has the cubic
+# profile of the uniformly heated channel and
+#
+#   Nu = q 2h / (k (T̄_w − T_b)) = 140/17 = 8.2353,
+#
+# T_b the bulk temperature at xmin (given: 300 K) and T̄_w the interface
+# temperature at the same station.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.0, 1.4, 0.1]
+cells = [16, 28, 1]
+zones = [
+  { name = "lower", lower = [0.0, 0.0, 0.0], upper = [2.0, 0.2, 0.1] },
+  { name = "upper", lower = [0.0, 1.2, 0.0], upper = [2.0, 1.4, 0.1] },
+]
+
+[fluid]
+density = 1.0
+viscosity = 0.1
+specific_heat = 1000.0
+conductivity = 1.0
+
+[materials.slab]
+kind = "solid"
+density = 2000.0
+specific_heat = 800.0
+conductivity = 10.0
+
+[regions.lower]
+kind = "solid"
+zones = ["lower"]
+material = "slab"
+
+[regions.upper]
+kind = "solid"
+zones = ["upper"]
+material = "slab"
+
+[energy]
+initial = 300.0
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+mass_flow = 0.1                    # kg/s from xmin towards xmax
+[boundary.xmin.energy]
+periodic = "heat-flux"
+bulk_temperature = 300.0           # K, the bulk temperature at x = 0
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 1.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 1.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-9
+max_iterations = 3000
+
+[solver.momentum]
+relaxation = 0.9
+
+[solver.energy]
+scheme = "linear-upwind"
+relaxation = 1.0
+tolerance = 1e-12
+max_iter = 200
+
+[output]
+vtkhdf = false
+wall_csv = false

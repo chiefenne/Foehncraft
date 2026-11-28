@@ -99,9 +99,14 @@ pub fn revolve(m: &Mesh, angle: f64) -> Result<Mesh, String> {
         }
     }
     let mut soup = CellSoup::new(pts);
+    // the cells keep their zones (solid regions of a conjugate case)
+    if !m.zones.is_empty() {
+        soup.set_zone_names(m.zones.clone());
+    }
     for c in 0..m.n_cells {
         let faces: Vec<Vec<u32>> = m.cell_face_iter(c).filter_map(|(f, _)| face(f)).collect();
-        soup.add_cell(faces.iter().map(|v| &v[..]));
+        let zone = m.cell_zone.get(c).copied().unwrap_or(0);
+        soup.add_cell_in_zone(faces.iter().map(|v| &v[..]), zone);
     }
     // boundary order: that of the box, then any other
     let mut order: Vec<&str> = BOX_BOUNDARIES
@@ -122,7 +127,6 @@ pub fn revolve(m: &Mesh, angle: f64) -> Result<Mesh, String> {
             .cloned()
             .unwrap_or_else(|| "unknown".to_string())
     })?;
-    out.zones.clone_from(&m.zones);
     Ok(out)
 }
 
