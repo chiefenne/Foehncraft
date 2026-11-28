@@ -913,6 +913,9 @@ pub struct FlowCase {
     /// The energy equation of the fluid (stage 7a1): `[energy]`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub energy: Option<crate::energy::EnergySection>,
+    /// Thermal radiation of gas regions (step 29, R1b): `[radiation]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radiation: Option<crate::radiation::RadiationSection>,
     /// The energy sub-tables of the boundaries,
     /// `[boundary.<boundary>.energy]`: moved here from the boundary tables
     /// by the reader.
@@ -1170,6 +1173,7 @@ impl FlowCase {
             species: _,
             chemistry: _,
             energy: _,
+            radiation: _,
             gravity: _,
             buoyancy: _,
             immersed: _,
@@ -2060,6 +2064,9 @@ pub struct Solve {
     /// The water and steam circuit behind the walls (SF7c) at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub circuits: Option<crate::water_walls::CircuitSummary>,
+    /// Thermal radiation of the gas regions (R1b) at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radiation: Option<crate::radiation::RadiationSummary>,
     /// Benchmark comparison.
     pub benchmark: Option<crate::monitor::BenchmarkResult>,
     /// Conservation ledger (D88, D89).
@@ -4363,6 +4370,7 @@ pub fn run_steered(
             spray: None,
             spray_steady: spray_final.map(|x| x.0),
             circuits: circuit_final.map(|x| x.0),
+            radiation: crate::cht::radiation_summary(&fl),
             benchmark,
             balance: Some(summary),
             remediation,

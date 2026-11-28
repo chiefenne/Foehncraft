@@ -73,6 +73,7 @@ pub mod plot;
 pub mod porous;
 pub mod porous_energy;
 pub mod pressure_values;
+pub mod radiation;
 pub mod ranks;
 pub mod residual;
 pub mod restart;

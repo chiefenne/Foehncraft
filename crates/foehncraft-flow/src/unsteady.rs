@@ -3870,6 +3870,7 @@ fn run_one<F: FnMut(&str)>(
         spray: spray_summary,
         spray_steady: None,
         circuits: None,
+        radiation: crate::cht::radiation_summary(&fl),
         benchmark,
     };
     let volume = geo.cell_volume.clone();

@@ -432,11 +432,36 @@ impl<'a> Domain<'a> {
         walls: &[Wall],
         s: &Settings,
     ) -> anyhow::Result<Solution> {
+        assert_eq!(
+            walls.len(),
+            self.mesh.boundaries.len(),
+            "one wall per boundary"
+        );
+        self.solve_faces(temperature, kappa, &self.face_walls(walls), s)
+    }
+
+    /// The wall of every boundary face from the walls per boundary.
+    pub(crate) fn face_walls(&self, walls: &[Wall]) -> Vec<Wall> {
+        self.boundary.iter().map(|&b| walls[b as usize]).collect()
+    }
+
+    /// [`Domain::solve`] with the radiation condition per boundary face
+    /// (index from the first boundary face, as [`Solution::wall_net`]):
+    /// walls whose temperature and emissivity vary from face to face, such
+    /// as the interfaces of a gas region with the solids of a conjugate case
+    /// (R1b).
+    pub fn solve_faces(
+        &self,
+        temperature: &[f64],
+        kappa: &[f64],
+        walls: &[Wall],
+        s: &Settings,
+    ) -> anyhow::Result<Solution> {
         let mesh = self.mesh;
         let (nc, nb) = (mesh.n_cells, self.shapes.normal.len());
         assert_eq!(temperature.len(), nc, "one temperature per own cell");
         assert_eq!(kappa.len(), nc, "one absorption coefficient per own cell");
-        assert_eq!(walls.len(), mesh.boundaries.len(), "one wall per boundary");
+        assert_eq!(walls.len(), nb, "one wall per boundary face");
         assert!(s.batches >= 2, "at least two batches");
         let comm = self.comm();
         let first = mesh.n_interior_faces();
@@ -613,7 +638,8 @@ impl<'a> Domain<'a> {
     }
 
     /// The emitters of a call (collective on ranks: the total power is
-    /// summed over them); `None` when nothing emits.
+    /// summed over them), with one wall per boundary face; `None` when
+    /// nothing emits.
     pub(crate) fn setup(
         &self,
         temperature: &[f64],
@@ -625,7 +651,7 @@ impl<'a> Domain<'a> {
         let (nc, nb) = (mesh.n_cells, self.shapes.normal.len());
         let comm = self.comm();
         let first = mesh.n_interior_faces();
-        let wall_of = |f: usize| walls[self.boundary[f] as usize];
+        let wall_of = |f: usize| walls[f];
 
         // emitted powers and their exact total over the ranks
         let t4 = |t: f64| t * t * t * t;
@@ -729,6 +755,8 @@ impl<'a> Domain<'a> {
             first_boundary: self.mesh.n_interior_faces(),
             reach: self.shapes.reach,
             max_steps: self.max_steps,
+            partner: self.mesh.periodic.as_ref().map_or(&[], |p| &p.partner),
+            shift: self.mesh.periodic.as_ref().map_or(&[], |p| &p.shift),
         }
     }
 

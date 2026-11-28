@@ -46,11 +46,11 @@ def radial(out):
     return col["y"] * 1e3, col["u"], col["temperature"]
 
 
-def heat_per_metre(out):
+def heat_per_metre(out, name="interface-gap-inner_tube"):
     r = json.load(open(os.path.join(out, "result.json")))
     sc = next(s for s in r["solves"][0]["scalars"] if s["name"] == "temperature")
-    b = next(b for b in sc["boundaries"] if b["boundary"] == "interface-gap-inner_tube")
-    return b["heat_flow"] * 360.0 / 5.0 / 0.02
+    b = next(b for b in sc["boundaries"] if b["boundary"] == name)
+    return abs(b["heat_flow"]) * 360.0 / 5.0 / 0.02
 
 
 def cutaway(ax, r, t, norm, cmap):

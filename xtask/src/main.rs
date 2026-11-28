@@ -69,6 +69,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "foehncraft-particles",
             // the water and steam circuits behind the walls (SF7c)
             "foehncraft-circuits",
+            // thermal radiation in the energy equation (R1b)
+            "foehncraft-radiation",
         ],
     ),
     (

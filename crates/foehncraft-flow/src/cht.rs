@@ -322,6 +322,13 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
             "[interfaces] needs the energy equation and a solid region ([energy] and \
              [regions.<name>] kind = \"solid\")"
         );
+        crate::need!(
+            full_case.radiation.is_none(),
+            RAD_CONFIG,
+            "[radiation] needs the energy equation and a solid region ([energy] and \
+             [regions.<name>] kind = \"solid\"): thermal radiation runs in conjugate cases in \
+             this version"
+        );
         return Ok((full_case, mesh, geo));
     }
     for (name, r) in &full_case.regions {
@@ -621,6 +628,8 @@ pub struct Cht {
     /// The turbulent coupling of the energy view (stage 7d5), set up at
     /// the first energy solve of a turbulent flow.
     turb: Option<ChtTurb>,
+    /// Thermal radiation of gas regions (R1b).
+    radiation: Option<Box<crate::radiation::Coupling>>,
 }
 
 /// The turbulence of the fluid view in the energy view (stage 7d5): the
@@ -890,12 +899,31 @@ pub fn attach(fl: &mut crate::simplec::Flow, view: Arc<FluidView>) -> Result<()>
     let nc = fe.disc.n_cells;
     fe.initialise(&foehncraft_fv::disc::Soa3::zeros(nc), &vec![0.0; nc])?;
     crate::scalar::attach(&mut fe, full, mesh, geo)?;
+    let radiation = match &full.radiation {
+        Some(_) => {
+            let t0 = vec![0.0; mesh.n_cells];
+            let (mat_cell, regions, _) = fe
+                .scalars
+                .as_ref()
+                .and_then(|s| s.energy_cell_materials(&t0))
+                .ok_or_else(|| anyhow!("[radiation] needs the energy equation"))?;
+            crate::radiation::Coupling::build(full, mesh, &mat_cell, &regions)?.map(Box::new)
+        }
+        None => None,
+    };
     fl.cht = Some(Box::new(Cht {
         fe,
         view,
         turb: None,
+        radiation,
     }));
     Ok(())
+}
+
+/// The radiation summary of a conjugate case with `[radiation]` (R1b).
+pub fn radiation_summary(fl: &crate::simplec::Flow) -> Option<crate::radiation::RadiationSummary> {
+    let c = fl.cht.as_deref()?;
+    c.radiation.as_deref().map(|r| r.summary().clone())
 }
 
 /// The energy solve of an outer iteration: the fluxes of the fluid view
@@ -989,6 +1017,9 @@ pub(crate) fn solve_with_flux(
                 y_plus: (!ct.outer.is_empty()).then_some(ct.y_plus),
                 y_floor: ct.y_floor,
             });
+        }
+        if let Some(r) = c.radiation.as_deref_mut() {
+            r.update(fe, &v.mesh, &v.geo)?;
         }
         fe.solve_scalar_fields(step, res, coupling)?;
         // μ(T) back to the fluid view: the face viscosity of a laminar

@@ -63,7 +63,8 @@ pub struct WalkMesh<'a> {
     /// Number of local cells; a cell index at or above it is a halo cell.
     pub n_cells: usize,
     /// First periodic face (`neighbour.len()` without periodic faces); a
-    /// periodic face ends a walk like a boundary face.
+    /// periodic face ends a walk like a boundary face (the radiation
+    /// transport wraps a bundle to the partner face, R1b).
     pub periodic_start: usize,
     /// Plane of each face (RA0): the unit normal out of the owner and the
     /// offset, `n · x = d`; empty switches the plane walk off.
@@ -212,7 +213,7 @@ pub fn side(t: &[[f64; 3]; 4], j: u32, x: [f64; 3]) -> f64 {
 
 /// Edge of the fan triangle of face `g` that contains the point `x` on the
 /// face (the one with the largest smallest barycentric coordinate).
-fn fan_edge(m: &WalkMesh<'_>, g: usize, x: [f64; 3]) -> u32 {
+pub fn fan_edge(m: &WalkMesh<'_>, g: usize, x: [f64; 3]) -> u32 {
     let nodes = m.face(g);
     let k = nodes.len();
     let f = m.fan[g];

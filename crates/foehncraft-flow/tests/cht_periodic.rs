@@ -216,3 +216,188 @@ fn periodic_energy_conditions_are_checked() {
     assert_eq!(code, "THM010", "{msg}");
     assert!(msg.contains("periodic pairs of their own"), "{msg}");
 }
+
+/// The exact radial heat flow per metre of the concentric pipes with a
+/// transparent radiating gap (grey walls ε on both sides): conduction and
+/// radiation in parallel across the gap, in series with the other
+/// resistances of `concentric_pipes_pass_the_series_heat_flow`.
+fn concentric_with_radiation(eps: f64) -> f64 {
+    use std::f64::consts::PI;
+    let sigma = 5.670_374_419e-8;
+    let (kw, ks, ka, ko) = (0.65, 15.0, 0.028, 0.13);
+    let rw = 1.0 / (PI * kw * 48.0 / 11.0);
+    let rs1 = (11.0f64 / 10.0).ln() / (2.0 * PI * ks);
+    let ra = (15.0f64 / 11.0).ln() / (2.0 * PI * ka);
+    let rs2 = (16.0f64 / 15.0).ln() / (2.0 * PI * ks);
+    let ro = 0.016 / (2.0 * PI * 0.016 * ko * 5.7776);
+    let (r1, r2) = (0.011, 0.015);
+    let f = |q: f64| {
+        let t1 = 360.0 - q * (rw + rs1);
+        let t2 = 300.0 + q * (rs2 + ro);
+        (t1 - t2) / ra
+            + 2.0 * PI * r1 * sigma * (t1.powi(4) - t2.powi(4))
+                / (1.0 / eps + r1 / r2 * (1.0 / eps - 1.0))
+            - q
+    };
+    let (mut lo, mut hi) = (0.0, 100.0);
+    for _ in 0..100 {
+        let m = 0.5 * (lo + hi);
+        if f(m) > 0.0 {
+            lo = m;
+        } else {
+            hi = m;
+        }
+    }
+    lo
+}
+
+/// The concentric pipes with thermal radiation across the transparent air
+/// gap (R1b): the Monte Carlo bundles reflect at the wedge planes and wrap
+/// through the gap's periodic pair; the radial heat flow rises from 28.73
+/// to the exact 44.23 W/m of conduction and radiation in parallel, every
+/// layer carries it, and the radiation the inner tube loses the outer one
+/// gains.
+#[test]
+fn concentric_pipes_with_radiation_across_the_gap() {
+    let exact = concentric_with_radiation(0.8);
+    assert!((exact - 44.2255).abs() < 1e-3, "{exact}");
+    let r = run_case(
+        &text("cht_concentric_pipes_radiation_periodic.toml"),
+        "concentric_radiation",
+    );
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    assert!(r.solves[0].converged);
+    let t = temperature(&r);
+    let b = |n: &str| t.boundaries.iter().find(|b| b.boundary == n).unwrap();
+    let per_metre = 360.0 / 5.0 / 0.02;
+    // the water gives the inner tube what crosses the gap
+    let q = b("interface-inner_tube").heat_flow.unwrap().abs() * per_metre;
+    eprintln!("q' = {q:.4} W/m, exact {exact:.4} W/m");
+    assert!(
+        (q - exact).abs() < 0.01 * exact,
+        "q' = {q} W/m against {exact}"
+    );
+    let h = b("interface-oil-outer_tube").heat_flow.unwrap().abs() * per_metre;
+    assert!((h - q).abs() < 2e-3 * q, "oil side {h} W/m");
+    // the radiation part
+    let rad = r.solves[0].radiation.as_ref().expect("a radiation summary");
+    assert!(rad.ledger_closed);
+    let w = |n: &str| rad.walls.iter().find(|w| w.name == n).unwrap().net;
+    let (inner, outer) = (w("interface-gap-inner_tube"), w("interface-gap-outer_tube"));
+    assert!(inner < 0.0 && outer > 0.0, "{inner} {outer}");
+    assert!((inner + outer).abs() < 0.01 * outer, "{inner} {outer}");
+    // the conduction across the gap is what radiation leaves
+    let gap = b("interface-gap-inner_tube").heat_flow.unwrap().abs() * per_metre;
+    assert!(
+        (gap + outer * per_metre - q).abs() < 0.01 * q,
+        "gap conduction {gap} + radiation {} against {q}",
+        outer * per_metre
+    );
+    let e = t.energy.as_ref().unwrap();
+    assert!(e.relative < 1e-3, "{e:?}");
+}
+
+/// A grey gas slab (κ L = 1) of negligible conductivity at rest between two
+/// black solid walls held at 1000 K and 500 K outside, periodic along x,
+/// mirrors in z (R1b): the gas comes to radiative equilibrium through the
+/// coupling of its emission to the energy equation, and the heat flux
+/// across it is Ψ σ (T₁⁴ − T₂⁴) with the wall surface temperatures and Ψ
+/// = 0.55341 of the exact integral equation (Heaslet and Warming 1965,
+/// `foehncraft_radiation::exact::slab_equilibrium`).
+#[test]
+fn participating_gas_slab_reaches_radiative_equilibrium() {
+    let case = r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.02, 0.12, 0.01]
+cells = [2, 24, 1]
+zones = [
+  { name = "lower", lower = [0.0, 0.0, 0.0], upper = [0.02, 0.01, 0.01] },
+  { name = "upper", lower = [0.0, 0.11, 0.0], upper = [0.02, 0.12, 0.01] },
+]
+[fluid]
+material = "grey-gas"
+[materials.grey-gas]
+kind = "gas"
+description = "a grey test gas of negligible conductivity"
+density = 0.3
+viscosity = 4.0e-5
+specific_heat = 1100.0
+conductivity = 1.0e-6
+absorption_coefficient = 10.0
+[materials.black-wall]
+kind = "solid"
+density = 7900.0
+specific_heat = 500.0
+conductivity = 50.0
+emissivity = 1.0
+[regions.lower]
+kind = "solid"
+zones = ["lower"]
+material = "black-wall"
+[regions.upper]
+kind = "solid"
+zones = ["upper"]
+material = "black-wall"
+[energy]
+initial = 750.0
+temperature_dependent = false
+[radiation]
+regions = ["fluid"]
+bundles = 100000
+interval = 5
+average = 10
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 1000.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 500.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[solver]
+tolerance = 1e-8
+max_iterations = 2000
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-12
+max_iter = 200
+[output]
+vtkhdf = false
+wall_csv = false
+"#;
+    let r = run_case(case, "equilibrium_slab");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    let rad = r.solves[0].radiation.as_ref().expect("a radiation summary");
+    assert!(rad.ledger_closed);
+    let w = |n: &str| rad.walls.iter().find(|w| w.name == n).unwrap();
+    let (lo, hi) = (w("interface-lower"), w("interface-upper"));
+    let sigma = 5.670_374_419e-8;
+    let q = hi.net / hi.area;
+    let psi = q / (sigma * (lo.temperature.powi(4) - hi.temperature.powi(4)));
+    eprintln!(
+        "equilibrium slab: walls {:.2} K, {:.2} K, q {q:.1} W/m², Ψ {psi:.5} (exact 0.55341), \
+         gas net {:.3e} W, iterations {}",
+        lo.temperature, hi.temperature, rad.gas, r.solves[0].iterations
+    );
+    assert!((psi - 0.55341).abs() < 0.015 * 0.55341, "Ψ {psi}");
+    // what the hot wall loses the cold wall gains, the gas keeps nothing
+    assert!(
+        (lo.net + hi.net).abs() < 0.01 * hi.net,
+        "{} {}",
+        lo.net,
+        hi.net
+    );
+    assert!(rad.gas.abs() < 0.01 * hi.net, "gas {}", rad.gas);
+}

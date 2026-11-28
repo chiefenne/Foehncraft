@@ -134,7 +134,8 @@ impl Domain<'_> {
             walls.len() == mesh.boundaries.len(),
             "one wall per boundary"
         );
-        let Some(setup) = self.setup(temperature, kappa, walls, s) else {
+        let walls = self.face_walls(walls);
+        let Some(setup) = self.setup(temperature, kappa, &walls, s) else {
             return Ok(Traced {
                 quantum: 0.0,
                 paths: Vec::new(),
