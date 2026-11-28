@@ -2175,6 +2175,23 @@
    "range": {}
   },
   {
+   "id": "multiphase.wall-boiling",
+   "title": "Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "at 6.8 MPa the void between the onset and saturation is low (B-7 0.03 against 0.17 at x_e -0.055) and high after saturation (0.61 against 0.54): bubbly-flow closures of one local bubble size; at 14.7 MPa the runs lie within the measured band",
+    "the near-wall void forms patches and stationary axial waves of a few centimetres between the onset and saturation (the condensation of the wall vapour is bistable at the cell scale); the averaged void then wiggles along x_e",
+    "the void after the phase change is capped at 0.95 (D357 (6)): no annular or mist regime, no post-CHF heat transfer; the dryout split only begins it",
+    "water only (IAPWS-IF97 at one system pressure), heat flux walls only (no conjugate wall), one bubble size per cell from the subcooling; transient BDF1, one process; the GPU (PTX) entries are built but not yet run on a GPU",
+    "one mesh per case (12 radial cells of 0.5 mm, about half a departure bubble), no mesh study; 0.25 mm wall cells filled with vapour and diverged",
+    "Bartolomei B-9 (6.8 MPa, 2 MW/m2, void beyond 0.7) has no case: it diverges after 0.5 s at 0.5 ms (backflow through the outlet into the boiling wall cells; backflow = \"suppress\" did not cure it) and after 1.1 s at 0.25 ms, as the flow leaves the bubbly regime of the closures; its measured points stay in the study"
+   ],
+   "range": {}
+  },
+  {
    "id": "structure.temperature-field",
    "title": "Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)",
    "grade": "partial",

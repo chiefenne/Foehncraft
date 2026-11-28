@@ -1,12 +1,13 @@
 # Two fluids (volume of fluid)
 
-Part of the [Example gallery](../gallery.md): two immiscible fluids such as water and air, separated by a sharp interface that moves with the flow (L3, volume of fluid). The volume fraction α of the first fluid is advected by THINC (default), CICSAM or upwind. Gravity and surface tension act as balanced face forces, and the pressure rows enforce the continuity of the volume. With the energy equation the liquid can evaporate and the vapour condense at the interface (MP2). Dispersed bubbles smaller than the cells take the two-fluid (Euler–Euler) model instead, with a momentum equation per phase (MP3).
+Part of the [Example gallery](../gallery.md): two immiscible fluids such as water and air, separated by a sharp interface that moves with the flow (L3, volume of fluid). The volume fraction α of the first fluid is advected by THINC (default), CICSAM or upwind. Gravity and surface tension act as balanced face forces, and the pressure rows enforce the continuity of the volume. With the energy equation the liquid can evaporate and the vapour condense at the interface (MP2). Dispersed bubbles smaller than the cells take the two-fluid (Euler–Euler) model instead, with a momentum equation per phase (MP3), and boil off heated walls (MP4).
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
 | 317 | [A water column collapses in air, against Martin & Moyce](#vof-dam-break) | MP1 | `[vof]`, `[[vof.phase]]`, `[[vof.region]]`, `scheme = "thinc"`, `surface_tension`, `vof.csv` |
 | 358 | [Water evaporates and a vapour film boils, against exact solutions and Berenson](#vof-phase-change) | MP2 | `[energy]` with two phases, `[vof.phase_change]`, `phase_change_rate`, `examples/meshes/sphere_sector.py` |
 | 368 | [Bubbly up-flow in a pipe with the two-fluid model, against Wang et al. (1987)](#two-fluid-pipe) | MP3 | `[two_fluid]`, `[two_fluid.gas]`, `[two_fluid.inflow.<boundary>]`, `volume_fraction`, `gas_velocity_x/y/z`, line columns `alpha_gas` |
+| 373 | [Subcooled boiling in a heated tube, against Bartolomei et al. (1982)](#wall-boiling) | MP4 | `[two_fluid.boiling]`, `heat_flux`, `liquid_temperature`, `vapour_temperature`, `vapour_generation`, `two_fluid.csv` heat columns |
 
 ---
 
@@ -111,3 +112,36 @@ python3 examples/studies/bubbly_pipe/compare.py output/bubbly_pipe
 python3 -m tools.plot.two_fluid pipe docs/figures/gallery output/bubbly_pipe
 ```
 
+<a id="wall-boiling"></a>
+## 373. Subcooled boiling in a heated tube, against Bartolomei et al. (1982)
+
+<img src="../figures/gallery/boiling_pipe.png" alt="Left, two maps of the B-7 tube, 1.5 m long, the radius stretched and mirrored about the axis, water flowing from left to right. Top, the vapour fraction: blue along most of the tube with a few red patches at the wall near x = 0.62 and 0.72 m; from about 1.0 m the void spreads from the wall towards the axis, reaching 0.3 at the axis and up to 0.95 at the wall at the outlet. Bottom, the liquid temperature minus saturation: 90 K subcooled at the inlet in the core, warming first at the wall, the whole cross-section near saturation from about 1.1 m. Right, the cross-section averaged void over the equilibrium quality for five cases against the measured points: the 14.7 MPa cases B-11, B-12 and B-13 follow their points with small wiggles; B-5 follows its points; B-7 starts at the measured onset near x_e = -0.13 but stays below its points up to saturation, then rises above them, reaching 0.65 at x_e = 0.09." width="1297" height="642">
+
+Water flows up a vertical tube of 12 mm, heated over 1.5 m, and starts to boil at the wall while the bulk is still well below saturation (Bartolomei et al. 1982, five of their cases at 6.8 and 14.7 MPa, `boiling_pipe_bartolomei_b5.toml` to `_b13.toml`). The two-fluid model of 368 carries the steam bubbles; `[two_fluid.boiling]` adds the wall boiling and an energy equation for each phase.
+
+At each heated wall face the given flux is split after Kurul & Podowski into convection to the liquid, quenching where departing bubbles let cold liquid touch the wall, and evaporation; the wall temperature is the one at which the three add up to the flux. Above a near-wall void of 0.9 a growing dry part of the wall heats the vapour. In the bulk the bubbles condense in subcooled liquid and grow in superheated liquid, their size following the local subcooling. Saturation and steam come from IAPWS-IF97.
+
+The tube is a 2° wedge, 300 × 12 cells (0.5 mm across, about half a departing bubble), k-ω SST, 2 s.
+
+What the runs give, as the cross-section averaged void over the equilibrium quality:
+
+| Case | p (MPa) | q (MW/m²) | Mean deviation | Largest | Onset x_e, run / measured |
+|---|---|---|---|---|---|
+| B-11 | 14.74 | 0.77 | 0.039 | 0.084 | −0.101 / −0.059 |
+| B-12 | 14.75 | 1.13 | 0.021 | 0.089 | −0.100 / −0.101 |
+| B-13 | 14.70 | 1.72 | 0.023 | 0.083 | −0.161 / −0.171 |
+| B-5 | 6.81 | 0.44 | 0.034 | 0.080 | −0.069 / −0.042 |
+| B-7 | 6.84 | 1.13 | 0.071 | 0.182 | −0.129 / −0.124 |
+
+The measured void carries ±0.04. At 14.7 MPa the runs lie in that band, and the onset of boiling is where it was measured except in B-11, the lowest flux, where it comes early. At 6.8 MPa the onset is right, but in B-7 the void stays low between the onset and saturation (0.03 against 0.17 at x_e = −0.055) and then overshoots (0.62 against 0.54 at 0.075). Five times larger bulk bubbles in subcooled liquid (`diameter_cold = 5.0e-4`) raise the void there only to about 0.05: condensation in the bulk is not the main lever. In every run the enthalpy leaving the tube, averaged over the last 0.5 s, matches the wall heat within 1.3 %.
+
+The sixth case, B-9 (6.8 MPa, 2 MW/m², void beyond 0.7), has no case file: it diverges after 0.5 to 1.1 s, depending on the step, as the flow leaves the bubbly regime of these closures (no annular flow, no post-CHF heat transfer). Its measured points stay in the study.
+
+The maps show B-7. The void near the wall forms patches between the onset and saturation, rather than a smooth layer: the condensation of the wall vapour in the subcooled liquid is bistable at the scale of a cell. The sudden rise near x = 0.65 m is the point of net vapour generation (Saha & Zuber), where the bulk is still 38 K subcooled.
+
+```sh
+target/release/foehn flow examples/cases/flow/boiling_pipe_bartolomei_b7.toml --out output/boiling_pipe/b7
+# likewise b5, b11, b12, b13 (about 10 to 16 min each on two cores)
+python3 examples/studies/boiling_pipe/compare.py output/boiling_pipe
+python3 -m tools.plot.two_fluid boiling docs/figures/gallery output/boiling_pipe b7
+```

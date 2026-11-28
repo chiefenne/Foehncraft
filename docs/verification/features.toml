@@ -2945,6 +2945,35 @@ gaps = [
 ]
 
 [[feature]]
+id = "multiphase.wall-boiling"
+area = "Multiphase"
+title = "Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)"
+switch = "[two_fluid.boiling]"
+decisions = ["D357", "D358", "D359"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/boiling.rs::split_closes_the_wall_flux", what = "the convection, quenching and evaporation parts at the root wall temperature add up to the prescribed wall flux" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/boiling.rs::interface_exchanges_the_latent_heat", what = "the heat both phases give the interface is the interface mass transfer times its enthalpy jump" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/boiling.rs::dry_wall_heats_the_vapour", what = "above the dryout void a dry part of the wall heats the vapour and the split still closes" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/boiling.rs::vapour_is_capped_below_a_dry_cell", what = "the void after the phase change stops at 0.95 and the excess counts as condensation" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/twofluid.rs::wall_boiling_heats_and_makes_vapour", what = "a 0.3 m piece of the B-7 tube: the walls take the prescribed heat, make vapour, stay a few kelvin above saturation, and the volume account of both phases with the vapour made closes" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/twofluid.rs::boiling_refusals", what = "TWF001 for a laminar case, a heat flux on a non-wall boundary and a gas density other than saturated steam; TWF002 for [energy]" },
+  { kind = "reference-data", case = "boiling_pipe_bartolomei_b12", what = "Bartolomei et al. 1982 B-12 (14.75 MPa, 1.13 MW/m2): mean void deviation 0.021 (largest 0.089, measured +-0.04), onset x_e -0.100 against -0.101; enthalpy out within 0.3 % of the wall heat", doc = "docs/gallery/multiphase.md#wall-boiling" },
+  { kind = "reference-data", case = "boiling_pipe_bartolomei_b11", what = "B-11 (14.74 MPa, 0.77 MW/m2): mean deviation 0.039 (largest 0.084), onset x_e -0.101 against -0.059 (early); enthalpy out within 0.5 %", doc = "docs/gallery/multiphase.md#wall-boiling" },
+  { kind = "reference-data", case = "boiling_pipe_bartolomei_b13", what = "B-13 (14.70 MPa, 1.72 MW/m2): mean deviation 0.023 (largest 0.083), onset x_e -0.161 against -0.171; enthalpy out within 0.9 %", doc = "docs/gallery/multiphase.md#wall-boiling" },
+  { kind = "reference-data", case = "boiling_pipe_bartolomei_b5", what = "B-5 (6.81 MPa, 0.44 MW/m2): mean deviation 0.034 (largest 0.080), onset x_e -0.069 against -0.042; enthalpy out within 1.3 %", doc = "docs/gallery/multiphase.md#wall-boiling" },
+  { kind = "reference-data", case = "boiling_pipe_bartolomei_b7", what = "B-7 (6.84 MPa, 1.13 MW/m2): onset x_e -0.129 against -0.124 and enthalpy out within 0.6 %, but mean deviation 0.071 (largest 0.182): the void is low between the onset and saturation and high after it", doc = "docs/gallery/multiphase.md#wall-boiling" },
+]
+gaps = [
+  "at 6.8 MPa the void between the onset and saturation is low (B-7 0.03 against 0.17 at x_e -0.055) and high after saturation (0.61 against 0.54): bubbly-flow closures of one local bubble size; at 14.7 MPa the runs lie within the measured band",
+  "the near-wall void forms patches and stationary axial waves of a few centimetres between the onset and saturation (the condensation of the wall vapour is bistable at the cell scale); the averaged void then wiggles along x_e",
+  "the void after the phase change is capped at 0.95 (D357 (6)): no annular or mist regime, no post-CHF heat transfer; the dryout split only begins it",
+  "water only (IAPWS-IF97 at one system pressure), heat flux walls only (no conjugate wall), one bubble size per cell from the subcooling; transient BDF1, one process; the GPU (PTX) entries are built but not yet run on a GPU",
+  "one mesh per case (12 radial cells of 0.5 mm, about half a departure bubble), no mesh study; 0.25 mm wall cells filled with vapour and diverged",
+  "Bartolomei B-9 (6.8 MPa, 2 MW/m2, void beyond 0.7) has no case: it diverges after 0.5 s at 0.5 ms (backflow through the outlet into the boiling wall cells; backflow = \"suppress\" did not cure it) and after 1.1 s at 0.25 ms, as the flow leaves the bubbly regime of the closures; its measured points stay in the study",
+]
+
+[[feature]]
 id = "structure.temperature-field"
 area = "Structures"
 title = "Temperatures of a solid region of a flow case as the thermal load of beams, shells and solids: VTKHDF cell field, linear least-squares fit at the nodes (L53, MS6 part 1)"

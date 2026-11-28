@@ -90,9 +90,12 @@ FLOW = {
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
     ],
     "long": [
-        # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3)
+        # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3);
+        # wall boiling in the Bartolomei tube (MP4)
         "vof_dam_break", "vof_scriven", "vof_film_boiling",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
+        "boiling_pipe_bartolomei_b5", "boiling_pipe_bartolomei_b7",
+        "boiling_pipe_bartolomei_b11", "boiling_pipe_bartolomei_b12", "boiling_pipe_bartolomei_b13",
         "cylinder_re100", "cylinder_re100_short", "cylinder_re100_statistics", "cylinder_re100_convective", "cylinder_re20_gci",
         "tmr_plate_zeta_f", "backstep_zeta_f0", "tmr_plate_eb", "backstep_eb", "impinging_jet",
         "cht_heat_sink_turbulent", "cylinder_steady_diagnosis", "vd_cavity_large_dt",
@@ -137,6 +140,12 @@ ARGS = {
     # bubbly pipes (MP3): 4 s of flow in the gallery, the first 0.4 s here
     F + "bubbly_pipe_wang_jg01.toml": ["--set", "time.steps=200"],
     F + "bubbly_pipe_wang_jg04.toml": ["--set", "time.steps=200"],
+    # wall boiling (MP4): 2 s of flow in the gallery, the first 0.1 s here
+    F + "boiling_pipe_bartolomei_b5.toml": ["--set", "time.steps=200"],
+    F + "boiling_pipe_bartolomei_b7.toml": ["--set", "time.steps=200"],
+    F + "boiling_pipe_bartolomei_b11.toml": ["--set", "time.steps=100"],
+    F + "boiling_pipe_bartolomei_b12.toml": ["--set", "time.steps=100"],
+    F + "boiling_pipe_bartolomei_b13.toml": ["--set", "time.steps=100"],
 }
 
 
