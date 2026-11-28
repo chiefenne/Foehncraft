@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**170 features: 49 verified, 118 partial, 3 unverified.**
+**171 features: 49 verified, 119 partial, 3 unverified.**
 
 ## How a grade is computed
 
@@ -103,6 +103,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Conjugate heat transfer | [Cycle-averaged coupling of a periodic flow with its solids](#cht-cycle-coupling) | partial |
 | Conjugate heat transfer | [Frozen-flow march of a transient conjugate run](#cht-frozen-flow) | partial |
 | Conjugate heat transfer | [Several fluids and materials in one case (fluid parts)](#cht-several-fluids) | partial |
+| Conjugate heat transfer | [Periodic conjugate heat transfer: pairs through fluids and solids, the developed temperature per fluid](#cht-periodic) | partial |
 | Conjugate heat transfer | [Conjugate heat transfer with a turbulence model](#cht-turbulent) | partial |
 | Conjugate heat transfer | [Contact resistances and thin walls](#cht-contact-thin-wall) | verified |
 | Conjugate heat transfer | [Orthotropic solids (axes per region)](#cht-orthotropic) | verified |
@@ -1369,11 +1370,32 @@ Gaps:
 
 Gaps:
 
-- V7.33 in its planar form only (no double pipe, no thin-wall run: thin walls between fluids come with MF-D)
+- V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; no thin-wall run: thin walls between fluids come with MF-D)
 - V7.34 (closed parts with their own reference and p₀) and V7.35 (tube-and-fin cell) not built yet (MF-B, MF-D)
 - variable density, gravity, rotating zones and passive scalars refused with several fluids (REG006)
 - one turbulence model for all fluids (models per region: MF-C)
 - the shell and tube exchanger (application 203) is a demonstration: one mesh, the water-side heat flows swing by a few percent (C3), constant fluid properties, no comparison with a tube-bank correlation
+
+<a id="cht-periodic"></a>
+
+### Periodic conjugate heat transfer: pairs through fluids and solids, the developed temperature per fluid
+
+**partial** (gaps written) · id `cht.periodic` · switch `[boundary.<name>.energy] periodic = "heat-flux", bulk_temperature` · decisions D109, D112, D194
+
+- exact: [`cht_concentric_pipes_periodic`](../../examples/cases/flow/cht_concentric_pipes_periodic.toml): two concentric pipes with an air gap on a 5° wedge, three fluids and three solids with their own pairs: 28.733 W/m against the series of the developed laminar resistances (Nu 48/11 and 5.7776, the exact annulus value), 28.73 W/m; the four interfaces agree to 10⁻⁴ (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/energy.md#periodic-cht))
+- exact: [`concentric_pipes_pass_the_series_heat_flow`](../../crates/foehncraft-flow/tests/cht_periodic.rs): q' within 1 % of 28.73 W/m, the layers to 10⁻³, the insulation below 10⁻⁵, the bulk temperatures 360 K and 300 K to 10⁻⁹ K
+- exact: [`cht_channel_walls_periodic`](../../examples/cases/flow/cht_channel_walls_periodic.toml), [`walled_channel_takes_the_developed_nusselt_number`](../../crates/foehncraft-flow/tests/cht_periodic.rs): one pair across a channel and its two conducting slabs heated from outside: Nu 8.257 against 140/17 = 8.235
+- consistency: [`cht_two_fluids_periodic`](../../examples/cases/flow/cht_two_fluids_periodic.toml), [`two_fluids_take_their_own_drives_and_jumps`](../../crates/foehncraft-flow/tests/cht_periodic.rs): water and oil across a plate, each with its own drive and jump: Q within 2 % of the series value, the two jumps carry the same Q
+- consistency: [`sources_and_expression_fluxes_count_in_the_jump`](../../crates/foehncraft-flow/tests/cht_periodic.rs): the walled channel heated by volume sources in the slabs (Nu 140/17 to 1 %) or by a heat flux 0.5 + 0.5 x: the same jump 4 mK, the ledger closed to 10⁻⁸
+- consistency: [`periodic_energy_conditions_are_checked`](../../crates/foehncraft-flow/tests/cht_periodic.rs): THM010 and THM003 for misplaced or incomplete heat-flux pairs and for a fixed-temperature wall in a heat-flux part
+
+Gaps:
+
+- steady only (ENE006 in a time loop)
+- the solids carry T across plain pairs, without the trend of the fluids (exact only for a small trend against the temperature differences of the module)
+- no fixed-temperature or convection walls in a heat-flux part (THM010): that needs the wall-temperature mode (D109 (2)), not built for the energy equation
+- laminar cases only, no turbulent or 3D-flow reference case (a finned or ribbed module against a correlation)
+- no radiation across gaps yet (R1b)
 
 <a id="cht-turbulent"></a>
 
