@@ -244,6 +244,17 @@ validated range, one mesh only, …) in its report and its JSON result.
   own exact solution to 0.15 % with 17 calls; a honeycomb store channel
   charged with hot air for 20 minutes spends 2.8 % of its run time on
   radiation ([gallery 384](gallery/radiation.md#radiation-honeycomb)).
+- **Weighted sum of grey gases (RA2, R1f).** `[radiation.gas] model =
+  "wsgg"` lets a radiating gas of H₂O and CO₂ (`x_h2o`, `x_co2`,
+  `pressure`) radiate as four grey gases and a window: the published set
+  of Bordbar, Węcel & Hyppänen (2014, `coefficients = "bordbar2014"`, the
+  default; molar ratios 0.01 to 4, 300 to 2400 K, 1 atm) or an own table
+  (`coefficients = "table"`, `k`, `b`). Each grey gas is one Monte Carlo
+  call with its share of the bundles; the set, its paper and the κ_j go
+  into the run record. An isothermal slab matches the exact sum of grey
+  gases to 4·10⁻⁵; in a flue-gas pass of a boiler the gas radiation
+  carries most of the heat into the wall
+  ([gallery 384a](gallery/radiation.md#radiation-wsgg)).
 - **Line-by-line reference of gas radiation (RA3, part 1).** The tool
   `radiation.lbl` sums the absorption coefficient of every line of a
   HITRAN or HITEMP list (or an open synthetic list) with Voigt profiles on
