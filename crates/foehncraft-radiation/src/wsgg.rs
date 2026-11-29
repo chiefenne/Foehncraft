@@ -281,10 +281,7 @@ impl Model {
 impl Model {
     /// One WSGG call on `dom`: cells at temperatures `t` (K) of the mixture
     /// `m`, boundary faces `walls` (a grey or black wall at its own
-    /// temperature). Each grey gas j (with the window j = 0) is one grey call
-    /// with κ_j and every emitter at a_j^¼ T, keyed as call
-    /// `s.call · (J + 1) + j`; the bundles of `s` are shared out by the power
-    /// of the gases (over all ranks).
+    /// temperature); see [`solve_grey_sum`].
     pub fn solve(
         &self,
         dom: &Domain,
@@ -294,77 +291,124 @@ impl Model {
         s: &Settings,
     ) -> Result<Sum> {
         let kappa = self.absorption(m);
-        let gases = kappa.len() + 1;
-        let (nc, nf) = (t.len(), walls.len());
+        let nc = t.len();
         let a_cell: Vec<Vec<f64>> = t.iter().map(|&x| self.weights(m, x)).collect();
         let a_face: Vec<Vec<f64>> = walls
             .iter()
             .map(|w| self.weights(m, w.temperature))
             .collect();
-        let gas = |j: usize| -> (Vec<f64>, Vec<f64>, Vec<Wall>) {
-            let teff = (0..nc).map(|c| a_cell[c][j].powf(0.25) * t[c]).collect();
-            let kj = vec![if j == 0 { 0.0 } else { kappa[j - 1] }; nc];
-            let w = (0..nf)
-                .map(|f| {
-                    let mut w = walls[f];
-                    if w.kind == WallKind::Grey {
-                        w.temperature *= a_face[f][j].powf(0.25);
-                    }
-                    w
-                })
-                .collect();
-            (teff, kj, w)
-        };
-        let power: Vec<f64> = (0..gases)
-            .map(|j| {
-                let (teff, kj, w) = gas(j);
-                dom.emitted_power(&teff, &kj, &w)
+        let gases: Vec<GreyGas> = (0..=kappa.len())
+            .map(|j| GreyGas {
+                kappa: vec![if j == 0 { 0.0 } else { kappa[j - 1] }; nc],
+                cell_weight: a_cell.iter().map(|a| a[j]).collect(),
+                face_weight: a_face.iter().map(|a| a[j]).collect(),
             })
             .collect();
-        let total: f64 = power.iter().sum();
-        let mut out = Sum {
-            absorbed: vec![0.0; nc],
-            emitted: vec![0.0; nc],
-            source_error: vec![0.0; nc],
-            wall_absorbed: vec![0.0; nf],
-            wall_emitted: vec![0.0; nf],
-            wall_incident: vec![0.0; nf],
-            wall_net_error: vec![0.0; nf],
-            escaped: 0.0,
-            bundles: 0,
-            closed: true,
-        };
-        for (j, &p) in power.iter().enumerate() {
-            if !(p > 0.0) {
-                continue;
-            }
-            let (teff, kj, w) = gas(j);
-            let sj = Settings {
-                bundles: ((s.bundles as f64 * p / total).round() as u64).max(1),
-                call: s.call * gases as u64 + j as u64,
-                ..*s
-            };
-            let sol = dom.solve_faces(&teff, &kj, &w, &sj)?;
-            let q = sol.quantum;
-            for c in 0..nc {
-                out.absorbed[c] += sol.absorbed[c] as f64 * q;
-                out.emitted[c] += sol.emitted[c] as f64 * q;
-                out.source_error[c] += sol.source_error[c].powi(2);
-            }
-            for f in 0..nf {
-                out.wall_absorbed[f] += sol.wall_absorbed[f] as f64 * q;
-                out.wall_emitted[f] += sol.wall_emitted[f] as f64 * q;
-                out.wall_incident[f] += sol.wall_incident[f];
-                out.wall_net_error[f] += sol.wall_net_error[f].powi(2);
-            }
-            out.escaped += sol.ledger.escaped as f64 * q;
-            out.bundles += sol.bundles;
-            out.closed &= sol.ledger.closes();
-        }
-        out.source_error.iter_mut().for_each(|e| *e = e.sqrt());
-        out.wall_net_error.iter_mut().for_each(|e| *e = e.sqrt());
-        Ok(out)
+        solve_grey_sum(dom, t, walls, &gases, s)
     }
+}
+
+/// One grey gas of a sum of grey gases (WSGG, and the FSCK and SLW
+/// quadrature points of RA4): its absorption coefficient per cell and its
+/// emission weight per cell and per boundary face (a_j at the local
+/// temperature; the weights of all gases sum to one at every emitter).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GreyGas {
+    /// κ_j per own cell (1/m).
+    pub kappa: Vec<f64>,
+    /// a_j per own cell.
+    pub cell_weight: Vec<f64>,
+    /// a_j per boundary face (used on grey walls only).
+    pub face_weight: Vec<f64>,
+}
+
+/// A call of a sum of grey gases on `dom`: cells at `t` (K), boundary
+/// faces `walls`. Each gas j is one grey call with its κ_j and every
+/// emitter at the effective temperature a_j^¼ T (so it emits a_j of its
+/// black or grey power), keyed as call `s.call · J + j` for J gases; the
+/// bundles of `s` are shared out by the power of the gases (summed exactly
+/// over the ranks).
+pub fn solve_grey_sum(
+    dom: &Domain,
+    t: &[f64],
+    walls: &[Wall],
+    gases: &[GreyGas],
+    s: &Settings,
+) -> Result<Sum> {
+    let n = gases.len();
+    let (nc, nf) = (t.len(), walls.len());
+    for g in gases {
+        anyhow::ensure!(
+            g.kappa.len() == nc && g.cell_weight.len() == nc && g.face_weight.len() == nf,
+            "a grey gas has one κ and one weight per cell and one weight per face"
+        );
+    }
+    let gas = |j: usize| -> (Vec<f64>, &[f64], Vec<Wall>) {
+        let g = &gases[j];
+        let teff = (0..nc)
+            .map(|c| g.cell_weight[c].powf(0.25) * t[c])
+            .collect();
+        let w = (0..nf)
+            .map(|f| {
+                let mut w = walls[f];
+                if w.kind == WallKind::Grey {
+                    w.temperature *= g.face_weight[f].powf(0.25);
+                }
+                w
+            })
+            .collect();
+        (teff, &g.kappa, w)
+    };
+    let gases = n;
+    let power: Vec<f64> = (0..gases)
+        .map(|j| {
+            let (teff, kj, w) = gas(j);
+            dom.emitted_power(&teff, kj, &w)
+        })
+        .collect();
+    let total: f64 = power.iter().sum();
+    let mut out = Sum {
+        absorbed: vec![0.0; nc],
+        emitted: vec![0.0; nc],
+        source_error: vec![0.0; nc],
+        wall_absorbed: vec![0.0; nf],
+        wall_emitted: vec![0.0; nf],
+        wall_incident: vec![0.0; nf],
+        wall_net_error: vec![0.0; nf],
+        escaped: 0.0,
+        bundles: 0,
+        closed: true,
+    };
+    for (j, &p) in power.iter().enumerate() {
+        if !(p > 0.0) {
+            continue;
+        }
+        let (teff, kj, w) = gas(j);
+        let sj = Settings {
+            bundles: ((s.bundles as f64 * p / total).round() as u64).max(1),
+            call: s.call * gases as u64 + j as u64,
+            ..*s
+        };
+        let sol = dom.solve_faces(&teff, kj, &w, &sj)?;
+        let q = sol.quantum;
+        for c in 0..nc {
+            out.absorbed[c] += sol.absorbed[c] as f64 * q;
+            out.emitted[c] += sol.emitted[c] as f64 * q;
+            out.source_error[c] += sol.source_error[c].powi(2);
+        }
+        for f in 0..nf {
+            out.wall_absorbed[f] += sol.wall_absorbed[f] as f64 * q;
+            out.wall_emitted[f] += sol.wall_emitted[f] as f64 * q;
+            out.wall_incident[f] += sol.wall_incident[f];
+            out.wall_net_error[f] += sol.wall_net_error[f].powi(2);
+        }
+        out.escaped += sol.ledger.escaped as f64 * q;
+        out.bundles += sol.bundles;
+        out.closed &= sol.ledger.closes();
+    }
+    out.source_error.iter_mut().for_each(|e| *e = e.sqrt());
+    out.wall_net_error.iter_mut().for_each(|e| *e = e.sqrt());
+    Ok(out)
 }
 
 /// The published sets by their case-file name (each checked against its
