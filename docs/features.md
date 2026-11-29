@@ -398,6 +398,14 @@ validated range, one mesh only, …) in its report and its JSON result.
   a dataset with a manifest and a Parquet table of parameters, fidelity
   (the mesh level) and files, optionally with the invariant features of
   D166. [Gallery 24b](gallery/python.md#dataset-export).
+- **Field inversion without an adjoint (D167).** `foehncraft.inversion`
+  finds a correction field (D104) from measurements by ensemble Kalman
+  inversion: an ensemble of smooth random β fields runs through flow
+  sessions from a converged snapshot and moves towards the data. On the
+  backward-facing step it fits β of k-ω SST to the C_f, C_p and velocity
+  profiles of Driver & Seegmiller. The β is case-specific; making it carry
+  over to other flows is the later step of L37.
+  [Gallery 199b](gallery/turbulence.md#field-inversion).
 - **GPU and Python.** The flow loop on NVIDIA GPUs; its results agree
   with the CPU to rounding (bitwise until the exact CPU sums of W2; the
   GPU keeps block sums until v1.1); the Python package `foehncraft` that builds, runs and

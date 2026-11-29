@@ -1399,6 +1399,91 @@ python3 -m tools.plot.correction_fields docs/figures/gallery/correction_fields_d
 
 ---
 
+<a id="field-inversion"></a>
+## 199b. Field inversion without an adjoint: β of SST on the backward-facing step from measurements
+
+<img src="../figures/gallery/inversion_backstep_sst.png" alt="Backward-facing step, k-omega SST. Top: the correction field beta found by ensemble Kalman inversion behind the step, below 0.1 in a thin layer on the lower wall around x = 5 H, above 1 in the shear layer at y about 1.2 H and near x = 13 H; markers of the reattachment of the experiment at 6.26 H, of plain SST at 6.76 H and of SST with beta at 5.88 H. Middle: skin friction and wall pressure of the lower wall, experiment, SST and SST with beta, and the misfit falling from 2.5 to 1.4 over six iterations. Bottom: velocity profiles at x/H = 1, 4, 6 and 10; with beta the profiles at 4, 6 and 10 H follow the measurements closely" width="1650" height="1056">
+
+**A correction field from data, with no adjoint.** Gallery 199a puts a
+correction field β on the production of k by hand. Here it is found
+from measurements with an ensemble Kalman inversion (D167,
+`foehncraft.inversion`). β = exp(f), where f is a smooth random field
+behind the step: 20 Karhunen–Loève modes of a squared-exponential
+covariance, with correlation lengths 2 H along the flow and 0.5 H across
+it, a standard deviation of 0.5, and a taper to β = 1 at the edge of
+0 < x < 14 H, y < 2.5 H. Twenty members are run as flow sessions (D105).
+Each one starts from the snapshot of the converged plain SST and advances
+200 iterations with its β. The members are then moved together towards
+the data by the Kalman gain that the ensemble estimates (Iglesias, Law &
+Stuart 2013; Zhang, Xiao, Luo & He 2022). The data are those of Driver &
+Seegmiller (1985), already in the repository for gallery 89:
+
+- 18 values of C_f and 26 of C_p on the lower wall;
+- 84 points of u/U_ref at x/H = 1, 4, 6 and 10.
+
+Noise: the stated uncertainty of the experiment for C_f, 0.02 for C_p,
+0.03 for u.
+
+| | SST | SST with β | experiment |
+|---|---|---|---|
+| reattachment x_r / H | 6.76 | 5.88 | 6.26 ± 0.10 |
+| misfit, all 128 values | 2.40 | 1.48 | |
+| misfit, profiles | 2.65 | 1.15 | |
+| misfit, C_p | 0.98 | 1.05 | |
+| misfit, C_f | 2.62 | 2.78 | |
+
+The misfit is the RMS of the residuals divided by their noise.
+
+Six iterations take 140 session runs, 39 minutes on one core. The β
+found moves reattachment from 8 % too late to 6 % too early.
+
+What works:
+- The profiles at 4, 6 and 10 H now lie on the measurements.
+- The recovery of C_f behind the bubble reaches the measured 2·10⁻³,
+  where plain SST stays at 1.6·10⁻³.
+- The pressure rise after reattachment is the measured one.
+
+What does not:
+- The friction inside the bubble overshoots (−1.7·10⁻³ against
+  −1.0·10⁻³).
+- The β is extreme: below 0.1 in a thin layer on the wall around x = 5 H,
+  up to 4.5 in the shear layer. Too little turbulence at the wall and more
+  in the shear layer is how the data are met. It is not a physical model.
+
+This is what the method gives without constraints. The conditioning of
+L37 (β kept at 1 in attached and near-wall layers, bounds on β), more
+members and a held-out case (D165) come next. The β of one case does not
+carry over to another flow: that needs the expressions of the flow
+features that L37 fits to such fields.
+
+- The β runs on to 800 iterations for the final numbers. Its reattachment
+  then moves by less than 0.01 H from the value after 200, so the short
+  member runs were converged enough.
+- The observations come from the cell fields of the session:
+  - the wall shear from the first cell, ν u_P / y_P (y⁺ about 1);
+  - the wall pressure from the first cell;
+  - each profile from the cell column nearest its station.
+- The seed (Philox generator, D47) and the whole history are written to
+  `inversion.json`, so a run repeats exactly. A twin test recovers a known
+  β of a turbulent cavity from its own data (`python/tests/test_inversion.py`).
+
+| | |
+|---|---|
+| Code | `python/foehncraft/inversion.py` (`eki`, `RandomField`), on the session tools `flow.session.*` and the correction field `beta` (D104) |
+| Case file | `flow/backstep_validation.toml` with k-ω SST (the switches of `examples/studies/backstep_validation.py`), data `examples/studies/backstep/data` |
+| Script | `examples/python/inversion_backstep_sst.py` (`--redraw` draws the figure of a finished run again) |
+| Recipe | [199b](../recipes/turbulence.md#field-inversion) |
+
+```
+pip install ./python
+python examples/python/inversion_backstep_sst.py --out output/inversion_backstep \
+    --image docs/figures/gallery/inversion_backstep_sst.png
+```
+
+[↑ back to top](#turbulence-models)
+
+---
+
 <a id="ubend"></a>
 ## 204. U-bend of Rc/H = 1: separation behind a 180° turn, three meshes with GCI, sharp edges
 

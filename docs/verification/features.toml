@@ -767,6 +767,26 @@ gaps = [
 ]
 
 [[feature]]
+id = "turbulence.field-inversion"
+area = "Turbulence models"
+title = "Field inversion of correction fields by ensemble Kalman inversion"
+switch = "foehncraft.inversion.eki, RandomField"
+decisions = ["D167"]
+evidence = [
+  { kind = "exact", test = "python/tests/test_inversion.py::test_one_step_on_a_linear_problem_is_the_kalman_posterior", what = "one step of a large ensemble on a linear Gaussian problem gives the Kalman posterior mean to 0.02" },
+  { kind = "consistency", test = "python/tests/test_inversion.py::test_the_misfit_falls_and_the_seed_repeats", what = "a nonlinear problem: misfit below a tenth, the same seed gives the same bits" },
+  { kind = "consistency", test = "python/tests/test_inversion.py::test_a_twin_inversion_recovers_its_beta", what = "β of a turbulent cavity recovered from its own synthetic data through sessions" },
+  { kind = "reference-data", case = "backstep_validation", what = "SST on the backward-facing step against Driver & Seegmiller: misfit 2.40 to 1.48 (profiles 2.65 to 1.15), x_r 6.76 H to 5.88 H (experiment 6.26 H)", doc = "docs/gallery/turbulence.md#field-inversion" },
+]
+gaps = [
+  "the β found on the step is unconstrained (0.08 to 4.5) and overshoots the friction in the bubble and the reattachment (5.88 H against 6.26 H); the conditioning of L37 (β = 1 in attached and near-wall layers, bounds) is not built",
+  "no held-out case and no acceptance by D165; the β is case-specific",
+  "the study type in foehncraft.study with parallel members and the inversion of expression constants (D166) are not built; members run one after the other in one session",
+  "a found β cannot yet be written as a [corrections] file for foehn flow",
+  "observations from cell fields (first-cell wall shear) only, not from the wall output of a run",
+]
+
+[[feature]]
 id = "turbulence.smooth-limits"
 area = "Turbulence models"
 title = "Smooth limits of the models"

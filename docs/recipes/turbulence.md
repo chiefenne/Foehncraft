@@ -938,6 +938,49 @@ target/release/foehn flow examples/cases/flow/diffuser_sst_corrected.toml --out 
 
 [↑ back to top](#turbulence-models)
 
+<a id="field-inversion"></a>
+## 199b. Find a correction field from measurements (ensemble Kalman inversion)
+
+```python
+import numpy as np
+import foehncraft as fc
+from foehncraft.inversion import RandomField, eki
+
+with fc.Session("my_sst_case.toml") as s:          # a case a session holds (recipe 33a)
+    s.advance(800)
+    s.snapshot("base")                             # every member starts here
+    xy = s.get("x", "y")
+    field = RandomField(xy["x"], xy["y"], inside=lambda x, y: (x > 0) & (y < 2.5),
+                        length=(2.0, 0.5), sigma=0.5, modes=20, taper=0.5)
+
+    def forward(theta):                            # θ -> the observed values
+        s.restore("base")
+        s.set(beta=np.exp(field.values(theta)))
+        s.advance(200)
+        return observe(s.get("velocity_x", "pressure"))   # your mapping to the data
+
+    res = eki(forward, y_measured, noise_std, n_params=field.modes,
+              ensemble=20, iterations=6, seed=7)
+    beta = np.exp(field.values(res.mean))
+```
+
+- Choose the region of the field where the model is known to be wrong,
+  and correlation lengths about the size of the flow features (here the
+  shear layer). `modes` sets the number of unknowns (20 to 50 is
+  typical), not the mesh.
+- `noise_std` weighs each observation: give the uncertainty of the
+  measurement where it is known. A group with many points (profiles)
+  dominates the fit unless its noise is raised.
+- Check the misfit history (`res.history`) and the β range. A β far from
+  1 in a thin layer is a sign that the data are met in an unphysical way.
+- The whole step example is `examples/python/inversion_backstep_sst.py`
+  ([gallery 199b](../gallery/turbulence.md#field-inversion)), about 40
+  minutes with 20 members and 6 iterations.
+- Use the β in a run through a session (`s.set(beta=...)`). Writing it as
+  a `[corrections] file` for `foehn flow` is not built yet.
+
+[↑ back to top](#turbulence-models)
+
 <a id="ubend"></a>
 ## 204. Run a U-bend, its grid study and the sharp-edged variant
 
