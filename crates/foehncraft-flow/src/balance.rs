@@ -1038,8 +1038,17 @@ pub fn thermal_account(
             .push(Term::volume("outside heat", TermKind::Source, r));
     }
     if let Some(r) = e.radiation {
+        // what leaves by boundary as boundary rows (RA1), the rest (the
+        // statistics of the running mean and the linearised change of the
+        // emission since the last call) as a volume row
+        let mut rest = r;
+        for o in &e.radiation_out {
+            a.terms
+                .push(Term::boundary("thermal radiation", &o.boundary, -o.power));
+            rest += o.power;
+        }
         a.terms
-            .push(Term::volume("thermal radiation", TermKind::Source, r));
+            .push(Term::volume("thermal radiation", TermKind::Source, rest));
     }
     if let Some(i) = e.inertia_scaling {
         a.terms

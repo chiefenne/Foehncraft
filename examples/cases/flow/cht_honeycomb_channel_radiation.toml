@@ -1,0 +1,148 @@
+# One quarter channel of a ceramic honeycomb thermal store, charged by hot
+# air, with thermal radiation between the channel walls (step 29, R1b and
+# RA1). A made-up, generic geometry and made-up materials close to the bricks
+# of regenerative stores: square channels of 6.9 mm at a pitch of 13.8 mm
+# (open fraction 0.25), 150 mm long.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cht_honeycomb_channel_radiation.toml
+#
+# The quarter of one channel and its walls by symmetry (all four sides are
+# symmetry planes: the centre planes of the channel at y = 0 and z = 0, the
+# centre planes of the walls at y = z = 6.9 mm):
+#
+#   0 < y, z < 3.45 mm   air, laminar, 2 m/s at 1073 K (Re about 80)
+#   the rest             ceramic, 300 K at the start, emissivity 0.9
+#
+# The air radiates as a transparent gas: the channel walls exchange
+# radiation along the channel, the inlet sees the hot plenum in front of
+# the brick (black at 1073 K, `surroundings.xmin`), the outlet the store
+# below it (black at 300 K). The bundles reflect at the symmetry planes, so
+# they see the full channel and its neighbours.
+#
+# Cost control of RA1: every call takes the bundles that bring the running
+# mean to a standard error of 1 %, and a call comes only when the emission
+# of the walls has moved by more than that error since the last call (after
+# 2 energy solves at least, 200 at most). The flow is held once it has
+# settled (frozen-flow march, D118) and the temperatures march with steps of
+# 5 s. Without radiation: `--set radiation.regions=[]` is refused; remove the
+# [radiation] table instead (the gallery script does).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [0.15, 0.0069, 0.0069]
+cells = [60, 12, 12]
+split = [
+  { boundary = "xmin", axis = "y", at = 0.00345, name = "front_a" },
+  { boundary = "xmin", axis = "z", at = 0.00345, name = "front_b" },
+  { boundary = "xmax", axis = "y", at = 0.00345, name = "back_a" },
+  { boundary = "xmax", axis = "z", at = 0.00345, name = "back_b" },
+]
+zones = [
+  { name = "wall_a", lower = [0.0, 0.00345, 0.0], upper = [0.15, 0.0069, 0.0069] },
+  { name = "wall_b", lower = [0.0, 0.0, 0.00345], upper = [0.15, 0.00345, 0.0069] },
+]
+
+# constant made-up properties (air near 800 K, a cordierite-like ceramic)
+[materials.hot-air]
+kind = "gas"
+description = "air-like gas with constant properties near 800 K (not a database material)"
+density = 0.44
+viscosity = 3.7e-5
+specific_heat = 1100.0
+conductivity = 0.057
+
+[materials.ceramic]
+kind = "solid"
+description = "a made-up cordierite-like ceramic with constant properties"
+density = 2000.0
+specific_heat = 1000.0
+conductivity = 2.5
+emissivity = 0.9
+
+[fluid]
+material = "hot-air"
+temperature = 1073.0
+
+[regions.walls]
+kind = "solid"
+zones = ["wall_a", "wall_b"]
+material = "ceramic"
+
+[energy]
+initial = 300.0
+temperature_dependent = false
+
+[energy.frozen_flow]
+time_step = 5.0
+
+[radiation]
+regions = ["fluid"]
+bundles = 50000
+error = 0.01
+min_bundles = 10000
+max_bundles = 1000000
+interval = 2
+max_interval = 200
+average = 4
+surroundings = { xmin = 1073.0, xmax = 300.0 }
+
+[initial]
+velocity = [2.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [2.0, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 1073.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.front_a]
+type = "wall"
+[boundary.front_b]
+type = "wall"
+[boundary.back_a]
+type = "wall"
+[boundary.back_b]
+type = "wall"
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 0.01
+end_time = 1200.0
+
+[solver]
+outer_iterations = 3
+
+[solver.momentum]
+relaxation = 0.9
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-10
+max_iter = 300
+
+[output]
+wall_csv = false
+fields_times = [300.0, 600.0, 900.0]
+monitor_interval = 10.0
+probes = [
+  { name = "outlet_air", point = [0.1475, 0.0005, 0.0005] },
+  { name = "middle_wall", point = [0.075, 0.0052, 0.0017] },
+  { name = "outlet_wall", point = [0.1475, 0.0052, 0.0017] },
+]
+lines = [
+  { name = "air", from = [0.00125, 0.0005, 0.0005], to = [0.14875, 0.0005, 0.0005], points = 60 },
+  { name = "wall", from = [0.00125, 0.0052, 0.0017], to = [0.14875, 0.0052, 0.0017], points = 60 },
+]

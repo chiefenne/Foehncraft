@@ -401,3 +401,143 @@ wall_csv = false
     );
     assert!(rad.gas.abs() < 0.01 * hi.net, "gas {}", rad.gas);
 }
+
+/// The grey slab of `participating_gas_slab_reaches_radiative_equilibrium`
+/// with the conductivity `k` of the gas and extra `[radiation]` keys.
+fn slab_case(k: f64, radiation: &str) -> String {
+    format!(
+        r#"
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.02, 0.12, 0.01]
+cells = [2, 24, 1]
+zones = [
+  {{ name = "lower", lower = [0.0, 0.0, 0.0], upper = [0.02, 0.01, 0.01] }},
+  {{ name = "upper", lower = [0.0, 0.11, 0.0], upper = [0.02, 0.12, 0.01] }},
+]
+[fluid]
+material = "grey-gas"
+[materials.grey-gas]
+kind = "gas"
+description = "a grey test gas"
+density = 0.3
+viscosity = 4.0e-5
+specific_heat = 1100.0
+conductivity = {k}
+absorption_coefficient = 10.0
+[materials.black-wall]
+kind = "solid"
+density = 7900.0
+specific_heat = 500.0
+conductivity = 50.0
+emissivity = 1.0
+[regions.lower]
+kind = "solid"
+zones = ["lower"]
+material = "black-wall"
+[regions.upper]
+kind = "solid"
+zones = ["upper"]
+material = "black-wall"
+[energy]
+initial = 750.0
+temperature_dependent = false
+[radiation]
+regions = ["fluid"]
+{radiation}
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 1000.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 500.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[solver]
+tolerance = 1e-8
+max_iterations = 2000
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-12
+max_iter = 200
+[output]
+vtkhdf = false
+wall_csv = false
+"#
+    )
+}
+
+/// The grey slab (κ L = 1) with conduction and radiation (RA1, the problem
+/// of Viskanta and Grosh 1962): a gas of conduction–radiation number N =
+/// kκ/(4σT₁³) = 0.1 between black walls. The heat flux across it, and its
+/// radiative part at the hot wall, match the exact solution of the
+/// one-dimensional problem with the wall surface temperatures of the run
+/// (`foehncraft_radiation::exact::slab_conduction_radiation`, 400 layers).
+/// The run uses the cost control of RA1: the bundles of each call from a
+/// target error of the running mean, the calls from the change of the
+/// emission; the ledger books the power the radiation takes into the
+/// fixed-temperature walls behind the solids (none: they are behind
+/// solids) and closes.
+#[test]
+fn slab_with_conduction_and_radiation_matches_the_exact_solution() {
+    let sigma = 5.670_374_419e-8;
+    // N = 0.1 at T₁ = 1000 K: k = 0.4 σ T₁³ / κ
+    let k = 0.4 * sigma * 1e9 / 10.0;
+    let case = slab_case(
+        k,
+        "bundles = 20000\nerror = 0.005\nmin_bundles = 5000\nmax_bundles = 400000\n\
+         interval = 5\nmax_interval = 100\naverage = 10",
+    );
+    let r = run_case(&case, "conduction_radiation_slab");
+    let rad = r.solves[0].radiation.as_ref().expect("a radiation summary");
+    eprintln!("{rad:?}");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    assert!(rad.ledger_closed);
+    let w = |n: &str| rad.walls.iter().find(|w| w.name == n).unwrap();
+    let (lo, hi) = (w("interface-lower"), w("interface-upper"));
+    let (t1, t2) = (lo.temperature, hi.temperature);
+    let n_cr = k * 10.0 / (4.0 * sigma * t1.powi(3));
+    let ex = foehncraft_radiation::exact::slab_conduction_radiation(1.0, n_cr, t2 / t1, 400);
+    let s1 = sigma * t1.powi(4);
+    let t = temperature(&r);
+    let top = t.boundaries.iter().find(|b| b.boundary == "ymax").unwrap();
+    // the heat flux leaves through the cold boundary (flux into the domain)
+    let q = -top.flux;
+    let q_rad = -lo.net / lo.area;
+    eprintln!(
+        "conduction-radiation slab: walls {t1:.2} K, {t2:.2} K, N {n_cr:.4}, q {q:.1} \
+         (exact {:.1}) W/m², radiative at the hot wall {q_rad:.1} (exact {:.1}); calls {}, \
+         bundles {} total {}, last interval {}, mean error {:.2e}, iterations {}",
+        ex.flux * s1,
+        ex.radiative_hot * s1,
+        rad.calls,
+        rad.bundles,
+        rad.bundles_total,
+        rad.interval,
+        rad.mean_error,
+        r.solves[0].iterations
+    );
+    assert!((q - ex.flux * s1).abs() < 0.01 * ex.flux * s1, "q {q}");
+    assert!(
+        (q_rad - ex.radiative_hot * s1).abs() < 0.02 * ex.radiative_hot * s1,
+        "radiative {q_rad}"
+    );
+    // the controller: the mean reached its target, the bundles stayed in
+    // their bounds and the calls spread out once the temperatures settled
+    assert!(rad.mean_error < 0.0075, "mean error {}", rad.mean_error);
+    assert!((5000..=400_000).contains(&rad.bundles), "{}", rad.bundles);
+    assert!(rad.interval > 5, "last interval {}", rad.interval);
+    let e = t.energy.as_ref().unwrap();
+    assert!(e.relative < 1e-3, "{e:?}");
+}

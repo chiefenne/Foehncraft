@@ -833,6 +833,10 @@ struct EnergyField {
     /// S = Q − G (T − T*), with Q the averaged net radiative power at the
     /// temperature T* of the last radiation call; and Q per row.
     radiation_heat: Option<RadiationRows>,
+    /// What thermal radiation takes out of the domain by boundary (W, RA1):
+    /// through openings and into walls at a fixed temperature, at the last
+    /// radiation call.
+    radiation_out: Vec<(String, f64)>,
     /// The heat release of a steady turbulent flame (SF3) linear in the
     /// species: q = A + Σ B_j Y_j per cell (W/m³), with Y_j the current
     /// mass fractions of the species fields `phi` (replaces
@@ -2717,6 +2721,23 @@ impl Scalars {
         Ok(())
     }
 
+    /// Sets what thermal radiation takes out of the domain by boundary (W,
+    /// RA1), for the boundary rows of the ledger.
+    pub(crate) fn set_energy_radiation_out(&mut self, out: Vec<(String, f64)>) {
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.radiation_out = out;
+        }
+    }
+
+    /// What thermal radiation takes out of the domain by boundary (W, RA1).
+    pub(crate) fn energy_radiation_out(&self) -> Vec<(String, f64)> {
+        self.fields
+            .iter()
+            .find_map(|f| f.energy.as_deref())
+            .map(|e| e.radiation_out.clone())
+            .unwrap_or_default()
+    }
+
     /// The heat thermal radiation puts into the cells at the temperature
     /// `t` (W), Σ (Q + G T* − G T), if set (R1b): what leaves through open
     /// boundaries and fixed-temperature walls, with the opposite sign, and
@@ -3738,6 +3759,7 @@ impl Scalars {
             phase_heat: None,
             reaction_heat: None,
             radiation_heat: None,
+            radiation_out: Vec::new(),
             reaction_linear: None,
             var_rho: None,
             porous,
@@ -4919,6 +4941,16 @@ pub struct ScalarBoundarySummary {
     pub enthalpy_flow: Option<f64>,
 }
 
+/// The power thermal radiation takes out of the domain through one
+/// boundary (RA1).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct RadiationOut {
+    /// The boundary: an opening or a wall at a fixed temperature.
+    pub boundary: String,
+    /// The power that leaves (W).
+    pub power: f64,
+}
+
 /// The heat balance of the energy equation over the domain (stage 7a1).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct EnergyBalance {
@@ -4966,6 +4998,10 @@ pub struct EnergyBalance {
     /// leaves through open boundaries and fixed-temperature walls.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radiation: Option<f64>,
+    /// Of `radiation`, what leaves by boundary (W, RA1): through openings
+    /// and into walls at a fixed temperature (positive out of the domain).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub radiation_out: Vec<RadiationOut>,
     /// conduction + convection + source − storage (W): zero in a
     /// converged steady run and in every converged time step.
     pub imbalance: f64,
@@ -5302,6 +5338,11 @@ pub(crate) fn summaries_on(
             // walls otherwise
             if let Some(x) = sc.energy_radiation_total(&phi) {
                 bal.radiation = Some(x);
+                bal.radiation_out = sc
+                    .energy_radiation_out()
+                    .into_iter()
+                    .map(|(boundary, power)| RadiationOut { boundary, power })
+                    .collect();
                 largest = largest.max(x.abs());
                 out -= x;
             }
