@@ -533,6 +533,10 @@ A code keeps its meaning; a retired code stays in the table.
 | `TOOL005` | warning | A replayed call (`foehn run --script`) that ended with another status or exit code than in its record; the replay stops there unless `--keep-going`. |
 | `TOOL006` | error | A series of `result.page` that the run directory does not have, or a cursor that does not belong to it; the call without `series` lists the series. |
 | `TOOL007` | error | A request to the live control port of a run (`run.status`, `run.stop`, `run.set`) that cannot be made or is refused: no run listens in the directory, the token is wrong, or the setting cannot be changed during a run (L19). |
+| `SES001` | error | A case that a flow session (`flow.session.open`, D105) does not hold yet: a level or time-step sweep, MPI ranks, solid regions, a spray, chemistry, radiation, two-phase models, a moving or sliding mesh, a schedule, an analytic solution, a restart file or an adaptive time step; `flow.run` runs it. |
+| `SES002` | error | A flow session id that is not open in this process (closed, never opened, or opened on another thread); `flow.session.list` lists the open ones. |
+| `SES003` | error | A field of a flow session that does not exist, cannot be set (cell geometry, ν_t), has the wrong number of values (one per cell) or a value that is not finite or out of range. |
+| `SES004` | error | A snapshot of a flow session that does not exist; `flow.session.info` lists the snapshots. |
 | `MCP001` | error | `foehn mcp` started without `--read-root` and `--write-root`, or with an action table (`--policy`) inside a write root, where a tool could rewrite it. |
 | `MCP002` | error | A run started through MCP without `[run.limits] max_wall_time` and `max_output`; the fix sets them with `set`. |
 | `MCP003` | error | A call that the action table of the project (`foehn-mcp.toml`) refuses: start a run, exceed the estimate caps, write outside the write roots, overwrite results, publish. |
