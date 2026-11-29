@@ -5,6 +5,9 @@ instead of editing `CHANGELOG.md`, so that parallel pull requests never
 conflict on the changelog.
 
 - Name: `<PR number>-<short-name>.md`, for example `56-ci-tiers.md`.
+- On the integration branch, before the pull request number is known, a
+  letter after a nearby number marks the fragment (`387a-radiation-fsck-slw-flow.md`);
+  the batch pull request may keep or renumber it. It sorts after the number.
 - Content: the bullets for the "Unreleased" section, written as they will
   stand in `CHANGELOG.md` (bold lead, plain sentences). No heading.
 - The release pull request runs `python -m tools.release.changelog`, which

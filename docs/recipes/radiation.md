@@ -10,6 +10,9 @@ Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bu
 | 384 | [Keep the cost of coupled radiation down: bundles from a target error, calls when the temperatures move](#radiation-cost) |
 | 383 | [Compute a line-by-line reference: gas spectra, an exact slab, spectral Monte Carlo in a box](#line-by-line) |
 | 385 | [Make k-distribution tables, check FSCK in a slab and fit WSGG coefficients from line-by-line spectra](#fsck-wsgg) |
+| 386 | [Make SLW tables (ALBDF) and check the SLW model in a slab from line-by-line spectra](#slw-albdf) |
+| 387 | [Make FSCK and SLW look-up tables from line-by-line spectra](#kdist-tables) |
+| 387a | [Let a gas radiate by an FSCK or SLW look-up table in a conjugate case](#kdist-flow) |
 
 ---
 
@@ -556,3 +559,54 @@ down to the coldest wall.
 
 **Cases**: `examples/cases/radiation/lbl_synthetic_tables.toml`
 (gallery 387).
+
+<a id="kdist-flow"></a>
+## 387a. Let a gas radiate by an FSCK or SLW look-up table in a conjugate case
+
+**When.** The radiating gas of a conjugate case (recipe 380) should
+radiate with its spectrum, not as one grey gas, and you have an FSCK or
+SLW table of `radiation.lbl` (recipe 387) over the temperatures and mole
+fractions of the case.
+
+**1. The table.** Make it with `[[lbl.table]]` as in recipe 387, with
+the temperature axis from below the coldest wall to above the hottest gas,
+and the mole fractions around those of the case. The reference state is
+the hot gas. 16 FSCK points or 10 SLW gases are enough for a flow; each
+g point is one grey Monte Carlo call per radiation call, with its share of
+the bundles. Put the JSON file next to the case or name its path.
+
+**2. The case file** (on top of `[radiation]` of recipe 380 or 384):
+
+```toml
+[radiation.gas]
+model = "fsck"                 # or "slw", the model of the table
+table = "flue_gas_fsck.json"   # relative to the case file
+x_h2o = 0.10                   # the mole fractions of the gas; one species
+x_co2 = 0.06                   #   the table has no axis for must be 0
+# pressure = 101325.0          # must be the table's, within 1 %
+```
+
+The gas materials of the radiating regions keep `absorption_coefficient`
+at 0 (or leave it out); the walls keep their `emissivity`.
+`foehn flow --check` reads the table and refuses (RAD001) a missing or
+broken file, a table of the other model, another pressure, an unknown
+species or an absorption coefficient beside the table.
+
+**3. Run and read the record.** `result.json` `radiation.spectral` gives
+the model, the table file, the provenance of its spectra, the number of
+grey gases and the look-ups clamped to the table so far. Clamped look-ups
+mean a cell or wall lies outside the axes: widen the table, or a cold
+wall reads the coldest temperature of the table.
+
+**4. Compare.** The same case with a grey gas
+(`--set radiation.gas.model=grey --set
+materials.<gas>.absorption_coefficient=<κ>`) shows what the spectrum
+changes; a grey gas of the Planck mean overestimates the emission of a gas
+with strong lines. Running FSCK and SLW on the same table pair is a cheap
+check of the model error: they should agree within a few per cent.
+
+**Cases**: `examples/cases/flow/cht_flue_gas_duct_fsck.toml` with
+`flue_gas_fsck.json` and `flue_gas_slw.json`, made by
+`examples/cases/radiation/lbl_flue_gas_tables.toml` (gallery 387a).
+
+[↑ back to top](#thermal-radiation)

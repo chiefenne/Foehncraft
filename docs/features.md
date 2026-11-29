@@ -278,6 +278,17 @@ validated range, one mesh only, …) in its report and its JSON result.
   temperature, and counts clamped states; in the slab the tables add
   0.2 % to the error of the direct models
   ([gallery 387](gallery/radiation.md#kdist-tables)).
+- **FSCK and SLW tables in coupled radiation (RA4, part 2).**
+  `[radiation.gas] model = "fsck"` or `"slw"` with `table` lets the gas of
+  a conjugate case radiate by a look-up table of `radiation.lbl`: one grey
+  Monte Carlo call per g point, κⱼ of every cell looked up at its
+  temperature and mole fractions, cells and walls emitting the shares
+  w·a·f of σT⁴, the rest of a wall's emission in a transparent window gas.
+  The table's model, file, provenance and clamped look-ups go into the run
+  record; tables of one grey gas give the grey result to 1 %, and in a
+  flue-gas duct of synthetic gas FSCK and SLW agree within 0.2 % on the
+  heat into the walls, where a grey gas of the Planck mean gives 7.5 % more
+  ([gallery 387a](gallery/radiation.md#kdist-flow)).
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element
   solver for reed valves and other parts the flow moves (L53):
   Euler–Bernoulli and Timoshenko beams, MITC4 and MITC3+ shells (plates

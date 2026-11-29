@@ -1351,6 +1351,11 @@ impl FlowCase {
         }
         crate::datum::resolve_paths(&mut c.datums, dir);
         crate::immersed::resolve_paths(&mut c.immersed, dir);
+        if let Some(g) = c.radiation.as_mut().and_then(|r| r.gas.as_mut())
+            && !g.table.is_empty()
+        {
+            g.table = dir.join(&g.table).to_string_lossy().into_owned();
+        }
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)
