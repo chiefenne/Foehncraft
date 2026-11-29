@@ -943,6 +943,21 @@
    "range": {}
   },
   {
+   "id": "radiation.lbl",
+   "title": "Line-by-line reference of gas radiation: Voigt spectra from HITRAN/HITEMP or synthetic lines, the exact slab, spectral Monte Carlo in slabs and boxes (RA3, part 1)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no real line list in the tests or the gallery: HITEMP and HITRAN stay out of the repository, the checks use synthetic lines (RA3 part 2 runs HITEMP 2010)",
+    "no comparison yet with published line-by-line slab results (Bordbar et al. 2014; D201 entries come with RA3 part 2 and RA4)",
+    "no k-distributions, WSGG or FSCK tables yet (RA3 part 2)",
+    "uniform boxes of cells only; no scattering, no soot or particles"
+   ],
+   "range": {}
+  },
+  {
    "id": "cht.turbulent",
    "title": "Conjugate heat transfer with a turbulence model",
    "grade": "partial",

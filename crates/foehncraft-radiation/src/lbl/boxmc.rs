@@ -94,7 +94,7 @@ impl BoxDomain {
 
     fn check(&self, spectra: &[Vec<f64>], grid: &Grid) -> Result<()> {
         let n = self.n();
-        if n == 0 || self.size.iter().any(|&s| !(s > 0.0)) {
+        if n == 0 || self.size.iter().any(|&s| s.is_nan() || s <= 0.0) {
             bail!("box: positive size and at least one cell per direction");
         }
         if self.temperature.len() != n || self.spectrum.len() != n {
@@ -198,7 +198,7 @@ pub fn monte_carlo(
     }
     wall_first[6] = power.len();
     let total: f64 = power.iter().sum();
-    if !(total > 0.0) {
+    if total.is_nan() || total <= 0.0 {
         bail!("box: nothing emits");
     }
     let mut ecum = Vec::with_capacity(power.len());

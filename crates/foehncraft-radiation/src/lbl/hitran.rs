@@ -396,7 +396,7 @@ mod tests {
         let l = Line {
             molecule: 2,
             isotopologue: 11,
-            nu: 2349.143_250,
+            nu: 2_349.143_25,
             s: 3.523e-18,
             gamma_air: 0.0757,
             gamma_self: 0.098,

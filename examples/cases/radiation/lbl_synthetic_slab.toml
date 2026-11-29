@@ -108,7 +108,7 @@ mole_fractions = { H2O = 0.0508, CO2 = 0.0305 }
 [lbl.slab]
 walls = [{ temperature = 300.0 }, { temperature = 300.0 }]
 solver = "both"
-monte_carlo = { bundles = 4000000, batches = 40, seed = 1 }
+monte_carlo = { bundles = 10000000, batches = 40, seed = 1 }
 layers = [
   { thickness = 0.05, state = "layer00" },
   { thickness = 0.05, state = "layer01" },

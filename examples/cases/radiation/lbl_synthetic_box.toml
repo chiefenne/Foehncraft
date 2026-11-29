@@ -49,4 +49,4 @@ walls = [
   { temperature = 400.0 }, { temperature = 400.0 },
   { temperature = 400.0 }, { temperature = 400.0 },
 ]
-monte_carlo = { bundles = 8000000, batches = 32, seed = 1 }
+monte_carlo = { bundles = 40000000, batches = 32, seed = 1 }

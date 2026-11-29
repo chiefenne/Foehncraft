@@ -101,7 +101,7 @@ def slab(out, png):
     ax.set_title(f"Exact and Monte Carlo: largest difference {dev:.1f} σ", fontsize=9.5)
     h1, l1 = ax.get_legend_handles_labels()
     h2, l2 = ax2.get_legend_handles_labels()
-    ax.legend(h1 + h2, l1 + l2, loc="lower right", fontsize=7.5, frameon=False)
+    ax.legend(h1 + h2, l1 + l2, loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=2, fontsize=7.5, frameon=False)
     fig.tight_layout()
     fig.savefig(png, dpi=110)
     print(png, s["exact_wall_net"], s["monte_carlo_wall_net"], dev)

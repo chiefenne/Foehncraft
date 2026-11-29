@@ -49,9 +49,9 @@ fn elsasser_band_closed_sum() {
     // lines beyond the cut are missing: about 2·(S N/d)·γ/(π W)
     let missing = 2.0 * sn / d * gamma / (std::f64::consts::PI * wing);
     let mut worst: f64 = 0.0;
-    for i in 0..g.n {
+    for (i, ki) in k.iter().enumerate() {
         let e = synthetic::elsasser_kappa(g.eta(i), 2000.0, sn, d, gamma);
-        worst = worst.max(((k[i] + missing) - e).abs() / e);
+        worst = worst.max(((ki + missing) - e).abs() / e);
     }
     assert!(worst < 2e-3, "largest relative error {worst}");
 }
@@ -290,9 +290,9 @@ fn box_with_mirror_sides_is_the_slab() {
     // the slab along z, 2 × 2 cells across with mirror sides
     let mut temperature = Vec::new();
     let mut spectrum = Vec::new();
-    for k in 0..3 {
+    for (k, &t) in temps.iter().enumerate() {
         for _ in 0..4 {
-            temperature.push(temps[k]);
+            temperature.push(t);
             spectrum.push(k);
         }
     }
@@ -347,4 +347,95 @@ fn synthetic_gas_is_optically_like_a_furnace_gas() {
     let sp = synthetic_spectra(&[1000.0], &g);
     let kp = spectrum::planck_mean(&sp[0], &g, 1000.0);
     assert!((0.1..10.0).contains(&kp), "{kp}");
+}
+
+#[test]
+fn broken_line_lists_and_partition_tables_end_in_errors() {
+    use foehncraft_radiation::lbl::hitran::{Filter, read_par};
+    let dir = std::env::temp_dir().join(format!("foehn-lbl-broken-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let good = format!(
+        "{:<160}",
+        " 21 2349.143250 3.523E-18 0.000E+00.07570.098 1234.56780.75-.002345"
+    );
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        ("truncated", good.as_bytes()[..40].to_vec()),
+        (
+            "letters",
+            good.replacen("2349.143250", "2349.14x250", 1).into_bytes(),
+        ),
+        ("molecule", good.replacen(" 21", " x1", 1).into_bytes()),
+        ("isotopologue", good.replacen(" 21", " 2#", 1).into_bytes()),
+        (
+            "negative width",
+            good.replacen(".0757", "-.075", 1).into_bytes(),
+        ),
+        ("not ascii", good.replacen("0.098", "0.0é", 1).into_bytes()),
+        ("binary", vec![0u8, 159, 146, 150, 255, 10, 1, 2]),
+        (
+            "nan",
+            good.replacen(" 3.523E-18", "       NaN", 1).into_bytes(),
+        ),
+    ];
+    for (name, bytes) in cases {
+        let p = dir.join(format!("{}.par", name.replace(' ', "_")));
+        std::fs::write(&p, bytes).unwrap();
+        let mut v = Vec::new();
+        let r = read_par(
+            &p,
+            Filter {
+                nu: [0.0, 1e9],
+                min_s296: 0.0,
+            },
+            &mut v,
+        );
+        assert!(r.is_err(), "{name}: no error");
+    }
+    // an empty file and a missing file
+    let p = dir.join("empty.par");
+    std::fs::write(&p, b"").unwrap();
+    let mut v = Vec::new();
+    assert_eq!(
+        read_par(
+            &p,
+            Filter {
+                nu: [0.0, 1e9],
+                min_s296: 0.0
+            },
+            &mut v
+        )
+        .unwrap()
+        .kept,
+        0
+    );
+    assert!(
+        read_par(
+            &dir.join("missing.par"),
+            Filter {
+                nu: [0.0, 1e9],
+                min_s296: 0.0
+            },
+            &mut v
+        )
+        .is_err()
+    );
+    // partition tables
+    for (name, text) in [
+        ("one", "296 100\n"),
+        ("columns", "100\n296 1\n"),
+        ("order", "300 2\n200 1\n"),
+        ("zero", "100 0\n400 3\n"),
+        ("span", "500 1\n600 2\n"),
+        ("words", "a b\n"),
+    ] {
+        let p = dir.join(format!("q_{name}.txt"));
+        std::fs::write(&p, text).unwrap();
+        assert!(Partition::read(&p).is_err(), "{name}: no error");
+    }
+    let p = dir.join("q_ok.txt");
+    std::fs::write(&p, "# T Q\n100 10\n296 30\n1000 100\n").unwrap();
+    let q = Partition::read(&p).unwrap();
+    assert!((q.ratio(1000.0).unwrap() - 100.0 / 30.0).abs() < 1e-12);
+    assert!(q.ratio(2000.0).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
 }

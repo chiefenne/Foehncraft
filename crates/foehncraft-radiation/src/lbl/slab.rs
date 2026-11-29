@@ -58,7 +58,7 @@ impl Slab {
         if n == 0 || self.temperature.len() != n || self.spectrum.len() != n {
             bail!("slab: thickness, temperature and spectrum need one entry per layer");
         }
-        if self.thickness.iter().any(|&d| !(d > 0.0)) {
+        if self.thickness.iter().any(|&d| d.is_nan() || d <= 0.0) {
             bail!("slab: every layer thickness must be positive");
         }
         if self.spectrum.iter().any(|&s| s >= spectra.len()) {
@@ -138,7 +138,7 @@ pub fn exact(slab: &Slab, spectra: &[Vec<f64>], grid: &Grid) -> Result<SlabResul
                 let m = |a: usize, b: usize| e3[a * (n + 1) + b];
                 let (e0, e1) = (planck(eta, ew[0]), planck(eta, ew[1]));
                 let mut q_in = [0.0; 2];
-                for b in 0..=n {
+                for (b, qb) in q.iter_mut().enumerate() {
                     let mut up = 2.0 * e0 * m(0, b);
                     for k in 1..=b {
                         up += 2.0 * eb[k - 1] * (m(b, k) - m(b, k - 1));
@@ -147,7 +147,7 @@ pub fn exact(slab: &Slab, spectra: &[Vec<f64>], grid: &Grid) -> Result<SlabResul
                     for k in b + 1..=n {
                         down += 2.0 * eb[k - 1] * (m(k - 1, b) - m(k, b));
                     }
-                    q[b] = up - down;
+                    *qb = up - down;
                     if b == 0 {
                         q_in[0] = down;
                     }
@@ -290,7 +290,7 @@ pub fn monte_carlo(
         power.push(w.emissivity * p);
     }
     let total: f64 = power.iter().sum();
-    if !(total > 0.0) {
+    if total.is_nan() || total <= 0.0 {
         bail!("slab: nothing emits");
     }
     let mut ecum = Vec::with_capacity(power.len());
