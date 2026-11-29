@@ -155,7 +155,7 @@ def test_every_tool_through_call(tmp_path):
         assert r["limitations"] == (r["result"] or {}).get("limitations", []), tool
         results[tool] = r["result"]
         if tool == "flow.session.open":
-            for k, v in inputs.items():
+            for v in inputs.values():
                 if "session" in v:
                     v["session"] = r["result"]["session"]
     assert results["expression.eval"]["values"] == [2.5]

@@ -99,7 +99,7 @@ def main() -> None:
         import matplotlib.pyplot as plt
 
         n = int(round(math.sqrt(len(x))))
-        order = np.lexsort((x, y))
+        order = np.lexsort((np.round(x, 9), np.round(y, 9)))
 
         def grid(v):
             return v[order].reshape(n, n)

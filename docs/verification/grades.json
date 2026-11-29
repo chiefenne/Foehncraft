@@ -1240,6 +1240,21 @@
    "range": {}
   },
   {
+   "id": "run.stepping-api",
+   "title": "Stepping API: a flow solver held in memory, fields in and out, snapshots",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "cases with level or time-step sweeps, MPI ranks, solid regions, sprays, chemistry, radiation, two-phase models, sliding or moving meshes, schedules, analytic solutions, restart files or an adaptive time step are refused (SES001)",
+    "fields cross the tool boundary as JSON numbers; a zero-copy NumPy path of the native module is not built",
+    "the ζ and f fields of the k-ε-ζ-f and elliptic-blending models are not exposed",
+    "no bitwise contract test on the GPU backend or with a turbulence model yet"
+   ],
+   "range": {}
+  },
+  {
    "id": "run.ledger",
    "title": "Conservation ledger as data: module rows, thermal account, ledger in result.json",
    "grade": "partial",

@@ -114,6 +114,7 @@ Time-stepped cavity, Taylor–Green vortex, periodic cylinder, error-based time 
 
 | Case file | Mesh | Shows | Where |
 |---|---|---|---|
+| `flow/session_cavity_teacher.toml` | generated hex 2D, 48 × 48 | the cavity at Re = 100 for the stepping API (D105): opened as a `foehncraft.Session`, driven from Python or an agent; runs with `foehn flow` too | [gallery 24a](../gallery/python.md#solver-as-teacher), [recipe 33a](../recipes/python.md#stepping-api) |
 | `flow/cavity_re100_transient.toml` | generated hex 2D, 64 × 64 | the cavity at Re = 100 time-stepped (PISO, BDF2, Courant number 6) to its steady state: the SIMPLEC solution, deviation from Ghia ≤ 2 % | [recipe 21](../recipes/flow.md#transient-flow) |
 | `flow/taylor_green_bdf2.toml` | generated hex 2D, 64 × 64 | Taylor–Green vortex, plain PISO with BDF2 over five time steps: time order 1.8–2.3 required | [gallery 14](../gallery/flow.md#taylor-green), [recipe 21](../recipes/flow.md#transient-flow) |
 | `flow/taylor_green_cn.toml` | generated hex 2D, 64 × 64 | the same with Crank–Nicolson | [gallery 14](../gallery/flow.md#taylor-green), [recipe 21](../recipes/flow.md#transient-flow) |

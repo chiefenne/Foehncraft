@@ -5,6 +5,7 @@ Part of the [Example gallery](../gallery.md): cases built, run and studied from 
 | # | Example | Stage | Feature |
 |---|---|---|---|
 | 24 | [A parametric study from Python: Couette flow with a viscosity gradient](#python-study) | 5 | `foehncraft` package: `Case`, expressions, `run`, callbacks, `Result`, `study` |
+| 24a | [The solver as teacher: a flow session held in memory](#solver-as-teacher) | D105 | `foehncraft.Session`, tools `flow.session.*`: advance, fields in and out, snapshots |
 
 ---
 
@@ -49,3 +50,43 @@ target/release/foehn flow output/poiseuille_py/poiseuille_py.toml   # the same r
 ```
 
 How to use it: [recipe 33](../recipes/python.md#python-api).
+
+<a id="solver-as-teacher"></a>
+## 24a. The solver as teacher: a flow session held in memory
+
+<img src="../figures/gallery/session_solver_as_teacher.png" alt="Lid-driven cavity at Re 100: the speed of a stand-in surrogate prediction, the speed after 20 solver iterations started from it, the solver's correction, and the residual histories of a cold start and of the start from the surrogate" width="1760" height="460">
+
+**A solver started from someone else's state.** Learning methods that
+pair a surrogate with a numerical solver ("solver as teacher", unrolled
+training, warm starts) need the solver as an object: set its fields from
+arrays, advance a few steps, read the fields back, go back and try again.
+`foehncraft.Session` does this (D105): it builds the solver of
+`session_cavity_teacher.toml` (the cavity at Re 100 on 48 × 48 cells)
+once and keeps mesh, models and multigrid in memory. The example
+`examples/python/session_solver_as_teacher.py` runs the cavity from rest
+to 1e-7 (225 outer iterations, counted in blocks of 25), then gives a
+second session a stand-in "surrogate" state (80 % of the converged flow
+with a smooth error mode, no network needed) with `set`, keeps it as a
+snapshot, advances 20 iterations and reads the correction Δu (largest
+0.19 m/s, under the lid and in the error mode below the vortex). That
+difference is what a surrogate would be trained on. Back at the snapshot,
+the solver runs to the tolerance in 200 iterations and ends 2.5e-6 m/s
+from the cold run. The example also checks that a restored snapshot
+advances to the same bits; the contract tests do the same for steady and
+transient (BDF2) cases. Nothing is written to files; the whole example
+takes about 4 s.
+
+```
+pip install ./python
+python examples/python/session_solver_as_teacher.py \
+    --image docs/figures/gallery/session_solver_as_teacher.png
+```
+
+The same steps are tools (`flow.session.open`, `advance`, `get`, `set`,
+`snapshot`, `restore`, `info`, `close`, `list`), so an MCP host can drive
+a session too, and a script of calls replays from the command line:
+`foehn run --script examples/cases/tools/session_cavity_stepping.jsonl`.
+Models never run inside the solver: they enter as field values through a
+session or as correction fields (D104). Cases with sprays, solids,
+radiation, two-phase models, moving meshes or ranks are refused for now
+(SES001). How to use it: [recipe 33a](../recipes/python.md#stepping-api).
