@@ -101,10 +101,10 @@ walls leaves at up to 225 °C. Every run stated its limitations, and the
 session is journaled so anyone can replay it.
 
 <p align="center">
-  <a href="docs/gallery/runs.md#spray-cooler-chat"><img src="docs/figures/gallery/spray_cooler_chat.png" alt="Air at 300 °C cooled by three water sprays in a duct: the temperature with the droplet streams, the vapour, the hot layers along the walls at the outlet, and the outlet temperature the assistant read for 3, 3.5 and 3.55 g/s of water against the 150 °C target" width="800" height="572"></a>
+  <a href="docs/gallery/runs.md#spray-cooler-chat"><img src="docs/figures/gallery/spray_cooler_hero.png" alt="Air at 300 °C cooled by three water sprays in a duct: the air temperature as colour contours with the droplet streams, and below it a magnified view of the start of the upper spray with the single droplets as white dots" width="800" height="488"></a>
 </p>
 
-<sub>Steady evaporating sprays with k-ω SST on 3000 cells, three runs of about
+<sub>Steady evaporating sprays with k-ω SST on 3000 cells (the picture: the 12 000-cell mesh), three runs of about
 seven minutes each on four CPU cores, and a mesh check on 12 000 cells. The transcript, with the assistant's
 slips and the refusals of the action table:
 [docs/agents.md](docs/agents.md#a-recorded-chat-sizing-a-spray-cooler).</sub>
