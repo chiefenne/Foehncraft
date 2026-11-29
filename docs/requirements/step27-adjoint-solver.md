@@ -207,6 +207,8 @@ dJ/dp = ∂J/∂p + λᵀ ∂R/∂p (and the same with x).
 
 ## 4. Stages
 
+*Amended 2026-11-29 ([step 30](step30-topology-design-optimisation.md), maintainer card):* the order is **field parameters before geometry**: A0b, A1, then **A4-lite** (one-way coupled adjoint of any transported scalar or the energy at a frozen velocity, followed by the flow adjoint with its source), then A2, A3, A4. The general topology search of L54 is the first customer; it needs no mesh derivatives.
+
 Order follows the maintainer's wish "steady laminar first, then
 turbulence, CHT, transient". Each stage ends with: verification (section
 5) green, a gallery example with at least one image (every gallery
