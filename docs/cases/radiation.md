@@ -5,6 +5,7 @@ Part of the [Case catalogue](../cases.md): line-by-line reference cases of gas r
 | Case | What it is | Discussed in |
 |---|---|---|
 | `lbl_synthetic_slab.toml` | a non-isothermal, non-homogeneous slab of 1 m (20 layers, 400 to 1782 K) between cold black walls, open synthetic gas: the exact line-by-line slab and spectral Monte Carlo | [gallery 383](../gallery/radiation.md#line-by-line) |
+| `lbl_synthetic_fsck_wsgg.toml` | the slab of `lbl_synthetic_slab.toml` solved exactly, with FSCK (32 g points) and with our own WSGG coefficients fitted to the line-by-line emissivities; k-distributions of every state at four Planck temperatures | [gallery 385](../gallery/radiation.md#fsck-wsgg), [recipe 385](../recipes/radiation.md#fsck-wsgg) |
 | `lbl_synthetic_box.toml` | a box of 2 m × 1.2 m × 1 m with a hot zone and core off the centre, one grey wall: spectral Monte Carlo on 19 200 cells | [gallery 383](../gallery/radiation.md#line-by-line), [recipe 383](../recipes/radiation.md#line-by-line) |
 
 <a id="lbl-keys"></a>
@@ -31,3 +32,8 @@ Wavenumbers in cm⁻¹, everything else in SI units.
 | `[lbl.box] size`, `cells` | side lengths and cells per direction |
 | `[lbl.box] state`, `zones` | the state of every cell, and boxes `{ min, max, state }` of other states (later zones over earlier ones; a cell belongs to a zone by its centre) |
 | `[lbl.box] walls` | six walls x−, x+, y−, y+, z−, z+: `{ temperature, emissivity }` or `{ mirror = true }` |
+| `[lbl.slab] fsck` | also solve the slab with FSCK and compare it with the exact slab: `points` (even, default 32), `split` of the two Gauss–Legendre panels in g (default 0.9), `reference` state (default: that of the hottest layer), `t0` (default: its temperature) |
+| `[lbl.kdist] points`, `split`, `planck_temperatures` | k-distributions k(T_p, φ; g) of every state into `kdist.csv`; empty `planck_temperatures`: each state at its own temperature |
+| `[lbl.wsgg] temperatures`, `pressure`, `mole_fractions` | the states of the WSGG fit; the pressure path is that of the sum of the mole fractions |
+| `[lbl.wsgg] paths` | `{ min, max, count }`: pressure paths p_a L (m·atm) evenly spaced in the logarithm |
+| `[lbl.wsgg] gases`, `order`, `t_ref` | grey gases (default 4), polynomial order of a_j(T) (default 4), its reference temperature (default 1200 K) |

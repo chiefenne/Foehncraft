@@ -1049,3 +1049,14 @@ Found with the circuits behind the walls (SF7c, #356):
   reaches, the exact profile minus its coarse interpolant plus that
   interpolant gave κ ≈ −10⁻²⁰, and a negative optical depth stopped the
   exponential integral. The sum is clamped at zero (#383).
+- **Compare band models with the line-by-line slab over the same band.**
+  A line-by-line grid covers a finite band; its black walls and gas emit
+  only there. FSCK tables normalised to σT⁴ would put the energy outside
+  the grid into the k = 0 window and shift every wall flux. The FSCK of
+  `lbl::kdist` normalises to the Planck integral over the grid; a WSGG fit
+  normalised to σT⁴ is fine, its transparent window takes the rest (#385).
+- **FSCK in a slab between 600 and 1800 K misses the cold layers.** With
+  the synthetic gas the wall fluxes come out 6 to 10 % low whatever the
+  reference state, the hot core within 5 %: the spectrum is not correlated
+  over such a temperature range. Do not tune the reference state to hide
+  it; the multi-scale form (RA4) is the remedy (#385).

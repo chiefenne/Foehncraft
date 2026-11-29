@@ -1,6 +1,6 @@
 # Thermal radiation
 
-Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field; with R1b (recipe 380) `[radiation]` couples it to the energy equation of a conjugate case. Recipe 383 computes line-by-line spectral references with the tool `radiation.lbl` (RA3).
+Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field; with R1b (recipe 380) `[radiation]` couples it to the energy equation of a conjugate case. Recipe 383 computes line-by-line spectral references with the tool `radiation.lbl` (RA3); recipe 385 makes k-distribution tables, checks FSCK in a slab and fits our own WSGG coefficients from them.
 
 | # | Recipe |
 |---|---|
@@ -9,6 +9,7 @@ Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bu
 | 380 | [Couple radiation across gas gaps to a conjugate case (concentric pipes, enclosures, transparent or participating gas)](#radiation-gaps) |
 | 384 | [Keep the cost of coupled radiation down: bundles from a target error, calls when the temperatures move](#radiation-cost) |
 | 383 | [Compute a line-by-line reference: gas spectra, an exact slab, spectral Monte Carlo in a box](#line-by-line) |
+| 385 | [Make k-distribution tables, check FSCK in a slab and fit WSGG coefficients from line-by-line spectra](#fsck-wsgg) |
 
 ---
 
@@ -410,3 +411,57 @@ water list (114 million lines) minutes per state.
 
 **Cases**: `examples/cases/radiation/lbl_synthetic_slab.toml`,
 `lbl_synthetic_box.toml` (gallery 383).
+
+---
+<a id="fsck-wsgg"></a>
+## 385. Make k-distribution tables, check FSCK in a slab and fit WSGG coefficients from line-by-line spectra
+
+**When.** You want the tables of a band model from your own spectra, or
+the error of FSCK or WSGG against the exact answer on a slab. Start from a
+case of recipe 383; the three tables below can be added to any of them.
+
+**1. The case file** (on top of `[lbl]`, the lines and the states):
+
+```toml
+[lbl.slab]
+walls = [{ temperature = 300.0 }, { temperature = 300.0 }]   # black
+solver = "exact"
+fsck = { points = 32, split = 0.9 }   # reference: the hottest layer, or
+                                      # reference = "<state>", t0 = 1500.0
+layers = [ ... ]
+
+[lbl.kdist]                 # k(g) of every state into kdist.csv
+points = 32
+split = 0.9
+planck_temperatures = [500.0, 1000.0, 1500.0, 2000.0]   # empty: each state's own T
+
+[lbl.wsgg]                  # own WSGG coefficients
+temperatures = [400.0, 600.0, 800.0, 1000.0, 1200.0, 1400.0, 1600.0, 1800.0, 2000.0]
+mole_fractions = { H2O = 0.125, CO2 = 0.075 }   # p_a = the sum of these
+paths = { min = 0.001, max = 10.0, count = 25 }  # p_a L in m atm
+gases = 4
+order = 4
+t_ref = 1200.0
+```
+
+The FSCK comparison needs the exact slab (`exact` or `both`, black
+walls). With `[lbl.wsgg]` and black walls the fitted model is solved in
+the slab as well. The WSGG table computes one spectrum per temperature,
+so it costs as many states.
+
+**2. Run** as in recipe 383. It writes `kdist.csv` (state, its
+temperature, T_p, g, weight, k), `wsgg.csv` (k_j and the polynomial
+coefficients b_j,m of a_j(T) in (T/T_ref)^m), `wsgg_table.csv`
+(line-by-line and fitted emissivities) and the columns
+`source_fsck_W_m3` and `source_wsgg_W_m3` of `slab.csv`; `lbl.json`
+holds the wall fluxes of all three solutions and the fit errors.
+
+**3. Check.** A homogeneous isothermal slab with the reference at its own
+temperature must give FSCK within the g quadrature (a few 10⁻³ with 16 to
+32 points). In non-isothermal slabs the difference to the exact slab is
+the error of the model; keep it next to the tables you publish. A WSGG
+fit with `a_min` below 0 or `a_sum_max` above 1 in `lbl.json` is not
+physical: change the number of gases or the order.
+
+**Cases**: `examples/cases/radiation/lbl_synthetic_fsck_wsgg.toml`
+(gallery 385).

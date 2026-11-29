@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**173 features: 49 verified, 121 partial, 3 unverified.**
+**174 features: 49 verified, 122 partial, 3 unverified.**
 
 ## How a grade is computed
 
@@ -110,6 +110,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Conjugate heat transfer | [Orthotropic solids (axes per region)](#cht-orthotropic) | verified |
 | Conjugate heat transfer | [Heat sources per region](#cht-region-source) | partial |
 | Radiation | [Line-by-line reference of gas radiation: Voigt spectra from HITRAN/HITEMP or synthetic lines, the exact slab, spectral Monte Carlo in slabs and boxes (RA3, part 1)](#radiation-lbl) | partial |
+| Radiation | [k-distribution tables, the FSCK slab and our own WSGG fit from line-by-line spectra (RA3, part 2)](#radiation-kdist) | partial |
 | Buoyancy | [Gravity and the Boussinesq buoyancy (balanced force)](#buoyancy-boussinesq) | partial |
 | Buoyancy | [Reduced and static pressure at pressure boundaries](#buoyancy-pressure-kind) | verified |
 | Buoyancy | [Low-Mach variable density ρ(T, p₀)](#buoyancy-variable-density) | partial |
@@ -1485,10 +1486,30 @@ Gaps:
 
 Gaps:
 
-- no real line list in the tests or the gallery: HITEMP and HITRAN stay out of the repository, the checks use synthetic lines (RA3 part 2 runs HITEMP 2010)
-- no comparison yet with published line-by-line slab results (Bordbar et al. 2014; D201 entries come with RA3 part 2 and RA4)
-- no k-distributions, WSGG or FSCK tables yet (RA3 part 2)
+- no real line list in the tests or the gallery: HITEMP and HITRAN stay out of the repository, the checks use synthetic lines (HITEMP 2010 runs wait on the data)
+- no comparison yet with published line-by-line slab results (Bordbar et al. 2014; D201 entries come with RA4)
 - uniform boxes of cells only; no scattering, no soot or particles
+
+<a id="radiation-kdist"></a>
+
+### k-distribution tables, the FSCK slab and our own WSGG fit from line-by-line spectra (RA3, part 2)
+
+**partial** (gaps written) · id `radiation.kdist` · switch `tool radiation.lbl; [lbl.slab] fsck, [lbl.kdist], [lbl.wsgg]` · decisions D201, D367, D368
+
+- exact: [`gauss_legendre_is_exact_for_polynomials`](../../crates/foehncraft-radiation/src/lbl/kdist.rs): Gauss–Legendre with 6 points integrates x⁰ … x¹¹ to 10⁻¹³; the two-panel g weights sum to 1
+- exact: [`flat_and_two_level_spectra`](../../crates/foehncraft-radiation/src/lbl/kdist.rs): k(g) of a flat spectrum constant to 10⁻¹²; stretching factors sum to 1 with the weights, a = 1 at T = T₀
+- exact: [`fsck_of_an_isothermal_slab_converges_to_the_line_by_line_slab`](../../crates/foehncraft-radiation/tests/lbl.rs): homogeneous isothermal slab of 0.05, 0.5 and 5 m: FSCK wall fluxes within 3·10⁻² (8 g points), 4·10⁻³ (16) and 2·10⁻³ (32) of the exact line-by-line slab ([results](../gallery/radiation.md#fsck-wsgg))
+- exact: [`fit_recovers_a_known_wsgg_model`](../../crates/foehncraft-radiation/src/lbl/wsgg_fit.rs): the fit recovers a known 3-gas WSGG model: emissivities to 10⁻⁵, k_j to 10⁻³
+- consistency: [`wsgg_fit_to_the_line_by_line_emissivities`](../../crates/foehncraft-radiation/tests/lbl.rs): WSGG fit of the synthetic gas from 500 to 2500 K, 0.001 to 10 m·atm: rms error below 5, 2.5, 2 % with 3, 4, 5 grey gases, a_j ≥ 0, Σ a_j < 1
+- consistency: [`fsck_of_a_hot_core_slab_shows_the_correlation_error`](../../crates/foehncraft-radiation/tests/lbl.rs): FSCK in a 5-layer slab from 600 to 1800 K: wall fluxes 2 to 15 % low for three reference states, the hot core within 5 % (the correlation error of the method, kept known)
+
+Gaps:
+
+- synthetic lines only; no HITEMP 2010 tables yet (wait on the data)
+- the FSCK correlation error in strongly non-isothermal slabs (6 to 10 %) is not removed: multi-scale FSCK and SLW are RA4
+- no comparison with published FSCK or WSGG results (Bordbar et al. 2014, Modest 2003)
+- the WSGG fit is for one mole-fraction ratio; no fits over the ratio or with soot yet
+- the k-distribution tables are written per state, no interpolating look-up yet (RA4)
 
 ## Buoyancy
 

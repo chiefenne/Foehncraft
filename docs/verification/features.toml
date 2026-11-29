@@ -1134,7 +1134,23 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-radiation/tests/lbl.rs::box_with_mirror_sides_is_the_slab", what = "box with four mirror sides and three layers of synthetic gas: the end walls within 4 standard errors of the exact line-by-line slab; bitwise on 2 and 4 threads" },
   { kind = "exact", test = "crates/foehncraft-radiation/tests/lbl.rs::grey_walls_across_a_transparent_slab", what = "grey walls ε 0.6/0.3 across a transparent slab: within 4 standard errors of σ(T₁⁴ − T₂⁴)/(1/ε₁ + 1/ε₂ − 1)" },
 ]
-gaps = ["no real line list in the tests or the gallery: HITEMP and HITRAN stay out of the repository, the checks use synthetic lines (RA3 part 2 runs HITEMP 2010)", "no comparison yet with published line-by-line slab results (Bordbar et al. 2014; D201 entries come with RA3 part 2 and RA4)", "no k-distributions, WSGG or FSCK tables yet (RA3 part 2)", "uniform boxes of cells only; no scattering, no soot or particles"]
+gaps = ["no real line list in the tests or the gallery: HITEMP and HITRAN stay out of the repository, the checks use synthetic lines (HITEMP 2010 runs wait on the data)", "no comparison yet with published line-by-line slab results (Bordbar et al. 2014; D201 entries come with RA4)", "uniform boxes of cells only; no scattering, no soot or particles"]
+
+[[feature]]
+id = "radiation.kdist"
+area = "Radiation"
+title = "k-distribution tables, the FSCK slab and our own WSGG fit from line-by-line spectra (RA3, part 2)"
+switch = "tool radiation.lbl; [lbl.slab] fsck, [lbl.kdist], [lbl.wsgg]"
+decisions = ["D201", "D367", "D368"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-radiation/src/lbl/kdist.rs::gauss_legendre_is_exact_for_polynomials", what = "Gauss–Legendre with 6 points integrates x⁰ … x¹¹ to 10⁻¹³; the two-panel g weights sum to 1" },
+  { kind = "exact", test = "crates/foehncraft-radiation/src/lbl/kdist.rs::flat_and_two_level_spectra", what = "k(g) of a flat spectrum constant to 10⁻¹²; stretching factors sum to 1 with the weights, a = 1 at T = T₀" },
+  { kind = "exact", test = "crates/foehncraft-radiation/tests/lbl.rs::fsck_of_an_isothermal_slab_converges_to_the_line_by_line_slab", what = "homogeneous isothermal slab of 0.05, 0.5 and 5 m: FSCK wall fluxes within 3·10⁻² (8 g points), 4·10⁻³ (16) and 2·10⁻³ (32) of the exact line-by-line slab", doc = "docs/gallery/radiation.md#fsck-wsgg" },
+  { kind = "exact", test = "crates/foehncraft-radiation/src/lbl/wsgg_fit.rs::fit_recovers_a_known_wsgg_model", what = "the fit recovers a known 3-gas WSGG model: emissivities to 10⁻⁵, k_j to 10⁻³" },
+  { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::wsgg_fit_to_the_line_by_line_emissivities", what = "WSGG fit of the synthetic gas from 500 to 2500 K, 0.001 to 10 m·atm: rms error below 5, 2.5, 2 % with 3, 4, 5 grey gases, a_j ≥ 0, Σ a_j < 1" },
+  { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::fsck_of_a_hot_core_slab_shows_the_correlation_error", what = "FSCK in a 5-layer slab from 600 to 1800 K: wall fluxes 2 to 15 % low for three reference states, the hot core within 5 % (the correlation error of the method, kept known)" },
+]
+gaps = ["synthetic lines only; no HITEMP 2010 tables yet (wait on the data)", "the FSCK correlation error in strongly non-isothermal slabs (6 to 10 %) is not removed: multi-scale FSCK and SLW are RA4", "no comparison with published FSCK or WSGG results (Bordbar et al. 2014, Modest 2003)", "the WSGG fit is for one mole-fraction ratio; no fits over the ratio or with soot yet", "the k-distribution tables are written per state, no interpolating look-up yet (RA4)"]
 
 [[feature]]
 id = "cht.turbulent"
