@@ -856,7 +856,9 @@ python3 -m tools.plot.heat_sink_agent figures examples/cases/tools/mcp/heat_sink
 <a id="spray-cooler-chat"></a>
 ## 316. An assistant sizes a spray cooler from one question
 
-<img src="../figures/gallery/spray_cooler_chat.png" alt="Top: the air temperature in a duct 3 m long and 0.2 m high, air entering at 300 °C from the left at 5 m/s, three water nozzles at x = 0.1 m; white droplet streams run from each nozzle up to about 2.7 m, the core between the nozzles cools to about 150 °C within half a metre while the layers along both walls stay hot and cool only slowly. Middle: the water vapour mass fraction, highest behind the nozzles and spreading towards the walls downstream. Bottom left: the temperature across the outlet, about 104 °C in the middle and up to 225 °C at the walls. Bottom right: the mass-flow mean outlet temperature the assistant read from each run, 171.1 °C at 3.00 g/s, 151.3 °C at 3.50 g/s and 149.4 °C at 3.55 g/s, against the target of 150 °C" width="800" height="572">
+<img src="../figures/gallery/spray_cooler_hero.png" alt="Top: the air temperature in a duct 3 m long and 0.2 m high as colour contours, air entering at 300 °C from the left at 5 m/s, three water nozzles at x = 0.1 m with white droplet streams running up to about 2.7 m; the core between the nozzles cools to about 100 to 150 °C within half a metre while the layers along both walls stay hot. Bottom: the start of the upper spray magnified, the single droplets as white dots in a cold core inside the cooling air" width="800" height="488">
+
+<img src="../figures/gallery/spray_cooler_chat.png" alt="Top: the water vapour mass fraction in the duct, highest behind the nozzles and spreading towards the walls downstream. Bottom left: the temperature across the outlet, about 106 °C in the middle and up to 228 °C at the walls. Bottom right: the mass-flow mean outlet temperature the assistant read from each run, 171.1 °C at 3.00 g/s, 151.3 °C at 3.50 g/s and 149.4 °C at 3.55 g/s, against the target of 150 °C" width="800" height="450">
 
 One question, put to an assistant connected to `foehn mcp`:
 
@@ -931,7 +933,7 @@ And its answer, in its own words:
 
 | | |
 |---|---|
-| Code | `tools/agent/stdio_host.py` (the host), `tools/plot/spray_cooler.py` (the figure); no engine change |
+| Code | `tools/agent/stdio_host.py` (the host), `tools/plot/spray_cooler.py` (the two figures, drawn from the run on the mesh refined once, 300 × 40 cells, which was rerun for them with the same case; the outlet numbers above are those of the session); no engine change |
 | Case files | `tools/mcp/spray_cooler/`: `foehn-mcp.toml` (the action table), `spray_cooler.toml` and the nozzle files the assistant wrote, `journal.jsonl` (the session), `results.csv` (what it read) |
 | Guides | [A recorded chat](../agents.md#a-recorded-chat-sizing-a-spray-cooler), [Connect an assistant](../agents.md) |
 
@@ -945,7 +947,7 @@ mkdir -p output/agent/spray_cooler
 target/release/foehn run --script examples/cases/tools/mcp/spray_cooler/journal.jsonl \
     --read-root examples/cases/tools/mcp/spray_cooler --read-root output/agent/spray_cooler \
     --write-root output/agent/spray_cooler
-python3 tools/plot/spray_cooler.py output/agent/spray_cooler docs/figures/gallery/spray_cooler_chat.png
+python3 tools/plot/spray_cooler.py output/agent/spray_cooler docs/figures/gallery
 ```
 
 [↑ back to top](#run-control-health-and-adjoint-readiness)
