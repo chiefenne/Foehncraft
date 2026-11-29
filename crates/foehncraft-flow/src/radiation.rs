@@ -82,6 +82,7 @@ use crate::materials::RegionKind;
 use anyhow::{Result, anyhow};
 use foehncraft_mesh::builder::MeshBuilder;
 use foehncraft_mesh::{Geometry, Mesh};
+use foehncraft_radiation::wsgg::{self, Mixture, Model};
 use foehncraft_radiation::{Domain, SIGMA, Settings, Wall};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -154,6 +155,102 @@ pub struct RadiationSection {
     /// inlet). Without it an opening looks into surroundings at 0 K.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub surroundings: BTreeMap<String, f64>,
+    /// `[radiation.gas]`: the spectral model of the gas (RA2); without it the
+    /// gas is grey with the `absorption_coefficient` of its material.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gas: Option<GasSection>,
+}
+
+/// The spectral model of a radiating gas.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum GasModel {
+    /// Grey: the `absorption_coefficient` of the gas material.
+    #[default]
+    Grey,
+    /// Weighted sum of grey gases of an H₂O–CO₂ mixture (R1f, RA2).
+    Wsgg,
+}
+
+/// `[radiation.gas]`: the spectral model of the radiating gas (RA2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct GasSection {
+    /// `grey` (the default: the `absorption_coefficient` of the material) or
+    /// `wsgg` (weighted sum of grey gases from the composition below).
+    pub model: GasModel,
+    /// WSGG: the name of a published set of coefficients, or `table` for the
+    /// own table of `k`, `b`, `reference_temperature`, `temperature_range`.
+    pub coefficients: String,
+    /// Mole fraction of H₂O in the radiating gas.
+    pub x_h2o: f64,
+    /// Mole fraction of CO₂ in the radiating gas.
+    pub x_co2: f64,
+    /// Total pressure of the gas (Pa, absolute; default 101 325).
+    pub pressure: f64,
+    /// `table`: the pressure absorption coefficient K_j of each grey gas
+    /// (1/(atm m)); κ_j = K_j (x_H₂O + x_CO₂) p.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub k: Vec<f64>,
+    /// `table`: per grey gas the coefficients b_j0, b_j1, … of its weight
+    /// a_j = Σ_i b_ji (T/T_ref)^i; the window takes 1 − Σ a_j.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub b: Vec<Vec<f64>>,
+    /// `table`: T_ref of the weights (K, default 1000).
+    pub reference_temperature: f64,
+    /// `table`: the temperatures of the fit (K, default 300 to 2500); the
+    /// weights are evaluated with T held inside.
+    pub temperature_range: [f64; 2],
+}
+
+impl Default for GasSection {
+    fn default() -> Self {
+        Self {
+            model: GasModel::Grey,
+            coefficients: String::new(),
+            x_h2o: 0.0,
+            x_co2: 0.0,
+            pressure: wsgg::ATM,
+            k: Vec::new(),
+            b: Vec::new(),
+            reference_temperature: 1000.0,
+            temperature_range: [300.0, 2500.0],
+        }
+    }
+}
+
+/// The WSGG model of a run, for its record (the provenance of the
+/// coefficients).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct RadiationGas {
+    /// `wsgg`.
+    pub model: String,
+    /// The name of the set (`table` for an own table).
+    pub coefficients: String,
+    /// Where the coefficients come from.
+    pub source: String,
+    /// Grey gases without the window.
+    pub gases: usize,
+    /// Molar ratio x_H₂O/x_CO₂ of the gas.
+    pub ratio: f64,
+    /// Partial pressure of H₂O and CO₂ (atm).
+    pub partial_pressure: f64,
+    /// κ_j of the grey gases (1/m).
+    pub absorption: Vec<f64>,
+}
+
+/// The tallies of one radiation call summed over the grey gases (W).
+struct Tally {
+    absorbed: Vec<f64>,
+    source_error: Vec<f64>,
+    wall_absorbed: Vec<f64>,
+    wall_incident: Vec<f64>,
+    wall_net_error: Vec<f64>,
+    escaped: f64,
+    bundles: i64,
+    closed: bool,
 }
 
 impl Default for RadiationSection {
@@ -173,6 +270,7 @@ impl Default for RadiationSection {
             balance: 1e-2,
             emissivity: BTreeMap::new(),
             surroundings: BTreeMap::new(),
+            gas: None,
         }
     }
 }
@@ -213,6 +311,9 @@ pub struct RadiationSummary {
     pub mean_error: f64,
     /// Whether the energy account of every call closed to the quantum.
     pub ledger_closed: bool,
+    /// The WSGG model and the source of its coefficients (RA2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spectral: Option<RadiationGas>,
 }
 
 /// One wall group of [`RadiationSummary`].
@@ -262,8 +363,10 @@ pub struct Coupling {
     geo: Geometry,
     /// Per cell of the radiation mesh: the cell of the full mesh.
     cell: Vec<u32>,
-    /// Absorption coefficient per cell of the radiation mesh.
+    /// Absorption coefficient per cell of the radiation mesh (grey).
     kappa: Vec<f64>,
+    /// The WSGG model and the mixture (RA2), with κ_j of its grey gases.
+    wsgg: Option<(Model, Mixture, Vec<f64>)>,
     /// Per boundary face of the radiation mesh.
     faces: Vec<Face>,
     /// Names of the wall groups.
@@ -311,6 +414,55 @@ fn err(msg: String) -> anyhow::Error {
     crate::diag::err(
         crate::diag::Diagnostic::new(crate::diag::RAD_CONFIG, msg).key("radiation".to_string()),
     )
+}
+
+/// The WSGG model and the mixture of `[radiation.gas]`, with κ_j.
+fn gas_model(g: &GasSection) -> Result<(Model, Mixture, Vec<f64>)> {
+    let gerr = |m: String| {
+        crate::diag::err(
+            crate::diag::Diagnostic::new(crate::diag::RAD_CONFIG, m)
+                .key("radiation.gas".to_string()),
+        )
+    };
+    if !(g.x_h2o >= 0.0 && g.x_co2 >= 0.0 && g.x_h2o + g.x_co2 > 0.0 && g.x_h2o + g.x_co2 <= 1.0) {
+        return Err(gerr(format!(
+            "[radiation.gas] x_h2o = {}, x_co2 = {}: mole fractions ≥ 0 with a sum in (0, 1]",
+            g.x_h2o, g.x_co2
+        )));
+    }
+    if !(g.pressure > 0.0 && g.pressure.is_finite()) {
+        return Err(gerr(format!(
+            "[radiation.gas] pressure = {}: an absolute pressure > 0 (Pa)",
+            g.pressure
+        )));
+    }
+    let model = match g.coefficients.as_str() {
+        "table" => Model::table(
+            g.reference_temperature,
+            g.k.clone(),
+            g.b.clone(),
+            (g.temperature_range[0], g.temperature_range[1]),
+        ),
+        "" => Err(anyhow!(
+            "[radiation.gas] model = \"wsgg\" needs `coefficients`: a published set or `table`"
+        )),
+        name => {
+            if !g.k.is_empty() || !g.b.is_empty() {
+                return Err(gerr(format!(
+                    "[radiation.gas] k and b belong to coefficients = \"table\", not to `{name}`"
+                )));
+            }
+            wsgg::by_name(name)
+        }
+    }
+    .map_err(|e| gerr(format!("{e}")))?;
+    let mixture = Mixture {
+        x_h2o: g.x_h2o,
+        x_co2: g.x_co2,
+        pressure: g.pressure,
+    };
+    let kappa = model.absorption(&mixture);
+    Ok((model, mixture, kappa))
 }
 
 /// The material of an energy region (`fluid` the fluid's).
@@ -421,6 +573,11 @@ impl Coupling {
                 )));
             }
         }
+        // the spectral model of the gas
+        let wsgg = match &sec.gas {
+            Some(g) if g.model == GasModel::Wsgg => Some(gas_model(g)?),
+            _ => None,
+        };
         // the radiating cells
         let nc = mesh.n_cells;
         let mut gas = vec![false; nc];
@@ -689,10 +846,17 @@ impl Coupling {
             });
         }
         let geo = Geometry::compute(&sub);
-        let kappa = cell
+        let kappa: Vec<f64> = cell
             .iter()
             .map(|&c| kappa_mat[mat_cell[c as usize] as usize])
             .collect();
+        if wsgg.is_some() && kappa.iter().any(|&k| k > 0.0) {
+            return Err(err(
+                "[radiation.gas] model = \"wsgg\": the gas absorbs by its composition; leave \
+                 `absorption_coefficient` out of the material of the radiating regions"
+                    .into(),
+            ));
+        }
         let n_cells = sub.n_cells;
         let nb = faces.len();
         let next_bundles = sec.bundles;
@@ -702,6 +866,7 @@ impl Coupling {
             geo,
             cell,
             kappa,
+            wsgg,
             faces,
             groups,
             solves: 0,
@@ -736,6 +901,58 @@ impl Coupling {
         self.calls >= self.since + u64::from(self.section.average).max(2)
             && self.change < self.section.tolerance
             && self.imbalance < self.section.balance
+    }
+
+    /// One radiation call at the cell temperatures `t` and the boundary
+    /// face temperatures `tf` of the radiation mesh, with about `bundles`
+    /// bundles: one grey call, or one per grey gas of the WSGG model with
+    /// the bundles shared by the power of each gas (RA2).
+    fn transport(&self, t: &[f64], tf: &[f64], bundles: u64) -> Result<Tally> {
+        let dom = Domain::whole(&self.mesh, &self.geo);
+        let nf = self.faces.len();
+        // the wall of face f at its temperature times s
+        let wall = |f: usize, s: f64| -> Wall {
+            let fc = &self.faces[f];
+            match fc.role {
+                Role::Interface { .. } | Role::Wall { .. } => Wall::grey(fc.eps, s * tf[f]),
+                Role::Mirror => Wall::mirror(),
+                Role::Open { t: 0.0, .. } => Wall::open(),
+                Role::Open { t: x, .. } => Wall::black(s * x),
+            }
+        };
+        let settings = |bundles: u64, call: u64| Settings {
+            bundles,
+            batches: self.section.batches,
+            call,
+            ..Settings::default()
+        };
+        let Some((model, mixture, _)) = &self.wsgg else {
+            let walls: Vec<Wall> = (0..nf).map(|f| wall(f, 1.0)).collect();
+            let sol = dom.solve_faces(t, &self.kappa, &walls, &settings(bundles, self.calls))?;
+            let q = sol.quantum;
+            return Ok(Tally {
+                absorbed: sol.absorbed.iter().map(|&x| x as f64 * q).collect(),
+                source_error: sol.source_error,
+                wall_absorbed: sol.wall_absorbed.iter().map(|&x| x as f64 * q).collect(),
+                wall_incident: sol.wall_incident,
+                wall_net_error: sol.wall_net_error,
+                escaped: sol.ledger.escaped as f64 * q,
+                bundles: sol.bundles,
+                closed: sol.ledger.closes(),
+            });
+        };
+        let walls: Vec<Wall> = (0..nf).map(|f| wall(f, 1.0)).collect();
+        let sum = model.solve(&dom, mixture, t, &walls, &settings(bundles, self.calls))?;
+        Ok(Tally {
+            absorbed: sum.absorbed,
+            source_error: sum.source_error,
+            wall_absorbed: sum.wall_absorbed,
+            wall_incident: sum.wall_incident,
+            wall_net_error: sum.wall_net_error,
+            escaped: sum.escaped,
+            bundles: sum.bundles,
+            closed: sum.closed,
+        })
     }
 
     /// The summary of the last call.
@@ -790,28 +1007,29 @@ impl Coupling {
             ((1.0 - w) * t[gas] + w * t[other], w)
         };
         let t_sub: Vec<f64> = self.cell.iter().map(|&c| t[c as usize]).collect();
-        let mut walls = Vec::with_capacity(self.faces.len());
-        let mut tf = Vec::with_capacity(self.faces.len());
-        for fc in &self.faces {
-            let (w, tw) = match fc.role {
+        // the temperature of each boundary face of the radiation mesh (0 on
+        // mirrors and cold openings)
+        let tf: Vec<f64> = self
+            .faces
+            .iter()
+            .map(|fc| match fc.role {
                 Role::Interface { gas, other, face } => {
-                    let (x, _) = face_t(gas as usize, other as usize, face as usize);
-                    (Wall::grey(fc.eps, x), x)
+                    face_t(gas as usize, other as usize, face as usize).0
                 }
-                Role::Wall { bface, .. } => {
-                    let x = tb
-                        .get(bface as usize)
-                        .copied()
-                        .unwrap_or_else(|| t[mesh.owner[ni + bface as usize] as usize]);
-                    (Wall::grey(fc.eps, x), x)
-                }
-                Role::Mirror => (Wall::mirror(), 0.0),
-                Role::Open { t: 0.0, .. } => (Wall::open(), 0.0),
-                Role::Open { t: x, .. } => (Wall::black(x), x),
-            };
-            walls.push(w);
-            tf.push(tw);
-        }
+                Role::Wall { bface, .. } => tb
+                    .get(bface as usize)
+                    .copied()
+                    .unwrap_or_else(|| t[mesh.owner[ni + bface as usize] as usize]),
+                Role::Mirror => 0.0,
+                Role::Open { t: x, .. } => x,
+            })
+            .collect();
+        // the absorption coefficient of the emission per cell: the grey κ,
+        // or the Planck mean Σ a_j κ_j of the grey gases (RA2)
+        let kap: Vec<f64> = match &self.wsgg {
+            Some((m, x, _)) => t_sub.iter().map(|&tc| m.planck_mean(x, tc)).collect(),
+            None => self.kappa.clone(),
+        };
         let sfirst = self.mesh.n_interior_faces();
         let area = |f: usize| -> f64 {
             let a = self.geo.face_area[sfirst + f];
@@ -820,7 +1038,7 @@ impl Coupling {
         let t4 = |x: f64| x * x * x * x;
         // the exact emission at these temperatures (W)
         let em_cell: Vec<f64> = (0..self.cell.len())
-            .map(|c| 4.0 * self.kappa[c] * SIGMA * t4(t_sub[c]) * self.geo.cell_volume[c])
+            .map(|c| 4.0 * kap[c] * SIGMA * t4(t_sub[c]) * self.geo.cell_volume[c])
             .collect();
         let em_face: Vec<f64> = self
             .faces
@@ -864,15 +1082,8 @@ impl Coupling {
         }
         self.in_mean += 1;
         let bundles = self.next_bundles;
-        let s = Settings {
-            bundles,
-            batches: self.section.batches,
-            call: self.calls,
-            ..Settings::default()
-        };
         let clock = Instant::now();
-        let sol =
-            Domain::whole(&self.mesh, &self.geo).solve_faces(&t_sub, &self.kappa, &walls, &s)?;
+        let sol = self.transport(&t_sub, &tf, bundles)?;
         self.seconds += clock.elapsed().as_secs_f64();
         self.calls += 1;
         let interval = if first { 0 } else { since };
@@ -889,16 +1100,16 @@ impl Coupling {
         // exactly from the temperatures of each solve, so the mean does not
         // lag behind the temperatures while they still move
         for (c, m) in self.mean_cell.iter_mut().enumerate() {
-            let p = sol.absorbed[c] as f64 * sol.quantum;
+            let p = sol.absorbed[c];
             *m += wgt * (p - *m);
         }
-        self.mean_escaped += wgt * (sol.ledger.escaped as f64 * sol.quantum - self.mean_escaped);
+        self.mean_escaped += wgt * (sol.escaped - self.mean_escaped);
         // on a cold opening the power that leaves through each face (what a
         // black opening at a temperature absorbs is in its tallies)
         for (f, m) in self.mean_face.iter_mut().enumerate() {
             let p = match self.faces[f].role {
                 Role::Open { t: 0.0, .. } => sol.wall_incident[f] * area(f),
-                _ => sol.wall_absorbed[f] as f64 * sol.quantum,
+                _ => sol.wall_absorbed[f],
             };
             *m += wgt * (p - *m);
         }
@@ -924,7 +1135,7 @@ impl Coupling {
         let mut qs: Vec<f64> = Vec::new();
         for (c, &full) in self.cell.iter().enumerate() {
             let tc = t_sub[c];
-            let g = 16.0 * self.kappa[c] * SIGMA * t3(tc) * self.geo.cell_volume[c];
+            let g = 16.0 * kap[c] * SIGMA * t3(tc) * self.geo.cell_volume[c];
             let q = net_cell[c];
             if q != 0.0 || g != 0.0 {
                 rows.push((full, q + g * tc, g));
@@ -985,10 +1196,10 @@ impl Coupling {
             err2[g] += (sol.wall_net_error[f] * a).powi(2);
             absorbed[g] += match fc.role {
                 Role::Open { t: 0.0, .. } => sol.wall_incident[f] * a,
-                _ => sol.wall_absorbed[f] as f64 * sol.quantum,
+                _ => sol.wall_absorbed[f],
             };
         }
-        let gas_absorbed: f64 = sol.absorbed.iter().map(|&x| x as f64 * sol.quantum).sum();
+        let gas_absorbed: f64 = sol.absorbed.iter().sum();
         let gas_err: f64 = sol
             .source_error
             .iter()
@@ -1050,7 +1261,7 @@ impl Coupling {
         } else {
             0.0
         };
-        let closed = sol.ledger.closes() && (self.calls == 1 || self.summary.ledger_closed);
+        let closed = sol.closed && (self.calls == 1 || self.summary.ledger_closed);
         let elapsed = self.started.elapsed().as_secs_f64();
         self.summary = RadiationSummary {
             calls: self.calls,
@@ -1074,10 +1285,19 @@ impl Coupling {
                 })
                 .collect(),
             gas,
-            escaped: sol.ledger.escaped as f64 * sol.quantum,
+            escaped: sol.escaped,
             relative_error: rel,
             mean_error: self.mean_error,
             ledger_closed: closed,
+            spectral: self.wsgg.as_ref().map(|(m, x, k)| RadiationGas {
+                model: "wsgg".into(),
+                coefficients: m.name.clone(),
+                source: m.source.clone(),
+                gases: m.gases(),
+                ratio: x.ratio(),
+                partial_pressure: x.partial_pressure(),
+                absorption: k.clone(),
+            }),
         };
         Ok(())
     }

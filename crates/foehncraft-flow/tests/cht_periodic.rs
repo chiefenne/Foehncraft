@@ -540,3 +540,47 @@ fn slab_with_conduction_and_radiation_matches_the_exact_solution() {
     let e = t.energy.as_ref().unwrap();
     assert!(e.relative < 1e-3, "{e:?}");
 }
+
+/// RA2: a WSGG table of one grey gas with weight one is the grey gas of the
+/// same κ (here κ = K p_a = 50 · 0.2 = 10 1/m): the coupled slab with
+/// conduction and radiation gives the grey result within the noise, the run
+/// record names the coefficients, and κ of a material is refused beside it.
+#[test]
+fn wsgg_of_one_grey_gas_is_the_grey_gas() {
+    let sigma = foehncraft_radiation::SIGMA;
+    let k = 0.4 * sigma * 1e9 / 10.0;
+    let keys = "bundles = 20000\nerror = 0.005\nmin_bundles = 5000\nmax_bundles = 400000\n\
+                interval = 5\nmax_interval = 100\naverage = 10";
+    let gas = "[radiation.gas]\nmodel = \"wsgg\"\ncoefficients = \"table\"\nx_h2o = 0.1\n\
+               x_co2 = 0.1\nk = [50.0]\nb = [[1.0]]";
+    let grey = run_case(&slab_case(k, keys), "wsgg_grey_reference");
+    let case = slab_case(k, &format!("{keys}\n{gas}"));
+    let refused_text = case.clone();
+    let case = case.replace("absorption_coefficient = 10.0\n", "");
+    let r = run_case(&case, "wsgg_one_gas");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    let flux = |r: &FlowReport| {
+        -temperature(r)
+            .boundaries
+            .iter()
+            .find(|b| b.boundary == "ymax")
+            .unwrap()
+            .flux
+    };
+    let (q, q0) = (flux(&r), flux(&grey));
+    let rad = r.solves[0].radiation.as_ref().unwrap();
+    eprintln!(
+        "WSGG of one gas: q {q:.1} W/m², grey {q0:.1} W/m²; {:?}",
+        rad.spectral
+    );
+    assert!(rad.ledger_closed);
+    assert!((q / q0 - 1.0).abs() < 0.01, "{q} against {q0}");
+    let sp = rad.spectral.as_ref().expect("the WSGG record");
+    assert_eq!((sp.coefficients.as_str(), sp.gases), ("table", 1));
+    assert!((sp.absorption[0] - 10.0).abs() < 1e-12 && (sp.ratio - 1.0).abs() < 1e-15);
+    let (code, msg) = refused(&refused_text);
+    assert!(
+        code.starts_with("RAD") && msg.contains("absorption_coefficient"),
+        "{code}: {msg}"
+    );
+}
