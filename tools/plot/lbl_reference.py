@@ -14,16 +14,24 @@ and a cold layer at several Planck temperatures; middle, the total
 emissivities line by line and our own fitted WSGG model; right, the radiative
 source along the slab, exact line by line, FSCK and the fitted WSGG model.
 
+lbl_slw.png (RA4 groundwork): left, the absorption-line blackbody
+distribution function F(C) of the hottest and a cold layer at several
+blackbody temperatures (the SLW tables); middle, the SLW wall flux error
+against the exact slab as grey gases are added, next to FSCK with 32 g
+points; right, the radiative source along the slab, exact, FSCK and SLW.
+
     pip install matplotlib numpy
     python3 -m tools.plot.lbl_reference slab output/lbl_synthetic_slab docs/figures/gallery/lbl_slab.png
     python3 -m tools.plot.lbl_reference box output/lbl_synthetic_box docs/figures/gallery/lbl_box.png
     python3 -m tools.plot.lbl_reference fsck output/lbl_synthetic_fsck_wsgg docs/figures/gallery/lbl_fsck_wsgg.png
+    python3 -m tools.plot.lbl_reference slw output/lbl_synthetic_slw docs/figures/gallery/lbl_slw.png
 
 after
 
     target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_slab.json
     target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_box.json
     target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_fsck_wsgg.json
+    target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_slw.json
 """
 import csv
 import json
@@ -244,10 +252,86 @@ def fsck(out, png):
     print(png, s["exact_wall_net"], s["fsck_wall_net"], s["wsgg_wall_net"], w["rms_error"], w["max_error"])
 
 
+def slw(out, png):
+    out = Path(out)
+    ad = read_csv(out / "albdf.csv")
+    cs = need(ad, "cross_section_m2_mol", out / "albdf.csv")
+    ff = need(ad, "F", out / "albdf.csv")
+    tb = need(ad, "planck_temperature_K", out / "albdf.csv")
+    tg = need(ad, "temperature_K", out / "albdf.csv")
+    state = np.array(ad["state"])
+    cv = read_csv(out / "slw_convergence.csv")
+    ng = need(cv, "gases", out / "slw_convergence.csv")
+    e0 = need(cv, "error_0", out / "slw_convergence.csv")
+    e1 = need(cv, "error_1", out / "slw_convergence.csv")
+    sl = read_csv(out / "slab.csv")
+    x = need(sl, "x_m", out / "slab.csv")
+    t = need(sl, "temperature_K", out / "slab.csv")
+    ex = need(sl, "source_exact_W_m3", out / "slab.csv")
+    fs = need(sl, "source_fsck_W_m3", out / "slab.csv")
+    sw = need(sl, "source_slw_W_m3", out / "slab.csv")
+    s = json.loads((out / "lbl.json").read_text())["slab"]
+    cmap = matplotlib.colormaps[RAINBOW]
+
+    fig, axs = plt.subplots(1, 3, figsize=(15.0, 4.7))
+    ax = axs[0]
+    hot = sl["state"][int(np.argmax(t))]
+    cold = sl["state"][int(np.argmin(t))]
+    tbs = sorted(set(tb))
+    for name, style in [(hot, "-"), (cold, "--")]:
+        for i, tv in enumerate(tbs):
+            sel = (state == name) & (tb == tv)
+            lab = f"{name} ({tg[sel][0]:.0f} K), T_b {tv:.0f} K"
+            ax.semilogx(cs[sel], ff[sel], style, color=cmap(0.1 + 0.8 * i / max(len(tbs) - 1, 1)), lw=1.5, label=lab)
+    ax.set_xlabel("absorption cross section C (m²/mol)")
+    ax.set_ylabel("F(C): blackbody fraction with C_η < C")
+    ax.set_ylim(0.0, 1.02)
+    ax.set_title("ALBDF of the states (SLW tables)", fontsize=9.5)
+    ax.legend(loc="lower right", fontsize=6.5, frameon=False)
+
+    ax = axs[1]
+    fe = s["fsck_wall_error"]
+    lo, hi = -30.0, 20.0
+    for k, (err, mk, c, lab) in enumerate([(e0, "o", cmap(0.15), "SLW, wall at x = 0"), (e1, "s", cmap(0.85), "SLW, wall at x = 1 m")]):
+        y = 100 * err
+        ax.semilogx(ng, np.clip(y, lo, hi), mk + "-", ms=4, lw=1.4, color=c, label=lab)
+        for n, v in zip(ng, y):
+            if v > hi or v < lo:
+                ax.annotate(f"{v:+.0f} %", (n, np.clip(v, lo, hi)), textcoords="offset points", xytext=(7, -4 - 10 * k if v > hi else 2 + 10 * (1 - k)), fontsize=7, color=c)
+    ax.set_ylim(lo - 2.0, hi + 2.0)
+    ax.axhline(100 * fe[0], color=cmap(0.15), lw=1.0, ls=":", label=f"FSCK 32 g points, x = 0 ({100 * fe[0]:+.1f} %)")
+    ax.axhline(100 * fe[1], color=cmap(0.85), lw=1.0, ls=":", label=f"FSCK 32 g points, x = 1 m ({100 * fe[1]:+.1f} %)")
+    ax.axhline(0.0, color="#999999", lw=0.6)
+    ax.set_xlabel("number of grey gases (plus the transparent one)")
+    ax.set_ylabel("wall flux error against line by line (%)")
+    ax.set_title("SLW converges to the FSCK answer (off-scale values labelled)", fontsize=9.5)
+    ax.legend(loc="lower right", fontsize=7, frameon=False)
+
+    ax = axs[2]
+    ax2 = ax.twinx()
+    ax2.plot(x, t, color="#bbbbbb", lw=1.2, label="temperature")
+    ax2.set_ylabel("temperature (K)", color="#888888")
+    ex0 = s["exact_wall_net"][0]
+    se = s["slw_wall_error"][0]
+    ax.plot(x, ex / 1e3, color=cmap(0.02), lw=2.2, label="exact line by line")
+    ax.plot(x, fs / 1e3, "o-", ms=3.5, lw=1.0, color=cmap(0.45), label=f"FSCK, 32 g points (wall {100 * fe[0]:+.1f} %)")
+    ax.plot(x, sw / 1e3, "s-", ms=3.5, lw=1.0, color=cmap(0.92), label=f"SLW, 10 grey gases (wall {100 * se:+.1f} %)")
+    ax.axhline(0.0, color="#999999", lw=0.6)
+    ax.set_xlabel("x (m)")
+    ax.set_ylabel("radiative source (kW/m³)")
+    ax.set_title(f"Slab of 1 m, peak 1800 K: wall flux {ex0:.0f} W/m² exact", fontsize=9.5)
+    h1, l1 = ax.get_legend_handles_labels()
+    h2, l2 = ax2.get_legend_handles_labels()
+    ax.legend(h1 + h2, l1 + l2, loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=2, fontsize=7.5, frameon=False)
+    fig.tight_layout()
+    fig.savefig(png, dpi=110)
+    print(png, s["exact_wall_net"], s["fsck_wall_net"], s["slw_wall_net"])
+
+
 def main():
-    if len(sys.argv) != 4 or sys.argv[1] not in ("slab", "box", "fsck"):
-        sys.exit("usage: python3 -m tools.plot.lbl_reference slab|box|fsck OUT_DIR PNG")
-    {"slab": slab, "box": box, "fsck": fsck}[sys.argv[1]](sys.argv[2], sys.argv[3])
+    if len(sys.argv) != 4 or sys.argv[1] not in ("slab", "box", "fsck", "slw"):
+        sys.exit("usage: python3 -m tools.plot.lbl_reference slab|box|fsck|slw OUT_DIR PNG")
+    {"slab": slab, "box": box, "fsck": fsck, "slw": slw}[sys.argv[1]](sys.argv[2], sys.argv[3])
 
 
 if __name__ == "__main__":

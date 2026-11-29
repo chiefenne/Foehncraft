@@ -30,7 +30,9 @@ reader, Voigt spectra on a fine grid, exact layered slab, spectral Monte
 Carlo in slabs and boxes), checked on synthetic line lists. RA3 part 2 in
 #385: k-distribution tables, the FSCK slab against the exact slab, and
 our own WSGG coefficients fitted to line-by-line emissivities, still on
-synthetic lines; HITEMP 2010 runs follow with the data.
+synthetic lines; HITEMP 2010 runs follow with the data. RA4 groundwork in
+#386: ALBDF tables and the rank-correlated SLW slab from the same spectra,
+and the D201 entries of the non-grey benchmarks (DATA_SOURCES 3m).
 
 ## 1. Answer in short
 

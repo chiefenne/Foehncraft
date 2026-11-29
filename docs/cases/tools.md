@@ -25,6 +25,7 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `circuits_drum_loop.json` | `circuits.run` | the natural circulation loop of a drum boiler into `output/drum_natural_circulation` ([gallery 312](../gallery/circuits.md#water-steam-circuits)) |
 | `lbl_synthetic_slab.json` | `radiation.lbl` | the line-by-line slab of synthetic gas into `output/lbl_synthetic_slab` ([gallery 383](../gallery/radiation.md#line-by-line)) |
 | `lbl_synthetic_fsck_wsgg.json` | `radiation.lbl` | the slab exact, with FSCK and with our own WSGG fit, k-distribution tables, into `output/lbl_synthetic_fsck_wsgg` ([gallery 385](../gallery/radiation.md#fsck-wsgg)) |
+| `lbl_synthetic_slw.json` | `radiation.lbl` | the slab exact, with FSCK and with SLW, the SLW convergence and ALBDF tables, into `output/lbl_synthetic_slw` ([gallery 386](../gallery/radiation.md#slw-albdf)) |
 | `lbl_synthetic_box.json` | `radiation.lbl` | spectral Monte Carlo in a box with a hot zone into `output/lbl_synthetic_box` ([gallery 383](../gallery/radiation.md#line-by-line)) |
 | `structure_reed_beam.json` | `structure.run` | the reed valve beam with a rigid clamp: static deflection and eight modes into `output/reed_beam` ([gallery 295](../gallery/structure.md#reed-beam)) |
 | `structure_reed_beam_clamp_springs.json` | `structure.run` | the same reed on clamp springs (D290) into `output/reed_beam_clamp_springs` |

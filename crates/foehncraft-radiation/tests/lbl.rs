@@ -6,7 +6,9 @@
 use foehncraft_radiation::exact::{cube_wall_flux_mean, slab_wall_flux};
 use foehncraft_radiation::lbl::boxmc::{self, BoxDomain, BoxWall};
 use foehncraft_radiation::lbl::hitran::{Partition, PartitionSet};
-use foehncraft_radiation::lbl::kdist::{GQuadrature, fsck_slab_points};
+use foehncraft_radiation::lbl::kdist::{
+    GQuadrature, fsck_slab_points, molar_density, slw_quadrature,
+};
 use foehncraft_radiation::lbl::slab::{self, McSettings, Slab, SlabWall};
 use foehncraft_radiation::lbl::spectrum::{
     self, ATM, Grid, K_B, LineShape, Profile, SIGMA, State, absorption, integrate, planck,
@@ -527,5 +529,68 @@ fn wsgg_fit_to_the_line_by_line_emissivities() {
         assert!(f.a_min > -0.01 && f.a_sum_max < 1.0, "{f:?}");
         assert!(f.k.windows(2).all(|p| p[0] < p[1]));
         last = f.rms_error;
+    }
+}
+
+#[test]
+fn slw_converges_to_the_line_by_line_slab_and_to_fsck() {
+    let g = Grid::new(1100.0, 4300.0, 0.02).unwrap();
+    let cold = SlabWall {
+        temperature: 300.0,
+        emissivity: 1.0,
+    };
+    // isothermal, homogeneous: SLW converges to the exact slab with the
+    // number of grey gases
+    let st = |t: f64| State {
+        temperature: t,
+        pressure: ATM,
+        mole_fractions: vec![(1, 0.2)],
+    };
+    let sp = synthetic_spectra(&[1500.0], &g);
+    let nmol = molar_density(&st(1500.0));
+    for l in [0.05, 0.5, 5.0] {
+        let s = Slab {
+            thickness: vec![l / 10.0; 10],
+            temperature: vec![1500.0; 10],
+            spectrum: vec![0; 10],
+            walls: [cold; 2],
+        };
+        let ex = slab::exact(&s, &sp, &g).unwrap();
+        for (n, tol) in [(10, 0.05), (20, 0.01), (40, 2.5e-3)] {
+            let (q, _) = slw_quadrature(&sp[0], &g, 1500.0, nmol, n, 1e-5, 1e2);
+            let pts = fsck_slab_points(&s, &sp, &g, &sp[0], 1500.0, &q);
+            let r = slab::exact_points(&s.thickness, &pts).unwrap();
+            let e = r.wall_net[0] / ex.wall_net[0] - 1.0;
+            assert!(e.abs() < tol, "L {l}, {n} grey gases: {e:.2e}");
+        }
+    }
+    // non-isothermal: the rank-correlated SLW tends to the FSCK answer
+    let temps = [800.0, 1400.0, 1800.0, 1200.0, 600.0];
+    let spectra = synthetic_spectra(&temps, &g);
+    let s = Slab {
+        thickness: vec![0.1; 5],
+        temperature: temps.to_vec(),
+        spectrum: vec![0, 1, 2, 3, 4],
+        walls: [cold; 2],
+    };
+    let fs = {
+        let q = GQuadrature::two_panel(32, 0.9);
+        let pts = fsck_slab_points(&s, &spectra, &g, &spectra[2], 1800.0, &q);
+        slab::exact_points(&s.thickness, &pts).unwrap()
+    };
+    let (q, _) = slw_quadrature(
+        &spectra[2],
+        &g,
+        1800.0,
+        molar_density(&st(1800.0)),
+        20,
+        1e-5,
+        1e2,
+    );
+    let pts = fsck_slab_points(&s, &spectra, &g, &spectra[2], 1800.0, &q);
+    let r = slab::exact_points(&s.thickness, &pts).unwrap();
+    for side in 0..2 {
+        let d = r.wall_net[side] / fs.wall_net[side] - 1.0;
+        assert!(d.abs() < 0.01, "wall {side}: SLW {d:.3} from FSCK");
     }
 }

@@ -251,6 +251,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   reference state) against the exact slab, and fits our own WSGG
   coefficients (grey gases k_j, polynomial weights a_j(T)) to the
   line-by-line total emissivities ([gallery 385](gallery/radiation.md#fsck-wsgg)).
+- **SLW model and ALBDF tables (RA4 groundwork).** From the same spectra
+  `radiation.lbl` writes the absorption-line blackbody distribution
+  function F(C; φ, T_b) of every state (the SLW tables) and solves the
+  slab with the rank-correlated SLW model against the exact slab, with a
+  sweep over the number of grey gases: it converges to line by line in
+  isothermal slabs and to the FSCK answer in non-isothermal ones
+  ([gallery 386](gallery/radiation.md#slw-albdf)).
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element
   solver for reed valves and other parts the flow moves (L53):
   Euler–Bernoulli and Timoshenko beams, MITC4 and MITC3+ shells (plates

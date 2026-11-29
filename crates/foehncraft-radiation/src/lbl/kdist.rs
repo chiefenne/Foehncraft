@@ -272,6 +272,93 @@ pub fn fsck_slab_points(
         .collect()
 }
 
+/// The absorption-line blackbody distribution function (ALBDF) of the SLW
+/// model (Denison & Webb 1993): F(C; φ, T_b), the fraction of the
+/// blackbody emission at T_b over the grid where the absorption cross
+/// section κ_η/N of the state is below C. `molar_density` N is the molar
+/// density of the absorbing gas (mol/m³), so C is in m²/mol. F is the
+/// k-distribution g(T_b, φ, k) at k = N·C.
+pub fn albdf(
+    kappa: &[f64],
+    grid: &Grid,
+    t_b: f64,
+    molar_density: f64,
+    cross_sections: &[f64],
+) -> Vec<f64> {
+    let s = Sorted::new(kappa);
+    let c = s.cumulative(grid, t_b);
+    cross_sections
+        .iter()
+        .map(|&cs| {
+            let k = cs * molar_density;
+            // number of sorted points with κ < k
+            let j = s.order.partition_point(|&i| kappa[i as usize] < k);
+            if j == 0 { 0.0 } else { c[j - 1] }
+        })
+        .collect()
+}
+
+/// The molar density of the absorbing gases of a state (mol/m³): the sum
+/// of their mole fractions times p/(R T).
+pub fn molar_density(state: &super::spectrum::State) -> f64 {
+    let x: f64 = state.mole_fractions.iter().map(|m| m.1).sum();
+    x * state.pressure / (super::spectrum::K_B * super::spectrum::N_A * state.temperature)
+}
+
+/// The quadrature of the SLW model with `gases` grey gases on the
+/// reference state: supplemental cross sections C̃ evenly spaced in the
+/// logarithm from `c_min` to `c_max` (m²/mol), the grey gas j between
+/// C̃_{j−1} and C̃_j with weight F(C̃_j) − F(C̃_{j−1}) at T_ref and the
+/// transparent gas below C̃_0. As g nodes the correlated (rank-correlated
+/// SLW, Solovjov et al. 2017) model is the FSCK model of
+/// [`fsck_slab_points`] on these cells; the node of grey gas j is the g
+/// where the reference cross section is the geometric mean of its edges
+/// (Denison & Webb 1993). Cells without weight are left out. Returns the
+/// quadrature and the cross sections of the nodes.
+pub fn slw_quadrature(
+    reference: &[f64],
+    grid: &Grid,
+    t_ref: f64,
+    molar_density: f64,
+    gases: usize,
+    c_min: f64,
+    c_max: f64,
+) -> (GQuadrature, Vec<f64>) {
+    let n = gases.max(1);
+    let edges: Vec<f64> = (0..=n)
+        .map(|j| c_min * (c_max / c_min).powf(j as f64 / n as f64))
+        .collect();
+    let f_edge = albdf(reference, grid, t_ref, molar_density, &edges);
+    let mids: Vec<f64> = edges.windows(2).map(|e| (e[0] * e[1]).sqrt()).collect();
+    let f_mid = albdf(reference, grid, t_ref, molar_density, &mids);
+    let mut g = Vec::new();
+    let mut w = Vec::new();
+    let mut cs = Vec::new();
+    // the transparent gas: [0, F(C̃_0)], node in the middle of the cell
+    if f_edge[0] > 0.0 {
+        g.push(0.5 * f_edge[0]);
+        w.push(f_edge[0]);
+        cs.push(0.0);
+    }
+    for j in 0..n {
+        let wj = f_edge[j + 1] - f_edge[j];
+        if wj > 0.0 {
+            // the node inside its cell, also when F jumps at the mean
+            g.push(f_mid[j].clamp(f_edge[j] + 1e-12 * wj, f_edge[j + 1] - 1e-12 * wj));
+            w.push(wj);
+            cs.push(mids[j]);
+        }
+    }
+    // the strongest lines above C̃_n join the last grey gas
+    let rest = 1.0 - f_edge[n];
+    if rest > 0.0
+        && let Some(last) = w.last_mut()
+    {
+        *last += rest;
+    }
+    (GQuadrature { g, w }, cs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,5 +391,22 @@ mod tests {
         // at T = T₀ there is no stretching
         let a = stretching(&kap, &grid, 1500.0, 1500.0, &q);
         assert!(a.iter().all(|&v| (v - 1.0).abs() < 1e-9), "{a:?}");
+    }
+
+    #[test]
+    fn albdf_is_the_k_distribution_in_cross_sections() {
+        let grid = Grid::new(1000.0, 3000.0, 0.5).unwrap();
+        let kap: Vec<f64> = (0..grid.n)
+            .map(|i| if i % 2 == 0 { 0.5 } else { 5.0 })
+            .collect();
+        let n = 2.0;
+        let f = albdf(&kap, &grid, 1200.0, n, &[0.1, 0.3, 1.0, 3.0, 10.0]);
+        assert_eq!(f[0], 0.0);
+        assert!((f[1] - 0.5).abs() < 0.01, "{f:?}");
+        assert!((f[2] - 0.5).abs() < 0.01 && (f[3] - 1.0).abs() < 1e-12 && f[4] == 1.0);
+        let (q, cs) = slw_quadrature(&kap, &grid, 1200.0, n, 6, 0.01, 10.0);
+        assert!((q.w.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        assert_eq!(q.w.len(), cs.len());
+        assert!(q.g.windows(2).all(|p| p[0] < p[1]));
     }
 }
