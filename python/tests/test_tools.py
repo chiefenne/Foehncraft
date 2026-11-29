@@ -77,7 +77,7 @@ def test_every_tool_through_call(tmp_path):
         "result.read": {"dir": out},
         "result.page": {"dir": out, "series": "residuals", "limit": 5},
         # the stepping API (D105): `session` is filled in after the open
-        "flow.session.open": {"case": case},
+        "flow.session.open": {"case": CASES / "session_cavity_teacher.toml"},
         "flow.session.info": {"session": None},
         "flow.session.advance": {"session": None, "n": 3},
         "flow.session.get": {"session": None, "fields": ["pressure"]},
