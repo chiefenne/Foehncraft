@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**172 features: 49 verified, 120 partial, 3 unverified.**
+**173 features: 49 verified, 121 partial, 3 unverified.**
 
 ## How a grade is computed
 
@@ -109,6 +109,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Conjugate heat transfer | [Contact resistances and thin walls](#cht-contact-thin-wall) | verified |
 | Conjugate heat transfer | [Orthotropic solids (axes per region)](#cht-orthotropic) | verified |
 | Conjugate heat transfer | [Heat sources per region](#cht-region-source) | partial |
+| Radiation | [Line-by-line reference of gas radiation: Voigt spectra from HITRAN/HITEMP or synthetic lines, the exact slab, spectral Monte Carlo in slabs and boxes (RA3, part 1)](#radiation-lbl) | partial |
 | Buoyancy | [Gravity and the Boussinesq buoyancy (balanced force)](#buoyancy-boussinesq) | partial |
 | Buoyancy | [Reduced and static pressure at pressure boundaries](#buoyancy-pressure-kind) | verified |
 | Buoyancy | [Low-Mach variable density ρ(T, p₀)](#buoyancy-variable-density) | partial |
@@ -1465,6 +1466,29 @@ Gaps:
 Gaps:
 
 - no exact solution with a volumetric source (for example the parabolic temperature of a heated slab)
+
+## Radiation
+
+<a id="radiation-lbl"></a>
+
+### Line-by-line reference of gas radiation: Voigt spectra from HITRAN/HITEMP or synthetic lines, the exact slab, spectral Monte Carlo in slabs and boxes (RA3, part 1)
+
+**partial** (gaps written) · id `radiation.lbl` · switch `tool radiation.lbl; [lbl]` · decisions D107, D201
+
+- exact: [`elsasser_band_closed_sum`](../../crates/foehncraft-radiation/tests/lbl.rs): 401 equal Lorentz lines: κ within 2·10⁻³ of Elsasser's closed sum (the lines beyond the cut corrected) ([results](../gallery/radiation.md#line-by-line))
+- exact: [`ladenburg_reiche_equivalent_width`](../../crates/foehncraft-radiation/tests/lbl.rs): one Lorentz line through 0.01 to 3 m: the equivalent width within 10⁻⁴ of Ladenburg–Reiche
+- exact: [`grey_slab_exact`](../../crates/foehncraft-radiation/tests/lbl.rs): isothermal grey slab τ 0.1, 1, 5: the exact layered slab within 10⁻¹⁰ of σT⁴(1 − 2E₃(τ)), the sources balance the walls
+- exact: [`monte_carlo_slab_against_the_exact_line_by_line_slab`](../../crates/foehncraft-radiation/tests/lbl.rs): spectral Monte Carlo slab of 5 layers of synthetic gas (600 to 1800 K): walls and layer sources within 4 standard errors (below 1 %) of the exact line-by-line slab; bitwise on 1, 3 and 4 threads
+- exact: [`grey_cube_against_the_exact_wall_flux`](../../crates/foehncraft-radiation/tests/lbl.rs): grey cube κL = 1 on 8³ cells: every wall within 4 standard errors (0.2 %) of the own quadrature of the wall flux; energy account to 10⁻⁹
+- exact: [`box_with_mirror_sides_is_the_slab`](../../crates/foehncraft-radiation/tests/lbl.rs): box with four mirror sides and three layers of synthetic gas: the end walls within 4 standard errors of the exact line-by-line slab; bitwise on 2 and 4 threads
+- exact: [`grey_walls_across_a_transparent_slab`](../../crates/foehncraft-radiation/tests/lbl.rs): grey walls ε 0.6/0.3 across a transparent slab: within 4 standard errors of σ(T₁⁴ − T₂⁴)/(1/ε₁ + 1/ε₂ − 1)
+
+Gaps:
+
+- no real line list in the tests or the gallery: HITEMP and HITRAN stay out of the repository, the checks use synthetic lines (RA3 part 2 runs HITEMP 2010)
+- no comparison yet with published line-by-line slab results (Bordbar et al. 2014; D201 entries come with RA3 part 2 and RA4)
+- no k-distributions, WSGG or FSCK tables yet (RA3 part 2)
+- uniform boxes of cells only; no scattering, no soot or particles
 
 ## Buoyancy
 
