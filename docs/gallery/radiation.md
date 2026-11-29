@@ -1,6 +1,6 @@
 # Thermal radiation
 
-Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models.
+Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it.
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
@@ -8,6 +8,7 @@ Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo t
 | 281 | [Paths of energy bundles in the box furnace, and the net flux into every wall](#furnace-paths) | R1a | `foehncraft_radiation::Domain::trace` |
 | 380 | [Radiation across the air gap of two concentric pipes, transparent and participating](#radiation-gaps) | R1b | `[radiation]` `regions`, `bundles`, `interval`, `average`, `emissivity.<boundary>`; `[materials.<name>]` `emissivity`, `absorption_coefficient`; periodic wrap; `result.json` `radiation` |
 | 383 | [Line by line: the spectrum of a hot gas, a non-isothermal slab and a box with a hot zone](#line-by-line) | RA3 | tool `radiation.lbl`; `[lbl]` `lines`, `synthetic`, `partition`, `grid`, `[[lbl.state]]`, `[lbl.slab]`, `[lbl.box]` |
+| 385 | [k-distributions, the FSCK slab and our own WSGG fit from the line-by-line spectra](#fsck-wsgg) | RA3 | tool `radiation.lbl`; `[lbl.slab] fsck`, `[lbl.kdist]`, `[lbl.wsgg]` |
 
 ---
 
@@ -359,4 +360,84 @@ target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthet
 pip install matplotlib numpy
 python3 -m tools.plot.lbl_reference slab output/lbl_synthetic_slab docs/figures/gallery/lbl_slab.png
 python3 -m tools.plot.lbl_reference box output/lbl_synthetic_box docs/figures/gallery/lbl_box.png
+```
+
+---
+<a id="fsck-wsgg"></a>
+## 385. k-distributions, the FSCK slab and our own WSGG fit from the line-by-line spectra
+
+<img src="../figures/gallery/lbl_fsck_wsgg.png" alt="Left: k-distributions k(g) on a logarithmic scale from 1e-6 to 100 per metre against g from 0 to 1, for the hottest layer at 1782 K (solid) and a cold layer at 402 K (dashed), each Planck-weighted at 500, 1000, 1500 and 2000 K in blue, green, orange and dark red: zero (the windows) up to g of about 0.25 to 0.33, then rising smoothly to about 100 per metre at g = 1. Middle: total emissivities from 0.001 to 0.3 against the pressure path from 0.001 to 10 m atm on logarithmic axes, line-by-line points and the fitted four-gas WSGG curves through them at 400, 800, 1200, 1600 and 2000 K from blue to dark red; rms error 1.5 %, largest 7.4 %. Right: the radiative source along the 1 m slab with its temperature peak of 1800 K near x = 0.4 m, the exact line-by-line curve in blue, FSCK with 32 g points in green close to it, the fitted WSGG model in dark red above it in the cold layers; the wall flux is 5.6 % low with FSCK and 15.8 % low with WSGG" width="1650" height="517">
+
+**What it is.** RA3 part 2 turns the line-by-line spectra of gallery 383
+into the quantities of the band models, so that RA2 (WSGG) and RA4 (FSCK,
+SLW) get their tables from our own spectra and a reference to check them
+against.
+
+* **k-distributions.** Sorting κ_η of a state and accumulating the
+  Planck weights at T_p in that order gives g(T_p, φ, k), the
+  Planck-weighted fraction of the spectrum with κ_η below k; its inverse
+  k(g) is smooth and monotonic and replaces the spectrum (Modest & Zhang
+  2002; Modest 2003). The g quadrature is Gauss–Legendre on two panels,
+  [0, 0.9] and [0.9, 1], half of the points in the steep top where the
+  strong line centres are. `[lbl.kdist]` writes k(g) of every state at
+  chosen Planck temperatures into `kdist.csv`: the table a FSCK look-up
+  is made of.
+* **The FSCK slab.** The correlated method picks a reference state φ₀ at
+  T₀; at every g₀ node a layer takes k(T₀, φ_j; g₀), its own spectrum
+  Planck-weighted at T₀, and emits a(T_j, T₀, g₀)·E_b(T_j) with the
+  stretching factor of the reference spectrum, averaged over each g cell
+  so that Σ w a = 1 exactly. The slab is then solved exactly in every g
+  node with the same exponential-integral solver as the line-by-line
+  slab (one quadrature-point solver for both), so the difference between
+  the two is the error of the FSCK model alone.
+* **Our own WSGG coefficients.** `[lbl.wsgg]` computes the total
+  emissivities ε(T, p_a L) of a mixture line by line over a table of
+  temperatures and pressure paths and fits
+  ε ≈ Σ_j a_j(T)(1 − e^{−k_j p_a L}) with a_j(T) polynomials in T/T_ref:
+  for given k_j the polynomial coefficients follow from a linear least
+  squares fit of the relative error (Householder QR), and the k_j from
+  Nelder–Mead on log k_j from three starts. This is how the published fits
+  are made (Bordbar, Węcel & Hyppänen 2014); done on our own spectra the
+  coefficients are our own. The fitted model is solved in the slab too
+  (one grey gas per quadrature point plus the transparent window).
+
+**The case** (`lbl_synthetic_fsck_wsgg.toml`): the slab of gallery 383
+(1 m, 20 layers, peak 1782 K, black walls at 300 K, open synthetic gas,
+not the spectrum of water or carbon dioxide), 4 s on 4 threads.
+
+| solution | net flux into the wall at x = 0 | at x = L |
+|---|---|---|
+| exact line by line | 11 529 W/m² | 10 698 W/m² |
+| FSCK, 32 g points, reference the hottest layer | 10 888 W/m² (−5.6 %) | 9 674 W/m² (−9.6 %) |
+| own WSGG fit, 4 grey gases, a_j(T) of order 4 | 9 711 W/m² (−15.8 %) | 8 473 W/m² (−20.8 %) |
+
+The WSGG fit reproduces the line-by-line emissivities from 400 to 2000 K
+and 0.001 to 10 m·atm with an rms error of 1.5 % (largest 7.4 %), with
+k_j = 0.25, 2.98, 30.3 and 295 1/(m·atm). In the slab both models are
+close in the hot core, where most of the radiation is emitted, and miss in
+the cold layers: the spectrum of the hot gas is not the spectrum of the
+cold gas at the same g (FSCK) or the same grey gas (WSGG). That is the
+correlation error the multi-scale FSCK and the SLW reference approach of
+RA4 address; the synthetic gas, whose bands widen strongly with
+temperature, makes it larger than real water vapour would. Real HITEMP
+2010 spectra and the published non-homogeneous slabs (Bordbar et al.
+2014) follow once the data is downloaded.
+
+**Checks** (`crates/foehncraft-radiation/tests/lbl.rs` and the unit tests
+of `lbl::kdist`, `lbl::wsgg_fit`):
+
+| check | result | exact |
+|---|---|---|
+| Gauss–Legendre, 6 points | x⁰ … x¹¹ to 10⁻¹³ | the integral |
+| k(g) of a flat spectrum; stretching factors | constant to 10⁻¹²; Σ w a = 1 to 10⁻¹², a = 1 at T = T₀ | |
+| FSCK, homogeneous isothermal slab of 0.05, 0.5, 5 m | 3·10⁻² with 8, 4·10⁻³ with 16, 2·10⁻³ with 32 g points | exact line-by-line slab |
+| FSCK, 5 layers 600 to 1800 K | wall fluxes 2 to 15 % low for three reference states, hot core within 5 % | exact line-by-line slab (the correlation error, kept known) |
+| WSGG fit of a known 3-gas model | 10⁻⁵, k_j to 10⁻³ | the model's emissivities |
+| WSGG fit of the synthetic gas, 3, 4, 5 grey gases | rms 5, 2.5, 2 % or better, falling with more gases; a_j ≥ 0, Σ a_j < 1 | line-by-line emissivities |
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_fsck_wsgg.json
+pip install matplotlib numpy
+python3 -m tools.plot.lbl_reference fsck output/lbl_synthetic_fsck_wsgg docs/figures/gallery/lbl_fsck_wsgg.png
 ```

@@ -244,6 +244,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   against the Elsasser band, the Ladenburg–Reiche equivalent width, the
   grey slab and cube, and the exact slab
   ([gallery 383](gallery/radiation.md#line-by-line)).
+- **k-distributions, FSCK slab and own WSGG fit (RA3, part 2).** From the
+  line-by-line spectra `radiation.lbl` writes k-distribution tables
+  k(T_p, φ; g) on a two-panel Gauss–Legendre g quadrature, solves the
+  slab with the full-spectrum correlated-k method (stretching factors of a
+  reference state) against the exact slab, and fits our own WSGG
+  coefficients (grey gases k_j, polynomial weights a_j(T)) to the
+  line-by-line total emissivities ([gallery 385](gallery/radiation.md#fsck-wsgg)).
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element
   solver for reed valves and other parts the flow moves (L53):
   Euler–Bernoulli and Timoshenko beams, MITC4 and MITC3+ shells (plates

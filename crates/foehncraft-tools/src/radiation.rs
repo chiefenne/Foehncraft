@@ -1,16 +1,20 @@
 //! `radiation.lbl`: the line-by-line reference of spectral gas radiation
 //! (RA3), an offline tool: absorption spectra from a HITRAN or HITEMP line
 //! list (or an open synthetic list), the exact line-by-line slab between
-//! black walls, and spectral Monte Carlo in slabs and boxes.
+//! black walls, and spectral Monte Carlo in slabs and boxes; from the
+//! spectra the FSCK slab, k-distribution tables and our own fitted WSGG
+//! coefficients (RA3 part 2).
 
 use crate::{Action, Category, Ctx, Effects, Tool};
 use anyhow::Result;
 use foehncraft_flow::diag::{self, Diagnostic};
 use foehncraft_radiation::lbl::boxmc::{self, BoxDomain, BoxWall};
 use foehncraft_radiation::lbl::hitran::{self, Filter, Line, Partition, PartitionSet};
+use foehncraft_radiation::lbl::kdist::{self, GQuadrature};
 use foehncraft_radiation::lbl::slab::{self, McSettings, Slab, SlabWall};
 use foehncraft_radiation::lbl::spectrum::{self, Grid, LineShape, Profile, State};
 use foehncraft_radiation::lbl::synthetic;
+use foehncraft_radiation::lbl::wsgg_fit::{self, FitSettings};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -166,6 +170,98 @@ pub struct SlabSpec {
     /// Monte Carlo settings.
     #[serde(default)]
     pub monte_carlo: McSpec,
+    /// Also solve the slab with the FSCK method (black walls) and compare
+    /// it with the exact line-by-line slab.
+    #[serde(default)]
+    pub fsck: Option<FsckSpec>,
+}
+
+/// The g quadrature of the k-distribution methods.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FsckSpec {
+    /// Number of g points (even).
+    #[serde(default = "g_points")]
+    pub points: usize,
+    /// Where the two Gauss–Legendre panels meet in g.
+    #[serde(default = "g_split")]
+    pub split: f64,
+    /// The reference state φ₀ (default: the state of the hottest layer).
+    #[serde(default)]
+    pub reference: Option<String>,
+    /// The reference temperature T₀ (K; default: that of φ₀).
+    #[serde(default)]
+    pub t0: Option<f64>,
+}
+
+fn g_points() -> usize {
+    32
+}
+fn g_split() -> f64 {
+    0.9
+}
+
+/// Tables of k-distributions k(T_p, φ; g) of the states.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KdistSpec {
+    /// Number of g points (even).
+    #[serde(default = "g_points")]
+    pub points: usize,
+    /// Where the two Gauss–Legendre panels meet in g.
+    #[serde(default = "g_split")]
+    pub split: f64,
+    /// Planck temperatures T_p (K); empty: each state at its own
+    /// temperature.
+    #[serde(default)]
+    pub planck_temperatures: Vec<f64>,
+}
+
+/// A fit of WSGG coefficients to line-by-line total emissivities.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WsggSpec {
+    /// Temperatures of the table (K).
+    pub temperatures: Vec<f64>,
+    /// Total pressure (Pa).
+    #[serde(default = "atm")]
+    pub pressure: f64,
+    /// Mole fractions by molecule; the pressure path is that of their sum.
+    pub mole_fractions: BTreeMap<String, f64>,
+    /// Pressure paths p_a·L (m·atm): `count` values spaced evenly in the
+    /// logarithm from `min` to `max`.
+    pub paths: PathRange,
+    /// Number of grey gases.
+    #[serde(default = "gases")]
+    pub gases: usize,
+    /// Polynomial order of the weights a_j(T).
+    #[serde(default = "order")]
+    pub order: usize,
+    /// Reference temperature of the polynomials (K).
+    #[serde(default = "t_ref")]
+    pub t_ref: f64,
+}
+
+/// Values evenly spaced in the logarithm.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PathRange {
+    /// Smallest value.
+    pub min: f64,
+    /// Largest value.
+    pub max: f64,
+    /// Number of values (≥ 2).
+    pub count: usize,
+}
+
+fn gases() -> usize {
+    4
+}
+fn order() -> usize {
+    4
+}
+fn t_ref() -> f64 {
+    1200.0
 }
 
 /// A zone of a box: the cells whose centres lie inside take its state.
@@ -246,6 +342,12 @@ pub struct LblSpec {
     /// A box.
     #[serde(rename = "box", default)]
     pub boxed: Option<BoxSpec>,
+    /// k-distribution tables of the states.
+    #[serde(default)]
+    pub kdist: Option<KdistSpec>,
+    /// A WSGG fit.
+    #[serde(default)]
+    pub wsgg: Option<WsggSpec>,
 }
 
 fn wing() -> f64 {
@@ -314,6 +416,31 @@ pub struct SlabOut {
     pub monte_carlo_wall_net: Option<[[f64; 2]; 2]>,
     /// Largest |MC − exact| in standard errors over walls and layers.
     pub largest_deviation_in_errors: Option<f64>,
+    /// FSCK net flux into the walls (W/m²).
+    pub fsck_wall_net: Option<[f64; 2]>,
+    /// Relative FSCK error of the wall fluxes against the exact slab.
+    pub fsck_wall_error: Option<[f64; 2]>,
+    /// Net flux into the walls with the fitted WSGG model (W/m²).
+    pub wsgg_wall_net: Option<[f64; 2]>,
+}
+
+/// The WSGG fit.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct WsggOut {
+    /// Pressure absorption coefficients k_j (1/(m·atm)).
+    pub k: Vec<f64>,
+    /// Polynomial coefficients b[j][m] of a_j(T) in (T/T_ref)^m.
+    pub b: Vec<Vec<f64>>,
+    /// Reference temperature (K).
+    pub t_ref: f64,
+    /// Root-mean-square relative error over the table.
+    pub rms_error: f64,
+    /// Largest relative error over the table.
+    pub max_error: f64,
+    /// Smallest a_j(T) over the table temperatures.
+    pub a_min: f64,
+    /// Largest Σ a_j(T) over the table temperatures.
+    pub a_sum_max: f64,
 }
 
 /// The box result.
@@ -345,6 +472,8 @@ pub struct LblOutput {
     /// The box.
     #[serde(rename = "box")]
     pub boxed: Option<BoxOut>,
+    /// The WSGG fit.
+    pub wsgg: Option<WsggOut>,
     /// Files written.
     pub files: Vec<PathBuf>,
     /// Wall time (s).
@@ -357,7 +486,7 @@ pub struct Lbl;
 impl Tool for Lbl {
     const ID: &'static str = "radiation.lbl";
     const VERSION: u32 = 1;
-    const SUMMARY: &'static str = "Line-by-line reference of gas radiation (RA3): absorption spectra from a HITRAN/HITEMP line list or an open synthetic list (Voigt profiles on a fine wavenumber grid), the exact line-by-line slab and spectral Monte Carlo in slabs and boxes; writes `lbl.json` and CSV files.";
+    const SUMMARY: &'static str = "Line-by-line reference of gas radiation (RA3): absorption spectra from a HITRAN/HITEMP line list or an open synthetic list (Voigt profiles on a fine wavenumber grid), the exact line-by-line slab and spectral Monte Carlo in slabs and boxes; from the spectra the FSCK slab, k-distribution tables and fitted WSGG coefficients; writes `lbl.json` and CSV files.";
     const CATEGORY: Category = Category::Radiation;
     const ACTION: Action = Action::StartRun;
     type Input = LblInput;
@@ -386,6 +515,26 @@ impl Tool for Lbl {
 
 fn molecule(name: &str) -> Result<u8> {
     hitran::molecule_number(name).ok_or_else(|| bad(format!("unknown molecule `{name}`")))
+}
+
+fn state_of(name: &str, t: f64, p: f64, x: &BTreeMap<String, f64>) -> Result<State> {
+    let mut v = Vec::new();
+    for (n, f) in x {
+        if !(0.0..=1.0).contains(f) {
+            return Err(bad(format!(
+                "state `{name}`: mole fraction of {n} in [0, 1]"
+            )));
+        }
+        v.push((molecule(n)?, *f));
+    }
+    if !(t > 0.0 && p > 0.0) {
+        return Err(bad(format!("state `{name}`: temperature and pressure > 0")));
+    }
+    Ok(State {
+        temperature: t,
+        pressure: p,
+        mole_fractions: v,
+    })
 }
 
 fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> Result<LblOutput> {
@@ -460,27 +609,12 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
     // states
     let mut states = Vec::new();
     for s in &l.state {
-        let mut x = Vec::new();
-        for (n, v) in &s.mole_fractions {
-            if !(0.0..=1.0).contains(v) {
-                return Err(bad(format!(
-                    "state `{}`: mole fraction of {n} in [0, 1]",
-                    s.name
-                )));
-            }
-            x.push((molecule(n)?, *v));
-        }
-        if !(s.temperature > 0.0 && s.pressure > 0.0) {
-            return Err(bad(format!(
-                "state `{}`: temperature and pressure > 0",
-                s.name
-            )));
-        }
-        states.push(State {
-            temperature: s.temperature,
-            pressure: s.pressure,
-            mole_fractions: x,
-        });
+        states.push(state_of(
+            &s.name,
+            s.temperature,
+            s.pressure,
+            &s.mole_fractions,
+        )?);
     }
     let index = |name: &str| -> Result<usize> {
         l.state
@@ -534,6 +668,90 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
         std::fs::write(&p, csv)?;
         files.push(p);
     }
+    let mut wsgg_out = None;
+    let mut wsgg_fit_done: Option<wsgg_fit::WsggFit> = None;
+    if let Some(w) = &l.wsgg {
+        let r = w.paths;
+        if !(r.min > 0.0 && r.max > r.min && r.count >= 2 && r.count <= 1000) {
+            return Err(bad("wsgg: paths need 0 < min < max and 2 to 1000 values"));
+        }
+        let paths: Vec<f64> = (0..r.count)
+            .map(|i| r.min * (r.max / r.min).powf(i as f64 / (r.count - 1) as f64))
+            .collect();
+        if w.temperatures.is_empty() || w.temperatures.iter().any(|t| t.is_nan() || *t <= 0.0) {
+            return Err(bad("wsgg: temperatures > 0"));
+        }
+        let xa: f64 = w.mole_fractions.values().sum();
+        if !(xa > 0.0 && xa <= 1.0) {
+            return Err(bad("wsgg: the mole fractions sum to a value in (0, 1]"));
+        }
+        let mut ws = Vec::new();
+        for &t in &w.temperatures {
+            let st = state_of("wsgg", t, w.pressure, &w.mole_fractions)?;
+            ws.push(
+                spectrum::absorption(&lines, &st, &q, &grid, &shape)
+                    .map_err(|e| bad(e.to_string()))?,
+            );
+        }
+        let table =
+            wsgg_fit::table_from_spectra(&ws, &grid, &w.temperatures, xa * w.pressure, &paths);
+        let f = wsgg_fit::fit(
+            &table,
+            &FitSettings {
+                gases: w.gases,
+                order: w.order,
+                t_ref: w.t_ref,
+                ..FitSettings::default()
+            },
+        )
+        .map_err(|e| bad(e.to_string()))?;
+        let mut csv = String::from("gas,k_1_m_atm");
+        for m in 0..=w.order {
+            let _ = write!(csv, ",b{m}");
+        }
+        csv.push('\n');
+        for (j, (k, b)) in f.k.iter().zip(&f.b).enumerate() {
+            let _ = write!(csv, "{},{k:.8e}", j + 1);
+            for c in b {
+                let _ = write!(csv, ",{c:.8e}");
+            }
+            csv.push('\n');
+        }
+        let p = dir.join("wsgg.csv");
+        std::fs::write(&p, csv)?;
+        files.push(p);
+        let mut csv = String::from("temperature_K,path_m_atm,emissivity_lbl,emissivity_wsgg\n");
+        for (ti, &t) in table.temperatures.iter().enumerate() {
+            for (li, &pl) in table.paths.iter().enumerate() {
+                let _ = writeln!(
+                    csv,
+                    "{t},{pl:.6e},{:.6e},{:.6e}",
+                    table.eps[ti][li],
+                    f.emissivity(t, pl)
+                );
+            }
+        }
+        let p = dir.join("wsgg_table.csv");
+        std::fs::write(&p, csv)?;
+        files.push(p);
+        ctx.line(&format!(
+            "wsgg: {} grey gases, order {}: rms error {:.2} %, largest {:.2} %",
+            w.gases,
+            w.order,
+            100.0 * f.rms_error,
+            100.0 * f.max_error
+        ));
+        wsgg_fit_done = Some(f.clone());
+        wsgg_out = Some(WsggOut {
+            k: f.k,
+            b: f.b,
+            t_ref: f.t_ref,
+            rms_error: f.rms_error,
+            max_error: f.max_error,
+            a_min: f.a_min,
+            a_sum_max: f.a_sum_max,
+        });
+    }
     let wall = |w: &WallSpec| SlabWall {
         temperature: w.temperature,
         emissivity: w.emissivity,
@@ -572,9 +790,58 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
         } else {
             None
         };
+        let fs = match (&sp.fsck, &ex) {
+            (Some(f), Some(_)) => {
+                let r = match &f.reference {
+                    Some(n) => index(n)?,
+                    None => {
+                        let hot = (0..slab.temperature.len())
+                            .max_by(|&a, &b| slab.temperature[a].total_cmp(&slab.temperature[b]))
+                            .unwrap_or(0);
+                        slab.spectrum[hot]
+                    }
+                };
+                let t_ref = f.t0.unwrap_or(states[r].temperature);
+                let q = quadrature(f.points, f.split)?;
+                let pts = kdist::fsck_slab_points(&slab, &spectra, &grid, &spectra[r], t_ref, &q);
+                ctx.line(&format!(
+                    "slab FSCK: {} g points, reference state `{}` at {t_ref} K",
+                    q.w.len(),
+                    l.state[r].name
+                ));
+                Some(slab::exact_points(&slab.thickness, &pts).map_err(|e| bad(e.to_string()))?)
+            }
+            (Some(_), None) => {
+                return Err(bad(
+                    "slab: the FSCK comparison needs the exact solver (`exact` or `both`)",
+                ));
+            }
+            _ => None,
+        };
+        let wg = match &wsgg_fit_done {
+            Some(f) if slab.walls.iter().all(|w| w.emissivity == 1.0) => {
+                let pa: Vec<f64> = slab
+                    .spectrum
+                    .iter()
+                    .map(|&k| {
+                        states[k].pressure / spectrum::ATM
+                            * states[k].mole_fractions.iter().map(|m| m.1).sum::<f64>()
+                    })
+                    .collect();
+                let pts = wsgg_fit::slab_points(f, &slab, &pa);
+                Some(slab::exact_points(&slab.thickness, &pts).map_err(|e| bad(e.to_string()))?)
+            }
+            _ => None,
+        };
         let mut csv = String::from("x_m,thickness_m,temperature_K,state");
+        if wg.is_some() {
+            csv.push_str(",source_wsgg_W_m3");
+        }
         if ex.is_some() {
             csv.push_str(",source_exact_W_m3");
+        }
+        if fs.is_some() {
+            csv.push_str(",source_fsck_W_m3");
         }
         if mc.is_some() {
             csv.push_str(",source_mc_W_m3,source_mc_error_W_m3");
@@ -590,8 +857,14 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
                 "{mid:.6e},{:.6e},{},{}",
                 slab.thickness[j], slab.temperature[j], l.state[slab.spectrum[j]].name
             );
+            if let Some(w) = &wg {
+                let _ = write!(csv, ",{:.6e}", w.source[j]);
+            }
             if let Some(e) = &ex {
                 let _ = write!(csv, ",{:.6e}", e.source[j]);
+            }
+            if let Some(f) = &fs {
+                let _ = write!(csv, ",{:.6e}", f.source[j]);
             }
             if let Some(m) = &mc {
                 let _ = write!(csv, ",{:.6e},{:.6e}", m.source[j], m.source_error[j]);
@@ -636,6 +909,32 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
                 e.wall_net[0], e.wall_net[1]
             ));
         }
+        let fsck_err = match (&fs, &ex) {
+            (Some(f), Some(e)) => {
+                let r = [
+                    f.wall_net[0] / e.wall_net[0] - 1.0,
+                    f.wall_net[1] / e.wall_net[1] - 1.0,
+                ];
+                ctx.line(&format!(
+                    "slab FSCK: {:.6e}, {:.6e} W/m² ({:+.2} %, {:+.2} % against the exact slab)",
+                    f.wall_net[0],
+                    f.wall_net[1],
+                    100.0 * r[0],
+                    100.0 * r[1]
+                ));
+                Some(r)
+            }
+            _ => None,
+        };
+        if let (Some(w), Some(e)) = (&wg, &ex) {
+            ctx.line(&format!(
+                "slab WSGG fit: {:.6e}, {:.6e} W/m² ({:+.2} %, {:+.2} % against the exact slab)",
+                w.wall_net[0],
+                w.wall_net[1],
+                100.0 * (w.wall_net[0] / e.wall_net[0] - 1.0),
+                100.0 * (w.wall_net[1] / e.wall_net[1] - 1.0)
+            ));
+        }
         if let Some(m) = &mc {
             ctx.line(&format!(
                 "slab Monte Carlo: {:.6e} ± {:.2e}, {:.6e} ± {:.2e} W/m²",
@@ -652,6 +951,9 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
                 ]
             }),
             largest_deviation_in_errors: (ex.is_some() && mc.is_some()).then_some(worst),
+            fsck_wall_net: fs.as_ref().map(|f| f.wall_net),
+            wsgg_wall_net: wg.as_ref().map(|w| w.wall_net),
+            fsck_wall_error: fsck_err,
         });
     }
     let mut box_out = None;
@@ -754,6 +1056,37 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
             balance,
         });
     }
+    if let Some(kd) = &l.kdist {
+        let q = quadrature(kd.points, kd.split)?;
+        let mut csv = String::from("state,temperature_K,planck_temperature_K,g,weight,k_1_m\n");
+        for (i, (s, k)) in l.state.iter().zip(&spectra).enumerate() {
+            let tps = if kd.planck_temperatures.is_empty() {
+                vec![states[i].temperature]
+            } else {
+                kd.planck_temperatures.clone()
+            };
+            for tp in tps {
+                if tp.is_nan() || tp <= 0.0 {
+                    return Err(bad("kdist: Planck temperatures > 0"));
+                }
+                let kg = kdist::k_distribution(k, &grid, tp, &q.g);
+                for ((g, w), kv) in q.g.iter().zip(&q.w).zip(&kg) {
+                    let _ = writeln!(
+                        csv,
+                        "{},{},{tp},{g:.10e},{w:.10e},{kv:.6e}",
+                        s.name, states[i].temperature
+                    );
+                }
+            }
+        }
+        let p = dir.join("kdist.csv");
+        std::fs::write(&p, csv)?;
+        files.push(p);
+        ctx.line(&format!(
+            "kdist: {} g points per state and Planck temperature",
+            q.w.len()
+        ));
+    }
     let out = LblOutput {
         format: "foehncraft.lbl",
         lines: lines.len(),
@@ -762,6 +1095,7 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
         states: out_states,
         slab: slab_out,
         boxed: box_out,
+        wsgg: wsgg_out,
         files: files.clone(),
         seconds: t0.elapsed().as_secs_f64(),
     };
@@ -770,4 +1104,13 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
     out.files.push(p.clone());
     std::fs::write(&p, serde_json::to_string_pretty(&out)? + "\n")?;
     Ok(out)
+}
+
+fn quadrature(points: usize, split: f64) -> Result<GQuadrature> {
+    if !(2..=256).contains(&points) || !points.is_multiple_of(2) || !(split > 0.0 && split < 1.0) {
+        return Err(bad(
+            "g quadrature: an even number of 2 to 256 points, split in (0, 1)",
+        ));
+    }
+    Ok(GQuadrature::two_panel(points, split))
 }
