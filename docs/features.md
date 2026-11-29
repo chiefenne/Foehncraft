@@ -220,8 +220,19 @@ validated range, one mesh only, …) in its report and its JSON result.
   plates, cube of grey gas) and shown on a box furnace with cooled tubes
   ([gallery 259](gallery/radiation.md#furnace)), where chosen bundles
   of the call are traced and drawn over the net flux into the walls
-  ([gallery 281](gallery/radiation.md#furnace-paths)). The coupling
-  to the energy equation follows (R1b).
+  ([gallery 281](gallery/radiation.md#furnace-paths)).
+- **Radiation across gas gaps in conjugate cases (R1b).** `[radiation]`
+  makes any set of gas regions radiate. Their faces to the solids (and to
+  fluids that do not radiate) are grey diffuse walls at the face
+  temperature with the material's `emissivity`, and the gas is transparent
+  or absorbs with `absorption_coefficient`. Symmetry and wedge planes are
+  mirrors, and bundles wrap through periodic pairs. The net powers enter
+  the energy equation as linearised sources every few iterations, from a
+  running mean that damps the statistical noise; the ledger books them.
+  Radiation across the air gap of two concentric pipes gives 44.233 W/m
+  against the exact 44.226 W/m, and a grey gas slab reaches radiative
+  equilibrium with the exact flux to 0.3 %
+  ([gallery 380](gallery/radiation.md#radiation-gaps)).
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element
   solver for reed valves and other parts the flow moves (L53):
   Euler–Bernoulli and Timoshenko beams, MITC4 and MITC3+ shells (plates

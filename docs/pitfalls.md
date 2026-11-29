@@ -1007,3 +1007,18 @@ Found with the circuits behind the walls (SF7c, #356):
   a divergence, the turbulent viscosity in that file had hit its limit
   everywhere while k and ω were those of the last valid step; read ν_t from
   k/ω there, not from the file.
+
+## Monte Carlo radiation coupled to the energy equation
+
+- **Average only what is absorbed, never the net power.** A running mean
+  of the net powers (absorbed minus emitted) holds the emission of the
+  temperatures of earlier calls. In a grey gas slab of negligible
+  conductivity this lag stopped a steady run at Ψ 0.518 instead of the
+  exact 0.553, with the walls out of balance by 16 %. The emission is known
+  exactly from the temperatures of each solve; only the absorbed powers
+  need the mean (R1b, #380).
+- **The residuals cannot tell when the radiation has settled.** Between
+  two calls the energy converges to the sources of the last call, so a
+  run stopped after two iterations with no radiation in it, or ran on at a
+  residual set by the Monte Carlo noise. The stop needs the mean to settle
+  (`[radiation] tolerance`) and its balance to close (`balance`).

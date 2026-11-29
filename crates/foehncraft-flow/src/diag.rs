@@ -213,6 +213,7 @@ codes! {
     BUO_TALL_OPENING = "BUO006", Warning, "A pressure boundary with `pressure_kind = \"static\"` over a height span whose hydrostatic difference ρ_ref g Δz is above the dynamic pressure: a uniform static value drives a flow through the opening.";
     THM_NO_ENERGY = "THM009", Error, "A `[boundary.<name>.energy]` table without `[energy]`: the energy equation is solved only with an `[energy]` table.";
     ENE_BOUNDARY = "THM010", Error, "A `[boundary.<name>.energy]` table for an unknown boundary, without exactly one condition (`temperature`, `heat_flux`, `heat_flow`, or `heat_transfer_coefficient` with `ambient_temperature`), or with `heat_transfer_coefficient` and `ambient_temperature` apart; a periodic heat-flux pair (`periodic = \"heat-flux\"` with `bulk_temperature`) given wrongly or on a fluid with a fixed-temperature or convection wall.";
+    RAD_CONFIG = "RAD001", Error, "A `[radiation]` setting that cannot be used: a case without the energy equation and a solid region (radiation runs in conjugate cases in this version), a region that is not a fluid region, a count out of range, a wall or a material a radiating gas sees without an emissivity in (0, 1], an `absorption_coefficient` below 0, or a periodic pair that joins a radiating cell to one that does not radiate.";
     ENE_INLET = "THM011", Error, "An inlet without `[boundary.<name>.energy] temperature` in a run with the energy equation.";
     REG_NOT_FLUID = "REG001", Error, "A region that is not a fluid where it cannot be: a solid region without `[energy]` (solids are solved by the energy equation, stage 7d1), or a solid material as the `[fluid]`.";
     REG_ZONE = "REG002", Error, "A region that names a cell zone the mesh does not have, a region whose zones hold no cell, or a zone in two regions.";
@@ -597,7 +598,7 @@ mod tests {
                     "CASE", "SCHED", "BC", "SCAL", "RUN", "GEN", "DIV", "BAL", "EXPR", "MAT",
                     "REG", "MESH", "TURB", "MRF", "SLD", "ROT", "STAT", "ENE", "THM", "CHT",
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
-                    "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF"
+                    "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD"
                 ]
                 .contains(&p),
                 "{}",

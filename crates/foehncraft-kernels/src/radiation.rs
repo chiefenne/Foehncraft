@@ -31,7 +31,7 @@
 //! the thread, the rank or the order of the bundles.
 
 use crate::entry::Raw;
-use crate::walk::{Walk, WalkEnd, WalkMesh, walk};
+use crate::walk::{Walk, WalkEnd, WalkMesh, fan_edge, walk};
 use foehncraft_core::math::{cos, exp, floor, sin, sqrt};
 use foehncraft_core::rng::{keyed, stream};
 
@@ -244,6 +244,14 @@ pub struct Medium<'a> {
     pub reach: f64,
     /// Tetrahedra a walk may visit before it counts as lost.
     pub max_steps: u32,
+    /// Per periodic face (index `face − periodic_start` of the walk mesh):
+    /// the partner face (R1b). Empty: a bundle that reaches a periodic face
+    /// counts as lost.
+    pub partner: &'a [u32],
+    /// Per periodic face: the shift s of the mesh's periodic pairs (the
+    /// neighbour cell sits at x_N + s); a bundle leaving through the face at
+    /// x goes on at x − s on the partner face.
+    pub shift: &'a [[f64; 3]],
 }
 
 /// An energy bundle in flight.
@@ -282,6 +290,9 @@ pub enum Trace {
     Escaped = 4,
     /// It was lost (degenerate geometry).
     Lost = 5,
+    /// It leaves through a periodic face and goes on from the partner face
+    /// (R1b), with its weight.
+    Wrap = 6,
 }
 
 /// Where the tallies of a call go: integer quanta, so the order of the
@@ -406,6 +417,32 @@ pub fn transport<T: Tally>(
                 tally.lost(b.w);
                 b.w = 0;
                 return Fate::Done;
+            }
+            WalkEnd::Boundary { face } if (face as usize) < md.first_boundary => {
+                // a periodic face (R1b): the bundle goes on from the partner
+                // face, moved by the translation of the pair, in the same
+                // direction; a wrap is an event (the guard against a bundle
+                // that runs along a periodic direction for ever)
+                let g = face as usize;
+                let k = g.wrapping_sub(m.periodic_start);
+                b.event += 1;
+                if k >= md.partner.len() || k >= md.shift.len() || b.event >= MAX_EVENTS {
+                    tally.trace(Trace::Lost, b.walk.x, b.w);
+                    tally.lost(b.w);
+                    b.w = 0;
+                    return Fate::Done;
+                }
+                let p = md.partner[k] as usize;
+                let s = md.shift[k];
+                let cell = m.neighbour[g];
+                let x = b.walk.x;
+                let x = [x[0] - s[0], x[1] - s[1], x[2] - s[2]];
+                tally.trace(Trace::Wrap, b.walk.x, b.w);
+                let rest = 1.0 / len;
+                let dir = [d[0] * rest, d[1] * rest, d[2] * rest];
+                let edge = fan_edge(m, p, x);
+                let target = add(x, scale(dir, md.reach));
+                b.walk = Walk::new(x, cell, p as u32, edge, target);
             }
             WalkEnd::Boundary { face } => {
                 let f = face as usize - md.first_boundary;
@@ -599,6 +636,10 @@ pub struct TransportArgs {
     pub reach: f64,
     /// Step limit of a walk.
     pub max_steps: u64,
+    /// Partner face of each periodic face (R1b), empty: none.
+    pub partner: Raw<u32>,
+    /// Shift of each periodic face (R1b), empty: none.
+    pub shift: Raw<[f64; 3]>,
     /// Bundles, [`BUNDLE_WORDS`] words each.
     pub bundles: Raw<u64>,
     /// Number of bundles.
@@ -656,6 +697,8 @@ pub unsafe fn transport_entry<T: Tally>(i: usize, a: &TransportArgs, tally: &T) 
             first_boundary: a.first_boundary as usize,
             reach: a.reach,
             max_steps: a.max_steps as u32,
+            partner: a.partner.get(),
+            shift: a.shift.get(),
         };
         transport_words(&m, &md, a.bundles.get(), i, a.call, tally)
     }

@@ -1,11 +1,12 @@
 # Thermal radiation
 
-Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). The coupling to the energy equation and the `[radiation]` keys of the case file come with R1b.
+Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through.
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
 | 259 | [A box furnace with cooled tubes, and the cases with exact solutions](#furnace) | R1a | `foehncraft_radiation::Domain::solve`, `Settings::points`, `output::write_vtkhdf` |
 | 281 | [Paths of energy bundles in the box furnace, and the net flux into every wall](#furnace-paths) | R1a | `foehncraft_radiation::Domain::trace` |
+| 380 | [Radiation across the air gap of two concentric pipes, transparent and participating](#radiation-gaps) | R1b | `[radiation]` `regions`, `bundles`, `interval`, `average`, `emissivity.<boundary>`; `[materials.<name>]` `emissivity`, `absorption_coefficient`; periodic wrap; `result.json` `radiation` |
 
 ---
 
@@ -187,3 +188,85 @@ emitter kind, point, what happens there, position, the fraction of the
 energy left), for ParaView or any plotting tool.
 
 [↑ back to top](#thermal-radiation)
+
+<a id="radiation-gaps"></a>
+## 380. Radiation across the air gap of two concentric pipes, transparent and participating
+
+<img src="../figures/gallery/cht_concentric_radiation.png" alt="Left: a cut-away view of a pipe-in-pipe exchanger, a quarter removed, coloured by the computed temperature with radiation across the air gap: hot water near 363 K in the core, the steel tube at 355 K, the temperature falling across the 4 mm air gap to about 309 K at the outer steel tube, cold oil near 300 K and an insulating shell outside. Right: the temperature along the radius for three runs with the six layers shaded: without radiation the gap takes a 50 K drop and 28.73 W per metre cross it; with radiation across a transparent gap the drop is 46 K and the heat flow 44.22 W per metre against the exact 44.23; with a gap gas of absorption coefficient 100 per metre the curve is nearly the same and 43.76 W per metre cross" width="1320" height="572">
+
+**The case.** `cht_concentric_pipes_radiation_periodic.toml` is the
+pipe-in-pipe module of gallery 379 (hot water in a 10 mm core, two steel
+tubes with an air gap at rest between r = 11 and 15 mm, cold oil in the
+annulus, an insulating shell; an axisymmetric wedge of 5°, one periodic
+module of 20 mm) with thermal radiation across the gap. Three keys switch
+it on:
+
+```toml
+[materials.tube-steel]
+# …
+emissivity = 0.8                   # grey diffuse surface (oxidised steel)
+
+[radiation]
+regions = ["gap"]                  # the gas regions that radiate
+bundles = 100000                   # energy bundles per radiation call
+interval = 10                      # energy solves between two calls
+```
+
+The gap's cells form the radiation mesh. Its faces to the two tubes are
+grey diffuse walls at the face temperature with the steel's emissivity; the
+wedge planes are mirrors, which gives the full ring by symmetry; the gap's
+periodic pair is kept, and a bundle that leaves through one end goes on
+from the other, so the gap is infinitely long. Every 10 energy solves a
+call follows 100 000 bundles from the gas and the walls. Its net powers go
+into a running mean (the window grows with the run, so the statistical
+noise falls as the run settles) and into the energy rows as linearised
+sources (the emission implicit, Fleck and Cummings 1971). The power a tube
+surface absorbs or emits goes into the steel cell behind it.
+
+**Reference.** The gas is transparent, so conduction and radiation cross
+the gap side by side. The heat flow per metre q′ solves
+
+q′ = (T₁ − T₂)/R_gap + 2π r₁ σ (T₁⁴ − T₂⁴)/(1/ε + (r₁/r₂)(1/ε − 1)),
+
+where the surface temperatures are T₁ = 360 K − q′ (R_water + R_tube) and
+T₂ = 300 K + q′ (R_tube + R_oil). The resistances are those of gallery
+379. The exact value is q′ = 44.23 W/m, up from 28.73 W/m without
+radiation: at these temperatures radiation with ε = 0.8 carries about as
+much as the 4 mm of still air.
+
+**Result.** 44.233 W/m against the exact 44.226 W/m (+0.017 %). Every
+interface carries the same heat to 0.02 %. Of it, 18.36 W/m cross the gap
+as radiation (the inner tube emits what the outer one absorbs, to 4·10⁻⁴,
+the statistical noise of the mean) and 25.87 W/m by conduction. The
+ledger books the radiation as a source of the thermal account. The run
+converges in 1858 iterations (186 radiation calls), 42 s on 4 threads.
+
+With `--set materials.gap-air.absorption_coefficient=100` the gap gas
+takes part (κ = 100 1/m, optical thickness 0.4 across the gap). The gas
+absorbs part of the radiation between the tubes and emits it again at its
+own temperature, and the heat flow drops slightly to 43.77 W/m. The exact
+check of the participating coupling is a grey gas slab in radiative
+equilibrium between black walls (test
+`participating_gas_slab_reaches_radiative_equilibrium`): the energy
+equation with radiation finds the equilibrium of the gas, and the flux
+matches the exact integral equation.
+
+The radiation crate checks the periodic wrap against exact solutions
+(`crates/foehncraft-radiation/tests/periodic.rs`):
+
+| check | result | exact |
+|---|---|---|
+| isothermal slab τ = 1, periodic sides, hexahedra and polyhedra | within 0.06 % | 1 − 2E₃(τ) |
+| grey plates ε = 0.7/0.4, transparent | 5·10⁻⁷ | σ(T₁⁴ − T₂⁴)/(1/ε₁ + 1/ε₂ − 1) |
+| grey concentric cylinders, transparent gap, ring periodic along the axis | 1.3·10⁻⁴ | A₁σ(T₁⁴ − T₂⁴)/(1/ε₁ + A₁/A₂ (1/ε₂ − 1)) |
+| grey gas in radiative equilibrium, τ = 1 | Ψ 0.5536 (repeated calls); 0.5516 (coupled through the energy equation) | 0.55341 (own quadrature of the integral equation, Heaslet and Warming 1965) |
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/cht_concentric_pipes_periodic.toml --out output/plain
+target/release/foehn flow examples/cases/flow/cht_concentric_pipes_radiation_periodic.toml --out output/radiation
+target/release/foehn flow examples/cases/flow/cht_concentric_pipes_radiation_periodic.toml \
+    --set materials.gap-air.absorption_coefficient=100 --out output/participating
+pip install matplotlib numpy
+python3 -m tools.plot.cht_concentric_radiation output/plain output/radiation output/participating docs/figures/gallery/cht_concentric_radiation.png
+```

@@ -173,6 +173,8 @@ impl Transport for CudaRadiation {
         let wall = up(&s, &wall)?;
         let emissivity = up(&s, md.emissivity)?;
         let normal = up(&s, &flat(md.normal))?;
+        let partner = up(&s, md.partner)?;
+        let shift = up(&s, &flat(md.shift))?;
         let bundles = up(&s, words)?;
         let cell = zeros(&s, batches * nc)?;
         let incident = zeros(&s, batches * nb)?;
@@ -186,6 +188,8 @@ impl Transport for CudaRadiation {
             first_boundary: md.first_boundary as u64,
             reach: md.reach,
             max_steps: u64::from(md.max_steps),
+            partner: partner.raw,
+            shift: raw3(&shift),
             bundles: bundles.raw,
             n_bundles: n as u64,
             call,

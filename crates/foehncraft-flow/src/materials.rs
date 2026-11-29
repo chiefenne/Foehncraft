@@ -446,6 +446,15 @@ pub struct MaterialSection {
     /// the energy equation, and always for solids.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conductivity: Option<Conductivity>,
+    /// Total hemispherical emissivity ε of the surface, grey and diffuse
+    /// (0 < ε ≤ 1): the walls a radiating gas sees on this material (R1b,
+    /// `[radiation]`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emissivity: Option<f64>,
+    /// Grey absorption coefficient κ of a gas (1/m, ≥ 0; 0: transparent)
+    /// where it radiates (R1b, `[radiation]`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub absorption_coefficient: Option<f64>,
 }
 
 /// `[materials]` of a case: the case's own materials by name and the user
@@ -958,6 +967,8 @@ fn lookup_layer(name: &str, lib: &CaseMaterials) -> Result<(MaterialSection, usi
         out.viscosity = m.viscosity.or(out.viscosity);
         out.specific_heat = m.specific_heat.or(out.specific_heat);
         out.conductivity = m.conductivity.or(out.conductivity);
+        out.emissivity = m.emissivity.or(out.emissivity);
+        out.absorption_coefficient = m.absorption_coefficient.or(out.absorption_coefficient);
     }
     out.base = None;
     let (layer, label) = found.unwrap_or((0, String::new()));

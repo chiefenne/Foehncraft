@@ -1037,6 +1037,10 @@ pub fn thermal_account(
         a.terms
             .push(Term::volume("outside heat", TermKind::Source, r));
     }
+    if let Some(r) = e.radiation {
+        a.terms
+            .push(Term::volume("thermal radiation", TermKind::Source, r));
+    }
     if let Some(i) = e.inertia_scaling {
         a.terms
             .push(Term::volume("inertia scaling", TermKind::Part, i));

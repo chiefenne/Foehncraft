@@ -1,0 +1,212 @@
+# Two concentric pipes with a gas gap, one periodic module of a long
+# pipe-in-pipe exchanger, with thermal radiation across the gap (step 29,
+# R1b): three fluids and three solids, the air gap a radiating region. A
+# made-up, generic geometry: the case cht_concentric_pipes_periodic.toml
+# with [radiation] and the emissivity of the steel tubes.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cht_concentric_pipes_radiation_periodic.toml
+#
+# An axisymmetric wedge of 5° about the x axis (y is the radius), L = 20 mm
+# along the axis:
+#
+#   r = 0 .. 10 mm    hot water, laminar, U = 0.03 m/s, bulk 360 K
+#   r = 10 .. 11 mm   steel tube, emissivity 0.8 (oxidised)
+#   r = 11 .. 15 mm   air gap at rest, transparent (κ = 0)
+#   r = 15 .. 16 mm   steel tube, emissivity 0.8
+#   r = 16 .. 24 mm   cold oil, laminar annulus, U = 0.05 m/s, bulk 300 K
+#   r = 24 .. 26 mm   insulation, adiabatic outside
+#
+# The Monte Carlo bundles of the gap reflect at the wedge planes (mirrors:
+# the full ring by symmetry) and wrap through the periodic pair of the gap
+# (an infinitely long gap). Radiation and conduction cross the
+# transparent gap side by side, so the exact radial heat flow per metre
+# solves
+#
+#   q' = (T1 − T2)/R_a + 2π r1 σ (T1⁴ − T2⁴)/(1/ε + (r1/r2)(1/ε − 1))
+#
+# with T1 = 360 K − q' (R_w + R_s1) and T2 = 300 K + q' (R_s2 + R_o), the
+# resistances of cht_concentric_pipes_periodic.toml: q' = 44.23 W/m against
+# 28.73 W/m without radiation (the test computes it to 1e-6).
+#
+# For a participating gas give the gap's material an absorption
+# coefficient, e.g. `absorption_coefficient = 50.0` (1/m).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.02, 0.026, 0.001]
+cells = [4, 52, 1]
+wedge = 5.0
+split = [
+  { boundary = "xmin", axis = "y", at = 0.024, name = "shell_a" },
+  { boundary = "xmin", axis = "y", at = 0.016, name = "oil_a" },
+  { boundary = "xmin", axis = "y", at = 0.015, name = "outer_tube_a" },
+  { boundary = "xmin", axis = "y", at = 0.011, name = "gap_a" },
+  { boundary = "xmin", axis = "y", at = 0.010, name = "inner_tube_a" },
+  { boundary = "xmax", axis = "y", at = 0.024, name = "shell_b" },
+  { boundary = "xmax", axis = "y", at = 0.016, name = "oil_b" },
+  { boundary = "xmax", axis = "y", at = 0.015, name = "outer_tube_b" },
+  { boundary = "xmax", axis = "y", at = 0.011, name = "gap_b" },
+  { boundary = "xmax", axis = "y", at = 0.010, name = "inner_tube_b" },
+]
+zones = [
+  { name = "water", lower = [0.0, 0.0, 0.0], upper = [0.02, 0.010, 0.001] },
+  { name = "inner_tube", lower = [0.0, 0.010, 0.0], upper = [0.02, 0.011, 0.001] },
+  { name = "gap", lower = [0.0, 0.011, 0.0], upper = [0.02, 0.015, 0.001] },
+  { name = "outer_tube", lower = [0.0, 0.015, 0.0], upper = [0.02, 0.016, 0.001] },
+  { name = "oil", lower = [0.0, 0.016, 0.0], upper = [0.02, 0.024, 0.001] },
+  { name = "shell", lower = [0.0, 0.024, 0.0], upper = [0.02, 0.026, 0.001] },
+]
+
+[fluid]
+material = "hot-water"
+temperature = 330.0
+
+# constant made-up properties, so the reference above is exact
+[materials.hot-water]
+kind = "liquid"
+description = "water-like liquid with constant properties (not a database material)"
+density = 1000.0
+viscosity = 1.0e-3
+specific_heat = 4180.0
+conductivity = 0.65
+
+[materials.cold-oil]
+kind = "liquid"
+description = "a made-up light oil with constant properties (not a database material)"
+density = 850.0
+viscosity = 0.005
+specific_heat = 2000.0
+conductivity = 0.13
+
+[materials.gap-air]
+kind = "gas"
+description = "air-like gas at rest with constant properties (not a database material)"
+density = 1.1
+viscosity = 1.9e-5
+specific_heat = 1007.0
+conductivity = 0.028
+
+[materials.tube-steel]
+kind = "solid"
+description = "a stainless steel with constant properties, oxidised surface"
+density = 7900.0
+specific_heat = 500.0
+conductivity = 15.0
+emissivity = 0.8
+
+[materials.insulation]
+kind = "solid"
+description = "a made-up insulation with constant properties"
+density = 100.0
+specific_heat = 900.0
+conductivity = 0.04
+
+[regions.water]
+kind = "fluid"
+zones = ["water"]
+
+[regions.gap]
+kind = "fluid"
+zones = ["gap"]
+material = "gap-air"
+
+[regions.oil]
+kind = "fluid"
+zones = ["oil"]
+material = "cold-oil"
+
+[regions.inner_tube]
+kind = "solid"
+zones = ["inner_tube"]
+material = "tube-steel"
+
+[regions.outer_tube]
+kind = "solid"
+zones = ["outer_tube"]
+material = "tube-steel"
+
+[regions.shell]
+kind = "solid"
+zones = ["shell"]
+material = "insulation"
+
+[energy]
+initial = 330.0
+temperature_dependent = false
+
+# the gap gas radiates: a call every 10 energy solves, the mean of the
+# last 10 calls in the energy rows
+[radiation]
+regions = ["gap"]
+bundles = 100000
+interval = 10
+average = 10
+
+# the water: U = 0.03 m/s over the 5° wedge of the 10 mm pipe
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+mass_flow = 1.3090e-4              # kg/s
+[boundary.xmin.energy]
+periodic = "heat-flux"
+bulk_temperature = 360.0
+[boundary.xmax]
+type = "periodic"
+
+# the oil: U = 0.05 m/s over the 5° wedge of the annulus
+[boundary.oil_a]
+type = "periodic"
+partner = "oil_b"
+mass_flow = 5.9342e-4              # kg/s
+[boundary.oil_a.energy]
+periodic = "heat-flux"
+bulk_temperature = 300.0
+[boundary.oil_b]
+type = "periodic"
+
+# the air gap at rest and the solids: plain pairs
+[boundary.gap_a]
+type = "periodic"
+partner = "gap_b"
+[boundary.gap_b]
+type = "periodic"
+[boundary.inner_tube_a]
+type = "periodic"
+partner = "inner_tube_b"
+[boundary.inner_tube_b]
+type = "periodic"
+[boundary.outer_tube_a]
+type = "periodic"
+partner = "outer_tube_b"
+[boundary.outer_tube_b]
+type = "periodic"
+[boundary.shell_a]
+type = "periodic"
+partner = "shell_b"
+[boundary.shell_b]
+type = "periodic"
+
+[boundary.ymax]
+type = "wall"                      # adiabatic outside of the insulation
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+tolerance = 1e-9
+max_iterations = 3000
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-12
+max_iter = 300
+
+[output]
+wall_csv = false
+lines = [
+  { name = "radial", from = [0.01, 0.0001, 0.0], to = [0.01, 0.0259, 0.0], points = 130 },
+]

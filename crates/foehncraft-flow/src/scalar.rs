@@ -60,6 +60,10 @@ use foehncraft_mesh::{Geometry, Mesh};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// The linearised radiation sources of the energy rows (R1b): the rows
+/// (cell, Q + G T*, G) and Q per row.
+pub(crate) type RadiationRows = (Vec<(u32, f64, f64)>, Vec<f64>);
+
 /// Temperature, specific heat and conductivity per cell (the gas the
 /// parcels see, SP2b).
 pub(crate) type CellGas = (Vec<f64>, Vec<f64>, Vec<f64>);
@@ -825,6 +829,10 @@ struct EnergyField {
     phase_heat: Option<Vec<(u32, f64, f64)>>,
     /// The heat release of a reacting flow per cell (SF2b, W/m³).
     reaction_heat: Option<Vec<f64>>,
+    /// Thermal radiation (R1b): per cell (cell, Q + G T*, G) in W and W/K,
+    /// S = Q − G (T − T*), with Q the averaged net radiative power at the
+    /// temperature T* of the last radiation call; and Q per row.
+    radiation_heat: Option<RadiationRows>,
     /// The heat release of a steady turbulent flame (SF3) linear in the
     /// species: q = A + Σ B_j Y_j per cell (W/m³), with Y_j the current
     /// mass fractions of the species fields `phi` (replaces
@@ -1609,6 +1617,7 @@ impl Scalars {
                     e.cond.as_ref().is_some_and(|c| c.robin.is_some())
                         || e.spray_heat.is_some()
                         || e.phase_heat.is_some()
+                        || e.radiation_heat.is_some()
                 })
                 .and_then(|e| e.robin_sp);
             let mut mus = turb.map(|tc| (tc.mu, tc.mu_eff));
@@ -2690,6 +2699,56 @@ impl Scalars {
         Ok(())
     }
 
+    /// Sets or clears the heat of thermal radiation (R1b): per cell (cell,
+    /// Q + G T*, G) in W and W/K, and Q per row (the power at T*).
+    pub(crate) fn set_energy_radiation(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        rows: Option<RadiationRows>,
+    ) -> Result<()> {
+        let nc = self.nc;
+        let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) else {
+            return Ok(());
+        };
+        if rows.is_some() && e.robin_sp.is_none() {
+            e.robin_sp = Some(dev.alloc(nc)?);
+        }
+        e.radiation_heat = rows;
+        Ok(())
+    }
+
+    /// The heat thermal radiation puts into the cells at the temperature
+    /// `t` (W), Σ (Q + G T* − G T), if set (R1b): what leaves through open
+    /// boundaries and fixed-temperature walls, with the opposite sign, and
+    /// the statistical part of the Monte Carlo account.
+    pub(crate) fn energy_radiation_total(&self, t: &[f64]) -> Option<f64> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        let rows = &e.radiation_heat.as_ref()?.0;
+        Some(
+            rows.iter()
+                .map(|&(c, q, g)| q - g * t[c as usize])
+                .exact_sum(),
+        )
+    }
+
+    /// The material index of every cell of the energy equation and the
+    /// regions of the materials (`fluid` first), the conductivity per cell
+    /// at the temperature `t` (the first principal value of an orthotropic
+    /// solid); `None` without the energy equation.
+    pub(crate) fn energy_cell_materials(
+        &self,
+        t: &[f64],
+    ) -> Option<(Vec<u32>, Vec<String>, Vec<f64>)> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        let k = e
+            .mat_cell
+            .iter()
+            .zip(t)
+            .map(|(&m, &tc)| e.mats[m as usize].k.at(tc))
+            .collect();
+        Some((e.mat_cell.clone(), e.regions.clone(), k))
+    }
+
     /// Sets or clears the latent heat of the phase change of a
     /// volume-of-fluid case (MP2): per interface cell (cell, Q + G T_sat,
     /// G) in W and W/K.
@@ -3505,6 +3564,7 @@ impl Scalars {
             || case.spray.coupling.two_way()
             || case.chemistry.is_some()
             || case.vof.phase_change.is_some()
+            || case.radiation.is_some()
         {
             Some(put(&vec![0.0; nc])?)
         } else {
@@ -3677,6 +3737,7 @@ impl Scalars {
             spray_heat: None,
             phase_heat: None,
             reaction_heat: None,
+            radiation_heat: None,
             reaction_linear: None,
             var_rho: None,
             porous,
@@ -3937,7 +3998,16 @@ fn energy_jumps(
             den.abs() > 0.0,
             "the heat-flux mode of the energy equation needs a flow through the periodic pair"
         );
-        p.q = q_if + p.q_walls;
+        // the radiation absorbed in the cells of the part (R1b), at the
+        // temperature of the last radiation call
+        let q_rad = e.radiation_heat.as_ref().map_or(0.0, |(rows, q)| {
+            rows.iter()
+                .zip(q)
+                .filter(|((c, _, _), _)| p.member.get(*c as usize) == Some(&true))
+                .map(|(_, &q)| q)
+                .exact_sum()
+        });
+        p.q = q_if + p.q_walls + q_rad;
         p.capacity_flow = den;
     }
     // without a fixed temperature the jumps take out exactly the heat of
@@ -4461,13 +4531,17 @@ fn refresh_energy(
         // and the heat of a two-way coupled spray (SP2b) in the same
         // value-plus-slope form
         if let Some(spb) = e.robin_sp
-            && (robin.is_some() || e.spray_heat.is_some() || e.phase_heat.is_some())
+            && (robin.is_some()
+                || e.spray_heat.is_some()
+                || e.phase_heat.is_some()
+                || e.radiation_heat.is_some())
         {
             let mut sp = vec![0.0; nc];
             let rows = robin.iter().flat_map(|(_, rs)| rs.iter());
             for &(c, q, g) in rows
                 .chain(e.spray_heat.iter().flatten())
                 .chain(e.phase_heat.iter().flatten())
+                .chain(e.radiation_heat.iter().flat_map(|r| r.0.iter()))
             {
                 let c = c as usize;
                 let w = e.volume[c] * cap[c];
@@ -4888,6 +4962,10 @@ pub struct EnergyBalance {
     /// cells give up.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phase_change: Option<f64>,
+    /// The heat thermal radiation puts into the mesh (W, R1b): minus what
+    /// leaves through open boundaries and fixed-temperature walls.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radiation: Option<f64>,
     /// conduction + convection + source − storage (W): zero in a
     /// converged steady run and in every converged time step.
     pub imbalance: f64,
@@ -4990,7 +5068,7 @@ pub(crate) fn summaries_on(
                 .fields
                 .iter()
                 .find_map(|f| f.energy.as_deref())
-                .is_some_and(|e| e.spray_heat.is_some());
+                .is_some_and(|e| e.spray_heat.is_some() || e.radiation_heat.is_some());
         // the same answer on every rank: the case decides it
         anyhow::ensure!(
             !unsupported,
@@ -5216,6 +5294,14 @@ pub(crate) fn summaries_on(
             // the latent heat of a volume-of-fluid case (MP2)
             if let Some(x) = sc.energy_phase_total(&phi) {
                 bal.phase_change = Some(x);
+                largest = largest.max(x.abs());
+                out -= x;
+            }
+            // thermal radiation (R1b): net zero inside a closed enclosure,
+            // what leaves through open boundaries and fixed-temperature
+            // walls otherwise
+            if let Some(x) = sc.energy_radiation_total(&phi) {
+                bal.radiation = Some(x);
                 largest = largest.max(x.abs());
                 out -= x;
             }

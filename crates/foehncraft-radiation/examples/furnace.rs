@@ -185,6 +185,7 @@ fn main() -> anyhow::Result<()> {
                     Trace::Absorbed => "absorbed",
                     Trace::Escaped => "escaped",
                     Trace::Lost => "lost",
+                    Trace::Wrap => "wrap",
                 };
                 let [x, y, z] = q.x;
                 let f = q.w as f64 / p.w0 as f64;
