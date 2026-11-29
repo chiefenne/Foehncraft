@@ -1413,6 +1413,9 @@ Gaps:
 - exact: [`slab_with_periodic_sides_is_the_infinite_slab`](../../crates/foehncraft-radiation/tests/periodic.rs): isothermal grey slab with periodic sides on hexahedra and polyhedra: the wall flux within three standard errors of σT⁴(1 − 2E₃(τ)), τ 0.1 and 1
 - exact: [`grey_plates_with_periodic_sides`](../../crates/foehncraft-radiation/tests/periodic.rs): grey parallel plates with periodic sides: 5·10⁻⁷ from σ(T₁⁴ − T₂⁴)/(1/ε₁ + 1/ε₂ − 1), no bundle lost
 - exact: [`grey_gas_in_radiative_equilibrium_between_periodic_sides`](../../crates/foehncraft-radiation/tests/periodic.rs): grey gas brought to radiative equilibrium by repeated calls: Ψ 0.5536 against 0.55341, the emissive power of every layer within 0.01 of the exact φ
+- exact: [`slab_with_conduction_and_radiation_matches_the_exact_solution`](../../crates/foehncraft-flow/tests/cht_periodic.rs): RA1: grey slab κL = 1 with conduction, N = 0.1, black walls, with the cost control on (error 0.005, max_interval 100): heat flux −0.15 % and its radiative part at the hot wall +0.5 % from our own exact solution (exact radiative flux of 400 layers with Newton's method, foehncraft_radiation::exact::slab_conduction_radiation), 17 calls and 1·10⁵ bundles in all ([results](../gallery/radiation.md#radiation-honeycomb))
+- exact: [`exact_limits`](../../crates/foehncraft-radiation/src/exact.rs): the own slab solution in its exact limits: radiative equilibrium (N = 0) to 2·10⁻⁴ of the integral equation, the linear profile (N → ∞), conduction plus 1 − θ₂⁴ (τ → 0), Rosseland diffusion (τ = 200) to 2 %
+- consistency: [`cht_honeycomb_channel_radiation`](../../examples/cases/flow/cht_honeycomb_channel_radiation.toml): RA1: a honeycomb store quarter channel charged for 20 minutes (frozen-flow march), transparent air between ceramic walls, openings black at 1073 K and 300 K: the heat balance of every step closes to 10⁻¹², radiation 2.8 % of the run time with 268 calls; against the same case on a fixed dense schedule (own reference, 178 times the bundles) the controlled run agrees to 0.8 K in the outlet air and 2.1 K in the ceramic, radiation itself moving them by up to 20 K and 27 K (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/radiation.md#radiation-honeycomb))
 
 Gaps:
 
@@ -1421,7 +1424,8 @@ Gaps:
 - one rank, CPU threads: the GPU transport is not wired into the coupling
 - no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)
 - the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))
-- transient runs run the same coupling but have no reference case
+- transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case
+- the error estimate of the controller comes from unstratified batches (conservative)
 
 <a id="cht-turbulent"></a>
 
