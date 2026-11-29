@@ -37,6 +37,7 @@ pub mod mesh;
 pub mod mpi;
 pub mod post;
 pub mod radiation;
+pub mod session;
 pub mod spray;
 pub mod structure;
 pub mod study;
@@ -412,6 +413,15 @@ pub fn registry() -> Vec<Entry> {
         entry::<flow::Run>(),
         entry::<flow::Read>(),
         entry::<flow::Page>(),
+        entry::<session::Open>(),
+        entry::<session::Info>(),
+        entry::<session::Advance>(),
+        entry::<session::Get>(),
+        entry::<session::Set>(),
+        entry::<session::Snapshot>(),
+        entry::<session::Restore>(),
+        entry::<session::Close>(),
+        entry::<session::List>(),
         entry::<control::Status>(),
         entry::<control::Stop>(),
         entry::<control::Set>(),

@@ -374,6 +374,16 @@ validated range, one mesh only, …) in its report and its JSON result.
   spray cooler from one question: the assistant writes the case, runs it
   three times and answers with the water flow, the outlet temperature
   across the duct and the limitations ([gallery 316](gallery/runs.md#spray-cooler-chat)).
+- **The stepping API (D105).** A flow session holds the solver of a case
+  in memory between calls: `foehncraft.Session` (tools `flow.session.*`)
+  advances it by n outer iterations or time steps, reads and sets the cell
+  fields as arrays (velocity, pressure, k and ω or ε, scalars, temperature,
+  cell centres and volumes), keeps snapshots in memory and goes back to
+  them, bit-identically when advanced again. For a solver started from a
+  surrogate's state, solver-as-teacher training targets, online data and
+  control loops; models stay outside the solver. One mesh on one process,
+  without sprays, chemistry, radiation, solids, two-phase models or moving
+  meshes for now (SES001). [Gallery 24](gallery/python.md#solver-as-teacher).
 - **GPU and Python.** The flow loop on NVIDIA GPUs; its results agree
   with the CPU to rounding (bitwise until the exact CPU sums of W2; the
   GPU keeps block sums until v1.1); the Python package `foehncraft` that builds, runs and

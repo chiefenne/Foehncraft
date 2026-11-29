@@ -19,6 +19,7 @@ mod porous;
 mod quality;
 mod run_ranks;
 mod schedule;
+mod session;
 mod sliding;
 mod species;
 mod stage5;

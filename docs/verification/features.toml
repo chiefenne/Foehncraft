@@ -1488,6 +1488,28 @@ gaps = [
 ]
 
 [[feature]]
+id = "run.stepping-api"
+area = "Runs and results"
+title = "Stepping API: a flow solver held in memory, fields in and out, snapshots"
+switch = "tools flow.session.*, foehncraft.Session"
+decisions = ["D105"]
+infrastructure = true
+contracts = ["bitwise", "diagnostics"]
+evidence = [
+  { kind = "consistency", case = "session_cavity_teacher", what = "the cavity at Re 100 opened as a session: a stand-in surrogate state set from arrays, corrected by the solver, run to the tolerance", doc = "docs/gallery/python.md#solver-as-teacher" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/session.rs::steady_snapshot_continues_bit_identically", what = "steady: snapshot, advance, restore, advance gives the same bits, and the same as a session that never stopped (AMG rebuilt every 4 iterations)" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/session.rs::transient_snapshot_continues_bit_identically", what = "transient BDF2: the old time levels and the clock come back with the snapshot; the same bits" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/session.rs::fields_read_and_set", what = "a second session started from the fields of the first continues from them (first residual far below a fresh start)" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/session.rs::unsupported_cases_are_refused", what = "SES001 for a case the session does not hold; SES003 and SES004 for bad fields and snapshots" },
+]
+gaps = [
+  "cases with level or time-step sweeps, MPI ranks, solid regions, sprays, chemistry, radiation, two-phase models, sliding or moving meshes, schedules, analytic solutions, restart files or an adaptive time step are refused (SES001)",
+  "fields cross the tool boundary as JSON numbers; a zero-copy NumPy path of the native module is not built",
+  "the ζ and f fields of the k-ε-ζ-f and elliptic-blending models are not exposed",
+  "no bitwise contract test on the GPU backend or with a turbulence model yet",
+]
+
+[[feature]]
 id = "run.ledger"
 area = "Runs and results"
 title = "Conservation ledger as data: module rows, thermal account, ledger in result.json"

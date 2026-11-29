@@ -64,7 +64,7 @@ FLOW = {
         "species_binary_diffusion", "species_coaxial_jet", "flame_methane_air_jl4",
         "jet_flame_edm_wd2",
         "taylor_green_error", "adjoint_residual_cavity", "cylinder_potential", "cavity_re100_budget", "taylor_green_bdf2",
-        "taylor_green_cn", "poiseuille_mixed", "cavity_re100_transient", "taylor_green_space",
+        "taylor_green_cn", "poiseuille_mixed", "cavity_re100_transient", "session_cavity_teacher", "taylor_green_space",
         "cavity_re100_poly3d", "cavity_re100_tet3d", "pipe_wedge", "poiseuille_expression",
         "taylor_green_expression", "channel_ramp", "scalar_front_bdf2", "scalar_oblique_step_mlp",
         "poiseuille_periodic", "pipe_heated_periodic",

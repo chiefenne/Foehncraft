@@ -326,6 +326,11 @@ codes! {
     TOOL_SCRIPT = "TOOL004", Error, "A script to replay (`foehn run --script`) that cannot be read: not a file of JSON lines, or without calls.";
     TOOL_REPLAY_DIFFERS = "TOOL005", Warning, "A replayed call (`foehn run --script`) that ended with another status or exit code than in its record; the replay stops there unless `--keep-going`.";
     TOOL_SERIES = "TOOL006", Error, "A series of `result.page` that the run directory does not have, or a cursor that does not belong to it; the call without `series` lists the series.";
+    // the stepping API of flow sessions (D105)
+    SES_UNSUPPORTED = "SES001", Error, "A case that a flow session (`flow.session.open`, D105) does not hold yet: a level or time-step sweep, MPI ranks, solid regions, a spray, chemistry, radiation, two-phase models, a moving or sliding mesh, a schedule, an analytic solution, a restart file or an adaptive time step; `flow.run` runs it.";
+    SES_UNKNOWN = "SES002", Error, "A flow session id that is not open in this process (closed, never opened, or opened on another thread); `flow.session.list` lists the open ones.";
+    SES_FIELD = "SES003", Error, "A field of a flow session that does not exist, cannot be set (cell geometry, ν_t), has the wrong number of values (one per cell) or a value that is not finite or out of range.";
+    SES_SNAPSHOT = "SES004", Error, "A snapshot of a flow session that does not exist; `flow.session.info` lists the snapshots.";
     // the MCP server and the approvals of agent calls (L18, D198)
     MCP_ROOTS = "MCP001", Error, "`foehn mcp` started without `--read-root` and `--write-root`, or with an action table (`--policy`) inside a write root, where a tool could rewrite it.";
     MCP_LIMITS = "MCP002", Error, "A run started through MCP without `[run.limits] max_wall_time` and `max_output`; the fix sets them with `set`.";

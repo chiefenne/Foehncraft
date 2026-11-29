@@ -18,12 +18,14 @@ from . import expr, materials, study
 from .case import Case
 from .results import Result, read_csv
 from .run import FoehncraftError, check, find_foehn, native_available, run
+from .session import Session
 from .tools import call, commands
 
 __all__ = [
     "Case",
     "FoehncraftError",
     "Result",
+    "Session",
     "call",
     "check",
     "commands",

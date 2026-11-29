@@ -233,14 +233,14 @@ impl AnalyticFaces {
 
 /// Boundary values and the body force that depend on t (D53): evaluated
 /// on the host at the new time level before each step and uploaded.
-struct TimeValues {
+pub(crate) struct TimeValues {
     values: bc::Compiled,
     boundary: bool,
     source: bool,
 }
 
 impl TimeValues {
-    fn new(case: &FlowCase) -> Result<Self> {
+    pub(crate) fn new(case: &FlowCase) -> Result<Self> {
         let values = case.compiled_boundaries()?;
         let (source, boundary) = crate::case::time_dependent(case, &values)?;
         Ok(Self {
@@ -251,7 +251,7 @@ impl TimeValues {
     }
 
     /// The values of time `t` on the faces and in the cells.
-    fn update(
+    pub(crate) fn update(
         &self,
         case: &FlowCase,
         mesh: &foehncraft_mesh::Mesh,

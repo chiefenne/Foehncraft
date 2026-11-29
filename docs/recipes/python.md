@@ -5,6 +5,7 @@ Part of the [Recipes](../recipes.md): the `foehncraft` Python package (D61): cas
 | # | Recipe |
 |---|---|
 | 33 | [Build, run and study cases from Python](#python-api) |
+| 33a | [Drive the solver step by step from Python (stepping API)](#stepping-api) |
 
 ---
 
@@ -89,3 +90,38 @@ rows = Study(case, grid({"fluid.viscosity": [0.05, 0.1, 0.2]}), "output/visc_stu
 `examples/python/poiseuille_inflow.py`,
 `examples/studies/couette_viscosity_study.py` (gallery 24). Tests:
 `python -m pytest python/tests`, lint `ruff check python`.
+
+<a id="stepping-api"></a>
+## 33a. Drive the solver step by step from Python (stepping API)
+
+A `Session` builds the solver of a case once and keeps it in memory
+(D105). It needs the native module (`pip install ./python`).
+
+```python
+import foehncraft as fc
+
+with fc.Session("examples/cases/flow/session_cavity_teacher.toml") as s:
+    s.fields                        # velocity_x … pressure, k/omega, scalars, x, y, z, volume
+    rows = s.advance(100)           # 100 outer iterations (time steps if transient)
+    u = s.get("velocity_x")         # NumPy array, one value per cell
+    s.snapshot("base")              # the whole state in memory
+    s.set(velocity_x=0.9 * u)       # set fields from arrays
+    s.advance(20, dt=None)          # dt: a time step of its own (transient)
+    s.restore("base")               # back; advancing again gives the same bits
+```
+
+The same functions are the tools `flow.session.open`, `advance`, `get`,
+`set`, `snapshot`, `restore`, `info`, `close` and `list` (an MCP host or
+`fc.call` reaches them). A script of calls runs in one process from the
+command line, so the session lives through it:
+
+```
+target/release/foehn run --script examples/cases/tools/session_cavity_stepping.jsonl
+```
+
+What a session does not hold yet ends in SES001 with the reason (sweeps,
+ranks, solid regions, sprays, chemistry, radiation, two-phase models,
+moving meshes, schedules, analytic solutions, restart files, adaptive Δt);
+those cases run with `flow.run`. A session belongs to the thread that
+opened it (SES002 elsewhere). Example: `examples/python/session_solver_as_teacher.py`
+([gallery 24a](../gallery/python.md#solver-as-teacher)).
