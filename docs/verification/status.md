@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**171 features: 49 verified, 119 partial, 3 unverified.**
+**172 features: 49 verified, 120 partial, 3 unverified.**
 
 ## How a grade is computed
 
@@ -104,6 +104,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Conjugate heat transfer | [Frozen-flow march of a transient conjugate run](#cht-frozen-flow) | partial |
 | Conjugate heat transfer | [Several fluids and materials in one case (fluid parts)](#cht-several-fluids) | partial |
 | Conjugate heat transfer | [Periodic conjugate heat transfer: pairs through fluids and solids, the developed temperature per fluid](#cht-periodic) | partial |
+| Conjugate heat transfer | [Thermal radiation across gas gaps and enclosures of a conjugate case: Monte Carlo bundles coupled to the energy equation, periodic wrap (R1b)](#cht-radiation) | partial |
 | Conjugate heat transfer | [Conjugate heat transfer with a turbulence model](#cht-turbulent) | partial |
 | Conjugate heat transfer | [Contact resistances and thin walls](#cht-contact-thin-wall) | verified |
 | Conjugate heat transfer | [Orthotropic solids (axes per region)](#cht-orthotropic) | verified |
@@ -1395,7 +1396,29 @@ Gaps:
 - the solids carry T across plain pairs, without the trend of the fluids (exact only for a small trend against the temperature differences of the module)
 - no fixed-temperature or convection walls in a heat-flux part (THM010): that needs the wall-temperature mode (D109 (2)), not built for the energy equation
 - laminar cases only, no turbulent or 3D-flow reference case (a finned or ribbed module against a correlation)
-- no radiation across gaps yet (R1b)
+- radiation across gaps: feature cht.radiation (R1b)
+
+<a id="cht-radiation"></a>
+
+### Thermal radiation across gas gaps and enclosures of a conjugate case: Monte Carlo bundles coupled to the energy equation, periodic wrap (R1b)
+
+**partial** (gaps written) · id `cht.radiation` · switch `[radiation] regions; [materials.<name>] emissivity, absorption_coefficient` · decisions D107, D255, D257
+
+- exact: [`cht_concentric_pipes_radiation_periodic`](../../examples/cases/flow/cht_concentric_pipes_radiation_periodic.toml), [`concentric_pipes_with_radiation_across_the_gap`](../../crates/foehncraft-flow/tests/cht_periodic.rs): two concentric pipes with a transparent air gap between grey steel walls (ε 0.8), wedge mirrors and the gap's periodic pair: q' 44.233 W/m against the exact 44.226 W/m of conduction and radiation in parallel in the series of resistances (28.73 W/m without radiation); the tubes exchange the same radiation to 4·10⁻⁴ ([results](../gallery/radiation.md#radiation-gaps))
+- exact: [`participating_gas_slab_reaches_radiative_equilibrium`](../../crates/foehncraft-flow/tests/cht_periodic.rs): a grey gas slab (κL = 1) of negligible conductivity between black solid walls, coupled through the energy equation: Ψ 0.5516 against 0.55341 of the exact integral equation (own quadrature, Heaslet and Warming 1965), the gas keeps nothing
+- exact: [`grey_concentric_cylinders_across_a_transparent_gap`](../../crates/foehncraft-radiation/tests/periodic.rs): grey concentric cylinders, ring periodic along the axis: the net exchange within 1.3·10⁻⁴ of A₁σ(T₁⁴ − T₂⁴)/(1/ε₁ + A₁/A₂ (1/ε₂ − 1)) for ε 0.8/0.8 and 0.3/0.9
+- exact: [`slab_with_periodic_sides_is_the_infinite_slab`](../../crates/foehncraft-radiation/tests/periodic.rs): isothermal grey slab with periodic sides on hexahedra and polyhedra: the wall flux within three standard errors of σT⁴(1 − 2E₃(τ)), τ 0.1 and 1
+- exact: [`grey_plates_with_periodic_sides`](../../crates/foehncraft-radiation/tests/periodic.rs): grey parallel plates with periodic sides: 5·10⁻⁷ from σ(T₁⁴ − T₂⁴)/(1/ε₁ + 1/ε₂ − 1), no bundle lost
+- exact: [`grey_gas_in_radiative_equilibrium_between_periodic_sides`](../../crates/foehncraft-radiation/tests/periodic.rs): grey gas brought to radiative equilibrium by repeated calls: Ψ 0.5536 against 0.55341, the emissive power of every layer within 0.01 of the exact φ
+
+Gaps:
+
+- conjugate cases only (RAD001 without a solid region)
+- grey gas and grey diffuse walls: no scattering, no band models (RA2 and later)
+- one rank, CPU threads: the GPU transport is not wired into the coupling
+- no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)
+- the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))
+- transient runs run the same coupling but have no reference case
 
 <a id="cht-turbulent"></a>
 
