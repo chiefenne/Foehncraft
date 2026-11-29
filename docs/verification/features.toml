@@ -1153,6 +1153,19 @@ evidence = [
 gaps = ["synthetic lines only; no HITEMP 2010 tables yet (wait on the data)", "the FSCK correlation error in strongly non-isothermal slabs (6 to 10 %) is not removed: multi-scale FSCK and SLW are RA4", "no comparison with published FSCK or WSGG results (Bordbar et al. 2014, Modest 2003)", "the WSGG fit is for one mole-fraction ratio; no fits over the ratio or with soot yet", "the k-distribution tables are written per state, no interpolating look-up yet (RA4)"]
 
 [[feature]]
+id = "radiation.slw"
+area = "Radiation"
+title = "SLW model and ALBDF tables from line-by-line spectra (RA4 groundwork)"
+switch = "tool radiation.lbl; [lbl.slab] slw, [lbl.albdf]"
+decisions = ["D201", "D367", "D368", "D371"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-radiation/src/lbl/kdist.rs::albdf_is_the_k_distribution_in_cross_sections", what = "ALBDF of a two-level spectrum steps 0 → 0.5 → 1 at the two cross sections; SLW weights sum to 1 to 10⁻¹², g nodes increasing" },
+  { kind = "exact", test = "crates/foehncraft-radiation/tests/lbl.rs::slw_converges_to_the_line_by_line_slab_and_to_fsck", what = "homogeneous isothermal slab of 0.05, 0.5 and 5 m: SLW wall fluxes within 5 % (10 grey gases), 1 % (20) and 0.25 % (40) of the exact line-by-line slab", doc = "docs/gallery/radiation.md#slw-albdf" },
+  { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::slw_converges_to_the_line_by_line_slab_and_to_fsck", what = "non-isothermal 5-layer slab: SLW with 20 grey gases within 1 % of FSCK with 32 g points (same correlation, same reference state)" },
+]
+gaps = ["synthetic lines only; no HITEMP 2010 ALBDF tables yet (wait on the data)", "rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)", "no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)", "ALBDF tables per state, no interpolating look-up and no correlation over mole fractions yet", "SLW is not in the flow yet (waits on RA1/RA2)"]
+
+[[feature]]
 id = "cht.turbulent"
 area = "Conjugate heat transfer"
 title = "Conjugate heat transfer with a turbulence model"

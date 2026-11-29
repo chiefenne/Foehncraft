@@ -974,6 +974,22 @@
    "range": {}
   },
   {
+   "id": "radiation.slw",
+   "title": "SLW model and ALBDF tables from line-by-line spectra (RA4 groundwork)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "synthetic lines only; no HITEMP 2010 ALBDF tables yet (wait on the data)",
+    "rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)",
+    "no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)",
+    "ALBDF tables per state, no interpolating look-up and no correlation over mole fractions yet",
+    "SLW is not in the flow yet (waits on RA1/RA2)"
+   ],
+   "range": {}
+  },
+  {
    "id": "cht.turbulent",
    "title": "Conjugate heat transfer with a turbulence model",
    "grade": "partial",

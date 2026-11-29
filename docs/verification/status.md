@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**174 features: 49 verified, 122 partial, 3 unverified.**
+**175 features: 49 verified, 123 partial, 3 unverified.**
 
 ## How a grade is computed
 
@@ -111,6 +111,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Conjugate heat transfer | [Heat sources per region](#cht-region-source) | partial |
 | Radiation | [Line-by-line reference of gas radiation: Voigt spectra from HITRAN/HITEMP or synthetic lines, the exact slab, spectral Monte Carlo in slabs and boxes (RA3, part 1)](#radiation-lbl) | partial |
 | Radiation | [k-distribution tables, the FSCK slab and our own WSGG fit from line-by-line spectra (RA3, part 2)](#radiation-kdist) | partial |
+| Radiation | [SLW model and ALBDF tables from line-by-line spectra (RA4 groundwork)](#radiation-slw) | partial |
 | Buoyancy | [Gravity and the Boussinesq buoyancy (balanced force)](#buoyancy-boussinesq) | partial |
 | Buoyancy | [Reduced and static pressure at pressure boundaries](#buoyancy-pressure-kind) | verified |
 | Buoyancy | [Low-Mach variable density ρ(T, p₀)](#buoyancy-variable-density) | partial |
@@ -1510,6 +1511,24 @@ Gaps:
 - no comparison with published FSCK or WSGG results (Bordbar et al. 2014, Modest 2003)
 - the WSGG fit is for one mole-fraction ratio; no fits over the ratio or with soot yet
 - the k-distribution tables are written per state, no interpolating look-up yet (RA4)
+
+<a id="radiation-slw"></a>
+
+### SLW model and ALBDF tables from line-by-line spectra (RA4 groundwork)
+
+**partial** (gaps written) · id `radiation.slw` · switch `tool radiation.lbl; [lbl.slab] slw, [lbl.albdf]` · decisions D201, D367, D368, D371
+
+- exact: [`albdf_is_the_k_distribution_in_cross_sections`](../../crates/foehncraft-radiation/src/lbl/kdist.rs): ALBDF of a two-level spectrum steps 0 → 0.5 → 1 at the two cross sections; SLW weights sum to 1 to 10⁻¹², g nodes increasing
+- exact: [`slw_converges_to_the_line_by_line_slab_and_to_fsck`](../../crates/foehncraft-radiation/tests/lbl.rs): homogeneous isothermal slab of 0.05, 0.5 and 5 m: SLW wall fluxes within 5 % (10 grey gases), 1 % (20) and 0.25 % (40) of the exact line-by-line slab ([results](../gallery/radiation.md#slw-albdf))
+- consistency: [`slw_converges_to_the_line_by_line_slab_and_to_fsck`](../../crates/foehncraft-radiation/tests/lbl.rs): non-isothermal 5-layer slab: SLW with 20 grey gases within 1 % of FSCK with 32 g points (same correlation, same reference state)
+
+Gaps:
+
+- synthetic lines only; no HITEMP 2010 ALBDF tables yet (wait on the data)
+- rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)
+- no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)
+- ALBDF tables per state, no interpolating look-up and no correlation over mole fractions yet
+- SLW is not in the flow yet (waits on RA1/RA2)
 
 ## Buoyancy
 

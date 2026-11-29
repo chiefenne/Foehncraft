@@ -3,6 +3,7 @@
 Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA1 (gallery 384) adds cost control: the bundles of each call from a target error, the calls from the change of the temperature field, and black openings at the temperature of what they look into.
 Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models.
 Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it.
+Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it, and gallery 386 the SLW model and its ALBDF tables.
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
@@ -540,4 +541,74 @@ cargo build --release -p foehncraft-cli
 target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_fsck_wsgg.json
 pip install matplotlib numpy
 python3 -m tools.plot.lbl_reference fsck output/lbl_synthetic_fsck_wsgg docs/figures/gallery/lbl_fsck_wsgg.png
+```
+
+
+<a id="slw-albdf"></a>
+## 386. SLW and the ALBDF tables from the line-by-line spectra
+
+<img src="../figures/gallery/lbl_slw.png" alt="Left: the absorption-line blackbody distribution function F(C) from 0 to 1 against the absorption cross section C from 1e-5 to 100 m²/mol on a logarithmic axis, for the hottest layer at 1782 K (solid) and a cold layer at 402 K (dashed), each at blackbody temperatures of 500, 1000, 1500 and 2000 K in blue, green, orange and dark red; all curves rise from 0.3 to 0.45 at the smallest cross section to 1 at about 10 m²/mol, the cold gas to the left of the hot one. Middle: the SLW wall flux error in per cent against the number of grey gases from 1 to 60 on a logarithmic axis, both walls; it swings between -62 and +109 % with 1 to 3 gases (labelled off-scale values), then settles from 7 gases on to the FSCK error lines at -5.6 and -9.6 %. Right: the radiative source along the 1 m slab with its temperature peak near x = 0.4 m, exact line by line in blue, FSCK with 32 g points in green and SLW with 10 grey gases in dark red, the three nearly on top of each other, from +15 kW/m³ in the cold layers to -132 kW/m³ in the hot core" width="1650" height="517">
+
+**What it is.** RA4 groundwork: the spectral line-based WSGG model (SLW;
+Denison & Webb 1993) built on our own line-by-line spectra, with its tables
+and its convergence, before the model goes into the flow.
+
+* **The ALBDF.** The absorption-line blackbody distribution function
+  F(C; φ, T_b) is the fraction of the blackbody energy at T_b in the
+  spectral intervals where the absorption cross section
+  C_η = κ_η/N of the gas is below C (N the molar density of the absorbing
+  species, x·p/(R T)). It is the k-distribution of gallery 385 written in
+  cross sections instead of absorption coefficients, so it comes from the
+  same sorted spectrum. `[lbl.albdf]` writes F(C) of every state at chosen
+  blackbody temperatures into `albdf.csv`: the SLW tables, our own,
+  from our spectra.
+* **SLW in the slab.** Supplemental cross sections are spaced evenly in
+  the logarithm between `cross_sections[0]` and `[1]`; each grey gas
+  covers the spectrum between two of them, with weight
+  F(C̃_j) − F(C̃_{j−1}) and its cross section at the geometric mean, and a
+  transparent gas takes the rest below the smallest one. In the
+  rank-correlated form (Solovjov et al. 2017) this is the FSCK quadrature
+  of gallery 385 with cells fixed by the cross sections instead of
+  Gauss–Legendre nodes in g, so the non-isothermal slab is solved by the
+  same stretching factors and the same exact slab solver. The difference
+  from the line-by-line slab is the error of the model alone.
+* **Convergence.** `convergence = [...]` solves the slab once per number
+  of grey gases and writes the wall fluxes against the exact slab into
+  `slw_convergence.csv`.
+
+**The case** (`lbl_synthetic_slw.toml`): the slab of gallery 383 and 385
+(1 m, 20 layers, peak 1782 K, black walls at 300 K, open synthetic gas,
+not the spectrum of water or carbon dioxide), reference state the hottest
+layer, 4 s on 4 threads including the sweep of 12 SLW solutions.
+
+| solution | net flux into the wall at x = 0 | at x = L |
+|---|---|---|
+| exact line by line | 11 529 W/m² | 10 698 W/m² |
+| FSCK, 32 g points | 10 888 W/m² (−5.6 %) | 9 674 W/m² (−9.6 %) |
+| SLW, 10 grey gases | 10 970 W/m² (−4.8 %) | 9 730 W/m² (−9.1 %) |
+| SLW, 60 grey gases | 10 889 W/m² (−5.6 %) | 9 674 W/m² (−9.6 %) |
+
+With 1 to 3 grey gases over six decades of cross section the cells are
+too wide and the answer swings by tens of per cent. From 7 gases on, SLW
+sits within 1 % of FSCK, and with 60 gases it matches FSCK to 0.01 %. In
+a non-isothermal slab both share the same correlation error, which the
+multi-scale FSCK and the SLW reference approach of RA4 address. In an
+isothermal slab there is no such error, and SLW converges to line by line
+(checks below).
+
+**Checks** (`crates/foehncraft-radiation/tests/lbl.rs` and the unit tests
+of `lbl::kdist`):
+
+| check | result | exact |
+|---|---|---|
+| ALBDF of a two-level spectrum (two cross sections, half the Planck weight each) | steps of 0 → 0.5 → 1 at the two cross sections, to 1 % (grid Planck weight) and 10⁻¹² | the two-level F(C) |
+| SLW quadrature | weights sum to 1 to 10⁻¹², g nodes increasing, one node per cell | |
+| SLW, homogeneous isothermal slab of 0.05, 0.5, 5 m | within 5 % with 10, 1 % with 20, 0.25 % with 40 grey gases | exact line-by-line slab |
+| SLW, non-isothermal slab of 5 layers, 20 grey gases | wall fluxes within 1 % of FSCK with 32 g points | the FSCK slab (same correlation) |
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_slw.json
+pip install matplotlib numpy
+python3 -m tools.plot.lbl_reference slw output/lbl_synthetic_slw docs/figures/gallery/lbl_slw.png
 ```
