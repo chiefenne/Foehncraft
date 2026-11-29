@@ -501,7 +501,6 @@ fn slab_with_conduction_and_radiation_matches_the_exact_solution() {
     );
     let r = run_case(&case, "conduction_radiation_slab");
     let rad = r.solves[0].radiation.as_ref().expect("a radiation summary");
-    eprintln!("{rad:?}");
     assert!(r.failures.is_empty(), "{:?}", r.failures);
     assert!(rad.ledger_closed);
     let w = |n: &str| rad.walls.iter().find(|w| w.name == n).unwrap();

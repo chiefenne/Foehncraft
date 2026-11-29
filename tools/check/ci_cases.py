@@ -77,7 +77,7 @@ FLOW = {
         "cht_heated_wall_transient", "cht_orthotropic_patch", "cht_circuit_board",
         "cht_heated_wall_accelerated",         "cht_pulsating_channel_cycle", "cht_counterflow_two_fluids", "cht_two_fluids_absolute",
         "cht_two_fluids_start", "cht_channel_walls_periodic", "cht_two_fluids_periodic", "cht_concentric_pipes_periodic",
-        "cht_concentric_pipes_radiation_periodic",
+        "cht_concentric_pipes_radiation_periodic", "cht_honeycomb_channel_radiation",
         "cavity_sst_operator_check",
         "buoyancy_box_at_rest", "buoyancy_slot", "buoyancy_channel_reduced",
         "buoyancy_channel_static", "buoyancy_open_box", "buoyancy_enclosure_plume",
@@ -137,6 +137,8 @@ ARGS = {
     F + "spray_a_distortion.toml": ["--set", "time.end_time=1e-4"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
+    # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
+    F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],
     # film boiling (MP2): 1 s of boiling in the gallery, its first 0.04 s here
     F + "vof_film_boiling.toml": ["--set", "time.steps=200"],
     # bubbly pipes (MP3): 4 s of flow in the gallery, the first 0.4 s here

@@ -938,7 +938,8 @@
     "one rank, CPU threads: the GPU transport is not wired into the coupling",
     "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)",
     "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))",
-    "transient runs run the same coupling but have no reference case"
+    "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case",
+    "the error estimate of the controller comes from unstratified batches (conservative)"
    ],
    "range": {}
   },

@@ -233,6 +233,17 @@ validated range, one mesh only, …) in its report and its JSON result.
   against the exact 44.226 W/m, and a grey gas slab reaches radiative
   equilibrium with the exact flux to 0.3 %
   ([gallery 380](gallery/radiation.md#radiation-gaps)).
+- **Cost control of coupled radiation (RA1).** `[radiation] error` sets
+  the bundles of each call from a target statistical error of the running
+  mean, and `max_interval` calls the radiation only when the emission has
+  moved by more than that error since the last call (the source frozen
+  and linearised in between). Inlets and outlets can look into black
+  surroundings at a temperature (`surroundings.<boundary>`), and the ledger
+  books what radiation takes out through each opening and fixed-temperature
+  wall as a boundary row. A slab with conduction and radiation matches our
+  own exact solution to 0.15 % with 17 calls; a honeycomb store channel
+  charged with hot air for 20 minutes spends 2.8 % of its run time on
+  radiation ([gallery 384](gallery/radiation.md#radiation-honeycomb)).
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element
   solver for reed valves and other parts the flow moves (L53):
   Euler–Bernoulli and Timoshenko beams, MITC4 and MITC3+ shells (plates
