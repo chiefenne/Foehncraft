@@ -494,6 +494,45 @@ Model equations and one model constant; no data set.
   model of turbulence modulation by particles and its comparison with the
   measurements collected by Gore and Crowe (1989), arXiv:2211.04516.
 
+## 3l. Spectroscopic databases of the line-by-line reference (RA3)
+
+Line lists and partition sums for the tool `radiation.lbl`. Results
+computed from a spectroscopic database are an accepted class of reference
+(D201, like DNS); **the databases themselves are not in the repository**
+and are downloaded by the user. The site states that the databases are
+free; HITRAN asks users to register for its line-by-line search and API,
+and the HITEMP 2010 files are linked from the HITEMP page. Read
+2026-11-29 at https://hitran.org/faq, https://hitran.org/hitemp/,
+https://hitran.org/citepolicy/ (**verified**).
+
+- HITEMP 2010: L. S. Rothman, I. E. Gordon, R. J. Barber, H. Dothe,
+  R. R. Gamache, A. Goldman, V. Perevalov, S. A. Tashkun, J. Tennyson,
+  *HITEMP, the high-temperature molecular spectroscopic database*,
+  JQSRT 111, 2139–2150 (2010), doi:10.1016/j.jqsrt.2010.05.001
+  (**verified** on the HITEMP page). Water vapour (114 million lines) and
+  carbon dioxide; the HITEMP page asks to cite this article and the
+  original sources of the data.
+- Carbon dioxide update: R. J. Hargreaves, I. E. Gordon, X. Huang,
+  G. C. Toon, L. S. Rothman, *Updating the carbon dioxide line list in
+  HITEMP*, JQSRT 333, 109324 (2025), doi:10.1016/j.jqsrt.2024.109324
+  (**verified** on the HITEMP page); the plan of RA3 names HITEMP 2010,
+  the 2024 list is the later option.
+- HITRAN: I. E. Gordon et al., *The HITRAN2024 molecular spectroscopic
+  database*, JQSRT 353, 109807 (2026), doi:10.1016/j.jqsrt.2026.109807
+  (**verified** on the citation page).
+- Partition sums (TIPS): R. R. Gamache et al., *Total internal partition
+  sums for the HITRAN2020 database*, JQSRT 271, 107713 (2021),
+  doi:10.1016/j.jqsrt.2021.107713 (**to verify**).
+- The 160-character record: L. S. Rothman et al., *The HITRAN 2004
+  molecular spectroscopic database*, JQSRT 96, 139–204 (2005), table 1
+  (the documented file format; **to verify**).
+- Methods (no data): the Voigt function of J. A. C. Weideman, SIAM J.
+  Numer. Anal. 31, 1497–1518 (1994); the voxel walk of Amanatides & Woo,
+  Eurographics 1987; spectral Monte Carlo after Wang & Modest, Int. J.
+  Heat Mass Transfer 50, 3877–3889 (2007). The tests check against exact
+  results (Elsasser band, Ladenburg–Reiche, grey slab and cube) and use
+  synthetic line lists only.
+
 ## 4. Rules for adding an entry
 
 1. A value goes into the repository only when a test or a validation page

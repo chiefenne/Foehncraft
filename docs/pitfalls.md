@@ -1022,3 +1022,17 @@ Found with the circuits behind the walls (SF7c, #356):
   run stopped after two iterations with no radiation in it, or ran on at a
   residual set by the Monte Carlo noise. The stop needs the mean to settle
   (`[radiation] tolerance`) and its balance to close (`balance`).
+
+## Line-by-line spectra (RA3)
+
+- **A line list's intensities belong to 296 K and to its lower-state
+  energies.** A synthetic list that gave every line the same intensity at
+  296 K and lower-state energies up to 6000 cm⁻¹ produced lines 10⁸ times
+  stronger at 1500 K (the Boltzmann factor exp(−c₂E″(1/T − 1/296))), κ of
+  10⁹ 1/m and a Monte Carlo slab whose bundles all died in their own layer.
+  Draw synthetic intensities at a hot temperature and scale each line to
+  296 K with its own lower state, as a real band behaves (#383).
+- **Two-grid line sums cancel to rounding, not to zero.** Where no line
+  reaches, the exact profile minus its coarse interpolant plus that
+  interpolant gave κ ≈ −10⁻²⁰, and a negative optical depth stopped the
+  exponential integral. The sum is clamped at zero (#383).

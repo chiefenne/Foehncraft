@@ -1,0 +1,52 @@
+# Line-by-line reference (RA3): spectral Monte Carlo in a box of
+# 2 m × 1.2 m × 1 m with a hot zone off the centre (1800 K, 20 % water
+# vapour, 10 % carbon dioxide) inside a warm gas (900 K) and cold black
+# walls at 400 K, one wall grey (ε 0.7). Open synthetic two-band gases
+# filed as water vapour and carbon dioxide (not their real spectra).
+#
+#   foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_box.json
+
+[lbl]
+partition = { H2O = "rigid-rotor", CO2 = "rigid-rotor" }
+grid = { start = 500.0, end = 4500.0, step = 0.02 }
+spectrum_every = 10
+
+[[lbl.synthetic]]
+molecule = "H2O"
+centres = [1600.0, 3750.0]
+seed = 3
+
+[[lbl.synthetic]]
+molecule = "CO2"
+centres = [2350.0, 670.0]
+seed = 5
+
+[[lbl.state]]
+name = "warm"
+temperature = 900.0
+mole_fractions = { H2O = 0.08, CO2 = 0.05 }
+
+[[lbl.state]]
+name = "hot"
+temperature = 1800.0
+mole_fractions = { H2O = 0.2, CO2 = 0.1 }
+
+[[lbl.state]]
+name = "core"
+temperature = 2000.0
+mole_fractions = { H2O = 0.22, CO2 = 0.11 }
+
+[lbl.box]
+size = [2.0, 1.2, 1.0]
+cells = [40, 24, 20]
+state = "warm"
+zones = [
+  { min = [0.25, 0.2, 0.15], max = [1.1, 0.75, 0.7], state = "hot" },
+  { min = [0.4, 0.3, 0.25], max = [0.75, 0.55, 0.5], state = "core" },
+]
+walls = [
+  { temperature = 400.0 }, { temperature = 400.0, emissivity = 0.7 },
+  { temperature = 400.0 }, { temperature = 400.0 },
+  { temperature = 400.0 }, { temperature = 400.0 },
+]
+monte_carlo = { bundles = 40000000, batches = 32, seed = 1 }

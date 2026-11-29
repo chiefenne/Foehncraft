@@ -52,6 +52,8 @@ pub mod stream {
     pub const AMG_START: u64 = 6;
     /// Monte Carlo radiation: photon bundles (L15).
     pub const RADIATION: u64 = 7;
+    /// The line-by-line Monte Carlo reference of spectral radiation (RA3).
+    pub const SPECTRAL_REFERENCE: u64 = 8;
     /// Every stream with its name, for the documentation and the test that
     /// keeps the numbers distinct.
     pub const ALL: &[(u64, &str)] = &[
@@ -63,6 +65,7 @@ pub mod stream {
         (SPRAY_COLLISION, "spray-collision"),
         (AMG_START, "amg-start"),
         (RADIATION, "radiation"),
+        (SPECTRAL_REFERENCE, "spectral-reference"),
     ];
 }
 
@@ -115,7 +118,7 @@ mod tests {
                 }
             }
         }
-        let mut ids: [u64; 8] = [0; 8];
+        let mut ids = [0u64; stream::ALL.len()];
         for (i, &(s, _)) in stream::ALL.iter().enumerate() {
             ids[i] = s;
         }

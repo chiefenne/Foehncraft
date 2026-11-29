@@ -554,6 +554,7 @@ dependencies = [
  "foehncraft-mesh",
  "foehncraft-parallel",
  "foehncraft-particles",
+ "foehncraft-radiation",
  "foehncraft-structure",
  "rayon",
  "schemars",

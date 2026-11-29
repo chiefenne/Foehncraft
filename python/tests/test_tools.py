@@ -39,6 +39,19 @@ def test_every_tool_through_call(tmp_path):
         spray_out
         / json.loads((spray_out / "series.json").read_text())["entries"][-1]["files"]["parcels"]
     )
+    lbl_case = tmp_path / "lbl.toml"
+    lbl_case.write_text(
+        "[lbl]\n"
+        'partition = { H2O = "rigid-rotor" }\n'
+        "grid = { start = 1400.0, end = 1800.0, step = 0.05 }\n"
+        "spectrum_every = 0\n"
+        '[[lbl.synthetic]]\nmolecule = "H2O"\ncentres = [1600.0, 3750.0]\n'
+        '[[lbl.state]]\nname = "hot"\ntemperature = 1500.0\nmole_fractions = { H2O = 0.2 }\n'
+        "[lbl.slab]\n"
+        "walls = [{ temperature = 300.0 }, { temperature = 300.0 }]\n"
+        'solver = "exact"\n'
+        'layers = [{ thickness = 0.5, state = "hot", parts = 4 }]\n'
+    )
     inputs = {
         "system.info": {},
         "system.backends": {},
@@ -112,6 +125,8 @@ def test_every_tool_through_call(tmp_path):
         "chemistry.equilibrium": {
             "case": ROOT / "examples/cases/chemistry/reactor_methane_air_gri30.toml",
         },
+        # the line-by-line reference of gas radiation (RA3), a tiny slab
+        "radiation.lbl": {"case": lbl_case, "out": tmp_path / "lbl"},
         # the call of flow.run in its run record, run again
         "journal.replay": {"script": out / "run.jsonl"},
     }
@@ -145,6 +160,7 @@ def test_every_tool_through_call(tmp_path):
     assert results["circuits.run"]["format"] == "foehncraft.circuit-result"
     assert results["chemistry.reactor"]["failures"] == []
     assert 2690.0 < results["chemistry.equilibrium"]["state"]["temperature"] < 2705.0
+    assert results["radiation.lbl"]["slab"]["exact_wall_net"][0] > 0.0
 
 
 @needs_native

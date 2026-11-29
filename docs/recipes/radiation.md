@@ -1,12 +1,13 @@
 # Thermal radiation
 
-Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field; with R1b (recipe 380) `[radiation]` couples it to the energy equation of a conjugate case.
+Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field; with R1b (recipe 380) `[radiation]` couples it to the energy equation of a conjugate case. Recipe 383 computes line-by-line spectral references with the tool `radiation.lbl` (RA3).
 
 | # | Recipe |
 |---|---|
 | 259 | [Compute the radiation of a prescribed temperature field, and check it](#radiation-call) |
 | 281 | [Follow chosen bundles of a radiation call](#radiation-paths) |
 | 380 | [Couple radiation across gas gaps to a conjugate case (concentric pipes, enclosures, transparent or participating gas)](#radiation-gaps) |
+| 383 | [Compute a line-by-line reference: gas spectra, an exact slab, spectral Monte Carlo in a box](#line-by-line) |
 
 ---
 
@@ -239,3 +240,98 @@ walls.
 ```
 target/release/foehn flow examples/cases/flow/cht_concentric_pipes_radiation_periodic.toml --out output/radiation
 ```
+
+---
+
+[↑ back to top](#thermal-radiation)
+
+<a id="line-by-line"></a>
+## 383. Compute a line-by-line reference: gas spectra, an exact slab, spectral Monte Carlo in a box
+
+**When.** You need the exact spectral answer for a gas radiation problem:
+to check a band model (WSGG, FSCK, SLW) on a slab or an enclosure, to see
+which bands carry the heat to a wall, or to build the tables of a band
+model from a spectroscopic database. The tool runs offline, outside a flow
+run.
+
+**1. The line list.** Real spectra come from HITEMP 2010 (water vapour,
+carbon dioxide) or HITRAN, free at [hitran.org](https://hitran.org/hitemp/)
+(HITRAN asks you to register for its line-by-line search and API; the
+HITEMP 2010 files are linked from its page). Decompress the `.par.bz2`
+files (`bunzip2`) and get the TIPS partition sums of the main
+isotopologues (`q1.txt` for water, `q7.txt` for carbon dioxide, two
+columns T Q). Keep both outside the repository and cite them (Rothman et
+al. 2010; Gamache et al. 2021). Without them, `synthetic` gives an open
+test list in the same format; its spectrum is not that of any molecule.
+
+**2. The case file.**
+
+```toml
+[lbl]
+lines = ["../hitemp/01_HITEMP2010.par", "../hitemp/02_HITEMP2010.par"]
+partition = { H2O = "../hitemp/q1.txt", CO2 = "../hitemp/q7.txt" }
+grid = { start = 150.0, end = 9000.0, step = 0.01 }   # cm⁻¹
+wing = 25.0                 # line cut from the centre (cm⁻¹)
+coarse = 10                 # wings on a 10× coarser grid (1: all exact)
+min_intensity_296 = 1e-29   # skip the weakest lines while reading (optional)
+spectrum_every = 10         # every 10th point into spectra.csv
+
+[[lbl.state]]
+name = "flame"
+temperature = 1800.0
+pressure = 101325.0
+mole_fractions = { H2O = 0.2, CO2 = 0.1 }
+
+[[lbl.state]]
+name = "cold"
+temperature = 600.0
+mole_fractions = { H2O = 0.1, CO2 = 0.05 }
+
+[lbl.slab]                  # layers from x = 0, black walls for the exact solution
+walls = [{ temperature = 400.0 }, { temperature = 400.0 }]
+solver = "both"             # "exact", "monte-carlo" or "both"
+monte_carlo = { bundles = 10000000, batches = 40 }
+layers = [
+  { thickness = 0.3, state = "cold" },
+  { thickness = 0.4, state = "flame", parts = 4 },
+  { thickness = 0.3, state = "cold" },
+]
+
+[lbl.box]                   # optional: spectral Monte Carlo in a box of cells
+size = [2.0, 1.0, 1.0]
+cells = [40, 20, 20]
+state = "cold"
+zones = [{ min = [0.2, 0.2, 0.2], max = [1.0, 0.8, 0.7], state = "flame" }]
+walls = [{ temperature = 400.0 }, { temperature = 400.0, emissivity = 0.7 },
+         { mirror = true }, { mirror = true },
+         { temperature = 400.0 }, { temperature = 400.0 }]
+monte_carlo = { bundles = 40000000 }
+```
+
+A grid step of 0.01 to 0.02 cm⁻¹ resolves the lines at atmospheric
+pressure (Doppler half widths at furnace temperatures are near 0.005 to
+0.01 cm⁻¹, Lorentz half widths 0.02 to 0.1 cm⁻¹). Grey walls need the Monte
+Carlo solution; the exact slab takes black walls only.
+
+**3. Run.**
+
+```
+target/release/foehn call radiation.lbl --input lbl.json
+```
+
+with `lbl.json` = `{ "case": "my_lbl.toml", "out": "output/my_lbl" }`.
+It writes `lbl.json` (Planck-mean absorption coefficients of every state,
+the wall fluxes, the largest difference of Monte Carlo against the exact
+slab in standard errors), `spectra.csv`, `slab.csv` (layer sources),
+`slab_spectral_flux.csv`, `box_cells.csv` (cell sources with their
+standard errors) and `box_walls.csv` (net flux per wall patch).
+
+**4. Check.** The Monte Carlo slab must agree with the exact slab within
+about three standard errors at every wall and layer; a box with four
+mirror sides is the slab. The energy account of the box closes to
+rounding (`balance` in `lbl.json`). The cost grows with the lines times
+the states; the synthetic cases of gallery 383 take seconds, a HITEMP
+water list (114 million lines) minutes per state.
+
+**Cases**: `examples/cases/radiation/lbl_synthetic_slab.toml`,
+`lbl_synthetic_box.toml` (gallery 383).
