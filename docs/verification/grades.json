@@ -969,7 +969,7 @@
     "the FSCK correlation error in strongly non-isothermal slabs (6 to 10 %) is not removed: multi-scale FSCK and SLW are RA4",
     "no comparison with published FSCK or WSGG results (Bordbar et al. 2014, Modest 2003)",
     "the WSGG fit is for one mole-fraction ratio; no fits over the ratio or with soot yet",
-    "the k-distribution tables are written per state, no interpolating look-up yet (RA4)"
+    "the interpolating FSCK look-up tables are radiation.kdist_tables (#387)"
    ],
    "range": {}
   },
@@ -984,8 +984,25 @@
     "synthetic lines only; no HITEMP 2010 ALBDF tables yet (wait on the data)",
     "rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)",
     "no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)",
-    "ALBDF tables per state, no interpolating look-up and no correlation over mole fractions yet",
+    "ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387)",
     "SLW is not in the flow yet (waits on RA1/RA2)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "radiation.kdist_tables",
+   "title": "FSCK and SLW look-up tables from line-by-line spectra (RA4, part 1)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "synthetic lines only; no HITEMP 2010 tables yet (wait on the data)",
+    "the tables are not in the flow solver yet (waits on RA2; then the table reader joins the broken-input corpus)",
+    "the correlation error of FSCK and SLW in strongly non-isothermal slabs (6 to 10 %) remains: multi-scale FSCK and the SLW reference approach are not built yet",
+    "one pressure per table; no pressure axis",
+    "states outside the table are clamped to its edge (counted, not extrapolated)",
+    "no comparison with published FSCK/SLW tables or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002"
    ],
    "range": {}
   },
