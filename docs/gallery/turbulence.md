@@ -1342,6 +1342,63 @@ python3 -m tools.plot.diffuser_chart docs/figures/gallery/diffuser_sst.png
 
 ---
 
+<a id="correction-fields"></a>
+## 199a. Model-correction fields: β on the production of k in the diffuser
+
+<img src="../figures/gallery/correction_fields_diffuser.png" alt="The asymmetric plane diffuser, k-omega SST, coarse mesh, five panels. Top: the correction field beta on the production of k, 1 in the inlet and outlet ducts and down to 0.7 in the middle of the diffuser. Second and third: turbulent viscosity ratio without and with beta; with beta the shear layer above the lower wall carries less eddy viscosity inside the diffuser and its maximum moves further downstream. Fourth and fifth: speed without and with beta; with beta the separated region on the lower wall starts earlier and reaches 41 H instead of 29 H" width="800" height="840">
+
+Learned turbulence models of the field-inversion kind (Parish & Duraisamy
+2016, the physics-based learning assessment) do not run a network inside
+the solver: they give the model a **correction field**, a multiplier β on
+the production of k and added sources, found offline and passed in as data
+(D104). `[corrections]` takes these fields as numbers, expressions of x,
+y, z, the cell fields of a VTKHDF file on the mesh of the case, or arrays
+set through a flow session (gallery 24a); no network inference enters the
+solver.
+
+Here the diffuser of gallery 199 runs with
+`production = "1 - 0.3*exp(-((x - 10)/6)^2)"`: β falls to 0.7 in the
+middle of the diffuser, where SST is known to give too much eddy
+viscosity in an adverse pressure gradient. With less production the
+shear layer over the lower wall holds less turbulent viscosity inside the
+diffuser, mixes less momentum towards the wall and separates earlier and
+longer:
+
+| | SST | SST with β |
+|---|---|---|
+| separation on the lower wall | 1.65 H | 0.60 H |
+| reattachment | 29.25 H | 40.96 H |
+| iterations to the tolerance | 580 | 833 |
+
+The β of this example is made up to show the hook, not fitted to the
+measurements of Buice & Eaton; fitting β to data is the field inversion
+(an adjoint of β, L17), which is not built.
+
+- β = 1 gives the bits of the plain model, an expression and the same
+  values as arrays give the same bits, and a momentum correction gives the
+  bits of the same body force (`tests/corrections.rs`).
+- β multiplies the production of k only, including the wall production of
+  the wall functions; `k`, `omega` or `epsilon` add a source per unit mass
+  to their equation, `momentum` a body force (N/m³).
+- Wrong use ends in COR001: corrections on a laminar case, β < 0, an ε
+  source on a k-ω model, a field missing from the file.
+
+| | |
+|---|---|
+| Code | `crates/foehncraft-flow/src/corrections.rs`; the production multiplier in `turbulence/mod.rs`; session fields `beta`, `source_k`, `source_omega`/`source_epsilon`, `source_momentum_x/y/z` |
+| Case file | `flow/diffuser_sst_corrected.toml` (the diffuser of `flow/diffuser_sst.toml` with `[corrections]`) |
+| Figure | `tools/plot/correction_fields.py` |
+| Recipe | [199a](../recipes/turbulence.md#correction-fields) |
+
+```
+target/release/foehn flow examples/cases/flow/diffuser_sst_corrected.toml --out output/diffuser_beta
+python3 -m tools.plot.correction_fields docs/figures/gallery/correction_fields_diffuser.png
+```
+
+[↑ back to top](#turbulence-models)
+
+---
+
 <a id="ubend"></a>
 ## 204. U-bend of Rc/H = 1: separation behind a 180° turn, three meshes with GCI, sharp edges
 

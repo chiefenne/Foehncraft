@@ -38,7 +38,7 @@ FLOW = {
         "pipe_gmsh_raw", "channel_heated", "channel_sst", "channel_keps", "channel_zeta_f",
         "channel_zeta_f0", "cavity_re1000_coupled", "channel_heated_keps", "channel_heated_pr0025",
         "channel_eb", "channel_rotating_sst", "square_duct_qcr", "pipe_turbulent_sst",
-        "tjunction_mixing", "diffuser_sst", "diffuser_channel_profile",
+        "tjunction_mixing", "diffuser_sst", "diffuser_sst_corrected", "diffuser_channel_profile",
         "ubend_sst", "ubend_channel_profile",
         # moved from linux-3 to balance the sets (2026-11-26)
         "porous_storage_charge", "spray_evaporation", "porous_honeycomb_channel",

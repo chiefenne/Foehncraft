@@ -596,6 +596,21 @@
    "range": {}
   },
   {
+   "id": "turbulence.correction-fields",
+   "title": "Model-correction fields: β on the production of k and added sources per equation",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "β multiplies the production of k only; the production of ω or ε and the ζ-f equations take no multiplier",
+    "no field-inversion loop (adjoint of β, L17) is built: the fields come from outside, as expressions, a VTKHDF file or session arrays",
+    "a time-dependent body force overwrites a momentum correction set through a session",
+    "not checked on the GPU backend"
+   ],
+   "range": {}
+  },
+  {
    "id": "turbulence.smooth-limits",
    "title": "Smooth limits of the models",
    "grade": "verified",

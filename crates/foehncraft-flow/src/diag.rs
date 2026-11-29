@@ -326,6 +326,8 @@ codes! {
     TOOL_SCRIPT = "TOOL004", Error, "A script to replay (`foehn run --script`) that cannot be read: not a file of JSON lines, or without calls.";
     TOOL_REPLAY_DIFFERS = "TOOL005", Warning, "A replayed call (`foehn run --script`) that ended with another status or exit code than in its record; the replay stops there unless `--keep-going`.";
     TOOL_SERIES = "TOOL006", Error, "A series of `result.page` that the run directory does not have, or a cursor that does not belong to it; the call without `series` lists the series.";
+    // model-correction fields (D104)
+    COR_INVALID = "COR001", Error, "A model-correction field (`[corrections]`, D104) that cannot be used: a correction of the turbulence equations in a laminar case, `omega` with a k-ε model or `epsilon` with a k-ω model, β < 0, a file without the correction fields or with another number of cells than the mesh, or the same correction given twice.";
     // the stepping API of flow sessions (D105)
     SES_UNSUPPORTED = "SES001", Error, "A case that a flow session (`flow.session.open`, D105) does not hold yet: a level or time-step sweep, MPI ranks, solid regions, a spray, chemistry, radiation, two-phase models, a moving or sliding mesh, a schedule, an analytic solution, a restart file or an adaptive time step; `flow.run` runs it.";
     SES_UNKNOWN = "SES002", Error, "A flow session id that is not open in this process (closed, never opened, or opened on another thread); `flow.session.list` lists the open ones.";

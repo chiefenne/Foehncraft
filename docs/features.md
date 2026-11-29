@@ -374,6 +374,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   spray cooler from one question: the assistant writes the case, runs it
   three times and answers with the water flow, the outlet temperature
   across the duct and the limitations ([gallery 316](gallery/runs.md#spray-cooler-chat)).
+- **Model-correction fields (D104).** `[corrections]` takes a per-cell
+  multiplier β on the production of k and added sources of the k, ω or ε
+  and momentum equations, as numbers, expressions of x, y, z, cell fields
+  of a VTKHDF file, or arrays set through a flow session. A learned or
+  inferred correction enters the solver this way, inside the step and
+  never as inference in the run; β = 1 is the model to the bit.
+  [Diffuser with a β field](gallery/turbulence.md#correction-fields).
 - **The stepping API (D105).** A flow session holds the solver of a case
   in memory between calls: `foehncraft.Session` (tools `flow.session.*`)
   advances it by n outer iterations or time steps, reads and sets the cell

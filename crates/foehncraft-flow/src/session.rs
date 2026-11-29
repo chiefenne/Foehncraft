@@ -173,6 +173,8 @@ pub struct Session {
     snapshots: BTreeMap<String, Snapshot>,
     /// Iterations or steps done since the session was opened.
     done: usize,
+    /// The momentum correction of D104 set through the session (N/m³).
+    momentum_correction: Option<[Vec<f64>; 3]>,
 }
 
 impl Session {
@@ -258,6 +260,7 @@ impl Session {
             log(&format!("{}: {}", d.code, d.message));
         }
         crate::turbulence::attach(&mut fl, &case, &mesh, &geo)?;
+        crate::corrections::attach(&mut fl, &case, &geo, mesh.n_cells)?;
         if let Some(notes) = crate::frame::attach(&mut fl, &case, &mesh, &geo)? {
             for l in &notes.lines {
                 log(l);
@@ -319,6 +322,7 @@ impl Session {
             stepping,
             snapshots: BTreeMap::new(),
             done: 0,
+            momentum_correction: None,
         })
     }
 
@@ -441,6 +445,19 @@ impl Session {
         for s in self.fl.state()?.scalars {
             v.push(f(&s.name, "-", true));
         }
+        // the model-correction fields of D104
+        if let Some((_, w)) = self.turbulence_names() {
+            v.push(f("beta", "-", true));
+            v.push(f("source_k", "m²/s³", true));
+            v.push(f(
+                &format!("source_{w}"),
+                if w == "omega" { "1/s²" } else { "m²/s⁴" },
+                true,
+            ));
+        }
+        for c in ["x", "y", "z"] {
+            v.push(f(&format!("source_momentum_{c}"), "N/m³", true));
+        }
         for (g, unit) in [("x", "m"), ("y", "m"), ("z", "m"), ("volume", "m³")] {
             v.push(f(g, unit, false));
         }
@@ -469,6 +486,7 @@ impl Session {
                     self.geo.cell_centroid[..nc].iter().map(|c| c[i]).collect()
                 }
                 "volume" => self.geo.cell_volume[..nc].to_vec(),
+                n if n.starts_with("source_") || n == "beta" => self.correction(n)?,
                 n => match (&s.turbulence, turb) {
                     (Some(t), Some((k, _))) if n == k => t.k.clone(),
                     (Some(t), Some((_, w))) if n == w => t.omega.clone(),
@@ -506,6 +524,10 @@ impl Session {
         let mut velocity = false;
         let mut pressure = false;
         let mut k_set = false;
+        let mut beta = None;
+        let mut sk = None;
+        let mut sw = None;
+        let mut momentum: Option<[Vec<f64>; 3]> = None;
         for (name, v) in fields {
             if v.len() != nc {
                 return Err(field_error(format!(
@@ -525,6 +547,30 @@ impl Session {
                 "pressure" => (s.p.clone_from(v), pressure = true).1,
                 "nu_t" | "x" | "y" | "z" | "volume" => {
                     return Err(field_error(format!("field `{name}` cannot be set")));
+                }
+                "beta" if turb.is_some() => {
+                    if v.iter().any(|&x| x < 0.0) {
+                        return Err(field_error("beta must be >= 0".into()));
+                    }
+                    beta = Some(v.as_slice());
+                }
+                "source_k" if turb.is_some() => sk = Some(v.as_slice()),
+                n if turb.is_some_and(|(_, w)| n == format!("source_{w}")) => {
+                    sw = Some(v.as_slice());
+                }
+                n if n.starts_with("source_momentum_") => {
+                    let i = match &n["source_momentum_".len()..] {
+                        "x" => 0,
+                        "y" => 1,
+                        "z" => 2,
+                        _ => return Err(self.unknown(n)),
+                    };
+                    let m = momentum.get_or_insert_with(|| {
+                        self.momentum_correction
+                            .clone()
+                            .unwrap_or_else(|| std::array::from_fn(|_| vec![0.0; nc]))
+                    });
+                    m[i].clone_from(v);
                 }
                 n => match (s.turbulence.as_mut(), turb) {
                     (Some(t), Some((k, _))) if n == k => {
@@ -559,7 +605,62 @@ impl Session {
         if velocity {
             self.fl.fluxes_from_velocity()?;
         }
+        crate::corrections::apply(&mut self.fl, beta, sk, sw)?;
+        if let Some(m) = momentum {
+            // the body force of the case per cell, without its own momentum
+            // correction, plus the one set here
+            let mut plain = self.case.clone();
+            plain.corrections.momentum = None;
+            plain.corrections.file = None;
+            let t = self.time().unwrap_or(0.0);
+            let base = crate::case::momentum_source(&plain, &self.geo, nc, t)?;
+            let total: [Vec<f64>; 3] = std::array::from_fn(|i| {
+                m[i].iter()
+                    .enumerate()
+                    .map(|(c, x)| x + base.as_ref().map_or(0.0, |b| b[i][c]))
+                    .collect()
+            });
+            self.fl.set_momentum_source(total)?;
+            self.momentum_correction = Some(m);
+        }
         Ok(fields.keys().cloned().collect())
+    }
+
+    /// The correction field `name` of D104 per cell (β = 1 and sources 0
+    /// where none is set).
+    fn correction(&mut self, name: &str) -> Result<Vec<f64>> {
+        let nc = self.mesh.n_cells;
+        if let Some(c) = name.strip_prefix("source_momentum_") {
+            let i = match c {
+                "x" => 0,
+                "y" => 1,
+                "z" => 2,
+                _ => return Err(self.unknown(name)),
+            };
+            if let Some(m) = &self.momentum_correction {
+                return Ok(m[i].clone());
+            }
+            return Ok(crate::corrections::fields(&self.case, &self.geo, nc)?
+                .momentum
+                .map_or_else(|| vec![0.0; nc], |m| m[i].clone()));
+        }
+        let Some((_, w)) = self.turbulence_names() else {
+            return Err(self.unknown(name));
+        };
+        let (dev, t) = self.fl.device_and_turbulence();
+        let Some(t) = t else {
+            return Err(field_error(format!("the session has no field `{name}`")));
+        };
+        let v = if name == "beta" {
+            t.production_multiplier(dev)?
+        } else if name == "source_k" {
+            t.added_sources(dev)?.0
+        } else if name == format!("source_{w}") {
+            t.added_sources(dev)?.1
+        } else {
+            return Err(self.unknown(name));
+        };
+        Ok(v.unwrap_or_else(|| vec![if name == "beta" { 1.0 } else { 0.0 }; nc]))
     }
 
     /// Keeps a copy of the whole state in memory as `name` (replacing one

@@ -537,6 +537,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `SES002` | error | A flow session id that is not open in this process (closed, never opened, or opened on another thread); `flow.session.list` lists the open ones. |
 | `SES003` | error | A field of a flow session that does not exist, cannot be set (cell geometry, ν_t), has the wrong number of values (one per cell) or a value that is not finite or out of range. |
 | `SES004` | error | A snapshot of a flow session that does not exist; `flow.session.info` lists the snapshots. |
+| `COR001` | error | A model-correction field (`[corrections]`, D104) that cannot be used: a correction of the turbulence equations in a laminar case, `omega` with a k-ε model or `epsilon` with a k-ω model, β < 0, a file without the correction fields or with another number of cells than the mesh, or the same correction given twice. |
 | `MCP001` | error | `foehn mcp` started without `--read-root` and `--write-root`, or with an action table (`--policy`) inside a write root, where a tool could rewrite it. |
 | `MCP002` | error | A run started through MCP without `[run.limits] max_wall_time` and `max_output`; the fix sets them with `set`. |
 | `MCP003` | error | A call that the action table of the project (`foehn-mcp.toml`) refuses: start a run, exceed the estimate caps, write outside the write roots, overwrite results, publish. |

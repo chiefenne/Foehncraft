@@ -899,6 +899,45 @@ target/release/foehn flow examples/cases/flow/cavity_sst_operator_check.toml
 
 [↑ back to top](#turbulence-models)
 
+<a id="correction-fields"></a>
+## 199a. Give a turbulence model a correction field
+
+Add `[corrections]` to a case with a turbulence model:
+
+```toml
+[corrections]
+production = "1 - 0.3*exp(-((x - 10)/6)^2)"   # β on the production of k
+k = 0.0                                       # added source of k (m²/s³)
+# omega = ...   (k-ω models, 1/s²)  or  epsilon = ...  (k-ε models, m²/s⁴)
+# momentum = ["0.1*y", 0.0, 0.0]               # N/m³
+# file = "beta.vtkhdf"   # cell fields beta, source_k, ... on the mesh of the case
+```
+
+```
+target/release/foehn flow examples/cases/flow/diffuser_sst_corrected.toml --out output/diffuser_beta
+```
+
+- Each key is a number, an expression of x, y, z, or comes from `file`:
+  a VTKHDF file on the same mesh whose cell fields are named `beta`,
+  `source_k`, `source_omega` or `source_epsilon` and
+  `source_momentum_x/y/z`. A key given both ways ends in COR001.
+- From Python the same fields are arrays of a session (recipe 33a; the
+  session holds cases without `[[schedule]]`, so not the diffuser itself):
+
+  ```python
+  import numpy as np
+  import foehncraft as fc
+  with fc.Session("my_sst_case.toml") as s:
+      x = s.get("x")["x"]
+      s.set({"beta": 1 - 0.3 * np.exp(-((x - 10) / 6) ** 2)})
+      s.advance(500)
+  ```
+
+- Defaults change nothing: without `[corrections]`, or with β = 1, the run
+  gives the same bits as before.
+
+[↑ back to top](#turbulence-models)
+
 <a id="ubend"></a>
 ## 204. Run a U-bend, its grid study and the sharp-edged variant
 

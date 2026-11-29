@@ -543,6 +543,28 @@ fn cell_order(original: &[i64], n: usize) -> Vec<usize> {
     }
 }
 
+/// The names of the cell arrays (`CellData/<name>`) of a VTKHDF file,
+/// sorted, without the ghost and id arrays.
+pub fn cell_field_names(path: &Path) -> Result<Vec<String>, String> {
+    let grid = open_grid(path)?.grid;
+    let Ok(cd) = grid.g.group("CellData") else {
+        return Ok(Vec::new());
+    };
+    let mut v: Vec<String> = cd
+        .member_names()
+        .map_err(e)?
+        .into_iter()
+        .filter(|m| {
+            !matches!(
+                m.as_str(),
+                "vtkGhostType" | "OriginalCellIds" | "GlobalCellIds"
+            )
+        })
+        .collect();
+    v.sort();
+    Ok(v)
+}
+
 /// Reads cell arrays (`CellData/<name>`, any number type, one value per
 /// cell) of a VTKHDF file, in the cell order of the mesh that
 /// [`read_file`] gives: ghost cells and boundary faces left out. A result

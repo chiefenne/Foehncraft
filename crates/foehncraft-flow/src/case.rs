@@ -885,6 +885,9 @@ pub struct FlowCase {
     /// Turbulence model (stage 6): `[turbulence]`.
     #[serde(skip_serializing_if = "crate::turbulence::TurbulenceSection::is_default")]
     pub turbulence: crate::turbulence::TurbulenceSection,
+    /// Model-correction fields (D104): `[corrections]`.
+    #[serde(skip_serializing_if = "crate::corrections::CorrectionsSection::is_default")]
+    pub corrections: crate::corrections::CorrectionsSection,
     /// Boundary conditions per boundary.
     pub boundary: BTreeMap<String, BoundaryCondition>,
     /// Passive scalars (D51), transported by the flow: `[scalars.<name>]`.
@@ -1168,6 +1171,7 @@ impl FlowCase {
             initial: _,
             pressure: _,
             turbulence: _,
+            corrections: _,
             boundary: _,
             scalars: _,
             species: _,
@@ -1331,6 +1335,9 @@ impl FlowCase {
         c.overrides = sets.to_vec();
         if let Some(f) = &c.mesh.file {
             c.mesh.file = Some(dir.join(f));
+        }
+        if let Some(f) = &c.corrections.file {
+            c.corrections.file = Some(dir.join(f));
         }
         if let Some(r) = &c.run.restart
             && r.as_os_str() != LATEST
@@ -2807,7 +2814,10 @@ pub fn physics(case: &FlowCase) -> Result<Physics> {
     Ok(Physics::constant(
         p.density(),
         p.reference_viscosity(),
-        case.uniform_body_force().unwrap_or([0.0; 3]),
+        // a momentum correction (D104) takes the body force the per-cell way
+        case.uniform_body_force()
+            .filter(|_| !case.corrections.momentum())
+            .unwrap_or([0.0; 3]),
         case.flow.convection,
     ))
 }
@@ -2860,15 +2870,24 @@ pub fn momentum_source(
     n_cells: usize,
     t: f64,
 ) -> Result<Option<[Vec<f64>; 3]>> {
-    if case.uniform_body_force().is_some() {
+    let correction = crate::corrections::momentum(case, geo, n_cells)?;
+    if case.uniform_body_force().is_some() && correction.is_none() && !case.corrections.momentum() {
         return Ok(None);
     }
     let v = case.body_force_values()?;
-    let out: [Vec<f64>; 3] = std::array::from_fn(|i| {
+    let mut out: [Vec<f64>; 3] = std::array::from_fn(|i| {
         (0..n_cells)
             .map(|c| v[i].at(geo.cell_centroid[c], t))
             .collect()
     });
+    // the momentum correction of D104, added to the body force
+    if let Some(m) = &correction {
+        for (o, mi) in out.iter_mut().zip(m) {
+            for (a, b) in o.iter_mut().zip(mi) {
+                *a += b;
+            }
+        }
+    }
     if let Some((i, c)) = out
         .iter()
         .enumerate()
@@ -3240,6 +3259,8 @@ pub fn run_steered(
             }
             _ => crate::turbulence::attach(&mut fl, &case, smesh, sgeo)?,
         }
+        // the model-correction fields (D104)
+        crate::corrections::attach(&mut fl, &case, sgeo, smesh.n_cells)?;
         if let Some(notes) = crate::frame::attach(&mut fl, &case, smesh, sgeo)? {
             for l in &notes.lines {
                 lg.line(l);

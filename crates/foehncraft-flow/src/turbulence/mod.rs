@@ -1301,6 +1301,15 @@ pub fn equations(model: TurbulenceModel) -> &'static [&'static str] {
     }
 }
 
+/// The device buffers of the production multiplier β (D104).
+#[derive(Debug, Clone, Copy)]
+struct ProductionMultiplier {
+    beta: Buf,
+    one_minus: Buf,
+    mask: Buf,
+    pk: Buf,
+}
+
 /// Host copy of the turbulence state (restart, output).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TurbState {
@@ -1734,6 +1743,9 @@ pub struct Turbulence {
     pressure_faces: Vec<u32>,
     pressure_owners: Vec<u32>,
     added: Option<(Buf, Buf)>,
+    /// The production multiplier β of the correction fields (D104), if any:
+    /// β, 1 − β and the work buffers of the weighted wall production.
+    beta: Option<ProductionMultiplier>,
     /// The added sources of ζ and f (k-ε-ζ-f; φ and α of EB), if any.
     added_z: Option<(Buf, Buf)>,
     /// Zeros per cell.
@@ -2388,6 +2400,7 @@ impl Turbulence {
             pressure_faces: pressure,
             pressure_owners,
             added: None,
+            beta: None,
             added_z: None,
             zero_cell: dev.alloc(nc)?,
             t_set: f64::NAN,
@@ -2702,6 +2715,65 @@ impl Turbulence {
         Ok(())
     }
 
+    /// The added sources of k and ω (or ε) per unit mass, if any.
+    pub fn added_sources(
+        &self,
+        dev: &mut dyn FlowDevice,
+    ) -> Result<(Option<Vec<f64>>, Option<Vec<f64>>)> {
+        match self.added {
+            Some((a, b)) => Ok((Some(dev.download(a)?), Some(dev.download(b)?))),
+            None => Ok((None, None)),
+        }
+    }
+
+    /// Sets the production multiplier β per cell (D104): P_k → β P_k where
+    /// the model takes P_k, the blended wall production included.
+    pub fn set_production_multiplier(&mut self, dev: &mut dyn FlowDevice, b: &[f64]) -> Result<()> {
+        anyhow::ensure!(b.len() == self.nc, "β: one value per cell");
+        let m = match self.beta {
+            Some(m) => m,
+            None => ProductionMultiplier {
+                beta: dev.alloc(self.nc)?,
+                one_minus: dev.alloc(self.nc)?,
+                mask: dev.alloc(self.nc)?,
+                pk: dev.alloc(self.nc)?,
+            },
+        };
+        dev.upload(m.beta, b)?;
+        let om: Vec<f64> = b.iter().map(|x| 1.0 - x).collect();
+        dev.upload(m.one_minus, &om)?;
+        self.beta = Some(m);
+        Ok(())
+    }
+
+    /// The production multiplier β per cell, if set.
+    pub fn production_multiplier(&self, dev: &mut dyn FlowDevice) -> Result<Option<Vec<f64>>> {
+        self.beta.map(|m| dev.download(m.beta)).transpose()
+    }
+
+    /// The production weight m and wall production of the cell kernels:
+    /// those of the wall treatment, with β (D104) the weight
+    /// 1 − β (1 − m) and β P_wall, so that the kernel's (1 − m') P_k + P'
+    /// is β ((1 − m) P_k + P_wall).
+    fn production_weights(
+        &self,
+        dev: &mut dyn FlowDevice,
+        wall: bool,
+    ) -> Result<Option<(Buf, Buf)>> {
+        let Some(m) = self.beta else {
+            return Ok(wall.then_some((self.prod_mask, self.wall_pk)));
+        };
+        if wall {
+            dev.product(m.mask, 1.0, m.beta, self.prod_mask)?;
+            dev.lincomb(m.mask, 1.0, m.mask, 1.0, m.one_minus)?;
+            dev.product(m.pk, 1.0, m.beta, self.wall_pk)?;
+        } else {
+            dev.copy(m.one_minus, m.mask)?;
+            dev.fill(m.pk, 0.0)?;
+        }
+        Ok(Some((m.mask, m.pk)))
+    }
+
     /// Adds sources of k and ω per unit mass (m²/s³ and 1/s²; a
     /// manufactured solution), split by sign into the rows.
     pub fn set_added_sources(
@@ -2944,6 +3016,14 @@ impl Turbulence {
     /// The model per cell: with `sources`, also the source split.
     fn cells(&self, dev: &mut dyn FlowDevice, sources: bool) -> Result<()> {
         if let Some(z) = self.zf {
+            let wall = if sources {
+                self.production_weights(
+                    dev,
+                    self.wd.is_some() && !self.walls.stat.cells.is_empty(),
+                )?
+            } else {
+                None
+            };
             return dev.zeta_f_cells(&ZetaFCellOps {
                 grad_u: self.gu,
                 k: self.k.phi,
@@ -2962,8 +3042,7 @@ impl Turbulence {
                 } else {
                     None
                 },
-                wall: (sources && self.wd.is_some() && !self.walls.stat.cells.is_empty())
-                    .then_some((self.prod_mask, self.wall_pk)),
+                wall,
                 dist: self.d,
                 nu_t: self.nu_t,
                 t: z.t,
@@ -2987,6 +3066,14 @@ impl Turbulence {
             });
         }
         if self.eps {
+            let wall = if sources {
+                self.production_weights(
+                    dev,
+                    self.wd.is_some() && !self.walls.stat.cells.is_empty(),
+                )?
+            } else {
+                None
+            };
             return dev.keps_cells(&KepsCellOps {
                 grad_u: self.gu,
                 k: self.k.phi,
@@ -2996,8 +3083,7 @@ impl Turbulence {
                 c: self.ke,
                 o: self.ko,
                 add: if sources { self.added } else { None },
-                wall: (sources && self.wd.is_some() && !self.walls.stat.cells.is_empty())
-                    .then_some((self.prod_mask, self.wall_pk)),
+                wall,
                 nu_t: self.nu_t,
                 c_mu: self.f1,
                 pk: self.pk,
@@ -3007,6 +3093,11 @@ impl Turbulence {
                 capped: self.capped,
             });
         }
+        let wall = if sources {
+            self.production_weights(dev, self.treatment == kwall::AUTOMATIC && self.wd.is_some())?
+        } else {
+            None
+        };
         dev.sst_cells(&SstCellOps {
             grad_u: self.gu,
             k: self.k.phi,
@@ -3019,8 +3110,7 @@ impl Turbulence {
             c: self.c,
             o: self.o,
             add: if sources { self.added } else { None },
-            wall: (sources && self.treatment == kwall::AUTOMATIC && self.wd.is_some())
-                .then_some((self.prod_mask, self.wall_pk)),
+            wall,
             fr1: self.curv.map(|c| c.fr1),
             nu_t: self.nu_t,
             f1: self.f1,

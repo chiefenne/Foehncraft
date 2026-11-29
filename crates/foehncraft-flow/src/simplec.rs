@@ -1967,6 +1967,17 @@ impl Flow {
         Ok(())
     }
 
+    /// The device and the turbulence model, borrowed together (the
+    /// correction fields of D104 upload into the model's buffers).
+    pub fn device_and_turbulence(
+        &mut self,
+    ) -> (
+        &mut dyn crate::device::FlowDevice,
+        Option<&mut crate::turbulence::Turbulence>,
+    ) {
+        (self.dev.as_mut(), self.turbulence.as_mut())
+    }
+
     /// Sets the Brinkman sink s_P (kg/s) per local cell of immersed bodies
     /// (L13 stage 1, D226; [`crate::immersed`]).
     pub fn set_immersed(&mut self, sink: &[f64]) -> Result<()> {
