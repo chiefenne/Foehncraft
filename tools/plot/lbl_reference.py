@@ -20,11 +20,18 @@ blackbody temperatures (the SLW tables); middle, the SLW wall flux error
 against the exact slab as grey gases are added, next to FSCK with 32 g
 points; right, the radiative source along the slab, exact, FSCK and SLW.
 
+lbl_tables.png (RA4 part 1): left, the FSCK look-up table: k(T₀, φ; g)
+over the gas temperature and g for the middle mixture of the table; middle,
+the stretching factors a(T, T₀, g) of the reference spectrum; right, the
+radiative source along the slab, exact, FSCK and SLW from the layers' own
+spectra and from the interpolating tables.
+
     pip install matplotlib numpy
     python3 -m tools.plot.lbl_reference slab output/lbl_synthetic_slab docs/figures/gallery/lbl_slab.png
     python3 -m tools.plot.lbl_reference box output/lbl_synthetic_box docs/figures/gallery/lbl_box.png
     python3 -m tools.plot.lbl_reference fsck output/lbl_synthetic_fsck_wsgg docs/figures/gallery/lbl_fsck_wsgg.png
     python3 -m tools.plot.lbl_reference slw output/lbl_synthetic_slw docs/figures/gallery/lbl_slw.png
+    python3 -m tools.plot.lbl_reference tables output/lbl_synthetic_tables docs/figures/gallery/lbl_tables.png
 
 after
 
@@ -32,6 +39,7 @@ after
     target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_box.json
     target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_fsck_wsgg.json
     target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_slw.json
+    target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_tables.json
 """
 import csv
 import json
@@ -328,10 +336,76 @@ def slw(out, png):
     print(png, s["exact_wall_net"], s["fsck_wall_net"], s["slw_wall_net"])
 
 
+def tables(out, png):
+    out = Path(out)
+    tf = out / "fsck_table.json"
+    if not tf.exists():
+        sys.exit(f"{tf}: missing; the folder has: {', '.join(p.name for p in out.iterdir())}")
+    tab = json.loads(tf.read_text())
+    sl = read_csv(out / "slab.csv")
+    x = need(sl, "x_m", out / "slab.csv")
+    t = need(sl, "temperature_K", out / "slab.csv")
+    ex = need(sl, "source_exact_W_m3", out / "slab.csv")
+    fs = need(sl, "source_fsck_W_m3", out / "slab.csv")
+    sw = need(sl, "source_slw_W_m3", out / "slab.csv")
+    ft = need(sl, "source_fsck_table_W_m3", out / "slab.csv")
+    st = need(sl, "source_slw_table_W_m3", out / "slab.csv")
+    s = json.loads((out / "lbl.json").read_text())["slab"]
+    cmap = matplotlib.colormaps[RAINBOW]
+
+    temps = np.array(tab["temperatures"])
+    g = np.array(tab["g"])
+    n = len(g)
+    dims = [len(f) for f in tab["fractions"]]
+    mid = [d // 2 for d in dims]
+    k = np.array(tab["k"]).reshape([len(temps)] + dims + [n])
+    kk = k[(slice(None),) + tuple(mid)]  # [T, node]
+    a = np.array(tab["a"]).reshape(len(temps), n)
+    mix = ", ".join(f"x_{sp} {tab['fractions'][i][mid[i]]:g}" for i, sp in enumerate(tab["species"]))
+
+    fig, axs = plt.subplots(1, 3, figsize=(15.0, 4.7))
+    ax = axs[0]
+    lk = np.log10(np.maximum(kk.T, 1e-4))
+    m = ax.pcolormesh(temps, g, lk, shading="gouraud", cmap=cmap, vmin=-4, vmax=np.ceil(lk.max()))
+    fig.colorbar(m, ax=ax, label="log₁₀ k (1/m)")
+    ax.set_xlabel("gas temperature T (K)")
+    ax.set_ylabel("g₀ (Planck-weighted at T₀)")
+    ax.set_title(f"FSCK table k(T₀, φ; g), {mix}, T₀ {tab['t0']:.0f} K", fontsize=9.5)
+
+    ax = axs[1]
+    m = ax.pcolormesh(temps, g, a.T, shading="gouraud", cmap=cmap, vmin=0.0, vmax=min(4.0, a.max()))
+    fig.colorbar(m, ax=ax, label="a(T, T₀, g)")
+    ax.set_xlabel("gas temperature T (K)")
+    ax.set_ylabel("g₀")
+    ax.set_title(f"Stretching factors of the reference spectrum ({n} g points)", fontsize=9.5)
+
+    ax = axs[2]
+    ax2 = ax.twinx()
+    ax2.plot(x, t, color="#bbbbbb", lw=1.2, label="temperature")
+    ax2.set_ylabel("temperature (K)", color="#888888")
+    ex0 = s["exact_wall_net"][0]
+    errs = {r["table"]: r["wall_error"][0] for r in s["tables"]}
+    ax.plot(x, ex / 1e3, color=cmap(0.02), lw=2.2, label="exact line by line")
+    ax.plot(x, fs / 1e3, "o", ms=4, color=cmap(0.3), label=f"FSCK, own spectra ({100 * s['fsck_wall_error'][0]:+.1f} %)")
+    ax.plot(x, ft / 1e3, "-", lw=1.3, color=cmap(0.3), label=f"FSCK, table ({100 * errs['fsck_table.json']:+.1f} %)")
+    ax.plot(x, sw / 1e3, "s", ms=4, color=cmap(0.85), label=f"SLW, own spectra ({100 * s['slw_wall_error'][0]:+.1f} %)")
+    ax.plot(x, st / 1e3, "--", lw=1.3, color=cmap(0.85), label=f"SLW, table ({100 * errs['slw_table.json']:+.1f} %)")
+    ax.axhline(0.0, color="#999999", lw=0.6)
+    ax.set_xlabel("x (m)")
+    ax.set_ylabel("radiative source (kW/m³)")
+    ax.set_title(f"Slab of 1 m: wall flux {ex0:.0f} W/m² exact (errors at x = 0)", fontsize=9.5)
+    h1, l1 = ax.get_legend_handles_labels()
+    h2, l2 = ax2.get_legend_handles_labels()
+    ax.legend(h1 + h2, l1 + l2, loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=2, fontsize=7.5, frameon=False)
+    fig.tight_layout()
+    fig.savefig(png, dpi=110)
+    print(png, s["exact_wall_net"], s["fsck_wall_net"], s["slw_wall_net"], [(r["table"], r["wall_net"], r["clamped"]) for r in s["tables"]])
+
+
 def main():
-    if len(sys.argv) != 4 or sys.argv[1] not in ("slab", "box", "fsck", "slw"):
-        sys.exit("usage: python3 -m tools.plot.lbl_reference slab|box|fsck|slw OUT_DIR PNG")
-    {"slab": slab, "box": box, "fsck": fsck, "slw": slw}[sys.argv[1]](sys.argv[2], sys.argv[3])
+    if len(sys.argv) != 4 or sys.argv[1] not in ("slab", "box", "fsck", "slw", "tables"):
+        sys.exit("usage: python3 -m tools.plot.lbl_reference slab|box|fsck|slw|tables OUT_DIR PNG")
+    {"slab": slab, "box": box, "fsck": fsck, "slw": slw, "tables": tables}[sys.argv[1]](sys.argv[2], sys.argv[3])
 
 
 if __name__ == "__main__":

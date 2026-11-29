@@ -25,6 +25,7 @@ pub mod kdist;
 pub mod slab;
 pub mod spectrum;
 pub mod synthetic;
+pub mod table;
 pub mod voigt;
 pub mod wsgg_fit;
 

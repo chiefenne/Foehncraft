@@ -1,6 +1,6 @@
 # Thermal radiation
 
-Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field; with R1b (recipe 380) `[radiation]` couples it to the energy equation of a conjugate case. Recipe 383 computes line-by-line spectral references with the tool `radiation.lbl` (RA3); recipe 385 makes k-distribution tables, checks FSCK in a slab and fits our own WSGG coefficients from them; recipe 386 makes the SLW tables and checks SLW in a slab.
+Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field; with R1b (recipe 380) `[radiation]` couples it to the energy equation of a conjugate case. Recipe 383 computes line-by-line spectral references with the tool `radiation.lbl` (RA3); recipe 385 makes k-distribution tables, checks FSCK in a slab and fits our own WSGG coefficients from them; recipe 386 makes the SLW tables and checks SLW in a slab; recipe 387 makes FSCK and SLW look-up tables over temperatures and mole fractions.
 
 | # | Recipe |
 |---|---|
@@ -511,3 +511,48 @@ the convergence file before choosing a number.
 
 **Cases**: `examples/cases/radiation/lbl_synthetic_slw.toml`
 (gallery 386).
+
+<a id="kdist-tables"></a>
+## 387. Make FSCK and SLW look-up tables from line-by-line spectra
+
+**When.** You want an FSCK or SLW table over the temperatures and mole
+fractions of a flow, from your own spectra, and the error the table adds
+to the model in a slab. Start from a case of recipe 383, 385 or 386.
+
+**1. The case file** (on top of `[lbl]`, the lines and the states; one
+`[[lbl.table]]` per table):
+
+```toml
+[[lbl.table]]
+model = "fsck"                  # or "slw"
+points = 32                     # fsck: g points (even); split = 0.9
+# gases = 20                    # slw: grey gases besides the transparent one
+# cross_sections = [1e-5, 100.0]   # slw: m²/mol, log-spaced
+reference = "layer07"           # a [[lbl.state]]: T0 and the stretching spectrum
+# t0 = 1800.0                   # default: the reference state's temperature
+temperatures = [300.0, 400.0, 500.0, 600.0, 800.0, 1000.0, 1200.0, 1400.0, 1600.0, 1800.0, 2000.0]
+fractions = { H2O = [0.04, 0.08, 0.12, 0.16, 0.20], CO2 = [0.025, 0.05, 0.075, 0.10, 0.125] }
+# file = "fsck_table.json"      # default: <model>_table.json
+```
+
+One spectrum is computed per state (temperatures times all mole-fraction
+combinations, at most 20 000). The pressure is that of the reference state.
+Each axis must increase. Give each species of the lines a mole-fraction
+axis.
+
+**2. Run** as in recipe 383. It writes the tables as JSON
+(`foehncraft-kdist-table-1`: g, w, k per state and node, the stretching
+factors a and the band fraction per temperature). With `[lbl.slab]`
+(black walls, `exact` or `both`) it also solves the slab with each table.
+`slab.csv` gets a column `source_<table>_W_m3`, and `lbl.json` gets the
+wall fluxes, their errors and the number of clamped look-ups.
+
+**3. Check.** The table slab should be within a few tenths of a per cent of
+the direct FSCK or SLW slab with the same g points (`fsck`, `slw` in
+`[lbl.slab]`). If it is not, add temperatures or mole fractions where the
+layers lie. Clamped look-ups mean that a layer or a wall lies outside the
+table, so widen the axes: the walls count too, so the table must reach
+down to the coldest wall.
+
+**Cases**: `examples/cases/radiation/lbl_synthetic_tables.toml`
+(gallery 387).

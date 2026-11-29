@@ -1150,7 +1150,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::wsgg_fit_to_the_line_by_line_emissivities", what = "WSGG fit of the synthetic gas from 500 to 2500 K, 0.001 to 10 m·atm: rms error below 5, 2.5, 2 % with 3, 4, 5 grey gases, a_j ≥ 0, Σ a_j < 1" },
   { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::fsck_of_a_hot_core_slab_shows_the_correlation_error", what = "FSCK in a 5-layer slab from 600 to 1800 K: wall fluxes 2 to 15 % low for three reference states, the hot core within 5 % (the correlation error of the method, kept known)" },
 ]
-gaps = ["synthetic lines only; no HITEMP 2010 tables yet (wait on the data)", "the FSCK correlation error in strongly non-isothermal slabs (6 to 10 %) is not removed: multi-scale FSCK and SLW are RA4", "no comparison with published FSCK or WSGG results (Bordbar et al. 2014, Modest 2003)", "the WSGG fit is for one mole-fraction ratio; no fits over the ratio or with soot yet", "the k-distribution tables are written per state, no interpolating look-up yet (RA4)"]
+gaps = ["synthetic lines only; no HITEMP 2010 tables yet (wait on the data)", "the FSCK correlation error in strongly non-isothermal slabs (6 to 10 %) is not removed: multi-scale FSCK and SLW are RA4", "no comparison with published FSCK or WSGG results (Bordbar et al. 2014, Modest 2003)", "the WSGG fit is for one mole-fraction ratio; no fits over the ratio or with soot yet", "the interpolating FSCK look-up tables are radiation.kdist_tables (#387)"]
 
 [[feature]]
 id = "radiation.slw"
@@ -1163,7 +1163,21 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-radiation/tests/lbl.rs::slw_converges_to_the_line_by_line_slab_and_to_fsck", what = "homogeneous isothermal slab of 0.05, 0.5 and 5 m: SLW wall fluxes within 5 % (10 grey gases), 1 % (20) and 0.25 % (40) of the exact line-by-line slab", doc = "docs/gallery/radiation.md#slw-albdf" },
   { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::slw_converges_to_the_line_by_line_slab_and_to_fsck", what = "non-isothermal 5-layer slab: SLW with 20 grey gases within 1 % of FSCK with 32 g points (same correlation, same reference state)" },
 ]
-gaps = ["synthetic lines only; no HITEMP 2010 ALBDF tables yet (wait on the data)", "rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)", "no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)", "ALBDF tables per state, no interpolating look-up and no correlation over mole fractions yet", "SLW is not in the flow yet (waits on RA1/RA2)"]
+gaps = ["synthetic lines only; no HITEMP 2010 ALBDF tables yet (wait on the data)", "rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)", "no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)", "ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387)", "SLW is not in the flow yet (waits on RA1/RA2)"]
+
+[[feature]]
+id = "radiation.kdist_tables"
+area = "Radiation"
+title = "FSCK and SLW look-up tables from line-by-line spectra (RA4, part 1)"
+switch = "tool radiation.lbl; [[lbl.table]]"
+decisions = ["D201", "D367", "D368", "D371"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-radiation/src/kdist_table.rs::table_round_trips_and_interpolates", what = "JSON round trip; look-ups on a state, linear in x, log-linear in T and clamped above the table to 10⁻¹²; shares w·a·f of the reference row sum to the band fraction" },
+  { kind = "exact", test = "crates/foehncraft-radiation/tests/lbl.rs::fsck_and_slw_tables_reproduce_the_direct_slab", what = "5-layer slab with layers on table states: FSCK (16 g points) and SLW (20 grey gases) from the table equal the direct slab to 10⁻⁹", doc = "docs/gallery/radiation.md#kdist-tables" },
+  { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::fsck_and_slw_tables_reproduce_the_direct_slab", what = "layers between table temperatures within 1 %, between table mole fractions (and both) within 2 % of the direct slab; no clamped look-ups" },
+  { kind = "consistency", test = "crates/foehncraft-radiation/src/kdist_table.rs::broken_tables_end_in_errors", what = "broken tables (sizes, weights, axes, NaN, JSON) end in errors, never panics (D202)" },
+]
+gaps = ["synthetic lines only; no HITEMP 2010 tables yet (wait on the data)", "the tables are not in the flow solver yet (waits on RA2; then the table reader joins the broken-input corpus)", "the correlation error of FSCK and SLW in strongly non-isothermal slabs (6 to 10 %) remains: multi-scale FSCK and the SLW reference approach are not built yet", "one pressure per table; no pressure axis", "states outside the table are clamped to its edge (counted, not extrapolated)", "no comparison with published FSCK/SLW tables or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002"]
 
 [[feature]]
 id = "cht.turbulent"

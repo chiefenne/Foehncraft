@@ -4,6 +4,7 @@
 //! line-by-line slab, bitwise results on any number of threads.
 
 use foehncraft_radiation::exact::{cube_wall_flux_mean, slab_wall_flux};
+use foehncraft_radiation::kdist_table::KdistTable;
 use foehncraft_radiation::lbl::boxmc::{self, BoxDomain, BoxWall};
 use foehncraft_radiation::lbl::hitran::{Partition, PartitionSet};
 use foehncraft_radiation::lbl::kdist::{
@@ -14,6 +15,7 @@ use foehncraft_radiation::lbl::spectrum::{
     self, ATM, Grid, K_B, LineShape, Profile, SIGMA, State, absorption, integrate, planck,
 };
 use foehncraft_radiation::lbl::synthetic;
+use foehncraft_radiation::lbl::table::{self as ktable, TableModel, TableSpec};
 use foehncraft_radiation::lbl::wsgg_fit::{FitSettings, fit, table_from_spectra};
 
 fn partitions() -> PartitionSet {
@@ -592,5 +594,101 @@ fn slw_converges_to_the_line_by_line_slab_and_to_fsck() {
     for side in 0..2 {
         let d = r.wall_net[side] / fs.wall_net[side] - 1.0;
         assert!(d.abs() < 0.01, "wall {side}: SLW {d:.3} from FSCK");
+    }
+}
+
+#[test]
+fn fsck_and_slw_tables_reproduce_the_direct_slab() {
+    let g = Grid::new(1100.0, 4300.0, 0.02).unwrap();
+    let lines = synthetic::example_bands(1, [1600.0, 3700.0], 3);
+    let q = partitions();
+    let spectrum = |s: &State| absorption(&lines, s, &q, &g, &LineShape::default());
+    let st = |t: f64, x: f64| State {
+        temperature: t,
+        pressure: ATM,
+        mole_fractions: vec![(1, x)],
+    };
+    let cold = SlabWall {
+        temperature: 300.0,
+        emissivity: 1.0,
+    };
+    let models = [
+        TableModel::Fsck {
+            points: 16,
+            split: 0.9,
+        },
+        TableModel::Slw {
+            gases: 20,
+            cross_sections: [1e-5, 1e2],
+        },
+    ];
+    for model in models {
+        let spec = TableSpec {
+            model: model.clone(),
+            t0: 1800.0,
+            reference: st(1800.0, 0.2),
+            temperatures: std::iter::once(300.0)
+                .chain((0..7).map(|i| 600.0 + 200.0 * f64::from(i)))
+                .collect(),
+            species: vec![(1, "H2O".into())],
+            fractions: vec![vec![0.05, 0.1, 0.2, 0.3]],
+            provenance: "synthetic H2O-like bands".into(),
+        };
+        let table = ktable::build(&spec, &g, spectrum).unwrap();
+        let table = KdistTable::from_json(&table.to_json().unwrap()).unwrap();
+        let reference = spectrum(&spec.reference).unwrap();
+        let quad = GQuadrature {
+            g: table.g.clone(),
+            w: table.w.clone(),
+        };
+        // layers on table points: the table gives the direct slab; between
+        // them the interpolation error (T between two table temperatures,
+        // x between two mole fractions, both)
+        for (temps, x, tol) in [
+            ([800.0, 1400.0, 1800.0, 1200.0, 600.0], 0.2, 1e-9),
+            ([700.0, 1300.0, 1700.0, 1100.0, 650.0], 0.2, 0.01),
+            ([800.0, 1400.0, 1800.0, 1200.0, 600.0], 0.15, 0.02),
+            ([700.0, 1300.0, 1700.0, 1100.0, 650.0], 0.15, 0.02),
+        ] {
+            let spectra: Vec<Vec<f64>> = temps
+                .iter()
+                .map(|&t| spectrum(&st(t, x)).unwrap())
+                .collect();
+            let s = Slab {
+                thickness: vec![0.1; 5],
+                temperature: temps.to_vec(),
+                spectrum: vec![0, 1, 2, 3, 4],
+                walls: [cold; 2],
+            };
+            let direct = {
+                let pts = fsck_slab_points(&s, &spectra, &g, &reference, 1800.0, &quad);
+                slab::exact_points(&s.thickness, &pts).unwrap()
+            };
+            let (pts, clamped) = ktable::slab_points(
+                &table,
+                &s.thickness,
+                &s.temperature,
+                &vec![vec![x]; 5],
+                [300.0, 300.0],
+            );
+            assert_eq!(clamped, 0);
+            let r = slab::exact_points(&s.thickness, &pts).unwrap();
+            for side in 0..2 {
+                let d = r.wall_net[side] / direct.wall_net[side] - 1.0;
+                assert!(
+                    d.abs() < tol,
+                    "{}: wall {side}, x {x}: {d:.2e}",
+                    table.model
+                );
+            }
+            let scale = direct.source.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+            for (a, b) in r.source.iter().zip(&direct.source) {
+                assert!(
+                    (a - b).abs() < tol * scale + 1e-9,
+                    "{}: source {a} vs {b}",
+                    table.model
+                );
+            }
+        }
     }
 }

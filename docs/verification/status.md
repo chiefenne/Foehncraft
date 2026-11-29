@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**175 features: 49 verified, 123 partial, 3 unverified.**
+**176 features: 49 verified, 124 partial, 3 unverified.**
 
 ## How a grade is computed
 
@@ -112,6 +112,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Radiation | [Line-by-line reference of gas radiation: Voigt spectra from HITRAN/HITEMP or synthetic lines, the exact slab, spectral Monte Carlo in slabs and boxes (RA3, part 1)](#radiation-lbl) | partial |
 | Radiation | [k-distribution tables, the FSCK slab and our own WSGG fit from line-by-line spectra (RA3, part 2)](#radiation-kdist) | partial |
 | Radiation | [SLW model and ALBDF tables from line-by-line spectra (RA4 groundwork)](#radiation-slw) | partial |
+| Radiation | [FSCK and SLW look-up tables from line-by-line spectra (RA4, part 1)](#radiation-kdist_tables) | partial |
 | Buoyancy | [Gravity and the Boussinesq buoyancy (balanced force)](#buoyancy-boussinesq) | partial |
 | Buoyancy | [Reduced and static pressure at pressure boundaries](#buoyancy-pressure-kind) | verified |
 | Buoyancy | [Low-Mach variable density ρ(T, p₀)](#buoyancy-variable-density) | partial |
@@ -1413,6 +1414,9 @@ Gaps:
 - exact: [`slab_with_periodic_sides_is_the_infinite_slab`](../../crates/foehncraft-radiation/tests/periodic.rs): isothermal grey slab with periodic sides on hexahedra and polyhedra: the wall flux within three standard errors of σT⁴(1 − 2E₃(τ)), τ 0.1 and 1
 - exact: [`grey_plates_with_periodic_sides`](../../crates/foehncraft-radiation/tests/periodic.rs): grey parallel plates with periodic sides: 5·10⁻⁷ from σ(T₁⁴ − T₂⁴)/(1/ε₁ + 1/ε₂ − 1), no bundle lost
 - exact: [`grey_gas_in_radiative_equilibrium_between_periodic_sides`](../../crates/foehncraft-radiation/tests/periodic.rs): grey gas brought to radiative equilibrium by repeated calls: Ψ 0.5536 against 0.55341, the emissive power of every layer within 0.01 of the exact φ
+- exact: [`slab_with_conduction_and_radiation_matches_the_exact_solution`](../../crates/foehncraft-flow/tests/cht_periodic.rs): RA1: grey slab κL = 1 with conduction, N = 0.1, black walls, with the cost control on (error 0.005, max_interval 100): heat flux −0.15 % and its radiative part at the hot wall +0.5 % from our own exact solution (exact radiative flux of 400 layers with Newton's method, foehncraft_radiation::exact::slab_conduction_radiation), 17 calls and 1·10⁵ bundles in all ([results](../gallery/radiation.md#radiation-honeycomb))
+- exact: [`exact_limits`](../../crates/foehncraft-radiation/src/exact.rs): the own slab solution in its exact limits: radiative equilibrium (N = 0) to 2·10⁻⁴ of the integral equation, the linear profile (N → ∞), conduction plus 1 − θ₂⁴ (τ → 0), Rosseland diffusion (τ = 200) to 2 %
+- consistency: [`cht_honeycomb_channel_radiation`](../../examples/cases/flow/cht_honeycomb_channel_radiation.toml): RA1: a honeycomb store quarter channel charged for 20 minutes (frozen-flow march), transparent air between ceramic walls, openings black at 1073 K and 300 K: the heat balance of every step closes to 10⁻¹², radiation 2.8 % of the run time with 268 calls; against the same case on a fixed dense schedule (own reference, 178 times the bundles) the controlled run agrees to 0.8 K in the outlet air and 2.1 K in the ceramic, radiation itself moving them by up to 20 K and 27 K (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/radiation.md#radiation-honeycomb))
 
 Gaps:
 
@@ -1421,7 +1425,8 @@ Gaps:
 - one rank, CPU threads: the GPU transport is not wired into the coupling
 - no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)
 - the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))
-- transient runs run the same coupling but have no reference case
+- transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case
+- the error estimate of the controller comes from unstratified batches (conservative)
 
 <a id="cht-turbulent"></a>
 
@@ -1510,7 +1515,7 @@ Gaps:
 - the FSCK correlation error in strongly non-isothermal slabs (6 to 10 %) is not removed: multi-scale FSCK and SLW are RA4
 - no comparison with published FSCK or WSGG results (Bordbar et al. 2014, Modest 2003)
 - the WSGG fit is for one mole-fraction ratio; no fits over the ratio or with soot yet
-- the k-distribution tables are written per state, no interpolating look-up yet (RA4)
+- the interpolating FSCK look-up tables are radiation.kdist_tables (#387)
 
 <a id="radiation-slw"></a>
 
@@ -1527,8 +1532,28 @@ Gaps:
 - synthetic lines only; no HITEMP 2010 ALBDF tables yet (wait on the data)
 - rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)
 - no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)
-- ALBDF tables per state, no interpolating look-up and no correlation over mole fractions yet
+- ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387)
 - SLW is not in the flow yet (waits on RA1/RA2)
+
+<a id="radiation-kdist_tables"></a>
+
+### FSCK and SLW look-up tables from line-by-line spectra (RA4, part 1)
+
+**partial** (gaps written) · id `radiation.kdist_tables` · switch `tool radiation.lbl; [[lbl.table]]` · decisions D201, D367, D368, D371
+
+- exact: [`table_round_trips_and_interpolates`](../../crates/foehncraft-radiation/src/kdist_table.rs): JSON round trip; look-ups on a state, linear in x, log-linear in T and clamped above the table to 10⁻¹²; shares w·a·f of the reference row sum to the band fraction
+- exact: [`fsck_and_slw_tables_reproduce_the_direct_slab`](../../crates/foehncraft-radiation/tests/lbl.rs): 5-layer slab with layers on table states: FSCK (16 g points) and SLW (20 grey gases) from the table equal the direct slab to 10⁻⁹ ([results](../gallery/radiation.md#kdist-tables))
+- consistency: [`fsck_and_slw_tables_reproduce_the_direct_slab`](../../crates/foehncraft-radiation/tests/lbl.rs): layers between table temperatures within 1 %, between table mole fractions (and both) within 2 % of the direct slab; no clamped look-ups
+- consistency: [`broken_tables_end_in_errors`](../../crates/foehncraft-radiation/src/kdist_table.rs): broken tables (sizes, weights, axes, NaN, JSON) end in errors, never panics (D202)
+
+Gaps:
+
+- synthetic lines only; no HITEMP 2010 tables yet (wait on the data)
+- the tables are not in the flow solver yet (waits on RA2; then the table reader joins the broken-input corpus)
+- the correlation error of FSCK and SLW in strongly non-isothermal slabs (6 to 10 %) remains: multi-scale FSCK and the SLW reference approach are not built yet
+- one pressure per table; no pressure axis
+- states outside the table are clamped to its edge (counted, not extrapolated)
+- no comparison with published FSCK/SLW tables or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002
 
 ## Buoyancy
 

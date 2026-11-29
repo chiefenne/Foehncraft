@@ -3,7 +3,7 @@
 Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA1 (gallery 384) adds cost control: the bundles of each call from a target error, the calls from the change of the temperature field, and black openings at the temperature of what they look into.
 Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models.
 Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it.
-Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it, and gallery 386 the SLW model and its ALBDF tables.
+Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it, gallery 386 the SLW model and its ALBDF tables, and gallery 387 the FSCK and SLW look-up tables a flow solver reads (RA4).
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
@@ -611,4 +611,78 @@ cargo build --release -p foehncraft-cli
 target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_slw.json
 pip install matplotlib numpy
 python3 -m tools.plot.lbl_reference slw output/lbl_synthetic_slw docs/figures/gallery/lbl_slw.png
+```
+
+<a id="kdist-tables"></a>
+## 387. FSCK and SLW look-up tables from the line-by-line spectra
+
+<img src="../figures/gallery/lbl_tables.png" alt="Left: the FSCK look-up table, the logarithm of the absorption coefficient k from -4 to 3 (1/m) over the gas temperature from 300 to 2000 K and the Planck-weighted cumulative g₀ from 0 to 1, at mole fractions 0.12 H2O and 0.075 CO2 and the reference temperature 1782 K; horizontal colour bands from blue at small g through cyan and green to red near g = 1, nearly independent of temperature. Middle: the stretching factors a(T, T₀, g) of the reference spectrum from 0 to 4 over the same axes for 32 g points, cyan near 1 for most of the map, dark blue below 1 for cold gas at small and middle g, yellow to red above 2 for cold gas at the smallest and middle g. Right: the radiative source along the 1 m slab with its temperature peak of 1782 K near x = 0.4 m (grey, right axis), exact line by line in blue, FSCK from the layers' own spectra as cyan dots and from the table as a cyan line, SLW with 20 grey gases from the layers' own spectra as dark red squares and from the table as a dark red dashed line; all lie nearly on top of each other from +15 kW/m³ in the cold layers to -132 kW/m³ in the hot core, wall flux errors -5.6 and -5.7 % for FSCK, -5.3 and -5.5 % for SLW" width="1650" height="517">
+
+**What it is.** RA4, part 1: the FSCK and SLW models as tables a flow
+solver can read. Galleries 385 and 386 solve the slab with the
+k-distribution of each layer's own spectrum. A flow solver cannot compute
+a spectrum per cell, so it looks the k-distribution up in a table built
+once from the line-by-line spectra, and interpolates between the states
+of the table.
+
+* **The table.** `[[lbl.table]]` builds the k-distribution
+  k(T₀, φ; g₀ⱼ) of every state of a grid of gas temperatures and mole
+  fractions of each absorbing species. It is Planck-weighted at the
+  reference temperature T₀, on the g nodes of the model: the two-panel
+  Gauss–Legendre nodes of FSCK, or the cells between log-spaced cross
+  sections of the rank-correlated SLW model. With it go the stretching
+  factors a(T, T₀, g₀ⱼ) of the reference spectrum and the band fraction
+  f(T), the part of σT⁴ inside the spectral grid. Everything is written as
+  one JSON file of the format `foehncraft-kdist-table-1`: our own tables,
+  from our own spectra.
+* **The look-up.** For a cell of temperature T and mole fractions x, the
+  table gives the absorption coefficient κⱼ of each g node and the
+  emission share wⱼ·a(T, T₀, g₀ⱼ)·f(T) of σT⁴. A black wall emits the same
+  shares at its own temperature, and the rest, 1 − f, goes to a
+  transparent gas. The interpolation is linear in the mole fractions,
+  because k grows nearly in proportion to x. It is log-linear in the
+  temperature between positive values, and linear in a and f. A state
+  outside the table is clamped to its edge and counted.
+* **The check.** The slab of gallery 385 is solved with the look-ups of
+  each table, next to the direct FSCK and SLW of the layers' own spectra.
+  The difference is the error of the table alone.
+
+**The case** (`lbl_synthetic_tables.toml`): the slab of gallery 383 to 386
+(1 m, 20 layers, peak 1782 K, black walls at 300 K, open synthetic gas,
+not the spectrum of water or carbon dioxide). Two tables are built on 11
+temperatures from 300 to 2000 K and 5 × 5 mole fractions of H2O
+(0.04 to 0.20) and CO2 (0.025 to 0.125), 275 states each. Their
+reference state is the hottest layer. The run takes 29 s on 4 threads,
+including the 550 spectra of the tables. The tables are 150 kB (FSCK,
+32 g points) and 120 kB (SLW, 20 grey gases plus the transparent gas).
+
+| solution | net flux into the wall at x = 0 | at x = L |
+|---|---|---|
+| exact line by line | 11 529 W/m² | 10 698 W/m² |
+| FSCK, 32 g points, own spectra | 10 888 W/m² (−5.6 %) | 9 674 W/m² (−9.6 %) |
+| FSCK, table | 10 869 W/m² (−5.7 %) | 9 661 W/m² (−9.7 %) |
+| SLW, 20 grey gases, own spectra | 10 914 W/m² (−5.3 %) | 9 694 W/m² (−9.4 %) |
+| SLW, table | 10 897 W/m² (−5.5 %) | 9 680 W/m² (−9.5 %) |
+
+The tables add 0.14 to 0.18 % to the error of the models, and no look-up
+is clamped. Most of the error against line by line is still the
+correlation error of both models in this strongly non-isothermal slab. The
+table removes none of it and adds little.
+
+**Checks** (`crates/foehncraft-radiation/tests/lbl.rs` and the unit tests
+of `kdist_table`):
+
+| check | result | reference |
+|---|---|---|
+| table written to JSON and read back; look-ups on a state, linear in x, log-linear in T, clamped above the table; shares w·a·f | the same table; each look-up to 10⁻¹², one clamped look-up counted | the interpolation formulas |
+| broken tables (a missing k, weights not summing to 1, temperatures not increasing, a NaN stretching factor, broken JSON, a wrong field type) | an error each, no panic | |
+| 5-layer slab, layers on table states, FSCK 16 points and SLW 20 gases | walls and sources equal to the direct slab to 10⁻⁹ | the direct FSCK and SLW slab |
+| temperatures between the table temperatures | within 1 % | the direct slab |
+| mole fractions between the table values, and both | within 2 % | the direct slab |
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_tables.json
+pip install matplotlib numpy
+python3 -m tools.plot.lbl_reference tables output/lbl_synthetic_tables docs/figures/gallery/lbl_tables.png
 ```
