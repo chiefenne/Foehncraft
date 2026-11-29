@@ -48,7 +48,7 @@ pub struct EmissivityTable {
     pub temperatures: Vec<f64>,
     /// Pressure paths p_a·L (m·atm).
     pub paths: Vec<f64>,
-    /// ε[t][l].
+    /// `eps[t][l]`: ε at temperature t and path l.
     pub eps: Vec<Vec<f64>>,
 }
 
@@ -81,7 +81,7 @@ impl Default for FitSettings {
 pub struct WsggFit {
     /// Pressure absorption coefficients k_j (1/(m·atm)), increasing.
     pub k: Vec<f64>,
-    /// Polynomial coefficients b[j][m] of a_j(T) in (T/T_ref)^m.
+    /// Polynomial coefficients `b[j][m]` of a_j(T) in (T/T_ref)^m.
     pub b: Vec<Vec<f64>>,
     /// Reference temperature (K).
     pub t_ref: f64,

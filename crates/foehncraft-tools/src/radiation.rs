@@ -429,7 +429,7 @@ pub struct SlabOut {
 pub struct WsggOut {
     /// Pressure absorption coefficients k_j (1/(m·atm)).
     pub k: Vec<f64>,
-    /// Polynomial coefficients b[j][m] of a_j(T) in (T/T_ref)^m.
+    /// Polynomial coefficients `b[j][m]` of a_j(T) in (T/T_ref)^m.
     pub b: Vec<Vec<f64>>,
     /// Reference temperature (K).
     pub t_ref: f64,
