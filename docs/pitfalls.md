@@ -1047,3 +1047,9 @@ Found with the circuits behind the walls (SF7c, #356):
   reference state, the hot core within 5 %: the spectrum is not correlated
   over such a temperature range. Do not tune the reference state to hide
   it; the multi-scale form (RA4) is the remedy (#385).
+- **SLW with a few grey gases over a wide cross-section range swings.**
+  With 1 to 3 gases between 10⁻⁵ and 100 m²/mol the cells are decades
+  wide and the slab wall flux misses by −62 to +109 %; from 7 gases on it
+  settles within 1 % of FSCK. Choose the number of gases from a
+  `convergence` sweep, not from a published default, and narrow the
+  cross-section range to the gas before cutting gases (#386).

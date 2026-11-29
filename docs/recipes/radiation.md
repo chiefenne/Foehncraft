@@ -1,6 +1,6 @@
 # Thermal radiation
 
-Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field; with R1b (recipe 380) `[radiation]` couples it to the energy equation of a conjugate case. Recipe 383 computes line-by-line spectral references with the tool `radiation.lbl` (RA3); recipe 385 makes k-distribution tables, checks FSCK in a slab and fits our own WSGG coefficients from them.
+Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field; with R1b (recipe 380) `[radiation]` couples it to the energy equation of a conjugate case. Recipe 383 computes line-by-line spectral references with the tool `radiation.lbl` (RA3); recipe 385 makes k-distribution tables, checks FSCK in a slab and fits our own WSGG coefficients from them; recipe 386 makes the SLW tables and checks SLW in a slab.
 
 | # | Recipe |
 |---|---|
@@ -390,3 +390,49 @@ physical: change the number of gases or the order.
 
 **Cases**: `examples/cases/radiation/lbl_synthetic_fsck_wsgg.toml`
 (gallery 385).
+
+
+<a id="slw-albdf"></a>
+## 386. Make SLW tables (ALBDF) and check the SLW model in a slab from line-by-line spectra
+
+**When.** You want the absorption-line blackbody distribution function of
+your own spectra, the table the SLW model reads, or the error of SLW with a
+chosen number of grey gases against the exact answer on a slab. Start from
+a case of recipe 383 or 385.
+
+**1. The case file** (on top of `[lbl]`, the lines and the states):
+
+```toml
+[lbl.slab]
+walls = [{ temperature = 300.0 }, { temperature = 300.0 }]   # black
+solver = "exact"
+fsck = { points = 32, split = 0.9 }          # optional, to compare
+slw = { gases = 10, cross_sections = [1e-5, 100.0], convergence = [1, 2, 3, 5, 10, 20, 40] }
+                                             # reference = "<state>", t0 = 1500.0
+layers = [ ... ]
+
+[lbl.albdf]                 # F(C) of every state into albdf.csv
+cross_sections = { min = 1e-5, max = 100.0, count = 61 }   # m²/mol, log-spaced
+planck_temperatures = [500.0, 1000.0, 1500.0, 2000.0]      # empty: each state's own T
+```
+
+The SLW comparison needs the exact slab (`exact` or `both`, black walls).
+The supplemental cross sections are spaced evenly in the logarithm between
+the two values of `cross_sections`; the reference state defaults to the
+hottest layer, as for FSCK.
+
+**2. Run** as in recipe 383. It writes `albdf.csv` (state, its
+temperature, T_b, C, F), the column `source_slw_W_m3` of `slab.csv` and,
+with `convergence`, `slw_convergence.csv` (gases, cells with weight, the
+two wall fluxes and their errors against the exact slab); `lbl.json`
+holds `slw_wall_net` and `slw_wall_error`.
+
+**3. Check.** In a homogeneous isothermal slab SLW must converge to the
+exact slab as gases are added (within 1 % with 20 gases on the synthetic
+gas). In non-isothermal slabs it converges to the FSCK answer, not to the
+exact one: the rest is the correlation error of both models. Too few
+gases over a wide range of cross sections swing by tens of per cent; read
+the convergence file before choosing a number.
+
+**Cases**: `examples/cases/radiation/lbl_synthetic_slw.toml`
+(gallery 386).
