@@ -380,7 +380,7 @@ pub fn solve_grey_sum(
         closed: true,
     };
     for (j, &p) in power.iter().enumerate() {
-        if !(p > 0.0) {
+        if p.is_nan() || p <= 0.0 {
             continue;
         }
         let (teff, kj, w) = gas(j);
