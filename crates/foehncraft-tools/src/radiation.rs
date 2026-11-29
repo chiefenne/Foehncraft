@@ -14,6 +14,7 @@ use foehncraft_radiation::lbl::kdist::{self, GQuadrature};
 use foehncraft_radiation::lbl::slab::{self, McSettings, Slab, SlabWall};
 use foehncraft_radiation::lbl::spectrum::{self, Grid, LineShape, Profile, State};
 use foehncraft_radiation::lbl::synthetic;
+use foehncraft_radiation::lbl::table::{self as ktable, TableModel};
 use foehncraft_radiation::lbl::wsgg_fit::{self, FitSettings};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -222,6 +223,39 @@ pub struct AlbdfSpec {
     pub planck_temperatures: Vec<f64>,
 }
 
+/// An FSCK or SLW look-up table over temperatures and mole fractions
+/// (RA4), written as JSON for the flow solver.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TableSpec {
+    /// `fsck` or `slw`.
+    pub model: String,
+    /// FSCK: g points (even).
+    #[serde(default = "g_points")]
+    pub points: usize,
+    /// FSCK: split of the two Gauss–Legendre panels.
+    #[serde(default = "g_split")]
+    pub split: f64,
+    /// SLW: grey gases besides the transparent one.
+    #[serde(default = "slw_gases")]
+    pub gases: usize,
+    /// SLW: smallest and largest supplemental cross section (m²/mol).
+    #[serde(default = "slw_range")]
+    pub cross_sections: [f64; 2],
+    /// The reference state (a state name); its pressure is the table's.
+    pub reference: String,
+    /// The reference temperature (K; default: that of the reference state).
+    #[serde(default)]
+    pub t0: Option<f64>,
+    /// Gas temperatures of the table (K), increasing.
+    pub temperatures: Vec<f64>,
+    /// Mole fractions of each absorbing species, increasing.
+    pub fractions: BTreeMap<String, Vec<f64>>,
+    /// File name in the output folder (default `<model>_table.json`).
+    #[serde(default)]
+    pub file: Option<String>,
+}
+
 /// The g quadrature of the k-distribution methods.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -397,6 +431,9 @@ pub struct LblSpec {
     /// ALBDF tables of the states (SLW).
     #[serde(default)]
     pub albdf: Option<AlbdfSpec>,
+    /// FSCK or SLW look-up tables for the flow solver (RA4).
+    #[serde(default)]
+    pub table: Vec<TableSpec>,
 }
 
 fn wing() -> f64 {
@@ -475,6 +512,21 @@ pub struct SlabOut {
     pub slw_wall_net: Option<[f64; 2]>,
     /// Relative SLW error of the wall fluxes against the exact slab.
     pub slw_wall_error: Option<[f64; 2]>,
+    /// The slab solved with each look-up table of `[[lbl.table]]`.
+    pub tables: Vec<TableSlabOut>,
+}
+
+/// The slab with one look-up table.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct TableSlabOut {
+    /// The table's file name.
+    pub table: String,
+    /// Net flux into the walls (W/m²).
+    pub wall_net: [f64; 2],
+    /// Relative error against the exact slab.
+    pub wall_error: [f64; 2],
+    /// Look-ups outside the table (clamped).
+    pub clamped: u64,
 }
 
 /// The WSGG fit.
@@ -527,10 +579,25 @@ pub struct LblOutput {
     pub boxed: Option<BoxOut>,
     /// The WSGG fit.
     pub wsgg: Option<WsggOut>,
+    /// The look-up tables written.
+    pub tables: Vec<TableOut>,
     /// Files written.
     pub files: Vec<PathBuf>,
     /// Wall time (s).
     pub seconds: f64,
+}
+
+/// The look-up table of `[lbl.table]`.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct TableOut {
+    /// `fsck` or `slw`.
+    pub model: String,
+    /// The file.
+    pub file: PathBuf,
+    /// Grey gases (nodes, with the transparent one of SLW).
+    pub nodes: usize,
+    /// States of the table.
+    pub states: usize,
 }
 
 /// `radiation.lbl`.
@@ -539,7 +606,7 @@ pub struct Lbl;
 impl Tool for Lbl {
     const ID: &'static str = "radiation.lbl";
     const VERSION: u32 = 1;
-    const SUMMARY: &'static str = "Line-by-line reference of gas radiation (RA3): absorption spectra from a HITRAN/HITEMP line list or an open synthetic list (Voigt profiles on a fine wavenumber grid), the exact line-by-line slab and spectral Monte Carlo in slabs and boxes; from the spectra the FSCK slab, k-distribution tables and fitted WSGG coefficients; writes `lbl.json` and CSV files.";
+    const SUMMARY: &'static str = "Line-by-line reference of gas radiation (RA3): absorption spectra from a HITRAN/HITEMP line list or an open synthetic list (Voigt profiles on a fine wavenumber grid), the exact line-by-line slab and spectral Monte Carlo in slabs and boxes; from the spectra the FSCK and SLW slabs, k-distribution and ALBDF tables, fitted WSGG coefficients and FSCK/SLW look-up tables for the flow solver; writes `lbl.json` and CSV files.";
     const CATEGORY: Category = Category::Radiation;
     const ACTION: Action = Action::StartRun;
     type Input = LblInput;
@@ -768,6 +835,90 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
             cs.len()
         ));
     }
+    let mut table_out = Vec::new();
+    let mut table_built: Vec<(String, foehncraft_radiation::kdist_table::KdistTable)> = Vec::new();
+    for ts in &l.table {
+        let r = index(&ts.reference)?;
+        let model = match ts.model.as_str() {
+            "fsck" => TableModel::Fsck {
+                points: ts.points,
+                split: ts.split,
+            },
+            "slw" => TableModel::Slw {
+                gases: ts.gases,
+                cross_sections: ts.cross_sections,
+            },
+            m => return Err(bad(format!("table: model `{m}`: fsck or slw"))),
+        };
+        if ts.fractions.is_empty() || ts.temperatures.is_empty() {
+            return Err(bad(
+                "table: give temperatures and the mole fractions of a species",
+            ));
+        }
+        let n_states = ts
+            .fractions
+            .values()
+            .fold(ts.temperatures.len(), |n, f| n.saturating_mul(f.len()));
+        if n_states > 20_000 {
+            return Err(bad(format!("table: {n_states} states, at most 20 000")));
+        }
+        let mut species = Vec::new();
+        for name in ts.fractions.keys() {
+            species.push((molecule(name)?, name.clone()));
+        }
+        let spec = ktable::TableSpec {
+            model,
+            t0: ts.t0.unwrap_or(states[r].temperature),
+            reference: states[r].clone(),
+            temperatures: ts.temperatures.clone(),
+            species,
+            fractions: ts.fractions.values().cloned().collect(),
+            provenance: format!(
+                "radiation.lbl: {} lines, grid {} to {} cm⁻¹ step {} cm⁻¹, {} profile, wing {} cm⁻¹",
+                lines.len(),
+                grid.start,
+                grid.end(),
+                grid.step,
+                l.profile,
+                l.wing
+            ),
+        };
+        let table = ktable::build(&spec, &grid, |st| {
+            spectrum::absorption(&lines, st, &q, &grid, &shape)
+        })
+        .map_err(|e| bad(e.to_string()))?;
+        let name = ts
+            .file
+            .clone()
+            .unwrap_or_else(|| format!("{}_table.json", table.model));
+        if name.contains('/') || name.contains('\\') || name.starts_with('.') {
+            return Err(bad(
+                "table: `file` is a plain file name in the output folder",
+            ));
+        }
+        let p = dir.join(&name);
+        std::fs::write(&p, table.to_json().map_err(|e| bad(e.to_string()))?)?;
+        ctx.line(&format!(
+            "table: {} with {} grey gases over {} states into {}",
+            table.model,
+            table.n(),
+            table.n_states(),
+            p.display()
+        ));
+        if table_built.iter().any(|t| t.0 == name) {
+            return Err(bad(format!(
+                "table: two tables write `{name}`; give `file`"
+            )));
+        }
+        table_out.push(TableOut {
+            model: table.model.clone(),
+            file: p.clone(),
+            nodes: table.n(),
+            states: table.n_states(),
+        });
+        files.push(p);
+        table_built.push((name, table));
+    }
     let mut wsgg_out = None;
     let mut wsgg_fit_done: Option<wsgg_fit::WsggFit> = None;
     if let Some(w) = &l.wsgg {
@@ -986,6 +1137,38 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
             }
             _ => None,
         };
+        let mut tb = Vec::new();
+        if ex.is_some() && slab.walls.iter().all(|w| w.emissivity == 1.0) {
+            for (name, t) in &table_built {
+                let fr: Vec<Vec<f64>> = slab
+                    .spectrum
+                    .iter()
+                    .map(|&k| {
+                        t.species
+                            .iter()
+                            .map(|sp| {
+                                let m = molecule(sp).unwrap_or(0);
+                                states[k]
+                                    .mole_fractions
+                                    .iter()
+                                    .find(|p| p.0 == m)
+                                    .map_or(0.0, |p| p.1)
+                            })
+                            .collect()
+                    })
+                    .collect();
+                let (pts, clamped) = ktable::slab_points(
+                    t,
+                    &slab.thickness,
+                    &slab.temperature,
+                    &fr,
+                    [slab.walls[0].temperature, slab.walls[1].temperature],
+                );
+                let r =
+                    slab::exact_points(&slab.thickness, &pts).map_err(|e| bad(e.to_string()))?;
+                tb.push((name.clone(), r, clamped));
+            }
+        }
         let wg = match &wsgg_fit_done {
             Some(f) if slab.walls.iter().all(|w| w.emissivity == 1.0) => {
                 let pa: Vec<f64> = slab
@@ -1014,6 +1197,10 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
         if sl.is_some() {
             csv.push_str(",source_slw_W_m3");
         }
+        for (name, _, _) in &tb {
+            let stem = name.trim_end_matches(".json");
+            let _ = write!(csv, ",source_{stem}_W_m3");
+        }
         if mc.is_some() {
             csv.push_str(",source_mc_W_m3,source_mc_error_W_m3");
         }
@@ -1038,6 +1225,9 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
                 let _ = write!(csv, ",{:.6e}", f.source[j]);
             }
             if let Some(f) = &sl {
+                let _ = write!(csv, ",{:.6e}", f.source[j]);
+            }
+            for (_, f, _) in &tb {
                 let _ = write!(csv, ",{:.6e}", f.source[j]);
             }
             if let Some(m) = &mc {
@@ -1117,6 +1307,28 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
             }
             _ => None,
         };
+        let mut tables_slab = Vec::new();
+        if let Some(e) = &ex {
+            for (name, f, clamped) in &tb {
+                let r = [
+                    f.wall_net[0] / e.wall_net[0] - 1.0,
+                    f.wall_net[1] / e.wall_net[1] - 1.0,
+                ];
+                ctx.line(&format!(
+                    "slab with {name}: {:.6e}, {:.6e} W/m² ({:+.2} %, {:+.2} % against the exact slab); {clamped} look-ups outside the table",
+                    f.wall_net[0],
+                    f.wall_net[1],
+                    100.0 * r[0],
+                    100.0 * r[1]
+                ));
+                tables_slab.push(TableSlabOut {
+                    table: name.clone(),
+                    wall_net: f.wall_net,
+                    wall_error: r,
+                    clamped: *clamped,
+                });
+            }
+        }
         if let (Some(w), Some(e)) = (&wg, &ex) {
             ctx.line(&format!(
                 "slab WSGG fit: {:.6e}, {:.6e} W/m² ({:+.2} %, {:+.2} % against the exact slab)",
@@ -1147,6 +1359,7 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
             slw_wall_net: sl.as_ref().map(|f| f.wall_net),
             slw_wall_error: slw_err,
             fsck_wall_error: fsck_err,
+            tables: tables_slab,
         });
     }
     let mut box_out = None;
@@ -1287,6 +1500,7 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
         grid_points: grid.n,
         states: out_states,
         slab: slab_out,
+        tables: table_out,
         boxed: box_out,
         wsgg: wsgg_out,
         files: files.clone(),
