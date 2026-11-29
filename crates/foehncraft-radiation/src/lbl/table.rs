@@ -2,7 +2,7 @@
 //! k-distribution of every state of a grid of temperatures and mole
 //! fractions at the reference temperature, the stretching factors of the
 //! reference spectrum and the band fraction of σT⁴, written as a
-//! [`KdistTable`](crate::kdist_table::KdistTable).
+//! [`KdistTable`].
 
 use anyhow::{Result, bail};
 
