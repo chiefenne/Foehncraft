@@ -391,6 +391,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   control loops; models stay outside the solver. One mesh on one process,
   without sprays, chemistry, radiation, solids, two-phase models or moving
   meshes for now (SES001). [Gallery 24](gallery/python.md#solver-as-teacher).
+- **Training-data export (D106).** `post.dataset` writes a run as one
+  learning sample (HDF5: cell centres and volumes, fields, the face graph
+  of owner and neighbour cells with area vectors, the boundary faces, the
+  provenance); `foehncraft.dataset.export_study` turns a whole study into
+  a dataset with a manifest and a Parquet table of parameters, fidelity
+  (the mesh level) and files, optionally with the invariant features of
+  D166. [Gallery 24b](gallery/python.md#dataset-export).
 - **GPU and Python.** The flow loop on NVIDIA GPUs; its results agree
   with the CPU to rounding (bitwise until the exact CPU sums of W2; the
   GPU keeps block sums until v1.1); the Python package `foehncraft` that builds, runs and

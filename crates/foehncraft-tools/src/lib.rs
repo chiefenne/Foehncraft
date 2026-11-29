@@ -426,6 +426,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<control::Stop>(),
         entry::<control::Set>(),
         entry::<post::Derive>(),
+        entry::<post::Dataset>(),
         entry::<post::DatumReport>(),
         entry::<post::SprayStatistics>(),
         entry::<post::SprayPenetration>(),

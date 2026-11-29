@@ -7,6 +7,7 @@ mod cht_frozen;
 mod cht_periodic;
 mod corrections;
 mod coupled;
+mod dataset;
 mod datums;
 mod droplet_validation;
 mod eb;

@@ -264,7 +264,7 @@ pub fn fields(case: &FlowCase, geo: &Geometry, nc: usize) -> Result<Fields> {
         }
     }
     if let Some(b) = &f.beta
-        && let Some(c) = b.iter().position(|&x| !(x >= 0.0))
+        && let Some(c) = b.iter().position(|&x| x.is_nan() || x < 0.0)
     {
         return Err(err(format!(
             "β = {} in cell {c}: the production multiplier must be >= 0",

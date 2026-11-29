@@ -48,6 +48,7 @@ pub mod control;
 pub mod corrections;
 pub mod coupled;
 pub mod cycle;
+pub mod dataset;
 pub mod datum;
 pub mod density;
 pub mod derived;

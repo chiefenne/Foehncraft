@@ -143,6 +143,80 @@ impl Tool for Derive {
     }
 }
 
+/// Input of `post.dataset`.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DatasetInput {
+    /// Fields file of a run (VTKHDF): its `fields*.vtkhdf`, or the
+    /// `derived*.vtkhdf` of `post.derive` with the invariant features
+    /// (D166) and other derived fields.
+    pub source: PathBuf,
+    /// Dataset file to write (HDF5; default `dataset.h5` beside `source`).
+    #[serde(default)]
+    pub file: Option<PathBuf>,
+    /// Cell fields to write (default all); a vector by its stem
+    /// (`velocity` for `velocity_x`, `_y`, `_z`).
+    #[serde(default)]
+    pub fields: Vec<String>,
+    /// Fidelity of the run, the mesh level (D67), written as an attribute.
+    #[serde(default)]
+    pub fidelity: Option<u32>,
+}
+
+fn dataset_file(a: &DatasetInput) -> PathBuf {
+    a.file
+        .clone()
+        .unwrap_or_else(|| a.source.with_file_name("dataset.h5"))
+}
+
+/// `post.dataset`.
+pub struct Dataset;
+
+impl Tool for Dataset {
+    const ID: &'static str = "post.dataset";
+    const VERSION: u32 = 1;
+    const SUMMARY: &'static str = "Write a run as a learning sample (D106): cell centres and volumes, the cell fields, the face graph and the boundary faces with the provenance of the run, one HDF5 file in the format foehncraft.dataset.";
+    const CATEGORY: Category = Category::Post;
+    const ACTION: Action = Action::WriteFiles;
+    type Input = DatasetInput;
+    type Output = foehncraft_flow::dataset::Exported;
+
+    /// The dataset file.
+    fn effects(a: &DatasetInput, _ctx: &mut Ctx<'_>) -> Result<crate::Effects> {
+        Ok(crate::Effects {
+            writes: vec![dataset_file(a)],
+            ..Default::default()
+        })
+    }
+
+    fn call(a: DatasetInput, ctx: &mut Ctx<'_>) -> Result<foehncraft_flow::dataset::Exported> {
+        let roots = ctx.roots.clone();
+        roots.check_read(&a.source, "the fields file")?;
+        let file = dataset_file(&a);
+        if let Some(d) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
+            roots.check_write(d)?;
+        }
+        let r = foehncraft_flow::dataset::export(&a.source, &file, &a.fields, a.fidelity)?;
+        ctx.line(&format!(
+            "{}: {} cells, {} interior faces, {} boundary faces; fields {}",
+            r.file.display(),
+            r.cells,
+            r.interior_faces,
+            r.boundary_faces,
+            r.fields
+                .iter()
+                .map(|(n, w)| if *w == 1 {
+                    n.clone()
+                } else {
+                    format!("{n} ({w})")
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        Ok(r)
+    }
+}
+
 /// Input of `post.datums`.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

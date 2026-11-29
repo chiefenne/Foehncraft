@@ -1270,6 +1270,21 @@
    "range": {}
   },
   {
+   "id": "run.dataset-export",
+   "title": "Training-data export: runs and studies as learning datasets with the face graph and a manifest",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no resampling onto a box or points yet (D106)",
+    "the manifest table keeps every value as text; types are not carried",
+    "samples of transient runs take the last fields file only, not the time series",
+    "one rank: a decomposed run is exported from its gathered fields file only"
+   ],
+   "range": {}
+  },
+  {
    "id": "run.ledger",
    "title": "Conservation ledger as data: module rows, thermal account, ledger in result.json",
    "grade": "partial",

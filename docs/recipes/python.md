@@ -125,3 +125,41 @@ moving meshes, schedules, analytic solutions, restart files, adaptive Δt);
 those cases run with `flow.run`. A session belongs to the thread that
 opened it (SES002 elsewhere). Example: `examples/python/session_solver_as_teacher.py`
 ([gallery 24a](../gallery/python.md#solver-as-teacher)).
+
+<a id="dataset-export"></a>
+## 33b. Export runs and studies as a learning dataset
+
+```python
+import foehncraft as fc
+
+# one run: its output directory or its fields file
+fc.dataset.export_run("output/cavity", "cavity.h5", fidelity=0)
+
+# a whole study (its study.csv): one sample per finished run, the manifest
+# dataset.json and the table dataset.parquet in <root>/dataset
+manifest = fc.dataset.export_study(
+    "output/visc_study",
+    fidelity="mesh.generate.refine",     # the column with the mesh level, or a function of the row
+    derived=["turbulence-features"],     # optional: post.derive first (needs restart.h5)
+)
+
+s = fc.dataset.read("output/visc_study/dataset/v0000.h5")   # needs h5py
+s["cells"]["x"], s["fields"]["velocity"], s["graph"]["owner"], s["graph"]["neighbour"]
+```
+
+The runs need `output.vtkhdf = true` (the fields file). The same export is
+the tool `post.dataset` (`source`, `file`, `fields`, `fidelity`), so an MCP
+host or a call script can write samples too:
+
+```
+echo '{"source": "output/cavity/fields.vtkhdf", "fidelity": 0}' | target/release/foehn call post.dataset --input -
+```
+
+Layout of a sample: `/cells` (`x`, `y`, `z`, `volume`), `/fields/<name>`
+(vectors (cells, 3)), `/graph` (`owner`, `neighbour` from 0, `face_area`
+(faces, 3) out of the owner, `face_centre`, `distance`), `/boundary`
+(`owner`, `patch` into the attribute `patches`, `face_area`,
+`face_centre`), attributes `format`, `format_version`, `cells`,
+`interior_faces`, `boundary_faces`, `fields`, `source`, `fidelity`,
+`provenance` (JSON). Example: `examples/python/dataset_cavity_study.py`
+([gallery 24b](../gallery/python.md#dataset-export)).

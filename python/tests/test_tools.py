@@ -91,6 +91,8 @@ def test_every_tool_through_call(tmp_path):
         "run.stop": {"dir": out},
         "run.set": {"dir": out, "set": {"time.time_step": 0.01}},
         "post.derive": {"case": case, "out": out, "fields": ["vorticity"]},
+        # the training-data export (D106) of the derived file just written
+        "post.dataset": {"source": out / "derived.vtkhdf", "file": tmp_path / "sample.h5"},
         "post.datums": {"case": spray, "out": spray_out, "datums": ["x06", "outlet"]},
         "post.droplets": {"case": spray, "file": parcels, "datum": "nozzle_box"},
         "post.penetration": {"case": spray, "file": parcels},

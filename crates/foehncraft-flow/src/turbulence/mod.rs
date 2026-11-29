@@ -1301,6 +1301,9 @@ pub fn equations(model: TurbulenceModel) -> &'static [&'static str] {
     }
 }
 
+/// The added sources of k and of ω or ε per unit mass, downloaded.
+pub type AddedSources = (Option<Vec<f64>>, Option<Vec<f64>>);
+
 /// The device buffers of the production multiplier β (D104).
 #[derive(Debug, Clone, Copy)]
 struct ProductionMultiplier {
@@ -2716,10 +2719,7 @@ impl Turbulence {
     }
 
     /// The added sources of k and ω (or ε) per unit mass, if any.
-    pub fn added_sources(
-        &self,
-        dev: &mut dyn FlowDevice,
-    ) -> Result<(Option<Vec<f64>>, Option<Vec<f64>>)> {
+    pub fn added_sources(&self, dev: &mut dyn FlowDevice) -> Result<AddedSources> {
         match self.added {
             Some((a, b)) => Ok((Some(dev.download(a)?), Some(dev.download(b)?))),
             None => Ok((None, None)),

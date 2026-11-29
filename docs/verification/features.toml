@@ -1533,6 +1533,27 @@ gaps = [
 ]
 
 [[feature]]
+id = "run.dataset-export"
+area = "Runs and results"
+title = "Training-data export: runs and studies as learning datasets with the face graph and a manifest"
+switch = "tool post.dataset, foehncraft.dataset.export_study"
+decisions = ["D106"]
+infrastructure = true
+contracts = ["bitwise", "schema", "diagnostics"]
+evidence = [
+  { kind = "consistency", case = "session_cavity_teacher", what = "a study of the cavity at three Reynolds numbers on two meshes exported as six samples with manifest and table, read back with foehncraft.dataset.read", doc = "docs/gallery/python.md#dataset-export" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/dataset.rs::a_run_becomes_a_graph_sample", what = "the velocity of the sample has the bits of the fields file" },
+  { kind = "contract", property = "schema", test = "crates/foehncraft-flow/tests/dataset.rs::a_run_becomes_a_graph_sample", what = "cells and interior faces of a 48 x 48 grid; the area vectors of the graph and the boundary faces close every cell to 10⁻¹⁴; provenance from result.json" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/dataset.rs::missing_fields_are_refused", what = "DATA001 for a field the file does not hold and for a missing file" },
+]
+gaps = [
+  "no resampling onto a box or points yet (D106)",
+  "the manifest table keeps every value as text; types are not carried",
+  "samples of transient runs take the last fields file only, not the time series",
+  "one rank: a decomposed run is exported from its gathered fields file only",
+]
+
+[[feature]]
 id = "run.ledger"
 area = "Runs and results"
 title = "Conservation ledger as data: module rows, thermal account, ledger in result.json"
