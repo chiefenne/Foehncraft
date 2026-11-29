@@ -44,6 +44,7 @@ pub mod output;
 mod solve;
 pub mod trace;
 pub mod wsgg;
+mod wsgg_data;
 
 pub use device::{CpuDevicePath, DeviceTallies, GpuFactory, Transport, gpu_backend, register_gpu};
 pub use foehncraft_kernels::radiation::{Trace, WallKind};

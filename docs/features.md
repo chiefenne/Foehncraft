@@ -248,8 +248,11 @@ validated range, one mesh only, …) in its report and its JSON result.
   "wsgg"` lets a radiating gas of H₂O and CO₂ (`x_h2o`, `x_co2`,
   `pressure`) radiate as four grey gases and a window: the published set
   of Bordbar, Węcel & Hyppänen (2014, `coefficients = "bordbar2014"`, the
-  default; molar ratios 0.01 to 4, 300 to 2400 K, 1 atm) or an own table
-  (`coefficients = "table"`, `k`, `b`). Each grey gas is one Monte Carlo
+  default; molar ratios 0.01 to 4, 300 to 2400 K, 1 atm), the
+  pressure-dependent sets of Bordbar et al. (2021, `bordbar2021`, ten
+  pressures from 0.1 to 80 atm, up to 3000 K), the sets of Ehlmé et al.
+  (2025, `ehlme2025` up to 5000 K, `ehlme2025_h2o` and `ehlme2025_co2` for
+  one gas alone), or an own table (`coefficients = "table"`, `k`, `b`). Each grey gas is one Monte Carlo
   call with its share of the bundles; the set, its paper and the κ_j go
   into the run record. An isothermal slab matches the exact sum of grey
   gases to 4·10⁻⁵; in a flue-gas pass of a boiler the gas radiation

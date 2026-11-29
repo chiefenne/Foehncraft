@@ -340,7 +340,7 @@ bundles = 200000          # shared by the grey gases by their power
 
 [radiation.gas]
 model = "wsgg"            # default "grey": absorption_coefficient of the material
-coefficients = "bordbar2014"   # the published set (the default), or "table"
+coefficients = "bordbar2014"   # a published set (this one the default), or "table"
 x_h2o = 0.18              # mole fractions of the radiating gas
 x_co2 = 0.09
 pressure = 101325.0       # total pressure (Pa, absolute)
@@ -371,12 +371,25 @@ refused in a WSGG case (RAD001): the gas takes its κ from the set.
 The run record (`flow.json`) holds the same. A ratio outside the range of
 the set is taken at its nearest end, like the temperature.
 
-**Choosing.** `bordbar2014` is the default for air-fired flue gas and
-oxy-fuel gas at 1 atm. For a gas at another pressure or with soot, the
-set does not apply (the sets of Bordbar 2021 for 0.1 to 80 atm and of
-Ehlmé 2025 wait for their supplementary tables). A grey gas at the mean
-beam length is the classic hand estimate; the gallery case shows how far
-it is from WSGG.
+**Choosing.** The published sets:
+
+| `coefficients` | Paper | Gas | Range |
+|---|---|---|---|
+| `bordbar2014` (default) | Bordbar, Węcel & Hyppänen, Combust. Flame 161 (2014), Table 1 | H₂O + CO₂, 0.01 ≤ M_r ≤ 4 | 300 to 2400 K, 1 atm |
+| `bordbar2021` | Bordbar et al., Int. J. Heat Mass Transfer 173 (2021), Appendix A | H₂O + CO₂, 0.1 ≤ M_r ≤ 4 | 300 to 3000 K; one set at each of 0.1, 0.5, 1, 2, 5, 10, 20, 30, 50, 80 atm |
+| `ehlme2025` | Ehlmé et al., ACS Omega 10 (2025), Table S1 | H₂O + CO₂, 0.4 ≤ M_R ≤ 4 | 500 to 5000 K, 1 atm |
+| `ehlme2025_h2o`, `ehlme2025_co2` | the same, Tables S2 and S3 | H₂O or CO₂ alone (x 0.05 to 1) | 500 to 5000 K, 1 atm |
+
+`bordbar2014` suits air-fired and oxy-fuel flue gas at 1 atm.
+`bordbar2021` is for a pressurised or sub-atmospheric gas: `pressure` must
+be one of its ten pressures (within 1 %, no interpolation between the
+fits; another pressure is refused with the list). `ehlme2025` reaches
+5000 K (flames with oxygen, plasma-heated gas; dissociation is not in the
+fit), and its one-gas sets cover a gas of H₂O or CO₂ alone, where M_r is 0
+or infinite. The sets agree within a few per cent at 1 atm where they
+overlap (the tests compare them). For a gas with soot no set applies. A
+grey gas at the mean beam length is the classic hand estimate; the
+gallery case shows how far it is from WSGG.
 
 **Limits.** As recipe 380 (conjugate cases, one rank, CPU threads).
 Uniform composition and pressure over the radiating regions (no species

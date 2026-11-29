@@ -181,10 +181,16 @@ pub struct GasSection {
     /// `grey` (the default: the `absorption_coefficient` of the material) or
     /// `wsgg` (weighted sum of grey gases from the composition below).
     pub model: GasModel,
-    /// WSGG: the name of a published set of coefficients (default
-    /// `bordbar2014`: Bordbar, Węcel & Hyppänen, Combust. Flame 161 (2014),
-    /// 0.01 ≤ x_H₂O/x_CO₂ ≤ 4, 300 to 2400 K, 1 atm), or `table` for the own
-    /// table of `k`, `b`, `reference_temperature`, `temperature_range`.
+    /// WSGG: the name of a published set of coefficients: `bordbar2014`
+    /// (the default; Bordbar, Węcel & Hyppänen, Combust. Flame 161 (2014),
+    /// 0.01 ≤ x_H₂O/x_CO₂ ≤ 4, 300 to 2400 K, 1 atm), `bordbar2021` (Bordbar
+    /// et al., Int. J. Heat Mass Transfer 173 (2021): sets at 0.1, 0.5, 1, 2,
+    /// 5, 10, 20, 30, 50 and 80 atm, `pressure` must be one of them;
+    /// 0.1 ≤ x_H₂O/x_CO₂ ≤ 4, 300 to 3000 K), `ehlme2025` (Ehlmé et al., ACS
+    /// Omega 10 (2025): 0.4 ≤ x_H₂O/x_CO₂ ≤ 4, 500 to 5000 K, 1 atm),
+    /// `ehlme2025_h2o` and `ehlme2025_co2` (the same paper, one gas alone);
+    /// or `table` for the own table of `k`, `b`, `reference_temperature`,
+    /// `temperature_range`.
     pub coefficients: String,
     /// Mole fraction of H₂O in the radiating gas.
     pub x_h2o: f64,
@@ -438,6 +444,11 @@ fn gas_model(g: &GasSection) -> Result<(Model, Mixture, Vec<f64>)> {
             g.pressure
         )));
     }
+    let mixture = Mixture {
+        x_h2o: g.x_h2o,
+        x_co2: g.x_co2,
+        pressure: g.pressure,
+    };
     let model = match g.coefficients.as_str() {
         "table" => Model::table(
             g.reference_temperature,
@@ -448,22 +459,17 @@ fn gas_model(g: &GasSection) -> Result<(Model, Mixture, Vec<f64>)> {
         "" if !g.k.is_empty() || !g.b.is_empty() => Err(anyhow!(
             "[radiation.gas] k and b are an own table: set coefficients = \"table\""
         )),
-        "" => wsgg::by_name("bordbar2014"),
+        "" => wsgg::select("bordbar2014", &mixture),
         name => {
             if !g.k.is_empty() || !g.b.is_empty() {
                 return Err(gerr(format!(
                     "[radiation.gas] k and b belong to coefficients = \"table\", not to `{name}`"
                 )));
             }
-            wsgg::by_name(name)
+            wsgg::select(name, &mixture)
         }
     }
     .map_err(|e| gerr(format!("{e}")))?;
-    let mixture = Mixture {
-        x_h2o: g.x_h2o,
-        x_co2: g.x_co2,
-        pressure: g.pressure,
-    };
     let kappa = model.absorption(&mixture);
     Ok((model, mixture, kappa))
 }
