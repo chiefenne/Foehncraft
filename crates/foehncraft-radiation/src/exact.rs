@@ -24,7 +24,18 @@
 //!   flux Ψ = q/(σ(T₁⁴ − T₂⁴)) = 1 − 2 ∫₀^τ φ E₂ dt (Heaslet and Warming,
 //!   Int. J. Heat Mass Transfer 8 (1965) 979–994; Modest & Mazumder,
 //!   the one-dimensional slab). Our own quadrature: Ψ(1) = 0.55341, the
-//!   error falling as 1/n² (3e-6 at n = 200).
+//!   error falling as 1/n² (3e-6 at n = 200);
+//! - the grey slab with conduction and radiation between black plates (RA1,
+//!   the problem of Viskanta and Grosh, J. Heat Transfer 84 (1962) 63–72):
+//!   the steady energy equation `d(q_c + q_r)/dτ = 0` with `q_c = −4N dθ/dτ`
+//!   (θ = T/T₁, conduction–radiation number N = kκ/(4σT₁³)) and the exact
+//!   radiative flux of a slab whose emissive power is constant on each of
+//!   `n` layers (the kernel `E₂` integrated exactly over each layer), solved
+//!   by Newton's method: [`slab_conduction_radiation`]. Its limits are
+//!   exact: N → 0 gives the radiative equilibrium above, N → ∞ the linear
+//!   conduction profile, τ → 0 conduction plus the exchange `1 − θ₂⁴` of two
+//!   black plates, τ → ∞ the Rosseland diffusion `q τ = 4N(1 − θ₂) + (4/3)(1 −
+//!   θ₂⁴)`.
 
 use std::f64::consts::PI;
 
@@ -367,5 +378,196 @@ mod equilibrium_tests {
         let (a, _) = slab_equilibrium(1.0, 200);
         let (b, _) = slab_equilibrium(1.0, 800);
         assert!((a - b).abs() < 1e-5, "{a} {b}");
+    }
+}
+
+/// Solves the dense system `a x = b` (`a` row-major, `n × n`) by Gaussian
+/// elimination with partial pivoting; `a` and `b` are overwritten.
+fn solve_dense(a: &mut [f64], b: &mut [f64], n: usize) -> Vec<f64> {
+    for col in 0..n {
+        let p = (col..n)
+            .max_by(|&x, &y| a[x * n + col].abs().total_cmp(&a[y * n + col].abs()))
+            .unwrap_or(col);
+        if p != col {
+            for k in 0..n {
+                a.swap(p * n + k, col * n + k);
+            }
+            b.swap(p, col);
+        }
+        let d = a[col * n + col];
+        for r in col + 1..n {
+            let m = a[r * n + col] / d;
+            if m != 0.0 {
+                for k in col..n {
+                    a[r * n + k] -= m * a[col * n + k];
+                }
+                b[r] -= m * b[col];
+            }
+        }
+    }
+    let mut x = vec![0.0; n];
+    for r in (0..n).rev() {
+        let s: f64 = (r + 1..n).map(|k| a[r * n + k] * x[k]).sum();
+        x[r] = (b[r] - s) / a[r * n + r];
+    }
+    x
+}
+
+/// The steady grey slab with conduction and radiation between black plates
+/// (see the module docs): what [`slab_conduction_radiation`] gives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConductionRadiationSlab {
+    /// The total heat flux across the slab over σT₁⁴ (conduction plus
+    /// radiation, the same at every plane).
+    pub flux: f64,
+    /// The radiative part of the flux at the hot plate over σT₁⁴.
+    pub radiative_hot: f64,
+    /// The radiative part of the flux at the cold plate over σT₁⁴.
+    pub radiative_cold: f64,
+    /// θ = T/T₁ at the centres of the `n` equal layers.
+    pub theta: Vec<f64>,
+}
+
+/// The grey slab of optical thickness `tau` with the conduction–radiation
+/// number `n_cr` = kκ/(4σT₁³) between black plates at T₁ (τ = 0) and
+/// T₂ = `theta2` T₁ (τ = `tau`), on `n` equal layers.
+pub fn slab_conduction_radiation(
+    tau: f64,
+    n_cr: f64,
+    theta2: f64,
+    n: usize,
+) -> ConductionRadiationSlab {
+    assert!(
+        tau > 0.0 && n_cr >= 0.0 && theta2 > 0.0 && n >= 2,
+        "slab_conduction_radiation: tau > 0, N >= 0, theta2 > 0, n >= 2"
+    );
+    let h = tau / n as f64;
+    let e: Vec<f64> = (0..=n).map(|i| i as f64 * h).collect();
+    // q_r(e_k) = b_k + Σ_j m_kj φ_j
+    let mut m = vec![0.0; (n + 1) * n];
+    let mut b = vec![0.0; n + 1];
+    let t2 = theta2.powi(4);
+    for k in 0..=n {
+        b[k] = 2.0 * expint(3, e[k]) - 2.0 * t2 * expint(3, tau - e[k]);
+        for j in 0..n {
+            m[k * n + j] = if j < k {
+                2.0 * (expint(3, e[k] - e[j + 1]) - expint(3, e[k] - e[j]))
+            } else {
+                -2.0 * (expint(3, e[j] - e[k]) - expint(3, e[j + 1] - e[k]))
+            };
+        }
+    }
+    let c = 4.0 * n_cr;
+    // conduction q_c(e_k) and its slopes in θ
+    let q_c = |th: &[f64], k: usize| -> f64 {
+        if k == 0 {
+            -c * (th[0] - 1.0) / (0.5 * h)
+        } else if k == n {
+            -c * (theta2 - th[n - 1]) / (0.5 * h)
+        } else {
+            -c * (th[k] - th[k - 1]) / h
+        }
+    };
+    let q_r = |th: &[f64], k: usize| -> f64 {
+        b[k] + (0..n).map(|j| m[k * n + j] * th[j].powi(4)).sum::<f64>()
+    };
+    let mut th: Vec<f64> = (0..n)
+        .map(|i| 1.0 + (theta2 - 1.0) * (i as f64 + 0.5) / n as f64)
+        .collect();
+    for _ in 0..100 {
+        // residual R_i = q(e_{i+1}) − q(e_i)
+        let q: Vec<f64> = (0..=n).map(|k| q_c(&th, k) + q_r(&th, k)).collect();
+        let mut r: Vec<f64> = (0..n).map(|i| -(q[i + 1] - q[i])).collect();
+        let mut jac = vec![0.0; n * n];
+        for i in 0..n {
+            for j in 0..n {
+                jac[i * n + j] = (m[(i + 1) * n + j] - m[i * n + j]) * 4.0 * th[j].powi(3);
+            }
+            // conduction: dq_c(e_{i+1})/dθ − dq_c(e_i)/dθ
+            let (lo, hi) = (
+                if i == 0 { 0.5 * h } else { h },
+                if i == n - 1 { 0.5 * h } else { h },
+            );
+            jac[i * n + i] += c / hi + c / lo;
+            if i + 1 < n {
+                jac[i * n + i + 1] -= c / hi;
+            }
+            if i > 0 {
+                jac[i * n + i - 1] -= c / lo;
+            }
+        }
+        let dx = solve_dense(&mut jac, &mut r, n);
+        let mut big = 0.0f64;
+        for (t, d) in th.iter_mut().zip(&dx) {
+            // damped: θ stays positive
+            let d = d.clamp(-0.5 * *t, 0.5 * *t);
+            *t += d;
+            big = big.max(d.abs());
+        }
+        if big < 1e-13 {
+            break;
+        }
+    }
+    let q: Vec<f64> = (0..=n).map(|k| q_c(&th, k) + q_r(&th, k)).collect();
+    ConductionRadiationSlab {
+        flux: q.iter().sum::<f64>() / (n + 1) as f64,
+        radiative_hot: q_r(&th, 0),
+        radiative_cold: q_r(&th, n),
+        theta: th,
+    }
+}
+
+#[cfg(test)]
+mod conduction_radiation_tests {
+    use super::*;
+
+    #[test]
+    fn radiative_equilibrium_without_conduction() {
+        // N = 0: the flux is Ψ (1 − θ₂⁴) of the integral equation
+        for tau in [0.1, 1.0, 2.0] {
+            let s = slab_conduction_radiation(tau, 0.0, 0.5, 400);
+            let (psi, _) = slab_equilibrium(tau, 400);
+            let got = s.flux / (1.0 - 0.5f64.powi(4));
+            assert!((got - psi).abs() < 2e-4, "τ {tau}: {got} against {psi}");
+        }
+    }
+
+    #[test]
+    fn exact_limits() {
+        let t2 = 0.5;
+        // conduction dominates: the linear profile
+        let s = slab_conduction_radiation(1.0, 1e4, t2, 100);
+        for (i, t) in s.theta.iter().enumerate() {
+            let lin = 1.0 + (t2 - 1.0) * (i as f64 + 0.5) / 100.0;
+            assert!((t - lin).abs() < 1e-4, "{i}: {t} {lin}");
+        }
+        // optically thin: conduction plus the exchange of two black plates
+        let (tau, n_cr) = (1e-3, 1e-3);
+        let s = slab_conduction_radiation(tau, n_cr, t2, 100);
+        let cond = 4.0 * n_cr * (1.0 - t2) / tau;
+        let rad = s.flux - cond;
+        assert!(
+            (rad - (1.0 - t2.powi(4))).abs() < 2e-3,
+            "thin: radiation {rad} against {}",
+            1.0 - t2.powi(4)
+        );
+        // optically thick: Rosseland diffusion, to O(1/τ)
+        let (tau, n_cr) = (200.0, 0.1);
+        let s = slab_conduction_radiation(tau, n_cr, t2, 800);
+        let ross = (4.0 * n_cr * (1.0 - t2) + 4.0 / 3.0 * (1.0 - t2.powi(4))) / tau;
+        assert!(
+            (s.flux - ross).abs() < 0.02 * ross,
+            "thick: {} against {ross}",
+            s.flux
+        );
+        // the flux is the same at both plates, converged in the layers
+        let a = slab_conduction_radiation(1.0, 0.1, t2, 200);
+        let b = slab_conduction_radiation(1.0, 0.1, t2, 400);
+        assert!(
+            (a.flux - b.flux).abs() < 2e-4 * b.flux,
+            "{} {}",
+            a.flux,
+            b.flux
+        );
     }
 }

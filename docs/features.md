@@ -233,6 +233,17 @@ validated range, one mesh only, …) in its report and its JSON result.
   against the exact 44.226 W/m, and a grey gas slab reaches radiative
   equilibrium with the exact flux to 0.3 %
   ([gallery 380](gallery/radiation.md#radiation-gaps)).
+- **Cost control of coupled radiation (RA1).** `[radiation] error` sets
+  the bundles of each call from a target statistical error of the running
+  mean, and `max_interval` calls the radiation only when the emission has
+  moved by more than that error since the last call (the source frozen
+  and linearised in between). Inlets and outlets can look into black
+  surroundings at a temperature (`surroundings.<boundary>`), and the ledger
+  books what radiation takes out through each opening and fixed-temperature
+  wall as a boundary row. A slab with conduction and radiation matches our
+  own exact solution to 0.15 % with 17 calls; a honeycomb store channel
+  charged with hot air for 20 minutes spends 2.8 % of its run time on
+  radiation ([gallery 384](gallery/radiation.md#radiation-honeycomb)).
 - **Line-by-line reference of gas radiation (RA3, part 1).** The tool
   `radiation.lbl` sums the absorption coefficient of every line of a
   HITRAN or HITEMP list (or an open synthetic list) with Voigt profiles on

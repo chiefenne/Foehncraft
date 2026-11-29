@@ -1,5 +1,8 @@
 # Thermal radiation
 
+Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA1 (gallery 384) adds cost control: the bundles of each call from a target error, the calls from the change of the temperature field, and black openings at the temperature of what they look into.
+Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models.
+Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it.
 Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it, and gallery 386 the SLW model and its ALBDF tables.
 
 | # | Example | Stage | Feature |
@@ -7,6 +10,7 @@ Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo t
 | 259 | [A box furnace with cooled tubes, and the cases with exact solutions](#furnace) | R1a | `foehncraft_radiation::Domain::solve`, `Settings::points`, `output::write_vtkhdf` |
 | 281 | [Paths of energy bundles in the box furnace, and the net flux into every wall](#furnace-paths) | R1a | `foehncraft_radiation::Domain::trace` |
 | 380 | [Radiation across the air gap of two concentric pipes, transparent and participating](#radiation-gaps) | R1b | `[radiation]` `regions`, `bundles`, `interval`, `average`, `emissivity.<boundary>`; `[materials.<name>]` `emissivity`, `absorption_coefficient`; periodic wrap; `result.json` `radiation` |
+| 384 | [A honeycomb store channel charged with hot air, radiation between its walls at a controlled cost](#radiation-honeycomb) | R1b, RA1 | `[radiation]` `error`, `min_bundles`, `max_bundles`, `max_interval`, `change`, `surroundings.<boundary>`; `result.json` `radiation` `mean_error`, `seconds`, `share`; ledger rows by boundary |
 | 383 | [Line by line: the spectrum of a hot gas, a non-isothermal slab and a box with a hot zone](#line-by-line) | RA3 | tool `radiation.lbl`; `[lbl]` `lines`, `synthetic`, `partition`, `grid`, `[[lbl.state]]`, `[lbl.slab]`, `[lbl.box]` |
 | 385 | [k-distributions, the FSCK slab and our own WSGG fit from the line-by-line spectra](#fsck-wsgg) | RA3 | tool `radiation.lbl`; `[lbl.slab] fsck`, `[lbl.kdist]`, `[lbl.wsgg]` |
 
@@ -273,6 +277,103 @@ pip install matplotlib numpy
 python3 -m tools.plot.cht_concentric_radiation output/plain output/radiation output/participating docs/figures/gallery/cht_concentric_radiation.png
 ```
 
+[↑ back to top](#thermal-radiation)
+
+<a id="radiation-honeycomb"></a>
+## 384. A honeycomb store channel charged with hot air, radiation between its walls at a controlled cost
+
+<img src="../figures/gallery/honeycomb_channel_temperature.png" alt="Three stacked side views of one quarter channel of a ceramic honeycomb brick, 150 mm long, the height stretched four times, coloured by temperature from 300 K (blue) to 1073 K (red). Hot air enters at the left. At 300 s the ceramic is hot only in the first 40 mm and the air cools to about 590 K at the outlet; at 600 s the front has moved to the middle; at 900 s the ceramic is above 700 K almost to the outlet. The air is hottest on the channel axis and cools towards the ceramic wall" width="1300" height="826">
+
+<img src="../figures/gallery/honeycomb_channel_profiles.png" alt="Left: the ceramic temperature along the channel at 300, 600, 900 and 1200 s for three runs. With radiation (solid lines) the front lies about 20 K above the run without radiation (dashed) in the middle of the brick and up to 70 K above it at the inlet early in the charge, where the hot plenum shines into the channel; the run with radiation on a fixed dense schedule (dots) lies on the controlled run. Right: the air leaving the channel over 1200 s, rising from about 420 K after the first step to about 930 K, about 15 to 20 K warmer with radiation; the two radiation runs agree" width="1560" height="598">
+
+**The case.** `cht_honeycomb_channel_radiation.toml` is one quarter
+channel of a ceramic honeycomb thermal store, the brick being charged by
+hot air: square channels of 6.9 mm at a pitch of 13.8 mm (open fraction
+0.25), 150 mm long, a made-up cordierite-like ceramic (ε 0.9) and air with
+constant properties near 800 K. All four sides are symmetry planes (the
+centre planes of the channel and of its walls), 60 × 12 × 12 hexahedra.
+Air enters at 2 m/s and 1073 K into the brick at 300 K (Re about 80,
+laminar). The flow settles in 0.3 s and is then held (frozen-flow march,
+D118); the temperatures of air and ceramic march with steps of 5 s to
+20 minutes.
+
+The air is a transparent gas, so radiation runs between the channel walls:
+a hot wall upstream heats the cooler wall downstream across the channel.
+The bundles reflect at the symmetry planes and so see the full channel.
+The inlet looks into the hot plenum in front of the brick, the outlet into
+the cold store below it:
+
+```toml
+[radiation]
+regions = ["fluid"]
+bundles = 50000            # the first call
+error = 0.01               # target standard error of the running mean
+min_bundles = 10000
+max_bundles = 1000000
+interval = 2               # energy solves between calls, at least
+max_interval = 200         # … and at most
+average = 4
+surroundings = { xmin = 1073.0, xmax = 300.0 }   # black openings at these temperatures
+```
+
+**Cost control (RA1).** With `error`, each call takes the bundles that
+bring the running mean of the absorbed powers to the target standard
+error: the error of a call falls as 1/√N, so the next call takes N
+(e/e_target)², within the bounds. With `max_interval` above `interval`,
+a call comes only when the power the walls emit at the current
+temperatures has moved since the last call by more than the error of the
+mean (no call while the source is converged within its own noise), and
+after 200 solves in any case. When it has moved by more than the noise of
+one call, the mean starts again from the new call, because the earlier
+calls saw temperatures the field has left. Between calls the source stays
+as it was, its emission linearised in T, so the energy equation stays
+stable however far apart the calls are.
+
+**Result.** 268 radiation calls with 2.73 million bundles in all, 10 000
+in most calls; the mean error at the end is 0.93 %. Radiation takes 3.9 s
+of the 139 s run (2.8 %); the same run without radiation takes 141 s.
+The radiation moves heat along the channel ahead of the convective front:
+at 600 s the middle of the brick is 678 K against 656 K without
+radiation, and the air leaves at 742 K against 723 K. At the end the
+plenum still radiates 0.14 W into the channel while the outlet loses 0.22 W
+to the cold store; the ledger books both as boundary rows `thermal
+radiation` of `xmin` and `xmax`, and the heat balance of every step closes
+to 10⁻¹² relative.
+
+The own reference is the same case with radiation on a fixed dense
+schedule (200 000 bundles every 2 solves: 2436 calls with 487 million
+bundles, 178 times those of the controlled run, and about 750 s of the
+15 min run, measured while a second run shared the machine). The two runs
+agree to 0.8 K in the air leaving the channel and to 2.1 K in the ceramic
+at any time, while radiation itself moves these temperatures by up to
+20 K and 27 K; the dots of the fixed run lie on the lines of the
+controlled run in the right picture.
+
+**The slab with conduction and radiation.** The exact check of the
+controller is the grey slab of gallery 380 with a conducting gas (test
+`slab_with_conduction_and_radiation_matches_the_exact_solution`): κL = 1,
+conduction–radiation number N = kκ/(4σT₁³) = 0.1, black walls at about
+993 K and 507 K. The exact solution is our own: the energy equation with
+the exact radiative flux of a slab whose emissive power is constant on
+each of 400 layers, solved by Newton's method
+(`foehncraft_radiation::exact::slab_conduction_radiation`; its limits N → 0,
+N → ∞, τ → 0 and τ → ∞ are tested against the integral equation of
+radiative equilibrium, the linear profile, conduction plus the exchange of
+two black plates and Rosseland diffusion). The coupled run gives the heat
+flux 42 154 W/m² against 42 217 (−0.15 %) and the radiative part at the
+hot wall 29 472 W/m² against 29 325 (+0.5 %), with 17 calls and 100 000
+bundles in all; the fixed schedule of gallery 380 (100 000 bundles every
+5 solves) would have spent about 24 million.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/cht_honeycomb_channel_radiation.toml --out output/hc_rad
+# without radiation: remove the [radiation] table; fixed schedule: bundles = 200000,
+# interval = 2 and no error, min_bundles, max_bundles, max_interval
+target/release/foehn flow hc_norad.toml --out output/hc_norad
+target/release/foehn flow hc_fixed.toml --out output/hc_fixed
+pip install matplotlib numpy h5py
+python3 -m tools.plot.honeycomb_channel_radiation output/hc_rad output/hc_norad output/hc_fixed docs/figures/gallery
 ---
 
 <a id="line-by-line"></a>

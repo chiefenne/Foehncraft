@@ -7,6 +7,7 @@ Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bu
 | 259 | [Compute the radiation of a prescribed temperature field, and check it](#radiation-call) |
 | 281 | [Follow chosen bundles of a radiation call](#radiation-paths) |
 | 380 | [Couple radiation across gas gaps to a conjugate case (concentric pipes, enclosures, transparent or participating gas)](#radiation-gaps) |
+| 384 | [Keep the cost of coupled radiation down: bundles from a target error, calls when the temperatures move](#radiation-cost) |
 | 383 | [Compute a line-by-line reference: gas spectra, an exact slab, spectral Monte Carlo in a box](#line-by-line) |
 | 385 | [Make k-distribution tables, check FSCK in a slab and fit WSGG coefficients from line-by-line spectra](#fsck-wsgg) |
 
@@ -187,7 +188,8 @@ weighted by their conductances k/δ, and the wall takes the material's
 `emissivity`. A wall of the mesh keeps its kind: `wall` and `slip-wall`
 are grey at the boundary temperature with `emissivity.<boundary>`;
 `symmetry` and `wedge` are mirrors (an axisymmetric wedge is the full
-ring); inlets and outlets are open to surroundings at 0 K. Periodic pairs
+ring); inlets and outlets are open to surroundings at 0 K, or black at the
+temperature of `surroundings.<boundary>` (recipe 384). Periodic pairs
 of the gas are kept, and bundles wrap through them, so one periodic module
 radiates like the infinitely long device.
 
@@ -242,6 +244,79 @@ walls.
 target/release/foehn flow examples/cases/flow/cht_concentric_pipes_radiation_periodic.toml --out output/radiation
 ```
 
+[↑ back to top](#thermal-radiation)
+
+<a id="radiation-cost"></a>
+## 384. Keep the cost of coupled radiation down: bundles from a target error, calls when the temperatures move
+
+**When.** Any coupled radiation run of recipe 380 where the fixed
+`bundles` and `interval` are a guess: a steady run whose temperatures
+settle (later calls change nothing but cost the same), a transient run
+whose temperatures move fast at first and slowly later, or a case where
+you want a stated statistical error instead of a bundle count.
+
+**The keys.**
+
+```toml
+[radiation]
+regions = ["fluid"]
+bundles = 50000          # bundles of the first call
+error = 0.01             # target standard error of the running mean (0: bundles stay fixed)
+min_bundles = 10000      # bounds of the bundles per call
+max_bundles = 1000000
+interval = 2             # energy solves between two calls, at least
+max_interval = 200       # … and at most (0: a call every `interval` solves)
+change = 0.0             # emission change that makes a call; 0: the error of the mean
+surroundings = { inlet = 1073.0, outlet = 300.0 }   # openings black at these temperatures (K)
+```
+
+**What happens.** After each call the error of the running mean is
+estimated (`mean_error`): the largest standard error of the absorbed
+power of a wall group or of the gas in that call, over the largest
+absorbed power of a group, reduced by the calls in the mean. The next
+call takes the bundles that bring a full window of the mean to `error`
+(the error falls as 1/√bundles; at most 4 times more or fewer than the
+last call). After `interval` solves the power the cells and walls emit at
+the current temperatures is compared with what they emitted at the last
+call; a call comes when it has moved by more than `change` (by default the
+error of the mean), and after `max_interval` solves in any case. When the
+emission has moved by more than the noise of one call, the running mean
+starts again from the new call. Between calls the source stays frozen
+with its emission linearised in T, so the energy equation stays stable.
+
+`surroundings.<boundary>` makes an inlet or outlet a black surface at that
+temperature: the hot plenum in front of a channel, a furnace behind an
+opening. What the opening absorbs and emits leaves or enters the domain;
+the ledger books it as a boundary row `thermal radiation` of that
+boundary, and the power into walls at a fixed temperature likewise.
+
+**What to check.** `result.json` → `solves[-1].radiation`: `mean_error`
+(at or below `error` once the window is full), `bundles` (the last call)
+and `bundles_total`, `calls`, `interval` (solves from the call before the
+last to the last call), `seconds` and `share` (the part of the run's
+wall-clock time spent in radiation calls). If `bundles` sits at
+`max_bundles` and `mean_error` stays above `error`, raise `max_bundles`
+or accept the larger error. In the thermal account of the ledger, the rows
+`thermal radiation` per boundary show what radiation takes out through
+openings and into fixed-temperature walls; the volume row of the same name
+holds the rest (statistics of the mean and the linearised change since
+the last call).
+
+**Choosing.** `error = 0.01` and `max_interval` of 50 to 200 solves suit
+most steady and frozen-flow runs. For a transient run with few outer
+iterations per step, `interval` equal to them and `max_interval` a few
+steps. A transparent gas between walls needs few bundles; a thick gas in
+a large enclosure needs more for the same error.
+
+**Limits.** As recipe 380 (conjugate cases, grey gas, one rank, CPU
+threads). The error estimate is that of the batches of one call; the
+batches are not stratified, so it is conservative.
+
+**The cases** (gallery 384):
+
+```
+target/release/foehn flow examples/cases/flow/cht_honeycomb_channel_radiation.toml --out output/hc_rad
+```
 ---
 
 [↑ back to top](#thermal-radiation)

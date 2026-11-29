@@ -1022,6 +1022,19 @@ Found with the circuits behind the walls (SF7c, #356):
   run stopped after two iterations with no radiation in it, or ran on at a
   residual set by the Monte Carlo noise. The stop needs the mean to settle
   (`[radiation] tolerance`) and its balance to close (`balance`).
+- **With calls far apart, the running mean remembers temperatures the
+  field has left.** With the adaptive interval of RA1 the calls of a
+  steady slab came every 100 solves once the field settled, so the window
+  of 10 calls still held the absorbed powers of the first iterations: the
+  run never stopped, the gas and wall powers out of balance by 5.5 %. The
+  mean now starts again whenever the emission has moved by more than the
+  noise of one call since the last call (#384).
+- **A frozen-flow step does not reach its own tolerance with radiation in
+  it.** Each call brings new statistical noise into the source, so the
+  energy solves of a step run to `iterations` (20) instead of stopping at
+  10⁻⁸ of the temperature span; the honeycomb channel of gallery 384 pays
+  that in solves, not in radiation calls (the controller calls only when
+  the emission moved).
 
 ## Line-by-line spectra (RA3)
 
