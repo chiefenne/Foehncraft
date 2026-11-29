@@ -411,10 +411,71 @@ pub fn solve_grey_sum(
     Ok(out)
 }
 
+/// Bordbar, Węcel & Hyppänen (2014), Table 1: d_ik (K_i = Σ_k d_ik M_r^k).
+const BORDBAR_2014_D: [[f64; 5]; 4] = [
+    [0.0340429, 0.0652305, -0.0463685, 0.0138684, -0.001445],
+    [0.3509457, 0.7465138, -0.529309, 0.1594423, -0.0166326],
+    [4.57074, 2.168067, -1.498901, 0.4917165, -0.0542999],
+    [109.8169, -50.92359, 23.43236, -5.163892, 0.4393889],
+];
+/// Bordbar, Węcel & Hyppänen (2014), Table 1: c_ijk (b_ij = Σ_k c_ijk M_r^k),
+/// gas i, power j of T/T_ref.
+const BORDBAR_2014_C: [[[f64; 5]; 5]; 4] = [
+    [
+        [0.7412956, -0.5244441, 0.582286, -0.2096994, 0.0242031],
+        [-0.9412652, 0.2799577, -0.7672319, 0.3204027, -0.0391017],
+        [0.8531866, 0.0823075, 0.528943, -0.2468463, 0.031094],
+        [-0.3342806, 0.1474987, -0.4160689, 0.1697627, -0.0204066],
+        [0.0431436, -0.0688622, 0.1109773, -0.0420861, 0.0049188],
+    ],
+    [
+        [0.1552073, -0.4862117, 0.3668088, -0.1055508, 0.0105857],
+        [0.6755648, 1.409271, -1.383449, 0.457521, -0.0501976],
+        [-1.125394, -0.5913199, 0.9085441, -0.3334201, 0.0384236],
+        [0.6040543, -0.0553385, -0.1733014, 0.0791608, -0.0098934],
+        [-0.1105453, 0.0464663, -0.0016129, -0.0035398, 0.0006121],
+    ],
+    [
+        [0.2550242, 0.3805403, -0.4249709, 0.1429446, -0.0157408],
+        [-0.6065428, 0.3494024, 0.1853509, -0.1013694, 0.0130244],
+        [0.8123855, -1.102009, 0.4046178, -0.0811822, 0.0062981],
+        [-0.453229, 0.6784475, -0.3432603, 0.0883088, -0.0084152],
+        [0.0869309, -0.1306996, 0.0741446, -0.0202929, 0.002011],
+    ],
+    [
+        [-0.0345199, 0.2656726, -0.1225365, 0.0300151, -0.0028205],
+        [0.4112046, -0.572835, 0.292449, -0.0798076, 0.0079966],
+        [-0.5055995, 0.4579559, -0.2616436, 0.0764841, -0.0079084],
+        [0.2317509, -0.1656759, 0.1052608, -0.0321935, 0.003387],
+        [-0.0375491, 0.022952, -0.0160047, 0.0050463, -0.0005364],
+    ],
+];
+
 /// The published sets by their case-file name (each checked against its
-/// paper before it is listed here; D201).
+/// paper before it is listed here; D201):
+///
+/// - `bordbar2014`: Bordbar, Węcel & Hyppänen, A line by line based weighted
+///   sum of gray gases model for inhomogeneous CO₂–H₂O mixture in oxy-fired
+///   combustion, Combust. Flame 161 (2014) 2435–2445, Table 1 with eqs.
+///   (6)–(11): four grey gases and a window, T_ref = 1200 K, fitted to
+///   HITEMP 2010 line-by-line emissivities for 0.01 ≤ M_r ≤ 4, 300 to 2400 K
+///   (their section 3; the database of section 2 starts at 500 K) and
+///   0.01 to 60 atm m, at 1 atm total pressure.
 pub fn published() -> Vec<Model> {
-    Vec::new()
+    let vec2 = |a: &[[f64; 5]]| a.iter().map(|r| r.to_vec()).collect::<Vec<_>>();
+    vec![Model {
+        name: "bordbar2014".into(),
+        source: "Bordbar, Węcel & Hyppänen, Combust. Flame 161 (2014) 2435–2445, Table 1 \
+                 (doi:10.1016/j.combustflame.2014.03.013)"
+            .into(),
+        temperature: (300.0, 2400.0),
+        ratio: (0.01, 4.0),
+        form: Form::Ratio {
+            t_ref: 1200.0,
+            d: vec2(&BORDBAR_2014_D),
+            c: BORDBAR_2014_C.iter().map(|g| vec2(g)).collect(),
+        },
+    }]
 }
 
 /// A published set by its case-file name.
@@ -422,10 +483,6 @@ pub fn by_name(name: &str) -> Result<Model> {
     let sets = published();
     match sets.iter().find(|s| s.name == name) {
         Some(s) => Ok(s.clone()),
-        None if sets.is_empty() => bail!(
-            "WSGG coefficients `{name}`: no published set is built in yet; give an own table \
-             (`[radiation.gas] k`, `b`, `reference_temperature`, `temperature_range`)"
-        ),
         None => bail!(
             "WSGG coefficients `{name}` unknown; the sets are {}",
             sets.iter()
@@ -480,11 +537,51 @@ mod tests {
         );
     }
 
+    /// Bordbar et al. (2014), Table 1, against an independent evaluation of
+    /// the same table (the signs read from the typeset page): the four
+    /// absorption coefficients and the emissivity of 1 atm m at
+    /// M_r = 1 and 1200 K, and weights that sum to at most one over the
+    /// range of the fit.
+    #[test]
+    fn bordbar_2014_set() {
+        let m = by_name("bordbar2014").unwrap();
+        m.check().unwrap();
+        let x = Mixture {
+            x_h2o: 0.5,
+            x_co2: 0.5,
+            pressure: ATM,
+        };
+        let k = m.pressure_absorption(&x);
+        // at M_r = 1, K_i is the sum of the row d_i of Table 1
+        for (k, e) in k.iter().zip([0.0653283, 0.7109602, 5.6773226, 77.6011669]) {
+            assert!((k / e - 1.0).abs() < 1e-12, "{k} against {e}");
+        }
+        // p_a = 1 atm, so s = 1 m is 1 atm m
+        let eps = m.emissivity(&x, 1200.0, 1.0);
+        assert!((eps - 0.445).abs() < 1e-3, "{eps}");
+        for mr in [0.01, 0.125, 0.5, 1.0, 2.0, 4.0] {
+            let x = Mixture {
+                x_h2o: mr / (1.0 + mr),
+                x_co2: 1.0 / (1.0 + mr),
+                pressure: ATM,
+            };
+            for t in (300..=2400).step_by(100) {
+                let a = m.weights(&x, f64::from(t));
+                assert!(a[0] >= 0.0 && a[1..].iter().sum::<f64>() <= 1.0, "{mr} {t} {a:?}");
+            }
+            // the emissivity of a long path is below one and rises with it
+            let e1 = m.emissivity(&x, 1500.0, 1.0);
+            let e10 = m.emissivity(&x, 1500.0, 10.0);
+            assert!(0.0 < e1 && e1 < e10 && e10 < 1.0, "{mr}: {e1} {e10}");
+        }
+    }
+
     #[test]
     fn bad_tables_are_refused() {
         assert!(Model::table(1000.0, vec![1.0], vec![], (300.0, 2000.0)).is_err());
         assert!(Model::table(1000.0, vec![-1.0], vec![vec![0.1]], (300.0, 2000.0)).is_err());
         assert!(Model::table(1000.0, vec![1.0], vec![vec![0.1]], (300.0, 200.0)).is_err());
         assert!(by_name("nonsense").is_err());
+        assert!(by_name("bordbar2014").is_ok());
     }
 }

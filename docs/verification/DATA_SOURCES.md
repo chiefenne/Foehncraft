@@ -543,8 +543,9 @@ the repository; no tables are copied in full. All citations below are
 
 - Bordbar, M. H., Węcel, G. & Hyppänen, T., *A line by line based weighted
   sum of gray gases model for inhomogeneous CO₂–H₂O mixture in oxy-fired
-  combustion*, Combust. Flame 161, 2435–2445 (2014) (**to verify**).
-  One-dimensional slabs, isothermal and non-isothermal, non-homogeneous,
+  combustion*, Combust. Flame 161, 2435–2445 (2014),
+  doi:10.1016/j.combustflame.2014.03.013 (**verified** against the paper,
+  2026-11-29). One-dimensional slabs, isothermal and non-isothermal, non-homogeneous,
   with line-by-line reference results computed from HITEMP 2010. Class:
   results computed from a spectroscopic database, accepted like the
   line-by-line reference of section 3l (D201). Our own RA3 line-by-line
@@ -572,6 +573,35 @@ the repository; no tables are copied in full. All citations below are
   function F(C) and the k-distributions are computed from our own RA3
   spectra (synthetic lines in the tests, HITEMP 2010 on the user's
   machine); no published ALBDF or FSCK tables are used.
+
+## 3n. Coefficient sets of the weighted sum of grey gases (RA2)
+
+Model constants, like the constants of a published correlation (rule 5):
+the coefficients enter the model, they are not targets. The tests check
+the transcription and the method against exact grey-gas sums.
+
+- `bordbar2014`: Bordbar, M. H., Węcel, G. & Hyppänen, T. (2014), see
+  section 3m, Table 1 (c_ijk, d_ik; four grey gases and a window,
+  T_ref = 1200 K, 0.01 ≤ M_r ≤ 4, 1 atm). **Verified**: read from the
+  paper on 2026-11-29; the minus signs, which a text extraction of the PDF
+  drops, were checked row by row against the typeset table. The fit range
+  is 300 to 2400 K in section 3 of the paper and 500 to 2400 K for the
+  line-by-line database of section 2; the code holds T inside 300 to
+  2400 K.
+- Bordbar, H., Coelho, F. R., Fraga, G. C., França, F. H. R. & Hostikka,
+  S., *Pressure-dependent weighted-sum-of-gray-gases models for
+  heterogeneous CO₂-H₂O mixtures at sub- and super-atmospheric pressure*,
+  Int. J. Heat Mass Transfer 173, 121207 (2021),
+  doi:10.1016/j.ijheatmasstransfer.2021.121207, CC BY (**verified**
+  citation; T̂ = T/1500 K, b_ij = Σ c_ijk M_r^(4−k), ten total pressures
+  from 0.1 to 80 atm). The coefficients are in its supplementary material,
+  not in the article: **not yet read, not built in**.
+- Ehlmé, E., Gunnarsson, A., Normann, F. & Andersson, K., *Updated
+  weighted-sum-of-gray-gases model parameters for a wide range of water
+  and carbon dioxide concentrations and temperatures up to 5000 K*, ACS
+  Omega 10, 2978–2985 (2025), doi:10.1021/acsomega.4c09432, CC BY 4.0
+  (**verified** citation). The coefficients are in its Supporting
+  Information (ao4c09432_si_001.pdf): **not yet read, not built in**.
 
 ## 4. Rules for adding an entry
 

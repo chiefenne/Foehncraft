@@ -181,8 +181,10 @@ pub struct GasSection {
     /// `grey` (the default: the `absorption_coefficient` of the material) or
     /// `wsgg` (weighted sum of grey gases from the composition below).
     pub model: GasModel,
-    /// WSGG: the name of a published set of coefficients, or `table` for the
-    /// own table of `k`, `b`, `reference_temperature`, `temperature_range`.
+    /// WSGG: the name of a published set of coefficients (default
+    /// `bordbar2014`: Bordbar, Węcel & Hyppänen, Combust. Flame 161 (2014),
+    /// 0.01 ≤ x_H₂O/x_CO₂ ≤ 4, 300 to 2400 K, 1 atm), or `table` for the own
+    /// table of `k`, `b`, `reference_temperature`, `temperature_range`.
     pub coefficients: String,
     /// Mole fraction of H₂O in the radiating gas.
     pub x_h2o: f64,
@@ -443,9 +445,10 @@ fn gas_model(g: &GasSection) -> Result<(Model, Mixture, Vec<f64>)> {
             g.b.clone(),
             (g.temperature_range[0], g.temperature_range[1]),
         ),
-        "" => Err(anyhow!(
-            "[radiation.gas] model = \"wsgg\" needs `coefficients`: a published set or `table`"
+        "" if !g.k.is_empty() || !g.b.is_empty() => Err(anyhow!(
+            "[radiation.gas] k and b are an own table: set coefficients = \"table\""
         )),
+        "" => wsgg::by_name("bordbar2014"),
         name => {
             if !g.k.is_empty() || !g.b.is_empty() {
                 return Err(gerr(format!(
