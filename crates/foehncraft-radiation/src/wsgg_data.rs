@@ -1,6 +1,15 @@
 //! Published WSGG coefficient sets that are too long for [`crate::wsgg`]:
 //! transcribed from the papers and their supplementary material and checked
 //! against them (D201; docs/verification/DATA_SOURCES.md section 3n).
+//!
+//! Licences and attribution: Bordbar, Coelho, Fraga, França & Hostikka,
+//! Int. J. Heat Mass Transfer 173 (2021) 121207, open access under CC BY 4.0
+//! (https://creativecommons.org/licenses/by/4.0/), Tables A.1 to A.10 of its
+//! supplementary material; Ehlmé, Gunnarsson, Normann & Andersson, ACS
+//! Omega 10 (2025) 2978–2985, open access under CC BY 4.0, Tables S1 to S3
+//! of its supporting information. Changes: the constants of Bordbar et al.
+//! are stored in ascending powers of M_r (the tables print the highest
+//! power first); no value is changed.
 
 /// Bordbar, Coelho, Fraga, França & Hostikka (2021), Appendix A: the ten
 /// total pressures of the sets (atm).
