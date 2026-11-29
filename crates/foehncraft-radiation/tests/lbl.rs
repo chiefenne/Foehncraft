@@ -6,11 +6,13 @@
 use foehncraft_radiation::exact::{cube_wall_flux_mean, slab_wall_flux};
 use foehncraft_radiation::lbl::boxmc::{self, BoxDomain, BoxWall};
 use foehncraft_radiation::lbl::hitran::{Partition, PartitionSet};
+use foehncraft_radiation::lbl::kdist::{GQuadrature, fsck_slab_points};
 use foehncraft_radiation::lbl::slab::{self, McSettings, Slab, SlabWall};
 use foehncraft_radiation::lbl::spectrum::{
     self, ATM, Grid, K_B, LineShape, Profile, SIGMA, State, absorption, integrate, planck,
 };
 use foehncraft_radiation::lbl::synthetic;
+use foehncraft_radiation::lbl::wsgg_fit::{FitSettings, fit, table_from_spectra};
 
 fn partitions() -> PartitionSet {
     let mut q = PartitionSet::default();
@@ -433,4 +435,97 @@ fn broken_line_lists_and_partition_tables_end_in_errors() {
     assert!((q.ratio(1000.0).unwrap() - 100.0 / 30.0).abs() < 1e-12);
     assert!(q.ratio(2000.0).is_err());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fsck_of_an_isothermal_slab_converges_to_the_line_by_line_slab() {
+    let g = Grid::new(1100.0, 4300.0, 0.02).unwrap();
+    let cold = SlabWall {
+        temperature: 300.0,
+        emissivity: 1.0,
+    };
+    let sp = synthetic_spectra(&[1500.0], &g);
+    for l in [0.05, 0.5, 5.0] {
+        let s = Slab {
+            thickness: vec![l / 10.0; 10],
+            temperature: vec![1500.0; 10],
+            spectrum: vec![0; 10],
+            walls: [cold; 2],
+        };
+        let ex = slab::exact(&s, &sp, &g).unwrap();
+        for (n, tol) in [(8, 3e-2), (16, 4e-3), (32, 2e-3)] {
+            let q = GQuadrature::two_panel(n, 0.9);
+            let pts = fsck_slab_points(&s, &sp, &g, &sp[0], 1500.0, &q);
+            let r = slab::exact_points(&s.thickness, &pts).unwrap();
+            for side in 0..2 {
+                let e = r.wall_net[side] / ex.wall_net[side] - 1.0;
+                assert!(e.abs() < tol, "L {l}, {n} points: wall error {e:.2e}");
+            }
+            let peak = ex.source.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+            for (a, b) in r.source.iter().zip(&ex.source) {
+                assert!((a - b).abs() < 10.0 * tol * peak, "L {l}, {n}: {a} vs {b}");
+            }
+        }
+    }
+}
+
+#[test]
+fn fsck_of_a_hot_core_slab_shows_the_correlation_error() {
+    // The FSCK assumption (a spectrum correlated over the temperatures)
+    // breaks between 600 K and 1800 K layers: the wall fluxes come out some
+    // 7–11 % low whatever the reference state. This is the error the
+    // multi-scale method of RA4 removes; the test keeps its size known.
+    let g = Grid::new(1100.0, 4300.0, 0.02).unwrap();
+    let cold = SlabWall {
+        temperature: 300.0,
+        emissivity: 1.0,
+    };
+    let temps = [800.0, 1400.0, 1800.0, 1200.0, 600.0];
+    let spectra = synthetic_spectra(&temps, &g);
+    let s = Slab {
+        thickness: vec![0.1; 5],
+        temperature: temps.to_vec(),
+        spectrum: vec![0, 1, 2, 3, 4],
+        walls: [cold; 2],
+    };
+    let ex = slab::exact(&s, &spectra, &g).unwrap();
+    let q = GQuadrature::two_panel(32, 0.9);
+    for (t0, r0) in [(1200.0, 3), (1400.0, 1), (1800.0, 2)] {
+        let pts = fsck_slab_points(&s, &spectra, &g, &spectra[r0], t0, &q);
+        let r = slab::exact_points(&s.thickness, &pts).unwrap();
+        for side in 0..2 {
+            let e = r.wall_net[side] / ex.wall_net[side] - 1.0;
+            assert!((-0.15..-0.02).contains(&e), "T₀ {t0}, wall {side}: {e:.3}");
+        }
+        // the hot core, where most of the emission is, within 5 %
+        assert!((r.source[2] / ex.source[2] - 1.0).abs() < 0.05);
+    }
+}
+
+#[test]
+fn wsgg_fit_to_the_line_by_line_emissivities() {
+    let g = Grid::new(1100.0, 4300.0, 0.05).unwrap();
+    let temps: Vec<f64> = (0..9).map(|i| 500.0 + 250.0 * f64::from(i)).collect();
+    let paths: Vec<f64> = (0..21)
+        .map(|i| 1e-3 * 10f64.powf(f64::from(i) * 0.2))
+        .collect();
+    let spectra = synthetic_spectra(&temps, &g);
+    let table = table_from_spectra(&spectra, &g, &temps, 0.2 * ATM, &paths);
+    let mut last = f64::INFINITY;
+    for (n, rms) in [(3, 0.05), (4, 0.025), (5, 0.02)] {
+        let f = fit(
+            &table,
+            &FitSettings {
+                gases: n,
+                order: 4,
+                ..FitSettings::default()
+            },
+        )
+        .unwrap();
+        assert!(f.rms_error < rms, "{n} gases: {f:?}");
+        assert!(f.rms_error < last, "more grey gases fit better");
+        assert!(f.a_min > -0.01 && f.a_sum_max < 1.0, "{f:?}");
+        assert!(f.k.windows(2).all(|p| p[0] < p[1]));
+        last = f.rms_error;
+    }
 }

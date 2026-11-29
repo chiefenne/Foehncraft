@@ -27,8 +27,10 @@ one card each); the numbers are checked against `main` again before merge.
 radiation across the gas gaps of conjugate cases (R1b part 1) in #380.
 RA3 part 1 in #383: the offline tool `radiation.lbl` (HITRAN/HITEMP
 reader, Voigt spectra on a fine grid, exact layered slab, spectral Monte
-Carlo in slabs and boxes), checked on synthetic line lists; part 2 runs
-HITEMP 2010 and writes our own k-distribution and WSGG tables.
+Carlo in slabs and boxes), checked on synthetic line lists. RA3 part 2 in
+#385: k-distribution tables, the FSCK slab against the exact slab, and
+our own WSGG coefficients fitted to line-by-line emissivities, still on
+synthetic lines; HITEMP 2010 runs follow with the data.
 
 ## 1. Answer in short
 

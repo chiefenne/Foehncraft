@@ -9,14 +9,21 @@ exact line-by-line against spectral Monte Carlo.
 lbl_box.png: the radiative source on a cut through the hot zone of the box
 and the net flux into the floor and the grey end wall, spectral Monte Carlo.
 
+lbl_fsck_wsgg.png (RA3 part 2): left, the k-distributions k(g) of the hottest
+and a cold layer at several Planck temperatures; middle, the total
+emissivities line by line and our own fitted WSGG model; right, the radiative
+source along the slab, exact line by line, FSCK and the fitted WSGG model.
+
     pip install matplotlib numpy
     python3 -m tools.plot.lbl_reference slab output/lbl_synthetic_slab docs/figures/gallery/lbl_slab.png
     python3 -m tools.plot.lbl_reference box output/lbl_synthetic_box docs/figures/gallery/lbl_box.png
+    python3 -m tools.plot.lbl_reference fsck output/lbl_synthetic_fsck_wsgg docs/figures/gallery/lbl_fsck_wsgg.png
 
 after
 
     target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_slab.json
     target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_box.json
+    target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_fsck_wsgg.json
 """
 import csv
 import json
@@ -162,10 +169,85 @@ def box(out, png):
     print(png, res["box"]["wall_power"], res["box"]["balance"])
 
 
+def fsck(out, png):
+    out = Path(out)
+    kd = read_csv(out / "kdist.csv")
+    g = need(kd, "g", out / "kdist.csv")
+    kk = need(kd, "k_1_m", out / "kdist.csv")
+    tp = need(kd, "planck_temperature_K", out / "kdist.csv")
+    tg = need(kd, "temperature_K", out / "kdist.csv")
+    state = np.array(kd["state"])
+    wt = read_csv(out / "wsgg_table.csv")
+    wtt = need(wt, "temperature_K", out / "wsgg_table.csv")
+    pl = need(wt, "path_m_atm", out / "wsgg_table.csv")
+    el = need(wt, "emissivity_lbl", out / "wsgg_table.csv")
+    ew = need(wt, "emissivity_wsgg", out / "wsgg_table.csv")
+    sl = read_csv(out / "slab.csv")
+    x = need(sl, "x_m", out / "slab.csv")
+    t = need(sl, "temperature_K", out / "slab.csv")
+    ex = need(sl, "source_exact_W_m3", out / "slab.csv")
+    fs = need(sl, "source_fsck_W_m3", out / "slab.csv")
+    ws = need(sl, "source_wsgg_W_m3", out / "slab.csv")
+    res = json.loads((out / "lbl.json").read_text())
+    s = res["slab"]
+    w = res["wsgg"]
+    cmap = matplotlib.colormaps[RAINBOW]
+
+    fig, axs = plt.subplots(1, 3, figsize=(15.0, 4.7))
+    ax = axs[0]
+    hot = sl["state"][int(np.argmax(t))]
+    cold = sl["state"][int(np.argmin(t))]
+    tps = sorted(set(tp))
+    for name, style in [(hot, "-"), (cold, "--")]:
+        for i, tv in enumerate(tps):
+            sel = (state == name) & (tp == tv)
+            lab = f"{name} ({tg[sel][0]:.0f} K), T_p {tv:.0f} K"
+            ax.semilogy(g[sel], np.maximum(kk[sel], 1e-6), style, color=cmap(0.1 + 0.8 * i / max(len(tps) - 1, 1)), lw=1.5, label=lab)
+    ax.set_xlabel("g (Planck-weighted fraction of the spectrum)")
+    ax.set_ylabel("k(g) (1/m)")
+    ax.set_xlim(0.0, 1.0)
+    ax.set_title("k-distributions (k < 10⁻⁶ 1/m: the windows)", fontsize=9.5)
+    ax.legend(loc="upper left", fontsize=6.5, frameon=False)
+
+    ax = axs[1]
+    temps = sorted(set(wtt))
+    show = temps[::2]
+    for i, tv in enumerate(show):
+        sel = wtt == tv
+        c = cmap(0.05 + 0.9 * i / max(len(show) - 1, 1))
+        ax.loglog(pl[sel], el[sel], "o", ms=3.5, color=c, label=f"{tv:.0f} K line by line")
+        ax.loglog(pl[sel], ew[sel], "-", lw=1.4, color=c)
+    ax.set_xlabel("pressure path p_a L (m atm)")
+    ax.set_ylabel("total emissivity ε")
+    ax.set_title(f"Own WSGG fit, {len(w['k'])} grey gases: rms {100 * w['rms_error']:.1f} %, largest {100 * w['max_error']:.1f} %", fontsize=9.5)
+    ax.legend(loc="lower right", fontsize=7, frameon=False, title="points: line by line, lines: WSGG", title_fontsize=7)
+
+    ax = axs[2]
+    ax2 = ax.twinx()
+    ax2.plot(x, t, color="#bbbbbb", lw=1.2, label="temperature")
+    ax2.set_ylabel("temperature (K)", color="#888888")
+    ex0 = s["exact_wall_net"][0]
+    fe = s["fsck_wall_error"][0]
+    we = s["wsgg_wall_net"][0] / ex0 - 1.0
+    ax.plot(x, ex / 1e3, color=cmap(0.02), lw=2.2, label="exact line by line")
+    ax.plot(x, fs / 1e3, "o-", ms=3.5, lw=1.0, color=cmap(0.45), label=f"FSCK, 32 g points (wall {100 * fe:+.1f} %)")
+    ax.plot(x, ws / 1e3, "s-", ms=3.5, lw=1.0, color=cmap(0.92), label=f"own WSGG fit (wall {100 * we:+.1f} %)")
+    ax.axhline(0.0, color="#999999", lw=0.6)
+    ax.set_xlabel("x (m)")
+    ax.set_ylabel("radiative source (kW/m³)")
+    ax.set_title(f"Slab of 1 m, peak 1800 K: wall flux {ex0:.0f} W/m² exact", fontsize=9.5)
+    h1, l1 = ax.get_legend_handles_labels()
+    h2, l2 = ax2.get_legend_handles_labels()
+    ax.legend(h1 + h2, l1 + l2, loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=2, fontsize=7.5, frameon=False)
+    fig.tight_layout()
+    fig.savefig(png, dpi=110)
+    print(png, s["exact_wall_net"], s["fsck_wall_net"], s["wsgg_wall_net"], w["rms_error"], w["max_error"])
+
+
 def main():
-    if len(sys.argv) != 4 or sys.argv[1] not in ("slab", "box"):
-        sys.exit("usage: python3 -m tools.plot.lbl_reference slab|box OUT_DIR PNG")
-    {"slab": slab, "box": box}[sys.argv[1]](sys.argv[2], sys.argv[3])
+    if len(sys.argv) != 4 or sys.argv[1] not in ("slab", "box", "fsck"):
+        sys.exit("usage: python3 -m tools.plot.lbl_reference slab|box|fsck OUT_DIR PNG")
+    {"slab": slab, "box": box, "fsck": fsck}[sys.argv[1]](sys.argv[2], sys.argv[3])
 
 
 if __name__ == "__main__":

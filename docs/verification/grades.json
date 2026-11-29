@@ -950,10 +950,25 @@
     "gaps written"
    ],
    "gaps": [
-    "no real line list in the tests or the gallery: HITEMP and HITRAN stay out of the repository, the checks use synthetic lines (RA3 part 2 runs HITEMP 2010)",
-    "no comparison yet with published line-by-line slab results (Bordbar et al. 2014; D201 entries come with RA3 part 2 and RA4)",
-    "no k-distributions, WSGG or FSCK tables yet (RA3 part 2)",
+    "no real line list in the tests or the gallery: HITEMP and HITRAN stay out of the repository, the checks use synthetic lines (HITEMP 2010 runs wait on the data)",
+    "no comparison yet with published line-by-line slab results (Bordbar et al. 2014; D201 entries come with RA4)",
     "uniform boxes of cells only; no scattering, no soot or particles"
+   ],
+   "range": {}
+  },
+  {
+   "id": "radiation.kdist",
+   "title": "k-distribution tables, the FSCK slab and our own WSGG fit from line-by-line spectra (RA3, part 2)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "synthetic lines only; no HITEMP 2010 tables yet (wait on the data)",
+    "the FSCK correlation error in strongly non-isothermal slabs (6 to 10 %) is not removed: multi-scale FSCK and SLW are RA4",
+    "no comparison with published FSCK or WSGG results (Bordbar et al. 2014, Modest 2003)",
+    "the WSGG fit is for one mole-fraction ratio; no fits over the ratio or with soot yet",
+    "the k-distribution tables are written per state, no interpolating look-up yet (RA4)"
    ],
    "range": {}
   },

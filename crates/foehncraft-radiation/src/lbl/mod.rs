@@ -21,10 +21,12 @@
 
 pub mod boxmc;
 pub mod hitran;
+pub mod kdist;
 pub mod slab;
 pub mod spectrum;
 pub mod synthetic;
 pub mod voigt;
+pub mod wsgg_fit;
 
 /// `1 − e^{−τ}`, accurate for small τ.
 #[inline]

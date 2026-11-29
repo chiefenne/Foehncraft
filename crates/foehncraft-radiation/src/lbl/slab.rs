@@ -100,6 +100,121 @@ pub struct SlabResult {
     pub spectral_wall_net: [Vec<f64>; 2],
 }
 
+/// One quadrature point of the exact slab: a wavenumber of the
+/// line-by-line grid, or a g node of a k-distribution method. The point
+/// carries per layer its absorption coefficient and its blackbody emission
+/// (per unit of the quadrature variable), the emission of the two black
+/// walls, and its quadrature weight.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SlabPoint {
+    /// Absorption coefficient of every layer (1/m).
+    pub kappa: Vec<f64>,
+    /// Blackbody emission of every layer (W/m² per unit of the variable).
+    pub emission: Vec<f64>,
+    /// Blackbody emission of the walls at x = 0 and x = L.
+    pub walls: [f64; 2],
+    /// Quadrature weight.
+    pub weight: f64,
+}
+
+/// Scratch arrays of [`solve_point`].
+struct Scratch {
+    tau: Vec<f64>,
+    e3: Vec<f64>,
+    q: Vec<f64>,
+}
+
+impl Scratch {
+    fn new(n: usize) -> Self {
+        Self {
+            tau: vec![0.0; n + 1],
+            e3: vec![0.0; (n + 1) * (n + 1)],
+            q: vec![0.0; n + 1],
+        }
+    }
+}
+
+/// The exact grey transfer of one point between black walls: the net
+/// fluxes into the walls, and the net flux at the layer faces in `s.q`.
+fn solve_point(thickness: &[f64], p: &SlabPoint, s: &mut Scratch) -> [f64; 2] {
+    let n = thickness.len();
+    for (k, (kap, d)) in p.kappa.iter().zip(thickness).enumerate() {
+        s.tau[k + 1] = s.tau[k] + kap.max(0.0) * d;
+    }
+    for a in 0..=n {
+        for b in a..=n {
+            let v = expint(3, s.tau[b] - s.tau[a]);
+            s.e3[a * (n + 1) + b] = v;
+            s.e3[b * (n + 1) + a] = v;
+        }
+    }
+    let e3 = &s.e3;
+    let m = |a: usize, b: usize| e3[a * (n + 1) + b];
+    let eb = &p.emission;
+    let [e0, e1] = p.walls;
+    let mut q_in = [0.0; 2];
+    for (b, qb) in s.q.iter_mut().enumerate() {
+        let mut up = 2.0 * e0 * m(0, b);
+        for k in 1..=b {
+            up += 2.0 * eb[k - 1] * (m(b, k) - m(b, k - 1));
+        }
+        let mut down = 2.0 * e1 * m(b, n);
+        for k in b + 1..=n {
+            down += 2.0 * eb[k - 1] * (m(k - 1, b) - m(k, b));
+        }
+        *qb = up - down;
+        if b == 0 {
+            q_in[0] = down;
+        }
+        if b == n {
+            q_in[1] = up;
+        }
+    }
+    [q_in[0] - e0, q_in[1] - e1]
+}
+
+/// The exact slab between black walls over a set of quadrature points,
+/// e.g. the g nodes of a k-distribution method: the net wall fluxes and
+/// layer sources are the weighted sums over the points. The points are
+/// summed in their order, so the result does not depend on the threads.
+pub fn exact_points(thickness: &[f64], points: &[SlabPoint]) -> Result<SlabResult> {
+    let n = thickness.len();
+    if n == 0 || thickness.iter().any(|&d| d.is_nan() || d <= 0.0) {
+        bail!("slab: every layer thickness must be positive");
+    }
+    if points
+        .iter()
+        .any(|p| p.kappa.len() != n || p.emission.len() != n)
+    {
+        bail!("slab: every quadrature point needs one κ and one emission per layer");
+    }
+    let mut s = Scratch::new(n);
+    let mut tot = vec![0.0; n + 2];
+    let mut spectral = [
+        Vec::with_capacity(points.len()),
+        Vec::with_capacity(points.len()),
+    ];
+    for p in points {
+        let net = solve_point(thickness, p, &mut s);
+        tot[0] += p.weight * net[0];
+        tot[1] += p.weight * net[1];
+        for j in 0..n {
+            tot[2 + j] += p.weight * (s.q[j] - s.q[j + 1]) / thickness[j];
+        }
+        spectral[0].push(net[0]);
+        spectral[1].push(net[1]);
+    }
+    let emitted = |k: usize| points.iter().map(|p| p.weight * p.walls[k]).sum::<f64>();
+    Ok(SlabResult {
+        wall_absorbed: [tot[0] + emitted(0), tot[1] + emitted(1)],
+        wall_net: [tot[0], tot[1]],
+        source: tot[2..].to_vec(),
+        wall_net_error: [0.0; 2],
+        source_error: vec![0.0; n],
+        spectral_wall_net: spectral,
+    })
+}
+
 /// The exact line-by-line solution between black walls.
 pub fn exact(slab: &Slab, spectra: &[Vec<f64>], grid: &Grid) -> Result<SlabResult> {
     slab.check(spectra, grid)?;
@@ -118,49 +233,26 @@ pub fn exact(slab: &Slab, spectra: &[Vec<f64>], grid: &Grid) -> Result<SlabResul
         .map(|idx| {
             let mut acc = vec![0.0; n + 2];
             let mut spec = Vec::with_capacity(idx.len());
-            let mut tau = vec![0.0; n + 1];
-            let mut eb = vec![0.0; n];
-            let mut e3 = vec![0.0; (n + 1) * (n + 1)];
-            let mut q = vec![0.0; n + 1];
+            let mut s = Scratch::new(n);
+            let mut p = SlabPoint {
+                kappa: vec![0.0; n],
+                emission: vec![0.0; n],
+                walls: [0.0; 2],
+                weight: 0.0,
+            };
             for &i in idx {
                 let eta = grid.eta(i);
                 for k in 0..n {
-                    tau[k + 1] = tau[k] + spectra[slab.spectrum[k]][i] * slab.thickness[k];
-                    eb[k] = planck(eta, slab.temperature[k]);
+                    p.kappa[k] = spectra[slab.spectrum[k]][i];
+                    p.emission[k] = planck(eta, slab.temperature[k]);
                 }
-                for a in 0..=n {
-                    for b in a..=n {
-                        let v = expint(3, tau[b] - tau[a]);
-                        e3[a * (n + 1) + b] = v;
-                        e3[b * (n + 1) + a] = v;
-                    }
-                }
-                let m = |a: usize, b: usize| e3[a * (n + 1) + b];
-                let (e0, e1) = (planck(eta, ew[0]), planck(eta, ew[1]));
-                let mut q_in = [0.0; 2];
-                for (b, qb) in q.iter_mut().enumerate() {
-                    let mut up = 2.0 * e0 * m(0, b);
-                    for k in 1..=b {
-                        up += 2.0 * eb[k - 1] * (m(b, k) - m(b, k - 1));
-                    }
-                    let mut down = 2.0 * e1 * m(b, n);
-                    for k in b + 1..=n {
-                        down += 2.0 * eb[k - 1] * (m(k - 1, b) - m(k, b));
-                    }
-                    *qb = up - down;
-                    if b == 0 {
-                        q_in[0] = down;
-                    }
-                    if b == n {
-                        q_in[1] = up;
-                    }
-                }
+                p.walls = [planck(eta, ew[0]), planck(eta, ew[1])];
+                let net = solve_point(&slab.thickness, &p, &mut s);
                 let w = if i == 0 || i == grid.n - 1 { 0.5 } else { 1.0 };
-                let net = [q_in[0] - e0, q_in[1] - e1];
                 acc[0] += w * net[0];
                 acc[1] += w * net[1];
                 for j in 0..n {
-                    acc[2 + j] += w * (q[j] - q[j + 1]) / slab.thickness[j];
+                    acc[2 + j] += w * (s.q[j] - s.q[j + 1]) / slab.thickness[j];
                 }
                 spec.push(net);
             }
