@@ -31,10 +31,12 @@
 //! [`exact`] has the exact solutions of the verification cases (section 3
 //! of `docs/requirements/step29-radiation.md`); [`output`] writes the fields
 //! of a call as VTKHDF and CSV; [`Domain::trace`] records the paths of
-//! chosen bundles of a call.
+//! chosen bundles of a call. [`lbl`] is the offline line-by-line reference
+//! of the spectral gas radiation (RA3).
 
 pub mod device;
 pub mod exact;
+pub mod lbl;
 pub mod output;
 mod solve;
 pub mod trace;

@@ -36,6 +36,7 @@ pub mod materials;
 pub mod mesh;
 pub mod mpi;
 pub mod post;
+pub mod radiation;
 pub mod spray;
 pub mod structure;
 pub mod study;
@@ -84,6 +85,8 @@ pub enum Category {
     Journal,
     /// Sprays: injectors and their devices (D346).
     Spray,
+    /// Thermal radiation: the line-by-line reference of gas spectra (RA3).
+    Radiation,
 }
 
 impl Category {
@@ -106,6 +109,7 @@ impl Category {
             Self::Chemistry => "chemistry",
             Self::Journal => "journal",
             Self::Spray => "spray",
+            Self::Radiation => "radiation",
         }
     }
 }
@@ -426,6 +430,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<journal::Replay>(),
         entry::<chemistry::Reactor>(),
         entry::<chemistry::Equilibrium>(),
+        entry::<radiation::Lbl>(),
     ]
 }
 
