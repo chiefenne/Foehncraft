@@ -527,6 +527,8 @@ dependencies = [
  "foehncraft-mesh",
  "foehncraft-parallel",
  "rayon",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

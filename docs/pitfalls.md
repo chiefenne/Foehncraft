@@ -1066,3 +1066,10 @@ Found with the circuits behind the walls (SF7c, #356):
   settles within 1 % of FSCK. Choose the number of gases from a
   `convergence` sweep, not from a published default, and narrow the
   cross-section range to the gas before cutting gases (#386).
+- **k-distribution tables: do not interpolate the logarithm in the mole
+  fraction.** Between two mole fractions k(g) grows nearly in proportion to
+  x, and log-linear interpolation in x put the slab wall flux 3.5 % low;
+  linear in x and log-linear only in T keeps it within about 1 %. And the
+  walls are look-ups too: a table that starts above the coldest wall
+  temperature clamps every wall emission, so start the temperature axis at
+  or below the coldest wall (#387).

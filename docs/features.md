@@ -269,6 +269,15 @@ validated range, one mesh only, …) in its report and its JSON result.
   sweep over the number of grey gases: it converges to line by line in
   isothermal slabs and to the FSCK answer in non-isothermal ones
   ([gallery 386](gallery/radiation.md#slw-albdf)).
+- **FSCK and SLW look-up tables (RA4, part 1).** `radiation.lbl` builds
+  FSCK and SLW tables from the line-by-line spectra over a grid of gas
+  temperatures and mole fractions: the k-distribution at the reference
+  temperature, the stretching factors of the reference spectrum and the
+  band fraction, as JSON (`foehncraft-kdist-table-1`). The look-up
+  interpolates linearly in the mole fractions and log-linearly in the
+  temperature, and counts clamped states; in the slab the tables add
+  0.2 % to the error of the direct models
+  ([gallery 387](gallery/radiation.md#kdist-tables)).
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element
   solver for reed valves and other parts the flow moves (L53):
   Euler–Bernoulli and Timoshenko beams, MITC4 and MITC3+ shells (plates

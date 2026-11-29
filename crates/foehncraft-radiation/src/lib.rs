@@ -32,10 +32,12 @@
 //! of `docs/requirements/step29-radiation.md`); [`output`] writes the fields
 //! of a call as VTKHDF and CSV; [`Domain::trace`] records the paths of
 //! chosen bundles of a call. [`lbl`] is the offline line-by-line reference
-//! of the spectral gas radiation (RA3).
+//! of the spectral gas radiation (RA3); [`kdist_table`] reads and
+//! interpolates the FSCK and SLW tables made from it (RA4).
 
 pub mod device;
 pub mod exact;
+pub mod kdist_table;
 pub mod lbl;
 pub mod output;
 mod solve;
