@@ -1,0 +1,33 @@
+# Radiation reference cases (`examples/cases/radiation/`)
+
+Part of the [Case catalogue](../cases.md): line-by-line reference cases of gas radiation (RA3), run by the tool `radiation.lbl` (`foehn call radiation.lbl --input <file>.json`, inputs in [`examples/cases/tools/`](tools.md)). A case is a TOML file with an `[lbl]` table. It writes `lbl.json` and CSV files into its output folder ([recipe 383](../recipes/radiation.md#line-by-line)). Radiation inside flow runs is set in the flow case (`[radiation]`, [flow keys](flow-keys.md)).
+
+| Case | What it is | Discussed in |
+|---|---|---|
+| `lbl_synthetic_slab.toml` | a non-isothermal, non-homogeneous slab of 1 m (20 layers, 400 to 1782 K) between cold black walls, open synthetic gas: the exact line-by-line slab and spectral Monte Carlo | [gallery 383](../gallery/radiation.md#line-by-line) |
+| `lbl_synthetic_box.toml` | a box of 2 m × 1.2 m × 1 m with a hot zone and core off the centre, one grey wall: spectral Monte Carlo on 19 200 cells | [gallery 383](../gallery/radiation.md#line-by-line), [recipe 383](../recipes/radiation.md#line-by-line) |
+
+<a id="lbl-keys"></a>
+## Line-by-line case-file keys
+
+Wavenumbers in cm⁻¹, everything else in SI units.
+
+| Key | Meaning |
+|---|---|
+| `[lbl] lines` | line lists in the 160-character HITRAN/HITEMP format (plain `.par`), relative to the case file |
+| `[[lbl.synthetic]] molecule`, `centres`, `seed` | an open synthetic list of two statistical bands filed as `H2O` or `CO2` (not that molecule's spectrum) |
+| `[lbl] partition` | partition sums by molecule (`H2O`, or `H2O/2` for an isotopologue): a TIPS file of two columns T Q, or `rigid-rotor` (synthetic lists only); an isotopologue without its own entry takes the ratio Q(T)/Q(296) of the first one of its molecule |
+| `[lbl] grid` | `start`, `end`, `step` of the wavenumber grid |
+| `[lbl] wing` | line cut from the centre (default 25) |
+| `[lbl] coarse` | the wings on a grid this many fine steps wide, interpolated (default 10; 1: every point exact) |
+| `[lbl] profile` | `voigt` (default) or `lorentz` |
+| `[lbl] min_intensity`, `min_intensity_296` | lines weaker than this at the state temperature, or at 296 K while reading, are left out (default 0: all) |
+| `[lbl] spectrum_every` | every n-th grid point into `spectra.csv` and `slab_spectral_flux.csv` (default 10; 0: none) |
+| `[[lbl.state]] name`, `temperature`, `pressure`, `mole_fractions` | a gas state; pressure default 101 325 Pa; the rest of the mixture is a transparent gas that broadens like air |
+| `[lbl.slab] layers` | `{ thickness, state, parts }` from x = 0; `parts` cuts a layer into equal layers |
+| `[lbl.slab] walls` | two walls `{ temperature, emissivity }` (default 0 K, 1) |
+| `[lbl.slab] solver` | `exact` (black walls only), `monte-carlo` or `both` (default) |
+| `[lbl.slab] monte_carlo`, `[lbl.box] monte_carlo` | `bundles` (default 10⁶), `batches` for the standard errors (default 32), `seed` |
+| `[lbl.box] size`, `cells` | side lengths and cells per direction |
+| `[lbl.box] state`, `zones` | the state of every cell, and boxes `{ min, max, state }` of other states (later zones over earlier ones; a cell belongs to a zone by its centre) |
+| `[lbl.box] walls` | six walls x−, x+, y−, y+, z−, z+: `{ temperature, emissivity }` or `{ mirror = true }` |

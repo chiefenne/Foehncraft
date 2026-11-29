@@ -1,6 +1,7 @@
 # Thermal radiation
 
 Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA1 (gallery 384) adds cost control: the bundles of each call from a target error, the calls from the change of the temperature field, and black openings at the temperature of what they look into.
+Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models.
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
@@ -8,6 +9,7 @@ Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo t
 | 281 | [Paths of energy bundles in the box furnace, and the net flux into every wall](#furnace-paths) | R1a | `foehncraft_radiation::Domain::trace` |
 | 380 | [Radiation across the air gap of two concentric pipes, transparent and participating](#radiation-gaps) | R1b | `[radiation]` `regions`, `bundles`, `interval`, `average`, `emissivity.<boundary>`; `[materials.<name>]` `emissivity`, `absorption_coefficient`; periodic wrap; `result.json` `radiation` |
 | 384 | [A honeycomb store channel charged with hot air, radiation between its walls at a controlled cost](#radiation-honeycomb) | R1b, RA1 | `[radiation]` `error`, `min_bundles`, `max_bundles`, `max_interval`, `change`, `surroundings.<boundary>`; `result.json` `radiation` `mean_error`, `seconds`, `share`; ledger rows by boundary |
+| 383 | [Line by line: the spectrum of a hot gas, a non-isothermal slab and a box with a hot zone](#line-by-line) | RA3 | tool `radiation.lbl`; `[lbl]` `lines`, `synthetic`, `partition`, `grid`, `[[lbl.state]]`, `[lbl.slab]`, `[lbl.box]` |
 
 ---
 
@@ -369,4 +371,91 @@ target/release/foehn flow hc_norad.toml --out output/hc_norad
 target/release/foehn flow hc_fixed.toml --out output/hc_fixed
 pip install matplotlib numpy h5py
 python3 -m tools.plot.honeycomb_channel_radiation output/hc_rad output/hc_norad output/hc_fixed docs/figures/gallery
+---
+
+<a id="line-by-line"></a>
+## 383. Line by line: the spectrum of a hot gas, a non-isothermal slab and a box with a hot zone
+
+<img src="../figures/gallery/lbl_slab.png" alt="Left: the spectral absorption coefficient from 500 to 4500 per centimetre of the open synthetic gas, line by line on a logarithmic scale from 1e-6 to 1000 per metre: four bands of thousands of lines, the hottest layer at 1782 K in dark red with its bands wider and its line wings filled in, a cold layer at 402 K in blue below it. Middle: the spectral net flux into the wall at x = 0, only inside the bands, 11529 watts per square metre in all. Right: along the 1 m slab the temperature peaks at 1782 K near x = 0.4 m; the radiative source is −130 kW per cubic metre in the hot layers and slightly positive near the cold walls; the Monte Carlo points with three-sigma bars sit on the exact line-by-line curve" width="1540" height="506">
+
+<img src="../figures/gallery/lbl_box.png" alt="Spectral Monte Carlo in a box of 2 by 1.2 by 1 m: left, the radiative source on a horizontal cut through the hot zone, deeply negative (down to −220 kW per cubic metre) at the edges of the 1800 K zone and its 2000 K core off the centre, near zero in the warm gas; middle, the net flux into the floor, up to 12 kW per square metre below the hot zone and falling off towards the far end, 11.83 kW in all; right, the grey end wall at x = 2 m with emissivity 0.7, about 2 kW per square metre, 2.12 kW in all" width="1650" height="484">
+
+**The tool.** `radiation.lbl` is the line-by-line reference of RA3 (the
+[advanced radiation path](../assessments/radiation-advanced-models-path.md),
+D368): an offline tool, not part of a flow run. It sums the absorption
+coefficient κ_η of every line at a gas state on a fine wavenumber grid,
+
+κ_η = Σ N_m S_l(T) f_V(η − η_l; γ_D, γ_L),
+
+with the line intensity S_l scaled from 296 K by the Boltzmann factor of
+its lower state, the stimulated emission and the partition sum, the
+Doppler and Lorentz half widths of the state (air and self broadening,
+temperature exponent, pressure shift) and the Voigt profile f_V. The Voigt
+function is Weideman's 32-term rational approximation near the line
+centre and the Laplace continued fraction of erfc away from it (relative
+error below 10⁻⁷). The far wings go on a coarse grid ten times wider and
+are interpolated; near the centre and the cut the fine points take the
+exact profile minus that interpolant, so the line centres are exact. Every
+grid point sums its lines in order of wavenumber, so a spectrum is
+bitwise the same on any number of threads.
+
+On top of the spectra: the **exact line-by-line slab** of homogeneous
+layers between black walls (in every wavenumber the exact solution with
+exponential integrals, then the sum over the grid), and **spectral Monte
+Carlo** in slabs and boxes: each bundle carries one wavenumber, sampled
+from the spectral emission of its emitter (Wang & Modest 2007), and walks
+the cells of the box with the voxel traversal of Amanatides & Woo (1987,
+the graphics method for uniform grids). Walls are grey and diffuse or
+mirrors. Batches of bundles give the standard errors.
+
+**The data.** Real spectra need HITEMP 2010 (water vapour, carbon
+dioxide; Rothman et al. 2010) or HITRAN, free at hitran.org, with the TIPS
+partition sums. They are not in the repository (D201,
+[data sources](../verification/DATA_SOURCES.md)). The cases here use an
+**open synthetic line list** in the same file format: two statistical
+bands of random lines (Poisson centres, Malkmus intensities, lower-state
+energies that widen the bands as the gas heats) filed as water vapour and
+two filed as carbon dioxide. Its Planck-mean absorption coefficient is
+about 0.3 1/m at furnace states, a realistic order, but it is **not the
+spectrum of either molecule**.
+
+**The slab** (`lbl_synthetic_slab.toml`): 1 m between cold black walls,
+20 layers, the temperature peaking at 1782 K near x = 0.4 m and the water
+fraction following it; 7906 lines on 200 001 grid points (0.02 cm⁻¹). The
+exact line-by-line net flux into the walls is 11 529 and 10 698 W/m²;
+10 million Monte Carlo bundles give 11 532 ± 9 and 10 697 ± 8 W/m², and
+every layer source agrees within 2.5 standard errors. 3 s on 4 threads.
+
+**The box** (`lbl_synthetic_box.toml`): 2 m × 1.2 m × 1 m, 40 × 24 × 20
+cells, a hot zone at 1800 K with a 2000 K core off the centre inside warm
+gas at 900 K, black walls at 400 K and one grey end wall (ε 0.7); 40
+million bundles in 12 s on 4 threads. The floor takes 11.83 ± 0.01 kW,
+the grey end wall 2.12 kW; the energy account (emitted = absorbed by the
+gas and the walls + roulette) closes to 3·10⁻¹³.
+
+**Checks** (`crates/foehncraft-radiation/tests/lbl.rs` and the unit tests
+of the module):
+
+| check | result | exact |
+|---|---|---|
+| Voigt function against direct quadrature of the convolution, x to 150, y 0.05 to 10 | below 10⁻⁶ | |
+| Voigt on the imaginary axis | below 10⁻⁷ | e^{y²} erfc(y) |
+| line area at 296 K | 10⁻⁵ | S N (minus the cut Lorentz wings) |
+| regular band of 401 Lorentz lines | 2·10⁻³ (the lines beyond the cut, corrected) | Elsasser's closed sum |
+| one Lorentz line through 0.01 to 3 m | 10⁻⁴ | Ladenburg–Reiche equivalent width |
+| two grids against every point exact | 10⁻³ pointwise, 10⁻⁵ band integral | |
+| isothermal grey slab τ = 0.1, 1, 5 | 10⁻¹⁰ | σT⁴ (1 − 2E₃(τ)) |
+| spectral Monte Carlo slab, 5 layers of synthetic gas, 600 to 1800 K | within 4 standard errors (1 %) | exact line-by-line slab |
+| grey walls across a transparent slab | within 4 standard errors | σ(T₁⁴ − T₂⁴)/(1/ε₁ + 1/ε₂ − 1) |
+| grey cube, κL = 1 | within 4 standard errors (0.2 %) | own quadrature of the wall flux |
+| box with four mirror sides | within 4 standard errors | exact line-by-line slab |
+| thread counts 1, 2, 3, 4 | bitwise equal | |
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_slab.json
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_box.json
+pip install matplotlib numpy
+python3 -m tools.plot.lbl_reference slab output/lbl_synthetic_slab docs/figures/gallery/lbl_slab.png
+python3 -m tools.plot.lbl_reference box output/lbl_synthetic_box docs/figures/gallery/lbl_box.png
 ```

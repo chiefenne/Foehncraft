@@ -101,6 +101,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "foehncraft-circuits",
             // the spray configuration for the device tools (D346)
             "foehncraft-particles",
+            // the line-by-line reference of gas radiation (RA3)
+            "foehncraft-radiation",
         ],
     ),
     // The front ends. `foehncraft-flow` for its types (diagnostics, build

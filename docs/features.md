@@ -244,6 +244,17 @@ validated range, one mesh only, …) in its report and its JSON result.
   own exact solution to 0.15 % with 17 calls; a honeycomb store channel
   charged with hot air for 20 minutes spends 2.8 % of its run time on
   radiation ([gallery 384](gallery/radiation.md#radiation-honeycomb)).
+- **Line-by-line reference of gas radiation (RA3, part 1).** The tool
+  `radiation.lbl` sums the absorption coefficient of every line of a
+  HITRAN or HITEMP list (or an open synthetic list) with Voigt profiles on
+  a fine wavenumber grid, at any number of gas states, and solves the exact
+  line-by-line slab between black walls and spectral Monte Carlo in slabs
+  and boxes of cells (one wavenumber per bundle, grey and mirror walls).
+  It is the reference of the band models (WSGG, FSCK, SLW) and the source
+  of our own tables; the databases stay out of the repository. Checked
+  against the Elsasser band, the Ladenburg–Reiche equivalent width, the
+  grey slab and cube, and the exact slab
+  ([gallery 383](gallery/radiation.md#line-by-line)).
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element
   solver for reed valves and other parts the flow moves (L53):
   Euler–Bernoulli and Timoshenko beams, MITC4 and MITC3+ shells (plates

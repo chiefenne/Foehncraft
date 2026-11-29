@@ -23,6 +23,13 @@ Stage ids use the prefix **RA** (radiation, advanced). Decision numbers
 D366 to D372 were all answered by the maintainer on 2026-11-28 (section 7,
 one card each); the numbers are checked against `main` again before merge.
 
+**Progress.** RA0 part 1 merged in #367 (plane walk for convex cells);
+radiation across the gas gaps of conjugate cases (R1b part 1) in #380.
+RA3 part 1 in #383: the offline tool `radiation.lbl` (HITRAN/HITEMP
+reader, Voigt spectra on a fine grid, exact layered slab, spectral Monte
+Carlo in slabs and boxes), checked on synthetic line lists; part 2 runs
+HITEMP 2010 and writes our own k-distribution and WSGG tables.
+
 ## 1. Answer in short
 
 R1a gives an exact, reproducible, grey Monte Carlo kernel on CPU, ranks and
