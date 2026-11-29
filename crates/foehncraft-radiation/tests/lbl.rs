@@ -112,12 +112,8 @@ fn grey_slab_exact() {
         };
         let r = slab::exact(&s, &[flat(&g, k)], &g).unwrap();
         let q = eb * slab_wall_flux(tau);
-        for side in 0..2 {
-            assert!(
-                (r.wall_net[side] / q - 1.0).abs() < 1e-10,
-                "τ {tau}: {} vs {q}",
-                r.wall_net[side]
-            );
+        for net in &r.wall_net {
+            assert!((net / q - 1.0).abs() < 1e-10, "τ {tau}: {net} vs {q}");
         }
         // energy: the sources balance the wall fluxes
         let src: f64 = r.source.iter().map(|v| v * 0.05).sum();
@@ -262,8 +258,7 @@ fn grey_cube_against_the_exact_wall_flux() {
         boxmc::monte_carlo(&dom, &[flat(&g, 1.0)], &g, &mc).unwrap()
     });
     let q = eb * cube_wall_flux_mean(1.0, [0.0, 1.0], [0.0, 1.0], 8);
-    for w in 0..6 {
-        let [p, e] = r.wall_power[w];
+    for (w, &[p, e]) in r.wall_power.iter().enumerate() {
         assert!((p - q).abs() < 4.0 * e, "wall {w}: {p} ± {e} vs {q}");
     }
     // energy account: what the gas emits reaches the walls
