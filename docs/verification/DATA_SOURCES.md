@@ -533,6 +533,46 @@ https://hitran.org/citepolicy/ (**verified**).
   results (Elsasser band, Ladenburg–Reiche, grey slab and cube) and use
   synthetic line lists only.
 
+## 3m. Benchmarks of the non-grey gas models (RA4, D371)
+
+Published benchmark cases for FSCK, SLW and WSGG in H₂O/CO₂ mixtures. Only
+the case definitions (geometry, temperature and concentration profiles,
+wall conditions) and scalar results quoted on a validation page go into
+the repository; no tables are copied in full. All citations below are
+**to verify** against the papers before a test quotes them.
+
+- Bordbar, M. H., Węcel, G. & Hyppänen, T., *A line by line based weighted
+  sum of gray gases model for inhomogeneous CO₂–H₂O mixture in oxy-fired
+  combustion*, Combust. Flame 161, 2435–2445 (2014) (**to verify**).
+  One-dimensional slabs, isothermal and non-isothermal, non-homogeneous,
+  with line-by-line reference results computed from HITEMP 2010. Class:
+  results computed from a spectroscopic database, accepted like the
+  line-by-line reference of section 3l (D201). Our own RA3 line-by-line
+  solution of the same slabs is the primary target; the published
+  line-by-line values are the cross-check.
+- Goutière, V., Liu, F. & Charette, A., *An assessment of real-gas
+  modelling in 2D enclosures*, JQSRT 64, 299–326 (2000) (**to verify**),
+  and Coelho, P. J., *Numerical simulation of radiative heat transfer from
+  non-gray gases in three-dimensional enclosures*, JQSRT 74, 307–328
+  (2002) (**to verify**). Two- and three-dimensional enclosures with
+  prescribed temperature and H₂O/CO₂ fields. Their reference solutions are
+  statistical narrow-band model results solved with a discrete ordinates
+  or similar solver, that is the authors' own model results. Under rule 5
+  they are **not targets until the owner decides**: the proposal is to use
+  the case definitions with our own RA3 line-by-line solution as the
+  target and to show the published narrow-band values only as context.
+- Methods only (no data): the spectral line-based WSGG (SLW) of Denison,
+  M. K. & Webb, B. W., J. Heat Transfer 115, 1004–1012 (1993); the
+  rank-correlated SLW and its one-gas form SLW-1 of Solovjov, V. P.,
+  Webb, B. W., André, F. and co-authors (2017 to 2018; exact citations
+  **to verify**); the full-spectrum correlated-k method of Modest, M. F. &
+  Zhang, H., J. Heat Transfer 124, 30–38 (2002) and Modest, M. F., JQSRT
+  76, 69–83 (2003); the multi-scale FSCK of Zhang, H. & Modest, M. F.
+  (2003; **to verify**). The absorption-line blackbody distribution
+  function F(C) and the k-distributions are computed from our own RA3
+  spectra (synthetic lines in the tests, HITEMP 2010 on the user's
+  machine); no published ALBDF or FSCK tables are used.
+
 ## 4. Rules for adding an entry
 
 1. A value goes into the repository only when a test or a validation page

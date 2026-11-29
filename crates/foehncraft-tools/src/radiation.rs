@@ -174,6 +174,52 @@ pub struct SlabSpec {
     /// it with the exact line-by-line slab.
     #[serde(default)]
     pub fsck: Option<FsckSpec>,
+    /// Also solve the slab with the rank-correlated SLW model (black
+    /// walls) and compare it with the exact slab.
+    #[serde(default)]
+    pub slw: Option<SlwSpec>,
+}
+
+/// The SLW model of the slab.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SlwSpec {
+    /// Number of grey gases (besides the transparent one).
+    #[serde(default = "slw_gases")]
+    pub gases: usize,
+    /// Smallest and largest supplemental absorption cross section (m²/mol).
+    #[serde(default = "slw_range")]
+    pub cross_sections: [f64; 2],
+    /// The reference state (default: the state of the hottest layer).
+    #[serde(default)]
+    pub reference: Option<String>,
+    /// The reference temperature (K; default: that of the reference state).
+    #[serde(default)]
+    pub t0: Option<f64>,
+    /// Also solve with each of these numbers of grey gases and write the
+    /// wall fluxes against the exact slab to slw_convergence.csv.
+    #[serde(default)]
+    pub convergence: Vec<usize>,
+}
+
+fn slw_gases() -> usize {
+    10
+}
+fn slw_range() -> [f64; 2] {
+    [1e-5, 100.0]
+}
+
+/// Tables of the absorption-line blackbody distribution function F(C) of
+/// the states (the SLW tables).
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AlbdfSpec {
+    /// Absorption cross sections C (m²/mol), evenly spaced in the logarithm.
+    pub cross_sections: PathRange,
+    /// Blackbody temperatures T_b (K); empty: each state at its own
+    /// temperature.
+    #[serde(default)]
+    pub planck_temperatures: Vec<f64>,
 }
 
 /// The g quadrature of the k-distribution methods.
@@ -348,6 +394,9 @@ pub struct LblSpec {
     /// A WSGG fit.
     #[serde(default)]
     pub wsgg: Option<WsggSpec>,
+    /// ALBDF tables of the states (SLW).
+    #[serde(default)]
+    pub albdf: Option<AlbdfSpec>,
 }
 
 fn wing() -> f64 {
@@ -422,6 +471,10 @@ pub struct SlabOut {
     pub fsck_wall_error: Option<[f64; 2]>,
     /// Net flux into the walls with the fitted WSGG model (W/m²).
     pub wsgg_wall_net: Option<[f64; 2]>,
+    /// SLW net flux into the walls (W/m²).
+    pub slw_wall_net: Option<[f64; 2]>,
+    /// Relative SLW error of the wall fluxes against the exact slab.
+    pub slw_wall_error: Option<[f64; 2]>,
 }
 
 /// The WSGG fit.
@@ -668,6 +721,53 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
         std::fs::write(&p, csv)?;
         files.push(p);
     }
+    if let Some(a) = &l.albdf {
+        let r = a.cross_sections;
+        if !(r.min > 0.0 && r.max > r.min && r.count >= 2 && r.count <= 10_000) {
+            return Err(bad(
+                "albdf: cross sections need 0 < min < max and 2 to 10 000 values",
+            ));
+        }
+        let cs: Vec<f64> = (0..r.count)
+            .map(|i| r.min * (r.max / r.min).powf(i as f64 / (r.count - 1) as f64))
+            .collect();
+        let mut csv =
+            String::from("state,temperature_K,planck_temperature_K,cross_section_m2_mol,F\n");
+        for (i, (s, k)) in l.state.iter().zip(&spectra).enumerate() {
+            let tbs = if a.planck_temperatures.is_empty() {
+                vec![states[i].temperature]
+            } else {
+                a.planck_temperatures.clone()
+            };
+            let n = kdist::molar_density(&states[i]);
+            if n <= 0.0 {
+                return Err(bad(format!(
+                    "albdf: state `{}` has no absorbing gas",
+                    s.name
+                )));
+            }
+            for tb in tbs {
+                if tb.is_nan() || tb <= 0.0 {
+                    return Err(bad("albdf: Planck temperatures > 0"));
+                }
+                let f = kdist::albdf(k, &grid, tb, n, &cs);
+                for (c, fv) in cs.iter().zip(&f) {
+                    let _ = writeln!(
+                        csv,
+                        "{},{},{tb},{c:.6e},{fv:.8e}",
+                        s.name, states[i].temperature
+                    );
+                }
+            }
+        }
+        let p = dir.join("albdf.csv");
+        std::fs::write(&p, csv)?;
+        files.push(p);
+        ctx.line(&format!(
+            "albdf: {} cross sections per state and Planck temperature",
+            cs.len()
+        ));
+    }
     let mut wsgg_out = None;
     let mut wsgg_fit_done: Option<wsgg_fit::WsggFit> = None;
     if let Some(w) = &l.wsgg {
@@ -818,6 +918,74 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
             }
             _ => None,
         };
+        let sl = match (&sp.slw, &ex) {
+            (Some(w), Some(_)) => {
+                let r = match &w.reference {
+                    Some(n) => index(n)?,
+                    None => {
+                        let hot = (0..slab.temperature.len())
+                            .max_by(|&a, &b| slab.temperature[a].total_cmp(&slab.temperature[b]))
+                            .unwrap_or(0);
+                        slab.spectrum[hot]
+                    }
+                };
+                let t_ref = w.t0.unwrap_or(states[r].temperature);
+                let [c0, c1] = w.cross_sections;
+                let ok = |n: usize| (1..=200).contains(&n);
+                if !(ok(w.gases) && w.convergence.iter().all(|&n| ok(n)) && c0 > 0.0 && c1 > c0) {
+                    return Err(bad(
+                        "slab: slw needs 1 to 200 gases and 0 < cross_sections[0] < cross_sections[1]",
+                    ));
+                }
+                let n_ref = kdist::molar_density(&states[r]);
+                let solve = |gases: usize| -> anyhow::Result<(usize, slab::SlabResult)> {
+                    let (q, _) =
+                        kdist::slw_quadrature(&spectra[r], &grid, t_ref, n_ref, gases, c0, c1);
+                    let pts =
+                        kdist::fsck_slab_points(&slab, &spectra, &grid, &spectra[r], t_ref, &q);
+                    let res = slab::exact_points(&slab.thickness, &pts)
+                        .map_err(|e| bad(e.to_string()))?;
+                    Ok((q.w.len(), res))
+                };
+                let (cells, res) = solve(w.gases)?;
+                ctx.line(&format!(
+                    "slab SLW: {cells} grey gases with weight, reference state `{}` at {t_ref} K",
+                    l.state[r].name
+                ));
+                if !w.convergence.is_empty()
+                    && let Some(e) = &ex
+                {
+                    let mut csv = String::from(
+                        "gases,cells,wall_net_0_W_m2,wall_net_1_W_m2,error_0,error_1\n",
+                    );
+                    for &n in &w.convergence {
+                        let (c, rn) = solve(n)?;
+                        let _ = writeln!(
+                            csv,
+                            "{n},{c},{:.8e},{:.8e},{:.6e},{:.6e}",
+                            rn.wall_net[0],
+                            rn.wall_net[1],
+                            rn.wall_net[0] / e.wall_net[0] - 1.0,
+                            rn.wall_net[1] / e.wall_net[1] - 1.0
+                        );
+                    }
+                    let p = dir.join("slw_convergence.csv");
+                    std::fs::write(&p, csv)?;
+                    files.push(p);
+                    ctx.line(&format!(
+                        "slab SLW: convergence with {} numbers of grey gases",
+                        w.convergence.len()
+                    ));
+                }
+                Some(res)
+            }
+            (Some(_), None) => {
+                return Err(bad(
+                    "slab: the SLW comparison needs the exact solver (`exact` or `both`)",
+                ));
+            }
+            _ => None,
+        };
         let wg = match &wsgg_fit_done {
             Some(f) if slab.walls.iter().all(|w| w.emissivity == 1.0) => {
                 let pa: Vec<f64> = slab
@@ -843,6 +1011,9 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
         if fs.is_some() {
             csv.push_str(",source_fsck_W_m3");
         }
+        if sl.is_some() {
+            csv.push_str(",source_slw_W_m3");
+        }
         if mc.is_some() {
             csv.push_str(",source_mc_W_m3,source_mc_error_W_m3");
         }
@@ -864,6 +1035,9 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
                 let _ = write!(csv, ",{:.6e}", e.source[j]);
             }
             if let Some(f) = &fs {
+                let _ = write!(csv, ",{:.6e}", f.source[j]);
+            }
+            if let Some(f) = &sl {
                 let _ = write!(csv, ",{:.6e}", f.source[j]);
             }
             if let Some(m) = &mc {
@@ -926,6 +1100,23 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
             }
             _ => None,
         };
+        let slw_err = match (&sl, &ex) {
+            (Some(f), Some(e)) => {
+                let r = [
+                    f.wall_net[0] / e.wall_net[0] - 1.0,
+                    f.wall_net[1] / e.wall_net[1] - 1.0,
+                ];
+                ctx.line(&format!(
+                    "slab SLW: {:.6e}, {:.6e} W/m² ({:+.2} %, {:+.2} % against the exact slab)",
+                    f.wall_net[0],
+                    f.wall_net[1],
+                    100.0 * r[0],
+                    100.0 * r[1]
+                ));
+                Some(r)
+            }
+            _ => None,
+        };
         if let (Some(w), Some(e)) = (&wg, &ex) {
             ctx.line(&format!(
                 "slab WSGG fit: {:.6e}, {:.6e} W/m² ({:+.2} %, {:+.2} % against the exact slab)",
@@ -953,6 +1144,8 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
             largest_deviation_in_errors: (ex.is_some() && mc.is_some()).then_some(worst),
             fsck_wall_net: fs.as_ref().map(|f| f.wall_net),
             wsgg_wall_net: wg.as_ref().map(|w| w.wall_net),
+            slw_wall_net: sl.as_ref().map(|f| f.wall_net),
+            slw_wall_error: slw_err,
             fsck_wall_error: fsck_err,
         });
     }
