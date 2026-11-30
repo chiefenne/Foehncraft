@@ -164,13 +164,16 @@ order (D31). `[balance]` sets the cadence and the tolerances:
 | `every` | 0 | The full table in the log every N iterations or steps (0: at the end). Transient runs also log one compact line with every progress line. |
 | `tolerance_step` | 1e-8 | Relative mass imbalance of a step, or of the final steady state: `BAL001`. |
 | `tolerance_run` | 1e-4 | Relative mass imbalance over the run: `BAL002`. |
-| `tolerance_energy` | 1e-2 | Numerical dissipation below −tolerance relative to the largest term, of the final steady state or over the run: `BAL003`; a transient step below it counts as negative. |
+| `tolerance_energy` | 1e-2 | Numerical dissipation below −tolerance relative to the largest term, of the final steady state or over the run: `BAL003`; a transient step below it counts as negative. The first-law balance of the domain (less its numerical dissipation) or of a region above it: `BAL004`. |
 | `action` | `warn` | `stop` ends a transient run at the step with exit code 3. |
 
 `balance.csv` columns: `step,time` (transient) or `iteration` (steady),
 then `mass_outflow,mass_relative,kinetic_energy,storage,boundary_power,
 body_force_power,viscous_dissipation,numerical_dissipation,numerical_relative,
-pressure_dissipation,scheme_dissipation`.
+pressure_dissipation,scheme_dissipation`; with the energy equation then
+`E_in,E_out,E_source,E_work,dE_dt,first_law_balance,first_law_relative`
+(the first-law summary of the domain, W; empty on the intermediate rows of
+a steady run).
 `result.json` carries per solve `balance`: `last` (the final state or the
 last step, with the terms per boundary), `run` (transient), `steps`,
 `negative_steps` (steps whose numerical dissipation is below
@@ -183,7 +186,20 @@ the accounts a module books) with `quantity`, `unit`, `region`, `content`,
 `terms` (`name`, `kind` = `boundary`/`source`/`dissipation`/`exchange`/
 `part`, `boundary`, `pair`, `value`), and `pairs` (`pair`, `residual`), the
 sum of the two sides of every exchange pair. The thermal account is in
-`last` only. Both are additive; the fixed fields above are unchanged.
+`last` only; in a conjugate case `last` also has a thermal account per
+region, its interfaces as exchange terms (`interface heat`, pairs from
+3001), and the domain's account lists each interface as two `internal`
+terms that do not close it.
+With the energy equation `balance` also carries `first_law` (of `last`, W)
+and, in a transient run, `first_law_run` (J): per entry `region` (`domain`
+first, then the regions of a conjugate case), `energy` (`total` for the
+domain: thermal plus kinetic; `thermal` for a region), `unit`, `e_in`,
+`e_out` (both ≥ 0), `e_source`, `e_work`, `storage`, `balance` (E_in −
+E_out + E_source + E_work − dE/dt), `relative`, `numerical_dissipation`
+(of the kinetic energy, part of the domain's balance) and `rows` (`group`
+= `in`/`out`/`source`/`work`/`storage`/`internal`, `name`, `boundary`,
+`value`): every row is a term of a ledger account. The run sums the heat
+balances of the `[output] history_every` steps. Both are additive.
 
 ## Divergence report (D63)
 
@@ -514,6 +530,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `BAL001` | warning | A relative mass imbalance of a step or iteration above `[balance] tolerance_step` (D89). |
 | `BAL002` | warning | A relative mass imbalance over the run above `[balance] tolerance_run` (D89). |
 | `BAL003` | warning | A numerical dissipation of kinetic energy below `[balance] tolerance_energy`: the discretisation adds energy (D90). |
+| `BAL004` | warning | The first-law balance (E_in − E_out + E_source + E_work − dE/dt) of the domain, less its numerical dissipation, or of a region of a conjugate case, above `[balance] tolerance_energy` relative to its largest term (for a region at least the domain's); of the final state, the last step or the run. |
 | `STAT001` | warning | The averaging window of a statistic of `[output.statistics]` is too short: the batch means are correlated (lag-1 autocorrelation above 0.3), so the confidence interval of the mean is too narrow; run longer or use fewer batches (D71). |
 | `LIM001` | note | A feature in use is graded partial or unverified on the verification status page (docs/verification/status.md); the message names its first gap. |
 | `LIM002` | note | A feature in use ran outside its validated range (first-cell y⁺, Reynolds, Prandtl or Courant number, skewness), as `range` of docs/verification/features.toml gives it. |

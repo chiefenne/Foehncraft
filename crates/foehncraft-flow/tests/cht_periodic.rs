@@ -118,10 +118,22 @@ fn concentric_pipes_pass_the_series_heat_flow() {
         "{ke:?}"
     );
     assert!(
-        r.warnings.iter().all(|w| w.code != "BAL003"),
+        r.warnings
+            .iter()
+            .all(|w| w.code != "BAL003" && w.code != "BAL004"),
         "{:?}",
         r.warnings
     );
+    // the first-law summary: the domain and the six regions; the stream
+    // of the water pair in, that of the oil pair out, the drives as work
+    let fl = &r.solves[0].balance.as_ref().unwrap().first_law;
+    assert_eq!(fl.len(), 7, "{fl:?}");
+    assert!(fl[0].relative.abs() < 1e-9, "{:?}", fl[0]);
+    assert!((fl[0].e_in - w).abs() <= 1e-12 * w, "{:?}", fl[0]);
+    assert!(fl[0].e_work > 0.0, "{:?}", fl[0]);
+    for f in &fl[1..] {
+        assert!(f.relative.abs() < 5e-3, "{f:?}");
+    }
 }
 
 /// A laminar channel between two conducting slabs, heated from outside,

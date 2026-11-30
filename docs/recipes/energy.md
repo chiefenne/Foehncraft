@@ -17,6 +17,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 379 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
+| 387c | [Check the energy of a run in first-law form, per region and over the run](#first-law) |
 | 186 | [Switch on gravity and buoyancy; which pressure do my boundary values mean](#buoyancy) |
 | 195 | [Let the density of a gas follow its temperature (low-Mach variable density)](#variable-density) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
@@ -1206,6 +1207,41 @@ region, otherwise it is an account of its own (give it `region` and
 `content`; the storage of a step is the change of the content). Book the
 same terms in the same order at every state. The partner of a pair books
 the same sum with the opposite sign in its own account.
+
+---
+
+<a id="first-law"></a>
+## 387c. Check the energy of a run in first-law form, per region and over the run
+
+**When.** You want one line that says whether the energy of a case adds
+up (what came in, went out, was added, worked and stored), and the same
+for every fluid and solid of a conjugate case.
+
+**Read it.** Every run with the energy equation logs a block
+"Energy balance, first law" for the domain (total energy) and one per
+region (thermal energy); a transient run logs the last step (W) and the
+run (J). `[log] detail = "summary"` keeps only the totals. The same is in
+`result.json` → `solves[-1].balance.first_law` (and `first_law_run`):
+`e_in`, `e_out`, `e_source`, `e_work`, `storage`, `balance`, `relative`,
+`numerical_dissipation` and the `rows` with `group`, `name`, `boundary`,
+`value`; `balance.csv` has the domain's totals per row; `flow.md` the
+tables.
+
+```
+target/release/foehn flow examples/cases/flow/cht_heated_wall_transient.toml --out output/wall_transient
+python3 -c "import json; [print(f['region'], f['unit'], f['balance'], f['relative']) for f in json.load(open('output/wall_transient/result.json'))['solves'][-1]['balance']['first_law_run']]"
+python3 -m tools.plot.first_law_chart output/wall_transient output/wall_transient
+```
+
+**What the balance holds.** A region closes to round-off in a converged
+or transient run. The domain's balance also holds the numerical
+dissipation of the kinetic energy (D90), listed below it; `BAL004` warns
+when the rest is above `[balance] tolerance_energy` (default 1e-2).
+A region is measured against the larger of its own and the domain's
+largest term, so an insulating solid that takes a round-off of heat does
+not warn. The run of a transient case sums the heat balances of the
+`[output] history_every` steps times the time since the previous one: set
+`history_every = 1` for the exact integral.
 
 ---
 

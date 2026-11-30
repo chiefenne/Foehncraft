@@ -2829,6 +2829,50 @@ impl Scalars {
 
     /// The heat the phase change takes from the fluid at the temperature
     /// `t` (W, negative for evaporation), Σ (Q + G T_sat − G T), if set.
+    /// The volume terms of the energy equation summed per region (the
+    /// index of [`Scalars::energy_regions`]): q''' V, thermal radiation,
+    /// the latent heat of a volume-of-fluid case and the heat of a spray,
+    /// each `None` where the case has none (as the totals).
+    pub(crate) fn energy_volume_by_region(&self, t: &[f64], n: usize) -> RegionVolume {
+        let mut out = RegionVolume {
+            source: vec![0.0; n],
+            ..Default::default()
+        };
+        let Some(e) = self.fields.iter().find_map(|f| f.energy.as_deref()) else {
+            return out;
+        };
+        let reg = |c: usize| e.mat_cell.get(c).copied().unwrap_or(0) as usize;
+        let mut src: Vec<Vec<f64>> = vec![Vec::new(); n];
+        for (c, (h, v)) in e.heat.iter().zip(&e.volume).enumerate() {
+            src[reg(c)].push(h * v);
+        }
+        out.source = src.iter().map(|s| s.iter().exact_sum()).collect();
+        let rows = |r: &[(u32, f64, f64)]| {
+            let mut s: Vec<Vec<f64>> = vec![Vec::new(); n];
+            for &(c, q, g) in r {
+                s[reg(c as usize)].push(q - g * t[c as usize]);
+            }
+            s.iter().map(|x| x.iter().exact_sum()).collect::<Vec<f64>>()
+        };
+        out.radiation = e.radiation_heat.as_ref().map(|r| rows(&r.0));
+        out.phase_change = e.phase_heat.as_ref().map(|r| rows(r));
+        if let Some(sr) = e.spray_heat.as_ref() {
+            let mut s: Vec<Vec<f64>> = vec![Vec::new(); n];
+            for &(c, q, g) in sr {
+                s[reg(c as usize)].push(q - g * t[c as usize]);
+            }
+            if let Some(sp) = &self.spray_species {
+                for &(c, _, _, sc, _) in &sp.rows {
+                    let c = c as usize;
+                    let h = &e.h[reg(c)];
+                    s[reg(c)].push(h.at(t[c]) * sc);
+                }
+            }
+            out.spray = Some(s.iter().map(|x| x.iter().exact_sum()).collect());
+        }
+        out
+    }
+
     pub(crate) fn energy_phase_total(&self, t: &[f64]) -> Option<f64> {
         let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
         let rows = e.phase_heat.as_ref()?;
@@ -4992,6 +5036,56 @@ pub struct PeriodicHeat {
     pub enthalpy_flow: f64,
 }
 
+/// The volume terms of the energy equation per region (W), see
+/// [`Scalars::energy_volume_by_region`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct RegionVolume {
+    pub source: Vec<f64>,
+    pub radiation: Option<Vec<f64>>,
+    pub phase_change: Option<Vec<f64>>,
+    pub spray: Option<Vec<f64>>,
+}
+
+/// The heat flows of one boundary into one region (W).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct RegionBoundaryHeat {
+    /// The boundary.
+    pub boundary: String,
+    /// Conduction into the region through the faces of the boundary that
+    /// belong to its cells.
+    pub conduction: f64,
+    /// The enthalpy the flow carries into the region there.
+    pub enthalpy: f64,
+}
+
+/// The heat balance of one region of a case with several regions (a
+/// conjugate case): its boundaries, volume terms and storage; its
+/// interfaces are the rows of the temperature summary with `interface`
+/// set. The first-law summary closes it per region.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct RegionBalance {
+    /// The region (`fluid` first, as [`EnergyBalance::storage_regions`]).
+    pub region: String,
+    /// The boundaries with faces on the region's cells.
+    pub boundaries: Vec<RegionBoundaryHeat>,
+    /// The streams of periodic pairs in the heat-flux mode (W).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub periodic: Vec<PeriodicHeat>,
+    /// The heat sources q''' + Φ (reactions included) in its cells (W).
+    pub source: f64,
+    /// Thermal radiation into its cells, net (W).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radiation: Option<f64>,
+    /// The latent heat of a volume-of-fluid case in its cells (W).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_change: Option<f64>,
+    /// The heat a two-way coupled spray gives its cells (W).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spray: Option<f64>,
+    /// The heat stored in the last time step (W), zero in a steady run.
+    pub storage: f64,
+}
+
 /// The heat balance of the energy equation over the domain (stage 7a1).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct EnergyBalance {
@@ -5047,6 +5141,11 @@ pub struct EnergyBalance {
     /// into the domain (W, in `convection`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub periodic: Vec<PeriodicHeat>,
+    /// Per region of a case with several regions (a conjugate case, one
+    /// rank, no held cells, porous matrices or cycle loop): the region's
+    /// heat balance; empty otherwise.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub regions: Vec<RegionBalance>,
     /// conduction + convection + source − storage (W): zero in a
     /// converged steady run and in every converged time step.
     pub imbalance: f64,
@@ -5261,9 +5360,33 @@ pub(crate) fn summaries_on(
             None
         };
         let mut held_b = 0.0;
+        // the regions of a case with several (one rank, no held cells,
+        // porous matrices or cycle loop): per region and boundary the heat
+        let region_names = if heat.is_some() {
+            sc.energy_regions()
+        } else {
+            Vec::new()
+        };
+        let split = region_names.len() > 1
+            && g.is_none()
+            && held.is_none()
+            && sc.porous_matrix().is_none()
+            && sc.energy_extra_total().is_none();
+        let mut by_region: Vec<RegionBalance> = if split {
+            region_names
+                .iter()
+                .map(|r| RegionBalance {
+                    region: r.clone(),
+                    ..Default::default()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         for p in &mesh.boundaries {
             let (mut area, mut sum, mut flux, mut mf, mut msum) = (0.0, 0.0, 0.0, 0.0, 0.0);
             let mut enthalpy = 0.0;
+            let mut rb: Vec<(f64, f64, bool)> = vec![(0.0, 0.0, false); by_region.len()];
             for f in p.range() {
                 let fb = f - ni;
                 let o = mesh.owner[f] as usize;
@@ -5303,6 +5426,21 @@ pub(crate) fn summaries_on(
                 if held.is_some_and(|h| h.0[o]) {
                     held_b += flux - flux0 + enthalpy - enthalpy0;
                 }
+                if let (false, Some(((_, mc), _))) = (rb.is_empty(), &heat) {
+                    let r = &mut rb[mc[o] as usize];
+                    r.0 += flux - flux0;
+                    r.1 += enthalpy - enthalpy0;
+                    r.2 = true;
+                }
+            }
+            for (reg, (c, h, on)) in by_region.iter_mut().zip(&rb) {
+                if *on {
+                    reg.boundaries.push(RegionBoundaryHeat {
+                        boundary: p.name.clone(),
+                        conduction: *c,
+                        enthalpy: *h,
+                    });
+                }
             }
             if area > 0.0 {
                 let (heat_flow, enthalpy_flow) = match heat {
@@ -5341,10 +5479,17 @@ pub(crate) fn summaries_on(
                 bal.convection -= p.4;
                 largest = largest.max(p.4.abs());
                 if let Some(pp) = mesh.periodic.as_ref().and_then(|m| m.pairs.get(p.0)) {
-                    bal.periodic.push(PeriodicHeat {
+                    let ph = PeriodicHeat {
                         pair: format!("{}–{}", pp.a, pp.b),
                         enthalpy_flow: -p.4,
-                    });
+                    };
+                    // the stream belongs to the region of the pair's cells
+                    if let (Some(((_, mc), _)), Some(f)) = (&heat, pp.a_faces.clone().next())
+                        && let Some(r) = by_region.get_mut(mc[mesh.owner[f] as usize] as usize)
+                    {
+                        r.periodic.push(ph.clone());
+                    }
+                    bal.periodic.push(ph);
                 }
             }
         }
@@ -5419,6 +5564,21 @@ pub(crate) fn summaries_on(
             };
             if let Some(pm) = sc.porous_matrix() {
                 bal.porous = pm.report(&phi);
+            }
+            if !by_region.is_empty() {
+                let v = sc.energy_volume_by_region(&phi, by_region.len());
+                for (i, r) in by_region.iter_mut().enumerate() {
+                    r.source = v.source[i];
+                    r.radiation = v.radiation.as_ref().map(|x| x[i]);
+                    r.phase_change = v.phase_change.as_ref().map(|x| x[i]);
+                    r.spray = v.spray.as_ref().map(|x| x[i]);
+                    r.storage = bal
+                        .storage_regions
+                        .iter()
+                        .find(|s| s.region == r.region)
+                        .map_or(0.0, |s| s.storage);
+                }
+                bal.regions = std::mem::take(&mut by_region);
             }
             bal.clone()
         });

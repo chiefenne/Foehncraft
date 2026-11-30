@@ -1116,6 +1116,78 @@ pub fn thermal_account(
     a
 }
 
+/// The thermal accounts of the regions of a conjugate case (the regions of
+/// [`crate::scalar::EnergyBalance::regions`]): per region its boundaries,
+/// periodic streams, volume terms and storage, and its interfaces as
+/// exchange pairs on a boundary (the pair ids of the internal rows of
+/// [`thermal_account`], so that every pair still sums to zero). A region
+/// named like an account of a module (`domain`, `circuit`, `parcels`) is
+/// left out. Empty without regions.
+pub fn region_accounts(
+    e: &crate::scalar::EnergyBalance,
+    boundaries: &[crate::scalar::ScalarBoundarySummary],
+) -> Vec<Account> {
+    let mut out = Vec::new();
+    for r in &e.regions {
+        if ["domain", "circuit", "parcels"].contains(&r.region.as_str()) {
+            continue;
+        }
+        let mut a = Account::new(names::THERMAL, "J");
+        a.region = r.region.clone();
+        for b in &r.boundaries {
+            a.terms
+                .push(Term::boundary("conduction", &b.boundary, b.conduction));
+            if b.enthalpy != 0.0 {
+                a.terms.push(Term::boundary(
+                    "convected enthalpy",
+                    &b.boundary,
+                    b.enthalpy,
+                ));
+            }
+        }
+        for p in &r.periodic {
+            a.terms.push(Term::boundary(
+                "convected enthalpy",
+                &p.pair,
+                p.enthalpy_flow,
+            ));
+        }
+        let mut id = PAIR_INTERFACES;
+        for b in boundaries {
+            let (Some([into, from]), Some(q)) = (&b.interface, b.heat_flow) else {
+                continue;
+            };
+            let v = if *into == r.region {
+                Some(q)
+            } else if *from == r.region {
+                Some(-q)
+            } else {
+                None
+            };
+            if let Some(v) = v {
+                let mut t = Term::boundary("interface heat", &b.boundary, v).paired(id);
+                t.kind = TermKind::Exchange;
+                a.terms.push(t);
+            }
+            id += 1;
+        }
+        a.terms
+            .push(Term::volume("heat sources", TermKind::Source, r.source));
+        for (name, v) in [
+            ("thermal radiation", r.radiation),
+            ("phase change", r.phase_change),
+            ("spray heat", r.spray),
+        ] {
+            if let Some(v) = v {
+                a.terms.push(Term::volume(name, TermKind::Source, v));
+            }
+        }
+        a.storage = Some(r.storage);
+        out.push(a);
+    }
+    out
+}
+
 /// The balance of a set of accounts: the closure of each, and the fixed
 /// views of mass and kinetic energy (with their storages) that the
 /// reports print.
@@ -1411,6 +1483,74 @@ impl Ledger {
     }
 }
 
+/// Accounts of steps summed over a transient run (J): the thermal accounts
+/// of the domain and of the regions, booked from the heat balance of the
+/// sampled steps (`[output] history_every`) times the time since the
+/// previous sample. Each step account closes, so the sum closes; with
+/// `history_every = 1` it is the run integral of the steps (their end
+/// values: the rule of the implicit time step).
+#[derive(Debug, Clone, Default)]
+pub struct AccountSum {
+    accounts: Vec<Account>,
+    /// The time covered (s).
+    pub duration: f64,
+    /// Steps added.
+    pub samples: usize,
+}
+
+impl AccountSum {
+    /// Adds `dt` times the accounts of a step; terms are matched by name,
+    /// boundary, kind and pair, so a term that appears later is added then.
+    pub fn add(&mut self, accounts: &[Account], dt: f64) {
+        for a in accounts {
+            let i = match self
+                .accounts
+                .iter()
+                .position(|x| x.quantity == a.quantity && x.region == a.region)
+            {
+                Some(i) => i,
+                None => {
+                    let mut z = a.scaled(0.0);
+                    z.terms.clear();
+                    z.storage = Some(0.0);
+                    z.scale = None;
+                    self.accounts.push(z);
+                    self.accounts.len() - 1
+                }
+            };
+            let acc = &mut self.accounts[i];
+            for t in &a.terms {
+                let same = |x: &&mut Term| {
+                    x.name == t.name
+                        && x.boundary == t.boundary
+                        && x.kind == t.kind
+                        && x.pair == t.pair
+                };
+                match acc.terms.iter_mut().find(same) {
+                    Some(x) => x.value += dt * t.value,
+                    None => {
+                        let mut n = t.clone();
+                        n.value *= dt;
+                        acc.terms.push(n);
+                    }
+                }
+            }
+            acc.storage = Some(acc.storage.unwrap_or(0.0) + dt * a.storage.unwrap_or(0.0));
+            if let Some(s) = a.scale {
+                acc.scale = Some(acc.scale.unwrap_or(0.0) + dt * s.abs());
+            }
+            acc.content = a.content;
+        }
+        self.duration += dt;
+        self.samples += 1;
+    }
+
+    /// The summed accounts.
+    pub fn accounts(&self) -> &[Account] {
+        &self.accounts
+    }
+}
+
 /// The ledger of a solve in the report and in `result.json`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct BalanceSummary {
@@ -1429,6 +1569,13 @@ pub struct BalanceSummary {
     pub negative_steps: Option<usize>,
     /// Largest relative mass imbalance of a step or of the final state.
     pub largest_mass_relative: f64,
+    /// The first-law summary of `last` (W): the domain in total energy,
+    /// then each region of a conjugate case in thermal energy.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub first_law: Vec<crate::first_law::FirstLaw>,
+    /// Transient: the first-law summary of the whole run (J).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub first_law_run: Vec<crate::first_law::FirstLaw>,
 }
 
 /// The tolerance checks of D89 on a finished ledger: the warnings with
@@ -1673,6 +1820,13 @@ pub fn markdown(s: &BalanceSummary, cells: usize) -> String {
         k.scheme_dissipation,
         unit_e,
     );
+    // the first-law summary: of the run (transient) or of the final state
+    let fl = if s.first_law_run.is_empty() {
+        &s.first_law
+    } else {
+        &s.first_law_run
+    };
+    o.push_str(&crate::first_law::markdown(fl));
     o
 }
 

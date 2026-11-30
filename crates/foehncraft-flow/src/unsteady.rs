@@ -1891,7 +1891,17 @@ fn run_one<F: FnMut(&str)>(
     // the conservation ledger (D88, D89, D90 part 4), booked every step
     // from the state at the start or the restart
     let nonorth = case.solver.nonorth_correction;
-    let (bunits, bhead) = balance::csv_head(true, !case.turning().is_empty());
+    let (mut bunits, mut bhead) = balance::csv_head(true, !case.turning().is_empty());
+    // the first-law summary of the domain on every row with a heat balance
+    // (with the energy equation)
+    let first_law_cols = case.energy.is_some();
+    if first_law_cols {
+        bunits.push_str(", ");
+        bunits.push_str(crate::first_law::CSV_UNITS);
+        bhead.push(',');
+        bhead.push_str(crate::first_law::CSV_HEAD);
+    }
+    let viscous_heating = case.energy.as_ref().is_some_and(|e| e.viscous_heating);
     let mut balance_csv = History::new(
         out,
         &suffix_name("balance", desc, last),
@@ -2036,6 +2046,10 @@ fn run_one<F: FnMut(&str)>(
         Ledger::start(r, tr.clock.time, first_step, case.balance.tolerance_energy)
     };
     let mut last_balance = None;
+    // the thermal accounts summed over the run (the first-law summary of
+    // the run) and the time of their last sample
+    let mut heat_run = balance::AccountSum::default();
+    let mut heat_t_prev = tr.clock.time;
     let mut first_cfl = None;
     let mut balance_warned = false;
 
@@ -2487,62 +2501,74 @@ fn run_one<F: FnMut(&str)>(
         let n = rp.step;
         let r = &rp.residuals;
         // the heat balance of the step (stage 7d6)
-        let heat = match heat_csv.as_mut() {
-            Some(hc) if n.is_multiple_of(case.output.history_every) => {
-                let s = crate::scalar::summaries_on(
-                    &mut fl,
-                    &case,
-                    mesh,
-                    geo,
-                    crate::case::dimension(&case),
-                    rp.time,
-                    on.as_ref(),
-                )?;
-                let t = s.into_iter().find(|s| s.name == crate::energy::FIELD);
-                let hb = t.as_ref().and_then(|t| t.energy.clone()).map(|e| StepHeat {
-                    interfaces: heat_interfaces
-                        .iter()
-                        .map(|i| {
-                            t.iter()
-                                .flat_map(|t| &t.boundaries)
-                                .find(|b| &b.boundary == i)
-                                .and_then(|b| b.heat_flow)
-                                .unwrap_or(f64::NAN)
-                        })
-                        .collect(),
-                    balance: e,
-                });
-                if let Some(h) = &hb {
-                    let e = &h.balance;
-                    let mut row = format!(
-                        "{n},{:e},{:e},{:e},{:e},{:e}",
-                        rp.time,
-                        e.conduction,
-                        e.convection,
-                        e.source,
-                        e.storage.unwrap_or(0.0)
-                    );
-                    for r in &heat_regions {
-                        let v = e
-                            .storage_regions
-                            .iter()
-                            .find(|x| &x.region == r)
-                            .map_or(0.0, |x| x.storage);
-                        let _ = write!(row, ",{v:e}");
-                    }
-                    for q in &h.interfaces {
-                        let _ = write!(row, ",{q:e}");
-                    }
-                    if accel_csv {
-                        let _ = write!(row, ",{:e}", e.inertia_scaling.unwrap_or(0.0));
-                    }
-                    let _ = write!(row, ",{:e},{:e}", e.imbalance, e.relative);
-                    hc.row(&row);
-                    heat_relative_max = Some(heat_relative_max.unwrap_or(0.0).max(e.relative));
-                }
-                hb
+        // the thermal accounts of the step (domain and regions), for the
+        // first-law summary
+        let mut step_heat: Vec<balance::Account> = Vec::new();
+        let heat_due =
+            (heat_csv.is_some() || first_law_cols) && n.is_multiple_of(case.output.history_every);
+        let heat = if heat_due {
+            let s = crate::scalar::summaries_on(
+                &mut fl,
+                &case,
+                mesh,
+                geo,
+                crate::case::dimension(&case),
+                rp.time,
+                on.as_ref(),
+            )?;
+            let t = s.into_iter().find(|s| s.name == crate::energy::FIELD);
+            if let Some(t) = &t
+                && let Some(e) = &t.energy
+            {
+                step_heat.push(balance::thermal_account(e, &t.boundaries));
+                step_heat.extend(balance::region_accounts(e, &t.boundaries));
+                heat_run.add(&step_heat, rp.time - heat_t_prev);
+                heat_t_prev = rp.time;
             }
-            _ => None,
+            let hb = t.as_ref().and_then(|t| t.energy.clone()).map(|e| StepHeat {
+                interfaces: heat_interfaces
+                    .iter()
+                    .map(|i| {
+                        t.iter()
+                            .flat_map(|t| &t.boundaries)
+                            .find(|b| &b.boundary == i)
+                            .and_then(|b| b.heat_flow)
+                            .unwrap_or(f64::NAN)
+                    })
+                    .collect(),
+                balance: e,
+            });
+            if let (Some(h), Some(hc)) = (&hb, heat_csv.as_mut()) {
+                let e = &h.balance;
+                let mut row = format!(
+                    "{n},{:e},{:e},{:e},{:e},{:e}",
+                    rp.time,
+                    e.conduction,
+                    e.convection,
+                    e.source,
+                    e.storage.unwrap_or(0.0)
+                );
+                for r in &heat_regions {
+                    let v = e
+                        .storage_regions
+                        .iter()
+                        .find(|x| &x.region == r)
+                        .map_or(0.0, |x| x.storage);
+                    let _ = write!(row, ",{v:e}");
+                }
+                for q in &h.interfaces {
+                    let _ = write!(row, ",{q:e}");
+                }
+                if accel_csv {
+                    let _ = write!(row, ",{:e}", e.inertia_scaling.unwrap_or(0.0));
+                }
+                let _ = write!(row, ",{:e},{:e}", e.imbalance, e.relative);
+                hc.row(&row);
+                heat_relative_max = Some(heat_relative_max.unwrap_or(0.0).max(e.relative));
+            }
+            hb
+        } else {
+            None
         };
         if let Some(acc) = accel.as_mut() {
             for l in acc.after_step(&mut fl, rp.time, rp.time - t0)? {
@@ -2770,7 +2796,18 @@ fn run_one<F: FnMut(&str)>(
             }
         }
         if n.is_multiple_of(case.output.history_every) {
-            balance_csv.row(&balance::csv_row(&bal));
+            let mut row = balance::csv_row(&bal);
+            if first_law_cols {
+                let f = (!step_heat.is_empty()).then(|| {
+                    let mut b = bal.clone();
+                    for a in &step_heat {
+                        b.book(a.clone());
+                    }
+                    crate::first_law::domain(&b, "W", viscous_heating)
+                });
+                row.push_str(&crate::first_law::csv_fields(f.as_ref()));
+            }
+            balance_csv.row(&row);
             if steer.record.on() {
                 steer.record.row(&balance::record_row(&bal));
             }
@@ -3628,6 +3665,54 @@ fn run_one<F: FnMut(&str)>(
         && let Some(e) = &sm.energy
     {
         last_balance.book(balance::thermal_account(e, &sm.boundaries));
+        // the regions of a conjugate case
+        for ra in balance::region_accounts(e, &sm.boundaries) {
+            last_balance.book(ra);
+        }
+    }
+    // the first-law summaries (with the energy equation): of the last step
+    // (W) and of the run (J, from the sampled heat balances)
+    let mut first_law = Vec::new();
+    let mut first_law_run = Vec::new();
+    if case.energy.is_some() {
+        let regions: Vec<String> = scalars
+            .iter()
+            .filter_map(|s| s.energy.as_ref())
+            .flat_map(|e| e.regions.iter().map(|r| r.region.clone()))
+            .collect();
+        first_law = crate::first_law::of(&last_balance, "W", viscous_heating, &regions);
+        if heat_run.samples > 0 {
+            let mut rb = run_balance.clone();
+            for a in heat_run.accounts() {
+                rb.book(a.clone());
+            }
+            first_law_run = crate::first_law::of(&rb, "J", viscous_heating, &regions);
+        }
+        let rows = case.log.detail.rows();
+        for f in &first_law {
+            lg.frame(&crate::first_law::frame(
+                &format!("Energy balance, first law, last step {steps_total}"),
+                f,
+                rows,
+            ));
+        }
+        for f in &first_law_run {
+            lg.frame(&crate::first_law::frame(
+                &format!(
+                    "Energy balance, first law, run of {} s",
+                    crate::console::sci(heat_run.duration, 4)
+                ),
+                f,
+                rows,
+            ));
+        }
+        for (fs, what) in [(&first_law, "last step"), (&first_law_run, "run")] {
+            for d in crate::first_law::findings(fs, case.balance.tolerance_energy, what) {
+                lg.warn(&format!("{}: {}", d.code, d.message));
+                steer.event(d.code, steps_total, &d.message);
+                warnings.push(d);
+            }
+        }
     }
     // the species and element accounts of the last step (SF1, D119)
     if let Some(sp) = species_sum {
@@ -3650,6 +3735,8 @@ fn run_one<F: FnMut(&str)>(
         steps: Some(ledger.steps),
         negative_steps: Some(ledger.negative_steps),
         run: Some(run_balance),
+        first_law,
+        first_law_run,
     };
     for d in balance::check(&balance_summary, &case.balance) {
         if d.code == crate::diag::BAL_MASS_STEP && balance_warned {

@@ -163,6 +163,49 @@ fn conjugate_ledger_books_interfaces_inside_and_wall_csv_in_watts() {
         "{:?}",
         bal.pairs
     );
+    // the first-law summary: the domain in total energy, the fluid and
+    // the wall each closing on its own; the interface is internal to the
+    // domain and a boundary of each region
+    let fl = &s.balance.as_ref().unwrap().first_law;
+    let names: Vec<&str> = fl.iter().map(|f| f.region.as_str()).collect();
+    assert_eq!(names, ["domain", "fluid", "wall"], "{fl:?}");
+    assert_eq!(fl[0].energy, "total");
+    // the domain to the closure of the energy solve, the regions to its
+    // convergence
+    for f in fl {
+        let thermal = f.balance - f.numerical_dissipation;
+        let tol = if f.region == "domain" { 1e-8 } else { 1e-5 };
+        assert!(thermal.abs() < tol * f.scale, "{f:?}");
+    }
+    assert!(fl[0].rows.iter().all(|r| {
+        r.boundary.as_deref() != Some("interface-wall")
+            || r.group == foehncraft_flow::first_law::Group::Internal
+    }));
+    // the heater's 160 W leave the wall into the fluid
+    assert!((fl[2].e_out / 160.0 - 1.0).abs() < 1e-6, "{:?}", fl[2]);
+    let into_fluid = fl[1]
+        .rows
+        .iter()
+        .find(|r| r.boundary.as_deref() == Some("interface-wall"))
+        .unwrap();
+    assert_eq!(into_fluid.group, foehncraft_flow::first_law::Group::In);
+    assert!(
+        (into_fluid.value / 160.0 - 1.0).abs() < 1e-6,
+        "{into_fluid:?}"
+    );
+    assert!(
+        !r.warnings.iter().any(|d| d.code == diag::BAL_FIRST_LAW),
+        "{:?}",
+        r.warnings
+    );
+    let csv = std::fs::read_to_string(dir.join("balance.csv")).unwrap();
+    let last = csv.lines().last().unwrap();
+    let head = csv.lines().find(|l| l.starts_with("iteration")).unwrap();
+    assert!(
+        head.ends_with(foehncraft_flow::first_law::CSV_HEAD),
+        "{head}"
+    );
+    assert!(!last.ends_with(",,,,,,"), "{last}");
     // wall_ymin.csv: the given 1000 W/m² into the wall, face by face
     let csv = std::fs::read_to_string(dir.join("wall_ymin.csv")).unwrap();
     let mut lines = csv.lines().filter(|l| !l.starts_with('#'));
@@ -527,6 +570,35 @@ fn heated_wall_switched_on_reaches_the_steady_state() {
     assert!(last[cw].abs() < 1e-4 * last[cc], "{last:?}");
     // all of the heater's 160 W through the interface
     assert!((last[ci] / 160.0 - 1.0).abs() < 1e-4, "{last:?}");
+    // the first-law summaries: of the last step (W) and of the run (J),
+    // the domain in total energy and each region closing on its own
+    let bs = r.solves[0].balance.as_ref().unwrap();
+    for (fs, unit) in [(&bs.first_law, "W"), (&bs.first_law_run, "J")] {
+        let names: Vec<&str> = fs.iter().map(|f| f.region.as_str()).collect();
+        assert_eq!(names, ["domain", "fluid", "wall"], "{fs:?}");
+        for f in fs.iter() {
+            assert_eq!(f.unit, unit);
+            let thermal = f.balance - f.numerical_dissipation;
+            assert!(thermal.abs() < 1e-8 * f.scale, "{f:?}");
+        }
+    }
+    // over 3000 s: 160 W into the wall, the wall stores the heat of its warm-up
+    let run = &bs.first_law_run;
+    let heater = run[2]
+        .rows
+        .iter()
+        .find(|r| r.boundary.as_deref() == Some("ymin"))
+        .unwrap();
+    assert!(
+        (heater.value / (160.0 * 3000.0) - 1.0).abs() < 1e-9,
+        "{heater:?}"
+    );
+    assert!(run[2].storage > 0.0 && run[2].storage < run[2].e_in);
+    assert!(
+        !r.warnings.iter().any(|d| d.code == diag::BAL_FIRST_LAW),
+        "{:?}",
+        r.warnings
+    );
     // the probes: the temperature falls from the heated face to the
     // channel; no velocity in the solid
     let text = std::fs::read_to_string(dir.join("probes.csv")).unwrap();

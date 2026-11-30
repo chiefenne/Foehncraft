@@ -17,6 +17,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 379 | [Two concentric pipes with an air gap, one periodic module: three fluids and three solids](#periodic-cht) | 7 | periodic pairs through solid regions, `[boundary.<name>.energy] periodic = "heat-flux"`, `bulk_temperature`, a `mass_flow` drive per fluid part |
 | 221 | [Start values per region and per fluid part: every domain of an exchanger starts on its own](#start-values) | 7 | `[regions.<name>.initial]`, `temperature = "inlet"`, the start pressure of every fluid part from its own boundaries, REG007–REG010, `flow.json` `start_values` |
 | 238 | [The conservation ledger as data: a heated cavity's mass, kinetic and thermal accounts](#ledger) | 7 | `result.json` `balance.last.ledger` and `pairs`, `Rates::book`, thermal account |
+| 387c | [The first law of a conjugate case: energy in, out, sources, work and storage, per region and over the run](#first-law) | 7 | `balance.first_law`, `first_law_run`, `balance.csv` `E_in` … `first_law_relative`, BAL004 |
 | 186 | [A warm strip in a closed air enclosure, and a stratified box that stays at rest](#buoyancy) | 7 | `[gravity]`, `[buoyancy] model = "boussinesq"`, `expansion_coefficient`, `static_pressure` |
 | 195 | [Air between walls at 960 K and 240 K, a heated duct and two closed boxes](#variable-density) | 7 | `[energy] density = "variable"`, `thermodynamic_pressure`, `pressure_work`, `[buoyancy] model = "variable-density"`, `density` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
@@ -1062,6 +1063,78 @@ are the heat flows of the lid and the bottom.
 target/release/foehn flow examples/cases/flow/cavity_heated.toml --out output/cavity_heated
 pip install matplotlib
 python3 -m tools.plot.ledger_chart docs/figures/gallery output/cavity_heated
+```
+
+---
+
+<a id="first-law"></a>
+## 387c. The first law of a conjugate case: energy in, out, sources, work and storage, per region and over the run
+
+<img src="../figures/gallery/first_law_heated_wall.png" alt="Three waterfall charts of the energy over the 3000 s run of the heated wall switched on. Each starts with a blue bar of the energy that came in, a red bar of what went out, small orange and green bars of the sources and the work, a purple bar of what was stored and a black line at zero for the balance. Domain, total energy: 702 kJ in, 656 kJ out, 45.7 kJ stored, balance 0.018 J, the numerical dissipation of the kinetic energy (2.5e-8). Fluid: 657 kJ in, of it 435 kJ from the wall through the interface, 656 kJ out, 476 J stored, balance 5e-8 J. Wall: 480 kJ from the heater, 435 kJ into the fluid, 45.2 kJ stored, balance −6e-8 J" width="1386" height="440">
+
+**What it is.** On top of the ledger (gallery 238) every run with the
+energy equation prints and writes its energy balance in the notation of
+the first law:
+
+    Balance = E_in − E_out + E_source + E_work − dE/dt
+
+for the whole domain in total energy (thermal plus kinetic) and, in a
+conjugate case, for every fluid and solid region in thermal energy. E_in
+and E_out are positive and list each boundary and term (conduction,
+enthalpy and kinetic energy carried by the flow, thermal radiation, the
+stream of a periodic heat-flux pair); E_source the volume terms (heat
+sources with the heat release of reactions, radiation, latent heat, spray
+and circuit exchange, and the viscous dissipation that leaves the kinetic
+energy); E_work the pressure and viscous work at the boundaries, turning
+walls and shafts included, body forces and the drives of periodic pairs;
+dE/dt the change of the thermal and kinetic content. An interface is
+inside the domain: it is listed with both sides and not summed, and it is a
+boundary of each region it joins, so every region closes on its own. A
+steady run gives the final state in W; a transient run the last step in W
+and the whole run in J. The domain's balance holds the numerical
+dissipation of the kinetic energy (D90), listed under it; BAL004 warns when
+the rest is above `[balance] tolerance_energy`.
+
+**The case.** The heated wall switched on (gallery 159): 160 W into a
+steel wall from below, a laminar channel above it, 600 steps of 5 s. Over
+the run the heater brings 480 kJ into the wall, the wall stores 45.2 kJ
+and passes 435 kJ through the interface; the fluid takes them with 222 kJ
+of inlet enthalpy and carries 650 kJ out. Each region closes to 1e-13,
+the domain to the numerical dissipation of the kinetic energy (0.018 J of
+702 kJ).
+
+```
+$ foehn flow cht_heated_wall_transient.toml
+   Energy balance, first law, run of 3.0000E+03 s: wall (thermal energy)
+   E_in      through the boundaries                            4.800000E+05 J
+     ymin conduction                                           4.800000E+05 J
+   E_out     through the boundaries                            4.347894E+05 J
+     interface-wall interface heat                             4.347894E+05 J
+   E_source  volume sources                                    0.000000E+00 J
+   dE/dt     change of the content                             4.521063E+04 J
+     thermal energy                                            4.521063E+04 J
+   -------------------------------------------------------------------------
+   Balance = E_in − E_out + E_source + E_work − dE/dt         -5.867332E-08 J
+   relative imbalance                                            -1.222E-13
+```
+
+| Check | Result |
+|---|---|
+| Heated wall, transient, 600 steps | run: domain 2.5e-8 (the numerical dissipation), fluid 8e-14, wall −1.2e-13; last step: domain 1.8e-7, regions 1e-13 |
+| Flue-gas channel without radiation, steady | domain −1.7e-8 (numerical dissipation −5.6e-5 W of 3.4 kW), fluid 9e-11, steel 3e-13 |
+| Concentric pipes, three fluids and three solids, periodic | domain 1e-20; the six regions 1e-6 to 1e-4 (the convergence of the steady run) |
+
+| | |
+|---|---|
+| Code | `foehncraft_flow::first_law` (`of`, `frame`, `markdown`, `findings`), `balance::region_accounts`, `balance::AccountSum` |
+| Formats | `result.json` / `flow.json` `balance.first_law`, `first_law_run`; `balance.csv` columns `E_in` … `first_law_relative` ([interfaces.md](../interfaces.md#conservation-ledger-d88-d89-d90-part-4)) |
+| Tests | `first_law::tests`, `tests/cht.rs` (`conjugate_ledger_books_interfaces_inside_and_wall_csv_in_watts`, `heated_wall_switched_on_reaches_the_steady_state`), `tests/cht_periodic.rs` (`concentric_pipes_pass_the_series_heat_flow`) |
+| Recipe | [387c](../recipes/energy.md#first-law) |
+
+```
+target/release/foehn flow examples/cases/flow/cht_heated_wall_transient.toml --out output/wall_transient
+pip install matplotlib
+python3 -m tools.plot.first_law_chart docs/figures/gallery output/wall_transient first_law_heated_wall.png
 ```
 
 ---

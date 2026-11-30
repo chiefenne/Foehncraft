@@ -154,7 +154,7 @@ impl Interrupts {
 /// Why a run stopped before its end (exit code 3, D64).
 #[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct Stop {
-    /// Diagnostic code (`RUN001` … `RUN005`, or `BAL001` … `BAL003`).
+    /// Diagnostic code (`RUN001` … `RUN005`, or `BAL001` … `BAL004`).
     pub code: &'static str,
     /// `control-file`, `signal`, `wall-time`, `steps`, `iterations`,
     /// `output`, `balance`, `diagnosis`, `study-budget`.

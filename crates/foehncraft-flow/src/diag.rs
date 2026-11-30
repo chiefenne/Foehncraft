@@ -305,6 +305,7 @@ codes! {
     BAL_MASS_STEP = "BAL001", Warning, "A relative mass imbalance of a step or iteration above `[balance] tolerance_step` (D89).";
     BAL_MASS_RUN = "BAL002", Warning, "A relative mass imbalance over the run above `[balance] tolerance_run` (D89).";
     BAL_NEGATIVE_DISSIPATION = "BAL003", Warning, "A numerical dissipation of kinetic energy below `[balance] tolerance_energy`: the discretisation adds energy (D90).";
+    BAL_FIRST_LAW = "BAL004", Warning, "The first-law balance of the domain or of a region (E_in − E_out + E_source + E_work − dE/dt, less the numerical dissipation of kinetic energy, which BAL003 checks) above `[balance] tolerance_energy` relative to its largest term: an energy that the ledger does not account for.";
     // statistics of transient runs (D71)
     STAT_WINDOW = "STAT001", Warning, "The averaging window of a statistic of `[output.statistics]` is too short: the batch means are correlated (lag-1 autocorrelation above 0.3), so the confidence interval of the mean is too narrow; run longer or use fewer batches (D71).";
     // limitations of a run (D199): never a failure, the exit code stays
