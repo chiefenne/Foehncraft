@@ -78,7 +78,7 @@ pub struct EnergySection {
     /// enthalpy of the mixture (the h-form of D150 for mixtures: h_s(T, Y)
     /// in convection and storage, the enthalpy of the diffusing species,
     /// the standard heat of reaction); from there it takes full effect over
-    /// [`MIXTURE_ENTHALPY_RAMP`] iterations (default 500; 0 from the start;
+    /// 100 iterations (default 500; 0 from the start;
     /// a transient run corrects every step). Before, the temperature form
     /// alone runs, which brings the fractions near their balance: the
     /// correction holds the species residuals weighted with h_s,i, and

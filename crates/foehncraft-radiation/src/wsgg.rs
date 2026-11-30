@@ -551,8 +551,20 @@ pub fn published() -> Vec<Model> {
         species: Species::Mixture,
     });
     for (name, table, k, b, species) in [
-        ("ehlme2025_h2o", "S2", EHLME_2025_H2O_K, EHLME_2025_H2O_B, Species::H2o),
-        ("ehlme2025_co2", "S3", EHLME_2025_CO2_K, EHLME_2025_CO2_B, Species::Co2),
+        (
+            "ehlme2025_h2o",
+            "S2",
+            EHLME_2025_H2O_K,
+            EHLME_2025_H2O_B,
+            Species::H2o,
+        ),
+        (
+            "ehlme2025_co2",
+            "S3",
+            EHLME_2025_CO2_K,
+            EHLME_2025_CO2_B,
+            Species::Co2,
+        ),
     ] {
         sets.push(Model {
             name: name.into(),
@@ -610,10 +622,16 @@ pub fn select(name: &str, m: &Mixture) -> Result<Model> {
         let s = by_name(name)?;
         match s.species {
             Species::H2o if m.x_co2 > 0.0 => {
-                bail!("WSGG coefficients `{name}` are for H₂O alone: x_co2 = {}", m.x_co2)
+                bail!(
+                    "WSGG coefficients `{name}` are for H₂O alone: x_co2 = {}",
+                    m.x_co2
+                )
             }
             Species::Co2 if m.x_h2o > 0.0 => {
-                bail!("WSGG coefficients `{name}` are for CO₂ alone: x_h2o = {}", m.x_h2o)
+                bail!(
+                    "WSGG coefficients `{name}` are for CO₂ alone: x_h2o = {}",
+                    m.x_h2o
+                )
             }
             _ => return Ok(s),
         }
@@ -710,7 +728,10 @@ mod tests {
             };
             for t in (300..=2400).step_by(100) {
                 let a = m.weights(&x, f64::from(t));
-                assert!(a[0] >= 0.0 && a[1..].iter().sum::<f64>() <= 1.0, "{mr} {t} {a:?}");
+                assert!(
+                    a[0] >= 0.0 && a[1..].iter().sum::<f64>() <= 1.0,
+                    "{mr} {t} {a:?}"
+                );
             }
             // the emissivity of a long path is below one and rises with it
             let e1 = m.emissivity(&x, 1500.0, 1.0);
@@ -733,16 +754,44 @@ mod tests {
         for (n, &p) in crate::wsgg_data::BORDBAR_2021_P.iter().enumerate() {
             let m = select("bordbar2021", &mix(1.0, p)).unwrap();
             m.check().unwrap();
-            assert!(m.source.contains(&format!("Table A.{} ", n + 1)), "{}", m.source);
+            assert!(
+                m.source.contains(&format!("Table A.{} ", n + 1)),
+                "{}",
+                m.source
+            );
         }
         assert!(select("bordbar2021", &mix(1.0, 3.0)).is_err());
         assert!(by_name("bordbar2021").is_err());
         // the transcription: rows as printed in Tables A.1 and A.10 (k = 0
         // first, the coefficient of M_r⁴)
-        let d1 = [-1.017554e-3, 1.040575e-2, -3.644496e-2, 5.170700e-2, 3.165477e-1];
-        let c111 = [-6.685900e-4, 3.933149e-3, -2.841629e-4, -2.444340e-2, 2.344005e-1];
-        let c10_45 = [3.551651e-3, -3.493937e-2, 1.192537e-1, -1.540319e-1, 5.557752e-3];
-        let d80 = [-4.329598e-3, 4.717772e-2, -2.089658e-1, 5.360481e-1, 1.746660];
+        let d1 = [
+            -1.017554e-3,
+            1.040575e-2,
+            -3.644496e-2,
+            5.170700e-2,
+            3.165477e-1,
+        ];
+        let c111 = [
+            -6.685900e-4,
+            3.933149e-3,
+            -2.841629e-4,
+            -2.444340e-2,
+            2.344005e-1,
+        ];
+        let c10_45 = [
+            3.551651e-3,
+            -3.493937e-2,
+            1.192537e-1,
+            -1.540319e-1,
+            5.557752e-3,
+        ];
+        let d80 = [
+            -4.329598e-3,
+            4.717772e-2,
+            -2.089658e-1,
+            5.360481e-1,
+            1.746660,
+        ];
         let rev = |a: [f64; 5]| {
             let mut a = a;
             a.reverse();
@@ -771,7 +820,9 @@ mod tests {
             .iter()
             .map(|&p| {
                 let x = mix(1.0, p);
-                select("bordbar2021", &x).unwrap().emissivity(&x, 1200.0, 1.0 / p)
+                select("bordbar2021", &x)
+                    .unwrap()
+                    .emissivity(&x, 1200.0, 1.0 / p)
             })
             .collect();
         assert!(e.windows(2).all(|w| w[0] < w[1]), "{e:?}");
@@ -804,7 +855,10 @@ mod tests {
         for mr in [0.4, 1.0, 4.0] {
             for t in (500..=5000).step_by(250) {
                 let a = m.weights(&mix(mr, 1.0), f64::from(t));
-                assert!(a[0] >= 0.0 && a[1..].iter().sum::<f64>() <= 1.0, "{mr} {t} {a:?}");
+                assert!(
+                    a[0] >= 0.0 && a[1..].iter().sum::<f64>() <= 1.0,
+                    "{mr} {t} {a:?}"
+                );
             }
         }
         // the sets of one gas: Tables S2 and S3, refused with the other gas
@@ -825,8 +879,15 @@ mod tests {
         assert_eq!(c.absorption(&co2)[1], 68.594 * 0.1);
         assert!(select("ehlme2025_co2", &x).is_err());
         for (set, g) in [(&w, &h2o), (&c, &co2)] {
-            let (e1, e10) = (set.emissivity(g, 1500.0, 1.0), set.emissivity(g, 1500.0, 10.0));
-            assert!(0.0 < e1 && e1 < e10 && e10 < 1.0, "{}: {e1} {e10}", set.name);
+            let (e1, e10) = (
+                set.emissivity(g, 1500.0, 1.0),
+                set.emissivity(g, 1500.0, 10.0),
+            );
+            assert!(
+                0.0 < e1 && e1 < e10 && e10 < 1.0,
+                "{}: {e1} {e10}",
+                set.name
+            );
         }
     }
 
@@ -839,7 +900,13 @@ mod tests {
         assert!(by_name("bordbar2014").is_ok());
         assert_eq!(
             names(),
-            ["bordbar2014", "bordbar2021", "ehlme2025", "ehlme2025_h2o", "ehlme2025_co2"]
+            [
+                "bordbar2014",
+                "bordbar2021",
+                "ehlme2025",
+                "ehlme2025_h2o",
+                "ehlme2025_co2"
+            ]
         );
     }
 }

@@ -49,7 +49,10 @@ fn jet_flame_lists_the_reaction_heat_on_its_own() {
         .find_map(|x| x.energy.as_ref())
         .expect("energy balance");
     assert_eq!(e.reaction, Some(q));
-    assert!((f.e_source - e.source).abs() <= 1e-12 * q.abs().max(1.0), "{f:?}");
+    assert!(
+        (f.e_source - e.source).abs() <= 1e-12 * q.abs().max(1.0),
+        "{f:?}"
+    );
     // the row is the standard heat of reaction −Σ h°_f ω V of the mixture;
     // the energy rows take −Σ h_i(T) ω V, listed inside, against the
     // chemistry's (the steady eddy dissipation model takes it linear in Y
@@ -61,7 +64,11 @@ fn jet_flame_lists_the_reaction_heat_on_its_own() {
     );
     assert!((rows_q / chem - 1.0).abs() < 0.05, "{rows_q} {chem}");
     assert!((q / rows_q - 1.0).abs() < 0.05, "{q} {rows_q}");
-    assert!(f.rows.iter().any(|r| r.group == Group::Internal && r.value == rows_q));
+    assert!(
+        f.rows
+            .iter()
+            .any(|r| r.group == Group::Internal && r.value == rows_q)
+    );
     // balance.csv: the reaction column filled, the header as the summary's
     let csv = std::fs::read_to_string(dir.join("balance.csv")).unwrap();
     let head = csv.lines().find(|l| l.starts_with("iteration")).unwrap();
@@ -75,4 +82,39 @@ fn jet_flame_lists_the_reaction_heat_on_its_own() {
     let md = std::fs::read_to_string(dir.join("flow.md")).unwrap();
     assert!(md.contains("| reaction heat release |"), "flow.md");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The energy equation of a mixture is corrected to its sensible enthalpy
+/// h_s(T, Y) (the h-form of D150 for mixtures): the transient laminar
+/// methane flame (`flame_methane_air_jl4.toml`, 400 steps of 5 µs) closes its
+/// first-law balance in the last step and over the run; the temperature form
+/// alone (`mixture_enthalpy = false`) misses close to 1 %.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only")]
+fn laminar_flame_closes_its_first_law_balance_in_h_s() {
+    let cases = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/flow");
+    let text = std::fs::read_to_string(cases.join("flame_methane_air_jl4.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let run_with = |on: bool| {
+        let t = text.replace(
+            "density = \"variable\"\n\n[species]",
+            &format!("density = \"variable\"\nmixture_enthalpy = {on}\n\n[species]"),
+        );
+        assert_ne!(t, text, "the [energy] table of the case");
+        let case = FlowCase::from_toml(&t, &cases).unwrap();
+        let dir =
+            std::env::temp_dir().join(format!("foehncraft_mixture_h_{on}_{}", std::process::id()));
+        let rep = run(&case, "flame", &dir, |_| {}).unwrap();
+        let bal = rep.solves[0].balance.clone().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        (bal.first_law[0].relative, bal.first_law_run[0].relative)
+    };
+    let (step, whole) = run_with(true);
+    eprintln!("h_s form: last step {step:.3e}, run {whole:.3e}");
+    assert!(step.abs() < 1e-5, "last step {step}");
+    assert!(whole.abs() < 1e-4, "run {whole}");
+    let (step_t, whole_t) = run_with(false);
+    eprintln!("temperature form: last step {step_t:.3e}, run {whole_t:.3e}");
+    assert!(step_t.abs() > 1e-3, "the temperature form alone: {step_t}");
 }

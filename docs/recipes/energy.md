@@ -19,6 +19,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
 | 387c | [Check the energy of a run in first-law form, per region and over the run](#first-law) |
 | 387d | [See how much heat the reactions release, apart from heaters and radiation](#reaction-heat) |
+| 387e | [Close the energy balance of a reacting mixture, or get the old temperature form back](#mixture-enthalpy) |
 | 186 | [Switch on gravity and buoyancy; which pressure do my boundary values mean](#buoyancy) |
 | 195 | [Let the density of a gas follow its temperature (low-Mach variable density)](#variable-density) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
@@ -1283,10 +1284,49 @@ in the mass fractions, taken with the current fractions at every refresh,
 the chemistry summary at the state of the last renewal. Without the
 mixture (`properties = "fluid"`) the row is the energy rows' value.
 
-**A gap left in the balance.** A reacting mixture case does not close to
-round-off yet: the piloted jet flame leaves 5.7 % (BAL004), from the
-temperature form of the energy equation with a varying c_p (gallery
-387d).
+**The balance closes.** With the h-form of the mixture (recipe 387e)
+the piloted jet flame closes to 0.2 % (5.7 % with the temperature form
+alone).
+
+---
+
+<a id="mixture-enthalpy"></a>
+## 387e. Close the energy balance of a reacting mixture, or get the old temperature form back
+
+**When.** A case with `[species]` (properties `mixture`, the default) and
+`[energy]`: a flame, a furnace, mixing of gases at different
+temperatures. There is nothing to switch on: the energy equation is
+conservative in the sensible enthalpy of the mixture h_s(T, Y), with the
+enthalpy of the diffusing species and the standard heat of reaction, and
+the first-law block of the log closes (BAL004 stays quiet).
+
+**Steady runs.** The correction starts at outer iteration
+`mixture_enthalpy_start` (default 500) and grows to full effect over 100
+iterations. Start it later if the first iterations after it swing, and
+earlier for a case that starts near its solution (a restart). Run at
+least 200 iterations past the start; the balance of the log is that of
+the last iteration.
+
+```toml
+[energy]
+initial = 300.0
+density = "variable"
+mixture_enthalpy_start = 800   # steady runs only; transient runs correct every step
+```
+
+**The old temperature form.** To compare with results made before the
+correction (for example the temperatures of an older report):
+
+```
+target/release/foehn flow examples/cases/flow/jet_flame_edm_wd2.toml --out output/jet_flame_edm_t --set energy.mixture_enthalpy=false
+```
+
+Its first-law balance then misses a few per cent (5.7 % on the jet flame).
+
+**Not yet.** Sprays (`[spray]`) and phase change keep the temperature
+form: their mass sources carry an enthalpy that the spray's heat books in
+that form. Not on ranks (one rank only, as the variable density of
+mixtures).
 
 ---
 

@@ -935,7 +935,10 @@ fn mixture_weight(k: usize, start: usize) -> f64 {
 
 impl MixtureEnthalpy {
     fn of(y: &[Vec<f64>], i: usize, sp: &[foehncraft_kernels::species::Species], t: f64) -> f64 {
-        sp.iter().zip(y).map(|(d, y)| y[i] * species_sensible(d, t)).sum()
+        sp.iter()
+            .zip(y)
+            .map(|(d, y)| y[i] * species_sensible(d, t))
+            .sum()
     }
 
     /// h_s of cell `c` at T.
@@ -4948,7 +4951,11 @@ fn refresh_energy(
                     let lh = rho[c]
                         * (a0 * hv[c]
                             + a1 * hold(1, c, t1[c])
-                            + if a2 != 0.0 { a2 * hold(2, c, t2[c]) } else { 0.0 });
+                            + if a2 != 0.0 {
+                                a2 * hold(2, c, t2[c])
+                            } else {
+                                0.0
+                            });
                     corr[c] += e.volume[c] * (lt - lh) / st.dt;
                 }
             }

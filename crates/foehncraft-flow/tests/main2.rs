@@ -17,6 +17,7 @@ mod mrf;
 mod periodic;
 mod porous;
 mod quality;
+mod reaction_heat;
 mod run_ranks;
 mod schedule;
 mod sliding;
