@@ -83,6 +83,45 @@ fn concentric_pipes_pass_the_series_heat_flow() {
     // the given bulk temperatures
     assert!((b("xmin").mixed_mean.unwrap() - 360.0).abs() < 1e-9);
     assert!((b("oil_a").mixed_mean.unwrap() - 300.0).abs() < 1e-9);
+    // the ledger: the five interfaces are internal pairs that cancel, the
+    // two streams of the heat-flux pairs bring and take the heat, and the
+    // work of the two drives (each on its own fluid part) is booked, so
+    // the kinetic energy closes without a negative numerical dissipation
+    let bal = &r.solves[0].balance.as_ref().unwrap().last;
+    let th = bal
+        .ledger
+        .iter()
+        .find(|a| a.quantity == "thermal energy")
+        .unwrap();
+    assert!(th.relative.abs() < 1e-9, "{th:?}");
+    let pairs: Vec<_> = bal.pairs.iter().filter(|p| p.pair >= 3001).collect();
+    assert_eq!(pairs.len(), 5, "{:?}", bal.pairs);
+    assert!(pairs.iter().all(|p| p.residual == 0.0));
+    let stream = |n: &str| {
+        th.terms
+            .iter()
+            .find(|t| t.boundary.as_deref() == Some(n))
+            .unwrap()
+            .value
+    };
+    let (w, o) = (stream("xmin–xmax"), stream("oil_a–oil_b"));
+    assert!(w > 0.0 && o < 0.0, "{w} {o}");
+    assert!(
+        (w * per_metre - q).abs() < 1e-3 * q,
+        "{} W/m",
+        w * per_metre
+    );
+    let ke = &bal.kinetic_energy;
+    assert!(ke.body_force > 0.0, "{ke:?}");
+    assert!(
+        ke.numerical_dissipation >= -1e-9 * ke.viscous_dissipation,
+        "{ke:?}"
+    );
+    assert!(
+        r.warnings.iter().all(|w| w.code != "BAL003"),
+        "{:?}",
+        r.warnings
+    );
 }
 
 /// A laminar channel between two conducting slabs, heated from outside,

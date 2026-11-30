@@ -849,6 +849,11 @@ pub struct Physics {
     /// case with several phases (MP5), named `alpha_<phase>` and
     /// `<phase>_velocity_x`.
     pub phase_fields: Option<ReactionFields>,
+    /// The driving force per unit volume (N/m³) per cell of the periodic
+    /// pairs that act on their own fluid part (several parts, D29), for the
+    /// balances: it is not in `body_force`, which holds the driving that
+    /// acts on every cell. Set by [`Flow::physics`].
+    pub part_drive: Option<std::sync::Arc<[Vec<f64>; 3]>>,
 }
 
 impl Physics {
@@ -875,6 +880,7 @@ impl Physics {
             reaction_fields: None,
             boiling_fields: None,
             phase_fields: None,
+            part_drive: None,
         }
     }
 
@@ -1177,6 +1183,9 @@ pub struct Flow {
     pub(crate) turbulence: Option<crate::turbulence::Turbulence>,
     /// The driving of the periodic pairs (D29), one per pair.
     pub(crate) periodic: Vec<PeriodicDriving>,
+    /// Host copies of the cell masks of the periodic drivings that act on
+    /// their own fluid part (index into `periodic`), for the balances.
+    pub(crate) part_masks: Vec<(usize, std::sync::Arc<Vec<f64>>)>,
     /// Work face buffer of the mass-flow driving (the flux of a unit
     /// increment of the driving force).
     unit_flux: Option<Buf>,
@@ -1752,6 +1761,7 @@ impl Flow {
             }
         }
         let mut periodic = Vec::new();
+        let mut part_masks = Vec::new();
         for d in &bc.drives {
             let mut v = vec![0.0; nf];
             v[d.b_faces.clone()].iter_mut().for_each(|x| *x = 1.0);
@@ -1777,6 +1787,7 @@ impl Flow {
                     let (b0, b1) = (dev.alloc(nc)?, dev.alloc(nc)?);
                     dev.upload(b0, &mask)?;
                     dev.upload(b1, &mv)?;
+                    part_masks.push((periodic.len(), std::sync::Arc::new(mask)));
                     Some((b0, b1))
                 }
             } else {
@@ -1839,6 +1850,7 @@ impl Flow {
             cht: None,
             turbulence: None,
             periodic,
+            part_masks,
             unit_flux,
             coupled: None,
             sweep_fallbacks: 0,
@@ -1880,8 +1892,22 @@ impl Flow {
     /// The physics with the driving of the periodic pairs in the body
     /// force (for the output and the balances).
     pub fn physics(&self) -> Physics {
+        let part_drive = (!self.part_masks.is_empty()).then(|| {
+            let nc = self.disc.n_cells;
+            let mut f = [vec![0.0; nc], vec![0.0; nc], vec![0.0; nc]];
+            for (i, mask) in &self.part_masks {
+                let d = &self.periodic[*i];
+                for (fi, ti) in f.iter_mut().zip(d.direction) {
+                    for (v, m) in fi.iter_mut().zip(mask.iter()) {
+                        *v += d.beta * ti * m;
+                    }
+                }
+            }
+            std::sync::Arc::new(f)
+        });
         Physics {
             body_force: self.body_force(),
+            part_drive,
             ..self.phys.clone()
         }
     }

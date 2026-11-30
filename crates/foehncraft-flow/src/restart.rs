@@ -464,6 +464,7 @@ mod io {
                             a: rd(g, &wall[0])?,
                             b: rd(g, &wall[1])?,
                             gamma: rd(g, &wall[2])?,
+                            capacity: None,
                         })
                     } else {
                         None
@@ -903,6 +904,10 @@ pub(crate) fn map_state(s: &State, m: &mut dyn FieldMap) -> Result<State> {
                             a: m.boundary(&w.a)?,
                             b: m.boundary(&w.b)?,
                             gamma: m.boundary(&w.gamma)?,
+                            capacity: match &w.capacity {
+                                Some(c) => Some(m.boundary(c)?),
+                                None => None,
+                            },
                         }),
                         None => None,
                     },

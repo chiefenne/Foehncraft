@@ -1059,8 +1059,9 @@ pub fn summaries(
         return Ok(out);
     };
     let faces = sc.energy_interfaces();
+    let regions = sc.energy_interface_regions();
     if let Some(s) = out.iter_mut().find(|s| s.name == crate::energy::FIELD) {
-        for (name, q, area, mean) in faces {
+        for ((name, q, area, mean), r) in faces.into_iter().zip(regions) {
             s.boundaries.push(crate::scalar::ScalarBoundarySummary {
                 boundary: name,
                 mean,
@@ -1068,6 +1069,7 @@ pub fn summaries(
                 flux: if area > 0.0 { q / area } else { 0.0 },
                 heat_flow: Some(q),
                 enthalpy_flow: None,
+                interface: Some(r),
             });
         }
     }

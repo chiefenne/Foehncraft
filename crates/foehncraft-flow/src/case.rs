@@ -2147,13 +2147,34 @@ pub struct WallProbeScalar {
     /// Its value on the wall.
     pub wall: f64,
     /// The diffusive flux into the domain per unit area (the unit of the
-    /// scalar times m/s).
+    /// scalar times m/s; of the temperature the heat flux, W/m²).
     pub flux: f64,
 }
 
+/// The exchange coefficient of the scalar `st` at the wall face `f`:
+/// Γ_f/ρ (|S|/d_n)/|S| (m/s) of a passive scalar; of the temperature, whose
+/// equation is weighted with ρ c_p (Γ_f = k), the heat transfer
+/// coefficient k (|S|/d_n)/|S| (W/(m² K)).
+fn scalar_wall_exchange(
+    fl: &Solution,
+    geo: &Geometry,
+    st: &crate::scalar::ScalarState,
+    w: &crate::scalar::ScalarWall,
+    f: usize,
+    fb: usize,
+) -> f64 {
+    let g = w.gamma[fb] * fl.disc.dgeo[f] / norm(geo.face_area[f]);
+    if st.name == crate::energy::FIELD {
+        g
+    } else {
+        g / fl.phys.rho_face_at(f)
+    }
+}
+
 /// The wall value and the diffusive flux into the domain of the scalar
-/// `st` at the wall face `f`: φ_b = a φ_P + b, flux = Γ_f/ρ (|S|/d_n)
-/// (φ_b − φ_P). None where the scalar has no wall data.
+/// `st` at the wall face `f`: φ_b = a φ_P + b, flux = h (φ_b − φ_P) with
+/// the exchange coefficient of [`scalar_wall_exchange`] (the heat flux in
+/// W/m² of the temperature). None where the scalar has no wall data.
 fn scalar_wall_face(
     fl: &Solution,
     geo: &Geometry,
@@ -2166,7 +2187,7 @@ fn scalar_wall_face(
     let c = fl.disc.owner[f] as usize;
     let pp = st.phi[c];
     let pb = w.a[fb] * pp + w.b[fb];
-    let ex = w.gamma[fb] / fl.phys.rho_face_at(f) * fl.disc.dgeo[f] / norm(geo.face_area[f]);
+    let ex = scalar_wall_exchange(fl, geo, st, w, f, fb);
     Some((pb, ex * (pb - pp)))
 }
 
@@ -5181,10 +5202,16 @@ pub(crate) fn write_outputs(
                     "x y z m (face centroid), pressure Pa, tau_x tau_y tau_z Pa (wall shear \
                      stress), y_plus - (first cell), u_tau m/s (wall treatment), per scalar \
                      <name>_wall (wall value), <name>_flux (diffusive flux into the domain per \
-                     unit area, scalar unit m/s), <name>_h (exchange velocity flux/(wall - cell \
-                     value), m/s: h_w/(rho c_p) of a temperature) and <name>_t_plus (u_tau/h)"
+                     unit area, scalar unit m/s; temperature: heat flux W/m2), <name>_h \
+                     (flux/(wall - cell value), m/s; temperature: heat transfer coefficient \
+                     W/(m2 K)) and <name>_t_plus (u_tau over the kinematic h, h/(rho c_p) of the \
+                     temperature)"
                 } else {
-                    "x y z m (face centroid), pressure Pa, tau_x tau_y tau_z Pa (wall shear stress)"
+                    "x y z m (face centroid), pressure Pa, tau_x tau_y tau_z Pa (wall shear \
+                     stress), per scalar <name>_wall (wall value), <name>_flux (diffusive flux into \
+                     the domain per unit area, scalar unit m/s; temperature: heat flux W/m2) and \
+                     <name>_h (flux/(wall - cell value), m/s; temperature: heat transfer \
+                     coefficient W/(m2 K))"
                 },
             );
             csv.push_str(if turb.is_some() {
@@ -5213,17 +5240,23 @@ pub(crate) fn write_outputs(
                         let _ = write!(r, ",{:e},{:e}", t.y_plus[f - ni], t.u_tau[f - ni]);
                     }
                     // scalars: wall value, flux and exchange velocity
-                    let area = norm(geo.face_area[f]);
                     for st in &fl.state.scalars {
                         let Some(w) = &st.wall else { continue };
                         let Some((pb, flux)) = scalar_wall_face(fl, geo, st, f, ni) else {
                             continue;
                         };
                         let fb = f - ni;
-                        let ex = w.gamma[fb] / fl.phys.rho_face_at(f) * fl.disc.dgeo[f] / area;
+                        let ex = scalar_wall_exchange(fl, geo, st, w, f, fb);
                         let _ = write!(r, ",{pb:e},{flux:e},{ex:e}");
                         if let Some(t) = turb {
-                            let _ = write!(r, ",{:e}", t.u_tau[fb] / ex);
+                            // u_τ over the kinematic exchange coefficient:
+                            // h/(ρ c_p) of the temperature
+                            let kin = match &w.capacity {
+                                Some(c) if st.name == crate::energy::FIELD => ex / c[fb],
+                                _ if st.name == crate::energy::FIELD => f64::NAN,
+                                _ => ex,
+                            };
+                            let _ = write!(r, ",{:e}", t.u_tau[fb] / kin);
                         }
                     }
                     (mesh.face_id[f], r)

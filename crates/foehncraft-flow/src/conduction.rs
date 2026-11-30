@@ -103,6 +103,11 @@ pub(crate) struct Pair {
     /// The name in the report: `interface-<solid>` between the fluid and a
     /// solid, `interface-<a>-<b>` between two solids.
     pub name: String,
+    /// The regions on its two sides: the report's heat flows go into
+    /// `into` (the region of the lower index, the fluid between a fluid and
+    /// a solid) and come from `from`.
+    pub into: String,
+    pub from: String,
 }
 
 /// One interface face.
@@ -301,7 +306,15 @@ impl Conduction {
                             names[hi as usize]
                         )
                     };
-                    pairs.push((lo, hi, Pair { name }));
+                    pairs.push((
+                        lo,
+                        hi,
+                        Pair {
+                            name,
+                            into: names[lo as usize].clone(),
+                            from: names[hi as usize].clone(),
+                        },
+                    ));
                     pairs.len() - 1
                 }
             };
@@ -701,6 +714,15 @@ impl Conduction {
                 let ts = tw - rs * q_in / fa.area;
                 Some([fa.area, fa.area / rt, fa.area / rf, q_in, ts, tw])
             })
+            .collect()
+    }
+
+    /// The two regions of each report pair, in the order of
+    /// [`Conduction::report`]: `[into, from]`.
+    pub fn report_regions(&self) -> Vec<[String; 2]> {
+        self.pairs
+            .iter()
+            .map(|p| [p.into.clone(), p.from.clone()])
             .collect()
     }
 
