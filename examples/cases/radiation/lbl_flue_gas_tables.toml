@@ -1,0 +1,50 @@
+# The FSCK and SLW look-up tables of the flow case
+# flow/radiation_flue_gas_duct.toml (RA4, part 2): the open synthetic gas of
+# the line-by-line cases (not the spectrum of water or carbon dioxide) on a
+# small grid of temperatures (300 to 1700 K) and mole fractions of H2O and
+# CO2 around the flue gas of the duct, reference state at 1500 K.
+#
+#   foehn call radiation.lbl --input examples/cases/tools/lbl_flue_gas_tables.json
+#
+# then copy output/lbl_flue_gas_tables/flue_gas_fsck.json and
+# flue_gas_slw.json next to the flow case (they are in the repository).
+
+[lbl]
+partition = { H2O = "rigid-rotor", CO2 = "rigid-rotor" }
+grid = { start = 500.0, end = 4500.0, step = 0.02 }
+wing = 25.0
+coarse = 10
+spectrum_every = 0
+
+[[lbl.synthetic]]
+molecule = "H2O"
+centres = [1600.0, 3750.0]
+seed = 3
+
+[[lbl.synthetic]]
+molecule = "CO2"
+centres = [2350.0, 670.0]
+seed = 5
+
+[[lbl.state]]
+name = "flue"
+temperature = 1500.0
+mole_fractions = { H2O = 0.10, CO2 = 0.06 }
+
+[[lbl.table]]
+model = "fsck"
+points = 16
+split = 0.9
+reference = "flue"
+temperatures = [300.0, 500.0, 700.0, 900.0, 1100.0, 1300.0, 1500.0, 1700.0]
+fractions = { H2O = [0.05, 0.10, 0.15], CO2 = [0.03, 0.06, 0.09] }
+file = "flue_gas_fsck.json"
+
+[[lbl.table]]
+model = "slw"
+gases = 10
+cross_sections = [1e-4, 30.0]
+reference = "flue"
+temperatures = [300.0, 500.0, 700.0, 900.0, 1100.0, 1300.0, 1500.0, 1700.0]
+fractions = { H2O = [0.05, 0.10, 0.15], CO2 = [0.03, 0.06, 0.09] }
+file = "flue_gas_slw.json"

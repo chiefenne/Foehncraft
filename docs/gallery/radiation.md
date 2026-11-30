@@ -11,6 +11,9 @@ Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo t
 | 384a | [A flue-gas pass of a boiler: the gas radiates by the weighted sum of grey gases](#radiation-wsgg) | RA2 (R1f) | `[radiation.gas]` `model = "wsgg"`, `coefficients`, `x_h2o`, `x_co2`, `pressure`, `k`, `b`; `result.json` `radiation.spectral` |
 | 383 | [Line by line: the spectrum of a hot gas, a non-isothermal slab and a box with a hot zone](#line-by-line) | RA3 | tool `radiation.lbl`; `[lbl]` `lines`, `synthetic`, `partition`, `grid`, `[[lbl.state]]`, `[lbl.slab]`, `[lbl.box]` |
 | 385 | [k-distributions, the FSCK slab and our own WSGG fit from the line-by-line spectra](#fsck-wsgg) | RA3 | tool `radiation.lbl`; `[lbl.slab] fsck`, `[lbl.kdist]`, `[lbl.wsgg]` |
+| 386 | [SLW and the ALBDF tables from the line-by-line spectra](#slw-albdf) | RA3 | tool `radiation.lbl`; `[lbl.slab] slw`, `[lbl.albdf]` |
+| 387 | [FSCK and SLW look-up tables from the line-by-line spectra](#kdist-tables) | RA4 | tool `radiation.lbl`; `[[lbl.table]]`; `foehncraft_radiation::kdist_table` |
+| 387a | [A flue-gas duct whose gas radiates by FSCK and SLW look-up tables](#kdist-flow) | RA4 | `[radiation.gas]` `model = "fsck"`, `"slw"`, `table` |
 
 ---
 
@@ -373,6 +376,7 @@ target/release/foehn flow hc_fixed.toml --out output/hc_fixed
 pip install matplotlib numpy h5py
 python3 -m tools.plot.honeycomb_channel_radiation output/hc_rad output/hc_norad output/hc_fixed docs/figures/gallery
 ```
+
 ---
 
 <a id="radiation-wsgg"></a>
@@ -767,4 +771,82 @@ cargo build --release -p foehncraft-cli
 target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_tables.json
 pip install matplotlib numpy
 python3 -m tools.plot.lbl_reference tables output/lbl_synthetic_tables docs/figures/gallery/lbl_tables.png
+```
+
+---
+
+<a id="kdist-flow"></a>
+## 387a. A flue-gas duct whose gas radiates by FSCK and SLW look-up tables
+
+<img src="../figures/gallery/flue_gas_duct_kdist_temperature.png" alt="Three side views of a plane duct 2 m long and 240 mm high between steel walls 20 mm thick, the height stretched two times, coloured by temperature from 400 K (blue) to 1500 K (red). Top: the gas radiates by the FSCK look-up table; the hot core cools from 1500 K at the inlet to dark red about 1260 K at the outlet, and thin layers of 700 to 1000 K lie along both walls. Middle: a grey gas of the table's Planck mean; the core cools faster, to orange about 1120 K at the outlet. Bottom: no radiation; the core stays at 1500 K and only the layers along the walls cool. The steel stays near 400 to 450 K in all three, hotter only within the first 0.2 m" width="800" height="649">
+
+<img src="../figures/gallery/flue_gas_duct_kdist_profiles.png" alt="Left: the heat flux through the lower steel wall into the cooling along the duct on a logarithmic axis. FSCK (red line) and SLW (purple dashes) lie on top of each other from 130 kW/m² at the inlet down to 8 kW/m² at 1.3 m and up to 25 kW/m² at the outlet; both walls take 85.8 and 85.9 kW/m. The grey gas of the Planck mean (orange dots) lies up to 20 % above in the middle, 92.2 kW/m. Without radiation (blue dash-dots) the flux falls from 15 to 2 kW/m², 13.4 kW/m. Right: the gas temperature on the centre plane. FSCK and SLW fall almost straight from 1500 to 1259 and 1253 K, the grey gas bends down to 1122 K, without radiation the centre stays at 1496 K" width="800" height="307">
+
+**What it is.** RA4, part 2: the FSCK and SLW tables of gallery 387 in the
+coupled radiation of a conjugate case. `[radiation.gas] model = "fsck"` or
+`"slw"` with `table = "<file>.json"` reads a table written by
+`radiation.lbl` (`[[lbl.table]]`). Every radiation call is the grey-gas
+sum of the RA2 engine with one grey gas per g point of the table:
+
+* **The gas.** Each cell looks up the absorption coefficient κⱼ of every g
+  point at its own temperature and the mole fractions of `x_h2o` and
+  `x_co2`, and emits the share wⱼ·a(T, T₀, g₀ⱼ)·f(T) of σT⁴ in gas j (the
+  weight, the stretching factor of the reference spectrum, the band
+  fraction). The energy equation takes the emission 4σT⁴ Σ κⱼ·shareⱼ and
+  its linearisation from the same sum.
+* **The walls.** A grey wall emits the same shares of εσT⁴ at its own
+  temperature; the part outside the band of the table (1 − Σ shares) goes
+  to a transparent window gas, so the wall emits εσT⁴ in all.
+* **The record.** `result.json` `radiation.spectral` names the model, the
+  table file and the provenance of its spectra, the number of grey gases,
+  and the look-ups clamped to the table so far: a temperature or mole
+  fraction outside the axes is held at the edge and counted.
+
+**The case** (`cht_flue_gas_duct_fsck.toml`): a made-up, generic duct of
+2 m between steel walls of 20 mm (ε 0.8, k 30 W/(m K)), cooled to 400 K
+outside, 80 × 24 cells in 2D. Flue gas of 10 % H₂O and 6 % CO₂ enters at
+1500 K and 1 m/s (laminar, Re about 1200 on the height); the inlet looks
+into a plenum at 1500 K, the outlet into one at 1000 K (`surroundings`).
+**The gas is the open synthetic gas** of the line-by-line cases, not the
+spectrum of water and carbon dioxide, so the numbers say nothing about a
+real flue gas; real tables wait for HITEMP lists, which stay out of the
+repository. The tables (`lbl_flue_gas_tables.toml`, 8.5 s) are FSCK with
+16 g points and SLW with 10 grey gases, over 300 to 1700 K and 3 × 3 mole
+fractions around the gas, the reference state the inlet gas at 1500 K; 23
+and 18 kB of JSON next to the case.
+
+| gas | radiation into the walls | net emission of the gas | heat through both walls | gas at the outlet, mean / centre | radiation calls, time |
+|---|---|---|---|---|---|
+| FSCK table, 16 g points | 72.2 kW/m | 12.5 kW/m | 85.8 kW/m | 1127 / 1259 K | 10, 2.5 of 10.8 s |
+| SLW table, 10 grey gases | 72.4 kW/m | 12.8 kW/m | 85.9 kW/m | 1124 / 1253 K | 10, 2.2 of 10.3 s |
+| grey, κ = 0.151 1/m (Planck mean of the table at 1500 K) | 80.0 kW/m | 21.5 kW/m | 92.2 kW/m | 1018 / 1122 K | 10, 2.0 of 8.1 s |
+| no radiation | | | 13.4 kW/m | 1308 / 1496 K | 0.7 s |
+
+All runs converge (717, 717, 619 and 73 iterations), the radiation ledger
+closes, and no look-up is clamped. FSCK and SLW agree within 0.2 % on the
+heat into the walls and within 6 K on the gas. The grey gas of the Planck
+mean emits 70 % more: the strong lines are optically thick within a few
+centimetres and reabsorb most of their own emission, which a grey gas of
+the mean cannot do. Radiation carries 84 % of the heat into the walls,
+most of it from the hot inlet plenum; the rise of the flux at both ends is
+the walls seeing the black plenums.
+
+**Checks** (`crates/foehncraft-flow/tests`):
+
+| check | result | reference |
+|---|---|---|
+| FSCK (2 g points) and SLW (3 gases) tables of one grey gas, κ = 10 1/m at every state, in the conjugate slab of the grey checks | heat flux within 1 % of the grey gas, ledger closed, the record with model, gases, file and no clamped look-ups | the grey coupled slab |
+| a table with an `absorption_coefficient` of the material, of the other model, at another pressure, a missing file | refused (RAD001), also by `foehn flow --check` | |
+| broken tables (negative pressure, g outside 0 to 1, an infinite weight, temperatures out of order, a negative k, a wrong format, an unknown species, a band fraction of 7, deep nesting, the corpus mutations) | an error each, no panic | broken-input corpus (D202) |
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_flue_gas_tables.json   # remakes the two tables
+C=examples/cases/flow/cht_flue_gas_duct_fsck.toml
+target/release/foehn flow $C --out output/duct_fsck
+target/release/foehn flow $C --out output/duct_slw --set radiation.gas.model=slw --set radiation.gas.table=flue_gas_slw.json
+target/release/foehn flow $C --out output/duct_grey --set radiation.gas.model=grey --set materials.flue-gas.absorption_coefficient=0.1506
+# without radiation: a copy of the case without its [radiation] and [radiation.gas] tables, run to output/duct_norad
+pip install matplotlib numpy h5py
+python3 -m tools.plot.flue_gas_duct_kdist output/duct_fsck output/duct_slw output/duct_grey output/duct_norad docs/figures/gallery
 ```

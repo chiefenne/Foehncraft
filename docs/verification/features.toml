@@ -1117,7 +1117,7 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-radiation/src/exact.rs::exact_limits", what = "the own slab solution in its exact limits: radiative equilibrium (N = 0) to 2·10⁻⁴ of the integral equation, the linear profile (N → ∞), conduction plus 1 − θ₂⁴ (τ → 0), Rosseland diffusion (τ = 200) to 2 %" },
   { kind = "consistency", case = "cht_honeycomb_channel_radiation", what = "RA1: a honeycomb store quarter channel charged for 20 minutes (frozen-flow march), transparent air between ceramic walls, openings black at 1073 K and 300 K: the heat balance of every step closes to 10⁻¹², radiation 2.8 % of the run time with 268 calls; against the same case on a fixed dense schedule (own reference, 178 times the bundles) the controlled run agrees to 0.8 K in the outlet air and 2.1 K in the ceramic, radiation itself moving them by up to 20 K and 27 K", doc = "docs/gallery/radiation.md#radiation-honeycomb" },
 ]
-gaps = ["conjugate cases only (RAD001 without a solid region)", "grey diffuse walls, no scattering; the gas grey or WSGG (feature cht.radiation.wsgg), no FSCK or SLW in the coupling yet", "one rank, CPU threads: the GPU transport is not wired into the coupling", "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)", "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))", "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case", "the error estimate of the controller comes from unstratified batches (conservative)"]
+gaps = ["conjugate cases only (RAD001 without a solid region)", "grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)", "one rank, CPU threads: the GPU transport is not wired into the coupling", "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)", "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))", "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case", "the error estimate of the controller comes from unstratified batches (conservative)"]
 
 
 [[feature]]
@@ -1180,7 +1180,7 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-radiation/tests/lbl.rs::slw_converges_to_the_line_by_line_slab_and_to_fsck", what = "homogeneous isothermal slab of 0.05, 0.5 and 5 m: SLW wall fluxes within 5 % (10 grey gases), 1 % (20) and 0.25 % (40) of the exact line-by-line slab", doc = "docs/gallery/radiation.md#slw-albdf" },
   { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::slw_converges_to_the_line_by_line_slab_and_to_fsck", what = "non-isothermal 5-layer slab: SLW with 20 grey gases within 1 % of FSCK with 32 g points (same correlation, same reference state)" },
 ]
-gaps = ["synthetic lines only; no HITEMP 2010 ALBDF tables yet (wait on the data)", "rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)", "no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)", "ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387)", "SLW is not in the flow yet (waits on RA1/RA2)"]
+gaps = ["synthetic lines only; no HITEMP 2010 ALBDF tables yet (wait on the data)", "rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)", "no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)", "ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387); in the flow cht.radiation.kdist"]
 
 [[feature]]
 id = "radiation.kdist_tables"
@@ -1194,7 +1194,20 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::fsck_and_slw_tables_reproduce_the_direct_slab", what = "layers between table temperatures within 1 %, between table mole fractions (and both) within 2 % of the direct slab; no clamped look-ups" },
   { kind = "consistency", test = "crates/foehncraft-radiation/src/kdist_table.rs::broken_tables_end_in_errors", what = "broken tables (sizes, weights, axes, NaN, JSON) end in errors, never panics (D202)" },
 ]
-gaps = ["synthetic lines only; no HITEMP 2010 tables yet (wait on the data)", "the tables are not in the flow solver yet (waits on RA2; then the table reader joins the broken-input corpus)", "the correlation error of FSCK and SLW in strongly non-isothermal slabs (6 to 10 %) remains: multi-scale FSCK and the SLW reference approach are not built yet", "one pressure per table; no pressure axis", "states outside the table are clamped to its edge (counted, not extrapolated)", "no comparison with published FSCK/SLW tables or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002"]
+gaps = ["synthetic lines only; no HITEMP 2010 tables yet (wait on the data)", "the correlation error of FSCK and SLW in strongly non-isothermal slabs (6 to 10 %) remains: multi-scale FSCK and the SLW reference approach are not built yet", "one pressure per table; no pressure axis", "states outside the table are clamped to its edge (counted, not extrapolated)", "no comparison with published FSCK/SLW tables or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002"]
+
+[[feature]]
+id = "cht.radiation.kdist"
+area = "Conjugate heat transfer"
+title = "FSCK and SLW look-up tables in coupled radiation: one Monte Carlo call per g point (RA4, part 2)"
+switch = "[radiation.gas] model = \"fsck\" or \"slw\", table, x_h2o, x_co2, pressure"
+decisions = ["D201", "D202", "D367", "D368", "D371"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/cht_periodic.rs::fsck_and_slw_tables_of_one_grey_gas_are_the_grey_gas", what = "FSCK (2 g points) and SLW (3 gases) tables of one grey gas (κ = 10 1/m at every state) in the conjugate slab give the grey coupled heat flux to 1 %, the radiation ledger closes, the record names model, gases, file and 0 clamped look-ups; a material absorption coefficient beside the table, a table of the other model, another pressure and a missing file are refused (RAD001)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/broken_inputs.rs::radiation_table_reader_survives_the_corpus", what = "the table reader of a flow case on the broken-input corpus: damaged keys, values, nesting and the generic mutations end in errors, never panics (D202)" },
+  { kind = "consistency", case = "cht_flue_gas_duct_fsck", what = "RA4: a flue-gas duct of synthetic gas (x 0.10/0.06, 1500 K, steel walls cooled to 400 K), steady in 717 iterations, ledger closed, no clamped look-up: 85.8 kW/m into both walls with the FSCK table (16 g points) against 85.9 kW/m with the SLW table (10 gases), 92.2 kW/m with a grey gas of the Planck mean and 13.4 kW/m without radiation", doc = "docs/gallery/radiation.md#kdist-flow" },
+]
+gaps = ["synthetic lines only: no HITEMP 2010 tables, so no real H2O/CO2 case yet (wait on the data)", "one uniform composition and pressure over the radiating regions (no species fields)", "rank-correlated FSCK and SLW with one reference state: multi-scale FSCK (one g per bundle) and SLW-1 are not built yet", "no comparison with the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify)", "no soot, no scattering", "one rank, CPU threads (as cht.radiation)"]
 
 [[feature]]
 id = "cht.turbulent"

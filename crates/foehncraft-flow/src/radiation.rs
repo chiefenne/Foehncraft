@@ -82,7 +82,8 @@ use crate::materials::RegionKind;
 use anyhow::{Result, anyhow};
 use foehncraft_mesh::builder::MeshBuilder;
 use foehncraft_mesh::{Geometry, Mesh};
-use foehncraft_radiation::wsgg::{self, Mixture, Model};
+use foehncraft_radiation::kdist_table::KdistTable;
+use foehncraft_radiation::wsgg::{self, GreyGas, Mixture, Model};
 use foehncraft_radiation::{Domain, SIGMA, Settings, Wall};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -172,14 +173,21 @@ pub enum GasModel {
     Grey,
     /// Weighted sum of grey gases of an H₂O–CO₂ mixture (R1f, RA2).
     Wsgg,
+    /// Full-spectrum correlated k from a look-up table (RA4): one grey gas
+    /// per g point of the table.
+    Fsck,
+    /// Rank-correlated SLW from a look-up table (RA4): one grey gas per
+    /// supplemental cross section of the table.
+    Slw,
 }
 
 /// `[radiation.gas]`: the spectral model of the radiating gas (RA2).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct GasSection {
-    /// `grey` (the default: the `absorption_coefficient` of the material) or
-    /// `wsgg` (weighted sum of grey gases from the composition below).
+    /// `grey` (the default: the `absorption_coefficient` of the material),
+    /// `wsgg` (weighted sum of grey gases from the composition below), or
+    /// `fsck` or `slw` (a look-up table of `radiation.lbl`, see `table`).
     pub model: GasModel,
     /// WSGG: the name of a published set of coefficients: `bordbar2014`
     /// (the default; Bordbar, Węcel & Hyppänen, Combust. Flame 161 (2014),
@@ -211,6 +219,11 @@ pub struct GasSection {
     /// `table`: the temperatures of the fit (K, default 300 to 2500); the
     /// weights are evaluated with T held inside.
     pub temperature_range: [f64; 2],
+    /// FSCK and SLW: the look-up table (JSON of `radiation.lbl`
+    /// `[[lbl.table]]`, format `foehncraft-kdist-table-1`), relative to the
+    /// case file.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub table: String,
 }
 
 impl Default for GasSection {
@@ -225,6 +238,7 @@ impl Default for GasSection {
             b: Vec::new(),
             reference_temperature: 1000.0,
             temperature_range: [300.0, 2500.0],
+            table: String::new(),
         }
     }
 }
@@ -375,6 +389,8 @@ pub struct Coupling {
     kappa: Vec<f64>,
     /// The WSGG model and the mixture (RA2), with κ_j of its grey gases.
     wsgg: Option<(Model, Mixture, Vec<f64>)>,
+    /// The FSCK or SLW look-up table and the mixture (RA4).
+    kdist: Option<Kdist>,
     /// Per boundary face of the radiation mesh.
     faces: Vec<Face>,
     /// Names of the wall groups.
@@ -472,6 +488,156 @@ fn gas_model(g: &GasSection) -> Result<(Model, Mixture, Vec<f64>)> {
     .map_err(|e| gerr(format!("{e}")))?;
     let kappa = model.absorption(&mixture);
     Ok((model, mixture, kappa))
+}
+
+/// An FSCK or SLW look-up table of `[radiation.gas]` with the mole
+/// fractions of its species (RA4).
+#[derive(Debug)]
+struct Kdist {
+    /// `fsck` or `slw`.
+    model: GasModel,
+    table: KdistTable,
+    /// The file of the table, for the record.
+    file: String,
+    /// The mole fractions in the order of the table's species.
+    x: Vec<f64>,
+    mixture: Mixture,
+    /// Look-ups clamped to the edges of the table so far.
+    clamped: u64,
+}
+
+/// The FSCK or SLW table of `[radiation.gas]` (RA4): read, checked against
+/// the section (model, species, pressure).
+fn kdist_model(g: &GasSection) -> Result<Kdist> {
+    let gerr = |m: String| {
+        crate::diag::err(
+            crate::diag::Diagnostic::new(crate::diag::RAD_CONFIG, m)
+                .key("radiation.gas".to_string()),
+        )
+    };
+    let name = if g.model == GasModel::Fsck {
+        "fsck"
+    } else {
+        "slw"
+    };
+    if g.table.is_empty() {
+        return Err(gerr(format!(
+            "[radiation.gas] model = \"{name}\" needs `table`: the JSON of a look-up table \
+             (`foehn call radiation.lbl` with [[lbl.table]])"
+        )));
+    }
+    if !g.coefficients.is_empty() || !g.k.is_empty() || !g.b.is_empty() {
+        return Err(gerr(format!(
+            "[radiation.gas] coefficients, k and b belong to model = \"wsgg\", not to `{name}`"
+        )));
+    }
+    if !(g.x_h2o >= 0.0 && g.x_co2 >= 0.0 && g.x_h2o + g.x_co2 > 0.0 && g.x_h2o + g.x_co2 <= 1.0) {
+        return Err(gerr(format!(
+            "[radiation.gas] x_h2o = {}, x_co2 = {}: mole fractions ≥ 0 with a sum in (0, 1]",
+            g.x_h2o, g.x_co2
+        )));
+    }
+    let text = std::fs::read_to_string(&g.table)
+        .map_err(|e| gerr(format!("[radiation.gas] table `{}`: {e}", g.table)))?;
+    let table = KdistTable::from_json(&text)
+        .map_err(|e| gerr(format!("[radiation.gas] table `{}`: {e:#}", g.table)))?;
+    if table.model != name {
+        return Err(gerr(format!(
+            "[radiation.gas] model = \"{name}\" but the table `{}` is a {} table",
+            g.table, table.model
+        )));
+    }
+    let mut x = Vec::with_capacity(table.species.len());
+    for sp in &table.species {
+        x.push(match sp.as_str() {
+            "H2O" => g.x_h2o,
+            "CO2" => g.x_co2,
+            other => {
+                return Err(gerr(format!(
+                    "[radiation.gas] the table `{}` has the species `{other}`; the gas \
+                     section gives only x_h2o and x_co2",
+                    g.table
+                )));
+            }
+        });
+    }
+    for (sp, v) in [("H2O", g.x_h2o), ("CO2", g.x_co2)] {
+        if v > 0.0 && !table.species.iter().any(|s| s == sp) {
+            return Err(gerr(format!(
+                "[radiation.gas] x_{} = {v} but the table `{}` has no {sp} axis",
+                sp.to_lowercase(),
+                g.table
+            )));
+        }
+    }
+    if g.pressure.is_nan()
+        || g.pressure <= 0.0
+        || ((g.pressure - table.pressure) / table.pressure).abs() > 0.01
+    {
+        return Err(gerr(format!(
+            "[radiation.gas] pressure = {} Pa but the table `{}` is for {} Pa (a table holds \
+             one pressure; build one for this pressure)",
+            g.pressure, g.table, table.pressure
+        )));
+    }
+    let file = std::path::Path::new(&g.table)
+        .file_name()
+        .map_or_else(|| g.table.clone(), |f| f.to_string_lossy().into_owned());
+    Ok(Kdist {
+        model: g.model,
+        table,
+        file,
+        x,
+        mixture: Mixture {
+            x_h2o: g.x_h2o,
+            x_co2: g.x_co2,
+            pressure: g.pressure,
+        },
+        clamped: 0,
+    })
+}
+
+/// Reads and checks the look-up table of an FSCK or SLW gas section as a
+/// run does (the broken-input corpus goes through it, D202); `Ok` for the
+/// other models.
+pub fn check_gas_table(g: &GasSection) -> Result<()> {
+    if matches!(g.model, GasModel::Fsck | GasModel::Slw) {
+        kdist_model(g)?;
+    }
+    Ok(())
+}
+
+impl Kdist {
+    /// Per cell at `t` the κ_j of the g points (`kappa[j][c]`) and the
+    /// emission shares (`share[j][c]`, w_j a_j f of σT⁴); per boundary face
+    /// at `tf` the shares of the walls (`face[j][f]`).
+    #[allow(clippy::type_complexity)]
+    fn points(&mut self, t: &[f64], tf: &[f64]) -> (Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<Vec<f64>>) {
+        let n = self.table.n();
+        let mut look = self.table.lookup();
+        let mut kap = vec![vec![0.0; t.len()]; n];
+        let mut share = vec![vec![0.0; t.len()]; n];
+        let mut face = vec![vec![0.0; tf.len()]; n];
+        let (mut k, mut s) = (vec![0.0; n], vec![0.0; n]);
+        for (c, &tc) in t.iter().enumerate() {
+            look.kappa(tc, &self.x, &mut k);
+            look.shares(tc, &mut s);
+            for j in 0..n {
+                kap[j][c] = k[j];
+                share[j][c] = s[j];
+            }
+        }
+        for (f, &x) in tf.iter().enumerate() {
+            if x > 0.0 {
+                look.shares(x, &mut s);
+                for j in 0..n {
+                    face[j][f] = s[j];
+                }
+            }
+        }
+        self.clamped += look.clamped;
+        (kap, share, face)
+    }
 }
 
 /// The material of an energy region (`fluid` the fluid's).
@@ -585,6 +751,10 @@ impl Coupling {
         // the spectral model of the gas
         let wsgg = match &sec.gas {
             Some(g) if g.model == GasModel::Wsgg => Some(gas_model(g)?),
+            _ => None,
+        };
+        let kdist = match &sec.gas {
+            Some(g) if matches!(g.model, GasModel::Fsck | GasModel::Slw) => Some(kdist_model(g)?),
             _ => None,
         };
         // the radiating cells
@@ -859,10 +1029,11 @@ impl Coupling {
             .iter()
             .map(|&c| kappa_mat[mat_cell[c as usize] as usize])
             .collect();
-        if wsgg.is_some() && kappa.iter().any(|&k| k > 0.0) {
+        if (wsgg.is_some() || kdist.is_some()) && kappa.iter().any(|&k| k > 0.0) {
             return Err(err(
-                "[radiation.gas] model = \"wsgg\": the gas absorbs by its composition; leave \
-                 `absorption_coefficient` out of the material of the radiating regions"
+                "[radiation.gas] model = \"wsgg\", \"fsck\" or \"slw\": the gas absorbs by its \
+                 composition; leave `absorption_coefficient` out of the material of the \
+                 radiating regions"
                     .into(),
             ));
         }
@@ -876,6 +1047,7 @@ impl Coupling {
             cell,
             kappa,
             wsgg,
+            kdist,
             faces,
             groups,
             solves: 0,
@@ -915,8 +1087,17 @@ impl Coupling {
     /// One radiation call at the cell temperatures `t` and the boundary
     /// face temperatures `tf` of the radiation mesh, with about `bundles`
     /// bundles: one grey call, or one per grey gas of the WSGG model with
-    /// the bundles shared by the power of each gas (RA2).
-    fn transport(&self, t: &[f64], tf: &[f64], bundles: u64) -> Result<Tally> {
+    /// the bundles shared by the power of each gas (RA2), or one per g
+    /// point of the FSCK or SLW table (`points`: κ_j and the shares of the
+    /// cells and of the walls, RA4).
+    #[allow(clippy::type_complexity)]
+    fn transport(
+        &self,
+        t: &[f64],
+        tf: &[f64],
+        bundles: u64,
+        points: Option<&(Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<Vec<f64>>)>,
+    ) -> Result<Tally> {
         let dom = Domain::whole(&self.mesh, &self.geo);
         let nf = self.faces.len();
         // the wall of face f at its temperature times s
@@ -935,6 +1116,39 @@ impl Coupling {
             call,
             ..Settings::default()
         };
+        if let Some((kap, share, face)) = points {
+            // the transparent part of the walls' emission: outside the band
+            // of the table and the part the g points miss (1 − Σ shares)
+            let nc = t.len();
+            let window: Vec<f64> = (0..nf)
+                .map(|f| (1.0 - face.iter().map(|s| s[f]).sum::<f64>()).max(0.0))
+                .collect();
+            let mut gases = vec![GreyGas {
+                kappa: vec![0.0; nc],
+                cell_weight: vec![0.0; nc],
+                face_weight: window,
+            }];
+            for j in 0..kap.len() {
+                gases.push(GreyGas {
+                    kappa: kap[j].clone(),
+                    cell_weight: share[j].clone(),
+                    face_weight: face[j].clone(),
+                });
+            }
+            let walls: Vec<Wall> = (0..nf).map(|f| wall(f, 1.0)).collect();
+            let sum =
+                wsgg::solve_grey_sum(&dom, t, &walls, &gases, &settings(bundles, self.calls))?;
+            return Ok(Tally {
+                absorbed: sum.absorbed,
+                source_error: sum.source_error,
+                wall_absorbed: sum.wall_absorbed,
+                wall_incident: sum.wall_incident,
+                wall_net_error: sum.wall_net_error,
+                escaped: sum.escaped,
+                bundles: sum.bundles,
+                closed: sum.closed,
+            });
+        }
         let Some((model, mixture, _)) = &self.wsgg else {
             let walls: Vec<Wall> = (0..nf).map(|f| wall(f, 1.0)).collect();
             let sol = dom.solve_faces(t, &self.kappa, &walls, &settings(bundles, self.calls))?;
@@ -1033,11 +1247,18 @@ impl Coupling {
                 Role::Open { t: x, .. } => x,
             })
             .collect();
+        // FSCK or SLW (RA4): κ_j and the emission shares of the g points at
+        // the cell and wall temperatures, looked up in the table
+        let points = self.kdist.as_mut().map(|k| k.points(&t_sub, &tf));
         // the absorption coefficient of the emission per cell: the grey κ,
-        // or the Planck mean Σ a_j κ_j of the grey gases (RA2)
-        let kap: Vec<f64> = match &self.wsgg {
-            Some((m, x, _)) => t_sub.iter().map(|&tc| m.planck_mean(x, tc)).collect(),
-            None => self.kappa.clone(),
+        // or the Planck mean Σ a_j κ_j of the grey gases (RA2), or
+        // Σ_j κ_j w_j a_j f of the g points of the table (RA4)
+        let kap: Vec<f64> = match (&points, &self.wsgg) {
+            (Some((k, sh, _)), _) => (0..t_sub.len())
+                .map(|c| k.iter().zip(sh).map(|(k, s)| k[c] * s[c]).sum())
+                .collect(),
+            (None, Some((m, x, _))) => t_sub.iter().map(|&tc| m.planck_mean(x, tc)).collect(),
+            (None, None) => self.kappa.clone(),
         };
         let sfirst = self.mesh.n_interior_faces();
         let area = |f: usize| -> f64 {
@@ -1092,7 +1313,7 @@ impl Coupling {
         self.in_mean += 1;
         let bundles = self.next_bundles;
         let clock = Instant::now();
-        let sol = self.transport(&t_sub, &tf, bundles)?;
+        let sol = self.transport(&t_sub, &tf, bundles, points.as_ref())?;
         self.seconds += clock.elapsed().as_secs_f64();
         self.calls += 1;
         let interval = if first { 0 } else { since };
@@ -1298,15 +1519,36 @@ impl Coupling {
             relative_error: rel,
             mean_error: self.mean_error,
             ledger_closed: closed,
-            spectral: self.wsgg.as_ref().map(|(m, x, k)| RadiationGas {
-                model: "wsgg".into(),
-                coefficients: m.name.clone(),
-                source: m.source.clone(),
-                gases: m.gases(),
-                ratio: x.ratio(),
-                partial_pressure: x.partial_pressure(),
-                absorption: k.clone(),
-            }),
+            spectral: self
+                .wsgg
+                .as_ref()
+                .map(|(m, x, k)| RadiationGas {
+                    model: "wsgg".into(),
+                    coefficients: m.name.clone(),
+                    source: m.source.clone(),
+                    gases: m.gases(),
+                    ratio: x.ratio(),
+                    partial_pressure: x.partial_pressure(),
+                    absorption: k.clone(),
+                })
+                .or_else(|| {
+                    self.kdist.as_ref().map(|k| RadiationGas {
+                        model: if k.model == GasModel::Fsck {
+                            "fsck".into()
+                        } else {
+                            "slw".into()
+                        },
+                        coefficients: k.file.clone(),
+                        source: format!(
+                            "{} (look-ups clamped to the table so far: {})",
+                            k.table.provenance, k.clamped
+                        ),
+                        gases: k.table.n(),
+                        ratio: k.mixture.ratio(),
+                        partial_pressure: k.mixture.partial_pressure(),
+                        absorption: Vec::new(),
+                    })
+                }),
         };
         Ok(())
     }
