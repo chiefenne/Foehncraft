@@ -177,8 +177,10 @@ fn conjugate_ledger_books_interfaces_inside_and_wall_csv_in_watts() {
         let tol = if f.region == "domain" { 1e-8 } else { 1e-5 };
         assert!(thermal.abs() < tol * f.scale, "{f:?}");
     }
+    // (the zero rows of the wall faces of the kinetic energy stay in the data)
     assert!(fl[0].rows.iter().all(|r| {
         r.boundary.as_deref() != Some("interface-wall")
+            || r.value == 0.0
             || r.group == foehncraft_flow::first_law::Group::Internal
     }));
     // the heater's 160 W leave the wall into the fluid
