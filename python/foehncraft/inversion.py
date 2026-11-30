@@ -40,7 +40,7 @@ from typing import Any
 
 import numpy as np
 
-__all__ = ["RandomField", "Inversion", "eki"]
+__all__ = ["RandomField", "Inversion", "balanced_noise", "bounded_exp", "eki"]
 
 
 class RandomField:
@@ -48,7 +48,9 @@ class RandomField:
     function of x, y), from the leading Karhunen–Loève modes of a
     squared-exponential covariance σ² exp(−r²/(2ℓ²)), ℓ one length or one
     per axis (lx, ly[, lz]) for fields stretched along a shear layer; `taper` (m) blends
-    the field to zero towards the edge of the region."""
+    the field to zero towards the edge of the region, and `condition` (one
+    factor in [0, 1] per cell) shields the layers where the model is
+    trusted, for example near walls (the conditioned inversion of L37)."""
 
     def __init__(
         self,
@@ -61,6 +63,7 @@ class RandomField:
         modes: int,
         z: Sequence[float] | None = None,
         taper: float = 0.0,
+        condition: Sequence[float] | None = None,
     ) -> None:
         self.x = np.asarray(x, dtype=float)
         self.y = np.asarray(y, dtype=float)
@@ -98,6 +101,11 @@ class RandomField:
                     dk = np.sqrt(((p[:, None, :] - q[None, k : k + 2048, :]) ** 2).sum(axis=2))
                     dist = np.minimum(dist, dk.min(axis=1))
                 w = np.clip(dist / taper, 0.0, 1.0)
+        if condition is not None:
+            # conditioning (L37): a factor per cell in [0, 1] that shields
+            # layers where the model is trusted (attached, near-wall)
+            c = np.clip(np.asarray(condition, dtype=float), 0.0, 1.0)
+            w = w * c[idx]
         self.weight = w
 
     def values(self, theta: Sequence[float]) -> np.ndarray:
@@ -106,6 +114,25 @@ class RandomField:
         out = np.zeros(len(self.x))
         out[self.idx] = self.weight * (self.basis @ t)
         return out
+
+
+def bounded_exp(f: np.ndarray, bound: float) -> np.ndarray:
+    """β = exp(b tanh(f / b)): exp(f) for small f, kept inside
+    (exp(−b), exp(b)), smooth in f so the ensemble update still works."""
+    return np.exp(bound * np.tanh(np.asarray(f, dtype=float) / bound))
+
+
+def balanced_noise(std: Sequence[float], groups: Sequence[int]) -> np.ndarray:
+    """Scales the noise of each group of observations (sizes `groups`, in
+    order) by sqrt(n / n_smallest), so that every group weighs the same in
+    the misfit whatever its number of points."""
+    s = np.asarray(std, dtype=float).copy()
+    n0 = min(g for g in groups if g > 0)
+    i = 0
+    for g in groups:
+        s[i : i + g] *= np.sqrt(g / n0)
+        i += g
+    return s
 
 
 @dataclass

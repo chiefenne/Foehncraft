@@ -973,6 +973,16 @@ with fc.Session("my_sst_case.toml") as s:          # a case a session holds (rec
   dominates the fit unless its noise is raised.
 - Check the misfit history (`res.history`) and the β range. A β far from
   1 in a thin layer is a sign that the data are met in an unphysical way.
+  Condition the inversion (L37): shield the layers where the model is
+  trusted, bound β, and balance the groups of observations:
+
+  ```python
+  from foehncraft.inversion import balanced_noise, bounded_exp
+  shield = np.clip((wall_distance - 0.05) / 0.25, 0.0, 1.0)
+  field = RandomField(..., condition=shield)
+  beta = bounded_exp(field.values(theta), np.log(2.5))   # 0.4 < β < 2.5
+  res = eki(forward, y, balanced_noise(std, [n_cf, n_cp, n_profiles]), ...)
+  ```
 - The whole step example is `examples/python/inversion_backstep_sst.py`
   ([gallery 199b](../gallery/turbulence.md#field-inversion)), about 40
   minutes with 20 members and 6 iterations.

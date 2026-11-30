@@ -1402,19 +1402,19 @@ python3 -m tools.plot.correction_fields docs/figures/gallery/correction_fields_d
 <a id="field-inversion"></a>
 ## 199b. Field inversion without an adjoint: β of SST on the backward-facing step from measurements
 
-<img src="../figures/gallery/inversion_backstep_sst.png" alt="Backward-facing step, k-omega SST. Top: the correction field beta found by ensemble Kalman inversion behind the step, below 0.1 in a thin layer on the lower wall around x = 5 H, above 1 in the shear layer at y about 1.2 H and near x = 13 H; markers of the reattachment of the experiment at 6.26 H, of plain SST at 6.76 H and of SST with beta at 5.88 H. Middle: skin friction and wall pressure of the lower wall, experiment, SST and SST with beta, and the misfit falling from 2.5 to 1.4 over six iterations. Bottom: velocity profiles at x/H = 1, 4, 6 and 10; with beta the profiles at 4, 6 and 10 H follow the measurements closely" width="1650" height="1056">
+<img src="../figures/gallery/inversion_backstep_sst.png" alt="Backward-facing step, k-omega SST. Top: the conditioned correction field beta found by ensemble Kalman inversion behind the step, about 2 in the shear layer from x = 4 to 14 H at y about 1.5 H, about 0.5 in a band inside the bubble at y = 0.2 H around x = 6 H, below 1 at the top of the early shear layer, and 1 at the wall; markers of the reattachment of the experiment at 6.26 H, of plain SST at 6.76 H and of SST with beta at 6.01 H. Middle: skin friction and wall pressure of the lower wall, experiment, SST and SST with beta, and the misfit falling to 0.96 over six iterations. Bottom: velocity profiles at x/H = 1, 4, 6 and 10; with beta the profiles at 6 and 10 H move onto the measurements" width="1650" height="1056">
 
 **A correction field from data, with no adjoint.** Gallery 199a puts a
 correction field β on the production of k by hand. Here it is found
 from measurements with an ensemble Kalman inversion (D167,
-`foehncraft.inversion`). β = exp(f), where f is a smooth random field
-behind the step: 20 Karhunen–Loève modes of a squared-exponential
-covariance, with correlation lengths 2 H along the flow and 0.5 H across
-it, a standard deviation of 0.5, and a taper to β = 1 at the edge of
-0 < x < 14 H, y < 2.5 H. Twenty members are run as flow sessions (D105).
-Each one starts from the snapshot of the converged plain SST and advances
-200 iterations with its β. The members are then moved together towards
-the data by the Kalman gain that the ensemble estimates (Iglesias, Law &
+`foehncraft.inversion`). β comes from a smooth random field f behind the
+step: 20 Karhunen–Loève modes of a squared-exponential covariance, with
+correlation lengths 2 H along the flow and 0.5 H across it, a standard
+deviation of 0.5, and a taper to β = 1 at the edge of 0 < x < 14 H,
+y < 2.5 H. Twenty members are run as flow sessions (D105). Each one
+starts from the snapshot of the converged plain SST and advances 200
+iterations with its β. The members are then moved together towards the
+data by the Kalman gain that the ensemble estimates (Iglesias, Law &
 Stuart 2013; Zhang, Xiao, Luo & He 2022). The data are those of Driver &
 Seegmiller (1985), already in the repository for gallery 89:
 
@@ -1424,37 +1424,45 @@ Seegmiller (1985), already in the repository for gallery 89:
 Noise: the stated uncertainty of the experiment for C_f, 0.02 for C_p,
 0.03 for u.
 
-| | SST | SST with β | experiment |
-|---|---|---|---|
-| reattachment x_r / H | 6.76 | 5.88 | 6.26 ± 0.10 |
-| misfit, all 128 values | 2.40 | 1.48 | |
-| misfit, profiles | 2.65 | 1.15 | |
-| misfit, C_p | 0.98 | 1.05 | |
-| misfit, C_f | 2.62 | 2.78 | |
+**Conditioning (L37).** A first, plain inversion fitted the data in an
+unphysical way: β fell below 0.1 in a thin layer on the wall and rose to
+4.5 in the shear layer. The result above is conditioned in three ways:
 
-The misfit is the RMS of the residuals divided by their noise.
+- `condition` shields the wall layer: f is zero within 0.05 H of the
+  wall and reaches full strength at 0.3 H, so the near-wall behaviour of
+  SST stays as it is.
+- `bounded_exp` keeps β = exp(b tanh(f/b)) between 0.4 and 2.5.
+- `balanced_noise` gives the three groups (C_f, C_p, profiles) the same
+  weight, so the 84 profile points no longer dominate the fit.
 
-Six iterations take 140 session runs, 39 minutes on one core. The β
-found moves reattachment from 8 % too late to 6 % too early.
+| | SST | plain inversion | conditioned inversion | experiment |
+|---|---|---|---|---|
+| reattachment x_r / H | 6.76 | 5.88 | 6.01 | 6.26 ± 0.10 |
+| misfit, C_f | 2.62 | 2.78 | 1.70 | |
+| misfit, C_p | 0.98 | 1.05 | 0.58 | |
+| misfit, profiles | 2.65 | 1.15 | 1.85 | |
+| misfit, all 128 values | 2.40 | 1.48 | 1.65 | |
+| β range | 1 | 0.08 to 4.5 | 0.44 to 2.19 | |
 
-What works:
-- The profiles at 4, 6 and 10 H now lie on the measurements.
-- The recovery of C_f behind the bubble reaches the measured 2·10⁻³,
-  where plain SST stays at 1.6·10⁻³.
-- The pressure rise after reattachment is the measured one.
+The misfit is the RMS of the residuals divided by the measured noise,
+without the balancing.
 
-What does not:
-- The friction inside the bubble overshoots (−1.7·10⁻³ against
-  −1.0·10⁻³).
-- The β is extreme: below 0.1 in a thin layer on the wall around x = 5 H,
-  up to 4.5 in the shear layer. Too little turbulence at the wall and more
-  in the shear layer is how the data are met. It is not a physical model.
+With the conditions, C_f and C_p are now the closest of the three, in
+the bubble as well as in the recovery. The profiles are fitted less
+tightly than in the plain run, but without its near-wall backflow
+artefact at x = 1 H. Reattachment moves from 8 % too late to 4 % too
+early.
 
-This is what the method gives without constraints. The conditioning of
-L37 (β kept at 1 in attached and near-wall layers, bounds on β), more
-members and a held-out case (D165) come next. The β of one case does not
-carry over to another flow: that needs the expressions of the flow
-features that L37 fits to such fields.
+β reads as a model statement: about 2 in the separated shear layer, where
+SST is known to give too little turbulent shear stress (its stress
+limiter), and below 1 at the top of the early shear layer and in a band
+inside the bubble. The six iterations take 140 session runs, 57 minutes
+on one core.
+
+The β of one case does not carry over to another flow. That needs the
+expressions of the flow features that L37 fits to such fields, and a
+held-out check (D165). The run with `--no-condition` reproduces the plain
+inversion.
 
 - The β runs on to 800 iterations for the final numbers. Its reattachment
   then moves by less than 0.01 H from the value after 200, so the short

@@ -618,7 +618,7 @@
     "gaps written"
    ],
    "gaps": [
-    "the β found on the step is unconstrained (0.08 to 4.5) and overshoots the friction in the bubble and the reattachment (5.88 H against 6.26 H); the conditioning of L37 (β = 1 in attached and near-wall layers, bounds) is not built",
+    "the conditioned β still puts reattachment 4 % early (6.01 H against 6.26 ± 0.10 H); the shield uses the distance to the lower wall of this case, not a general wall distance or an attached-flow sensor",
     "no held-out case and no acceptance by D165; the β is case-specific",
     "the study type in foehncraft.study with parallel members and the inversion of expression constants (D166) are not built; members run one after the other in one session",
     "a found β cannot yet be written as a [corrections] file for foehn flow",

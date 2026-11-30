@@ -40,7 +40,7 @@ from pathlib import Path
 
 import foehncraft as fc
 import numpy as np
-from foehncraft.inversion import RandomField, eki
+from foehncraft.inversion import RandomField, balanced_noise, bounded_exp, eki
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "examples/studies"))
@@ -60,6 +60,10 @@ SST = {
     "solver.max_iterations": 100000,
 }
 REGION = {"x": (0.0, 14.0), "y": (0.0, 2.5)}
+# conditioning (L37): no correction within SHIELD[0] of the lower wall,
+# full from SHIELD[1] on (in H), and β bounded to (1/2.5, 2.5)
+SHIELD = (0.05, 0.3)
+BOUND = float(np.log(2.5))
 
 
 class Step:
@@ -161,6 +165,12 @@ def main() -> None:
     ap.add_argument(
         "--redraw", action="store_true", help="only the figure of a finished run"
     )
+    ap.add_argument(
+        "--no-condition",
+        dest="condition",
+        action="store_false",
+        help="the plain inversion: no wall shield, no bounds, the noise as measured",
+    )
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
 
@@ -175,6 +185,8 @@ def main() -> None:
     def inside(x, yy):
         return (x > REGION["x"][0]) & (x < REGION["x"][1]) & (yy < REGION["y"][1])
 
+    # the distance from the lower wall (the region lies behind the step)
+    shield = np.clip((step.y - SHIELD[0]) / (SHIELD[1] - SHIELD[0]), 0.0, 1.0)
     field = RandomField(
         step.x,
         step.y,
@@ -183,7 +195,15 @@ def main() -> None:
         sigma=0.5,
         modes=a.modes,
         taper=0.5,
+        condition=shield if a.condition else None,
     )
+    # every group (C_f, C_p, profiles) weighs the same in the fit
+    std_fit = balanced_noise(std, n) if a.condition else std
+
+    def beta_of(theta):
+        f = field.values(theta)
+        return bounded_exp(f, BOUND) if a.condition else np.exp(f)
+
     print(
         f"{len(y)} observations ({n[0]} C_f, {n[1]} C_p, {n[2]} profile points); "
         f"{int(field.mask.sum())} cells in the region, {field.modes} modes "
@@ -196,9 +216,7 @@ def main() -> None:
 
     def forward(theta):
         calls[0] += 1
-        return pick(
-            step.quantities(step.fields(np.exp(field.values(theta)))), step.wall_x
-        )
+        return pick(step.quantities(step.fields(beta_of(theta))), step.wall_x)
 
     def report(it, rec):
         print(
@@ -221,14 +239,14 @@ def main() -> None:
     res = eki(
         forward,
         y,
-        std,
+        std_fit,
         n_params=field.modes,
         ensemble=a.ensemble,
         iterations=a.iterations,
         seed=a.seed,
         callback=report,
     )
-    beta = np.exp(field.values(res.mean))
+    beta = beta_of(res.mean)
     # the result runs on to the iterations of the plain run (800)
     short = step.quantities(step.fields(beta))
     corr = step.quantities(step.fields(beta, 800))
@@ -266,6 +284,13 @@ def main() -> None:
                 "region": REGION,
                 "energy": field.energy,
             },
+            "conditioning": {
+                "wall_shield": list(SHIELD),
+                "beta_bounds": [float(np.exp(-BOUND)), float(np.exp(BOUND))],
+                "balanced_noise": True,
+            }
+            if a.condition
+            else None,
             "summary": summary,
         }
     )

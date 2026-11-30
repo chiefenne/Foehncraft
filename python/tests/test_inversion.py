@@ -3,7 +3,7 @@
 import numpy as np
 from conftest import needs_native
 
-from foehncraft.inversion import RandomField, eki
+from foehncraft.inversion import RandomField, balanced_noise, bounded_exp, eki
 
 
 def test_one_step_on_a_linear_problem_is_the_kalman_posterior():
@@ -43,6 +43,20 @@ def test_the_random_field_lives_in_its_region():
     assert np.allclose(f.weight[np.isclose(xi, 1.9)], 1.0 / 3.0)
     assert np.all(f.weight[xi < 1.65] == 1.0)
     assert 0.9 < f.energy <= 1.0
+
+
+def test_conditioning_bounds_and_balance():
+    x, y = np.meshgrid(np.linspace(0, 2, 21), np.linspace(0, 1, 11))
+    x, y = x.ravel(), y.ravel()
+    shield = np.clip((y - 0.1) / 0.2, 0.0, 1.0)
+    f = RandomField(x, y, inside=x > -1, length=0.5, sigma=1.0, modes=6, condition=shield)
+    v = f.values(np.full(f.modes, 3.0))
+    assert np.all(v[y <= 0.1] == 0.0) and np.abs(v[y >= 0.3]).max() > 0.0
+    b = bounded_exp(np.array([-50.0, -0.01, 0.0, 0.01, 50.0]), np.log(2.5))
+    assert abs(b.min() - 0.4) < 1e-9 and abs(b.max() - 2.5) < 1e-9
+    assert abs(b[3] - np.exp(0.01)) < 1e-5 and b[2] == 1.0
+    s = balanced_noise(np.ones(6), [1, 4, 1])
+    assert np.allclose(s, [1, 2, 2, 2, 2, 1])
 
 
 SST_CAVITY = """
