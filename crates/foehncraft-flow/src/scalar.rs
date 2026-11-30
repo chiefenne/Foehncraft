@@ -773,6 +773,13 @@ struct EnergyField {
     /// "mixture"`): c_p per cell and face, λ and μ per face, in place of
     /// the fluid's.
     mixture: Option<MixtureProps>,
+    /// With `properties = "mixture"`: what the h-form correction (D150)
+    /// of the mixture takes, set before each refresh.
+    mix_h: Option<MixtureEnthalpy>,
+    /// Steady refreshes of the energy equation with a mixture so far, and
+    /// the iteration from which the mixture's correction acts.
+    mix_count: usize,
+    mix_start: usize,
     /// h_s(T) per material, in which the equation is conservative (D150).
     h: Vec<crate::energy::Enthalpy>,
     /// The thermal wall function on the fluid side of the interface faces
@@ -882,6 +889,89 @@ pub struct MixtureProps {
     pub k_face: Vec<f64>,
     /// μ per face.
     pub mu_face: Vec<f64>,
+}
+
+/// The h-form correction (D150) of a species mixture: the energy equation
+/// is conservative in the sensible enthalpy of the mixture
+/// h_s(T, Y) = Σ_i Y_i h_s,i(T), and its residual at convergence is that of
+///
+///   ∂(ρ h_s)/∂t + ∇·(ρ u h_s) = ∇·(λ ∇T) − ∇·(Σ_i h_s,i J_i) − Σ_i h°_f,i ω_i
+///
+/// (convection and storage in h_s, the enthalpy that the diffusion of the
+/// species carries, the standard heat of reaction).
+/// Mass fractions per species per cell.
+type Fractions = Vec<Vec<f64>>;
+
+#[derive(Debug, Clone, Default)]
+struct MixtureEnthalpy {
+    /// The species (closure last).
+    species: Vec<foehncraft_kernels::species::Species>,
+    /// Y per species per cell (own and halo cells), per boundary face.
+    y: Vec<Vec<f64>>,
+    yb: Vec<Vec<f64>>,
+    /// Y per species of the two old levels of a transient case.
+    old: Option<(Fractions, Fractions)>,
+    /// ρD_i |S|²/(d·S) per face of each transported species (with the
+    /// turbulent part of its last solve).
+    diff: Vec<Vec<f64>>,
+    /// −V Σ_i h°_f,i ω_i per cell (W), with reactions.
+    formation: Option<Vec<f64>>,
+}
+
+/// The weight of the mixture's h-form correction in steady refresh `k`
+/// (from 1) with the correction from iteration `start` on: 0 up to
+/// `start`, then growing linearly to 1 over
+/// [`crate::energy::MIXTURE_ENTHALPY_RAMP`] iterations.
+fn mixture_weight(k: usize, start: usize) -> f64 {
+    let ramp = crate::energy::MIXTURE_ENTHALPY_RAMP;
+    if k <= start {
+        0.0
+    } else {
+        ((k - start) as f64 / ramp as f64).min(1.0)
+    }
+}
+
+impl MixtureEnthalpy {
+    fn of(y: &[Vec<f64>], i: usize, sp: &[foehncraft_kernels::species::Species], t: f64) -> f64 {
+        sp.iter().zip(y).map(|(d, y)| y[i] * species_sensible(d, t)).sum()
+    }
+
+    /// h_s of cell `c` at T.
+    fn cell(&self, c: usize, t: f64) -> f64 {
+        Self::of(&self.y, c, &self.species, t)
+    }
+
+    /// h_s of boundary face `fb` at T.
+    fn face(&self, fb: usize, t: f64) -> f64 {
+        Self::of(&self.yb, fb, &self.species, t)
+    }
+
+    /// h_s of cell `c` at T with the mass fractions of old level `k` (1, 2).
+    fn cell_old(&self, k: usize, c: usize, t: f64) -> f64 {
+        match &self.old {
+            Some((y1, y2)) => Self::of(if k == 1 { y1 } else { y2 }, c, &self.species, t),
+            None => self.cell(c, t),
+        }
+    }
+
+    /// The enthalpy that the diffusion of the species carries into the
+    /// owner through face `f` (W): Σ_i (h_s,i − h_s,N)(T_f) ρD_i
+    /// |S|²/(d·S) (Y_i,N − Y_i,P), the closure species N taking the rest of
+    /// the mass flux; `y_n` the neighbour's (or the boundary face's)
+    /// fractions at index `j`.
+    fn diffusion(&self, f: usize, o: usize, y_n: &[Vec<f64>], j: usize, t: f64) -> f64 {
+        let n = self.species.len();
+        let hn = species_sensible(&self.species[n - 1], t);
+        (0..n - 1)
+            .map(|i| {
+                let d = self.diff[i][f];
+                if d == 0.0 {
+                    return 0.0;
+                }
+                (species_sensible(&self.species[i], t) - hn) * d * (y_n[i][j] - self.y[i][o])
+            })
+            .sum()
+    }
 }
 
 impl EnergyField {
@@ -1601,6 +1691,13 @@ impl Scalars {
         );
         let xf = &self.xf;
         let eps_cell = self.eps_cell;
+        // the h-form of a species mixture (D150 for mixtures): the fractions,
+        // the species' face diffusivities and the standard heat of reaction
+        // of this solve's start
+        let mix_h = self.mixture_enthalpy(dev, tr)?;
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.mix_h = mix_h;
+        }
         // the mixture (SF1) is that of the fields at the start of the solve
         // and is renewed at its end, so that it depends on the solved fields
         // only (a restart continues bitwise)
@@ -2371,13 +2468,27 @@ impl Scalars {
     /// flows of the sensible enthalpy of the mixture balance; the energy
     /// rows take −Σ h_i(T) ω_i, which differs by Σ h_s,i ω_i.
     fn reaction_formation_cells(&self, dev: &mut dyn FlowDevice) -> Result<Option<Vec<f64>>> {
+        if self
+            .fields
+            .iter()
+            .find_map(|f| f.energy.as_deref())
+            .is_none_or(|e| e.reaction_cell.is_empty())
+        {
+            return Ok(None);
+        }
+        self.formation_cells(dev)
+    }
+
+    /// With `properties = "mixture"`, the energy equation and reactions:
+    /// −V Σ_i h°_f,i ω_i per cell (W), see [`Self::reaction_formation_cells`].
+    fn formation_cells(&self, dev: &mut dyn FlowDevice) -> Result<Option<Vec<f64>>> {
         let (Some(sp), Some(e)) = (
             self.species.as_deref(),
             self.fields.iter().find_map(|f| f.energy.as_deref()),
         ) else {
             return Ok(None);
         };
-        if sp.properties() != crate::species::PropertyModel::Mixture || e.reaction_cell.is_empty() {
+        if sp.properties() != crate::species::PropertyModel::Mixture {
             return Ok(None);
         }
         let Some(rs) = self.species_reaction() else {
@@ -2403,6 +2514,83 @@ impl Scalars {
             }
         }
         Ok(Some(out))
+    }
+
+    /// With `properties = "mixture"` and the energy equation: what the
+    /// h-form correction of the mixture takes ([`MixtureEnthalpy`]), from
+    /// the mixture of the last refresh, the old levels of the fractions in
+    /// a transient solve (`transient`) and the face diffusivities of the
+    /// species' last solve.
+    fn mixture_enthalpy(
+        &self,
+        dev: &mut dyn FlowDevice,
+        transient: bool,
+    ) -> Result<Option<MixtureEnthalpy>> {
+        let Some(sp) = self.species.as_deref() else {
+            return Ok(None);
+        };
+        // (not yet with a spray or a phase change, whose mass sources of
+        // the species carry an enthalpy the spray's heat books in T form)
+        let plain = self
+            .fields
+            .iter()
+            .find_map(|f| f.energy.as_deref())
+            .is_some_and(|e| e.spray_heat.is_none() && e.phase_heat.is_none());
+        if sp.properties() != crate::species::PropertyModel::Mixture
+            || sp.y_cell.is_empty()
+            || !plain
+            || self.spray_species.is_some()
+        {
+            return Ok(None);
+        }
+        let nf = sp.dgeo.len();
+        let mut diff = Vec::with_capacity(sp.fields.len());
+        for &i in &sp.fields {
+            let g = dev.download(self.fields[i].gamma)?;
+            diff.push(if g.len() == nf {
+                g.iter().zip(&sp.dgeo).map(|(g, d)| g * d).collect()
+            } else {
+                Vec::new()
+            });
+        }
+        if diff.iter().any(Vec::is_empty) {
+            diff.clear();
+        }
+        let old = if transient {
+            let mut l1 = Vec::with_capacity(sp.res.len());
+            let mut l2 = Vec::with_capacity(sp.res.len());
+            let mut ok = true;
+            for &i in &sp.fields {
+                let f = &self.fields[i];
+                match f.old {
+                    Some((o1, o2, _)) => {
+                        l1.push(dev.download(f.content.map_or(o1, |c| c.0))?);
+                        l2.push(dev.download(f.content.map_or(o2, |c| c.1))?);
+                    }
+                    None => ok = false,
+                }
+            }
+            ok.then(|| {
+                for l in [&mut l1, &mut l2] {
+                    let n = l.first().map_or(0, Vec::len);
+                    let last = (0..n)
+                        .map(|c| (1.0 - l.iter().map(|y| y[c]).sum::<f64>()).max(0.0))
+                        .collect();
+                    l.push(last);
+                }
+                (l1, l2)
+            })
+        } else {
+            None
+        };
+        Ok(Some(MixtureEnthalpy {
+            species: sp.res.data.clone(),
+            y: sp.y_cell.clone(),
+            yb: sp.y_bface.clone(),
+            old,
+            diff,
+            formation: self.formation_cells(dev)?,
+        }))
     }
 
     /// q''' V per cell of the energy equation (W; empty without it).
@@ -3906,6 +4094,9 @@ impl Scalars {
             heat: vec![0.0; nc],
             mu_face: None,
             mixture: None,
+            mix_h: None,
+            mix_count: 0,
+            mix_start: sec.mixture_enthalpy_start,
             h: enthalpy,
             iface: None,
             iface_law: (turb.law, turb.prt),
@@ -4660,11 +4851,26 @@ fn refresh_energy(
         // goes to the right-hand side, so that at convergence the residual
         // is that of h_s (zero for a constant c_p)
         let mut corr = vec![0.0; nc];
-        if e.h.iter().any(|h| !h.is_constant()) {
+        // a species mixture: h_s(T, Y) of the mixture in place of the
+        // material's, the enthalpy of the diffusing species and the
+        // standard heat of reaction
+        let mix = e.mix_h.take();
+        if mix.is_some() || e.h.iter().any(|h| !h.is_constant()) {
             // on ranks `tv` holds the halo cells too (their material is
             // the fluid's, `mc`); the correction of a halo cell belongs to
             // its own rank
-            let hc = |c: usize, x: f64| e.h[mc(c) as usize].at(x);
+            let hc = |c: usize, x: f64| match &mix {
+                Some(mx) if mx.y.first().is_some_and(|y| y.len() > c) => mx.cell(c, x),
+                _ => e.h[mc(c) as usize].at(x),
+            };
+            let hb = |f: usize, o: usize, x: f64| match &mix {
+                Some(mx) if mx.yb.first().is_some_and(|y| y.len() > f - ni) => mx.face(f - ni, x),
+                _ => hc(o, x),
+            };
+            let hold = |k: usize, c: usize, x: f64| match &mix {
+                Some(mx) if mx.y.first().is_some_and(|y| y.len() > c) => mx.cell_old(k, c, x),
+                _ => hc(c, x),
+            };
             let hv: Vec<f64> = (0..tv.len()).map(|c| hc(c, tv[c])).collect();
             for f in 0..nf {
                 let o = e.owner[f] as usize;
@@ -4679,16 +4885,35 @@ fn refresh_energy(
                 } else if mf >= 0.0 {
                     (tv[o], hv[o])
                 } else {
-                    (tf[f], hc(o, tf[f]))
+                    (tf[f], hb(f, o, tf[f]))
+                };
+                // the enthalpy the diffusing species carry into the owner
+                let jd = match &mix {
+                    Some(mx) if mx.diff.first().is_some_and(|d| d.len() == nf) => {
+                        if f < ni {
+                            mx.diffusion(f, o, &mx.y, e.neighbour[f] as usize, tf[f])
+                        } else if mx.yb.first().is_some_and(|y| y.len() > f - ni) {
+                            mx.diffusion(f, o, &mx.yb, f - ni, tf[f])
+                        } else {
+                            0.0
+                        }
+                    }
+                    _ => 0.0,
                 };
                 if o < nc {
-                    corr[o] += cf[f] * (tu - tv[o]) - mf * (hu - hv[o]);
+                    corr[o] += cf[f] * (tu - tv[o]) - mf * (hu - hv[o]) + jd;
                 }
                 if f < ni {
                     let n = e.neighbour[f] as usize;
                     if n < nc {
-                        corr[n] += -cf[f] * (tu - tv[n]) + mf * (hu - hv[n]);
+                        corr[n] += -cf[f] * (tu - tv[n]) + mf * (hu - hv[n]) - jd;
                     }
+                }
+            }
+            // the standard heat of reaction in place of −Σ h_i(T) ω_i
+            if let Some(fm) = mix.as_ref().and_then(|mx| mx.formation.as_ref()) {
+                for c in 0..nc.min(fm.len()).min(e.reaction_cell.len()) {
+                    corr[c] += fm[c] - e.reaction_cell[c] * e.volume[c];
                 }
             }
             if let Some((st, o1, o2)) = step {
@@ -4703,10 +4928,23 @@ fn refresh_energy(
                     let lt = cap[c] * (a0 * tv[c] + a1 * t1[c] + a2 * t2[c]);
                     let lh = rho[c]
                         * (a0 * hv[c]
-                            + a1 * hc(c, t1[c])
-                            + if a2 != 0.0 { a2 * hc(c, t2[c]) } else { 0.0 });
+                            + a1 * hold(1, c, t1[c])
+                            + if a2 != 0.0 { a2 * hold(2, c, t2[c]) } else { 0.0 });
                     corr[c] += e.volume[c] * (lt - lh) / st.dt;
                 }
+            }
+        }
+        // a mixture: the correction holds the residuals of the species
+        // equations weighted with h_s,i, large while the fractions are far
+        // from their balance; a steady run takes it from iteration
+        // `mixture_enthalpy_start` on and lets it grow to full effect over
+        // MIXTURE_ENTHALPY_RAMP iterations (the converged field is that of
+        // the full correction)
+        if mix.is_some() && step.is_none() {
+            e.mix_count += 1;
+            let w = mixture_weight(e.mix_count, e.mix_start);
+            if w < 1.0 {
+                corr.iter_mut().for_each(|c| *c *= w);
             }
         }
         let mut v: Vec<f64> = (0..nc)
@@ -5397,6 +5635,14 @@ pub(crate) fn summaries_on(
         _ => None,
     };
     let mixture_h = g.is_none();
+    // the enthalpy that the diffusing species carry through the
+    // boundaries (one rank, as the mixture's h_s)
+    let mixture_d = match (heat.is_some(), mixture_h) {
+        (true, true) => sc
+            .mixture_enthalpy(fl.dev.as_mut(), false)?
+            .filter(|mx| mx.diff.first().is_some_and(|d| d.len() == disc.dgeo.len())),
+        _ => None,
+    };
     let mut outflow = if heat.is_some() {
         sc.energy_outflow(fl.dev.as_mut())?
     } else {
@@ -5560,6 +5806,10 @@ pub(crate) fn summaries_on(
                         .flatten()
                         .unwrap_or_else(|| h.at(tc));
                     enthalpy -= m[f] * hv;
+                    // with a mixture: the enthalpy of the diffusing species
+                    if let Some(mx) = &mixture_d {
+                        enthalpy += mx.diffusion(f, o, &mx.yb, fb, pf);
+                    }
                 }
                 if held.is_some_and(|h| h.0[o]) {
                     held_b += flux - flux0 + enthalpy - enthalpy0;
