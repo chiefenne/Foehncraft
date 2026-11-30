@@ -247,6 +247,12 @@ run can be complex-stepped; details and risks in
   an operating point, and the first gradient for the optimiser of D205.
 - Cases: 2D cavity-type, laminar channel with step, a laminar bend (the
   demonstration, see Q5).
+- Twin-experiment rung (D398, 2026-11-30): recover inlet speed and
+  viscosity of the laminar bend from synthetic probe data of our own run,
+  without and with 1 % noise. An adjoint engine for `foehncraft.inversion`
+  beside the ensemble Kalman inversion (D167), compared on the backstep.
+- After A1: the differentiable Python layer D397 (JAX `custom_vjp`,
+  PyTorch `autograd.Function` over `adjoint.vjp`).
 - Size: **not sized yet** (several pull requests: reverse kernels,
   inverse-stencil gathers, objectives, Krylov/preconditioner, tool,
   verification).
