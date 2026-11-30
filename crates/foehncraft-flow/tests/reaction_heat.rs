@@ -2,9 +2,9 @@
 //! summary: the piloted methane jet flame with the eddy dissipation model
 //! (`jet_flame_edm_wd2.toml`, 300 iterations). The case has no heater, so
 //! `heat sources` is zero and all of E_source's heat is the row
-//! `reaction heat release`; the split leaves E_source and the balance as
-//! they were, and the row agrees with the heat release of the chemistry
-//! summary.
+//! `reaction heat release`. In this mixture case the row is the standard heat of
+//! reaction, which the sensible enthalpy of the mixture at the boundaries
+//! balances; the energy rows' −Σ h_i(T) ω_i is listed inside.
 
 use foehncraft_flow::balance::names;
 use foehncraft_flow::case::{FlowCase, run};
@@ -50,12 +50,18 @@ fn jet_flame_lists_the_reaction_heat_on_its_own() {
         .expect("energy balance");
     assert_eq!(e.reaction, Some(q));
     assert!((f.e_source - e.source).abs() <= 1e-12 * q.abs().max(1.0), "{f:?}");
-    // the heat release of the energy rows against the chemistry's (the
-    // steady eddy dissipation model takes q linear in Y at each refresh,
-    // the chemistry its value at the renewal: close, not equal)
+    // the row is the standard heat of reaction −Σ h°_f ω V of the mixture;
+    // the energy rows take −Σ h_i(T) ω V, listed inside, against the
+    // chemistry's (the steady eddy dissipation model takes it linear in Y
+    // at each refresh, the chemistry at the renewal: close, not equal)
+    let rows_q = e.reaction_energy_rows.expect("mixture case");
     let chem = s.chemistry.as_ref().unwrap().heat_release;
-    eprintln!("reaction heat release: ledger {q:.6e} W, chemistry {chem:.6e} W");
-    assert!((q / chem - 1.0).abs() < 0.05, "{q} {chem}");
+    eprintln!(
+        "reaction heat release: standard {q:.6e} W, energy rows {rows_q:.6e} W, chemistry {chem:.6e} W"
+    );
+    assert!((rows_q / chem - 1.0).abs() < 0.05, "{rows_q} {chem}");
+    assert!((q / rows_q - 1.0).abs() < 0.05, "{q} {rows_q}");
+    assert!(f.rows.iter().any(|r| r.group == Group::Internal && r.value == rows_q));
     // balance.csv: the reaction column filled, the header as the summary's
     let csv = std::fs::read_to_string(dir.join("balance.csv")).unwrap();
     let head = csv.lines().find(|l| l.starts_with("iteration")).unwrap();

@@ -1087,6 +1087,13 @@ pub fn thermal_account(
         ));
     }
     push_sources(&mut a, e.source, e.reaction);
+    if let Some(q) = e.reaction_energy_rows {
+        a.terms.push(Term::volume(
+            "of the reactions: in the energy rows, −Σ h_i(T) ω_i",
+            TermKind::Part,
+            q,
+        ));
+    }
     // the latent heat of a volume-of-fluid case (MP2)
     if let Some(x) = e.phase_change {
         a.terms

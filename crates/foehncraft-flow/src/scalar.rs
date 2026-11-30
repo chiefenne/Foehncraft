@@ -2343,6 +2343,68 @@ impl Scalars {
         })
     }
 
+    /// With `properties = "mixture"` and the energy equation: the sensible
+    /// enthalpy h_s(T, Y) = Σ_i Y_i (h_i(T) − h_i(T₀)), T₀ = 298.15 K, of
+    /// the mixture at boundary face `fb` (J/kg), with the mass fractions
+    /// of that face; `None` otherwise (the material's h_s is used).
+    fn mixture_sensible(&self, fb: usize, t: f64) -> Option<f64> {
+        let sp = self.species.as_deref()?;
+        if sp.properties() != crate::species::PropertyModel::Mixture
+            || sp.y_bface.first().is_none_or(|y| y.len() <= fb)
+        {
+            return None;
+        }
+        Some(
+            sp.res
+                .data
+                .iter()
+                .zip(&sp.y_bface)
+                .map(|(d, y)| y[fb] * species_sensible(d, t))
+                .sum(),
+        )
+    }
+
+    /// With reactions and `properties = "mixture"`: the heat release of the
+    /// reactions at the standard state per cell, −V Σ_i h°_f,i ω_i (W),
+    /// ω_i = ρ (S_u + S_p Y_i) the net production of the transported
+    /// species and the closure species the rest. It is what the boundary
+    /// flows of the sensible enthalpy of the mixture balance; the energy
+    /// rows take −Σ h_i(T) ω_i, which differs by Σ h_s,i ω_i.
+    fn reaction_formation_cells(&self, dev: &mut dyn FlowDevice) -> Result<Option<Vec<f64>>> {
+        let (Some(sp), Some(e)) = (
+            self.species.as_deref(),
+            self.fields.iter().find_map(|f| f.energy.as_deref()),
+        ) else {
+            return Ok(None);
+        };
+        if sp.properties() != crate::species::PropertyModel::Mixture || e.reaction_cell.is_empty() {
+            return Ok(None);
+        }
+        let Some(rs) = self.species_reaction() else {
+            return Ok(None);
+        };
+        let n = sp.res.data.len();
+        let hf = |i: usize| species_sensible_zero(&sp.res.data[i]);
+        let hn = hf(n - 1);
+        let nc = self.nc;
+        let mut out = vec![0.0; nc];
+        for (j, ((r, slope), &fi)) in rs.iter().zip(&sp.fields).enumerate() {
+            let y = match slope {
+                Some(_) => dev.download(self.fields[fi].phi)?,
+                None => Vec::new(),
+            };
+            let dh = hf(j) - hn;
+            for c in 0..nc {
+                let mut w = r[c];
+                if let Some(p) = slope {
+                    w += p[c] * y[c];
+                }
+                out[c] -= e.cell_rho(c) * e.volume[c] * dh * w;
+            }
+        }
+        Ok(Some(out))
+    }
+
     /// q''' V per cell of the energy equation (W; empty without it).
     fn energy_source_cells(&self) -> Vec<f64> {
         self.fields
@@ -2850,7 +2912,12 @@ impl Scalars {
     /// index of [`Scalars::energy_regions`]): q''' V, thermal radiation,
     /// the latent heat of a volume-of-fluid case and the heat of a spray,
     /// each `None` where the case has none (as the totals).
-    pub(crate) fn energy_volume_by_region(&self, t: &[f64], n: usize) -> RegionVolume {
+    pub(crate) fn energy_volume_by_region(
+        &self,
+        t: &[f64],
+        n: usize,
+        formation: Option<&[f64]>,
+    ) -> RegionVolume {
         let mut out = RegionVolume {
             source: vec![0.0; n],
             ..Default::default()
@@ -2863,11 +2930,18 @@ impl Scalars {
         for (c, (h, v)) in e.heat.iter().zip(&e.volume).enumerate() {
             src[reg(c)].push(h * v);
         }
+        if let Some(fc) = formation.filter(|f| f.len() == e.reaction_cell.len()) {
+            // the standard heat of reaction of a mixture in place of the
+            // energy rows' −Σ h_i(T) ω_i
+            for (c, (q, v)) in e.reaction_cell.iter().zip(&e.volume).enumerate() {
+                src[reg(c)].push(fc[c] - q * v);
+            }
+        }
         out.source = src.iter().map(|s| s.iter().exact_sum()).collect();
         if !e.reaction_cell.is_empty() {
             let mut r: Vec<Vec<f64>> = vec![Vec::new(); n];
             for (c, (q, v)) in e.reaction_cell.iter().zip(&e.volume).enumerate() {
-                r[reg(c)].push(q * v);
+                r[reg(c)].push(formation.map_or(q * v, |f| f[c]));
             }
             out.reaction = Some(r.iter().map(|s| s.iter().exact_sum()).collect());
         }
@@ -5130,9 +5204,17 @@ pub struct EnergyBalance {
     /// of reactions included.
     pub source: f64,
     /// Of `source`, the heat release of the reactions of a reacting flow
-    /// (W, SF2b/SF3); the first-law summary lists it as its own row.
+    /// (W, SF2b/SF3); the first-law summary lists it as its own row. With
+    /// `properties = "mixture"` the heat of reaction at the standard state,
+    /// −Σ h°_f,i ω_i V, which the boundary flows of the mixture's sensible
+    /// enthalpy balance.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reaction: Option<f64>,
+    /// With `properties = "mixture"`: the heat release the energy rows
+    /// take, −Σ h_i(T) ω_i V (W); the T-form of the energy equation, which
+    /// differs from `reaction` by Σ h_s,i ω_i V.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reaction_energy_rows: Option<f64>,
     /// The heat stored in the last time step (W), transient runs (stage
     /// 7d6).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -5307,6 +5389,14 @@ pub(crate) fn summaries_on(
     }
     let mut heat = sc.energy_host();
     let mut reaction = sc.energy_reaction_cells();
+    // a reacting mixture: the heat release at the standard state, which
+    // the sensible enthalpy of the mixture at the boundaries balances (one
+    // rank; on ranks the material's h_s and the energy rows' heat stay)
+    let formation = match (&reaction, g.is_none()) {
+        (Some(_), true) => sc.reaction_formation_cells(fl.dev.as_mut())?,
+        _ => None,
+    };
+    let mixture_h = g.is_none();
     let mut outflow = if heat.is_some() {
         sc.energy_outflow(fl.dev.as_mut())?
     } else {
@@ -5463,7 +5553,13 @@ pub(crate) fn summaries_on(
                         Some(w) if m[f] > 0.0 => w.at(geo, f, o, phi[o], pf),
                         _ => pf,
                     };
-                    enthalpy -= m[f] * h.at(tc);
+                    // the sensible enthalpy of a mixture case (with the
+                    // mass fractions of the face), else the material's
+                    let hv = mixture_h
+                        .then(|| sc.mixture_sensible(fb, tc))
+                        .flatten()
+                        .unwrap_or_else(|| h.at(tc));
+                    enthalpy -= m[f] * hv;
                 }
                 if held.is_some_and(|h| h.0[o]) {
                     held_b += flux - flux0 + enthalpy - enthalpy0;
@@ -5538,6 +5634,14 @@ pub(crate) fn summaries_on(
         let energy = heat.as_ref().map(|(_, src)| {
             bal.source = *src;
             bal.reaction = reaction.as_ref().map(|r| r.iter().exact_sum());
+            if let (Some(fc), Some(q)) = (&formation, bal.reaction) {
+                // the standard heat of reaction in place of −Σ h_i(T) ω_i
+                // of the energy rows, which is listed
+                let qf = fc.iter().exact_sum();
+                bal.source += qf - q;
+                bal.reaction_energy_rows = Some(q);
+                bal.reaction = Some(qf);
+            }
             largest = largest.max(src.abs());
             let total: f64 = stored.iter().flatten().map(|r| r.storage).exact_sum();
             if let Some(rs) = &stored {
@@ -5609,7 +5713,7 @@ pub(crate) fn summaries_on(
                 bal.porous = pm.report(&phi);
             }
             if !by_region.is_empty() {
-                let v = sc.energy_volume_by_region(&phi, by_region.len());
+                let v = sc.energy_volume_by_region(&phi, by_region.len(), formation.as_deref());
                 for (i, r) in by_region.iter_mut().enumerate() {
                     r.source = v.source[i];
                     r.radiation = v.radiation.as_ref().map(|x| x[i]);
@@ -5869,4 +5973,15 @@ pub fn check_sweep(
             rep.scalar_orders.push((name, orders));
         }
     }
+}
+/// h_i(T) − h_i(T₀) of one species (J/kg), T₀ = 298.15 K.
+fn species_sensible(d: &foehncraft_kernels::species::Species, t: f64) -> f64 {
+    let r = foehncraft_kernels::species::R / d.molar_mass;
+    r * (t * d.h_over_rt(t)) - species_sensible_zero(d)
+}
+
+/// h_i(T₀) of one species (J/kg), its enthalpy of formation.
+fn species_sensible_zero(d: &foehncraft_kernels::species::Species) -> f64 {
+    let t0 = 298.15;
+    foehncraft_kernels::species::R / d.molar_mass * t0 * d.h_over_rt(t0)
 }

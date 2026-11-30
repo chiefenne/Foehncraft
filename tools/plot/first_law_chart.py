@@ -87,6 +87,7 @@ def waterfall(ax, s):
     k, prefix = next(((k, p) for k, p in ((1e6, "M"), (1e3, "k")) if big >= k), (1.0, ""))
     level = 0.0
     tops = []
+    lows = [0.0]
     labels = []
     for key, label, colour, sign in STEPS:
         if key == "e_work" and s["energy"] == "thermal":
@@ -111,6 +112,7 @@ def waterfall(ax, s):
             ax.bar(x, v, bottom=level, color=colour, width=0.7, edgecolor="white")
         top = level + max(v, 0.0)
         tops.append(top)
+        lows.append(level + min(v, 0.0))
         ax.text(x, top, fmt(s[key], unit), ha="center", va="bottom", fontsize=8.5)
         if x > 0:
             ax.plot([x - 1.35, x - 0.35], [level, level], color="#999", lw=0.8)
@@ -128,7 +130,9 @@ def waterfall(ax, s):
         va="bottom",
         fontsize=8.5,
     )
-    ax.set_ylim(min(0.0, level), 1.12 * hi if hi > 0 else 1.0)
+    lo = min(lows + [level])
+    span = (hi - lo) or 1.0
+    ax.set_ylim(lo - 0.04 * span if lo < 0 else 0.0, hi + 0.12 * span)
     labels.append("Balance")
     ax.set_xticks(range(len(labels)))
     ax.set_xticklabels(labels, fontsize=9)
@@ -137,7 +141,7 @@ def waterfall(ax, s):
     ax.set_title(f"{s['region']} ({what})", fontsize=11, pad=10)
     ax.set_ylabel(prefix + unit)
     if ax.get_legend_handles_labels()[0]:
-        ax.legend(fontsize=8, frameon=False, loc="upper right", title="E_source", title_fontsize=8)
+        ax.legend(fontsize=8, frameon=False, loc="lower left", title="E_source", title_fontsize=8)
     ax.spines[["top", "right"]].set_visible(False)
 
 
@@ -147,7 +151,7 @@ def main():
     out_dir, run_dir = sys.argv[1], sys.argv[2]
     name = sys.argv[3] if len(sys.argv) > 3 else "first_law.png"
     fs, run = summaries(run_dir)
-    fig, axes = plt.subplots(1, len(fs), figsize=(4.2 * len(fs), 4.0), squeeze=False)
+    fig, axes = plt.subplots(1, len(fs), figsize=(max(4.2 * len(fs), 7.5), 4.4), squeeze=False)
     for ax, s in zip(axes[0], fs):
         waterfall(ax, s)
     fig.suptitle(
