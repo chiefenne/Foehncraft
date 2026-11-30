@@ -359,7 +359,7 @@ pub fn csv_fields(f: Option<&FirstLaw>) -> String {
             f.e_reaction,
             f.e_radiation
         ),
-        None => ",,,,,,,,".into(),
+        None => ",,,,,,,,,".into(),
     }
 }
 
