@@ -1030,7 +1030,7 @@ Found with the circuits behind the walls (SF7c, #356):
   mean now starts again whenever the emission has moved by more than the
   noise of one call since the last call (#384).
 - **In an optically thick gas the noise of a call moves every cell.** With
-  the FSCK and SLW tables of real H₂O/CO₂ (gallery 387d, κ up to 296 1/m)
+  the FSCK and SLW tables of real H₂O/CO₂ (gallery 387f, κ up to 296 1/m)
   each cell absorbs nearly what it emits, so the noise of one call shifts
   each cell's temperature, and its emission, at random. The controller
   summed |E(T) − E(T*)| cell by cell, read that noise as a moving field,

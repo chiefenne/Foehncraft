@@ -509,7 +509,7 @@ https://hitran.org/hitemp/, https://hitran.org/citepolicy/
 https://hitran.org/data/Q/ (checked 2026-11-30).
 
 **Tables derived from HITEMP in the repository.** `examples/cases/flow/
-hitemp_fsck.json` and `hitemp_slw.json` (RA4, gallery 387d) are our own
+hitemp_fsck.json` and `hitemp_slw.json` (RA4, gallery 387f) are our own
 k-distributions and ALBDF tables, computed by `radiation.lbl` on the
 maintainer's machine from H₂O of HITEMP 2010 and CO₂ of HITEMP 2024, cut
 by `tools/data/extract_hitemp.py` to 225–6025 cm⁻¹ and S ≥ 10⁻²⁵ cm/molecule

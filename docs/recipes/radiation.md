@@ -14,7 +14,7 @@ Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bu
 | 386 | [Make SLW tables (ALBDF) and check the SLW model in a slab from line-by-line spectra](#slw-albdf) |
 | 387 | [Make FSCK and SLW look-up tables from line-by-line spectra](#kdist-tables) |
 | 387a | [Let a gas radiate by an FSCK or SLW look-up table in a conjugate case](#kdist-flow) |
-| 387d | [Build FSCK and SLW tables of real flue gas from HITEMP and use them in a flow](#kdist-hitemp) |
+| 387f | [Build FSCK and SLW tables of real flue gas from HITEMP and use them in a flow](#kdist-hitemp) |
 
 ---
 
@@ -426,7 +426,7 @@ files are behind the login). The H₂O list comes as zip pieces by
 wavenumber (`01_00000-00050_HITEMP2010.zip` …), the CO₂ list as one
 `02_HITEMP2024.par.bz2` (6 GB packed, 326 million lines). Cut them to the
 window and the intensity you need with `tools/data/extract_hitemp.py`
-(it reads plain, `.bz2` and `.zip` files, see recipe 387d), and get the
+(it reads plain, `.bz2` and `.zip` files, see recipe 387f), and get the
 TIPS partition sums of the main isotopologues from
 [hitran.org/data/Q](https://hitran.org/data/Q/) (`q1.txt` for water,
 `q7.txt` for carbon dioxide, two columns T Q, no login). Keep both outside
@@ -705,7 +705,7 @@ check of the model error: they should agree within a few per cent.
 ---
 
 <a id="kdist-hitemp"></a>
-## 387d. Build FSCK and SLW tables of real flue gas from HITEMP and use them in a flow
+## 387f. Build FSCK and SLW tables of real flue gas from HITEMP and use them in a flow
 
 **When.** A conjugate case with H₂O/CO₂ gas should radiate with the real
 spectrum, and the tables in the repository (`hitemp_fsck.json`,
@@ -758,7 +758,7 @@ x_co2 = 0.06
 ```
 
 **5. Check.** FSCK and SLW from the same spectra should agree within a
-few per cent (0.1 % in gallery 387d); WSGG (`--set
+few per cent (0.1 % in gallery 387f); WSGG (`--set
 radiation.gas.model=wsgg`, Bordbar 2014) is an independent route and
 lands within a few per cent; a grey gas of the Planck mean overestimates
 the emission. A steady run with a thick gas should stop like the others:
@@ -768,6 +768,6 @@ call; set `[radiation] change` (for example 0.01) and report it.
 
 **Cases**: `examples/cases/flow/cht_flue_gas_duct_fsck.toml` with
 `hitemp_fsck.json` and `hitemp_slw.json`, made by
-`examples/cases/radiation/lbl_hitemp_tables.toml` (gallery 387d).
+`examples/cases/radiation/lbl_hitemp_tables.toml` (gallery 387f).
 
 [↑ back to top](#thermal-radiation)

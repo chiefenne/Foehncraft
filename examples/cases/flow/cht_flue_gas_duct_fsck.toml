@@ -20,7 +20,7 @@
 # A grey gas of the Planck mean instead: remove [radiation.gas] and give the
 # gas an `absorption_coefficient`.
 #
-# Real flue gas (gallery 387d): the tables hitemp_fsck.json and
+# Real flue gas (gallery 387f): the tables hitemp_fsck.json and
 # hitemp_slw.json, built from HITEMP (H2O 2010, CO2 2024) by
 # radiation/lbl_hitemp_tables.toml:
 #   --set radiation.gas.table=hitemp_fsck.json

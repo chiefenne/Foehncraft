@@ -1,12 +1,12 @@
 # The FSCK and SLW look-up tables of real flue gas (H2O and CO2) for the
-# flow case flow/cht_flue_gas_duct_fsck.toml (gallery 387d), from HITEMP:
+# flow case flow/cht_flue_gas_duct_fsck.toml (gallery 387f), from HITEMP:
 # water vapour of HITEMP 2010 (Rothman et al. 2010), carbon dioxide of
 # HITEMP 2024 (Hargreaves et al. 2025), and the TIPS partition sums
 # q1.txt (H2O) and q7.txt (CO2) of https://hitran.org/data/Q/.
 #
 # The line lists are NOT in the repository: download them from
 # https://hitran.org/hitemp/ (a free HITRAN account) into a folder
-# `hitemp` next to the repository, and cut them first (recipe 387d):
+# `hitemp` next to the repository, and cut them first (recipe 387f):
 #
 #   python3 tools/data/extract_hitemp.py ../hitemp/h2o_cut.par ../hitemp/01_*_HITEMP2010.zip --nu 225 6025 --smin 1e-25 --tmax 2000
 #   python3 tools/data/extract_hitemp.py ../hitemp/co2_cut.par ../hitemp/02_HITEMP2024.par.bz2 --nu 225 6025 --smin 1e-25 --tmax 2000

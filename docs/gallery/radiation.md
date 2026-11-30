@@ -14,7 +14,7 @@ Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo t
 | 386 | [SLW and the ALBDF tables from the line-by-line spectra](#slw-albdf) | RA3 | tool `radiation.lbl`; `[lbl.slab] slw`, `[lbl.albdf]` |
 | 387 | [FSCK and SLW look-up tables from the line-by-line spectra](#kdist-tables) | RA4 | tool `radiation.lbl`; `[[lbl.table]]`; `foehncraft_radiation::kdist_table` |
 | 387a | [A flue-gas duct whose gas radiates by FSCK and SLW look-up tables](#kdist-flow) | RA4 | `[radiation.gas]` `model = "fsck"`, `"slw"`, `table` |
-| 387d | [The flue-gas duct with real spectra: FSCK and SLW tables built from HITEMP, against WSGG and a grey gas](#kdist-hitemp) | RA4 | `examples/cases/flow/hitemp_fsck.json`, `hitemp_slw.json`; `result.json` `radiation` `in_mean`, `change`, `imbalance`, `settled` |
+| 387f | [The flue-gas duct with real spectra: FSCK and SLW tables built from HITEMP, against WSGG and a grey gas](#kdist-hitemp) | RA4 | `examples/cases/flow/hitemp_fsck.json`, `hitemp_slw.json`; `result.json` `radiation` `in_mean`, `change`, `imbalance`, `settled` |
 
 ---
 
@@ -327,7 +327,7 @@ temperatures has moved since the last call by more than a third of the
 error of the mean (no call while the source is converged within its own
 noise), and after 200 solves in any case; the change is summed with its
 sign within blocks of neighbouring faces, so the noise of single faces
-cancels and a moving front counts (gallery 387d). When the emission has
+cancels and a moving front counts (gallery 387f). When the emission has
 drifted by more than the noise of one call since the first call of the
 running mean, the mean starts again from the new call, because the
 earlier calls saw temperatures the field has left. Between calls the source stays
@@ -337,7 +337,7 @@ stable however far apart the calls are.
 **Result.** 248 radiation calls with 2.53 million bundles in all, 10 000
 in most calls; the mean error at the end is 0.53 %. Radiation takes 9.9 s
 of the run (4.3 %, measured with three other runs on the machine; on a
-quiet machine before the change of gallery 387d, 268 calls took 3.9 s of
+quiet machine before the change of gallery 387f, 268 calls took 3.9 s of
 139 s); the same run without radiation takes 141 s.
 The radiation moves heat along the channel ahead of the convective front:
 at 600 s the middle of the brick is 678 K against 656 K without
@@ -828,7 +828,7 @@ and 18 kB of JSON next to the case.
 | grey, κ = 0.151 1/m (Planck mean of the table at 1500 K) | 80.0 kW/m | 21.5 kW/m | 92.2 kW/m | 1018 / 1122 K | 10, 2.0 of 8.1 s |
 | no radiation | | | 13.4 kW/m | 1308 / 1496 K | 0.7 s |
 
-All runs converge (533, 531, 619 and 73 iterations; 717, 717, 619 and 73 before the controller change of gallery 387d), the radiation ledger
+All runs converge (533, 531, 619 and 73 iterations; 717, 717, 619 and 73 before the controller change of gallery 387f), the radiation ledger
 closes, and no look-up is clamped. FSCK and SLW agree within 0.2 % on the
 heat into the walls and within 6 K on the gas. The grey gas of the Planck
 mean emits 70 % more: the strong lines are optically thick within a few
@@ -860,7 +860,7 @@ python3 -m tools.plot.flue_gas_duct_kdist output/duct_fsck output/duct_slw outpu
 ---
 
 <a id="kdist-hitemp"></a>
-## 387d. The flue-gas duct with real spectra: FSCK and SLW tables built from HITEMP
+## 387f. The flue-gas duct with real spectra: FSCK and SLW tables built from HITEMP
 
 <img src="../figures/gallery/flue_gas_duct_hitemp_temperature.png" alt="Three side views of the plane duct of gallery 387a, 2 m long and 240 mm high between steel walls 20 mm thick, the height stretched two times, coloured by temperature from 400 K (blue) to 1500 K (red). Top: the gas radiates by the FSCK table built from HITEMP; the hot core cools from 1500 K at the inlet through dark red and orange to yellow-green about 940 K at the outlet, with green and cyan layers of 700 to 900 K along both walls. Middle: WSGG of Bordbar 2014; nearly the same picture, the core a little cooler, about 910 K at the outlet. Bottom: a grey gas of the table's Planck mean; the core turns yellow already at 0.75 m and green about 820 K at the outlet. The steel stays near 400 to 450 K in all three" width="800" height="649">
 
@@ -943,7 +943,7 @@ pip install matplotlib numpy h5py
 python3 -m tools.plot.flue_gas_duct_hitemp output/hitemp_fsck output/hitemp_slw output/hitemp_wsgg output/hitemp_grey output/duct_fsck output/duct_norad docs/figures/gallery
 ```
 
-To remake the tables (HITEMP needs a free HITRAN account; recipe 387d):
+To remake the tables (HITEMP needs a free HITRAN account; recipe 387f):
 
 ```
 # the line lists and q1.txt, q7.txt in a folder hitemp next to the repository
