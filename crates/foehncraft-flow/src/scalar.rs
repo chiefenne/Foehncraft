@@ -780,6 +780,8 @@ struct EnergyField {
     /// the iteration from which the mixture's correction acts.
     mix_count: usize,
     mix_start: usize,
+    /// `[energy] mixture_enthalpy`.
+    mix_on: bool,
     /// h_s(T) per material, in which the equation is conservative (D150).
     h: Vec<crate::energy::Enthalpy>,
     /// The thermal wall function on the fluid side of the interface faces
@@ -2535,7 +2537,7 @@ impl Scalars {
             .fields
             .iter()
             .find_map(|f| f.energy.as_deref())
-            .is_some_and(|e| e.spray_heat.is_none() && e.phase_heat.is_none());
+            .is_some_and(|e| e.mix_on && e.spray_heat.is_none() && e.phase_heat.is_none());
         if sp.properties() != crate::species::PropertyModel::Mixture
             || sp.y_cell.is_empty()
             || !plain
@@ -2633,6 +2635,14 @@ impl Scalars {
         );
         // the variable density (stage 7c): ρ and ∂ρ/∂t per cell
         let mut var_rho = e.var_rho.as_ref().map(std::borrow::Cow::Borrowed);
+        // a mixture (one rank): its h_s(T, Y), with the fractions of each
+        // level, as the equation stores it
+        let mix = if g.is_none() {
+            self.mixture_enthalpy(dev, true)?
+                .filter(|mx| mx.old.is_some() && mx.y.first().is_some_and(|y| y.len() >= t.len()))
+        } else {
+            None
+        };
         if let Some(g) = g {
             use crate::restart::FieldMap as _;
             t = g.cells(&t)?;
@@ -2664,9 +2674,17 @@ impl Scalars {
             }
             let m = mat_cell[c] as usize;
             let h = &e.h[m];
-            let mut l = a0 * h.at(t[c]) + a1 * h.at(t1[c]);
+            let hn = |x: f64| match &mix {
+                Some(mx) if m == 0 => mx.cell(c, x),
+                _ => h.at(x),
+            };
+            let ho = |k: usize, x: f64| match &mix {
+                Some(mx) if m == 0 => mx.cell_old(k, c, x),
+                _ => h.at(x),
+            };
+            let mut l = a0 * hn(t[c]) + a1 * ho(1, t1[c]);
             if a2 != 0.0 {
-                l += a2 * h.at(t2[c]);
+                l += a2 * ho(2, t2[c]);
             }
             match var_rho.as_deref().filter(|v| !v.rho[c].is_nan()) {
                 // the bounded convection Σ ṁ (h_f − h_P) adds h_P ∂ρ/∂t
@@ -2674,7 +2692,7 @@ impl Scalars {
                 // ledger is ∂(ρ h)/∂t (stage 7c)
                 Some(v) => {
                     let d = v.drho_dt.get(c).copied().unwrap_or(0.0);
-                    per[m] += volume[c] * (v.rho[c] * l / st.dt + h.at(t[c]) * d);
+                    per[m] += volume[c] * (v.rho[c] * l / st.dt + hn(t[c]) * d);
                 }
                 None => per[m] += e.mats[m].rho * volume[c] * l / st.dt,
             }
@@ -4097,6 +4115,7 @@ impl Scalars {
             mix_h: None,
             mix_count: 0,
             mix_start: sec.mixture_enthalpy_start,
+            mix_on: sec.mixture_enthalpy,
             h: enthalpy,
             iface: None,
             iface_law: (turb.law, turb.prt),

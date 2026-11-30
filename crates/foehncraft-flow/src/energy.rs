@@ -85,6 +85,12 @@ pub struct EnergySection {
     /// from a start state far from it the first iterations diverge.
     #[serde(default = "default_mixture_enthalpy_start")]
     pub mixture_enthalpy_start: usize,
+    /// With `[species] properties = "mixture"`: correct the temperature
+    /// equation to the sensible enthalpy of the mixture (default true; see
+    /// `mixture_enthalpy_start`). Off: the temperature form alone (the earlier behaviour),
+    /// whose first-law balance misses a few per cent.
+    #[serde(default = "yes")]
+    pub mixture_enthalpy: bool,
     /// Refresh c_p, k and μ from the temperature every outer iteration
     /// (default true). Off: the properties stay those at `[fluid]
     /// temperature`.
