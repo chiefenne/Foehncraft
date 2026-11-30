@@ -18,6 +18,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
 | 387c | [Check the energy of a run in first-law form, per region and over the run](#first-law) |
+| 387d | [See how much heat the reactions release, apart from heaters and radiation](#reaction-heat) |
 | 186 | [Switch on gravity and buoyancy; which pressure do my boundary values mean](#buoyancy) |
 | 195 | [Let the density of a gas follow its temperature (low-Mach variable density)](#variable-density) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
@@ -1242,6 +1243,42 @@ largest term, so an insulating solid that takes a round-off of heat does
 not warn. The run of a transient case sums the heat balances of the
 `[output] history_every` steps times the time since the previous one: set
 `history_every = 1` for the exact integral.
+
+---
+
+<a id="reaction-heat"></a>
+## 387d. See how much heat the reactions release, apart from heaters and radiation
+
+**When.** A reacting flow (a flame, a furnace) with heaters or radiation
+too, and you want to know which part of the heat came from the chemistry.
+
+**Read it.** The first-law block of the log and the table in `flow.md`
+list `reaction heat release` as a row of E_source, next to `heat sources`
+(q''' of the case, Φ with `viscous_heating`, dp₀/dt of a closed volume)
+and `thermal radiation` (absorbed less emitted in the volume). The same
+numbers:
+
+- `result.json` → `solves[-1].balance.first_law[0]`: `e_reaction` and
+  `e_radiation`, the parts of `e_source`; per region in the following
+  entries;
+- `balance.csv`: the columns `E_source_reaction` and `E_source_radiation`
+  on each row with a first-law summary;
+- `solves[-1].scalars[].energy.reaction` (and `regions[].reaction`): the
+  heat release the energy equation took, W.
+
+```
+target/release/foehn flow examples/cases/flow/jet_flame_edm_wd2.toml --out output/jet_flame_edm
+python3 -c "import json; f=json.load(open('output/jet_flame_edm/result.json'))['solves'][-1]['balance']['first_law'][0]; print(f['e_source'], f['e_reaction'], f['e_radiation'])"
+python3 -m tools.plot.first_law_chart output/jet_flame_edm output/jet_flame_edm
+```
+
+**Why it differs a little from the chemistry summary.** The steady eddy
+dissipation concept and model give the energy rows a heat release linear
+in the mass fractions, taken with the current fractions at every refresh;
+`solves[-1].chemistry.heat_release` is the value at the state of the last
+renewal of the reaction rates. At convergence the two agree; during the
+iterations they differ by the change since the renewal. A transient
+laminar flame uses the same heat release in both.
 
 ---
 

@@ -777,6 +777,13 @@ pub mod names {
     pub const PRESSURE_SOURCE: &str = "pressure source";
     /// Pressure dilatation of a variable density.
     pub const PRESSURE_DILATATION: &str = "pressure dilatation";
+    /// The heat sources of the energy equation (q''' of the case, Φ with
+    /// `viscous_heating`, dp₀/dt of a closed volume), without reactions.
+    pub const HEAT_SOURCES: &str = "heat sources";
+    /// The heat release of the reactions of a reacting flow (SF2b/SF3).
+    pub const REACTION_HEAT: &str = "reaction heat release";
+    /// Thermal radiation absorbed less emitted (R1b) as a volume row.
+    pub const RADIATION: &str = "thermal radiation";
 }
 
 /// Merges the accounts of `extra` into `base`: the terms go to the account
@@ -1079,8 +1086,7 @@ pub fn thermal_account(
             p.enthalpy_flow,
         ));
     }
-    a.terms
-        .push(Term::volume("heat sources", TermKind::Source, e.source));
+    push_sources(&mut a, e.source, e.reaction);
     // the latent heat of a volume-of-fluid case (MP2)
     if let Some(x) = e.phase_change {
         a.terms
@@ -1114,6 +1120,22 @@ pub fn thermal_account(
     a.terms.extend(internal);
     a.storage = Some(e.storage.unwrap_or(0.0));
     a
+}
+
+/// The heat sources of a thermal account: the heat release of the
+/// reactions of a reacting flow as its own row, the rest (q''' of the case,
+/// Φ, dp₀/dt) as `heat sources`.
+fn push_sources(a: &mut Account, source: f64, reaction: Option<f64>) {
+    let r = reaction.unwrap_or(0.0);
+    a.terms.push(Term::volume(
+        names::HEAT_SOURCES,
+        TermKind::Source,
+        source - r,
+    ));
+    if let Some(r) = reaction {
+        a.terms
+            .push(Term::volume(names::REACTION_HEAT, TermKind::Source, r));
+    }
 }
 
 /// The thermal accounts of the regions of a conjugate case (the regions of
@@ -1171,8 +1193,7 @@ pub fn region_accounts(
             }
             id += 1;
         }
-        a.terms
-            .push(Term::volume("heat sources", TermKind::Source, r.source));
+        push_sources(&mut a, r.source, r.reaction);
         for (name, v) in [
             ("thermal radiation", r.radiation),
             ("phase change", r.phase_change),

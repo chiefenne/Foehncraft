@@ -761,6 +761,10 @@ struct EnergyField {
     k_face: Vec<f64>,
     /// The heat source per cell of the last refresh (W/m³), q''' + Φ.
     heat: Vec<f64>,
+    /// Of `heat`, the heat release of the reactions of a reacting flow
+    /// (W/m³, SF2b/SF3), empty without reactions: the first-law summary
+    /// lists it as its own row.
+    reaction_cell: Vec<f64>,
     /// Cell centroids (the source expression).
     cells: Vec<[f64; 3]>,
     /// μ(T) per face of the last refresh, if the viscosity follows T.
@@ -2326,6 +2330,19 @@ impl Scalars {
         self.energy_storage_of_on(dev, only, None)
     }
 
+    /// The heat release of the reactions per cell (W, of
+    /// [`Scalars::energy_source_cells`]); `None` without reactions.
+    fn energy_reaction_cells(&self) -> Option<Vec<f64>> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        (!e.reaction_cell.is_empty()).then(|| {
+            e.reaction_cell
+                .iter()
+                .zip(&e.volume)
+                .map(|(q, v)| q * v)
+                .collect()
+        })
+    }
+
     /// q''' V per cell of the energy equation (W; empty without it).
     fn energy_source_cells(&self) -> Vec<f64> {
         self.fields
@@ -2847,6 +2864,13 @@ impl Scalars {
             src[reg(c)].push(h * v);
         }
         out.source = src.iter().map(|s| s.iter().exact_sum()).collect();
+        if !e.reaction_cell.is_empty() {
+            let mut r: Vec<Vec<f64>> = vec![Vec::new(); n];
+            for (c, (q, v)) in e.reaction_cell.iter().zip(&e.volume).enumerate() {
+                r[reg(c)].push(q * v);
+            }
+            out.reaction = Some(r.iter().map(|s| s.iter().exact_sum()).collect());
+        }
         let rows = |r: &[(u32, f64, f64)]| {
             let mut s: Vec<Vec<f64>> = vec![Vec::new(); n];
             for &(c, q, g) in r {
@@ -3826,6 +3850,7 @@ impl Scalars {
             spray_heat: None,
             phase_heat: None,
             reaction_heat: None,
+            reaction_cell: Vec::new(),
             radiation_heat: None,
             radiation_out: Vec::new(),
             reaction_linear: None,
@@ -4500,23 +4525,25 @@ fn refresh_energy(
                 }
             }
         }
-        // the heat release of a reacting flow (SF2b)
+        // the heat release of a reacting flow (SF2b), kept per cell for
+        // its row of the first-law summary
+        let mut reaction = Vec::new();
         if let Some(l) = &e.reaction_linear {
             // (SF3, steady) with the current mass fractions
-            for (h, a) in heat.iter_mut().zip(&l.a) {
-                *h += a;
-            }
+            reaction = l.a.clone();
             for (b, &f) in l.b.iter().zip(&l.phi) {
                 let y = dev.download(f)?;
-                for ((h, b), y) in heat.iter_mut().zip(b).zip(&y) {
-                    *h += b * y;
+                for ((r, b), y) in reaction.iter_mut().zip(b).zip(&y) {
+                    *r += b * y;
                 }
             }
         } else if let Some(r) = &e.reaction_heat {
-            for (h, q) in heat.iter_mut().zip(r) {
-                *h += q;
-            }
+            reaction = r.clone();
         }
+        for (h, q) in heat.iter_mut().zip(&reaction) {
+            *h += q;
+        }
+        e.reaction_cell = reaction;
         // the pressure work dp₀/dt of a closed volume (stage 7c)
         if let Some(v) = e.var_rho.as_ref().filter(|v| v.pressure_work != 0.0) {
             for (h, r) in heat.iter_mut().zip(&v.rho) {
@@ -5044,6 +5071,8 @@ pub(crate) struct RegionVolume {
     pub radiation: Option<Vec<f64>>,
     pub phase_change: Option<Vec<f64>>,
     pub spray: Option<Vec<f64>>,
+    /// Of `source`, the heat release of the reactions.
+    pub reaction: Option<Vec<f64>>,
 }
 
 /// The heat flows of one boundary into one region (W).
@@ -5073,6 +5102,10 @@ pub struct RegionBalance {
     pub periodic: Vec<PeriodicHeat>,
     /// The heat sources q''' + Φ (reactions included) in its cells (W).
     pub source: f64,
+    /// Of `source`, the heat release of the reactions of a reacting flow
+    /// in its cells (W).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<f64>,
     /// Thermal radiation into its cells, net (W).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radiation: Option<f64>,
@@ -5093,8 +5126,13 @@ pub struct EnergyBalance {
     pub conduction: f64,
     /// Enthalpy carried into the domain by the flow (W).
     pub convection: f64,
-    /// The heat sources q''' + Φ over the volume (W).
+    /// The heat sources q''' + Φ over the volume (W), the heat release
+    /// of reactions included.
     pub source: f64,
+    /// Of `source`, the heat release of the reactions of a reacting flow
+    /// (W, SF2b/SF3); the first-law summary lists it as its own row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<f64>,
     /// The heat stored in the last time step (W), transient runs (stage
     /// 7d6).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -5268,6 +5306,7 @@ pub(crate) fn summaries_on(
         }
     }
     let mut heat = sc.energy_host();
+    let mut reaction = sc.energy_reaction_cells();
     let mut outflow = if heat.is_some() {
         sc.energy_outflow(fl.dev.as_mut())?
     } else {
@@ -5292,6 +5331,9 @@ pub(crate) fn summaries_on(
             // Σ q''' V in the order of the whole mesh (an exact sum: the
             // same value in any order)
             *src = g.cells(&sc.energy_source_cells())?.iter().exact_sum();
+        }
+        if let Some(r) = reaction.as_mut() {
+            *r = g.cells(r)?;
         }
         if let Some(w) = outflow.as_mut() {
             for gr in &mut w.grad {
@@ -5495,6 +5537,7 @@ pub(crate) fn summaries_on(
         }
         let energy = heat.as_ref().map(|(_, src)| {
             bal.source = *src;
+            bal.reaction = reaction.as_ref().map(|r| r.iter().exact_sum());
             largest = largest.max(src.abs());
             let total: f64 = stored.iter().flatten().map(|r| r.storage).exact_sum();
             if let Some(rs) = &stored {
@@ -5572,6 +5615,7 @@ pub(crate) fn summaries_on(
                     r.radiation = v.radiation.as_ref().map(|x| x[i]);
                     r.phase_change = v.phase_change.as_ref().map(|x| x[i]);
                     r.spray = v.spray.as_ref().map(|x| x[i]);
+                    r.reaction = v.reaction.as_ref().map(|x| x[i]);
                     r.storage = bal
                         .storage_regions
                         .iter()

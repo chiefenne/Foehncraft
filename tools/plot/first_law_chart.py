@@ -15,7 +15,10 @@ e.g.
 The figure is NAME (default first_law.png). Each bar starts where the
 previous one ended: + E_in, − E_out, + E_source, + E_work, − dE/dt; the
 last bar is the balance, which is zero when the energy is conserved. The
-work is drawn for the domain only (a region carries thermal energy).
+work is drawn for the domain only (a region carries thermal energy). The
+E_source bar is split into the heat release of reactions (`e_reaction`),
+thermal radiation (`e_radiation`) and the other sources, where a part is
+not zero.
 """
 
 import json
@@ -34,6 +37,27 @@ STEPS = [
     ("e_work", "E_work", "#2e9a5a", 1.0),
     ("storage", "dE/dt", "#8a4fc8", -1.0),
 ]
+
+# the parts of the E_source bar
+SOURCE_PARTS = [
+    ("e_reaction", "reaction heat release", "#c2185b"),
+    ("e_radiation", "thermal radiation", "#f2c12e"),
+    (None, "other sources", "#e8962a"),
+]
+
+
+def source_parts(s):
+    """The parts of E_source (key, label, colour, value); one part when
+    the summary has no reactions and no radiation."""
+    known = sum(s.get(k, 0.0) for k, _, _ in SOURCE_PARTS if k)
+    parts = []
+    for key, label, colour in SOURCE_PARTS:
+        v = s.get(key, 0.0) if key else s["e_source"] - known
+        if v != 0.0:
+            parts.append((key, label, colour, v))
+    if len(parts) <= 1:
+        return [(None, "E_source", "#e8962a", s["e_source"])]
+    return parts
 
 
 def summaries(run_dir):
@@ -69,7 +93,22 @@ def waterfall(ax, s):
             continue
         v = sign * s[key] / k
         x = len(labels)
-        ax.bar(x, v, bottom=level, color=colour, width=0.7, edgecolor="white")
+        if key == "e_source":
+            parts = source_parts(s)
+            seg = level
+            for _, plabel, pcolour, pv in parts:
+                ax.bar(
+                    x,
+                    pv / k,
+                    bottom=seg,
+                    color=pcolour,
+                    width=0.7,
+                    edgecolor="white",
+                    label=plabel if len(parts) > 1 else None,
+                )
+                seg += pv / k
+        else:
+            ax.bar(x, v, bottom=level, color=colour, width=0.7, edgecolor="white")
         top = level + max(v, 0.0)
         tops.append(top)
         ax.text(x, top, fmt(s[key], unit), ha="center", va="bottom", fontsize=8.5)
@@ -97,6 +136,8 @@ def waterfall(ax, s):
     what = "total energy" if s["energy"] == "total" else s["energy"] + " energy"
     ax.set_title(f"{s['region']} ({what})", fontsize=11, pad=10)
     ax.set_ylabel(prefix + unit)
+    if ax.get_legend_handles_labels()[0]:
+        ax.legend(fontsize=8, frameon=False, loc="upper right", title="E_source", title_fontsize=8)
     ax.spines[["top", "right"]].set_visible(False)
 
 

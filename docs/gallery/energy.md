@@ -1083,7 +1083,7 @@ conjugate case, for every fluid and solid region in thermal energy. E_in
 and E_out are positive and list each boundary and term (conduction,
 enthalpy and kinetic energy carried by the flow, thermal radiation, the
 stream of a periodic heat-flux pair); E_source the volume terms (heat
-sources with the heat release of reactions, radiation, latent heat, spray
+sources, the heat release of reactions as its own row (387d), radiation, latent heat, spray
 and circuit exchange, and the viscous dissipation that leaves the kinetic
 energy); E_work the pressure and viscous work at the boundaries, turning
 walls and shafts included, body forces and the drives of periodic pairs;
