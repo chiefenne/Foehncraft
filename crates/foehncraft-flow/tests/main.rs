@@ -35,6 +35,7 @@ mod porous_energy;
 mod pressure_values;
 mod ptx_entries;
 mod ranks;
+mod reaction_heat;
 mod scalars;
 mod spray_coupling;
 mod spray_evaporation;

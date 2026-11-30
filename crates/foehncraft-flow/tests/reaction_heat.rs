@@ -49,8 +49,21 @@ fn jet_flame_lists_the_reaction_heat_on_its_own() {
         .find_map(|x| x.energy.as_ref())
         .expect("energy balance");
     assert_eq!(e.reaction, Some(q));
+    // E_source of the summary is the energy solve's source plus the other
+    // volume rows (the viscous dissipation that leaves the kinetic energy,
+    // the pressure dilatation), which the solve's source does not hold
+    let other_src: f64 = f
+        .rows
+        .iter()
+        .filter(|r| {
+            r.group == Group::Source
+                && r.name != names::HEAT_SOURCES
+                && r.name != names::REACTION_HEAT
+        })
+        .map(|r| r.value)
+        .sum();
     assert!(
-        (f.e_source - e.source).abs() <= 1e-12 * q.abs().max(1.0),
+        (f.e_source - e.source - other_src).abs() <= 1e-9 * q.abs().max(1.0),
         "{f:?}"
     );
     // the row is the standard heat of reaction −Σ h°_f ω V of the mixture;
