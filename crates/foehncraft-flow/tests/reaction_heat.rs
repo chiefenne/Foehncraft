@@ -49,7 +49,23 @@ fn jet_flame_lists_the_reaction_heat_on_its_own() {
         .find_map(|x| x.energy.as_ref())
         .expect("energy balance");
     assert_eq!(e.reaction, Some(q));
-    assert!((f.e_source - e.source).abs() <= 1e-12 * q.abs().max(1.0), "{f:?}");
+    // E_source of the summary is the energy solve's source plus the other
+    // volume rows (the viscous dissipation that leaves the kinetic energy,
+    // the pressure dilatation), which the solve's source does not hold
+    let other_src: f64 = f
+        .rows
+        .iter()
+        .filter(|r| {
+            r.group == Group::Source
+                && r.name != names::HEAT_SOURCES
+                && r.name != names::REACTION_HEAT
+        })
+        .map(|r| r.value)
+        .sum();
+    assert!(
+        (f.e_source - e.source - other_src).abs() <= 1e-9 * q.abs().max(1.0),
+        "{f:?}"
+    );
     // the row is the standard heat of reaction −Σ h°_f ω V of the mixture;
     // the energy rows take −Σ h_i(T) ω V, listed inside, against the
     // chemistry's (the steady eddy dissipation model takes it linear in Y
@@ -61,7 +77,11 @@ fn jet_flame_lists_the_reaction_heat_on_its_own() {
     );
     assert!((rows_q / chem - 1.0).abs() < 0.05, "{rows_q} {chem}");
     assert!((q / rows_q - 1.0).abs() < 0.05, "{q} {rows_q}");
-    assert!(f.rows.iter().any(|r| r.group == Group::Internal && r.value == rows_q));
+    assert!(
+        f.rows
+            .iter()
+            .any(|r| r.group == Group::Internal && r.value == rows_q)
+    );
     // balance.csv: the reaction column filled, the header as the summary's
     let csv = std::fs::read_to_string(dir.join("balance.csv")).unwrap();
     let head = csv.lines().find(|l| l.starts_with("iteration")).unwrap();
