@@ -117,6 +117,67 @@ fn heated_wall_passes_its_power_to_the_fluid() {
     assert!(b("interface-wall").mean > 300.0 && b("interface-wall").mean < b("ymin").mean);
 }
 
+/// The energy ledger of a conjugate case books its interfaces as internal
+/// pairs, not as boundaries of the domain: the thermal account closes like
+/// the heat balance (it showed the interface heat as a false imbalance),
+/// each pair cancels to the bit. `wall_csv` writes the heat flux of the
+/// temperature in W/m² (it was divided by the density).
+#[test]
+fn conjugate_ledger_books_interfaces_inside_and_wall_csv_in_watts() {
+    let t = text("cht_heated_wall.toml")
+        .replace("cells = [80, 30, 1]", "cells = [40, 15, 1]")
+        .replace("wall_csv = false", "wall_csv = true");
+    let dir = out("ledger_interfaces");
+    let r = run(&parse(&t), "ledger_interfaces", &dir, |_| {}).unwrap();
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    let s = &r.solves[0];
+    let bal = &s.balance.as_ref().unwrap().last;
+    let th = bal
+        .ledger
+        .iter()
+        .find(|a| a.quantity == "thermal energy")
+        .unwrap();
+    assert!(th.relative.abs() < 1e-8, "{th:?}");
+    // the interface is not a boundary of the domain account
+    assert!(
+        th.terms
+            .iter()
+            .all(|t| t.boundary.as_deref() != Some("interface-wall")),
+        "{th:?}"
+    );
+    let inside: Vec<_> = th
+        .terms
+        .iter()
+        .filter(|t| t.kind == foehncraft_flow::balance::TermKind::Internal)
+        .collect();
+    assert_eq!(inside.len(), 2, "{th:?}");
+    assert_eq!(inside[0].value, -inside[1].value);
+    // 1000 W/m² over 4 m × 0.04 m into the fluid
+    assert!(
+        (inside[0].value - 160.0).abs() < 1e-6 * 160.0,
+        "{:?}",
+        inside[0]
+    );
+    assert!(
+        bal.pairs.iter().all(|p| p.residual == 0.0),
+        "{:?}",
+        bal.pairs
+    );
+    // wall_ymin.csv: the given 1000 W/m² into the wall, face by face
+    let csv = std::fs::read_to_string(dir.join("wall_ymin.csv")).unwrap();
+    let mut lines = csv.lines().filter(|l| !l.starts_with('#'));
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let col = head.iter().position(|h| *h == "temperature_flux").unwrap();
+    let mut n = 0;
+    for l in lines {
+        let q: f64 = l.split(',').nth(col).unwrap().parse().unwrap();
+        assert!((q - 1000.0).abs() < 1e-6 * 1000.0, "{q} W/m²");
+        n += 1;
+    }
+    assert!(n > 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// An intermediate result (`.result_N`) of a steady conjugate case is
 /// written on the full mesh with the temperature of the energy view, so a
 /// derived wall heat flux finds it (it was refused with CASE005). The

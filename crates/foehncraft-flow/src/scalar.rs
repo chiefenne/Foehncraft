@@ -1068,8 +1068,13 @@ pub struct ScalarWall {
     pub a: Vec<f64>,
     /// b per boundary face.
     pub b: Vec<f64>,
-    /// ρ Γ per boundary face.
+    /// ρ Γ per boundary face; of the temperature, whose equation is
+    /// weighted with ρ c_p, the conductivity k.
     pub gamma: Vec<f64>,
+    /// The temperature: ρ c_p of the cell of each boundary face (J/(m³ K)),
+    /// for the dimensionless wall temperature; none for the other scalars
+    /// (and in restart files).
+    pub capacity: Option<Vec<f64>>,
 }
 
 /// Results of the scalar solves of one outer iteration.
@@ -2153,10 +2158,18 @@ impl Scalars {
                     wall: {
                         let g = dev.download(f.gamma)?;
                         let ni = g.len() - f.rules.len();
+                        let capacity = match f.energy.as_deref() {
+                            Some(e) => {
+                                let c = dev.download(e.capacity)?;
+                                Some((ni..g.len()).map(|fi| c[e.owner[fi] as usize]).collect())
+                            }
+                            None => None,
+                        };
                         Some(ScalarWall {
                             a: dev.download(f.bc_a)?,
                             b: dev.download(f.bc_b)?,
                             gamma: g[ni..].to_vec(),
+                            capacity,
                         })
                     },
                 })
@@ -2439,6 +2452,17 @@ impl Scalars {
             .find_map(|f| f.energy.as_deref())
             .and_then(|e| e.cond.as_ref())
             .map(|c| c.report())
+            .unwrap_or_default()
+    }
+
+    /// The two regions of each interface of [`Scalars::energy_interfaces`],
+    /// in its order: `[into, from]`.
+    pub fn energy_interface_regions(&self) -> Vec<[String; 2]> {
+        self.fields
+            .iter()
+            .find_map(|f| f.energy.as_deref())
+            .and_then(|e| e.cond.as_ref())
+            .map(|c| c.report_regions())
             .unwrap_or_default()
     }
 
@@ -4939,6 +4963,12 @@ pub struct ScalarBoundarySummary {
     /// domain, −Σ ṁ_f h_s(T_f) (W), where mass crosses the boundary.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enthalpy_flow: Option<f64>,
+    /// An interface between two regions of a conjugate case, not a boundary
+    /// of the domain: the regions `[into, from]`, `heat_flow` going into
+    /// the first. The energy ledger books it as an internal exchange, which
+    /// cancels in the domain balance.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interface: Option<[String; 2]>,
 }
 
 /// The power thermal radiation takes out of the domain through one
@@ -4949,6 +4979,17 @@ pub struct RadiationOut {
     pub boundary: String,
     /// The power that leaves (W).
     pub power: f64,
+}
+
+/// The enthalpy a periodic pair in the heat-flux mode carries into the
+/// domain: the stream enters side `a` with the bulk temperature of side `b`
+/// plus the jump, −ṁ c_p Δ = −Q (W, D109 (1)).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct PeriodicHeat {
+    /// The pair, `<a>–<b>`.
+    pub pair: String,
+    /// The enthalpy carried into the domain (W).
+    pub enthalpy_flow: f64,
 }
 
 /// The heat balance of the energy equation over the domain (stage 7a1).
@@ -5002,6 +5043,10 @@ pub struct EnergyBalance {
     /// and into walls at a fixed temperature (positive out of the domain).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub radiation_out: Vec<RadiationOut>,
+    /// Per periodic pair in the heat-flux mode, the enthalpy it carries
+    /// into the domain (W, in `convection`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub periodic: Vec<PeriodicHeat>,
     /// conduction + convection + source − storage (W): zero in a
     /// converged steady run and in every converged time step.
     pub imbalance: f64,
@@ -5276,6 +5321,7 @@ pub(crate) fn summaries_on(
                     flux: flux / area,
                     heat_flow,
                     enthalpy_flow,
+                    interface: None,
                 });
             }
         }
@@ -5294,6 +5340,12 @@ pub(crate) fn summaries_on(
             for p in &energy_pairs {
                 bal.convection -= p.4;
                 largest = largest.max(p.4.abs());
+                if let Some(pp) = mesh.periodic.as_ref().and_then(|m| m.pairs.get(p.0)) {
+                    bal.periodic.push(PeriodicHeat {
+                        pair: format!("{}–{}", pp.a, pp.b),
+                        enthalpy_flow: -p.4,
+                    });
+                }
             }
         }
         let energy = heat.as_ref().map(|(_, src)| {
@@ -5409,6 +5461,7 @@ pub(crate) fn summaries_on(
                             flux: flux / area,
                             heat_flow: None,
                             enthalpy_flow: None,
+                            interface: None,
                         });
                     }
                 }

@@ -1073,3 +1073,22 @@ Found with the circuits behind the walls (SF7c, #356):
   walls are look-ups too: a table that starts above the coldest wall
   temperature clamps every wall emission, so start the temperature axis at
   or below the coldest wall (#387).
+
+## Interfaces are inside the domain
+
+Found with the FSCK duct (RA4) and the flue-gas channel, 2026-11-30:
+
+- The temperature summary of a conjugate case lists each interface as a
+  row next to the boundaries (`interface-<region>`), for the report. The
+  energy is solved on the full mesh, so an interface is an interior face:
+  a ledger that books such a row as a boundary counts the interface heat
+  once, from one side, and reports it as an imbalance. Book interfaces as
+  internal pairs (both sides) and close a domain account on true
+  boundaries, sources, work and storage only. A case where fluids and
+  solids alternate in series (the concentric pipes) hides the mistake,
+  because the one-sided rows nearly cancel; test on a case with one solid
+  between the fluid and an outer boundary.
+- The energy equation is weighted with ρ c_p, so its face coefficient is
+  the conductivity k, not ρ Γ: k (T_w − T_P)/d_n is already W/m². Code
+  written for passive scalars (divide by ρ for the kinematic flux) gives
+  1/ρ times the heat flux on the temperature.

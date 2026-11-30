@@ -90,7 +90,7 @@ line (recipe 26).
 | `output.directory` | `output/<case name>` | output directory |
 | `output.vtkhdf` | true | write `fields.vtkhdf` |
 | `output.history_every` | 1 | a row of `residuals.csv` every N outer iterations |
-| `output.wall_csv` | true | write `wall_<boundary>.csv` for every wall |
+| `output.wall_csv` | true | write `wall_<boundary>.csv` for every wall: pressure, wall shear stress and per scalar `<name>_wall`, `<name>_flux`, `<name>_h` (kinematic, m/s; of the temperature the heat flux in W/m² and the heat transfer coefficient in W/(m² K)), with a turbulence model also `y_plus`, `u_tau` and `<name>_t_plus` |
 | `output.lines` | none | sampling lines `[[output.lines]]` with `name`, `from`, `to`, `points` (101) |
 | `output.fields_every` | 0 | transient: write `fields_<step>.vtkhdf` every N steps (0: only the final `fields.vtkhdf`) |
 | `output.fields_at` | none | transient: also write the fields at these steps |

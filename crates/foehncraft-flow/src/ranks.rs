@@ -1791,6 +1791,14 @@ impl OnRanks {
         if let Some(r) = &phys.rho_var {
             phys.rho_var = Some(std::sync::Arc::new((m.cells(&r.0)?, m.faces(&r.1)?)));
         }
+        // the driving of periodic pairs that act on their own fluid part
+        if let Some(d) = &phys.part_drive {
+            phys.part_drive = Some(std::sync::Arc::new([
+                m.cells(&d[0])?,
+                m.cells(&d[1])?,
+                m.cells(&d[2])?,
+            ]));
+        }
         // the grid mass flux of a deforming mesh (stage MS0)
         if let Some(g) = &phys.grid_flux {
             phys.grid_flux = Some(std::sync::Arc::new(m.faces(g)?));

@@ -262,6 +262,11 @@ pub fn rates(
         if let Some(s) = &sol.phys.sink {
             body[c] -= s[c] * uu;
         }
+        // the work of the driving of periodic pairs that act on their own
+        // fluid part (several parts, D29)
+        if let Some(pd) = &sol.phys.part_drive {
+            body[c] += dot([pd[0][c], pd[1][c], pd[2][c]], u) * v;
+        }
         // the work of the buoyancy force of the momentum rows (stage 7b1)
         if let Some(bf) = &sol.phys.buoyancy {
             body[c] += dot([bf[0][c], bf[1][c], bf[2][c]], u) * v;
@@ -437,7 +442,23 @@ pub enum TermKind {
     /// source of the momentum rows, whose difference to the boundary
     /// pressure work is the pressure part of the numerical dissipation).
     Part,
+    /// One side of an exchange between two regions inside the account's
+    /// region (the heat through a fluid–solid or solid–solid interface of a
+    /// conjugate case): booked with both sides as a pair, reported and not
+    /// closed, since the two sides cancel.
+    Internal,
 }
+
+impl TermKind {
+    /// True for the kinds that enter the closure of an account.
+    pub fn closes(self) -> bool {
+        !matches!(self, Self::Part | Self::Internal)
+    }
+}
+
+/// The first id of the exchange pairs of the interfaces of a conjugate
+/// case (one per interface, in the order of the report).
+pub const PAIR_INTERFACES: u32 = 3001;
 
 /// How a term is booked over a time step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -613,7 +634,7 @@ impl Account {
                 for t in self
                     .terms
                     .iter()
-                    .filter(|t| t.kind != TermKind::Part && t.boundary.as_deref() == Some(*b))
+                    .filter(|t| t.kind.closes() && t.boundary.as_deref() == Some(*b))
                 {
                     s = if first { t.value } else { s + t.value };
                     first = false;
@@ -634,7 +655,7 @@ impl Account {
         for t in self
             .terms
             .iter()
-            .filter(|t| t.kind != TermKind::Part && t.boundary.is_none())
+            .filter(|t| t.kind.closes() && t.boundary.is_none())
         {
             contributions += t.value;
         }
@@ -1018,7 +1039,30 @@ pub fn thermal_account(
     boundaries: &[crate::scalar::ScalarBoundarySummary],
 ) -> Account {
     let mut a = Account::new(names::THERMAL, "J");
+    // the interfaces of a conjugate case are inside the domain: both sides
+    // as an internal pair, after the boundary rows
+    let mut internal = Vec::new();
     for b in boundaries {
+        if let (Some([into, from]), Some(q)) = (&b.interface, b.heat_flow) {
+            let id = PAIR_INTERFACES + (internal.len() / 2) as u32;
+            internal.push(
+                Term::volume(
+                    &format!("{} into {into}", b.boundary),
+                    TermKind::Internal,
+                    q,
+                )
+                .paired(id),
+            );
+            internal.push(
+                Term::volume(
+                    &format!("{} into {from}", b.boundary),
+                    TermKind::Internal,
+                    -q,
+                )
+                .paired(id),
+            );
+            continue;
+        }
         if let Some(q) = b.heat_flow {
             a.terms.push(Term::boundary("conduction", &b.boundary, q));
         }
@@ -1027,8 +1071,21 @@ pub fn thermal_account(
                 .push(Term::boundary("convected enthalpy", &b.boundary, h));
         }
     }
+    // the streams of the periodic pairs in the heat-flux mode (D109 (1))
+    for p in &e.periodic {
+        a.terms.push(Term::boundary(
+            "convected enthalpy",
+            &p.pair,
+            p.enthalpy_flow,
+        ));
+    }
     a.terms
         .push(Term::volume("heat sources", TermKind::Source, e.source));
+    // the latent heat of a volume-of-fluid case (MP2)
+    if let Some(x) = e.phase_change {
+        a.terms
+            .push(Term::volume("phase change", TermKind::Source, x));
+    }
     if let Some(h) = e.held {
         a.terms
             .push(Term::volume("held cells", TermKind::Source, -h));
@@ -1054,6 +1111,7 @@ pub fn thermal_account(
         a.terms
             .push(Term::volume("inertia scaling", TermKind::Part, i));
     }
+    a.terms.extend(internal);
     a.storage = Some(e.storage.unwrap_or(0.0));
     a
 }
@@ -1122,7 +1180,7 @@ fn close(
             for t in mass
                 .terms
                 .iter()
-                .filter(|t| t.kind != TermKind::Part && t.boundary.is_none())
+                .filter(|t| t.kind.closes() && t.boundary.is_none())
             {
                 src = Some(src.map_or(t.value, |s| s + t.value));
             }
@@ -1996,6 +2054,51 @@ mod tests {
         let j = serde_json::to_value(&b).unwrap();
         assert!(j.get("pairs").is_none());
         assert_eq!(j["ledger"][0]["quantity"], "mass");
+    }
+
+    #[test]
+    fn interfaces_are_internal_pairs_and_periodic_streams_boundaries() {
+        use crate::scalar::{EnergyBalance as Heat, PeriodicHeat, ScalarBoundarySummary as Sb};
+        let bs = vec![
+            Sb {
+                boundary: "ymin".into(),
+                heat_flow: Some(2.0),
+                ..Default::default()
+            },
+            // into the fluid from the solid: not a boundary of the domain
+            Sb {
+                boundary: "interface-wall".into(),
+                heat_flow: Some(2.0),
+                interface: Some(["fluid".into(), "wall".into()]),
+                ..Default::default()
+            },
+        ];
+        let e = Heat {
+            conduction: 2.0,
+            convection: -2.0,
+            periodic: vec![PeriodicHeat {
+                pair: "a–b".into(),
+                enthalpy_flow: -2.0,
+            }],
+            storage: Some(0.0),
+            ..Default::default()
+        };
+        let a = thermal_account(&e, &bs);
+        assert_eq!(a.boundaries(), ["ymin", "a–b"]);
+        let c = a.close(0.0);
+        assert_eq!(c.imbalance, 0.0);
+        let inside: Vec<_> = a
+            .terms
+            .iter()
+            .filter(|t| t.kind == TermKind::Internal)
+            .collect();
+        assert_eq!(inside.len(), 2);
+        assert_eq!(inside[0].name, "interface-wall into fluid");
+        assert_eq!(inside[1].name, "interface-wall into wall");
+        assert_eq!(
+            exchange_residuals(std::slice::from_ref(&a)),
+            [(PAIR_INTERFACES, 0.0)]
+        );
     }
 
     #[test]
