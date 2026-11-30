@@ -1,9 +1,6 @@
 # Thermal radiation
 
-Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA1 (gallery 384) adds cost control: the bundles of each call from a target error, the calls from the change of the temperature field, and black openings at the temperature of what they look into.
-Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models.
-Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it.
-Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it, gallery 386 the SLW model and its ALBDF tables, and gallery 387 the FSCK and SLW look-up tables a flow solver reads (RA4).
+Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA1 (gallery 384) adds cost control: the bundles of each call from a target error, the calls from the change of the temperature field, and black openings at the temperature of what they look into. RA2 (gallery 384a) lets a gas of H₂O and CO₂ radiate by the weighted sum of grey gases: published coefficients (Bordbar 2014 and 2021 with ten pressures from 0.1 to 80 atm, Ehlmé 2025 up to 5000 K) or an own table, one Monte Carlo call per grey gas. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it, gallery 386 the SLW model and its ALBDF tables, and gallery 387 the FSCK and SLW look-up tables a flow solver reads (RA4).
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
@@ -11,6 +8,7 @@ Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo t
 | 281 | [Paths of energy bundles in the box furnace, and the net flux into every wall](#furnace-paths) | R1a | `foehncraft_radiation::Domain::trace` |
 | 380 | [Radiation across the air gap of two concentric pipes, transparent and participating](#radiation-gaps) | R1b | `[radiation]` `regions`, `bundles`, `interval`, `average`, `emissivity.<boundary>`; `[materials.<name>]` `emissivity`, `absorption_coefficient`; periodic wrap; `result.json` `radiation` |
 | 384 | [A honeycomb store channel charged with hot air, radiation between its walls at a controlled cost](#radiation-honeycomb) | R1b, RA1 | `[radiation]` `error`, `min_bundles`, `max_bundles`, `max_interval`, `change`, `surroundings.<boundary>`; `result.json` `radiation` `mean_error`, `seconds`, `share`; ledger rows by boundary |
+| 384a | [A flue-gas pass of a boiler: the gas radiates by the weighted sum of grey gases](#radiation-wsgg) | RA2 (R1f) | `[radiation.gas]` `model = "wsgg"`, `coefficients`, `x_h2o`, `x_co2`, `pressure`, `k`, `b`; `result.json` `radiation.spectral` |
 | 383 | [Line by line: the spectrum of a hot gas, a non-isothermal slab and a box with a hot zone](#line-by-line) | RA3 | tool `radiation.lbl`; `[lbl]` `lines`, `synthetic`, `partition`, `grid`, `[[lbl.state]]`, `[lbl.slab]`, `[lbl.box]` |
 | 385 | [k-distributions, the FSCK slab and our own WSGG fit from the line-by-line spectra](#fsck-wsgg) | RA3 | tool `radiation.lbl`; `[lbl.slab] fsck`, `[lbl.kdist]`, `[lbl.wsgg]` |
 | 386 | [SLW and the ALBDF tables from the line-by-line spectra](#slw-albdf) | RA3 | tool `radiation.lbl`; `[lbl.slab] slw`, `[lbl.albdf]` |
@@ -379,6 +377,89 @@ pip install matplotlib numpy h5py
 python3 -m tools.plot.honeycomb_channel_radiation output/hc_rad output/hc_norad output/hc_fixed docs/figures/gallery
 ```
 
+---
+
+<a id="radiation-wsgg"></a>
+## 384a. A flue-gas pass of a boiler: the gas radiates by the weighted sum of grey gases
+
+<img src="../figures/gallery/flue_gas_channel_temperature.png" alt="Two side views of a plane channel 2 m long and 324 mm wide between steel walls 12 mm thick, the height stretched two times, coloured by temperature from 600 K (blue) to 1500 K (red); flue gas enters at the left at 1500 K. Top, with the gas radiating by WSGG: the whole core of the gas cools along the channel, to about 1310 K on the centre plane at the outlet, and thin hot layers lie on the walls. Bottom, without radiation: only a thin layer next to each wall cools, the core stays at 1500 K to the outlet" width="1057" height="688">
+
+<img src="../figures/gallery/flue_gas_channel_profiles.png" alt="Left: the heat flux through the steel wall into the water side along the channel for four runs. WSGG (red) and the grey gas at the mean beam length (green, dash-dot) lie on each other, from about 168 kW per square metre at the inlet down to about 34 kW per square metre at 1.5 m, rising to 46 near the outlet; 210 and 211 kW per metre for both walls. The grey gas at the Planck mean (orange, dotted) lies above, 277 kW per metre. Without radiation (blue, dashed) the flux is below 40 kW per square metre at the inlet and about 4 further on, 23 kW per metre. Right: the gas on the centre plane falls from 1500 K to 1314 K with WSGG, to 1287 K with the grey gas at the beam length, to 1137 K with the Planck-mean grey gas, and stays at 1500 K without radiation" width="1560" height="598">
+
+**The case.** `cht_flue_gas_channel_wsgg.toml` is a made-up, generic
+flue-gas pass of a boiler: a plane channel 0.3 m wide and 2 m long between
+steel walls 12 mm thick (ε 0.8), cooled from outside at 600 K (the water
+side), half of it by symmetry on 80 × 54 hexahedra in 2D. Flue gas of
+natural gas burnt with some excess air (x_H₂O = 0.18, x_CO₂ = 0.09,
+1 atm) enters at 1500 K and 5 m/s; the flow is laminar with constant
+properties to keep the case short. The bundles reflect at the centre plane
+and the z planes, so they see the full channel, infinitely wide; the inlet
+looks into the furnace (black at 1500 K), the outlet into the pass after
+it (black at 1100 K).
+
+```toml
+[radiation]
+regions = ["fluid"]
+bundles = 200000           # shared by the grey gases by their power
+interval = 10
+average = 10
+surroundings = { inlet = 1500.0, outlet = 1100.0 }
+
+[radiation.gas]
+model = "wsgg"
+coefficients = "bordbar2014"
+x_h2o = 0.18
+x_co2 = 0.09
+```
+
+**The model (RA2).** The set of Bordbar, Węcel & Hyppänen (2014, Table 1)
+splits the gas into four grey gases and a window. At the molar ratio
+x_H₂O/x_CO₂ = 2 and p_a = 0.27 atm the grey gases have κ_j = 0.018,
+0.199, 1.61 and 18.2 1/m; at 1500 K they carry the weights 0.34, 0.30,
+0.17 and 0.04 of the black body, the window the rest. Each grey gas is
+one Monte Carlo call with its share of the 200 000 bundles; the sum of
+the calls is the radiation of the gas, and the run record names the set
+and its paper (`result.json` → `radiation.spectral`). The engine is
+checked on an isothermal slab against the exact sum of grey gases
+Σ a_j σT⁴ (1 − 2E₃(κ_j L)) to 4·10⁻⁵, within its noise.
+
+**Result.** The run converges in 698 iterations and 2.5 minutes on 4
+threads, 70 radiation calls taking 89 % of it. The gas radiation carries
+88 % of the heat that crosses the wall (917 of 1047 W in the half channel
+0.01 m deep): 210 kW per metre of depth for both walls, against 23 kW/m
+without radiation, where only a thin layer next to the wall cools. With
+radiation the whole core cools, to 1314 K on the centre plane at the
+outlet. The same case with a grey gas:
+
+| Gas model | Heat through both walls (kW/m) | Centre plane at the outlet (K) | Run (s) |
+|---|---|---|---|
+| WSGG, Bordbar 2014 | 210 | 1314 | 152 |
+| grey, κ = 0.365 1/m: ε of the set at the mean beam length 1.8 H and 1500 K | 211 | 1287 | 167 |
+| grey, κ = 1.151 1/m: the Planck mean of the set at 1500 K | 277 | 1137 | 78 |
+| no radiation | 23 | 1500 | 4 |
+
+The grey gas at the mean beam length, the classic hand estimate, gives
+the total heat within 1 % here, because its κ was taken from the
+emissivity of this set at this composition and the inlet temperature; it
+cools the core 27 K more. The grey gas at the Planck mean, right only for
+an optically thin gas, overstates the heat by 32 %: it lets the strong
+bands emit from the whole channel although they absorb their own
+radiation within centimetres. The flux rises over the last 0.4 m because
+the outlet looks into black surroundings at 1100 K, a brighter view than
+the real pass beyond it (a gas of emissivity about 0.3 between cold
+walls); a longer channel or a cooler `surroundings.outlet` moves it.
+
+```
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow/cht_flue_gas_channel_wsgg.toml
+target/release/foehn flow $C --out output/fg_wsgg
+target/release/foehn flow $C --set radiation.gas.model=grey --set materials.flue-gas.absorption_coefficient=0.365 --out output/fg_grey_beam
+target/release/foehn flow $C --set radiation.gas.model=grey --set materials.flue-gas.absorption_coefficient=1.151 --out output/fg_grey_planck
+# without radiation: remove the [radiation] and [radiation.gas] tables
+target/release/foehn flow fg_norad.toml --out output/fg_norad
+pip install matplotlib numpy h5py
+python3 -m tools.plot.flue_gas_channel_wsgg output/fg_wsgg output/fg_grey_beam output/fg_grey_planck output/fg_norad docs/figures/gallery
+```
 ---
 
 <a id="line-by-line"></a>

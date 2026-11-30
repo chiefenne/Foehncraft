@@ -543,8 +543,9 @@ the repository; no tables are copied in full. All citations below are
 
 - Bordbar, M. H., Węcel, G. & Hyppänen, T., *A line by line based weighted
   sum of gray gases model for inhomogeneous CO₂–H₂O mixture in oxy-fired
-  combustion*, Combust. Flame 161, 2435–2445 (2014) (**to verify**).
-  One-dimensional slabs, isothermal and non-isothermal, non-homogeneous,
+  combustion*, Combust. Flame 161, 2435–2445 (2014),
+  doi:10.1016/j.combustflame.2014.03.013 (**verified** against the paper,
+  2026-11-29). One-dimensional slabs, isothermal and non-isothermal, non-homogeneous,
   with line-by-line reference results computed from HITEMP 2010. Class:
   results computed from a spectroscopic database, accepted like the
   line-by-line reference of section 3l (D201). Our own RA3 line-by-line
@@ -572,6 +573,55 @@ the repository; no tables are copied in full. All citations below are
   function F(C) and the k-distributions are computed from our own RA3
   spectra (synthetic lines in the tests, HITEMP 2010 on the user's
   machine); no published ALBDF or FSCK tables are used.
+
+## 3n. Coefficient sets of the weighted sum of grey gases (RA2)
+
+Model constants, like the constants of a published correlation (rule 5):
+the coefficients enter the model, they are not targets. The tests check
+the transcription and the method against exact grey-gas sums.
+
+- `bordbar2014`: Bordbar, M. H., Węcel, G. & Hyppänen, T. (2014), see
+  section 3m, Table 1 (c_ijk, d_ik; four grey gases and a window,
+  T_ref = 1200 K, 0.01 ≤ M_r ≤ 4, 1 atm). **Verified**: read from the
+  paper on 2026-11-29; the minus signs, which a text extraction of the PDF
+  drops, were checked row by row against the typeset table. The fit range
+  is 300 to 2400 K in section 3 of the paper and 500 to 2400 K for the
+  line-by-line database of section 2; the code holds T inside 300 to
+  2400 K.
+- `bordbar2021`: Bordbar, H., Coelho, F. R., Fraga, G. C., França, F. H. R.
+  & Hostikka, S., *Pressure-dependent weighted-sum-of-gray-gases models for
+  heterogeneous CO₂-H₂O mixtures at sub- and super-atmospheric pressure*,
+  Int. J. Heat Mass Transfer 173, 121207 (2021),
+  doi:10.1016/j.ijheatmasstransfer.2021.121207, CC BY 4.0. Eqs. (7)–(11):
+  T̂ = T/1500 K, b_ij = Σ c_ijk M_r^(4−k), κ_p,i = Σ d_ik M_r^(4−k); one set
+  per total pressure 0.1, 0.5, 1, 2, 5, 10, 20, 30, 50, 80 atm, fitted to
+  HITEMP 2010 line-by-line emissivities for 0.1 ≤ M_r ≤ 4, 300 to 3000 K,
+  0.01 to 60 m. **Verified**: the 1200 constants of Tables A.1 to A.10 of
+  the supplementary material (Appendix A, mmc1.pdf) were read on
+  2026-11-29 and are bitwise equal to the coefficient files the authors
+  ship with the same supplementary material (a MATLAB function and one
+  .dat file per pressure, which also confirm the order k = 0 for M_r⁴).
+  The transcription is from the CC BY appendix; the .dat files carry their
+  own note (non-commercial use, no redistribution without the author's
+  permission), so they were used only for the check and are not in the
+  repository. At 1 atm the set lies within 3 % of `bordbar2014` (test
+  `bordbar_2021_sets`). The code takes the set at the pressure of the case
+  (within 1 %) and does not interpolate between pressures.
+- `ehlme2025`, `ehlme2025_h2o`, `ehlme2025_co2`: Ehlmé, E., Gunnarsson, A.,
+  Normann, F. & Andersson, K., *Updated weighted-sum-of-gray-gases model
+  parameters for a wide range of water and carbon dioxide concentrations
+  and temperatures up to 5000 K*, ACS Omega 10, 2978–2985 (2025),
+  doi:10.1021/acsomega.4c09432, CC BY 4.0. Eqs. (3)–(5): T_ref = 1200 K,
+  a_j = Σ c_j,i (T/T_ref)^(i−1), c_j,i and κ_j quartic in M_R; fitted to a
+  statistical narrow-band model (Rivière & Soufiani 2012 parameters, HITEMP
+  2010 and CDSD-4000) at 1 atm, 500 to 5000 K, mixtures 0.4 ≤ M_R ≤ 4 and
+  H₂O or CO₂ alone at mole fractions 0.05 to 1 in a transparent gas.
+  **Verified**: Tables S1 to S3 of the Supporting Information
+  (ao4c09432_si_001.pdf) read on 2026-11-29 and checked against the page
+  images; the constants are printed with four decimals. The mixture set
+  lies within 10 % of `bordbar2014` where both hold (test
+  `ehlme_2025_sets`; a different reference model, not a transcription
+  error).
 
 ## 4. Rules for adding an entry
 

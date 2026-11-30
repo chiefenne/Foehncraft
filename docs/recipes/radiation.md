@@ -8,6 +8,7 @@ Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bu
 | 281 | [Follow chosen bundles of a radiation call](#radiation-paths) |
 | 380 | [Couple radiation across gas gaps to a conjugate case (concentric pipes, enclosures, transparent or participating gas)](#radiation-gaps) |
 | 384 | [Keep the cost of coupled radiation down: bundles from a target error, calls when the temperatures move](#radiation-cost) |
+| 384a | [Let a gas of H₂O and CO₂ radiate by the weighted sum of grey gases](#radiation-wsgg) |
 | 383 | [Compute a line-by-line reference: gas spectra, an exact slab, spectral Monte Carlo in a box](#line-by-line) |
 | 385 | [Make k-distribution tables, check FSCK in a slab and fit WSGG coefficients from line-by-line spectra](#fsck-wsgg) |
 | 386 | [Make SLW tables (ALBDF) and check the SLW model in a slab from line-by-line spectra](#slw-albdf) |
@@ -319,6 +320,88 @@ batches are not stratified, so it is conservative.
 
 ```
 target/release/foehn flow examples/cases/flow/cht_honeycomb_channel_radiation.toml --out output/hc_rad
+```
+---
+
+[↑ back to top](#thermal-radiation)
+
+<a id="radiation-wsgg"></a>
+## 384a. Let a gas of H₂O and CO₂ radiate by the weighted sum of grey gases
+
+**When.** A radiating gas of a conjugate case is a mixture of H₂O and CO₂
+(flue gas, products of reacting flows, a furnace or a boiler pass) and one
+grey absorption coefficient would be a guess: the gas absorbs strongly in
+its bands and hardly at all between them, so a grey gas fitted at one
+path length is wrong at another.
+
+**The keys.**
+
+```toml
+[radiation]
+regions = ["fluid"]
+bundles = 200000          # shared by the grey gases by their power
+
+[radiation.gas]
+model = "wsgg"            # default "grey": absorption_coefficient of the material
+coefficients = "bordbar2014"   # a published set (this one the default), or "table"
+x_h2o = 0.18              # mole fractions of the radiating gas
+x_co2 = 0.09
+pressure = 101325.0       # total pressure (Pa, absolute)
+```
+
+An own set (`coefficients = "table"`): `k` the pressure absorption
+coefficient K_j of each grey gas in 1/(atm m), `b` per grey gas the
+coefficients of its weight a_j = Σ_i b_ji (T/T_ref)^i,
+`reference_temperature` T_ref and `temperature_range` of the fit.
+
+**What happens.** The gas is J grey gases and a window. Grey gas j has the
+absorption coefficient κ_j = K_j (x_H₂O + x_CO₂) p and emits the share
+a_j(T) of the black body; the window (1 − Σ a_j) does not absorb. For
+`bordbar2014` (Bordbar, Węcel & Hyppänen, Combust. Flame 161 (2014),
+Table 1) K_j and the polynomials of a_j depend on the molar ratio
+M_r = x_H₂O/x_CO₂ (0.01 to 4), the fit covers 300 to 2400 K at 1 atm.
+Each grey gas is one Monte Carlo call with its share of the bundles; the
+walls emit into the gas j with the weight a_j at the wall temperature, and
+the results are summed. The energy equation gets the emission
+4 Σ a_j κ_j σT⁴ V of each cell (the Planck mean Σ a_j κ_j) and its
+linearisation. Outside the fit the weights are taken at the nearest end of
+the temperature range. A material `absorption_coefficient` above zero is
+refused in a WSGG case (RAD001): the gas takes its κ from the set.
+
+**What to check.** `result.json` → `solves[-1].radiation.spectral`:
+`coefficients`, `source` (the paper and table of the set), `gases`,
+`ratio` (M_r), `partial_pressure` (atm) and `absorption` (κ_j in 1/m).
+The run record (`flow.json`) holds the same. A ratio outside the range of
+the set is taken at its nearest end, like the temperature.
+
+**Choosing.** The published sets:
+
+| `coefficients` | Paper | Gas | Range |
+|---|---|---|---|
+| `bordbar2014` (default) | Bordbar, Węcel & Hyppänen, Combust. Flame 161 (2014), Table 1 | H₂O + CO₂, 0.01 ≤ M_r ≤ 4 | 300 to 2400 K, 1 atm |
+| `bordbar2021` | Bordbar et al., Int. J. Heat Mass Transfer 173 (2021), Appendix A | H₂O + CO₂, 0.1 ≤ M_r ≤ 4 | 300 to 3000 K; one set at each of 0.1, 0.5, 1, 2, 5, 10, 20, 30, 50, 80 atm |
+| `ehlme2025` | Ehlmé et al., ACS Omega 10 (2025), Table S1 | H₂O + CO₂, 0.4 ≤ M_R ≤ 4 | 500 to 5000 K, 1 atm |
+| `ehlme2025_h2o`, `ehlme2025_co2` | the same, Tables S2 and S3 | H₂O or CO₂ alone (x 0.05 to 1) | 500 to 5000 K, 1 atm |
+
+`bordbar2014` suits air-fired and oxy-fuel flue gas at 1 atm.
+`bordbar2021` is for a pressurised or sub-atmospheric gas: `pressure` must
+be one of its ten pressures (within 1 %, no interpolation between the
+fits; another pressure is refused with the list). `ehlme2025` reaches
+5000 K (flames with oxygen, plasma-heated gas; dissociation is not in the
+fit), and its one-gas sets cover a gas of H₂O or CO₂ alone, where M_r is 0
+or infinite. The sets agree within a few per cent at 1 atm where they
+overlap (the tests compare them). For a gas with soot no set applies. A
+grey gas at the mean beam length is the classic hand estimate; the
+gallery case shows how far it is from WSGG.
+
+**Limits.** As recipe 380 (conjugate cases, one rank, CPU threads).
+Uniform composition and pressure over the radiating regions (no species
+fields yet); no soot, no scattering.
+
+**The cases** (gallery 384a):
+
+```
+target/release/foehn flow examples/cases/flow/cht_flue_gas_channel_wsgg.toml --out output/fg_wsgg
 ```
 ---
 

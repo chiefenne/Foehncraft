@@ -934,12 +934,27 @@
    ],
    "gaps": [
     "conjugate cases only (RAD001 without a solid region)",
-    "grey gas and grey diffuse walls: no scattering, no band models (RA2 and later)",
+    "grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)",
     "one rank, CPU threads: the GPU transport is not wired into the coupling",
     "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)",
     "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))",
     "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case",
     "the error estimate of the controller comes from unstratified batches (conservative)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "cht.radiation.wsgg",
+   "title": "Weighted sum of grey gases for H2O/CO2 gas in coupled radiation: published sets or an own table, one Monte Carlo call per grey gas (RA2, R1f)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one uniform composition and pressure over the radiating regions (no species fields)",
+    "Bordbar 2021 only at its ten pressures (no interpolation between the fits)",
+    "no soot, no scattering",
+    "no published coupled WSGG case yet (the method is checked on the exact slab, the set on its table)"
    ],
    "range": {}
   },
