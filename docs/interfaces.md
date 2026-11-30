@@ -530,7 +530,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `BAL001` | warning | A relative mass imbalance of a step or iteration above `[balance] tolerance_step` (D89). |
 | `BAL002` | warning | A relative mass imbalance over the run above `[balance] tolerance_run` (D89). |
 | `BAL003` | warning | A numerical dissipation of kinetic energy below `[balance] tolerance_energy`: the discretisation adds energy (D90). |
-| `BAL004` | warning | The first-law balance (E_in − E_out + E_source + E_work − dE/dt) of the domain, less its numerical dissipation, or of a region of a conjugate case, above `[balance] tolerance_energy` relative to its largest term (for a region at least the domain's); of the final state, the last step or the run. |
+| `BAL004` | warning | The first-law balance of the domain or of a region (E_in − E_out + E_source + E_work − dE/dt, less the numerical dissipation of kinetic energy, which BAL003 checks) above `[balance] tolerance_energy` relative to its largest term: an energy that the ledger does not account for. |
 | `STAT001` | warning | The averaging window of a statistic of `[output.statistics]` is too short: the batch means are correlated (lag-1 autocorrelation above 0.3), so the confidence interval of the mean is too narrow; run longer or use fewer batches (D71). |
 | `LIM001` | note | A feature in use is graded partial or unverified on the verification status page (docs/verification/status.md); the message names its first gap. |
 | `LIM002` | note | A feature in use ran outside its validated range (first-cell y⁺, Reynolds, Prandtl or Courant number, skewness), as `range` of docs/verification/features.toml gives it. |
