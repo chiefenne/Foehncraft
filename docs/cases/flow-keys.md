@@ -141,7 +141,7 @@ Transient cases (stage 5):
 | `balance.every` | 0 | the full balance table (mass, kinetic energy per boundary and term) in the log every N iterations or steps; 0: at the end only (D89) |
 | `balance.tolerance_step` | 1e-8 | relative mass imbalance of a time step or of the final steady state before the warning `BAL001` |
 | `balance.tolerance_run` | 1e-4 | relative mass imbalance over the run (`BAL002`) |
-| `balance.tolerance_energy` | 1e-2 | negative numerical dissipation of kinetic energy, relative to the largest term (`BAL003`) |
+| `balance.tolerance_energy` | 1e-2 | negative numerical dissipation of kinetic energy, relative to the largest term (`BAL003`); the first-law balance of the domain or a region (`BAL004`) |
 | `balance.action` | `"warn"` | `"stop"`: a transient run stops at the step with exit code 3 |
 | `verification.time_steps` | none | a time-order sweep on one mesh: three or more steps, largest first |
 | `verification.expected_time_order` | none | accepted range of the observed time order on the smallest steps |

@@ -3453,7 +3453,16 @@ pub fn run_steered(
         let mut csv = csv_preamble("residuals", name, None, &units);
         csv.push_str(&head);
         csv.push('\n');
-        let (bunits, bhead) = balance::csv_head(false, !case.turning().is_empty());
+        let (mut bunits, mut bhead) = balance::csv_head(false, !case.turning().is_empty());
+        // the first-law summary of the domain (with the energy equation),
+        // on the final row
+        let first_law_cols = case.energy.is_some();
+        if first_law_cols {
+            bunits.push_str(", ");
+            bunits.push_str(crate::first_law::CSV_UNITS);
+            bhead.push(',');
+            bhead.push_str(crate::first_law::CSV_HEAD);
+        }
         let mut bcsv = csv_preamble("balance", name, None, &bunits);
         bcsv.push_str(&bhead);
         bcsv.push('\n');
@@ -3779,6 +3788,9 @@ pub fn run_steered(
                 fl.set_lagged(&lagged)?;
                 let b = balance::steady(&r, it);
                 bcsv.push_str(&balance::csv_row(&b));
+                if first_law_cols {
+                    bcsv.push_str(&crate::first_law::csv_fields(None));
+                }
                 bcsv.push('\n');
                 if steer.record.on() {
                     steer.record.row(&balance::record_row(&b));
@@ -4244,12 +4256,11 @@ pub fn run_steered(
             iters - first,
             "iterations",
         ));
+        // the final row is written with the first-law summary, below
         bcsv.push_str(&balance::csv_row(&bal));
-        bcsv.push('\n');
         if steer.record.on() {
             steer.record.row(&balance::record_row(&bal));
         }
-        std::fs::write(out.join(format!("balance{suffix}.csv")), &bcsv)?;
         if let Some(c) = &chem_csv {
             std::fs::write(out.join(format!("chemistry{suffix}.csv")), c)?;
         }
@@ -4335,6 +4346,10 @@ pub fn run_steered(
                 crate::water_walls::Walls::pair_domain(&case, &mut a);
             }
             summary.last.book(a);
+            // the regions of a conjugate case
+            for ra in balance::region_accounts(e, &sm.boundaries) {
+                summary.last.book(ra);
+            }
         }
         if let Some((_, acc)) = &circuit_final {
             summary.last.book(acc.clone());
@@ -4356,6 +4371,42 @@ pub fn run_steered(
                 for a in crate::species::accounts(&sp.flows, &r) {
                     summary.last.book(a);
                 }
+            }
+        }
+        // the first-law summary of the final state: the domain in total
+        // energy, each region of a conjugate case in thermal energy
+        {
+            let regions: Vec<String> = scalars
+                .iter()
+                .filter_map(|s| s.energy.as_ref())
+                .flat_map(|e| e.regions.iter().map(|r| r.region.clone()))
+                .collect();
+            let heating = case.energy.as_ref().is_some_and(|e| e.viscous_heating);
+            if case.energy.is_some() {
+                summary.first_law = crate::first_law::of(&summary.last, "W", heating, &regions);
+            }
+            for f in &summary.first_law {
+                lg.frame(&crate::first_law::frame(
+                    "Energy balance, first law",
+                    f,
+                    case.log.detail.rows(),
+                ));
+            }
+            for d in crate::first_law::findings(
+                &summary.first_law,
+                case.balance.tolerance_energy,
+                "final state",
+            ) {
+                lg.warn(&format!("{}: {}", d.code, d.message));
+                steer.event(d.code, iters, &d.message);
+                rep.warnings.push(d);
+            }
+            if first_law_cols {
+                bcsv.push_str(&crate::first_law::csv_fields(summary.first_law.first()));
+            }
+            bcsv.push('\n');
+            if lead {
+                std::fs::write(out.join(format!("balance{suffix}.csv")), &bcsv)?;
             }
         }
         let periodic = periodic_summaries(&mut fl, &mesh, &mut lg)?;
