@@ -501,9 +501,22 @@ computed from a spectroscopic database are an accepted class of reference
 (D201, like DNS); **the databases themselves are not in the repository**
 and are downloaded by the user. The site states that the databases are
 free; HITRAN asks users to register for its line-by-line search and API,
-and the HITEMP 2010 files are linked from the HITEMP page. Read
-2026-11-29 at https://hitran.org/faq, https://hitran.org/hitemp/,
-https://hitran.org/citepolicy/ (**verified**).
+and the HITEMP files are linked from the HITEMP page behind the same free
+login (checked 2026-11-30: every file link returns the login page without
+an account). Read 2026-11-29 at https://hitran.org/faq,
+https://hitran.org/hitemp/, https://hitran.org/citepolicy/
+(**verified**). The TIPS files `q1.txt` and `q7.txt` are open at
+https://hitran.org/data/Q/ (checked 2026-11-30).
+
+**Tables derived from HITEMP in the repository.** `examples/cases/flow/
+hitemp_fsck.json` and `hitemp_slw.json` (RA4, gallery 387d) are our own
+k-distributions and ALBDF tables, computed by `radiation.lbl` on the
+maintainer's machine from H₂O of HITEMP 2010 and CO₂ of HITEMP 2024, cut
+by `tools/data/extract_hitemp.py` to 225–6025 cm⁻¹ and S ≥ 10⁻²⁵ cm/molecule
+at some temperature up to 2000 K (62 335 586 lines; grid 250 to 6000 cm⁻¹,
+step 0.02 cm⁻¹, Voigt lines, wing 25 cm⁻¹; 2026-11-30). No line of the
+databases is in the repository; each table names its source in
+`provenance`.
 
 - HITEMP 2010: L. S. Rothman, I. E. Gordon, R. J. Barber, H. Dothe,
   R. R. Gamache, A. Goldman, V. Perevalov, S. A. Tashkun, J. Tennyson,
@@ -515,8 +528,9 @@ https://hitran.org/citepolicy/ (**verified**).
 - Carbon dioxide update: R. J. Hargreaves, I. E. Gordon, X. Huang,
   G. C. Toon, L. S. Rothman, *Updating the carbon dioxide line list in
   HITEMP*, JQSRT 333, 109324 (2025), doi:10.1016/j.jqsrt.2024.109324
-  (**verified** on the HITEMP page); the plan of RA3 names HITEMP 2010,
-  the 2024 list is the later option.
+  (**verified** on the HITEMP page). The CO₂ list of the tables in the
+  repository (`02_HITEMP2024.par.bz2`, 326 million lines, the CO₂ file
+  the HITEMP page listed on 2026-11-30).
 - HITRAN: I. E. Gordon et al., *The HITRAN2024 molecular spectroscopic
   database*, JQSRT 353, 109807 (2026), doi:10.1016/j.jqsrt.2026.109807
   (**verified** on the citation page).
@@ -571,8 +585,8 @@ the repository; no tables are copied in full. All citations below are
   76, 69–83 (2003); the multi-scale FSCK of Zhang, H. & Modest, M. F.
   (2003; **to verify**). The absorption-line blackbody distribution
   function F(C) and the k-distributions are computed from our own RA3
-  spectra (synthetic lines in the tests, HITEMP 2010 on the user's
-  machine); no published ALBDF or FSCK tables are used.
+  spectra (synthetic lines in the tests, HITEMP 2010 H₂O and HITEMP 2024
+  CO₂ on the user's machine); no published ALBDF or FSCK tables are used.
 
 ## 3n. Coefficient sets of the weighted sum of grey gases (RA2)
 

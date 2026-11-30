@@ -57,9 +57,15 @@
 //! - `max_interval` > `interval`: after `interval` solves a call comes only
 //!   when the power the cells and walls emit at the current temperatures
 //!   differs from the power they emitted at the last call by more than
-//!   `change` of the total (0, the default: by more than the mean error,
-//!   so no call while the source is converged within its own noise), and
-//!   at the latest after `max_interval` solves.
+//!   `change` of the total (0, the default: by more than a third of the
+//!   mean error, so no call while the source is converged within its own
+//!   noise), and at the latest after `max_interval` solves. The change is
+//!   summed with its sign within blocks of about √n neighbouring cells
+//!   (faces of a wall group), so the cell-by-cell noise of an optically
+//!   thick gas, which moves every cell's temperature at random, does not
+//!   count as a moving field, while a moving front does. The running mean
+//!   starts again when the emission has drifted by more than the noise of
+//!   one call since its first call.
 //!
 //! `surroundings.<boundary>` gives an inlet or outlet the temperature of
 //! what it opens to (a black opening at that temperature, such as the hot
@@ -127,9 +133,10 @@ pub struct RadiationSection {
     pub max_interval: u32,
     /// With `max_interval`: the change of the power the cells and walls
     /// emit since the last call, as a fraction of the total, that makes a
-    /// call (Σ|E(T) − E(T*)| / Σ E(T*)); 0 (the default) takes the mean
-    /// error, so that no call comes while the source is converged within its
-    /// own noise.
+    /// call (Σ_blocks |Σ_block (E(T) − E(T*))| / Σ E(T*), blocks of about
+    /// √n neighbouring cells, or faces of one wall group); 0 (the default)
+    /// takes a third of the mean error, so that no call comes while the
+    /// source is converged within its own noise.
     pub change: f64,
     /// Calls in the running mean of the net powers (at least; the window
     /// grows to half of the calls made).
@@ -333,6 +340,18 @@ pub struct RadiationSummary {
     pub mean_error: f64,
     /// Whether the energy account of every call closed to the quantum.
     pub ledger_closed: bool,
+    /// Calls in the running mean now (it starts again when the emission
+    /// moved by more than the noise of one call).
+    pub in_mean: u64,
+    /// How much the last call changed the mean net power of the wall
+    /// groups, over the largest (a steady run stops below `tolerance`).
+    pub change: f64,
+    /// The radiation balance of the running mean, over the largest wall
+    /// group (a steady run stops below `balance`).
+    pub imbalance: f64,
+    /// Whether the radiation counts as settled for a steady stop: the
+    /// window full, `change` below `tolerance`, `imbalance` below `balance`.
+    pub settled: bool,
     /// The WSGG model and the source of its coefficients (RA2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spectral: Option<RadiationGas>,
@@ -408,6 +427,11 @@ pub struct Coupling {
     emitted_cell: Vec<f64>,
     emitted_face: Vec<f64>,
     emitted_total: f64,
+    /// The emission at the first call of the running mean (the anchor of
+    /// its drift).
+    anchor_cell: Vec<f64>,
+    anchor_face: Vec<f64>,
+    anchor_total: f64,
     /// The estimated relative standard error of the running mean, and of
     /// the last call.
     mean_error: f64,
@@ -1058,6 +1082,9 @@ impl Coupling {
             emitted_cell: Vec::new(),
             emitted_face: Vec::new(),
             emitted_total: 0.0,
+            anchor_cell: Vec::new(),
+            anchor_face: Vec::new(),
+            anchor_total: 0.0,
             mean_error: f64::INFINITY,
             call_error: f64::INFINITY,
             in_mean: 0,
@@ -1281,34 +1308,63 @@ impl Coupling {
             })
             .collect();
         // the controller: a call only when the emission has moved by more
-        // than the threshold since the last call, or at `max_interval`
+        // than the threshold since the last call, or at `max_interval`. The
+        // change is summed with its sign within blocks of neighbouring cells
+        // and faces (`moved_by_blocks`): in an optically thick gas each cell
+        // emits nearly what it absorbs, so the noise of a call moves every
+        // cell's temperature and emission at random; a sum of |change| per
+        // cell sees that noise as a moving field and calls at every interval
         let moved = if first || !adaptive {
             0.0
         } else {
-            em_cell
-                .iter()
-                .zip(&self.emitted_cell)
-                .chain(em_face.iter().zip(&self.emitted_face))
-                .map(|(a, b)| (a - b).abs())
-                .sum::<f64>()
-                / self.emitted_total.max(f64::MIN_POSITIVE)
+            moved_by_blocks(
+                &em_cell,
+                &self.emitted_cell,
+                &em_face,
+                &self.emitted_face,
+                self.faces.iter().map(|fc| fc.group as usize),
+                self.groups.len(),
+            ) / self.emitted_total.max(f64::MIN_POSITIVE)
         };
         if !first && adaptive && since < u64::from(self.section.max_interval) {
+            // by default a third of the mean error: between calls the
+            // absorbed power stays frozen, so in a transient the lag of the
+            // source adds up over the calls (the honeycomb charge of gallery
+            // 384: 1 to 2 K against a dense schedule at a third, 3 K at the
+            // full mean error)
             let threshold = if self.section.change > 0.0 {
                 self.section.change
             } else {
-                self.mean_error.max(1e-6)
+                (self.mean_error / 3.0).max(1e-6)
             };
             if moved <= threshold {
                 return Ok(());
             }
         }
-        // with calls far apart the running mean starts again when the
-        // emission moved by more than the noise of one call: the earlier
-        // calls saw temperatures the field has left (their absorbed powers
-        // would bias the mean)
-        if adaptive && moved > self.call_error {
-            self.in_mean = 0;
+        // the running mean starts again when the emission has moved by more
+        // than the noise of one call since the first call of the mean: the
+        // earlier calls saw temperatures the field has left (their absorbed
+        // powers would bias the mean). The drift is measured from that first
+        // call, not from the last one: calls that come often, each after a
+        // small move, would otherwise keep a mean of a field that has long
+        // moved on (a transient charge)
+        if adaptive && !first && self.in_mean > 0 {
+            let drift = moved_by_blocks(
+                &em_cell,
+                &self.anchor_cell,
+                &em_face,
+                &self.anchor_face,
+                self.faces.iter().map(|fc| fc.group as usize),
+                self.groups.len(),
+            ) / self.anchor_total.max(f64::MIN_POSITIVE);
+            if moved > self.call_error || drift > self.call_error {
+                self.in_mean = 0;
+            }
+        }
+        if self.in_mean == 0 {
+            self.anchor_cell.clone_from(&em_cell);
+            self.anchor_face.clone_from(&em_face);
+            self.anchor_total = em_cell.iter().chain(&em_face).sum();
         }
         self.in_mean += 1;
         let bundles = self.next_bundles;
@@ -1519,6 +1575,12 @@ impl Coupling {
             relative_error: rel,
             mean_error: self.mean_error,
             ledger_closed: closed,
+            in_mean: self.in_mean,
+            change: self.change,
+            imbalance: self.imbalance,
+            settled: self.calls >= self.since + u64::from(self.section.average).max(2)
+                && self.change < self.section.tolerance
+                && self.imbalance < self.section.balance,
             spectral: self
                 .wsgg
                 .as_ref()
@@ -1552,4 +1614,44 @@ impl Coupling {
         };
         Ok(())
     }
+}
+
+/// The change of the emission since the last call, summed with its sign
+/// within blocks of neighbouring cells (and of neighbouring faces of one
+/// wall group) and without it over the blocks. A block holds about √n of
+/// the n cells (faces) of its group, consecutive in the mesh order, so the
+/// random cell-by-cell noise of a call cancels within a block (it falls as
+/// n^(-1/4) against the sum of |change| per cell), while a field that
+/// moves over more than a block, such as a front, counts in full.
+fn moved_by_blocks(
+    cell: &[f64],
+    cell_then: &[f64],
+    face: &[f64],
+    face_then: &[f64],
+    face_group: impl Iterator<Item = usize> + Clone,
+    groups: usize,
+) -> f64 {
+    let block = |n: usize| ((n as f64).sqrt().ceil() as usize).max(1);
+    let mut total = 0.0;
+    let b = block(cell.len());
+    for (now, then) in cell.chunks(b).zip(cell_then.chunks(b)) {
+        total += now.iter().zip(then).map(|(a, b)| a - b).sum::<f64>().abs();
+    }
+    let mut count = vec![0usize; groups];
+    for g in face_group.clone() {
+        count[g] += 1;
+    }
+    let size: Vec<usize> = count.iter().map(|&n| block(n)).collect();
+    let mut sum = vec![0.0f64; groups];
+    let mut filled = vec![0usize; groups];
+    for ((a, b), g) in face.iter().zip(face_then).zip(face_group) {
+        sum[g] += a - b;
+        filled[g] += 1;
+        if filled[g] == size[g] {
+            total += sum[g].abs();
+            sum[g] = 0.0;
+            filled[g] = 0;
+        }
+    }
+    total + sum.iter().map(|s| s.abs()).sum::<f64>()
 }

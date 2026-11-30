@@ -996,7 +996,7 @@
     "gaps written"
    ],
    "gaps": [
-    "synthetic lines only; no HITEMP 2010 ALBDF tables yet (wait on the data)",
+    "the tests use synthetic lines only; ALBDF tables of real H2O/CO2 only as the look-up tables of gallery 387d",
     "rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)",
     "no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)",
     "ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387); in the flow cht.radiation.kdist"
@@ -1011,7 +1011,7 @@
     "gaps written"
    ],
    "gaps": [
-    "synthetic lines only; no HITEMP 2010 tables yet (wait on the data)",
+    "the tests use synthetic lines only; tables of real H2O/CO2 from HITEMP were built once on the maintainer's machine (cht.radiation.kdist, gallery 387d)",
     "the correlation error of FSCK and SLW in strongly non-isothermal slabs (6 to 10 %) remains: multi-scale FSCK and the SLW reference approach are not built yet",
     "one pressure per table; no pressure axis",
     "states outside the table are clamped to its edge (counted, not extrapolated)",
@@ -1027,7 +1027,7 @@
     "gaps written"
    ],
    "gaps": [
-    "synthetic lines only: no HITEMP 2010 tables, so no real H2O/CO2 case yet (wait on the data)",
+    "tables of real H2O/CO2 for one range only (300 to 1700 K, x_H2O 0.05 to 0.15, x_CO2 0.03 to 0.09, 1 atm, lines above 1e-25 cm/molecule); other ranges need the HITEMP lists on the user's machine (recipe 387d)",
     "one uniform composition and pressure over the radiating regions (no species fields)",
     "rank-correlated FSCK and SLW with one reference state: multi-scale FSCK (one g per bundle) and SLW-1 are not built yet",
     "no comparison with the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify)",
