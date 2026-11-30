@@ -194,7 +194,7 @@ peak on the cold side, CH₃ and HCO in the thin reaction zone, CO at
 4.5 % by mass right behind it, and OH, O and H fall slowly towards their
 equilibrium in the burnt gas while NO forms there by the thermal route.
 
-<img src="../figures/gallery/flame_methane_air_speed.png" alt="Burning velocity against time from 0 to 6 ms. The GRI-Mech 3.0 curve rises from zero to 0.28 m/s at 1 ms and levels at 0.35 m/s from 4 ms on, just below the grey band of the measurement at 0.360 plus or minus 0.017 m/s. The curve of the four-step mechanism of Jones and Lindstedt drops from a start transient to 0.39 m/s and levels at 0.43 m/s, above the band." width="848" height="423">
+<img src="../figures/gallery/flame_methane_air_speed.png" alt="Burning velocity against time from 0 to 6 ms. The GRI-Mech 3.0 curve rises from zero to 0.28 m/s at 1 ms and levels at 0.35 m/s from 4 ms on, just below the grey band of the measurement at 0.360 plus or minus 0.017 m/s. The curve of the four-step mechanism of Jones and Lindstedt drops from a start transient to 0.38 m/s and levels at 0.42 m/s, above the band." width="848" height="423">
 
 The burning velocity is the fuel the reactions consume per unit area,
 S_c = −ṁ_CH₄/(ρ_u Y_CH₄,u A), independent of where the flame sits in the
@@ -203,7 +203,8 @@ tube. Averaged over 3 to 6 ms it is **0.348 m/s**, 3 % below the measured
 air at 298 K and 1 atm compiled for FFCM-1 by Smith, Tao & Wang 2016 from
 heat-flux and counterflow measurements), inside the scatter of the
 measurements. The global four-step mechanism of Jones & Lindstedt (1988)
-in the same tube burns at 0.430 m/s and reaches 2250 K: such schemes are
+in the same tube burns at 0.420 m/s and reaches 2243 K (0.430 m/s and
+2250 K with the temperature form of the energy equation, gallery 387e): such schemes are
 calibrated for heat release and flame speed in their own transport
 setting and miss the radicals (`flame_methane_air_jl4.toml`, 18 s).
 
@@ -243,9 +244,9 @@ runs, turbulence models (SF3) and sprays are refused (CHM003). No ranks
 yet, because the variable density it needs is not on ranks. Fickian
 diffusion with constant Lewis or Schmidt numbers: no mixture-averaged or
 multicomponent diffusion and no thermal diffusion. First-order splitting,
-no Strang splitting. The energy balance books the convected enthalpy with
-the fluid's c_p, not the mixture's, so its imbalance reads about 26 % in a
-flame although the temperature equation itself uses the mixture. The GPU
+no Strang splitting. The first-law balance closes to 10⁻⁷ (GRI-Mech 3.0)
+and 10⁻⁵ (Jones & Lindstedt) over the run, with the energy equation in
+the mixture's sensible enthalpy (gallery 387e). The GPU
 is checked on one device, a Tesla T4: CPU and GPU give the same bits, but
 with one thread per cell and a dense Jacobian GRI-Mech 3.0 is only 1.7×
 faster than two CPU cores (Jones & Lindstedt 8.5×). The first steps after
@@ -287,18 +288,19 @@ constant-pressure reactor with the stiff integrator of SF2 (the same cell
 body as the laminar flames and the GPU entry), and the mean rate is
 ρ κ (Y* − Y) with κ = γ*/(τ* (1 − γ*)). The flame anchors at the pilot
 lips, where the heat release is highest, runs as a thin sheet outside the
-fuel core, closes over the cold core near x/D 40 and peaks at **2289 K on the
-axis at x/D 63**; CO reaches 15 % by mass in the rich core, where the fine
+fuel core, closes over the cold core near x/D 40 and peaks at **2401 K on the
+axis at x/D 63** (2289 K before the energy equation of the mixture was
+conservative in h_s, gallery 387e); CO reaches 15 % by mass in the rich core, where the fine
 structures turn methane into CO and H₂ faster than the oxygen can follow.
 
-<img src="../figures/gallery/jet_flame_edc_profiles.png" alt="Left: along the axis the temperature of the eddy dissipation concept rises slowly from 294 K to 700 K at x/D 30, steeply to 1500 K at x/D 40 and on to its peak of 2289 K at x/D 63; the dotted curve of the eddy dissipation model rises earlier, from x/D 33, and peaks at 2313 K at x/D 63. Methane and oxygen fall to zero between x/D 30 and 40, CO peaks at 0.15 at x/D 39, water and CO2 rise behind it. Right: radial temperature at x/D 15, 30 and 45; the concept peaks at 2272, 2264 and 2259 K at r/D 1.35, 1.7 and 1.9, the model at 2268, 2266 and 2257 K slightly closer to the axis, and at x/D 45 it is 2000 K on the axis against 1650 K." width="1200" height="480">
+<img src="../figures/gallery/jet_flame_edc_profiles.png" alt="Left: along the axis the temperature of the eddy dissipation concept rises slowly from 294 K to 700 K at x/D 30, steeply to 1500 K at x/D 40 and on to its peak of 2401 K at x/D 63; the dotted curve of the eddy dissipation model leaves it from x/D 20, rises steeply from x/D 33 to 1900 K at x/D 40 and peaks at 2483 K at x/D 63. Methane and oxygen fall to zero between x/D 30 and 40, CO peaks at 0.15 at x/D 39, water and CO2 rise behind it. Right: radial temperature at x/D 15, 30 and 45; the concept peaks at 2241, 2255 and 2283 K at r/D 1.35, 1.7 and 1.8, the model at 2236, 2260 and 2304 K slightly closer to the axis, and at x/D 45 the model is 2126 K on the axis against 1744 K." width="1200" height="480">
 
 **Against the measurements.** The temperature of the reaction zone is the
 known weakness of the standard concept in this flame: with the same
 constants Saini et al. (2021, arXiv 2103.01450) found the peak in the
 shear layer about 500 K above the Raman measurements at x/D = 15 and
 450 K above at x/D = 30, and 150 K below at x/D = 45. The run behaves
-the same way: its shear-layer peaks of 2272 K at x/D = 15 and 2264 K at
+the same way: its shear-layer peaks of 2241 K at x/D = 15 and 2255 K at
 x/D = 30 are near the adiabatic temperature of the jet fuel, which the
 measured flame does not reach there (finite-rate effects and local
 extinction near the nozzle). The TNF data of the flame (Sandia, scalar
@@ -310,11 +312,12 @@ dissipation model and the two-step mechanism of Westbrook & Dryer
 (1981): each reaction at the mixing rate A ε/k (A = 4, B = 0.5, Magnussen
 & Hjertager 1977), capped by its Arrhenius rate; the CO oxidation and
 the CO₂ dissociation of that mechanism are a pair whose net rate the
-mixing caps. It peaks at 2313 K on the axis at x/D 63 and 2268 K in the
+mixing caps. It peaks at 2483 K on the axis at x/D 63 and 2236 K in the
 shear layer at x/D 15: above the equilibrium flame temperature, because
 two global steps that end in CO₂ and water do not dissociate. Its heat
-release in the domain is 94 % of the lower heating value of the fuel
-that flows in, as with the concept (95 %). Limiting the two steps of the
+release in the domain is 92.6 W, that of the concept 93.2 W (94 and
+95 % of the lower heating value of the fuel that flows in before
+gallery 387e). Limiting the two steps of the
 pair each on its own let the fast dissociation undo the mixing-limited
 oxidation: the first run kept 11 % CO in the flame, and a transient
 start released heat with the wrong sign.
@@ -359,10 +362,11 @@ images: the four-step mechanism has none, and the run with GRI-Mech 3.0
 has not been made. The inlet of the jet is a uniform 49.6 m/s, not the
 fully developed pipe profile of the experiment. No bluff-body flame yet.
 No radiation (the measured flame loses a few per cent of its heat by
-radiation). The energy balance books the convected enthalpy with the
-fluid's c_p, not the mixture's, so it shows an imbalance of 17 to 19 %
-(ENE007 note) although the temperature equation uses the mixture, as in
-gallery 298. Not on ranks (the variable density is not on ranks yet).
+radiation). The first-law balance closes to 1.3·10⁻⁴ (concept) and
+0.23 % (model) with the energy equation in the mixture's sensible
+enthalpy (gallery 387e); with the temperature form alone
+(`mixture_enthalpy = false`) the model missed 5.7 %, and the flames ran
+110 to 170 K cooler on the axis. Not on ranks (the variable density is not on ranks yet).
 
 **What is checked.** The fine-structure formulas and the eddy dissipation
 rates (mass conserved, mixing-limited) by unit tests; the kernel's
