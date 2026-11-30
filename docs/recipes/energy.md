@@ -1272,13 +1272,21 @@ python3 -c "import json; f=json.load(open('output/jet_flame_edm/result.json'))['
 python3 -m tools.plot.first_law_chart output/jet_flame_edm output/jet_flame_edm
 ```
 
-**Why it differs a little from the chemistry summary.** The steady eddy
+**Why it differs a little from the chemistry summary.** With
+`properties = "mixture"` the row is the standard heat of reaction
+−Σ h°_f,i ω_i V, which the sensible enthalpy h_s(T, Y) of the mixture at
+the boundaries balances; `solves[-1].scalars[].energy.reaction_energy_rows`
+(listed inside the summary) is what the energy rows take, −Σ h_i(T) ω_i V.
+That one is close to `solves[-1].chemistry.heat_release`: the steady eddy
 dissipation concept and model give the energy rows a heat release linear
-in the mass fractions, taken with the current fractions at every refresh;
-`solves[-1].chemistry.heat_release` is the value at the state of the last
-renewal of the reaction rates. At convergence the two agree; during the
-iterations they differ by the change since the renewal. A transient
-laminar flame uses the same heat release in both.
+in the mass fractions, taken with the current fractions at every refresh,
+the chemistry summary at the state of the last renewal. Without the
+mixture (`properties = "fluid"`) the row is the energy rows' value.
+
+**A gap left in the balance.** A reacting mixture case does not close to
+round-off yet: the piloted jet flame leaves 5.7 % (BAL004), from the
+temperature form of the energy equation with a varying c_p (gallery
+387d).
 
 ---
 

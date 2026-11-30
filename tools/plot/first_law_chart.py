@@ -122,9 +122,11 @@ def waterfall(ax, s):
     ax.plot([x - 1.35, x - 0.35], [level, level], color="#999", lw=0.8)
     ax.plot([x - 0.35, x + 0.35], [s["balance"] / k] * 2, color="#111", lw=3)
     hi = max(tops + [0.0])
+    # the label clear of the balance line
+    b = s["balance"] / k
     ax.text(
         x,
-        0.3 * hi,
+        b + 0.05 * hi if b > 0.15 * hi else 0.3 * hi,
         f"{fmt(s['balance'], unit)}\nrel. {s['relative']:.1e}",
         ha="center",
         va="bottom",

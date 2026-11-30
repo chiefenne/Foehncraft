@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 221 | [Start values per region and per fluid part: every domain of an exchanger starts on its own](#start-values) | 7 | `[regions.<name>.initial]`, `temperature = "inlet"`, the start pressure of every fluid part from its own boundaries, REG007–REG010, `flow.json` `start_values` |
 | 238 | [The conservation ledger as data: a heated cavity's mass, kinetic and thermal accounts](#ledger) | 7 | `result.json` `balance.last.ledger` and `pairs`, `Rates::book`, thermal account |
 | 387c | [The first law of a conjugate case: energy in, out, sources, work and storage, per region and over the run](#first-law) | 7 | `balance.first_law`, `first_law_run`, `balance.csv` `E_in` … `first_law_relative`, BAL004 |
+| 387d | [The heat the reactions release, on a row of its own: a piloted jet flame](#reaction-heat) | 7 | `reaction heat release`, `e_reaction`, `e_radiation`, `reaction_energy_rows`, `balance.csv` `E_source_reaction`, `E_source_radiation` |
 | 186 | [A warm strip in a closed air enclosure, and a stratified box that stays at rest](#buoyancy) | 7 | `[gravity]`, `[buoyancy] model = "boussinesq"`, `expansion_coefficient`, `static_pressure` |
 | 195 | [Air between walls at 960 K and 240 K, a heated duct and two closed boxes](#variable-density) | 7 | `[energy] density = "variable"`, `thermodynamic_pressure`, `pressure_work`, `[buoyancy] model = "variable-density"`, `density` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
@@ -1135,6 +1136,75 @@ $ foehn flow cht_heated_wall_transient.toml
 target/release/foehn flow examples/cases/flow/cht_heated_wall_transient.toml --out output/wall_transient
 pip install matplotlib
 python3 -m tools.plot.first_law_chart docs/figures/gallery output/wall_transient first_law_heated_wall.png
+```
+
+---
+
+<a id="reaction-heat"></a>
+## 387d. The heat the reactions release, on a row of its own: a piloted jet flame
+
+<img src="../figures/gallery/first_law_jet_flame_reaction.png" alt="A waterfall chart of the first-law balance of the piloted methane jet flame with the eddy dissipation model, steady, in W. A blue bar of 4.98 W of enthalpy coming in through the inlets, a long red bar of 91.5 W going out, mostly through the outlet, then a magenta bar of 91.7 W for the heat the reactions release, which brings the level back up; the work (−0.002 W) and the storage (0) are too small to see; the black line of the balance sits at 5.24 W, 5.7 % of the largest term. A legend says that the E_source bar is the reaction heat release and the other sources." width="825" height="484">
+
+**What it is.** In a reacting flow the heat that the chemistry releases is
+now a row of E_source of its own, `reaction heat release`, apart from
+`heat sources` (the q''' of the case, Φ with `viscous_heating` and dp₀/dt
+of a closed volume) and from `thermal radiation`. The first-law block of
+the log, the tables of `flow.md`, `balance.first_law` in `result.json` and
+`flow.json` (`e_reaction`, `e_radiation`: the parts of `e_source`) and the
+new columns `E_source_reaction,E_source_radiation` of `balance.csv` all
+carry it, for the domain and for every region. `first_law_chart` splits
+the E_source bar.
+
+With `properties = "mixture"` the ledger books the mixture as the chemistry
+sees it: the enthalpy that crosses a boundary is the sensible enthalpy
+h_s(T, Y) of the mixture with the mass fractions of the face, and the row
+is the standard heat of reaction −Σ h°_f,i ω_i V, which those flows
+balance. The energy rows take −Σ h_i(T) ω_i V; that number is listed
+inside the summary (not summed), as `reaction_energy_rows` in the data.
+
+**The case.** The piloted methane jet flame of gallery 351 with the eddy
+dissipation model and the two-step mechanism of Westbrook & Dryer,
+steady, 2000 iterations. The reactions release 91.76 W at the standard
+state (the energy rows take 92.90 W, the chemistry summary 92.88 W); the
+inlets bring 4.98 W of sensible enthalpy, the outlet carries 91.3 W out.
+There is no heater: `heat sources` is zero.
+
+```
+$ foehn flow jet_flame_edm_wd2.toml
+   E_source  volume sources                                    9.174585E+01 W
+     reaction heat release                                     9.175716E+01 W
+     viscous dissipation, lost (viscous_heating off)          -1.118536E-02 W
+     pressure dilatation                                      -1.277562E-04 W
+   ...
+   Balance = E_in − E_out + E_source + E_work − dE/dt          5.235512E+00 W
+   relative imbalance                                             5.707E-02
+   Inside (listed, not summed)
+     of the reactions: in the energy rows, −Σ h_i(T) ω_i       9.289768E+01 W
+```
+
+**What is open.** The balance closes to 5.7 % (BAL004 warns). Before
+the mixture was booked with its own enthalpy it was 19 % (17.97 W). The
+rest is in the solver: the energy equation of a mixture is solved in the
+temperature form with a varying c_p, which does not conserve h_s exactly,
+and it leaves out the diffusion of species enthalpy (the h-form
+correction D150 is not applied to mixtures yet).
+
+| Check | Result |
+|---|---|
+| EDM jet flame, steady, 2000 iterations | reaction row 91.76 W, energy rows 92.90 W, chemistry 92.88 W; heat sources 0; balance 5.7 % (19 % before) |
+| `first_law::tests::reaction_heat_and_radiation_are_rows_of_their_own` | heat sources less the reactions, the reactions and radiation as rows, `e_reaction`, `e_radiation`, the csv fields |
+
+| | |
+|---|---|
+| Code | `balance::thermal_account` (`push_sources`), `scalar::Scalars::reaction_formation_cells`, `mixture_sensible`, `first_law::FirstLaw::e_reaction` |
+| Formats | `balance.first_law[].e_reaction`, `e_radiation`; `scalars[].energy.reaction`, `reaction_energy_rows`; `balance.csv` `E_source_reaction`, `E_source_radiation` ([interfaces.md](../interfaces.md#conservation-ledger-d88-d89-d90-part-4)) |
+| Tests | `first_law::tests`, `tests/reaction_heat.rs` (`jet_flame_lists_the_reaction_heat_on_its_own`) |
+| Recipe | [387d](../recipes/energy.md#reaction-heat) |
+
+```
+target/release/foehn flow examples/cases/flow/jet_flame_edm_wd2.toml --out output/jet_flame_edm
+pip install matplotlib
+python3 -m tools.plot.first_law_chart docs/figures/gallery output/jet_flame_edm first_law_jet_flame_reaction.png
 ```
 
 ---
