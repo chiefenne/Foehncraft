@@ -19,7 +19,7 @@ stages 2 to 2f the cut cells with conjugate heat transfer both ways) and
 D271 (two temperatures per porous cell). Full assessment with the literature
 table: [topology and design optimisation assessment](../assessments/topology-design-optimisation-assessment.md).
 
-Ids taken by this page: D384 to D396, L54. Next free after it: D397, L55.
+Ids taken by this page: D384 to D396, L54. Ids D397 to D399 were taken by the step 27 DiFVM decisions of 2026-11-30; next free after both: D400, L55.
 
 Contents: [1](#1-the-paper-and-its-references) paper and references,
 [2](#2-where-we-stand-checked-in-the-repository) where we stand,
