@@ -1,7 +1,7 @@
 # Install and update
 
 Every release since 1.2.0 has ready-to-run programs for Linux, macOS and
-Windows with `SHA256SUMS.txt` (README, "Download a release"); building from
+Windows with `SHA256SUMS.txt` (README, "Download a release"; the quickest way is the Kraxn installer, [Quick install with Kraxn](../README.md#quick-install-with-kraxn)); building from
 source, as on this page, gives the newest `main`, MPI and the GPU backend.
 For an install by an administrator under `/opt` that all users share, with
 several versions side by side, see [Shared install on Linux](#shared-install-on-linux).
@@ -327,7 +327,7 @@ unless `--prefix`):
    makes everything readable for all users, and runs `foehn info`.
 
 `--no-system-deps` leaves apt and dnf alone and only prints what is
-missing. The release programs are built for x86-64 and, from the next release on,
+missing. The release programs are built for x86-64 and, from v1.4.0 on,
 aarch64 (64-bit ARM), and need glibc 2.28 or newer (RHEL, Rocky and Alma 8 and 9, Debian 11 to 13, Ubuntu 20.04 and
 newer); v1.2.0 itself still needs glibc 2.39 (Debian 13, Ubuntu 24.04).
 On older systems, or on ARM with an older release, build from source.
@@ -482,4 +482,4 @@ After an update:
 | `OSError: libGLU.so.1` on `import gmsh` | The Linux libraries of the Gmsh section above. |
 | `error: externally-managed-environment` on `pip install` | pip into the system Python (PEP 668): use the virtual environment above, or for all users [a venv per version](#python-for-a-shared-install); never `--break-system-packages`. |
 | `rustc` or `cargo` not found for a user after installing Rust as root | rustup installs for one user only: install as that user, or see [Build from source into /opt](#build-from-source-into-opt). |
-| `version 'GLIBC_2.39' not found` when starting a release program | The Linux is older than that release's build: a newer release (glibc 2.28 from the next release on), or [build from source](#build-from-source-into-opt). |
+| `version 'GLIBC_2.39' not found` when starting a release program | The Linux is older than that release's build: a newer release (every release after v1.2.0 needs glibc 2.28 or newer), or [build from source](#build-from-source-into-opt). |
