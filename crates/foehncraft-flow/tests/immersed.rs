@@ -323,6 +323,37 @@ fn topology_search_with_the_helmholtz_filter_projection_and_stages() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The bend with a fixed solid cylinder on the straight line from inlet to
+/// outlet (a `[[immersed.body]]` beside the design): the search still holds
+/// the fluid volume, and the obstacle costs power, so Φ ends above that of the
+/// free bend on the same mesh.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn topology_search_goes_around_a_fixed_obstacle() {
+    let shrink = |t: String| {
+        t.replace("cells = [60, 60, 1]", "cells = [30, 30, 1]")
+            .replace("filter_radius = 0.03", "filter_radius = 0.06")
+    };
+    let mut phi = Vec::new();
+    for (name, file) in [
+        ("bend_free30", "immersed_topology_bend_helmholtz.toml"),
+        ("bend_obstacle30", "immersed_topology_bend_obstacle.toml"),
+    ] {
+        let dir = out(name);
+        // the same fluid fraction in both, so that only the obstacle differs
+        let t = shrink(text(file)).replace("fluid_fraction = 0.3", "fluid_fraction = 0.25");
+        let r = run(&parse(&t), name, &dir, |_| {}).unwrap();
+        assert!(r.failures.is_empty(), "{:?}", r.failures);
+        let s = &r.solves[0];
+        assert!(s.converged);
+        let tp = s.topology.as_ref().expect("topology report");
+        assert!((tp.fluid_fraction - 0.25).abs() < 5e-3, "{tp:?}");
+        phi.push(tp.objective);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert!(phi[1] > phi[0], "the obstacle must cost power: {phi:?}");
+}
+
 /// Stokes flow through a simple cubic array of penalised spheres: the drag
 /// coefficient F/(6π μ a U) against the series of Hasimoto (1959) and
 /// Sangani & Acrivos (1982), 2.152 at c = 0.0335; with K = 0.01 h² 6.2 %

@@ -6,6 +6,7 @@ Part of the [Example gallery](../gallery.md): bodies in the flow without a body-
 |---|---|---|---|
 | 270 | [A cylinder put into a box mesh by Brinkman penalisation](#penalised-cylinder) | L13 stage 1 | `[immersed]`, `[[immersed.body]]`, solid fraction, body force, `solid-fraction` field |
 | 291 | [Topology search of a pipe bend, and how accurate the penalised wall is](#topology-bend) | L13 stage 1 | `[immersed.topology]`, `shape = "field"`, `topology.stl`, K/h sweeps, Stokes sphere array, MMS, gradient check, iso-surface benchmark |
+| t1a | [Topology filters: Helmholtz filter, projection, continuation, and a bend around an obstacle](#topology-filters) | step 30 T1a | `filter = "helmholtz"`, `projection_beta`, `[[immersed.topology.stage]]`, `[[immersed.body]]` as fixed solid |
 | 313 | [A cylinder cut out of a box mesh: sharp walls on cut cells](#cut-cylinder) | L13 stage 2 | `[immersed] method = "cut"`, `[immersed.cut]`, cut and merged cells, body walls as boundaries, cut benchmark (marching cubes, exact crossings, dual-contouring wall point) |
 | 310 | [A dirty STL body: surface check, winding number and signed distance](#dirty-stl-winding) | L13 stage 0 | `mesh.surface`, IMM001 to IMM009, `foehncraft_mesh::surface` (winding number, signed distance, crossings) |
 | 315 | [Signed distance by three methods, and a sphere cut exactly out of a mesh](#sdf-benchmark-cut) | L13 stage 0 | signed-distance benchmark (ours, fast sweeping, heat method), `Surface::cut_moments` (volume fractions, apertures, wall pieces) |
@@ -1055,3 +1056,27 @@ python3 -m tools.plot.immersed_refine docs/figures/gallery output/ref_cyl output
 Recipe: [361](../recipes/immersed.md#refine). Case files:
 `examples/cases/flow/immersed_refine_cylinder_re20.toml`,
 `examples/cases/flow/immersed_refine_mms.toml`.
+
+---
+
+<a id="topology-filters"></a>
+## t1a. Topology filters, and a bend around an obstacle (step 30, T1a)
+
+<img src="../figures/gallery/topology_filters.png" alt="Three panels. Left and middle: the unit-square pipe bend designed with the plain density field and with the Helmholtz filter, projection and continuation; both show a smooth blue fluid channel from the upper left to the lower right in a magenta solid, with a black surface outline. Right: the objective falls in steps at each of four continuation stages, the grey level falls with it." width="1500" height="480">
+
+The three-field scheme of Wang, Lazarov and Sigmund (2011): design γ, Helmholtz filter (length scale `filter_radius`), smoothed Heaviside projection (`projection_beta`, `projection_threshold`), and the projected density is the Brinkman sink. `[[immersed.topology.stage]]` tables raise β and lower the interpolation q in steps, so the search starts convex and grey and ends sharp. On the easy Stokes bend of 291 both give almost the same design (Φ 0.369 W against 0.374 W); the filter fixes the length scale of the design and makes it independent of the mesh, which this one case does not show yet.
+
+<img src="../figures/gallery/topology_obstacle.png" alt="Two panels. Left: the design of a pipe bend with a fixed circular obstacle (white dashed outline) in the lower left; the blue fluid channel runs from the upper left, hugs the obstacle and ends at the lower right. Right: the speed in the channel, highest in the middle, with black streamlines that bend around the obstacle." width="1650" height="780">
+
+`immersed_topology_bend_obstacle.toml` puts a fixed solid cylinder (`[[immersed.body]]`) on the straight line from inlet to outlet: the channel goes around it (Φ 0.336 W, 150 updates, about 30 s, fluid fraction 0.30). The flow is Stokes flow (`convection = false`): the gradient is exact there. At higher Re inertia changes the optimum, so the extracted shape has to be re-checked with the full solver (D390).
+
+```sh
+target/release/foehn flow examples/cases/flow/immersed_topology_bend.toml --out output/bend
+target/release/foehn flow examples/cases/flow/immersed_topology_bend_helmholtz.toml --out output/helm
+target/release/foehn flow examples/cases/flow/immersed_topology_bend_obstacle.toml --out output/obstacle
+pip install matplotlib h5py numpy
+python3 -m tools.plot.topology_filters docs/figures/gallery/topology_filters.png output/bend output/helm
+python3 -m tools.plot.topology_obstacle docs/figures/gallery/topology_obstacle.png output/obstacle
+```
+
+Recipe: [t1a](../recipes/immersed.md#topology-filters-recipe). Case files: `immersed_topology_bend_helmholtz.toml`, `immersed_topology_bend_obstacle.toml`. Gaps: the filter is a serial host CG, no filter benchmark yet, the continuation table is fixed.
