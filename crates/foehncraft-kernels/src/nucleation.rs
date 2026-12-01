@@ -55,6 +55,18 @@ fn cbrt(x: f64) -> f64 {
     (x.ln_of() / 3.0).exp_of()
 }
 
+/// x^k by k multiplications (the same bits on every target).
+#[inline(always)]
+fn pow_k(x: f64, k: usize) -> f64 {
+    let mut p = 1.0;
+    let mut i = 0;
+    while i < k {
+        p *= x;
+        i += 1;
+    }
+    p
+}
+
 /// Boltzmann's constant (J/K).
 pub const K_B: f64 = 1.380_649e-23;
 /// Avogadro's number (1/mol).
@@ -325,7 +337,7 @@ fn jacobi_eigen(a: &[f64; MAX_NODES], b: &[f64; MAX_NODES], n: usize) -> ([f64; 
 /// The moments μ₀ … μ_(len−1) of a quadrature.
 pub fn moments_of(q: &Quadrature, out: &mut [f64]) {
     for (k, o) in out.iter_mut().enumerate() {
-        *o = (0..q.n).map(|i| q.w[i] * q.r[i].powi(k as i32)).sum();
+        *o = (0..q.n).map(|i| q.w[i] * pow_k(q.r[i], k)).sum();
     }
 }
 
@@ -340,13 +352,13 @@ pub fn moment_sources(i: &FogInput, q: &Quadrature, out: &mut [f64]) -> Nucleati
     }
     for (k, o) in out.iter_mut().enumerate() {
         let mut s = if nuc.j > 0.0 {
-            nuc.j * nuc.r_crit.powi(k as i32)
+            nuc.j * pow_k(nuc.r_crit, k)
         } else {
             0.0
         };
         if k > 0 {
             for n in 0..q.n {
-                s += k as f64 * q.w[n] * q.r[n].powi(k as i32 - 1) * g[n];
+                s += k as f64 * q.w[n] * pow_k(q.r[n], k - 1) * g[n];
             }
         }
         *o = s;
