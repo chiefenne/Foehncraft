@@ -4002,6 +4002,13 @@ impl Scalars {
             || case.chemistry.is_some()
             || case.vof.phase_change.is_some()
             || case.radiation.is_some()
+            // a species mixture: the h-form correction of its h_s(T, Y)
+            // (D150 for mixtures) goes through the source, also without
+            // any heat source of the case
+            || case
+                .species
+                .as_ref()
+                .is_some_and(|s| s.properties == crate::species::PropertyModel::Mixture)
         {
             Some(put(&vec![0.0; nc])?)
         } else {
