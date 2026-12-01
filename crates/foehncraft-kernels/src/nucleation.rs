@@ -406,17 +406,25 @@ mod tests {
 
     #[test]
     fn the_rate_rises_steeply_with_supersaturation() {
-        // water near room temperature: the onset of homogeneous nucleation
-        // lies near S ≈ 4 to 5 (J of order 1e6 to 1e12 per m³ and second
-        // there); the rate rises by many orders over a small range of S,
-        // the critical cluster holds tens of molecules (r* ≈ 0.6 to 0.8 nm)
+        // water at 290 K: the classical rate passes one droplet per cm³
+        // and second (1e6 per m³) between S = 3 and 4, near the onset of
+        // the cloud-chamber experiments (Volmer and Flood 1934: S ≈ 4 at
+        // 275 K); it rises by many orders over a small range of S, and the
+        // critical cluster holds tens of molecules (r* ≈ 0.7 nm at S = 5)
+        let classical = |s: f64| {
+            nucleation(&FogInput {
+                model: model::CLASSICAL,
+                ..humid(290.0, s)
+            })
+            .j
+        };
+        assert!(classical(3.0) < 1e6 && classical(4.0) > 1e6);
         let j4 = nucleation(&humid(290.0, 4.0));
         let j5 = nucleation(&humid(290.0, 5.0));
         let j6 = nucleation(&humid(290.0, 6.0));
         assert!(j4.j < j5.j && j5.j < j6.j);
         assert!(j6.j / j4.j > 1e6, "{} {}", j4.j, j6.j);
-        assert!(j5.j > 1e3 && j5.j < 1e16, "J(S=5) = {:e}", j5.j);
-        assert!(j5.r_crit > 0.4e-9 && j5.r_crit < 1.2e-9, "{:e}", j5.r_crit);
+        assert!(j5.r_crit > 0.5e-9 && j5.r_crit < 0.9e-9, "{:e}", j5.r_crit);
         // the self-consistent correction exp(θ)/S against the classical
         let cl = nucleation(&FogInput {
             model: model::CLASSICAL,
@@ -469,8 +477,11 @@ mod tests {
         moments_of(&q0, &mut m);
         // scale to O(1) as a transport would (radii in µm, weights in
         // 1/cm³) to keep the recurrence well conditioned
-        let (lr, lw) = (1e-6, 1e6);
-        let ms: Vec<f64> = (0..6).map(|k| m[k] / lw / lr.powi(k as i32)).collect();
+        let (lr, lw) = (1e-6f64, 1e6);
+        let mut ms = [0.0; 6];
+        for k in 0..6 {
+            ms[k] = m[k] / lw / lr.powi(k as i32);
+        }
         let q = quadrature(&ms, 3);
         assert_eq!(q.n, 3);
         assert!(!q.reduced);
@@ -500,7 +511,10 @@ mod tests {
     fn a_monodisperse_set_gives_one_node() {
         // all droplets of 0.2 (scaled): the moments of a single node; the
         // second recurrence coefficient is zero, so one node remains
-        let ms: Vec<f64> = (0..4).map(|k| 3.0 * 0.2f64.powi(k)).collect();
+        let mut ms = [0.0; 4];
+        for (k, x) in ms.iter_mut().enumerate() {
+            *x = 3.0 * 0.2f64.powi(k as i32);
+        }
         let q = quadrature(&ms, 2);
         assert_eq!(q.n, 1);
         assert!(q.reduced);
