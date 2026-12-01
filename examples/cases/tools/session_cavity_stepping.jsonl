@@ -1,0 +1,9 @@
+{"type": "call", "tool": "session.open", "input": {"case": "examples/cases/flow/session_cavity_teacher.toml"}}
+{"type": "call", "tool": "session.advance", "input": {"session": "s1", "n": 100}}
+{"type": "call", "tool": "session.snapshot", "input": {"session": "s1", "name": "at100"}}
+{"type": "call", "tool": "session.advance", "input": {"session": "s1", "n": 50}}
+{"type": "call", "tool": "session.restore", "input": {"session": "s1", "name": "at100"}}
+{"type": "call", "tool": "session.advance", "input": {"session": "s1", "n": 50}}
+{"type": "call", "tool": "session.get", "input": {"session": "s1", "fields": ["pressure"]}}
+{"type": "call", "tool": "session.info", "input": {"session": "s1"}}
+{"type": "call", "tool": "session.close", "input": {"session": "s1"}}

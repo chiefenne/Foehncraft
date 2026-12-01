@@ -233,14 +233,14 @@ impl AnalyticFaces {
 
 /// Boundary values and the body force that depend on t (D53): evaluated
 /// on the host at the new time level before each step and uploaded.
-struct TimeValues {
+pub(crate) struct TimeValues {
     values: bc::Compiled,
     boundary: bool,
     source: bool,
 }
 
 impl TimeValues {
-    fn new(case: &FlowCase) -> Result<Self> {
+    pub(crate) fn new(case: &FlowCase) -> Result<Self> {
         let values = case.compiled_boundaries()?;
         let (source, boundary) = crate::case::time_dependent(case, &values)?;
         Ok(Self {
@@ -251,7 +251,7 @@ impl TimeValues {
     }
 
     /// The values of time `t` on the faces and in the cells.
-    fn update(
+    pub(crate) fn update(
         &self,
         case: &FlowCase,
         mesh: &foehncraft_mesh::Mesh,
@@ -980,6 +980,7 @@ fn new_flow(
     crate::density::attach(&mut nfl, case)?;
     crate::buoyancy::attach(&mut nfl, case)?;
     crate::turbulence::attach_with(&mut nfl, case, mesh, geo, wall_distance)?;
+    crate::corrections::attach(&mut nfl, case, geo, mesh.n_cells)?;
     crate::frame::attach(&mut nfl, case, mesh, geo)?;
     let scheme = case.time.context("[time]")?.scheme;
     let ntr = Transient::new(&mut nfl, scheme, tr.clock.time)?;
@@ -1446,6 +1447,8 @@ fn run_one<F: FnMut(&str)>(
             turning_distance.as_mut().map(|(_, d)| std::mem::take(d)),
         )?,
     }
+    // the model-correction fields (D104)
+    crate::corrections::attach(&mut fl, &case, sgeo, smesh.n_cells)?;
     // gas bubbles by the two-fluid model (MP3), after the turbulence model
     crate::twofluid::attach(&mut fl, &case, smesh, sgeo)?;
     // the sliding mesh (D182): the rotating zone and the shift of its data

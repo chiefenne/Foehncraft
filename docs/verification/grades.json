@@ -596,6 +596,37 @@
    "range": {}
   },
   {
+   "id": "turbulence.correction-fields",
+   "title": "Model-correction fields: β on the production of k and added sources per equation",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "β multiplies the production of k only; the production of ω or ε and the ζ-f equations take no multiplier",
+    "no field-inversion loop (adjoint of β, L17) is built: the fields come from outside, as expressions, a VTKHDF file or session arrays",
+    "a time-dependent body force overwrites a momentum correction set through a session",
+    "not checked on the GPU backend"
+   ],
+   "range": {}
+  },
+  {
+   "id": "turbulence.field-inversion",
+   "title": "Field inversion of correction fields by ensemble Kalman inversion",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the conditioned β still puts reattachment 4 % early (6.01 H against 6.26 ± 0.10 H); the shield uses the distance to the lower wall of this case, not a general wall distance or an attached-flow sensor",
+    "no held-out case and no acceptance by D165; the β is case-specific",
+    "the study type in foehncraft.study with parallel members and the inversion of expression constants (D166) are not built; members run one after the other in one session",
+    "a found β cannot yet be written as a [corrections] file for foehn flow",
+    "observations from cell fields (first-cell wall shear) only, not from the wall output of a run"
+   ],
+   "range": {}
+  },
+  {
    "id": "turbulence.smooth-limits",
    "title": "Smooth limits of the models",
    "grade": "verified",
@@ -1266,6 +1297,36 @@
     "the hydrostatic start pressure per part with gravity is not built (gravity keeps the case-wide start)",
     "the Laplace start is a Jacobi-preconditioned CG, not the pressure multigrid",
     "volume selections inside a region (`[[initial.patch]]`) and a region started from another run come later (D73, D52)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "run.stepping-api",
+   "title": "Stepping API: a flow solver held in memory, fields in and out, snapshots",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "cases with level or time-step sweeps, MPI ranks, solid regions, sprays, chemistry, radiation, two-phase models, sliding or moving meshes, schedules, analytic solutions, restart files or an adaptive time step are refused (SES001)",
+    "fields cross the tool boundary as JSON numbers; a zero-copy NumPy path of the native module is not built",
+    "the ζ and f fields of the k-ε-ζ-f and elliptic-blending models are not exposed",
+    "no bitwise contract test on the GPU backend or with a turbulence model yet"
+   ],
+   "range": {}
+  },
+  {
+   "id": "run.dataset-export",
+   "title": "Training-data export: runs and studies as learning datasets with the face graph and a manifest",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no resampling onto a box or points yet (D106)",
+    "the manifest table keeps every value as text; types are not carried",
+    "samples of transient runs take the last fields file only, not the time series",
+    "one rank: a decomposed run is exported from its gathered fields file only"
    ],
    "range": {}
   },

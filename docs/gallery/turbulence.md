@@ -1342,6 +1342,156 @@ python3 -m tools.plot.diffuser_chart docs/figures/gallery/diffuser_sst.png
 
 ---
 
+<a id="correction-fields"></a>
+## 388b. Model-correction fields: β on the production of k in the diffuser
+
+<img src="../figures/gallery/correction_fields_diffuser.png" alt="The asymmetric plane diffuser, k-omega SST, coarse mesh, five panels. Top: the correction field beta on the production of k, 1 in the inlet and outlet ducts and down to 0.7 in the middle of the diffuser. Second and third: turbulent viscosity ratio without and with beta; with beta the shear layer above the lower wall carries less eddy viscosity inside the diffuser and its maximum moves further downstream. Fourth and fifth: speed without and with beta; with beta the separated region on the lower wall starts earlier and reaches 41 H instead of 29 H" width="800" height="840">
+
+Learned turbulence models of the field-inversion kind (Parish & Duraisamy
+2016, the physics-based learning assessment) do not run a network inside
+the solver: they give the model a **correction field**, a multiplier β on
+the production of k and added sources, found offline and passed in as data
+(D104). `[corrections]` takes these fields as numbers, expressions of x,
+y, z, the cell fields of a VTKHDF file on the mesh of the case, or arrays
+set through a flow session (gallery 388a); no network inference enters the
+solver.
+
+Here the diffuser of gallery 199 runs with
+`production = "1 - 0.3*exp(-((x - 10)/6)^2)"`: β falls to 0.7 in the
+middle of the diffuser, where SST is known to give too much eddy
+viscosity in an adverse pressure gradient. With less production the
+shear layer over the lower wall holds less turbulent viscosity inside the
+diffuser, mixes less momentum towards the wall and separates earlier and
+longer:
+
+| | SST | SST with β |
+|---|---|---|
+| separation on the lower wall | 1.65 H | 0.60 H |
+| reattachment | 29.25 H | 40.96 H |
+| iterations to the tolerance | 580 | 833 |
+
+The β of this example is made up to show the hook, not fitted to the
+measurements of Buice & Eaton; fitting β to data is the field inversion
+(an adjoint of β, L17), which is not built.
+
+- β = 1 gives the bits of the plain model, an expression and the same
+  values as arrays give the same bits, and a momentum correction gives the
+  bits of the same body force (`tests/corrections.rs`).
+- β multiplies the production of k only, including the wall production of
+  the wall functions; `k`, `omega` or `epsilon` add a source per unit mass
+  to their equation, `momentum` a body force (N/m³).
+- Wrong use ends in COR001: corrections on a laminar case, β < 0, an ε
+  source on a k-ω model, a field missing from the file.
+
+| | |
+|---|---|
+| Code | `crates/foehncraft-flow/src/corrections.rs`; the production multiplier in `turbulence/mod.rs`; session fields `beta`, `source_k`, `source_omega`/`source_epsilon`, `source_momentum_x/y/z` |
+| Case file | `flow/diffuser_sst_corrected.toml` (the diffuser of `flow/diffuser_sst.toml` with `[corrections]`) |
+| Figure | `tools/plot/correction_fields.py` |
+| Recipe | [388b](../recipes/turbulence.md#correction-fields) |
+
+```
+target/release/foehn flow examples/cases/flow/diffuser_sst_corrected.toml --out output/diffuser_beta
+python3 -m tools.plot.correction_fields docs/figures/gallery/correction_fields_diffuser.png
+```
+
+[↑ back to top](#turbulence-models)
+
+---
+
+<a id="field-inversion"></a>
+## 388d. Field inversion without an adjoint: β of SST on the backward-facing step from measurements
+
+<img src="../figures/gallery/inversion_backstep_sst.png" alt="Backward-facing step, k-omega SST. Top: the conditioned correction field beta found by ensemble Kalman inversion behind the step, about 2 in the shear layer from x = 4 to 14 H at y about 1.5 H, about 0.5 in a band inside the bubble at y = 0.2 H around x = 6 H, below 1 at the top of the early shear layer, and 1 at the wall; markers of the reattachment of the experiment at 6.26 H, of plain SST at 6.76 H and of SST with beta at 6.01 H. Middle: skin friction and wall pressure of the lower wall, experiment, SST and SST with beta, and the misfit falling to 0.96 over six iterations. Bottom: velocity profiles at x/H = 1, 4, 6 and 10; with beta the profiles at 6 and 10 H move onto the measurements" width="1650" height="1056">
+
+**A correction field from data, with no adjoint.** Gallery 388b puts a
+correction field β on the production of k by hand. Here it is found
+from measurements with an ensemble Kalman inversion (D167,
+`foehncraft.inversion`). β comes from a smooth random field f behind the
+step: 20 Karhunen–Loève modes of a squared-exponential covariance, with
+correlation lengths 2 H along the flow and 0.5 H across it, a standard
+deviation of 0.5, and a taper to β = 1 at the edge of 0 < x < 14 H,
+y < 2.5 H. Twenty members are run as flow sessions (D105). Each one
+starts from the snapshot of the converged plain SST and advances 200
+iterations with its β. The members are then moved together towards the
+data by the Kalman gain that the ensemble estimates (Iglesias, Law &
+Stuart 2013; Zhang, Xiao, Luo & He 2022). The data are those of Driver &
+Seegmiller (1985), already in the repository for gallery 89:
+
+- 18 values of C_f and 26 of C_p on the lower wall;
+- 84 points of u/U_ref at x/H = 1, 4, 6 and 10.
+
+Noise: the stated uncertainty of the experiment for C_f, 0.02 for C_p,
+0.03 for u.
+
+**Conditioning (L37).** A first, plain inversion fitted the data in an
+unphysical way: β fell below 0.1 in a thin layer on the wall and rose to
+4.5 in the shear layer. The result above is conditioned in three ways:
+
+- `condition` shields the wall layer: f is zero within 0.05 H of the
+  wall and reaches full strength at 0.3 H, so the near-wall behaviour of
+  SST stays as it is.
+- `bounded_exp` keeps β = exp(b tanh(f/b)) between 0.4 and 2.5.
+- `balanced_noise` gives the three groups (C_f, C_p, profiles) the same
+  weight, so the 84 profile points no longer dominate the fit.
+
+| | SST | plain inversion | conditioned inversion | experiment |
+|---|---|---|---|---|
+| reattachment x_r / H | 6.76 | 5.88 | 6.01 | 6.26 ± 0.10 |
+| misfit, C_f | 2.62 | 2.78 | 1.70 | |
+| misfit, C_p | 0.98 | 1.05 | 0.58 | |
+| misfit, profiles | 2.65 | 1.15 | 1.85 | |
+| misfit, all 128 values | 2.40 | 1.48 | 1.65 | |
+| β range | 1 | 0.08 to 4.5 | 0.44 to 2.19 | |
+
+The misfit is the RMS of the residuals divided by the measured noise,
+without the balancing.
+
+With the conditions, C_f and C_p are now the closest of the three, in
+the bubble as well as in the recovery. The profiles are fitted less
+tightly than in the plain run, but without its near-wall backflow
+artefact at x = 1 H. Reattachment moves from 8 % too late to 4 % too
+early.
+
+β reads as a model statement: about 2 in the separated shear layer, where
+SST is known to give too little turbulent shear stress (its stress
+limiter), and below 1 at the top of the early shear layer and in a band
+inside the bubble. The six iterations take 140 session runs, 57 minutes
+on one core.
+
+The β of one case does not carry over to another flow. That needs the
+expressions of the flow features that L37 fits to such fields, and a
+held-out check (D165). The run with `--no-condition` reproduces the plain
+inversion.
+
+- The β runs on to 800 iterations for the final numbers. Its reattachment
+  then moves by less than 0.01 H from the value after 200, so the short
+  member runs were converged enough.
+- The observations come from the cell fields of the session:
+  - the wall shear from the first cell, ν u_P / y_P (y⁺ about 1);
+  - the wall pressure from the first cell;
+  - each profile from the cell column nearest its station.
+- The seed (Philox generator, D47) and the whole history are written to
+  `inversion.json`, so a run repeats exactly. A twin test recovers a known
+  β of a turbulent cavity from its own data (`python/tests/test_inversion.py`).
+
+| | |
+|---|---|
+| Code | `python/foehncraft/inversion.py` (`eki`, `RandomField`), on the session tools `session.*` and the correction field `beta` (D104) |
+| Case file | `flow/backstep_validation.toml` with k-ω SST (the switches of `examples/studies/backstep_validation.py`), data `examples/studies/backstep/data` |
+| Script | `examples/python/inversion_backstep_sst.py` (`--redraw` draws the figure of a finished run again) |
+| Recipe | [388d](../recipes/turbulence.md#field-inversion) |
+
+```
+pip install ./python
+python examples/python/inversion_backstep_sst.py --out output/inversion_backstep \
+    --image docs/figures/gallery/inversion_backstep_sst.png
+```
+
+[↑ back to top](#turbulence-models)
+
+---
+
 <a id="ubend"></a>
 ## 204. U-bend of Rc/H = 1: separation behind a 180° turn, three meshes with GCI, sharp edges
 

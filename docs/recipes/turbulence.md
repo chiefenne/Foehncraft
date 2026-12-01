@@ -899,6 +899,98 @@ target/release/foehn flow examples/cases/flow/cavity_sst_operator_check.toml
 
 [↑ back to top](#turbulence-models)
 
+<a id="correction-fields"></a>
+## 388b. Give a turbulence model a correction field
+
+Add `[corrections]` to a case with a turbulence model:
+
+```toml
+[corrections]
+production = "1 - 0.3*exp(-((x - 10)/6)^2)"   # β on the production of k
+k = 0.0                                       # added source of k (m²/s³)
+# omega = ...   (k-ω models, 1/s²)  or  epsilon = ...  (k-ε models, m²/s⁴)
+# momentum = ["0.1*y", 0.0, 0.0]               # N/m³
+# file = "beta.vtkhdf"   # cell fields beta, source_k, ... on the mesh of the case
+```
+
+```
+target/release/foehn flow examples/cases/flow/diffuser_sst_corrected.toml --out output/diffuser_beta
+```
+
+- Each key is a number, an expression of x, y, z, or comes from `file`:
+  a VTKHDF file on the same mesh whose cell fields are named `beta`,
+  `source_k`, `source_omega` or `source_epsilon` and
+  `source_momentum_x/y/z`. A key given both ways ends in COR001.
+- From Python the same fields are arrays of a session (recipe 388a; the
+  session holds cases without `[[schedule]]`, so not the diffuser itself):
+
+  ```python
+  import numpy as np
+  import foehncraft as fc
+  with fc.Session("my_sst_case.toml") as s:
+      x = s.get("x")["x"]
+      s.set({"beta": 1 - 0.3 * np.exp(-((x - 10) / 6) ** 2)})
+      s.advance(500)
+  ```
+
+- Defaults change nothing: without `[corrections]`, or with β = 1, the run
+  gives the same bits as before.
+
+[↑ back to top](#turbulence-models)
+
+<a id="field-inversion"></a>
+## 388d. Find a correction field from measurements (ensemble Kalman inversion)
+
+```python
+import numpy as np
+import foehncraft as fc
+from foehncraft.inversion import RandomField, eki
+
+with fc.Session("my_sst_case.toml") as s:          # a case a session holds (recipe 388a)
+    s.advance(800)
+    s.snapshot("base")                             # every member starts here
+    xy = s.get("x", "y")
+    field = RandomField(xy["x"], xy["y"], inside=lambda x, y: (x > 0) & (y < 2.5),
+                        length=(2.0, 0.5), sigma=0.5, modes=20, taper=0.5)
+
+    def forward(theta):                            # θ -> the observed values
+        s.restore("base")
+        s.set(beta=np.exp(field.values(theta)))
+        s.advance(200)
+        return observe(s.get("velocity_x", "pressure"))   # your mapping to the data
+
+    res = eki(forward, y_measured, noise_std, n_params=field.modes,
+              ensemble=20, iterations=6, seed=7)
+    beta = np.exp(field.values(res.mean))
+```
+
+- Choose the region of the field where the model is known to be wrong,
+  and correlation lengths about the size of the flow features (here the
+  shear layer). `modes` sets the number of unknowns (20 to 50 is
+  typical), not the mesh.
+- `noise_std` weighs each observation: give the uncertainty of the
+  measurement where it is known. A group with many points (profiles)
+  dominates the fit unless its noise is raised.
+- Check the misfit history (`res.history`) and the β range. A β far from
+  1 in a thin layer is a sign that the data are met in an unphysical way.
+  Condition the inversion (L37): shield the layers where the model is
+  trusted, bound β, and balance the groups of observations:
+
+  ```python
+  from foehncraft.inversion import balanced_noise, bounded_exp
+  shield = np.clip((wall_distance - 0.05) / 0.25, 0.0, 1.0)
+  field = RandomField(..., condition=shield)
+  beta = bounded_exp(field.values(theta), np.log(2.5))   # 0.4 < β < 2.5
+  res = eki(forward, y, balanced_noise(std, [n_cf, n_cp, n_profiles]), ...)
+  ```
+- The whole step example is `examples/python/inversion_backstep_sst.py`
+  ([gallery 388d](../gallery/turbulence.md#field-inversion)), about 40
+  minutes with 20 members and 6 iterations.
+- Use the β in a run through a session (`s.set(beta=...)`). Writing it as
+  a `[corrections] file` for `foehn flow` is not built yet.
+
+[↑ back to top](#turbulence-models)
+
 <a id="ubend"></a>
 ## 204. Run a U-bend, its grid study and the sharp-edged variant
 
