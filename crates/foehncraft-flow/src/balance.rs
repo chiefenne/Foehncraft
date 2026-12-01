@@ -784,6 +784,13 @@ pub mod names {
     pub const REACTION_HEAT: &str = "reaction heat release";
     /// Thermal radiation absorbed less emitted (R1b) as a volume row.
     pub const RADIATION: &str = "thermal radiation";
+    /// The heat a spray exchanges with the gas, the gas side (SP2b, SP5).
+    pub const SPRAY_HEAT: &str = "spray heat";
+    /// The latent heat inside the spray heat (evaporation positive,
+    /// condensation negative), listed, not summed.
+    pub const SPRAY_LATENT: &str = "of the spray heat: latent heat (evaporation +, condensation −)";
+    /// The enthalpy account of the liquid of a spray (region `parcels`).
+    pub const PARCEL_ENTHALPY: &str = "parcel enthalpy";
 }
 
 /// Merges the accounts of `extra` into `base`: the terms go to the account

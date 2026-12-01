@@ -29,6 +29,7 @@ Part of the [Example gallery](../gallery.md): droplets as Lagrangian parcels in 
 | 344 | [KH-ACT children of the right size in ECN Spray G](#spray-child-size) | D348 | the children of every KH-ACT mechanism have the KH radius B₀Λ (Som and Aggarwal 2010, eq. 1); G1 at 1 µs: liquid +8 % and vapour −1 % at 1.2 ms (was +25 % and +17 %), D32 at 15 mm 14.5 µm (was 18) |
 | 363 | [Bouncing drops in ECN Spray G (Post collision outcomes)](#spray-collision-post) | D378 | `outcomes = "post"`: bouncing (Estrade) and reflexive separation (Ashgriz-Poo) before O'Rourke; G1 to 0.9 ms: D32 at 15 mm 13.0 µm (O'Rourke 14.5, no collisions 9.6, measured 7 to 10), liquid +20 % at 0.3 ms and +4 % at 0.8 ms (O'Rourke +23 % and +9 %) |
 | 369 | [Collision cells of their own in ECN Spray G](#spray-collision-cells) | D379 | `cell = 6e-4`: drops meet in cubes of 0.6 mm turned and shifted at random every step instead of the gas cells; G1 to 0.9 ms: D32 at 15 mm 10.8 µm (gas cells 13.0, measured 7 to 10), liquid -1 % at 0.3 ms and +10 % at 0.8 ms; smaller cubes merge more (0.2 mm: 14.0 µm) |
+| 390a | [Humid air dried by a cold water spray](#spray-condensation) | SP5, A | condensation on cold droplets (B_M < 0), `gas + liquid` first-law summary with the latent heat row, mixture h-form correction with sprays, derived field `humidity` (relative humidity, saturation ratio, dew point, humidity ratio) |
 
 ---
 
@@ -1945,4 +1946,61 @@ count); the size dependence above. About 40 minutes on 4 threads to
 
 Files: `spray.csv`, `spray/parcels_<step>.vtkhdf`, `fields_<step>.vtkhdf`.
 [Recipe 369](../recipes/sprays.md#spray-collision-cells),
+[case row](../cases/flow.md#lagrangian-sprays).
+
+---
+
+<a id="spray-condensation"></a>
+## 390a. Humid air dried by a cold water spray
+
+<img src="../figures/gallery/spray_condensation.png" alt="Top: relative humidity of the air in a duct of 1 m by 0.2 m, about 90 % (cyan) at the inlet and up to 117 % (red) in the cold plume behind a nozzle at x = 0.1 m, with the droplets as grey dots that are larger where they have grown. Bottom left: the mass-flow mean air temperature falls from 45 °C to about 40.5 °C along the duct and the mean humidity ratio from 58 to about 48 g of water per kg of air. Bottom right: over time the vapour condensed on the droplets rises to about 0.9 g/s and the Sauter mean diameter of the droplets in the flow settles." width="1200" height="740">
+
+`spray_condensation.toml` is a spray dehumidifier (a direct-contact
+condenser): humid air at 45 °C and about 90 % relative humidity
+(Y_H2O = 0.055) flows at 5 m/s through a duct of 1 m by 0.2 m (2D,
+SST k-ω), and a nozzle 0.1 m behind the inlet sprays 20 g/s of water at
+5 °C as droplets of 20 to 150 µm. The droplet surfaces are far below the
+dew point of the air (about 42 °C), so the evaporation law runs on its
+negative branch (Spalding number B_M < 0): vapour condenses on the
+droplets, they grow, the latent heat warms them, and the gas loses the
+vapour and its enthalpy. The gas has the mixture properties of its species
+and the mixture's h-form energy correction, which now runs with sprays.
+
+**What the run shows.** Behind the nozzle the air cools from 45 °C to
+about 40.5 °C and dries from 58 to about 48 g of water per kg of air;
+about 0.9 g/s of vapour condenses on the droplets. The picture of the
+relative humidity (the derived field `humidity`) shows the physics that
+this version leaves out: in the cold plume the air is cooled faster than
+the droplets can take its vapour, and the relative humidity reaches about
+117 %. Real air would form fog there; fog nucleation is the next stage of
+this work.
+
+**The books.** The new `gas + liquid` first-law summary adds the enthalpy
+account of the liquid to the domain of the gas: the heat the two exchange
+is listed inside and cancels, the liquid injected and leaving are E_in and
+E_out, and the change of the liquid enthalpy is storage. A new row inside
+the spray heat shows the latent heat (evaporation positive, condensation
+negative). In the evaporating duct of [306](#spray-evaporation) gas plus
+liquid closes to 2 × 10⁻¹³. Here the gas closes to about 7 × 10⁻⁴ of the
+energy through the duct (it was 2.1 × 10⁻³ before the mixture correction
+ran with sprays). Gas plus liquid has the same gap, 0.6 J over the
+run, which is 6 × 10⁻⁵ of its larger inflow (the liquid enthalpy). The
+latent heat row reads −2.2 kW in the last step, the 0.9 g/s condensed
+times L.
+
+**Checks behind it.** The kernel test of a cold droplet in humid air (the
+exact d² law with K < 0, warming without overshoot); 4000 cold parcels in
+one saturated cell (the gas never falls below the saturation of the
+coldest droplet surface, water to round-off, the same bits on 1 and 4
+threads); and a closed box of humid air with cold droplets that ends at
+the saturation state of its enthalpy balance, water and energy to
+round-off. Finding: at a long step (Δt/τ_p ≈ 0.4) the box swings around
+its end state from step to step (liquid ±0.5 K, gas ±0.03 K) while its
+books stay exact; at a quarter of that step it settles exactly.
+
+**What this version does not do.** No fog: a supersaturated gas without
+droplets keeps its vapour. The remaining first-law gap of the gas with
+mixture properties is not closed to round-off yet. Water only.
+
+[Recipe 390a](../recipes/sprays.md#spray-condensation),
 [case row](../cases/flow.md#lagrangian-sprays).

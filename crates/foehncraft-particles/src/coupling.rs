@@ -91,6 +91,11 @@ pub struct Record {
     /// without an eddy; negative on average, the energy the eddies spend
     /// dispersing the parcel.
     pub turb: f64,
+    /// Latent heat of the vapour of the sub-step (J): `vapour` times
+    /// L(T_p) at the end temperature of the sub-step; positive when the
+    /// liquid evaporates, negative when vapour condenses on the droplet.
+    /// For the ledger (a part of the heat, listed, not summed).
+    pub latent: f64,
 }
 
 /// The vapour slopes of one parcel (SP5, D250): the closing step gives the
@@ -198,6 +203,15 @@ pub struct CellSources {
     pub evaporated: Vec<f64>,
     /// Work of the parcels' eddies on the gas of each cell (J; D330).
     pub turb: Vec<f64>,
+    /// Latent heat of the vapour of each cell (J; evaporation positive,
+    /// condensation negative).
+    pub latent: Vec<f64>,
+    /// Σ |vapour| of the records of each cell (kg) and Σ |latent| (J):
+    /// their ratio is the mean latent heat L of the cell's vapour, which
+    /// stays defined when evaporation and condensation nearly cancel.
+    pub vapour_abs: Vec<f64>,
+    /// Σ |latent| of the records of each cell (J).
+    pub latent_abs: Vec<f64>,
     /// Records per cell.
     pub records: Vec<u32>,
 }
@@ -221,6 +235,9 @@ impl CellSources {
                 s.vapour_slope_h.push(r.vapour_slope * r.liquid_h);
                 s.evaporated.push(r.vapour.max(0.0));
                 s.turb.push(r.turb);
+                s.latent.push(r.latent);
+                s.vapour_abs.push(r.vapour.abs());
+                s.latent_abs.push(r.latent.abs());
                 s.records.push(1);
             } else {
                 let k = s.cells.len() - 1;
@@ -235,6 +252,9 @@ impl CellSources {
                 s.vapour_slope_h[k] += r.vapour_slope * r.liquid_h;
                 s.evaporated[k] += r.vapour.max(0.0);
                 s.turb[k] += r.turb;
+                s.latent[k] += r.latent;
+                s.vapour_abs[k] += r.vapour.abs();
+                s.latent_abs[k] += r.latent.abs();
                 s.records[k] += 1;
             }
         }
@@ -345,6 +365,7 @@ mod tests {
             vapour_y: 0.0,
             liquid_h: 0.0,
             turb: 0.0,
+            latent: 0.0,
         }
     }
 

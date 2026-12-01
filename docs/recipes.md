@@ -16,11 +16,11 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [GPU runs](recipes/gpu.md) | scalar operators, pressure solver and flow cases on an NVIDIA GPU (also a free Colab T4) | 14, 16, 24 |
 | [Incompressible flow](recipes/flow.md) | Couette, Poiseuille, cavity and cylinder runs, boundary conditions, transient runs, time-step control, the coupled algorithm, heat transfer in turbulent flow, rotating machinery, the T-junction mixing study | 18, 19, 20, 21, 23, 28, 78, 80, 81, 83, 85, 86, 87, 94, 95, 96, 98, 99, 100, 101, 102, 225, 103, 196 |
 | [Passive scalars and the wall distance](recipes/scalars.md) | passive scalars with their boundary conditions, bounds, exact solutions, the Nusselt number of a heated channel, the wall distance | 63, 211 |
-| [Energy equation and heat transfer](recipes/energy.md) | the temperature of a flow: properties of T, thermal wall conditions, viscous heating, the heat balance, solid regions and conjugate heat transfer, laminar, turbulent and transient, thermal acceleration, the cycle loop and the frozen-flow march, several fluids, start values per region, buoyancy and variable density | 154, 156, 158, 159, 160, 180, 190, 202, 208, 206, 186, 195, 272, 221, 379, 238, 346 |
-| [Thermal radiation](recipes/radiation.md) | the radiation of a prescribed temperature field by Monte Carlo bundles: walls, noise, threads, ranks and the GPU, the checks against exact solutions | 259, 281, 380, 384, 384a, 383, 385, 386, 387 |
-| [Turbulence models](recipes/turbulence.md) | RANS turbulence models: the model, the wall treatment by the mesh, inlet turbulence, roughness, the near-wall checks, curvature correction and QCR on any mesh, the internal flows of D45 (pipe, diffuser, U-bend) | 68, 71, 73, 74, 88, 89, 90, 113, 115, 141, 140, 194, 193, 199, 197, 204 |
+| [Energy equation and heat transfer](recipes/energy.md) | the temperature of a flow: properties of T, thermal wall conditions, viscous heating, the heat balance, solid regions and conjugate heat transfer, laminar, turbulent and transient, thermal acceleration, the cycle loop and the frozen-flow march, several fluids, start values per region, buoyancy and variable density | 154, 156, 158, 159, 160, 180, 190, 202, 208, 206, 186, 195, 272, 221, 379, 238, 387c, 387d, 387e, 346 |
+| [Thermal radiation](recipes/radiation.md) | the radiation of a prescribed temperature field by Monte Carlo bundles: walls, noise, threads, ranks and the GPU, the checks against exact solutions | 259, 281, 380, 384, 384a, 383, 385, 386, 387, 387a, 387f |
+| [Turbulence models](recipes/turbulence.md) | RANS turbulence models: the model, the wall treatment by the mesh, inlet turbulence, roughness, the near-wall checks, curvature correction and QCR on any mesh, the internal flows of D45 (pipe, diffuser, U-bend) | 68, 71, 73, 74, 88, 89, 90, 113, 115, 141, 140, 194, 193, 199, 197, 388b, 388d, 204 |
 | [Boundary conditions](recipes/boundary-conditions.md) | slip walls, wedges for axisymmetric flow, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute or gauge pressure values (D239) | 29, 67, 220 |
-| [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369 |
+| [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369, 390a |
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275 |
 | [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
@@ -29,7 +29,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307 |
 | [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351 |
 | [Expressions and materials](recipes/properties.md) | values as expressions of x, y, z and t, constants and tables, wall mass flux, the material database, regions | 31, 32, 277 |
-| [Python](recipes/python.md) | the `foehncraft` package: cases, expressions, runs with callbacks, results, materials, studies | 33 |
+| [Python](recipes/python.md) | the `foehncraft` package: cases, expressions, runs with callbacks, results, materials, studies | 33, 388a, 388c |
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
 | [Post-processing](recipes/post-processing.md) | derived fields with the output and from restart files (`foehn post derive`) | 30, 108, 110 |
 | [Engineering gallery](recipes/applications.md) | run an application of the Engineering Gallery and compare it with published data | 161, 203 |
@@ -232,6 +232,16 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="fsck-wsgg"></a>385 | [Make k-distribution tables, check FSCK in a slab and fit WSGG coefficients from line-by-line spectra](recipes/radiation.md#fsck-wsgg) | [Thermal radiation](recipes/radiation.md) |
 | <a id="slw-albdf"></a>386 | [Make SLW tables (ALBDF) and check the SLW model in a slab from line-by-line spectra](recipes/radiation.md#slw-albdf) | [Thermal radiation](recipes/radiation.md) |
 | <a id="kdist-tables"></a>387 | [Make FSCK and SLW look-up tables from line-by-line spectra](recipes/radiation.md#kdist-tables) | [Thermal radiation](recipes/radiation.md) |
+| <a id="kdist-flow"></a>387a | [Let a gas radiate by an FSCK or SLW look-up table in a conjugate case](recipes/radiation.md#kdist-flow) | [Thermal radiation](recipes/radiation.md) |
+| <a id="first-law"></a>387c | [Check the energy of a run in first-law form, per region and over the run](recipes/energy.md#first-law) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="reaction-heat"></a>387d | [See how much heat the reactions release, apart from heaters and radiation](recipes/energy.md#reaction-heat) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="mixture-enthalpy"></a>387e | [Close the energy balance of a reacting mixture, or get the old temperature form back](recipes/energy.md#mixture-enthalpy) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="kdist-hitemp"></a>387f | [Build FSCK and SLW tables of real flue gas from HITEMP and use them in a flow](recipes/radiation.md#kdist-hitemp) | [Thermal radiation](recipes/radiation.md) |
+| <a id="stepping-api"></a>388a | [Drive the solver step by step from Python (stepping API)](recipes/python.md#stepping-api) | [Python](recipes/python.md) |
+| <a id="correction-fields"></a>388b | [Give a turbulence model a correction field](recipes/turbulence.md#correction-fields) | [Turbulence models](recipes/turbulence.md) |
+| <a id="dataset-export"></a>388c | [Export runs and studies as a learning dataset](recipes/python.md#dataset-export) | [Python](recipes/python.md) |
+| <a id="field-inversion"></a>388d | [Find a correction field from measurements (ensemble Kalman inversion)](recipes/turbulence.md#field-inversion) | [Turbulence models](recipes/turbulence.md) |
+| <a id="spray-condensation"></a>390a | [Dry humid air with a cold spray (condensation)](recipes/sprays.md#spray-condensation) | [Lagrangian sprays](recipes/sprays.md) |
 
 ## Adding a feature
 

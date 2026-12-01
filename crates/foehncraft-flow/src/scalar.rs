@@ -918,6 +918,9 @@ struct MixtureEnthalpy {
     diff: Vec<Vec<f64>>,
     /// −V Σ_i h°_f,i ω_i per cell (W), with reactions.
     formation: Option<Vec<f64>>,
+    /// An evaporating spray: the vapour species and the vapour mass source
+    /// S_v per cell (cell, kg/s) of the iterate.
+    spray: Option<(foehncraft_kernels::species::Species, Vec<(u32, f64)>)>,
 }
 
 /// The weight of the mixture's h-form correction in steady refresh `k`
@@ -2597,20 +2600,28 @@ impl Scalars {
         let Some(sp) = self.species.as_deref() else {
             return Ok(None);
         };
-        // (not yet with a spray or a phase change, whose mass sources of
-        // the species carry an enthalpy the spray's heat books in T form)
+        // (not yet with a phase change of the VOF or the two-fluid model,
+        // whose mass sources carry an enthalpy its heat books in T form; an
+        // evaporating spray is corrected below, [`MixtureEnthalpy::spray`])
         let plain = self
             .fields
             .iter()
             .find_map(|f| f.energy.as_deref())
-            .is_some_and(|e| e.mix_on && e.spray_heat.is_none() && e.phase_heat.is_none());
+            .is_some_and(|e| e.mix_on && e.phase_heat.is_none());
         if sp.properties() != crate::species::PropertyModel::Mixture
             || sp.y_cell.is_empty()
             || !plain
-            || self.spray_species.is_some()
         {
             return Ok(None);
         }
+        let spray = match &self.spray_species {
+            Some(ss) => match self.spray_vapour_species() {
+                Some(v) => Some((v, ss.rows.iter().map(|r| (r.0, r.3)).collect())),
+                // the vapour is not a transported species of the mixture
+                None => return Ok(None),
+            },
+            None => None,
+        };
         let nf = sp.dgeo.len();
         let mut diff = Vec::with_capacity(sp.fields.len());
         for &i in &sp.fields {
@@ -2658,7 +2669,29 @@ impl Scalars {
             old,
             diff,
             formation: self.formation_cells(dev)?,
+            spray,
         }))
+    }
+
+    /// The species data of the vapour of an evaporating spray, when the
+    /// vapour is a transported species of a `properties = "mixture"` gas
+    /// whose energy equation takes the mixture's h-form correction (D150,
+    /// `[energy] mixture_enthalpy`); `None` otherwise.
+    fn spray_vapour_species(&self) -> Option<foehncraft_kernels::species::Species> {
+        let ss = self.spray_species.as_ref()?;
+        let sp = self.species.as_deref()?;
+        if sp.properties() != crate::species::PropertyModel::Mixture {
+            return None;
+        }
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        if !e.mix_on || e.phase_heat.is_some() {
+            return None;
+        }
+        let k = sp
+            .fields
+            .iter()
+            .position(|&i| self.fields[i].name == ss.vapour)?;
+        sp.res.data.get(k).copied()
     }
 
     /// q''' V per cell of the energy equation (W; empty without it).
@@ -3442,10 +3475,18 @@ impl Scalars {
             .map(|&(c, q, g)| q - g * t[c as usize])
             .collect();
         if let Some(sp) = &self.spray_species {
+            // the enthalpy the added mass carries: with the mixture's
+            // h-form correction the sensible enthalpy of the vapour (the
+            // boundaries and the storage of the ledger are in h_s(T, Y)),
+            // else that of the material
+            let vap = self.spray_vapour_species();
             for &(c, _, _, sc, _) in &sp.rows {
                 let c = c as usize;
-                let h = &e.h[e.mat_cell.get(c).copied().unwrap_or(0) as usize];
-                v.push(h.at(t[c]) * sc);
+                let hv = match &vap {
+                    Some(d) => species_sensible(d, t[c]),
+                    None => e.h[e.mat_cell.get(c).copied().unwrap_or(0) as usize].at(t[c]),
+                };
+                v.push(hv * sc);
             }
         }
         Some(v.iter().exact_sum())
@@ -5067,6 +5108,19 @@ fn refresh_energy(
                     let n = e.neighbour[f] as usize;
                     if n < nc {
                         corr[n] += -cf[f] * (tu - tv[n]) + mf * (hu - hv[n]) - jd;
+                    }
+                }
+            }
+            // an evaporating spray: its T-form rows take the vapour away
+            // from the mixture at the vapour's enthalpy, −S_v h_v(T) (in the
+            // liquid's reference, a constant apart); the h-form of the
+            // mixture, ρ Dh/Dt = E − S_v h_s(T, Y), takes the mixture's,
+            // so the difference S_v (h_s,v − h_s)(T) goes to the right
+            if let Some((v, rows)) = mix.as_ref().and_then(|mx| mx.spray.as_ref()) {
+                for &(c, sv) in rows {
+                    let c = c as usize;
+                    if c < nc {
+                        corr[c] += sv * (species_sensible(v, tv[c]) - hv[c]);
                     }
                 }
             }

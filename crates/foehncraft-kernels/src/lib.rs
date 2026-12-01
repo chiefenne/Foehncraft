@@ -15,6 +15,12 @@
 //! - [`evaporation`]: droplet evaporation of the sprays (SP5): the d² law
 //!   and the exact temperature relaxation with frozen coefficients, Ranz and
 //!   Marshall and Abramzon and Sirignano, the vapour pressure of water;
+//! - [`humid`]: water vapour in a gas from Y, T and p: partial pressure,
+//!   saturation ratio, relative humidity, humidity ratio and dew point;
+//! - [`nucleation`]: fog (stage C1): homogeneous nucleation in a
+//!   supersaturated vapour (classical and self-consistent), the growth of
+//!   small droplets with the Kelvin and Fuchs-Sutugin corrections, and the
+//!   quadrature of moments (Wheeler) of the size distribution;
 //! - [`breakup`]: droplet breakup of the sprays (SP6): the Kelvin-Helmholtz
 //!   and Rayleigh-Taylor waves of Reitz, the exact TAB oscillator and the
 //!   drag of a distorted drop;
@@ -78,7 +84,9 @@ pub mod expr;
 pub mod face;
 pub mod flow;
 pub mod fv;
+pub mod humid;
 pub mod liquids;
+pub mod nucleation;
 pub mod particle;
 pub mod radiation;
 pub mod realfluid;
