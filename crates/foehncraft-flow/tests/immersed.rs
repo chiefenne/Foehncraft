@@ -292,6 +292,37 @@ fn topology_search_of_a_pipe_bend() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The pipe bend with the three-field scheme (step 30, T1a): Helmholtz
+/// filter, Heaviside projection and four continuation stages. The search
+/// goes through all stages and ends in a black-and-white design with the
+/// fluid volume held; the power falls by an order of magnitude. The
+/// thresholds are those of the plain bend with a margin for the filter.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn topology_search_with_the_helmholtz_filter_projection_and_stages() {
+    let t = text("immersed_topology_bend_helmholtz.toml")
+        .replace("cells = [60, 60, 1]", "cells = [30, 30, 1]")
+        .replace("filter_radius = 0.03", "filter_radius = 0.06");
+    let dir = out("bend_helmholtz");
+    let r = run(&parse(&t), "bend_helmholtz", &dir, |_| {}).unwrap();
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    let s = &r.solves[0];
+    assert!(s.converged);
+    let tp = s.topology.as_ref().expect("topology report");
+    assert!((tp.fluid_fraction - 0.25).abs() < 5e-3, "{tp:?}");
+    assert!(tp.grey < 0.2, "{tp:?}");
+    assert!(tp.objective < 0.3 * tp.first_objective, "{tp:?}");
+    let csv = std::fs::read_to_string(dir.join("topology.csv")).unwrap();
+    let last_stage: usize = csv
+        .lines()
+        .filter(|l| l.starts_with(|c: char| c.is_ascii_digit()))
+        .map(|l| l.rsplit(',').next().unwrap().parse().unwrap())
+        .max()
+        .unwrap();
+    assert_eq!(last_stage, 4, "all four stages ran");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Stokes flow through a simple cubic array of penalised spheres: the drag
 /// coefficient F/(6π μ a U) against the series of Hasimoto (1959) and
 /// Sangani & Acrivos (1982), 2.152 at c = 0.0335; with K = 0.01 h² 6.2 %

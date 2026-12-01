@@ -2779,7 +2779,7 @@ id = "immersed.topology"
 area = "Immersed bodies"
 title = "Density-field topology search with the Brinkman penalisation, iso-surface by marching tetrahedra (L13 stage 1)"
 switch = "[immersed.topology]"
-decisions = ["D226", "D206"]
+decisions = ["D226", "D206", "D384", "D385"]
 model = true
 evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/immersed.rs::topology_gradient_matches_central_differences", what = "the self-adjoint gradient of the dissipation against central differences of converged Stokes runs: 8e-5 relative on 40 × 20 cells (3e-6 on 80 × 40); with convection at Re 20 within 2 % (measured 0.5 %)" },
@@ -2787,12 +2787,19 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-mesh/src/isosurface.rs::sphere_from_a_distance_field_is_closed_and_converges", what = "the zero surface of a sphere's distance on hexahedra, tetrahedra and polyhedra: closed, manifold, consistently oriented, area and volume at second order, points within h² of the sphere" },
   { kind = "consistency", test = "crates/foehncraft-mesh/src/isosurface.rs::sphere_from_a_cell_fraction_lies_within_a_cell", what = "the surface ½ of a smeared cell fraction: closed and manifold, within a cell of the sphere, bitwise reproducible" },
   { kind = "consistency", test = "crates/foehncraft-flow/src/topology.rs::filter_keeps_constants_and_its_transpose_is_exact", what = "the density filter keeps a constant and its transpose is exact (⟨W a, b⟩ = ⟨a, Wᵀ b⟩)" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/topology.rs::helmholtz_filter_keeps_constants_conserves_volume_and_its_transpose_is_exact", what = "the Helmholtz filter (step 30, T1a): keeps a constant to 1e-10, conserves the volume integral with zero flux, transpose M A⁻¹ exact to 1e-9" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/topology.rs::helmholtz_filter_spreads_a_spike_and_holds_the_fluid_edge", what = "a spike spreads over more than its neighbours with a positive kernel; with the fluid held outside the design region the constant 1 stays 1 and the fluid reaches into the region" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/topology.rs::projection_and_its_derivative", what = "the smoothed Heaviside projection: P(0) = 0, P(1) = 1, P(η) = ½ at η = ½, derivative against central differences, steeper for larger β" },
+  { kind = "consistency", case = "immersed_topology_bend_helmholtz", test = "crates/foehncraft-flow/tests/immersed.rs::topology_search_with_the_helmholtz_filter_projection_and_stages", what = "the pipe bend with Helmholtz filter, projection and four continuation stages: all stages run, fluid volume held to 5e-3, grey level below 0.2, Φ below 30 % of the grey start", doc = "docs/gallery/immersed.md#topology-filters" },
 ]
 gaps = [
   "the gradient is exact for Stokes flow only; with convection it is the self-adjoint approximation (0.5 % at Re 20), exact gradients need the adjoint solver L17",
   "objective is the dissipated power only, the design region a box, one rank, steady and laminar",
   "the dual numbers of D59 are not used for the total derivative (no tangent or adjoint solve yet); the check is against central differences",
   "marching tetrahedra rounds sharp edges and leaves slivers (smallest angles below 1°); dual contouring is more accurate on the benchmark but not guaranteed manifold, subgrid marching tetrahedra needs an exact field along each edge (tools/bench/isosurface.py)",
+  "the Helmholtz filter is solved by conjugate gradients on the host, serial; the scalar AMG path and several ranks of D384 are not wired; the faces between two design cells use the over-relaxed conductance without a non-orthogonal correction",
+  "the filter benchmark of the plan (hat against Helmholtz against fairing and heat-kernel smoothing, with volume change, Hausdorff distance and feature size) is not run yet; the gallery compares the plain field with the three-field scheme on the bend only",
+  "the continuation is a fixed table; there is no automatic choice of β and q, and the interpolation keeps the Borrvall-Petersson form (RAMP is for the energy equation, stage T2)",
 ]
 
 [[feature]]
