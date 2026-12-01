@@ -564,9 +564,32 @@ PR #292). What the code does:
     and the limiter still acts in the final pass (SPR009).
   - V28.3, V28.4, V28.6 and V28.8 are not run as named checks with
     evaporation.
-- Not yet: other liquids, boiling, the GPU entry of the evaporation kernel,
-  several processes; the heat balance closes to round-off only with
-  `[species] properties = "fluid"`.
+- Condensation (part A, 2026-12-01): vapour condenses on droplets colder
+  than the dew point (B_M < 0, the same law). Checks: the kernel (exact d²
+  law with K < 0, warming without overshoot); 4000 cold parcels in one
+  saturated cell (the gas stays above the saturation of the coldest
+  droplet surface and above zero, water to round-off, the same bits on 1
+  and 4 threads); a closed box of humid air with cold droplets that ends at
+  the saturation state of its enthalpy balance, water and energy to
+  round-off. Finding: at Δt/τ_p ≈ 0.4 the box swings about its end state
+  from step to step (liquid ±0.5 K, gas ±0.03 K) with exact books; at a
+  quarter of the step it settles exactly. Case `spray_condensation`
+  (gallery 390a).
+- Two-phase first law (part A): the summary `gas + liquid` (the gas domain
+  plus the enthalpy account of the liquid, the exchange listed inside, the
+  liquid in and out as E_in and E_out, its enthalpy change as storage) and
+  the row `of the spray heat: latent heat`. The evaporating duct closes
+  gas plus liquid to 2 × 10⁻¹³.
+- Mixture properties with sprays (part B): the mixture h-form correction
+  (D150) also runs with an evaporating spray, correcting the vapour source
+  from the vapour's sensible enthalpy to the mixture's, S_v (h_s,v − h_s);
+  the ledger books the added mass with h_s,v. With `properties =
+  "mixture"` the first-law gap of the gas in `spray_condensation` falls
+  from 2.1 × 10⁻³ to about 7 × 10⁻⁴; it closes to round-off only with
+  `properties = "fluid"` (a gap, under study).
+- Not yet: other liquids, boiling, fog (supersaturated gas without
+  droplets keeps its vapour; part C), the GPU entry of the evaporation
+  kernel, several processes.
 
 ## 7. Breakup (SP6, D300 to D309)
 

@@ -99,5 +99,8 @@ max_iterations = 300
 [solver.scalar]
 limiter = "mlp"
 
+[output]
+derived = ["humidity"]   # relative_humidity, saturation_ratio, dew_point, humidity_ratio
+
 [verification]
 require_convergence = false

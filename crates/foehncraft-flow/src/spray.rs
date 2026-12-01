@@ -2170,8 +2170,8 @@ pub struct StepCoupling {
     /// the ledger (the change from the liquid's to the gas's reference).
     pub gas_energy: f64,
     /// Latent heat of the vapour the gas received per second (W; evaporation
-    /// positive, condensation negative): L(T_p) of each record times its
-    /// vapour, per cell scaled to the vapour after the closing step. A part
+    /// positive, condensation negative): the vapour of each cell after the
+    /// closing step times the mean L(T_p) of its records. A part
     /// of the heat exchange, listed in the ledger, not summed.
     pub gas_latent: f64,
     /// Largest Δt/τ of the vapour of a spray cell, β Δt / (ρ V) (SP5,
@@ -2277,8 +2277,10 @@ pub fn close(
         if out.vapour {
             let v = vapour_source(&src, j, 0.0, dl.y, dt);
             vap.push(v);
-            if src.vapour[j] != 0.0 {
-                lat.push(src.latent[j] * v / src.vapour[j]);
+            // the vapour after the closing step at the cell's mean latent
+            // heat of its records
+            if src.vapour_abs[j] > 0.0 {
+                lat.push(src.latent_abs[j] / src.vapour_abs[j] * v);
             }
             let m = phys.rho_at(c as usize) * vol[c as usize];
             out.coupling_vapour_max = out.coupling_vapour_max.max(src.vapour_slope[j] / m);
