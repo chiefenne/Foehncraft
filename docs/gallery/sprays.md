@@ -1981,12 +1981,15 @@ is listed inside and cancels, the liquid injected and leaving are E_in and
 E_out, and the change of the liquid enthalpy is storage. A new row inside
 the spray heat shows the latent heat (evaporation positive, condensation
 negative). In the evaporating duct of [306](#spray-evaporation) gas plus
-liquid closes to 2 × 10⁻¹³. Here the gas closes to about 7 × 10⁻⁴ of the
-energy through the duct (it was 2.1 × 10⁻³ before the mixture correction
-ran with sprays). Gas plus liquid has the same gap, 0.6 J over the
-run, which is 6 × 10⁻⁵ of its larger inflow (the liquid enthalpy). The
-latent heat row reads −2.2 kW in the last step, the 0.9 g/s condensed
-times L.
+liquid closes to 2 × 10⁻¹³. Here the gas, with the mixture properties,
+closes to 5 × 10⁻⁷ of the energy through the duct (5 × 10⁻⁴ J over the
+run, the order of the numerical kinetic dissipation listed inside), and
+gas plus liquid the same. Two fixes were needed: the mixture's h-form
+correction now runs with sprays, and the enthalpy of a species below the
+lower end of its data (N2 of GRI starts at 300 K, and the cold spray takes
+the air below it) continues with the c_p of that end; before, the gap was
+2.1 × 10⁻³, and it grew at smaller steps. The latent heat row reads −2.2 kW
+in the last step, the 0.9 g/s condensed times L.
 
 **Checks behind it.** The kernel test of a cold droplet in humid air (the
 exact d² law with K < 0, warming without overshoot); 4000 cold parcels in
@@ -1999,8 +2002,7 @@ its end state from step to step (liquid ±0.5 K, gas ±0.03 K) while its
 books stay exact; at a quarter of that step it settles exactly.
 
 **What this version does not do.** No fog: a supersaturated gas without
-droplets keeps its vapour. The remaining first-law gap of the gas with
-mixture properties is not closed to round-off yet. Water only.
+droplets keeps its vapour. Water only.
 
 [Recipe 390a](../recipes/sprays.md#spray-condensation),
 [case row](../cases/flow.md#lagrangian-sprays).

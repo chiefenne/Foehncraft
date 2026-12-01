@@ -585,8 +585,12 @@ PR #292). What the code does:
   from the vapour's sensible enthalpy to the mixture's, S_v (h_s,v − h_s);
   the ledger books the added mass with h_s,v. With `properties =
   "mixture"` the first-law gap of the gas in `spray_condensation` falls
-  from 2.1 × 10⁻³ to about 7 × 10⁻⁴; it closes to round-off only with
-  `properties = "fluid"` (a gap, under study).
+  from 2.1 × 10⁻³ to 5 × 10⁻⁷ (1.4 × 10⁻⁶ at a quarter of the step),
+  together with two fixes found on the way: a mixture case without heat
+  sources skipped the h-form correction, and the enthalpy of a species
+  below the lower end of its NASA data stayed nearly flat (h/RT held at
+  the edge) while c_p was held at its edge value; h now continues with the
+  edge c_p (N2 of GRI starts at 300 K).
 - Not yet: other liquids, boiling, fog (supersaturated gas without
   droplets keeps its vapour; part C), the GPU entry of the evaporation
   kernel, several processes.

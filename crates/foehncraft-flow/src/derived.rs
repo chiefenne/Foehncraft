@@ -896,7 +896,7 @@ fn humidity(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 5]> 
         .find(|s| s.name == crate::energy::FIELD)
         .map(|s| &s.phi)
         .ok_or_else(|| fail("derived field `humidity` needs the temperature ([energy])"))?;
-    let m_v = molar("H2O").ok_or_else(|| fail("no species data for H2O"))?;
+    molar("H2O").ok_or_else(|| fail("no species data for H2O"))?;
     // the transported species with their fields and molar masses; the
     // closure species (without a field) takes the rest of the mass
     let mut others: Vec<(&Vec<f64>, f64)> = Vec::new();
