@@ -879,7 +879,17 @@ fn humidity(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 4]> 
         .as_ref()
         .ok_or_else(|| fail("derived field `humidity` needs [species]"))?;
     let db = crate::species::database();
-    let molar = |n: &str| db.get(n).map(|r| r.molar_mass);
+    // a condensed species (the fog liquid) has mass but no moles of gas:
+    // f64::INFINITY makes its y/M vanish
+    let molar = |n: &str| {
+        db.get(n).map(|r| {
+            if r.geometry == "condensed" {
+                f64::INFINITY
+            } else {
+                r.molar_mass
+            }
+        })
+    };
     let field = |n: &str| {
         let f = crate::species::field_name(n);
         fl.state
@@ -928,6 +938,7 @@ fn humidity(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 4]> 
             moles += rest / m;
             mass += rest;
         }
+        // (1 − Y_v)/M_g = the moles of the rest of the gas per kg
         let m_g = if moles > 0.0 { mass / moles } else { 0.028_965 };
         let h = foehncraft_kernels::humid::water_in_gas(yv, t[c], p0, m_g);
         out[0].push(h.rh);
