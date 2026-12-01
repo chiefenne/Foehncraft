@@ -1211,6 +1211,8 @@ pub fn region_accounts(
             ("thermal radiation", r.radiation),
             ("phase change", r.phase_change),
             ("spray heat", r.spray),
+            ("heat from the gas", r.gas_heat),
+            ("bed moisture: latent heat", r.latent),
         ] {
             if let Some(v) = v {
                 a.terms.push(Term::volume(name, TermKind::Source, v));

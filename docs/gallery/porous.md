@@ -183,7 +183,9 @@ is eliminated locally in the rate (Y_s(Xⁿ⁺¹) linearised in X), so a fine
 bed, where the gas reaches equilibrium within 10⁻⁴ s, runs with steps of
 a minute. The gas receives the vapour, its mass and its heat on the
 channels of an evaporating spray, booked as `bed moisture` in the species
-and heat ledgers and the first-law summary. `result.json` carries the
+and heat ledgers and the first-law summary, where every bed also has a block of its own
+(the heat from the gas and the latent heat against the storage of the
+matrix). `result.json` carries the
 dryer figures: evaporation (kg/h), latent heat, the heat the air gives
 up, the specific energy (kJ per kg of water) and the thermal efficiency.
 The liquid is water by default, or a liquid of the library; the isotherm

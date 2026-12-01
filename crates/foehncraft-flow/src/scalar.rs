@@ -5611,6 +5611,14 @@ pub struct RegionBalance {
     /// The heat a two-way coupled spray gives its cells (W).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spray: Option<f64>,
+    /// The matrix of a porous region (`<region> matrix`): the heat from
+    /// its gas, Σ h a V (T_g − T_s) (W).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gas_heat: Option<f64>,
+    /// The matrix of a moist porous region: the latent heat into it (W,
+    /// negative while it dries).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latent: Option<f64>,
     /// The heat stored in the last time step (W), zero in a steady run.
     pub storage: f64,
 }
@@ -6176,6 +6184,24 @@ pub(crate) fn summaries_on(
             };
             if let Some(pm) = sc.porous_matrix() {
                 bal.porous = pm.report(&phi);
+                // the matrix of each porous region as a region of its own:
+                // the heat from the gas and the latent heat against its
+                // storage (the gas side stays in the domain)
+                for p in &bal.porous {
+                    let region = crate::porous_energy::Matrix::label(&p.region);
+                    let storage = bal
+                        .storage_regions
+                        .iter()
+                        .find(|s| s.region == region)
+                        .map_or(0.0, |s| s.storage);
+                    bal.regions.push(RegionBalance {
+                        region,
+                        gas_heat: Some(p.exchange),
+                        latent: p.latent,
+                        storage,
+                        ..Default::default()
+                    });
+                }
             }
             if !by_region.is_empty() {
                 let v = sc.energy_volume_by_region(&phi, by_region.len(), formation.as_deref());

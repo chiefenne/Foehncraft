@@ -174,6 +174,10 @@ python3 -m tools.plot.porous_moisture_fields output/figures output/sugar_silo ou
   the vapour heat, the `bed moisture` row of the ledger and the first-law
   summary) and `dryer`, the figures of the last step: `evaporation_kg_h`, `latent_w`, `air_heat_w`,
   `specific_energy_kj_kg` and `thermal_efficiency`.
+- The first-law summary (log, `flow.json`) has a block per bed,
+  `<region> matrix` in thermal energy: the heat from the gas and the latent
+  heat against the heat the matrix and its liquid store. The gas side stays
+  in the `domain` block.
 
 Transient runs advance the moisture. A steady run keeps it at the start
 value and gives the drying rate of that state: a quick screening of the air

@@ -185,6 +185,20 @@ fn a_moist_bed_in_a_closed_box_reaches_sorption_equilibrium() {
         (e.imbalance - hsc).abs() < 1e-4 * e.storage.unwrap().abs(),
         "heat balance: {e:?}"
     );
+    // the matrix closes on its own: the heat from the gas and the latent
+    // heat against its storage, to the convergence of the outer
+    // iterations (10⁻⁵ here)
+    let fl = &rep.solves[0].balance.as_ref().unwrap().first_law;
+    let m = fl
+        .iter()
+        .find(|f| f.region == "bed matrix")
+        .unwrap_or_else(|| panic!("no block of the matrix: {fl:?}"));
+    assert_eq!(m.energy, "thermal");
+    assert!(
+        m.rows.iter().any(|r| r.name == "bed moisture: latent heat"),
+        "{m:?}"
+    );
+    assert!(m.balance.abs() < 1e-4 * m.scale, "{m:?}");
 }
 
 /// A dry matrix (X = 0) takes up vapour from the humid gas: condensation
