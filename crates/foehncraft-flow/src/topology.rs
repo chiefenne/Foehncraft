@@ -9,9 +9,35 @@
 //!
 //! so the Brinkman sink is μ χ(γ̃) V / K with the permeability K of
 //! `[immersed]` (the sink of a fully solid cell); q sets how convex the
-//! interpolation is (small q: grey cells are penalised hard). γ̃ is γ after
-//! the density filter of Bruns & Tortorelli (2001) and Bourdin (2001) with a
-//! linear hat of radius `filter_radius` (no filter with 0, the default).
+//! interpolation is (small q: grey cells are penalised hard). The physical
+//! density in the momentum rows is γ̄ = P(W γ): the design γ goes through a
+//! density filter W and then, if `projection_beta` is given, a smoothed
+//! Heaviside projection P (three-field scheme, Wang, Lazarov & Sigmund 2011).
+//!
+//! **Filter** (`filter`, `filter_radius`, D384): the linear hat of Bruns &
+//! Tortorelli (2001) and Bourdin (2001) (`"hat"`, the default; no filter with
+//! radius 0) or the Helmholtz PDE filter of Lazarov & Sigmund (2011)
+//! (`"helmholtz"`): γ̃ solves −r² ∇²γ̃ + γ̃ = γ on the design cells, in the
+//! finite-volume form (M + r² K) γ̃ = M γ with the volume matrix M and the
+//! face-conductance matrix K of the Laplacian, by conjugate gradients on the
+//! host in a fixed order (the same bits on any thread count). The matrix is
+//! symmetric, so the transpose of the filter is M (M + r² K)⁻¹: one more
+//! solve, as the chain rule needs. A face to a cell outside the design
+//! region carries zero flux (`filter_outside = "free"`, the default) or the
+//! value 1 (`"fluid"`: no solid is glued to the edge of the region, as at the
+//! in- and outflow boundaries of the paper). A hat of radius R and a
+//! Helmholtz filter of length r have the same reach for R = 2√3 r.
+//!
+//! **Projection** (`projection_beta`, `projection_threshold`, D385):
+//! P(x) = (tanh βη + tanh β(x − η)) / (tanh βη + tanh β(1 − η)), threshold η
+//! (default ½); β → ∞ is a step. The gradient carries P′.
+//!
+//! **Continuation** (`[[immersed.topology.stage]]`, D385): a table of stages,
+//! each with its own `beta` and `interpolation` (q) and at most `designs`
+//! updates (default 30); a stage ends when no γ changes by more than
+//! `change` or its updates are used, and the next one starts from the same
+//! design. Keys a stage leaves out keep the value of the section. The
+//! search ends when the last stage is done or after `designs` updates in all.
 //!
 //! **Objective.** The power the flow takes from its boundaries,
 //!
@@ -56,11 +82,20 @@
 //! upper = [1.0, 1.0, 1.0]
 //! fluid_fraction = 0.25        # the fluid volume allowed in it
 //! # interpolation = 0.1        # q
+//! # filter = "hat"            # or "helmholtz"
 //! # filter_radius = 0.0        # m (0: no filter)
+//! # filter_outside = "free"    # Helmholtz: "free" (zero flux) or "fluid" (γ̃ = 1)
+//! # projection_beta = 8.0      # smoothed Heaviside steepness (absent: no projection)
+//! # projection_threshold = 0.5
 //! # move_limit = 0.2
 //! # every = 20                 # flow iterations between design updates
 //! # designs = 100              # most design updates
 //! # change = 0.01              # stop when no γ changes by more
+//!
+//! # [[immersed.topology.stage]]  # continuation: one table per stage
+//! # beta = 1.0
+//! # interpolation = 1.0
+//! # designs = 30
 //! ```
 
 use crate::diag::{self, Diagnostic};
@@ -89,9 +124,28 @@ pub struct TopologySection {
     /// q of the interpolation χ(γ) = q (1 − γ)/(q + γ) (default 0.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interpolation: Option<f64>,
-    /// Radius of the density filter (m); 0 or absent: no filter.
+    /// Radius of the density filter (m); 0 or absent: no filter. For the
+    /// Helmholtz filter the length r of −r²∇²γ̃ + γ̃ = γ.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter_radius: Option<f64>,
+    /// The filter: `"hat"` (linear hat, default) or `"helmholtz"` (PDE
+    /// filter, D384).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
+    /// Helmholtz filter at the edge of the design region: `"free"` (zero
+    /// flux, default) or `"fluid"` (γ̃ = 1 on the faces to cells outside).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter_outside: Option<String>,
+    /// Steepness β of the smoothed Heaviside projection; absent: no
+    /// projection (D385).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection_beta: Option<f64>,
+    /// Threshold η of the projection, 0 < η < 1 (default 0.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection_threshold: Option<f64>,
+    /// Continuation stages (D385); empty: one stage with the keys above.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "stage")]
+    pub stages: Vec<StageSection>,
     /// Largest change of γ per update (default 0.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_limit: Option<f64>,
@@ -110,14 +164,56 @@ pub struct TopologySection {
     pub start: Option<f64>,
 }
 
+/// `[[immersed.topology.stage]]`: one step of the continuation (D385).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StageSection {
+    /// Projection steepness β of this stage (default: the section's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beta: Option<f64>,
+    /// q of the interpolation in this stage (default: the section's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interpolation: Option<f64>,
+    /// Most design updates in this stage (default 30).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub designs: Option<usize>,
+}
+
 fn bad(key: &str, msg: String) -> anyhow::Error {
     diag::err(Diagnostic::new(diag::IMM_CONFIG, msg).key(format!("immersed.topology.{key}")))
 }
 
 impl TopologySection {
-    /// q.
+    /// q of the section.
     pub fn q(&self) -> f64 {
         self.interpolation.unwrap_or(0.1)
+    }
+    fn eta(&self) -> f64 {
+        self.projection_threshold.unwrap_or(0.5)
+    }
+    /// q of stage `k`.
+    fn stage_q(&self, k: usize) -> f64 {
+        self.stages
+            .get(k)
+            .and_then(|s| s.interpolation)
+            .unwrap_or_else(|| self.q())
+    }
+    /// β of stage `k` (None: no projection).
+    fn stage_beta(&self, k: usize) -> Option<f64> {
+        self.stages
+            .get(k)
+            .and_then(|s| s.beta)
+            .or(self.projection_beta)
+    }
+    /// Updates allowed in stage `k`.
+    fn stage_designs(&self, k: usize) -> usize {
+        match self.stages.get(k) {
+            Some(s) => s.designs.unwrap_or(30),
+            None => usize::MAX,
+        }
+    }
+    fn n_stages(&self) -> usize {
+        self.stages.len().max(1)
     }
     fn move_limit(&self) -> f64 {
         self.move_limit.unwrap_or(0.2)
@@ -160,6 +256,65 @@ impl TopologySection {
         if !unit(self.move_limit()) {
             return Err(bad("move_limit", "move_limit: give 0 < m ≤ 1".into()));
         }
+        match self.filter.as_deref() {
+            None | Some("hat") => {}
+            Some("helmholtz") => {
+                if !self.filter_radius.is_some_and(|r| r > 0.0) {
+                    return Err(bad(
+                        "filter_radius",
+                        "filter = \"helmholtz\" needs filter_radius > 0".into(),
+                    ));
+                }
+            }
+            Some(o) => {
+                return Err(bad(
+                    "filter",
+                    format!("filter = \"{o}\": give \"hat\" or \"helmholtz\""),
+                ));
+            }
+        }
+        match self.filter_outside.as_deref() {
+            None | Some("free") | Some("fluid") => {}
+            Some(o) => {
+                return Err(bad(
+                    "filter_outside",
+                    format!("filter_outside = \"{o}\": give \"free\" or \"fluid\""),
+                ));
+            }
+        }
+        let beta_ok = |b: f64| b > 0.0 && b.is_finite();
+        if let Some(b) = self.projection_beta
+            && !beta_ok(b)
+        {
+            return Err(bad("projection_beta", "projection_beta must be > 0".into()));
+        }
+        if !(self.eta() > 0.0 && self.eta() < 1.0) {
+            return Err(bad(
+                "projection_threshold",
+                "projection_threshold: give 0 < η < 1".into(),
+            ));
+        }
+        for (k, st) in self.stages.iter().enumerate() {
+            if let Some(b) = st.beta
+                && !beta_ok(b)
+            {
+                return Err(bad("stage", format!("stage {}: beta must be > 0", k + 1)));
+            }
+            if let Some(q) = st.interpolation
+                && !(q > 0.0 && q.is_finite())
+            {
+                return Err(bad(
+                    "stage",
+                    format!("stage {}: interpolation (q) must be > 0", k + 1),
+                ));
+            }
+            if st.designs == Some(0) {
+                return Err(bad(
+                    "stage",
+                    format!("stage {}: designs must be ≥ 1", k + 1),
+                ));
+            }
+        }
         if self.every() == 0 || self.designs() == 0 {
             return Err(bad("every", "every and designs must be ≥ 1".into()));
         }
@@ -182,6 +337,22 @@ pub fn chi_prime(q: f64, g: f64) -> f64 {
     -q * (1.0 + q) / ((q + g) * (q + g))
 }
 
+/// The smoothed Heaviside projection of Wang, Lazarov & Sigmund (2011),
+/// P(x) = (tanh βη + tanh β(x − η)) / (tanh βη + tanh β(1 − η)).
+#[inline]
+pub fn project(beta: f64, eta: f64, x: f64) -> f64 {
+    let d = (beta * eta).tanh() + (beta * (1.0 - eta)).tanh();
+    ((beta * eta).tanh() + (beta * (x - eta)).tanh()) / d
+}
+
+/// dP/dx.
+#[inline]
+pub fn project_prime(beta: f64, eta: f64, x: f64) -> f64 {
+    let d = (beta * eta).tanh() + (beta * (1.0 - eta)).tanh();
+    let t = (beta * (x - eta)).tanh();
+    beta * (1.0 - t * t) / d
+}
+
 /// The objective Φ = −Σ_b (p_b/ρ + ½|u_b|²) ṁ_b (W) of a state.
 pub fn power(st: &crate::simplec::State, mesh: &Mesh, rho: f64) -> f64 {
     let ni = mesh.n_interior_faces();
@@ -197,18 +368,148 @@ pub fn power(st: &crate::simplec::State, mesh: &Mesh, rho: f64) -> f64 {
     s
 }
 
-/// The density filter: for each design cell its neighbours within the
-/// radius and their weights (r − d) V, normalised.
+/// The density filter W: γ̃ = W γ (D384).
 #[derive(Debug, Clone)]
-struct Filter {
-    start: Vec<usize>,
-    index: Vec<usize>,
-    weight: Vec<f64>,
+enum Filter {
+    /// Rows of weights: the identity and the hat filter, for each design cell
+    /// its neighbours within the radius and their weights (r − d) V,
+    /// normalised.
+    Weights {
+        start: Vec<usize>,
+        index: Vec<usize>,
+        weight: Vec<f64>,
+    },
+    /// The Helmholtz PDE filter (M + r² K) γ̃ = M γ + b.
+    Pde(Box<Helmholtz>),
+}
+
+/// The finite-volume Helmholtz filter on the design cells: `diag` and the
+/// off-diagonal rows of M + r² K (symmetric positive definite), the cell
+/// volumes M and the right-hand side `b` of the faces held at γ̃ = 1.
+#[derive(Debug, Clone)]
+struct Helmholtz {
+    diag: Vec<f64>,
+    rows: Vec<Vec<(usize, f64)>>,
+    vol: Vec<f64>,
+    b: Vec<f64>,
+}
+
+impl Helmholtz {
+    /// Builds the matrix of the design `cells` (local indices) with the
+    /// length `r`. A face between two design cells gives the conductance
+    /// S·S/(S·d) (S the area vector, d the vector between the centroids);
+    /// a face to a cell outside the region gives S·S/|S·d_f| towards the
+    /// face centroid and the value 1 when `fluid_outside`, else nothing
+    /// (zero flux); boundary faces of the mesh carry zero flux.
+    fn build(
+        cells: &[usize],
+        mesh: &Mesh,
+        geo: &Geometry,
+        vol: &[f64],
+        r: f64,
+        fluid_outside: bool,
+    ) -> Self {
+        let n = cells.len();
+        let mut local = vec![usize::MAX; mesh.n_cells + mesh.n_halo];
+        for (i, &c) in cells.iter().enumerate() {
+            local[c] = i;
+        }
+        let r2 = r * r;
+        let mut diag = vol.to_vec();
+        let mut rows: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n];
+        let mut b = vec![0.0; n];
+        let dot = |a: [f64; 3], c: [f64; 3]| a[0] * c[0] + a[1] * c[1] + a[2] * c[2];
+        for f in 0..mesh.n_inner_faces {
+            let o = mesh.owner[f] as usize;
+            let nb = mesh.neighbour[f] as usize;
+            let (io, inb) = (local[o], local[nb]);
+            if io == usize::MAX && inb == usize::MAX {
+                continue;
+            }
+            let s = geo.face_area[f];
+            if io != usize::MAX && inb != usize::MAX {
+                let d = std::array::from_fn(|k| geo.cell_centroid[nb][k] - geo.cell_centroid[o][k]);
+                let sd = dot(s, d);
+                if sd <= 0.0 {
+                    continue;
+                }
+                let a = r2 * dot(s, s) / sd;
+                diag[io] += a;
+                diag[inb] += a;
+                rows[io].push((inb, -a));
+                rows[inb].push((io, -a));
+            } else if fluid_outside {
+                let (i, c) = if io != usize::MAX { (io, o) } else { (inb, nb) };
+                let d = std::array::from_fn(|k| geo.face_centroid[f][k] - geo.cell_centroid[c][k]);
+                let sd = dot(s, d).abs();
+                if sd > 0.0 {
+                    let a = r2 * dot(s, s) / sd;
+                    diag[i] += a;
+                    b[i] += a;
+                }
+            }
+        }
+        Self {
+            diag,
+            rows,
+            vol: vol.to_vec(),
+            b,
+        }
+    }
+
+    /// y = A x.
+    fn mul(&self, x: &[f64]) -> Vec<f64> {
+        (0..x.len())
+            .map(|i| {
+                self.rows[i]
+                    .iter()
+                    .fold(self.diag[i] * x[i], |s, &(j, a)| s + a * x[j])
+            })
+            .collect()
+    }
+
+    /// A⁻¹ rhs by conjugate gradients with the diagonal as preconditioner,
+    /// stopped at 1e-13 of the right-hand side; serial, a fixed order.
+    fn solve(&self, rhs: &[f64]) -> Vec<f64> {
+        let n = rhs.len();
+        let norm = |v: &[f64]| v.iter().map(|a| a * a).sum::<f64>().sqrt();
+        let target = 1e-13 * norm(rhs);
+        let mut x = vec![0.0; n];
+        if target == 0.0 {
+            return x;
+        }
+        let mut r = rhs.to_vec();
+        let mut z: Vec<f64> = r.iter().zip(&self.diag).map(|(a, d)| a / d).collect();
+        let mut p = z.clone();
+        let mut rz: f64 = r.iter().zip(&z).map(|(a, b)| a * b).sum();
+        for _ in 0..(10 * n).max(1000) {
+            let q = self.mul(&p);
+            let pq: f64 = p.iter().zip(&q).map(|(a, b)| a * b).sum();
+            let alpha = rz / pq;
+            for i in 0..n {
+                x[i] += alpha * p[i];
+                r[i] -= alpha * q[i];
+            }
+            if norm(&r) <= target {
+                break;
+            }
+            for i in 0..n {
+                z[i] = r[i] / self.diag[i];
+            }
+            let rz1: f64 = r.iter().zip(&z).map(|(a, b)| a * b).sum();
+            let beta = rz1 / rz;
+            rz = rz1;
+            for i in 0..n {
+                p[i] = z[i] + beta * p[i];
+            }
+        }
+        x
+    }
 }
 
 impl Filter {
     fn identity(n: usize) -> Self {
-        Self {
+        Self::Weights {
             start: (0..=n).collect(),
             index: (0..n).collect(),
             weight: vec![1.0; n],
@@ -254,7 +555,7 @@ impl Filter {
             }
             start.push(index.len());
         }
-        Self {
+        Self::Weights {
             start,
             index,
             weight,
@@ -263,24 +564,44 @@ impl Filter {
 
     /// γ̃ = W γ.
     fn apply(&self, g: &[f64]) -> Vec<f64> {
-        (0..self.start.len() - 1)
-            .map(|c| {
-                (self.start[c]..self.start[c + 1])
-                    .map(|k| self.weight[k] * g[self.index[k]])
-                    .sum()
-            })
-            .collect()
-    }
-
-    /// Wᵀ y (the chain rule of the filter), deterministic order.
-    fn transpose(&self, y: &[f64]) -> Vec<f64> {
-        let mut out = vec![0.0; y.len()];
-        for (c, &yc) in y.iter().enumerate() {
-            for k in self.start[c]..self.start[c + 1] {
-                out[self.index[k]] += self.weight[k] * yc;
+        match self {
+            Self::Weights {
+                start,
+                index,
+                weight,
+            } => (0..start.len() - 1)
+                .map(|c| {
+                    (start[c]..start[c + 1])
+                        .map(|k| weight[k] * g[index[k]])
+                        .sum()
+                })
+                .collect(),
+            Self::Pde(h) => {
+                let rhs: Vec<f64> = (0..g.len()).map(|i| h.vol[i] * g[i] + h.b[i]).collect();
+                h.solve(&rhs)
             }
         }
-        out
+    }
+
+    /// Wᵀ y (the chain rule of the filter), deterministic order. For the
+    /// Helmholtz filter W = A⁻¹ M with A symmetric, so Wᵀ = M A⁻¹.
+    fn transpose(&self, y: &[f64]) -> Vec<f64> {
+        match self {
+            Self::Weights {
+                start,
+                index,
+                weight,
+            } => {
+                let mut out = vec![0.0; y.len()];
+                for (c, &yc) in y.iter().enumerate() {
+                    for k in start[c]..start[c + 1] {
+                        out[index[k]] += weight[k] * yc;
+                    }
+                }
+                out
+            }
+            Self::Pde(h) => h.solve(y).iter().zip(&h.vol).map(|(z, v)| z * v).collect(),
+        }
     }
 }
 
@@ -298,9 +619,11 @@ pub struct DesignRow {
     pub fluid_fraction: f64,
     /// Largest change of γ.
     pub change: f64,
-    /// Grey level 4 γ̃ (1 − γ̃) averaged over the design volume (0: black
+    /// Grey level 4 γ̄ (1 − γ̄) averaged over the design volume (0: black
     /// and white).
     pub grey: f64,
+    /// Continuation stage of the update (1, 2, …; 1 without stages).
+    pub stage: usize,
 }
 
 /// The summary in `result.json`.
@@ -344,6 +667,9 @@ pub struct Search {
     mu_k: f64,
     rho: f64,
     last: usize,
+    /// The continuation stage (0-based) and the updates done in it.
+    stage: usize,
+    in_stage: usize,
     /// Design updates done.
     pub done: usize,
     /// No more updates.
@@ -381,6 +707,16 @@ impl Search {
         let region: f64 = vol.iter().sum();
         let x: Vec<[f64; 3]> = cells.iter().map(|&c| geo.cell_centroid[c]).collect();
         let filter = match sec.filter_radius {
+            Some(r) if r > 0.0 && sec.filter.as_deref() == Some("helmholtz") => {
+                Filter::Pde(Box::new(Helmholtz::build(
+                    &cells,
+                    mesh,
+                    geo,
+                    &vol,
+                    r,
+                    sec.filter_outside.as_deref() == Some("fluid"),
+                )))
+            }
             Some(r) if r > 0.0 => Filter::hat(&x, &vol, r),
             _ => Filter::identity(cells.len()),
         };
@@ -396,6 +732,8 @@ impl Search {
             mu_k: case.mu() / k,
             rho: case.rho(),
             last: 0,
+            stage: 0,
+            in_stage: 0,
             done: 0,
             finished: false,
             converged: false,
@@ -405,17 +743,48 @@ impl Search {
         }))
     }
 
-    /// γ̃ of the design cells.
-    pub fn filtered(&self) -> Vec<f64> {
+    /// q of the current continuation stage.
+    fn q(&self) -> f64 {
+        self.sec.stage_q(self.stage)
+    }
+
+    /// γ̃ = W γ of the design cells (after the filter, before the
+    /// projection).
+    fn smooth(&self) -> Vec<f64> {
         self.filter.apply(&self.gamma)
+    }
+
+    /// The projection of the current stage applied to γ̃ (the identity
+    /// without `projection_beta`).
+    fn project_all(&self, gt: &[f64]) -> Vec<f64> {
+        match self.sec.stage_beta(self.stage) {
+            None => gt.to_vec(),
+            Some(b) => gt.iter().map(|&x| project(b, self.sec.eta(), x)).collect(),
+        }
+    }
+
+    /// dP/dγ̃ of the current stage (1 without a projection).
+    fn project_slope(&self, gt: &[f64]) -> Vec<f64> {
+        match self.sec.stage_beta(self.stage) {
+            None => vec![1.0; gt.len()],
+            Some(b) => gt
+                .iter()
+                .map(|&x| project_prime(b, self.sec.eta(), x))
+                .collect(),
+        }
+    }
+
+    /// The physical density γ̄ = P(W γ) of the design cells.
+    pub fn physical(&self) -> Vec<f64> {
+        self.project_all(&self.smooth())
     }
 
     /// χ per cell in the momentum rows: the bodies plus χ(γ̃) in the
     /// design region (capped at 1).
     pub fn chi(&self) -> Vec<f64> {
         let mut out = self.base.clone();
-        let q = self.sec.q();
-        for (&c, &g) in self.cells.iter().zip(&self.filtered()) {
+        let q = self.q();
+        for (&c, &g) in self.cells.iter().zip(&self.physical()) {
             out[c] = (out[c] + chi(q, g)).min(1.0);
         }
         out
@@ -424,7 +793,7 @@ impl Search {
     /// The solid fraction for the output: the bodies plus 1 − γ̃.
     pub fn solid(&self) -> Vec<f64> {
         let mut out = self.base.clone();
-        for (&c, &g) in self.cells.iter().zip(&self.filtered()) {
+        for (&c, &g) in self.cells.iter().zip(&self.physical()) {
             out[c] = (out[c] + 1.0 - g).min(1.0);
         }
         out
@@ -443,8 +812,8 @@ impl Search {
     /// the force on the design.
     pub fn design_chi(&self, nc: usize) -> Vec<f64> {
         let mut out = vec![0.0; nc];
-        let q = self.sec.q();
-        for (&c, &g) in self.cells.iter().zip(&self.filtered()) {
+        let q = self.q();
+        for (&c, &g) in self.cells.iter().zip(&self.physical()) {
             out[c] = chi(q, g);
         }
         out
@@ -459,16 +828,19 @@ impl Search {
     /// ∂Φ/∂γ of the design variables at the velocity `u` (self-adjoint
     /// form, exact for Stokes flow), through the filter.
     pub fn gradient(&self, u: &foehncraft_fv::disc::Soa3) -> Vec<f64> {
-        let q = self.sec.q();
-        let gt = self.filtered();
+        let q = self.q();
+        let gt = self.smooth();
+        let gp = self.project_all(&gt);
+        let slope = self.project_slope(&gt);
         let dt: Vec<f64> = self
             .cells
             .iter()
-            .zip(&gt)
+            .zip(&gp)
             .zip(&self.vol)
-            .map(|((&c, &g), &v)| {
+            .zip(&slope)
+            .map(|(((&c, &g), &v), &sl)| {
                 let w = u.get(c);
-                self.mu_k * chi_prime(q, g) * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]) * v
+                self.mu_k * chi_prime(q, g) * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]) * v * sl
             })
             .collect();
         self.filter.transpose(&dt)
@@ -476,7 +848,7 @@ impl Search {
 
     /// Fluid volume of the design region over its volume.
     pub fn fluid_fraction(&self) -> f64 {
-        self.filtered()
+        self.physical()
             .iter()
             .zip(&self.vol)
             .map(|(g, v)| g * v)
@@ -485,7 +857,7 @@ impl Search {
     }
 
     fn grey(&self) -> f64 {
-        self.filtered()
+        self.physical()
             .iter()
             .zip(&self.vol)
             .map(|(g, v)| 4.0 * g * (1.0 - g) * v)
@@ -501,8 +873,16 @@ impl Search {
         if self.done == 0 {
             self.first_gradient = df.iter().sum();
         }
-        // ∂V/∂γ through the filter
-        let dv = self.filter.transpose(&self.vol);
+        // ∂V/∂γ through the projection and the filter
+        let slope = self.project_slope(&self.smooth());
+        let dv = self.filter.transpose(
+            &self
+                .vol
+                .iter()
+                .zip(&slope)
+                .map(|(v, sl)| v * sl)
+                .collect::<Vec<_>>(),
+        );
         let m = self.sec.move_limit();
         let target = self.sec.fluid_fraction * self.region;
         let step = |lambda: f64| -> Vec<f64> {
@@ -518,8 +898,7 @@ impl Search {
                 .collect()
         };
         let volume = |g: &[f64]| -> f64 {
-            self.filter
-                .apply(g)
+            self.project_all(&self.filter.apply(g))
                 .iter()
                 .zip(&self.vol)
                 .map(|(a, v)| a * v)
@@ -550,17 +929,29 @@ impl Search {
             .map(|(a, b)| (a - b).abs())
             .fold(0.0f64, f64::max);
         self.gamma = new;
+        let (fluid_fraction, grey, stage) = (self.fluid_fraction(), self.grey(), self.stage + 1);
         self.done += 1;
+        self.in_stage += 1;
         self.last = it;
-        self.converged = change < self.sec.change();
-        self.finished = self.converged || self.done >= self.sec.designs();
+        let settled = change < self.sec.change();
+        let stage_done = settled || self.in_stage >= self.sec.stage_designs(self.stage);
+        let last_stage = self.stage + 1 >= self.sec.n_stages();
+        let mut advanced = None;
+        if stage_done && !last_stage && self.done < self.sec.designs() {
+            self.stage += 1;
+            self.in_stage = 0;
+            advanced = Some(self.stage + 1);
+        }
+        self.converged = settled && last_stage;
+        self.finished = (stage_done && last_stage) || self.done >= self.sec.designs();
         let row = DesignRow {
             design: self.done,
             iteration: it,
             objective: phi,
-            fluid_fraction: self.fluid_fraction(),
+            fluid_fraction,
             change,
-            grey: self.grey(),
+            grey,
+            stage,
         };
         let line = format!(
             "topology design {}: Φ = {:.6e} W, fluid {:.4}, change {:.3e}, grey {:.3}{}",
@@ -569,14 +960,16 @@ impl Search {
             row.fluid_fraction,
             row.change,
             row.grey,
-            if self.finished {
+            if let Some(k) = advanced {
+                format!(" (stage {k} of {} next)", self.sec.n_stages())
+            } else if self.finished {
                 if self.converged {
-                    " (converged; the flow now converges on this design)"
+                    " (converged; the flow now converges on this design)".to_string()
                 } else {
-                    " (the most design updates; the flow now converges on this design)"
+                    " (the most design updates; the flow now converges on this design)".to_string()
                 }
             } else {
-                ""
+                String::new()
             }
         );
         self.history.push(row);
@@ -587,14 +980,14 @@ impl Search {
     pub fn csv(&self) -> String {
         let mut s = String::from(
             "# topology search (L13 stage 1, D226): one row per design update\n\
-             # units: design -, iteration -, objective W, fluid_fraction -, change -, grey -\n\
-             design,iteration,objective,fluid_fraction,change,grey\n",
+             # units: design -, iteration -, objective W, fluid_fraction -, change -, grey -, stage -\n\
+             design,iteration,objective,fluid_fraction,change,grey,stage\n",
         );
         for r in &self.history {
             let _ = writeln!(
                 s,
-                "{},{},{:e},{:e},{:e},{:e}",
-                r.design, r.iteration, r.objective, r.fluid_fraction, r.change, r.grey
+                "{},{},{:e},{:e},{:e},{:e},{}",
+                r.design, r.iteration, r.objective, r.fluid_fraction, r.change, r.grey, r.stage
             );
         }
         s
@@ -652,5 +1045,103 @@ mod tests {
         let l: f64 = f.apply(&a).iter().zip(&b).map(|(p, q)| p * q).sum();
         let r: f64 = a.iter().zip(&f.transpose(&b)).map(|(p, q)| p * q).sum();
         assert!((l - r).abs() < 1e-12 * l.abs());
+    }
+
+    /// A 2D box mesh of n × n cells (one layer thick) and its geometry.
+    fn box_mesh(n: usize) -> (Mesh, Geometry) {
+        use foehncraft_mesh::generate::{BoxSpec, Kind};
+        let mut spec = BoxSpec::new(Kind::Hex, 2, [n, n, 1]);
+        spec.upper = [1.0, 1.0, 0.1];
+        let mesh = spec.generate().unwrap();
+        let geo = Geometry::compute(&mesh);
+        (mesh, geo)
+    }
+
+    fn helmholtz(mesh: &Mesh, geo: &Geometry, cells: &[usize], r: f64, fluid: bool) -> Filter {
+        let vol: Vec<f64> = cells.iter().map(|&c| geo.cell_volume[c]).collect();
+        Filter::Pde(Box::new(Helmholtz::build(cells, mesh, geo, &vol, r, fluid)))
+    }
+
+    #[test]
+    fn helmholtz_filter_keeps_constants_conserves_volume_and_its_transpose_is_exact() {
+        let (mesh, geo) = box_mesh(12);
+        let cells: Vec<usize> = (0..mesh.n_cells).collect();
+        let f = helmholtz(&mesh, &geo, &cells, 0.1, false);
+        let n = cells.len();
+        let one = f.apply(&vec![0.7; n]);
+        assert!(one.iter().all(|a| (a - 0.7).abs() < 1e-10), "constant");
+        let a: Vec<f64> = (0..n).map(|i| ((i * 7) % 11) as f64).collect();
+        let b: Vec<f64> = (0..n).map(|i| ((i * 5) % 13) as f64).collect();
+        let wa = f.apply(&a);
+        // zero flux: the volume integral is kept
+        let vol: Vec<f64> = cells.iter().map(|&c| geo.cell_volume[c]).collect();
+        let (v0, v1): (f64, f64) = (
+            a.iter().zip(&vol).map(|(x, v)| x * v).sum(),
+            wa.iter().zip(&vol).map(|(x, v)| x * v).sum(),
+        );
+        assert!((v0 - v1).abs() < 1e-10 * v0.abs(), "{v0} {v1}");
+        // ⟨W a, b⟩ = ⟨a, Wᵀ b⟩
+        let l: f64 = wa.iter().zip(&b).map(|(p, q)| p * q).sum();
+        let r: f64 = a.iter().zip(&f.transpose(&b)).map(|(p, q)| p * q).sum();
+        assert!((l - r).abs() < 1e-9 * l.abs(), "{l} {r}");
+    }
+
+    #[test]
+    fn helmholtz_filter_spreads_a_spike_and_holds_the_fluid_edge() {
+        let (mesh, geo) = box_mesh(20);
+        let cells: Vec<usize> = (0..mesh.n_cells).collect();
+        let n = cells.len();
+        let h = 0.05;
+        let mut spike = vec![0.0; n];
+        let mid = (0..n)
+            .min_by(|&i, &j| {
+                let d = |k: usize| {
+                    (geo.cell_centroid[k][0] - 0.5).powi(2)
+                        + (geo.cell_centroid[k][1] - 0.5).powi(2)
+                };
+                d(i).total_cmp(&d(j))
+            })
+            .unwrap();
+        spike[mid] = 1.0;
+        let w = helmholtz(&mesh, &geo, &cells, 2.0 * h, false).apply(&spike);
+        assert!(w[mid] < 0.5 && w[mid] > 0.0, "{}", w[mid]);
+        let wide = w.iter().filter(|&&a| a > 1e-3).count();
+        assert!(
+            wide > 9,
+            "the spike must reach beyond its neighbours: {wide}"
+        );
+        assert!(w.iter().all(|&a| a >= -1e-12), "positive filter");
+        // a design box in the middle, fluid held outside: the constant 1
+        // stays 1 and solid is not glued to the edge
+        let inner: Vec<usize> = (0..n)
+            .filter(|&k| {
+                let x = geo.cell_centroid[k];
+                x[0] > 0.3 && x[0] < 0.7 && x[1] > 0.3 && x[1] < 0.7
+            })
+            .collect();
+        let f = helmholtz(&mesh, &geo, &inner, 2.0 * h, true);
+        let one = f.apply(&vec![1.0; inner.len()]);
+        assert!(one.iter().all(|a| (a - 1.0).abs() < 1e-10));
+        let zero = f.apply(&vec![0.0; inner.len()]);
+        let edge = zero.iter().cloned().fold(0.0f64, f64::max);
+        assert!(edge > 0.05, "fluid reaches into the region: {edge}");
+        assert!(zero.iter().all(|&a| (0.0..1.0).contains(&a)));
+    }
+
+    #[test]
+    fn projection_and_its_derivative() {
+        for (beta, eta) in [(1.0, 0.5), (8.0, 0.5), (4.0, 0.3)] {
+            assert!(project(beta, eta, 0.0).abs() < 1e-14);
+            assert!((project(beta, eta, 1.0) - 1.0).abs() < 1e-14);
+            for x in [0.05, 0.3, 0.5, 0.8] {
+                let h = 1e-6;
+                let fd = (project(beta, eta, x + h) - project(beta, eta, x - h)) / (2.0 * h);
+                assert!((fd - project_prime(beta, eta, x)).abs() < 1e-6 * fd.abs().max(1e-3));
+            }
+        }
+        assert!((project(8.0, 0.5, 0.5) - 0.5).abs() < 1e-14);
+        // steeper: closer to a step
+        assert!(project(40.0, 0.5, 0.6) > project(4.0, 0.5, 0.6));
+        assert!(project(40.0, 0.5, 0.4) < project(4.0, 0.5, 0.4));
     }
 }

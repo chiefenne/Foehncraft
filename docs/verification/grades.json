@@ -2110,7 +2110,10 @@
     "the gradient is exact for Stokes flow only; with convection it is the self-adjoint approximation (0.5 % at Re 20), exact gradients need the adjoint solver L17",
     "objective is the dissipated power only, the design region a box, one rank, steady and laminar",
     "the dual numbers of D59 are not used for the total derivative (no tangent or adjoint solve yet); the check is against central differences",
-    "marching tetrahedra rounds sharp edges and leaves slivers (smallest angles below 1°); dual contouring is more accurate on the benchmark but not guaranteed manifold, subgrid marching tetrahedra needs an exact field along each edge (tools/bench/isosurface.py)"
+    "marching tetrahedra rounds sharp edges and leaves slivers (smallest angles below 1°); dual contouring is more accurate on the benchmark but not guaranteed manifold, subgrid marching tetrahedra needs an exact field along each edge (tools/bench/isosurface.py)",
+    "the Helmholtz filter is solved by conjugate gradients on the host, serial; the scalar AMG path and several ranks of D384 are not wired; the faces between two design cells use the over-relaxed conductance without a non-orthogonal correction",
+    "the filter benchmark of the plan (hat against Helmholtz against fairing and heat-kernel smoothing, with volume change, Hausdorff distance and feature size) is not run yet; the gallery compares the plain field with the three-field scheme on the bend only",
+    "the continuation is a fixed table; there is no automatic choice of β and q, and the interpolation keeps the Borrvall-Petersson form (RAMP is for the energy equation, stage T2)"
    ],
    "range": {}
   },

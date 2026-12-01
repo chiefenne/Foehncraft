@@ -6,6 +6,7 @@ Part of the [Recipes](../recipes.md): put bodies into the flow without meshing t
 |---|---|
 | 270 | [Put a body in the flow without meshing it](#penalised-body) |
 | 291 | [Search the shape of a duct with a density field](#topology-search) |
+| t1a | [Make a topology search mesh-independent with a filter and projection](#topology-filters-recipe) |
 | 313 | [Cut a body out of a mesh](#cut-body) |
 | 310 | [Check an STL surface before it becomes a body](#surface-check) |
 | 315 | [Cut a mesh exactly by an STL surface](#cut-moments) |
@@ -383,3 +384,34 @@ The hexahedra of the mesh near the surfaces are halved before the cut, 2:1 balan
 **Choose the widths.** Make the finest band wide enough for the flow features at the body: the lift of the Schäfer–Turek cylinder ([gallery 361](../gallery/immersed.md#refine)) is 5 % below the reference range with the finest band 0.02 m (0.2 D) wide and inside it at 0.08 m (0.8 D); drag and pressure difference were within 0.2 % of their ranges already at 0.02 m. Use `distance` for a convergence study (`[verification] levels`): the refined region is then the same in metres on every level, while `layers` narrows it with the cells.
 
 **Limits.** Only hexahedra are refined; tetrahedra, prisms and polyhedra are kept whole. The refinement follows the distance to the bodies only, not the solution, and never coarsens. A mesh with periodic pairs is refined before the pairing. One rank only.
+
+---
+
+<a id="topology-filters-recipe"></a>
+## t1a. Make a topology search mesh-independent with a filter and projection
+
+**Add three keys** to `[immersed.topology]` and a table of stages:
+
+```toml
+[immersed.topology]
+filter = "helmholtz"         # "hat" (default): weights; "helmholtz": PDE filter, no neighbour search
+filter_radius = 0.03         # m: r of -r² ∇²γ̃ + γ̃ = γ (a hat filter of radius 2√3 r)
+# filter_outside = "free"    # "fluid": value 1 on faces to cells outside the design region
+projection_beta = 1.0        # sharpness β of the smoothed Heaviside; 1 is nearly linear
+# projection_threshold = 0.5 # η
+
+[[immersed.topology.stage]]  # continuation: one table per stage
+beta = 1.0
+interpolation = 1.0          # q of the interpolation in this stage
+designs = 30                 # most updates of the stage (default 30)
+[[immersed.topology.stage]]
+beta = 8.0
+interpolation = 0.1
+designs = 60
+```
+
+**Why.** The filter keeps every feature at least about r wide, so the design does not change with the mesh. The projection makes the density nearly 0 or 1; raising β in stages, with q falling, starts the search convex and ends it sharp. A stage ends when the design settles or its update cap is reached; the last stage ends the search. `topology.csv` has a last column `stage`.
+
+**Fixed solids.** `[[immersed.body]]` stays solid beside the design, so an obstacle forces the flow around it (`immersed_topology_bend_obstacle.toml`).
+
+**Limits.** The Helmholtz filter is a serial host CG (one rank); the stage table is fixed, not adaptive. Stokes flow only has the exact gradient. IMM101 reports a bad key.
