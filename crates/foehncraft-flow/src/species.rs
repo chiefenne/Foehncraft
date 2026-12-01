@@ -727,6 +727,9 @@ pub struct Link {
     owner: Vec<u32>,
     neighbour: Vec<u32>,
     weight: Vec<f64>,
+    /// |S|²/(d·S) per face: ρD_i times it times the difference of Y_i is
+    /// the orthogonal diffusive flux of a species (and of its enthalpy).
+    pub dgeo: Vec<f64>,
     /// Y per species (closure last) per cell (own and halo cells).
     pub y_cell: Vec<Vec<f64>>,
     /// Y per species per boundary face.
@@ -762,6 +765,7 @@ impl Link {
             owner: disc.owner.clone(),
             neighbour: disc.neighbour[..ni].to_vec(),
             weight: disc.weight.clone(),
+            dgeo: disc.dgeo.clone(),
             y_cell: Vec::new(),
             y_bface: Vec::new(),
             cell: Vec::new(),

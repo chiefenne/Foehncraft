@@ -171,8 +171,10 @@ order (D31). `[balance]` sets the cadence and the tolerances:
 then `mass_outflow,mass_relative,kinetic_energy,storage,boundary_power,
 body_force_power,viscous_dissipation,numerical_dissipation,numerical_relative,
 pressure_dissipation,scheme_dissipation`; with the energy equation then
-`E_in,E_out,E_source,E_work,dE_dt,first_law_balance,first_law_relative`
-(the first-law summary of the domain, W; empty on the intermediate rows of
+`E_in,E_out,E_source,E_work,dE_dt,first_law_balance,first_law_relative,
+E_source_reaction,E_source_radiation` (the first-law summary of the domain,
+W, the last two the parts of `E_source` from the heat release of reactions
+and from thermal radiation in the volume; empty on the intermediate rows of
 a steady run).
 `result.json` carries per solve `balance`: `last` (the final state or the
 last step, with the terms per boundary), `run` (transient), `steps`,
@@ -194,11 +196,16 @@ With the energy equation `balance` also carries `first_law` (of `last`, W)
 and, in a transient run, `first_law_run` (J): per entry `region` (`domain`
 first, then the regions of a conjugate case), `energy` (`total` for the
 domain: thermal plus kinetic; `thermal` for a region), `unit`, `e_in`,
-`e_out` (both ≥ 0), `e_source`, `e_work`, `storage`, `balance` (E_in −
-E_out + E_source + E_work − dE/dt), `relative`, `numerical_dissipation`
-(of the kinetic energy, part of the domain's balance) and `rows` (`group`
-= `in`/`out`/`source`/`work`/`storage`/`internal`, `name`, `boundary`,
-`value`): every row is a term of a ledger account. The run sums the heat
+`e_out` (both ≥ 0), `e_source`, `e_reaction` and `e_radiation` (the parts
+of `e_source` from the heat release of reactions and from thermal
+radiation in the volume, zero without them), `e_work`, `storage`,
+`balance` (E_in − E_out + E_source + E_work − dE/dt), `relative`,
+`numerical_dissipation` (of the kinetic energy, part of the domain's
+balance) and `rows` (`group` = `in`/`out`/`source`/`work`/`storage`/
+`internal`, `name`, `boundary`, `value`): every row is a term of a ledger
+account. In a reacting flow the heat release of the reactions is the
+source row `reaction heat release`, apart from `heat sources` (q''' of the
+case, Φ, dp₀/dt). The run sums the heat
 balances of the `[output] history_every` steps. Both are additive.
 
 ## Divergence report (D63)

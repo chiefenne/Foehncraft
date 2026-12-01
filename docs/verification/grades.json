@@ -1949,7 +1949,7 @@
     "no OH images: the 4-step mechanism has no OH and the jet flame has not run with GRI-Mech 3.0",
     "the jet inlet is uniform (49.6 m/s), not the fully developed pipe profile of the experiment; no radiation",
     "no partially stirred reactor, local EDC constants (Parente et al. 2016) or flamelet tables",
-    "the energy balance books the convected enthalpy with the fluid's c_p: 17 to 19 % imbalance shown in the jet flames although the temperature equation uses the mixture",
+    "the energy equation of a mixture keeps the temperature form with sprays and phase change (their species mass sources carry an enthalpy booked in T form); a steady run starts the h_s correction at a fixed iteration (mixture_enthalpy_start, 500), not by a measure of the species balance (387e)",
     "transient EDC and EDM ran only as a 30-step check on a coarser mesh (bounded, no case of their own in CI); not on ranks; GPU path with per-cell intervals checked through the CPU data-path test only"
    ],
    "range": {}

@@ -110,7 +110,7 @@ def profiles(out, run, edm=None):
     ax.set_xlabel("x/D on the axis")
     ax.set_ylabel("temperature (K)", color="tab:red")
     ax.set_xlim(0.0, 69.0)
-    ax.set_ylim(250.0, 2400.0)
+    ax.set_ylim(250.0, 2600.0)
     ax.grid(alpha=0.3)
     ax2 = ax.twinx()
     for k, c in [("Y_CH4", "tab:green"), ("Y_O2", "tab:blue"), ("Y_CO", "tab:orange"),
@@ -134,7 +134,7 @@ def profiles(out, run, edm=None):
     bx.set_xlabel("r/D")
     bx.set_ylabel("temperature (K)")
     bx.set_xlim(0.0, 5.0)
-    bx.set_ylim(250.0, 2400.0)
+    bx.set_ylim(250.0, 2600.0)
     bx.grid(alpha=0.3)
     bx.legend(fontsize=8, ncol=2 if edm else 1)
     bx.set_title("Radial temperature", fontsize=11)

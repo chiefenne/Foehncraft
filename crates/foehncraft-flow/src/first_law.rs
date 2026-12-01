@@ -10,8 +10,9 @@
 //!   region, per boundary and term: conduction, the enthalpy and the kinetic
 //!   energy the flow carries, thermal radiation; for a region also the heat
 //!   through its interfaces.
-//! * **E_source**: volume terms: heat sources (q''' with the heat release of
-//!   reactions and, with `viscous_heating`, Φ), thermal radiation absorbed
+//! * **E_source**: volume terms: heat sources (q''' of the case and, with
+//!   `viscous_heating`, Φ), the heat release of the reactions of a reacting
+//!   flow (its own row, `reaction heat release`), thermal radiation absorbed
 //!   less emitted, latent heat, the heat a spray or a water circuit
 //!   exchanges, and the viscous dissipation that leaves the kinetic energy
 //!   (with `viscous_heating` it returns as heat inside `heat sources`;
@@ -82,6 +83,13 @@ pub struct FirstLaw {
     pub e_out: f64,
     /// The volume sources (signed).
     pub e_source: f64,
+    /// Of `e_source`, the heat release of the reactions of a reacting
+    /// flow (zero without reactions).
+    pub e_reaction: f64,
+    /// Of `e_source`, thermal radiation absorbed less emitted in the
+    /// volume (zero without radiation; what radiation takes out through a
+    /// boundary is in `e_out`).
+    pub e_radiation: f64,
     /// The work on the fluid (signed).
     pub e_work: f64,
     /// The change of the content, dE/dt (or ΔE over a run).
@@ -150,6 +158,15 @@ impl FirstLaw {
         self.e_in = total(sum(Group::In));
         self.e_out = total(sum(Group::Out));
         self.e_source = total(sum(Group::Source));
+        let named = |n: &str| {
+            self.rows
+                .iter()
+                .filter(|r| r.group == Group::Source && r.name == n)
+                .map(|r| r.value)
+                .collect::<Vec<_>>()
+        };
+        self.e_reaction = total(named(names::REACTION_HEAT));
+        self.e_radiation = total(named(names::RADIATION));
         self.e_work = total(sum(Group::Work));
         self.storage = total(sum(Group::Storage));
         self.balance = self.e_in - self.e_out + self.e_source + self.e_work - self.storage;
@@ -319,9 +336,11 @@ pub fn of(b: &Balance, unit: &str, viscous_heating: bool, regions: &[String]) ->
 
 /// The extra columns of `balance.csv` (units, header).
 pub const CSV_UNITS: &str = "E_in E_out E_source E_work dE_dt first_law_balance W, \
-                             first_law_relative - (the first-law summary of the domain)";
+                             first_law_relative -, E_source_reaction E_source_radiation W \
+                             (of E_source) (the first-law summary of the domain)";
 /// The header of the extra columns.
-pub const CSV_HEAD: &str = "E_in,E_out,E_source,E_work,dE_dt,first_law_balance,first_law_relative";
+pub const CSV_HEAD: &str = "E_in,E_out,E_source,E_work,dE_dt,first_law_balance,first_law_relative,\
+                            E_source_reaction,E_source_radiation";
 
 /// The extra columns of a row of `balance.csv`, with a leading comma;
 /// empty fields where the row has no thermal account (the intermediate rows
@@ -329,10 +348,18 @@ pub const CSV_HEAD: &str = "E_in,E_out,E_source,E_work,dE_dt,first_law_balance,f
 pub fn csv_fields(f: Option<&FirstLaw>) -> String {
     match f {
         Some(f) => format!(
-            ",{:e},{:e},{:e},{:e},{:e},{:e},{:e}",
-            f.e_in, f.e_out, f.e_source, f.e_work, f.storage, f.balance, f.relative
+            ",{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e}",
+            f.e_in,
+            f.e_out,
+            f.e_source,
+            f.e_work,
+            f.storage,
+            f.balance,
+            f.relative,
+            f.e_reaction,
+            f.e_radiation
         ),
-        None => ",,,,,,".into(),
+        None => ",,,,,,,,,".into(),
     }
 }
 
@@ -546,6 +573,53 @@ mod tests {
         );
         let fr = frame("Energy balance", &f, true);
         assert!(!fr.is_empty());
+    }
+
+    #[test]
+    fn reaction_heat_and_radiation_are_rows_of_their_own() {
+        let mut e = crate::scalar::EnergyBalance {
+            source: 30.0,
+            reaction: Some(25.0),
+            radiation: Some(-4.0),
+            ..Default::default()
+        };
+        e.storage = Some(0.0);
+        let th = crate::balance::thermal_account(&e, &[]);
+        let b = Balance {
+            accounts: vec![th],
+            ..Default::default()
+        };
+        let f = domain(&b, "W", false);
+        let row = |n: &str| f.rows.iter().find(|r| r.name == n).unwrap().value;
+        // the heat sources without the reactions, the reactions on their own
+        assert_eq!(row(names::HEAT_SOURCES), 5.0);
+        assert_eq!(row(names::REACTION_HEAT), 25.0);
+        assert_eq!(f.e_reaction, 25.0);
+        assert_eq!(f.e_radiation, -4.0);
+        assert_eq!(f.e_source, 26.0);
+        assert!(
+            csv_fields(Some(&f)).ends_with(",2.5e1,-4e0"),
+            "{}",
+            csv_fields(Some(&f))
+        );
+        assert_eq!(
+            CSV_HEAD.split(',').count() + 1,
+            csv_fields(Some(&f)).split(',').count()
+        );
+        assert_eq!(
+            csv_fields(None).split(',').count(),
+            csv_fields(Some(&f)).split(',').count()
+        );
+        // without reactions: no row, and the sources stay as they are
+        e.reaction = None;
+        let th = crate::balance::thermal_account(&e, &[]);
+        assert!(!th.terms.iter().any(|t| t.name == names::REACTION_HEAT));
+        let src = th
+            .terms
+            .iter()
+            .find(|t| t.name == names::HEAT_SOURCES)
+            .unwrap();
+        assert_eq!(src.value, 30.0);
     }
 
     #[test]
