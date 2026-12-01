@@ -38,7 +38,7 @@ FLOW = {
         "pipe_gmsh_raw", "channel_heated", "channel_sst", "channel_keps", "channel_zeta_f",
         "channel_zeta_f0", "cavity_re1000_coupled", "channel_heated_keps", "channel_heated_pr0025",
         "channel_eb", "channel_rotating_sst", "square_duct_qcr", "pipe_turbulent_sst",
-        "tjunction_mixing", "diffuser_sst", "diffuser_channel_profile",
+        "tjunction_mixing", "diffuser_sst", "diffuser_sst_corrected", "diffuser_channel_profile",
         "ubend_sst", "ubend_channel_profile",
         # moved from linux-3 to balance the sets (2026-11-26)
         "porous_storage_charge", "spray_evaporation", "porous_honeycomb_channel",
@@ -64,7 +64,7 @@ FLOW = {
         "species_binary_diffusion", "species_coaxial_jet", "flame_methane_air_jl4",
         "jet_flame_edm_wd2",
         "taylor_green_error", "adjoint_residual_cavity", "cylinder_potential", "cavity_re100_budget", "taylor_green_bdf2",
-        "taylor_green_cn", "poiseuille_mixed", "cavity_re100_transient", "taylor_green_space",
+        "taylor_green_cn", "poiseuille_mixed", "cavity_re100_transient", "session_cavity_teacher", "taylor_green_space",
         "cavity_re100_poly3d", "cavity_re100_tet3d", "pipe_wedge", "poiseuille_expression",
         "taylor_green_expression", "channel_ramp", "scalar_front_bdf2", "scalar_oblique_step_mlp",
         "poiseuille_periodic", "pipe_heated_periodic",

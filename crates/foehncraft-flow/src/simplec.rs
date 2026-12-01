@@ -1967,6 +1967,17 @@ impl Flow {
         Ok(())
     }
 
+    /// The device and the turbulence model, borrowed together (the
+    /// correction fields of D104 upload into the model's buffers).
+    pub fn device_and_turbulence(
+        &mut self,
+    ) -> (
+        &mut dyn crate::device::FlowDevice,
+        Option<&mut crate::turbulence::Turbulence>,
+    ) {
+        (self.dev.as_mut(), self.turbulence.as_mut())
+    }
+
     /// Sets the Brinkman sink s_P (kg/s) per local cell of immersed bodies
     /// (L13 stage 1, D226; [`crate::immersed`]).
     pub fn set_immersed(&mut self, sink: &[f64]) -> Result<()> {
@@ -2099,6 +2110,19 @@ impl Flow {
             self.dev.fill(cv.beta, 0.0)?;
             self.conv = Some(Convective { hold: true, ..cv });
         }
+        self.update_boundaries()?;
+        self.gradients()?;
+        let a = self.flux_args(None, self.w.zero_face, None);
+        self.dev.mass_flux(&a, self.f.mass_flux)
+    }
+
+    /// The face fluxes of the interpolated cell velocity as it is now (no
+    /// pressure terms), with the boundary values and gradients brought up
+    /// to date: what [`initialise`](Self::initialise) does after it has set
+    /// the fields. For a velocity set from outside the solver (the stepping
+    /// API, D105), so that the next iteration starts from fluxes of that
+    /// velocity and not from those of the field it replaced.
+    pub fn fluxes_from_velocity(&mut self) -> Result<()> {
         self.update_boundaries()?;
         self.gradients()?;
         let a = self.flux_args(None, self.w.zero_face, None);

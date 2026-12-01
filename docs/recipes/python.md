@@ -5,6 +5,7 @@ Part of the [Recipes](../recipes.md): the `foehncraft` Python package (D61): cas
 | # | Recipe |
 |---|---|
 | 33 | [Build, run and study cases from Python](#python-api) |
+| 388a | [Drive the solver step by step from Python (stepping API)](#stepping-api) |
 
 ---
 
@@ -89,3 +90,76 @@ rows = Study(case, grid({"fluid.viscosity": [0.05, 0.1, 0.2]}), "output/visc_stu
 `examples/python/poiseuille_inflow.py`,
 `examples/studies/couette_viscosity_study.py` (gallery 24). Tests:
 `python -m pytest python/tests`, lint `ruff check python`.
+
+<a id="stepping-api"></a>
+## 388a. Drive the solver step by step from Python (stepping API)
+
+A `Session` builds the solver of a case once and keeps it in memory
+(D105). It needs the native module (`pip install ./python`).
+
+```python
+import foehncraft as fc
+
+with fc.Session("examples/cases/flow/session_cavity_teacher.toml") as s:
+    s.fields                        # velocity_x … pressure, k/omega, scalars, x, y, z, volume
+    rows = s.advance(100)           # 100 outer iterations (time steps if transient)
+    u = s.get("velocity_x")         # NumPy array, one value per cell
+    s.snapshot("base")              # the whole state in memory
+    s.set(velocity_x=0.9 * u)       # set fields from arrays
+    s.advance(20, dt=None)          # dt: a time step of its own (transient)
+    s.restore("base")               # back; advancing again gives the same bits
+```
+
+The same functions are the tools `session.open`, `advance`, `get`,
+`set`, `snapshot`, `restore`, `info`, `close` and `list` (an MCP host or
+`fc.call` reaches them). A script of calls runs in one process from the
+command line, so the session lives through it:
+
+```
+target/release/foehn run --script examples/cases/tools/session_cavity_stepping.jsonl
+```
+
+What a session does not hold yet ends in SES001 with the reason (sweeps,
+ranks, solid regions, sprays, chemistry, radiation, two-phase models,
+moving meshes, schedules, analytic solutions, restart files, adaptive Δt);
+those cases run with `flow.run`. A session belongs to the thread that
+opened it (SES002 elsewhere). Example: `examples/python/session_solver_as_teacher.py`
+([gallery 388a](../gallery/python.md#solver-as-teacher)).
+
+<a id="dataset-export"></a>
+## 388c. Export runs and studies as a learning dataset
+
+```python
+import foehncraft as fc
+
+# one run: its output directory or its fields file
+fc.dataset.export_run("output/cavity", "cavity.h5", fidelity=0)
+
+# a whole study (its study.csv): one sample per finished run, the manifest
+# dataset.json and the table dataset.parquet in <root>/dataset
+manifest = fc.dataset.export_study(
+    "output/visc_study",
+    fidelity="mesh.generate.refine",     # the column with the mesh level, or a function of the row
+    derived=["turbulence-features"],     # optional: post.derive first (needs restart.h5)
+)
+
+s = fc.dataset.read("output/visc_study/dataset/v0000.h5")   # needs h5py
+s["cells"]["x"], s["fields"]["velocity"], s["graph"]["owner"], s["graph"]["neighbour"]
+```
+
+The runs need `output.vtkhdf = true` (the fields file). The same export is
+the tool `post.dataset` (`source`, `file`, `fields`, `fidelity`), so an MCP
+host or a call script can write samples too:
+
+```
+echo '{"source": "output/cavity/fields.vtkhdf", "fidelity": 0}' | target/release/foehn call post.dataset --input -
+```
+
+Layout of a sample: `/cells` (`x`, `y`, `z`, `volume`), `/fields/<name>`
+(vectors (cells, 3)), `/graph` (`owner`, `neighbour` from 0, `face_area`
+(faces, 3) out of the owner, `face_centre`, `distance`), `/boundary`
+(`owner`, `patch` into the attribute `patches`, `face_area`,
+`face_centre`), attributes `format`, `format_version`, `cells`,
+`interior_faces`, `boundary_faces`, `fields`, `source`, `fidelity`,
+`provenance` (JSON). Example: `examples/python/dataset_cavity_study.py`
+([gallery 388c](../gallery/python.md#dataset-export)).

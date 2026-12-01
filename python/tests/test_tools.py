@@ -76,11 +76,23 @@ def test_every_tool_through_call(tmp_path):
         "flow.run": {"case": case, "out": out},
         "result.read": {"dir": out},
         "result.page": {"dir": out, "series": "residuals", "limit": 5},
+        # the stepping API (D105): `session` is filled in after the open
+        "session.open": {"case": CASES / "session_cavity_teacher.toml"},
+        "session.info": {"session": None},
+        "session.advance": {"session": None, "n": 3},
+        "session.get": {"session": None, "fields": ["pressure"]},
+        "session.set": {"session": None, "fields": {}},
+        "session.snapshot": {"session": None, "name": "a"},
+        "session.restore": {"session": None, "name": "a"},
+        "session.close": {"session": None},
+        "session.list": {},
         # live control (L19): no run listens in a finished run's folder
         "run.status": {"dir": out},
         "run.stop": {"dir": out},
         "run.set": {"dir": out, "set": {"time.time_step": 0.01}},
         "post.derive": {"case": case, "out": out, "fields": ["vorticity"]},
+        # the training-data export (D106) of the derived file just written
+        "post.dataset": {"source": out / "derived.vtkhdf", "file": tmp_path / "sample.h5"},
         "post.datums": {"case": spray, "out": spray_out, "datums": ["x06", "outlet"]},
         "post.droplets": {"case": spray, "file": parcels, "datum": "nozzle_box"},
         "post.penetration": {"case": spray, "file": parcels},
@@ -144,7 +156,12 @@ def test_every_tool_through_call(tmp_path):
         # the limitations of the output in the envelope (D199)
         assert r["limitations"] == (r["result"] or {}).get("limitations", []), tool
         results[tool] = r["result"]
+        if tool == "session.open":
+            for v in inputs.values():
+                if "session" in v:
+                    v["session"] = r["result"]["session"]
     assert results["expression.eval"]["values"] == [2.5]
+    assert len(results["session.advance"]["rows"]) == 3
     assert "viscosity = 0.02" in results["case.resolve"]["toml"]
     assert results["case.check"]["ok"]
     assert results["flow.run"]["format"] == "foehncraft.result"

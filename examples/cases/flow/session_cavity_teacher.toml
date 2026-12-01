@@ -1,0 +1,46 @@
+# Lid-driven cavity at Re = 100 on 48 x 48 hexahedra, for the stepping API
+# (D105): the solver held in memory and driven from Python or an agent.
+#
+#   python examples/python/session_solver_as_teacher.py
+#
+# The same cavity as cavity_re100.toml on a coarser mesh. The case runs
+# with `foehn flow` too (it converges in about 600 outer iterations); the
+# example opens it as a `foehncraft.Session` instead: advance n iterations,
+# read the fields as arrays, set them from a "surrogate" state, keep
+# snapshots in memory and go back to them, with no files written.
+
+case_format = "0.6"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 1.0, 0.02]
+cells = [48, 48, 1]
+
+[fluid]
+density = 1.0
+viscosity = 0.01
+
+[boundary.ymax]
+type = "wall"
+velocity = [1.0, 0.0, 0.0]     # the lid
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-7
+max_iterations = 2000
+
+[solver.momentum]
+relaxation = 0.9
+
+[output]
+wall_csv = false

@@ -744,6 +744,50 @@ gaps = [
 ]
 
 [[feature]]
+id = "turbulence.correction-fields"
+area = "Turbulence models"
+title = "Model-correction fields: β on the production of k and added sources per equation"
+switch = "[corrections] production, k, omega, epsilon, momentum, file; session fields beta, source_*"
+decisions = ["D104"]
+infrastructure = true
+contracts = ["bitwise", "diagnostics"]
+evidence = [
+  { kind = "consistency", case = "diffuser_sst_corrected", what = "the asymmetric diffuser with β < 1 in the diffuser: less turbulent viscosity in the separated shear layer and a longer separation than plain SST", doc = "docs/gallery/turbulence.md#correction-fields" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/corrections.rs::unit_beta_changes_no_bit", what = "β = 1 gives the bits of the model without corrections (SST cavity)" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/corrections.rs::an_expression_and_the_same_array_give_the_same_bits", what = "β and a k source given as expressions and the same values set as arrays through a session give the same bits" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/corrections.rs::a_momentum_correction_is_a_body_force", what = "a momentum correction gives the bits of the same field as a body force" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/corrections.rs::no_production_lowers_k", what = "β = 0 removes the production: k falls below 90 % of the plain model" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/corrections.rs::corrections_are_checked", what = "COR001 for corrections on a laminar case, β < 0 and an ε source on a k-ω model" },
+]
+gaps = [
+  "β multiplies the production of k only; the production of ω or ε and the ζ-f equations take no multiplier",
+  "no field-inversion loop (adjoint of β, L17) is built: the fields come from outside, as expressions, a VTKHDF file or session arrays",
+  "a time-dependent body force overwrites a momentum correction set through a session",
+  "not checked on the GPU backend",
+]
+
+[[feature]]
+id = "turbulence.field-inversion"
+area = "Turbulence models"
+title = "Field inversion of correction fields by ensemble Kalman inversion"
+switch = "foehncraft.inversion.eki, RandomField"
+decisions = ["D167"]
+evidence = [
+  { kind = "exact", test = "python/tests/test_inversion.py::test_one_step_on_a_linear_problem_is_the_kalman_posterior", what = "one step of a large ensemble on a linear Gaussian problem gives the Kalman posterior mean to 0.02" },
+  { kind = "consistency", test = "python/tests/test_inversion.py::test_the_misfit_falls_and_the_seed_repeats", what = "a nonlinear problem: misfit below a tenth, the same seed gives the same bits" },
+  { kind = "exact", test = "python/tests/test_inversion.py::test_conditioning_bounds_and_balance", what = "the shield zeroes the field where it is 0, β stays inside its bounds, every group of observations weighs the same" },
+  { kind = "consistency", test = "python/tests/test_inversion.py::test_a_twin_inversion_recovers_its_beta", what = "β of a turbulent cavity recovered from its own synthetic data through sessions" },
+  { kind = "reference-data", case = "backstep_validation", what = "SST on the backward-facing step against Driver & Seegmiller, conditioned (wall shield, 0.4 < β < 2.5, balanced groups): misfit C_f 2.62 to 1.70, C_p 0.98 to 0.58, profiles 2.65 to 1.85; x_r 6.76 H to 6.01 H (experiment 6.26 H)", doc = "docs/gallery/turbulence.md#field-inversion" },
+]
+gaps = [
+  "the conditioned β still puts reattachment 4 % early (6.01 H against 6.26 ± 0.10 H); the shield uses the distance to the lower wall of this case, not a general wall distance or an attached-flow sensor",
+  "no held-out case and no acceptance by D165; the β is case-specific",
+  "the study type in foehncraft.study with parallel members and the inversion of expression constants (D166) are not built; members run one after the other in one session",
+  "a found β cannot yet be written as a [corrections] file for foehn flow",
+  "observations from cell fields (first-cell wall shear) only, not from the wall output of a run",
+]
+
+[[feature]]
 id = "turbulence.smooth-limits"
 area = "Turbulence models"
 title = "Smooth limits of the models"
@@ -1485,6 +1529,49 @@ gaps = [
   "the hydrostatic start pressure per part with gravity is not built (gravity keeps the case-wide start)",
   "the Laplace start is a Jacobi-preconditioned CG, not the pressure multigrid",
   "volume selections inside a region (`[[initial.patch]]`) and a region started from another run come later (D73, D52)",
+]
+
+[[feature]]
+id = "run.stepping-api"
+area = "Runs and results"
+title = "Stepping API: a flow solver held in memory, fields in and out, snapshots"
+switch = "tools session.*, foehncraft.Session"
+decisions = ["D105"]
+infrastructure = true
+contracts = ["bitwise", "diagnostics"]
+evidence = [
+  { kind = "consistency", case = "session_cavity_teacher", what = "the cavity at Re 100 opened as a session: a stand-in surrogate state set from arrays, corrected by the solver, run to the tolerance", doc = "docs/gallery/python.md#solver-as-teacher" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/session.rs::steady_snapshot_continues_bit_identically", what = "steady: snapshot, advance, restore, advance gives the same bits, and the same as a session that never stopped (AMG rebuilt every 4 iterations)" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/session.rs::transient_snapshot_continues_bit_identically", what = "transient BDF2: the old time levels and the clock come back with the snapshot; the same bits" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/session.rs::fields_read_and_set", what = "a second session started from the fields of the first continues from them (first residual far below a fresh start)" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/session.rs::unsupported_cases_are_refused", what = "SES001 for a case the session does not hold; SES003 and SES004 for bad fields and snapshots" },
+]
+gaps = [
+  "cases with level or time-step sweeps, MPI ranks, solid regions, sprays, chemistry, radiation, two-phase models, sliding or moving meshes, schedules, analytic solutions, restart files or an adaptive time step are refused (SES001)",
+  "fields cross the tool boundary as JSON numbers; a zero-copy NumPy path of the native module is not built",
+  "the ζ and f fields of the k-ε-ζ-f and elliptic-blending models are not exposed",
+  "no bitwise contract test on the GPU backend or with a turbulence model yet",
+]
+
+[[feature]]
+id = "run.dataset-export"
+area = "Runs and results"
+title = "Training-data export: runs and studies as learning datasets with the face graph and a manifest"
+switch = "tool post.dataset, foehncraft.dataset.export_study"
+decisions = ["D106"]
+infrastructure = true
+contracts = ["bitwise", "schema", "diagnostics"]
+evidence = [
+  { kind = "consistency", case = "session_cavity_teacher", what = "a study of the cavity at three Reynolds numbers on two meshes exported as six samples with manifest and table, read back with foehncraft.dataset.read", doc = "docs/gallery/python.md#dataset-export" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/dataset.rs::a_run_becomes_a_graph_sample", what = "the velocity of the sample has the bits of the fields file" },
+  { kind = "contract", property = "schema", test = "crates/foehncraft-flow/tests/dataset.rs::a_run_becomes_a_graph_sample", what = "cells and interior faces of a 48 x 48 grid; the area vectors of the graph and the boundary faces close every cell to 10⁻¹⁴; provenance from result.json" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/dataset.rs::missing_fields_are_refused", what = "DATA001 for a field the file does not hold and for a missing file" },
+]
+gaps = [
+  "no resampling onto a box or points yet (D106)",
+  "the manifest table keeps every value as text; types are not carried",
+  "samples of transient runs take the last fields file only, not the time series",
+  "one rank: a decomposed run is exported from its gathered fields file only",
 ]
 
 [[feature]]

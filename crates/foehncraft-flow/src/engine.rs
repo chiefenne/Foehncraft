@@ -1024,6 +1024,9 @@ pub fn check_paths(case: &FlowCase, roots: &Roots) -> Result<()> {
     if let Some(f) = &case.mesh.file {
         roots.check_read(f, "the mesh file")?;
     }
+    if let Some(f) = &case.corrections.file {
+        roots.check_read(f, "the file of the correction fields")?;
+    }
     if let Some(r) = &case.run.restart
         && r.as_os_str() != LATEST
     {
