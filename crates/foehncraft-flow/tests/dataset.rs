@@ -1,5 +1,7 @@
 //! Training-data export (D106): a run as one learning sample.
 
+#![cfg(feature = "hdf5")]
+
 use foehncraft_flow::case::{FlowCase, run};
 use foehncraft_flow::{dataset, diag};
 use std::path::{Path, PathBuf};

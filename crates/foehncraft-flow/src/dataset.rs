@@ -27,7 +27,6 @@
 
 use crate::diag::{self, Diagnostic};
 use anyhow::Result;
-use foehncraft_mesh::Geometry;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -72,6 +71,7 @@ fn err(msg: String) -> anyhow::Error {
 
 /// The provenance of the run whose fields `source` holds (from the
 /// `result.json` beside it).
+#[cfg(feature = "hdf5")]
 fn provenance(source: &Path) -> Option<serde_json::Value> {
     let dir = source.parent()?;
     let text = std::fs::read_to_string(dir.join("result.json")).ok()?;
@@ -90,6 +90,7 @@ fn provenance(source: &Path) -> Option<serde_json::Value> {
 
 /// Groups the cell arrays of a file into fields: `<name>_x`, `_y`, `_z`
 /// (or `<name>_0` … `_2`) become one vector, the rest are scalars.
+#[cfg(feature = "hdf5")]
 fn group(names: &[String]) -> Vec<(String, Vec<String>)> {
     let mut out: Vec<(String, Vec<String>)> = Vec::new();
     let mut used = vec![false; names.len()];
@@ -130,6 +131,7 @@ pub fn export(
     fields: &[String],
     fidelity: Option<u32>,
 ) -> Result<Exported> {
+    use foehncraft_mesh::Geometry;
     use foehncraft_mesh::format::vtkhdf;
     use hdf5_metno as h5;
     let mf = vtkhdf::read_file(source, &Default::default())
@@ -324,7 +326,7 @@ pub fn export(
     )))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "hdf5"))]
 mod tests {
     use super::*;
 
