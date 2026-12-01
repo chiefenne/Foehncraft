@@ -1680,6 +1680,7 @@ impl Spray {
                 continue;
             }
             let dx = (1.0 - f) * r.vapour;
+            r.latent *= f;
             r.vapour -= dx;
             r.heat -= dx * r.liquid_h;
             r.vapour_slope *= f;
@@ -2340,6 +2341,11 @@ impl Spray {
                                 * (e.u[0] * (e.u[0] - e.v[0])
                                     + e.u[1] * (e.u[1] - e.v[1])
                                     + e.u[2] * (e.u[2] - e.v[2]))
+                        },
+                        latent: if evaporating && vapour != 0.0 {
+                            vapour * self.latent_heat(tp1)
+                        } else {
+                            0.0
                         },
                     });
                 }

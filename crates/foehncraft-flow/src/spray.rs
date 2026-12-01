@@ -2169,6 +2169,11 @@ pub struct StepCoupling {
     /// sees it; less `gas_heat` it is the term `spray vapour enthalpy` of
     /// the ledger (the change from the liquid's to the gas's reference).
     pub gas_energy: f64,
+    /// Latent heat of the vapour the gas received per second (W; evaporation
+    /// positive, condensation negative): L(T_p) of each record times its
+    /// vapour, per cell scaled to the vapour after the closing step. A part
+    /// of the heat exchange, listed in the ledger, not summed.
+    pub gas_latent: f64,
     /// Largest Δt/τ of the vapour of a spray cell, β Δt / (ρ V) (SP5,
     /// D254 (3)).
     pub coupling_vapour_max: f64,
@@ -2264,12 +2269,17 @@ pub fn close(
     out.heat = heat.is_some();
     out.vapour = y_new.is_some();
     let mut vap = Vec::new();
+    let mut lat = Vec::new();
     for (j, &c) in src.cells.iter().enumerate() {
         let dl = du(c);
         let (d, dtemp) = (dl.u, dl.t);
         let u = st.u.get(c as usize);
         if out.vapour {
-            vap.push(vapour_source(&src, j, 0.0, dl.y, dt));
+            let v = vapour_source(&src, j, 0.0, dl.y, dt);
+            vap.push(v);
+            if src.vapour[j] != 0.0 {
+                lat.push(src.latent[j] * v / src.vapour[j]);
+            }
             let m = phys.rho_at(c as usize) * vol[c as usize];
             out.coupling_vapour_max = out.coupling_vapour_max.max(src.vapour_slope[j] / m);
         }
@@ -2299,6 +2309,7 @@ pub fn close(
     }
     if out.vapour {
         out.gas_vapour = vap.iter().exact_sum();
+        out.gas_latent = lat.iter().exact_sum();
         out.gas_mass = gas_mass;
         out.gas_energy = gas_energy;
     }
@@ -2416,7 +2427,7 @@ pub fn book(
     // equation, the parcels' sensible enthalpy in an account of its own
     let mut th = Account::new(names::THERMAL, "J");
     th.terms.push(
-        Term::volume("spray heat", TermKind::Exchange, c.gas_heat)
+        Term::volume(names::SPRAY_HEAT, TermKind::Exchange, c.gas_heat)
             .rule(StepRule::End)
             .paired(PAIR_HEAT),
     );
@@ -2433,10 +2444,14 @@ pub fn book(
             )
             .rule(StepRule::End),
         );
+        // the latent heat inside the exchange (listed, not summed)
+        th.terms.push(
+            Term::volume(names::SPRAY_LATENT, TermKind::Internal, c.gas_latent).rule(StepRule::End),
+        );
     }
     r.book(th);
     let [_, _, _, injected, removed] = b.enthalpy;
-    let mut a = Account::new("parcel enthalpy", "J");
+    let mut a = Account::new(names::PARCEL_ENTHALPY, "J");
     a.region = "parcels".into();
     a.content = Some(sp.enthalpy());
     for (name, v) in [("injected", per(injected)), ("left the flow", per(removed))] {
