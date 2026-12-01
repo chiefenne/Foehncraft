@@ -5611,6 +5611,31 @@ pub struct DryerSummary {
     /// heat from the air.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thermal_efficiency: Option<f64>,
+    /// The air that leaves the dryer, at the outlet that carries the most
+    /// mass out ([`crate::moisture::outlet_air`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outlet: Option<OutletAir>,
+}
+
+/// The state of the air at an outlet of a dryer: the mixed-mean
+/// temperature and vapour mass fraction of the boundary, and their humid
+/// state ([`foehncraft_kernels::humid`]).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct OutletAir {
+    /// The outlet.
+    pub boundary: String,
+    /// Mixed-mean temperature (K).
+    pub temperature: f64,
+    /// Mixed-mean vapour mass fraction.
+    pub vapour_fraction: f64,
+    /// Relative humidity (−, 1 = 100 %).
+    pub relative_humidity: f64,
+    /// Dew point (K).
+    pub dew_point: f64,
+    /// Thermodynamic wet bulb (K).
+    pub wet_bulb: f64,
+    /// Humidity ratio (kg vapour per kg of the gas without it).
+    pub humidity_ratio: f64,
 }
 
 /// The volume terms of the energy equation per region (W), see
@@ -6195,6 +6220,7 @@ pub(crate) fn summaries_on(
                         air_heat_w: air,
                         specific_energy_kj_kg: evaporating.then(|| air / vapour / 1000.0),
                         thermal_efficiency: evaporating.then(|| -latent / air),
+                        outlet: None,
                     });
                 }
             }

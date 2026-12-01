@@ -485,3 +485,90 @@ pub(crate) fn finish(
     pm.moisture_update(&y, step.map(|s| s.dt));
     Ok(())
 }
+
+/// The air that leaves a dryer: for a case with moist matrices, the outlet
+/// with the largest mixed-mean outflow of the summaries `scalars` (an
+/// outlet condition of the case whose temperature and vapour have a mixed
+/// mean), its humid state set on the `dryer` figures of the energy
+/// balance. The gas without the vapour is the other species (the closure
+/// species takes the rest of the mass), its c_p that of `[fluid]` or of
+/// dry air, at the operating pressure.
+pub(crate) fn outlet_air(
+    case: &crate::case::FlowCase,
+    scalars: &mut [crate::scalar::ScalarSummary],
+) {
+    let Some((field, _)) = of(case) else {
+        return;
+    };
+    let Some(sec) = case.species.as_ref() else {
+        return;
+    };
+    let db = crate::species::database();
+    let mixed = |name: &str, b: &str| {
+        scalars
+            .iter()
+            .find(|s| s.name == name)
+            .and_then(|s| s.boundaries.iter().find(|x| x.boundary == b))
+            .and_then(|x| x.mixed_mean)
+    };
+    let vapour = field.trim_start_matches("Y_").to_string();
+    let p0 = case.fluid.operating_pressure.unwrap_or(101_325.0);
+    let cp_g = case
+        .fluid
+        .specific_heat
+        .as_ref()
+        .and_then(|s| s.number())
+        .unwrap_or(1006.0);
+    let mut best: Option<crate::scalar::OutletAir> = None;
+    for (b, bc) in &case.boundary {
+        if !bc.type_name().ends_with("outlet") {
+            continue;
+        }
+        let (Some(t), Some(yv)) = (mixed(crate::energy::FIELD, b), mixed(&field, b)) else {
+            continue;
+        };
+        let yv = yv.clamp(0.0, 1.0);
+        let (mut moles, mut mass, mut closure) = (0.0, 0.0, None);
+        for n in sec.names.iter().filter(|n| **n != vapour) {
+            let Some(m) = db.get(n.as_str()).map(|r| r.molar_mass) else {
+                continue;
+            };
+            match mixed(&crate::species::field_name(n), b) {
+                Some(y) => {
+                    moles += y.max(0.0) / m;
+                    mass += y.max(0.0);
+                }
+                None => closure = Some(m),
+            }
+        }
+        if let Some(m) = closure {
+            let rest = (1.0 - yv - mass).max(0.0);
+            moles += rest / m;
+            mass += rest;
+        }
+        let m_g = if moles > 0.0 {
+            mass / moles
+        } else {
+            DRY_AIR_MOLAR_MASS
+        };
+        let h = foehncraft_kernels::humid::water_in_gas(yv, t, p0, m_g);
+        let air = crate::scalar::OutletAir {
+            boundary: b.clone(),
+            temperature: t,
+            vapour_fraction: yv,
+            relative_humidity: h.rh,
+            dew_point: h.dew_point,
+            wet_bulb: foehncraft_kernels::humid::water_wet_bulb(yv, t, p0, m_g, cp_g),
+            humidity_ratio: h.x,
+        };
+        // the first outlet in name order; a dryer has one
+        if best.is_none() {
+            best = Some(air);
+        }
+    }
+    for s in scalars.iter_mut() {
+        if let Some(d) = s.energy.as_mut().and_then(|e| e.dryer.as_mut()) {
+            d.outlet = best.clone();
+        }
+    }
+}

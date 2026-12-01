@@ -100,6 +100,55 @@ pub fn water_in_gas(y: f64, t: f64, p: f64, m_g: f64) -> Humid {
     }
 }
 
+/// The thermodynamic wet-bulb (adiabatic saturation) temperature (K) of a
+/// gas with the vapour mass fraction `y` at `t` (K) and `p` (Pa): the
+/// temperature T* at which liquid water, evaporating into the gas until
+/// it saturates, cools it with no heat from outside,
+///
+/// (c_p,g + x c_p,v)(T − T*) = (x_s(T*) − x) L(T*),
+///
+/// x the humidity ratio, x_s(T*) = (M_v/M_g) p_sat/(p − p_sat) the one of
+/// saturation, L(T) = 2.4417·10⁶ + (c_p,v − c_w)(T − 298.15) with c_p,v =
+/// 1864 and c_w = 4186 J/(kg K). `m_g`, `cp_g` the molar mass (kg/mol) and
+/// c_p (J/(kg K)) of the gas without the vapour (dry air 0.028 965 and
+/// 1006). Bisection between 150 K and `t` (to 10⁻⁹ K); `t` itself where the
+/// gas is saturated or above, NaN where `p_sat(T*)` reaches `p`.
+#[inline]
+pub fn water_wet_bulb(y: f64, t: f64, p: f64, m_g: f64, cp_g: f64) -> f64 {
+    const CPV: f64 = 1864.0;
+    const CW: f64 = 4186.0;
+    let x = humidity_ratio(y);
+    let f = |ts: f64| {
+        let ps = water::saturation_pressure(ts);
+        if ps >= p {
+            return f64::NAN;
+        }
+        let xs = water::MOLAR_MASS / m_g * ps / (p - ps);
+        let l = 2.4417e6 + (CPV - CW) * (ts - 298.15);
+        (cp_g + x * CPV) * (t - ts) - (xs - x) * l
+    };
+    let ft = f(t);
+    if ft.is_nan() {
+        return f64::NAN;
+    }
+    if ft >= 0.0 {
+        return t;
+    }
+    // f falls with T*: positive at 150 K (x_s ≈ 0), negative at t
+    let (mut lo, mut hi) = (150.0f64, t);
+    let mut k = 0;
+    while k < 60 {
+        let mid = 0.5 * (lo + hi);
+        if f(mid) > 0.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+        k += 1;
+    }
+    0.5 * (lo + hi)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +181,29 @@ mod tests {
         assert!((h.rh - 0.506).abs() < 0.003, "{}", h.rh);
         assert!((h.dew_point - 287.15).abs() < 0.2, "{}", h.dew_point);
         assert!((h.x - x).abs() < 1e-15);
+    }
+
+    #[test]
+    fn wet_bulb_of_textbook_states() {
+        // saturated air: the wet bulb is the dry bulb
+        let p = 101_325.0;
+        let ps = water::saturation_pressure(300.0);
+        let xs = water::MOLAR_MASS / AIR * ps / (p - ps);
+        let t = water_wet_bulb(xs / (1.0 + xs), 300.0, p, AIR, 1006.0);
+        assert!((t - 300.0).abs() < 1e-6, "{t}");
+        // 25 °C, x = 10 g/kg (50.6 % RH): about 17.9 °C (psychrometric
+        // chart, ASHRAE)
+        let t = water_wet_bulb(0.010 / 1.010, 298.15, p, AIR, 1006.0);
+        assert!((t - 291.05).abs() < 0.3, "{t}");
+        // dry air at 80 °C: about 26.5 °C (by hand: x_s(26.5 °C) = 0.0220,
+        // 0.0220 · 2.44 MJ/kg = 1006 J/(kg K) · 53.5 K)
+        let t = water_wet_bulb(0.0, 353.15, p, AIR, 1006.0);
+        assert!((t - 299.65).abs() < 0.3, "{t}");
+        // between the dew point and the dry bulb
+        let y = 0.005 / 1.005;
+        let h = water_in_gas(y, 310.0, p, AIR);
+        let t = water_wet_bulb(y, 310.0, p, AIR, 1006.0);
+        assert!(h.dew_point < t && t < 310.0, "{} {t}", h.dew_point);
     }
 
     #[test]

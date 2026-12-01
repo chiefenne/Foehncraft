@@ -3418,7 +3418,7 @@ fn run_one<F: FnMut(&str)>(
             restart::write(&out.join("restart.h5"), &rs)?;
         }
     }
-    let scalars = crate::scalar::summaries_on(
+    let mut scalars = crate::scalar::summaries_on(
         &mut fl,
         &case,
         mesh,
@@ -3427,6 +3427,8 @@ fn run_one<F: FnMut(&str)>(
         tr.clock.time,
         on.as_ref(),
     )?;
+    // the air that leaves a dryer (moist porous matrices)
+    crate::moisture::outlet_air(&case, &mut scalars);
     let periodic = crate::case::periodic_summaries(&mut fl, mesh, lg)?;
     let turbulence = crate::case::turbulence_summary(
         &mut fl,

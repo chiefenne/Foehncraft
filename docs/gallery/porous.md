@@ -187,7 +187,12 @@ and heat ledgers and the first-law summary, where every bed also has a block of 
 (the heat from the gas and the latent heat against the storage of the
 matrix). `result.json` carries the
 dryer figures: evaporation (kg/h), latent heat, the heat the air gives
-up, the specific energy (kJ per kg of water) and the thermal efficiency.
+up, the specific energy (kJ per kg of water), the thermal efficiency and
+the outlet air (temperature, relative humidity, dew point, wet bulb). In
+the batch the air leaves at 50 °C and 80 % relative humidity while the
+film lasts, and the dried crystals behind the front sit near the wet
+bulb of the inlet air, 28 °C, until the slower heating front reaches
+them.
 The liquid is water by default, or a liquid of the library; the isotherm
 can also be GAB or a table of a_w(X), for other granular goods.
 

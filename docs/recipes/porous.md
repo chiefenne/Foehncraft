@@ -173,7 +173,15 @@ python3 -m tools.plot.porous_moisture_fields output/figures output/sugar_silo ou
 - In `result.json` the energy balance has `moisture` (the latent heat plus
   the vapour heat, the `bed moisture` row of the ledger and the first-law
   summary) and `dryer`, the figures of the last step: `evaporation_kg_h`, `latent_w`, `air_heat_w`,
-  `specific_energy_kj_kg` and `thermal_efficiency`.
+  `specific_energy_kj_kg`, `thermal_efficiency` (latent heat over the
+  heat from the air; above 1 while the bed gives up heat of its own, as a
+  warm batch does) and `outlet`: the mixed-mean temperature and vapour of
+  the outlet air with its `relative_humidity`, `dew_point`, `wet_bulb` and
+  `humidity_ratio`.
+- `[output] derived = ["humidity"]` adds the fields `relative_humidity`,
+  `saturation_ratio`, `dew_point`, `humidity_ratio` and `wet_bulb` (the
+  adiabatic saturation temperature, the coldest a wet bed can get in that
+  air).
 - The first-law summary (log, `flow.json`) has a block per bed,
   `<region> matrix` in thermal energy: the heat from the gas and the latent
   heat against the heat the matrix and its liquid store. The gas side stays
