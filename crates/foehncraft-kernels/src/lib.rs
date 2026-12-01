@@ -84,6 +84,7 @@ pub mod radiation;
 pub mod realfluid;
 pub mod reverse;
 pub mod scalar;
+pub mod sorption;
 pub mod species;
 pub mod spmv;
 pub mod steam;

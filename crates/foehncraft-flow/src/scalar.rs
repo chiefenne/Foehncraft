@@ -1262,6 +1262,28 @@ pub struct SpraySpecies {
     pub vapour: String,
     /// (cell, a, b, s_c, ρ V).
     pub rows: Vec<(u32, f64, f64, f64, f64)>,
+    /// Where the vapour comes from.
+    pub origin: VapourOrigin,
+}
+
+/// The source of the vapour rows of [`SpraySpecies`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum VapourOrigin {
+    /// Evaporating droplets (SP4, SP5).
+    #[default]
+    Spray,
+    /// The moist matrix of porous regions ([`crate::moisture`]).
+    BedMoisture,
+}
+
+impl VapourOrigin {
+    /// The name in the ledger.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Spray => "spray",
+            Self::BedMoisture => "bed moisture",
+        }
+    }
 }
 
 impl SpraySpecies {
@@ -2242,6 +2264,16 @@ impl Scalars {
                 psi: None,
                 wall: None,
             });
+            // the moisture of a moist matrix (crate::moisture)
+            if let Some((x, xo)) = pm.moisture_field(t.len()) {
+                out.push(ScalarState {
+                    name: crate::moisture::FIELD.to_string(),
+                    phi: x,
+                    old: f.old.map(|_| xo),
+                    psi: None,
+                    wall: None,
+                });
+            }
         }
         Ok(out)
     }
@@ -2316,6 +2348,12 @@ impl Scalars {
             {
                 Some(s) => pm.load(&s.phi, s.old.as_deref())?,
                 None => missing.push(crate::porous_energy::FIELD.to_string()),
+            }
+            if pm.moisture.is_some() {
+                match states.iter().find(|s| s.name == crate::moisture::FIELD) {
+                    Some(s) => pm.load_moisture(&s.phi, s.old.as_deref()),
+                    None => missing.push(crate::moisture::FIELD.to_string()),
+                }
             }
         }
         // the mixture of the loaded mass fractions and temperature
@@ -3341,6 +3379,37 @@ impl Scalars {
     /// in the non-conservative form, Σ h(T_P) S_c, joins: what the boundary
     /// enthalpy flows of the balance see leave with it.
     pub(crate) fn energy_spray_total(&self, t: &[f64]) -> Option<f64> {
+        if self
+            .spray_species
+            .as_ref()
+            .is_some_and(|s| s.origin == VapourOrigin::BedMoisture)
+        {
+            return None;
+        }
+        self.energy_vapour_rows_total(t)
+    }
+
+    /// The heat of the moist matrices ([`crate::moisture`]) at the gas
+    /// temperature `t` (W): what the vapour brings the gas (its rows and
+    /// the enthalpy of the added mass, as [`Scalars::energy_spray_total`])
+    /// plus the latent heat into the matrices; `None` without them.
+    pub(crate) fn energy_moisture_total(&self, t: &[f64]) -> Option<f64> {
+        if !self
+            .spray_species
+            .as_ref()
+            .is_some_and(|s| s.origin == VapourOrigin::BedMoisture)
+        {
+            return None;
+        }
+        let gas = self.energy_vapour_rows_total(t)?;
+        let latent = self
+            .porous_matrix()
+            .and_then(|pm| pm.latent_total())
+            .unwrap_or(0.0);
+        Some([gas, latent].iter().exact_sum())
+    }
+
+    fn energy_vapour_rows_total(&self, t: &[f64]) -> Option<f64> {
         let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
         let rows = e.spray_heat.as_ref()?;
         let mut v: Vec<f64> = rows
@@ -3922,9 +3991,53 @@ impl Scalars {
                 }
                 specs.push(sp);
             }
-            Some(Box::new(crate::porous_energy::Matrix::new(
-                disc, specs, &ts0, transient,
-            )?))
+            let names: Vec<String> = specs.iter().map(|s| s.name.clone()).collect();
+            let mut pm = crate::porous_energy::Matrix::new(disc, specs, &ts0, transient)?;
+            // the moisture of moist matrices (crate::moisture)
+            if let Some((field, models)) = crate::moisture::of(case) {
+                let mut x0 = vec![0.0; nc];
+                for (rname, _) in &models {
+                    let key = format!("regions.{rname}.porous.moisture.initial");
+                    let Some(init) = case.regions[rname]
+                        .porous
+                        .as_ref()
+                        .and_then(|p| p.moisture.as_ref())
+                        .and_then(|m| m.initial.as_ref())
+                    else {
+                        continue;
+                    };
+                    let v = expr::value(init, env, Vars::SPACE, &key)?;
+                    let i = mats
+                        .iter()
+                        .zip(&regions)
+                        .position(|(_, r)| r == rname)
+                        .map(|i| i as u32);
+                    for c in 0..nc {
+                        if Some(mat_cell[c]) == i {
+                            let x = v.at(geo.cell_centroid[c], 0.0);
+                            crate::need!(
+                                x >= 0.0 && x.is_finite(),
+                                EXPR_VALUE,
+                                "[regions.{rname}.porous.moisture] initial is {x} at {:?}; a \
+                                 moisture must be ≥ 0",
+                                geo.cell_centroid[c]
+                            );
+                            x0[c] = x;
+                        }
+                    }
+                }
+                let per: Vec<Option<crate::moisture::Model>> = names
+                    .iter()
+                    .map(|n| models.iter().find(|m| &m.0 == n).map(|m| m.1.clone()))
+                    .collect();
+                pm.set_moisture(
+                    per,
+                    field,
+                    case.fluid.operating_pressure.unwrap_or(101_325.0),
+                    &x0,
+                );
+            }
+            Some(Box::new(pm))
         };
         // the start coefficients: the fixed temperatures, zero gradients
         // elsewhere (the first refresh sets them all)
@@ -5508,6 +5621,11 @@ pub struct EnergyBalance {
     /// balance.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spray: Option<f64>,
+    /// The heat of the moist porous matrices (W, [`crate::moisture`]): the
+    /// latent heat into the matrices (negative while they dry) plus what
+    /// the vapour brings the gas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moisture: Option<f64>,
     /// The heat of the phase change of a volume-of-fluid case (W, MP2;
     /// negative where liquid evaporates): the latent heat the interface
     /// cells give up.
@@ -5944,6 +6062,12 @@ pub(crate) fn summaries_on(
             // the heat of a two-way coupled spray (SP2b)
             if let Some(x) = sc.energy_spray_total(&phi) {
                 bal.spray = Some(x);
+                largest = largest.max(x.abs());
+                out -= x;
+            }
+            // the moist porous matrices: latent heat and vapour heat
+            if let Some(x) = sc.energy_moisture_total(&phi) {
+                bal.moisture = Some(x);
                 largest = largest.max(x.abs());
                 out -= x;
             }

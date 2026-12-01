@@ -1575,6 +1575,7 @@ impl FlowCase {
         crate::density::validate(self)?;
         crate::fluids::validate(self)?;
         crate::porous::validate(self)?;
+        crate::moisture::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
         let rho = p.density();

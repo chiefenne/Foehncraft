@@ -1897,6 +1897,7 @@ impl TwoWay<'_> {
                 Some(crate::scalar::SpraySpecies {
                     vapour: link.field.clone(),
                     rows: species,
+                    origin: crate::scalar::VapourOrigin::Spray,
                 }),
             )?;
             if !heat.is_empty() {
