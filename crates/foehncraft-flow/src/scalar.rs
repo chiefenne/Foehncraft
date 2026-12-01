@@ -2115,6 +2115,16 @@ impl Scalars {
         has_old: bool,
         extrapolate: Option<f64>,
     ) -> Result<()> {
+        // a moist matrix (crate::moisture) holds its gas at the sorption
+        // equilibrium within a small fraction of a step: an extrapolated
+        // start value overshoots it, and the latent heat of the matrix rows,
+        // linearised at that start value, would pin the matrix temperature
+        // to it; such runs start each step from the values of the last
+        let extrapolate = if self.porous_matrix().is_some_and(|pm| pm.moisture.is_some()) {
+            None
+        } else {
+            extrapolate
+        };
         for f in &mut self.fields {
             if let Some(pm) = f
                 .energy
@@ -2273,6 +2283,21 @@ impl Scalars {
                     psi: None,
                     wall: None,
                 });
+            }
+            // and its water activity and drying rate (outputs only)
+            if let Some((aw, rate)) = pm.moisture_outputs(t.len()) {
+                for (name, phi) in [
+                    (crate::moisture::ACTIVITY_FIELD, aw),
+                    (crate::moisture::RATE_FIELD, rate),
+                ] {
+                    out.push(ScalarState {
+                        name: name.to_string(),
+                        phi,
+                        old: None,
+                        psi: None,
+                        wall: None,
+                    });
+                }
             }
         }
         Ok(out)
@@ -5514,6 +5539,26 @@ pub struct PeriodicHeat {
     pub enthalpy_flow: f64,
 }
 
+/// The figures of a dryer ([`crate::moisture`]): what the moist matrices
+/// give the gas and what it costs the gas.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DryerSummary {
+    /// The liquid evaporated into the gas (kg/h; negative: condensed).
+    pub evaporation_kg_h: f64,
+    /// The latent heat into the matrices (W; negative while drying).
+    pub latent_w: f64,
+    /// The sensible enthalpy the gas brings in and does not take out,
+    /// the convection of the balance (W): the heat the air gives up.
+    pub air_heat_w: f64,
+    /// `air_heat_w` per kg evaporated (kJ/kg), with evaporation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub specific_energy_kj_kg: Option<f64>,
+    /// The latent heat over the heat the air gives up, with evaporation and
+    /// heat from the air.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thermal_efficiency: Option<f64>,
+}
+
 /// The volume terms of the energy equation per region (W), see
 /// [`Scalars::energy_volume_by_region`].
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -5626,6 +5671,9 @@ pub struct EnergyBalance {
     /// the vapour brings the gas.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moisture: Option<f64>,
+    /// The figures of a dryer with moist porous matrices.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dryer: Option<DryerSummary>,
     /// The heat of the phase change of a volume-of-fluid case (W, MP2;
     /// negative where liquid evaporates): the latent heat the interface
     /// cells give up.
@@ -6070,6 +6118,23 @@ pub(crate) fn summaries_on(
                 bal.moisture = Some(x);
                 largest = largest.max(x.abs());
                 out -= x;
+                if let Some(pm) = sc.porous_matrix() {
+                    let rep = pm.report(&phi);
+                    let vapour: f64 = rep.iter().filter_map(|p| p.vapour).sum();
+                    let latent: f64 = rep.iter().filter_map(|p| p.latent).sum();
+                    let air = bal.convection;
+                    // the figures of a dryer at work: the air gives up heat
+                    // and the matrices take latent heat (not a dry bed in
+                    // equilibrium, where both are round-off)
+                    let evaporating = vapour > 0.0 && air > 0.0 && -latent > 1e-9 * largest;
+                    bal.dryer = Some(DryerSummary {
+                        evaporation_kg_h: vapour * 3600.0,
+                        latent_w: latent,
+                        air_heat_w: air,
+                        specific_energy_kj_kg: evaporating.then(|| air / vapour / 1000.0),
+                        thermal_efficiency: evaporating.then(|| -latent / air),
+                    });
+                }
             }
             // the latent heat of a volume-of-fluid case (MP2)
             if let Some(x) = sc.energy_phase_total(&phi) {

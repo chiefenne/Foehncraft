@@ -6,13 +6,12 @@
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/porous_sugar_silo.toml --out output/sugar_silo
 #   python3 -m tools.plot.porous_moisture_fields output/figures output/sugar_silo
 #
-# A section of a silo 6 m high and 0.5 m wide, filled from 0.5 m to 6 m
-# with sugar crystals of 0.6 mm (bed porosity ε = 0.4) at 40 °C with 0.05 %
-# moisture: a film of saturated sucrose solution on every crystal
+# A section of a silo 6 m high and 0.5 m wide, filled with sugar crystals
+# of 0.6 mm (bed porosity ε = 0.4) at 40 °C with 0.05 % moisture: a film of saturated sucrose solution on every crystal
 # (`isotherm = "sucrose-film"`: a_w ≈ 0.85, the activity of the saturated
 # solution, falling below 0.02 % moisture). Air at 20 °C and 60 % relative
-# humidity enters at the bottom at 0.02 m/s (superficial) and leaves at
-# the top.
+# humidity enters through the perforated floor at 0.02 m/s (superficial)
+# and leaves at the top.
 #
 # The bed is a porous region with two temperatures (D271) and the moisture
 # of [regions.silo.porous.moisture]:
@@ -29,10 +28,13 @@
 # the air warms up in the bed and takes up water until it is in equilibrium
 # with the film (a_w ≈ 0.85 of the saturated sucrose solution at the bed
 # temperature); the free film is gone in about 1 to 2 h. The cooling front
-# moves slowly, because the sugar holds far more heat than the air carries
-# (about 80 h for the whole bed). Behind the drying front the crystals keep
-# the moisture in equilibrium with the inlet air (60 % relative humidity:
-# X ≈ 0.6/0.85 X_c ≈ 0.014 %).
+# moves slowly, because the sugar holds far more heat than the air carries:
+# about 3.5 m in 48 h, the whole bed in about 80 h. Between the two fronts
+# the warm sugar holds the air at about 20 % relative humidity and only
+# 0.005 % moisture; behind the cooling front the sugar is at 20 °C, in
+# equilibrium with the inlet air, and takes water back up to 0.014 %
+# (X ≈ 0.6/0.85 X_c: the relative humidity of the air over the activity of
+# the film).
 #
 # In a real silo the conditioning takes days because of the water bound in
 # an amorphous sugar layer, which crystallises and releases it slowly. The
@@ -48,10 +50,7 @@ type = "hex"
 dimension = 2
 upper = [0.5, 6.0, 0.01]
 cells = [5, 120, 1]
-zones = [
-  { name = "plenum", lower = [0.0, 0.0, 0.0], upper = [0.5, 0.5, 0.01] },
-  { name = "silo", lower = [0.0, 0.5, 0.0], upper = [0.5, 6.0, 0.01] },
-]
+zones = [{ name = "silo", lower = [0.0, 0.0, 0.0], upper = [0.5, 6.0, 0.01] }]
 
 [materials.sugar]
 kind = "solid"

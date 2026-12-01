@@ -359,8 +359,8 @@ impl Matrix {
     }
 
     /// The rates of the moist rows at the iterate (module
-    /// [`crate::moisture`]): gas temperature `t`, gas c_p `cp`, vapour mass
-    /// fraction `y` and density `rho` per energy cell, the thermodynamic
+    /// [`crate::moisture`]): gas temperature `t`, gas c_p `cp` and density
+    /// `rho` per energy cell, the thermodynamic
     /// pressure `p0` (`None`: the operating pressure) and the time step
     /// `dt` (transient). Freezes G and Y_s for the outer iteration, sets
     /// the linearised latent heat of the matrix rows and returns the
@@ -369,7 +369,6 @@ impl Matrix {
         &mut self,
         t: &[f64],
         cp: &[f64],
-        y: &[f64],
         rho: &[f64],
         p0: Option<f64>,
         dt: Option<f64>,
@@ -398,19 +397,36 @@ impl Matrix {
                     Some(b) => b * g.area * v * rho[c],
                     None => g.h_at(tg) * g.area * v / (cp[c] * md.le23),
                 };
-                let ys = md.surface_fraction(x, ts, p);
+                let mut ys = md.surface_fraction(x, ts, p);
                 let dys = (md.surface_fraction(x, ts + 0.01, p)
                     - md.surface_fraction(x, ts - 0.01, p))
                     / 0.02;
-                // a time step cannot take more liquid than the row holds
-                // (bounded with the gas at Y = 0, the most it can take)
-                if let Some(dt) = dt
-                    && ys > y[c]
-                {
-                    gm = gm.min(self.dry_mass(r) * m.old[0][r] / (dt * ys));
+                if let Some(dt) = dt {
+                    // the moisture of the new level in the rate (backward
+                    // Euler, eliminated locally): Y_s(Xⁿ⁺¹) ≈ Y_s(X*) + k
+                    // (Xⁿ⁺¹ − X*) with Xⁿ⁺¹ = Xⁿ − Δt S_v/M gives S_v =
+                    // G' (Y_s' − Y), G' = G/(1 + G k Δt/M), Y_s' = Y_s(X*)
+                    // + k (Xⁿ − X*); the explicit Y_s(X*) would overshoot
+                    // by G k Δt/M (10³ in a bed of sugar below its critical
+                    // moisture) and the outer iterations would diverge;
+                    // with it the moisture cannot fall below zero where
+                    // Y_s falls with X (the sorption range), and the clamp
+                    // of the update catches the last free liquid
+                    let mass = self.dry_mass(r);
+                    let xo = m.old[0][r];
+                    let dx = 1e-3 * x.max(1e-6);
+                    let k = ((md.surface_fraction(x + dx, ts, p) - ys) / dx).max(0.0);
+                    gm /= 1.0 + gm * k * dt / mass;
+                    ys = (ys + k * (xo - x)).max(0.0);
                 }
                 frozen[r] = [gm, ys];
-                let sv = gm * (ys - y[c]);
+                // the gas receives the rate the last vapour solve realised
+                // (the mass, its dilution and its heat): at the stale Y of
+                // the iterate, G (Y_s − Y) is up to 10⁴ times the vapour the
+                // gas can take in a step when G is large (a fine bed), and
+                // such a source would blow up the flow; converged, the two
+                // agree
+                let sv = m.rate[r];
                 out.species.push((c as u32, gm * ys, gm, sv, rho[c] * v));
                 out.mass.push((c as u32, sv));
                 if sv > 0.0 {
@@ -418,14 +434,22 @@ impl Matrix {
                 } else {
                     out.heat.push((c as u32, 0.0, 0.0));
                 }
+                // the latent heat L (S_v + G_T dY_s/dT (T_s − T_s*)), implicit
+                // in T_s with the slope the gas can follow: G_T, G in series
+                // with the storage of the gas of the cell, ρ V/Δt (with the
+                // frozen Y the full G would pin T_s to that Y)
+                let gt = match dt {
+                    Some(dt) => 1.0 / (1.0 / gm + dt / (rho[c] * v)),
+                    None => gm,
+                };
                 let l = md.latent_heat(ts);
-                let mut q0 = -l * gm * (ys - dys * ts - y[c]);
+                let mut q0 = -l * (sv - gt * dys * ts);
                 if sv < 0.0 {
                     q0 -= sv * md.cpv * (tg - ts);
                 }
-                lin[r] = [q0, l * gm * dys.max(0.0)];
+                lin[r] = [q0, l * gt * dys.max(0.0)];
                 if dys < 0.0 {
-                    lin[r][0] -= l * gm * dys * ts;
+                    lin[r][0] -= l * gt * dys * ts;
                 }
             }
         }
@@ -474,6 +498,21 @@ impl Matrix {
             o[c as usize] = m.old[0][r];
         }
         Some((v, o))
+    }
+
+    /// The water activity a_w(X, T_s) of the moist rows and the rate of
+    /// drying per volume (kg/(m³ s), the vapour into the gas; negative:
+    /// condensation) on the energy cells, 0 elsewhere.
+    pub fn moisture_outputs(&self, nc: usize) -> Option<(Vec<f64>, Vec<f64>)> {
+        let m = self.moisture.as_ref()?;
+        let (mut a, mut q) = (vec![0.0; nc], vec![0.0; nc]);
+        for (r, &c) in self.cell.iter().enumerate() {
+            if let Some(md) = &m.models[self.region[r] as usize] {
+                a[c as usize] = md.isotherm.activity(m.x[r], self.ts[r]);
+                q[c as usize] = m.rate[r] / self.vol[r];
+            }
+        }
+        Some((a, q))
     }
 
     /// Sets the moisture (and its level before) from fields on the energy

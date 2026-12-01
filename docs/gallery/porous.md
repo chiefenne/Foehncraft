@@ -7,6 +7,7 @@ Part of the [Example gallery](../gallery.md): flow through porous matrices such 
 |---|---|---|---|
 | 273 | [A ceramic honeycomb in an air channel, and a porous block against the exact pressure drop](#porous-flow) | PM1 | `kind = "porous"`, `[regions.<name>.porous]`, `viscous`, `inertial`, `honeycomb`, `axes` |
 | 275 | [Charging a honeycomb heat store, and Schumann's bed against the exact solution](#porous-two-temperatures) | PM2 | `porous.solid`, `heat_transfer_coefficient`, `specific_area`, `solid_conductivity`, `honeycomb.nusselt`, field `matrix_temperature` |
+| sugar-drying | [Sugar drying: a conditioning silo and a batch of wet sugar](#porous-moisture) | sugar drying baseline | `[regions.<name>.porous.moisture]`, `isotherm` (`gab`, `table`, `sucrose-film`), fields `matrix_moisture`, `matrix_water_activity`, `matrix_drying_rate`, `moisture.csv`, `dryer` |
 
 ---
 
@@ -128,4 +129,84 @@ heat balance to 10⁻⁹.
 
 Files: `fields.vtkhdf` (`temperature`, `matrix_temperature`), `line_axis.csv`,
 `heat.csv`, `result.json`. [Recipe 275](../recipes/porous.md#porous-two-temperatures),
+[case rows](../cases/flow.md#porous-regions).
+
+---
+
+<a id="porous-moisture"></a>
+## sugar-drying. Sugar drying: a conditioning silo and a batch of wet sugar
+
+*Numbered with the batch PR.*
+
+<img src="../figures/gallery/porous_sugar_silo.png" alt="Left three panels: a section of a sugar silo 0.5 m wide and 6 m high, coloured by the moisture of the crystals on a log scale after 0.5, 12 and 48 h. After 0.5 h the upper half is still red (0.05 %), the lower half dark blue (0.005 %); after 12 and 48 h a green band of 0.014 % grows up from the floor to 0.9 m and 3.5 m. Right: moisture, sugar temperature and relative humidity of the air on the axis at six times: a sharp drying front reaches the top within 1 h, a slower cooling front from 40 to 20 °C moves up behind it, and the air leaves at about 82 % relative humidity while the film lasts, 20 % after." width="800" height="418">
+
+`porous_sugar_silo.toml` conditions white sugar in a silo: air at 20 °C
+and 60 % relative humidity enters through the perforated floor at
+0.02 m/s and flows up through crystals of 0.6 mm that come in at 40 °C
+with 0.05 % moisture, a film of saturated sucrose solution on every
+crystal. The bed is a porous region with two temperatures (D271) whose
+matrix carries the moisture X (kg of water per kg of dry sugar),
+`[regions.silo.porous.moisture]` with `isotherm = { model =
+"sucrose-film" }`: the film has the activity of the saturated solution,
+a_w ≈ 0.85 (Vavrinecz solubility, Norrish activity), and below the
+critical moisture of 0.02 % the activity falls to zero with X. The water
+evaporates at the rate G (Y_s − Y), G from h by the heat-mass analogy.
+
+Two fronts move up. The drying front is fast: the air warms up in the
+bed, takes up water until it is in equilibrium with the film and leaves
+at about 82 % relative humidity; the free film is gone after about 1 h.
+The cooling front is slow, because the sugar holds far more heat than the
+air carries: 3.5 m in 48 h. Between the fronts the warm sugar holds the
+air at about 20 % relative humidity and only 0.005 % moisture; behind the
+cooling front the sugar is at 20 °C and takes water back up to the
+equilibrium with the inlet air, 0.014 % (0.6/0.85 of the critical
+moisture). In a real silo the conditioning takes days because of the
+water bound in amorphous sugar; the baseline has no such layer (variant A
+of the [drying assessment](../assessments/sugar-drying-granular-assessment.md)).
+
+<img src="../figures/gallery/porous_sugar_batch_bed.png" alt="Three plots of a batch of wet sugar 0.2 m deep dried by air at 80 °C. Left: the mean moisture falls in a straight line from 1 % to nearly zero in about 90 s, with a band from the lowest to the highest moisture that shows the front passing. Middle: the drying rate against the mean moisture, constant at 0.11 g per kg of sugar and second over most of the range, falling to zero below about 0.2 %. Right: the moisture along the layer at 20, 45 and 70 s: a sharp front that runs from the bottom to the top." width="800" height="283">
+
+`porous_sugar_batch_bed.toml` is the air side of a dryer in the
+one-phase form: a fixed layer of 0.2 m of sugar with 1 % moisture at
+50 °C, air at 80 °C through it at 0.3 m/s. The drying curve (`moisture.csv`)
+has the two periods of a classic Krischer plot: a constant rate while the
+film lasts, set by how much water the air can carry, and a falling rate
+at the end. A drying front runs up the layer, and the layer is dry after
+about 90 s. Most of the latent heat comes from the sugar, which cools from
+50 to 35 °C while the front passes and then warms to the air temperature.
+
+**How it is built.** The moisture is one more value per matrix row,
+advanced by backward Euler after the vapour solve of every outer
+iteration, never below zero. The latent heat sits in the matrix rows of
+the energy matrix, implicit in the matrix temperature. The new moisture
+is eliminated locally in the rate (Y_s(Xⁿ⁺¹) linearised in X), so a fine
+bed, where the gas reaches equilibrium within 10⁻⁴ s, runs with steps of
+a minute. The gas receives the vapour, its mass and its heat on the
+channels of an evaporating spray, booked as `bed moisture` in the species
+and heat ledgers and the first-law summary. `result.json` carries the
+dryer figures: evaporation (kg/h), latent heat, the heat the air gives
+up, the specific energy (kJ per kg of water) and the thermal efficiency.
+The liquid is water by default, or a liquid of the library; the isotherm
+can also be GAB or a table of a_w(X), for other granular goods.
+
+**What this version does not do.** The sugar is at rest: no fluid bed,
+no mixing, no moving crystals (variants A and B, parcels). No bound water
+in amorphous sugar, no stickiness or caking (variants A and C). The
+porous limits hold: laminar, constant density, one process, CPU. Steady
+runs keep the moisture at its start value and give the drying rate of
+that state. The vapour in the gas of the bed is stored with ρ, not ε ρ.
+A plenum of free gas below a bed of this resistance (μ/K ≈ 4·10⁴ Pa s/m²,
+10⁶ times the storage of the gas at a step of a minute) breaks down the
+pressure solver, with or without moisture, so the silo takes its air
+through the floor of the bed.
+
+**What is checked.** A closed box of moist matrix and humid air reaches
+the sorption equilibrium of the GAB isotherm: the gas holds Y_s(X, T_s)
+within 10⁻³, the water the bed gives is the vapour the gas takes within
+2·10⁻³, and the heat balance closes to 10⁻⁴ of the heat stored. A dry matrix takes
+up vapour from the humid gas and warms by the latent heat.
+
+Files: `fields.vtkhdf` (`matrix_moisture`, `matrix_water_activity`,
+`matrix_drying_rate`, `matrix_temperature`, `Y_H2O`), `moisture.csv`,
+`line_axis.csv`, `result.json`. [Recipe sugar-drying](../recipes/porous.md#porous-moisture),
 [case rows](../cases/flow.md#porous-regions).

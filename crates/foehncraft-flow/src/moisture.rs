@@ -51,6 +51,10 @@ use serde::{Deserialize, Serialize};
 
 /// The name of the moisture in the outputs and the restart file.
 pub const FIELD: &str = "matrix_moisture";
+/// The water activity of the matrix in the outputs.
+pub const ACTIVITY_FIELD: &str = "matrix_water_activity";
+/// The drying rate per volume (kg/(m³ s)) in the outputs.
+pub const RATE_FIELD: &str = "matrix_drying_rate";
 
 /// Default Lewis number of the vapour (water in air: α/D ≈ 0.85).
 pub const DEFAULT_LEWIS: f64 = 0.85;
@@ -437,14 +441,11 @@ pub(crate) fn prepare(
     else {
         return Ok(());
     };
-    let Some(y) = sc.field_values(fl.dev.as_mut(), &field)? else {
-        return Ok(());
-    };
     let Some((t, cp, _)) = sc.energy_gas(fl.dev.as_mut())? else {
         return Ok(());
     };
     let pm = sc.porous_matrix_mut().expect("matrix");
-    let rows = pm.moisture_rows(&t, &cp, &y, &rho, p0, step.map(|s| s.dt));
+    let rows = pm.moisture_rows(&t, &cp, &rho, p0, step.map(|s| s.dt));
     let Some(rows) = rows else {
         return Ok(());
     };
