@@ -354,6 +354,45 @@ fn topology_search_goes_around_a_fixed_obstacle() {
     assert!(phi[1] > phi[0], "the obstacle must cost power: {phi:?}");
 }
 
+/// MMA (step 30, T1b) on the 30 × 30 bend: the same problem as the optimality
+/// criteria gives the same power (measured: 1.6 % apart), and the least
+/// fluid volume at a power limit of 0.6 W ends on the limit with less fluid
+/// than the 0.25 of the other problem (measured: Φ = 0.6000 W, fluid 0.2146).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn topology_search_with_mma_matches_oc_and_meets_the_power_limit() {
+    let shrink = |t: String| {
+        t.replace("cells = [60, 60, 1]", "cells = [30, 30, 1]")
+            .replace("filter_radius = 0.03", "filter_radius = 0.06")
+    };
+    let mut res = Vec::new();
+    for (name, file) in [
+        ("t1b_oc", "immersed_topology_bend_helmholtz.toml"),
+        ("t1b_mma", "immersed_topology_bend_mma.toml"),
+        ("t1b_vol", "immersed_topology_bend_min_volume.toml"),
+    ] {
+        let dir = out(name);
+        let r = run(&parse(&shrink(text(file))), name, &dir, |_| {}).unwrap();
+        assert!(r.failures.is_empty(), "{:?}", r.failures);
+        let s = &r.solves[0];
+        assert!(s.converged);
+        res.push(s.topology.clone().expect("topology report"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let (oc, mma, vol) = (&res[0], &res[1], &res[2]);
+    assert!(
+        (mma.objective / oc.objective - 1.0).abs() < 0.05,
+        "{oc:?} {mma:?}"
+    );
+    assert!((mma.fluid_fraction - 0.25).abs() < 5e-3, "{mma:?}");
+    assert!((vol.objective / 0.6 - 1.0).abs() < 0.02, "{vol:?}");
+    assert!(
+        vol.fluid_fraction > 0.18 && vol.fluid_fraction < 0.24,
+        "{vol:?}"
+    );
+    assert!(vol.grey < 0.15, "{vol:?}");
+}
+
 /// Stokes flow through a simple cubic array of penalised spheres: the drag
 /// coefficient F/(6π μ a U) against the series of Hasimoto (1959) and
 /// Sangani & Acrivos (1982), 2.152 at c = 0.0335; with K = 0.01 h² 6.2 %

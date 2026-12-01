@@ -7,6 +7,7 @@ Part of the [Recipes](../recipes.md): put bodies into the flow without meshing t
 | 270 | [Put a body in the flow without meshing it](#penalised-body) |
 | 291 | [Search the shape of a duct with a density field](#topology-search) |
 | t1a | [Make a topology search mesh-independent with a filter and projection](#topology-filters-recipe) |
+| t1b | [Use MMA in a topology search, or minimise the fluid volume at a pressure-drop limit](#topology-mma-recipe) |
 | 313 | [Cut a body out of a mesh](#cut-body) |
 | 310 | [Check an STL surface before it becomes a body](#surface-check) |
 | 315 | [Cut a mesh exactly by an STL surface](#cut-moments) |
@@ -415,3 +416,34 @@ designs = 60
 **Fixed solids.** `[[immersed.body]]` stays solid beside the design, so an obstacle forces the flow around it (`immersed_topology_bend_obstacle.toml`).
 
 **Limits.** The Helmholtz filter is a serial host CG (one rank); the stage table is fixed, not adaptive. Stokes flow only has the exact gradient. IMM101 reports a bad key.
+
+---
+
+<a id="topology-mma-recipe"></a>
+## t1b. Use MMA in a topology search, or minimise the fluid volume at a pressure-drop limit
+
+**Add `optimiser = "mma"`** to `[immersed.topology]`:
+
+```toml
+[immersed.topology]
+optimiser = "mma"            # "oc" (default): optimality criteria, one volume constraint
+move_limit = 0.15            # largest change of γ per update
+# objective = "power"        # default: least power Φ at `fluid_fraction`
+```
+
+**Another problem:** `objective = "volume"` minimises the fluid volume with a limit on the power:
+
+```toml
+optimiser = "mma"
+objective = "volume"
+power_limit = 0.6            # W; for Stokes flow at fixed flow rate Φ = Δp·Q: a pressure-drop limit
+# fluid_fraction is then only the start value
+```
+
+IMM101 refuses `objective = "volume"` without `optimiser = "mma"` or without `power_limit`, and a `power_limit` without it.
+
+**How it works.** Φ is divided by its value at the first update of each stage and the constraint by its limit, so both are of order one. Every update builds the MMA subproblem (asymptotes moved by the sign of the last steps) and solves it through its dual. Each continuation stage starts a new MMA state. The log is the same as with the optimality criteria.
+
+**Use MMA in your own problem.** The crate `foehncraft-opt` has `Mma::step` (one iteration for a caller that evaluates the functions) and `solve` with a `Problem` trait (MMA or GCMMA with inner iterations). Functions of order one, constraints f_i ≤ 0, an elastic penalty c = 1000.
+
+**Limits.** One constraint inside the topology search; the gradient of Φ is exact for Stokes flow only (`convection = false`).

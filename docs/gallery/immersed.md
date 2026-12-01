@@ -7,6 +7,7 @@ Part of the [Example gallery](../gallery.md): bodies in the flow without a body-
 | 270 | [A cylinder put into a box mesh by Brinkman penalisation](#penalised-cylinder) | L13 stage 1 | `[immersed]`, `[[immersed.body]]`, solid fraction, body force, `solid-fraction` field |
 | 291 | [Topology search of a pipe bend, and how accurate the penalised wall is](#topology-bend) | L13 stage 1 | `[immersed.topology]`, `shape = "field"`, `topology.stl`, K/h sweeps, Stokes sphere array, MMS, gradient check, iso-surface benchmark |
 | t1a | [Topology filters: Helmholtz filter, projection, continuation, and a bend around an obstacle](#topology-filters) | step 30 T1a | `filter = "helmholtz"`, `projection_beta`, `[[immersed.topology.stage]]`, `[[immersed.body]]` as fixed solid |
+| t1b | [Topology search with MMA: least power, and least fluid volume at a pressure-drop limit](#topology-mma) | step 30 T1b | `optimiser = "mma"`, `objective = "volume"`, `power_limit`, crate `foehncraft-opt` |
 | 313 | [A cylinder cut out of a box mesh: sharp walls on cut cells](#cut-cylinder) | L13 stage 2 | `[immersed] method = "cut"`, `[immersed.cut]`, cut and merged cells, body walls as boundaries, cut benchmark (marching cubes, exact crossings, dual-contouring wall point) |
 | 310 | [A dirty STL body: surface check, winding number and signed distance](#dirty-stl-winding) | L13 stage 0 | `mesh.surface`, IMM001 to IMM009, `foehncraft_mesh::surface` (winding number, signed distance, crossings) |
 | 315 | [Signed distance by three methods, and a sphere cut exactly out of a mesh](#sdf-benchmark-cut) | L13 stage 0 | signed-distance benchmark (ours, fast sweeping, heat method), `Surface::cut_moments` (volume fractions, apertures, wall pieces) |
@@ -1080,3 +1081,25 @@ python3 -m tools.plot.topology_obstacle docs/figures/gallery/topology_obstacle.p
 ```
 
 Recipe: [t1a](../recipes/immersed.md#topology-filters-recipe). Case files: `immersed_topology_bend_helmholtz.toml`, `immersed_topology_bend_obstacle.toml`. Gaps: the filter is a serial host CG, no filter benchmark yet, the continuation table is fixed.
+
+---
+
+<a id="topology-mma"></a>
+## t1b. Topology search with MMA (step 30, T1b)
+
+<img src="../figures/gallery/topology_mma.png" alt="Three panels. Left and middle: the unit-square pipe bend designed with MMA; a blue fluid channel from the upper left to the lower right in a magenta solid with a black surface outline, the middle one slimmer. Right: the objective over 150 design updates for the optimality criteria and MMA lying on top of each other and falling in steps, and for the volume problem settling at the dotted 0.6 W limit." width="1500" height="480">
+
+The new crate `foehncraft-opt` holds the method of moving asymptotes (MMA, Svanberg 1987) and its globally convergent variant (GCMMA, Svanberg 2002), written from the papers. `optimiser = "mma"` in `[immersed.topology]` replaces the optimality criteria: the functions are scaled to order one, the step is one convex subproblem solved through its dual, and `move_limit` bounds the change of γ per update.
+
+On the bend of t1a (least power at a fluid fraction of 0.25) MMA agrees with the optimality criteria: Φ 0.373 W against 0.374 W. The optimality criteria have one constraint, the volume; MMA takes any. `immersed_topology_bend_min_volume.toml` turns the problem around: `objective = "volume"` minimises the fluid volume with Φ ≤ `power_limit` (0.6 W). For Stokes flow at a fixed flow rate Φ = Δp·Q, so this is the smallest channel for a given pressure drop. The search ends at Φ = 0.600 W with a fluid fraction of 0.203 (150 updates, about 15 s each).
+
+The optimiser is checked on analytic problems in `crates/foehncraft-opt`: Svanberg's cantilever beam (f = 1.33996 at x = 6.016, 5.309, 4.494, 3.502, 2.153; MMA on the box [1, 10], GCMMA also on [0.01, 100]), a problem with two active constraints and known multipliers, an unconstrained problem and an infeasible start.
+
+```sh
+target/release/foehn flow examples/cases/flow/immersed_topology_bend_mma.toml --out output/mma
+target/release/foehn flow examples/cases/flow/immersed_topology_bend_min_volume.toml --out output/vol
+python3 -m tools.plot.topology_mma docs/figures/gallery/topology_mma.png output/helm output/mma output/vol
+cargo test -p foehncraft-opt --release
+```
+
+Recipe: [t1b](../recipes/immersed.md#topology-mma-recipe). Case files: `immersed_topology_bend_mma.toml`, `immersed_topology_bend_min_volume.toml`. Gaps: inside the search only MMA runs (GCMMA needs extra flow solves per design and is in the generic `solve` driver only); one volume or power constraint so far; the dual of several constraints is solved by projected gradient, not a Newton method.
