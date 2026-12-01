@@ -14,6 +14,7 @@ Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bu
 | 386 | [Make SLW tables (ALBDF) and check the SLW model in a slab from line-by-line spectra](#slw-albdf) |
 | 387 | [Make FSCK and SLW look-up tables from line-by-line spectra](#kdist-tables) |
 | 387a | [Let a gas radiate by an FSCK or SLW look-up table in a conjugate case](#kdist-flow) |
+| 387f | [Build FSCK and SLW tables of real flue gas from HITEMP and use them in a flow](#kdist-hitemp) |
 
 ---
 
@@ -282,10 +283,12 @@ call takes the bundles that bring a full window of the mean to `error`
 (the error falls as 1/√bundles; at most 4 times more or fewer than the
 last call). After `interval` solves the power the cells and walls emit at
 the current temperatures is compared with what they emitted at the last
-call; a call comes when it has moved by more than `change` (by default the
-error of the mean), and after `max_interval` solves in any case. When the
-emission has moved by more than the noise of one call, the running mean
-starts again from the new call. Between calls the source stays frozen
+call; a call comes when it has moved by more than `change` (by default a
+third of the error of the mean; the change is summed with its sign within
+blocks of about √n neighbouring cells or faces, so the noise of single
+cells cancels), and after `max_interval` solves in any case. When the
+emission has drifted by more than the noise of one call since the first
+call of the running mean, the mean starts again from the new call. Between calls the source stays frozen
 with its emission linearised in T, so the energy equation stays stable.
 
 `surroundings.<boundary>` makes an inlet or outlet a black surface at that
@@ -416,21 +419,26 @@ which bands carry the heat to a wall, or to build the tables of a band
 model from a spectroscopic database. The tool runs offline, outside a flow
 run.
 
-**1. The line list.** Real spectra come from HITEMP 2010 (water vapour,
-carbon dioxide) or HITRAN, free at [hitran.org](https://hitran.org/hitemp/)
-(HITRAN asks you to register for its line-by-line search and API; the
-HITEMP 2010 files are linked from its page). Decompress the `.par.bz2`
-files (`bunzip2`) and get the TIPS partition sums of the main
-isotopologues (`q1.txt` for water, `q7.txt` for carbon dioxide, two
-columns T Q). Keep both outside the repository and cite them (Rothman et
-al. 2010; Gamache et al. 2021). Without them, `synthetic` gives an open
-test list in the same format; its spectrum is not that of any molecule.
+**1. The line list.** Real spectra come from HITEMP (water vapour of
+HITEMP 2010, carbon dioxide of HITEMP 2024) or HITRAN, free at
+[hitran.org](https://hitran.org/hitemp/) with a free HITRAN account (the
+files are behind the login). The H₂O list comes as zip pieces by
+wavenumber (`01_00000-00050_HITEMP2010.zip` …), the CO₂ list as one
+`02_HITEMP2024.par.bz2` (6 GB packed, 326 million lines). Cut them to the
+window and the intensity you need with `tools/data/extract_hitemp.py`
+(it reads plain, `.bz2` and `.zip` files, see recipe 387f), and get the
+TIPS partition sums of the main isotopologues from
+[hitran.org/data/Q](https://hitran.org/data/Q/) (`q1.txt` for water,
+`q7.txt` for carbon dioxide, two columns T Q, no login). Keep both outside
+the repository and cite them (Rothman et al. 2010; Hargreaves et al. 2025;
+Gamache et al. 2021). Without them, `synthetic` gives an open test list in
+the same format; its spectrum is not that of any molecule.
 
 **2. The case file.**
 
 ```toml
 [lbl]
-lines = ["../hitemp/01_HITEMP2010.par", "../hitemp/02_HITEMP2010.par"]
+lines = ["../hitemp/h2o_cut.par", "../hitemp/co2_cut.par"]   # cut by tools/data/extract_hitemp.py
 partition = { H2O = "../hitemp/q1.txt", CO2 = "../hitemp/q7.txt" }
 grid = { start = 150.0, end = 9000.0, step = 0.01 }   # cm⁻¹
 wing = 25.0                 # line cut from the centre (cm⁻¹)
@@ -691,5 +699,75 @@ check of the model error: they should agree within a few per cent.
 **Cases**: `examples/cases/flow/cht_flue_gas_duct_fsck.toml` with
 `flue_gas_fsck.json` and `flue_gas_slw.json`, made by
 `examples/cases/radiation/lbl_flue_gas_tables.toml` (gallery 387a).
+
+[↑ back to top](#thermal-radiation)
+
+---
+
+<a id="kdist-hitemp"></a>
+## 387f. Build FSCK and SLW tables of real flue gas from HITEMP and use them in a flow
+
+**When.** A conjugate case with H₂O/CO₂ gas should radiate with the real
+spectrum, and the tables in the repository (`hitemp_fsck.json`,
+`hitemp_slw.json`: 300 to 1700 K, x_H₂O 0.05 to 0.15, x_CO₂ 0.03 to 0.09,
+1 atm) do not cover its temperatures or mole fractions. If they do, skip
+to step 4.
+
+**1. Download** (a free HITRAN account, [hitran.org/hitemp](https://hitran.org/hitemp/))
+into a folder `hitemp` next to the repository: the H₂O pieces
+`01_*_HITEMP2010.zip` (3.2 GB), the CO₂ file `02_HITEMP2024.par.bz2`
+(6.0 GB), and `q1.txt`, `q7.txt` from [hitran.org/data/Q](https://hitran.org/data/Q/).
+Do not unpack them; the cut reads them packed.
+
+**2. Cut the lists** (from the repository folder; minutes per file):
+
+```
+python3 tools/data/extract_hitemp.py ../hitemp/h2o_cut.par ../hitemp/01_*_HITEMP2010.zip --nu 225 6025 --smin 1e-25 --tmax 2000
+python3 tools/data/extract_hitemp.py ../hitemp/co2_cut.par ../hitemp/02_HITEMP2024.par.bz2 --nu 225 6025 --smin 1e-25 --tmax 2000
+```
+
+`--nu` is the wavenumber window (cm⁻¹; keep 25 cm⁻¹ of wing beyond the
+grid), `--smin` the intensity (cm/molecule) a line must reach at some
+temperature up to `--tmax`. The test S(T) ≤ S₂₉₆ exp(c₂E″(1/296 − 1/T))
+leaves out the partition sum and so keeps a few lines too many, never too
+few. At 10⁻²⁵ the cut keeps 6.6 million H₂O and 55.7 million CO₂ lines;
+10⁻²⁷ keeps 199 million CO₂ lines (about 30 GB).
+
+**3. Build the tables.** Edit the axes of
+`examples/cases/radiation/lbl_hitemp_tables.toml` (temperatures from below
+the coldest wall to above the hottest gas, the mole fractions around the
+case, the reference state the hot gas), then
+
+```
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_hitemp_tables.json
+```
+
+writes `output/lbl_hitemp_tables/hitemp_fsck.json`, `hitemp_slw.json` and
+`lbl.json` (the lines read, the Planck mean of the reference state). The
+72 states of the case take about one hour on an iMac. The tables are our
+own numbers; their `provenance` names the lines and the grid.
+
+**4. Use them** as in recipe 387a: copy the JSON next to the case and set
+
+```toml
+[radiation.gas]
+model = "fsck"                 # or "slw"
+table = "hitemp_fsck.json"
+x_h2o = 0.10
+x_co2 = 0.06
+```
+
+**5. Check.** FSCK and SLW from the same spectra should agree within a
+few per cent (0.1 % in gallery 387f); WSGG (`--set
+radiation.gas.model=wsgg`, Bordbar 2014) is an independent route and
+lands within a few per cent; a grey gas of the Planck mean overestimates
+the emission. A steady run with a thick gas should stop like the others:
+`result.json` `radiation` `settled` true, `in_mean` well above 1. A run
+that ends at `max_iterations` with `in_mean` 1 restarts its mean at every
+call; set `[radiation] change` (for example 0.01) and report it.
+
+**Cases**: `examples/cases/flow/cht_flue_gas_duct_fsck.toml` with
+`hitemp_fsck.json` and `hitemp_slw.json`, made by
+`examples/cases/radiation/lbl_hitemp_tables.toml` (gallery 387f).
 
 [↑ back to top](#thermal-radiation)

@@ -302,7 +302,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   record; tables of one grey gas give the grey result to 1 %, and in a
   flue-gas duct of synthetic gas FSCK and SLW agree within 0.2 % on the
   heat into the walls, where a grey gas of the Planck mean gives 7.5 % more
-  ([gallery 387a](gallery/radiation.md#kdist-flow)).
+  ([gallery 387a](gallery/radiation.md#kdist-flow)). With tables of real
+  H₂O/CO₂ built from HITEMP (in the repository, `hitemp_fsck.json` and
+  `hitemp_slw.json`; the line lists stay outside) FSCK and SLW agree within
+  0.4 % and WSGG of Bordbar 2014 lands 2 % above them
+  ([gallery 387f](gallery/radiation.md#kdist-hitemp)); the controller of
+  the radiation calls sums the change of the emission with its sign over
+  blocks of neighbouring cells, so a thick gas settles like a thin one.
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element
   solver for reed valves and other parts the flow moves (L53):
   Euler–Bernoulli and Timoshenko beams, MITC4 and MITC3+ shells (plates

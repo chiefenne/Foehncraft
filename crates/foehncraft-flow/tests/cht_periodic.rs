@@ -586,7 +586,9 @@ fn slab_with_conduction_and_radiation_matches_the_exact_solution() {
     // the controller: the mean reached its target, the bundles stayed in
     // their bounds and the calls spread out once the temperatures settled
     assert!(rad.mean_error < 0.0075, "mean error {}", rad.mean_error);
-    assert!((5000..=400_000).contains(&rad.bundles), "{}", rad.bundles);
+    // the bundles of a call are shared among the emitters in whole numbers, so
+    // a call at the floor of `min_bundles` may carry a few bundles fewer
+    assert!((4950..=400_000).contains(&rad.bundles), "{}", rad.bundles);
     assert!(rad.interval > 5, "last interval {}", rad.interval);
     let e = t.energy.as_ref().unwrap();
     assert!(e.relative < 1e-3, "{e:?}");

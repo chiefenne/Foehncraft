@@ -14,6 +14,7 @@ Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo t
 | 386 | [SLW and the ALBDF tables from the line-by-line spectra](#slw-albdf) | RA3 | tool `radiation.lbl`; `[lbl.slab] slw`, `[lbl.albdf]` |
 | 387 | [FSCK and SLW look-up tables from the line-by-line spectra](#kdist-tables) | RA4 | tool `radiation.lbl`; `[[lbl.table]]`; `foehncraft_radiation::kdist_table` |
 | 387a | [A flue-gas duct whose gas radiates by FSCK and SLW look-up tables](#kdist-flow) | RA4 | `[radiation.gas]` `model = "fsck"`, `"slw"`, `table` |
+| 387f | [The flue-gas duct with real spectra: FSCK and SLW tables built from HITEMP, against WSGG and a grey gas](#kdist-hitemp) | RA4 | `examples/cases/flow/hitemp_fsck.json`, `hitemp_slw.json`; `result.json` `radiation` `in_mean`, `change`, `imbalance`, `settled` |
 
 ---
 
@@ -322,17 +323,22 @@ bring the running mean of the absorbed powers to the target standard
 error: the error of a call falls as 1/√N, so the next call takes N
 (e/e_target)², within the bounds. With `max_interval` above `interval`,
 a call comes only when the power the walls emit at the current
-temperatures has moved since the last call by more than the error of the
-mean (no call while the source is converged within its own noise), and
-after 200 solves in any case. When it has moved by more than the noise of
-one call, the mean starts again from the new call, because the earlier
-calls saw temperatures the field has left. Between calls the source stays
+temperatures has moved since the last call by more than a third of the
+error of the mean (no call while the source is converged within its own
+noise), and after 200 solves in any case; the change is summed with its
+sign within blocks of neighbouring faces, so the noise of single faces
+cancels and a moving front counts (gallery 387f). When the emission has
+drifted by more than the noise of one call since the first call of the
+running mean, the mean starts again from the new call, because the
+earlier calls saw temperatures the field has left. Between calls the source stays
 as it was, its emission linearised in T, so the energy equation stays
 stable however far apart the calls are.
 
-**Result.** 268 radiation calls with 2.73 million bundles in all, 10 000
-in most calls; the mean error at the end is 0.93 %. Radiation takes 3.9 s
-of the 139 s run (2.8 %); the same run without radiation takes 141 s.
+**Result.** 248 radiation calls with 2.53 million bundles in all, 10 000
+in most calls; the mean error at the end is 0.53 %. Radiation takes 9.9 s
+of the run (4.3 %, measured with three other runs on the machine; on a
+quiet machine before the change of gallery 387f, 268 calls took 3.9 s of
+139 s); the same run without radiation takes 141 s.
 The radiation moves heat along the channel ahead of the convective front:
 at 600 s the middle of the brick is 678 K against 656 K without
 radiation, and the air leaves at 742 K against 723 K. At the end the
@@ -343,11 +349,11 @@ to 10⁻¹² relative.
 
 The own reference is the same case with radiation on a fixed dense
 schedule (200 000 bundles every 2 solves: 2436 calls with 487 million
-bundles, 178 times those of the controlled run, and about 750 s of the
-15 min run, measured while a second run shared the machine). The two runs
-agree to 0.8 K in the air leaving the channel and to 2.1 K in the ceramic
+bundles, 193 times those of the controlled run, and about 880 s of the
+18 min run, measured while other runs shared the machine). The two runs
+agree to 1.3 K in the air leaving the channel and to 2.2 K in the ceramic
 at any time, while radiation itself moves these temperatures by up to
-20 K and 27 K; the dots of the fixed run lie on the lines of the
+20 K and 25 K; the dots of the fixed run lie on the lines of the
 controlled run in the right picture.
 
 **The slab with conduction and radiation.** The exact check of the
@@ -822,7 +828,7 @@ and 18 kB of JSON next to the case.
 | grey, κ = 0.151 1/m (Planck mean of the table at 1500 K) | 80.0 kW/m | 21.5 kW/m | 92.2 kW/m | 1018 / 1122 K | 10, 2.0 of 8.1 s |
 | no radiation | | | 13.4 kW/m | 1308 / 1496 K | 0.7 s |
 
-All runs converge (717, 717, 619 and 73 iterations), the radiation ledger
+All runs converge (533, 531, 619 and 73 iterations; 717, 717, 619 and 73 before the controller change of gallery 387f), the radiation ledger
 closes, and no look-up is clamped. FSCK and SLW agree within 0.2 % on the
 heat into the walls and within 6 K on the gas. The grey gas of the Planck
 mean emits 70 % more: the strong lines are optically thick within a few
@@ -849,4 +855,99 @@ target/release/foehn flow $C --out output/duct_grey --set radiation.gas.model=gr
 # without radiation: a copy of the case without its [radiation] and [radiation.gas] tables, run to output/duct_norad
 pip install matplotlib numpy h5py
 python3 -m tools.plot.flue_gas_duct_kdist output/duct_fsck output/duct_slw output/duct_grey output/duct_norad docs/figures/gallery
+```
+
+---
+
+<a id="kdist-hitemp"></a>
+## 387f. The flue-gas duct with real spectra: FSCK and SLW tables built from HITEMP
+
+<img src="../figures/gallery/flue_gas_duct_hitemp_temperature.png" alt="Three side views of the plane duct of gallery 387a, 2 m long and 240 mm high between steel walls 20 mm thick, the height stretched two times, coloured by temperature from 400 K (blue) to 1500 K (red). Top: the gas radiates by the FSCK table built from HITEMP; the hot core cools from 1500 K at the inlet through dark red and orange to yellow-green about 940 K at the outlet, with green and cyan layers of 700 to 900 K along both walls. Middle: WSGG of Bordbar 2014; nearly the same picture, the core a little cooler, about 910 K at the outlet. Bottom: a grey gas of the table's Planck mean; the core turns yellow already at 0.75 m and green about 820 K at the outlet. The steel stays near 400 to 450 K in all three" width="800" height="649">
+
+<img src="../figures/gallery/flue_gas_duct_hitemp_profiles.png" alt="Left: the heat flux through the lower steel wall into the cooling along the duct on a logarithmic axis. FSCK from HITEMP (red line), SLW from HITEMP (purple dashes) and WSGG (green line) lie on top of each other from 130 kW/m² at the inlet down to 9 kW/m² at 1.5 m and up to 25 kW/m² at the outlet; both walls take 100.3, 100.7 and 102.3 kW/m. The grey gas (orange dots) starts higher and dips lower, 105.5 kW/m. The synthetic gas of gallery 387a (thin grey line) lies below, 85.8 kW/m; without radiation (blue dash-dots) 13.4 kW/m. Right: the gas temperature on the centre plane. FSCK and SLW fall from 1500 to 945 and 940 K on one line, WSGG to 907 K, the grey gas bends down to 819 K, the synthetic gas only to 1259 K, and without radiation the centre stays at 1496 K" width="800" height="320">
+
+**What it is.** The duct of gallery 387a again, now with the spectrum of
+real water vapour and carbon dioxide. The FSCK and SLW tables
+(`hitemp_fsck.json`, `hitemp_slw.json`, next to the case) were built by
+`radiation.lbl` from the HITEMP line lists on the maintainer's machine:
+water vapour of HITEMP 2010 (Rothman et al. 2010) and carbon dioxide of
+HITEMP 2024 (Hargreaves et al. 2025), cut by `tools/data/extract_hitemp.py`
+to 225–6025 cm⁻¹ and to lines above 10⁻²⁵ cm/molecule at some temperature
+up to 2000 K: 6.6 million H₂O and 55.7 million CO₂ lines. The spectra
+were computed with Voigt lines on a grid of 0.02 cm⁻¹ from 250 to
+6000 cm⁻¹ (287 501 points), for 72 states (300 to 1700 K in steps of
+200 K, 3 × 3 mole fractions around the gas), in 61 minutes. The line
+lists stay out of the repository; the two tables are our own numbers
+derived from them (26 and 17 kB). The flue gas of 10 % H₂O and 6 % CO₂ at
+1500 K has a Planck-mean absorption coefficient of 0.825 1/m, and the
+table's band holds 84 % of the blackbody emission at 1500 K (the
+synthetic gas: 65 %).
+
+**Result.** WSGG of Bordbar et al. (2014), a correlation fitted to
+line-by-line results of HITEMP 2010 that knows nothing of our tables,
+lands within 2 % of the HITEMP tables on the heat into the walls and
+within 38 K on the gas at the outlet: two independent routes from the same
+kind of data agree.
+
+| gas | radiation into the walls | net emission of the gas | heat through both walls | gas at the outlet, mean / centre | iterations, radiation calls, time |
+|---|---|---|---|---|---|
+| FSCK table from HITEMP, 16 g points | 85.7 kW/m | 29.1 kW/m | 100.3 kW/m | 875 / 945 K | 198, 20, 12.8 s |
+| SLW table from HITEMP, 10 grey gases | 86.0 kW/m | 29.3 kW/m | 100.7 kW/m | 872 / 940 K | 383, 19, 9.4 s |
+| WSGG, Bordbar et al. 2014, 4 grey gases | 88.6 kW/m | 32.0 kW/m | 102.3 kW/m | 846 / 907 K | 158, 12, 4.6 s |
+| grey, κ = 0.825 1/m (Planck mean of the table at 1500 K) | 93.9 kW/m | 39.3 kW/m | 105.5 kW/m | 774 / 819 K | 526, 10, 3.2 s |
+| FSCK table of the synthetic gas (387a) | 72.2 kW/m | 12.5 kW/m | 85.8 kW/m | 1127 / 1259 K | 533, 10, 7.4 s |
+| no radiation | | | 13.4 kW/m | 1308 / 1496 K | 73 |
+
+All runs converge, the radiation ledger closes, and no look-up is
+clamped. FSCK and SLW agree within 0.4 % on the heat and within 5 K on
+the gas. The real gas emits 2.3 times what the synthetic one did, and the
+heat into the walls rises by 17 %, so the outlet gas is 252 K cooler. The
+grey gas of the Planck mean still emits a third more than the spectral
+models: the band centres of H₂O and CO₂ are optically thick over the
+duct height and absorb most of what they emit.
+
+**The radiation calls in a thick gas.** With the real tables the first
+runs did not stop: the controller of RA1 made a call at every
+`interval` (600 calls in 3000 iterations), and the running mean started
+again at every call. In the thick g points every cell absorbs nearly what
+it emits, so the noise of one call moves each cell's temperature, and so
+its emission, at random. The controller summed |E(T) − E(T*)| cell by
+cell and read that noise as a moving field. It now sums the change with
+its sign within blocks of about √n neighbouring cells (faces of a wall
+group) and adds the blocks: the noise cancels within a block, a front that
+moves over more than a block counts in full. Two more changes came out of
+the check of the honeycomb charge of gallery 384 against its dense fixed
+schedule: the running mean starts again when the emission has drifted by
+more than the noise of one call since the first call of the mean (not
+only since the last call), and by default a call comes when the emission
+has moved by a third of the mean error (it was the full mean error),
+since between calls the absorbed power stays frozen and its lag adds up
+in a transient. The synthetic duct now stops after 533 instead of 717
+iterations with the same 10 calls and results; the WSGG channel of
+gallery 384a runs as before; the honeycomb charge takes 248 calls (was
+268) and stays within 1.3 K of the dense schedule in the outlet air and
+2.2 K in the ceramic. `result.json` `radiation` now also records
+`in_mean` (the calls in the running mean), `change`, `imbalance` and
+`settled`, the numbers of the steady stop.
+
+```
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow/cht_flue_gas_duct_fsck.toml
+target/release/foehn flow $C --out output/hitemp_fsck --set radiation.gas.table=hitemp_fsck.json
+target/release/foehn flow $C --out output/hitemp_slw --set radiation.gas.model=slw --set radiation.gas.table=hitemp_slw.json
+target/release/foehn flow $C --out output/hitemp_wsgg --set radiation.gas.model=wsgg
+target/release/foehn flow $C --out output/hitemp_grey --set radiation.gas.model=grey --set materials.flue-gas.absorption_coefficient=0.8247
+target/release/foehn flow $C --out output/duct_fsck
+# without radiation: a copy of the case without its [radiation] and [radiation.gas] tables, run to output/duct_norad
+pip install matplotlib numpy h5py
+python3 -m tools.plot.flue_gas_duct_hitemp output/hitemp_fsck output/hitemp_slw output/hitemp_wsgg output/hitemp_grey output/duct_fsck output/duct_norad docs/figures/gallery
+```
+
+To remake the tables (HITEMP needs a free HITRAN account; recipe 387f):
+
+```
+# the line lists and q1.txt, q7.txt in a folder hitemp next to the repository
+python3 tools/data/extract_hitemp.py ../hitemp/h2o_cut.par ../hitemp/01_*_HITEMP2010.zip --nu 225 6025 --smin 1e-25 --tmax 2000
+python3 tools/data/extract_hitemp.py ../hitemp/co2_cut.par ../hitemp/02_HITEMP2024.par.bz2 --nu 225 6025 --smin 1e-25 --tmax 2000
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_hitemp_tables.json   # about one hour
 ```
