@@ -88,6 +88,8 @@ pub enum Category {
     Spray,
     /// Thermal radiation: the line-by-line reference of gas spectra (RA3).
     Radiation,
+    /// Flow sessions: the stepping API (D105).
+    Session,
 }
 
 impl Category {
@@ -111,6 +113,7 @@ impl Category {
             Self::Journal => "journal",
             Self::Spray => "spray",
             Self::Radiation => "radiation",
+            Self::Session => "session",
         }
     }
 }

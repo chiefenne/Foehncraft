@@ -110,7 +110,7 @@ with fc.Session("examples/cases/flow/session_cavity_teacher.toml") as s:
     s.restore("base")               # back; advancing again gives the same bits
 ```
 
-The same functions are the tools `flow.session.open`, `advance`, `get`,
+The same functions are the tools `session.open`, `advance`, `get`,
 `set`, `snapshot`, `restore`, `info`, `close` and `list` (an MCP host or
 `fc.call` reaches them). A script of calls runs in one process from the
 command line, so the session lives through it:

@@ -1477,7 +1477,7 @@ inversion.
 
 | | |
 |---|---|
-| Code | `python/foehncraft/inversion.py` (`eki`, `RandomField`), on the session tools `flow.session.*` and the correction field `beta` (D104) |
+| Code | `python/foehncraft/inversion.py` (`eki`, `RandomField`), on the session tools `session.*` and the correction field `beta` (D104) |
 | Case file | `flow/backstep_validation.toml` with k-ω SST (the switches of `examples/studies/backstep_validation.py`), data `examples/studies/backstep/data` |
 | Script | `examples/python/inversion_backstep_sst.py` (`--redraw` draws the figure of a finished run again) |
 | Recipe | [388d](../recipes/turbulence.md#field-inversion) |

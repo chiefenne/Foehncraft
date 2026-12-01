@@ -5,7 +5,7 @@ Part of the [Example gallery](../gallery.md): cases built, run and studied from 
 | # | Example | Stage | Feature |
 |---|---|---|---|
 | 24 | [A parametric study from Python: Couette flow with a viscosity gradient](#python-study) | 5 | `foehncraft` package: `Case`, expressions, `run`, callbacks, `Result`, `study` |
-| 388a | [The solver as teacher: a flow session held in memory](#solver-as-teacher) | D105 | `foehncraft.Session`, tools `flow.session.*`: advance, fields in and out, snapshots |
+| 388a | [The solver as teacher: a flow session held in memory](#solver-as-teacher) | D105 | `foehncraft.Session`, tools `session.*`: advance, fields in and out, snapshots |
 
 ---
 
@@ -82,7 +82,7 @@ python examples/python/session_solver_as_teacher.py \
     --image docs/figures/gallery/session_solver_as_teacher.png
 ```
 
-The same steps are tools (`flow.session.open`, `advance`, `get`, `set`,
+The same steps are tools (`session.open`, `advance`, `get`, `set`,
 `snapshot`, `restore`, `info`, `close`, `list`), so an MCP host can drive
 a session too, and a script of calls replays from the command line:
 `foehn run --script examples/cases/tools/session_cavity_stepping.jsonl`.

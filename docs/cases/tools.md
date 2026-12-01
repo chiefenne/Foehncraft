@@ -17,7 +17,7 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `water_at_330.json` | `materials.show` | water from the material database at 330 K |
 | `ramp_expression.json` | `expression.eval` | a ramped parabolic inlet profile with constants, at three points |
 | `scalar_mms.json` | `study.scalar` | the manufactured-solution sweep of scalar transport on polygons (observed order about 2) |
-| `session_open_cavity.json` | `flow.session.open` | opens the cavity of `flow/session_cavity_teacher.toml` as a flow session (D105); the session lives as long as the process, so from the command line it is useful inside a script |
+| `session_open_cavity.json` | `session.open` | opens the cavity of `flow/session_cavity_teacher.toml` as a flow session (D105); the session lives as long as the process, so from the command line it is useful inside a script |
 | `session_cavity_stepping.jsonl` | `journal.replay` | a script of the stepping API (D105): open, advance 100, snapshot, advance 50, restore, advance 50, get, info, close, all in one process with `foehn run --script` |
 | `cavity_session.jsonl` | `journal.replay` | a script of four calls (check, run, derive, read) for `foehn run --script` (D197); not an input of `foehn call` but its `script` |
 | `equilibrium_methane_air.json` | `chemistry.equilibrium` | the adiabatic flame state of stoichiometric methane and air from 298.15 K with GRI-Mech 3.0 (T = 2224.9 K, SF2) |

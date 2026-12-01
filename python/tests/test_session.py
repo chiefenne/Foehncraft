@@ -39,5 +39,5 @@ def test_errors_carry_their_codes():
         with pytest.raises(fc.FoehncraftError) as e:
             s.restore("never")
         assert e.value.code == "SES004"
-    r = fc.call("flow.session.advance", session="s999")
+    r = fc.call("session.advance", session="s999")
     assert r["diagnostics"][0]["code"] == "SES002"

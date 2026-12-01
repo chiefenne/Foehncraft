@@ -77,15 +77,15 @@ def test_every_tool_through_call(tmp_path):
         "result.read": {"dir": out},
         "result.page": {"dir": out, "series": "residuals", "limit": 5},
         # the stepping API (D105): `session` is filled in after the open
-        "flow.session.open": {"case": CASES / "session_cavity_teacher.toml"},
-        "flow.session.info": {"session": None},
-        "flow.session.advance": {"session": None, "n": 3},
-        "flow.session.get": {"session": None, "fields": ["pressure"]},
-        "flow.session.set": {"session": None, "fields": {}},
-        "flow.session.snapshot": {"session": None, "name": "a"},
-        "flow.session.restore": {"session": None, "name": "a"},
-        "flow.session.close": {"session": None},
-        "flow.session.list": {},
+        "session.open": {"case": CASES / "session_cavity_teacher.toml"},
+        "session.info": {"session": None},
+        "session.advance": {"session": None, "n": 3},
+        "session.get": {"session": None, "fields": ["pressure"]},
+        "session.set": {"session": None, "fields": {}},
+        "session.snapshot": {"session": None, "name": "a"},
+        "session.restore": {"session": None, "name": "a"},
+        "session.close": {"session": None},
+        "session.list": {},
         # live control (L19): no run listens in a finished run's folder
         "run.status": {"dir": out},
         "run.stop": {"dir": out},
@@ -156,12 +156,12 @@ def test_every_tool_through_call(tmp_path):
         # the limitations of the output in the envelope (D199)
         assert r["limitations"] == (r["result"] or {}).get("limitations", []), tool
         results[tool] = r["result"]
-        if tool == "flow.session.open":
+        if tool == "session.open":
             for v in inputs.values():
                 if "session" in v:
                     v["session"] = r["result"]["session"]
     assert results["expression.eval"]["values"] == [2.5]
-    assert len(results["flow.session.advance"]["rows"]) == 3
+    assert len(results["session.advance"]["rows"]) == 3
     assert "viscosity = 0.02" in results["case.resolve"]["toml"]
     assert results["case.check"]["ok"]
     assert results["flow.run"]["format"] == "foehncraft.result"

@@ -1,4 +1,4 @@
-//! `flow.session.*`: the stepping API (D105) as tools.
+//! `session.*`: the stepping API (D105) as tools.
 //!
 //! A session keeps a flow solver in memory between calls
 //! ([`foehncraft_flow::session::Session`]): open it from a case file,
@@ -96,7 +96,7 @@ fn state(id: &str, s: &Session) -> SessionState {
     }
 }
 
-/// Input of `flow.session.open`.
+/// Input of `session.open`.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OpenInput {
@@ -113,7 +113,7 @@ pub struct OpenInput {
     pub backend: Option<String>,
 }
 
-/// Output of `flow.session.open` and `flow.session.info`.
+/// Output of `session.open` and `session.info`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct InfoOutput {
     /// The session.
@@ -152,14 +152,14 @@ fn info(id: &str, s: &mut Session) -> Result<InfoOutput> {
     })
 }
 
-/// `flow.session.open`.
+/// `session.open`.
 pub struct Open;
 
 impl Tool for Open {
-    const ID: &'static str = "flow.session.open";
+    const ID: &'static str = "session.open";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "Open a flow session (D105): build the solver of a case once and keep it in memory for `advance`, `get`, `set`, `snapshot` and `restore`; writes no files.";
-    const CATEGORY: Category = Category::Flow;
+    const CATEGORY: Category = Category::Session;
     const ACTION: Action = Action::Read;
     type Input = OpenInput;
     type Output = InfoOutput;
@@ -193,19 +193,19 @@ impl Tool for Open {
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SessionInput {
-    /// Session id (from `flow.session.open`).
+    /// Session id (from `session.open`).
     pub session: String,
 }
 
-/// `flow.session.info`.
+/// `session.info`.
 pub struct Info;
 
 impl Tool for Info {
-    const ID: &'static str = "flow.session.info";
+    const ID: &'static str = "session.info";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str =
         "The state of a flow session: position, time, its fields and its snapshots.";
-    const CATEGORY: Category = Category::Flow;
+    const CATEGORY: Category = Category::Session;
     const ACTION: Action = Action::Read;
     type Input = SessionInput;
     type Output = InfoOutput;
@@ -215,7 +215,7 @@ impl Tool for Info {
     }
 }
 
-/// Input of `flow.session.advance`.
+/// Input of `session.advance`.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdvanceInput {
@@ -233,7 +233,7 @@ fn one() -> usize {
     1
 }
 
-/// Output of `flow.session.advance`.
+/// Output of `session.advance`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct AdvanceOutput {
     /// The session after the call.
@@ -243,14 +243,14 @@ pub struct AdvanceOutput {
     pub rows: Vec<AdvanceRow>,
 }
 
-/// `flow.session.advance`.
+/// `session.advance`.
 pub struct Advance;
 
 impl Tool for Advance {
-    const ID: &'static str = "flow.session.advance";
+    const ID: &'static str = "session.advance";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "Advance a flow session by n outer iterations (steady) or n time steps (transient); returns the residuals of each.";
-    const CATEGORY: Category = Category::Flow;
+    const CATEGORY: Category = Category::Session;
     const ACTION: Action = Action::Read;
     type Input = AdvanceInput;
     type Output = AdvanceOutput;
@@ -280,18 +280,18 @@ impl Tool for Advance {
     }
 }
 
-/// Input of `flow.session.get`.
+/// Input of `session.get`.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GetInput {
     /// Session id.
     pub session: String,
-    /// The fields (none: every field of `flow.session.info`).
+    /// The fields (none: every field of `session.info`).
     #[serde(default)]
     pub fields: Vec<String>,
 }
 
-/// Output of `flow.session.get`.
+/// Output of `session.get`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct GetOutput {
     /// The session.
@@ -301,14 +301,14 @@ pub struct GetOutput {
     pub fields: BTreeMap<String, Vec<f64>>,
 }
 
-/// `flow.session.get`.
+/// `session.get`.
 pub struct Get;
 
 impl Tool for Get {
-    const ID: &'static str = "flow.session.get";
+    const ID: &'static str = "session.get";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "Read cell fields of a flow session as arrays (velocity, pressure, turbulence, scalars, cell centres and volumes).";
-    const CATEGORY: Category = Category::Flow;
+    const CATEGORY: Category = Category::Session;
     const ACTION: Action = Action::Read;
     type Input = GetInput;
     type Output = GetOutput;
@@ -323,7 +323,7 @@ impl Tool for Get {
     }
 }
 
-/// Input of `flow.session.set`.
+/// Input of `session.set`.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetInput {
@@ -333,7 +333,7 @@ pub struct SetInput {
     pub fields: BTreeMap<String, Vec<f64>>,
 }
 
-/// Output of `flow.session.set`.
+/// Output of `session.set`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct SetOutput {
     /// The session.
@@ -343,14 +343,14 @@ pub struct SetOutput {
     pub set: Vec<String>,
 }
 
-/// `flow.session.set`.
+/// `session.set`.
 pub struct Set;
 
 impl Tool for Set {
-    const ID: &'static str = "flow.session.set";
+    const ID: &'static str = "session.set";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "Set cell fields of a flow session from arrays (a start from a surrogate's state); a new velocity gets the face fluxes of its interpolation.";
-    const CATEGORY: Category = Category::Flow;
+    const CATEGORY: Category = Category::Session;
     const ACTION: Action = Action::Read;
     type Input = SetInput;
     type Output = SetOutput;
@@ -365,7 +365,7 @@ impl Tool for Set {
     }
 }
 
-/// Input of `flow.session.snapshot` and `flow.session.restore`.
+/// Input of `session.snapshot` and `session.restore`.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SnapshotInput {
@@ -373,12 +373,12 @@ pub struct SnapshotInput {
     pub session: String,
     /// Snapshot name.
     pub name: String,
-    /// `flow.session.snapshot` only: drop the snapshot instead of taking it.
+    /// `session.snapshot` only: drop the snapshot instead of taking it.
     #[serde(default)]
     pub drop: bool,
 }
 
-/// Output of `flow.session.snapshot` and `flow.session.restore`.
+/// Output of `session.snapshot` and `session.restore`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct SnapshotOutput {
     /// The session.
@@ -403,14 +403,14 @@ fn snapshot_output(id: &str, s: &Session) -> SnapshotOutput {
     }
 }
 
-/// `flow.session.snapshot`.
+/// `session.snapshot`.
 pub struct Snapshot;
 
 impl Tool for Snapshot {
-    const ID: &'static str = "flow.session.snapshot";
+    const ID: &'static str = "session.snapshot";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "Keep the whole state of a flow session in memory under a name (what a restart file holds), or drop a snapshot.";
-    const CATEGORY: Category = Category::Flow;
+    const CATEGORY: Category = Category::Session;
     const ACTION: Action = Action::Read;
     type Input = SnapshotInput;
     type Output = SnapshotOutput;
@@ -429,14 +429,14 @@ impl Tool for Snapshot {
     }
 }
 
-/// `flow.session.restore`.
+/// `session.restore`.
 pub struct Restore;
 
 impl Tool for Restore {
-    const ID: &'static str = "flow.session.restore";
+    const ID: &'static str = "session.restore";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "Put a snapshot of a flow session back; advancing from it again gives bit-identical fields.";
-    const CATEGORY: Category = Category::Flow;
+    const CATEGORY: Category = Category::Session;
     const ACTION: Action = Action::Read;
     type Input = SnapshotInput;
     type Output = SnapshotOutput;
@@ -449,7 +449,7 @@ impl Tool for Restore {
     }
 }
 
-/// Output of `flow.session.close`.
+/// Output of `session.close`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct CloseOutput {
     /// `foehn.session`.
@@ -460,14 +460,14 @@ pub struct CloseOutput {
     pub open: Vec<String>,
 }
 
-/// `flow.session.close`.
+/// `session.close`.
 pub struct Close;
 
 impl Tool for Close {
-    const ID: &'static str = "flow.session.close";
+    const ID: &'static str = "session.close";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "Close a flow session and free its solver and snapshots.";
-    const CATEGORY: Category = Category::Flow;
+    const CATEGORY: Category = Category::Session;
     const ACTION: Action = Action::Read;
     type Input = SessionInput;
     type Output = CloseOutput;
@@ -485,7 +485,7 @@ impl Tool for Close {
     }
 }
 
-/// Output of `flow.session.list`.
+/// Output of `session.list`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ListOutput {
     /// `foehn.session`.
@@ -494,14 +494,14 @@ pub struct ListOutput {
     pub sessions: Vec<SessionState>,
 }
 
-/// `flow.session.list`.
+/// `session.list`.
 pub struct List;
 
 impl Tool for List {
-    const ID: &'static str = "flow.session.list";
+    const ID: &'static str = "session.list";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "The flow sessions open on this thread.";
-    const CATEGORY: Category = Category::Flow;
+    const CATEGORY: Category = Category::Session;
     const ACTION: Action = Action::Read;
     type Input = crate::NoInput;
     type Output = ListOutput;

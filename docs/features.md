@@ -382,7 +382,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   never as inference in the run; β = 1 is the model to the bit.
   [Diffuser with a β field](gallery/turbulence.md#correction-fields).
 - **The stepping API (D105).** A flow session holds the solver of a case
-  in memory between calls: `foehncraft.Session` (tools `flow.session.*`)
+  in memory between calls: `foehncraft.Session` (tools `session.*`)
   advances it by n outer iterations or time steps, reads and sets the cell
   fields as arrays (velocity, pressure, k and ω or ε, scalars, temperature,
   cell centres and volumes), keeps snapshots in memory and goes back to

@@ -11,7 +11,7 @@
         rows = s.advance(50)                # residuals of each iteration
         s.restore("base")                   # back, bit-identical when advanced again
 
-The class is a thin layer over the tools `flow.session.*` of the registry
+The class is a thin layer over the tools `session.*` of the registry
 (D196), so an MCP host or `fc.call` reaches exactly the same functions.
 It needs the native module: a session lives in the process that opened it,
 on the thread that opened it. Models never run inside the solver; what
@@ -73,7 +73,7 @@ class Session:
             fields["threads"] = threads
         if backend is not None:
             fields["backend"] = backend
-        r = _result("flow.session.open", **fields)
+        r = _result("session.open", **fields)
         self.id: str = r["session"]
         self.cells: int = r["cells"]
         self.transient: bool = r["transient"]
@@ -82,7 +82,7 @@ class Session:
     # -- state ---------------------------------------------------------
     def info(self) -> dict:
         """Position, time, the fields and the snapshots."""
-        return _result("flow.session.info", session=self.id)
+        return _result("session.info", session=self.id)
 
     @property
     def fields(self) -> list[str]:
@@ -105,12 +105,12 @@ class Session:
         fields: dict[str, Any] = {"session": self.id, "n": int(n)}
         if dt is not None:
             fields["dt"] = float(dt)
-        return _result("flow.session.advance", **fields)["rows"]
+        return _result("session.advance", **fields)["rows"]
 
     # -- fields --------------------------------------------------------
     def get(self, *names: str) -> Any:
         """One field as an array, or a dict of arrays for several (all without names)."""
-        r = _result("flow.session.get", session=self.id, fields=list(names))["fields"]
+        r = _result("session.get", session=self.id, fields=list(names))["fields"]
         np = _np()
         if np is not None:
             r = {k: np.asarray(v, dtype=float) for k, v in r.items()}
@@ -123,27 +123,27 @@ class Session:
         all_fields = dict(fields or {})
         all_fields.update(more)
         clean = {k: [float(x) for x in v] for k, v in all_fields.items()}
-        return _result("flow.session.set", session=self.id, fields=clean)["set"]
+        return _result("session.set", session=self.id, fields=clean)["set"]
 
     # -- snapshots -----------------------------------------------------
     def snapshot(self, name: str) -> list[dict]:
         """Keeps the whole state in memory as `name`; the snapshots after it."""
-        return _result("flow.session.snapshot", session=self.id, name=name)["snapshots"]
+        return _result("session.snapshot", session=self.id, name=name)["snapshots"]
 
     def restore(self, name: str) -> None:
         """Puts snapshot `name` back."""
-        _result("flow.session.restore", session=self.id, name=name)
+        _result("session.restore", session=self.id, name=name)
 
     def drop(self, name: str) -> None:
         """Drops snapshot `name`."""
-        _result("flow.session.snapshot", session=self.id, name=name, drop=True)
+        _result("session.snapshot", session=self.id, name=name, drop=True)
 
     # -- lifetime ------------------------------------------------------
     def close(self) -> None:
         """Frees the solver and its snapshots."""
         if not self._closed:
             self._closed = True
-            _result("flow.session.close", session=self.id)
+            _result("session.close", session=self.id)
 
     def __enter__(self) -> Session:
         return self
