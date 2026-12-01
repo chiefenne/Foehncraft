@@ -900,7 +900,7 @@ target/release/foehn flow examples/cases/flow/cavity_sst_operator_check.toml
 [↑ back to top](#turbulence-models)
 
 <a id="correction-fields"></a>
-## 199a. Give a turbulence model a correction field
+## 388b. Give a turbulence model a correction field
 
 Add `[corrections]` to a case with a turbulence model:
 
@@ -921,7 +921,7 @@ target/release/foehn flow examples/cases/flow/diffuser_sst_corrected.toml --out 
   a VTKHDF file on the same mesh whose cell fields are named `beta`,
   `source_k`, `source_omega` or `source_epsilon` and
   `source_momentum_x/y/z`. A key given both ways ends in COR001.
-- From Python the same fields are arrays of a session (recipe 33a; the
+- From Python the same fields are arrays of a session (recipe 388a; the
   session holds cases without `[[schedule]]`, so not the diffuser itself):
 
   ```python
@@ -939,14 +939,14 @@ target/release/foehn flow examples/cases/flow/diffuser_sst_corrected.toml --out 
 [↑ back to top](#turbulence-models)
 
 <a id="field-inversion"></a>
-## 199b. Find a correction field from measurements (ensemble Kalman inversion)
+## 388d. Find a correction field from measurements (ensemble Kalman inversion)
 
 ```python
 import numpy as np
 import foehncraft as fc
 from foehncraft.inversion import RandomField, eki
 
-with fc.Session("my_sst_case.toml") as s:          # a case a session holds (recipe 33a)
+with fc.Session("my_sst_case.toml") as s:          # a case a session holds (recipe 388a)
     s.advance(800)
     s.snapshot("base")                             # every member starts here
     xy = s.get("x", "y")
@@ -984,7 +984,7 @@ with fc.Session("my_sst_case.toml") as s:          # a case a session holds (rec
   res = eki(forward, y, balanced_noise(std, [n_cf, n_cp, n_profiles]), ...)
   ```
 - The whole step example is `examples/python/inversion_backstep_sst.py`
-  ([gallery 199b](../gallery/turbulence.md#field-inversion)), about 40
+  ([gallery 388d](../gallery/turbulence.md#field-inversion)), about 40
   minutes with 20 members and 6 iterations.
 - Use the β in a run through a session (`s.set(beta=...)`). Writing it as
   a `[corrections] file` for `foehn flow` is not built yet.

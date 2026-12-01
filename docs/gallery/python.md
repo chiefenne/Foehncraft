@@ -5,7 +5,7 @@ Part of the [Example gallery](../gallery.md): cases built, run and studied from 
 | # | Example | Stage | Feature |
 |---|---|---|---|
 | 24 | [A parametric study from Python: Couette flow with a viscosity gradient](#python-study) | 5 | `foehncraft` package: `Case`, expressions, `run`, callbacks, `Result`, `study` |
-| 24a | [The solver as teacher: a flow session held in memory](#solver-as-teacher) | D105 | `foehncraft.Session`, tools `flow.session.*`: advance, fields in and out, snapshots |
+| 388a | [The solver as teacher: a flow session held in memory](#solver-as-teacher) | D105 | `foehncraft.Session`, tools `flow.session.*`: advance, fields in and out, snapshots |
 
 ---
 
@@ -52,7 +52,7 @@ target/release/foehn flow output/poiseuille_py/poiseuille_py.toml   # the same r
 How to use it: [recipe 33](../recipes/python.md#python-api).
 
 <a id="solver-as-teacher"></a>
-## 24a. The solver as teacher: a flow session held in memory
+## 388a. The solver as teacher: a flow session held in memory
 
 <img src="../figures/gallery/session_solver_as_teacher.png" alt="Lid-driven cavity at Re 100: the speed of a stand-in surrogate prediction, the speed after 20 solver iterations started from it, the solver's correction, and the residual histories of a cold start and of the start from the surrogate" width="1760" height="460">
 
@@ -89,10 +89,10 @@ a session too, and a script of calls replays from the command line:
 Models never run inside the solver: they enter as field values through a
 session or as correction fields (D104). Cases with sprays, solids,
 radiation, two-phase models, moving meshes or ranks are refused for now
-(SES001). How to use it: [recipe 33a](../recipes/python.md#stepping-api).
+(SES001). How to use it: [recipe 388a](../recipes/python.md#stepping-api).
 
 <a id="dataset-export"></a>
-## 24b. A study as a learning dataset: fields, face graph and manifest
+## 388c. A study as a learning dataset: fields, face graph and manifest
 
 <img src="../figures/gallery/dataset_cavity_study.png" alt="Three lid-driven cavity samples of a dataset at Re 100, 200 and 400 on 48 by 48 cells, drawn as speed from the exported files: the main vortex moves down and towards the centre as Re grows. Right: the face graph of the coarse Re 100 sample near the lid, cell centres joined by the interior faces, coloured by pressure, high in the upper right corner where the lid flow hits the wall" width="1870" height="473">
 
@@ -130,4 +130,4 @@ The contract tests check that the area vectors of the graph and of the
 boundary faces close every cell to 10⁻¹⁴, that a field keeps its bits, and
 that a missing field ends in DATA001. Not yet: resampling onto a box or
 points, and the time series of transient runs (the last fields file is
-exported). How to use it: [recipe 33b](../recipes/python.md#dataset-export).
+exported). How to use it: [recipe 388c](../recipes/python.md#dataset-export).

@@ -1343,7 +1343,7 @@ python3 -m tools.plot.diffuser_chart docs/figures/gallery/diffuser_sst.png
 ---
 
 <a id="correction-fields"></a>
-## 199a. Model-correction fields: β on the production of k in the diffuser
+## 388b. Model-correction fields: β on the production of k in the diffuser
 
 <img src="../figures/gallery/correction_fields_diffuser.png" alt="The asymmetric plane diffuser, k-omega SST, coarse mesh, five panels. Top: the correction field beta on the production of k, 1 in the inlet and outlet ducts and down to 0.7 in the middle of the diffuser. Second and third: turbulent viscosity ratio without and with beta; with beta the shear layer above the lower wall carries less eddy viscosity inside the diffuser and its maximum moves further downstream. Fourth and fifth: speed without and with beta; with beta the separated region on the lower wall starts earlier and reaches 41 H instead of 29 H" width="800" height="840">
 
@@ -1353,7 +1353,7 @@ the solver: they give the model a **correction field**, a multiplier β on
 the production of k and added sources, found offline and passed in as data
 (D104). `[corrections]` takes these fields as numbers, expressions of x,
 y, z, the cell fields of a VTKHDF file on the mesh of the case, or arrays
-set through a flow session (gallery 24a); no network inference enters the
+set through a flow session (gallery 388a); no network inference enters the
 solver.
 
 Here the diffuser of gallery 199 runs with
@@ -1388,7 +1388,7 @@ measurements of Buice & Eaton; fitting β to data is the field inversion
 | Code | `crates/foehncraft-flow/src/corrections.rs`; the production multiplier in `turbulence/mod.rs`; session fields `beta`, `source_k`, `source_omega`/`source_epsilon`, `source_momentum_x/y/z` |
 | Case file | `flow/diffuser_sst_corrected.toml` (the diffuser of `flow/diffuser_sst.toml` with `[corrections]`) |
 | Figure | `tools/plot/correction_fields.py` |
-| Recipe | [199a](../recipes/turbulence.md#correction-fields) |
+| Recipe | [388b](../recipes/turbulence.md#correction-fields) |
 
 ```
 target/release/foehn flow examples/cases/flow/diffuser_sst_corrected.toml --out output/diffuser_beta
@@ -1400,11 +1400,11 @@ python3 -m tools.plot.correction_fields docs/figures/gallery/correction_fields_d
 ---
 
 <a id="field-inversion"></a>
-## 199b. Field inversion without an adjoint: β of SST on the backward-facing step from measurements
+## 388d. Field inversion without an adjoint: β of SST on the backward-facing step from measurements
 
 <img src="../figures/gallery/inversion_backstep_sst.png" alt="Backward-facing step, k-omega SST. Top: the conditioned correction field beta found by ensemble Kalman inversion behind the step, about 2 in the shear layer from x = 4 to 14 H at y about 1.5 H, about 0.5 in a band inside the bubble at y = 0.2 H around x = 6 H, below 1 at the top of the early shear layer, and 1 at the wall; markers of the reattachment of the experiment at 6.26 H, of plain SST at 6.76 H and of SST with beta at 6.01 H. Middle: skin friction and wall pressure of the lower wall, experiment, SST and SST with beta, and the misfit falling to 0.96 over six iterations. Bottom: velocity profiles at x/H = 1, 4, 6 and 10; with beta the profiles at 6 and 10 H move onto the measurements" width="1650" height="1056">
 
-**A correction field from data, with no adjoint.** Gallery 199a puts a
+**A correction field from data, with no adjoint.** Gallery 388b puts a
 correction field β on the production of k by hand. Here it is found
 from measurements with an ensemble Kalman inversion (D167,
 `foehncraft.inversion`). β comes from a smooth random field f behind the
@@ -1480,7 +1480,7 @@ inversion.
 | Code | `python/foehncraft/inversion.py` (`eki`, `RandomField`), on the session tools `flow.session.*` and the correction field `beta` (D104) |
 | Case file | `flow/backstep_validation.toml` with k-ω SST (the switches of `examples/studies/backstep_validation.py`), data `examples/studies/backstep/data` |
 | Script | `examples/python/inversion_backstep_sst.py` (`--redraw` draws the figure of a finished run again) |
-| Recipe | [199b](../recipes/turbulence.md#field-inversion) |
+| Recipe | [388d](../recipes/turbulence.md#field-inversion) |
 
 ```
 pip install ./python

@@ -5,7 +5,7 @@ Part of the [Recipes](../recipes.md): the `foehncraft` Python package (D61): cas
 | # | Recipe |
 |---|---|
 | 33 | [Build, run and study cases from Python](#python-api) |
-| 33a | [Drive the solver step by step from Python (stepping API)](#stepping-api) |
+| 388a | [Drive the solver step by step from Python (stepping API)](#stepping-api) |
 
 ---
 
@@ -92,7 +92,7 @@ rows = Study(case, grid({"fluid.viscosity": [0.05, 0.1, 0.2]}), "output/visc_stu
 `python -m pytest python/tests`, lint `ruff check python`.
 
 <a id="stepping-api"></a>
-## 33a. Drive the solver step by step from Python (stepping API)
+## 388a. Drive the solver step by step from Python (stepping API)
 
 A `Session` builds the solver of a case once and keeps it in memory
 (D105). It needs the native module (`pip install ./python`).
@@ -124,10 +124,10 @@ ranks, solid regions, sprays, chemistry, radiation, two-phase models,
 moving meshes, schedules, analytic solutions, restart files, adaptive Δt);
 those cases run with `flow.run`. A session belongs to the thread that
 opened it (SES002 elsewhere). Example: `examples/python/session_solver_as_teacher.py`
-([gallery 24a](../gallery/python.md#solver-as-teacher)).
+([gallery 388a](../gallery/python.md#solver-as-teacher)).
 
 <a id="dataset-export"></a>
-## 33b. Export runs and studies as a learning dataset
+## 388c. Export runs and studies as a learning dataset
 
 ```python
 import foehncraft as fc
@@ -162,4 +162,4 @@ Layout of a sample: `/cells` (`x`, `y`, `z`, `volume`), `/fields/<name>`
 `face_centre`), attributes `format`, `format_version`, `cells`,
 `interior_faces`, `boundary_faces`, `fields`, `source`, `fidelity`,
 `provenance` (JSON). Example: `examples/python/dataset_cavity_study.py`
-([gallery 24b](../gallery/python.md#dataset-export)).
+([gallery 388c](../gallery/python.md#dataset-export)).
