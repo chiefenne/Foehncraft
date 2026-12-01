@@ -481,6 +481,44 @@ mod tests {
     }
 
     #[test]
+    fn a_cold_droplet_in_humid_air_condenses_and_warms_without_overshoot() {
+        // 280 K droplet in air of 320 K holding three times the vapour of
+        // saturation at 280 K: B_M < 0, the droplet grows (K < 0, no end of
+        // life), the latent heat warms it towards T_eq > T_p, and an
+        // interval of any length neither passes T_eq nor shrinks it
+        for m in [model::RANZ_MARSHALL, model::ABRAMZON_SIRIGNANO] {
+            let tp = 280.0;
+            let ys = surface_fraction(
+                water::saturation_pressure(tp),
+                101_325.0,
+                water::MOLAR_MASS,
+                0.028_97,
+            );
+            let yg = 3.0 * ys;
+            let i = input(tp, 320.0, yg, 20e-6, 1e-3, m);
+            let s = evaporation_step(&i);
+            assert!(s.bm < 0.0, "{m}: B_M {}", s.bm);
+            assert!(s.k < 0.0, "{m}: K {}", s.k);
+            assert!(s.life.is_infinite(), "{m}");
+            assert!(s.d > 20e-6, "{m}: d {}", s.d);
+            assert!(s.t_eq > tp, "{m}: T_eq {}", s.t_eq);
+            assert!(
+                s.tp > tp && s.tp <= s.t_eq,
+                "{m}: T {} T_eq {}",
+                s.tp,
+                s.t_eq
+            );
+            // the exact d² law with negative K: d² = d0² − K t
+            let exact = (20e-6f64 * 20e-6 - s.k * 1e-3).sqrt();
+            assert!((s.d - exact).abs() < 1e-15, "{m}");
+            // a long interval relaxes to T_eq, never past it
+            let long = evaporation_step(&EvapInput { dt: 10.0, ..i });
+            assert!(long.tp <= long.t_eq + 1e-9 && long.tp > tp, "{m}");
+            assert!(long.d > s.d, "{m}");
+        }
+    }
+
+    #[test]
     fn saturated_gas_neither_evaporates_nor_condenses_at_the_droplet_temperature() {
         let t = 310.0;
         let ys = surface_fraction(
