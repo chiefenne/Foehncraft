@@ -243,25 +243,54 @@ pub fn fsck_slab_points(
     t0: f64,
     q: &GQuadrature,
 ) -> Vec<super::slab::SlabPoint> {
+    slab_points(slab, spectra, grid, Some(reference), t0, q)
+}
+
+/// The rank-correlated form of [`fsck_slab_points`] (Solovjov et al. 2017,
+/// method I.2.2): no reference state. The stretching of a layer is that of
+/// its own spectrum, a(T_j, T_b, g_b; φ_j) with the fixed blackbody
+/// temperature `t_b`, so the layer keeps its Planck mean absorption
+/// coefficient at its own temperature (Σ wᵢ kᵢ aᵢ = κ_P(φ_j, T_j)). A wall
+/// emits into the spectrum of the layer next to it.
+pub fn rank_slab_points(
+    slab: &super::slab::Slab,
+    spectra: &[Vec<f64>],
+    grid: &Grid,
+    t_b: f64,
+    q: &GQuadrature,
+) -> Vec<super::slab::SlabPoint> {
+    slab_points(slab, spectra, grid, None, t_b, q)
+}
+
+fn slab_points(
+    slab: &super::slab::Slab,
+    spectra: &[Vec<f64>],
+    grid: &Grid,
+    reference: Option<&[f64]>,
+    t0: f64,
+    q: &GQuadrature,
+) -> Vec<super::slab::SlabPoint> {
     let n = slab.thickness.len();
     let k: Vec<Vec<f64>> = slab
         .spectrum
         .iter()
         .map(|&s| k_distribution(&spectra[s], grid, t0, &q.g))
         .collect();
-    let stretched = |t: f64| -> Vec<f64> {
+    let stretched = |spec: &[f64], t: f64| -> Vec<f64> {
         let e = band_emission(grid, t);
         if e == 0.0 {
             return vec![0.0; q.w.len()];
         }
-        stretching(reference, grid, t0, t, q)
+        stretching(reference.unwrap_or(spec), grid, t0, t, q)
             .into_iter()
             .map(|a| a * e)
             .collect()
     };
-    let layer: Vec<Vec<f64>> = slab.temperature.iter().map(|&t| stretched(t)).collect();
-    let w0 = stretched(slab.walls[0].temperature);
-    let w1 = stretched(slab.walls[1].temperature);
+    let layer: Vec<Vec<f64>> = (0..n)
+        .map(|j| stretched(&spectra[slab.spectrum[j]], slab.temperature[j]))
+        .collect();
+    let w0 = stretched(&spectra[slab.spectrum[0]], slab.walls[0].temperature);
+    let w1 = stretched(&spectra[slab.spectrum[n - 1]], slab.walls[1].temperature);
     (0..q.w.len())
         .map(|i| super::slab::SlabPoint {
             kappa: (0..n).map(|j| k[j][i]).collect(),

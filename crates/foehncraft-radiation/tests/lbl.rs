@@ -8,7 +8,7 @@ use foehncraft_radiation::kdist_table::KdistTable;
 use foehncraft_radiation::lbl::boxmc::{self, BoxDomain, BoxWall};
 use foehncraft_radiation::lbl::hitran::{Partition, PartitionSet};
 use foehncraft_radiation::lbl::kdist::{
-    GQuadrature, fsck_slab_points, molar_density, slw_quadrature,
+    GQuadrature, fsck_slab_points, molar_density, rank_slab_points, slw_quadrature,
 };
 use foehncraft_radiation::lbl::slab::{self, McSettings, Slab, SlabWall};
 use foehncraft_radiation::lbl::spectrum::{
@@ -595,6 +595,55 @@ fn slw_converges_to_the_line_by_line_slab_and_to_fsck() {
         let d = r.wall_net[side] / fs.wall_net[side] - 1.0;
         assert!(d.abs() < 0.01, "wall {side}: SLW {d:.3} from FSCK");
     }
+}
+
+#[test]
+fn rank_correlation_keeps_each_layers_planck_mean_and_the_isothermal_slab() {
+    let g = Grid::new(1100.0, 4300.0, 0.05).unwrap();
+    let cold = SlabWall {
+        temperature: 300.0,
+        emissivity: 1.0,
+    };
+    let temps = [800.0, 1400.0, 1800.0, 1200.0, 600.0];
+    let spectra = synthetic_spectra(&temps, &g);
+    let s = Slab {
+        thickness: vec![0.1; 5],
+        temperature: temps.to_vec(),
+        spectrum: vec![0, 1, 2, 3, 4],
+        walls: [cold; 2],
+    };
+    let q = GQuadrature::two_panel(64, 0.9);
+    // the Planck means do not depend on T_b; 64 points leave a few percent
+    // of quadrature error where k varies by decades inside a cell
+    for t_b in [1000.0, 1800.0, 2500.0] {
+        let pts = rank_slab_points(&s, &spectra, &g, t_b, &q);
+        for (j, &t) in temps.iter().enumerate() {
+            let e = spectrum::integrate(&g, |i| planck(g.eta(i), t));
+            let mean = spectrum::integrate(&g, |i| spectra[j][i] * planck(g.eta(i), t)) / e;
+            let sum: f64 = pts
+                .iter()
+                .map(|p| p.weight * p.kappa[j] * p.emission[j])
+                .sum();
+            let got = sum / e;
+            assert!(
+                (got / mean - 1.0).abs() < 6e-2,
+                "T_b {t_b}, layer {j}: Planck mean {got} vs {mean}"
+            );
+        }
+    }
+    // one isothermal layer: exact up to the quadrature, as with a reference
+    let iso = Slab {
+        thickness: vec![0.05; 10],
+        temperature: vec![1500.0; 10],
+        spectrum: vec![0; 10],
+        walls: [cold; 2],
+    };
+    let sp = synthetic_spectra(&[1500.0], &g);
+    let ex = slab::exact(&iso, &sp, &g).unwrap();
+    let pts = rank_slab_points(&iso, &sp, &g, 1500.0, &GQuadrature::two_panel(32, 0.9));
+    let r = slab::exact_points(&iso.thickness, &pts).unwrap();
+    let e = r.wall_net[0] / ex.wall_net[0] - 1.0;
+    assert!(e.abs() < 2e-3, "isothermal wall error {e:.2e}");
 }
 
 #[test]

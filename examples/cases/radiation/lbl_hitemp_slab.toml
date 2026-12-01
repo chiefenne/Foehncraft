@@ -106,8 +106,8 @@ mole_fractions = { H2O = 0.0508, CO2 = 0.0305 }
 [lbl.slab]
 walls = [{ temperature = 300.0 }, { temperature = 300.0 }]
 solver = "exact"
-fsck = { points = 32, split = 0.9 }
-slw = { gases = 10, cross_sections = [1e-5, 100.0], convergence = [1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 40, 60] }
+fsck = { points = 32, split = 0.9, correlation = "rank" }
+slw = { gases = 10, cross_sections = [1e-5, 100.0], correlation = "rank", convergence = [1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 40, 60] }
 layers = [
   { thickness = 0.05, state = "layer00" },
   { thickness = 0.05, state = "layer01" },
