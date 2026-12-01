@@ -146,6 +146,19 @@ pub struct TopologySection {
     /// Continuation stages (D385); empty: one stage with the keys above.
     #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "stage")]
     pub stages: Vec<StageSection>,
+    /// The optimiser: `"oc"` (optimality criteria, default; one volume
+    /// constraint) or `"mma"` (the method of moving asymptotes, D386).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub optimiser: Option<String>,
+    /// With `optimiser = "mma"`: `"power"` (minimise the power Φ at a fluid
+    /// volume of `fluid_fraction`, default) or `"volume"` (minimise the
+    /// fluid volume with Φ ≤ `power_limit`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub objective: Option<String>,
+    /// The power limit Φ (W) of `objective = "volume"`: for Stokes flow at a
+    /// fixed flow rate the same as a limit on the pressure drop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_limit: Option<f64>,
     /// Largest change of γ per update (default 0.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_limit: Option<f64>,
@@ -255,6 +268,46 @@ impl TopologySection {
         }
         if !unit(self.move_limit()) {
             return Err(bad("move_limit", "move_limit: give 0 < m ≤ 1".into()));
+        }
+        match self.optimiser.as_deref() {
+            None | Some("oc") | Some("mma") => {}
+            Some(o) => {
+                return Err(bad(
+                    "optimiser",
+                    format!("optimiser = \"{o}\": give \"oc\" or \"mma\""),
+                ));
+            }
+        }
+        match self.objective.as_deref() {
+            None | Some("power") => {
+                if self.power_limit.is_some() {
+                    return Err(bad(
+                        "power_limit",
+                        "power_limit belongs to objective = \"volume\"".into(),
+                    ));
+                }
+            }
+            Some("volume") => {
+                if self.optimiser.as_deref() != Some("mma") {
+                    return Err(bad(
+                        "objective",
+                        "objective = \"volume\" needs optimiser = \"mma\" (OC has one constraint, the volume)"
+                            .into(),
+                    ));
+                }
+                if !self.power_limit.is_some_and(|l| l > 0.0 && l.is_finite()) {
+                    return Err(bad(
+                        "power_limit",
+                        "objective = \"volume\" needs power_limit > 0 (W)".into(),
+                    ));
+                }
+            }
+            Some(o) => {
+                return Err(bad(
+                    "objective",
+                    format!("objective = \"{o}\": give \"power\" or \"volume\""),
+                ));
+            }
         }
         match self.filter.as_deref() {
             None | Some("hat") => {}
@@ -676,6 +729,10 @@ pub struct Search {
     pub finished: bool,
     converged: bool,
     first_gradient: f64,
+    /// The MMA state (T1b), created at the first update of every stage, and
+    /// the scale of the objective in the current stage (Φ at its first update).
+    mma: Option<foehncraft_opt::Mma>,
+    phi_ref: f64,
     /// The rows of `topology.csv`.
     pub history: Vec<DesignRow>,
 }
@@ -738,6 +795,8 @@ impl Search {
             finished: false,
             converged: false,
             first_gradient: 0.0,
+            mma: None,
+            phi_ref: 1.0,
             history: Vec::new(),
             sec,
         }))
@@ -865,6 +924,51 @@ impl Search {
             / self.region
     }
 
+    /// One MMA iteration (T1b, D386) from the power `phi` and its gradient
+    /// `df`, and the gradient `dv` of the fluid volume: the power at a volume
+    /// of `fluid_fraction`, or the volume at a power of `power_limit`.
+    /// Functions are scaled to order one (Φ by its value at the first update
+    /// of the stage; the constraints by their limits).
+    fn mma_update(&mut self, phi: f64, df: &[f64], dv: &[f64]) -> Vec<f64> {
+        let n = self.gamma.len();
+        if self.mma.is_none() || self.in_stage == 0 {
+            let opt = foehncraft_opt::Options {
+                move_limit: self.sec.move_limit(),
+                ..foehncraft_opt::Options::default()
+            };
+            self.mma = Some(foehncraft_opt::Mma::new(
+                vec![GAMMA_MIN; n],
+                vec![1.0; n],
+                1,
+                &opt,
+            ));
+            self.phi_ref = phi.max(f64::MIN_POSITIVE);
+        }
+        let volume = self.fluid_fraction() * self.region;
+        let scale = |v: &[f64], k: f64| v.iter().map(|x| x * k).collect::<Vec<f64>>();
+        let (f0, df0, g, dg) = if self.sec.objective.as_deref() == Some("volume") {
+            let limit = self.sec.power_limit.unwrap_or(1.0);
+            (
+                volume / self.region,
+                scale(dv, 1.0 / self.region),
+                phi / limit - 1.0,
+                scale(df, 1.0 / limit),
+            )
+        } else {
+            let target = self.sec.fluid_fraction * self.region;
+            (
+                phi / self.phi_ref,
+                scale(df, 1.0 / self.phi_ref),
+                volume / target - 1.0,
+                scale(dv, 1.0 / target),
+            )
+        };
+        let mut mma = self.mma.take().expect("the MMA state was just made");
+        let new = mma.step(&self.gamma, f0, &df0, &[g], &[dg]);
+        self.mma = Some(mma);
+        new
+    }
+
     /// The design update at flow iteration `it` from the state `st`;
     /// returns the log line.
     pub fn update(&mut self, st: &crate::simplec::State, mesh: &Mesh, it: usize) -> String {
@@ -883,46 +987,50 @@ impl Search {
                 .map(|(v, sl)| v * sl)
                 .collect::<Vec<_>>(),
         );
-        let m = self.sec.move_limit();
-        let target = self.sec.fluid_fraction * self.region;
-        let step = |lambda: f64| -> Vec<f64> {
-            self.gamma
+        let new: Vec<f64> = if self.sec.optimiser.as_deref() == Some("mma") {
+            self.mma_update(phi, &df, &dv)
+        } else {
+            let m = self.sec.move_limit();
+            let target = self.sec.fluid_fraction * self.region;
+            let step = |lambda: f64| -> Vec<f64> {
+                self.gamma
+                    .iter()
+                    .zip(&df)
+                    .zip(&dv)
+                    .map(|((&g, &d), &v)| {
+                        let b = (-d).max(0.0) / (lambda * v);
+                        let g1 = g * b.sqrt();
+                        g1.clamp((g - m).max(GAMMA_MIN), (g + m).min(1.0))
+                    })
+                    .collect()
+            };
+            let volume = |g: &[f64]| -> f64 {
+                self.project_all(&self.filter.apply(g))
+                    .iter()
+                    .zip(&self.vol)
+                    .map(|(a, v)| a * v)
+                    .sum()
+            };
+            // bisection on λ in log space: the volume falls as λ grows
+            let scale = df
                 .iter()
-                .zip(&df)
-                .zip(&dv)
-                .map(|((&g, &d), &v)| {
-                    let b = (-d).max(0.0) / (lambda * v);
-                    let g1 = g * b.sqrt();
-                    g1.clamp((g - m).max(GAMMA_MIN), (g + m).min(1.0))
-                })
-                .collect()
-        };
-        let volume = |g: &[f64]| -> f64 {
-            self.project_all(&self.filter.apply(g))
-                .iter()
-                .zip(&self.vol)
-                .map(|(a, v)| a * v)
-                .sum()
-        };
-        // bisection on λ in log space: the volume falls as λ grows
-        let scale = df
-            .iter()
-            .map(|d| d.abs())
-            .fold(0.0f64, f64::max)
-            .max(f64::MIN_POSITIVE);
-        let (mut lo, mut hi) = (scale * 1e-12, scale * 1e12);
-        for _ in 0..200 {
-            let mid = (lo * hi).sqrt();
-            if volume(&step(mid)) > target {
-                lo = mid;
-            } else {
-                hi = mid;
+                .map(|d| d.abs())
+                .fold(0.0f64, f64::max)
+                .max(f64::MIN_POSITIVE);
+            let (mut lo, mut hi) = (scale * 1e-12, scale * 1e12);
+            for _ in 0..200 {
+                let mid = (lo * hi).sqrt();
+                if volume(&step(mid)) > target {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+                if hi / lo < 1.0 + 1e-12 {
+                    break;
+                }
             }
-            if hi / lo < 1.0 + 1e-12 {
-                break;
-            }
-        }
-        let new = step((lo * hi).sqrt());
+            step((lo * hi).sqrt())
+        };
         let change = new
             .iter()
             .zip(&self.gamma)
