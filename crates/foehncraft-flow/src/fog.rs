@@ -152,6 +152,52 @@ impl FogSection {
     }
 }
 
+/// Smallest radius of a fog node (m): about a water molecule.
+pub const NODE_RADIUS_MIN: f64 = 1e-10;
+/// Largest radius of a fog node (m): fog droplets stay well below it
+/// (larger drops are for the parcels, C3).
+pub const NODE_RADIUS_MAX: f64 = 50e-6;
+
+/// The realisable moment set nearest to `mu` (the first `nm`): no fog
+/// without droplets (μ₀ ≤ 0) or, with μ₃ carried, without liquid; else the
+/// moments of its quadrature when the set needed fewer nodes or a node
+/// lies outside [`NODE_RADIUS_MIN`], [`NODE_RADIUS_MAX`] (the radius
+/// clamped, the weight kept). A node far outside comes from a cell whose
+/// moments were limited apart by the transport, such as μ₀ near zero with
+/// μ₁ not; its μ₂ = μ₁²/μ₀ would be without bound. μ₃ is kept where it is
+/// carried (the liquid), unless a node was clamped.
+pub fn realisable(
+    mu: [f64; 2 * nk::MAX_NODES],
+    nm: usize,
+    nodes: usize,
+) -> [f64; 2 * nk::MAX_NODES] {
+    let zero = [0.0; 2 * nk::MAX_NODES];
+    if !(mu[0] > 0.0) || (nm > 3 && !(mu[3] > 0.0)) {
+        return zero;
+    }
+    let mut q = nk::quadrature(&mu[..nm], nodes);
+    if q.n == 0 {
+        return zero;
+    }
+    let mut clamped = false;
+    for i in 0..q.n {
+        let r = q.r[i].clamp(NODE_RADIUS_MIN, NODE_RADIUS_MAX);
+        if r != q.r[i] {
+            clamped = true;
+            q.r[i] = r;
+        }
+    }
+    if !q.reduced && !clamped {
+        return mu;
+    }
+    let mut m = zero;
+    nk::moments_of(&q, &mut m[..nm]);
+    if nm > 3 && !clamped {
+        m[3] = mu[3];
+    }
+    m
+}
+
 /// The scalar field of moment `k`.
 pub fn moment_field(k: usize) -> String {
     format!("fog_m{k}")
@@ -495,6 +541,7 @@ impl Fog {
         let mut src = vec![vec![0.0; nc]; n - 1];
         let mut heat = vec![0.0; nc];
         let mut msrc = vec![vec![0.0; nc]; nm];
+        let mut msp = vec![vec![0.0; nc]; nm];
         let mut row = Row {
             time,
             ..Default::default()
@@ -537,7 +584,13 @@ impl Fog {
             let dh = -(self.h(self.iv, t[c]) * dyv - self.h(self.il, t[c]) * dyv);
             heat[c] = rho[c] * dh / dt;
             for k in 0..nm {
-                msrc[k][c] = o.dmu[k] * scale(k) / rho[c] / dt;
+                let dphi = o.dmu[k] * scale(k) / rho[c];
+                if dphi < 0.0 && phi[k][c] > 0.0 {
+                    // a sink: on the diagonal, as the part of φ it takes
+                    msp[k][c] = (dphi / phi[k][c]).max(-1.0) / dt;
+                } else {
+                    msrc[k][c] = dphi / dt;
+                }
             }
             let v = self.volume[c];
             cond.push(-rho[c] * v * dyv / dt);
@@ -568,8 +621,8 @@ impl Fog {
         self.rows.push(row);
         let sc = fl.scalars.as_mut().context("scalars")?;
         sc.set_reaction(fl.dev.as_mut(), src, heat)?;
-        for (k, s) in msrc.into_iter().enumerate() {
-            sc.set_field_reaction(fl.dev.as_mut(), &moment_field(k), s)?;
+        for (k, (s, p)) in msrc.into_iter().zip(msp).enumerate() {
+            sc.set_field_reaction(fl.dev.as_mut(), &moment_field(k), s, Some(p))?;
         }
         if self.cfg.handover_radius.is_some() {
             let on = !sink.is_empty();
@@ -632,11 +685,14 @@ impl Fog {
         dt: f64,
     ) -> CellStep {
         let nm = self.cfg.moments();
+        // the transported moments of a cell need not be a realisable set
+        // (each is limited on its own); the step starts from the nearest
+        // one, and the difference is part of the step's source
         let mut st = CellState {
             t,
             yv: y[self.iv],
             yl: y[self.il],
-            mu,
+            mu: realisable(mu, nm, self.cfg.nodes),
         };
         let mut yy = [0.0; ks::MAX_SPECIES];
         yy[..y.len()].copy_from_slice(y);
@@ -798,16 +854,7 @@ impl Fog {
                 out.nucleated += f * nrate * h;
             }
             // a realisable set: the moments of the quadrature of the new set
-            let q = nk::quadrature(&st.mu[..nm], self.cfg.nodes);
-            if q.reduced && q.n > 0 {
-                let mut m = [0.0; 2 * nk::MAX_NODES];
-                nk::moments_of(&q, &mut m[..nm]);
-                // keep μ₃ (the liquid) where it is carried
-                if nm > 3 {
-                    m[3] = st.mu[3];
-                }
-                st.mu = m;
-            }
+            st.mu = realisable(st.mu, nm, self.cfg.nodes);
             left -= h;
         }
         // the handover to parcels (C3, D400): every node above the radius
@@ -908,4 +955,38 @@ fn nk_pow(x: f64, k: usize) -> f64 {
 fn exact(v: &[f64]) -> f64 {
     use foehncraft_core::exact::ExactSumIter as _;
     v.iter().exact_sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn set(m: &[f64]) -> [f64; 2 * nk::MAX_NODES] {
+        let mut a = [0.0; 2 * nk::MAX_NODES];
+        a[..m.len()].copy_from_slice(m);
+        a
+    }
+
+    #[test]
+    fn a_realisable_set_is_kept_bit_for_bit() {
+        // two nodes: 1e12 droplets/m³ at 0.1 µm and 1e11 at 1 µm
+        let (w, r): ([f64; 2], [f64; 2]) = ([1e12, 1e11], [1e-7, 1e-6]);
+        let m: Vec<f64> = (0..4)
+            .map(|k| w[0] * r[0].powi(k) + w[1] * r[1].powi(k))
+            .collect();
+        assert_eq!(realisable(set(&m), 4, 2), set(&m));
+    }
+
+    #[test]
+    fn moments_limited_apart_give_a_bounded_set() {
+        // μ₀ near zero with μ₁ not (as the transport leaves a cell at the
+        // edge of a fog): one node at μ₁/μ₀ = 1 m, whose μ₂ = μ₁²/μ₀ was
+        // without bound; the node is clamped to the largest fog radius
+        let m = set(&[1e-6, 1e-6, -5.0, 1e-20]);
+        let out = realisable(m, 4, 2);
+        assert!(out[2] > 0.0 && out[2] <= 1e-6 * NODE_RADIUS_MAX * NODE_RADIUS_MAX * 1.000_001);
+        // no droplets or no liquid: no fog
+        assert_eq!(realisable(set(&[-1.0, 1e-6, 1e-12, 1e-18]), 4, 2), [0.0; 6]);
+        assert_eq!(realisable(set(&[1e9, 1e3, 1e-3, -1e-9]), 4, 2), [0.0; 6]);
+    }
 }

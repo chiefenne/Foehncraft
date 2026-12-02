@@ -572,6 +572,17 @@ iteration it lags a step and the first law misses about 1.5 % in a fog
 box; with 3 per step it closes to 10⁻¹⁴), not yet with `[chemistry]`
 (FOG001).
 
+Each moment is transported and limited on its own, so the moments of a
+cell need not stay a realisable set (for example μ₀ near zero with μ₁
+not, at the edge of a fog). The fog step starts from the nearest
+realisable set (no fog without droplets or liquid; node radii held
+between 0.1 nm and 50 µm), and the sinks of the moments (evaporating fog,
+the correction to a realisable set) sit on the diagonal, so they cannot
+drive a moment below zero. Use `[time] scheme = "bdf1"` for fog cases:
+BDF2 is not positivity preserving, and at the sharp edge of a nucleation
+front it undershoots the moments by up to a tenth of the fog (BDF1: below
+10⁻³; [recipe 390c](../recipes/fog.md#fog-mixing)).
+
 | Key | Meaning |
 |---|---|
 | `fog.vapour`, `fog.liquid` | the vapour and the condensed species (defaults `H2O`, `H2O(L)`; only water so far) |

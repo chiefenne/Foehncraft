@@ -28,6 +28,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Immersed bodies](gallery/immersed.md) | bodies in the flow without a body-fitted mesh: Brinkman penalisation of primitive bodies (L13 stage 1) | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361 |
 | [Moving meshes and solids](gallery/moving-solids.md) | meshes whose nodes move in time: the deforming mesh with swept volumes, a piston compressing a closed gas volume, free-stream preservation (stage MS0, L22) | 296, 307 |
 | [Species and reacting flows](gallery/species.md) | species transport of ideal-gas mixtures on the variable density: mixture properties from kinetic theory, the closure species, the element ledger (steam furnace path, SF1) | 278, 289, 298, 351 |
+| [Fog in the gas](gallery/fog.md) | water droplets that nucleate and grow in a supersaturated gas, carried by the moments of their sizes (QMOM): fog where warm humid gas mixes with cold air | 390c |
 | [Water and steam circuits](gallery/circuits.md) | one-dimensional water and steam tube circuits of a boiler on IAPWS-IF97: flow boiling in an evaporator tube, the natural circulation of a drum loop, two-phase pressure drop, wall temperatures and the CHF margin (steam furnace path, SF7b); the circuit behind the walls of a 3D flow, coupled implicitly (SF7c) | 312, 356 |
 | [Expressions and materials](gallery/properties.md) | boundary values, body forces and viscosities as expressions, the material database, regions, walls with a mass flux | 23, 277 |
 | [Python](gallery/python.md) | cases built, run and studied from Python: expressions with Python operators, callbacks, study tables | 24, 388a, 388c |
@@ -229,6 +230,7 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="dataset-export"></a>388c | [A study as a learning dataset: fields, face graph and manifest](gallery/python.md#dataset-export) | [Python](gallery/python.md) |
 | <a id="field-inversion"></a>388d | [Field inversion without an adjoint: β of SST on the backward-facing step from measurements](gallery/turbulence.md#field-inversion) | [Turbulence models](gallery/turbulence.md) |
 | <a id="spray-condensation"></a>390a | [Humid air dried by a cold water spray](gallery/sprays.md#spray-condensation) | [Lagrangian sprays](gallery/sprays.md) |
+| <a id="fog-mixing"></a>390c | [Fog where warm humid gas mixes with cold air](gallery/fog.md#fog-mixing) | [Fog in the gas](gallery/fog.md) |
 
 ## Adding a feature
 

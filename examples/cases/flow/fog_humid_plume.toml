@@ -1,0 +1,122 @@
+# Fog in a warm humid jet that mixes into cold air: the vapour of the jet
+# nucleates as droplets where jet and cold air meet, as in the plume of a
+# cooling tower, a dryer exhaust or breath on a cold day (fog track C4;
+# [fog], QMOM moments of the droplet sizes, classical nucleation with the
+# Girshick-Chiu correction).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fog_humid_plume.toml
+#
+# Moist air at 90 °C (Y_H2O = 0.40, a relative humidity of about 75 %)
+# leaves a round nozzle of 10 mm radius at 4 m/s into a slow coflow of dry
+# air at −5 °C (0.3 m/s). Neither stream is saturated, but the saturation
+# pressure falls steeply with temperature, so their mixtures are: the
+# saturation ratio on the mixing line reaches about 8 at a seventh of jet
+# fluid, enough for homogeneous nucleation at the plain rate (factor 1).
+# The fog forms in the shear layer from the nozzle lip on and fills the
+# head of the jet; the latent heat warms the mixing layer, and the fog
+# liquid travels with the gas as the species H2O(L). Axisymmetric (wedge
+# of 2° about the x axis), SST k-ω, the variable density of the mixture,
+# BDF1 (BDF2 undershoots the moments at the nucleation front), 4 outer
+# iterations per step (the mixture's h-form correction is deferred).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.4, 0.1, 0.01]
+cells = [100, 44, 1]
+segments = { x = [ { to = 0.4, cells = 100, ratio = 4.0 } ], y = [ { to = 0.01, cells = 12, ratio = 1.0 }, { to = 0.1, cells = 32, ratio = 6.0 } ] }
+split = [ { boundary = "xmin", axis = "y", at = 0.01, name = "coflow" } ]
+wedge = 2.0
+
+[materials.gas]
+kind = "gas"
+description = "start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 268.15
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+velocity = [0.3, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[energy]
+initial = 268.15
+density = "variable"
+
+[species]
+names = ["H2O", "H2O(L)", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.002, O2 = 0.2325, N2 = 0.7655 } }
+diffusion = "schmidt"
+schmidt = 0.7
+properties = "mixture"
+
+[fog]
+nucleation = "self-consistent"
+nodes = 2
+max_sub_steps = 2000
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [4.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+[boundary.xmin.energy]
+temperature = 363.15
+[boundary.xmin.species]
+mass_fractions = { H2O = 0.40, O2 = 0.1399, N2 = 0.4601 }
+
+[boundary.coflow]
+type = "velocity-inlet"
+velocity = [0.3, 0.0, 0.0]
+[boundary.coflow.energy]
+temperature = 268.15
+[boundary.coflow.species]
+mass_fractions = { H2O = 0.002, O2 = 0.2325, N2 = 0.7655 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[time]
+scheme = "bdf1"
+time_step = 1e-3
+end_time = 0.6
+
+[solver]
+tolerance = 1e-6
+max_iterations = 300
+outer_iterations = 4
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+derived = ["humidity"]
+
+[verification]
+require_convergence = false
