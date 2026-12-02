@@ -1,0 +1,40 @@
+# Benchmark suite case 2: transient lid-driven cavity (PISO, BDF2) on a
+# uniform 3D box. `foehn bench suite` overrides `mesh.generate.cells` for each
+# size of the ladder and the number of time steps. A timing vehicle: a few
+# steps from rest, not the steady state of cavity_re100_transient.toml.
+#
+#   target/release/foehn bench suite --cases cavity
+
+case_format = "0.6"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [1.0, 1.0, 1.0]
+cells = [16, 16, 16]
+
+[fluid]
+density = 1.0
+viscosity = 0.01
+
+[boundary.ymax]
+type = "wall"
+velocity = [1.0, 0.0, 0.0]     # the lid
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.zmin]
+type = "wall"
+[boundary.zmax]
+type = "wall"
+
+[time]
+scheme = "bdf2"
+time_step = 0.1
+steps = 20
+
+[output]
+vtkhdf = false

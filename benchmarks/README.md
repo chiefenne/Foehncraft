@@ -10,5 +10,22 @@ beyond what you write there. Runs whose check value did not match are marked
 `invalid` and are not ranked; sizes that did not fit in memory are recorded as
 `out_of_memory`.
 
-Status: format only (benchmark suite step B1). The `foehn bench suite` command
-that writes these files follows in B2.
+## Running the suite
+
+```
+foehn bench suite --record-reference      # on the reference machine, once
+foehn bench suite --submitter "your name" # everywhere else (name optional)
+```
+
+Cases: `channel` (steady k-omega SST channel, 3D box) and `cavity` (transient
+lid-driven cavity, 3D box), on 0.1M, 0.4M, 1.6M, 6.4M, 25M and 100M cells
+(`--sizes`), with 100 iterations or 20 time steps (`--iterations`). A case
+stops at the first size whose estimated memory exceeds 85 % of the installed
+memory (`--memory-gib`; `--gpu-memory-gib` with `--backend cuda`) and is
+recorded as `out_of_memory`. The check is the total kinetic energy after the
+fixed count against `benchmarks/references.json` (relative tolerance 1e-6,
+`--tolerance`); a run with no reference, or a mismatch, is not ranked. One
+`bench-<case>-<cells>.json` per run is written to `output/bench-suite/`; copy
+the files into `benchmarks/results/` and open a pull request.
+
+The same function is the tool `bench.suite` (also in `foehn mcp`).
