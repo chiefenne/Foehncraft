@@ -50,6 +50,7 @@ pub use equilibrium::{
 };
 pub use sizes::SizeDistribution;
 pub use spray::{
+    Wet, WetBook,
     BoundaryRule, BreakupState, Eddy, Env, FOG_INJECTOR, FogBooks, FogDrops, Gas, GasState,
     InjectorStats, MAX_EDDIES_PER_STEP, MirrorPlane, MomentumFlows, Parcels, Pass, Spray,
     StreamBooks, StreamPass, Streams, Tally, Vapour, fog_parcel, injector_stats,

@@ -443,6 +443,9 @@ struct Outcome {
     weight: [f64; 3],
     /// Impulse of the walls (rebounds, mirrors).
     walls: [f64; 3],
+    /// Wet solids: the hits of boundaries in the step (boundary, parcel
+    /// mass, sticky at the hit).
+    hits: Vec<(u32, f64, bool)>,
     /// Time the parcel was followed (s).
     used: f64,
     /// Liquid the parcel lost to vapour over the step (kg, its own change;
@@ -594,6 +597,29 @@ pub struct Tally {
     /// Liquid mass they carried at the handover (kg).
     #[serde(default)]
     pub fog_mass: f64,
+    /// Wet solids (`[spray.wet_solid]`): per boundary of the mesh, what
+    /// left or stuck there and the hits of its walls; empty for droplets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wet: Vec<WetBook>,
+}
+
+/// The book of the wet solids at one boundary (sugar drying, variant A).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WetBook {
+    /// Dry solid (core and dissolved) that left or stuck here (kg).
+    pub solids_kg: f64,
+    /// Film water that left or stuck with it (kg).
+    pub water_kg: f64,
+    /// Σ m T of the particles that left or stuck (kg K).
+    pub mass_temperature: f64,
+    /// Mass of the particles that were sticky when they left or stuck (kg).
+    pub sticky_kg: f64,
+    /// Mass of all particle hits of the boundary (kg; a parcel that
+    /// rebounds counts at every hit).
+    pub hits_kg: f64,
+    /// Of them, the mass of the hits of sticky particles (kg): the wall
+    /// deposit risk (A4).
+    pub sticky_hits_kg: f64,
 }
 
 /// The injector slot of the identities of the parcels the fog hands over
@@ -1015,6 +1041,11 @@ impl Spray {
                 deposited_mass: vec![0.0; nb],
                 escaped_mass: vec![0.0; nb],
                 boundary_parcels: vec![0; nb],
+                wet: if cfg.wet_solid.is_some() {
+                    vec![WetBook::default(); nb]
+                } else {
+                    Vec::new()
+                },
                 ..Default::default()
             },
             time: 0.0,
@@ -1782,6 +1813,35 @@ impl Spray {
             self.tally.act_children += o.act_kids;
             self.tally.held_eddies += o.held_eddies;
             let m = self.m_one(&o.p);
+            let wet_end = self.wet_material().map(|wm| {
+                let st = o.p.wet.state(o.p.temp);
+                (st, st.stickiness(&wm) > 0.0)
+            });
+            if let Some((st, sticky_end)) = wet_end {
+                for &(b, hm, sticky) in &o.hits {
+                    if let Some(w) = self.tally.wet.get_mut(b as usize) {
+                        w.hits_kg += hm;
+                        if sticky {
+                            w.sticky_hits_kg += hm;
+                        }
+                    }
+                }
+                let face = match o.fate {
+                    Fate::Stuck(f) | Fate::Escaped(f) => Some(f),
+                    _ => None,
+                };
+                if let Some(b) = face.and_then(|f| env.mesh.boundary_of(f))
+                    && let Some(w) = self.tally.wet.get_mut(b)
+                {
+                    let n = o.p.count;
+                    w.solids_kg += n * (st.core + st.dissolved);
+                    w.water_kg += n * st.water;
+                    w.mass_temperature += m * o.p.temp;
+                    if sticky_end {
+                        w.sticky_kg += m;
+                    }
+                }
+            }
             match o.fate {
                 Fate::Active => {
                     if self.surface_state(o.p.temp).is_some_and(|s| !s.two_phase) {
@@ -2480,6 +2540,7 @@ impl Spray {
         let mut records: Vec<Record> = Vec::new();
         let mut weight = [0.0; 3];
         let mut walls = [0.0; 3];
+        let mut hits: Vec<(u32, f64, bool)> = Vec::new();
         let any_datum = !self.datums.is_empty();
         let mut left = time;
         let mut rebounds = 0u64;
@@ -2942,6 +3003,7 @@ impl Spray {
                             t1 - left,
                             &mut walls,
                             m_now,
+                            &mut hits,
                         ) {
                             Some(f) => {
                                 fate = f;
@@ -3023,6 +3085,7 @@ impl Spray {
                         t1 - left,
                         &mut walls,
                         m_now,
+                        &mut hits,
                     ) {
                         Some(f) => {
                             fate = f;
@@ -3130,6 +3193,7 @@ impl Spray {
             records,
             weight,
             walls,
+            hits,
             used,
             vapour: vapour_total,
             path,
@@ -3405,10 +3469,16 @@ impl Spray {
         t: f64,
         walls: &mut [f64; 3],
         mass: f64,
+        hits: &mut Vec<(u32, f64, bool)>,
     ) -> Option<Fate> {
         let any_datum = !self.datums.is_empty();
         let rule = self.rule_of(env, face);
         let bnd = env.mesh.boundary_of(face);
+        if let (Some(m), Some(b)) = (self.wet_material(), bnd) {
+            // the stickiness at the hit (A4): a wall deposit risk
+            let sticky = p.wet.state(p.temp).stickiness(&m) > 0.0;
+            hits.push((b as u32, mass, sticky));
+        }
         if any_datum && let Some(b) = bnd {
             self.boundary_crossing(cross, p, substeps, b, 1, t);
         }

@@ -585,6 +585,30 @@ pub struct SpraySummary {
     /// The injector devices (D345): frames, holes and their injectors.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub devices: Vec<DeviceSummary>,
+    /// Wet solids (`[spray.wet_solid]`, sugar drying variant A): the
+    /// product per boundary that solids left or stuck at, and the wall
+    /// hits of sticky particles.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub wet_solids: Vec<WetBoundary>,
+}
+
+/// The wet solids at one boundary in `result.json` (sugar drying, A4).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct WetBoundary {
+    /// Boundary name.
+    pub boundary: String,
+    /// Dry solid that left or stuck here (kg).
+    pub solids_kg: f64,
+    /// Moisture of it, wet basis (kg water per kg product).
+    pub moisture: f64,
+    /// Mass-mean temperature of it (K).
+    pub temperature_k: f64,
+    /// Share of it (by mass) that was sticky.
+    pub sticky_fraction: f64,
+    /// Mass of particle hits of the boundary (kg, every hit).
+    pub hits_kg: f64,
+    /// Share of the hits by sticky particles: the wall deposit risk.
+    pub sticky_hit_fraction: f64,
 }
 
 /// The definitions written with the statistics (D265).
@@ -611,7 +635,31 @@ pub fn summary(sp: &foehncraft_particles::Spray, zone: &[u32]) -> SpraySummary {
         definitions: DEFINITIONS,
         coupling: None,
         devices: Vec::new(),
+        wet_solids: wet_boundaries(sp),
     }
+}
+
+/// The wet solids per boundary that they reached (left, stuck or hit).
+pub fn wet_boundaries(sp: &foehncraft_particles::Spray) -> Vec<WetBoundary> {
+    let ratio = |a: f64, b: f64| if b > 0.0 { a / b } else { 0.0 };
+    sp.tally
+        .wet
+        .iter()
+        .zip(sp.boundary_names())
+        .filter(|(w, _)| w.solids_kg > 0.0 || w.hits_kg > 0.0)
+        .map(|(w, name)| {
+            let m = w.solids_kg + w.water_kg;
+            WetBoundary {
+                boundary: name.clone(),
+                solids_kg: w.solids_kg,
+                moisture: ratio(w.water_kg, m),
+                temperature_k: ratio(w.mass_temperature, m),
+                sticky_fraction: ratio(w.sticky_kg, m),
+                hits_kg: w.hits_kg,
+                sticky_hit_fraction: ratio(w.sticky_hits_kg, w.hits_kg),
+            }
+        })
+        .collect()
 }
 
 /// The carrier gas of the evaporation film (D321): the species of the
