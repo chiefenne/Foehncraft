@@ -567,10 +567,10 @@ law (row `reaction heat release`, the standard heat of condensation).
 The fog takes at most the supersaturated excess, which shares the vapour
 safely with a spray. History in `fog.csv`. Transient cases with
 `[energy]`, `properties = "mixture"` and `[solver] outer_iterations` ≥ 2
-only (the mixture's h-form correction is deferred: with one outer
-iteration it lags a step and the first law misses about 1.5 % in a fog
-box; with 3 per step it closes to 10⁻¹⁴), not yet with `[chemistry]`
-(FOG001).
+only (the mixture's h-form correction is deferred in the temperature:
+with the species solved before the energy equation one outer iteration
+leaves 7·10⁻⁴ of the first law open in a fog box, 2 per step close it to
+10⁻¹⁰ and 3 to 10⁻¹⁴), not yet with `[chemistry]` (FOG001).
 
 | Key | Meaning |
 |---|---|

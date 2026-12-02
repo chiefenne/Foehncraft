@@ -1709,7 +1709,34 @@ impl Scalars {
         // the mixture (SF1) is that of the fields at the start of the solve
         // and is renewed at its end, so that it depends on the solved fields
         // only (a restart continues bitwise)
-        for f in self.fields.iter_mut() {
+        // a transient mixture with the energy equation solves its species
+        // first and renews the mixture before the energy equation: the
+        // h-form correction (D150 for mixtures) then takes the fractions of
+        // this iteration, not those of the step before (with one outer
+        // iteration per step the correction lagged a step, a fog box missed
+        // 2.2 % of its first law; with the species first 7e-4, and 1e-10 with
+        // two outer iterations)
+        let species_first = tr
+            && self.fields.iter().any(|f| f.energy.is_some())
+            && self
+                .species
+                .as_deref()
+                .is_some_and(|sp| !sp.fields.is_empty());
+        let energy_ix = self.fields.iter().position(|f| f.energy.is_some());
+        let mut order: Vec<usize> = (0..self.fields.len()).collect();
+        if species_first && let Some(ei) = energy_ix {
+            order.retain(|&i| i != ei);
+            order.push(ei);
+        }
+        for idx in order {
+            if species_first && Some(idx) == energy_ix {
+                refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)?;
+                let mix_h = self.mixture_enthalpy(dev, tr)?;
+                if let Some(e) = self.fields[idx].energy.as_deref_mut() {
+                    e.mix_h = mix_h;
+                }
+            }
+            let f = &mut self.fields[idx];
             let s = f.settings.clone();
             let alpha = s.alpha(tr);
             // the heat-flux mode in a domain whose temperature no boundary
