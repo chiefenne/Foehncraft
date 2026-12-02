@@ -4,7 +4,7 @@
 //!
 //! Licences and attribution: Bordbar, Coelho, Fraga, França & Hostikka,
 //! Int. J. Heat Mass Transfer 173 (2021) 121207, open access under CC BY 4.0
-//! (https://creativecommons.org/licenses/by/4.0/), Tables A.1 to A.10 of its
+//! (<https://creativecommons.org/licenses/by/4.0/>), Tables A.1 to A.10 of its
 //! supplementary material; Ehlmé, Gunnarsson, Normann & Andersson, ACS
 //! Omega 10 (2025) 2978–2985, open access under CC BY 4.0, Tables S1 to S3
 //! of its supporting information. Changes: the constants of Bordbar et al.

@@ -5831,7 +5831,7 @@ pub struct DryerSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thermal_efficiency: Option<f64>,
     /// The air that leaves the dryer, at the outlet that carries the most
-    /// mass out ([`crate::moisture::outlet_air`]).
+    /// mass out (`crate::moisture::outlet_air`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outlet: Option<OutletAir>,
 }
