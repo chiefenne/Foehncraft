@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**180 features: 49 verified, 128 partial, 3 unverified.**
+**185 features: 49 verified, 133 partial, 3 unverified.**
 
 ## How a grade is computed
 
@@ -91,6 +91,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Heat and passive scalars | [Passive scalars carried by laminar flow](#scalar-passive) | verified |
 | Heat and passive scalars | [Turbulent Prandtl number (constant, Kays–Crawford)](#scalar-turbulent-prandtl) | partial |
 | Heat and passive scalars | [Thermal wall functions (Kader, Jayatilleke)](#scalar-thermal-wall-function) | partial |
+| Heat and passive scalars | [Moist porous beds: drying and wetting by humid air, sugar drying baseline (392d)](#porous-moisture) | partial |
 | Energy | [Energy equation of the fluid](#energy-fluid) | verified |
 | Energy | [c_p(T), k(T) and μ(T) from the material database](#energy-temperature-dependent) | verified |
 | Energy | [Temperature, heat-flux, heat-flow and convection walls](#energy-wall-conditions) | verified |
@@ -107,6 +108,8 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Conjugate heat transfer | [Several fluids and materials in one case (fluid parts)](#cht-several-fluids) | partial |
 | Conjugate heat transfer | [Periodic conjugate heat transfer: pairs through fluids and solids, the developed temperature per fluid](#cht-periodic) | partial |
 | Conjugate heat transfer | [Thermal radiation across gas gaps and enclosures of a conjugate case: Monte Carlo bundles coupled to the energy equation, periodic wrap (R1b)](#cht-radiation) | partial |
+| Conjugate heat transfer | [Weighted sum of grey gases for H2O/CO2 gas in coupled radiation: published sets or an own table, one Monte Carlo call per grey gas (RA2, R1f)](#cht-radiation-wsgg) | partial |
+| Conjugate heat transfer | [FSCK and SLW look-up tables in coupled radiation: one Monte Carlo call per g point (RA4, part 2)](#cht-radiation-kdist) | partial |
 | Conjugate heat transfer | [Conjugate heat transfer with a turbulence model](#cht-turbulent) | partial |
 | Conjugate heat transfer | [Contact resistances and thin walls](#cht-contact-thin-wall) | verified |
 | Conjugate heat transfer | [Orthotropic solids (axes per region)](#cht-orthotropic) | verified |
@@ -177,6 +180,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Sprays | [Injector and nozzle devices: a mounted frame with its holes; injectors that name a hole (D340 to D342)](#sprays-injector-devices) | partial |
 | Sprays | [Injector device surfaces: standard gasoline and diesel tips or the user's STL, placed and written with the spray (D343 to D345)](#sprays-injector-device-surfaces) | partial |
 | Sprays | [ECN liquid length (projected liquid volume) and vapour penetration (Spray A, SA3, D315)](#sprays-ecn-diagnostics) | partial |
+| Sprays | [Condensation of humid gas on cold droplets, with the latent heat in the first law (390a)](#sprays-condensation) | partial |
 | Flow models | [Porous regions with a direction-dependent Darcy-Forchheimer resistance (D270, PM1)](#porous-darcy-forchheimer) | partial |
 | Flow models | [Gas and matrix temperatures in porous regions, monolithic (D271, D272, PM2)](#porous-two-temperatures) | partial |
 | Flow models | [Species transport of an ideal-gas mixture with mixture properties (L2, steam furnace SF1)](#species-transport) | partial |
@@ -205,6 +209,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [Two-fluid (Euler-Euler) model of dispersed bubbles: two momentum equations, one volume-continuity pressure, drag by partial elimination, lift, wall lubrication, dispersion, bubble-induced viscosity (L3, MP3, D352 to D356)](#multiphase-two-fluid) | partial |
 | Multiphase | [N dispersed phases in the two-fluid model: phase list, exact drag elimination (arrowhead, O(N)), one volume-continuity pressure, closures on the total dispersed fraction, sum check (L3, MP5, D380 to D383)](#multiphase-two-fluid-phases) | partial |
 | Multiphase | [Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)](#multiphase-wall-boiling) | partial |
+| Multiphase | [Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)](#fog-qmom) | partial |
 
 ## Meshes
 
@@ -1173,6 +1178,20 @@ Gaps:
 
 Range: y_plus_first 11.06 … 300, prandtl 0.01 … 100.
 
+<a id="porous-moisture"></a>
+
+### Moist porous beds: drying and wetting by humid air, sugar drying baseline (392d)
+
+**partial** (no exact or manufactured solution; a model without reference data; gaps written) · id `porous.moisture` · switch `[regions.<name>.porous.moisture]`
+
+- consistency: [`a_moist_bed_in_a_closed_box_reaches_sorption_equilibrium`](../../crates/foehncraft-flow/tests/porous_moisture.rs): a moist bed in a closed box ends at the sorption equilibrium of its isotherm
+- consistency: [`porous_sugar_batch_bed`](../../examples/cases/flow/porous_sugar_batch_bed.toml): a batch of 0.2 m of wet sugar (1 %, 50 C) dried by air at 80 C: a constant and a falling rate period, dry after about 90 s (passes in CI (set linux-1), not yet in the manual) ([results](../gallery/porous.md#porous-moisture))
+- consistency: [`porous_sugar_silo`](../../examples/cases/flow/porous_sugar_silo.toml): a sugar silo conditioned by air at 20 C and 60 % relative humidity for 48 h: a drying front and a slow cooling front, 3.5 m in 48 h (passes in CI (set linux-1), not yet in the manual) ([results](../gallery/porous.md#porous-moisture))
+
+Gaps:
+
+- no measured drying curve of sugar compared yet; the baseline has no water bound in amorphous sugar and no moving solid (variants A to C of the drying assessment)
+
 ## Energy
 
 <a id="energy-fluid"></a>
@@ -1462,17 +1481,58 @@ Gaps:
 - exact: [`grey_gas_in_radiative_equilibrium_between_periodic_sides`](../../crates/foehncraft-radiation/tests/periodic.rs): grey gas brought to radiative equilibrium by repeated calls: Ψ 0.5536 against 0.55341, the emissive power of every layer within 0.01 of the exact φ
 - exact: [`slab_with_conduction_and_radiation_matches_the_exact_solution`](../../crates/foehncraft-flow/tests/cht_periodic.rs): RA1: grey slab κL = 1 with conduction, N = 0.1, black walls, with the cost control on (error 0.005, max_interval 100): heat flux −0.15 % and its radiative part at the hot wall +0.5 % from our own exact solution (exact radiative flux of 400 layers with Newton's method, foehncraft_radiation::exact::slab_conduction_radiation), 17 calls and 1·10⁵ bundles in all ([results](../gallery/radiation.md#radiation-honeycomb))
 - exact: [`exact_limits`](../../crates/foehncraft-radiation/src/exact.rs): the own slab solution in its exact limits: radiative equilibrium (N = 0) to 2·10⁻⁴ of the integral equation, the linear profile (N → ∞), conduction plus 1 − θ₂⁴ (τ → 0), Rosseland diffusion (τ = 200) to 2 %
-- consistency: [`cht_honeycomb_channel_radiation`](../../examples/cases/flow/cht_honeycomb_channel_radiation.toml): RA1: a honeycomb store quarter channel charged for 20 minutes (frozen-flow march), transparent air between ceramic walls, openings black at 1073 K and 300 K: the heat balance of every step closes to 10⁻¹², radiation 2.8 % of the run time with 268 calls; against the same case on a fixed dense schedule (own reference, 178 times the bundles) the controlled run agrees to 0.8 K in the outlet air and 2.1 K in the ceramic, radiation itself moving them by up to 20 K and 27 K (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/radiation.md#radiation-honeycomb))
+- consistency: [`cht_honeycomb_channel_radiation`](../../examples/cases/flow/cht_honeycomb_channel_radiation.toml): RA1: a honeycomb store quarter channel charged for 20 minutes (frozen-flow march), transparent air between ceramic walls, openings black at 1073 K and 300 K: the heat balance of every step closes to 10⁻¹², 248 radiation calls with 2.5 million bundles; against the same case on a fixed dense schedule (own reference, 193 times the bundles) the controlled run agrees to 1.3 K in the outlet air and 2.2 K in the ceramic, radiation itself moving them by up to 20 K and 25 K (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/radiation.md#radiation-honeycomb))
 
 Gaps:
 
 - conjugate cases only (RAD001 without a solid region)
-- grey gas and grey diffuse walls: no scattering, no band models (RA2 and later)
+- grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)
 - one rank, CPU threads: the GPU transport is not wired into the coupling
 - no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)
 - the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))
 - transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case
 - the error estimate of the controller comes from unstratified batches (conservative)
+
+<a id="cht-radiation-wsgg"></a>
+
+### Weighted sum of grey gases for H2O/CO2 gas in coupled radiation: published sets or an own table, one Monte Carlo call per grey gas (RA2, R1f)
+
+**partial** (gaps written) · id `cht.radiation.wsgg` · switch `[radiation.gas] model = "wsgg", coefficients, x_h2o, x_co2, pressure, k, b` · decisions D107, D255, D367, D368
+
+- exact: [`isothermal_slab_matches_the_exact_sum_of_grey_gases`](../../crates/foehncraft-radiation/tests/wsgg.rs): isothermal slab 0.5 m at 1500 K of three grey gases over two decades of κ between cold black plates: the wall flux within three standard errors (4·10⁻⁵) of the exact Σ a_j σT⁴ (1 − 2E₃(κ_j L)); the emission equals the Planck mean to 10⁻⁹ ([results](../gallery/radiation.md#radiation-wsgg))
+- exact: [`isothermal_enclosure_is_in_equilibrium`](../../crates/foehncraft-radiation/tests/wsgg.rs): isothermal enclosure with grey walls at the gas temperature: gas and walls absorb what they emit to 1 %, the walls emit εσT⁴A to 10⁻⁹
+- exact: [`wsgg_of_one_grey_gas_is_the_grey_gas`](../../crates/foehncraft-flow/tests/cht_periodic.rs): a WSGG table of one grey gas with weight one gives the grey coupled result to 1 %, and its record (table, one gas, κ, ratio)
+- consistency: [`bordbar_2014_set`](../../crates/foehncraft-radiation/src/wsgg.rs): the transcription of Table 1 of Bordbar et al. (2014): K_j at M_r = 1 equal to the row sums of the table to 10⁻¹², the weights between 0 and 1 over M_r 0.01 to 4 and 300 to 2400 K, the emissivity below one and rising with the path
+- consistency: [`bordbar_2021_sets`](../../crates/foehncraft-radiation/src/wsgg.rs): the ten sets of Bordbar et al. (2021): rows of Tables A.1 and A.10 as printed, every constant bitwise equal to the authors' coefficient files (checked once, the files are not in the repository); at 1 atm within 3 % of the 2014 set; the emissivity of a fixed pressure path rising with the total pressure; a pressure between the sets refused
+- consistency: [`ehlme_2025_sets`](../../crates/foehncraft-radiation/src/wsgg.rs): the sets of Ehlmé et al. (2025), Tables S1 to S3 as printed: within 10 % of Bordbar 2014 where both hold (a narrow-band fit against a line-by-line fit), weights in [0, 1] up to 5000 K, the one-gas sets refused with the other gas
+- consistency: [`cht_flue_gas_channel_wsgg`](../../examples/cases/flow/cht_flue_gas_channel_wsgg.toml): RA2: a flue-gas pass (x_H2O 0.18, x_CO2 0.09, 1500 K inlet, steel walls cooled at 600 K), steady, converged in 698 iterations, radiation ledger closed: 210 kW/m into both walls with WSGG (88 % by radiation) against 211 kW/m with a grey gas at the mean beam length of the same set, 277 kW/m at its Planck mean and 23 kW/m without radiation (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/radiation.md#radiation-wsgg))
+
+Gaps:
+
+- one uniform composition and pressure over the radiating regions (no species fields)
+- Bordbar 2021 only at its ten pressures (no interpolation between the fits)
+- no soot, no scattering
+- no published coupled WSGG case yet (the method is checked on the exact slab, the set on its table)
+
+<a id="cht-radiation-kdist"></a>
+
+### FSCK and SLW look-up tables in coupled radiation: one Monte Carlo call per g point (RA4, part 2)
+
+**partial** (gaps written) · id `cht.radiation.kdist` · switch `[radiation.gas] model = "fsck" or "slw", table, x_h2o, x_co2, pressure` · decisions D201, D202, D367, D368, D371
+
+- exact: [`fsck_and_slw_tables_of_one_grey_gas_are_the_grey_gas`](../../crates/foehncraft-flow/tests/cht_periodic.rs): FSCK (2 g points) and SLW (3 gases) tables of one grey gas (κ = 10 1/m at every state) in the conjugate slab give the grey coupled heat flux to 1 %, the radiation ledger closes, the record names model, gases, file and 0 clamped look-ups; a material absorption coefficient beside the table, a table of the other model, another pressure and a missing file are refused (RAD001)
+- consistency: [`radiation_table_reader_survives_the_corpus`](../../crates/foehncraft-flow/tests/broken_inputs.rs): the table reader of a flow case on the broken-input corpus: damaged keys, values, nesting and the generic mutations end in errors, never panics (D202)
+- consistency: [`cht_flue_gas_duct_fsck`](../../examples/cases/flow/cht_flue_gas_duct_fsck.toml): RA4: a flue-gas duct of synthetic gas (x 0.10/0.06, 1500 K, steel walls cooled to 400 K), steady in 717 iterations, ledger closed, no clamped look-up: 85.8 kW/m into both walls with the FSCK table (16 g points) against 85.9 kW/m with the SLW table (10 gases), 92.2 kW/m with a grey gas of the Planck mean and 13.4 kW/m without radiation (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/radiation.md#kdist-flow))
+- consistency: [`cht_flue_gas_duct_fsck`](../../examples/cases/flow/cht_flue_gas_duct_fsck.toml): RA4: the same duct with real H2O/CO2 tables built from HITEMP (H2O 2010, CO2 2024; 62.3 million lines, 72 states), steady, ledger closed, no clamped look-up: 100.5 kW/m into both walls with FSCK (16 g points) and 100.4 kW/m with SLW (10 gases), the outlet gas 872 and 870 K; WSGG of Bordbar et al. 2014 (an independent fit to line-by-line results of HITEMP 2010) 102.1 kW/m and 846 K; a grey gas of the Planck mean (0.825 1/m) 105.5 kW/m and 774 K (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/radiation.md#kdist-hitemp))
+
+Gaps:
+
+- tables of real H2O/CO2 for one range only (300 to 1700 K, x_H2O 0.05 to 0.15, x_CO2 0.03 to 0.09, 1 atm, lines above 1e-25 cm/molecule); other ranges need the HITEMP lists on the user's machine (recipe 387f)
+- one uniform composition and pressure over the radiating regions (no species fields)
+- rank-correlated FSCK and SLW with one reference state: multi-scale FSCK (one g per bundle) and SLW-1 are not built yet
+- no comparison with the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify)
+- no soot, no scattering
+- one rank, CPU threads (as cht.radiation)
 
 <a id="cht-turbulent"></a>
 
@@ -1575,11 +1635,10 @@ Gaps:
 
 Gaps:
 
-- synthetic lines only; no HITEMP 2010 ALBDF tables yet (wait on the data)
+- the tests use synthetic lines only; ALBDF tables of real H2O/CO2 only as the look-up tables of gallery 387f
 - rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)
 - no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)
-- ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387)
-- SLW is not in the flow yet (waits on RA1/RA2)
+- ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387); in the flow cht.radiation.kdist
 
 <a id="radiation-kdist_tables"></a>
 
@@ -1594,8 +1653,7 @@ Gaps:
 
 Gaps:
 
-- synthetic lines only; no HITEMP 2010 tables yet (wait on the data)
-- the tables are not in the flow solver yet (waits on RA2; then the table reader joins the broken-input corpus)
+- the tests use synthetic lines only; tables of real H2O/CO2 from HITEMP were built once on the maintainer's machine (cht.radiation.kdist, gallery 387f)
 - the correlation error of FSCK and SLW in strongly non-isothermal slabs (6 to 10 %) remains: multi-scale FSCK and the SLW reference approach are not built yet
 - one pressure per table; no pressure axis
 - states outside the table are clamped to its edge (counted, not extrapolated)
@@ -2747,6 +2805,20 @@ Gaps:
 - no Spray A comparison yet (VA.8, stage SA6)
 - `spray_chamber_ecn_injectors` has no run in the verification manual or in CI
 
+<a id="sprays-condensation"></a>
+
+### Condensation of humid gas on cold droplets, with the latent heat in the first law (390a)
+
+**partial** (no exact or manufactured solution; a model without reference data; gaps written) · id `sprays.condensation` · switch `[spray.evaporation] with droplets colder than the dew point of the gas`
+
+- consistency: [`spray_condensation`](../../examples/cases/flow/spray_condensation.toml): humid air at 45 C and about 90 % relative humidity dried by 20 g/s of water at 5 C: the droplets grow, the air leaves cooler and drier, the first law of gas and liquid closes, the latent heat has a row of its own (passes in CI (set linux-1), not yet in the manual) ([results](../gallery/sprays.md#spray-condensation))
+- contract (schema): [`spray_condensation_injectors`](../../examples/cases/flow/spray_condensation_injectors.toml): the cold water nozzle of spray_condensation ([results](../cases/flow.md#lagrangian-sprays)) **missing**
+
+Gaps:
+
+- one case, no measured condensation rate or outlet humidity of a spray dehumidifier yet; the first law is checked, the physics of the condensation on the droplets is the evaporation law with a negative driving force and is not validated against measurements
+- `spray_condensation_injectors` has no run in the verification manual or in CI
+
 ## Flow models
 
 <a id="porous-darcy-forchheimer"></a>
@@ -2877,7 +2949,9 @@ Gaps:
 - exact: [`edm_rates_are_mixing_limited_and_conserve_mass`](../../crates/foehncraft-flow/src/chemistry/edc.rs): eddy dissipation model rates of the Westbrook-Dryer mechanism: the fuel step equals A eps/k min(fuel, O2/1.5, B rho Y_P/sum W_P) to 1e-9, mass conserved to 1e-12, no products no burning, cold gas held by the Arrhenius cap, the CO/CO2 pair's net dissociation in burnt gas held to the mixing rate; Jones-Lindstedt (reversible) refused
 - exact: [`the_entry_gives_the_bits_of_the_cell_body`](../../crates/foehncraft-kernels/src/chemistry.rs): the PTX entry with a per-cell interval (the fine-structure residence time) gives bitwise the states and step counts of the cell body; cold cells untouched
 - consistency: [`jet_flame_edc_jl4`](../../examples/cases/flow/jet_flame_edc_jl4.toml): piloted CH4/air jet flame with the inlets of Sandia Flame D, steady k-epsilon (C_eps1 1.60), EDC with Jones-Lindstedt: bounded (peak 2289 K), elements closed to 3e-5, 95 % of the fuel's heating value released in 0.5 m, monitored axis temperature and heat release steady to 1 K and 1e-4 between iterations 1450 and 2500 (three runs) (passes in CI (set long), not yet in the manual)
-- consistency: [`jet_flame_edm_wd2`](../../examples/cases/flow/jet_flame_edm_wd2.toml): the same flame with the eddy dissipation model and Westbrook-Dryer (the CO oxidation and CO2 dissociation as a pair capped by mixing): axis peak 2313 K at x/D 63 (no dissociation in two global steps), 94 % of the fuel heating value released, peak CO 1.3 % (11 % before the pair rule); temperatures of iterations 2000 and 3000 within 3 K (passes in CI (set linux-3), not yet in the manual)
+- consistency: [`jet_flame_edm_wd2`](../../examples/cases/flow/jet_flame_edm_wd2.toml): the same flame with the eddy dissipation model and Westbrook-Dryer (the CO oxidation and CO2 dissociation as a pair capped by mixing): axis peak 2483 K at x/D 63 with the energy equation in h_s (2313 K in T form; no dissociation in two global steps), 94 % of the fuel heating value released, peak CO 1.3 % (11 % before the pair rule); temperatures of iterations 2000 and 3000 within 3 K (passes in CI (set linux-3), not yet in the manual)
+- consistency: [`laminar_flame_closes_its_first_law_balance_in_h_s`](../../crates/foehncraft-flow/tests/reaction_heat.rs): the energy equation of a mixture in h_s(T, Y) (h-form of D150 with the enthalpy of the diffusing species and the standard heat of reaction): the transient laminar flame with Jones-Lindstedt closes its first-law balance to below 1e-5 in the last step and 1e-4 over the run (1.3e-7 and 1.1e-5 measured), the temperature form alone misses more than 1e-3 (0.85 %); the EDM jet flame closes to 0.23 % (5.7 % in T form), 387e
+- consistency: [`jet_flame_lists_the_reaction_heat_on_its_own`](../../crates/foehncraft-flow/tests/reaction_heat.rs): the heat release of the reactions is its own first-law row (the standard heat of reaction), heat sources zero without a heater, the energy rows' release within 5 % of the chemistry summary, balance.csv E_source_reaction
 - contract (diagnostics): [`chemistry_cases_are_checked`](../../crates/foehncraft-flow/src/chemistry/flow.rs): an interaction without a turbulence model, a turbulence model without an interaction (CHM003), the eddy dissipation model with reversible reactions, max_fine_fraction >= 1 and update_every = 0 (CHM001) are refused
 
 Gaps:
@@ -2888,7 +2962,8 @@ Gaps:
 - no OH images: the 4-step mechanism has no OH and the jet flame has not run with GRI-Mech 3.0
 - the jet inlet is uniform (49.6 m/s), not the fully developed pipe profile of the experiment; no radiation
 - no partially stirred reactor, local EDC constants (Parente et al. 2016) or flamelet tables
-- the energy balance books the convected enthalpy with the fluid's c_p: 17 to 19 % imbalance shown in the jet flames although the temperature equation uses the mixture
+- the energy equation of a mixture keeps the temperature form with sprays and phase change (their species mass sources carry an enthalpy booked in T form); a steady run starts the h_s correction at a fixed iteration (mixture_enthalpy_start, 500), not by a measure of the species balance (387e)
+- the first law of a mixture in h_s(T, Y) at the boundaries and the enthalpy of the diffusing species is one rank only: on ranks the material's h_s stays, so E_in, E_out, dE/dt and the first-law balance differ from one rank (a 2-rank species case closes to 16 % instead of 0.5 %); the solution itself is bitwise that of one rank
 - transient EDC and EDM ran only as a 30-step check on a coarser mesh (bounded, no case of their own in CI); not on ranks; GPU path with per-cell intervals checked through the CPU data-path test only
 
 ## Immersed bodies
@@ -3046,13 +3121,26 @@ Gaps:
 
 ### Density-field topology search with the Brinkman penalisation, iso-surface by marching tetrahedra (L13 stage 1)
 
-**partial** (a model without reference data; gaps written) · id `immersed.topology` · switch `[immersed.topology]` · decisions D226, D206
+**partial** (a model without reference data; gaps written) · id `immersed.topology` · switch `[immersed.topology]` · decisions D226, D206, D384, D385, D386, D392
 
 - exact: [`topology_gradient_matches_central_differences`](../../crates/foehncraft-flow/tests/immersed.rs): the self-adjoint gradient of the dissipation against central differences of converged Stokes runs: 8e-5 relative on 40 × 20 cells (3e-6 on 80 × 40); with convection at Re 20 within 2 % (measured 0.5 %)
 - consistency: [`immersed_topology_bend`](../../examples/cases/flow/immersed_topology_bend.toml), [`topology_search_of_a_pipe_bend`](../../crates/foehncraft-flow/tests/immersed.rs): the Borrvall & Petersson pipe bend: converged search, fluid fraction held to 1e-3, grey level below 0.12, Φ below 15 % of the grey start, topology.stl written ([results](../gallery/immersed.md#topology-bend))
 - exact: [`sphere_from_a_distance_field_is_closed_and_converges`](../../crates/foehncraft-mesh/src/isosurface.rs): the zero surface of a sphere's distance on hexahedra, tetrahedra and polyhedra: closed, manifold, consistently oriented, area and volume at second order, points within h² of the sphere
 - consistency: [`sphere_from_a_cell_fraction_lies_within_a_cell`](../../crates/foehncraft-mesh/src/isosurface.rs): the surface ½ of a smeared cell fraction: closed and manifold, within a cell of the sphere, bitwise reproducible
 - consistency: [`filter_keeps_constants_and_its_transpose_is_exact`](../../crates/foehncraft-flow/src/topology.rs): the density filter keeps a constant and its transpose is exact (⟨W a, b⟩ = ⟨a, Wᵀ b⟩)
+- exact: [`helmholtz_filter_keeps_constants_conserves_volume_and_its_transpose_is_exact`](../../crates/foehncraft-flow/src/topology.rs): the Helmholtz filter (step 30, T1a): keeps a constant to 1e-10, conserves the volume integral with zero flux, transpose M A⁻¹ exact to 1e-9
+- consistency: [`helmholtz_filter_spreads_a_spike_and_holds_the_fluid_edge`](../../crates/foehncraft-flow/src/topology.rs): a spike spreads over more than its neighbours with a positive kernel; with the fluid held outside the design region the constant 1 stays 1 and the fluid reaches into the region
+- exact: [`projection_and_its_derivative`](../../crates/foehncraft-flow/src/topology.rs): the smoothed Heaviside projection: P(0) = 0, P(1) = 1, P(η) = ½ at η = ½, derivative against central differences, steeper for larger β
+- consistency: [`immersed_topology_bend_helmholtz`](../../examples/cases/flow/immersed_topology_bend_helmholtz.toml), [`topology_search_with_the_helmholtz_filter_projection_and_stages`](../../crates/foehncraft-flow/tests/immersed.rs): the pipe bend with Helmholtz filter, projection and four continuation stages: all stages run, fluid volume held to 5e-3, grey level below 0.2, Φ below 30 % of the grey start ([results](../gallery/immersed.md#topology-filters))
+- consistency: [`immersed_topology_bend_obstacle`](../../examples/cases/flow/immersed_topology_bend_obstacle.toml), [`topology_search_goes_around_a_fixed_obstacle`](../../crates/foehncraft-flow/tests/immersed.rs): the bend with a fixed solid cylinder on the line from inlet to outlet: the fluid volume is held to 5e-3 and the objective ends above that of the free bend on the same mesh ([results](../gallery/immersed.md#topology-filters))
+- exact: [`gcmma_solves_the_cantilever_beam`](../../crates/foehncraft-opt/src/mma.rs): GCMMA (step 30, T1b) on Svanberg's cantilever beam, f = 1.33996 at x = (6.016, 5.309, 4.494, 3.502, 2.153), on the boxes [0.01, 100] and [1, 10]; MMA on [1, 10] (test mma_solves_the_cantilever_beam) ([results](../gallery/immersed.md#topology-mma))
+- exact: [`two_active_constraints`](../../crates/foehncraft-opt/src/mma.rs): MMA and GCMMA on min (x1 - 2)^2 + (x2 - 1)^2 with two active constraints: x = (1.2, 0.8), f = 0.68 (the dual has two multipliers, 0.4 and 1.2) ([results](../gallery/immersed.md#topology-mma))
+- consistency: [`infeasible_start_reaches_the_constraint`](../../crates/foehncraft-opt/src/mma.rs): an infeasible start: the elastic variable keeps the subproblem solvable and the search reaches x = 1; without constraints (test without_constraints) the minimum of a quadratic; the step is bitwise reproducible (test step_is_deterministic)
+- consistency: [`immersed_topology_bend_mma`](../../examples/cases/flow/immersed_topology_bend_mma.toml), [`topology_search_with_mma_matches_oc_and_meets_the_power_limit`](../../crates/foehncraft-flow/tests/immersed.rs): the 30 x 30 bend with MMA: the power within 5 % of the optimality criteria (measured 1.6 %), fluid volume held to 5e-3 ([results](../gallery/immersed.md#topology-mma))
+- consistency: [`immersed_topology_bend_min_volume`](../../examples/cases/flow/immersed_topology_bend_min_volume.toml), [`topology_search_with_mma_matches_oc_and_meets_the_power_limit`](../../crates/foehncraft-flow/tests/immersed.rs): the least fluid volume at a power limit of 0.6 W: ends on the limit within 2 % (measured 0.0 %), the fluid fraction between 0.18 and 0.24 (measured 0.2146), grey level below 0.15 ([results](../gallery/immersed.md#topology-mma))
+- exact: [`extrusion_columns_are_constant_and_the_transpose_is_exact`](../../crates/foehncraft-flow/src/topology.rs): the extrusion constraint (step 30, T1c): on a 4 x 3 x 5 box mesh the filtered field is constant along every column to 1e-14 with a Helmholtz filter held at the edge, and the transpose of the column map is exact (<S g, y> = <g, S^T y>) ([results](../gallery/immersed.md#topology-extrusion))
+- consistency: [`immersed_topology_bend_extruded`](../../examples/cases/flow/immersed_topology_bend_extruded.toml), [`topology_search_of_an_extrusion_costs_power_against_freeform`](../../crates/foehncraft-flow/tests/immersed.rs): the 3D bend between two walls designed as an extrusion along z and freeform: both hold the fluid volume to 5e-3, the extrusion has a power between 0.99 and 1.15 of the freeform one (measured 1.031); the spread of the design along z is 0 for the extrusion and 0.60 for the freeform search (gallery 392c, checked on the run) ([results](../gallery/immersed.md#topology-extrusion))
+- consistency: [`immersed_topology_bend_3d`](../../examples/cases/flow/immersed_topology_bend_3d.toml), [`topology_search_of_an_extrusion_costs_power_against_freeform`](../../crates/foehncraft-flow/tests/immersed.rs): the freeform 3D bend (the comparison case of the extrusion) ([results](../gallery/immersed.md#topology-extrusion))
 
 Gaps:
 
@@ -3060,6 +3148,12 @@ Gaps:
 - objective is the dissipated power only, the design region a box, one rank, steady and laminar
 - the dual numbers of D59 are not used for the total derivative (no tangent or adjoint solve yet); the check is against central differences
 - marching tetrahedra rounds sharp edges and leaves slivers (smallest angles below 1°); dual contouring is more accurate on the benchmark but not guaranteed manifold, subgrid marching tetrahedra needs an exact field along each edge (tools/bench/isosurface.py)
+- the Helmholtz filter is solved by conjugate gradients on the host, serial; the scalar AMG path and several ranks of D384 are not wired; the faces between two design cells use the over-relaxed conductance without a non-orthogonal correction
+- the filter benchmark of the plan (hat against Helmholtz against fairing and heat-kernel smoothing, with volume change, Hausdorff distance and feature size) is not run yet; the gallery compares the plain field with the three-field scheme on the bend only
+- the MMA of the topology search is plain MMA with one constraint (volume or power); GCMMA runs only in the generic solve driver, since its inner iterations need extra flow solves per design; the dual of several constraints is solved by projected gradient, not by a Newton method; the functions of Stokes flow have exact gradients, other flows the self-adjoint approximation
+- the integration test of MMA runs the 30 x 30 bend only, and no MMA benchmark against a published optimiser result beyond Svanberg's analytic problems exists
+- the extrusion constraint takes its columns from the cell centroids (1e-6 of the box), so the mesh must be an extrusion along the axis; the extrusion check is by a unit test on a box mesh and by the spread on one run of the 3D bend (no test reads the field of a run); no benchmark of the price of the constraint against a published extruded design
+- the continuation is a fixed table; there is no automatic choice of β and q, and the interpolation keeps the Borrvall-Petersson form (RAMP is for the energy equation, stage T2)
 
 ## Structures
 
@@ -3384,3 +3478,18 @@ Gaps:
 - water only (IAPWS-IF97 at one system pressure), heat flux walls only (no conjugate wall), one bubble size per cell from the subcooling; transient BDF1, one process; the GPU (PTX) entries are built but not yet run on a GPU
 - one mesh per case (12 radial cells of 0.5 mm, about half a departure bubble), no mesh study; 0.25 mm wall cells filled with vapour and diverged
 - Bartolomei B-9 (6.8 MPa, 2 MW/m2, void beyond 0.7) has no case: it diverges after 0.5 s at 0.5 ms (backflow through the outlet into the boiling wall cells; backflow = "suppress" did not cure it) and after 1.1 s at 0.25 ms, as the flow leaves the bubbly regime of the closures; its measured points stay in the study
+
+<a id="fog-qmom"></a>
+
+### Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)
+
+**partial** (no exact or manufactured solution; a model without reference data; gaps written) · id `fog.qmom` · switch `[fog] vapour, liquid, nodes, nucleation`
+
+- consistency: [`a_supersaturated_box_forms_fog_with_exact_books`](../../crates/foehncraft-flow/tests/fog.rs): a supersaturated closed box forms fog and the books of mass and energy close
+- contract (diagnostics): [`the_reader_refuses_broken_fog_tables`](../../crates/foehncraft-flow/tests/fog.rs): a broken [fog] table is refused with a diagnostic code
+- consistency: [`fog_humid_plume`](../../examples/cases/flow/fog_humid_plume.toml): humid air at 90 C into cold air at -5 C: fog forms where the two mix, the saturation ratio reaches about 2.5, the liquid up to 13 g per kg of gas (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/fog.md#fog-mixing))
+- consistency: [`fog_quench_duct`](../../examples/cases/flow/fog_quench_duct.toml): exhaust at 90 C diluted with outside air at -5 C behind a slot in a duct: fog behind the cold-air slot, mean droplet diameters of about 0.06 to 2 um (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/fog.md#fog-mixing))
+
+Gaps:
+
+- no measured fog (droplet size, liquid content) of a plume or duct compared yet; the cases show the behaviour and the balances
