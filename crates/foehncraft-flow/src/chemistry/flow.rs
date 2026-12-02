@@ -274,7 +274,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     if !(ch.relaxation > 0.0 && ch.relaxation <= 1.0) {
         return Err(bad("chemistry.relaxation", "must lie in (0, 1]"));
     }
-    if !case.spray.is_empty() {
+    if crate::spray::parcels(case) {
         return Err(unsupported(
             "chemistry",
             "with sprays: evaporating and reacting sprays come later (SP5, SF15)",

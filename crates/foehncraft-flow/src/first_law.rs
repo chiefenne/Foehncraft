@@ -336,6 +336,13 @@ pub fn gas_liquid(b: &Balance, unit: &str, viscous_heating: bool) -> Option<Firs
                 None,
                 r.value,
             );
+        } else if r.group == Group::Source && r.name == names::FOG_TO_PARCELS {
+            fl.push(
+                Group::Internal,
+                "fog to parcels, out of the gas (exchange, cancels)",
+                None,
+                r.value,
+            );
         } else {
             fl.rows.push(r);
         }

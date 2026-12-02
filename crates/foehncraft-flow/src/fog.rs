@@ -95,6 +95,16 @@ pub struct FogSection {
     /// Sub-steps of the fog step of a cell at most (default 400).
     #[serde(default = "default_sub_steps")]
     pub max_sub_steps: usize,
+    /// Radius above which the droplets of a quadrature node are handed over
+    /// to Lagrangian parcels (m; fog track C3, D400). Off by default: all
+    /// the fog stays in the gas. Each time step, after the fog step, every
+    /// node whose radius exceeds it leaves the fog whole: its moments, and
+    /// its liquid as a mass sink of the gas at the gas's own state, go to
+    /// one new parcel per cell and node (needs `[spray]` with water, its
+    /// vapour `H2O` and `[spray.coupling] mode = "two-way"`; injectors are
+    /// not needed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handover_radius: Option<f64>,
 }
 
 fn default_vapour() -> String {
@@ -130,6 +140,7 @@ impl Default for FogSection {
             liquid_density: default_rho_l(),
             diffusivity: default_diffusivity(),
             max_sub_steps: default_sub_steps(),
+            handover_radius: None,
         }
     }
 }
@@ -231,7 +242,63 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             "[fog] liquid_density must be > 0, diffusivity ≥ 0 and max_sub_steps ≥ 1",
         ));
     }
+    if let Some(r) = f.handover_radius {
+        validate_handover(case, r)?;
+    }
     Ok(())
+}
+
+/// The checks of `[fog] handover_radius` (FOG001): the parcels that take
+/// the fog over are those of a two-way spray of water that evaporates into
+/// the fog's vapour, so that the books of mass and energy close.
+fn validate_handover(case: &crate::case::FlowCase, r: f64) -> Result<()> {
+    const KEY: &str = "fog.handover_radius";
+    if !(r > 0.0 && r.is_finite()) {
+        return Err(bad(KEY, "[fog] handover_radius must be > 0 (m)"));
+    }
+    if r > 1e-3 {
+        return Err(bad(
+            KEY,
+            format!(
+                "[fog] handover_radius = {r} m: fog droplets are far below a millimetre; \
+                 give the radius in metres (e.g. 5e-6)"
+            ),
+        ));
+    }
+    let s = &case.spray;
+    let need = |what: &str| {
+        bad(
+            KEY,
+            format!("[fog] handover_radius hands the fog over to spray parcels: it needs {what}"),
+        )
+    };
+    if s.liquid.vapour.as_deref() != Some(case.fog.as_ref().map_or("H2O", |f| f.vapour.as_str())) {
+        return Err(need("[spray.liquid] vapour = \"H2O\" (the fog's vapour)"));
+    }
+    if !s.evaporation.on() {
+        return Err(need(
+            "[spray.evaporation] on (the handed-over droplets evaporate and grow as parcels)",
+        ));
+    }
+    if !s.coupling.two_way() {
+        return Err(need("[spray.coupling] mode = \"two-way\""));
+    }
+    if s.steady.is_some() {
+        return Err(need("a transient spray (no [spray.steady])"));
+    }
+    if case.energy.as_ref().is_some_and(|e| !e.mixture_enthalpy) {
+        return Err(need(
+            "[energy] mixture_enthalpy on (the liquid leaves the gas at its own enthalpy h_s,l)",
+        ));
+    }
+    Ok(())
+}
+
+/// True when the fog of `case` hands droplets over to parcels (C3, D400).
+pub fn hands_over(case: &crate::case::FlowCase) -> bool {
+    case.fog
+        .as_ref()
+        .is_some_and(|f| f.handover_radius.is_some())
 }
 
 /// One row of `fog.csv`.
@@ -256,6 +323,13 @@ pub struct Row {
     pub capped_cells: usize,
     /// Sub-steps of all cells in the step.
     pub sub_steps: u64,
+    /// Liquid handed over to parcels in the step per second (kg/s; C3).
+    pub handover_kg_s: f64,
+    /// Parcels made by the handover in the step.
+    pub handover_parcels: usize,
+    /// Water in the gas at the start of the step, vapour plus fog liquid
+    /// (kg).
+    pub water_kg: f64,
 }
 
 /// The fog of a case.
@@ -272,6 +346,14 @@ pub struct Fog {
     /// Rows of the steps.
     pub rows: Vec<Row>,
     capped: usize,
+    /// The field of the liquid species (`Y_H2O(L)`).
+    liquid_field: String,
+    /// Density of the parcels' liquid (`[spray.liquid] density`), with a
+    /// handover (C3, D400).
+    rho_p: f64,
+    /// The droplets of the step to hand over to parcels once the step is
+    /// taken.
+    pending: Vec<foehncraft_particles::FogDrops>,
 }
 
 /// The state of a cell during its fog step.
@@ -292,6 +374,11 @@ struct CellStep {
     s0: f64,
     steps: u32,
     capped: bool,
+    /// Nodes handed over to parcels: (weight, radius, liquid mass) per m³.
+    hand: [(f64, f64, f64); nk::MAX_NODES],
+    nhand: usize,
+    /// Temperature at the end of the fog step.
+    t_end: f64,
 }
 
 impl Fog {
@@ -328,6 +415,9 @@ impl Fog {
             p0: case.fluid.operating_pressure.unwrap_or(101_325.0),
             rows: Vec::new(),
             capped: 0,
+            liquid_field: crate::species::field_name(&r.names[il]),
+            rho_p: case.spray.liquid.density,
+            pending: Vec::new(),
         }))
     }
 
@@ -410,8 +500,34 @@ impl Fog {
             ..Default::default()
         };
         let (mut cond, mut lat, mut nuc) = (Vec::new(), Vec::new(), Vec::new());
-        let (mut liq, mut num) = (Vec::new(), Vec::new());
+        let (mut liq, mut num, mut water) = (Vec::new(), Vec::new(), Vec::new());
+        // the handover to parcels (C3, D400): the droplets and per cell the
+        // mass the gas gives up (kg/s)
+        self.pending.clear();
+        let mut sink: Vec<(u32, f64)> = Vec::new();
+        let u = if self.cfg.handover_radius.is_some() {
+            Some(fl.state()?.u)
+        } else {
+            None
+        };
         for (c, o) in out.iter().enumerate() {
+            if o.nhand > 0 {
+                let v = self.volume[c];
+                let uc = u.as_ref().map_or([0.0; 3], |u| u.get(c));
+                let mut m = Vec::with_capacity(o.nhand);
+                for &(w, _, ml) in &o.hand[..o.nhand] {
+                    let d = foehncraft_particles::FogDrops {
+                        cell: c as u32,
+                        count: w * v,
+                        mass: ml * v,
+                        v: uc,
+                        temp: o.t_end,
+                    };
+                    m.push(foehncraft_particles::fog_parcel(d.mass, d.count, self.rho_p).1);
+                    self.pending.push(d);
+                }
+                sink.push((c as u32, exact(&m) / dt));
+            }
             let dyv = o.dyv;
             // H2O → H2O(L): ΔY_l = −ΔY_v
             if self.iv < n - 1 {
@@ -428,6 +544,7 @@ impl Fog {
             lat.push(heat[c] * v);
             nuc.push(o.nucleated * v / dt);
             liq.push(rho[c] * v * y[self.il][c].max(0.0));
+            water.push(rho[c] * v * (y[self.il][c].max(0.0) + yv_of(&y, self.iv, n, c)));
             num.push(phi[0][c].max(0.0) * rho[c] * v / NUMBER_SCALE);
             row.max_saturation = row.max_saturation.max(o.s0);
             row.sub_steps += u64::from(o.steps);
@@ -440,6 +557,9 @@ impl Fog {
         row.nucleated_s = exact(&nuc);
         row.liquid_kg = exact(&liq);
         row.number = exact(&num);
+        row.water_kg = exact(&water);
+        row.handover_parcels = self.pending.len();
+        row.handover_kg_s = exact(&sink.iter().map(|r| r.1).collect::<Vec<_>>());
         self.capped += row.capped_cells;
         // a step taken back and repeated replaces its row
         while self.rows.last().is_some_and(|r| r.time > time - 1e-9 * dt) {
@@ -451,7 +571,53 @@ impl Fog {
         for (k, s) in msrc.into_iter().enumerate() {
             sc.set_field_reaction(fl.dev.as_mut(), &moment_field(k), s)?;
         }
+        if self.cfg.handover_radius.is_some() {
+            let on = !sink.is_empty();
+            sc.set_fog_sink(
+                fl.dev.as_mut(),
+                on.then(|| crate::scalar::FogSink {
+                    field: self.liquid_field.clone(),
+                    rows: sink.clone(),
+                }),
+            )?;
+            fl.set_fog_mass(on.then(|| sink.iter().map(|&(c, m)| (c, -m)).collect()))?;
+        }
         Ok(())
+    }
+
+    /// True with `[fog] handover_radius` (C3, D400).
+    pub fn hands_over(&self) -> bool {
+        self.cfg.handover_radius.is_some()
+    }
+
+    /// Hands the droplets of the step just taken over to the parcels of
+    /// `sp` (C3, D400), born at `time`: the books of the handover and the
+    /// enthalpy (W) the gas gave up with their liquid as its energy
+    /// equation sees it.
+    pub fn hand_over(
+        &mut self,
+        sp: &mut foehncraft_particles::Spray,
+        env: &foehncraft_particles::Env,
+        time: f64,
+        fl: &mut crate::simplec::Flow,
+    ) -> Result<(foehncraft_particles::FogBooks, f64)> {
+        let (_, books) = sp.adopt(env, time, &self.pending);
+        self.pending.clear();
+        let energy = match fl.scalars.as_ref() {
+            Some(sc) if sc.fog_sink().is_some() => {
+                let t = sc.energy_temperature(fl.dev.as_mut())?;
+                sc.energy_fog_total(&t).unwrap_or(0.0)
+            }
+            _ => 0.0,
+        };
+        Ok((books, energy))
+    }
+
+    /// The mass (kg/s, ≤ 0) the gas gave up to the handover of the step.
+    pub fn handover_mass(fl: &crate::simplec::Flow) -> f64 {
+        fl.fog_mass
+            .as_ref()
+            .map_or(0.0, |r| exact(&r.iter().map(|x| x.1).collect::<Vec<_>>()))
     }
 
     /// The fog step of one cell over `dt` from the mass fractions `y`
@@ -644,6 +810,46 @@ impl Fog {
             }
             left -= h;
         }
+        // the handover to parcels (C3, D400): every node above the radius
+        // leaves the fog whole, at most with the liquid the cell holds
+        if let Some(rh) = self.cfg.handover_radius {
+            let q = nk::quadrature(&st.mu[..nm], self.cfg.nodes);
+            let mut hand = [(0.0, 0.0, 0.0); nk::MAX_NODES];
+            let mut nh = 0;
+            let mut ml = 0.0;
+            for i in 0..q.n {
+                if q.r[i] > rh && q.w[i] > 0.0 {
+                    let m = vol * q.w[i] * q.r[i] * q.r[i] * q.r[i];
+                    hand[nh] = (q.w[i], q.r[i], m);
+                    ml += m;
+                    nh += 1;
+                }
+            }
+            let have = rho * st.yl.max(0.0);
+            let f = if ml > have && ml > 0.0 {
+                have / ml
+            } else {
+                1.0
+            };
+            for h in hand.iter_mut().take(nh) {
+                h.0 *= f;
+                h.2 *= f;
+                for k in 0..nm {
+                    st.mu[k] = (st.mu[k] - h.0 * nk_pow(h.1, k)).max(0.0);
+                }
+            }
+            // (a node with no liquid left makes no parcel)
+            let mut j = 0;
+            for i in 0..nh {
+                if hand[i].0 > 0.0 && hand[i].2 > 0.0 {
+                    hand[j] = hand[i];
+                    j += 1;
+                }
+            }
+            out.hand = hand;
+            out.nhand = j;
+        }
+        out.t_end = st.t;
         for k in 0..nm {
             out.dmu[k] = st.mu[k] - mu[k];
         }
@@ -653,17 +859,17 @@ impl Fog {
 
     /// The header of `fog.csv`.
     pub fn csv_head() -> &'static str {
-        "time,condensed_kg_s,latent_w,nucleated_s,liquid_kg,number,max_saturation,capped_cells,sub_steps"
+        "time,condensed_kg_s,latent_w,nucleated_s,liquid_kg,number,max_saturation,capped_cells,sub_steps,handover_kg_s,handover_parcels,water_kg"
     }
 
     /// The units row of `fog.csv`.
-    pub const CSV_UNITS: &'static str = "s,kg/s,W,1/s,kg,-,-,-,-";
+    pub const CSV_UNITS: &'static str = "s,kg/s,W,1/s,kg,-,-,-,-,kg/s,-,kg";
 
     /// The row of the last step.
     pub fn csv_row(&self) -> Option<String> {
         self.rows.last().map(|r| {
             format!(
-                "{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{},{}",
+                "{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{},{},{:.9e},{},{:.9e}",
                 r.time,
                 r.condensed_kg_s,
                 r.latent_w,
@@ -672,9 +878,22 @@ impl Fog {
                 r.number,
                 r.max_saturation,
                 r.capped_cells,
-                r.sub_steps
+                r.sub_steps,
+                r.handover_kg_s,
+                r.handover_parcels,
+                r.water_kg
             )
         })
+    }
+}
+
+/// The vapour mass fraction of cell `c` (the closure species, last, is the
+/// rest).
+fn yv_of(y: &[Vec<f64>], iv: usize, n: usize, c: usize) -> f64 {
+    if iv < n - 1 {
+        y[iv][c].max(0.0)
+    } else {
+        (1.0 - (0..n - 1).map(|j| y[j][c].max(0.0)).sum::<f64>()).max(0.0)
     }
 }
 

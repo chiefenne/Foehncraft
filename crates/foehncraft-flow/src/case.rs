@@ -4161,11 +4161,13 @@ pub fn run_steered(
             lg.line(&wall_crossing_line(w, c));
         }
         let total: f64 = boundaries.iter().map(|p| p.mass_flow).exact_sum()
-            // less the mass an evaporating spray gives the gas (SP4)
-            - fl
-                .spray_mass
-                .as_ref()
-                .map_or(0.0, |r| r.iter().map(|x| x.1).exact_sum());
+            // less the mass an evaporating spray gives the gas (SP4) and the
+            // mass the fog hands over to parcels (C3, D400)
+            - [&fl.spray_mass, &fl.fog_mass]
+                .into_iter()
+                .flatten()
+                .flat_map(|r| r.iter().map(|x| x.1))
+                .exact_sum();
         // scale: the largest boundary mass flow, or in a closed domain the
         // flow ρ |u|max A through the largest boundary
         let umax = (0..nc).map(|c| norm(sol.u.get(c))).fold(0.0f64, f64::max);
