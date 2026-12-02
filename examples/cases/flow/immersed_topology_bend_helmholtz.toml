@@ -1,0 +1,107 @@
+# Topology search of a pipe bend with the Helmholtz filter, the Heaviside
+# projection and a continuation (step 30, stage T1a, D384 and D385): the
+# bend of immersed_topology_bend.toml (Borrvall & Petersson 2003, §6,
+# Stokes flow in the unit square) with the three-field scheme of Wang,
+# Lazarov & Sigmund (2011) instead of the bare design field:
+#
+#   γ  --Helmholtz filter (r = 0.03 m, about 1.8 cells)-->  γ̃
+#      --smoothed Heaviside projection (β, η = 1/2)-->  γ̄,
+#
+# and γ̄ is the density of the Brinkman sink. The four stages raise β
+# from 1 to 8 while q of the interpolation falls from 1 to 0.1, so the
+# search starts with a convex, grey problem and ends sharp (the paper
+# ramps the same parameters in this order). Run it like the bend:
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_topology_bend_helmholtz.toml
+#
+# topology.csv has a column `stage`; the other outputs are those of the
+# bend. Compare the two designs with
+#   python3 -m tools.plot.topology_filters OUT_PNG RUN_BEND RUN_HELMHOLTZ
+# Gallery and recipe: topology-filters (renumbered with the pull request).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 1.0, 0.02]
+cells = [60, 60, 1]
+split = [
+  { boundary = "xmin", axis = "y", at = 0.9, name = "left_top" },
+  { boundary = "xmin", axis = "y", at = 0.7, name = "inlet" },
+  { boundary = "ymin", axis = "x", at = 0.9, name = "bottom_right" },
+  { boundary = "ymin", axis = "x", at = 0.7, name = "outlet" },
+]
+
+[fluid]
+density = 1.0
+viscosity = 1.0
+pressure_values = "gauge"
+
+[flow]
+convection = false
+
+[immersed]
+permeability = 4e-5
+
+[immersed.topology]
+lower = [0.0, 0.0, -1.0]
+upper = [1.0, 1.0, 1.0]
+fluid_fraction = 0.25
+interpolation = 0.1
+filter = "helmholtz"
+filter_radius = 0.03          # m: r of −r² ∇²γ̃ + γ̃ = γ
+projection_beta = 1.0
+every = 20
+designs = 160
+change = 0.01
+
+[[immersed.topology.stage]]
+beta = 1.0
+interpolation = 1.0
+designs = 30
+[[immersed.topology.stage]]
+beta = 2.0
+interpolation = 0.3
+designs = 30
+[[immersed.topology.stage]]
+beta = 4.0
+interpolation = 0.1
+designs = 30
+[[immersed.topology.stage]]
+beta = 8.0
+interpolation = 0.1
+designs = 60
+
+[boundary.inlet]
+type = "velocity-inlet"
+profile = "parabolic"
+max_velocity = 1.0
+profile_axes = ["y"]
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.xmin]
+type = "wall"
+[boundary.left_top]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.bottom_right]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-8
+max_iterations = 6000
+
+[output]
+derived = ["solid-fraction"]
+wall_csv = false

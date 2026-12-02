@@ -3809,6 +3809,8 @@ impl Flow {
         };
         let flows = self.periodic_mass_flow()?;
         let conv = self.convecting_flux()?;
+        // the moist porous matrices: their rates at the iterate
+        crate::moisture::prepare(self, step)?;
         let Some(sc) = self.scalars.as_mut() else {
             return Ok(());
         };
@@ -3831,6 +3833,7 @@ impl Flow {
             self.phys.mu_face = Some(std::sync::Arc::new(mu.to_vec()));
         }
         self.upload_species_viscosity()?;
+        crate::moisture::finish(self, step)?;
         self.dev.sync()?;
         self.timings.scalars += t.elapsed().as_secs_f64();
         if !res.finite() {

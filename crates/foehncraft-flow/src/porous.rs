@@ -94,6 +94,10 @@ pub struct PorousSection {
     /// y, z; default the start temperature of the gas.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub solid_initial: Option<crate::expr::Scalar>,
+    /// The moisture of the matrix: a moist bed dried or wetted by the gas
+    /// ([`crate::moisture`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moisture: Option<crate::moisture::MoistureSection>,
 }
 
 /// Principal values of a resistance: one number for all directions or

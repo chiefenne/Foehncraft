@@ -32,6 +32,7 @@ mod immersed;
 mod inlet_table;
 mod mesh_motion;
 mod porous_energy;
+mod porous_moisture;
 mod pressure_values;
 mod ptx_entries;
 mod ranks;

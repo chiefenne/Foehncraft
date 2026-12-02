@@ -70,6 +70,7 @@ pub mod live;
 pub mod logblocks;
 pub mod logcols;
 pub mod materials;
+pub mod moisture;
 pub mod monitor;
 pub mod motion;
 pub mod operators;

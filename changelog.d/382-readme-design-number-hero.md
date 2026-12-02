@@ -1,1 +1,0 @@
-- **A hero picture for the design-number README case.** The spray-cooler example of the README and of gallery 316 shows the air temperature as colour contours with the droplet streams, and a magnified view of the start of the upper spray with the single droplets; the plot script `tools/plot/spray_cooler.py` draws both figures. No engine change.

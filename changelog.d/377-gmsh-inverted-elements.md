@@ -1,1 +1,0 @@
-- **Inverted Gmsh elements get a warning.** `foehn mesh` and the case reader turned Gmsh cells whose nodes are in inverted order (a negative volume) outward without a word; they now say how many cells of which kinds were turned, so a wrong element orientation of the mesh generator shows.

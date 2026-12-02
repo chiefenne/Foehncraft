@@ -1,7 +1,7 @@
 # Install and update
 
 Every release since 1.2.0 has ready-to-run programs for Linux, macOS and
-Windows with `SHA256SUMS.txt` (README, "Download a release"); building from
+Windows with `SHA256SUMS.txt` (README, "Download a release"; the quickest way is the Kraxn installer, [Quick install with Kraxn](../README.md#quick-install-with-kraxn)); building from
 source, as on this page, gives the newest `main`, MPI and the GPU backend.
 For an install by an administrator under `/opt` that all users share, with
 several versions side by side, see [Shared install on Linux](#shared-install-on-linux).
@@ -152,7 +152,7 @@ On all three systems, in a terminal (PowerShell on Windows):
 ```
 git clone https://github.com/chiefenne/Foehncraft.git
 cd Foehncraft
-git checkout v1.4.0          # optional: the release instead of main
+git checkout v1.5.0          # optional: the release instead of main
 cargo build --release --locked -p foehncraft-cli
 target/release/foehn info
 ```
@@ -253,13 +253,24 @@ notebooks in `tools/` show a working setup.
 
 ## Shared install on Linux
 
+Since December 2026 the default is the suite folder `/opt/foehncraft/Foehncraft`
+(the three programs side by side under `/opt/foehncraft`, the same as Kraxn's
+system install). An install made earlier below `/opt/Foehncraft` keeps working:
+give `--prefix /opt/Foehncraft` to add or switch versions there.
+
+Who may read the install: the script sets the modes itself, so your `umask`
+(0007, say) does not matter. Default: folders 755, files 644, programs 755.
+`--group cfd` limits it to one group (750/640, owned by `cfd`);
+`--dir-mode` and `--file-mode` give your own octal modes. Modes any user
+could write, and modes that lock you out, are refused.
+
 For a machine (or a group of machines that mount the same folder) where an
 administrator installs Foehncraft once, as root, and every user runs it:
 the same idea as a commercial code under `/opt/<vendor>/<release>/`.
 Several versions stay installed side by side, and each user picks one.
 
 ```
-/opt/Foehncraft/
+/opt/foehncraft/Foehncraft/
   1.2.0/bin/foehn            the program
   1.2.0/venv/                Python with gmsh, numpy, matplotlib, h5py
   1.2.0/src/                 the source tree of v1.2.0 (examples/, tools/), optional
@@ -296,7 +307,7 @@ bash install-shared.sh                           # the latest release
 bash install-shared.sh --version 1.2.0 --with-source   # a given release, with examples/
 ```
 
-What it does (latest release unless `--version`; prefix `/opt/Foehncraft`
+What it does (latest release unless `--version`; prefix `/opt/foehncraft/Foehncraft`
 unless `--prefix`):
 
 1. downloads `foehncraft-<version>-linux-<x86_64|aarch64>.tar.gz` (for this machine) and
@@ -316,7 +327,7 @@ unless `--prefix`):
    makes everything readable for all users, and runs `foehn info`.
 
 `--no-system-deps` leaves apt and dnf alone and only prints what is
-missing. The release programs are built for x86-64 and, from the next release on,
+missing. The release programs are built for x86-64 and, from v1.4.0 on,
 aarch64 (64-bit ARM), and need glibc 2.28 or newer (RHEL, Rocky and Alma 8 and 9, Debian 11 to 13, Ubuntu 20.04 and
 newer); v1.2.0 itself still needs glibc 2.39 (Debian 13, Ubuntu 24.04).
 On older systems, or on ARM with an older release, build from source.
@@ -329,13 +340,13 @@ versions it was installed with, and users need no pip. By hand:
 
 ```
 apt install python3-venv libglu1-mesa libxcursor1 libxft2 libxinerama1 libgomp1
-python3 -m venv /opt/Foehncraft/1.2.0/venv
-/opt/Foehncraft/1.2.0/venv/bin/pip install gmsh numpy matplotlib h5py
+python3 -m venv /opt/foehncraft/Foehncraft/1.2.0/venv
+/opt/foehncraft/Foehncraft/1.2.0/venv/bin/pip install gmsh numpy matplotlib h5py
 ```
 
 `env.sh` puts `venv/bin` on `PATH`, so `python3` is then that Python, with
 the modules. Further packages that single scripts name (`scipy`, `pyvista`
-...): `/opt/Foehncraft/1.2.0/venv/bin/pip install scipy`.
+...): `/opt/foehncraft/Foehncraft/1.2.0/venv/bin/pip install scipy`.
 
 **The distribution's packages** (`--python system`), when pip is not
 allowed on the machine; the modules then belong to the system `python3`:
@@ -368,15 +379,15 @@ bash install-shared.sh --version 1.2.0 --build --install-rust --native
 ```
 
 - `--build` clones the tag into `<version>/src/` and runs
-  `cargo install --locked --root /opt/Foehncraft/<version>` for `foehn`;
+  `cargo install --locked --root /opt/foehncraft/Foehncraft/<version>` for `foehn`;
   with `--python venv` it also installs the
   [Python package](recipes/python.md#python-api) (`pip install ./python`,
   which builds the Rust module) into the venv. The build files go to a
   temporary folder that is removed at the end.
-- `--install-rust` installs Rust system-wide into `/opt/Foehncraft/rust`
+- `--install-rust` installs Rust system-wide into `/opt/foehncraft/Foehncraft/rust`
   (`RUSTUP_HOME` and `CARGO_HOME` there, readable for all), when no `cargo`
   is on `PATH`. A later `--build` uses it again; update it with
-  `RUSTUP_HOME=/opt/Foehncraft/rust/rustup CARGO_HOME=/opt/Foehncraft/rust/cargo /opt/Foehncraft/rust/cargo/bin/rustup update stable`.
+  `RUSTUP_HOME=/opt/foehncraft/Foehncraft/rust/rustup CARGO_HOME=/opt/foehncraft/Foehncraft/rust/cargo /opt/foehncraft/Foehncraft/rust/cargo/bin/rustup update stable`.
   Users never need it: the programs do not need Rust to run.
 - `--native` optimises for the CPU of the build machine
   (`-C target-cpu=native`); the programs may then stop with "illegal
@@ -395,7 +406,7 @@ Every version is a folder of its own; installing one never changes
 another. Users switch in their shell:
 
 ```
-source /opt/Foehncraft/use.sh       # once per shell, or at login, see below
+source /opt/foehncraft/Foehncraft/use.sh       # once per shell, or at login, see below
 foehncraft-use                      # list: 1.1.0, 1.2.0 (default) (active)
 foehncraft-use 1.1.0                # this shell now runs 1.1.0
 foehncraft-use default              # back to the default
@@ -404,26 +415,26 @@ foehncraft-use default              # back to the default
 With Environment Modules or Lmod:
 
 ```
-module use /opt/Foehncraft/modulefiles
+module use /opt/foehncraft/Foehncraft/modulefiles
 module avail foehncraft
 module load foehncraft/1.1.0        # or: module load foehncraft (the default)
 module switch foehncraft/1.2.0
 ```
 
-csh and tcsh: `source /opt/Foehncraft/1.1.0/env.csh`. In a script or a
-batch job, `source /opt/Foehncraft/1.1.0/env.sh` (or call
-`/opt/Foehncraft/1.1.0/bin/foehn` directly) fixes the version for that job.
+csh and tcsh: `source /opt/foehncraft/Foehncraft/1.1.0/env.csh`. In a script or a
+batch job, `source /opt/foehncraft/Foehncraft/1.1.0/env.sh` (or call
+`/opt/foehncraft/Foehncraft/1.1.0/bin/foehn` directly) fixes the version for that job.
 
 The administrator, as root:
 
 ```
-ln -s /opt/Foehncraft/use.sh /etc/profile.d/foehncraft.sh   # default version on at every login
+ln -s /opt/foehncraft/Foehncraft/use.sh /etc/profile.d/foehncraft.sh   # default version on at every login
 bash install-shared.sh --list                                # installed versions
 bash install-shared.sh --activate 1.1.0                      # make 1.1.0 the default
 ```
 
 A version is removed by deleting its folder and its module file
-(`/opt/Foehncraft/1.1.0`, `/opt/Foehncraft/modulefiles/foehncraft/1.1.0`);
+(`/opt/foehncraft/Foehncraft/1.1.0`, `/opt/foehncraft/Foehncraft/modulefiles/foehncraft/1.1.0`);
 move the default to another version first if it pointed there.
 
 ## Check the installation
@@ -471,4 +482,4 @@ After an update:
 | `OSError: libGLU.so.1` on `import gmsh` | The Linux libraries of the Gmsh section above. |
 | `error: externally-managed-environment` on `pip install` | pip into the system Python (PEP 668): use the virtual environment above, or for all users [a venv per version](#python-for-a-shared-install); never `--break-system-packages`. |
 | `rustc` or `cargo` not found for a user after installing Rust as root | rustup installs for one user only: install as that user, or see [Build from source into /opt](#build-from-source-into-opt). |
-| `version 'GLIBC_2.39' not found` when starting a release program | The Linux is older than that release's build: a newer release (glibc 2.28 from the next release on), or [build from source](#build-from-source-into-opt). |
+| `version 'GLIBC_2.39' not found` when starting a release program | The Linux is older than that release's build: a newer release (every release after v1.2.0 needs glibc 2.28 or newer), or [build from source](#build-from-source-into-opt). |

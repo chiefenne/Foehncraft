@@ -1,1 +1,0 @@
-- **Intermediate results of conjugate cases.** A `.result_N` request in a steady run with solid regions aborted the run with CASE005 when `output.derived` asked for the wall heat flux: it wrote the fluid view, without the temperature. It now writes the full mesh with the temperature, as the final output.

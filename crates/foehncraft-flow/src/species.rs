@@ -684,7 +684,23 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             .key(key.to_string()),
         ))
     };
-    if case.fluid_view.is_some() || !case.regions.is_empty() {
+    // porous regions (the gas flows through them) with the properties of
+    // the fluid: the mixture properties would replace the ε-scaled
+    // material of the porous gas (crate::moisture, the drying baseline)
+    let porous_only = !case.regions.is_empty()
+        && case
+            .regions
+            .values()
+            .all(|r| r.kind == crate::materials::RegionKind::Porous);
+    if porous_only && case.fluid_view.is_none() {
+        if s.properties == PropertyModel::Mixture && case.energy.is_some() {
+            return unsupported(
+                "species.properties",
+                "with porous regions needs properties = \"fluid\" (the mixture properties \
+                 of kinetic theory would replace the porous gas's ε ρ and ε λ)",
+            );
+        }
+    } else if case.fluid_view.is_some() || !case.regions.is_empty() {
         return unsupported(
             "regions",
             "with regions (solids, several fluids, porous regions): species run in one \
@@ -956,6 +972,9 @@ pub struct SpeciesFlow {
     /// defect is then taken against S_c.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub spray: f64,
+    /// Where the vapour of `spray` comes from (`spray`, `bed moisture`).
+    #[serde(skip)]
+    pub vapour_label: &'static str,
 }
 
 fn is_zero(x: &f64) -> bool {
@@ -1006,8 +1025,16 @@ pub fn accounts(flows: &[SpeciesFlow], res: &Resolved) -> Vec<crate::balance::Ac
                 .enumerate()
                 .map(|(i, s)| weights(i) * s.spray)
                 .exact_sum();
-            a.terms
-                .push(Term::volume("spray vapour", TermKind::Source, spray));
+            let label = flows
+                .iter()
+                .map(|s| s.vapour_label)
+                .find(|l| !l.is_empty())
+                .unwrap_or("spray");
+            a.terms.push(Term::volume(
+                &format!("{label} vapour"),
+                TermKind::Source,
+                spray,
+            ));
         }
         a.storage = Some(
             flows
@@ -1164,6 +1191,7 @@ pub(crate) fn summary_on(
         })
         .unwrap_or_default();
     let vapour_field = sc.spray_species().map(|s| s.vapour.clone());
+    let vapour_label = sc.spray_species().map_or("", |s| s.origin.label());
     let rho_const = fl.phys.rho;
     let rho = |c: usize| rho_cells.as_ref().map_or(rho_const, |r| r[c]);
     let n = res.len();
@@ -1172,6 +1200,7 @@ pub(crate) fn summary_on(
     // the closure: the mixture's total minus the transported
     let mut total = SpeciesFlow {
         species: res.names[n - 1].clone(),
+        vapour_label,
         ..Default::default()
     };
     for p in &mesh.boundaries {
@@ -1186,6 +1215,7 @@ pub(crate) fn summary_on(
     for (k, (phi, a, b, gamma, out)) in data.iter().enumerate() {
         let mut s = SpeciesFlow {
             species: res.names[k].clone(),
+            vapour_label,
             ..Default::default()
         };
         for p in &mesh.boundaries {

@@ -6,12 +6,12 @@ distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
-| 390c | [Fog where warm humid gas mixes with cold air](#fog-mixing) | C2, C4 | `[fog]` in a turbulent flow with the variable density: homogeneous nucleation (Girshick-Chiu, factor 1) on the mixing line of two unsaturated streams, QMOM moments, fog liquid as the species H2O(L), `fog.csv`, the realisable start set of the fog step, BDF1 |
+| 390d | [Fog where warm humid gas mixes with cold air](#fog-mixing) | C2, C4 | `[fog]` in a turbulent flow with the variable density: homogeneous nucleation (Girshick-Chiu, factor 1) on the mixing line of two unsaturated streams, QMOM moments, fog liquid as the species H2O(L), `fog.csv`, the realisable start set of the fog step, BDF1 |
 
 ---
 
 <a id="fog-mixing"></a>
-## 390c. Fog where warm humid gas mixes with cold air
+## 390d. Fog where warm humid gas mixes with cold air
 
 <img src="../figures/gallery/fog_humid_plume.png" alt="A round jet of humid air at 90 °C entering cold air at −5 °C from the left, mirrored about its axis, four field panels and a history. Temperature: the hot red core cools to cyan and green within 0.3 m. Saturation ratio: up to about 5 inside the jet behind 0.15 m, near 1 where fog has formed. Fog liquid: up to about 13 g per kg of gas in the mixing layer that starts at the nozzle lip and in the head of the jet, none in the hot core. Mean fog droplet diameter: about 1 to 3 µm in the first fog near the nozzle, about 0.1 µm further on. History: the vapour turned into fog rises to about 0.6 mg/s in the 2° wedge, the number of droplets jumps to about 10¹² in the first steps." width="1200" height="1300">
 
@@ -74,5 +74,5 @@ pip install matplotlib h5py numpy
 python3 -m tools.plot.fog_fields docs/figures/gallery output/fog_humid_plume output/fog_quench_duct
 ```
 
-Recipe: [390c](../recipes/fog.md#fog-mixing). Cases:
+Recipe: [390d](../recipes/fog.md#fog-mixing). Cases:
 [case catalogue](../cases/flow.md).

@@ -1767,6 +1767,38 @@ fn run_one<F: FnMut(&str)>(
         .energy
         .as_ref()
         .is_some_and(|e| e.acceleration.is_some());
+    // the moist porous matrices (crate::moisture): the drying curve
+    let moist_regions: Vec<String> = crate::moisture::of(&case)
+        .map(|(_, m)| m.into_iter().map(|(n, _)| n).collect())
+        .unwrap_or_default();
+    let mut moisture_csv = if last && !moist_regions.is_empty() {
+        let mut head = String::from("step,time");
+        for r in &moist_regions {
+            let _ = write!(
+                head,
+                ",{r}_moisture,{r}_moisture_min,{r}_moisture_max,{r}_liquid,{r}_vapour,{r}_latent,\
+                 {r}_matrix_temperature,{r}_gas_temperature"
+            );
+        }
+        Some(History::new(
+            out,
+            "moisture.csv",
+            &crate::case::csv_preamble(
+                "moisture",
+                name,
+                None,
+                "step -, time s, per moist porous region: <r>_moisture kg/kg (mean over the \
+                 dry solid), <r>_moisture_min kg/kg, <r>_moisture_max kg/kg, <r>_liquid kg \
+                 (held by the matrix), <r>_vapour kg/s (into the gas; negative: \
+                 condensation), <r>_latent W (latent heat into the matrix), \
+                 <r>_matrix_temperature K (volume mean), <r>_gas_temperature K (volume mean)",
+            ),
+            &head,
+            cont,
+        )?)
+    } else {
+        None
+    };
     let mut heat_csv = if last && !heat_regions.is_empty() {
         let mut head = String::from("step,time,conduction,convection,source,storage");
         for r in &heat_regions {
@@ -2497,6 +2529,9 @@ fn run_one<F: FnMut(&str)>(
                 if let Some(f) = heat_csv.as_mut() {
                     f.flush()?;
                 }
+                if let Some(f) = moisture_csv.as_mut() {
+                    f.flush()?;
+                }
                 if let Some(f) = two_fluid_csv.as_mut() {
                     f.flush()?;
                 }
@@ -2589,6 +2624,33 @@ fn run_one<F: FnMut(&str)>(
         } else {
             None
         };
+        if let Some(mc) = moisture_csv.as_mut()
+            && n.is_multiple_of(case.output.history_every)
+            && let Some(sc) = fl.scalars.as_ref()
+        {
+            let tg = sc.energy_temperature(fl.dev.as_mut())?;
+            if let Some(pm) = sc.porous_matrix() {
+                let rep = pm.report(&tg);
+                let mut row = format!("{n},{:e}", rp.time);
+                for r in &moist_regions {
+                    if let Some(p) = rep.iter().find(|p| &p.region == r) {
+                        let _ = write!(
+                            row,
+                            ",{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e}",
+                            p.moisture_mean.unwrap_or(0.0),
+                            p.moisture_min.unwrap_or(0.0),
+                            p.moisture_max.unwrap_or(0.0),
+                            p.liquid.unwrap_or(0.0),
+                            p.vapour.unwrap_or(0.0),
+                            p.latent.unwrap_or(0.0),
+                            p.matrix_mean,
+                            p.gas_mean
+                        );
+                    }
+                }
+                mc.row(&row);
+            }
+        }
         if let Some(acc) = accel.as_mut() {
             for l in acc.after_step(&mut fl, rp.time, rp.time - t0)? {
                 lg.line(&l);
@@ -2979,6 +3041,9 @@ fn run_one<F: FnMut(&str)>(
             if let Some(f) = heat_csv.as_mut() {
                 f.flush()?;
             }
+            if let Some(f) = moisture_csv.as_mut() {
+                f.flush()?;
+            }
             if let Some(f) = two_fluid_csv.as_mut() {
                 f.flush()?;
             }
@@ -3326,6 +3391,9 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = heat_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = moisture_csv.as_mut() {
+        f.flush()?;
+    }
     if let Some(f) = forces.as_mut() {
         f.flush()?;
     }
@@ -3387,7 +3455,7 @@ fn run_one<F: FnMut(&str)>(
             restart::write(&out.join("restart.h5"), &rs)?;
         }
     }
-    let scalars = crate::scalar::summaries_on(
+    let mut scalars = crate::scalar::summaries_on(
         &mut fl,
         &case,
         mesh,
@@ -3396,6 +3464,8 @@ fn run_one<F: FnMut(&str)>(
         tr.clock.time,
         on.as_ref(),
     )?;
+    // the air that leaves a dryer (moist porous matrices)
+    crate::moisture::outlet_air(&case, &mut scalars);
     let periodic = crate::case::periodic_summaries(&mut fl, mesh, lg)?;
     let turbulence = crate::case::turbulence_summary(
         &mut fl,
