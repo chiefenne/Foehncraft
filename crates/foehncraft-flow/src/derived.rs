@@ -26,7 +26,7 @@
 //! | `turbulence-scales` | `dissipation_rate`, `specific_dissipation_rate`, `time_scale`, `length_scale`, `viscosity_ratio` | ε (β* k ω for SST), ω (ε/(C_μ k) for the ε models), the time scale T of the model (1/(β* ω) for SST, k/ε for the k-ε family, the bounded T of ζ-f and EB), k^{3/2}/ε, ν_t/ν; needs a turbulence model | m²/s³, 1/s, s, m, - |
 //! | `reynolds-stress` | `reynolds_stress_xx`, `_yy`, `_zz`, `_xy`, `_yz`, `_xz` | the Boussinesq estimate ⅔ k δᵢⱼ − 2 ν_t Sᵢⱼ of u'ᵢu'ⱼ (spec 2.3); needs a turbulence model | m²/s² |
 //! | `wall-normal` | `wall_normal_x`, `_y`, `_z` | n = ∇α/\|∇α\| of the elliptic-blending k-ε (0 where ∇α vanishes), for the GGDH of stage 7; α = 0 on walls, zero gradient elsewhere | - |
-//! | `humidity` | `relative_humidity`, `saturation_ratio`, `dew_point`, `humidity_ratio` | water vapour in the gas ([`foehncraft_kernels::humid`]): p_v/p_sat(T) over liquid water (not capped; the same number as the saturation ratio S, which marks with S > 1 where fog can form), the dew point T(p_sat = p_v), x = Y/(1 − Y); p_v = X_v p₀ at the operating pressure; needs `[energy]` and the species `H2O` | -, -, K, kg/kg |
+//! | `humidity` | `relative_humidity`, `saturation_ratio`, `dew_point`, `humidity_ratio`, `wet_bulb` | water vapour in the gas ([`foehncraft_kernels::humid`]): p_v/p_sat(T) over liquid water (not capped; the same number as the saturation ratio S, which marks with S > 1 where fog can form), the dew point T(p_sat = p_v), x = Y/(1 − Y), the thermodynamic wet bulb (adiabatic saturation, c_p of `[fluid]` or of dry air); p_v = X_v p₀ at the operating pressure; needs `[energy]` and the species `H2O` | -, -, K, kg/kg, K |
 //! | `curvature-correction` | `rotation_function` | f_r1 of the curvature correction of SST (D170; 1 in pure shear, above 1 where curvature or rotation destabilise, below where they stabilise); needs `turbulence.curvature_correction` | - |
 //!
 //! Boundary face fields, on the boundary blocks of the file (zero on boundaries
@@ -346,6 +346,7 @@ impl Derived {
                 ("saturation_ratio", "-"),
                 ("dew_point", "K"),
                 ("humidity_ratio", "kg/kg"),
+                ("wet_bulb", "K"),
             ],
         }
     }
@@ -867,7 +868,7 @@ pub fn symmetric_eigenvalues(a: [[f64; 3]; 3]) -> [f64; 3] {
 /// from Y_H2O, the temperature and the operating pressure, with the molar
 /// mass of the gas without the vapour from the other species (the closure
 /// species the rest).
-fn humidity(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 4]> {
+fn humidity(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 5]> {
     let fail = |m: &str| {
         crate::diag::err(crate::diag::Diagnostic::new(
             crate::diag::CASE_INCONSISTENT,
@@ -909,7 +910,14 @@ fn humidity(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 4]> 
     }
     let y_v = field("H2O");
     let p0 = case.fluid.operating_pressure.unwrap_or(101_325.0);
-    let mut out: [Vec<f64>; 4] = Default::default();
+    // c_p of the gas for the wet bulb: the case's number, else dry air
+    let cp_g = case
+        .fluid
+        .specific_heat
+        .as_ref()
+        .and_then(|s| s.number())
+        .unwrap_or(1006.0);
+    let mut out: [Vec<f64>; 5] = Default::default();
     for c in 0..nc {
         let yv = y_v.map_or_else(
             || 1.0 - others.iter().map(|(phi, _)| phi[c]).sum::<f64>(),
@@ -934,6 +942,9 @@ fn humidity(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 4]> 
         out[1].push(h.s);
         out[2].push(h.dew_point);
         out[3].push(h.x);
+        out[4].push(foehncraft_kernels::humid::water_wet_bulb(
+            yv, t[c], p0, m_g, cp_g,
+        ));
     }
     Ok(out)
 }
@@ -1110,11 +1121,12 @@ pub fn compute(
                 out.cells.push(("solid_fraction", x));
             }
             Derived::Humidity => {
-                let [rh, s, dew, x] = humidity(case, fl, nc)?;
+                let [rh, s, dew, x, wb] = humidity(case, fl, nc)?;
                 out.cells.push(("relative_humidity", rh));
                 out.cells.push(("saturation_ratio", s));
                 out.cells.push(("dew_point", dew));
                 out.cells.push(("humidity_ratio", x));
+                out.cells.push(("wet_bulb", wb));
             }
             Derived::WallShearStress => {
                 let w = walls.as_ref().expect("computed above");

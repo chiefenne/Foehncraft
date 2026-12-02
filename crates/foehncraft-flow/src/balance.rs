@@ -1106,6 +1106,12 @@ pub fn thermal_account(
         a.terms
             .push(Term::volume("phase change", TermKind::Source, x));
     }
+    // the moist porous matrices: latent heat into the matrices and the
+    // heat of the vapour in the gas
+    if let Some(x) = e.moisture {
+        a.terms
+            .push(Term::volume("bed moisture", TermKind::Source, x));
+    }
     if let Some(h) = e.held {
         a.terms
             .push(Term::volume("held cells", TermKind::Source, -h));
@@ -1212,6 +1218,8 @@ pub fn region_accounts(
             ("thermal radiation", r.radiation),
             ("phase change", r.phase_change),
             ("spray heat", r.spray),
+            ("heat from the gas", r.gas_heat),
+            ("bed moisture: latent heat", r.latent),
         ] {
             if let Some(v) = v {
                 a.terms.push(Term::volume(name, TermKind::Source, v));

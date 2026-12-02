@@ -1575,6 +1575,7 @@ impl FlowCase {
         crate::density::validate(self)?;
         crate::fluids::validate(self)?;
         crate::porous::validate(self)?;
+        crate::moisture::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
         let rho = p.density();
@@ -4337,7 +4338,7 @@ pub fn run_steered(
             }
         }
         drop(fl_host);
-        let scalars = crate::scalar::summaries_on(
+        let mut scalars = crate::scalar::summaries_on(
             &mut fl,
             &case,
             &mesh,
@@ -4346,6 +4347,8 @@ pub fn run_steered(
             0.0,
             on.as_ref(),
         )?;
+        // the air that leaves a dryer (moist porous matrices)
+        crate::moisture::outlet_air(&case, &mut scalars);
         for sm in &scalars {
             lg.line(&crate::scalar::summary_line(sm));
             if let Some(d) = converged

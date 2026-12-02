@@ -1265,6 +1265,28 @@ pub struct SpraySpecies {
     pub vapour: String,
     /// (cell, a, b, s_c, ρ V).
     pub rows: Vec<(u32, f64, f64, f64, f64)>,
+    /// Where the vapour comes from.
+    pub origin: VapourOrigin,
+}
+
+/// The source of the vapour rows of [`SpraySpecies`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum VapourOrigin {
+    /// Evaporating droplets (SP4, SP5).
+    #[default]
+    Spray,
+    /// The moist matrix of porous regions ([`crate::moisture`]).
+    BedMoisture,
+}
+
+impl VapourOrigin {
+    /// The name in the ledger.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Spray => "spray",
+            Self::BedMoisture => "bed moisture",
+        }
+    }
 }
 
 impl SpraySpecies {
@@ -2096,6 +2118,16 @@ impl Scalars {
         has_old: bool,
         extrapolate: Option<f64>,
     ) -> Result<()> {
+        // a moist matrix (crate::moisture) holds its gas at the sorption
+        // equilibrium within a small fraction of a step: an extrapolated
+        // start value overshoots it, and the latent heat of the matrix rows,
+        // linearised at that start value, would pin the matrix temperature
+        // to it; such runs start each step from the values of the last
+        let extrapolate = if self.porous_matrix().is_some_and(|pm| pm.moisture.is_some()) {
+            None
+        } else {
+            extrapolate
+        };
         for f in &mut self.fields {
             if let Some(pm) = f
                 .energy
@@ -2245,6 +2277,31 @@ impl Scalars {
                 psi: None,
                 wall: None,
             });
+            // the moisture of a moist matrix (crate::moisture)
+            if let Some((x, xo)) = pm.moisture_field(t.len()) {
+                out.push(ScalarState {
+                    name: crate::moisture::FIELD.to_string(),
+                    phi: x,
+                    old: f.old.map(|_| xo),
+                    psi: None,
+                    wall: None,
+                });
+            }
+            // and its water activity and drying rate (outputs only)
+            if let Some((aw, rate)) = pm.moisture_outputs(t.len()) {
+                for (name, phi) in [
+                    (crate::moisture::ACTIVITY_FIELD, aw),
+                    (crate::moisture::RATE_FIELD, rate),
+                ] {
+                    out.push(ScalarState {
+                        name: name.to_string(),
+                        phi,
+                        old: None,
+                        psi: None,
+                        wall: None,
+                    });
+                }
+            }
         }
         Ok(out)
     }
@@ -2319,6 +2376,12 @@ impl Scalars {
             {
                 Some(s) => pm.load(&s.phi, s.old.as_deref())?,
                 None => missing.push(crate::porous_energy::FIELD.to_string()),
+            }
+            if pm.moisture.is_some() {
+                match states.iter().find(|s| s.name == crate::moisture::FIELD) {
+                    Some(s) => pm.load_moisture(&s.phi, s.old.as_deref()),
+                    None => missing.push(crate::moisture::FIELD.to_string()),
+                }
             }
         }
         // the mixture of the loaded mass fractions and temperature
@@ -3374,6 +3437,37 @@ impl Scalars {
     /// in the non-conservative form, Σ h(T_P) S_c, joins: what the boundary
     /// enthalpy flows of the balance see leave with it.
     pub(crate) fn energy_spray_total(&self, t: &[f64]) -> Option<f64> {
+        if self
+            .spray_species
+            .as_ref()
+            .is_some_and(|s| s.origin == VapourOrigin::BedMoisture)
+        {
+            return None;
+        }
+        self.energy_vapour_rows_total(t)
+    }
+
+    /// The heat of the moist matrices ([`crate::moisture`]) at the gas
+    /// temperature `t` (W): what the vapour brings the gas (its rows and
+    /// the enthalpy of the added mass, as [`Scalars::energy_spray_total`])
+    /// plus the latent heat into the matrices; `None` without them.
+    pub(crate) fn energy_moisture_total(&self, t: &[f64]) -> Option<f64> {
+        if !self
+            .spray_species
+            .as_ref()
+            .is_some_and(|s| s.origin == VapourOrigin::BedMoisture)
+        {
+            return None;
+        }
+        let gas = self.energy_vapour_rows_total(t)?;
+        let latent = self
+            .porous_matrix()
+            .and_then(|pm| pm.latent_total())
+            .unwrap_or(0.0);
+        Some([gas, latent].iter().exact_sum())
+    }
+
+    fn energy_vapour_rows_total(&self, t: &[f64]) -> Option<f64> {
         let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
         let rows = e.spray_heat.as_ref()?;
         let mut v: Vec<f64> = rows
@@ -3963,9 +4057,53 @@ impl Scalars {
                 }
                 specs.push(sp);
             }
-            Some(Box::new(crate::porous_energy::Matrix::new(
-                disc, specs, &ts0, transient,
-            )?))
+            let names: Vec<String> = specs.iter().map(|s| s.name.clone()).collect();
+            let mut pm = crate::porous_energy::Matrix::new(disc, specs, &ts0, transient)?;
+            // the moisture of moist matrices (crate::moisture)
+            if let Some((field, models)) = crate::moisture::of(case) {
+                let mut x0 = vec![0.0; nc];
+                for (rname, _) in &models {
+                    let key = format!("regions.{rname}.porous.moisture.initial");
+                    let Some(init) = case.regions[rname]
+                        .porous
+                        .as_ref()
+                        .and_then(|p| p.moisture.as_ref())
+                        .and_then(|m| m.initial.as_ref())
+                    else {
+                        continue;
+                    };
+                    let v = expr::value(init, env, Vars::SPACE, &key)?;
+                    let i = mats
+                        .iter()
+                        .zip(&regions)
+                        .position(|(_, r)| r == rname)
+                        .map(|i| i as u32);
+                    for c in 0..nc {
+                        if Some(mat_cell[c]) == i {
+                            let x = v.at(geo.cell_centroid[c], 0.0);
+                            crate::need!(
+                                x >= 0.0 && x.is_finite(),
+                                EXPR_VALUE,
+                                "[regions.{rname}.porous.moisture] initial is {x} at {:?}; a \
+                                 moisture must be ≥ 0",
+                                geo.cell_centroid[c]
+                            );
+                            x0[c] = x;
+                        }
+                    }
+                }
+                let per: Vec<Option<crate::moisture::Model>> = names
+                    .iter()
+                    .map(|n| models.iter().find(|m| &m.0 == n).map(|m| m.1.clone()))
+                    .collect();
+                pm.set_moisture(
+                    per,
+                    field,
+                    case.fluid.operating_pressure.unwrap_or(101_325.0),
+                    &x0,
+                );
+            }
+            Some(Box::new(pm))
         };
         // the start coefficients: the fixed temperatures, zero gradients
         // elsewhere (the first refresh sets them all)
@@ -5462,6 +5600,51 @@ pub struct PeriodicHeat {
     pub enthalpy_flow: f64,
 }
 
+/// The figures of a dryer ([`crate::moisture`]): what the moist matrices
+/// give the gas and what it costs the gas.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DryerSummary {
+    /// The liquid evaporated into the gas (kg/h; negative: condensed).
+    pub evaporation_kg_h: f64,
+    /// The latent heat into the matrices (W; negative while drying).
+    pub latent_w: f64,
+    /// The sensible enthalpy the gas brings in and does not take out,
+    /// the convection of the balance (W): the heat the air gives up.
+    pub air_heat_w: f64,
+    /// `air_heat_w` per kg evaporated (kJ/kg), with evaporation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub specific_energy_kj_kg: Option<f64>,
+    /// The latent heat over the heat the air gives up, with evaporation and
+    /// heat from the air.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thermal_efficiency: Option<f64>,
+    /// The air that leaves the dryer, at the outlet that carries the most
+    /// mass out ([`crate::moisture::outlet_air`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outlet: Option<OutletAir>,
+}
+
+/// The state of the air at an outlet of a dryer: the mixed-mean
+/// temperature and vapour mass fraction of the boundary, and their humid
+/// state ([`foehncraft_kernels::humid`]).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct OutletAir {
+    /// The outlet.
+    pub boundary: String,
+    /// Mixed-mean temperature (K).
+    pub temperature: f64,
+    /// Mixed-mean vapour mass fraction.
+    pub vapour_fraction: f64,
+    /// Relative humidity (−, 1 = 100 %).
+    pub relative_humidity: f64,
+    /// Dew point (K).
+    pub dew_point: f64,
+    /// Thermodynamic wet bulb (K).
+    pub wet_bulb: f64,
+    /// Humidity ratio (kg vapour per kg of the gas without it).
+    pub humidity_ratio: f64,
+}
+
 /// The volume terms of the energy equation per region (W), see
 /// [`Scalars::energy_volume_by_region`].
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -5514,6 +5697,14 @@ pub struct RegionBalance {
     /// The heat a two-way coupled spray gives its cells (W).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spray: Option<f64>,
+    /// The matrix of a porous region (`<region> matrix`): the heat from
+    /// its gas, Σ h a V (T_g − T_s) (W).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gas_heat: Option<f64>,
+    /// The matrix of a moist porous region: the latent heat into it (W,
+    /// negative while it dries).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latent: Option<f64>,
     /// The heat stored in the last time step (W), zero in a steady run.
     pub storage: f64,
 }
@@ -5569,6 +5760,14 @@ pub struct EnergyBalance {
     /// balance.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spray: Option<f64>,
+    /// The heat of the moist porous matrices (W, [`crate::moisture`]): the
+    /// latent heat into the matrices (negative while they dry) plus what
+    /// the vapour brings the gas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moisture: Option<f64>,
+    /// The figures of a dryer with moist porous matrices.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dryer: Option<DryerSummary>,
     /// The heat of the phase change of a volume-of-fluid case (W, MP2;
     /// negative where liquid evaporates): the latent heat the interface
     /// cells give up.
@@ -6008,6 +6207,30 @@ pub(crate) fn summaries_on(
                 largest = largest.max(x.abs());
                 out -= x;
             }
+            // the moist porous matrices: latent heat and vapour heat
+            if let Some(x) = sc.energy_moisture_total(&phi) {
+                bal.moisture = Some(x);
+                largest = largest.max(x.abs());
+                out -= x;
+                if let Some(pm) = sc.porous_matrix() {
+                    let rep = pm.report(&phi);
+                    let vapour: f64 = rep.iter().filter_map(|p| p.vapour).sum();
+                    let latent: f64 = rep.iter().filter_map(|p| p.latent).sum();
+                    let air = bal.convection;
+                    // the figures of a dryer at work: the air gives up heat
+                    // and the matrices take latent heat (not a dry bed in
+                    // equilibrium, where both are round-off)
+                    let evaporating = vapour > 0.0 && air > 0.0 && -latent > 1e-9 * largest;
+                    bal.dryer = Some(DryerSummary {
+                        evaporation_kg_h: vapour * 3600.0,
+                        latent_w: latent,
+                        air_heat_w: air,
+                        specific_energy_kj_kg: evaporating.then(|| air / vapour / 1000.0),
+                        thermal_efficiency: evaporating.then(|| -latent / air),
+                        outlet: None,
+                    });
+                }
+            }
             // the latent heat of a volume-of-fluid case (MP2)
             if let Some(x) = sc.energy_phase_total(&phi) {
                 bal.phase_change = Some(x);
@@ -6048,6 +6271,24 @@ pub(crate) fn summaries_on(
             };
             if let Some(pm) = sc.porous_matrix() {
                 bal.porous = pm.report(&phi);
+                // the matrix of each porous region as a region of its own:
+                // the heat from the gas and the latent heat against its
+                // storage (the gas side stays in the domain)
+                for p in &bal.porous {
+                    let region = crate::porous_energy::Matrix::label(&p.region);
+                    let storage = bal
+                        .storage_regions
+                        .iter()
+                        .find(|s| s.region == region)
+                        .map_or(0.0, |s| s.storage);
+                    bal.regions.push(RegionBalance {
+                        region,
+                        gas_heat: Some(p.exchange),
+                        latent: p.latent,
+                        storage,
+                        ..Default::default()
+                    });
+                }
             }
             if !by_region.is_empty() {
                 let v = sc.energy_volume_by_region(&phi, by_region.len(), formation.as_deref());
