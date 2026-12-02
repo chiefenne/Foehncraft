@@ -43,6 +43,8 @@ FLOW = {
         # moved from linux-3 to balance the sets (2026-11-26)
         "porous_storage_charge", "spray_evaporation", "porous_honeycomb_channel",
         "backstep_validation", "spray_cooling", "cht_heated_wall_periodic_accelerated",
+        # batch PR 392: moist porous beds and spray condensation
+        "porous_sugar_batch_bed", "porous_sugar_silo", "spray_condensation",
     ],
     "linux-2": [
         # evaporation (L3, MP2)
@@ -62,6 +64,8 @@ FLOW = {
         "channel_heated_periodic", "spray_two_way",
     ],
     "linux-3": [
+        # batch PR 392: fog
+        "fog_humid_plume", "fog_quench_duct",
         "species_binary_diffusion", "species_coaxial_jet", "flame_methane_air_jl4",
         "jet_flame_edm_wd2",
         "taylor_green_error", "adjoint_residual_cavity", "cylinder_potential", "cavity_re100_budget", "taylor_green_bdf2",

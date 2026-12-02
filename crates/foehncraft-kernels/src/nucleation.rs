@@ -47,6 +47,10 @@
 //! of Wheeler's algorithm) is answered with the largest realisable number
 //! of nodes, and reported.
 
+// `!(x > 0.0)` is deliberate (a NaN takes the refusing branch); the 3x3 and
+// small-matrix loops index several arrays by the same counter.
+#![allow(clippy::neg_cmp_op_on_partial_ord, clippy::needless_range_loop)]
+
 use foehncraft_core::Real;
 
 /// x^(1/3) for x > 0.

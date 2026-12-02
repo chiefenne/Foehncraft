@@ -34,6 +34,10 @@
 //! for a dense fog: φ_k = μ_k/ρ × 10⁻¹² × (10⁶)^k (numbers in 10¹² per kg,
 //! radii in µm).
 
+// `!(x > 0.0)` is deliberate (a NaN is refused); the moment loops index
+// several arrays by the same counter.
+#![allow(clippy::neg_cmp_op_on_partial_ord, clippy::needless_range_loop)]
+
 use anyhow::{Context, Result};
 use foehncraft_kernels::evaporation::water;
 use foehncraft_kernels::nucleation as nk;

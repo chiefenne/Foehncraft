@@ -225,6 +225,7 @@ dependencies = [
  "foehncraft-fv",
  "foehncraft-kernels",
  "foehncraft-mesh",
+ "foehncraft-opt",
  "foehncraft-parallel",
  "foehncraft-particles",
  "foehncraft-radiation",
@@ -278,6 +279,10 @@ dependencies = [
  "toml",
  "toml_edit",
 ]
+
+[[package]]
+name = "foehncraft-opt"
+version = "1.5.0"
 
 [[package]]
 name = "foehncraft-parallel"

@@ -14,6 +14,9 @@
 //! One body per cell, no state: usable in a derived-field pass on the CPU or
 //! as a kernel.
 
+// `!(x > 0.0)` is deliberate: a NaN must take the refusing branch.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
+
 use crate::evaporation::water;
 
 /// The humid state of one cell.

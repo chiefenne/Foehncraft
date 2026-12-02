@@ -1753,6 +1753,7 @@ impl Scalars {
             e.mix_h = mix_h;
         }
         // the fog's handover (C3, D400) per unit ρ V of the current density
+        #[allow(clippy::type_complexity)]
         let fog_rows: Option<(String, Vec<(usize, f64, f64)>)> = match (
             self.fog_sink.as_ref(),
             self.fields.iter().find_map(|f| f.energy.as_deref()),
