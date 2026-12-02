@@ -60,6 +60,7 @@ pub mod engine;
 pub mod expr;
 pub mod first_law;
 pub mod fluids;
+pub mod fog;
 pub mod frame;
 pub mod frozen;
 pub mod immersed;

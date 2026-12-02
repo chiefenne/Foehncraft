@@ -1,0 +1,692 @@
+//! Fog: droplets that nucleate in a supersaturated gas and grow or shrink
+//! there (the fog track, part C2; assessment
+//! `foehncraft/assessments/spray-fog-nucleation-assessment.md`).
+//!
+//! The fog is part of the gas mixture: its liquid is the condensed species
+//! `H2O(L)` of `[species]` (a dusty gas: mass, c_p and enthalpy, no moles,
+//! no transport properties; `data/species-condensed.toml`), and its size
+//! spread is carried by the moments μ_k = ∫ r^k n(r) dr (k = 0 … 2N − 1)
+//! of the number density n(r) per radius, transported as scalars of the gas
+//! (no slip: fog droplets below about 1 µm follow the gas). The moments are
+//! closed by an N-node quadrature (QMOM, Wheeler's algorithm;
+//! [`foehncraft_kernels::nucleation::quadrature`]).
+//!
+//! Each time step, before the flow, every cell takes a fog step: classical
+//! nucleation (with the Girshick-Chiu correction by default and a factor on
+//! the rate) at the critical radius and the growth of each node (Kelvin
+//! effect, Fuchs-Sutugin transition regime), integrated over the step with
+//! sub-steps that move the vapour by at most a fifth of its distance to
+//! saturation. The changes over the step are the sources of the step: the
+//! vapour goes to the liquid species as a reaction H2O → H2O(L), so the
+//! gas mass is unchanged, the energy equation gets its heat like that of a
+//! reaction (−Σ h_i(T) ω_i, the latent heat; with the mixture's h-form the
+//! standard heat of the "reaction", D150 for mixtures), and the first law
+//! lists it in the row `reaction heat release` (a case with `[fog]` has
+//! no `[chemistry]`, so the row is the standard heat of condensation of
+//! the fog alone; `fog.csv` has the latent heat at the cell temperature).
+//!
+//! The vapour is shared with a spray: the fog takes at most the
+//! supersaturated excess ρ (Y_v − Y_v,sat(T)) of the start of the step
+//! (and gives back at most its own liquid), so the vapour stays ≥ 0; the
+//! spray keeps its own limiter (D253).
+//!
+//! The transported scalars are scaled so that their values are of order 1
+//! for a dense fog: φ_k = μ_k/ρ × 10⁻¹² × (10⁶)^k (numbers in 10¹² per kg,
+//! radii in µm).
+
+use anyhow::{Context, Result};
+use foehncraft_kernels::evaporation::water;
+use foehncraft_kernels::nucleation as nk;
+use foehncraft_kernels::species as ks;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::diag::{self, Diagnostic};
+
+/// Scale of the numbers of the transported moments (per kg).
+pub const NUMBER_SCALE: f64 = 1e-12;
+/// Scale of the radii of the transported moments (1/m: µm).
+pub const RADIUS_SCALE: f64 = 1e6;
+
+/// The nucleation model of `[fog] nucleation`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Nucleation {
+    /// Classical theory with the self-consistent correction of Girshick and
+    /// Chiu (1990), J_SCC = J_CNT exp(θ)/S (the default).
+    #[default]
+    SelfConsistent,
+    /// Classical theory (Volmer-Weber, Becker-Döring, Zeldovich form).
+    Classical,
+    /// No nucleation: only fog that enters or starts in the domain grows
+    /// or evaporates.
+    None,
+}
+
+/// `[fog]`: droplets that nucleate and grow in the supersaturated gas.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FogSection {
+    /// The vapour species (default `H2O`, the only one so far).
+    #[serde(default = "default_vapour")]
+    pub vapour: String,
+    /// The condensed species that holds the fog liquid (default `H2O(L)`;
+    /// it must be in `[species] names`, not as the closure species).
+    #[serde(default = "default_liquid")]
+    pub liquid: String,
+    /// Nodes of the quadrature (1 to 3; 2N moments are transported,
+    /// default 2).
+    #[serde(default = "default_nodes")]
+    pub nodes: usize,
+    /// `self-consistent` (default), `classical` or `none`.
+    #[serde(default)]
+    pub nucleation: Nucleation,
+    /// Factor on the nucleation rate (default 1; the theory is uncertain by
+    /// orders of magnitude, so this is the knob of a calibration).
+    #[serde(default = "one")]
+    pub factor: f64,
+    /// Density of the fog liquid (kg/m³, default 998).
+    #[serde(default = "default_rho_l")]
+    pub liquid_density: f64,
+    /// Molecular diffusivity of the moments (m²/s, default 1e-9: Brownian
+    /// diffusion is negligible against the turbulent one).
+    #[serde(default = "default_diffusivity")]
+    pub diffusivity: f64,
+    /// Sub-steps of the fog step of a cell at most (default 400).
+    #[serde(default = "default_sub_steps")]
+    pub max_sub_steps: usize,
+}
+
+fn default_vapour() -> String {
+    "H2O".into()
+}
+fn default_liquid() -> String {
+    "H2O(L)".into()
+}
+fn default_nodes() -> usize {
+    2
+}
+fn one() -> f64 {
+    1.0
+}
+fn default_rho_l() -> f64 {
+    998.0
+}
+fn default_diffusivity() -> f64 {
+    1e-9
+}
+fn default_sub_steps() -> usize {
+    400
+}
+
+impl Default for FogSection {
+    fn default() -> Self {
+        Self {
+            vapour: default_vapour(),
+            liquid: default_liquid(),
+            nodes: default_nodes(),
+            nucleation: Nucleation::default(),
+            factor: 1.0,
+            liquid_density: default_rho_l(),
+            diffusivity: default_diffusivity(),
+            max_sub_steps: default_sub_steps(),
+        }
+    }
+}
+
+impl FogSection {
+    /// Number of transported moments, 2N.
+    pub fn moments(&self) -> usize {
+        2 * self.nodes
+    }
+}
+
+/// The scalar field of moment `k`.
+pub fn moment_field(k: usize) -> String {
+    format!("fog_m{k}")
+}
+
+fn bad(key: &str, msg: impl Into<String>) -> anyhow::Error {
+    diag::err(Diagnostic::new(diag::FOG, msg).key(key))
+}
+
+/// The checks of `[fog]` (FOG001).
+pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
+    let Some(f) = &case.fog else {
+        return Ok(());
+    };
+    if case.energy.is_none() {
+        return Err(bad("fog", "[fog] needs the energy equation ([energy])"));
+    }
+    if case.time.is_none() {
+        return Err(bad("fog", "[fog] needs a transient case ([time])"));
+    }
+    if case.solver.outer_iterations < 2 {
+        return Err(bad(
+            "solver.outer_iterations",
+            "[fog] needs [solver] outer_iterations ≥ 2: the mixture's h-form correction of the \
+             energy equation is deferred, with one outer iteration per step it lags a step and \
+             the latent heat is booked a few per cent wrong",
+        ));
+    }
+    if case.chemistry.is_some() {
+        return Err(bad("fog", "[fog] does not yet work with [chemistry]"));
+    }
+    let Some(s) = &case.species else {
+        return Err(bad(
+            "fog",
+            "[fog] needs [species] with its vapour and liquid",
+        ));
+    };
+    if s.properties != crate::species::PropertyModel::Mixture {
+        return Err(bad(
+            "species.properties",
+            "[fog] needs [species] properties = \"mixture\" (the fog liquid is a species of the mixture)",
+        ));
+    }
+    if f.vapour != "H2O" {
+        return Err(bad("fog.vapour", "[fog] vapour: only H2O so far"));
+    }
+    let r = crate::species::Resolved::of(s)?;
+    let pos = |n: &str| r.names.iter().position(|x| x == n);
+    if pos(&f.vapour).is_none() {
+        return Err(bad(
+            "fog.vapour",
+            format!("[fog] vapour `{}` is not in [species] names", f.vapour),
+        ));
+    }
+    match pos(&f.liquid) {
+        None => {
+            return Err(bad(
+                "fog.liquid",
+                format!("[fog] liquid `{}` is not in [species] names", f.liquid),
+            ));
+        }
+        Some(i) if i + 1 == r.names.len() => {
+            return Err(bad(
+                "fog.liquid",
+                "[fog] the liquid cannot be the closure species",
+            ));
+        }
+        Some(i) if !r.data[i].is_condensed() => {
+            return Err(bad(
+                "fog.liquid",
+                format!("[fog] liquid `{}` is not a condensed species", f.liquid),
+            ));
+        }
+        _ => {}
+    }
+    if !(1..=nk::MAX_NODES).contains(&f.nodes) {
+        return Err(bad(
+            "fog.nodes",
+            format!("[fog] nodes must be 1 to {}", nk::MAX_NODES),
+        ));
+    }
+    if !(f.factor > 0.0 && f.factor.is_finite()) {
+        return Err(bad("fog.factor", "[fog] factor must be > 0"));
+    }
+    if !(f.liquid_density > 0.0) || !(f.diffusivity >= 0.0) || f.max_sub_steps == 0 {
+        return Err(bad(
+            "fog",
+            "[fog] liquid_density must be > 0, diffusivity ≥ 0 and max_sub_steps ≥ 1",
+        ));
+    }
+    Ok(())
+}
+
+/// One row of `fog.csv`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Row {
+    /// Time at the end of the step (s).
+    pub time: f64,
+    /// Vapour condensed into fog in the step per second (kg/s; negative:
+    /// fog evaporated).
+    pub condensed_kg_s: f64,
+    /// Latent heat the fog gave the gas per second (W).
+    pub latent_w: f64,
+    /// Droplets nucleated per second (1/s).
+    pub nucleated_s: f64,
+    /// Fog liquid in the domain at the start of the step (kg).
+    pub liquid_kg: f64,
+    /// Fog droplets in the domain at the start of the step.
+    pub number: f64,
+    /// Largest saturation ratio of a cell at the start of the step.
+    pub max_saturation: f64,
+    /// Cells whose fog step used all its sub-steps.
+    pub capped_cells: usize,
+    /// Sub-steps of all cells in the step.
+    pub sub_steps: u64,
+}
+
+/// The fog of a case.
+pub struct Fog {
+    cfg: FogSection,
+    /// The species data, the closure last.
+    species: Vec<ks::Species>,
+    /// Field names of the transported species (the closure has none).
+    fields: Vec<String>,
+    iv: usize,
+    il: usize,
+    volume: Vec<f64>,
+    p0: f64,
+    /// Rows of the steps.
+    pub rows: Vec<Row>,
+    capped: usize,
+}
+
+/// The state of a cell during its fog step.
+#[derive(Clone, Copy)]
+struct CellState {
+    t: f64,
+    yv: f64,
+    yl: f64,
+    mu: [f64; 2 * nk::MAX_NODES],
+}
+
+/// The outcome of the fog step of one cell.
+#[derive(Clone, Copy, Default)]
+struct CellStep {
+    dyv: f64,
+    dmu: [f64; 2 * nk::MAX_NODES],
+    nucleated: f64,
+    s0: f64,
+    steps: u32,
+    capped: bool,
+}
+
+impl Fog {
+    /// The fog of `case` on cells of volume `volume`, `None` without
+    /// `[fog]`.
+    pub fn of(case: &crate::case::FlowCase, volume: &[f64]) -> Result<Option<Self>> {
+        let Some(cfg) = case.fog.clone() else {
+            return Ok(None);
+        };
+        let s = case.species.as_ref().context("[species]")?;
+        let r = crate::species::Resolved::of(s)?;
+        let iv = r
+            .names
+            .iter()
+            .position(|n| *n == cfg.vapour)
+            .context("fog vapour")?;
+        let il = r
+            .names
+            .iter()
+            .position(|n| *n == cfg.liquid)
+            .context("fog liquid")?;
+        let fields = r
+            .transported()
+            .iter()
+            .map(|n| crate::species::field_name(n))
+            .collect();
+        Ok(Some(Self {
+            cfg,
+            species: r.data.clone(),
+            fields,
+            iv,
+            il,
+            volume: volume.to_vec(),
+            p0: case.fluid.operating_pressure.unwrap_or(101_325.0),
+            rows: Vec::new(),
+            capped: 0,
+        }))
+    }
+
+    /// The settings.
+    pub fn config(&self) -> &FogSection {
+        &self.cfg
+    }
+
+    /// Cells whose fog step was capped by `max_sub_steps` over the run.
+    pub fn capped(&self) -> usize {
+        self.capped
+    }
+
+    /// FOG002 when cells were capped.
+    pub fn finding(&self) -> Option<Diagnostic> {
+        (self.capped > 0).then(|| {
+            Diagnostic::new(
+                diag::FOG_SUBSTEPS,
+                format!(
+                    "the fog step used all {} sub-steps in {} cell steps of the run",
+                    self.cfg.max_sub_steps, self.capped
+                ),
+            )
+        })
+    }
+
+    /// h_i(T) (J/kg, the enthalpy of formation included) of species `i`.
+    fn h(&self, i: usize, t: f64) -> f64 {
+        let s = &self.species[i];
+        s.h_over_rt(t) * ks::R * t / s.molar_mass
+    }
+
+    /// The fog step of the time step of size `dt` that ends at `time`: the
+    /// sources of the species, the moments and the energy for the step.
+    pub fn react(&mut self, fl: &mut crate::simplec::Flow, dt: f64, time: f64) -> Result<()> {
+        let sc = fl.scalars.as_ref().context("scalars")?;
+        let n = self.species.len();
+        let nc = self.volume.len();
+        let dev = fl.dev.as_mut();
+        let t = sc.energy_temperature(dev)?;
+        let mut y: Vec<Vec<f64>> = Vec::with_capacity(n);
+        for f in &self.fields {
+            y.push(sc.field_values(dev, f)?.context("a species field")?);
+        }
+        let nm = self.cfg.moments();
+        let mut phi: Vec<Vec<f64>> = Vec::with_capacity(nm);
+        for k in 0..nm {
+            phi.push(
+                sc.field_values(dev, &moment_field(k))?
+                    .context("a fog moment field")?,
+            );
+        }
+        let phys = fl.physics();
+        let rho: Vec<f64> = (0..nc).map(|c| phys.rho_at(c)).collect();
+        let scale = |k: usize| NUMBER_SCALE * RADIUS_SCALE.powi(k as i32);
+        use rayon::prelude::*;
+        let out: Vec<CellStep> = (0..nc)
+            .into_par_iter()
+            .map(|c| {
+                let mut yc = [0.0; ks::MAX_SPECIES];
+                let mut sum = 0.0;
+                for j in 0..n - 1 {
+                    yc[j] = y[j][c].max(0.0);
+                    sum += yc[j];
+                }
+                yc[n - 1] = (1.0 - sum).max(0.0);
+                let mut mu = [0.0; 2 * nk::MAX_NODES];
+                for k in 0..nm {
+                    mu[k] = (phi[k][c] * rho[c] / scale(k)).max(0.0);
+                }
+                self.cell_step(&yc[..n], t[c], rho[c], mu, dt)
+            })
+            .collect();
+        // the sources of the step
+        let mut src = vec![vec![0.0; nc]; n - 1];
+        let mut heat = vec![0.0; nc];
+        let mut msrc = vec![vec![0.0; nc]; nm];
+        let mut row = Row {
+            time,
+            ..Default::default()
+        };
+        let (mut cond, mut lat, mut nuc) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut liq, mut num) = (Vec::new(), Vec::new());
+        for (c, o) in out.iter().enumerate() {
+            let dyv = o.dyv;
+            // H2O → H2O(L): ΔY_l = −ΔY_v
+            if self.iv < n - 1 {
+                src[self.iv][c] = dyv / dt;
+            }
+            src[self.il][c] = -dyv / dt;
+            let dh = -(self.h(self.iv, t[c]) * dyv - self.h(self.il, t[c]) * dyv);
+            heat[c] = rho[c] * dh / dt;
+            for k in 0..nm {
+                msrc[k][c] = o.dmu[k] * scale(k) / rho[c] / dt;
+            }
+            let v = self.volume[c];
+            cond.push(-rho[c] * v * dyv / dt);
+            lat.push(heat[c] * v);
+            nuc.push(o.nucleated * v / dt);
+            liq.push(rho[c] * v * y[self.il][c].max(0.0));
+            num.push(phi[0][c].max(0.0) * rho[c] * v / NUMBER_SCALE);
+            row.max_saturation = row.max_saturation.max(o.s0);
+            row.sub_steps += u64::from(o.steps);
+            if o.capped {
+                row.capped_cells += 1;
+            }
+        }
+        row.condensed_kg_s = exact(&cond);
+        row.latent_w = exact(&lat);
+        row.nucleated_s = exact(&nuc);
+        row.liquid_kg = exact(&liq);
+        row.number = exact(&num);
+        self.capped += row.capped_cells;
+        // a step taken back and repeated replaces its row
+        while self.rows.last().is_some_and(|r| r.time > time - 1e-9 * dt) {
+            self.rows.pop();
+        }
+        self.rows.push(row);
+        let sc = fl.scalars.as_mut().context("scalars")?;
+        sc.set_reaction(fl.dev.as_mut(), src, heat)?;
+        for (k, s) in msrc.into_iter().enumerate() {
+            sc.set_field_reaction(fl.dev.as_mut(), &moment_field(k), s)?;
+        }
+        Ok(())
+    }
+
+    /// The fog step of one cell over `dt` from the mass fractions `y`
+    /// (closed, all species), temperature `t`, density `rho` and moments
+    /// `mu` (per m³).
+    fn cell_step(
+        &self,
+        y: &[f64],
+        t: f64,
+        rho: f64,
+        mu: [f64; 2 * nk::MAX_NODES],
+        dt: f64,
+    ) -> CellStep {
+        let nm = self.cfg.moments();
+        let mut st = CellState {
+            t,
+            yv: y[self.iv],
+            yl: y[self.il],
+            mu,
+        };
+        let mut yy = [0.0; ks::MAX_SPECIES];
+        yy[..y.len()].copy_from_slice(y);
+        let mix = ks::mixture(&self.species, &yy[..y.len()], t);
+        let cp = mix.cp;
+        let sp_v = &self.species[self.iv];
+        // the moles of the rest of the gas per kg (no liquid)
+        let rest: f64 = (0..y.len())
+            .filter(|&i| i != self.iv && !self.species[i].is_condensed())
+            .map(|i| y[i] / self.species[i].molar_mass)
+            .sum();
+        let pv = |yv: f64| {
+            let nv = yv.max(0.0) / sp_v.molar_mass;
+            if nv + rest > 0.0 {
+                self.p0 * nv / (nv + rest)
+            } else {
+                0.0
+            }
+        };
+        // the vapour fraction of saturation at T (same rest of the gas)
+        let ysat = |t: f64| {
+            let x = (water::saturation_pressure(t) / self.p0).min(0.999);
+            // X_v = n_v/(n_v + rest) → n_v = X rest/(1 − X)
+            x * rest / (1.0 - x) * sp_v.molar_mass
+        };
+        let latent = |t: f64| self.h(self.iv, t) - self.h(self.il, t);
+        // the gas: conductivity, vapour diffusivity, mean free path
+        let k_g = mix.conductivity;
+        let air = self
+            .species
+            .iter()
+            .enumerate()
+            .filter(|(i, s)| *i != self.iv && !s.is_condensed())
+            .max_by(|a, b| {
+                (y[a.0] / a.1.molar_mass)
+                    .partial_cmp(&(y[b.0] / b.1.molar_mass))
+                    .unwrap_or(core::cmp::Ordering::Equal)
+            })
+            .map(|(_, s)| *s);
+        let diff = match air {
+            Some(a) => ks::binary_diffusion(sp_v, &a, t, self.p0),
+            None => 2.5e-5,
+        };
+        let lambda = mix.viscosity / (self.p0)
+            * (core::f64::consts::PI * ks::R * t / (2.0 * mix.molar_mass)).sqrt();
+        let model = match self.cfg.nucleation {
+            Nucleation::SelfConsistent => nk::model::SELF_CONSISTENT,
+            Nucleation::Classical => nk::model::CLASSICAL,
+            Nucleation::None => 0,
+        };
+        let rho_l = self.cfg.liquid_density;
+        let vol = 4.0 / 3.0 * core::f64::consts::PI * rho_l;
+        let mut out = CellStep {
+            s0: pv(st.yv) / water::saturation_pressure(t),
+            ..Default::default()
+        };
+        let mut left = dt;
+        let mut steps = 0u32;
+        while left > 1e-14 * dt {
+            if steps as usize >= self.cfg.max_sub_steps {
+                out.capped = true;
+                break;
+            }
+            steps += 1;
+            let p_sat = water::saturation_pressure(st.t);
+            let inp = nk::FogInput {
+                t: st.t,
+                p_v: pv(st.yv),
+                p_sat,
+                sigma: nk::water_surface_tension(st.t),
+                rho_l,
+                m_v: sp_v.molar_mass,
+                latent: latent(st.t),
+                k_g,
+                diff,
+                lambda,
+                model: if model == 0 {
+                    nk::model::CLASSICAL
+                } else {
+                    model
+                },
+                factor: if model == 0 { 0.0 } else { self.cfg.factor },
+            };
+            let q = nk::quadrature(&st.mu[..nm], self.cfg.nodes);
+            let mut ds = [0.0; 2 * nk::MAX_NODES];
+            let nuc = nk::moment_sources(&inp, &q, &mut ds[..nm]);
+            let nrate = if model == 0 { 0.0 } else { nuc.j };
+            if model == 0 && nuc.j > 0.0 {
+                // (the factor 0 switched nucleation off)
+                for (k, d) in ds.iter_mut().enumerate().take(nm) {
+                    *d -= nuc.j * nk_pow(nk::BIRTH_RADIUS * nuc.r_crit, k);
+                }
+            }
+            // the vapour rate (kg/(m³ s), + condensing): the liquid of the
+            // fog, ρ_l 4π/3 dμ₃/dt (one node: μ₃ is not transported, so
+            // from its nodes: Σ w 3 r² G plus J r*³)
+            let m3 = if nm > 3 {
+                ds[3]
+            } else {
+                let mut s = nrate * nk_pow(nk::BIRTH_RADIUS * nuc.r_crit, 3);
+                for i in 0..q.n {
+                    s += 3.0 * q.w[i] * q.r[i] * q.r[i] * nk::growth(&inp, q.r[i]);
+                }
+                s
+            };
+            let mdot = vol * m3;
+            if mdot == 0.0 && ds[..nm].iter().all(|d| *d == 0.0) {
+                break;
+            }
+            // the sub-step: the vapour moves by at most a fifth of its
+            // distance to saturation; the liquid falls by at most half
+            let gap = rho * (st.yv - ysat(st.t)).abs();
+            let mut h = left;
+            if mdot > 0.0 {
+                h = h.min(0.2 * gap.max(1e-30) / mdot);
+            } else if mdot < 0.0 {
+                h = h.min(0.2 * gap.max(1e-30) / -mdot);
+                h = h.min(0.5 * rho * st.yl.max(0.0) / -mdot);
+            }
+            // the number density moves by at most a factor of 2 (a burst of
+            // nucleation)
+            if ds[0] > 0.0 && st.mu[0] > 0.0 {
+                h = h.min(st.mu[0] / ds[0]);
+            }
+            if h <= 0.0 {
+                break;
+            }
+            // the fog takes at most the supersaturated excess, gives back
+            // at most its liquid
+            let mut dm = mdot * h;
+            if dm > 0.0 {
+                dm = dm.min((rho * (st.yv - ysat(st.t))).max(0.0));
+            } else {
+                dm = dm.max(-rho * st.yl.max(0.0));
+            }
+            let f = if mdot * h != 0.0 {
+                dm / (mdot * h)
+            } else {
+                1.0
+            };
+            // all of the liquid evaporated in this sub-step: the droplets
+            // are gone (their number with them; QMOM has no sink at r = 0)
+            let gone = mdot < 0.0 && f < 1.0;
+            for k in 0..nm {
+                st.mu[k] = if gone {
+                    0.0
+                } else {
+                    (st.mu[k] + f * ds[k] * h).max(0.0)
+                };
+            }
+            st.yv -= dm / rho;
+            st.yl += dm / rho;
+            if gone {
+                st.yl = 0.0;
+            }
+            st.t += dm * latent(st.t) / (rho * cp);
+            out.dyv -= dm / rho;
+            if !gone {
+                out.nucleated += f * nrate * h;
+            }
+            // a realisable set: the moments of the quadrature of the new set
+            let q = nk::quadrature(&st.mu[..nm], self.cfg.nodes);
+            if q.reduced && q.n > 0 {
+                let mut m = [0.0; 2 * nk::MAX_NODES];
+                nk::moments_of(&q, &mut m[..nm]);
+                // keep μ₃ (the liquid) where it is carried
+                if nm > 3 {
+                    m[3] = st.mu[3];
+                }
+                st.mu = m;
+            }
+            left -= h;
+        }
+        for k in 0..nm {
+            out.dmu[k] = st.mu[k] - mu[k];
+        }
+        out.steps = steps;
+        out
+    }
+
+    /// The header of `fog.csv`.
+    pub fn csv_head() -> &'static str {
+        "time,condensed_kg_s,latent_w,nucleated_s,liquid_kg,number,max_saturation,capped_cells,sub_steps"
+    }
+
+    /// The units row of `fog.csv`.
+    pub const CSV_UNITS: &'static str = "s,kg/s,W,1/s,kg,-,-,-,-";
+
+    /// The row of the last step.
+    pub fn csv_row(&self) -> Option<String> {
+        self.rows.last().map(|r| {
+            format!(
+                "{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{},{}",
+                r.time,
+                r.condensed_kg_s,
+                r.latent_w,
+                r.nucleated_s,
+                r.liquid_kg,
+                r.number,
+                r.max_saturation,
+                r.capped_cells,
+                r.sub_steps
+            )
+        })
+    }
+}
+
+fn nk_pow(x: f64, k: usize) -> f64 {
+    let mut p = 1.0;
+    for _ in 0..k {
+        p *= x;
+    }
+    p
+}
+
+fn exact(v: &[f64]) -> f64 {
+    use foehncraft_core::exact::ExactSumIter as _;
+    v.iter().exact_sum()
+}

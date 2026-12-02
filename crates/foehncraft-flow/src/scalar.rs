@@ -3303,6 +3303,44 @@ impl Scalars {
         Ok(())
     }
 
+    /// The source of the step of one transported scalar by its name (per
+    /// m³ and s of ρφ; the fog moments, C2), added to its own source like
+    /// a reaction of the species.
+    pub(crate) fn set_field_reaction(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        name: &str,
+        r: Vec<f64>,
+    ) -> Result<()> {
+        let nc = self.nc;
+        let f = self
+            .fields
+            .iter_mut()
+            .find(|f| f.name == name)
+            .with_context(|| format!("no transported scalar `{name}`"))?;
+        anyhow::ensure!(
+            r.len() == nc,
+            "source of `{name}`: {} cells, the mesh has {nc}",
+            r.len()
+        );
+        let su = match f.su {
+            Some(b) => b,
+            None => {
+                let b = dev.alloc(nc)?;
+                f.su = Some(b);
+                b
+            }
+        };
+        if f.source_cells.len() == r.len() {
+            let v: Vec<f64> = f.source_cells.iter().zip(&r).map(|(a, b)| a + b).collect();
+            dev.upload(su, &v)?;
+        } else {
+            dev.upload(su, &r)?;
+        }
+        f.reaction = Some(r);
+        Ok(())
+    }
+
     /// Makes the heat release of the energy rows linear in the transported
     /// species (SF3, steady): q = A + Σ_j B_j Y_j per cell (W/m³), taken
     /// with the mass fractions of the fields at each refresh of the energy,

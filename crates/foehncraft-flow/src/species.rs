@@ -625,6 +625,41 @@ pub fn scalar_sections(
             );
         }
     }
+    // the fog moments (fog track C2): no fog enters with the gas of an
+    // inlet, none is there at the start
+    if let Some(fog) = &case.fog {
+        for k in 0..fog.moments() {
+            let f = crate::fog::moment_field(k);
+            if sc.contains_key(&f) {
+                return Err(bad(
+                    format!("scalars.{f}"),
+                    format!("[scalars.{f}] has the name of a fog moment"),
+                ));
+            }
+            sc.insert(
+                f.clone(),
+                ScalarSection {
+                    diffusivity: Scalar::Number(fog.diffusivity),
+                    initial: Scalar::Number(0.0),
+                    source: Scalar::Number(0.0),
+                    bounds: None,
+                    exact: None,
+                    turbulent_prandtl: s.turbulent_schmidt,
+                    turbulent_prandtl_model: crate::scalar::PrandtlModel::Constant,
+                    wall_function: ThermalWallFunction::None,
+                },
+            );
+            for b in bvals.keys() {
+                tb.entry(b.clone()).or_default().insert(
+                    f.clone(),
+                    ScalarBoundary {
+                        value: Some(Scalar::Number(0.0)),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+    }
     Ok((sc, tb))
 }
 

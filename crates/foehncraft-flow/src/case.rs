@@ -909,6 +909,10 @@ pub struct FlowCase {
     /// Chemistry in the cells (stage SF2b): `[chemistry]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chemistry: Option<crate::chemistry::flow::ChemistrySection>,
+    /// Fog droplets that nucleate and grow in the supersaturated gas
+    /// (fog track C2): `[fog]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fog: Option<crate::fog::FogSection>,
     /// The water and steam circuit behind the walls (stage SF7c):
     /// `[circuits]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1176,6 +1180,7 @@ impl FlowCase {
             scalars: _,
             species: _,
             chemistry: _,
+            fog: _,
             energy: _,
             radiation: _,
             gravity: _,
@@ -1560,6 +1565,7 @@ impl FlowCase {
         }
         crate::species::validate(self)?;
         crate::chemistry::flow::validate(self)?;
+        crate::fog::validate(self)?;
         crate::water_walls::validate(self)?;
         let (scalars, boundary_scalar) = crate::species::scalar_sections(self)?;
         crate::scalar::validate(

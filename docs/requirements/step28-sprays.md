@@ -591,8 +591,17 @@ PR #292). What the code does:
   below the lower end of its NASA data stayed nearly flat (h/RT held at
   the edge) while c_p was held at its edge value; h now continues with the
   edge c_p (N2 of GRI starts at 300 K).
-- Not yet: other liquids, boiling, fog (supersaturated gas without
-  droplets keeps its vapour; part C), the GPU entry of the evaporation
+- Fog in the gas (part C2, `[fog]`, flow-keys "Fog in the gas"): the fog
+  liquid is the condensed species H2O(L) of the mixture (dusty gas), its
+  size spread 2N transported moments (QMOM, 2 nodes by default); a
+  sub-stepped fog step per cell before the flow (nucleation CNT with the
+  Girshick-Chiu correction and a factor, Kelvin growth, Fuchs-Sutugin),
+  the vapour to the liquid as a reaction H2O → H2O(L) (water and energy
+  exact by construction, the latent heat in the row `reaction heat
+  release`), at most the supersaturated excess of the vapour (shared
+  safely with a spray). `fog.csv`, FOG001/FOG002.
+- Not yet: other liquids, boiling, fog droplets handed over to parcels
+  (C3), the fog cases with gallery (C4), the GPU entry of the evaporation
   kernel, several processes.
 
 ## 7. Breakup (SP6, D300 to D309)
