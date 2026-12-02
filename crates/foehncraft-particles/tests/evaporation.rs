@@ -10,7 +10,14 @@
 //!   temperature (V28.7);
 //! - a closed adiabatic box of hot dry air with more water than it can
 //!   take ends at the adiabatic saturation state of the enthalpy balance,
-//!   with water and energy kept to round-off (V28.5).
+//!   with water and energy kept to round-off (V28.5);
+//! - condensation (negative B_M, the droplets grow): cold droplets in a
+//!   crowded cell of saturated air never take the gas below the
+//!   saturation of the coldest droplet surface nor below zero, the water
+//!   is kept and the bits do not depend on threads or storage order; cold
+//!   droplets in a closed box of warm humid air grow, release the latent
+//!   heat and end at the saturation state of the enthalpy balance, with
+//!   water and energy kept to round-off.
 
 use foehncraft_kernels::evaporation::{surface_fraction, water};
 use foehncraft_mesh::Geometry;
@@ -157,6 +164,19 @@ fn reversed(p: &Parcels) -> Parcels {
 /// whose gas starts at 95 % of saturation. Returns the vapour mass fraction
 /// after each step and the parcels at the end (sorted by identity).
 fn crowded_cell(threads: usize, shuffle: bool) -> (Vec<f64>, Vec<(u64, f64, f64)>, f64) {
+    crowded_cell_with(threads, shuffle, 305.0, 0.95)
+}
+
+/// As [`crowded_cell`] with droplets injected at `t_drop` into gas at 300 K
+/// that starts at `sat` times its saturation. Droplets colder than the dew
+/// point of the gas condense (negative B_M): the gas must then stay at or
+/// above the saturation of the coldest droplet surface.
+fn crowded_cell_with(
+    threads: usize,
+    shuffle: bool,
+    t_drop: f64,
+    sat: f64,
+) -> (Vec<f64>, Vec<(u64, f64, f64)>, f64) {
     let edge = 0.01;
     let (m, geo) = one_cell(edge);
     let loc = Locator::new(&m, &geo);
@@ -171,12 +191,12 @@ fn crowded_cell(threads: usize, shuffle: bool) -> (Vec<f64>, Vec<(u64, f64, f64)
     // 20 kg/s per m³ of liquid for 0.2 s: far more than the gas can take
     // (about 1.3e-9 kg of vapour between 95 % and saturation), in 4000
     // parcels, a little warmer than the gas
-    let mut sp = spray(&env, edge, 2e-5, 20_000.0, 20e-6, 305.0, None, true);
+    let mut sp = spray(&env, edge, 2e-5, 20_000.0, 20e-6, t_drop, None, true);
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .build()
         .unwrap();
-    let mut y = 0.95 * ys(t_gas);
+    let mut y = sat * ys(t_gas);
     let mut ys_hist = Vec::new();
     let water0 = rho_v * y;
     let dt = 1e-3;
@@ -200,8 +220,22 @@ fn crowded_cell(threads: usize, shuffle: bool) -> (Vec<f64>, Vec<(u64, f64, f64)
             .temp
             .iter()
             .copied()
-            .fold(305.0f64.max(t_gas), f64::max);
+            .fold(t_drop.max(t_gas), f64::max);
+        // the lowest: the gas cannot be taken below the saturation of the
+        // coldest droplet surface by condensation (the chord slope of D250
+        // moves Y towards a weighted mean of the surface states)
+        let t_min = sp
+            .parcels
+            .temp
+            .iter()
+            .copied()
+            .fold(t_drop.min(t_gas), f64::min);
         assert!(y1 >= 0.0, "step {n}: negative vapour {y1}");
+        assert!(
+            y1 >= y.min(ys(t_min)) * (1.0 - 1e-12),
+            "step {n}: Y = {y1} below the saturation {} of {t_min} K",
+            ys(t_min)
+        );
         assert!(
             y1 <= ys(t_max) * (1.0 + 1e-12),
             "step {n}: Y = {y1} above the saturation {} of {t_max} K",
@@ -265,6 +299,34 @@ fn many_parcels_in_one_cell_near_saturation() {
         pa.len(),
         0.95 * sat,
         ys(305.0)
+    );
+}
+
+/// Condensation in a crowded cell: 4000 parcels of 280 K droplets in air
+/// of 300 K at saturation. Every droplet surface is below the dew point,
+/// so B_M < 0 and the droplets grow; the gas loses vapour but never falls
+/// below the saturation of the coldest surface nor below zero, the water
+/// is kept to round-off and the bits do not depend on threads or order.
+#[test]
+fn many_cold_parcels_condense_in_one_cell() {
+    let (ya, pa, err) = crowded_cell_with(1, false, 280.0, 1.0);
+    let (yb, pb, _) = crowded_cell_with(4, true, 280.0, 1.0);
+    assert!(pa.len() > 3000, "{} parcels", pa.len());
+    assert_eq!(ya, yb);
+    assert_eq!(pa, pb);
+    assert!(err < 1e-12, "water book {err:e}");
+    let sat = ys(300.0);
+    let last = *ya.last().unwrap();
+    // the gas lost vapour to the droplets
+    assert!(last < sat, "{last} against {sat}");
+    // the droplets grew: some are above the injected 20 µm
+    let grown = pa.iter().filter(|p| p.1 > 20e-6).count();
+    assert!(grown > 0, "no droplet grew");
+    eprintln!(
+        "crowded cold cell: {} parcels, {grown} grown, Y from {sat:.6e} to {last:.6e} \
+         (saturation of the 280 K droplets {:.6e}), water book {err:.1e}",
+        pa.len(),
+        ys(280.0)
     );
 }
 
@@ -361,7 +423,36 @@ fn a_closed_box_with_the_peng_robinson_surface_closes_its_books() {
     closed_box(true);
 }
 
+/// Condensation in a closed adiabatic box: droplets of 280 K in air of
+/// 330 K at 95 % saturation. The droplet surfaces are far below the dew
+/// point (B_M < 0): the droplets grow and the latent heat warms them; the
+/// box ends at the saturation state of the enthalpy balance with water and
+/// energy kept to round-off, and with more liquid than was injected.
+#[test]
+fn a_closed_box_of_humid_air_condenses_on_cold_droplets() {
+    closed_box_with(false, 330.0, 0.95, 280.0, 5e-4, 0.01);
+}
+
+/// The humid box at four times the step (2 ms, Δt/τ_p ≈ 0.4 for the
+/// 20 µm droplets). **Finding:** water and energy are still kept to
+/// round-off, but the closing step of the droplet temperatures (the share
+/// e_h of the latent heat, D250) no longer settles: the state swings from
+/// step to step around the end state (liquid mean about ±0.5 K, gas about
+/// ±0.03 K) and its mean over the last third is 0.02 K warm (1 ms: ±0.13 K,
+/// 0.005 K; 0.5 ms: settles exactly). Checked here with that bound.
+#[test]
+fn a_humid_box_at_a_long_step_keeps_its_books_and_swings_little() {
+    closed_box_with(false, 330.0, 0.95, 280.0, 2e-3, 0.05);
+}
+
 fn closed_box(pr: bool) {
+    closed_box_with(pr, 400.0, 0.0, 300.0, 2e-3, 0.01);
+}
+
+/// The closed box: gas at `t0` with `sat` times its saturation, 1e-7 kg of
+/// droplets at `t_drop` released in the first step, steps of `dt` over 6 s;
+/// the gas must end within `tol_gas` (K) of the exact end state.
+fn closed_box_with(pr: bool, t0: f64, sat: f64, t_drop: f64, dt: f64, tol_gas: f64) {
     let edge = 0.01;
     let (m, geo) = one_cell(edge);
     let loc = Locator::new(&m, &geo);
@@ -371,8 +462,6 @@ fn closed_box(pr: bool) {
         loc: &loc,
     };
     let vol = geo.cell_volume[0];
-    let dt = 2e-3;
-    let t0 = 400.0;
     let rho0 = P0 * M_AIR / (8.314_462_618 * t0);
     let m_air = rho0 * vol;
     // 1e-7 kg of water at 300 K in 100 parcels of 20 µm droplets, released
@@ -383,7 +472,7 @@ fn closed_box(pr: bool) {
         1e-7 / dt,
         100.0 / dt,
         20e-6,
-        300.0,
+        t_drop,
         Some(dt),
         true,
         pr,
@@ -395,7 +484,7 @@ fn closed_box(pr: bool) {
         1e-7 / dt,
         100.0 / dt,
         20e-6,
-        300.0,
+        t_drop,
         Some(dt),
         true,
         pr,
@@ -422,8 +511,10 @@ fn closed_box(pr: bool) {
     };
     let cpv = |t: f64| wv.cp(t);
     // the gas: air and vapour, its enthalpy in the parcels' reference
-    let mut m_v = 0.0f64;
-    let mut e_g = m_air * CP_AIR * t0;
+    // the vapour of the start: `sat` times the saturation of the gas
+    let y0 = sat * ys(t0);
+    let mut m_v = m_air * y0 / (1.0 - y0);
+    let mut e_g = m_air * CP_AIR * t0 + m_v * hv(t0);
     let temp = |e: f64, mv: f64| {
         // E = m_a c_p T + m_v h_v(T), by Newton
         let mut t = 350.0;
@@ -434,9 +525,12 @@ fn closed_box(pr: bool) {
         }
         t
     };
-    let (mut t, mut y) = (t0, 0.0);
+    let (mut t, mut y) = (t0, y0);
+    let mut condensed = false;
+    let mut tail: Vec<(f64, f64, f64)> = Vec::new();
     let mut first = None;
-    for n in 0..3000 {
+    let steps = (6.0 / dt).round() as usize;
+    for n in 0..steps {
         let gas = Cell {
             t,
             y,
@@ -444,6 +538,7 @@ fn closed_box(pr: bool) {
         };
         let pass = sp.pass(&env, &gas, n as f64 * dt, dt).unwrap();
         let s = pass.sources.clone();
+        condensed |= s.vapour.first().is_some_and(|v| *v < 0.0);
         let (ev, bv, h, g, vh) = match s.cells.first() {
             Some(_) => (
                 s.vapour[0],
@@ -480,6 +575,10 @@ fn closed_box(pr: bool) {
         e_g += heat;
         t = temp(e_g, m_v);
         y = m_v / (m_air + m_v);
+        if 3 * n >= 2 * steps {
+            // the last third, for the mean end state of the humid box
+            tail.push((t, y, sp.enthalpy() / (sp.mass_in_flow_by_id() * c_l)));
+        }
         let liquid = sp.mass_in_flow_by_id();
         let water = m_v + liquid;
         let energy = e_g + sp.enthalpy();
@@ -516,7 +615,19 @@ fn closed_box(pr: bool) {
     // enthalpy and the share e_h of the latent heat (D250), so single
     // droplets scatter by about a kelvin around it while they keep
     // exchanging with the gas
-    let tp = sp.enthalpy() / (sp.mass_in_flow_by_id() * c_l);
+    let mut tp = sp.enthalpy() / (sp.mass_in_flow_by_id() * c_l);
+    // the humid box is checked at its mean over the last third (it may
+    // swing from step to step at a long step, see
+    // `a_humid_box_at_a_long_step_keeps_its_books_and_swings_little`); the
+    // dry box (V28.5) at its last step
+    let mut swing = 0.0;
+    if sat > 0.0 {
+        let n = tail.len() as f64;
+        let mean = |f: fn(&(f64, f64, f64)) -> f64| tail.iter().map(f).sum::<f64>() / n;
+        let (tm, ym, pm) = (mean(|x| x.0), mean(|x| x.1), mean(|x| x.2));
+        swing = tail.iter().map(|x| (x.2 - pm).abs()).fold(0.0, f64::max);
+        (t, y, tp) = (tm, ym, pm);
+    }
     let spread = sp
         .parcels
         .temp
@@ -528,17 +639,33 @@ fn closed_box(pr: bool) {
     // the liquid holds a quarter of the heat capacity of the gas: a part
     // in a thousand of the vapour moves its mean by a tenth of a kelvin
     assert!(
-        (t - t_sat).abs() < 0.01,
+        (t - t_sat).abs() < tol_gas,
         "gas {t} K, adiabatic saturation {t_sat} K"
     );
-    assert!((tp - t_sat).abs() < 0.1, "liquid {tp} K, {t_sat} K");
+    assert!(
+        (tp - t_sat).abs() < 10.0 * tol_gas,
+        "liquid {tp} K, {t_sat} K"
+    );
     assert!(
         (y - ys(t_sat)).abs() < 1e-3 * ys(t_sat),
         "Y {y}, saturation {}",
         ys(t_sat)
     );
+    if sat > 0.0 && ys(t_drop) < y0 {
+        // the cold droplets condensed: the liquid grew beyond what was
+        // injected, the vapour fell
+        assert!(condensed, "no step condensed");
+        let injected = sp.tally.injected_mass;
+        assert!(
+            sp.mass_in_flow_by_id() > injected,
+            "liquid {:e} kg, injected {injected:e} kg",
+            sp.mass_in_flow_by_id()
+        );
+        assert!(y < y0, "Y {y} not below the start {y0}");
+    }
     eprintln!(
-        "closed box (Peng-Robinson {pr}): gas {t:.4} K, liquid {tp:.4} K (droplets within {spread:.2} K), Y \
+        "closed box (Peng-Robinson {pr}, start {t0} K at {sat} of saturation, droplets \
+         {t_drop} K, liquid swing {swing:.2} K): gas {t:.4} K, liquid {tp:.4} K (droplets within {spread:.2} K), Y \
          {y:.6e}; adiabatic saturation {t_sat:.4} K, Y_s {:.6e}",
         ys(t_sat)
     );

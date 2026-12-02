@@ -76,6 +76,8 @@ pub const DATA: &str = include_str!("../data/species-gri30.toml");
 /// standard entropy (n-dodecane); the other vapours are not for chemical
 /// equilibrium. NC12H26 is the kernel's `fuels::N_DODECANE.ideal_gas`.
 pub const DATA_VAPOURS: &str = include_str!("../data/species-vapours.toml");
+/// Condensed species of a gas mixture (the fog liquid `H2O(L)`).
+pub const DATA_CONDENSED: &str = include_str!("../data/species-condensed.toml");
 
 /// One species of the data file.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -89,7 +91,8 @@ pub struct Record {
     pub temperature: Vec<f64>,
     /// The NASA-7 coefficients of each range.
     pub coefficients: Vec<Vec<f64>>,
-    /// `atom`, `linear` or `nonlinear`.
+    /// `atom`, `linear`, `nonlinear` or `condensed` (a liquid carried in
+    /// the gas, [`ks::CONDENSED`]).
     pub geometry: String,
     /// ε/k_B (K).
     pub well_depth: f64,
@@ -123,6 +126,9 @@ pub fn database() -> &'static BTreeMap<String, Record> {
         if let Ok(v) = toml::from_str::<DataFile>(DATA_VAPOURS) {
             db.extend(v.species);
         }
+        if let Ok(v) = toml::from_str::<DataFile>(DATA_CONDENSED) {
+            db.extend(v.species);
+        }
         db
     })
 }
@@ -152,6 +158,7 @@ impl Record {
             geometry: match self.geometry.as_str() {
                 "atom" => 0,
                 "linear" => 1,
+                "condensed" => ks::CONDENSED,
                 _ => 2,
             },
         }
@@ -618,6 +625,41 @@ pub fn scalar_sections(
             );
         }
     }
+    // the fog moments (fog track C2): no fog enters with the gas of an
+    // inlet, none is there at the start
+    if let Some(fog) = &case.fog {
+        for k in 0..fog.moments() {
+            let f = crate::fog::moment_field(k);
+            if sc.contains_key(&f) {
+                return Err(bad(
+                    format!("scalars.{f}"),
+                    format!("[scalars.{f}] has the name of a fog moment"),
+                ));
+            }
+            sc.insert(
+                f.clone(),
+                ScalarSection {
+                    diffusivity: Scalar::Number(fog.diffusivity),
+                    initial: Scalar::Number(0.0),
+                    source: Scalar::Number(0.0),
+                    bounds: None,
+                    exact: None,
+                    turbulent_prandtl: s.turbulent_schmidt,
+                    turbulent_prandtl_model: crate::scalar::PrandtlModel::Constant,
+                    wall_function: ThermalWallFunction::None,
+                },
+            );
+            for b in bvals.keys() {
+                tb.entry(b.clone()).or_default().insert(
+                    f.clone(),
+                    ScalarBoundary {
+                        value: Some(Scalar::Number(0.0)),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+    }
     Ok((sc, tb))
 }
 
@@ -642,7 +684,23 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             .key(key.to_string()),
         ))
     };
-    if case.fluid_view.is_some() || !case.regions.is_empty() {
+    // porous regions (the gas flows through them) with the properties of
+    // the fluid: the mixture properties would replace the ε-scaled
+    // material of the porous gas (crate::moisture, the drying baseline)
+    let porous_only = !case.regions.is_empty()
+        && case
+            .regions
+            .values()
+            .all(|r| r.kind == crate::materials::RegionKind::Porous);
+    if porous_only && case.fluid_view.is_none() {
+        if s.properties == PropertyModel::Mixture && case.energy.is_some() {
+            return unsupported(
+                "species.properties",
+                "with porous regions needs properties = \"fluid\" (the mixture properties \
+                 of kinetic theory would replace the porous gas's ε ρ and ε λ)",
+            );
+        }
+    } else if case.fluid_view.is_some() || !case.regions.is_empty() {
         return unsupported(
             "regions",
             "with regions (solids, several fluids, porous regions): species run in one \
@@ -727,6 +785,9 @@ pub struct Link {
     owner: Vec<u32>,
     neighbour: Vec<u32>,
     weight: Vec<f64>,
+    /// |S|²/(d·S) per face: ρD_i times it times the difference of Y_i is
+    /// the orthogonal diffusive flux of a species (and of its enthalpy).
+    pub dgeo: Vec<f64>,
     /// Y per species (closure last) per cell (own and halo cells).
     pub y_cell: Vec<Vec<f64>>,
     /// Y per species per boundary face.
@@ -762,6 +823,7 @@ impl Link {
             owner: disc.owner.clone(),
             neighbour: disc.neighbour[..ni].to_vec(),
             weight: disc.weight.clone(),
+            dgeo: disc.dgeo.clone(),
             y_cell: Vec::new(),
             y_bface: Vec::new(),
             cell: Vec::new(),
@@ -910,6 +972,13 @@ pub struct SpeciesFlow {
     /// defect is then taken against S_c.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub spray: f64,
+    /// The mass the fog hands over to parcels (kg/s, ≤ 0; fog track C3,
+    /// D400): the liquid species and the mixture lose it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fog: f64,
+    /// Where the vapour of `spray` comes from (`spray`, `bed moisture`).
+    #[serde(skip)]
+    pub vapour_label: &'static str,
 }
 
 fn is_zero(x: &f64) -> bool {
@@ -960,8 +1029,25 @@ pub fn accounts(flows: &[SpeciesFlow], res: &Resolved) -> Vec<crate::balance::Ac
                 .enumerate()
                 .map(|(i, s)| weights(i) * s.spray)
                 .exact_sum();
+            let label = flows
+                .iter()
+                .map(|s| s.vapour_label)
+                .find(|l| !l.is_empty())
+                .unwrap_or("spray");
+            a.terms.push(Term::volume(
+                &format!("{label} vapour"),
+                TermKind::Source,
+                spray,
+            ));
+        }
+        if flows.iter().any(|s| s.fog != 0.0) {
+            let fog: f64 = flows
+                .iter()
+                .enumerate()
+                .map(|(i, s)| weights(i) * s.fog)
+                .exact_sum();
             a.terms
-                .push(Term::volume("spray vapour", TermKind::Source, spray));
+                .push(Term::volume("fog to parcels", TermKind::Source, fog));
         }
         a.storage = Some(
             flows
@@ -1118,6 +1204,13 @@ pub(crate) fn summary_on(
         })
         .unwrap_or_default();
     let vapour_field = sc.spray_species().map(|s| s.vapour.clone());
+    // the fog's liquid handed over to parcels (C3, D400): (cell, m ≥ 0)
+    let fog: Vec<(usize, f64)> = sc
+        .fog_sink()
+        .map(|s| s.rows.iter().map(|&(c, m)| (c as usize, m)).collect())
+        .unwrap_or_default();
+    let fog_field = sc.fog_sink().map(|s| s.field.clone());
+    let vapour_label = sc.spray_species().map_or("", |s| s.origin.label());
     let rho_const = fl.phys.rho;
     let rho = |c: usize| rho_cells.as_ref().map_or(rho_const, |r| r[c]);
     let n = res.len();
@@ -1126,6 +1219,7 @@ pub(crate) fn summary_on(
     // the closure: the mixture's total minus the transported
     let mut total = SpeciesFlow {
         species: res.names[n - 1].clone(),
+        vapour_label,
         ..Default::default()
     };
     for p in &mesh.boundaries {
@@ -1137,9 +1231,14 @@ pub(crate) fn summary_on(
         total.defect -= spray.iter().map(|r| r.3).exact_sum();
         total.spray = spray.iter().map(|r| r.3).exact_sum();
     }
+    if !fog.is_empty() {
+        total.defect += fog.iter().map(|r| r.1).exact_sum();
+        total.fog = -fog.iter().map(|r| r.1).exact_sum();
+    }
     for (k, (phi, a, b, gamma, out)) in data.iter().enumerate() {
         let mut s = SpeciesFlow {
             species: res.names[k].clone(),
+            vapour_label,
             ..Default::default()
         };
         for p in &mesh.boundaries {
@@ -1174,6 +1273,12 @@ pub(crate) fn summary_on(
                 s.spray = spray.iter().map(|r| r.1 - r.2 * phi[r.0]).exact_sum();
             }
         }
+        if !fog.is_empty() {
+            s.defect += fog.iter().map(|r| phi[r.0] * r.1).exact_sum();
+            if fog_field.as_deref() == Some(field_name(&res.names[k]).as_str()) {
+                s.fog = -fog.iter().map(|r| r.1).exact_sum();
+            }
+        }
         if let Some((st, levels)) = &old {
             let (o1, o2) = &levels[k];
             s.storage = (0..nc)
@@ -1201,6 +1306,7 @@ pub(crate) fn summary_on(
     cl.storage = -flows.iter().map(|s| s.storage).exact_sum();
     cl.reaction = -flows.iter().map(|s| s.reaction).exact_sum();
     cl.spray -= flows.iter().map(|s| s.spray).exact_sum();
+    cl.fog -= flows.iter().map(|s| s.fog).exact_sum();
     let (lo, hi) = closure_y[..nc]
         .iter()
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &v| {
@@ -1262,7 +1368,11 @@ mod tests {
     #[test]
     fn the_data_file_has_the_53_species_of_gri_mech() {
         let d = database();
-        assert_eq!(d.len(), 53 + 3, "GRI-Mech 3.0 and the three spray vapours");
+        assert_eq!(
+            d.len(),
+            53 + 3 + 1,
+            "GRI-Mech 3.0, the three spray vapours and the liquid water of the fog"
+        );
         assert!((d["CH4"].molar_mass - 0.01604246).abs() < 1e-8);
         assert!((d["N2"].molar_mass - 0.0280134).abs() < 1e-8);
         // NO, not the boolean `false` of a YAML 1.1 reader

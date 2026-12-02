@@ -1,9 +1,6 @@
 # Thermal radiation
 
-Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA1 (gallery 384) adds cost control: the bundles of each call from a target error, the calls from the change of the temperature field, and black openings at the temperature of what they look into.
-Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models.
-Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it.
-Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it, gallery 386 the SLW model and its ALBDF tables, and gallery 387 the FSCK and SLW look-up tables a flow solver reads (RA4).
+Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA1 (gallery 384) adds cost control: the bundles of each call from a target error, the calls from the change of the temperature field, and black openings at the temperature of what they look into. RA2 (gallery 384a) lets a gas of H₂O and CO₂ radiate by the weighted sum of grey gases: published coefficients (Bordbar 2014 and 2021 with ten pressures from 0.1 to 80 atm, Ehlmé 2025 up to 5000 K) or an own table, one Monte Carlo call per grey gas. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it, gallery 386 the SLW model and its ALBDF tables, and gallery 387 the FSCK and SLW look-up tables a flow solver reads (RA4).
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
@@ -11,8 +8,13 @@ Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo t
 | 281 | [Paths of energy bundles in the box furnace, and the net flux into every wall](#furnace-paths) | R1a | `foehncraft_radiation::Domain::trace` |
 | 380 | [Radiation across the air gap of two concentric pipes, transparent and participating](#radiation-gaps) | R1b | `[radiation]` `regions`, `bundles`, `interval`, `average`, `emissivity.<boundary>`; `[materials.<name>]` `emissivity`, `absorption_coefficient`; periodic wrap; `result.json` `radiation` |
 | 384 | [A honeycomb store channel charged with hot air, radiation between its walls at a controlled cost](#radiation-honeycomb) | R1b, RA1 | `[radiation]` `error`, `min_bundles`, `max_bundles`, `max_interval`, `change`, `surroundings.<boundary>`; `result.json` `radiation` `mean_error`, `seconds`, `share`; ledger rows by boundary |
+| 384a | [A flue-gas pass of a boiler: the gas radiates by the weighted sum of grey gases](#radiation-wsgg) | RA2 (R1f) | `[radiation.gas]` `model = "wsgg"`, `coefficients`, `x_h2o`, `x_co2`, `pressure`, `k`, `b`; `result.json` `radiation.spectral` |
 | 383 | [Line by line: the spectrum of a hot gas, a non-isothermal slab and a box with a hot zone](#line-by-line) | RA3 | tool `radiation.lbl`; `[lbl]` `lines`, `synthetic`, `partition`, `grid`, `[[lbl.state]]`, `[lbl.slab]`, `[lbl.box]` |
 | 385 | [k-distributions, the FSCK slab and our own WSGG fit from the line-by-line spectra](#fsck-wsgg) | RA3 | tool `radiation.lbl`; `[lbl.slab] fsck`, `[lbl.kdist]`, `[lbl.wsgg]` |
+| 386 | [SLW and the ALBDF tables from the line-by-line spectra](#slw-albdf) | RA3 | tool `radiation.lbl`; `[lbl.slab] slw`, `[lbl.albdf]` |
+| 387 | [FSCK and SLW look-up tables from the line-by-line spectra](#kdist-tables) | RA4 | tool `radiation.lbl`; `[[lbl.table]]`; `foehncraft_radiation::kdist_table` |
+| 387a | [A flue-gas duct whose gas radiates by FSCK and SLW look-up tables](#kdist-flow) | RA4 | `[radiation.gas]` `model = "fsck"`, `"slw"`, `table` |
+| 387f | [The flue-gas duct with real spectra: FSCK and SLW tables built from HITEMP, against WSGG and a grey gas](#kdist-hitemp) | RA4 | `examples/cases/flow/hitemp_fsck.json`, `hitemp_slw.json`; `result.json` `radiation` `in_mean`, `change`, `imbalance`, `settled` |
 
 ---
 
@@ -321,17 +323,22 @@ bring the running mean of the absorbed powers to the target standard
 error: the error of a call falls as 1/√N, so the next call takes N
 (e/e_target)², within the bounds. With `max_interval` above `interval`,
 a call comes only when the power the walls emit at the current
-temperatures has moved since the last call by more than the error of the
-mean (no call while the source is converged within its own noise), and
-after 200 solves in any case. When it has moved by more than the noise of
-one call, the mean starts again from the new call, because the earlier
-calls saw temperatures the field has left. Between calls the source stays
+temperatures has moved since the last call by more than a third of the
+error of the mean (no call while the source is converged within its own
+noise), and after 200 solves in any case; the change is summed with its
+sign within blocks of neighbouring faces, so the noise of single faces
+cancels and a moving front counts (gallery 387f). When the emission has
+drifted by more than the noise of one call since the first call of the
+running mean, the mean starts again from the new call, because the
+earlier calls saw temperatures the field has left. Between calls the source stays
 as it was, its emission linearised in T, so the energy equation stays
 stable however far apart the calls are.
 
-**Result.** 268 radiation calls with 2.73 million bundles in all, 10 000
-in most calls; the mean error at the end is 0.93 %. Radiation takes 3.9 s
-of the 139 s run (2.8 %); the same run without radiation takes 141 s.
+**Result.** 248 radiation calls with 2.53 million bundles in all, 10 000
+in most calls; the mean error at the end is 0.53 %. Radiation takes 9.9 s
+of the run (4.3 %, measured with three other runs on the machine; on a
+quiet machine before the change of gallery 387f, 268 calls took 3.9 s of
+139 s); the same run without radiation takes 141 s.
 The radiation moves heat along the channel ahead of the convective front:
 at 600 s the middle of the brick is 678 K against 656 K without
 radiation, and the air leaves at 742 K against 723 K. At the end the
@@ -342,11 +349,11 @@ to 10⁻¹² relative.
 
 The own reference is the same case with radiation on a fixed dense
 schedule (200 000 bundles every 2 solves: 2436 calls with 487 million
-bundles, 178 times those of the controlled run, and about 750 s of the
-15 min run, measured while a second run shared the machine). The two runs
-agree to 0.8 K in the air leaving the channel and to 2.1 K in the ceramic
+bundles, 193 times those of the controlled run, and about 880 s of the
+18 min run, measured while other runs shared the machine). The two runs
+agree to 1.3 K in the air leaving the channel and to 2.2 K in the ceramic
 at any time, while radiation itself moves these temperatures by up to
-20 K and 27 K; the dots of the fixed run lie on the lines of the
+20 K and 25 K; the dots of the fixed run lie on the lines of the
 controlled run in the right picture.
 
 **The slab with conduction and radiation.** The exact check of the
@@ -374,6 +381,91 @@ target/release/foehn flow hc_norad.toml --out output/hc_norad
 target/release/foehn flow hc_fixed.toml --out output/hc_fixed
 pip install matplotlib numpy h5py
 python3 -m tools.plot.honeycomb_channel_radiation output/hc_rad output/hc_norad output/hc_fixed docs/figures/gallery
+```
+
+---
+
+<a id="radiation-wsgg"></a>
+## 384a. A flue-gas pass of a boiler: the gas radiates by the weighted sum of grey gases
+
+<img src="../figures/gallery/flue_gas_channel_temperature.png" alt="Two side views of a plane channel 2 m long and 324 mm wide between steel walls 12 mm thick, the height stretched two times, coloured by temperature from 600 K (blue) to 1500 K (red); flue gas enters at the left at 1500 K. Top, with the gas radiating by WSGG: the whole core of the gas cools along the channel, to about 1310 K on the centre plane at the outlet, and thin hot layers lie on the walls. Bottom, without radiation: only a thin layer next to each wall cools, the core stays at 1500 K to the outlet" width="1057" height="688">
+
+<img src="../figures/gallery/flue_gas_channel_profiles.png" alt="Left: the heat flux through the steel wall into the water side along the channel for four runs. WSGG (red) and the grey gas at the mean beam length (green, dash-dot) lie on each other, from about 168 kW per square metre at the inlet down to about 34 kW per square metre at 1.5 m, rising to 46 near the outlet; 210 and 211 kW per metre for both walls. The grey gas at the Planck mean (orange, dotted) lies above, 277 kW per metre. Without radiation (blue, dashed) the flux is below 40 kW per square metre at the inlet and about 4 further on, 23 kW per metre. Right: the gas on the centre plane falls from 1500 K to 1314 K with WSGG, to 1287 K with the grey gas at the beam length, to 1137 K with the Planck-mean grey gas, and stays at 1500 K without radiation" width="1560" height="598">
+
+**The case.** `cht_flue_gas_channel_wsgg.toml` is a made-up, generic
+flue-gas pass of a boiler: a plane channel 0.3 m wide and 2 m long between
+steel walls 12 mm thick (ε 0.8), cooled from outside at 600 K (the water
+side), half of it by symmetry on 80 × 54 hexahedra in 2D. Flue gas of
+natural gas burnt with some excess air (x_H₂O = 0.18, x_CO₂ = 0.09,
+1 atm) enters at 1500 K and 5 m/s; the flow is laminar with constant
+properties to keep the case short. The bundles reflect at the centre plane
+and the z planes, so they see the full channel, infinitely wide; the inlet
+looks into the furnace (black at 1500 K), the outlet into the pass after
+it (black at 1100 K).
+
+```toml
+[radiation]
+regions = ["fluid"]
+bundles = 200000           # shared by the grey gases by their power
+interval = 10
+average = 10
+surroundings = { inlet = 1500.0, outlet = 1100.0 }
+
+[radiation.gas]
+model = "wsgg"
+coefficients = "bordbar2014"
+x_h2o = 0.18
+x_co2 = 0.09
+```
+
+**The model (RA2).** The set of Bordbar, Węcel & Hyppänen (2014, Table 1)
+splits the gas into four grey gases and a window. At the molar ratio
+x_H₂O/x_CO₂ = 2 and p_a = 0.27 atm the grey gases have κ_j = 0.018,
+0.199, 1.61 and 18.2 1/m; at 1500 K they carry the weights 0.34, 0.30,
+0.17 and 0.04 of the black body, the window the rest. Each grey gas is
+one Monte Carlo call with its share of the 200 000 bundles; the sum of
+the calls is the radiation of the gas, and the run record names the set
+and its paper (`result.json` → `radiation.spectral`). The engine is
+checked on an isothermal slab against the exact sum of grey gases
+Σ a_j σT⁴ (1 − 2E₃(κ_j L)) to 4·10⁻⁵, within its noise.
+
+**Result.** The run converges in 698 iterations and 2.5 minutes on 4
+threads, 70 radiation calls taking 89 % of it. The gas radiation carries
+88 % of the heat that crosses the wall (917 of 1047 W in the half channel
+0.01 m deep): 210 kW per metre of depth for both walls, against 23 kW/m
+without radiation, where only a thin layer next to the wall cools. With
+radiation the whole core cools, to 1314 K on the centre plane at the
+outlet. The same case with a grey gas:
+
+| Gas model | Heat through both walls (kW/m) | Centre plane at the outlet (K) | Run (s) |
+|---|---|---|---|
+| WSGG, Bordbar 2014 | 210 | 1314 | 152 |
+| grey, κ = 0.365 1/m: ε of the set at the mean beam length 1.8 H and 1500 K | 211 | 1287 | 167 |
+| grey, κ = 1.151 1/m: the Planck mean of the set at 1500 K | 277 | 1137 | 78 |
+| no radiation | 23 | 1500 | 4 |
+
+The grey gas at the mean beam length, the classic hand estimate, gives
+the total heat within 1 % here, because its κ was taken from the
+emissivity of this set at this composition and the inlet temperature; it
+cools the core 27 K more. The grey gas at the Planck mean, right only for
+an optically thin gas, overstates the heat by 32 %: it lets the strong
+bands emit from the whole channel although they absorb their own
+radiation within centimetres. The flux rises over the last 0.4 m because
+the outlet looks into black surroundings at 1100 K, a brighter view than
+the real pass beyond it (a gas of emissivity about 0.3 between cold
+walls); a longer channel or a cooler `surroundings.outlet` moves it.
+
+```
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow/cht_flue_gas_channel_wsgg.toml
+target/release/foehn flow $C --out output/fg_wsgg
+target/release/foehn flow $C --set radiation.gas.model=grey --set materials.flue-gas.absorption_coefficient=0.365 --out output/fg_grey_beam
+target/release/foehn flow $C --set radiation.gas.model=grey --set materials.flue-gas.absorption_coefficient=1.151 --out output/fg_grey_planck
+# without radiation: remove the [radiation] and [radiation.gas] tables
+target/release/foehn flow fg_norad.toml --out output/fg_norad
+pip install matplotlib numpy h5py
+python3 -m tools.plot.flue_gas_channel_wsgg output/fg_wsgg output/fg_grey_beam output/fg_grey_planck output/fg_norad docs/figures/gallery
+```
 ---
 
 <a id="line-by-line"></a>
@@ -685,4 +777,177 @@ cargo build --release -p foehncraft-cli
 target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_tables.json
 pip install matplotlib numpy
 python3 -m tools.plot.lbl_reference tables output/lbl_synthetic_tables docs/figures/gallery/lbl_tables.png
+```
+
+---
+
+<a id="kdist-flow"></a>
+## 387a. A flue-gas duct whose gas radiates by FSCK and SLW look-up tables
+
+<img src="../figures/gallery/flue_gas_duct_kdist_temperature.png" alt="Three side views of a plane duct 2 m long and 240 mm high between steel walls 20 mm thick, the height stretched two times, coloured by temperature from 400 K (blue) to 1500 K (red). Top: the gas radiates by the FSCK look-up table; the hot core cools from 1500 K at the inlet to dark red about 1260 K at the outlet, and thin layers of 700 to 1000 K lie along both walls. Middle: a grey gas of the table's Planck mean; the core cools faster, to orange about 1120 K at the outlet. Bottom: no radiation; the core stays at 1500 K and only the layers along the walls cool. The steel stays near 400 to 450 K in all three, hotter only within the first 0.2 m" width="800" height="649">
+
+<img src="../figures/gallery/flue_gas_duct_kdist_profiles.png" alt="Left: the heat flux through the lower steel wall into the cooling along the duct on a logarithmic axis. FSCK (red line) and SLW (purple dashes) lie on top of each other from 130 kW/m² at the inlet down to 8 kW/m² at 1.3 m and up to 25 kW/m² at the outlet; both walls take 85.8 and 85.9 kW/m. The grey gas of the Planck mean (orange dots) lies up to 20 % above in the middle, 92.2 kW/m. Without radiation (blue dash-dots) the flux falls from 15 to 2 kW/m², 13.4 kW/m. Right: the gas temperature on the centre plane. FSCK and SLW fall almost straight from 1500 to 1259 and 1253 K, the grey gas bends down to 1122 K, without radiation the centre stays at 1496 K" width="800" height="307">
+
+**What it is.** RA4, part 2: the FSCK and SLW tables of gallery 387 in the
+coupled radiation of a conjugate case. `[radiation.gas] model = "fsck"` or
+`"slw"` with `table = "<file>.json"` reads a table written by
+`radiation.lbl` (`[[lbl.table]]`). Every radiation call is the grey-gas
+sum of the RA2 engine with one grey gas per g point of the table:
+
+* **The gas.** Each cell looks up the absorption coefficient κⱼ of every g
+  point at its own temperature and the mole fractions of `x_h2o` and
+  `x_co2`, and emits the share wⱼ·a(T, T₀, g₀ⱼ)·f(T) of σT⁴ in gas j (the
+  weight, the stretching factor of the reference spectrum, the band
+  fraction). The energy equation takes the emission 4σT⁴ Σ κⱼ·shareⱼ and
+  its linearisation from the same sum.
+* **The walls.** A grey wall emits the same shares of εσT⁴ at its own
+  temperature; the part outside the band of the table (1 − Σ shares) goes
+  to a transparent window gas, so the wall emits εσT⁴ in all.
+* **The record.** `result.json` `radiation.spectral` names the model, the
+  table file and the provenance of its spectra, the number of grey gases,
+  and the look-ups clamped to the table so far: a temperature or mole
+  fraction outside the axes is held at the edge and counted.
+
+**The case** (`cht_flue_gas_duct_fsck.toml`): a made-up, generic duct of
+2 m between steel walls of 20 mm (ε 0.8, k 30 W/(m K)), cooled to 400 K
+outside, 80 × 24 cells in 2D. Flue gas of 10 % H₂O and 6 % CO₂ enters at
+1500 K and 1 m/s (laminar, Re about 1200 on the height); the inlet looks
+into a plenum at 1500 K, the outlet into one at 1000 K (`surroundings`).
+**The gas is the open synthetic gas** of the line-by-line cases, not the
+spectrum of water and carbon dioxide, so the numbers say nothing about a
+real flue gas; real tables wait for HITEMP lists, which stay out of the
+repository. The tables (`lbl_flue_gas_tables.toml`, 8.5 s) are FSCK with
+16 g points and SLW with 10 grey gases, over 300 to 1700 K and 3 × 3 mole
+fractions around the gas, the reference state the inlet gas at 1500 K; 23
+and 18 kB of JSON next to the case.
+
+| gas | radiation into the walls | net emission of the gas | heat through both walls | gas at the outlet, mean / centre | radiation calls, time |
+|---|---|---|---|---|---|
+| FSCK table, 16 g points | 72.2 kW/m | 12.5 kW/m | 85.8 kW/m | 1127 / 1259 K | 10, 2.5 of 10.8 s |
+| SLW table, 10 grey gases | 72.4 kW/m | 12.8 kW/m | 85.9 kW/m | 1124 / 1253 K | 10, 2.2 of 10.3 s |
+| grey, κ = 0.151 1/m (Planck mean of the table at 1500 K) | 80.0 kW/m | 21.5 kW/m | 92.2 kW/m | 1018 / 1122 K | 10, 2.0 of 8.1 s |
+| no radiation | | | 13.4 kW/m | 1308 / 1496 K | 0.7 s |
+
+All runs converge (533, 531, 619 and 73 iterations; 717, 717, 619 and 73 before the controller change of gallery 387f), the radiation ledger
+closes, and no look-up is clamped. FSCK and SLW agree within 0.2 % on the
+heat into the walls and within 6 K on the gas. The grey gas of the Planck
+mean emits 70 % more: the strong lines are optically thick within a few
+centimetres and reabsorb most of their own emission, which a grey gas of
+the mean cannot do. Radiation carries 84 % of the heat into the walls,
+most of it from the hot inlet plenum; the rise of the flux at both ends is
+the walls seeing the black plenums.
+
+**Checks** (`crates/foehncraft-flow/tests`):
+
+| check | result | reference |
+|---|---|---|
+| FSCK (2 g points) and SLW (3 gases) tables of one grey gas, κ = 10 1/m at every state, in the conjugate slab of the grey checks | heat flux within 1 % of the grey gas, ledger closed, the record with model, gases, file and no clamped look-ups | the grey coupled slab |
+| a table with an `absorption_coefficient` of the material, of the other model, at another pressure, a missing file | refused (RAD001), also by `foehn flow --check` | |
+| broken tables (negative pressure, g outside 0 to 1, an infinite weight, temperatures out of order, a negative k, a wrong format, an unknown species, a band fraction of 7, deep nesting, the corpus mutations) | an error each, no panic | broken-input corpus (D202) |
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_flue_gas_tables.json   # remakes the two tables
+C=examples/cases/flow/cht_flue_gas_duct_fsck.toml
+target/release/foehn flow $C --out output/duct_fsck
+target/release/foehn flow $C --out output/duct_slw --set radiation.gas.model=slw --set radiation.gas.table=flue_gas_slw.json
+target/release/foehn flow $C --out output/duct_grey --set radiation.gas.model=grey --set materials.flue-gas.absorption_coefficient=0.1506
+# without radiation: a copy of the case without its [radiation] and [radiation.gas] tables, run to output/duct_norad
+pip install matplotlib numpy h5py
+python3 -m tools.plot.flue_gas_duct_kdist output/duct_fsck output/duct_slw output/duct_grey output/duct_norad docs/figures/gallery
+```
+
+---
+
+<a id="kdist-hitemp"></a>
+## 387f. The flue-gas duct with real spectra: FSCK and SLW tables built from HITEMP
+
+<img src="../figures/gallery/flue_gas_duct_hitemp_temperature.png" alt="Three side views of the plane duct of gallery 387a, 2 m long and 240 mm high between steel walls 20 mm thick, the height stretched two times, coloured by temperature from 400 K (blue) to 1500 K (red). Top: the gas radiates by the FSCK table built from HITEMP; the hot core cools from 1500 K at the inlet through dark red and orange to yellow-green about 940 K at the outlet, with green and cyan layers of 700 to 900 K along both walls. Middle: WSGG of Bordbar 2014; nearly the same picture, the core a little cooler, about 910 K at the outlet. Bottom: a grey gas of the table's Planck mean; the core turns yellow already at 0.75 m and green about 820 K at the outlet. The steel stays near 400 to 450 K in all three" width="800" height="649">
+
+<img src="../figures/gallery/flue_gas_duct_hitemp_profiles.png" alt="Left: the heat flux through the lower steel wall into the cooling along the duct on a logarithmic axis. FSCK from HITEMP (red line), SLW from HITEMP (purple dashes) and WSGG (green line) lie on top of each other from 130 kW/m² at the inlet down to 9 kW/m² at 1.5 m and up to 25 kW/m² at the outlet; both walls take 100.3, 100.7 and 102.3 kW/m. The grey gas (orange dots) starts higher and dips lower, 105.5 kW/m. The synthetic gas of gallery 387a (thin grey line) lies below, 85.8 kW/m; without radiation (blue dash-dots) 13.4 kW/m. Right: the gas temperature on the centre plane. FSCK and SLW fall from 1500 to 945 and 940 K on one line, WSGG to 907 K, the grey gas bends down to 819 K, the synthetic gas only to 1259 K, and without radiation the centre stays at 1496 K" width="800" height="320">
+
+**What it is.** The duct of gallery 387a again, now with the spectrum of
+real water vapour and carbon dioxide. The FSCK and SLW tables
+(`hitemp_fsck.json`, `hitemp_slw.json`, next to the case) were built by
+`radiation.lbl` from the HITEMP line lists on the maintainer's machine:
+water vapour of HITEMP 2010 (Rothman et al. 2010) and carbon dioxide of
+HITEMP 2024 (Hargreaves et al. 2025), cut by `tools/data/extract_hitemp.py`
+to 225–6025 cm⁻¹ and to lines above 10⁻²⁵ cm/molecule at some temperature
+up to 2000 K: 6.6 million H₂O and 55.7 million CO₂ lines. The spectra
+were computed with Voigt lines on a grid of 0.02 cm⁻¹ from 250 to
+6000 cm⁻¹ (287 501 points), for 72 states (300 to 1700 K in steps of
+200 K, 3 × 3 mole fractions around the gas), in 61 minutes. The line
+lists stay out of the repository; the two tables are our own numbers
+derived from them (26 and 17 kB). The flue gas of 10 % H₂O and 6 % CO₂ at
+1500 K has a Planck-mean absorption coefficient of 0.825 1/m, and the
+table's band holds 84 % of the blackbody emission at 1500 K (the
+synthetic gas: 65 %).
+
+**Result.** WSGG of Bordbar et al. (2014), a correlation fitted to
+line-by-line results of HITEMP 2010 that knows nothing of our tables,
+lands within 2 % of the HITEMP tables on the heat into the walls and
+within 38 K on the gas at the outlet: two independent routes from the same
+kind of data agree.
+
+| gas | radiation into the walls | net emission of the gas | heat through both walls | gas at the outlet, mean / centre | iterations, radiation calls, time |
+|---|---|---|---|---|---|
+| FSCK table from HITEMP, 16 g points | 85.7 kW/m | 29.1 kW/m | 100.3 kW/m | 875 / 945 K | 198, 20, 12.8 s |
+| SLW table from HITEMP, 10 grey gases | 86.0 kW/m | 29.3 kW/m | 100.7 kW/m | 872 / 940 K | 383, 19, 9.4 s |
+| WSGG, Bordbar et al. 2014, 4 grey gases | 88.6 kW/m | 32.0 kW/m | 102.3 kW/m | 846 / 907 K | 158, 12, 4.6 s |
+| grey, κ = 0.825 1/m (Planck mean of the table at 1500 K) | 93.9 kW/m | 39.3 kW/m | 105.5 kW/m | 774 / 819 K | 526, 10, 3.2 s |
+| FSCK table of the synthetic gas (387a) | 72.2 kW/m | 12.5 kW/m | 85.8 kW/m | 1127 / 1259 K | 533, 10, 7.4 s |
+| no radiation | | | 13.4 kW/m | 1308 / 1496 K | 73 |
+
+All runs converge, the radiation ledger closes, and no look-up is
+clamped. FSCK and SLW agree within 0.4 % on the heat and within 5 K on
+the gas. The real gas emits 2.3 times what the synthetic one did, and the
+heat into the walls rises by 17 %, so the outlet gas is 252 K cooler. The
+grey gas of the Planck mean still emits a third more than the spectral
+models: the band centres of H₂O and CO₂ are optically thick over the
+duct height and absorb most of what they emit.
+
+**The radiation calls in a thick gas.** With the real tables the first
+runs did not stop: the controller of RA1 made a call at every
+`interval` (600 calls in 3000 iterations), and the running mean started
+again at every call. In the thick g points every cell absorbs nearly what
+it emits, so the noise of one call moves each cell's temperature, and so
+its emission, at random. The controller summed |E(T) − E(T*)| cell by
+cell and read that noise as a moving field. It now sums the change with
+its sign within blocks of about √n neighbouring cells (faces of a wall
+group) and adds the blocks: the noise cancels within a block, a front that
+moves over more than a block counts in full. Two more changes came out of
+the check of the honeycomb charge of gallery 384 against its dense fixed
+schedule: the running mean starts again when the emission has drifted by
+more than the noise of one call since the first call of the mean (not
+only since the last call), and by default a call comes when the emission
+has moved by a third of the mean error (it was the full mean error),
+since between calls the absorbed power stays frozen and its lag adds up
+in a transient. The synthetic duct now stops after 533 instead of 717
+iterations with the same 10 calls and results; the WSGG channel of
+gallery 384a runs as before; the honeycomb charge takes 248 calls (was
+268) and stays within 1.3 K of the dense schedule in the outlet air and
+2.2 K in the ceramic. `result.json` `radiation` now also records
+`in_mean` (the calls in the running mean), `change`, `imbalance` and
+`settled`, the numbers of the steady stop.
+
+```
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow/cht_flue_gas_duct_fsck.toml
+target/release/foehn flow $C --out output/hitemp_fsck --set radiation.gas.table=hitemp_fsck.json
+target/release/foehn flow $C --out output/hitemp_slw --set radiation.gas.model=slw --set radiation.gas.table=hitemp_slw.json
+target/release/foehn flow $C --out output/hitemp_wsgg --set radiation.gas.model=wsgg
+target/release/foehn flow $C --out output/hitemp_grey --set radiation.gas.model=grey --set materials.flue-gas.absorption_coefficient=0.8247
+target/release/foehn flow $C --out output/duct_fsck
+# without radiation: a copy of the case without its [radiation] and [radiation.gas] tables, run to output/duct_norad
+pip install matplotlib numpy h5py
+python3 -m tools.plot.flue_gas_duct_hitemp output/hitemp_fsck output/hitemp_slw output/hitemp_wsgg output/hitemp_grey output/duct_fsck output/duct_norad docs/figures/gallery
+```
+
+To remake the tables (HITEMP needs a free HITRAN account; recipe 387f):
+
+```
+# the line lists and q1.txt, q7.txt in a folder hitemp next to the repository
+python3 tools/data/extract_hitemp.py ../hitemp/h2o_cut.par ../hitemp/01_*_HITEMP2010.zip --nu 225 6025 --smin 1e-25 --tmax 2000
+python3 tools/data/extract_hitemp.py ../hitemp/co2_cut.par ../hitemp/02_HITEMP2024.par.bz2 --nu 225 6025 --smin 1e-25 --tmax 2000
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_hitemp_tables.json   # about one hour
 ```

@@ -123,3 +123,85 @@ in the log and in `heat.csv` books the matrix as an account of its own
 temperature in porous cases.
 support (energy, scalars, turbulence, rotating zones, the GPU, axes turned
 against the mesh).
+
+<a id="porous-moisture"></a>
+## Sugar drying. Dry or wet a moist bed with humid air: a sugar silo, a batch dryer
+
+*Entry 392d.* A porous region with
+`solid` (two temperatures, recipe 275) carries the moisture of its matrix
+with `[regions.<name>.porous.moisture]`. The gas needs the vapour as a
+transported species, with `properties = "fluid"` in porous cases.
+
+```toml
+[regions.silo.porous.moisture]
+initial = 0.0005                                          # kg liquid per kg dry solid (number or expression)
+isotherm = { model = "sucrose-film", critical_moisture = 2e-4 }
+# isotherm = { model = "gab", monolayer = 0.06, c = 10.0, k = 0.9 }
+# isotherm = { model = "table", moisture = [0.01, 0.05, 0.2], activity = [0.2, 0.6, 1.0] }
+vapour = "H2O"                       # default; the transported species
+liquid = "water"                     # default; or a liquid of the library (needs vapour_specific_heat)
+# mass_transfer_coefficient = 0.02   # β (m/s); default from h by the analogy, β = h/(ρ c_p Le^(2/3))
+# lewis = 0.85                       # Le of the analogy
+
+[species]
+names = ["H2O", "O2", "N2"]
+initial = { mole_fractions = { H2O = 0.0138, O2 = 0.2061, N2 = 0.7801 } }
+properties = "fluid"
+```
+
+Choose the isotherm for the material. GAB fits most foods, grains,
+pharmaceutical powders and polymers (X_m, C and K from sorption data). A
+table takes measured points. `sucrose-film` is crystalline sugar from the
+centrifuges: the water is a film of saturated sucrose solution with
+a_w ≈ 0.85, which falls linearly below the critical moisture (default
+0.02 %).
+
+**Run and look.**
+
+```bash
+foehn flow examples/cases/flow/porous_sugar_silo.toml --out output/sugar_silo
+foehn flow examples/cases/flow/porous_sugar_batch_bed.toml --out output/sugar_batch
+python3 -m tools.plot.porous_moisture_fields output/figures output/sugar_silo output/sugar_batch
+```
+
+- `fields.vtkhdf` has `matrix_moisture` (kg/kg), `matrix_water_activity`
+  and `matrix_drying_rate` (kg/(m³ s), negative where vapour condenses),
+  next to `Y_H2O`, `temperature` and `matrix_temperature`.
+- `moisture.csv` gives the drying curve: per moist region and step, the
+  mean, lowest and highest moisture, the liquid held, the vapour into the
+  gas, the latent heat, and the mean temperatures.
+- In `result.json` the energy balance has `moisture` (the latent heat plus
+  the vapour heat, the `bed moisture` row of the ledger and the first-law
+  summary) and `dryer`, the figures of the last step: `evaporation_kg_h`, `latent_w`, `air_heat_w`,
+  `specific_energy_kj_kg`, `thermal_efficiency` (latent heat over the
+  heat from the air; above 1 while the bed gives up heat of its own, as a
+  warm batch does) and `outlet`: the mixed-mean temperature and vapour of
+  the outlet air with its `relative_humidity`, `dew_point`, `wet_bulb` and
+  `humidity_ratio`.
+- `[output] derived = ["humidity"]` adds the fields `relative_humidity`,
+  `saturation_ratio`, `dew_point`, `humidity_ratio` and `wet_bulb` (the
+  adiabatic saturation temperature, the coldest a wet bed can get in that
+  air).
+- The first-law summary (log, `flow.json`) has a block per bed,
+  `<region> matrix` in thermal energy: the heat from the gas and the latent
+  heat against the heat the matrix and its liquid store. The gas side stays
+  in the `domain` block.
+
+Transient runs advance the moisture. A steady run keeps it at the start
+value and gives the drying rate of that state: a quick screening of the air
+side.
+
+**What this version does not do.** The solid is at rest (one phase). The
+moving crystals of a fluid bed or a drum need the parcels of variants A and
+B. There is one moisture per cell and no diffusion inside the particles,
+which is right for non-porous crystals (sugar, salt) but not for porous
+grains; the drying curve (CDC) and REA come with variant A. There is no
+glass transition or stickiness yet (variant A). The vapour in the gas of
+porous cells is stored with ρ instead of ε ρ, a small error because the bed
+holds far more water than its gas. Moisture is not supported together with
+sprays or solid regions (POR003), and porous cases stay laminar, CPU only,
+one process (POR002).
+A plenum of free gas next to a fine bed (μ/K above about 10⁹ m⁻², 10⁶
+times the gas storage at the step) breaks down the pressure solver; let
+the air enter through the face of the bed, as the silo case does.
+

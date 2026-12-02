@@ -36,7 +36,7 @@ specification of step 28 (the particle layer that radiation shares, D107 (1)).
 | R1c | Scattering (isotropic, Henyey–Greenstein); next-event estimation towards walls with ratio tracking (Novák et al. 2014). The diffuse reflection at grey walls, first planned here, came with R1a (#255) and is verified by case 2 (isothermal enclosure with grey walls) | R1b |
 | R1d | Reciprocal estimator of the net exchange (Tessé et al. 2002); spike: multiple importance sampling between the forward and the reciprocal estimator (Veach & Guibas 1995) | R1c |
 | R1e | Null-collision tracking on a majorant grid (Woodcock et al. 1965; Galtier et al. 2013) as an option; **benchmark against the walk** on the furnace and the heat exchanger (same noise, time per radiation call); the faster one becomes the default | R1a (independent of R1b to R1d) |
-| R1f | Weighted sum of grey gases for H₂O/CO₂ mixtures, one grey gas sampled per bundle | R1b |
+| R1f | Weighted sum of grey gases for H₂O/CO₂ mixtures, one grey gas sampled per bundle. **Implemented as RA2 (2026-11-29):** stratified instead of sampled, each grey gas one call with its share of the bundles by power (less noise for the same bundles); `[radiation.gas]` `model = "wsgg"`, `coefficients = "bordbar2014"` (Bordbar, Węcel & Hyppänen 2014, Table 1, the default) or `"table"`, the set and its source in the run record; the isothermal slab against the exact Σ a_j (1 − 2E₃(κ_j L)) and the flue-gas channel of gallery 384a | R1b |
 | R1g | Bundles move onto the structure-of-arrays store of SP1 (D257); the migration between ranks is the one of R1a (D258), which SP3 reuses for parcels | SP1 |
 
 Later, outside version 1: FV-P1 and FV-DOM references (L15 (4)),

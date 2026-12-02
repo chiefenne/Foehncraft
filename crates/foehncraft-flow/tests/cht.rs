@@ -117,6 +117,112 @@ fn heated_wall_passes_its_power_to_the_fluid() {
     assert!(b("interface-wall").mean > 300.0 && b("interface-wall").mean < b("ymin").mean);
 }
 
+/// The energy ledger of a conjugate case books its interfaces as internal
+/// pairs, not as boundaries of the domain: the thermal account closes like
+/// the heat balance (it showed the interface heat as a false imbalance),
+/// each pair cancels to the bit. `wall_csv` writes the heat flux of the
+/// temperature in W/m² (it was divided by the density).
+#[test]
+fn conjugate_ledger_books_interfaces_inside_and_wall_csv_in_watts() {
+    let t = text("cht_heated_wall.toml")
+        .replace("cells = [80, 30, 1]", "cells = [40, 15, 1]")
+        .replace("wall_csv = false", "wall_csv = true");
+    let dir = out("ledger_interfaces");
+    let r = run(&parse(&t), "ledger_interfaces", &dir, |_| {}).unwrap();
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    let s = &r.solves[0];
+    let bal = &s.balance.as_ref().unwrap().last;
+    let th = bal
+        .ledger
+        .iter()
+        .find(|a| a.quantity == "thermal energy")
+        .unwrap();
+    assert!(th.relative.abs() < 1e-8, "{th:?}");
+    // the interface is not a boundary of the domain account
+    assert!(
+        th.terms
+            .iter()
+            .all(|t| t.boundary.as_deref() != Some("interface-wall")),
+        "{th:?}"
+    );
+    let inside: Vec<_> = th
+        .terms
+        .iter()
+        .filter(|t| t.kind == foehncraft_flow::balance::TermKind::Internal)
+        .collect();
+    assert_eq!(inside.len(), 2, "{th:?}");
+    assert_eq!(inside[0].value, -inside[1].value);
+    // 1000 W/m² over 4 m × 0.04 m into the fluid
+    assert!(
+        (inside[0].value - 160.0).abs() < 1e-6 * 160.0,
+        "{:?}",
+        inside[0]
+    );
+    assert!(
+        bal.pairs.iter().all(|p| p.residual == 0.0),
+        "{:?}",
+        bal.pairs
+    );
+    // the first-law summary: the domain in total energy, the fluid and
+    // the wall each closing on its own; the interface is internal to the
+    // domain and a boundary of each region
+    let fl = &s.balance.as_ref().unwrap().first_law;
+    let names: Vec<&str> = fl.iter().map(|f| f.region.as_str()).collect();
+    assert_eq!(names, ["domain", "fluid", "wall"], "{fl:?}");
+    assert_eq!(fl[0].energy, "total");
+    // the domain to the closure of the energy solve, the regions to its
+    // convergence
+    for f in fl {
+        let thermal = f.balance - f.numerical_dissipation;
+        let tol = if f.region == "domain" { 1e-8 } else { 1e-5 };
+        assert!(thermal.abs() < tol * f.scale, "{f:?}");
+    }
+    // (the zero rows of the wall faces of the kinetic energy stay in the data)
+    assert!(fl[0].rows.iter().all(|r| {
+        r.boundary.as_deref() != Some("interface-wall")
+            || r.value == 0.0
+            || r.group == foehncraft_flow::first_law::Group::Internal
+    }));
+    // the heater's 160 W leave the wall into the fluid
+    assert!((fl[2].e_out / 160.0 - 1.0).abs() < 1e-6, "{:?}", fl[2]);
+    let into_fluid = fl[1]
+        .rows
+        .iter()
+        .find(|r| r.boundary.as_deref() == Some("interface-wall"))
+        .unwrap();
+    assert_eq!(into_fluid.group, foehncraft_flow::first_law::Group::In);
+    assert!(
+        (into_fluid.value / 160.0 - 1.0).abs() < 1e-6,
+        "{into_fluid:?}"
+    );
+    assert!(
+        !r.warnings.iter().any(|d| d.code == diag::BAL_FIRST_LAW),
+        "{:?}",
+        r.warnings
+    );
+    let csv = std::fs::read_to_string(dir.join("balance.csv")).unwrap();
+    let last = csv.lines().last().unwrap();
+    let head = csv.lines().find(|l| l.starts_with("iteration")).unwrap();
+    assert!(
+        head.ends_with(foehncraft_flow::first_law::CSV_HEAD),
+        "{head}"
+    );
+    assert!(!last.ends_with(",,,,,,"), "{last}");
+    // wall_ymin.csv: the given 1000 W/m² into the wall, face by face
+    let csv = std::fs::read_to_string(dir.join("wall_ymin.csv")).unwrap();
+    let mut lines = csv.lines().filter(|l| !l.starts_with('#'));
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let col = head.iter().position(|h| *h == "temperature_flux").unwrap();
+    let mut n = 0;
+    for l in lines {
+        let q: f64 = l.split(',').nth(col).unwrap().parse().unwrap();
+        assert!((q - 1000.0).abs() < 1e-6 * 1000.0, "{q} W/m²");
+        n += 1;
+    }
+    assert!(n > 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// An intermediate result (`.result_N`) of a steady conjugate case is
 /// written on the full mesh with the temperature of the energy view, so a
 /// derived wall heat flux finds it (it was refused with CASE005). The
@@ -466,6 +572,35 @@ fn heated_wall_switched_on_reaches_the_steady_state() {
     assert!(last[cw].abs() < 1e-4 * last[cc], "{last:?}");
     // all of the heater's 160 W through the interface
     assert!((last[ci] / 160.0 - 1.0).abs() < 1e-4, "{last:?}");
+    // the first-law summaries: of the last step (W) and of the run (J),
+    // the domain in total energy and each region closing on its own
+    let bs = r.solves[0].balance.as_ref().unwrap();
+    for (fs, unit) in [(&bs.first_law, "W"), (&bs.first_law_run, "J")] {
+        let names: Vec<&str> = fs.iter().map(|f| f.region.as_str()).collect();
+        assert_eq!(names, ["domain", "fluid", "wall"], "{fs:?}");
+        for f in fs.iter() {
+            assert_eq!(f.unit, unit);
+            let thermal = f.balance - f.numerical_dissipation;
+            assert!(thermal.abs() < 1e-8 * f.scale, "{f:?}");
+        }
+    }
+    // over 3000 s: 160 W into the wall, the wall stores the heat of its warm-up
+    let run = &bs.first_law_run;
+    let heater = run[2]
+        .rows
+        .iter()
+        .find(|r| r.boundary.as_deref() == Some("ymin"))
+        .unwrap();
+    assert!(
+        (heater.value / (160.0 * 3000.0) - 1.0).abs() < 1e-9,
+        "{heater:?}"
+    );
+    assert!(run[2].storage > 0.0 && run[2].storage < run[2].e_in);
+    assert!(
+        !r.warnings.iter().any(|d| d.code == diag::BAL_FIRST_LAW),
+        "{:?}",
+        r.warnings
+    );
     // the probes: the temperature falls from the heated face to the
     // channel; no velocity in the solid
     let text = std::fs::read_to_string(dir.join("probes.csv")).unwrap();

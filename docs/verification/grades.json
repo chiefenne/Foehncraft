@@ -965,12 +965,27 @@
    ],
    "gaps": [
     "conjugate cases only (RAD001 without a solid region)",
-    "grey gas and grey diffuse walls: no scattering, no band models (RA2 and later)",
+    "grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)",
     "one rank, CPU threads: the GPU transport is not wired into the coupling",
     "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)",
     "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))",
     "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case",
     "the error estimate of the controller comes from unstratified batches (conservative)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "cht.radiation.wsgg",
+   "title": "Weighted sum of grey gases for H2O/CO2 gas in coupled radiation: published sets or an own table, one Monte Carlo call per grey gas (RA2, R1f)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one uniform composition and pressure over the radiating regions (no species fields)",
+    "Bordbar 2021 only at its ten pressures (no interpolation between the fits)",
+    "no soot, no scattering",
+    "no published coupled WSGG case yet (the method is checked on the exact slab, the set on its table)"
    ],
    "range": {}
   },
@@ -1012,11 +1027,10 @@
     "gaps written"
    ],
    "gaps": [
-    "synthetic lines only; no HITEMP 2010 ALBDF tables yet (wait on the data)",
+    "the tests use synthetic lines only; ALBDF tables of real H2O/CO2 only as the look-up tables of gallery 387f",
     "rank-correlated SLW only: the reference-approach and locally correlated SLW, SLW-1 and multi-scale FSCK are not built yet (RA4)",
     "no comparison with published SLW results or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify; the narrow-band references wait on an owner decision)",
-    "ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387)",
-    "SLW is not in the flow yet (waits on RA1/RA2)"
+    "ALBDF tables per state; the interpolating SLW look-up tables are radiation.kdist_tables (#387); in the flow cht.radiation.kdist"
    ],
    "range": {}
   },
@@ -1028,12 +1042,28 @@
     "gaps written"
    ],
    "gaps": [
-    "synthetic lines only; no HITEMP 2010 tables yet (wait on the data)",
-    "the tables are not in the flow solver yet (waits on RA2; then the table reader joins the broken-input corpus)",
+    "the tests use synthetic lines only; tables of real H2O/CO2 from HITEMP were built once on the maintainer's machine (cht.radiation.kdist, gallery 387f)",
     "the correlation error of FSCK and SLW in strongly non-isothermal slabs (6 to 10 %) remains: multi-scale FSCK and the SLW reference approach are not built yet",
     "one pressure per table; no pressure axis",
     "states outside the table are clamped to its edge (counted, not extrapolated)",
     "no comparison with published FSCK/SLW tables or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002"
+   ],
+   "range": {}
+  },
+  {
+   "id": "cht.radiation.kdist",
+   "title": "FSCK and SLW look-up tables in coupled radiation: one Monte Carlo call per g point (RA4, part 2)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "tables of real H2O/CO2 for one range only (300 to 1700 K, x_H2O 0.05 to 0.15, x_CO2 0.03 to 0.09, 1 atm, lines above 1e-25 cm/molecule); other ranges need the HITEMP lists on the user's machine (recipe 387f)",
+    "one uniform composition and pressure over the radiating regions (no species fields)",
+    "rank-correlated FSCK and SLW with one reference state: multi-scale FSCK (one g per bundle) and SLW-1 are not built yet",
+    "no comparison with the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002 (D201 entries to verify)",
+    "no soot, no scattering",
+    "one rank, CPU threads (as cht.radiation)"
    ],
    "range": {}
   },
@@ -1919,7 +1949,8 @@
     "no OH images: the 4-step mechanism has no OH and the jet flame has not run with GRI-Mech 3.0",
     "the jet inlet is uniform (49.6 m/s), not the fully developed pipe profile of the experiment; no radiation",
     "no partially stirred reactor, local EDC constants (Parente et al. 2016) or flamelet tables",
-    "the energy balance books the convected enthalpy with the fluid's c_p: 17 to 19 % imbalance shown in the jet flames although the temperature equation uses the mixture",
+    "the energy equation of a mixture keeps the temperature form with sprays and phase change (their species mass sources carry an enthalpy booked in T form); a steady run starts the h_s correction at a fixed iteration (mixture_enthalpy_start, 500), not by a measure of the species balance (387e)",
+    "the first law of a mixture in h_s(T, Y) at the boundaries and the enthalpy of the diffusing species is one rank only: on ranks the material's h_s stays, so E_in, E_out, dE/dt and the first-law balance differ from one rank (a 2-rank species case closes to 16 % instead of 0.5 %); the solution itself is bitwise that of one rank",
     "transient EDC and EDM ran only as a 30-step check on a coarser mesh (bounded, no case of their own in CI); not on ranks; GPU path with per-cell intervals checked through the CPU data-path test only"
    ],
    "range": {}
@@ -2080,7 +2111,13 @@
     "the gradient is exact for Stokes flow only; with convection it is the self-adjoint approximation (0.5 % at Re 20), exact gradients need the adjoint solver L17",
     "objective is the dissipated power only, the design region a box, one rank, steady and laminar",
     "the dual numbers of D59 are not used for the total derivative (no tangent or adjoint solve yet); the check is against central differences",
-    "marching tetrahedra rounds sharp edges and leaves slivers (smallest angles below 1°); dual contouring is more accurate on the benchmark but not guaranteed manifold, subgrid marching tetrahedra needs an exact field along each edge (tools/bench/isosurface.py)"
+    "marching tetrahedra rounds sharp edges and leaves slivers (smallest angles below 1°); dual contouring is more accurate on the benchmark but not guaranteed manifold, subgrid marching tetrahedra needs an exact field along each edge (tools/bench/isosurface.py)",
+    "the Helmholtz filter is solved by conjugate gradients on the host, serial; the scalar AMG path and several ranks of D384 are not wired; the faces between two design cells use the over-relaxed conductance without a non-orthogonal correction",
+    "the filter benchmark of the plan (hat against Helmholtz against fairing and heat-kernel smoothing, with volume change, Hausdorff distance and feature size) is not run yet; the gallery compares the plain field with the three-field scheme on the bend only",
+    "the MMA of the topology search is plain MMA with one constraint (volume or power); GCMMA runs only in the generic solve driver, since its inner iterations need extra flow solves per design; the dual of several constraints is solved by projected gradient, not by a Newton method; the functions of Stokes flow have exact gradients, other flows the self-adjoint approximation",
+    "the integration test of MMA runs the 30 x 30 bend only, and no MMA benchmark against a published optimiser result beyond Svanberg's analytic problems exists",
+    "the extrusion constraint takes its columns from the cell centroids (1e-6 of the box), so the mesh must be an extrusion along the axis; the extrusion check is by a unit test on a box mesh and by the spread on one run of the 3D bend (no test reads the field of a run); no benchmark of the price of the constraint against a published extruded design",
+    "the continuation is a fixed table; there is no automatic choice of β and q, and the interpolation keeps the Borrvall-Petersson form (RAMP is for the energy equation, stage T2)"
    ],
    "range": {}
   },
@@ -2416,6 +2453,49 @@
     "one tube per wall boundary: several tube groups on one wall need the boundary split in the mesh",
     "the water side is the steady 1D circuit of SF7b with its gaps (no measured void or wall temperature, Bowring CHF built in)",
     "at small heat a natural-circulation loop can also converge to a reversed-flow steady state; the start flows of the circuit file pick the branch"
+   ],
+   "range": {}
+  },
+  {
+   "id": "sprays.condensation",
+   "title": "Condensation of humid gas on cold droplets, with the latent heat in the first law (390a)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "one case, no measured condensation rate or outlet humidity of a spray dehumidifier yet; the first law is checked, the physics of the condensation on the droplets is the evaporation law with a negative driving force and is not validated against measurements",
+    "`spray_condensation_injectors` has no run in the verification manual or in CI"
+   ],
+   "range": {}
+  },
+  {
+   "id": "fog.qmom",
+   "title": "Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured fog (droplet size, liquid content) of a plume or duct compared yet; the cases show the behaviour and the balances"
+   ],
+   "range": {}
+  },
+  {
+   "id": "porous.moisture",
+   "title": "Moist porous beds: drying and wetting by humid air, sugar drying baseline (392d)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured drying curve of sugar compared yet; the baseline has no water bound in amorphous sugar and no moving solid (variants A to C of the drying assessment)"
    ],
    "range": {}
   }

@@ -262,6 +262,11 @@ pub fn rates(
         if let Some(s) = &sol.phys.sink {
             body[c] -= s[c] * uu;
         }
+        // the work of the driving of periodic pairs that act on their own
+        // fluid part (several parts, D29)
+        if let Some(pd) = &sol.phys.part_drive {
+            body[c] += dot([pd[0][c], pd[1][c], pd[2][c]], u) * v;
+        }
         // the work of the buoyancy force of the momentum rows (stage 7b1)
         if let Some(bf) = &sol.phys.buoyancy {
             body[c] += dot([bf[0][c], bf[1][c], bf[2][c]], u) * v;
@@ -437,7 +442,23 @@ pub enum TermKind {
     /// source of the momentum rows, whose difference to the boundary
     /// pressure work is the pressure part of the numerical dissipation).
     Part,
+    /// One side of an exchange between two regions inside the account's
+    /// region (the heat through a fluid–solid or solid–solid interface of a
+    /// conjugate case): booked with both sides as a pair, reported and not
+    /// closed, since the two sides cancel.
+    Internal,
 }
+
+impl TermKind {
+    /// True for the kinds that enter the closure of an account.
+    pub fn closes(self) -> bool {
+        !matches!(self, Self::Part | Self::Internal)
+    }
+}
+
+/// The first id of the exchange pairs of the interfaces of a conjugate
+/// case (one per interface, in the order of the report).
+pub const PAIR_INTERFACES: u32 = 3001;
 
 /// How a term is booked over a time step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -613,7 +634,7 @@ impl Account {
                 for t in self
                     .terms
                     .iter()
-                    .filter(|t| t.kind != TermKind::Part && t.boundary.as_deref() == Some(*b))
+                    .filter(|t| t.kind.closes() && t.boundary.as_deref() == Some(*b))
                 {
                     s = if first { t.value } else { s + t.value };
                     first = false;
@@ -634,7 +655,7 @@ impl Account {
         for t in self
             .terms
             .iter()
-            .filter(|t| t.kind != TermKind::Part && t.boundary.is_none())
+            .filter(|t| t.kind.closes() && t.boundary.is_none())
         {
             contributions += t.value;
         }
@@ -756,6 +777,27 @@ pub mod names {
     pub const PRESSURE_SOURCE: &str = "pressure source";
     /// Pressure dilatation of a variable density.
     pub const PRESSURE_DILATATION: &str = "pressure dilatation";
+    /// The heat sources of the energy equation (q''' of the case, Φ with
+    /// `viscous_heating`, dp₀/dt of a closed volume), without reactions.
+    pub const HEAT_SOURCES: &str = "heat sources";
+    /// The heat release of the reactions of a reacting flow (SF2b/SF3).
+    pub const REACTION_HEAT: &str = "reaction heat release";
+    /// Thermal radiation absorbed less emitted (R1b) as a volume row.
+    pub const RADIATION: &str = "thermal radiation";
+    /// The heat a spray exchanges with the gas, the gas side (SP2b, SP5).
+    pub const SPRAY_HEAT: &str = "spray heat";
+    /// The latent heat inside the spray heat (evaporation positive,
+    /// condensation negative), listed, not summed.
+    pub const SPRAY_LATENT: &str = "of the spray heat: latent heat (evaporation +, condensation −)";
+    /// The enthalpy account of the liquid of a spray (region `parcels`).
+    pub const PARCEL_ENTHALPY: &str = "parcel enthalpy";
+    /// The gas side of the fog's handover to parcels (fog track C3, D400).
+    pub const FOG_TO_PARCELS: &str = "fog to parcels";
+    /// The parcel side of it.
+    pub const FOG_TO_PARCELS_IN: &str = "from the fog";
+    /// The gas's enthalpy of the handed-over liquid less the parcels' (the
+    /// change of reference, as `spray vapour enthalpy`).
+    pub const FOG_TO_PARCELS_ENTHALPY: &str = "fog to parcels enthalpy";
 }
 
 /// Merges the accounts of `extra` into `base`: the terms go to the account
@@ -1018,7 +1060,30 @@ pub fn thermal_account(
     boundaries: &[crate::scalar::ScalarBoundarySummary],
 ) -> Account {
     let mut a = Account::new(names::THERMAL, "J");
+    // the interfaces of a conjugate case are inside the domain: both sides
+    // as an internal pair, after the boundary rows
+    let mut internal = Vec::new();
     for b in boundaries {
+        if let (Some([into, from]), Some(q)) = (&b.interface, b.heat_flow) {
+            let id = PAIR_INTERFACES + (internal.len() / 2) as u32;
+            internal.push(
+                Term::volume(
+                    &format!("{} into {into}", b.boundary),
+                    TermKind::Internal,
+                    q,
+                )
+                .paired(id),
+            );
+            internal.push(
+                Term::volume(
+                    &format!("{} into {from}", b.boundary),
+                    TermKind::Internal,
+                    -q,
+                )
+                .paired(id),
+            );
+            continue;
+        }
         if let Some(q) = b.heat_flow {
             a.terms.push(Term::boundary("conduction", &b.boundary, q));
         }
@@ -1027,8 +1092,33 @@ pub fn thermal_account(
                 .push(Term::boundary("convected enthalpy", &b.boundary, h));
         }
     }
-    a.terms
-        .push(Term::volume("heat sources", TermKind::Source, e.source));
+    // the streams of the periodic pairs in the heat-flux mode (D109 (1))
+    for p in &e.periodic {
+        a.terms.push(Term::boundary(
+            "convected enthalpy",
+            &p.pair,
+            p.enthalpy_flow,
+        ));
+    }
+    push_sources(&mut a, e.source, e.reaction);
+    if let Some(q) = e.reaction_energy_rows {
+        a.terms.push(Term::volume(
+            "of the reactions: in the energy rows, −Σ h_i(T) ω_i",
+            TermKind::Part,
+            q,
+        ));
+    }
+    // the latent heat of a volume-of-fluid case (MP2)
+    if let Some(x) = e.phase_change {
+        a.terms
+            .push(Term::volume("phase change", TermKind::Source, x));
+    }
+    // the moist porous matrices: latent heat into the matrices and the
+    // heat of the vapour in the gas
+    if let Some(x) = e.moisture {
+        a.terms
+            .push(Term::volume("bed moisture", TermKind::Source, x));
+    }
     if let Some(h) = e.held {
         a.terms
             .push(Term::volume("held cells", TermKind::Source, -h));
@@ -1054,8 +1144,98 @@ pub fn thermal_account(
         a.terms
             .push(Term::volume("inertia scaling", TermKind::Part, i));
     }
+    a.terms.extend(internal);
     a.storage = Some(e.storage.unwrap_or(0.0));
     a
+}
+
+/// The heat sources of a thermal account: the heat release of the
+/// reactions of a reacting flow as its own row, the rest (q''' of the case,
+/// Φ, dp₀/dt) as `heat sources`.
+fn push_sources(a: &mut Account, source: f64, reaction: Option<f64>) {
+    let r = reaction.unwrap_or(0.0);
+    a.terms.push(Term::volume(
+        names::HEAT_SOURCES,
+        TermKind::Source,
+        source - r,
+    ));
+    if let Some(r) = reaction {
+        a.terms
+            .push(Term::volume(names::REACTION_HEAT, TermKind::Source, r));
+    }
+}
+
+/// The thermal accounts of the regions of a conjugate case (the regions of
+/// [`crate::scalar::EnergyBalance::regions`]): per region its boundaries,
+/// periodic streams, volume terms and storage, and its interfaces as
+/// exchange pairs on a boundary (the pair ids of the internal rows of
+/// [`thermal_account`], so that every pair still sums to zero). A region
+/// named like an account of a module (`domain`, `circuit`, `parcels`) is
+/// left out. Empty without regions.
+pub fn region_accounts(
+    e: &crate::scalar::EnergyBalance,
+    boundaries: &[crate::scalar::ScalarBoundarySummary],
+) -> Vec<Account> {
+    let mut out = Vec::new();
+    for r in &e.regions {
+        if ["domain", "circuit", "parcels"].contains(&r.region.as_str()) {
+            continue;
+        }
+        let mut a = Account::new(names::THERMAL, "J");
+        a.region = r.region.clone();
+        for b in &r.boundaries {
+            a.terms
+                .push(Term::boundary("conduction", &b.boundary, b.conduction));
+            if b.enthalpy != 0.0 {
+                a.terms.push(Term::boundary(
+                    "convected enthalpy",
+                    &b.boundary,
+                    b.enthalpy,
+                ));
+            }
+        }
+        for p in &r.periodic {
+            a.terms.push(Term::boundary(
+                "convected enthalpy",
+                &p.pair,
+                p.enthalpy_flow,
+            ));
+        }
+        let mut id = PAIR_INTERFACES;
+        for b in boundaries {
+            let (Some([into, from]), Some(q)) = (&b.interface, b.heat_flow) else {
+                continue;
+            };
+            let v = if *into == r.region {
+                Some(q)
+            } else if *from == r.region {
+                Some(-q)
+            } else {
+                None
+            };
+            if let Some(v) = v {
+                let mut t = Term::boundary("interface heat", &b.boundary, v).paired(id);
+                t.kind = TermKind::Exchange;
+                a.terms.push(t);
+            }
+            id += 1;
+        }
+        push_sources(&mut a, r.source, r.reaction);
+        for (name, v) in [
+            ("thermal radiation", r.radiation),
+            ("phase change", r.phase_change),
+            ("spray heat", r.spray),
+            ("heat from the gas", r.gas_heat),
+            ("bed moisture: latent heat", r.latent),
+        ] {
+            if let Some(v) = v {
+                a.terms.push(Term::volume(name, TermKind::Source, v));
+            }
+        }
+        a.storage = Some(r.storage);
+        out.push(a);
+    }
+    out
 }
 
 /// The balance of a set of accounts: the closure of each, and the fixed
@@ -1122,7 +1302,7 @@ fn close(
             for t in mass
                 .terms
                 .iter()
-                .filter(|t| t.kind != TermKind::Part && t.boundary.is_none())
+                .filter(|t| t.kind.closes() && t.boundary.is_none())
             {
                 src = Some(src.map_or(t.value, |s| s + t.value));
             }
@@ -1353,6 +1533,74 @@ impl Ledger {
     }
 }
 
+/// Accounts of steps summed over a transient run (J): the thermal accounts
+/// of the domain and of the regions, booked from the heat balance of the
+/// sampled steps (`[output] history_every`) times the time since the
+/// previous sample. Each step account closes, so the sum closes; with
+/// `history_every = 1` it is the run integral of the steps (their end
+/// values: the rule of the implicit time step).
+#[derive(Debug, Clone, Default)]
+pub struct AccountSum {
+    accounts: Vec<Account>,
+    /// The time covered (s).
+    pub duration: f64,
+    /// Steps added.
+    pub samples: usize,
+}
+
+impl AccountSum {
+    /// Adds `dt` times the accounts of a step; terms are matched by name,
+    /// boundary, kind and pair, so a term that appears later is added then.
+    pub fn add(&mut self, accounts: &[Account], dt: f64) {
+        for a in accounts {
+            let i = match self
+                .accounts
+                .iter()
+                .position(|x| x.quantity == a.quantity && x.region == a.region)
+            {
+                Some(i) => i,
+                None => {
+                    let mut z = a.scaled(0.0);
+                    z.terms.clear();
+                    z.storage = Some(0.0);
+                    z.scale = None;
+                    self.accounts.push(z);
+                    self.accounts.len() - 1
+                }
+            };
+            let acc = &mut self.accounts[i];
+            for t in &a.terms {
+                let same = |x: &&mut Term| {
+                    x.name == t.name
+                        && x.boundary == t.boundary
+                        && x.kind == t.kind
+                        && x.pair == t.pair
+                };
+                match acc.terms.iter_mut().find(same) {
+                    Some(x) => x.value += dt * t.value,
+                    None => {
+                        let mut n = t.clone();
+                        n.value *= dt;
+                        acc.terms.push(n);
+                    }
+                }
+            }
+            acc.storage = Some(acc.storage.unwrap_or(0.0) + dt * a.storage.unwrap_or(0.0));
+            if let Some(s) = a.scale {
+                acc.scale = Some(acc.scale.unwrap_or(0.0) + dt * s.abs());
+            }
+            acc.content = a.content;
+        }
+        self.duration += dt;
+        self.samples += 1;
+    }
+
+    /// The summed accounts.
+    pub fn accounts(&self) -> &[Account] {
+        &self.accounts
+    }
+}
+
 /// The ledger of a solve in the report and in `result.json`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct BalanceSummary {
@@ -1371,6 +1619,13 @@ pub struct BalanceSummary {
     pub negative_steps: Option<usize>,
     /// Largest relative mass imbalance of a step or of the final state.
     pub largest_mass_relative: f64,
+    /// The first-law summary of `last` (W): the domain in total energy,
+    /// then each region of a conjugate case in thermal energy.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub first_law: Vec<crate::first_law::FirstLaw>,
+    /// Transient: the first-law summary of the whole run (J).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub first_law_run: Vec<crate::first_law::FirstLaw>,
 }
 
 /// The tolerance checks of D89 on a finished ledger: the warnings with
@@ -1615,6 +1870,13 @@ pub fn markdown(s: &BalanceSummary, cells: usize) -> String {
         k.scheme_dissipation,
         unit_e,
     );
+    // the first-law summary: of the run (transient) or of the final state
+    let fl = if s.first_law_run.is_empty() {
+        &s.first_law
+    } else {
+        &s.first_law_run
+    };
+    o.push_str(&crate::first_law::markdown(fl));
     o
 }
 
@@ -1996,6 +2258,51 @@ mod tests {
         let j = serde_json::to_value(&b).unwrap();
         assert!(j.get("pairs").is_none());
         assert_eq!(j["ledger"][0]["quantity"], "mass");
+    }
+
+    #[test]
+    fn interfaces_are_internal_pairs_and_periodic_streams_boundaries() {
+        use crate::scalar::{EnergyBalance as Heat, PeriodicHeat, ScalarBoundarySummary as Sb};
+        let bs = vec![
+            Sb {
+                boundary: "ymin".into(),
+                heat_flow: Some(2.0),
+                ..Default::default()
+            },
+            // into the fluid from the solid: not a boundary of the domain
+            Sb {
+                boundary: "interface-wall".into(),
+                heat_flow: Some(2.0),
+                interface: Some(["fluid".into(), "wall".into()]),
+                ..Default::default()
+            },
+        ];
+        let e = Heat {
+            conduction: 2.0,
+            convection: -2.0,
+            periodic: vec![PeriodicHeat {
+                pair: "a–b".into(),
+                enthalpy_flow: -2.0,
+            }],
+            storage: Some(0.0),
+            ..Default::default()
+        };
+        let a = thermal_account(&e, &bs);
+        assert_eq!(a.boundaries(), ["ymin", "a–b"]);
+        let c = a.close(0.0);
+        assert_eq!(c.imbalance, 0.0);
+        let inside: Vec<_> = a
+            .terms
+            .iter()
+            .filter(|t| t.kind == TermKind::Internal)
+            .collect();
+        assert_eq!(inside.len(), 2);
+        assert_eq!(inside[0].name, "interface-wall into fluid");
+        assert_eq!(inside[1].name, "interface-wall into wall");
+        assert_eq!(
+            exchange_residuals(std::slice::from_ref(&a)),
+            [(PAIR_INTERFACES, 0.0)]
+        );
     }
 
     #[test]

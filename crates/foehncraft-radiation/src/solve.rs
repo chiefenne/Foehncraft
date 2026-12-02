@@ -640,6 +640,26 @@ impl<'a> Domain<'a> {
     /// The emitters of a call (collective on ranks: the total power is
     /// summed over them), with one wall per boundary face; `None` when
     /// nothing emits.
+    /// The power the cells (absorption coefficient `kappa`, temperature
+    /// `temperature`) and the grey walls emit (W), summed exactly over the
+    /// ranks: the total of a call.
+    pub fn emitted_power(&self, temperature: &[f64], kappa: &[f64], walls: &[Wall]) -> f64 {
+        let first = self.mesh.n_interior_faces();
+        let t4 = |t: f64| t * t * t * t;
+        let mut total = ExactSum::new();
+        for c in 0..self.mesh.n_cells {
+            total.add(4.0 * kappa[c] * SIGMA * t4(temperature[c]) * self.geo.cell_volume[c]);
+        }
+        for (f, w) in walls.iter().enumerate() {
+            if w.kind == WallKind::Grey {
+                total.add(
+                    w.emissivity * SIGMA * t4(w.temperature) * norm(self.geo.face_area[first + f]),
+                );
+            }
+        }
+        self.comm().sum_exact(&total)
+    }
+
     pub(crate) fn setup(
         &self,
         temperature: &[f64],

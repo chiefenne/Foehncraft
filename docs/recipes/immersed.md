@@ -6,6 +6,9 @@ Part of the [Recipes](../recipes.md): put bodies into the flow without meshing t
 |---|---|
 | 270 | [Put a body in the flow without meshing it](#penalised-body) |
 | 291 | [Search the shape of a duct with a density field](#topology-search) |
+| 392a | [Make a topology search mesh-independent with a filter and projection](#topology-filters-recipe) |
+| 392b | [Use MMA in a topology search, or minimise the fluid volume at a pressure-drop limit](#topology-mma-recipe) |
+| 392c | [Design an extruded part, the same cross-section along an axis](#topology-extrusion-recipe) |
 | 313 | [Cut a body out of a mesh](#cut-body) |
 | 310 | [Check an STL surface before it becomes a body](#surface-check) |
 | 315 | [Cut a mesh exactly by an STL surface](#cut-moments) |
@@ -383,3 +386,85 @@ The hexahedra of the mesh near the surfaces are halved before the cut, 2:1 balan
 **Choose the widths.** Make the finest band wide enough for the flow features at the body: the lift of the Schäfer–Turek cylinder ([gallery 361](../gallery/immersed.md#refine)) is 5 % below the reference range with the finest band 0.02 m (0.2 D) wide and inside it at 0.08 m (0.8 D); drag and pressure difference were within 0.2 % of their ranges already at 0.02 m. Use `distance` for a convergence study (`[verification] levels`): the refined region is then the same in metres on every level, while `layers` narrows it with the cells.
 
 **Limits.** Only hexahedra are refined; tetrahedra, prisms and polyhedra are kept whole. The refinement follows the distance to the bodies only, not the solution, and never coarsens. A mesh with periodic pairs is refined before the pairing. One rank only.
+
+---
+
+<a id="topology-filters-recipe"></a>
+## 392a. Make a topology search mesh-independent with a filter and projection
+
+**Add three keys** to `[immersed.topology]` and a table of stages:
+
+```toml
+[immersed.topology]
+filter = "helmholtz"         # "hat" (default): weights; "helmholtz": PDE filter, no neighbour search
+filter_radius = 0.03         # m: r of -r² ∇²γ̃ + γ̃ = γ (a hat filter of radius 2√3 r)
+# filter_outside = "free"    # "fluid": value 1 on faces to cells outside the design region
+projection_beta = 1.0        # sharpness β of the smoothed Heaviside; 1 is nearly linear
+# projection_threshold = 0.5 # η
+
+[[immersed.topology.stage]]  # continuation: one table per stage
+beta = 1.0
+interpolation = 1.0          # q of the interpolation in this stage
+designs = 30                 # most updates of the stage (default 30)
+[[immersed.topology.stage]]
+beta = 8.0
+interpolation = 0.1
+designs = 60
+```
+
+**Why.** The filter keeps every feature at least about r wide, so the design does not change with the mesh. The projection makes the density nearly 0 or 1; raising β in stages, with q falling, starts the search convex and ends it sharp. A stage ends when the design settles or its update cap is reached; the last stage ends the search. `topology.csv` has a last column `stage`.
+
+**Fixed solids.** `[[immersed.body]]` stays solid beside the design, so an obstacle forces the flow around it (`immersed_topology_bend_obstacle.toml`).
+
+**Limits.** The Helmholtz filter is a serial host CG (one rank); the stage table is fixed, not adaptive. Stokes flow only has the exact gradient. IMM101 reports a bad key.
+
+---
+
+<a id="topology-mma-recipe"></a>
+## 392b. Use MMA in a topology search, or minimise the fluid volume at a pressure-drop limit
+
+**Add `optimiser = "mma"`** to `[immersed.topology]`:
+
+```toml
+[immersed.topology]
+optimiser = "mma"            # "oc" (default): optimality criteria, one volume constraint
+move_limit = 0.15            # largest change of γ per update
+# objective = "power"        # default: least power Φ at `fluid_fraction`
+```
+
+**Another problem:** `objective = "volume"` minimises the fluid volume with a limit on the power:
+
+```toml
+optimiser = "mma"
+objective = "volume"
+power_limit = 0.6            # W; for Stokes flow at fixed flow rate Φ = Δp·Q: a pressure-drop limit
+# fluid_fraction is then only the start value
+```
+
+IMM101 refuses `objective = "volume"` without `optimiser = "mma"` or without `power_limit`, and a `power_limit` without it.
+
+**How it works.** Φ is divided by its value at the first update of each stage and the constraint by its limit, so both are of order one. Every update builds the MMA subproblem (asymptotes moved by the sign of the last steps) and solves it through its dual. Each continuation stage starts a new MMA state. The log is the same as with the optimality criteria.
+
+**Use MMA in your own problem.** The crate `foehncraft-opt` has `Mma::step` (one iteration for a caller that evaluates the functions) and `solve` with a `Problem` trait (MMA or GCMMA with inner iterations). Functions of order one, constraints f_i ≤ 0, an elastic penalty c = 1000.
+
+**Limits.** One constraint inside the topology search; the gradient of Φ is exact for Stokes flow only (`convection = false`).
+
+---
+
+<a id="topology-extrusion-recipe"></a>
+## 392c. Design an extruded part, the same cross-section along an axis
+
+**Add one key** to `[immersed.topology]` of a 3D case whose design region has several cells along the axis:
+
+```toml
+[immersed.topology]
+extrusion_axis = "z"         # "x", "y" or "z"; absent: one variable per cell
+```
+
+**What it does.** Cells with the same two other coordinates form a column; a column has one design variable, so the design is constant along the axis, exactly. The sensitivities of a column are summed along it, and the filtered field is averaged over each column, so the filter and the projection work on the cross-section. Everything else (filter, stages, optimiser, obstacles) is as in recipes 392a and 392b.
+
+**Why.** An aluminium profile or any extruded part cannot change along the axis. A freeform 3D search would not give one; the constraint does, at a price in power (3 % on the case of gallery 392c), which is the freeform optimum's gain from the third dimension.
+
+**Check.** The solid fraction in `fields.vtkhdf` is the same in every layer; `python3 -m tools.plot.topology_extrusion` draws the spread along the axis.
+
+**Limits.** The columns are found from the cell centroids to 1e-6 of the design box, so the mesh has to be an extrusion along the axis (a structured or extruded mesh); IMM101 refuses a wrong `extrusion_axis`. Primitives such as straight fins come in stage T4b.

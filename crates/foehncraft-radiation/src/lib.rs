@@ -33,7 +33,8 @@
 //! of a call as VTKHDF and CSV; [`Domain::trace`] records the paths of
 //! chosen bundles of a call. [`lbl`] is the offline line-by-line reference
 //! of the spectral gas radiation (RA3); [`kdist_table`] reads and
-//! interpolates the FSCK and SLW tables made from it (RA4).
+//! interpolates the FSCK and SLW tables made from it (RA4); [`wsgg`] is the
+//! weighted sum of grey gases of H₂O–CO₂ mixtures (RA2).
 
 pub mod device;
 pub mod exact;
@@ -42,6 +43,8 @@ pub mod lbl;
 pub mod output;
 mod solve;
 pub mod trace;
+pub mod wsgg;
+mod wsgg_data;
 
 pub use device::{CpuDevicePath, DeviceTallies, GpuFactory, Transport, gpu_backend, register_gpu};
 pub use foehncraft_kernels::radiation::{Trace, WallKind};

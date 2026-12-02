@@ -164,13 +164,18 @@ order (D31). `[balance]` sets the cadence and the tolerances:
 | `every` | 0 | The full table in the log every N iterations or steps (0: at the end). Transient runs also log one compact line with every progress line. |
 | `tolerance_step` | 1e-8 | Relative mass imbalance of a step, or of the final steady state: `BAL001`. |
 | `tolerance_run` | 1e-4 | Relative mass imbalance over the run: `BAL002`. |
-| `tolerance_energy` | 1e-2 | Numerical dissipation below −tolerance relative to the largest term, of the final steady state or over the run: `BAL003`; a transient step below it counts as negative. |
+| `tolerance_energy` | 1e-2 | Numerical dissipation below −tolerance relative to the largest term, of the final steady state or over the run: `BAL003`; a transient step below it counts as negative. The first-law balance of the domain (less its numerical dissipation) or of a region above it: `BAL004`. |
 | `action` | `warn` | `stop` ends a transient run at the step with exit code 3. |
 
 `balance.csv` columns: `step,time` (transient) or `iteration` (steady),
 then `mass_outflow,mass_relative,kinetic_energy,storage,boundary_power,
 body_force_power,viscous_dissipation,numerical_dissipation,numerical_relative,
-pressure_dissipation,scheme_dissipation`.
+pressure_dissipation,scheme_dissipation`; with the energy equation then
+`E_in,E_out,E_source,E_work,dE_dt,first_law_balance,first_law_relative,
+E_source_reaction,E_source_radiation` (the first-law summary of the domain,
+W, the last two the parts of `E_source` from the heat release of reactions
+and from thermal radiation in the volume; empty on the intermediate rows of
+a steady run).
 `result.json` carries per solve `balance`: `last` (the final state or the
 last step, with the terms per boundary), `run` (transient), `steps`,
 `negative_steps` (steps whose numerical dissipation is below
@@ -183,7 +188,25 @@ the accounts a module books) with `quantity`, `unit`, `region`, `content`,
 `terms` (`name`, `kind` = `boundary`/`source`/`dissipation`/`exchange`/
 `part`, `boundary`, `pair`, `value`), and `pairs` (`pair`, `residual`), the
 sum of the two sides of every exchange pair. The thermal account is in
-`last` only. Both are additive; the fixed fields above are unchanged.
+`last` only; in a conjugate case `last` also has a thermal account per
+region, its interfaces as exchange terms (`interface heat`, pairs from
+3001), and the domain's account lists each interface as two `internal`
+terms that do not close it.
+With the energy equation `balance` also carries `first_law` (of `last`, W)
+and, in a transient run, `first_law_run` (J): per entry `region` (`domain`
+first, then the regions of a conjugate case), `energy` (`total` for the
+domain: thermal plus kinetic; `thermal` for a region), `unit`, `e_in`,
+`e_out` (both ≥ 0), `e_source`, `e_reaction` and `e_radiation` (the parts
+of `e_source` from the heat release of reactions and from thermal
+radiation in the volume, zero without them), `e_work`, `storage`,
+`balance` (E_in − E_out + E_source + E_work − dE/dt), `relative`,
+`numerical_dissipation` (of the kinetic energy, part of the domain's
+balance) and `rows` (`group` = `in`/`out`/`source`/`work`/`storage`/
+`internal`, `name`, `boundary`, `value`): every row is a term of a ledger
+account. In a reacting flow the heat release of the reactions is the
+source row `reaction heat release`, apart from `heat sources` (q''' of the
+case, Φ, dp₀/dt). The run sums the heat
+balances of the `[output] history_every` steps. Both are additive.
 
 ## Divergence report (D63)
 
@@ -440,9 +463,12 @@ A code keeps its meaning; a retired code stays in the table.
 | `REG008` | error | A start temperature, k, omega or epsilon of `[regions.<name>.initial]` that is not > 0. |
 | `POR001` | error | A porous region without its matrix (`[regions.<name>.porous]` with `viscous`/`inertial` or `honeycomb`), contradicting or invalid values, direction-dependent values without `axes`, a matrix in a region that is not porous, or with `[energy]` a matrix without `solid`, porosity, h or a. |
 | `POR002` | error | A setting that does not yet work with porous regions (porous plan, D279): with the energy equation a cycle-averaged or accelerated energy mode or a density that varies, passive scalars, a turbulence model, a rotating zone, the GPU (stage PM5), or direction-dependent resistances whose axes are turned against the mesh axes. |
+| `POR003` | error | A moist porous matrix (`[regions.<name>.porous.moisture]`) without its isotherm, with invalid values, without the energy equation and the matrix material, without the vapour as a transported species, with two different vapours, or together with a spray. |
 | `SPE001` | error | Invalid `[species]` settings or compositions: an unknown species (the GRI-Mech 3.0 set), a species named twice, a closure species not in `names`, fractions that do not sum to 1 or leave the closure species negative, both or neither of `mole_fractions` and `mass_fractions`, an inlet without `[boundary.<name>.species]`, `properties = "mixture"` or `diffusion = "lewis"` without `[energy]`, or a variable density without an ideal-gas fluid with its molar mass. |
 | `SPE002` | error | A setting that does not yet work with species (stage SF1): regions (solids, several fluids, porous regions); conjugate walls come with SF5. |
 | `SPE003` | warning | The transported mass fractions summed to more than 1 somewhere by more than 1e-4, so the closure species was held at zero there: the solve is not converged, the tolerance of `[solver.scalar]` is too loose, or the limiter lets extrema pass (`limiter_epsilon`). |
+| `FOG001` | error | Invalid `[fog]` settings: no `[energy]`, `[species]` without `properties = "mixture"`, the vapour or the liquid species (`H2O`, `H2O(L)`) not in `[species] names` or the liquid as the closure species, `nodes` outside 1 to 3, a factor or a liquid density that is not > 0, a steady case, `[solver] outer_iterations` below 2, `[chemistry]` in the same case (not yet), or a `handover_radius` (C3) that is not > 0 or above 1 mm, or without its parcels: a `[spray]` of water evaporating into the fog's vapour (`[spray.liquid] vapour = "H2O"`, evaporation on), `[spray.coupling] mode = "two-way"`, no `[spray.steady]`, and `[energy] mixture_enthalpy` on. |
+| `FOG002` | warning | The fog step of a cell (nucleation and growth over the time step) used all of `[fog] max_sub_steps` before the end of the step; the rest of the step had no fog sources in those cells. Counted in `fog.csv` (`capped_cells`); fix: a smaller time step or more sub-steps. |
 | `CHM001` | error | An invalid chemistry mechanism or reactor input: an unknown built-in mechanism, a mechanism file that does not parse, a reaction that does not conserve the elements, a species without thermodynamic data, an unsupported rate form (pressure-dependent Arrhenius, Chebyshev, SRI fall-off, a specific collider) or unit, or a reactor input with an invalid composition, temperature, pressure or time. |
 | `CHM002` | warning | The stiff chemistry integrator of a reactor did not reach the end of its interval within `max_steps`, or its step became too small: raise `max_steps`, loosen `rtol`, or check the mechanism and the state. |
 | `CHM003` | error | A setting that does not work with chemistry in the flow: a steady laminar case, a turbulence model without a turbulence–chemistry interaction (`interaction = "edc"` or `"edm"`, SF3), an interaction without a turbulence model, sprays, or ranks. |
@@ -514,6 +540,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `BAL001` | warning | A relative mass imbalance of a step or iteration above `[balance] tolerance_step` (D89). |
 | `BAL002` | warning | A relative mass imbalance over the run above `[balance] tolerance_run` (D89). |
 | `BAL003` | warning | A numerical dissipation of kinetic energy below `[balance] tolerance_energy`: the discretisation adds energy (D90). |
+| `BAL004` | warning | The first-law balance of the domain or of a region (E_in − E_out + E_source + E_work − dE/dt, less the numerical dissipation of kinetic energy, which BAL003 checks) above `[balance] tolerance_energy` relative to its largest term: an energy that the ledger does not account for. |
 | `STAT001` | warning | The averaging window of a statistic of `[output.statistics]` is too short: the batch means are correlated (lag-1 autocorrelation above 0.3), so the confidence interval of the mean is too narrow; run longer or use fewer batches (D71). |
 | `LIM001` | note | A feature in use is graded partial or unverified on the verification status page (docs/verification/status.md); the message names its first gap. |
 | `LIM002` | note | A feature in use ran outside its validated range (first-cell y⁺, Reynolds, Prandtl or Courant number, skewness), as `range` of docs/verification/features.toml gives it. |

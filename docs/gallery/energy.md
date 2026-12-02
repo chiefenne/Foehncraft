@@ -17,6 +17,9 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 379 | [Two concentric pipes with an air gap, one periodic module: three fluids and three solids](#periodic-cht) | 7 | periodic pairs through solid regions, `[boundary.<name>.energy] periodic = "heat-flux"`, `bulk_temperature`, a `mass_flow` drive per fluid part |
 | 221 | [Start values per region and per fluid part: every domain of an exchanger starts on its own](#start-values) | 7 | `[regions.<name>.initial]`, `temperature = "inlet"`, the start pressure of every fluid part from its own boundaries, REG007–REG010, `flow.json` `start_values` |
 | 238 | [The conservation ledger as data: a heated cavity's mass, kinetic and thermal accounts](#ledger) | 7 | `result.json` `balance.last.ledger` and `pairs`, `Rates::book`, thermal account |
+| 387c | [The first law of a conjugate case: energy in, out, sources, work and storage, per region and over the run](#first-law) | 7 | `balance.first_law`, `first_law_run`, `balance.csv` `E_in` … `first_law_relative`, BAL004 |
+| 387d | [The heat the reactions release, on a row of its own: a piloted jet flame](#reaction-heat) | 7 | `reaction heat release`, `e_reaction`, `e_radiation`, `reaction_energy_rows`, `balance.csv` `E_source_reaction`, `E_source_radiation` |
+| 387e | [The energy equation of a mixture in its sensible enthalpy: the jet flame closes its balance and burns hotter](#mixture-enthalpy) | 7 | `[energy] mixture_enthalpy`, `mixture_enthalpy_start`, h-form of D150 for mixtures |
 | 186 | [A warm strip in a closed air enclosure, and a stratified box that stays at rest](#buoyancy) | 7 | `[gravity]`, `[buoyancy] model = "boussinesq"`, `expansion_coefficient`, `static_pressure` |
 | 195 | [Air between walls at 960 K and 240 K, a heated duct and two closed boxes](#variable-density) | 7 | `[energy] density = "variable"`, `thermodynamic_pressure`, `pressure_work`, `[buoyancy] model = "variable-density"`, `density` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
@@ -1062,6 +1065,248 @@ are the heat flows of the lid and the bottom.
 target/release/foehn flow examples/cases/flow/cavity_heated.toml --out output/cavity_heated
 pip install matplotlib
 python3 -m tools.plot.ledger_chart docs/figures/gallery output/cavity_heated
+```
+
+---
+
+<a id="first-law"></a>
+## 387c. The first law of a conjugate case: energy in, out, sources, work and storage, per region and over the run
+
+<img src="../figures/gallery/first_law_heated_wall.png" alt="Three waterfall charts of the energy over the 3000 s run of the heated wall switched on. Each starts with a blue bar of the energy that came in, a red bar of what went out, small orange and green bars of the sources and the work, a purple bar of what was stored and a black line at zero for the balance. Domain, total energy: 702 kJ in, 656 kJ out, 45.7 kJ stored, balance 0.018 J, the numerical dissipation of the kinetic energy (2.5e-8). Fluid: 657 kJ in, of it 435 kJ from the wall through the interface, 656 kJ out, 476 J stored, balance 5e-8 J. Wall: 480 kJ from the heater, 435 kJ into the fluid, 45.2 kJ stored, balance −6e-8 J" width="1386" height="440">
+
+**What it is.** On top of the ledger (gallery 238) every run with the
+energy equation prints and writes its energy balance in the notation of
+the first law:
+
+    Balance = E_in − E_out + E_source + E_work − dE/dt
+
+for the whole domain in total energy (thermal plus kinetic) and, in a
+conjugate case, for every fluid and solid region in thermal energy. E_in
+and E_out are positive and list each boundary and term (conduction,
+enthalpy and kinetic energy carried by the flow, thermal radiation, the
+stream of a periodic heat-flux pair); E_source the volume terms (heat
+sources, the heat release of reactions as its own row (387d), radiation, latent heat, spray
+and circuit exchange, and the viscous dissipation that leaves the kinetic
+energy); E_work the pressure and viscous work at the boundaries, turning
+walls and shafts included, body forces and the drives of periodic pairs;
+dE/dt the change of the thermal and kinetic content. An interface is
+inside the domain: it is listed with both sides and not summed, and it is a
+boundary of each region it joins, so every region closes on its own. A
+steady run gives the final state in W; a transient run the last step in W
+and the whole run in J. The domain's balance holds the numerical
+dissipation of the kinetic energy (D90), listed under it; BAL004 warns when
+the rest is above `[balance] tolerance_energy`.
+
+**The case.** The heated wall switched on (gallery 159): 160 W into a
+steel wall from below, a laminar channel above it, 600 steps of 5 s. Over
+the run the heater brings 480 kJ into the wall, the wall stores 45.2 kJ
+and passes 435 kJ through the interface; the fluid takes them with 222 kJ
+of inlet enthalpy and carries 650 kJ out. Each region closes to 1e-13,
+the domain to the numerical dissipation of the kinetic energy (0.018 J of
+702 kJ).
+
+```
+$ foehn flow cht_heated_wall_transient.toml
+   Energy balance, first law, run of 3.0000E+03 s: wall (thermal energy)
+   E_in      through the boundaries                            4.800000E+05 J
+     ymin conduction                                           4.800000E+05 J
+   E_out     through the boundaries                            4.347894E+05 J
+     interface-wall interface heat                             4.347894E+05 J
+   E_source  volume sources                                    0.000000E+00 J
+   dE/dt     change of the content                             4.521063E+04 J
+     thermal energy                                            4.521063E+04 J
+   -------------------------------------------------------------------------
+   Balance = E_in − E_out + E_source + E_work − dE/dt         -5.867332E-08 J
+   relative imbalance                                            -1.222E-13
+```
+
+| Check | Result |
+|---|---|
+| Heated wall, transient, 600 steps | run: domain 2.5e-8 (the numerical dissipation), fluid 8e-14, wall −1.2e-13; last step: domain 1.8e-7, regions 1e-13 |
+| Flue-gas channel without radiation, steady | domain −1.7e-8 (numerical dissipation −5.6e-5 W of 3.4 kW), fluid 9e-11, steel 3e-13 |
+| Concentric pipes, three fluids and three solids, periodic | domain 1e-20; the six regions 1e-6 to 1e-4 (the convergence of the steady run) |
+
+| | |
+|---|---|
+| Code | `foehncraft_flow::first_law` (`of`, `frame`, `markdown`, `findings`), `balance::region_accounts`, `balance::AccountSum` |
+| Formats | `result.json` / `flow.json` `balance.first_law`, `first_law_run`; `balance.csv` columns `E_in` … `first_law_relative` ([interfaces.md](../interfaces.md#conservation-ledger-d88-d89-d90-part-4)) |
+| Tests | `first_law::tests`, `tests/cht.rs` (`conjugate_ledger_books_interfaces_inside_and_wall_csv_in_watts`, `heated_wall_switched_on_reaches_the_steady_state`), `tests/cht_periodic.rs` (`concentric_pipes_pass_the_series_heat_flow`) |
+| Recipe | [387c](../recipes/energy.md#first-law) |
+
+```
+target/release/foehn flow examples/cases/flow/cht_heated_wall_transient.toml --out output/wall_transient
+pip install matplotlib
+python3 -m tools.plot.first_law_chart docs/figures/gallery output/wall_transient first_law_heated_wall.png
+```
+
+---
+
+<a id="reaction-heat"></a>
+## 387d. The heat the reactions release, on a row of its own: a piloted jet flame
+
+<img src="../figures/gallery/first_law_jet_flame_reaction.png" alt="A waterfall chart of the first-law balance of the piloted methane jet flame with the eddy dissipation model, steady, in W. A blue bar of 4.98 W of enthalpy coming in through the inlets, a long red bar of 91.5 W going out, mostly through the outlet, then a magenta bar of 91.7 W for the heat the reactions release, which brings the level back up; the work (−0.002 W) and the storage (0) are too small to see; the black line of the balance sits at 5.24 W, 5.7 % of the largest term. A legend says that the E_source bar is the reaction heat release and the other sources." width="825" height="484">
+
+**What it is.** In a reacting flow the heat that the chemistry releases is
+now a row of E_source of its own, `reaction heat release`, apart from
+`heat sources` (the q''' of the case, Φ with `viscous_heating` and dp₀/dt
+of a closed volume) and from `thermal radiation`. The first-law block of
+the log, the tables of `flow.md`, `balance.first_law` in `result.json` and
+`flow.json` (`e_reaction`, `e_radiation`: the parts of `e_source`) and the
+new columns `E_source_reaction,E_source_radiation` of `balance.csv` all
+carry it, for the domain and for every region. `first_law_chart` splits
+the E_source bar.
+
+With `properties = "mixture"` the ledger books the mixture as the chemistry
+sees it: the enthalpy that crosses a boundary is the sensible enthalpy
+h_s(T, Y) of the mixture with the mass fractions of the face, and the row
+is the standard heat of reaction −Σ h°_f,i ω_i V, which those flows
+balance. The energy rows take −Σ h_i(T) ω_i V; that number is listed
+inside the summary (not summed), as `reaction_energy_rows` in the data.
+
+**The case.** The piloted methane jet flame of gallery 351 with the eddy
+dissipation model and the two-step mechanism of Westbrook & Dryer,
+steady, 2000 iterations. The reactions release 91.76 W at the standard
+state (the energy rows take 92.90 W, the chemistry summary 92.88 W); the
+inlets bring 4.98 W of sensible enthalpy, the outlet carries 91.3 W out.
+There is no heater: `heat sources` is zero.
+
+```
+$ foehn flow jet_flame_edm_wd2.toml
+   E_source  volume sources                                    9.174585E+01 W
+     reaction heat release                                     9.175716E+01 W
+     viscous dissipation, lost (viscous_heating off)          -1.118536E-02 W
+     pressure dilatation                                      -1.277562E-04 W
+   ...
+   Balance = E_in − E_out + E_source + E_work − dE/dt          5.235512E+00 W
+   relative imbalance                                             5.707E-02
+   Inside (listed, not summed)
+     of the reactions: in the energy rows, −Σ h_i(T) ω_i       9.289768E+01 W
+```
+
+**What was open.** The numbers above are those of the temperature form
+of the energy equation (`mixture_enthalpy = false`, as the commands
+below run it): the balance closes to 5.7 % (BAL004 warns). Before the
+mixture was booked with its own enthalpy it was 19 % (17.97 W). The rest
+was in the solver: the temperature form with a varying c_p does not
+conserve h_s exactly. Gallery 387e closes it (0.2 %).
+
+| Check | Result |
+|---|---|
+| EDM jet flame, steady, 2000 iterations | reaction row 91.76 W, energy rows 92.90 W, chemistry 92.88 W; heat sources 0; balance 5.7 % (19 % before) |
+| `first_law::tests::reaction_heat_and_radiation_are_rows_of_their_own` | heat sources less the reactions, the reactions and radiation as rows, `e_reaction`, `e_radiation`, the csv fields |
+
+| | |
+|---|---|
+| Code | `balance::thermal_account` (`push_sources`), `scalar::Scalars::reaction_formation_cells`, `mixture_sensible`, `first_law::FirstLaw::e_reaction` |
+| Formats | `balance.first_law[].e_reaction`, `e_radiation`; `scalars[].energy.reaction`, `reaction_energy_rows`; `balance.csv` `E_source_reaction`, `E_source_radiation` ([interfaces.md](../interfaces.md#conservation-ledger-d88-d89-d90-part-4)) |
+| Tests | `first_law::tests`, `tests/reaction_heat.rs` (`jet_flame_lists_the_reaction_heat_on_its_own`) |
+| Recipe | [387d](../recipes/energy.md#reaction-heat) |
+
+```
+target/release/foehn flow examples/cases/flow/jet_flame_edm_wd2.toml --out output/jet_flame_edm_t --set energy.mixture_enthalpy=false
+pip install matplotlib
+python3 -m tools.plot.first_law_chart docs/figures/gallery output/jet_flame_edm_t first_law_jet_flame_reaction.png
+```
+
+---
+
+<a id="mixture-enthalpy"></a>
+## 387e. The energy equation of a mixture in its sensible enthalpy: the jet flame closes its balance and burns hotter
+
+<img src="../figures/gallery/mixture_enthalpy_jet_flame_fields.png" alt="Two panels of the piloted jet flame from x/D 0 to 62, mirrored about the axis. Top, temperature: above the axis the run with the energy equation in the sensible enthalpy of the mixture, below it the temperature form alone; both show two hot layers from the pilot lips that close over the cold fuel core near x/D 40, and above the axis the gas downstream of x/D 50 is redder, near 2450 K against 2300 K. Bottom, the difference of the two in a blue to red map from −210 to +210 K: blue streaks of about −200 K along the inner pilot layer at r/D 0.6 from the nozzle to x/D 15, pale blue and red patches of ±50 K in the outer flame between x/D 20 and 45, and a red band of +100 to +200 K along the axis from x/D 35 to the end." width="1200" height="640">
+
+**What it is.** With `[species] properties = "mixture"` (the default) the
+energy equation was solved for T with the local c_p: the convection
+ṁ c_p (T_f − T_P), the storage ρ c_p ∂T/∂t and the reaction heat
+−Σ h_i(T) ω_i. Exact in the limit of fine cells, but not conservative: on
+a cell the enthalpy that the mass flux carries in with one composition
+and out with another does not match c_p times a temperature difference.
+The h-form correction of D150, which made single fluids with a varying
+c_p conservative, now covers mixtures as well. The matrix stays in T. At
+the current T and Y the right-hand side takes the difference to the
+h_s equation of the mixture,
+
+  ∂(ρ h_s)/∂t + ∇·(ρ u h_s) = ∇·(λ ∇T) − ∇·(Σ_i h_s,i J_i) − Σ_i h°_f,i ω_i,
+  h_s = Σ_i Y_i h_s,i(T),
+
+with the convection and the storage in h_s(T, Y), the enthalpy that the
+diffusing species carry (with the face diffusivities of the species'
+last solve, laminar and turbulent) and the standard heat of reaction. At
+convergence the residual is that of the h_s equation. The ledger books
+the diffusive enthalpy of the species at the boundaries and, in a
+transient run, the storage in h_s(T, Y) with the fractions of each time
+level.
+
+**The case.** The piloted jet flame of gallery 351 with the eddy
+dissipation model (`jet_flame_edm_wd2.toml`, 2000 steady iterations,
+about 3 minutes on 4 cores), run twice: as it is, and with
+`--set energy.mixture_enthalpy=false`.
+
+<img src="../figures/gallery/mixture_enthalpy_jet_flame.png" alt="Left: temperature along the axis against x/D from 0 to 69. The h_s form (solid orange, imbalance −0.23 %) and the temperature form alone (dashed grey, 5.71 %) agree up to x/D 30; behind the tip of the fuel core the h_s form runs about 100 K higher and peaks at 2483 K at x/D 63 against 2313 K. Right: radial temperature at x/D 15, 30 and 45, solid for the h_s form and dashed for the temperature form; the curves lie on top of each other except near the axis at x/D 45, where the h_s form is 2130 K against 2010 K." width="1320" height="528">
+
+| | temperature form | h_s(T, Y) form |
+|---|---|---|
+| first-law balance | 5.24 W, 5.7 % | −0.22 W, −0.23 % |
+| E_out | 91.5 W | 96.6 W |
+| reaction heat release (standard state) | 91.76 W | 91.40 W |
+| peak on the axis | 2313 K at x/D 63 | 2483 K at x/D 63 |
+| shear-layer peak at x/D 15 / 30 / 45 | 2265 / 2265 / 2254 K | 2236 / 2264 / 2307 K |
+
+<img src="../figures/gallery/first_law_jet_flame_h_form.png" alt="A waterfall chart of the first-law balance of the jet flame with the h_s form, in W: a blue bar of 4.98 W in through the inlets, a long red bar of 96.6 W out, a magenta bar of 91.4 W of reaction heat release that brings the level back up, the work (−0.002 W) and storage (0) too small to see, and the black balance bar at −0.219 W, relative −2.3·10⁻³." width="825" height="484">
+
+**Which term does it.** Runs with one part of the correction at a time:
+the enthalpy of the diffusing species alone leaves the gap at 7.1 % and
+the axis peak at 2306 K; the convection, storage and source in h_s alone
+close it to 0.05 % and give 2495 K. The non-conservative convection with
+a varying c_p and composition is nearly all of the lost energy. The flame
+does not get hotter everywhere: in the inner pilot layer near the nozzle
+it is up to 200 K cooler, on the axis behind the fuel core up to 200 K
+hotter, where the products of the whole flame collect. The peaks are now
+further above the measured flame (gallery 351): two global steps that end
+in CO₂ and water do not dissociate, and the turbulent Schmidt number 0.7
+against the turbulent Prandtl number 0.85 lets the species outrun the
+heat. Both were hidden in part by the energy the temperature form lost.
+
+**Steady runs start it late.** From the start fields of the case the
+correction holds the residuals of the species equations weighted with
+h_s,i: −47 W from the reaction part alone in the first iteration, against
+−1.2 W at convergence. In full from the start it cooled the hot pilot layer
+from 1720 K to 40 K in four iterations and the run diverged. A steady run
+takes it from outer iteration `mixture_enthalpy_start` (default 500) and
+lets it grow over 100 iterations; with it in full from iteration 500 the
+balance is −0.18 %, with the ramp −0.23 % (the EDM rates swing by a few
+tenths of a W between iterations). A transient run corrects every step:
+the laminar flame of `flame_methane_air_jl4.toml` closes to 1·10⁻⁵ over
+the run (0.85 % with the temperature form) and burns at 0.420 m/s
+instead of 0.430 m/s.
+
+| Check | Result |
+|---|---|
+| EDM jet flame, steady, 2000 iterations | balance −0.23 % (5.7 % with the temperature form) |
+| laminar flame, Jones & Lindstedt, 400 steps | balance 1.3·10⁻⁷ of the last step, 1.1·10⁻⁵ of the run (0.85 % before); flame speed 0.420 m/s inside its band [0.38, 0.48] |
+| coaxial methane jet, isothermal | balance 5.7·10⁻⁵ |
+| `laminar_flame_closes_its_first_law_balance_in_h_s` | the laminar flame closes in the last step (< 10⁻⁵) and over the run (< 10⁻⁴); the temperature form misses more than 10⁻³ |
+
+**What this version does not do.** Sprays and phase change keep the
+temperature form: their mass sources carry an enthalpy that the spray's
+heat books in that form, and the h_s form needs that enthalpy in the
+species sources first. Not on ranks (as the variable density of
+mixtures). The start iteration is a fixed number, not a measure of how
+far the species are from their balance.
+
+| | |
+|---|---|
+| Code | `scalar::MixtureEnthalpy`, `Scalars::mixture_enthalpy`, `refresh_energy` (h-form correction), `mixture_weight`, `energy_storage_of_on` |
+| Keys | `[energy] mixture_enthalpy` (default true), `mixture_enthalpy_start` (default 500) ([keys](../keys.md)) |
+| Tests | `tests/reaction_heat.rs` (`laminar_flame_closes_its_first_law_balance_in_h_s`, `jet_flame_lists_the_reaction_heat_on_its_own`) |
+| Recipe | [387e](../recipes/energy.md#mixture-enthalpy) |
+
+```
+target/release/foehn flow examples/cases/flow/jet_flame_edm_wd2.toml --out output/jet_flame_edm
+target/release/foehn flow examples/cases/flow/jet_flame_edm_wd2.toml --out output/jet_flame_edm_t --set energy.mixture_enthalpy=false
+pip install matplotlib h5py numpy
+python3 -m tools.plot.mixture_enthalpy_compare docs/figures/gallery output/jet_flame_edm output/jet_flame_edm_t
+python3 -m tools.plot.first_law_chart docs/figures/gallery output/jet_flame_edm first_law_jet_flame_h_form.png
 ```
 
 ---

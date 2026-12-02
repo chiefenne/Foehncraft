@@ -83,6 +83,57 @@ fn concentric_pipes_pass_the_series_heat_flow() {
     // the given bulk temperatures
     assert!((b("xmin").mixed_mean.unwrap() - 360.0).abs() < 1e-9);
     assert!((b("oil_a").mixed_mean.unwrap() - 300.0).abs() < 1e-9);
+    // the ledger: the five interfaces are internal pairs that cancel, the
+    // two streams of the heat-flux pairs bring and take the heat, and the
+    // work of the two drives (each on its own fluid part) is booked, so
+    // the kinetic energy closes without a negative numerical dissipation
+    let bal = &r.solves[0].balance.as_ref().unwrap().last;
+    let th = bal
+        .ledger
+        .iter()
+        .find(|a| a.quantity == "thermal energy")
+        .unwrap();
+    assert!(th.relative.abs() < 1e-9, "{th:?}");
+    let pairs: Vec<_> = bal.pairs.iter().filter(|p| p.pair >= 3001).collect();
+    assert_eq!(pairs.len(), 5, "{:?}", bal.pairs);
+    assert!(pairs.iter().all(|p| p.residual == 0.0));
+    let stream = |n: &str| {
+        th.terms
+            .iter()
+            .find(|t| t.boundary.as_deref() == Some(n))
+            .unwrap()
+            .value
+    };
+    let (w, o) = (stream("xmin–xmax"), stream("oil_a–oil_b"));
+    assert!(w > 0.0 && o < 0.0, "{w} {o}");
+    assert!(
+        (w * per_metre - q).abs() < 1e-3 * q,
+        "{} W/m",
+        w * per_metre
+    );
+    let ke = &bal.kinetic_energy;
+    assert!(ke.body_force > 0.0, "{ke:?}");
+    assert!(
+        ke.numerical_dissipation >= -1e-9 * ke.viscous_dissipation,
+        "{ke:?}"
+    );
+    assert!(
+        r.warnings
+            .iter()
+            .all(|w| w.code != "BAL003" && w.code != "BAL004"),
+        "{:?}",
+        r.warnings
+    );
+    // the first-law summary: the domain and the six regions; the stream
+    // of the water pair in, that of the oil pair out, the drives as work
+    let fl = &r.solves[0].balance.as_ref().unwrap().first_law;
+    assert_eq!(fl.len(), 7, "{fl:?}");
+    assert!(fl[0].relative.abs() < 1e-9, "{:?}", fl[0]);
+    assert!((fl[0].e_in - w).abs() <= 1e-12 * w, "{:?}", fl[0]);
+    assert!(fl[0].e_work > 0.0, "{:?}", fl[0]);
+    for f in &fl[1..] {
+        assert!(f.relative.abs() < 5e-3, "{f:?}");
+    }
 }
 
 /// A laminar channel between two conducting slabs, heated from outside,
@@ -535,8 +586,171 @@ fn slab_with_conduction_and_radiation_matches_the_exact_solution() {
     // the controller: the mean reached its target, the bundles stayed in
     // their bounds and the calls spread out once the temperatures settled
     assert!(rad.mean_error < 0.0075, "mean error {}", rad.mean_error);
-    assert!((5000..=400_000).contains(&rad.bundles), "{}", rad.bundles);
+    // the bundles of a call are shared among the emitters in whole numbers, so
+    // a call at the floor of `min_bundles` may carry a few bundles fewer
+    assert!((4950..=400_000).contains(&rad.bundles), "{}", rad.bundles);
     assert!(rad.interval > 5, "last interval {}", rad.interval);
     let e = t.energy.as_ref().unwrap();
     assert!(e.relative < 1e-3, "{e:?}");
+}
+
+/// RA2: a WSGG table of one grey gas with weight one is the grey gas of the
+/// same κ (here κ = K p_a = 50 · 0.2 = 10 1/m): the coupled slab with
+/// conduction and radiation gives the grey result within the noise, the run
+/// record names the coefficients, and κ of a material is refused beside it.
+#[test]
+fn wsgg_of_one_grey_gas_is_the_grey_gas() {
+    let sigma = foehncraft_radiation::SIGMA;
+    let k = 0.4 * sigma * 1e9 / 10.0;
+    let keys = "bundles = 20000\nerror = 0.005\nmin_bundles = 5000\nmax_bundles = 400000\n\
+                interval = 5\nmax_interval = 100\naverage = 10";
+    let gas = "[radiation.gas]\nmodel = \"wsgg\"\ncoefficients = \"table\"\nx_h2o = 0.1\n\
+               x_co2 = 0.1\nk = [50.0]\nb = [[1.0]]";
+    let grey = run_case(&slab_case(k, keys), "wsgg_grey_reference");
+    let case = slab_case(k, &format!("{keys}\n{gas}"));
+    let refused_text = case.clone();
+    let case = case.replace("absorption_coefficient = 10.0\n", "");
+    let r = run_case(&case, "wsgg_one_gas");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    let flux = |r: &FlowReport| {
+        -temperature(r)
+            .boundaries
+            .iter()
+            .find(|b| b.boundary == "ymax")
+            .unwrap()
+            .flux
+    };
+    let (q, q0) = (flux(&r), flux(&grey));
+    let rad = r.solves[0].radiation.as_ref().unwrap();
+    eprintln!(
+        "WSGG of one gas: q {q:.1} W/m², grey {q0:.1} W/m²; {:?}",
+        rad.spectral
+    );
+    assert!(rad.ledger_closed);
+    assert!((q / q0 - 1.0).abs() < 0.01, "{q} against {q0}");
+    let sp = rad.spectral.as_ref().expect("the WSGG record");
+    assert_eq!((sp.coefficients.as_str(), sp.gases), ("table", 1));
+    assert!((sp.absorption[0] - 10.0).abs() < 1e-12 && (sp.ratio - 1.0).abs() < 1e-15);
+    let (code, msg) = refused(&refused_text);
+    assert!(
+        code.starts_with("RAD") && msg.contains("absorption_coefficient"),
+        "{code}: {msg}"
+    );
+}
+
+/// A look-up table whose g points all have κ = 10 1/m and whose shares sum
+/// to one at every temperature: the grey gas of κ = 10 1/m written as an
+/// FSCK or SLW table (RA4). `nodes` g points of equal weight, the H2O and
+/// CO2 axes around x = 0.1.
+fn grey_table(model: &str, nodes: usize, pressure: f64) -> String {
+    use foehncraft_radiation::kdist_table::{FORMAT, KdistTable};
+    let g: Vec<f64> = (0..nodes)
+        .map(|i| (i as f64 + 0.5) / nodes as f64)
+        .collect();
+    let t = KdistTable {
+        format: FORMAT.into(),
+        model: model.into(),
+        provenance: "grey test table".into(),
+        pressure,
+        t0: 1000.0,
+        reference_temperature: 1000.0,
+        reference_fractions: vec![0.1, 0.1],
+        g,
+        w: vec![1.0 / nodes as f64; nodes],
+        cross_sections: Vec::new(),
+        temperatures: vec![200.0, 3000.0],
+        species: vec!["H2O".into(), "CO2".into()],
+        fractions: vec![vec![0.05, 0.2], vec![0.05, 0.2]],
+        k: vec![10.0; 2 * 2 * 2 * nodes],
+        a: vec![1.0; 2 * nodes],
+        band_fraction: vec![1.0, 1.0],
+    };
+    t.check().unwrap();
+    t.to_json().unwrap()
+}
+
+/// RA4: an FSCK table (2 g points) and an SLW table (3 grey gases) of the
+/// grey gas κ = 10 1/m give the coupled slab with conduction and radiation
+/// of the grey gas within the noise; the record names the table; a table of
+/// the other model, of another pressure, or κ of a material beside it are
+/// refused.
+#[test]
+fn fsck_and_slw_tables_of_one_grey_gas_are_the_grey_gas() {
+    let sigma = foehncraft_radiation::SIGMA;
+    let k = 0.4 * sigma * 1e9 / 10.0;
+    let keys = "bundles = 20000\nerror = 0.005\nmin_bundles = 5000\nmax_bundles = 400000\n\
+                interval = 5\nmax_interval = 100\naverage = 10";
+    let dir = out("kdist_tables");
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, text: String| -> String {
+        let p = dir.join(name);
+        std::fs::write(&p, text).unwrap();
+        p.to_string_lossy().replace('\\', "/")
+    };
+    let fsck = write("fsck.json", grey_table("fsck", 2, 101_325.0));
+    let slw = write("slw.json", grey_table("slw", 3, 101_325.0));
+    let high = write("high.json", grey_table("fsck", 2, 2.0e5));
+    let gas = |model: &str, table: &str| {
+        format!(
+            "[radiation.gas]\nmodel = \"{model}\"\ntable = \"{table}\"\nx_h2o = 0.1\nx_co2 = 0.1"
+        )
+    };
+    let grey = run_case(&slab_case(k, keys), "kdist_grey_reference");
+    let flux = |r: &FlowReport| {
+        -temperature(r)
+            .boundaries
+            .iter()
+            .find(|b| b.boundary == "ymax")
+            .unwrap()
+            .flux
+    };
+    let q0 = flux(&grey);
+    for (model, table, nodes) in [("fsck", &fsck, 2), ("slw", &slw, 3)] {
+        let case = slab_case(k, &format!("{keys}\n{}", gas(model, table)))
+            .replace("absorption_coefficient = 10.0\n", "");
+        let r = run_case(&case, &format!("kdist_{model}"));
+        assert!(r.failures.is_empty(), "{:?}", r.failures);
+        let rad = r.solves[0].radiation.as_ref().unwrap();
+        let q = flux(&r);
+        eprintln!(
+            "{model} table of one grey gas: q {q:.1} W/m², grey {q0:.1} W/m²; {:?}",
+            rad.spectral
+        );
+        assert!(rad.ledger_closed);
+        assert!((q / q0 - 1.0).abs() < 0.01, "{model}: {q} against {q0}");
+        let sp = rad.spectral.as_ref().expect("the table record");
+        assert_eq!((sp.model.as_str(), sp.gases), (model, nodes));
+        assert!(sp.coefficients.ends_with(".json"), "{}", sp.coefficients);
+        assert!(
+            sp.source.contains("clamped to the table so far: 0"),
+            "{}",
+            sp.source
+        );
+    }
+    let base = slab_case(k, &format!("{keys}\n{}", gas("fsck", &fsck)));
+    for (text, want) in [
+        (base.clone(), "absorption_coefficient"),
+        (
+            slab_case(k, &format!("{keys}\n{}", gas("slw", &fsck)))
+                .replace("absorption_coefficient = 10.0\n", ""),
+            "fsck table",
+        ),
+        (
+            slab_case(k, &format!("{keys}\n{}", gas("fsck", &high)))
+                .replace("absorption_coefficient = 10.0\n", ""),
+            "one pressure",
+        ),
+        (
+            slab_case(k, &format!("{keys}\n{}", gas("fsck", "missing.json")))
+                .replace("absorption_coefficient = 10.0\n", ""),
+            "missing.json",
+        ),
+    ] {
+        let (code, msg) = refused(&text);
+        assert!(
+            code.starts_with("RAD") && msg.contains(want),
+            "{code}: {msg}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

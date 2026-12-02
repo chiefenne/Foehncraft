@@ -154,7 +154,7 @@ impl Interrupts {
 /// Why a run stopped before its end (exit code 3, D64).
 #[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct Stop {
-    /// Diagnostic code (`RUN001` … `RUN005`, or `BAL001` … `BAL003`).
+    /// Diagnostic code (`RUN001` … `RUN005`, or `BAL001` … `BAL004`).
     pub code: &'static str,
     /// `control-file`, `signal`, `wall-time`, `steps`, `iterations`,
     /// `output`, `balance`, `diagnosis`, `study-budget`.
@@ -1037,6 +1037,11 @@ pub fn check_paths(case: &FlowCase, roots: &Roots) -> Result<()> {
             roots.check_read(t, "the profile table")?;
         }
     }
+    if let Some(g) = case.radiation.as_ref().and_then(|r| r.gas.as_ref())
+        && !g.table.is_empty()
+    {
+        roots.check_read(Path::new(&g.table), "the radiation look-up table")?;
+    }
     Ok(())
 }
 
@@ -1696,6 +1701,12 @@ pub fn check_case(
 ) {
     let (_, out) = crate::case::output_dir(case, path, dir.map(Path::to_path_buf));
     if let Err(e) = roots.check_write(&out) {
+        rep.diagnostics.push(diag::of_error(&e));
+    }
+    // the look-up table of an FSCK or SLW gas (RA4) is read and checked
+    if let Some(g) = case.radiation.as_ref().and_then(|r| r.gas.as_ref())
+        && let Err(e) = crate::radiation::check_gas_table(g)
+    {
         rep.diagnostics.push(diag::of_error(&e));
     }
     let level = case.verification.levels.first().copied();

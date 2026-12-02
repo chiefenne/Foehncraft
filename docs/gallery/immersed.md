@@ -6,6 +6,9 @@ Part of the [Example gallery](../gallery.md): bodies in the flow without a body-
 |---|---|---|---|
 | 270 | [A cylinder put into a box mesh by Brinkman penalisation](#penalised-cylinder) | L13 stage 1 | `[immersed]`, `[[immersed.body]]`, solid fraction, body force, `solid-fraction` field |
 | 291 | [Topology search of a pipe bend, and how accurate the penalised wall is](#topology-bend) | L13 stage 1 | `[immersed.topology]`, `shape = "field"`, `topology.stl`, K/h sweeps, Stokes sphere array, MMS, gradient check, iso-surface benchmark |
+| 392a | [Topology filters: Helmholtz filter, projection, continuation, and a bend around an obstacle](#topology-filters) | step 30 T1a | `filter = "helmholtz"`, `projection_beta`, `[[immersed.topology.stage]]`, `[[immersed.body]]` as fixed solid |
+| 392b | [Topology search with MMA: least power, and least fluid volume at a pressure-drop limit](#topology-mma) | step 30 T1b | `optimiser = "mma"`, `objective = "volume"`, `power_limit`, crate `foehncraft-opt` |
+| 392c | [Topology search of an extruded part: one cross-section along an axis](#topology-extrusion) | step 30 T1c | `extrusion_axis` |
 | 313 | [A cylinder cut out of a box mesh: sharp walls on cut cells](#cut-cylinder) | L13 stage 2 | `[immersed] method = "cut"`, `[immersed.cut]`, cut and merged cells, body walls as boundaries, cut benchmark (marching cubes, exact crossings, dual-contouring wall point) |
 | 310 | [A dirty STL body: surface check, winding number and signed distance](#dirty-stl-winding) | L13 stage 0 | `mesh.surface`, IMM001 to IMM009, `foehncraft_mesh::surface` (winding number, signed distance, crossings) |
 | 315 | [Signed distance by three methods, and a sphere cut exactly out of a mesh](#sdf-benchmark-cut) | L13 stage 0 | signed-distance benchmark (ours, fast sweeping, heat method), `Surface::cut_moments` (volume fractions, apertures, wall pieces) |
@@ -1055,3 +1058,68 @@ python3 -m tools.plot.immersed_refine docs/figures/gallery output/ref_cyl output
 Recipe: [361](../recipes/immersed.md#refine). Case files:
 `examples/cases/flow/immersed_refine_cylinder_re20.toml`,
 `examples/cases/flow/immersed_refine_mms.toml`.
+
+---
+
+<a id="topology-filters"></a>
+## 392a. Topology filters, and a bend around an obstacle (step 30, T1a)
+
+<img src="../figures/gallery/topology_filters.png" alt="Three panels. Left and middle: the unit-square pipe bend designed with the plain density field and with the Helmholtz filter, projection and continuation; both show a smooth blue fluid channel from the upper left to the lower right in a magenta solid, with a black surface outline. Right: the objective falls in steps at each of four continuation stages, the grey level falls with it." width="1500" height="480">
+
+The three-field scheme of Wang, Lazarov and Sigmund (2011): design γ, Helmholtz filter (length scale `filter_radius`), smoothed Heaviside projection (`projection_beta`, `projection_threshold`), and the projected density is the Brinkman sink. `[[immersed.topology.stage]]` tables raise β and lower the interpolation q in steps, so the search starts convex and grey and ends sharp. On the easy Stokes bend of 291 both give almost the same design (Φ 0.369 W against 0.374 W); the filter fixes the length scale of the design and makes it independent of the mesh, which this one case does not show yet.
+
+<img src="../figures/gallery/topology_obstacle.png" alt="Two panels. Left: the design of a pipe bend with a fixed circular obstacle (white dashed outline) in the lower left; the blue fluid channel runs from the upper left, hugs the obstacle and ends at the lower right. Right: the speed in the channel, highest in the middle, with black streamlines that bend around the obstacle." width="1650" height="780">
+
+`immersed_topology_bend_obstacle.toml` puts a fixed solid cylinder (`[[immersed.body]]`) on the straight line from inlet to outlet: the channel goes around it (Φ 0.336 W, 150 updates, about 30 s, fluid fraction 0.30). The flow is Stokes flow (`convection = false`): the gradient is exact there. At higher Re inertia changes the optimum, so the extracted shape has to be re-checked with the full solver (D390).
+
+```sh
+target/release/foehn flow examples/cases/flow/immersed_topology_bend.toml --out output/bend
+target/release/foehn flow examples/cases/flow/immersed_topology_bend_helmholtz.toml --out output/helm
+target/release/foehn flow examples/cases/flow/immersed_topology_bend_obstacle.toml --out output/obstacle
+pip install matplotlib h5py numpy
+python3 -m tools.plot.topology_filters docs/figures/gallery/topology_filters.png output/bend output/helm
+python3 -m tools.plot.topology_obstacle docs/figures/gallery/topology_obstacle.png output/obstacle
+```
+
+Recipe: [392a](../recipes/immersed.md#topology-filters-recipe). Case files: `immersed_topology_bend_helmholtz.toml`, `immersed_topology_bend_obstacle.toml`. Gaps: the filter is a serial host CG, no filter benchmark yet, the continuation table is fixed.
+
+---
+
+<a id="topology-mma"></a>
+## 392b. Topology search with MMA (step 30, T1b)
+
+<img src="../figures/gallery/topology_mma.png" alt="Three panels. Left and middle: the unit-square pipe bend designed with MMA; a blue fluid channel from the upper left to the lower right in a magenta solid with a black surface outline, the middle one slimmer. Right: the objective over 150 design updates for the optimality criteria and MMA lying on top of each other and falling in steps, and for the volume problem settling at the dotted 0.6 W limit." width="1500" height="480">
+
+The new crate `foehncraft-opt` holds the method of moving asymptotes (MMA, Svanberg 1987) and its globally convergent variant (GCMMA, Svanberg 2002), written from the papers. `optimiser = "mma"` in `[immersed.topology]` replaces the optimality criteria: the functions are scaled to order one, the step is one convex subproblem solved through its dual, and `move_limit` bounds the change of γ per update.
+
+On the bend of 392a (least power at a fluid fraction of 0.25) MMA agrees with the optimality criteria: Φ 0.373 W against 0.374 W. The optimality criteria have one constraint, the volume; MMA takes any. `immersed_topology_bend_min_volume.toml` turns the problem around: `objective = "volume"` minimises the fluid volume with Φ ≤ `power_limit` (0.6 W). For Stokes flow at a fixed flow rate Φ = Δp·Q, so this is the smallest channel for a given pressure drop. The search ends at Φ = 0.600 W with a fluid fraction of 0.203 (150 updates, about 15 s each).
+
+The optimiser is checked on analytic problems in `crates/foehncraft-opt`: Svanberg's cantilever beam (f = 1.33996 at x = 6.016, 5.309, 4.494, 3.502, 2.153; MMA on the box [1, 10], GCMMA also on [0.01, 100]), a problem with two active constraints and known multipliers, an unconstrained problem and an infeasible start.
+
+```sh
+target/release/foehn flow examples/cases/flow/immersed_topology_bend_mma.toml --out output/mma
+target/release/foehn flow examples/cases/flow/immersed_topology_bend_min_volume.toml --out output/vol
+python3 -m tools.plot.topology_mma docs/figures/gallery/topology_mma.png output/helm output/mma output/vol
+cargo test -p foehncraft-opt --release
+```
+
+Recipe: [392b](../recipes/immersed.md#topology-mma-recipe). Case files: `immersed_topology_bend_mma.toml`, `immersed_topology_bend_min_volume.toml`. Gaps: inside the search only MMA runs (GCMMA needs extra flow solves per design and is in the generic `solve` driver only); one volume or power constraint so far; the dual of several constraints is solved by projected gradient, not a Newton method.
+
+---
+
+<a id="topology-extrusion"></a>
+## 392c. Topology search of an extruded part (step 30, T1c)
+
+<img src="../figures/gallery/topology_extrusion.png" alt="Six panels in two rows, each a top view of the unit square. Top row, the extrusion along z: the design in the layer at the wall and in the middle layer is the same blue channel from the upper left to the lower right in a magenta solid, and the map of the spread along z is blue (zero) everywhere. Bottom row, the freeform design: the two layers differ slightly at the edge of the channel, and the spread map shows values up to 0.6 along both channel edges." width="1950" height="1260">
+
+An aluminium profile is the same in every cross-section. `extrusion_axis = "z"` makes the part an extrusion along that axis (D392): the cells of the design region are grouped into columns along the axis, every column has one design variable, and the sensitivity of a column is the sum over its cells. The filtered field is averaged over each column (volume-weighted), so the design is constant along the axis exactly, not only to a tolerance; the filter and the projection act on the cross-section.
+
+`immersed_topology_bend_extruded.toml` is the bend as a 3D duct between two walls (30 × 30 × 6 cells, Stokes flow) designed as an extrusion; `immersed_topology_bend_3d.toml` is the same case without the constraint. The extrusion has a spread of 0 along z in every column; the freeform design differs by up to 0.6 between the layers. The constraint costs power: Φ 4.625 W against 4.484 W (3 %). Both runs take about 22 s.
+
+```sh
+target/release/foehn flow examples/cases/flow/immersed_topology_bend_extruded.toml --out output/ext
+target/release/foehn flow examples/cases/flow/immersed_topology_bend_3d.toml --out output/free
+python3 -m tools.plot.topology_extrusion docs/figures/gallery/topology_extrusion.png output/ext output/free
+```
+
+Recipe: [392c](../recipes/immersed.md#topology-extrusion-recipe). Case files: `immersed_topology_bend_extruded.toml`, `immersed_topology_bend_3d.toml`. Gaps: the columns come from the centroids in the plane (a mesh that is not an extrusion along the axis has columns of different cell counts, handled by the volume weights); the surface `topology.stl` is the 3D iso-surface, not a 2D profile; fitting primitives to the cross-section is stage T4c.

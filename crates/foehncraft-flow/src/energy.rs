@@ -73,6 +73,24 @@ pub struct EnergySection {
     /// small: oils, lubrication gaps, high-speed gas flows).
     #[serde(default)]
     pub viscous_heating: bool,
+    /// With `[species] properties = "mixture"`: the steady outer iteration
+    /// from which the energy equation is corrected to the sensible
+    /// enthalpy of the mixture (the h-form of D150 for mixtures: h_s(T, Y)
+    /// in convection and storage, the enthalpy of the diffusing species,
+    /// the standard heat of reaction); from there it takes full effect over
+    /// 100 iterations (default 500; 0 from the start;
+    /// a transient run corrects every step). Before, the temperature form
+    /// alone runs, which brings the fractions near their balance: the
+    /// correction holds the species residuals weighted with h_s,i, and
+    /// from a start state far from it the first iterations diverge.
+    #[serde(default = "default_mixture_enthalpy_start")]
+    pub mixture_enthalpy_start: usize,
+    /// With `[species] properties = "mixture"`: correct the temperature
+    /// equation to the sensible enthalpy of the mixture (default true; see
+    /// `mixture_enthalpy_start`). Off: the temperature form alone (the earlier behaviour),
+    /// whose first-law balance misses a few per cent.
+    #[serde(default = "yes")]
+    pub mixture_enthalpy: bool,
     /// Refresh c_p, k and μ from the temperature every outer iteration
     /// (default true). Off: the properties stay those at `[fluid]
     /// temperature`.
@@ -818,6 +836,14 @@ pub struct RegionSource {
 
 fn yes() -> bool {
     true
+}
+
+/// The outer iterations over which the mixture's h-form correction grows
+/// to full effect (see [`EnergySection::mixture_enthalpy_start`]).
+pub const MIXTURE_ENTHALPY_RAMP: usize = 100;
+
+fn default_mixture_enthalpy_start() -> usize {
+    500
 }
 
 fn default_prt() -> f64 {

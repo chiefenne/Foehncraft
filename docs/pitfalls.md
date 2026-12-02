@@ -1029,6 +1029,26 @@ Found with the circuits behind the walls (SF7c, #356):
   run never stopped, the gas and wall powers out of balance by 5.5 %. The
   mean now starts again whenever the emission has moved by more than the
   noise of one call since the last call (#384).
+- **In an optically thick gas the noise of a call moves every cell.** With
+  the FSCK and SLW tables of real H₂O/CO₂ (gallery 387f, κ up to 296 1/m)
+  each cell absorbs nearly what it emits, so the noise of one call shifts
+  each cell's temperature, and its emission, at random. The controller
+  summed |E(T) − E(T*)| cell by cell, read that noise as a moving field,
+  called at every `interval` and restarted the mean at every call: 600
+  calls in 3000 iterations and no stop, the energy residual held at the
+  noise (7·10⁻⁶). The change is now summed with its sign within blocks of
+  about √n neighbouring cells (faces of a wall group): 20 calls, steady in
+  198 iterations, the same heat to 0.2 %. Summing over whole groups
+  instead also stopped the duct, but missed a front moving within a group
+  and lost accuracy in the honeycomb charge (3 K against the dense
+  schedule instead of about 2 K). `result.json` `radiation` `in_mean` 1 at
+  the end of a run is the sign of such a restart loop.
+- **A running mean whose calls each move little can still be stale.** With
+  a low `change` the calls of the honeycomb charge came often, each after
+  a small move, so the mean never restarted (it restarted on the move
+  since the last call only) and averaged absorbed powers of temperatures
+  long left: 15 to 20 K off the dense schedule. The mean now restarts on
+  the drift since its first call.
 - **A frozen-flow step does not reach its own tolerance with radiation in
   it.** Each call brings new statistical noise into the source, so the
   energy solves of a step run to `iterations` (20) instead of stopping at
@@ -1073,3 +1093,22 @@ Found with the circuits behind the walls (SF7c, #356):
   walls are look-ups too: a table that starts above the coldest wall
   temperature clamps every wall emission, so start the temperature axis at
   or below the coldest wall (#387).
+
+## Interfaces are inside the domain
+
+Found with the FSCK duct (RA4) and the flue-gas channel, 2026-11-30:
+
+- The temperature summary of a conjugate case lists each interface as a
+  row next to the boundaries (`interface-<region>`), for the report. The
+  energy is solved on the full mesh, so an interface is an interior face:
+  a ledger that books such a row as a boundary counts the interface heat
+  once, from one side, and reports it as an imbalance. Book interfaces as
+  internal pairs (both sides) and close a domain account on true
+  boundaries, sources, work and storage only. A case where fluids and
+  solids alternate in series (the concentric pipes) hides the mistake,
+  because the one-sided rows nearly cancel; test on a case with one solid
+  between the fluid and an outer boundary.
+- The energy equation is weighted with ρ c_p, so its face coefficient is
+  the conductivity k, not ρ Γ: k (T_w − T_P)/d_n is already W/m². Code
+  written for passive scalars (divide by ρ for the kinematic flux) gives
+  1/ρ times the heat flux on the temperature.

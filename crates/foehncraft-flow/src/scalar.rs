@@ -761,6 +761,10 @@ struct EnergyField {
     k_face: Vec<f64>,
     /// The heat source per cell of the last refresh (W/m³), q''' + Φ.
     heat: Vec<f64>,
+    /// Of `heat`, the heat release of the reactions of a reacting flow
+    /// (W/m³, SF2b/SF3), empty without reactions: the first-law summary
+    /// lists it as its own row.
+    reaction_cell: Vec<f64>,
     /// Cell centroids (the source expression).
     cells: Vec<[f64; 3]>,
     /// μ(T) per face of the last refresh, if the viscosity follows T.
@@ -769,6 +773,15 @@ struct EnergyField {
     /// "mixture"`): c_p per cell and face, λ and μ per face, in place of
     /// the fluid's.
     mixture: Option<MixtureProps>,
+    /// With `properties = "mixture"`: what the h-form correction (D150)
+    /// of the mixture takes, set before each refresh.
+    mix_h: Option<MixtureEnthalpy>,
+    /// Steady refreshes of the energy equation with a mixture so far, and
+    /// the iteration from which the mixture's correction acts.
+    mix_count: usize,
+    mix_start: usize,
+    /// `[energy] mixture_enthalpy`.
+    mix_on: bool,
     /// h_s(T) per material, in which the equation is conservative (D150).
     h: Vec<crate::energy::Enthalpy>,
     /// The thermal wall function on the fluid side of the interface faces
@@ -878,6 +891,98 @@ pub struct MixtureProps {
     pub k_face: Vec<f64>,
     /// μ per face.
     pub mu_face: Vec<f64>,
+}
+
+/// The h-form correction (D150) of a species mixture: the energy equation
+/// is conservative in the sensible enthalpy of the mixture
+/// h_s(T, Y) = Σ_i Y_i h_s,i(T), and its residual at convergence is that of
+///
+///   ∂(ρ h_s)/∂t + ∇·(ρ u h_s) = ∇·(λ ∇T) − ∇·(Σ_i h_s,i J_i) − Σ_i h°_f,i ω_i
+///
+/// (convection and storage in h_s, the enthalpy that the diffusion of the
+/// species carries, the standard heat of reaction).
+/// Mass fractions per species per cell.
+type Fractions = Vec<Vec<f64>>;
+
+#[derive(Debug, Clone, Default)]
+struct MixtureEnthalpy {
+    /// The species (closure last).
+    species: Vec<foehncraft_kernels::species::Species>,
+    /// Y per species per cell (own and halo cells), per boundary face.
+    y: Vec<Vec<f64>>,
+    yb: Vec<Vec<f64>>,
+    /// Y per species of the two old levels of a transient case.
+    old: Option<(Fractions, Fractions)>,
+    /// ρD_i |S|²/(d·S) per face of each transported species (with the
+    /// turbulent part of its last solve).
+    diff: Vec<Vec<f64>>,
+    /// −V Σ_i h°_f,i ω_i per cell (W), with reactions.
+    formation: Option<Vec<f64>>,
+    /// An evaporating spray: the vapour species and the vapour mass source
+    /// S_v per cell (cell, kg/s) of the iterate.
+    spray: Option<(foehncraft_kernels::species::Species, Vec<(u32, f64)>)>,
+    /// The liquid the fog hands over to parcels (C3, D400): the liquid
+    /// species and the mass source per cell (cell, kg/s, ≤ 0).
+    fog: Option<(foehncraft_kernels::species::Species, Vec<(u32, f64)>)>,
+}
+
+/// The weight of the mixture's h-form correction in steady refresh `k`
+/// (from 1) with the correction from iteration `start` on: 0 up to
+/// `start`, then growing linearly to 1 over
+/// [`crate::energy::MIXTURE_ENTHALPY_RAMP`] iterations.
+fn mixture_weight(k: usize, start: usize) -> f64 {
+    let ramp = crate::energy::MIXTURE_ENTHALPY_RAMP;
+    if k <= start {
+        0.0
+    } else {
+        ((k - start) as f64 / ramp as f64).min(1.0)
+    }
+}
+
+impl MixtureEnthalpy {
+    fn of(y: &[Vec<f64>], i: usize, sp: &[foehncraft_kernels::species::Species], t: f64) -> f64 {
+        sp.iter()
+            .zip(y)
+            .map(|(d, y)| y[i] * species_sensible(d, t))
+            .sum()
+    }
+
+    /// h_s of cell `c` at T.
+    fn cell(&self, c: usize, t: f64) -> f64 {
+        Self::of(&self.y, c, &self.species, t)
+    }
+
+    /// h_s of boundary face `fb` at T.
+    fn face(&self, fb: usize, t: f64) -> f64 {
+        Self::of(&self.yb, fb, &self.species, t)
+    }
+
+    /// h_s of cell `c` at T with the mass fractions of old level `k` (1, 2).
+    fn cell_old(&self, k: usize, c: usize, t: f64) -> f64 {
+        match &self.old {
+            Some((y1, y2)) => Self::of(if k == 1 { y1 } else { y2 }, c, &self.species, t),
+            None => self.cell(c, t),
+        }
+    }
+
+    /// The enthalpy that the diffusion of the species carries into the
+    /// owner through face `f` (W): Σ_i (h_s,i − h_s,N)(T_f) ρD_i
+    /// |S|²/(d·S) (Y_i,N − Y_i,P), the closure species N taking the rest of
+    /// the mass flux; `y_n` the neighbour's (or the boundary face's)
+    /// fractions at index `j`.
+    fn diffusion(&self, f: usize, o: usize, y_n: &[Vec<f64>], j: usize, t: f64) -> f64 {
+        let n = self.species.len();
+        let hn = species_sensible(&self.species[n - 1], t);
+        (0..n - 1)
+            .map(|i| {
+                let d = self.diff[i][f];
+                if d == 0.0 {
+                    return 0.0;
+                }
+                (species_sensible(&self.species[i], t) - hn) * d * (y_n[i][j] - self.y[i][o])
+            })
+            .sum()
+    }
 }
 
 impl EnergyField {
@@ -1068,8 +1173,13 @@ pub struct ScalarWall {
     pub a: Vec<f64>,
     /// b per boundary face.
     pub b: Vec<f64>,
-    /// ρ Γ per boundary face.
+    /// ρ Γ per boundary face; of the temperature, whose equation is
+    /// weighted with ρ c_p, the conductivity k.
     pub gamma: Vec<f64>,
+    /// The temperature: ρ c_p of the cell of each boundary face (J/(m³ K)),
+    /// for the dimensionless wall temperature; none for the other scalars
+    /// (and in restart files).
+    pub capacity: Option<Vec<f64>>,
 }
 
 /// Results of the scalar solves of one outer iteration.
@@ -1142,6 +1252,26 @@ pub struct Scalars {
     spray_species: Option<SpraySpecies>,
     /// The source buffers (S_u, S_p) of the fields that take the spray.
     spray_bufs: BTreeMap<String, (Buf, Buf)>,
+    /// The liquid the fog hands over to parcels in the step (fog track C3,
+    /// D400).
+    fog_sink: Option<FogSink>,
+}
+
+/// The liquid the fog hands over to parcels in a time step (fog track C3,
+/// D400): a sink of the gas at the gas's own state. Per cell (cell, m) with
+/// m ≥ 0 the mass (kg/s) the liquid species loses and the continuity with
+/// it; in the non-conservative form of the equations (D116) the liquid
+/// field takes −m (on the diagonal, so that it stays ≥ 0) and every field
+/// +m Y (the concentration by the mass removed), so that the conserved
+/// liquid loses exactly m and the other species nothing. The energy
+/// equation gets no T-form source (the mass leaves at the cell's
+/// temperature); the mixture's h-form correction takes −m (h_s,l − h_s).
+#[derive(Debug, Clone, Default)]
+pub struct FogSink {
+    /// The scalar field of the liquid species (`Y_H2O(L)`).
+    pub field: String,
+    /// (cell, m) with m ≥ 0 (kg/s).
+    pub rows: Vec<(u32, f64)>,
 }
 
 /// The sources of an evaporating spray in the species equations (SP4,
@@ -1158,6 +1288,28 @@ pub struct SpraySpecies {
     pub vapour: String,
     /// (cell, a, b, s_c, ρ V).
     pub rows: Vec<(u32, f64, f64, f64, f64)>,
+    /// Where the vapour comes from.
+    pub origin: VapourOrigin,
+}
+
+/// The source of the vapour rows of [`SpraySpecies`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum VapourOrigin {
+    /// Evaporating droplets (SP4, SP5).
+    #[default]
+    Spray,
+    /// The moist matrix of porous regions ([`crate::moisture`]).
+    BedMoisture,
+}
+
+impl VapourOrigin {
+    /// The name in the ledger.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Spray => "spray",
+            Self::BedMoisture => "bed moisture",
+        }
+    }
 }
 
 impl SpraySpecies {
@@ -1460,6 +1612,7 @@ impl Scalars {
             species: None,
             spray_species: None,
             spray_bufs: BTreeMap::new(),
+            fog_sink: None,
         };
         let cells: Vec<[f64; 3]> = geo.cell_centroid[..nc].to_vec();
         s.set_values(dev, &cells, 0.0, true)?;
@@ -1592,10 +1745,62 @@ impl Scalars {
         );
         let xf = &self.xf;
         let eps_cell = self.eps_cell;
+        // the h-form of a species mixture (D150 for mixtures): the fractions,
+        // the species' face diffusivities and the standard heat of reaction
+        // of this solve's start
+        let mix_h = self.mixture_enthalpy(dev, tr)?;
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.mix_h = mix_h;
+        }
+        // the fog's handover (C3, D400) per unit ρ V of the current density
+        #[allow(clippy::type_complexity)]
+        let fog_rows: Option<(String, Vec<(usize, f64, f64)>)> = match (
+            self.fog_sink.as_ref(),
+            self.fields.iter().find_map(|f| f.energy.as_deref()),
+        ) {
+            (Some(fs), Some(e)) => Some((
+                fs.field.clone(),
+                fs.rows
+                    .iter()
+                    .map(|&(c, m)| {
+                        let c = c as usize;
+                        (c, m, e.cell_rho(c) * e.volume[c])
+                    })
+                    .collect(),
+            )),
+            _ => None,
+        };
         // the mixture (SF1) is that of the fields at the start of the solve
         // and is renewed at its end, so that it depends on the solved fields
         // only (a restart continues bitwise)
-        for f in self.fields.iter_mut() {
+        // a transient mixture with the energy equation solves its species
+        // first and renews the mixture before the energy equation: the
+        // h-form correction (D150 for mixtures) then takes the fractions of
+        // this iteration, not those of the step before (with one outer
+        // iteration per step the correction lagged a step, a fog box missed
+        // 2.2 % of its first law; with the species first 7e-4, and 1e-10 with
+        // two outer iterations)
+        let species_first = tr
+            && self.fields.iter().any(|f| f.energy.is_some())
+            && self
+                .species
+                .as_deref()
+                .is_some_and(|sp| !sp.fields.is_empty());
+        let energy_ix = self.fields.iter().position(|f| f.energy.is_some());
+        let mut order: Vec<usize> = (0..self.fields.len()).collect();
+        if species_first && let Some(ei) = energy_ix {
+            order.retain(|&i| i != ei);
+            order.push(ei);
+        }
+        for idx in order {
+            if species_first && Some(idx) == energy_ix {
+                refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)?;
+                let mix_h = self.mixture_enthalpy(dev, tr)?;
+                if let Some(e) = self.fields[idx].energy.as_deref_mut() {
+                    e.mix_h = mix_h;
+                }
+            }
+            let f = &mut self.fields[idx];
             let s = f.settings.clone();
             let alpha = s.alpha(tr);
             // the heat-flux mode in a domain whose temperature no boundary
@@ -1787,39 +1992,54 @@ impl Scalars {
                 };
                 // the vapour and the dilution of an evaporating spray
                 // (SP4, SP5): S_u and S_p per unit ρ V, the slope implicit
+                let fog = fog_rows.as_ref().filter(|_| f.energy.is_none());
                 let (su, sp) = match (
                     self.spray_species.as_ref().filter(|_| f.energy.is_none()),
                     self.spray_bufs.get(&f.name),
                 ) {
-                    (Some(ss), Some(&(bu, bp))) => {
+                    (ss, Some(&(bu, bp))) if ss.is_some() || fog.is_some() => {
                         let y = dev.download(f.phi)?;
                         let mut u = match f.su {
                             Some(b) => dev.download(b)?,
                             None => vec![0.0; y.len()],
                         };
-                        let mut p = match robin_sp {
+                        let mut p = match robin_sp.or(f.reaction_sp.as_ref().map(|r| r.0)) {
                             Some(b) => dev.download(b)?,
                             None => vec![0.0; y.len()],
                         };
-                        let vap = f.name == ss.vapour;
-                        for &(c, a, b, sc, rv) in &ss.rows {
-                            let c = c as usize;
-                            if vap {
-                                // a net sink (a < 0) goes on the diagonal
-                                // at the iterate, a/Y_k · Y, so that Y
-                                // stays positive; the converged value is
-                                // the same
-                                if a >= 0.0 {
-                                    u[c] += a / rv;
-                                } else {
-                                    p[c] += a / (rv * y[c].max(1e-12));
+                        if let Some(ss) = ss {
+                            let vap = f.name == ss.vapour;
+                            for &(c, a, b, sc, rv) in &ss.rows {
+                                let c = c as usize;
+                                if vap {
+                                    // a net sink (a < 0) goes on the
+                                    // diagonal at the iterate, a/Y_k · Y,
+                                    // so that Y stays positive; the
+                                    // converged value is the same
+                                    if a >= 0.0 {
+                                        u[c] += a / rv;
+                                    } else {
+                                        p[c] += a / (rv * y[c].max(1e-12));
+                                    }
+                                    p[c] -= b / rv;
                                 }
-                                p[c] -= b / rv;
+                                if sc > 0.0 {
+                                    p[c] -= sc / rv;
+                                } else {
+                                    u[c] -= sc * y[c] / rv;
+                                }
                             }
-                            if sc > 0.0 {
-                                p[c] -= sc / rv;
-                            } else {
-                                u[c] -= sc * y[c] / rv;
+                        }
+                        // the fog's liquid handed over to parcels (C3,
+                        // D400): −m on the diagonal of the liquid, +m Y
+                        // of every field (the mass removed)
+                        if let Some((liquid, rows)) = fog {
+                            let own = f.name == *liquid;
+                            for &(c, m, rv) in rows {
+                                if own {
+                                    p[c] -= m / (rv * y[c].max(1e-12));
+                                }
+                                u[c] += m * y[c] / rv;
                             }
                         }
                         dev.upload(bu, &u)?;
@@ -1982,6 +2202,16 @@ impl Scalars {
         has_old: bool,
         extrapolate: Option<f64>,
     ) -> Result<()> {
+        // a moist matrix (crate::moisture) holds its gas at the sorption
+        // equilibrium within a small fraction of a step: an extrapolated
+        // start value overshoots it, and the latent heat of the matrix rows,
+        // linearised at that start value, would pin the matrix temperature
+        // to it; such runs start each step from the values of the last
+        let extrapolate = if self.porous_matrix().is_some_and(|pm| pm.moisture.is_some()) {
+            None
+        } else {
+            extrapolate
+        };
         for f in &mut self.fields {
             if let Some(pm) = f
                 .energy
@@ -2131,6 +2361,31 @@ impl Scalars {
                 psi: None,
                 wall: None,
             });
+            // the moisture of a moist matrix (crate::moisture)
+            if let Some((x, xo)) = pm.moisture_field(t.len()) {
+                out.push(ScalarState {
+                    name: crate::moisture::FIELD.to_string(),
+                    phi: x,
+                    old: f.old.map(|_| xo),
+                    psi: None,
+                    wall: None,
+                });
+            }
+            // and its water activity and drying rate (outputs only)
+            if let Some((aw, rate)) = pm.moisture_outputs(t.len()) {
+                for (name, phi) in [
+                    (crate::moisture::ACTIVITY_FIELD, aw),
+                    (crate::moisture::RATE_FIELD, rate),
+                ] {
+                    out.push(ScalarState {
+                        name: name.to_string(),
+                        phi,
+                        old: None,
+                        psi: None,
+                        wall: None,
+                    });
+                }
+            }
         }
         Ok(out)
     }
@@ -2153,10 +2408,18 @@ impl Scalars {
                     wall: {
                         let g = dev.download(f.gamma)?;
                         let ni = g.len() - f.rules.len();
+                        let capacity = match f.energy.as_deref() {
+                            Some(e) => {
+                                let c = dev.download(e.capacity)?;
+                                Some((ni..g.len()).map(|fi| c[e.owner[fi] as usize]).collect())
+                            }
+                            None => None,
+                        };
                         Some(ScalarWall {
                             a: dev.download(f.bc_a)?,
                             b: dev.download(f.bc_b)?,
                             gamma: g[ni..].to_vec(),
+                            capacity,
                         })
                     },
                 })
@@ -2197,6 +2460,12 @@ impl Scalars {
             {
                 Some(s) => pm.load(&s.phi, s.old.as_deref())?,
                 None => missing.push(crate::porous_energy::FIELD.to_string()),
+            }
+            if pm.moisture.is_some() {
+                match states.iter().find(|s| s.name == crate::moisture::FIELD) {
+                    Some(s) => pm.load_moisture(&s.phi, s.old.as_deref()),
+                    None => missing.push(crate::moisture::FIELD.to_string()),
+                }
             }
         }
         // the mixture of the loaded mass fractions and temperature
@@ -2313,6 +2582,216 @@ impl Scalars {
         self.energy_storage_of_on(dev, only, None)
     }
 
+    /// The heat release of the reactions per cell (W, of
+    /// [`Scalars::energy_source_cells`]); `None` without reactions.
+    fn energy_reaction_cells(&self) -> Option<Vec<f64>> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        (!e.reaction_cell.is_empty()).then(|| {
+            e.reaction_cell
+                .iter()
+                .zip(&e.volume)
+                .map(|(q, v)| q * v)
+                .collect()
+        })
+    }
+
+    /// With `properties = "mixture"` and the energy equation: the sensible
+    /// enthalpy h_s(T, Y) = Σ_i Y_i (h_i(T) − h_i(T₀)), T₀ = 298.15 K, of
+    /// the mixture at boundary face `fb` (J/kg), with the mass fractions
+    /// of that face; `None` otherwise (the material's h_s is used).
+    fn mixture_sensible(&self, fb: usize, t: f64) -> Option<f64> {
+        let sp = self.species.as_deref()?;
+        if sp.properties() != crate::species::PropertyModel::Mixture
+            || sp.y_bface.first().is_none_or(|y| y.len() <= fb)
+        {
+            return None;
+        }
+        Some(
+            sp.res
+                .data
+                .iter()
+                .zip(&sp.y_bface)
+                .map(|(d, y)| y[fb] * species_sensible(d, t))
+                .sum(),
+        )
+    }
+
+    /// With reactions and `properties = "mixture"`: the heat release of the
+    /// reactions at the standard state per cell, −V Σ_i h°_f,i ω_i (W),
+    /// ω_i = ρ (S_u + S_p Y_i) the net production of the transported
+    /// species and the closure species the rest. It is what the boundary
+    /// flows of the sensible enthalpy of the mixture balance; the energy
+    /// rows take −Σ h_i(T) ω_i, which differs by Σ h_s,i ω_i.
+    fn reaction_formation_cells(&self, dev: &mut dyn FlowDevice) -> Result<Option<Vec<f64>>> {
+        if self
+            .fields
+            .iter()
+            .find_map(|f| f.energy.as_deref())
+            .is_none_or(|e| e.reaction_cell.is_empty())
+        {
+            return Ok(None);
+        }
+        self.formation_cells(dev)
+    }
+
+    /// With `properties = "mixture"`, the energy equation and reactions:
+    /// −V Σ_i h°_f,i ω_i per cell (W), see [`Self::reaction_formation_cells`].
+    fn formation_cells(&self, dev: &mut dyn FlowDevice) -> Result<Option<Vec<f64>>> {
+        let (Some(sp), Some(e)) = (
+            self.species.as_deref(),
+            self.fields.iter().find_map(|f| f.energy.as_deref()),
+        ) else {
+            return Ok(None);
+        };
+        if sp.properties() != crate::species::PropertyModel::Mixture {
+            return Ok(None);
+        }
+        let Some(rs) = self.species_reaction() else {
+            return Ok(None);
+        };
+        let n = sp.res.data.len();
+        let hf = |i: usize| species_sensible_zero(&sp.res.data[i]);
+        let hn = hf(n - 1);
+        let nc = self.nc;
+        let mut out = vec![0.0; nc];
+        for (j, ((r, slope), &fi)) in rs.iter().zip(&sp.fields).enumerate() {
+            let y = match slope {
+                Some(_) => dev.download(self.fields[fi].phi)?,
+                None => Vec::new(),
+            };
+            let dh = hf(j) - hn;
+            for c in 0..nc {
+                let mut w = r[c];
+                if let Some(p) = slope {
+                    w += p[c] * y[c];
+                }
+                out[c] -= e.cell_rho(c) * e.volume[c] * dh * w;
+            }
+        }
+        Ok(Some(out))
+    }
+
+    /// With `properties = "mixture"` and the energy equation: what the
+    /// h-form correction of the mixture takes ([`MixtureEnthalpy`]), from
+    /// the mixture of the last refresh, the old levels of the fractions in
+    /// a transient solve (`transient`) and the face diffusivities of the
+    /// species' last solve.
+    fn mixture_enthalpy(
+        &self,
+        dev: &mut dyn FlowDevice,
+        transient: bool,
+    ) -> Result<Option<MixtureEnthalpy>> {
+        let Some(sp) = self.species.as_deref() else {
+            return Ok(None);
+        };
+        // (not yet with a phase change of the VOF or the two-fluid model,
+        // whose mass sources carry an enthalpy its heat books in T form; an
+        // evaporating spray is corrected below, [`MixtureEnthalpy::spray`])
+        let plain = self
+            .fields
+            .iter()
+            .find_map(|f| f.energy.as_deref())
+            .is_some_and(|e| e.mix_on && e.phase_heat.is_none());
+        if sp.properties() != crate::species::PropertyModel::Mixture
+            || sp.y_cell.is_empty()
+            || !plain
+        {
+            return Ok(None);
+        }
+        let spray = match &self.spray_species {
+            Some(ss) => match self.spray_vapour_species() {
+                Some(v) => Some((v, ss.rows.iter().map(|r| (r.0, r.3)).collect())),
+                // the vapour is not a transported species of the mixture
+                None => return Ok(None),
+            },
+            None => None,
+        };
+        let fog = match &self.fog_sink {
+            Some(fs) => {
+                let k = sp
+                    .fields
+                    .iter()
+                    .position(|&i| self.fields[i].name == fs.field);
+                match k.and_then(|k| sp.res.data.get(k).copied()) {
+                    Some(d) => Some((d, fs.rows.iter().map(|&(c, m)| (c, -m)).collect())),
+                    None => return Ok(None),
+                }
+            }
+            None => None,
+        };
+        let nf = sp.dgeo.len();
+        let mut diff = Vec::with_capacity(sp.fields.len());
+        for &i in &sp.fields {
+            let g = dev.download(self.fields[i].gamma)?;
+            diff.push(if g.len() == nf {
+                g.iter().zip(&sp.dgeo).map(|(g, d)| g * d).collect()
+            } else {
+                Vec::new()
+            });
+        }
+        if diff.iter().any(Vec::is_empty) {
+            diff.clear();
+        }
+        let old = if transient {
+            let mut l1 = Vec::with_capacity(sp.res.len());
+            let mut l2 = Vec::with_capacity(sp.res.len());
+            let mut ok = true;
+            for &i in &sp.fields {
+                let f = &self.fields[i];
+                match f.old {
+                    Some((o1, o2, _)) => {
+                        l1.push(dev.download(f.content.map_or(o1, |c| c.0))?);
+                        l2.push(dev.download(f.content.map_or(o2, |c| c.1))?);
+                    }
+                    None => ok = false,
+                }
+            }
+            ok.then(|| {
+                for l in [&mut l1, &mut l2] {
+                    let n = l.first().map_or(0, Vec::len);
+                    let last = (0..n)
+                        .map(|c| (1.0 - l.iter().map(|y| y[c]).sum::<f64>()).max(0.0))
+                        .collect();
+                    l.push(last);
+                }
+                (l1, l2)
+            })
+        } else {
+            None
+        };
+        Ok(Some(MixtureEnthalpy {
+            species: sp.res.data.clone(),
+            y: sp.y_cell.clone(),
+            yb: sp.y_bface.clone(),
+            old,
+            diff,
+            formation: self.formation_cells(dev)?,
+            spray,
+            fog,
+        }))
+    }
+
+    /// The species data of the vapour of an evaporating spray, when the
+    /// vapour is a transported species of a `properties = "mixture"` gas
+    /// whose energy equation takes the mixture's h-form correction (D150,
+    /// `[energy] mixture_enthalpy`); `None` otherwise.
+    fn spray_vapour_species(&self) -> Option<foehncraft_kernels::species::Species> {
+        let ss = self.spray_species.as_ref()?;
+        let sp = self.species.as_deref()?;
+        if sp.properties() != crate::species::PropertyModel::Mixture {
+            return None;
+        }
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        if !e.mix_on || e.phase_heat.is_some() {
+            return None;
+        }
+        let k = sp
+            .fields
+            .iter()
+            .position(|&i| self.fields[i].name == ss.vapour)?;
+        sp.res.data.get(k).copied()
+    }
+
     /// q''' V per cell of the energy equation (W; empty without it).
     fn energy_source_cells(&self) -> Vec<f64> {
         self.fields
@@ -2353,6 +2832,14 @@ impl Scalars {
         );
         // the variable density (stage 7c): ρ and ∂ρ/∂t per cell
         let mut var_rho = e.var_rho.as_ref().map(std::borrow::Cow::Borrowed);
+        // a mixture (one rank): its h_s(T, Y), with the fractions of each
+        // level, as the equation stores it
+        let mix = if g.is_none() {
+            self.mixture_enthalpy(dev, true)?
+                .filter(|mx| mx.old.is_some() && mx.y.first().is_some_and(|y| y.len() >= t.len()))
+        } else {
+            None
+        };
         if let Some(g) = g {
             use crate::restart::FieldMap as _;
             t = g.cells(&t)?;
@@ -2384,9 +2871,17 @@ impl Scalars {
             }
             let m = mat_cell[c] as usize;
             let h = &e.h[m];
-            let mut l = a0 * h.at(t[c]) + a1 * h.at(t1[c]);
+            let hn = |x: f64| match &mix {
+                Some(mx) if m == 0 => mx.cell(c, x),
+                _ => h.at(x),
+            };
+            let ho = |k: usize, x: f64| match &mix {
+                Some(mx) if m == 0 => mx.cell_old(k, c, x),
+                _ => h.at(x),
+            };
+            let mut l = a0 * hn(t[c]) + a1 * ho(1, t1[c]);
             if a2 != 0.0 {
-                l += a2 * h.at(t2[c]);
+                l += a2 * ho(2, t2[c]);
             }
             match var_rho.as_deref().filter(|v| !v.rho[c].is_nan()) {
                 // the bounded convection Σ ṁ (h_f − h_P) adds h_P ∂ρ/∂t
@@ -2394,7 +2889,7 @@ impl Scalars {
                 // ledger is ∂(ρ h)/∂t (stage 7c)
                 Some(v) => {
                     let d = v.drho_dt.get(c).copied().unwrap_or(0.0);
-                    per[m] += volume[c] * (v.rho[c] * l / st.dt + h.at(t[c]) * d);
+                    per[m] += volume[c] * (v.rho[c] * l / st.dt + hn(t[c]) * d);
                 }
                 None => per[m] += e.mats[m].rho * volume[c] * l / st.dt,
             }
@@ -2439,6 +2934,17 @@ impl Scalars {
             .find_map(|f| f.energy.as_deref())
             .and_then(|e| e.cond.as_ref())
             .map(|c| c.report())
+            .unwrap_or_default()
+    }
+
+    /// The two regions of each interface of [`Scalars::energy_interfaces`],
+    /// in its order: `[into, from]`.
+    pub fn energy_interface_regions(&self) -> Vec<[String; 2]> {
+        self.fields
+            .iter()
+            .find_map(|f| f.energy.as_deref())
+            .and_then(|e| e.cond.as_ref())
+            .map(|c| c.report_regions())
             .unwrap_or_default()
     }
 
@@ -2805,6 +3311,69 @@ impl Scalars {
 
     /// The heat the phase change takes from the fluid at the temperature
     /// `t` (W, negative for evaporation), Σ (Q + G T_sat − G T), if set.
+    /// The volume terms of the energy equation summed per region (the
+    /// index of [`Scalars::energy_regions`]): q''' V, thermal radiation,
+    /// the latent heat of a volume-of-fluid case and the heat of a spray,
+    /// each `None` where the case has none (as the totals).
+    pub(crate) fn energy_volume_by_region(
+        &self,
+        t: &[f64],
+        n: usize,
+        formation: Option<&[f64]>,
+    ) -> RegionVolume {
+        let mut out = RegionVolume {
+            source: vec![0.0; n],
+            ..Default::default()
+        };
+        let Some(e) = self.fields.iter().find_map(|f| f.energy.as_deref()) else {
+            return out;
+        };
+        let reg = |c: usize| e.mat_cell.get(c).copied().unwrap_or(0) as usize;
+        let mut src: Vec<Vec<f64>> = vec![Vec::new(); n];
+        for (c, (h, v)) in e.heat.iter().zip(&e.volume).enumerate() {
+            src[reg(c)].push(h * v);
+        }
+        if let Some(fc) = formation.filter(|f| f.len() == e.reaction_cell.len()) {
+            // the standard heat of reaction of a mixture in place of the
+            // energy rows' −Σ h_i(T) ω_i
+            for (c, (q, v)) in e.reaction_cell.iter().zip(&e.volume).enumerate() {
+                src[reg(c)].push(fc[c] - q * v);
+            }
+        }
+        out.source = src.iter().map(|s| s.iter().exact_sum()).collect();
+        if !e.reaction_cell.is_empty() {
+            let mut r: Vec<Vec<f64>> = vec![Vec::new(); n];
+            for (c, (q, v)) in e.reaction_cell.iter().zip(&e.volume).enumerate() {
+                r[reg(c)].push(formation.map_or(q * v, |f| f[c]));
+            }
+            out.reaction = Some(r.iter().map(|s| s.iter().exact_sum()).collect());
+        }
+        let rows = |r: &[(u32, f64, f64)]| {
+            let mut s: Vec<Vec<f64>> = vec![Vec::new(); n];
+            for &(c, q, g) in r {
+                s[reg(c as usize)].push(q - g * t[c as usize]);
+            }
+            s.iter().map(|x| x.iter().exact_sum()).collect::<Vec<f64>>()
+        };
+        out.radiation = e.radiation_heat.as_ref().map(|r| rows(&r.0));
+        out.phase_change = e.phase_heat.as_ref().map(|r| rows(r));
+        if let Some(sr) = e.spray_heat.as_ref() {
+            let mut s: Vec<Vec<f64>> = vec![Vec::new(); n];
+            for &(c, q, g) in sr {
+                s[reg(c as usize)].push(q - g * t[c as usize]);
+            }
+            if let Some(sp) = &self.spray_species {
+                for &(c, _, _, sc, _) in &sp.rows {
+                    let c = c as usize;
+                    let h = &e.h[reg(c)];
+                    s[reg(c)].push(h.at(t[c]) * sc);
+                }
+            }
+            out.spray = Some(s.iter().map(|x| x.iter().exact_sum()).collect());
+        }
+        out
+    }
+
     pub(crate) fn energy_phase_total(&self, t: &[f64]) -> Option<f64> {
         let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
         let rows = e.phase_heat.as_ref()?;
@@ -2895,6 +3464,59 @@ impl Scalars {
         Ok(())
     }
 
+    /// The source of the step of one transported scalar by its name (per
+    /// m³ and s of ρφ; the fog moments, C2), added to its own source like
+    /// a reaction of the species; `implicit` S_p ≤ 0 (1/s) puts a sink on
+    /// the diagonal (the source S_u + S_p φ), so that the sink falls with
+    /// what the flow leaves in the cell and cannot drive φ below zero.
+    pub(crate) fn set_field_reaction(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        name: &str,
+        r: Vec<f64>,
+        implicit: Option<Vec<f64>>,
+    ) -> Result<()> {
+        let nc = self.nc;
+        let f = self
+            .fields
+            .iter_mut()
+            .find(|f| f.name == name)
+            .with_context(|| format!("no transported scalar `{name}`"))?;
+        anyhow::ensure!(
+            r.len() == nc,
+            "source of `{name}`: {} cells, the mesh has {nc}",
+            r.len()
+        );
+        let su = match f.su {
+            Some(b) => b,
+            None => {
+                let b = dev.alloc(nc)?;
+                f.su = Some(b);
+                b
+            }
+        };
+        if f.source_cells.len() == r.len() {
+            let v: Vec<f64> = f.source_cells.iter().zip(&r).map(|(a, b)| a + b).collect();
+            dev.upload(su, &v)?;
+        } else {
+            dev.upload(su, &r)?;
+        }
+        f.reaction = Some(r);
+        match implicit {
+            Some(p) => {
+                anyhow::ensure!(p.len() == nc, "implicit source of `{name}`");
+                let b = match &f.reaction_sp {
+                    Some((b, _)) => *b,
+                    None => dev.alloc(nc)?,
+                };
+                dev.upload(b, &p)?;
+                f.reaction_sp = Some((b, p));
+            }
+            None => f.reaction_sp = None,
+        }
+        Ok(())
+    }
+
     /// Makes the heat release of the energy rows linear in the transported
     /// species (SF3, steady): q = A + Σ_j B_j Y_j per cell (W/m³), taken
     /// with the mass fractions of the fields at each refresh of the energy,
@@ -2959,6 +3581,56 @@ impl Scalars {
         Ok(())
     }
 
+    /// Sets or clears the liquid the fog hands over to parcels in the step
+    /// (fog track C3, D400).
+    pub(crate) fn set_fog_sink(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        s: Option<FogSink>,
+    ) -> Result<()> {
+        if s.is_some() {
+            for f in &self.fields {
+                if f.energy.is_none() && !self.spray_bufs.contains_key(&f.name) {
+                    let a = dev.alloc(self.nc)?;
+                    let b = dev.alloc(self.nc)?;
+                    self.spray_bufs.insert(f.name.clone(), (a, b));
+                }
+            }
+        }
+        self.fog_sink = s;
+        Ok(())
+    }
+
+    /// The enthalpy (W, ≤ 0) the liquid the fog hands over to parcels takes
+    /// out of the gas at the temperature `t`, Σ −m h_s,l(T) in cell order,
+    /// as the ledger of the energy equation (in h_s) sees it; `None`
+    /// without a handover or when the energy equation is not in the
+    /// mixture's h-form.
+    pub(crate) fn energy_fog_total(&self, t: &[f64]) -> Option<f64> {
+        let fs = self.fog_sink.as_ref()?;
+        let sp = self.species.as_deref()?;
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        if !e.mix_on || e.phase_heat.is_some() {
+            return None;
+        }
+        let k = sp
+            .fields
+            .iter()
+            .position(|&i| self.fields[i].name == fs.field)?;
+        let l = sp.res.data.get(k).copied()?;
+        Some(
+            fs.rows
+                .iter()
+                .map(|&(c, m)| -m * species_sensible(&l, t[c as usize]))
+                .exact_sum(),
+        )
+    }
+
+    /// The liquid the fog hands over in the step, if set (C3, D400).
+    pub(crate) fn fog_sink(&self) -> Option<&FogSink> {
+        self.fog_sink.as_ref()
+    }
+
     /// The heat the spray gives the gas at the temperature `t` (W),
     /// Σ (Q + G T* − G T) in cell order, if a spray is set.
     ///
@@ -2966,6 +3638,37 @@ impl Scalars {
     /// in the non-conservative form, Σ h(T_P) S_c, joins: what the boundary
     /// enthalpy flows of the balance see leave with it.
     pub(crate) fn energy_spray_total(&self, t: &[f64]) -> Option<f64> {
+        if self
+            .spray_species
+            .as_ref()
+            .is_some_and(|s| s.origin == VapourOrigin::BedMoisture)
+        {
+            return None;
+        }
+        self.energy_vapour_rows_total(t)
+    }
+
+    /// The heat of the moist matrices ([`crate::moisture`]) at the gas
+    /// temperature `t` (W): what the vapour brings the gas (its rows and
+    /// the enthalpy of the added mass, as [`Scalars::energy_spray_total`])
+    /// plus the latent heat into the matrices; `None` without them.
+    pub(crate) fn energy_moisture_total(&self, t: &[f64]) -> Option<f64> {
+        if !self
+            .spray_species
+            .as_ref()
+            .is_some_and(|s| s.origin == VapourOrigin::BedMoisture)
+        {
+            return None;
+        }
+        let gas = self.energy_vapour_rows_total(t)?;
+        let latent = self
+            .porous_matrix()
+            .and_then(|pm| pm.latent_total())
+            .unwrap_or(0.0);
+        Some([gas, latent].iter().exact_sum())
+    }
+
+    fn energy_vapour_rows_total(&self, t: &[f64]) -> Option<f64> {
         let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
         let rows = e.spray_heat.as_ref()?;
         let mut v: Vec<f64> = rows
@@ -2973,10 +3676,18 @@ impl Scalars {
             .map(|&(c, q, g)| q - g * t[c as usize])
             .collect();
         if let Some(sp) = &self.spray_species {
+            // the enthalpy the added mass carries: with the mixture's
+            // h-form correction the sensible enthalpy of the vapour (the
+            // boundaries and the storage of the ledger are in h_s(T, Y)),
+            // else that of the material
+            let vap = self.spray_vapour_species();
             for &(c, _, _, sc, _) in &sp.rows {
                 let c = c as usize;
-                let h = &e.h[e.mat_cell.get(c).copied().unwrap_or(0) as usize];
-                v.push(h.at(t[c]) * sc);
+                let hv = match &vap {
+                    Some(d) => species_sensible(d, t[c]),
+                    None => e.h[e.mat_cell.get(c).copied().unwrap_or(0) as usize].at(t[c]),
+                };
+                v.push(hv * sc);
             }
         }
         Some(v.iter().exact_sum())
@@ -3547,9 +4258,53 @@ impl Scalars {
                 }
                 specs.push(sp);
             }
-            Some(Box::new(crate::porous_energy::Matrix::new(
-                disc, specs, &ts0, transient,
-            )?))
+            let names: Vec<String> = specs.iter().map(|s| s.name.clone()).collect();
+            let mut pm = crate::porous_energy::Matrix::new(disc, specs, &ts0, transient)?;
+            // the moisture of moist matrices (crate::moisture)
+            if let Some((field, models)) = crate::moisture::of(case) {
+                let mut x0 = vec![0.0; nc];
+                for (rname, _) in &models {
+                    let key = format!("regions.{rname}.porous.moisture.initial");
+                    let Some(init) = case.regions[rname]
+                        .porous
+                        .as_ref()
+                        .and_then(|p| p.moisture.as_ref())
+                        .and_then(|m| m.initial.as_ref())
+                    else {
+                        continue;
+                    };
+                    let v = expr::value(init, env, Vars::SPACE, &key)?;
+                    let i = mats
+                        .iter()
+                        .zip(&regions)
+                        .position(|(_, r)| r == rname)
+                        .map(|i| i as u32);
+                    for c in 0..nc {
+                        if Some(mat_cell[c]) == i {
+                            let x = v.at(geo.cell_centroid[c], 0.0);
+                            crate::need!(
+                                x >= 0.0 && x.is_finite(),
+                                EXPR_VALUE,
+                                "[regions.{rname}.porous.moisture] initial is {x} at {:?}; a \
+                                 moisture must be ≥ 0",
+                                geo.cell_centroid[c]
+                            );
+                            x0[c] = x;
+                        }
+                    }
+                }
+                let per: Vec<Option<crate::moisture::Model>> = names
+                    .iter()
+                    .map(|n| models.iter().find(|m| &m.0 == n).map(|m| m.1.clone()))
+                    .collect();
+                pm.set_moisture(
+                    per,
+                    field,
+                    case.fluid.operating_pressure.unwrap_or(101_325.0),
+                    &x0,
+                );
+            }
+            Some(Box::new(pm))
         };
         // the start coefficients: the fixed temperatures, zero gradients
         // elsewhere (the first refresh sets them all)
@@ -3586,6 +4341,13 @@ impl Scalars {
             || case.chemistry.is_some()
             || case.vof.phase_change.is_some()
             || case.radiation.is_some()
+            // a species mixture: the h-form correction of its h_s(T, Y)
+            // (D150 for mixtures) goes through the source, also without
+            // any heat source of the case
+            || case
+                .species
+                .as_ref()
+                .is_some_and(|s| s.properties == crate::species::PropertyModel::Mixture)
         {
             Some(put(&vec![0.0; nc])?)
         } else {
@@ -3740,6 +4502,10 @@ impl Scalars {
             heat: vec![0.0; nc],
             mu_face: None,
             mixture: None,
+            mix_h: None,
+            mix_count: 0,
+            mix_start: sec.mixture_enthalpy_start,
+            mix_on: sec.mixture_enthalpy,
             h: enthalpy,
             iface: None,
             iface_law: (turb.law, turb.prt),
@@ -3758,6 +4524,7 @@ impl Scalars {
             spray_heat: None,
             phase_heat: None,
             reaction_heat: None,
+            reaction_cell: Vec::new(),
             radiation_heat: None,
             radiation_out: Vec::new(),
             reaction_linear: None,
@@ -4432,23 +5199,25 @@ fn refresh_energy(
                 }
             }
         }
-        // the heat release of a reacting flow (SF2b)
+        // the heat release of a reacting flow (SF2b), kept per cell for
+        // its row of the first-law summary
+        let mut reaction = Vec::new();
         if let Some(l) = &e.reaction_linear {
             // (SF3, steady) with the current mass fractions
-            for (h, a) in heat.iter_mut().zip(&l.a) {
-                *h += a;
-            }
+            reaction = l.a.clone();
             for (b, &f) in l.b.iter().zip(&l.phi) {
                 let y = dev.download(f)?;
-                for ((h, b), y) in heat.iter_mut().zip(b).zip(&y) {
-                    *h += b * y;
+                for ((r, b), y) in reaction.iter_mut().zip(b).zip(&y) {
+                    *r += b * y;
                 }
             }
         } else if let Some(r) = &e.reaction_heat {
-            for (h, q) in heat.iter_mut().zip(r) {
-                *h += q;
-            }
+            reaction = r.clone();
         }
+        for (h, q) in heat.iter_mut().zip(&reaction) {
+            *h += q;
+        }
+        e.reaction_cell = reaction;
         // the pressure work dp₀/dt of a closed volume (stage 7c)
         if let Some(v) = e.var_rho.as_ref().filter(|v| v.pressure_work != 0.0) {
             for (h, r) in heat.iter_mut().zip(&v.rho) {
@@ -4491,11 +5260,26 @@ fn refresh_energy(
         // goes to the right-hand side, so that at convergence the residual
         // is that of h_s (zero for a constant c_p)
         let mut corr = vec![0.0; nc];
-        if e.h.iter().any(|h| !h.is_constant()) {
+        // a species mixture: h_s(T, Y) of the mixture in place of the
+        // material's, the enthalpy of the diffusing species and the
+        // standard heat of reaction
+        let mix = e.mix_h.take();
+        if mix.is_some() || e.h.iter().any(|h| !h.is_constant()) {
             // on ranks `tv` holds the halo cells too (their material is
             // the fluid's, `mc`); the correction of a halo cell belongs to
             // its own rank
-            let hc = |c: usize, x: f64| e.h[mc(c) as usize].at(x);
+            let hc = |c: usize, x: f64| match &mix {
+                Some(mx) if mx.y.first().is_some_and(|y| y.len() > c) => mx.cell(c, x),
+                _ => e.h[mc(c) as usize].at(x),
+            };
+            let hb = |f: usize, o: usize, x: f64| match &mix {
+                Some(mx) if mx.yb.first().is_some_and(|y| y.len() > f - ni) => mx.face(f - ni, x),
+                _ => hc(o, x),
+            };
+            let hold = |k: usize, c: usize, x: f64| match &mix {
+                Some(mx) if mx.y.first().is_some_and(|y| y.len() > c) => mx.cell_old(k, c, x),
+                _ => hc(c, x),
+            };
             let hv: Vec<f64> = (0..tv.len()).map(|c| hc(c, tv[c])).collect();
             for f in 0..nf {
                 let o = e.owner[f] as usize;
@@ -4510,16 +5294,59 @@ fn refresh_energy(
                 } else if mf >= 0.0 {
                     (tv[o], hv[o])
                 } else {
-                    (tf[f], hc(o, tf[f]))
+                    (tf[f], hb(f, o, tf[f]))
+                };
+                // the enthalpy the diffusing species carry into the owner
+                let jd = match &mix {
+                    Some(mx) if mx.diff.first().is_some_and(|d| d.len() == nf) => {
+                        if f < ni {
+                            mx.diffusion(f, o, &mx.y, e.neighbour[f] as usize, tf[f])
+                        } else if mx.yb.first().is_some_and(|y| y.len() > f - ni) {
+                            mx.diffusion(f, o, &mx.yb, f - ni, tf[f])
+                        } else {
+                            0.0
+                        }
+                    }
+                    _ => 0.0,
                 };
                 if o < nc {
-                    corr[o] += cf[f] * (tu - tv[o]) - mf * (hu - hv[o]);
+                    corr[o] += cf[f] * (tu - tv[o]) - mf * (hu - hv[o]) + jd;
                 }
                 if f < ni {
                     let n = e.neighbour[f] as usize;
                     if n < nc {
-                        corr[n] += -cf[f] * (tu - tv[n]) + mf * (hu - hv[n]);
+                        corr[n] += -cf[f] * (tu - tv[n]) + mf * (hu - hv[n]) - jd;
                     }
+                }
+            }
+            // an evaporating spray: its T-form rows take the vapour away
+            // from the mixture at the vapour's enthalpy, −S_v h_v(T) (in the
+            // liquid's reference, a constant apart); the h-form of the
+            // mixture, ρ Dh/Dt = E − S_v h_s(T, Y), takes the mixture's,
+            // so the difference S_v (h_s,v − h_s)(T) goes to the right
+            if let Some((v, rows)) = mix.as_ref().and_then(|mx| mx.spray.as_ref()) {
+                for &(c, sv) in rows {
+                    let c = c as usize;
+                    if c < nc {
+                        corr[c] += sv * (species_sensible(v, tv[c]) - hv[c]);
+                    }
+                }
+            }
+            // the fog's liquid handed over to parcels (C3, D400): it leaves
+            // at its own enthalpy, ρ Dh/Dt = S (h_s,l − h_s) with S ≤ 0 (no
+            // T-form row: the temperature of the gas is not changed by it)
+            if let Some((l, rows)) = mix.as_ref().and_then(|mx| mx.fog.as_ref()) {
+                for &(c, sm) in rows {
+                    let c = c as usize;
+                    if c < nc {
+                        corr[c] += sm * (species_sensible(l, tv[c]) - hv[c]);
+                    }
+                }
+            }
+            // the standard heat of reaction in place of −Σ h_i(T) ω_i
+            if let Some(fm) = mix.as_ref().and_then(|mx| mx.formation.as_ref()) {
+                for c in 0..nc.min(fm.len()).min(e.reaction_cell.len()) {
+                    corr[c] += fm[c] - e.reaction_cell[c] * e.volume[c];
                 }
             }
             if let Some((st, o1, o2)) = step {
@@ -4534,10 +5361,27 @@ fn refresh_energy(
                     let lt = cap[c] * (a0 * tv[c] + a1 * t1[c] + a2 * t2[c]);
                     let lh = rho[c]
                         * (a0 * hv[c]
-                            + a1 * hc(c, t1[c])
-                            + if a2 != 0.0 { a2 * hc(c, t2[c]) } else { 0.0 });
+                            + a1 * hold(1, c, t1[c])
+                            + if a2 != 0.0 {
+                                a2 * hold(2, c, t2[c])
+                            } else {
+                                0.0
+                            });
                     corr[c] += e.volume[c] * (lt - lh) / st.dt;
                 }
+            }
+        }
+        // a mixture: the correction holds the residuals of the species
+        // equations weighted with h_s,i, large while the fractions are far
+        // from their balance; a steady run takes it from iteration
+        // `mixture_enthalpy_start` on and lets it grow to full effect over
+        // MIXTURE_ENTHALPY_RAMP iterations (the converged field is that of
+        // the full correction)
+        if mix.is_some() && step.is_none() {
+            e.mix_count += 1;
+            let w = mixture_weight(e.mix_count, e.mix_start);
+            if w < 1.0 {
+                corr.iter_mut().for_each(|c| *c *= w);
             }
         }
         let mut v: Vec<f64> = (0..nc)
@@ -4939,6 +5783,12 @@ pub struct ScalarBoundarySummary {
     /// domain, −Σ ṁ_f h_s(T_f) (W), where mass crosses the boundary.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enthalpy_flow: Option<f64>,
+    /// An interface between two regions of a conjugate case, not a boundary
+    /// of the domain: the regions `[into, from]`, `heat_flow` going into
+    /// the first. The energy ledger books it as an internal exchange, which
+    /// cancels in the domain balance.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interface: Option<[String; 2]>,
 }
 
 /// The power thermal radiation takes out of the domain through one
@@ -4951,6 +5801,126 @@ pub struct RadiationOut {
     pub power: f64,
 }
 
+/// The enthalpy a periodic pair in the heat-flux mode carries into the
+/// domain: the stream enters side `a` with the bulk temperature of side `b`
+/// plus the jump, −ṁ c_p Δ = −Q (W, D109 (1)).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct PeriodicHeat {
+    /// The pair, `<a>–<b>`.
+    pub pair: String,
+    /// The enthalpy carried into the domain (W).
+    pub enthalpy_flow: f64,
+}
+
+/// The figures of a dryer ([`crate::moisture`]): what the moist matrices
+/// give the gas and what it costs the gas.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct DryerSummary {
+    /// The liquid evaporated into the gas (kg/h; negative: condensed).
+    pub evaporation_kg_h: f64,
+    /// The latent heat into the matrices (W; negative while drying).
+    pub latent_w: f64,
+    /// The sensible enthalpy the gas brings in and does not take out,
+    /// the convection of the balance (W): the heat the air gives up.
+    pub air_heat_w: f64,
+    /// `air_heat_w` per kg evaporated (kJ/kg), with evaporation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub specific_energy_kj_kg: Option<f64>,
+    /// The latent heat over the heat the air gives up, with evaporation and
+    /// heat from the air.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thermal_efficiency: Option<f64>,
+    /// The air that leaves the dryer, at the outlet that carries the most
+    /// mass out (`crate::moisture::outlet_air`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outlet: Option<OutletAir>,
+}
+
+/// The state of the air at an outlet of a dryer: the mixed-mean
+/// temperature and vapour mass fraction of the boundary, and their humid
+/// state ([`foehncraft_kernels::humid`]).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct OutletAir {
+    /// The outlet.
+    pub boundary: String,
+    /// Mixed-mean temperature (K).
+    pub temperature: f64,
+    /// Mixed-mean vapour mass fraction.
+    pub vapour_fraction: f64,
+    /// Relative humidity (−, 1 = 100 %).
+    pub relative_humidity: f64,
+    /// Dew point (K).
+    pub dew_point: f64,
+    /// Thermodynamic wet bulb (K).
+    pub wet_bulb: f64,
+    /// Humidity ratio (kg vapour per kg of the gas without it).
+    pub humidity_ratio: f64,
+}
+
+/// The volume terms of the energy equation per region (W), see
+/// [`Scalars::energy_volume_by_region`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct RegionVolume {
+    pub source: Vec<f64>,
+    pub radiation: Option<Vec<f64>>,
+    pub phase_change: Option<Vec<f64>>,
+    pub spray: Option<Vec<f64>>,
+    /// Of `source`, the heat release of the reactions.
+    pub reaction: Option<Vec<f64>>,
+}
+
+/// The heat flows of one boundary into one region (W).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct RegionBoundaryHeat {
+    /// The boundary.
+    pub boundary: String,
+    /// Conduction into the region through the faces of the boundary that
+    /// belong to its cells.
+    pub conduction: f64,
+    /// The enthalpy the flow carries into the region there.
+    pub enthalpy: f64,
+}
+
+/// The heat balance of one region of a case with several regions (a
+/// conjugate case): its boundaries, volume terms and storage; its
+/// interfaces are the rows of the temperature summary with `interface`
+/// set. The first-law summary closes it per region.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct RegionBalance {
+    /// The region (`fluid` first, as [`EnergyBalance::storage_regions`]).
+    pub region: String,
+    /// The boundaries with faces on the region's cells.
+    pub boundaries: Vec<RegionBoundaryHeat>,
+    /// The streams of periodic pairs in the heat-flux mode (W).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub periodic: Vec<PeriodicHeat>,
+    /// The heat sources q''' + Φ (reactions included) in its cells (W).
+    pub source: f64,
+    /// Of `source`, the heat release of the reactions of a reacting flow
+    /// in its cells (W).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<f64>,
+    /// Thermal radiation into its cells, net (W).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radiation: Option<f64>,
+    /// The latent heat of a volume-of-fluid case in its cells (W).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_change: Option<f64>,
+    /// The heat a two-way coupled spray gives its cells (W).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spray: Option<f64>,
+    /// The matrix of a porous region (`<region> matrix`): the heat from
+    /// its gas, Σ h a V (T_g − T_s) (W).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gas_heat: Option<f64>,
+    /// The matrix of a moist porous region: the latent heat into it (W,
+    /// negative while it dries).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latent: Option<f64>,
+    /// The heat stored in the last time step (W), zero in a steady run.
+    pub storage: f64,
+}
+
 /// The heat balance of the energy equation over the domain (stage 7a1).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct EnergyBalance {
@@ -4958,8 +5928,21 @@ pub struct EnergyBalance {
     pub conduction: f64,
     /// Enthalpy carried into the domain by the flow (W).
     pub convection: f64,
-    /// The heat sources q''' + Φ over the volume (W).
+    /// The heat sources q''' + Φ over the volume (W), the heat release
+    /// of reactions included.
     pub source: f64,
+    /// Of `source`, the heat release of the reactions of a reacting flow
+    /// (W, SF2b/SF3); the first-law summary lists it as its own row. With
+    /// `properties = "mixture"` the heat of reaction at the standard state,
+    /// −Σ h°_f,i ω_i V, which the boundary flows of the mixture's sensible
+    /// enthalpy balance.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reaction: Option<f64>,
+    /// With `properties = "mixture"`: the heat release the energy rows
+    /// take, −Σ h_i(T) ω_i V (W); the T-form of the energy equation, which
+    /// differs from `reaction` by Σ h_s,i ω_i V.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reaction_energy_rows: Option<f64>,
     /// The heat stored in the last time step (W), transient runs (stage
     /// 7d6).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -4989,6 +5972,14 @@ pub struct EnergyBalance {
     /// balance.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spray: Option<f64>,
+    /// The heat of the moist porous matrices (W, [`crate::moisture`]): the
+    /// latent heat into the matrices (negative while they dry) plus what
+    /// the vapour brings the gas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moisture: Option<f64>,
+    /// The figures of a dryer with moist porous matrices.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dryer: Option<DryerSummary>,
     /// The heat of the phase change of a volume-of-fluid case (W, MP2;
     /// negative where liquid evaporates): the latent heat the interface
     /// cells give up.
@@ -5002,6 +5993,15 @@ pub struct EnergyBalance {
     /// and into walls at a fixed temperature (positive out of the domain).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub radiation_out: Vec<RadiationOut>,
+    /// Per periodic pair in the heat-flux mode, the enthalpy it carries
+    /// into the domain (W, in `convection`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub periodic: Vec<PeriodicHeat>,
+    /// Per region of a case with several regions (a conjugate case, one
+    /// rank, no held cells, porous matrices or cycle loop): the region's
+    /// heat balance; empty otherwise.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub regions: Vec<RegionBalance>,
     /// conduction + convection + source − storage (W): zero in a
     /// converged steady run and in every converged time step.
     pub imbalance: f64,
@@ -5124,6 +6124,23 @@ pub(crate) fn summaries_on(
         }
     }
     let mut heat = sc.energy_host();
+    let mut reaction = sc.energy_reaction_cells();
+    // a reacting mixture: the heat release at the standard state, which
+    // the sensible enthalpy of the mixture at the boundaries balances (one
+    // rank; on ranks the material's h_s and the energy rows' heat stay)
+    let formation = match (&reaction, g.is_none()) {
+        (Some(_), true) => sc.reaction_formation_cells(fl.dev.as_mut())?,
+        _ => None,
+    };
+    let mixture_h = g.is_none();
+    // the enthalpy that the diffusing species carry through the
+    // boundaries (one rank, as the mixture's h_s)
+    let mixture_d = match (heat.is_some(), mixture_h) {
+        (true, true) => sc
+            .mixture_enthalpy(fl.dev.as_mut(), false)?
+            .filter(|mx| mx.diff.first().is_some_and(|d| d.len() == disc.dgeo.len())),
+        _ => None,
+    };
     let mut outflow = if heat.is_some() {
         sc.energy_outflow(fl.dev.as_mut())?
     } else {
@@ -5148,6 +6165,9 @@ pub(crate) fn summaries_on(
             // Σ q''' V in the order of the whole mesh (an exact sum: the
             // same value in any order)
             *src = g.cells(&sc.energy_source_cells())?.iter().exact_sum();
+        }
+        if let Some(r) = reaction.as_mut() {
+            *r = g.cells(r)?;
         }
         if let Some(w) = outflow.as_mut() {
             for gr in &mut w.grad {
@@ -5216,9 +6236,33 @@ pub(crate) fn summaries_on(
             None
         };
         let mut held_b = 0.0;
+        // the regions of a case with several (one rank, no held cells,
+        // porous matrices or cycle loop): per region and boundary the heat
+        let region_names = if heat.is_some() {
+            sc.energy_regions()
+        } else {
+            Vec::new()
+        };
+        let split = region_names.len() > 1
+            && g.is_none()
+            && held.is_none()
+            && sc.porous_matrix().is_none()
+            && sc.energy_extra_total().is_none();
+        let mut by_region: Vec<RegionBalance> = if split {
+            region_names
+                .iter()
+                .map(|r| RegionBalance {
+                    region: r.clone(),
+                    ..Default::default()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         for p in &mesh.boundaries {
             let (mut area, mut sum, mut flux, mut mf, mut msum) = (0.0, 0.0, 0.0, 0.0, 0.0);
             let mut enthalpy = 0.0;
+            let mut rb: Vec<(f64, f64, bool)> = vec![(0.0, 0.0, false); by_region.len()];
             for f in p.range() {
                 let fb = f - ni;
                 let o = mesh.owner[f] as usize;
@@ -5253,10 +6297,35 @@ pub(crate) fn summaries_on(
                         Some(w) if m[f] > 0.0 => w.at(geo, f, o, phi[o], pf),
                         _ => pf,
                     };
-                    enthalpy -= m[f] * h.at(tc);
+                    // the sensible enthalpy of a mixture case (with the
+                    // mass fractions of the face), else the material's
+                    let hv = mixture_h
+                        .then(|| sc.mixture_sensible(fb, tc))
+                        .flatten()
+                        .unwrap_or_else(|| h.at(tc));
+                    enthalpy -= m[f] * hv;
+                    // with a mixture: the enthalpy of the diffusing species
+                    if let Some(mx) = &mixture_d {
+                        enthalpy += mx.diffusion(f, o, &mx.yb, fb, pf);
+                    }
                 }
                 if held.is_some_and(|h| h.0[o]) {
                     held_b += flux - flux0 + enthalpy - enthalpy0;
+                }
+                if let (false, Some(((_, mc), _))) = (rb.is_empty(), &heat) {
+                    let r = &mut rb[mc[o] as usize];
+                    r.0 += flux - flux0;
+                    r.1 += enthalpy - enthalpy0;
+                    r.2 = true;
+                }
+            }
+            for (reg, (c, h, on)) in by_region.iter_mut().zip(&rb) {
+                if *on {
+                    reg.boundaries.push(RegionBoundaryHeat {
+                        boundary: p.name.clone(),
+                        conduction: *c,
+                        enthalpy: *h,
+                    });
                 }
             }
             if area > 0.0 {
@@ -5276,6 +6345,7 @@ pub(crate) fn summaries_on(
                     flux: flux / area,
                     heat_flow,
                     enthalpy_flow,
+                    interface: None,
                 });
             }
         }
@@ -5294,10 +6364,32 @@ pub(crate) fn summaries_on(
             for p in &energy_pairs {
                 bal.convection -= p.4;
                 largest = largest.max(p.4.abs());
+                if let Some(pp) = mesh.periodic.as_ref().and_then(|m| m.pairs.get(p.0)) {
+                    let ph = PeriodicHeat {
+                        pair: format!("{}–{}", pp.a, pp.b),
+                        enthalpy_flow: -p.4,
+                    };
+                    // the stream belongs to the region of the pair's cells
+                    if let (Some(((_, mc), _)), Some(f)) = (&heat, pp.a_faces.clone().next())
+                        && let Some(r) = by_region.get_mut(mc[mesh.owner[f] as usize] as usize)
+                    {
+                        r.periodic.push(ph.clone());
+                    }
+                    bal.periodic.push(ph);
+                }
             }
         }
         let energy = heat.as_ref().map(|(_, src)| {
             bal.source = *src;
+            bal.reaction = reaction.as_ref().map(|r| r.iter().exact_sum());
+            if let (Some(fc), Some(q)) = (&formation, bal.reaction) {
+                // the standard heat of reaction in place of −Σ h_i(T) ω_i
+                // of the energy rows, which is listed
+                let qf = fc.iter().exact_sum();
+                bal.source += qf - q;
+                bal.reaction_energy_rows = Some(q);
+                bal.reaction = Some(qf);
+            }
             largest = largest.max(src.abs());
             let total: f64 = stored.iter().flatten().map(|r| r.storage).exact_sum();
             if let Some(rs) = &stored {
@@ -5326,6 +6418,30 @@ pub(crate) fn summaries_on(
                 bal.spray = Some(x);
                 largest = largest.max(x.abs());
                 out -= x;
+            }
+            // the moist porous matrices: latent heat and vapour heat
+            if let Some(x) = sc.energy_moisture_total(&phi) {
+                bal.moisture = Some(x);
+                largest = largest.max(x.abs());
+                out -= x;
+                if let Some(pm) = sc.porous_matrix() {
+                    let rep = pm.report(&phi);
+                    let vapour: f64 = rep.iter().filter_map(|p| p.vapour).sum();
+                    let latent: f64 = rep.iter().filter_map(|p| p.latent).sum();
+                    let air = bal.convection;
+                    // the figures of a dryer at work: the air gives up heat
+                    // and the matrices take latent heat (not a dry bed in
+                    // equilibrium, where both are round-off)
+                    let evaporating = vapour > 0.0 && air > 0.0 && -latent > 1e-9 * largest;
+                    bal.dryer = Some(DryerSummary {
+                        evaporation_kg_h: vapour * 3600.0,
+                        latent_w: latent,
+                        air_heat_w: air,
+                        specific_energy_kj_kg: evaporating.then(|| air / vapour / 1000.0),
+                        thermal_efficiency: evaporating.then(|| -latent / air),
+                        outlet: None,
+                    });
+                }
             }
             // the latent heat of a volume-of-fluid case (MP2)
             if let Some(x) = sc.energy_phase_total(&phi) {
@@ -5367,6 +6483,40 @@ pub(crate) fn summaries_on(
             };
             if let Some(pm) = sc.porous_matrix() {
                 bal.porous = pm.report(&phi);
+                // the matrix of each porous region as a region of its own:
+                // the heat from the gas and the latent heat against its
+                // storage (the gas side stays in the domain)
+                for p in &bal.porous {
+                    let region = crate::porous_energy::Matrix::label(&p.region);
+                    let storage = bal
+                        .storage_regions
+                        .iter()
+                        .find(|s| s.region == region)
+                        .map_or(0.0, |s| s.storage);
+                    bal.regions.push(RegionBalance {
+                        region,
+                        gas_heat: Some(p.exchange),
+                        latent: p.latent,
+                        storage,
+                        ..Default::default()
+                    });
+                }
+            }
+            if !by_region.is_empty() {
+                let v = sc.energy_volume_by_region(&phi, by_region.len(), formation.as_deref());
+                for (i, r) in by_region.iter_mut().enumerate() {
+                    r.source = v.source[i];
+                    r.radiation = v.radiation.as_ref().map(|x| x[i]);
+                    r.phase_change = v.phase_change.as_ref().map(|x| x[i]);
+                    r.spray = v.spray.as_ref().map(|x| x[i]);
+                    r.reaction = v.reaction.as_ref().map(|x| x[i]);
+                    r.storage = bal
+                        .storage_regions
+                        .iter()
+                        .find(|s| s.region == r.region)
+                        .map_or(0.0, |s| s.storage);
+                }
+                bal.regions = std::mem::take(&mut by_region);
             }
             bal.clone()
         });
@@ -5409,6 +6559,7 @@ pub(crate) fn summaries_on(
                             flux: flux / area,
                             heat_flow: None,
                             enthalpy_flow: None,
+                            interface: None,
                         });
                     }
                 }
@@ -5612,4 +6763,15 @@ pub fn check_sweep(
             rep.scalar_orders.push((name, orders));
         }
     }
+}
+/// h_i(T) − h_i(T₀) of one species (J/kg), T₀ = 298.15 K.
+fn species_sensible(d: &foehncraft_kernels::species::Species, t: f64) -> f64 {
+    let r = foehncraft_kernels::species::R / d.molar_mass;
+    r * (t * d.h_over_rt(t)) - species_sensible_zero(d)
+}
+
+/// h_i(T₀) of one species (J/kg), its enthalpy of formation.
+fn species_sensible_zero(d: &foehncraft_kernels::species::Species) -> f64 {
+    let t0 = 298.15;
+    foehncraft_kernels::species::R / d.molar_mass * t0 * d.h_over_rt(t0)
 }

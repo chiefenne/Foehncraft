@@ -4,7 +4,9 @@
     python -m tools.release.changelog --print   print "## Unreleased" with the fragments, change nothing
 
 Fragments are named <PR number>-<short-name>.md and are taken in the order
-of their numbers (see changelog.d/README.md).
+of their numbers (see changelog.d/README.md). A letter after the number
+(384a-...) marks a feature of the integration branch whose pull request
+number is not known yet; it sorts after the number.
 """
 
 from __future__ import annotations
@@ -17,14 +19,20 @@ ROOT = Path(__file__).resolve().parents[2]
 FRAGMENTS = ROOT / "changelog.d"
 CHANGELOG = ROOT / "CHANGELOG.md"
 HEAD = "## Unreleased"
+NAME = re.compile(r"^(\d+)([a-z]?)-[\w.-]+\.md$")
 
 
 def fragments() -> list[Path]:
     files = [p for p in FRAGMENTS.glob("*.md") if p.name != "README.md"]
     for p in files:
-        if not re.match(r"^\d+-[\w.-]+\.md$", p.name):
+        if not NAME.match(p.name):
             raise SystemExit(f"{p.name}: expected <PR number>-<short-name>.md")
-    return sorted(files, key=lambda p: (int(p.name.split("-", 1)[0]), p.name))
+
+    def key(p: Path) -> tuple[int, str, str]:
+        m = NAME.match(p.name)
+        return (int(m.group(1)), m.group(2), p.name)
+
+    return sorted(files, key=key)
 
 
 def merged() -> str:

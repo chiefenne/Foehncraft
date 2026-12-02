@@ -1,0 +1,142 @@
+# Conditioning silo for white sugar (sugar drying baseline, variant 0 of
+# the drying assessment): conditioned air flows up through a bed of warm,
+# moist sugar crystals for 48 h. The last water of the crystals' sucrose
+# film evaporates into the air, and the bed cools.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/porous_sugar_silo.toml --out output/sugar_silo
+#   python3 -m tools.plot.porous_moisture_fields output/figures output/sugar_silo
+#
+# A section of a silo 6 m high and 0.5 m wide, filled with sugar crystals
+# of 0.6 mm (bed porosity ε = 0.4) at 40 °C with 0.05 % moisture: a film of saturated sucrose solution on every crystal
+# (`isotherm = "sucrose-film"`: a_w ≈ 0.85, the activity of the saturated
+# solution, falling below 0.02 % moisture). Air at 20 °C and 60 % relative
+# humidity enters through the perforated floor at 0.02 m/s (superficial)
+# and leaves at the top.
+#
+# The bed is a porous region with two temperatures (D271) and the moisture
+# of [regions.silo.porous.moisture]:
+# - resistance by Ergun (1952): K⁻¹ = 150 (1 − ε)²/(ε³ d²), F = 1.75 (1 −
+#   ε)/(ε³ d);
+# - a = 6 (1 − ε)/d = 6000 m²/m³ and h = 150 W/(m² K) (Nu ≈ 3.5 at Re ≈ 1,
+#   Wakao and Kaguei 1982);
+# - the mass transfer from h by the analogy of heat and mass transfer
+#   (Le = 0.85);
+# - sucrose crystal: ρ_s = 1588 kg/m³, c_s = 1250 J/(kg K); effective
+#   conductivity of the bed 0.15 W/(m K).
+#
+# What it shows: two fronts move up the silo. The drying front moves fast:
+# the air warms up in the bed and takes up water until it is in equilibrium
+# with the film (a_w ≈ 0.85 of the saturated sucrose solution at the bed
+# temperature); the free film is gone in about 1 to 2 h. The cooling front
+# moves slowly, because the sugar holds far more heat than the air carries:
+# about 3.5 m in 48 h, the whole bed in about 80 h. Between the two fronts
+# the warm sugar holds the air at about 20 % relative humidity and only
+# 0.005 % moisture; behind the cooling front the sugar is at 20 °C, in
+# equilibrium with the inlet air, and takes water back up to 0.014 %
+# (X ≈ 0.6/0.85 X_c: the relative humidity of the air over the activity of
+# the film).
+#
+# In a real silo the conditioning takes days because of the water bound in
+# an amorphous sugar layer, which crystallises and releases it slowly. The
+# baseline has no such layer (the film physics of variant A will).
+#
+# A one-phase model: the sugar is at rest and the air flows through it. The
+# moving sugar of a dryer needs the parcels of variant A and B.
+
+case_format = "0.6"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.5, 6.0, 0.01]
+cells = [5, 120, 1]
+zones = [{ name = "silo", lower = [0.0, 0.0, 0.0], upper = [0.5, 6.0, 0.01] }]
+
+[materials.sugar]
+kind = "solid"
+description = "crystalline sucrose (density of the crystal, c_p near 40 °C)"
+density = 1588.0
+specific_heat = 1250.0
+conductivity = 0.6
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1005.0
+conductivity = 0.026
+
+[regions.silo]
+kind = "porous"
+zones = ["silo"]
+[regions.silo.porous]
+porosity = 0.4
+viscous = 2.34e9
+inertial = 2.73e4
+solid = "sugar"
+heat_transfer_coefficient = 150.0
+specific_area = 6000.0
+solid_conductivity = 0.15
+solid_initial = 313.15
+source = "Ergun (1952) for crystals of 0.6 mm at ε = 0.4; h from Wakao and Kaguei (1982)"
+[regions.silo.porous.moisture]
+initial = 0.0005
+isotherm = { model = "sucrose-film", critical_moisture = 2e-4 }
+
+# air at 20 °C, 60 % relative humidity: x_H2O = 0.6 p_sat(293.15 K)/p = 0.0138
+[species]
+names = ["H2O", "O2", "N2"]
+initial = { mole_fractions = { H2O = 0.0138, O2 = 0.2061, N2 = 0.7801 } }
+properties = "fluid"
+diffusion = "lewis"
+lewis = 1.0
+
+[energy]
+initial = 313.15
+
+[initial]
+velocity = [0.0, 0.02, 0.0]
+
+[boundary.ymin]
+type = "velocity-inlet"
+velocity = [0.0, 0.02, 0.0]
+[boundary.ymin.energy]
+temperature = 293.15
+[boundary.ymin.species]
+mole_fractions = { H2O = 0.0138, O2 = 0.2061 }
+
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.xmin]
+type = "slip-wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "slip-wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver.energy]
+tolerance = 1e-10
+
+[time]
+scheme = "bdf2"
+time_step = 60.0
+end_time = 172800.0
+
+[solver]
+outer_iterations = 8
+outer_tolerance = 1e-8
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false
+fields_times = [1800.0, 3600.0, 7200.0, 43200.0, 86400.0]
+lines = [{ name = "axis", from = [0.25, 0.025, 0.005], to = [0.25, 5.975, 0.005], points = 120 }]

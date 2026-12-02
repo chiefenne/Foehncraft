@@ -522,7 +522,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     if !case.regions.is_empty() {
         no.push("regions or several fluids");
     }
-    if !case.spray.is_empty() {
+    if crate::spray::parcels(case) {
         no.push("sprays");
     }
     if !case.immersed.is_empty() {

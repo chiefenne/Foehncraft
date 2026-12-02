@@ -501,9 +501,22 @@ computed from a spectroscopic database are an accepted class of reference
 (D201, like DNS); **the databases themselves are not in the repository**
 and are downloaded by the user. The site states that the databases are
 free; HITRAN asks users to register for its line-by-line search and API,
-and the HITEMP 2010 files are linked from the HITEMP page. Read
-2026-11-29 at https://hitran.org/faq, https://hitran.org/hitemp/,
-https://hitran.org/citepolicy/ (**verified**).
+and the HITEMP files are linked from the HITEMP page behind the same free
+login (checked 2026-11-30: every file link returns the login page without
+an account). Read 2026-11-29 at https://hitran.org/faq,
+https://hitran.org/hitemp/, https://hitran.org/citepolicy/
+(**verified**). The TIPS files `q1.txt` and `q7.txt` are open at
+https://hitran.org/data/Q/ (checked 2026-11-30).
+
+**Tables derived from HITEMP in the repository.** `examples/cases/flow/
+hitemp_fsck.json` and `hitemp_slw.json` (RA4, gallery 387f) are our own
+k-distributions and ALBDF tables, computed by `radiation.lbl` on the
+maintainer's machine from H₂O of HITEMP 2010 and CO₂ of HITEMP 2024, cut
+by `tools/data/extract_hitemp.py` to 225–6025 cm⁻¹ and S ≥ 10⁻²⁵ cm/molecule
+at some temperature up to 2000 K (62 335 586 lines; grid 250 to 6000 cm⁻¹,
+step 0.02 cm⁻¹, Voigt lines, wing 25 cm⁻¹; 2026-11-30). No line of the
+databases is in the repository; each table names its source in
+`provenance`.
 
 - HITEMP 2010: L. S. Rothman, I. E. Gordon, R. J. Barber, H. Dothe,
   R. R. Gamache, A. Goldman, V. Perevalov, S. A. Tashkun, J. Tennyson,
@@ -515,8 +528,9 @@ https://hitran.org/citepolicy/ (**verified**).
 - Carbon dioxide update: R. J. Hargreaves, I. E. Gordon, X. Huang,
   G. C. Toon, L. S. Rothman, *Updating the carbon dioxide line list in
   HITEMP*, JQSRT 333, 109324 (2025), doi:10.1016/j.jqsrt.2024.109324
-  (**verified** on the HITEMP page); the plan of RA3 names HITEMP 2010,
-  the 2024 list is the later option.
+  (**verified** on the HITEMP page). The CO₂ list of the tables in the
+  repository (`02_HITEMP2024.par.bz2`, 326 million lines, the CO₂ file
+  the HITEMP page listed on 2026-11-30).
 - HITRAN: I. E. Gordon et al., *The HITRAN2024 molecular spectroscopic
   database*, JQSRT 353, 109807 (2026), doi:10.1016/j.jqsrt.2026.109807
   (**verified** on the citation page).
@@ -543,8 +557,9 @@ the repository; no tables are copied in full. All citations below are
 
 - Bordbar, M. H., Węcel, G. & Hyppänen, T., *A line by line based weighted
   sum of gray gases model for inhomogeneous CO₂–H₂O mixture in oxy-fired
-  combustion*, Combust. Flame 161, 2435–2445 (2014) (**to verify**).
-  One-dimensional slabs, isothermal and non-isothermal, non-homogeneous,
+  combustion*, Combust. Flame 161, 2435–2445 (2014),
+  doi:10.1016/j.combustflame.2014.03.013 (**verified** against the paper,
+  2026-11-29). One-dimensional slabs, isothermal and non-isothermal, non-homogeneous,
   with line-by-line reference results computed from HITEMP 2010. Class:
   results computed from a spectroscopic database, accepted like the
   line-by-line reference of section 3l (D201). Our own RA3 line-by-line
@@ -570,8 +585,57 @@ the repository; no tables are copied in full. All citations below are
   76, 69–83 (2003); the multi-scale FSCK of Zhang, H. & Modest, M. F.
   (2003; **to verify**). The absorption-line blackbody distribution
   function F(C) and the k-distributions are computed from our own RA3
-  spectra (synthetic lines in the tests, HITEMP 2010 on the user's
-  machine); no published ALBDF or FSCK tables are used.
+  spectra (synthetic lines in the tests, HITEMP 2010 H₂O and HITEMP 2024
+  CO₂ on the user's machine); no published ALBDF or FSCK tables are used.
+
+## 3n. Coefficient sets of the weighted sum of grey gases (RA2)
+
+Model constants, like the constants of a published correlation (rule 5):
+the coefficients enter the model, they are not targets. The tests check
+the transcription and the method against exact grey-gas sums.
+
+- `bordbar2014`: Bordbar, M. H., Węcel, G. & Hyppänen, T. (2014), see
+  section 3m, Table 1 (c_ijk, d_ik; four grey gases and a window,
+  T_ref = 1200 K, 0.01 ≤ M_r ≤ 4, 1 atm). **Verified**: read from the
+  paper on 2026-11-29; the minus signs, which a text extraction of the PDF
+  drops, were checked row by row against the typeset table. The fit range
+  is 300 to 2400 K in section 3 of the paper and 500 to 2400 K for the
+  line-by-line database of section 2; the code holds T inside 300 to
+  2400 K.
+- `bordbar2021`: Bordbar, H., Coelho, F. R., Fraga, G. C., França, F. H. R.
+  & Hostikka, S., *Pressure-dependent weighted-sum-of-gray-gases models for
+  heterogeneous CO₂-H₂O mixtures at sub- and super-atmospheric pressure*,
+  Int. J. Heat Mass Transfer 173, 121207 (2021),
+  doi:10.1016/j.ijheatmasstransfer.2021.121207, CC BY 4.0. Eqs. (7)–(11):
+  T̂ = T/1500 K, b_ij = Σ c_ijk M_r^(4−k), κ_p,i = Σ d_ik M_r^(4−k); one set
+  per total pressure 0.1, 0.5, 1, 2, 5, 10, 20, 30, 50, 80 atm, fitted to
+  HITEMP 2010 line-by-line emissivities for 0.1 ≤ M_r ≤ 4, 300 to 3000 K,
+  0.01 to 60 m. **Verified**: the 1200 constants of Tables A.1 to A.10 of
+  the supplementary material (Appendix A, mmc1.pdf) were read on
+  2026-11-29 and are bitwise equal to the coefficient files the authors
+  ship with the same supplementary material (a MATLAB function and one
+  .dat file per pressure, which also confirm the order k = 0 for M_r⁴).
+  The transcription is from the CC BY appendix; the .dat files carry their
+  own note (non-commercial use, no redistribution without the author's
+  permission), so they were used only for the check and are not in the
+  repository. At 1 atm the set lies within 3 % of `bordbar2014` (test
+  `bordbar_2021_sets`). The code takes the set at the pressure of the case
+  (within 1 %) and does not interpolate between pressures.
+- `ehlme2025`, `ehlme2025_h2o`, `ehlme2025_co2`: Ehlmé, E., Gunnarsson, A.,
+  Normann, F. & Andersson, K., *Updated weighted-sum-of-gray-gases model
+  parameters for a wide range of water and carbon dioxide concentrations
+  and temperatures up to 5000 K*, ACS Omega 10, 2978–2985 (2025),
+  doi:10.1021/acsomega.4c09432, CC BY 4.0. Eqs. (3)–(5): T_ref = 1200 K,
+  a_j = Σ c_j,i (T/T_ref)^(i−1), c_j,i and κ_j quartic in M_R; fitted to a
+  statistical narrow-band model (Rivière & Soufiani 2012 parameters, HITEMP
+  2010 and CDSD-4000) at 1 atm, 500 to 5000 K, mixtures 0.4 ≤ M_R ≤ 4 and
+  H₂O or CO₂ alone at mole fractions 0.05 to 1 in a transparent gas.
+  **Verified**: Tables S1 to S3 of the Supporting Information
+  (ao4c09432_si_001.pdf) read on 2026-11-29 and checked against the page
+  images; the constants are printed with four decimals. The mixture set
+  lies within 10 % of `bordbar2014` where both hold (test
+  `ehlme_2025_sets`; a different reference model, not a transcription
+  error).
 
 ## 4. Rules for adding an entry
 

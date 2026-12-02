@@ -849,6 +849,11 @@ pub struct Physics {
     /// case with several phases (MP5), named `alpha_<phase>` and
     /// `<phase>_velocity_x`.
     pub phase_fields: Option<ReactionFields>,
+    /// The driving force per unit volume (N/m³) per cell of the periodic
+    /// pairs that act on their own fluid part (several parts, D29), for the
+    /// balances: it is not in `body_force`, which holds the driving that
+    /// acts on every cell. Set by [`Flow::physics`].
+    pub part_drive: Option<std::sync::Arc<[Vec<f64>; 3]>>,
 }
 
 impl Physics {
@@ -875,6 +880,7 @@ impl Physics {
             reaction_fields: None,
             boiling_fields: None,
             phase_fields: None,
+            part_drive: None,
         }
     }
 
@@ -1177,6 +1183,9 @@ pub struct Flow {
     pub(crate) turbulence: Option<crate::turbulence::Turbulence>,
     /// The driving of the periodic pairs (D29), one per pair.
     pub(crate) periodic: Vec<PeriodicDriving>,
+    /// Host copies of the cell masks of the periodic drivings that act on
+    /// their own fluid part (index into `periodic`), for the balances.
+    pub(crate) part_masks: Vec<(usize, std::sync::Arc<Vec<f64>>)>,
     /// Work face buffer of the mass-flow driving (the flux of a unit
     /// increment of the driving force).
     unit_flux: Option<Buf>,
@@ -1209,6 +1218,9 @@ pub struct Flow {
     /// The mass an evaporating spray gives the gas (SP4, SP5): per spray
     /// cell (cell, kg/s), a source of the continuity.
     pub(crate) spray_mass: Option<Vec<(u32, f64)>>,
+    /// The mass the fog hands over to parcels in the step (fog track C3,
+    /// D400): per cell (cell, kg/s, ≤ 0), a sink of the continuity.
+    pub(crate) fog_mass: Option<Vec<(u32, f64)>>,
     /// The host copy of the least-squares weights of the pressure (the
     /// balanced force of gravity applies the same operator, D154).
     pub(crate) lsq_p: foehncraft_fv::disc::Soa3,
@@ -1752,6 +1764,7 @@ impl Flow {
             }
         }
         let mut periodic = Vec::new();
+        let mut part_masks = Vec::new();
         for d in &bc.drives {
             let mut v = vec![0.0; nf];
             v[d.b_faces.clone()].iter_mut().for_each(|x| *x = 1.0);
@@ -1777,6 +1790,7 @@ impl Flow {
                     let (b0, b1) = (dev.alloc(nc)?, dev.alloc(nc)?);
                     dev.upload(b0, &mask)?;
                     dev.upload(b1, &mv)?;
+                    part_masks.push((periodic.len(), std::sync::Arc::new(mask)));
                     Some((b0, b1))
                 }
             } else {
@@ -1839,6 +1853,7 @@ impl Flow {
             cht: None,
             turbulence: None,
             periodic,
+            part_masks,
             unit_flux,
             coupled: None,
             sweep_fallbacks: 0,
@@ -1851,6 +1866,7 @@ impl Flow {
             porous: None,
             spray_momentum: None,
             spray_mass: None,
+            fog_mass: None,
             lsq_p,
             buoyancy: None,
             immersed: None,
@@ -1880,8 +1896,22 @@ impl Flow {
     /// The physics with the driving of the periodic pairs in the body
     /// force (for the output and the balances).
     pub fn physics(&self) -> Physics {
+        let part_drive = (!self.part_masks.is_empty()).then(|| {
+            let nc = self.disc.n_cells;
+            let mut f = [vec![0.0; nc], vec![0.0; nc], vec![0.0; nc]];
+            for (i, mask) in &self.part_masks {
+                let d = &self.periodic[*i];
+                for (fi, ti) in f.iter_mut().zip(d.direction) {
+                    for (v, m) in fi.iter_mut().zip(mask.iter()) {
+                        *v += d.beta * ti * m;
+                    }
+                }
+            }
+            std::sync::Arc::new(f)
+        });
         Physics {
             body_force: self.body_force(),
+            part_drive,
             ..self.phys.clone()
         }
     }
@@ -2749,7 +2779,10 @@ impl Flow {
         self.dev.net_outflow(m, w.defect)?;
         if let (Some(src), true) = (
             self.density_source,
-            self.density_time.is_some() || self.spray_mass.is_some() || self.vof_mass_source,
+            self.density_time.is_some()
+                || self.spray_mass.is_some()
+                || self.fog_mass.is_some()
+                || self.vof_mass_source,
         ) {
             // the mass source V ∂ρ/∂t of a variable density (stage 7c)
             self.dev.lincomb(w.defect, 1.0, w.defect, 1.0, src)?;
@@ -3249,7 +3282,7 @@ impl Flow {
         };
         // the vapour of an evaporating spray (SP4): the continuity rows
         // hold V ∂ρ/∂t − S_m
-        if let Some(rows) = &self.spray_mass {
+        for rows in [&self.spray_mass, &self.fog_mass].into_iter().flatten() {
             let v = src.get_or_insert_with(|| vec![0.0; d.rho.len()]);
             for &(c, m) in rows {
                 v[c as usize] -= m;
@@ -3272,7 +3305,7 @@ impl Flow {
         let drho_dt: Vec<f64> = ledger_rate
             .or_else(|| {
                 src.filter(|_| self.density_time.is_some()).map(|mut s| {
-                    if let Some(rows) = &self.spray_mass {
+                    for rows in [&self.spray_mass, &self.fog_mass].into_iter().flatten() {
                         for &(c, m) in rows {
                             s[c as usize] += m;
                         }
@@ -3328,6 +3361,22 @@ impl Flow {
         }
     }
 
+    /// Sets or clears the mass the fog hands over to parcels in the step
+    /// (fog track C3, D400): per cell (cell, kg/s, ≤ 0), a sink of the
+    /// continuity; the species and the energy take theirs from
+    /// [`crate::scalar::Scalars::set_fog_sink`].
+    pub(crate) fn set_fog_mass(&mut self, rows: Option<Vec<(u32, f64)>>) -> Result<()> {
+        let had = self.fog_mass.is_some();
+        self.fog_mass = rows;
+        if self.density.is_some() {
+            self.refresh_density()
+        } else if self.fog_mass.is_some() || had {
+            self.upload_spray_mass()
+        } else {
+            Ok(())
+        }
+    }
+
     /// The continuity source −S_m of a spray with a constant density.
     fn upload_spray_mass(&mut self) -> Result<()> {
         // (a volume-of-fluid case keeps the continuity source of its phase
@@ -3335,16 +3384,18 @@ impl Flow {
         if self.vof.is_some() {
             return Ok(());
         }
-        let Some(rows) = &self.spray_mass else {
+        if self.spray_mass.is_none() && self.fog_mass.is_none() {
             if self.density_source.is_some() && self.density.is_none() {
                 self.dev.set_variable_density(None, None, None)?;
                 self.density_source = None;
             }
             return Ok(());
-        };
+        }
         let mut v = vec![0.0; self.disc.n_cells];
-        for &(c, m) in rows {
-            v[c as usize] -= m;
+        for rows in [&self.spray_mass, &self.fog_mass].into_iter().flatten() {
+            for &(c, m) in rows {
+                v[c as usize] -= m;
+            }
         }
         self.dev.set_variable_density(Some(&v), None, None)?;
         let b = match self.density_source {
@@ -3783,6 +3834,8 @@ impl Flow {
         };
         let flows = self.periodic_mass_flow()?;
         let conv = self.convecting_flux()?;
+        // the moist porous matrices: their rates at the iterate
+        crate::moisture::prepare(self, step)?;
         let Some(sc) = self.scalars.as_mut() else {
             return Ok(());
         };
@@ -3805,6 +3858,7 @@ impl Flow {
             self.phys.mu_face = Some(std::sync::Arc::new(mu.to_vec()));
         }
         self.upload_species_viscosity()?;
+        crate::moisture::finish(self, step)?;
         self.dev.sync()?;
         self.timings.scalars += t.elapsed().as_secs_f64();
         if !res.finite() {

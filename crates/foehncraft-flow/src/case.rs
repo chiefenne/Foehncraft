@@ -909,6 +909,10 @@ pub struct FlowCase {
     /// Chemistry in the cells (stage SF2b): `[chemistry]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chemistry: Option<crate::chemistry::flow::ChemistrySection>,
+    /// Fog droplets that nucleate and grow in the supersaturated gas
+    /// (fog track C2): `[fog]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fog: Option<crate::fog::FogSection>,
     /// The water and steam circuit behind the walls (stage SF7c):
     /// `[circuits]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1176,6 +1180,7 @@ impl FlowCase {
             scalars: _,
             species: _,
             chemistry: _,
+            fog: _,
             energy: _,
             radiation: _,
             gravity: _,
@@ -1358,6 +1363,11 @@ impl FlowCase {
         }
         crate::datum::resolve_paths(&mut c.datums, dir);
         crate::immersed::resolve_paths(&mut c.immersed, dir);
+        if let Some(g) = c.radiation.as_mut().and_then(|r| r.gas.as_mut())
+            && !g.table.is_empty()
+        {
+            g.table = dir.join(&g.table).to_string_lossy().into_owned();
+        }
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)
@@ -1555,6 +1565,7 @@ impl FlowCase {
         }
         crate::species::validate(self)?;
         crate::chemistry::flow::validate(self)?;
+        crate::fog::validate(self)?;
         crate::water_walls::validate(self)?;
         let (scalars, boundary_scalar) = crate::species::scalar_sections(self)?;
         crate::scalar::validate(
@@ -1570,6 +1581,7 @@ impl FlowCase {
         crate::density::validate(self)?;
         crate::fluids::validate(self)?;
         crate::porous::validate(self)?;
+        crate::moisture::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
         let rho = p.density();
@@ -2149,13 +2161,34 @@ pub struct WallProbeScalar {
     /// Its value on the wall.
     pub wall: f64,
     /// The diffusive flux into the domain per unit area (the unit of the
-    /// scalar times m/s).
+    /// scalar times m/s; of the temperature the heat flux, W/m²).
     pub flux: f64,
 }
 
+/// The exchange coefficient of the scalar `st` at the wall face `f`:
+/// Γ_f/ρ (|S|/d_n)/|S| (m/s) of a passive scalar; of the temperature, whose
+/// equation is weighted with ρ c_p (Γ_f = k), the heat transfer
+/// coefficient k (|S|/d_n)/|S| (W/(m² K)).
+fn scalar_wall_exchange(
+    fl: &Solution,
+    geo: &Geometry,
+    st: &crate::scalar::ScalarState,
+    w: &crate::scalar::ScalarWall,
+    f: usize,
+    fb: usize,
+) -> f64 {
+    let g = w.gamma[fb] * fl.disc.dgeo[f] / norm(geo.face_area[f]);
+    if st.name == crate::energy::FIELD {
+        g
+    } else {
+        g / fl.phys.rho_face_at(f)
+    }
+}
+
 /// The wall value and the diffusive flux into the domain of the scalar
-/// `st` at the wall face `f`: φ_b = a φ_P + b, flux = Γ_f/ρ (|S|/d_n)
-/// (φ_b − φ_P). None where the scalar has no wall data.
+/// `st` at the wall face `f`: φ_b = a φ_P + b, flux = h (φ_b − φ_P) with
+/// the exchange coefficient of [`scalar_wall_exchange`] (the heat flux in
+/// W/m² of the temperature). None where the scalar has no wall data.
 fn scalar_wall_face(
     fl: &Solution,
     geo: &Geometry,
@@ -2168,7 +2201,7 @@ fn scalar_wall_face(
     let c = fl.disc.owner[f] as usize;
     let pp = st.phi[c];
     let pb = w.a[fb] * pp + w.b[fb];
-    let ex = w.gamma[fb] / fl.phys.rho_face_at(f) * fl.disc.dgeo[f] / norm(geo.face_area[f]);
+    let ex = scalar_wall_exchange(fl, geo, st, w, f, fb);
     Some((pb, ex * (pb - pp)))
 }
 
@@ -3448,7 +3481,16 @@ pub fn run_steered(
         let mut csv = csv_preamble("residuals", name, None, &units);
         csv.push_str(&head);
         csv.push('\n');
-        let (bunits, bhead) = balance::csv_head(false, !case.turning().is_empty());
+        let (mut bunits, mut bhead) = balance::csv_head(false, !case.turning().is_empty());
+        // the first-law summary of the domain (with the energy equation),
+        // on the final row
+        let first_law_cols = case.energy.is_some();
+        if first_law_cols {
+            bunits.push_str(", ");
+            bunits.push_str(crate::first_law::CSV_UNITS);
+            bhead.push(',');
+            bhead.push_str(crate::first_law::CSV_HEAD);
+        }
         let mut bcsv = csv_preamble("balance", name, None, &bunits);
         bcsv.push_str(&bhead);
         bcsv.push('\n');
@@ -3774,6 +3816,9 @@ pub fn run_steered(
                 fl.set_lagged(&lagged)?;
                 let b = balance::steady(&r, it);
                 bcsv.push_str(&balance::csv_row(&b));
+                if first_law_cols {
+                    bcsv.push_str(&crate::first_law::csv_fields(None));
+                }
                 bcsv.push('\n');
                 if steer.record.on() {
                     steer.record.row(&balance::record_row(&b));
@@ -4117,11 +4162,13 @@ pub fn run_steered(
             lg.line(&wall_crossing_line(w, c));
         }
         let total: f64 = boundaries.iter().map(|p| p.mass_flow).exact_sum()
-            // less the mass an evaporating spray gives the gas (SP4)
-            - fl
-                .spray_mass
-                .as_ref()
-                .map_or(0.0, |r| r.iter().map(|x| x.1).exact_sum());
+            // less the mass an evaporating spray gives the gas (SP4) and the
+            // mass the fog hands over to parcels (C3, D400)
+            - [&fl.spray_mass, &fl.fog_mass]
+                .into_iter()
+                .flatten()
+                .flat_map(|r| r.iter().map(|x| x.1))
+                .exact_sum();
         // scale: the largest boundary mass flow, or in a closed domain the
         // flow ρ |u|max A through the largest boundary
         let umax = (0..nc).map(|c| norm(sol.u.get(c))).fold(0.0f64, f64::max);
@@ -4239,12 +4286,11 @@ pub fn run_steered(
             iters - first,
             "iterations",
         ));
+        // the final row is written with the first-law summary, below
         bcsv.push_str(&balance::csv_row(&bal));
-        bcsv.push('\n');
         if steer.record.on() {
             steer.record.row(&balance::record_row(&bal));
         }
-        std::fs::write(out.join(format!("balance{suffix}.csv")), &bcsv)?;
         if let Some(c) = &chem_csv {
             std::fs::write(out.join(format!("chemistry{suffix}.csv")), c)?;
         }
@@ -4300,7 +4346,7 @@ pub fn run_steered(
             }
         }
         drop(fl_host);
-        let scalars = crate::scalar::summaries_on(
+        let mut scalars = crate::scalar::summaries_on(
             &mut fl,
             &case,
             &mesh,
@@ -4309,6 +4355,8 @@ pub fn run_steered(
             0.0,
             on.as_ref(),
         )?;
+        // the air that leaves a dryer (moist porous matrices)
+        crate::moisture::outlet_air(&case, &mut scalars);
         for sm in &scalars {
             lg.line(&crate::scalar::summary_line(sm));
             if let Some(d) = converged
@@ -4330,6 +4378,10 @@ pub fn run_steered(
                 crate::water_walls::Walls::pair_domain(&case, &mut a);
             }
             summary.last.book(a);
+            // the regions of a conjugate case
+            for ra in balance::region_accounts(e, &sm.boundaries) {
+                summary.last.book(ra);
+            }
         }
         if let Some((_, acc)) = &circuit_final {
             summary.last.book(acc.clone());
@@ -4351,6 +4403,42 @@ pub fn run_steered(
                 for a in crate::species::accounts(&sp.flows, &r) {
                     summary.last.book(a);
                 }
+            }
+        }
+        // the first-law summary of the final state: the domain in total
+        // energy, each region of a conjugate case in thermal energy
+        {
+            let regions: Vec<String> = scalars
+                .iter()
+                .filter_map(|s| s.energy.as_ref())
+                .flat_map(|e| e.regions.iter().map(|r| r.region.clone()))
+                .collect();
+            let heating = case.energy.as_ref().is_some_and(|e| e.viscous_heating);
+            if case.energy.is_some() {
+                summary.first_law = crate::first_law::of(&summary.last, "W", heating, &regions);
+            }
+            for f in &summary.first_law {
+                lg.frame(&crate::first_law::frame(
+                    "Energy balance, first law",
+                    f,
+                    case.log.detail.rows(),
+                ));
+            }
+            for d in crate::first_law::findings(
+                &summary.first_law,
+                case.balance.tolerance_energy,
+                "final state",
+            ) {
+                lg.warn(&format!("{}: {}", d.code, d.message));
+                steer.event(d.code, iters, &d.message);
+                rep.warnings.push(d);
+            }
+            if first_law_cols {
+                bcsv.push_str(&crate::first_law::csv_fields(summary.first_law.first()));
+            }
+            bcsv.push('\n');
+            if lead {
+                std::fs::write(out.join(format!("balance{suffix}.csv")), &bcsv)?;
             }
         }
         let periodic = periodic_summaries(&mut fl, &mesh, &mut lg)?;
@@ -5197,10 +5285,16 @@ pub(crate) fn write_outputs(
                     "x y z m (face centroid), pressure Pa, tau_x tau_y tau_z Pa (wall shear \
                      stress), y_plus - (first cell), u_tau m/s (wall treatment), per scalar \
                      <name>_wall (wall value), <name>_flux (diffusive flux into the domain per \
-                     unit area, scalar unit m/s), <name>_h (exchange velocity flux/(wall - cell \
-                     value), m/s: h_w/(rho c_p) of a temperature) and <name>_t_plus (u_tau/h)"
+                     unit area, scalar unit m/s; temperature: heat flux W/m2), <name>_h \
+                     (flux/(wall - cell value), m/s; temperature: heat transfer coefficient \
+                     W/(m2 K)) and <name>_t_plus (u_tau over the kinematic h, h/(rho c_p) of the \
+                     temperature)"
                 } else {
-                    "x y z m (face centroid), pressure Pa, tau_x tau_y tau_z Pa (wall shear stress)"
+                    "x y z m (face centroid), pressure Pa, tau_x tau_y tau_z Pa (wall shear \
+                     stress), per scalar <name>_wall (wall value), <name>_flux (diffusive flux into \
+                     the domain per unit area, scalar unit m/s; temperature: heat flux W/m2) and \
+                     <name>_h (flux/(wall - cell value), m/s; temperature: heat transfer \
+                     coefficient W/(m2 K))"
                 },
             );
             csv.push_str(if turb.is_some() {
@@ -5229,17 +5323,23 @@ pub(crate) fn write_outputs(
                         let _ = write!(r, ",{:e},{:e}", t.y_plus[f - ni], t.u_tau[f - ni]);
                     }
                     // scalars: wall value, flux and exchange velocity
-                    let area = norm(geo.face_area[f]);
                     for st in &fl.state.scalars {
                         let Some(w) = &st.wall else { continue };
                         let Some((pb, flux)) = scalar_wall_face(fl, geo, st, f, ni) else {
                             continue;
                         };
                         let fb = f - ni;
-                        let ex = w.gamma[fb] / fl.phys.rho_face_at(f) * fl.disc.dgeo[f] / area;
+                        let ex = scalar_wall_exchange(fl, geo, st, w, f, fb);
                         let _ = write!(r, ",{pb:e},{flux:e},{ex:e}");
                         if let Some(t) = turb {
-                            let _ = write!(r, ",{:e}", t.u_tau[fb] / ex);
+                            // u_τ over the kinematic exchange coefficient:
+                            // h/(ρ c_p) of the temperature
+                            let kin = match &w.capacity {
+                                Some(c) if st.name == crate::energy::FIELD => ex / c[fb],
+                                _ if st.name == crate::energy::FIELD => f64::NAN,
+                                _ => ex,
+                            };
+                            let _ = write!(r, ",{:e}", t.u_tau[fb] / kin);
                         }
                     }
                     (mesh.face_id[f], r)

@@ -283,6 +283,79 @@ fn reactor_case_reader_survives_the_corpus() {
 /// and the head of GRI-Mech 3.0 (its units, phase, first species and, cut
 /// at a reaction, the first reactions), damaged as the case files and with
 /// the YAML values replaced.
+/// The FSCK and SLW look-up tables of `[radiation.gas]` (RA4): damaged
+/// copies of a small valid table end in an error with a code, never in a
+/// panic.
+#[test]
+fn radiation_table_reader_survives_the_corpus() {
+    use foehncraft_flow::radiation::{GasModel, GasSection, check_gas_table};
+    use foehncraft_radiation::kdist_table::{FORMAT, KdistTable};
+    let t = KdistTable {
+        format: FORMAT.into(),
+        model: "fsck".into(),
+        provenance: "corpus".into(),
+        pressure: 101_325.0,
+        t0: 1000.0,
+        reference_temperature: 1000.0,
+        reference_fractions: vec![0.1],
+        g: vec![0.25, 0.75],
+        w: vec![0.5, 0.5],
+        cross_sections: Vec::new(),
+        temperatures: vec![300.0, 1000.0, 2000.0],
+        species: vec!["H2O".into()],
+        fractions: vec![vec![0.05, 0.2]],
+        k: (0..12).map(|i| 0.1 * (i + 1) as f64).collect(),
+        a: vec![1.0; 6],
+        band_fraction: vec![0.9, 0.95, 0.99],
+    };
+    let text = t.to_json().unwrap();
+    let tmp = scratch("radiation-table");
+    let section = |p: &Path| GasSection {
+        model: GasModel::Fsck,
+        x_h2o: 0.1,
+        table: p.to_string_lossy().into_owned(),
+        ..GasSection::default()
+    };
+    // the valid table is read
+    let ok = tmp.join("ok.json");
+    std::fs::write(&ok, &text).unwrap();
+    check_gas_table(&section(&ok)).unwrap();
+    let mut damaged = mutations(&text);
+    for (key, bad) in [
+        ("\"pressure\":101325.0", "\"pressure\":-1"),
+        ("\"g\":[", "\"g\":[2.0, "),
+        ("\"w\":[", "\"w\":[1e999, "),
+        ("\"temperatures\":[", "\"temperatures\":[5000.0, "),
+        ("\"k\":[", "\"k\":[-1.0, "),
+        ("\"format\":\"", "\"format\":\"x"),
+        ("\"species\":[", "\"species\":[\"N2\", "),
+        ("\"band_fraction\":[", "\"band_fraction\":[7.0, "),
+    ] {
+        let compact: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if compact.contains(key) {
+            damaged.push((
+                format!("{key} → {bad}"),
+                compact.replace(key, bad).into_bytes(),
+            ));
+        }
+    }
+    damaged.push(("deep JSON nesting".into(), "[".repeat(20_000).into_bytes()));
+    let mut errors = 0;
+    for (what, m) in damaged {
+        let p = tmp.join("t.json");
+        std::fs::write(&p, &m).unwrap();
+        let g = section(&p);
+        errors += guarded(&format!("radiation table, {what}"), move || {
+            check_gas_table(&g)
+        })
+        .is_some() as usize;
+    }
+    // a missing file
+    let g = section(&tmp.join("missing.json"));
+    assert!(guarded("radiation table, missing", move || check_gas_table(&g)).is_some());
+    assert!(errors > 10, "only {errors} errors: is the damage seen?");
+}
+
 #[test]
 fn mechanism_reader_survives_the_corpus() {
     use foehncraft_flow::chemistry::Mechanism;

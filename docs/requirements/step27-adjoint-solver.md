@@ -207,6 +207,8 @@ dJ/dp = ∂J/∂p + λᵀ ∂R/∂p (and the same with x).
 
 ## 4. Stages
 
+*Amended 2026-11-29 ([step 30](step30-topology-design-optimisation.md), maintainer card):* the order is **field parameters before geometry**: A0b, A1, then **A4-lite** (one-way coupled adjoint of any transported scalar or the energy at a frozen velocity, followed by the flow adjoint with its source), then A2, A3, A4. The general topology search of L54 is the first customer; it needs no mesh derivatives.
+
 Order follows the maintainer's wish "steady laminar first, then
 turbulence, CHT, transient". Each stage ends with: verification (section
 5) green, a gallery example with at least one image (every gallery
@@ -247,6 +249,12 @@ run can be complex-stepped; details and risks in
   an operating point, and the first gradient for the optimiser of D205.
 - Cases: 2D cavity-type, laminar channel with step, a laminar bend (the
   demonstration, see Q5).
+- Twin-experiment rung (D398, 2026-11-30): recover inlet speed and
+  viscosity of the laminar bend from synthetic probe data of our own run,
+  without and with 1 % noise. An adjoint engine for `foehncraft.inversion`
+  beside the ensemble Kalman inversion (D167), compared on the backstep.
+- After A1: the differentiable Python layer D397 (JAX `custom_vjp`,
+  PyTorch `autograd.Function` over `adjoint.vjp`).
 - Size: **not sized yet** (several pull requests: reverse kernels,
   inverse-stencil gathers, objectives, Krylov/preconditioner, tool,
   verification).

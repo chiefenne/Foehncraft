@@ -1205,7 +1205,7 @@ pub fn check_case(case: &crate::case::FlowCase) -> Result<()> {
         Some("regions")
     } else if !case.mrf.is_empty() || !case.sliding.is_empty() {
         Some("rotating zones")
-    } else if !case.spray.is_empty() {
+    } else if crate::spray::parcels(case) {
         Some("sprays")
     } else if case.immersed.topology.is_some() && case.time.is_some() {
         Some("a transient run (the topology search is steady)")

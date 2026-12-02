@@ -17,6 +17,9 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 379 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
+| 387c | [Check the energy of a run in first-law form, per region and over the run](#first-law) |
+| 387d | [See how much heat the reactions release, apart from heaters and radiation](#reaction-heat) |
+| 387e | [Close the energy balance of a reacting mixture, or get the old temperature form back](#mixture-enthalpy) |
 | 186 | [Switch on gravity and buoyancy; which pressure do my boundary values mean](#buoyancy) |
 | 195 | [Let the density of a gas follow its temperature (low-Mach variable density)](#variable-density) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
@@ -1206,6 +1209,124 @@ region, otherwise it is an account of its own (give it `region` and
 `content`; the storage of a step is the change of the content). Book the
 same terms in the same order at every state. The partner of a pair books
 the same sum with the opposite sign in its own account.
+
+---
+
+<a id="first-law"></a>
+## 387c. Check the energy of a run in first-law form, per region and over the run
+
+**When.** You want one line that says whether the energy of a case adds
+up (what came in, went out, was added, worked and stored), and the same
+for every fluid and solid of a conjugate case.
+
+**Read it.** Every run with the energy equation logs a block
+"Energy balance, first law" for the domain (total energy) and one per
+region (thermal energy); a transient run logs the last step (W) and the
+run (J). `[log] detail = "summary"` keeps only the totals. The same is in
+`result.json` → `solves[-1].balance.first_law` (and `first_law_run`):
+`e_in`, `e_out`, `e_source`, `e_work`, `storage`, `balance`, `relative`,
+`numerical_dissipation` and the `rows` with `group`, `name`, `boundary`,
+`value`; `balance.csv` has the domain's totals per row; `flow.md` the
+tables.
+
+```
+target/release/foehn flow examples/cases/flow/cht_heated_wall_transient.toml --out output/wall_transient
+python3 -c "import json; [print(f['region'], f['unit'], f['balance'], f['relative']) for f in json.load(open('output/wall_transient/result.json'))['solves'][-1]['balance']['first_law_run']]"
+python3 -m tools.plot.first_law_chart output/wall_transient output/wall_transient
+```
+
+**What the balance holds.** A region closes to round-off in a converged
+or transient run. The domain's balance also holds the numerical
+dissipation of the kinetic energy (D90), listed below it; `BAL004` warns
+when the rest is above `[balance] tolerance_energy` (default 1e-2).
+A region is measured against the larger of its own and the domain's
+largest term, so an insulating solid that takes a round-off of heat does
+not warn. The run of a transient case sums the heat balances of the
+`[output] history_every` steps times the time since the previous one: set
+`history_every = 1` for the exact integral.
+
+---
+
+<a id="reaction-heat"></a>
+## 387d. See how much heat the reactions release, apart from heaters and radiation
+
+**When.** A reacting flow (a flame, a furnace) with heaters or radiation
+too, and you want to know which part of the heat came from the chemistry.
+
+**Read it.** The first-law block of the log and the table in `flow.md`
+list `reaction heat release` as a row of E_source, next to `heat sources`
+(q''' of the case, Φ with `viscous_heating`, dp₀/dt of a closed volume)
+and `thermal radiation` (absorbed less emitted in the volume). The same
+numbers:
+
+- `result.json` → `solves[-1].balance.first_law[0]`: `e_reaction` and
+  `e_radiation`, the parts of `e_source`; per region in the following
+  entries;
+- `balance.csv`: the columns `E_source_reaction` and `E_source_radiation`
+  on each row with a first-law summary;
+- `solves[-1].scalars[].energy.reaction` (and `regions[].reaction`): the
+  heat release the energy equation took, W.
+
+```
+target/release/foehn flow examples/cases/flow/jet_flame_edm_wd2.toml --out output/jet_flame_edm
+python3 -c "import json; f=json.load(open('output/jet_flame_edm/result.json'))['solves'][-1]['balance']['first_law'][0]; print(f['e_source'], f['e_reaction'], f['e_radiation'])"
+python3 -m tools.plot.first_law_chart output/jet_flame_edm output/jet_flame_edm
+```
+
+**Why it differs a little from the chemistry summary.** With
+`properties = "mixture"` the row is the standard heat of reaction
+−Σ h°_f,i ω_i V, which the sensible enthalpy h_s(T, Y) of the mixture at
+the boundaries balances; `solves[-1].scalars[].energy.reaction_energy_rows`
+(listed inside the summary) is what the energy rows take, −Σ h_i(T) ω_i V.
+That one is close to `solves[-1].chemistry.heat_release`: the steady eddy
+dissipation concept and model give the energy rows a heat release linear
+in the mass fractions, taken with the current fractions at every refresh,
+the chemistry summary at the state of the last renewal. Without the
+mixture (`properties = "fluid"`) the row is the energy rows' value.
+
+**The balance closes.** With the h-form of the mixture (recipe 387e)
+the piloted jet flame closes to 0.2 % (5.7 % with the temperature form
+alone).
+
+---
+
+<a id="mixture-enthalpy"></a>
+## 387e. Close the energy balance of a reacting mixture, or get the old temperature form back
+
+**When.** A case with `[species]` (properties `mixture`, the default) and
+`[energy]`: a flame, a furnace, mixing of gases at different
+temperatures. There is nothing to switch on: the energy equation is
+conservative in the sensible enthalpy of the mixture h_s(T, Y), with the
+enthalpy of the diffusing species and the standard heat of reaction, and
+the first-law block of the log closes (BAL004 stays quiet).
+
+**Steady runs.** The correction starts at outer iteration
+`mixture_enthalpy_start` (default 500) and grows to full effect over 100
+iterations. Start it later if the first iterations after it swing, and
+earlier for a case that starts near its solution (a restart). Run at
+least 200 iterations past the start; the balance of the log is that of
+the last iteration.
+
+```toml
+[energy]
+initial = 300.0
+density = "variable"
+mixture_enthalpy_start = 800   # steady runs only; transient runs correct every step
+```
+
+**The old temperature form.** To compare with results made before the
+correction (for example the temperatures of an older report):
+
+```
+target/release/foehn flow examples/cases/flow/jet_flame_edm_wd2.toml --out output/jet_flame_edm_t --set energy.mixture_enthalpy=false
+```
+
+Its first-law balance then misses a few per cent (5.7 % on the jet flame).
+
+**Not yet.** Sprays (`[spray]`) and phase change keep the temperature
+form: their mass sources carry an enthalpy that the spray's heat books in
+that form. Not on ranks (one rank only, as the variable density of
+mixtures).
 
 ---
 

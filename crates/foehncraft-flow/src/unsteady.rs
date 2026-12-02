@@ -1354,6 +1354,9 @@ fn run_one<F: FnMut(&str)>(
     crate::spray::device_warnings(&case, lg, warnings);
     // chemistry in the cells (SF2b): the reaction step of each time step
     let mut chem = crate::chemistry::flow::Chemistry::of(&case, &geo0.cell_volume)?;
+    // fog nucleation and growth in the cells (fog track C2): its step
+    // before the flow of each time step
+    let mut fog = crate::fog::Fog::of(&case, &geo0.cell_volume)?;
     // the datums of the reports (SP1b, D262): the parcels see the same ones
     let datum_built = crate::datum::build(&case, mesh0, geo0)?;
     if let Some(sp) = spray.as_mut() {
@@ -1764,6 +1767,38 @@ fn run_one<F: FnMut(&str)>(
         .energy
         .as_ref()
         .is_some_and(|e| e.acceleration.is_some());
+    // the moist porous matrices (crate::moisture): the drying curve
+    let moist_regions: Vec<String> = crate::moisture::of(&case)
+        .map(|(_, m)| m.into_iter().map(|(n, _)| n).collect())
+        .unwrap_or_default();
+    let mut moisture_csv = if last && !moist_regions.is_empty() {
+        let mut head = String::from("step,time");
+        for r in &moist_regions {
+            let _ = write!(
+                head,
+                ",{r}_moisture,{r}_moisture_min,{r}_moisture_max,{r}_liquid,{r}_vapour,{r}_latent,\
+                 {r}_matrix_temperature,{r}_gas_temperature"
+            );
+        }
+        Some(History::new(
+            out,
+            "moisture.csv",
+            &crate::case::csv_preamble(
+                "moisture",
+                name,
+                None,
+                "step -, time s, per moist porous region: <r>_moisture kg/kg (mean over the \
+                 dry solid), <r>_moisture_min kg/kg, <r>_moisture_max kg/kg, <r>_liquid kg \
+                 (held by the matrix), <r>_vapour kg/s (into the gas; negative: \
+                 condensation), <r>_latent W (latent heat into the matrix), \
+                 <r>_matrix_temperature K (volume mean), <r>_gas_temperature K (volume mean)",
+            ),
+            &head,
+            cont,
+        )?)
+    } else {
+        None
+    };
     let mut heat_csv = if last && !heat_regions.is_empty() {
         let mut head = String::from("step,time,conduction,convection,source,storage");
         for r in &heat_regions {
@@ -1894,7 +1929,17 @@ fn run_one<F: FnMut(&str)>(
     // the conservation ledger (D88, D89, D90 part 4), booked every step
     // from the state at the start or the restart
     let nonorth = case.solver.nonorth_correction;
-    let (bunits, bhead) = balance::csv_head(true, !case.turning().is_empty());
+    let (mut bunits, mut bhead) = balance::csv_head(true, !case.turning().is_empty());
+    // the first-law summary of the domain on every row with a heat balance
+    // (with the energy equation)
+    let first_law_cols = case.energy.is_some();
+    if first_law_cols {
+        bunits.push_str(", ");
+        bunits.push_str(crate::first_law::CSV_UNITS);
+        bhead.push(',');
+        bhead.push_str(crate::first_law::CSV_HEAD);
+    }
+    let viscous_heating = case.energy.as_ref().is_some_and(|e| e.viscous_heating);
     let mut balance_csv = History::new(
         out,
         &suffix_name("balance", desc, last),
@@ -1961,6 +2006,16 @@ fn run_one<F: FnMut(&str)>(
             )?)
         }
         _ => None,
+    };
+    let mut fog_csv = match &fog {
+        Some(_) => Some(History::new(
+            out,
+            &suffix_name("fog", desc, last),
+            &crate::case::csv_preamble("fog", name, None, crate::fog::Fog::CSV_UNITS),
+            crate::fog::Fog::csv_head(),
+            cont,
+        )?),
+        None => None,
     };
     let mut spray_lost_warned = false;
     // the two-way coupling over the run and of the last step (SP2)
@@ -2034,11 +2089,23 @@ fn run_one<F: FnMut(&str)>(
         let mut r = balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth);
         if let Some(sp) = spray.as_ref().filter(|s| s.config().coupling.two_way()) {
             let gm = crate::spray::gas_momentum(&sol, &geo.cell_volume);
-            crate::spray::book(&mut r, sp, None, dt, gm, case.energy.is_some());
+            crate::spray::book(
+                &mut r,
+                sp,
+                None,
+                dt,
+                gm,
+                case.energy.is_some(),
+                crate::fog::hands_over(&case),
+            );
         }
         Ledger::start(r, tr.clock.time, first_step, case.balance.tolerance_energy)
     };
     let mut last_balance = None;
+    // the thermal accounts summed over the run (the first-law summary of
+    // the run) and the time of their last sample
+    let mut heat_run = balance::AccountSum::default();
+    let mut heat_t_prev = tr.clock.time;
     let mut first_cfl = None;
     let mut balance_warned = false;
 
@@ -2302,6 +2369,9 @@ fn run_one<F: FnMut(&str)>(
             af.update(&case, smesh, sgeo, &mut fl, t0 + h)?;
             tv.update(&case, smesh, sgeo, &mut fl, t0 + h)?;
             fl.keep_valid()?;
+            if let Some(fg) = fog.as_mut() {
+                fg.react(&mut fl, h, t0 + h)?;
+            }
             let two_way = spray.as_ref().filter(|s| s.config().coupling.two_way());
             let r = match &frozen {
                 Some(f) if frozen_step => {
@@ -2467,6 +2537,9 @@ fn run_one<F: FnMut(&str)>(
                 if let Some(f) = heat_csv.as_mut() {
                     f.flush()?;
                 }
+                if let Some(f) = moisture_csv.as_mut() {
+                    f.flush()?;
+                }
                 if let Some(f) = two_fluid_csv.as_mut() {
                     f.flush()?;
                 }
@@ -2490,63 +2563,102 @@ fn run_one<F: FnMut(&str)>(
         let n = rp.step;
         let r = &rp.residuals;
         // the heat balance of the step (stage 7d6)
-        let heat = match heat_csv.as_mut() {
-            Some(hc) if n.is_multiple_of(case.output.history_every) => {
-                let s = crate::scalar::summaries_on(
-                    &mut fl,
-                    &case,
-                    mesh,
-                    geo,
-                    crate::case::dimension(&case),
-                    rp.time,
-                    on.as_ref(),
-                )?;
-                let t = s.into_iter().find(|s| s.name == crate::energy::FIELD);
-                let hb = t.as_ref().and_then(|t| t.energy.clone()).map(|e| StepHeat {
-                    interfaces: heat_interfaces
-                        .iter()
-                        .map(|i| {
-                            t.iter()
-                                .flat_map(|t| &t.boundaries)
-                                .find(|b| &b.boundary == i)
-                                .and_then(|b| b.heat_flow)
-                                .unwrap_or(f64::NAN)
-                        })
-                        .collect(),
-                    balance: e,
-                });
-                if let Some(h) = &hb {
-                    let e = &h.balance;
-                    let mut row = format!(
-                        "{n},{:e},{:e},{:e},{:e},{:e}",
-                        rp.time,
-                        e.conduction,
-                        e.convection,
-                        e.source,
-                        e.storage.unwrap_or(0.0)
-                    );
-                    for r in &heat_regions {
-                        let v = e
-                            .storage_regions
-                            .iter()
-                            .find(|x| &x.region == r)
-                            .map_or(0.0, |x| x.storage);
-                        let _ = write!(row, ",{v:e}");
-                    }
-                    for q in &h.interfaces {
-                        let _ = write!(row, ",{q:e}");
-                    }
-                    if accel_csv {
-                        let _ = write!(row, ",{:e}", e.inertia_scaling.unwrap_or(0.0));
-                    }
-                    let _ = write!(row, ",{:e},{:e}", e.imbalance, e.relative);
-                    hc.row(&row);
-                    heat_relative_max = Some(heat_relative_max.unwrap_or(0.0).max(e.relative));
-                }
-                hb
+        // the thermal accounts of the step (domain and regions), for the
+        // first-law summary
+        let mut step_heat: Vec<balance::Account> = Vec::new();
+        let heat_due =
+            (heat_csv.is_some() || first_law_cols) && n.is_multiple_of(case.output.history_every);
+        let heat = if heat_due {
+            let s = crate::scalar::summaries_on(
+                &mut fl,
+                &case,
+                mesh,
+                geo,
+                crate::case::dimension(&case),
+                rp.time,
+                on.as_ref(),
+            )?;
+            let t = s.into_iter().find(|s| s.name == crate::energy::FIELD);
+            if let Some(t) = &t
+                && let Some(e) = &t.energy
+            {
+                step_heat.push(balance::thermal_account(e, &t.boundaries));
+                step_heat.extend(balance::region_accounts(e, &t.boundaries));
+                heat_run.add(&step_heat, rp.time - heat_t_prev);
+                heat_t_prev = rp.time;
             }
-            _ => None,
+            let hb = t.as_ref().and_then(|t| t.energy.clone()).map(|e| StepHeat {
+                interfaces: heat_interfaces
+                    .iter()
+                    .map(|i| {
+                        t.iter()
+                            .flat_map(|t| &t.boundaries)
+                            .find(|b| &b.boundary == i)
+                            .and_then(|b| b.heat_flow)
+                            .unwrap_or(f64::NAN)
+                    })
+                    .collect(),
+                balance: e,
+            });
+            if let (Some(h), Some(hc)) = (&hb, heat_csv.as_mut()) {
+                let e = &h.balance;
+                let mut row = format!(
+                    "{n},{:e},{:e},{:e},{:e},{:e}",
+                    rp.time,
+                    e.conduction,
+                    e.convection,
+                    e.source,
+                    e.storage.unwrap_or(0.0)
+                );
+                for r in &heat_regions {
+                    let v = e
+                        .storage_regions
+                        .iter()
+                        .find(|x| &x.region == r)
+                        .map_or(0.0, |x| x.storage);
+                    let _ = write!(row, ",{v:e}");
+                }
+                for q in &h.interfaces {
+                    let _ = write!(row, ",{q:e}");
+                }
+                if accel_csv {
+                    let _ = write!(row, ",{:e}", e.inertia_scaling.unwrap_or(0.0));
+                }
+                let _ = write!(row, ",{:e},{:e}", e.imbalance, e.relative);
+                hc.row(&row);
+                heat_relative_max = Some(heat_relative_max.unwrap_or(0.0).max(e.relative));
+            }
+            hb
+        } else {
+            None
         };
+        if let Some(mc) = moisture_csv.as_mut()
+            && n.is_multiple_of(case.output.history_every)
+            && let Some(sc) = fl.scalars.as_ref()
+        {
+            let tg = sc.energy_temperature(fl.dev.as_mut())?;
+            if let Some(pm) = sc.porous_matrix() {
+                let rep = pm.report(&tg);
+                let mut row = format!("{n},{:e}", rp.time);
+                for r in &moist_regions {
+                    if let Some(p) = rep.iter().find(|p| &p.region == r) {
+                        let _ = write!(
+                            row,
+                            ",{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e}",
+                            p.moisture_mean.unwrap_or(0.0),
+                            p.moisture_min.unwrap_or(0.0),
+                            p.moisture_max.unwrap_or(0.0),
+                            p.liquid.unwrap_or(0.0),
+                            p.vapour.unwrap_or(0.0),
+                            p.latent.unwrap_or(0.0),
+                            p.matrix_mean,
+                            p.gas_mean
+                        );
+                    }
+                }
+                mc.row(&row);
+            }
+        }
         if let Some(acc) = accel.as_mut() {
             for l in acc.after_step(&mut fl, rp.time, rp.time - t0)? {
                 lg.line(&l);
@@ -2637,6 +2749,11 @@ fn run_one<F: FnMut(&str)>(
         {
             csv.row(&row);
         }
+        if let (Some(fg), Some(csv)) = (fog.as_ref(), fog_csv.as_mut())
+            && let Some(row) = fg.csv_row()
+        {
+            csv.row(&row);
+        }
         if let (Some(sp), Some(csv)) = (spray.as_mut(), spray_csv.as_mut()) {
             let sol = out_sol!();
             let (lost, file) = match spray_passes.take() {
@@ -2722,6 +2839,26 @@ fn run_one<F: FnMut(&str)>(
                 ));
             }
         }
+        // the fog's droplets of the step to parcels (C3, D400)
+        if let (Some(fg), Some(sp)) = (fog.as_mut(), spray.as_mut())
+            && fg.hands_over()
+        {
+            let env = foehncraft_particles::Env {
+                mesh,
+                geo,
+                loc: &loc,
+            };
+            let gas_mass = crate::fog::Fog::handover_mass(&fl);
+            let (books, gas_energy) = fg.hand_over(sp, &env, rp.time, &mut fl)?;
+            if let Some(c) = spray_step.as_mut() {
+                c.fog = crate::spray::FogStep {
+                    on: true,
+                    books,
+                    gas_mass,
+                    gas_energy,
+                };
+            }
+        }
         let bal = {
             let sol = out_sol!();
             let r = balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth);
@@ -2735,6 +2872,7 @@ fn run_one<F: FnMut(&str)>(
                     h,
                     gm,
                     case.energy.is_some(),
+                    crate::fog::hands_over(&case),
                 );
             }
             // the tolerance may change during the run (D40)
@@ -2773,7 +2911,18 @@ fn run_one<F: FnMut(&str)>(
             }
         }
         if n.is_multiple_of(case.output.history_every) {
-            balance_csv.row(&balance::csv_row(&bal));
+            let mut row = balance::csv_row(&bal);
+            if first_law_cols {
+                let f = (!step_heat.is_empty()).then(|| {
+                    let mut b = bal.clone();
+                    for a in &step_heat {
+                        b.book(a.clone());
+                    }
+                    crate::first_law::domain(&b, "W", viscous_heating)
+                });
+                row.push_str(&crate::first_law::csv_fields(f.as_ref()));
+            }
+            balance_csv.row(&row);
             if steer.record.on() {
                 steer.record.row(&balance::record_row(&bal));
             }
@@ -2919,6 +3068,9 @@ fn run_one<F: FnMut(&str)>(
             history.flush()?;
             balance_csv.flush()?;
             if let Some(f) = heat_csv.as_mut() {
+                f.flush()?;
+            }
+            if let Some(f) = moisture_csv.as_mut() {
                 f.flush()?;
             }
             if let Some(f) = two_fluid_csv.as_mut() {
@@ -3230,6 +3382,22 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = chem_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = fog_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(fg) = fog.as_ref() {
+        if let Some(r) = fg.rows.last() {
+            lg.line(&format!(
+                "fog: {:.4e} kg liquid, {:.4e} droplets, condensation {:.4e} kg/s, latent heat \
+                 {:.4e} W, largest saturation ratio {:.4} (last step)",
+                r.liquid_kg, r.number, r.condensed_kg_s, r.latent_w, r.max_saturation
+            ));
+        }
+        if let Some(d) = fg.finding() {
+            lg.warn(&format!("{}: {}", d.code, d.message));
+            warnings.push(d);
+        }
+    }
     if let Some(sp) = spray.as_ref() {
         let f = crate::spray::write_parcels(sp, out, name, tr.clock.step)?;
         if let (Some(f), Some(se)) = (f, series.as_mut()) {
@@ -3250,6 +3418,9 @@ fn run_one<F: FnMut(&str)>(
         ..crate::spray::summary(sp, &mesh.cell_zone)
     });
     if let Some(f) = heat_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(f) = moisture_csv.as_mut() {
         f.flush()?;
     }
     if let Some(f) = forces.as_mut() {
@@ -3313,7 +3484,7 @@ fn run_one<F: FnMut(&str)>(
             restart::write(&out.join("restart.h5"), &rs)?;
         }
     }
-    let scalars = crate::scalar::summaries_on(
+    let mut scalars = crate::scalar::summaries_on(
         &mut fl,
         &case,
         mesh,
@@ -3322,6 +3493,8 @@ fn run_one<F: FnMut(&str)>(
         tr.clock.time,
         on.as_ref(),
     )?;
+    // the air that leaves a dryer (moist porous matrices)
+    crate::moisture::outlet_air(&case, &mut scalars);
     let periodic = crate::case::periodic_summaries(&mut fl, mesh, lg)?;
     let turbulence = crate::case::turbulence_summary(
         &mut fl,
@@ -3515,11 +3688,13 @@ fn run_one<F: FnMut(&str)>(
     let wall_probe_values = crate::case::wall_probes(&case, mesh, geo, &sol);
     let wall_crossing_values = crate::case::wall_crossings(&case, mesh, geo, &sol);
     let total: f64 = boundaries.iter().map(|p| p.mass_flow).exact_sum()
-        // less the mass an evaporating spray gives the gas (SP4)
-        - fl
-            .spray_mass
-            .as_ref()
-            .map_or(0.0, |r| r.iter().map(|x| x.1).exact_sum());
+        // less the mass an evaporating spray gives the gas (SP4) and the
+        // mass the fog hands over to parcels (C3, D400)
+        - [&fl.spray_mass, &fl.fog_mass]
+            .into_iter()
+            .flatten()
+            .flat_map(|r| r.iter().map(|x| x.1))
+            .exact_sum();
     let umax = (0..nc).map(|c| norm(sol.u.get(c))).fold(0.0f64, f64::max);
     let big = boundaries
         .iter()
@@ -3529,7 +3704,9 @@ fn run_one<F: FnMut(&str)>(
     // turns dense fresh gas into light burnt gas): the check is then the
     // mass account of the last step, outflow plus storage (D119); other
     // variable-density cases keep the net outflow (a closed box has no
-    // flow to scale the account by)
+    // flow to scale the account by); fog (C2) is checked like a reacting
+    // flow: its latent heat and the mixing of warm humid gas with cold air
+    // change the density in the domain all the time
     // a phase change (MP2) turns dense liquid into light vapour, the mass
     // in the domain changes: the check is the volume account of the
     // continuity rows, net boundary volume flow against the volume made
@@ -3549,7 +3726,10 @@ fn run_one<F: FnMut(&str)>(
                 0.0
             }
         });
-    let mass_imbalance = match (&last_balance, case.chemistry.is_some()) {
+    let mass_imbalance = match (
+        &last_balance,
+        case.chemistry.is_some() || case.fog.is_some(),
+    ) {
         _ if vof_volume.is_some() => vof_volume.unwrap_or(0.0),
         // two phases (MP3): the volume account of both
         _ if sol.phys.two_fluid_volume.is_some() => sol.phys.two_fluid_volume.unwrap_or(0.0),
@@ -3631,6 +3811,54 @@ fn run_one<F: FnMut(&str)>(
         && let Some(e) = &sm.energy
     {
         last_balance.book(balance::thermal_account(e, &sm.boundaries));
+        // the regions of a conjugate case
+        for ra in balance::region_accounts(e, &sm.boundaries) {
+            last_balance.book(ra);
+        }
+    }
+    // the first-law summaries (with the energy equation): of the last step
+    // (W) and of the run (J, from the sampled heat balances)
+    let mut first_law = Vec::new();
+    let mut first_law_run = Vec::new();
+    if case.energy.is_some() {
+        let regions: Vec<String> = scalars
+            .iter()
+            .filter_map(|s| s.energy.as_ref())
+            .flat_map(|e| e.regions.iter().map(|r| r.region.clone()))
+            .collect();
+        first_law = crate::first_law::of(&last_balance, "W", viscous_heating, &regions);
+        if heat_run.samples > 0 {
+            let mut rb = run_balance.clone();
+            for a in heat_run.accounts() {
+                rb.book(a.clone());
+            }
+            first_law_run = crate::first_law::of(&rb, "J", viscous_heating, &regions);
+        }
+        let rows = case.log.detail.rows();
+        for f in &first_law {
+            lg.frame(&crate::first_law::frame(
+                &format!("Energy balance, first law, last step {steps_total}"),
+                f,
+                rows,
+            ));
+        }
+        for f in &first_law_run {
+            lg.frame(&crate::first_law::frame(
+                &format!(
+                    "Energy balance, first law, run of {} s",
+                    crate::console::sci(heat_run.duration, 4)
+                ),
+                f,
+                rows,
+            ));
+        }
+        for (fs, what) in [(&first_law, "last step"), (&first_law_run, "run")] {
+            for d in crate::first_law::findings(fs, case.balance.tolerance_energy, what) {
+                lg.warn(&format!("{}: {}", d.code, d.message));
+                steer.event(d.code, steps_total, &d.message);
+                warnings.push(d);
+            }
+        }
     }
     // the species and element accounts of the last step (SF1, D119)
     if let Some(sp) = species_sum {
@@ -3653,6 +3881,8 @@ fn run_one<F: FnMut(&str)>(
         steps: Some(ledger.steps),
         negative_steps: Some(ledger.negative_steps),
         run: Some(run_balance),
+        first_law,
+        first_law_run,
     };
     for d in balance::check(&balance_summary, &case.balance) {
         if d.code == crate::diag::BAL_MASS_STEP && balance_warned {
