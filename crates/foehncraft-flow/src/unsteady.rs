@@ -3704,7 +3704,9 @@ fn run_one<F: FnMut(&str)>(
     // turns dense fresh gas into light burnt gas): the check is then the
     // mass account of the last step, outflow plus storage (D119); other
     // variable-density cases keep the net outflow (a closed box has no
-    // flow to scale the account by)
+    // flow to scale the account by); fog (C2) is checked like a reacting
+    // flow: its latent heat and the mixing of warm humid gas with cold air
+    // change the density in the domain all the time
     // a phase change (MP2) turns dense liquid into light vapour, the mass
     // in the domain changes: the check is the volume account of the
     // continuity rows, net boundary volume flow against the volume made
@@ -3724,7 +3726,10 @@ fn run_one<F: FnMut(&str)>(
                 0.0
             }
         });
-    let mass_imbalance = match (&last_balance, case.chemistry.is_some()) {
+    let mass_imbalance = match (
+        &last_balance,
+        case.chemistry.is_some() || case.fog.is_some(),
+    ) {
         _ if vof_volume.is_some() => vof_volume.unwrap_or(0.0),
         // two phases (MP3): the volume account of both
         _ if sol.phys.two_fluid_volume.is_some() => sol.phys.two_fluid_volume.unwrap_or(0.0),

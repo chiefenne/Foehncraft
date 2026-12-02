@@ -1368,7 +1368,11 @@ mod tests {
     #[test]
     fn the_data_file_has_the_53_species_of_gri_mech() {
         let d = database();
-        assert_eq!(d.len(), 53 + 3, "GRI-Mech 3.0 and the three spray vapours");
+        assert_eq!(
+            d.len(),
+            53 + 3 + 1,
+            "GRI-Mech 3.0, the three spray vapours and the liquid water of the fog"
+        );
         assert!((d["CH4"].molar_mass - 0.01604246).abs() < 1e-8);
         assert!((d["N2"].molar_mass - 0.0280134).abs() < 1e-8);
         // NO, not the boolean `false` of a YAML 1.1 reader
