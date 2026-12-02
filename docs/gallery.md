@@ -22,10 +22,10 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | [Turbulence models](gallery/turbulence.md) | the RANS turbulence models with their wall treatments (k-ω SST, the k-ε family, k-ε-ζ-f, k-ε-ζ-f₀, elliptic-blending k-ε) on the flat plate, the channel, the backward-facing step and the impinging jet; curvature correction and QCR; manufactured solutions; the internal flows of D45 (pipe, plane diffuser, U-bend) with GCI | 68, 71, 73, 74, 88, 89, 90, 113, 115, 141, 140, 184, 194, 197, 193, 199, 388b, 388d, 204 |
 | [Boundary conditions](gallery/boundary-conditions.md) | slip walls, axisymmetric wedges, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute pressure values (D239) | 21, 67, 220 |
 | [Lagrangian sprays](gallery/sprays.md) | droplets as Lagrangian parcels in the gas flow: injectors, drag, gravity, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 306b, 318, 314, 319, 320, 321, 325, 324, 323, 326, 333, 335, 341, 343, 338, 344, 363, 369, 390a |
-| [Porous regions](gallery/porous.md) | flow through porous matrices with a direction-dependent Darcy–Forchheimer resistance: a ceramic honeycomb, the exact pressure drop of a block | 273, 275 |
+| [Porous regions](gallery/porous.md) | flow through porous matrices with a direction-dependent Darcy–Forchheimer resistance: a ceramic honeycomb, the exact pressure drop of a block | 273, 275, 392d |
 | [Two fluids (volume of fluid)](gallery/multiphase.md) | water and air with a sharp interface: a water column collapsing against Martin & Moyce, Zalesak's disk, a static drop | 317, 358, 368, 373, 375 |
 | [Structures](gallery/structure.md) | the linear structural solver for reeds and other parts the flow moves: beams, MITC shells and quadratic solids, clamp springs and their fit to a measured frequency, contact with a seat and a stop, static, modal and transient analyses, thermal loads, temperatures mapped from a flow case (MS5, MS6) | 295, 297, 299, 300, 302, 308 |
-| [Immersed bodies](gallery/immersed.md) | bodies in the flow without a body-fitted mesh: Brinkman penalisation of primitive bodies (L13 stage 1) | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361 |
+| [Immersed bodies](gallery/immersed.md) | bodies in the flow without a body-fitted mesh: Brinkman penalisation of primitive bodies (L13 stage 1) | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
 | [Moving meshes and solids](gallery/moving-solids.md) | meshes whose nodes move in time: the deforming mesh with swept volumes, a piston compressing a closed gas volume, free-stream preservation (stage MS0, L22) | 296, 307 |
 | [Species and reacting flows](gallery/species.md) | species transport of ideal-gas mixtures on the variable density: mixture properties from kinetic theory, the closure species, the element ledger (steam furnace path, SF1) | 278, 289, 298, 351 |
 | [Fog in the gas](gallery/fog.md) | water droplets that nucleate and grow in a supersaturated gas, carried by the moments of their sizes (QMOM): fog where warm humid gas mixes with cold air | 390d |
@@ -231,6 +231,10 @@ The gallery is split by topic; each page has its own table of contents. The numb
 | <a id="field-inversion"></a>388d | [Field inversion without an adjoint: β of SST on the backward-facing step from measurements](gallery/turbulence.md#field-inversion) | [Turbulence models](gallery/turbulence.md) |
 | <a id="spray-condensation"></a>390a | [Humid air dried by a cold water spray](gallery/sprays.md#spray-condensation) | [Lagrangian sprays](gallery/sprays.md) |
 | <a id="fog-mixing"></a>390d | [Fog where warm humid gas mixes with cold air](gallery/fog.md#fog-mixing) | [Fog in the gas](gallery/fog.md) |
+| <a id="topology-filters"></a>392a | [Topology filters, and a bend around an obstacle (step 30, T1a)](gallery/immersed.md#topology-filters) | [Immersed bodies](gallery/immersed.md) |
+| <a id="topology-mma"></a>392b | [Topology search with MMA (step 30, T1b)](gallery/immersed.md#topology-mma) | [Immersed bodies](gallery/immersed.md) |
+| <a id="topology-extrusion"></a>392c | [Topology search of an extruded part (step 30, T1c)](gallery/immersed.md#topology-extrusion) | [Immersed bodies](gallery/immersed.md) |
+| <a id="porous-moisture"></a>392d | [Sugar drying: a conditioning silo and a batch of wet sugar](gallery/porous.md#porous-moisture) | [Porous regions](gallery/porous.md) |
 
 ## Adding a feature
 

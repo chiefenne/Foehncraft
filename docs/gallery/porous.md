@@ -7,7 +7,7 @@ Part of the [Example gallery](../gallery.md): flow through porous matrices such 
 |---|---|---|---|
 | 273 | [A ceramic honeycomb in an air channel, and a porous block against the exact pressure drop](#porous-flow) | PM1 | `kind = "porous"`, `[regions.<name>.porous]`, `viscous`, `inertial`, `honeycomb`, `axes` |
 | 275 | [Charging a honeycomb heat store, and Schumann's bed against the exact solution](#porous-two-temperatures) | PM2 | `porous.solid`, `heat_transfer_coefficient`, `specific_area`, `solid_conductivity`, `honeycomb.nusselt`, field `matrix_temperature` |
-| sugar-drying | [Sugar drying: a conditioning silo and a batch of wet sugar](#porous-moisture) | sugar drying baseline | `[regions.<name>.porous.moisture]`, `isotherm` (`gab`, `table`, `sucrose-film`), fields `matrix_moisture`, `matrix_water_activity`, `matrix_drying_rate`, `moisture.csv`, `dryer` |
+| 392d | [Sugar drying: a conditioning silo and a batch of wet sugar](#porous-moisture) | sugar drying baseline | `[regions.<name>.porous.moisture]`, `isotherm` (`gab`, `table`, `sucrose-film`), fields `matrix_moisture`, `matrix_water_activity`, `matrix_drying_rate`, `moisture.csv`, `dryer` |
 
 ---
 
@@ -134,7 +134,7 @@ Files: `fields.vtkhdf` (`temperature`, `matrix_temperature`), `line_axis.csv`,
 ---
 
 <a id="porous-moisture"></a>
-## sugar-drying. Sugar drying: a conditioning silo and a batch of wet sugar
+## 392d. Sugar drying: a conditioning silo and a batch of wet sugar
 
 *Numbered with the batch PR.*
 
@@ -215,5 +215,5 @@ up vapour from the humid gas and warms by the latent heat.
 
 Files: `fields.vtkhdf` (`matrix_moisture`, `matrix_water_activity`,
 `matrix_drying_rate`, `matrix_temperature`, `Y_H2O`), `moisture.csv`,
-`line_axis.csv`, `result.json`. [Recipe sugar-drying](../recipes/porous.md#porous-moisture),
+`line_axis.csv`, `result.json`. [Recipe 392d](../recipes/porous.md#porous-moisture),
 [case rows](../cases/flow.md#porous-regions).

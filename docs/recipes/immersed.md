@@ -6,9 +6,9 @@ Part of the [Recipes](../recipes.md): put bodies into the flow without meshing t
 |---|---|
 | 270 | [Put a body in the flow without meshing it](#penalised-body) |
 | 291 | [Search the shape of a duct with a density field](#topology-search) |
-| t1a | [Make a topology search mesh-independent with a filter and projection](#topology-filters-recipe) |
-| t1b | [Use MMA in a topology search, or minimise the fluid volume at a pressure-drop limit](#topology-mma-recipe) |
-| t1c | [Design an extruded part, the same cross-section along an axis](#topology-extrusion-recipe) |
+| 392a | [Make a topology search mesh-independent with a filter and projection](#topology-filters-recipe) |
+| 392b | [Use MMA in a topology search, or minimise the fluid volume at a pressure-drop limit](#topology-mma-recipe) |
+| 392c | [Design an extruded part, the same cross-section along an axis](#topology-extrusion-recipe) |
 | 313 | [Cut a body out of a mesh](#cut-body) |
 | 310 | [Check an STL surface before it becomes a body](#surface-check) |
 | 315 | [Cut a mesh exactly by an STL surface](#cut-moments) |
@@ -390,7 +390,7 @@ The hexahedra of the mesh near the surfaces are halved before the cut, 2:1 balan
 ---
 
 <a id="topology-filters-recipe"></a>
-## t1a. Make a topology search mesh-independent with a filter and projection
+## 392a. Make a topology search mesh-independent with a filter and projection
 
 **Add three keys** to `[immersed.topology]` and a table of stages:
 
@@ -421,7 +421,7 @@ designs = 60
 ---
 
 <a id="topology-mma-recipe"></a>
-## t1b. Use MMA in a topology search, or minimise the fluid volume at a pressure-drop limit
+## 392b. Use MMA in a topology search, or minimise the fluid volume at a pressure-drop limit
 
 **Add `optimiser = "mma"`** to `[immersed.topology]`:
 
@@ -452,7 +452,7 @@ IMM101 refuses `objective = "volume"` without `optimiser = "mma"` or without `po
 ---
 
 <a id="topology-extrusion-recipe"></a>
-## t1c. Design an extruded part, the same cross-section along an axis
+## 392c. Design an extruded part, the same cross-section along an axis
 
 **Add one key** to `[immersed.topology]` of a 3D case whose design region has several cells along the axis:
 
@@ -461,9 +461,9 @@ IMM101 refuses `objective = "volume"` without `optimiser = "mma"` or without `po
 extrusion_axis = "z"         # "x", "y" or "z"; absent: one variable per cell
 ```
 
-**What it does.** Cells with the same two other coordinates form a column; a column has one design variable, so the design is constant along the axis, exactly. The sensitivities of a column are summed along it, and the filtered field is averaged over each column, so the filter and the projection work on the cross-section. Everything else (filter, stages, optimiser, obstacles) is as in recipes t1a and t1b.
+**What it does.** Cells with the same two other coordinates form a column; a column has one design variable, so the design is constant along the axis, exactly. The sensitivities of a column are summed along it, and the filtered field is averaged over each column, so the filter and the projection work on the cross-section. Everything else (filter, stages, optimiser, obstacles) is as in recipes 392a and 392b.
 
-**Why.** An aluminium profile or any extruded part cannot change along the axis. A freeform 3D search would not give one; the constraint does, at a price in power (3 % on the case of gallery t1c), which is the freeform optimum's gain from the third dimension.
+**Why.** An aluminium profile or any extruded part cannot change along the axis. A freeform 3D search would not give one; the constraint does, at a price in power (3 % on the case of gallery 392c), which is the freeform optimum's gain from the third dimension.
 
 **Check.** The solid fraction in `fields.vtkhdf` is the same in every layer; `python3 -m tools.plot.topology_extrusion` draws the spread along the axis.
 

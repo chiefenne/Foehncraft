@@ -127,7 +127,7 @@ against the mesh).
 <a id="porous-moisture"></a>
 ## Sugar drying. Dry or wet a moist bed with humid air: a sugar silo, a batch dryer
 
-*Entry `sugar-drying`, numbered with the batch PR.* A porous region with
+*Entry 392d.* A porous region with
 `solid` (two temperatures, recipe 275) carries the moisture of its matrix
 with `[regions.<name>.porous.moisture]`. The gas needs the vapour as a
 transported species, with `properties = "fluid"` in porous cases.

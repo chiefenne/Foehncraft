@@ -25,7 +25,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
 | [Structures](recipes/structure.md) | a structural case of beams, plates, solids and clamp springs: static and modal analyses, the clamp spring fitted to a measured frequency, runs in time with damping and temperatures, contact with a seat and a stop, temperatures from a flow case, the results | 295, 297, 299, 300, 302, 308 |
-| [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361 |
+| [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361, 392a, 392b, 392c |
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307 |
 | [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351 |
 | [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d |
@@ -244,6 +244,9 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="field-inversion"></a>388d | [Find a correction field from measurements (ensemble Kalman inversion)](recipes/turbulence.md#field-inversion) | [Turbulence models](recipes/turbulence.md) |
 | <a id="spray-condensation"></a>390a | [Dry humid air with a cold spray (condensation)](recipes/sprays.md#spray-condensation) | [Lagrangian sprays](recipes/sprays.md) |
 | <a id="fog-mixing"></a>390d | [Let fog form where humid gas meets cold air](recipes/fog.md#fog-mixing) | [Fog in the gas](recipes/fog.md) |
+| <a id="topology-filters-recipe"></a>392a | [Make a topology search mesh-independent with a filter and projection](recipes/immersed.md#topology-filters-recipe) | [Immersed bodies](recipes/immersed.md) |
+| <a id="topology-mma-recipe"></a>392b | [Use MMA in a topology search, or minimise the fluid volume at a pressure-drop limit](recipes/immersed.md#topology-mma-recipe) | [Immersed bodies](recipes/immersed.md) |
+| <a id="topology-extrusion-recipe"></a>392c | [Design an extruded part, the same cross-section along an axis](recipes/immersed.md#topology-extrusion-recipe) | [Immersed bodies](recipes/immersed.md) |
 
 ## Adding a feature
 
