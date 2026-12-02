@@ -28,6 +28,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Immersed bodies](recipes/immersed.md) | put a body in the flow without meshing it: `[immersed]`, the permeability, forces | 270, 291, 313, 310, 315, 322, 357, 359, 360, 361 |
 | [Moving meshes and solids](recipes/moving-solids.md) | move the mesh with a prescribed displacement: `[mesh_motion]`, moving walls, a piston on a closed volume | 296, 307 |
 | [Species and reacting flows](recipes/species.md) | species of an ideal-gas mixture: names, compositions in mole or mass fractions, diffusion by Schmidt or Lewis numbers, mixture properties, the element ledger | 278, 289, 298, 351 |
+| [Fog in the gas](recipes/fog.md) | fog that nucleates in a supersaturated gas: `[fog]`, the liquid species, the moments, `fog.csv` | 390d |
 | [Expressions and materials](recipes/properties.md) | values as expressions of x, y, z and t, constants and tables, wall mass flux, the material database, regions | 31, 32, 277 |
 | [Python](recipes/python.md) | the `foehncraft` package: cases, expressions, runs with callbacks, results, materials, studies | 33, 388a, 388c |
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
@@ -242,6 +243,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="dataset-export"></a>388c | [Export runs and studies as a learning dataset](recipes/python.md#dataset-export) | [Python](recipes/python.md) |
 | <a id="field-inversion"></a>388d | [Find a correction field from measurements (ensemble Kalman inversion)](recipes/turbulence.md#field-inversion) | [Turbulence models](recipes/turbulence.md) |
 | <a id="spray-condensation"></a>390a | [Dry humid air with a cold spray (condensation)](recipes/sprays.md#spray-condensation) | [Lagrangian sprays](recipes/sprays.md) |
+| <a id="fog-mixing"></a>390d | [Let fog form where humid gas meets cold air](recipes/fog.md#fog-mixing) | [Fog in the gas](recipes/fog.md) |
 
 ## Adding a feature
 

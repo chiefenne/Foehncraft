@@ -1,0 +1,125 @@
+# Fog in an exhaust duct where cold outside air is let in: the humid
+# exhaust and the cold air mix behind the side inlet, and the mixture is
+# supersaturated although neither stream is (fog track C4; [fog], QMOM
+# moments of the droplet sizes, classical nucleation with the Girshick-Chiu
+# correction, factor 1). A dryer or scrubber exhaust that fogs up when it
+# is diluted with cold air.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fog_quench_duct.toml
+#
+# Exhaust at 90 °C with much steam (Y_H2O = 0.40, a relative humidity of
+# about 75 %) enters a duct of 1 m by 0.2 m (2D) at 2 m/s. Outside air at
+# −5 °C (Y_H2O = 0.002) comes in at 4 m/s through a slot 5 cm wide in the
+# lower wall right at the duct inlet (the boundary ymin up to x = 5 cm)
+# and bends into the exhaust. On the mixing line of the two streams the
+# saturation ratio reaches about 8, so fog nucleates in the mixing layer
+# and fills the recirculating region behind the slot; the
+# latent heat warms the mixture, the fog liquid is the species H2O(L) of
+# the gas and leaves with it. SST k-ω, the variable density of the
+# mixture, adiabatic walls, BDF1 (BDF2 undershoots the moments at the
+# nucleation front), 4 outer iterations per step.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.2, 0.1]
+cells = [125, 40, 1]
+split = [ { boundary = "ymin", axis = "x", at = 0.05, name = "floor" } ]
+
+[materials.gas]
+kind = "gas"
+description = "start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 363.15
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+velocity = [2.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[energy]
+initial = 363.15
+density = "variable"
+
+[species]
+names = ["H2O", "H2O(L)", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.40, O2 = 0.1399, N2 = 0.4601 } }
+diffusion = "schmidt"
+schmidt = 0.7
+properties = "mixture"
+
+[fog]
+nucleation = "self-consistent"
+nodes = 2
+max_sub_steps = 2000
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [2.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+[boundary.xmin.energy]
+temperature = 363.15
+[boundary.xmin.species]
+mass_fractions = { H2O = 0.40, O2 = 0.1399, N2 = 0.4601 }
+
+[boundary.ymin]
+type = "velocity-inlet"
+velocity = [0.0, 4.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+[boundary.ymin.energy]
+temperature = 268.15
+[boundary.ymin.species]
+mass_fractions = { H2O = 0.002, O2 = 0.2325, N2 = 0.7655 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.floor]
+type = "wall"
+[boundary.floor.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 2e-3
+end_time = 1.2
+
+[solver]
+tolerance = 1e-6
+max_iterations = 300
+outer_iterations = 4
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+derived = ["humidity"]
+
+[verification]
+require_convergence = false

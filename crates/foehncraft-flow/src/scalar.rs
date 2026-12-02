@@ -3395,12 +3395,15 @@ impl Scalars {
 
     /// The source of the step of one transported scalar by its name (per
     /// m³ and s of ρφ; the fog moments, C2), added to its own source like
-    /// a reaction of the species.
+    /// a reaction of the species; `implicit` S_p ≤ 0 (1/s) puts a sink on
+    /// the diagonal (the source S_u + S_p φ), so that the sink falls with
+    /// what the flow leaves in the cell and cannot drive φ below zero.
     pub(crate) fn set_field_reaction(
         &mut self,
         dev: &mut dyn FlowDevice,
         name: &str,
         r: Vec<f64>,
+        implicit: Option<Vec<f64>>,
     ) -> Result<()> {
         let nc = self.nc;
         let f = self
@@ -3428,6 +3431,18 @@ impl Scalars {
             dev.upload(su, &r)?;
         }
         f.reaction = Some(r);
+        match implicit {
+            Some(p) => {
+                anyhow::ensure!(p.len() == nc, "implicit source of `{name}`");
+                let b = match &f.reaction_sp {
+                    Some((b, _)) => *b,
+                    None => dev.alloc(nc)?,
+                };
+                dev.upload(b, &p)?;
+                f.reaction_sp = Some((b, p));
+            }
+            None => f.reaction_sp = None,
+        }
         Ok(())
     }
 
