@@ -39,7 +39,7 @@ def main(argv):
         g[iy, ix] = a
         return g
 
-    u, v, sp = grid(d["velocity_x"]), grid(d["velocity_y"]), grid(d["speed"])
+    u, v = grid(d["velocity_x"]), grid(d["velocity_y"])
     fig, axs = plt.subplots(1, 2, figsize=(11, 5.2), dpi=150)
     pc = PolyCollection(quads, array=solid, cmap=UNIFORM, edgecolors="face", linewidths=0)
     pc.set_clim(0, 1)
