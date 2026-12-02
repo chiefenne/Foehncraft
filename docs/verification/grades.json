@@ -2458,13 +2458,14 @@
   {
    "id": "sprays.condensation",
    "title": "Condensation of humid gas on cold droplets, with the latent heat in the first law (390a)",
-   "grade": "unverified",
+   "grade": "partial",
    "why": [
-    "no evidence holds"
+    "no exact or manufactured solution",
+    "a model without reference data",
+    "gaps written"
    ],
    "gaps": [
     "one case, no measured condensation rate or outlet humidity of a spray dehumidifier yet; the first law is checked, the physics of the condensation on the droplets is the evaporation law with a negative driving force and is not validated against measurements",
-    "`spray_condensation` has no run in the verification manual or in CI",
     "`spray_condensation_injectors` has no run in the verification manual or in CI"
    ],
    "range": {}
@@ -2479,9 +2480,7 @@
     "gaps written"
    ],
    "gaps": [
-    "no measured fog (droplet size, liquid content) of a plume or duct compared yet; the cases show the behaviour and the balances",
-    "`fog_humid_plume` has no run in the verification manual or in CI",
-    "`fog_quench_duct` has no run in the verification manual or in CI"
+    "no measured fog (droplet size, liquid content) of a plume or duct compared yet; the cases show the behaviour and the balances"
    ],
    "range": {}
   },
@@ -2495,9 +2494,7 @@
     "gaps written"
    ],
    "gaps": [
-    "no measured drying curve of sugar compared yet; the baseline has no water bound in amorphous sugar and no moving solid (variants A to C of the drying assessment)",
-    "`porous_sugar_batch_bed` has no run in the verification manual or in CI",
-    "`porous_sugar_silo` has no run in the verification manual or in CI"
+    "no measured drying curve of sugar compared yet; the baseline has no water bound in amorphous sugar and no moving solid (variants A to C of the drying assessment)"
    ],
    "range": {}
   }
