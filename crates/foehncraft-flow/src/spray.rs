@@ -25,10 +25,16 @@ pub fn load(s: &mut SpraySection) -> Result<()> {
         .map_err(|e| err(diag::SPRAY_CONFIG, "spray", format!("{e:#}")))
 }
 
+/// True when the case has parcels: injectors, or a fog that hands its
+/// large droplets over to parcels (fog track C3, D400).
+pub fn parcels(case: &FlowCase) -> bool {
+    !case.spray.is_empty() || crate::fog::hands_over(case)
+}
+
 /// The checks of the `[spray]` table against the rest of the case.
 pub fn validate(case: &FlowCase) -> Result<()> {
     let s = &case.spray;
-    if s.is_empty() {
+    if !parcels(case) {
         return Ok(());
     }
     if s.dispersion != foehncraft_particles::Dispersion::None && case.turbulence.is_laminar() {
@@ -298,7 +304,7 @@ impl VapourLink {
     /// The link of `case`, when its droplets evaporate.
     pub fn of(case: &FlowCase) -> Option<Self> {
         let s = &case.spray;
-        if s.is_empty() || !s.evaporation.on() {
+        if !parcels(case) || !s.evaporation.on() {
             return None;
         }
         let name = s.liquid.vapour.clone()?;
@@ -900,7 +906,7 @@ pub fn create(
     geo: &Geometry,
     loc: &foehncraft_mesh::locate::Locator,
 ) -> Result<Option<foehncraft_particles::Spray>> {
-    if case.spray.is_empty() {
+    if !parcels(case) {
         return Ok(None);
     }
     if case.spray.evaporation.on() {
@@ -1221,8 +1227,9 @@ pub fn write_parcels(
     }
 }
 
-/// The mass book at the end of the run: released = in the flow + stuck +
-/// left + lost + evaporated, to round-off (SPR005).
+/// The mass book at the end of the run: released (injected and handed over
+/// by the fog) = in the flow + stuck + left + lost + evaporated, to
+/// round-off (SPR005).
 pub fn finish(sp: &foehncraft_particles::Spray) -> Result<()> {
     let t = &sp.tally;
     let total = sp.mass_in_flow()
@@ -1230,13 +1237,16 @@ pub fn finish(sp: &foehncraft_particles::Spray) -> Result<()> {
         + t.escaped_mass.iter().sum::<f64>()
         + t.lost_mass
         + t.evaporated_mass;
-    if (t.injected_mass - total).abs() > 1e-9 * t.injected_mass.max(1e-300) {
+    // released: injected, and handed over by the fog (C3, D400)
+    let released = t.injected_mass + t.fog_mass;
+    if (released - total).abs() > 1e-9 * released.max(1e-300) {
         return Err(err(
             diag::SPRAY_BOOK,
             "spray",
             format!(
-                "the spray mass book does not close: released {:e} kg, accounted for {total:e} kg",
-                t.injected_mass
+                "the spray mass book does not close: released {released:e} kg (of it {:e} kg \
+                 from the fog), accounted for {total:e} kg",
+                t.fog_mass
             ),
         ));
     }
@@ -2186,6 +2196,23 @@ pub struct StepCoupling {
     /// (W; D330, with `[spray.coupling] turbulence = "dispersion-work"`,
     /// else 0): negative, what the drops take out of k.
     pub gas_turbulence: f64,
+    /// The fog's handover to parcels in the step (fog track C3, D400).
+    #[serde(skip)]
+    pub fog: FogStep,
+}
+
+/// The fog's handover to parcels in one step (fog track C3, D400).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FogStep {
+    /// The case hands fog over (the rows are booked, zero or not).
+    pub on: bool,
+    /// The books of the parcels made (over the step).
+    pub books: foehncraft_particles::FogBooks,
+    /// The mass the continuity of the gas gave up (kg/s, ≤ 0).
+    pub gas_mass: f64,
+    /// The enthalpy the gas gave up with it as its energy equation (in
+    /// h_s) sees it (W, ≤ 0).
+    pub gas_energy: f64,
 }
 
 /// The scalar field of the vapour of an evaporating spray, if set (SP5).
@@ -2334,12 +2361,20 @@ pub const PAIR_HEAT: u32 = 2804;
 /// (SP5).
 pub const PAIR_VAPOUR: u32 = 2805;
 
+/// Pair id of the fog's liquid handed over to parcels, mass (C3, D400).
+pub const PAIR_FOG_MASS: u32 = 2806;
+
+/// Pair id of the fog's liquid handed over to parcels, enthalpy in the
+/// parcels' reference (C3, D400).
+pub const PAIR_FOG_ENTHALPY: u32 = 2807;
+
 /// The ledger rows of a two-way spray at a state (D119, D244): the gas side
 /// of the momentum exchange on the momentum accounts of the domain (which
 /// hold only this term, so their imbalance is the force of the walls and
 /// boundaries on the gas), its power on the kinetic energy, and the
 /// accounts of the parcel momentum, which close to round-off. `c` is the
-/// coupling of the step that ended at this state (`None` at the start).
+/// coupling of the step that ended at this state (`None` at the start);
+/// `fog`: the case hands fog over to parcels (C3, D400).
 pub fn book(
     r: &mut crate::balance::Rates,
     sp: &foehncraft_particles::Spray,
@@ -2347,10 +2382,14 @@ pub fn book(
     dt: f64,
     gas_momentum: [f64; 3],
     energy: bool,
+    fog: bool,
 ) {
     use crate::balance::{Account, StepRule, Term, TermKind, names};
     let z = StepCoupling::default();
     let c = c.unwrap_or(&z);
+    // the fog's handover rows (C3, D400) at every state of a case that
+    // hands over, the start included, so that the terms of a step pair up
+    let fog_on = fog || c.fog.on;
     let per = |x: f64| if dt > 0.0 { x / dt } else { 0.0 };
     let b = &c.books;
     let content = sp.momentum();
@@ -2380,6 +2419,19 @@ pub fn book(
                 .rule(StepRule::End)
                 .paired(PAIR_MOMENTUM[k]),
         );
+        if fog_on {
+            // the momentum the handed-over liquid had in the gas (the gas's
+            // momentum equation keeps no sink for it: its account sees it
+            // with the force of the walls)
+            a.terms.push(
+                Term::volume(
+                    names::FOG_TO_PARCELS_IN,
+                    TermKind::Source,
+                    per(c.fog.books.momentum[k]),
+                )
+                .rule(StepRule::End),
+            );
+        }
         r.book(a);
     }
     let mut ke = Account::new(names::KINETIC, "J");
@@ -2405,6 +2457,13 @@ pub fn book(
             )
             .rule(StepRule::End),
         );
+        if fog_on {
+            m.terms.push(
+                Term::volume(names::FOG_TO_PARCELS, TermKind::Exchange, c.fog.gas_mass)
+                    .rule(StepRule::End)
+                    .paired(PAIR_FOG_MASS),
+            );
+        }
         r.book(m);
         let mut a = Account::new("parcel mass", "kg");
         a.region = "parcels".into();
@@ -2421,6 +2480,17 @@ pub fn book(
                 .rule(StepRule::End)
                 .paired(PAIR_VAPOUR),
         );
+        if fog_on {
+            a.terms.push(
+                Term::volume(
+                    names::FOG_TO_PARCELS_IN,
+                    TermKind::Exchange,
+                    per(c.fog.books.mass),
+                )
+                .rule(StepRule::End)
+                .paired(PAIR_FOG_MASS),
+            );
+        }
         r.book(a);
     }
     if !energy {
@@ -2452,6 +2522,25 @@ pub fn book(
             Term::volume(names::SPRAY_LATENT, TermKind::Internal, c.gas_latent).rule(StepRule::End),
         );
     }
+    if fog_on {
+        // the fog's liquid handed over (C3, D400): in the parcels'
+        // reference (m c_l T), and the difference to what the energy
+        // equation of the gas gave up (−m h_s,l(T)), as for the vapour
+        let h = per(c.fog.books.enthalpy);
+        th.terms.push(
+            Term::volume(names::FOG_TO_PARCELS, TermKind::Exchange, -h)
+                .rule(StepRule::End)
+                .paired(PAIR_FOG_ENTHALPY),
+        );
+        th.terms.push(
+            Term::volume(
+                names::FOG_TO_PARCELS_ENTHALPY,
+                TermKind::Source,
+                c.fog.gas_energy + h,
+            )
+            .rule(StepRule::End),
+        );
+    }
     r.book(th);
     let [_, _, _, injected, removed] = b.enthalpy;
     let mut a = Account::new(names::PARCEL_ENTHALPY, "J");
@@ -2466,6 +2555,17 @@ pub fn book(
             .rule(StepRule::End)
             .paired(PAIR_HEAT),
     );
+    if fog_on {
+        a.terms.push(
+            Term::volume(
+                names::FOG_TO_PARCELS_IN,
+                TermKind::Exchange,
+                per(c.fog.books.enthalpy),
+            )
+            .rule(StepRule::End)
+            .paired(PAIR_FOG_ENTHALPY),
+        );
+    }
     r.book(a);
 }
 

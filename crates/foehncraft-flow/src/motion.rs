@@ -330,7 +330,7 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         Some("turning zones ([[mrf]], [[sliding]])")
     } else if !case.regions.is_empty() {
         Some("regions (conjugate heat transfer, porous media)")
-    } else if !case.spray.is_empty() {
+    } else if crate::spray::parcels(case) {
         Some("sprays")
     } else if !case.immersed.is_empty() {
         Some("immersed bodies")

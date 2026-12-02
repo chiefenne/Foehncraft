@@ -600,9 +600,31 @@ PR #292). What the code does:
   exact by construction, the latent heat in the row `reaction heat
   release`), at most the supersaturated excess of the vapour (shared
   safely with a spray). `fog.csv`, FOG001/FOG002.
-- Not yet: other liquids, boiling, fog droplets handed over to parcels
-  (C3), the fog cases with gallery (C4), the GPU entry of the evaporation
-  kernel, several processes.
+- Handover to parcels (part C3, D400, `[fog] handover_radius`,
+  flow-keys "Handover to parcels"): the hybrid F3 of the owner's choice.
+  Every quadrature node above the radius leaves the fog whole after the fog
+  step: its moments, its liquid as a sink of `H2O(L)` at the gas's state
+  (continuity, species, mixture h-form at h_s,l), into one parcel per cell
+  and node at the cell centre (gas velocity, end-of-fog-step temperature,
+  diameter from the mass and the parcels' density). Deterministic
+  identities (injector slot 65535, running number). Ledger pairs 2806
+  (mass) and 2807 (enthalpy in the parcels' reference), the gas row `fog
+  to parcels enthalpy` for the change of reference. Check: the fog box
+  of C2 with `handover_radius = 2e-7` (its droplets stay near 0.3 µm), a
+  two-way water spray without injectors and one side a pressure outlet,
+  BDF1 and BDF2 (`tests/fog.rs`): BDF1 hands 9.7e-7 kg over in 234
+  parcels, BDF2 1.3e-7 kg in 16; both pairs cancel and the accounts of
+  the elements, species, gas mass, parcel mass and parcel enthalpy close
+  below 1e-9; the `gas + liquid` first law of the run closes to the outer
+  tolerance (BDF1 4.7e-12, BDF2 9.4e-13 on the dev-integration base of 2026-12-02; 3.7e-9 and 3.8e-10 before it). Finding: a closed box cannot
+  hold the handover's mass sink (constant density: it goes into the
+  continuity defect and the first law missed 0.5 %; the closed volume of
+  stage 7c keeps its mass fixed and refuses evaporation for the same
+  reason), so the box has an outlet; a closed volume whose p₀ follows the
+  mass the sources take out is open.
+- Not yet: other liquids, boiling, the fog cases with gallery (C4), the
+  GPU entry of the evaporation kernel, several processes, a parcel
+  momentum sink of the gas for the handed-over liquid.
 
 ## 7. Breakup (SP6, D300 to D309)
 

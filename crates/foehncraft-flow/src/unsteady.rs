@@ -2089,7 +2089,15 @@ fn run_one<F: FnMut(&str)>(
         let mut r = balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth);
         if let Some(sp) = spray.as_ref().filter(|s| s.config().coupling.two_way()) {
             let gm = crate::spray::gas_momentum(&sol, &geo.cell_volume);
-            crate::spray::book(&mut r, sp, None, dt, gm, case.energy.is_some());
+            crate::spray::book(
+                &mut r,
+                sp,
+                None,
+                dt,
+                gm,
+                case.energy.is_some(),
+                crate::fog::hands_over(&case),
+            );
         }
         Ledger::start(r, tr.clock.time, first_step, case.balance.tolerance_energy)
     };
@@ -2831,6 +2839,26 @@ fn run_one<F: FnMut(&str)>(
                 ));
             }
         }
+        // the fog's droplets of the step to parcels (C3, D400)
+        if let (Some(fg), Some(sp)) = (fog.as_mut(), spray.as_mut())
+            && fg.hands_over()
+        {
+            let env = foehncraft_particles::Env {
+                mesh,
+                geo,
+                loc: &loc,
+            };
+            let gas_mass = crate::fog::Fog::handover_mass(&fl);
+            let (books, gas_energy) = fg.hand_over(sp, &env, rp.time, &mut fl)?;
+            if let Some(c) = spray_step.as_mut() {
+                c.fog = crate::spray::FogStep {
+                    on: true,
+                    books,
+                    gas_mass,
+                    gas_energy,
+                };
+            }
+        }
         let bal = {
             let sol = out_sol!();
             let r = balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth);
@@ -2844,6 +2872,7 @@ fn run_one<F: FnMut(&str)>(
                     h,
                     gm,
                     case.energy.is_some(),
+                    crate::fog::hands_over(&case),
                 );
             }
             // the tolerance may change during the run (D40)
@@ -3659,11 +3688,13 @@ fn run_one<F: FnMut(&str)>(
     let wall_probe_values = crate::case::wall_probes(&case, mesh, geo, &sol);
     let wall_crossing_values = crate::case::wall_crossings(&case, mesh, geo, &sol);
     let total: f64 = boundaries.iter().map(|p| p.mass_flow).exact_sum()
-        // less the mass an evaporating spray gives the gas (SP4)
-        - fl
-            .spray_mass
-            .as_ref()
-            .map_or(0.0, |r| r.iter().map(|x| x.1).exact_sum());
+        // less the mass an evaporating spray gives the gas (SP4) and the
+        // mass the fog hands over to parcels (C3, D400)
+        - [&fl.spray_mass, &fl.fog_mass]
+            .into_iter()
+            .flatten()
+            .flat_map(|r| r.iter().map(|x| x.1))
+            .exact_sum();
     let umax = (0..nc).map(|c| norm(sol.u.get(c))).fold(0.0f64, f64::max);
     let big = boundaries
         .iter()

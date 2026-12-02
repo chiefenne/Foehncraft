@@ -972,6 +972,10 @@ pub struct SpeciesFlow {
     /// defect is then taken against S_c.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub spray: f64,
+    /// The mass the fog hands over to parcels (kg/s, ≤ 0; fog track C3,
+    /// D400): the liquid species and the mixture lose it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fog: f64,
     /// Where the vapour of `spray` comes from (`spray`, `bed moisture`).
     #[serde(skip)]
     pub vapour_label: &'static str,
@@ -1035,6 +1039,15 @@ pub fn accounts(flows: &[SpeciesFlow], res: &Resolved) -> Vec<crate::balance::Ac
                 TermKind::Source,
                 spray,
             ));
+        }
+        if flows.iter().any(|s| s.fog != 0.0) {
+            let fog: f64 = flows
+                .iter()
+                .enumerate()
+                .map(|(i, s)| weights(i) * s.fog)
+                .exact_sum();
+            a.terms
+                .push(Term::volume("fog to parcels", TermKind::Source, fog));
         }
         a.storage = Some(
             flows
@@ -1191,6 +1204,12 @@ pub(crate) fn summary_on(
         })
         .unwrap_or_default();
     let vapour_field = sc.spray_species().map(|s| s.vapour.clone());
+    // the fog's liquid handed over to parcels (C3, D400): (cell, m ≥ 0)
+    let fog: Vec<(usize, f64)> = sc
+        .fog_sink()
+        .map(|s| s.rows.iter().map(|&(c, m)| (c as usize, m)).collect())
+        .unwrap_or_default();
+    let fog_field = sc.fog_sink().map(|s| s.field.clone());
     let vapour_label = sc.spray_species().map_or("", |s| s.origin.label());
     let rho_const = fl.phys.rho;
     let rho = |c: usize| rho_cells.as_ref().map_or(rho_const, |r| r[c]);
@@ -1211,6 +1230,10 @@ pub(crate) fn summary_on(
     if !spray.is_empty() {
         total.defect -= spray.iter().map(|r| r.3).exact_sum();
         total.spray = spray.iter().map(|r| r.3).exact_sum();
+    }
+    if !fog.is_empty() {
+        total.defect += fog.iter().map(|r| r.1).exact_sum();
+        total.fog = -fog.iter().map(|r| r.1).exact_sum();
     }
     for (k, (phi, a, b, gamma, out)) in data.iter().enumerate() {
         let mut s = SpeciesFlow {
@@ -1250,6 +1273,12 @@ pub(crate) fn summary_on(
                 s.spray = spray.iter().map(|r| r.1 - r.2 * phi[r.0]).exact_sum();
             }
         }
+        if !fog.is_empty() {
+            s.defect += fog.iter().map(|r| phi[r.0] * r.1).exact_sum();
+            if fog_field.as_deref() == Some(field_name(&res.names[k]).as_str()) {
+                s.fog = -fog.iter().map(|r| r.1).exact_sum();
+            }
+        }
         if let Some((st, levels)) = &old {
             let (o1, o2) = &levels[k];
             s.storage = (0..nc)
@@ -1277,6 +1306,7 @@ pub(crate) fn summary_on(
     cl.storage = -flows.iter().map(|s| s.storage).exact_sum();
     cl.reaction = -flows.iter().map(|s| s.reaction).exact_sum();
     cl.spray -= flows.iter().map(|s| s.spray).exact_sum();
+    cl.fog -= flows.iter().map(|s| s.fog).exact_sum();
     let (lo, hi) = closure_y[..nc]
         .iter()
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &v| {

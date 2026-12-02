@@ -791,6 +791,13 @@ pub mod names {
     pub const SPRAY_LATENT: &str = "of the spray heat: latent heat (evaporation +, condensation −)";
     /// The enthalpy account of the liquid of a spray (region `parcels`).
     pub const PARCEL_ENTHALPY: &str = "parcel enthalpy";
+    /// The gas side of the fog's handover to parcels (fog track C3, D400).
+    pub const FOG_TO_PARCELS: &str = "fog to parcels";
+    /// The parcel side of it.
+    pub const FOG_TO_PARCELS_IN: &str = "from the fog";
+    /// The gas's enthalpy of the handed-over liquid less the parcels' (the
+    /// change of reference, as `spray vapour enthalpy`).
+    pub const FOG_TO_PARCELS_ENTHALPY: &str = "fog to parcels enthalpy";
 }
 
 /// Merges the accounts of `extra` into `base`: the terms go to the account

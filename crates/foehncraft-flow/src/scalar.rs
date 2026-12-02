@@ -921,6 +921,9 @@ struct MixtureEnthalpy {
     /// An evaporating spray: the vapour species and the vapour mass source
     /// S_v per cell (cell, kg/s) of the iterate.
     spray: Option<(foehncraft_kernels::species::Species, Vec<(u32, f64)>)>,
+    /// The liquid the fog hands over to parcels (C3, D400): the liquid
+    /// species and the mass source per cell (cell, kg/s, ≤ 0).
+    fog: Option<(foehncraft_kernels::species::Species, Vec<(u32, f64)>)>,
 }
 
 /// The weight of the mixture's h-form correction in steady refresh `k`
@@ -1249,6 +1252,26 @@ pub struct Scalars {
     spray_species: Option<SpraySpecies>,
     /// The source buffers (S_u, S_p) of the fields that take the spray.
     spray_bufs: BTreeMap<String, (Buf, Buf)>,
+    /// The liquid the fog hands over to parcels in the step (fog track C3,
+    /// D400).
+    fog_sink: Option<FogSink>,
+}
+
+/// The liquid the fog hands over to parcels in a time step (fog track C3,
+/// D400): a sink of the gas at the gas's own state. Per cell (cell, m) with
+/// m ≥ 0 the mass (kg/s) the liquid species loses and the continuity with
+/// it; in the non-conservative form of the equations (D116) the liquid
+/// field takes −m (on the diagonal, so that it stays ≥ 0) and every field
+/// +m Y (the concentration by the mass removed), so that the conserved
+/// liquid loses exactly m and the other species nothing. The energy
+/// equation gets no T-form source (the mass leaves at the cell's
+/// temperature); the mixture's h-form correction takes −m (h_s,l − h_s).
+#[derive(Debug, Clone, Default)]
+pub struct FogSink {
+    /// The scalar field of the liquid species (`Y_H2O(L)`).
+    pub field: String,
+    /// (cell, m) with m ≥ 0 (kg/s).
+    pub rows: Vec<(u32, f64)>,
 }
 
 /// The sources of an evaporating spray in the species equations (SP4,
@@ -1589,6 +1612,7 @@ impl Scalars {
             species: None,
             spray_species: None,
             spray_bufs: BTreeMap::new(),
+            fog_sink: None,
         };
         let cells: Vec<[f64; 3]> = geo.cell_centroid[..nc].to_vec();
         s.set_values(dev, &cells, 0.0, true)?;
@@ -1728,6 +1752,23 @@ impl Scalars {
         if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
             e.mix_h = mix_h;
         }
+        // the fog's handover (C3, D400) per unit ρ V of the current density
+        let fog_rows: Option<(String, Vec<(usize, f64, f64)>)> = match (
+            self.fog_sink.as_ref(),
+            self.fields.iter().find_map(|f| f.energy.as_deref()),
+        ) {
+            (Some(fs), Some(e)) => Some((
+                fs.field.clone(),
+                fs.rows
+                    .iter()
+                    .map(|&(c, m)| {
+                        let c = c as usize;
+                        (c, m, e.cell_rho(c) * e.volume[c])
+                    })
+                    .collect(),
+            )),
+            _ => None,
+        };
         // the mixture (SF1) is that of the fields at the start of the solve
         // and is renewed at its end, so that it depends on the solved fields
         // only (a restart continues bitwise)
@@ -1950,39 +1991,54 @@ impl Scalars {
                 };
                 // the vapour and the dilution of an evaporating spray
                 // (SP4, SP5): S_u and S_p per unit ρ V, the slope implicit
+                let fog = fog_rows.as_ref().filter(|_| f.energy.is_none());
                 let (su, sp) = match (
                     self.spray_species.as_ref().filter(|_| f.energy.is_none()),
                     self.spray_bufs.get(&f.name),
                 ) {
-                    (Some(ss), Some(&(bu, bp))) => {
+                    (ss, Some(&(bu, bp))) if ss.is_some() || fog.is_some() => {
                         let y = dev.download(f.phi)?;
                         let mut u = match f.su {
                             Some(b) => dev.download(b)?,
                             None => vec![0.0; y.len()],
                         };
-                        let mut p = match robin_sp {
+                        let mut p = match robin_sp.or(f.reaction_sp.as_ref().map(|r| r.0)) {
                             Some(b) => dev.download(b)?,
                             None => vec![0.0; y.len()],
                         };
-                        let vap = f.name == ss.vapour;
-                        for &(c, a, b, sc, rv) in &ss.rows {
-                            let c = c as usize;
-                            if vap {
-                                // a net sink (a < 0) goes on the diagonal
-                                // at the iterate, a/Y_k · Y, so that Y
-                                // stays positive; the converged value is
-                                // the same
-                                if a >= 0.0 {
-                                    u[c] += a / rv;
-                                } else {
-                                    p[c] += a / (rv * y[c].max(1e-12));
+                        if let Some(ss) = ss {
+                            let vap = f.name == ss.vapour;
+                            for &(c, a, b, sc, rv) in &ss.rows {
+                                let c = c as usize;
+                                if vap {
+                                    // a net sink (a < 0) goes on the
+                                    // diagonal at the iterate, a/Y_k · Y,
+                                    // so that Y stays positive; the
+                                    // converged value is the same
+                                    if a >= 0.0 {
+                                        u[c] += a / rv;
+                                    } else {
+                                        p[c] += a / (rv * y[c].max(1e-12));
+                                    }
+                                    p[c] -= b / rv;
                                 }
-                                p[c] -= b / rv;
+                                if sc > 0.0 {
+                                    p[c] -= sc / rv;
+                                } else {
+                                    u[c] -= sc * y[c] / rv;
+                                }
                             }
-                            if sc > 0.0 {
-                                p[c] -= sc / rv;
-                            } else {
-                                u[c] -= sc * y[c] / rv;
+                        }
+                        // the fog's liquid handed over to parcels (C3,
+                        // D400): −m on the diagonal of the liquid, +m Y
+                        // of every field (the mass removed)
+                        if let Some((liquid, rows)) = fog {
+                            let own = f.name == *liquid;
+                            for &(c, m, rv) in rows {
+                                if own {
+                                    p[c] -= m / (rv * y[c].max(1e-12));
+                                }
+                                u[c] += m * y[c] / rv;
                             }
                         }
                         dev.upload(bu, &u)?;
@@ -2649,6 +2705,19 @@ impl Scalars {
             },
             None => None,
         };
+        let fog = match &self.fog_sink {
+            Some(fs) => {
+                let k = sp
+                    .fields
+                    .iter()
+                    .position(|&i| self.fields[i].name == fs.field);
+                match k.and_then(|k| sp.res.data.get(k).copied()) {
+                    Some(d) => Some((d, fs.rows.iter().map(|&(c, m)| (c, -m)).collect())),
+                    None => return Ok(None),
+                }
+            }
+            None => None,
+        };
         let nf = sp.dgeo.len();
         let mut diff = Vec::with_capacity(sp.fields.len());
         for &i in &sp.fields {
@@ -2697,6 +2766,7 @@ impl Scalars {
             diff,
             formation: self.formation_cells(dev)?,
             spray,
+            fog,
         }))
     }
 
@@ -3508,6 +3578,56 @@ impl Scalars {
         }
         self.spray_species = s;
         Ok(())
+    }
+
+    /// Sets or clears the liquid the fog hands over to parcels in the step
+    /// (fog track C3, D400).
+    pub(crate) fn set_fog_sink(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        s: Option<FogSink>,
+    ) -> Result<()> {
+        if s.is_some() {
+            for f in &self.fields {
+                if f.energy.is_none() && !self.spray_bufs.contains_key(&f.name) {
+                    let a = dev.alloc(self.nc)?;
+                    let b = dev.alloc(self.nc)?;
+                    self.spray_bufs.insert(f.name.clone(), (a, b));
+                }
+            }
+        }
+        self.fog_sink = s;
+        Ok(())
+    }
+
+    /// The enthalpy (W, ≤ 0) the liquid the fog hands over to parcels takes
+    /// out of the gas at the temperature `t`, Σ −m h_s,l(T) in cell order,
+    /// as the ledger of the energy equation (in h_s) sees it; `None`
+    /// without a handover or when the energy equation is not in the
+    /// mixture's h-form.
+    pub(crate) fn energy_fog_total(&self, t: &[f64]) -> Option<f64> {
+        let fs = self.fog_sink.as_ref()?;
+        let sp = self.species.as_deref()?;
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        if !e.mix_on || e.phase_heat.is_some() {
+            return None;
+        }
+        let k = sp
+            .fields
+            .iter()
+            .position(|&i| self.fields[i].name == fs.field)?;
+        let l = sp.res.data.get(k).copied()?;
+        Some(
+            fs.rows
+                .iter()
+                .map(|&(c, m)| -m * species_sensible(&l, t[c as usize]))
+                .exact_sum(),
+        )
+    }
+
+    /// The liquid the fog hands over in the step, if set (C3, D400).
+    pub(crate) fn fog_sink(&self) -> Option<&FogSink> {
+        self.fog_sink.as_ref()
     }
 
     /// The heat the spray gives the gas at the temperature `t` (W),
@@ -5208,6 +5328,17 @@ fn refresh_energy(
                     let c = c as usize;
                     if c < nc {
                         corr[c] += sv * (species_sensible(v, tv[c]) - hv[c]);
+                    }
+                }
+            }
+            // the fog's liquid handed over to parcels (C3, D400): it leaves
+            // at its own enthalpy, ρ Dh/Dt = S (h_s,l − h_s) with S ≤ 0 (no
+            // T-form row: the temperature of the gas is not changed by it)
+            if let Some((l, rows)) = mix.as_ref().and_then(|mx| mx.fog.as_ref()) {
+                for &(c, sm) in rows {
+                    let c = c as usize;
+                    if c < nc {
+                        corr[c] += sm * (species_sensible(l, tv[c]) - hv[c]);
                     }
                 }
             }

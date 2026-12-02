@@ -592,6 +592,40 @@ front it undershoots the moments by up to a tenth of the fog (BDF1: below
 | `fog.liquid_density` | density of the fog liquid (kg/m³, default 998) |
 | `fog.diffusivity` | molecular diffusivity of the moments (m²/s, default 10⁻⁹) |
 | `fog.max_sub_steps` | sub-steps of a cell's fog step at most (default 400); FOG002 when used up |
+| `fog.handover_radius` | radius (m) above which a quadrature node is handed over to spray parcels (fog track C3, D400; off by default) |
+
+**Handover to parcels** (fog track C3, D400). With `fog.handover_radius`
+the fog is the Eulerian part of a hybrid: after each cell's fog step,
+every quadrature node whose radius exceeds the threshold leaves the fog
+whole. Its moments leave the transported set, its liquid leaves the gas as
+a mass sink of `H2O(L)` at the gas's own state (continuity, the species
+with the concentration by the mass removed, and the mixture's h-form at
+the liquid's sensible enthalpy, so the gas temperature is not disturbed),
+and one parcel per cell and node is born at the cell centre with the gas
+velocity and the temperature at the end of the fog step, holding the
+node's droplets (the diameter from the mass and `[spray.liquid] density`,
+so the parcel carries exactly the liquid the gas gave up). The parcels are
+born when the step is taken (a rejected step makes none) and evaporate,
+grow and move as any spray parcel from the next step on. Their
+identities use the reserved injector slot 65535 and a running number, so
+two runs give the same parcels. The ledger books the pair `fog to
+parcels` for the mass (2806, gas sink against `from the fog` of the
+parcel mass) and for the enthalpy in the parcels' reference m c_l T (2807,
+against the parcel enthalpy); the gas's own enthalpy of the liquid, m
+h_s,l(T), differs from it by the row `fog to parcels enthalpy` (the change
+of reference, like `spray vapour enthalpy`), and the `gas + liquid` first
+law moves the exchange inside. The momentum the liquid had in the gas is
+booked on the parcel side only (`from the fog`): the gas momentum
+equation keeps no sink for it. Needs a `[spray]` with water whose vapour
+is the fog's (`[spray.liquid] vapour = "H2O"`), evaporation on,
+`[spray.coupling] mode = "two-way"`, no `[spray.steady]`, and `[energy]
+mixture_enthalpy` on; injectors are not needed (FOG001). `fog.csv` gains
+`handover_kg_s`, `handover_parcels` and `water_kg` (vapour plus fog
+liquid in the gas at the start of the step). One parcel per cell and node
+and step: a fine mesh with a low threshold makes many parcels.
+A closed domain cannot give up the mass: with a constant density the sink
+goes into the continuity defect, and a closed volume (`thermodynamic_pressure
+= "closed-volume"`) holds its mass fixed; give a handover case an opening.
 
 <a id="chemistry"></a>
 **Chemistry in the cells** (steam furnace stage SF2b, [recipe 298](../recipes/species.md#reacting-flow-cells)).
