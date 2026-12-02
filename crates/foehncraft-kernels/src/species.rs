@@ -52,11 +52,24 @@ pub struct Species {
     pub diameter: f64,
     /// Dipole moment (Debye).
     pub dipole: f64,
-    /// 0 for an atom, 1 for a linear and 2 for a nonlinear molecule.
+    /// 0 for an atom, 1 for a linear and 2 for a nonlinear molecule,
+    /// [`CONDENSED`] for a liquid carried in the gas.
     pub geometry: u32,
 }
 
+/// The `geometry` of a condensed species (the liquid of a fog): it counts
+/// in the mass, the c_p and the enthalpy of a mixture but not in its molar
+/// mass, its mole fractions or its viscosity and conductivity (a dusty
+/// gas: the liquid has no volume and no partial pressure).
+pub const CONDENSED: u32 = 3;
+
 impl Species {
+    /// A liquid carried in the gas ([`CONDENSED`]).
+    #[inline(always)]
+    pub fn is_condensed(&self) -> bool {
+        self.geometry == CONDENSED
+    }
+
     /// The coefficients of the range of `t` and `t` held inside the data
     /// range.
     #[inline(always)]
@@ -226,11 +239,18 @@ pub fn mixture_with(sp: &[Species], pairs: &[f64], y: &[f64], t: f64) -> Mixture
     let mut cp = 0.0;
     for i in 0..n {
         let yi = y[i].max(0.0);
-        inv_m += yi / sp[i].molar_mass;
+        if !sp[i].is_condensed() {
+            inv_m += yi / sp[i].molar_mass;
+        }
         cp += yi * sp[i].cp(t);
     }
     let m = 1.0 / inv_m;
     for i in 0..n {
+        if sp[i].is_condensed() {
+            // no mole fraction, so no part in μ and λ (the 1s are not used)
+            (x[i], mu[i], k[i], a[i]) = (0.0, 1.0, 1.0, 1.0);
+            continue;
+        }
         x[i] = y[i].max(0.0) * m / sp[i].molar_mass;
         mu[i] = sp[i].viscosity(t);
         k[i] = sp[i].conductivity(t, mu[i]);
@@ -283,11 +303,17 @@ pub fn mixture(sp: &[Species], y: &[f64], t: f64) -> Mixture {
     let mut cp = 0.0;
     for i in 0..n {
         let yi = y[i].max(0.0);
-        inv_m += yi / sp[i].molar_mass;
+        if !sp[i].is_condensed() {
+            inv_m += yi / sp[i].molar_mass;
+        }
         cp += yi * sp[i].cp(t);
     }
     let m = 1.0 / inv_m;
     for i in 0..n {
+        if sp[i].is_condensed() {
+            (x[i], mu[i], k[i]) = (0.0, 1.0, 1.0);
+            continue;
+        }
         x[i] = y[i].max(0.0) * m / sp[i].molar_mass;
         mu[i] = sp[i].viscosity(t);
         k[i] = sp[i].conductivity(t, mu[i]);
@@ -380,5 +406,33 @@ mod range_tests {
         // inside the range unchanged: dh/dT = c_p
         let d = (h(400.5) - h(399.5)) / 1.0;
         assert!((d - s.cp(400.0)).abs() < 1e-3 * s.cp(400.0));
+    }
+
+    #[test]
+    fn a_condensed_species_adds_mass_and_heat_capacity_but_no_gas() {
+        let gas = n2();
+        let mut liq = n2();
+        liq.geometry = CONDENSED;
+        liq.low = [9.0601165, 0.0, 0.0, 0.0, 0.0, -37078.721, -43.207839];
+        liq.high = liq.low;
+        liq.t_range = [200.0, 373.15, 647.096];
+        liq.molar_mass = 0.01801528;
+        let t = 300.0;
+        let pure = mixture(&[gas, liq], &[1.0, 0.0], t);
+        let fog = mixture(&[gas, liq], &[0.99, 0.01], t);
+        // the gas part alone sets μ and λ; the molar mass is that of the
+        // density of a dusty gas, ρ = p M/(R T) with 1/M = Σ_gas Y_i/M_i
+        assert!((fog.molar_mass - pure.molar_mass / 0.99).abs() < 1e-15);
+        assert!((fog.viscosity - pure.viscosity).abs() < 1e-18);
+        assert!((fog.conductivity - pure.conductivity).abs() < 1e-15);
+        // c_p by mass
+        let cp = 0.99 * gas.cp(t) + 0.01 * liq.cp(t);
+        assert!((fog.cp - cp).abs() < 1e-9 * cp);
+        assert!((liq.cp(t) - 4181.4).abs() < 1.0, "{}", liq.cp(t));
+        let mut pairs = [0.0; 4];
+        wilke_pairs(&[gas, liq], &mut pairs);
+        let w = mixture_with(&[gas, liq], &pairs, &[0.99, 0.01], t);
+        assert!((w.viscosity - fog.viscosity).abs() < 1e-12 * fog.viscosity);
+        assert!((w.molar_mass - fog.molar_mass).abs() < 1e-15);
     }
 }

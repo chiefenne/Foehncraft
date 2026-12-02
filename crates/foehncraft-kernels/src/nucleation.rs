@@ -341,9 +341,15 @@ pub fn moments_of(q: &Quadrature, out: &mut [f64]) {
     }
 }
 
+/// The radius at which the nuclei are born, as a multiple of the critical
+/// radius. A cluster at r* is in unstable equilibrium (dr/dt = 0); one at
+/// 1.05 r* grows at S > 1 (the Kelvin term S^(1/1.05) < S), so the latent
+/// heat of the fog, which lifts r*, does not send the new droplets back.
+pub const BIRTH_RADIUS: f64 = 1.05;
+
 /// The sources of the moments (per unit volume and second) of a cell with
 /// the quadrature `q`: nucleation at the critical radius and the growth of
-/// each node, dμ_k/dt = J r*^k + k Σ_i w_i r_i^(k−1) G(r_i).
+/// each node, dμ_k/dt = J (1.05 r*)^k + k Σ_i w_i r_i^(k−1) G(r_i).
 pub fn moment_sources(i: &FogInput, q: &Quadrature, out: &mut [f64]) -> Nucleation {
     let nuc = nucleation(i);
     let mut g = [0.0; MAX_NODES];
@@ -352,7 +358,7 @@ pub fn moment_sources(i: &FogInput, q: &Quadrature, out: &mut [f64]) -> Nucleati
     }
     for (k, o) in out.iter_mut().enumerate() {
         let mut s = if nuc.j > 0.0 {
-            nuc.j * pow_k(nuc.r_crit, k)
+            nuc.j * pow_k(BIRTH_RADIUS * nuc.r_crit, k)
         } else {
             0.0
         };
@@ -553,7 +559,7 @@ mod tests {
         let nuc = moment_sources(&i, &q, &mut s);
         let g = growth(&i, 1e-6);
         assert!((s[0] - nuc.j).abs() <= 1e-12 * nuc.j);
-        let expect3 = nuc.j * nuc.r_crit.powi(3) + 3.0 * 1e9 * 1e-12 * g;
+        let expect3 = nuc.j * (BIRTH_RADIUS * nuc.r_crit).powi(3) + 3.0 * 1e9 * 1e-12 * g;
         assert!((s[3] / expect3 - 1.0).abs() < 1e-12);
         assert!(g > 0.0);
     }

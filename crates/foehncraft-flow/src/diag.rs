@@ -230,6 +230,8 @@ codes! {
     SPECIES = "SPE001", Error, "Invalid `[species]` settings or compositions: an unknown species (the GRI-Mech 3.0 set), a species named twice, a closure species not in `names`, fractions that do not sum to 1 or leave the closure species negative, both or neither of `mole_fractions` and `mass_fractions`, an inlet without `[boundary.<name>.species]`, `properties = \"mixture\"` or `diffusion = \"lewis\"` without `[energy]`, or a variable density without an ideal-gas fluid with its molar mass.";
     SPECIES_UNSUPPORTED = "SPE002", Error, "A setting that does not yet work with species (stage SF1): regions (solids, several fluids, porous regions); conjugate walls come with SF5.";
     SPECIES_CLOSURE = "SPE003", Warning, "The transported mass fractions summed to more than 1 somewhere by more than 1e-4, so the closure species was held at zero there: the solve is not converged, the tolerance of `[solver.scalar]` is too loose, or the limiter lets extrema pass (`limiter_epsilon`).";
+    FOG = "FOG001", Error, "Invalid `[fog]` settings: no `[energy]`, `[species]` without `properties = \"mixture\"`, the vapour or the liquid species (`H2O`, `H2O(L)`) not in `[species] names` or the liquid as the closure species, `nodes` outside 1 to 3, a factor or a liquid density that is not > 0, a steady case, `[solver] outer_iterations` below 2, or `[chemistry]` in the same case (not yet).";
+    FOG_SUBSTEPS = "FOG002", Warning, "The fog step of a cell (nucleation and growth over the time step) used all of `[fog] max_sub_steps` before the end of the step; the rest of the step had no fog sources in those cells. Counted in `fog.csv` (`capped_cells`); fix: a smaller time step or more sub-steps.";
     CHEMISTRY = "CHM001", Error, "An invalid chemistry mechanism or reactor input: an unknown built-in mechanism, a mechanism file that does not parse, a reaction that does not conserve the elements, a species without thermodynamic data, an unsupported rate form (pressure-dependent Arrhenius, Chebyshev, SRI fall-off, a specific collider) or unit, or a reactor input with an invalid composition, temperature, pressure or time.";
     CHEMISTRY_INTEGRATOR = "CHM002", Warning, "The stiff chemistry integrator of a reactor did not reach the end of its interval within `max_steps`, or its step became too small: raise `max_steps`, loosen `rtol`, or check the mechanism and the state.";
     CHEMISTRY_UNSUPPORTED = "CHM003", Error, "A setting that does not work with chemistry in the flow: a steady laminar case, a turbulence model without a turbulence–chemistry interaction (`interaction = \"edc\"` or `\"edm\"`, SF3), an interaction without a turbulence model, sprays, or ranks.";
@@ -610,7 +612,7 @@ mod tests {
                     "REG", "MESH", "TURB", "MRF", "SLD", "ROT", "STAT", "ENE", "THM", "CHT",
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
-                    "SES"
+                    "SES", "FOG"
                 ]
                 .contains(&p),
                 "{}",

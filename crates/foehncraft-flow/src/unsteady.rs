@@ -1354,6 +1354,9 @@ fn run_one<F: FnMut(&str)>(
     crate::spray::device_warnings(&case, lg, warnings);
     // chemistry in the cells (SF2b): the reaction step of each time step
     let mut chem = crate::chemistry::flow::Chemistry::of(&case, &geo0.cell_volume)?;
+    // fog nucleation and growth in the cells (fog track C2): its step
+    // before the flow of each time step
+    let mut fog = crate::fog::Fog::of(&case, &geo0.cell_volume)?;
     // the datums of the reports (SP1b, D262): the parcels see the same ones
     let datum_built = crate::datum::build(&case, mesh0, geo0)?;
     if let Some(sp) = spray.as_mut() {
@@ -2004,6 +2007,16 @@ fn run_one<F: FnMut(&str)>(
         }
         _ => None,
     };
+    let mut fog_csv = match &fog {
+        Some(_) => Some(History::new(
+            out,
+            &suffix_name("fog", desc, last),
+            &crate::case::csv_preamble("fog", name, None, crate::fog::Fog::CSV_UNITS),
+            crate::fog::Fog::csv_head(),
+            cont,
+        )?),
+        None => None,
+    };
     let mut spray_lost_warned = false;
     // the two-way coupling over the run and of the last step (SP2)
     let mut spray_coupling: Option<crate::spray::CouplingSummary> = None;
@@ -2348,6 +2361,9 @@ fn run_one<F: FnMut(&str)>(
             af.update(&case, smesh, sgeo, &mut fl, t0 + h)?;
             tv.update(&case, smesh, sgeo, &mut fl, t0 + h)?;
             fl.keep_valid()?;
+            if let Some(fg) = fog.as_mut() {
+                fg.react(&mut fl, h, t0 + h)?;
+            }
             let two_way = spray.as_ref().filter(|s| s.config().coupling.two_way());
             let r = match &frozen {
                 Some(f) if frozen_step => {
@@ -2722,6 +2738,11 @@ fn run_one<F: FnMut(&str)>(
         }
         if let (Some(ch), Some(csv)) = (chem.as_ref(), chem_csv.as_mut())
             && let Some(row) = ch.csv_row(n)
+        {
+            csv.row(&row);
+        }
+        if let (Some(fg), Some(csv)) = (fog.as_ref(), fog_csv.as_mut())
+            && let Some(row) = fg.csv_row()
         {
             csv.row(&row);
         }
@@ -3331,6 +3352,22 @@ fn run_one<F: FnMut(&str)>(
     }
     if let Some(f) = chem_csv.as_mut() {
         f.flush()?;
+    }
+    if let Some(f) = fog_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(fg) = fog.as_ref() {
+        if let Some(r) = fg.rows.last() {
+            lg.line(&format!(
+                "fog: {:.4e} kg liquid, {:.4e} droplets, condensation {:.4e} kg/s, latent heat \
+                 {:.4e} W, largest saturation ratio {:.4} (last step)",
+                r.liquid_kg, r.number, r.condensed_kg_s, r.latent_w, r.max_saturation
+            ));
+        }
+        if let Some(d) = fg.finding() {
+            lg.warn(&format!("{}: {}", d.code, d.message));
+            warnings.push(d);
+        }
     }
     if let Some(sp) = spray.as_ref() {
         let f = crate::spray::write_parcels(sp, out, name, tr.clock.step)?;

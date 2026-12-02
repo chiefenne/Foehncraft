@@ -76,6 +76,8 @@ pub const DATA: &str = include_str!("../data/species-gri30.toml");
 /// standard entropy (n-dodecane); the other vapours are not for chemical
 /// equilibrium. NC12H26 is the kernel's `fuels::N_DODECANE.ideal_gas`.
 pub const DATA_VAPOURS: &str = include_str!("../data/species-vapours.toml");
+/// Condensed species of a gas mixture (the fog liquid `H2O(L)`).
+pub const DATA_CONDENSED: &str = include_str!("../data/species-condensed.toml");
 
 /// One species of the data file.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -89,7 +91,8 @@ pub struct Record {
     pub temperature: Vec<f64>,
     /// The NASA-7 coefficients of each range.
     pub coefficients: Vec<Vec<f64>>,
-    /// `atom`, `linear` or `nonlinear`.
+    /// `atom`, `linear`, `nonlinear` or `condensed` (a liquid carried in
+    /// the gas, [`ks::CONDENSED`]).
     pub geometry: String,
     /// ε/k_B (K).
     pub well_depth: f64,
@@ -123,6 +126,9 @@ pub fn database() -> &'static BTreeMap<String, Record> {
         if let Ok(v) = toml::from_str::<DataFile>(DATA_VAPOURS) {
             db.extend(v.species);
         }
+        if let Ok(v) = toml::from_str::<DataFile>(DATA_CONDENSED) {
+            db.extend(v.species);
+        }
         db
     })
 }
@@ -152,6 +158,7 @@ impl Record {
             geometry: match self.geometry.as_str() {
                 "atom" => 0,
                 "linear" => 1,
+                "condensed" => ks::CONDENSED,
                 _ => 2,
             },
         }
@@ -616,6 +623,41 @@ pub fn scalar_sections(
                     ..Default::default()
                 },
             );
+        }
+    }
+    // the fog moments (fog track C2): no fog enters with the gas of an
+    // inlet, none is there at the start
+    if let Some(fog) = &case.fog {
+        for k in 0..fog.moments() {
+            let f = crate::fog::moment_field(k);
+            if sc.contains_key(&f) {
+                return Err(bad(
+                    format!("scalars.{f}"),
+                    format!("[scalars.{f}] has the name of a fog moment"),
+                ));
+            }
+            sc.insert(
+                f.clone(),
+                ScalarSection {
+                    diffusivity: Scalar::Number(fog.diffusivity),
+                    initial: Scalar::Number(0.0),
+                    source: Scalar::Number(0.0),
+                    bounds: None,
+                    exact: None,
+                    turbulent_prandtl: s.turbulent_schmidt,
+                    turbulent_prandtl_model: crate::scalar::PrandtlModel::Constant,
+                    wall_function: ThermalWallFunction::None,
+                },
+            );
+            for b in bvals.keys() {
+                tb.entry(b.clone()).or_default().insert(
+                    f.clone(),
+                    ScalarBoundary {
+                        value: Some(Scalar::Number(0.0)),
+                        ..Default::default()
+                    },
+                );
+            }
         }
     }
     Ok((sc, tb))

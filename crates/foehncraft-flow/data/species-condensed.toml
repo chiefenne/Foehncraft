@@ -1,0 +1,25 @@
+# Condensed species carried in a gas mixture (the fog of [fog]): liquid
+# water as a NASA-7 entry with a constant c_p. They count in the mass, the
+# c_p and the enthalpy of the mixture but not in its molar mass, its mole
+# fractions or its transport properties (a dusty gas: the liquid has no
+# volume and no partial pressure).
+#
+# H2O(L): c_p = 75.33 J/(mol K) (4181 J/(kg K), the liquid at 25 °C to
+# 60 °C within 0.3 %), standard enthalpy of formation −285.83 kJ/mol and
+# standard entropy 69.95 J/(mol K) at 298.15 K (CODATA key values, Cox,
+# Wagman and Medvedev 1989). With the gas H2O of GRI the latent heat is
+# 44.0 kJ/mol (2.443 MJ/kg) at 298.15 K and falls by 2.3 kJ/(kg K), as
+# the steam tables (2.501 MJ/kg at 0 °C, 2.257 MJ/kg at 100 °C) within
+# 1 %. Range 200 K to the critical point (the same coefficients in both
+# ranges).
+[species."H2O(L)"]
+composition = { H = 2.0, O = 1.0 }
+molar_mass = 0.01801528
+temperature = [200.0, 373.15, 647.096]
+coefficients = [
+  [9.0601165e+00, 0.0, 0.0, 0.0, 0.0, -3.7078721e+04, -4.3207839e+01],
+  [9.0601165e+00, 0.0, 0.0, 0.0, 0.0, -3.7078721e+04, -4.3207839e+01],
+]
+geometry = "condensed"
+well_depth = 0.0
+diameter = 0.0

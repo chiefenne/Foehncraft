@@ -552,6 +552,36 @@ mixture's molar mass; the fluid must be a material with `molar_mass` and
 `density = { form = "ideal-gas" }`. Species run in one fluid region
 (SPE002). SPE003 warns when the transported fractions sum above 1 + 10⁻⁴.
 
+<a id="fog"></a>
+**Fog in the gas** (fog track C2, QMOM). `[fog]` lets droplets nucleate
+and grow in a supersaturated gas. The fog liquid is the condensed species
+`H2O(L)` of `[species] names` (a dusty gas: mass, c_p and enthalpy, no
+moles, no transport properties); its size spread is carried by the 2N
+moments μ_k = ∫ r^k n(r) dr, transported with the gas as the scalars
+`fog_m0` … `fog_m{2N−1}` (scaled: 10⁻¹² per kg, radii in µm). Each time
+step, before the flow, every cell takes a sub-stepped fog step
+(nucleation at the critical radius, growth with the Kelvin effect and the
+Fuchs–Sutugin transition regime); the vapour goes to the liquid as a
+reaction H2O → H2O(L), its heat in the energy equation and in the first
+law (row `reaction heat release`, the standard heat of condensation).
+The fog takes at most the supersaturated excess, which shares the vapour
+safely with a spray. History in `fog.csv`. Transient cases with
+`[energy]`, `properties = "mixture"` and `[solver] outer_iterations` ≥ 2
+only (the mixture's h-form correction is deferred in the temperature:
+with the species solved before the energy equation one outer iteration
+leaves 7·10⁻⁴ of the first law open in a fog box, 2 per step close it to
+10⁻¹⁰ and 3 to 10⁻¹⁴), not yet with `[chemistry]` (FOG001).
+
+| Key | Meaning |
+|---|---|
+| `fog.vapour`, `fog.liquid` | the vapour and the condensed species (defaults `H2O`, `H2O(L)`; only water so far) |
+| `fog.nodes` | quadrature nodes N, 1 to 3 (default 2: 4 moments) |
+| `fog.nucleation` | `self-consistent` (classical theory with the Girshick–Chiu correction, default), `classical`, or `none` (growth only) |
+| `fog.factor` | factor on the nucleation rate (default 1) |
+| `fog.liquid_density` | density of the fog liquid (kg/m³, default 998) |
+| `fog.diffusivity` | molecular diffusivity of the moments (m²/s, default 10⁻⁹) |
+| `fog.max_sub_steps` | sub-steps of a cell's fog step at most (default 400); FOG002 when used up |
+
 <a id="chemistry"></a>
 **Chemistry in the cells** (steam furnace stage SF2b, [recipe 298](../recipes/species.md#reacting-flow-cells)).
 `[chemistry]` lets the species of `[species]` react: at the first outer

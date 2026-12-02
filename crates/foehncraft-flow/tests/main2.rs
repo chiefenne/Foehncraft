@@ -12,6 +12,7 @@ mod datums;
 mod droplet_validation;
 mod eb;
 mod expressions;
+mod fog;
 mod impinging_jet;
 mod keps;
 mod log_detail;
