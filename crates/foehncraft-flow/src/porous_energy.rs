@@ -32,12 +32,12 @@ use crate::porous::{SolidK, Transfer};
 use anyhow::Result;
 use foehncraft_fv::disc::Discretisation;
 
-/// One porous region with two temperatures in the report of a solve.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 /// The water activity, the drying rate per volume and (sucrose film) the
 /// stickiness on the cells of a moist matrix.
 pub type MoistureOutputs = (Vec<f64>, Vec<f64>, Option<Vec<f64>>);
 
+/// One porous region with two temperatures in the report of a solve.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct PorousHeat {
     /// The region.
     pub region: String,
