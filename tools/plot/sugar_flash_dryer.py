@@ -29,6 +29,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import PolyCollection
+from matplotlib.colors import LogNorm
 
 from tools.plot.colormaps import RAINBOW
 from tools.plot.spray_condensation import humidity
@@ -101,8 +102,8 @@ def plot(out, run):
     ax = fig.add_subplot(gs[0, 2])
     ax.add_collection(PolyCollection(q, facecolors="#20242c", edgecolors="none"))
     sc = ax.scatter(
-        xs, xp[:, 1], c=pf["moisture"] * 100.0, s=4.0, cmap="viridis", vmin=0.0, vmax=1.0,
-        edgecolors="none",
+        xs, xp[:, 1], c=np.clip(pf["moisture"] * 100.0, 0.02, 1.0), s=4.0, cmap="viridis",
+        norm=LogNorm(vmin=0.02, vmax=1.0), edgecolors="none",
     )
     fig.colorbar(sc, ax=ax, label="crystal moisture (%, wet basis)", shrink=0.6, pad=0.02)
     panel(ax, "crystals by moisture")
@@ -135,14 +136,17 @@ def plot(out, run):
     # the air on the axis of the riser
     cx = np.array([np.mean(np.array(c)[:, 0]) for c in quads])
     cy = np.array([np.mean(np.array(c)[:, 1]) for c in quads])
+    # the column of cells next to the axis (the first of two at equal
+    # distance)
     dist = np.abs(cx - 0.5 * WIDTH)
-    axis = dist <= dist.min() + 1e-9
+    near = cx[dist <= dist.min() + 1e-9].min()
+    axis = np.abs(cx - near) < 1e-9
     o = np.argsort(cy[axis])
     ax2.plot(temp[axis][o] - 273.15, cy[axis][o], "-", color="#e8a31f", label="air on the axis")
     ax2.set_xlabel("temperature (°C)")
     h1, l1 = ax.get_legend_handles_labels()
     h2, l2 = ax2.get_legend_handles_labels()
-    ax.legend(h1 + h2, l1 + l2, loc="lower right", fontsize=8)
+    ax.legend(h1 + h2, l1 + l2, loc="center right", fontsize=8)
     ax.grid(alpha=0.3)
     ax.set_title("along the riser (mass means of the crystals)", fontsize=10)
     res = os.path.join(run, "result.json")
@@ -150,7 +154,9 @@ def plot(out, run):
     if os.path.exists(res):
         with open(res) as f:
             r = json.load(f)
-        wet = (r.get("spray") or {}).get("wet_solids") or []
+        wet = []
+        for sv in r.get("solves") or [r]:
+            wet += (sv.get("spray") or {}).get("wet_solids") or []
         top = [w for w in wet if w["boundary"] == "ymax"]
         if top:
             w = top[0]
@@ -163,7 +169,7 @@ def plot(out, run):
         f"{len(xp)} parcels{note}",
         fontsize=11,
     )
-    fig.savefig(out, dpi=110)
+    fig.savefig(out, dpi=90)
     print(f"wrote {out}")
 
 

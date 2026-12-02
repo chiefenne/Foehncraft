@@ -30,6 +30,7 @@ Part of the [Example gallery](../gallery.md): droplets as Lagrangian parcels in 
 | 363 | [Bouncing drops in ECN Spray G (Post collision outcomes)](#spray-collision-post) | D378 | `outcomes = "post"`: bouncing (Estrade) and reflexive separation (Ashgriz-Poo) before O'Rourke; G1 to 0.9 ms: D32 at 15 mm 13.0 µm (O'Rourke 14.5, no collisions 9.6, measured 7 to 10), liquid +20 % at 0.3 ms and +4 % at 0.8 ms (O'Rourke +23 % and +9 %) |
 | 369 | [Collision cells of their own in ECN Spray G](#spray-collision-cells) | D379 | `cell = 6e-4`: drops meet in cubes of 0.6 mm turned and shifted at random every step instead of the gas cells; G1 to 0.9 ms: D32 at 15 mm 10.8 µm (gas cells 13.0, measured 7 to 10), liquid -1 % at 0.3 ms and +10 % at 0.8 ms; smaller cubes merge more (0.2 mm: 14.0 µm) |
 | 390a | [Humid air dried by a cold water spray](#spray-condensation) | SP5, A | condensation on cold droplets (B_M < 0), `gas + liquid` first-law summary with the latent heat row, mixture h-form correction with sprays, derived field `humidity` (relative humidity, saturation ratio, dew point, humidity ratio) |
+| sugar-flash-dryer | [Wet sugar crystals in a flash dryer](#sugar-flash-dryer) | sugar drying A | `[spray.wet_solid]` (`film`, `cdc`, `rea`): wet solid parcels with a core and a film of water and dissolved sugar, Norrish activity, crystallisation with WLF mobility, Gordon-Taylor glass transition, stickiness, `result.json` `spray.wet_solids` (product and sticky wall hits) |
 
 ---
 
@@ -2006,3 +2007,93 @@ droplets keeps its vapour. Water only.
 
 [Recipe 390a](../recipes/sprays.md#spray-condensation),
 [case row](../cases/flow.md#lagrangian-sprays).
+
+<a id="sugar-flash-dryer"></a>
+## sugar-flash-dryer. Wet sugar crystals in a flash dryer
+
+<img src="../figures/gallery/sugar_flash_dryer.png" alt="Five panels of a riser 8 m high and 0.3 m wide, drawn five times wider, after 3 s. Air temperature: 100 °C at the inlet, a core of cooler air at 80 to 85 °C above the sugar feed at 0.4 m and up to the outlet, the sides at 88 to 95 °C. Relative humidity: 1 to 2 % in the inlet air, up to 8 % in the plume of the feed and 3 to 5 % in the core higher up. Crystals by moisture on a log scale: yellow at 1 % at the feed, green below 1 m, blue-green near 0.1 % above 2 m. Crystals by stickiness: all red, 20 to 60 K above the sticky point. Along the riser: the crystal moisture falls from 0.7 % to 0.2 % within 1 m and to 0.09 % at the top; the crystal temperature first falls from 60 to 55 °C (evaporative cooling), then rises to 84 °C at the top, close to the air on the axis." width="800" height="480">
+
+`spray_sugar_flash_dryer.toml` dries white sugar in a pneumatic riser:
+air at 100 °C with a little vapour rises at 10 m/s in a channel of 8 m by
+0.3 m (2D, SST k-ω). A feed 0.4 m above the bottom throws 80 g/s of
+crystals of 0.3 to 1.2 mm (Rosin-Rammler about 0.6 mm) at 60 °C into the
+air with 1 % moisture, a film of saturated sucrose solution on every
+crystal, as they come from the centrifuges. `[spray.wet_solid]` makes
+each parcel a wet solid: a sucrose core, film water and the sugar
+dissolved in the film, two-way coupled with the gas in momentum, heat and
+vapour.
+
+What happens on the way up:
+
+- **Evaporative cooling, then heating.** In the first half metre the
+  crystals cool from 60 to 55 °C: the film evaporates faster than the air
+  heats them. Then the free water is gone and they heat up to 84 °C at
+  the outlet, close to the air in the core of the riser.
+- **A falling-rate period from the film alone.** As the film loses water,
+  its sugar mass fraction rises from 0.75 (saturated at 60 °C) towards
+  0.95, its water activity (Norrish) falls, and the drying slows down
+  without any drying curve given: 0.7 % to 0.2 % in the first metre, then
+  slowly to 0.09 % at the top.
+- **An amorphous layer that holds water.** The film dries faster than its
+  sugar can crystallise: near the glass transition of the concentrated
+  film (Gordon-Taylor, 296 K at 5 % water) the crystallisation slows by
+  orders of magnitude (WLF). Most of the dissolved sugar stays as an
+  amorphous layer, which holds the last 0.09 % of water. That is the water
+  a conditioning silo removes over days.
+- **Every crystal is sticky at the outlet.** Hot (84 °C) and with an
+  amorphous layer whose glass transition is near 25 °C, every crystal is
+  far above its sticky point: `spray.wet_solids` reports a sticky share of
+  100 % for the product and for the wall hits. This is why sugar dryers
+  are dryer-coolers: the cooling stage takes the crystals below the sticky
+  point before they reach a silo or a conveyor.
+
+The air loses about 4 kW: 1.7 kW of latent heat for about 0.7 g/s of
+water and the rest to heat the sugar. The `gas + liquid` first law of the
+run closes to 2·10⁻⁶; the closed-box test of the wet parcels keeps the
+water (vapour plus film) and the energy to 10⁻¹¹.
+
+**How it is built.** Each parcel carries the core, film water and
+dissolved sugar per particle (`foehncraft_kernels::wet_particle`). Over a
+sub-step the gas is frozen and the kernel takes internal steps of a
+quarter of the thermal response time, each backward Euler: the film water
+implicit in its own rate, then the dissolved sugar implicit in the
+crystallisation rate (it never crosses the solubility), then the
+temperature implicit in the convection. The particle's enthalpy counts the
+heat of solution of the dissolved sugar, so crystallisation conserves
+energy. The outer diameter (core plus film volume) and the mean density
+give the drag and the weight. A dry crystal stays in the flow. The
+records of the two-way coupling are those of the droplets, with the film
+water as the liquid; the closing step of the vapour adds or takes film
+water.
+
+**Options.** `kinetics = "cdc"` (characteristic drying curve, van Meel
+1958) and `"rea"` (reaction engineering approach, Chen and Xie 1997) dry a
+water film on any solid with an engineering drying law; both take the
+equilibrium moisture of the gas from a GAB isotherm or a table. A porous
+silo with the `sucrose-film` isotherm writes `matrix_stickiness`
+([gallery 392d](porous.md#porous-moisture)).
+
+**What this version does not do.** Dilute flow only: no particle contacts
+and no packing (a fluid bed is variant B, MP-PIC). The crystallisation
+constants are orders of magnitude (k_cr 0.016 kg/(m² s) per unit
+supersaturation at 70 °C, 50 kJ/mol); they decide how much of the film
+stays amorphous and need calibration against sugar data. Water diffusion
+inside the amorphous layer is not resolved: the layer releases water at
+the rate of its surface activity. No sticking mechanics: a sticky hit is
+counted, not deposited. No breakup, no drop collisions, no steady spray
+mode with wet solids. CPU only.
+
+**What is checked.** The kernel tests: the Norrish activity of a
+saturated solution (0.84 to 0.86 at 25 °C), Gordon-Taylor at 4 % water
+(295 to 310 K), a free water film dries at the wet bulb and then heats to
+the gas, mass and enthalpy books of the kernel to round-off, a falling
+rate and crystallisation of a sugar film, a glassy layer holding water in
+air of 25 % relative humidity, condensation in humid air, CDC at half the
+rate at Φ = 0.5, REA at the activity of the gas at equilibrium. The
+closed box of hot air with 20 parcels of wet sugar (`tests/wet_solid.rs`).
+
+Files: `spray/parcels_<step>.vtkhdf` (`moisture`, `moisture_dry_basis`,
+`film_solids`, `core_mass`, `glass_transition`, `stickiness`, `sticky`),
+`fields.vtkhdf` (`Y_H2O`, `temperature`, humidity fields), `spray.csv`,
+`result.json` (`spray.wet_solids`). [Recipe sugar-flash-dryer](../recipes/sprays.md#sugar-flash-dryer),
+[case rows](../cases/flow.md#lagrangian-sprays).

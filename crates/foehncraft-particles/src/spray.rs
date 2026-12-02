@@ -3474,8 +3474,11 @@ impl Spray {
         let any_datum = !self.datums.is_empty();
         let rule = self.rule_of(env, face);
         let bnd = env.mesh.boundary_of(face);
-        if let (Some(m), Some(b)) = (self.wet_material(), bnd) {
-            // the stickiness at the hit (A4): a wall deposit risk
+        if let (Some(m), Some(b)) = (self.wet_material(), bnd)
+            && matches!(rule.mode, BoundaryMode::Rebound | BoundaryMode::Stick)
+        {
+            // the stickiness at a wall hit (A4): a wall deposit risk
+            // (outlets and symmetry planes are not walls)
             let sticky = p.wet.state(p.temp).stickiness(&m) > 0.0;
             hits.push((b as u32, mass, sticky));
         }
