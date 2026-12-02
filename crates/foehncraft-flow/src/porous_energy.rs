@@ -34,6 +34,10 @@ use foehncraft_fv::disc::Discretisation;
 
 /// One porous region with two temperatures in the report of a solve.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+/// The water activity, the drying rate per volume and (sucrose film) the
+/// stickiness on the cells of a moist matrix.
+pub type MoistureOutputs = (Vec<f64>, Vec<f64>, Option<Vec<f64>>);
+
 pub struct PorousHeat {
     /// The region.
     pub region: String,
@@ -503,7 +507,7 @@ impl Matrix {
     /// The water activity a_w(X, T_s) of the moist rows and the rate of
     /// drying per volume (kg/(m³ s), the vapour into the gas; negative:
     /// condensation) on the energy cells, 0 elsewhere.
-    pub fn moisture_outputs(&self, nc: usize) -> Option<(Vec<f64>, Vec<f64>, Option<Vec<f64>>)> {
+    pub fn moisture_outputs(&self, nc: usize) -> Option<MoistureOutputs> {
         let m = self.moisture.as_ref()?;
         let (mut a, mut q) = (vec![0.0; nc], vec![0.0; nc]);
         // the stickiness of a sucrose film (A4); −1000 K elsewhere

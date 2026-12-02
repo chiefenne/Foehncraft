@@ -714,7 +714,7 @@ pub fn wet_step(m: &WetMaterial, s0: &WetState, g: &WetGas, dt: f64) -> WetStep 
                 // core lasts
                 (c0, target.min_of(c0 + s.core).max_of(c0))
             };
-                let c1 = root(&residc, lo, hi);
+            let c1 = root(&residc, lo, hi);
             cr = c0 - c1;
             s.dissolved = c1;
             s.core += cr;
