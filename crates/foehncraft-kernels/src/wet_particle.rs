@@ -413,6 +413,9 @@ pub struct WetGas {
     pub cp_v: f64,
     /// [`crate::evaporation::model`].
     pub model: u32,
+    /// Latent heat of the water (J/kg), frozen over the call; zero or
+    /// negative: Kirchhoff's law at each internal step ([`latent_heat`]).
+    pub latent: f64,
 }
 
 impl WetGas {
@@ -701,7 +704,11 @@ pub fn wet_step(m: &WetMaterial, s0: &WetState, g: &WetGas, dt: f64) -> WetStep 
         // the mass the particle keeps, plus the heat, less the liquid
         // enthalpy and latent heat of the vapour
         let tl = s.t;
-        let lat = latent_heat(tl, g.cp_v, m.cp_water);
+        let lat = if g.latent > 0.0 {
+            g.latent
+        } else {
+            latent_heat(tl, g.cp_v, m.cp_water)
+        };
         let ys = vapour_rate(m, &s, g, 1.0).1;
         let bm = (ys - g.yg) / (1.0 - ys);
         let le = g.k_g / (g.rho_g * g.cp_g * g.diff);
@@ -756,6 +763,7 @@ mod tests {
             cp_g: 1010.0,
             cp_v: 1880.0,
             model: model::RANZ_MARSHALL,
+            latent: 0.0,
         }
     }
 

@@ -268,6 +268,8 @@ pub struct Crossing {
     pub d: f64,
     /// Droplets of the parcel.
     pub count: f64,
+    /// Mass of the parcel (kg).
+    pub mass: f64,
 }
 
 impl Crossing {

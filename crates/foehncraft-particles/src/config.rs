@@ -1088,6 +1088,279 @@ pub struct SpraySection {
     /// without the table.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ecn: Option<Ecn>,
+    /// Wet solid particles instead of droplets (sugar drying, variant A):
+    /// each parcel carries a solid core with a film of water and dissolved
+    /// solid (`foehncraft_kernels::wet_particle`). `[spray.liquid]` is then
+    /// the film water and the injector diameters are those of the cores.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wet_solid: Option<WetSolid>,
+}
+
+/// The drying kinetics of wet solid parcels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WetKinetics {
+    /// Film physics of sucrose (default): Norrish water activity of the
+    /// film, solubility, crystallisation onto the core with the WLF
+    /// mobility, Gordon-Taylor glass transition.
+    #[default]
+    Film,
+    /// Characteristic drying curve (van Meel 1958).
+    Cdc,
+    /// Reaction engineering approach (Chen and Xie 1997).
+    Rea,
+}
+
+/// The film of the fed particles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum FeedFilm {
+    /// Saturated sucrose solution at the feed temperature (default; sugar
+    /// from the centrifuges).
+    #[default]
+    Saturated,
+    /// Pure water (any material; the only choice with `cdc` and `rea`).
+    Water,
+}
+
+/// `[spray.wet_solid]`: wet solid parcels (sugar drying, variant A). The
+/// defaults are those of sucrose crystals
+/// (`foehncraft_kernels::wet_particle::WetMaterial::sucrose`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct WetSolid {
+    /// `film` (default), `cdc` or `rea`.
+    pub kinetics: WetKinetics,
+    /// Moisture of the fed particles, wet basis (kg water per kg particle,
+    /// default 0.01).
+    pub moisture: f64,
+    /// The film of the fed particles: `saturated` (default) or `water`.
+    pub film: FeedFilm,
+    /// Density of the core (kg/m³, default 1588).
+    pub core_density: f64,
+    /// Specific heat of the core and of the dissolved solid (J/(kg K),
+    /// default 1250).
+    pub core_specific_heat: f64,
+    /// Apparent density of the dissolved solid (kg/m³, default 1590).
+    pub dissolved_density: f64,
+    /// Heat of solution released on crystallisation (J/kg, default 1e4).
+    pub dissolution_heat: f64,
+    /// Crystallisation rate constant at the reference temperature
+    /// (kg/(m² s) per unit supersaturation in mass fraction, default
+    /// 0.016).
+    pub crystallisation_rate: f64,
+    /// Activation energy of the crystallisation (J/mol, default 5e4).
+    pub crystallisation_activation: f64,
+    /// Reference temperature of the crystallisation rate (K, default
+    /// 343.15).
+    pub crystallisation_temperature: f64,
+    /// Order of the crystallisation in the supersaturation (default 1).
+    pub crystallisation_order: f64,
+    /// Glass transition of the dry solid (K, default 335).
+    pub glass_transition: f64,
+    /// Gordon-Taylor constant (default 4.7).
+    pub gordon_taylor: f64,
+    /// The sticky point above the glass transition (K, default 10).
+    pub sticky_temperature_difference: f64,
+    /// Smallest film mass per core mass that can be sticky (default 1e-4).
+    pub sticky_film: f64,
+    /// Critical moisture of `cdc` (and the decay scale of the default
+    /// `rea` curve), dry basis (default 0.01).
+    pub critical_moisture: f64,
+    /// `cdc`: the normalised drying curve f(Φ) as [Φ, f] points, Φ
+    /// ascending in (0, 1); empty: f = Φ.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cdc_curve: Vec<[f64; 2]>,
+    /// `rea`: ΔE_v/ΔE_v,∞ as [X − X_eq, ratio] points, ascending; empty:
+    /// exp(−(X − X_eq)/critical_moisture).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rea_curve: Vec<[f64; 2]>,
+    /// Sorption isotherm of `cdc` and `rea` as GAB [X_m, C, K] (default
+    /// [0.002, 10, 0.9]); `isotherm_table` replaces it.
+    pub isotherm_gab: [f64; 3],
+    /// Sorption isotherm as [a_w, X] points, a_w ascending.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub isotherm_table: Vec<[f64; 2]>,
+}
+
+impl Default for WetSolid {
+    fn default() -> Self {
+        let m = foehncraft_kernels::wet_particle::WetMaterial::sucrose();
+        Self {
+            kinetics: WetKinetics::Film,
+            moisture: 0.01,
+            film: FeedFilm::Saturated,
+            core_density: m.rho_core,
+            core_specific_heat: m.cp_core,
+            dissolved_density: m.rho_dissolved,
+            dissolution_heat: m.dissolution_heat,
+            crystallisation_rate: m.cr_rate,
+            crystallisation_activation: m.cr_activation,
+            crystallisation_temperature: m.cr_t_ref,
+            crystallisation_order: m.cr_order,
+            glass_transition: m.tg_solid,
+            gordon_taylor: m.gordon_taylor,
+            sticky_temperature_difference: m.sticky_dt,
+            sticky_film: m.sticky_film,
+            critical_moisture: m.x_critical,
+            cdc_curve: Vec::new(),
+            rea_curve: Vec::new(),
+            isotherm_gab: [0.002, 10.0, 0.9],
+            isotherm_table: Vec::new(),
+        }
+    }
+}
+
+impl WetSolid {
+    /// Checks the table (`spray` is the context of the messages).
+    pub fn validate(&self, spray: &SpraySection) -> Result<()> {
+        let pos = |x: f64| x.is_finite() && x > 0.0;
+        let key = "[spray.wet_solid]";
+        if !(self.moisture >= 0.0 && self.moisture < 0.5) {
+            bail!("{key} moisture must be in [0, 0.5) (wet basis)");
+        }
+        for (n, v) in [
+            ("core_density", self.core_density),
+            ("core_specific_heat", self.core_specific_heat),
+            ("dissolved_density", self.dissolved_density),
+            (
+                "crystallisation_temperature",
+                self.crystallisation_temperature,
+            ),
+            ("crystallisation_order", self.crystallisation_order),
+            ("glass_transition", self.glass_transition),
+            ("gordon_taylor", self.gordon_taylor),
+            ("critical_moisture", self.critical_moisture),
+        ] {
+            if !pos(v) {
+                bail!("{key} {n} must be positive and finite");
+            }
+        }
+        for (n, v) in [
+            ("dissolution_heat", self.dissolution_heat),
+            ("crystallisation_rate", self.crystallisation_rate),
+            (
+                "crystallisation_activation",
+                self.crystallisation_activation,
+            ),
+            (
+                "sticky_temperature_difference",
+                self.sticky_temperature_difference,
+            ),
+            ("sticky_film", self.sticky_film),
+        ] {
+            if !(v.is_finite() && v >= 0.0) {
+                bail!("{key} {n} must be finite and not negative");
+            }
+        }
+        if self.kinetics != WetKinetics::Film && self.film == FeedFilm::Saturated {
+            bail!(
+                "{key} kinetics = \"cdc\" or \"rea\" has no dissolved solid: set film = \"water\""
+            );
+        }
+        let ascending = |p: &[[f64; 2]]| p.windows(2).all(|w| w[1][0] > w[0][0]);
+        if !ascending(&self.cdc_curve) || !ascending(&self.rea_curve) {
+            bail!("{key} cdc_curve and rea_curve need ascending first entries");
+        }
+        if !ascending(&self.isotherm_table) {
+            bail!("{key} isotherm_table needs ascending water activities");
+        }
+        let [xm, c, k] = self.isotherm_gab;
+        if !(pos(xm) && pos(c) && pos(k) && k < 1.0) {
+            bail!("{key} isotherm_gab = [X_m, C, K] needs positive values and K < 1");
+        }
+        if !spray.evaporation.on() {
+            bail!(
+                "{key} needs [spray.evaporation] model = \"ranz-marshall\" or \"abramzon-sirignano\" \
+                 (the transfer of heat and vapour)"
+            );
+        }
+        if spray.evaporation.equilibrium != Equilibrium::Raoult {
+            bail!(
+                "{key} takes the water activity of the film: leave [spray.evaporation] equilibrium out"
+            );
+        }
+        if !matches!(spray.liquid.saturation, Saturation::Water) {
+            bail!("{key}: the film is water, so [spray.liquid] saturation must be \"water\"");
+        }
+        if spray.breakup.on() {
+            bail!("{key}: solid particles do not break up; leave [spray.breakup] out");
+        }
+        if spray.collision.on() {
+            bail!(
+                "{key}: the drop collisions do not apply to solid particles; leave [spray.collision] out"
+            );
+        }
+        if spray.steady.is_some() {
+            bail!(
+                "{key} needs a transient case (the steady spray mode is not available for it yet)"
+            );
+        }
+        Ok(())
+    }
+
+    /// The material of the kernel (its tables borrow from `tables`, which
+    /// [`WetSolid::tables`] fills).
+    pub fn material<'a>(
+        &self,
+        liquid: &Liquid,
+        tables: &'a WetTables,
+    ) -> foehncraft_kernels::wet_particle::WetMaterial<'a> {
+        use foehncraft_kernels::wet_particle::{Isotherm, WetMaterial, kinetics};
+        let base = WetMaterial::sucrose();
+        WetMaterial {
+            kinetics: match self.kinetics {
+                WetKinetics::Film => kinetics::FILM,
+                WetKinetics::Cdc => kinetics::CDC,
+                WetKinetics::Rea => kinetics::REA,
+            },
+            rho_core: self.core_density,
+            cp_core: self.core_specific_heat,
+            rho_water: liquid.density,
+            cp_water: liquid.specific_heat,
+            rho_dissolved: self.dissolved_density,
+            dissolution_heat: self.dissolution_heat,
+            cr_rate: self.crystallisation_rate,
+            cr_activation: self.crystallisation_activation,
+            cr_t_ref: self.crystallisation_temperature,
+            cr_order: self.crystallisation_order,
+            tg_solid: self.glass_transition,
+            gordon_taylor: self.gordon_taylor,
+            sticky_dt: self.sticky_temperature_difference,
+            sticky_film: self.sticky_film,
+            x_critical: self.critical_moisture,
+            cdc_curve: &tables.cdc,
+            rea_curve: &tables.rea,
+            isotherm: if tables.isotherm.is_empty() {
+                let [xm, c, k] = self.isotherm_gab;
+                Isotherm::Gab { xm, c, k }
+            } else {
+                Isotherm::Table(&tables.isotherm)
+            },
+            ..base
+        }
+    }
+
+    /// The tables in the kernel's form.
+    pub fn tables(&self) -> WetTables {
+        let t = |p: &[[f64; 2]]| p.iter().map(|q| (q[0], q[1])).collect();
+        WetTables {
+            cdc: t(&self.cdc_curve),
+            rea: t(&self.rea_curve),
+            isotherm: t(&self.isotherm_table),
+        }
+    }
+}
+
+/// The tables of [`WetSolid`] as (x, y) pairs.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WetTables {
+    /// CDC curve.
+    pub cdc: Vec<(f64, f64)>,
+    /// REA curve.
+    pub rea: Vec<(f64, f64)>,
+    /// Isotherm points (a_w, X).
+    pub isotherm: Vec<(f64, f64)>,
 }
 
 /// `[spray.ecn]`: the liquid length and the vapour penetration as the ECN
@@ -1355,6 +1628,7 @@ impl Default for SpraySection {
             breakup: Breakup::default(),
             collision: Collision::default(),
             ecn: None,
+            wet_solid: None,
         }
     }
 }
@@ -1675,6 +1949,9 @@ impl SpraySection {
     /// Checks the values.
     pub fn validate(&self) -> Result<()> {
         let pos = |x: f64| x.is_finite() && x > 0.0;
+        if let Some(w) = &self.wet_solid {
+            w.validate(self)?;
+        }
         if self.dispersion == Dispersion::RandomWalk {
             bail!(
                 "[spray] dispersion = \"random-walk\" is not available in this version; use \"eddy-lifetime\""
