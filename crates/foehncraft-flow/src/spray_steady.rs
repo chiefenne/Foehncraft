@@ -799,12 +799,12 @@ impl SteadySpray {
             names::THERMAL,
             "domain",
             vec![
-                Term::volume("spray heat", TermKind::Exchange, gas_q).paired(PAIR_HEAT),
+                Term::volume(names::SPRAY_HEAT, TermKind::Exchange, gas_q).paired(PAIR_HEAT),
                 Term::volume("spray source residual", TermKind::Source, held_q - gas_q),
             ],
         ));
         r.book(account(
-            "parcel enthalpy",
+            names::PARCEL_ENTHALPY,
             "parcels",
             vec![
                 Term::volume("injected", TermKind::Source, b.enthalpy[0]),

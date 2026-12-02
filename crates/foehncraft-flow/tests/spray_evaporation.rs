@@ -46,6 +46,10 @@ struct Books {
     gas_vapour: f64,
     evaporated: f64,
     csv: String,
+    /// The `gas + liquid` first law over the run: (balance less the
+    /// numerical dissipation of the kinetic energy) over its scale, and the
+    /// latent heat listed inside (J).
+    gas_liquid: Option<(f64, f64)>,
 }
 
 fn go(name: &str, text: &str) -> Books {
@@ -75,6 +79,28 @@ fn go(name: &str, text: &str) -> Books {
         .find(|a| a.quantity == "mass" && a.region == "domain")
         .and_then(|a| a.terms.iter().find(|x| x.name == "spray vapour"))
         .map_or(f64::NAN, |x| x.value);
+    let gas_liquid = bal
+        .first_law_run
+        .iter()
+        .find(|f| f.region == foehncraft_flow::first_law::GAS_LIQUID)
+        .map(|f| {
+            let scale = [
+                f.e_in,
+                f.e_out,
+                f.e_source.abs(),
+                f.e_work.abs(),
+                f.storage.abs(),
+            ]
+            .into_iter()
+            .fold(0.0, f64::max);
+            let latent = f
+                .rows
+                .iter()
+                .filter(|r| r.name == foehncraft_flow::balance::names::SPRAY_LATENT)
+                .map(|r| r.value)
+                .sum::<f64>();
+            ((f.balance - f.numerical_dissipation) / scale, latent)
+        });
     let csv = std::fs::read_to_string(d.join("spray.csv"))
         .unwrap()
         .lines()
@@ -88,6 +114,7 @@ fn go(name: &str, text: &str) -> Books {
         gas_vapour,
         evaporated,
         csv,
+        gas_liquid,
     }
 }
 
@@ -120,6 +147,13 @@ fn the_evaporating_duct_closes_its_books() {
     assert!(m.2.abs() < 1e-9, "gas mass: relative imbalance {:e}", m.2);
     assert!(b.evaporated > 0.0, "nothing evaporated");
     assert_eq!(b.gas_vapour, b.evaporated);
+    // the first law of gas and liquid together (`properties = "fluid"`):
+    // closed to the round-off of the heat account, with the latent heat of
+    // the evaporation listed inside
+    let (rel, latent) = b.gas_liquid.expect("a gas + liquid first law");
+    eprintln!("gas + liquid first law over the run: relative {rel:e}, latent heat {latent:e} J");
+    assert!(rel.abs() < 1e-6, "gas + liquid relative imbalance {rel:e}");
+    assert!(latent > 0.0, "latent heat {latent}");
 }
 
 #[test]

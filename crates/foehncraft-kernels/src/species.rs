@@ -80,8 +80,21 @@ impl Species {
     /// included).
     #[inline(always)]
     pub fn h_over_rt(&self, t: f64) -> f64 {
-        let (a, t) = self.range(t);
-        a[0] + t * (a[1] / 2.0 + t * (a[2] / 3.0 + t * (a[3] / 4.0 + t * a[4] / 5.0))) + a[5] / t
+        // outside the data range c_p is held at its value at the edge
+        // ([`Species::cp_over_r`]), so h continues linearly from the edge
+        // with that c_p: h(T) = h(T_e) + c_p(T_e) (T − T_e). (Holding h/RT
+        // instead made h nearly flat below T_min, a c_p of almost zero in
+        // the enthalpy while the mixture's c_p kept its value; N2 of GRI
+        // starts at 300 K.)
+        let (a, te) = self.range(t);
+        let h = a[0]
+            + te * (a[1] / 2.0 + te * (a[2] / 3.0 + te * (a[3] / 4.0 + te * a[4] / 5.0)))
+            + a[5] / te;
+        if te == t {
+            h
+        } else {
+            (h * te + self.cp_over_r(te) * (t - te)) / t
+        }
     }
 
     /// Specific heat c_p (J/(kg K)) at `t`.
@@ -311,5 +324,61 @@ pub fn mixture(sp: &[Species], y: &[f64], t: f64) -> Mixture {
         cp,
         viscosity: visc,
         conductivity: 0.5 * (s1 + 1.0 / s2),
+    }
+}
+
+#[cfg(test)]
+mod range_tests {
+    use super::*;
+
+    fn n2() -> Species {
+        Species {
+            molar_mass: 0.0280134,
+            t_range: [300.0, 1000.0, 5000.0],
+            low: [
+                3.298677,
+                0.0014082404,
+                -3.963222e-06,
+                5.641515e-09,
+                -2.444854e-12,
+                -1020.8999,
+                3.950372,
+            ],
+            high: [
+                2.92664,
+                0.0014879768,
+                -5.68476e-07,
+                1.0097038e-10,
+                -6.753351e-15,
+                -922.7977,
+                5.980528,
+            ],
+            well_depth: 97.53,
+            diameter: 3.621,
+            dipole: 0.0,
+            geometry: 1,
+        }
+    }
+
+    #[test]
+    fn enthalpy_follows_the_held_heat_capacity_outside_the_data_range() {
+        let s = n2();
+        let h = |t: f64| R / s.molar_mass * t * s.h_over_rt(t);
+        // below T_min (300 K) and above T_max (5000 K): dh/dT = c_p of the edge
+        for (t, e) in [(280.0, 300.0), (250.0, 300.0), (5200.0, 5000.0)] {
+            let d = (h(t + 0.5) - h(t - 0.5)) / 1.0;
+            assert!(
+                (d - s.cp(e)).abs() < 1e-6 * s.cp(e),
+                "{t}: {d} vs {}",
+                s.cp(e)
+            );
+        }
+        // continuous at the edges
+        for e in [300.0, 5000.0] {
+            assert!((h(e - 1e-9) - h(e + 1e-9)).abs() < 1e-3, "{e}");
+        }
+        // inside the range unchanged: dh/dT = c_p
+        let d = (h(400.5) - h(399.5)) / 1.0;
+        assert!((d - s.cp(400.0)).abs() < 1e-3 * s.cp(400.0));
     }
 }
