@@ -162,13 +162,19 @@ pub fn nucleation(i: &FogInput) -> Nucleation {
     if i.model == model::SELF_CONSISTENT {
         ln_j += theta - ln_s;
     }
+    // the factor scales J before the cut-off, so a large factor (a
+    // stand-in for nuclei) can lift a rate that the theory puts far below
+    // it; factor 0 switches J off
+    if i.factor <= 0.0 {
+        return Nucleation {
+            s,
+            ..Default::default()
+        };
+    }
+    let ln_j = ln_j + i.factor.ln_of();
     // J below one droplet per m³ and per hour is none at all (and keeps
     // the exponential from underflowing into subnormal numbers)
-    let j = if ln_j < -8.2 {
-        0.0
-    } else {
-        i.factor * ln_j.exp_of()
-    };
+    let j = if ln_j < -8.2 { 0.0 } else { ln_j.exp_of() };
     Nucleation {
         s,
         j,

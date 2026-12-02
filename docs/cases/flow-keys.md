@@ -588,7 +588,7 @@ front it undershoots the moments by up to a tenth of the fog (BDF1: below
 | `fog.vapour`, `fog.liquid` | the vapour and the condensed species (defaults `H2O`, `H2O(L)`; only water so far) |
 | `fog.nodes` | quadrature nodes N, 1 to 3 (default 2: 4 moments) |
 | `fog.nucleation` | `self-consistent` (classical theory with the Girshick–Chiu correction, default), `classical`, or `none` (growth only) |
-| `fog.factor` | factor on the nucleation rate (default 1) |
+| `fog.factor` | factor on the nucleation rate (default 1; 0 switches nucleation off). It scales J before the cut-off of one droplet per m³ and hour, so a very large factor can make fog where the theory gives none; that is a calibration, not physics |
 | `fog.liquid_density` | density of the fog liquid (kg/m³, default 998) |
 | `fog.diffusivity` | molecular diffusivity of the moments (m²/s, default 10⁻⁹) |
 | `fog.max_sub_steps` | sub-steps of a cell's fog step at most (default 400); FOG002 when used up |

@@ -3156,6 +3156,14 @@ impl Spray {
         let id: Vec<f64> = self.parcels.id.iter().map(|&i| i as f64).collect();
         let age: Vec<f64> = self.parcels.born.iter().map(|b| self.time - b).collect();
         let injector: Vec<f64> = self.parcels.id.iter().map(|&i| (i >> 48) as f64).collect();
+        // the running number within the injector (the low 48 bits, exact in
+        // a double; `parcel_id` of the reserved fog slot 65535 is not)
+        let number: Vec<f64> = self
+            .parcels
+            .id
+            .iter()
+            .map(|&i| (i & ((1u64 << 48) - 1)) as f64)
+            .collect();
         let distortion: Vec<f64> = self.parcels.brk.iter().map(|b| b.y).collect();
         let mut fields = vec![
             PointField {
@@ -3191,6 +3199,11 @@ impl Spray {
             PointField {
                 name: "injector",
                 values: &injector,
+                components: 1,
+            },
+            PointField {
+                name: "parcel_number",
+                values: &number,
                 components: 1,
             },
         ];

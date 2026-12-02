@@ -868,10 +868,17 @@ impl Fog {
             let mut hand = [(0.0, 0.0, 0.0); nk::MAX_NODES];
             let mut nh = 0;
             let mut ml = 0.0;
+            // a node of a nearly empty set can lie far outside the radii
+            // of the fog (μ₀ of 10⁻⁵⁰ with a node at 10⁸ m): its radius is
+            // clamped as in [`realisable`], and a node with less liquid
+            // than 10⁻¹² of the gas mass makes no parcel (numerical dust,
+            // not droplets; it stays in the fog)
+            let dust = 1e-12 * rho;
             for i in 0..q.n {
-                if q.r[i] > rh && q.w[i] > 0.0 {
-                    let m = vol * q.w[i] * q.r[i] * q.r[i] * q.r[i];
-                    hand[nh] = (q.w[i], q.r[i], m);
+                let r = q.r[i].clamp(NODE_RADIUS_MIN, NODE_RADIUS_MAX);
+                if r > rh && q.w[i] > 0.0 && vol * q.w[i] * r * r * r >= dust {
+                    let m = vol * q.w[i] * r * r * r;
+                    hand[nh] = (q.w[i], r, m);
                     ml += m;
                     nh += 1;
                 }
