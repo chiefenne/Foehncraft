@@ -222,8 +222,8 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         return Err(bad(
             "solver.outer_iterations",
             "[fog] needs [solver] outer_iterations ≥ 2: the mixture's h-form correction of the \
-             energy equation is deferred, with one outer iteration per step it lags a step and \
-             the latent heat is booked a few per cent wrong",
+             energy equation is deferred in the temperature, with one outer iteration per step \
+             the first law of a fog box stays about 10⁻³ open (2 close it to 10⁻¹⁰)",
         ));
     }
     if case.chemistry.is_some() {

@@ -6,12 +6,12 @@ grow in a supersaturated gas (`[fog]`; the keys are on the
 
 | # | Recipe |
 |---|---|
-| 390c | [Let fog form where humid gas meets cold air](#fog-mixing) |
+| 390d | [Let fog form where humid gas meets cold air](#fog-mixing) |
 
 ---
 
 <a id="fog-mixing"></a>
-## 390c. Let fog form where humid gas meets cold air
+## 390d. Let fog form where humid gas meets cold air
 
 **Give the gas the fog liquid as a species and add `[fog]`.** The liquid
 is the condensed species `H2O(L)` (not the closure species); the gas needs
@@ -66,4 +66,4 @@ shorter time step). The fields have `Y_H2O_L` (the fog liquid) and the
 moments; the mean diameter is d10 = 2 μ₁/μ₀ (the scaled fields give µm:
 `2 * fog_m1 / fog_m0`).
 
-Gallery: [390c](../gallery/fog.md#fog-mixing).
+Gallery: [390d](../gallery/fog.md#fog-mixing).

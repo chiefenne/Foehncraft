@@ -52,6 +52,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
     // The 1D water and steam circuits of a boiler (SF7b): the IF97 states
     // of the kernel crate only.
     ("foehncraft-circuits", &["foehncraft-kernels"]),
+    // The optimisers (step 30, D386): MMA and GCMMA, no dependency on the solver.
+    ("foehncraft-opt", &[]),
     // The Lagrangian parcels (L12): the parcel kernel and the tracker on the
     // mesh locator; the gas enters through a trait, so no `foehncraft-fv`.
     (
@@ -69,6 +71,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "foehncraft-particles",
             // the water and steam circuits behind the walls (SF7c)
             "foehncraft-circuits",
+            // MMA for the topology search (T1b)
+            "foehncraft-opt",
             // thermal radiation in the energy equation (R1b)
             "foehncraft-radiation",
         ],

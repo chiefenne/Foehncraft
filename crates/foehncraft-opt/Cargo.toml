@@ -1,0 +1,14 @@
+[package]
+name = "foehncraft-opt"
+description = "Foehncraft optimisers: the method of moving asymptotes (MMA, Svanberg 1987) and its globally convergent variant (GCMMA, Svanberg 2002), written from the papers, for topology, size, shape, parameter and calibration problems (step 30, D386)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
