@@ -503,16 +503,23 @@ impl Matrix {
     /// The water activity a_w(X, T_s) of the moist rows and the rate of
     /// drying per volume (kg/(m³ s), the vapour into the gas; negative:
     /// condensation) on the energy cells, 0 elsewhere.
-    pub fn moisture_outputs(&self, nc: usize) -> Option<(Vec<f64>, Vec<f64>)> {
+    pub fn moisture_outputs(&self, nc: usize) -> Option<(Vec<f64>, Vec<f64>, Option<Vec<f64>>)> {
         let m = self.moisture.as_ref()?;
         let (mut a, mut q) = (vec![0.0; nc], vec![0.0; nc]);
+        // the stickiness of a sucrose film (A4); −1000 K elsewhere
+        let mut sticky = vec![-1000.0; nc];
+        let mut any_sticky = false;
         for (r, &c) in self.cell.iter().enumerate() {
             if let Some(md) = &m.models[self.region[r] as usize] {
                 a[c as usize] = md.isotherm.activity(m.x[r], self.ts[r]);
                 q[c as usize] = m.rate[r] / self.vol[r];
+                if let Some(s) = md.isotherm.stickiness(m.x[r], self.ts[r]) {
+                    sticky[c as usize] = s;
+                    any_sticky = true;
+                }
             }
         }
-        Some((a, q))
+        Some((a, q, any_sticky.then_some(sticky)))
     }
 
     /// Sets the moisture (and its level before) from fields on the energy

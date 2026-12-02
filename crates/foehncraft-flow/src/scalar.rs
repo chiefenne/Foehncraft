@@ -2372,11 +2372,15 @@ impl Scalars {
                 });
             }
             // and its water activity and drying rate (outputs only)
-            if let Some((aw, rate)) = pm.moisture_outputs(t.len()) {
-                for (name, phi) in [
+            if let Some((aw, rate, sticky)) = pm.moisture_outputs(t.len()) {
+                let mut list = vec![
                     (crate::moisture::ACTIVITY_FIELD, aw),
                     (crate::moisture::RATE_FIELD, rate),
-                ] {
+                ];
+                if let Some(s) = sticky {
+                    list.push((crate::moisture::STICKY_FIELD, s));
+                }
+                for (name, phi) in list {
                     out.push(ScalarState {
                         name: name.to_string(),
                         phi,
