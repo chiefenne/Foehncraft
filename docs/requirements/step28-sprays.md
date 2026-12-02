@@ -612,11 +612,11 @@ PR #292). What the code does:
   to parcels enthalpy` for the change of reference. Check: the fog box
   of C2 with `handover_radius = 2e-7` (its droplets stay near 0.3 µm), a
   two-way water spray without injectors and one side a pressure outlet,
-  BDF1 and BDF2 (`tests/fog.rs`): BDF1 hands 9.3e-7 kg over in 559
+  BDF1 and BDF2 (`tests/fog.rs`): BDF1 hands 9.7e-7 kg over in 234
   parcels, BDF2 1.3e-7 kg in 16; both pairs cancel and the accounts of
   the elements, species, gas mass, parcel mass and parcel enthalpy close
   below 1e-9; the `gas + liquid` first law of the run closes to the outer
-  tolerance (BDF1 3.7e-9, BDF2 3.8e-10). Finding: a closed box cannot
+  tolerance (BDF1 4.7e-12, BDF2 9.4e-13 on the dev-integration base of 2026-12-02; 3.7e-9 and 3.8e-10 before it). Finding: a closed box cannot
   hold the handover's mass sink (constant density: it goes into the
   continuity defect and the first law missed 0.5 %; the closed volume of
   stage 7c keeps its mass fixed and refuses evaporation for the same
