@@ -3311,3 +3311,48 @@ gaps = [
   "the water side is the steady 1D circuit of SF7b with its gaps (no measured void or wall temperature, Bowring CHF built in)",
   "at small heat a natural-circulation loop can also converge to a reversed-flow steady state; the start flows of the circuit file pick the branch",
 ]
+
+[[feature]]
+id = "sprays.condensation"
+area = "Sprays"
+title = "Condensation of humid gas on cold droplets, with the latent heat in the first law (390a)"
+switch = "[spray.evaporation] with droplets colder than the dew point of the gas"
+model = true
+evidence = [
+  { kind = "consistency", case = "spray_condensation", what = "humid air at 45 C and about 90 % relative humidity dried by 20 g/s of water at 5 C: the droplets grow, the air leaves cooler and drier, the first law of gas and liquid closes, the latent heat has a row of its own", doc = "docs/gallery/sprays.md#spray-condensation" },
+  { kind = "contract", property = "schema", case = "spray_condensation_injectors", what = "the cold water nozzle of spray_condensation", doc = "docs/cases/flow.md#lagrangian-sprays" },
+]
+gaps = [
+  "one case, no measured condensation rate or outlet humidity of a spray dehumidifier yet; the first law is checked, the physics of the condensation on the droplets is the evaporation law with a negative driving force and is not validated against measurements",
+]
+
+[[feature]]
+id = "fog.qmom"
+area = "Multiphase"
+title = "Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)"
+switch = "[fog] vapour, liquid, nodes, nucleation"
+model = true
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::a_supersaturated_box_forms_fog_with_exact_books", what = "a supersaturated closed box forms fog and the books of mass and energy close" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_reader_refuses_broken_fog_tables", what = "a broken [fog] table is refused with a diagnostic code" },
+  { kind = "consistency", case = "fog_humid_plume", what = "humid air at 90 C into cold air at -5 C: fog forms where the two mix, the saturation ratio reaches about 2.5, the liquid up to 13 g per kg of gas", doc = "docs/gallery/fog.md#fog-mixing" },
+  { kind = "consistency", case = "fog_quench_duct", what = "exhaust at 90 C diluted with outside air at -5 C behind a slot in a duct: fog behind the cold-air slot, mean droplet diameters of about 0.06 to 2 um", doc = "docs/gallery/fog.md#fog-mixing" },
+]
+gaps = [
+  "no measured fog (droplet size, liquid content) of a plume or duct compared yet; the cases show the behaviour and the balances",
+]
+
+[[feature]]
+id = "porous.moisture"
+area = "Heat and passive scalars"
+title = "Moist porous beds: drying and wetting by humid air, sugar drying baseline (392d)"
+switch = "[regions.<name>.porous.moisture]"
+model = true
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/porous_moisture.rs::a_moist_bed_in_a_closed_box_reaches_sorption_equilibrium", what = "a moist bed in a closed box ends at the sorption equilibrium of its isotherm" },
+  { kind = "consistency", case = "porous_sugar_batch_bed", what = "a batch of 0.2 m of wet sugar (1 %, 50 C) dried by air at 80 C: a constant and a falling rate period, dry after about 90 s", doc = "docs/gallery/porous.md#porous-moisture" },
+  { kind = "consistency", case = "porous_sugar_silo", what = "a sugar silo conditioned by air at 20 C and 60 % relative humidity for 48 h: a drying front and a slow cooling front, 3.5 m in 48 h", doc = "docs/gallery/porous.md#porous-moisture" },
+]
+gaps = [
+  "no measured drying curve of sugar compared yet; the baseline has no water bound in amorphous sugar and no moving solid (variants A to C of the drying assessment)",
+]

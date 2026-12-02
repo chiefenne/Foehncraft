@@ -136,7 +136,6 @@ Files: `fields.vtkhdf` (`temperature`, `matrix_temperature`), `line_axis.csv`,
 <a id="porous-moisture"></a>
 ## 392d. Sugar drying: a conditioning silo and a batch of wet sugar
 
-*Numbered with the batch PR.*
 
 <img src="../figures/gallery/porous_sugar_silo.png" alt="Left three panels: a section of a sugar silo 0.5 m wide and 6 m high, coloured by the moisture of the crystals on a log scale after 0.5, 12 and 48 h. After 0.5 h the upper half is still red (0.05 %), the lower half dark blue (0.005 %); after 12 and 48 h a green band of 0.014 % grows up from the floor to 0.9 m and 3.5 m. Right: moisture, sugar temperature and relative humidity of the air on the axis at six times: a sharp drying front reaches the top within 1 h, a slower cooling front from 40 to 20 °C moves up behind it, and the air leaves at about 82 % relative humidity while the film lasts, 20 % after." width="800" height="418">
 
