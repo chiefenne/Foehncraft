@@ -10,7 +10,7 @@
 
 ---
 
-> **Status: release 1.4.0.** Incompressible and low-Mach flow, laminar and
+> **Status: release 1.5.0.** Incompressible and low-Mach flow, laminar and
 > RANS, the energy equation, conjugate heat transfer with several fluids and
 > solids, buoyancy and rotating machinery, on CPUs and NVIDIA GPUs and on
 > several MPI ranks, with the first multiphysics modules: Lagrangian sprays,
@@ -169,6 +169,9 @@ cases is on `main`.
 
 ### Quick install with Kraxn
 
+> **Download Kraxn, latest release:** [macOS](https://github.com/chiefenne/Foehncraft/releases/latest/download/kraxn-macos-universal.dmg) · [Windows](https://github.com/chiefenne/Foehncraft/releases/latest/download/kraxn-windows-x86_64.exe) · [Linux x86-64](https://github.com/chiefenne/Foehncraft/releases/latest/download/kraxn-linux-x86_64.tar.gz) · [Linux ARM](https://github.com/chiefenne/Foehncraft/releases/latest/download/kraxn-linux-aarch64.tar.gz)  
+> macOS 11 or newer (Apple silicon and Intel), Windows 10 or 11, Linux with glibc 2.28 or newer. All files and checksums: [releases](https://github.com/chiefenne/Foehncraft/releases/latest).
+
 **Kraxn** is the installer of FoehnCraft, MurmelCraft and KoflCraft: one file for your
 system that needs nothing else on the computer (no Rust, no Python, no
 package manager). It downloads the programs from the releases, checks them
@@ -178,8 +181,9 @@ FoehnCraft's Python with Gmsh, NumPy, Matplotlib and h5py, the examples, the MCP
 build environment for building from source (Rust, a C compiler, CMake, on
 the Mac Apple's Command Line Tools).
 
-1. Download Kraxn from the
-   [latest release](https://github.com/chiefenne/Foehncraft/releases/latest):
+1. Download Kraxn with the links above (they work from release 1.5.0 on), or from the
+   [latest release](https://github.com/chiefenne/Foehncraft/releases/latest),
+   where the files carry the version (`kraxn-<v>-…`):
 
    | System | File |
    |---|---|
@@ -198,7 +202,7 @@ the Mac Apple's Command Line Tools).
    - **Windows:** double-click the `.exe`. When SmartScreen says
      "Windows protected your PC", click **More info** ▸ **Run anyway**.
    - **Linux:** in a terminal,
-     `tar xzf kraxn-*-linux-*.tar.gz && ./kraxn-*/kraxn`. On a desktop
+     `tar xzf kraxn-*linux*.tar.gz && ./kraxn-*/kraxn`. On a desktop
      the window opens; over SSH or on a server Kraxn asks the same
      questions in the terminal.
 
@@ -457,7 +461,7 @@ Innsbruck since the early twentieth century. The command is `foehn`.
 
 ## Contributing
 
-The project is at release 1.4.0 and has one maintainer. Comments on the
+The project is at release 1.5.0 and has one maintainer. Comments on the
 requirements are welcome as GitHub issues. [CONTRIBUTING.md](CONTRIBUTING.md)
 has the rules every pull request follows, among them that it keeps this
 README and the documentation up to date with what it changes.
