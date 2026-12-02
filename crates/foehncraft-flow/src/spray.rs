@@ -2372,7 +2372,8 @@ pub const PAIR_FOG_ENTHALPY: u32 = 2807;
 /// hold only this term, so their imbalance is the force of the walls and
 /// boundaries on the gas), its power on the kinetic energy, and the
 /// accounts of the parcel momentum, which close to round-off. `c` is the
-/// coupling of the step that ended at this state (`None` at the start).
+/// coupling of the step that ended at this state (`None` at the start);
+/// `fog`: the case hands fog over to parcels (C3, D400).
 pub fn book(
     r: &mut crate::balance::Rates,
     sp: &foehncraft_particles::Spray,
@@ -2380,10 +2381,14 @@ pub fn book(
     dt: f64,
     gas_momentum: [f64; 3],
     energy: bool,
+    fog: bool,
 ) {
     use crate::balance::{Account, StepRule, Term, TermKind, names};
     let z = StepCoupling::default();
     let c = c.unwrap_or(&z);
+    // the fog's handover rows (C3, D400) at every state of a case that
+    // hands over, the start included, so that the terms of a step pair up
+    let fog_on = fog || c.fog.on;
     let per = |x: f64| if dt > 0.0 { x / dt } else { 0.0 };
     let b = &c.books;
     let content = sp.momentum();
@@ -2413,7 +2418,7 @@ pub fn book(
                 .rule(StepRule::End)
                 .paired(PAIR_MOMENTUM[k]),
         );
-        if c.fog.on {
+        if fog_on {
             // the momentum the handed-over liquid had in the gas (the gas's
             // momentum equation keeps no sink for it: its account sees it
             // with the force of the walls)
@@ -2451,7 +2456,7 @@ pub fn book(
             )
             .rule(StepRule::End),
         );
-        if c.fog.on {
+        if fog_on {
             m.terms.push(
                 Term::volume(names::FOG_TO_PARCELS, TermKind::Exchange, c.fog.gas_mass)
                     .rule(StepRule::End)
@@ -2474,7 +2479,7 @@ pub fn book(
                 .rule(StepRule::End)
                 .paired(PAIR_VAPOUR),
         );
-        if c.fog.on {
+        if fog_on {
             a.terms.push(
                 Term::volume(
                     names::FOG_TO_PARCELS_IN,
@@ -2516,7 +2521,7 @@ pub fn book(
             Term::volume(names::SPRAY_LATENT, TermKind::Internal, c.gas_latent).rule(StepRule::End),
         );
     }
-    if c.fog.on {
+    if fog_on {
         // the fog's liquid handed over (C3, D400): in the parcels'
         // reference (m c_l T), and the difference to what the energy
         // equation of the gas gave up (−m h_s,l(T)), as for the vapour
@@ -2549,7 +2554,7 @@ pub fn book(
             .rule(StepRule::End)
             .paired(PAIR_HEAT),
     );
-    if c.fog.on {
+    if fog_on {
         a.terms.push(
             Term::volume(
                 names::FOG_TO_PARCELS_IN,

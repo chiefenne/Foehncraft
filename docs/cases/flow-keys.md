@@ -623,6 +623,9 @@ mixture_enthalpy` on; injectors are not needed (FOG001). `fog.csv` gains
 `handover_kg_s`, `handover_parcels` and `water_kg` (vapour plus fog
 liquid in the gas at the start of the step). One parcel per cell and node
 and step: a fine mesh with a low threshold makes many parcels.
+A closed domain cannot give up the mass: with a constant density the sink
+goes into the continuity defect, and a closed volume (`thermodynamic_pressure
+= "closed-volume"`) holds its mass fixed; give a handover case an opening.
 
 <a id="chemistry"></a>
 **Chemistry in the cells** (steam furnace stage SF2b, [recipe 298](../recipes/species.md#reacting-flow-cells)).

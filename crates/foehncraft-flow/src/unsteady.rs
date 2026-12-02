@@ -2057,7 +2057,15 @@ fn run_one<F: FnMut(&str)>(
         let mut r = balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth);
         if let Some(sp) = spray.as_ref().filter(|s| s.config().coupling.two_way()) {
             let gm = crate::spray::gas_momentum(&sol, &geo.cell_volume);
-            crate::spray::book(&mut r, sp, None, dt, gm, case.energy.is_some());
+            crate::spray::book(
+                &mut r,
+                sp,
+                None,
+                dt,
+                gm,
+                case.energy.is_some(),
+                crate::fog::hands_over(&case),
+            );
         }
         Ledger::start(r, tr.clock.time, first_step, case.balance.tolerance_energy)
     };
@@ -2802,6 +2810,7 @@ fn run_one<F: FnMut(&str)>(
                     h,
                     gm,
                     case.energy.is_some(),
+                    crate::fog::hands_over(&case),
                 );
             }
             // the tolerance may change during the run (D40)
