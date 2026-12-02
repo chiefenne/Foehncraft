@@ -393,6 +393,34 @@ fn topology_search_with_mma_matches_oc_and_meets_the_power_limit() {
     assert!(vol.grey < 0.15, "{vol:?}");
 }
 
+/// The 3D bend between two walls (step 30, T1c, D392): the extrusion along
+/// z keeps the fluid volume, and its power is not below that of the freeform
+/// search, which has more freedom (measured: 3.1 % above). That the design is
+/// the same in every layer is the unit test
+/// `extrusion_columns_are_constant_and_the_transpose_is_exact`.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn topology_search_of_an_extrusion_costs_power_against_freeform() {
+    let mut res = Vec::new();
+    for (name, file) in [
+        ("t1c_ext", "immersed_topology_bend_extruded.toml"),
+        ("t1c_free", "immersed_topology_bend_3d.toml"),
+    ] {
+        let dir = out(name);
+        let r = run(&parse(&text(file)), name, &dir, |_| {}).unwrap();
+        assert!(r.failures.is_empty(), "{:?}", r.failures);
+        let s = &r.solves[0];
+        assert!(s.converged);
+        res.push(s.topology.clone().expect("topology report"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let (ext, free) = (&res[0], &res[1]);
+    assert!((ext.fluid_fraction - 0.25).abs() < 5e-3, "{ext:?}");
+    assert!((free.fluid_fraction - 0.25).abs() < 5e-3, "{free:?}");
+    let ratio = ext.objective / free.objective;
+    assert!(ratio > 0.99 && ratio < 1.15, "{ratio}: {ext:?} {free:?}");
+}
+
 /// Stokes flow through a simple cubic array of penalised spheres: the drag
 /// coefficient F/(6π μ a U) against the series of Hasimoto (1959) and
 /// Sangani & Acrivos (1982), 2.152 at c = 0.0335; with K = 0.01 h² 6.2 %

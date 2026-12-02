@@ -109,7 +109,7 @@ use std::fmt::Write as _;
 pub const GAMMA_MIN: f64 = 1e-3;
 
 /// `[immersed.topology]`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TopologySection {
     /// Lower corner of the design region (m): cells whose centroid lies in
@@ -146,6 +146,11 @@ pub struct TopologySection {
     /// Continuation stages (D385); empty: one stage with the keys above.
     #[serde(default, skip_serializing_if = "Vec::is_empty", rename = "stage")]
     pub stages: Vec<StageSection>,
+    /// The part is an extrusion along this axis (`"x"`, `"y"` or `"z"`): one
+    /// design variable per column of cells along the axis, so the design is
+    /// constant along it, exactly (D392).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extrusion_axis: Option<String>,
     /// The optimiser: `"oc"` (optimality criteria, default; one volume
     /// constraint) or `"mma"` (the method of moving asymptotes, D386).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -268,6 +273,15 @@ impl TopologySection {
         }
         if !unit(self.move_limit()) {
             return Err(bad("move_limit", "move_limit: give 0 < m ≤ 1".into()));
+        }
+        match self.extrusion_axis.as_deref() {
+            None | Some("x") | Some("y") | Some("z") => {}
+            Some(o) => {
+                return Err(bad(
+                    "extrusion_axis",
+                    format!("extrusion_axis = \"{o}\": give \"x\", \"y\" or \"z\""),
+                ));
+            }
         }
         match self.optimiser.as_deref() {
             None | Some("oc") | Some("mma") => {}
@@ -705,13 +719,88 @@ pub struct TopologyReport {
     pub surface_area: f64,
 }
 
+/// The columns of an extrusion (D392): the design variable of every design
+/// cell and the volume of every column.
+#[derive(Debug, Clone)]
+struct Columns {
+    var: Vec<usize>,
+    volume: Vec<f64>,
+}
+
+impl Columns {
+    /// The columns of the design cells at the centroids `x` along `axis`
+    /// ("x", "y" or "z"): cells with the same two other coordinates (to
+    /// 1e-6 of the box) share a variable.
+    fn new(x: &[[f64; 3]], vol: &[f64], axis: &str, sec: &TopologySection) -> Self {
+        let axis = ["x", "y", "z"].iter().position(|n| *n == axis).unwrap_or(2);
+        let (b, c) = ((axis + 1) % 3, (axis + 2) % 3);
+        let (tb, tc) = (
+            1e-6 * (sec.upper[b] - sec.lower[b]),
+            1e-6 * (sec.upper[c] - sec.lower[c]),
+        );
+        let mut index = std::collections::BTreeMap::new();
+        let mut volume: Vec<f64> = Vec::new();
+        let var: Vec<usize> = x
+            .iter()
+            .zip(vol)
+            .map(|(p, v)| {
+                let key = ((p[b] / tb).round() as i64, (p[c] / tc).round() as i64);
+                let k = *index.entry(key).or_insert_with(|| {
+                    volume.push(0.0);
+                    volume.len() - 1
+                });
+                volume[k] += v;
+                k
+            })
+            .collect();
+        Columns { var, volume }
+    }
+
+    /// γ̃ = A W E γ: the variables on the cells (E), the filter (W), the
+    /// volume-weighted average over every column (A), which keeps the field
+    /// constant along the axis even where the filter would not.
+    fn smooth(&self, filter: &Filter, vol: &[f64], g: &[f64]) -> Vec<f64> {
+        let e: Vec<f64> = self.var.iter().map(|&k| g[k]).collect();
+        let w = filter.apply(&e);
+        let mut sum = vec![0.0; self.volume.len()];
+        for ((&k, &v), &y) in self.var.iter().zip(vol).zip(&w) {
+            sum[k] += v * y;
+        }
+        self.var.iter().map(|&k| sum[k] / self.volume[k]).collect()
+    }
+
+    /// The transpose Eᵀ Wᵀ Aᵀ of `smooth` applied to a per-cell field.
+    fn pull(&self, filter: &Filter, vol: &[f64], dt: &[f64]) -> Vec<f64> {
+        let mut sum = vec![0.0; self.volume.len()];
+        for (&k, &z) in self.var.iter().zip(dt) {
+            sum[k] += z;
+        }
+        // Aᵀ: every cell gets vol_k / V of the column sum
+        let z: Vec<f64> = self
+            .var
+            .iter()
+            .zip(vol)
+            .map(|(&k, &v)| v / self.volume[k] * sum[k])
+            .collect();
+        let w = filter.transpose(&z);
+        let mut out = vec![0.0; self.volume.len()];
+        for (&k, &y) in self.var.iter().zip(&w) {
+            out[k] += y;
+        }
+        out
+    }
+}
+
 /// A running search.
 #[derive(Debug, Clone)]
 pub struct Search {
     sec: TopologySection,
     /// The design cells (local indices).
     pub cells: Vec<usize>,
+    /// The design variables: one per design cell, or one per column of an
+    /// extrusion.
     gamma: Vec<f64>,
+    columns: Option<Columns>,
     filter: Filter,
     vol: Vec<f64>,
     region: f64,
@@ -777,10 +866,16 @@ impl Search {
             Some(r) if r > 0.0 => Filter::hat(&x, &vol, r),
             _ => Filter::identity(cells.len()),
         };
+        let columns = sec
+            .extrusion_axis
+            .as_deref()
+            .map(|a| Columns::new(&x, &vol, a, &sec));
+        let nvar = columns.as_ref().map_or(cells.len(), |c| c.volume.len());
         let g0 = sec.start.unwrap_or(sec.fluid_fraction);
         let k = case.immersed.permeability.unwrap_or(f64::INFINITY);
         Ok(Some(Self {
-            gamma: vec![g0; cells.len()],
+            gamma: vec![g0; nvar],
+            columns,
             cells,
             filter,
             vol,
@@ -807,10 +902,28 @@ impl Search {
         self.sec.stage_q(self.stage)
     }
 
+    /// γ̃ = A W E γ of the design variables `g` (A and E only for an
+    /// extrusion).
+    fn smooth_of(&self, g: &[f64]) -> Vec<f64> {
+        match &self.columns {
+            None => self.filter.apply(g),
+            Some(c) => c.smooth(&self.filter, &self.vol, g),
+        }
+    }
+
+    /// The transpose of `smooth_of` applied to a per-cell field: the
+    /// derivative with respect to the design variables.
+    fn pull(&self, dt: &[f64]) -> Vec<f64> {
+        match &self.columns {
+            None => self.filter.transpose(dt),
+            Some(c) => c.pull(&self.filter, &self.vol, dt),
+        }
+    }
+
     /// γ̃ = W γ of the design cells (after the filter, before the
     /// projection).
     fn smooth(&self) -> Vec<f64> {
-        self.filter.apply(&self.gamma)
+        self.smooth_of(&self.gamma)
     }
 
     /// The projection of the current stage applied to γ̃ (the identity
@@ -902,7 +1015,7 @@ impl Search {
                 self.mu_k * chi_prime(q, g) * (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]) * v * sl
             })
             .collect();
-        self.filter.transpose(&dt)
+        self.pull(&dt)
     }
 
     /// Fluid volume of the design region over its volume.
@@ -979,7 +1092,7 @@ impl Search {
         }
         // ∂V/∂γ through the projection and the filter
         let slope = self.project_slope(&self.smooth());
-        let dv = self.filter.transpose(
+        let dv = self.pull(
             &self
                 .vol
                 .iter()
@@ -1005,7 +1118,7 @@ impl Search {
                     .collect()
             };
             let volume = |g: &[f64]| -> f64 {
-                self.project_all(&self.filter.apply(g))
+                self.project_all(&self.smooth_of(g))
                     .iter()
                     .zip(&self.vol)
                     .map(|(a, v)| a * v)
@@ -1234,6 +1347,42 @@ mod tests {
         let edge = zero.iter().cloned().fold(0.0f64, f64::max);
         assert!(edge > 0.05, "fluid reaches into the region: {edge}");
         assert!(zero.iter().all(|&a| (0.0..1.0).contains(&a)));
+    }
+
+    #[test]
+    fn extrusion_columns_are_constant_and_the_transpose_is_exact() {
+        use foehncraft_mesh::generate::{BoxSpec, Kind};
+        let mut spec = BoxSpec::new(Kind::Hex, 3, [4, 3, 5]);
+        spec.upper = [1.0, 0.75, 1.25];
+        let mesh = spec.generate().unwrap();
+        let geo = Geometry::compute(&mesh);
+        let cells: Vec<usize> = (0..mesh.n_cells).collect();
+        let vol: Vec<f64> = cells.iter().map(|&c| geo.cell_volume[c]).collect();
+        let x: Vec<[f64; 3]> = cells.iter().map(|&c| geo.cell_centroid[c]).collect();
+        let sec = TopologySection {
+            lower: [0.0, 0.0, 0.0],
+            upper: [1.0, 0.75, 1.25],
+            ..TopologySection::default()
+        };
+        let cols = Columns::new(&x, &vol, "z", &sec);
+        assert_eq!(cols.volume.len(), 12, "4 × 3 columns of 5 cells");
+        let f = helmholtz(&mesh, &geo, &cells, 0.3, true);
+        let g: Vec<f64> = (0..12).map(|i| ((i * 7) % 11) as f64 / 11.0).collect();
+        let s = cols.smooth(&f, &vol, &g);
+        // constant along every column, whatever the filter does at the faces
+        for (i, &k) in cols.var.iter().enumerate() {
+            let first = cols.var.iter().position(|&j| j == k).unwrap();
+            assert!((s[i] - s[first]).abs() < 1e-14, "cell {i}");
+        }
+        // ⟨S g, y⟩ = ⟨g, Sᵀ y⟩
+        let y: Vec<f64> = (0..cells.len()).map(|i| ((i * 5) % 13) as f64).collect();
+        let l: f64 = s.iter().zip(&y).map(|(a, b)| a * b).sum();
+        let r: f64 = g
+            .iter()
+            .zip(&cols.pull(&f, &vol, &y))
+            .map(|(a, b)| a * b)
+            .sum();
+        assert!((l - r).abs() < 1e-9 * l.abs().max(1.0), "{l} {r}");
     }
 
     #[test]

@@ -8,6 +8,7 @@ Part of the [Example gallery](../gallery.md): bodies in the flow without a body-
 | 291 | [Topology search of a pipe bend, and how accurate the penalised wall is](#topology-bend) | L13 stage 1 | `[immersed.topology]`, `shape = "field"`, `topology.stl`, K/h sweeps, Stokes sphere array, MMS, gradient check, iso-surface benchmark |
 | t1a | [Topology filters: Helmholtz filter, projection, continuation, and a bend around an obstacle](#topology-filters) | step 30 T1a | `filter = "helmholtz"`, `projection_beta`, `[[immersed.topology.stage]]`, `[[immersed.body]]` as fixed solid |
 | t1b | [Topology search with MMA: least power, and least fluid volume at a pressure-drop limit](#topology-mma) | step 30 T1b | `optimiser = "mma"`, `objective = "volume"`, `power_limit`, crate `foehncraft-opt` |
+| t1c | [Topology search of an extruded part: one cross-section along an axis](#topology-extrusion) | step 30 T1c | `extrusion_axis` |
 | 313 | [A cylinder cut out of a box mesh: sharp walls on cut cells](#cut-cylinder) | L13 stage 2 | `[immersed] method = "cut"`, `[immersed.cut]`, cut and merged cells, body walls as boundaries, cut benchmark (marching cubes, exact crossings, dual-contouring wall point) |
 | 310 | [A dirty STL body: surface check, winding number and signed distance](#dirty-stl-winding) | L13 stage 0 | `mesh.surface`, IMM001 to IMM009, `foehncraft_mesh::surface` (winding number, signed distance, crossings) |
 | 315 | [Signed distance by three methods, and a sphere cut exactly out of a mesh](#sdf-benchmark-cut) | L13 stage 0 | signed-distance benchmark (ours, fast sweeping, heat method), `Surface::cut_moments` (volume fractions, apertures, wall pieces) |
@@ -1103,3 +1104,22 @@ cargo test -p foehncraft-opt --release
 ```
 
 Recipe: [t1b](../recipes/immersed.md#topology-mma-recipe). Case files: `immersed_topology_bend_mma.toml`, `immersed_topology_bend_min_volume.toml`. Gaps: inside the search only MMA runs (GCMMA needs extra flow solves per design and is in the generic `solve` driver only); one volume or power constraint so far; the dual of several constraints is solved by projected gradient, not a Newton method.
+
+---
+
+<a id="topology-extrusion"></a>
+## t1c. Topology search of an extruded part (step 30, T1c)
+
+<img src="../figures/gallery/topology_extrusion.png" alt="Six panels in two rows, each a top view of the unit square. Top row, the extrusion along z: the design in the layer at the wall and in the middle layer is the same blue channel from the upper left to the lower right in a magenta solid, and the map of the spread along z is blue (zero) everywhere. Bottom row, the freeform design: the two layers differ slightly at the edge of the channel, and the spread map shows values up to 0.6 along both channel edges." width="1950" height="1260">
+
+An aluminium profile is the same in every cross-section. `extrusion_axis = "z"` makes the part an extrusion along that axis (D392): the cells of the design region are grouped into columns along the axis, every column has one design variable, and the sensitivity of a column is the sum over its cells. The filtered field is averaged over each column (volume-weighted), so the design is constant along the axis exactly, not only to a tolerance; the filter and the projection act on the cross-section.
+
+`immersed_topology_bend_extruded.toml` is the bend as a 3D duct between two walls (30 × 30 × 6 cells, Stokes flow) designed as an extrusion; `immersed_topology_bend_3d.toml` is the same case without the constraint. The extrusion has a spread of 0 along z in every column; the freeform design differs by up to 0.6 between the layers. The constraint costs power: Φ 4.625 W against 4.484 W (3 %). Both runs take about 22 s.
+
+```sh
+target/release/foehn flow examples/cases/flow/immersed_topology_bend_extruded.toml --out output/ext
+target/release/foehn flow examples/cases/flow/immersed_topology_bend_3d.toml --out output/free
+python3 -m tools.plot.topology_extrusion docs/figures/gallery/topology_extrusion.png output/ext output/free
+```
+
+Recipe: [t1c](../recipes/immersed.md#topology-extrusion-recipe). Case files: `immersed_topology_bend_extruded.toml`, `immersed_topology_bend_3d.toml`. Gaps: the columns come from the centroids in the plane (a mesh that is not an extrusion along the axis has columns of different cell counts, handled by the volume weights); the surface `topology.stl` is the 3D iso-surface, not a 2D profile; fitting primitives to the cross-section is stage T4c.
