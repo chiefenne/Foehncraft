@@ -472,6 +472,34 @@ mod tests {
     }
 
     #[test]
+    fn the_factor_acts_before_the_cut_off() {
+        // a mixing line of breath into cold air: S = 2.4 at 263 K gives a
+        // rate of e⁻¹⁰⁸ per m³ and second, far below one droplet per m³ and
+        // hour, so none at all
+        let low = nucleation(&humid(263.0, 2.4));
+        assert_eq!(low.j, 0.0);
+        assert!(low.r_crit > 0.0);
+        // a factor of e¹²⁰ (a stand-in for nuclei) lifts it above the
+        // cut-off; a factor after the cut-off would leave it at zero
+        let lifted = nucleation(&FogInput {
+            factor: 120f64.exp(),
+            ..humid(263.0, 2.4)
+        });
+        assert!(lifted.j > 0.0 && lifted.j.is_finite(), "{}", lifted.j);
+        assert_eq!(lifted.r_crit, low.r_crit);
+        // factor 0 switches nucleation off, a negative one too (no
+        // negative rates)
+        for f in [0.0, -1.0] {
+            let n = nucleation(&FogInput {
+                factor: f,
+                ..humid(290.0, 5.0)
+            });
+            assert_eq!(n.j, 0.0);
+            assert_eq!(n.s, nucleation(&humid(290.0, 5.0)).s);
+        }
+    }
+
+    #[test]
     fn droplets_grow_above_and_shrink_below_their_kelvin_saturation() {
         let i = humid(290.0, 1.01);
         // 1 µm: S − exp(a/r) ≈ 1.01 − 1.001 > 0, grows
