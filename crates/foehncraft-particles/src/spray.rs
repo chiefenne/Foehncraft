@@ -540,6 +540,55 @@ pub struct Tally {
     /// Cell steps whose candidate pairs were capped (a health number).
     #[serde(default)]
     pub collision_capped_cells: u64,
+    /// Parcels handed over by the fog (fog track C3, D400); also the
+    /// injection index of the next one.
+    #[serde(default)]
+    pub fog_parcels: u64,
+    /// Liquid mass they carried at the handover (kg).
+    #[serde(default)]
+    pub fog_mass: f64,
+}
+
+/// The injector slot of the identities of the parcels the fog hands over
+/// (fog track C3, D400): no injector of a case reaches it.
+pub const FOG_INJECTOR: u64 = 0xFFFF;
+
+/// The diameter and the liquid mass of a parcel of `count` droplets that
+/// takes over `mass` kg of the fog's liquid at the liquid density `rho_p`
+/// (fog track C3, D400): the mass is that of the diameter, to the bit the
+/// one the parcel carries.
+pub fn fog_parcel(mass: f64, count: f64, rho_p: f64) -> (f64, f64) {
+    let d = (6.0 * mass / (std::f64::consts::PI * rho_p * count)).cbrt();
+    (d, mass_of(d, count, rho_p))
+}
+
+/// Droplets of one quadrature node of the fog in one cell, handed over to
+/// a parcel (fog track C3, D400).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FogDrops {
+    /// The cell.
+    pub cell: u32,
+    /// Number of droplets.
+    pub count: f64,
+    /// Their liquid mass (kg).
+    pub mass: f64,
+    /// Velocity (m/s): the gas's.
+    pub v: [f64; 3],
+    /// Temperature (K): the gas's.
+    pub temp: f64,
+}
+
+/// The books of one handover of the fog (fog track C3, D400).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct FogBooks {
+    /// Parcels made.
+    pub parcels: u64,
+    /// Liquid mass (kg).
+    pub mass: f64,
+    /// Momentum (kg m/s).
+    pub momentum: [f64; 3],
+    /// Enthalpy Σ m c_l T (J, the liquid at 0 K).
+    pub enthalpy: f64,
 }
 
 /// The parcels released in a step, booked when the pass is committed.
@@ -1680,6 +1729,7 @@ impl Spray {
                 continue;
             }
             let dx = (1.0 - f) * r.vapour;
+            r.latent *= f;
             r.vapour -= dx;
             r.heat -= dx * r.liquid_h;
             r.vapour_slope *= f;
@@ -1735,6 +1785,54 @@ impl Spray {
             }
         }
         p
+    }
+
+    /// Takes over droplets of the fog (fog track C3, D400): one parcel per
+    /// entry, at the centroid of its cell with the given velocity and
+    /// temperature, `count` droplets of the radius `r` (the diameter from
+    /// the mass and the liquid's density, so the mass is the entry's). The
+    /// identities take the reserved injector slot [`FOG_INJECTOR`] and the
+    /// running number of the fog's parcels: the same on every run. Returns
+    /// per entry the parcel's mass (kg, `mass_of` of its diameter and
+    /// count, which the gas must give up) and the books of the handover.
+    pub fn adopt(&mut self, env: &Env, time: f64, fog: &[FogDrops]) -> (Vec<f64>, FogBooks) {
+        let rho_p = self.cfg.liquid.density;
+        let cp_p = self.cfg.liquid.specific_heat;
+        let mut books = FogBooks::default();
+        let mut masses = Vec::with_capacity(fog.len());
+        for f in fog {
+            if !(f.count > 0.0 && f.mass > 0.0) {
+                masses.push(0.0);
+                continue;
+            }
+            // d from the mass: the parcel's liquid is the fog's, whatever
+            // the two densities
+            let (d, m) = fog_parcel(f.mass, f.count, rho_p);
+            let id = (FOG_INJECTOR << 48) | (self.tally.fog_parcels & ((1u64 << 48) - 1));
+            self.tally.fog_parcels += 1;
+            self.tally.fog_mass += m;
+            books.parcels += 1;
+            books.mass += m;
+            books.enthalpy += m * cp_p * f.temp;
+            for k in 0..3 {
+                books.momentum[k] += m * f.v[k];
+            }
+            masses.push(m);
+            self.parcels.push(&One {
+                id,
+                x: env.geo.cell_centroid[f.cell as usize],
+                v: f.v,
+                d,
+                count: f.count,
+                born: time,
+                temp: f.temp,
+                eddy: Eddy::default(),
+                brk: BreakupState::default(),
+                cell: f.cell as usize,
+                face: None,
+            });
+        }
+        (masses, books)
     }
 
     /// Per cell with parcels: the cell, the number of parcels and the
@@ -2341,6 +2439,11 @@ impl Spray {
                                     + e.u[1] * (e.u[1] - e.v[1])
                                     + e.u[2] * (e.u[2] - e.v[2]))
                         },
+                        latent: if evaporating && vapour != 0.0 {
+                            vapour * self.latent_heat(tp1)
+                        } else {
+                            0.0
+                        },
                     });
                 }
                 (tp1, ev.map_or(p.d, |e| e.d), vapour)
@@ -2677,7 +2780,8 @@ impl Spray {
             return None;
         }
         let l = &self.cfg.liquid;
-        let inj = &self.cfg.injectors[(p.id >> 48) as usize];
+        // (a parcel of the fog has no hole: no stripping)
+        let inj = self.cfg.injectors.get((p.id >> 48) as usize)?;
         let kh = self.kh_of(p, u, rho_g).map(|(_, rc, tau)| (rc, tau));
         let turb = inj.nozzle_turbulence(p.brk.u0);
         let cav = inj.cavitation(l.density, l.vapour_pressure);
@@ -2791,8 +2895,11 @@ impl Spray {
         let sigma = self.cfg.liquid.surface_tension.unwrap_or(f64::NAN);
         // Rayleigh-Taylor beyond the breakup length (D302, Beale and Reitz
         // 1999): the wave grows while it fits on the drop; after C_τ/Ω_RT
-        // the drop breaks into drops of the size C_RT Λ_RT
-        let inj = &self.cfg.injectors[(p.id >> 48) as usize];
+        // the drop breaks into drops of the size C_RT Λ_RT (a parcel of the
+        // fog has no nozzle and no breakup length: it stays whole)
+        let Some(inj) = self.cfg.injectors.get((p.id >> 48) as usize) else {
+            return;
+        };
         let r = [
             p.x[0] - inj.position[0],
             p.x[1] - inj.position[1],
@@ -3000,8 +3107,11 @@ impl Spray {
                 .id
                 .iter()
                 .map(|&id| {
-                    let inj = &self.cfg.injectors[(id >> 48) as usize];
-                    inj.temperature.unwrap_or(self.cfg.liquid.temperature)
+                    self.cfg
+                        .injectors
+                        .get((id >> 48) as usize)
+                        .and_then(|inj| inj.temperature)
+                        .unwrap_or(self.cfg.liquid.temperature)
                 })
                 .collect();
         }

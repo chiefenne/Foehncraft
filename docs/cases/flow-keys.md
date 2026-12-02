@@ -101,7 +101,7 @@ line (recipe 26).
 | `output.wall_probes` | none | wall probes `[[output.wall_probes]]` with `name`, `boundary`, `point`: wall shear stress, C_f (with `output.reference.velocity`), y⁺ and the wall value and flux of each passive scalar (the Nusselt number of a heated wall, 6g) at a point of a wall, in the report and the uncertainty table of a level sweep |
 | `output.wall_crossings` | none | wall crossings `[[output.wall_crossings]]` with `name`, `boundary`, `from`, `direction` (x), `kind` (`reattachment`: the wall shear along `direction` turns from negative to positive; `separation`: from positive to negative), `width` (only the faces within this distance of the line; default all), `skip` (leave out the faces closer than this to `from`, e.g. the corner vortices behind a step; default 0): the first such point after `from`, linear between the two face centroids, as the distance from `from` (the reattachment length of a step), in the report and with its GCI in a level sweep (6g) |
 | `output.coefficients` | none | force coefficients C = 2F/(ρU²A) of the sum over `boundaries`, with `velocity` U, `area` A, `drag_direction` (x), `lift_direction` (y) |
-| `output.derived` | none | derived fields in every `fields*.vtkhdf` (D72): `vorticity`, `q-criterion`, `lambda2`, `enstrophy`, `strain-rate`, `pressure-coefficient`, `total-pressure`, `relative-velocity`, `frame-velocity`, `turbomachinery`, `relative-total-pressure`, `rothalpy` (with a turning zone, D183), `wall-shear-stress`, `y-plus`, `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number` (with `[energy]`), `wall-distance`, `turbulence-features`, `turbulence-scales`, `reynolds-stress`, `wall-normal` (EB), `turbulence-wall` (with a turbulence model), `curvature-correction` (SST with `turbulence.curvature_correction`); see [Derived fields](#derived-fields-d72) |
+| `output.derived` | none | derived fields in every `fields*.vtkhdf` (D72): `vorticity`, `q-criterion`, `lambda2`, `enstrophy`, `strain-rate`, `pressure-coefficient`, `total-pressure`, `relative-velocity`, `frame-velocity`, `turbomachinery`, `relative-total-pressure`, `rothalpy` (with a turning zone, D183), `wall-shear-stress`, `y-plus`, `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number` (with `[energy]`), `wall-distance`, `turbulence-features`, `turbulence-scales`, `reynolds-stress`, `wall-normal` (EB), `turbulence-wall` (with a turbulence model), `curvature-correction` (SST with `turbulence.curvature_correction`), `humidity` (with `[energy]` and the species `H2O`); see [Derived fields](#derived-fields-d72) |
 | `output.statistics` | none | transient: time means, RMS and covariances of the fields, probes and force coefficients from `start` (s), the batch-means confidence interval with `batches` (20) and the phase averages over `phase_period` (s) in `phase_bins` (24) bins, `tolerance` (10⁻³) of the verdict; `fields` (true) writes `statistics.vtkhdf` (D71); see [Statistics](#statistics-of-transient-runs-d71) |
 | `output.machines` | none | `[[output.machines]]` tables `name`, `rotor` (a turning zone; default: the only one), `inlet`, `outlet` (lists of boundaries) and `gravity` (9.80665 m/s²): volume flow, total pressure rise, head, hydraulic and total-to-static efficiency and Euler work between inlet and outlet (D184, [recipe 101](../recipes/flow.md#torque-power)) |
 | `mrf.walls`, `sliding.walls` | the walls inside the zone | the walls of the rotor, whose torque gives the shaft power −Ω·T (D184) |
@@ -276,6 +276,7 @@ least-squares gradient of the solver), S = ½ (G + Gᵀ), Ω = ½ (G − Gᵀ),
 | `wall-normal` | `wall_normal_x`, `_y`, `_z` | n = ∇α/\|∇α\| of the elliptic-blending k-ε (zero where ∇α vanishes), the wall direction of the GGDH of stage 7; EB only | - |
 | `turbulence-wall` | `friction_velocity`, `y_star`, `blending`, on the boundary blocks | u_τ of the wall treatment, y* = d C_μ^¼ k_P^½/ν of the wall cell and the viscous weight of the wall treatment (1 where the wall is resolved, `low-re` and the sublayer of `standard`; 1 − tanh((y⁺/5)²) of `automatic`; e^{−Γ} of `compound`; Γ = dU⁺/dy⁺ of `compound-2023`; 0 in the log layer and for `scalable`), zero off walls; with a turbulence model only. h_w and T⁺ of the scalars are the columns `<name>_h` and `<name>_t_plus` of `wall_<boundary>.csv` | m/s, -, - |
 | `curvature-correction` | `rotation_function` | f_r1 of the curvature correction of SST (D170): 1 in pure shear, above 1 where curvature or system rotation amplify the turbulence, below where they damp it, 1.25 where the vorticity vanishes; with `turbulence.curvature_correction` only | - |
+| `humidity` | `relative_humidity`, `saturation_ratio`, `dew_point`, `humidity_ratio` | water vapour in the gas from `Y_H2O`, T and the absolute pressure (operating pressure): p_v = X_v p with X_v the vapour mole fraction against the molar mass of the other species, S = p_v/p_sat(T) (IAPWS-95 auxiliary equation, over liquid; above 1 supersaturated, not capped), the relative humidity (= S), the dew point (p_sat(T_d) = p_v; NaN without vapour) and x = Y/(1 − Y); needs `[energy]` and the species `H2O` | -, -, K, kg/kg |
 
 The datasets are written in the order of this table, whatever the order of
 the list. `output.derived` and `output.reference` may change during a run.
@@ -550,6 +551,81 @@ With `[energy] density = "variable"` the density is p₀ M/(R T) with the
 mixture's molar mass; the fluid must be a material with `molar_mass` and
 `density = { form = "ideal-gas" }`. Species run in one fluid region
 (SPE002). SPE003 warns when the transported fractions sum above 1 + 10⁻⁴.
+
+<a id="fog"></a>
+**Fog in the gas** (fog track C2, QMOM). `[fog]` lets droplets nucleate
+and grow in a supersaturated gas. The fog liquid is the condensed species
+`H2O(L)` of `[species] names` (a dusty gas: mass, c_p and enthalpy, no
+moles, no transport properties); its size spread is carried by the 2N
+moments μ_k = ∫ r^k n(r) dr, transported with the gas as the scalars
+`fog_m0` … `fog_m{2N−1}` (scaled: 10⁻¹² per kg, radii in µm). Each time
+step, before the flow, every cell takes a sub-stepped fog step
+(nucleation at the critical radius, growth with the Kelvin effect and the
+Fuchs–Sutugin transition regime); the vapour goes to the liquid as a
+reaction H2O → H2O(L), its heat in the energy equation and in the first
+law (row `reaction heat release`, the standard heat of condensation).
+The fog takes at most the supersaturated excess, which shares the vapour
+safely with a spray. History in `fog.csv`. Transient cases with
+`[energy]`, `properties = "mixture"` and `[solver] outer_iterations` ≥ 2
+only (the mixture's h-form correction is deferred in the temperature:
+with the species solved before the energy equation one outer iteration
+leaves 7·10⁻⁴ of the first law open in a fog box, 2 per step close it to
+10⁻¹⁰ and 3 to 10⁻¹⁴), not yet with `[chemistry]` (FOG001).
+
+Each moment is transported and limited on its own, so the moments of a
+cell need not stay a realisable set (for example μ₀ near zero with μ₁
+not, at the edge of a fog). The fog step starts from the nearest
+realisable set (no fog without droplets or liquid; node radii held
+between 0.1 nm and 50 µm), and the sinks of the moments (evaporating fog,
+the correction to a realisable set) sit on the diagonal, so they cannot
+drive a moment below zero. Use `[time] scheme = "bdf1"` for fog cases:
+BDF2 is not positivity preserving, and at the sharp edge of a nucleation
+front it undershoots the moments by up to a tenth of the fog (BDF1: below
+10⁻³; [recipe 390d](../recipes/fog.md#fog-mixing)).
+
+| Key | Meaning |
+|---|---|
+| `fog.vapour`, `fog.liquid` | the vapour and the condensed species (defaults `H2O`, `H2O(L)`; only water so far) |
+| `fog.nodes` | quadrature nodes N, 1 to 3 (default 2: 4 moments) |
+| `fog.nucleation` | `self-consistent` (classical theory with the Girshick–Chiu correction, default), `classical`, or `none` (growth only) |
+| `fog.factor` | factor on the nucleation rate (default 1) |
+| `fog.liquid_density` | density of the fog liquid (kg/m³, default 998) |
+| `fog.diffusivity` | molecular diffusivity of the moments (m²/s, default 10⁻⁹) |
+| `fog.max_sub_steps` | sub-steps of a cell's fog step at most (default 400); FOG002 when used up |
+| `fog.handover_radius` | radius (m) above which a quadrature node is handed over to spray parcels (fog track C3, D400; off by default) |
+
+**Handover to parcels** (fog track C3, D400). With `fog.handover_radius`
+the fog is the Eulerian part of a hybrid: after each cell's fog step,
+every quadrature node whose radius exceeds the threshold leaves the fog
+whole. Its moments leave the transported set, its liquid leaves the gas as
+a mass sink of `H2O(L)` at the gas's own state (continuity, the species
+with the concentration by the mass removed, and the mixture's h-form at
+the liquid's sensible enthalpy, so the gas temperature is not disturbed),
+and one parcel per cell and node is born at the cell centre with the gas
+velocity and the temperature at the end of the fog step, holding the
+node's droplets (the diameter from the mass and `[spray.liquid] density`,
+so the parcel carries exactly the liquid the gas gave up). The parcels are
+born when the step is taken (a rejected step makes none) and evaporate,
+grow and move as any spray parcel from the next step on. Their
+identities use the reserved injector slot 65535 and a running number, so
+two runs give the same parcels. The ledger books the pair `fog to
+parcels` for the mass (2806, gas sink against `from the fog` of the
+parcel mass) and for the enthalpy in the parcels' reference m c_l T (2807,
+against the parcel enthalpy); the gas's own enthalpy of the liquid, m
+h_s,l(T), differs from it by the row `fog to parcels enthalpy` (the change
+of reference, like `spray vapour enthalpy`), and the `gas + liquid` first
+law moves the exchange inside. The momentum the liquid had in the gas is
+booked on the parcel side only (`from the fog`): the gas momentum
+equation keeps no sink for it. Needs a `[spray]` with water whose vapour
+is the fog's (`[spray.liquid] vapour = "H2O"`), evaporation on,
+`[spray.coupling] mode = "two-way"`, no `[spray.steady]`, and `[energy]
+mixture_enthalpy` on; injectors are not needed (FOG001). `fog.csv` gains
+`handover_kg_s`, `handover_parcels` and `water_kg` (vapour plus fog
+liquid in the gas at the start of the step). One parcel per cell and node
+and step: a fine mesh with a low threshold makes many parcels.
+A closed domain cannot give up the mass: with a constant density the sink
+goes into the continuity defect, and a closed volume (`thermodynamic_pressure
+= "closed-volume"`) holds its mass fixed; give a handover case an opening.
 
 <a id="chemistry"></a>
 **Chemistry in the cells** (steam furnace stage SF2b, [recipe 298](../recipes/species.md#reacting-flow-cells)).

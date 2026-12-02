@@ -1,0 +1,130 @@
+# A batch of wet sugar dried by hot air (sugar drying baseline, variant 0
+# of the drying assessment): the air side of a fluid bed dryer in the
+# one-phase form, a fixed layer of crystals with the hot air through it.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/porous_sugar_batch_bed.toml --out output/sugar_batch
+#   python3 -m tools.plot.porous_moisture_fields output/figures output/sugar_silo output/sugar_batch
+#
+# A layer of 0.2 m of sugar crystals (0.6 mm, ε = 0.4) on a distributor,
+# 1 % moisture as it leaves the centrifuges, at 50 °C. Air at 80 °C with
+# 1 % water vapour (by moles) flows up through it at 0.3 m/s (superficial)
+# and leaves through a freeboard of 0.2 m. Resistance by Ergun (1952);
+# a = 6000 m²/m³ and h = 270 W/(m² K) (Nu ≈ 6 at Re ≈ 12, Wakao and Kaguei
+# 1982); mass transfer by the heat-mass analogy.
+#
+# What it shows: the drying curve of the batch. While the sucrose film
+# lasts, the crystals hold the air at a_w = 0.85 and dry at a constant
+# rate, limited by how much water the air can take up (0.11 g per kg of
+# sugar and second); a drying front runs up the layer, and the layer is
+# dry after about 90 s. The latent heat comes mostly from the sugar, which
+# cools from 50 °C to 35 °C while the front passes, and then warms to the
+# air temperature. Below 0.02 % moisture the activity falls and so does
+# the rate (`moisture.csv`: mean, min and max moisture, the vapour and
+# the latent heat of every step; `result.json`: the dryer figures).
+#
+# A one-phase model: the crystals stay where they are. In a real fluid bed
+# they are mixed, so the whole bed dries together; that needs the parcels
+# of variants A and B. Laminar: porous regions take no turbulence model yet
+# (POR002).
+
+case_format = "0.6"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.1, 0.5, 0.01]
+cells = [2, 100, 1]
+zones = [
+  { name = "plenum", lower = [0.0, 0.0, 0.0], upper = [0.1, 0.1, 0.01] },
+  { name = "layer", lower = [0.0, 0.1, 0.0], upper = [0.1, 0.3, 0.01] },
+  { name = "freeboard", lower = [0.0, 0.3, 0.0], upper = [0.1, 0.5, 0.01] },
+]
+
+[materials.sugar]
+kind = "solid"
+description = "crystalline sucrose (density of the crystal, c_p near 40 °C)"
+density = 1588.0
+specific_heat = 1250.0
+conductivity = 0.6
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1005.0
+conductivity = 0.026
+
+[regions.layer]
+kind = "porous"
+zones = ["layer"]
+[regions.layer.porous]
+porosity = 0.4
+viscous = 2.34e9
+inertial = 2.73e4
+solid = "sugar"
+heat_transfer_coefficient = 270.0
+specific_area = 6000.0
+solid_conductivity = 0.15
+solid_initial = 323.15
+source = "Ergun (1952) for crystals of 0.6 mm at ε = 0.4; h from Wakao and Kaguei (1982)"
+[regions.layer.porous.moisture]
+initial = 0.01
+isotherm = { model = "sucrose-film", critical_moisture = 2e-4 }
+
+# hot air with 1 % water vapour by moles (dew point 7 °C)
+[species]
+names = ["H2O", "O2", "N2"]
+initial = { mole_fractions = { H2O = 0.01, O2 = 0.2069, N2 = 0.7831 } }
+properties = "fluid"
+diffusion = "lewis"
+lewis = 1.0
+
+[energy]
+initial = 353.15
+
+[initial]
+velocity = [0.0, 0.3, 0.0]
+
+[boundary.ymin]
+type = "velocity-inlet"
+velocity = [0.0, 0.3, 0.0]
+[boundary.ymin.energy]
+temperature = 353.15
+[boundary.ymin.species]
+mole_fractions = { H2O = 0.01, O2 = 0.2069 }
+
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.xmin]
+type = "slip-wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "slip-wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver.energy]
+tolerance = 1e-10
+
+[time]
+scheme = "bdf2"
+time_step = 1.0
+end_time = 300.0
+
+[solver]
+outer_iterations = 8
+outer_tolerance = 1e-8
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false
+fields_times = [20.0, 45.0, 70.0]
+lines = [{ name = "axis", from = [0.05, 0.0025, 0.005], to = [0.05, 0.4975, 0.005], points = 100 }]

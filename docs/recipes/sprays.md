@@ -28,6 +28,7 @@ Part of the [Recipes](../recipes.md): droplets that move with and through the ga
 | 344 | [Pick the time step of a spray that atomizes at the nozzle](#spray-child-size) |
 | 363 | [Let colliding drops bounce (Post outcomes)](#spray-collision-post) |
 | 369 | [Let the drops meet in collision cells of their own](#spray-collision-cells) |
+| 390a | [Dry humid air with a cold spray (condensation)](#spray-condensation) |
 
 ---
 
@@ -1178,3 +1179,48 @@ python3 -m tools.plot.spray_g_g1 OUT_DIR output/spray_g_g1 output/spray_g_g1_gas
 
 Case: `examples/cases/flow/spray_g_g1.toml`;
 [gallery entry](../gallery/sprays.md#spray-collision-cells).
+
+---
+
+<a id="spray-condensation"></a>
+## 390a. Dry humid air with a cold spray (condensation)
+
+**Nothing new to switch on.** Condensation is the negative branch of the
+evaporation law of [recipe 306](#spray-evaporation): give the gas vapour
+and spray droplets colder than its dew point.
+
+```toml
+[species]
+names = ["H2O", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.055, O2 = 0.2202, N2 = 0.7248 } }
+properties = "mixture"    # with sprays, the mixture h-form correction now runs too
+
+[spray.evaporation]
+model = "ranz-marshall"
+
+[spray.coupling]
+mode = "two-way"
+
+[output]
+derived = ["humidity"]    # relative_humidity, saturation_ratio, dew_point, humidity_ratio
+```
+
+The liquid file is that of 306 with a cold `temperature` (278.15 K here).
+
+**Run and look.**
+
+```bash
+foehn flow examples/cases/flow/spray_condensation.toml --out output/spray_condensation
+python3 -m tools.plot.spray_condensation OUT_DIR output/spray_condensation   # the picture of gallery 390a
+```
+
+`spray.csv` column `gas_vapour_kg_s` is negative while vapour condenses.
+The first-law report (`foehn flow` prints it at the end, and it is in
+`result.json`) has a third summary, `gas + liquid`, with the liquid
+injected and leaving as E_in and E_out and the liquid enthalpy as storage;
+the row `of the spray heat: latent heat` shows the latent heat (negative
+for condensation). A relative humidity above 1 (saturation ratio S > 1)
+marks where fog would form; fog is not modelled yet.
+
+Case: `examples/cases/flow/spray_condensation.toml`;
+[gallery entry](../gallery/sprays.md#spray-condensation).

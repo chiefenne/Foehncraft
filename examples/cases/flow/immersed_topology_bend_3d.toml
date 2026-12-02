@@ -1,0 +1,95 @@
+# Topology search of the 3D bend without the extrusion constraint (step 30, T1c): the bend as a 3D duct
+# with walls at z = 0 and z = 0.2 m (30 × 30 × 6 cells), designed freeform:
+# one variable per cell, so the design may change from layer to layer. Compare
+# with immersed_topology_bend_extruded.toml (`extrusion_axis = "z"`).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/immersed_topology_bend_3d.toml
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [1.0, 1.0, 0.2]
+cells = [30, 30, 6]
+split = [
+  { boundary = "xmin", axis = "y", at = 0.9, name = "left_top" },
+  { boundary = "xmin", axis = "y", at = 0.7, name = "inlet" },
+  { boundary = "ymin", axis = "x", at = 0.9, name = "bottom_right" },
+  { boundary = "ymin", axis = "x", at = 0.7, name = "outlet" },
+]
+
+[fluid]
+density = 1.0
+viscosity = 1.0
+pressure_values = "gauge"
+
+[flow]
+convection = false
+
+[immersed]
+permeability = 4e-5
+
+[immersed.topology]
+lower = [0.0, 0.0, 0.0]
+upper = [1.0, 1.0, 0.2]
+fluid_fraction = 0.25
+interpolation = 0.1
+filter = "helmholtz"
+filter_radius = 0.06          # m: r of −r² ∇²γ̃ + γ̃ = γ
+projection_beta = 1.0
+optimiser = "mma"
+move_limit = 0.15
+every = 20
+designs = 160
+change = 0.01
+
+[[immersed.topology.stage]]
+beta = 1.0
+interpolation = 1.0
+designs = 30
+[[immersed.topology.stage]]
+beta = 2.0
+interpolation = 0.3
+designs = 30
+[[immersed.topology.stage]]
+beta = 4.0
+interpolation = 0.1
+designs = 30
+[[immersed.topology.stage]]
+beta = 8.0
+interpolation = 0.1
+designs = 60
+
+[boundary.inlet]
+type = "velocity-inlet"
+profile = "parabolic"
+max_velocity = 1.0
+profile_axes = ["y", "z"]
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.xmin]
+type = "wall"
+[boundary.left_top]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.bottom_right]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "wall"
+[boundary.zmax]
+type = "wall"
+
+[solver]
+tolerance = 1e-8
+max_iterations = 6000
+
+[output]
+derived = ["solid-fraction"]
+wall_csv = false
