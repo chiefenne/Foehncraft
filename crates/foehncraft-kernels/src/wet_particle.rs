@@ -84,8 +84,59 @@ const R_GAS: f64 = 8.314_462_618;
 /// Most internal steps of one call.
 pub const MAX_INNER: usize = 200;
 
-/// Bisection steps of the implicit mass updates (2⁻⁶⁰ of the bracket).
-const BISECTIONS: usize = 60;
+/// Most iterations of the implicit mass updates ([`root`]).
+const ROOT_ITERATIONS: usize = 60;
+
+/// The root of the non-decreasing `f` in [lo, hi] (the end where `f`
+/// already has the sign of the root's side when it does not change sign):
+/// regula falsi with the Illinois modification (Dowell and Jarratt 1971),
+/// which keeps the bracket of bisection and converges superlinearly; ends
+/// when the bracket is below 10⁻¹⁴ of its ends or `f` is zero. A fixed
+/// algorithm, so the same bits on every target.
+fn root(f: &dyn Fn(f64) -> f64, mut lo: f64, mut hi: f64) -> f64 {
+    let mut flo = f(lo);
+    if flo >= 0.0 {
+        return lo;
+    }
+    let mut fhi = f(hi);
+    if fhi <= 0.0 {
+        return hi;
+    }
+    let mut side = 0i8;
+    let mut k = 0;
+    while k < ROOT_ITERATIONS {
+        let x = if fhi - flo > 0.0 {
+            let x = hi - fhi * (hi - lo) / (fhi - flo);
+            if x > lo && x < hi { x } else { 0.5 * (lo + hi) }
+        } else {
+            0.5 * (lo + hi)
+        };
+        let fx = f(x);
+        if fx == 0.0 {
+            return x;
+        }
+        if fx > 0.0 {
+            hi = x;
+            fhi = fx;
+            if side == 1 {
+                flo *= 0.5;
+            }
+            side = 1;
+        } else {
+            lo = x;
+            flo = fx;
+            if side == -1 {
+                fhi *= 0.5;
+            }
+            side = -1;
+        }
+        if hi - lo <= 1e-14 * hi.abs().max_of(lo.abs()) {
+            break;
+        }
+        k += 1;
+    }
+    0.5 * (lo + hi)
+}
 
 /// The drying kinetics (`[spray.wet_solid] kinetics`).
 pub mod kinetics {
@@ -621,28 +672,12 @@ pub fn wet_step(m: &WetMaterial, s0: &WetState, g: &WetGas, dt: f64) -> WetStep 
             w - w0 + h * vapour_rate(m, &t, g, sh).0
         };
         let rate0 = vapour_rate(m, &s, g, sh).0;
-        let (mut lo, mut hi) = if rate0 >= 0.0 {
+        let (lo, hi) = if rate0 >= 0.0 {
             (0.0, w0)
         } else {
             (w0, w0 - h * rate0)
         };
-        let w1 = if resid(lo) >= 0.0 {
-            lo
-        } else if resid(hi) <= 0.0 {
-            hi
-        } else {
-            let mut b = 0;
-            while b < BISECTIONS {
-                let mid = 0.5 * (lo + hi);
-                if resid(mid) > 0.0 {
-                    hi = mid;
-                } else {
-                    lo = mid;
-                }
-                b += 1;
-            }
-            0.5 * (lo + hi)
-        };
+        let w1 = root(&resid, lo, hi);
         // a film that the step takes to (nearly) nothing is gone: the
         // rate of free water jumps to zero there, so the bisection would
         // leave a remnant of round-off size
@@ -672,30 +707,14 @@ pub fn wet_step(m: &WetMaterial, s0: &WetState, g: &WetGas, dt: f64) -> WetStep 
                 };
                 c - c0 + h * crystal_rate(m, &t)
             };
-            let (mut lo, mut hi) = if rc > 0.0 {
+            let (lo, hi) = if rc > 0.0 {
                 (target.min_of(c0), c0)
             } else {
                 // dissolution: at most to saturation and as far as the
                 // core lasts
                 (c0, target.min_of(c0 + s.core).max_of(c0))
             };
-            let c1 = if residc(lo) >= 0.0 {
-                lo
-            } else if residc(hi) <= 0.0 {
-                hi
-            } else {
-                let mut b = 0;
-                while b < BISECTIONS {
-                    let mid = 0.5 * (lo + hi);
-                    if residc(mid) > 0.0 {
-                        hi = mid;
-                    } else {
-                        lo = mid;
-                    }
-                    b += 1;
-                }
-                0.5 * (lo + hi)
-            };
+                let c1 = root(&residc, lo, hi);
             cr = c0 - c1;
             s.dissolved = c1;
             s.core += cr;

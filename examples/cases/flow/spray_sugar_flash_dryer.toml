@@ -1,0 +1,129 @@
+# Sugar flash dryer: wet sugar crystals dried in a pneumatic riser of hot
+# air (sugar drying, variant A: wet solid parcels, `[spray.wet_solid]`).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/spray_sugar_flash_dryer.toml
+#
+# Air at 100 °C with a little vapour (Y_H2O = 0.008) rises at 10 m/s in a
+# riser of 8 m by 0.3 m (2D, SST k-ω, gravity down). A feed 0.4 m above the
+# bottom throws 80 g/s of white sugar crystals (0.3 to 1.2 mm, Rosin-Rammler
+# about 0.6 mm) at 60 °C into the air, as they come from the centrifuges:
+# 1 % moisture (wet basis) as a film of saturated sucrose solution on each
+# crystal.
+#
+# Each parcel carries a sucrose core and a film of water and dissolved
+# sugar (foehncraft_kernels::wet_particle). The film's water activity
+# (Norrish) sets the vapour pressure at the surface, so the drying falls
+# off by itself as the film concentrates; the supersaturated film
+# crystallises onto the core at a rate that drops near the film's glass
+# transition (Gordon-Taylor, WLF); what cannot crystallise in time stays as
+# an amorphous layer that holds water (the reason sugar is conditioned in
+# a silo for days). The crystals rise at the air speed less their terminal
+# speed (about 3.5 m/s), so they spend about a second in the riser.
+#
+# Outputs: the parcel files (spray/parcels_<step>.vtkhdf) with moisture,
+# film_solids, glass_transition and stickiness per parcel; result.json
+# `spray.wet_solids` with the product moisture, temperature and sticky
+# share at the outlet and the share of sticky hits at each wall (deposit
+# risk); the air's humidity fields ([output] derived = ["humidity"]).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.3, 8.0, 0.1]
+cells = [24, 240, 1]
+
+[fluid]
+density = 0.95
+viscosity = 2.2e-5
+specific_heat = 1010.0
+conductivity = 0.031
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+velocity = [0.0, 10.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[energy]
+initial = 373.15
+
+[species]
+names = ["H2O", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.008, O2 = 0.2312, N2 = 0.7608 } }
+diffusion = "schmidt"
+schmidt = 0.7
+properties = "mixture"
+
+[boundary.ymin]
+type = "velocity-inlet"
+velocity = [0.0, 10.0, 0.0]
+[boundary.ymin.energy]
+temperature = 373.15
+[boundary.ymin.species]
+mass_fractions = { H2O = 0.008, O2 = 0.2312, N2 = 0.7608 }
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 0.002
+end_time = 3.0
+
+[spray]
+include = "spray_sugar_flash_dryer_injectors.toml"
+# crystals bounce off the riser walls and lose part of their speed
+wall_mode = "rebound"
+restitution_normal = 0.5
+restitution_tangential = 0.8
+write_every = 100
+
+[spray.evaporation]
+model = "ranz-marshall"
+
+[spray.wet_solid]
+kinetics = "film"        # sucrose film physics; "cdc" or "rea" for other materials
+moisture = 0.01          # wet basis of the feed
+film = "saturated"       # saturated sucrose solution at the feed temperature
+sticky_temperature_difference = 10.0
+
+[spray.coupling]
+mode = "two-way"
+passes = "converged"
+tolerance = 1e-3
+max_passes = 4
+
+[solver]
+tolerance = 1e-6
+max_iterations = 300
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+derived = ["humidity"]   # relative_humidity, saturation_ratio, dew_point, humidity_ratio
+
+[verification]
+require_convergence = false
