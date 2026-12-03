@@ -804,7 +804,7 @@ Interface wick-surface  (liquid wick, vapour core, 100 faces)
 Above 1 the run ends with the warning CHT005: the wick would dry out at
 that load, and the result, which assumes a wet wick, is not physical
 there. The same numbers are in `flow.json` (`solves[].phase_change`). The
-run takes 57 SIMPLEC iterations, under 1 s; the same pipe on 200 × 36
+run takes about 60 SIMPLEC iterations, under 1 s; the same pipe on 200 × 36
 and 400 × 72 cells (`heat_pipe_flat_slab_medium.toml`, `_fine.toml`) gives
 the saturation state within 0.001 K and a vapour pressure drop of 13.4
 and 13.1 Pa. The residual table has two columns of the interface beside
