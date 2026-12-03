@@ -124,9 +124,10 @@ fn kinetic_resistance_warms_the_evaporator() {
     };
     let (t_eq, q_eq) = wall_max(&text(), "kin0");
     let with = text().replace(
-        "pore_radius = 40e-6,",
-        "pore_radius = 40e-6, accommodation = 0.03,",
+        "pore_radius = 40e-6 }",
+        "pore_radius = 40e-6, accommodation = 0.03 }",
     );
+    assert!(with.contains("accommodation"), "the case line changed");
     let (t_kin, q_kin) = wall_max(&with, "kin1");
     assert!(t_kin > t_eq + 0.01, "{t_kin} vs {t_eq}");
     assert!((q_kin - q_eq).abs() < 0.01);
