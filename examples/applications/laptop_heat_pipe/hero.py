@@ -43,18 +43,30 @@ def read(run):
         pts = g["Points"][:] * 1000.0  # mm
         conn, off, types = g["Connectivity"][:], g["Offsets"][:], g["Types"][:]
         data = {n: g["CellData"][n][:] for n in NEEDED}
+        ghost = g["CellData"]["vtkGhostType"][:] if "vtkGhostType" in g["CellData"] else np.zeros(len(types), np.uint8)
         names = [n.decode().strip() for n in g["FieldData/zone_names"][:]]
-    n = np.diff(off)
-    cells = np.empty(len(conn) + len(n), dtype=np.int64)
-    pos = off[:-1] + np.arange(len(n))
-    cells[pos] = n
-    mask = np.ones(len(cells), bool)
-    mask[pos] = False
-    cells[mask] = conn
-    grid = pv.UnstructuredGrid(cells, types, pts)
+        pieces = list(zip(g["NumberOfPoints"][:], g["NumberOfCells"][:], g["NumberOfConnectivityIds"][:]))
+    # the pieces of a run on several partitions: each has its own points,
+    # offsets (one more than cells) and connectivity
+    cells, p0, c0, k0, o0 = [], 0, 0, 0, 0
+    for npts, ncell, nconn in pieces:
+        o = off[o0 : o0 + ncell + 1]
+        k = conn[k0 : k0 + nconn] + p0
+        n = np.diff(o)
+        part = np.empty(nconn + ncell, dtype=np.int64)
+        pos = o[:-1] + np.arange(ncell)
+        part[pos] = n
+        mask = np.ones(len(part), bool)
+        mask[pos] = False
+        part[mask] = k
+        cells.append(part)
+        p0, c0, k0, o0 = p0 + npts, c0 + ncell, k0 + nconn, o0 + ncell + 1
+    grid = pv.UnstructuredGrid(np.concatenate(cells), types, pts)
     for k, v in data.items():
         grid.cell_data[k] = v
     grid.cell_data["U"] = np.column_stack([data["velocity_x"], data["velocity_y"], data["velocity_z"]])
+    if len(pieces) > 1:  # without the ghost cells, the pieces joined at their shared points
+        grid = grid.extract_cells(np.nonzero(ghost == 0)[0]).clean(tolerance=1e-9)
     # "0=wall", "1=powder", ...
     return grid, {n.split("=", 1)[1]: int(n.split("=", 1)[0]) for n in names}
 
