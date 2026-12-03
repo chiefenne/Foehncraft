@@ -1,0 +1,2 @@
+### Added
+- **Tube boiling hero image.** `examples/applications/tube_boiling/hero.py` draws the subcooled boiling tube (Bartolomei B-7) like a technical illustration from one run: a glass tube with the liquid speed on the plane through the axis, the liquid temperature on sections across, stream tubes of the water, the steam as bubbles of the local bubble diameter filling the local void fraction, and arrows for the flow and the wall heat (image in gallery entry 373).

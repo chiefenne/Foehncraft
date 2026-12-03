@@ -122,6 +122,27 @@ Water flows up a vertical tube of 12 mm, heated over 1.5 m, and starts to boil a
 
 At each heated wall face the given flux is split after Kurul & Podowski into convection to the liquid, quenching where departing bubbles let cold liquid touch the wall, and evaporation; the wall temperature is the one at which the three add up to the flux. Above a near-wall void of 0.9 a growing dry part of the wall heats the vapour. In the bulk the bubbles condense in subcooled liquid and grow in superheated liquid, their size following the local subcooling. Saturation and steam come from IAPWS-IF97.
 
+<img src="../figures/gallery/tube_boiling_hero.png" alt="Illustration of the B-7 tube as a glass tube rising to the right, water entering through a grey pipe at the lower left and steam and water leaving at the upper right. The liquid speed on the plane through the axis grows from 1 m/s at the inlet to 4 m/s at the outlet; six sections across show the liquid temperature from 193 °C at the inlet to saturation at 284 °C; white steam bubbles appear as fine dots at the wall after a quarter of the length and fill the upper quarter of the tube at the outlet; blue stream tubes of the water and golden arrows run along the tube, red arrows mark the heat into the wall" width="800" height="450">
+
+The hero image of case B-7, drawn like a technical illustration from the
+fields of the run after 2 s: the liquid speed on the plane through the
+axis, the liquid temperature on six sections across, stream tubes of the
+liquid velocity and the steam as bubbles. The two-fluid model does not
+track bubbles: the image draws them where the run has steam, as many as
+fill the void fraction of their place, each of the local bubble diameter
+of the run. The radius is drawn 20 times and the bubbles 14 times larger
+than the length; the wall is steel and only drawn as glass, the grey pipes
+at the ends are drawn for the look. B-7 is the case with the most steam
+and the largest deviation of the table below (the void after saturation
+is above the measured one). The script is
+`examples/applications/tube_boiling/hero.py`:
+
+```sh
+pip install pyvista h5py matplotlib
+target/release/foehn flow examples/cases/flow/boiling_pipe_bartolomei_b7.toml --out output/boiling_pipe/b7
+python3 examples/applications/tube_boiling/hero.py output/boiling_pipe/b7 tube_boiling_hero.png
+```
+
 The tube is a 2° wedge, 300 × 12 cells (0.5 mm across, about half a departing bubble), k-ω SST, 2 s.
 
 What the runs give, as the cross-section averaged void over the equilibrium quality:
