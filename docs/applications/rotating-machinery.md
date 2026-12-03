@@ -44,6 +44,22 @@ the dead zones of the tank.
 
 ### Images
 
+<img src="../figures/gallery/stirred_tank_hero.png" alt="Cutaway of the stirred tank: the tip vortices of the three hydrofoil blades as Q iso-surfaces, the pressure on the impeller, turbulent kinetic energy and speed on the two faces of a wedge cut, and the speed in a plane below the impeller" width="800" height="450">
+
+The hero image: a wedge of 120° cut out towards the viewer, turbulent
+kinetic energy on its left face, speed on its right face, a window at the
+impeller floored by the speed just below it, and the tip vortex of each of
+the three blades (Q criterion, Q = 0.25 Ω², on a regular 4 mm grid,
+smoothed over one spacing). Rendered from the level-1 run after 400
+iterations, the flow pattern of the converged run; the script is
+`examples/applications/stirred_tank/hero.py`:
+
+```
+pip install pyvista h5py matplotlib gmsh scipy
+python3 examples/applications/stirred_tank/hero.py output/case \
+    examples/applications/stirred_tank/tank_L1.msh stirred_tank_hero.png
+```
+
 Rendered from the level-1 run (800 iterations, kept in the project files;
 the 2 500-iteration run is the one of the table, with the same flow
 pattern); the script is `examples/applications/stirred_tank/images.py`.
