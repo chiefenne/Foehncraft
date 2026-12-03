@@ -14,6 +14,13 @@ conjugate heat transfer (recipes [156](../recipes/energy.md#cht-solids) to
 <a id="shell-tube-hx"></a>
 ## 203. Shell and tube heat exchanger: hot air, water and steel in one conjugate case
 
+<img src="../figures/applications/hx_hero.jpg" alt="Stepped cutaway of the shell and tube exchanger on a dark background: in the front half the housing, tubes and inlet nozzle are cut on the mid plane, showing the air temperature around the tubes (300 °C yellow in the inlet nozzle, about 100 to 250 °C between the tubes), the water in the tubes near 20 °C in blue and the steel in grey; in the rear half the whole tubes and baffles with air stream lines coloured by temperature winding round the baffles to the outlet at about 125 °C" width="800" height="450">
+
+*The counter-flow case on level 0 (2 500 iterations), drawn by
+`hero.py`: `python3 examples/applications/shell_tube_hx/hero.py
+output/hx_counterflow/fields.vtkhdf hero.png` (pyvista, h5py, matplotlib;
+`xvfb-run -a` on a headless box).*
+
 **Problem.** A compact shell and tube exchanger: hot air flows around the
 tube bundle on the shell side, guided by three segmental baffles, and heats
 water that flows through seven tubes from one end chamber to the other. To
