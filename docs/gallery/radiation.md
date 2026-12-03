@@ -15,6 +15,7 @@ Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo t
 | 387 | [FSCK and SLW look-up tables from the line-by-line spectra](#kdist-tables) | RA4 | tool `radiation.lbl`; `[[lbl.table]]`; `foehncraft_radiation::kdist_table` |
 | 387a | [A flue-gas duct whose gas radiates by FSCK and SLW look-up tables](#kdist-flow) | RA4 | `[radiation.gas]` `model = "fsck"`, `"slw"`, `table` |
 | 387f | [The flue-gas duct with real spectra: FSCK and SLW tables built from HITEMP, against WSGG and a grey gas](#kdist-hitemp) | RA4 | `examples/cases/flow/hitemp_fsck.json`, `hitemp_slw.json`; `result.json` `radiation` `in_mean`, `change`, `imbalance`, `settled` |
+| 393b | [Multi-group FSCK: a hot core radiating through cold layers, within 1 to 2 % of line by line](#kdist-multigroup) | RA4 | tool `radiation.lbl`; `[lbl.slab] fsck` `groups`, `correlation`; `[[lbl.table]]` `groups` |
 
 ---
 
@@ -950,4 +951,89 @@ To remake the tables (HITEMP needs a free HITRAN account; recipe 387f):
 python3 tools/data/extract_hitemp.py ../hitemp/h2o_cut.par ../hitemp/01_*_HITEMP2010.zip --nu 225 6025 --smin 1e-25 --tmax 2000
 python3 tools/data/extract_hitemp.py ../hitemp/co2_cut.par ../hitemp/02_HITEMP2024.par.bz2 --nu 225 6025 --smin 1e-25 --tmax 2000
 target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_hitemp_tables.json   # about one hour
+```
+
+[↑ back to top](#thermal-radiation)
+
+---
+
+<a id="kdist-multigroup"></a>
+## 393b. Multi-group FSCK: a hot core radiating through cold layers, within 1 to 2 % of line by line
+
+<img src="../figures/gallery/lbl_multigroup.png" alt="Top: a coloured strip of the gas temperature across the 1 m slab, dark blue near 300 K walls on both sides, through cyan, green and yellow to a dark red core of 1782 K between 0.3 and 0.45 m, and long cold layers of 400 to 480 K from 0.7 m to the right wall. Left: the radiative source of the 20 layers, absorbed minus emitted; the core emits down to -130 kW/m³, the cold layers absorb up to 12 kW/m³. The exact line-by-line solution (black), FSCK with one k-distribution of 32 g points (orange dashes) and FSCK with 4 spectral groups of 8 g points (red) lie close together; the orange dashes sit visibly above black in the cold layers. Right: the error of the source in per cent of its largest exact value; one k-distribution is 1.4 to 1.9 % too high in all cold layers and loses 5.6 and 9.6 % of the wall fluxes, the 4 groups stay below 0.65 % and lose 1.2 and 1.2 %" width="800" height="399">
+
+**What it is.** The 20-layer slab of gallery 386 (1 m, a core of 1782 K
+between cold layers, black walls at 300 K) solved exactly line by line and
+with FSCK in two ways: one k-distribution over the whole spectrum
+(32 g points), and the spectrum split into 4 spectral groups with an FSCK
+solution of 8 g points in each. Both need 32 grey solutions.
+
+**Why one k-distribution is not enough.** FSCK assumes that the order of
+the spectral points by absorption is the same in every layer ("correlated").
+A hot gas has lines that a cold gas hardly has ("hot lines"): at 1782 K
+they are strong, at 400 K weak. One k-distribution puts them next to the
+cold gas's strong lines, so the cold layers seem to absorb what in truth
+passes through them to the walls. The wall flux comes out low, more on the
+side with the long cold layers. This is a property of the method, not of
+the reference state or the scheme: the three schemes compared by Wang et
+al. (2021), `correlation = "reference"` (their FSCK-1), `"local"` (FSCK-2,
+Cai & Modest 2014, which keeps the emission of every layer) and `"rank"`
+(FSCK-3, Solovjov et al. 2017), and lower reference temperatures all stay
+5 to 15 % low on this slab.
+
+**The groups.** Following Zhang & Modest (2003), every grid point goes into
+one spectral group by how its absorption coefficient changes from a cold
+to a hot state: we sort the points by ln κ(hot)/κ(cold), here of the
+hottest and the coldest layer, and cut them into groups of equal blackbody
+emission. Inside a group the hot lines are among themselves, so the
+correlation holds much better; the groups do not overlap, so their
+solutions add.
+
+**Result.** Wall-flux errors against the exact line-by-line slab:
+
+| model | grey solutions | synthetic gas, walls 1 / 2 | real H₂O/CO₂ from HITEMP, walls 1 / 2 |
+|---|---|---|---|
+| FSCK, one k-distribution, 32 g points | 32 | −5.6 / −9.6 % | −5.8 / −10.7 % |
+| FSCK `local` (Cai & Modest 2014), 32 g points | 32 | −8.2 / −14.7 % | |
+| FSCK `rank` (Solovjov et al. 2017), 32 g points | 32 | −5.3 / −9.4 % | −7.3 / −11.9 % |
+| SLW, 10 grey gases | 11 | −4.8 / −9.1 % | −6.4 / −11.0 % |
+| our WSGG fit, 4 grey gases | 4 | | −4.8 / −9.0 % |
+| **FSCK, 4 groups of 8 g points** | **32** | **−1.2 / −1.2 %** | **−1.0 / −2.0 %** |
+| FSCK, 2 groups of 32 g points | 64 | −2.2 / −3.1 % | |
+| FSCK, 16 groups of 32 g points | 512 | −0.7 / −0.6 % | |
+
+The HITEMP column was run on the maintainer's machine (H₂O 2010,
+CO₂ 2024, the lists of gallery 387f; 25 minutes); the synthetic column
+runs in seconds. 4 points per group are too few (−9 %). The largest error
+of the layer sources drops from 1.9 % to 0.6 % of the peak.
+
+**In the flow.** `[[lbl.table]] groups = 4` writes a table with the
+32 grey gases of all groups in the existing format, so `[radiation.gas]
+table` reads it without change. In the HITEMP flue-gas duct of
+gallery 387f the multi-group table (`hitemp_fsck_groups.json`, built on
+the maintainer's machine) gives 100.1 kW/m into the walls against 100.3
+with one group, inside the Monte Carlo noise of about 1 %: the gas there
+is only 200 mm thick between thin cold boundary layers, and the heat is
+bounded by the enthalpy the gas brings in. The slab, with its 0.55 m of
+cold gas in front of a wall, is where the groups matter.
+
+**Limits.** The groups come from two states (the hottest and the coldest
+layer, or the table's reference mixture at its lowest and highest
+temperature), not from the scaling functions fitted over many
+temperatures in Zhang & Modest (2003). SLW has no groups yet.
+
+**Run it:**
+
+```
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_slw.json
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_multigroup.json
+pip install matplotlib numpy
+python3 -m tools.plot.lbl_multigroup output/lbl_synthetic_slw output/lbl_synthetic_multigroup docs/figures/gallery/lbl_multigroup.png
+```
+
+With HITEMP (the lists of recipe 387f next to the repository):
+
+```
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_hitemp_slab.json          # about 25 minutes
+target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_hitemp_tables_groups.json # about one hour
 ```
