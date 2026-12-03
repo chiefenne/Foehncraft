@@ -388,6 +388,113 @@ pub fn scaling_groups(
     groups
 }
 
+fn group_cumulative(order: &[u32], grid: &Grid, t: f64) -> (Vec<f64>, f64) {
+    let mut c = Vec::with_capacity(order.len());
+    let mut sum = 0.0;
+    for &i in order {
+        let tw = if i == 0 || i as usize == grid.n - 1 {
+            0.5
+        } else {
+            1.0
+        };
+        sum += tw * planck(grid.eta(i as usize), t);
+        c.push(sum);
+    }
+    if sum > 0.0 {
+        for v in &mut c {
+            *v /= sum;
+        }
+    }
+    (c, sum * grid.step)
+}
+
+fn group_sorted(kappa: &[f64], idx: &[u32]) -> Vec<u32> {
+    let mut o = idx.to_vec();
+    o.sort_by(|&a, &b| {
+        kappa[a as usize]
+            .total_cmp(&kappa[b as usize])
+            .then(a.cmp(&b))
+    });
+    o
+}
+
+/// The blackbody emission at T over the grid points `idx` of a spectral
+/// group (W/m²); the groups of [`scaling_groups`] add up to
+/// [`band_emission`].
+pub fn group_band(grid: &Grid, idx: &[u32], t: f64) -> f64 {
+    group_cumulative(idx, grid, t).1
+}
+
+/// [`k_distribution`] of the grid points `idx` of a spectral group: g runs
+/// from 0 to 1 inside the group.
+pub fn group_k_distribution(
+    kappa: &[f64],
+    grid: &Grid,
+    idx: &[u32],
+    t_planck: f64,
+    g: &[f64],
+) -> Vec<f64> {
+    if idx.is_empty() {
+        return vec![0.0; g.len()];
+    }
+    let order = group_sorted(kappa, idx);
+    let (c, _) = group_cumulative(&order, grid, t_planck);
+    let last = order.len() - 1;
+    g.iter()
+        .map(|&gv| {
+            let j = c.partition_point(|&v| v < gv);
+            if j == 0 {
+                return kappa[order[0] as usize];
+            }
+            if j > last {
+                return kappa[order[last] as usize];
+            }
+            let (k0, k1) = (kappa[order[j - 1] as usize], kappa[order[j] as usize]);
+            if c[j] > c[j - 1] {
+                k0 + (gv - c[j - 1]) / (c[j] - c[j - 1]) * (k1 - k0)
+            } else {
+                k1
+            }
+        })
+        .collect()
+}
+
+/// [`stretching`] of the reference spectrum inside a spectral group:
+/// a_m(T, T₀, g₀) averaged over the quadrature cells, Σ wᵢ aᵢ = 1.
+pub fn group_stretching(
+    kappa_ref: &[f64],
+    grid: &Grid,
+    idx: &[u32],
+    t0: f64,
+    t: f64,
+    q: &GQuadrature,
+) -> Vec<f64> {
+    let order = group_sorted(kappa_ref, idx);
+    let (c0, _) = group_cumulative(&order, grid, t0);
+    let (ct, _) = group_cumulative(&order, grid, t);
+    let gt: Vec<f64> = q
+        .edges()
+        .iter()
+        .map(|&e| {
+            let j = c0.partition_point(|&c| c < e);
+            if j == 0 {
+                return 0.0;
+            }
+            if j >= c0.len() {
+                return 1.0;
+            }
+            if c0[j] > c0[j - 1] {
+                ct[j - 1] + (e - c0[j - 1]) / (c0[j] - c0[j - 1]) * (ct[j] - ct[j - 1])
+            } else {
+                ct[j]
+            }
+        })
+        .collect();
+    (0..q.w.len())
+        .map(|i| (gt[i + 1] - gt[i]) / q.w[i])
+        .collect()
+}
+
 /// The multi-group form of the slab points: within each spectral group
 /// the scheme of [`fsck_slab_points`] (`local = false`) or of
 /// [`local_slab_points`] (`local = true`) with the Planck function
