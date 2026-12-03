@@ -41,6 +41,8 @@ LENGTH, DEPTH, HEIGHT = 4.0, 2.0, 2.5
 MID = DEPTH / 2
 STEP = 2.7  # x where the mid plane is cut away to show the far half
 TUBE_R, TUBE_Z = 0.08, 2.1
+BURNER_Z, BURNER_R = 0.9, 0.25
+OUTLET = (0.6, 1.4, 1.75, 2.35)  # y0, y1, z0, z1 in the back wall
 TUBE_X = [0.9 + 0.4 * i for i in range(7)]
 GAS, WALL = "#2ee6ff", "#ff4fd8"
 NPATHS = 45  # paths drawn of those traced
@@ -136,6 +138,13 @@ def main(argv):
     pl.add_mesh(plane, scalars="T", cmap="inferno", clim=tr, show_scalar_bar=False, lighting=False)
     # the step: the far half of the plane drawn as a thin glowing edge
     pl.add_mesh(pv.Line((STEP, MID, 0), (STEP, MID, HEIGHT)), color="#ffb347", line_width=3)
+    # the burner disc (its near half, in front of the plane) and the flue
+    # gas opening in the back wall, drawn as outlines
+    ang = np.linspace(0.5 * np.pi, 1.5 * np.pi, 60)
+    ring = np.column_stack([np.full_like(ang, 0.01), MID + BURNER_R * np.cos(ang), BURNER_Z + BURNER_R * np.sin(ang)])
+    pl.add_mesh(pv.lines_from_points(ring).tube(radius=0.014), color="#ffd27a", lighting=False)
+    y0, y1, z0, z1 = OUTLET
+    pl.add_mesh(pv.lines_from_points(np.array([(LENGTH, y0, z0), (LENGTH, y1, z0), (LENGTH, y1, z1), (LENGTH, y0, z1), (LENGTH, y0, z0)])).tube(radius=0.008), color="#ffd27a", lighting=False)
 
     # the paths of the near half (segments clipped at the mid plane)
     paths = {}
@@ -188,7 +197,8 @@ def main(argv):
         return d[0] / size[0], d[1] / size[1]
 
     marks = {
-        "burner": (at(0.0, 1.0, 0.9), (-0.08, 0.05)),
+        "burner": (at(0.01, MID - BURNER_R, BURNER_Z), (-0.07, 0.06)),
+        "flue gas opening": (at(LENGTH, 1.4, 2.35), (0.06, 0.1)),
         "flame": (at(1.2, MID, 1.25), (-0.1, -0.28)),
         "cooled tubes": (at(TUBE_X[5], 0.1, TUBE_Z + TUBE_R), (0.04, 0.12)),
         "refractory wall": (at(3.5, DEPTH, 1.0), (0.1, 0.06)),
