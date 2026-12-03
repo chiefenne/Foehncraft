@@ -1140,8 +1140,9 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
                     Correlation::Rank => kdist::rank_slab_points(&slab, &spectra, &grid, t_ref, &q),
                 };
                 ctx.line(&format!(
-                    "slab FSCK ({:?}): {} g points, reference state `{}` at {t_ref} K",
+                    "slab FSCK ({:?}): {} spectral group(s) of {} g points, reference state `{}` at {t_ref} K",
                     f.correlation,
+                    f.groups.max(1),
                     q.w.len(),
                     l.state[r].name
                 ));

@@ -578,12 +578,30 @@ the repository; no tables are copied in full. All citations below are
   target and to show the published narrow-band values only as context.
 - Methods only (no data): the spectral line-based WSGG (SLW) of Denison,
   M. K. & Webb, B. W., J. Heat Transfer 115, 1004–1012 (1993); the
-  rank-correlated SLW and its one-gas form SLW-1 of Solovjov, V. P.,
-  Webb, B. W., André, F. and co-authors (2017 to 2018; exact citations
-  **to verify**); the full-spectrum correlated-k method of Modest, M. F. &
-  Zhang, H., J. Heat Transfer 124, 30–38 (2002) and Modest, M. F., JQSRT
-  76, 69–83 (2003); the multi-scale FSCK of Zhang, H. & Modest, M. F.
-  (2003; **to verify**). The absorption-line blackbody distribution
+  rank-correlated SLW of Solovjov, V. P., André, F., Lemonnier, D. &
+  Webb, B. W., *The rank correlated SLW model of gas radiation in
+  non-uniform media*, JQSRT 197, 26–44 (2017) (**verified** against the
+  paper, 2026-12-01; `correlation = "rank"`); its one-gas form SLW-1
+  (2018; **to verify**, not built); the full-spectrum correlated-k method
+  of Modest, M. F. & Zhang, H., J. Heat Transfer 124, 30–38 (2002) and
+  Modest, M. F., JQSRT 76, 69–83 (2003); the emission-preserving
+  evaluation of the correlated k of Cai, J. & Modest, M. F., *Improved
+  full-spectrum k-distribution implementation for inhomogeneous media
+  using a narrow-band database*, JQSRT 141, 65–72 (2014)
+  (`correlation = "local"`); the multi-group FSCK of Zhang, H. & Modest,
+  M. F., *Scalable multi-group full-spectrum correlated-k distributions
+  for radiative transfer calculations*, J. Heat Transfer 125, 454–461
+  (2003), doi:10.1115/1.1560156 (**verified** against the paper,
+  2026-12-03; `groups`: we take its idea of non-overlapping spectral
+  groups by the temperature dependence of the absorption coefficient,
+  with our own two-state criterion κ(hot)/κ(cold), not its fitted scaling
+  functions or its database); the comparison of the schemes in Wang, C.,
+  Modest, M. F., Ren, T., Cai, J. & He, B., *Comparison and refinement of
+  the various full-spectrum k-distribution and spectral line
+  weighted-sum-of-gray-gases models for nonhomogeneous media*, JQSRT 271,
+  107695 (2021), doi:10.1016/j.jqsrt.2021.107695 (**verified**,
+  2026-12-03; its names FSCK-1, FSCK-2 and FSCK-3 are our `reference`,
+  `local` and `rank`). The absorption-line blackbody distribution
   function F(C) and the k-distributions are computed from our own RA3
   spectra (synthetic lines in the tests, HITEMP 2010 H₂O and HITEMP 2024
   CO₂ on the user's machine); no published ALBDF or FSCK tables are used.

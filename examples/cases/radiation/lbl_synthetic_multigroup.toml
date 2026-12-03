@@ -1,0 +1,140 @@
+# Multi-group FSCK on the non-homogeneous slab of lbl_synthetic_slw.toml
+# (1 m, 20 layers of 50 mm, a hot core of 1782 K between cold layers and
+# 300 K walls; the open synthetic gas). One k-distribution over the whole
+# spectrum treats the lines that only the hot gas has ("hot lines") as if
+# the cold layers absorbed them and loses 6 to 10 % of the wall flux. Here
+# the spectrum is split into 4 groups by the ratio of the absorption
+# coefficient in the hottest and the coldest layer (Zhang & Modest 2003),
+# each with 8 g points: the same 32 grey solutions, the wall fluxes within
+# 1.2 % of the exact line-by-line slab (gallery 393b).
+#
+#   foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_multigroup.json
+
+[lbl]
+partition = { H2O = "rigid-rotor", CO2 = "rigid-rotor" }
+grid = { start = 500.0, end = 4500.0, step = 0.02 }
+wing = 25.0
+coarse = 10
+spectrum_every = 0
+
+[[lbl.synthetic]]
+molecule = "H2O"
+centres = [1600.0, 3750.0]
+seed = 3
+
+[[lbl.synthetic]]
+molecule = "CO2"
+centres = [2350.0, 670.0]
+seed = 5
+
+[[lbl.state]]
+name = "layer00"
+temperature = 476.6
+mole_fractions = { H2O = 0.0658, CO2 = 0.0395 }
+[[lbl.state]]
+name = "layer01"
+temperature = 557.9
+mole_fractions = { H2O = 0.0777, CO2 = 0.0466 }
+[[lbl.state]]
+name = "layer02"
+temperature = 693.5
+mole_fractions = { H2O = 0.0947, CO2 = 0.0568 }
+[[lbl.state]]
+name = "layer03"
+temperature = 891.9
+mole_fractions = { H2O = 0.1167, CO2 = 0.0700 }
+[[lbl.state]]
+name = "layer04"
+temperature = 1143.6
+mole_fractions = { H2O = 0.1419, CO2 = 0.0851 }
+[[lbl.state]]
+name = "layer05"
+temperature = 1413.7
+mole_fractions = { H2O = 0.1668, CO2 = 0.1001 }
+[[lbl.state]]
+name = "layer06"
+temperature = 1646.4
+mole_fractions = { H2O = 0.1871, CO2 = 0.1123 }
+[[lbl.state]]
+name = "layer07"
+temperature = 1782.0
+mole_fractions = { H2O = 0.1985, CO2 = 0.1191 }
+[[lbl.state]]
+name = "layer08"
+temperature = 1782.0
+mole_fractions = { H2O = 0.1985, CO2 = 0.1191 }
+[[lbl.state]]
+name = "layer09"
+temperature = 1646.4
+mole_fractions = { H2O = 0.1871, CO2 = 0.1123 }
+[[lbl.state]]
+name = "layer10"
+temperature = 1413.7
+mole_fractions = { H2O = 0.1668, CO2 = 0.1001 }
+[[lbl.state]]
+name = "layer11"
+temperature = 1143.6
+mole_fractions = { H2O = 0.1419, CO2 = 0.0851 }
+[[lbl.state]]
+name = "layer12"
+temperature = 891.9
+mole_fractions = { H2O = 0.1167, CO2 = 0.0700 }
+[[lbl.state]]
+name = "layer13"
+temperature = 693.5
+mole_fractions = { H2O = 0.0947, CO2 = 0.0568 }
+[[lbl.state]]
+name = "layer14"
+temperature = 557.9
+mole_fractions = { H2O = 0.0777, CO2 = 0.0466 }
+[[lbl.state]]
+name = "layer15"
+temperature = 476.6
+mole_fractions = { H2O = 0.0658, CO2 = 0.0395 }
+[[lbl.state]]
+name = "layer16"
+temperature = 433.5
+mole_fractions = { H2O = 0.0583, CO2 = 0.0350 }
+[[lbl.state]]
+name = "layer17"
+temperature = 413.2
+mole_fractions = { H2O = 0.0541, CO2 = 0.0324 }
+[[lbl.state]]
+name = "layer18"
+temperature = 404.7
+mole_fractions = { H2O = 0.0518, CO2 = 0.0311 }
+[[lbl.state]]
+name = "layer19"
+temperature = 401.5
+mole_fractions = { H2O = 0.0508, CO2 = 0.0305 }
+
+[lbl.slab]
+walls = [{ temperature = 300.0 }, { temperature = 300.0 }]
+solver = "exact"
+fsck = { points = 8, split = 0.9, groups = 4 }
+layers = [
+  { thickness = 0.05, state = "layer00" },
+  { thickness = 0.05, state = "layer01" },
+  { thickness = 0.05, state = "layer02" },
+  { thickness = 0.05, state = "layer03" },
+  { thickness = 0.05, state = "layer04" },
+  { thickness = 0.05, state = "layer05" },
+  { thickness = 0.05, state = "layer06" },
+  { thickness = 0.05, state = "layer07" },
+  { thickness = 0.05, state = "layer08" },
+  { thickness = 0.05, state = "layer09" },
+  { thickness = 0.05, state = "layer10" },
+  { thickness = 0.05, state = "layer11" },
+  { thickness = 0.05, state = "layer12" },
+  { thickness = 0.05, state = "layer13" },
+  { thickness = 0.05, state = "layer14" },
+  { thickness = 0.05, state = "layer15" },
+  { thickness = 0.05, state = "layer16" },
+  { thickness = 0.05, state = "layer17" },
+  { thickness = 0.05, state = "layer18" },
+  { thickness = 0.05, state = "layer19" },
+]
+
+[lbl.albdf]
+cross_sections = { min = 1e-5, max = 100.0, count = 61 }
+planck_temperatures = [500.0, 1000.0, 1500.0, 2000.0]
