@@ -435,6 +435,7 @@ impl Interfaces {
         let p = fl.dev.download(fl.f.p)?;
         let mut ub = fl.bc.ub.clone();
         let mut rows: Vec<(u32, f64, f64)> = Vec::new();
+        let mut carry: Vec<(u32, f64)> = Vec::new();
         let mut pressures: Vec<(String, f64)> = Vec::new();
         {
             let c = fl.cht.as_deref_mut().expect("a conjugate case");
@@ -590,6 +591,10 @@ impl Interfaces {
                     i.applied[j] += wm * (m - i.applied[j]);
                     let ma = i.applied[j];
                     let (ul, uv) = (ma / (rho_l * f.area), ma / (rho_v * f.area));
+                    // the sensible heat that leaves the two cells with
+                    // the mass (for the heat balance)
+                    carry.push((f.liquid, ma));
+                    carry.push((f.vapour, -ma));
                     for (u, n) in ub.iter_mut().zip(f.normal) {
                         u[f.liquid_b] = n * ul;
                         u[f.vapour_b] = n * uv;
@@ -599,6 +604,7 @@ impl Interfaces {
             }
             let (sc, dev) = (fe.scalars.as_mut().expect("scalars"), fe.dev.as_mut());
             sc.set_energy_phase(dev, Some(rows))?;
+            sc.set_energy_phase_carry(carry);
         }
         fl.set_boundary_velocity(&ub)?;
         if let Some(d) = fl.density.as_deref_mut() {

@@ -872,16 +872,21 @@ wall and the wick. The vapour reaches 26 m/s and loses 229 Pa; the
 liquid returns at up to 6 mm/s, mostly in the screen, and loses 359 Pa:
 together 22 % of the capillary limit of 2σ/r = 2660 Pa (pores of 50 µm).
 The wall is at 72.5 °C over the GPU and at 53.4 °C at the cold end.
-Evaporation and condensation balance to 10⁻¹², the heat balance of the
-whole case to 10⁻¹². On the 35 k mesh: 58.7 °C, 275 Pa and 359 Pa.
+Evaporation and condensation balance to 10⁻¹²; the fin stack takes
+the 20 W of the chips to 10⁻⁶ and the heat balance of the wall closes to
+10⁻¹². On the 35 k mesh: 58.7 °C, 275 Pa and 359 Pa.
 
-**What is open.** The correction for non-orthogonal faces is not applied
-at the faces of the phase-change interface, which are slightly skew on
-the half circles: the heat balance of single regions closes to 0.5 % here
-(the box pipe `heat_pipe_flat_3d.toml` on the generated hex mesh closes
-to 10⁻¹²). The limits of the flat pipe above apply (saturated wick,
-steady, laminar, no gravity). The mass flux in the picture is ρ u_n of the
-vapour cell at the surface.
+The first-law ledger closes to 10⁻⁵ of the load for the whole case
+(the sensible heat that crosses the wick surface with the mass is part of
+its line "phase change").
+
+**What is open.** The ledgers of the two wick layers show ±0.07 % of the
+load, equal and opposite: the heat the liquid carries from one layer into
+the other is not listed per region yet. The correction for
+non-orthogonal faces is not applied at the faces of the phase-change
+interface (slightly skew at the half circles). The limits of the flat
+pipe above apply (saturated wick, steady, laminar, no gravity). The mass
+flux in the picture is ρ u_n of the vapour cell at the surface.
 
 ```
 pip install gmsh pyvista h5py matplotlib

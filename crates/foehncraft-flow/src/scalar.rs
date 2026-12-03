@@ -865,6 +865,11 @@ struct EnergyField {
     /// per interface cell (cell, Q + G T_sat, G) in W and W/K, the cell held
     /// near T_sat by S = Q − G (T − T_sat).
     phase_heat: Option<Vec<(u32, f64, f64)>>,
+    /// The mass that leaves the cells through a phase-change interface
+    /// (D401), as (cell, ṁ_out in kg/s): its sensible heat ṁ h(T) is in
+    /// the heat balance only, the energy rows carry it in their
+    /// convection.
+    phase_carry: Option<Vec<(u32, f64)>>,
     /// The heat release of a reacting flow per cell (SF2b, W/m³).
     reaction_heat: Option<Vec<f64>>,
     /// Thermal radiation (R1b): per cell (cell, Q + G T*, G) in W and W/K,
@@ -3330,7 +3335,18 @@ impl Scalars {
             e.robin_sp = Some(dev.alloc(nc)?);
         }
         e.phase_heat = rows;
+        e.phase_carry = None;
         Ok(())
+    }
+
+    /// The mass flows of a phase-change interface out of its cells (kg/s,
+    /// negative into a cell), for the heat balance: the energy rows are
+    /// not in conservation form, so the sensible heat ṁ h(T) that crosses
+    /// the interface with the mass is no source of theirs.
+    pub(crate) fn set_energy_phase_carry(&mut self, rows: Vec<(u32, f64)>) {
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.phase_carry = Some(rows);
+        }
     }
 
     /// Sets the two-fluid mixture of a volume-of-fluid case (MP2): ρ per
@@ -3394,7 +3410,20 @@ impl Scalars {
             s.iter().map(|x| x.iter().exact_sum()).collect::<Vec<f64>>()
         };
         out.radiation = e.radiation_heat.as_ref().map(|r| rows(&r.0));
-        out.phase_change = e.phase_heat.as_ref().map(|r| rows(r));
+        out.phase_change = e.phase_heat.as_ref().map(|r| {
+            let mut v = rows(r);
+            if let Some(carry) = e.phase_carry.as_ref() {
+                let mut s: Vec<Vec<f64>> = vec![Vec::new(); n];
+                for &(c, m) in carry {
+                    let c = c as usize;
+                    s[reg(c)].push(-m * e.h[reg(c)].at(t[c]));
+                }
+                for (a, b) in v.iter_mut().zip(&s) {
+                    *a += b.iter().exact_sum();
+                }
+            }
+            v
+        });
         if let Some(sr) = e.spray_heat.as_ref() {
             let mut s: Vec<Vec<f64>> = vec![Vec::new(); n];
             for &(c, q, g) in sr {
@@ -3415,9 +3444,15 @@ impl Scalars {
     pub(crate) fn energy_phase_total(&self, t: &[f64]) -> Option<f64> {
         let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
         let rows = e.phase_heat.as_ref()?;
+        let carry = e.phase_carry.iter().flatten().map(|&(c, m)| {
+            let c = c as usize;
+            let r = e.mat_cell.get(c).copied().unwrap_or(0) as usize;
+            -m * e.h[r].at(t[c])
+        });
         Some(
             rows.iter()
                 .map(|&(c, q, g)| q - g * t[c as usize])
+                .chain(carry)
                 .exact_sum(),
         )
     }
@@ -4595,6 +4630,7 @@ impl Scalars {
             extra_heat: None,
             spray_heat: None,
             phase_heat: None,
+            phase_carry: None,
             reaction_heat: None,
             reaction_cell: Vec::new(),
             radiation_heat: None,

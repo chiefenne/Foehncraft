@@ -1312,7 +1312,14 @@ pub fn validate(case: &crate::case::FlowCase, env: &Env) -> Result<()> {
                         || t.heat_transfer_coefficient.is_some()
                         || t.bulk_temperature.is_some()
                 })
-        });
+        })
+            // a phase-change interface at a fixed saturation temperature
+            // holds the level (the heat pipe with given fluxes)
+            || case.interfaces.values().any(|i| {
+                i.phase_change
+                    .as_ref()
+                    .is_some_and(|p| p.saturation_temperature.is_some())
+            });
         if !anchored {
             let source = expr::value(&e.source, env, Vars::SPACE, "energy.source")?;
             let input = e.viscous_heating
