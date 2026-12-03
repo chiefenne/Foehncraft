@@ -10,13 +10,13 @@
 
 ---
 
-> **Status: release 1.5.0.** Incompressible and low-Mach flow, laminar and
+> **Status: release 1.6.0.** Incompressible and low-Mach flow, laminar and
 > RANS, the energy equation, conjugate heat transfer with several fluids and
 > solids, buoyancy and rotating machinery, on CPUs and NVIDIA GPUs and on
 > several MPI ranks, with the first multiphysics modules: Lagrangian sprays,
-> species and laminar and turbulent reacting flows, water and steam with boiler circuits,
+> species and laminar and turbulent reacting flows, fog in the gas, water and steam with boiler circuits,
 > Monte Carlo radiation, two fluids by the volume of fluid and the two-fluid model, porous regions,
-> deforming meshes, a structural solver and immersed walls. The stage plan
+> deforming meshes, a structural solver, immersed walls and topology optimisation of them. The stage plan
 > and every decision are in [docs/requirements.md](docs/requirements.md);
 > [What works today](docs/features.md) lists what is on `main` now and the
 > [changelog](CHANGELOG.md) what changed.
@@ -461,7 +461,7 @@ Innsbruck since the early twentieth century. The command is `foehn`.
 
 ## Contributing
 
-The project is at release 1.5.0 and has one maintainer. Comments on the
+The project is at release 1.6.0 and has one maintainer. Comments on the
 requirements are welcome as GitHub issues. [CONTRIBUTING.md](CONTRIBUTING.md)
 has the rules every pull request follows, among them that it keeps this
 README and the documentation up to date with what it changes.
