@@ -254,7 +254,7 @@ jobs:
         run: cargo test --workspace --doc --locked --profile "$BUILD_PROFILE"
       - name: Slow tests (marked #[ignore]; nightly and manual runs)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: cargo nextest run --workspace --locked --cargo-profile "$BUILD_PROFILE" --no-fail-fast --run-ignored only --partition count:${{ matrix.part }}/2
+        run: cargo nextest run --workspace --locked --cargo-profile "$BUILD_PROFILE" --no-fail-fast --run-ignored only --no-tests=pass --partition count:${{ matrix.part }}/2
       # the tests of foehncraft-cli have already built the command line
       # (target/<profile>/foehn); `cargo run -p foehncraft-cli` would build
       # it a second time with other features
