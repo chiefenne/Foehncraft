@@ -22,6 +22,18 @@
 //!   as a part), body forces and the drives of periodic pairs.
 //! * **dE/dt**: the change of the thermal and kinetic content.
 //!
+//! A case with a spray and the energy equation gets a third kind of
+//! summary, `gas + liquid` ([`gas_liquid`]): the domain of the gas and the
+//! enthalpy account of the liquid of the parcels together. The heat the
+//! two exchange (pair 2804) is then internal, the liquid injected and the
+//! liquid that leaves the flow cross the boundary, the change of the
+//! liquid's enthalpy joins the storage, and the latent heat of the vapour
+//! (evaporation positive, condensation negative) is listed inside. The
+//! liquid's enthalpy has the liquid at 0 K as its reference; the row
+//! `spray vapour enthalpy` of the gas carries the vapour from that
+//! reference to the gas's, so the two-phase sum closes as the gas and the
+//! liquid each close.
+//!
 //! Interfaces of a conjugate case are internal: listed, not summed. The
 //! balance of the domain holds the closure error of the heat balance and the
 //! numerical dissipation of the kinetic energy (D90), so it is not zero to
@@ -298,6 +310,68 @@ pub fn domain(b: &Balance, unit: &str, viscous_heating: bool) -> FirstLaw {
     fl.close()
 }
 
+/// The region name of the two-phase summary of a spray case.
+pub const GAS_LIQUID: &str = "gas + liquid";
+
+/// The first law of the gas and the liquid of a spray together (module
+/// documentation): the domain summary with the gas side of the heat
+/// exchange moved inside, and the terms of the liquid's enthalpy account
+/// (region `parcels`). `None` without a spray or without the energy
+/// equation.
+pub fn gas_liquid(b: &Balance, unit: &str, viscous_heating: bool) -> Option<FirstLaw> {
+    let liquid = b
+        .accounts
+        .iter()
+        .find(|a| a.quantity == names::PARCEL_ENTHALPY && a.region == "parcels")?;
+    b.accounts
+        .iter()
+        .find(|a| a.quantity == names::THERMAL && a.region == "domain")?;
+    let d = domain(b, unit, viscous_heating);
+    let mut fl = FirstLaw::new(GAS_LIQUID, &d.energy, unit);
+    for r in d.rows {
+        if r.group == Group::Source && r.name == names::SPRAY_HEAT {
+            fl.push(
+                Group::Internal,
+                "spray heat, into the gas (exchange, cancels)",
+                None,
+                r.value,
+            );
+        } else if r.group == Group::Source && r.name == names::FOG_TO_PARCELS {
+            fl.push(
+                Group::Internal,
+                "fog to parcels, out of the gas (exchange, cancels)",
+                None,
+                r.value,
+            );
+        } else {
+            fl.rows.push(r);
+        }
+    }
+    for t in &liquid.terms {
+        if t.pair.is_some() || !t.kind.closes() {
+            fl.push(
+                Group::Internal,
+                &format!("liquid: {} (exchange, cancels)", t.name),
+                None,
+                t.value,
+            );
+        } else if t.value >= 0.0 {
+            fl.push(Group::In, &format!("liquid {}", t.name), None, t.value);
+        } else {
+            fl.push(Group::Out, &format!("liquid {}", t.name), None, -t.value);
+        }
+    }
+    fl.push(
+        Group::Storage,
+        "liquid enthalpy",
+        None,
+        liquid.storage.unwrap_or(0.0),
+    );
+    let mut fl = fl.close();
+    fl.numerical_dissipation = d.numerical_dissipation;
+    Some(fl)
+}
+
 /// The summaries of the regions of a conjugate case: one per thermal
 /// account of a region (not `domain`, nor the accounts of modules such as
 /// a water circuit).
@@ -331,6 +405,7 @@ pub fn of(b: &Balance, unit: &str, viscous_heating: bool, regions: &[String]) ->
         };
         f
     }));
+    v.extend(gas_liquid(b, unit, viscous_heating));
     v
 }
 
@@ -659,6 +734,64 @@ mod tests {
         assert_eq!(r[0].balance, 0.0);
         assert_eq!(r[1].e_out, 4.0);
         assert_eq!(r[1].balance, 0.0);
+    }
+
+    #[test]
+    fn gas_and_liquid_of_a_spray_close_together() {
+        // a duct with a spray that evaporates: the gas receives 30 W of
+        // heat from the liquid (in the liquid's reference) and 4 W of
+        // reference change with the vapour; the liquid enters with 50 W,
+        // leaves with 10 W, gives 30 W to the gas and stores 10 W
+        let th = account(
+            names::THERMAL,
+            "domain",
+            vec![
+                Term::boundary("convected enthalpy", "inlet", 100.0),
+                Term::boundary("convected enthalpy", "outlet", -134.0),
+                Term::volume(names::SPRAY_HEAT, TermKind::Exchange, 30.0).paired(2804),
+                Term::volume("spray vapour enthalpy", TermKind::Source, 4.0),
+                Term::volume(names::SPRAY_LATENT, TermKind::Internal, 25.0),
+            ],
+            0.0,
+        );
+        let liquid = account(
+            names::PARCEL_ENTHALPY,
+            "parcels",
+            vec![
+                Term::volume("injected", TermKind::Source, 50.0),
+                Term::volume("left the flow", TermKind::Source, -10.0),
+                Term::volume("from the gas", TermKind::Exchange, -30.0).paired(2804),
+            ],
+            10.0,
+        );
+        let b = Balance {
+            accounts: vec![th, liquid],
+            ..Default::default()
+        };
+        let fs = of(&b, "W", false, &[]);
+        assert_eq!(fs.len(), 2);
+        let g = &fs[1];
+        assert_eq!(g.region, GAS_LIQUID);
+        assert_eq!(g.e_in, 150.0);
+        assert_eq!(g.e_out, 144.0);
+        assert_eq!(g.e_source, 4.0);
+        assert_eq!(g.storage, 10.0);
+        assert_eq!(g.balance, 0.0);
+        // the exchange and the latent heat are listed inside
+        let inside: Vec<&str> = g
+            .rows
+            .iter()
+            .filter(|r| r.group == Group::Internal)
+            .map(|r| r.name.as_str())
+            .collect();
+        assert_eq!(inside.len(), 3, "{inside:?}");
+        assert!(inside.contains(&names::SPRAY_LATENT));
+        // without the liquid's account: no two-phase summary
+        let only_gas = Balance {
+            accounts: vec![b.accounts[0].clone()],
+            ..Default::default()
+        };
+        assert!(gas_liquid(&only_gas, "W", false).is_none());
     }
 
     #[test]

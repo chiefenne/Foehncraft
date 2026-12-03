@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**176 features: 49 verified, 124 partial, 3 unverified.**
+**180 features: 49 verified, 128 partial, 3 unverified.**
 
 ## How a grade is computed
 
@@ -76,6 +76,8 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Turbulence models | [Elliptic-blending k-ε (Billard & Laurence 2012)](#turbulence-elliptic-blending) | partial |
 | Turbulence models | [Curvature and rotation correction of SST (Smirnov & Menter 2009)](#turbulence-curvature-correction) | partial |
 | Turbulence models | [Quadratic constitutive relation QCR2000 and QCR2013](#turbulence-qcr) | partial |
+| Turbulence models | [Model-correction fields: β on the production of k and added sources per equation](#turbulence-correction-fields) | partial |
+| Turbulence models | [Field inversion of correction fields by ensemble Kalman inversion](#turbulence-field-inversion) | partial |
 | Turbulence models | [Smooth limits of the models](#turbulence-smooth-limits) | verified |
 | Turbulence models | [Exact wall distance](#turbulence-wall-distance) | verified |
 | Turbulence models | [Turbulence values of the backflow at outlets](#turbulence-backflow-values) | partial |
@@ -131,6 +133,8 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Cases and properties | [Case checks and guidance (unknown keys, boundary checks)](#case-checks-guidance) | partial |
 | Runs and results | [Absolute or gauge pressure values, operating pressure per fluid part](#run-pressure-values) | partial |
 | Runs and results | [Start values per region and per fluid part](#run-start-values) | partial |
+| Runs and results | [Stepping API: a flow solver held in memory, fields in and out, snapshots](#run-stepping-api) | partial |
+| Runs and results | [Training-data export: runs and studies as learning datasets with the face graph and a manifest](#run-dataset-export) | partial |
 | Runs and results | [Conservation ledger as data: module rows, thermal account, ledger in result.json](#run-ledger) | partial |
 | Runs and results | [Restart and control files (.stop, .result_N, .read_toml_N)](#run-restart-control) | verified |
 | Runs and results | [Derived fields (vorticity, Q, λ₂, wall shear, y⁺, turbulence fields)](#run-derived-fields) | verified |
@@ -947,6 +951,48 @@ Gaps:
 
 - the DNS of Pinelli et al. (2010) is not compared within a band (its data are not in the repository)
 - the divergence of the explicit QCR stress is first order on tetrahedra, regular or perturbed (the midpoint rule of the face sum on irregular cells), and second order only on regular hexahedra and polyhedra; the coupled momentum equations are not in the manufactured solution
+
+<a id="turbulence-correction-fields"></a>
+
+### Model-correction fields: β on the production of k and added sources per equation
+
+**partial** (gaps written) · id `turbulence.correction-fields` · switch `[corrections] production, k, omega, epsilon, momentum, file; session fields beta, source_*` · decisions D104
+
+- consistency: [`diffuser_sst_corrected`](../../examples/cases/flow/diffuser_sst_corrected.toml): the asymmetric diffuser with β < 1 in the diffuser: less turbulent viscosity in the separated shear layer and a longer separation than plain SST (passes in CI (set linux-1), not yet in the manual) ([results](../gallery/turbulence.md#correction-fields))
+- contract (bitwise): [`unit_beta_changes_no_bit`](../../crates/foehncraft-flow/tests/corrections.rs): β = 1 gives the bits of the model without corrections (SST cavity)
+- contract (bitwise): [`an_expression_and_the_same_array_give_the_same_bits`](../../crates/foehncraft-flow/tests/corrections.rs): β and a k source given as expressions and the same values set as arrays through a session give the same bits
+- contract (bitwise): [`a_momentum_correction_is_a_body_force`](../../crates/foehncraft-flow/tests/corrections.rs): a momentum correction gives the bits of the same field as a body force
+- consistency: [`no_production_lowers_k`](../../crates/foehncraft-flow/tests/corrections.rs): β = 0 removes the production: k falls below 90 % of the plain model
+- contract (diagnostics): [`corrections_are_checked`](../../crates/foehncraft-flow/tests/corrections.rs): COR001 for corrections on a laminar case, β < 0 and an ε source on a k-ω model
+
+Gaps:
+
+- β multiplies the production of k only; the production of ω or ε and the ζ-f equations take no multiplier
+- no field-inversion loop (adjoint of β, L17) is built: the fields come from outside, as expressions, a VTKHDF file or session arrays
+- a time-dependent body force overwrites a momentum correction set through a session
+- not checked on the GPU backend
+
+Contracts: `bitwise`, `diagnostics`.
+
+<a id="turbulence-field-inversion"></a>
+
+### Field inversion of correction fields by ensemble Kalman inversion
+
+**partial** (gaps written) · id `turbulence.field-inversion` · switch `foehncraft.inversion.eki, RandomField` · decisions D167
+
+- exact: [`test_one_step_on_a_linear_problem_is_the_kalman_posterior`](../../python/tests/test_inversion.py): one step of a large ensemble on a linear Gaussian problem gives the Kalman posterior mean to 0.02
+- consistency: [`test_the_misfit_falls_and_the_seed_repeats`](../../python/tests/test_inversion.py): a nonlinear problem: misfit below a tenth, the same seed gives the same bits
+- exact: [`test_conditioning_bounds_and_balance`](../../python/tests/test_inversion.py): the shield zeroes the field where it is 0, β stays inside its bounds, every group of observations weighs the same
+- consistency: [`test_a_twin_inversion_recovers_its_beta`](../../python/tests/test_inversion.py): β of a turbulent cavity recovered from its own synthetic data through sessions
+- reference-data: [`backstep_validation`](../../examples/cases/flow/backstep_validation.toml): SST on the backward-facing step against Driver & Seegmiller, conditioned (wall shield, 0.4 < β < 2.5, balanced groups): misfit C_f 2.62 to 1.70, C_p 0.98 to 0.58, profiles 2.65 to 1.85; x_r 6.76 H to 6.01 H (experiment 6.26 H) ([results](../gallery/turbulence.md#field-inversion))
+
+Gaps:
+
+- the conditioned β still puts reattachment 4 % early (6.01 H against 6.26 ± 0.10 H); the shield uses the distance to the lower wall of this case, not a general wall distance or an attached-flow sensor
+- no held-out case and no acceptance by D165; the β is case-specific
+- the study type in foehncraft.study with parallel members and the inversion of expression constants (D166) are not built; members run one after the other in one session
+- a found β cannot yet be written as a [corrections] file for foehn flow
+- observations from cell fields (first-cell wall shear) only, not from the wall output of a run
 
 <a id="turbulence-smooth-limits"></a>
 
@@ -1800,6 +1846,47 @@ Gaps:
 - volume selections inside a region (`[[initial.patch]]`) and a region started from another run come later (D73, D52)
 
 Contracts: `diagnostics`.
+
+<a id="run-stepping-api"></a>
+
+### Stepping API: a flow solver held in memory, fields in and out, snapshots
+
+**partial** (gaps written) · id `run.stepping-api` · switch `tools session.*, foehncraft.Session` · decisions D105
+
+- consistency: [`session_cavity_teacher`](../../examples/cases/flow/session_cavity_teacher.toml): the cavity at Re 100 opened as a session: a stand-in surrogate state set from arrays, corrected by the solver, run to the tolerance (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/python.md#solver-as-teacher))
+- contract (bitwise): [`steady_snapshot_continues_bit_identically`](../../crates/foehncraft-flow/tests/session.rs): steady: snapshot, advance, restore, advance gives the same bits, and the same as a session that never stopped (AMG rebuilt every 4 iterations)
+- contract (bitwise): [`transient_snapshot_continues_bit_identically`](../../crates/foehncraft-flow/tests/session.rs): transient BDF2: the old time levels and the clock come back with the snapshot; the same bits
+- consistency: [`fields_read_and_set`](../../crates/foehncraft-flow/tests/session.rs): a second session started from the fields of the first continues from them (first residual far below a fresh start)
+- contract (diagnostics): [`unsupported_cases_are_refused`](../../crates/foehncraft-flow/tests/session.rs): SES001 for a case the session does not hold; SES003 and SES004 for bad fields and snapshots
+
+Gaps:
+
+- cases with level or time-step sweeps, MPI ranks, solid regions, sprays, chemistry, radiation, two-phase models, sliding or moving meshes, schedules, analytic solutions, restart files or an adaptive time step are refused (SES001)
+- fields cross the tool boundary as JSON numbers; a zero-copy NumPy path of the native module is not built
+- the ζ and f fields of the k-ε-ζ-f and elliptic-blending models are not exposed
+- no bitwise contract test on the GPU backend or with a turbulence model yet
+
+Contracts: `bitwise`, `diagnostics`.
+
+<a id="run-dataset-export"></a>
+
+### Training-data export: runs and studies as learning datasets with the face graph and a manifest
+
+**partial** (gaps written) · id `run.dataset-export` · switch `tool post.dataset, foehncraft.dataset.export_study` · decisions D106
+
+- consistency: [`session_cavity_teacher`](../../examples/cases/flow/session_cavity_teacher.toml): a study of the cavity at three Reynolds numbers on two meshes exported as six samples with manifest and table, read back with foehncraft.dataset.read (passes in CI (set linux-3), not yet in the manual) ([results](../gallery/python.md#dataset-export))
+- contract (bitwise): [`a_run_becomes_a_graph_sample`](../../crates/foehncraft-flow/tests/dataset.rs): the velocity of the sample has the bits of the fields file
+- contract (schema): [`a_run_becomes_a_graph_sample`](../../crates/foehncraft-flow/tests/dataset.rs): cells and interior faces of a 48 x 48 grid; the area vectors of the graph and the boundary faces close every cell to 10⁻¹⁴; provenance from result.json
+- contract (diagnostics): [`missing_fields_are_refused`](../../crates/foehncraft-flow/tests/dataset.rs): DATA001 for a field the file does not hold and for a missing file
+
+Gaps:
+
+- no resampling onto a box or points yet (D106)
+- the manifest table keeps every value as text; types are not carried
+- samples of transient runs take the last fields file only, not the time series
+- one rank: a decomposed run is exported from its gathered fields file only
+
+Contracts: `bitwise`, `schema`, `diagnostics`.
 
 <a id="run-ledger"></a>
 

@@ -26,6 +26,7 @@
 //! | `turbulence-scales` | `dissipation_rate`, `specific_dissipation_rate`, `time_scale`, `length_scale`, `viscosity_ratio` | ε (β* k ω for SST), ω (ε/(C_μ k) for the ε models), the time scale T of the model (1/(β* ω) for SST, k/ε for the k-ε family, the bounded T of ζ-f and EB), k^{3/2}/ε, ν_t/ν; needs a turbulence model | m²/s³, 1/s, s, m, - |
 //! | `reynolds-stress` | `reynolds_stress_xx`, `_yy`, `_zz`, `_xy`, `_yz`, `_xz` | the Boussinesq estimate ⅔ k δᵢⱼ − 2 ν_t Sᵢⱼ of u'ᵢu'ⱼ (spec 2.3); needs a turbulence model | m²/s² |
 //! | `wall-normal` | `wall_normal_x`, `_y`, `_z` | n = ∇α/\|∇α\| of the elliptic-blending k-ε (0 where ∇α vanishes), for the GGDH of stage 7; α = 0 on walls, zero gradient elsewhere | - |
+//! | `humidity` | `relative_humidity`, `saturation_ratio`, `dew_point`, `humidity_ratio`, `wet_bulb` | water vapour in the gas ([`foehncraft_kernels::humid`]): p_v/p_sat(T) over liquid water (not capped; the same number as the saturation ratio S, which marks with S > 1 where fog can form), the dew point T(p_sat = p_v), x = Y/(1 − Y), the thermodynamic wet bulb (adiabatic saturation, c_p of `[fluid]` or of dry air); p_v = X_v p₀ at the operating pressure; needs `[energy]` and the species `H2O` | -, -, K, kg/kg, K |
 //! | `curvature-correction` | `rotation_function` | f_r1 of the curvature correction of SST (D170; 1 in pure shear, above 1 where curvature or rotation destabilise, below where they stabilise); needs `turbulence.curvature_correction` | - |
 //!
 //! Boundary face fields, on the boundary blocks of the file (zero on boundaries
@@ -177,11 +178,14 @@ pub enum Derived {
     CurvatureCorrection,
     /// χ, the solid fraction of the immersed bodies (-, L13 stage 1).
     SolidFraction,
+    /// Relative humidity, saturation ratio, dew point and humidity ratio of
+    /// the water vapour of the gas (-, -, K, kg/kg).
+    Humidity,
 }
 
 impl Derived {
     /// Every derived field, in the order they are written.
-    pub const ALL: [Derived; 25] = [
+    pub const ALL: [Derived; 26] = [
         Derived::Vorticity,
         Derived::QCriterion,
         Derived::Lambda2,
@@ -207,6 +211,7 @@ impl Derived {
         Derived::TurbulenceWall,
         Derived::CurvatureCorrection,
         Derived::SolidFraction,
+        Derived::Humidity,
     ];
 
     /// The name in the case file.
@@ -237,6 +242,7 @@ impl Derived {
             Derived::TurbulenceWall => "turbulence-wall",
             Derived::CurvatureCorrection => "curvature-correction",
             Derived::SolidFraction => "solid-fraction",
+            Derived::Humidity => "humidity",
         }
     }
 
@@ -335,6 +341,13 @@ impl Derived {
             ],
             Derived::CurvatureCorrection => &[("rotation_function", "-")],
             Derived::SolidFraction => &[("solid_fraction", "-")],
+            Derived::Humidity => &[
+                ("relative_humidity", "-"),
+                ("saturation_ratio", "-"),
+                ("dew_point", "K"),
+                ("humidity_ratio", "kg/kg"),
+                ("wet_bulb", "K"),
+            ],
         }
     }
 
@@ -582,6 +595,18 @@ pub fn validate_list(case: &FlowCase, list: &[Derived]) -> Result<()> {
             CASE_INCONSISTENT,
             "derived field `{}` needs at least one wall boundary",
             d.name()
+        );
+    }
+    if list.contains(&Derived::Humidity) {
+        crate::need!(
+            case.energy.is_some()
+                && case
+                    .species
+                    .as_ref()
+                    .is_some_and(|s| s.names.iter().any(|n| n == "H2O")),
+            CASE_INCONSISTENT,
+            "derived field `humidity` needs the energy equation ([energy]) and the species H2O \
+             in [species] names"
         );
     }
     if list.contains(&Derived::NusseltNumber) {
@@ -838,6 +863,103 @@ pub fn symmetric_eigenvalues(a: [[f64; 3]; 3]) -> [f64; 3] {
     e
 }
 
+/// The humidity fields of [`Derived::Humidity`] per cell: relative humidity,
+/// saturation ratio, dew point (K; NaN without vapour) and humidity ratio,
+/// from Y_H2O, the temperature and the operating pressure, with the molar
+/// mass of the gas without the vapour from the other species (the closure
+/// species the rest).
+fn humidity(case: &FlowCase, fl: &Solution, nc: usize) -> Result<[Vec<f64>; 5]> {
+    let fail = |m: &str| {
+        crate::diag::err(crate::diag::Diagnostic::new(
+            crate::diag::CASE_INCONSISTENT,
+            m,
+        ))
+    };
+    let sec = case
+        .species
+        .as_ref()
+        .ok_or_else(|| fail("derived field `humidity` needs [species]"))?;
+    let db = crate::species::database();
+    // a condensed species (the fog liquid) has mass but no moles of gas:
+    // f64::INFINITY makes its y/M vanish
+    let molar = |n: &str| {
+        db.get(n).map(|r| {
+            if r.geometry == "condensed" {
+                f64::INFINITY
+            } else {
+                r.molar_mass
+            }
+        })
+    };
+    let field = |n: &str| {
+        let f = crate::species::field_name(n);
+        fl.state
+            .scalars
+            .iter()
+            .find(|s| s.name == f)
+            .map(|s| &s.phi)
+    };
+    let t = fl
+        .state
+        .scalars
+        .iter()
+        .find(|s| s.name == crate::energy::FIELD)
+        .map(|s| &s.phi)
+        .ok_or_else(|| fail("derived field `humidity` needs the temperature ([energy])"))?;
+    molar("H2O").ok_or_else(|| fail("no species data for H2O"))?;
+    // the transported species with their fields and molar masses; the
+    // closure species (without a field) takes the rest of the mass
+    let mut others: Vec<(&Vec<f64>, f64)> = Vec::new();
+    let mut closure = None;
+    for n in sec.names.iter().filter(|n| *n != "H2O") {
+        let m = molar(n).ok_or_else(|| fail(&format!("no species data for {n}")))?;
+        match field(n) {
+            Some(phi) => others.push((phi, m)),
+            None => closure = Some(m),
+        }
+    }
+    let y_v = field("H2O");
+    let p0 = case.fluid.operating_pressure.unwrap_or(101_325.0);
+    // c_p of the gas for the wet bulb: the case's number, else dry air
+    let cp_g = case
+        .fluid
+        .specific_heat
+        .as_ref()
+        .and_then(|s| s.number())
+        .unwrap_or(1006.0);
+    let mut out: [Vec<f64>; 5] = Default::default();
+    for c in 0..nc {
+        let yv = y_v.map_or_else(
+            || 1.0 - others.iter().map(|(phi, _)| phi[c]).sum::<f64>(),
+            |phi| phi[c],
+        );
+        let yv = yv.clamp(0.0, 1.0);
+        let mut moles = 0.0;
+        let mut mass = 0.0;
+        for (phi, m) in &others {
+            let y = phi[c].max(0.0);
+            moles += y / m;
+            mass += y;
+        }
+        if let Some(m) = closure {
+            let rest = (1.0 - yv - mass).max(0.0);
+            moles += rest / m;
+            mass += rest;
+        }
+        // (1 − Y_v)/M_g = the moles of the rest of the gas per kg
+        let m_g = if moles > 0.0 { mass / moles } else { 0.028_965 };
+        let h = foehncraft_kernels::humid::water_in_gas(yv, t[c], p0, m_g);
+        out[0].push(h.rh);
+        out[1].push(h.s);
+        out[2].push(h.dew_point);
+        out[3].push(h.x);
+        out[4].push(foehncraft_kernels::humid::water_wet_bulb(
+            yv, t[c], p0, m_g, cp_g,
+        ));
+    }
+    Ok(out)
+}
+
 /// Computes the derived fields `list` of the solution `fl` (cell order and
 /// boundary face order of `mesh`).
 pub fn compute(
@@ -1008,6 +1130,14 @@ pub fn compute(
                     }
                 };
                 out.cells.push(("solid_fraction", x));
+            }
+            Derived::Humidity => {
+                let [rh, s, dew, x, wb] = humidity(case, fl, nc)?;
+                out.cells.push(("relative_humidity", rh));
+                out.cells.push(("saturation_ratio", s));
+                out.cells.push(("dew_point", dew));
+                out.cells.push(("humidity_ratio", x));
+                out.cells.push(("wet_bulb", wb));
             }
             Derived::WallShearStress => {
                 let w = walls.as_ref().expect("computed above");

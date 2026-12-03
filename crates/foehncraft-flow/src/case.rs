@@ -909,6 +909,10 @@ pub struct FlowCase {
     /// Chemistry in the cells (stage SF2b): `[chemistry]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chemistry: Option<crate::chemistry::flow::ChemistrySection>,
+    /// Fog droplets that nucleate and grow in the supersaturated gas
+    /// (fog track C2): `[fog]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fog: Option<crate::fog::FogSection>,
     /// The water and steam circuit behind the walls (stage SF7c):
     /// `[circuits]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1176,6 +1180,7 @@ impl FlowCase {
             scalars: _,
             species: _,
             chemistry: _,
+            fog: _,
             energy: _,
             radiation: _,
             gravity: _,
@@ -1560,6 +1565,7 @@ impl FlowCase {
         }
         crate::species::validate(self)?;
         crate::chemistry::flow::validate(self)?;
+        crate::fog::validate(self)?;
         crate::water_walls::validate(self)?;
         let (scalars, boundary_scalar) = crate::species::scalar_sections(self)?;
         crate::scalar::validate(
@@ -1575,6 +1581,7 @@ impl FlowCase {
         crate::density::validate(self)?;
         crate::fluids::validate(self)?;
         crate::porous::validate(self)?;
+        crate::moisture::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
         let rho = p.density();
@@ -4155,11 +4162,13 @@ pub fn run_steered(
             lg.line(&wall_crossing_line(w, c));
         }
         let total: f64 = boundaries.iter().map(|p| p.mass_flow).exact_sum()
-            // less the mass an evaporating spray gives the gas (SP4)
-            - fl
-                .spray_mass
-                .as_ref()
-                .map_or(0.0, |r| r.iter().map(|x| x.1).exact_sum());
+            // less the mass an evaporating spray gives the gas (SP4) and the
+            // mass the fog hands over to parcels (C3, D400)
+            - [&fl.spray_mass, &fl.fog_mass]
+                .into_iter()
+                .flatten()
+                .flat_map(|r| r.iter().map(|x| x.1))
+                .exact_sum();
         // scale: the largest boundary mass flow, or in a closed domain the
         // flow ρ |u|max A through the largest boundary
         let umax = (0..nc).map(|c| norm(sol.u.get(c))).fold(0.0f64, f64::max);
@@ -4337,7 +4346,7 @@ pub fn run_steered(
             }
         }
         drop(fl_host);
-        let scalars = crate::scalar::summaries_on(
+        let mut scalars = crate::scalar::summaries_on(
             &mut fl,
             &case,
             &mesh,
@@ -4346,6 +4355,8 @@ pub fn run_steered(
             0.0,
             on.as_ref(),
         )?;
+        // the air that leaves a dryer (moist porous matrices)
+        crate::moisture::outlet_air(&case, &mut scalars);
         for sm in &scalars {
             lg.line(&crate::scalar::summary_line(sm));
             if let Some(d) = converged

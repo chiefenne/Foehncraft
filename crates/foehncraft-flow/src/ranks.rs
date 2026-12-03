@@ -726,7 +726,7 @@ fn supported_solver(case: &FlowCase) -> Result<()> {
             "the curvature correction or the QCR",
         ),
         (case.gravity.is_some(), "gravity"),
-        (!case.spray.is_empty(), "sprays"),
+        (crate::spray::parcels(case), "sprays"),
         (!case.schedule.is_empty(), "a [[schedule]]"),
         (case.verification.levels.len() > 1, "a sweep over levels"),
         (

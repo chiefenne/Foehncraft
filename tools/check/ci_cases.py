@@ -54,7 +54,8 @@ FLOW = {
         "ranks_run_transient_sst", "ranks_run_mrf_couette",
         "ranks_run_sliding_couette",
         "ranks_run_imprint_couette",
-        "immersed_cylinder_re20", "immersed_topology_bend", "immersed_mms",
+        "immersed_cylinder_re20", "immersed_topology_bend", "immersed_topology_bend_helmholtz", "immersed_topology_bend_obstacle", "immersed_topology_bend_mma", "immersed_topology_bend_min_volume", "immersed_topology_bend_extruded", "immersed_topology_bend_3d",
+        "immersed_mms",
         "immersed_cut_cylinder_re20", "immersed_cut_cylinder_cht",
         "ranks_water_if97_channel",
         # moved from linux-3 to balance the sets (2026-11-26)

@@ -72,7 +72,7 @@ pub fn supported(case: &FlowCase) -> Result<()> {
         case.fluid_view.is_some(),
         "conjugate heat transfer (solid regions)",
     )?;
-    refuse(!case.spray.is_empty(), "a spray")?;
+    refuse(crate::spray::parcels(case), "a spray")?;
     refuse(case.chemistry.is_some(), "chemistry")?;
     refuse(case.circuits.is_some(), "water and steam circuits")?;
     refuse(case.radiation.is_some(), "radiation")?;

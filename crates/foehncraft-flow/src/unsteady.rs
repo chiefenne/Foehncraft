@@ -1354,6 +1354,9 @@ fn run_one<F: FnMut(&str)>(
     crate::spray::device_warnings(&case, lg, warnings);
     // chemistry in the cells (SF2b): the reaction step of each time step
     let mut chem = crate::chemistry::flow::Chemistry::of(&case, &geo0.cell_volume)?;
+    // fog nucleation and growth in the cells (fog track C2): its step
+    // before the flow of each time step
+    let mut fog = crate::fog::Fog::of(&case, &geo0.cell_volume)?;
     // the datums of the reports (SP1b, D262): the parcels see the same ones
     let datum_built = crate::datum::build(&case, mesh0, geo0)?;
     if let Some(sp) = spray.as_mut() {
@@ -1764,6 +1767,38 @@ fn run_one<F: FnMut(&str)>(
         .energy
         .as_ref()
         .is_some_and(|e| e.acceleration.is_some());
+    // the moist porous matrices (crate::moisture): the drying curve
+    let moist_regions: Vec<String> = crate::moisture::of(&case)
+        .map(|(_, m)| m.into_iter().map(|(n, _)| n).collect())
+        .unwrap_or_default();
+    let mut moisture_csv = if last && !moist_regions.is_empty() {
+        let mut head = String::from("step,time");
+        for r in &moist_regions {
+            let _ = write!(
+                head,
+                ",{r}_moisture,{r}_moisture_min,{r}_moisture_max,{r}_liquid,{r}_vapour,{r}_latent,\
+                 {r}_matrix_temperature,{r}_gas_temperature"
+            );
+        }
+        Some(History::new(
+            out,
+            "moisture.csv",
+            &crate::case::csv_preamble(
+                "moisture",
+                name,
+                None,
+                "step -, time s, per moist porous region: <r>_moisture kg/kg (mean over the \
+                 dry solid), <r>_moisture_min kg/kg, <r>_moisture_max kg/kg, <r>_liquid kg \
+                 (held by the matrix), <r>_vapour kg/s (into the gas; negative: \
+                 condensation), <r>_latent W (latent heat into the matrix), \
+                 <r>_matrix_temperature K (volume mean), <r>_gas_temperature K (volume mean)",
+            ),
+            &head,
+            cont,
+        )?)
+    } else {
+        None
+    };
     let mut heat_csv = if last && !heat_regions.is_empty() {
         let mut head = String::from("step,time,conduction,convection,source,storage");
         for r in &heat_regions {
@@ -1972,6 +2007,16 @@ fn run_one<F: FnMut(&str)>(
         }
         _ => None,
     };
+    let mut fog_csv = match &fog {
+        Some(_) => Some(History::new(
+            out,
+            &suffix_name("fog", desc, last),
+            &crate::case::csv_preamble("fog", name, None, crate::fog::Fog::CSV_UNITS),
+            crate::fog::Fog::csv_head(),
+            cont,
+        )?),
+        None => None,
+    };
     let mut spray_lost_warned = false;
     // the two-way coupling over the run and of the last step (SP2)
     let mut spray_coupling: Option<crate::spray::CouplingSummary> = None;
@@ -2044,7 +2089,15 @@ fn run_one<F: FnMut(&str)>(
         let mut r = balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth);
         if let Some(sp) = spray.as_ref().filter(|s| s.config().coupling.two_way()) {
             let gm = crate::spray::gas_momentum(&sol, &geo.cell_volume);
-            crate::spray::book(&mut r, sp, None, dt, gm, case.energy.is_some());
+            crate::spray::book(
+                &mut r,
+                sp,
+                None,
+                dt,
+                gm,
+                case.energy.is_some(),
+                crate::fog::hands_over(&case),
+            );
         }
         Ledger::start(r, tr.clock.time, first_step, case.balance.tolerance_energy)
     };
@@ -2316,6 +2369,9 @@ fn run_one<F: FnMut(&str)>(
             af.update(&case, smesh, sgeo, &mut fl, t0 + h)?;
             tv.update(&case, smesh, sgeo, &mut fl, t0 + h)?;
             fl.keep_valid()?;
+            if let Some(fg) = fog.as_mut() {
+                fg.react(&mut fl, h, t0 + h)?;
+            }
             let two_way = spray.as_ref().filter(|s| s.config().coupling.two_way());
             let r = match &frozen {
                 Some(f) if frozen_step => {
@@ -2481,6 +2537,9 @@ fn run_one<F: FnMut(&str)>(
                 if let Some(f) = heat_csv.as_mut() {
                     f.flush()?;
                 }
+                if let Some(f) = moisture_csv.as_mut() {
+                    f.flush()?;
+                }
                 if let Some(f) = two_fluid_csv.as_mut() {
                     f.flush()?;
                 }
@@ -2573,6 +2632,33 @@ fn run_one<F: FnMut(&str)>(
         } else {
             None
         };
+        if let Some(mc) = moisture_csv.as_mut()
+            && n.is_multiple_of(case.output.history_every)
+            && let Some(sc) = fl.scalars.as_ref()
+        {
+            let tg = sc.energy_temperature(fl.dev.as_mut())?;
+            if let Some(pm) = sc.porous_matrix() {
+                let rep = pm.report(&tg);
+                let mut row = format!("{n},{:e}", rp.time);
+                for r in &moist_regions {
+                    if let Some(p) = rep.iter().find(|p| &p.region == r) {
+                        let _ = write!(
+                            row,
+                            ",{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e}",
+                            p.moisture_mean.unwrap_or(0.0),
+                            p.moisture_min.unwrap_or(0.0),
+                            p.moisture_max.unwrap_or(0.0),
+                            p.liquid.unwrap_or(0.0),
+                            p.vapour.unwrap_or(0.0),
+                            p.latent.unwrap_or(0.0),
+                            p.matrix_mean,
+                            p.gas_mean
+                        );
+                    }
+                }
+                mc.row(&row);
+            }
+        }
         if let Some(acc) = accel.as_mut() {
             for l in acc.after_step(&mut fl, rp.time, rp.time - t0)? {
                 lg.line(&l);
@@ -2663,6 +2749,11 @@ fn run_one<F: FnMut(&str)>(
         {
             csv.row(&row);
         }
+        if let (Some(fg), Some(csv)) = (fog.as_ref(), fog_csv.as_mut())
+            && let Some(row) = fg.csv_row()
+        {
+            csv.row(&row);
+        }
         if let (Some(sp), Some(csv)) = (spray.as_mut(), spray_csv.as_mut()) {
             let sol = out_sol!();
             let (lost, file) = match spray_passes.take() {
@@ -2748,6 +2839,26 @@ fn run_one<F: FnMut(&str)>(
                 ));
             }
         }
+        // the fog's droplets of the step to parcels (C3, D400)
+        if let (Some(fg), Some(sp)) = (fog.as_mut(), spray.as_mut())
+            && fg.hands_over()
+        {
+            let env = foehncraft_particles::Env {
+                mesh,
+                geo,
+                loc: &loc,
+            };
+            let gas_mass = crate::fog::Fog::handover_mass(&fl);
+            let (books, gas_energy) = fg.hand_over(sp, &env, rp.time, &mut fl)?;
+            if let Some(c) = spray_step.as_mut() {
+                c.fog = crate::spray::FogStep {
+                    on: true,
+                    books,
+                    gas_mass,
+                    gas_energy,
+                };
+            }
+        }
         let bal = {
             let sol = out_sol!();
             let r = balance::rates(&sol, mesh, geo, &case, &mom_kind, &geo.cell_volume, nonorth);
@@ -2761,6 +2872,7 @@ fn run_one<F: FnMut(&str)>(
                     h,
                     gm,
                     case.energy.is_some(),
+                    crate::fog::hands_over(&case),
                 );
             }
             // the tolerance may change during the run (D40)
@@ -2956,6 +3068,9 @@ fn run_one<F: FnMut(&str)>(
             history.flush()?;
             balance_csv.flush()?;
             if let Some(f) = heat_csv.as_mut() {
+                f.flush()?;
+            }
+            if let Some(f) = moisture_csv.as_mut() {
                 f.flush()?;
             }
             if let Some(f) = two_fluid_csv.as_mut() {
@@ -3267,6 +3382,22 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = chem_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = fog_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(fg) = fog.as_ref() {
+        if let Some(r) = fg.rows.last() {
+            lg.line(&format!(
+                "fog: {:.4e} kg liquid, {:.4e} droplets, condensation {:.4e} kg/s, latent heat \
+                 {:.4e} W, largest saturation ratio {:.4} (last step)",
+                r.liquid_kg, r.number, r.condensed_kg_s, r.latent_w, r.max_saturation
+            ));
+        }
+        if let Some(d) = fg.finding() {
+            lg.warn(&format!("{}: {}", d.code, d.message));
+            warnings.push(d);
+        }
+    }
     if let Some(sp) = spray.as_ref() {
         let f = crate::spray::write_parcels(sp, out, name, tr.clock.step)?;
         if let (Some(f), Some(se)) = (f, series.as_mut()) {
@@ -3287,6 +3418,9 @@ fn run_one<F: FnMut(&str)>(
         ..crate::spray::summary(sp, &mesh.cell_zone)
     });
     if let Some(f) = heat_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(f) = moisture_csv.as_mut() {
         f.flush()?;
     }
     if let Some(f) = forces.as_mut() {
@@ -3350,7 +3484,7 @@ fn run_one<F: FnMut(&str)>(
             restart::write(&out.join("restart.h5"), &rs)?;
         }
     }
-    let scalars = crate::scalar::summaries_on(
+    let mut scalars = crate::scalar::summaries_on(
         &mut fl,
         &case,
         mesh,
@@ -3359,6 +3493,8 @@ fn run_one<F: FnMut(&str)>(
         tr.clock.time,
         on.as_ref(),
     )?;
+    // the air that leaves a dryer (moist porous matrices)
+    crate::moisture::outlet_air(&case, &mut scalars);
     let periodic = crate::case::periodic_summaries(&mut fl, mesh, lg)?;
     let turbulence = crate::case::turbulence_summary(
         &mut fl,
@@ -3552,11 +3688,13 @@ fn run_one<F: FnMut(&str)>(
     let wall_probe_values = crate::case::wall_probes(&case, mesh, geo, &sol);
     let wall_crossing_values = crate::case::wall_crossings(&case, mesh, geo, &sol);
     let total: f64 = boundaries.iter().map(|p| p.mass_flow).exact_sum()
-        // less the mass an evaporating spray gives the gas (SP4)
-        - fl
-            .spray_mass
-            .as_ref()
-            .map_or(0.0, |r| r.iter().map(|x| x.1).exact_sum());
+        // less the mass an evaporating spray gives the gas (SP4) and the
+        // mass the fog hands over to parcels (C3, D400)
+        - [&fl.spray_mass, &fl.fog_mass]
+            .into_iter()
+            .flatten()
+            .flat_map(|r| r.iter().map(|x| x.1))
+            .exact_sum();
     let umax = (0..nc).map(|c| norm(sol.u.get(c))).fold(0.0f64, f64::max);
     let big = boundaries
         .iter()
