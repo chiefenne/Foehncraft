@@ -9,6 +9,9 @@ and of the liquid, whose difference the menisci of the wick have to hold.
 
     pip install matplotlib h5py numpy
     python3 -m tools.plot.heat_pipe_flat_slab OUT_DIR RUN
+
+The fields are drawn as smooth filled contours with a few isolines. Any
+mesh of the slab works (heat_pipe_flat_slab_medium.toml, _fine.toml).
 """
 import json
 import os
@@ -47,6 +50,17 @@ def fields(run):
     return xs, ys, xe, ye, grid
 
 
+def filled(ax, xs, ys, v, x_edge, y_edge, levels=48):
+    """Smooth filled contours of cell values, carried to the edges of the block."""
+    x = np.concatenate([[x_edge[0]], xs, [x_edge[1]]])
+    y = np.concatenate([[y_edge[0]], ys, [y_edge[1]]])
+    w = np.pad(v, 1, mode="edge")
+    lo, hi = float(np.nanmin(v)), float(np.nanmax(v))
+    m = ax.contourf(x * 1e3, y * 1e3, w, levels=np.linspace(lo, hi, levels + 1), cmap=RAINBOW)
+    ax.contour(x * 1e3, y * 1e3, w, levels=np.linspace(lo, hi, 13)[1:-1], colors="k", linewidths=0.3, alpha=0.5)
+    return m
+
+
 def lines(ax):
     for y in (WALL, WICK):
         ax.axhline(y * 1e3, color="k", lw=0.7)
@@ -64,8 +78,8 @@ def main(argv):
     fig, axs = plt.subplots(4, 1, figsize=(11, 10.5), dpi=150, constrained_layout=True)
 
     ax = axs[0]
-    m = ax.pcolormesh(X, Y, g["temperature"], cmap=RAINBOW, shading="flat")
-    fig.colorbar(m, ax=ax, label="temperature (K)", pad=0.01)
+    m = filled(ax, xs, ys, g["temperature"], (xe[0], xe[-1]), (ye[0], ye[-1]))
+    fig.colorbar(m, ax=ax, label="temperature (K)", pad=0.01, format="%.2f")
     lines(ax)
     ax.set_title(
         "Flat heat pipe (lower half), 1 W: copper wall, wick with water, vapour at "
@@ -81,18 +95,16 @@ def main(argv):
     core = ys > WICK
     wick = (ys > WALL) & (ys < WICK)
     ax = axs[1]
-    u = np.where(core[:, None], g["velocity_x"], np.nan)
-    m = ax.pcolormesh(X, Y, u, cmap=RAINBOW, shading="flat")
-    fig.colorbar(m, ax=ax, label="vapour velocity u (m/s)", pad=0.01)
+    m = filled(ax, xs, ys[core], g["velocity_x"][core], (xe[0], xe[-1]), (WICK, ye[-1]))
+    fig.colorbar(m, ax=ax, label="vapour velocity u (m/s)", pad=0.01, format="%.1f")
     lines(ax)
     ax.set_ylim(Y[0], Y[-1])
     ax.text(50, 0.4, "wick and wall: see below", ha="center", va="center", fontsize=8)
 
     ax = axs[2]
-    yw = np.where((ye >= WALL - 1e-9) & (ye <= WICK + 1e-9))[0]
     ul = -g["velocity_x"][wick] * 1e3
-    m = ax.pcolormesh(X, Y[yw], ul, cmap=RAINBOW, shading="flat")
-    fig.colorbar(m, ax=ax, label="liquid velocity −u (mm/s),\nback to the heated end", pad=0.01)
+    m = filled(ax, xs, ys[wick], ul, (xe[0], xe[-1]), (WALL, WICK))
+    fig.colorbar(m, ax=ax, label="liquid velocity −u (mm/s),\nback to the heated end", pad=0.01, format="%.2f")
     ax.set_ylabel("y (mm), wick")
     ax.set_xticklabels([])
 
