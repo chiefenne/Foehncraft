@@ -15,6 +15,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 208 | [A heated wall warmed up with the flow held, and a pulsating channel warmed up by the cycle loop](#cht-frozen-flow) | 7 | `[energy.frozen_flow]` `time_step`, `refresh_change`, `start`, `result.json` `frozen_flow`; `[energy.cycle] solid = "transient"`, `march_cycles`, `march_steps`, `cycle_coupling.csv` `march_jump` |
 | 206 | [Water and oil in counterflow across a steel plate: two fluids in one conjugate case](#two-fluids) | 7 | `[regions.<name>] kind = "fluid"` with `material`, `temperature`, fluid parts, REG003–REG006 |
 | – | [Heat pipe: wall, wick and vapour with evaporation and condensation at the wick surface](#heat-pipe) | step 31 | `[interfaces.<name>] phase_change`, `porous.effective_conductivity`, variable density with several fluids |
+| – | [Laptop heat pipe: a flattened pipe in 3D with a two-layer wick, two chips and a fin stack](#laptop-heat-pipe) | step 31 | `[interfaces.<name>] phase_change` in 3D on a Gmsh mesh, two porous regions of one liquid |
 | 379 | [Two concentric pipes with an air gap, one periodic module: three fluids and three solids](#periodic-cht) | 7 | periodic pairs through solid regions, `[boundary.<name>.energy] periodic = "heat-flux"`, `bulk_temperature`, a `mass_flow` drive per fluid part |
 | 221 | [Start values per region and per fluid part: every domain of an exchanger starts on its own](#start-values) | 7 | `[regions.<name>.initial]`, `temperature = "inlet"`, the start pressure of every fluid part from its own boundaries, REG007–REG010, `flow.json` `start_values` |
 | 238 | [The conservation ledger as data: a heated cavity's mass, kinetic and thermal accounts](#ledger) | 7 | `result.json` `balance.last.ledger` and `pairs`, `Rates::book`, thermal account |
@@ -844,6 +845,56 @@ python3 -m tools.plot.heat_pipe_flat_slab docs/figures/gallery output/heat_pipe
 Recipe: [heat pipe](../recipes/energy.md#heat-pipe). Case files:
 `heat_pipe_flat_slab.toml`, `porous_equilibrium_wick_wall.toml` (a copper
 plate and a wick of one temperature in series, exact).
+
+<a id="laptop-heat-pipe"></a>
+## Laptop heat pipe. A flattened pipe in 3D: two-layer wick, a CPU, a GPU and a fin stack
+
+*The entry takes its number with the batch pull request.*
+
+<img src="../figures/gallery/laptop_heat_pipe_hero.png" alt="Cutaway of a flattened copper heat pipe above two chips and a fin stack, the upper half taken off between the closed ends. The far half shows the wick surface with the mass flux: dark red over the GPU, lighter red over the CPU (up to 43 g/(m² s) of evaporation), blue over the fin stack (about 12 g/(m² s) of condensation). The near half shows the liquid pressure in the wick, which falls by 359 Pa from the condenser to the chips, with white arrows of the liquid flowing back. Stream lines of the vapour run from the chips to the cold end at up to 26 m/s. The copper wall is at 53 to 73 °C" width="960" height="540">
+
+**The case.** `examples/applications/laptop_heat_pipe/` is a closed copper
+pipe of generic dimensions (not from a real product): 180 mm long, 10 mm
+wide and 2.5 mm thick, with a section of two flats and two half circles.
+From the outside in: wall 0.25 mm, a sintered copper powder layer 0.3 mm
+(permeability 2·10⁻¹¹ m²), a coarse copper screen 0.15 mm (10⁻⁹ m²) and
+the vapour core, 1.1 mm high; the end caps have the same layers. A CPU
+(15 W) and a GPU (25 W) heat 15 mm each of the lower flat near one end;
+the last 70 mm of the lower flat are cooled by a fin stack
+(h = 4000 W/(m² K) to air of 35 °C). Half of the width is solved.
+`mesh.py` writes the mesh with Gmsh: structured blocks ring by ring,
+extruded along the pipe, all hexahedra (35 k, 164 k or 1.1 M cells).
+
+**The result** (164 k cells, coupled solver, 8 minutes on 4 cores). The
+pipe settles at 58.7 °C and 18.8 kPa. 19.994 of the 20 W of the half model
+cross the wick surface as latent heat; the rest is conducted along the
+wall and the wick. The vapour reaches 26 m/s and loses 229 Pa; the
+liquid returns at up to 6 mm/s, mostly in the screen, and loses 359 Pa:
+together 22 % of the capillary limit of 2σ/r = 2660 Pa (pores of 50 µm).
+The wall is at 72.5 °C over the GPU and at 53.4 °C at the cold end.
+Evaporation and condensation balance to 10⁻¹², the heat balance of the
+whole case to 10⁻¹². On the 35 k mesh: 58.7 °C, 275 Pa and 359 Pa.
+
+**What is open.** The correction for non-orthogonal faces is not applied
+at the faces of the phase-change interface, which are slightly skew on
+the half circles: the heat balance of single regions closes to 0.5 % here
+(the box pipe `heat_pipe_flat_3d.toml` on the generated hex mesh closes
+to 10⁻¹²). The limits of the flat pipe above apply (saturated wick,
+steady, laminar, no gravity). The mass flux in the picture is ρ u_n of the
+vapour cell at the surface.
+
+```
+pip install gmsh pyvista h5py matplotlib
+python3 examples/applications/laptop_heat_pipe/mesh.py
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/applications/laptop_heat_pipe/case.toml --out output/laptop_heat_pipe
+python3 examples/applications/laptop_heat_pipe/hero.py output/laptop_heat_pipe docs/figures/gallery/laptop_heat_pipe_hero.png
+```
+
+Recipe: [heat pipe](../recipes/energy.md#heat-pipe). Case files:
+`examples/applications/laptop_heat_pipe/case.toml`,
+`examples/cases/flow/heat_pipe_flat_3d.toml` (the box pipe, 4500 cells,
+15 s).
 
 <a id="periodic-cht"></a>
 ## 379. Two concentric pipes with an air gap, one periodic module: three fluids and three solids

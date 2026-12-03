@@ -1192,6 +1192,10 @@ Keys of `phase_change`:
   lower them only when the saturation level oscillates (the columns
   `dTsat` and `NetMass` of the residual table show it).
 - `initial_temperature` (K): the saturation temperature of the start.
+- `saturation_temperature` (K): a fixed saturation level instead of the
+  one from the balance of evaporation and condensation. Only for a pipe
+  whose heat leaves through a given flux (no h, no ambient): there the
+  heat balance leaves the temperature level open.
 
 Read the result in the log block "Phase-change interfaces" or in
 `flow.json` (`solves[].phase_change`): saturation state, evaporated and
@@ -1199,9 +1203,18 @@ condensed mass flow, the heat carried as latent heat, the pressure drops
 of liquid and vapour, and the capillary pressure against its limit. A
 capillary use above 1 means the wick dries out at this load.
 
+**In 3D, with several wick layers.** Give every layer a porous region of
+its own (permeability, porosity, conductivity); regions of the same
+liquid that touch are one liquid part, and the interface names the layer
+that faces the vapour: `regions = ["screen", "core"]`. The mesh needs one
+cell zone per layer, from boxes of the generated mesh
+(`heat_pipe_flat_3d.toml`) or from Gmsh
+(`examples/applications/laptop_heat_pipe/mesh.py`).
+
 Limits of this version: steady, laminar, no gravity, a saturated wick (no
 dry-out front), CPU, one process, no restart. Example:
-[gallery, heat pipe](../gallery/energy.md#heat-pipe).
+[gallery, heat pipe](../gallery/energy.md#heat-pipe). In 3D:
+[gallery, laptop heat pipe](../gallery/energy.md#laptop-heat-pipe).
 
 <a id="periodic-cht"></a>
 ## 379. Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid

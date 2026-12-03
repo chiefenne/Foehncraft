@@ -675,7 +675,7 @@ fields have `heat_release_rate` (W/m³) and, with `edc`,
 | `interfaces.<name>.regions` | the two regions: solid regions, a fluid region of `[regions]`, or `fluid` (every fluid cell); not two fluids (CHT004) |
 | `interfaces.<name>.contact_resistance` | R″_c (m² K/W, ≥ 0) |
 | `interfaces.<name>.thin_wall` | `{ thickness, conductivity }` or `{ thickness, material }`: the resistance t/k of a wall that is not meshed (no heat capacity) |
-| `interfaces.<name>.phase_change` | `{ pore_radius, accommodation, saturation_point, latent_heat, surface_tension, pressure_relaxation, mass_relaxation, initial_temperature }`, all optional: the surface between a liquid-filled porous region (named first in `regions`) and a vapour region evaporates and condenses at the saturation temperature of the local vapour pressure (heat pipes, D401; [recipe](../recipes/energy.md#heat-pipe)) |
+| `interfaces.<name>.phase_change` | `{ pore_radius, accommodation, saturation_point, latent_heat, surface_tension, pressure_relaxation, mass_relaxation, initial_temperature, saturation_temperature }`, all optional: the surface between a liquid-filled porous region (named first in `regions`) and a vapour region evaporates and condenses at the saturation temperature of the local vapour pressure (heat pipes, D401; [recipe](../recipes/energy.md#heat-pipe)) |
 
 **Region heat sources.** `[[energy.sources]]` with `region` (a solid or
 fluid region, or `fluid`) and one of `power` (W over the region, spread by
