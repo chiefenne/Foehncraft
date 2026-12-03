@@ -108,6 +108,12 @@ pub struct PhaseChangeSection {
     /// from the start temperatures of the two sides.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub initial_temperature: Option<f64>,
+    /// A fixed saturation temperature (K): the level is then an input,
+    /// not the result of Σ ṁ = 0. For a heat pipe whose heat leaves
+    /// through a given flux only (no h, no ambient), where the heat
+    /// balance alone leaves the temperature level open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saturation_temperature: Option<f64>,
 }
 
 /// The saturation line of an interface.
@@ -267,6 +273,7 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         positive(pc.pore_radius, "pore_radius")?;
         positive(pc.surface_tension, "surface_tension")?;
         positive(pc.initial_temperature, "initial_temperature")?;
+        positive(pc.saturation_temperature, "saturation_temperature")?;
         for (v, what) in [
             (pc.pressure_relaxation, "pressure_relaxation"),
             (pc.mass_relaxation, "mass_relaxation"),
@@ -403,7 +410,10 @@ impl Interfaces {
                 faces,
                 cp_l: fl.cp,
                 cp_v: fv.cp,
-                t0: sec.initial_temperature.unwrap_or(f64::NAN),
+                t0: sec
+                    .saturation_temperature
+                    .or(sec.initial_temperature)
+                    .unwrap_or(f64::NAN),
                 change: f64::INFINITY,
                 mdot: vec![0.0; n],
                 ti: vec![f64::NAN; n],
@@ -546,11 +556,16 @@ impl Interfaces {
                         .then(|| t_old - net * (t_old - tp) / dn)
                 });
                 i.previous = Some((t_old, net));
-                i.t0 = match secant {
-                    Some(ts) if ts.is_finite() => t_old + (ts - t_old).clamp(-10.0, 10.0),
+                i.t0 = match (i.sec.saturation_temperature, secant) {
+                    (Some(fixed), _) => fixed,
+                    (None, Some(ts)) if ts.is_finite() => t_old + (ts - t_old).clamp(-10.0, 10.0),
                     _ => tc,
                 };
-                i.change = (i.t0 - t_old).abs().max((tc - t_old).abs());
+                i.change = if i.sec.saturation_temperature.is_some() {
+                    0.0
+                } else {
+                    (i.t0 - t_old).abs().max((tc - t_old).abs())
+                };
                 i.residual = if scale > 0.0 {
                     2.0 * net.abs() / scale
                 } else {

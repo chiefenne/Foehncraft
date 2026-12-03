@@ -1,0 +1,191 @@
+# A flattened heat pipe in 3D (generic laptop-style dimensions, our own):
+# a closed copper pipe, 180 mm long, 10 mm wide and 2.5 mm thick, with a
+# two-layer wick on its whole inside (sintered copper powder on the wall,
+# a coarse copper screen towards the vapour) and the vapour core in the
+# middle. Two hot spots on the lower face near one end, a CPU (15 W) and a
+# GPU (25 W), 15 mm long each; the condenser is the last 70 mm of the
+# lower face, cooled by a fin stack (h, ambient air). Half model: z = 0 is
+# the mid-plane of the width (symmetry), so 7.5 W and 12.5 W enter here.
+#
+# The water evaporates from the screen at the hot spots, the vapour flows
+# along the core, condenses at the cold end, and the liquid returns
+# through the two wick layers on all four sides of the core. The
+# operating point (saturation temperature and pressure) is no input: it
+# follows from the heat load and the condenser.
+#
+# A box pipe on the generated hex mesh; the rounded edges of a real
+# flattened pipe come with the Gmsh mesh of the laptop example.
+case_format = "0.6"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [0.18, 0.0025, 0.005]
+cells = [50, 10, 9]
+# layer by layer: wall 0.25 mm, powder 0.3 mm, screen 0.15 mm, core
+segments.x = [
+  { to = 0.00025, cells = 1 },
+  { to = 0.00055, cells = 1 },
+  { to = 0.0007, cells = 1 },
+  { to = 0.010, cells = 3 },
+  { to = 0.025, cells = 6 },
+  { to = 0.035, cells = 3 },
+  { to = 0.050, cells = 6 },
+  { to = 0.110, cells = 12 },
+  { to = 0.1793, cells = 14 },
+  { to = 0.17945, cells = 1 },
+  { to = 0.17975, cells = 1 },
+  { to = 0.18, cells = 1 },
+]
+segments.y = [
+  { to = 0.00025, cells = 1 },
+  { to = 0.00055, cells = 1 },
+  { to = 0.0007, cells = 1 },
+  { to = 0.0018, cells = 4 },
+  { to = 0.00195, cells = 1 },
+  { to = 0.00225, cells = 1 },
+  { to = 0.0025, cells = 1 },
+]
+segments.z = [
+  { to = 0.0043, cells = 6 },
+  { to = 0.00445, cells = 1 },
+  { to = 0.00475, cells = 1 },
+  { to = 0.005, cells = 1 },
+]
+# the lower face: CPU, GPU and the condenser (each cut names the part
+# above it that is still `ymin`)
+split = [
+  { boundary = "ymin", axis = "x", at = 0.110, name = "condenser" },
+  { boundary = "ymin", axis = "x", at = 0.050, name = "adiabatic-2" },
+  { boundary = "ymin", axis = "x", at = 0.035, name = "gpu" },
+  { boundary = "ymin", axis = "x", at = 0.025, name = "adiabatic-1" },
+  { boundary = "ymin", axis = "x", at = 0.010, name = "cpu" },
+]
+# shells from the outside in (later boxes win)
+zones = [
+  { name = "wall", lower = [-1.0, -1.0, -1.0], upper = [1.0, 1.0, 1.0] },
+  { name = "powder", lower = [0.00025, 0.00025, -1.0], upper = [0.17975, 0.00225, 0.00475] },
+  { name = "screen", lower = [0.00055, 0.00055, -1.0], upper = [0.17945, 0.00195, 0.00445] },
+  { name = "core", lower = [0.0007, 0.0007, -1.0], upper = [0.1793, 0.0018, 0.0043] },
+]
+
+[fluid]
+material = "water"
+temperature = 330.0
+
+[materials.water-vapour]
+kind = "gas"
+description = "water vapour as an ideal gas with constant c_p, k and mu (values near 330 K)"
+molar_mass = 0.01801528
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1900.0
+conductivity = 0.021
+viscosity = 1.05e-5
+
+[materials.copper]
+kind = "solid"
+description = "copper with constant properties"
+density = 8960.0
+specific_heat = 385.0
+conductivity = 400.0
+
+[regions.wall]
+kind = "solid"
+zones = ["wall"]
+material = "copper"
+
+# sintered copper powder on the wall: fine pores, conducts well
+[regions.powder]
+kind = "porous"
+zones = ["powder"]
+[regions.powder.porous]
+viscous = 5.0e10
+porosity = 0.55
+solid = "copper"
+effective_conductivity = { model = "sintered" }
+source = "a sintered copper powder wick, permeability 2e-11 m2 (chosen)"
+
+# a coarse copper screen towards the vapour: the liquid returns mostly here
+[regions.screen]
+kind = "porous"
+zones = ["screen"]
+[regions.screen.porous]
+viscous = 1.0e9
+porosity = 0.7
+solid = "copper"
+effective_conductivity = { model = "maxwell" }
+source = "a coarse copper screen, permeability 1e-9 m2 (chosen)"
+
+[regions.core]
+kind = "fluid"
+zones = ["core"]
+material = "water-vapour"
+temperature = 330.0
+operating_pressure = 17200.0
+
+[interfaces.wick-surface]
+regions = ["screen", "core"]
+phase_change = { pore_radius = 50e-6 }
+
+[energy]
+initial = 330.0
+density = "variable"
+
+# CPU 7.5 W and GPU 12.5 W on the half model (15 mm x 5 mm each)
+[boundary.cpu]
+type = "wall"
+[boundary.cpu.energy]
+heat_flux = 100000.0
+[boundary.gpu]
+type = "wall"
+[boundary.gpu.energy]
+heat_flux = 166666.7
+[boundary.condenser]
+type = "wall"
+[boundary.condenser.energy]
+heat_transfer_coefficient = 3000.0
+ambient_temperature = 308.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.adiabatic-1]
+type = "wall"
+[boundary.adiabatic-1.energy]
+heat_flux = 0.0
+[boundary.adiabatic-2]
+type = "wall"
+[boundary.adiabatic-2.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.zmax]
+type = "wall"
+[boundary.zmax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+
+[solver]
+algorithm = "coupled"
+tolerance = 1e-7
+max_iterations = 2000
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-8
+max_iter = 500
+preconditioner = "reduction"
+
+[output]
+wall_csv = false
