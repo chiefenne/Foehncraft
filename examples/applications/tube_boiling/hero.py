@@ -6,6 +6,9 @@ heated wall, all from one run of the two-fluid model with wall boiling.
     foehn flow examples/cases/flow/boiling_pipe_bartolomei_b7.toml --out output/boiling_pipe/b7
     python3 examples/applications/tube_boiling/hero.py output/boiling_pipe/b7 hero.png
 
+Water (cyan) and steam (white) path lines follow the liquid and the gas
+velocity of the run in the (x, r) plane, drawn on the cut.
+
 The run is an axisymmetric wedge; the image turns it about the axis to the
 whole tube. The upper half is taken off over most of the length. On the
 cut, the half towards the viewer shows the void fraction with the steam
@@ -33,7 +36,7 @@ import pyvista as pv
 S = 20.0  # the radius against the length
 SB = 14.0  # the bubbles against their size
 OPA = 0.55  # the void half of the cut, the bubbles below seen through it
-NEEDED = ("vof_alpha", "liquid_temperature", "vapour_temperature", "bubble_diameter")
+NEEDED = ("vof_alpha", "liquid_temperature", "vapour_temperature", "bubble_diameter", "velocity_x", "velocity_y", "gas_velocity_x", "gas_velocity_y")
 BG = "#0b1220"
 NTH = 96  # cells around
 
@@ -68,6 +71,45 @@ def read(run):
     return xs, rs, grid
 
 
+def t_sat_if97(p):
+    """Saturation temperature (K) at p (Pa), IAPWS-IF97 region 4."""
+    n = [0.11670521452767e4, -0.72421316703206e6, -0.17073846940092e2, 0.12020824702470e5, -0.32325550322333e7, 0.14915108613530e2, -0.48232657361591e4, 0.40511340542057e6, -0.23855557567849, 0.65017534844798e3]
+    b = (p / 1e6) ** 0.25
+    e = b * b + n[2] * b + n[5]
+    f = n[0] * b * b + n[3] * b + n[6]
+    g = n[1] * b * b + n[4] * b + n[7]
+    d = 2 * g / (-f - np.sqrt(f * f - 4 * e * g))
+    return (n[9] + d - np.sqrt((n[9] + d) ** 2 - 4 * (n[8] + n[9] * d))) / 2
+
+
+def trace(xs, rs, u, v, x, r, xend, rmax, alpha=None):
+    """A path line of the field (u, v) on the (x, r) grid (mm, m/s), from
+    (x, r) until xend, the radius drawn S times larger; stops where
+    alpha (if given) falls under 1e-3."""
+    pts = []
+    for _ in range(20000):
+        i = np.clip(np.searchsorted(xs, x) - 1, 0, len(xs) - 2)
+        j = np.clip(np.searchsorted(rs, r) - 1, 0, len(rs) - 2)
+        tx = np.clip((x - xs[i]) / (xs[i + 1] - xs[i]), 0.0, 1.0)
+        tr = np.clip((r - rs[j]) / (rs[j + 1] - rs[j]), 0.0, 1.0)
+
+        def at(a):
+            return (1 - tx) * ((1 - tr) * a[i, j] + tr * a[i, j + 1]) + tx * ((1 - tr) * a[i + 1, j] + tr * a[i + 1, j + 1])
+
+        ux, ur = at(u), at(v)
+        if alpha is not None and at(alpha) < 1e-3 and pts:
+            break
+        pts.append((x, r, np.hypot(ux, ur)))
+        if x >= xend:
+            break
+        # steps of 2 mm along the drawn path
+        sp = np.hypot(ux, ur * S)
+        h = 2.0 / max(sp, 1e-9)
+        x += h * ux
+        r = float(np.clip(r + h * ur, 0.02 * rmax, 0.97 * rmax))
+    return np.array(pts)
+
+
 def edges(c, lo, hi):
     e = np.empty(len(c) + 1)
     e[1:-1] = 0.5 * (c[1:] + c[:-1])
@@ -87,7 +129,7 @@ def main(argv):
     p_mpa = bo["pressure"] / 1e6
     t_in = next(iter(bo["inflow_temperature"].values())) - 273.15
     q = next(iter(bo["heat_flux"].values()))
-    t_sat = float(np.nanmax(f["vapour_temperature"])) - 273.15
+    t_sat = float(t_sat_if97(bo["pressure"])) - 273.15
     L = float(xs[-1] + 0.5 * (xs[-1] - xs[-2]))
     R = float(rs[-1] + 0.5 * (rs[-1] - rs[-2]))
     xe, re = edges(xs, 0.0, L), edges(rs, 0.0, R)
@@ -116,7 +158,7 @@ def main(argv):
 
     a_cmap = matplotlib.colors.LinearSegmentedColormap.from_list("void", ["#0a3d7a", "#1f78c8", "#5fc3e4", "#c8f0ff", "#ffffff"])
     alim = (0.0, float(np.nanpercentile(alpha, 99.5)))
-    tlim = (float(np.nanmin(tl)), float(np.nanmax(tl)))
+    tlim = (float(np.nanmin(tl)), float(np.nanpercentile(tl, 99.0)))
     for p in cut_plane(alpha, +1.0, *alim):
         pl.add_mesh(p, scalars="v", cmap=a_cmap, clim=alim, show_scalar_bar=False, lighting=True, ambient=0.35, opacity=OPA)
     for p in cut_plane(tl, -1.0, *tlim):
@@ -189,6 +231,31 @@ def main(argv):
         glyph = pts.glyph(scale="radius", factor=2.0, orient=False, geom=pv.Sphere(radius=0.5, theta_resolution=14, phi_resolution=10))
         pl.add_mesh(glyph, color="#f2fbff", ambient=0.45, diffuse=0.7, specular=0.9, specular_power=40, smooth_shading=True)
 
+    # the flow: path lines of the water on the temperature half, of the
+    # steam on the void half, just above the cut, with heads that show the way
+    def ribbon(path, sign, color, rad, every):
+        if len(path) < 3:
+            return
+        P = np.column_stack([path[:, 0], np.full(len(path), 1.2), sign * path[:, 1] * S])
+        line = pv.lines_from_points(P)
+        pl.add_mesh(line.tube(radius=rad, n_sides=16), color=color, smooth_shading=True, specular=0.6, ambient=0.4)
+        seg = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+        for d0 in np.arange(every * 0.6, seg[-1] - 10.0, every):
+            k = int(np.searchsorted(seg, d0))
+            k = min(max(k, 1), len(P) - 2)
+            dirv = P[k + 1] - P[k - 1]
+            pl.add_mesh(pv.Cone(center=P[k], direction=dirv, height=5.0 * rad, radius=2.2 * rad, resolution=16), color=color, ambient=0.35, specular=0.5)
+
+    ul, vl = f["velocity_x"], f["velocity_y"]
+    ug, vg = f["gas_velocity_x"], f["gas_velocity_y"]
+    for rr in (0.2, 0.5, 0.8):
+        ribbon(trace(xs, rs, ul, vl, x0 + 1.0, rr * R, x1, R), -1.0, "#3fd0ff", 3.2, 150.0)
+    xon = xs[next(i for i in range(len(xs)) if np.nanmax(alpha[i]) > 0.01)]
+    j9 = int(np.searchsorted(rs, 0.9 * R))
+    i5 = next(i for i in range(len(xs)) if alpha[i, j9] > 0.05)
+    for xa in np.linspace(xs[i5], x1 - 250.0, 4):
+        ribbon(trace(xs, rs, ug, vg, xa, 0.9 * R, x1, R), +1.0, "#ffffff", 2.6, 140.0)
+
     # the heat: arrows into the wall along the heated length, on the side
     # towards the viewer
     for xx in np.arange(170.0, L - 20.0, 110.0):
@@ -225,8 +292,10 @@ def main(argv):
         f"heated wall, {q / 1e6:.2f} MW/m²": (at(0.62 * L, -0.75 * rw * S, 0.66 * rw * S), (0.04, -0.16)),
         "water in": (at(0.0, 0.0, 0.0), (-0.02, 0.12)),
         "steam and water out": (at(L, 0.0, 0.0), (0.03, 0.12)),
-        "subcooled core": (at(0.45 * L, 0.01, -0.5 * R * S), (-0.06, 0.13)),
-        "first bubbles at the wall": (at(xb_, -0.2 * R * S, 0.93 * R * S), (-0.13, 0.06)),
+        "subcooled core": (at(0.3 * L, 0.01, -0.3 * R * S), (-0.04, 0.16)),
+        "water": (at(0.6 * L, 1.2, -0.5 * R * S), (-0.03, 0.14)),
+        "steam": (at(0.8 * L, 1.2, 0.55 * R * S), (0.06, -0.22)),
+        "first bubbles at the wall": (at(xb_, -0.2 * R * S, 0.93 * R * S), (-0.2, 0.17)),
         "steam bubbles": (at(0.9 * L, -0.4 * R * S, 0.6 * R * S), (0.07, -0.2)),
         f"saturation, {t_sat:.0f} °C": (at(0.88 * L, 0.01, -0.4 * R * S), (-0.06, 0.12)),
     }
