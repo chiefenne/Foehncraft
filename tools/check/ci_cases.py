@@ -45,6 +45,9 @@ FLOW = {
         "backstep_validation", "spray_cooling", "cht_heated_wall_periodic_accelerated",
         # batch PR 392: moist porous beds and spray condensation
         "porous_sugar_batch_bed", "porous_sugar_silo", "spray_condensation",
+        # heat pipes (step 31)
+        "heat_pipe_flat_slab", "heat_pipe_flat_slab_medium", "heat_pipe_flat_slab_fine",
+        "porous_equilibrium_wick_wall",
     ],
     "linux-2": [
         # evaporation (L3, MP2)

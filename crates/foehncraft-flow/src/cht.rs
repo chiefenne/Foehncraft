@@ -60,6 +60,9 @@ pub struct FluidView {
     pub solid: Vec<Option<String>>,
     /// The interface boundaries of the fluid view, by solid region.
     pub interfaces: Vec<String>,
+    /// The faces of the full mesh that are phase-change interfaces: two
+    /// walls of the fluid view each ([`crate::phase`]).
+    pub phase_faces: Vec<u32>,
 }
 
 /// The name of the interface boundary of a solid region.
@@ -190,6 +193,20 @@ pub(crate) fn interface_specs(
                 ),
             ));
         };
+        if sec.phase_change.is_some() {
+            // a phase-change interface ([`crate::phase`]): the faces conduct
+            // nothing directly, each side conducts to the saturation
+            // temperature of the interface
+            let idx = res.len();
+            res.push(Resistance::Fixed(1.0e30));
+            for f in 0..ni {
+                let (o, n) = (mesh.owner[f] as usize, mesh.neighbour[f] as usize);
+                if (ma(o) && mb(n)) || (mb(o) && ma(n)) {
+                    of_face.insert(f as u32, idx);
+                }
+            }
+            continue;
+        }
         if a == b || (is_fluid(a) && is_fluid(b)) {
             return Err(bad(
                 name,
@@ -372,6 +389,42 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
         );
     }
     let solid = solid_cells(&full_case, &mesh);
+    // the phase-change interfaces ([`crate::phase`]): per cell zone the
+    // interfaces it is the liquid (0) or the vapour (1) side of
+    crate::phase::validate(&full_case)?;
+    let mut phase_sides: Vec<(String, [String; 2], [Vec<bool>; 2])> = Vec::new();
+    for (name, i) in &full_case.interfaces {
+        if i.phase_change.is_none() {
+            continue;
+        }
+        let side = |r: &str| -> Vec<bool> {
+            let zones = full_case.regions.get(r).map(|x| &x.zones);
+            mesh.zones
+                .iter()
+                .map(|z| zones.is_some_and(|zs| zs.contains(z)))
+                .collect()
+        };
+        let [l, v] = &i.regions;
+        phase_sides.push((
+            name.clone(),
+            crate::phase::wall_names(name, l, v),
+            [side(l), side(v)],
+        ));
+    }
+    let phase_of = |o: usize, n: usize| -> Option<(&[String; 2], bool)> {
+        let (zo, zn) = (mesh.cell_zone[o] as usize, mesh.cell_zone[n] as usize);
+        phase_sides.iter().find_map(|(_, names, [l, v])| {
+            if l[zo] && v[zn] {
+                Some((names, true))
+            } else if v[zo] && l[zn] {
+                Some((names, false))
+            } else {
+                None
+            }
+        })
+    };
+    let mut phase_walls: Vec<String> = Vec::new();
+    let mut phase_faces: Vec<u32> = Vec::new();
     let nc = mesh.n_cells;
     let mut local = vec![u32::MAX; nc];
     let mut cell = Vec::new();
@@ -487,6 +540,27 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
         } else if f < ni {
             let n = mesh.neighbour[f] as usize;
             match (&solid[o], &solid[n]) {
+                (None, None) if phase_of(o, n).is_some() => {
+                    // a phase-change face: a wall of the liquid and a wall
+                    // of the vapour
+                    let (names, owner_liquid) = phase_of(o, n).expect("checked");
+                    for name in names {
+                        if !phase_walls.contains(name) {
+                            phase_walls.push(name.clone());
+                            b.declare_boundary(name);
+                        }
+                    }
+                    let (own, nb) = if owner_liquid {
+                        (&names[0], &names[1])
+                    } else {
+                        (&names[1], &names[0])
+                    };
+                    b.add_boundary(&remap(mesh.face(f), false), local[o], own);
+                    inserted.push((f as u32, false));
+                    b.add_boundary(&remap(mesh.face(f), true), local[n], nb);
+                    inserted.push((f as u32, true));
+                    phase_faces.push(f as u32);
+                }
                 (None, None) => {
                     b.add_interior(&remap(mesh.face(f), false), local[o], local[n]);
                     inserted.push((f as u32, false));
@@ -562,6 +636,13 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
             toml::from_str("type = \"wall\"").map_err(|e| anyhow!("interface wall: {e}"))?;
         fc.boundary.insert(name.clone(), wall);
     }
+    for name in &phase_walls {
+        // walls with the mass flux of the phase change (set per face by
+        // the coupling, [`crate::phase`])
+        let wall: crate::bc::BoundaryCondition = toml::from_str("type = \"wall\"\nmass_flux = 0.0")
+            .map_err(|e| anyhow!("phase-change wall: {e}"))?;
+        fc.boundary.insert(name.clone(), wall);
+    }
     fc.regions.retain(|_, r| r.kind != RegionKind::Solid);
     fc.fluid_view = Some(Arc::new(FluidView {
         full_case,
@@ -572,6 +653,7 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
         flip,
         solid,
         interfaces,
+        phase_faces,
     }));
     Ok((fc, fluid, fgeo))
 }
@@ -977,8 +1059,13 @@ pub(crate) fn solve_with_flux(
                 fl.dev.download(conv)?
             }
         };
-        fe.dev
-            .upload(fe.f.mass_flux, &v.faces_to_full(&m, true, 0.0))?;
+        let mut m_full = v.faces_to_full(&m, true, 0.0);
+        // the mass through a phase-change face enters the energy equation
+        // as the sources of its two sides ([`crate::phase`])
+        for &f in &v.phase_faces {
+            m_full[f as usize] = 0.0;
+        }
+        fe.dev.upload(fe.f.mass_flux, &m_full)?;
         for i in 0..3 {
             for (src, dst) in fl.f.grad_u[i].all().into_iter().zip(fe.f.grad_u[i].all()) {
                 let g = fl.dev.download(src)?;

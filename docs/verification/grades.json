@@ -941,6 +941,38 @@
    "range": {}
   },
   {
+   "id": "cht.heat-pipe",
+   "title": "Heat pipes: phase-change interface between a wick and its vapour (D401, D403)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh",
+    "the wick stays saturated: no dry-out front, no liquid saturation, no meniscus radius that follows the load; the capillary use against 2σ/r and the warning CHT005 are the only limit",
+    "steady and laminar only, no gravity (no hydrostatic pressure in the capillary balance), no restart, CPU, one process",
+    "the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop",
+    "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick, no sonic or entrainment limit"
+   ],
+   "range": {}
+  },
+  {
+   "id": "porous.one-temperature",
+   "title": "Porous regions of one temperature with an effective conductivity (D402)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no transient check of the storage ε ρ_f c_f + (1 − ε) ρ_s c_s",
+    "no thermal dispersion; k_eff is isotropic"
+   ],
+   "range": {}
+  },
+  {
    "id": "cht.periodic",
    "title": "Periodic conjugate heat transfer: pairs through fluids and solids, the developed temperature per fluid",
    "grade": "partial",

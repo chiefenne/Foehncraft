@@ -669,6 +669,71 @@ pub fn rotors(v: &crate::rotor::Values) -> Frame {
     f
 }
 
+/// The phase-change interfaces at the end of a run (heat pipes, D401).
+pub fn phase_change(v: &[crate::phase::Summary]) -> Frame {
+    let mut f = Frame::new("Phase-change interfaces").summary();
+    for (i, s) in v.iter().enumerate() {
+        if i > 0 {
+            f.push_rule();
+        }
+        f.push_text(format!(
+            "Interface {}  (liquid {}, vapour {}, {} faces)",
+            s.interface, s.liquid, s.vapour, s.faces
+        ));
+        f.push_kv(
+            "  Saturation state",
+            format!(
+                "{:.4} K, {} Pa",
+                s.saturation_temperature,
+                sci3(s.saturation_pressure)
+            ),
+        );
+        f.push_kv(
+            "  Interface temperature",
+            format!(
+                "{:.4} to {:.4} K",
+                s.interface_temperature[0], s.interface_temperature[1]
+            ),
+        );
+        f.push_kv(
+            "  Evaporation, condensation",
+            format!("{}, {} kg/s", sci3(s.evaporation), sci3(s.condensation)),
+        );
+        f.push_kv(
+            "  Heat carried as latent heat",
+            format!("{} W", sci3(s.heat)),
+        );
+        f.push_kv(
+            "  Pressure drop",
+            format!(
+                "liquid {} Pa, vapour {} Pa",
+                sci3(s.liquid_pressure_drop),
+                sci3(s.vapour_pressure_drop)
+            ),
+        );
+        match (s.capillary_limit, s.capillary_use) {
+            (Some(l), Some(u)) => f.push_kv(
+                "  Capillary pressure",
+                format!(
+                    "{} Pa of 2σ/r = {} Pa  ({:.3}{})",
+                    sci3(s.capillary_pressure),
+                    sci3(l),
+                    u,
+                    if u > 1.0 { ": THE WICK DRIES OUT" } else { "" }
+                ),
+            ),
+            _ => f.push_kv(
+                "  Capillary pressure",
+                format!(
+                    "{} Pa  (no pore_radius, no limit)",
+                    sci3(s.capillary_pressure)
+                ),
+            ),
+        }
+    }
+    f
+}
+
 /// The run time analysis of one solve.
 pub fn run_time(t: &crate::simplec::Timings, cells: usize, iterations: usize, unit: &str) -> Frame {
     let total = t.total();

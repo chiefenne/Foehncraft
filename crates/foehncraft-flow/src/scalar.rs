@@ -270,7 +270,31 @@ pub struct ScalarSettings {
     /// Solves of each scalar per outer iteration (each with new deferred
     /// corrections).
     pub sweeps: usize,
+    /// Preconditioner of the BiCGStab solves: `"jacobi"` (default) or
+    /// `"reduction"`, one V-cycle of the reduction multigrid (D179) on the
+    /// matrix, set up for every solve. For conduction-dominated
+    /// temperatures (conjugate cases with thin layers, large conductivity
+    /// ratios or stretched cells), where Jacobi needs hundreds of
+    /// iterations. A failed setup falls back to Jacobi for that solve.
+    pub preconditioner: ScalarPreconditioner,
 }
+
+/// Preconditioner of the scalar solves.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum ScalarPreconditioner {
+    /// Diagonal (Jacobi).
+    #[default]
+    Jacobi,
+    /// One V-cycle of the reduction multigrid (D179) on the matrix.
+    Reduction,
+}
+
+/// The multigrid slot of the scalar solves (0: pressure, 1 to 4: turbulence,
+/// 5 to 7: momentum).
+const SCALAR_SLOT: usize = 8;
 
 impl Default for ScalarSettings {
     fn default() -> Self {
@@ -289,6 +313,7 @@ impl Default for ScalarSettings {
             tolerance: None,
             max_iter: 50,
             sweeps: 1,
+            preconditioner: ScalarPreconditioner::Jacobi,
         }
     }
 }
@@ -2086,15 +2111,28 @@ impl Scalars {
                     )?
                 } else {
                     let scale = dev.scalar_scale(f.phi, w_rhs, w_diag, alpha, None)?;
-                    let (it, r0) = dev.solve(
-                        w_val,
-                        w_rhs,
-                        f.phi,
-                        Preconditioner::Jacobi,
-                        false,
-                        s.tol(tr),
-                        s.max_iter,
-                    )?;
+                    let amg = s.preconditioner == ScalarPreconditioner::Reduction
+                        && match dev.reduction_setup_slot(
+                            SCALAR_SLOT,
+                            w_val,
+                            &foehncraft_fv::amg::reduction::ReductionSettings::default(),
+                        ) {
+                            Ok(()) => true,
+                            Err(_) => {
+                                dev.amg_select(0)?;
+                                false
+                            }
+                        };
+                    let pc = if amg {
+                        Preconditioner::Amg
+                    } else {
+                        Preconditioner::Jacobi
+                    };
+                    let (it, r0) =
+                        dev.solve(w_val, w_rhs, f.phi, pc, false, s.tol(tr), s.max_iter)?;
+                    if amg {
+                        dev.amg_select(0)?;
+                    }
                     (it, r0, scale)
                 };
                 if sweep == 0 {
@@ -4120,6 +4158,40 @@ impl Scalars {
             let Some(p) = &r.porous else {
                 continue;
             };
+            // one temperature (local thermal equilibrium, the wick of a heat
+            // pipe): the fluid's row with k_eff and the storage of both
+            if let Some(ke) = p.effective_conductivity {
+                let eps = p.resolve().map_err(anyhow::Error::msg)?.porosity;
+                let f = crate::energy::fluid_of(case, env, Some(name))?;
+                let tr = r.temperature.unwrap_or(t_ref);
+                let mut m = crate::energy::fluid_material(&f, name, tr);
+                let solid = match p.solid.as_deref() {
+                    Some(s) => Some(crate::energy::solid_material(
+                        case,
+                        env,
+                        name,
+                        s,
+                        format!("regions.{name}.porous.solid"),
+                    )?),
+                    None => None,
+                };
+                let ks = solid.as_ref().map_or(f64::NAN, |s| s.k.at(tr));
+                m.k = crate::materials::Curve::constant(ke.value(eps, f.k.at(tr), ks));
+                // the storage ε ρ_f c_f + (1 − ε) ρ_s c_s on the fluid's c_f
+                m.rho = eps * m.rho
+                    + solid
+                        .as_ref()
+                        .map_or(0.0, |s| (1.0 - eps) * s.rho * s.cp.at(tr) / f.cp.at(tr));
+                mats.push(m);
+                regions.push(name.clone());
+                let index = (mats.len() - 1) as u32;
+                for z in &r.zones {
+                    if let Some(i) = mesh.zones.iter().position(|y| y == z) {
+                        zone_mat[i] = index;
+                    }
+                }
+                continue;
+            }
             let th = p
                 .thermal()
                 .map_err(|m| anyhow::anyhow!("[regions.{name}.porous] {m}"))?;

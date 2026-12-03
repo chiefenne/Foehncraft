@@ -131,7 +131,7 @@ impl Solver {
             target,
         )?;
         crate::scalar::attach(&mut fl, case, mesh, geo)?;
-        crate::density::attach(&mut fl, case)?;
+        crate::density::attach(&mut fl, case, mesh)?;
         crate::turbulence::attach_with(&mut fl, case, mesh, geo, wall_distance)?;
         // the rotating zones of [[mrf]] (steady, or the transient frozen
         // rotor)

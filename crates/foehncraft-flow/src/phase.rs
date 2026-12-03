@@ -1,0 +1,799 @@
+//! Phase-change interfaces between a liquid region and a vapour region
+//! (heat pipes, vapour chambers; D401): the surface of a wick saturated
+//! with liquid, where the liquid evaporates into the vapour core or the
+//! vapour condenses.
+//!
+//! Case file: an `[interfaces.<name>]` entry with the two regions, the
+//! liquid side first, and a `phase_change` table:
+//!
+//! ```toml
+//! [interfaces.wick-surface]
+//! regions = ["wick", "core"]          # liquid side, vapour side
+//! phase_change = { pore_radius = 40e-6 }
+//! ```
+//!
+//! **Flow.** The faces between the two regions are no interior faces of
+//! the flow: each side gets a wall of its own (`phase-<name>-<region>`)
+//! with the mass flux of the phase change through it, so the liquid and
+//! the vapour are separate fluid parts with their own pressure levels
+//! (D194). The mass that leaves the liquid enters the vapour, face by
+//! face: ρ_l u_l·n = ρ_v u_v·n = ṁ″.
+//!
+//! **Energy.** The interface is at the saturation temperature of the
+//! local vapour pressure, T_i = T_sat(p₀ + p′) (IAPWS-IF97 for water, or
+//! the Clausius–Clapeyron line through a given point); the faces conduct
+//! nothing directly, each side conducts to T_i, and the jump of the two
+//! conduction fluxes is the latent heat of the mass flux,
+//!
+//!   ṁ″ Δh = q_l + q_v,  q = k (T_cell − T_i)/δ,
+//!
+//! with Δh the enthalpy the mass takes across the face: it leaves one
+//! side at the temperature of its cell and arrives on the other at T_i,
+//! and h_fg follows Kirchhoff's law about its value at the saturation
+//! level, h_fg(T) = L₀ + (c_v − c_l) T. So the energy of the two fluids
+//! closes exactly when what evaporates condenses.
+//!
+//! With `accommodation` the kinetic resistance of the interface (Schrage
+//! 1953, linearised after Carey 1992) acts in series with the liquid
+//! side. Mass that enters a side comes in at T_i.
+//!
+//! **Pressure level.** The vapour pressure p₀ is no input: in a steady
+//! state evaporation and condensation balance, Σ ṁ = 0, and that one
+//! condition gives the saturation temperature level T₀ (and
+//! p₀ = p_sat(T₀)) in closed form in every outer iteration, so the closed
+//! liquid and vapour parts stay compatible while the iteration converges.
+//! The operating point of the heat pipe then follows from the heat load
+//! and the condenser alone.
+//!
+//! **Capillary pressure.** The liquid pressure level is that of a flat
+//! meniscus at the wettest point (p_c = p_v − p_l = 0 at its minimum); the
+//! largest p_c along the interface is the capillary pressure the wick has
+//! to hold, reported against 2σ/r of `pore_radius` (the capillary limit;
+//! a wick that dries out, with a saturation of its own, is a later
+//! stage).
+
+use crate::case::FlowCase;
+use crate::cht::FluidView;
+use crate::diag::{self, Diagnostic};
+use crate::materials::RegionKind;
+use anyhow::Result;
+use foehncraft_core::exact::ExactSumIter as _;
+use foehncraft_kernels::steam;
+use serde::{Deserialize, Serialize};
+
+/// The change of the saturation level per outer iteration below which an
+/// interface counts as settled (K).
+pub const LEVEL_TOLERANCE: f64 = 1.0e-6;
+
+/// The prefix of the walls of a phase-change interface in the flow.
+pub const PREFIX: &str = "phase-";
+
+/// `phase_change = { .. }` of an `[interfaces.<name>]` entry.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct PhaseChangeSection {
+    /// A point (T in K, p in Pa) of the saturation line of a fluid that is
+    /// not water: the line is then Clausius–Clapeyron through it, with
+    /// `latent_heat` and the gas constant of the vapour. Left out: water,
+    /// IAPWS-IF97.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saturation_point: Option<[f64; 2]>,
+    /// Latent heat h_fg (J/kg); default that of water at the saturation
+    /// temperature (IAPWS-IF97).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latent_heat: Option<f64>,
+    /// Accommodation coefficient σ̂ (0 < σ̂ ≤ 1) of the kinetic interface
+    /// resistance (Schrage); left out: the interface is at T_sat on both
+    /// sides (no kinetic resistance).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accommodation: Option<f64>,
+    /// Effective pore radius r of the wick surface (m): the capillary
+    /// limit 2σ/r in the report.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pore_radius: Option<f64>,
+    /// Surface tension σ (N/m); default that of water at the saturation
+    /// temperature (IAPWS).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface_tension: Option<f64>,
+    /// Under-relaxation of the local saturation temperature against the
+    /// vapour pressure of the iteration (default 1, none): the offset of
+    /// T_i from the level follows the pressure field by this share per
+    /// outer iteration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pressure_relaxation: Option<f64>,
+    /// Under-relaxation of the mass flux the flow sees (default 1, none).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mass_relaxation: Option<f64>,
+    /// The saturation temperature the iteration starts from (K); default:
+    /// from the start temperatures of the two sides.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub initial_temperature: Option<f64>,
+}
+
+/// The saturation line of an interface.
+#[derive(Debug, Clone, Copy)]
+enum Line {
+    /// Water (IAPWS-IF97).
+    Water,
+    /// Clausius–Clapeyron through (T, p) with h_fg and the gas constant.
+    Clapeyron {
+        t: f64,
+        p: f64,
+        h_fg: f64,
+        r_gas: f64,
+    },
+}
+
+impl Line {
+    fn p_sat(self, t: f64) -> f64 {
+        match self {
+            Line::Water => steam::p_sat(t),
+            Line::Clapeyron {
+                t: t0,
+                p,
+                h_fg,
+                r_gas,
+            } => p * (h_fg / r_gas * (1.0 / t0 - 1.0 / t)).exp(),
+        }
+    }
+
+    /// dT_sat/dp at `t` (K/Pa).
+    fn dt_dp(self, t: f64) -> f64 {
+        let h = 0.01;
+        2.0 * h / (self.p_sat(t + h) - self.p_sat(t - h))
+    }
+}
+
+/// One face of a phase-change interface.
+#[derive(Debug, Clone)]
+struct Face {
+    /// The cells of the full mesh on the liquid and on the vapour side.
+    liquid: u32,
+    vapour: u32,
+    /// The cells of the flow on the two sides.
+    liquid_flow: u32,
+    vapour_flow: u32,
+    /// The boundary faces of the flow (index among its boundary faces).
+    liquid_b: usize,
+    vapour_b: usize,
+    /// Area (m²) and the unit normal from the liquid to the vapour.
+    area: f64,
+    normal: [f64; 3],
+    /// Normal distances of the two cell centroids to the face (m).
+    dl: f64,
+    dv: f64,
+}
+
+/// One phase-change interface of a flow.
+#[derive(Debug, Clone)]
+pub struct Interface {
+    /// The `[interfaces]` entry.
+    pub name: String,
+    /// The regions on the liquid and on the vapour side.
+    pub liquid: String,
+    /// See `liquid`.
+    pub vapour: String,
+    sec: PhaseChangeSection,
+    line: Line,
+    faces: Vec<Face>,
+    /// c_p of the liquid and of the vapour (J/(kg K)).
+    cp_l: crate::materials::Curve,
+    cp_v: crate::materials::Curve,
+    /// The saturation temperature level T₀ (K) and its last change.
+    t0: f64,
+    change: f64,
+    /// The mass flow per face of the last update (kg/s, positive:
+    /// evaporation) and the interface temperature (K).
+    mdot: Vec<f64>,
+    ti: Vec<f64>,
+    /// The offset of T_i from the level by the local vapour pressure (K,
+    /// relaxed) and the mass flow the flow sees (kg/s, relaxed).
+    offset: Vec<f64>,
+    applied: Vec<f64>,
+    /// The level of the last energy solve and the net mass flow it left
+    /// at the interface (K, kg/s): the secant step of the level.
+    previous: Option<(f64, f64)>,
+    /// The net mass flow the last energy solve left at the interface
+    /// over the mass flow that evaporates: the residual of the level.
+    residual: f64,
+}
+
+/// The phase-change interfaces of a flow (`None` without any).
+#[derive(Debug, Clone)]
+pub struct Interfaces {
+    list: Vec<Interface>,
+    /// Number of boundary faces before the first face (the interior
+    /// faces of the flow).
+    ni: usize,
+}
+
+/// The names of the two walls of interface `name` between `liquid` and
+/// `vapour`.
+pub fn wall_names(name: &str, liquid: &str, vapour: &str) -> [String; 2] {
+    [
+        format!("{PREFIX}{name}-{liquid}"),
+        format!("{PREFIX}{name}-{vapour}"),
+    ]
+}
+
+/// True for a case with a phase-change interface.
+pub fn any(case: &FlowCase) -> bool {
+    let full = case.fluid_view.as_ref().map_or(case, |v| &v.full_case);
+    full.interfaces.values().any(|i| i.phase_change.is_some())
+}
+
+fn bad(name: &str, msg: String) -> anyhow::Error {
+    diag::err(Diagnostic::new(diag::CHT_INTERFACE, msg).key(format!("interfaces.{name}")))
+}
+
+/// The checks of the phase-change interfaces (the case as written).
+pub fn validate(case: &FlowCase) -> Result<()> {
+    for (name, sec) in &case.interfaces {
+        let Some(pc) = &sec.phase_change else {
+            continue;
+        };
+        let [l, v] = &sec.regions;
+        if sec.contact_resistance.is_some() || sec.thin_wall.is_some() {
+            return Err(bad(
+                name,
+                format!(
+                    "[interfaces.{name}] phase_change with a contact resistance or a thin wall: \
+                     a phase-change interface is the free surface of the liquid"
+                ),
+            ));
+        }
+        let kind = |n: &str| case.regions.get(n).map(|r| r.kind);
+        if !matches!(kind(l), Some(RegionKind::Porous | RegionKind::Fluid))
+            || kind(v) != Some(RegionKind::Fluid)
+            || !crate::energy::own_fluid(case, v)
+        {
+            return Err(bad(
+                name,
+                format!(
+                    "[interfaces.{name}] phase_change: regions = [\"{l}\", \"{v}\"] names the \
+                     liquid side first (a porous or a fluid region with the liquid) and the \
+                     vapour side second (a fluid region with a material of its own, the vapour)"
+                ),
+            ));
+        }
+        let positive = |v: Option<f64>, what: &str| match v {
+            Some(x) if !(x.is_finite() && x > 0.0) => Err(bad(
+                name,
+                format!("[interfaces.{name}] phase_change {what} = {x}: positive"),
+            )),
+            _ => Ok(()),
+        };
+        positive(pc.latent_heat, "latent_heat")?;
+        positive(pc.pore_radius, "pore_radius")?;
+        positive(pc.surface_tension, "surface_tension")?;
+        positive(pc.initial_temperature, "initial_temperature")?;
+        for (v, what) in [
+            (pc.pressure_relaxation, "pressure_relaxation"),
+            (pc.mass_relaxation, "mass_relaxation"),
+        ] {
+            if let Some(x) = v
+                && !(x > 0.0 && x <= 1.0)
+            {
+                return Err(bad(
+                    name,
+                    format!("[interfaces.{name}] phase_change {what} = {x}: 0 < value ≤ 1"),
+                ));
+            }
+        }
+        if let Some(a) = pc.accommodation
+            && !(a > 0.0 && a <= 1.0)
+        {
+            return Err(bad(
+                name,
+                format!("[interfaces.{name}] phase_change accommodation = {a}: 0 < σ̂ ≤ 1"),
+            ));
+        }
+        if let Some([t, p]) = pc.saturation_point {
+            if !(t > 0.0 && p > 0.0 && t.is_finite() && p.is_finite()) {
+                return Err(bad(
+                    name,
+                    format!(
+                        "[interfaces.{name}] phase_change saturation_point = [{t}, {p}]: a \
+                         temperature (K) and a pressure (Pa), both positive"
+                    ),
+                ));
+            }
+            if pc.latent_heat.is_none() {
+                return Err(bad(
+                    name,
+                    format!(
+                        "[interfaces.{name}] phase_change saturation_point needs latent_heat \
+                         (J/kg): the line is Clausius–Clapeyron through the point"
+                    ),
+                ));
+            }
+        }
+        let unsupported = if case.energy.is_none() {
+            Some("no energy equation ([energy])")
+        } else if !crate::cht::is_cht(case) {
+            Some("no solid region (the wall of the heat pipe: [regions.<name>] kind = \"solid\")")
+        } else if case.time.is_some() {
+            Some(
+                "a transient run (the storage of vapour and liquid at the interface is a later \
+                 stage)",
+            )
+        } else if !case.turbulence.is_laminar() {
+            Some("a turbulence model")
+        } else if case.gravity.is_some() {
+            Some("gravity")
+        } else if case.run.restart.is_some() {
+            Some("a restart")
+        } else {
+            None
+        };
+        if let Some(w) = unsupported {
+            return Err(bad(
+                name,
+                format!("[interfaces.{name}] phase_change does not work with {w} in this version"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+impl Interfaces {
+    /// The interfaces of the flow case `case` (the fluid view) on its mesh
+    /// `flow_mesh`, or `None` without any.
+    pub fn create(case: &FlowCase, flow_mesh: &foehncraft_mesh::Mesh) -> Result<Option<Self>> {
+        let Some(view) = case.fluid_view.as_ref() else {
+            return Ok(None);
+        };
+        let full = &view.full_case;
+        if !full.interfaces.values().any(|i| i.phase_change.is_some()) {
+            return Ok(None);
+        }
+        let env = full.env()?;
+        let ni = flow_mesh.n_interior_faces();
+        let mut list = Vec::new();
+        for (name, isec) in &full.interfaces {
+            let Some(sec) = &isec.phase_change else {
+                continue;
+            };
+            let [l, v] = &isec.regions;
+            let [wl, wv] = wall_names(name, l, v);
+            let (Some(pl), Some(pv)) = (flow_mesh.boundary(&wl), flow_mesh.boundary(&wv)) else {
+                return Err(bad(
+                    name,
+                    format!(
+                        "[interfaces.{name}] phase_change: regions `{l}` and `{v}` do not touch \
+                         (no face between them)"
+                    ),
+                ));
+            };
+            let faces = faces_of(view, flow_mesh, pl.range(), pv.range(), ni)?;
+            let fl = crate::energy::fluid_of(full, &env, Some(l))?;
+            let fv = crate::energy::fluid_of(full, &env, Some(v))?;
+            let line = match sec.saturation_point {
+                None => Line::Water,
+                Some([t, p]) => {
+                    let curves = crate::density::region_curves(full)?;
+                    let r_gas = curves
+                        .iter()
+                        .find(|c| &c.0 == v)
+                        .and_then(|c| c.1.ideal_gas().map(|pm| c.2 / pm))
+                        .ok_or_else(|| {
+                            bad(
+                                name,
+                                format!(
+                                    "[interfaces.{name}] phase_change saturation_point: the \
+                                     vapour `{v}` needs an ideal-gas density (its gas constant)"
+                                ),
+                            )
+                        })?;
+                    Line::Clapeyron {
+                        t,
+                        p,
+                        h_fg: sec.latent_heat.expect("checked by validate"),
+                        r_gas,
+                    }
+                }
+            };
+            let n = faces.len();
+            list.push(Interface {
+                name: name.clone(),
+                liquid: l.clone(),
+                vapour: v.clone(),
+                sec: sec.clone(),
+                line,
+                faces,
+                cp_l: fl.cp,
+                cp_v: fv.cp,
+                t0: sec.initial_temperature.unwrap_or(f64::NAN),
+                change: f64::INFINITY,
+                mdot: vec![0.0; n],
+                ti: vec![f64::NAN; n],
+                offset: vec![0.0; n],
+                applied: vec![0.0; n],
+                previous: None,
+                residual: f64::INFINITY,
+            });
+        }
+        Ok(Some(Self { list, ni }))
+    }
+
+    /// Before outer iteration `next`: the saturation level, the interface
+    /// temperatures and the mass fluxes from the current fields; the
+    /// conditions of the energy equation, the wall velocities of the flow
+    /// and the pressure of the vapour.
+    pub fn before_iteration(&mut self, fl: &mut crate::simplec::Flow) -> Result<()> {
+        let ni = self.ni;
+        let p = fl.dev.download(fl.f.p)?;
+        let mut ub = fl.bc.ub.clone();
+        let mut rows: Vec<(u32, f64, f64)> = Vec::new();
+        let mut pressures: Vec<(String, f64)> = Vec::new();
+        {
+            let c = fl.cht.as_deref_mut().expect("a conjugate case");
+            let fe = &mut c.fe;
+            let Some(phi) = fe.scalars.as_ref().and_then(|s| s.energy_phi()) else {
+                anyhow::bail!("a phase-change interface needs the energy equation");
+            };
+            let t = fe.dev.download(phi)?;
+            let (_, _, k) = fe
+                .scalars
+                .as_ref()
+                .and_then(|s| s.energy_cell_materials(&t))
+                .expect("the energy equation");
+            for i in &mut self.list {
+                // the dynamic pressure of the vapour along the interface
+                // about its area mean
+                let area: f64 = i.faces.iter().map(|f| f.area).exact_sum();
+                let pm: f64 = i
+                    .faces
+                    .iter()
+                    .map(|f| p[f.vapour_flow as usize] * f.area)
+                    .exact_sum()
+                    / area;
+                if i.t0.is_nan() {
+                    i.t0 = i
+                        .faces
+                        .iter()
+                        .map(|f| 0.5 * (t[f.liquid as usize] + t[f.vapour as usize]) * f.area)
+                        .exact_sum()
+                        / area;
+                }
+                let t_old = i.t0;
+                let p0 = i.line.p_sat(t_old);
+                let h_fg = i.h_fg(t_old);
+                let slope = i.line.dt_dp(t_old);
+                // the conductances of the two sides (W/K) and the offsets
+                // of T_i from the level
+                let wp = i.sec.pressure_relaxation.unwrap_or(1.0);
+                let wm = i.sec.mass_relaxation.unwrap_or(1.0);
+                // the temperatures were solved with the offsets of the
+                // last call: the mass fluxes of the flow are the heat
+                // fluxes of that solution (`solved`); the pressure acts
+                // on them through the next energy solve only
+                let solved = i.offset.clone();
+                for (o, f) in i.offset.iter_mut().zip(&i.faces) {
+                    let new = slope * (p[f.vapour_flow as usize] - pm);
+                    *o += wp * (new - *o);
+                }
+                let g: Vec<(f64, f64, f64)> = i
+                    .faces
+                    .iter()
+                    .enumerate()
+                    .map(|(j, f)| {
+                        let rho_v = fl.phys.rho_face_at(ni + f.vapour_b);
+                        let rl = f.dl / k[f.liquid as usize]
+                            + i.sec.accommodation.map_or(0.0, |a| {
+                                1.0 / kinetic_coefficient(a, h_fg, rho_v, t_old, p0)
+                            });
+                        (f.area / rl, f.area * k[f.vapour as usize] / f.dv, solved[j])
+                    })
+                    .collect();
+                // the enthalpy jump of the mass that crosses a face: the
+                // liquid leaves at its cell temperature and arrives as
+                // vapour at T_i (evaporation), or the vapour leaves at its
+                // cell temperature and arrives as liquid at T_i
+                // (condensation). With h_l = c_l T and h_v = c_v T + L₀
+                // the latent heat follows Kirchhoff's law,
+                // h_fg(T) = L₀ + (c_v − c_l) T, so the energy of the two
+                // fluids closes exactly when Σ ṁ = 0
+                let (cl0, cv0) = (i.cp_l.at(t_old), i.cp_v.at(t_old));
+                let l0 = h_fg - (cv0 - cl0) * t_old;
+                let jump = |evaporates: bool, ti: f64, tl: f64, tv: f64| {
+                    if evaporates {
+                        l0 + cv0 * ti - cl0 * tl
+                    } else {
+                        l0 + cv0 * tv - cl0 * ti
+                    }
+                };
+                // the mass flow of every face at the level `lv` (kg/s)
+                let flows = |lv: f64| -> Vec<f64> {
+                    i.faces
+                        .iter()
+                        .zip(&g)
+                        .map(|(f, &(gl, gv, d))| {
+                            let (tl, tv) = (t[f.liquid as usize], t[f.vapour as usize]);
+                            let ti = lv + d;
+                            let q = gl * (tl - ti) + gv * (tv - ti);
+                            q / jump(q > 0.0, ti, tl, tv)
+                        })
+                        .collect()
+                };
+                // the level at which evaporation and condensation balance
+                // with the current temperatures, Σ ṁ = 0: the mass fluxes
+                // of the flow (compatible closed parts in every iteration)
+                let mut tc = t_old;
+                for _ in 0..4 {
+                    let (mut num, mut den) = (Vec::new(), Vec::new());
+                    for (f, &(gl, gv, d)) in i.faces.iter().zip(&g) {
+                        let (tl, tv) = (t[f.liquid as usize], t[f.vapour as usize]);
+                        let ti = tc + d;
+                        let q = gl * (tl - ti) + gv * (tv - ti);
+                        let j = jump(q > 0.0, ti, tl, tv);
+                        num.push((gl * (tl - d) + gv * (tv - d)) / j);
+                        den.push((gl + gv) / j);
+                    }
+                    tc = num.iter().exact_sum() / den.iter().exact_sum();
+                }
+                // the level of the energy equation: the net mass flow M
+                // the last solve left at the interface is zero at
+                // convergence; M is nearly affine in the level, so a
+                // secant step finds it (the balance level alone creeps:
+                // the cells at the interface follow the level they were
+                // solved with)
+                let net: f64 = flows(t_old).iter().exact_sum();
+                let scale: f64 = flows(t_old).iter().map(|m| m.abs()).exact_sum();
+                let secant = i.previous.and_then(|(tp, np)| {
+                    let dn = net - np;
+                    (dn.abs() > 1e-14 * scale && tp != t_old)
+                        .then(|| t_old - net * (t_old - tp) / dn)
+                });
+                i.previous = Some((t_old, net));
+                i.t0 = match secant {
+                    Some(ts) if ts.is_finite() => t_old + (ts - t_old).clamp(-10.0, 10.0),
+                    _ => tc,
+                };
+                i.change = (i.t0 - t_old).abs().max((tc - t_old).abs());
+                i.residual = if scale > 0.0 {
+                    2.0 * net.abs() / scale
+                } else {
+                    f64::INFINITY
+                };
+                let balanced = flows(tc);
+                for (j, (f, &(gl, gv, _))) in i.faces.iter().zip(&g).enumerate() {
+                    let ti = i.t0 + i.offset[j];
+                    let m = balanced[j];
+                    i.ti[j] = ti;
+                    i.mdot[j] = m;
+                    // each side conducts to T_i; mass that enters a side
+                    // comes in at T_i
+                    let cl = (-m).max(0.0) * i.cp_l.at(ti);
+                    let cv = m.max(0.0) * i.cp_v.at(ti);
+                    rows.push((f.liquid, (gl + cl) * ti, gl + cl));
+                    rows.push((f.vapour, (gv + cv) * ti, gv + cv));
+                    // the wall velocities: out of the liquid, into the
+                    // vapour
+                    let rho_l = fl.phys.rho_face_at(ni + f.liquid_b);
+                    let rho_v = fl.phys.rho_face_at(ni + f.vapour_b);
+                    i.applied[j] += wm * (m - i.applied[j]);
+                    let ma = i.applied[j];
+                    let (ul, uv) = (ma / (rho_l * f.area), ma / (rho_v * f.area));
+                    for (u, n) in ub.iter_mut().zip(f.normal) {
+                        u[f.liquid_b] = n * ul;
+                        u[f.vapour_b] = n * uv;
+                    }
+                }
+                pressures.push((i.vapour.clone(), i.line.p_sat(i.t0)));
+            }
+            let (sc, dev) = (fe.scalars.as_mut().expect("scalars"), fe.dev.as_mut());
+            sc.set_energy_phase(dev, Some(rows))?;
+        }
+        fl.set_boundary_velocity(&ub)?;
+        if let Some(d) = fl.density.as_deref_mut() {
+            for (region, p0) in &pressures {
+                d.set_region_pressure(region, *p0);
+            }
+        }
+        Ok(())
+    }
+
+    /// True when the saturation levels stopped changing (`level`, K) and
+    /// the net mass flow left at each interface is below `tolerance` times
+    /// the mass flow that evaporates.
+    pub fn settled(&self, level: f64, tolerance: f64) -> bool {
+        self.list
+            .iter()
+            .all(|i| i.change <= level && i.residual <= tolerance)
+    }
+
+    /// The worst change of the saturation level (K) and the worst net mass
+    /// flow over the evaporating one: the two numbers of the stop test.
+    pub fn residuals(&self) -> [f64; 2] {
+        self.list.iter().fold([0.0, 0.0], |a, i| {
+            [a[0].max(i.change), a[1].max(i.residual)]
+        })
+    }
+
+    /// The summaries of the interfaces at the end of a run.
+    pub fn summaries(&self, fl: &mut crate::simplec::Flow) -> Result<Vec<Summary>> {
+        let p = fl.dev.download(fl.f.p)?;
+        Ok(self
+            .list
+            .iter()
+            .map(|i| {
+                let area: f64 = i.faces.iter().map(|f| f.area).exact_sum();
+                let evap: f64 = i.mdot.iter().map(|m| m.max(0.0)).exact_sum();
+                let cond: f64 = i.mdot.iter().map(|m| (-m).max(0.0)).exact_sum();
+                let h_fg = i.h_fg(i.t0);
+                // p_c = p_v − p_l, zero at its smallest value (a flat
+                // meniscus at the wettest point)
+                let pc: Vec<f64> = i
+                    .faces
+                    .iter()
+                    .map(|f| p[f.vapour_flow as usize] - p[f.liquid_flow as usize])
+                    .collect();
+                let lo = pc.iter().copied().fold(f64::INFINITY, f64::min);
+                let hi = pc.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                let pv: Vec<f64> = i.faces.iter().map(|f| p[f.vapour_flow as usize]).collect();
+                let pl: Vec<f64> = i.faces.iter().map(|f| p[f.liquid_flow as usize]).collect();
+                let range = |v: &[f64]| {
+                    v.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+                        - v.iter().copied().fold(f64::INFINITY, f64::min)
+                };
+                let sigma = i
+                    .sec
+                    .surface_tension
+                    .unwrap_or_else(|| steam::surface_tension(i.t0));
+                let limit = i.sec.pore_radius.map(|r| 2.0 * sigma / r);
+                let (tlo, thi) =
+                    i.ti.iter()
+                        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| {
+                            (a.min(x), b.max(x))
+                        });
+                Summary {
+                    interface: i.name.clone(),
+                    liquid: i.liquid.clone(),
+                    vapour: i.vapour.clone(),
+                    faces: i.faces.len(),
+                    area,
+                    saturation_temperature: i.t0,
+                    saturation_pressure: i.line.p_sat(i.t0),
+                    interface_temperature: [tlo, thi],
+                    latent_heat: h_fg,
+                    evaporation: evap,
+                    condensation: cond,
+                    heat: evap * h_fg,
+                    mass_flux_max: i
+                        .mdot
+                        .iter()
+                        .zip(&i.faces)
+                        .map(|(m, f)| (m / f.area).abs())
+                        .fold(0.0, f64::max),
+                    vapour_pressure_drop: range(&pv),
+                    liquid_pressure_drop: range(&pl),
+                    capillary_pressure: hi - lo,
+                    capillary_limit: limit,
+                    capillary_use: limit.map(|l| (hi - lo) / l),
+                    level_change: i.change,
+                    level_residual: i.residual,
+                }
+            })
+            .collect())
+    }
+}
+
+impl Interface {
+    fn h_fg(&self, t: f64) -> f64 {
+        match (self.sec.latent_heat, self.line) {
+            (Some(h), _) => h,
+            (None, Line::Clapeyron { h_fg, .. }) => h_fg,
+            (None, Line::Water) => steam::saturation_t(t).map_or(f64::NAN, |s| s.h_fg()),
+        }
+    }
+}
+
+/// The heat transfer coefficient of the kinetic resistance of an
+/// evaporating or condensing interface (W/(m² K)), Schrage's relation
+/// linearised about saturation (Carey 1992, eq. 4.153): accommodation `a`,
+/// latent heat, vapour density, saturation temperature and pressure.
+pub fn kinetic_coefficient(a: f64, h_fg: f64, rho_v: f64, t_sat: f64, p_sat: f64) -> f64 {
+    let r_gas = p_sat / (rho_v * t_sat);
+    2.0 * a / (2.0 - a) * h_fg * h_fg * rho_v / t_sat
+        * (1.0 / (2.0 * std::f64::consts::PI * r_gas * t_sat)).sqrt()
+        * (1.0 - p_sat / (2.0 * rho_v * h_fg))
+}
+
+/// The faces of an interface from its two walls of the flow mesh.
+fn faces_of(
+    view: &FluidView,
+    flow_mesh: &foehncraft_mesh::Mesh,
+    liquid: std::ops::Range<usize>,
+    vapour: std::ops::Range<usize>,
+    ni: usize,
+) -> Result<Vec<Face>> {
+    let (mesh, geo) = (&view.mesh, &view.geo);
+    let by_full: std::collections::HashMap<u32, usize> =
+        vapour.map(|fv| (view.face[fv], fv)).collect();
+    let mut out = Vec::new();
+    for fl in liquid {
+        let full = view.face[fl] as usize;
+        let Some(&fv) = by_full.get(&(full as u32)) else {
+            anyhow::bail!("phase-change interface: a face without its vapour side");
+        };
+        let (s, area) = geo.normal_area(full);
+        let (lf, vf) = (flow_mesh.owner[fl], flow_mesh.owner[fv]);
+        let (lc, vc) = (view.cell[lf as usize], view.cell[vf as usize]);
+        // the unit normal of the full face points from its owner
+        let sign = if mesh.owner[full] == lc { 1.0 } else { -1.0 };
+        let normal = [sign * s[0], sign * s[1], sign * s[2]];
+        let dist = |c: u32| -> f64 {
+            (0..3)
+                .map(|d| {
+                    (geo.face_centroid[full][d] - geo.cell_centroid[c as usize][d]) * normal[d]
+                })
+                .sum::<f64>()
+                .abs()
+        };
+        out.push(Face {
+            liquid: lc,
+            vapour: vc,
+            liquid_flow: lf,
+            vapour_flow: vf,
+            liquid_b: fl - ni,
+            vapour_b: fv - ni,
+            area,
+            normal,
+            dl: dist(lc),
+            dv: dist(vc),
+        });
+    }
+    Ok(out)
+}
+
+/// One phase-change interface at the end of a run.
+#[derive(Debug, Clone, Serialize)]
+pub struct Summary {
+    /// The `[interfaces]` entry.
+    pub interface: String,
+    /// The region of the liquid and of the vapour.
+    pub liquid: String,
+    /// See `liquid`.
+    pub vapour: String,
+    /// Number of faces and their area (m²).
+    pub faces: usize,
+    /// See `faces`.
+    pub area: f64,
+    /// The saturation level T₀ (K) and p₀ = p_sat(T₀) (Pa): the operating
+    /// point of the vapour.
+    pub saturation_temperature: f64,
+    /// See `saturation_temperature`.
+    pub saturation_pressure: f64,
+    /// The lowest and the highest interface temperature (K).
+    pub interface_temperature: [f64; 2],
+    /// h_fg (J/kg).
+    pub latent_heat: f64,
+    /// The mass flows that evaporate and that condense (kg/s); equal in a
+    /// steady state.
+    pub evaporation: f64,
+    /// See `evaporation`.
+    pub condensation: f64,
+    /// The heat carried as latent heat (W).
+    pub heat: f64,
+    /// The largest mass flux (kg/(m² s)).
+    pub mass_flux_max: f64,
+    /// The range of the vapour pressure along the interface (Pa).
+    pub vapour_pressure_drop: f64,
+    /// The range of the liquid pressure along the interface (Pa).
+    pub liquid_pressure_drop: f64,
+    /// The largest capillary pressure p_v − p_l the wick has to hold
+    /// (Pa), with a flat meniscus at the wettest point.
+    pub capillary_pressure: f64,
+    /// The capillary limit 2σ/r (Pa), with `pore_radius`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capillary_limit: Option<f64>,
+    /// `capillary_pressure` over the limit: above 1 the wick dries out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capillary_use: Option<f64>,
+    /// The last change of the saturation level (K).
+    pub level_change: f64,
+    /// The net mass flow the last energy solve left at the interface over
+    /// the mass flow that evaporates (the residual of the level).
+    pub level_residual: f64,
+}

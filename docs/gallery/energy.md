@@ -14,6 +14,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 202 | [A thin-skin wall under a pulsating channel: the skin swing, fully coupled cycles at the end and the CHT restart](#cht-cycle-skin) | 7 | `[energy.cycle]` `skin`, `skin_harmonics`, `resolved_cycles`, `cycle_faces.csv` `t_wall_amplitude`, CHT `restart.h5` |
 | 208 | [A heated wall warmed up with the flow held, and a pulsating channel warmed up by the cycle loop](#cht-frozen-flow) | 7 | `[energy.frozen_flow]` `time_step`, `refresh_change`, `start`, `result.json` `frozen_flow`; `[energy.cycle] solid = "transient"`, `march_cycles`, `march_steps`, `cycle_coupling.csv` `march_jump` |
 | 206 | [Water and oil in counterflow across a steel plate: two fluids in one conjugate case](#two-fluids) | 7 | `[regions.<name>] kind = "fluid"` with `material`, `temperature`, fluid parts, REG003–REG006 |
+| – | [Heat pipe: wall, wick and vapour with evaporation and condensation at the wick surface](#heat-pipe) | step 31 | `[interfaces.<name>] phase_change`, `porous.effective_conductivity`, variable density with several fluids |
 | 379 | [Two concentric pipes with an air gap, one periodic module: three fluids and three solids](#periodic-cht) | 7 | periodic pairs through solid regions, `[boundary.<name>.energy] periodic = "heat-flux"`, `bulk_temperature`, a `mass_flow` drive per fluid part |
 | 221 | [Start values per region and per fluid part: every domain of an exchanger starts on its own](#start-values) | 7 | `[regions.<name>.initial]`, `temperature = "inlet"`, the start pressure of every fluid part from its own boundaries, REG007–REG010, `flow.json` `start_values` |
 | 238 | [The conservation ledger as data: a heated cavity's mass, kinetic and thermal accounts](#ledger) | 7 | `result.json` `balance.last.ledger` and `pairs`, `Rates::book`, thermal account |
@@ -696,6 +697,153 @@ target/release/foehn flow examples/cases/flow/cht_counterflow_two_fluids.toml --
 pip install matplotlib h5py numpy
 python3 -m tools.plot.cht_two_fluids docs/figures/gallery output/two_fluids
 ```
+
+<a id="heat-pipe"></a>
+## Heat pipe. A flat heat pipe: wall, wick and vapour with evaporation and condensation at the wick surface
+
+*The entry takes its number with the batch pull request.*
+
+<img src="../figures/gallery/heat_pipe_flat_slab.png" alt="Four panels of a flat heat pipe 100 mm long, the lower half 1.8 mm high, the height stretched. Top: the temperature in the copper wall, the wick and the vapour: 322.63 K in the wall of the heated end at the left, 322.23 K in the wall of the cooled end at the right, the vapour and the whole middle section within 0.03 K of 322.39 K. Second: the velocity of the vapour, up to 8.3 m/s at the mid-plane in the middle section, growing over the heated 20 mm and falling over the cooled 30 mm. Third: the velocity of the liquid in the wick, 0.85 mm/s back towards the heated end in the middle section. Bottom: the mass flux at the wick surface, 21 g/(m² s) of evaporation over the heated end and 14 g/(m² s) of condensation over the cooled end, with the vapour pressure, nearly constant, and the liquid pressure, which falls by 3115 Pa towards the heated end and stays just above the capillary limit of 3404 Pa" width="825" height="788">
+
+**The case.** `heat_pipe_flat_slab.toml` is a flat heat pipe as a planar
+slab, 100 mm long, of which the lower half is solved (the mid-plane of the
+vapour is a symmetry plane): a copper wall 0.3 mm thick, a sintered copper
+wick 0.5 mm thick, saturated with water, and 1 mm of vapour. The wall is
+heated with 50 kW/m² over its first 20 mm (1 W per mm of depth) and
+cooled over its last 30 mm by air (h = 1500 W/(m² K), 300 K); 50 mm in
+between are adiabatic. Three regions and one interface make the pipe:
+
+```toml
+[regions.wick]
+kind = "porous"
+zones = ["wick"]
+[regions.wick.porous]
+viscous = 1.0e11                 # 1/K (1/m²)
+porosity = 0.6
+solid = "copper-wall"
+effective_conductivity = { model = "sintered" }   # one temperature for water and copper
+
+[regions.core]
+kind = "fluid"
+zones = ["core"]
+material = "water-vapour"        # an ideal gas, its own density curve (MF-B)
+operating_pressure = 17200.0     # only the start value: the pressure follows the saturation state
+
+[interfaces.wick-surface]
+regions = ["wick", "core"]       # the liquid side first, the vapour side second
+phase_change = { pore_radius = 40e-6 }
+```
+
+**The model.** Three things had to be added to the conjugate solver.
+
+- *The wick has one temperature* (`effective_conductivity`): the water and
+  the copper of the wick are in local thermal equilibrium, and the region
+  conducts with an effective conductivity: a number, or a model from the
+  conductivities of the liquid and of the matrix (`parallel`, `series`,
+  `maxwell`, `sintered`, `halpin-tsai`). The liquid moves through it by
+  Darcy's law.
+- *The vapour is a fluid of its own with a variable density* (D194, stage
+  MF-B): every fluid of a case now follows its own density curve at its own
+  operating pressure, here an ideal gas beside liquid water.
+- *The surface of the wick is a phase-change interface* (D401). Its faces
+  are held at the saturation temperature of the local vapour pressure,
+  T_i = T_sat(p₀ + p′), in the energy equation of the whole pipe, which
+  stays one matrix. The heat that arrives by conduction in the wick and
+  does not leave into the vapour evaporates liquid (or, with the other
+  sign, vapour condenses): ṁ″ = (q_wick − q_vapour) / h_fg, with the
+  latent heat taken consistently with the heat capacities of the two
+  phases (Kirchhoff), so that the first law closes. This mass flux is the
+  wall velocity of both flows: the vapour is blown out of the wick surface
+  and sucked into it, the liquid the other way round.
+
+The operating point is no input. In a steady state as much condenses as
+evaporates; this one condition fixes the saturation level T₀ of the
+vapour, which the solver finds (a secant step on the net mass flow per
+outer iteration) together with p₀ = p_sat(T₀) and the density of the
+vapour. The level therefore follows from the heat load and from the
+cooling, as in a real pipe: more load or a weaker cooling give a hotter
+pipe at a higher pressure. The saturation line and the latent heat are
+those of water (IAPWS-IF97) by default; another fluid gives a point of its
+saturation line and its latent heat (`saturation_point`, `latent_heat`).
+
+With `accommodation` the interface gets the kinetic resistance of Schrage
+(in the linear form of Carey, *Liquid-Vapor Phase-Change Phenomena*) in
+series: the liquid surface is then warmer than T_sat where it evaporates
+and colder where vapour condenses. With a coefficient of 0.03 the heated
+wall is 1.8 K warmer (324.42 K); with 1 the resistance is negligible at
+this load.
+
+**Result.** The vapour settles at 322.389 K and 11.89 kPa. 4.195·10⁻⁷ kg/s
+evaporate and condense per mm of depth, which carries 0.99992 W of the
+1 W as latent heat; the rest is conduction in the wall and the wick along
+the pipe. The cooled wall takes 1 W to 10⁻⁸. The heated wall is at
+322.63 K and the cooled one at 322.23 K: 0.41 K over a transport length
+of 75 mm. A bar of the same cross-section would need a conductivity of
+about 10⁵ W/(m K) for that, 250 times that of copper.
+
+The pressures are the second result. The vapour loses 14.5 Pa along the
+pipe (a plane Poiseuille flow of the mean mass flow gives 12.4 Pa, the rest
+is the inertia of the blowing and suction). The liquid loses 3115 Pa in
+the wick (Darcy's law by hand: 3120 Pa). The menisci of the wick have to
+hold the difference between the two, 3129 Pa at the heated end; pores of
+40 µm radius hold 2σ/r = 3404 Pa at most. The pipe runs at 0.92 of its
+capillary limit, and the log says so:
+
+```
+Phase-change interfaces:
+
+Interface wick-surface  (liquid wick, vapour core, 100 faces)
+  Saturation state                 322.3889 K, 1.19E+04 Pa
+  Interface temperature            322.3804 to 322.4048 K
+  Evaporation, condensation        4.19E-07, 4.19E-07 kg/s
+  Heat carried as latent heat      1.00E+00 W
+  Pressure drop                    liquid 3.11E+03 Pa, vapour 1.45E+01 Pa
+  Capillary pressure               3.13E+03 Pa of 2σ/r = 3.40E+03 Pa  (0.919)
+```
+
+Above 1 the run ends with the warning CHT005: the wick would dry out at
+that load, and the result, which assumes a wet wick, is not physical
+there. The same numbers are in `flow.json` (`solves[].phase_change`). The
+run takes 42 iterations of the coupled solver, under 1 s; the same pipe
+on 200 × 36 and 400 × 72 cells (`heat_pipe_flat_slab_medium.toml`,
+`_fine.toml`) takes 45 and 66 iterations (3 s and 24 s) and gives the
+saturation state within 0.001 K and a vapour pressure drop of 13.4 and
+13.1 Pa. With the segregated SIMPLEC iteration the same meshes need about
+60, 190 and 660 iterations: the vapour is a creeping flow in a thin gap,
+where the momentum relaxation slows down with every refinement. The
+temperature is solved with the reduction multigrid as preconditioner
+(`[solver.energy] preconditioner = "reduction"`, 4 BiCGStab iterations
+per solve); the Jacobi default needs more than 500 on the stretched cells
+of the thin layers. The residual table has two columns of the interface beside
+the flow residuals: `dTsat`, the change of the saturation level per
+iteration (K), and `NetMass`, the net mass flow at the wick surface over
+the mass flow that evaporates; a run stops when the flow residuals are
+below the tolerance, `dTsat` below 10⁻⁶ K and `NetMass` below the
+tolerance.
+
+**What this version does not do.** The wick stays saturated: no dry-out
+front, no partly filled pores, no change of the meniscus radius with the
+load (the next stage; the capillary use above is its criterion). Steady
+and laminar only, no gravity (a pipe against gravity needs the hydrostatic
+pressure of the liquid in the capillary balance), no restart, CPU,
+one process. The pressure of the vapour acts on the saturation
+temperature through the energy solve of the next outer iteration (no
+relaxation needed here; `pressure_relaxation` is there for pipes whose
+vapour pressure drop is large against their temperature differences). No non-condensable
+gas, no boiling inside the wick, no sonic or entrainment limit. Checked
+by its balances and by hand calculations, not yet against a measured
+pipe.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/heat_pipe_flat_slab.toml --out output/heat_pipe
+pip install matplotlib h5py numpy
+python3 -m tools.plot.heat_pipe_flat_slab docs/figures/gallery output/heat_pipe
+```
+
+Recipe: [heat pipe](../recipes/energy.md#heat-pipe). Case files:
+`heat_pipe_flat_slab.toml`, `porous_equilibrium_wick_wall.toml` (a copper
+plate and a wick of one temperature in series, exact).
 
 <a id="periodic-cht"></a>
 ## 379. Two concentric pipes with an air gap, one periodic module: three fluids and three solids

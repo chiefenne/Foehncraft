@@ -18,6 +18,9 @@
 //!   a pressure boundary (REG003); a closed part with its own reference
 //!   cell and thermodynamic pressure comes with stage MF-B.
 //! - The log lists the parts, their regions and fluids (REG005).
+//! - With `[energy] density = "variable"` every fluid follows its own
+//!   ρ(T) at its own operating pressure (stage MF-B, [`crate::density`]);
+//!   a fluid of one number keeps it.
 
 use crate::bc::BoundaryCondition;
 use crate::case::FlowCase;
@@ -129,8 +132,14 @@ pub fn validate(case: &FlowCase) -> Result<()> {
     if !several(case) {
         return Ok(());
     }
-    let what = if crate::density::wanted(case) {
-        Some("the variable density (per-fluid density curves come with stage MF-B)")
+    let closed = case.energy.as_ref().is_some_and(|e| {
+        e.thermodynamic_pressure == crate::density::ThermodynamicPressure::ClosedVolume
+    });
+    let what = if crate::density::wanted(case) && closed {
+        Some(
+            "a closed volume of a variable density (the thermodynamic pressure of each closed \
+             part comes with the phase-change interface of the heat pipe stage)",
+        )
     } else if case.gravity.is_some() {
         Some("gravity and buoyancy (a buoyancy model per fluid comes with stage MF-C)")
     } else if !case.mrf.is_empty() || !case.sliding.is_empty() {
@@ -266,10 +275,13 @@ pub fn check(case: &FlowCase, mesh: &Mesh) -> Result<Vec<PartInfo>> {
         periodic[p.part[mesh.owner[f] as usize] as usize] = true;
     }
     if p.n > 1
-        && let Some((k, i)) = out
-            .iter()
-            .enumerate()
-            .find(|(k, i)| !i.pressure && !periodic[*k])
+        && let Some((k, i)) = out.iter().enumerate().find(|(k, i)| {
+            !i.pressure
+                    && !periodic[*k]
+                    // the closed liquid and vapour parts of a phase-change
+                    // interface take a reference cell each
+                    && !i.boundaries.iter().any(|b| b.starts_with(crate::phase::PREFIX))
+        })
     {
         return Err(diag::err(
             Diagnostic::new(

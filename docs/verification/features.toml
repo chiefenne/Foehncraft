@@ -1125,8 +1125,49 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/fluids.rs::counterflow_of_water_and_oil_follows_eps_ntu", what = "ε within 2 % of ε–NTU, the oil warms as much as the water cools (C_r = 1), water, plate and oil heat flows agree to 10⁻³" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/fluids.rs::two_fluids_touching_are_refused", what = "REG004 for two fluids sharing a face" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/fluids.rs::a_part_without_pressure_level_is_refused", what = "REG003 for a fluid part without a pressure boundary" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fluids.rs::variable_density_with_two_fluids_keeps_each_fluids_own_curve", what = "stage MF-B: with a variable density a gas and a liquid in one case each follow their own density curve at their own operating pressure" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fluids.rs::closed_volume_with_several_fluids_is_refused", what = "REG006 for a closed volume of a variable density with several fluids (without a phase-change interface)" },
 ]
 gaps = ["V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; no thin-wall run: thin walls between fluids come with MF-D)", "V7.34 (closed parts with their own reference and p₀) and V7.35 (tube-and-fin cell) not built yet (MF-B, MF-D)", "variable density, gravity, rotating zones and passive scalars refused with several fluids (REG006)", "one turbulence model for all fluids (models per region: MF-C)", "the shell and tube exchanger (application 203) is a demonstration: one mesh, the water-side heat flows swing by a few percent (C3), constant fluid properties, no comparison with a tube-bank correlation"]
+
+[[feature]]
+id = "cht.heat-pipe"
+area = "Conjugate heat transfer"
+title = "Heat pipes: phase-change interface between a wick and its vapour (D401, D403)"
+switch = "[interfaces.<name>] phase_change"
+decisions = ["D401", "D403"]
+model = true
+evidence = [
+  { kind = "consistency", case = "heat_pipe_flat_slab", test = "crates/foehncraft-flow/tests/heat_pipe.rs::flat_heat_pipe_carries_the_heat_as_latent_heat", what = "a flat heat pipe (wall, sintered wick with water, vapour) at 1 W: evaporation equals condensation, the cooled wall takes the load to 1e-6 (measured 1e-8), more than 99.9 % of the heat as latent heat, the liquid pressure drop within 2 % of Darcy's law by hand (3115 against 3120 Pa), the vapour pressure drop near plane Poiseuille flow (14.5 against 12.4 Pa plus inertia), capillary use 0.92", doc = "docs/gallery/energy.md#heat-pipe" },
+  { kind = "consistency", case = "heat_pipe_flat_slab_medium", what = "the same pipe on 200 x 36 cells: saturation at 322.388 K (coarse 322.389), vapour pressure drop 13.4 Pa (coarse 14.5), capillary use 0.920, the cooled wall takes the load", doc = "docs/gallery/energy.md#heat-pipe" },
+  { kind = "consistency", case = "heat_pipe_flat_slab_fine", what = "the same pipe on 400 x 72 cells (66 iterations of the coupled solver): saturation at 322.388 K, vapour pressure drop 13.1 Pa, capillary use 0.921", doc = "docs/gallery/energy.md#heat-pipe" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/heat_pipe.rs::kinetic_resistance_warms_the_evaporator", what = "an accommodation coefficient of 0.03 (Schrage) warms the heated wall (324.42 against 322.63 K) at the same heat balance" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/heat_pipe.rs::vapour_side_first_is_refused", what = "CHT004 when the vapour region is named first" },
+]
+gaps = [
+  "no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh",
+  "the wick stays saturated: no dry-out front, no liquid saturation, no meniscus radius that follows the load; the capillary use against 2σ/r and the warning CHT005 are the only limit",
+  "steady and laminar only, no gravity (no hydrostatic pressure in the capillary balance), no restart, CPU, one process",
+  "the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop",
+  "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick, no sonic or entrainment limit",
+]
+
+[[feature]]
+id = "porous.one-temperature"
+area = "Flow models"
+title = "Porous regions of one temperature with an effective conductivity (D402)"
+switch = "[regions.<name>.porous] effective_conductivity"
+decisions = ["D402"]
+model = true
+evidence = [
+  { kind = "exact", case = "porous_equilibrium_wick_wall", test = "crates/foehncraft-flow/tests/porous_equilibrium.rs::wick_on_a_wall_conducts_in_series", what = "a copper plate and a wick of one temperature in series between two temperatures: the heat flow is the exact value of the two resistances (10.246 W) with the sintered-wick k_eff", doc = "docs/gallery/energy.md#heat-pipe" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/porous_equilibrium.rs::effective_conductivity_models", what = "the models parallel, series, maxwell, sintered and halpin-tsai give their closed forms" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/porous_equilibrium.rs::equilibrium_with_two_temperature_keys_is_refused", what = "effective_conductivity together with the keys of the two-temperature model is refused" },
+]
+gaps = [
+  "no transient check of the storage ε ρ_f c_f + (1 − ε) ρ_s c_s",
+  "no thermal dispersion; k_eff is isotropic",
+]
 
 [[feature]]
 id = "cht.periodic"

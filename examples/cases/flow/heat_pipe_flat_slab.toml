@@ -1,0 +1,123 @@
+# A flat heat pipe as a planar slab (the lower half; the mid-plane of the
+# vapour core is a symmetry plane): a copper wall, a sintered copper wick
+# saturated with water, and the vapour core. Heat enters through the wall
+# at the evaporator (x < 20 mm), the water evaporates at the surface of the
+# wick, the vapour flows to the condenser (x > 70 mm), condenses and gives
+# its heat to the cooling air through the wall; the liquid returns through
+# the wick (Darcy flow).
+#
+# The phase-change interface `wick-surface` holds the surface of the wick
+# at the saturation temperature of the local vapour pressure; the
+# operating point (saturation temperature and pressure of the vapour) is
+# no input: it follows from the heat load and the condenser.
+case_format = "0.6"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.1, 0.0018, 0.001]
+cells = [100, 18, 1]
+split = [
+  { boundary = "ymin", axis = "x", at = 0.07, name = "condenser" },
+  { boundary = "ymin", axis = "x", at = 0.02, name = "adiabatic" },
+]
+zones = [
+  { name = "wall", lower = [0.0, 0.0, 0.0], upper = [0.1, 0.0003, 0.001] },
+  { name = "wick", lower = [0.0, 0.0003, 0.0], upper = [0.1, 0.0008, 0.001] },
+  { name = "core", lower = [0.0, 0.0008, 0.0], upper = [0.1, 0.0018, 0.001] },
+]
+
+[fluid]
+material = "water"
+temperature = 330.0
+
+[materials.water-vapour]
+kind = "gas"
+description = "water vapour as an ideal gas with constant c_p, k and mu (values near 330 K)"
+molar_mass = 0.01801528
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1900.0
+conductivity = 0.021
+viscosity = 1.05e-5
+
+[materials.copper-wall]
+kind = "solid"
+description = "copper with constant properties"
+density = 8960.0
+specific_heat = 385.0
+conductivity = 400.0
+
+[regions.wall]
+kind = "solid"
+zones = ["wall"]
+material = "copper-wall"
+
+[regions.wick]
+kind = "porous"
+zones = ["wick"]
+[regions.wick.porous]
+viscous = 1.0e11
+porosity = 0.6
+solid = "copper-wall"
+effective_conductivity = { model = "sintered" }
+source = "a sintered copper powder wick, permeability 1e-11 m2 (chosen)"
+
+[regions.core]
+kind = "fluid"
+zones = ["core"]
+material = "water-vapour"
+temperature = 330.0
+operating_pressure = 17200.0
+
+[interfaces.wick-surface]
+regions = ["wick", "core"]
+phase_change = { pore_radius = 40e-6 }
+
+[energy]
+initial = 330.0
+density = "variable"
+
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 50000.0
+[boundary.adiabatic]
+type = "wall"
+[boundary.adiabatic.energy]
+heat_flux = 0.0
+[boundary.condenser]
+type = "wall"
+[boundary.condenser.energy]
+heat_transfer_coefficient = 1500.0
+ambient_temperature = 300.0
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+# the coupled solver keeps the iteration count nearly independent of the
+# mesh (about 40 to 70 from 100 x 18 to 400 x 72 cells)
+[solver]
+algorithm = "coupled"
+tolerance = 1e-7
+max_iterations = 3000
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-8
+max_iter = 500
+# thin layers and stretched cells: Jacobi needs hundreds of iterations
+preconditioner = "reduction"
+
+[output]
+wall_csv = false

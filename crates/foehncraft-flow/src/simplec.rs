@@ -1731,7 +1731,8 @@ impl Flow {
         };
         // several fluid parts with periodic pairs (one rank): the closed
         // parts get reference cells, the driving acts on its own part
-        let (part, n_parts) = if bc.drives.is_empty() || target.ranks.is_some() {
+        let phase_walls = bc.phase_walls;
+        let (part, n_parts) = if (bc.drives.is_empty() && !phase_walls) || target.ranks.is_some() {
             (Vec::new(), 1)
         } else {
             cell_parts(&disc)
@@ -1755,7 +1756,7 @@ impl Flow {
                 closed_periodic[part[disc.owner[f] as usize] as usize] = true;
             }
             for k in 0..n_parts {
-                if closed_periodic[k]
+                if (closed_periodic[k] || phase_walls)
                     && !pinned[k]
                     && let Some(c) = part.iter().position(|&p| p as usize == k)
                 {
