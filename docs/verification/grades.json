@@ -2486,6 +2486,21 @@
    "range": {}
   },
   {
+   "id": "fog.handover",
+   "title": "Fog droplets above a radius handed over to spray parcels (C3, D400)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "one parcel per cell and node: the handed-over droplets of a node share one diameter",
+    "no measured fog-to-droplet data compared; the tests check the books and the robustness of the handover"
+   ],
+   "range": {}
+  },
+  {
    "id": "porous.moisture",
    "title": "Moist porous beds: drying and wetting by humid air, sugar drying baseline (392d)",
    "grade": "partial",
