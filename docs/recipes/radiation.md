@@ -15,6 +15,7 @@ Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bu
 | 387 | [Make FSCK and SLW look-up tables from line-by-line spectra](#kdist-tables) |
 | 387a | [Let a gas radiate by an FSCK or SLW look-up table in a conjugate case](#kdist-flow) |
 | 387f | [Build FSCK and SLW tables of real flue gas from HITEMP and use them in a flow](#kdist-hitemp) |
+| 393c | [Use spectral groups when a hot gas radiates through cold gas (multi-group FSCK)](#kdist-multigroup) |
 
 ---
 
@@ -769,5 +770,62 @@ call; set `[radiation] change` (for example 0.01) and report it.
 **Cases**: `examples/cases/flow/cht_flue_gas_duct_fsck.toml` with
 `hitemp_fsck.json` and `hitemp_slw.json`, made by
 `examples/cases/radiation/lbl_hitemp_tables.toml` (gallery 387f).
+
+[↑ back to top](#thermal-radiation)
+
+---
+
+<a id="kdist-multigroup"></a>
+## 393c. Use spectral groups when a hot gas radiates through cold gas (multi-group FSCK)
+
+**When.** A hot zone radiates through thick layers of much colder gas to a
+wall: a flame or a furnace core in front of cooled walls, a hot jet in a
+cold chamber. FSCK and SLW with one k-distribution then lose 5 to 11 % of
+the wall flux (gallery 393c). For thin cold layers (a duct with boundary
+layers of a few mm) one group is enough.
+
+**1. Check the slab first.** Put the temperatures and mole fractions of a
+line through your case into `[lbl.slab]` (as in
+`examples/cases/radiation/lbl_synthetic_multigroup.toml`) and compare
+groups against the exact slab:
+
+```toml
+[lbl.slab]
+walls = [{ temperature = 300.0 }, { temperature = 300.0 }]
+solver = "exact"
+fsck = { points = 8, split = 0.9, groups = 4 }
+```
+
+`lbl.json` `slab.fsck_wall_error` holds the errors of both walls. Keep
+at least 8 points per group (4 lose 9 %); 4 groups of 8 have the cost of
+one group of 32.
+
+**2. Build the table with groups.**
+
+```toml
+[[lbl.table]]
+model = "fsck"
+points = 8
+split = 0.9
+groups = 4
+reference = "flue"
+temperatures = [300.0, 500.0, 700.0, 900.0, 1100.0, 1300.0, 1500.0, 1700.0]
+fractions = { H2O = [0.05, 0.10, 0.15], CO2 = [0.03, 0.06, 0.09] }
+file = "my_fsck_groups.json"
+```
+
+The groups come from the reference mixture at the lowest and the highest
+table temperature; let the table span the temperatures of the case.
+
+**3. Use it** like any table: `[radiation.gas] model = "fsck"`,
+`table = "my_fsck_groups.json"`. Each radiation call solves one grey
+problem per grey gas (32 here), so it costs as much as a 32-point table.
+
+**Not with groups:** `model = "slw"` tables and the slab's `slw` (one group
+only). `correlation = "local"` or `"rank"` in the slab do not replace the
+groups.
+
+**Cases**: `examples/cases/radiation/lbl_synthetic_multigroup.toml`,
+`lbl_hitemp_slab.toml`, `lbl_hitemp_tables_groups.toml` (gallery 393c).
 
 [↑ back to top](#thermal-radiation)

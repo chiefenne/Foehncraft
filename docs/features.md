@@ -310,7 +310,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   H₂O/CO₂ built from HITEMP (in the repository, `hitemp_fsck.json` and
   `hitemp_slw.json`; the line lists stay outside) FSCK and SLW agree within
   0.4 % and WSGG of Bordbar 2014 lands 2 % above them
-  ([gallery 387f](gallery/radiation.md#kdist-hitemp)); the controller of
+  ([gallery 387f](gallery/radiation.md#kdist-hitemp)). One k-distribution
+  over the whole spectrum loses 6 to 11 % of the wall flux where a hot core
+  radiates through thick cold layers; FSCK with spectral groups (`groups`
+  in `[lbl.slab] fsck` and `[[lbl.table]]`, Zhang & Modest 2003) brings a
+  slab of real H₂O/CO₂ within 1 and 2 % of the exact line-by-line solution
+  with the same 32 grey gases, and the flow reads such a table like any
+  other ([gallery 393c](gallery/radiation.md#kdist-multigroup)); the controller of
   the radiation calls sums the change of the emission with its sign over
   blocks of neighbouring cells, so a thick gas settles like a thin one.
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element

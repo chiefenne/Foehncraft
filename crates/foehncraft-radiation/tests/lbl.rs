@@ -8,7 +8,8 @@ use foehncraft_radiation::kdist_table::KdistTable;
 use foehncraft_radiation::lbl::boxmc::{self, BoxDomain, BoxWall};
 use foehncraft_radiation::lbl::hitran::{Partition, PartitionSet};
 use foehncraft_radiation::lbl::kdist::{
-    GQuadrature, fsck_slab_points, molar_density, slw_quadrature,
+    GQuadrature, fsck_slab_points, local_slab_points, molar_density, multigroup_slab_points,
+    rank_slab_points, scaling_groups, slw_quadrature,
 };
 use foehncraft_radiation::lbl::slab::{self, McSettings, Slab, SlabWall};
 use foehncraft_radiation::lbl::spectrum::{
@@ -598,6 +599,112 @@ fn slw_converges_to_the_line_by_line_slab_and_to_fsck() {
 }
 
 #[test]
+fn rank_correlation_keeps_each_layers_planck_mean_and_the_isothermal_slab() {
+    let g = Grid::new(1100.0, 4300.0, 0.05).unwrap();
+    let cold = SlabWall {
+        temperature: 300.0,
+        emissivity: 1.0,
+    };
+    let temps = [800.0, 1400.0, 1800.0, 1200.0, 600.0];
+    let spectra = synthetic_spectra(&temps, &g);
+    let s = Slab {
+        thickness: vec![0.1; 5],
+        temperature: temps.to_vec(),
+        spectrum: vec![0, 1, 2, 3, 4],
+        walls: [cold; 2],
+    };
+    let q = GQuadrature::two_panel(64, 0.9);
+    // the Planck means do not depend on T_b; 64 points leave a few percent
+    // of quadrature error where k varies by decades inside a cell
+    for t_b in [1000.0, 1800.0, 2500.0] {
+        let pts = rank_slab_points(&s, &spectra, &g, t_b, &q);
+        for (j, &t) in temps.iter().enumerate() {
+            let e = spectrum::integrate(&g, |i| planck(g.eta(i), t));
+            let mean = spectrum::integrate(&g, |i| spectra[j][i] * planck(g.eta(i), t)) / e;
+            let sum: f64 = pts
+                .iter()
+                .map(|p| p.weight * p.kappa[j] * p.emission[j])
+                .sum();
+            let got = sum / e;
+            assert!(
+                (got / mean - 1.0).abs() < 6e-2,
+                "T_b {t_b}, layer {j}: Planck mean {got} vs {mean}"
+            );
+        }
+    }
+    // one isothermal layer: exact up to the quadrature, as with a reference
+    let iso = Slab {
+        thickness: vec![0.05; 10],
+        temperature: vec![1500.0; 10],
+        spectrum: vec![0; 10],
+        walls: [cold; 2],
+    };
+    let sp = synthetic_spectra(&[1500.0], &g);
+    let ex = slab::exact(&iso, &sp, &g).unwrap();
+    let pts = rank_slab_points(&iso, &sp, &g, 1500.0, &GQuadrature::two_panel(32, 0.9));
+    let r = slab::exact_points(&iso.thickness, &pts).unwrap();
+    let e = r.wall_net[0] / ex.wall_net[0] - 1.0;
+    assert!(e.abs() < 2e-3, "isothermal wall error {e:.2e}");
+}
+
+#[test]
+fn multi_group_fsck_is_the_single_group_for_one_group_and_closer_to_exact_with_four() {
+    let g = Grid::new(1100.0, 4300.0, 0.05).unwrap();
+    let cold = SlabWall {
+        temperature: 300.0,
+        emissivity: 1.0,
+    };
+    // a hot core between cold layers: the lines of the hot gas are not
+    // those the cold gas absorbs
+    let temps = [450.0, 700.0, 1400.0, 1800.0, 1400.0, 700.0, 450.0, 400.0];
+    let spectra = synthetic_spectra(&temps, &g);
+    let s = Slab {
+        thickness: vec![0.1; temps.len()],
+        temperature: temps.to_vec(),
+        spectrum: (0..temps.len()).collect(),
+        walls: [cold; 2],
+    };
+    let q = GQuadrature::two_panel(16, 0.9);
+    let ex = slab::exact(&s, &spectra, &g).unwrap();
+    let all: Vec<u32> = (0..g.n as u32).collect();
+    for local in [false, true] {
+        let single = if local {
+            local_slab_points(&s, &spectra, &g, &spectra[3], 1800.0, &q)
+        } else {
+            fsck_slab_points(&s, &spectra, &g, &spectra[3], 1800.0, &q)
+        };
+        let one = multigroup_slab_points(
+            &s,
+            &spectra,
+            &g,
+            &spectra[3],
+            1800.0,
+            &q,
+            std::slice::from_ref(&all),
+            local,
+        );
+        let a = slab::exact_points(&s.thickness, &single).unwrap();
+        let b = slab::exact_points(&s.thickness, &one).unwrap();
+        for side in 0..2 {
+            let d = b.wall_net[side] / a.wall_net[side] - 1.0;
+            assert!(d.abs() < 1e-9, "one group, wall {side}: {d:.2e}");
+        }
+        let groups = scaling_groups(&spectra[3], &spectra[7], &g, 1800.0, 4);
+        assert_eq!(groups.iter().map(Vec::len).sum::<usize>(), g.n);
+        let pts = multigroup_slab_points(&s, &spectra, &g, &spectra[3], 1800.0, &q, &groups, local);
+        let m = slab::exact_points(&s.thickness, &pts).unwrap();
+        for side in 0..2 {
+            let e1 = (a.wall_net[side] / ex.wall_net[side] - 1.0).abs();
+            let e4 = (m.wall_net[side] / ex.wall_net[side] - 1.0).abs();
+            assert!(
+                e4 < 0.5 * e1 && e4 < 0.1,
+                "local {local}, wall {side}: 4 groups {e4:.3} vs 1 group {e1:.3}"
+            );
+        }
+    }
+}
+
+#[test]
 fn fsck_and_slw_tables_reproduce_the_direct_slab() {
     let g = Grid::new(1100.0, 4300.0, 0.02).unwrap();
     let lines = synthetic::example_bands(1, [1600.0, 3700.0], 3);
@@ -622,6 +729,80 @@ fn fsck_and_slw_tables_reproduce_the_direct_slab() {
             cross_sections: [1e-5, 1e2],
         },
     ];
+    // a multi-group table on its own grid points is the direct multi-group
+    // slab, and the layer emission keeps its sum over the grey gases
+    {
+        let spec = TableSpec {
+            model: TableModel::Fsck {
+                points: 8,
+                split: 0.9,
+            },
+            t0: 1800.0,
+            reference: st(1800.0, 0.2),
+            temperatures: vec![300.0, 600.0, 800.0, 1200.0, 1400.0, 1800.0],
+            species: vec![(1, "H2O".into())],
+            fractions: vec![vec![0.1, 0.2]],
+            provenance: "synthetic H2O-like bands".into(),
+            groups: 4,
+        };
+        let table = ktable::build(&spec, &g, spectrum).unwrap();
+        let table = KdistTable::from_json(&table.to_json().unwrap()).unwrap();
+        assert_eq!(table.n(), 32);
+        let temps = [800.0, 1400.0, 1800.0, 1200.0, 600.0];
+        let spectra: Vec<Vec<f64>> = temps
+            .iter()
+            .map(|&t| spectrum(&st(t, 0.2)).unwrap())
+            .collect();
+        let s = Slab {
+            thickness: vec![0.1; 5],
+            temperature: temps.to_vec(),
+            spectrum: vec![0, 1, 2, 3, 4],
+            walls: [cold; 2],
+        };
+        let groups = scaling_groups(
+            &spectrum(&st(1800.0, 0.2)).unwrap(),
+            &spectrum(&st(300.0, 0.2)).unwrap(),
+            &g,
+            1800.0,
+            4,
+        );
+        let direct = {
+            let pts = multigroup_slab_points(
+                &s,
+                &spectra,
+                &g,
+                &spectra[2],
+                1800.0,
+                &GQuadrature::two_panel(8, 0.9),
+                &groups,
+                false,
+            );
+            slab::exact_points(&s.thickness, &pts).unwrap()
+        };
+        let (pts, clamped) = ktable::slab_points(
+            &table,
+            &s.thickness,
+            &s.temperature,
+            &vec![vec![0.2]; 5],
+            [300.0, 300.0],
+        );
+        assert_eq!(clamped, 0);
+        let r = slab::exact_points(&s.thickness, &pts).unwrap();
+        for side in 0..2 {
+            let d = r.wall_net[side] / direct.wall_net[side] - 1.0;
+            assert!(d.abs() < 1e-9, "multi-group table, wall {side}: {d:.2e}");
+        }
+        let mut look = table.lookup();
+        let mut sh = vec![0.0; table.n()];
+        for &t in &spec.temperatures {
+            let sum = look.shares(t, &mut sh);
+            let band = integrate(&g, |i| planck(g.eta(i), t)) / (SIGMA * t.powi(4));
+            assert!(
+                (sum / band - 1.0).abs() < 1e-9,
+                "shares at {t} K: {sum} vs {band}"
+            );
+        }
+    }
     for model in models {
         let spec = TableSpec {
             model: model.clone(),
@@ -633,6 +814,7 @@ fn fsck_and_slw_tables_reproduce_the_direct_slab() {
             species: vec![(1, "H2O".into())],
             fractions: vec![vec![0.05, 0.1, 0.2, 0.3]],
             provenance: "synthetic H2O-like bands".into(),
+            groups: 1,
         };
         let table = ktable::build(&spec, &g, spectrum).unwrap();
         let table = KdistTable::from_json(&table.to_json().unwrap()).unwrap();

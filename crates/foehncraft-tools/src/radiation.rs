@@ -197,6 +197,11 @@ pub struct SlwSpec {
     /// The reference temperature (K; default: that of the reference state).
     #[serde(default)]
     pub t0: Option<f64>,
+    /// `reference` (the spectrum of the reference state orders every layer)
+    /// or `rank` (every layer's own spectrum, rank-correlated model of
+    /// Solovjov et al. 2017; T₀ is then the fixed blackbody temperature).
+    #[serde(default)]
+    pub correlation: Correlation,
     /// Also solve with each of these numbers of grey gases and write the
     /// wall fluxes against the exact slab to slw_convergence.csv.
     #[serde(default)]
@@ -242,6 +247,14 @@ pub struct TableSpec {
     /// SLW: smallest and largest supplemental cross section (m²/mol).
     #[serde(default = "slw_range")]
     pub cross_sections: [f64; 2],
+    /// FSCK: number of spectral groups (multi-group FSCK, Zhang & Modest
+    /// 2003; default 1). The spectrum is split by how the absorption of
+    /// the reference mixture changes from the lowest to the highest table
+    /// temperature, which keeps the lines that only a hot gas has apart
+    /// from those a cold gas absorbs; the table gets `groups × points`
+    /// grey gases.
+    #[serde(default = "one_group")]
+    pub groups: usize,
     /// The reference state (a state name); its pressure is the table's.
     pub reference: String,
     /// The reference temperature (K; default: that of the reference state).
@@ -254,6 +267,25 @@ pub struct TableSpec {
     /// File name in the output folder (default `<model>_table.json`).
     #[serde(default)]
     pub file: Option<String>,
+}
+
+fn one_group() -> usize {
+    1
+}
+
+/// How the layers of a slab are correlated on the g axis.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Correlation {
+    /// The spectrum of a reference state orders every layer.
+    #[default]
+    Reference,
+    /// The reference spectrum orders the layers and each layer's k is read
+    /// from its own k-distribution at its own temperature, which keeps its
+    /// emission (Cai & Modest 2014).
+    Local,
+    /// Every layer is ordered by its own spectrum (rank correlation).
+    Rank,
 }
 
 /// The g quadrature of the k-distribution methods.
@@ -272,6 +304,17 @@ pub struct FsckSpec {
     /// The reference temperature T₀ (K; default: that of φ₀).
     #[serde(default)]
     pub t0: Option<f64>,
+    /// `reference` (the spectrum of the reference state orders every layer)
+    /// or `rank` (every layer's own spectrum, rank-correlated model of
+    /// Solovjov et al. 2017; T₀ is then the fixed blackbody temperature).
+    #[serde(default)]
+    pub correlation: Correlation,
+    /// Number of spectral groups (multi-group FSCK of Zhang & Modest 2003;
+    /// 1 = the whole spectrum as one). The grid points are grouped by the
+    /// ratio of their absorption coefficient in the hottest and the coldest
+    /// layer; every group takes `points` g points.
+    #[serde(default = "one_group")]
+    pub groups: usize,
 }
 
 fn g_points() -> usize {
@@ -870,6 +913,7 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
             model,
             t0: ts.t0.unwrap_or(states[r].temperature),
             reference: states[r].clone(),
+            groups: ts.groups,
             temperatures: ts.temperatures.clone(),
             species,
             fractions: ts.fractions.values().cloned().collect(),
@@ -1054,9 +1098,51 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
                 };
                 let t_ref = f.t0.unwrap_or(states[r].temperature);
                 let q = quadrature(f.points, f.split)?;
-                let pts = kdist::fsck_slab_points(&slab, &spectra, &grid, &spectra[r], t_ref, &q);
+                let extreme = |hot: bool| {
+                    let it = 0..slab.temperature.len();
+                    let cmp = |a: &usize, b: &usize| {
+                        slab.temperature[*a].total_cmp(&slab.temperature[*b])
+                    };
+                    let j = if hot { it.max_by(cmp) } else { it.min_by(cmp) };
+                    slab.spectrum[j.unwrap_or(0)]
+                };
+                let pts = match f.correlation {
+                    _ if f.groups > 1 => {
+                        if !(2..=64).contains(&f.groups) || f.correlation == Correlation::Rank {
+                            return Err(bad(
+                                "slab: fsck groups must be 1 to 64, with correlation `reference` or `local`",
+                            ));
+                        }
+                        let groups = kdist::scaling_groups(
+                            &spectra[extreme(true)],
+                            &spectra[extreme(false)],
+                            &grid,
+                            t_ref,
+                            f.groups,
+                        );
+                        kdist::multigroup_slab_points(
+                            &slab,
+                            &spectra,
+                            &grid,
+                            &spectra[r],
+                            t_ref,
+                            &q,
+                            &groups,
+                            f.correlation == Correlation::Local,
+                        )
+                    }
+                    Correlation::Reference => {
+                        kdist::fsck_slab_points(&slab, &spectra, &grid, &spectra[r], t_ref, &q)
+                    }
+                    Correlation::Local => {
+                        kdist::local_slab_points(&slab, &spectra, &grid, &spectra[r], t_ref, &q)
+                    }
+                    Correlation::Rank => kdist::rank_slab_points(&slab, &spectra, &grid, t_ref, &q),
+                };
                 ctx.line(&format!(
-                    "slab FSCK: {} g points, reference state `{}` at {t_ref} K",
+                    "slab FSCK ({:?}): {} spectral group(s) of {} g points, reference state `{}` at {t_ref} K",
+                    f.correlation,
+                    f.groups.max(1),
                     q.w.len(),
                     l.state[r].name
                 ));
@@ -1092,15 +1178,25 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
                 let solve = |gases: usize| -> anyhow::Result<(usize, slab::SlabResult)> {
                     let (q, _) =
                         kdist::slw_quadrature(&spectra[r], &grid, t_ref, n_ref, gases, c0, c1);
-                    let pts =
-                        kdist::fsck_slab_points(&slab, &spectra, &grid, &spectra[r], t_ref, &q);
+                    let pts = match w.correlation {
+                        Correlation::Reference => {
+                            kdist::fsck_slab_points(&slab, &spectra, &grid, &spectra[r], t_ref, &q)
+                        }
+                        Correlation::Local => {
+                            kdist::local_slab_points(&slab, &spectra, &grid, &spectra[r], t_ref, &q)
+                        }
+                        Correlation::Rank => {
+                            kdist::rank_slab_points(&slab, &spectra, &grid, t_ref, &q)
+                        }
+                    };
                     let res = slab::exact_points(&slab.thickness, &pts)
                         .map_err(|e| bad(e.to_string()))?;
                     Ok((q.w.len(), res))
                 };
                 let (cells, res) = solve(w.gases)?;
                 ctx.line(&format!(
-                    "slab SLW: {cells} grey gases with weight, reference state `{}` at {t_ref} K",
+                    "slab SLW ({:?}): {cells} grey gases with weight, reference state `{}` at {t_ref} K",
+                    w.correlation,
                     l.state[r].name
                 ));
                 if !w.convergence.is_empty()

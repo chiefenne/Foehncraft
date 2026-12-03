@@ -31,6 +31,9 @@ envelope is on standard output ([gallery 171](../gallery/runs.md#tool-registry),
 | `lbl_synthetic_tables.json` | `radiation.lbl` | FSCK and SLW look-up tables and the slab solved with them, into `output/lbl_synthetic_tables` ([gallery 387](../gallery/radiation.md#kdist-tables)) |
 | `lbl_flue_gas_tables.json` | `radiation.lbl` | the FSCK and SLW tables of the flue-gas duct into `output/lbl_flue_gas_tables` ([gallery 387a](../gallery/radiation.md#kdist-flow)) |
 | `lbl_hitemp_tables.json` | `radiation.lbl` | the FSCK and SLW tables of real flue gas from HITEMP into `output/lbl_hitemp_tables` (needs the HITEMP lists; [gallery 387f](../gallery/radiation.md#kdist-hitemp)) |
+| `lbl_synthetic_multigroup.json` | `radiation.lbl` | the slab exact and with multi-group FSCK (4 groups of 8 g points) into `output/lbl_synthetic_multigroup` ([gallery 393c](../gallery/radiation.md#kdist-multigroup)) |
+| `lbl_hitemp_slab.json` | `radiation.lbl` | the slab with real H2O/CO2 from HITEMP, exact against multi-group FSCK, SLW and WSGG, into `output/lbl_hitemp_slab` (needs the HITEMP lists) |
+| `lbl_hitemp_tables_groups.json` | `radiation.lbl` | the multi-group FSCK table of real flue gas into `output/lbl_hitemp_tables_groups` (needs the HITEMP lists) |
 | `lbl_synthetic_box.json` | `radiation.lbl` | spectral Monte Carlo in a box with a hot zone into `output/lbl_synthetic_box` ([gallery 383](../gallery/radiation.md#line-by-line)) |
 | `structure_reed_beam.json` | `structure.run` | the reed valve beam with a rigid clamp: static deflection and eight modes into `output/reed_beam` ([gallery 295](../gallery/structure.md#reed-beam)) |
 | `structure_reed_beam_clamp_springs.json` | `structure.run` | the same reed on clamp springs (D290) into `output/reed_beam_clamp_springs` |
