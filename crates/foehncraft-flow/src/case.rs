@@ -3272,7 +3272,7 @@ pub fn run_steered(
             fl.set_momentum_source(src)?;
         }
         crate::scalar::attach(&mut fl, &case, smesh, sgeo)?;
-        crate::density::attach(&mut fl, &case)?;
+        crate::density::attach(&mut fl, &case, smesh)?;
         crate::buoyancy::attach(&mut fl, &case)?;
         crate::porous::attach(&mut fl, &case, smesh)?;
         let (imm_notes, mut topo) = crate::immersed::attach(&mut fl, &case, smesh, sgeo)?;

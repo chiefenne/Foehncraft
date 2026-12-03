@@ -119,9 +119,88 @@ pub struct Variable {
     /// The factor M/M_fluid of a species mixture (stage SF1) per cell and
     /// per boundary face: ρ = p₀ M/(R T) with the mixture's molar mass.
     molar: Option<(Vec<f64>, Vec<f64>)>,
+    /// The label of the `[fluid]` (the report of several fluids).
+    label0: String,
+    /// Several fluids (D194, stage MF-B): the equation of state of every
+    /// further fluid (`others[i − 1]` of fluid `i`; 0 is the `[fluid]`).
+    others: Vec<Eos>,
+    /// The fluid of each cell and of each boundary face (empty with one
+    /// fluid: every path is then bit for bit that of stage 7c).
+    of_cell: Vec<u32>,
+    of_bface: Vec<u32>,
+}
+
+/// The equation of state of one further fluid of a case of several fluids
+/// (stage MF-B): its ρ(T) at its own operating pressure; the thermodynamic
+/// pressure of its part is that operating pressure.
+#[derive(Debug, Clone)]
+struct Eos {
+    curve: Curve,
+    ideal: bool,
+    p_op: f64,
+    cp: Curve,
+    label: String,
 }
 
 impl Variable {
+    /// The density of cell `c` at temperature `t` (the fluid of the cell).
+    fn at_cell(&self, c: usize, t: f64) -> f64 {
+        match self.of_cell.get(c) {
+            Some(&i) if i > 0 => self.others[i as usize - 1].curve.at(t),
+            _ => self.at(t),
+        }
+    }
+
+    /// The density of boundary face `fb` at temperature `t`.
+    fn at_bface(&self, fb: usize, t: f64) -> f64 {
+        match self.of_bface.get(fb) {
+            Some(&i) if i > 0 => self.others[i as usize - 1].curve.at(t),
+            _ => self.at(t),
+        }
+    }
+
+    /// True with several fluids (stage MF-B).
+    pub fn several(&self) -> bool {
+        !self.others.is_empty()
+    }
+
+    /// The speed of sound of cell `c` at temperature `t` (`None` in a
+    /// liquid).
+    pub fn speed_of_sound_cell(&self, c: usize, t: f64) -> Option<f64> {
+        match self.of_cell.get(c) {
+            Some(&i) if i > 0 => {
+                let e = &self.others[i as usize - 1];
+                if !e.ideal {
+                    return None;
+                }
+                let r_spec = e.p_op / (e.curve.at(t) * t);
+                let cp = e.cp.at(t);
+                let gamma = cp / (cp - r_spec);
+                (gamma.is_finite() && gamma > 1.0).then(|| (gamma * r_spec * t).sqrt())
+            }
+            _ => self.speed_of_sound(t),
+        }
+    }
+
+    /// The fluids of a case of several fluids with their density ranges
+    /// (label, smallest and largest cell density), for the report.
+    pub fn fluid_ranges(&self) -> Vec<(String, f64, f64)> {
+        if self.others.is_empty() {
+            return Vec::new();
+        }
+        let mut out: Vec<(String, f64, f64)> = std::iter::once(self.label0.clone())
+            .chain(self.others.iter().map(|e| e.label.clone()))
+            .map(|l| (l, f64::INFINITY, f64::NEG_INFINITY))
+            .collect();
+        for (c, &r) in self.rho.iter().enumerate().take(self.volume.len()) {
+            let i = self.of_cell.get(c).copied().unwrap_or(0) as usize;
+            out[i].1 = out[i].1.min(r);
+            out[i].2 = out[i].2.max(r);
+        }
+        out.retain(|x| x.1.is_finite());
+        out
+    }
+
     /// The density at temperature `t` and the current p₀.
     pub fn at(&self, t: f64) -> f64 {
         let r = self.curve.at(t);
@@ -187,7 +266,7 @@ impl Variable {
         self.rho = t
             .iter()
             .enumerate()
-            .map(|(c, &tc)| self.at(tc) * self.fc(c))
+            .map(|(c, &tc)| self.at_cell(c, tc) * self.fc(c))
             .collect();
         let ni = self.neighbour.len();
         let nf = self.owner.len();
@@ -198,7 +277,7 @@ impl Variable {
                     w * self.rho[self.owner[f] as usize]
                         + (1.0 - w) * self.rho[self.neighbour[f] as usize]
                 } else {
-                    self.at(tb[f - ni]) * self.fb(f - ni)
+                    self.at_bface(f - ni, tb[f - ni]) * self.fb(f - ni)
                 }
             })
             .collect();
@@ -346,6 +425,49 @@ pub fn fluid_curve(case: &crate::case::FlowCase) -> Result<(Curve, String)> {
     Ok((curve(&p, "density", &owner, &m, &env, cond)?, owner))
 }
 
+/// The density curves of the further fluids of a case of several fluids
+/// (D194, stage MF-B), in the order of [`crate::fluids::zone_fluids`]: each
+/// fluid region with a material or a temperature of its own, its ρ(T) at
+/// its own operating pressure, and its owner label.
+pub fn region_curves(case: &crate::case::FlowCase) -> Result<Vec<(String, Curve, f64, String)>> {
+    use crate::materials::{MaterialSection, Property, RegionKind, curve, lookup};
+    let env = case.env()?;
+    let mut out = Vec::new();
+    for (name, r) in &case.regions {
+        if r.kind != RegionKind::Fluid
+            || !(crate::energy::own_fluid(case, name) || r.temperature.is_some())
+        {
+            continue;
+        }
+        let mut cond = case.fluid.conditions();
+        if let Some(t) = r.temperature {
+            cond.temperature = t;
+        }
+        if let Some(p) = r.operating_pressure {
+            cond.pressure = p;
+        }
+        let own = crate::energy::own_fluid(case, name);
+        let material = if own {
+            r.material.clone()
+        } else {
+            case.fluid.material.clone()
+        };
+        let (m, owner) = match &material {
+            Some(n) => (lookup(n, &case.materials)?, format!("materials.{n}")),
+            None => (MaterialSection::default(), "fluid".to_string()),
+        };
+        let given = if own { None } else { case.fluid.density.clone() };
+        let (p, owner) = match (&given, &m.density) {
+            (Some(s), _) => (Property::from(s.clone()), "fluid".to_string()),
+            (None, Some(p)) => (p.clone(), owner),
+            (None, None) => (Property::Number(f64::NAN), owner),
+        };
+        let c = curve(&p, "density", &owner, &m, &env, cond)?;
+        out.push((name.clone(), c, cond.pressure, owner));
+    }
+    Ok(out)
+}
+
 /// The checks of the variable density (ENE009, BUO005, ENE006).
 pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     let closed_asked = case
@@ -398,7 +520,11 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         ));
     }
     let (c, owner) = fluid_curve(case)?;
-    if c.is_constant() {
+    // several fluids (stage MF-B): one density that follows T is enough,
+    // the others may be one number (a liquid beside a gas)
+    let others_vary = crate::fluids::several(case)
+        && region_curves(case)?.iter().any(|r| !r.1.is_constant());
+    if c.is_constant() && !others_vary {
         return Err(diag::err(
             Diagnostic::new(
                 diag::VD_SETTINGS,
@@ -487,10 +613,41 @@ pub fn setup(
     t: &[f64],
     tb: &[f64],
     molar: Option<(Vec<f64>, Vec<f64>)>,
+    mesh: Option<&foehncraft_mesh::Mesh>,
 ) -> Result<Option<Variable>> {
     if !wanted(case) {
         return Ok(None);
     }
+    // several fluids (D194, stage MF-B): the fluid of every cell and
+    // boundary face of the flow mesh and the curve of each fluid
+    let (others, of_cell, of_bface, label0) = match mesh {
+        Some(mesh) if crate::fluids::several(case) => {
+            let (of_zone, labels) = crate::fluids::zone_fluids(case, mesh);
+            let env = case.env()?;
+            let mut others = Vec::new();
+            for ((name, curve, p_op, _), label) in
+                region_curves(case)?.into_iter().zip(labels.iter().skip(1))
+            {
+                others.push(Eos {
+                    ideal: curve.ideal_gas().is_some(),
+                    curve,
+                    p_op,
+                    cp: crate::energy::fluid_of(case, &env, Some(&name))?.cp,
+                    label: label.clone(),
+                });
+            }
+            let of_cell: Vec<u32> = (0..d.n_cells.min(mesh.cell_zone.len()))
+                .map(|c| of_zone[mesh.cell_zone[c] as usize])
+                .collect();
+            let ni = d.n_interior;
+            let of_bface: Vec<u32> = d.owner[ni..]
+                .iter()
+                .map(|&o| of_cell.get(o as usize).copied().unwrap_or(0))
+                .collect();
+            (others, of_cell, of_bface, labels[0].clone())
+        }
+        _ => (Vec::new(), Vec::new(), Vec::new(), String::new()),
+    };
     let e = case.energy.as_ref().expect("checked by validate");
     let (curve, _) = fluid_curve(case)?;
     let env = case.env()?;
@@ -524,6 +681,10 @@ pub fn setup(
         weight: d.weight.clone(),
         volume: d.cell_volume[..d.n_cells].to_vec(),
         molar,
+        label0,
+        others,
+        of_cell,
+        of_bface,
     };
     // the start state at the operating pressure: its mass is that of the
     // closed volume
@@ -538,7 +699,11 @@ pub fn setup(
 /// Attaches the variable density of `case` to the flow (after the energy
 /// equation, before the buoyancy, so that the start temperature gives the
 /// first density and force).
-pub fn attach(fl: &mut crate::simplec::Flow, case: &crate::case::FlowCase) -> Result<()> {
+pub fn attach(
+    fl: &mut crate::simplec::Flow,
+    case: &crate::case::FlowCase,
+    mesh: &foehncraft_mesh::Mesh,
+) -> Result<()> {
     if !wanted(case) {
         return Ok(());
     }
@@ -548,7 +713,7 @@ pub fn attach(fl: &mut crate::simplec::Flow, case: &crate::case::FlowCase) -> Re
     };
     let tb = fl.fluid_boundary_temperature(&t)?;
     let molar = fl.scalars().and_then(|s| s.species_molar_factor());
-    if let Some(v) = setup(case, &fl.disc, &t, &tb, molar)? {
+    if let Some(v) = setup(case, &fl.disc, &t, &tb, molar, Some(mesh))? {
         fl.density = Some(Box::new(v));
     }
     fl.refresh_density()
@@ -573,6 +738,21 @@ pub struct Summary {
     /// a liquid).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mach_max: Option<f64>,
+    /// Several fluids (stage MF-B): each fluid with the smallest and the
+    /// largest density of its cells (kg/m³).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fluids: Vec<FluidRange>,
+}
+
+/// The density range of one fluid of a case of several fluids.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct FluidRange {
+    /// The fluid (material at its temperature).
+    pub fluid: String,
+    /// The smallest and the largest cell density (kg/m³).
+    pub rho_min: f64,
+    /// See `rho_min`.
+    pub rho_max: f64,
 }
 
 /// The summary of the variable density of `fl` (`None` without it), with
@@ -608,12 +788,12 @@ pub(crate) fn summary_on(
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &r| {
             (a.min(r), b.max(r))
         });
-    let mach_max = match (&t, d.is_ideal_gas()) {
+    let mach_max = match (&t, d.is_ideal_gas() || d.others.iter().any(|e| e.ideal)) {
         (Some(t), true) => Some(
             (0..t.len().min(n))
                 .filter_map(|c| {
                     let s = (ux[c] * ux[c] + uy[c] * uy[c] + uz[c] * uz[c]).sqrt();
-                    d.speed_of_sound(t[c]).map(|a| s / a)
+                    d.speed_of_sound_cell(c, t[c]).map(|a| s / a)
                 })
                 .fold(0.0, f64::max),
         ),
@@ -646,5 +826,14 @@ pub(crate) fn summary_on(
         rho_min: lo,
         rho_max: hi,
         mach_max,
+        fluids: d
+            .fluid_ranges()
+            .into_iter()
+            .map(|(fluid, rho_min, rho_max)| FluidRange {
+                fluid,
+                rho_min,
+                rho_max,
+            })
+            .collect(),
     }))
 }
