@@ -856,7 +856,15 @@ impl Chemistry {
                 for c in 0..nc {
                     let yc = y[j][c];
                     let (mut r, mut p) = (su[j][c] + sp[j][c] * yc, sp[j][c]);
-                    if let Some(h) = self.held.as_ref() {
+                    if !hot(c) {
+                        // a cell below `min_temperature` does not react: it
+                        // drops the rates it held at once instead of letting
+                        // them relax away (a held rate goes on releasing its
+                        // heat in a cell that has cooled, which drove the
+                        // start of a steady flame to swing to negative
+                        // temperatures)
+                        (r, p) = (0.0, 0.0);
+                    } else if let Some(h) = self.held.as_ref() {
                         if out[c].failed {
                             // a cell whose reactor failed keeps its rates
                             (r, p) = (h.rate[j][c], h.sp[j][c]);
