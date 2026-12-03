@@ -11,6 +11,20 @@
 //! 0.2 %). A particle whose film is gone keeps its core: it never
 //! "evaporates to nothing".
 //!
+//! **Solution droplets.** A droplet of solution is the same state without
+//! a core (m_c = 0): it dries to an amorphous particle of the dissolved
+//! solid (the crystallisation needs a core surface; nucleation is not
+//! modelled), which is what spray drying of a sugar solution gives.
+//!
+//! **Shrinkage** (optional). A drying droplet of solution shrinks by the
+//! volume of the water it loses until its surface stiffens into a shell;
+//! from then on the outer diameter stays and the particle turns hollow or
+//! porous. An optional curve D/D₀ over the dry-basis moisture X (D₀ the
+//! feed diameter, as the single-droplet curves of Chang et al. 2027, Chem.
+//! Eng. Sci. 339, 125273) gives a lower bound of the outer diameter:
+//! D = max(D_volume, D₀ g(X)). The transfer areas, the drag and the
+//! particle density take that diameter.
+//!
 //! **Surface state.** The vapour at the surface has the partial pressure
 //! a_w p_sat(T) (p_sat of water, Wagner and Pruss 1993). The water activity
 //! a_w comes from one of three kinetics ([`kinetics`]):
@@ -260,6 +274,9 @@ pub struct WetMaterial<'a> {
     pub rea_curve: &'a [(f64, f64)],
     /// Sorption isotherm of CDC and REA.
     pub isotherm: Isotherm<'a>,
+    /// Shrinkage: D/D₀ as (X, D/D₀), X (dry basis) ascending, held
+    /// constant outside; empty: the volume of core and film alone.
+    pub shrinkage: &'a [(f64, f64)],
 }
 
 impl WetMaterial<'_> {
@@ -294,6 +311,7 @@ impl WetMaterial<'_> {
                 c: 10.0,
                 k: 0.9,
             },
+            shrinkage: &[],
         }
     }
 }
@@ -309,6 +327,8 @@ pub struct WetState {
     pub dissolved: f64,
     /// Temperature (K).
     pub t: f64,
+    /// Feed outer diameter D₀ (m) of the shrinkage curve; 0: none.
+    pub d0: f64,
 }
 
 impl WetState {
@@ -336,11 +356,18 @@ impl WetState {
         if f > 0.0 { self.dissolved / f } else { 0.0 }
     }
 
-    /// Outer diameter (m).
+    /// Outer diameter (m): that of the volume of core and film, at least
+    /// D₀ g(X) with a shrinkage curve (module documentation).
     pub fn diameter(&self, m: &WetMaterial) -> f64 {
         let v =
             self.core / m.rho_core + self.water / m.rho_water + self.dissolved / m.rho_dissolved;
-        cbrt(6.0 * v / core::f64::consts::PI)
+        let dv = cbrt(6.0 * v / core::f64::consts::PI);
+        match (m.shrinkage.first(), m.shrinkage.last()) {
+            (Some(a), Some(b)) if self.d0 > 0.0 => {
+                dv.max_of(self.d0 * table(m.shrinkage, self.moisture(), a.1, b.1))
+            }
+            _ => dv,
+        }
     }
 
     /// Core diameter (m).
@@ -370,10 +397,11 @@ impl WetState {
     }
 
     /// T − T_g − ΔT_sticky (K): positive when the film is sticky; −∞
-    /// without a film to stick (film/core below `sticky_film`).
+    /// without a film to stick (film/core below `sticky_film`). A particle
+    /// of solution or of amorphous solid without a core is all film.
     pub fn stickiness(&self, m: &WetMaterial) -> f64 {
         let film = self.water + self.dissolved;
-        if self.core <= 0.0 || film < m.sticky_film * self.core {
+        if film <= 0.0 || film < m.sticky_film * self.core {
             return f64::NEG_INFINITY;
         }
         self.t - self.glass_transition(m) - m.sticky_dt
@@ -799,6 +827,7 @@ mod tests {
             water,
             dissolved: r * water,
             t,
+            d0: 0.0,
         }
     }
 
@@ -836,6 +865,7 @@ mod tests {
             water: 0.0,
             dissolved: 0.0,
             t: 300.0,
+            d0: 0.0,
         };
         let r = wet_step(&m, &s, &air(370.0, 0.0), 10.0);
         assert_eq!(r.vapour, 0.0);
@@ -862,6 +892,7 @@ mod tests {
             water: 0.01 * core,
             dissolved: 0.0,
             t: 300.0,
+            d0: 0.0,
         };
         let g = air(373.15, 0.0);
         let mut tmin = f64::INFINITY;
@@ -995,6 +1026,7 @@ mod tests {
             water: 0.01 * core,
             dissolved: 0.0,
             t: 310.0,
+            d0: 0.0,
         };
         let half = WetState {
             water: 0.0025 * core,
@@ -1031,6 +1063,7 @@ mod tests {
             water: 0.05 * core,
             dissolved: 0.0,
             t: 323.15,
+            d0: 0.0,
         };
         let (a, _) = surface(&m, &wet, &g);
         assert!(a > 0.99, "{a}");
@@ -1041,5 +1074,78 @@ mod tests {
         };
         let (a, _) = surface(&m, &eq, &g);
         assert!((a - rh).abs() < 1e-6, "{a} {rh}");
+    }
+
+    /// A droplet of 30 % sucrose solution of `d` at `t`, no core.
+    fn solution(m: &WetMaterial, d: f64, t: f64) -> WetState {
+        let v = core::f64::consts::PI / 6.0 * d * d * d;
+        let mass = v / (0.7 / m.rho_water + 0.3 / m.rho_dissolved);
+        WetState {
+            core: 0.0,
+            water: 0.7 * mass,
+            dissolved: 0.3 * mass,
+            t,
+            d0: d,
+        }
+    }
+
+    #[test]
+    fn a_solution_droplet_dries_to_an_amorphous_sticky_particle() {
+        let m = WetMaterial::sucrose();
+        let d = 50e-6;
+        let mut s = solution(&m, d, 300.0);
+        assert!((s.diameter(&m) - d).abs() < 1e-12 * d.max(1.0));
+        let solid = s.dissolved;
+        let g = air(433.15, 0.01);
+        let mut t = 0.0;
+        while t < 5.0 {
+            let r = wet_step(&m, &s, &g, 1e-3);
+            assert_eq!(r.crystallised, 0.0, "no core, no crystallisation");
+            s = r.state;
+            t += 1e-3;
+        }
+        assert_eq!(s.core, 0.0);
+        assert!((s.dissolved - solid).abs() < 1e-15 * solid.max(1e-300));
+        // dried to well below 5 % and heated near the gas: an amorphous
+        // particle far above its glass transition is sticky
+        assert!(s.moisture() < 0.05, "X {}", s.moisture());
+        assert!(s.t > 420.0, "{}", s.t);
+        assert!(s.stickiness(&m) > 0.0, "{}", s.stickiness(&m));
+        // ideal shrinkage: the volume of the remaining solid and water
+        let dv = s.diameter(&m);
+        assert!(dv < 0.65 * d && dv > 0.55 * d, "D/D0 {}", dv / d);
+    }
+
+    #[test]
+    fn the_shrinkage_curve_holds_the_shell_diameter() {
+        let mut m = WetMaterial::sucrose();
+        let curve = [(0.0, 0.75), (0.5, 0.75), (2.0, 0.6)];
+        m.shrinkage = &curve;
+        let d = 50e-6;
+        let s = solution(&m, d, 300.0);
+        // wet: the volume governs (the curve is below it)
+        assert!((s.diameter(&m) - d).abs() < 1e-9 * d);
+        let dry = WetState { water: 0.0, ..s };
+        assert!((dry.diameter(&m) - 0.75 * d).abs() < 1e-12 * d);
+        // without D₀ the curve does not apply
+        let none = WetState { d0: 0.0, ..dry };
+        assert!(none.diameter(&m) < 0.6 * d);
+    }
+
+    #[test]
+    fn a_cold_glassy_particle_is_not_sticky_and_nothing_is_not_either() {
+        let m = WetMaterial::sucrose();
+        let s = WetState {
+            core: 0.0,
+            water: 0.0,
+            dissolved: 1e-12,
+            t: 300.0,
+            d0: 0.0,
+        };
+        assert!(s.stickiness(&m) < 0.0);
+        let hot = WetState { t: 360.0, ..s };
+        assert!(hot.stickiness(&m) > 0.0);
+        let empty = WetState::default();
+        assert_eq!(empty.stickiness(&m), f64::NEG_INFINITY);
     }
 }

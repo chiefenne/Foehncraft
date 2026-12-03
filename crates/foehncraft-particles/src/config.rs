@@ -1119,8 +1119,12 @@ pub enum FeedFilm {
     /// from the centrifuges).
     #[default]
     Saturated,
-    /// Pure water (any material; the only choice with `cdc` and `rea`).
+    /// Pure water (any material; with `cdc` and `rea`).
     Water,
+    /// Droplets of solution without a core (spray drying): the drawn
+    /// diameter is the droplet's, `solids` its mass fraction of dissolved
+    /// solid; they dry to amorphous particles.
+    Solution,
 }
 
 /// `[spray.wet_solid]`: wet solid parcels (sugar drying, variant A). The
@@ -1134,8 +1138,13 @@ pub struct WetSolid {
     /// Moisture of the fed particles, wet basis (kg water per kg particle,
     /// default 0.01).
     pub moisture: f64,
-    /// The film of the fed particles: `saturated` (default) or `water`.
+    /// The film of the fed particles: `saturated` (default), `water` or
+    /// `solution` (droplets of solution without a core; `moisture` does
+    /// not apply).
     pub film: FeedFilm,
+    /// `film = "solution"`: mass fraction of the dissolved solid in the fed
+    /// droplets (default 0.3).
+    pub solids: f64,
     /// Density of the core (kg/m³, default 1588).
     pub core_density: f64,
     /// Specific heat of the core and of the dissolved solid (J/(kg K),
@@ -1181,6 +1190,18 @@ pub struct WetSolid {
     /// Sorption isotherm as [a_w, X] points, a_w ascending.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub isotherm_table: Vec<[f64; 2]>,
+    /// Shrinkage of drying droplets as [X, D/D₀] points, X (dry basis)
+    /// ascending, D₀ the feed diameter: the outer diameter never falls
+    /// below D₀ times the curve (a shell that stops shrinking); empty: the
+    /// volume of core and film alone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shrinkage_curve: Vec<[f64; 2]>,
+    /// Particles that hit a `rebound` wall while sticky stay there as a
+    /// deposit (default false: they rebound, and only the hit is counted).
+    pub capture_sticky: bool,
+    /// Particles that hit a `rebound` wall slower than this normal speed
+    /// (m/s) stay there as a deposit (default 0: none).
+    pub capture_speed: f64,
 }
 
 impl Default for WetSolid {
@@ -1190,6 +1211,7 @@ impl Default for WetSolid {
             kinetics: WetKinetics::Film,
             moisture: 0.01,
             film: FeedFilm::Saturated,
+            solids: 0.3,
             core_density: m.rho_core,
             core_specific_heat: m.cp_core,
             dissolved_density: m.rho_dissolved,
@@ -1207,6 +1229,9 @@ impl Default for WetSolid {
             rea_curve: Vec::new(),
             isotherm_gab: [0.002, 10.0, 0.9],
             isotherm_table: Vec::new(),
+            shrinkage_curve: Vec::new(),
+            capture_sticky: false,
+            capture_speed: 0.0,
         }
     }
 }
@@ -1255,12 +1280,29 @@ impl WetSolid {
         }
         if self.kinetics != WetKinetics::Film && self.film == FeedFilm::Saturated {
             bail!(
-                "{key} kinetics = \"cdc\" or \"rea\" has no dissolved solid: set film = \"water\""
+                "{key} kinetics = \"cdc\" or \"rea\" does not crystallise the film: set film = \"water\" \
+                 or \"solution\""
             );
         }
+        if !(self.solids > 0.0 && self.solids < 1.0) {
+            bail!("{key} solids must be in (0, 1) (mass fraction of the fed solution)");
+        }
+        if !(self.capture_speed.is_finite() && self.capture_speed >= 0.0) {
+            bail!("{key} capture_speed must be finite and not negative (m/s)");
+        }
+        if self
+            .shrinkage_curve
+            .iter()
+            .any(|q| !(q[0] >= 0.0 && q[1] > 0.0 && q[1] <= 1.0))
+        {
+            bail!("{key} shrinkage_curve needs [X, D/D0] points with X >= 0 and 0 < D/D0 <= 1");
+        }
         let ascending = |p: &[[f64; 2]]| p.windows(2).all(|w| w[1][0] > w[0][0]);
-        if !ascending(&self.cdc_curve) || !ascending(&self.rea_curve) {
-            bail!("{key} cdc_curve and rea_curve need ascending first entries");
+        if !ascending(&self.cdc_curve)
+            || !ascending(&self.rea_curve)
+            || !ascending(&self.shrinkage_curve)
+        {
+            bail!("{key} cdc_curve, rea_curve and shrinkage_curve need ascending first entries");
         }
         if !ascending(&self.isotherm_table) {
             bail!("{key} isotherm_table needs ascending water activities");
@@ -1337,6 +1379,7 @@ impl WetSolid {
             } else {
                 Isotherm::Table(&tables.isotherm)
             },
+            shrinkage: &tables.shrinkage,
             ..base
         }
     }
@@ -1348,6 +1391,7 @@ impl WetSolid {
             cdc: t(&self.cdc_curve),
             rea: t(&self.rea_curve),
             isotherm: t(&self.isotherm_table),
+            shrinkage: t(&self.shrinkage_curve),
         }
     }
 }
@@ -1361,6 +1405,8 @@ pub struct WetTables {
     pub rea: Vec<(f64, f64)>,
     /// Isotherm points (a_w, X).
     pub isotherm: Vec<(f64, f64)>,
+    /// Shrinkage curve (X, D/D₀).
+    pub shrinkage: Vec<(f64, f64)>,
 }
 
 /// `[spray.ecn]`: the liquid length and the vapour penetration as the ECN

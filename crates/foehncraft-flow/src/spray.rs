@@ -609,6 +609,8 @@ pub struct WetBoundary {
     pub hits_kg: f64,
     /// Share of the hits by sticky particles: the wall deposit risk.
     pub sticky_hit_fraction: f64,
+    /// Mass of the particles that stuck here (kg; the wall deposit).
+    pub deposited_kg: f64,
 }
 
 /// The definitions written with the statistics (D265).
@@ -657,6 +659,7 @@ pub fn wet_boundaries(sp: &foehncraft_particles::Spray) -> Vec<WetBoundary> {
                 sticky_fraction: ratio(w.sticky_kg, m),
                 hits_kg: w.hits_kg,
                 sticky_hit_fraction: ratio(w.sticky_hits_kg, w.hits_kg),
+                deposited_kg: w.deposited_kg,
             }
         })
         .collect()

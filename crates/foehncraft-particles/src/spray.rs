@@ -262,6 +262,9 @@ pub struct Wet {
     pub water: f64,
     /// Solid dissolved in the film.
     pub dissolved: f64,
+    /// Feed outer diameter (m) of the shrinkage curve.
+    #[serde(default)]
+    pub d0: f64,
 }
 
 impl Wet {
@@ -272,6 +275,7 @@ impl Wet {
             water: self.water,
             dissolved: self.dissolved,
             t,
+            d0: self.d0,
         }
     }
 
@@ -281,6 +285,7 @@ impl Wet {
             core: s.core,
             water: s.water,
             dissolved: s.dissolved,
+            d0: s.d0,
         }
     }
 
@@ -620,6 +625,10 @@ pub struct WetBook {
     /// Of them, the mass of the hits of sticky particles (kg): the wall
     /// deposit risk (A4).
     pub sticky_hits_kg: f64,
+    /// Mass of the particles that stuck here (kg): a `stick` boundary, or
+    /// the wall capture of `[spray.wet_solid]` on a `rebound` wall.
+    #[serde(default)]
+    pub deposited_kg: f64,
 }
 
 /// The injector slot of the identities of the parcels the fog hands over
@@ -834,26 +843,42 @@ impl Spray {
         }
     }
 
-    /// The feed state of one wet particle of core diameter `d` at `t`.
+    /// The feed state of one wet particle of core diameter `d` at `t` (of
+    /// droplet diameter `d` for `film = "solution"`).
     fn wet_feed(&self, d: f64, t: f64) -> Wet {
         let Some(w) = &self.cfg.wet_solid else {
             return Wet::default();
         };
+        if w.film == crate::config::FeedFilm::Solution {
+            // m ((1 − s)/ρ_w + s/ρ_s) = π d³/6
+            let v = std::f64::consts::PI / 6.0 * d * d * d;
+            let m =
+                v / ((1.0 - w.solids) / self.cfg.liquid.density + w.solids / w.dissolved_density);
+            return Wet {
+                core: 0.0,
+                water: (1.0 - w.solids) * m,
+                dissolved: w.solids * m,
+                d0: d,
+            };
+        }
         let core = w.core_density * std::f64::consts::PI / 6.0 * d * d * d;
         let r = match w.film {
             crate::config::FeedFilm::Saturated => {
                 let ws = foehncraft_kernels::wet_particle::solubility(t);
                 ws / (1.0 - ws)
             }
-            crate::config::FeedFilm::Water => 0.0,
+            crate::config::FeedFilm::Water | crate::config::FeedFilm::Solution => 0.0,
         };
         // film water x and dissolved r x with x/(core + (1 + r) x) = X_wb
         let x = w.moisture * core / (1.0 - w.moisture * (1.0 + r));
-        Wet {
+        let mut f = Wet {
             core,
             water: x,
             dissolved: r * x,
-        }
+            d0: 0.0,
+        };
+        f.d0 = self.wet_diameter(&f);
+        f
     }
 
     /// Outer diameter of a wet particle (m).
@@ -1840,6 +1865,9 @@ impl Spray {
                     if sticky_end {
                         w.sticky_kg += m;
                     }
+                    if matches!(o.fate, Fate::Stuck(_)) {
+                        w.deposited_kg += m;
+                    }
                 }
             }
             match o.fate {
@@ -2187,7 +2215,8 @@ impl Spray {
                 let (x, v, d, speed) = start(id, inj, (axis, e1, e2, cos_a), rho_p, m_whole * rate);
                 let temp = inj.temperature.unwrap_or(self.cfg.liquid.temperature);
                 // a wet solid: the drawn diameter is the core's, the film
-                // comes on top (`[spray.wet_solid]`)
+                // comes on top (`[spray.wet_solid]`; with `film =
+                // "solution"` it is the droplet's)
                 let (d, count, wet) = if self.is_wet() {
                     let w = self.wet_feed(d, temp);
                     (self.wet_diameter(&w), m_parcel / w.mass(), w)
@@ -3474,6 +3503,7 @@ impl Spray {
         let any_datum = !self.datums.is_empty();
         let rule = self.rule_of(env, face);
         let bnd = env.mesh.boundary_of(face);
+        let mut captured = false;
         if let (Some(m), Some(b)) = (self.wet_material(), bnd)
             && matches!(rule.mode, BoundaryMode::Rebound | BoundaryMode::Stick)
         {
@@ -3481,9 +3511,21 @@ impl Spray {
             // (outlets and symmetry planes are not walls)
             let sticky = p.wet.state(p.temp).stickiness(&m) > 0.0;
             hits.push((b as u32, mass, sticky));
+            // wall capture: a sticky particle, or one too slow to bounce
+            // off, stays on a rebound wall as a deposit
+            if let Some(w) = &self.cfg.wet_solid
+                && rule.mode == BoundaryMode::Rebound
+            {
+                let n = unit(env.geo.face_area[face]);
+                let vn = (p.v[0] * n[0] + p.v[1] * n[1] + p.v[2] * n[2]).abs();
+                captured = (w.capture_sticky && sticky) || vn < w.capture_speed;
+            }
         }
         if any_datum && let Some(b) = bnd {
             self.boundary_crossing(cross, p, substeps, b, 1, t);
+        }
+        if captured {
+            return Some(Fate::Stuck(face));
         }
         match rule.mode {
             BoundaryMode::Stick => Some(Fate::Stuck(face)),
