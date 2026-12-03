@@ -117,6 +117,8 @@ FLOW = {
         "immersed_cut_plate_keps", "immersed_cut_plate_fitted", "immersed_cut_pin_cht",
         "immersed_cut_blown_cylinder", "immersed_cut_taylor_couette",
         "immersed_refine_cylinder_re20", "immersed_refine_mms",
+        # sugar drying variant A: wet solid parcels
+        "spray_sugar_flash_dryer", "spray_sugar_spray_dryer",
     ],
     "quick": [
         "cavity_re100_budget", "couette_hex", "couette_mixed", "couette_poly", "couette_tet",

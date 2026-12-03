@@ -20,8 +20,8 @@
 //! volume of the water it loses until its surface stiffens into a shell;
 //! from then on the outer diameter stays and the particle turns hollow or
 //! porous. An optional curve D/D₀ over the dry-basis moisture X (D₀ the
-//! feed diameter, as the single-droplet curves of Chang et al. 2027, Chem.
-//! Eng. Sci. 339, 125273) gives a lower bound of the outer diameter:
+//! feed diameter, as single-droplet drying experiments measure it) gives a
+//! lower bound of the outer diameter:
 //! D = max(D_volume, D₀ g(X)). The transfer areas, the drag and the
 //! particle density take that diameter.
 //!

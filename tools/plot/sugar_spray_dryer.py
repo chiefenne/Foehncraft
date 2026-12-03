@@ -113,7 +113,7 @@ def plot(out, run):
         w = wet.get(name)
         if w and w.get("deposited_kg", 0.0) > 0.0:
             ax.text(
-                xt, yt, f"deposit {w['deposited_kg'] * 1e3:.1f} g", rotation=rot, ha="center", va="center",
+                xt, yt, f"deposit {w['deposited_kg'] * 1e6:.1f} mg", rotation=rot, ha="center", va="center",
                 color="white", fontsize=8,
             )
     panel(ax, "particles by stickiness\n(red: sticky, stays at a wall)")
@@ -145,7 +145,7 @@ def plot(out, run):
     h2, l2 = ax2.get_legend_handles_labels()
     ax.legend(h1 + h2, l1 + l2, loc="lower left", fontsize=8)
     ax.grid(alpha=0.3)
-    ax.set_title("along the tower (mass means of the particles)", fontsize=10)
+    ax.set_title("along the tower\n(mass means of the particles)", fontsize=10)
 
     note = ""
     floor = wet.get("ymin")
@@ -155,7 +155,7 @@ def plot(out, run):
             f"{floor['temperature_k'] - 273.15:.0f} °C, {floor['sticky_fraction'] * 100:.0f} % sticky"
         )
     if total > 0.0:
-        note += f"; wall deposits {total * 1e3:.1f} g"
+        note += f"; wall deposits {total * 1e6:.1f} mg"
     fig.suptitle(
         f"30 % sucrose solution in a spray dryer with air at 160 °C, t = {attrs['time']:.2f} s, "
         f"{len(xp)} parcels{note}",
