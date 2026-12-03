@@ -4120,6 +4120,40 @@ impl Scalars {
             let Some(p) = &r.porous else {
                 continue;
             };
+            // one temperature (local thermal equilibrium, the wick of a heat
+            // pipe): the fluid's row with k_eff and the storage of both
+            if let Some(ke) = p.effective_conductivity {
+                let eps = p.resolve().map_err(anyhow::Error::msg)?.porosity;
+                let f = crate::energy::fluid_of(case, env, Some(name))?;
+                let tr = r.temperature.unwrap_or(t_ref);
+                let mut m = crate::energy::fluid_material(&f, name, tr);
+                let solid = match p.solid.as_deref() {
+                    Some(s) => Some(crate::energy::solid_material(
+                        case,
+                        env,
+                        name,
+                        s,
+                        format!("regions.{name}.porous.solid"),
+                    )?),
+                    None => None,
+                };
+                let ks = solid.as_ref().map_or(f64::NAN, |s| s.k.at(tr));
+                m.k = crate::materials::Curve::constant(ke.value(eps, f.k.at(tr), ks));
+                // the storage ε ρ_f c_f + (1 − ε) ρ_s c_s on the fluid's c_f
+                m.rho = eps * m.rho
+                    + solid.as_ref().map_or(0.0, |s| {
+                        (1.0 - eps) * s.rho * s.cp.at(tr) / f.cp.at(tr)
+                    });
+                mats.push(m);
+                regions.push(name.clone());
+                let index = (mats.len() - 1) as u32;
+                for z in &r.zones {
+                    if let Some(i) = mesh.zones.iter().position(|y| y == z) {
+                        zone_mat[i] = index;
+                    }
+                }
+                continue;
+            }
             let th = p
                 .thermal()
                 .map_err(|m| anyhow::anyhow!("[regions.{name}.porous] {m}"))?;

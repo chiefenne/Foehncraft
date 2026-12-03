@@ -458,7 +458,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `REG003` | error | A fluid part (fluid cells connected without a solid between them) without a pressure boundary in a case of several fluid parts: give it a pressure outlet or inlet, or close it through a periodic pair (its pressure level is then pinned in one of its cells); a closed part of its own comes with stage MF-B. |
 | `REG004` | error | Two fluids of different materials (or temperatures) share a face: that is a two-phase interface (multiphase, L3); put a solid region or a thin wall between them, or give both regions the same fluid. |
 | `REG005` | note | The fluid parts of the case: their number, regions and fluids. |
-| `REG006` | error | A setting that does not yet work with several fluids in one case (D194): the variable density, gravity, a rotating zone or frame, passive scalars or a convective outlet. |
+| `REG006` | error | A setting that does not yet work with several fluids in one case (D194): a closed volume of a variable density, gravity, a rotating zone or frame, passive scalars or a convective outlet. |
 | `REG007` | error | A key of `[regions.<name>.initial]` that does not fit: a solid region takes `temperature` only, turbulence start values come as `k` with one of `omega` or `epsilon`, and a start temperature needs `[energy]`. |
 | `REG008` | error | A start temperature, k, omega or epsilon of `[regions.<name>.initial]` that is not > 0. |
 | `POR001` | error | A porous region without its matrix (`[regions.<name>.porous]` with `viscous`/`inertial` or `honeycomb`), contradicting or invalid values, direction-dependent values without `axes`, a matrix in a region that is not porous, or with `[energy]` a matrix without `solid`, porosity, h or a. |
