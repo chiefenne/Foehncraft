@@ -1,0 +1,154 @@
+# A fluid bed dryer-cooler for sugar crystals (generic dimensions, not from
+# a real plant), in the one-phase form of the sugar drying baseline: a
+# trough 1.6 m long and 0.6 m wide with a bed of crystals 0.2 m deep on the
+# distributor plate. Hot air (80 °C) blows up through the first part (the
+# dryer), cool air (20 °C) through the second (the cooler); each part has
+# its own air chamber under the plate (fed through its floor) and its own hood with an exhaust.
+# Half model: z = 0 is the middle plane of the width.
+#
+#   pip install gmsh numpy
+#   python3 examples/applications/sugar_dryer_cooler/mesh.py      # sugar_dryer_cooler.msh, about 55 k cells
+#   target/release/foehn flow examples/applications/sugar_dryer_cooler/case.toml --out output/sugar_dryer_cooler
+#   python3 examples/applications/sugar_dryer_cooler/hero.py output/sugar_dryer_cooler hero.png
+#
+# A batch: the whole bed starts wet (1 % moisture as the crystals leave the
+# centrifuges, a film of saturated sucrose solution) and warm (50 °C), the
+# crystals stay where they are, and the run follows the first minute.
+# Over the dryer, a drying front runs up the bed while the sugar first
+# cools (the latent heat) and then warms to the air temperature; over the
+# cooler the cool air takes the heat out of the sugar and dries it slowly.
+# In the real machine the crystals travel from the dryer into the cooler
+# and are mixed by the air; that needs the parcels of variants A and B.
+#
+# Bed: crystals of 0.6 mm, ε = 0.4; resistance by Ergun (1952); a = 6000
+# m²/m³ and h = 270 W/(m² K) (Nu ≈ 6 at Re ≈ 12, Wakao and Kaguei 1982);
+# mass transfer by the heat-mass analogy; the sucrose-film isotherm
+# (a_w ≈ 0.85 while the film lasts). Laminar: porous regions take no
+# turbulence model yet (POR002).
+
+case_format = "0.6"
+
+[mesh]
+file = "sugar_dryer_cooler.msh"
+renumber = "rcm"
+
+[materials.sugar]
+kind = "solid"
+description = "crystalline sucrose (density of the crystal, c_p near 40 °C)"
+density = 1588.0
+specific_heat = 1250.0
+conductivity = 0.6
+
+[fluid]
+density = 1.2
+viscosity = 1.8e-5
+specific_heat = 1005.0
+conductivity = 0.026
+
+[regions.bed]
+kind = "porous"
+zones = ["bed"]
+[regions.bed.porous]
+porosity = 0.4
+viscous = 2.34e9
+inertial = 2.73e4
+solid = "sugar"
+heat_transfer_coefficient = 270.0
+specific_area = 6000.0
+solid_conductivity = 0.15
+solid_initial = 323.15
+source = "Ergun (1952) for crystals of 0.6 mm at ε = 0.4; h from Wakao and Kaguei (1982)"
+[regions.bed.porous.moisture]
+initial = 0.01
+isotherm = { model = "sucrose-film", critical_moisture = 2e-4 }
+
+# three layers of 10 mm on each side of the bed (the distributor plate
+# below, the bed surface above) with a resistance falling by ten per layer:
+# a jump of the resistance from the bed straight to the free air puts a
+# false jet along the bed (the pressure-velocity coupling across one face)
+[regions.grade-1]
+kind = "porous"
+zones = ["grade-1"]
+[regions.grade-1.porous]
+porosity = 0.98
+viscous = 2.34e8
+solid = "sugar"
+effective_conductivity = 0.026
+[regions.grade-2]
+kind = "porous"
+zones = ["grade-2"]
+[regions.grade-2.porous]
+porosity = 0.98
+viscous = 2.34e7
+solid = "sugar"
+effective_conductivity = 0.026
+[regions.grade-3]
+kind = "porous"
+zones = ["grade-3"]
+[regions.grade-3.porous]
+porosity = 0.98
+viscous = 2.34e6
+solid = "sugar"
+effective_conductivity = 0.026
+
+# air with 1 % water vapour by moles (dew point 7 °C)
+[species]
+names = ["H2O", "O2", "N2"]
+initial = { mole_fractions = { H2O = 0.01, O2 = 0.2069, N2 = 0.7831 } }
+properties = "fluid"
+diffusion = "lewis"
+lewis = 1.0
+
+[energy]
+initial = 323.15
+
+# 0.3 m/s superficial through the bed, entering through the floor of each
+# air chamber
+[boundary.hot-air]
+type = "velocity-inlet"
+velocity = [0.0, 0.3, 0.0]
+[boundary.hot-air.energy]
+temperature = 353.15
+[boundary.hot-air.species]
+mole_fractions = { H2O = 0.01, O2 = 0.2069 }
+
+[boundary.cool-air]
+type = "velocity-inlet"
+velocity = [0.0, 0.3, 0.0]
+[boundary.cool-air.energy]
+temperature = 293.15
+[boundary.cool-air.species]
+mole_fractions = { H2O = 0.01, O2 = 0.2069 }
+
+[boundary.exhaust-dryer]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.exhaust-cooler]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.walls]
+type = "wall"
+[boundary.walls.energy]
+heat_flux = 0.0
+[boundary.symmetry]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 0.05
+adaptive = true
+max_cfl = 40.0
+max_time_step = 1.0
+end_time = 60.0
+
+[solver]
+outer_iterations = 8
+outer_tolerance = 1e-6
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false
+fields_times = [30.0, 45.0, 60.0]
