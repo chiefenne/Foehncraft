@@ -47,10 +47,16 @@ pressure of the vapour region to it. The saturation line is IAPWS-IF97
 for water, or Clausius–Clapeyron through a given point for another fluid.
 
 Numerics: the energy equation of wall, wick and vapour stays one matrix,
-with the interface faces as rows of a given temperature. The feedback of
-the vapour pressure on T_i is explicit and under-relaxed
-(`pressure_relaxation`), the mass flux the flows see is under-relaxed
-(`mass_relaxation`). An implicit pressure coupling is a later item.
+with the interface faces as rows of a given temperature. The mass fluxes
+of the flow are the heat fluxes of the last energy solution, taken with
+the interface temperatures that solution was solved with; the vapour
+pressure of the iteration then sets the interface temperatures of the
+next energy solve. Mixing the two (new interface temperatures against
+old cell temperatures) makes the half-cell conductance at the interface
+the gain of the loop, which grows with mesh refinement and needed strong
+under-relaxation; taken consistently the loop needs none
+(`pressure_relaxation`, `mass_relaxation` default 1). The residual table
+shows the change of the level (`dTsat`) and the net mass (`NetMass`).
 
 ## 3. One temperature in a porous region (D402)
 

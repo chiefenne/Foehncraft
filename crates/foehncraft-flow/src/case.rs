@@ -3789,6 +3789,7 @@ pub fn run_steered(
                     .then(|| crate::rotor::evaluate(sol.as_ref().unwrap(), &mesh, &geo, &case));
                 let entries = cols.eval(
                     &crate::logcols::RowCtx {
+                        phase_change: phase.as_ref().map(|p| p.residuals()),
                         index: it,
                         res: &res,
                         time: None,

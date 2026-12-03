@@ -2970,6 +2970,7 @@ fn run_one<F: FnMut(&str)>(
                 .then(|| crate::rotor::evaluate(sol.as_ref().unwrap(), mesh, geo, &case));
             let entries = cols.eval(
                 &crate::logcols::RowCtx {
+                    phase_change: None,
                     index: n,
                     res: r,
                     time: Some(crate::logcols::TimeInfo {

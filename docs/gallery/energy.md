@@ -804,7 +804,15 @@ Interface wick-surface  (liquid wick, vapour core, 100 faces)
 Above 1 the run ends with the warning CHT005: the wick would dry out at
 that load, and the result, which assumes a wet wick, is not physical
 there. The same numbers are in `flow.json` (`solves[].phase_change`). The
-run takes about 290 SIMPLEC iterations, 3 s.
+run takes 57 SIMPLEC iterations, under 1 s; the same pipe on 200 × 36
+and 400 × 72 cells (`heat_pipe_flat_slab_medium.toml`, `_fine.toml`) gives
+the saturation state within 0.001 K and a vapour pressure drop of 13.4
+and 13.1 Pa. The residual table has two columns of the interface beside
+the flow residuals: `dTsat`, the change of the saturation level per
+iteration (K), and `NetMass`, the net mass flow at the wick surface over
+the mass flow that evaporates; a run stops when the flow residuals are
+below the tolerance, `dTsat` below 10⁻⁶ K and `NetMass` below the
+tolerance.
 
 **What this version does not do.** The wick stays saturated: no dry-out
 front, no partly filled pores, no change of the meniscus radius with the
@@ -812,8 +820,9 @@ load (the next stage; the capillary use above is its criterion). Steady
 and laminar only, no gravity (a pipe against gravity needs the hydrostatic
 pressure of the liquid in the capillary balance), no restart, SIMPLEC
 only, CPU, one process. The pressure of the vapour acts on the saturation
-temperature explicitly, relaxed by `pressure_relaxation` (0.02 here;
-the default 0.1 can oscillate in long thin pipes). No non-condensable
+temperature through the energy solve of the next outer iteration (no
+relaxation needed here; `pressure_relaxation` is there for pipes whose
+vapour pressure drop is large against their temperature differences). No non-condensable
 gas, no boiling inside the wick, no sonic or entrainment limit. Checked
 by its balances and by hand calculations, not yet against a measured
 pipe.

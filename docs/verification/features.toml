@@ -1146,7 +1146,7 @@ gaps = [
   "no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh",
   "the wick stays saturated: no dry-out front, no liquid saturation, no meniscus radius that follows the load; the capillary use against 2σ/r and the warning CHT005 are the only limit",
   "steady and laminar only, no gravity (no hydrostatic pressure in the capillary balance), no restart, SIMPLEC only, CPU, one process",
-  "the vapour pressure acts on the saturation temperature explicitly with under-relaxation; the default pressure_relaxation of 0.1 can oscillate in long thin pipes (the case uses 0.02)",
+  "the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop",
   "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick, no sonic or entrainment limit",
 ]
 

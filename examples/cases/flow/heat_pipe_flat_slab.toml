@@ -71,7 +71,7 @@ operating_pressure = 17200.0
 
 [interfaces.wick-surface]
 regions = ["wick", "core"]
-phase_change = { pore_radius = 40e-6, pressure_relaxation = 0.02, mass_relaxation = 0.3 }
+phase_change = { pore_radius = 40e-6 }
 
 [energy]
 initial = 330.0

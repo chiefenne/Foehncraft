@@ -1184,9 +1184,9 @@ Keys of `phase_change`:
   (Schrage); left out, the surface is at T_sat.
 - `saturation_point = [T, p]` and `latent_heat`: a working fluid that is
   not water (the saturation line is Clausius–Clapeyron through the point).
-- `pressure_relaxation` (default 0.1) and `mass_relaxation` (default 0.5):
-  lower them when the saturation level oscillates (long, thin pipes: 0.02
-  and 0.3).
+- `pressure_relaxation` and `mass_relaxation` (default 1, no relaxation):
+  lower them only when the saturation level oscillates (the columns
+  `dTsat` and `NetMass` of the residual table show it).
 - `initial_temperature` (K): the saturation temperature of the start.
 
 Read the result in the log block "Phase-change interfaces" or in

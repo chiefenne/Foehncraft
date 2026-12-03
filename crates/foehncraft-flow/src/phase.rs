@@ -96,12 +96,12 @@ pub struct PhaseChangeSection {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub surface_tension: Option<f64>,
     /// Under-relaxation of the local saturation temperature against the
-    /// vapour pressure of the iteration (default 0.1): the offset of T_i
-    /// from the level follows the pressure field only by this share per
+    /// vapour pressure of the iteration (default 1, none): the offset of
+    /// T_i from the level follows the pressure field by this share per
     /// outer iteration.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pressure_relaxation: Option<f64>,
-    /// Under-relaxation of the mass flux the flow sees (default 0.5).
+    /// Under-relaxation of the mass flux the flow sees (default 1, none).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mass_relaxation: Option<f64>,
     /// The saturation temperature the iteration starts from (K); default:
@@ -464,8 +464,13 @@ impl Interfaces {
                 let slope = i.line.dt_dp(t_old);
                 // the conductances of the two sides (W/K) and the offsets
                 // of T_i from the level
-                let wp = i.sec.pressure_relaxation.unwrap_or(0.1);
-                let wm = i.sec.mass_relaxation.unwrap_or(0.5);
+                let wp = i.sec.pressure_relaxation.unwrap_or(1.0);
+                let wm = i.sec.mass_relaxation.unwrap_or(1.0);
+                // the temperatures were solved with the offsets of the
+                // last call: the mass fluxes of the flow are the heat
+                // fluxes of that solution (`solved`); the pressure acts
+                // on them through the next energy solve only
+                let solved = i.offset.clone();
                 for (o, f) in i.offset.iter_mut().zip(&i.faces) {
                     let new = slope * (p[f.vapour_flow as usize] - pm);
                     *o += wp * (new - *o);
@@ -480,11 +485,7 @@ impl Interfaces {
                             + i.sec.accommodation.map_or(0.0, |a| {
                                 1.0 / kinetic_coefficient(a, h_fg, rho_v, t_old, p0)
                             });
-                        (
-                            f.area / rl,
-                            f.area * k[f.vapour as usize] / f.dv,
-                            i.offset[j],
-                        )
+                        (f.area / rl, f.area * k[f.vapour as usize] / f.dv, solved[j])
                     })
                     .collect();
                 // the enthalpy jump of the mass that crosses a face: the
@@ -558,8 +559,8 @@ impl Interfaces {
                     f64::INFINITY
                 };
                 let balanced = flows(tc);
-                for (j, (f, &(gl, gv, d))) in i.faces.iter().zip(&g).enumerate() {
-                    let ti = i.t0 + d;
+                for (j, (f, &(gl, gv, _))) in i.faces.iter().zip(&g).enumerate() {
+                    let ti = i.t0 + i.offset[j];
                     let m = balanced[j];
                     i.ti[j] = ti;
                     i.mdot[j] = m;
@@ -602,6 +603,14 @@ impl Interfaces {
         self.list
             .iter()
             .all(|i| i.change <= level && i.residual <= tolerance)
+    }
+
+    /// The worst change of the saturation level (K) and the worst net mass
+    /// flow over the evaporating one: the two numbers of the stop test.
+    pub fn residuals(&self) -> [f64; 2] {
+        self.list.iter().fold([0.0, 0.0], |a, i| {
+            [a[0].max(i.change), a[1].max(i.residual)]
+        })
     }
 
     /// The summaries of the interfaces at the end of a run.

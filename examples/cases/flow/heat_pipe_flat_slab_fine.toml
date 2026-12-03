@@ -1,5 +1,4 @@
-# Mesh variant of heat_pipe_flat_slab.toml: 400, 72 cells. Finer cells make the
-# explicit coupling of the vapour pressure stiffer, so the relaxation is lower.
+# Mesh variant of heat_pipe_flat_slab.toml: 400, 72 cells.
 #
 # A flat heat pipe as a planar slab (the lower half; the mid-plane of the
 # vapour core is a symmetry plane): a copper wall, a sintered copper wick
@@ -74,7 +73,7 @@ operating_pressure = 17200.0
 
 [interfaces.wick-surface]
 regions = ["wick", "core"]
-phase_change = { pore_radius = 40e-6, pressure_relaxation = 0.005, mass_relaxation = 0.1 }
+phase_change = { pore_radius = 40e-6 }
 
 [energy]
 initial = 330.0
