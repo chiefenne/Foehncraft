@@ -1,4 +1,4 @@
-"""Multi-group FSCK against one k-distribution on the hot-core slab (gallery 393b).
+"""Multi-group FSCK against one k-distribution on the hot-core slab (gallery 393c).
 
 lbl_multigroup.png: top, the temperature across the slab as a coloured
 strip; left, the radiative source of the layers, exact line by line, FSCK

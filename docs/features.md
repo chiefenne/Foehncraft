@@ -313,7 +313,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   in `[lbl.slab] fsck` and `[[lbl.table]]`, Zhang & Modest 2003) brings a
   slab of real H₂O/CO₂ within 1 and 2 % of the exact line-by-line solution
   with the same 32 grey gases, and the flow reads such a table like any
-  other ([gallery 393b](gallery/radiation.md#kdist-multigroup)); the controller of
+  other ([gallery 393c](gallery/radiation.md#kdist-multigroup)); the controller of
   the radiation calls sums the change of the emission with its sign over
   blocks of neighbouring cells, so a thick gas settles like a thin one.
 - **Structures (MS5, parts 1 to 4).** A small linear structural finite element

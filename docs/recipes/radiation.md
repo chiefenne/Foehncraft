@@ -15,7 +15,7 @@ Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bu
 | 387 | [Make FSCK and SLW look-up tables from line-by-line spectra](#kdist-tables) |
 | 387a | [Let a gas radiate by an FSCK or SLW look-up table in a conjugate case](#kdist-flow) |
 | 387f | [Build FSCK and SLW tables of real flue gas from HITEMP and use them in a flow](#kdist-hitemp) |
-| 393b | [Use spectral groups when a hot gas radiates through cold gas (multi-group FSCK)](#kdist-multigroup) |
+| 393c | [Use spectral groups when a hot gas radiates through cold gas (multi-group FSCK)](#kdist-multigroup) |
 
 ---
 
@@ -776,12 +776,12 @@ call; set `[radiation] change` (for example 0.01) and report it.
 ---
 
 <a id="kdist-multigroup"></a>
-## 393b. Use spectral groups when a hot gas radiates through cold gas (multi-group FSCK)
+## 393c. Use spectral groups when a hot gas radiates through cold gas (multi-group FSCK)
 
 **When.** A hot zone radiates through thick layers of much colder gas to a
 wall: a flame or a furnace core in front of cooled walls, a hot jet in a
 cold chamber. FSCK and SLW with one k-distribution then lose 5 to 11 % of
-the wall flux (gallery 393b). For thin cold layers (a duct with boundary
+the wall flux (gallery 393c). For thin cold layers (a duct with boundary
 layers of a few mm) one group is enough.
 
 **1. Check the slab first.** Put the temperatures and mole fractions of a
@@ -826,6 +826,6 @@ only). `correlation = "local"` or `"rank"` in the slab do not replace the
 groups.
 
 **Cases**: `examples/cases/radiation/lbl_synthetic_multigroup.toml`,
-`lbl_hitemp_slab.toml`, `lbl_hitemp_tables_groups.toml` (gallery 393b).
+`lbl_hitemp_slab.toml`, `lbl_hitemp_tables_groups.toml` (gallery 393c).
 
 [↑ back to top](#thermal-radiation)

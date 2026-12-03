@@ -15,7 +15,7 @@ Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo t
 | 387 | [FSCK and SLW look-up tables from the line-by-line spectra](#kdist-tables) | RA4 | tool `radiation.lbl`; `[[lbl.table]]`; `foehncraft_radiation::kdist_table` |
 | 387a | [A flue-gas duct whose gas radiates by FSCK and SLW look-up tables](#kdist-flow) | RA4 | `[radiation.gas]` `model = "fsck"`, `"slw"`, `table` |
 | 387f | [The flue-gas duct with real spectra: FSCK and SLW tables built from HITEMP, against WSGG and a grey gas](#kdist-hitemp) | RA4 | `examples/cases/flow/hitemp_fsck.json`, `hitemp_slw.json`; `result.json` `radiation` `in_mean`, `change`, `imbalance`, `settled` |
-| 393b | [Multi-group FSCK: a hot core radiating through cold layers, within 1 to 2 % of line by line](#kdist-multigroup) | RA4 | tool `radiation.lbl`; `[lbl.slab] fsck` `groups`, `correlation`; `[[lbl.table]]` `groups` |
+| 393c | [Multi-group FSCK: a hot core radiating through cold layers, within 1 to 2 % of line by line](#kdist-multigroup) | RA4 | tool `radiation.lbl`; `[lbl.slab] fsck` `groups`, `correlation`; `[[lbl.table]]` `groups` |
 
 ---
 
@@ -958,7 +958,7 @@ target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_hitemp_
 ---
 
 <a id="kdist-multigroup"></a>
-## 393b. Multi-group FSCK: a hot core radiating through cold layers, within 1 to 2 % of line by line
+## 393c. Multi-group FSCK: a hot core radiating through cold layers, within 1 to 2 % of line by line
 
 <img src="../figures/gallery/lbl_multigroup.png" alt="Top: a coloured strip of the gas temperature across the 1 m slab, dark blue near 300 K walls on both sides, through cyan, green and yellow to a dark red core of 1782 K between 0.3 and 0.45 m, and long cold layers of 400 to 480 K from 0.7 m to the right wall. Left: the radiative source of the 20 layers, absorbed minus emitted; the core emits down to -130 kW/m³, the cold layers absorb up to 12 kW/m³. The exact line-by-line solution (black), FSCK with one k-distribution of 32 g points (orange dashes) and FSCK with 4 spectral groups of 8 g points (red) lie close together; the orange dashes sit visibly above black in the cold layers. Right: the error of the source in per cent of its largest exact value; one k-distribution is 1.4 to 1.9 % too high in all cold layers and loses 5.6 and 9.6 % of the wall fluxes, the 4 groups stay below 0.65 % and lose 1.2 and 1.2 %" width="800" height="399">
 

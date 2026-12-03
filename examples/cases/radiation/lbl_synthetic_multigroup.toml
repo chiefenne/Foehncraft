@@ -6,7 +6,7 @@
 # the spectrum is split into 4 groups by the ratio of the absorption
 # coefficient in the hottest and the coldest layer (Zhang & Modest 2003),
 # each with 8 g points: the same 32 grey solutions, the wall fluxes within
-# 1.2 % of the exact line-by-line slab (gallery 393b).
+# 1.2 % of the exact line-by-line slab (gallery 393c).
 #
 #   foehn call radiation.lbl --input examples/cases/tools/lbl_synthetic_multigroup.json
 
