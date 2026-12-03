@@ -1203,9 +1203,18 @@ condensed mass flow, the heat carried as latent heat, the pressure drops
 of liquid and vapour, and the capillary pressure against its limit. A
 capillary use above 1 means the wick dries out at this load.
 
+**In 3D, with several wick layers.** Give every layer a porous region of
+its own (permeability, porosity, conductivity); regions of the same
+liquid that touch are one liquid part, and the interface names the layer
+that faces the vapour: `regions = ["screen", "core"]`. The mesh needs one
+cell zone per layer, from boxes of the generated mesh
+(`heat_pipe_flat_3d.toml`) or from Gmsh
+(`examples/applications/laptop_heat_pipe/mesh.py`).
+
 Limits of this version: steady, laminar, no gravity, a saturated wick (no
 dry-out front), CPU, one process, no restart. Example:
-[gallery, heat pipe](../gallery/energy.md#heat-pipe).
+[gallery, heat pipe](../gallery/energy.md#heat-pipe). In 3D:
+[gallery, laptop heat pipe](../gallery/energy.md#laptop-heat-pipe).
 
 <a id="periodic-cht"></a>
 ## 379. Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid
