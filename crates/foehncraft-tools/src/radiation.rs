@@ -247,6 +247,14 @@ pub struct TableSpec {
     /// SLW: smallest and largest supplemental cross section (m²/mol).
     #[serde(default = "slw_range")]
     pub cross_sections: [f64; 2],
+    /// FSCK: number of spectral groups (multi-group FSCK, Zhang & Modest
+    /// 2003; default 1). The spectrum is split by how the absorption of
+    /// the reference mixture changes from the lowest to the highest table
+    /// temperature, which keeps the lines that only a hot gas has apart
+    /// from those a cold gas absorbs; the table gets `groups × points`
+    /// grey gases.
+    #[serde(default = "one_group")]
+    pub groups: usize,
     /// The reference state (a state name); its pressure is the table's.
     pub reference: String,
     /// The reference temperature (K; default: that of the reference state).
@@ -905,6 +913,7 @@ fn run(l: &LblSpec, base: &Path, dir: &Path, ctx: &mut Ctx<'_>, t0: Instant) -> 
             model,
             t0: ts.t0.unwrap_or(states[r].temperature),
             reference: states[r].clone(),
+            groups: ts.groups,
             temperatures: ts.temperatures.clone(),
             species,
             fractions: ts.fractions.values().cloned().collect(),

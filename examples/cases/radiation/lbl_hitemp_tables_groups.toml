@@ -1,0 +1,46 @@
+# Multi-group FSCK table (4 spectral groups of 8 g points, Zhang & Modest
+# 2003) of the flue gas of lbl_hitemp_tables.toml: the same states, the
+# spectrum split by how the absorption changes from 300 K to 1700 K.
+#   foehn call radiation.lbl --input examples/cases/tools/lbl_hitemp_tables_groups.json
+# The FSCK and SLW look-up tables of real flue gas (H2O and CO2) for the
+# flow case flow/cht_flue_gas_duct_fsck.toml (gallery 387f), from HITEMP:
+# water vapour of HITEMP 2010 (Rothman et al. 2010), carbon dioxide of
+# HITEMP 2024 (Hargreaves et al. 2025), and the TIPS partition sums
+# q1.txt (H2O) and q7.txt (CO2) of https://hitran.org/data/Q/.
+#
+# The line lists are NOT in the repository: download them from
+# https://hitran.org/hitemp/ (a free HITRAN account) into a folder
+# `hitemp` next to the repository, and cut them first (recipe 387f):
+#
+#   python3 tools/data/extract_hitemp.py ../hitemp/h2o_cut.par ../hitemp/01_*_HITEMP2010.zip --nu 225 6025 --smin 1e-25 --tmax 2000
+#   python3 tools/data/extract_hitemp.py ../hitemp/co2_cut.par ../hitemp/02_HITEMP2024.par.bz2 --nu 225 6025 --smin 1e-25 --tmax 2000
+#   foehn call radiation.lbl --input examples/cases/tools/lbl_hitemp_tables.json
+#
+# (6.6 and 55.7 million lines; about one hour on an iMac). Then copy
+# output/lbl_hitemp_tables/hitemp_fsck.json and hitemp_slw.json next to the
+# flow case; they hold our own numbers and are in the repository.
+
+[lbl]
+# paths relative to this file: the folder `hitemp` next to the repository
+lines = ["../../../../hitemp/h2o_cut.par", "../../../../hitemp/co2_cut.par"]
+partition = { H2O = "../../../../hitemp/q1.txt", CO2 = "../../../../hitemp/q7.txt" }
+grid = { start = 250.0, end = 6000.0, step = 0.02 }   # cm⁻¹
+wing = 25.0
+coarse = 10
+min_intensity = 1e-27        # at the temperature of each state (cm⁻¹/(molecule cm⁻²))
+spectrum_every = 0
+
+[[lbl.state]]
+name = "flue"
+temperature = 1500.0
+mole_fractions = { H2O = 0.10, CO2 = 0.06 }
+
+[[lbl.table]]
+model = "fsck"
+points = 8
+split = 0.9
+groups = 4
+reference = "flue"
+temperatures = [300.0, 500.0, 700.0, 900.0, 1100.0, 1300.0, 1500.0, 1700.0]
+fractions = { H2O = [0.05, 0.10, 0.15], CO2 = [0.03, 0.06, 0.09] }
+file = "hitemp_fsck_groups.json"
