@@ -30,6 +30,7 @@ Part of the [Recipes](../recipes.md): droplets that move with and through the ga
 | 369 | [Let the drops meet in collision cells of their own](#spray-collision-cells) |
 | 390a | [Dry humid air with a cold spray (condensation)](#spray-condensation) |
 | sugar-flash-dryer | [Dry wet solid particles: sugar crystals in a flash dryer](#sugar-flash-dryer) |
+| sugar-spray-dryer | [Spray dry a sugar solution: shrinking shells and sticky wall deposits](#sugar-spray-dryer) |
 
 ---
 
@@ -1292,3 +1293,51 @@ For a silo or a fixed bed, the porous moisture of
 
 Case: `examples/cases/flow/spray_sugar_flash_dryer.toml`;
 [gallery entry](../gallery/sprays.md#sugar-flash-dryer).
+
+<a id="sugar-spray-dryer"></a>
+## sugar-spray-dryer. Spray dry a sugar solution: shrinking shells and sticky wall deposits
+
+**Switch on.** `film = "solution"` in `[spray.wet_solid]` feeds droplets
+of solution without a core: the injector sizes are the droplets', and
+`solids` is the mass fraction of the dissolved solid. With the sucrose
+film physics they dry to amorphous particles (there is no core to
+crystallise onto). The other keys of
+[recipe sugar-flash-dryer](#sugar-flash-dryer) apply.
+
+```toml
+[spray.wet_solid]
+kinetics = "film"                # or "rea" / "cdc" with a material's curves
+film = "solution"
+solids = 0.3                     # dissolved mass fraction of the feed
+# the shell: D/D0 never below the curve; above it the volume of water and
+# solid decides (ideal shrinkage)
+shrinkage_curve = [[0.0, 0.70], [0.4, 0.70], [2.33, 0.55]]   # [X dry basis, D/D0]
+capture_sticky = true            # sticky particles stay at rebound walls
+# capture_speed = 0.03           # and particles slower than this (m/s, normal)
+
+[spray]
+wall_mode = "rebound"            # capture acts on rebound walls
+```
+
+A measured single-droplet curve D/D₀(X) goes into `shrinkage_curve` as it
+is; a measured relative activation energy of the reaction engineering
+approach into `rea_curve` (`kinetics = "rea"`, X − X_eq). Without a
+shrinkage curve the droplet shrinks by the volume of the water it loses.
+
+**Run and look.**
+
+```bash
+foehn flow examples/cases/flow/spray_sugar_spray_dryer.toml --out output/sugar_spray_dryer
+python3 -m tools.plot.sugar_spray_dryer OUT_DIR output/sugar_spray_dryer   # the picture of the gallery entry
+```
+
+The parcel files carry, besides the fields of the flash dryer,
+`solid_mass` (kg per particle) and `shrinkage` (outer diameter over the
+droplet's, D/D₀). `result.json` `spray.wet_solids` gives per boundary the
+product (`solids_kg`, `moisture`, `temperature_k`, `sticky_fraction`), the
+wall hits and the deposit `deposited_kg`. A carrier that raises the glass
+transition (maltodextrin) is a material change: try
+`--set 'spray.wet_solid.glass_transition=420.0'`.
+
+Case: `examples/cases/flow/spray_sugar_spray_dryer.toml`;
+[gallery entry](../gallery/sprays.md#sugar-spray-dryer).

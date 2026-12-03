@@ -3726,6 +3726,18 @@ impl Spray {
                     ("moisture_dry_basis", col(&|s| s.moisture())),
                     ("film_solids", col(&|s| s.film_solid_fraction())),
                     ("core_mass", col(&|s| s.core)),
+                    ("solid_mass", col(&|s| s.core + s.dissolved)),
+                    // the outer diameter over the feed's (shrinkage)
+                    (
+                        "shrinkage",
+                        col(&|s| {
+                            if s.d0 > 0.0 {
+                                s.diameter(&m) / s.d0
+                            } else {
+                                1.0
+                            }
+                        }),
+                    ),
                     ("glass_transition", col(&|s| s.glass_transition(&m))),
                     (
                         "stickiness",

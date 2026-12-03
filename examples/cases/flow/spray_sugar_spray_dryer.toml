@@ -1,0 +1,149 @@
+# Sugar spray dryer: droplets of sucrose solution dried in a co-current
+# tower of hot air (sugar drying, variant A: wet solid parcels without a
+# core, `[spray.wet_solid] film = "solution"`).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/spray_sugar_spray_dryer.toml
+#
+# Hot air at 160 °C (Y_H2O = 0.008) enters the roof of a tower of 5 m by
+# 1.2 m (2D, SST k-ω, gravity down) through a central opening of 0.3 m at
+# 6 m/s and leaves through the floor. The jet spreads and drives a slow
+# recirculation along the walls. After 1 s a nozzle under the opening
+# sprays 5 g/s of a 30 % sucrose solution at 40 °C downwards (Rosin-
+# Rammler about 50 µm, 15 to 150 µm).
+#
+# Each droplet is a film of water and dissolved sugar without a crystal
+# core (foehncraft_kernels::wet_particle): its water activity (Norrish)
+# falls as it concentrates, and it dries to an amorphous sugar particle
+# (no core to crystallise onto). The surface stiffens into a shell below
+# X = 0.4 kg/kg (dry basis): from then on the outer diameter stays at 0.70
+# of the droplet's (`shrinkage_curve`), so the particle turns hollow.
+#
+# Pure sucrose is the classic case of a powder that cannot be spray dried
+# alone: its glass transition (about 62 °C dry, lower with any water) lies
+# below the outlet air temperature, so the particles stay sticky
+# (T − T_g − 10 K > 0). With `capture_sticky` a sticky particle that
+# reaches a wall stays there as a deposit: the deposit per wall is in
+# result.json (`spray.wet_solids`, `deposited_kg`). Industry adds a carrier
+# such as maltodextrin, which raises the glass transition: try
+#   --set 'spray.wet_solid.glass_transition=420.0'
+#
+# Outputs: the parcel files with moisture, film_solids, glass_transition
+# and stickiness per parcel; result.json `spray.wet_solids` with the
+# product at the floor and the deposits at the walls; the air's humidity
+# fields ([output] derived = ["humidity"]).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.2, 5.0, 0.1]
+cells = [48, 200, 1]
+split = [
+  { boundary = "ymax", axis = "x", at = 0.75, name = "roof_right" },
+  { boundary = "ymax", axis = "x", at = 0.45, name = "air_in" },
+]
+
+[fluid]
+density = 0.82
+viscosity = 2.4e-5
+specific_heat = 1015.0
+conductivity = 0.035
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+velocity = [0.0, -0.5, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[energy]
+initial = 433.15
+
+[species]
+names = ["H2O", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.008, O2 = 0.2312, N2 = 0.7608 } }
+diffusion = "schmidt"
+schmidt = 0.7
+properties = "mixture"
+
+[boundary.air_in]
+type = "velocity-inlet"
+velocity = [0.0, -6.0, 0.0]
+[boundary.air_in.energy]
+temperature = 433.15
+[boundary.air_in.species]
+mass_fractions = { H2O = 0.008, O2 = 0.2312, N2 = 0.7608 }
+[boundary.ymin]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.roof_right]
+type = "wall"
+[boundary.roof_right.energy]
+heat_flux = 0.0
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 0.002
+end_time = 5.0
+
+[spray]
+include = "spray_sugar_spray_dryer_injectors.toml"
+wall_mode = "rebound"
+restitution_normal = 0.5
+restitution_tangential = 0.8
+write_every = 100
+
+[spray.evaporation]
+model = "ranz-marshall"
+
+[spray.wet_solid]
+kinetics = "film"        # sucrose film physics (Norrish water activity)
+film = "solution"        # droplets of solution, no crystal core
+solids = 0.3             # sucrose mass fraction of the feed
+# the shell: D/D0 never below 0.70 once X < 0.4 (above, the volume wins)
+shrinkage_curve = [[0.0, 0.70], [0.4, 0.70], [2.33, 0.55]]
+sticky_temperature_difference = 10.0
+capture_sticky = true    # sticky particles stay at the walls they reach
+
+[spray.coupling]
+mode = "two-way"
+passes = "converged"
+tolerance = 1e-3
+max_passes = 4
+
+[solver]
+tolerance = 1e-6
+max_iterations = 300
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+derived = ["humidity"]   # relative_humidity, saturation_ratio, dew_point, humidity_ratio
+
+[verification]
+require_convergence = false

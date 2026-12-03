@@ -2079,8 +2079,9 @@ constants are orders of magnitude (k_cr 0.016 kg/(m² s) per unit
 supersaturation at 70 °C, 50 kJ/mol); they decide how much of the film
 stays amorphous and need calibration against sugar data. Water diffusion
 inside the amorphous layer is not resolved: the layer releases water at
-the rate of its surface activity. No sticking mechanics: a sticky hit is
-counted, not deposited. No breakup, no drop collisions, no steady spray
+the rate of its surface activity. In this case a sticky hit is counted and the
+crystal rebounds; `capture_sticky` keeps it at the wall as a deposit
+([sugar-spray-dryer](#sugar-spray-dryer)). No breakup, no drop collisions, no steady spray
 mode with wet solids. CPU only.
 
 **What is checked.** The kernel tests: the Norrish activity of a
