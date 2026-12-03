@@ -8,7 +8,8 @@ use foehncraft_radiation::kdist_table::KdistTable;
 use foehncraft_radiation::lbl::boxmc::{self, BoxDomain, BoxWall};
 use foehncraft_radiation::lbl::hitran::{Partition, PartitionSet};
 use foehncraft_radiation::lbl::kdist::{
-    GQuadrature, fsck_slab_points, molar_density, rank_slab_points, slw_quadrature,
+    GQuadrature, fsck_slab_points, local_slab_points, molar_density, multigroup_slab_points,
+    rank_slab_points, scaling_groups, slw_quadrature,
 };
 use foehncraft_radiation::lbl::slab::{self, McSettings, Slab, SlabWall};
 use foehncraft_radiation::lbl::spectrum::{
@@ -644,6 +645,63 @@ fn rank_correlation_keeps_each_layers_planck_mean_and_the_isothermal_slab() {
     let r = slab::exact_points(&iso.thickness, &pts).unwrap();
     let e = r.wall_net[0] / ex.wall_net[0] - 1.0;
     assert!(e.abs() < 2e-3, "isothermal wall error {e:.2e}");
+}
+
+#[test]
+fn multi_group_fsck_is_the_single_group_for_one_group_and_closer_to_exact_with_four() {
+    let g = Grid::new(1100.0, 4300.0, 0.05).unwrap();
+    let cold = SlabWall {
+        temperature: 300.0,
+        emissivity: 1.0,
+    };
+    // a hot core between cold layers: the lines of the hot gas are not
+    // those the cold gas absorbs
+    let temps = [450.0, 700.0, 1400.0, 1800.0, 1400.0, 700.0, 450.0, 400.0];
+    let spectra = synthetic_spectra(&temps, &g);
+    let s = Slab {
+        thickness: vec![0.1; temps.len()],
+        temperature: temps.to_vec(),
+        spectrum: (0..temps.len()).collect(),
+        walls: [cold; 2],
+    };
+    let q = GQuadrature::two_panel(16, 0.9);
+    let ex = slab::exact(&s, &spectra, &g).unwrap();
+    let all: Vec<u32> = (0..g.n as u32).collect();
+    for local in [false, true] {
+        let single = if local {
+            local_slab_points(&s, &spectra, &g, &spectra[3], 1800.0, &q)
+        } else {
+            fsck_slab_points(&s, &spectra, &g, &spectra[3], 1800.0, &q)
+        };
+        let one = multigroup_slab_points(
+            &s,
+            &spectra,
+            &g,
+            &spectra[3],
+            1800.0,
+            &q,
+            std::slice::from_ref(&all),
+            local,
+        );
+        let a = slab::exact_points(&s.thickness, &single).unwrap();
+        let b = slab::exact_points(&s.thickness, &one).unwrap();
+        for side in 0..2 {
+            let d = b.wall_net[side] / a.wall_net[side] - 1.0;
+            assert!(d.abs() < 1e-9, "one group, wall {side}: {d:.2e}");
+        }
+        let groups = scaling_groups(&spectra[3], &spectra[7], &g, 1800.0, 4);
+        assert_eq!(groups.iter().map(Vec::len).sum::<usize>(), g.n);
+        let pts = multigroup_slab_points(&s, &spectra, &g, &spectra[3], 1800.0, &q, &groups, local);
+        let m = slab::exact_points(&s.thickness, &pts).unwrap();
+        for side in 0..2 {
+            let e1 = (a.wall_net[side] / ex.wall_net[side] - 1.0).abs();
+            let e4 = (m.wall_net[side] / ex.wall_net[side] - 1.0).abs();
+            assert!(
+                e4 < 0.5 * e1 && e4 < 0.1,
+                "local {local}, wall {side}: 4 groups {e4:.3} vs 1 group {e1:.3}"
+            );
+        }
+    }
 }
 
 #[test]

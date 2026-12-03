@@ -173,30 +173,35 @@ pub fn k_distribution(kappa: &[f64], grid: &Grid, t_planck: f64, g: &[f64]) -> V
 /// points whose g₀ (Planck-weighted at T₀) falls in a cell, divided by the
 /// cell's width. Σ wᵢ aᵢ = 1.
 pub fn stretching(kappa_ref: &[f64], grid: &Grid, t0: f64, t: f64, q: &GQuadrature) -> Vec<f64> {
-    let s = Sorted::new(kappa_ref);
-    let c0 = s.cumulative(grid, t0);
-    let ct = s.cumulative(grid, t);
-    let edges = q.edges();
-    // g_T at the cell edges: g_T where g₀ crosses the edge
-    let gt_at = |e: f64| -> f64 {
-        let j = c0.partition_point(|&c| c < e);
-        if j == 0 {
-            return 0.0;
-        }
-        if j >= c0.len() {
-            return 1.0;
-        }
-        let (a0, a1) = (c0[j - 1], c0[j]);
-        let (b0, b1) = (ct[j - 1], ct[j]);
-        if a1 > a0 {
-            b0 + (e - a0) / (a1 - a0) * (b1 - b0)
-        } else {
-            b1
-        }
-    };
-    let gt: Vec<f64> = edges.iter().map(|&e| gt_at(e)).collect();
+    let gt = map_g(kappa_ref, grid, t0, t, &q.edges());
     (0..q.w.len())
         .map(|i| (gt[i + 1] - gt[i]) / q.w[i])
+        .collect()
+}
+
+/// The cumulative g at the Planck temperature `t` of the spectrum where
+/// its cumulative g at `t0` is `g0`: g(T, φ; k(T₀, φ; g₀)).
+pub fn map_g(kappa: &[f64], grid: &Grid, t0: f64, t: f64, g0: &[f64]) -> Vec<f64> {
+    let s = Sorted::new(kappa);
+    let c0 = s.cumulative(grid, t0);
+    let ct = s.cumulative(grid, t);
+    g0.iter()
+        .map(|&e| {
+            let j = c0.partition_point(|&c| c < e);
+            if j == 0 {
+                return 0.0;
+            }
+            if j >= c0.len() {
+                return 1.0;
+            }
+            let (a0, a1) = (c0[j - 1], c0[j]);
+            let (b0, b1) = (ct[j - 1], ct[j]);
+            if a1 > a0 {
+                b0 + (e - a0) / (a1 - a0) * (b1 - b0)
+            } else {
+                b1
+            }
+        })
         .collect()
 }
 
@@ -243,15 +248,34 @@ pub fn fsck_slab_points(
     t0: f64,
     q: &GQuadrature,
 ) -> Vec<super::slab::SlabPoint> {
-    slab_points(slab, spectra, grid, Some(reference), t0, q)
+    slab_points(slab, spectra, grid, Scheme::Reference(reference), t0, q)
+}
+
+/// The emission-preserving form of [`fsck_slab_points`] (Cai & Modest
+/// 2014; FSCK-2 of Wang et al. 2021): the stretching a(T, T₀, g₀) is that
+/// of the reference spectrum as before, but the correlated k of a layer is
+/// read from its own k-distribution at its own temperature,
+/// k* = k(T_j, φ_j; g) at g = g(T_j, φ₀; k(T₀, φ₀; g₀)), so that
+/// ∫ k* a dg₀ is the layer's Planck mean at T_j also where the spectra are
+/// not correlated.
+pub fn local_slab_points(
+    slab: &super::slab::Slab,
+    spectra: &[Vec<f64>],
+    grid: &Grid,
+    reference: &[f64],
+    t0: f64,
+    q: &GQuadrature,
+) -> Vec<super::slab::SlabPoint> {
+    slab_points(slab, spectra, grid, Scheme::Local(reference), t0, q)
 }
 
 /// The rank-correlated form of [`fsck_slab_points`] (Solovjov et al. 2017,
-/// method I.2.2): no reference state. The stretching of a layer is that of
-/// its own spectrum, a(T_j, T_b, g_b; φ_j) with the fixed blackbody
-/// temperature `t_b`, so the layer keeps its Planck mean absorption
-/// coefficient at its own temperature (Σ wᵢ kᵢ aᵢ = κ_P(φ_j, T_j)). A wall
-/// emits into the spectrum of the layer next to it.
+/// method I.2.2; FSCK-3 of Wang et al. 2021): no reference state. The
+/// stretching of a layer is that of its own spectrum, a(T_j, T_b, g_b; φ_j)
+/// with the fixed blackbody temperature `t_b`, so the layer keeps its
+/// Planck mean absorption coefficient at its own temperature
+/// (Σ wᵢ kᵢ aᵢ = κ_P(φ_j, T_j)). A wall emits into the spectrum of the
+/// layer next to it.
 pub fn rank_slab_points(
     slab: &super::slab::Slab,
     spectra: &[Vec<f64>],
@@ -259,29 +283,51 @@ pub fn rank_slab_points(
     t_b: f64,
     q: &GQuadrature,
 ) -> Vec<super::slab::SlabPoint> {
-    slab_points(slab, spectra, grid, None, t_b, q)
+    slab_points(slab, spectra, grid, Scheme::Rank, t_b, q)
+}
+
+#[derive(Clone, Copy)]
+enum Scheme<'a> {
+    /// k at T₀ of the layer, a of the reference spectrum (FSCK-1).
+    Reference(&'a [f64]),
+    /// k at T of the layer at the mapped g, a of the reference (FSCK-2).
+    Local(&'a [f64]),
+    /// k at T₀ of the layer, a of the layer's spectrum (FSCK-3).
+    Rank,
 }
 
 fn slab_points(
     slab: &super::slab::Slab,
     spectra: &[Vec<f64>],
     grid: &Grid,
-    reference: Option<&[f64]>,
+    scheme: Scheme,
     t0: f64,
     q: &GQuadrature,
 ) -> Vec<super::slab::SlabPoint> {
     let n = slab.thickness.len();
-    let k: Vec<Vec<f64>> = slab
-        .spectrum
-        .iter()
-        .map(|&s| k_distribution(&spectra[s], grid, t0, &q.g))
+    let k: Vec<Vec<f64>> = (0..n)
+        .map(|j| {
+            let own = &spectra[slab.spectrum[j]];
+            match scheme {
+                Scheme::Local(reference) => {
+                    let t = slab.temperature[j];
+                    let g = map_g(reference, grid, t0, t, &q.g);
+                    k_distribution(own, grid, t, &g)
+                }
+                _ => k_distribution(own, grid, t0, &q.g),
+            }
+        })
         .collect();
     let stretched = |spec: &[f64], t: f64| -> Vec<f64> {
         let e = band_emission(grid, t);
         if e == 0.0 {
             return vec![0.0; q.w.len()];
         }
-        stretching(reference.unwrap_or(spec), grid, t0, t, q)
+        let of = match scheme {
+            Scheme::Reference(r) | Scheme::Local(r) => r,
+            Scheme::Rank => spec,
+        };
+        stretching(of, grid, t0, t, q)
             .into_iter()
             .map(|a| a * e)
             .collect()
@@ -299,6 +345,170 @@ fn slab_points(
             weight: q.w[i],
         })
         .collect()
+}
+
+/// Spectral groups for the multi-group FSCK (Zhang & Modest 2003): the
+/// grid points sorted by how their absorption coefficient changes from a
+/// cold to a hot state, u = κ(hot)/κ(cold), and cut into `m` groups of
+/// equal blackbody emission at `t_weight`. Every grid point is in exactly
+/// one group, so the groups do not overlap; lines that only exist in the
+/// hot gas ("hot lines") end up apart from the lines the cold gas absorbs.
+pub fn scaling_groups(
+    hot: &[f64],
+    cold: &[f64],
+    grid: &Grid,
+    t_weight: f64,
+    m: usize,
+) -> Vec<Vec<u32>> {
+    let n = hot.len().min(cold.len());
+    let floor = |v: f64| v.max(1e-300);
+    let u: Vec<f64> = (0..n)
+        .map(|i| (floor(hot[i]) / floor(cold[i])).ln())
+        .collect();
+    let mut order: Vec<u32> = (0..n as u32).collect();
+    order.sort_by(|&a, &b| u[a as usize].total_cmp(&u[b as usize]).then(a.cmp(&b)));
+    let w = |i: u32| planck(grid.eta(i as usize), t_weight);
+    let total: f64 = order.iter().map(|&i| w(i)).sum();
+    let m = m.max(1);
+    let mut groups = vec![Vec::new(); m];
+    let mut acc = 0.0;
+    for &i in &order {
+        let g = if total > 0.0 {
+            ((acc / total * m as f64) as usize).min(m - 1)
+        } else {
+            0
+        };
+        groups[g].push(i);
+        acc += w(i);
+    }
+    groups.retain(|g| !g.is_empty());
+    for g in &mut groups {
+        g.sort_unstable();
+    }
+    groups
+}
+
+/// The multi-group form of the slab points: within each spectral group
+/// the scheme of [`fsck_slab_points`] (`local = false`) or of
+/// [`local_slab_points`] (`local = true`) with the Planck function
+/// restricted to the group, the groups added. One group over the whole
+/// grid gives the single-group answer.
+#[allow(clippy::too_many_arguments)]
+pub fn multigroup_slab_points(
+    slab: &super::slab::Slab,
+    spectra: &[Vec<f64>],
+    grid: &Grid,
+    reference: &[f64],
+    t0: f64,
+    q: &GQuadrature,
+    groups: &[Vec<u32>],
+    local: bool,
+) -> Vec<super::slab::SlabPoint> {
+    let n = slab.thickness.len();
+    let trap = |i: u32| {
+        if i == 0 || i as usize == grid.n - 1 {
+            0.5
+        } else {
+            1.0
+        }
+    };
+    let mut points = Vec::with_capacity(groups.len() * q.w.len());
+    for idx in groups {
+        // the group's spectrum as one of its own: sorted orders and
+        // cumulative Planck weights inside the group
+        let sorted = |kappa: &[f64]| -> Vec<u32> {
+            let mut o = idx.clone();
+            o.sort_by(|&a, &b| {
+                kappa[a as usize]
+                    .total_cmp(&kappa[b as usize])
+                    .then(a.cmp(&b))
+            });
+            o
+        };
+        let cumulative = |order: &[u32], t: f64| -> (Vec<f64>, f64) {
+            let mut c = Vec::with_capacity(order.len());
+            let mut sum = 0.0;
+            for &i in order {
+                sum += trap(i) * planck(grid.eta(i as usize), t);
+                c.push(sum);
+            }
+            if sum > 0.0 {
+                for v in &mut c {
+                    *v /= sum;
+                }
+            }
+            (c, sum * grid.step)
+        };
+        let interp = |x: &[f64], y: &dyn Fn(usize) -> f64, at: f64, lo: f64, hi: f64| -> f64 {
+            let j = x.partition_point(|&c| c < at);
+            if j == 0 {
+                return lo;
+            }
+            if j >= x.len() {
+                return hi;
+            }
+            if x[j] > x[j - 1] {
+                y(j - 1) + (at - x[j - 1]) / (x[j] - x[j - 1]) * (y(j) - y(j - 1))
+            } else {
+                y(j)
+            }
+        };
+        let ref_order = sorted(reference);
+        let (ref_c0, _) = cumulative(&ref_order, t0);
+        // g(T) of the reference spectrum where its g(T₀) is g0
+        let map = |t: f64, g0: &[f64]| -> (Vec<f64>, f64) {
+            let (ct, e) = cumulative(&ref_order, t);
+            let g = g0
+                .iter()
+                .map(|&v| interp(&ref_c0, &|j| ct[j], v, 0.0, 1.0))
+                .collect();
+            (g, e)
+        };
+        let edges = q.edges();
+        let emission = |t: f64| -> Vec<f64> {
+            let (gt, e) = map(t, &edges);
+            (0..q.w.len())
+                .map(|i| (gt[i + 1] - gt[i]) / q.w[i] * e)
+                .collect()
+        };
+        let k: Vec<Vec<f64>> = (0..n)
+            .map(|j| {
+                let own = &spectra[slab.spectrum[j]];
+                let order = sorted(own);
+                let (t_p, g) = if local {
+                    let t = slab.temperature[j];
+                    (t, map(t, &q.g).0)
+                } else {
+                    (t0, q.g.clone())
+                };
+                let (c, _) = cumulative(&order, t_p);
+                let last = order.len() - 1;
+                g.iter()
+                    .map(|&gv| {
+                        interp(
+                            &c,
+                            &|i| own[order[i] as usize],
+                            gv,
+                            own[order[0] as usize],
+                            own[order[last] as usize],
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+        let layer: Vec<Vec<f64>> = slab.temperature.iter().map(|&t| emission(t)).collect();
+        let w0 = emission(slab.walls[0].temperature);
+        let w1 = emission(slab.walls[1].temperature);
+        for i in 0..q.w.len() {
+            points.push(super::slab::SlabPoint {
+                kappa: (0..n).map(|j| k[j][i]).collect(),
+                emission: (0..n).map(|j| layer[j][i]).collect(),
+                walls: [w0[i], w1[i]],
+                weight: q.w[i],
+            });
+        }
+    }
+    points
 }
 
 /// The absorption-line blackbody distribution function (ALBDF) of the SLW
