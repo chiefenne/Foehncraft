@@ -107,12 +107,10 @@ type = "symmetry"
 [boundary.zmax]
 type = "symmetry"
 
-# finer meshes: the segregated flow iteration slows down; a higher momentum
-# relaxation halves the iterations on 200 x 36 cells (87 instead of 188)
-[solver.momentum]
-relaxation = 0.9
-
+# the coupled solver keeps the iteration count nearly independent of the
+# mesh (about 40 to 70 from 100 x 18 to 400 x 72 cells)
 [solver]
+algorithm = "coupled"
 tolerance = 1e-7
 max_iterations = 3000
 
@@ -120,6 +118,8 @@ max_iterations = 3000
 relaxation = 1.0
 tolerance = 1e-8
 max_iter = 500
+# thin layers and stretched cells: Jacobi needs hundreds of iterations
+preconditioner = "reduction"
 
 [output]
 wall_csv = false

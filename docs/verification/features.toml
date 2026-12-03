@@ -1140,14 +1140,14 @@ model = true
 evidence = [
   { kind = "consistency", case = "heat_pipe_flat_slab", test = "crates/foehncraft-flow/tests/heat_pipe.rs::flat_heat_pipe_carries_the_heat_as_latent_heat", what = "a flat heat pipe (wall, sintered wick with water, vapour) at 1 W: evaporation equals condensation, the cooled wall takes the load to 1e-6 (measured 1e-8), more than 99.9 % of the heat as latent heat, the liquid pressure drop within 2 % of Darcy's law by hand (3115 against 3120 Pa), the vapour pressure drop near plane Poiseuille flow (14.5 against 12.4 Pa plus inertia), capillary use 0.92", doc = "docs/gallery/energy.md#heat-pipe" },
   { kind = "consistency", case = "heat_pipe_flat_slab_medium", what = "the same pipe on 200 x 36 cells: saturation at 322.388 K (coarse 322.389), vapour pressure drop 13.4 Pa (coarse 14.5), capillary use 0.920, the cooled wall takes the load", doc = "docs/gallery/energy.md#heat-pipe" },
-  { kind = "consistency", case = "heat_pipe_flat_slab_fine", what = "the same pipe on 400 x 72 cells (stopped after 276 iterations at a continuity residual of 1e-8): saturation at 322.388 K, vapour pressure drop 13.1 Pa, capillary use 0.921", doc = "docs/gallery/energy.md#heat-pipe" },
+  { kind = "consistency", case = "heat_pipe_flat_slab_fine", what = "the same pipe on 400 x 72 cells (66 iterations of the coupled solver): saturation at 322.388 K, vapour pressure drop 13.1 Pa, capillary use 0.921", doc = "docs/gallery/energy.md#heat-pipe" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/heat_pipe.rs::kinetic_resistance_warms_the_evaporator", what = "an accommodation coefficient of 0.03 (Schrage) warms the heated wall (324.42 against 322.63 K) at the same heat balance" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/heat_pipe.rs::vapour_side_first_is_refused", what = "CHT004 when the vapour region is named first" },
 ]
 gaps = [
   "no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh",
   "the wick stays saturated: no dry-out front, no liquid saturation, no meniscus radius that follows the load; the capillary use against 2σ/r and the warning CHT005 are the only limit",
-  "steady and laminar only, no gravity (no hydrostatic pressure in the capillary balance), no restart, SIMPLEC only, CPU, one process",
+  "steady and laminar only, no gravity (no hydrostatic pressure in the capillary balance), no restart, CPU, one process",
   "the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop",
   "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick, no sonic or entrainment limit",
 ]

@@ -270,7 +270,31 @@ pub struct ScalarSettings {
     /// Solves of each scalar per outer iteration (each with new deferred
     /// corrections).
     pub sweeps: usize,
+    /// Preconditioner of the BiCGStab solves: `"jacobi"` (default) or
+    /// `"reduction"`, one V-cycle of the reduction multigrid (D179) on the
+    /// matrix, set up for every solve. For conduction-dominated
+    /// temperatures (conjugate cases with thin layers, large conductivity
+    /// ratios or stretched cells), where Jacobi needs hundreds of
+    /// iterations. A failed setup falls back to Jacobi for that solve.
+    pub preconditioner: ScalarPreconditioner,
 }
+
+/// Preconditioner of the scalar solves.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum ScalarPreconditioner {
+    /// Diagonal (Jacobi).
+    #[default]
+    Jacobi,
+    /// One V-cycle of the reduction multigrid (D179) on the matrix.
+    Reduction,
+}
+
+/// The multigrid slot of the scalar solves (0: pressure, 1 to 4: turbulence,
+/// 5 to 7: momentum).
+const SCALAR_SLOT: usize = 8;
 
 impl Default for ScalarSettings {
     fn default() -> Self {
@@ -289,6 +313,7 @@ impl Default for ScalarSettings {
             tolerance: None,
             max_iter: 50,
             sweeps: 1,
+            preconditioner: ScalarPreconditioner::Jacobi,
         }
     }
 }
@@ -2086,15 +2111,28 @@ impl Scalars {
                     )?
                 } else {
                     let scale = dev.scalar_scale(f.phi, w_rhs, w_diag, alpha, None)?;
-                    let (it, r0) = dev.solve(
-                        w_val,
-                        w_rhs,
-                        f.phi,
-                        Preconditioner::Jacobi,
-                        false,
-                        s.tol(tr),
-                        s.max_iter,
-                    )?;
+                    let amg = s.preconditioner == ScalarPreconditioner::Reduction
+                        && match dev.reduction_setup_slot(
+                            SCALAR_SLOT,
+                            w_val,
+                            &foehncraft_fv::amg::reduction::ReductionSettings::default(),
+                        ) {
+                            Ok(()) => true,
+                            Err(_) => {
+                                dev.amg_select(0)?;
+                                false
+                            }
+                        };
+                    let pc = if amg {
+                        Preconditioner::Amg
+                    } else {
+                        Preconditioner::Jacobi
+                    };
+                    let (it, r0) =
+                        dev.solve(w_val, w_rhs, f.phi, pc, false, s.tol(tr), s.max_iter)?;
+                    if amg {
+                        dev.amg_select(0)?;
+                    }
                     (it, r0, scale)
                 };
                 if sweep == 0 {

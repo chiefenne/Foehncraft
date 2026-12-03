@@ -323,8 +323,6 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             Some("gravity")
         } else if case.run.restart.is_some() {
             Some("a restart")
-        } else if case.solver.algorithm(false) == crate::simplec::Algorithm::Coupled {
-            Some("the coupled solver")
         } else {
             None
         };

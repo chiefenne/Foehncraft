@@ -804,10 +804,17 @@ Interface wick-surface  (liquid wick, vapour core, 100 faces)
 Above 1 the run ends with the warning CHT005: the wick would dry out at
 that load, and the result, which assumes a wet wick, is not physical
 there. The same numbers are in `flow.json` (`solves[].phase_change`). The
-run takes about 60 SIMPLEC iterations, under 1 s; the same pipe on 200 × 36
-and 400 × 72 cells (`heat_pipe_flat_slab_medium.toml`, `_fine.toml`) gives
-the saturation state within 0.001 K and a vapour pressure drop of 13.4
-and 13.1 Pa. The residual table has two columns of the interface beside
+run takes 42 iterations of the coupled solver, under 1 s; the same pipe
+on 200 × 36 and 400 × 72 cells (`heat_pipe_flat_slab_medium.toml`,
+`_fine.toml`) takes 45 and 66 iterations (3 s and 24 s) and gives the
+saturation state within 0.001 K and a vapour pressure drop of 13.4 and
+13.1 Pa. With the segregated SIMPLEC iteration the same meshes need about
+60, 190 and 660 iterations: the vapour is a creeping flow in a thin gap,
+where the momentum relaxation slows down with every refinement. The
+temperature is solved with the reduction multigrid as preconditioner
+(`[solver.energy] preconditioner = "reduction"`, 4 BiCGStab iterations
+per solve); the Jacobi default needs more than 500 on the stretched cells
+of the thin layers. The residual table has two columns of the interface beside
 the flow residuals: `dTsat`, the change of the saturation level per
 iteration (K), and `NetMass`, the net mass flow at the wick surface over
 the mass flow that evaporates; a run stops when the flow residuals are
@@ -818,8 +825,8 @@ tolerance.
 front, no partly filled pores, no change of the meniscus radius with the
 load (the next stage; the capillary use above is its criterion). Steady
 and laminar only, no gravity (a pipe against gravity needs the hydrostatic
-pressure of the liquid in the capillary balance), no restart, SIMPLEC
-only, CPU, one process. The pressure of the vapour acts on the saturation
+pressure of the liquid in the capillary balance), no restart, CPU,
+one process. The pressure of the vapour acts on the saturation
 temperature through the energy solve of the next outer iteration (no
 relaxation needed here; `pressure_relaxation` is there for pipes whose
 vapour pressure drop is large against their temperature differences). No non-condensable

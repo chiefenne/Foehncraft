@@ -1164,10 +1164,14 @@ phase_change = { pore_radius = 40e-6 }
 initial = 330.0                  # near the expected pipe temperature
 density = "variable"
 
+[solver]
+algorithm = "coupled"            # iterations nearly independent of the mesh
+
 [solver.energy]                  # the level needs a tight energy solve
 relaxation = 1.0
-tolerance = 1e-12
+tolerance = 1e-8
 max_iter = 500
+preconditioner = "reduction"     # multigrid: thin layers, stretched cells
 ```
 
 Heat the wall with a heat flux (or a source in a chip region) and cool it
@@ -1196,7 +1200,7 @@ of liquid and vapour, and the capillary pressure against its limit. A
 capillary use above 1 means the wick dries out at this load.
 
 Limits of this version: steady, laminar, no gravity, a saturated wick (no
-dry-out front), SIMPLEC, CPU, one process, no restart. Example:
+dry-out front), CPU, one process, no restart. Example:
 [gallery, heat pipe](../gallery/energy.md#heat-pipe).
 
 <a id="periodic-cht"></a>
