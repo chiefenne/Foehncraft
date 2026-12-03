@@ -4141,9 +4141,9 @@ impl Scalars {
                 m.k = crate::materials::Curve::constant(ke.value(eps, f.k.at(tr), ks));
                 // the storage ε ρ_f c_f + (1 − ε) ρ_s c_s on the fluid's c_f
                 m.rho = eps * m.rho
-                    + solid.as_ref().map_or(0.0, |s| {
-                        (1.0 - eps) * s.rho * s.cp.at(tr) / f.cp.at(tr)
-                    });
+                    + solid
+                        .as_ref()
+                        .map_or(0.0, |s| (1.0 - eps) * s.rho * s.cp.at(tr) / f.cp.at(tr));
                 mats.push(m);
                 regions.push(name.clone());
                 let index = (mats.len() - 1) as u32;

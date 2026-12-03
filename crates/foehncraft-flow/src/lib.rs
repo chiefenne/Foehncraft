@@ -74,6 +74,7 @@ pub mod moisture;
 pub mod monitor;
 pub mod motion;
 pub mod operators;
+pub mod phase;
 pub mod plot;
 pub mod porous;
 pub mod porous_energy;

@@ -28,6 +28,7 @@ mod derived;
 mod energy;
 mod fluids;
 mod health;
+mod heat_pipe;
 mod immersed;
 mod inlet_table;
 mod mesh_motion;

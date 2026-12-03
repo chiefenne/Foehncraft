@@ -135,18 +135,34 @@ pub struct Variable {
 /// pressure of its part is that operating pressure.
 #[derive(Debug, Clone)]
 struct Eos {
+    region: String,
     curve: Curve,
     ideal: bool,
     p_op: f64,
+    /// The thermodynamic pressure of the fluid (Pa): its operating
+    /// pressure, or the saturation pressure of a phase-change interface.
+    p0: f64,
     cp: Curve,
     label: String,
+}
+
+impl Eos {
+    /// ρ(T) at the fluid's thermodynamic pressure.
+    fn at(&self, t: f64) -> f64 {
+        let r = self.curve.at(t);
+        if self.ideal {
+            r * (self.p0 / self.p_op)
+        } else {
+            r
+        }
+    }
 }
 
 impl Variable {
     /// The density of cell `c` at temperature `t` (the fluid of the cell).
     fn at_cell(&self, c: usize, t: f64) -> f64 {
         match self.of_cell.get(c) {
-            Some(&i) if i > 0 => self.others[i as usize - 1].curve.at(t),
+            Some(&i) if i > 0 => self.others[i as usize - 1].at(t),
             _ => self.at(t),
         }
     }
@@ -154,9 +170,28 @@ impl Variable {
     /// The density of boundary face `fb` at temperature `t`.
     fn at_bface(&self, fb: usize, t: f64) -> f64 {
         match self.of_bface.get(fb) {
-            Some(&i) if i > 0 => self.others[i as usize - 1].curve.at(t),
+            Some(&i) if i > 0 => self.others[i as usize - 1].at(t),
             _ => self.at(t),
         }
+    }
+
+    /// Sets the thermodynamic pressure of the fluid of region `region`
+    /// (Pa): the saturation pressure of a phase-change interface
+    /// ([`crate::phase`]). It acts from the next refresh.
+    pub fn set_region_pressure(&mut self, region: &str, p: f64) {
+        for e in &mut self.others {
+            if e.region == region {
+                e.p0 = p;
+            }
+        }
+    }
+
+    /// The thermodynamic pressure of the fluid of region `region` (Pa).
+    pub fn region_pressure(&self, region: &str) -> Option<f64> {
+        self.others
+            .iter()
+            .find(|e| e.region == region)
+            .map(|e| e.p0)
     }
 
     /// True with several fluids (stage MF-B).
@@ -456,7 +491,11 @@ pub fn region_curves(case: &crate::case::FlowCase) -> Result<Vec<(String, Curve,
             Some(n) => (lookup(n, &case.materials)?, format!("materials.{n}")),
             None => (MaterialSection::default(), "fluid".to_string()),
         };
-        let given = if own { None } else { case.fluid.density.clone() };
+        let given = if own {
+            None
+        } else {
+            case.fluid.density.clone()
+        };
         let (p, owner) = match (&given, &m.density) {
             (Some(s), _) => (Property::from(s.clone()), "fluid".to_string()),
             (None, Some(p)) => (p.clone(), owner),
@@ -522,8 +561,8 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     let (c, owner) = fluid_curve(case)?;
     // several fluids (stage MF-B): one density that follows T is enough,
     // the others may be one number (a liquid beside a gas)
-    let others_vary = crate::fluids::several(case)
-        && region_curves(case)?.iter().any(|r| !r.1.is_constant());
+    let others_vary =
+        crate::fluids::several(case) && region_curves(case)?.iter().any(|r| !r.1.is_constant());
     if c.is_constant() && !others_vary {
         return Err(diag::err(
             Diagnostic::new(
@@ -550,7 +589,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             .key("energy.thermodynamic_pressure"),
         ));
     }
-    if !closed && !open {
+    if !closed && !open && !crate::phase::any(case) {
         return Err(diag::err(
             Diagnostic::new(
                 diag::BUO_CLOSED,
@@ -629,9 +668,11 @@ pub fn setup(
                 region_curves(case)?.into_iter().zip(labels.iter().skip(1))
             {
                 others.push(Eos {
+                    region: name.clone(),
                     ideal: curve.ideal_gas().is_some(),
                     curve,
                     p_op,
+                    p0: p_op,
                     cp: crate::energy::fluid_of(case, &env, Some(&name))?.cp,
                     label: label.clone(),
                 });

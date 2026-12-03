@@ -62,6 +62,11 @@ pub struct InterfaceSection {
     /// the full thin wall with layers is D189).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thin_wall: Option<ThinWallSection>,
+    /// A phase-change interface between a liquid region (first) and a
+    /// vapour region (second): the surface of the wick of a heat pipe
+    /// ([`crate::phase`], D401).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_change: Option<crate::phase::PhaseChangeSection>,
 }
 
 /// `thin_wall = { thickness, conductivity | material }`.

@@ -155,7 +155,11 @@ fn variable_density_with_two_fluids_keeps_each_fluids_own_curve() {
     let d = s.density.as_ref().expect("the density summary");
     assert_eq!(d.fluids.len(), 2, "{:?}", d.fluids);
     let water = d.fluids.iter().find(|f| f.fluid.contains("water")).unwrap();
-    let oil = d.fluids.iter().find(|f| f.fluid.contains("light-oil")).unwrap();
+    let oil = d
+        .fluids
+        .iter()
+        .find(|f| f.fluid.contains("light-oil"))
+        .unwrap();
     assert_eq!(oil.rho_min, 850.0);
     assert_eq!(oil.rho_max, 850.0);
     // water between about 300 K and 340 K: 996.5 down to 979.5 kg/m³

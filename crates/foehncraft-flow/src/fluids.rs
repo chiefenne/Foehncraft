@@ -275,10 +275,13 @@ pub fn check(case: &FlowCase, mesh: &Mesh) -> Result<Vec<PartInfo>> {
         periodic[p.part[mesh.owner[f] as usize] as usize] = true;
     }
     if p.n > 1
-        && let Some((k, i)) = out
-            .iter()
-            .enumerate()
-            .find(|(k, i)| !i.pressure && !periodic[*k])
+        && let Some((k, i)) = out.iter().enumerate().find(|(k, i)| {
+            !i.pressure
+                    && !periodic[*k]
+                    // the closed liquid and vapour parts of a phase-change
+                    // interface take a reference cell each
+                    && !i.boundaries.iter().any(|b| b.starts_with(crate::phase::PREFIX))
+        })
     {
         return Err(diag::err(
             Diagnostic::new(

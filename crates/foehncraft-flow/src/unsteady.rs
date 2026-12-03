@@ -4103,6 +4103,7 @@ fn run_one<F: FnMut(&str)>(
         spray: spray_summary,
         spray_steady: None,
         circuits: None,
+        phase_change: Vec::new(),
         radiation: crate::cht::radiation_summary(&fl),
         benchmark,
     };

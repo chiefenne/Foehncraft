@@ -67,14 +67,22 @@ fn wick_on_a_wall_conducts_in_series() {
     let area = 0.004 * 0.0005;
     let exact = |k: f64| 30.0 / (0.0004 / 400.0 + 0.0006 / k) * area;
     let q = heat(&text(), "model");
-    assert!((q / exact(k_eff) - 1.0).abs() < 1e-9, "{q} vs {}", exact(k_eff));
+    assert!(
+        (q / exact(k_eff) - 1.0).abs() < 1e-9,
+        "{q} vs {}",
+        exact(k_eff)
+    );
     // a given number
     let t = text().replace(
         "effective_conductivity = { model = \"sintered\" }",
         "effective_conductivity = 15.8",
     );
     let q = heat(&t, "number");
-    assert!((q / exact(15.8) - 1.0).abs() < 1e-9, "{q} vs {}", exact(15.8));
+    assert!(
+        (q / exact(15.8) - 1.0).abs() < 1e-9,
+        "{q} vs {}",
+        exact(15.8)
+    );
 }
 
 /// POR001: the keys of a matrix with its own temperature do not go with

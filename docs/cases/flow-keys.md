@@ -521,6 +521,7 @@ every output file (`properties_hash`, `materials_database`).
 | `regions.<name>.porous.heat_transfer_coefficient` | h between gas and matrix (W/(m² K)); a honeycomb takes Nu k_gas / d_h |
 | `regions.<name>.porous.specific_area` | a, wetted surface per volume (1/m); a honeycomb takes 4 ε / d_h |
 | `regions.<name>.porous.solid_conductivity` | effective conductivity of the matrix (W/(m K)), one value or three along the axes; default (1 − ε) k_s, of a honeycomb (1 − ε) k_s along and (1 − √ε) k_s across the channels (D272) |
+| `regions.<name>.porous.effective_conductivity` | one temperature for fluid and matrix (D402): k_eff as a number (W/(m K)) or `{ model = "parallel" \| "series" \| "maxwell" \| "sintered" \| "halpin-tsai", shape }` from the conductivities of the fluid and of `solid`; not together with the keys of the two-temperature model |
 | `regions.<name>.porous.solid_initial` | start temperature of the matrix (K), a number or an expression of x, y, z (default: that of the gas) |
 | `regions.<name>.porous.honeycomb.nusselt` | Nu = h d_h / k_gas of the channels (default 2.98, laminar square duct at constant wall temperature) |
 | `regions.<name>.zones` | cell zones of the mesh (each zone in one region; unknown zones are REG002) |
@@ -674,6 +675,7 @@ fields have `heat_release_rate` (W/m³) and, with `edc`,
 | `interfaces.<name>.regions` | the two regions: solid regions, a fluid region of `[regions]`, or `fluid` (every fluid cell); not two fluids (CHT004) |
 | `interfaces.<name>.contact_resistance` | R″_c (m² K/W, ≥ 0) |
 | `interfaces.<name>.thin_wall` | `{ thickness, conductivity }` or `{ thickness, material }`: the resistance t/k of a wall that is not meshed (no heat capacity) |
+| `interfaces.<name>.phase_change` | `{ pore_radius, accommodation, saturation_point, latent_heat, surface_tension, pressure_relaxation, mass_relaxation, initial_temperature }`, all optional: the surface between a liquid-filled porous region (named first in `regions`) and a vapour region evaporates and condenses at the saturation temperature of the local vapour pressure (heat pipes, D401; [recipe](../recipes/energy.md#heat-pipe)) |
 
 **Region heat sources.** `[[energy.sources]]` with `region` (a solid or
 fluid region, or `fluid`) and one of `power` (W over the region, spread by
