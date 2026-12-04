@@ -18,6 +18,7 @@ pub mod case;
 pub mod matrix;
 pub mod mesh;
 pub mod report;
+pub mod result;
 pub mod run;
 pub mod sysinfo;
 pub mod workload;

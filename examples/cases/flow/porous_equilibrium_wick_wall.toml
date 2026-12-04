@@ -1,0 +1,83 @@
+# A wick on a wall with one temperature (local thermal equilibrium): heat
+# conducts through a copper plate (0.4 mm) and a sintered copper wick
+# saturated with water (0.6 mm) between two fixed temperatures. The wick is
+# a porous region with `effective_conductivity`: it has no matrix
+# temperature of its own and conducts to the solid wall it touches with
+# k_eff. The exact heat flux is the series of the two layers,
+#
+#   q = (T_hot − T_cold) / (t_plate/k_plate + t_wick/k_eff),
+#
+# with k_eff of the model "sintered" (Maxwell with the solid continuous):
+# k_s (2 k_s + k_f − 2 ε (k_s − k_f)) / (2 k_s + k_f + ε (k_s − k_f))
+# = 123.556 W/(m K) at ε = 0.6, k_s = 400, k_f = 0.6.
+case_format = "0.6"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.004, 0.001, 0.0005]
+cells = [8, 20, 1]
+zones = [
+  { name = "plate", lower = [0.0, 0.0, 0.0], upper = [0.004, 0.0004, 0.0005] },
+  { name = "wick", lower = [0.0, 0.0004, 0.0], upper = [0.004, 0.001, 0.0005] },
+]
+
+[fluid]
+density = 990.0
+viscosity = 6.0e-4
+specific_heat = 4180.0
+conductivity = 0.6
+
+[materials.copper-wall]
+kind = "solid"
+description = "copper with constant properties"
+density = 8960.0
+specific_heat = 385.0
+conductivity = 400.0
+
+[regions.plate]
+kind = "solid"
+zones = ["plate"]
+material = "copper-wall"
+
+[regions.wick]
+kind = "porous"
+zones = ["wick"]
+[regions.wick.porous]
+viscous = 6.8e11
+porosity = 0.6
+solid = "copper-wall"
+effective_conductivity = { model = "sintered" }
+source = "chosen values for the exact check"
+
+[energy]
+initial = 335.0
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 350.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 320.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-10
+max_iterations = 50
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-12
+max_iter = 500
+
+[output]
+wall_csv = false

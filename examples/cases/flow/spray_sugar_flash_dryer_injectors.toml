@@ -1,0 +1,20 @@
+# The wet sugar feed of spray_sugar_flash_dryer.toml. With
+# `[spray.wet_solid]` the liquid is the film water and the injector sizes
+# are those of the crystals (the cores); the film comes on top.
+
+[liquid]
+name = "water"
+density = 998.0
+specific_heat = 4181.0
+temperature = 333.15
+vapour = "H2O"
+
+[[injector]]
+name = "sugar_feed"
+position = [0.15, 0.4, 0.05]
+direction = [0.0, 1.0, 0.0]
+speed = 3.0
+half_angle = 25.0
+mass_flow = 0.08
+size = { distribution = "rosin-rammler", mean = 0.6e-3, spread = 3.5, min = 0.3e-3, max = 1.2e-3 }
+parcels_per_second = 2000.0

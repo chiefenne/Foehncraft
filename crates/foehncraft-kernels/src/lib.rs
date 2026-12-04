@@ -100,6 +100,7 @@ pub mod turb;
 pub mod twofluid;
 pub mod vof;
 pub mod walk;
+pub mod wet_particle;
 
 use foehncraft_core::index::FLAG_BIT;
 

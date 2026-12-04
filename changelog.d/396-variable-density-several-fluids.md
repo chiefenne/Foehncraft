@@ -1,0 +1,2 @@
+### Added
+- **Variable density with several fluids (D194, stage MF-B).** With `[energy] density = "variable"` every fluid of a case of several fluids follows its own density curve ρ(T) at its own operating pressure (`[regions.<name>] operating_pressure`): an ideal gas beside a liquid, a liquid of one number beside a liquid with a density form. `result.json` lists the density range of each fluid (`density.fluids`). A closed volume of a variable density with several fluids is still refused (REG006); it comes with the heat pipe stage.

@@ -162,13 +162,19 @@ pub fn nucleation(i: &FogInput) -> Nucleation {
     if i.model == model::SELF_CONSISTENT {
         ln_j += theta - ln_s;
     }
+    // the factor scales J before the cut-off, so a large factor (a
+    // stand-in for nuclei) can lift a rate that the theory puts far below
+    // it; factor 0 switches J off
+    if i.factor <= 0.0 {
+        return Nucleation {
+            s,
+            ..Default::default()
+        };
+    }
+    let ln_j = ln_j + i.factor.ln_of();
     // J below one droplet per m³ and per hour is none at all (and keeps
     // the exponential from underflowing into subnormal numbers)
-    let j = if ln_j < -8.2 {
-        0.0
-    } else {
-        i.factor * ln_j.exp_of()
-    };
+    let j = if ln_j < -8.2 { 0.0 } else { ln_j.exp_of() };
     Nucleation {
         s,
         j,
@@ -463,6 +469,34 @@ mod tests {
             ..humid(290.0, 5.0)
         });
         assert!((f.j / j5.j - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_factor_acts_before_the_cut_off() {
+        // a mixing line of breath into cold air: S = 2.4 at 263 K gives a
+        // rate of e⁻¹⁰⁸ per m³ and second, far below one droplet per m³ and
+        // hour, so none at all
+        let low = nucleation(&humid(263.0, 2.4));
+        assert_eq!(low.j, 0.0);
+        assert!(low.r_crit > 0.0);
+        // a factor of e¹²⁰ (a stand-in for nuclei) lifts it above the
+        // cut-off; a factor after the cut-off would leave it at zero
+        let lifted = nucleation(&FogInput {
+            factor: 120f64.exp(),
+            ..humid(263.0, 2.4)
+        });
+        assert!(lifted.j > 0.0 && lifted.j.is_finite(), "{}", lifted.j);
+        assert_eq!(lifted.r_crit, low.r_crit);
+        // factor 0 switches nucleation off, a negative one too (no
+        // negative rates)
+        for f in [0.0, -1.0] {
+            let n = nucleation(&FogInput {
+                factor: f,
+                ..humid(290.0, 5.0)
+            });
+            assert_eq!(n.j, 0.0);
+            assert_eq!(n.s, nucleation(&humid(290.0, 5.0)).s);
+        }
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //! | Name | Columns |
 //! |---|---|
 //! | `residual.momentum`, `residual.continuity` | `ResU ResV ResW`, `ResM` |
+//! | `residual.phase_change` | `dTsat`, `NetMass` (phase-change interfaces, D401) |
 //! | `residual.scalars` | one column per passive scalar (`Res<name>`) |
 //! | `residual.turbulence` | the turbulence equations (`ResK ResOm`) |
 //! | `linear.momentum`, `linear.pressure` | solver iterations (`U V W`, `P`) |
@@ -96,6 +97,9 @@ pub enum Spec {
     ResMomentum,
     /// `residual.continuity`.
     ResContinuity,
+    /// `residual.phase_change`: the change of the saturation level (K)
+    /// and the net mass flow of the phase-change interfaces (D401).
+    ResPhaseChange,
     /// `residual.scalars`: the names of the case's scalars (filled in by
     /// [`Columns::build`]).
     ResScalars(Vec<String>),
@@ -189,6 +193,7 @@ impl MachineQ {
 pub const KINDS: &[&str] = &[
     "residual.momentum",
     "residual.continuity",
+    "residual.phase_change",
     "residual.scalars",
     "residual.turbulence",
     "linear.momentum",
@@ -235,6 +240,7 @@ impl Spec {
         Ok(match (parts[0], parts.len()) {
             ("residual", 2) if parts[1] == "momentum" => Self::ResMomentum,
             ("residual", 2) if parts[1] == "continuity" => Self::ResContinuity,
+            ("residual", 2) if parts[1] == "phase_change" => Self::ResPhaseChange,
             ("residual", 2) if parts[1] == "scalars" => Self::ResScalars(Vec::new()),
             ("residual", 2) if parts[1] == "turbulence" => Self::ResTurbulence(Vec::new()),
             ("linear", 2) if parts[1] == "momentum" => Self::LinMomentum,
@@ -421,6 +427,9 @@ pub struct RowCtx<'a> {
     /// Torques, powers and machine values (needed when
     /// [`Columns::needs_rotors`]).
     pub rotors: Option<&'a crate::rotor::Values>,
+    /// The saturation-level change and net mass of the phase-change
+    /// interfaces (D401).
+    pub phase_change: Option<[f64; 2]>,
 }
 
 /// What [`refresh`] needs to build the columns again.
@@ -558,6 +567,13 @@ impl Columns {
                 specs.push(Spec::Machine(m.name.clone(), MachineQ::Head));
                 specs.push(Spec::Machine(m.name.clone(), MachineQ::Efficiency));
             }
+        }
+        if case.log.columns.is_none() && crate::phase::any(case) {
+            let at = specs
+                .iter()
+                .position(|s| *s == Spec::ResContinuity)
+                .map_or(specs.len(), |i| i + 1);
+            specs.insert(at, Spec::ResPhaseChange);
         }
         if case.log.columns.is_none() && !case.turbulence.is_laminar() {
             let at = specs
@@ -716,6 +732,10 @@ impl Columns {
             match s {
                 Spec::ResMomentum => out.extend(ctx.res.momentum.iter().map(|&r| num(r))),
                 Spec::ResContinuity => out.push(num(ctx.res.continuity)),
+                Spec::ResPhaseChange => {
+                    let v = ctx.phase_change.unwrap_or([f64::NAN; 2]);
+                    out.extend(v.iter().map(|&r| num(r)));
+                }
                 Spec::ResScalars(names) => out
                     .extend((0..names.len()).map(|i| {
                         num(ctx.res.scalars.residual.get(i).copied().unwrap_or(f64::NAN))
@@ -881,6 +901,22 @@ fn layout(s: &Spec, d: usize, transient: bool) -> Vec<Column> {
                 )
             })
             .collect(),
+        Spec::ResPhaseChange => vec![
+            col(
+                "residual.phase_change.level".into(),
+                "dTsat",
+                "phase change",
+                "K",
+                w,
+            ),
+            col(
+                "residual.phase_change.mass".into(),
+                "NetMass",
+                "phase change",
+                "",
+                w,
+            ),
+        ],
         Spec::ResContinuity => vec![col(
             "residual.continuity".into(),
             "ResM",

@@ -29,6 +29,8 @@ Part of the [Recipes](../recipes.md): droplets that move with and through the ga
 | 363 | [Let colliding drops bounce (Post outcomes)](#spray-collision-post) |
 | 369 | [Let the drops meet in collision cells of their own](#spray-collision-cells) |
 | 390a | [Dry humid air with a cold spray (condensation)](#spray-condensation) |
+| 396c | [Dry wet solid particles: sugar crystals in a flash dryer](#sugar-flash-dryer) |
+| 396d | [Spray dry a sugar solution: shrinking shells and sticky wall deposits](#sugar-spray-dryer) |
 
 ---
 
@@ -1224,3 +1226,118 @@ marks where fog would form; fog is not modelled yet.
 
 Case: `examples/cases/flow/spray_condensation.toml`;
 [gallery entry](../gallery/sprays.md#spray-condensation).
+
+<a id="sugar-flash-dryer"></a>
+## 396c. Dry wet solid particles: sugar crystals in a flash dryer
+
+**Switch on.** `[spray.wet_solid]` makes the parcels of a spray wet solid
+particles: a core (a crystal) with a film of water and dissolved solid.
+The liquid file is the film water; the injector sizes are those of the
+cores. It needs `[spray.evaporation]` (the transfer of heat and vapour) and
+a vapour species, and refuses breakup, drop collisions and the steady
+spray mode.
+
+```toml
+[spray.evaporation]
+model = "ranz-marshall"          # or "abramzon-sirignano"
+
+[spray.wet_solid]
+kinetics = "film"                # sucrose film physics (default)
+moisture = 0.01                  # feed moisture, wet basis
+film = "saturated"               # saturated sucrose solution at the feed temperature
+sticky_temperature_difference = 10.0   # sticky point above T_g (K)
+# crystallisation_rate = 0.016   # kg/(m² s) per unit supersaturation, at
+# crystallisation_temperature = 343.15  # the reference (with activation 5e4 J/mol)
+# glass_transition = 335.0       # dry solid; gordon_taylor = 4.7
+
+[spray.coupling]
+mode = "two-way"
+```
+
+For a material without the sucrose film, take an engineering drying law
+and a water film:
+
+```toml
+[spray.wet_solid]
+kinetics = "cdc"                 # characteristic drying curve (van Meel)
+film = "water"
+moisture = 0.05
+critical_moisture = 0.02         # dry basis
+cdc_curve = [[0.2, 0.05], [0.5, 0.3], [1.0, 1.0]]   # f(Φ); empty: f = Φ
+isotherm_gab = [0.03, 10.0, 0.85]                     # X_eq of the gas
+# kinetics = "rea" with rea_curve = [[X - X_eq, ΔE/ΔE∞], ...] (Chen and Xie)
+# core_density, core_specific_heat for the material
+```
+
+**Run and look.**
+
+```bash
+foehn flow examples/cases/flow/spray_sugar_flash_dryer.toml --out output/sugar_flash_dryer
+python3 -m tools.plot.sugar_flash_dryer OUT_DIR output/sugar_flash_dryer   # the picture of the gallery entry
+```
+
+The parcel files `spray/parcels_<step>.vtkhdf` carry per parcel
+`moisture` (wet basis), `moisture_dry_basis`, `film_solids` (sugar mass
+fraction of the film: 0.67 to 0.75 saturated, near 1 for a glassy
+layer), `core_mass`, `glass_transition` (K), `stickiness` (T − T_g −
+ΔT_sticky, K) and `sticky` (0 or 1). `result.json` `spray.wet_solids`
+lists per boundary the product that left or stuck there (`solids_kg`,
+`moisture`, `temperature_k`, `sticky_fraction`) and the wall hits
+(`hits_kg`, `sticky_hit_fraction`: the deposit risk). The tally of the
+same name in `spray.tally.wet` has the sums.
+
+For a silo or a fixed bed, the porous moisture of
+[recipe 392d](porous.md#porous-moisture) with `isotherm = { model =
+"sucrose-film", sticky_temperature_difference = 10.0 }` writes the field
+`matrix_stickiness`.
+
+Case: `examples/cases/flow/spray_sugar_flash_dryer.toml`;
+[gallery entry](../gallery/sprays.md#sugar-flash-dryer).
+
+<a id="sugar-spray-dryer"></a>
+## 396d. Spray dry a sugar solution: shrinking shells and sticky wall deposits
+
+**Switch on.** `film = "solution"` in `[spray.wet_solid]` feeds droplets
+of solution without a core: the injector sizes are the droplets', and
+`solids` is the mass fraction of the dissolved solid. With the sucrose
+film physics they dry to amorphous particles (there is no core to
+crystallise onto). The other keys of
+[recipe sugar-flash-dryer](#sugar-flash-dryer) apply.
+
+```toml
+[spray.wet_solid]
+kinetics = "film"                # or "rea" / "cdc" with a material's curves
+film = "solution"
+solids = 0.3                     # dissolved mass fraction of the feed
+# the shell: D/D0 never below the curve; above it the volume of water and
+# solid decides (ideal shrinkage)
+shrinkage_curve = [[0.0, 0.70], [0.4, 0.70], [2.33, 0.55]]   # [X dry basis, D/D0]
+capture_sticky = true            # sticky particles stay at rebound walls
+# capture_speed = 0.03           # and particles slower than this (m/s, normal)
+
+[spray]
+wall_mode = "rebound"            # capture acts on rebound walls
+```
+
+A measured single-droplet curve D/D₀(X) goes into `shrinkage_curve` as it
+is; a measured relative activation energy of the reaction engineering
+approach into `rea_curve` (`kinetics = "rea"`, X − X_eq). Without a
+shrinkage curve the droplet shrinks by the volume of the water it loses.
+
+**Run and look.**
+
+```bash
+foehn flow examples/cases/flow/spray_sugar_spray_dryer.toml --out output/sugar_spray_dryer
+python3 -m tools.plot.sugar_spray_dryer OUT_DIR output/sugar_spray_dryer   # the picture of the gallery entry
+```
+
+The parcel files carry, besides the fields of the flash dryer,
+`solid_mass` (kg per particle) and `shrinkage` (outer diameter over the
+droplet's, D/D₀). `result.json` `spray.wet_solids` gives per boundary the
+product (`solids_kg`, `moisture`, `temperature_k`, `sticky_fraction`), the
+wall hits and the deposit `deposited_kg`. A carrier that raises the glass
+transition (maltodextrin) is a material change: try
+`--set 'spray.wet_solid.glass_transition=420.0'`.
+
+Case: `examples/cases/flow/spray_sugar_spray_dryer.toml`;
+[gallery entry](../gallery/sprays.md#sugar-spray-dryer).

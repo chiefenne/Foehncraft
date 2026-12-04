@@ -2578,6 +2578,9 @@ pub struct BoundaryArrays {
     pub convection: Vec<f64>,
     /// The driving of the periodic pairs (D29), one per pair of the mesh.
     pub drives: Vec<PeriodicDrive>,
+    /// The mesh has the walls of a phase-change interface
+    /// ([`crate::phase`]): closed fluid parts take a reference cell each.
+    pub phase_walls: bool,
 }
 
 /// The driving of one periodic pair on the mesh.
@@ -2626,6 +2629,10 @@ pub fn arrays<'a>(
         p_points: BTreeMap::new(),
         convection: vec![0.0; nb],
         drives: Vec::new(),
+        phase_walls: mesh
+            .boundaries
+            .iter()
+            .any(|p| p.name.starts_with(crate::phase::PREFIX)),
     };
     if let Some(per) = &mesh.periodic {
         let cases = periodic_pairs(bcs)?;

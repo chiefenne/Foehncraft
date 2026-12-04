@@ -98,6 +98,79 @@ pub struct PorousSection {
     /// ([`crate::moisture`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moisture: Option<crate::moisture::MoistureSection>,
+    /// One temperature for the fluid and the matrix (local thermal
+    /// equilibrium, the wick of a heat pipe saturated with liquid): the
+    /// effective conductivity of the saturated matrix, a number
+    /// (W/(m K)) or a model `{ model = "sintered" }` from the
+    /// conductivities of the fluid and of `solid`. With this key the
+    /// region has no matrix temperature of its own: it conducts with
+    /// k_eff, also to a solid wall it touches, and stores heat with
+    /// ε ρ_f c_f + (1 − ε) ρ_s c_s.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effective_conductivity: Option<EffectiveK>,
+}
+
+/// `effective_conductivity` of a porous region with one temperature.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum EffectiveK {
+    /// The value (W/(m K)).
+    Value(f64),
+    /// A model from k of the fluid and of the matrix material.
+    Model {
+        /// The model.
+        model: KModel,
+        /// The shape factor ζ of `halpin-tsai` (default 1: fibres of
+        /// round or square section across the heat flow).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shape: Option<f64>,
+    },
+}
+
+/// The models of the effective conductivity of a saturated matrix, with
+/// φ = 1 − ε the solid share and r = k_s/k_f.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum KModel {
+    /// ε k_f + φ k_s: layers along the heat flow (the upper bound).
+    Parallel,
+    /// 1/(ε/k_f + φ/k_s): layers across the heat flow (the lower bound).
+    Series,
+    /// Maxwell (1873), the fluid continuous with dispersed solid: packed
+    /// spheres that barely touch, a screen wick.
+    Maxwell,
+    /// Maxwell with the solid continuous and the fluid in the pores: a
+    /// sintered powder or fibre wick (Chi 1976; Faghri 2016, ch. 3).
+    Sintered,
+    /// Halpin and Tsai (1969) with the shape factor ζ.
+    HalpinTsai,
+}
+
+impl EffectiveK {
+    /// k_eff (W/(m K)) at porosity `eps` from the conductivities of the
+    /// fluid `kf` and of the matrix material `ks`.
+    pub fn value(self, eps: f64, kf: f64, ks: f64) -> f64 {
+        let phi = 1.0 - eps;
+        match self {
+            Self::Value(v) => v,
+            Self::Model { model, shape } => match model {
+                KModel::Parallel => eps * kf + phi * ks,
+                KModel::Series => 1.0 / (eps / kf + phi / ks),
+                KModel::Maxwell => {
+                    kf * (2.0 * kf + ks - 2.0 * phi * (kf - ks)) / (2.0 * kf + ks + phi * (kf - ks))
+                }
+                KModel::Sintered => {
+                    ks * (2.0 * ks + kf - 2.0 * eps * (ks - kf)) / (2.0 * ks + kf + eps * (ks - kf))
+                }
+                KModel::HalpinTsai => {
+                    let z = shape.unwrap_or(1.0);
+                    let r = ks / kf;
+                    let eta = (r - 1.0) / (r + z);
+                    kf * (1.0 + z * eta * phi) / (1.0 - eta * phi)
+                }
+            },
+        }
+    }
 }
 
 /// Principal values of a resistance: one number for all directions or
@@ -260,6 +333,54 @@ impl PorousSection {
 }
 
 impl PorousSection {
+    /// True for one temperature of fluid and matrix
+    /// (`effective_conductivity`).
+    pub fn equilibrium(&self) -> bool {
+        self.effective_conductivity.is_some()
+    }
+
+    /// The checks of the one-temperature form; `Err` with the reason.
+    pub fn check_equilibrium(&self) -> std::result::Result<(), String> {
+        let r = self.resolve()?;
+        match self.effective_conductivity {
+            Some(EffectiveK::Value(v)) if !(v.is_finite() && v > 0.0) => {
+                return Err(format!("effective_conductivity = {v}: positive (W/(m K))"));
+            }
+            Some(EffectiveK::Model { shape, .. }) => {
+                if self.solid.is_none() {
+                    return Err(
+                        "an effective_conductivity model needs `solid`, the material of the \
+                         matrix (its conductivity)"
+                            .into(),
+                    );
+                }
+                if r.porosity >= 1.0 {
+                    return Err("an effective_conductivity model needs the porosity ε < 1".into());
+                }
+                if let Some(z) = shape
+                    && !(z.is_finite() && z > 0.0)
+                {
+                    return Err(format!("effective_conductivity shape = {z}: positive"));
+                }
+            }
+            _ => {}
+        }
+        if self.heat_transfer_coefficient.is_some()
+            || self.specific_area.is_some()
+            || self.solid_conductivity.is_some()
+            || self.solid_initial.is_some()
+            || self.moisture.is_some()
+        {
+            return Err(
+                "effective_conductivity gives the region one temperature: leave out \
+                 heat_transfer_coefficient, specific_area, solid_conductivity, solid_initial \
+                 and moisture (the keys of a matrix with a temperature of its own)"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+
     /// The thermal values (with `[energy]`); `Err` with the reason for
     /// missing or contradicting keys.
     pub fn thermal(&self) -> std::result::Result<Thermal, String> {
@@ -381,7 +502,13 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         })?;
         let isotropic = |a: [f64; 3]| a[1] == a[0] && a[2] == a[0];
         let mut solid_aniso = false;
-        if case.energy.is_some() {
+        if case.energy.is_some() && p.equilibrium() {
+            p.check_equilibrium().map_err(|m| {
+                diag::err(
+                    Diagnostic::new(diag::POROUS, format!("[regions.{name}.porous] {m}")).key(&key),
+                )
+            })?;
+        } else if case.energy.is_some() {
             let t = p.thermal().map_err(|m| {
                 diag::err(
                     Diagnostic::new(diag::POROUS, format!("[regions.{name}.porous] {m}")).key(&key),
@@ -455,8 +582,17 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         .is_some_and(|e| e.acceleration.is_some())
     {
         Some("the thermal acceleration of [energy.acceleration]")
-    } else if case.energy.is_some() && crate::density::wanted(case) {
-        Some("a variable density (the gas density follows T in a later stage)")
+    } else if case.energy.is_some()
+        && crate::density::wanted(case)
+        && case.regions.values().any(|r| {
+            r.kind == RegionKind::Porous && r.porous.as_ref().is_some_and(|p| !p.equilibrium())
+        })
+    {
+        Some(
+            "a variable density beside a matrix with a temperature of its own (the gas density \
+             follows T in a later stage; a region of one temperature, effective_conductivity, \
+             works)",
+        )
     } else if !case.scalars.is_empty() {
         Some("passive scalars")
     } else if !case.turbulence.is_laminar() {

@@ -521,6 +521,7 @@ every output file (`properties_hash`, `materials_database`).
 | `regions.<name>.porous.heat_transfer_coefficient` | h between gas and matrix (W/(m² K)); a honeycomb takes Nu k_gas / d_h |
 | `regions.<name>.porous.specific_area` | a, wetted surface per volume (1/m); a honeycomb takes 4 ε / d_h |
 | `regions.<name>.porous.solid_conductivity` | effective conductivity of the matrix (W/(m K)), one value or three along the axes; default (1 − ε) k_s, of a honeycomb (1 − ε) k_s along and (1 − √ε) k_s across the channels (D272) |
+| `regions.<name>.porous.effective_conductivity` | one temperature for fluid and matrix (D402): k_eff as a number (W/(m K)) or `{ model = "parallel" \| "series" \| "maxwell" \| "sintered" \| "halpin-tsai", shape }` from the conductivities of the fluid and of `solid`; not together with the keys of the two-temperature model |
 | `regions.<name>.porous.solid_initial` | start temperature of the matrix (K), a number or an expression of x, y, z (default: that of the gas) |
 | `regions.<name>.porous.honeycomb.nusselt` | Nu = h d_h / k_gas of the channels (default 2.98, laminar square duct at constant wall temperature) |
 | `regions.<name>.zones` | cell zones of the mesh (each zone in one region; unknown zones are REG002) |
@@ -588,7 +589,7 @@ front it undershoots the moments by up to a tenth of the fog (BDF1: below
 | `fog.vapour`, `fog.liquid` | the vapour and the condensed species (defaults `H2O`, `H2O(L)`; only water so far) |
 | `fog.nodes` | quadrature nodes N, 1 to 3 (default 2: 4 moments) |
 | `fog.nucleation` | `self-consistent` (classical theory with the Girshick–Chiu correction, default), `classical`, or `none` (growth only) |
-| `fog.factor` | factor on the nucleation rate (default 1) |
+| `fog.factor` | factor on the nucleation rate (> 0, default 1; `fog.nucleation = "none"` switches nucleation off). It scales J before the cut-off of one droplet per m³ and hour, so a very large factor can make fog where the theory gives none; that is a calibration, not physics |
 | `fog.liquid_density` | density of the fog liquid (kg/m³, default 998) |
 | `fog.diffusivity` | molecular diffusivity of the moments (m²/s, default 10⁻⁹) |
 | `fog.max_sub_steps` | sub-steps of a cell's fog step at most (default 400); FOG002 when used up |
@@ -597,7 +598,9 @@ front it undershoots the moments by up to a tenth of the fog (BDF1: below
 **Handover to parcels** (fog track C3, D400). With `fog.handover_radius`
 the fog is the Eulerian part of a hybrid: after each cell's fog step,
 every quadrature node whose radius exceeds the threshold leaves the fog
-whole. Its moments leave the transported set, its liquid leaves the gas as
+whole (its radius clamped to the largest fog radius of 50 µm; a node with
+less liquid than 10⁻¹² of the gas mass is numerical dust of a nearly empty
+cell and stays in the fog). Its moments leave the transported set, its liquid leaves the gas as
 a mass sink of `H2O(L)` at the gas's own state (continuity, the species
 with the concentration by the mass removed, and the mixture's h-form at
 the liquid's sensible enthalpy, so the gas temperature is not disturbed),
@@ -674,6 +677,7 @@ fields have `heat_release_rate` (W/m³) and, with `edc`,
 | `interfaces.<name>.regions` | the two regions: solid regions, a fluid region of `[regions]`, or `fluid` (every fluid cell); not two fluids (CHT004) |
 | `interfaces.<name>.contact_resistance` | R″_c (m² K/W, ≥ 0) |
 | `interfaces.<name>.thin_wall` | `{ thickness, conductivity }` or `{ thickness, material }`: the resistance t/k of a wall that is not meshed (no heat capacity) |
+| `interfaces.<name>.phase_change` | `{ pore_radius, accommodation, saturation_point, latent_heat, surface_tension, pressure_relaxation, mass_relaxation, initial_temperature, saturation_temperature }`, all optional: the surface between a liquid-filled porous region (named first in `regions`) and a vapour region evaporates and condenses at the saturation temperature of the local vapour pressure (heat pipes, D401; [recipe](../recipes/energy.md#heat-pipe)) |
 
 **Region heat sources.** `[[energy.sources]]` with `region` (a solid or
 fluid region, or `fluid`) and one of `power` (W over the region, spread by

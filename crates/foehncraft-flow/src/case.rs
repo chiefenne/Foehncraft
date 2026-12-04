@@ -2083,6 +2083,9 @@ pub struct Solve {
     /// The water and steam circuit behind the walls (SF7c) at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub circuits: Option<crate::water_walls::CircuitSummary>,
+    /// The phase-change interfaces (heat pipes, D401) at the end.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub phase_change: Vec<crate::phase::Summary>,
     /// Thermal radiation of the gas regions (R1b) at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radiation: Option<crate::radiation::RadiationSummary>,
@@ -3272,7 +3275,7 @@ pub fn run_steered(
             fl.set_momentum_source(src)?;
         }
         crate::scalar::attach(&mut fl, &case, smesh, sgeo)?;
-        crate::density::attach(&mut fl, &case)?;
+        crate::density::attach(&mut fl, &case, smesh)?;
         crate::buoyancy::attach(&mut fl, &case)?;
         crate::porous::attach(&mut fl, &case, smesh)?;
         let (imm_notes, mut topo) = crate::immersed::attach(&mut fl, &case, smesh, sgeo)?;
@@ -3397,6 +3400,8 @@ pub fn run_steered(
         if let Some(w) = walls.as_mut() {
             w.start(&mut fl)?;
         }
+        // the phase-change interfaces (heat pipes, D401)
+        let mut phase = crate::phase::Interfaces::create(&case, &mesh)?;
         crate::spray::device_warnings(&case, &mut lg, &mut rep.warnings);
         // steady turbulent flames (SF3): the reaction sources renewed every
         // `update_every` outer iterations
@@ -3549,6 +3554,9 @@ pub fn run_steered(
                     lg.warn(&n);
                 }
             }
+            if let Some(ph) = phase.as_mut() {
+                ph.before_iteration(&mut fl)?;
+            }
             let next = fl.iteration() + 1;
             let renewed = match chem.as_mut() {
                 Some(ch) => ch.before_iteration(&mut fl, next, first)?,
@@ -3659,6 +3667,14 @@ pub fn run_steered(
                     .is_none_or(|s| s.settled(it, gas_done))
                 // thermal radiation (R1b): right after a radiation call
                 && crate::cht::radiation_settled(&fl);
+            // the saturation level of the phase-change interfaces (D401)
+            if let Some(ph) = phase.as_ref() {
+                done = done
+                    && ph.settled(
+                        crate::phase::LEVEL_TOLERANCE,
+                        case.solver.tolerance.max(1e-9),
+                    );
+            }
             // the coupling residual of the circuit behind the walls (SF7c)
             if let Some(w) = walls.as_mut() {
                 let settled = w.settled(&mut fl, it, done)?;
@@ -3773,6 +3789,7 @@ pub fn run_steered(
                     .then(|| crate::rotor::evaluate(sol.as_ref().unwrap(), &mesh, &geo, &case));
                 let entries = cols.eval(
                     &crate::logcols::RowCtx {
+                        phase_change: phase.as_ref().map(|p| p.residuals()),
                         index: it,
                         res: &res,
                         time: None,
@@ -4021,6 +4038,10 @@ pub fn run_steered(
         }
         // the circuit behind the walls at the converged flow (SF7c): its
         // coupling residual decides whether the run counts as converged
+        let phase_final = match phase.as_ref() {
+            Some(ph) => ph.summaries(&mut fl)?,
+            None => Vec::new(),
+        };
         let mut circuit_final = None;
         if let Some(w) = walls.as_mut() {
             let (wm, wg) = match &case.fluid_view {
@@ -4260,6 +4281,22 @@ pub fn run_steered(
         }
         lg.frame(&crate::logblocks::results(&boundaries));
         let rotor_values = rotor_report(sol, &mesh, &geo, &case, &mut lg, &mut rep.warnings);
+        if !phase_final.is_empty() {
+            lg.frame(&crate::logblocks::phase_change(&phase_final));
+            for s in &phase_final {
+                if let Some(u) = s.capillary_use.filter(|u| *u > 1.0) {
+                    let d = diag::Diagnostic::new(
+                        diag::CAPILLARY_LIMIT,
+                        format!(
+                            "interface {}: the wick has to hold {:.3e} Pa, {:.2} times its capillary limit 2σ/r: it dries out at this load (the result assumes a wet wick)",
+                            s.interface, s.capillary_pressure, u
+                        ),
+                    );
+                    lg.warn(&format!("{}: {}", d.code, d.message));
+                    rep.warnings.push(d);
+                }
+            }
+        }
         // the ledger of the final state (D88, D89, D90 part 4)
         let mut rates = balance::rates(
             sol,
@@ -4481,6 +4518,7 @@ pub fn run_steered(
             spray: None,
             spray_steady: spray_final.map(|x| x.0),
             circuits: circuit_final.map(|x| x.0),
+            phase_change: phase_final,
             radiation: crate::cht::radiation_summary(&fl),
             benchmark,
             balance: Some(summary),

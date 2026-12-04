@@ -14,6 +14,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 202 | [Get the swing of the wall temperature from the cycle loop, and restart a conjugate run](#cht-cycle-skin) |
 | 208 | [Warm up a conjugate run with the flow held, or the warm-up history of a periodic flow](#cht-frozen-flow) |
 | 206 | [Put several fluids in one conjugate case (water and air in a heat exchanger)](#two-fluids) |
+| 396 | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](#heat-pipe) |
 | 379 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
@@ -1111,6 +1112,109 @@ restart replaces the start values.
 ```
 target/release/foehn flow examples/cases/flow/cht_two_fluids_start.toml --out output/start_run
 ```
+
+<a id="heat-pipe"></a>
+## 396. Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them
+
+*The entry takes its number with the batch pull request.* Mesh the wall,
+the wick and the vapour space as three zones. The wall is a solid region,
+the wick a porous region of one temperature, the vapour a fluid region
+with a gas as its material, and the surface of the wick an interface with
+`phase_change`:
+
+```toml
+[fluid]
+material = "water"               # the liquid in the wick
+
+[materials.water-vapour]         # the vapour: an ideal gas
+kind = "gas"
+molar_mass = 0.01801528
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1900.0
+conductivity = 0.021
+viscosity = 1.05e-5
+
+[regions.wall]
+kind = "solid"
+zones = ["wall"]
+material = "copper-wall"
+
+[regions.wick]
+kind = "porous"
+zones = ["wick"]
+[regions.wick.porous]
+viscous = 1.0e11                 # 1/K of the wick (1/m²)
+porosity = 0.6
+solid = "copper-wall"            # the matrix
+effective_conductivity = { model = "sintered" }
+# effective_conductivity = 40.0                          # or a number, W/(m K)
+# effective_conductivity = { model = "halpin-tsai", shape = 1.0 }   # meshes, fibres
+
+[regions.core]
+kind = "fluid"
+zones = ["core"]
+material = "water-vapour"
+operating_pressure = 17200.0     # a start value near p_sat of the expected temperature
+
+[interfaces.wick-surface]
+regions = ["wick", "core"]       # liquid first, vapour second
+phase_change = { pore_radius = 40e-6 }
+
+[energy]
+initial = 330.0                  # near the expected pipe temperature
+density = "variable"
+
+[solver]
+algorithm = "coupled"            # iterations nearly independent of the mesh
+
+[solver.energy]                  # the level needs a tight energy solve
+relaxation = 1.0
+tolerance = 1e-8
+max_iter = 500
+preconditioner = "reduction"     # multigrid: thin layers, stretched cells
+```
+
+Heat the wall with a heat flux (or a source in a chip region) and cool it
+with a heat transfer coefficient or a temperature; the pipe then finds
+its own saturation temperature and pressure. The pipe is closed: it has
+no inlet and no outlet, and the wick and the vapour each take their
+pressure level from the interface.
+
+Keys of `phase_change`:
+
+- `pore_radius` (m): the capillary limit 2σ/r in the report and the
+  warning CHT005 above it. `surface_tension` (N/m), default water.
+- `accommodation` (0 to 1): the kinetic resistance of the interface
+  (Schrage); left out, the surface is at T_sat.
+- `saturation_point = [T, p]` and `latent_heat`: a working fluid that is
+  not water (the saturation line is Clausius–Clapeyron through the point).
+- `pressure_relaxation` and `mass_relaxation` (default 1, no relaxation):
+  lower them only when the saturation level oscillates (the columns
+  `dTsat` and `NetMass` of the residual table show it).
+- `initial_temperature` (K): the saturation temperature of the start.
+- `saturation_temperature` (K): a fixed saturation level instead of the
+  one from the balance of evaporation and condensation. Only for a pipe
+  whose heat leaves through a given flux (no h, no ambient): there the
+  heat balance leaves the temperature level open.
+
+Read the result in the log block "Phase-change interfaces" or in
+`flow.json` (`solves[].phase_change`): saturation state, evaporated and
+condensed mass flow, the heat carried as latent heat, the pressure drops
+of liquid and vapour, and the capillary pressure against its limit. A
+capillary use above 1 means the wick dries out at this load.
+
+**In 3D, with several wick layers.** Give every layer a porous region of
+its own (permeability, porosity, conductivity); regions of the same
+liquid that touch are one liquid part, and the interface names the layer
+that faces the vapour: `regions = ["screen", "core"]`. The mesh needs one
+cell zone per layer, from boxes of the generated mesh
+(`heat_pipe_flat_3d.toml`) or from Gmsh
+(`examples/applications/laptop_heat_pipe/mesh.py`).
+
+Limits of this version: steady, laminar, no gravity, a saturated wick (no
+dry-out front), CPU, one process, no restart. Example:
+[gallery, heat pipe](../gallery/energy.md#heat-pipe). In 3D:
+[gallery, laptop heat pipe](../gallery/energy.md#laptop-heat-pipe).
 
 <a id="periodic-cht"></a>
 ## 379. Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid

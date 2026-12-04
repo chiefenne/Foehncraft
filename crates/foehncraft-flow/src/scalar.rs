@@ -270,7 +270,31 @@ pub struct ScalarSettings {
     /// Solves of each scalar per outer iteration (each with new deferred
     /// corrections).
     pub sweeps: usize,
+    /// Preconditioner of the BiCGStab solves: `"jacobi"` (default) or
+    /// `"reduction"`, one V-cycle of the reduction multigrid (D179) on the
+    /// matrix, set up for every solve. For conduction-dominated
+    /// temperatures (conjugate cases with thin layers, large conductivity
+    /// ratios or stretched cells), where Jacobi needs hundreds of
+    /// iterations. A failed setup falls back to Jacobi for that solve.
+    pub preconditioner: ScalarPreconditioner,
 }
+
+/// Preconditioner of the scalar solves.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum ScalarPreconditioner {
+    /// Diagonal (Jacobi).
+    #[default]
+    Jacobi,
+    /// One V-cycle of the reduction multigrid (D179) on the matrix.
+    Reduction,
+}
+
+/// The multigrid slot of the scalar solves (0: pressure, 1 to 4: turbulence,
+/// 5 to 7: momentum).
+const SCALAR_SLOT: usize = 8;
 
 impl Default for ScalarSettings {
     fn default() -> Self {
@@ -289,6 +313,7 @@ impl Default for ScalarSettings {
             tolerance: None,
             max_iter: 50,
             sweeps: 1,
+            preconditioner: ScalarPreconditioner::Jacobi,
         }
     }
 }
@@ -840,6 +865,11 @@ struct EnergyField {
     /// per interface cell (cell, Q + G T_sat, G) in W and W/K, the cell held
     /// near T_sat by S = Q − G (T − T_sat).
     phase_heat: Option<Vec<(u32, f64, f64)>>,
+    /// The mass that leaves the cells through a phase-change interface
+    /// (D401), as (cell, ṁ_out in kg/s): its sensible heat ṁ h(T) is in
+    /// the heat balance only, the energy rows carry it in their
+    /// convection.
+    phase_carry: Option<Vec<(u32, f64)>>,
     /// The heat release of a reacting flow per cell (SF2b, W/m³).
     reaction_heat: Option<Vec<f64>>,
     /// Thermal radiation (R1b): per cell (cell, Q + G T*, G) in W and W/K,
@@ -2086,15 +2116,28 @@ impl Scalars {
                     )?
                 } else {
                     let scale = dev.scalar_scale(f.phi, w_rhs, w_diag, alpha, None)?;
-                    let (it, r0) = dev.solve(
-                        w_val,
-                        w_rhs,
-                        f.phi,
-                        Preconditioner::Jacobi,
-                        false,
-                        s.tol(tr),
-                        s.max_iter,
-                    )?;
+                    let amg = s.preconditioner == ScalarPreconditioner::Reduction
+                        && match dev.reduction_setup_slot(
+                            SCALAR_SLOT,
+                            w_val,
+                            &foehncraft_fv::amg::reduction::ReductionSettings::default(),
+                        ) {
+                            Ok(()) => true,
+                            Err(_) => {
+                                dev.amg_select(0)?;
+                                false
+                            }
+                        };
+                    let pc = if amg {
+                        Preconditioner::Amg
+                    } else {
+                        Preconditioner::Jacobi
+                    };
+                    let (it, r0) =
+                        dev.solve(w_val, w_rhs, f.phi, pc, false, s.tol(tr), s.max_iter)?;
+                    if amg {
+                        dev.amg_select(0)?;
+                    }
                     (it, r0, scale)
                 };
                 if sweep == 0 {
@@ -2372,11 +2415,15 @@ impl Scalars {
                 });
             }
             // and its water activity and drying rate (outputs only)
-            if let Some((aw, rate)) = pm.moisture_outputs(t.len()) {
-                for (name, phi) in [
+            if let Some((aw, rate, sticky)) = pm.moisture_outputs(t.len()) {
+                let mut list = vec![
                     (crate::moisture::ACTIVITY_FIELD, aw),
                     (crate::moisture::RATE_FIELD, rate),
-                ] {
+                ];
+                if let Some(s) = sticky {
+                    list.push((crate::moisture::STICKY_FIELD, s));
+                }
+                for (name, phi) in list {
                     out.push(ScalarState {
                         name: name.to_string(),
                         phi,
@@ -3292,7 +3339,18 @@ impl Scalars {
             e.robin_sp = Some(dev.alloc(nc)?);
         }
         e.phase_heat = rows;
+        e.phase_carry = None;
         Ok(())
+    }
+
+    /// The mass flows of a phase-change interface out of its cells (kg/s,
+    /// negative into a cell), for the heat balance: the energy rows are
+    /// not in conservation form, so the sensible heat ṁ h(T) that crosses
+    /// the interface with the mass is no source of theirs.
+    pub(crate) fn set_energy_phase_carry(&mut self, rows: Vec<(u32, f64)>) {
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.phase_carry = Some(rows);
+        }
     }
 
     /// Sets the two-fluid mixture of a volume-of-fluid case (MP2): ρ per
@@ -3356,7 +3414,20 @@ impl Scalars {
             s.iter().map(|x| x.iter().exact_sum()).collect::<Vec<f64>>()
         };
         out.radiation = e.radiation_heat.as_ref().map(|r| rows(&r.0));
-        out.phase_change = e.phase_heat.as_ref().map(|r| rows(r));
+        out.phase_change = e.phase_heat.as_ref().map(|r| {
+            let mut v = rows(r);
+            if let Some(carry) = e.phase_carry.as_ref() {
+                let mut s: Vec<Vec<f64>> = vec![Vec::new(); n];
+                for &(c, m) in carry {
+                    let c = c as usize;
+                    s[reg(c)].push(-m * e.h[reg(c)].at(t[c]));
+                }
+                for (a, b) in v.iter_mut().zip(&s) {
+                    *a += b.iter().exact_sum();
+                }
+            }
+            v
+        });
         if let Some(sr) = e.spray_heat.as_ref() {
             let mut s: Vec<Vec<f64>> = vec![Vec::new(); n];
             for &(c, q, g) in sr {
@@ -3377,9 +3448,15 @@ impl Scalars {
     pub(crate) fn energy_phase_total(&self, t: &[f64]) -> Option<f64> {
         let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
         let rows = e.phase_heat.as_ref()?;
+        let carry = e.phase_carry.iter().flatten().map(|&(c, m)| {
+            let c = c as usize;
+            let r = e.mat_cell.get(c).copied().unwrap_or(0) as usize;
+            -m * e.h[r].at(t[c])
+        });
         Some(
             rows.iter()
                 .map(|&(c, q, g)| q - g * t[c as usize])
+                .chain(carry)
                 .exact_sum(),
         )
     }
@@ -4120,6 +4197,40 @@ impl Scalars {
             let Some(p) = &r.porous else {
                 continue;
             };
+            // one temperature (local thermal equilibrium, the wick of a heat
+            // pipe): the fluid's row with k_eff and the storage of both
+            if let Some(ke) = p.effective_conductivity {
+                let eps = p.resolve().map_err(anyhow::Error::msg)?.porosity;
+                let f = crate::energy::fluid_of(case, env, Some(name))?;
+                let tr = r.temperature.unwrap_or(t_ref);
+                let mut m = crate::energy::fluid_material(&f, name, tr);
+                let solid = match p.solid.as_deref() {
+                    Some(s) => Some(crate::energy::solid_material(
+                        case,
+                        env,
+                        name,
+                        s,
+                        format!("regions.{name}.porous.solid"),
+                    )?),
+                    None => None,
+                };
+                let ks = solid.as_ref().map_or(f64::NAN, |s| s.k.at(tr));
+                m.k = crate::materials::Curve::constant(ke.value(eps, f.k.at(tr), ks));
+                // the storage ε ρ_f c_f + (1 − ε) ρ_s c_s on the fluid's c_f
+                m.rho = eps * m.rho
+                    + solid
+                        .as_ref()
+                        .map_or(0.0, |s| (1.0 - eps) * s.rho * s.cp.at(tr) / f.cp.at(tr));
+                mats.push(m);
+                regions.push(name.clone());
+                let index = (mats.len() - 1) as u32;
+                for z in &r.zones {
+                    if let Some(i) = mesh.zones.iter().position(|y| y == z) {
+                        zone_mat[i] = index;
+                    }
+                }
+                continue;
+            }
             let th = p
                 .thermal()
                 .map_err(|m| anyhow::anyhow!("[regions.{name}.porous] {m}"))?;
@@ -4523,6 +4634,7 @@ impl Scalars {
             extra_heat: None,
             spray_heat: None,
             phase_heat: None,
+            phase_carry: None,
             reaction_heat: None,
             reaction_cell: Vec::new(),
             radiation_heat: None,

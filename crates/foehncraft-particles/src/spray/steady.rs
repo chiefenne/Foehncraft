@@ -177,6 +177,7 @@ impl Spray {
                     temp: inj.temperature.unwrap_or(self.cfg.liquid.temperature),
                     eddy: super::Eddy::default(),
                     brk: super::BreakupState::default(),
+                    wet: super::Wet::default(),
                     cell,
                     face: None,
                 });

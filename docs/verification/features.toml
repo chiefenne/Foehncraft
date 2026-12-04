@@ -1125,8 +1125,51 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/fluids.rs::counterflow_of_water_and_oil_follows_eps_ntu", what = "ε within 2 % of ε–NTU, the oil warms as much as the water cools (C_r = 1), water, plate and oil heat flows agree to 10⁻³" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/fluids.rs::two_fluids_touching_are_refused", what = "REG004 for two fluids sharing a face" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/fluids.rs::a_part_without_pressure_level_is_refused", what = "REG003 for a fluid part without a pressure boundary" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fluids.rs::variable_density_with_two_fluids_keeps_each_fluids_own_curve", what = "stage MF-B: with a variable density a gas and a liquid in one case each follow their own density curve at their own operating pressure" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fluids.rs::closed_volume_with_several_fluids_is_refused", what = "REG006 for a closed volume of a variable density with several fluids (without a phase-change interface)" },
 ]
 gaps = ["V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; no thin-wall run: thin walls between fluids come with MF-D)", "V7.34 (closed parts with their own reference and p₀) and V7.35 (tube-and-fin cell) not built yet (MF-B, MF-D)", "variable density, gravity, rotating zones and passive scalars refused with several fluids (REG006)", "one turbulence model for all fluids (models per region: MF-C)", "the shell and tube exchanger (application 203) is a demonstration: one mesh, the water-side heat flows swing by a few percent (C3), constant fluid properties, no comparison with a tube-bank correlation"]
+
+[[feature]]
+id = "cht.heat-pipe"
+area = "Conjugate heat transfer"
+title = "Heat pipes: phase-change interface between a wick and its vapour (D401, D403)"
+switch = "[interfaces.<name>] phase_change"
+decisions = ["D401", "D403"]
+model = true
+evidence = [
+  { kind = "consistency", case = "heat_pipe_flat_slab", test = "crates/foehncraft-flow/tests/heat_pipe.rs::flat_heat_pipe_carries_the_heat_as_latent_heat", what = "a flat heat pipe (wall, sintered wick with water, vapour) at 1 W: evaporation equals condensation, the cooled wall takes the load to 1e-6 (measured 1e-8), more than 99.9 % of the heat as latent heat, the liquid pressure drop within 2 % of Darcy's law by hand (3115 against 3120 Pa), the vapour pressure drop near plane Poiseuille flow (14.5 against 12.4 Pa plus inertia), capillary use 0.92", doc = "docs/gallery/energy.md#heat-pipe" },
+  { kind = "consistency", case = "heat_pipe_flat_slab_medium", what = "the same pipe on 200 x 36 cells: saturation at 322.388 K (coarse 322.389), vapour pressure drop 13.4 Pa (coarse 14.5), capillary use 0.920, the cooled wall takes the load", doc = "docs/gallery/energy.md#heat-pipe" },
+  { kind = "consistency", case = "heat_pipe_flat_slab_fine", what = "the same pipe on 400 x 72 cells (66 iterations of the coupled solver): saturation at 322.388 K, vapour pressure drop 13.1 Pa, capillary use 0.921", doc = "docs/gallery/energy.md#heat-pipe" },
+  { kind = "consistency", case = "heat_pipe_flat_3d", test = "crates/foehncraft-flow/tests/heat_pipe.rs::flat_heat_pipe_in_3d_with_a_wick_of_two_layers", what = "a closed flat heat pipe in 3D (half width) with a wick of two layers on all sides, a CPU of 15 W and a GPU of 25 W: evaporation equals condensation, 19.99 of 20 W as latent heat, saturation at 331.4 K from the load and the cooling, vapour 267 Pa, liquid 316 Pa, capillary use 0.22, the first-law ledger of the case to 2e-5", doc = "docs/gallery/energy.md#laptop-heat-pipe" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/heat_pipe.rs::fixed_saturation_temperature_gives_the_level_of_a_flux_cooled_pipe", what = "a pipe cooled by a given heat flux runs at the given `saturation_temperature` (325 K), and is refused without it (THM002)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/heat_pipe.rs::kinetic_resistance_warms_the_evaporator", what = "an accommodation coefficient of 0.03 (Schrage) warms the heated wall (324.42 against 322.63 K) at the same heat balance" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/heat_pipe.rs::vapour_side_first_is_refused", what = "CHT004 when the vapour region is named first" },
+]
+gaps = [
+  "no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh",
+  "the wick stays saturated: no dry-out front, no liquid saturation, no meniscus radius that follows the load; the capillary use against 2σ/r and the warning CHT005 are the only limit",
+  "steady and laminar only, no gravity (no hydrostatic pressure in the capillary balance), no restart, CPU, one process",
+  "the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop",
+  "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick, no sonic or entrainment limit",
+]
+
+[[feature]]
+id = "porous.one-temperature"
+area = "Flow models"
+title = "Porous regions of one temperature with an effective conductivity (D402)"
+switch = "[regions.<name>.porous] effective_conductivity"
+decisions = ["D402"]
+model = true
+evidence = [
+  { kind = "exact", case = "porous_equilibrium_wick_wall", test = "crates/foehncraft-flow/tests/porous_equilibrium.rs::wick_on_a_wall_conducts_in_series", what = "a copper plate and a wick of one temperature in series between two temperatures: the heat flow is the exact value of the two resistances (10.246 W) with the sintered-wick k_eff", doc = "docs/gallery/energy.md#heat-pipe" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/porous_equilibrium.rs::effective_conductivity_models", what = "the models parallel, series, maxwell, sintered and halpin-tsai give their closed forms" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/porous_equilibrium.rs::equilibrium_with_two_temperature_keys_is_refused", what = "effective_conductivity together with the keys of the two-temperature model is refused" },
+]
+gaps = [
+  "no transient check of the storage ε ρ_f c_f + (1 − ε) ρ_s c_s",
+  "no thermal dispersion; k_eff is isotropic",
+]
 
 [[feature]]
 id = "cht.periodic"
@@ -1210,8 +1253,11 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-radiation/src/lbl/wsgg_fit.rs::fit_recovers_a_known_wsgg_model", what = "the fit recovers a known 3-gas WSGG model: emissivities to 10⁻⁵, k_j to 10⁻³" },
   { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::wsgg_fit_to_the_line_by_line_emissivities", what = "WSGG fit of the synthetic gas from 500 to 2500 K, 0.001 to 10 m·atm: rms error below 5, 2.5, 2 % with 3, 4, 5 grey gases, a_j ≥ 0, Σ a_j < 1" },
   { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::fsck_of_a_hot_core_slab_shows_the_correlation_error", what = "FSCK in a 5-layer slab from 600 to 1800 K: wall fluxes 2 to 15 % low for three reference states, the hot core within 5 % (the correlation error of the method, kept known)" },
+  { kind = "exact", test = "crates/foehncraft-radiation/tests/lbl.rs::multi_group_fsck_is_the_single_group_for_one_group_and_closer_to_exact_with_four", what = "multi-group FSCK with one group over the whole grid equals the single-group slab to 10⁻⁹ (schemes reference and local); the groups hold every grid point once" },
+  { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::multi_group_fsck_is_the_single_group_for_one_group_and_closer_to_exact_with_four", what = "8-layer slab from 400 to 1800 K: 4 spectral groups bring the wall-flux error against the exact line-by-line slab below half of the single group's and below 10 %", doc = "docs/gallery/radiation.md#kdist-multigroup" },
+  { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::rank_correlation_keeps_each_layers_planck_mean_and_the_isothermal_slab", what = "rank correlation: Σ w k a of every layer is its Planck mean at its own temperature within 6 % (64 g points) for three blackbody temperatures; the isothermal slab within 2·10⁻³ of the exact slab" },
 ]
-gaps = ["synthetic lines only; no HITEMP 2010 tables yet (wait on the data)", "the FSCK correlation error in strongly non-isothermal slabs (6 to 10 %) is not removed: multi-scale FSCK and SLW are RA4", "no comparison with published FSCK or WSGG results (Bordbar et al. 2014, Modest 2003)", "the WSGG fit is for one mole-fraction ratio; no fits over the ratio or with soot yet", "the interpolating FSCK look-up tables are radiation.kdist_tables (#387)"]
+gaps = ["synthetic lines in the tests; the multi-group slab of real H2O/CO2 from HITEMP was run once on the maintainer's machine (wall errors −1.0 and −2.0 % with 4 groups of 8 g points, −5.8 and −10.7 % with one group of 32; gallery 393c)", "the correlation error in strongly non-isothermal slabs is removed only with `groups` (1.2 % with 4 groups on the 20-layer slab); one group keeps 6 to 10 %, with any of the schemes reference, local (Cai & Modest 2014) and rank", "the groups come from two states (hottest and coldest layer), not from fitted scaling functions over many temperatures as in Zhang & Modest 2003; no groups by mole fraction or pressure", "no multi-group SLW (`[lbl.slab] slw` has one group)", "no comparison with published FSCK or WSGG results (Bordbar et al. 2014, Modest 2003)", "the WSGG fit is for one mole-fraction ratio; no fits over the ratio or with soot yet", "the interpolating FSCK look-up tables are radiation.kdist_tables (#387)"]
 
 [[feature]]
 id = "radiation.slw"
@@ -1236,9 +1282,10 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-radiation/src/kdist_table.rs::table_round_trips_and_interpolates", what = "JSON round trip; look-ups on a state, linear in x, log-linear in T and clamped above the table to 10⁻¹²; shares w·a·f of the reference row sum to the band fraction" },
   { kind = "exact", test = "crates/foehncraft-radiation/tests/lbl.rs::fsck_and_slw_tables_reproduce_the_direct_slab", what = "5-layer slab with layers on table states: FSCK (16 g points) and SLW (20 grey gases) from the table equal the direct slab to 10⁻⁹", doc = "docs/gallery/radiation.md#kdist-tables" },
   { kind = "consistency", test = "crates/foehncraft-radiation/tests/lbl.rs::fsck_and_slw_tables_reproduce_the_direct_slab", what = "layers between table temperatures within 1 %, between table mole fractions (and both) within 2 % of the direct slab; no clamped look-ups" },
+  { kind = "exact", test = "crates/foehncraft-radiation/tests/lbl.rs::fsck_and_slw_tables_reproduce_the_direct_slab", what = "a multi-group FSCK table (4 groups of 8 g points) on its table states equals the direct multi-group slab to 10⁻⁹; the emission shares of its 32 grey gases sum to the band fraction to 10⁻⁹ at every table temperature", doc = "docs/gallery/radiation.md#kdist-multigroup" },
   { kind = "consistency", test = "crates/foehncraft-radiation/src/kdist_table.rs::broken_tables_end_in_errors", what = "broken tables (sizes, weights, axes, NaN, JSON) end in errors, never panics (D202)" },
 ]
-gaps = ["the tests use synthetic lines only; tables of real H2O/CO2 from HITEMP were built once on the maintainer's machine (cht.radiation.kdist, gallery 387f)", "the correlation error of FSCK and SLW in strongly non-isothermal slabs (6 to 10 %) remains: multi-scale FSCK and the SLW reference approach are not built yet", "one pressure per table; no pressure axis", "states outside the table are clamped to its edge (counted, not extrapolated)", "no comparison with published FSCK/SLW tables or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002"]
+gaps = ["the tests use synthetic lines only; tables of real H2O/CO2 from HITEMP were built once on the maintainer's machine (cht.radiation.kdist, gallery 387f and 393c)", "the correlation error in strongly non-isothermal slabs (6 to 10 %) remains in tables with one group; FSCK tables with `groups` remove most of it, SLW tables have one group only", "a multi-group table groups the spectrum by the reference mixture at its lowest and highest temperature: mixtures far from the reference are grouped less well (not measured yet)", "one pressure per table; no pressure axis", "states outside the table are clamped to its edge (counted, not extrapolated)", "no comparison with published FSCK/SLW tables or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002"]
 
 [[feature]]
 id = "cht.radiation.kdist"
@@ -3344,6 +3391,25 @@ gaps = [
 ]
 
 [[feature]]
+id = "fog.handover"
+area = "Multiphase"
+title = "Fog droplets above a radius handed over to spray parcels (C3, D400)"
+switch = "[fog] handover_radius"
+model = true
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::the_fog_hands_large_droplets_to_parcels_with_exact_books_bdf2", what = "a fog box hands its large droplets to parcels (BDF2): the mass and energy books of gas, fog and parcels close, ledger pair fog to parcels" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::the_fog_hands_large_droplets_to_parcels_with_exact_books_bdf1", what = "the same with BDF1" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_reader_refuses_a_handover_without_its_spray", what = "a handover radius without the spray that takes the parcels is refused (FOG001)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::a_fog_node_above_the_radius_is_handed_over_whole", what = "a node of 1e8 droplets/m3 at 10 um leaves the fog whole (number, radius, liquid to 1e-9), at most with the liquid the cell holds; a node below the radius stays" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::a_nearly_empty_cell_hands_over_no_giant_parcel", what = "the crash of a pulsed humid jet: a nearly empty cell (mu0 1e-50, node at 1e8 m) makes no parcel and keeps its moments; a node beyond 50 um with real liquid is handed over at 50 um" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/nucleation.rs::the_factor_acts_before_the_cut_off", what = "fog.factor scales the nucleation rate before its cut-off: a rate of e^-108 at S = 2.4, 263 K is lifted by e^120; factor <= 0 gives no rate" },
+]
+gaps = [
+  "one parcel per cell and node: the handed-over droplets of a node share one diameter",
+  "no measured fog-to-droplet data compared; the tests check the books and the robustness of the handover",
+]
+
+[[feature]]
 id = "porous.moisture"
 area = "Heat and passive scalars"
 title = "Moist porous beds: drying and wetting by humid air, sugar drying baseline (392d)"
@@ -3356,4 +3422,28 @@ evidence = [
 ]
 gaps = [
   "no measured drying curve of sugar compared yet; the baseline has no water bound in amorphous sugar and no moving solid (variants A to C of the drying assessment)",
+]
+
+[[feature]]
+id = "spray.wet_solid"
+area = "Lagrangian sprays"
+title = "Wet solid parcels: sugar crystals and sugar-solution droplets drying in hot air, stickiness and wall deposits (sugar drying variant A)"
+switch = "[spray.wet_solid]"
+model = true
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/wet_particle.rs::mass_and_enthalpy_are_conserved_with_the_gas", what = "the kernel's books of mass and enthalpy close to round-off over a long interval" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/wet_particle.rs::norrish_and_gordon_taylor_anchor_points", what = "Norrish activity of a saturated sucrose solution 0.84 to 0.86 at 25 C; Gordon-Taylor glass transition of sucrose at 4 % water 295 to 310 K" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/wet_particle.rs::a_free_water_film_dries_at_the_wet_bulb_then_heats", what = "a free water film dries at the wet bulb of dry air at 100 C, then the core heats to the gas" },
+  { kind = "consistency", test = "crates/foehncraft-particles/tests/wet_solid.rs::wet_sugar_crystals_dry_in_a_closed_box_with_water_and_energy_kept", what = "wet sugar crystals in a closed box of hot air: water and energy kept to 1e-11 at every step with the two-way coupling" },
+  { kind = "consistency", test = "crates/foehncraft-particles/tests/wet_solid.rs::sugar_solution_droplets_dry_to_amorphous_shells_with_water_and_energy_kept", what = "sugar-solution droplets dry to amorphous shells at the diameter of the shrinkage curve; water and energy kept to 1e-11" },
+  { kind = "consistency", test = "crates/foehncraft-particles/tests/wet_solid.rs::fast_particles_are_captured_at_the_walls_with_their_water_booked", what = "wall capture: every particle deposited, the deposit equals the general deposited mass, the water of the deposits booked" },
+  { kind = "consistency", case = "spray_sugar_flash_dryer", what = "wet sugar crystals in a flash dryer: product 0.09 % moisture at 84 C, an amorphous layer that stays sticky", doc = "docs/gallery/sprays.md#sugar-flash-dryer" },
+  { kind = "consistency", case = "spray_sugar_flash_dryer_injectors", what = "the included sugar crystal feed of spray_sugar_flash_dryer (Rosin-Rammler cores)", doc = "docs/cases/flow.md#lagrangian-sprays" },
+  { kind = "consistency", case = "spray_sugar_spray_dryer_injectors", what = "the included sugar-solution nozzle of spray_sugar_spray_dryer (Rosin-Rammler droplets)", doc = "docs/cases/flow.md#lagrangian-sprays" },
+  { kind = "consistency", case = "spray_sugar_spray_dryer", what = "30 % sucrose solution in a spray dryer at 160 C: product at X 0.032 and 110 C, all of it sticky, 18 mg of wall deposits", doc = "docs/gallery/sprays.md#sugar-spray-dryer" },
+]
+gaps = [
+  "no measured drying curve of a sugar crystal or a sugar droplet compared yet; the crystallisation constants are orders of magnitude and need calibration",
+  "water diffusion inside the amorphous layer is not resolved; no nucleation in solution droplets (they dry amorphous)",
+  "dilute flow only: no particle contacts, no packing, no deposit growth on the walls (variants B and C); CPU only",
 ]

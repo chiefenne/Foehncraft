@@ -1,0 +1,120 @@
+# A flattened heat pipe of a laptop (generic dimensions, not from a real
+# product): a closed copper pipe, 180 mm long, 10 mm wide and 2.5 mm thick
+# with rounded edges, a two-layer wick on its whole inside (sintered copper
+# powder on the wall, a coarse copper screen towards the vapour) and the
+# vapour core. Two hot spots on the lower flat near one end, a CPU (15 W)
+# and a GPU (25 W), 15 mm long each; the condenser is the last 70 mm of the
+# lower flat, cooled by a fin stack (h, ambient air). Half model: z = 0 is
+# the mid-plane of the width, so 7.5 W and 12.5 W enter here.
+#
+#   pip install gmsh
+#   python3 examples/applications/laptop_heat_pipe/mesh.py        # heat_pipe_L1.msh, about 165 k cells
+#   target/release/foehn flow examples/applications/laptop_heat_pipe/case.toml --out output/laptop_heat_pipe
+#
+# The water evaporates from the screen at the hot spots, the vapour flows
+# along the core, condenses at the cold end, and the liquid returns
+# through the two wick layers all around the core. The operating point
+# (saturation temperature and pressure) is no input: it follows from the
+# heat load and the condenser.
+case_format = "0.6"
+
+[mesh]
+file = "heat_pipe_L1.msh"      # metres; zones and boundaries of mesh.py
+renumber = "rcm"
+
+[fluid]
+material = "water"
+temperature = 330.0
+
+[materials.water-vapour]
+kind = "gas"
+description = "water vapour as an ideal gas with constant c_p, k and mu (values near 330 K)"
+molar_mass = 0.01801528
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1900.0
+conductivity = 0.021
+viscosity = 1.05e-5
+
+[materials.copper]
+kind = "solid"
+description = "copper with constant properties"
+density = 8960.0
+specific_heat = 385.0
+conductivity = 400.0
+
+[regions.wall]
+kind = "solid"
+zones = ["wall"]
+material = "copper"
+
+# sintered copper powder on the wall: fine pores, conducts well
+[regions.powder]
+kind = "porous"
+zones = ["powder"]
+[regions.powder.porous]
+viscous = 5.0e10
+porosity = 0.55
+solid = "copper"
+effective_conductivity = { model = "sintered" }
+source = "a sintered copper powder wick, permeability 2e-11 m2 (chosen)"
+
+# a coarse copper screen towards the vapour: the liquid returns mostly here
+[regions.screen]
+kind = "porous"
+zones = ["screen"]
+[regions.screen.porous]
+viscous = 1.0e9
+porosity = 0.7
+solid = "copper"
+effective_conductivity = { model = "maxwell" }
+source = "a coarse copper screen, permeability 1e-9 m2 (chosen)"
+
+[regions.core]
+kind = "fluid"
+zones = ["core"]
+material = "water-vapour"
+temperature = 330.0
+operating_pressure = 17200.0
+
+[interfaces.wick-surface]
+regions = ["screen", "core"]
+phase_change = { pore_radius = 50e-6 }
+
+[energy]
+initial = 330.0
+density = "variable"
+
+# CPU 7.5 W and GPU 12.5 W on the half model (15 mm x 3.75 mm of flat each)
+[boundary.cpu]
+type = "wall"
+[boundary.cpu.energy]
+heat_flux = 133333.3
+[boundary.gpu]
+type = "wall"
+[boundary.gpu.energy]
+heat_flux = 222222.2
+[boundary.condenser]
+type = "wall"
+[boundary.condenser.energy]
+heat_transfer_coefficient = 4000.0
+ambient_temperature = 308.0
+[boundary.outer]
+type = "wall"
+[boundary.outer.energy]
+heat_flux = 0.0
+[boundary.symmetry]
+type = "symmetry"
+
+[solver]
+algorithm = "coupled"
+tolerance = 1e-7
+max_iterations = 2000
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-8
+max_iter = 500
+preconditioner = "reduction"
+
+[output]
+wall_csv = false

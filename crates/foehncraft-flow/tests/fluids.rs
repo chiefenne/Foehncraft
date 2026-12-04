@@ -137,3 +137,49 @@ fn gravity_with_several_fluids_is_refused() {
     let (code, msg) = refused(&t);
     assert_eq!(code, "REG006", "{msg}");
 }
+
+/// Stage MF-B: the variable density with several fluids. The water follows
+/// its ρ(T) between the inlet and the plate, the oil of one number keeps
+/// its density, and each fluid is reported with its own range.
+#[test]
+fn variable_density_with_two_fluids_keeps_each_fluids_own_curve() {
+    let t = text().replace(
+        "[energy]\ninitial = 320.0",
+        "[energy]\ndensity = \"variable\"\ninitial = 320.0",
+    );
+    let case = FlowCase::from_toml(&t, &cases()).unwrap();
+    let r = run_case(&case, "variable_density");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    let s = &r.solves[0];
+    assert!(s.converged);
+    let d = s.density.as_ref().expect("the density summary");
+    assert_eq!(d.fluids.len(), 2, "{:?}", d.fluids);
+    let water = d.fluids.iter().find(|f| f.fluid.contains("water")).unwrap();
+    let oil = d
+        .fluids
+        .iter()
+        .find(|f| f.fluid.contains("light-oil"))
+        .unwrap();
+    assert_eq!(oil.rho_min, 850.0);
+    assert_eq!(oil.rho_max, 850.0);
+    // water between about 300 K and 340 K: 996.5 down to 979.5 kg/m³
+    assert!(water.rho_max > water.rho_min + 5.0, "{water:?}");
+    assert!(water.rho_min > 975.0 && water.rho_max < 1000.0, "{water:?}");
+    let temp = s.scalars.iter().find(|x| x.name == "temperature").unwrap();
+    let b = |n: &str| temp.boundaries.iter().find(|b| b.boundary == n).unwrap();
+    // the water cools, the oil warms
+    assert!(b("xmax").mixed_mean.unwrap() < 340.0);
+    assert!(b("oil_out").mixed_mean.unwrap() > 300.0);
+}
+
+/// REG006: a closed volume of a variable density is not yet a part of
+/// several fluids.
+#[test]
+fn closed_volume_with_several_fluids_is_refused() {
+    let t = text().replace(
+        "[energy]\ninitial = 320.0",
+        "[energy]\ndensity = \"variable\"\nthermodynamic_pressure = \"closed-volume\"\ninitial = 320.0",
+    );
+    let (code, msg) = refused(&t);
+    assert!(code == "REG006" || code == "ENE009", "{code}: {msg}");
+}

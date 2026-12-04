@@ -977,7 +977,7 @@ fn new_flow(
         nfl.set_momentum_source(src)?;
     }
     crate::scalar::attach(&mut nfl, case, mesh, geo)?;
-    crate::density::attach(&mut nfl, case)?;
+    crate::density::attach(&mut nfl, case, mesh)?;
     crate::buoyancy::attach(&mut nfl, case)?;
     crate::turbulence::attach_with(&mut nfl, case, mesh, geo, wall_distance)?;
     crate::corrections::attach(&mut nfl, case, geo, mesh.n_cells)?;
@@ -1402,7 +1402,7 @@ fn run_one<F: FnMut(&str)>(
         fl.set_momentum_source(src)?;
     }
     crate::scalar::attach(&mut fl, &case, smesh, sgeo)?;
-    crate::density::attach(&mut fl, &case)?;
+    crate::density::attach(&mut fl, &case, smesh)?;
     crate::buoyancy::attach(&mut fl, &case)?;
     crate::porous::attach(&mut fl, &case, smesh)?;
     crate::vof::attach(&mut fl, &case, smesh, sgeo)?;
@@ -2970,6 +2970,7 @@ fn run_one<F: FnMut(&str)>(
                 .then(|| crate::rotor::evaluate(sol.as_ref().unwrap(), mesh, geo, &case));
             let entries = cols.eval(
                 &crate::logcols::RowCtx {
+                    phase_change: None,
                     index: n,
                     res: r,
                     time: Some(crate::logcols::TimeInfo {
@@ -4103,6 +4104,7 @@ fn run_one<F: FnMut(&str)>(
         spray: spray_summary,
         spray_steady: None,
         circuits: None,
+        phase_change: Vec::new(),
         radiation: crate::cht::radiation_summary(&fl),
         benchmark,
     };

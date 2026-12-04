@@ -7,7 +7,8 @@
 use anyhow::{Result, bail};
 
 use super::kdist::{
-    GQuadrature, band_emission, k_distribution, molar_density, slw_quadrature, stretching,
+    GQuadrature, band_emission, group_band, group_k_distribution, group_stretching, k_distribution,
+    molar_density, scaling_groups, slw_quadrature, stretching,
 };
 use super::spectrum::{Grid, SIGMA, State};
 use crate::kdist_table::{FORMAT, KdistTable};
@@ -48,6 +49,13 @@ pub struct TableSpec {
     pub fractions: Vec<Vec<f64>>,
     /// Where the spectra come from.
     pub provenance: String,
+    /// FSCK: number of spectral groups (multi-group FSCK of Zhang & Modest
+    /// 2003; 1 = one k-distribution over the whole spectrum). The grid
+    /// points are grouped by the ratio of the absorption coefficient of
+    /// the reference mixture at the highest and the lowest temperature of
+    /// the table; every group takes the quadrature of `model`, so the
+    /// table has `groups` times as many grey gases.
+    pub groups: usize,
 }
 
 /// The states of a table in its storage order: temperature slowest, then
@@ -116,19 +124,91 @@ pub fn build(
             (q, cs, "slw")
         }
     };
-    let n = q.g.len();
     let all = states(spec);
-    let mut k = Vec::with_capacity(all.len() * n);
-    for s in &all {
-        let kappa = spectrum(s)?;
-        k.extend(k_distribution(&kappa, grid, spec.t0, &q.g));
-    }
-    let mut a = Vec::with_capacity(spec.temperatures.len() * n);
-    let mut band_fraction = Vec::with_capacity(spec.temperatures.len());
-    for &t in &spec.temperatures {
-        a.extend(stretching(&reference, grid, spec.t0, t, &q));
-        band_fraction.push((band_emission(grid, t) / (SIGMA * t.powi(4))).min(1.0));
-    }
+    let band = |t: f64| band_emission(grid, t);
+    let (g, w, k, a) = if spec.groups <= 1 {
+        let n = q.g.len();
+        let mut k = Vec::with_capacity(all.len() * n);
+        for s in &all {
+            let kappa = spectrum(s)?;
+            k.extend(k_distribution(&kappa, grid, spec.t0, &q.g));
+        }
+        let mut a = Vec::with_capacity(spec.temperatures.len() * n);
+        for &t in &spec.temperatures {
+            a.extend(stretching(&reference, grid, spec.t0, t, &q));
+        }
+        (q.g.clone(), q.w.clone(), k, a)
+    } else {
+        if model != "fsck" || spec.groups > 64 {
+            bail!("table: groups (2 to 64) need the model fsck");
+        }
+        // the groups: by the change of the reference mixture's spectrum
+        // from the coldest to the hottest temperature of the table
+        let at = |t: f64| State {
+            temperature: t,
+            ..spec.reference.clone()
+        };
+        let (t_lo, t_hi) = (
+            spec.temperatures[0],
+            spec.temperatures[spec.temperatures.len() - 1],
+        );
+        let groups = scaling_groups(
+            &spectrum(&at(t_hi))?,
+            &spectrum(&at(t_lo))?,
+            grid,
+            spec.t0,
+            spec.groups,
+        );
+        let e0 = band(spec.t0);
+        if e0 <= 0.0 {
+            bail!("table: no blackbody emission in the band at t0");
+        }
+        // the nodes of group m sit in its part of [0, 1]: the fraction
+        // F_m(T₀) of the band's emission at T₀
+        let share: Vec<f64> = groups
+            .iter()
+            .map(|idx| group_band(grid, idx, spec.t0) / e0)
+            .collect();
+        let mut g = Vec::new();
+        let mut w = Vec::new();
+        let mut start = 0.0;
+        for &f in &share {
+            g.extend(q.g.iter().map(|&v| start + f * v));
+            w.extend(q.w.iter().map(|&v| f * v));
+            start += f;
+        }
+        let mut k = Vec::with_capacity(all.len() * g.len());
+        for s in &all {
+            let kappa = spectrum(s)?;
+            for idx in &groups {
+                k.extend(group_k_distribution(&kappa, grid, idx, spec.t0, &q.g));
+            }
+        }
+        // w·a is the node's share of the band emission at T:
+        // w_i a_m,i(T) E_m(T) / E(T)
+        let mut a = Vec::with_capacity(spec.temperatures.len() * g.len());
+        for &t in &spec.temperatures {
+            let e = band(t);
+            for (idx, &f) in groups.iter().zip(&share) {
+                let scale = if e > 0.0 && f > 0.0 {
+                    group_band(grid, idx, t) / (e * f)
+                } else {
+                    0.0
+                };
+                a.extend(
+                    group_stretching(&reference, grid, idx, spec.t0, t, &q)
+                        .into_iter()
+                        .map(|v| v * scale),
+                );
+            }
+        }
+        (g, w, k, a)
+    };
+    let band_fraction: Vec<f64> = spec
+        .temperatures
+        .iter()
+        .map(|&t| (band(t) / (SIGMA * t.powi(4))).min(1.0))
+        .collect();
     let reference_fractions = spec
         .species
         .iter()
@@ -143,13 +223,17 @@ pub fn build(
     let table = KdistTable {
         format: FORMAT.into(),
         model: model.into(),
-        provenance: spec.provenance.clone(),
+        provenance: if spec.groups > 1 {
+            format!("{}; {} spectral groups", spec.provenance, spec.groups)
+        } else {
+            spec.provenance.clone()
+        },
         pressure: spec.reference.pressure,
         t0: spec.t0,
         reference_temperature: spec.reference.temperature,
         reference_fractions,
-        g: q.g,
-        w: q.w,
+        g,
+        w,
         cross_sections,
         temperatures: spec.temperatures.clone(),
         species: spec.species.iter().map(|s| s.1.clone()).collect(),
