@@ -768,6 +768,10 @@ struct EnergyField {
     /// temperature (else the cell's of the last iteration) as a fixed
     /// value, so the inflow never takes from the diagonal of its cell.
     outflow: Vec<(usize, Option<Value>)>,
+    /// The temperature (K) of boundary faces that the all-speed form sets
+    /// (step 33, stage AS3: the static temperature of a total-temperature
+    /// inlet and of the backflow of an outlet), sorted by face.
+    face_temperature: Vec<(usize, f64)>,
     /// The coefficients (a, b) of the outlet faces at the last solve, in
     /// the order of `outflow`: the solve applies them, the boundary state
     /// between the iterations is a zero gradient, the summary books them.
@@ -3083,6 +3087,18 @@ impl Scalars {
         ))
     }
 
+    /// Sets the temperature of boundary faces (boundary-face index, K) that
+    /// the all-speed form computes (step 33, stage AS3): on the faces of
+    /// an inlet with a temperature it replaces the given value, on the
+    /// faces of an outlet it is the temperature of the backflow. Acts from
+    /// the next energy refresh.
+    pub fn set_energy_face_temperatures(&mut self, mut v: Vec<(usize, f64)>) {
+        v.sort_by_key(|x| x.0);
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.face_temperature = v;
+        }
+    }
+
     /// Sets the source of the total energy per cell (W/m³; the all-speed
     /// form, step 33): it acts in the next energy solve.
     pub fn set_total_energy(&mut self, v: Option<Vec<f64>>) {
@@ -4617,6 +4633,7 @@ impl Scalars {
         let energy = EnergyField {
             outflow_ab: vec![(1.0, 0.0); outflow.len()],
             outflow,
+            face_temperature: Vec::new(),
             dependent: sec.temperature_dependent,
             viscous_heating: sec.viscous_heating,
             source,
@@ -5296,19 +5313,35 @@ fn refresh_energy(
             }
         }
     }
+    // the all-speed form (step 33, stage AS3): the static temperature of
+    // the faces of a total-temperature inlet
+    let set = |fb: usize| {
+        e.face_temperature
+            .binary_search_by_key(&fb, |x| x.0)
+            .ok()
+            .map(|i| e.face_temperature[i].1)
+    };
+    for (fb, c) in e.conds.iter().enumerate() {
+        if let (ECond::Temperature(_), Some(tb)) = (c, set(fb)) {
+            b[fb] = tb;
+        }
+    }
     // backflow at the outlets: the given temperature, or the cell's of the
     // last iteration, as a fixed value (a zero gradient would let the
     // inflow take ṁ c_p from the diagonal of the cell)
-    for (k, (fb, back)) in e.outflow.iter().enumerate() {
+    let mut outflow_ab = Vec::with_capacity(e.outflow.len());
+    for (fb, back) in &e.outflow {
         let fb = *fb;
         if m[ni + fb] < 0.0 {
             a[fb] = 0.0;
-            b[fb] = back
-                .as_ref()
-                .map_or(tv[e.owner[ni + fb] as usize], |v| v.at(xf[fb], t));
+            b[fb] = set(fb).unwrap_or_else(|| {
+                back.as_ref()
+                    .map_or(tv[e.owner[ni + fb] as usize], |v| v.at(xf[fb], t))
+            });
         }
-        e.outflow_ab[k] = (a[fb], b[fb]);
+        outflow_ab.push((a[fb], b[fb]));
     }
+    e.outflow_ab = outflow_ab;
     dev.upload(bc_a, &a)?;
     dev.upload(bc_b, &b)?;
     dev.upload(fq, &q)?;

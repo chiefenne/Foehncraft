@@ -100,9 +100,10 @@ FLOW = {
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
         "engine_piston_bundle", "engine_piston_expression",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
-        # all-speed compressible flow (step 33, stage AS1)
+        # all-speed compressible flow (step 33, stages AS1 to AS3)
         "sound_pulse_tube", "compressible_tube_filling", "cavity_re100_compressible",
         "sound_burst_box", "gas_film_gap",
+        "nozzle_shock", "nozzle_plane", "compressible_tube_mass_inflow", "sound_pulse_open_tube",
     ],
     "long": [
         # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3);

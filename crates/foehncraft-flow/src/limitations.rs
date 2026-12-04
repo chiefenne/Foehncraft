@@ -262,6 +262,15 @@ pub fn features_in_use(case: &FlowCase) -> Vec<&'static str> {
         if case.time.is_none() && case.solver.algorithm == Some(Algorithm::Coupled) {
             f.push("compressible.coupled");
         }
+        // stage AS3: total conditions, a mass flow with the local density,
+        // non-reflecting ends
+        if case.boundary.values().any(|b| {
+            b.total_temperature().is_some()
+                || b.non_reflecting().is_some()
+                || matches!(b, crate::bc::BoundaryCondition::MassFlowInlet { .. })
+        }) {
+            f.push("compressible.boundaries");
+        }
     }
     let solid = case
         .regions
@@ -775,6 +784,62 @@ pub fn of_run(case: &FlowCase, rep: &FlowReport) -> Vec<Limitation> {
             ),
         ));
     }
+    // CMP004, CMP006, CMP007: the all-speed form (step 33, stage AS3) with
+    // limited faces, supersonic outflow and reflecting boundaries
+    if let Some(c) = rep
+        .solves
+        .iter()
+        .rev()
+        .find_map(|s| s.density.as_ref()?.compressible.as_ref())
+    {
+        if c.limited_faces > 0 {
+            out.push(Limitation::new(
+                diag::CMP_LIMITED,
+                Some("compressible.boundaries"),
+                format!(
+                    "the limiter ({}) held the density back on {} of the {} faces above Mach \
+                     0.9 ({:.1} % of all interior faces): the face density is first order there",
+                    match c.limiter {
+                        crate::compressible::Limiter::Venkatakrishnan => "venkatakrishnan",
+                        crate::compressible::Limiter::BarthJespersen => "barth-jespersen",
+                        crate::compressible::Limiter::None => "none",
+                    },
+                    c.limited_faces,
+                    c.upwind_faces,
+                    100.0 * c.limited_faces as f64 / c.interior_faces.max(1) as f64
+                ),
+            ));
+        }
+        for b in &c.supersonic_outflow {
+            out.push(Limitation::new(
+                diag::CMP_SUPERSONIC,
+                Some("compressible.boundaries"),
+                format!(
+                    "the outflow through {} of the {} faces of `{}` is supersonic: the given \
+                     pressure is not imposed there, the pressure of those faces is extrapolated \
+                     from the cells",
+                    b.faces, b.of, b.boundary
+                ),
+            ));
+        }
+        if !c.reflecting.is_empty() {
+            out.push(Limitation::new(
+                diag::CMP_REFLECTING,
+                Some("compressible.boundaries"),
+                format!(
+                    "the fixed-pressure {} `{}` reflect{} pressure waves; `non_reflecting = \
+                     true` on a static-pressure inlet or outlet lets them leave",
+                    if c.reflecting.len() == 1 {
+                        "boundary"
+                    } else {
+                        "boundaries"
+                    },
+                    c.reflecting.join("`, `"),
+                    if c.reflecting.len() == 1 { "s" } else { "" }
+                ),
+            ));
+        }
+    }
     // LIM006: remediation
     if let Some(r) = rep
         .solves
@@ -878,6 +943,7 @@ mod tests {
             "compressible.all_speed",
             "compressible.total_energy",
             "compressible.coupled",
+            "compressible.boundaries",
             "cht.transient",
             "cht.steady",
             "cht.turbulent",

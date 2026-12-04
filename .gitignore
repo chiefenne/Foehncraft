@@ -45,6 +45,10 @@ examples/meshes/*.su2
 !examples/meshes/ubend_sharp_coarse.su2
 # the sphere sector of Scriven's bubble (MP2, 500 hexahedra, 0.2 MB), read by vof_scriven.toml
 !examples/meshes/sphere_sector.su2
+# the nozzle meshes of the all-speed check V3 (step 33, stage AS3; 120 cells, 13 kB, and
+# 2 880 cells, 0.2 MB), read by nozzle_shock.toml and nozzle_plane.toml
+!examples/meshes/nozzle_row.su2
+!examples/meshes/nozzle_plane.su2
 
 # Python package
 __pycache__/

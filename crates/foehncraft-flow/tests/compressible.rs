@@ -1,12 +1,16 @@
-//! Step 33, stages AS1, AS1b and AS2: the all-speed compressible form,
-//! ρ(p, T) with the local pressure, the compressible pressure equation and
-//! the conservative total energy (`[energy] density = "compressible"`),
-//! with PISO, SIMPLEC and the coupled algorithm. Checks V1 (a sound pulse
+//! Step 33, stages AS1 to AS3: the all-speed compressible form, ρ(p, T)
+//! with the local pressure, the compressible pressure equation and the
+//! conservative total energy (`[energy] density = "compressible"`), with
+//! PISO, SIMPLEC and the coupled algorithm. Checks V1 (a sound pulse
 //! against the solution of d'Alembert, at the isentropic speed of sound),
 //! V1b (a closed tube filled through an inlet, the adiabatic law), V6 (the
-//! low-Mach limit), V6b (a gas film with a pressure ratio of 2) and the
+//! low-Mach limit), V6b (a gas film with a pressure ratio of 2), the
 //! energy checks of stage AS2 (a closed tube keeps its total energy, the
-//! work of a moving wall is the heat of the gas) of
+//! work of a moving wall is the heat of the gas) and, of stage AS3, V3 (a
+//! converging-diverging nozzle against the exact quasi-one-dimensional
+//! flow: the choked mass flow, the normal shock against the back pressure,
+//! the supersonic outlet) with the boundary conditions (total pressure and
+//! total temperature, mass flow, non-reflecting outlets) of
 //! docs/requirements/step33-all-speed-compressible.md.
 
 use foehncraft_flow::case::{FlowCase, FlowReport, run};
@@ -42,6 +46,43 @@ fn run_case(case: &FlowCase, name: &str) -> FlowReport {
     let rep = run(case, name, &dir, |_| {}).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     rep
+}
+
+/// A run whose output folder stays (for its line output); the caller
+/// removes it.
+fn run_keep(case: &FlowCase, name: &str) -> (FlowReport, PathBuf) {
+    let dir = out(name);
+    let rep = run(case, name, &dir, |_| {}).unwrap();
+    (rep, dir)
+}
+
+/// The points of a line output `line_<name>.csv`: x, u, v, the pressure
+/// relative to the operating pressure and the temperature.
+struct LinePoint {
+    x: f64,
+    u: f64,
+    v: f64,
+    p: f64,
+    t: f64,
+}
+
+fn line(dir: &Path, name: &str) -> Vec<LinePoint> {
+    let text = std::fs::read_to_string(dir.join(format!("line_{name}.csv"))).unwrap();
+    let mut rows = text.lines().filter(|l| !l.starts_with('#'));
+    let head: Vec<&str> = rows.next().unwrap().split(',').collect();
+    let col = |n: &str| head.iter().position(|h| *h == n).unwrap();
+    let (x, u, v, p, t) = (col("x"), col("u"), col("v"), col("p"), col("temperature"));
+    rows.map(|r| {
+        let f: Vec<f64> = r.split(',').map(|s| s.parse().unwrap()).collect();
+        LinePoint {
+            x: f[x],
+            u: f[u],
+            v: f[v],
+            p: f[p],
+            t: f[t],
+        }
+    })
+    .collect()
 }
 
 /// `text` with `from` replaced by `to`; fails when `from` is not there.
@@ -613,9 +654,609 @@ fn gas_film_follows_the_square_root_law() {
     );
 }
 
+/// The exact quasi-one-dimensional flow of an ideal gas through the nozzle
+/// of the cases, A/A* = 1 + 2.2 (x/l − 1.5)² for 0 ≤ x ≤ 3 l (Anderson 1995,
+/// Computational Fluid Dynamics, chapter 7): the area-Mach relation, the
+/// isentropic ratios and the normal shock.
+mod nozzle {
+    /// A/A* of the Mach number.
+    pub fn area_ratio(m: f64, g: f64) -> f64 {
+        ((2.0 / (g + 1.0)) * (1.0 + 0.5 * (g - 1.0) * m * m)).powf((g + 1.0) / (2.0 * (g - 1.0)))
+            / m
+    }
+
+    /// The Mach number of A/A* on the subsonic or the supersonic branch.
+    pub fn mach_of_area(a: f64, g: f64, supersonic: bool) -> f64 {
+        let (mut lo, mut hi) = if supersonic { (1.0, 50.0) } else { (1e-9, 1.0) };
+        for _ in 0..200 {
+            let mid = 0.5 * (lo + hi);
+            if (area_ratio(mid, g) > a) == supersonic {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        0.5 * (lo + hi)
+    }
+
+    /// p/p₀ of the Mach number.
+    pub fn p_ratio(m: f64, g: f64) -> f64 {
+        (1.0 + 0.5 * (g - 1.0) * m * m).powf(-g / (g - 1.0))
+    }
+
+    /// The total pressure behind a normal shock over the one in front.
+    pub fn shock_p0(m1: f64, g: f64) -> f64 {
+        (((g + 1.0) * m1 * m1 / 2.0) / (1.0 + 0.5 * (g - 1.0) * m1 * m1)).powf(g / (g - 1.0))
+            * ((g + 1.0) / (2.0 * g * m1 * m1 - (g - 1.0))).powf(1.0 / (g - 1.0))
+    }
+
+    /// The Mach number behind a normal shock.
+    pub fn shock_m2(m1: f64, g: f64) -> f64 {
+        ((1.0 + 0.5 * (g - 1.0) * m1 * m1) / (g * m1 * m1 - 0.5 * (g - 1.0))).sqrt()
+    }
+
+    /// A/A* of the nozzle at x (in units of l).
+    pub fn area(x: f64) -> f64 {
+        1.0 + 2.2 * (x - 1.5) * (x - 1.5)
+    }
+
+    /// The flow with a normal shock for a back pressure.
+    pub struct Shock {
+        /// Where the shock stands (in units of l).
+        pub x: f64,
+        /// The Mach number in front of it.
+        pub m1: f64,
+        /// The total pressure behind it over the one of the inlet.
+        pub p02: f64,
+    }
+
+    /// The shock for the back pressure `pe` (over the total pressure of the
+    /// inlet) at the outlet x = 3 l.
+    pub fn shock(pe: f64, g: f64) -> Shock {
+        // (A_e/A*₂)(p_e/p₀₂) = p_e A_e/(p₀₁ A*₁) gives the Mach number of
+        // the outlet (the left side falls with it on the subsonic branch)
+        let target = pe * area(3.0);
+        let (mut lo, mut hi) = (1e-6, 1.0);
+        for _ in 0..200 {
+            let mid = 0.5 * (lo + hi);
+            if area_ratio(mid, g) * p_ratio(mid, g) > target {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let p02 = pe / p_ratio(0.5 * (lo + hi), g);
+        let (mut lo, mut hi) = (1.0, 20.0);
+        for _ in 0..200 {
+            let mid = 0.5 * (lo + hi);
+            if shock_p0(mid, g) > p02 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let m1 = 0.5 * (lo + hi);
+        Shock {
+            x: 1.5 + ((area_ratio(m1, g) - 1.0) / 2.2).sqrt(),
+            m1,
+            p02,
+        }
+    }
+
+    /// The Mach number and p/p₀₁ at x (in units of l).
+    pub fn state(x: f64, s: &Shock, g: f64) -> (f64, f64) {
+        if x < s.x {
+            let m = mach_of_area(area(x), g, x > 1.5);
+            (m, p_ratio(m, g))
+        } else {
+            // A*₂ = A*₁ p₀₁/p₀₂
+            let m = mach_of_area(area(x) * s.p02, g, false);
+            (m, s.p02 * p_ratio(m, g))
+        }
+    }
+
+    /// The choked mass flow through the throat area (kg/s).
+    pub fn mass_flow(p0: f64, t0: f64, throat: f64, g: f64, r: f64) -> f64 {
+        p0 * throat * (g / (r * t0)).sqrt() * (2.0 / (g + 1.0)).powf((g + 1.0) / (2.0 * (g - 1.0)))
+    }
+}
+
+/// The length unit l of the nozzle (m), its total state and the choked
+/// mass flow of the one-row case (half a throat of 1 mm, 10 mm deep).
+const NOZZLE_L: f64 = 0.1;
+const NOZZLE_T0: f64 = 300.0;
+
+fn nozzle_mass_flow() -> f64 {
+    nozzle::mass_flow(P_OP, NOZZLE_T0, 0.5 * 0.001 * 0.01, GAMMA, R_GAS)
+}
+
+/// The mass flow through a boundary of a solve (kg/s, out of the domain).
+fn mass_flow(s: &foehncraft_flow::case::Solve, name: &str) -> f64 {
+    s.boundaries
+        .iter()
+        .find(|b| b.name == name)
+        .unwrap()
+        .mass_flow
+}
+
+/// Where the pressure of the line crosses the mean of the exact pressures
+/// in front of and behind the shock (in units of l).
+fn shock_position(pts: &[LinePoint], s: &nozzle::Shock) -> f64 {
+    let p1 = nozzle::p_ratio(s.m1, GAMMA);
+    let p2 = s.p02 * nozzle::p_ratio(nozzle::shock_m2(s.m1, GAMMA), GAMMA);
+    let mid = 0.5 * (p1 + p2);
+    let p = |q: &LinePoint| (q.p + P_OP) / P_OP;
+    pts.windows(2)
+        .find(|w| w[0].x > 1.5 * NOZZLE_L && p(&w[0]) < mid && mid <= p(&w[1]))
+        .map(|w| (w[0].x + (mid - p(&w[0])) / (p(&w[1]) - p(&w[0])) * (w[1].x - w[0].x)) / NOZZLE_L)
+        .expect("a shock in the diverging part")
+}
+
+/// V3: the converging-diverging nozzle of the textbooks on one row of 120
+/// cells, air from rest at 101 325 Pa and 300 K (a total-pressure inlet
+/// with its total temperature) against a back pressure of 0.6784 p₀. The
+/// flow is choked: the mass flow is the exact one to 10⁻⁴. A normal shock
+/// stands in the diverging part within half a cell of the exact place; in
+/// front of it the pressure follows the isentropic flow, behind it the
+/// flow with the total pressure the shock left (31 % lost). The total
+/// enthalpy is that of the inlet everywhere. The cells next to the shock
+/// ring (the hybrid flux of stage AS3b is for that), so the profiles are
+/// compared four cells in front of it and twelve behind. The run lists
+/// the faces whose density the limiter held back (CMP004).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn nozzle_shock_stands_where_the_exact_flow_has_it() {
+    let t = text("nozzle_shock.toml");
+    let case = parse(&t);
+    let (rep, dir) = run_keep(&case, "nozzle");
+    let pts = line(&dir, "axis");
+    let _ = std::fs::remove_dir_all(&dir);
+    let s = &rep.solves[0];
+    // measured 391 outer iterations
+    assert!(s.converged && s.iterations < 800, "{}", s.iterations);
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    // the choked mass flow, 1.182076 g/s (measured −3.1e-5 of it), in = out
+    let exact = nozzle_mass_flow();
+    assert!((exact - 1.182_076e-3).abs() < 1e-9, "{exact}");
+    let (m_in, m_out) = (mass_flow(s, "inlet"), mass_flow(s, "outlet"));
+    assert!(
+        (m_out / exact - 1.0).abs() < 1e-4,
+        "mass flow {m_out} against the choked {exact} kg/s"
+    );
+    assert!(
+        (m_in + m_out).abs() < 1e-7 * exact,
+        "{m_in} in, {m_out} out"
+    );
+    // the shock: exact at 2.0993 l with a Mach number of 2.0699 in front
+    // (measured at 2.1066 l, a third of the cell of 0.025 l)
+    let sh = nozzle::shock(0.6784, GAMMA);
+    assert!((sh.x - 2.0993).abs() < 1e-4 && (sh.m1 - 2.0699).abs() < 1e-4);
+    assert!((sh.p02 - 0.68817).abs() < 1e-5, "{}", sh.p02);
+    let xs = shock_position(&pts, &sh);
+    assert!(
+        (xs - sh.x).abs() < 0.0125,
+        "shock at {xs} l, exact at {} l",
+        sh.x
+    );
+    // the pressure in front of the shock (measured 1.2e-3) and behind it
+    // (measured 1.7e-4), and the total enthalpy c_p T + ½|u|² against
+    // c_p T₀ outside the cells that ring (measured 1.9e-4)
+    let (mut front, mut behind, mut enthalpy) = (0.0_f64, 0.0_f64, 0.0_f64);
+    for q in &pts {
+        let x = q.x / NOZZLE_L;
+        if x > sh.x - 0.1 && x < sh.x + 0.3 {
+            continue;
+        }
+        let e = ((q.p + P_OP) / P_OP / nozzle::state(x, &sh, GAMMA).1 - 1.0).abs();
+        if x < sh.x {
+            front = front.max(e);
+        } else {
+            behind = behind.max(e);
+        }
+        let h0 = 1005.0 * q.t + 0.5 * (q.u * q.u + q.v * q.v);
+        enthalpy = enthalpy.max((h0 / (1005.0 * NOZZLE_T0) - 1.0).abs());
+    }
+    assert!(front < 2.5e-3, "pressure in front of the shock {front}");
+    assert!(behind < 6e-4, "pressure behind the shock {behind}");
+    assert!(enthalpy < 4e-4, "total enthalpy {enthalpy}");
+    // the total pressure of the last cell is the one the shock left
+    // (measured 0.68792 against 0.68817)
+    let q = pts.last().unwrap();
+    let mach = q.u / (GAMMA * R_GAS * q.t).sqrt();
+    let p0 = (q.p + P_OP) / P_OP / nozzle::p_ratio(mach, GAMMA);
+    assert!(
+        (p0 / sh.p02 - 1.0).abs() < 1.5e-3,
+        "total pressure at the outlet {p0}, exact {}",
+        sh.p02
+    );
+    // the largest Mach number of the cells is the one in front of the
+    // shock (measured 2.018; the cell centre lies in front of the shock)
+    let d = s.density.as_ref().unwrap();
+    let c = d.compressible.as_ref().unwrap();
+    let m = d.mach_max.unwrap();
+    assert!(m > 1.95 && m < sh.m1, "largest Mach number {m}");
+    // the supersonic faces take the upwind-biased density (27 of the 119
+    // interior faces: those between the throat and the shock); the limiter
+    // acts at the shock only and the run says so
+    assert_eq!(c.interior_faces, 119);
+    assert!(
+        (22..=32).contains(&c.upwind_faces),
+        "{} faces",
+        c.upwind_faces
+    );
+    assert!(
+        (1..=3).contains(&c.limited_faces),
+        "{} faces",
+        c.limited_faces
+    );
+    assert!(c.supersonic_outflow.is_empty() && c.reflecting.is_empty());
+    let lim = foehncraft_flow::limitations::of_run(&case, &rep);
+    let l = lim
+        .iter()
+        .find(|l| l.code == diag::CMP_LIMITED)
+        .expect("CMP004 in the limitations");
+    assert_eq!(l.feature.as_deref(), Some("compressible.boundaries"));
+    assert!(l.message.contains("venkatakrishnan"), "{}", l.message);
+    assert!(
+        lim.iter().all(|l| l.code != diag::CMP_SUPERSONIC),
+        "{lim:?}"
+    );
+}
+
+/// V3: the shock against the back pressure. A lower back pressure moves
+/// the shock down the diverging part and makes it stronger, a higher one
+/// moves it to the throat; the mass flow does not notice (the throat is
+/// sonic). Back pressures of 0.5 and 0.85 p₀: the exact shocks stand at
+/// 2.3398 l (Mach 2.46) and 1.8890 l (Mach 1.70).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn nozzle_shock_follows_the_back_pressure() {
+    let t = text("nozzle_shock.toml");
+    let exact = nozzle_mass_flow();
+    let mut flows = Vec::new();
+    for (pe, name) in [(0.5, "nozzle_50"), (0.85, "nozzle_85")] {
+        let case = parse(&with(
+            &t,
+            "pressure = 68738.88",
+            &format!("pressure = {}", pe * P_OP),
+        ));
+        let (rep, dir) = run_keep(&case, name);
+        let pts = line(&dir, "axis");
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = &rep.solves[0];
+        // measured 409 and 472 outer iterations
+        assert!(s.converged, "back pressure {pe}");
+        assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+        let sh = nozzle::shock(pe, GAMMA);
+        let xs = shock_position(&pts, &sh);
+        // measured +0.0087 l and +0.0080 l
+        assert!(
+            (xs - sh.x).abs() < 0.0125,
+            "back pressure {pe}: shock at {xs} l, exact at {} l",
+            sh.x
+        );
+        // the pressure of the last cell is the back pressure (measured
+        // 1.1e-3 and 4e-4 below it: the cell centre lies half a cell in
+        // front of the outlet)
+        let q = pts.last().unwrap();
+        assert!(((q.p + P_OP) / (pe * P_OP) - 1.0).abs() < 3e-3);
+        // measured −3.0e-5 and −3.4e-5
+        let m = mass_flow(s, "outlet");
+        assert!(
+            (m / exact - 1.0).abs() < 1e-4,
+            "back pressure {pe}: mass flow {m} against {exact} kg/s"
+        );
+        flows.push(m);
+    }
+    // choked: the same mass flow for both (measured 3.5e-6 apart)
+    assert!(
+        (flows[0] / flows[1] - 1.0).abs() < 2e-5,
+        "{} and {} kg/s",
+        flows[0],
+        flows[1]
+    );
+    let (lo, hi) = (nozzle::shock(0.5, GAMMA), nozzle::shock(0.85, GAMMA));
+    assert!((lo.x - 2.3398).abs() < 1e-4 && (hi.x - 1.8890).abs() < 1e-4);
+}
+
+/// A back pressure below the one a shock at the outlet needs (0.21 p₀):
+/// the flow leaves supersonic, the pressure of the outlet faces comes
+/// from the cells and the given back pressure is not imposed. The run
+/// says so (CMP006). Back pressures of 0.1 and 0.15 p₀ give the same flow;
+/// the last cell (x = 2.9875 l) is at a Mach number of 3.344 and 0.01640
+/// of the total pressure in the exact flow.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn supersonic_outlet_does_not_take_the_back_pressure() {
+    let t = text("nozzle_shock.toml");
+    let mut last = Vec::new();
+    for (pe, name) in [(0.1, "nozzle_10"), (0.15, "nozzle_15")] {
+        let case = parse(&with(
+            &t,
+            "pressure = 68738.88",
+            &format!("pressure = {}", pe * P_OP),
+        ));
+        let (rep, dir) = run_keep(&case, name);
+        let pts = line(&dir, "axis");
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = &rep.solves[0];
+        // measured 201 and 283 outer iterations
+        assert!(s.converged, "back pressure {pe}");
+        assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+        let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
+        assert_eq!(c.supersonic_outflow.len(), 1, "{:?}", c.supersonic_outflow);
+        let b = &c.supersonic_outflow[0];
+        assert!(b.boundary == "outlet" && b.faces == 1 && b.of == 1, "{b:?}");
+        let lim = foehncraft_flow::limitations::of_run(&case, &rep);
+        let l = lim
+            .iter()
+            .find(|l| l.code == diag::CMP_SUPERSONIC)
+            .expect("CMP006 in the limitations");
+        assert!(l.message.contains("`outlet`"), "{}", l.message);
+        // no shock: nothing for the limiter to hold back
+        assert_eq!(c.limited_faces, 0);
+        let m = mass_flow(s, "outlet");
+        assert!((m / nozzle_mass_flow() - 1.0).abs() < 1e-4, "{m}");
+        let q = pts.last().unwrap();
+        let x = q.x / NOZZLE_L;
+        let mach = q.u / (GAMMA * R_GAS * q.t).sqrt();
+        let exact = nozzle::mach_of_area(nozzle::area(x), GAMMA, true);
+        // measured 3.3587 against 3.3438 and 0.016404 against 0.016398
+        assert!(
+            (exact - 3.3438).abs() < 1e-4 && (mach / exact - 1.0).abs() < 0.01,
+            "Mach number of the last cell {mach}, exact {exact}"
+        );
+        let p = (q.p + P_OP) / P_OP;
+        assert!(
+            (p / nozzle::p_ratio(exact, GAMMA) - 1.0).abs() < 2e-3,
+            "pressure of the last cell {p} p0"
+        );
+        // the whole supersonic part follows the isentropic flow (measured
+        // 1.6e-3 in the pressure)
+        for q in &pts {
+            let x = q.x / NOZZLE_L;
+            let m = nozzle::mach_of_area(nozzle::area(x), GAMMA, x > 1.5);
+            let e = (q.p + P_OP) / P_OP / nozzle::p_ratio(m, GAMMA) - 1.0;
+            assert!(e.abs() < 4e-3, "pressure at {x} l: {e}");
+        }
+        last.push((mach, p));
+    }
+    // measured 4e-8 apart
+    assert!(
+        (last[0].0 / last[1].0 - 1.0).abs() < 1e-5 && (last[0].1 / last[1].1 - 1.0).abs() < 1e-5,
+        "{last:?}"
+    );
+}
+
+/// The coupled algorithm on the nozzle: the same shock and the same mass
+/// flow as SIMPLEC, in a quarter of the outer iterations (measured 99
+/// against 391).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn coupled_algorithm_finds_the_same_shock() {
+    let t = text("nozzle_shock.toml");
+    let sh = nozzle::shock(0.6784, GAMMA);
+    let mut found = Vec::new();
+    for (algorithm, name) in [("simplec", "nozzle_s"), ("coupled", "nozzle_c")] {
+        let case = parse(&with(
+            &t,
+            "[solver]\n",
+            &format!("[solver]\nalgorithm = \"{algorithm}\"\n"),
+        ));
+        let (rep, dir) = run_keep(&case, name);
+        let pts = line(&dir, "axis");
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = &rep.solves[0];
+        assert!(s.converged, "{algorithm}");
+        assert!(rep.warnings.is_empty(), "{algorithm}: {:?}", rep.warnings);
+        found.push((
+            shock_position(&pts, &sh),
+            mass_flow(s, "outlet"),
+            s.iterations,
+        ));
+    }
+    let (a, b) = (found[0], found[1]);
+    // measured: the shock 2e-7 l apart, the mass flow 1e-9
+    assert!((a.0 - b.0).abs() < 1e-4, "shock at {} and {} l", a.0, b.0);
+    assert!((a.1 / b.1 - 1.0).abs() < 1e-6, "{} and {} kg/s", a.1, b.1);
+    assert!(2 * b.2 < a.2, "{} and {} outer iterations", a.2, b.2);
+}
+
+/// A mass-flow inlet of the all-speed form holds the mass flux of its
+/// faces and takes the density of the local pressure. The closed tube
+/// filled with 7.3537 mg/s: the mass grows by ṁ t exactly, and with the
+/// enthalpy that enters the pressure rises linearly,
+/// p = p₀ + γ (R/M) T ṁ t/V (a velocity inlet gives the exponential law of
+/// `closed_tube_stores_the_inflow`).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn mass_flow_inlet_holds_the_mass_flow() {
+    let case = parse(&text("compressible_tube_mass_inflow.toml"));
+    let rep = run_case(&case, "mass_inflow");
+    let s = &rep.solves[0];
+    let d = s.density.as_ref().unwrap();
+    let c = d.compressible.as_ref().unwrap();
+    let (rate, time, volume) = (7.3537e-6, 1.0e-2, 0.1 * 0.0025 * 0.0025);
+    // the mass flow of the inlet at the end of the run, to round-off
+    let m = mass_flow(s, "xmin");
+    assert!((m / -rate - 1.0).abs() < 1e-12, "mass flow {m} kg/s");
+    // the mass gain is ṁ t (measured 1e-10 apart)
+    let gain = d.mass - d.mass_start;
+    assert!(
+        (gain / (rate * time) - 1.0).abs() < 1e-8,
+        "mass gain {gain} kg against {}",
+        rate * time
+    );
+    // 115 508.6 Pa (measured 115 506.7 to 115 507.5 Pa: the wave of the
+    // start and 1.3e-5 below, the heat the inlet face at 300 K takes out
+    // of the first cell)
+    let exact = P_OP + GAMMA * R_GAS * 300.0 * rate * time / volume;
+    assert!((exact - 115_508.6).abs() < 0.1, "{exact}");
+    for p in [c.pressure_min, c.pressure_max] {
+        assert!(
+            (p / exact - 1.0).abs() < 5e-5,
+            "pressure {p} against {exact} Pa"
+        );
+    }
+    // the gas of the start, at the closed end, went along its isentrope
+    // to 311.44 K
+    let temp = s.scalars.iter().find(|x| x.energy.is_some()).unwrap();
+    let hot = 300.0 * (exact / P_OP).powf((GAMMA - 1.0) / GAMMA);
+    assert!(
+        (temp.max - hot).abs() < 0.02 && temp.min > 300.0 && temp.min < 303.0,
+        "temperature {} to {} K, {hot} K expected at the closed end",
+        temp.min,
+        temp.max
+    );
+    let b = s.balance.as_ref().unwrap();
+    assert!(
+        b.largest_mass_relative.abs() < 1e-8,
+        "step mass imbalance {}",
+        b.largest_mass_relative
+    );
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+}
+
+/// Non-reflecting outlets: the two halves of the sound pulse leave the
+/// open tube, 2.4 % come back (the largest velocity left over the one of
+/// the pulse, against the solution of d'Alembert for an endless tube).
+/// With the pressure fixed at the ends each half comes back whole with
+/// the opposite sign, and the run lists the reflecting boundaries
+/// (CMP007).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn non_reflecting_outlet_lets_the_pulse_leave() {
+    let t = text("sound_pulse_open_tube.toml");
+    let case = parse(&t);
+    let rep = run_case(&case, "open_tube");
+    let s = &rep.solves[0];
+    let e = s.errors.as_ref().unwrap();
+    // measured 0.011 and 0.024
+    assert!(e.l2 < 0.02 && e.linf < 0.04, "{} and {}", e.l2, e.linf);
+    let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
+    // measured −0.69 and +1.22 Pa left of the 50 Pa of each half
+    assert!(
+        c.pressure_min - P_OP > -1.5 && c.pressure_max - P_OP < 2.5,
+        "pressure {} to {} Pa",
+        c.pressure_min - P_OP,
+        c.pressure_max - P_OP
+    );
+    assert!(c.reflecting.is_empty(), "{:?}", c.reflecting);
+    // the mass account of every step closes with the waves passing the
+    // boundaries (BDF2; measured 2e-9)
+    let b = s.balance.as_ref().unwrap();
+    assert!(
+        b.largest_mass_relative.abs() < 1e-8,
+        "step mass imbalance {}",
+        b.largest_mass_relative
+    );
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    let lim = foehncraft_flow::limitations::of_run(&case, &rep);
+    assert!(
+        lim.iter().all(|l| l.code != diag::CMP_REFLECTING),
+        "{lim:?}"
+    );
+    // a shorter relaxation length holds the pressure closer and reflects
+    // more (0.1 m: measured 0.106 of the pulse; 0.3 m: 0.039)
+    let short = parse(&t.replace(
+        "\nnon_reflecting = true\n",
+        "\nnon_reflecting = true\nrelaxation_length = 0.1\n",
+    ));
+    let rep = run_case(&short, "open_tube_short");
+    let es = rep.solves[0].errors.as_ref().unwrap();
+    assert!(es.linf > 2.0 * e.linf && es.linf < 0.5, "{}", es.linf);
+    // fixed pressures: the pulses come back with the opposite sign
+    // (measured −49.9 Pa)
+    let fixed = parse(&t.replace("\nnon_reflecting = true\n", "\n"));
+    let rep = run_case(&fixed, "open_tube_fixed");
+    let s = &rep.solves[0];
+    let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
+    assert!(
+        c.pressure_min - P_OP < -45.0 && c.pressure_max - P_OP < 1.0,
+        "pressure {} to {} Pa",
+        c.pressure_min - P_OP,
+        c.pressure_max - P_OP
+    );
+    assert_eq!(c.reflecting, ["xmin", "xmax"]);
+    let lim = foehncraft_flow::limitations::of_run(&fixed, &rep);
+    let l = lim
+        .iter()
+        .find(|l| l.code == diag::CMP_REFLECTING)
+        .expect("CMP007 in the limitations");
+    assert_eq!(l.feature.as_deref(), Some("compressible.boundaries"));
+    assert!(
+        l.message.contains("`xmin`") && l.message.contains("non_reflecting"),
+        "{}",
+        l.message
+    );
+}
+
+/// `time.max_acoustic_cfl` bounds the adaptive time step by the Courant
+/// number of the sound speed: the pulse tube (2.5 mm cells, 347.2 m/s)
+/// with a limit of 0.5 takes steps up to 3.6e-6 s. Without it the step
+/// follows the flow velocity alone and grows over the waves.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn adaptive_step_keeps_the_acoustic_courant_number() {
+    let t = with(
+        &text("sound_pulse_tube.toml"),
+        "time_step = 2.0e-6\n",
+        "time_step = 2.0e-6\nadaptive = true\nmax_acoustic_cfl = 0.5\n",
+    );
+    let rep = run_case(&parse(&t), "pulse_adaptive");
+    let s = &rep.solves[0];
+    let tr = s.transient.as_ref().unwrap();
+    let sound = (GAMMA * R_GAS * 300.0).sqrt();
+    let courant = sound * tr.dt_max / 0.0025;
+    // measured 0.5000 (the velocity of the gas adds 3e-4)
+    assert!(
+        courant > 0.49 && courant <= 0.5,
+        "largest step {} s: acoustic Courant number {courant}",
+        tr.dt_max
+    );
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+    // the waves stay resolved (measured an L2 error of 2.1e-3)
+    assert!(s.errors.as_ref().unwrap().l2 < 4e-3);
+}
+
+/// The Mach number of a total-pressure inlet from its mass flux: the
+/// inverse of g = p₀ √(γ/(R T₀)) M (1 + ½(γ − 1) M²)^(−(γ+1)/(2(γ−1))) on
+/// the subsonic branch, Mach 1 and "choked" at and above the largest flux
+/// the total state can push through, zero without inflow.
+#[test]
+fn inflow_mach_inverts_the_mass_flux() {
+    use foehncraft_flow::compressible::inflow_mach;
+    let (p0, t0) = (P_OP, 300.0);
+    let flux = |m: f64| {
+        p0 * (GAMMA / (R_GAS * t0)).sqrt()
+            * m
+            * (1.0 + 0.5 * (GAMMA - 1.0) * m * m).powf(-(GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)))
+    };
+    for m in [1e-6, 0.01, 0.0993, 0.3, 0.7, 0.9, 0.99, 0.999] {
+        let (found, choked) = inflow_mach(flux(m), p0, t0, GAMMA, R_GAS);
+        assert!(!choked, "Mach {m}");
+        assert!((found / m - 1.0).abs() < 1e-9, "Mach {m}: {found}");
+    }
+    // the largest flux: ρ* a* of the total state, 236.4 kg/(m² s) here
+    // (the choked mass flow of the nozzle over its throat area)
+    let top = flux(1.0);
+    assert!((top - nozzle_mass_flow() / (0.5 * 0.001 * 0.01)).abs() < 1e-9 * top);
+    for g in [top, 1.5 * top, f64::INFINITY] {
+        assert_eq!(inflow_mach(g, p0, t0, GAMMA, R_GAS), (1.0, true));
+    }
+    for g in [0.0, -10.0, f64::NAN] {
+        assert_eq!(inflow_mach(g, p0, t0, GAMMA, R_GAS), (0.0, false));
+    }
+}
+
 /// The settings the all-speed form does not take (CMP001), a fluid whose
-/// density does not follow the pressure (CMP002) and a start state without
-/// a positive pressure (CMP003).
+/// density does not follow the pressure (CMP002), a start state without
+/// a positive pressure (CMP003), a total-pressure inlet without its total
+/// temperature (CMP005) and the keys of stage AS3 where they do not
+/// belong.
 #[test]
 fn compressible_settings_are_checked() {
     let t = text("sound_pulse_tube.toml");
@@ -662,4 +1303,94 @@ fn compressible_settings_are_checked() {
     let (code, msg) = refused(&with(&t, "amplitude = 100.0", "amplitude = -2.0e5"));
     assert_eq!(code, diag::CMP_NOT_POSITIVE, "{msg}");
     assert!(msg.contains("absolute pressure"), "{msg}");
+    // stage AS3: a total-pressure inlet needs its total temperature …
+    let n = text("nozzle_shock.toml");
+    let (code, msg) = refused(&with(&n, "total_temperature = 300.0\n", ""));
+    assert_eq!(code, diag::CMP_TOTAL_TEMPERATURE, "{msg}");
+    assert!(msg.contains("total_temperature"), "{msg}");
+    // … and takes no static temperature beside it
+    let (code, msg) = refused(&with(
+        &n,
+        "total_temperature = 300.0\n",
+        "total_temperature = 300.0\n[boundary.inlet.energy]\ntemperature = 300.0\n",
+    ));
+    assert_eq!(code, diag::CASE_INCONSISTENT, "{msg}");
+    assert!(msg.contains("total_temperature"), "{msg}");
+    // a non-reflecting boundary relaxes in time: not in a steady run
+    let (code, msg) = refused(&with(
+        &n,
+        "pressure = 68738.88\n",
+        "pressure = 68738.88\nnon_reflecting = true\n",
+    ));
+    assert_eq!(code, diag::CMP_UNSUPPORTED, "{msg}");
+    assert!(msg.contains("non_reflecting"), "{msg}");
+    // a relaxation length without `non_reflecting`, and one that is not a
+    // length
+    let o = text("sound_pulse_open_tube.toml");
+    let (code, msg) = refused(&o.replacen(
+        "\nnon_reflecting = true\n",
+        "\nrelaxation_length = 0.5\n",
+        1,
+    ));
+    assert_eq!(code, diag::CASE_INCONSISTENT, "{msg}");
+    assert!(msg.contains("relaxation_length"), "{msg}");
+    let (code, msg) = refused(&o.replacen(
+        "\nnon_reflecting = true\n",
+        "\nnon_reflecting = true\nrelaxation_length = -1.0\n",
+        1,
+    ));
+    assert_eq!(code, diag::CASE_RANGE, "{msg}");
+    // the acoustic Courant limit belongs to the adaptive step
+    let (code, msg) = refused(&with(
+        &t,
+        "time_step = 2.0e-6\n",
+        "time_step = 2.0e-6\nmax_acoustic_cfl = 0.5\n",
+    ));
+    assert_eq!(code, diag::CASE_INCONSISTENT, "{msg}");
+    assert!(msg.contains("adaptive"), "{msg}");
+    // the keys of the all-speed form without it: the low-Mach form of the
+    // same cases says which key it does not read
+    let low = |x: &str| with(x, "density = \"compressible\"", "density = \"variable\"");
+    for (case, key) in [
+        (
+            // with the static temperature the low-Mach form asks for
+            low(&with(
+                &n,
+                "total_temperature = 300.0\n",
+                "total_temperature = 300.0\n[boundary.inlet.energy]\ntemperature = 300.0\n",
+            )),
+            "total_temperature",
+        ),
+        (low(&o), "non_reflecting"),
+        (
+            low(&with(
+                &t,
+                "[solver]\n",
+                "[compressible]\nlimiter = \"none\"\n\n[solver]\n",
+            )),
+            "[compressible]",
+        ),
+        (
+            low(&with(
+                &t,
+                "time_step = 2.0e-6\n",
+                "time_step = 2.0e-6\nadaptive = true\nmax_acoustic_cfl = 0.5\n",
+            )),
+            "max_acoustic_cfl",
+        ),
+    ] {
+        let (code, msg) = refused(&case);
+        assert_eq!(code, diag::CASE_INCONSISTENT, "{key}: {msg}");
+        assert!(msg.contains(key), "{key}: {msg}");
+    }
+    // a limiter name that does not exist
+    let (code, msg) = refused(&with(
+        &t,
+        "[solver]\n",
+        "[compressible]\nlimiter = \"minmod\"\n\n[solver]\n",
+    ));
+    assert!(
+        msg.contains("limiter") || msg.contains("minmod"),
+        "{code}: {msg}"
+    );
 }

@@ -22,14 +22,9 @@
 # lets no heat through: its total energy changes only by the enthalpy that
 # the membrane carries in and out.
 #
-# The mass ledger of a step compares the change of the mass over the step
-# with the flow through the boundaries at its end. BDF2 closes the
-# continuity with its own weights of two steps, so with a flow that
-# changes in time the two differ by a few 10⁻³ of the flow although the
-# continuity is closed to the tolerance of the solver (with `bdf1` the
-# account closes to 3e-9, and the mass account of the whole run to 3e-12 kg).
-# `tolerance_step` is set for that; the ledger rows of the all-speed form
-# come with stage AS4.
+# The mass account of every step closes to 2e-9 of the flow: the ledger
+# takes the storage of the mass with the weights of the time scheme
+# (BDF2), as the continuity of the solver does.
 
 case_format = "0.7"
 
@@ -98,9 +93,6 @@ end_time = 2.2e-3
 [solver]
 outer_iterations = 3
 outer_tolerance = 1e-10
-
-[balance]
-tolerance_step = 1e-2      # see the note on BDF2 above
 
 [verification]
 require_convergence = false

@@ -467,6 +467,13 @@ pub struct TimeSection {
     /// Absolute tolerance of the local time-integration error (m/s), added
     /// to `error_tolerance` × the RMS velocity.
     pub error_absolute: f64,
+    /// With `adaptive` in the all-speed form (step 33, `[energy] density =
+    /// "compressible"`): the largest acoustic Courant number
+    /// (|u| + c) Δt/Δx, with c the speed of sound. A case that needs its
+    /// pressure waves takes a value near one; without the key the sound
+    /// does not limit the step.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_acoustic_cfl: Option<f64>,
 }
 
 impl Default for TimeSection {
@@ -484,6 +491,7 @@ impl Default for TimeSection {
             max_time_step: None,
             error_tolerance: None,
             error_absolute: 1e-6,
+            max_acoustic_cfl: None,
         }
     }
 }
@@ -1010,6 +1018,10 @@ pub struct FlowCase {
     /// holds (engine stage EN0, L55): the `[engine]` table.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine: Option<crate::motion::EngineSection>,
+    /// The settings of the all-speed compressible form (step 33; with
+    /// `[energy] density = "compressible"`): the `[compressible]` table.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compressible: Option<crate::compressible::Section>,
     /// The case file (for re-reading it during a run).
     #[serde(skip)]
     pub source: Option<PathBuf>,
@@ -1210,6 +1222,7 @@ impl FlowCase {
             sliding: _,
             mesh_motion: _,
             engine: _,
+            compressible: _,
             circuits: _,
         } = from;
         self.notes = notes.clone();
@@ -4377,6 +4390,14 @@ pub fn run_steered(
             ..Default::default()
         };
         for d in balance::check(&summary, &case.balance) {
+            // the all-speed form (step 33): no row for the work of
+            // compression p ∇·u in the kinetic-energy account yet (stage
+            // AS4), so an expanding gas would be read as a scheme that
+            // adds energy
+            if d.code == crate::diag::BAL_NEGATIVE_DISSIPATION && crate::compressible::wanted(&case)
+            {
+                continue;
+            }
             lg.warn(&format!("{}: {}", d.code, d.message));
             steer.event(d.code, iters, &d.message);
             rep.warnings.push(d);
@@ -5740,6 +5761,12 @@ pub(crate) fn write_fields(
             fields.push(CellField { name, values });
         }
     }
+    // the fields of the all-speed compressible form (step 33, stage AS3)
+    if let Some(r) = &fl.phys.all_speed_fields {
+        for (name, values) in r.iter() {
+            fields.push(CellField { name, values });
+        }
+    }
     let err: Vec<f64>;
     if let Some(a) = analytic {
         err = (0..mesh.n_cells)
@@ -5799,9 +5826,15 @@ pub(crate) fn write_fields(
         .collect();
     let name = case_name(case);
     let units = format!(
-        "{FIELD_UNITS}{}{}{}",
+        "{FIELD_UNITS}{}{}{}{}",
         if hydro.is_some() {
             "; static_pressure Pa"
+        } else {
+            ""
+        },
+        if fl.phys.all_speed_fields.is_some() {
+            "; mach 1; sound_speed m/s; compressibility kg/(m3 Pa); total_energy J/kg; \
+             total_enthalpy J/kg; entropy J/(kg K)"
         } else {
             ""
         },

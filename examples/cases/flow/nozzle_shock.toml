@@ -1,0 +1,107 @@
+# A converging-diverging nozzle with a normal shock in its diverging part
+# (step 33, stage AS3, check V3).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/nozzle_shock.toml
+#
+# The nozzle of the textbooks (Anderson 1995, Computational Fluid
+# Dynamics, chapter 7): the area A/A* = 1 + 2.2 (x/l − 1.5)², 0 ≤ x ≤ 3 l,
+# here plane, l = 0.1 m long units and 1 mm high at the throat, so slender
+# that the flow is the quasi-one-dimensional one. The mesh has one row of
+# 120 cells between the axis and the wall:
+#
+#   python3 examples/meshes/nozzle.py examples/meshes/nozzle_row.su2 --throat 0.001   (committed)
+#
+# Air as an ideal gas (γ = 1.39983) enters from rest at 101 325 Pa and
+# 300 K (`total_pressure`, `total_temperature`) and leaves against a back
+# pressure of 0.6784 of the total pressure. The exact solution: the flow
+# is sonic at the throat, supersonic up to a normal shock at x = 2.099 l,
+# where the Mach number falls from 2.07 to 0.57, and subsonic to the
+# outlet (Mach 0.143). The mass flow is the choked one,
+# p₀ A* √(γ/(R T₀)) (2/(γ + 1))^((γ + 1)/(2(γ − 1))) = 1.182076 g/s for
+# the half height of 0.5 mm and the depth of 10 mm, and the shock costs
+# 31.2 % of the total pressure.
+#
+# On the 120 cells the mass flow is 3·10⁻⁵ below the exact one, the shock
+# stands a third of a cell behind the exact place, and the total pressure
+# behind it is the exact one to 4·10⁻⁴. The shock takes three cells; the
+# cells next to it ring (the pressure of the first cell behind it is 15 %
+# too high, after eight cells the ringing is gone). The pressure-based
+# flux of this stage has no shock sensor; the hybrid flux of stage AS3b
+# is for that. Back pressures from 0.5 to 0.98 p₀ move the shock between
+# x = 2.34 l and the throat (`--set boundary.outlet.pressure=...`); below
+# 0.21 p₀ the flow leaves supersonic, and the back pressure is not
+# imposed (the run lists it, CMP006).
+#
+# The run is steady (SIMPLEC). Two settings differ from an incompressible
+# case: the pressure correction is under-relaxed (0.3), because the
+# density follows the pressure, and the gas starts with 20 m/s instead of
+# from rest. From rest the first iteration predicts a mass flux far above
+# the choked one, and the second one fails with a negative pressure
+# (CMP003). A time-marching run from rest gets through the start with
+# under-relaxed outer iterations (`[time]` with a step of 2e-5 s,
+# `[solver] outer_iterations = 20`, `[solver.momentum] relaxation = 0.7`),
+# but at that step, an acoustic Courant number of 26 on these flat cells,
+# the mass account of its steps stays open at 2e-5 (BAL001) and the shock
+# has not settled after 20 ms: the steady run is the one to use.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/nozzle_row.su2"
+thickness = 0.01
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air, constant properties, nearly inviscid"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 1.0e-6
+viscosity = 1.0e-7
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = [20.0, 0.0, 0.0]
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 101325.0
+total_temperature = 300.0
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 68738.88
+[boundary.wall]
+type = "slip-wall"
+[boundary.axis]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+max_iterations = 2000
+tolerance = 1e-8
+
+[solver.pressure]
+relaxation = 0.3
+
+[[output.lines]]
+name = "axis"
+from = [0.00125, 0.0002, 0.005]
+to = [0.29875, 0.0002, 0.005]
+points = 120
+
+[output]
+wall_csv = false

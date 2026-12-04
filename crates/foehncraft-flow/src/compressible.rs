@@ -1,7 +1,8 @@
 //! All-speed compressible flow (step 33, D414 to D420): stage AS1, the
 //! density of the local pressure and the compressible pressure equation,
-//! stage AS1b, the same terms in the coupled algorithm, and stage AS2, the
-//! conservative total energy.
+//! stage AS1b, the same terms in the coupled algorithm, stage AS2, the
+//! conservative total energy, and stage AS3, the upwind-biased face
+//! density and the boundaries of a high-speed flow.
 //!
 //! Switched on by `[energy] density = "compressible"`; without it nothing
 //! here runs and every case is bit for bit as before (D418).
@@ -24,13 +25,13 @@
 //! ```
 //!
 //! The third sum and the right-hand side are the rows of the device
-//! ([`crate::device::FlowDevice::pressure_rows`]); [`Flow::compressible_rows`]
+//! ([`crate::device::FlowDevice::pressure_rows`]); `Flow::compressible_rows`
 //! adds the storage term to the diagonal and the convection term to the
 //! diagonal (outflow) and the off-diagonal entries (inflow). The matrix is
 //! no longer symmetric: BiCGStab with the aggregation multigrid of the
 //! symmetric part, or with the Jacobi preconditioner when that setup fails.
 //! With ψ = 0 both terms vanish and the equation is that of the
-//! incompressible flow. After the solve [`Flow::compressible_fluxes`] adds
+//! incompressible flow. After the solve `Flow::compressible_fluxes` adds
 //! the density part to the corrected fluxes, the pressure is updated and
 //! the density is recomputed from it. For an ideal gas at a given
 //! temperature ρ is linear in p, so the new density is exactly ρ* + ψ p′
@@ -44,7 +45,7 @@
 //! corrector. A closed domain needs no reference cell in a time step: the
 //! storage term fixes the level of the pressure through the mass, and an
 //! inflow without an outlet is stored. A steady closed domain keeps the
-//! mass of its start state ([`Flow::compressible_closed_level`]): the
+//! mass of its start state (`Flow::compressible_closed_level`): the
 //! reference cell fixes the pressure correction only, and the pressure
 //! level is a result, as p₀ of a closed volume in the low-Mach form.
 //!
@@ -76,7 +77,7 @@
 //! V ∂(ρE)/∂t + Σ_f ṁ_f (h + ½|u|²)_f = Σ_f λ ∇T·S + Σ_f (τ·u)_f·S ,
 //! ```
 //!
-//! differs from it by terms that [`Flow::total_energy_source`] puts on the
+//! differs from it by terms that `Flow::total_energy_source` puts on the
 //! right-hand side as a source per cell: the change of the pressure
 //! V ∂p/∂t, the storage and the upwind convection of the kinetic energy
 //! K = ½|u|², −(ρ V ∂K/∂t + Σ ṁ (K_f − K_P)), the work of the viscous
@@ -100,11 +101,39 @@
 //! The converged step does not depend on the choice: the density is always
 //! that of the equation of state. A steady run keeps ψ.
 //!
+//! **Face density (stage AS3).** Above a face Mach number of
+//! [`UPWIND_MACH`] the density of an interior face moves from the central
+//! value to the upwind one with the share 1 − (0.9/M)² (the retarded
+//! density of the pressure-based methods), reconstructed linearly from the
+//! upwind cell and limited ([`Limiter`], `[compressible] limiter`). Below
+//! it the densities are those of stage 7c bit for bit. The kinetic energy
+//! of a face in the total-energy source is reconstructed the same way when
+//! the energy scheme is of second order, so that h + ½|u|² of a face is
+//! one reconstruction.
+//!
+//! **Boundaries (stage AS3, D419).** On the host, after the boundary
+//! values of the device (`Flow::compressible_boundaries`). A
+//! total-pressure inlet with `total_temperature`: the Mach number of a
+//! face from its mass flux ([`inflow_mach`], Mach 1 when choked), the
+//! static temperature and pressure from the isentropic relations, the
+//! static temperature per face for the energy equation (the total
+//! enthalpy that enters is c_p T₀). A mass-flow inlet holds the mass flux
+//! of its faces and takes the density of the local pressure
+//! (`Flow::compressible_mass_inlets`). An outlet face whose cell flows
+//! out at or above the speed of sound is "open": its pressure is
+//! extrapolated from the cell and the pressure correction treats it as an
+//! upwind outflow (`Flow::compressible_open_faces`, CMP006).
+//! `non_reflecting` (time steps): the pressure of a face follows the
+//! outgoing characteristic and relaxes to the given value (Poinsot & Lele
+//! 1992; Rudy & Strikwerda 1980),
+//! p_b = [p_bⁿ + ρ c (u_n − u_nⁿ) + Δt K p_∞]/(1 + Δt K) with
+//! K = [`NON_REFLECTING_SIGMA`] c (1 − M²)/L and L the relaxation length.
+//!
 //! **Not yet.** The compressible terms are assembled on the host from
 //! device buffers; the kernels come with the GPU stage AS5. [`validate`]
 //! refuses what the form does not run with yet (CMP001). A restart is
 //! refused with the variable density (stage 7c, ENE006); when it comes
-//! (stage AS4) it has to hold pⁿ⁻¹ and Kⁿ⁻¹ of [`Levels`] beside ρⁿ⁻¹. The
+//! (stage AS4) it has to hold pⁿ⁻¹ and Kⁿ⁻¹ of `Levels` beside ρⁿ⁻¹. The
 //! first-law frame of a run still has the rows of the low-Mach form, and
 //! its check (BAL004) is off in a time step; the rows of the total energy
 //! come with the ledger of stage AS4.
@@ -115,7 +144,9 @@ use crate::device::Buf;
 use crate::diag::{self, Diagnostic};
 use crate::simplec::{Algorithm, Flow};
 use anyhow::Result;
-use foehncraft_fv::solver::Preconditioner;
+use foehncraft_fv::disc::Discretisation;
+use foehncraft_fv::solver::{Preconditioner, Scheme};
+use foehncraft_kernels::flow::{PB_OUTLET, PB_TOTAL};
 use foehncraft_kernels::unpack_face;
 
 /// The state of the all-speed form of a flow.
@@ -169,6 +200,182 @@ pub struct State {
     saved: Option<Option<Levels>>,
     /// The total energy of the domain at the first step start (J).
     energy_start: Option<f64>,
+    /// γ = c_p/c_v and the absolute pressure per cell (with the halo) at
+    /// the last density refresh: the speed of sound √(γ p/ρ) (stage AS3).
+    gamma: Vec<f64>,
+    p_abs: Vec<f64>,
+    /// The limiter of the upwind-biased face density.
+    limiter: Limiter,
+    /// The faces whose density was upwind-biased at the last density
+    /// refresh (a Mach number above [`UPWIND_MACH`]), and those of them
+    /// whose upwind cell was limited (first order there, CMP004).
+    pub upwind_faces: usize,
+    /// See `upwind_faces`.
+    pub limited_faces: usize,
+    /// The boundaries that the all-speed form treats (stage AS3).
+    edges: Vec<Edge>,
+    /// The boundary faces of the outlets whose outflow was supersonic at
+    /// the last [`Flow::compressible_boundaries`] (sorted): their pressure
+    /// is extrapolated, so the pressure correction does not vanish there.
+    open: Vec<usize>,
+    /// The fixed-pressure boundaries of a transient run that are not
+    /// `non_reflecting`: they reflect pressure waves (CMP007).
+    reflecting: Vec<String>,
+}
+
+/// `[compressible]`: the settings of the all-speed form (step 33; read
+/// with `[energy] density = "compressible"`).
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(default, deny_unknown_fields)]
+pub struct Section {
+    /// The limiter of the density gradient in the upwind-biased face
+    /// density, which acts on the faces above Mach 0.9 (stage AS3):
+    /// `"venkatakrishnan"` (the default), `"barth-jespersen"` or `"none"`.
+    /// The share of the limited faces is reported (CMP004).
+    pub limiter: Limiter,
+}
+
+/// A boundary that the all-speed form treats (stage AS3).
+#[derive(Debug, Clone)]
+struct Edge {
+    /// The boundary.
+    name: String,
+    /// Its faces, as indices of the boundary-face arrays.
+    faces: std::ops::Range<usize>,
+    /// What it is.
+    kind: EdgeKind,
+    /// `non_reflecting`: the relaxation length L (m).
+    relax: Option<f64>,
+    /// The boundary pressure and the outward normal velocity of the cell
+    /// of each face at the start of the time step (`non_reflecting`).
+    old: Vec<(f64, f64)>,
+    /// `old` before the last step start (taking a step back).
+    saved: Option<Vec<(f64, f64)>>,
+    /// The mass flux density G (kg/(m² s)) into the domain per face of a
+    /// mass-flow inlet.
+    g: Vec<f64>,
+    /// The Mach number of the inflow per face at the last update (total
+    /// conditions): a steady run under-relaxes it ([`INFLOW_RELAXATION`]).
+    mach: Vec<f64>,
+    /// The faces with a supersonic outflow, and those with a choked
+    /// inflow, at the last update.
+    supersonic: usize,
+    /// See `supersonic`.
+    choked: usize,
+}
+
+/// The kinds of [`Edge`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum EdgeKind {
+    /// A total-pressure inlet with the total temperature T₀ (K).
+    TotalInlet { t0: f64 },
+    /// A static-pressure inlet (only its non-reflecting form acts here).
+    StaticInlet,
+    /// A static-pressure outlet, or a total-pressure outlet (`total`),
+    /// with the total temperature of its backflow.
+    Outlet { total: bool, t0: Option<f64> },
+    /// A mass-flow inlet: the mass flow is that of the case with the
+    /// density of the local pressure.
+    MassInlet,
+}
+
+/// The limiter of the density gradient in the upwind-biased face density
+/// (`[compressible] limiter`; stage AS3).
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Limiter {
+    /// Venkatakrishnan's function with the domain scale of Wang (2000),
+    /// ε = [`LIMITER_K`] (ρ_max − ρ_min): smooth, second order away from
+    /// shocks.
+    #[default]
+    Venkatakrishnan,
+    /// Barth–Jespersen: strictly inside the bounds of the neighbours, not
+    /// differentiable (a steady residual can stall).
+    BarthJespersen,
+    /// No limiter: the unlimited linear reconstruction (wiggles at
+    /// shocks; for smooth supersonic flow and for studies).
+    None,
+}
+
+/// The Mach number of a face, |ṁ|/(ρ |S| c), above which its density is
+/// upwind-biased: the share 1 − ([`UPWIND_MACH`]/M)² of the second-order
+/// upwind value, the retarded density of the transonic potential methods
+/// (Hafez, South & Murman 1979) with a limited linear reconstruction in
+/// place of the first-order value. Below it the face density is the
+/// interpolated one of stage 7c, bit for bit.
+pub const UPWIND_MACH: f64 = 0.9;
+
+/// K′ of the Venkatakrishnan limiter of the density with the domain scale
+/// (Wang 2000): ε = K′ (ρ_max − ρ_min).
+pub const LIMITER_K: f64 = 0.05;
+
+/// The under-relaxation of the Mach number of an inflow with total
+/// conditions between the outer iterations of a steady run: the first
+/// iterations from a fluid at rest predict mass fluxes far above the
+/// choked one, and the unrelaxed static pressure of the boundary would
+/// jump to the sonic value at once. A time step takes the Mach number of
+/// its mass flux unrelaxed; the converged values are the same.
+pub const INFLOW_RELAXATION: f64 = 0.2;
+
+/// σ of the relaxation K = σ c (1 − M²)/L of a non-reflecting boundary
+/// (Rudy & Strikwerda 1980; Poinsot & Lele 1992).
+pub const NON_REFLECTING_SIGMA: f64 = 0.25;
+
+/// The Mach number M ≤ 1 at which a gas of the total state (p₀, T₀)
+/// carries the mass flux density `g` (kg/(m² s)) through a face,
+///
+/// ```text
+/// g = p₀ √(γ/(R T₀)) M (1 + ½(γ − 1) M²)^(−(γ + 1)/(2(γ − 1))) ,
+/// ```
+///
+/// with `r` = R/M of the gas. The flux has its largest value at M = 1: a
+/// larger `g` gives M = 1 and `true` (a choked inflow). The function is
+/// concave and rising on [0, 1], so Newton's method from below (M = the
+/// low-Mach value) converges from the left without a safeguard.
+pub fn inflow_mach(g: f64, p0: f64, t0: f64, gamma: f64, r: f64) -> (f64, bool) {
+    let q = g / (p0 * (gamma / (r * t0)).sqrt());
+    if q.is_nan() || q <= 0.0 || gamma <= 1.0 {
+        return (0.0, false);
+    }
+    let a = 0.5 * (gamma - 1.0);
+    let b = (gamma + 1.0) / (2.0 * (gamma - 1.0));
+    if q >= (1.0 + a).powf(-b) {
+        return (1.0, true);
+    }
+    let mut m = q;
+    for _ in 0..60 {
+        let x = 1.0 + a * m * m;
+        let slope = (1.0 - m * m) * x.powf(-b - 1.0);
+        if slope <= 0.0 {
+            break;
+        }
+        let step = (m * x.powf(-b) - q) / slope;
+        m -= step;
+        if step.abs() <= 1e-15 * m {
+            break;
+        }
+    }
+    (m.clamp(0.0, 1.0), false)
 }
 
 /// The pressure (relative to the operating pressure) and the kinetic
@@ -241,7 +448,7 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             ))
         } else if case.turbulence.model != crate::turbulence::TurbulenceModel::Laminar {
             Some((
-                "a turbulence model yet (stage AS3); use model = \"laminar\"",
+                "a turbulence model yet (stage AS8); use model = \"laminar\"",
                 "turbulence.model",
             ))
         } else if !case.regions.is_empty() {
@@ -298,12 +505,117 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             .key("fluid.density"),
         ));
     }
+    // the boundaries (stage AS3)
+    for (name, bc) in &case.boundary {
+        if matches!(bc, crate::bc::BoundaryCondition::TotalPressureInlet { .. }) {
+            if bc.total_temperature().is_none() {
+                return Err(diag::err(
+                    Diagnostic::new(
+                        diag::CMP_TOTAL_TEMPERATURE,
+                        format!(
+                            "[boundary.{name}] is a total-pressure inlet: with [energy] density = \
+                             \"compressible\" it needs `total_temperature` (K), the total \
+                             temperature of the gas that enters; the static pressure and \
+                             temperature of its faces follow from the isentropic relations"
+                        ),
+                    )
+                    .key(format!("boundary.{name}.total_temperature")),
+                ));
+            }
+            crate::need!(
+                case.boundary_energy
+                    .get(name)
+                    .is_none_or(|t| t.temperature.is_none()),
+                CASE_INCONSISTENT,
+                "[boundary.{name}] has `total_temperature`: remove `[boundary.{name}.energy] \
+                 temperature` (the static temperature of the inlet follows from the total one)"
+            );
+        }
+        if bc.non_reflecting().is_some() && case.time.is_none() {
+            return refuse(
+                "`non_reflecting` in a steady run: the characteristic form is that of a time \
+                 step; remove the key or add [time]",
+                &format!("boundary.{name}.non_reflecting"),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The checks of the keys of the all-speed form that hold for every case:
+/// their ranges, and that they are not given without the form (they would
+/// be ignored without a word).
+pub fn validate_keys(case: &FlowCase) -> Result<()> {
+    let on = wanted(case);
+    crate::need!(
+        on || case.compressible.is_none(),
+        CASE_INCONSISTENT,
+        "[compressible] belongs to the all-speed form: add [energy] density = \"compressible\" \
+         or remove the table"
+    );
+    crate::need!(
+        on || case.time.is_none_or(|t| t.max_acoustic_cfl.is_none()),
+        CASE_INCONSISTENT,
+        "[time] max_acoustic_cfl belongs to the all-speed form: add [energy] density = \
+         \"compressible\" or remove the key"
+    );
+    if let Some(t) = case.time
+        && let Some(c) = t.max_acoustic_cfl
+    {
+        crate::need!(c > 0.0, CASE_RANGE, "[time] max_acoustic_cfl must be > 0");
+        crate::need!(
+            t.adaptive,
+            CASE_INCONSISTENT,
+            "[time] max_acoustic_cfl limits the adaptive time step: add adaptive = true or \
+             remove the key"
+        );
+    }
+    for (name, bc) in &case.boundary {
+        let given = if bc.total_temperature().is_some() {
+            Some("total_temperature")
+        } else if bc.non_reflecting().is_some() {
+            Some("non_reflecting")
+        } else if bc.has_relaxation_length() {
+            Some("relaxation_length")
+        } else {
+            None
+        };
+        if let Some(key) = given {
+            crate::need!(
+                on,
+                CASE_INCONSISTENT,
+                "[boundary.{name}] {key} belongs to the all-speed form: add [energy] density = \
+                 \"compressible\" or remove the key"
+            );
+        }
+        if let Some(t0) = bc.total_temperature() {
+            crate::need!(
+                t0 > 0.0 && t0.is_finite(),
+                CASE_RANGE,
+                "[boundary.{name}] total_temperature must be > 0 (K)"
+            );
+        }
+        if bc.has_relaxation_length() {
+            crate::need!(
+                bc.non_reflecting().is_some(),
+                CASE_INCONSISTENT,
+                "[boundary.{name}] relaxation_length is read with non_reflecting = true"
+            );
+            crate::need!(
+                bc.non_reflecting()
+                    .flatten()
+                    .is_some_and(|l| l > 0.0 && l.is_finite()),
+                CASE_RANGE,
+                "[boundary.{name}] relaxation_length must be > 0 (m)"
+            );
+        }
+    }
     Ok(())
 }
 
 /// Attaches the all-speed form to the flow, whose variable density is set
 /// up (nothing without `density = "compressible"`).
-pub fn attach(fl: &mut Flow, case: &FlowCase) -> Result<()> {
+pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> Result<()> {
     if !wanted(case) {
         return Ok(());
     }
@@ -320,13 +632,194 @@ pub fn attach(fl: &mut Flow, case: &FlowCase) -> Result<()> {
         fl.reference_rank = None;
     }
     let enthalpy = crate::energy::Enthalpy::of(d.specific_heat());
+    // the boundaries of stage AS3
+    let disc = &fl.disc;
+    let (ni, nf) = (disc.n_interior, disc.n_faces);
+    let x = &disc.face_centroid;
+    let mut extent: f64 = 0.0;
+    for v in [&x.x, &x.y, &x.z] {
+        let (lo, hi) = v[..nf]
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &a| {
+                (lo.min(a), hi.max(a))
+            });
+        extent = extent.max(hi - lo);
+    }
+    let rho_of = crate::bc::Density::from(&fl.phys);
+    let mut edges = Vec::new();
+    let mut reflecting = Vec::new();
+    for p in &mesh.boundaries {
+        use crate::bc::BoundaryCondition as B;
+        let Some(bc) = case.boundary.get(&p.name) else {
+            continue;
+        };
+        if p.start < ni || p.start + p.len > nf {
+            continue;
+        }
+        let kind = match bc {
+            B::TotalPressureInlet {
+                total_temperature: Some(t0),
+                ..
+            } => EdgeKind::TotalInlet { t0: *t0 },
+            B::StaticPressureInlet { .. } => EdgeKind::StaticInlet,
+            B::StaticPressureOutlet {
+                total_temperature, ..
+            } => EdgeKind::Outlet {
+                total: false,
+                t0: *total_temperature,
+            },
+            B::TotalPressureOutlet {
+                total_temperature, ..
+            } => EdgeKind::Outlet {
+                total: true,
+                t0: *total_temperature,
+            },
+            B::MassFlowInlet { .. } => EdgeKind::MassInlet,
+            _ => continue,
+        };
+        let relax = bc.non_reflecting().map(|l| l.unwrap_or(extent));
+        if fl.transient && relax.is_none() && kind != EdgeKind::MassInlet {
+            reflecting.push(p.name.clone());
+        }
+        if kind == EdgeKind::StaticInlet && relax.is_none() {
+            continue;
+        }
+        let faces = p.start - ni..p.start + p.len - ni;
+        // the mass flux density of a mass-flow inlet: its start velocity
+        // was set with the density `rho_of`
+        let g = match kind {
+            EdgeKind::MassInlet => faces
+                .clone()
+                .map(|fb| inlet_flux(disc, &fl.bc.ub, fb, rho_of.at(ni + fb)))
+                .collect(),
+            _ => Vec::new(),
+        };
+        edges.push(Edge {
+            name: p.name.clone(),
+            mach: vec![0.0; faces.len()],
+            faces,
+            kind,
+            relax,
+            old: Vec::new(),
+            saved: None,
+            g,
+            supersonic: 0,
+            choked: 0,
+        });
+    }
     fl.compressible = Some(Box::new(State {
         p_op,
         pressure_range: (p_op, p_op),
         enthalpy: Some(enthalpy),
+        limiter: case.compressible.unwrap_or_default().limiter,
+        edges,
+        reflecting,
         ..Default::default()
     }));
     Ok(())
+}
+
+/// The mass flux density −ρ u_b·n̂ (kg/(m² s), into the domain) of boundary
+/// face `fb` with the boundary velocity `ub` and the density `rho`.
+fn inlet_flux(disc: &Discretisation, ub: &[Vec<f64>; 3], fb: usize, rho: f64) -> f64 {
+    let f = disc.n_interior + fb;
+    let s = [
+        disc.face_area.x[f],
+        disc.face_area.y[f],
+        disc.face_area.z[f],
+    ];
+    let area = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+    -rho * (ub[0][fb] * s[0] + ub[1][fb] * s[1] + ub[2][fb] * s[2]) / area
+}
+
+/// The limited linear reconstruction of a cell field (stage AS3): the
+/// Green–Gauss gradient of `cell` (with the halo) from the face values
+/// `face` (interpolated on the interior faces, the boundary values on the
+/// others) per own cell, and the limiter φ of each own cell, with which
+/// the reconstruction at its face centroids stays inside the bounds of its
+/// face neighbours: Venkatakrishnan's function with the domain scale
+/// ε = [`LIMITER_K`] (max − min) of Wang (2000), Barth–Jespersen, or 1.
+fn reconstruction(
+    d: &Discretisation,
+    cell: &[f64],
+    face: &[f64],
+    limiter: Limiter,
+) -> (Vec<[f64; 3]>, Vec<f64>) {
+    let (nc, ni, nf) = (d.n_cells, d.n_interior, d.n_faces);
+    let mut grad = vec![[0.0; 3]; nc];
+    let mut lo = cell[..nc].to_vec();
+    let mut hi = cell[..nc].to_vec();
+    for (f, &vf) in face.iter().enumerate().take(nf) {
+        let o = d.owner[f] as usize;
+        let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
+        if o < nc {
+            for i in 0..3 {
+                grad[o][i] += vf * s[i];
+            }
+        }
+        if f < ni {
+            let n = d.neighbour[f] as usize;
+            if n < nc {
+                for i in 0..3 {
+                    grad[n][i] -= vf * s[i];
+                }
+                lo[n] = lo[n].min(cell[o]);
+                hi[n] = hi[n].max(cell[o]);
+            }
+            if o < nc {
+                lo[o] = lo[o].min(cell[n]);
+                hi[o] = hi[o].max(cell[n]);
+            }
+        } else if o < nc {
+            lo[o] = lo[o].min(vf);
+            hi[o] = hi[o].max(vf);
+        }
+    }
+    for (g, v) in grad.iter_mut().zip(&d.cell_volume) {
+        for x in g.iter_mut() {
+            *x /= v;
+        }
+    }
+    let mut phi = vec![1.0_f64; nc];
+    if limiter == Limiter::None {
+        return (grad, phi);
+    }
+    let (mut all_lo, mut all_hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for &r in &cell[..nc] {
+        all_lo = all_lo.min(r);
+        all_hi = all_hi.max(r);
+    }
+    let eps2 = (LIMITER_K * (all_hi - all_lo)).powi(2);
+    for c in 0..nc {
+        let (a, b) = (d.cell_ptr[c] as usize, d.cell_ptr[c + 1] as usize);
+        for &entry in &d.cell_faces[a..b] {
+            let (f, _) = unpack_face(entry);
+            let dminus = slope(d, &grad, c, f);
+            if dminus == 0.0 {
+                continue;
+            }
+            let dplus = if dminus > 0.0 {
+                hi[c] - cell[c]
+            } else {
+                lo[c] - cell[c]
+            };
+            let psi = match limiter {
+                Limiter::Venkatakrishnan => foehncraft_kernels::fv::venkat_psi(dplus, dminus, eps2),
+                _ => foehncraft_kernels::fv::barth_jespersen_psi(dplus, dminus),
+            };
+            phi[c] = phi[c].min(psi);
+        }
+    }
+    (grad, phi)
+}
+
+/// ∇φ_c·(x_f − x_c): the change of a reconstruction with the gradients
+/// `grad` from the centroid of cell `c` to that of face `f`.
+fn slope(d: &Discretisation, grad: &[[f64; 3]], c: usize, f: usize) -> f64 {
+    let (xc, xf) = (&d.cell_centroid, &d.face_centroid);
+    grad[c][0] * (xf.x[f] - xc.x[c])
+        + grad[c][1] * (xf.y[f] - xc.y[c])
+        + grad[c][2] * (xf.z[f] - xc.z[c])
 }
 
 impl Flow {
@@ -367,8 +860,9 @@ impl Flow {
                 format!(
                     "the absolute pressure of cell {c}{at} is {a:.6e} Pa in outer iteration {} \
                      (operating pressure {p_op:.6e} Pa): the all-speed form needs a positive \
-                     pressure; try a smaller time step or a start field closer to the boundary \
-                     values",
+                     pressure; try a smaller time step, a start field closer to the boundary \
+                     values, or with shocks under-relaxed outer iterations ([solver.momentum] \
+                     relaxation = 0.7)",
                     self.iteration
                 ),
             )));
@@ -391,20 +885,22 @@ impl Flow {
             .collect();
         let isentropic = self.density_time.is_some();
         let den = self.density.as_deref();
+        let gamma: Vec<f64> = (0..p.len())
+            .map(|c| match (den, t.get(c)) {
+                (Some(d), Some(&t)) => d.gamma(t),
+                _ => 1.0,
+            })
+            .collect();
         let inv_p: Vec<f64> = p
             .iter()
-            .enumerate()
-            .map(|(c, &g)| {
-                let gamma = match (isentropic, den, t.get(c)) {
-                    (true, Some(d), Some(&t)) => d.gamma(t),
-                    _ => 1.0,
-                };
-                1.0 / (gamma * (p_op + g))
-            })
+            .zip(&gamma)
+            .map(|(&g, &gamma)| 1.0 / (if isentropic { gamma } else { 1.0 } * (p_op + g)))
             .collect();
         if let Some(st) = self.compressible.as_deref_mut() {
             st.inv_p = inv_p;
             st.pressure_range = (lo, hi);
+            st.gamma = gamma;
+            st.p_abs = p.iter().map(|&g| p_op + g).collect();
         }
         Ok(Some((cells, faces)))
     }
@@ -462,17 +958,452 @@ impl Flow {
             p: [p, p1],
             k: [k, k1],
         });
+        // the non-reflecting boundaries (stage AS3): the boundary pressure
+        // and the normal velocity of the cells at the step start
+        if st.edges.iter().any(|e| e.relax.is_some()) {
+            let pb = self.dev.download(self.f.pb)?;
+            let un = self.boundary_normal_velocity()?;
+            if let Some(st) = self.compressible.as_deref_mut() {
+                for e in st.edges.iter_mut().filter(|e| e.relax.is_some()) {
+                    let now = e.faces.clone().map(|fb| (pb[fb], un[fb])).collect();
+                    e.saved = Some(std::mem::replace(&mut e.old, now));
+                }
+            }
+        }
         Ok(())
     }
 
+    /// The velocity of the owner cell of each boundary face along the
+    /// outward normal of the face (m/s).
+    fn boundary_normal_velocity(&mut self) -> Result<Vec<f64>> {
+        let u = self.f.u;
+        let (ux, uy, uz) = (
+            self.dev.download(u.x)?,
+            self.dev.download(u.y)?,
+            self.dev.download(u.z)?,
+        );
+        let d = &self.disc;
+        Ok((d.n_interior..d.n_faces)
+            .map(|f| {
+                let o = d.owner[f] as usize;
+                let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
+                let area = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+                (ux[o] * s[0] + uy[o] * s[1] + uz[o] * s[2]) / area
+            })
+            .collect())
+    }
+
     /// Takes the last [`Flow::compressible_step_start`] back (a rejected
-    /// step).
-    pub(crate) fn compressible_step_back(&mut self) {
-        if let Some(st) = self.compressible.as_deref_mut()
-            && let Some(saved) = st.saved.take()
-        {
+    /// step): the levels of the total energy, and the pressure of the
+    /// non-reflecting boundaries, which is a state of the time step.
+    pub(crate) fn compressible_step_back(&mut self) -> Result<()> {
+        let Some(st) = self.compressible.as_deref_mut() else {
+            return Ok(());
+        };
+        if let Some(saved) = st.saved.take() {
             st.levels = saved;
         }
+        if st.edges.iter().any(|e| e.saved.is_some()) {
+            let mut pb = self.dev.download(self.f.pb)?;
+            for e in &mut st.edges {
+                let Some(saved) = e.saved.take() else {
+                    continue;
+                };
+                for (fb, old) in e.faces.clone().zip(&e.old) {
+                    pb[fb] = old.0;
+                }
+                e.old = saved;
+            }
+            self.dev.upload(self.f.pb, &pb)?;
+        }
+        Ok(())
+    }
+
+    /// The boundary values of the all-speed form (stage AS3), after those
+    /// of the kernels ([`Flow::update_boundaries`]), which are the ones of
+    /// an incompressible fluid:
+    ///
+    /// - a total-pressure inlet with the total temperature T₀: the Mach
+    ///   number M of the face follows from its mass flux
+    ///   ([`inflow_mach`]; at most 1, a choked inflow), then
+    ///   T = T₀/(1 + ½(γ − 1) M²), p = p₀ (T/T₀)^(γ/(γ − 1)) and the speed
+    ///   M √(γ R T) normal to the face; the energy equation takes T on the
+    ///   face. The total enthalpy that enters is then h(T) + ½|u|² = c_p T₀
+    ///   (γ and c_p at T₀: exact for a constant specific heat);
+    /// - an outlet: where the outflow of the cell is supersonic the
+    ///   pressure is extrapolated from the cell (nothing can be given
+    ///   there, CMP006) and the face is listed for the pressure correction
+    ///   ([`Flow::compressible_open_faces`]); a total-pressure outlet takes
+    ///   the isentropic static pressure of its total pressure; a backflow
+    ///   with a total temperature enters as through a total-pressure inlet
+    ///   whose total pressure is the given pressure;
+    /// - `non_reflecting` in a time step (Poinsot & Lele 1992): the wave
+    ///   that leaves fixes the pressure of the face,
+    ///   ∂p/∂t = ρ c ∂u_n/∂t − K (p − p_∞) with the relaxation
+    ///   K = σ c (1 − M²)/L (Rudy & Strikwerda 1980) to the given pressure
+    ///   p_∞, as a backward difference over the step with ρ, c and u_n of
+    ///   the cell.
+    ///
+    /// The mass-flow inlets follow the density at every density refresh
+    /// ([`Flow::compressible_mass_inlets`]).
+    pub(crate) fn compressible_boundaries(&mut self) -> Result<()> {
+        let Some(st) = self.compressible.as_deref() else {
+            return Ok(());
+        };
+        if st.edges.iter().all(|e| e.kind == EdgeKind::MassInlet) {
+            return Ok(());
+        }
+        let Some(t) = self.fluid_temperature()? else {
+            return Ok(());
+        };
+        let f = self.f;
+        let mut pb = self.dev.download(f.pb)?;
+        let p = self.dev.download(f.p)?;
+        let m = self.dev.download(f.mass_flux)?;
+        let mut get = |b: crate::device::Buf3| -> Result<[Vec<f64>; 3]> {
+            Ok([
+                self.dev.download(b.x)?,
+                self.dev.download(b.y)?,
+                self.dev.download(b.z)?,
+            ])
+        };
+        let (u, gp, mut ub) = (get(f.u)?, get(f.grad_p)?, get(f.ub)?);
+        let dt = self.density_time.map(|(_, dt)| dt);
+        let (Some(st), Some(den)) = (self.compressible.as_deref_mut(), self.density.as_deref())
+        else {
+            return Ok(());
+        };
+        let Some(r_gas) = den.gas_constant() else {
+            return Ok(());
+        };
+        let (d, bc) = (&self.disc, &self.bc);
+        let ni = d.n_interior;
+        let p_op = st.p_op;
+        let cp = den.specific_heat();
+        let mut face_t: Vec<(usize, f64)> = Vec::new();
+        let mut open: Vec<usize> = Vec::new();
+        let mut ub_changed = false;
+        // the static values of an inflow with the total state (p0, t0)
+        // through face `fa`: (T, p relative to p_op, speed, choked); `last`
+        // is the Mach number of the face, under-relaxed in a steady run
+        let weight = if dt.is_some() { 1.0 } else { INFLOW_RELAXATION };
+        let inflow = |fa: usize, area: f64, p0: f64, t0: f64, last: &mut f64| {
+            let gamma = den.gamma(t0);
+            let (mach, choked) = inflow_mach(-m[fa] / area, p0, t0, gamma, r_gas);
+            *last += weight * (mach - *last);
+            let mach = *last;
+            let x = 1.0 + 0.5 * (gamma - 1.0) * mach * mach;
+            let tb = t0 / x;
+            let speed = mach * (gamma * r_gas * tb).sqrt();
+            (
+                tb,
+                p0 * x.powf(-gamma / (gamma - 1.0)) - p_op,
+                speed,
+                choked,
+            )
+        };
+        for e in &mut st.edges {
+            (e.supersonic, e.choked) = (0, 0);
+            for (k, fb) in e.faces.clone().enumerate() {
+                let fa = ni + fb;
+                let o = d.owner[fa] as usize;
+                let s = [d.face_area.x[fa], d.face_area.y[fa], d.face_area.z[fa]];
+                let area = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+                // the cell: its speed of sound and its outward normal speed
+                let gamma_o = st.gamma.get(o).copied().unwrap_or(1.0);
+                let c_o = (gamma_o * (p_op + p[o]) / den.rho[o]).sqrt();
+                let un_o = (u[0][o] * s[0] + u[1][o] * s[1] + u[2][o] * s[2]) / area;
+                // the static pressure of the total pressure `p0` at the
+                // outflow of the face (the temperature of the cell)
+                let outflow = |p0: f64| {
+                    let un = m[fa] / (den.rho_face[fa] * area);
+                    let x = 1.0 + un * un / (2.0 * cp.at(t[o]) * t[o]);
+                    p0 * x.powf(-gamma_o / (gamma_o - 1.0)) - p_op
+                };
+                match e.kind {
+                    EdgeKind::TotalInlet { t0 } => {
+                        let p0 = p_op + bc.pset[fb];
+                        if m[fa] < 0.0 {
+                            let (tb, p_b, speed, choked) = inflow(fa, area, p0, t0, &mut e.mach[k]);
+                            pb[fb] = p_b;
+                            for (ub, s) in ub.iter_mut().zip(s) {
+                                ub[fb] = -speed * s / area;
+                            }
+                            ub_changed = true;
+                            face_t.push((fb, tb));
+                            e.choked += usize::from(choked);
+                        } else {
+                            e.mach[k] = 0.0;
+                            pb[fb] = outflow(p0);
+                            face_t.push((fb, t0));
+                        }
+                    }
+                    EdgeKind::Outlet { total, t0 } => {
+                        let rule = bc.pb_rule[fb];
+                        if m[fa] >= 0.0 {
+                            e.mach[k] = 0.0;
+                            if un_o >= c_o {
+                                let r = [
+                                    d.face_centroid.x[fa] - d.cell_centroid.x[o],
+                                    d.face_centroid.y[fa] - d.cell_centroid.y[o],
+                                    d.face_centroid.z[fa] - d.cell_centroid.z[o],
+                                ];
+                                pb[fb] = p[o] + gp[0][o] * r[0] + gp[1][o] * r[1] + gp[2][o] * r[2];
+                                open.push(fb);
+                                e.supersonic += 1;
+                                continue;
+                            }
+                            if total && m[fa] > 0.0 {
+                                pb[fb] = outflow(p_op + bc.pset[fb]);
+                            }
+                        } else if let Some(t0) = t0
+                            && (rule == PB_OUTLET || rule == PB_TOTAL)
+                        {
+                            let (tb, p_b, _, choked) =
+                                inflow(fa, area, p_op + bc.pset[fb], t0, &mut e.mach[k]);
+                            pb[fb] = p_b;
+                            face_t.push((fb, tb));
+                            e.choked += usize::from(choked);
+                        }
+                    }
+                    EdgeKind::StaticInlet | EdgeKind::MassInlet => {}
+                }
+                if let (Some(l), Some(dt), Some(&(p_old, un_old))) = (e.relax, dt, e.old.get(k)) {
+                    let mach = un_o / c_o;
+                    if mach.abs() < 1.0 {
+                        let relax = dt * NON_REFLECTING_SIGMA * c_o * (1.0 - mach * mach) / l;
+                        pb[fb] = (p_old + den.rho[o] * c_o * (un_o - un_old) + relax * bc.pset[fb])
+                            / (1.0 + relax);
+                    }
+                }
+            }
+        }
+        open.sort_unstable();
+        st.open = open;
+        self.dev.upload(f.pb, &pb)?;
+        if ub_changed {
+            self.dev.upload(f.ub.x, &ub[0])?;
+            self.dev.upload(f.ub.y, &ub[1])?;
+            self.dev.upload(f.ub.z, &ub[2])?;
+        }
+        if let Some(s) = self.scalars.as_mut() {
+            s.set_energy_face_temperatures(face_t);
+        }
+        Ok(())
+    }
+
+    /// The velocity of the mass-flow inlets of the all-speed form (stage
+    /// AS3) for the face densities of the last refresh: u_b = −n̂ G/ρ_b,
+    /// so that the mass flow is the given one whatever the pressure and
+    /// with it the density of the boundary become.
+    pub(crate) fn compressible_mass_inlets(&mut self) -> Result<()> {
+        let Some(st) = self.compressible.as_deref() else {
+            return Ok(());
+        };
+        if !st.edges.iter().any(|e| e.kind == EdgeKind::MassInlet) {
+            return Ok(());
+        }
+        let Some(den) = self.density.as_deref() else {
+            return Ok(());
+        };
+        let d = &self.disc;
+        let ni = d.n_interior;
+        // the prescribed values and the current ones (the rule of these
+        // faces copies the first into the second)
+        for b in [self.f.ub_set, self.f.ub] {
+            let mut v = [
+                self.dev.download(b.x)?,
+                self.dev.download(b.y)?,
+                self.dev.download(b.z)?,
+            ];
+            for e in st.edges.iter().filter(|e| e.kind == EdgeKind::MassInlet) {
+                for (fb, g) in e.faces.clone().zip(&e.g) {
+                    let fa = ni + fb;
+                    let s = [d.face_area.x[fa], d.face_area.y[fa], d.face_area.z[fa]];
+                    let area = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+                    let un = g / den.rho_face[fa];
+                    for (v, s) in v.iter_mut().zip(s) {
+                        v[fb] = -un * s / area;
+                    }
+                }
+            }
+            self.dev.upload(b.x, &v[0])?;
+            self.dev.upload(b.y, &v[1])?;
+            self.dev.upload(b.z, &v[2])?;
+        }
+        Ok(())
+    }
+
+    /// New prescribed boundary velocities `ub` ([`Flow::set_boundary_velocity`],
+    /// before they replace `bc.ub`): the mass flux density of the faces of
+    /// a mass-flow inlet whose value changed. The caller computed it with
+    /// the current face densities ([`crate::bc::Density`] of the physics).
+    pub(crate) fn compressible_inlet_values(&mut self, ub: &[Vec<f64>; 3]) {
+        let Some(st) = self.compressible.as_deref_mut() else {
+            return;
+        };
+        let rho = crate::bc::Density::from(&self.phys);
+        let ni = self.disc.n_interior;
+        for e in st
+            .edges
+            .iter_mut()
+            .filter(|e| e.kind == EdgeKind::MassInlet)
+        {
+            for (k, fb) in e.faces.clone().enumerate() {
+                if (0..3).any(|i| ub[i][fb] != self.bc.ub[i][fb]) {
+                    e.g[k] = inlet_flux(&self.disc, ub, fb, rho.at(ni + fb));
+                }
+            }
+        }
+    }
+
+    /// The largest acoustic Courant number of the current time step,
+    /// (|u| + c) Δt/Δx with Δx = V/A_max, the extent of the cell normal to
+    /// its largest face, and c the speed of sound √(γ p/ρ); `None` in a
+    /// steady run and without the all-speed form.
+    pub(crate) fn acoustic_courant(&mut self) -> Result<Option<f64>> {
+        let (Some((_, dt)), true) = (self.density_time, self.compressible.is_some()) else {
+            return Ok(None);
+        };
+        let u = self.f.u;
+        let ux = self.dev.download(u.x)?;
+        let uy = self.dev.download(u.y)?;
+        let uz = self.dev.download(u.z)?;
+        let d = &self.disc;
+        let (Some(den), Some(st)) = (self.density.as_deref(), self.compressible.as_deref()) else {
+            return Ok(None);
+        };
+        let mut cfl: f64 = 0.0;
+        for c in 0..d.n_cells.min(st.inv_p.len()) {
+            // the speed of sound √(γ p/ρ)
+            let a = (1.0 / (st.inv_p[c] * den.rho[c])).sqrt();
+            let speed = (ux[c] * ux[c] + uy[c] * uy[c] + uz[c] * uz[c]).sqrt();
+            let (lo, hi) = (d.cell_ptr[c] as usize, d.cell_ptr[c + 1] as usize);
+            let mut area: f64 = 0.0;
+            for &entry in &d.cell_faces[lo..hi] {
+                let (f, _) = unpack_face(entry);
+                area = area.max(
+                    (d.face_area.x[f] * d.face_area.x[f]
+                        + d.face_area.y[f] * d.face_area.y[f]
+                        + d.face_area.z[f] * d.face_area.z[f])
+                        .sqrt(),
+                );
+            }
+            cfl = cfl.max(dt * (speed + a) * area / d.cell_volume[c]);
+        }
+        Ok(Some(cfl))
+    }
+
+    /// The cell fields of the all-speed form for the output (stage AS3),
+    /// into `phys.all_speed_fields`: the Mach number |u|/c, the speed of
+    /// sound c = √(γ p/ρ) (m/s), the compressibility ψ = (∂ρ/∂p)_T
+    /// (kg/(m³ Pa)), the specific total energy E = h_s − p/ρ + ½|u|² and
+    /// the specific total enthalpy h_s + ½|u|² (J/kg, h_s from
+    /// [`crate::energy::H_REF_T`]), and the specific entropy of the ideal
+    /// gas relative to that temperature and the operating pressure,
+    /// s = ∫ c_p/T dT − (R/M) ln(p/p_op) (J/(kg K)).
+    pub(crate) fn compressible_fields(&mut self) -> Result<()> {
+        if self.compressible.is_none() || self.density.is_none() {
+            return Ok(());
+        }
+        let Some(t) = self.fluid_temperature()? else {
+            return Ok(());
+        };
+        let nc = self.disc.n_cells;
+        let p = self.dev.download(self.f.p)?;
+        let k = self.kinetic_energy()?;
+        let (Some(st), Some(den)) = (self.compressible.as_deref(), self.density.as_deref()) else {
+            return Ok(());
+        };
+        let (Some(h), Some(r_gas)) = (st.enthalpy.as_ref(), den.gas_constant()) else {
+            return Ok(());
+        };
+        let cp = den.specific_heat();
+        let t_ref = crate::energy::H_REF_T;
+        // ∫ c_p/T dT from the reference temperature: exact for a constant
+        // c_p, Simpson's rule on eight intervals otherwise
+        let entropy_t = |t: f64| {
+            if cp.is_constant() {
+                return cp.at(t) * (t / t_ref).ln();
+            }
+            let n = 8;
+            let step = (t - t_ref) / n as f64;
+            let f = |x: f64| cp.at(x) / x;
+            let mut sum = f(t_ref) + f(t);
+            for i in 1..n {
+                sum += if i % 2 == 1 { 4.0 } else { 2.0 } * f(t_ref + i as f64 * step);
+            }
+            sum * step / 3.0
+        };
+        let mut out: Vec<(String, Vec<f64>)> = [
+            "mach",
+            "sound_speed",
+            "compressibility",
+            "total_energy",
+            "total_enthalpy",
+            "entropy",
+        ]
+        .iter()
+        .map(|n| (n.to_string(), Vec::with_capacity(nc)))
+        .collect();
+        for c in 0..nc {
+            let pa = st.p_op + p[c];
+            let rho = den.rho[c];
+            let sound = (den.gamma(t[c]) * pa / rho).sqrt();
+            let hs = h.at(t[c]);
+            let values = [
+                (2.0 * k[c]).sqrt() / sound,
+                sound,
+                rho / pa,
+                hs - pa / rho + k[c],
+                hs + k[c],
+                entropy_t(t[c]) - r_gas * (pa / st.p_op).ln(),
+            ];
+            for (o, v) in out.iter_mut().zip(values) {
+                o.1.push(v);
+            }
+        }
+        self.phys.all_speed_fields = Some(std::sync::Arc::new(out));
+        Ok(())
+    }
+
+    /// The pressure-correction coefficients `cf` of the faces with a
+    /// supersonic outflow (stage AS3): zero, since the pressure of such a
+    /// face follows its cell (p′_b = p′_P) instead of being given.
+    pub(crate) fn compressible_open_faces(&mut self, cf: Buf) -> Result<()> {
+        let Some(st) = self.compressible.as_deref() else {
+            return Ok(());
+        };
+        if st.open.is_empty() {
+            return Ok(());
+        }
+        let ni = self.disc.n_interior;
+        let mut c = self.dev.download(cf)?;
+        for &fb in &st.open {
+            c[ni + fb] = 0.0;
+        }
+        self.dev.upload(cf, &c)
+    }
+
+    /// The boundary values `w.zero_boundary` of the gradient of the
+    /// pressure correction: p′ of the cell on the faces with a supersonic
+    /// outflow (`set`), or zero everywhere again.
+    pub(crate) fn compressible_open_correction(&mut self, set: bool) -> Result<()> {
+        let Some(st) = self.compressible.as_deref() else {
+            return Ok(());
+        };
+        if st.open.is_empty() {
+            return Ok(());
+        }
+        let ni = self.disc.n_interior;
+        let mut v = vec![0.0; self.disc.n_faces - ni];
+        if set {
+            let pc = self.dev.download(self.w.pc)?;
+            for &fb in &st.open {
+                v[fb] = pc[self.disc.owner[ni + fb] as usize];
+            }
+        }
+        self.dev.upload(self.w.zero_boundary, &v)
     }
 
     /// The total energy of the domain Σ V (ρ (h_s + ½|u|²) − p) with the
@@ -558,6 +1489,33 @@ impl Flow {
         };
         let d = &self.disc;
         let kin = |c: usize| 0.5 * (u[0][c] * u[0][c] + u[1][c] * u[1][c] + u[2][c] * u[2][c]);
+        // the kinetic energy on the faces takes the scheme of the enthalpy
+        // (stage AS3): with the linear-upwind scheme of the energy equation
+        // the limited linear reconstruction of the upwind cell, so that the
+        // total enthalpy h + K of a face is one reconstruction and a
+        // uniform total enthalpy stays uniform to second order; with the
+        // upwind scheme the value of the upwind cell
+        let second = self.settings.energy.scheme != Scheme::Upwind;
+        let kc: Vec<f64> = (0..u[0].len()).map(kin).collect();
+        let recon = second.then(|| {
+            let kf: Vec<f64> = (0..nf)
+                .map(|f| {
+                    if f < ni {
+                        let w = d.weight[f];
+                        w * kc[d.owner[f] as usize] + (1.0 - w) * kc[d.neighbour[f] as usize]
+                    } else {
+                        let b = f - ni;
+                        0.5 * (ub[0][b] * ub[0][b] + ub[1][b] * ub[1][b] + ub[2][b] * ub[2][b])
+                    }
+                })
+                .collect();
+            reconstruction(d, &kc, &kf, st.limiter)
+        });
+        // K of cell `c` at face `f` (own cells; a halo cell gives its value)
+        let k_at = |c: usize, f: usize| match &recon {
+            Some((grad, phi)) if c < nc => kc[c] + phi[c] * slope(d, grad, c, f),
+            _ => kc[c],
+        };
         let mut q = vec![0.0; nc];
         let (xc, sf) = (&d.cell_centroid, &d.face_area);
         for f in 0..nf {
@@ -566,10 +1524,10 @@ impl Flow {
             if f < ni {
                 let n = d.neighbour[f] as usize;
                 let w = d.weight[f];
-                // the kinetic energy carried by the flux, upwind, in the
-                // form Σ ṁ (K_f − K_P)
-                let (ko, kn) = (kin(o), kin(n));
-                let kf = if m[f] >= 0.0 { ko } else { kn };
+                // the kinetic energy carried by the flux, from the upwind
+                // cell, in the form Σ ṁ (K_f − K_P)
+                let (ko, kn) = (kc[o], kc[n]);
+                let kf = if m[f] >= 0.0 { k_at(o, f) } else { k_at(n, f) };
                 // the work of the viscous stress τ = μ (∇u + ∇uᵀ − ⅔ ∇·u I)
                 // on the face: the interpolated gradient with the compact
                 // difference along the line of the centroids
@@ -617,9 +1575,9 @@ impl Flow {
                 // (the work of a moving wall on the gas)
                 let b = f - ni;
                 let vb = [ub[0][b], ub[1][b], ub[2][b]];
-                let ko = kin(o);
+                let ko = kc[o];
                 let kf = if m[f] >= 0.0 {
-                    ko
+                    k_at(o, f)
                 } else {
                     0.5 * (vb[0] * vb[0] + vb[1] * vb[1] + vb[2] * vb[2])
                 };
@@ -701,6 +1659,90 @@ impl Flow {
         self.dev.upload(phi, &t)
     }
 
+    /// The face densities of the all-speed form above [`UPWIND_MACH`]
+    /// (stage AS3), from the cell and face densities of the last refresh:
+    /// on a face whose Mach number M = |ṁ|/(ρ |S| c) is above it,
+    ///
+    /// ```text
+    /// ρ_f = ρ̄_f + (1 − (M_c/M)²) (ρ_u + φ_u ∇ρ_u·(x_f − x_u) − ρ̄_f) ,
+    /// ```
+    ///
+    /// with ρ̄ the interpolated density, u the upwind cell of the mass flux,
+    /// ∇ρ the Green–Gauss gradient of the interpolated face values and φ
+    /// the limiter of the cell. The continuity of a supersonic flow is
+    /// then discretised upwind, as its type asks; with central densities
+    /// the pressure equation loses its diagonal dominance there and
+    /// shocks wiggle. `None` when no face is that fast: the densities
+    /// stay those of stage 7c, bit for bit.
+    pub(crate) fn compressible_face_density(&mut self) -> Result<Option<Vec<f64>>> {
+        if self.compressible.is_none() || self.density.is_none() {
+            return Ok(None);
+        }
+        let m = self.dev.download(self.f.mass_flux)?;
+        let (Some(st), Some(den)) = (self.compressible.as_deref(), self.density.as_deref()) else {
+            return Ok(None);
+        };
+        let d = &self.disc;
+        let (nc, ni, nf) = (d.n_cells, d.n_interior, d.n_faces);
+        let rho = &den.rho;
+        if st.gamma.len() < rho.len() || m.len() < nf || den.rho_face.len() < nf {
+            return Ok(None);
+        }
+        let sound = |c: usize| (st.gamma[c] * st.p_abs[c] / rho[c]).sqrt();
+        let area = |f: usize| {
+            let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
+            (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt()
+        };
+        // the share of the upwind value per interior face
+        let mut share = vec![0.0; ni];
+        let mut any = false;
+        for f in 0..ni {
+            let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
+            let w = d.weight[f];
+            let c = w * sound(o) + (1.0 - w) * sound(n);
+            let mach = m[f].abs() / (den.rho_face[f] * area(f) * c);
+            if mach > UPWIND_MACH {
+                share[f] = 1.0 - (UPWIND_MACH / mach).powi(2);
+                any = true;
+            }
+        }
+        if !any {
+            if let Some(st) = self.compressible.as_deref_mut() {
+                (st.upwind_faces, st.limited_faces) = (0, 0);
+            }
+            return Ok(None);
+        }
+        let (grad, phi) = reconstruction(d, rho, &den.rho_face, st.limiter);
+        let to_face = |c: usize, f: usize| slope(d, &grad, c, f);
+        let mut out = den.rho_face.clone();
+        let (mut upwind, mut limited) = (0, 0);
+        for f in 0..ni {
+            if share[f] == 0.0 {
+                continue;
+            }
+            let u = if m[f] >= 0.0 {
+                d.owner[f]
+            } else {
+                d.neighbour[f]
+            } as usize;
+            if u >= nc {
+                // (a halo cell: its gradient is not known here; ranks come
+                // with stage AS4)
+                continue;
+            }
+            let value = rho[u] + phi[u] * to_face(u, f);
+            out[f] += share[f] * (value - out[f]);
+            upwind += 1;
+            if phi[u] < 0.99 {
+                limited += 1;
+            }
+        }
+        if let Some(st) = self.compressible.as_deref_mut() {
+            (st.upwind_faces, st.limited_faces) = (upwind, limited);
+        }
+        Ok(Some(out))
+    }
+
     /// Adds the compressibility terms to the pressure-correction rows in
     /// `w.pval` for the predicted fluxes `m`: the storage term
     /// ψ V a₀/Δt on the diagonal (in a time step) and the convection term
@@ -756,6 +1798,14 @@ impl Flow {
             let pos = d.sell.pos(c, 0);
             val[pos] += diag;
             dominance = dominance.max(off / val[pos].abs().max(f64::MIN_POSITIVE));
+        }
+        // a face with a supersonic outflow (stage AS3): its density
+        // follows the pressure of its cell
+        for &fb in &st.open {
+            let c = d.owner[ni + fb] as usize;
+            if c < nc && flux[ni + fb] > 0.0 {
+                val[d.sell.pos(c, 0)] += flux[ni + fb] * inv_p[c];
+            }
         }
         self.dev.upload(pval, &val)?;
         if let Some(st) = self.compressible.as_deref_mut() {
@@ -918,6 +1968,14 @@ impl Flow {
             let u = if m >= 0.0 { d.owner[f] } else { d.neighbour[f] } as usize;
             *corrected += m * st.inv_p[u] * pc[u];
         }
+        // the faces with a supersonic outflow (stage AS3)
+        for &fb in &st.open {
+            let f = d.n_interior + fb;
+            let o = d.owner[f] as usize;
+            if let Some(&m) = st.flux.get(f).filter(|&&m| m > 0.0) {
+                mc[f] += m * st.inv_p[o] * pc[o];
+            }
+        }
         self.dev.upload(w.mc, &mc)
     }
 }
@@ -965,6 +2023,42 @@ pub struct Summary {
     /// preconditioner).
     #[serde(skip_serializing_if = "is_zero")]
     pub multigrid_fallbacks: usize,
+    /// The interior faces whose density was upwind-biased at the end of
+    /// the run (a Mach number above 0.9; stage AS3), of `interior_faces`.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub upwind_faces: usize,
+    /// Of the upwind-biased faces, those whose upwind cell the limiter
+    /// held back (the density of the face is first order there, CMP004).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub limited_faces: usize,
+    /// The interior faces of the mesh.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub interior_faces: usize,
+    /// The limiter of the upwind-biased face density.
+    pub limiter: Limiter,
+    /// The pressure outlets with faces whose outflow was supersonic at the
+    /// end of the run: the given pressure is not imposed there (CMP006).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub supersonic_outflow: Vec<BoundaryFaces>,
+    /// The boundaries with faces whose inflow was choked at the end of the
+    /// run (Mach 1 on the face: the total state cannot push more through).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub choked_inflow: Vec<BoundaryFaces>,
+    /// The fixed-pressure boundaries of a transient run that are not
+    /// `non_reflecting`: they reflect pressure waves (CMP007).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reflecting: Vec<String>,
+}
+
+/// A count of faces of a boundary.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct BoundaryFaces {
+    /// The boundary.
+    pub boundary: String,
+    /// The faces counted.
+    pub faces: usize,
+    /// The faces of the boundary.
+    pub of: usize,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -979,38 +2073,7 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
     if fl.compressible.is_none() || fl.density.is_none() {
         return Ok(None);
     }
-    let acoustic_courant = match fl.density_time {
-        Some((_, dt)) => {
-            let u = fl.f.u;
-            let ux = fl.dev.download(u.x)?;
-            let uy = fl.dev.download(u.y)?;
-            let uz = fl.dev.download(u.z)?;
-            let d = &fl.disc;
-            let (Some(den), Some(st)) = (fl.density.as_deref(), fl.compressible.as_deref()) else {
-                return Ok(None);
-            };
-            let mut cfl: f64 = 0.0;
-            for c in 0..d.n_cells.min(st.inv_p.len()) {
-                // the speed of sound √(γ p/ρ)
-                let a = (1.0 / (st.inv_p[c] * den.rho[c])).sqrt();
-                let speed = (ux[c] * ux[c] + uy[c] * uy[c] + uz[c] * uz[c]).sqrt();
-                let (lo, hi) = (d.cell_ptr[c] as usize, d.cell_ptr[c + 1] as usize);
-                let mut area: f64 = 0.0;
-                for &entry in &d.cell_faces[lo..hi] {
-                    let (f, _) = unpack_face(entry);
-                    area = area.max(
-                        (d.face_area.x[f] * d.face_area.x[f]
-                            + d.face_area.y[f] * d.face_area.y[f]
-                            + d.face_area.z[f] * d.face_area.z[f])
-                            .sqrt(),
-                    );
-                }
-                cfl = cfl.max(dt * (speed + a) * area / d.cell_volume[c]);
-            }
-            Some(cfl)
-        }
-        None => None,
-    };
+    let acoustic_courant = fl.acoustic_courant()?;
     let continuity = match fl.density_time {
         Some((a, dt)) => {
             let flux = fl.dev.download(fl.f.mass_flux)?;
@@ -1048,6 +2111,17 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
     let Some(st) = fl.compressible.as_deref() else {
         return Ok(None);
     };
+    let counted = |count: fn(&Edge) -> usize| -> Vec<BoundaryFaces> {
+        st.edges
+            .iter()
+            .filter(|e| count(e) > 0)
+            .map(|e| BoundaryFaces {
+                boundary: e.name.clone(),
+                faces: count(e),
+                of: e.faces.len(),
+            })
+            .collect()
+    };
     Ok(Some(Summary {
         total_energy,
         total_energy_start: st.energy_start.filter(|_| total_energy.is_some()),
@@ -1060,5 +2134,16 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
         pressure_iterations: st.iterations,
         jacobi_solves: st.jacobi_solves,
         multigrid_fallbacks: st.fallbacks,
+        upwind_faces: st.upwind_faces,
+        limited_faces: st.limited_faces,
+        interior_faces: if st.upwind_faces > 0 {
+            fl.disc.n_interior
+        } else {
+            0
+        },
+        limiter: st.limiter,
+        supersonic_outflow: counted(|e| e.supersonic),
+        choked_inflow: counted(|e| e.choked),
+        reflecting: st.reflecting.clone(),
     }))
 }

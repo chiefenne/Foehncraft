@@ -187,6 +187,10 @@ pub struct Rates {
     /// The mass in the domain, Σ ρ V (kg), with a variable density (stage
     /// 7c; its storage enters the mass account of a time step).
     pub mass: Option<f64>,
+    /// The storage of mass Σ V ∂ρ/∂t (kg/s) of a variable density with the
+    /// weights of the time scheme (`None`: the change of `mass` over the
+    /// step): the storage of the mass account of a time step.
+    pub mass_rate: Option<f64>,
     /// The pressure dilatation ∫ p ∇·u dV of a variable density (W, stage
     /// 7c): the physical exchange between kinetic and internal energy,
     /// with ∇·u from the face fluxes, Σ_f ṁ_f/ρ_f per cell.
@@ -419,6 +423,7 @@ pub fn rates(
     };
     Rates {
         mass,
+        mass_rate: sol.phys.mass_rate.filter(|_| mass.is_some()),
         pressure_dilatation,
         kinetic_energy: exact_sum(&ke),
         boundaries,
@@ -1470,8 +1475,11 @@ impl Ledger {
         } else {
             0.0
         };
-        let storage_mass = match (r.mass, prev.mass) {
-            (Some(b), Some(a)) if dt > 0.0 => (b - a) / dt,
+        // (with the weights of the time scheme where the flow gives them:
+        // the account then closes with the continuity that was solved)
+        let storage_mass = match (r.mass_rate, r.mass, prev.mass) {
+            (Some(rate), _, _) if dt > 0.0 => rate,
+            (_, Some(b), Some(a)) if dt > 0.0 => (b - a) / dt,
             _ => 0.0,
         };
         // a variable density (stage 7c): the mass is known to the round-off
@@ -2029,6 +2037,7 @@ mod tests {
             mass_scale: 1.0,
             rotors: Default::default(),
             mass: None,
+            mass_rate: None,
             pressure_dilatation: None,
             extra: Vec::new(),
         }

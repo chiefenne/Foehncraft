@@ -301,6 +301,12 @@ impl Variable {
         &self.cp
     }
 
+    /// The specific gas constant R/M (J/(kg K)) of an ideal gas (`None`
+    /// for a liquid).
+    pub(crate) fn gas_constant(&self) -> Option<f64> {
+        self.pm_over_r.map(|pmr| self.p_op / pmr)
+    }
+
     /// Sets the factor M/M_fluid of a species mixture per cell and per
     /// boundary face (stage SF1), for the next refresh.
     pub fn set_molar(&mut self, f: Option<(Vec<f64>, Vec<f64>)>) {
@@ -603,6 +609,9 @@ pub fn region_curves(case: &crate::case::FlowCase) -> Result<Vec<(String, Curve,
 
 /// The checks of the variable density (ENE009, BUO005, ENE006).
 pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
+    // the keys of the all-speed form (step 33): ranges, and none of them
+    // without it
+    crate::compressible::validate_keys(case)?;
     let closed_asked = case
         .energy
         .as_ref()
@@ -861,7 +870,7 @@ pub fn attach(
         fl.density = Some(Box::new(v));
     }
     // the all-speed form (step 33): its state, before the first density
-    crate::compressible::attach(fl, case)?;
+    crate::compressible::attach(fl, case, mesh)?;
     fl.refresh_density()
 }
 

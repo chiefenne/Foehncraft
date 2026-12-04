@@ -3281,6 +3281,13 @@ fn run_one<F: FnMut(&str)>(
             } else {
                 tnow.max_growth
             };
+            // the all-speed form (step 33, stage AS3): the acoustic
+            // Courant number (|u| + c) Δt/Δx of the step just taken
+            if let (Some(limit), Some(c)) = (tnow.max_acoustic_cfl, fl.acoustic_courant()?)
+                && c > 0.0
+            {
+                grow = grow.min(limit / c);
+            }
             // D65: the step of the error estimate, Δt (0.9/E)^⅓ for an
             // error of third order in Δt, inside the Courant and growth
             // bounds
@@ -3908,6 +3915,13 @@ fn run_one<F: FnMut(&str)>(
     for d in balance::check(&balance_summary, &case.balance) {
         if d.code == crate::diag::BAL_MASS_STEP && balance_warned {
             warnings.push(d);
+            continue;
+        }
+        // the all-speed form (step 33): the kinetic-energy account has no
+        // row for the work of compression p ∇·u yet (the ledger of stage
+        // AS4), so a gas that expands would be read as a scheme that adds
+        // energy
+        if d.code == crate::diag::BAL_NEGATIVE_DISSIPATION && crate::compressible::wanted(&case) {
             continue;
         }
         lg.warn(&format!("{}: {}", d.code, d.message));
