@@ -1,0 +1,83 @@
+# A closed tube filled through an inlet: the gas stores the inflow and the
+# pressure rises (step 33, stage AS1, check V1b).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/compressible_tube_filling.toml
+#
+# An ideal gas with the molar mass of air in a tube 0.1 m long, closed at
+# the far end, at 300 K and 101 325 Pa. Gas enters at 1 m/s (a Mach number
+# of 0.003, so the pressure in the tube stays uniform to 6 Pa) with the
+# density of the pressure at the inlet. The mass in the tube then grows as
+# dM/dt = ρ u A = M u/L, and at the constant temperature of stage AS1 the
+# pressure follows it: M(t)/M₀ = p(t)/p₀ = exp(u t/L). After 10 ms the
+# pressure is 101 325 e^0.1 = 111 981 Pa.
+#
+# The incompressible solver and the steady all-speed form refuse a case
+# with an inflow and no outlet (BC014); in a time step of the all-speed
+# form the storage term of the pressure equation takes the inflow up, and
+# the pressure level follows from the mass (no reference cell, BC015 says
+# so). The time step is an acoustic Courant number of 1.2, so the pressure
+# solve takes the multigrid. With `bdf1` the mass ledger of every step
+# closes to round-off (see sound_burst_box.toml for BDF2); the solution is
+# slow and smooth, the time error of the first-order scheme is 10⁻⁵.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.1, 0.0025, 0.0025]
+cells = [40, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[boundary.xmin]
+type = "velocity-inlet"
+normal_velocity = 1.0
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-5
+end_time = 1.0e-2
+
+[solver]
+outer_iterations = 3
+outer_tolerance = 1e-10
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false

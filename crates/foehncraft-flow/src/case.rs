@@ -1911,6 +1911,7 @@ impl FlowCase {
                 .flatten()
                 .collect(),
             volume_source: self.vof.phase_change.is_some(),
+            compressible: crate::compressible::wanted(self),
         }
     }
 

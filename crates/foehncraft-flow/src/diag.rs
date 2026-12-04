@@ -212,6 +212,10 @@ codes! {
     VD_SETTINGS = "ENE009", Error, "Variable-density settings that do not fit together: a density that does not depend on T, `density = \"variable\"` with the Boussinesq model, a closed volume with an inlet or outlet, a closed volume of a liquid, or `closed-volume` without the variable density.";
     VD_MACH = "ENE004", Warning, "A Mach number above 0.3 in a run with the variable density: the low-Mach form loses its validity (the density does not follow the dynamic pressure).";
     BUO_TALL_OPENING = "BUO006", Warning, "A pressure boundary with `pressure_kind = \"static\"` over a height span whose hydrostatic difference ρ_ref g Δz is above the dynamic pressure: a uniform static value drives a flow through the opening.";
+    CMP_UNSUPPORTED = "CMP001", Error, "`[energy] density = \"compressible\"` (the all-speed form, step 33) with a setting it does not take yet, or one that belongs to the low-Mach form (`thermodynamic_pressure`, `pressure_work`); the message names the setting and the stage that brings it.";
+    CMP_NO_PRESSURE = "CMP002", Error, "`[energy] density = \"compressible\"` with a fluid whose density does not depend on the pressure (a constant density, a liquid): the all-speed form needs an equation of state ρ(p, T).";
+    CMP_NOT_POSITIVE = "CMP003", Error, "The absolute pressure, the density or the temperature of a cell is not positive in a run with the all-speed form: the state left the range of the equation of state (the message names the cell and the value); reduce the time step or the relaxation.";
+    CMP_ACOUSTIC_COURANT = "CMP010", Note, "The acoustic Courant number (flow speed plus speed of sound) Δt / Δx of a transient run with the all-speed form is above one: the run is stable, but pressure waves are damped; a case that needs the waves takes a smaller time step.";
     THM_NO_ENERGY = "THM009", Error, "A `[boundary.<name>.energy]` table without `[energy]`: the energy equation is solved only with an `[energy]` table.";
     ENE_BOUNDARY = "THM010", Error, "A `[boundary.<name>.energy]` table for an unknown boundary, without exactly one condition (`temperature`, `heat_flux`, `heat_flow`, or `heat_transfer_coefficient` with `ambient_temperature`), or with `heat_transfer_coefficient` and `ambient_temperature` apart; a periodic heat-flux pair (`periodic = \"heat-flux\"` with `bulk_temperature`) given wrongly or on a fluid with a fixed-temperature or convection wall.";
     RAD_CONFIG = "RAD001", Error, "A `[radiation]` setting that cannot be used: a case without the energy equation and a solid region (radiation runs in conjugate cases in this version), a region that is not a fluid region, a count out of range, a wall or a material a radiating gas sees without an emissivity in (0, 1], an `absorption_coefficient` below 0, or a periodic pair that joins a radiating cell to one that does not radiate.";
@@ -613,7 +617,7 @@ mod tests {
                     "REG", "MESH", "TURB", "MRF", "SLD", "ROT", "STAT", "ENE", "THM", "CHT",
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
-                    "SES", "FOG"
+                    "SES", "FOG", "CMP"
                 ]
                 .contains(&p),
                 "{}",

@@ -241,8 +241,9 @@ every case runs bit for bit as before (D418).
 | Key | Values | Stage | Meaning |
 |---|---|---|---|
 | `energy.density` | `"constant"` (default), `"variable"`, **`"compressible"`** | AS1 | `compressible`: ρ(p, T) with the local pressure, the all-speed form of this page. With it `energy.thermodynamic_pressure` and `energy.pressure_work` are refused (`CMP001`): the pressure work is an exact term, and a closed volume needs no p₀(t) |
-| `solver.pressure.preconditioner` | `"amg"` (default), `"jacobi"`, **`"reduction"`** | AS1 | `reduction`: the reduction multigrid of D179 on the non-symmetric pressure matrix. The Krylov method is not a key: conjugate gradients when ψ = 0, BiCGStab otherwise |
-| `time.max_acoustic_cfl` | number, optional | AS1 | with `time.adaptive`: the largest Courant number of the sound speed, (\|u\| + c) Δt/Δx; default none (not limited). Both Courant numbers are always reported |
+| `solver.pressure.preconditioner` | `"amg"` (default), `"jacobi"`, **`"reduction"`** | AS5 | `reduction`: the reduction multigrid of D179 on the non-symmetric pressure matrix, if the measurement of AS5 shows a gain. The Krylov method is not a key: conjugate gradients when ψ = 0, BiCGStab otherwise. Since AS1 `"amg"` means: the aggregation multigrid of the symmetric part, and the Jacobi preconditioner by itself while the storage term rules the matrix (section 9.1) |
+| `time.max_acoustic_cfl` | number, optional | AS3 | with `time.adaptive`: the largest Courant number of the sound speed, (\|u\| + c) Δt/Δx; default none (not limited). The acoustic Courant number is reported since AS1 (`flow.json`: `density.compressible.acoustic_courant`) |
+| `analytic.type = "sound-pulse"` | `amplitude` (Pa), `width` (m), `centre` (m), `sound_speed` (m/s), `pressure` (Pa, relative to the operating pressure) | AS1 | the exact solution of d'Alembert for a plane pulse of small amplitude in a gas at rest, as start field and for the error norms (check V1) |
 | `energy.viscous_heating` | – | AS2 | not read in the all-speed form: the work of the viscous stress is always part of the total energy |
 | `boundary.<name>.total_temperature` | number or expression, K | AS3 | total temperature of a total-pressure inlet and of the backflow of an outlet; required in the all-speed form (`CMP005`) |
 | `boundary.<name>.non_reflecting` | boolean, default `false` | AS3 | characteristic, non-reflecting form of a static-pressure inlet or outlet |
@@ -269,7 +270,7 @@ another meaning.
 | `CMP007` | note | AS3 | A transient all-speed run with a fixed-pressure boundary that is not `non_reflecting`: it reflects pressure waves; listed in the limitations of the run (D199) |
 | `CMP008` | note | AS3b | The hybrid flux was active on the stated fraction of the faces (field `flux_blending`) |
 | `CMP009` | error | AS4b | A real-gas state without a valid root of the equation of state, or outside the range of its table |
-| `CMP010` | note | AS1 | The acoustic Courant number is above one with BDF1 or BDF2: sound waves are damped; `time.max_acoustic_cfl` or Crank–Nicolson keep them |
+| `CMP010` | note | AS1 | The acoustic Courant number is above one with BDF1 or BDF2: sound waves are damped; a smaller time step keeps them (`time.max_acoustic_cfl` from AS3). Listed in the limitations of the run (D199), not as a warning |
 
 ENE004 (Mach number above 0.3 with the low-Mach density) stays and gains
 the fix `energy.density=compressible` once AS2 is merged. The validated
@@ -313,7 +314,7 @@ diffuser, an under-expanded jet).
 | Stage | Content | Checks | State |
 |---|---|---|---|
 | AS0 | This page: decisions, keys, diagnostics, feature rows, limits | – | done 2026-12-04 |
-| AS1 | ρ(p, T) and ψ; compressible continuity and pressure equation; face density; flux study of 3.2; non-symmetric pressure solve; PISO with outer iterations and SIMPLEC; viscous stress check | V1, V6 | next |
+| AS1 | ρ(p, T) and ψ; compressible continuity and pressure equation; non-symmetric pressure solve; PISO with outer iterations, SIMPLEC and SIMPLE; closed domains (section 9.1). Laminar, ideal gas, CPU. The flux study of 3.2 and the upwind-biased face density moved to AS3, where the first cases above Mach 0.3 need them | V1, V1b, V6 | built 2026-12-04, waits for the maintainer's test |
 | AS1b | The coupled algorithm with the compressibility terms (D416): continuity row and pressure block of the preconditioner; same discrete equations as PISO and SIMPLEC | V1, V6; V3 and V4 steady after AS3 | planned |
 | AS2 | Total-energy residual with the temperature increment; kinetic energy and viscous work; ledger rows; restart of the new fields | V2, V5, V13 | planned |
 | AS3 | Boundary conditions of 3.5; limiters at shocks with the reported fraction | V3, V4 | planned |
@@ -332,18 +333,82 @@ AS8 in any order after AS3. None of AS1 to AS3 depends on the engine mesh
 track; AS4 needs only MS0, which is built. The motored engine (EN7) needs
 AS4. (AS6 was the coupled algorithm as a later stage; D416 made it AS1b.)
 
+### 9.1 Stage AS1 as built (2026-12-04)
+
+`crates/foehncraft-flow/src/compressible.rs`, with a few call sites in the
+steady solver; without `[energy] density = "compressible"` none of it runs.
+
+- **Density.** The cell and face densities, their time levels and the mass
+  source V ∂ρ/∂t are those of the variable density of stage 7c, with the
+  factor (p_op + p)/p_op per cell and boundary face in place of p₀. The
+  density is recomputed after every pressure correction.
+- **Pressure equation.** The storage term ψ V a₀/Δt on the diagonal and
+  the convection term Σ ±ṁ (ψ/ρ)_u p′_u, upwind, are added to the rows of
+  the incompressible equation; the flux correction takes the matching
+  term. For an ideal gas at a given temperature ρ is linear in p, so the
+  corrected fluxes close the continuity of the new density to the
+  tolerance of the linear solve. Boundary faces carry no implicit density
+  term. The terms are assembled on the host from device buffers; kernels
+  come with the GPU stage AS5.
+- **Linear solve.** BiCGStab. While the storage term rules the matrix
+  (Σ|a_ij| ≤ ½ a_ii in every row, an acoustic Courant number below about
+  0.6 to 1) the preconditioner is Jacobi: about three iterations per
+  solve, and the aggregation would find no strong connections to coarsen.
+  Otherwise the aggregation multigrid of the symmetric part; a failed
+  setup falls back to Jacobi until the next rebuild and is counted
+  (`multigrid_fallbacks`).
+- **Closed domains.** In a time step the storage term fixes the pressure
+  level through the mass, so there is no reference cell, and an inflow
+  without an outlet is stored (the incompressible form refuses it,
+  BC014). A steady closed domain keeps the mass of its start state: the
+  reference cell fixes the pressure correction only, and after each
+  correction the pressure is shifted by one value until Σ ρ V is the start
+  mass. Its pressure level is a result, as p₀ of a closed volume in the
+  low-Mach form. BC015 states which rule holds.
+- **Sound speed until AS2.** The energy equation is still the temperature
+  form without the work of the pressure, so a gas at one temperature stays
+  at it and sound travels at the isothermal speed √(R T/M) (293.5 m/s for
+  air at 300 K, not 347.2 m/s). Cases with waves are exact against that
+  speed; nothing with a shock or a strong compression should be read
+  before AS2.
+- **Refused (CMP001).** `thermodynamic_pressure`, `pressure_work`,
+  gravity and buoyancy, the coupled algorithm (AS1b), Crank–Nicolson, a
+  turbulence model (AS3), regions, species, chemistry, sprays, fog, the
+  volume of fluid and the two-fluid model, immersed bodies, radiation,
+  circuits, a deforming mesh (AS4), the thermal acceleration, cycle and
+  frozen-flow switches, a GPU backend (AS5), several ranks. From stage 7c:
+  a restart, passive scalars, periodic meshes, convective outlets, wall
+  mass fluxes and rotating zones (ENE006).
+- **Report.** `flow.json` has `density.compressible`: the operating
+  pressure, the range of the absolute pressure, the acoustic Courant
+  number (|u| + a) Δt/Δx with Δx = V/A_max and a the speed at which the
+  stage carries sound, the continuity of the last step with the weights of
+  its time scheme, and the pressure solves, their iterations and how many
+  took Jacobi. The mass check at the end of a transient run is that
+  continuity. A Mach number above 0.3 is outside the validated range of
+  the feature (LIM002).
+- **Ledger, open until AS4.** The mass account of a step compares the
+  change of the mass over the step with the boundary flow at its end;
+  BDF2 closes the continuity with its own weights of two steps. With a
+  boundary flow that changes in time the two differ by a few 10⁻³ of the
+  flow (BAL001 unless `[balance] tolerance_step` is raised), although the
+  continuity is closed; with BDF1 the account closes to round-off. The
+  first-law table is printed, but its check (BAL004) is off for the
+  all-speed form until the total energy of AS2.
+
 ## 10. Checks
 
 D201: exact solutions and measurements only; no numbers of other codes.
 
 | # | Case | Reference | Stage | What is checked |
 |---|---|---|---|---|
-| V1 | Sound pulse in a tube, one and two dimensions | exact (linear acoustics) | AS1 | speed, damping against step and mesh, order |
+| V1 | Sound pulse in a tube, one and two dimensions | exact (linear acoustics) | AS1 | speed, damping against step and mesh, order. **AS1:** one dimension, `sound_pulse_tube.toml`: velocity error 8.1·10⁻⁴ (L2) and 2.5·10⁻³ (largest), pressure 2.0·10⁻³; observed order 1.99; at an acoustic Courant number of 2.3 the pulses keep 96 % of their height. Two dimensions: the tone burst `sound_burst_box.toml` as a picture; the exact two-dimensional pulse is open |
+| V1b | A closed tube filled through an inlet | exact for a uniform pressure: M/M₀ = p/p₀ = exp(u t/L) at constant temperature | AS1 | **AS1:** `compressible_tube_filling.toml`: mass ratio 1.105180 against e^0.1 = 1.105171 after 10 ms (the time error of BDF1), the mass account of every step to 10⁻¹³ |
 | V2 | Shock tubes: Sod, Lax, two rarefactions, strong shock | exact Riemann solution (Toro 2009) | AS2, AS3b | shock position and plateaus, total energy to round-off, order near 1 at the shock, entropy never falls |
 | V3 | Converging–diverging nozzle | exact quasi-one-dimensional theory | AS3 | choked mass flow, shock position against back pressure, total pressure loss |
 | V4 | Transonic diffuser, weak and strong shock | measurements of Bogar, Sajben & Kroutil (1983); comparison only, no data in the repository until the terms are known | AS3, AS8 | wall pressure, shock position; the strong case separates and is hard for RANS: a number, not a promise |
 | V5 | Supersonic wedge and expansion corner | exact (oblique shock relations, Prandtl–Meyer) | AS2, AS3b | shock angle, states behind |
-| V6 | Low-Mach limit: lid cavity, the 7c cavity with a large temperature difference, a step | our own low-Mach results on the same mesh and their references | AS1 | the difference falls with the Mach number squared; no checkerboard; steady state independent of the step |
+| V6 | Low-Mach limit: lid cavity, the 7c cavity with a large temperature difference, a step | our own low-Mach results on the same mesh and their references | AS1 | the difference falls with the Mach number squared; no checkerboard; steady state independent of the step. **AS1:** the lid cavity with a lid 3 K warmer, `cavity_re100_compressible.toml`, Mach 0.003: 4·10⁻⁷ of the lid velocity from the low-Mach form (M² = 7·10⁻⁶), the same 446 iterations, the same pressure level of the closed cavity. The 7c cavity with gravity and the step follow with their stages (gravity AS4, turbulence AS3) |
 | V7 | Moving mesh: (a) uniform state on a swinging mesh; (b) closed piston, isentropic; (c) piston pushed into a gas at constant speed (exact shock); (d) piston pulled away (exact rarefaction) | exact | AS4 | round-off for (a); p V^γ and entropy for (b); shock speed for (c); mass and total energy to round-off; the wall work row |
 | V8 | Vessel emptying through a choked nozzle | exact for an isentropic vessel with the nozzle of V3 | AS4 | pressure history, the time when choking ends |
 | V9 | Poppet valve: steady bench and blow-down | Winroth, Ford & Alfredsson (2018) | AS9 | discharge coefficient, steady and dynamic |

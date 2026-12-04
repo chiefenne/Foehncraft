@@ -165,6 +165,22 @@ validated range, one mesh only, …) in its report and its JSON result.
   p₀(t), a manufactured solution with ρ = 1/T converges at second order,
   and air between walls at 960 K and 240 K has a heat flow with GCI
   0.02 % (gallery 195).
+- **All-speed compressible flow, first stage (step 33, AS1).** `[energy]
+  density = "compressible"`: the density of an ideal gas follows the
+  local pressure, ρ(p_op + p, T), and the pressure equation carries the
+  storage and the convection of the density (Karki & Patankar 1989;
+  Demirdžić, Lilek & Perić 1993), solved with BiCGStab and Jacobi or the
+  multigrid. Sound waves travel, a closed volume stores an inflow, and at
+  a low Mach number the flow is that of the low-Mach form (the lid cavity
+  to 4 × 10⁻⁷). A sound pulse meets the solution of d'Alembert at second
+  order (`[analytic] type = "sound-pulse"`), a tube filled through an
+  inlet the exact e^(u t/L) ([gallery
+  397c](gallery/energy.md#all-speed-compressible)). Laminar, SIMPLEC and
+  PISO, CPU; the energy equation is still the temperature form, so sound
+  travels at the isothermal speed until the total energy of stage AS2.
+  Turbulence, the coupled algorithm, shocks, boundaries for high-speed
+  flow, deforming meshes and real gas are the next stages of the [step
+  page](requirements/step33-all-speed-compressible.md).
 - **Lagrangian sprays (L12, SP1).** Droplets as parcels in a transient flow run (`[spray]` with an included injector file): exact exponential integration of drag (Schiller and Naumann) and gravity, tracking on the mesh locator, stick, rebound, escape or mirror at boundaries, a mass book that stops the run when it does not close, parcel files and restart, results bitwise equal on 1 to 4 threads, one source for CPU and GPU kernels. One process ([gallery 242](gallery/sprays.md#spray-duct)).
 - **Datums and spray statistics (SP1b).** Rosin-Rammler and log-normal droplet sizes; `[[datum]]` planes (cut through the cells or moved to the faces, discs, rectangles), STL surfaces, boundaries, zone interfaces, boxes, cylinders and zones; the liquid through each datum bitwise equal on any thread count, the gas mass, volume and momentum flow and area averages; D10 to D43, Dv10/50/90, histograms, a Rosin-Rammler fit and the penetration, in `datums.csv`, `spray_hist_<datum>.csv` and `result.json`, also as the tools `post.datums`, `post.droplets` and `post.penetration`; `series.json` lists the files of a run for a viewer ([gallery 265](gallery/sprays.md#spray-datums)).
 - **Two-way spray coupling, momentum (SP2a).** `[spray.coupling] mode = "two-way"`: the drag on the droplets is an implicit source of the gas momentum (value plus slope), parcel passes inside the time step until the coupling lag is small (at most 3), a closing step that gives the parcels what the gas received, so the ledger pair cancels to the bit; bitwise equal for any parcel order and thread count, stable and without overshoot at steps of 100 droplet response times. ([gallery 280](gallery/sprays.md#spray-two-way)).

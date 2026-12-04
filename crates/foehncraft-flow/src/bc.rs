@@ -1634,6 +1634,12 @@ pub struct CheckContext {
     /// A volume source drives a flow: the phase change of a
     /// volume-of-fluid case (MP2) pushes the fluid out of an outlet.
     pub volume_source: bool,
+    /// The all-speed compressible form (step 33): the pressure level of a
+    /// domain without a pressure boundary follows from its mass. In a
+    /// transient case the mass may change, so the domain needs neither a
+    /// balanced inflow nor a reference cell; a steady case keeps the mass
+    /// of its start state.
+    pub compressible: bool,
 }
 
 /// How the flow through a periodic pair is driven (D29).
@@ -2441,7 +2447,16 @@ pub fn check<'a>(
             })
             .map(String::as_str)
             .collect();
-        if scale_q > 0.0 && net.abs() > 1e-9 * scale_q && wall_net.abs() > 1e-9 * scale_q {
+        if ctx.compressible && ctx.transient {
+            push(
+                Level::Note,
+                diag::BC_REFERENCE_CELL,
+                None,
+                "no pressure boundary: with `[energy] density = \"compressible\"` the pressure \
+                 level follows from the mass in the domain (no reference cell)"
+                    .into(),
+            );
+        } else if scale_q > 0.0 && net.abs() > 1e-9 * scale_q && wall_net.abs() > 1e-9 * scale_q {
             push(
                 Level::Error,
                 diag::BC_WALL_MASS_CLOSED,
@@ -2473,6 +2488,16 @@ pub fn check<'a>(
                     net.abs(),
                     if net < 0.0 { "into" } else { "out of" }
                 ),
+            );
+        } else if ctx.compressible {
+            push(
+                Level::Note,
+                diag::BC_REFERENCE_CELL,
+                None,
+                "no pressure boundary: with `[energy] density = \"compressible\"` the steady \
+                 domain keeps the mass of its start state and the pressure level follows from \
+                 it (the reference cell fixes the pressure correction only)"
+                    .into(),
             );
         } else {
             push(

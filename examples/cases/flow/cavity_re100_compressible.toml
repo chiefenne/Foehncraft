@@ -1,0 +1,97 @@
+# Lid-driven cavity at Re = 100 with the all-speed compressible form: at a
+# low Mach number it gives the flow of the low-Mach form (step 33, stage
+# AS1, check V6).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/cavity_re100_compressible.toml
+#
+# The cavity of cavity_re100.toml filled with an ideal gas with the molar
+# mass of air at 300 K and 101 325 Pa (ρ = 1.1766 kg/m³; the viscosity is
+# chosen for Re = ρ U L/μ = 100 and the conductivity for a Prandtl number
+# of 0.71). The lid moves at 1 m/s, a Mach number of 0.003, and is 3 K
+# warmer than the other walls, so that heat flows and the density changes
+# by 1 % with the temperature.
+#
+# `[energy] density = "compressible"` makes the density follow the local
+# pressure too and adds the convection of the density to the pressure
+# equation, which is then no longer symmetric (BiCGStab with the
+# multigrid). The steady closed cavity keeps the mass of its start state:
+# the pressure level is a result and rises to 101 619 Pa as the gas warms.
+# At this Mach number the result is that of the low-Mach form of stage 7c
+# (`density = "variable"` with `thermodynamic_pressure = "closed-volume"`,
+# whose p₀ ends at 101 618.4 Pa): the centre-line velocities agree to
+# 4e-7 of the lid velocity (the Mach number squared is 7e-6), in the same
+# 446 iterations. They meet the values of Ghia, Ghia & Shin (1982) for the
+# incompressible flow in the band of 2 % of the lid velocity.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 1.0, 0.015625]
+cells = [64, 64, 1]
+
+[mesh]
+renumber = "rcm"
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air; the viscosity gives Re = 100, the conductivity Pr = 0.71"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 16.65
+viscosity = 0.011766036934
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[boundary.ymax]
+type = "wall"
+velocity = [1.0, 0.0, 0.0]     # the lid
+[boundary.ymax.energy]
+temperature = 303.0
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 300.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 300.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-8
+max_iterations = 3000
+
+[solver.momentum]
+relaxation = 0.9
+
+[verification]
+reference = "ghia-re100"
+reference_tolerance = 0.02
+lid_velocity = 1.0
+require_convergence = true
+
+[[output.lines]]
+name = "vertical"            # u along x = 0.5
+from = [0.5, 0.0, 0.0078125]
+to = [0.5, 1.0, 0.0078125]
+[[output.lines]]
+name = "horizontal"          # v along y = 0.5
+from = [0.0, 0.5, 0.0078125]
+to = [1.0, 0.5, 0.0078125]

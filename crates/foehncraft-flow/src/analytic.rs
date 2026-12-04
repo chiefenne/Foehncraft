@@ -235,6 +235,42 @@ pub enum Analytic {
         #[serde(skip, default)]
         time: f64,
     },
+    /// A plane sound pulse of small amplitude in a gas at rest, along x
+    /// (linear acoustics, the solution of d'Alembert): with
+    /// g(s) = exp(−(s/w)²), the speed of sound a and ξ = x − x₀,
+    /// p = p₀ + ½ A (g(ξ − a t) + g(ξ + a t)),
+    /// u = A/(2 ρ a) (g(ξ − a t) − g(ξ + a t)).
+    /// The start pulse of height A splits into two pulses of height A/2
+    /// that run apart at the speed a. Exact for an amplitude far below the
+    /// absolute pressure and without friction and heat conduction, until
+    /// the pulses reach the ends of the domain (step 33, check V1).
+    SoundPulse {
+        /// Height A of the start pulse (Pa).
+        amplitude: f64,
+        /// Width w of the pulse (m).
+        width: f64,
+        /// x₀ of the start pulse (m).
+        #[serde(default)]
+        centre: f64,
+        /// Speed of sound a (m/s) of the gas at rest.
+        sound_speed: f64,
+        /// Mean pressure p₀ (Pa), relative to the operating pressure.
+        #[serde(default)]
+        pressure: f64,
+        /// Density (kg/m³), set by the case from `[fluid]`.
+        #[serde(skip, default)]
+        rho: f64,
+        /// Time (s) at which the solution is evaluated, set by the solver.
+        #[serde(skip, default)]
+        time: f64,
+    },
+}
+
+/// The two travelling halves g(ξ − a t), g(ξ + a t) of a sound pulse.
+fn sound_pulse(x: f64, centre: f64, width: f64, a: f64, t: f64) -> (f64, f64) {
+    let g = |s: f64| (-(s / width) * (s / width)).exp();
+    let xi = x - centre;
+    (g(xi - a * t), g(xi + a * t))
 }
 
 fn one() -> f64 {
@@ -373,6 +409,22 @@ impl Analytic {
                     0.0,
                 ]
             }
+            Self::SoundPulse {
+                amplitude,
+                width,
+                centre,
+                sound_speed,
+                rho,
+                time,
+                ..
+            } => {
+                let (right, left) = sound_pulse(x[0], centre, width, sound_speed, time);
+                [
+                    amplitude / (2.0 * rho * sound_speed) * (right - left),
+                    0.0,
+                    0.0,
+                ]
+            }
         }
     }
 
@@ -439,12 +491,24 @@ impl Analytic {
                         * f
                         * f
             }
+            Self::SoundPulse {
+                amplitude,
+                width,
+                centre,
+                sound_speed,
+                pressure,
+                time,
+                ..
+            } => {
+                let (right, left) = sound_pulse(x[0], centre, width, sound_speed, time);
+                pressure + 0.5 * amplitude * (right + left)
+            }
         }
     }
 
     /// True for a solution that changes in time.
     pub fn is_transient(&self) -> bool {
-        matches!(self, Self::TaylorGreen { .. })
+        matches!(self, Self::TaylorGreen { .. } | Self::SoundPulse { .. })
     }
 
     /// True when the pressure of the exact solution is known only up to a
@@ -459,7 +523,7 @@ impl Analytic {
 
     /// The solution at time `t` (steady solutions ignore it).
     pub fn at_time(mut self, t: f64) -> Self {
-        if let Self::TaylorGreen { time, .. } = &mut self {
+        if let Self::TaylorGreen { time, .. } | Self::SoundPulse { time, .. } = &mut self {
             *time = t;
         }
         self
@@ -475,7 +539,7 @@ impl Analytic {
                 *nu = viscosity / density;
                 *rho = density;
             }
-            Self::TaylorCouette { rho, .. } => *rho = density,
+            Self::TaylorCouette { rho, .. } | Self::SoundPulse { rho, .. } => *rho = density,
             Self::CouetteTranspiration { nu, .. } | Self::BuoyantSlot { nu, .. } => {
                 *nu = viscosity / density
             }
@@ -499,6 +563,7 @@ impl Analytic {
             Self::VariableDensity { .. } => 1.0,
             Self::Uniform { length, .. } => length,
             Self::TaylorGreen { length, .. } => length,
+            Self::SoundPulse { width, .. } => width,
             Self::TaylorCouette {
                 inner_radius,
                 outer_radius,
@@ -530,6 +595,13 @@ impl Analytic {
                     + 1.5 * mean_velocity.abs()
             }
             Self::TaylorGreen { velocity, .. } => velocity.abs(),
+            // the particle velocity of one travelling pulse
+            Self::SoundPulse {
+                amplitude,
+                sound_speed,
+                rho,
+                ..
+            } => (amplitude / (2.0 * rho * sound_speed)).abs(),
             // the largest |ρu| = π A over the smallest ρ = 1/(1 + a)
             Self::VariableDensity {
                 flux, temperature, ..

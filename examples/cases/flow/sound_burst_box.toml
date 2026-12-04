@@ -1,0 +1,107 @@
+# A tone burst from a membrane in the wall of a closed box: sound waves in
+# two dimensions with the all-speed compressible form (step 33, stage AS1).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/sound_burst_box.toml
+#
+# An ideal gas with the molar mass of air at rest in a closed box 1 m ×
+# 0.6 m, at 300 K and 101 325 Pa. A strip of the left wall around
+# y = 0.2 m (a Gaussian of width 3 cm) moves gas in and out like a
+# loudspeaker membrane: a burst at 1.5 kHz with a Gaussian envelope around
+# t = 1 ms, a velocity of up to ±0.5 m/s, and no net mass. The burst leaves
+# the wall as rings of high and low pressure, is mirrored by the floor and
+# has run 0.4 m into the box when the run ends at 2.4 ms.
+#
+# The incompressible solver refuses this case: a flow through the only
+# open boundary of a box has nowhere to go (BC014). With
+# `[energy] density = "compressible"` the gas stores it, and the pressure
+# equation carries the waves. In stage AS1 they travel at the isothermal
+# speed of sound √(R T/M) = 293.5 m/s (the energy equation is still the
+# temperature form, so the gas stays at 300 K); the total energy of stage
+# AS2 brings the adiabatic speed 347.2 m/s. The wave length is 0.196 m,
+# 31 cells; the time step is an acoustic Courant number of 0.23.
+#
+# The mass ledger of a step compares the change of the mass over the step
+# with the flow through the boundaries at its end. BDF2 closes the
+# continuity with its own weights of two steps, so with a flow that
+# changes in time the two differ by a few 10⁻³ of the flow although the
+# continuity is closed to the tolerance of the solver (with `bdf1` the
+# account closes to 3e-9, and the mass account of the whole run to 3e-12 kg).
+# `tolerance_step` is set for that; the ledger rows of the all-speed form
+# come with stage AS4.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.6, 0.00625]
+cells = [160, 96, 1]
+
+[constants]
+freq = 1500.0     # Hz
+t0 = 1.0e-3       # s, the middle of the burst
+tau = 0.6e-3      # s, the width of its envelope
+y0 = 0.2          # m, the middle of the membrane
+width = 0.03      # m, its width
+u0 = 0.5          # m/s, the largest velocity of the membrane
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[boundary.xmin]
+type = "velocity-inlet"  # the wall with the membrane: the normal velocity is zero away from it
+normal_velocity = "u0 * exp(-((y - y0) / width)^2) * sin(2 * pi * freq * t) * exp(-((t - t0) / tau)^2)"
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 5.0e-6
+end_time = 2.4e-3
+
+[solver]
+outer_iterations = 2
+outer_tolerance = 1e-10
+
+[balance]
+tolerance_step = 1e-2      # see the note on BDF2 above
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false

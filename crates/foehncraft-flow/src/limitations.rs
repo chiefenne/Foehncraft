@@ -256,6 +256,9 @@ pub fn features_in_use(case: &FlowCase) -> Vec<&'static str> {
             f.push("energy.turbulent");
         }
     }
+    if crate::compressible::wanted(case) {
+        f.push("compressible.all_speed");
+    }
     let solid = case
         .regions
         .values()
@@ -398,6 +401,9 @@ fn measured(case: &FlowCase, rep: &FlowReport) -> Vec<(&'static str, f64, f64, S
             tr.cfl_max,
             "largest Courant number".into(),
         ));
+    }
+    if let Some(m) = last.density.as_ref().and_then(|d| d.mach_max) {
+        out.push(("mach", m, m, "largest Mach number".into()));
     }
     if let Some(r) = &last.remediation {
         out.push((
@@ -745,6 +751,26 @@ pub fn of_run(case: &FlowCase, rep: &FlowReport) -> Vec<Limitation> {
             ));
         }
     }
+    // CMP010: the all-speed form (step 33) at an acoustic Courant number
+    // above one
+    if let Some(c) = rep
+        .solves
+        .iter()
+        .filter_map(|s| s.density.as_ref()?.compressible.as_ref()?.acoustic_courant)
+        .fold(None, |a: Option<f64>, c| Some(a.map_or(c, |a| a.max(c))))
+        .filter(|&c| c > 1.0)
+    {
+        out.push(Limitation::new(
+            diag::CMP_ACOUSTIC_COURANT,
+            Some("compressible.all_speed"),
+            format!(
+                "the acoustic Courant number of the last time step is {} (above one): the \
+                 backward differences damp sound waves at this step; a case that needs the \
+                 waves takes a smaller time step",
+                fmt(c)
+            ),
+        ));
+    }
     // LIM006: remediation
     if let Some(r) = rep
         .solves
@@ -845,6 +871,7 @@ mod tests {
             "scalar.thermal-wall-function",
             "energy.fluid",
             "energy.turbulent",
+            "compressible.all_speed",
             "cht.transient",
             "cht.steady",
             "cht.turbulent",

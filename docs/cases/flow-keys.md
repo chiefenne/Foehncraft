@@ -73,6 +73,7 @@ line (recipe 26).
 | `schedule[].at_step`, `schedule[].at_time` | none | transient: the step or the time (s) from whose start the values hold; the run lands a step on `at_time` |
 | `schedule[].set` | none | the settings that change, dotted keys of the case file (`solver.momentum.relaxation = 0.9`); only keys a re-read may change, without `run.limits.*` and `run.reread_every` |
 | `analytic.type` | none | exact solution for the checks: `uniform`, `couette`, `poiseuille` or `pipe-poiseuille` |
+| `analytic.amplitude`, `analytic.width`, `analytic.centre`, `analytic.sound_speed` | none, none, 0, none | `sound-pulse` (all-speed form, [recipe 397c](../recipes/energy.md#all-speed-compressible)): a Gaussian pressure pulse A exp(−((x − x_c)/w)²) in a gas at rest splits into two halves that run apart at the speed a (d'Alembert): p = p_ref + (A/2)(g(ξ − a t) + g(ξ + a t)), u = (A/(2 ρ a))(g(ξ − a t) − g(ξ + a t)); `analytic.pressure` is the level p_ref relative to the operating pressure (0); valid until a pulse reaches a boundary |
 | `analytic.lower`, `analytic.upper` | 0, 1 | channel walls (y) |
 | `analytic.wall_velocity` | 1 | Couette: speed of the upper wall |
 | `analytic.mean_velocity` | 1 (`buoyant-slot`: 0) | Poiseuille: mean velocity; `buoyant-slot`: the net flow U_m along +y of mixed convection (Aung & Worku, [recipe 272](../recipes/energy.md#natural-convection)), v = 6 U_m η(1 − η) + (g β ΔT D²/(48 ν))(ξ³ − ξ) |

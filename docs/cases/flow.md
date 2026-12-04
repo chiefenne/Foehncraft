@@ -325,6 +325,27 @@ on the [key page](../keys.md) and in [recipe
 | `flow/vd_closed_box_side_heated.toml` | generated hex 2D, 32 × 32 cells | check V7c.3: a closed box of air heated through one wall at 400 K for 2 s: p₀ rises to 117 630 Pa, the gas far from the wall is compressed to 321 K, the mass stays to round-off (10⁻¹⁵) | [gallery 195](../gallery/energy.md#variable-density), [recipe 195](../recipes/energy.md#variable-density) |
 | `flow/vd_mms_steady.toml` | generated hex 2D, 16² to 64² cells (3 levels) | check V7c.4: manufactured solution with ρ = 1/T, a divergence-free mass flux, the full stress and a closed volume (`tools/verification/vd_mms.py`); observed orders 2.22 and 1.92 (velocity), 1.86 and 1.90 (temperature), 1.8–2.2 required | [recipe 195](../recipes/energy.md#variable-density) |
 
+## All-speed compressible flow
+
+The all-speed compressible form of step 33 (D414 to D420, stage AS1):
+`[energy] density = "compressible"` makes the density follow the local
+pressure, ρ(p_op + p, T), and gives the pressure equation the storage and
+the convection of the density, so that it carries sound waves and a gas
+stores an inflow. Laminar, ideal gas, SIMPLEC and PISO on the CPU so far;
+the energy equation is still the temperature form, so sound travels at
+the isothermal speed √(R T/M) until stage AS2. The keys are on the [key
+page](../keys.md) and in [recipe
+397c](../recipes/energy.md#all-speed-compressible); the method and what
+is still to come are in the [step
+page](../requirements/step33-all-speed-compressible.md).
+
+| Case file | Mesh | Shows | Where |
+|---|---|---|---|
+| `flow/sound_pulse_tube.toml` | generated hex 2D, 400 × 1 cells | check V1: a pressure pulse of 100 Pa in a closed tube of 1 m splits into two of 50 Pa that run apart at 293.456 m/s (the solution of d'Alembert, `[analytic] type = "sound-pulse"`); after 1 ms the relative L2 velocity error is 8.1 × 10⁻⁴, the peaks stand at 49.97 Pa, the mass is exact; second order in Δt and Δx together | [gallery 397c](../gallery/energy.md#all-speed-compressible), [recipe 397c](../recipes/energy.md#all-speed-compressible) |
+| `flow/compressible_tube_filling.toml` | generated hex 2D, 40 × 1 cells | check V1b: a tube closed at the far end, filled at 1 m/s for 10 ms: the gas stores the inflow, mass and pressure rise by 1.105180 against e^0.1 = 1.105171 (first-order time scheme), the mass ledger of every step closes to 10⁻¹³; acoustic Courant number 1.2 (listed as a limitation, CMP010) | [recipe 397c](../recipes/energy.md#all-speed-compressible) |
+| `flow/cavity_re100_compressible.toml` | generated hex 2D, 64 × 64 cells | check V6: the lid-driven cavity at Re 100 with a gas at Mach 0.003 and a lid 3 K warmer: the centre-line velocities agree with the low-Mach form of stage 7c to 4 × 10⁻⁷ of the lid velocity, in the same 446 iterations; the closed cavity keeps its mass and the pressure level ends at 101 619 Pa (p₀ of the low-Mach form 101 618.4 Pa) | [recipe 397c](../recipes/energy.md#all-speed-compressible) |
+| `flow/sound_burst_box.toml` | generated hex 2D, 160 × 96 cells | a tone burst of 1.5 kHz from a membrane in the wall of a closed box 1 m × 0.6 m: rings of ±50 Pa leave the wall and are mirrored by the floor; an in-and-out flow through the only open boundary, which the incompressible solver refuses (BC014); the mass account of the run closes to 3 × 10⁻¹² kg | [gallery 397c](../gallery/energy.md#all-speed-compressible), [recipe 397c](../recipes/energy.md#all-speed-compressible) |
+
 ## Water and steam (IAPWS-IF97)
 
 The database materials `steam` and `water-if97` and the property form

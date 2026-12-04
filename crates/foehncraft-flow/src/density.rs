@@ -14,6 +14,12 @@
 //! Switched on by `[energy] density = "variable"` or by
 //! `[buoyancy] model = "variable-density"`; without it the density stays
 //! one number and every path is bit for bit as before.
+//!
+//! `[energy] density = "compressible"` (step 33, stage AS1) uses the same
+//! cell and face densities, time levels and mass source with the local
+//! absolute pressure in place of p₀: ρ = ρ(T, p_op) (p_op + p)/p_op of an
+//! ideal gas ([`Variable::set_pressure_factor`]); the terms of the pressure
+//! equation are in [`crate::compressible`].
 
 use crate::diag::{self, Diagnostic};
 use crate::materials::Curve;
@@ -33,6 +39,9 @@ pub enum DensityModel {
     /// ρ(T, p₀) from the fluid's density form in every cell and face
     /// (stage 7c, D151).
     Variable,
+    /// ρ(p, T) with the local pressure: the all-speed compressible form
+    /// (step 33, D414 to D420; an ideal gas, opt-in, D418).
+    Compressible,
 }
 
 impl DensityModel {
@@ -128,6 +137,12 @@ pub struct Variable {
     /// fluid: every path is then bit for bit that of stage 7c).
     of_cell: Vec<u32>,
     of_bface: Vec<u32>,
+    /// The all-speed form (step 33): the density follows the local
+    /// pressure through `pressure`.
+    compressible: bool,
+    /// The factor p_abs/p_op of the all-speed form per cell and per
+    /// boundary face (`None` in the low-Mach form: p₀ for all cells).
+    pressure: Option<(Vec<f64>, Vec<f64>)>,
 }
 
 /// The equation of state of one further fluid of a case of several fluids
@@ -271,6 +286,54 @@ impl Variable {
         self.molar = f;
     }
 
+    /// True for the all-speed form (`[energy] density = "compressible"`).
+    pub fn is_compressible(&self) -> bool {
+        self.compressible
+    }
+
+    /// The operating pressure p_op (Pa) of the density curve.
+    pub fn operating_pressure(&self) -> f64 {
+        self.p_op
+    }
+
+    /// Sets the factor p_abs/p_op of the all-speed form per cell and per
+    /// boundary face (step 33, stage AS1), for the next refresh.
+    pub fn set_pressure_factor(&mut self, f: Option<(Vec<f64>, Vec<f64>)>) {
+        self.pressure = f;
+    }
+
+    /// Takes the mass of the current state as the start mass: the
+    /// all-speed form after the start pressure is set (the setup knows the
+    /// operating pressure only).
+    pub(crate) fn start_mass_from_state(&mut self) {
+        self.mass_start = self.mass_sum();
+        self.mass = self.mass_start.value();
+    }
+
+    /// The mass of the start state (kg).
+    pub(crate) fn start_mass(&self) -> f64 {
+        self.mass_start.value()
+    }
+
+    /// The cell volumes of the own cells (m³).
+    pub(crate) fn volumes(&self) -> &[f64] {
+        &self.volume
+    }
+
+    /// The pressure factor of cell `c` (1 in the low-Mach form).
+    fn pc(&self, c: usize) -> f64 {
+        self.pressure
+            .as_ref()
+            .map_or(1.0, |(p, _)| p.get(c).copied().unwrap_or(1.0))
+    }
+
+    /// The pressure factor of boundary face `fb` (1 in the low-Mach form).
+    fn pb(&self, fb: usize) -> f64 {
+        self.pressure
+            .as_ref()
+            .map_or(1.0, |(_, p)| p.get(fb).copied().unwrap_or(1.0))
+    }
+
     /// The molar factor of cell `c` (1 without species).
     fn fc(&self, c: usize) -> f64 {
         self.molar
@@ -298,11 +361,19 @@ impl Variable {
                 .exact_sum();
             self.p0 = self.mass * self.p_op / s;
         }
-        self.rho = t
-            .iter()
-            .enumerate()
-            .map(|(c, &tc)| self.at_cell(c, tc) * self.fc(c))
-            .collect();
+        self.rho = match self.pressure.is_some() {
+            // the all-speed form: the local pressure (step 33)
+            true => t
+                .iter()
+                .enumerate()
+                .map(|(c, &tc)| self.at_cell(c, tc) * self.fc(c) * self.pc(c))
+                .collect(),
+            false => t
+                .iter()
+                .enumerate()
+                .map(|(c, &tc)| self.at_cell(c, tc) * self.fc(c))
+                .collect(),
+        };
         let ni = self.neighbour.len();
         let nf = self.owner.len();
         self.rho_face = (0..nf)
@@ -311,6 +382,8 @@ impl Variable {
                     let w = self.weight[f];
                     w * self.rho[self.owner[f] as usize]
                         + (1.0 - w) * self.rho[self.neighbour[f] as usize]
+                } else if self.pressure.is_some() {
+                    self.at_bface(f - ni, tb[f - ni]) * self.fb(f - ni) * self.pb(f - ni)
                 } else {
                     self.at_bface(f - ni, tb[f - ni]) * self.fb(f - ni)
                 }
@@ -438,7 +511,7 @@ impl Variable {
 pub fn wanted(case: &crate::case::FlowCase) -> bool {
     case.energy
         .as_ref()
-        .is_some_and(|e| e.density == DensityModel::Variable)
+        .is_some_and(|e| e.density != DensityModel::Constant)
         || case.buoyancy.model == crate::buoyancy::Model::VariableDensity
 }
 
@@ -526,6 +599,11 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         }
         return Ok(());
     }
+    // the all-speed form (step 33): its own checks first (CMP001, CMP002)
+    let compressible = crate::compressible::wanted(case);
+    if compressible {
+        crate::compressible::validate(case)?;
+    }
     let Some(e) = case.energy.as_ref() else {
         return Err(diag::err(
             Diagnostic::new(
@@ -589,7 +667,9 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             .key("energy.thermodynamic_pressure"),
         ));
     }
-    if !closed && !open && !crate::phase::any(case) {
+    // (in the all-speed form the pressure of a closed domain follows its
+    // mass by itself)
+    if !closed && !open && !crate::phase::any(case) && !compressible {
         return Err(diag::err(
             Diagnostic::new(
                 diag::BUO_CLOSED,
@@ -726,6 +806,8 @@ pub fn setup(
         others,
         of_cell,
         of_bface,
+        compressible: e.density == DensityModel::Compressible,
+        pressure: None,
     };
     // the start state at the operating pressure: its mass is that of the
     // closed volume
@@ -757,6 +839,8 @@ pub fn attach(
     if let Some(v) = setup(case, &fl.disc, &t, &tb, molar, Some(mesh))? {
         fl.density = Some(Box::new(v));
     }
+    // the all-speed form (step 33): its state, before the first density
+    crate::compressible::attach(fl, case)?;
     fl.refresh_density()
 }
 
@@ -783,6 +867,11 @@ pub struct Summary {
     /// largest density of its cells (kg/m³).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fluids: Vec<FluidRange>,
+    /// The all-speed form (step 33): the pressure range, the acoustic
+    /// Courant number and the pressure solves (`None` in the low-Mach
+    /// form).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compressible: Option<crate::compressible::Summary>,
 }
 
 /// The density range of one fluid of a case of several fluids.
@@ -817,6 +906,8 @@ pub(crate) fn summary_on(
         return Ok(None);
     }
     let t = fl.fluid_temperature()?;
+    // the all-speed form (step 33)
+    let compressible = crate::compressible::summary(fl)?;
     let u = fl.f.u;
     let ux = fl.dev.download(u.x)?;
     let uy = fl.dev.download(u.y)?;
@@ -849,7 +940,7 @@ pub(crate) fn summary_on(
         hi = o.comm.max(hi);
         mach_max = mach_max.map(|m| o.comm.max(m));
     }
-    if let Some(m) = mach_max.filter(|&m| m > 0.3) {
+    if let Some(m) = mach_max.filter(|&m| m > 0.3 && !d.compressible) {
         warnings.push(Diagnostic::new(
             diag::VD_MACH,
             format!(
@@ -876,5 +967,6 @@ pub(crate) fn summary_on(
                 rho_max,
             })
             .collect(),
+        compressible,
     }))
 }

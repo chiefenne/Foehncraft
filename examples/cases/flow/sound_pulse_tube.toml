@@ -1,0 +1,95 @@
+# A sound pulse in a closed tube: the all-speed compressible form carries
+# pressure waves at the speed of sound (step 33, stage AS1, check V1).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/sound_pulse_tube.toml
+#
+# An ideal gas with the molar mass of air at rest in a tube 1 m long, at
+# 300 K and 101 325 Pa. At the start a pressure pulse of 100 Pa
+# (a Gaussian of width 5 cm) sits in the middle. It splits into two pulses
+# of 50 Pa that run apart at the speed of sound (the solution of
+# d'Alembert, `[analytic] type = "sound-pulse"`); the run ends at 1 ms,
+# before they reach the closed ends.
+#
+# `[energy] density = "compressible"` makes the density follow the local
+# pressure, ρ = (p_op + p) M/(R T), and adds the storage and the convection
+# of the density to the pressure equation. In stage AS1 the energy equation
+# is still the temperature form without the work of the pressure, so the
+# gas stays at 300 K and the waves travel at the isothermal speed of sound
+# a = √(R T/M) = 293.456 m/s; the total energy of stage AS2 brings the
+# adiabatic speed √γ a = 347.2 m/s. After 1 ms the pulses stand at
+# x = 0.5 ± 0.2935 m.
+#
+# The time step of 2e-6 s is an acoustic Courant number of 0.23 on the 400
+# cells; the error against the exact solution falls with the second power
+# of the time step and the cell size (BDF2, central differences).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.0025, 0.0025]
+cells = [400, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[analytic]
+type = "sound-pulse"
+amplitude = 100.0          # Pa
+width = 0.05               # m
+centre = 0.5               # m
+sound_speed = 293.45614    # m/s, √(R T/M): isothermal in stage AS1
+
+[initial]
+from_analytic = true
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 2.0e-6
+end_time = 1.0e-3
+
+[solver]
+outer_iterations = 3
+outer_tolerance = 1e-10
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false

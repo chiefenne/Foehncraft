@@ -42,6 +42,7 @@ pub mod case;
 pub mod checkpoint;
 pub mod chemistry;
 pub mod cht;
+pub mod compressible;
 pub mod conduction;
 pub mod console;
 pub mod control;

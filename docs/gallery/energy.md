@@ -24,6 +24,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 387e | [The energy equation of a mixture in its sensible enthalpy: the jet flame closes its balance and burns hotter](#mixture-enthalpy) | 7 | `[energy] mixture_enthalpy`, `mixture_enthalpy_start`, h-form of D150 for mixtures |
 | 186 | [A warm strip in a closed air enclosure, and a stratified box that stays at rest](#buoyancy) | 7 | `[gravity]`, `[buoyancy] model = "boussinesq"`, `expansion_coefficient`, `static_pressure` |
 | 195 | [Air between walls at 960 K and 240 K, a heated duct and two closed boxes](#variable-density) | 7 | `[energy] density = "variable"`, `thermodynamic_pressure`, `pressure_work`, `[buoyancy] model = "variable-density"`, `density` |
+| 397c | [Sound waves in a gas: a tone burst from a membrane in a closed box, and a pulse on the exact solution](#all-speed-compressible) | step 33 | `[energy] density = "compressible"`, `[analytic] type = "sound-pulse"`, `flow.json` `density.compressible`, CMP001–CMP003, CMP010 |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -1087,6 +1088,65 @@ target/release/foehn flow examples/cases/flow/vd_closed_box_side_heated.toml --o
 pip install matplotlib h5py numpy
 python3 -m tools.plot.variable_density docs/figures/gallery output/cavity output/duct \
     output/box output/side
+```
+
+---
+
+<a id="all-speed-compressible"></a>
+## 397c. Sound waves in a gas: a tone burst from a membrane in a closed box, and a pulse on the exact solution
+
+<img src="../figures/gallery/sound_burst_box.png" alt="Left: the pressure in a closed box of air 1 m wide and 0.6 m tall, 2.4 ms after a strip of the left wall at a height of 20 cm began to move in and out at 1.5 kHz, as the difference to the operating pressure of 101 325 Pa from −61 Pa (blue) to +48 Pa (red): curved bands of high and low pressure, about 20 cm from crest to crest, spread from the strip as rings; the front has reached x = 55 cm and the right half of the box is still at rest (yellow); along the floor the rings meet their reflections and the pressure is highest and lowest there. Right: the speed of the gas, up to 0.15 m/s: the same rings as bands of speed, twice as many because the gas moves forwards in a crest and backwards in a trough, strongest at the floor around x = 33 cm and 43 cm" width="800" height="257">
+
+**A tone burst in a closed box (step 33, stage AS1).**
+`sound_burst_box.toml` is an ideal gas with the molar mass of air at rest
+in a closed box 1 m × 0.6 m, at 300 K and 101 325 Pa. A strip of the left
+wall (a Gaussian of width 3 cm around y = 20 cm) moves gas in and out
+like a loudspeaker membrane: a burst at 1.5 kHz with a Gaussian envelope,
+at most ±0.5 m/s, no net mass. The incompressible solver and the low-Mach
+form refuse this case, because a flow through the only open boundary of a
+box has nowhere to go (BC014). `[energy] density = "compressible"` makes
+the density follow the local pressure, ρ = (p_op + p) M/(R T), and gives
+the pressure equation the storage and the convection of the density
+(Karki & Patankar 1989; Demirdžić, Lilek & Perić 1993). The gas then
+stores the flow, and the pressure equation carries it away as sound: rings
+of −61 to +48 Pa leave the membrane, are mirrored by the floor and have
+run 0.4 m into the box after 2.4 ms. The wave length is 0.196 m (31
+cells) and the time step an acoustic Courant number of 0.23; the run
+takes 30 s on one core, and the mass account of the run closes to
+3 × 10⁻¹² kg.
+In stage AS1 the energy equation is still the temperature form without
+the work of the pressure, so the gas stays at 300 K and the waves travel
+at the isothermal speed of sound √(R T/M) = 293.5 m/s; the total energy
+of stage AS2 brings the adiabatic speed 347.2 m/s.
+
+<img src="../figures/gallery/sound_pulse_tube.png" alt="Left: the pressure above the operating pressure along a closed tube of 1 m. A grey dashed Gaussian pulse of 100 Pa stands in the middle at the start; after 1 ms two pulses of 50 Pa stand at x = 0.21 m and 0.79 m, the computed values (red dots, 400 cells) on the exact black curve. Right: the velocity of the gas after 1 ms: −0.145 m/s in the pulse that runs to the left and +0.145 m/s in the one that runs to the right, zero between them, blue dots on the exact black curve" width="800" height="240">
+
+**A pulse on the exact solution (check V1).**
+`sound_pulse_tube.toml` starts a pressure pulse of 100 Pa in the middle
+of a closed tube. It splits into two pulses of 50 Pa that run apart at
+the speed of sound, the solution of d'Alembert (`[analytic] type =
+"sound-pulse"`), and the gas in each moves at u = ±p′/(ρ a). After 1 ms
+the pulses stand at 0.5 ± 0.2935 m: the relative L2 error of the velocity
+is 8.1 × 10⁻⁴ on 400 cells with Δt = 2 µs, the peaks are 49.97 Pa, and
+with Δt and Δx halved together the error falls at second order (BDF2,
+central differences). A time step ten times larger (an acoustic Courant
+number of 2.3) stays stable and damps the waves (the peaks are 47.8 Pa),
+which the run lists as a limitation (CMP010). `compressible_tube_filling.toml` fills a tube closed
+at the far end at 1 m/s: mass and pressure rise by the exact e^(u t/L)
+(1.105180 against 1.105171 after 10 ms with the first-order time scheme).
+`cavity_re100_compressible.toml` is the low-Mach limit: at Mach 0.003 the
+lid-driven cavity gives the flow of the low-Mach form of [gallery
+195](#variable-density) to 4 × 10⁻⁷ of the lid velocity in the same 446
+iterations, and the closed cavity keeps its mass.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/sound_burst_box.toml --out output/burst
+target/release/foehn flow examples/cases/flow/sound_pulse_tube.toml --out output/pulse
+target/release/foehn flow examples/cases/flow/compressible_tube_filling.toml --out output/filling
+target/release/foehn flow examples/cases/flow/cavity_re100_compressible.toml --out output/cavity
+pip install matplotlib h5py numpy
+python3 -m tools.plot.sound_waves docs/figures/gallery output/burst output/pulse
 ```
 
 ---

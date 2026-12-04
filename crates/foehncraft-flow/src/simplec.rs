@@ -1247,6 +1247,9 @@ pub struct Flow {
     vof_mass_source: bool,
     /// The grid of a deforming mesh in the current step (D91, stage MS0).
     pub(crate) grid: Option<Box<crate::motion::Grid>>,
+    /// The all-speed compressible form (step 33): ρ(p, T) with the local
+    /// pressure and the density terms of the pressure equation.
+    pub compressible: Option<Box<crate::compressible::State>>,
 }
 
 /// The driving of one periodic pair: a uniform body force β t̂ along the
@@ -1879,6 +1882,7 @@ impl Flow {
             grid: None,
             density_source: None,
             vof_mass_source: false,
+            compressible: None,
         })
     }
 
@@ -2142,6 +2146,14 @@ impl Flow {
             self.conv = Some(Convective { hold: true, ..cv });
         }
         self.update_boundaries()?;
+        if self.compressible.is_some() {
+            // the all-speed form (step 33): the density and the mass of
+            // the start pressure
+            self.refresh_density()?;
+            if let Some(d) = self.density.as_deref_mut() {
+                d.start_mass_from_state();
+            }
+        }
         self.gradients()?;
         let a = self.flux_args(None, self.w.zero_face, None);
         self.dev.mass_flux(&a, self.f.mass_flux)
@@ -2852,21 +2864,30 @@ impl Flow {
             let pos = self.disc.sell.pos(self.part_references[i], 0);
             self.dev.scale_entry(w.pval, pos, 2.0)?;
         }
+        // the all-speed form (step 33): the storage and the convection of
+        // the density; the matrix is then not symmetric (BiCGStab)
+        let compressible = self.compressible_rows(m)?;
         self.dev.sync()?;
         self.timings.pressure_assembly += t.elapsed().as_secs_f64();
-        self.pressure_amg(rebuild)?;
         let s = self.settings.clone();
+        let preconditioner = if compressible {
+            self.compressible_preconditioner(rebuild)?
+        } else {
+            self.pressure_amg(rebuild)?;
+            s.pressure.preconditioner
+        };
         let t = Instant::now();
         self.dev.fill(w.pc, 0.0)?;
         let (it, _) = self.dev.solve(
             w.pval,
             w.prhs,
             w.pc,
-            s.pressure.preconditioner,
-            true,
+            preconditioner,
+            !compressible,
             s.pressure_tol(self.transient),
             s.pressure.max_iter,
         )?;
+        self.compressible_solved(it);
         if let Some(shift) = self.reference_value(w.pc)? {
             self.dev.subtract(w.pc, shift)?;
         }
@@ -2899,6 +2920,8 @@ impl Flow {
     pub(crate) fn corrections(&mut self, m: Buf, alpha_p: f64) -> Result<()> {
         let (f, w) = (self.f, self.w);
         self.dev.correct_fluxes(w.cf, m, w.pc, w.mc)?;
+        // the all-speed form (step 33): the density part of the correction
+        self.compressible_fluxes()?;
         // gradient of p': zero on pressure boundaries, zero normal gradient
         // elsewhere
         self.dev.gradient(
@@ -2924,7 +2947,14 @@ impl Flow {
         }
         self.dev.correct_velocity(w.dc, w.gpc, f.u)?;
         self.drive_mass_flow()?;
-        self.dev.lincomb(f.p, 1.0, f.p, alpha_p, w.pc)
+        self.dev.lincomb(f.p, 1.0, f.p, alpha_p, w.pc)?;
+        if self.compressible.is_some() {
+            // the density of the new pressure; a steady closed domain
+            // keeps its mass
+            self.refresh_density()?;
+            self.compressible_closed_level()?;
+        }
+        Ok(())
     }
 
     /// Rebuilds the AMG hierarchy of a restart from the stored pressure
@@ -3237,9 +3267,14 @@ impl Flow {
         let tb = self.fluid_boundary_temperature(&t)?;
         // the molar mass of a species mixture (SF1)
         let molar = self.scalars.as_ref().and_then(|s| s.species_molar_factor());
+        // the local pressure of the all-speed form (step 33)
+        let factor = self.compressible_pressure_factor()?;
         let d = self.density.as_deref_mut().expect("density");
         if molar.is_some() {
             d.set_molar(molar);
+        }
+        if factor.is_some() {
+            d.set_pressure_factor(factor);
         }
         d.refresh(&t, &tb);
         self.dev.set_density(&d.rho, &d.rho_face)?;

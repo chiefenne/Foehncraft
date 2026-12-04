@@ -3735,6 +3735,13 @@ fn run_one<F: FnMut(&str)>(
         // two phases (MP3): the volume account of both
         _ if sol.phys.two_fluid_volume.is_some() => sol.phys.two_fluid_volume.unwrap_or(0.0),
         (Some(b), true) => b.mass.relative,
+        // the all-speed form (step 33): the gas stores mass, the check is
+        // the continuity of the last step with the weights of its time
+        // scheme
+        _ if density.as_ref().is_some_and(|d| d.compressible.is_some()) => density
+            .as_ref()
+            .and_then(|d| d.compressible.as_ref()?.continuity)
+            .unwrap_or(0.0),
         _ if big > 0.0 => total / big,
         _ => 0.0,
     };
@@ -3853,7 +3860,14 @@ fn run_one<F: FnMut(&str)>(
                 rows,
             ));
         }
+        // the all-speed form of stage AS1 (step 33) keeps the temperature
+        // equation without the work of the pressure: its first law is
+        // printed, the check comes with the total energy of stage AS2
+        let checked = !crate::compressible::wanted(&case);
         for (fs, what) in [(&first_law, "last step"), (&first_law_run, "run")] {
+            if !checked {
+                break;
+            }
             for d in crate::first_law::findings(fs, case.balance.tolerance_energy, what) {
                 lg.warn(&format!("{}: {}", d.code, d.message));
                 steer.event(d.code, steps_total, &d.message);

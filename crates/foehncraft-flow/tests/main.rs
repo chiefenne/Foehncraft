@@ -23,6 +23,7 @@ mod bcs;
 mod broken_inputs;
 mod buoyancy;
 mod cht;
+mod compressible;
 mod curvature;
 mod derived;
 mod energy;

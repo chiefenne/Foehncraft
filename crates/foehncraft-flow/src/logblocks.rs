@@ -107,19 +107,25 @@ pub fn files(case: &FlowCase, desc: &str, out: &Path) -> Frame {
 }
 
 /// The flow category of the run-control frame: laminar (Stokes without
-/// convection) or turbulent with the model and its wall treatment.
+/// convection) or turbulent with the model and its wall treatment; the
+/// all-speed form of step 33 is named as compressible.
 fn flow_category(case: &FlowCase) -> String {
     let t = &case.turbulence;
+    let kind = if crate::compressible::wanted(case) {
+        "compressible (all-speed)"
+    } else {
+        "incompressible"
+    };
     if !t.is_laminar() {
         format!(
-            "incompressible, turbulent ({}, {})",
+            "{kind}, turbulent ({}, {})",
             t.model.name(),
             t.treatment().name()
         )
     } else if case.flow.convection {
-        "incompressible, laminar".to_string()
+        format!("{kind}, laminar")
     } else {
-        "incompressible, laminar, Stokes (convection off)".to_string()
+        format!("{kind}, laminar, Stokes (convection off)")
     }
 }
 

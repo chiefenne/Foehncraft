@@ -23,6 +23,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 387e | [Close the energy balance of a reacting mixture, or get the old temperature form back](#mixture-enthalpy) |
 | 186 | [Switch on gravity and buoyancy; which pressure do my boundary values mean](#buoyancy) |
 | 195 | [Let the density of a gas follow its temperature (low-Mach variable density)](#variable-density) |
+| 397c | [Let the density of a gas follow the local pressure: sound waves and a gas that stores an inflow (all-speed compressible form)](#all-speed-compressible) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -1015,6 +1016,135 @@ target/release/foehn flow examples/cases/flow/vd_heated_duct.toml --out output/d
 target/release/foehn flow examples/cases/flow/vd_closed_box_heating.toml --out output/box
 target/release/foehn flow examples/cases/flow/vd_closed_box_side_heated.toml --out output/side
 target/release/foehn flow examples/cases/flow/vd_mms_steady.toml --out output/vd_mms
+```
+
+<a id="all-speed-compressible"></a>
+## 397c. Let the density of a gas follow the local pressure: sound waves and a gas that stores an inflow (all-speed compressible form)
+
+**When.** A gas whose pressure changes in space or quickly in time by
+more than the low-Mach model of [recipe 195](#variable-density) allows:
+sound and pressure waves in a duct or a box, a volume that is filled or
+emptied through one opening, later (stages AS2 to AS4b of [step
+33](../requirements/step33-all-speed-compressible.md)) flow at a Mach
+number above 0.3, shocks and a piston that compresses the gas. Below
+Mach 0.3 without waves the low-Mach form gives the same flow and is the
+one to use: it has turbulence, gravity, regions and the GPU, which the
+all-speed form of stage AS1 does not have yet.
+
+**Switch it on.** One key in `[energy]`, the third value beside
+`"constant"` and `"variable"`:
+
+```toml
+[fluid]
+material = "air"                    # an ideal gas (a molar mass, density form "ideal-gas")
+temperature = 300.0
+operating_pressure = 101325.0       # p_op, absolute (Pa)
+
+[energy]
+initial = 300.0
+density = "compressible"            # ρ = (p_op + p) M/(R T) in every cell and face
+```
+
+The density follows the local absolute pressure p_op + p and the
+temperature. The pressure equation gains the storage of the density
+(ψ V/Δt p′ with ψ = ∂ρ/∂p) and its convection (the mass flux times ψ/ρ of
+the upwind cell), after Karki & Patankar (1989) and Demirdžić, Lilek &
+Perić (1993); with ψ = 0 it is the pressure equation of every other
+case, and cases without the key are bitwise unchanged. The matrix is no
+longer symmetric, so the solve is BiCGStab; the preconditioner is chosen
+per solve (Jacobi when the storage term dominates, at a small acoustic
+Courant number, else the multigrid). SIMPLEC (steady) and PISO
+(transient, `bdf1` or `bdf2`) work; nothing else has to be set.
+
+**The time step.** The scheme is implicit and stable at any time step,
+but a wave is resolved only when the acoustic Courant number (|u| + a)
+Δt/Δx stays below about one; 0.2 to 0.5 keeps a wave over tens of wave
+lengths, and 30 cells per wave length give an error below 1 %
+(`sound_pulse_tube.toml`: relative L2 error 8 × 10⁻⁴ with 0.23 on 400
+cells). Above one the waves are damped and the run lists CMP010 with the
+number under its limitations, not as a warning: for a slow filling or a
+steady flow a large step is the right choice
+(`compressible_tube_filling.toml` runs at 1.2). Two or three outer
+iterations per step (`solver.outer_iterations`) are enough for waves.
+
+**Closed domains.** A transient closed domain needs no pressure boundary
+and no reference cell: the storage term fixes the pressure level from the
+mass in the domain (the check says so, BC015). So an inflow without an
+outlet is allowed, and the gas stores it; give the inflow as a
+`velocity-inlet` with `normal_velocity`, which may be an expression of
+position and time:
+
+```toml
+[boundary.xmin]                     # a membrane in a wall: in and out, no net mass
+type = "velocity-inlet"
+normal_velocity = "u0 * exp(-((y - y0) / width)^2) * sin(2 * pi * freq * t)"
+[boundary.xmin.energy]
+temperature = 300.0
+```
+
+A steady closed domain keeps the mass of its start state, and the
+pressure level is a result (`cavity_re100_compressible.toml`: 101 619 Pa
+after the gas has warmed by the lid); a steady case with an inflow and no
+outlet has no solution and is refused (BC014).
+
+**Check a wave against the exact solution.** `[analytic] type =
+"sound-pulse"` is a Gaussian pressure pulse that splits into two halves
+running apart at the speed of sound (d'Alembert), with `[initial]
+from_analytic = true` as the start field; the run reports the velocity
+and pressure errors, and a sweep gives the observed order:
+
+```toml
+[analytic]
+type = "sound-pulse"
+amplitude = 100.0                   # Pa
+width = 0.05                        # m
+centre = 0.5                        # m
+sound_speed = 293.45614             # m/s, see below
+```
+
+**Which speed of sound.** In stage AS1 the energy equation is still the
+temperature form of stage 7 without the work of the pressure, so a wave
+does not warm or cool the gas and travels at the isothermal speed
+√(R T/M), 293.5 m/s for air at 300 K. The real, adiabatic speed √(γ R
+T/M) = 347.2 m/s comes with the total energy of stage AS2; until then
+wave speeds and resonance frequencies are low by √γ (15 % for air).
+Stored mass, pressure levels and low-Mach flows are not affected.
+
+**Interpreting the results.** The pressure field `p` is relative to the
+operating pressure, as everywhere; `flow.json` has under
+`solves[].density.compressible` the operating pressure, the range of the
+absolute pressure, the acoustic Courant number of the last step, the
+continuity error (storage with the weights of the time scheme plus the
+flow through the boundaries, relative to the larger of the two), and the
+number of pressure solves, their iterations and how many took the Jacobi
+preconditioner. `history.csv` has `mass`, `rho_min` and `rho_max` per
+step. The log names the flow category "compressible (all-speed)".
+
+**Not yet (refused with CMP001 or CMP002, each with its stage).**
+Turbulence models, gravity and buoyancy, solid and several fluid
+regions, species, sprays, two fluids, immersed bodies, radiation, a
+deforming mesh (AS4), the coupled algorithm (AS1b), Crank–Nicolson, the
+GPU backends (AS5), several ranks, a density that is not an ideal gas
+(real gas, AS4b), `thermodynamic_pressure` and `pressure_work` (the local
+pressure replaces both). Passive scalars, a restart, periodic meshes,
+convective outlets, wall mass fluxes and rotating zones are refused as
+for the low-Mach form (ENE006). A pressure that is not
+positive stops the run (CMP003). The first-law check of the energy ledger
+is off until AS2 (the table is printed), and with `bdf2` and a boundary
+flow that changes in time the mass ledger of a step differs from the
+discrete continuity by a few 10⁻³ of the flow, although the continuity
+is closed and the mass account of the whole run closes
+(`sound_burst_box.toml` sets `[balance] tolerance_step` for it; the ledger rows of the all-speed form come with AS4). The face
+density is interpolated centrally: the validated range ends at Mach 0.3
+(LIM002 above it) until the upwind-biased density and the boundaries of
+stage AS3.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/sound_pulse_tube.toml --out output/pulse
+target/release/foehn flow examples/cases/flow/compressible_tube_filling.toml --out output/filling
+target/release/foehn flow examples/cases/flow/cavity_re100_compressible.toml --out output/cavity
+target/release/foehn flow examples/cases/flow/sound_burst_box.toml --out output/burst
 ```
 
 <a id="natural-convection"></a>
