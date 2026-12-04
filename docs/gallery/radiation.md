@@ -196,6 +196,26 @@ cargo test --release -p foehncraft-radiation --test trace
 emitter kind, point, what happens there, position, the fraction of the
 energy left), for ParaView or any plotting tool.
 
+<img src="../figures/gallery/radiation_furnace_hero.jpg" alt="Cutaway of the box furnace on a dark background, the near half taken off at the flame plane: the plane shows the gas temperature of the flame from the burner disc; the seven cooled tubes under the roof, the floor and the far walls are coloured by the net radiative flux into them; paths of energy bundles cross the chamber, cyan from the gas and magenta from the walls, fading as the gas absorbs them; the flue gas opening is outlined on the back wall" width="800" height="450">
+
+**The hero image** of the same furnace from one call of 8 million bundles
+(about 75 s on four cloud cores): the near half is taken off at the flame
+plane, which shows the gas temperature; behind the tube bank the plane is
+cut away in a step so the far side wall shows. Walls, floor and tubes carry
+the net radiative flux, smoothed over patches of about 0.25 m against the
+Monte Carlo noise of single faces; 45 of 120 traced paths run in front of
+the plane. The cooled tubes take up 712 kW (102 kW/m²). The flame is the
+prescribed one of the example; the radiation is the solver's.
+
+```
+pip install gmsh meshio pyvista matplotlib
+python3 examples/meshes/furnace.py --out output/furnace.msh
+cargo run --release -p foehncraft-radiation --example furnace -- \
+    output/furnace.msh output/furnace 8000000 120
+python3 examples/applications/radiation_furnace/hero.py \
+    output/furnace.msh output/furnace radiation_furnace_hero.png
+```
+
 [↑ back to top](#thermal-radiation)
 
 <a id="radiation-gaps"></a>
