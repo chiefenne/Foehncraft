@@ -4,7 +4,7 @@
 
 Every feature a case file can switch on, with its grade, the evidence that checks it and the known gaps. The table of features is [features.toml](features.toml), written by hand and reviewed in pull requests; the grades are computed from it and from the last [verification manual](manual.md) (runs of Foehncraft 1.1.0 (b35bc269d4e1)), never typed in. The same as data: [grades.json](grades.json).
 
-**185 features: 49 verified, 133 partial, 3 unverified.**
+**189 features: 49 verified, 137 partial, 3 unverified.**
 
 ## How a grade is computed
 
@@ -106,6 +106,7 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Conjugate heat transfer | [Cycle-averaged coupling of a periodic flow with its solids](#cht-cycle-coupling) | partial |
 | Conjugate heat transfer | [Frozen-flow march of a transient conjugate run](#cht-frozen-flow) | partial |
 | Conjugate heat transfer | [Several fluids and materials in one case (fluid parts)](#cht-several-fluids) | partial |
+| Conjugate heat transfer | [Heat pipes: phase-change interface between a wick and its vapour (D401, D403)](#cht-heat-pipe) | partial |
 | Conjugate heat transfer | [Periodic conjugate heat transfer: pairs through fluids and solids, the developed temperature per fluid](#cht-periodic) | partial |
 | Conjugate heat transfer | [Thermal radiation across gas gaps and enclosures of a conjugate case: Monte Carlo bundles coupled to the energy equation, periodic wrap (R1b)](#cht-radiation) | partial |
 | Conjugate heat transfer | [Weighted sum of grey gases for H2O/CO2 gas in coupled radiation: published sets or an own table, one Monte Carlo call per grey gas (RA2, R1f)](#cht-radiation-wsgg) | partial |
@@ -114,6 +115,13 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Conjugate heat transfer | [Contact resistances and thin walls](#cht-contact-thin-wall) | verified |
 | Conjugate heat transfer | [Orthotropic solids (axes per region)](#cht-orthotropic) | verified |
 | Conjugate heat transfer | [Heat sources per region](#cht-region-source) | partial |
+| Flow models | [Porous regions of one temperature with an effective conductivity (D402)](#porous-one-temperature) | partial |
+| Flow models | [Porous regions with a direction-dependent Darcy-Forchheimer resistance (D270, PM1)](#porous-darcy-forchheimer) | partial |
+| Flow models | [Gas and matrix temperatures in porous regions, monolithic (D271, D272, PM2)](#porous-two-temperatures) | partial |
+| Flow models | [Species transport of an ideal-gas mixture with mixture properties (L2, steam furnace SF1)](#species-transport) | partial |
+| Flow models | [Gas-phase chemistry: mechanisms, stiff 0D reactor and chemical equilibrium (L2, steam furnace SF2a)](#chemistry-reactor) | partial |
+| Flow models | [Gas-phase chemistry in the cells of a transient laminar flow with heat release, the 1D premixed flame (L2, steam furnace SF2b)](#chemistry-flow) | partial |
+| Flow models | [Turbulent flames: eddy dissipation concept with the stiff integrator in the fine structures, eddy dissipation model as fallback, steady and transient RANS (L2, steam furnace SF3)](#chemistry-turbulent) | partial |
 | Radiation | [Line-by-line reference of gas radiation: Voigt spectra from HITRAN/HITEMP or synthetic lines, the exact slab, spectral Monte Carlo in slabs and boxes (RA3, part 1)](#radiation-lbl) | partial |
 | Radiation | [k-distribution tables, the FSCK slab and our own WSGG fit from line-by-line spectra (RA3, part 2)](#radiation-kdist) | partial |
 | Radiation | [SLW model and ALBDF tables from line-by-line spectra (RA4 groundwork)](#radiation-slw) | partial |
@@ -181,12 +189,6 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Sprays | [Injector device surfaces: standard gasoline and diesel tips or the user's STL, placed and written with the spray (D343 to D345)](#sprays-injector-device-surfaces) | partial |
 | Sprays | [ECN liquid length (projected liquid volume) and vapour penetration (Spray A, SA3, D315)](#sprays-ecn-diagnostics) | partial |
 | Sprays | [Condensation of humid gas on cold droplets, with the latent heat in the first law (390a)](#sprays-condensation) | partial |
-| Flow models | [Porous regions with a direction-dependent Darcy-Forchheimer resistance (D270, PM1)](#porous-darcy-forchheimer) | partial |
-| Flow models | [Gas and matrix temperatures in porous regions, monolithic (D271, D272, PM2)](#porous-two-temperatures) | partial |
-| Flow models | [Species transport of an ideal-gas mixture with mixture properties (L2, steam furnace SF1)](#species-transport) | partial |
-| Flow models | [Gas-phase chemistry: mechanisms, stiff 0D reactor and chemical equilibrium (L2, steam furnace SF2a)](#chemistry-reactor) | partial |
-| Flow models | [Gas-phase chemistry in the cells of a transient laminar flow with heat release, the 1D premixed flame (L2, steam furnace SF2b)](#chemistry-flow) | partial |
-| Flow models | [Turbulent flames: eddy dissipation concept with the stiff integrator in the fine structures, eddy dissipation model as fallback, steady and transient RANS (L2, steam furnace SF3)](#chemistry-turbulent) | partial |
 | Immersed bodies | [Immersed bodies by Brinkman penalisation, primitive shapes (L13 stage 1)](#immersed-penalisation) | partial |
 | Immersed bodies | [Immersed bodies as cut cells, primitive shapes (L13 stage 2a, 2b)](#immersed-cut) | partial |
 | Immersed bodies | [Wall functions on cut bodies: exact first-cell distance, sampled wall function, y⁺ per body (L13 stage 2c)](#immersed-cut-wall-functions) | partial |
@@ -210,6 +212,8 @@ A gap written into the table, or a failing case, lowers the grade at once; raisi
 | Multiphase | [N dispersed phases in the two-fluid model: phase list, exact drag elimination (arrowhead, O(N)), one volume-continuity pressure, closures on the total dispersed fraction, sum check (L3, MP5, D380 to D383)](#multiphase-two-fluid-phases) | partial |
 | Multiphase | [Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)](#multiphase-wall-boiling) | partial |
 | Multiphase | [Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)](#fog-qmom) | partial |
+| Multiphase | [Fog droplets above a radius handed over to spray parcels (C3, D400)](#fog-handover) | partial |
+| Lagrangian sprays | [Wet solid parcels: sugar crystals and sugar-solution droplets drying in hot air, stickiness and wall deposits (sugar drying variant A)](#spray-wet_solid) | partial |
 
 ## Meshes
 
@@ -1437,6 +1441,8 @@ Gaps:
 - consistency: [`counterflow_of_water_and_oil_follows_eps_ntu`](../../crates/foehncraft-flow/tests/fluids.rs): ε within 2 % of ε–NTU, the oil warms as much as the water cools (C_r = 1), water, plate and oil heat flows agree to 10⁻³
 - consistency: [`two_fluids_touching_are_refused`](../../crates/foehncraft-flow/tests/fluids.rs): REG004 for two fluids sharing a face
 - consistency: [`a_part_without_pressure_level_is_refused`](../../crates/foehncraft-flow/tests/fluids.rs): REG003 for a fluid part without a pressure boundary
+- consistency: [`variable_density_with_two_fluids_keeps_each_fluids_own_curve`](../../crates/foehncraft-flow/tests/fluids.rs): stage MF-B: with a variable density a gas and a liquid in one case each follow their own density curve at their own operating pressure
+- consistency: [`closed_volume_with_several_fluids_is_refused`](../../crates/foehncraft-flow/tests/fluids.rs): REG006 for a closed volume of a variable density with several fluids (without a phase-change interface)
 
 Gaps:
 
@@ -1445,6 +1451,28 @@ Gaps:
 - variable density, gravity, rotating zones and passive scalars refused with several fluids (REG006)
 - one turbulence model for all fluids (models per region: MF-C)
 - the shell and tube exchanger (application 203) is a demonstration: one mesh, the water-side heat flows swing by a few percent (C3), constant fluid properties, no comparison with a tube-bank correlation
+
+<a id="cht-heat-pipe"></a>
+
+### Heat pipes: phase-change interface between a wick and its vapour (D401, D403)
+
+**partial** (no exact or manufactured solution; a model without reference data; gaps written) · id `cht.heat-pipe` · switch `[interfaces.<name>] phase_change` · decisions D401, D403
+
+- consistency: [`heat_pipe_flat_slab`](../../examples/cases/flow/heat_pipe_flat_slab.toml), [`flat_heat_pipe_carries_the_heat_as_latent_heat`](../../crates/foehncraft-flow/tests/heat_pipe.rs): a flat heat pipe (wall, sintered wick with water, vapour) at 1 W: evaporation equals condensation, the cooled wall takes the load to 1e-6 (measured 1e-8), more than 99.9 % of the heat as latent heat, the liquid pressure drop within 2 % of Darcy's law by hand (3115 against 3120 Pa), the vapour pressure drop near plane Poiseuille flow (14.5 against 12.4 Pa plus inertia), capillary use 0.92 ([results](../gallery/energy.md#heat-pipe))
+- consistency: [`heat_pipe_flat_slab_medium`](../../examples/cases/flow/heat_pipe_flat_slab_medium.toml): the same pipe on 200 x 36 cells: saturation at 322.388 K (coarse 322.389), vapour pressure drop 13.4 Pa (coarse 14.5), capillary use 0.920, the cooled wall takes the load (passes in CI (set linux-1), not yet in the manual) ([results](../gallery/energy.md#heat-pipe))
+- consistency: [`heat_pipe_flat_slab_fine`](../../examples/cases/flow/heat_pipe_flat_slab_fine.toml): the same pipe on 400 x 72 cells (66 iterations of the coupled solver): saturation at 322.388 K, vapour pressure drop 13.1 Pa, capillary use 0.921 (passes in CI (set linux-1), not yet in the manual) ([results](../gallery/energy.md#heat-pipe))
+- consistency: [`heat_pipe_flat_3d`](../../examples/cases/flow/heat_pipe_flat_3d.toml), [`flat_heat_pipe_in_3d_with_a_wick_of_two_layers`](../../crates/foehncraft-flow/tests/heat_pipe.rs): a closed flat heat pipe in 3D (half width) with a wick of two layers on all sides, a CPU of 15 W and a GPU of 25 W: evaporation equals condensation, 19.99 of 20 W as latent heat, saturation at 331.4 K from the load and the cooling, vapour 267 Pa, liquid 316 Pa, capillary use 0.22, the first-law ledger of the case to 2e-5 ([results](../gallery/energy.md#laptop-heat-pipe))
+- consistency: [`fixed_saturation_temperature_gives_the_level_of_a_flux_cooled_pipe`](../../crates/foehncraft-flow/tests/heat_pipe.rs): a pipe cooled by a given heat flux runs at the given `saturation_temperature` (325 K), and is refused without it (THM002)
+- consistency: [`kinetic_resistance_warms_the_evaporator`](../../crates/foehncraft-flow/tests/heat_pipe.rs): an accommodation coefficient of 0.03 (Schrage) warms the heated wall (324.42 against 322.63 K) at the same heat balance
+- consistency: [`vapour_side_first_is_refused`](../../crates/foehncraft-flow/tests/heat_pipe.rs): CHT004 when the vapour region is named first
+
+Gaps:
+
+- no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh
+- the wick stays saturated: no dry-out front, no liquid saturation, no meniscus radius that follows the load; the capillary use against 2σ/r and the warning CHT005 are the only limit
+- steady and laminar only, no gravity (no hydrostatic pressure in the capillary balance), no restart, CPU, one process
+- the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop
+- no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick, no sonic or entrainment limit
 
 <a id="cht-periodic"></a>
 
@@ -1580,6 +1608,168 @@ Gaps:
 
 - no exact solution with a volumetric source (for example the parabolic temperature of a heated slab)
 
+## Flow models
+
+<a id="porous-one-temperature"></a>
+
+### Porous regions of one temperature with an effective conductivity (D402)
+
+**partial** (a model without reference data; gaps written) · id `porous.one-temperature` · switch `[regions.<name>.porous] effective_conductivity` · decisions D402
+
+- exact: [`porous_equilibrium_wick_wall`](../../examples/cases/flow/porous_equilibrium_wick_wall.toml), [`wick_on_a_wall_conducts_in_series`](../../crates/foehncraft-flow/tests/porous_equilibrium.rs): a copper plate and a wick of one temperature in series between two temperatures: the heat flow is the exact value of the two resistances (10.246 W) with the sintered-wick k_eff ([results](../gallery/energy.md#heat-pipe))
+- exact: [`effective_conductivity_models`](../../crates/foehncraft-flow/tests/porous_equilibrium.rs): the models parallel, series, maxwell, sintered and halpin-tsai give their closed forms
+- consistency: [`equilibrium_with_two_temperature_keys_is_refused`](../../crates/foehncraft-flow/tests/porous_equilibrium.rs): effective_conductivity together with the keys of the two-temperature model is refused
+
+Gaps:
+
+- no transient check of the storage ε ρ_f c_f + (1 − ε) ρ_s c_s
+- no thermal dispersion; k_eff is isotropic
+
+<a id="porous-darcy-forchheimer"></a>
+
+### Porous regions with a direction-dependent Darcy-Forchheimer resistance (D270, PM1)
+
+**partial** (a model without reference data; gaps written) · id `porous.darcy-forchheimer` · switch `[regions.<name>] kind = "porous"` · decisions D270
+
+- exact: [`a_duct_filled_with_a_porous_matrix_has_the_exact_pressure_drop`](../../crates/foehncraft-flow/tests/porous.rs): a duct filled with the matrix: the drop (mu/K + rho F U/2) U L to 1e-8
+- exact: [`channels_across_the_flow_give_the_across_resistance`](../../crates/foehncraft-flow/tests/porous.rs): a direction-dependent matrix with its first axis across and along the flow: the second and the first principal value, to 1e-8
+- exact: [`a_block_in_a_duct_converges_to_the_exact_pressure_drop`](../../crates/foehncraft-flow/tests/porous.rs): a block in a duct on 50, 100 and 200 cells: 0.41 % off on 100 cells, observed order about 2 (above 1.5 required)
+- consistency: [`honeycomb_values_of_the_brick`](../../crates/foehncraft-flow/src/porous.rs): the honeycomb values against the formulas, a turned tensor stays symmetric
+- exact: [`porous_darcy_block`](../../examples/cases/flow/porous_darcy_block.toml): check V1: a porous block in a duct with slip walls, 4.780 Pa against the exact 4.8 Pa on 100 cells ([results](../cases/flow.md#porous-regions))
+- consistency: [`porous_honeycomb_channel`](../../examples/cases/flow/porous_honeycomb_channel.toml): a ceramic honeycomb block in an air channel, channels along the flow; no air leaves the block sideways ([results](../cases/flow.md#porous-regions))
+- contract (diagnostics): [`porous_keys_are_checked`](../../crates/foehncraft-flow/tests/porous.rs): POR001 and POR002 for missing, contradicting and unsupported settings
+
+Gaps:
+
+- axes turned against the mesh axes are refused: the scalar Rhie-Chow factor cannot hold the tensor (a tensor factor is follow-up work)
+- channels across the main flow (a block that closes the channel) converge slowly
+- the drop at a jump of the resistance is second order, not exact (the pressure gradient sees the jump over one cell)
+- no scalars or turbulence in porous regions; one process, CPU only
+- the kinetic-energy ledger does not book the work of the porous sink
+- no measured reference case (a packed bed with the Ergun law, a honeycomb with a measured drop)
+
+<a id="porous-two-temperatures"></a>
+
+### Gas and matrix temperatures in porous regions, monolithic (D271, D272, PM2)
+
+**partial** (a model without reference data; gaps written) · id `porous.two-temperatures` · switch `[regions.<name>.porous] solid = "<material>" with [energy]` · decisions D271, D272
+
+- exact: [`gas_and_matrix_relax_to_each_other_exactly`](../../crates/foehncraft-flow/tests/porous_energy.rs): check V3: a closed box of gas and matrix follows the exact discrete decay of the two temperatures, heat kept to 1e-9
+- exact: [`a_bed_without_conduction_follows_schumann`](../../crates/foehncraft-flow/tests/porous_energy.rs): check V4: Schumann's bed on 25, 50 and 100 cells, L1 error 5.2e-5 of the step on 100 cells (below 1e-4 required), observed order about 2 (above 1.8 required), heat balance of every step to 1e-9
+- consistency: [`a_bed_with_a_large_exchange_is_in_equilibrium`](../../crates/foehncraft-flow/tests/porous_energy.rs): check V5: with h a = 1e5 gas and matrix within 0.1 K, the front at the speed of the mixture within 0.01 m
+- consistency: [`bicgstab_solves_a_small_nonsymmetric_system`](../../crates/foehncraft-flow/src/porous_energy.rs): the host solver of the extended system
+- exact: [`porous_schumann`](../../examples/cases/flow/porous_schumann.toml): check V4: gas and matrix against Schumann (1929) at 1000, 2000 and 3000 s on 100 cells ([results](../cases/flow.md#porous-regions))
+- consistency: [`porous_storage_charge`](../../examples/cases/flow/porous_storage_charge.toml): charging a honeycomb store: the thermocline moves at the speed of the stored heat, heat balance closed to 3e-9 of the largest flow ([results](../cases/flow.md#porous-regions))
+
+Gaps:
+
+- the matrix is adiabatic at the faces of the region: no contact with a housing or a neighbouring solid (D274, PM3)
+- constant gas properties: no density that follows T in porous cases (POR002); no cycle-averaged or accelerated energy modes, no frozen-flow march (PM3)
+- the extended system is solved on the host (BiCGStab, Jacobi), one process, CPU only (PM5)
+- no radiation in the channels (R1b); the Nusselt number is the fully developed one, the developing flow per brick is PM3 (D273)
+- a CHT restart does not carry the matrix temperature (a flow restart does)
+- no measured reference case (a packed bed or a honeycomb store with measured temperatures)
+- in porous_storage_charge the plenum swirl does not converge within 10 outer iterations at Courant 2400 (the stack flow is uniform within 1 %)
+
+<a id="species-transport"></a>
+
+### Species transport of an ideal-gas mixture with mixture properties (L2, steam furnace SF1)
+
+**partial** (gaps written) · id `species.transport` · switch `[species]` · decisions D17, D151, D119
+
+- exact: [`binary_diffusion_decays_as_the_exact_mode`](../../crates/foehncraft-flow/tests/species.rs): CH4 in N2 at rest: the exact decay of a cosine mode, BDF2 on 100 cells, L2 error 9.5e-6 (below 1e-4 required); species and element accounts of the closed slab to 1e-12
+- exact: [`species_binary_diffusion`](../../examples/cases/flow/species_binary_diffusion.toml): the same run from the command line, largest error 1.3e-5 (scalar_max_error 1e-4) (manual: L2 error of scalar Y_CH4 (finest mesh) ≤ 0.0001) ([results](../cases/flow.md#species))
+- consistency: [`coaxial_jet_closes_the_element_accounts`](../../crates/foehncraft-flow/tests/species.rs): a methane jet in air on the variable density: C, H, O, N accounts closed below 1e-6 of the inflow (6.4e-9 measured), mass fractions in [0, 1] within the MLP allowance, jet density p0 M_CH4/(R T) to 1e-5 (3e-6 measured, the MLP allowance)
+- consistency: [`species_coaxial_jet`](../../examples/cases/flow/species_coaxial_jet.toml): the gallery jet from the command line: converged, element accounts closed ([results](../gallery/species.md#species-transport))
+- reference-data: [`pure_gas_properties_match_measured_values`](../../crates/foehncraft-flow/src/species.rs): viscosity of N2, O2, CH4, Ar, H2, CO2 at 300 K within 3 % and conductivity within 5 % of measured values (Poling et al. 2001)
+- reference-data: [`air_as_a_mixture`](../../crates/foehncraft-flow/src/species.rs): air as O2, N2, Ar: M, c_p within 0.3 %, mu within 3 %, lambda within 4 % of Lemmon et al. (2004)
+- reference-data: [`binary_diffusion_of_methane_in_nitrogen`](../../crates/foehncraft-flow/src/species.rs): D of CH4-N2 at 298 K within 6 % of the measured 2.15e-5 m2/s (Marrero and Mason 1972)
+- consistency: [`nasa_polynomials_give_the_formation_enthalpy`](../../crates/foehncraft-flow/src/species.rs): the NASA-7 enthalpy of formation of CH4 within 0.2 % of the Active Thermochemical Tables, c_p continuous at the middle temperature
+- contract (bitwise): [`flow_on_ranks_is_bitwise_one_rank`](../../crates/foehncraft-flow/tests/ranks.rs): three species with mixture properties and the energy equation on 1 to 4 ranks, bitwise one rank
+- contract (diagnostics): [`the_reader_refuses_broken_species_tables`](../../crates/foehncraft-flow/tests/species.rs): SPE001 for unknown species, missing inlet compositions, fractions above one, mixture properties without energy, boundary tables without [species]
+
+Gaps:
+
+- no chemistry and no heat release (SF2, SF3); no enthalpy flux of the species diffusion in the energy equation (zero for isothermal mixing, needed with SF2)
+- Schmidt or Lewis numbers only: no mixture-averaged or multicomponent diffusion with a correction velocity (differential diffusion of hydrogen, SF2h)
+- one fluid region: no solids, porous regions or several fluids with species (SPE002)
+- the mixture is evaluated on the host once per outer iteration (as the energy properties); its device kernel follows with SF2; not run on a GPU in this PR
+- the MLP limiter lets mass fractions leave [0, 1] by its smooth-extremum allowance (a few 1e-6 in the jet); strictly bounded (limiter_epsilon = 0) stalls the steady residual
+- the ledger takes the linear-upwind reconstruction without the clip of bounded = true, and the bounded BDF2 fallback is not booked in the storage
+- no measured reference case of turbulent mixing yet (a jet with measured mass fractions)
+- on ranks (parallel.run-ranks-species) without a closed volume and without chemistry in the cells
+
+<a id="chemistry-reactor"></a>
+
+### Gas-phase chemistry: mechanisms, stiff 0D reactor and chemical equilibrium (L2, steam furnace SF2a)
+
+**partial** (gaps written) · id `chemistry.reactor` · switch `foehn chemistry reactor / equilibrium, [reactor] mechanism` · decisions D120, D103, D93
+
+- reference-data: [`adiabatic_flame_temperature_of_methane_and_air`](../../crates/foehncraft-flow/src/chemistry/tests.rs): stoichiometric CH4-air from 298.15 K at 1 atm: Gibbs equilibrium at fixed enthalpy 2224.9 K, within 10 K of the 2226 K of the textbook (Turns 2012, JANAF data); CO, NO, OH between 1e-4 and 2 %
+- consistency: [`the_reactor_ends_at_the_equilibrium_and_conserves_the_elements`](../../crates/foehncraft-flow/src/chemistry/tests.rs): the GRI-Mech 3.0 reactor from 1400 K ends at its own equilibrium: |T_end - T_eq| below 0.5 K (4e-5 K in the gallery case), mole fractions within 2e-4, element drift below 1e-9; Jones-Lindstedt within 1 K
+- consistency: [`reversible_reactions_stop_at_the_gibbs_equilibrium`](../../crates/foehncraft-flow/src/chemistry/tests.rs): at the Gibbs equilibrium of 1500 and 2200 K every reversible GRI-Mech reaction has a net rate below 1e-6 of its forward rate (detailed balance of the rates and the equilibrium code)
+- exact: [`the_analytic_jacobian_matches_finite_differences`](../../crates/foehncraft-flow/src/chemistry/tests.rs): the analytic Jacobian of species and temperature (third-body, Lindemann, Troe and non-integer-order terms) matches finite differences to 1e-4 scaled, measured 6e-12 to 2e-7, for GRI-Mech 3.0 at 900 and 1600 K and both global mechanisms
+- exact: [`rodas3_has_order_three_and_controls_its_error`](../../crates/foehncraft-kernels/src/chemistry.rs): RODAS3 on a linear stiff problem: third order with fixed steps, the adaptive error within the tolerance
+- consistency: [`the_built_in_mechanisms_load`](../../crates/foehncraft-flow/src/chemistry/mechanism.rs): GRI-Mech 3.0 reads as 53 species and 325 reactions (26 Troe, 3 Lindemann); the rate constants of Jones-Lindstedt in SI equal the cm-mol-s values of the literature table (Si et al. 2020)
+- contract (diagnostics): [`unbalanced_and_unsupported_reactions_are_refused`](../../crates/foehncraft-flow/src/chemistry/mechanism.rs): CHM001 for an unbalanced reaction and for a pressure-dependent (PLOG) rate, which is not implemented
+- consistency: [`reactor_inputs_are_checked`](../../crates/foehncraft-flow/src/chemistry/tests.rs): a composition without oxidiser, an unknown fuel species and a negative temperature are refused
+
+Gaps:
+
+- no ignition delay against shock-tube measurements; the reactor cases check the equilibrium and an ignition delay band of the code itself (chemistry in the flow cells and the flame speed: chemistry.flow)
+- the Westbrook-Dryer 2-step mechanism overshoots its own equilibrium by 277 K from 1400 K: its CO2 dissociation is an explicit reaction, not the reverse of the CO oxidation (a flaw of the published mechanism, kept as published)
+- PLOG, Chebyshev and SRI rates, surface and electrochemical reactions are refused
+
+<a id="chemistry-flow"></a>
+
+### Gas-phase chemistry in the cells of a transient laminar flow with heat release, the 1D premixed flame (L2, steam furnace SF2b)
+
+**partial** (gaps written) · id `chemistry.flow` · switch `[chemistry] mechanism, min_temperature, [chemistry.integrator], [chemistry.flame_speed]` · decisions D120, D93, D31
+
+- reference-data: [`flame_methane_air_gri30`](../../examples/cases/flow/flame_methane_air_gri30.toml): stoichiometric CH4-air at 300 K, 1 atm, GRI-Mech 3.0 with species Lewis numbers, 50 um cells: burning velocity from the fuel consumption 0.348 m/s (mean over 3 to 6 ms; elements conserved to 3e-13) against the measured 0.360 +- 0.017 m/s (experimental target compiled for FFCM-1, Smith, Tao and Wang 2016); band of the case [0.30, 0.42] m/s
+- consistency: [`flame_methane_air_jl4`](../../examples/cases/flow/flame_methane_air_jl4.toml): the 4-step mechanism of Jones & Lindstedt in the same tube with Lewis number 1: 0.430 m/s (the global mechanism burns faster than the measured 0.36 m/s), peak temperature 2250 K, its own adiabatic flame temperature; band [0.38, 0.48] m/s
+- exact: [`the_entry_gives_the_bits_of_the_cell_body`](../../crates/foehncraft-kernels/src/chemistry.rs): the argument block and rows of the PTX entry chemistry_react give bitwise the states and step counts of the per-cell body that the CPU threads run; cells below min_temperature are left untouched
+- contract (diagnostics): [`flow_case_reader_survives_the_corpus`](../../crates/foehncraft-flow/tests/broken_inputs.rs): flow cases with a broken [chemistry] table end in a coded error (CHM001, CHM003), never a panic
+- consistency: recorded run (Tesla T4 (sm_75), tools/notebooks/sf2_chemistry_colab.ipynb, 2026-11-25): example chemistry_gpu: 4096 methane-air cells (900 to 2400 K, fresh, half and fully burnt) over one flow step, end states and step counts bitwise equal on CPU and GPU for GRI-Mech 3.0 and Jones-Lindstedt; GPU 1.7x (GRI) and 8.5x (Jones-Lindstedt) faster per cell than the 2 Colab CPU cores ([results](../gallery/species.md#reacting-flow-cells))
+
+Gaps:
+
+- first-order Lie splitting at the first outer iteration of each step: on 100 um cells halving the time step from 10 to 5 us raises the GRI-Mech flame speed at 4 ms from 0.264 to 0.285 m/s; no Strang splitting yet
+- species diffusion is Fickian with constant Lewis numbers per species (no mixture-averaged or multicomponent diffusion, no thermal diffusion); on 100 um cells Lewis 1 for every species gives 0.29 m/s for the GRI-Mech flame, the species Lewis numbers 0.33 m/s
+- the first steps after the start fields are out of mass balance by up to 6e-4 (BAL001 warning) while the flow adjusts to the expansion; 1e-7 later
+- the energy balance books the convected enthalpy with the fluid's c_p, not the mixture's: its imbalance shows about 26 % in a flame although the temperature equation uses the mixture c_p
+- laminar flames transient only (CHM003 for steady laminar runs; turbulent flames are chemistry.turbulent, SF3), no sprays with chemistry
+- not on ranks: the variable density it needs (stage 7c) is not on ranks yet
+- GPU checked on one device only, the Tesla T4 (sm_75); one thread per cell with a dense Jacobian makes GRI-Mech 3.0 only 1.7x faster than 2 CPU cores (register spill; a block per cell or a sparse Jacobian would be needed); the flame cases themselves have not run with backend = "cuda"
+- the burning velocity oscillates by a few per cent as the flame crosses cells (period dx/(S_L - u_inlet)); the case averages over the second half of the run
+
+<a id="chemistry-turbulent"></a>
+
+### Turbulent flames: eddy dissipation concept with the stiff integrator in the fine structures, eddy dissipation model as fallback, steady and transient RANS (L2, steam furnace SF3)
+
+**partial** (a model without reference data; gaps written) · id `chemistry.turbulent` · switch `[chemistry] interaction = "edc" | "edm", [chemistry.edc], [chemistry.edm], update_every, relaxation` · decisions D349, D120
+
+- exact: [`fine_structures_follow_the_cascade`](../../crates/foehncraft-flow/src/chemistry/edc.rs): gamma_lambda = C_gamma (nu eps/k^2)^(1/4), gamma* = gamma_lambda^2 (2005) or ^3 (1981), tau* = C_tau (nu/eps)^(1/2), kappa = gamma*/(tau* (1 - gamma*)) to round-off; gamma* held at max_fine_fraction and counted
+- exact: [`edm_rates_are_mixing_limited_and_conserve_mass`](../../crates/foehncraft-flow/src/chemistry/edc.rs): eddy dissipation model rates of the Westbrook-Dryer mechanism: the fuel step equals A eps/k min(fuel, O2/1.5, B rho Y_P/sum W_P) to 1e-9, mass conserved to 1e-12, no products no burning, cold gas held by the Arrhenius cap, the CO/CO2 pair's net dissociation in burnt gas held to the mixing rate; Jones-Lindstedt (reversible) refused
+- exact: [`the_entry_gives_the_bits_of_the_cell_body`](../../crates/foehncraft-kernels/src/chemistry.rs): the PTX entry with a per-cell interval (the fine-structure residence time) gives bitwise the states and step counts of the cell body; cold cells untouched
+- consistency: [`jet_flame_edc_jl4`](../../examples/cases/flow/jet_flame_edc_jl4.toml): piloted CH4/air jet flame with the inlets of Sandia Flame D, steady k-epsilon (C_eps1 1.60), EDC with Jones-Lindstedt: bounded (peak 2289 K), elements closed to 3e-5, 95 % of the fuel's heating value released in 0.5 m, monitored axis temperature and heat release steady to 1 K and 1e-4 between iterations 1450 and 2500 (three runs) (passes in CI (set long), not yet in the manual)
+- consistency: [`jet_flame_edm_wd2`](../../examples/cases/flow/jet_flame_edm_wd2.toml): the same flame with the eddy dissipation model and Westbrook-Dryer (the CO oxidation and CO2 dissociation as a pair capped by mixing): axis peak 2483 K at x/D 63 with the energy equation in h_s (2313 K in T form; no dissociation in two global steps), 94 % of the fuel heating value released, peak CO 1.3 % (11 % before the pair rule); temperatures of iterations 2000 and 3000 within 3 K (passes in CI (set linux-3), not yet in the manual)
+- consistency: [`laminar_flame_closes_its_first_law_balance_in_h_s`](../../crates/foehncraft-flow/tests/reaction_heat.rs): the energy equation of a mixture in h_s(T, Y) (h-form of D150 with the enthalpy of the diffusing species and the standard heat of reaction): the transient laminar flame with Jones-Lindstedt closes its first-law balance to below 1e-5 in the last step and 1e-4 over the run (1.3e-7 and 1.1e-5 measured), the temperature form alone misses more than 1e-3 (0.85 %); the EDM jet flame closes to 0.23 % (5.7 % in T form), 387e
+- consistency: [`jet_flame_lists_the_reaction_heat_on_its_own`](../../crates/foehncraft-flow/tests/reaction_heat.rs): the heat release of the reactions is its own first-law row (the standard heat of reaction), heat sources zero without a heater, the energy rows' release within 5 % of the chemistry summary, balance.csv E_source_reaction
+- contract (diagnostics): [`chemistry_cases_are_checked`](../../crates/foehncraft-flow/src/chemistry/flow.rs): an interaction without a turbulence model, a turbulence model without an interaction (CHM003), the eddy dissipation model with reversible reactions, max_fine_fraction >= 1 and update_every = 0 (CHM001) are refused
+
+Gaps:
+
+- no comparison with measurements: the TNF data of Sandia Flame D are not in the repository (the Sandia archive could not be reached from the cloud); the literature with the same constants reports the shear-layer peak 500 K too high at x/D 15 and 450 K at x/D 30 (Saini et al. 2021), and the run's peaks (2272 and 2264 K) are of that kind
+- the bluff-body flame of the stage plan is not done
+- steady residuals level at about 3e-5 (EDC) and swing about 2e-4 (EDM, relaxation 0.2) while the monitored temperatures and heat release are steady: the cases do not require the residual tolerance
+- no OH images: the 4-step mechanism has no OH and the jet flame has not run with GRI-Mech 3.0
+- the jet inlet is uniform (49.6 m/s), not the fully developed pipe profile of the experiment; no radiation
+- no partially stirred reactor, local EDC constants (Parente et al. 2016) or flamelet tables
+- the energy equation of a mixture keeps the temperature form with sprays and phase change (their species mass sources carry an enthalpy booked in T form); a steady run starts the h_s correction at a fixed iteration (mixture_enthalpy_start, 500), not by a measure of the species balance (387e)
+- the first law of a mixture in h_s(T, Y) at the boundaries and the enthalpy of the diffusing species is one rank only: on ranks the material's h_s stays, so E_in, E_out, dE/dt and the first-law balance differ from one rank (a 2-rank species case closes to 16 % instead of 0.5 %); the solution itself is bitwise that of one rank
+- transient EDC and EDM ran only as a 30-step check on a coarser mesh (bounded, no case of their own in CI); not on ranks; GPU path with per-cell intervals checked through the CPU data-path test only
+
 ## Radiation
 
 <a id="radiation-lbl"></a>
@@ -1614,11 +1804,16 @@ Gaps:
 - exact: [`fit_recovers_a_known_wsgg_model`](../../crates/foehncraft-radiation/src/lbl/wsgg_fit.rs): the fit recovers a known 3-gas WSGG model: emissivities to 10⁻⁵, k_j to 10⁻³
 - consistency: [`wsgg_fit_to_the_line_by_line_emissivities`](../../crates/foehncraft-radiation/tests/lbl.rs): WSGG fit of the synthetic gas from 500 to 2500 K, 0.001 to 10 m·atm: rms error below 5, 2.5, 2 % with 3, 4, 5 grey gases, a_j ≥ 0, Σ a_j < 1
 - consistency: [`fsck_of_a_hot_core_slab_shows_the_correlation_error`](../../crates/foehncraft-radiation/tests/lbl.rs): FSCK in a 5-layer slab from 600 to 1800 K: wall fluxes 2 to 15 % low for three reference states, the hot core within 5 % (the correlation error of the method, kept known)
+- exact: [`multi_group_fsck_is_the_single_group_for_one_group_and_closer_to_exact_with_four`](../../crates/foehncraft-radiation/tests/lbl.rs): multi-group FSCK with one group over the whole grid equals the single-group slab to 10⁻⁹ (schemes reference and local); the groups hold every grid point once
+- consistency: [`multi_group_fsck_is_the_single_group_for_one_group_and_closer_to_exact_with_four`](../../crates/foehncraft-radiation/tests/lbl.rs): 8-layer slab from 400 to 1800 K: 4 spectral groups bring the wall-flux error against the exact line-by-line slab below half of the single group's and below 10 % ([results](../gallery/radiation.md#kdist-multigroup))
+- consistency: [`rank_correlation_keeps_each_layers_planck_mean_and_the_isothermal_slab`](../../crates/foehncraft-radiation/tests/lbl.rs): rank correlation: Σ w k a of every layer is its Planck mean at its own temperature within 6 % (64 g points) for three blackbody temperatures; the isothermal slab within 2·10⁻³ of the exact slab
 
 Gaps:
 
-- synthetic lines only; no HITEMP 2010 tables yet (wait on the data)
-- the FSCK correlation error in strongly non-isothermal slabs (6 to 10 %) is not removed: multi-scale FSCK and SLW are RA4
+- synthetic lines in the tests; the multi-group slab of real H2O/CO2 from HITEMP was run once on the maintainer's machine (wall errors −1.0 and −2.0 % with 4 groups of 8 g points, −5.8 and −10.7 % with one group of 32; gallery 393c)
+- the correlation error in strongly non-isothermal slabs is removed only with `groups` (1.2 % with 4 groups on the 20-layer slab); one group keeps 6 to 10 %, with any of the schemes reference, local (Cai & Modest 2014) and rank
+- the groups come from two states (hottest and coldest layer), not from fitted scaling functions over many temperatures as in Zhang & Modest 2003; no groups by mole fraction or pressure
+- no multi-group SLW (`[lbl.slab] slw` has one group)
 - no comparison with published FSCK or WSGG results (Bordbar et al. 2014, Modest 2003)
 - the WSGG fit is for one mole-fraction ratio; no fits over the ratio or with soot yet
 - the interpolating FSCK look-up tables are radiation.kdist_tables (#387)
@@ -1649,12 +1844,14 @@ Gaps:
 - exact: [`table_round_trips_and_interpolates`](../../crates/foehncraft-radiation/src/kdist_table.rs): JSON round trip; look-ups on a state, linear in x, log-linear in T and clamped above the table to 10⁻¹²; shares w·a·f of the reference row sum to the band fraction
 - exact: [`fsck_and_slw_tables_reproduce_the_direct_slab`](../../crates/foehncraft-radiation/tests/lbl.rs): 5-layer slab with layers on table states: FSCK (16 g points) and SLW (20 grey gases) from the table equal the direct slab to 10⁻⁹ ([results](../gallery/radiation.md#kdist-tables))
 - consistency: [`fsck_and_slw_tables_reproduce_the_direct_slab`](../../crates/foehncraft-radiation/tests/lbl.rs): layers between table temperatures within 1 %, between table mole fractions (and both) within 2 % of the direct slab; no clamped look-ups
+- exact: [`fsck_and_slw_tables_reproduce_the_direct_slab`](../../crates/foehncraft-radiation/tests/lbl.rs): a multi-group FSCK table (4 groups of 8 g points) on its table states equals the direct multi-group slab to 10⁻⁹; the emission shares of its 32 grey gases sum to the band fraction to 10⁻⁹ at every table temperature ([results](../gallery/radiation.md#kdist-multigroup))
 - consistency: [`broken_tables_end_in_errors`](../../crates/foehncraft-radiation/src/kdist_table.rs): broken tables (sizes, weights, axes, NaN, JSON) end in errors, never panics (D202)
 
 Gaps:
 
-- the tests use synthetic lines only; tables of real H2O/CO2 from HITEMP were built once on the maintainer's machine (cht.radiation.kdist, gallery 387f)
-- the correlation error of FSCK and SLW in strongly non-isothermal slabs (6 to 10 %) remains: multi-scale FSCK and the SLW reference approach are not built yet
+- the tests use synthetic lines only; tables of real H2O/CO2 from HITEMP were built once on the maintainer's machine (cht.radiation.kdist, gallery 387f and 393c)
+- the correlation error in strongly non-isothermal slabs (6 to 10 %) remains in tables with one group; FSCK tables with `groups` remove most of it, SLW tables have one group only
+- a multi-group table groups the spectrum by the reference mixture at its lowest and highest temperature: mixtures far from the reference are grouped less well (not measured yet)
 - one pressure per table; no pressure axis
 - states outside the table are clamped to its edge (counted, not extrapolated)
 - no comparison with published FSCK/SLW tables or the benchmarks of Bordbar et al. 2014, Goutière et al. 2000, Coelho 2002
@@ -2819,153 +3016,6 @@ Gaps:
 - one case, no measured condensation rate or outlet humidity of a spray dehumidifier yet; the first law is checked, the physics of the condensation on the droplets is the evaporation law with a negative driving force and is not validated against measurements
 - `spray_condensation_injectors` has no run in the verification manual or in CI
 
-## Flow models
-
-<a id="porous-darcy-forchheimer"></a>
-
-### Porous regions with a direction-dependent Darcy-Forchheimer resistance (D270, PM1)
-
-**partial** (a model without reference data; gaps written) · id `porous.darcy-forchheimer` · switch `[regions.<name>] kind = "porous"` · decisions D270
-
-- exact: [`a_duct_filled_with_a_porous_matrix_has_the_exact_pressure_drop`](../../crates/foehncraft-flow/tests/porous.rs): a duct filled with the matrix: the drop (mu/K + rho F U/2) U L to 1e-8
-- exact: [`channels_across_the_flow_give_the_across_resistance`](../../crates/foehncraft-flow/tests/porous.rs): a direction-dependent matrix with its first axis across and along the flow: the second and the first principal value, to 1e-8
-- exact: [`a_block_in_a_duct_converges_to_the_exact_pressure_drop`](../../crates/foehncraft-flow/tests/porous.rs): a block in a duct on 50, 100 and 200 cells: 0.41 % off on 100 cells, observed order about 2 (above 1.5 required)
-- consistency: [`honeycomb_values_of_the_brick`](../../crates/foehncraft-flow/src/porous.rs): the honeycomb values against the formulas, a turned tensor stays symmetric
-- exact: [`porous_darcy_block`](../../examples/cases/flow/porous_darcy_block.toml): check V1: a porous block in a duct with slip walls, 4.780 Pa against the exact 4.8 Pa on 100 cells ([results](../cases/flow.md#porous-regions))
-- consistency: [`porous_honeycomb_channel`](../../examples/cases/flow/porous_honeycomb_channel.toml): a ceramic honeycomb block in an air channel, channels along the flow; no air leaves the block sideways ([results](../cases/flow.md#porous-regions))
-- contract (diagnostics): [`porous_keys_are_checked`](../../crates/foehncraft-flow/tests/porous.rs): POR001 and POR002 for missing, contradicting and unsupported settings
-
-Gaps:
-
-- axes turned against the mesh axes are refused: the scalar Rhie-Chow factor cannot hold the tensor (a tensor factor is follow-up work)
-- channels across the main flow (a block that closes the channel) converge slowly
-- the drop at a jump of the resistance is second order, not exact (the pressure gradient sees the jump over one cell)
-- no scalars or turbulence in porous regions; one process, CPU only
-- the kinetic-energy ledger does not book the work of the porous sink
-- no measured reference case (a packed bed with the Ergun law, a honeycomb with a measured drop)
-
-<a id="porous-two-temperatures"></a>
-
-### Gas and matrix temperatures in porous regions, monolithic (D271, D272, PM2)
-
-**partial** (a model without reference data; gaps written) · id `porous.two-temperatures` · switch `[regions.<name>.porous] solid = "<material>" with [energy]` · decisions D271, D272
-
-- exact: [`gas_and_matrix_relax_to_each_other_exactly`](../../crates/foehncraft-flow/tests/porous_energy.rs): check V3: a closed box of gas and matrix follows the exact discrete decay of the two temperatures, heat kept to 1e-9
-- exact: [`a_bed_without_conduction_follows_schumann`](../../crates/foehncraft-flow/tests/porous_energy.rs): check V4: Schumann's bed on 25, 50 and 100 cells, L1 error 5.2e-5 of the step on 100 cells (below 1e-4 required), observed order about 2 (above 1.8 required), heat balance of every step to 1e-9
-- consistency: [`a_bed_with_a_large_exchange_is_in_equilibrium`](../../crates/foehncraft-flow/tests/porous_energy.rs): check V5: with h a = 1e5 gas and matrix within 0.1 K, the front at the speed of the mixture within 0.01 m
-- consistency: [`bicgstab_solves_a_small_nonsymmetric_system`](../../crates/foehncraft-flow/src/porous_energy.rs): the host solver of the extended system
-- exact: [`porous_schumann`](../../examples/cases/flow/porous_schumann.toml): check V4: gas and matrix against Schumann (1929) at 1000, 2000 and 3000 s on 100 cells ([results](../cases/flow.md#porous-regions))
-- consistency: [`porous_storage_charge`](../../examples/cases/flow/porous_storage_charge.toml): charging a honeycomb store: the thermocline moves at the speed of the stored heat, heat balance closed to 3e-9 of the largest flow ([results](../cases/flow.md#porous-regions))
-
-Gaps:
-
-- the matrix is adiabatic at the faces of the region: no contact with a housing or a neighbouring solid (D274, PM3)
-- constant gas properties: no density that follows T in porous cases (POR002); no cycle-averaged or accelerated energy modes, no frozen-flow march (PM3)
-- the extended system is solved on the host (BiCGStab, Jacobi), one process, CPU only (PM5)
-- no radiation in the channels (R1b); the Nusselt number is the fully developed one, the developing flow per brick is PM3 (D273)
-- a CHT restart does not carry the matrix temperature (a flow restart does)
-- no measured reference case (a packed bed or a honeycomb store with measured temperatures)
-- in porous_storage_charge the plenum swirl does not converge within 10 outer iterations at Courant 2400 (the stack flow is uniform within 1 %)
-
-<a id="species-transport"></a>
-
-### Species transport of an ideal-gas mixture with mixture properties (L2, steam furnace SF1)
-
-**partial** (gaps written) · id `species.transport` · switch `[species]` · decisions D17, D151, D119
-
-- exact: [`binary_diffusion_decays_as_the_exact_mode`](../../crates/foehncraft-flow/tests/species.rs): CH4 in N2 at rest: the exact decay of a cosine mode, BDF2 on 100 cells, L2 error 9.5e-6 (below 1e-4 required); species and element accounts of the closed slab to 1e-12
-- exact: [`species_binary_diffusion`](../../examples/cases/flow/species_binary_diffusion.toml): the same run from the command line, largest error 1.3e-5 (scalar_max_error 1e-4) (manual: L2 error of scalar Y_CH4 (finest mesh) ≤ 0.0001) ([results](../cases/flow.md#species))
-- consistency: [`coaxial_jet_closes_the_element_accounts`](../../crates/foehncraft-flow/tests/species.rs): a methane jet in air on the variable density: C, H, O, N accounts closed below 1e-6 of the inflow (6.4e-9 measured), mass fractions in [0, 1] within the MLP allowance, jet density p0 M_CH4/(R T) to 1e-5 (3e-6 measured, the MLP allowance)
-- consistency: [`species_coaxial_jet`](../../examples/cases/flow/species_coaxial_jet.toml): the gallery jet from the command line: converged, element accounts closed ([results](../gallery/species.md#species-transport))
-- reference-data: [`pure_gas_properties_match_measured_values`](../../crates/foehncraft-flow/src/species.rs): viscosity of N2, O2, CH4, Ar, H2, CO2 at 300 K within 3 % and conductivity within 5 % of measured values (Poling et al. 2001)
-- reference-data: [`air_as_a_mixture`](../../crates/foehncraft-flow/src/species.rs): air as O2, N2, Ar: M, c_p within 0.3 %, mu within 3 %, lambda within 4 % of Lemmon et al. (2004)
-- reference-data: [`binary_diffusion_of_methane_in_nitrogen`](../../crates/foehncraft-flow/src/species.rs): D of CH4-N2 at 298 K within 6 % of the measured 2.15e-5 m2/s (Marrero and Mason 1972)
-- consistency: [`nasa_polynomials_give_the_formation_enthalpy`](../../crates/foehncraft-flow/src/species.rs): the NASA-7 enthalpy of formation of CH4 within 0.2 % of the Active Thermochemical Tables, c_p continuous at the middle temperature
-- contract (bitwise): [`flow_on_ranks_is_bitwise_one_rank`](../../crates/foehncraft-flow/tests/ranks.rs): three species with mixture properties and the energy equation on 1 to 4 ranks, bitwise one rank
-- contract (diagnostics): [`the_reader_refuses_broken_species_tables`](../../crates/foehncraft-flow/tests/species.rs): SPE001 for unknown species, missing inlet compositions, fractions above one, mixture properties without energy, boundary tables without [species]
-
-Gaps:
-
-- no chemistry and no heat release (SF2, SF3); no enthalpy flux of the species diffusion in the energy equation (zero for isothermal mixing, needed with SF2)
-- Schmidt or Lewis numbers only: no mixture-averaged or multicomponent diffusion with a correction velocity (differential diffusion of hydrogen, SF2h)
-- one fluid region: no solids, porous regions or several fluids with species (SPE002)
-- the mixture is evaluated on the host once per outer iteration (as the energy properties); its device kernel follows with SF2; not run on a GPU in this PR
-- the MLP limiter lets mass fractions leave [0, 1] by its smooth-extremum allowance (a few 1e-6 in the jet); strictly bounded (limiter_epsilon = 0) stalls the steady residual
-- the ledger takes the linear-upwind reconstruction without the clip of bounded = true, and the bounded BDF2 fallback is not booked in the storage
-- no measured reference case of turbulent mixing yet (a jet with measured mass fractions)
-- on ranks (parallel.run-ranks-species) without a closed volume and without chemistry in the cells
-
-<a id="chemistry-reactor"></a>
-
-### Gas-phase chemistry: mechanisms, stiff 0D reactor and chemical equilibrium (L2, steam furnace SF2a)
-
-**partial** (gaps written) · id `chemistry.reactor` · switch `foehn chemistry reactor / equilibrium, [reactor] mechanism` · decisions D120, D103, D93
-
-- reference-data: [`adiabatic_flame_temperature_of_methane_and_air`](../../crates/foehncraft-flow/src/chemistry/tests.rs): stoichiometric CH4-air from 298.15 K at 1 atm: Gibbs equilibrium at fixed enthalpy 2224.9 K, within 10 K of the 2226 K of the textbook (Turns 2012, JANAF data); CO, NO, OH between 1e-4 and 2 %
-- consistency: [`the_reactor_ends_at_the_equilibrium_and_conserves_the_elements`](../../crates/foehncraft-flow/src/chemistry/tests.rs): the GRI-Mech 3.0 reactor from 1400 K ends at its own equilibrium: |T_end - T_eq| below 0.5 K (4e-5 K in the gallery case), mole fractions within 2e-4, element drift below 1e-9; Jones-Lindstedt within 1 K
-- consistency: [`reversible_reactions_stop_at_the_gibbs_equilibrium`](../../crates/foehncraft-flow/src/chemistry/tests.rs): at the Gibbs equilibrium of 1500 and 2200 K every reversible GRI-Mech reaction has a net rate below 1e-6 of its forward rate (detailed balance of the rates and the equilibrium code)
-- exact: [`the_analytic_jacobian_matches_finite_differences`](../../crates/foehncraft-flow/src/chemistry/tests.rs): the analytic Jacobian of species and temperature (third-body, Lindemann, Troe and non-integer-order terms) matches finite differences to 1e-4 scaled, measured 6e-12 to 2e-7, for GRI-Mech 3.0 at 900 and 1600 K and both global mechanisms
-- exact: [`rodas3_has_order_three_and_controls_its_error`](../../crates/foehncraft-kernels/src/chemistry.rs): RODAS3 on a linear stiff problem: third order with fixed steps, the adaptive error within the tolerance
-- consistency: [`the_built_in_mechanisms_load`](../../crates/foehncraft-flow/src/chemistry/mechanism.rs): GRI-Mech 3.0 reads as 53 species and 325 reactions (26 Troe, 3 Lindemann); the rate constants of Jones-Lindstedt in SI equal the cm-mol-s values of the literature table (Si et al. 2020)
-- contract (diagnostics): [`unbalanced_and_unsupported_reactions_are_refused`](../../crates/foehncraft-flow/src/chemistry/mechanism.rs): CHM001 for an unbalanced reaction and for a pressure-dependent (PLOG) rate, which is not implemented
-- consistency: [`reactor_inputs_are_checked`](../../crates/foehncraft-flow/src/chemistry/tests.rs): a composition without oxidiser, an unknown fuel species and a negative temperature are refused
-
-Gaps:
-
-- no ignition delay against shock-tube measurements; the reactor cases check the equilibrium and an ignition delay band of the code itself (chemistry in the flow cells and the flame speed: chemistry.flow)
-- the Westbrook-Dryer 2-step mechanism overshoots its own equilibrium by 277 K from 1400 K: its CO2 dissociation is an explicit reaction, not the reverse of the CO oxidation (a flaw of the published mechanism, kept as published)
-- PLOG, Chebyshev and SRI rates, surface and electrochemical reactions are refused
-
-<a id="chemistry-flow"></a>
-
-### Gas-phase chemistry in the cells of a transient laminar flow with heat release, the 1D premixed flame (L2, steam furnace SF2b)
-
-**partial** (gaps written) · id `chemistry.flow` · switch `[chemistry] mechanism, min_temperature, [chemistry.integrator], [chemistry.flame_speed]` · decisions D120, D93, D31
-
-- reference-data: [`flame_methane_air_gri30`](../../examples/cases/flow/flame_methane_air_gri30.toml): stoichiometric CH4-air at 300 K, 1 atm, GRI-Mech 3.0 with species Lewis numbers, 50 um cells: burning velocity from the fuel consumption 0.348 m/s (mean over 3 to 6 ms; elements conserved to 3e-13) against the measured 0.360 +- 0.017 m/s (experimental target compiled for FFCM-1, Smith, Tao and Wang 2016); band of the case [0.30, 0.42] m/s
-- consistency: [`flame_methane_air_jl4`](../../examples/cases/flow/flame_methane_air_jl4.toml): the 4-step mechanism of Jones & Lindstedt in the same tube with Lewis number 1: 0.430 m/s (the global mechanism burns faster than the measured 0.36 m/s), peak temperature 2250 K, its own adiabatic flame temperature; band [0.38, 0.48] m/s
-- exact: [`the_entry_gives_the_bits_of_the_cell_body`](../../crates/foehncraft-kernels/src/chemistry.rs): the argument block and rows of the PTX entry chemistry_react give bitwise the states and step counts of the per-cell body that the CPU threads run; cells below min_temperature are left untouched
-- contract (diagnostics): [`flow_case_reader_survives_the_corpus`](../../crates/foehncraft-flow/tests/broken_inputs.rs): flow cases with a broken [chemistry] table end in a coded error (CHM001, CHM003), never a panic
-- consistency: recorded run (Tesla T4 (sm_75), tools/notebooks/sf2_chemistry_colab.ipynb, 2026-11-25): example chemistry_gpu: 4096 methane-air cells (900 to 2400 K, fresh, half and fully burnt) over one flow step, end states and step counts bitwise equal on CPU and GPU for GRI-Mech 3.0 and Jones-Lindstedt; GPU 1.7x (GRI) and 8.5x (Jones-Lindstedt) faster per cell than the 2 Colab CPU cores ([results](../gallery/species.md#reacting-flow-cells))
-
-Gaps:
-
-- first-order Lie splitting at the first outer iteration of each step: on 100 um cells halving the time step from 10 to 5 us raises the GRI-Mech flame speed at 4 ms from 0.264 to 0.285 m/s; no Strang splitting yet
-- species diffusion is Fickian with constant Lewis numbers per species (no mixture-averaged or multicomponent diffusion, no thermal diffusion); on 100 um cells Lewis 1 for every species gives 0.29 m/s for the GRI-Mech flame, the species Lewis numbers 0.33 m/s
-- the first steps after the start fields are out of mass balance by up to 6e-4 (BAL001 warning) while the flow adjusts to the expansion; 1e-7 later
-- the energy balance books the convected enthalpy with the fluid's c_p, not the mixture's: its imbalance shows about 26 % in a flame although the temperature equation uses the mixture c_p
-- laminar flames transient only (CHM003 for steady laminar runs; turbulent flames are chemistry.turbulent, SF3), no sprays with chemistry
-- not on ranks: the variable density it needs (stage 7c) is not on ranks yet
-- GPU checked on one device only, the Tesla T4 (sm_75); one thread per cell with a dense Jacobian makes GRI-Mech 3.0 only 1.7x faster than 2 CPU cores (register spill; a block per cell or a sparse Jacobian would be needed); the flame cases themselves have not run with backend = "cuda"
-- the burning velocity oscillates by a few per cent as the flame crosses cells (period dx/(S_L - u_inlet)); the case averages over the second half of the run
-
-<a id="chemistry-turbulent"></a>
-
-### Turbulent flames: eddy dissipation concept with the stiff integrator in the fine structures, eddy dissipation model as fallback, steady and transient RANS (L2, steam furnace SF3)
-
-**partial** (a model without reference data; gaps written) · id `chemistry.turbulent` · switch `[chemistry] interaction = "edc" | "edm", [chemistry.edc], [chemistry.edm], update_every, relaxation` · decisions D349, D120
-
-- exact: [`fine_structures_follow_the_cascade`](../../crates/foehncraft-flow/src/chemistry/edc.rs): gamma_lambda = C_gamma (nu eps/k^2)^(1/4), gamma* = gamma_lambda^2 (2005) or ^3 (1981), tau* = C_tau (nu/eps)^(1/2), kappa = gamma*/(tau* (1 - gamma*)) to round-off; gamma* held at max_fine_fraction and counted
-- exact: [`edm_rates_are_mixing_limited_and_conserve_mass`](../../crates/foehncraft-flow/src/chemistry/edc.rs): eddy dissipation model rates of the Westbrook-Dryer mechanism: the fuel step equals A eps/k min(fuel, O2/1.5, B rho Y_P/sum W_P) to 1e-9, mass conserved to 1e-12, no products no burning, cold gas held by the Arrhenius cap, the CO/CO2 pair's net dissociation in burnt gas held to the mixing rate; Jones-Lindstedt (reversible) refused
-- exact: [`the_entry_gives_the_bits_of_the_cell_body`](../../crates/foehncraft-kernels/src/chemistry.rs): the PTX entry with a per-cell interval (the fine-structure residence time) gives bitwise the states and step counts of the cell body; cold cells untouched
-- consistency: [`jet_flame_edc_jl4`](../../examples/cases/flow/jet_flame_edc_jl4.toml): piloted CH4/air jet flame with the inlets of Sandia Flame D, steady k-epsilon (C_eps1 1.60), EDC with Jones-Lindstedt: bounded (peak 2289 K), elements closed to 3e-5, 95 % of the fuel's heating value released in 0.5 m, monitored axis temperature and heat release steady to 1 K and 1e-4 between iterations 1450 and 2500 (three runs) (passes in CI (set long), not yet in the manual)
-- consistency: [`jet_flame_edm_wd2`](../../examples/cases/flow/jet_flame_edm_wd2.toml): the same flame with the eddy dissipation model and Westbrook-Dryer (the CO oxidation and CO2 dissociation as a pair capped by mixing): axis peak 2483 K at x/D 63 with the energy equation in h_s (2313 K in T form; no dissociation in two global steps), 94 % of the fuel heating value released, peak CO 1.3 % (11 % before the pair rule); temperatures of iterations 2000 and 3000 within 3 K (passes in CI (set linux-3), not yet in the manual)
-- consistency: [`laminar_flame_closes_its_first_law_balance_in_h_s`](../../crates/foehncraft-flow/tests/reaction_heat.rs): the energy equation of a mixture in h_s(T, Y) (h-form of D150 with the enthalpy of the diffusing species and the standard heat of reaction): the transient laminar flame with Jones-Lindstedt closes its first-law balance to below 1e-5 in the last step and 1e-4 over the run (1.3e-7 and 1.1e-5 measured), the temperature form alone misses more than 1e-3 (0.85 %); the EDM jet flame closes to 0.23 % (5.7 % in T form), 387e
-- consistency: [`jet_flame_lists_the_reaction_heat_on_its_own`](../../crates/foehncraft-flow/tests/reaction_heat.rs): the heat release of the reactions is its own first-law row (the standard heat of reaction), heat sources zero without a heater, the energy rows' release within 5 % of the chemistry summary, balance.csv E_source_reaction
-- contract (diagnostics): [`chemistry_cases_are_checked`](../../crates/foehncraft-flow/src/chemistry/flow.rs): an interaction without a turbulence model, a turbulence model without an interaction (CHM003), the eddy dissipation model with reversible reactions, max_fine_fraction >= 1 and update_every = 0 (CHM001) are refused
-
-Gaps:
-
-- no comparison with measurements: the TNF data of Sandia Flame D are not in the repository (the Sandia archive could not be reached from the cloud); the literature with the same constants reports the shear-layer peak 500 K too high at x/D 15 and 450 K at x/D 30 (Saini et al. 2021), and the run's peaks (2272 and 2264 K) are of that kind
-- the bluff-body flame of the stage plan is not done
-- steady residuals level at about 3e-5 (EDC) and swing about 2e-4 (EDM, relaxation 0.2) while the monitored temperatures and heat release are steady: the cases do not require the residual tolerance
-- no OH images: the 4-step mechanism has no OH and the jet flame has not run with GRI-Mech 3.0
-- the jet inlet is uniform (49.6 m/s), not the fully developed pipe profile of the experiment; no radiation
-- no partially stirred reactor, local EDC constants (Parente et al. 2016) or flamelet tables
-- the energy equation of a mixture keeps the temperature form with sprays and phase change (their species mass sources carry an enthalpy booked in T form); a steady run starts the h_s correction at a fixed iteration (mixture_enthalpy_start, 500), not by a measure of the species balance (387e)
-- the first law of a mixture in h_s(T, Y) at the boundaries and the enthalpy of the diffusing species is one rank only: on ranks the material's h_s stays, so E_in, E_out, dE/dt and the first-law balance differ from one rank (a 2-rank species case closes to 16 % instead of 0.5 %); the solution itself is bitwise that of one rank
-- transient EDC and EDM ran only as a 30-step check on a coarser mesh (bounded, no case of their own in CI); not on ranks; GPU path with per-cell intervals checked through the CPU data-path test only
-
 ## Immersed bodies
 
 <a id="immersed-penalisation"></a>
@@ -3493,3 +3543,48 @@ Gaps:
 Gaps:
 
 - no measured fog (droplet size, liquid content) of a plume or duct compared yet; the cases show the behaviour and the balances
+
+<a id="fog-handover"></a>
+
+### Fog droplets above a radius handed over to spray parcels (C3, D400)
+
+**partial** (no exact or manufactured solution; a model without reference data; gaps written) · id `fog.handover` · switch `[fog] handover_radius`
+
+- consistency: [`the_fog_hands_large_droplets_to_parcels_with_exact_books_bdf2`](../../crates/foehncraft-flow/tests/fog.rs): a fog box hands its large droplets to parcels (BDF2): the mass and energy books of gas, fog and parcels close, ledger pair fog to parcels
+- consistency: [`the_fog_hands_large_droplets_to_parcels_with_exact_books_bdf1`](../../crates/foehncraft-flow/tests/fog.rs): the same with BDF1
+- contract (diagnostics): [`the_reader_refuses_a_handover_without_its_spray`](../../crates/foehncraft-flow/tests/fog.rs): a handover radius without the spray that takes the parcels is refused (FOG001)
+- consistency: [`a_fog_node_above_the_radius_is_handed_over_whole`](../../crates/foehncraft-flow/src/fog.rs): a node of 1e8 droplets/m3 at 10 um leaves the fog whole (number, radius, liquid to 1e-9), at most with the liquid the cell holds; a node below the radius stays
+- consistency: [`a_nearly_empty_cell_hands_over_no_giant_parcel`](../../crates/foehncraft-flow/src/fog.rs): the crash of a pulsed humid jet: a nearly empty cell (mu0 1e-50, node at 1e8 m) makes no parcel and keeps its moments; a node beyond 50 um with real liquid is handed over at 50 um
+- consistency: [`the_factor_acts_before_the_cut_off`](../../crates/foehncraft-kernels/src/nucleation.rs): fog.factor scales the nucleation rate before its cut-off: a rate of e^-108 at S = 2.4, 263 K is lifted by e^120; factor <= 0 gives no rate
+
+Gaps:
+
+- one parcel per cell and node: the handed-over droplets of a node share one diameter
+- no measured fog-to-droplet data compared; the tests check the books and the robustness of the handover
+
+## Lagrangian sprays
+
+<a id="spray-wet_solid"></a>
+
+### Wet solid parcels: sugar crystals and sugar-solution droplets drying in hot air, stickiness and wall deposits (sugar drying variant A)
+
+**partial** (no exact or manufactured solution; a model without reference data; gaps written) · id `spray.wet_solid` · switch `[spray.wet_solid]`
+
+- consistency: [`mass_and_enthalpy_are_conserved_with_the_gas`](../../crates/foehncraft-kernels/src/wet_particle.rs): the kernel's books of mass and enthalpy close to round-off over a long interval
+- consistency: [`norrish_and_gordon_taylor_anchor_points`](../../crates/foehncraft-kernels/src/wet_particle.rs): Norrish activity of a saturated sucrose solution 0.84 to 0.86 at 25 C; Gordon-Taylor glass transition of sucrose at 4 % water 295 to 310 K
+- consistency: [`a_free_water_film_dries_at_the_wet_bulb_then_heats`](../../crates/foehncraft-kernels/src/wet_particle.rs): a free water film dries at the wet bulb of dry air at 100 C, then the core heats to the gas
+- consistency: [`wet_sugar_crystals_dry_in_a_closed_box_with_water_and_energy_kept`](../../crates/foehncraft-particles/tests/wet_solid.rs): wet sugar crystals in a closed box of hot air: water and energy kept to 1e-11 at every step with the two-way coupling
+- consistency: [`sugar_solution_droplets_dry_to_amorphous_shells_with_water_and_energy_kept`](../../crates/foehncraft-particles/tests/wet_solid.rs): sugar-solution droplets dry to amorphous shells at the diameter of the shrinkage curve; water and energy kept to 1e-11
+- consistency: [`fast_particles_are_captured_at_the_walls_with_their_water_booked`](../../crates/foehncraft-particles/tests/wet_solid.rs): wall capture: every particle deposited, the deposit equals the general deposited mass, the water of the deposits booked
+- consistency: [`spray_sugar_flash_dryer`](../../examples/cases/flow/spray_sugar_flash_dryer.toml): wet sugar crystals in a flash dryer: product 0.09 % moisture at 84 C, an amorphous layer that stays sticky (passes in CI (set long), not yet in the manual) ([results](../gallery/sprays.md#sugar-flash-dryer))
+- consistency: [`spray_sugar_flash_dryer_injectors`](../../examples/cases/flow/spray_sugar_flash_dryer_injectors.toml): the included sugar crystal feed of spray_sugar_flash_dryer (Rosin-Rammler cores) ([results](../cases/flow.md#lagrangian-sprays)) **missing**
+- consistency: [`spray_sugar_spray_dryer_injectors`](../../examples/cases/flow/spray_sugar_spray_dryer_injectors.toml): the included sugar-solution nozzle of spray_sugar_spray_dryer (Rosin-Rammler droplets) ([results](../cases/flow.md#lagrangian-sprays)) **missing**
+- consistency: [`spray_sugar_spray_dryer`](../../examples/cases/flow/spray_sugar_spray_dryer.toml): 30 % sucrose solution in a spray dryer at 160 C: product at X 0.032 and 110 C, all of it sticky, 18 mg of wall deposits (passes in CI (set long), not yet in the manual) ([results](../gallery/sprays.md#sugar-spray-dryer))
+
+Gaps:
+
+- no measured drying curve of a sugar crystal or a sugar droplet compared yet; the crystallisation constants are orders of magnitude and need calibration
+- water diffusion inside the amorphous layer is not resolved; no nucleation in solution droplets (they dry amorphous)
+- dilute flow only: no particle contacts, no packing, no deposit growth on the walls (variants B and C); CPU only
+- `spray_sugar_flash_dryer_injectors` has no run in the verification manual or in CI
+- `spray_sugar_spray_dryer_injectors` has no run in the verification manual or in CI

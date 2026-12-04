@@ -58,7 +58,7 @@ contents.
 |---|---|---|
 | [Rotating machinery](applications/rotating-machinery.md) | stirred tanks, pumps, fans | 131, 161 |
 | [Heat exchangers](applications/heat-exchangers.md) | shell and tube, plate and finned exchangers (conjugate heat transfer) | 203 |
-| [Process engineering](applications/process-engineering.md) | dryers, coolers, silos (porous beds with moisture) | [sugar dryer-cooler](applications/process-engineering.md#sugar-dryer-cooler) (number with the batch PR) |
+| [Process engineering](applications/process-engineering.md) | dryers, coolers, silos (porous beds with moisture) |  |
 
 ## All applications by number
 
