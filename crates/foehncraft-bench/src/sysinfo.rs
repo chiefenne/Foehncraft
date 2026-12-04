@@ -147,8 +147,8 @@ impl RssSampler {
         let _ = std::fs::write("/proc/self/clear_refs", "5");
         #[cfg(all(unix, not(target_os = "linux")))]
         {
-            use std::sync::atomic::{AtomicBool, Ordering};
             use std::sync::Arc;
+            use std::sync::atomic::{AtomicBool, Ordering};
             let stop = Arc::new(AtomicBool::new(false));
             let flag = stop.clone();
             let thread = std::thread::spawn(move || {

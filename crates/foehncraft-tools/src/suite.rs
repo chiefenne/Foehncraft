@@ -271,7 +271,9 @@ impl Tool for Suite {
                 let mut v = Vec::new();
                 for n in names {
                     let Some(c) = CASES.iter().find(|c| c.short == n || c.id == n) else {
-                        anyhow::bail!("unknown suite case `{n}` (channel, cavity, cht-pipes, cht-pipes-radiation)");
+                        anyhow::bail!(
+                            "unknown suite case `{n}` (channel, cavity, cht-pipes, cht-pipes-radiation)"
+                        );
                     };
                     v.push(c);
                 }
@@ -312,7 +314,8 @@ impl Tool for Suite {
                 r.metrics.memory_estimate_gib = Some(host);
                 let too_big = host_limit.is_some_and(|l| host > l)
                     || (backend != "cpu"
-                        && a.gpu_memory_gib.is_some_and(|l| est.device_memory / GIB > l));
+                        && a.gpu_memory_gib
+                            .is_some_and(|l| est.device_memory / GIB > l));
                 let mut stop = false;
                 if too_big {
                     ctx.line(&format!(
@@ -367,8 +370,11 @@ impl Tool for Suite {
                                     } else if let Some(&rf) = refs.get(&key) {
                                         r.metrics.check_reference = Some(rf);
                                         let rel = (ke - rf).abs() / rf.abs().max(1e-300);
-                                        r.metrics.status =
-                                            if rel <= tol { Status::Ok } else { Status::Invalid };
+                                        r.metrics.status = if rel <= tol {
+                                            Status::Ok
+                                        } else {
+                                            Status::Invalid
+                                        };
                                     } else {
                                         r.metrics.check_reference = Some(ke);
                                         r.metrics.status = Status::Failed;
