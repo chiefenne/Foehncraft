@@ -264,6 +264,49 @@ pub enum Analytic {
         #[serde(skip, default)]
         time: f64,
     },
+    /// An ideal gas at one temperature flowing slowly through a thin gap
+    /// between two walls at y = `lower` and y = `upper`, from the absolute
+    /// pressure p₁ at x = `x_inlet` to p₂ at x = `x_inlet` + L: the
+    /// Reynolds equation of a gas film, d/dx(p dp/dx) = 0 (Reynolds 1886;
+    /// for a gas Harrison 1913; the limit without slip of Arkilic, Schmidt
+    /// & Breuer 1997). With h the gap height and η = y − `lower`,
+    /// p² = p₁² − (p₁² − p₂²)(x − x_inlet)/L,
+    /// u = (p₁² − p₂²)/(4 μ L p) η (h − η), v = 0;
+    /// the mass flow per unit depth is h³ (p₁² − p₂²)/(24 μ R T L). The
+    /// density follows the local pressure, so the gas speeds up towards the
+    /// outlet although the Mach number is small. Exact for h/L → 0 and
+    /// Re h/L → 0 (step 33, check V6b; needs the all-speed form).
+    GasFilm {
+        /// y of the lower wall (m).
+        #[serde(default)]
+        lower: f64,
+        /// y of the upper wall (m).
+        upper: f64,
+        /// x of the inlet (m).
+        #[serde(default)]
+        x_inlet: f64,
+        /// Length L of the gap along x (m).
+        length: f64,
+        /// Absolute pressure p₁ at the inlet (Pa).
+        inlet_pressure: f64,
+        /// Absolute pressure p₂ at the outlet (Pa).
+        outlet_pressure: f64,
+        /// Viscosity μ (Pa s), set by the case from `[fluid]`.
+        #[serde(skip, default)]
+        viscosity: f64,
+        /// Operating pressure (Pa), set by the case: the pressure of the
+        /// solution is relative to it, as the pressure of the solver.
+        #[serde(skip, default)]
+        operating_pressure: f64,
+    },
+}
+
+/// The absolute pressure of a gas film at `x`: p² is linear between the
+/// inlet and the outlet.
+fn gas_film_pressure(x: f64, x_inlet: f64, length: f64, p1: f64, p2: f64) -> f64 {
+    (p1 * p1 - (p1 * p1 - p2 * p2) * (x - x_inlet) / length)
+        .max(0.0)
+        .sqrt()
 }
 
 /// The two travelling halves g(ξ − a t), g(ξ + a t) of a sound pulse.
@@ -425,6 +468,20 @@ impl Analytic {
                     0.0,
                 ]
             }
+            Self::GasFilm {
+                lower,
+                upper,
+                x_inlet,
+                length,
+                inlet_pressure: p1,
+                outlet_pressure: p2,
+                viscosity,
+                ..
+            } => {
+                let p = gas_film_pressure(x[0], x_inlet, length, p1, p2);
+                let k = (p1 * p1 - p2 * p2) / (4.0 * viscosity * length * p);
+                [k * (x[1] - lower) * (upper - x[1]), 0.0, 0.0]
+            }
         }
     }
 
@@ -503,6 +560,17 @@ impl Analytic {
                 let (right, left) = sound_pulse(x[0], centre, width, sound_speed, time);
                 pressure + 0.5 * amplitude * (right + left)
             }
+            Self::GasFilm {
+                x_inlet,
+                length,
+                inlet_pressure,
+                outlet_pressure,
+                operating_pressure,
+                ..
+            } => {
+                gas_film_pressure(x[0], x_inlet, length, inlet_pressure, outlet_pressure)
+                    - operating_pressure
+            }
         }
     }
 
@@ -532,9 +600,9 @@ impl Analytic {
     /// Sets the fluid properties the solution depends on.
     pub fn with_fluid(mut self, density: f64, viscosity: f64) -> Self {
         match &mut self {
-            Self::Poiseuille { viscosity: v, .. } | Self::PipePoiseuille { viscosity: v, .. } => {
-                *v = viscosity
-            }
+            Self::Poiseuille { viscosity: v, .. }
+            | Self::PipePoiseuille { viscosity: v, .. }
+            | Self::GasFilm { viscosity: v, .. } => *v = viscosity,
             Self::TaylorGreen { nu, rho, .. } => {
                 *nu = viscosity / density;
                 *rho = density;
@@ -551,6 +619,19 @@ impl Analytic {
         self
     }
 
+    /// Sets the operating pressure of the case (the pressure of the
+    /// solver is relative to it) for the solutions given in absolute
+    /// pressures.
+    pub fn with_operating_pressure(mut self, p_op: f64) -> Self {
+        if let Self::GasFilm {
+            operating_pressure, ..
+        } = &mut self
+        {
+            *operating_pressure = p_op;
+        }
+        self
+    }
+
     /// Length scale of the Reynolds number (channel height or period).
     pub fn length_scale(&self) -> f64 {
         match *self {
@@ -558,6 +639,7 @@ impl Analytic {
             | Self::CouetteViscosity { lower, upper, .. }
             | Self::CouetteTranspiration { lower, upper, .. }
             | Self::Poiseuille { lower, upper, .. }
+            | Self::GasFilm { lower, upper, .. }
             | Self::BuoyantSlot { lower, upper, .. } => upper - lower,
             Self::PipePoiseuille { radius, .. } => 2.0 * radius,
             Self::VariableDensity { .. } => 1.0,
@@ -595,6 +677,19 @@ impl Analytic {
                     + 1.5 * mean_velocity.abs()
             }
             Self::TaylorGreen { velocity, .. } => velocity.abs(),
+            // the centre-line speed at the outlet, where the gas is fastest
+            Self::GasFilm {
+                lower,
+                upper,
+                length,
+                inlet_pressure: p1,
+                outlet_pressure: p2,
+                viscosity,
+                ..
+            } => {
+                let h = upper - lower;
+                ((p1 * p1 - p2 * p2) / (4.0 * viscosity * length * p2) * 0.25 * h * h).abs()
+            }
             // the particle velocity of one travelling pulse
             Self::SoundPulse {
                 amplitude,

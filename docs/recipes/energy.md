@@ -24,6 +24,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 186 | [Switch on gravity and buoyancy; which pressure do my boundary values mean](#buoyancy) |
 | 195 | [Let the density of a gas follow its temperature (low-Mach variable density)](#variable-density) |
 | 397c | [Let the density of a gas follow the local pressure: sound waves and a gas that stores an inflow (all-speed compressible form)](#all-speed-compressible) |
+| 397d | [Run a steady compressible flow with the coupled algorithm (a gas with a large pressure ratio at low speed)](#all-speed-coupled) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -1053,8 +1054,9 @@ Perić (1993); with ψ = 0 it is the pressure equation of every other
 case, and cases without the key are bitwise unchanged. The matrix is no
 longer symmetric, so the solve is BiCGStab; the preconditioner is chosen
 per solve (Jacobi when the storage term dominates, at a small acoustic
-Courant number, else the multigrid). SIMPLEC (steady) and PISO
-(transient, `bdf1` or `bdf2`) work; nothing else has to be set.
+Courant number, else the multigrid). SIMPLEC and the coupled algorithm
+(steady, [recipe 397d](#all-speed-coupled)) and PISO (transient, `bdf1`
+or `bdf2`) work; nothing else has to be set.
 
 **The time step.** The scheme is implicit and stable at any time step,
 but a wave is resolved only when the acoustic Courant number (|u| + a)
@@ -1123,7 +1125,7 @@ step. The log names the flow category "compressible (all-speed)".
 **Not yet (refused with CMP001 or CMP002, each with its stage).**
 Turbulence models, gravity and buoyancy, solid and several fluid
 regions, species, sprays, two fluids, immersed bodies, radiation, a
-deforming mesh (AS4), the coupled algorithm (AS1b), Crank–Nicolson, the
+deforming mesh (AS4), Crank–Nicolson, the
 GPU backends (AS5), several ranks, a density that is not an ideal gas
 (real gas, AS4b), `thermodynamic_pressure` and `pressure_work` (the local
 pressure replaces both). Passive scalars, a restart, periodic meshes,
@@ -1145,6 +1147,110 @@ target/release/foehn flow examples/cases/flow/sound_pulse_tube.toml --out output
 target/release/foehn flow examples/cases/flow/compressible_tube_filling.toml --out output/filling
 target/release/foehn flow examples/cases/flow/cavity_re100_compressible.toml --out output/cavity
 target/release/foehn flow examples/cases/flow/sound_burst_box.toml --out output/burst
+```
+
+<a id="all-speed-coupled"></a>
+## 397d. Run a steady compressible flow with the coupled algorithm (a gas with a large pressure ratio at low speed)
+
+**When.** A steady flow of a gas whose pressure changes along the way by
+a sizeable part of its absolute value: a leak through a seal or a gap, a
+long thin channel, a throttle at low speed. The Mach number may be far
+below 0.3 and the low-Mach form of [recipe 195](#variable-density) is
+still wrong, because its density follows one pressure for the whole
+domain: with 2 bar at the inlet and 1 bar at the outlet it gives two
+thirds of the mass flow ([gallery 397d](../gallery/energy.md#all-speed-coupled)).
+The rule of thumb: when (p_max − p_min)/p is above a few per cent, take
+the all-speed form of [recipe 397c](#all-speed-compressible).
+
+**Switch it on.** The all-speed form and the coupled algorithm, each
+with its one key:
+
+```toml
+[fluid]
+material = "air"
+temperature = 300.0
+operating_pressure = 100000.0       # absolute (Pa); the pressure values below are absolute too
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[boundary.inlet]
+type = "static-pressure-inlet"
+pressure = 200000.0
+[boundary.inlet.energy]
+temperature = 300.0
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 100000.0
+
+[solver]
+algorithm = "coupled"
+```
+
+The continuity row of the coupled system takes the change of the density
+with the pressure, D δu + (L + C) δp with C δp = Σ ±ṁ (ψ/ρ)_u δp_u, and
+so does the pressure block of its preconditioner (D416); the fluxes and
+the pressure correction at the end of each outer iteration are those of
+SIMPLEC, and the density follows the new pressure. The residuals are the
+same as with SIMPLEC, so both converge to the same discrete solution
+(the lid cavity of gallery 397c to 2 × 10⁻¹¹, the gas film to
+3 × 10⁻¹⁰); the energy equation stays segregated. The coupled algorithm
+is a steady algorithm: a case with `[time]` runs PISO.
+
+**SIMPLEC or coupled.** Both work. Where the pressure field itself is
+the unknown of the problem, as in the gas film, the coupled algorithm
+needs far fewer outer iterations (27 against 385 on 1600 cells), because
+SIMPLEC's pressure correction sees only the local response of the
+velocity. A closed cavity at a low Mach number takes about the same
+number with both. The pseudo-time step and the relaxation of the coupled
+algorithm are those of the incompressible flow ([recipe
+78](flow.md#coupled)); nothing is set for the all-speed form.
+
+**The start.** The run starts from the pressure of a Laplace solve
+between the pressure boundaries and from rest; no start field is needed.
+The absolute pressure must stay positive in every outer iteration
+(CMP003).
+
+**Check it.** `[analytic] type = "gas-film"` is the exact solution of a
+gas film between two walls (p² linear in x, a parabola across the gap
+that grows as the pressure falls); a mesh sweep gives the observed order
+of the mass flow in the table of the discretisation uncertainty:
+
+```toml
+[analytic]
+type = "gas-film"
+upper = 1.0e-3                      # m, the gap height (lower = 0)
+length = 0.1                        # m
+inlet_pressure = 200000.0           # Pa, absolute
+outlet_pressure = 100000.0
+
+[verification]
+levels = [0, 1, 2]
+max_error = 5e-3
+```
+
+The film solution does not hold within about one gap height of the
+ends, where the flow adjusts to the boundary conditions; judge by the
+mass flow and by the pressure away from the ends, not by the largest
+error.
+
+**Not yet.** Cells several hundred times longer than high (a real gap
+of micrometres over millimetres): the pressure solve of the all-speed
+form, BiCGStab with the multigrid of the symmetric part, does not
+converge on them, with SIMPLEC or the coupled algorithm, and the run
+stops with CMP003 after a few iterations; keep the aspect ratio of the
+cells below about 20 until the preconditioner is settled (stage AS5 of
+[step 33](../requirements/step33-all-speed-compressible.md)). Everything
+the all-speed form does not run with yet is listed in recipe 397c.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap
+target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap_simplec \
+    --set 'solver.algorithm="simplec"' --set 'verification.levels=[0]'
+target/release/foehn flow examples/cases/flow/cavity_re100_compressible.toml --out output/cavity_coupled \
+    --set 'solver.algorithm="coupled"'
 ```
 
 <a id="natural-convection"></a>

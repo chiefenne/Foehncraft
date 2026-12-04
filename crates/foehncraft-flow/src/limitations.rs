@@ -258,6 +258,9 @@ pub fn features_in_use(case: &FlowCase) -> Vec<&'static str> {
     }
     if crate::compressible::wanted(case) {
         f.push("compressible.all_speed");
+        if case.time.is_none() && case.solver.algorithm == Some(Algorithm::Coupled) {
+            f.push("compressible.coupled");
+        }
     }
     let solid = case
         .regions
@@ -872,6 +875,7 @@ mod tests {
             "energy.fluid",
             "energy.turbulent",
             "compressible.all_speed",
+            "compressible.coupled",
             "cht.transient",
             "cht.steady",
             "cht.turbulent",

@@ -1,8 +1,10 @@
-//! Step 33, stage AS1: the all-speed compressible form, ρ(p, T) with the
-//! local pressure and the compressible pressure equation
-//! (`[energy] density = "compressible"`). Checks V1 (a sound pulse against
-//! the solution of d'Alembert), V1b (a closed tube filled through an inlet)
-//! and V6 (the low-Mach limit) of docs/requirements/step33-all-speed-compressible.md.
+//! Step 33, stages AS1 and AS1b: the all-speed compressible form, ρ(p, T)
+//! with the local pressure and the compressible pressure equation
+//! (`[energy] density = "compressible"`), with PISO, SIMPLEC and the
+//! coupled algorithm. Checks V1 (a sound pulse against the solution of
+//! d'Alembert), V1b (a closed tube filled through an inlet), V6 (the
+//! low-Mach limit) and V6b (a gas film with a pressure ratio of 2) of
+//! docs/requirements/step33-all-speed-compressible.md.
 
 use foehncraft_flow::case::{FlowCase, FlowReport, run};
 use foehncraft_flow::diag;
@@ -307,6 +309,152 @@ fn low_mach_cavity_is_the_low_mach_flow() {
     );
 }
 
+/// AS1b: the coupled algorithm with the compressibility terms in its
+/// continuity row and in the pressure block of its preconditioner gives
+/// the discrete solution of SIMPLEC (the residuals are the same): the
+/// lid-driven cavity of V6, both converged to 10⁻¹⁰.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn coupled_algorithm_gives_the_simplec_solution() {
+    let t = with(
+        &text("cavity_re100_compressible.toml"),
+        "tolerance = 1e-8",
+        "tolerance = 1e-10",
+    );
+    let simplec = run_case(&parse(&t), "cavity_tight");
+    let coupled = run_case(
+        &parse(&with(
+            &t,
+            "[solver]\n",
+            "[solver]\nalgorithm = \"coupled\"\n",
+        )),
+        "cavity_coupled",
+    );
+    let (a, b) = (&simplec.solves[0], &coupled.solves[0]);
+    assert!(a.converged && b.converged);
+    assert!(coupled.failures.is_empty(), "{:?}", coupled.failures);
+    assert!(coupled.warnings.is_empty(), "{:?}", coupled.warnings);
+    let (ra, rb) = (a.reference.as_ref().unwrap(), b.reference.as_ref().unwrap());
+    let diff =
+        ra.u.iter()
+            .zip(&rb.u)
+            .chain(ra.v.iter().zip(&rb.v))
+            .map(|(x, y)| (x.1 - y.1).abs())
+            .fold(0.0, f64::max);
+    // measured 1.0e-8 at this tolerance, 770 and 775 outer iterations
+    // (2e-11 with both at 10⁻¹²)
+    assert!(diff < 1e-7, "centre-line difference {diff}");
+    let (da, db) = (a.density.as_ref().unwrap(), b.density.as_ref().unwrap());
+    let (ca, cb) = (
+        da.compressible.as_ref().unwrap(),
+        db.compressible.as_ref().unwrap(),
+    );
+    // the closed cavity keeps its mass with both (measured 8e-10 of it),
+    // so the pressure level is the same (measured 4e-7 Pa of 101 620 Pa)
+    assert!((db.mass - db.mass_start).abs() < 1e-8 * db.mass);
+    assert!(
+        (ca.pressure_min - cb.pressure_min).abs() < 1e-3
+            && (ca.pressure_max - cb.pressure_max).abs() < 1e-3,
+        "pressure {} to {} against {} to {}",
+        ca.pressure_min,
+        ca.pressure_max,
+        cb.pressure_min,
+        cb.pressure_max
+    );
+    assert_eq!(cb.multigrid_fallbacks, 0);
+}
+
+/// V6b: a gas film, an ideal gas at one temperature creeping through a
+/// gap from 2 bar to 1 bar. The pressure follows the square-root law of
+/// the Reynolds equation and the mass flow is
+/// h³ (p₁² − p₂²)/(24 μ R T L), on N cells across the gap times 1 + 2/N²
+/// (the parabola on a uniform mesh). SIMPLEC and the coupled algorithm
+/// give the same flow; the low-Mach form, whose density follows one
+/// pressure, gives two thirds of it.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn gas_film_follows_the_square_root_law() {
+    let t = text("gas_film_gap.toml");
+    let two = with(&t, "levels = [0, 1, 2]", "levels = [0, 1]");
+    let coupled = run_case(&parse(&two), "film");
+    assert!(coupled.failures.is_empty(), "{:?}", coupled.failures);
+    assert!(coupled.warnings.is_empty(), "{:?}", coupled.warnings);
+    let flow = |s: &foehncraft_flow::case::Solve| {
+        let b = |n: &str| s.boundaries.iter().find(|b| b.name == n).unwrap().mass_flow;
+        // in = out to the tolerance of the outer iterations
+        assert!((b("xmin") + b("xmax")).abs() < 1e-7 * b("xmax"));
+        b("xmax")
+    };
+    // per metre of depth 1.1612e-3 kg/(s m); the gap is 1 mm deep
+    let (r_gas, temp) = (8.314_462_618 / 0.028_964_7, 300.0);
+    let exact = 1e-9 * (4e10 - 1e10) / (24.0 * 0.125 * r_gas * temp * 0.1) * 1e-3;
+    let (m0, m1) = (flow(&coupled.solves[0]), flow(&coupled.solves[1]));
+    for (m, n) in [(m0, 16.0), (m1, 32.0)] {
+        let discrete = exact * (1.0 + 2.0 / (n * n));
+        // measured 1.2e-5 and 1.8e-6
+        assert!(
+            (m / discrete - 1.0).abs() < 1e-4,
+            "mass flow {m} against {discrete} on {n} cells across"
+        );
+    }
+    // second order: the extrapolated value (measured 1.4e-6; the third
+    // mesh of the case file shows the film solution's own error, inertia
+    // and the ends, at 2e-5)
+    let extrapolated: f64 = (4.0 * m1 - m0) / 3.0;
+    assert!(
+        (extrapolated / exact - 1.0).abs() < 1e-4,
+        "extrapolated mass flow {extrapolated} against {exact}"
+    );
+    // the error norms of the whole field hold the layer at the outlet
+    // (measured 2.7e-3 and 8.1e-4)
+    for s in &coupled.solves {
+        let e = s.errors.as_ref().unwrap();
+        assert!(e.l2 < 5e-3, "L2 velocity error {}", e.l2);
+    }
+    // the density falls to half along the gap at a small Mach number
+    let d = coupled.solves[0].density.as_ref().unwrap();
+    assert!(
+        (d.rho_max / d.rho_min - 2.0).abs() < 0.02,
+        "{} to {}",
+        d.rho_min,
+        d.rho_max
+    );
+    assert!(d.mach_max.unwrap() < 0.01);
+    // SIMPLEC: the same flow on the first mesh (measured 3e-8 at this
+    // tolerance), in 385 outer iterations against 27
+    let one = with(&t, "levels = [0, 1, 2]", "levels = [0]");
+    let simplec = run_case(
+        &parse(&with(
+            &one,
+            "algorithm = \"coupled\"",
+            "algorithm = \"simplec\"",
+        )),
+        "film_simplec",
+    );
+    let ms = flow(&simplec.solves[0]);
+    assert!((ms / m0 - 1.0).abs() < 1e-5, "SIMPLEC {ms}, coupled {m0}");
+    assert!(simplec.solves[0].iterations > 5 * coupled.solves[0].iterations);
+    // the low-Mach form: the density of the operating pressure p₂
+    // everywhere and a linear pressure, so its mass flow is
+    // 2 p₂/(p₁ + p₂) = 2/3 of the one above
+    let low = with(
+        &with(&one, "density = \"compressible\"", "density = \"variable\""),
+        "max_error = 5e-3\n",
+        "",
+    );
+    let low = with(
+        &low,
+        "[analytic]\ntype = \"gas-film\"\nupper = 1.0e-3             # m, the gap height (the lower wall is y = 0)\nlength = 0.1               # m\ninlet_pressure = 200000.0  # Pa, absolute\noutlet_pressure = 100000.0 # Pa, absolute\n",
+        "",
+    );
+    let low = run_case(&parse(&low), "film_low_mach");
+    let ml = flow(&low.solves[0]);
+    assert!(
+        (ml / m0 - 2.0 / 3.0).abs() < 1e-4,
+        "low-Mach mass flow {ml} against two thirds of {m0}"
+    );
+}
+
 /// The settings the all-speed form does not take (CMP001), a fluid whose
 /// density does not follow the pressure (CMP002) and a start state without
 /// a positive pressure (CMP003).
@@ -324,11 +472,6 @@ fn compressible_settings_are_checked() {
             energy,
             "\ndensity = \"compressible\"\npressure_work = \"none\"\n",
             "pressure_work",
-        ),
-        (
-            "[solver]\n",
-            "[solver]\nalgorithm = \"coupled\"\n",
-            "coupled algorithm",
         ),
         (
             "scheme = \"bdf2\"",

@@ -70,6 +70,18 @@
 //! coefficient ρ (D̄ + D̂̄)_f |S|²/(d·S) (the Rhie–Chow part L plus the
 //! compact form of −D D̂ G), solved by CG with the multigrid of the
 //! pressure.
+//!
+//! **All-speed compressible form** (step 33, stage AS1b, D416; only with
+//! `[energy] density = "compressible"`, [`crate::compressible`]). The
+//! density follows the pressure, ρ′ = ψ δp, so the flux of a face changes
+//! by ṁ* (ψ/ρ)_u δp_u as well (u the upwind cell). The continuity row
+//! becomes D δu + (L + C) δp with C δp = Σ_f ±ṁ*_f (ψ/ρ)_u δp_u, the
+//! pressure block of the preconditioner Ŝ + C (no longer symmetric:
+//! BiCGStab with the multigrid of the symmetric part), step 4 adds the
+//! term to the fluxes, and the pressure correction at its end is the one
+//! of SIMPLEC with the same term. The density is recomputed from the new
+//! pressure at the end of the outer iteration; a steady closed domain
+//! keeps its mass.
 
 use crate::device::{Buf, Buf3, Lsq, Mask, TimeTerms};
 use crate::simplec::{Algorithm, Flow, Residuals};
@@ -826,12 +838,14 @@ impl Flow {
         self.dev.net_outflow(mf, t)?;
         self.dev.lincomb(t, 1.0 / sc, r.p, -1.0, t)?;
         self.dev.fill(z.p, 0.0)?;
+        // CG, or BiCGStab with the all-speed form (step 33)
+        let (preconditioner, cg) = self.pressure_krylov();
         let (it, _) = self.dev.solve(
             w.pval,
             t,
             z.p,
-            self.settings.pressure.preconditioner,
-            true,
+            preconditioner,
+            cg,
             s.pressure_tolerance,
             s.pressure_max_iter,
         )?;
@@ -1164,11 +1178,20 @@ impl Flow {
             self.dev.scale_entry(pval, pos, 2.0)?;
             self.dev.scale_entry(w.pval, pos, 2.0)?;
         }
+        // the all-speed form (step 33, AS1b): the convection of the density
+        // in the continuity row and in the pressure block of the
+        // preconditioner
+        let compressible = self.compressible_rows_in(pval, w.m)? && self.compressible_rows(w.m)?;
         self.dev.sync()?;
         self.timings.pressure_assembly += tm.elapsed().as_secs_f64();
         let rebuild = (self.iteration - 1).is_multiple_of(s.amg_rebuild);
-        let changed = self.pressure_changed(s.coupled.pressure_reuse)?;
-        self.pressure_amg(rebuild || changed)?;
+        if compressible {
+            let changed = self.compressible_matrix_changed(s.coupled.pressure_reuse)?;
+            self.compressible_preconditioner(rebuild || changed)?;
+        } else {
+            let changed = self.pressure_changed(s.coupled.pressure_reuse)?;
+            self.pressure_amg(rebuild || changed)?;
+        }
 
         // the continuity row in the units of the momentum rows: times the
         // velocity Σ a_P / (ρ Σ|S|), the mean diagonal coefficient over the
@@ -1202,6 +1225,8 @@ impl Flow {
         self.dev.correct_fluxes(cf, w.m, x.p, w.mc)?;
         self.dev.delta_flux(x.u, mf)?;
         self.dev.lincomb(w.mc, 1.0, w.mc, 1.0, mf)?;
+        // + ṁ* (ψ/ρ)_u δp_u (all-speed form)
+        self.compressible_fluxes_of(x.p)?;
         self.dev.lincomb(f.p, 1.0, f.p, 1.0, x.p)?;
         // one pressure correction on the remaining continuity defect
         self.dev.pressure_rows(w.cf, w.mc, w.pval, w.prhs)?;
@@ -1213,22 +1238,27 @@ impl Flow {
             let pos = self.disc.sell.pos(self.part_references[i], 0);
             self.dev.scale_entry(w.pval, pos, 2.0)?;
         }
+        // the all-speed form: the density terms of the fluxes `w.mc`
+        self.compressible_rows(w.mc)?;
         self.dev.fill(w.pc, 0.0)?;
+        let (preconditioner, cg) = self.pressure_krylov();
         let (it, _) = self.dev.solve(
             w.pval,
             w.prhs,
             w.pc,
-            s.pressure.preconditioner,
-            true,
+            preconditioner,
+            cg,
             s.pressure_tol(false),
             s.pressure.max_iter,
         )?;
+        self.compressible_solved(it);
         res.pressure_iterations += it;
         if let Some(shift) = self.reference_value(w.pc)? {
             self.dev.subtract(w.pc, shift)?;
         }
         self.dev.correct_fluxes(w.cf, w.mc, w.pc, w.m)?;
         self.dev.copy(w.m, w.mc)?;
+        self.compressible_fluxes()?;
         self.dev.gradient(
             Lsq::Pressure,
             w.pc,
@@ -1238,6 +1268,12 @@ impl Flow {
         )?;
         self.dev.correct_velocity(dhat, w.gpc, f.u)?;
         self.dev.lincomb(f.p, 1.0, f.p, 1.0, w.pc)?;
+        if compressible {
+            // the density of the new pressure; a steady closed domain keeps
+            // its mass
+            self.refresh_density()?;
+            self.compressible_closed_level()?;
+        }
         self.drive_mass_flow()?;
         self.dev.sync()?;
         self.timings.pressure_assembly += tm.elapsed().as_secs_f64();

@@ -25,6 +25,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 186 | [A warm strip in a closed air enclosure, and a stratified box that stays at rest](#buoyancy) | 7 | `[gravity]`, `[buoyancy] model = "boussinesq"`, `expansion_coefficient`, `static_pressure` |
 | 195 | [Air between walls at 960 K and 240 K, a heated duct and two closed boxes](#variable-density) | 7 | `[energy] density = "variable"`, `thermodynamic_pressure`, `pressure_work`, `[buoyancy] model = "variable-density"`, `density` |
 | 397c | [Sound waves in a gas: a tone burst from a membrane in a closed box, and a pulse on the exact solution](#all-speed-compressible) | step 33 | `[energy] density = "compressible"`, `[analytic] type = "sound-pulse"`, `flow.json` `density.compressible`, CMP001–CMP003, CMP010 |
+| 397d | [A gas creeping through a gap from 2 bar to 1 bar: the all-speed form with the coupled algorithm](#all-speed-coupled) | step 33 | `[energy] density = "compressible"` with `[solver] algorithm = "coupled"`, `[analytic] type = "gas-film"` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -1147,6 +1148,62 @@ target/release/foehn flow examples/cases/flow/compressible_tube_filling.toml --o
 target/release/foehn flow examples/cases/flow/cavity_re100_compressible.toml --out output/cavity
 pip install matplotlib h5py numpy
 python3 -m tools.plot.sound_waves docs/figures/gallery output/burst output/pulse
+```
+
+---
+
+<a id="all-speed-coupled"></a>
+## 397d. A gas creeping through a gap from 2 bar to 1 bar: the all-speed form with the coupled algorithm
+
+<img src="../figures/gallery/gas_film_gap.png" alt="Top: the speed of a gas in a gap 1 mm high and 100 mm long, drawn stretched in height, with 2 bar at the left end and 1 bar at the right end: zero at both walls (blue), fastest in the middle, and the middle grows from 0.75 m/s at the inlet (green) to 1.5 m/s at the outlet (dark red). Bottom left: the pressure along the gap from 2 bar to 1 bar: the computed values of the all-speed form (red dots) lie on the exact curve whose square falls linearly (black), bulging above the straight dashed line of the low-Mach form by up to 0.08 bar. Bottom right: the velocity across the gap 10, 50 and 90 mm from the inlet, three parabolas with their largest values 0.78, 0.95 and 1.31 m/s, the computed dots on the exact black curves" width="800" height="400">
+
+**A gas film (step 33, stage AS1b, check V6b).**
+`gas_film_gap.toml` is an ideal gas with the molar mass of air between
+two walls at 300 K, 1 mm apart and 100 mm long, with 2 bar at the inlet
+and 1 bar at the outlet. It is a model gas with a viscosity of 0.125 Pa s,
+so that the flow is creeping (Reynolds number 0.01, Mach number 0.004).
+The gas keeps its temperature, so its density follows the pressure and
+falls to half along the gap: the mass flux is the same at every station,
+and the gas leaves twice as fast as it enters. The pressure does not fall
+linearly but as the square root of a straight line, the solution of the
+Reynolds equation of a gas film (Reynolds 1886; for a gas Harrison 1913;
+the limit without slip of Arkilic, Schmidt & Breuer 1997), and the mass
+flow per unit depth is h³ (p₁² − p₂²)/(24 μ R T L).
+
+The low-Mach form cannot give this flow although the Mach number is
+0.004: its density follows one pressure for the whole domain, its
+pressure falls linearly, and it carries two thirds of the mass flow
+(0.66668 here). `[energy] density = "compressible"` takes the local
+pressure. With `[solver] algorithm = "coupled"` the continuity row of the
+coupled system and the pressure block of its preconditioner carry the
+convection of the density (D416), so the steady flow converges in 27
+outer iterations on 100 × 16 cells; SIMPLEC needs 385 for the same
+solution (the mass flows agree to 3 × 10⁻¹⁰ with both converged to
+10⁻¹¹). On three meshes up to 400 × 64 cells the mass flow has the
+observed order 2.02; on N cells across the gap it is 1 + 2/N² times the
+exact value (the parabola on a uniform mesh), and the extrapolated value
+is within 3 × 10⁻⁵ of the film solution. Away from the ends the pressure
+is within 1 Pa of the square-root law. Within about one gap height of the
+outlet the flow adjusts to the outlet condition (one pressure, no
+velocity gradient), which the film solution does not satisfy because the
+gas still speeds up there; the velocity differs by 1 to 2 % in that layer
+on every mesh, so the error norms of the whole field stop falling at
+10⁻³.
+
+One limit shows on real gaps: air in a gap of 10 µm over 20 mm needs
+cells several hundred times longer than high, and on such a mesh the
+pressure solve of the all-speed form (BiCGStab with the multigrid of the
+symmetric part) does not converge yet; the run stops with CMP003. The
+model gas keeps the cells at 16 to 1.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap
+target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap_low_mach \
+    --set 'energy.density="variable"' --set 'verification.levels=[0]' \
+    --set verification.max_error=1.0
+pip install matplotlib h5py numpy
+python3 -m tools.plot.gas_film docs/figures/gallery output/gap output/gap_low_mach
 ```
 
 ---

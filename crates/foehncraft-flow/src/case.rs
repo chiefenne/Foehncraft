@@ -1892,7 +1892,10 @@ impl FlowCase {
     }
 
     pub(crate) fn analytic(&self) -> Option<Analytic> {
-        self.analytic.map(|a| a.with_fluid(self.rho(), self.mu()))
+        self.analytic.map(|a| {
+            a.with_fluid(self.rho(), self.mu())
+                .with_operating_pressure(self.fluid.conditions().pressure)
+        })
     }
 
     /// What the boundary-condition check needs to know about the case.

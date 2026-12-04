@@ -1,5 +1,6 @@
 //! All-speed compressible flow (step 33, D414 to D420): stage AS1, the
-//! density of the local pressure and the compressible pressure equation.
+//! density of the local pressure and the compressible pressure equation,
+//! and stage AS1b, the same terms in the coupled algorithm.
 //!
 //! Switched on by `[energy] density = "compressible"`; without it nothing
 //! here runs and every case is bit for bit as before (D418).
@@ -53,7 +54,18 @@
 //! Otherwise the aggregation multigrid of the symmetric part
 //! preconditions the solve.
 //!
-//! **Not yet (stage AS1).** The energy equation is still the temperature
+//! **Coupled algorithm (stage AS1b, D416).** The continuity row of the
+//! coupled system of [`crate::coupled`] becomes D δu + (L + C) δp with C
+//! the convection term above for the Rhie–Chow fluxes of the current
+//! fields (a steady algorithm: no storage term), the pressure block Ŝ of
+//! its SIMPLE-type preconditioner becomes Ŝ + C, solved with BiCGStab, the
+//! fluxes take ṁ* (ψ/ρ)_u δp_u with the increment, and the pressure
+//! correction that closes the continuity at the end of the outer iteration
+//! is the one of SIMPLEC with its terms. With ψ = 0 nothing is added. The
+//! residuals are those of the segregated algorithm, so a converged result
+//! is the one of SIMPLEC.
+//!
+//! **Not yet.** The energy equation is still the temperature
 //! form of stage 7 without the work of the pressure, so a uniform
 //! temperature stays uniform and sound travels at the isothermal speed
 //! √(p/ρ); the conservative total energy is stage AS2. The compressible
@@ -86,6 +98,14 @@ pub struct State {
     /// failed at the last setup (`false`: Jacobi until the next rebuild) or
     /// not tried yet.
     multigrid: Option<bool>,
+    /// The preconditioner of the last [`Flow::compressible_preconditioner`]
+    /// was the multigrid (the coupled algorithm keeps the choice for the
+    /// solves of one outer iteration).
+    amg: bool,
+    /// The matrix of the last multigrid setup: the pressure block of the
+    /// coupled algorithm changes in every outer iteration, and a hierarchy
+    /// of an older matrix needs many more iterations.
+    setup_matrix: Option<Vec<f64>>,
     /// The largest ratio Σ|a_ij|/a_ii (j ≠ i) of the rows of the last
     /// pressure matrix: below [`JACOBI_DOMINANCE`] the storage term rules
     /// (a small acoustic Courant number) and the Jacobi preconditioner
@@ -154,16 +174,9 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             "energy.pressure_work",
         );
     }
-    let transient = case.time.is_some();
-    let algorithm = case.solver.algorithm(transient);
     let what: Option<(&str, &str)> =
         if case.gravity.is_some() || case.buoyancy.model != crate::buoyancy::Model::None {
             Some(("gravity and buoyancy yet", "gravity"))
-        } else if algorithm == Algorithm::Coupled {
-            Some((
-                "the coupled algorithm yet (stage AS1b); use SIMPLEC or, with [time], PISO",
-                "solver.algorithm",
-            ))
         } else if case
             .time
             .is_some_and(|t| t.scheme == crate::transient::TimeScheme::CrankNicolson)
@@ -328,12 +341,18 @@ impl Flow {
     /// Σ ±ṁ (ψ/ρ)_u p′_u, upwind. Returns whether the all-speed form is
     /// on (the matrix is then not symmetric).
     pub(crate) fn compressible_rows(&mut self, m: Buf) -> Result<bool> {
+        self.compressible_rows_in(self.w.pval, m)
+    }
+
+    /// [`Flow::compressible_rows`] for the pressure matrix `pval` (the
+    /// coupled algorithm has two: the continuity row and the pressure
+    /// block of its preconditioner).
+    pub(crate) fn compressible_rows_in(&mut self, pval: Buf, m: Buf) -> Result<bool> {
         // the all-speed form always has the variable density of stage 7c
         let (Some(st), Some(den)) = (self.compressible.as_deref(), self.density.as_deref()) else {
             return Ok(false);
         };
-        let w = self.w;
-        let mut val = self.dev.download(w.pval)?;
+        let mut val = self.dev.download(pval)?;
         let flux = self.dev.download(m)?;
         let d = &self.disc;
         let (nc, ni) = (d.n_cells, d.n_interior);
@@ -372,7 +391,7 @@ impl Flow {
             val[pos] += diag;
             dominance = dominance.max(off / val[pos].abs().max(f64::MIN_POSITIVE));
         }
-        self.dev.upload(w.pval, &val)?;
+        self.dev.upload(pval, &val)?;
         if let Some(st) = self.compressible.as_deref_mut() {
             st.flux = flux;
             st.dominance = dominance;
@@ -387,6 +406,47 @@ impl Flow {
     /// storage term rules the matrix ([`JACOBI_DOMINANCE`]: a small
     /// acoustic Courant number) or when the setup fails.
     pub(crate) fn compressible_preconditioner(&mut self, rebuild: bool) -> Result<Preconditioner> {
+        let chosen = self.compressible_choice(rebuild)?;
+        if let Some(st) = self.compressible.as_deref_mut() {
+            st.amg = chosen == Preconditioner::Amg;
+        }
+        Ok(chosen)
+    }
+
+    /// The preconditioner and whether conjugate gradients apply, for a
+    /// solve with the pressure matrix outside [`Flow::pressure_correction`]
+    /// (the coupled algorithm): the one of `[solver.pressure]` and CG, or
+    /// with the all-speed form the choice of the last
+    /// [`Flow::compressible_preconditioner`] and BiCGStab.
+    pub(crate) fn pressure_krylov(&self) -> (Preconditioner, bool) {
+        match self.compressible.as_deref() {
+            Some(st) if st.amg => (Preconditioner::Amg, false),
+            Some(_) => (Preconditioner::Jacobi, false),
+            None => (self.settings.pressure.preconditioner, true),
+        }
+    }
+
+    /// The pressure matrix `w.pval` of the all-speed form differs from the
+    /// one of its last multigrid setup by more than `reuse` (Σ|a − b|/Σ|a|;
+    /// the coupled algorithm, whose pressure block changes with D̂ in every
+    /// outer iteration). `false` without a kept matrix.
+    pub(crate) fn compressible_matrix_changed(&mut self, reuse: f64) -> Result<bool> {
+        let Some(old) = self
+            .compressible
+            .as_deref()
+            .and_then(|st| st.setup_matrix.as_deref())
+        else {
+            return Ok(false);
+        };
+        if reuse >= 1.0 {
+            return Ok(false);
+        }
+        let cur = self.dev.download(self.w.pval)?;
+        Ok(old.len() != cur.len()
+            || crate::coupled::matrix_change(&cur, old, None, &[], None) > reuse)
+    }
+
+    fn compressible_choice(&mut self, rebuild: bool) -> Result<Preconditioner> {
         if self.settings.pressure.preconditioner != Preconditioner::Amg {
             return Ok(Preconditioner::Jacobi);
         }
@@ -407,10 +467,18 @@ impl Flow {
         let t = std::time::Instant::now();
         let amg = self.settings.pressure.amg.clone();
         let ok = self.dev.amg_setup_slot(0, self.w.pval, &amg, true).is_ok();
+        // the coupled algorithm compares later matrices with this one
+        let kept = if ok && !self.transient && self.settings.algorithm(false) == Algorithm::Coupled
+        {
+            Some(self.dev.download(self.w.pval)?)
+        } else {
+            None
+        };
         self.timings.amg_setup += t.elapsed().as_secs_f64();
         if let Some(st) = self.compressible.as_deref_mut() {
             st.multigrid = Some(ok);
             st.fallbacks += usize::from(!ok);
+            st.setup_matrix = kept;
         }
         if ok {
             self.amg_setups += 1;
@@ -466,11 +534,17 @@ impl Flow {
     /// the corrected fluxes `w.mc` of the interior faces (the predicted
     /// fluxes are those of the last [`Flow::compressible_rows`]).
     pub(crate) fn compressible_fluxes(&mut self) -> Result<()> {
+        self.compressible_fluxes_of(self.w.pc)
+    }
+
+    /// [`Flow::compressible_fluxes`] with the pressure increment `dp` (the
+    /// increment δp of the coupled system).
+    pub(crate) fn compressible_fluxes_of(&mut self, dp: Buf) -> Result<()> {
         let Some(st) = self.compressible.as_deref() else {
             return Ok(());
         };
         let w = self.w;
-        let pc = self.dev.download_with_halo(w.pc)?;
+        let pc = self.dev.download_with_halo(dp)?;
         let mut mc = self.dev.download(w.mc)?;
         let d = &self.disc;
         let faces = mc.iter_mut().zip(&st.flux).take(d.n_interior);

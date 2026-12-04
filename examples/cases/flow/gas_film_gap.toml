@@ -1,0 +1,107 @@
+# A gas flowing slowly through a thin gap from 2 bar to 1 bar: its density
+# falls to half along the gap, the pressure follows the square-root law of
+# a gas film, and the coupled algorithm solves it with the all-speed form
+# (step 33, stage AS1b, check V6b).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/gas_film_gap.toml
+#
+# A gap 1 mm high and 100 mm long between two walls at 300 K, with the
+# absolute pressure 200 000 Pa at the inlet and 100 000 Pa at the outlet.
+# The gas is an ideal gas with the molar mass of air and, as a model gas, a
+# viscosity of 0.125 Pa s, so that the flow is creeping (Reynolds number
+# 0.01, Mach number below 0.004) and the solution of the Reynolds equation
+# of a gas film is exact to about 10⁻⁵ (Reynolds 1886; for a gas Harrison
+# 1913; the limit without slip of Arkilic, Schmidt & Breuer 1997):
+#
+#   p(x)² = p₁² − (p₁² − p₂²) x/L,
+#   u(x, y) = (p₁² − p₂²)/(4 μ L p(x)) y (h − y),   v = 0,
+#   mass flow per unit depth = h³ (p₁² − p₂²)/(24 μ R T L) = 1.1612e-3 kg/(s m).
+#
+# The mass flux ρ u is the same at every x, so the gas leaves twice as fast
+# as it enters. The low-Mach form of stage 7c cannot give this flow: its
+# density follows one pressure for the whole domain, and its pressure
+# falls linearly. `[energy] density = "compressible"` takes the local
+# pressure, and with `algorithm = "coupled"` the continuity row of the
+# coupled system and the pressure block of its preconditioner carry the
+# convection of the density (stage AS1b). The coupled algorithm converges
+# in about 25 outer iterations on the first mesh; SIMPLEC
+# (`--set 'solver.algorithm="simplec"'`) reaches the same solution in about
+# 330.
+#
+# Three meshes (100 × 16 to 400 × 64 cells) give the mass flow with its
+# observed order 2.0: on N cells across the gap it is 1 + 2/N² times the
+# exact one (the parabola on a uniform mesh with the wall at half a cell),
+# and the extrapolated value is within 3·10⁻⁵ of the film solution. Away
+# from the ends the pressure is within 1 Pa of the square-root law. Within
+# about one gap height of the outlet the flow adjusts to the outlet
+# condition (one pressure, no velocity gradient), which the film solution
+# does not satisfy because the gas still speeds up there: the velocity
+# differs by 1 to 2 % in that layer on every mesh, so the error norms of
+# the whole field stop falling at 10⁻³ and no order is required of them.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.1, 1.0e-3, 1.0e-3]
+cells = [100, 16, 1]
+
+[materials.gas]
+kind = "gas"
+description = "a model gas: an ideal gas with the molar mass of dry air and a viscosity high enough for creeping flow"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 0.125
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 100000.0
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[analytic]
+type = "gas-film"
+upper = 1.0e-3             # m, the gap height (the lower wall is y = 0)
+length = 0.1               # m
+inlet_pressure = 200000.0  # Pa, absolute
+outlet_pressure = 100000.0 # Pa, absolute
+
+[boundary.xmin]
+type = "static-pressure-inlet"
+pressure = 200000.0
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 100000.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+temperature = 300.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 300.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "coupled"
+tolerance = 1e-9
+max_iterations = 2000
+
+[verification]
+levels = [0, 1, 2]
+max_error = 5e-3
+require_convergence = true
+
+[output]
+wall_csv = false

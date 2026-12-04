@@ -331,12 +331,13 @@ The all-speed compressible form of step 33 (D414 to D420, stage AS1):
 `[energy] density = "compressible"` makes the density follow the local
 pressure, ρ(p_op + p, T), and gives the pressure equation the storage and
 the convection of the density, so that it carries sound waves and a gas
-stores an inflow. Laminar, ideal gas, SIMPLEC and PISO on the CPU so far;
-the energy equation is still the temperature form, so sound travels at
-the isothermal speed √(R T/M) until stage AS2. The keys are on the [key
-page](../keys.md) and in [recipe
-397c](../recipes/energy.md#all-speed-compressible); the method and what
-is still to come are in the [step
+stores an inflow. Laminar, ideal gas, SIMPLEC, PISO and (stage AS1b) the
+coupled algorithm on the CPU so far; the energy equation is still the
+temperature form, so sound travels at the isothermal speed √(R T/M) until
+stage AS2. The keys are on the [key page](../keys.md) and in recipes
+[397c](../recipes/energy.md#all-speed-compressible) and
+[397d](../recipes/energy.md#all-speed-coupled); the method and what is
+still to come are in the [step
 page](../requirements/step33-all-speed-compressible.md).
 
 | Case file | Mesh | Shows | Where |
@@ -345,6 +346,7 @@ page](../requirements/step33-all-speed-compressible.md).
 | `flow/compressible_tube_filling.toml` | generated hex 2D, 40 × 1 cells | check V1b: a tube closed at the far end, filled at 1 m/s for 10 ms: the gas stores the inflow, mass and pressure rise by 1.105180 against e^0.1 = 1.105171 (first-order time scheme), the mass ledger of every step closes to 10⁻¹³; acoustic Courant number 1.2 (listed as a limitation, CMP010) | [recipe 397c](../recipes/energy.md#all-speed-compressible) |
 | `flow/cavity_re100_compressible.toml` | generated hex 2D, 64 × 64 cells | check V6: the lid-driven cavity at Re 100 with a gas at Mach 0.003 and a lid 3 K warmer: the centre-line velocities agree with the low-Mach form of stage 7c to 4 × 10⁻⁷ of the lid velocity, in the same 446 iterations; the closed cavity keeps its mass and the pressure level ends at 101 619 Pa (p₀ of the low-Mach form 101 618.4 Pa) | [recipe 397c](../recipes/energy.md#all-speed-compressible) |
 | `flow/sound_burst_box.toml` | generated hex 2D, 160 × 96 cells | a tone burst of 1.5 kHz from a membrane in the wall of a closed box 1 m × 0.6 m: rings of ±50 Pa leave the wall and are mirrored by the floor; an in-and-out flow through the only open boundary, which the incompressible solver refuses (BC014); the mass account of the run closes to 3 × 10⁻¹² kg | [gallery 397c](../gallery/energy.md#all-speed-compressible), [recipe 397c](../recipes/energy.md#all-speed-compressible) |
+| `flow/gas_film_gap.toml` | generated hex 2D, 100 × 16 to 400 × 64 cells (3 levels) | check V6b, the coupled algorithm with the all-speed form: a gas creeping through a gap 1 mm × 100 mm from 2 bar to 1 bar (`[analytic] type = "gas-film"`): the density falls to half, the pressure follows the square-root law of a gas film to 1 Pa away from the ends, the mass flow has observed order 2.02 and its extrapolated value is within 3 × 10⁻⁵ of h³(p₁² − p₂²)/(24 μ R T L); 27 coupled iterations on the first mesh (SIMPLEC: 330, the same flow); the low-Mach form gives two thirds of the mass flow | [gallery 397d](../gallery/energy.md#all-speed-coupled), [recipe 397d](../recipes/energy.md#all-speed-coupled) |
 
 ## Water and steam (IAPWS-IF97)
 

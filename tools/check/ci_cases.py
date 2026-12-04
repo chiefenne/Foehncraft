@@ -101,7 +101,7 @@ FLOW = {
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
         # all-speed compressible flow (step 33, stage AS1)
         "sound_pulse_tube", "compressible_tube_filling", "cavity_re100_compressible",
-        "sound_burst_box",
+        "sound_burst_box", "gas_film_gap",
     ],
     "long": [
         # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3);

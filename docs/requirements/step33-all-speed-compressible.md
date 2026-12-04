@@ -315,7 +315,7 @@ diffuser, an under-expanded jet).
 |---|---|---|---|
 | AS0 | This page: decisions, keys, diagnostics, feature rows, limits | – | done 2026-12-04 |
 | AS1 | ρ(p, T) and ψ; compressible continuity and pressure equation; non-symmetric pressure solve; PISO with outer iterations, SIMPLEC and SIMPLE; closed domains (section 9.1). Laminar, ideal gas, CPU. The flux study of 3.2 and the upwind-biased face density moved to AS3, where the first cases above Mach 0.3 need them | V1, V1b, V6 | built 2026-12-04, waits for the maintainer's test |
-| AS1b | The coupled algorithm with the compressibility terms (D416): continuity row and pressure block of the preconditioner; same discrete equations as PISO and SIMPLEC | V1, V6; V3 and V4 steady after AS3 | planned |
+| AS1b | The coupled algorithm with the compressibility terms (D416): continuity row and pressure block of the preconditioner; same discrete equations as SIMPLEC (section 9.2). The coupled algorithm is a steady algorithm, so the sound pulse V1 stays with PISO | V6, V6b; V3 and V4 steady after AS3 | built 2026-12-04, waits for the maintainer's test |
 | AS2 | Total-energy residual with the temperature increment; kinetic energy and viscous work; ledger rows; restart of the new fields | V2, V5, V13 | planned |
 | AS3 | Boundary conditions of 3.5; limiters at shocks with the reported fraction | V3, V4 | planned |
 | AS3b | Hybrid flux (D414) | V2 strong shock, V5; V6 unchanged | planned |
@@ -372,7 +372,7 @@ steady solver; without `[energy] density = "compressible"` none of it runs.
   speed; nothing with a shock or a strong compression should be read
   before AS2.
 - **Refused (CMP001).** `thermodynamic_pressure`, `pressure_work`,
-  gravity and buoyancy, the coupled algorithm (AS1b), Crank–Nicolson, a
+  gravity and buoyancy, Crank–Nicolson, a
   turbulence model (AS3), regions, species, chemistry, sprays, fog, the
   volume of fluid and the two-fluid model, immersed bodies, radiation,
   circuits, a deforming mesh (AS4), the thermal acceleration, cycle and
@@ -396,6 +396,47 @@ steady solver; without `[energy] density = "compressible"` none of it runs.
   first-law table is printed, but its check (BAL004) is off for the
   all-speed form until the total energy of AS2.
 
+### 9.2 Stage AS1b as built (2026-12-04)
+
+A few call sites in `coupled.rs`; the terms themselves are those of
+`compressible.rs`. Without `[energy] density = "compressible"` the
+coupled algorithm is bit for bit as before.
+
+- **Coupled system.** The continuity row is D δu + (L + C) δp with
+  C δp = Σ ±ṁ* (ψ/ρ)_u δp_u, upwind, for the Rhie–Chow fluxes of the
+  current fields; the pressure block of the SIMPLE-type preconditioner is
+  Ŝ + C. Both matrices take the rows of AS1; the coupled algorithm is a
+  steady algorithm, so there is no storage term.
+- **Linear solves.** Flexible GMRES as before. The pressure block is no
+  longer symmetric: BiCGStab with the multigrid of its symmetric part,
+  set up again when the matrix has changed by more than
+  `[solver.coupled] pressure_reuse`, as for the symmetric block.
+- **Update.** The fluxes take ṁ* (ψ/ρ)_u δp_u with the increment; the
+  pressure correction that closes the continuity at the end of the outer
+  iteration is the one of SIMPLEC with its density terms; then the
+  density follows the new pressure, and a steady closed domain keeps its
+  mass. The residuals are those of SIMPLEC, so the converged result is
+  the same: with both converged to round-off, the lid cavity of V6 to
+  2·10⁻¹¹ of the lid velocity and the gas film of V6b to 3·10⁻¹⁰ of the
+  mass flow.
+- **A transient case** with `algorithm = "coupled"` is refused as before
+  (it runs PISO), so the sound pulse V1 is not a check of this stage.
+- **Found with V6b, open.** On cells several hundred times longer than
+  high (air in a gap of 10 µm over 20 mm: 100 × 16 cells have an aspect
+  ratio of 320) the non-symmetric pressure solve does not converge, with
+  SIMPLEC and with the coupled algorithm: the multigrid is weak on such
+  a mesh (conjugate gradients of the low-Mach form need up to 100
+  iterations there and still converge), BiCGStab is not, and its result
+  drives the absolute pressure negative (CMP003) within a few outer
+  iterations. The check V6b therefore uses a model gas on cells of 16 to
+  1. This is risk A1 on a stretched mesh; it is settled with the
+  preconditioner of AS5 (the reduction multigrid of D179 is the
+  candidate), or earlier when a case needs it, and it is solver work
+  that needs the maintainer's go.
+- **Not studied.** The outer iterations of the coupled algorithm grow
+  with the mesh on the gas film (27, 74, 247 on 1 600 to 25 600 cells)
+  with the automatic pseudo-time step: feature work only (A9).
+
 ## 10. Checks
 
 D201: exact solutions and measurements only; no numbers of other codes.
@@ -409,6 +450,7 @@ D201: exact solutions and measurements only; no numbers of other codes.
 | V4 | Transonic diffuser, weak and strong shock | measurements of Bogar, Sajben & Kroutil (1983); comparison only, no data in the repository until the terms are known | AS3, AS8 | wall pressure, shock position; the strong case separates and is hard for RANS: a number, not a promise |
 | V5 | Supersonic wedge and expansion corner | exact (oblique shock relations, Prandtl–Meyer) | AS2, AS3b | shock angle, states behind |
 | V6 | Low-Mach limit: lid cavity, the 7c cavity with a large temperature difference, a step | our own low-Mach results on the same mesh and their references | AS1 | the difference falls with the Mach number squared; no checkerboard; steady state independent of the step. **AS1:** the lid cavity with a lid 3 K warmer, `cavity_re100_compressible.toml`, Mach 0.003: 4·10⁻⁷ of the lid velocity from the low-Mach form (M² = 7·10⁻⁶), the same 446 iterations, the same pressure level of the closed cavity. The 7c cavity with gravity and the step follow with their stages (gravity AS4, turbulence AS3) |
+| V6b | A gas film: an ideal gas at one temperature creeping through a gap with a pressure ratio of 2 | exact for h/L → 0 and Re h/L → 0: the Reynolds equation of a gas film, p² linear, mass flow h³(p₁² − p₂²)/(24 μ R T L) (Reynolds 1886; Harrison 1913; the limit without slip of Arkilic, Schmidt & Breuer 1997) | AS1b | a density change by a factor of 2 at Mach 0.004, which the low-Mach form cannot give; SIMPLEC and the coupled algorithm on the same solution. **AS1b:** `gas_film_gap.toml`: mass flow of observed order 2.02 on 100 × 16 to 400 × 64 cells, on N cells across the gap 1 + 2/N² times the exact value to 2·10⁻⁵, extrapolated within 3·10⁻⁵; pressure within 1 Pa away from the ends; 27, 74 and 247 coupled iterations, SIMPLEC 385 on the first mesh with the same mass flow to 3·10⁻⁸ (3·10⁻¹⁰ with both converged to 10⁻¹¹); the low-Mach form 0.66668 of the mass flow. Within one gap height of the outlet the velocity differs by 1 to 2 % on every mesh (the outlet condition, not the scheme) |
 | V7 | Moving mesh: (a) uniform state on a swinging mesh; (b) closed piston, isentropic; (c) piston pushed into a gas at constant speed (exact shock); (d) piston pulled away (exact rarefaction) | exact | AS4 | round-off for (a); p V^γ and entropy for (b); shock speed for (c); mass and total energy to round-off; the wall work row |
 | V8 | Vessel emptying through a choked nozzle | exact for an isentropic vessel with the nozzle of V3 | AS4 | pressure history, the time when choking ends |
 | V9 | Poppet valve: steady bench and blow-down | Winroth, Ford & Alfredsson (2018) | AS9 | discharge coefficient, steady and dynamic |
@@ -423,7 +465,7 @@ D201: exact solutions and measurements only; no numbers of other codes.
 
 | Id | Risk | Mitigation |
 |---|---|---|
-| A1 | Non-symmetric pressure matrix; multigrid less effective at transonic speed | the time term strengthens the diagonal; two preconditioners measured in AS1 and AS5; Jacobi as the fall-back |
+| A1 | Non-symmetric pressure matrix; multigrid less effective at transonic speed | the time term strengthens the diagonal; two preconditioners measured in AS1 and AS5; Jacobi as the fall-back. *Seen in AS1b:* on cells with an aspect ratio of several hundred BiCGStab with the multigrid of the symmetric part fails (section 9.2); open until AS5 |
 | A2 | Rhie–Chow damping wrong at high Mach number: smeared or wiggly shocks | the flux study of AS1 with V1 and V6 as judges; the hybrid flux takes over at shocks |
 | A2b | The hybrid flux acts where it should not (boundary layers, low-Mach zones) or switches in time | fixed default, smooth function, blending field written out, V6 must stay unchanged with the flux on |
 | A3 | Outer iterations per step grow at strong coupling (start of a blow-down) | Newton linearisation; both Courant numbers; the coupled algorithm |
