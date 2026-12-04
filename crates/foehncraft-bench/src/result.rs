@@ -90,6 +90,12 @@ pub struct CaseInfo {
     pub ranks: u32,
     /// Iterations (or steps) timed, after warm-up.
     pub iterations: u32,
+    /// Radiation bundles (rays) per call, radiation cases only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundles: Option<u64>,
+    /// Iterations between two radiation calls, radiation cases only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radiation_interval: Option<u32>,
 }
 
 fn one() -> u32 {
@@ -257,6 +263,8 @@ mod tests {
                 threads: 8,
                 ranks: 1,
                 iterations: 100,
+                bundles: None,
+                radiation_interval: None,
             },
             metrics: Metrics {
                 status: Status::Ok,

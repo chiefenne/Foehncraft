@@ -1165,6 +1165,7 @@ Category `study`, action `start-run`, version 1.
 | `cases` | array of string | – | Cases: `channel`, `cavity`, `cht-pipes`, `cht-pipes-radiation` (default: all four). |
 | `sizes` | array of integer | – | Approximate cell counts (default: 0.1M, 0.4M, 1.6M, 6.4M, 25M, 100M). |
 | `iterations` | integer | – | Outer iterations (steady) or time steps (transient) per run (default 100 and 20). |
+| `bundles` | array of integer | – | Radiation bundles (rays) per call for the radiation case, a list for a sweep of the ray count (default 100000, the value of the case file). |
 | `threads` | integer | – | CPU threads (default: all cores). |
 | `backend` | string | – | `cpu` (default) or `cuda`. |
 | `ptx` | string | – | PTX module of the cuda backend. |
