@@ -62,6 +62,9 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true", help="ladder up to 6.4M cells only")
     ap.add_argument("--submitter", default=None)
+    ap.add_argument("--memory-gib", type=float, default=None,
+                    help="host memory limit of the ladder (default 85 %% of the installed memory; "
+                         "the estimate is about twice the measured peak)")
     a = ap.parse_args()
     cc = cloud.gpu()
     name, gib = gpu_info()
@@ -71,6 +74,8 @@ def main() -> int:
     cloud.cli("cuda")
     mem_type = memory_type(name)
     extra = ["--submitter", a.submitter] if a.submitter else []
+    if a.memory_gib:
+        extra += ["--memory-gib", str(a.memory_gib)]
     gextra = ["--gpu-name", name, "--gpu-memory-gib", f"{gib:.1f}"] + (["--gpu-memory-type", mem_type] if mem_type else [])
     small = ["--sizes", "100000,400000", "--iterations", "10"]
     ladder = ["--iterations", "10"]
