@@ -252,6 +252,49 @@ pub struct Env<'a> {
     pub loc: &'a Locator<'a>,
 }
 
+/// The wet solid of one particle of a `[spray.wet_solid]` parcel (sugar
+/// drying, variant A): the masses per particle (kg).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Wet {
+    /// Solid core (a crystal).
+    pub core: f64,
+    /// Film water.
+    pub water: f64,
+    /// Solid dissolved in the film.
+    pub dissolved: f64,
+    /// Feed outer diameter (m) of the shrinkage curve.
+    #[serde(default)]
+    pub d0: f64,
+}
+
+impl Wet {
+    /// The kernel state at the temperature `t`.
+    pub fn state(&self, t: f64) -> foehncraft_kernels::wet_particle::WetState {
+        foehncraft_kernels::wet_particle::WetState {
+            core: self.core,
+            water: self.water,
+            dissolved: self.dissolved,
+            t,
+            d0: self.d0,
+        }
+    }
+
+    /// From the kernel state.
+    pub fn of(s: &foehncraft_kernels::wet_particle::WetState) -> Self {
+        Self {
+            core: s.core,
+            water: s.water,
+            dissolved: s.dissolved,
+            d0: s.d0,
+        }
+    }
+
+    /// Mass of one particle (kg).
+    pub fn mass(&self) -> f64 {
+        self.core + self.water + self.dissolved
+    }
+}
+
 /// The parcels in structure-of-arrays form (D47). A parcel stands for
 /// `count` identical droplets.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -281,6 +324,10 @@ pub struct Parcels {
     /// (every parcel then starts undistorted, as a drop).
     #[serde(default)]
     pub brk: Vec<BreakupState>,
+    /// The wet solid of each particle (`[spray.wet_solid]`); zero for
+    /// droplets, empty in restart files written before it.
+    #[serde(default)]
+    pub wet: Vec<Wet>,
     /// Cell that holds the parcel (rebuilt from the position on a restart).
     #[serde(skip)]
     pub cell: Vec<u32>,
@@ -319,6 +366,7 @@ impl Parcels {
         sieve(&mut self.temp, &keep);
         sieve(&mut self.eddy, &keep);
         sieve(&mut self.brk, &keep);
+        sieve(&mut self.wet, &keep);
         sieve(&mut self.cell, &keep);
     }
 
@@ -332,6 +380,7 @@ impl Parcels {
         self.temp.push(p.temp);
         self.eddy.push(p.eddy);
         self.brk.push(p.brk);
+        self.wet.push(p.wet);
         self.cell.push(p.cell as u32);
     }
 
@@ -346,6 +395,7 @@ impl Parcels {
             temp: self.temp[i],
             eddy: self.eddy[i],
             brk: self.brk[i],
+            wet: self.wet.get(i).copied().unwrap_or_default(),
             cell: self.cell[i] as usize,
             face: None,
         }
@@ -363,6 +413,8 @@ struct One {
     temp: f64,
     eddy: Eddy,
     brk: BreakupState,
+    /// The wet solid per particle (`[spray.wet_solid]`).
+    wet: Wet,
     cell: usize,
     /// Where the walk stands when the parcel was stopped on an interior
     /// face (two-way tracking): the tetrahedron of the next cell.
@@ -396,6 +448,9 @@ struct Outcome {
     weight: [f64; 3],
     /// Impulse of the walls (rebounds, mirrors).
     walls: [f64; 3],
+    /// Wet solids: the hits of boundaries in the step (boundary, parcel
+    /// mass, sticky at the hit).
+    hits: Vec<(u32, f64, bool)>,
     /// Time the parcel was followed (s).
     used: f64,
     /// Liquid the parcel lost to vapour over the step (kg, its own change;
@@ -547,6 +602,33 @@ pub struct Tally {
     /// Liquid mass they carried at the handover (kg).
     #[serde(default)]
     pub fog_mass: f64,
+    /// Wet solids (`[spray.wet_solid]`): per boundary of the mesh, what
+    /// left or stuck there and the hits of its walls; empty for droplets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wet: Vec<WetBook>,
+}
+
+/// The book of the wet solids at one boundary (sugar drying, variant A).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WetBook {
+    /// Dry solid (core and dissolved) that left or stuck here (kg).
+    pub solids_kg: f64,
+    /// Film water that left or stuck with it (kg).
+    pub water_kg: f64,
+    /// Σ m T of the particles that left or stuck (kg K).
+    pub mass_temperature: f64,
+    /// Mass of the particles that were sticky when they left or stuck (kg).
+    pub sticky_kg: f64,
+    /// Mass of all particle hits of the boundary (kg; a parcel that
+    /// rebounds counts at every hit).
+    pub hits_kg: f64,
+    /// Of them, the mass of the hits of sticky particles (kg): the wall
+    /// deposit risk (A4).
+    pub sticky_hits_kg: f64,
+    /// Mass of the particles that stuck here (kg): a `stick` boundary, or
+    /// the wall capture of `[spray.wet_solid]` on a `rebound` wall.
+    #[serde(default)]
+    pub deposited_kg: f64,
 }
 
 /// The injector slot of the identities of the parcels the fog hands over
@@ -675,6 +757,8 @@ pub struct Spray {
     /// Per injector the mirror boundaries through its axis, with their
     /// names ([`axis_mirrors`]): the ECN projection adds the mirror images.
     ecn_mirrors: Vec<Vec<(String, MirrorPlane)>>,
+    /// The tables of `[spray.wet_solid]` in the kernel's form.
+    wet_tables: crate::config::WetTables,
 }
 
 /// What `state()` writes and `restore()` reads (restart, D42).
@@ -695,6 +779,171 @@ const FORMAT: &str = "foehncraft.spray-state";
 
 fn norm(a: [f64; 3]) -> f64 {
     (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+}
+
+impl Spray {
+    /// The material of the wet solid parcels, `None` for droplets.
+    pub fn wet_material(&self) -> Option<foehncraft_kernels::wet_particle::WetMaterial<'_>> {
+        self.cfg
+            .wet_solid
+            .as_ref()
+            .map(|w| w.material(&self.cfg.liquid, &self.wet_tables))
+    }
+
+    /// True for wet solid parcels.
+    pub fn is_wet(&self) -> bool {
+        self.cfg.wet_solid.is_some()
+    }
+
+    /// Mass of a parcel (kg).
+    fn m_one(&self, p: &One) -> f64 {
+        if self.is_wet() {
+            p.count * p.wet.mass()
+        } else {
+            mass_of(p.d, p.count, self.cfg.liquid.density)
+        }
+    }
+
+    /// Heat capacity of a parcel (J/K).
+    fn c_one(&self, p: &One) -> f64 {
+        match self.wet_material() {
+            Some(m) => p.count * p.wet.state(p.temp).heat_capacity(&m),
+            None => self.m_one(p) * self.cfg.liquid.specific_heat,
+        }
+    }
+
+    /// Enthalpy of a parcel (J; the reference of the parcels: liquid and
+    /// crystal at 0 K, the dissolved solid with its heat of solution).
+    fn h_one(&self, p: &One) -> f64 {
+        match self.wet_material() {
+            Some(m) => p.count * p.wet.state(p.temp).enthalpy(&m),
+            None => self.m_one(p) * self.cfg.liquid.specific_heat * p.temp,
+        }
+    }
+
+    /// Mean density of a parcel's particles (kg/m³): the drag and the
+    /// buoyancy take it.
+    fn rho_one(&self, p: &One) -> f64 {
+        if self.is_wet() && p.d > 0.0 {
+            p.wet.mass() / (std::f64::consts::PI / 6.0 * p.d * p.d * p.d)
+        } else {
+            self.cfg.liquid.density
+        }
+    }
+
+    /// The temperature of a parcel with the enthalpy `h` (J) and the state
+    /// of `p` otherwise.
+    fn temp_of(&self, p: &One, h: f64) -> f64 {
+        match self.wet_material() {
+            Some(m) => {
+                let s = p.wet.state(p.temp);
+                (h / p.count - s.dissolved * m.dissolution_heat) / s.heat_capacity(&m)
+            }
+            None => h / (self.m_one(p) * self.cfg.liquid.specific_heat),
+        }
+    }
+
+    /// The feed state of one wet particle of core diameter `d` at `t` (of
+    /// droplet diameter `d` for `film = "solution"`).
+    fn wet_feed(&self, d: f64, t: f64) -> Wet {
+        let Some(w) = &self.cfg.wet_solid else {
+            return Wet::default();
+        };
+        if w.film == crate::config::FeedFilm::Solution {
+            // m ((1 − s)/ρ_w + s/ρ_s) = π d³/6
+            let v = std::f64::consts::PI / 6.0 * d * d * d;
+            let m =
+                v / ((1.0 - w.solids) / self.cfg.liquid.density + w.solids / w.dissolved_density);
+            return Wet {
+                core: 0.0,
+                water: (1.0 - w.solids) * m,
+                dissolved: w.solids * m,
+                d0: d,
+            };
+        }
+        let core = w.core_density * std::f64::consts::PI / 6.0 * d * d * d;
+        let r = match w.film {
+            crate::config::FeedFilm::Saturated => {
+                let ws = foehncraft_kernels::wet_particle::solubility(t);
+                ws / (1.0 - ws)
+            }
+            crate::config::FeedFilm::Water | crate::config::FeedFilm::Solution => 0.0,
+        };
+        // film water x and dissolved r x with x/(core + (1 + r) x) = X_wb
+        let x = w.moisture * core / (1.0 - w.moisture * (1.0 + r));
+        let mut f = Wet {
+            core,
+            water: x,
+            dissolved: r * x,
+            d0: 0.0,
+        };
+        f.d0 = self.wet_diameter(&f);
+        f
+    }
+
+    /// Outer diameter of a wet particle (m).
+    fn wet_diameter(&self, w: &Wet) -> f64 {
+        match self.wet_material() {
+            Some(m) => w.state(0.0).diameter(&m),
+            None => 0.0,
+        }
+    }
+
+    /// The gas of the wet kernel at a parcel of temperature `tp`.
+    fn wet_gas(
+        &self,
+        gs: &GasState,
+        tp: f64,
+        re: f64,
+    ) -> Option<foehncraft_kernels::wet_particle::WetGas> {
+        let v = self.vapour.as_ref()?;
+        if !gs.has_vapour() {
+            return None;
+        }
+        let psat = self.saturation_pressure(tp);
+        let (rho, mu, k, cp, diff, cp_v, re) = if self.film_rule() {
+            let ys = evap::surface_fraction(psat, gs.p0, v.species.molar_mass, gs.m_gas);
+            let [rho, mu, k, cp, diff, cp_v] = self.film_properties(gs, tp, ys);
+            (rho, mu, k, cp, diff, cp_v, re * gs.mu / mu)
+        } else {
+            let cp_v = v.cp(0.5 * (tp + gs.t));
+            (gs.rho, gs.mu, gs.k, gs.cp, gs.diff, cp_v, re)
+        };
+        Some(foehncraft_kernels::wet_particle::WetGas {
+            tg: gs.t,
+            yg: gs.y_v.clamp(0.0, 1.0 - 1e-12),
+            p0: gs.p0,
+            m_gas: gs.m_gas,
+            re,
+            pr: mu * cp / k,
+            sc: mu / (rho * diff),
+            rho_g: rho,
+            diff,
+            k_g: k,
+            cp_g: cp,
+            cp_v,
+            model: self.cfg.evaporation.code(),
+            latent: self.latent_heat(tp),
+        })
+    }
+
+    /// The wet kernel over `dt` for parcel `p` at the Reynolds number `re`.
+    fn wet_of(
+        &self,
+        gs: &GasState,
+        p: &One,
+        re: f64,
+        dt: f64,
+    ) -> Option<foehncraft_kernels::wet_particle::WetStep> {
+        let m = self.wet_material()?;
+        let g = self.wet_gas(gs, p.temp, re)?;
+        Some(foehncraft_kernels::wet_particle::wet_step(
+            &m,
+            &p.wet.state(p.temp),
+            &g,
+            dt,
+        ))
+    }
 }
 
 fn mass_of(d: f64, count: f64, rho_p: f64) -> f64 {
@@ -787,6 +1036,11 @@ impl Spray {
         }
         Ok(Self {
             ecn_mirrors,
+            wet_tables: cfg
+                .wet_solid
+                .as_ref()
+                .map(|w| w.tables())
+                .unwrap_or_default(),
             cfg: cfg.clone(),
             rules,
             boundary_names: env.mesh.boundaries.iter().map(|b| b.name.clone()).collect(),
@@ -812,6 +1066,11 @@ impl Spray {
                 deposited_mass: vec![0.0; nb],
                 escaped_mass: vec![0.0; nb],
                 boundary_parcels: vec![0; nb],
+                wet: if cfg.wet_solid.is_some() {
+                    vec![WetBook::default(); nb]
+                } else {
+                    Vec::new()
+                },
                 ..Default::default()
             },
             time: 0.0,
@@ -1197,11 +1456,7 @@ impl Spray {
 
     /// The liquid mass of a parcel.
     pub fn parcel_mass(&self, i: usize) -> f64 {
-        mass_of(
-            self.parcels.d[i],
-            self.parcels.count[i],
-            self.cfg.liquid.density,
-        )
+        self.m_one(&self.parcels.get(i))
     }
 
     /// The moment sums of the parcels in the flow, of all (`None`) or of
@@ -1340,10 +1595,7 @@ impl Spray {
 
     /// Liquid mass in the flow now (kg).
     pub fn mass_in_flow(&self) -> f64 {
-        let r = self.cfg.liquid.density;
-        (0..self.parcels.len())
-            .map(|i| mass_of(self.parcels.d[i], self.parcels.count[i], r))
-            .sum()
+        (0..self.parcels.len()).map(|i| self.parcel_mass(i)).sum()
     }
 
     /// Advances the sprays from `t0` to `t0 + dt`: releases the parcels that
@@ -1440,11 +1692,11 @@ impl Spray {
         for (p, &m) in release.fresh.iter().zip(&release.masses) {
             self.tally.injected_parcels += 1;
             self.tally.injected_mass += m;
-            let mp = mass_of(p.d, p.count, rho_p);
+            let mp = self.m_one(p);
             for k in 0..3 {
                 books.injected[k] += mp * p.v[k];
             }
-            books.enthalpy[3] += mp * cp_p * p.temp;
+            books.enthalpy[3] += self.h_one(p);
             books.mass[3] += mp;
         }
         // the closing step: the parcel receives what the gas gave up
@@ -1455,7 +1707,7 @@ impl Spray {
                 if o.records.is_empty() {
                     continue;
                 }
-                let m = mass_of(o.p.d, o.p.count, rho_p);
+                let m = self.m_one(&o.p);
                 if m <= 0.0 {
                     // evaporated completely: no slopes (D250), nothing to
                     // give back
@@ -1480,7 +1732,22 @@ impl Spray {
                     for (v, d) in o.p.v.iter_mut().zip(dp) {
                         *v += d / m;
                     }
-                    o.p.temp += dh / (m * cp_p);
+                    o.p.temp += dh / self.c_one(&o.p);
+                } else if self.is_wet() {
+                    // a wet solid: the film water takes the vapour back or
+                    // gives more (never below none), enthalpy and momentum
+                    // kept exactly
+                    let h0 = self.h_one(&o.p);
+                    let w1 = (o.p.wet.water + dm / o.p.count).max(0.0);
+                    let dm = (w1 - o.p.wet.water) * o.p.count;
+                    let m1 = m + dm;
+                    o.vapour -= dm;
+                    for (v, d) in o.p.v.iter_mut().zip(dp) {
+                        *v = (m * *v + d) / m1;
+                    }
+                    o.p.wet.water = w1;
+                    o.p.temp = self.temp_of(&o.p, h0 + dh);
+                    o.p.d = self.wet_diameter(&o.p.wet);
                 } else {
                     // the mass changes: momentum and enthalpy are kept
                     // exactly, the velocity, temperature and diameter follow
@@ -1525,7 +1792,7 @@ impl Spray {
         cross.sort_by_key(|c| c.key());
         for c in &cross {
             let di = c.datum as usize;
-            let m = mass_of(c.d, c.count, rho_p);
+            let m = c.mass;
             let spec = self.datums[di].hist;
             self.datum_tally[di].book(&spec, c, m);
         }
@@ -1534,7 +1801,7 @@ impl Spray {
         order.sort_by_key(|&i| outcomes[i].p.id);
         for &i in &order {
             let o = &outcomes[i];
-            let m = mass_of(o.p.d, o.p.count, rho_p);
+            let m = self.m_one(&o.p);
             for k in 0..3 {
                 books.gravity[k] += o.weight[k];
                 books.walls[k] += o.walls[k];
@@ -1545,10 +1812,10 @@ impl Spray {
                 }
             }
             if o.fate == Fate::Active {
-                books.enthalpy[1] += m * cp_p * o.p.temp;
+                books.enthalpy[1] += self.h_one(&o.p);
                 books.mass[1] += m;
             } else {
-                books.enthalpy[4] -= m * cp_p * o.p.temp;
+                books.enthalpy[4] -= self.h_one(&o.p);
                 books.mass[4] -= m;
             }
         }
@@ -1570,7 +1837,39 @@ impl Spray {
             self.tally.child_parcels += o.kids_shed;
             self.tally.act_children += o.act_kids;
             self.tally.held_eddies += o.held_eddies;
-            let m = mass_of(o.p.d, o.p.count, rho_p);
+            let m = self.m_one(&o.p);
+            let wet_end = self.wet_material().map(|wm| {
+                let st = o.p.wet.state(o.p.temp);
+                (st, st.stickiness(&wm) > 0.0)
+            });
+            if let Some((st, sticky_end)) = wet_end {
+                for &(b, hm, sticky) in &o.hits {
+                    if let Some(w) = self.tally.wet.get_mut(b as usize) {
+                        w.hits_kg += hm;
+                        if sticky {
+                            w.sticky_hits_kg += hm;
+                        }
+                    }
+                }
+                let face = match o.fate {
+                    Fate::Stuck(f) | Fate::Escaped(f) => Some(f),
+                    _ => None,
+                };
+                if let Some(b) = face.and_then(|f| env.mesh.boundary_of(f))
+                    && let Some(w) = self.tally.wet.get_mut(b)
+                {
+                    let n = o.p.count;
+                    w.solids_kg += n * (st.core + st.dissolved);
+                    w.water_kg += n * st.water;
+                    w.mass_temperature += m * o.p.temp;
+                    if sticky_end {
+                        w.sticky_kg += m;
+                    }
+                    if matches!(o.fate, Fate::Stuck(_)) {
+                        w.deposited_kg += m;
+                    }
+                }
+            }
             match o.fate {
                 Fate::Active => {
                     if self.surface_state(o.p.temp).is_some_and(|s| !s.two_phase) {
@@ -1742,6 +2041,14 @@ impl Spray {
         if x == 0.0 {
             return 0.0;
         }
+        if self.is_wet() {
+            let h0 = self.h_one(&o.p);
+            o.p.wet.water += x / o.p.count;
+            o.p.temp = self.temp_of(&o.p, h0 + xh);
+            o.p.d = self.wet_diameter(&o.p.wet);
+            o.vapour -= x;
+            return x;
+        }
         let m = mass_of(o.p.d, o.p.count, rho_p);
         let m1 = m + x;
         o.p.temp = (m * cp_p * o.p.temp + xh) / (m1 * cp_p);
@@ -1766,10 +2073,9 @@ impl Spray {
     /// Sensible enthalpy Σ m c_p T of the parcels in the flow (J, from 0 K),
     /// summed in the order of their identities.
     pub fn enthalpy(&self) -> f64 {
-        let cp = self.cfg.liquid.specific_heat;
         let mut h = 0.0;
         for i in self.by_id() {
-            h += self.parcel_mass(i) * cp * self.parcels.temp[i];
+            h += self.h_one(&self.parcels.get(i));
         }
         h
     }
@@ -1828,6 +2134,7 @@ impl Spray {
                 temp: f.temp,
                 eddy: Eddy::default(),
                 brk: BreakupState::default(),
+                wet: Wet::default(),
                 cell: f.cell as usize,
                 face: None,
             });
@@ -1906,7 +2213,20 @@ impl Spray {
                 }
                 let id = ((ii as u64) << 48) | k;
                 let (x, v, d, speed) = start(id, inj, (axis, e1, e2, cos_a), rho_p, m_whole * rate);
-                let count = m_parcel / (rho_p * std::f64::consts::PI / 6.0 * d * d * d);
+                let temp = inj.temperature.unwrap_or(self.cfg.liquid.temperature);
+                // a wet solid: the drawn diameter is the core's, the film
+                // comes on top (`[spray.wet_solid]`; with `film =
+                // "solution"` it is the droplet's)
+                let (d, count, wet) = if self.is_wet() {
+                    let w = self.wet_feed(d, temp);
+                    (self.wet_diameter(&w), m_parcel / w.mass(), w)
+                } else {
+                    (
+                        d,
+                        m_parcel / (rho_p * std::f64::consts::PI / 6.0 * d * d * d),
+                        Wet::default(),
+                    )
+                };
                 let Some(cell) = env.loc.locate_search(x) else {
                     bail!(
                         "[[spray.injector]] {}: the position {:?} of a parcel lies outside the \
@@ -1922,7 +2242,7 @@ impl Spray {
                     d,
                     count,
                     born,
-                    temp: inj.temperature.unwrap_or(self.cfg.liquid.temperature),
+                    temp,
                     eddy: Eddy::default(),
                     brk: BreakupState {
                         blob,
@@ -1930,6 +2250,7 @@ impl Spray {
                         u0: if blob { speed } else { 0.0 },
                         ..BreakupState::default()
                     },
+                    wet,
                     cell,
                     face: None,
                 });
@@ -1986,6 +2307,7 @@ impl Spray {
                 v: vel(f * dt),
                 d: p.d,
                 count: p.count,
+                mass: self.m_one(p),
             });
         };
         for (di, d) in self.datums.iter().enumerate() {
@@ -2066,6 +2388,7 @@ impl Spray {
                     v: p.v,
                     d: p.d,
                     count: p.count,
+                    mass: self.m_one(p),
                 });
             }
         }
@@ -2113,6 +2436,120 @@ impl Spray {
         p.eddy.left = eddy_times(gs.tke, gs.eps, s.tau, slip).interaction;
     }
 
+    /// The exchange of one sub-step of a wet solid parcel (the `book` of
+    /// [`Spray::track`] for `[spray.wet_solid]`): the wet kernel over `dt`,
+    /// the weight, the record of the two-way coupling. Returns the
+    /// temperature, the outer diameter, the water given to the gas and the
+    /// wet state at the end.
+    #[allow(clippy::too_many_arguments)]
+    fn book_wet(
+        &self,
+        wm: &foehncraft_kernels::wet_particle::WetMaterial,
+        gs: &GasState,
+        records: &mut Vec<Record>,
+        weight: &mut [f64; 3],
+        p: &One,
+        (dt, v1, tau, re, ge, mass): (f64, [f64; 3], f64, f64, f64, f64),
+        (evaporating, two_way, steady, substeps): (bool, bool, bool, u64),
+    ) -> (f64, f64, f64, Wet) {
+        let n = p.count;
+        let s0 = p.wet.state(p.temp);
+        // with vapour the kernel; with heat only, the same kernel with a
+        // dry gas has no meaning: the particle then only exchanges heat
+        let step = if evaporating {
+            self.wet_of(gs, p, re, dt)
+        } else {
+            None
+        };
+        let (s1, vapour, latent, heat_decay) = match &step {
+            Some(e) => {
+                let decay = if e.tau > 0.0 {
+                    (-(dt / e.tau)).exp_of()
+                } else {
+                    0.0
+                };
+                (e.state, n * e.vapour, n * e.latent, decay)
+            }
+            None if gs.has_heat() => {
+                let h = heat_step(&HeatInput {
+                    tp: p.temp,
+                    tg: gs.t,
+                    re,
+                    pr: gs.mu * gs.cp / gs.k,
+                    k_g: gs.k,
+                    d: p.d,
+                    rho_p: self.rho_one(p),
+                    cp_p: s0.heat_capacity(wm) / s0.mass().max(1e-300),
+                    dt,
+                });
+                (
+                    foehncraft_kernels::wet_particle::WetState { t: h.tp, ..s0 },
+                    0.0,
+                    0.0,
+                    h.decay,
+                )
+            }
+            None => (s0, 0.0, 0.0, 1.0),
+        };
+        let m1 = n * s1.mass();
+        let mut imp = [0.0; 3];
+        for k in 0..3 {
+            // the weight with the mean mass of the sub-step
+            let w = self.gravity[k] * ge * 0.5 * (mass + m1) * dt;
+            weight[k] += w;
+            imp[k] = -(m1 * v1[k] - mass * p.v[k] - w);
+        }
+        if two_way {
+            let cw = self.cfg.liquid.specific_heat;
+            let heat = -(n * s1.enthalpy(wm) - n * s0.enthalpy(wm));
+            let vapour_slope = match &step {
+                Some(e) => {
+                    let gap = e.ys - gs.y_v;
+                    let b = if s1.water > 0.0 && gap.abs() > 1e-12 {
+                        vapour / gap
+                    } else {
+                        0.0
+                    };
+                    if b > 0.0 && b.is_finite() { b } else { 0.0 }
+                }
+                None => 0.0,
+            };
+            let tp1 = s1.t;
+            records.push(Record {
+                cell: p.cell as u32,
+                id: p.id,
+                sub: substeps as u32,
+                impulse: imp,
+                slope: 0.0,
+                dt,
+                decay: (-(dt / tau)).exp_of(),
+                heat,
+                heat_slope: 0.0,
+                heat_decay,
+                vapour,
+                vapour_slope,
+                vapour_y: if evaporating { gs.y_v } else { 0.0 },
+                liquid_h: if steady || !evaporating {
+                    cw * tp1
+                } else {
+                    let hl = cw * tp1;
+                    hl + heat_decay * (self.vapour_enthalpy(tp1) - hl)
+                },
+                turb: {
+                    let e = &p.eddy;
+                    let f = 1.0 - (-(dt / tau)).exp_of();
+                    -mass
+                        * f
+                        * (e.u[0] * (e.u[0] - e.v[0])
+                            + e.u[1] * (e.u[1] - e.v[1])
+                            + e.u[2] * (e.u[2] - e.v[2]))
+                },
+                latent,
+            });
+        }
+        (s1.t, s1.diameter(wm), vapour, Wet::of(&s1))
+    }
+
     fn track(
         &self,
         env: &Env,
@@ -2122,17 +2559,17 @@ impl Spray {
         t1: f64,
         opts: TrackOpts,
     ) -> Outcome {
-        let rho_p = self.cfg.liquid.density;
         let two_way = self.cfg.coupling.two_way();
         let re_frac = self.cfg.coupling.max_reynolds_change;
         let mut mass;
         let mut vapour_total = 0.0;
         let cp_p = self.cfg.liquid.specific_heat;
-        let g_eff = |rho_g: f64| 1.0 - rho_g / rho_p;
+        let wet = self.wet_material();
         let mut cross = Vec::new();
         let mut records: Vec<Record> = Vec::new();
         let mut weight = [0.0; 3];
         let mut walls = [0.0; 3];
+        let mut hits: Vec<(u32, f64, bool)> = Vec::new();
         let any_datum = !self.datums.is_empty();
         let mut left = time;
         let mut rebounds = 0u64;
@@ -2170,7 +2607,11 @@ impl Spray {
                 fate = Fate::Evaporated;
                 break;
             }
-            mass = mass_of(p.d, p.count, rho_p);
+            mass = self.m_one(&p);
+            // the particles' mean density: that of the liquid for droplets,
+            // core and film for a wet solid
+            let rho_p = self.rho_one(&p);
+            let g_eff = |rho_g: f64| 1.0 - rho_g / rho_p;
             p.eddy.left -= last_left - left;
             last_left = left;
             if opts.paths {
@@ -2265,7 +2706,24 @@ impl Spray {
             // sub-step finishes there (the d² law is exact with frozen
             // coefficients, so the end of the life is found exactly)
             let evaporating = self.evaporates() && gs.has_vapour();
-            if evaporating
+            if evaporating && wet.is_some() {
+                // a wet solid: the sub-step ends before the temperature
+                // moves by more than max_temperature_change (the kernel
+                // integrates the film itself)
+                let ev = &self.cfg.evaporation;
+                let mut halvings = 0;
+                while halvings < 40 {
+                    let Some(e) = self.wet_of(&gs, &p, s.re, sub) else {
+                        break;
+                    };
+                    if (e.state.t - p.temp).abs() <= ev.max_temperature_change {
+                        break;
+                    }
+                    sub *= 0.5;
+                    s = parcel_step_drag(&input(sub), drag);
+                    halvings += 1;
+                }
+            } else if evaporating
                 && let Some(e) = self.evaporation_of(&gs, p.d, p.temp, s.re, sub, p.brk.y)
             {
                 let ev = &self.cfg.evaporation;
@@ -2331,10 +2789,21 @@ impl Spray {
                         dt: f64,
                         v1: [f64; 3],
                         tau: f64|
-             -> (f64, f64, f64) {
+             -> (f64, f64, f64, Wet) {
                 let ge = g_eff(gs.rho);
                 let slip = [gs.u[0] - p.v[0], gs.u[1] - p.v[1], gs.u[2] - p.v[2]];
                 let re = gs.rho * p.d * norm(slip) / gs.mu;
+                if let Some(wm) = &wet {
+                    return self.book_wet(
+                        wm,
+                        &gs,
+                        records,
+                        weight,
+                        p,
+                        (dt, v1, tau, re, ge, mass),
+                        (evaporating, two_way, opts.steady, substeps),
+                    );
+                }
                 let ev = if evaporating {
                     self.evaporation_of(&gs, p.d, p.temp, re, dt, p.brk.y)
                 } else {
@@ -2446,7 +2915,7 @@ impl Spray {
                         },
                     });
                 }
-                (tp1, ev.map_or(p.d, |e| e.d), vapour)
+                (tp1, ev.map_or(p.d, |e| e.d), vapour, p.wet)
             };
             // A parcel that moves along a face, with the gas of the two
             // cells pushing it towards the face from both sides, would end
@@ -2470,6 +2939,7 @@ impl Spray {
                         relax_response(&mut p.eddy, sub, s.tau);
                         p.temp = bk.0;
                         p.d = bk.1;
+                        p.wet = bk.3;
                         vapour_total += bk.2;
                         if any_datum {
                             self.crossings(
@@ -2501,6 +2971,7 @@ impl Spray {
                         relax_response(&mut p.eddy, tf, sf.tau);
                         p.temp = bk.0;
                         p.d = bk.1;
+                        p.wet = bk.3;
                         vapour_total += bk.2;
                         if any_datum {
                             self.crossings(
@@ -2533,6 +3004,7 @@ impl Spray {
                         relax_response(&mut p.eddy, tf, sf.tau);
                         p.temp = bk.0;
                         p.d = bk.1;
+                        p.wet = bk.3;
                         vapour_total += bk.2;
                         if any_datum {
                             self.crossings(
@@ -2549,7 +3021,7 @@ impl Spray {
                         p.x = x;
                         p.v = sf.v;
                         left -= tf;
-                        let m_now = mass_of(p.d, p.count, rho_p);
+                        let m_now = self.m_one(&p);
                         match self.hit_boundary(
                             env,
                             &mut p,
@@ -2560,6 +3032,7 @@ impl Spray {
                             t1 - left,
                             &mut walls,
                             m_now,
+                            &mut hits,
                         ) {
                             Some(f) => {
                                 fate = f;
@@ -2584,6 +3057,7 @@ impl Spray {
                     relax_response(&mut p.eddy, sub, s.tau);
                     p.temp = bk.0;
                     p.d = bk.1;
+                    p.wet = bk.3;
                     vapour_total += bk.2;
                     if any_datum {
                         self.crossings(
@@ -2611,6 +3085,7 @@ impl Spray {
                     relax_response(&mut p.eddy, thit, sh.tau);
                     p.temp = bk.0;
                     p.d = bk.1;
+                    p.wet = bk.3;
                     vapour_total += bk.2;
                     if any_datum {
                         self.crossings(
@@ -2628,7 +3103,7 @@ impl Spray {
                     p.v = sh.v;
                     p.cell = tr.position.cell;
                     left -= thit;
-                    let m_now = mass_of(p.d, p.count, rho_p);
+                    let m_now = self.m_one(&p);
                     match self.hit_boundary(
                         env,
                         &mut p,
@@ -2639,6 +3114,7 @@ impl Spray {
                         t1 - left,
                         &mut walls,
                         m_now,
+                        &mut hits,
                     ) {
                         Some(f) => {
                             fate = f;
@@ -2655,6 +3131,7 @@ impl Spray {
                             relax_response(&mut p.eddy, sub, s.tau);
                             p.temp = bk.0;
                             p.d = bk.1;
+                            p.wet = bk.3;
                             vapour_total += bk.2;
                             if any_datum {
                                 self.crossings(
@@ -2709,16 +3186,23 @@ impl Spray {
         }
         // the slopes with the mass at the end (SP5: the parcel may have
         // lost liquid; one that evaporated completely has none, D250)
-        let m_end = mass_of(p.d, p.count, rho_p);
+        let m_end = self.m_one(&p);
+        let c_end = self.c_one(&p);
         // a stream has no closing step: its vapour slopes stay the chords
         // to saturation, the stabilising part of the held sources (D260)
         if !opts.steady {
-            crate::coupling::cap_vapour_slopes(&mut records, m_end);
+            // a wet solid can give back only its film water
+            let held = if wet.is_some() {
+                p.count * p.wet.water
+            } else {
+                m_end
+            };
+            crate::coupling::cap_vapour_slopes(&mut records, held);
         }
         if opts.steady {
-            crate::coupling::set_slopes_local(&mut records, m_end, m_end * cp_p);
+            crate::coupling::set_slopes_local(&mut records, m_end, c_end);
         } else {
-            crate::coupling::set_slopes(&mut records, m_end, m_end * cp_p);
+            crate::coupling::set_slopes(&mut records, m_end, c_end);
         }
         let used = time - left.max(0.0);
         if opts.paths {
@@ -2738,6 +3222,7 @@ impl Spray {
             records,
             weight,
             walls,
+            hits,
             used,
             vapour: vapour_total,
             path,
@@ -2978,6 +3463,7 @@ impl Spray {
                         m0: shed,
                         ..BreakupState::default()
                     },
+                    wet: Wet::default(),
                     cell: p.cell,
                     face: p.face,
                 },
@@ -3012,12 +3498,34 @@ impl Spray {
         t: f64,
         walls: &mut [f64; 3],
         mass: f64,
+        hits: &mut Vec<(u32, f64, bool)>,
     ) -> Option<Fate> {
         let any_datum = !self.datums.is_empty();
         let rule = self.rule_of(env, face);
         let bnd = env.mesh.boundary_of(face);
+        let mut captured = false;
+        if let (Some(m), Some(b)) = (self.wet_material(), bnd)
+            && matches!(rule.mode, BoundaryMode::Rebound | BoundaryMode::Stick)
+        {
+            // the stickiness at a wall hit (A4): a wall deposit risk
+            // (outlets and symmetry planes are not walls)
+            let sticky = p.wet.state(p.temp).stickiness(&m) > 0.0;
+            hits.push((b as u32, mass, sticky));
+            // wall capture: a sticky particle, or one too slow to bounce
+            // off, stays on a rebound wall as a deposit
+            if let Some(w) = &self.cfg.wet_solid
+                && rule.mode == BoundaryMode::Rebound
+            {
+                let n = unit(env.geo.face_area[face]);
+                let vn = (p.v[0] * n[0] + p.v[1] * n[1] + p.v[2] * n[2]).abs();
+                captured = (w.capture_sticky && sticky) || vn < w.capture_speed;
+            }
+        }
         if any_datum && let Some(b) = bnd {
             self.boundary_crossing(cross, p, substeps, b, 1, t);
+        }
+        if captured {
+            return Some(Fate::Stuck(face));
         }
         match rule.mode {
             BoundaryMode::Stick => Some(Fate::Stuck(face)),
@@ -3123,6 +3631,10 @@ impl Spray {
             // a restart written before SP6: undistorted drops
             parcels.brk = vec![BreakupState::default(); parcels.len()];
         }
+        if parcels.wet.len() != parcels.len() {
+            // a restart written before the wet solids: droplets
+            parcels.wet = vec![Wet::default(); parcels.len()];
+        }
         parcels.cell = Vec::with_capacity(parcels.len());
         for x in &parcels.x {
             match env.loc.locate_search(*x) {
@@ -3198,6 +3710,52 @@ impl Spray {
             fields.push(PointField {
                 name: "distortion",
                 values: &distortion,
+                components: 1,
+            });
+        }
+        // the wet solid (sugar drying, variant A): moisture, film state,
+        // glass transition and stickiness of each parcel
+        let wet_fields: Vec<(&'static str, Vec<f64>)> = match self.wet_material() {
+            Some(m) => {
+                let st = |i: usize| self.parcels.wet[i].state(self.parcels.temp[i]);
+                let col = |f: &dyn Fn(&foehncraft_kernels::wet_particle::WetState) -> f64| {
+                    (0..n).map(|i| f(&st(i))).collect::<Vec<f64>>()
+                };
+                vec![
+                    ("moisture", col(&|s| s.moisture_wet())),
+                    ("moisture_dry_basis", col(&|s| s.moisture())),
+                    ("film_solids", col(&|s| s.film_solid_fraction())),
+                    ("core_mass", col(&|s| s.core)),
+                    ("solid_mass", col(&|s| s.core + s.dissolved)),
+                    // the outer diameter over the feed's (shrinkage)
+                    (
+                        "shrinkage",
+                        col(&|s| {
+                            if s.d0 > 0.0 {
+                                s.diameter(&m) / s.d0
+                            } else {
+                                1.0
+                            }
+                        }),
+                    ),
+                    ("glass_transition", col(&|s| s.glass_transition(&m))),
+                    (
+                        "stickiness",
+                        // T − T_g − ΔT_sticky; −1000 K without a film
+                        col(&|s| s.stickiness(&m).max(-1000.0)),
+                    ),
+                    (
+                        "sticky",
+                        col(&|s| if s.stickiness(&m) > 0.0 { 1.0 } else { 0.0 }),
+                    ),
+                ]
+            }
+            None => Vec::new(),
+        };
+        for (name, values) in &wet_fields {
+            fields.push(PointField {
+                name,
+                values,
                 components: 1,
             });
         }

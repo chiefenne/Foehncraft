@@ -2533,6 +2533,24 @@
     "no measured drying curve of sugar compared yet; the baseline has no water bound in amorphous sugar and no moving solid (variants A to C of the drying assessment)"
    ],
    "range": {}
+  },
+  {
+   "id": "spray.wet_solid",
+   "title": "Wet solid parcels: sugar crystals and sugar-solution droplets drying in hot air, stickiness and wall deposits (sugar drying variant A)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured drying curve of a sugar crystal or a sugar droplet compared yet; the crystallisation constants are orders of magnitude and need calibration",
+    "water diffusion inside the amorphous layer is not resolved; no nucleation in solution droplets (they dry amorphous)",
+    "dilute flow only: no particle contacts, no packing, no deposit growth on the walls (variants B and C); CPU only",
+    "`spray_sugar_flash_dryer_injectors` has no run in the verification manual or in CI",
+    "`spray_sugar_spray_dryer_injectors` has no run in the verification manual or in CI"
+   ],
+   "range": {}
   }
  ]
 }

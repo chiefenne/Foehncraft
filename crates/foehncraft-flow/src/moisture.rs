@@ -55,6 +55,11 @@ pub const FIELD: &str = "matrix_moisture";
 pub const ACTIVITY_FIELD: &str = "matrix_water_activity";
 /// The drying rate per volume (kg/(m³ s)) in the outputs.
 pub const RATE_FIELD: &str = "matrix_drying_rate";
+/// The stickiness of a sucrose film, T − T_g − ΔT_sticky (K; positive:
+/// sticky), in the outputs (sugar drying A4).
+pub const STICKY_FIELD: &str = "matrix_stickiness";
+/// Default sticky point above the glass transition (K).
+pub const STICKY_DT: f64 = 10.0;
 
 /// Default Lewis number of the vapour (water in air: α/D ≈ 0.85).
 pub const DEFAULT_LEWIS: f64 = 0.85;
@@ -131,6 +136,10 @@ pub enum IsothermSection {
         /// X_c (kg/kg, default 2·10⁻⁴).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         critical_moisture: Option<f64>,
+        /// The sticky point above the glass transition of the film (K,
+        /// default 10): the field `matrix_stickiness` is T − T_g − this.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sticky_temperature_difference: Option<f64>,
     },
 }
 
@@ -145,8 +154,8 @@ pub enum Isotherm {
     Gab(f64, f64, f64),
     /// (X, a_w) points.
     Table(Vec<(f64, f64)>),
-    /// The sucrose film with X_c.
-    SucroseFilm(f64),
+    /// The sucrose film with X_c and ΔT_sticky.
+    SucroseFilm(f64, f64),
 }
 
 impl Isotherm {
@@ -158,12 +167,38 @@ impl Isotherm {
         let a = match self {
             Self::Gab(xm, c, k) => sorption::gab_activity(x, *xm, *c, *k),
             Self::Table(p) => sorption::table_activity(p, x),
-            Self::SucroseFilm(xc) => {
+            Self::SucroseFilm(xc, _) => {
                 let s = sorption::sucrose_saturated_activity(t);
                 if x >= *xc { s } else { s * x / xc }
             }
         };
         a.clamp(0.0, 1.0)
+    }
+
+    /// The stickiness T − T_g − ΔT_sticky of the film at the moisture `x`
+    /// and the temperature `t` (K; sugar drying A4), for the sucrose film
+    /// only. The film is a saturated solution down to X_c; below it the
+    /// sugar of that film stays dissolved in the water left (an amorphous
+    /// layer), so its glass transition (Gordon and Taylor 1952, sucrose
+    /// 335 K, k = 4.7, Roos and Karel 1991) rises as it dries. A dry matrix
+    /// (X = 0) is not sticky (−1000 K).
+    pub fn stickiness(&self, x: f64, t: f64) -> Option<f64> {
+        let Self::SucroseFilm(xc, dt) = self else {
+            return None;
+        };
+        if x <= 0.0 {
+            return Some(-1000.0);
+        }
+        use foehncraft_kernels::wet_particle as wp;
+        let m = wp::WetMaterial::sucrose();
+        let wsat = wp::solubility(t);
+        let ws = if x >= *xc {
+            wsat
+        } else {
+            let d = xc * wsat / (1.0 - wsat);
+            d / (d + x)
+        };
+        Some(t - wp::glass_transition(&m, ws) - dt)
     }
 }
 
@@ -273,10 +308,21 @@ impl MoistureSection {
                         .collect(),
                 )
             }
-            Some(IsothermSection::SucroseFilm { critical_moisture }) => {
+            Some(IsothermSection::SucroseFilm {
+                critical_moisture,
+                sticky_temperature_difference,
+            }) => {
                 let xc = critical_moisture.unwrap_or(SUCROSE_CRITICAL_MOISTURE);
                 pos(xc, "the critical moisture")?;
-                Isotherm::SucroseFilm(xc)
+                let dt = sticky_temperature_difference.unwrap_or(STICKY_DT);
+                if !(dt.is_finite() && dt >= 0.0) {
+                    return Err(
+                        "moisture: the sticky_temperature_difference of the sucrose \
+                                film must be finite and not negative"
+                            .into(),
+                    );
+                }
+                Isotherm::SucroseFilm(xc, dt)
             }
         };
         let name = self.liquid.as_deref().unwrap_or("water");
@@ -570,5 +616,25 @@ pub(crate) fn outlet_air(
         if let Some(d) = s.energy.as_mut().and_then(|e| e.dryer.as_mut()) {
             d.outlet = best.clone();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A saturated sucrose film is far above its glass transition (sticky);
+    /// the thin amorphous layer of a nearly dry silo is below it at room
+    /// temperature and becomes sticky again when warm and moist.
+    #[test]
+    fn sucrose_film_stickiness() {
+        let iso = Isotherm::SucroseFilm(SUCROSE_CRITICAL_MOISTURE, STICKY_DT);
+        let wet = iso.stickiness(1e-3, 300.0).unwrap();
+        assert!(wet > 50.0, "{wet}");
+        let dry = iso.stickiness(1e-6, 300.0).unwrap();
+        assert!(dry < 0.0, "{dry}");
+        assert!(iso.stickiness(1e-6, 330.0).unwrap() > dry);
+        assert_eq!(iso.stickiness(0.0, 300.0), Some(-1000.0));
+        assert_eq!(Isotherm::Gab(0.06, 10.0, 0.9).stickiness(0.01, 300.0), None);
     }
 }
