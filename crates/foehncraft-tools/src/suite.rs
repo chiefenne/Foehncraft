@@ -293,7 +293,9 @@ impl Tool for Suite {
                         control: false,
                         comm: None,
                     };
+                    let sampler = sysinfo::RssSampler::start();
                     let res = engine::run(&flow, &name, &rdir, &opts, |l| ctx.line(l));
+                    let peak = sampler.stop();
                     match res {
                         Err(e) => {
                             r.metrics.status = Status::Failed;
@@ -309,7 +311,7 @@ impl Tool for Suite {
                                 (Some(ke), Some((c, spi))) => {
                                     r.case.cells = c;
                                     r.metrics.seconds_per_iteration = Some(spi * c as f64);
-                                    r.metrics.peak_memory_gib = sysinfo::peak_rss_gib();
+                                    r.metrics.peak_memory_gib = peak;
                                     r.metrics.check_name = Some("kinetic_energy".into());
                                     r.metrics.check_value = Some(ke);
                                     let key = format!("{}/{}/{}", case.id, c, steps);

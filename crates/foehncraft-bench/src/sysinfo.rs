@@ -83,7 +83,9 @@ pub fn host_memory_gib() -> Option<f64> {
     None
 }
 
-/// Peak resident memory of this process in GiB (Linux only for now).
+/// Peak resident memory of this process in GiB: exact on Linux
+/// (`VmHWM`) and Windows (`PeakWorkingSet64`); on other systems `None`, use
+/// [`RssSampler`].
 pub fn peak_rss_gib() -> Option<f64> {
     #[cfg(target_os = "linux")]
     {
@@ -97,6 +99,82 @@ pub fn peak_rss_gib() -> Option<f64> {
             .ok()?;
         return Some(kb / (1024.0 * 1024.0));
     }
+    #[cfg(target_os = "windows")]
+    {
+        let o = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                &format!("(Get-Process -Id {}).PeakWorkingSet64", std::process::id()),
+            ])
+            .output()
+            .ok()?;
+        let b: f64 = String::from_utf8_lossy(&o.stdout).trim().parse().ok()?;
+        return Some(b / (1024.0 * 1024.0 * 1024.0));
+    }
     #[allow(unreachable_code)]
     None
+}
+
+/// Current resident memory of this process in GiB (macOS and other Unix:
+/// `ps`).
+#[cfg(all(unix, not(target_os = "linux")))]
+fn current_rss_gib() -> Option<f64> {
+    let o = std::process::Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .ok()?;
+    let kb: f64 = String::from_utf8_lossy(&o.stdout).trim().parse().ok()?;
+    Some(kb / (1024.0 * 1024.0))
+}
+
+/// Peak resident memory of a stretch of work. Where the system keeps the
+/// peak itself (Linux, Windows) it is read at the end; elsewhere (macOS) a
+/// thread samples the resident size every 100 ms.
+pub struct RssSampler {
+    #[cfg(all(unix, not(target_os = "linux")))]
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(all(unix, not(target_os = "linux")))]
+    thread: Option<std::thread::JoinHandle<f64>>,
+}
+
+impl RssSampler {
+    /// Starts sampling.
+    pub fn start() -> Self {
+        #[cfg(all(unix, not(target_os = "linux")))]
+        {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            use std::sync::Arc;
+            let stop = Arc::new(AtomicBool::new(false));
+            let flag = stop.clone();
+            let thread = std::thread::spawn(move || {
+                let mut peak = 0.0f64;
+                while !flag.load(Ordering::Relaxed) {
+                    if let Some(r) = current_rss_gib() {
+                        peak = peak.max(r);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                peak
+            });
+            Self {
+                stop,
+                thread: Some(thread),
+            }
+        }
+        #[cfg(not(all(unix, not(target_os = "linux"))))]
+        Self {}
+    }
+
+    /// Stops and returns the peak in GiB, if the system can tell.
+    pub fn stop(self) -> Option<f64> {
+        #[cfg(all(unix, not(target_os = "linux")))]
+        {
+            self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            let p = self.thread?.join().ok()?;
+            return (p > 0.0).then_some(p);
+        }
+        #[cfg(not(all(unix, not(target_os = "linux"))))]
+        peak_rss_gib()
+    }
 }

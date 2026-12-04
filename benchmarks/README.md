@@ -29,3 +29,10 @@ fixed count against `benchmarks/references.json` (relative tolerance 1e-6,
 the files into `benchmarks/results/` and open a pull request.
 
 The same function is the tool `bench.suite` (also in `foehn mcp`).
+
+## The results table
+
+`python -m tools.bench.results_table` rebuilds
+[`docs/benchmarks/results.md`](../docs/benchmarks/results.md) from
+`benchmarks/results/*.json` (`--check` fails when the page is stale,
+`--validate FILE...` checks files only). Only `ok` runs are ranked.
