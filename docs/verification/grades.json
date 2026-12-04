@@ -1465,7 +1465,8 @@
     "gaps written"
    ],
    "gaps": [
-    "no run on an AMD GPU yet: the parity runs of backend.cuda (stage 2, 3, 5 and 6 cases) and gate G1 against the HIPRTC reference are still to do (L16)"
+    "no run on an AMD GPU yet: the parity runs of backend.cuda (stage 2, 3, 5 and 6 cases) and gate G1 against the HIPRTC reference are still to do (L16)",
+    "`mms_poly_amd_gpu` has no run in the verification manual or in CI"
    ],
    "range": {}
   },
