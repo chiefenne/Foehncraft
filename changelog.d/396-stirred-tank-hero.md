@@ -1,2 +1,0 @@
-### Added
-- **Stirred tank hero image.** `examples/applications/stirred_tank/hero.py` draws a cutaway of the baffled stirred tank from one run: the tip vortices of the three hydrofoil blades (Q criterion on a smoothed regular grid), the pressure on the impeller, turbulent kinetic energy and speed on the two faces of a wedge cut, and the speed below the impeller, with labels and colour bars (image in the Engineering Gallery entry of the stirred tank).

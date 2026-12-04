@@ -8,6 +8,7 @@ Nothing yet.
 
 | Version | Stage | Highlights |
 |---|---|---|
+| 1.7.0 (2026-12-05) | 8 (part), heat pipes, fog, radiation, downloads | Heat pipes: a phase-change interface between a wick and its vapour, a flattened laptop heat pipe in 3D, a first-law ledger that counts the heat carried by the phase-change mass, and porous regions with one temperature; variable density for every fluid of a case of several fluids; wet solid parcels for sugar drying; multi-group FSCK gas radiation (the wall fluxes of a hot slab within 1 to 2 %); the fog handover no longer makes giant parcels from nearly empty cells; the first benchmark result format; hero images for five applications; the Mac programs signed with an Apple Developer ID and notarized by Apple. Gallery and recipes 393c, 396 |
 | 1.6.0 (2026-12-02) | 8 (part), fog, topology, sprays, moisture | Fog in the gas (QMOM, classical nucleation, handover to spray parcels), spray condensation with its first law, topology optimisation (Helmholtz filter, MMA and GCMMA, extrusion constraint), moist porous beds (sugar drying baseline), derived `humidity`, mixture energy fixes. **Fog box first law 2.2 % to 7·10⁻⁴ (10⁻¹⁰ with two outer iterations); condensation duct first law from 2·10⁻³ to 5·10⁻⁷.** Gallery and recipes 390a to 392f |
 | 1.5.0 (2026-12-01) | 8 (part), multiphase, radiation, learning doorway, downloads | N dispersed phases in the two-fluid model; periodic conjugate heat transfer through solids and with several fluids, radiation across gas gaps; line-by-line gas radiation with k-distribution, FSCK and SLW tables and error-controlled cost; the stepping API, model-correction fields, training-data export and field inversion; the shared Linux install into `/opt/foehncraft` with chosen permissions. |
 | 1.4.0 (2026-11-28) | 8 (part), multiphase, sprays, downloads | Two-fluid (Euler–Euler) bubbly flow with Ishii–Zuber drag, Tomiyama lift, wall lubrication, turbulent dispersion and bubble-induced viscosity (MP3); subcooled wall boiling after Kurul & Podowski (MP4); evaporation and condensation in the volume of fluid (MP2); drop bouncing and separation (Post and Abraham, D378) and collision cells of their own (D379); radiation walk about 2.3 times faster on tetrahedral furnaces (RA0); Linux ARM programs and Kraxn, the installer of all three programs, on every release, with "Quick install with Kraxn" in the README. **ECN Spray G G1 drops 15 mm from the tip 10.8 µm (was 14.5; measured 7 to 10).** Gallery and recipes 358, 363, 368, 369, 373 |
@@ -122,6 +123,106 @@ CPU: i9-9900K, 2026-11-14, both PASS; O13 closed). The Cargo version of the
 crates stays 0.0.0; the release is the Git tag `v0.0` (D46).
 
 ---
+
+## 1.7.0 (2026-12-05) – heat pipes, several fluids with variable density, multi-group radiation, signed Mac programs
+
+**In one paragraph.** Foehncraft 1.7.0 follows 1.6.0 of 2 December. Heat
+pipes arrive: a phase-change interface holds the surface of a wick at the
+saturation temperature of the vapour next to it and turns the conducted heat
+into evaporation or condensation, porous regions can have one temperature
+for fluid and matrix, and a flattened laptop heat pipe runs in 3D with its
+first-law ledger closed to 10⁻⁶. Every fluid of a case of several fluids
+can follow its own density curve. Sugar drying gets wet solid parcels with
+a water film. Gas radiation gets multi-group FSCK, which brings the wall
+fluxes of a hot slab to within 1 to 2 % where one group is 6 to 11 % low.
+A fog handover bug that made giant parcels is fixed. The README shows five
+hero images, the benchmark suite has its first result format, and the Mac
+programs are signed with an Apple Developer ID and notarized by Apple, so
+they start with a normal double click.
+
+### Highlights
+
+- **Heat pipes**: phase-change interface, 3D laptop heat pipe, ledger that
+  closes, porous regions with one temperature.
+- **Variable density with several fluids** (stage MF-B of D194).
+- **Multi-group FSCK** (RA4 part 3) for gas radiation.
+- **Wet solid parcels** for sugar drying (gallery and recipe 396c).
+- **Signed and notarized Mac programs.**
+
+### Upgrading from 1.6
+
+- Case files of 1.6 read unchanged; the new keys are opt-in.
+- `[fog] factor` now scales the nucleation rate before its cut-off, so a
+  large factor can make fog where the theory gives none; cases with factor
+  1 run as before.
+- Parcel files have a new point field `parcel_number`.
+
+### Known limits
+
+- Heat pipes: the heat balance counts the sensible heat that crosses the
+  wick; a fixed saturation level is needed for a pipe cooled by a flux only.
+- Releases up to 1.6.0 stay unsigned (System Settings ▸ Privacy & Security
+  ▸ Open Anyway); Windows SmartScreen still asks once.
+
+### All changes
+
+#### Fog and sprays
+
+- **Fix: the fog handover (C3) made giant parcels from nearly empty fog cells.** The quadrature of a near-empty moment set can put a node far outside the fog's radii (10⁸ m with 10⁻⁵⁰ droplets); the handover took it as it was, and the parcels broke the flow solve within a few steps (found with a pulsed humid jet into air at −10 °C). The handover now clamps the node radius as the realisable set does, and a node with less liquid than 10⁻¹² of the gas mass stays in the fog.
+- **`[fog] factor` now scales the nucleation rate before its cut-off** (one droplet per m³ and hour), so a large factor can make fog where the theory gives none (a calibration, not physics). Cases with factor 1 run as before; `nucleation = "none"` still switches nucleation off.
+- **Parcel files have a new point field `parcel_number`**, the running number of the parcel within its injector (the low 48 bits of its identity), exact as a double; `parcel_id` of the fog slot 65535 is not.
+
+- **Wet solid parcels (sugar drying, variant A).** `[spray.wet_solid]` turns the parcels of a spray into wet solid particles: a solid core (a sugar crystal) with a film of water and dissolved sugar. The film's water activity (Norrish) sets the surface vapour pressure, so the falling-rate period follows from the film physics; the supersaturated film crystallises onto the core at a rate that drops near the film's glass transition (Gordon-Taylor, WLF mobility), and what cannot crystallise in time stays as an amorphous layer that holds water. `kinetics = "cdc"` (characteristic drying curve, van Meel) and `"rea"` (reaction engineering approach, Chen and Xie) serve other materials. A dry core stays in the flow. Two-way coupling of momentum, heat and vapour with the closing step on the film water; water and energy close to round-off in a closed box. Parcel files carry `moisture`, `film_solids`, `glass_transition`, `stickiness` and `sticky`; `result.json` `spray.wet_solids` gives per boundary the product moisture, temperature and sticky share and the share of sticky wall hits (deposit risk).
+- **Stickiness of a sugar silo.** The porous `sucrose-film` isotherm writes `matrix_stickiness` (T − T_g − ΔT_sticky of the film, key `sticky_temperature_difference`).
+- **Gallery and recipe 396c**: wet sugar crystals in a pneumatic riser of hot air (`examples/cases/flow/spray_sugar_flash_dryer.toml`).
+- **Sugar-solution droplets and wall capture.** `[spray.wet_solid] film = "solution"` feeds droplets of solution without a core (`solids`: the dissolved mass fraction); they dry to amorphous particles. `shrinkage_curve` (D/D₀ over the dry-basis moisture) holds the outer diameter once a shell forms, so the particles turn hollow; the transfer, the drag and the density take that diameter. `capture_sticky` keeps sticky particles at the `rebound` walls they reach, `capture_speed` the slow ones; `spray.wet_solids` gains `deposited_kg` per wall. Parcel files gain `solid_mass` and `shrinkage`.
+- **Gallery and recipe 396d**: a 30 % sucrose solution in a co-current spray dryer, sticky amorphous particles deposited at the walls (`examples/cases/flow/spray_sugar_spray_dryer.toml`).
+
+#### Heat pipes and porous regions
+
+- **Heat pipes: a phase-change interface between a wick and its vapour (step 31, D401, D403).** `[interfaces.<name>] phase_change` between a liquid-filled porous region and a vapour region holds the surface of the wick at the saturation temperature of the local vapour pressure; the conducted heat evaporates or condenses mass, which both flows see as blowing and suction, and the saturation temperature and pressure of the closed pipe follow from the heat load and the cooling. Water by IAPWS-IF97 or another fluid by `saturation_point` and `latent_heat`; `accommodation` adds the kinetic resistance of Schrage. The log block "Phase-change interfaces" and `flow.json` give the saturation state, the latent heat flow, the pressure drops of liquid and vapour and the capillary pressure against 2σ/r (`pore_radius`), with the warning CHT005 when the wick would dry out. Case `heat_pipe_flat_slab` (1 W: 99.99 % as latent heat, heat balance to 10⁻⁸, liquid pressure drop within 0.2 % of Darcy's law), gallery and recipe "heat pipe". Steady, laminar, no gravity, a saturated wick, CPU, one process.
+- **Heat pipes: residual columns and a consistent coupling.** The residual table of a case with a phase-change interface shows `dTsat` (change of the saturation level, K) and `NetMass` (net mass flow at the interface over the evaporating one), the two numbers of its stop test beside the flow residuals (`[log] columns`: `residual.phase_change`). The mass fluxes are taken from the energy solution with the interface temperatures it was solved with: the flat pipe converges in 57 instead of 291 iterations without relaxation, and finer meshes (cases `heat_pipe_flat_slab_medium`, `_fine`) run with the same settings.
+- **Heat pipes with the coupled solver, and a multigrid preconditioner for the temperature.** Phase-change interfaces run with `[solver] algorithm = "coupled"`: the flat pipe needs 42, 45 and 66 iterations on 100 × 18, 200 × 36 and 400 × 72 cells (SIMPLEC: about 60, 190, 660). `[solver.energy] preconditioner = "reduction"` (also `[solver.scalars]`) preconditions the scalar solves with the reduction multigrid: 4 instead of more than 500 BiCGStab iterations on the thin layers of the pipe; the fine case runs in 24 s instead of about 9 minutes.
+
+- **Heat pipes in 3D: a flattened laptop heat pipe (step 31).** Phase-change interfaces run in 3D with several wick layers. Case `heat_pipe_flat_3d` (a closed box pipe on the generated hex mesh: wall, sintered powder, screen, vapour; a CPU of 15 W and a GPU of 25 W, a cooled condenser; 15 s) and the application `examples/applications/laptop_heat_pipe/` (the same pipe with rounded edges on a Gmsh hex mesh of 35 k to 1.1 M cells, `mesh.py`, `case.toml`, and `hero.py`, which renders the cutaway picture of the gallery). Gallery "laptop heat pipe".
+- **`phase_change.saturation_temperature`**: a fixed saturation level for a heat pipe whose heat leaves through a given flux only, where the heat balance leaves the level open.
+
+- **Heat pipes: the first-law ledger closes.** The heat balance of a case with a phase-change interface now counts the sensible heat that crosses the wick surface with the mass (ṁ h(T) out of the liquid and into the vapour, in the line "phase change"). The flat pipe closes to 10⁻⁶ instead of 8·10⁻⁵ (its wick and vapour to 10⁻¹³), the 3D box pipe to 2·10⁻⁵ instead of 0.8 % and the laptop heat pipe to 10⁻⁵ instead of 0.5 %. The solution is unchanged.
+- **`phase_change.saturation_temperature` with a flux-cooled pipe.** A fixed saturation level counts as the temperature level of a steady case, so a pipe with heat-flux boundaries only is accepted (THM002 no longer refuses it).
+
+- **Porous regions with one temperature (local thermal equilibrium).** `[regions.<name>.porous] effective_conductivity` gives a porous region one temperature for fluid and matrix, the model of a heat pipe wick saturated with liquid: a number (W/(m K)) or a model from the conductivities of the fluid and of `solid` (`parallel`, `series`, `maxwell`, `sintered` for sintered powder and fibre wicks, `halpin-tsai` with a shape factor). The region conducts with k_eff, also into a solid wall it touches, and stores heat with ε ρ_f c_f + (1 − ε) ρ_s c_s. Case `porous_equilibrium_wick_wall` (copper plate and wick in series, exact). Such a region also works beside a variable density.
+
+#### Several fluids
+
+- **Variable density with several fluids (D194, stage MF-B).** With `[energy] density = "variable"` every fluid of a case of several fluids follows its own density curve ρ(T) at its own operating pressure (`[regions.<name>] operating_pressure`): an ideal gas beside a liquid, a liquid of one number beside a liquid with a density form. `result.json` lists the density range of each fluid (`density.fluids`). A closed volume of a variable density with several fluids is still refused (REG006); it comes with the heat pipe stage.
+
+#### Radiation
+
+- **Multi-group FSCK (RA4, part 3).** One full-spectrum k-distribution treats the lines that only a hot gas has as if cold gas absorbed them: on a 1 m slab with a core of 1782 K between cold layers the wall fluxes came out 5.8 and 10.7 % low with real H₂O/CO₂ from HITEMP (FSCK, 32 g points; SLW and WSGG alike). New key `groups` in `[lbl.slab] fsck` and `[[lbl.table]]` of the tool `radiation.lbl`: the spectrum is split into spectral groups by the ratio of the absorption coefficient in a hot and a cold state (after Zhang & Modest 2003), with an FSCK solution in each. 4 groups of 8 g points, the same 32 grey solutions, give −1.0 and −2.0 % on the HITEMP slab and −1.2 % on the synthetic slab. A multi-group table is stored in the existing table format (`foehncraft-kdist-table-1`), so `[radiation.gas] table` reads it unchanged; in the flue-gas duct of gallery 387f it gives 100.1 kW/m (100.3 with one group: a thin gas layer does not show the difference). Also new in `[lbl.slab]`: `correlation = "reference"` (as before), `"local"` (the emission-preserving scheme of Cai & Modest 2014) and `"rank"` (Solovjov et al. 2017); neither removes the error with one group. Cases `radiation/lbl_synthetic_multigroup.toml`, `lbl_hitemp_slab.toml`, `lbl_hitemp_tables_groups.toml`; gallery and recipe 393c, plot script `tools/plot/lbl_multigroup.py`.
+
+#### Benchmark suite
+
+- **Benchmark suite, step B1: the `bench.json` result format.** New module `foehncraft_bench::result` defines one result file per benchmark run (code version and commit, hardware and OS, case, size, ranks and threads, time per iteration, million cell-iterations per second, peak memory, optional energy, check value against its reference, status `ok`/`invalid`/`out_of_memory`/`failed`) with validation rules. Users will submit these files by pull request into `benchmarks/results/`; the table is generated from them. Plan: `benchmark-suite-plan`.
+
+#### Gallery and hero images
+
+- **Hero images at the top of the README.** The laptop heat pipe, the shell and tube heat exchanger, the boiling tube (Bartolomei B-7), the stirred tank and the radiation furnace, each linked to its entry. The furnace hero image and its commands are now in gallery 281.
+
+- **Hero image of the shell and tube heat exchanger.** `examples/applications/shell_tube_hx/hero.py` draws a stepped cutaway from one run (pyvista): air, water and steel temperature on the mid-plane section of the front half, whole tubes and baffles with air stream lines in the rear half, labels and three colour bars. Shown at the top of the heat exchanger application page.
+
+- **Spray G hero image.** New script `tools/plot/spray_g_hero.py` draws the 8 plumes of the Spray G G1 run (with the injector device of `spray_g_device_injectors.toml`) in 3D, cut open along the plane of plumes 1 and 5: fuel vapour on one half of the plane, the gas cooled by evaporation on the other, the drops coloured and sized by their diameter under the injector tip, with labels and colour bars. Image `assets/readme/hero_spray_g_cutaway.jpg` (0.4 ms).
+
+- **Stirred tank hero image.** `examples/applications/stirred_tank/hero.py` draws a cutaway of the baffled stirred tank from one run: the tip vortices of the three hydrofoil blades (Q criterion on a smoothed regular grid), the pressure on the impeller, turbulent kinetic energy and speed on the two faces of a wedge cut, and the speed below the impeller, with labels and colour bars (image in the Engineering Gallery entry of the stirred tank).
+
+- **Tube boiling hero image.** `examples/applications/tube_boiling/hero.py` draws the subcooled boiling tube (Bartolomei B-7) like a technical illustration from one run: a glass tube with the liquid speed on the plane through the axis, the liquid temperature on sections across, stream tubes of the water, the steam as bubbles of the local bubble diameter filling the local void fraction, and arrows for the flow and the wall heat (image in gallery entry 373).
+
+- **Engineering Gallery: sugar fluid bed dryer-cooler.** `examples/applications/sugar_dryer_cooler/` (structured hex mesh script, case, cutaway script `hero.py`): a 3D trough with dryer and cooler parts, hot (80 °C) and cool (20 °C) air through a bed of wet sugar crystals (porous moisture, `sucrose-film`), the first minute of a batch. New page `docs/applications/process-engineering.md`, recipe and case catalogue row. Graded resistance layers around the bed work around a false velocity next to a porous bed in free air (open).
+
+#### Downloads
+
+- Docs: for the first start on macOS the README now gives System Settings ▸ Privacy & Security ▸ Security ▸ **Open Anyway** (the way Apple describes it) as the first option and the `xattr` command in the Terminal as the second.
+
+- Release files: the Mac programs are now signed with an Apple Developer ID and notarized by Apple, so they start without **Open Anyway** and without the `xattr` command. The Executables workflow signs them with the hardened runtime and sends them to Apple's notary service; without the repository secrets (a fork) they stay ad hoc signed.
 
 ## 1.6.0 (2026-12-02) – fog in the gas, topology optimisation, moist porous beds
 

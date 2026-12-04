@@ -1,3 +1,0 @@
-### Fixed
-- **Heat pipes: the first-law ledger closes.** The heat balance of a case with a phase-change interface now counts the sensible heat that crosses the wick surface with the mass (ṁ h(T) out of the liquid and into the vapour, in the line "phase change"). The flat pipe closes to 10⁻⁶ instead of 8·10⁻⁵ (its wick and vapour to 10⁻¹³), the 3D box pipe to 2·10⁻⁵ instead of 0.8 % and the laptop heat pipe to 10⁻⁵ instead of 0.5 %. The solution is unchanged.
-- **`phase_change.saturation_temperature` with a flux-cooled pipe.** A fixed saturation level counts as the temperature level of a steady case, so a pipe with heat-flux boundaries only is accepted (THM002 no longer refuses it).

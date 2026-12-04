@@ -10,11 +10,11 @@
 
 ---
 
-> **Status: release 1.6.0.** Incompressible and low-Mach flow, laminar and
+> **Status: release 1.7.0.** Incompressible and low-Mach flow, laminar and
 > RANS, the energy equation, conjugate heat transfer with several fluids and
 > solids, buoyancy and rotating machinery, on CPUs and NVIDIA GPUs and on
 > several MPI ranks, with the first multiphysics modules: Lagrangian sprays,
-> species and laminar and turbulent reacting flows, fog in the gas, water and steam with boiler circuits,
+> species and laminar and turbulent reacting flows, fog in the gas, heat pipes, water and steam with boiler circuits,
 > Monte Carlo radiation, two fluids by the volume of fluid and the two-fluid model, porous regions,
 > deforming meshes, a structural solver, immersed walls and topology optimisation of them. The stage plan
 > and every decision are in [docs/requirements.md](docs/requirements.md);
@@ -209,7 +209,7 @@ the Mac Apple's Command Line Tools).
 
 2. Start it:
    - **macOS:** open the `.dmg` and drag Kraxn into Applications, then
-     open it. From the release after v1.6.0 on, Kraxn is signed with an
+     open it. From v1.7.0 on, Kraxn is signed with an
      Apple Developer ID and notarized by Apple, so it opens with a
      normal double click. Kraxn from v1.6.0 and older is not signed, so
      macOS refuses it the first time ("cannot be opened" or "cannot
@@ -264,7 +264,7 @@ several versions side by side (`foehncraft-use 1.2.0`, `module load
 foehncraft/1.2.0`), see [Shared install on Linux](docs/install.md#shared-install-on-linux)
 and `tools/install-shared.sh`.
 
-From the release after v1.6.0 on, the Mac programs are signed with an
+From v1.7.0 on, the Mac programs are signed with an
 Apple Developer ID and notarized by Apple, so they start without a
 question. v1.6.0 and older are not signed, and macOS stops them the first
 time ("cannot be opened" or "cannot verify the developer").
@@ -490,7 +490,7 @@ Innsbruck since the early twentieth century. The command is `foehn`.
 
 ## Contributing
 
-The project is at release 1.6.0 and has one maintainer. Comments on the
+The project is at release 1.7.0 and has one maintainer. Comments on the
 requirements are welcome as GitHub issues. [CONTRIBUTING.md](CONTRIBUTING.md)
 has the rules every pull request follows, among them that it keeps this
 README and the documentation up to date with what it changes.

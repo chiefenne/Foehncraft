@@ -1,2 +1,0 @@
-### Added
-- **Engineering Gallery: sugar fluid bed dryer-cooler.** `examples/applications/sugar_dryer_cooler/` (structured hex mesh script, case, cutaway script `hero.py`): a 3D trough with dryer and cooler parts, hot (80 °C) and cool (20 °C) air through a bed of wet sugar crystals (porous moisture, `sucrose-film`), the first minute of a batch. New page `docs/applications/process-engineering.md`, recipe and case catalogue row. Graded resistance layers around the bed work around a false velocity next to a porous bed in free air (open).
