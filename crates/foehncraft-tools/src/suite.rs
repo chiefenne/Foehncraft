@@ -100,6 +100,9 @@ pub struct SuiteInput {
     /// fit shows up as a failed run).
     #[serde(default)]
     pub gpu_memory_gib: Option<f64>,
+    /// GPU name to record (default: what the build reports).
+    #[serde(default)]
+    pub gpu_name: Option<String>,
     /// GPU memory type to record, e.g. `HBM2e` (not detectable).
     #[serde(default)]
     pub gpu_memory_type: Option<String>,
@@ -402,7 +405,12 @@ fn base_result(
     steps: usize,
 ) -> BenchResult {
     let b = &ctx.build;
-    let gpu = (backend != "cpu").then(|| b.gpu.clone().unwrap_or_else(|| "unknown GPU".into()));
+    let gpu = (backend != "cpu").then(|| {
+        a.gpu_name
+            .clone()
+            .or_else(|| b.gpu.clone())
+            .unwrap_or_else(|| "unknown GPU".into())
+    });
     BenchResult {
         format: FORMAT.into(),
         format_version: FORMAT_VERSION,

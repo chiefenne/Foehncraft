@@ -141,6 +141,10 @@ pub struct RssSampler {
 impl RssSampler {
     /// Starts sampling.
     pub fn start() -> Self {
+        // Linux: reset the peak (`VmHWM`) so that a run does not inherit the
+        // peak of an earlier, larger one in the same process
+        #[cfg(target_os = "linux")]
+        let _ = std::fs::write("/proc/self/clear_refs", "5");
         #[cfg(all(unix, not(target_os = "linux")))]
         {
             use std::sync::atomic::{AtomicBool, Ordering};

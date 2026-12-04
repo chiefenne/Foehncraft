@@ -1121,6 +1121,7 @@ Category `study`, action `start-run`, version 1.
 | `ptx` | string | – | PTX module of the cuda backend. |
 | `memory_gib` | number | – | Memory limit in GiB for the host (default 85 % of the installed memory) and, with `cuda`, `gpu_memory_gib` for the device. |
 | `gpu_memory_gib` | number | – | Device memory in GiB (cuda runs; no default: a size that does not fit shows up as a failed run). |
+| `gpu_name` | string | – | GPU name to record (default: what the build reports). |
 | `gpu_memory_type` | string | – | GPU memory type to record, e.g. `HBM2e` (not detectable). |
 | `submitter` | string | – | Name or handle to record in the result files (optional). |
 | `out` | string | – | Directory for the result files and run output (default `output/bench-suite`). |

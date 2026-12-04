@@ -59,7 +59,7 @@ def main() -> int:
     cloud.cli("cuda")
     mem_type = "GDDR6" if "T4" in name else None
     extra = ["--submitter", a.submitter] if a.submitter else []
-    gextra = ["--gpu-memory-gib", f"{gib:.1f}"] + (["--gpu-memory-type", mem_type] if mem_type else [])
+    gextra = ["--gpu-name", name, "--gpu-memory-gib", f"{gib:.1f}"] + (["--gpu-memory-type", mem_type] if mem_type else [])
     small = ["--sizes", "100000,400000", "--iterations", "10"]
     ladder = ["--iterations", "10"]
     if a.quick:

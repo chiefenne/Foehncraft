@@ -588,6 +588,9 @@ struct SuiteArgs {
     /// Device memory in GiB (cuda).
     #[arg(long)]
     gpu_memory_gib: Option<f64>,
+    /// GPU name to record (default: what the build reports).
+    #[arg(long)]
+    gpu_name: Option<String>,
     /// GPU memory type to record, e.g. HBM2e.
     #[arg(long)]
     gpu_memory_type: Option<String>,
@@ -1219,6 +1222,7 @@ fn suite(a: SuiteArgs, out: Out) -> Result<Done> {
         ptx: a.ptx,
         memory_gib: a.memory_gib,
         gpu_memory_gib: a.gpu_memory_gib,
+        gpu_name: a.gpu_name,
         gpu_memory_type: a.gpu_memory_type,
         submitter: a.submitter,
         out: a.out,
