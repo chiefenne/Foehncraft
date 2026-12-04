@@ -164,4 +164,6 @@ has no reference). To add your results to the table, copy the files into
 `python -m tools.bench.results_table --validate output/bench-suite/*.json`.
 The reference machine records the references once with `--record-reference`.
 
+Without a GPU of your own: open `tools/notebooks/bench_suite_colab.ipynb` in Google Colab with a T4 runtime and run all cells (about 20 to 30 minutes; the notebook records CPU references, checks that the GPU reproduces them and runs the size ladder on the GPU), or run `python3 -m tools.bench.suite_cloud` on any Linux machine with an NVIDIA GPU of compute capability 7.0 or newer.
+
 [↑ back to top](#kernel-benchmark-g1)
