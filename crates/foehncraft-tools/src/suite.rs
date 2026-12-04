@@ -35,13 +35,24 @@ pub const LADDER: [u64; 6] = [
 struct SuiteCase {
     /// Cells per direction from the wanted count.
     mesh: fn(u64) -> [u64; 3],
-    /// Thermal case: the check is the first-law norm, else the kinetic energy.
-    thermal: bool,
+    /// What the run is checked by.
+    check: Check,
     id: &'static str,
     short: &'static str,
     file: &'static str,
     transient: bool,
     default_steps: usize,
+}
+
+/// The check quantity of a case.
+#[derive(Clone, Copy, PartialEq)]
+enum Check {
+    /// Total kinetic energy.
+    Kinetic,
+    /// Norm of the first-law terms of the domain.
+    FirstLaw,
+    /// The radiation term of the first law: zero means no radiation ran.
+    Radiation,
 }
 
 /// Concentric pipes: 4k x 52k cells in one wedge layer (208 k^2 cells; the
@@ -65,7 +76,7 @@ fn cavity_cells(n: u64) -> [u64; 3] {
 const CASES: [SuiteCase; 4] = [
     SuiteCase {
         mesh: channel_cells,
-        thermal: false,
+        check: Check::Kinetic,
         id: "steady-sst-channel",
         short: "channel",
         file: "examples/cases/bench/suite_channel_sst.toml",
@@ -74,7 +85,7 @@ const CASES: [SuiteCase; 4] = [
     },
     SuiteCase {
         mesh: cavity_cells,
-        thermal: false,
+        check: Check::Kinetic,
         id: "transient-cavity",
         short: "cavity",
         file: "examples/cases/bench/suite_cavity_transient.toml",
@@ -83,7 +94,7 @@ const CASES: [SuiteCase; 4] = [
     },
     SuiteCase {
         mesh: pipe_cells,
-        thermal: true,
+        check: Check::FirstLaw,
         id: "cht-concentric-pipes",
         short: "cht-pipes",
         file: "examples/cases/bench/suite_cht_pipes.toml",
@@ -92,7 +103,7 @@ const CASES: [SuiteCase; 4] = [
     },
     SuiteCase {
         mesh: pipe_cells,
-        thermal: true,
+        check: Check::Radiation,
         id: "cht-concentric-pipes-radiation",
         short: "cht-pipes-radiation",
         file: "examples/cases/bench/suite_cht_pipes_radiation.toml",
@@ -487,25 +498,32 @@ fn base_result(
     }
 }
 
-/// The check quantity of a run: the total kinetic energy, or for the
-/// thermal cases the root of the sum of squares of the first-law terms of the
-/// domain (heat in and out, sources, radiation, storage), which changes with
-/// the temperature field and with the radiation. Name and value.
+/// The check quantity of a run, name and value: the total kinetic energy; for
+/// the thermal cases the root of the sum of squares of the first-law terms of
+/// the domain (heat in and out, sources, radiation, storage); for the
+/// radiation case the radiation term alone (thermal radiation absorbed less
+/// emitted in the volume), which is exactly zero when no radiation ran.
 fn check_value(case: &SuiteCase, solves: &[serde_json::Value]) -> (&'static str, Option<f64>) {
     let Some(s) = solves.first() else {
         return ("kinetic_energy", None);
     };
-    if case.thermal {
-        let f = &s["balance"]["first_law"][0];
-        let terms: Vec<f64> = ["e_in", "e_out", "e_source", "e_radiation", "storage"]
-            .iter()
-            .filter_map(|k| f[*k].as_f64())
-            .collect();
-        let v = (terms.len() == 5).then(|| terms.iter().map(|x| x * x).sum::<f64>().sqrt());
-        return ("first_law_norm", v);
+    let f = &s["balance"]["first_law"][0];
+    match case.check {
+        Check::Kinetic => (
+            "kinetic_energy",
+            s["balance"]["last"]["kinetic_energy"]["energy"].as_f64(),
+        ),
+        Check::FirstLaw => {
+            let terms: Vec<f64> = ["e_in", "e_out", "e_source", "e_radiation", "storage"]
+                .iter()
+                .filter_map(|k| f[*k].as_f64())
+                .collect();
+            let v = (terms.len() == 5).then(|| terms.iter().map(|x| x * x).sum::<f64>().sqrt());
+            ("first_law_norm", v)
+        }
+        Check::Radiation => (
+            "first_law_e_radiation",
+            f["e_radiation"].as_f64().filter(|v| *v != 0.0),
+        ),
     }
-    (
-        "kinetic_energy",
-        s["balance"]["last"]["kinetic_energy"]["energy"].as_f64(),
-    )
 }

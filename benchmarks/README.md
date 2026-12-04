@@ -25,8 +25,9 @@ of radiation), on 0.1M, 0.4M, 1.6M, 6.4M, 25M and 100M cells
 (`--sizes`), with 100 iterations or 20 time steps (`--iterations`). A case
 stops at the first size whose estimated memory exceeds 85 % of the installed
 memory (`--memory-gib`; `--gpu-memory-gib` with `--backend cuda`) and is
-recorded as `out_of_memory`. The check is the total kinetic energy (for the
-pipe cases the norm of the first-law terms of the domain) after the
+recorded as `out_of_memory`. The check is the total kinetic energy (for `cht-pipes` the norm
+of the first-law terms of the domain, for `cht-pipes-radiation` the radiation
+term alone) after the
 fixed count against `benchmarks/references.json` (relative tolerance 1e-6,
 `--tolerance`); a run with no reference, or a mismatch, is not ranked. One
 `bench-<case>-<cells>.json` per run is written to `output/bench-suite/`; copy
