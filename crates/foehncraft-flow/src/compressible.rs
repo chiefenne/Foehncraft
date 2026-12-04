@@ -131,9 +131,10 @@
 //!
 //! **Not yet.** The compressible terms are assembled on the host from
 //! device buffers; the kernels come with the GPU stage AS5. [`validate`]
-//! refuses what the form does not run with yet (CMP001). A restart is
-//! refused with the variable density (stage 7c, ENE006); when it comes
-//! (stage AS4) it has to hold pⁿ⁻¹ and Kⁿ⁻¹ of `Levels` beside ρⁿ⁻¹. The
+//! refuses what the form does not run with yet (CMP001), a restart among
+//! it: the file of a time step holds the density levels of the low-Mach
+//! form (engine stage EN1); for the all-speed form (stage AS4) it has to
+//! hold pⁿ⁻¹ and Kⁿ⁻¹ of `Levels` beside ρⁿ⁻¹. The
 //! first-law frame of a run still has the rows of the low-Mach form, and
 //! its check (BAL004) is off in a time step; the rows of the total energy
 //! come with the ledger of stage AS4.
@@ -483,6 +484,14 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             ))
         } else if case.run.ranks.iter().any(|&r| r > 1) {
             Some(("several ranks yet (stage AS4)", "run.ranks"))
+        } else if case.run.restart.is_some() {
+            // (the restart file of a time step holds the density levels
+            // of the low-Mach form, engine stage EN1, not pⁿ⁻¹ and Kⁿ⁻¹)
+            Some((
+                "a restart yet (stage AS4): a restart file does not hold the pressure and the \
+                 kinetic energy of the old time level",
+                "run.restart",
+            ))
         } else {
             None
         };
@@ -1928,7 +1937,7 @@ impl Flow {
         if slope <= 0.0 {
             return Ok(());
         }
-        let shift = (d.start_mass() - d.total_mass()) / slope;
+        let shift = (d.start_mass(None) - d.total_mass()) / slope;
         if shift == 0.0 || !shift.is_finite() {
             return Ok(());
         }

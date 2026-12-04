@@ -402,6 +402,70 @@ impl Transient {
             .scaled_difference(self.l.x_cur, 1.0, fl.f.mass_flux, self.l.x_cur)
     }
 
+    /// The end of a hand-over between two epoch meshes (engine stage EN1,
+    /// after [`restore`](Self::restore) with the levels `o` that the
+    /// transfer made): Xⁿ of the fluxes and fields of the new mesh; on a
+    /// face that was not kept (`kept` per face) the Rhie–Chow difference
+    /// and the flux of the level before start as those of the current
+    /// level; in a cell that is no identity cell (a NaN in `o.g_old`) the
+    /// velocity gradients and limiters of the level before start as the
+    /// current ones. The boundary values and gradients of the fields are
+    /// those the caller computed.
+    pub(crate) fn finish_hand_over(
+        &mut self,
+        fl: &mut Flow,
+        kept: &[bool],
+        o: &OldLevels,
+    ) -> Result<()> {
+        let l = self.l;
+        let a = fl.flux_args(None, fl.w.zero_face, None);
+        fl.dev.mass_flux(&a, l.x_cur)?;
+        fl.dev
+            .scaled_difference(l.x_cur, 1.0, fl.f.mass_flux, l.x_cur)?;
+        let x = fl.dev.download(l.x_cur)?;
+        let m = fl.dev.download(fl.f.mass_flux)?;
+        ensure!(
+            kept.len() == m.len() && o.x_old.len() == m.len() && o.m_old.len() == m.len(),
+            "the hand-over holds {} faces, the mesh {}",
+            kept.len(),
+            m.len()
+        );
+        let pick = |old: &[f64], cur: &[f64]| -> Vec<f64> {
+            (0..cur.len())
+                .map(|f| {
+                    if kept[f] && old[f].is_finite() {
+                        old[f]
+                    } else {
+                        cur[f]
+                    }
+                })
+                .collect()
+        };
+        fl.dev.upload(l.x_old, &pick(&o.x_old, &x))?;
+        fl.dev.upload(l.m_old, &pick(&o.m_old, &m))?;
+        for (&b, (&cur, g)) in l
+            .g_old
+            .iter()
+            .zip(explicit_buffers(&fl.f).iter().zip(&o.g_old))
+        {
+            let c = fl.dev.download(cur)?;
+            let v: Vec<f64> = (0..c.len())
+                .map(|i| match g.get(i) {
+                    Some(x) if x.is_finite() => *x,
+                    _ => c[i],
+                })
+                .collect();
+            fl.dev.upload(b, &v)?;
+        }
+        if let Some((b, _)) = l.ub_old {
+            // the convective outlets: the boundary velocity of the level
+            for (&bi, &cur) in b.all().iter().zip(fl.f.ub.all().iter()) {
+                fl.dev.copy(cur, bi)?;
+            }
+        }
+        Ok(())
+    }
+
     /// The old levels on the host.
     pub fn old_levels(&self, fl: &mut Flow) -> Result<OldLevels> {
         let l = self.l;

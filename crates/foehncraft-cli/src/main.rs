@@ -350,11 +350,12 @@ enum ChemistryCmd {
 enum MotionCmd {
     /// Move a motion bundle through its cycle without flow, as a run
     /// would, and check positive volumes, the space conservation law, the
-    /// certificate and the expected volumes (exit code 2 when a check
-    /// fails).
+    /// certificate, the expected volumes and the transfer files of the
+    /// events (exit code 2 when a check fails).
     Replay(MotionReplayArgs),
     /// Write an example bundle: a box-shaped chamber with a piston on a
-    /// crank, one epoch.
+    /// crank; one epoch, or several with layer events and their transfer
+    /// files (`--layers`).
     Example(MotionExampleArgs),
 }
 
@@ -399,6 +400,23 @@ struct MotionExampleArgs {
     /// Largest over smallest volume of the chamber.
     #[arg(long, default_value_t = 10.0)]
     compression_ratio: f64,
+    /// Layer events (engine stage EN1): the cell layers along the axis in
+    /// each band of the chamber height, from the top dead centre to the
+    /// bottom one, as `3,6,12`. The bundle then has several epochs with a
+    /// transfer file between them (hex cells without perturbation).
+    #[arg(long, value_delimiter = ',')]
+    layers: Option<Vec<usize>>,
+    /// With --layers: layers next to the head that every epoch keeps (the
+    /// identity cells of the transfers).
+    #[arg(long, default_value_t = 0)]
+    keep: usize,
+    /// Period of the cycle in degrees: 720 (four strokes) or 360.
+    #[arg(long)]
+    period: Option<f64>,
+    /// The piston moves at constant speed between the dead centres
+    /// instead of on a crank (the plug-flow check of the hand-over).
+    #[arg(long)]
+    ramp: bool,
 }
 
 #[derive(clap::Args)]
@@ -635,6 +653,10 @@ struct SuiteArgs {
     /// Iterations (steady) or time steps (transient) per run.
     #[arg(long)]
     iterations: Option<usize>,
+    /// Comma-separated radiation bundle counts of `cht-pipes-radiation`
+    /// (a sweep of the ray count; default 100000).
+    #[arg(long, value_delimiter = ',')]
+    bundles: Option<Vec<u64>>,
     /// CPU threads (default: all cores).
     #[arg(long)]
     threads: Option<usize>,
@@ -1044,6 +1066,18 @@ fn motion_example(a: MotionExampleArgs, out: Out) -> Result<Done> {
     if let Some(c) = &a.cells {
         chamber["cells"] = serde_json::json!(c);
     }
+    if let Some(l) = &a.layers {
+        chamber["layers"] = serde_json::json!(l);
+    }
+    if a.keep > 0 {
+        chamber["keep"] = serde_json::json!(a.keep);
+    }
+    if let Some(p) = a.period {
+        chamber["period"] = serde_json::json!(p);
+    }
+    if a.ramp {
+        chamber["ramp"] = serde_json::json!(true);
+    }
     let input: tools::motion::ExampleInput =
         serde_json::from_value(serde_json::json!({"out": a.out, "chamber": chamber})).context(
             "foehn motion example: --kind is hex, tet, poly or mixed, and --cells takes three \
@@ -1318,6 +1352,7 @@ fn suite(a: SuiteArgs, out: Out) -> Result<Done> {
         cases: a.cases,
         sizes: a.sizes,
         iterations: a.iterations,
+        bundles: a.bundles,
         threads: a.threads,
         backend: a.backend,
         ptx: a.ptx,

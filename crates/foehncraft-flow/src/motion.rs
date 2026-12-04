@@ -102,9 +102,10 @@
 //! start_angle = 0.0    # crank angle at t = 0, degrees
 //! ```
 //!
-//! A bundle with several epochs runs to the end of the epoch of its start
-//! angle (MOV007): the hand-over of the solution to the next mesh is stage
-//! EN1.
+//! A bundle with several epochs starts on the mesh of the epoch of its
+//! start angle; at the end of an epoch the solution is handed over to the
+//! mesh of the next one (stage EN1, [`crate::handover`]). What that
+//! hand-over does not carry ends the run before the event (MOV007).
 //!
 //! # Limits (MS0)
 //!
@@ -194,6 +195,14 @@ pub struct MotionSummary {
     /// `hip`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
+    /// With a motion bundle of several epochs: the epoch of the mesh at
+    /// the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epoch: Option<usize>,
+    /// The hand-overs between epoch meshes of the run (engine stage EN1),
+    /// one record per event; the rows of `events.csv`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<crate::handover::EventRecord>,
 }
 
 /// The time-step coefficients and the swept volumes of the step that a
@@ -216,6 +225,9 @@ pub struct Grid {
     /// gradient of the wall cells takes it
     /// ([`crate::buoyancy::Balanced::set_wall_acceleration`]).
     wall_accel: Vec<f64>,
+    /// Some wall of the whole mesh accelerates (on a rank: of the mesh of
+    /// all ranks, so that every rank takes the same path).
+    accelerating: bool,
     /// Volume rate Ḟ_f per face of the current step (m³/s; zero before
     /// the step starts).
     pub rate: Vec<f64>,
@@ -278,6 +290,7 @@ impl Grid {
             walls,
             wall_given,
             wall_accel,
+            accelerating: self.accelerating,
             rate: Vec::new(),
             flux: None,
         }
@@ -475,9 +488,27 @@ fn engine_of(case: &FlowCase) -> Result<EngineSection> {
 }
 
 /// The motion bundle of `case` (`None` without `[mesh_motion] bundle`):
-/// the checked index and the epoch mesh of the start angle. With `verify`
-/// every file is checked against its digest first (MOV006).
+/// the checked index and the epoch mesh of the start angle, or of the
+/// epoch that the restart file of `[run] restart` was written on (engine
+/// stage EN1). With `verify` every file is checked against its digest
+/// first (MOV006).
 pub fn bundle_start(case: &FlowCase, verify: bool) -> Result<Option<BundleStart>> {
+    let epoch = match &case.run.restart {
+        Some(path) if crate::restart::AVAILABLE && case.mesh_motion.is_some() => {
+            crate::restart::epoch(path)?.map(|e| e as usize)
+        }
+        _ => None,
+    };
+    bundle_epoch(case, verify, epoch)
+}
+
+/// As [`bundle_start`], with the mesh of the epoch `epoch` (`None`: the
+/// epoch that serves the start angle).
+pub fn bundle_epoch(
+    case: &FlowCase,
+    verify: bool,
+    epoch: Option<usize>,
+) -> Result<Option<BundleStart>> {
     let Some(dir) = case.mesh_motion.as_ref().and_then(|m| m.bundle.as_ref()) else {
         return Ok(None);
     };
@@ -487,7 +518,21 @@ pub fn bundle_start(case: &FlowCase, verify: bool) -> Result<Option<BundleStart>
         bundle.verify_files()?;
     }
     let theta = engine.theta(case.time.map_or(0.0, |t| t.start_time));
-    let epoch = bundle.epoch_at(theta);
+    let epoch = match epoch {
+        Some(e) if e < bundle.index.epochs.len() => e,
+        Some(e) => {
+            return Err(config_error(
+                format!(
+                    "the restart file was written on epoch {e} of a motion bundle, the bundle \
+                     {} has {} epochs: it is another bundle",
+                    dir.display(),
+                    bundle.index.epochs.len()
+                ),
+                "run.restart",
+            ));
+        }
+        None => bundle.epoch_at(theta),
+    };
     let mesh = bundle.read_epoch(epoch)?;
     Ok(Some(BundleStart {
         bundle,
@@ -597,6 +642,19 @@ impl Deforming {
     /// The deforming mesh of `case` on the mesh `mesh` (`None` without
     /// `[mesh_motion]`), with the nodes at the start time `t0`.
     pub fn new(case: &FlowCase, mesh: &Mesh, t0: f64) -> Result<Option<Self>> {
+        Self::in_epoch(case, mesh, t0, None)
+    }
+
+    /// As [`new`](Self::new), on the mesh of the epoch `epoch` of the
+    /// motion bundle (`None`: the epoch [`bundle_start`] finds), with the
+    /// nodes at the time `t0`, which lies in the certified range of that
+    /// epoch (engine stage EN1).
+    pub fn in_epoch(
+        case: &FlowCase,
+        mesh: &Mesh,
+        t0: f64,
+        epoch: Option<usize>,
+    ) -> Result<Option<Self>> {
         let Some(m) = &case.mesh_motion else {
             return Ok(None);
         };
@@ -628,7 +686,7 @@ impl Deforming {
                     "mesh_motion.displacement",
                 )?)
             }
-            None => Source::Bundle(Box::new(BundleSource::new(case, mesh, &walls)?)),
+            None => Source::Bundle(Box::new(BundleSource::new(case, mesh, &walls, epoch, t0)?)),
         };
         let open = mesh.boundaries.iter().any(|p| {
             case.boundary
@@ -734,6 +792,82 @@ impl Deforming {
             Source::Expression(_) => None,
             Source::Bundle(b) => Some((b.engine.theta(self.time), b.device.name().to_string())),
         }
+    }
+
+    /// With a motion bundle: the epoch whose mesh this is.
+    pub fn epoch(&self) -> Option<usize> {
+        match &self.source {
+            Source::Expression(_) => None,
+            Source::Bundle(b) => Some(b.epoch),
+        }
+    }
+
+    /// With a motion bundle: the bundle.
+    pub fn bundle(&self) -> Option<&Bundle> {
+        match &self.source {
+            Source::Expression(_) => None,
+            Source::Bundle(b) => Some(&b.bundle),
+        }
+    }
+
+    /// The grid mass flux of a state that was loaded on this mesh (a
+    /// restart from a file, the hand-over at an event) before its first
+    /// step, for the books of that step ([`crate::balance::rates`]): `grid`
+    /// if the state has one, and at every wall the flux `mass_flux` that
+    /// the state has there. A wall that moves with the mesh is tight; the
+    /// flux at it is that of the step that ended, with the weights of its
+    /// time scheme, which a loaded state no longer has. (A wall with a mass
+    /// flux of its own starts the books without it.)
+    pub fn tight_walls(&self, grid: Option<&[f64]>, mass_flux: &[f64]) -> Vec<f64> {
+        let mut g = match grid {
+            Some(g) => g.to_vec(),
+            None => vec![0.0; mass_flux.len()],
+        };
+        for &f in &self.walls {
+            if let (Some(gf), Some(m)) = (g.get_mut(f), mass_flux.get(f)) {
+                *gf = *m;
+            }
+        }
+        g
+    }
+
+    /// With a motion bundle of several epochs: the time at which the
+    /// epoch of this mesh ends, the event of the hand-over to the next
+    /// epoch mesh (engine stage EN1).
+    pub fn event_time(&self) -> Option<f64> {
+        match &self.source {
+            Source::Expression(_) => None,
+            Source::Bundle(b) => b
+                .limit
+                .map(|l| (l - b.engine.start_angle) / b.engine.rate()),
+        }
+    }
+
+    /// The length of the step before the time `t` over which the mesh of
+    /// this epoch can be followed back: `dt` when the crank angle of
+    /// `t − dt` lies in the certified range of the epoch, else the part
+    /// of it that does (zero when the range starts at the angle of `t`;
+    /// `dt` without a bundle).
+    pub fn step_back(&self, t: f64, dt: f64) -> f64 {
+        match &self.source {
+            Source::Expression(_) => dt,
+            Source::Bundle(b) => {
+                let e = &b.bundle.index.epochs[b.epoch];
+                let theta = b.engine.theta(t);
+                let room = b.in_range(theta).map_or(0.0, |c| c - e.valid_from);
+                let have = 0.999 * room / b.engine.rate();
+                if dt * b.engine.rate() <= room {
+                    dt
+                } else {
+                    have.max(0.0)
+                }
+            }
+        }
+    }
+
+    /// Vⁿ⁻¹ of the cells (empty before the first step).
+    pub fn volume_before(&self) -> &[f64] {
+        &self.vol_prev
     }
 
     /// Fails when a cell of the current mesh has no positive volume
@@ -938,6 +1072,7 @@ impl Deforming {
             swept: [swept.clone(), std::mem::take(&mut self.swept_prev)],
             walls,
             wall_given,
+            accelerating: !wall_accel.is_empty(),
             wall_accel,
             rate: Vec::new(),
             flux: None,
@@ -974,6 +1109,7 @@ impl Deforming {
             volumes,
             swept,
             volume_ratio: Some([self.volume_ratio.0, self.volume_ratio.1]),
+            epoch: self.epoch().map(|e| e as u64),
         }
     }
 
@@ -1000,6 +1136,9 @@ impl Deforming {
             )
         };
         // the nodes where the motion has them at the restart time
+        if let Source::Bundle(b) = &mut self.source {
+            b.rebase(t);
+        }
         self.place(t, false)?;
         let Some(g) = &r.geometry else {
             self.vol_prev.clear();
@@ -1094,15 +1233,25 @@ impl BundleSource {
     /// The bundle of `case` on its run mesh `mesh` (the epoch mesh of the
     /// start angle, as [`crate::case::mesh_for`] read it), with the wall
     /// faces `walls` of the case.
-    fn new(case: &FlowCase, mesh: &Mesh, walls: &[usize]) -> Result<Self> {
-        let Some(start) = bundle_start(case, false)? else {
+    fn new(
+        case: &FlowCase,
+        mesh: &Mesh,
+        walls: &[usize],
+        epoch: Option<usize>,
+        t0: f64,
+    ) -> Result<Self> {
+        let start = match epoch {
+            Some(e) => bundle_epoch(case, false, Some(e))?,
+            None => bundle_start(case, false)?,
+        };
+        let Some(start) = start else {
             anyhow::bail!("no motion bundle");
         };
         let engine = engine_of(case)?;
         let BundleStart {
             bundle,
             epoch,
-            theta,
+            theta: _,
             mesh: em,
         } = start;
         let file_error = |msg: String| {
@@ -1172,20 +1321,58 @@ impl BundleSource {
             },
             &case.run.ptx,
         )?;
-        // a bundle with several epochs: the run ends with the epoch of its
-        // start angle (the hand-over is stage EN1)
-        let limit = (bundle.index.epochs.len() > 1).then(|| {
-            let e = &bundle.index.epochs[epoch];
-            theta + (e.end - bundle.in_cycle(theta))
-        });
-        Ok(Self {
+        let mut s = Self {
             bundle,
             epoch,
             engine,
-            limit,
+            limit: None,
             device,
             wall_body,
-        })
+        };
+        s.rebase(t0);
+        Ok(s)
+    }
+
+    /// The crank angle `theta` moved by whole periods into the certified
+    /// range of the epoch, `valid_from` to `end` (`None` outside it). An
+    /// epoch that starts the cycle is certified before its start, and the
+    /// last one ends where the cycle starts again.
+    fn in_range(&self, theta: f64) -> Option<f64> {
+        let e = &self.bundle.index.epochs[self.epoch];
+        let p = self.bundle.period();
+        let tol = 1e-9 * p;
+        let c = self.bundle.in_cycle(theta);
+        [c, c - p, c + p]
+            .into_iter()
+            .find(|x| (e.start - tol..=e.end + tol).contains(x))
+            .or_else(|| {
+                [c, c - p, c + p]
+                    .into_iter()
+                    .find(|x| (e.valid_from - tol..=e.end + tol).contains(x))
+            })
+    }
+
+    /// Sets the crank angle at which the epoch ends for a run that stands
+    /// at the time `t` (a bundle with several epochs; the hand-over to the
+    /// next epoch mesh happens there, engine stage EN1).
+    fn rebase(&mut self, t: f64) {
+        self.limit = None;
+        if self.bundle.index.epochs.len() <= 1 {
+            return;
+        }
+        let theta = self.engine.theta(t);
+        let e = &self.bundle.index.epochs[self.epoch];
+        // outside the range of the epoch (the nodes are put there before
+        // the state of a restart file is known): the end that follows
+        let c = self.in_range(theta).unwrap_or_else(|| {
+            let c = self.bundle.in_cycle(theta);
+            if c > e.end {
+                c - self.bundle.period()
+            } else {
+                c
+            }
+        });
+        self.limit = Some(theta + (e.end - c));
     }
 
     /// Fails when the crank angle `theta` of the time `t` lies behind the
@@ -1201,10 +1388,10 @@ impl BundleSource {
                     diag::MOTION_BUNDLE_RANGE,
                     format!(
                         "the run reaches the crank angle {theta:.6} degrees at t = {t:.6e} s, \
-                         behind the end of epoch {} of the motion bundle at {limit:.6} degrees: \
-                         the hand-over of the solution to the mesh of epoch {} comes with engine \
-                         stage EN1. End the run at t = {:.6e} s or before, or build the bundle \
-                         with one epoch",
+                         behind the end of epoch {} of the motion bundle at {limit:.6} degrees, \
+                         without the hand-over of the solution to the mesh of epoch {} (engine \
+                         stage EN1): a step must end at the angle of the event, at t = {:.6e} \
+                         s",
                         self.epoch,
                         (self.epoch + 1) % n,
                         (limit - self.engine.start_angle) / self.engine.rate()
@@ -1235,6 +1422,12 @@ impl Flow {
         self.wall_rows()
     }
 
+    /// Some wall of the mesh of all ranks accelerates in the step of the
+    /// attached grid.
+    pub(crate) fn walls_accelerate(&self) -> bool {
+        self.grid.as_deref().is_some_and(|g| g.accelerating)
+    }
+
     /// The walls of the grid that accelerate along their normal, into the
     /// pressure gradient of their cells: the zero-gradient rows of the
     /// balanced-force arrays take −ρ a_n (n·r) (D154,
@@ -1247,7 +1440,9 @@ impl Flow {
         let Some(g) = self.grid.as_deref() else {
             return Ok(());
         };
-        if g.wall_accel.is_empty() || self.vof.is_some() || self.two_fluid.is_some() {
+        // (on ranks every rank goes on when a wall of some rank accelerates:
+        // the refresh below exchanges halo values)
+        if !g.accelerating || self.vof.is_some() || self.two_fluid.is_some() {
             return Ok(());
         }
         let ni = self.disc.n_interior;

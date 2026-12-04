@@ -18,6 +18,7 @@
 //! | `expected_domain_volume` | the volume of the mesh agrees with `expected.domain_volume` of the bundle to 1e-12 (or its `tolerance`) |
 //! | `certificate_*` | at the angles of the certificate the solver finds the numbers the mesher wrote, within the tolerances of section 7 of the format: the domain volume to 1e-12 relative, the volume ratio to 1e-10, the aspect ratio to 1e-9 relative, the non-orthogonality to 1e-4 degrees plus 1e-6 relative |
 //! | `event_domain_volume` | at an event both epoch meshes fill the same volume (to 1e-10 for exact cell layers; reported for other kinds) |
+//! | `transfer_closure` | the transfer file of an event closes against its two epoch meshes at the angle of the event: the overlaps of a new cell add up to its volume, those of an old cell to its volume and to its centroid, an identity cell has the same volume in both (to `certificate.limits.closure`, 1e-10 without it; engine stage EN1, [`crate::handover`]); an event without its transfer file is a note |
 //! | `device_against_host` | with `check_host`: at every angle the device's positions, face areas and centroids, cell volumes and centroids and swept volumes have the bits of the host's reference geometry ([`foehncraft_mesh::geometry`]); the number of values that differ must be 0 (D31) |
 //!
 //! The numbers are those of section 7 of the format: the volume ratio of a
@@ -836,6 +837,40 @@ pub fn run(o: &Options, line: &mut dyn FnMut(&str)) -> Result<Report> {
         }
     }
 
+    // the transfer file of an event closes against its two meshes (engine
+    // stage EN1): what a run needs to pass the event
+    let closure_limit = cert
+        .limits
+        .closure
+        .unwrap_or(crate::handover::CLOSURE_LIMIT);
+    let mut transfer = Tally::new(
+        "transfer_closure",
+        Some(closure_limit),
+        true,
+        "the largest closure measure of the transfer file of an event against the two epoch \
+         meshes at the angle of the event (rows, columns, first moments, identity cells; \
+         relative; the bound is `certificate.limits.closure`, 1e-10 without it)",
+    );
+    for ev in &ix.events {
+        match crate::handover::event_closure(&bundle, ev.index, f64::INFINITY)? {
+            Some((c, ..)) => {
+                let w = c.worst();
+                transfer.take(w, w <= closure_limit, ev.from, ev.theta);
+            }
+            None => {
+                if let Some(t) = &ev.transfer {
+                    notes.push(format!(
+                        "event {} names the transfer file {}, which is not in the bundle: a run \
+                         cannot pass this event ({})",
+                        ev.index,
+                        t.display(),
+                        diag::MOTION_TRANSFER
+                    ));
+                }
+            }
+        }
+    }
+
     let checks: Vec<Check> = [
         positive,
         gcl,
@@ -848,6 +883,7 @@ pub fn run(o: &Options, line: &mut dyn FnMut(&str)) -> Result<Report> {
         c_angle,
         c_aspect,
         event,
+        transfer,
         host_check,
     ]
     .into_iter()

@@ -37,6 +37,8 @@ struct SuiteCase {
     mesh: fn(u64) -> [u64; 3],
     /// What the run is checked by.
     check: Check,
+    /// Has `[radiation] bundles` and `interval` (the interval of the case file).
+    radiation_interval: Option<u32>,
     id: &'static str,
     short: &'static str,
     file: &'static str,
@@ -77,6 +79,7 @@ const CASES: [SuiteCase; 4] = [
     SuiteCase {
         mesh: channel_cells,
         check: Check::Kinetic,
+        radiation_interval: None,
         id: "steady-sst-channel",
         short: "channel",
         file: "examples/cases/bench/suite_channel_sst.toml",
@@ -86,6 +89,7 @@ const CASES: [SuiteCase; 4] = [
     SuiteCase {
         mesh: cavity_cells,
         check: Check::Kinetic,
+        radiation_interval: None,
         id: "transient-cavity",
         short: "cavity",
         file: "examples/cases/bench/suite_cavity_transient.toml",
@@ -95,6 +99,7 @@ const CASES: [SuiteCase; 4] = [
     SuiteCase {
         mesh: pipe_cells,
         check: Check::FirstLaw,
+        radiation_interval: None,
         id: "cht-concentric-pipes",
         short: "cht-pipes",
         file: "examples/cases/bench/suite_cht_pipes.toml",
@@ -104,6 +109,7 @@ const CASES: [SuiteCase; 4] = [
     SuiteCase {
         mesh: pipe_cells,
         check: Check::Radiation,
+        radiation_interval: Some(10),
         id: "cht-concentric-pipes-radiation",
         short: "cht-pipes-radiation",
         file: "examples/cases/bench/suite_cht_pipes_radiation.toml",
@@ -127,6 +133,10 @@ pub struct SuiteInput {
     /// (default 100 and 20).
     #[serde(default)]
     pub iterations: Option<usize>,
+    /// Radiation bundles (rays) per call for the radiation case, a list for a
+    /// sweep of the ray count (default 100000, the value of the case file).
+    #[serde(default)]
+    pub bundles: Option<Vec<u64>>,
     /// CPU threads (default: all cores).
     #[serde(default)]
     pub threads: Option<usize>,
@@ -284,142 +294,163 @@ impl Tool for Suite {
         let mut failures = Vec::new();
         for case in wanted {
             let steps = a.iterations.unwrap_or(case.default_steps);
-            for &n in &sizes {
-                let cells = (case.mesh)(n);
-                let name = format!("{}-{}", case.short, cells[0] * cells[1] * cells[2]);
-                let dir = out.join(&name);
-                let mut set = vec![format!(
-                    "mesh.generate.cells=[{}, {}, {}]",
-                    cells[0], cells[1], cells[2]
-                )];
-                if case.transient {
-                    set.push(format!("time.steps={steps}"));
-                }
-                let input = FlowInput {
-                    case: PathBuf::from(case.file),
-                    set,
-                    out: Some(dir.clone()),
-                    threads: a.threads,
-                    max_iterations: (!case.transient).then_some(steps),
-                    no_vtkhdf: true,
-                    backend: Some(backend.clone()),
-                    ptx: a.ptx.clone(),
-                    ..Default::default()
-                };
-                let mut flow = input.load(ctx)?;
-                let (_, rdir) = output_dir(&flow, &input.case, input.out.clone());
-                let est = engine::estimate(&flow, &rdir, &ctx.build)?;
-                let host = est.host_memory / GIB;
-                let mut r = base_result(&a, ctx, case, &backend, steps);
-                r.metrics.memory_estimate_gib = Some(host);
-                let too_big = host_limit.is_some_and(|l| host > l)
-                    || (backend != "cpu"
-                        && a.gpu_memory_gib
-                            .is_some_and(|l| est.device_memory / GIB > l));
-                let mut stop = false;
-                if too_big {
-                    ctx.line(&format!(
+            let bundle_list: Vec<Option<u64>> = match (case.radiation_interval, &a.bundles) {
+                (Some(_), Some(b)) => b.iter().map(|&x| Some(x)).collect(),
+                (Some(_), None) => vec![Some(100_000)],
+                _ => vec![None],
+            };
+            'sizes: for &n in &sizes {
+                for &bn in &bundle_list {
+                    let cells = (case.mesh)(n);
+                    let mut name = format!("{}-{}", case.short, cells[0] * cells[1] * cells[2]);
+                    if let (Some(b), true) = (bn, bundle_list.len() > 1) {
+                        name = format!("{name}-b{b}");
+                    }
+                    let dir = out.join(&name);
+                    let mut set = vec![format!(
+                        "mesh.generate.cells=[{}, {}, {}]",
+                        cells[0], cells[1], cells[2]
+                    )];
+                    if let Some(b) = bn {
+                        set.push(format!("radiation.bundles={b}"));
+                    }
+                    if case.transient {
+                        set.push(format!("time.steps={steps}"));
+                    }
+                    let input = FlowInput {
+                        case: PathBuf::from(case.file),
+                        set,
+                        out: Some(dir.clone()),
+                        threads: a.threads,
+                        max_iterations: (!case.transient).then_some(steps),
+                        no_vtkhdf: true,
+                        backend: Some(backend.clone()),
+                        ptx: a.ptx.clone(),
+                        ..Default::default()
+                    };
+                    let mut flow = input.load(ctx)?;
+                    let (_, rdir) = output_dir(&flow, &input.case, input.out.clone());
+                    let est = engine::estimate(&flow, &rdir, &ctx.build)?;
+                    let host = est.host_memory / GIB;
+                    let mut r = base_result(&a, ctx, case, &backend, steps);
+                    r.case.bundles = bn;
+                    r.case.radiation_interval = case.radiation_interval;
+                    r.metrics.memory_estimate_gib = Some(host);
+                    let too_big = host_limit.is_some_and(|l| host > l)
+                        || (backend != "cpu"
+                            && a.gpu_memory_gib
+                                .is_some_and(|l| est.device_memory / GIB > l));
+                    let mut stop = false;
+                    if too_big {
+                        ctx.line(&format!(
                         "{}: {} cells need about {host:.1} GiB, over the memory limit: stopping this case",
                         case.id,
                         est.cells
                     ));
-                    r.case.cells = est.cells as u64;
-                    r.metrics.status = Status::OutOfMemory;
-                    r.metrics.note = Some(format!("estimated {host:.1} GiB host memory"));
-                    stop = true;
-                } else {
-                    ctx.line(&format!(
-                        "{}: {} cells, {steps} iterations ...",
-                        case.id, est.cells
-                    ));
-                    r.case.cells = est.cells as u64;
-                    flow.run.threads = a.threads.or(flow.run.threads);
-                    let opts = RunOptions {
-                        interrupts: ctx.interrupts.clone(),
-                        build: ctx.build.clone(),
-                        roots: ctx.roots.clone(),
-                        observer: None,
-                        call: None,
-                        control: false,
-                        comm: None,
-                    };
-                    let sampler = sysinfo::RssSampler::start();
-                    let res = engine::run(&flow, &name, &rdir, &opts, |l| ctx.line(l));
-                    let peak = sampler.stop();
-                    match res {
-                        Err(e) => {
-                            r.metrics.status = Status::Failed;
-                            r.metrics.note = Some(format!("{e:#}"));
-                            stop = true;
-                        }
-                        Ok(o) => {
-                            let (check_name, ke) = check_value(case, &o.summary.solves);
-                            let t = timings(&rdir);
-                            match (ke, t) {
-                                (Some(ke), Some((c, spi))) => {
-                                    r.case.cells = c;
-                                    r.metrics.seconds_per_iteration = Some(spi * c as f64);
-                                    r.metrics.peak_memory_gib = peak;
-                                    r.metrics.check_name = Some(check_name.into());
-                                    r.metrics.check_value = Some(ke);
-                                    let key = format!("{}/{}/{}", case.id, c, steps);
-                                    if a.record_reference {
-                                        refs.insert(key, ke);
-                                        r.metrics.check_reference = Some(ke);
-                                        r.metrics.status = Status::Ok;
-                                    } else if let Some(&rf) = refs.get(&key) {
-                                        r.metrics.check_reference = Some(rf);
-                                        let rel = (ke - rf).abs() / rf.abs().max(1e-300);
-                                        r.metrics.status = if rel <= tol {
-                                            Status::Ok
-                                        } else {
-                                            Status::Invalid
+                        r.case.cells = est.cells as u64;
+                        r.metrics.status = Status::OutOfMemory;
+                        r.metrics.note = Some(format!("estimated {host:.1} GiB host memory"));
+                        stop = true;
+                    } else {
+                        ctx.line(&format!(
+                            "{}: {} cells, {steps} iterations ...",
+                            case.id, est.cells
+                        ));
+                        r.case.cells = est.cells as u64;
+                        flow.run.threads = a.threads.or(flow.run.threads);
+                        let opts = RunOptions {
+                            interrupts: ctx.interrupts.clone(),
+                            build: ctx.build.clone(),
+                            roots: ctx.roots.clone(),
+                            observer: None,
+                            call: None,
+                            control: false,
+                            comm: None,
+                        };
+                        let sampler = sysinfo::RssSampler::start();
+                        let res = engine::run(&flow, &name, &rdir, &opts, |l| ctx.line(l));
+                        let peak = sampler.stop();
+                        match res {
+                            Err(e) => {
+                                r.metrics.status = Status::Failed;
+                                r.metrics.note = Some(format!("{e:#}"));
+                                stop = true;
+                            }
+                            Ok(o) => {
+                                let (check_name, ke) = check_value(case, &o.summary.solves);
+                                let t = timings(&rdir);
+                                match (ke, t) {
+                                    (Some(ke), Some((c, spi))) => {
+                                        r.case.cells = c;
+                                        r.metrics.seconds_per_iteration = Some(spi * c as f64);
+                                        r.metrics.peak_memory_gib = peak;
+                                        r.metrics.check_name = Some(check_name.into());
+                                        r.metrics.check_value = Some(ke);
+                                        let key = match bn {
+                                            Some(b) => {
+                                                format!("{}/{}/{}/b{}", case.id, c, steps, b)
+                                            }
+                                            None => format!("{}/{}/{}", case.id, c, steps),
                                         };
-                                    } else {
-                                        r.metrics.check_reference = Some(ke);
-                                        r.metrics.status = Status::Failed;
-                                        r.metrics.note = Some(format!(
-                                            "no reference for {key}: run with record_reference on the reference machine"
-                                        ));
+                                        if a.record_reference {
+                                            refs.insert(key, ke);
+                                            r.metrics.check_reference = Some(ke);
+                                            r.metrics.status = Status::Ok;
+                                        } else if let Some(&rf) = refs.get(&key) {
+                                            r.metrics.check_reference = Some(rf);
+                                            let rel = (ke - rf).abs() / rf.abs().max(1e-300);
+                                            r.metrics.status = if rel <= tol {
+                                                Status::Ok
+                                            } else {
+                                                Status::Invalid
+                                            };
+                                        } else {
+                                            r.metrics.check_reference = Some(ke);
+                                            r.metrics.status = Status::Failed;
+                                            r.metrics.note = Some(format!(
+                                                "no reference for {key}: run with record_reference on the reference machine"
+                                            ));
+                                        }
                                     }
-                                }
-                                _ => {
-                                    r.metrics.status = Status::Failed;
-                                    r.metrics.note =
-                                        Some("the run wrote no timing or kinetic energy".into());
+                                    _ => {
+                                        r.metrics.status = Status::Failed;
+                                        r.metrics.note = Some(
+                                            "the run wrote no timing or kinetic energy".into(),
+                                        );
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                r.derive();
-                let status = format!("{:?}", r.metrics.status);
-                std::fs::create_dir_all(&out)?;
-                let file = out.join(format!("bench-{name}.json"));
-                let wrote = r.validate().map(|()| std::fs::write(&file, r.to_json()));
-                let file = match wrote {
-                    Ok(Ok(())) => Some(file),
-                    Ok(Err(e)) => anyhow::bail!("{}: {e}", file.display()),
-                    Err(m) => {
-                        failures.push(format!("{name}: {m}"));
-                        None
+                    r.derive();
+                    let status = format!("{:?}", r.metrics.status);
+                    std::fs::create_dir_all(&out)?;
+                    let file = out.join(format!("bench-{name}.json"));
+                    let wrote = r.validate().map(|()| std::fs::write(&file, r.to_json()));
+                    let file = match wrote {
+                        Ok(Ok(())) => Some(file),
+                        Ok(Err(e)) => anyhow::bail!("{}: {e}", file.display()),
+                        Err(m) => {
+                            failures.push(format!("{name}: {m}"));
+                            None
+                        }
+                    };
+                    if matches!(r.metrics.status, Status::Invalid | Status::Failed) {
+                        failures.push(format!(
+                            "{name}: {}",
+                            r.metrics.note.clone().unwrap_or_else(|| status.clone())
+                        ));
                     }
-                };
-                if matches!(r.metrics.status, Status::Invalid | Status::Failed) {
-                    failures.push(format!(
-                        "{name}: {}",
-                        r.metrics.note.clone().unwrap_or_else(|| status.clone())
-                    ));
-                }
-                runs.push(SuiteRun {
-                    case: case.id.into(),
-                    cells: r.case.cells,
-                    status: status.to_lowercase(),
-                    mcell_iterations_per_s: r.metrics.mcell_iterations_per_s,
-                    file,
-                });
-                if stop || matches!(r.metrics.status, Status::Failed) {
-                    break;
+                    runs.push(SuiteRun {
+                        case: case.id.into(),
+                        cells: r.case.cells,
+                        status: status.to_lowercase(),
+                        mcell_iterations_per_s: r.metrics.mcell_iterations_per_s,
+                        file,
+                    });
+                    if stop || matches!(r.metrics.status, Status::Failed) {
+                        break 'sizes;
+                    }
                 }
             }
         }
@@ -488,6 +519,8 @@ fn base_result(
                 .map_or_else(|| sysinfo::cpu_cores().unwrap_or(1), |t| t as u32),
             ranks: 1,
             iterations: steps as u32,
+            bundles: None,
+            radiation_interval: None,
         },
         metrics: Metrics {
             status: Status::Failed,

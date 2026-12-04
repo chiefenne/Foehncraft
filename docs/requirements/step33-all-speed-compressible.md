@@ -384,9 +384,11 @@ steady solver; without `[energy] density = "compressible"` none of it runs.
   turbulence model (AS8), regions, species, chemistry, sprays, fog, the
   volume of fluid and the two-fluid model, immersed bodies, radiation,
   circuits, a deforming mesh (AS4), the thermal acceleration, cycle and
-  frozen-flow switches, a GPU backend (AS5), several ranks. From stage 7c:
-  a restart, passive scalars, periodic meshes, convective outlets, wall
-  mass fluxes and rotating zones (ENE006).
+  frozen-flow switches, a GPU backend (AS5), several ranks, a restart
+  (AS4; since the engine stage EN1 a restart file holds the density
+  levels of the low-Mach form, not the pressure and the kinetic energy
+  of the old level). From stage 7c: passive scalars, periodic meshes,
+  convective outlets, wall mass fluxes and rotating zones (ENE006).
 - **Report.** `flow.json` has `density.compressible`: the operating
   pressure, the range of the absolute pressure, the acoustic Courant
   number (|u| + a) Δt/Δx with Δx = V/A_max and a the speed at which the
@@ -524,7 +526,7 @@ Without `[energy] density = "compressible"` none of it runs.
   scheme without limiter and shock flux rings at a shock, and a check
   that needs them would test the wrong stage. The ledger rows of the
   total energy, the first-law check of a time step (BAL004) and the
-  restart (refused with the variable density since stage 7c) to AS4.
+  restart (refused, CMP001) to AS4.
 - **Open.** The viscous work is checked as a sum (the lid cavity), not
   as a field: the Couette flow heated by its friction needs a periodic
   mesh, which the variable density does not run on (the variant with an

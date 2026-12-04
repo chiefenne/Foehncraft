@@ -1133,9 +1133,9 @@ regions, species, sprays, two fluids, immersed bodies, radiation, a
 deforming mesh (AS4), Crank–Nicolson, the
 GPU backends (AS5), several ranks, a density that is not an ideal gas
 (real gas, AS4b), `thermodynamic_pressure` and `pressure_work` (the local
-pressure replaces both). Passive scalars, a restart, periodic meshes,
-convective outlets, wall mass fluxes and rotating zones are refused as
-for the low-Mach form (ENE006). A pressure that is not
+pressure replaces both), a restart (AS4). Passive scalars, periodic
+meshes, convective outlets, wall mass fluxes and rotating zones are
+refused as for the low-Mach form (ENE006). A pressure that is not
 positive stops the run (CMP003). In a time step the first-law table of
 the energy ledger still has the rows of the low-Mach form and its check
 (BAL004) is off until the ledger of AS4; the mass account of a step

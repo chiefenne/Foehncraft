@@ -1287,6 +1287,12 @@ fn compressible_settings_are_checked() {
             "[gravity]\nvector = [0.0, -9.81, 0.0]\n\n[solver]\n",
             "gravity",
         ),
+        // (a restart file holds the levels of the low-Mach form only)
+        (
+            "[solver]\n",
+            "[run]\nrestart = \"restart.h5\"\n\n[solver]\n",
+            "restart",
+        ),
     ] {
         let (code, msg) = refused(&with(&t, from, to));
         assert_eq!(code, diag::CMP_UNSUPPORTED, "{key}: {msg}");

@@ -7,6 +7,7 @@ Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, a
 | 296 | [A piston compresses a closed gas volume on a deforming mesh](#deforming-mesh) | MS0 (D91, L22) | `[mesh_motion]`, swept volumes, moving walls, closed volume |
 | 307 | [A breathing channel on three ranks, continued from a restart file](#deforming-mesh-ranks) | MS0 part 2 (D91, D93) | `[run] rank_count`, restart files of a moving mesh, GPU check |
 | engine-motion-bundle | [A motion bundle moves the mesh: a piston on a crank, and the mesher's valve replayed](#engine-motion-bundle) | EN0 (L55, D404, D405) | `[mesh_motion] bundle`, `[engine]`, `foehn motion replay`, `foehn motion example` |
+| engine-epoch-handover | [A run changes its mesh five times: the hand-over at the events of a motion bundle](#engine-epoch-handover) | EN1 (L55, D404) | transfer files of a bundle, `events.csv`, `foehn motion example --layers`, restart and ranks across events |
 
 ---
 
@@ -288,3 +289,136 @@ python3 -m tools.plot.engine_motion_bundle docs/figures/gallery output/engine/dt
 ```
 
 Recipe: [engine-motion-bundle](../recipes/moving-solids.md#engine-motion-bundle). Case files: `examples/cases/flow/engine_piston_bundle.toml`, `engine_piston_expression.toml`; bundle `examples/bundles/piston_box`.
+
+---
+
+<a id="engine-epoch-handover"></a>
+## engine-epoch-handover. A run changes its mesh five times: the hand-over at the events of a motion bundle
+
+<img src="../figures/gallery/engine_handover_events.png" alt="Left: four views of the mid-plane of a box-shaped chamber between a head on the left and a grey piston on the right, with the mesh lines, coloured by the temperature of the gas over that of the gas around a warm core, from blue at 1.00 to red at 1.10. At 248.04 degrees of crank angle the piston stands at 74 mm and the mesh has 28 cell layers; a round core in the middle of the chamber is red in its centre, 9.5 percent above the 332 K around it. Two steps later, at 249.84 degrees, the mesh has 18 thicker layers and the core looks the same, again 9.5 percent above. At 360 degrees, the top dead centre, the chamber is a slab 9.6 mm thick with 12 layers and the core is a thin lens, 7.7 percent above 752 K. At 433.44 degrees the chamber has expanded to 46 mm on 18 layers and the core is round again, 7.0 percent above 401 K. Right, top: the pressure p₀ relative to the isentrope over the crank angle from 180 to 540 degrees for the case with five events and for the same chamber on one mesh; the two curves lie on each other, fall to minus 0.15 percent near the top dead centre and return to zero; five dashed lines mark the events with the cell counts 504 to 324, 324 to 216, 216 to 216, 216 to 324 and 324 to 504. Right, bottom: bars on a logarithmic axis of what each event changed; the mass and p₀ lie at or below the round-off line at 2 times 10 to the minus 16, the kinetic energy at 3 and 8 times 10 to the minus 3 for the four events that change the mesh and at round-off for the event between equal meshes." width="800" height="518">
+
+In an engine the mesh of one epoch cannot follow the piston and the valves
+through the whole cycle. The mesher ends an epoch where the cells would get
+too flat or too long and starts the next one on a new mesh of the same
+domain; the change is an **event** of the motion bundle (D404). With stage
+EN1 a run goes through the events: at the angle of the event it leaves the
+mesh of one epoch and enters the mesh of the next one.
+
+**What is handed over.** The transfer file of the event (written by the
+mesher, `transfer_<k>.h5`) names for every new cell the old cells it
+overlaps, with the overlap volumes V_ij and their centroids c_ij. A
+conserved density w of the new cell j is the volume average of the linear
+reconstruction in the old cells,
+
+    w_j = Σ_i V_ij · ( w_i + ψ_i ∇w_i · (c_ij − x_i) ) / Σ_i V_ij
+
+with a least-squares gradient and the limiter ψ of Barth & Jespersen (1989),
+which keeps every value inside the range of the old cell and its
+neighbours. The sum Σ V w is the same before and after to round-off,
+whatever the limiter does, and a linear field arrives exactly. With a
+variable density the quantities go per unit mass and the temperature by
+its product ρT, so the gas law holds in every new cell and the
+thermodynamic pressure does not jump. The time level before goes over the
+same way with the volumes both meshes had one step earlier, so the time
+scheme stays at second order. Cells that both meshes share (identity
+cells, here the layers at the head) keep their values bit for bit.
+
+**The faces.** A face flux cannot be transferred. A face between two
+identity cells keeps its flux; every other face starts from the
+interpolated velocity, and one pressure correction gives every new cell
+the net outflow its old cells had. On a mesh that deforms that outflow is
+not zero, it balances the change of the cell's mass; with it as the target
+an event between two equal meshes changes no flux at all.
+
+**The picture.** The chamber is the piston box of
+[engine-motion-bundle](#engine-motion-bundle) at 1200 rev/min and
+compression 10, here with cell layers that change in three bands of the
+chamber height (`foehn motion example --layers`). For the views on the left
+the gas starts with a core 30 K warmer than the 300 K around it, on a finer
+bundle (16 × 16 cells across; 28, 18 and 12 layers). Across the event at
+248.04° the core keeps its shape and its range, 9.5 % above the gas around
+it before and after, on 28 and on 18 layers. The compression heats core and
+surroundings by the same factor, so the ratio is the quantity to follow.
+Over the whole revolution the peak falls from 10 % to 7.0 %; on one mesh
+with 28 layers and no event it falls to 9.0 %. The difference is the
+coarser mesh near the top dead centre (12 layers for a core 3 mm thick),
+not the events. The core also drifts about 15 mm towards the head in both
+runs: it is lighter than the gas around it, and the pressure gradient that
+accelerates the gas column with the piston accelerates the light core
+more.
+
+**The numbers** are those of the case file
+`engine_piston_layer_events.toml` (6 × 6 cells across, uniform start
+temperature, bundle `examples/bundles/piston_box_layers`):
+
+| Event | Crank angle | Cells | Handed over (cells, overlaps) | Faces that kept their flux | Mass, p₀ after / before − 1 | Kinetic energy | Continuity defect before → after the repair (kg/s) |
+|---|---|---|---|---|---|---|---|
+| 2 | 248.039° | 504 → 324 | 252, 648 | 156 of 828 | 0, 2·10⁻¹⁶ | −0.28 % | 5.7·10⁻⁷ → 2·10⁻¹⁷ |
+| 3 | 288.286° | 324 → 216 | 144, 360 | 156 of 540 | 2·10⁻¹⁶, 0 | −0.75 % | 1.9·10⁻⁶ → 7·10⁻¹⁷ |
+| 4 | 360° | 216 → 216 | 0, 0 | 540 of 540 | 2·10⁻¹⁶, 2·10⁻¹⁶ | +2·10⁻¹⁶ | 7·10⁻²⁰ → 1·10⁻²¹ |
+| 0 | 71.714° | 216 → 324 | 252, 360 | 156 of 828 | 0, 0 | +0.76 % | 1.4·10⁻⁶ → 7·10⁻¹⁷ |
+| 1 | 111.961° | 324 → 504 | 432, 648 | 156 of 1308 | 2·10⁻¹⁶, 2·10⁻¹⁶ | +0.28 % | 7.5·10⁻⁷ → 7·10⁻¹⁷ |
+
+- **Mass and p₀** are the same before and after every event to round-off,
+  and both time levels go over at every event.
+- **The isentrope.** p₀ is 2541.53 kPa at the top dead centre, 0.103 %
+  below the isentrope (the same chamber on one mesh: 0.105 %, the time
+  error of the run), and 101.328 kPa after the revolution, 2·10⁻⁶ from the
+  run on one mesh. The events add no entropy that could be measured.
+- **The kinetic energy** is the one quantity an event changes. The
+  transfer conserves the momentum, so the average over a coarser cell
+  loses kinetic energy (−0.28 %, −0.75 %) and the linear profile in finer
+  cells shows more of it (+0.76 %, +0.28 %). The energy ledger books the
+  change as numerical dissipation.
+- **A uniform stream** (the piston at constant speed pushes a fluid of
+  constant density out through the head, test
+  `a_uniform_stream_passes_layer_events_unchanged`) stays uniform through
+  two events to 6·10⁻¹⁴ m/s of 3.44 m/s, with a pressure of 8·10⁻¹² Pa; on
+  two ranks the same.
+- **There and back** between 8, 16, 32 and 12, 24, 48 layers a smooth
+  field comes back with an error of 1.3·10⁻³, 2.5·10⁻⁴ and 4.7·10⁻⁵:
+  second order.
+- **A restart** from a file written between two events passes the next
+  event and ends as the run without a stop (p₀ the same to ten digits).
+
+**The mesher's bundles** (KoflCraft, stage KE0; recorded runs of
+2026-12-04, the bundles are not in this repository). `cylinder-layers`, a
+closed cylinder with ten layer events over the revolution (2808 down to
+312 cells and back): mass and p₀ to 7·10⁻¹⁶ at every event, p₀ at the top
+dead centre 0.101 % below the isentrope, no warning. `valve-layers`, a
+valve in a pipe that lifts from 1 to 8 mm, air entering at 2 m/s, six
+events (3456 to 4416 cells, 3136 identity cells): mass and momentum
+unchanged at every event, both time levels handed over, the continuity
+defect from 10⁻⁵ to below 10⁻¹⁵ kg/s by the repair, kinetic energy
+between +0.5 % and −1.0 %.
+
+**Limits of stage EN1.** Events that change cell layers; closing valves
+(regions that split and join) are stage EN2. Not handed over and refused
+before the run (MOV007): field statistics, volume of fluid, two-fluid,
+chemistry in the cells, fog. Wall quantities per face (wall films) have a
+reserved place in the transfer file and are not read. The mass ledger of a
+constant density does not book the change of the domain volume (older than
+this stage): the valve run ends with BAL001 although every event conserves
+the mass. The case file ends with the warning BAL003: the kinetic energy
+book of a closed revolution is off by 9 % of its largest term, which is
+small because the net work on the gas is almost zero (3 % on one mesh;
+both fall with the time step). The list is in
+[step 32](../requirements/step32-engine-in-cylinder.md), section 6.
+
+```sh
+python3 tools/check/engine_epoch_handover.py     # builds, tests, runs and draws all of this; one PASS or FAIL line per step
+# or by hand:
+target/release/foehn motion example output/handover/bundle_fine --cells 24,16,16 --layers 8,14,24 --keep 4 --period 360
+target/release/foehn flow examples/cases/flow/engine_piston_layer_events.toml --out output/handover/fine \
+  --set 'mesh_motion.bundle="'$PWD'/output/handover/bundle_fine"' \
+  --set 'energy.initial="300 + 30*exp(-((x-0.055)^2 + (y-0.043)^2 + (z-0.043)^2)/(2*0.014^2))"' \
+  --set 'output.fields_times=[0.009449861111111109,0.0097,0.025,0.03496027777777778,0.0352]'
+target/release/foehn flow examples/cases/flow/engine_piston_layer_events.toml --out output/handover/events
+target/release/foehn motion example output/handover/bundle_one --cells 12,6,6 --period 360
+target/release/foehn flow examples/cases/flow/engine_piston_layer_events.toml --out output/handover/one \
+  --set 'mesh_motion.bundle="'$PWD'/output/handover/bundle_one"'
+pip install matplotlib h5py numpy
+python3 -m tools.plot.engine_epoch_handover docs/figures/gallery output/handover/fine output/handover/events output/handover/one
+```
+
+Recipe: [engine-epoch-handover](../recipes/moving-solids.md#engine-epoch-handover). Case file: `examples/cases/flow/engine_piston_layer_events.toml`; bundle `examples/bundles/piston_box_layers`.

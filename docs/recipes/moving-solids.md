@@ -7,6 +7,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 | 296 | [Move the mesh with a prescribed displacement (a piston)](#deforming-mesh) |
 | 307 | [Run a deforming mesh on ranks and continue it from a restart file](#deforming-mesh-ranks) |
 | engine-motion-bundle | [Move the mesh with a motion bundle of the mesher, and replay a bundle without flow](#engine-motion-bundle) |
+| engine-epoch-handover | [Run through the events of a motion bundle: the hand-over between epoch meshes](#engine-epoch-handover) |
 
 ---
 
@@ -143,10 +144,10 @@ the mesh for the whole cycle before the run and writes it as a directory
 |---|---|
 | `motion.json` | the bodies (piston, valves) with their motion laws s(θ) and axes, the four lists of patches (body, body sliding, sliding, fixed), the epochs with their ranges of crank angle, the events between epochs, the quality certificate, expected volumes, BLAKE3 digests of the files |
 | `epoch_<k>.vtkhdf` | the mesh of epoch k at its rest angle, with a weight per node and body (`PointData/weight_<body>`) |
-| `transfer_<k>.h5` | the hand-over between two epochs (read from stage EN1 on) |
+| `transfer_<k>.h5` | the hand-over between two epochs: which new cell overlaps which old one, with volume and centroid ([recipe engine-epoch-handover](#engine-epoch-handover)) |
 
 **Check a bundle before the run.** The replay moves every epoch through its
-certified range on the motion device and checks it (12 checks; exit code 2
+certified range on the motion device and checks it (13 checks; exit code 2
 and MOV008 when one fails):
 
 ```sh
@@ -164,6 +165,7 @@ foehn --json motion replay BUNDLE_DIR                            # the report as
 | `expected_domain_volume` | the volume the bundle expects, to 10⁻¹² |
 | `certificate_*` (four) | the mesher's numbers at its angles: volume 10⁻¹², volume ratio 10⁻¹⁰, aspect ratio 10⁻⁹, non-orthogonality 10⁻⁴ degrees |
 | `event_domain_volume` | both meshes of an epoch change fill the same volume |
+| `transfer_closure` | the transfer file of every event closes against its two meshes at the angle of the event (10⁻¹⁰, or `certificate.limits.closure`); an event whose file is missing is a note |
 | `device_against_host` | with `--check-host`: no value of the device differs from the host's reference geometry |
 
 Open the frames in MurmelCraft or ParaView: the cells carry `volume_ratio`
@@ -203,7 +205,8 @@ holds `crank_angle` and `device` under `transient.mesh_motion`.
 
 **An example bundle without the mesher.** `foehn motion example DIR` writes
 a box-shaped chamber with a piston on a crank (one epoch, hexahedra,
-tetrahedra, polyhedra or mixed cells): the fixture of the tests and of
+tetrahedra, polyhedra or mixed cells; with `--layers` several epochs with
+layer events): the fixture of the tests and of
 `examples/cases/flow/engine_piston_bundle.toml`.
 
 ```sh
@@ -217,8 +220,9 @@ foehn motion example output/piston_poly --kind poly --cells 8,6,6 --perturb 0.15
 |---|---|
 | MOV005 | `motion.json` is not format 0.2, breaks a rule of the format, or holds something this stage must not ignore (`knots`, seals, regions) |
 | MOV006 | a file of the bundle is missing, has another digest, or its mesh or weights do not fit the index (a weight outside 0 to 1, not exactly 1 on a body patch, a patch in no list) |
-| MOV007 | the crank angle leaves the epoch of the run (the hand-over to the next epoch is stage EN1) |
+| MOV007 | the run reaches an event that it cannot pass: the case has something the hand-over does not carry ([recipe engine-epoch-handover](#engine-epoch-handover)), or the crank angle leaves the certified range of its epoch |
 | MOV008 | a check of the replay failed |
+| MOV009 | the transfer file of an event is missing, damaged, or does not close against the two meshes |
 | ENG001 | `[engine]` without a bundle, a bundle without `[engine]`, or a speed that is not positive |
 | MOV001 | both or none of `displacement` and `bundle`; a `[mesh]` source next to a bundle; a body patch that is not a wall |
 
@@ -236,3 +240,99 @@ A run takes the device from `[run] backend`. This path is written and
 compiled but has not run on a GPU yet.
 
 Gallery: [engine-motion-bundle](../gallery/moving-solids.md#engine-motion-bundle).
+
+---
+
+<a id="engine-epoch-handover"></a>
+## engine-epoch-handover. Run through the events of a motion bundle: the hand-over between epoch meshes
+
+**What happens at an event.** A bundle with several epochs has an event
+where one epoch ends: the run leaves its mesh and enters the mesh of the
+next epoch at the same crank angle (L55, D404, stage EN1). Nothing has to
+be set in the case file. The solver
+
+1. reads `transfer_<k>.h5` of the event and holds it against both meshes
+   (MOV009 when it does not close);
+2. hands every field and the time level before to the new cells,
+   conservative and of second order with a limiter; cells that both meshes
+   share (identity cells) keep their values bit for bit;
+3. gives the faces of the new mesh their fluxes: a face between two
+   identity cells keeps its flux, and one pressure correction gives every
+   other cell the net outflow its old cells had;
+4. goes on with the time scheme at second order. A time step is shortened
+   so that it ends on the event.
+
+`[time] end_time` and `steps` count over the whole run. The outputs are
+those of one run: `history.csv`, `result.json`, the frames (each on the
+mesh of its epoch) and the restart file.
+
+**Try it without the mesher.** `foehn motion example` with `--layers`
+writes the piston box with cell layers that change in bands of the chamber
+height, and the exact transfer files:
+
+```sh
+foehn motion example output/handover/bundle --cells 12,6,6 --layers 4,7,12 --keep 2 --period 360
+foehn motion replay output/handover/bundle           # 13 checks; transfer_closure holds the transfer files
+foehn flow examples/cases/flow/engine_piston_layer_events.toml --out output/handover/events
+```
+
+| Option | Meaning |
+|---|---|
+| `--layers 4,7,12` | cell layers of the compressed part in each band of the chamber height, from the top dead centre to the bottom one |
+| `--keep 2` | layers at the head that every epoch keeps: the identity cells of the transfers |
+| `--period 360` | the cycle in degrees (720 for four strokes) |
+| `--ramp` | the piston at constant speed between the dead centres (a uniform stream stays exactly uniform: the check of the hand-over) |
+
+The case file uses the committed copy of this bundle,
+`examples/bundles/piston_box_layers`.
+
+**Read what the events did.** The log has two lines per event, and
+`events.csv` (also `transient.mesh_motion.events` of `result.json`) a row:
+
+```text
+event 2 at 248.0390 degrees (step 38, t = 9.449861e-3 s): epoch 2 with 504 cells to epoch 3 with 324 cells; 252 cells with 648 overlaps handed over, the others kept; 2 time levels; closure 6.6e-15; mass +0.0e0, kinetic energy -2.76e-3 (relative)
+event 2: 156 of 828 interior faces kept their flux; the others start from the interpolated velocity, and one pressure correction gave every cell the net outflow it had on the old mesh: largest difference from 5.7e-7 to 2.4e-17 kg/s (10 CG iterations), largest change of a kept flux 4.8e-9 kg/s, boundary flow 4.9e-2 kg/s
+```
+
+| Column of `events.csv` | Meaning |
+|---|---|
+| `event`, `step`, `time`, `crank_angle`, `from`, `to` | which event, when, between which epochs |
+| `cells_from`, `cells_to`, `rows`, `pairs` | the two meshes; new cells that are not identity cells, and their overlaps |
+| `closure_rows`, `closure_columns`, `closure_moments`, `closure_identity` | how well the transfer file closes against the two meshes (relative) |
+| `levels` | 2: the time scheme goes on at second order; 1: the level before did not exist on the new mesh, the next step is a first step |
+| `limited_velocity`, `limited_density` | old cells whose gradient the limiter cut |
+| `faces_kept`, `faces` | interior faces that kept their flux, and all |
+| `volume_*`, `mass_*`, `momentum_*`, `kinetic_*`, `<scalar>_*`, `p0_*` | the domain before and after: equal to round-off except the kinetic energy |
+| `continuity_before`, `continuity_after`, `repair_iterations` | the largest difference of a cell to the net outflow it had, before and after the pressure correction |
+| `kept_flux_change`, `boundary_flow` | the largest change of a kept flux, and Σ\|ṁ\| over the boundary as its scale |
+
+The kinetic energy is the one quantity an event changes: the transfer
+conserves the momentum, so the average over a coarser cell loses a little
+kinetic energy and the linear profile in finer cells shows a little more.
+The energy ledger books the change as numerical dissipation (D90).
+
+**Restart.** `restart.h5` names the epoch its state is on. A run continued
+from it passes the next event like the run without a stop. A
+time-dependent run with a variable density can be restarted since this
+stage (the file holds the state of the density).
+
+**Ranks.** `[run] rank_count` works as on every deforming mesh; at an
+event every rank carries out the transfer on the whole mesh, and the mesh
+of the next epoch is partitioned anew.
+
+**What stops a run.**
+
+| Code | Meaning |
+|---|---|
+| MOV009 | the transfer file of an event the run reaches is missing, damaged, or does not close against the two meshes within `certificate.limits.closure` |
+| MOV007 | the case has something the hand-over does not carry and its end lies behind an event: field statistics, a volume-of-fluid interface, a two-fluid model, chemistry in the cells, fog, a time-saving loop of the energy equation. End the run at the event or run without it |
+| MOV005 | an event of another kind than cell layers that this stage must not ignore (seals, regions of closing valves: stage EN2) |
+
+**Check the whole feature with one command** (builds, runs the tests, the
+case and the picture, one PASS or FAIL line per step):
+
+```sh
+python3 tools/check/engine_epoch_handover.py
+```
+
+Gallery: [engine-epoch-handover](../gallery/moving-solids.md#engine-epoch-handover).

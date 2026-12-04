@@ -163,6 +163,8 @@ has no reference). To add your results to the table, copy the files into
 `benchmarks/results/` and open a pull request; check them first with
 `python -m tools.bench.results_table --validate output/bench-suite/*.json`.
 The reference machine records the references once with `--record-reference`.
+To see what the rays of the radiation case cost, sweep the ray count next to
+the run without radiation: `foehn bench suite --cases cht-pipes,cht-pipes-radiation --sizes 100000 --bundles 100000,1000000,10000000`; the results page then has a "Radiation cost" table.
 
 Without a GPU of your own: open `tools/notebooks/bench_suite_colab.ipynb` in Google Colab with a T4 runtime and run all cells (about 20 to 30 minutes; the notebook records CPU references, checks that the GPU reproduces them and runs the size ladder on the GPU), or run `python3 -m tools.bench.suite_cloud` on any Linux machine with an NVIDIA GPU of compute capability 7.0 or newer.
 

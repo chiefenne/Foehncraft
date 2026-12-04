@@ -54,10 +54,11 @@
 //!
 //! The epochs with node motion by weights, the quality certificate and the
 //! expected values for the replay ([`crate::replay`]). The events are read
-//! and checked against the epochs, but the hand-over of the solution at an
-//! event (the transfer files) comes with stage EN1: a run on a bundle with
-//! several epochs stops at the end of its epoch (MOV007), and the replay
-//! moves every epoch on its own. A bundle with `knots`, with seals or
+//! and checked against the epochs, and their transfer files
+//! ([`Transfer`], format `koflcraft.motion-transfer` 0.2) carry the
+//! solution from the mesh of one epoch to the next (stage EN1,
+//! [`crate::handover`]); the replay moves every epoch on its own and
+//! holds the transfer files against the meshes. A bundle with `knots`, with seals or
 //! regions in an event (closing valves, stage EN2), with another version
 //! than 0.2 or without a certificate is refused (MOV005), never read in
 //! part. Every file is checked against its BLAKE3 digest before it is used
@@ -823,6 +824,124 @@ pub struct EpochMesh {
     pub warnings: Vec<String>,
 }
 
+/// The name of the format of a transfer file.
+pub const TRANSFER_FORMAT: &str = "koflcraft.motion-transfer";
+
+/// The transfer file of an event as read (section 6 of the format page):
+/// the overlaps between the cells of the epoch the run leaves (the old
+/// cells) and of the epoch it enters (the new cells) at the angle of the
+/// event. Cell numbers are those of the bundle
+/// (`CellData/OriginalCellIds` of the epoch files).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Transfer {
+    /// Number of the event.
+    pub event: usize,
+    /// The angle of the event.
+    pub theta: f64,
+    /// Number of old cells.
+    pub from_cells: usize,
+    /// Number of new cells.
+    pub to_cells: usize,
+    /// Per new cell: the old cell that is the same cell, or −1 when the
+    /// new cell has a row.
+    pub identity: Vec<i64>,
+    /// The new cells that have a row, rising.
+    pub rows: Vec<i64>,
+    /// Row r owns the pairs `offsets[r]` to `offsets[r + 1]` − 1.
+    pub offsets: Vec<i64>,
+    /// The old cell of every pair.
+    pub columns: Vec<i64>,
+    /// The overlap volume of every pair (m³).
+    pub volumes: Vec<f64>,
+    /// The centroid of every overlap (m).
+    pub centroids: Vec<[f64; 3]>,
+}
+
+impl Transfer {
+    /// The rules of the format that need no mesh: every new cell is an
+    /// identity cell or has a row, never both; the rows rise; every row
+    /// owns at least one pair; the cell numbers are those of the two
+    /// meshes; an old cell is handed over as a whole or in pairs, not
+    /// both; every volume is positive and every number finite.
+    pub fn check(&self) -> std::result::Result<(), String> {
+        let (no, nn) = (self.from_cells as i64, self.to_cells as i64);
+        if self.identity.len() != self.to_cells {
+            return Err(format!(
+                "`cells/identity` has {} entries for {} new cells",
+                self.identity.len(),
+                self.to_cells
+            ));
+        }
+        if self.offsets.len() != self.rows.len() + 1
+            || self.volumes.len() != self.columns.len()
+            || self.centroids.len() != self.columns.len()
+        {
+            return Err("the data sets of the rows do not have the lengths of one table".into());
+        }
+        let mut whole = vec![false; self.from_cells];
+        for (j, &i) in self.identity.iter().enumerate() {
+            if i < -1 || i >= no {
+                return Err(format!(
+                    "new cell {j} is the same cell as old cell {i}, which epoch `from` does not \
+                     have"
+                ));
+            }
+            if i >= 0 && std::mem::replace(&mut whole[i as usize], true) {
+                return Err(format!("old cell {i} is the same cell as two new cells"));
+            }
+        }
+        let mut last = -1;
+        for &j in &self.rows {
+            if j <= last || j >= nn {
+                return Err(format!(
+                    "`cells/rows` does not rise inside 0 to {} (entry {j} after {last})",
+                    nn - 1
+                ));
+            }
+            if self.identity[j as usize] != -1 {
+                return Err(format!("new cell {j} has a row and is an identity cell"));
+            }
+            last = j;
+        }
+        let without = self.identity.iter().filter(|&&i| i == -1).count();
+        if without != self.rows.len() {
+            return Err(format!(
+                "{without} new cells are no identity cells, but {} have a row",
+                self.rows.len()
+            ));
+        }
+        if self.offsets.first() != Some(&0)
+            || self.offsets.last() != Some(&(self.columns.len() as i64))
+            || self.offsets.windows(2).any(|w| w[1] <= w[0])
+        {
+            return Err(
+                "`cells/offsets` does not rise from 0 to the number of pairs with at least one \
+                 pair per row"
+                    .into(),
+            );
+        }
+        for (k, &i) in self.columns.iter().enumerate() {
+            if i < 0 || i >= no {
+                return Err(format!(
+                    "pair {k} names old cell {i}, which epoch `from` does not have"
+                ));
+            }
+            if whole[i as usize] {
+                return Err(format!(
+                    "old cell {i} is an identity cell and has an overlap in pair {k}"
+                ));
+            }
+            let v = self.volumes[k];
+            if !(v.is_finite() && v > 0.0) || self.centroids[k].iter().any(|x| !x.is_finite()) {
+                return Err(format!(
+                    "pair {k} has the overlap volume {v} m³ or a centroid that is no number"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Whether a relative path of the index stays inside the bundle directory.
 fn inside(path: &Path) -> bool {
     !path.as_os_str().is_empty()
@@ -1467,6 +1586,194 @@ impl Bundle {
         Err(file_error(
             "this build has no HDF5 (feature `hdf5`): the meshes of a motion bundle are \
              VTKHDF files and cannot be read",
+        ))
+    }
+
+    /// The event that ends epoch `k`: the change to the mesh of the next
+    /// epoch (`None` with one epoch).
+    pub fn event_from(&self, k: usize) -> Option<&Event> {
+        self.index.events.iter().find(|e| e.from == k)
+    }
+
+    /// Reads and checks the transfer file of event `ev` (format
+    /// `koflcraft.motion-transfer` 0.2, section 6 of the format page;
+    /// MOV009): the overlap volumes and centroids between the cells of the
+    /// two epoch meshes at the angle of the event, in the cell numbers of
+    /// the bundle (`CellData/OriginalCellIds` of the epoch files).
+    #[cfg(feature = "hdf5")]
+    pub fn read_transfer(&self, ev: usize) -> Result<Transfer> {
+        use hdf5_metno as h5;
+        let event = &self.index.events[ev];
+        let fail = |msg: String| -> anyhow::Error {
+            diag::err(
+                Diagnostic::new(
+                    diag::MOTION_TRANSFER,
+                    format!("event {ev} of the motion bundle: {msg}"),
+                )
+                .key("mesh_motion.bundle"),
+            )
+        };
+        let Some(rel) = &event.transfer else {
+            return Err(fail(format!(
+                "the event at {} degrees names no transfer file, so the solution cannot go from \
+                 epoch {} to epoch {}",
+                event.theta, event.from, event.to
+            )));
+        };
+        let path = self.dir.join(rel);
+        let at = |msg: String| fail(format!("{}: {msg}", path.display()));
+        let len = std::fs::metadata(&path)
+            .map_err(|x| at(format!("{x}")))?
+            .len() as usize;
+        let file = h5::File::open(&path).map_err(|x| at(format!("no HDF5 file ({x})")))?;
+        let text = |name: &str| -> Result<String> {
+            use h5::types::{FixedAscii, FixedUnicode, TypeDescriptor as T};
+            use h5::types::{VarLenAscii, VarLenUnicode};
+            let a = file
+                .attr(name)
+                .map_err(|_| at(format!("no attribute `{name}`")))?;
+            let d = a
+                .dtype()
+                .and_then(|t| t.to_descriptor())
+                .map_err(|x| at(format!("attribute `{name}`: {x}")))?;
+            let bad = |x: h5::Error| at(format!("attribute `{name}`: {x}"));
+            let v = match d {
+                T::FixedAscii(n) if n <= 256 => a
+                    .read_raw::<FixedAscii<256>>()
+                    .map_err(bad)?
+                    .first()
+                    .map(|s| s.as_str().to_string()),
+                T::FixedUnicode(n) if n <= 256 => a
+                    .read_raw::<FixedUnicode<256>>()
+                    .map_err(bad)?
+                    .first()
+                    .map(|s| s.as_str().to_string()),
+                T::VarLenAscii => a
+                    .read_raw::<VarLenAscii>()
+                    .map_err(bad)?
+                    .first()
+                    .map(|s| s.as_str().to_string()),
+                T::VarLenUnicode => a
+                    .read_raw::<VarLenUnicode>()
+                    .map_err(bad)?
+                    .first()
+                    .map(|s| s.as_str().to_string()),
+                _ => None,
+            };
+            v.map(|s| s.trim_end_matches('\0').to_string())
+                .ok_or_else(|| at(format!("attribute `{name}` is no text")))
+        };
+        let int = |name: &str| -> Result<i64> {
+            file.attr(name)
+                .and_then(|a| a.read_raw::<i64>())
+                .ok()
+                .and_then(|v| v.first().copied())
+                .ok_or_else(|| at(format!("no whole-number attribute `{name}`")))
+        };
+        let format = text("format")?;
+        if format != TRANSFER_FORMAT {
+            return Err(at(format!(
+                "format `{format}`: this solver reads `{TRANSFER_FORMAT}`"
+            )));
+        }
+        let version = text("format_version")?;
+        if version != self.index.format_version {
+            return Err(at(format!(
+                "format version {version}, the bundle has {}",
+                self.index.format_version
+            )));
+        }
+        let (from, to) = (int("from_epoch")?, int("to_epoch")?);
+        if from != event.from as i64 || to != event.to as i64 {
+            return Err(at(format!(
+                "the file leads from epoch {from} to epoch {to}, the event from {} to {}",
+                event.from, event.to
+            )));
+        }
+        let count = |name: &str, epoch: usize| -> Result<usize> {
+            let n = int(name)?;
+            let want = self.index.epochs[epoch].cells;
+            if n <= 0 || want.is_some_and(|w| w != n as u64) {
+                return Err(at(format!(
+                    "`{name}` = {n}, epoch {epoch} has {} cells",
+                    want.map_or("an unknown number of".to_string(), |w| w.to_string())
+                )));
+            }
+            Ok(n as usize)
+        };
+        let from_cells = count("from_cells", event.from)?;
+        let to_cells = count("to_cells", event.to)?;
+        // a data set with the number of entries it must have, checked
+        // against the size of the file before it is read
+        let open = |name: &str, entries: Option<usize>, width: usize| -> Result<h5::Dataset> {
+            let d = file
+                .dataset(name)
+                .map_err(|_| at(format!("no data set `{name}`")))?;
+            let shape = d.shape();
+            let n = d.size();
+            let ok = match width {
+                1 => shape.len() == 1,
+                w => shape.len() == 2 && shape[1] == w,
+            };
+            if !ok
+                || n.checked_mul(8).is_none_or(|b| b > len)
+                || entries.is_some_and(|e| e.checked_mul(width) != Some(n))
+            {
+                return Err(at(format!(
+                    "data set `{name}` has the shape {shape:?}{}",
+                    entries.map_or(String::new(), |e| format!(", expected {e} entries"))
+                )));
+            }
+            Ok(d)
+        };
+        let ints = |name: &str, entries: Option<usize>| -> Result<Vec<i64>> {
+            open(name, entries, 1)?
+                .read_raw::<i64>()
+                .map_err(|x| at(format!("data set `{name}`: {x}")))
+        };
+        let floats = |name: &str, entries: Option<usize>, width: usize| -> Result<Vec<f64>> {
+            open(name, entries, width)?
+                .read_raw::<f64>()
+                .map_err(|x| at(format!("data set `{name}`: {x}")))
+        };
+        let theta = floats("theta", Some(1), 1)?[0];
+        if !((theta - event.theta).abs() <= ANGLE_TOLERANCE) {
+            return Err(at(format!(
+                "the file is for the angle {theta} degrees, the event is at {}",
+                event.theta
+            )));
+        }
+        let identity = ints("cells/identity", Some(to_cells))?;
+        let rows = ints("cells/rows", None)?;
+        let offsets = ints("cells/offsets", Some(rows.len() + 1))?;
+        let columns = ints("cells/columns", None)?;
+        let pairs = columns.len();
+        let volumes = floats("cells/volumes", Some(pairs), 1)?;
+        let flat = floats("cells/centroids", Some(pairs), 3)?;
+        let centroids: Vec<[f64; 3]> = flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+        let t = Transfer {
+            event: ev,
+            theta,
+            from_cells,
+            to_cells,
+            identity,
+            rows,
+            offsets,
+            columns,
+            volumes,
+            centroids,
+        };
+        t.check().map_err(at)?;
+        Ok(t)
+    }
+
+    /// Without HDF5 no transfer file can be read.
+    #[cfg(not(feature = "hdf5"))]
+    pub fn read_transfer(&self, ev: usize) -> Result<Transfer> {
+        let _ = ev;
+        Err(file_error(
+            "this build has no HDF5 (feature `hdf5`): the transfer files of a motion bundle \
+             cannot be read",
         ))
     }
 
