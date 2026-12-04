@@ -102,13 +102,12 @@
 //!
 //! **Not yet.** The compressible terms are assembled on the host from
 //! device buffers; the kernels come with the GPU stage AS5. [`validate`]
-//! refuses what the form does not run with yet (CMP001). A restart does
-//! not hold pⁿ⁻¹ and Kⁿ⁻¹ (nor ρⁿ⁻¹, as in stage 7c): the first step of a
-//! restarted BDF2 run takes them from the fields of the restart, so the
-//! total energy is kept over a restart to the error of one first-order
-//! step, not to round-off. The first-law frame of a run still has the rows
-//! of the low-Mach form, and its check (BAL004) is off in a time step; the
-//! rows of the total energy come with the ledger of stage AS4.
+//! refuses what the form does not run with yet (CMP001). A restart is
+//! refused with the variable density (stage 7c, ENE006); when it comes
+//! (stage AS4) it has to hold pⁿ⁻¹ and Kⁿ⁻¹ of [`Levels`] beside ρⁿ⁻¹. The
+//! first-law frame of a run still has the rows of the low-Mach form, and
+//! its check (BAL004) is off in a time step; the rows of the total energy
+//! come with the ledger of stage AS4.
 
 use crate::case::FlowCase;
 use crate::density::{DensityModel, ThermodynamicPressure};

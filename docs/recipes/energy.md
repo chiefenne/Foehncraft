@@ -25,6 +25,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 195 | [Let the density of a gas follow its temperature (low-Mach variable density)](#variable-density) |
 | 397c | [Let the density of a gas follow the local pressure: sound waves and a gas that stores an inflow (all-speed compressible form)](#all-speed-compressible) |
 | 397d | [Run a steady compressible flow with the coupled algorithm (a gas with a large pressure ratio at low speed)](#all-speed-coupled) |
+| 397e | [Let compression heat a gas: what the total energy of the all-speed form does, and how to check it](#all-speed-total-energy) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -1025,12 +1026,12 @@ target/release/foehn flow examples/cases/flow/vd_mms_steady.toml --out output/vd
 **When.** A gas whose pressure changes in space or quickly in time by
 more than the low-Mach model of [recipe 195](#variable-density) allows:
 sound and pressure waves in a duct or a box, a volume that is filled or
-emptied through one opening, later (stages AS2 to AS4b of [step
+emptied through one opening, later (stages AS3 to AS4b of [step
 33](../requirements/step33-all-speed-compressible.md)) flow at a Mach
 number above 0.3, shocks and a piston that compresses the gas. Below
 Mach 0.3 without waves the low-Mach form gives the same flow and is the
 one to use: it has turbulence, gravity, regions and the GPU, which the
-all-speed form of stage AS1 does not have yet.
+all-speed form does not have yet.
 
 **Switch it on.** One key in `[energy]`, the third value beside
 `"constant"` and `"variable"`:
@@ -1047,7 +1048,8 @@ density = "compressible"            # ρ = (p_op + p) M/(R T) in every cell and 
 ```
 
 The density follows the local absolute pressure p_op + p and the
-temperature. The pressure equation gains the storage of the density
+temperature, and the energy equation becomes the conservative total
+energy ([recipe 397e](#all-speed-total-energy)). The pressure equation gains the storage of the density
 (ψ V/Δt p′ with ψ = ∂ρ/∂p) and its convection (the mass flux times ψ/ρ of
 the upwind cell), after Karki & Patankar (1989) and Demirdžić, Lilek &
 Perić (1993); with ψ = 0 it is the pressure equation of every other
@@ -1062,12 +1064,14 @@ or `bdf2`) work; nothing else has to be set.
 but a wave is resolved only when the acoustic Courant number (|u| + a)
 Δt/Δx stays below about one; 0.2 to 0.5 keeps a wave over tens of wave
 lengths, and 30 cells per wave length give an error below 1 %
-(`sound_pulse_tube.toml`: relative L2 error 8 × 10⁻⁴ with 0.23 on 400
+(`sound_pulse_tube.toml`: relative L2 error 1.0 × 10⁻³ with 0.28 on 400
 cells). Above one the waves are damped and the run lists CMP010 with the
 number under its limitations, not as a warning: for a slow filling or a
 steady flow a large step is the right choice
-(`compressible_tube_filling.toml` runs at 1.2). Two or three outer
-iterations per step (`solver.outer_iterations`) are enough for waves.
+(`compressible_tube_filling.toml` runs at 1.4). Three outer iterations
+per step (`solver.outer_iterations`) are enough below an acoustic Courant
+number of one; one is not enough, and above one take eight to twelve
+([recipe 397e](#all-speed-total-energy)).
 
 **Closed domains.** A transient closed domain needs no pressure boundary
 and no reference cell: the storage term fixes the pressure level from the
@@ -1101,26 +1105,26 @@ type = "sound-pulse"
 amplitude = 100.0                   # Pa
 width = 0.05                        # m
 centre = 0.5                        # m
-sound_speed = 293.45614             # m/s, see below
+sound_speed = 347.20075             # m/s, see below
 ```
 
-**Which speed of sound.** In stage AS1 the energy equation is still the
-temperature form of stage 7 without the work of the pressure, so a wave
-does not warm or cool the gas and travels at the isothermal speed
-√(R T/M), 293.5 m/s for air at 300 K. The real, adiabatic speed √(γ R
-T/M) = 347.2 m/s comes with the total energy of stage AS2; until then
-wave speeds and resonance frequencies are low by √γ (15 % for air).
-Stored mass, pressure levels and low-Mach flows are not affected.
+**Which speed of sound.** The isentropic one, a = √(γ R T/M) with
+γ = c_p/(c_p − R/M): 347.2 m/s for air at 300 K. A wave warms the gas it
+compresses (the total energy of stage AS2), so the pressure rises more
+than at one temperature. (Stage AS1 alone carried sound at the isothermal
+speed √(R T/M) = 293.5 m/s.) `flow.json` reports the acoustic Courant
+number with this speed.
 
 **Interpreting the results.** The pressure field `p` is relative to the
 operating pressure, as everywhere; `flow.json` has under
 `solves[].density.compressible` the operating pressure, the range of the
 absolute pressure, the acoustic Courant number of the last step, the
 continuity error (storage with the weights of the time scheme plus the
-flow through the boundaries, relative to the larger of the two), and the
-number of pressure solves, their iterations and how many took the Jacobi
-preconditioner. `history.csv` has `mass`, `rho_min` and `rho_max` per
-step. The log names the flow category "compressible (all-speed)".
+flow through the boundaries, relative to the larger of the two), the
+total energy of the domain at the start and at the end of a transient
+run, and the number of pressure solves, their iterations and how many
+took the Jacobi preconditioner. `history.csv` has `mass`, `rho_min` and
+`rho_max` per step. The log names the flow category "compressible (all-speed)".
 
 **Not yet (refused with CMP001 or CMP002, each with its stage).**
 Turbulence models, gravity and buoyancy, solid and several fluid
@@ -1131,8 +1135,9 @@ GPU backends (AS5), several ranks, a density that is not an ideal gas
 pressure replaces both). Passive scalars, a restart, periodic meshes,
 convective outlets, wall mass fluxes and rotating zones are refused as
 for the low-Mach form (ENE006). A pressure that is not
-positive stops the run (CMP003). The first-law check of the energy ledger
-is off until AS2 (the table is printed), and with `bdf2` and a boundary
+positive stops the run (CMP003). In a time step the first-law table of
+the energy ledger still has the rows of the low-Mach form and its check
+(BAL004) is off until the ledger of AS4, and with `bdf2` and a boundary
 flow that changes in time the mass ledger of a step differs from the
 discrete continuity by a few 10⁻³ of the flow, although the continuity
 is closed and the mass account of the whole run closes
@@ -1195,7 +1200,10 @@ the pressure correction at the end of each outer iteration are those of
 SIMPLEC, and the density follows the new pressure. The residuals are the
 same as with SIMPLEC, so both converge to the same discrete solution
 (the lid cavity of gallery 397c to 2 × 10⁻¹¹, the gas film to
-3 × 10⁻¹⁰); the energy equation stays segregated. The coupled algorithm
+3 × 10⁻¹⁰); the energy equation stays segregated. Where the gas conducts
+heat well on thin cells, solve the temperature without under-relaxation
+(`[solver.energy] relaxation = 1.0`, [recipe
+397e](#all-speed-total-energy)). The coupled algorithm
 is a steady algorithm: a case with `[time]` runs PISO.
 
 **SIMPLEC or coupled.** Both work. Where the pressure field itself is
@@ -1251,6 +1259,140 @@ target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap
     --set 'solver.algorithm="simplec"' --set 'verification.levels=[0]'
 target/release/foehn flow examples/cases/flow/cavity_re100_compressible.toml --out output/cavity_coupled \
     --set 'solver.algorithm="coupled"'
+```
+
+<a id="all-speed-total-energy"></a>
+## 397e. Let compression heat a gas: what the total energy of the all-speed form does, and how to check it
+
+**When.** Whenever `[energy] density = "compressible"` is set ([recipe
+397c](#all-speed-compressible)): there is no key for it. Read this
+recipe when the temperature of a gas matters that is compressed or
+expanded: sound, a volume that is filled or emptied, a gas pushed
+through a gap or a throttle, the work of a moving wall.
+
+**What is solved.** The residual of the energy equation is that of the
+specific total energy E = h − p/ρ + ½|u|² in conservative form (D415):
+
+V ∂(ρE)/∂t + Σ ṁ (h + ½|u|²) = Σ k ∇T·S + Σ (τ·u)·S.
+
+The matrix is the one of the temperature equation ([recipe
+154](#energy-fluid)), with the conduction implicit; the difference to
+the total energy is a source of every cell: the change of the pressure
+V ∂p/∂t, the storage and convection of the kinetic energy, and the work
+of the viscous stress on the faces of the cell, with the work of a moving
+wall. So
+
+- a gas that is compressed warms along its isentrope and sound travels at
+  √(γ R T/M);
+- kinetic energy that friction or the discretisation takes becomes heat
+  in the same cell: friction heating is always on;
+- the sum over the cells, Σ V (ρ (h_s + ½|u|²) − p), changes only by what
+  crosses the boundaries: the enthalpy and kinetic energy the flow
+  carries, conduction, and the work of moving walls.
+
+```toml
+[energy]
+initial = 300.0
+density = "compressible"
+# pressure_work: refused (CMP001), the work of the pressure is a term of the total energy
+# viscous_heating: not read, the total energy holds the dissipation
+```
+
+**Outer iterations of a time step.** The pressure and the temperature of
+a step are found one after the other; the pressure equation takes the
+isentropic compressibility and the temperature is moved along the
+isentrope after every pressure correction, so few outer iterations are
+needed:
+
+```toml
+[time]
+scheme = "bdf2"
+time_step = 2.0e-6
+
+[solver]
+outer_iterations = 3       # acoustic Courant number below one
+outer_tolerance = 1e-10
+```
+
+| Acoustic Courant number | `outer_iterations` | Measured |
+|---|---|---|
+| below 1 | 3 | sound pulse at 0.28: the error of ten iterations; the total energy of the closed tube to 2 × 10⁻¹⁴ J of 0.62 J |
+| 1 to 3 | 8 to 12 | filling tube at 1.4: the mass account of a step closes to 7 × 10⁻⁵ of the inflow with 3, 8 × 10⁻⁸ with 8 (BAL001), 5 × 10⁻⁹ with 12; sound pulse at 2.8 with 8: no warning |
+
+One outer iteration is not enough (the sound pulse diverges, CMP003).
+
+**The start state.** A start pressure that is not uniform at a uniform
+temperature is not on one isentrope: when its waves have left, the gas
+stays colder (or warmer) where the pressure was higher (or lower), by
+T (γ − 1)/γ · p′/p (85 mK for the 100 Pa of `sound_pulse_tube.toml`).
+That is the solution of this start state, not an error. For a start on
+one isentrope give the temperature with the pressure; `initial` takes an
+expression of x, y, z:
+
+```toml
+[energy]
+initial = "300 * (1 + 100 * exp(-((x - 0.5) / 0.05)^2) / 101325)^0.28563"   # (γ − 1)/γ = 0.28563
+```
+
+**Check the energy.** `flow.json` has the total energy of the domain at
+the start and at the end of a transient run:
+
+```
+python3 -c "import json; c = json.load(open('output/pulse/flow.json'))['solves'][0]['density']['compressible']; print(c['total_energy_start'], c['total_energy'])"
+```
+
+The sensible enthalpy h_s counts from 298.15 K, as in every heat balance
+of the solver, so the value can be negative; its change is what counts.
+A closed domain with adiabatic walls at rest keeps it to round-off
+(10⁻¹⁴ relative). An open one gains (h_s + ½u²) of what flows in, plus
+conduction through boundaries with a temperature and the work of moving
+walls: the filling tube without conduction to 7 × 10⁻¹¹. In a steady run
+the row "source" of the heat balance holds the source of the total
+energy; summed over a closed cavity it is the work of its moving walls
+(E_work of the first-law table).
+
+**A steady gas that conducts well.** The temperature equation is linear
+when the properties are constant, and with thin cells and a large
+conductivity its coefficients are large. With the default
+under-relaxation of 0.9 the heat balance can then still be open when the
+flow has converged, and the run warns (ENE007, BAL004):
+`gas_film_gap.toml` stays open by 7 × 10⁻⁴ W, 1 % of the heat that
+friction and expansion exchange across the gap. Solve the temperature
+without under-relaxation:
+
+```toml
+[solver.energy]
+relaxation = 1.0
+```
+
+The gas film then closes to 10⁻¹⁰ W in the same 27 outer iterations.
+
+**A thin film is at the wall temperature only if the gas conducts.** In
+a gap friction heats the gas at the walls and expansion cools it in the
+middle. A real gas film (air, micrometres) evens this out by conduction.
+A model gas with a raised viscosity needs the conductivity raised by the
+same factor (the same Prandtl number); with the conductivity of air and
+a viscosity of 0.125 Pa s the middle of the gap of gallery 397d is 4.5 K
+colder and the mass flow 0.5 % larger.
+
+**Not yet.** Shocks (the limiters of AS3 and the shock flux of AS3b; the
+shock tubes are checked there). A restart is refused as for the low-Mach
+form (ENE006). The first-law table of a
+time step has the rows of the low-Mach form (the viscous dissipation as
+"kinetic to heat", the pressure dilatation) and is not checked (BAL004);
+the rows of the total energy, the work on moving walls of a deforming
+mesh and the check come with the ledger of AS4. A Couette flow heated by
+its friction is not yet a check of this form (it needs a periodic mesh,
+which the variable density does not run on).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/sound_pulse_tube.toml --out output/pulse
+target/release/foehn flow examples/cases/flow/compressible_tube_filling.toml --out output/filling
+target/release/foehn flow examples/cases/flow/compressible_tube_filling.toml --out output/filling_adiabatic \
+    --set materials.gas.conductivity=1e-12
+target/release/foehn flow examples/cases/flow/cavity_re100_compressible.toml --out output/cavity
+target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap
 ```
 
 <a id="natural-convection"></a>

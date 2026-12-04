@@ -26,6 +26,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 195 | [Air between walls at 960 K and 240 K, a heated duct and two closed boxes](#variable-density) | 7 | `[energy] density = "variable"`, `thermodynamic_pressure`, `pressure_work`, `[buoyancy] model = "variable-density"`, `density` |
 | 397c | [Sound waves in a gas: a tone burst from a membrane in a closed box, and a pulse on the exact solution](#all-speed-compressible) | step 33 | `[energy] density = "compressible"`, `[analytic] type = "sound-pulse"`, `flow.json` `density.compressible`, CMP001–CMP003, CMP010 |
 | 397d | [A gas creeping through a gap from 2 bar to 1 bar: the all-speed form with the coupled algorithm](#all-speed-coupled) | step 33 | `[energy] density = "compressible"` with `[solver] algorithm = "coupled"`, `[analytic] type = "gas-film"` |
+| 397e | [Compression heats a gas: sound at its true speed, a tube pumped up and the work of a lid (the total energy)](#all-speed-total-energy) | step 33 | `[energy] density = "compressible"`, `flow.json` `density.compressible.total_energy` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -1096,9 +1097,9 @@ python3 -m tools.plot.variable_density docs/figures/gallery output/cavity output
 <a id="all-speed-compressible"></a>
 ## 397c. Sound waves in a gas: a tone burst from a membrane in a closed box, and a pulse on the exact solution
 
-<img src="../figures/gallery/sound_burst_box.png" alt="Left: the pressure in a closed box of air 1 m wide and 0.6 m tall, 2.4 ms after a strip of the left wall at a height of 20 cm began to move in and out at 1.5 kHz, as the difference to the operating pressure of 101 325 Pa from −61 Pa (blue) to +48 Pa (red): curved bands of high and low pressure, about 20 cm from crest to crest, spread from the strip as rings; the front has reached x = 55 cm and the right half of the box is still at rest (yellow); along the floor the rings meet their reflections and the pressure is highest and lowest there. Right: the speed of the gas, up to 0.15 m/s: the same rings as bands of speed, twice as many because the gas moves forwards in a crest and backwards in a trough, strongest at the floor around x = 33 cm and 43 cm" width="800" height="257">
+<img src="../figures/gallery/sound_burst_box.png" alt="Left: the pressure in a closed box of air 1 m wide and 0.6 m tall, 2.2 ms after a strip of the left wall at a height of 20 cm began to move in and out at 1.5 kHz, as the difference to the operating pressure of 101 325 Pa from −67 Pa (blue) to +53 Pa (red): curved bands of high and low pressure, about 23 cm from crest to crest, spread from the strip as rings; the front has reached x = 65 cm and the right third of the box is still at rest (yellow); along the floor and the ceiling the rings meet their reflections and the pressure is highest and lowest there. Right: the speed of the gas, up to 0.14 m/s: the same rings as bands of speed, twice as many because the gas moves forwards in a crest and backwards in a trough, strongest at the floor around x = 33 cm and 45 cm" width="800" height="257">
 
-**A tone burst in a closed box (step 33, stage AS1).**
+**A tone burst in a closed box (step 33, stages AS1 and AS2).**
 `sound_burst_box.toml` is an ideal gas with the molar mass of air at rest
 in a closed box 1 m × 0.6 m, at 300 K and 101 325 Pa. A strip of the left
 wall (a Gaussian of width 3 cm around y = 20 cm) moves gas in and out
@@ -1110,31 +1111,31 @@ the density follow the local pressure, ρ = (p_op + p) M/(R T), and gives
 the pressure equation the storage and the convection of the density
 (Karki & Patankar 1989; Demirdžić, Lilek & Perić 1993). The gas then
 stores the flow, and the pressure equation carries it away as sound: rings
-of −61 to +48 Pa leave the membrane, are mirrored by the floor and have
-run 0.4 m into the box after 2.4 ms. The wave length is 0.196 m (31
-cells) and the time step an acoustic Courant number of 0.23; the run
-takes 30 s on one core, and the mass account of the run closes to
-3 × 10⁻¹² kg.
-In stage AS1 the energy equation is still the temperature form without
-the work of the pressure, so the gas stays at 300 K and the waves travel
-at the isothermal speed of sound √(R T/M) = 293.5 m/s; the total energy
-of stage AS2 brings the adiabatic speed 347.2 m/s.
+of −67 to +53 Pa leave the membrane, are mirrored by the floor and the
+ceiling and have run 0.4 m into the box after 2.2 ms. The gas warms where
+a wave compresses it (the total energy of stage AS2, [gallery
+397e](#all-speed-total-energy)), so the waves travel at the isentropic
+speed of sound √(γ R T/M) = 347.2 m/s. The wave length is 0.231 m (37
+cells) and the time step an acoustic Courant number of 0.28; the run
+takes 40 s on one core, and the mass account of the run closes to
+7 × 10⁻¹² kg.
 
-<img src="../figures/gallery/sound_pulse_tube.png" alt="Left: the pressure above the operating pressure along a closed tube of 1 m. A grey dashed Gaussian pulse of 100 Pa stands in the middle at the start; after 1 ms two pulses of 50 Pa stand at x = 0.21 m and 0.79 m, the computed values (red dots, 400 cells) on the exact black curve. Right: the velocity of the gas after 1 ms: −0.145 m/s in the pulse that runs to the left and +0.145 m/s in the one that runs to the right, zero between them, blue dots on the exact black curve" width="800" height="240">
+<img src="../figures/gallery/sound_pulse_tube.png" alt="Left: the pressure above the operating pressure along a closed tube of 1 m. A grey dashed Gaussian pulse of 100 Pa stands in the middle at the start; after 0.84 ms two pulses of 50 Pa stand at x = 0.21 m and 0.79 m, the computed values (red dots, 400 cells) on the exact black curve. Right: the velocity of the gas after 0.84 ms: −0.122 m/s in the pulse that runs to the left and +0.122 m/s in the one that runs to the right, zero between them, blue dots on the exact black curve" width="800" height="240">
 
 **A pulse on the exact solution (check V1).**
 `sound_pulse_tube.toml` starts a pressure pulse of 100 Pa in the middle
 of a closed tube. It splits into two pulses of 50 Pa that run apart at
 the speed of sound, the solution of d'Alembert (`[analytic] type =
-"sound-pulse"`), and the gas in each moves at u = ±p′/(ρ a). After 1 ms
-the pulses stand at 0.5 ± 0.2935 m: the relative L2 error of the velocity
-is 8.1 × 10⁻⁴ on 400 cells with Δt = 2 µs, the peaks are 49.97 Pa, and
-with Δt and Δx halved together the error falls at second order (BDF2,
-central differences). A time step ten times larger (an acoustic Courant
-number of 2.3) stays stable and damps the waves (the peaks are 47.8 Pa),
-which the run lists as a limitation (CMP010). `compressible_tube_filling.toml` fills a tube closed
-at the far end at 1 m/s: mass and pressure rise by the exact e^(u t/L)
-(1.105180 against 1.105171 after 10 ms with the first-order time scheme).
+"sound-pulse"`), and the gas in each moves at u = ±p′/(ρ a). After
+0.84 ms the pulses stand at 0.5 ± 0.2916 m: the relative L2 error of the
+velocity is 1.0 × 10⁻³ on 400 cells with Δt = 2 µs, the peaks are
+49.97 Pa, and with Δt and Δx halved together the error falls at second
+order (1.99; BDF2, central differences). A time step ten times larger (an
+acoustic Courant number of 2.8, with eight outer iterations per step)
+stays stable and damps the waves (the peaks are 47.0 Pa), which the run
+lists as a limitation (CMP010). `compressible_tube_filling.toml` fills a
+tube closed at the far end at 1 m/s: the pressure rises by the exact
+e^(γ u t/L) (1.15025 after 10 ms, gallery 397e).
 `cavity_re100_compressible.toml` is the low-Mach limit: at Mach 0.003 the
 lid-driven cavity gives the flow of the low-Mach form of [gallery
 195](#variable-density) to 4 × 10⁻⁷ of the lid velocity in the same 446
@@ -1161,9 +1162,13 @@ python3 -m tools.plot.sound_waves docs/figures/gallery output/burst output/pulse
 `gas_film_gap.toml` is an ideal gas with the molar mass of air between
 two walls at 300 K, 1 mm apart and 100 mm long, with 2 bar at the inlet
 and 1 bar at the outlet. It is a model gas with a viscosity of 0.125 Pa s,
-so that the flow is creeping (Reynolds number 0.01, Mach number 0.004).
-The gas keeps its temperature, so its density follows the pressure and
-falls to half along the gap: the mass flux is the same at every station,
+so that the flow is creeping (Reynolds number 0.01, Mach number 0.004),
+and the Prandtl number of air. The gas keeps the temperature of the walls
+(with the total energy of stage AS2 friction heats it at the walls and
+expansion cools it in the middle of the gap; it stays within 10⁻³ K,
+[gallery 397e](#all-speed-total-energy)), so its density follows the
+pressure and falls to half along the gap: the mass flux is the same at
+every station,
 and the gas leaves twice as fast as it enters. The pressure does not fall
 linearly but as the square root of a straight line, the solution of the
 Reynolds equation of a gas film (Reynolds 1886; for a gas Harrison 1913;
@@ -1204,6 +1209,101 @@ target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap
     --set verification.max_error=1.0
 pip install matplotlib h5py numpy
 python3 -m tools.plot.gas_film docs/figures/gallery output/gap output/gap_low_mach
+```
+
+---
+
+<a id="all-speed-total-energy"></a>
+## 397e. Compression heats a gas: sound at its true speed, a tube pumped up and the work of a lid (the total energy)
+
+<img src="../figures/gallery/compression_heat.png" alt="Left: the temperature in the closed box of the tone burst of gallery 397c after 2.2 ms, as the difference to the 300 K of the start, from −57 mK (blue) to +45 mK (red): the same rings as the pressure, warm in the crests and cold in the troughs, the right third of the box still at 300 K (yellow). Middle: the temperature along the tube of the sound pulse after 0.84 ms: two bumps of +42 mK at x = 0.21 m and 0.79 m, where the two pulses of 50 Pa stand, and a dip of −85 mK in the middle, where the pulse started; the computed red dots lie on the black curve of the isentrope of each gas particle. Right: the temperature along a tube of 100 mm that was filled through its left end for 10 ms: it rises from 300 K at the inlet to 312.2 K at x = 9.5 mm, a dashed line that separates the gas that entered from the gas of the start, and stays at 312.2 K to the closed end; the computed dots on 40 cells follow the exact black curve and round its corner" width="800" height="200">
+
+**The total energy (step 33, stage AS2, D415).** With `[energy] density =
+"compressible"` the energy equation is that of the specific total energy
+E = h − p/ρ + ½|u|² in conservative form. What the pressure does to the
+gas, the kinetic energy and the work of friction are terms of one
+balance, and the sum over the cells changes only by what crosses the
+boundaries. Nothing has to be switched on; `pressure_work` and
+`viscous_heating` belong to the low-Mach form.
+
+**Sound warms the gas (left and middle).** The tone burst of [gallery
+397c](#all-speed-compressible) is 45 mK warmer than the gas at rest in
+its crests and 57 mK colder in its troughs, T′ = T (γ − 1)/γ · p′/p.
+Because the compressed gas is warmer, its pressure rises more, and the
+waves travel at the isentropic speed of sound √(γ R T/M) = 347.2 m/s
+(stage AS1 alone, with a gas that kept its temperature, gave the
+isothermal 293.5 m/s). In `sound_pulse_tube.toml` the two pulses of 50 Pa
+are 42 mK warm. The pulse of the start was 100 Pa at 300 K, not a state
+on the isentrope of the gas around it: when the waves have left, this gas
+is back at the pressure level and 85 mK colder, a spot that stays where
+it is. Every particle follows its own isentrope, T = T₀ (p/p_start)^((γ −
+1)/γ) (the black curve). The tube is closed and its walls pass no heat:
+over the 420 steps of the run its total energy changes by 2 × 10⁻¹⁴ J of
+0.62 J and its mass by 8 × 10⁻¹³, and with a pulse of 20 kPa, waves of
+Mach number 0.06 that steepen, by 4 × 10⁻¹⁵ J (eight outer iterations;
+`flow.json`, `density.compressible.total_energy` and
+`total_energy_start`).
+
+**A tube pumped up (right).** `compressible_tube_filling.toml` lets gas
+at 300 K into a tube 0.1 m long at 1 m/s; the far end is closed. The
+energy that enters is the enthalpy of the gas, so the pressure rises as
+p/p₀ = e^(γ u t/L): by 15.03 % in 10 ms, computed 1.150254 to 1.150257
+against the exact 1.150254, and the mass by 1.10735 against the exact
+1.10734 (first-order time scheme). A gas that kept its temperature would
+reach only e^(u t/L), 10.5 %. The gas that was in the tube at the start
+is compressed along one isentrope to 312.24 K. The gas that entered later
+has been compressed less: T(x) = T_in (1 − x/L)^(−(γ − 1)) up to the
+contact at x = L (1 − e^(−u t/L)) = 9.5 mm; the first-order convection of
+this case rounds the corner there. Without conduction
+(`--set materials.gas.conductivity=1e-12`) the total energy of the tube
+rises by the enthalpy and kinetic energy the flow carries in,
+(h_s + ½u²) ΔM, to 7 × 10⁻¹¹.
+
+**The work of a lid.** In `cavity_re100_compressible.toml` the lid does
+3.507 mW of work on the gas, and the heat source of the total energy,
+summed over the cavity, is the same 3.507 mW (3 × 10⁻⁶ apart at the
+tolerance of the case). It holds the heat of friction and also the
+3.5 % of the work that the discretisation takes from the kinetic energy;
+a separate dissipation function would not return the second part. At the
+steady state this heat leaves through the walls (3.506 mW with the run
+converged to 10⁻¹²; the temperature settles more slowly than the flow).
+The flow is that of the low-Mach form to 4 × 10⁻⁷ of the lid velocity, as
+in stage AS1.
+
+**A gas film.** In the gap of [gallery 397d](#all-speed-coupled) friction
+heats the gas at the walls and expansion cools it in the middle, 0.07 W
+each; over a cross-section the two cancel (an ideal gas leaves a throttle
+as warm as it entered). The model gas has the Prandtl number of air and
+stays within 10⁻³ K of the walls, and the heat balance of the run closes
+to 10⁻¹⁰ W. With the conductivity of air and the high viscosity of the
+model gas (a Prandtl number of 4800) the middle of the gap would be 4.5 K
+colder and the mass flow 0.5 % larger.
+
+**Outer iterations.** The pressure and the temperature of a time step
+are found one after the other. The pressure equation therefore takes the
+isentropic compressibility 1/a² (it expects the gas to warm), and the
+temperature is moved along the isentrope after every pressure correction
+before the energy equation is solved. Three outer iterations per step are
+then enough below an acoustic Courant number of one (the sound pulse: the
+same error as with ten). Above it more are needed for the mass account of
+a step: the filling tube at 1.4 takes twelve (5 × 10⁻⁹ of the inflow;
+8 × 10⁻⁸ with eight, 7 × 10⁻⁵ with three). One outer iteration is not
+enough: the sound pulse then diverges (CMP003).
+
+Not in this stage: shock tubes (they need the limiters and the shock
+flux of stages AS3 and AS3b), and the rows of the total energy in the
+first-law table of a time step (stage AS4).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/sound_burst_box.toml --out output/burst
+target/release/foehn flow examples/cases/flow/sound_pulse_tube.toml --out output/pulse
+target/release/foehn flow examples/cases/flow/compressible_tube_filling.toml --out output/filling
+target/release/foehn flow examples/cases/flow/cavity_re100_compressible.toml --out output/cavity
+target/release/foehn flow examples/cases/flow/sound_pulse_tube.toml --out output/pulse_strong \
+    --set analytic.amplitude=20000.0 --set solver.outer_iterations=8
+pip install matplotlib h5py numpy
+python3 -m tools.plot.compression_heat docs/figures/gallery output/burst output/pulse output/filling
 ```
 
 ---

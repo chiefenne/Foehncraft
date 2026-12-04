@@ -1,10 +1,11 @@
-"""Sound waves with the all-speed compressible form (step 33, stage AS1).
+"""Sound waves with the all-speed compressible form (step 33, stages AS1 and AS2).
 
 sound_burst_box.png: a tone burst from a membrane in the wall of a closed
 box, the pressure against the operating pressure and the speed of the gas.
 sound_pulse_tube.png: a pressure pulse in a closed tube that splits into two
-pulses running apart at the speed of sound, the pressure and the velocity
-against the exact solution of d'Alembert.
+pulses running apart at the isentropic speed of sound, the pressure and the
+velocity against the exact solution of d'Alembert. (The temperature of the
+same runs: tools/plot/compression_heat.py.)
 
     pip install matplotlib h5py numpy
     python3 -m tools.plot.sound_waves OUT_DIR BURST_RUN TUBE_RUN
@@ -30,6 +31,7 @@ from tools.plot.turbulence_fields import read
 P_OP = 101325.0  # Pa, the operating pressure of both cases
 R_GAS = 8.314462618 / 0.0289647  # J/(kg K), the gas of both cases
 T_GAS = 300.0  # K
+GAMMA = 1005.0 / (1005.0 - R_GAS)  # c_p / c_v with c_p = 1005 J/(kg K)
 
 
 def field(run, names):
@@ -53,7 +55,7 @@ def burst(out, run):
     axs[0].add_collection(pc)
     fig.colorbar(pc, ax=axs[0], label="pressure − operating pressure (Pa)", shrink=0.95, pad=0.01)
     axs[0].set_title(
-        f"Pressure after 2.4 ms: {p.min():.0f} to {p.max():.0f} Pa around 101 325 Pa", fontsize=11
+        f"Pressure after 2.2 ms: −{-p.min():.0f} to +{p.max():.0f} Pa around 101 325 Pa", fontsize=11
     )
     sc = PolyCollection(q, array=d["speed"], cmap=RAINBOW, edgecolors="face", linewidths=0.2)
     axs[1].add_collection(sc)
@@ -78,9 +80,9 @@ def pulse(out, run):
     x = x[order]
     p = d["pressure"][order] - P_OP
     u = d["velocity_x"][order]
-    # the case: a pulse of 100 Pa and width 5 cm at x = 0.5 m, after 1 ms
-    amplitude, width, centre, t = 100.0, 0.05, 0.5, 1.0e-3
-    a = np.sqrt(R_GAS * T_GAS)
+    # the case: a pulse of 100 Pa and width 5 cm at x = 0.5 m, after 0.84 ms
+    amplitude, width, centre, t = 100.0, 0.05, 0.5, 0.84e-3
+    a = np.sqrt(GAMMA * R_GAS * T_GAS)
     rho = P_OP / (R_GAS * T_GAS)
 
     def g(s):
@@ -90,15 +92,15 @@ def pulse(out, run):
     right, left = g(xe - centre - a * t), g(xe - centre + a * t)
     fig, axs = plt.subplots(1, 2, figsize=(14.0, 4.2), constrained_layout=True)
     axs[0].plot(xe, amplitude * g(xe - centre), color="0.6", linestyle="--", label="start (t = 0)")
-    axs[0].plot(xe, 0.5 * amplitude * (right + left), color="k", linewidth=1.2, label="exact, t = 1 ms")
+    axs[0].plot(xe, 0.5 * amplitude * (right + left), color="k", linewidth=1.2, label="exact, t = 0.84 ms")
     axs[0].plot(x[::4], p[::4], "o", color="#d62728", markersize=3.5, label="Foehncraft, 400 cells")
     axs[0].set_ylabel("pressure − operating pressure (Pa)")
     axs[0].set_title(
-        f"The pulse splits into two halves at the speed of sound {a:.1f} m/s (isothermal)",
+        f"The pulse splits into two halves at the speed of sound {a:.1f} m/s (isentropic)",
         fontsize=11,
     )
     axs[1].plot(
-        xe, amplitude / (2.0 * rho * a) * (right - left), color="k", linewidth=1.2, label="exact, t = 1 ms"
+        xe, amplitude / (2.0 * rho * a) * (right - left), color="k", linewidth=1.2, label="exact, t = 0.84 ms"
     )
     axs[1].plot(x[::4], u[::4], "o", color="#1f77b4", markersize=3.5, label="Foehncraft, 400 cells")
     axs[1].set_ylabel("velocity (m/s)")

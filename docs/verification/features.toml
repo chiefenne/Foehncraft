@@ -1431,25 +1431,25 @@ decisions = ["D414", "D415", "D416", "D417", "D418", "D419", "D420"]
 model = true
 range = { mach = [0.0, 0.3] }
 evidence = [
-  { kind = "exact", case = "sound_pulse_tube", what = "a pressure pulse of 100 Pa splits into two that run apart at the speed of sound (d'Alembert): relative L2 velocity error 8.1·10⁻⁴ after 1 ms on 400 cells at an acoustic Courant number of 0.23, peaks 49.97 Pa, mass exact", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
-  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::sound_pulse_runs_at_the_speed_of_sound", what = "velocity and pressure of the pulse to a few 10⁻³, the mass to round-off, no warning" },
+  { kind = "exact", case = "sound_pulse_tube", what = "a pressure pulse of 100 Pa splits into two that run apart at the speed of sound (d'Alembert): relative L2 velocity error 1.0·10⁻³ after 0.84 ms on 400 cells at an acoustic Courant number of 0.28, peaks 49.97 Pa, mass kept to 8·10⁻¹³", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::sound_pulse_runs_at_the_speed_of_sound", what = "velocity and pressure of the pulse to a few 10⁻³, the mass to 10⁻¹¹, no warning" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::sound_pulse_converges_at_second_order", what = "the error falls at second order with Δx and Δt halved together (BDF2, central differences)" },
-  { kind = "exact", case = "compressible_tube_filling", what = "a tube closed at the far end filled at 1 m/s: mass and pressure rise by e^(u t/L), 1.105180 against 1.105171 after 10 ms (first-order time scheme); the mass ledger of every step closes to 10⁻¹³", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
-  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::closed_tube_stores_the_inflow", what = "the stored mass and the pressure against e^0.1; the same boundaries without [time] are refused (BC014)" },
+  { kind = "exact", case = "compressible_tube_filling", what = "a tube closed at the far end filled at 1 m/s: the gas stores the inflow, the mass rises by 1.107349 against the exact 1.107337 after 10 ms (first-order time scheme); the mass ledger of every step closes to 5·10⁻⁹ with twelve outer iterations", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::closed_tube_stores_the_inflow", what = "the stored mass and the pressure against the exact law; the same boundaries without [time] are refused (BC014)" },
   { kind = "consistency", case = "cavity_re100_compressible", what = "low-Mach limit: the lid cavity at Re 100 and Mach 0.003 agrees with the low-Mach form of stage 7c to 4·10⁻⁷ of the lid velocity in the same number of iterations; the closed cavity keeps its mass, the pressure level is p₀ of the low-Mach form", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::low_mach_cavity_is_the_low_mach_flow", what = "the two forms agree to 10⁻⁵ of the lid velocity; mass and pressure level of the steady closed cavity" },
-  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::large_time_step_is_stable_and_listed", what = "an acoustic Courant number of 2.3 is stable, damps the pulse by less than 10 % and is listed as a limitation (CMP010)" },
-  { kind = "consistency", case = "sound_burst_box", what = "a tone burst of 1.5 kHz from a membrane in the wall of a closed box: waves in two dimensions with a reflection, an in-and-out flow through the only open boundary, the mass account of the run closes to 3·10⁻¹² kg", doc = "docs/gallery/energy.md#all-speed-compressible" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::large_time_step_is_stable_and_listed", what = "an acoustic Courant number of 2.8 is stable with eight outer iterations, damps the pulse by less than 10 % and is listed as a limitation (CMP010)" },
+  { kind = "consistency", case = "sound_burst_box", what = "a tone burst of 1.5 kHz from a membrane in the wall of a closed box: waves in two dimensions with a reflection, an in-and-out flow through the only open boundary, the mass account of the run closes to 7·10⁻¹² kg", doc = "docs/gallery/energy.md#all-speed-compressible" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_settings_are_checked", what = "what the stage does not run with is refused with CMP001, a density without a pressure dependence with CMP002, a pressure that is not positive with CMP003" },
 ]
 gaps = [
-  "stage AS1 only: the energy equation is the temperature form without the work of the pressure, so sound travels at the isothermal speed √(R T/M), 15 % below the adiabatic speed of air (the total energy comes with stage AS2)",
   "no reference-data case, and nothing above Mach 0.3: the face density is interpolated centrally, the upwind-biased density, shocks and the boundaries for high-speed flow come with stages AS3 and AS3b",
   "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
   "laminar, an ideal gas, on the CPU, one rank: turbulence, gravity, regions, species, sprays, immersed bodies, radiation, deforming meshes, GPU backends and real gas are refused (CMP001, CMP002)",
   "on cells several hundred times longer than high (air in a gap of 10 µm over 20 mm) the pressure solve, BiCGStab with the multigrid of the symmetric part, does not converge and the run stops with CMP003; the preconditioner is settled with stage AS5",
   "not yet with passive scalars, a restart, periodic meshes, convective outlets, wall mass fluxes or rotating zones (ENE006)",
-  "with bdf2 and a boundary flow that changes in time the mass ledger of a step differs from the discrete continuity by a few 10⁻³ of the flow (BAL001 unless [balance] tolerance_step is raised); the continuity is closed and the mass account of the whole run closes; the first-law check is off until stage AS2",
+  "with bdf2 and a boundary flow that changes in time the mass ledger of a step differs from the discrete continuity by a few 10⁻³ of the flow (BAL001 unless [balance] tolerance_step is raised); the continuity is closed and the mass account of the whole run closes; the ledger rows of the all-speed form come with stage AS4",
+  "above an acoustic Courant number of one the mass ledger of a step needs eight to twelve outer iterations (BAL001 with three); one outer iteration is not enough (the sound pulse diverges, CMP003)",
 ]
 
 [[feature]]
@@ -1466,10 +1466,36 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::coupled_algorithm_gives_the_simplec_solution", what = "the lid cavity at Mach 0.003, both converged to 10⁻¹⁰: the centre-line velocities of SIMPLEC to 10⁻⁷, the same pressure level and mass of the closed cavity" },
 ]
 gaps = [
-  "what the all-speed form itself does not have yet (compressible.all_speed): the total energy, anything above Mach 0.3, turbulence, the GPU",
+  "what the all-speed form itself does not have yet (compressible.all_speed): anything above Mach 0.3, turbulence, the GPU",
+  "the energy equation stays segregated: where the gas conducts well on thin cells the temperature is solved without under-relaxation ([solver.energy] relaxation = 1.0), else the heat balance is still open when the flow has converged (ENE007, BAL004; the gas film)",
   "the error norms of the gas film stop falling at 10⁻³: within one gap height of the outlet the flow adjusts to the outlet condition, which the film solution does not satisfy",
   "on cells several hundred times longer than high the pressure block does not converge (BiCGStab with the multigrid of the symmetric part); the run stops with CMP003",
   "the outer iterations grow with the mesh (27, 74, 247 on the three meshes of the gas film) with the automatic pseudo-time step; not studied (no speed work without a go)",
+]
+
+[[feature]]
+id = "compressible.total_energy"
+area = "Flow models"
+title = "Conservative total energy of the all-speed form (stage AS2)"
+switch = "[energy] density = \"compressible\""
+decisions = ["D415"]
+model = true
+range = { mach = [0.0, 0.3] }
+evidence = [
+  { kind = "exact", case = "sound_pulse_tube", what = "sound at the isentropic speed √(γ R T/M) = 347.2 m/s (velocity error 1.0·10⁻³, order 1.99); the two pulses 42 mK warm and the gas of the start pulse 85 mK cold, each particle on its isentrope; the total energy of the closed tube kept to 2·10⁻¹⁴ J of 0.62 J over 420 steps", doc = "docs/gallery/energy.md#all-speed-total-energy" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::sound_pulse_runs_at_the_speed_of_sound", what = "the speed, the temperature of the pulses and of the cold spot to 3·10⁻⁴ K, the total energy to 10⁻¹¹" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::closed_tube_keeps_its_total_energy", what = "a pulse of 20 kPa (waves of Mach number 0.06 that steepen): total energy and mass of the closed tube to 10⁻¹¹ (measured 4·10⁻¹⁵ J and 10⁻¹³), the warmest gas on the isentrope to 5·10⁻³ K" },
+  { kind = "exact", case = "compressible_tube_filling", what = "a tube filled at 1 m/s: the pressure rises by e^(γ u t/L), 1.150254 to 1.150257 against 1.150254 after 10 ms; the gas of the start is compressed along its isentrope to 312.24 K, the gas that entered follows T_in (1 − x/L)^(−(γ − 1)); without conduction the total energy rises by the enthalpy and kinetic energy carried in to 7·10⁻¹¹", doc = "docs/gallery/energy.md#all-speed-total-energy" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::closed_tube_stores_the_inflow", what = "pressure and mass against the adiabatic law, the temperature at the closed end, the first law of the open tube to 10⁻⁷" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::low_mach_cavity_is_the_low_mach_flow", what = "the heat source of the total energy over the lid cavity is the work of the lid, 3.507 mW, to 10⁻⁴ (measured 3·10⁻⁶); the flow stays that of the low-Mach form" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::gas_film_follows_the_square_root_law", what = "the gas film stays within 10⁻³ K of its walls and its heat balance closes to 10⁻⁷ W (measured 10⁻¹⁰ W of the 0.07 W that friction and expansion exchange)" },
+]
+gaps = [
+  "no shock yet: the shock tubes (V2) and the wedge (V5) need the limiters and the shock flux of stages AS3 and AS3b; nothing above Mach 0.3 is validated",
+  "the work of the viscous stress is checked as a sum (the lid cavity), not as a field: a Couette flow heated by its friction needs a periodic mesh, which the variable density does not run on",
+  "the terms of the total energy are explicit in the outer iteration: a time step takes three outer iterations below an acoustic Courant number of one and eight to twelve above it; one diverges",
+  "the first-law table of a time step has the rows of the low-Mach form and is not checked (BAL004); the total energy of the domain is reported at the start and at the end of a run only (ledger rows: stage AS4)",
+  "no reference-data case",
 ]
 
 # ---------------------------------------------------------------- rotating machinery

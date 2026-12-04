@@ -285,8 +285,12 @@ Mach range of each feature row is checked by LIM002 (`range`, key `mach`).
   limiter fraction, the blending fraction, the iterations of the pressure
   solve and its method.
 - Ledger: mass and total energy per step; first-law rows for the kinetic
-  energy turned into heat and for the work on moving walls (AS2, AS4).
-- Restart: the new fields and their time levels (AS2); bit-identical
+  energy turned into heat and for the work on moving walls (AS4). Since
+  AS2 `flow.json` has the total energy of the domain at the start and at
+  the end of a transient run (`density.compressible.total_energy`,
+  `total_energy_start`).
+- Restart: the new fields and their time levels (AS4, with the restart of
+  the variable density, which stage 7c refuses); bit-identical
   continuation as for the other fields.
 
 Rows of `docs/verification/features.toml`, added with the stage that
@@ -316,9 +320,9 @@ diffuser, an under-expanded jet).
 | AS0 | This page: decisions, keys, diagnostics, feature rows, limits | – | done 2026-12-04 |
 | AS1 | ρ(p, T) and ψ; compressible continuity and pressure equation; non-symmetric pressure solve; PISO with outer iterations, SIMPLEC and SIMPLE; closed domains (section 9.1). Laminar, ideal gas, CPU. The flux study of 3.2 and the upwind-biased face density moved to AS3, where the first cases above Mach 0.3 need them | V1, V1b, V6 | built 2026-12-04, waits for the maintainer's test |
 | AS1b | The coupled algorithm with the compressibility terms (D416): continuity row and pressure block of the preconditioner; same discrete equations as SIMPLEC (section 9.2). The coupled algorithm is a steady algorithm, so the sound pulse V1 stays with PISO | V6, V6b; V3 and V4 steady after AS3 | built 2026-12-04, waits for the maintainer's test |
-| AS2 | Total-energy residual with the temperature increment; kinetic energy and viscous work; ledger rows; restart of the new fields | V2, V5, V13 | planned |
+| AS2 | Total-energy residual on the temperature equation: the change of the pressure, kinetic energy and viscous work as a source per cell; the isentropic compressibility of a time step (section 9.3). The shock checks V2 and V5 moved to AS3b (they need its flux and the limiters of AS3), the ledger rows and the restart to AS4 | V1 and V1b with the energy, V6 and V6b unchanged; the total energy of a closed and of an open tube | built 2026-12-04, waits for the maintainer's test |
 | AS3 | Boundary conditions of 3.5; limiters at shocks with the reported fraction | V3, V4 | planned |
-| AS3b | Hybrid flux (D414) | V2 strong shock, V5; V6 unchanged | planned |
+| AS3b | Hybrid flux (D414) | V2 (all four shock tubes), V5; V6 unchanged | planned |
 | AS4 | Moving mesh: grid flux in continuity and energy, wall work in the ledger, ranks | V7, V8 | planned |
 | AS4b | Real gas (D417) | V15 | planned |
 | AS5 | GPU parity (bitwise against the CPU) and timing on the T4; the pressure preconditioner fixed by measurement | V13 | planned (maintainer's Colab) |
@@ -365,12 +369,12 @@ steady solver; without `[energy] density = "compressible"` none of it runs.
   correction the pressure is shifted by one value until Σ ρ V is the start
   mass. Its pressure level is a result, as p₀ of a closed volume in the
   low-Mach form. BC015 states which rule holds.
-- **Sound speed until AS2.** The energy equation is still the temperature
-  form without the work of the pressure, so a gas at one temperature stays
-  at it and sound travels at the isothermal speed √(R T/M) (293.5 m/s for
-  air at 300 K, not 347.2 m/s). Cases with waves are exact against that
-  speed; nothing with a shock or a strong compression should be read
-  before AS2.
+- **Sound speed until AS2.** In stage AS1 alone the energy equation was
+  the temperature form without the work of the pressure, so a gas at one
+  temperature stayed at it and sound travelled at the isothermal speed
+  √(R T/M) (293.5 m/s for air at 300 K, not 347.2 m/s). Stage AS2
+  (section 9.3) replaced this; the numbers of V1 and V1b in section 10
+  are those of AS2.
 - **Refused (CMP001).** `thermodynamic_pressure`, `pressure_work`,
   gravity and buoyancy, Crank–Nicolson, a
   turbulence model (AS3), regions, species, chemistry, sprays, fog, the
@@ -393,8 +397,8 @@ steady solver; without `[energy] density = "compressible"` none of it runs.
   boundary flow that changes in time the two differ by a few 10⁻³ of the
   flow (BAL001 unless `[balance] tolerance_step` is raised), although the
   continuity is closed; with BDF1 the account closes to round-off. The
-  first-law table is printed, but its check (BAL004) is off for the
-  all-speed form until the total energy of AS2.
+  first-law table of a time step is printed, but its check (BAL004) is
+  off for the all-speed form until the ledger rows of AS4.
 
 ### 9.2 Stage AS1b as built (2026-12-04)
 
@@ -437,20 +441,108 @@ coupled algorithm is bit for bit as before.
   with the mesh on the gas film (27, 74, 247 on 1 600 to 25 600 cells)
   with the automatic pseudo-time step: feature work only (A9).
 
+### 9.3 Stage AS2 as built (2026-12-04)
+
+`compressible.rs` (`total_energy_source`, `compressible_temperature`),
+one hook in the scalar solve and one in the corrections of `simplec.rs`.
+Without `[energy] density = "compressible"` none of it runs.
+
+- **The residual.** The matrix is the one of the temperature equation of
+  stage 7 (ρ c_p on the diagonal, conduction implicit, the enthalpy
+  correction of D150), not a new one with ρ c_v as section 3.3 planned:
+  the conserved residual is the same, the linearisation differs. At
+  convergence that equation holds ρ ∂h/∂t + Σ ṁ (h_f − h_P) = conduction
+  + source. The source of a cell that turns this into the conservative
+  total energy, V ∂(ρE)/∂t + Σ ṁ (h + K)_f, K = ½|u|², is
+
+  V ∂p/∂t − [ρ V ∂K/∂t + Σ ṁ (K_f − K_P)] + Σ (τ·u)_f·S + V/Δt Σ_k a_k (ρ − ρ^k) [(h^k − h) + (K^k − K)],
+
+  with the weights a_k of the backward differences. The last sum makes
+  the storage that of ρ(h + K) when the discrete continuity holds; K_f is
+  upwind; the viscous stress on a face is μ (∇u + ∇uᵀ − ⅔ ∇·u I) from the
+  interpolated cell gradients with the compact correction along the line
+  of the two centres, on a boundary face the wall shear on the boundary
+  velocity (the work of a moving wall; zero on a wall at rest). A steady
+  run has the kinetic energy convection and the viscous work only.
+- **What is conserved.** The sum over the cells of
+  V (ρ (h_s + K) − p): it changes by the enthalpy and kinetic energy the
+  flow carries through the boundaries, by conduction and by the work of
+  moving walls. Kinetic energy that the momentum equation loses, by
+  friction or by the scheme, is heat in the same cell; `viscous_heating`
+  is not read, `pressure_work` is refused.
+- **Isentropic compressibility.** The energy equation is solved after
+  the pressure correction and then raises the temperature with the
+  pressure. With the isothermal ψ = ∂ρ/∂p the density after the energy
+  solve is ρ* + ψ p′/γ, not the ρ* + ψ p′ the pressure equation closed the
+  continuity with, and the defect falls by only (γ − 1)/γ per outer
+  iteration: three outer iterations left 4 % error on the sound pulse. In
+  a time step the pressure equation therefore takes ψ/γ = 1/a², and after
+  every pressure correction the temperature is moved along the isentrope,
+  T (p_new/p_old)^((γ − 1)/γ), before the density follows; the energy
+  equation then corrects it for conduction and friction. Three outer
+  iterations give the converged step below an acoustic Courant number of
+  one. The converged step does not depend on this choice. A steady run
+  keeps ψ. (Own derivation; the convergence of segregated and coupled
+  pressure-based forms at low Mach number is analysed by Nerinckx,
+  Vierendeels & Dick 2005.)
+- **Time levels.** pⁿ, pⁿ⁻¹, Kⁿ, Kⁿ⁻¹ are kept by the module, ρ by the
+  density of stage 7c, Tⁿ and Tⁿ⁻¹ are read from the energy equation's own
+  levels (its start guess of a BDF2 step is extrapolated and is not Tⁿ).
+- **Report.** `density.compressible.total_energy` and
+  `total_energy_start` (J, transient runs), with h_s from 298.15 K as in
+  every heat balance. `acoustic_courant` takes the isentropic speed. The
+  first-law table names the viscous dissipation "kinetic to heat".
+- **Measured.** Section 10, V1 and V1b; the closed tube keeps its total
+  energy to 2·10⁻¹⁴ J of 0.62 J in 420 steps (4·10⁻¹⁵ J with a pulse of
+  20 kPa and eight outer iterations); the tube filled without conduction
+  gains (h_s + ½u²) ΔM to 7·10⁻¹¹; the heat source over the lid cavity is
+  the work of the lid, 3.507 mW, to 3·10⁻⁶; the low-Mach cavity V6 and
+  the coupled algorithm against SIMPLEC are unchanged (4·10⁻⁷, 2·10⁻¹¹).
+- **Outer iterations above an acoustic Courant number of one.** The
+  mass account of a step then needs more of them: the filling tube at
+  1.4 closes to 7·10⁻⁵ of the inflow with three, 8·10⁻⁸ with eight
+  (BAL001) and 5·10⁻⁹ with twelve; the sound pulse at 2.8 runs clean
+  with eight. One outer iteration diverges on the sound pulse (CMP003).
+  This is risk A3; an implicit treatment of the pressure term in the
+  energy equation would remove it and is not built.
+- **The gas film V6b with the total energy.** Friction heats the gas at
+  the walls and expansion cools it in the middle of the gap, 0.07 W each,
+  and over a cross-section the two cancel. With the conductivity of air
+  and the viscosity of the model gas (a Prandtl number of 4800) the
+  middle is 4.5 K colder and the mass flow 0.5 % above the isothermal
+  film solution, so the model gas now has the Prandtl number of air
+  (183 W/(m K)) and stays within 10⁻³ K. With the default
+  under-relaxation of the temperature (0.9) the heat balance is still
+  open by 7·10⁻⁴ W when the coupled algorithm has converged (ENE007,
+  BAL004); the case sets `[solver.energy] relaxation = 1.0` and closes to
+  10⁻¹⁰ W in the same 27 iterations.
+- **Moved.** The shock tubes V2 and the wedge V5 to AS3b: the central
+  scheme without limiter and shock flux rings at a shock, and a check
+  that needs them would test the wrong stage. The ledger rows of the
+  total energy, the first-law check of a time step (BAL004) and the
+  restart (refused with the variable density since stage 7c) to AS4.
+- **Open.** The viscous work is checked as a sum (the lid cavity), not
+  as a field: the Couette flow heated by its friction needs a periodic
+  mesh, which the variable density does not run on (the variant with an
+  inlet and an outlet did not converge to the exact profile and was
+  dropped). The fields of section 8 (`mach`, `sound_speed`,
+  `total_energy`, `total_enthalpy`, `entropy`) are not written yet; they
+  come with AS3, where the first cases above Mach 0.3 need them.
+
 ## 10. Checks
 
 D201: exact solutions and measurements only; no numbers of other codes.
 
 | # | Case | Reference | Stage | What is checked |
 |---|---|---|---|---|
-| V1 | Sound pulse in a tube, one and two dimensions | exact (linear acoustics) | AS1 | speed, damping against step and mesh, order. **AS1:** one dimension, `sound_pulse_tube.toml`: velocity error 8.1·10⁻⁴ (L2) and 2.5·10⁻³ (largest), pressure 2.0·10⁻³; observed order 1.99; at an acoustic Courant number of 2.3 the pulses keep 96 % of their height. Two dimensions: the tone burst `sound_burst_box.toml` as a picture; the exact two-dimensional pulse is open |
-| V1b | A closed tube filled through an inlet | exact for a uniform pressure: M/M₀ = p/p₀ = exp(u t/L) at constant temperature | AS1 | **AS1:** `compressible_tube_filling.toml`: mass ratio 1.105180 against e^0.1 = 1.105171 after 10 ms (the time error of BDF1), the mass account of every step to 10⁻¹³ |
-| V2 | Shock tubes: Sod, Lax, two rarefactions, strong shock | exact Riemann solution (Toro 2009) | AS2, AS3b | shock position and plateaus, total energy to round-off, order near 1 at the shock, entropy never falls |
+| V1 | Sound pulse in a tube, one and two dimensions | exact (linear acoustics) | AS1 | speed, damping against step and mesh, order. **AS1, AS2:** one dimension, `sound_pulse_tube.toml`, at the isentropic speed 347.2 m/s since AS2: velocity error 1.0·10⁻³ (L2) and 3.1·10⁻³ (largest), pressure 2.7·10⁻³; observed order 1.99; the pulses 42 mK warm, the gas of the start pulse 85 mK cold; total energy to 2·10⁻¹⁴ J; at an acoustic Courant number of 2.8 (eight outer iterations) the pulses keep 94 % of their height. Two dimensions: the tone burst `sound_burst_box.toml` as a picture; the exact two-dimensional pulse is open |
+| V1b | A closed tube filled through an inlet | exact for a uniform pressure and no conduction: p/p₀ = exp(γ u t/L), M/M₀ = 1 + (exp(γ u t/L) − 1)/γ, T(x) = T_in (1 − x/L)^(−(γ − 1)) up to the contact at L (1 − e^(−u t/L)) and T_in e^((γ − 1) u t/L) behind it | AS1, AS2 | **AS2:** `compressible_tube_filling.toml`: pressure ratio 1.150254 to 1.150257 against 1.150254 after 10 ms, mass ratio 1.107349 against 1.107337 (the time error of BDF1), 312.239 K at the closed end against 312.238 K; without conduction the total energy rises by (h_s + ½u²) ΔM to 7·10⁻¹¹; the mass account of every step to 5·10⁻⁹ with twelve outer iterations. (AS1 alone, at constant temperature: e^(u t/L)) |
+| V2 | Shock tubes: Sod, Lax, two rarefactions, strong shock | exact Riemann solution (Toro 2009) | AS3b | shock position and plateaus, total energy to round-off, order near 1 at the shock, entropy never falls |
 | V3 | Converging–diverging nozzle | exact quasi-one-dimensional theory | AS3 | choked mass flow, shock position against back pressure, total pressure loss |
 | V4 | Transonic diffuser, weak and strong shock | measurements of Bogar, Sajben & Kroutil (1983); comparison only, no data in the repository until the terms are known | AS3, AS8 | wall pressure, shock position; the strong case separates and is hard for RANS: a number, not a promise |
-| V5 | Supersonic wedge and expansion corner | exact (oblique shock relations, Prandtl–Meyer) | AS2, AS3b | shock angle, states behind |
+| V5 | Supersonic wedge and expansion corner | exact (oblique shock relations, Prandtl–Meyer) | AS3b | shock angle, states behind |
 | V6 | Low-Mach limit: lid cavity, the 7c cavity with a large temperature difference, a step | our own low-Mach results on the same mesh and their references | AS1 | the difference falls with the Mach number squared; no checkerboard; steady state independent of the step. **AS1:** the lid cavity with a lid 3 K warmer, `cavity_re100_compressible.toml`, Mach 0.003: 4·10⁻⁷ of the lid velocity from the low-Mach form (M² = 7·10⁻⁶), the same 446 iterations, the same pressure level of the closed cavity. The 7c cavity with gravity and the step follow with their stages (gravity AS4, turbulence AS3) |
-| V6b | A gas film: an ideal gas at one temperature creeping through a gap with a pressure ratio of 2 | exact for h/L → 0 and Re h/L → 0: the Reynolds equation of a gas film, p² linear, mass flow h³(p₁² − p₂²)/(24 μ R T L) (Reynolds 1886; Harrison 1913; the limit without slip of Arkilic, Schmidt & Breuer 1997) | AS1b | a density change by a factor of 2 at Mach 0.004, which the low-Mach form cannot give; SIMPLEC and the coupled algorithm on the same solution. **AS1b:** `gas_film_gap.toml`: mass flow of observed order 2.02 on 100 × 16 to 400 × 64 cells, on N cells across the gap 1 + 2/N² times the exact value to 2·10⁻⁵, extrapolated within 3·10⁻⁵; pressure within 1 Pa away from the ends; 27, 74 and 247 coupled iterations, SIMPLEC 385 on the first mesh with the same mass flow to 3·10⁻⁸ (3·10⁻¹⁰ with both converged to 10⁻¹¹); the low-Mach form 0.66668 of the mass flow. Within one gap height of the outlet the velocity differs by 1 to 2 % on every mesh (the outlet condition, not the scheme) |
+| V6b | A gas film: an ideal gas at one temperature creeping through a gap with a pressure ratio of 2 | exact for h/L → 0 and Re h/L → 0: the Reynolds equation of a gas film, p² linear, mass flow h³(p₁² − p₂²)/(24 μ R T L) (Reynolds 1886; Harrison 1913; the limit without slip of Arkilic, Schmidt & Breuer 1997) | AS1b | a density change by a factor of 2 at Mach 0.004, which the low-Mach form cannot give; SIMPLEC and the coupled algorithm on the same solution. **AS1b:** `gas_film_gap.toml`: mass flow of observed order 2.02 on 100 × 16 to 400 × 64 cells, on N cells across the gap 1 + 2/N² times the exact value to 2·10⁻⁵, extrapolated within 3·10⁻⁵; pressure within 1 Pa away from the ends; 27, 74 and 247 coupled iterations, SIMPLEC 385 on the first mesh with the same mass flow to 3·10⁻⁸ (3·10⁻¹⁰ with both converged to 10⁻¹¹); the low-Mach form 0.66668 of the mass flow. **AS2:** with the total energy and a model gas of the Prandtl number of air the same numbers (on N cells 1·10⁻⁵ and 1·10⁻⁶, extrapolated within 3·10⁻⁵), the gas within 10⁻³ K of the walls, the heat balance closed to 10⁻¹⁰ W. Within one gap height of the outlet the velocity differs by 1 to 2 % on every mesh (the outlet condition, not the scheme) |
 | V7 | Moving mesh: (a) uniform state on a swinging mesh; (b) closed piston, isentropic; (c) piston pushed into a gas at constant speed (exact shock); (d) piston pulled away (exact rarefaction) | exact | AS4 | round-off for (a); p V^γ and entropy for (b); shock speed for (c); mass and total energy to round-off; the wall work row |
 | V8 | Vessel emptying through a choked nozzle | exact for an isentropic vessel with the nozzle of V3 | AS4 | pressure history, the time when choking ends |
 | V9 | Poppet valve: steady bench and blow-down | Winroth, Ford & Alfredsson (2018) | AS9 | discharge coefficient, steady and dynamic |
@@ -521,3 +613,4 @@ abstracts and on the textbook form of the methods.
 - T.-H. Chung, M. Ajlan, L. L. Lee & K. E. Starling, Industrial & Engineering Chemistry Research 27, 1988 (dense-fluid transport properties).
 - H. Terashima & M. Koshi, Journal of Computational Physics 231, 2012; P. C. Ma, Y. Lv & M. Ihme, Journal of Computational Physics 340, 2017 (real-gas contact surfaces).
 - M. Tavelli & M. Dumbser, arXiv:1612.08866 (semi-implicit variant, later option).
+- K. Nerinckx, J. Vierendeels & E. Dick, Journal of Computational Physics 206, 2005 (Mach-uniformity of pressure-correction algorithms; cited for the analysis of the segregated energy coupling, not read in full: section 9.3 is an own derivation).

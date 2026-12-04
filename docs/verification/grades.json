@@ -1196,13 +1196,13 @@
     "gaps written"
    ],
    "gaps": [
-    "stage AS1 only: the energy equation is the temperature form without the work of the pressure, so sound travels at the isothermal speed √(R T/M), 15 % below the adiabatic speed of air (the total energy comes with stage AS2)",
     "no reference-data case, and nothing above Mach 0.3: the face density is interpolated centrally, the upwind-biased density, shocks and the boundaries for high-speed flow come with stages AS3 and AS3b",
     "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
     "laminar, an ideal gas, on the CPU, one rank: turbulence, gravity, regions, species, sprays, immersed bodies, radiation, deforming meshes, GPU backends and real gas are refused (CMP001, CMP002)",
     "on cells several hundred times longer than high (air in a gap of 10 µm over 20 mm) the pressure solve, BiCGStab with the multigrid of the symmetric part, does not converge and the run stops with CMP003; the preconditioner is settled with stage AS5",
     "not yet with passive scalars, a restart, periodic meshes, convective outlets, wall mass fluxes or rotating zones (ENE006)",
-    "with bdf2 and a boundary flow that changes in time the mass ledger of a step differs from the discrete continuity by a few 10⁻³ of the flow (BAL001 unless [balance] tolerance_step is raised); the continuity is closed and the mass account of the whole run closes; the first-law check is off until stage AS2"
+    "with bdf2 and a boundary flow that changes in time the mass ledger of a step differs from the discrete continuity by a few 10⁻³ of the flow (BAL001 unless [balance] tolerance_step is raised); the continuity is closed and the mass account of the whole run closes; the ledger rows of the all-speed form come with stage AS4",
+    "above an acoustic Courant number of one the mass ledger of a step needs eight to twelve outer iterations (BAL001 with three); one outer iteration is not enough (the sound pulse diverges, CMP003)"
    ],
    "range": {
     "mach": [
@@ -1220,10 +1220,33 @@
     "gaps written"
    ],
    "gaps": [
-    "what the all-speed form itself does not have yet (compressible.all_speed): the total energy, anything above Mach 0.3, turbulence, the GPU",
+    "what the all-speed form itself does not have yet (compressible.all_speed): anything above Mach 0.3, turbulence, the GPU",
+    "the energy equation stays segregated: where the gas conducts well on thin cells the temperature is solved without under-relaxation ([solver.energy] relaxation = 1.0), else the heat balance is still open when the flow has converged (ENE007, BAL004; the gas film)",
     "the error norms of the gas film stop falling at 10⁻³: within one gap height of the outlet the flow adjusts to the outlet condition, which the film solution does not satisfy",
     "on cells several hundred times longer than high the pressure block does not converge (BiCGStab with the multigrid of the symmetric part); the run stops with CMP003",
     "the outer iterations grow with the mesh (27, 74, 247 on the three meshes of the gas film) with the automatic pseudo-time step; not studied (no speed work without a go)"
+   ],
+   "range": {
+    "mach": [
+     0.0,
+     0.3
+    ]
+   }
+  },
+  {
+   "id": "compressible.total_energy",
+   "title": "Conservative total energy of the all-speed form (stage AS2)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no shock yet: the shock tubes (V2) and the wedge (V5) need the limiters and the shock flux of stages AS3 and AS3b; nothing above Mach 0.3 is validated",
+    "the work of the viscous stress is checked as a sum (the lid cavity), not as a field: a Couette flow heated by its friction needs a periodic mesh, which the variable density does not run on",
+    "the terms of the total energy are explicit in the outer iteration: a time step takes three outer iterations below an acoustic Courant number of one and eight to twelve above it; one diverges",
+    "the first-law table of a time step has the rows of the low-Mach form and is not checked (BAL004); the total energy of the domain is reported at the start and at the end of a run only (ledger rows: stage AS4)",
+    "no reference-data case"
    ],
    "range": {
     "mach": [
