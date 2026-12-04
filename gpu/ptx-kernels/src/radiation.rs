@@ -56,7 +56,7 @@ impl Tally for Atomics<'_> {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn radiation_transport(a: TransportArgs) {
+pub unsafe extern "gpu-kernel" fn radiation_transport(a: TransportArgs) {
     let i = tid();
     if (i as u64) < a.n_bundles {
         // SAFETY: i < n_bundles; the host built every array of `a` for one

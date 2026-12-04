@@ -24,6 +24,9 @@ metis = ["foehncraft-tools/metis"]
 # NVIDIA GPU backends (crate foehncraft-cuda, D60); no CUDA toolkit needed
 # to build, the driver is loaded at run time.
 cuda = ["foehncraft-cuda/cuda"]
+# AMD GPU backends (crate foehncraft-hip, L16); no ROCm needed to build,
+# the HIP runtime is loaded at run time.
+hip = ["foehncraft-hip/hip"]
 # hypre as the reference solver of `foehn poisson` (needs HYPRE_DIR).
 hypre = ["foehncraft-tools/hypre", "foehncraft-fv/hypre"]
 mpi = ["foehncraft-tools/mpi"]
@@ -37,6 +40,7 @@ foehncraft-tools.workspace = true
 foehncraft-flow.workspace = true
 # Registers the GPU backends.
 foehncraft-cuda.workspace = true
+foehncraft-hip.workspace = true
 # Only for the hypre library directory its build script reports (the
 # rpath of `foehn`, build.rs); no calls.
 foehncraft-fv.workspace = true

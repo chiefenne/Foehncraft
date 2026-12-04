@@ -337,6 +337,9 @@ pub fn features_in_use(case: &FlowCase) -> Vec<&'static str> {
     if case.run.backend == "cuda" {
         f.push("backend.cuda");
     }
+    if case.run.backend == "hip" {
+        f.push("backend.hip");
+    }
     let mut seen = std::collections::BTreeSet::new();
     f.retain(|id| seen.insert(*id));
     f

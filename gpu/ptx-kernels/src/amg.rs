@@ -45,7 +45,7 @@ macro_rules! amg_entries {
      $dense:ident, $to:ident, $from:ident $(,)?) => {
         /// First smoother step from zero: d = x = c₂ D⁻¹ b.
         #[unsafe(no_mangle)]
-        pub unsafe extern "ptx-kernel" fn $first(
+        pub unsafe extern "gpu-kernel" fn $first(
             n: u32,
             c2: $t,
             dinv: *const $t,
@@ -68,7 +68,7 @@ macro_rules! amg_entries {
 
         /// Smoother step: d = c₁ d + c₂ D⁻¹ (b − A x), in place.
         #[unsafe(no_mangle)]
-        pub unsafe extern "ptx-kernel" fn $step(
+        pub unsafe extern "gpu-kernel" fn $step(
             n: u32,
             chunk: u32,
             n_slices: u32,
@@ -99,7 +99,7 @@ macro_rules! amg_entries {
 
         /// x = x + d, in place.
         #[unsafe(no_mangle)]
-        pub unsafe extern "ptx-kernel" fn $add(n: u32, d: *const $t, x: *mut $t) {
+        pub unsafe extern "gpu-kernel" fn $add(n: u32, d: *const $t, x: *mut $t) {
             let i = tid();
             if i >= n as usize {
                 return;
@@ -112,7 +112,7 @@ macro_rules! amg_entries {
 
         /// w = b − A x.
         #[unsafe(no_mangle)]
-        pub unsafe extern "ptx-kernel" fn $res(
+        pub unsafe extern "gpu-kernel" fn $res(
             n: u32,
             chunk: u32,
             n_slices: u32,
@@ -139,7 +139,7 @@ macro_rules! amg_entries {
 
         /// y = M x for a rectangular matrix M (the restriction).
         #[unsafe(no_mangle)]
-        pub unsafe extern "ptx-kernel" fn $spmv(
+        pub unsafe extern "gpu-kernel" fn $spmv(
             n_rows: u32,
             n_cols: u32,
             chunk: u32,
@@ -165,7 +165,7 @@ macro_rules! amg_entries {
 
         /// x = x + P x_c, in place.
         #[unsafe(no_mangle)]
-        pub unsafe extern "ptx-kernel" fn $prolong(
+        pub unsafe extern "gpu-kernel" fn $prolong(
             n_rows: u32,
             n_cols: u32,
             chunk: u32,
@@ -191,7 +191,7 @@ macro_rules! amg_entries {
 
         /// x = M b with a dense n × n matrix M (the coarsest level).
         #[unsafe(no_mangle)]
-        pub unsafe extern "ptx-kernel" fn $dense(n: u32, m: *const $t, b: *const $t, x: *mut $t) {
+        pub unsafe extern "gpu-kernel" fn $dense(n: u32, m: *const $t, b: *const $t, x: *mut $t) {
             let i = tid();
             let n = n as usize;
             if i >= n {
@@ -205,7 +205,7 @@ macro_rules! amg_entries {
 
         /// dst = src rounded from float64 to the hierarchy precision.
         #[unsafe(no_mangle)]
-        pub unsafe extern "ptx-kernel" fn $to(n: u32, src: *const f64, dst: *mut $t) {
+        pub unsafe extern "gpu-kernel" fn $to(n: u32, src: *const f64, dst: *mut $t) {
             let i = tid();
             let n = n as usize;
             if i >= n {
@@ -219,7 +219,7 @@ macro_rules! amg_entries {
 
         /// dst = src widened to float64.
         #[unsafe(no_mangle)]
-        pub unsafe extern "ptx-kernel" fn $from(n: u32, src: *const $t, dst: *mut f64) {
+        pub unsafe extern "gpu-kernel" fn $from(n: u32, src: *const $t, dst: *mut f64) {
             let i = tid();
             let n = n as usize;
             if i >= n {

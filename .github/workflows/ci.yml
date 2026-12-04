@@ -192,7 +192,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked
       # the CUDA backends compile without a CUDA toolkit (driver and NVRTC
       # are loaded at run time)
-      - run: cargo clippy --workspace --all-targets --locked --features foehncraft-cuda/cuda,foehncraft-cli/cuda
+      - run: cargo clippy --workspace --all-targets --locked --features foehncraft-cuda/cuda,foehncraft-cli/cuda,foehncraft-hip/hip,foehncraft-cli/hip
       - name: CUDA only in the CUDA backend crate (D60)
         run: python3 -m tools.check.backend
       - name: unsafe only in the named GPU and SIMD modules (D202)
@@ -525,6 +525,27 @@ jobs:
           name: g1-ptx
           path: target/nvptx64-nvidia-cuda/release/foehncraft_ptx_kernels.ptx
 
+  amdgpu:
+    name: Single-source GPU kernels compile to AMD code objects (L16)
+    needs: plan
+    if: needs.plan.outputs.code == 'true' && needs.plan.outputs.gate == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # nightly from gpu/ptx-kernels/rust-toolchain.toml; amdgcn-amd-amdhsa is
+      # a tier-3 target, so build.py adds rust-src and builds core itself
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gpu/ptx-kernels -> ../../target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: python3 gpu/ptx-kernels/build.py --amd
+      - name: No atomics, no contracted or approximate arithmetic, no flushed denormals (R10)
+        run: python3 -m tools.check.kernels --amd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amdgpu-code-objects
+          path: target/amdgcn-amd-amdhsa/release/*.hsaco
+
   # ---------------------------------------------------------------------
   # Nothing else writes the `ci`-profile cache that pull requests read. This
   # job compiles the dependencies in the `ci` profile on every OS and saves
@@ -603,7 +624,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [plan, lint, msrv, test, debug, no-c, cases, hypre, mpi, ptx, python, warm-ci-cache]
+    needs: [plan, lint, msrv, test, debug, no-c, cases, hypre, mpi, ptx, amdgpu, python, warm-ci-cache]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs passed or were skipped

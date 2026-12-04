@@ -244,10 +244,13 @@ pub struct RunSection {
     /// CPU threads (default: all cores; meshes below 20 000 cells run on
     /// one).
     pub threads: Option<usize>,
-    /// Where the flow loop runs: `cpu` or `cuda` (a build with the `cuda`
-    /// feature; the results are bitwise those of `cpu`, D31).
+    /// Where the flow loop runs: `cpu`, `cuda` (NVIDIA, a build with the
+    /// `cuda` feature) or `hip` (AMD, a build with the `hip` feature); the
+    /// results agree with `cpu` to rounding (D31).
     pub backend: String,
-    /// PTX module of the `cuda` backend.
+    /// Kernel module of the GPU backend: the PTX file for `cuda`; for `hip`
+    /// an AMD code object (`.hsaco`) or a directory of them (with the PTX
+    /// default, `target/amdgcn-amd-amdhsa/release`).
     pub ptx: PathBuf,
     /// Restart file to continue from (D42). A transient case may also
     /// start from the restart file of a steady run: its fields are the

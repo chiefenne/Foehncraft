@@ -31,6 +31,8 @@ ALLOWED = {
     "crates/foehncraft-kernels/": "kernel bodies, single source for CPU and GPU",
     # GPU: driver calls, device memory, kernel launches (D60)
     "crates/foehncraft-cuda/": "CUDA backend",
+    # GPU: HIP runtime calls, device memory, kernel launches (D60, L16)
+    "crates/foehncraft-hip/": "HIP backend (AMD)",
     # SIMD and CPU loops of the kernel bodies (CSR and SELL-C rows)
     "crates/foehncraft-fv/src/backend/cpu.rs": "CPU backend loops over the kernel bodies",
     "crates/foehncraft-bench/src/backend/cpu.rs": "CPU backend of gate G1",

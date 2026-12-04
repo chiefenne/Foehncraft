@@ -1,8 +1,10 @@
 # Single-source GPU kernels
 
 The kernel bodies of [`foehncraft-kernels`](../../crates/foehncraft-kernels),
-wrapped as PTX entry points for NVIDIA GPUs. The same bodies run in the CPU
-backends. Entry points: `g1_*` (gate G1, stage 0; `src/lib.rs`) and `fv_*`,
+wrapped as GPU entry points: PTX for NVIDIA GPUs and code objects for AMD
+GPUs (L16), from the same source (`extern "gpu-kernel"`; only the thread
+index and the panic handler differ by target). The same bodies run in the
+CPU backends. Entry points: `g1_*` (gate G1, stage 0; `src/lib.rs`) and `fv_*`,
 `blas_*` (the scalar operators and Krylov vector operations of stage 2,
 `src/fv.rs`, launched by `crates/foehncraft-cuda/src/fv.rs`) and
 `radiation_transport` (the energy bundles of the radiation, step 29,
@@ -17,8 +19,23 @@ python3 gpu/ptx-kernels/build.py          # sm_70 PTX, runs on Volta and every n
 python3 gpu/ptx-kernels/build.py sm_86    # tuned for one architecture
 ```
 
+For AMD GPUs (`crates/foehncraft-hip`):
+
+```
+python3 gpu/ptx-kernels/build.py --amd                 # one code object per family (MI200, MI300, MI350, Radeon RX 6000/7000/9000)
+python3 gpu/ptx-kernels/build.py --amd gfx1100         # only one architecture (rocminfo | grep gfx)
+python3 -m tools.check.kernels --amd                   # R10 on the LLVM IR and the kernel descriptors
+```
+
+The files are `target/amdgcn-amd-amdhsa/release/foehncraft_amdgpu_kernels.<gfx>.hsaco`;
+the HIP backend loads the first one the GPU accepts. `amdgcn-amd-amdhsa` is a
+tier-3 rustc target: `build.py` adds `rust-src` and builds `core` for it
+(`-Zbuild-std`), and turns off the merging of identical functions so that
+`amg_to_f64` and `amg_from_f64` stay two kernels. The Radeon families use
+LLVM's generic targets (code object version 6, ROCm 6.2 or newer).
+
 Needs the nightly toolchain (`rust-toolchain.toml` installs it): the
-`ptx-kernel` ABI and the NVPTX intrinsics are not stable Rust yet. The rustc
+`gpu-kernel` ABI and the NVPTX and AMDGPU intrinsics are not stable Rust yet. The rustc
 NVPTX target supports compute capability 7.0 (Volta) and newer; older GPUs
 can run the CUDA reference but not this module.
 

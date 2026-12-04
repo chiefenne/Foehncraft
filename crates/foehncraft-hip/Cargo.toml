@@ -1,0 +1,28 @@
+[package]
+name = "foehncraft-hip"
+description = "Foehncraft AMD GPU backends (L16): the single-source kernels as AMD code objects launched through the HIP runtime, for the flow loop, the scalar operators and the AMG, radiation, chemistry and steam, and the G1 benchmark against the CUDA C reference compiled by HIPRTC. The only crate with HIP code (D60)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[features]
+# The GPU backends. Without it the crate is empty and `register` does
+# nothing, so the workspace builds on every platform. The HIP runtime and
+# HIPRTC are loaded at run time: a build needs no ROCm.
+hip = ["dep:libloading"]
+
+[dependencies]
+foehncraft-core.workspace = true
+foehncraft-kernels.workspace = true
+foehncraft-radiation.workspace = true
+foehncraft-fv.workspace = true
+foehncraft-flow.workspace = true
+foehncraft-bench.workspace = true
+anyhow = "1"
+libloading = { workspace = true, optional = true }
+
+[lints]
+workspace = true

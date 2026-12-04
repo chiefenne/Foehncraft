@@ -1,6 +1,7 @@
 """R10: the kernels stay reproducible (D31) and on the float64 path (D7).
 
     python -m tools.check.kernels [PTX]   # default: the module of python3 gpu/ptx-kernels/build.py
+    python -m tools.check.kernels --amd [DIR]   # the AMD code objects of build.py --amd (L16)
 
 Fails when
 - the kernel sources use atomics (no floating-point atomics, no atomic
@@ -14,6 +15,22 @@ Fails when
   fused multiply-adds (fma.rn.f64, fma.rn.f32: results would differ from
   the CPU), approximate division or reciprocals, or flush-to-zero f32
   arithmetic (.ftz).
+
+With --amd, the AMD code objects instead (L16): for every
+foehncraft_amdgpu_kernels.<gfx>.ll/.s of `build.py --amd`, fails when
+- the LLVM IR has atomics other than `atomicrmw add i64` in the entries of
+  INTEGER_ATOMICS, or a compare-and-swap;
+- the LLVM IR contracts or approximates: the intrinsics llvm.fma,
+  llvm.fmuladd and the approximate AMDGPU ones (rcp, rsq, sqrt, fdiv.fast,
+  fmad, legacy), or the fast-math flags contract, afn, arcp, reassoc, fast
+  (nnan, ninf and nsz are facts LLVM infers; they change no result);
+- a kernel flushes denormals (.amdhsa_float_denorm_mode_32 and _16_64 must
+  be 3: keep all);
+- an entry point of build.py is missing.
+The machine code itself has fused multiply-adds (v_fma_f64) and v_rcp_f64:
+they are the IEEE-exact expansions of fdiv and of the float-to-integer
+conversions, which the LLVM language reference requires to be correctly
+rounded; the check is on the IR, where the program asks for them.
 """
 
 import re
@@ -46,10 +63,75 @@ def grep(pattern, files, skip=None):
     return hits
 
 
+AMD_DIR = ROOT / "target/amdgcn-amd-amdhsa/release"
+IR_DEFINE = re.compile(r"^define\b[^@]*@([A-Za-z_][A-Za-z0-9_$.]*)\(")
+IR_ATOMIC = re.compile(r"\b(atomicrmw|cmpxchg)\b")
+IR_INTEGER_ADD = re.compile(r"\batomicrmw\s+(volatile\s+)?add\s+ptr\b[^,]*,\s*i64\b")
+IR_INEXACT = re.compile(
+    r"@llvm\.(fma|fmuladd)\.|@llvm\.amdgcn\.(rcp|rsq|sqrt|fdiv\.fast|fmad|fmul\.legacy|fma\.legacy)"
+    r"|\b(fadd|fsub|fmul|fdiv|frem|fneg|fcmp|call|select|phi)\s+([a-z]+\s+)*(fast|contract|afn|arcp|reassoc)\b"
+)
+DENORM = re.compile(r"\.amdhsa_float_denorm_mode_(32|16_64)\s+(\d+)")
+
+
+def check_amd(directory: Path) -> bool:
+    """R10 on the AMD code objects in `directory`; True when they pass."""
+    text = (ROOT / "gpu/ptx-kernels/build.py").read_text(encoding="utf-8")
+    entries = text.split('ENTRIES = """')[1].split('"""')[0].split()
+
+    objects = sorted(directory.glob("foehncraft_amdgpu_kernels.*.hsaco"))
+    if not objects:
+        print(f"no AMD code objects in {directory} (python3 gpu/ptx-kernels/build.py --amd)", file=sys.stderr)
+        return False
+    ok = True
+    for obj in objects:
+        ll, asm = obj.with_suffix(".ll"), obj.with_suffix(".s")
+        if not ll.is_file() or not asm.is_file():
+            print(f"{obj}: no .ll/.s next to it (rebuild with build.py --amd)", file=sys.stderr)
+            ok = False
+            continue
+        hits = []
+        function = None
+        for n, line in enumerate(ll.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            m = IR_DEFINE.match(line)
+            if m:
+                function = m.group(1)
+            if IR_ATOMIC.search(line) and not (
+                function in INTEGER_ATOMICS and IR_INTEGER_ADD.search(line)
+            ):
+                hits.append(f"{ll}:{n}: atomic: {line.strip()[:160]}")
+            if IR_INEXACT.search(line):
+                hits.append(f"{ll}:{n}: contracted or approximate: {line.strip()[:160]}")
+        text = asm.read_text(encoding="utf-8", errors="replace")
+        for m in DENORM.finditer(text):
+            if m.group(2) != "3":
+                hits.append(f"{asm}: denormals flushed ({m.group(0)})")
+                break
+        missing = [k for k in entries if f".amdhsa_kernel {k}\n" not in text]
+        if missing:
+            hits.append(f"{asm}: missing entry points {' '.join(missing)}")
+        if hits:
+            print("\n".join(hits[:50]))
+            print(f"R10: {len(hits)} finding(s) in {obj.name} (above)", file=sys.stderr)
+            ok = False
+        else:
+            print(f"AMD code object checked: {obj.name}")
+    return ok
+
+
 def main(argv) -> int:
     if argv and argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0
+    if argv and argv[0] == "--amd":
+        src = sorted(p for d in SOURCES for p in d.rglob("*") if p.is_file())
+        fail = bool(grep(ATOMIC, src, lambda f, line: f.relative_to(ROOT).as_posix() in ATOMIC_SOURCES))
+        if fail:
+            print("R10: atomics in the kernel sources", file=sys.stderr)
+        fail |= not check_amd(Path(argv[1]) if len(argv) > 1 else AMD_DIR)
+        if not fail:
+            print("R10 kernel checks passed (AMD)")
+        return 1 if fail else 0
     ptx = Path(argv[0]) if argv else DEFAULT_PTX
     src = sorted(p for d in SOURCES for p in d.rglob("*") if p.is_file())
     fail = False
