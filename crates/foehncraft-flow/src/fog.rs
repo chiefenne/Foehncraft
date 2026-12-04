@@ -1042,9 +1042,10 @@ mod tests {
         let (hand, n) = handover_nodes(&mut mu, 4, 2, rh, vol, rho, 1.0);
         assert_eq!(n, 1);
         assert!(hand[0].1 <= NODE_RADIUS_MAX, "{:e}", hand[0].1);
-        assert!(hand
-            .iter()
-            .all(|h| h.0.is_finite() && h.1.is_finite() && h.2.is_finite()));
+        assert!(
+            hand.iter()
+                .all(|h| h.0.is_finite() && h.1.is_finite() && h.2.is_finite())
+        );
     }
 
     #[test]
