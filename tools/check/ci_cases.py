@@ -98,6 +98,7 @@ FLOW = {
         # two fluids (L3, MP1); evaporation (MP2); the two-fluid columns (MP3, MP5)
         "vof_static_drop", "vof_stefan", "two_fluid_column", "two_fluid_column_three_phase",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
+        "engine_piston_bundle", "engine_piston_expression",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
     ],
     "long": [

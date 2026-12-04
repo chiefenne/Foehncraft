@@ -1,11 +1,12 @@
 # Moving meshes and solids
 
-Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, and later solids moved by the fluid (L22, L52, L53; [moving solids plan](../assessments/moving-solids-reed-valves-plan.md), D286 to D292).
+Part of the [Example gallery](../gallery.md): meshes whose nodes move in time, and later solids moved by the fluid (L22, L52, L53; [moving solids plan](../assessments/moving-solids-reed-valves-plan.md), D286 to D292), and the moving mesh of engine in-cylinder flow (L55, D404 to D413).
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
 | 296 | [A piston compresses a closed gas volume on a deforming mesh](#deforming-mesh) | MS0 (D91, L22) | `[mesh_motion]`, swept volumes, moving walls, closed volume |
 | 307 | [A breathing channel on three ranks, continued from a restart file](#deforming-mesh-ranks) | MS0 part 2 (D91, D93) | `[run] rank_count`, restart files of a moving mesh, GPU check |
+| engine-motion-bundle | [A motion bundle moves the mesh: a piston on a crank, and the mesher's valve replayed](#engine-motion-bundle) | EN0 (L55, D404, D405) | `[mesh_motion] bundle`, `[engine]`, `foehn motion replay`, `foehn motion example` |
 
 ---
 
@@ -150,3 +151,103 @@ python3 -m tools.plot.mesh_motion_ranks docs/figures/gallery output/one output/t
 ```
 
 Recipe: [307](../recipes/moving-solids.md#deforming-mesh-ranks). Case file: `examples/cases/flow/motion_channel_ranks.toml`.
+
+---
+
+<a id="engine-motion-bundle"></a>
+## engine-motion-bundle. A motion bundle moves the mesh: a piston on a crank, and the mesher's valve replayed
+
+<img src="../figures/gallery/engine_bundle_piston.png" alt="Left: four views of the mid-plane of a box-shaped chamber between a head on the left and a grey piston on the right, at crank angles 180, 270, 315 and 360 degrees. The piston stands at 95.6, 58.9, 25.3 and 9.6 mm from the head; the 12 cell layers between them are squeezed evenly, and each view has one colour for the density of the gas: blue at 1.18, cyan at 1.91, yellow at 4.44 and red at 11.77 kg/m³. Right, top: the pressure p₀ against the volume on logarithmic axes; the run lies on the grey isentrope from 101 kPa at full volume to 2541 kPa at a tenth of it. Right, bottom: the difference of p₀ to the isentrope over the crank angle for three time steps; it is largest near the top dead centre, minus 0.105 percent, minus 0.026 percent and minus 0.0066 percent at 360 degrees, and returns to zero at 540 degrees." width="800" height="513">
+
+For engine in-cylinder flow the mesh is moved by the mesher's plan, not by
+an expression (D404, D405). KoflCraft writes a **motion bundle**: a
+directory with `motion.json` and one mesh per epoch that carries a weight
+per node and body. Inside an epoch every node follows the bodies by
+
+    x(θ) = x₀ + Σ_b w_b · (s_b(θ) − s_b(θ_rest)) · a_b
+
+with the scalar law s_b of the body (a crank-slider, a harmonic or a table
+of the crank angle θ) and its axis a_b. A node of the piston has the weight
+1, a node of the head 0, the nodes in between slide along the liner. The
+solver reads the bundle (`[mesh_motion] bundle`), turns the time into the
+crank angle (`[engine] speed`, `start_angle`), moves the nodes on the motion
+device and takes the geometry and the swept volumes of the faces from it;
+everything else is the deforming mesh of stage MS0
+([gallery 296](#deforming-mesh)): the space conservation law holds to
+round-off and the walls of a body move with the velocity of its law.
+
+`engine_piston_bundle.toml` runs the bundle `examples/bundles/piston_box`
+(written by `foehn motion example`): a chamber of 86 × 86 mm between the
+head and a piston with 86 mm stroke on a 148 mm rod, compression ratio 10,
+12 × 10 × 10 hexahedra stored at the bottom dead centre, at 1200 rev/min.
+The closed gas volume between adiabatic walls must stay on the isentrope:
+
+| | p₀ (kPa) | exact (kPa) | error |
+|---|---|---|---|
+| top dead centre (360°), Δt = 0.25 ms (100 steps per stroke) | 2541.49 | 2544.17 | −1.05·10⁻³ |
+| the same with Δt = 0.125 ms and 0.0625 ms | 2543.49, 2544.00 | 2544.17 | −2.6·10⁻⁴, −6.6·10⁻⁵ |
+| after the revolution (540°), Δt = 0.25 ms | 101.328 | 101.325 | 3.2·10⁻⁵ |
+
+The error falls by four with half the time step (BDF2); the mass stays to
+10⁻¹⁵. `engine_piston_expression.toml` is the same chamber with the motion
+written as an expression (stage MS0): p₀, the volume and the mass of the
+two runs agree to about 10⁻¹⁴ over the whole revolution, so the run driven by a
+bundle is the run of stage MS0.
+
+<img src="../figures/gallery/engine_bundle_replay.png" alt="Top: two views of the upper half of a cut along the axis of a valve in a pipe, a narrow port on the left, a wide pipe on the right and the white valve head between them; the cells are coloured by the weight of the nodes, red (1) at the valve head falling to blue (0) at the right end of the pipe, blue in the port. In the left view the valve is 1 mm from its seat and the gap is a thin stripe; in the right view it is 8 mm away and the gap holds four cell layers coloured from blue at the seat to red at the valve. Bottom left: the lift over the crank angle, a smooth curve from 1 mm up to 8 mm at 180 degrees and back, and the domain volume, which falls by 200 cubic millimetres and returns. Bottom right: on a logarithmic axis the differences between the solver's replay and the mesher's certificate at 74 angles, all between 10⁻¹⁷ and 2·10⁻¹³, and the closure of the space conservation law at 10⁻¹⁵, far below the dashed bound at 10⁻¹²." width="800" height="443">
+
+**Replay without flow.** `foehn motion replay DIR` (tool `motion.replay`)
+moves every epoch of a bundle through its certified range on the motion
+device, exactly as a run would, and checks what a run relies on: positive
+volumes, the space conservation law of every cell (≤ 10⁻¹²), the quality
+limits of the bundle at every angle, the volume the bundle expects, the
+numbers of the mesher's certificate, the volumes of the two meshes at an
+epoch change, and with `--check-host` that the device gives the bits of the
+host's reference geometry. The picture shows the replay of KoflCraft's test
+bundle of a valve in a pipe (stage KE0): the solver finds the mesher's
+domain volume to 4·10⁻¹⁴, its smallest volume ratio to 10⁻¹⁵, its largest
+non-orthogonality to 10⁻¹³ degrees and its largest aspect ratio to
+1.2·10⁻¹³. All five KE0 bundles pass the 12 checks: cylinder and valve with
+one epoch, the same with 10 and 7 epochs of cell layers (at every change
+both meshes fill the same volume to 2·10⁻¹⁵), and a valve on a 720° lift
+table. The replay writes `replay.json`, `replay.csv` (one row per epoch and
+angle, with a digest of everything the device computed) and VTKHDF frames
+of the moved mesh.
+
+**Limits of stage EN0.** A run uses one epoch: a bundle with several
+epochs is read and replayed, but a run stops at the end of its epoch
+(MOV007) until the hand-over of stage EN1 exists. Seals and closed valves
+are refused (EN2). The solver's operators are still built again in every
+step, as in stage MS0. The motion kernels are single-source (D31) and the
+CUDA and HIP launchers are written, but the motion device has not run on a
+GPU yet: `foehn motion replay DIR --backend cuda --check-host` is the check
+to run there. **Known defect, already in stage MS0:** at a wall that
+accelerates along its normal (the piston) the pressure gradient of the
+wall cells assumes a zero normal gradient of the pressure, so the gas
+velocity in the cell layer at the piston is too small (2.7 instead of
+5.2 m/s at 270° here; the layers further in agree with the exact uniform
+compression to four digits), and the kinetic-energy ledger warns (BAL003).
+p₀, the mass and the density are not affected. The pictures above therefore
+show the density; the velocity field of this case is not yet to be trusted
+at the piston.
+
+Reproduce (the replays take a second each, each flow run 10 to 50 s):
+
+```sh
+cargo build --release -p foehncraft-cli
+target/release/foehn motion example output/engine/piston_box        # the bundle in examples/bundles/piston_box
+target/release/foehn motion replay examples/bundles/piston_box --out output/engine/replay_box --check-host
+target/release/foehn flow examples/cases/flow/engine_piston_bundle.toml --out output/engine/dt1 \
+  --set 'output.fields_times=[0.0125,0.01875,0.025]'
+target/release/foehn flow examples/cases/flow/engine_piston_bundle.toml --out output/engine/dt2 --set time.time_step=1.25e-4
+target/release/foehn flow examples/cases/flow/engine_piston_bundle.toml --out output/engine/dt4 --set time.time_step=6.25e-5
+target/release/foehn flow examples/cases/flow/engine_piston_expression.toml --out output/engine/expression
+# the mesher's valve bundle (KoflCraft, stage KE0): {"case": "valve_in_pipe", "lift_min": 0.001, "lift_max": 0.008, "gap_cells": 4}
+kofl motion build valve.config.json output/engine/valve
+target/release/foehn motion replay output/engine/valve --out output/engine/replay --frames 4 --check-host
+pip install matplotlib h5py numpy
+python3 -m tools.plot.engine_motion_bundle docs/figures/gallery output/engine/dt1 output/engine/dt2 output/engine/dt4 \
+  output/engine/replay output/engine/valve
+```
+
+Recipe: [engine-motion-bundle](../recipes/moving-solids.md#engine-motion-bundle). Case files: `examples/cases/flow/engine_piston_bundle.toml`, `engine_piston_expression.toml`; bundle `examples/bundles/piston_box`.

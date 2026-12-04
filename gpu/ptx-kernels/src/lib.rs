@@ -6,7 +6,8 @@
 //! in [`radiation`] moves the energy bundles of the radiation (step 29);
 //! `steam_state` in [`steam`] evaluates water and steam states (SF7a).
 //! `chemistry_react` in [`chemistry`] integrates the chemistry of the cells
-//! (SF2b).
+//! (SF2b). `motion_nodes`, `motion_faces` and `motion_cells` in [`motion`]
+//! move an epoch mesh of a motion bundle and compute its geometry (EN0).
 //!
 //! The wrappers only compute the thread index, build slices from the raw
 //! device pointers and their sizes, and call the body that the CPU backends
@@ -34,6 +35,7 @@ mod amg;
 mod chemistry;
 mod flow;
 mod fv;
+mod motion;
 mod particle;
 mod radiation;
 mod steam;

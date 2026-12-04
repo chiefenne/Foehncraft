@@ -34,6 +34,7 @@ pub mod journal;
 pub mod markdown;
 pub mod materials;
 pub mod mesh;
+pub mod motion;
 pub mod mpi;
 pub mod post;
 pub mod radiation;
@@ -414,6 +415,8 @@ pub fn registry() -> Vec<Entry> {
         entry::<expression::Eval>(),
         entry::<mesh::Process>(),
         entry::<mesh::SurfaceCheck>(),
+        entry::<motion::Replay>(),
+        entry::<motion::Example>(),
         entry::<flow::Run>(),
         entry::<flow::Read>(),
         entry::<flow::Page>(),

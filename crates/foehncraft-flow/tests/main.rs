@@ -26,6 +26,7 @@ mod cht;
 mod curvature;
 mod derived;
 mod energy;
+mod engine_bundle;
 mod fluids;
 mod health;
 mod heat_pipe;

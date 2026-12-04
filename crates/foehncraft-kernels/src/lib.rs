@@ -46,7 +46,10 @@
 //!   fugacities and departure enthalpies and the phase equilibrium at a
 //!   droplet surface at high pressure (ECN Spray A, SA1);
 //! - [`species`]: the properties of an ideal-gas mixture (stage SF1):
-//!   NASA-7 specific heat, Chapman–Enskog viscosity, Wilke and Mathur rules.
+//!   NASA-7 specific heat, Chapman–Enskog viscosity, Wilke and Mathur rules;
+//! - [`motion`]: the geometry of a moving mesh (engine stage EN0): node
+//!   positions from the weights of a motion bundle, face area vectors and
+//!   centroids, swept volumes, cell volumes and centroids.
 //!
 //! Each kernel is a *body*: a function that computes the result for one
 //! index (one face, one cell, one matrix row). A backend supplies the loop:
@@ -86,6 +89,7 @@ pub mod flow;
 pub mod fv;
 pub mod humid;
 pub mod liquids;
+pub mod motion;
 pub mod nucleation;
 pub mod particle;
 pub mod radiation;

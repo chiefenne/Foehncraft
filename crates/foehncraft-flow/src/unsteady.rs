@@ -1250,8 +1250,9 @@ fn run_one<F: FnMut(&str)>(
     let moving = imprint.is_some() || deform.is_some();
     if let Some(d) = &deform {
         lg.line(&format!(
-            "deforming mesh (D91, stage MS0): the nodes move by [mesh_motion] displacement; volume \
-             {:.6e} m³ at t = {:.6e} s; the solver is built again on the moved mesh in every step",
+            "deforming mesh (D91, stage MS0): {}; volume {:.6e} m³ at t = {:.6e} s; the solver is \
+             built again on the moved mesh in every step",
+            d.describe(),
             d.volume(),
             d.time
         ));
@@ -4098,6 +4099,8 @@ fn run_one<F: FnMut(&str)>(
                 volume_ratio_min: d.volume_ratio.0,
                 volume_ratio_max: d.volume_ratio.1,
                 closure_max: gcl_worst,
+                crank_angle: d.crank().map(|c| c.0),
+                device: d.crank().map(|c| c.1),
             }),
         }),
         datums: datum_summary,
