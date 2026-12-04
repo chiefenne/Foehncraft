@@ -574,6 +574,10 @@ struct SuiteArgs {
     /// Iterations (steady) or time steps (transient) per run.
     #[arg(long)]
     iterations: Option<usize>,
+    /// Comma-separated radiation bundle counts of `cht-pipes-radiation`
+    /// (a sweep of the ray count; default 100000).
+    #[arg(long, value_delimiter = ',')]
+    bundles: Option<Vec<u64>>,
     /// CPU threads (default: all cores).
     #[arg(long)]
     threads: Option<usize>,
@@ -1220,6 +1224,7 @@ fn suite(a: SuiteArgs, out: Out) -> Result<Done> {
         cases: a.cases,
         sizes: a.sizes,
         iterations: a.iterations,
+        bundles: a.bundles,
         threads: a.threads,
         backend: a.backend,
         ptx: a.ptx,

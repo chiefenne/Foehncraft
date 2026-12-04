@@ -1,0 +1,1 @@
+- **Benchmark suite: what the rays cost.** `foehn bench suite --bundles 100000,1000000,...` sweeps the Monte Carlo ray count of the radiation case; the result files record `bundles` and `radiation_interval`, and the generated results page has a "Radiation cost" table (overhead against the run without radiation, microseconds per bundle).

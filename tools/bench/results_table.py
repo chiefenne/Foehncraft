@@ -91,6 +91,52 @@ def machine(r: dict) -> str:
     return s
 
 
+def radiation_cost(ok: list[dict]) -> list[str]:
+    """Rows of the radiation cost: each radiation run against the run without
+    radiation (same machine, backend, threads, cells and iterations)."""
+    base = {}
+    for r in ok:
+        if r["case"]["id"] == "cht-concentric-pipes":
+            c = r["case"]
+            base[(machine(r), c["backend"], c["threads"], c["cells"], c["iterations"])] = (
+                r["metrics"]["seconds_per_iteration"]
+            )
+    rows = []
+    for r in ok:
+        c = r["case"]
+        if c["id"] != "cht-concentric-pipes-radiation" or not c.get("bundles"):
+            continue
+        t0 = base.get((machine(r), c["backend"], c["threads"], c["cells"], c["iterations"]))
+        if t0 is None:
+            continue
+        t = r["metrics"]["seconds_per_iteration"]
+        over = t - t0
+        interval = c.get("radiation_interval") or 1
+        us = over * interval / c["bundles"] * 1e6
+        rows.append(
+            (machine(r), c["backend"], c["cells"], c["bundles"],
+             f"| {machine(r)} | {c['backend']} | {c['cells']:,} | {c['bundles']:,} | "
+             f"{t0:.3g} | {t:.3g} | {over:.3g} | {100 * over / t0:.0f} % | {us:.3g} |")
+        )
+    if not rows:
+        return []
+    rows.sort(key=lambda x: x[:4])
+    return [
+        "## Radiation cost (concentric pipes)",
+        "",
+        "The pipes run with radiation against the run without it on the same "
+        "mesh. Overhead = time per iteration with radiation minus without; "
+        "µs per bundle = overhead × radiation interval / bundles (one radiation "
+        "call every `interval` iterations).",
+        "",
+        "| Machine | Backend | Cells | Bundles per call | s/it without | s/it with | "
+        "Overhead s/it | Overhead | µs per bundle |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|",
+        *[x[-1] for x in rows],
+        "",
+    ]
+
+
 def num(x, fmt="{:.3g}") -> str:
     return "–" if x is None else fmt.format(x)
 
@@ -156,6 +202,7 @@ def render(runs: list[dict]) -> str:
                     f"({r['metrics'].get('note', 'out of memory')})"
                 )
         out.append("")
+    out += radiation_cost(ok)
     return "\n".join(out)
 
 

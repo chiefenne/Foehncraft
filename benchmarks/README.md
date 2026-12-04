@@ -35,6 +35,20 @@ the files into `benchmarks/results/` and open a pull request.
 
 The same function is the tool `bench.suite` (also in `foehn mcp`).
 
+## What the rays cost
+
+To see how the number of Monte Carlo rays (bundles) slows the calculation, run
+the pipes without radiation and with a sweep of the ray count on the same mesh:
+
+```
+foehn bench suite --cases cht-pipes,cht-pipes-radiation --sizes 100000 \
+  --bundles 100000,1000000,10000000
+```
+
+Each radiation file records `bundles` and `radiation_interval`; the generated
+table has a section "Radiation cost" with the overhead per iteration against
+the run without radiation and the microseconds per bundle.
+
 ## The results table
 
 `python -m tools.bench.results_table` rebuilds
