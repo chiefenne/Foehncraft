@@ -14,7 +14,9 @@ with the `cuda` feature, then runs `foehn bench suite` three times:
    CPU kinetic energy within the tolerance (this is the check of the
    tolerance 1e-6 on a GPU);
 3. GPU on the ladder 0.1M to 100M cells (stops at the memory of the GPU),
-   10 iterations, recording its own references.
+   10 iterations, all four suite cases, recording its own references;
+4. GPU radiation ray sweep: the concentric pipes without radiation and with
+   100000, 1M and 10M rays per call (the "Radiation cost" table).
 
 The reports are `output/bench-colab/` (one bench.json per run) and the table
 printed at the end. Takes about 20 to 30 minutes on a free Colab T4.
@@ -42,6 +44,16 @@ def gpu_info() -> tuple[str, float]:
     return name, float(mib) / 1024.0
 
 
+def memory_type(name: str) -> str | None:
+    """Memory type of well-known NVIDIA data-centre GPUs (not detectable)."""
+    for key, kind in (("H200", "HBM3e"), ("H100", "HBM3"), ("A100", "HBM2e"),
+                      ("V100", "HBM2"), ("T4", "GDDR6"), ("L4", "GDDR6"),
+                      ("A10", "GDDR6")):
+        if key in name:
+            return kind
+    return None
+
+
 def suite(*args: str) -> int:
     return cloud.sh([str(cloud.FOEHN), "bench", "suite", *args], check=False)
 
@@ -57,7 +69,7 @@ def main() -> int:
     cloud.cuda_paths()
     cloud.kernels(cc)
     cloud.cli("cuda")
-    mem_type = "GDDR6" if "T4" in name else None
+    mem_type = memory_type(name)
     extra = ["--submitter", a.submitter] if a.submitter else []
     gextra = ["--gpu-name", name, "--gpu-memory-gib", f"{gib:.1f}"] + (["--gpu-memory-type", mem_type] if mem_type else [])
     small = ["--sizes", "100000,400000", "--iterations", "10"]
@@ -74,6 +86,12 @@ def main() -> int:
     print("== 3. GPU size ladder", flush=True)
     status |= suite(*ladder, "--backend", "cuda", "--record-reference",
                     "--references", str(OUT / "ref_gpu.json"), "--out", str(OUT / "gpu-ladder"),
+                    *gextra, *extra)
+    print("== 4. Radiation ray sweep on the GPU", flush=True)
+    status |= suite("--cases", "cht-pipes,cht-pipes-radiation", "--sizes", "100000",
+                    "--iterations", "10", "--bundles", "100000,1000000,10000000",
+                    "--backend", "cuda", "--record-reference",
+                    "--references", str(OUT / "ref_rays.json"), "--out", str(OUT / "gpu-rays"),
                     *gextra, *extra)
     runs, errors = load(OUT.glob("*/bench-*.json"))
     print("\n== Results (copy everything below into the project thread)\n")
