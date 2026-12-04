@@ -1,0 +1,105 @@
+# A tube with two rarefactions (step 33, stage AS3b, check V2).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/shock_tube_two_rarefactions.toml
+#
+# The tube of shock_tube_sod.toml with one gas, 101 325 Pa and 300 K, that
+# moves apart from the middle at 293.45 m/s to either side (Mach 0.845):
+# two rarefactions run outwards and leave a gas at rest between them, at
+# 27.4 % of the pressure and 39.6 % of the density (Toro 2009, the pattern
+# of his test 2 at a lower speed). No shock: the shock flux stays off but
+# for the first steps. Both ends are outlets at the pressure of the gas;
+# the run ends at 0.477 ms, before a wave reaches an end.
+#
+# With the speeds of Toro's test 2 (Mach 2.7 apart, nearly a vacuum in the
+# middle) the run stops in its first steps with a negative pressure
+# (CMP003): the pressure correction is linear in the density.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.0025, 0.0025]
+cells = [400, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air, constant heat capacities, nearly inviscid"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 1.0e-6
+viscosity = 1.0e-7
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+# the two states and the exact solution; R = 8.314462618/0.0289647 J/(kg K),
+# gamma = c_p/(c_p - R) of the gas above
+[analytic]
+type = "shock-tube"
+position = 0.5
+left_pressure = 101325.0
+left_temperature = 300.0
+left_velocity = -293.4479
+right_pressure = 101325.0
+right_temperature = 300.0
+right_velocity = 293.4479
+gas_constant = 287.0550228
+heat_capacity_ratio = 1.3998287
+
+[initial]
+from_analytic = true
+
+[boundary.xmin]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 1e-06
+end_time = 0.000477
+
+# a time step with a shock: under-relaxed outer iterations until the step
+# has converged (section 9.5 of the step page)
+[solver]
+outer_iterations = 20
+outer_tolerance = 1e-8
+
+[solver.momentum]
+relaxation = 0.7
+
+[verification]
+require_convergence = false
+
+[[output.lines]]
+name = "axis"
+from = [0.00125, 0.00125, 0.00125]
+to = [0.99875, 0.00125, 0.00125]
+points = 400
+
+[output]
+wall_csv = false

@@ -271,6 +271,13 @@ pub fn features_in_use(case: &FlowCase) -> Vec<&'static str> {
         }) {
             f.push("compressible.boundaries");
         }
+        // stage AS3b: the shock flux
+        if case
+            .compressible
+            .is_some_and(|c| c.flux == crate::compressible::FluxForm::Hybrid)
+        {
+            f.push("compressible.hybrid_flux");
+        }
     }
     let solid = case
         .regions
@@ -810,6 +817,21 @@ pub fn of_run(case: &FlowCase, rep: &FlowReport) -> Vec<Limitation> {
                 ),
             ));
         }
+        if c.shock_faces_max > 0 {
+            out.push(Limitation::new(
+                diag::CMP_SHOCK_FLUX,
+                Some("compressible.hybrid_flux"),
+                format!(
+                    "the shock flux of the hybrid form acted on {} of the {} interior faces at \
+                     the end of the run ({:.1} %; at most {} during the run): the fluxes of \
+                     mass, momentum and total energy are first order there",
+                    c.shock_faces,
+                    c.interior_faces,
+                    100.0 * c.shock_faces as f64 / c.interior_faces.max(1) as f64,
+                    c.shock_faces_max
+                ),
+            ));
+        }
         for b in &c.supersonic_outflow {
             out.push(Limitation::new(
                 diag::CMP_SUPERSONIC,
@@ -944,6 +966,7 @@ mod tests {
             "compressible.total_energy",
             "compressible.coupled",
             "compressible.boundaries",
+            "compressible.hybrid_flux",
             "cht.transient",
             "cht.steady",
             "cht.turbulent",

@@ -1,0 +1,109 @@
+# The shock tube of Sod (step 33, stage AS3b, check V2).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/shock_tube_sod.toml
+#
+# A tube of 1 m with an ideal gas at rest: 101 325 Pa and 300 K left of the
+# middle, a tenth of the pressure and an eighth of the density (240 K)
+# right of it (Sod 1978). At t = 0 the wall between them is gone: a shock
+# and a contact surface run to the right, a rarefaction to the left. The
+# exact solution is that of the Riemann problem (Toro 2009, chapter 4):
+# 30 715 Pa and 272.2 m/s between the rarefaction and the shock, the shock
+# at 514 m/s. The run ends at 0.68 ms, before a wave reaches an end.
+#
+# `[analytic] type = "shock-tube"` holds the two states: the run starts
+# from them (`from_analytic`) and `tools/plot/shock_tube.py` draws the
+# result over the exact solution.
+#
+# `flux = "hybrid"` adds the shock flux: the pressure behind the shock
+# rises without the overshoot of 21 % of its jump that the pressure-based
+# flux leaves there.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.0025, 0.0025]
+cells = [400, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air, constant heat capacities, nearly inviscid"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 1.0e-6
+viscosity = 1.0e-7
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+# the two states and the exact solution; R = 8.314462618/0.0289647 J/(kg K),
+# gamma = c_p/(c_p - R) of the gas above
+[analytic]
+type = "shock-tube"
+position = 0.5
+left_pressure = 101325.0
+left_temperature = 300.0
+right_pressure = 10132.5
+right_temperature = 240.0
+gas_constant = 287.0550228
+heat_capacity_ratio = 1.3998287
+
+[initial]
+from_analytic = true
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 1e-06
+end_time = 0.00068
+
+# a time step with a shock: under-relaxed outer iterations until the step
+# has converged (section 9.5 of the step page)
+[solver]
+outer_iterations = 20
+outer_tolerance = 1e-8
+
+[solver.momentum]
+relaxation = 0.7
+
+[verification]
+require_convergence = false
+
+[[output.lines]]
+name = "axis"
+from = [0.00125, 0.00125, 0.00125]
+to = [0.99875, 0.00125, 0.00125]
+points = 400
+
+[output]
+wall_csv = false

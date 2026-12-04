@@ -322,10 +322,11 @@ pub enum FluxForm {
 /// change of the pressure by its own size stays below 0.001).
 pub const BLENDING_THRESHOLD: f64 = 0.005;
 
-/// The compression of a face, the fall of the normal velocity from one
-/// cell to the next over the speed of sound, at which the shock flux sets
-/// in; it acts fully at twice the value. With it the flux leaves the
-/// kinks of a rarefaction alone, which the pressure switch sees as well.
+/// The compression of a cell, the largest fall of the normal velocity
+/// across one of its faces over the speed of sound, at which the shock
+/// flux sets in; it acts fully at twice the value. With it the flux leaves
+/// the kinks of a rarefaction alone, which the pressure switch sees as
+/// well.
 pub const COMPRESSION_THRESHOLD: f64 = 0.02;
 
 /// The speed of the shock flux is this factor times |c − |u_n||, the
@@ -1538,6 +1539,22 @@ impl Flow {
                 o.1.push(v);
             }
         }
+        // the blending factor κ of the shock flux (stage AS3b): the largest
+        // of the faces of a cell
+        if let Some(sh) = st.shock.as_ref() {
+            let d = &self.disc;
+            let mut kappa = vec![0.0f64; nc];
+            if sh.kappa.len() == d.n_interior {
+                for (f, &k) in sh.kappa.iter().enumerate() {
+                    for c in [d.owner[f] as usize, d.neighbour[f] as usize] {
+                        if c < nc {
+                            kappa[c] = kappa[c].max(k);
+                        }
+                    }
+                }
+            }
+            out.push(("flux_blending".to_string(), kappa));
+        }
         self.phys.all_speed_fields = Some(std::sync::Arc::new(out));
         Ok(())
     }
@@ -2211,9 +2228,9 @@ impl Flow {
     /// momentum  F_f += k_f ρ̄ (u_P − u_N)                 (and ṁ_f carries u)
     /// energy    E_f += k_f [ρ̄ (H_P − H_N) − (p_P − p_N)]  (and ṁ_f carries H)
     ///
-    /// κ_f = blending(max(ν_P, ν_N), ν₀) · blending(σ_f, σ₀)
-    /// ν_c = |Σ (p_N − p_c)/d| / Σ (p_N + p_c)/d     over the faces of cell c
-    /// σ_f = max(0, (u_P − u_N)·n̂) / c_f
+    /// κ_f = blending(max(ν_P, ν_N), ν₀) · blending(max(σ_P, σ_N), σ₀)
+    /// ν_c = |Σ (p_N − p_c)/d| / Σ (p_N + p_c)/d      over the faces of cell c
+    /// σ_c = max of max(0, (u_P − u_N)·n̂) / c_f       over the faces of cell c
     /// a_f = clamp(2 |c_f − |u_n||, ¼ c_f, |u_n| + c_f)
     /// ```
     ///
@@ -2224,10 +2241,15 @@ impl Flow {
     /// Mach number, so that it is far below ν₀ (`blending_threshold`)
     /// there, κ = 0 and the flux is the pressure-based one bit for bit. It
     /// does not see a shear layer or a contact surface (no pressure
-    /// change). σ is the Mach number of the compression across the face
-    /// (σ₀ = [`COMPRESSION_THRESHOLD`]): the flux acts where the gas is
-    /// compressed, not at the kinks of a rarefaction. Both do not depend
-    /// on the frame, so a running shock is found as a standing one.
+    /// change). σ is the Mach number of the largest compression across a
+    /// face of the cell (σ₀ = [`COMPRESSION_THRESHOLD`]): the flux acts
+    /// where the gas is compressed, not at the kinks of a rarefaction.
+    /// Both do not depend on the frame, so a running shock is found as a
+    /// standing one. Both are values of the cells, and a face takes the
+    /// larger of its two: every face of a cell in a shock carries the
+    /// flux, also the faces along the shock. With the faces across the
+    /// shock alone a plane shock breaks up along its length (the plane
+    /// nozzle of stage AS3 diverged in 130 iterations).
     ///
     /// The speed a is twice that of the slowest sound wave through the
     /// face, not the largest wave speed |u_n| + c of the central scheme
@@ -2312,6 +2334,22 @@ impl Flow {
             .zip(&sum)
             .map(|(a, b)| if *b > 0.0 { a.abs() / b } else { 0.0 })
             .collect();
+        // the compression of the cells: the largest of their faces
+        let mut squeeze = vec![0.0f64; nc];
+        for f in 0..ni {
+            let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
+            if o >= nc || n >= nc {
+                continue;
+            }
+            let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
+            let area = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+            let normal = |c: usize| (u[0][c] * s[0] + u[1][c] * s[1] + u[2][c] * s[2]) / area;
+            let wf = d.weight[f];
+            let c = wf * sound(o) + (1.0 - wf) * sound(n);
+            let sigma = (normal(o) - normal(n)).max(0.0) / c;
+            squeeze[o] = squeeze[o].max(sigma);
+            squeeze[n] = squeeze[n].max(sigma);
+        }
         let mut faces = 0;
         for f in 0..ni {
             let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
@@ -2326,7 +2364,7 @@ impl Flow {
             let wf = d.weight[f];
             let c = wf * sound(o) + (1.0 - wf) * sound(n);
             let mut kappa = blending(switch[o].max(switch[n]), sh.threshold)
-                * blending((uo - un).max(0.0) / c, COMPRESSION_THRESHOLD);
+                * blending(squeeze[o].max(squeeze[n]), COMPRESSION_THRESHOLD);
             if steady && previous.len() == ni {
                 kappa = BLENDING_RELAXATION * kappa + (1.0 - BLENDING_RELAXATION) * previous[f];
                 if kappa < 1e-6 {
@@ -2519,6 +2557,20 @@ pub struct Summary {
     pub interior_faces: usize,
     /// The limiter of the upwind-biased face density.
     pub limiter: Limiter,
+    /// The face flux (`[compressible] flux`; stage AS3b).
+    pub flux: FluxForm,
+    /// With the hybrid flux: the pressure switch at which the shock flux
+    /// sets in (`[compressible] blending_threshold`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blending_threshold: Option<f64>,
+    /// With the hybrid flux: the interior faces the shock flux acted on
+    /// at the end of the run (CMP008), of `interior_faces`.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub shock_faces: usize,
+    /// With the hybrid flux: the largest number of such faces of one
+    /// outer iteration of the run.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub shock_faces_max: usize,
     /// The pressure outlets with faces whose outflow was supersonic at the
     /// end of the run: the given pressure is not imposed there (CMP006).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -2619,12 +2671,21 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
         multigrid_fallbacks: st.fallbacks,
         upwind_faces: st.upwind_faces,
         limited_faces: st.limited_faces,
-        interior_faces: if st.upwind_faces > 0 {
+        interior_faces: if st.upwind_faces > 0 || st.shock.as_ref().is_some_and(|s| s.faces_max > 0)
+        {
             fl.disc.n_interior
         } else {
             0
         },
         limiter: st.limiter,
+        flux: if st.shock.is_some() {
+            FluxForm::Hybrid
+        } else {
+            FluxForm::PressureBased
+        },
+        blending_threshold: st.shock.as_ref().map(|s| s.threshold),
+        shock_faces: st.shock.as_ref().map_or(0, |s| s.faces),
+        shock_faces_max: st.shock.as_ref().map_or(0, |s| s.faces_max),
         supersonic_outflow: counted(|e| e.supersonic),
         choked_inflow: counted(|e| e.choked),
         reflecting: st.reflecting.clone(),

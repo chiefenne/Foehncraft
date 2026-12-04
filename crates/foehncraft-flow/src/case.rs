@@ -5831,11 +5831,16 @@ pub(crate) fn write_fields(
         } else {
             ""
         },
-        if fl.phys.all_speed_fields.is_some() {
-            "; mach 1; sound_speed m/s; compressibility kg/(m3 Pa); total_energy J/kg; \
-             total_enthalpy J/kg; entropy J/(kg K)"
-        } else {
-            ""
+        match &fl.phys.all_speed_fields {
+            Some(f) if f.iter().any(|(n, _)| n == "flux_blending") => {
+                "; mach 1; sound_speed m/s; compressibility kg/(m3 Pa); total_energy J/kg; \
+                 total_enthalpy J/kg; entropy J/(kg K); flux_blending 1"
+            }
+            Some(_) => {
+                "; mach 1; sound_speed m/s; compressibility kg/(m3 Pa); total_energy J/kg; \
+                 total_enthalpy J/kg; entropy J/(kg K)"
+            }
+            None => "",
         },
         match &fl.state.turbulence {
             Some(t) if t.zeta.is_some() => {
