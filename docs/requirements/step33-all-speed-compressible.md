@@ -1,0 +1,416 @@
+# Step 33: all-speed compressible flow (L10)
+
+Maintainer decisions of 2026-12-04 (seven cards of the all-speed
+assessment, which followed card 4 of the engine assessment: "plan it now,
+in parallel"). This page is the detail of L10 and of the gas part of L23,
+stage MS8 of the [moving solids plan](../assessments/moving-solids-reed-valves-plan.md)
+and stage EN6 of the engine plan (step 32). Ids taken by this page: D414 to
+D420 and the diagnostic family `CMP`. No new L row: L10 and L23 carry it.
+
+Nothing on this page is built yet. Section 9 says which stage builds what;
+the keys of section 6 and the codes of section 7 are fixed here so that the
+stages, the engine track and the tools can rely on them.
+
+## 1. Why, and what was decided
+
+The low-Mach form of stage 7c (D151) splits the pressure into a
+thermodynamic pressure p₀(t), one number per fluid part, which enters the
+density, and a dynamic pressure, which drives the flow and does not enter
+the density. That removes sound waves and is exact as the Mach number goes
+to zero. It cannot run:
+
+| Flow | Why the low-Mach form fails |
+|---|---|
+| Blow-down of a cylinder into a port (two pressures in one connected domain) | there is no single p₀ |
+| A choked valve or reed gap, an under-expanded jet | the mass flow is limited by the sound speed; without ρ(p) the flow never chokes |
+| Intake flow at Mach 0.3 to 0.6 | the density follows the dynamic pressure by 5 to 15 % |
+| Pressure waves in ports, knock, any transonic machine | sound waves do not exist in the low-Mach form |
+
+ENE004 already warns above Mach 0.3. The decisions:
+
+| Id | Question | Decision |
+|---|---|---|
+| D414 | Which approach leads? | Pressure-based all-speed in conservative form, as an extension of the present solver, plus the hybrid central shock flux in the first milestone (stage AS3b). A density-based solver is not built; the semi-implicit variant stays a later option |
+| D415 | Which energy form? | Specific total energy in conservative form, solved for the temperature increment |
+| D416 | Which algorithms? | PISO, SIMPLEC and the coupled algorithm from the start (stage AS1b); no speed study |
+| D417 | Scope of the first milestone? | Ideal gas up to about Mach 3 and real gas (cubic equations of state, property tables; stage AS4b). Far field and hypersonic flow later |
+| D418 | What happens to the low-Mach form? | Both stay. All-speed is opt-in, `[energy] density = "compressible"`; every other case is bit for bit as before |
+| D419 | Non-reflecting boundaries? | In the first milestone (stage AS3); plenum and far field later |
+| D420 | When? | Now, stage by stage, on keyword branches off `dev-integration`; each stage waits for the maintainer's test on his machine |
+
+## 2. What exists and what changes
+
+| Piece | Today | Change |
+|---|---|---|
+| Collocated finite volumes, Rhie–Chow flux independent of relaxation and time step (D19, D27) | built | the pressure term stays; the face density becomes an upwind-biased, limited value; the size of the pressure damping must be right at both ends of the Mach range (section 3.2) |
+| Pressure correction: symmetric matrix, conjugate gradients with aggregation multigrid (D35) | built | two more terms (section 3.1); non-symmetric at finite Mach number; identical to today when ψ = 0 |
+| PISO with BDF1, BDF2, Crank–Nicolson and outer iterations; SIMPLEC and SIMPLE | built | same loops; density and energy join the outer iterations |
+| Coupled algorithm (D176), flexible GMRES, SIMPLE-type preconditioner | built | the continuity row and the pressure block take the compressibility terms (D416) |
+| Low-Mach variable density ρ(T, p₀), closed-volume p₀(t) (D151) | built | untouched; all-speed is a third value of the same switch (D418) |
+| Energy: temperature solve with the residual in enthalpy (D150), optional dp₀/dt and viscous heating | built | a total-energy residual with the same "solve for the temperature increment" technique; kinetic energy and pressure work become exact terms (D415) |
+| Equation of state: constant, ideal gas, curves of T; absolute pressure values (D239) | built | ρ(p, T) and ψ = (∂ρ/∂p)_T in every cell; cubic equations and (p, T) tables (D417) |
+| Boundary conditions for incompressible flow | built | total conditions with the Mach number, outlets that know supersonic outflow, non-reflecting ends (D419) |
+| Deforming meshes with exact swept volumes (MS0, D91) | built | the grid flux enters the compressible continuity and energy rows; the wall work gets its ledger row |
+| Ledgers (D88, D119), first-law summary, exact reductions (D31), CPU and GPU bitwise | built | the total energy closes to round-off by construction |
+| Reduction multigrid for convection-dominated matrices (D179, D180) | built for momentum and turbulence | first candidate for the non-symmetric pressure matrix |
+| Peng–Robinson mixture kernel of the sprays (`kernels/realfluid.rs`, SA1) | built for the droplet surface and film | reused for the gas phase (stage AS4b) |
+
+## 3. Method
+
+### 3.1 Equations and unknowns (D414)
+
+Unknowns are the pressure, the velocity and the temperature, as today. The
+pressure is stored relative to the operating pressure, so that small
+dynamic pressures keep their digits at low Mach number; the density uses
+the absolute value (D239).
+
+- **Density.** ρ = ρ(p, T, composition) with the local pressure, and
+  ψ = (∂ρ/∂p)_T from the same property data (the rule of D92: one data
+  set, no second fit). Ideal gas: ρ = pM/(RT), ψ = M/(RT). The sound speed
+  is c² = (c_p/c_v)/ψ.
+- **Continuity.** The time term with the volumes of each time level and
+  the flux relative to moving faces (D91), as in stage 7c; the density
+  change now comes from the pressure too.
+- **Pressure correction.** With ρ′ = ψ p′ the mass flux correction has two
+  parts, ρ u′ (as today) and ψ p′ u (new):
+
+      ψ V a₀/Δt · p′  +  Σ_f ψ_f (u·S)_f p′_upwind  −  Σ_f c_f (p′_N − p′_P)  =  − mass defect
+
+  with c_f the coefficient of today and a₀ that of the time scheme. The
+  first term is the storage of mass by compression, the second carries
+  pressure information with the flow, the third is today's elliptic part.
+  At low Mach number the third rules, at high Mach number the second: the
+  equation changes its character with the local Mach number by itself, and
+  no switch is involved. With ψ = 0 it is today's equation.
+- **Linearisation.** The product ρu in the continuity row is linearised in
+  both factors (Newton), following Denner (2018).
+- **Momentum.** As today; the −⅔ μ ∇·u part of the viscous stress is
+  checked in AS1 and added where it is missing.
+
+### 3.2 Face flux and shock capturing
+
+- The face density is upwind-biased and second order, with the limiters of
+  D25 and D237. For a uniform density it is today's value.
+- The Rhie–Chow pressure term is needed at low Mach number against
+  checkerboards and must become small at high Mach number. Stage AS1
+  compares two published forms that need no switch: the momentum-weighted
+  interpolation of Bartholomew et al. (2018) and an AUSM-type scaling
+  (Liou 2006). The judges are the checks V1 and V6 (section 10); one form
+  is kept, and it stays independent of time step and relaxation (D27).
+- Gradients of pressure and density are limited at shocks. The fraction of
+  faces where a limiter acts is written to the run record, so a
+  first-order fallback is never silent (`CMP004`).
+- **Hybrid flux (D414, stage AS3b).** A central flux of the
+  Kurganov–Tadmor type is blended with the pressure-based flux by a fixed,
+  smooth function of the local Mach number and the local acoustic Courant
+  number (Kraposhin, Bovtrikova & Strijhak 2015). One flux per face for
+  mass, momentum and total energy, so the scheme stays conservative. Below
+  the blending threshold the function is exactly zero and the low-Mach
+  results do not change. The threshold has one fixed default and is a
+  named key; the blending field is an output and its activity a number of
+  the run record (`CMP008`).
+
+### 3.3 Energy (D415)
+
+The residual is that of the specific total energy E = e + ½|u|² in
+conservative form: the storage of ρE, the flux ṁ (h + ½|u|²), heat
+conduction, the work of the viscous stress, the enthalpy carried by
+diffusing species, and the sources. It is solved for the temperature
+increment with ρ c_v on the diagonal, the technique of D150, so heat
+conduction stays implicit in the temperature and one matrix spans the
+materials of a conjugate case. What is conserved is exact; the
+linearisation only affects the convergence. The temperature follows from
+the energy by the inversion of D92 (Newton's method, safeguarded).
+
+A temperature form with a local c_p and a "compressible" label is not
+offered: it puts the shock in the wrong place. Kinetic energy lost by
+numerical damping becomes heat inside the conserved total, as at a real
+shock, and the amount is a row of the first-law summary.
+
+### 3.4 Time integration and linear solves (D416)
+
+- **Transient.** PISO with outer iterations (Issa 1986 gives the
+  compressible form); density, energy and properties are refreshed inside
+  the loop, species before energy. BDF2 with its bounding (D28) at shocks;
+  Crank–Nicolson stays for waves that must not be damped.
+- **Step control.** Two Courant numbers are reported and can be limited:
+  that of the flow (`time.max_cfl`) and that of the sound speed
+  (`time.max_acoustic_cfl`). The acoustic one matters only where waves
+  are wanted; elsewhere it may be large.
+- **Steady.** SIMPLEC with the same pressure equation, and the coupled
+  algorithm with its pseudo-time steps.
+- **Coupled algorithm (D176).** The continuity row becomes D(ρ δu) + C δp
+  with C the two new terms; the SIMPLE-type preconditioner takes C into
+  its pressure block. The energy stays segregated. This is a feature
+  extension: only the terms needed, no speed study (the rule of AGENTS.md
+  on solver speed stands).
+- **Pressure solve.** Conjugate gradients when ψ = 0 (today's path,
+  untouched); BiCGStab otherwise, with a multigrid preconditioner. Two
+  candidates are measured in AS1 and AS5: the reduction multigrid of D179
+  and the aggregation hierarchy of the symmetric part. The fall-back is
+  the Jacobi preconditioner. The time term adds to the diagonal, so the
+  matrix gets easier as the step shrinks and the Mach number grows.
+
+### 3.5 Boundary conditions (D419, stage AS3)
+
+| Condition | Change |
+|---|---|
+| Total-pressure inlet | total pressure and total temperature with the isentropic relations at the local Mach number; subsonic and choked |
+| Mass-flow inlet | density from the local pressure and the given temperature |
+| Static-pressure outlet | the pressure is imposed while the outflow is subsonic and extrapolated when it is supersonic (`CMP006`); backflow with total conditions |
+| Non-reflecting inlet and outlet | characteristic form (Poinsot & Lele 1992) with a relaxation length; needed for ports, since a fixed pressure reflects every wave |
+| Walls, symmetry, periodic, conjugate and sliding interfaces | unchanged in kind; a moving wall does the work p V̇_f, booked in the ledger |
+| Plenum (an outlet tied to a lumped volume), far field (Riemann invariants) | later |
+
+### 3.6 Moving meshes and the ledger (stage AS4)
+
+- The swept volumes of MS0 are exact (closure 1e-12). The flux of total
+  energy through a moving face is ṁ_rel (h + ½|u|²) + p V̇_f, with ṁ_rel
+  the mass flux relative to the face and V̇_f its swept volume per time.
+  At a moving wall ṁ_rel = 0 and p V̇_f is the work of the wall.
+- A uniform state stays uniform on a moving mesh, also with a variable
+  density (check V7a). The piston check MS0.2 is repeated with the
+  all-speed form; the entropy stays constant to the order of the scheme
+  and never falls.
+- Mass and total energy close to round-off in every step. The first-law
+  summary gets its missing row, the work on moving walls; this closes the
+  open item "piston work" of the energy ledger.
+- For the engine track: an epoch event transfers ρ, ρu and ρE, so mass,
+  momentum and total energy pass exactly; each closed or open region has
+  its own pressure field by itself, so "p₀ per closed region" is not
+  needed in the all-speed form.
+
+### 3.7 Real gas (D417, stage AS4b)
+
+Density, ψ, sound speed, c_v and the departure of the energy from the
+Peng–Robinson mixture equation that the spray kernels already have
+(bitwise on CPU and GPU); Soave–Redlich–Kwong beside it. The temperature
+follows from the total energy by Newton's method with the real c_v.
+Property tables in (p, T) are read by the kernels (D96), never library
+calls in the kernels (L23). Transport properties at high pressure come
+from a published correlation (the dense-fluid factors of Chung et al.
+1988, which the spray film of SA2 already uses, are the first candidate). Transcritical injection is not promised by
+the first milestone (risk A13).
+
+### 3.8 What follows the first milestone
+
+Species, reacting flows and sprays on the compressible density (AS7:
+the mixture density and the chemistry sub-step take the local pressure;
+the parcel energy source includes the kinetic energy); turbulence items
+(AS8: wall functions with a density change, viscous heating in the total
+energy, the strong-shock diffuser); the under-expanded jet and the poppet
+valve (AS9); far field, plenum, liquids with a sound speed and the
+semi-implicit variant (AS10). The volume of fluid and the two-fluid model
+stay on the incompressible and low-Mach forms.
+
+## 4. GPU
+
+New kernels are face or cell loops with single-source bodies, as today:
+the face density with its limiter, the compressible continuity row, the
+total-energy residual, kinetic energy and viscous work, the boundary
+relations. The matrix keeps the stencil and pattern of today's pressure
+matrix; only its values change. The non-symmetric Krylov method and the
+reduction multigrid exist on both backends. A few more fields per cell
+(ψ, the total-energy levels, limiter fields): an estimated 10 to 15 % more
+memory than a 7c run. CPU and GPU stay bitwise equal (D31); stage AS5 is
+the GPU check and the timing on the T4.
+
+## 5. Honest limits
+
+- Strong shocks above about Mach 3, hypersonic flow and detonations are
+  not the target of the first milestone. The scheme stays conservative
+  there, but overshoots grow.
+- BDF2 damps sound waves at acoustic Courant numbers above about one
+  (`CMP010`). Port waves are long and well resolved; high frequencies need
+  small steps or Crank–Nicolson.
+- Start fields that do not fit together launch sound waves that live long.
+  A run starts with a damped first phase; D45 already forbids uniform
+  start fields.
+- A fixed-pressure boundary reflects waves. The limitation list (D199)
+  says so for every transient all-speed run that has one (`CMP007`).
+- The mass flow through a choked valve depends on the separation at the
+  seat: mesh and turbulence model decide more than the algorithm. The
+  nozzle check gives the algorithm's share as a number.
+
+## 6. Case keys
+
+Planned keys; each appears in `docs/keys.md` (generated) with the stage
+that reads it. Without `density = "compressible"` none of them is read and
+every case runs bit for bit as before (D418).
+
+| Key | Values | Stage | Meaning |
+|---|---|---|---|
+| `energy.density` | `"constant"` (default), `"variable"`, **`"compressible"`** | AS1 | `compressible`: ρ(p, T) with the local pressure, the all-speed form of this page. With it `energy.thermodynamic_pressure` and `energy.pressure_work` are refused (`CMP001`): the pressure work is an exact term, and a closed volume needs no p₀(t) |
+| `solver.pressure.preconditioner` | `"amg"` (default), `"jacobi"`, **`"reduction"`** | AS1 | `reduction`: the reduction multigrid of D179 on the non-symmetric pressure matrix. The Krylov method is not a key: conjugate gradients when ψ = 0, BiCGStab otherwise |
+| `time.max_acoustic_cfl` | number, optional | AS1 | with `time.adaptive`: the largest Courant number of the sound speed, (\|u\| + c) Δt/Δx; default none (not limited). Both Courant numbers are always reported |
+| `energy.viscous_heating` | – | AS2 | not read in the all-speed form: the work of the viscous stress is always part of the total energy |
+| `boundary.<name>.total_temperature` | number or expression, K | AS3 | total temperature of a total-pressure inlet and of the backflow of an outlet; required in the all-speed form (`CMP005`) |
+| `boundary.<name>.non_reflecting` | boolean, default `false` | AS3 | characteristic, non-reflecting form of a static-pressure inlet or outlet |
+| `boundary.<name>.relaxation_length` | number, m | AS3 | with `non_reflecting`: the length over which the boundary pressure relaxes to the given value (default: the largest extent of the domain) |
+| `compressible.limiter` | the limiters of D25 and D237 | AS3 | limiter of the pressure and density gradients at shocks; default fixed in AS3 from V2 to V4 |
+| `compressible.flux` | `"pressure-based"` (default), `"hybrid"` | AS3b | `hybrid`: the blended central shock flux of D414. Whether it becomes the default is proposed with the results of AS3b |
+| `compressible.blending_threshold` | number | AS3b | the one parameter of the blending function; fixed default, set in AS3b from V2, V5 and V6 |
+| `[materials.<name>] density.form` | adds `"peng-robinson"`, `"soave-redlich-kwong"`, `"table-pt"` | AS4b | the equation of state of a real gas, with the critical data of the material (`critical_temperature`, `critical_pressure`, `acentric_factor`), or a table in (p, T) |
+
+## 7. Diagnostics (`CMP`)
+
+Planned codes of the registry (D78). A code enters `diag.rs` and
+`docs/interfaces.md` with the stage that raises it; it is never reused for
+another meaning.
+
+| Code | Severity | Stage | Meaning |
+|---|---|---|---|
+| `CMP001` | error | AS1 | `[energy] density = "compressible"` together with a table or key the all-speed form does not run with (yet); the message names it. The list is on the page of each stage and shrinks from stage to stage |
+| `CMP002` | error | AS1 | The density of the fluid does not depend on the pressure (a constant, a curve of T): the all-speed form needs an equation of state ρ(p, T) |
+| `CMP003` | error | AS1 | The absolute pressure, the density or the temperature of a cell is not positive: the run stops and names the cell, its place and the value (with D63) |
+| `CMP004` | note | AS3 | The limiters of pressure and density acted on the stated fraction of the faces: first order there |
+| `CMP005` | error | AS3 | A total-pressure inlet, or an outlet with backflow, without `total_temperature` in the all-speed form |
+| `CMP006` | note | AS3 | Faces of a static-pressure boundary are supersonic: the given pressure is not imposed there (outflow), or the inflow needs all quantities |
+| `CMP007` | note | AS3 | A transient all-speed run with a fixed-pressure boundary that is not `non_reflecting`: it reflects pressure waves; listed in the limitations of the run (D199) |
+| `CMP008` | note | AS3b | The hybrid flux was active on the stated fraction of the faces (field `flux_blending`) |
+| `CMP009` | error | AS4b | A real-gas state without a valid root of the equation of state, or outside the range of its table |
+| `CMP010` | note | AS1 | The acoustic Courant number is above one with BDF1 or BDF2: sound waves are damped; `time.max_acoustic_cfl` or Crank–Nicolson keep them |
+
+ENE004 (Mach number above 0.3 with the low-Mach density) stays and gains
+the fix `energy.density=compressible` once AS2 is merged. The validated
+Mach range of each feature row is checked by LIM002 (`range`, key `mach`).
+
+## 8. Outputs and feature rows
+
+- Fields: `mach`, `sound_speed`, `density`, `compressibility` (ψ),
+  `total_energy`, `total_enthalpy`, `entropy` (ideal gas, for the checks),
+  `flux_blending` (AS3b).
+- Log and run record: both Courant numbers, the largest Mach number, the
+  limiter fraction, the blending fraction, the iterations of the pressure
+  solve and its method.
+- Ledger: mass and total energy per step; first-law rows for the kinetic
+  energy turned into heat and for the work on moving walls (AS2, AS4).
+- Restart: the new fields and their time levels (AS2); bit-identical
+  continuation as for the other fields.
+
+Rows of `docs/verification/features.toml`, added with the stage that
+builds the feature (a row is never written before its evidence exists):
+
+| Id | Title | Stage | `range` |
+|---|---|---|---|
+| `compressible.all_speed` | All-speed pressure equation: PISO, SIMPLEC | AS1 | mach |
+| `compressible.coupled` | All-speed form of the coupled algorithm | AS1b | mach |
+| `compressible.total_energy` | Conservative total energy | AS2 | mach |
+| `compressible.boundaries` | Total conditions, supersonic outlets, non-reflecting boundaries | AS3 | mach |
+| `compressible.hybrid_flux` | Hybrid central shock flux | AS3b | mach |
+| `compressible.moving_mesh` | All-speed form on deforming meshes, wall work | AS4 | mach |
+| `compressible.real_gas` | Cubic equations of state and (p, T) tables of the gas | AS4b | mach (the pressure and temperature range of the property data: `CMP009`) |
+
+## 9. Stages
+
+Code is written by the agent; runs are on the maintainer's machine with
+the commands given each time (no CI, no cloud run, rule of 2026-11-29).
+Every stage ends with a gallery entry with at least one image, cases and
+a recipe (D18); physics stages with 1 to 3 colourful field images (the
+shock tube as a time–distance picture, Mach fields of nozzle and
+diffuser, an under-expanded jet).
+
+| Stage | Content | Checks | State |
+|---|---|---|---|
+| AS0 | This page: decisions, keys, diagnostics, feature rows, limits | – | done 2026-12-04 |
+| AS1 | ρ(p, T) and ψ; compressible continuity and pressure equation; face density; flux study of 3.2; non-symmetric pressure solve; PISO with outer iterations and SIMPLEC; viscous stress check | V1, V6 | next |
+| AS1b | The coupled algorithm with the compressibility terms (D416): continuity row and pressure block of the preconditioner; same discrete equations as PISO and SIMPLEC | V1, V6; V3 and V4 steady after AS3 | planned |
+| AS2 | Total-energy residual with the temperature increment; kinetic energy and viscous work; ledger rows; restart of the new fields | V2, V5, V13 | planned |
+| AS3 | Boundary conditions of 3.5; limiters at shocks with the reported fraction | V3, V4 | planned |
+| AS3b | Hybrid flux (D414) | V2 strong shock, V5; V6 unchanged | planned |
+| AS4 | Moving mesh: grid flux in continuity and energy, wall work in the ledger, ranks | V7, V8 | planned |
+| AS4b | Real gas (D417) | V15 | planned |
+| AS5 | GPU parity (bitwise against the CPU) and timing on the T4; the pressure preconditioner fixed by measurement | V13 | planned (maintainer's Colab) |
+| AS7 | Species, reacting flows and sprays on the compressible density | V12 | later |
+| AS8 | Turbulence items: wall functions with a density change, viscous heating in the total energy, the strong-shock diffuser | V4 strong | later |
+| AS9 | Under-expanded jet; poppet valve on a flow bench and in blow-down (needs the engine mesher) | V9, V10 | not sized yet |
+| AS10 | Far field, plenum, liquids with a sound speed (water hammer), the semi-implicit variant | V11 | not sized yet |
+
+Order: AS1 with AS1b, then AS2 to AS4 in sequence (AS3b after AS3, AS4b
+after AS4); AS5 when the maintainer has time for the Colab run; AS7 and
+AS8 in any order after AS3. None of AS1 to AS3 depends on the engine mesh
+track; AS4 needs only MS0, which is built. The motored engine (EN7) needs
+AS4. (AS6 was the coupled algorithm as a later stage; D416 made it AS1b.)
+
+## 10. Checks
+
+D201: exact solutions and measurements only; no numbers of other codes.
+
+| # | Case | Reference | Stage | What is checked |
+|---|---|---|---|---|
+| V1 | Sound pulse in a tube, one and two dimensions | exact (linear acoustics) | AS1 | speed, damping against step and mesh, order |
+| V2 | Shock tubes: Sod, Lax, two rarefactions, strong shock | exact Riemann solution (Toro 2009) | AS2, AS3b | shock position and plateaus, total energy to round-off, order near 1 at the shock, entropy never falls |
+| V3 | Converging–diverging nozzle | exact quasi-one-dimensional theory | AS3 | choked mass flow, shock position against back pressure, total pressure loss |
+| V4 | Transonic diffuser, weak and strong shock | measurements of Bogar, Sajben & Kroutil (1983); comparison only, no data in the repository until the terms are known | AS3, AS8 | wall pressure, shock position; the strong case separates and is hard for RANS: a number, not a promise |
+| V5 | Supersonic wedge and expansion corner | exact (oblique shock relations, Prandtl–Meyer) | AS2, AS3b | shock angle, states behind |
+| V6 | Low-Mach limit: lid cavity, the 7c cavity with a large temperature difference, a step | our own low-Mach results on the same mesh and their references | AS1 | the difference falls with the Mach number squared; no checkerboard; steady state independent of the step |
+| V7 | Moving mesh: (a) uniform state on a swinging mesh; (b) closed piston, isentropic; (c) piston pushed into a gas at constant speed (exact shock); (d) piston pulled away (exact rarefaction) | exact | AS4 | round-off for (a); p V^γ and entropy for (b); shock speed for (c); mass and total energy to round-off; the wall work row |
+| V8 | Vessel emptying through a choked nozzle | exact for an isentropic vessel with the nozzle of V3 | AS4 | pressure history, the time when choking ends |
+| V9 | Poppet valve: steady bench and blow-down | Winroth, Ford & Alfredsson (2018) | AS9 | discharge coefficient, steady and dynamic |
+| V10 | Under-expanded jet | measured Mach-disk position (Ashkenas & Sherman 1966; Crist, Sherman & Glass 1966) | AS9 | Mach-disk distance against pressure ratio |
+| V11 | Water hammer in a pipe | exact (Joukowsky) | AS10 | pressure rise ρ c Δu, wave speed |
+| V12 | Closed vessel with heat release; first acoustic mode of a cylinder | exact thermodynamics; analytic mode frequency | AS7 | end pressure, frequency |
+| V13 | Ledgers and parity | – | all | mass, momentum and total energy closed every step; CPU and GPU bitwise |
+| V14 | Motored engine with gas exchange | the project's own pent-roof engine of the engine plan, against a zero-dimensional model of the same engine | EN7 | pressure trace, trapped mass, ledgers |
+| V15 | Real gas: (a) identities of the property set (Maxwell relations, c_p − c_v, sound speed) to round-off; (b) density, sound speed and Joule–Thomson coefficient of nitrogen, carbon dioxide and n-dodecane against reference property data; (c) nozzle and shock tube with the cubic equation against the exact solution for that equation; (d) throttling through a choked gap | reference property data (source and terms checked at the stage); exact for (a) and (c) | AS4b | errors as numbers; total enthalpy conserved in (d); no pressure wiggles at a cold–warm contact surface |
+
+## 11. Risks
+
+| Id | Risk | Mitigation |
+|---|---|---|
+| A1 | Non-symmetric pressure matrix; multigrid less effective at transonic speed | the time term strengthens the diagonal; two preconditioners measured in AS1 and AS5; Jacobi as the fall-back |
+| A2 | Rhie–Chow damping wrong at high Mach number: smeared or wiggly shocks | the flux study of AS1 with V1 and V6 as judges; the hybrid flux takes over at shocks |
+| A2b | The hybrid flux acts where it should not (boundary layers, low-Mach zones) or switches in time | fixed default, smooth function, blending field written out, V6 must stay unchanged with the flux on |
+| A3 | Outer iterations per step grow at strong coupling (start of a blow-down) | Newton linearisation; both Courant numbers; the coupled algorithm |
+| A4 | The total energy loses digits of the temperature at low Mach number or at high speed | residual in total energy, solve for the temperature increment; pressure relative to the operating pressure; V6 checks it |
+| A5 | Sound waves from the start fields | damped first phase (BDF1); start fields that fit together (D45) |
+| A6 | Wave reflection at fixed-pressure boundaries | non-reflecting conditions in AS3; `CMP007` |
+| A7 | Choked gap cells need small steps near valve closure | implicit form; a minimum lift as a case key of the engine plan; measured in AS9 |
+| A8 | The switch touches shared kernels: a constant-density or low-Mach case changes bits | opt-in value of the density switch; the bitwise tests of the existing cases are the gate, as in 7c |
+| A9 | The coupled-algorithm work reopens closed solver work | only the terms needed; no speed study without asking |
+| A10 | Measured references without stated terms (the diffuser page, the geometry of the valve paper) | the exact cases carry the verification; data never in the repository; ask before publishing a comparison |
+| A12 | No runs in the cloud: every check waits for the maintainer's machine | cases sized for minutes; commands given in full each time |
+| A13 | Real gas with a conservative energy: pressure wiggles at contact surfaces with a large density ratio near the critical point (Terashima & Koshi 2012; Ma, Lv & Ihme 2017) | the pressure is a solved variable here, which helps; V15 has the contact-surface case; if needed a documented, reported correction at those faces only |
+| A14 | Real-gas properties cost a cubic root and departure functions per cell and iteration | the kernel exists and is bitwise; tables as the fast path; measured in AS5 |
+
+## 12. Flaws of industry practice that are not copied
+
+- **Two solvers with two feature lists.** One solver, one list.
+- **A "compressible" option with a non-conservative energy equation.** The
+  total energy is conserved and the ledger shows it per step.
+- **Mach-number knobs.** The hybrid flux has one parameter with a fixed
+  default; its activity is reported and written as a field.
+- **Silent first order at shocks.** The limiter fraction is a number of
+  the run record.
+- **Results that depend on the time step through the face flux.** D27 is
+  kept and tested in the compressible form.
+- **Reflecting outlets without a word.** Listed in the limitations.
+- **Kinetic energy that vanishes from the books.** It turns into heat
+  inside a conserved total, and the amount is listed.
+
+## References
+
+Papers the method is built from (clean room, D201). Each one is read in
+full at the stage that uses it; until then the statements above rest on
+abstracts and on the textbook form of the methods.
+
+- K. C. Karki & S. V. Patankar, AIAA Journal 27, 1989 (pressure-based method for all speeds).
+- R. I. Issa, Journal of Computational Physics 62, 1986 (PISO, also compressible).
+- I. Demirdžić, Ž. Lilek & M. Perić, International Journal for Numerical Methods in Fluids 16, 1993 (collocated, all speeds).
+- I. Demirdžić & M. Perić, International Journal for Numerical Methods in Fluids 8, 1988 (space conservation law).
+- F. Moukalled & M. Darwish, Journal of Computational Physics 168, 2001; M. Darwish & F. Moukalled, Numerical Heat Transfer B 65, 2014 (coupled, all speeds).
+- C.-N. Xiao, F. Denner & B. van Wachem, Journal of Computational Physics 346, 2017; F. Denner, F. Evrard & B. van Wachem, arXiv:2002.10482 (conservative framework for incompressible, ideal-gas and real-gas fluids at all speeds).
+- F. Denner, arXiv:1807.04232 (Newton linearisation in a coupled pressure-based algorithm).
+- P. Bartholomew, F. Denner, M. H. Abdol-Azis, A. Marquis & B. van Wachem, Journal of Computational Physics 375, 2018 (momentum-weighted interpolation).
+- M.-S. Liou, Journal of Computational Physics 214, 2006 (AUSM⁺-up).
+- A. Kurganov & E. Tadmor, Journal of Computational Physics 160, 2000 (central scheme).
+- M. Kraposhin, A. Bovtrikova & S. Strijhak, Procedia Computer Science 66, 2015 (central flux blended with PISO).
+- T. J. Poinsot & S. K. Lele, Journal of Computational Physics 101, 1992 (characteristic boundary conditions).
+- E. F. Toro, *Riemann Solvers and Numerical Methods for Fluid Dynamics*, 3rd ed., Springer, 2009.
+- T. J. Bogar, M. Sajben & J. C. Kroutil, AIAA Journal 21, 1983 (transonic diffuser).
+- M. Winroth, C. L. Ford & P. H. Alfredsson, Experiments in Fluids 59:24, 2018 (discharge from poppet valves).
+- H. Ashkenas & F. S. Sherman, Rarefied Gas Dynamics, 1966; S. Crist, P. M. Sherman & D. R. Glass, AIAA Journal 4, 1966 (under-expanded jets).
+- D.-Y. Peng & D. B. Robinson, Industrial & Engineering Chemistry Fundamentals 15, 1976.
+- T.-H. Chung, M. Ajlan, L. L. Lee & K. E. Starling, Industrial & Engineering Chemistry Research 27, 1988 (dense-fluid transport properties).
+- H. Terashima & M. Koshi, Journal of Computational Physics 231, 2012; P. C. Ma, Y. Lv & M. Ihme, Journal of Computational Physics 340, 2017 (real-gas contact surfaces).
+- M. Tavelli & M. Dumbser, arXiv:1612.08866 (semi-implicit variant, later option).
