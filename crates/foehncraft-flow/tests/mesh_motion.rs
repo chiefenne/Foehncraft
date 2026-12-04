@@ -159,6 +159,49 @@ fn piston_compression_keeps_p_v_gamma() {
     assert!((p / e - 1.0).abs() < 1e-4, "p₀ {p} after the period");
 }
 
+/// The gas at a wall that accelerates (D154, crate::buoyancy "Walls that
+/// accelerate"): the chamber of engine_piston_expression.toml over a
+/// quarter revolution, to 270 degrees of crank angle, where the piston
+/// runs at r ω = 5.40 m/s. An even compression has u = (x/H) Ḣ, so the
+/// kinetic energy of the gas is m Ḣ²/6, on 12 cell layers with the
+/// velocities of the cell centres (1 − 1/(4·12²)) of it. With a zero wall
+/// row of the pressure gradient the cell layer at the piston had about
+/// half of its velocity and the gas 15 % less kinetic energy; the
+/// kinetic-energy book then missed 4.7 % of the piston's work.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn gas_follows_a_piston_that_accelerates() {
+    let t = text("engine_piston_expression.toml");
+    assert!(t.contains("end_time = 0.05"), "the case no longer ends so");
+    let t = t.replace("end_time = 0.05", "end_time = 0.0125");
+    let rep = run_case(&parse(&t), "piston_layers");
+    let s = &rep.solves[0];
+    let mass = s.density.as_ref().unwrap().mass;
+    // the crank-slider at 270 degrees: dH/dt = −r ω
+    let speed = 0.043 * 2.0 * std::f64::consts::PI * 20.0;
+    let exact = mass * speed * speed / 6.0 * (1.0 - 1.0 / (4.0 * 144.0));
+    let run = s.balance.as_ref().unwrap().run.as_ref().unwrap();
+    let ke = &run.kinetic_energy;
+    assert!(
+        (ke.energy / exact - 1.0).abs() < 2e-3,
+        "kinetic energy {} J against {exact} J",
+        ke.energy
+    );
+    // the book of the kinetic energy closes: the work of the piston is
+    // the pressure on its face, which takes the normal gradient too
+    assert!(
+        ke.relative.abs() < 5e-3,
+        "numerical dissipation {:e} of the largest term (pressure part {:e} J)",
+        ke.relative,
+        ke.pressure_dissipation
+    );
+    assert!(
+        rep.warnings.iter().all(|w| w.code != "BAL003"),
+        "{:?}",
+        rep.warnings
+    );
+}
+
 /// MOV001 to MOV004: a steady case, a folding displacement, an inlet that
 /// moves out of its plane and a closed volume of constant density that is
 /// compressed are refused with their codes.

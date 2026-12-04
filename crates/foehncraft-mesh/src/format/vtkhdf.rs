@@ -701,6 +701,24 @@ fn open_grid(path: &Path) -> Result<Opened, String> {
 
 /// Reads a VTKHDF file as a mesh.
 pub fn read_file(path: &Path, options: &ReadOptions) -> Result<MeshFile, String> {
+    read_with_point_fields(path, options, &[]).map(|(m, _)| m)
+}
+
+/// Reads a VTKHDF file as a mesh together with the point arrays `names`
+/// (`PointData/<name>` of the cells' grid, any number type, one value per
+/// point), each in the node order of the mesh. A motion bundle stores the
+/// weights of its bodies this way (engine stage EN0).
+///
+/// The points of the blocks are joined by `PointData/GlobalPointIds`; a
+/// point that several blocks hold must carry the same value in each. A
+/// file whose points are joined by their coordinates (several partitions
+/// without ids, or `merge_nodes`) has no node order to give the values in
+/// and is refused.
+pub fn read_with_point_fields(
+    path: &Path,
+    options: &ReadOptions,
+    names: &[&str],
+) -> Result<(MeshFile, Vec<Vec<f64>>), String> {
     let Opened {
         grid,
         patches,
@@ -957,6 +975,14 @@ pub fn read_file(path: &Path, options: &ReadOptions) -> Result<MeshFile, String>
     }
     drop(by_coordinates);
     if options.merge_nodes || (matches!(ids, Ids::Local) && np > 1) {
+        if !names.is_empty() {
+            return Err(
+                "point fields are asked of a file whose points are joined by their coordinates \
+                 (several partitions without PointData/GlobalPointIds, or merge_nodes): the \
+                 values have no node to go to"
+                    .into(),
+            );
+        }
         em.merge_points();
     }
 
@@ -969,12 +995,110 @@ pub fn read_file(path: &Path, options: &ReadOptions) -> Result<MeshFile, String>
     );
     let built = em.into_mesh()?;
     warnings.extend(built.warnings);
-    Ok(MeshFile {
-        mesh: built.mesh,
-        reader: "vtkhdf",
-        format: how,
-        warnings,
-    })
+    let fields = if names.is_empty() {
+        Vec::new()
+    } else {
+        point_fields(&grid, &ids, &built.node_map, built.mesh.n_points(), names)?
+    };
+    Ok((
+        MeshFile {
+            mesh: built.mesh,
+            reader: "vtkhdf",
+            format: how,
+            warnings,
+        },
+        fields,
+    ))
+}
+
+/// The point arrays `names` of the grid in the node order of the mesh
+/// built from it: `node_map` gives the mesh node of every point number of
+/// the file (`u32::MAX`: used by no cell).
+fn point_fields(
+    grid: &Grid,
+    ids: &Ids,
+    node_map: &[u32],
+    n_points: usize,
+    names: &[&str],
+) -> Result<Vec<Vec<f64>>, String> {
+    let pd = grid
+        .g
+        .group("PointData")
+        .map_err(|_| "the grid has no PointData".to_string())?;
+    let members = pd.member_names().map_err(e)?;
+    let sets = names
+        .iter()
+        .map(|&name| {
+            if members.iter().any(|m| m == name) {
+                pd.dataset(name).map_err(e)
+            } else {
+                let mut have: Vec<&String> = members
+                    .iter()
+                    .filter(|m| !matches!(m.as_str(), "vtkGhostType" | "GlobalPointIds"))
+                    .collect();
+                have.sort();
+                Err(format!(
+                    "no point field `{name}` in the file; it has {}",
+                    if have.is_empty() {
+                        "none".to_string()
+                    } else {
+                        have.iter()
+                            .map(|m| format!("`{m}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    }
+                ))
+            }
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let mut out: Vec<Vec<f64>> = vec![vec![0.0; n_points]; names.len()];
+    let mut seen = vec![false; n_points];
+    for p in 0..grid.partitions() {
+        let (p0, npt) = (grid.point0[p], grid.n_points[p]);
+        let pid: Vec<i64> = match &grid.point_ids {
+            Some(d) => rows(d, p0, p0 + npt, "GlobalPointIds")?,
+            None => Vec::new(),
+        };
+        let read: Vec<Vec<f64>> = sets
+            .iter()
+            .zip(names)
+            .map(|(d, n)| rows::<f64>(d, p0, p0 + npt, n))
+            .collect::<Result<_, _>>()?;
+        for l in 0..npt {
+            let number = match ids {
+                Ids::Local => p0 + l,
+                _ => ids.of(pid[l]) as usize,
+            };
+            let Some(&node) = node_map.get(number) else {
+                return Err(format!(
+                    "point {l} of partition {p} has a number outside the points of the file"
+                ));
+            };
+            if node == u32::MAX {
+                continue;
+            }
+            let node = node as usize;
+            for (k, r) in read.iter().enumerate() {
+                let v = r[l];
+                if seen[node] && out[k][node].to_bits() != v.to_bits() {
+                    return Err(format!(
+                        "point field `{}`: point {l} of partition {p} has the value {v:e}, the \
+                         same point in an earlier partition {:e} (a point held by several \
+                         blocks must carry one value)",
+                        names[k], out[k][node]
+                    ));
+                }
+                out[k][node] = v;
+            }
+            seen[node] = true;
+        }
+    }
+    if let Some(node) = seen.iter().position(|s| !s) {
+        return Err(format!(
+            "the point fields have no value for node {node} of the mesh"
+        ));
+    }
+    Ok(out)
 }
 
 /// Reads the faces of one `PolyData` block into boundary `b`.

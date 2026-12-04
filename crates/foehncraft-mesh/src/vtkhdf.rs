@@ -124,9 +124,46 @@ pub fn write_blocks(
     attrs: &[(&str, Attr)],
     block: usize,
 ) -> Result<()> {
+    write_blocks_with_nodes(path, mesh, fields, face_fields, &[], attrs, block)
+}
+
+/// A field on the nodes of the mesh, written to `PointData` of the cells'
+/// grid (the weights of the bodies of a motion bundle, engine stage EN0).
+pub struct NodeField<'a> {
+    /// Name of the array.
+    pub name: &'a str,
+    /// One value per node of the mesh.
+    pub values: &'a [f64],
+}
+
+/// As [`write_blocks`], with fields on the nodes. A node that several
+/// blocks hold carries its value in each.
+pub fn write_blocks_with_nodes(
+    path: impl AsRef<Path>,
+    mesh: &Mesh,
+    fields: &[CellField],
+    face_fields: &[FaceField],
+    node_fields: &[NodeField],
+    attrs: &[(&str, Attr)],
+    block: usize,
+) -> Result<()> {
     let path = path.as_ref();
     anyhow::ensure!(block > 0, "blocks of 0 cells");
     let nb = mesh.n_boundary_faces();
+    for f in node_fields {
+        anyhow::ensure!(
+            f.values.len() == mesh.n_points(),
+            "node field {} has {} values for {} nodes",
+            f.name,
+            f.values.len(),
+            mesh.n_points()
+        );
+        anyhow::ensure!(
+            !matches!(f.name, "GlobalPointIds" | "vtkGhostType"),
+            "node field {}: the name is taken by the layout",
+            f.name
+        );
+    }
     for f in face_fields {
         anyhow::ensure!(
             f.values.len() == nb,
@@ -171,7 +208,7 @@ pub fn write_blocks(
 
     let layout = Layout::new(mesh, block);
     let internal = group(&root, "internal")?;
-    write_internal(&internal, mesh, fields, &layout)?;
+    write_internal(&internal, mesh, fields, node_fields, &layout)?;
     index_attr(&internal, 0)?;
     internal
         .new_attr::<i64>()
@@ -892,7 +929,13 @@ fn names_ds(g: &h5::Group, name: &str, entries: &[String]) -> Result<()> {
     ds(g, name, &v)
 }
 
-fn write_internal(g: &h5::Group, mesh: &Mesh, fields: &[CellField], layout: &Layout) -> Result<()> {
+fn write_internal(
+    g: &h5::Group,
+    mesh: &Mesh,
+    fields: &[CellField],
+    node_fields: &[NodeField],
+    layout: &Layout,
+) -> Result<()> {
     use rayon::prelude::*;
     ascii_attr(g, "Type", "UnstructuredGrid")?;
     version_attr(g)?;
@@ -931,6 +974,10 @@ fn write_internal(g: &h5::Group, mesh: &Mesh, fields: &[CellField], layout: &Lay
     let pd = group(g, "PointData")?;
     let point_ids = dataset::<i64>(&pd, "GlobalPointIds", tp)?;
     let point_ghost = dataset::<u8>(&pd, "vtkGhostType", tp)?;
+    let node_values = node_fields
+        .iter()
+        .map(|f| dataset::<f64>(&pd, f.name, tp))
+        .collect::<Result<Vec<_>>>()?;
 
     let mut ranges = vec![Vec::with_capacity(2 * nb); fields.len()];
     let mut local = vec![0u32; mesh.n_points()];
@@ -959,6 +1006,10 @@ fn write_internal(g: &h5::Group, mesh: &Mesh, fields: &[CellField], layout: &Lay
             .map(|&p| u8::from(layout.point_block[p as usize] != b32))
             .collect();
         put(&point_ghost, at_p, &ghost)?;
+        for (f, d) in node_fields.iter().zip(&node_values) {
+            let v: Vec<f64> = part.points.iter().map(|&p| f.values[p as usize]).collect();
+            put(d, at_p, &v)?;
+        }
 
         let records: Vec<Record> = part
             .cells

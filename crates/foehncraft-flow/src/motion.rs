@@ -77,6 +77,35 @@
 //!   of the time terms are device operations of the flow device: the CPU
 //!   and the GPU run the same kernel bodies (D31).
 //!
+//! # Motion from a bundle (engine stage EN0, L55)
+//!
+//! `[mesh_motion] bundle = "DIR"` takes the motion from a motion bundle of
+//! the mesher ([`crate::bundle`]) in place of the expressions: the mesh of
+//! the case is the epoch mesh of the bundle, every node follows the bodies
+//! by its weights, x = x₀ + Σ_b w_b (s_b(θ) − s_b(θ_rest)) a_b, and the
+//! cycle parameter is the crank angle θ = `start_angle` + 6 · `speed` · t
+//! (degrees, with `[engine] speed` in revolutions per minute). The node
+//! positions, the geometry and the swept volumes of every step come from
+//! the motion device ([`crate::motion_device`]): the same kernel bodies on
+//! the CPU threads and on the GPU of `[run] backend`, with the bits of the
+//! host geometry. Everything above holds unchanged; in addition a wall
+//! that is a surface of a body has the velocity of the body, ds_b/dt a_b
+//! at the end of the step, whatever its nodes do (a valve stem whose nodes
+//! slide): the normal part still comes from the swept volumes.
+//!
+//! ```toml
+//! [mesh_motion]
+//! bundle = "bundles/cylinder_piston"   # written by the mesher's motion.build
+//!
+//! [engine]
+//! speed = 1200.0       # rev/min
+//! start_angle = 0.0    # crank angle at t = 0, degrees
+//! ```
+//!
+//! A bundle with several epochs runs to the end of the epoch of its start
+//! angle (MOV007): the hand-over of the solution to the next mesh is stage
+//! EN1.
+//!
 //! # Limits (MS0)
 //!
 //! No turning zones, conjugate regions, sprays, immersed bodies, porous
@@ -86,6 +115,7 @@
 //! setup: a deforming case costs about one setup per step more than a
 //! fixed one.
 
+use crate::bundle::Bundle;
 use crate::case::FlowCase;
 use crate::device::Buf;
 use crate::diag::{self, Diagnostic};
@@ -96,17 +126,52 @@ use foehncraft_core::exact::ExactSumIter as _;
 use foehncraft_mesh::geometry::swept_volume;
 use foehncraft_mesh::{Geometry, Mesh};
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 /// `[mesh_motion]`: the prescribed motion of the mesh nodes (stage MS0,
-/// D91).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+/// D91), by expressions (`displacement`) or from a motion bundle
+/// (`bundle`, engine stage EN0); give one of the two.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MeshMotionSection {
     /// Displacement of every mesh node from its place in the mesh file (m):
     /// three numbers or expressions of x, y, z (the node's place in the
     /// mesh file, m) and t (s) (D53). The walls move with their nodes;
     /// every other boundary may move only in its own plane.
-    pub displacement: Vector,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub displacement: Option<Vector>,
+    /// Directory of a motion bundle (format `koflcraft.motion-bundle`
+    /// 0.2, written by the mesher's `motion.build`), relative to the case
+    /// file. The mesh of the case is then the epoch mesh of the bundle
+    /// (give no `[mesh]` source), the nodes follow the moving bodies by
+    /// their weights, and `[engine]` turns time into the crank angle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle: Option<PathBuf>,
+}
+
+/// `[engine]`: the speed of the engine whose cycle a motion bundle holds
+/// (engine stage EN0, L55). The cycle parameter of the bundle is the crank
+/// angle θ = `start_angle` + 6 · `speed` · t in degrees.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EngineSection {
+    /// Engine speed (revolutions per minute), positive.
+    pub speed: f64,
+    /// Crank angle at t = 0 (degrees).
+    #[serde(default)]
+    pub start_angle: f64,
+}
+
+impl EngineSection {
+    /// The crank angle at the time `t` (degrees).
+    pub fn theta(&self, t: f64) -> f64 {
+        self.start_angle + self.rate() * t
+    }
+
+    /// dθ/dt (degrees per second).
+    pub fn rate(&self) -> f64 {
+        6.0 * self.speed
+    }
 }
 
 /// The deforming mesh at the end of a run (`result.json`).
@@ -122,6 +187,13 @@ pub struct MotionSummary {
     /// The largest closure |Σ_f ±δV_f − ΔV|/V of a cell in a step (the space
     /// conservation law; round-off).
     pub closure_max: f64,
+    /// With a motion bundle: the crank angle at the end (degrees).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crank_angle: Option<f64>,
+    /// With a motion bundle: the device that moved the mesh (`cpu`, `cuda`,
+    /// `hip`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
 }
 
 /// The time-step coefficients and the swept volumes of the step that a
@@ -135,6 +207,15 @@ pub struct Grid {
     swept: [Vec<f64>; 2],
     /// Wall faces: face, unit normal (out of the domain) and area.
     walls: Vec<(usize, [f64; 3], f64)>,
+    /// With a motion bundle, per wall of `walls`: the velocity of the body
+    /// whose surface the wall is at the end of the step (zero for a wall
+    /// of no body); empty otherwise.
+    wall_given: Vec<[f64; 3]>,
+    /// Per wall of `walls`: its acceleration along its normal at the end
+    /// of the step (m/s²); empty when no wall accelerates. The pressure
+    /// gradient of the wall cells takes it
+    /// ([`crate::buoyancy::Balanced::set_wall_acceleration`]).
+    wall_accel: Vec<f64>,
     /// Volume rate Ḟ_f per face of the current step (m³/s; zero before
     /// the step starts).
     pub rate: Vec<f64>,
@@ -171,15 +252,32 @@ impl Grid {
             .enumerate()
             .map(|(l, &(g, _))| (g, l))
             .collect();
-        let walls = self
+        let kept: Vec<(usize, usize)> = self
             .walls
             .iter()
-            .filter_map(|&(g, n, a)| at.get(&g).map(|&l| (l, n, a)))
+            .enumerate()
+            .filter_map(|(k, &(g, ..))| at.get(&g).map(|&l| (k, l)))
             .collect();
+        let walls = kept
+            .iter()
+            .map(|&(k, l)| (l, self.walls[k].1, self.walls[k].2))
+            .collect();
+        let wall_given = if self.wall_given.is_empty() {
+            Vec::new()
+        } else {
+            kept.iter().map(|&(k, _)| self.wall_given[k]).collect()
+        };
+        let wall_accel = if self.wall_accel.is_empty() {
+            Vec::new()
+        } else {
+            kept.iter().map(|&(k, _)| self.wall_accel[k]).collect()
+        };
         Grid {
             vol_old: [cv(&self.vol_old[0]), cv(&self.vol_old[1])],
             swept: [fv(&self.swept[0]), fv(&self.swept[1])],
             walls,
+            wall_given,
+            wall_accel,
             rate: Vec::new(),
             flux: None,
         }
@@ -263,14 +361,19 @@ impl Grid {
 
     /// The boundary velocities `ub` with the walls moving with the mesh:
     /// the normal part of a wall's velocity is the grid velocity Ḟ_f/|S_f|.
+    /// A wall that is a surface of a body of a motion bundle moves with
+    /// the body: its velocity is added to the given one first.
     pub fn wall_velocities(&self, n_interior: usize, ub: &[Vec<f64>; 3]) -> [Vec<f64>; 3] {
         let mut out = ub.clone();
         if self.rate.is_empty() {
             return out;
         }
-        for &(f, n, area) in &self.walls {
+        for (k, &(f, n, area)) in self.walls.iter().enumerate() {
             let fb = f - n_interior;
-            let u = [ub[0][fb], ub[1][fb], ub[2][fb]];
+            let mut u = [ub[0][fb], ub[1][fb], ub[2][fb]];
+            if let Some(g) = self.wall_given.get(k) {
+                u = [u[0] + g[0], u[1] + g[1], u[2] + g[2]];
+            }
             let un = u[0] * n[0] + u[1] * n[1] + u[2] * n[2];
             let w = self.rate[f] / area;
             for i in 0..3 {
@@ -284,7 +387,7 @@ impl Grid {
 /// The deforming mesh of a run: the nodes of the mesh file, the moved
 /// mesh of the current time level and the volumes of the levels before.
 pub struct Deforming {
-    displacement: [Value; 3],
+    source: Source,
     base: Vec<[f64; 3]>,
     /// The cell volumes of the mesh file.
     base_vol: Vec<f64>,
@@ -309,16 +412,122 @@ pub struct Deforming {
     pub volume_ratio: (f64, f64),
 }
 
-/// The checks of `[mesh_motion]` that need no mesh (MOV001).
+/// Where the node positions of a deforming mesh come from.
+enum Source {
+    /// The expressions of `[mesh_motion] displacement`.
+    Expression([Value; 3]),
+    /// A motion bundle (`[mesh_motion] bundle`, engine stage EN0).
+    Bundle(Box<BundleSource>),
+}
+
+/// The motion bundle of a run: its epoch on the motion device.
+struct BundleSource {
+    bundle: Bundle,
+    /// The epoch of the run.
+    epoch: usize,
+    engine: EngineSection,
+    /// The crank angle at which the epoch of the run ends (`None`: the
+    /// epoch serves the whole cycle).
+    limit: Option<f64>,
+    device: Box<dyn crate::motion_device::MotionDevice>,
+    /// Per face of [`Deforming::walls`]: the body whose surface it is.
+    wall_body: Vec<Option<usize>>,
+}
+
+/// The bundle of a case with the epoch mesh of its start angle.
+pub struct BundleStart {
+    /// The bundle.
+    pub bundle: Bundle,
+    /// The epoch that serves the start angle.
+    pub epoch: usize,
+    /// The crank angle at the start time (degrees).
+    pub theta: f64,
+    /// Its mesh at rest with the weights.
+    pub mesh: crate::bundle::EpochMesh,
+}
+
+fn config_error(msg: String, key: &str) -> anyhow::Error {
+    diag::err(Diagnostic::new(diag::MOTION_CONFIG, msg).key(key))
+}
+
+fn engine_error(msg: String) -> anyhow::Error {
+    diag::err(Diagnostic::new(diag::ENGINE_CONFIG, msg).key("engine"))
+}
+
+/// The engine table of a case with a bundle (ENG001 without one, or with
+/// a speed that is no positive number).
+fn engine_of(case: &FlowCase) -> Result<EngineSection> {
+    let Some(e) = case.engine else {
+        return Err(engine_error(
+            "[mesh_motion] bundle needs an [engine] table: `speed` (rev/min) turns the time of \
+             the run into the crank angle of the bundle"
+                .into(),
+        ));
+    };
+    if !(e.speed.is_finite() && e.speed > 0.0) || !e.start_angle.is_finite() {
+        return Err(engine_error(format!(
+            "[engine] speed = {} rev/min, start_angle = {} degrees: the speed must be a \
+             positive number and the angle a number",
+            e.speed, e.start_angle
+        )));
+    }
+    Ok(e)
+}
+
+/// The motion bundle of `case` (`None` without `[mesh_motion] bundle`):
+/// the checked index and the epoch mesh of the start angle. With `verify`
+/// every file is checked against its digest first (MOV006).
+pub fn bundle_start(case: &FlowCase, verify: bool) -> Result<Option<BundleStart>> {
+    let Some(dir) = case.mesh_motion.as_ref().and_then(|m| m.bundle.as_ref()) else {
+        return Ok(None);
+    };
+    let engine = engine_of(case)?;
+    let bundle = Bundle::open(dir)?;
+    if verify {
+        bundle.verify_files()?;
+    }
+    let theta = engine.theta(case.time.map_or(0.0, |t| t.start_time));
+    let epoch = bundle.epoch_at(theta);
+    let mesh = bundle.read_epoch(epoch)?;
+    Ok(Some(BundleStart {
+        bundle,
+        epoch,
+        theta,
+        mesh,
+    }))
+}
+
+/// The checks of `[mesh_motion]` and `[engine]` that need no mesh (MOV001,
+/// ENG001).
 pub fn validate(case: &FlowCase) -> Result<()> {
+    let bundle = case.mesh_motion.as_ref().and_then(|m| m.bundle.as_ref());
+    if case.engine.is_some() && bundle.is_none() {
+        return Err(engine_error(
+            "[engine] turns the cycle of a motion bundle: the case needs [mesh_motion] bundle"
+                .into(),
+        ));
+    }
     let Some(m) = &case.mesh_motion else {
         return Ok(());
     };
-    let fail = |msg: String| -> Result<()> {
-        Err(diag::err(
-            Diagnostic::new(diag::MOTION_CONFIG, msg).key("mesh_motion"),
-        ))
-    };
+    let fail = |msg: String| -> Result<()> { Err(config_error(msg, "mesh_motion")) };
+    match (&m.displacement, &m.bundle) {
+        (Some(_), Some(_)) => {
+            return fail(
+                "[mesh_motion] has `displacement` and `bundle`: the nodes move by expressions or \
+                 by a motion bundle, not both"
+                    .into(),
+            );
+        }
+        (None, None) => {
+            return fail(
+                "[mesh_motion] needs `displacement` (expressions of x, y, z, t) or `bundle` (the \
+                 directory of a motion bundle)"
+                    .into(),
+            );
+        }
+        _ => {}
+    }
     if case.time.is_none() {
         return fail(
             "[mesh_motion] moves the mesh in time: the case needs a [time] table (a transient \
@@ -353,8 +562,34 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             "the deforming mesh (stage MS0) does not work with {w} yet"
         ));
     }
-    let env = case.env()?;
-    vector_value(&m.displacement, &env, Vars::ALL, "mesh_motion.displacement")?;
+    if let Some(d) = &m.displacement {
+        let env = case.env()?;
+        vector_value(d, &env, Vars::ALL, "mesh_motion.displacement")?;
+    }
+    if m.bundle.is_some() {
+        engine_of(case)?;
+        let mesh = &case.mesh;
+        let source = mesh.file.is_some()
+            || mesh.generate.is_some()
+            || mesh.cylinder.is_some()
+            || mesh.annulus.is_some()
+            || mesh.revolved.is_some();
+        if source
+            || mesh.polyhedral
+            || mesh.scale != 1.0
+            || !mesh.boundaries.is_empty()
+            || mesh.renumber != foehncraft_mesh::renumber::Ordering::None
+        {
+            return Err(config_error(
+                "[mesh_motion] bundle: the mesh of the case is the epoch mesh of the bundle, with \
+                 its nodes, cells and boundary names as the mesher wrote them. Leave the [mesh] \
+                 table away (no file or generator, no scale, renaming, renumbering or conversion \
+                 to polyhedra)"
+                    .into(),
+                "mesh",
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -366,9 +601,6 @@ impl Deforming {
             return Ok(None);
         };
         validate(case)?;
-        let env = case.env()?;
-        let displacement =
-            vector_value(&m.displacement, &env, Vars::ALL, "mesh_motion.displacement")?;
         let ni = mesh.n_interior_faces();
         let mut walls = Vec::new();
         let mut fixed = Vec::new();
@@ -386,6 +618,18 @@ impl Deforming {
                 }
             }
         }
+        let source = match &m.displacement {
+            Some(d) => {
+                let env = case.env()?;
+                Source::Expression(vector_value(
+                    d,
+                    &env,
+                    Vars::ALL,
+                    "mesh_motion.displacement",
+                )?)
+            }
+            None => Source::Bundle(Box::new(BundleSource::new(case, mesh, &walls)?)),
+        };
         let open = mesh.boundaries.iter().any(|p| {
             case.boundary
                 .get(&p.name)
@@ -394,7 +638,7 @@ impl Deforming {
         let closed_constant = !open && !crate::density::wanted(case);
         let geo = Geometry::compute(mesh);
         let mut d = Self {
-            displacement,
+            source,
             base: mesh.points.clone(),
             base_vol: geo.cell_volume.clone(),
             mesh: mesh.clone(),
@@ -407,24 +651,89 @@ impl Deforming {
             time: t0,
             volume_ratio: (1.0, 1.0),
         };
-        d.mesh.points = d.points_at(t0);
-        d.geo = Geometry::compute(&d.mesh);
+        d.place(t0, false)?;
         d.check_volumes(t0)?;
         Ok(Some(d))
     }
 
-    /// The node coordinates at time `t`.
-    fn points_at(&self, t: f64) -> Vec<[f64; 3]> {
-        self.base
-            .iter()
-            .map(|&x| {
-                [
-                    x[0] + self.displacement[0].at(x, t),
-                    x[1] + self.displacement[1].at(x, t),
-                    x[2] + self.displacement[2].at(x, t),
-                ]
-            })
-            .collect()
+    /// Puts the nodes where they are at the time `t` and computes the
+    /// geometry there; with `sweep` returns the volumes the faces swept
+    /// from the position before.
+    fn place(&mut self, t: f64, sweep: bool) -> Result<Vec<f64>> {
+        match &mut self.source {
+            Source::Expression(d) => {
+                let new: Vec<[f64; 3]> = self
+                    .base
+                    .iter()
+                    .map(|&x| {
+                        [
+                            x[0] + d[0].at(x, t),
+                            x[1] + d[1].at(x, t),
+                            x[2] + d[2].at(x, t),
+                        ]
+                    })
+                    .collect();
+                let old = std::mem::take(&mut self.mesh.points);
+                let swept = if sweep {
+                    (0..self.mesh.n_faces())
+                        .map(|f| swept_volume(&self.mesh, &old, &new, f))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                self.mesh.points = new;
+                self.geo = Geometry::compute(&self.mesh);
+                Ok(swept)
+            }
+            Source::Bundle(b) => {
+                let theta = b.engine.theta(t);
+                b.check_range(theta, t)?;
+                let m = b
+                    .device
+                    .advance(&b.bundle.displacements(b.epoch, theta), sweep)?;
+                self.mesh.points = m.host_points();
+                self.geo = m.host_geometry(self.mesh.n_halo);
+                Ok(m.swept)
+            }
+        }
+    }
+
+    /// One line for the log: where the node positions come from.
+    pub fn describe(&self) -> String {
+        match &self.source {
+            Source::Expression(_) => "the nodes move by [mesh_motion] displacement".to_string(),
+            Source::Bundle(b) => {
+                let ix = &b.bundle.index;
+                let bodies = ix
+                    .bodies
+                    .iter()
+                    .map(|x| x.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(
+                    "the nodes follow the motion bundle {} (format {} {}, epoch {} of {}, \
+                     moving: {bodies}) at {} rev/min, crank angle {:.6} degrees; node positions, \
+                     geometry and swept volumes on the motion device `{}`",
+                    b.bundle.dir.display(),
+                    ix.format,
+                    ix.format_version,
+                    b.epoch,
+                    ix.epochs.len(),
+                    b.engine.speed,
+                    b.engine.theta(self.time),
+                    b.device.name()
+                )
+            }
+        }
+    }
+
+    /// With a motion bundle: the crank angle of the current level
+    /// (degrees) and the name of the motion device.
+    pub fn crank(&self) -> Option<(f64, String)> {
+        match &self.source {
+            Source::Expression(_) => None,
+            Source::Bundle(b) => Some((b.engine.theta(self.time), b.device.name().to_string())),
+        }
     }
 
     /// Fails when a cell of the current mesh has no positive volume
@@ -444,33 +753,127 @@ impl Deforming {
         // (a NaN ratio never becomes the worst, so `worst` stays infinite)
         if worst.0 <= 0.0 || !worst.0.is_finite() {
             let x = self.geo.cell_centroid[worst.1];
+            let (why, key) = match &self.source {
+                Source::Expression(_) => (
+                    "the displacement of [mesh_motion] folds the mesh there".to_string(),
+                    "mesh_motion.displacement",
+                ),
+                Source::Bundle(b) => (
+                    format!(
+                        "the motion bundle folds the mesh there at the crank angle {:.6} \
+                         degrees, which its certificate rules out: replay the bundle (foehn \
+                         motion replay) and build it again",
+                        b.engine.theta(t)
+                    ),
+                    "mesh_motion.bundle",
+                ),
+            };
             return Err(diag::err(
                 Diagnostic::new(
                     diag::MOTION_INVERTED,
                     format!(
                         "the deforming mesh turns cell {} inside out at t = {t:.6e} s (volume \
                          {:.3e} of its volume in the mesh file, near ({:.4e}, {:.4e}, {:.4e}) m): \
-                         the displacement of [mesh_motion] folds the mesh there",
+                         {why}",
                         worst.1, worst.0, x[0], x[1], x[2]
                     ),
                 )
-                .key("mesh_motion.displacement"),
+                .key(key),
             ));
         }
         Ok(())
     }
 
+    /// The acceleration along its normal of every wall of `walls` at the
+    /// time `t1`, the end of the step that began at the time of the mesh
+    /// before (m/s²); empty when no wall accelerates. `swept` holds the
+    /// volumes the faces swept in the step, h its length.
+    ///
+    /// The fluid at a wall has the acceleration of the wall, so the
+    /// momentum equation gives ∂p/∂n = −ρ a_w·n there; the pressure
+    /// gradient of the wall cells needs it (D154,
+    /// [`crate::buoyancy::Balanced::set_wall_acceleration`]). Both sources
+    /// take the second difference of the position over t1 − h, t1 and
+    /// t1 + h, which is a_w·n at t1 to second order in h:
+    ///
+    /// - with expressions a wall moves with its faces, and the normal
+    ///   distance a face moves is its swept volume over its area:
+    ///   a_n = (δV(t1 → t1 + h) − δV(t1 − h → t1)) / (|S| h²). A face whose
+    ///   nodes slide in its wall sweeps nothing and gets exactly zero;
+    /// - with a bundle a wall moves with its body (the liner with none):
+    ///   a_w = (d_b(t1 + h) − 2 d_b(t1) + d_b(t1 − h)) / h² from the
+    ///   displacement d_b of the body's law.
+    fn wall_acceleration(
+        &self,
+        t1: f64,
+        swept: &[f64],
+        walls: &[(usize, [f64; 3], f64)],
+    ) -> Vec<f64> {
+        let h = t1 - self.time;
+        if !h.is_finite() || h <= 0.0 {
+            return Vec::new();
+        }
+        let a: Vec<f64> = match &self.source {
+            Source::Expression(d) => {
+                let ahead: Vec<[f64; 3]> = self
+                    .base
+                    .iter()
+                    .map(|&x| {
+                        [
+                            x[0] + d[0].at(x, t1 + h),
+                            x[1] + d[1].at(x, t1 + h),
+                            x[2] + d[2].at(x, t1 + h),
+                        ]
+                    })
+                    .collect();
+                walls
+                    .iter()
+                    .map(|&(f, _, area)| {
+                        let forward = swept_volume(&self.mesh, &self.mesh.points, &ahead, f);
+                        let dd = forward - swept[f];
+                        // round-off of two swept volumes is no acceleration
+                        let v = self.geo.cell_volume[self.mesh.owner[f] as usize];
+                        if dd.abs() <= 1e-12 * v {
+                            0.0
+                        } else {
+                            dd / (area * h * h)
+                        }
+                    })
+                    .collect()
+            }
+            Source::Bundle(b) => {
+                let at = |t: f64| b.bundle.displacements(b.epoch, b.engine.theta(t));
+                let (d0, d1, d2) = (at(t1 - h), at(t1), at(t1 + h));
+                walls
+                    .iter()
+                    .zip(&b.wall_body)
+                    .map(|(&(_, n, _), body)| {
+                        let Some(i) = *body else {
+                            return 0.0;
+                        };
+                        let a: [f64; 3] = std::array::from_fn(|k| {
+                            (d2[i][k] - 2.0 * d1[i][k] + d0[i][k]) / (h * h)
+                        });
+                        let an = a[0] * n[0] + a[1] * n[1] + a[2] * n[2];
+                        let size = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+                        // a wall that slides along the axis of its body
+                        if an.abs() <= 1e-9 * size { 0.0 } else { an }
+                    })
+                    .collect()
+            }
+        };
+        if a.iter().all(|&x| x == 0.0) {
+            Vec::new()
+        } else {
+            a
+        }
+    }
+
     /// Moves the mesh to time `t1` (the end of the next step): the new mesh
     /// and geometry, and the [`Grid`] of the step.
     pub fn advance(&mut self, t1: f64) -> Result<Grid> {
-        let old = std::mem::take(&mut self.mesh.points);
-        let new = self.points_at(t1);
-        let swept: Vec<f64> = (0..self.mesh.n_faces())
-            .map(|f| swept_volume(&self.mesh, &old, &new, f))
-            .collect();
         let vol_now = self.geo.cell_volume[..self.mesh.n_cells].to_vec();
-        self.mesh.points = new;
-        self.geo = Geometry::compute(&self.mesh);
+        let swept = self.place(t1, true)?;
         self.check_volumes(t1)?;
         // a boundary other than a wall moves in its own plane only
         for (f, name) in &self.fixed {
@@ -506,11 +909,11 @@ impl Deforming {
                             self.time
                         ),
                     )
-                    .key("mesh_motion.displacement"),
+                    .key("mesh_motion"),
                 ));
             }
         }
-        let walls = self
+        let walls: Vec<(usize, [f64; 3], f64)> = self
             .walls
             .iter()
             .map(|&f| {
@@ -518,10 +921,24 @@ impl Deforming {
                 (f, n, a)
             })
             .collect();
+        let wall_accel = self.wall_acceleration(t1, &swept, &walls);
+        // the surfaces of the bodies of a bundle move with their body
+        let wall_given = match &self.source {
+            Source::Expression(_) => Vec::new(),
+            Source::Bundle(b) => {
+                let v = b.velocities(b.engine.theta(t1));
+                b.wall_body
+                    .iter()
+                    .map(|w| w.map_or([0.0; 3], |i| v[i]))
+                    .collect()
+            }
+        };
         let g = Grid {
             vol_old: [vol_now.clone(), std::mem::take(&mut self.vol_prev)],
             swept: [swept.clone(), std::mem::take(&mut self.swept_prev)],
             walls,
+            wall_given,
+            wall_accel,
             rate: Vec::new(),
             flux: None,
         };
@@ -582,10 +999,9 @@ impl Deforming {
                     .key("run.restart"),
             )
         };
-        let expected = self.points_at(t);
+        // the nodes where the motion has them at the restart time
+        self.place(t, false)?;
         let Some(g) = &r.geometry else {
-            self.mesh.points = expected;
-            self.geo = Geometry::compute(&self.mesh);
             self.vol_prev.clear();
             self.swept_prev.clear();
             self.time = t;
@@ -617,7 +1033,7 @@ impl Deforming {
             .max(f64::MIN_POSITIVE);
         let off = points
             .iter()
-            .zip(&expected)
+            .zip(&self.mesh.points)
             .map(|(a, b)| {
                 ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
             })
@@ -627,8 +1043,12 @@ impl Deforming {
                 "the nodes of the restart file lie up to {off:.3e} m away from where                  [mesh_motion] displacement puts them at t = {t:.6e} s: the displacement changed                  since the file was written"
             )));
         }
-        self.mesh.points = points;
-        self.geo = Geometry::compute(&self.mesh);
+        // expressions: the nodes of the file, bit for bit; a bundle keeps
+        // the nodes of its device, from which the next step sweeps
+        if matches!(self.source, Source::Expression(_)) {
+            self.mesh.points = points;
+            self.geo = Geometry::compute(&self.mesh);
+        }
         self.check_volumes(t)?;
         self.vol_prev = g.volumes.get(1).cloned().unwrap_or_default();
         self.swept_prev = g.swept.first().cloned().unwrap_or_default();
@@ -670,6 +1090,138 @@ impl Deforming {
     }
 }
 
+impl BundleSource {
+    /// The bundle of `case` on its run mesh `mesh` (the epoch mesh of the
+    /// start angle, as [`crate::case::mesh_for`] read it), with the wall
+    /// faces `walls` of the case.
+    fn new(case: &FlowCase, mesh: &Mesh, walls: &[usize]) -> Result<Self> {
+        let Some(start) = bundle_start(case, false)? else {
+            anyhow::bail!("no motion bundle");
+        };
+        let engine = engine_of(case)?;
+        let BundleStart {
+            bundle,
+            epoch,
+            theta,
+            mesh: em,
+        } = start;
+        let file_error = |msg: String| {
+            diag::err(Diagnostic::new(diag::MOTION_BUNDLE_FILES, msg).key("mesh_motion.bundle"))
+        };
+        // the run mesh is the epoch mesh, node for node
+        let same = mesh.n_cells == em.mesh.n_cells
+            && mesh.n_faces() == em.mesh.n_faces()
+            && mesh.points.len() == em.mesh.points.len()
+            && mesh
+                .points
+                .iter()
+                .zip(&em.mesh.points)
+                .all(|(a, b)| (0..3).all(|k| a[k].to_bits() == b[k].to_bits()));
+        if !same {
+            return Err(file_error(format!(
+                "the mesh of the run ({} cells, {} nodes) is not the mesh of epoch {epoch} of the \
+                 bundle ({} cells, {} nodes) node for node",
+                mesh.n_cells,
+                mesh.points.len(),
+                em.mesh.n_cells,
+                em.mesh.points.len()
+            )));
+        }
+        // the surfaces of the bodies are walls of the case
+        let mut patch_body: Vec<Option<usize>> = Vec::with_capacity(mesh.boundaries.len());
+        for p in &mesh.boundaries {
+            let body = bundle.role(&p.name).and_then(crate::bundle::Role::body);
+            let wall = matches!(
+                case.boundary.get(&p.name),
+                Some(crate::bc::BoundaryCondition::Wall { .. })
+            );
+            if let (Some(b), false) = (body, wall) {
+                return Err(diag::err(
+                    Diagnostic::new(
+                        diag::MOTION_CONFIG,
+                        format!(
+                            "the boundary `{}` is a surface of the moving body `{}` of the motion \
+                             bundle: it must be a wall of the case (type = \"wall\")",
+                            p.name, bundle.index.bodies[b].name
+                        ),
+                    )
+                    .boundary(&p.name),
+                ));
+            }
+            patch_body.push(body);
+        }
+        let wall_body = walls
+            .iter()
+            .map(|&f| {
+                mesh.boundaries
+                    .iter()
+                    .position(|p| p.range().contains(&f))
+                    .and_then(|i| patch_body[i])
+            })
+            .collect();
+        let layout = crate::motion_device::Layout::of(mesh);
+        let rest = crate::motion_device::soa_of(&mesh.points);
+        let weights: Vec<f64> = em.weights.iter().flatten().copied().collect();
+        let device = crate::motion_device::create(
+            &case.run.backend,
+            &crate::motion_device::Setup {
+                layout: &layout,
+                rest: &rest,
+                weights: &weights,
+                bodies: em.weights.len(),
+            },
+            &case.run.ptx,
+        )?;
+        // a bundle with several epochs: the run ends with the epoch of its
+        // start angle (the hand-over is stage EN1)
+        let limit = (bundle.index.epochs.len() > 1).then(|| {
+            let e = &bundle.index.epochs[epoch];
+            theta + (e.end - bundle.in_cycle(theta))
+        });
+        Ok(Self {
+            bundle,
+            epoch,
+            engine,
+            limit,
+            device,
+            wall_body,
+        })
+    }
+
+    /// Fails when the crank angle `theta` of the time `t` lies behind the
+    /// end of the epoch of the run (MOV007).
+    fn check_range(&self, theta: f64, t: f64) -> Result<()> {
+        let Some(limit) = self.limit else {
+            return Ok(());
+        };
+        if theta > limit + 1e-9 * self.bundle.period() {
+            let n = self.bundle.index.epochs.len();
+            return Err(diag::err(
+                Diagnostic::new(
+                    diag::MOTION_BUNDLE_RANGE,
+                    format!(
+                        "the run reaches the crank angle {theta:.6} degrees at t = {t:.6e} s, \
+                         behind the end of epoch {} of the motion bundle at {limit:.6} degrees: \
+                         the hand-over of the solution to the mesh of epoch {} comes with engine \
+                         stage EN1. End the run at t = {:.6e} s or before, or build the bundle \
+                         with one epoch",
+                        self.epoch,
+                        (self.epoch + 1) % n,
+                        (limit - self.engine.start_angle) / self.engine.rate()
+                    ),
+                )
+                .key("time.end_time"),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The velocity of every body at the crank angle `theta` (m/s).
+    fn velocities(&self, theta: f64) -> Vec<[f64; 3]> {
+        self.bundle.velocities(theta, self.engine.rate())
+    }
+}
+
 impl Flow {
     /// Gives the flow solver the grid of a deforming mesh for the next
     /// step (stage MS0).
@@ -680,7 +1232,42 @@ impl Flow {
         self.dev.upload(flux, &vec![0.0; nf])?;
         g.flux = Some((flux, conv));
         self.grid = Some(Box::new(g));
-        Ok(())
+        self.wall_rows()
+    }
+
+    /// The walls of the grid that accelerate along their normal, into the
+    /// pressure gradient of their cells: the zero-gradient rows of the
+    /// balanced-force arrays take −ρ a_n (n·r) (D154,
+    /// [`crate::buoyancy::Balanced::set_wall_acceleration`]). A flow
+    /// without a body force gets the arrays for these rows alone. Nothing
+    /// without such a wall. (A volume-of-fluid case and a two-fluid case
+    /// build their pressure force another way, D293 and D352, and keep
+    /// their rows.)
+    fn wall_rows(&mut self) -> Result<()> {
+        let Some(g) = self.grid.as_deref() else {
+            return Ok(());
+        };
+        if g.wall_accel.is_empty() || self.vof.is_some() || self.two_fluid.is_some() {
+            return Ok(());
+        }
+        let ni = self.disc.n_interior;
+        let mut a = vec![[0.0; 3]; self.disc.n_faces - ni];
+        for (&(f, n, _), &an) in g.walls.iter().zip(&g.wall_accel) {
+            a[f - ni] = [an * n[0], an * n[1], an * n[2]];
+        }
+        if self.buoyancy.is_none() {
+            self.buoyancy = Some(Box::new(crate::buoyancy::Balanced::new(
+                crate::buoyancy::Constants::no_force(self.phys.rho),
+                &self.disc,
+                &self.lsq_p,
+                &self.bc.p_zero_gradient,
+            )));
+        }
+        self.buoyancy
+            .as_mut()
+            .expect("the balanced-force arrays")
+            .set_wall_acceleration(&a);
+        self.refresh_buoyancy()
     }
 
     /// The start of a time step on a deforming mesh: the volume rates of

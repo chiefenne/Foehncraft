@@ -21,6 +21,8 @@
 //!   (`radiation_transport`);
 //! - `steam`: water and steam states of IAPWS-IF97 (`steam_state`);
 //! - `chemistry`: the gas-phase chemistry of the cells (`chemistry_react`);
+//! - `motion`: the geometry of a moving mesh (`motion_nodes`,
+//!   `motion_faces`, `motion_cells`, engine stage EN0);
 //! - `bench`: the G1 benchmark backends `hip-reference` (the CUDA C
 //!   reference compiled by HIPRTC) and `hip-rust` (`g1_*`).
 // D202: a named unsafe module (tools/check/unsafe_modules.py);
@@ -37,6 +39,8 @@ pub mod flow;
 pub mod fv;
 #[cfg(feature = "hip")]
 pub mod hip;
+#[cfg(feature = "hip")]
+pub mod motion;
 #[cfg(feature = "hip")]
 pub mod radiation;
 #[cfg(feature = "hip")]
@@ -73,6 +77,10 @@ pub fn register() {
         foehncraft_flow::chemistry::device::register_gpu("hip", |prog, ordinal, code| {
             driver()?;
             Ok(Box::new(chemistry::HipChemistry::new(prog, ordinal, code)?))
+        });
+        foehncraft_flow::motion_device::register_gpu("hip", |setup, ordinal, code| {
+            driver()?;
+            Ok(Box::new(motion::HipMotion::new(setup, ordinal, code)?))
         });
         foehncraft_bench::backend::register_gpu(&["hip-reference", "hip-rust"], |name, o| {
             driver()?;

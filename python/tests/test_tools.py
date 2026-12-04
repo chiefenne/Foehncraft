@@ -139,6 +139,10 @@ def test_every_tool_through_call(tmp_path):
         },
         # the line-by-line reference of gas radiation (RA3), a tiny slab
         "radiation.lbl": {"case": lbl_case, "out": tmp_path / "lbl"},
+        # the motion bundle of engine stage EN0: the committed example bundle
+        # moved through its cycle, and an example bundle written
+        "motion.replay": {"bundle": ROOT / "examples/bundles/piston_box", "step": 30.0},
+        "motion.example": {"out": tmp_path / "bundle"},
         # the call of flow.run in its run record, run again
         "journal.replay": {"script": out / "run.jsonl"},
     }
@@ -175,6 +179,9 @@ def test_every_tool_through_call(tmp_path):
     assert results["structure.run"]["modal"]["sturm"]["ok"]
     assert abs(results["structure.fitclamp"]["frequency"] - 150.0) < 1e-3
     assert results["circuits.run"]["format"] == "foehncraft.circuit-result"
+    assert results["motion.replay"]["passed"]
+    assert len(results["motion.replay"]["report"]["checks"]) == 12
+    assert (tmp_path / "bundle" / "motion.json").exists()
     assert results["chemistry.reactor"]["failures"] == []
     assert 2690.0 < results["chemistry.equilibrium"]["state"]["temperature"] < 2705.0
     assert results["radiation.lbl"]["slab"]["exact_wall_net"][0] > 0.0

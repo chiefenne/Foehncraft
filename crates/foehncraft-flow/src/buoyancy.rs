@@ -29,6 +29,23 @@
 //! satisfies J_f = 0 on every face (discrete hydrostatics), the cell force
 //! and the face flux are zero exactly, on every mesh.
 //!
+//! **Walls that accelerate (a deforming mesh, stage MS0).** A zero-gradient
+//! row of the least-squares operator says that the reduced pressure does
+//! not change from the cell centre to the wall. At a wall that accelerates
+//! along its normal n with a_n = a_w·n the momentum equation gives
+//! ∂p′/∂n = −ρ a_n instead (the fluid at the wall has the acceleration of
+//! the wall), so the row takes the jump J_b = −ρ_P a_n (n·r). The pressure
+//! gradient of the kernels keeps its zero row and B_P takes ρ_P a_n (n·r)
+//! in that row ([`Balanced::set_wall_acceleration`]): G̃_P = ∇p′_P − B_P has
+//! the row J_b, and the source, q_f and e_b follow from B_P as before. This
+//! part of B_P is pressure force, not body force; it is kept apart for the
+//! energy book ([`Balanced::wall_part`]). Without it the gradient of the
+//! cells at a piston is about half of the true one. The pressure on the
+//! wall face itself, for the forces and the energy book, takes the mean of
+//! the normal gradient of the cell and of −ρ a_n at the wall over the
+//! normal distance ([`Balanced::wall_jumps`],
+//! `crate::case::wall_face_values`).
+//!
 //! **Face force.** The offset takes b̄_f = ½ (b_P + b_N), not the
 //! interpolation weight: for a temperature that is linear along g (a
 //! stable stratification at rest) the mean of the two centre values is the
@@ -194,6 +211,20 @@ pub struct Constants {
 }
 
 impl Constants {
+    /// The constants of a flow without a body force, at the density `rho`:
+    /// for the wall rows alone ([`Balanced::set_wall_acceleration`]).
+    pub fn no_force(rho: f64) -> Self {
+        Self {
+            g: [0.0; 3],
+            rho0: rho,
+            rho_ref: rho,
+            beta: 0.0,
+            t_ref: 0.0,
+            beta_source: "none",
+            variable: true,
+        }
+    }
+
     /// The body force per unit volume of a cell of density `rho` (N/m³),
     /// variable density.
     pub fn force_of_density(&self, rho: f64) -> [f64; 3] {
@@ -519,13 +550,24 @@ pub struct Balanced {
     /// 1 on boundary faces that do not enter the pressure gradient with
     /// their value (walls, symmetry planes of the least-squares gradient).
     zero_gradient: Vec<f64>,
+    /// a_n (n·r) per boundary face (m²/s²) for the walls that accelerate
+    /// along their normal with a_n; empty without one.
+    wall: Vec<f64>,
     volume: Vec<f64>,
     /// The cell forces of the last refresh (N/m³), for the output.
     pub force: Vec<[f64; 3]>,
+    /// The part of B_P of the last refresh that comes from the walls that
+    /// accelerate (N/m³ per cell; empty without one): pressure force.
+    pub wall_part: Vec<[f64; 3]>,
     /// The temperature difference of the case (K): the larger of the range
     /// of its prescribed temperatures and of the last cell temperatures.
     pub delta_t: f64,
 }
+
+/// Fills the halo cells of B_P on a rank's part of the mesh
+/// ([`Balanced::arrays_on_rank`]): it gets B_P per cell with the own cells
+/// filled.
+pub type HaloFill<'a> = &'a mut dyn FnMut(&mut [[f64; 3]]) -> Result<()>;
 
 /// The arrays of one refresh: B_P V per cell and component, q_f per face,
 /// e_b per boundary face.
@@ -584,10 +626,57 @@ impl Balanced {
             r,
             w,
             zero_gradient: zero_gradient.to_vec(),
+            wall: Vec::new(),
             volume: disc.cell_volume.clone(),
             force: Vec::new(),
+            wall_part: Vec::new(),
             delta_t: 0.0,
         }
+    }
+
+    /// Sets the walls that accelerate along their normal: `a` holds the
+    /// acceleration a_n n per boundary face (m/s², zero for every other
+    /// face). The rows of these faces then take the jump −ρ_P a_n (n·r)
+    /// (module documentation). Faces whose pressure enters the gradient
+    /// with its value keep it.
+    pub fn set_wall_acceleration(&mut self, a: &[[f64; 3]]) {
+        debug_assert_eq!(a.len(), self.r.len());
+        let rows: Vec<f64> = a
+            .iter()
+            .zip(&self.r)
+            .zip(&self.zero_gradient)
+            .map(|((&a, &r), &z)| if z != 0.0 { dot(a, r) } else { 0.0 })
+            .collect();
+        self.wall = if rows.iter().all(|&x| x == 0.0) {
+            Vec::new()
+        } else {
+            rows
+        };
+    }
+
+    /// True when a wall row is set.
+    pub fn has_wall_rows(&self) -> bool {
+        !self.wall.is_empty()
+    }
+
+    /// The pressure difference from the cell centre to the face along the
+    /// normal, −ρ_P a_n (n·r) (Pa), per boundary face for the walls that
+    /// accelerate (zero for the others; empty without one), at the cell
+    /// densities `rho` (the density of the flow without them).
+    pub fn wall_jumps(&self, rho: Option<&[f64]>) -> Vec<f64> {
+        let ni = self.n_interior;
+        self.wall
+            .iter()
+            .enumerate()
+            .map(|(fb, &w)| {
+                if w == 0.0 {
+                    0.0
+                } else {
+                    let p = self.owner[ni + fb] as usize;
+                    -rho.map_or(self.constants.rho0, |r| r[p]) * w
+                }
+            })
+            .collect()
     }
 
     /// The buoyancy velocity √(|g| |β| ΔT L) over the length `l` (m/s; 0
@@ -610,7 +699,35 @@ impl Balanced {
     /// face offsets o_f (the surface tension σ κ_f (α_N − α_P) of a
     /// volume-of-fluid case, L3; zero on boundary faces).
     pub fn arrays_with(&mut self, t: &[f64], rho: Option<&[f64]>, extra: Option<&[f64]>) -> Arrays {
+        self.build(t, rho, extra, None)
+            .expect("no step of the arrays can fail without halo cells")
+    }
+
+    /// [`Balanced::arrays`] on a rank's part of the mesh (MPI step W5):
+    /// the cells have rows for the own cells only, so B_P of the halo
+    /// cells, which the offsets q_f of the processor faces need, comes
+    /// from the ranks that own them. `halo` gets B_P per cell with the own
+    /// cells filled and fills the halo cells (a halo exchange, so that
+    /// every rank has bitwise the values of the one-rank run).
+    pub fn arrays_on_rank(
+        &mut self,
+        t: &[f64],
+        rho: Option<&[f64]>,
+        halo: HaloFill<'_>,
+    ) -> Result<Arrays> {
+        self.build(t, rho, None, Some(halo))
+    }
+
+    fn build(
+        &mut self,
+        t: &[f64],
+        rho: Option<&[f64]>,
+        extra: Option<&[f64]>,
+        halo: Option<HaloFill<'_>>,
+    ) -> Result<Arrays> {
+        // all cells, and the cells with rows (the own cells of a rank)
         let nc = self.volume.len();
+        let rows = self.cell_ptr.len() - 1;
         let ni = self.n_interior;
         let nf = self.owner.len();
         let b: Vec<[f64; 3]> = match rho {
@@ -618,6 +735,8 @@ impl Balanced {
                 .iter()
                 .map(|&x| self.constants.force_of_density(x))
                 .collect(),
+            // no temperature and one density: the wall rows alone
+            None if t.is_empty() => vec![[0.0; 3]; nc],
             None => t.iter().map(|&x| self.constants.force(x)).collect(),
         };
         // face offsets o_f = ½ (b_P + b_N)·d, o_b = b_P·r
@@ -643,25 +762,47 @@ impl Balanced {
         };
         // B_P: the least-squares operator on the offsets, the faces in the
         // order of the gradient kernel
+        // (a wall that accelerates along its normal: ρ_P a_n (n·r) in its
+        // zero-gradient row, kept apart as the wall part of B_P)
+        let walls = !self.wall.is_empty();
+        let mut wall_part = if walls {
+            vec![[0.0; 3]; nc]
+        } else {
+            Vec::new()
+        };
         let mut bc = vec![[0.0; 3]; nc];
-        for (c, bcc) in bc.iter_mut().enumerate() {
+        for (c, bcc) in bc.iter_mut().enumerate().take(rows) {
             let (lo, hi) = (self.cell_ptr[c] as usize, self.cell_ptr[c + 1] as usize);
             let mut g = [0.0; 3];
             for k in lo..hi {
                 let (f, is_nb) = foehncraft_kernels::unpack_face(self.cell_faces[k]);
+                let wk = self.w[k];
                 let dk = if f < ni {
                     if is_nb { -o[f] } else { o[f] }
                 } else if self.zero_gradient[f - ni] != 0.0 {
-                    0.0
+                    if walls && self.wall[f - ni] != 0.0 {
+                        let rho_p = rho.map_or(self.constants.rho0, |r| r[c]);
+                        let dw = rho_p * self.wall[f - ni];
+                        let gw = &mut wall_part[c];
+                        gw[0] += wk[0] * dw;
+                        gw[1] += wk[1] * dw;
+                        gw[2] += wk[2] * dw;
+                        dw
+                    } else {
+                        0.0
+                    }
                 } else {
                     o[f]
                 };
-                let wk = self.w[k];
                 g[0] += wk[0] * dk;
                 g[1] += wk[1] * dk;
                 g[2] += wk[2] * dk;
             }
             *bcc = g;
+        }
+        self.wall_part = wall_part;
+        if let Some(fill) = halo {
+            fill(&mut bc)?;
         }
         let jump: Vec<f64> = (0..nf)
             .map(|f| {
@@ -694,12 +835,12 @@ impl Balanced {
             self.delta_t = self.delta_t.max(hi - lo);
         }
         self.force = b;
-        Arrays {
+        Ok(Arrays {
             source,
             jump,
             pb,
             offset: o,
-        }
+        })
     }
 }
 
@@ -717,5 +858,98 @@ pub fn attach(fl: &mut crate::simplec::Flow, case: &crate::case::FlowCase) -> Re
             Ok(())
         }
         None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two cells on a line, cell 0 at x = −h and cell 1 at x = 0, a wall at
+    /// x = h/2 that accelerates along x with `a`. A column of fluid that
+    /// accelerates with the wall has ∂p/∂x = −ρ a everywhere.
+    fn column(h: f64) -> Balanced {
+        // the least-squares weights of the pressure with ω = 1/|d|²: cell
+        // 0 has the row of the inner face, cell 1 that row and the wall row
+        let w = vec![
+            [1.0 / h, 0.0, 0.0],
+            [-0.5 / h, 0.0, 0.0],
+            [1.0 / h, 0.0, 0.0],
+        ];
+        Balanced {
+            constants: Constants::no_force(1.2),
+            n_interior: 1,
+            owner: vec![0, 1],
+            neighbour: vec![1],
+            weight: vec![0.5],
+            cell_ptr: vec![0, 1, 3],
+            cell_faces: vec![
+                foehncraft_kernels::pack_face(0, false),
+                foehncraft_kernels::pack_face(0, true),
+                foehncraft_kernels::pack_face(1, false),
+            ],
+            d: vec![[h, 0.0, 0.0]],
+            r: vec![[0.5 * h, 0.0, 0.0]],
+            w,
+            zero_gradient: vec![1.0],
+            wall: Vec::new(),
+            volume: vec![h, h],
+            force: Vec::new(),
+            wall_part: Vec::new(),
+            delta_t: 0.0,
+        }
+    }
+
+    /// The row of a wall that accelerates gives the cell at the wall the
+    /// full pressure gradient (half without it), leaves the face flux of
+    /// the momentum interpolation at zero and gives the wall face its
+    /// pressure; a wall at rest changes nothing.
+    #[test]
+    fn a_wall_that_accelerates_gives_its_row_the_jump() {
+        let (h, rho, a) = (0.01, 1.2, 680.0);
+        let mut b = column(h);
+        // without a wall row: nothing
+        let none = b.arrays(&[], None);
+        assert!(!b.has_wall_rows() && b.wall_part.is_empty());
+        assert!(none.source.iter().flatten().all(|&x| x == 0.0));
+        assert!(none.jump.iter().chain(&none.pb).all(|&x| x == 0.0));
+        // a wall at rest sets no row
+        b.set_wall_acceleration(&[[0.0; 3]]);
+        assert!(!b.has_wall_rows());
+        b.set_wall_acceleration(&[[a, 0.0, 0.0]]);
+        assert!(b.has_wall_rows());
+        let arr = b.arrays(&[], None);
+        // the pressure of the column and the gradient of the kernels,
+        // whose wall row is zero
+        let p = [rho * a * h, 0.0];
+        let grad = [(p[1] - p[0]) / h, -0.5 / h * (p[0] - p[1])];
+        assert!(
+            (grad[1] / (-0.5 * rho * a) - 1.0).abs() < 1e-14,
+            "the half gradient"
+        );
+        // G̃ = ∇p − B is the gradient of the column in both cells
+        for (c, gc) in grad.iter().enumerate() {
+            let g = gc - arr.source[0][c] / h;
+            assert!((g / (-rho * a) - 1.0).abs() < 1e-14, "cell {c}: {g}");
+        }
+        assert_eq!(b.wall_part[0], [0.0; 3]);
+        assert!((b.wall_part[1][0] / (0.5 * rho * a) - 1.0).abs() < 1e-14);
+        // the momentum interpolation: (p_N − p_P) − ∇p̄·d − q_f = 0
+        let rc = (p[1] - p[0]) - 0.5 * (grad[0] + grad[1]) * h - arr.jump[0];
+        assert!(rc.abs() < 1e-12 * rho * a * h, "face flux term {rc}");
+        // the wall face: p_b = p_P + ∇p_P·r + e_b, and the difference of
+        // the reports
+        let pb = p[1] + grad[1] * 0.5 * h + arr.pb[0];
+        assert!((pb / (-0.5 * rho * a * h) - 1.0).abs() < 1e-14, "p_b {pb}");
+        let j = b.wall_jumps(None);
+        assert!((j[0] / (-0.5 * rho * a * h) - 1.0).abs() < 1e-14);
+        // with cell densities the row takes the density of its cell
+        let arr2 = b.arrays(&[], Some(&[5.0, 2.4]));
+        assert!((arr2.source[0][1] / arr.source[0][1] - 2.0).abs() < 1e-14);
+        assert!((b.wall_jumps(Some(&[5.0, 2.4]))[0] / j[0] - 2.0).abs() < 1e-14);
+        // a face whose pressure enters with its value keeps it
+        b.zero_gradient[0] = 0.0;
+        b.set_wall_acceleration(&[[a, 0.0, 0.0]]);
+        assert!(!b.has_wall_rows());
     }
 }

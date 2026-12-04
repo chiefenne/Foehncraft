@@ -54,6 +54,7 @@ flow_transposed_product
 particle_step
 radiation_transport
 chemistry_react
+motion_nodes motion_faces motion_cells
 """.split()
 
 

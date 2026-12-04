@@ -1006,6 +1006,10 @@ pub struct FlowCase {
     /// deforming mesh, D91, stage MS0): the `[mesh_motion]` table.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mesh_motion: Option<crate::motion::MeshMotionSection>,
+    /// The engine whose cycle the motion bundle of `[mesh_motion] bundle`
+    /// holds (engine stage EN0, L55): the `[engine]` table.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<crate::motion::EngineSection>,
     /// The case file (for re-reading it during a run).
     #[serde(skip)]
     pub source: Option<PathBuf>,
@@ -1205,6 +1209,7 @@ impl FlowCase {
             mrf: _,
             sliding: _,
             mesh_motion: _,
+            engine: _,
             circuits: _,
         } = from;
         self.notes = notes.clone();
@@ -1346,6 +1351,9 @@ impl FlowCase {
         }
         if let Some(f) = &c.corrections.file {
             c.corrections.file = Some(dir.join(f));
+        }
+        if let Some(b) = c.mesh_motion.as_mut().and_then(|m| m.bundle.as_mut()) {
+            *b = dir.join(&*b);
         }
         if let Some(r) = &c.run.restart
             && r.as_os_str() != LATEST
@@ -2593,6 +2601,31 @@ pub struct FlowReport {
 }
 
 pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geometry, String)> {
+    // a motion bundle brings its own mesh (engine stage EN0): the epoch
+    // mesh of the start angle, at rest
+    if case
+        .mesh_motion
+        .as_ref()
+        .is_some_and(|m| m.bundle.is_some())
+    {
+        crate::motion::validate(case)?;
+        if let Some(b) = crate::motion::bundle_start(case, true)? {
+            let e = &b.bundle.index.epochs[b.epoch];
+            let desc = format!(
+                "motion bundle {} ({}), epoch {} of {} for the crank angle {:.6} degrees ({}): {} \
+                 cells",
+                b.bundle.dir.display(),
+                b.mesh.format,
+                b.epoch,
+                b.bundle.index.epochs.len(),
+                b.theta,
+                e.mesh.display(),
+                b.mesh.mesh.n_cells
+            );
+            let geo = Geometry::compute(&b.mesh.mesh);
+            return Ok((b.mesh.mesh, geo, desc));
+        }
+    }
     let mut sec = case.mesh.clone();
     if let (Some(l), Some(g)) = (level, sec.generate.as_mut()) {
         g.refine = l;
@@ -5096,8 +5129,11 @@ pub(crate) fn wall_face_values(
     f: usize,
     ni: usize,
 ) -> (f64, [f64; 3], [f64; 3]) {
-    // pressure at the face (zero normal gradient: tangential extrapolation),
-    // viscous force of the fluid on the face, wall shear stress
+    // pressure at the face (zero normal gradient: tangential extrapolation;
+    // at a wall that accelerates along its normal the normal gradient is
+    // −ρ a_n at the face, crate::buoyancy, and the gradient of the cell at
+    // its centre: the trapezoidal rule over the normal part of r), viscous
+    // force of the fluid on the face, wall shear stress
     let fb = f - ni;
     let c = fl.disc.owner[f] as usize;
     let s = geo.face_area[f];
@@ -5105,7 +5141,13 @@ pub(crate) fn wall_face_values(
     let ss = dot(s, s);
     let rn = dot(r, s) / ss;
     let rt = [r[0] - rn * s[0], r[1] - rn * s[1], r[2] - rn * s[2]];
-    let p = fl.p[c] + dot(fl.grad_p.get(c), rt);
+    let p = match &fl.phys.wall_jump {
+        Some(j) if j[f] != 0.0 => {
+            let g = fl.phys.pressure_gradient(c, fl.grad_p.get(c));
+            fl.p[c] + dot(g, rt) + 0.5 * (rn * dot(g, s) + j[f])
+        }
+        _ => fl.p[c] + dot(fl.grad_p.get(c), rt),
+    };
     let ub = fl.ub.get(fb);
     let up = fl.u.get(c);
     let k = fl.disc.k.get(f);

@@ -6,6 +6,7 @@ Part of the [Recipes](../recipes.md): move the mesh in time, and later move soli
 |---|---|
 | 296 | [Move the mesh with a prescribed displacement (a piston)](#deforming-mesh) |
 | 307 | [Run a deforming mesh on ranks and continue it from a restart file](#deforming-mesh-ranks) |
+| engine-motion-bundle | [Move the mesh with a motion bundle of the mesher, and replay a bundle without flow](#engine-motion-bundle) |
 
 ---
 
@@ -37,7 +38,11 @@ again and every face gets its swept volume, so that the volumes and the
 fluxes agree exactly (the space conservation law, D91).
 
 **Boundaries.** Walls move with their nodes: the wall velocity of the case
-gives the tangential part, the mesh motion the normal part. Every other
+gives the tangential part, the mesh motion the normal part. A wall that
+accelerates along its normal gives the pressure its normal gradient,
+∂p/∂n = −ρ a_w·n, in the pressure gradient of its cells and in the
+pressure on its faces (nothing to set; a wall whose nodes only slide gets
+none). Every other
 boundary (inlets, outlets, symmetry planes, wedges) must stay in its plane;
 its nodes may slide along it. A boundary that sweeps a volume stops the run
 with MOV003 and its name.
@@ -124,3 +129,110 @@ Check a GPU with `tools/notebooks/motion_colab.ipynb` on Colab
 **Not yet.** A closed volume with the variable density (the piston) neither
 restarts nor runs on ranks: the variable density of stage 7c has no restart
 yet.
+
+---
+
+<a id="engine-motion-bundle"></a>
+## engine-motion-bundle. Move the mesh with a motion bundle of the mesher, and replay a bundle without flow
+
+**What a bundle is.** For a piston engine the mesher computes the motion of
+the mesh for the whole cycle before the run and writes it as a directory
+(format `koflcraft.motion-bundle` 0.2, owned by KoflCraft; D405):
+
+| File | Content |
+|---|---|
+| `motion.json` | the bodies (piston, valves) with their motion laws s(θ) and axes, the four lists of patches (body, body sliding, sliding, fixed), the epochs with their ranges of crank angle, the events between epochs, the quality certificate, expected volumes, BLAKE3 digests of the files |
+| `epoch_<k>.vtkhdf` | the mesh of epoch k at its rest angle, with a weight per node and body (`PointData/weight_<body>`) |
+| `transfer_<k>.h5` | the hand-over between two epochs (read from stage EN1 on) |
+
+**Check a bundle before the run.** The replay moves every epoch through its
+certified range on the motion device and checks it (12 checks; exit code 2
+and MOV008 when one fails):
+
+```sh
+foehn motion replay BUNDLE_DIR                                   # the checks, as text
+foehn motion replay BUNDLE_DIR --out output/replay --frames 6    # replay.json, replay.csv, VTKHDF frames
+foehn motion replay BUNDLE_DIR --step 1 --check-host             # every degree; device against host, bit for bit
+foehn --json motion replay BUNDLE_DIR                            # the report as JSON (D79)
+```
+
+| Check | What must hold |
+|---|---|
+| `positive_volumes` | every cell keeps a positive volume |
+| `space_conservation` | Σ_f ±δV_f = ΔV in every cell to 10⁻¹² of its volume |
+| `min_volume_ratio`, `max_non_orthogonality_deg`, `max_aspect_ratio` | the limits of the bundle at every replayed angle |
+| `expected_domain_volume` | the volume the bundle expects, to 10⁻¹² |
+| `certificate_*` (four) | the mesher's numbers at its angles: volume 10⁻¹², volume ratio 10⁻¹⁰, aspect ratio 10⁻⁹, non-orthogonality 10⁻⁴ degrees |
+| `event_domain_volume` | both meshes of an epoch change fill the same volume |
+| `device_against_host` | with `--check-host`: no value of the device differs from the host's reference geometry |
+
+Open the frames in MurmelCraft or ParaView: the cells carry `volume_ratio`
+(V/V at rest), the nodes the weights. The same tool is `motion.replay` for
+agents (the MCP server, the Python package and the command line):
+
+```sh
+echo '{"bundle": "examples/bundles/piston_box", "check_host": true}' | target/release/foehn call motion.replay --input -
+```
+
+**Run a case on a bundle.** The bundle replaces `[mesh]`: the case starts
+on the mesh of the epoch that holds the start angle.
+
+```toml
+[mesh_motion]
+bundle = "../../bundles/piston_box"   # relative to the case file
+
+[engine]
+speed = 1200.0        # rev/min: θ(t) = start_angle + 6 · speed · t (degrees)
+start_angle = 180.0   # the crank angle at the start time
+```
+
+The boundaries of the case are the patches of the bundle. Every patch must
+be in one of the four lists of the bundle:
+
+| List in `motion.json` | Nodes | Wall velocity |
+|---|---|---|
+| `bodies[].patches` | move with the body (weight 1) | the velocity of the body's law |
+| `bodies[].sliding_patches` (a valve stem) | slide along the patch | the velocity of the body's law |
+| `sliding_patches` (a liner) | slide along the patch | the one of the case (0 by default) |
+| `fixed_patches` (a head, a port) | do not move | the one of the case |
+
+The patches of a body must be walls. A closed chamber needs the density of
+a closed volume, as in [recipe 296](#deforming-mesh). The log names the
+bundle, the epoch, the crank angle and the motion device; `result.json`
+holds `crank_angle` and `device` under `transient.mesh_motion`.
+
+**An example bundle without the mesher.** `foehn motion example DIR` writes
+a box-shaped chamber with a piston on a crank (one epoch, hexahedra,
+tetrahedra, polyhedra or mixed cells): the fixture of the tests and of
+`examples/cases/flow/engine_piston_bundle.toml`.
+
+```sh
+foehn motion example output/piston_box
+foehn motion example output/piston_poly --kind poly --cells 8,6,6 --perturb 0.15 --compression-ratio 3
+```
+
+**What stops a run or a replay.**
+
+| Code | Meaning |
+|---|---|
+| MOV005 | `motion.json` is not format 0.2, breaks a rule of the format, or holds something this stage must not ignore (`knots`, seals, regions) |
+| MOV006 | a file of the bundle is missing, has another digest, or its mesh or weights do not fit the index (a weight outside 0 to 1, not exactly 1 on a body patch, a patch in no list) |
+| MOV007 | the crank angle leaves the epoch of the run (the hand-over to the next epoch is stage EN1) |
+| MOV008 | a check of the replay failed |
+| ENG001 | `[engine]` without a bundle, a bundle without `[engine]`, or a speed that is not positive |
+| MOV001 | both or none of `displacement` and `bundle`; a `[mesh]` source next to a bundle; a body patch that is not a wall |
+
+**On a GPU.** The node motion, the geometry and the swept volumes are the
+same kernel bodies on every device (D31). Build the kernels as for any GPU
+run ([GPU recipes](gpu.md)) and compare the device with the host first:
+
+```sh
+python3 gpu/ptx-kernels/build.py sm_75      # your GPU's sm_XY
+cargo build --release -p foehncraft-cli --features cuda
+target/release/foehn motion replay BUNDLE_DIR --backend cuda --check-host   # --ptx FILE for another kernel module
+```
+
+A run takes the device from `[run] backend`. This path is written and
+compiled but has not run on a GPU yet.
+
+Gallery: [engine-motion-bundle](../gallery/moving-solids.md#engine-motion-bundle).

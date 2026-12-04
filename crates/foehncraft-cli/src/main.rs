@@ -139,6 +139,12 @@ enum Command {
         #[command(subcommand)]
         chemistry: ChemistryCmd,
     },
+    /// Motion bundles of moving meshes (engine stage EN0): replay a bundle
+    /// without flow, or write an example bundle.
+    Motion {
+        #[command(subcommand)]
+        motion: MotionCmd,
+    },
     /// Post-processing of a finished or stopped flow run.
     Post {
         #[command(subcommand)]
@@ -338,6 +344,61 @@ enum ChemistryCmd {
     /// The chemical equilibrium of the mixture of a reactor case file at
     /// its enthalpy (adiabatic flame) or its temperature, and its pressure.
     Equilibrium(EquilibriumArgs),
+}
+
+#[derive(Subcommand)]
+enum MotionCmd {
+    /// Move a motion bundle through its cycle without flow, as a run
+    /// would, and check positive volumes, the space conservation law, the
+    /// certificate and the expected volumes (exit code 2 when a check
+    /// fails).
+    Replay(MotionReplayArgs),
+    /// Write an example bundle: a box-shaped chamber with a piston on a
+    /// crank, one epoch.
+    Example(MotionExampleArgs),
+}
+
+#[derive(clap::Args)]
+struct MotionReplayArgs {
+    /// The bundle directory (with `motion.json`).
+    bundle: PathBuf,
+    /// Output directory for `replay.json`, `replay.csv` and the frames.
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Step between the replayed angles (degrees).
+    #[arg(long, default_value_t = 5.0)]
+    step: f64,
+    /// VTKHDF frames of the moved mesh per epoch (needs --out).
+    #[arg(long, default_value_t = 0)]
+    frames: usize,
+    /// The device that moves the mesh: cpu, cuda or hip.
+    #[arg(long, default_value = "cpu")]
+    backend: String,
+    /// Kernel module of a GPU backend.
+    #[arg(long)]
+    ptx: Option<PathBuf>,
+    /// Compare the device's geometry with the host's reference bit for bit
+    /// at every angle (check `device_against_host`).
+    #[arg(long)]
+    check_host: bool,
+}
+
+#[derive(clap::Args)]
+struct MotionExampleArgs {
+    /// The bundle directory to write.
+    out: PathBuf,
+    /// Cell type: hex, tet, poly or mixed.
+    #[arg(long, default_value = "hex")]
+    kind: String,
+    /// Intervals along the axis and across, as `12,10,10`.
+    #[arg(long, value_delimiter = ',')]
+    cells: Option<Vec<usize>>,
+    /// Node perturbation as a fraction of the local interval (0 to 0.3).
+    #[arg(long, default_value_t = 0.0)]
+    perturb: f64,
+    /// Largest over smallest volume of the chamber.
+    #[arg(long, default_value_t = 10.0)]
+    compression_ratio: f64,
 }
 
 #[derive(clap::Args)]
@@ -664,6 +725,7 @@ fn main() {
         Command::Steam(_) => "steam",
         Command::Case { .. } => "case",
         Command::Post { .. } => "post",
+        Command::Motion { .. } => "motion",
         Command::Chemistry { .. } => "chemistry",
         Command::Diag { .. } => "diag",
         Command::Expression(_) => "expression",
@@ -707,6 +769,23 @@ fn main() {
         Command::Post {
             post: Post::Derive(a),
         } => derive(a, out),
+        Command::Motion {
+            motion: MotionCmd::Replay(a),
+        } => typed::<tools::motion::Replay>(
+            tools::motion::ReplayInput {
+                bundle: a.bundle,
+                out: a.out,
+                step: a.step,
+                frames: a.frames,
+                backend: a.backend,
+                ptx: a.ptx,
+                check_host: a.check_host,
+            },
+            out,
+        ),
+        Command::Motion {
+            motion: MotionCmd::Example(a),
+        } => motion_example(a, out),
         Command::Chemistry {
             chemistry: ChemistryCmd::Reactor(a),
         } => typed::<tools::chemistry::Reactor>(
@@ -952,6 +1031,25 @@ fn typed<T: tools::Tool>(input: T::Input, out: Out) -> Result<Done> {
         code,
         json: serde_json::to_value(o)?,
     })
+}
+
+/// `foehn motion example`.
+fn motion_example(a: MotionExampleArgs, out: Out) -> Result<Done> {
+    use anyhow::Context as _;
+    let mut chamber = serde_json::json!({
+        "kind": a.kind,
+        "perturb": a.perturb,
+        "compression_ratio": a.compression_ratio,
+    });
+    if let Some(c) = &a.cells {
+        chamber["cells"] = serde_json::json!(c);
+    }
+    let input: tools::motion::ExampleInput =
+        serde_json::from_value(serde_json::json!({"out": a.out, "chamber": chamber})).context(
+            "foehn motion example: --kind is hex, tet, poly or mixed, and --cells takes three \
+             numbers as `12,10,10`",
+        )?;
+    typed::<tools::motion::Example>(input, out)
 }
 
 /// `foehn case resolve`.

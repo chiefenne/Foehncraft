@@ -1,0 +1,89 @@
+# A piston on a crank compresses a closed gas volume; the mesh motion comes
+# from a motion bundle (engine stage EN0, L55).
+#
+#   cargo run --release -p foehncraft-cli -- motion replay examples/bundles/piston_box --out output/piston_box_replay
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/engine_piston_bundle.toml
+#
+# The bundle `examples/bundles/piston_box` (written by `foehn motion
+# example`) holds one epoch: a chamber of 86 mm × 86 mm between the head at
+# x = 0 and a piston with 86 mm stroke on a 148 mm rod, compression ratio
+# 10, 12 × 10 × 10 hexahedra stored at the bottom dead centre. Every node
+# follows the piston by its weight x₀/H, so the chamber is compressed
+# evenly; the nodes of the four side walls slide. `[engine]` turns the time
+# into the crank angle: θ = 180° + 6 · 1200 · t, one revolution in 0.05 s
+# from the bottom dead centre over the top one (t = 0.025 s) and back.
+#
+# The gas (an ideal gas with the molar mass of air and constant c_p) is the
+# closed volume of stage 7c between adiabatic walls: p₀ follows from its
+# mass and the volume of the moved mesh, and the pressure work V dp₀/dt
+# heats it. A slow adiabatic compression is isentropic, p₀ V^γ = const with
+# γ = 1.39983: at the top dead centre p₀ = 10^γ · 101 325 Pa = 2.544 MPa,
+# and after the revolution the gas is back at 101 325 Pa (gallery
+# `engine-motion-bundle`).
+
+case_format = "0.6"
+
+[mesh_motion]
+bundle = "../../bundles/piston_box"
+
+[engine]
+speed = 1200.0        # rev/min
+start_angle = 180.0   # the bottom dead centre, where the bundle stores the mesh
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+
+[energy]
+initial = 300.0
+density = "variable"
+thermodynamic_pressure = "closed-volume"
+
+[boundary.head]
+type = "wall"
+[boundary.head.energy]
+heat_flux = 0.0
+[boundary.piston]
+type = "wall"
+[boundary.piston.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "wall"
+[boundary.zmin.energy]
+heat_flux = 0.0
+[boundary.zmax]
+type = "wall"
+[boundary.zmax.energy]
+heat_flux = 0.0
+
+[time]
+scheme = "bdf2"
+time_step = 2.5e-4
+end_time = 0.05
+
+[solver]
+outer_iterations = 20
+outer_tolerance = 1e-10
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false
