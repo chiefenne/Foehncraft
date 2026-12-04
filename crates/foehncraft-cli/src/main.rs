@@ -410,6 +410,9 @@ enum Bench {
     /// Gate G1: kernel benchmark, single-source route against hand-written
     /// references (docs/benchmarks/g1.md).
     G1(G1Args),
+    /// Benchmark suite: the suite cases on a ladder of mesh sizes with a
+    /// fixed iteration count; one bench.json per run (benchmarks/README.md).
+    Suite(SuiteArgs),
     /// List the backends compiled into this build.
     Backends,
 }
@@ -559,6 +562,56 @@ struct FlowArgs {
 }
 
 #[derive(clap::Args)]
+struct SuiteArgs {
+    /// Comma-separated cases: channel, cavity, cht-pipes, cht-pipes-radiation (default: all).
+    #[arg(long, value_delimiter = ',')]
+    cases: Option<Vec<String>>,
+    /// Comma-separated approximate cell counts (default: 100000 up to
+    /// 100000000, factor 4).
+    #[arg(long, value_delimiter = ',')]
+    sizes: Option<Vec<u64>>,
+    /// Iterations (steady) or time steps (transient) per run.
+    #[arg(long)]
+    iterations: Option<usize>,
+    /// CPU threads (default: all cores).
+    #[arg(long)]
+    threads: Option<usize>,
+    /// Backend: cpu (default) or cuda.
+    #[arg(long)]
+    backend: Option<String>,
+    /// PTX module of the cuda backend.
+    #[arg(long)]
+    ptx: Option<PathBuf>,
+    /// Host memory limit in GiB (default: 85 % of the installed memory).
+    #[arg(long)]
+    memory_gib: Option<f64>,
+    /// Device memory in GiB (cuda).
+    #[arg(long)]
+    gpu_memory_gib: Option<f64>,
+    /// GPU name to record (default: what the build reports).
+    #[arg(long)]
+    gpu_name: Option<String>,
+    /// GPU memory type to record, e.g. HBM2e.
+    #[arg(long)]
+    gpu_memory_type: Option<String>,
+    /// Name or handle to record in the result files (optional).
+    #[arg(long)]
+    submitter: Option<String>,
+    /// Output directory (default output/bench-suite).
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Reference table (default benchmarks/references.json).
+    #[arg(long)]
+    references: Option<PathBuf>,
+    /// Write this run's check values into the reference table.
+    #[arg(long)]
+    record_reference: bool,
+    /// Relative tolerance of the check (default 1e-6).
+    #[arg(long)]
+    tolerance: Option<f64>,
+}
+
+#[derive(clap::Args)]
 struct G1Args {
     /// Case file (TOML); every key is optional.
     case: Option<PathBuf>,
@@ -682,6 +735,9 @@ fn main() {
         Command::Bench {
             bench: Bench::G1(a),
         } => g1(a, out),
+        Command::Bench {
+            bench: Bench::Suite(a),
+        } => suite(a, out),
     };
     let code = match res {
         Ok(d) => {
@@ -1153,6 +1209,28 @@ fn poisson(a: PoissonArgs, out: Out) -> Result<Done> {
         out: a.out,
     };
     let (o, _) = tools::run::<tools::study::Poisson>(input, &mut ctx(out))?;
+    Ok(failures(&o.failures, serde_json::to_value(&o)?))
+}
+
+fn suite(a: SuiteArgs, out: Out) -> Result<Done> {
+    let input = tools::suite::SuiteInput {
+        cases: a.cases,
+        sizes: a.sizes,
+        iterations: a.iterations,
+        threads: a.threads,
+        backend: a.backend,
+        ptx: a.ptx,
+        memory_gib: a.memory_gib,
+        gpu_memory_gib: a.gpu_memory_gib,
+        gpu_name: a.gpu_name,
+        gpu_memory_type: a.gpu_memory_type,
+        submitter: a.submitter,
+        out: a.out,
+        references: a.references,
+        record_reference: a.record_reference,
+        tolerance: a.tolerance,
+    };
+    let (o, _) = tools::run::<tools::suite::Suite>(input, &mut ctx(out))?;
     Ok(failures(&o.failures, serde_json::to_value(&o)?))
 }
 

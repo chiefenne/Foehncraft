@@ -124,6 +124,9 @@ pub struct Metrics {
     /// Peak memory in GiB (host, or device for GPU runs), if measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peak_memory_gib: Option<f64>,
+    /// Memory the run estimated it needs in GiB (host), before it started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_estimate_gib: Option<f64>,
     /// Energy per iteration in joules, if the machine can report it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub joules_per_iteration: Option<f64>,
@@ -260,6 +263,7 @@ mod tests {
                 seconds_per_iteration: Some(0.8),
                 mcell_iterations_per_s: None,
                 peak_memory_gib: Some(3.1),
+                memory_estimate_gib: None,
                 joules_per_iteration: None,
                 check_name: Some("pressure_drop".into()),
                 check_value: Some(1.0),
