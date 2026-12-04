@@ -153,6 +153,24 @@ detail are in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **SHOULD** run a new case file from the command line before quoting its
   iteration count or run time, and measure run times on a quiet machine.
 
+## One check command per feature
+
+- **MUST** give every feature that is handed over for a test one check
+  command, `python3 tools/check/<feature>.py` (the pattern is
+  [tools/check/all_speed.py](tools/check/all_speed.py)). It builds, runs
+  the tests of the feature, its cases and its pictures, and prints one line
+  per step: `PASS` or `FAIL`, a short name, the numbers that matter and the
+  seconds. The last line is `ALL N STEPS PASSED` or
+  `K OF N STEPS FAILED: ...`, and the exit status is 0 only when every step
+  passed. The whole output of a step goes to a log file below `target/`,
+  and a failed step names its log (maintainer's rule of 2026-12-04, for all
+  repositories of the project).
+- **MUST** judge the numbers of a step against exact solutions or the bands
+  of the tests, never against stored output, and write only below
+  `target/`.
+- **SHOULD** let the command run a part again (`--only`), so that a fix is
+  checked with the steps that failed.
+
 ## Checks to run
 
 Run these before pushing. They are the PR gate of

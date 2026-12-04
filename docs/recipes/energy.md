@@ -1395,6 +1395,15 @@ target/release/foehn flow examples/cases/flow/cavity_re100_compressible.toml --o
 target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap
 ```
 
+**One command checks all of it.** It builds foehn, runs the tests of the
+all-speed form, the five cases of gallery 397c to 397e and their
+pictures, and prints one line per step with the numbers of this recipe
+against the exact solutions, then `ALL 10 STEPS PASSED`:
+
+```
+python3 tools/check/all_speed.py
+```
+
 <a id="natural-convection"></a>
 ## 272. Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow
 

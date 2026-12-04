@@ -313,7 +313,11 @@ the commands given each time (no CI, no cloud run, rule of 2026-11-29).
 Every stage ends with a gallery entry with at least one image, cases and
 a recipe (D18); physics stages with 1 to 3 colourful field images (the
 shock tube as a time–distance picture, Mach fields of nozzle and
-diffuser, an under-expanded jet).
+diffuser, an under-expanded jet). One command checks the stages built so
+far on a machine, `python3 tools/check/all_speed.py`: the build, the
+tests, the cases against their exact solutions and the pictures, one PASS
+or FAIL line per step (rule of 2026-12-04, AGENTS.md); every stage adds
+its steps to it.
 
 | Stage | Content | Checks | State |
 |---|---|---|---|
