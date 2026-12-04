@@ -16,11 +16,11 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [GPU runs](recipes/gpu.md) | scalar operators, pressure solver and flow cases on an NVIDIA GPU (also a free Colab T4) | 14, 16, 24 |
 | [Incompressible flow](recipes/flow.md) | Couette, Poiseuille, cavity and cylinder runs, boundary conditions, transient runs, time-step control, the coupled algorithm, heat transfer in turbulent flow, rotating machinery, the T-junction mixing study | 18, 19, 20, 21, 23, 28, 78, 80, 81, 83, 85, 86, 87, 94, 95, 96, 98, 99, 100, 101, 102, 225, 103, 196 |
 | [Passive scalars and the wall distance](recipes/scalars.md) | passive scalars with their boundary conditions, bounds, exact solutions, the Nusselt number of a heated channel, the wall distance | 63, 211 |
-| [Energy equation and heat transfer](recipes/energy.md) | the temperature of a flow: properties of T, thermal wall conditions, viscous heating, the heat balance, solid regions and conjugate heat transfer, laminar, turbulent and transient, thermal acceleration, the cycle loop and the frozen-flow march, several fluids, start values per region, buoyancy and variable density | 154, 156, 158, 159, 160, 180, 190, 202, 208, 206, 186, 195, 272, 221, 379, 238, 387c, 387d, 387e, 346 |
+| [Energy equation and heat transfer](recipes/energy.md) | the temperature of a flow: properties of T, thermal wall conditions, viscous heating, the heat balance, solid regions and conjugate heat transfer, laminar, turbulent and transient, thermal acceleration, the cycle loop and the frozen-flow march, several fluids, start values per region, buoyancy and variable density | 154, 156, 158, 159, 160, 180, 190, 202, 208, 206, 186, 195, 272, 221, 396, 379, 238, 387c, 387d, 387e, 346 |
 | [Thermal radiation](recipes/radiation.md) | the radiation of a prescribed temperature field by Monte Carlo bundles: walls, noise, threads, ranks and the GPU, the checks against exact solutions | 259, 281, 380, 384, 384a, 383, 385, 386, 387, 387a, 387f, 393c |
 | [Turbulence models](recipes/turbulence.md) | RANS turbulence models: the model, the wall treatment by the mesh, inlet turbulence, roughness, the near-wall checks, curvature correction and QCR on any mesh, the internal flows of D45 (pipe, diffuser, U-bend) | 68, 71, 73, 74, 88, 89, 90, 113, 115, 141, 140, 194, 193, 199, 197, 388b, 388d, 204 |
 | [Boundary conditions](recipes/boundary-conditions.md) | slip walls, wedges for axisymmetric flow, inlet profiles from tables, backflow at pressure outlets, convective outlets, periodic modules, absolute or gauge pressure values (D239) | 29, 67, 220 |
-| [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369, 390a |
+| [Lagrangian sprays](recipes/sprays.md) | spray droplets into a flow with an injector file, wall behaviour, the mass book | 242, 265, 280, 283, 285, 292, 306, 318, 314, 320, 319, 321, 325, 324, 326, 323, 333, 335, 341, 343, 338, 344, 363, 369, 390a, 396c, 396d |
 | [Porous regions](recipes/porous.md) | porous blocks and honeycombs in a flow: resistances, axes, the honeycomb shorthand | 273, 275 |
 | [Two fluids (volume of fluid)](recipes/multiphase.md) | water and air in one case: phases, start regions, inflow, `vof.csv` | 317, 358, 368, 373, 375 |
 | [Water and steam circuits](recipes/circuits.md) | a boiler circuit of tubes, headers and a drum: natural circulation, boiling wall temperatures, the CHF margin, the profiles; the circuit behind the walls of a flow case | 312, 356 |
@@ -33,7 +33,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Python](recipes/python.md) | the `foehncraft` package: cases, expressions, runs with callbacks, results, materials, studies | 33, 388a, 388c |
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
 | [Post-processing](recipes/post-processing.md) | derived fields with the output and from restart files (`foehn post derive`) | 30, 108, 110 |
-| [Engineering gallery](recipes/applications.md) | run an application of the Engineering Gallery and compare it with published data | 161, 203 |
+| [Engineering gallery](recipes/applications.md) | run an application of the Engineering Gallery and compare it with published data | 161, 203, 396e |
 | [Run control and health](recipes/runs.md) | restart, stop and steer runs, drive runs from a script or an agent, balances and divergence reports, the log, scheduled changes and case upgrades, iteration budgets, the tool registry, journals, the MCP server and the control port | 22, 26, 27, 37, 38, 39, 166, 171, 172, 175, 177, 181, 316 |
 
 ## All recipes by number
@@ -248,6 +248,10 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="topology-mma-recipe"></a>392b | [Use MMA in a topology search, or minimise the fluid volume at a pressure-drop limit](recipes/immersed.md#topology-mma-recipe) | [Immersed bodies](recipes/immersed.md) |
 | <a id="topology-extrusion-recipe"></a>392c | [Design an extruded part, the same cross-section along an axis](recipes/immersed.md#topology-extrusion-recipe) | [Immersed bodies](recipes/immersed.md) |
 | <a id="kdist-multigroup"></a>393c | [Use spectral groups when a hot gas radiates through cold gas (multi-group FSCK)](recipes/radiation.md#kdist-multigroup) | [Thermal radiation](recipes/radiation.md) |
+| <a id="heat-pipe"></a>396 | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](recipes/energy.md#heat-pipe) | [Energy equation and heat transfer](recipes/energy.md) |
+| <a id="sugar-flash-dryer"></a>396c | [Dry wet solid particles: sugar crystals in a flash dryer](recipes/sprays.md#sugar-flash-dryer) | [Lagrangian sprays](recipes/sprays.md) |
+| <a id="sugar-spray-dryer"></a>396d | [Spray dry a sugar solution: shrinking shells and sticky wall deposits](recipes/sprays.md#sugar-spray-dryer) | [Lagrangian sprays](recipes/sprays.md) |
+| <a id="sugar-dryer-cooler-recipe"></a>396e | [Run the sugar dryer-cooler and draw its cutaway](recipes/applications.md#sugar-dryer-cooler-recipe) | [Engineering gallery](recipes/applications.md) |
 
 ## Adding a feature
 
