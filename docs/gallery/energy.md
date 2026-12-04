@@ -853,6 +853,8 @@ plate and a wick of one temperature in series, exact).
 
 <img src="../figures/gallery/laptop_heat_pipe_hero.png" alt="Cutaway of a flattened copper heat pipe above two chips and a fin stack, the upper half taken off between the closed ends. The far half shows the wick surface with the mass flux: dark red over the GPU, lighter red over the CPU (up to 43 g/(m² s) of evaporation), blue over the fin stack (about 12 g/(m² s) of condensation). The near half shows the liquid pressure in the wick, which falls by 359 Pa from the condenser to the chips, with white arrows of the liquid flowing back. Stream lines of the vapour run from the chips to the cold end at up to 26 m/s. The copper wall is at 53 to 73 °C" width="960" height="540">
 
+<img src="../figures/gallery/laptop_heat_pipe_hot_end.png" alt="Close view of the hot end of the heat pipe, cut open across just before the CPU. The cut shows the section with rounded edges: the copper wall, the sintered powder layer, the screen and the hollow vapour core. Behind it the upper half is taken off: the far half of the wick surface is dark red where water evaporates over the two chips, the near half shows the low liquid pressure in the wick with white arrows of the liquid arriving, and stream lines of the vapour leave towards the cold end. The CPU and GPU blocks lie under the pipe" width="960" height="540">
+
 **The case.** `examples/applications/laptop_heat_pipe/` is a closed copper
 pipe of generic dimensions (not from a real product): 180 mm long, 10 mm
 wide and 2.5 mm thick, with a section of two flats and two half circles.
@@ -894,6 +896,7 @@ python3 examples/applications/laptop_heat_pipe/mesh.py
 cargo build --release -p foehncraft-cli
 target/release/foehn flow examples/applications/laptop_heat_pipe/case.toml --out output/laptop_heat_pipe
 python3 examples/applications/laptop_heat_pipe/hero.py output/laptop_heat_pipe docs/figures/gallery/laptop_heat_pipe_hero.png
+python3 examples/applications/laptop_heat_pipe/hero.py output/laptop_heat_pipe docs/figures/gallery/laptop_heat_pipe_hot_end.png --view hot-end
 ```
 
 Recipe: [heat pipe](../recipes/energy.md#heat-pipe). Case files:
