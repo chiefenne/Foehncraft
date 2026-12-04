@@ -4,6 +4,7 @@ and the vapour stream, all from one run.
 
     pip install pyvista h5py matplotlib
     python3 examples/applications/laptop_heat_pipe/hero.py output/laptop_heat_pipe hero.png
+    python3 examples/applications/laptop_heat_pipe/hero.py output/laptop_heat_pipe hot_end.png --view hot-end
 
 The half model is mirrored to the whole pipe. The upper half is taken off
 between the closed ends. The half towards the viewer shows the wick with
@@ -96,6 +97,11 @@ def main(argv):
     if len(argv) < 3:
         sys.exit(__doc__)
     run, out = argv[1], argv[2]
+    views = ("pipe", "hot-end")
+    view = argv[argv.index("--view") + 1] if "--view" in argv[:-1] else "pipe"
+    if view not in views:
+        sys.exit(f"--view {view}: one of {views}")
+    close = view == "hot-end"  # the pipe cut open across, just before the CPU
     size = (3200, 1800)
     grid, zone = read(run)
     with open(os.path.join(run, "flow.json")) as f:
@@ -133,11 +139,14 @@ def main(argv):
     wall.cell_data["T"] = wall.cell_data["temperature"] - 273.15
     tr = tuple(float(v) for v in np.percentile(wall.cell_data["T"], (1.0, 99.5)))
     x0, x1 = 5.0, length - 5.0
+    open_at = 8.0
     band = (78.0, 92.0)  # a ring of the whole section in the adiabatic part
 
     def cut(mesh):
         c = mesh.cell_centers().points
         keep = (c[:, 1] < ymid) | (c[:, 0] < x0) | (c[:, 0] > x1) | ((c[:, 0] > band[0]) & (c[:, 0] < band[1]))
+        if close:  # a collar of the whole section at the cut, the lower half behind it
+            keep = (c[:, 0] > open_at) & ((c[:, 1] < ymid) | (c[:, 0] < open_at + 3.0))
         return mesh.extract_cells(np.nonzero(keep)[0])
 
     smooth = dict(smooth_shading=True, split_sharp_edges=True, specular=0.35, specular_power=18, show_scalar_bar=False)
@@ -155,15 +164,25 @@ def main(argv):
     pl.add_mesh(wk, color="#3a4a5e", opacity=1.0, smooth_shading=True)
     pl.add_mesh(back, scalars="rgb", rgb=True, lighting=False)
 
+    if close:  # the layers at the cut: their outlines
+        powder = grid.extract_cells(np.nonzero(z == zone["powder"])[0])
+        for part in (powder, screen):
+            for mirror in (False, True):
+                edges = stretch(cut(part), mirror).extract_surface(algorithm="dataset_surface").extract_feature_edges(boundary_edges=False, non_manifold_edges=False, feature_angle=50.0, manifold_edges=False)
+                near = edges.extract_cells(np.nonzero(edges.cell_centers().points[:, 0] < open_at + 0.5)[0])
+                pl.add_mesh(near, color="white", line_width=4.0, lighting=False)
+
     # the return flow of the liquid: arrows of one length on the screen
     sc = screen.cell_centers()
     sc.point_data["U"] = screen.cell_data["U"]
     p = sc.points
     low = (p[:, 1] < ymid) & (p[:, 0] > x0 + 2) & (p[:, 0] < x1 - 2) & ((p[:, 0] < band[0] - 1) | (p[:, 0] > band[1] + 1))
+    if close:
+        low = (p[:, 1] < ymid) & (p[:, 0] > open_at + 5.0) & (p[:, 0] < 75.0)
     low &= p[:, 2] < 3.6  # the flat floor, its upper cells
     low &= p[:, 1] > 0.5 * (p[low, 1].min() + p[low, 1].max())
     idx = np.nonzero(low)[0]
-    xs = np.round(p[idx, 0] / 6.0)
+    xs = np.round(p[idx, 0] / (4.0 if close else 6.0))
     zs = np.round(p[idx, 2] / 1.0)
     _, first = np.unique(np.column_stack([xs, zs]), axis=0, return_index=True)
     arrows = pv.PolyData(p[idx[first]])
@@ -207,6 +226,9 @@ def main(argv):
         pl.add_light(pv.Light(position=pos, focal_point=(90, 0, 0), intensity=inten, light_type="scene light"))
     pl.camera.position = (-78.0, 118.0, 112.0)
     pl.camera.focal_point = (78.0, -14.0, -2.0)
+    if close:
+        pl.camera.position = (-34.0, 34.0, 46.0)
+        pl.camera.focal_point = (24.0, -3.0, -3.0)
     pl.camera.up = (0.0, 1.0, 0.0)
     pl.camera.view_angle = 30.0
     raw = out.replace(".png", "_raw.png")
@@ -230,6 +252,19 @@ def main(argv):
         "vapour": (at(110.0, ymid * S, 0.0), (0.02, 0.2)),
         "fin stack": (at(165.0, yb - 8.0, hw + 4), (0.02, -0.16)),
     }
+    if close:
+        xc = open_at + 0.02
+        marks = {
+            "copper wall": (at(xc, 0.125 * S, 2.0 * S), (-0.16, -0.12)),
+            "sintered powder": (at(xc, 0.4 * S, 1.2 * S), (-0.2, -0.02)),
+            "screen": (at(xc, 0.625 * S, 0.4 * S), (-0.2, 0.08)),
+            "vapour core": (at(xc, ymid * S, -1.5 * S), (-0.12, 0.22)),
+            "CPU 15 W": (at(17.5, yb - 1.6, hw + 6), (-0.08, -0.1)),
+            "GPU 25 W": (at(42.5, yb - 1.6, hw + 6), (0.06, -0.14)),
+            "liquid returns": (at(34.0, yb + 0.72 * S, 2.6 * S), (0.03, -0.3)),
+            "evaporation": (at(42.0, yb + 0.72 * S, -2.6 * S), (0.03, 0.15)),
+            "vapour": (at(30.0, ymid * S + 0.6, -1.0 * S), (-0.03, 0.1)),
+        }
     pl.close()
 
     fig = plt.figure(figsize=(16, 9), dpi=200, facecolor=BG)
@@ -238,13 +273,19 @@ def main(argv):
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.axis("off")
+    # in the close view the labels lie on the picture: a dark plate behind them
+    box = dict(boxstyle="round,pad=0.25", fc=BG, ec="none", alpha=0.7) if close else None
     for name, (xy, d) in marks.items():
-        ax.annotate(name, xy=xy, xytext=(xy[0] + d[0], xy[1] + d[1]), color="white", fontsize=15, fontweight="bold", ha="center", va="center", arrowprops=dict(arrowstyle="-", color="white", lw=1.1, shrinkA=6, shrinkB=2))
-    ax.text(0.03, 0.94, "Flattened heat pipe", color="white", fontsize=30, fontweight="bold", va="center")
+        ax.annotate(name, xy=xy, xytext=(xy[0] + d[0], xy[1] + d[1]), color="white", fontsize=15, fontweight="bold", ha="center", va="center", bbox=box, arrowprops=dict(arrowstyle="-", color="white", lw=1.1, shrinkA=6, shrinkB=2))
+    ax.text(0.03, 0.94, "Heat pipe, the hot end" if close else "Flattened heat pipe", color="white", fontsize=30, fontweight="bold", va="center")
     ax.text(
         0.03,
         0.895,
-        f"40 W from two chips, carried by evaporation and condensation at {ph['saturation_temperature'] - 273.15:.0f} °C and {ph['saturation_pressure'] / 1000:.1f} kPa",
+        (
+            f"Evaporation over the chips, liquid return in the wick · {ph['saturation_temperature'] - 273.15:.0f} °C, {ph['saturation_pressure'] / 1000:.1f} kPa"
+            if close
+            else f"40 W from two chips, carried by evaporation and condensation at {ph['saturation_temperature'] - 273.15:.0f} °C and {ph['saturation_pressure'] / 1000:.1f} kPa"
+        ),
         color="#b9c7d8",
         fontsize=15,
         va="center",
@@ -264,7 +305,11 @@ def main(argv):
             cb_.locator = matplotlib.ticker.MaxNLocator(5)
             cb_.update_ticks()
         cb_.outline.set_edgecolor("#b9c7d8")
-    ax.text(0.985, 0.94, "Foehncraft · section drawn 4× against the length", color="#8fa3b8", fontsize=11, ha="right", va="center")
+    if close:
+        ax.add_patch(plt.Rectangle((0, 0), 1, 0.125, color=BG, alpha=0.72, lw=0))
+        ax.text(0.03, 0.858, "Foehncraft · section drawn 4× against the length", color="#8fa3b8", fontsize=11, va="center")
+    else:
+        ax.text(0.985, 0.94, "Foehncraft · section drawn 4× against the length", color="#8fa3b8", fontsize=11, ha="right", va="center")
     fig.savefig(out, dpi=200, facecolor=BG)
     os.remove(raw)
     print(out)

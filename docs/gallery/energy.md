@@ -853,6 +853,8 @@ plate and a wick of one temperature in series, exact).
 
 <img src="../figures/gallery/laptop_heat_pipe_hero.png" alt="Cutaway of a flattened copper heat pipe above two chips and a fin stack, the upper half taken off between the closed ends. The far half shows the wick surface with the mass flux: dark red over the GPU, lighter red over the CPU (up to 43 g/(m² s) of evaporation), blue over the fin stack (about 12 g/(m² s) of condensation). The near half shows the liquid pressure in the wick, which falls by 359 Pa from the condenser to the chips, with white arrows of the liquid flowing back. Stream lines of the vapour run from the chips to the cold end at up to 26 m/s. The copper wall is at 53 to 73 °C" width="960" height="540">
 
+<img src="../figures/gallery/laptop_heat_pipe_hot_end.png" alt="Close view of the hot end of the heat pipe, cut open across just before the CPU. The cut shows the section with rounded edges: the copper wall, the sintered powder layer, the screen and the hollow vapour core. Behind it the upper half is taken off: the far half of the wick surface is dark red where water evaporates over the two chips, the near half shows the low liquid pressure in the wick with white arrows of the liquid arriving, and stream lines of the vapour leave towards the cold end. The CPU and GPU blocks lie under the pipe" width="960" height="540">
+
 **The case.** `examples/applications/laptop_heat_pipe/` is a closed copper
 pipe of generic dimensions (not from a real product): 180 mm long, 10 mm
 wide and 2.5 mm thick, with a section of two flats and two half circles.
@@ -872,16 +874,21 @@ wall and the wick. The vapour reaches 26 m/s and loses 229 Pa; the
 liquid returns at up to 6 mm/s, mostly in the screen, and loses 359 Pa:
 together 22 % of the capillary limit of 2σ/r = 2660 Pa (pores of 50 µm).
 The wall is at 72.5 °C over the GPU and at 53.4 °C at the cold end.
-Evaporation and condensation balance to 10⁻¹², the heat balance of the
-whole case to 10⁻¹². On the 35 k mesh: 58.7 °C, 275 Pa and 359 Pa.
+Evaporation and condensation balance to 10⁻¹²; the fin stack takes
+the 20 W of the chips to 10⁻⁶ and the heat balance of the wall closes to
+10⁻¹². On the 35 k mesh: 58.7 °C, 275 Pa and 359 Pa.
 
-**What is open.** The correction for non-orthogonal faces is not applied
-at the faces of the phase-change interface, which are slightly skew on
-the half circles: the heat balance of single regions closes to 0.5 % here
-(the box pipe `heat_pipe_flat_3d.toml` on the generated hex mesh closes
-to 10⁻¹²). The limits of the flat pipe above apply (saturated wick,
-steady, laminar, no gravity). The mass flux in the picture is ρ u_n of the
-vapour cell at the surface.
+The first-law ledger closes to 10⁻⁵ of the load for the whole case
+(the sensible heat that crosses the wick surface with the mass is part of
+its line "phase change").
+
+**What is open.** The ledgers of the two wick layers show ±0.07 % of the
+load, equal and opposite: the heat the liquid carries from one layer into
+the other is not listed per region yet. The correction for
+non-orthogonal faces is not applied at the faces of the phase-change
+interface (slightly skew at the half circles). The limits of the flat
+pipe above apply (saturated wick, steady, laminar, no gravity). The mass
+flux in the picture is ρ u_n of the vapour cell at the surface.
 
 ```
 pip install gmsh pyvista h5py matplotlib
@@ -889,6 +896,7 @@ python3 examples/applications/laptop_heat_pipe/mesh.py
 cargo build --release -p foehncraft-cli
 target/release/foehn flow examples/applications/laptop_heat_pipe/case.toml --out output/laptop_heat_pipe
 python3 examples/applications/laptop_heat_pipe/hero.py output/laptop_heat_pipe docs/figures/gallery/laptop_heat_pipe_hero.png
+python3 examples/applications/laptop_heat_pipe/hero.py output/laptop_heat_pipe docs/figures/gallery/laptop_heat_pipe_hot_end.png --view hot-end
 ```
 
 Recipe: [heat pipe](../recipes/energy.md#heat-pipe). Case files:
