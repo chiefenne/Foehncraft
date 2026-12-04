@@ -54,6 +54,9 @@
     <td><a href="docs/gallery/sprays.md#spray-g"><img src="assets/readme/hero_spray_g.jpg" alt="One plume of the ECN Spray G gasoline injector: the drops as spheres sized by their diameter, coloured from dark blue through light blue to orange, large near the nozzle at the top left and breaking up into a widening cloud of small drops that rolls up into a rounded head at the bottom right" width="324" height="324"></a></td>
   </tr>
   <tr>
+    <td colspan="3"><a href="docs/gallery/sprays.md#spray-g"><img src="assets/readme/hero_spray_g_cutaway.jpg" alt="The eight plumes of the ECN Spray G gasoline injector in 3D at 0.4 ms, cut open along the plane of plumes 1 and 5 under the injector: drops as spheres coloured by their diameter, liquid blobs at the holes breaking up into clouds of small drops with larger drops at the plume heads; behind them the plane shows the fuel vapour on one side and the gas cooled by evaporation on the other, with labels and colour bars" width="900" height="506"></a></td>
+  </tr>
+  <tr>
     <td colspan="3" align="center"><a href="docs/gallery/flow.md#curved-blades"><img src="assets/readme/hero_curved_rotor.jpg" alt="Vorticity around a rotor with seven curved blades on a sliding mesh, with the polyhedral cells and the imprinted interface circle" width="446" height="446"></a> <a href="docs/gallery/radiation.md#furnace-paths"><img src="assets/readme/hero_furnace_radiation.jpg" alt="Box furnace in 3D with seven cooled tubes under the roof: the walls coloured by the net radiative flux, and Monte Carlo bundle paths crossing the chamber" width="446" height="446"></a></td>
   </tr>
   <tr>
