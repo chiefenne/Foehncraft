@@ -76,18 +76,32 @@ def run(commands):
     return status, out, err, time.time() - start
 
 
-def step(name, commands, judge):
-    """Run commands, let `judge(status, stdout, stderr)` say (passed, note), print one line."""
+def step(name, commands, judge, fresh=(), needs=()):
+    """Run commands, let `judge(status, stdout, stderr)` say (passed, note), print one line.
+
+    `fresh` names folders below the work folder that the step writes anew
+    (removed only when the step runs, so a step left out by `--only`
+    keeps its results); `needs` names results of earlier steps.
+    """
     if only and results and not any(word in name.lower() for word in only):
         return True
     if commands and isinstance(commands[0], str):
         commands = [commands]
     number = len(results) + 1
+    log = WORK / f"{number:02d}-{re.sub('[^a-z0-9]+', '-', name.lower()).strip('-')}.log"
+    lines = "\n".join("$ " + " ".join(str(c) for c in command) for command in commands)
+    missing = [n for n in needs if not (WORK / n).exists()]
+    if missing:  # only with --only: the step that writes them was left out and never ran here
+        note = "needs " + ", ".join(missing) + " of an earlier step: run the whole check once, without --only"
+        log.write_text(f"{lines}\n[not run]\n{note}\n")
+        results.append((name, False, log))
+        print(f"FAIL  {name:<38} {note}  [0 s]   -> {shown(log)}", flush=True)
+        return False
+    for folder in fresh:
+        shutil.rmtree(WORK / folder, ignore_errors=True)
     if sys.stdout.isatty():  # the step that is running, overwritten by its result
         print(f"  ...  {name}", end="\r", flush=True)
     status, out, err, seconds = run(commands)
-    log = WORK / f"{number:02d}-{re.sub('[^a-z0-9]+', '-', name.lower()).strip('-')}.log"
-    lines = "\n".join("$ " + " ".join(str(c) for c in command) for command in commands)
     log.write_text(f"{lines}\n[exit {status}]\n--- stdout\n{out}\n--- stderr\n{err}\n")
     try:
         passed, note = judge(status, out, err)
@@ -333,11 +347,6 @@ def main():
     def out(name):
         return str(WORK / name)
 
-    def fresh(name):
-        """A folder below the work folder that the step writes anew."""
-        shutil.rmtree(WORK / name, ignore_errors=True)
-        return out(name)
-
     layers = ["--layers", "4,7,12", "--keep", "2", "--period", "360"]
     fine = ["--cells", "24,16,16", "--layers", "8,14,24", "--keep", "4", "--period", "360"]
     warm = "energy.initial=\"300 + 30*exp(-((x-0.055)^2 + (y-0.043)^2 + (z-0.043)^2)/(2*0.014^2))\""
@@ -377,13 +386,15 @@ def main():
         )
         step(
             "example bundle with layer events",
-            [FOEHN, "motion", "example", fresh("bundle"), "--cells", "12,6,6"] + layers + ["--json"],
+            [FOEHN, "motion", "example", out("bundle"), "--cells", "12,6,6"] + layers + ["--json"],
             bundle_written(11),
+            fresh=["bundle"],
         )
         step(
             "replay of the example bundle",
             [FOEHN, "motion", "replay", out("bundle"), "--out", out("replay"), "--json"],
             replayed,
+            needs=["bundle"],
         )
         step(
             "replay of the committed bundle",
@@ -398,25 +409,29 @@ def main():
         step(
             "the same piston on one mesh",
             [
-                [FOEHN, "motion", "example", fresh("bundle_one_mesh"), "--cells", "12,6,6", "--period", "360"],
+                [FOEHN, "motion", "example", out("bundle_one_mesh"), "--cells", "12,6,6", "--period", "360"],
                 [FOEHN, "flow", CASE, "--out", out("one_mesh"), "--set", bundle_of("bundle_one_mesh")],
             ],
             on_one_mesh(out("one_mesh")),
+            fresh=["bundle_one_mesh"],
+            needs=["layer_events.json"],
         )
         step(
             "run for the picture, finer mesh",
             [
-                [FOEHN, "motion", "example", fresh("bundle_fine")] + fine,
+                [FOEHN, "motion", "example", out("bundle_fine")] + fine,
                 [FOEHN, "flow", CASE, "--out", out("fine"), "--set", bundle_of("bundle_fine"), "--set", warm,
                  "--set", frames],
             ],
             picture_run(out("fine")),
+            fresh=["bundle_fine"],
         )
         step(
             "picture of the hand-over",
             [sys.executable, "-m", "tools.plot.engine_epoch_handover", out("pictures"), out("fine"),
              out("layer_events"), out("one_mesh")],
             pictures(["engine_handover_events.png"]),
+            needs=["fine", "layer_events", "one_mesh"],
         )
     failed = [name for name, passed, _ in results if not passed]
     print()
