@@ -209,10 +209,12 @@ the Mac Apple's Command Line Tools).
 
 2. Start it:
    - **macOS:** open the `.dmg` and drag Kraxn into Applications, then
-     open it. Kraxn is not signed with an Apple Developer ID, so the first
-     time macOS refuses it ("cannot be opened" or "cannot verify the
-     developer"). Allow it in System Settings, the way Apple describes
-     it ([Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac)):
+     open it. From the release after v1.6.0 on, Kraxn is signed with an
+     Apple Developer ID and notarized by Apple, so it opens with a
+     normal double click. Kraxn from v1.6.0 and older is not signed, so
+     macOS refuses it the first time ("cannot be opened" or "cannot
+     verify the developer"). Allow it in System Settings, the way Apple
+     describes it ([Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac)):
      open **System Settings ▸ Privacy & Security**, scroll down to
      **Security**, click **Open Anyway** beside Kraxn (the button stays
      for about an hour after the refused start) and enter your login
@@ -262,8 +264,10 @@ several versions side by side (`foehncraft-use 1.2.0`, `module load
 foehncraft/1.2.0`), see [Shared install on Linux](docs/install.md#shared-install-on-linux)
 and `tools/install-shared.sh`.
 
-The Mac programs are not signed with an Apple Developer ID, so macOS stops
-them the first time ("cannot be opened" or "cannot verify the developer").
+From the release after v1.6.0 on, the Mac programs are signed with an
+Apple Developer ID and notarized by Apple, so they start without a
+question. v1.6.0 and older are not signed, and macOS stops them the first
+time ("cannot be opened" or "cannot verify the developer").
 Allow them once in System Settings, the way Apple describes it
 ([Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac)): start a
 program (macOS refuses), open **System Settings ▸ Privacy & Security**,
