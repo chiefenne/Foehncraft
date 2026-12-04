@@ -2279,7 +2279,8 @@
     "the closed-volume piston (variable density, stage 7c) neither restarts nor runs on ranks: the variable density has no restart yet",
     "turbulence models and passive scalars run on the moving mesh but are not checked against a reference; the GPU backend has a Colab check (tools/notebooks/motion_colab.ipynb) that has not been run on a GPU yet",
     "the cooled piston has no reference data (no heat-transfer correlation compared yet)",
-    "the pressure gradient of a cell at a wall takes a zero normal gradient of the pressure there; at a wall that accelerates along its normal the true condition is dp/dn = -rho a_w, so the velocity in the cell layer at the piston is too small (2.72 instead of 5.18 m/s at 1200 rev/min and 270 degrees crank angle on 12 layers; the layers behind it are exact to four digits) and the kinetic-energy book reports BAL003; p0, the mass and the density are not affected (found in engine stage EN0, not fixed yet)"
+    "walls that accelerate: a volume-of-fluid case and a two-fluid case keep the zero normal pressure gradient at such a wall (their pressure force is built another way, D293, D352); the centripetal part at a curved wall that turns in its own surface is not included; the Gauss pressure gradient extrapolates the wall pressure with the cell gradient and has no such row",
+    "over a closed cycle of the piston box (one revolution, 200 steps, 12 layers) the kinetic-energy book reports BAL003 at 1.3 % of the small net work (-1.3e-6 J; 0.8 % with half the time step, 0.5 % with twice the layers)"
    ],
    "range": {}
   },
@@ -2296,7 +2297,6 @@
     "the flow solver rebuilds its operators and the AMG setup on the host every step, as for [mesh_motion] displacement; the device geometry of the bundle serves the node motion, the swept volumes and the replay so far",
     "min_clearance and max_boundary_deviation of the certificate are the mesher's numbers: the replay does not compute them again",
     "the mesher's own bundles are not in this repository: the agreement with them is a recorded run, the tests use the fixtures of foehn motion example",
-    "the pressure gradient of a cell at an accelerating wall (the piston) takes a zero normal gradient there: the velocity in the cell layer at the piston is too small (2.72 instead of 5.18 m/s at 270 degrees) and the kinetic-energy book reports BAL003; p0, mass and density are not affected (a defect of stage MS0 found here, not fixed yet)",
     "refused with MOV001 as for every deforming mesh: turning zones, regions, sprays, immersed bodies, periodic boundaries, level sweeps, ranks",
     "valves that close (an epoch without gap cells), ports with inflow and the all-speed solver are later stages (EN2 to EN9)"
    ],

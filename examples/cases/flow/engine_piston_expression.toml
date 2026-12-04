@@ -11,8 +11,9 @@
 # (1200 rev/min), starting at the bottom dead centre. This is what the
 # bundle `examples/bundles/piston_box` holds as node weights and a motion
 # law, so both cases must give the same run: p₀, the volume and the mass
-# of the two agree to 6·10⁻¹⁵ over the whole revolution (gallery
-# `engine-motion-bundle`).
+# of the two agree to 7·10⁻¹⁵ in every step but the last (4·10⁻¹¹ there:
+# the gas is at rest at the bottom dead centre and round-off decides the
+# number of outer iterations; gallery `engine-motion-bundle`).
 
 case_format = "0.6"
 

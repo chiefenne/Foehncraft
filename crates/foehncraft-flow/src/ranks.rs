@@ -1788,6 +1788,16 @@ impl OnRanks {
                 m.cells(&b[2])?,
             ]));
         }
+        if let Some(b) = &phys.wall_gradient {
+            phys.wall_gradient = Some(std::sync::Arc::new([
+                m.cells(&b[0])?,
+                m.cells(&b[1])?,
+                m.cells(&b[2])?,
+            ]));
+        }
+        if let Some(j) = &phys.wall_jump {
+            phys.wall_jump = Some(std::sync::Arc::new(m.faces(j)?));
+        }
         if let Some(r) = &phys.rho_var {
             phys.rho_var = Some(std::sync::Arc::new((m.cells(&r.0)?, m.faces(&r.1)?)));
         }

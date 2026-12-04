@@ -155,15 +155,20 @@ deposits (stage EN8; nothing of it is built).
 
 ## 6. Open after EN0
 
-- **Pressure at an accelerating wall (defect of stage MS0).** The
-  least-squares pressure gradient of a wall cell takes a zero normal
-  gradient of the pressure at the wall. At a wall with a normal
-  acceleration a_w the momentum equation gives ∂p/∂n = −ρ a_w·n instead.
-  On the piston box the gas velocity in the cell layer at the piston is
-  about half of the exact one; p₀, mass and density are not affected. The
-  fix gives the wall row of the gradient its value (through the
-  balanced-force arrays of D154) and is checked against the exact uniform
-  compression. Needs the maintainer's go.
+- **Pressure at an accelerating wall (defect of stage MS0): fixed
+  2026-12-04** on the maintainer's go. The least-squares pressure gradient
+  of a wall cell took a zero normal gradient of the pressure at the wall;
+  at a wall with the normal acceleration a_w·n the momentum equation gives
+  ∂p/∂n = −ρ a_w·n. The row of the wall face now has this value (through
+  the balanced-force arrays of D154), and so has the pressure on the face
+  for the forces and the energy book. On the piston box the gas velocity
+  in the cell layer at the piston is 0.9995 of the exact one (before
+  0.525); p₀, mass and density are as before. Walls at rest, the sliding
+  liner among them, get no row. Open: volume-of-fluid and two-fluid cases
+  keep the zero row (their pressure force is built another way, D293 and
+  D352), and a wall that
+  turns in its own surface (centripetal acceleration of the fluid at a
+  curved wall) is not covered.
 - **Refresh in place.** The solver's operators are built again in every
   step (an algebraic multigrid setup per step). Refreshing coefficients on
   a fixed pattern on the device, and the multigrid on a fixed hierarchy,

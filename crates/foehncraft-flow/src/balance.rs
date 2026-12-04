@@ -274,6 +274,14 @@ pub fn rates(
         // the pressure source of the momentum rows, −∇p_P V_P
         // (foehncraft_kernels::flow::momentum_row)
         press[c] = -dot(sol.grad_p.get(c), u) * v;
+        // the rows of the walls that accelerate (a deforming mesh) are
+        // part of the pressure gradient, booked with it and not as a body
+        // force (crate::buoyancy, "Walls that accelerate")
+        if let Some(wg) = &sol.phys.wall_gradient {
+            let w = dot([wg[0][c], wg[1][c], wg[2][c]], u) * v;
+            body[c] -= w;
+            press[c] += w;
+        }
     }
     let d = sol.disc;
     let on = if nonorth { 1.0 } else { 0.0 };

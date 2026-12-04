@@ -211,6 +211,11 @@ pub struct Grid {
     /// whose surface the wall is at the end of the step (zero for a wall
     /// of no body); empty otherwise.
     wall_given: Vec<[f64; 3]>,
+    /// Per wall of `walls`: its acceleration along its normal at the end
+    /// of the step (m/s²); empty when no wall accelerates. The pressure
+    /// gradient of the wall cells takes it
+    /// ([`crate::buoyancy::Balanced::set_wall_acceleration`]).
+    wall_accel: Vec<f64>,
     /// Volume rate Ḟ_f per face of the current step (m³/s; zero before
     /// the step starts).
     pub rate: Vec<f64>,
@@ -262,11 +267,17 @@ impl Grid {
         } else {
             kept.iter().map(|&(k, _)| self.wall_given[k]).collect()
         };
+        let wall_accel = if self.wall_accel.is_empty() {
+            Vec::new()
+        } else {
+            kept.iter().map(|&(k, _)| self.wall_accel[k]).collect()
+        };
         Grid {
             vol_old: [cv(&self.vol_old[0]), cv(&self.vol_old[1])],
             swept: [fv(&self.swept[0]), fv(&self.swept[1])],
             walls,
             wall_given,
+            wall_accel,
             rate: Vec::new(),
             flux: None,
         }
@@ -773,6 +784,91 @@ impl Deforming {
         Ok(())
     }
 
+    /// The acceleration along its normal of every wall of `walls` at the
+    /// time `t1`, the end of the step that began at the time of the mesh
+    /// before (m/s²); empty when no wall accelerates. `swept` holds the
+    /// volumes the faces swept in the step, h its length.
+    ///
+    /// The fluid at a wall has the acceleration of the wall, so the
+    /// momentum equation gives ∂p/∂n = −ρ a_w·n there; the pressure
+    /// gradient of the wall cells needs it (D154,
+    /// [`crate::buoyancy::Balanced::set_wall_acceleration`]). Both sources
+    /// take the second difference of the position over t1 − h, t1 and
+    /// t1 + h, which is a_w·n at t1 to second order in h:
+    ///
+    /// - with expressions a wall moves with its faces, and the normal
+    ///   distance a face moves is its swept volume over its area:
+    ///   a_n = (δV(t1 → t1 + h) − δV(t1 − h → t1)) / (|S| h²). A face whose
+    ///   nodes slide in its wall sweeps nothing and gets exactly zero;
+    /// - with a bundle a wall moves with its body (the liner with none):
+    ///   a_w = (d_b(t1 + h) − 2 d_b(t1) + d_b(t1 − h)) / h² from the
+    ///   displacement d_b of the body's law.
+    fn wall_acceleration(
+        &self,
+        t1: f64,
+        swept: &[f64],
+        walls: &[(usize, [f64; 3], f64)],
+    ) -> Vec<f64> {
+        let h = t1 - self.time;
+        if !h.is_finite() || h <= 0.0 {
+            return Vec::new();
+        }
+        let a: Vec<f64> = match &self.source {
+            Source::Expression(d) => {
+                let ahead: Vec<[f64; 3]> = self
+                    .base
+                    .iter()
+                    .map(|&x| {
+                        [
+                            x[0] + d[0].at(x, t1 + h),
+                            x[1] + d[1].at(x, t1 + h),
+                            x[2] + d[2].at(x, t1 + h),
+                        ]
+                    })
+                    .collect();
+                walls
+                    .iter()
+                    .map(|&(f, _, area)| {
+                        let forward = swept_volume(&self.mesh, &self.mesh.points, &ahead, f);
+                        let dd = forward - swept[f];
+                        // round-off of two swept volumes is no acceleration
+                        let v = self.geo.cell_volume[self.mesh.owner[f] as usize];
+                        if dd.abs() <= 1e-12 * v {
+                            0.0
+                        } else {
+                            dd / (area * h * h)
+                        }
+                    })
+                    .collect()
+            }
+            Source::Bundle(b) => {
+                let at = |t: f64| b.bundle.displacements(b.epoch, b.engine.theta(t));
+                let (d0, d1, d2) = (at(t1 - h), at(t1), at(t1 + h));
+                walls
+                    .iter()
+                    .zip(&b.wall_body)
+                    .map(|(&(_, n, _), body)| {
+                        let Some(i) = *body else {
+                            return 0.0;
+                        };
+                        let a: [f64; 3] = std::array::from_fn(|k| {
+                            (d2[i][k] - 2.0 * d1[i][k] + d0[i][k]) / (h * h)
+                        });
+                        let an = a[0] * n[0] + a[1] * n[1] + a[2] * n[2];
+                        let size = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+                        // a wall that slides along the axis of its body
+                        if an.abs() <= 1e-9 * size { 0.0 } else { an }
+                    })
+                    .collect()
+            }
+        };
+        if a.iter().all(|&x| x == 0.0) {
+            Vec::new()
+        } else {
+            a
+        }
+    }
+
     /// Moves the mesh to time `t1` (the end of the next step): the new mesh
     /// and geometry, and the [`Grid`] of the step.
     pub fn advance(&mut self, t1: f64) -> Result<Grid> {
@@ -817,7 +913,7 @@ impl Deforming {
                 ));
             }
         }
-        let walls = self
+        let walls: Vec<(usize, [f64; 3], f64)> = self
             .walls
             .iter()
             .map(|&f| {
@@ -825,6 +921,7 @@ impl Deforming {
                 (f, n, a)
             })
             .collect();
+        let wall_accel = self.wall_acceleration(t1, &swept, &walls);
         // the surfaces of the bodies of a bundle move with their body
         let wall_given = match &self.source {
             Source::Expression(_) => Vec::new(),
@@ -841,6 +938,7 @@ impl Deforming {
             swept: [swept.clone(), std::mem::take(&mut self.swept_prev)],
             walls,
             wall_given,
+            wall_accel,
             rate: Vec::new(),
             flux: None,
         };
@@ -1134,7 +1232,42 @@ impl Flow {
         self.dev.upload(flux, &vec![0.0; nf])?;
         g.flux = Some((flux, conv));
         self.grid = Some(Box::new(g));
-        Ok(())
+        self.wall_rows()
+    }
+
+    /// The walls of the grid that accelerate along their normal, into the
+    /// pressure gradient of their cells: the zero-gradient rows of the
+    /// balanced-force arrays take −ρ a_n (n·r) (D154,
+    /// [`crate::buoyancy::Balanced::set_wall_acceleration`]). A flow
+    /// without a body force gets the arrays for these rows alone. Nothing
+    /// without such a wall. (A volume-of-fluid case and a two-fluid case
+    /// build their pressure force another way, D293 and D352, and keep
+    /// their rows.)
+    fn wall_rows(&mut self) -> Result<()> {
+        let Some(g) = self.grid.as_deref() else {
+            return Ok(());
+        };
+        if g.wall_accel.is_empty() || self.vof.is_some() || self.two_fluid.is_some() {
+            return Ok(());
+        }
+        let ni = self.disc.n_interior;
+        let mut a = vec![[0.0; 3]; self.disc.n_faces - ni];
+        for (&(f, n, _), &an) in g.walls.iter().zip(&g.wall_accel) {
+            a[f - ni] = [an * n[0], an * n[1], an * n[2]];
+        }
+        if self.buoyancy.is_none() {
+            self.buoyancy = Some(Box::new(crate::buoyancy::Balanced::new(
+                crate::buoyancy::Constants::no_force(self.phys.rho),
+                &self.disc,
+                &self.lsq_p,
+                &self.bc.p_zero_gradient,
+            )));
+        }
+        self.buoyancy
+            .as_mut()
+            .expect("the balanced-force arrays")
+            .set_wall_acceleration(&a);
+        self.refresh_buoyancy()
     }
 
     /// The start of a time step on a deforming mesh: the volume rates of

@@ -7,6 +7,13 @@ examples/bundles/piston_box. Left: the mid-plane of the mesh at 180, 270,
 with the piston drawn in grey. Right, top: p₀ against the volume over the
 revolution on the isentrope. Right, bottom: the difference of p₀ to the
 isentrope over the crank angle for three time steps.
+engine_piston_layers.png: the same run at 270 degrees against the exact
+even compression. Left: the mid-plane coloured by the gas speed towards
+the head. Middle: the velocity of every cell layer against u = (x/H) dH/dt.
+Right: the pressure against the exact parabola of a gas column that the
+piston accelerates. Both with the values of the solver before the wall rows
+of the pressure gradient took the acceleration of the piston (recorded
+2026-12-04).
 engine_bundle_replay.png: the solver's replay of a bundle of the mesher
 (KoflCraft's valve in a pipe). Top: the meridional half plane of the mesh
 at the smallest and the largest lift, coloured by the weight of the nodes.
@@ -198,6 +205,102 @@ def piston(out, run, half, quarter):
     print(f"wrote {path}")
 
 
+# The cell layers at 270 degrees of the run with Δt = 0.25 ms before the
+# wall rows of the pressure gradient took the acceleration of the piston
+# (recorded 2026-12-04 at commit 7fb8554): velocity (m/s) and pressure
+# difference to the layer at the head (Pa).
+BEFORE_U = [-0.22522, -0.67566, -1.12610, -1.57653, -2.02697, -2.47741, -2.92785, -3.37830, -3.82877,
+            -4.27119, -4.93483, -2.71941]
+BEFORE_P = [0.0, 0.16187, 0.48560, 0.97121, 1.61868, 2.42802, 3.39922, 4.53230, 5.82733, 7.28596, 8.82652,
+            11.59356]
+CRANK = 0.043
+ROD = 0.148
+
+
+def height(theta):
+    """Head to piston (m) at the crank angle `theta` (radians, 0 = top dead centre)."""
+    s = CRANK * (1.0 - np.cos(theta)) + ROD - np.sqrt(ROD**2 - (CRANK * np.sin(theta)) ** 2)
+    return H0 - (STROKE - s)
+
+
+def layers(out, run):
+    files = sorted(glob.glob(os.path.join(run, "fields_0*.vtkhdf")))
+    if not files:
+        sys.exit(f"{run}: run the case with --set 'output.fields_times=[0.0125,0.01875,0.025]'")
+    path = files[0]
+    dt = history(run)["dt"][0]
+    theta = START + 6.0 * SPEED * dt * int(os.path.basename(path)[7:13])
+    if abs(theta - 270.0) > 1e-6:
+        sys.exit(f"{path}: the first field file is at {theta} degrees, not at 270")
+    pts, cells, cell, _ = read(path)
+    ux = field(cell, "velocity_x", path)
+    p = field(cell, "pressure", path)
+    rho = field(cell, "density", path).mean()
+    xc = pts[cells].mean(axis=1)[:, 0]
+    h_now = pts[:, 0].max()
+    # dH/dt and d²H/dt² of the crank-slider
+    th, e, om = np.radians(theta), 1e-4, np.radians(6.0 * SPEED)
+    hd = (height(th + e) - height(th - e)) / (2 * e) * om
+    hdd = (height(th + e) - 2 * height(th) + height(th - e)) / e**2 * om**2
+    xl = np.unique(np.round(xc, 9))
+    um = np.array([ux[np.abs(xc - x) < 1e-8].mean() for x in xl])
+    pm = np.array([p[np.abs(xc - x) < 1e-8].mean() for x in xl])
+    if len(xl) != len(BEFORE_U):
+        sys.exit(f"{path}: {len(xl)} cell layers; the recorded values are for {len(BEFORE_U)}")
+    fig = plt.figure(figsize=(14.2, 4.9), constrained_layout=True)
+    gs = fig.add_gridspec(1, 3, width_ratios=[1.05, 1.0, 1.0])
+    # the mid-plane, coloured by the speed towards the head
+    ax = fig.add_subplot(gs[0])
+    z = np.unique(np.round(pts[:, 2], 12))
+    quads, owner, _ = plane(pts, cells, 2, z[len(z) // 2], [0, 1])
+    q = quads * 1000.0
+    pc = PolyCollection(q, array=-ux[owner], cmap=RAINBOW, edgecolors="k", linewidths=0.35)
+    pc.set_clim(0.0, -hd)
+    ax.add_collection(pc)
+    xp = q[:, :, 0].max()
+    ax.add_patch(Rectangle((xp, 0.0), 14.0, BORE * 1000.0, facecolor="0.55", edgecolor="k", lw=0.8))
+    ax.text(xp + 7.0, BORE * 500.0, f"piston, {-hd:.2f} m/s", rotation=90, ha="center", va="center",
+            color="w", fontsize=9)
+    ax.plot([0, xp + 14], [0, 0], color="k", lw=1.6)
+    ax.plot([0, xp + 14], [BORE * 1000] * 2, color="k", lw=1.6)
+    ax.plot([0, 0], [0, BORE * 1000], color="k", lw=1.6)
+    ax.set_xlim(-3, xp + 16)
+    ax.set_ylim(-4, BORE * 1000 + 4)
+    ax.set_aspect("equal")
+    ax.set_xlabel("x (mm), head at x = 0")
+    ax.set_ylabel("y (mm)")
+    ax.set_title(f"{theta:.0f}°: gas speed towards the head", fontsize=10)
+    fig.colorbar(pc, ax=ax, label="−u_x (m/s)", shrink=0.8, location="bottom")
+    # the velocity of the layers
+    ax = fig.add_subplot(gs[1])
+    xx = np.linspace(0.0, 1.0, 50)
+    ax.plot(xx, -xx * hd, color="0.6", lw=4, label="exact, u = (x/H) dH/dt")
+    ax.plot(xl / h_now, -np.array(BEFORE_U), "s", mfc="none", color="#d9480f", ms=7,
+            label=f"before: layer at the piston {BEFORE_U[-1] / (xl[-1] / h_now * hd):.3f} of exact")
+    ax.plot(xl / h_now, -um, "o", color="#1f5fbf", ms=4.5,
+            label=f"now: {um[-1] / (xl[-1] / h_now * hd):.4f} of exact")
+    ax.set_xlabel("x / H (cell centres of the 12 layers)")
+    ax.set_ylabel("−u_x (m/s)")
+    ax.set_title("velocity of the cell layers", fontsize=10)
+    ax.legend(fontsize=9, loc="upper left")
+    ax.grid(True, alpha=0.3)
+    # the pressure of the accelerated gas column
+    ax = fig.add_subplot(gs[2])
+    xf = np.linspace(xl[0], h_now, 80)
+    ax.plot(xf / h_now, -rho * hdd * (xf**2 - xl[0] ** 2) / (2 * h_now), color="0.6", lw=4,
+            label="exact, ∂p/∂x = −ρ (x/H) d²H/dt²")
+    ax.plot(xl / h_now, BEFORE_P, "s", mfc="none", color="#d9480f", ms=7, label="before")
+    ax.plot(xl / h_now, pm - pm[0], "o", color="#1f5fbf", ms=4.5, label="now")
+    ax.set_xlabel("x / H")
+    ax.set_ylabel("p − p at the head layer (Pa)")
+    ax.set_title(f"pressure, piston acceleration {hdd:.0f} m/s²".replace("-", "−"), fontsize=10)
+    ax.legend(fontsize=9, loc="upper left")
+    ax.grid(True, alpha=0.3)
+    path = os.path.join(out, "engine_piston_layers.png")
+    fig.savefig(path, dpi=110)
+    print(f"wrote {path}")
+
+
 def replay(out, rdir, bundle):
     with open(os.path.join(rdir, "replay.json")) as f:
         rep = json.load(f)
@@ -292,6 +395,7 @@ def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
     piston(out, *sys.argv[2:5])
+    layers(out, sys.argv[2])
     if len(sys.argv) == 7:
         replay(out, *sys.argv[5:7])
 

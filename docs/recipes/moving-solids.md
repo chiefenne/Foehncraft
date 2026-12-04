@@ -38,7 +38,11 @@ again and every face gets its swept volume, so that the volumes and the
 fluxes agree exactly (the space conservation law, D91).
 
 **Boundaries.** Walls move with their nodes: the wall velocity of the case
-gives the tangential part, the mesh motion the normal part. Every other
+gives the tangential part, the mesh motion the normal part. A wall that
+accelerates along its normal gives the pressure its normal gradient,
+∂p/∂n = −ρ a_w·n, in the pressure gradient of its cells and in the
+pressure on its faces (nothing to set; a wall whose nodes only slide gets
+none). Every other
 boundary (inlets, outlets, symmetry planes, wedges) must stay in its plane;
 its nodes may slide along it. A boundary that sweeps a volume stops the run
 with MOV003 and its name.

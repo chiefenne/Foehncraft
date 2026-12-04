@@ -800,6 +800,15 @@ pub struct Physics {
     /// The balanced buoyancy force B_P per unit volume (N/m³) per cell of
     /// the momentum rows (stage 7b1, D154), as last refreshed.
     pub buoyancy: Option<std::sync::Arc<[Vec<f64>; 3]>>,
+    /// The part of it that comes from the walls that accelerate along
+    /// their normal (a deforming mesh, stage MS0; `None` without one):
+    /// pressure force, not body force
+    /// ([`crate::buoyancy::Balanced::wall_part`]).
+    pub wall_gradient: Option<std::sync::Arc<[Vec<f64>; 3]>>,
+    /// With it, per face: the pressure difference from the cell centre to
+    /// the face of such a wall along its normal, −ρ_P a_n (n·r) (Pa; zero
+    /// on every other face).
+    pub wall_jump: Option<std::sync::Arc<Vec<f64>>>,
     /// The Brinkman sink s_P = μ χ_P V_P / K (kg/s) per cell of immersed
     /// bodies (L13 stage 1, D226); its force −s_P u_P is in the momentum
     /// rows.
@@ -867,6 +876,8 @@ impl Physics {
             mu_face: None,
             source: None,
             buoyancy: None,
+            wall_gradient: None,
+            wall_jump: None,
             sink: None,
             immersed_fields: None,
             rho_var: None,
@@ -881,6 +892,21 @@ impl Physics {
             boiling_fields: None,
             phase_fields: None,
             part_drive: None,
+        }
+    }
+
+    /// The pressure gradient of cell `c` without the rows of the walls
+    /// that accelerate (`grad_p` is the gradient of the kernels, whose
+    /// rows of these walls are zero).
+    #[inline]
+    pub fn pressure_gradient(&self, c: usize, grad_p: [f64; 3]) -> [f64; 3] {
+        match &self.wall_gradient {
+            Some(w) => [
+                grad_p[0] - w[0][c],
+                grad_p[1] - w[1][c],
+                grad_p[2] - w[2][c],
+            ],
+            None => grad_p,
         }
     }
 
@@ -3763,17 +3789,22 @@ impl Flow {
         if self.vof.is_some() {
             return self.refresh_vof_forces();
         }
-        let Some(t) = self.fluid_temperature()? else {
-            return Ok(());
+        // (a rank's part: the halo cells too, for the processor faces)
+        let on_rank = self.disc.n_halo > 0;
+        let t = if on_rank {
+            self.fluid_temperature_with_halo()?
+        } else {
+            self.fluid_temperature()?
+        };
+        let t = match t {
+            Some(t) => t,
+            // no temperature: the wall rows of a deforming mesh alone
+            None if self.buoyancy.as_ref().is_some_and(|b| b.has_wall_rows()) => Vec::new(),
+            None => return Ok(()),
         };
         let nc = self.disc.n_cells;
         let rho = self.density.as_ref().map(|d| d.rho.clone());
-        let a = self
-            .buoyancy
-            .as_mut()
-            .expect("buoyancy")
-            .arrays(&t, rho.as_deref());
-        let b = match self.buoyancy_source {
+        let src = match self.buoyancy_source {
             Some(b) => b,
             None => {
                 let b = Buf3 {
@@ -3785,7 +3816,38 @@ impl Flow {
                 b
             }
         };
-        for (bi, v) in b.all().into_iter().zip(&a.source) {
+        let b = self.buoyancy.as_mut().expect("buoyancy");
+        let a = if on_rank {
+            // B_P of the halo cells from the ranks that own them: the own
+            // values go up, the halo exchange of the upload fills the rest
+            let dev = self.dev.as_mut();
+            b.arrays_on_rank(&t, rho.as_deref(), &mut |bc: &mut [[f64; 3]]| {
+                for (i, bi) in src.all().into_iter().enumerate() {
+                    let own: Vec<f64> = bc[..nc].iter().map(|g| g[i]).collect();
+                    dev.upload(bi, &own)?;
+                    let all = dev.download_with_halo(bi)?;
+                    for (g, x) in bc.iter_mut().zip(&all) {
+                        g[i] = *x;
+                    }
+                }
+                Ok(())
+            })?
+        } else {
+            b.arrays(&t, rho.as_deref())
+        };
+        // the part of B_P of the walls that accelerate: pressure force,
+        // with the pressure difference to the wall face
+        self.phys.wall_gradient = (!b.wall_part.is_empty()).then(|| {
+            std::sync::Arc::new(std::array::from_fn(|i| {
+                b.wall_part.iter().map(|g| g[i]).collect()
+            }))
+        });
+        self.phys.wall_jump = b.has_wall_rows().then(|| {
+            let mut j = vec![0.0; self.disc.n_interior];
+            j.extend(b.wall_jumps(rho.as_deref()));
+            std::sync::Arc::new(j)
+        });
+        for (bi, v) in src.all().into_iter().zip(&a.source) {
             self.dev.upload(bi, v)?;
         }
         let vol = &self.disc.cell_volume;

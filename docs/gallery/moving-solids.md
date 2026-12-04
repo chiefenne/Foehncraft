@@ -191,8 +191,53 @@ The closed gas volume between adiabatic walls must stay on the isentrope:
 The error falls by four with half the time step (BDF2); the mass stays to
 10⁻¹⁵. `engine_piston_expression.toml` is the same chamber with the motion
 written as an expression (stage MS0): p₀, the volume and the mass of the
-two runs agree to about 10⁻¹⁴ over the whole revolution, so the run driven by a
-bundle is the run of stage MS0.
+two runs agree to 7·10⁻¹⁵ in every step but the last, so the run driven by a
+bundle is the run of stage MS0. In the last step the piston stands at the
+bottom dead centre and the gas is at rest; the continuity residual, scaled
+with a mass flow that vanishes, then stays at the tolerance of 10⁻¹⁰ of the
+outer iterations, round-off decides when the step ends (12 and 18 outer
+iterations in the two runs), and p₀ agrees to 4·10⁻¹¹ there.
+
+<img src="../figures/gallery/engine_piston_layers.png" alt="Three panels at 270 degrees of crank angle. Left: the mid-plane of the chamber with the head on the left and a grey piston on the right moving at 5.40 m/s; the twelve cell layers are coloured in even vertical stripes from blue (gas at rest) at the head through green and yellow to red (5.2 m/s) at the piston. Middle: the gas speed towards the head over the position x/H, a straight grey line from zero to 5.4 m/s for the exact even compression; twelve blue dots lie on the line; of the twelve hollow red squares of the solver before the correction ten lie on the line, the eleventh lies above it at 4.9 m/s and the last one, at the piston, far below at 2.7 m/s. Right: the pressure over x/H, a grey parabola rising by 10.6 Pa from the head to the piston for the exact accelerated gas column; the blue dots lie on it, the last hollow red square lies above it at 11.6 Pa." width="800" height="276">
+
+**The gas at the piston.** The fluid at a wall has the acceleration of the
+wall, so at a wall that accelerates along its normal the momentum equation
+gives the pressure the normal gradient ∂p/∂n = −ρ a_w·n. The least-squares
+pressure gradient of the wall cells takes this in the row of the wall face
+(the balanced-force arrays of D154; the acceleration is the second
+difference of the wall's position over the time step, for a bundle from the
+motion law of the body). Until 2026-12-04 that row said zero, as for a wall
+at rest, since stage MS0: the pressure gradient of the cells at the piston
+was about half of the true one and so was their velocity. For the even
+compression of this case the exact flow is u = (x/H) dH/dt with the pressure
+of an accelerated gas column, ∂p/∂x = −ρ (x/H) d²H/dt². At 270° (the piston
+at 5.40 m/s):
+
+| | before | now | exact |
+|---|---|---|---|
+| gas velocity in the cell layer at the piston (m/s) | 2.719 | 5.176 | 5.178 |
+| largest deviation of a layer from the exact velocity | 47 % | 0.05 % | |
+| kinetic energy of the gas (mJ) | 3.435 | 4.041 | 4.040 |
+| pressure rise from the head layer to the piston layer (Pa) | 11.59 | 10.68 | 10.62 |
+| rest of the kinetic-energy book over the compression, of the piston's work | 4.3 % | 0.23 % | |
+
+The pressure on the face of such a wall, which the piston force and the
+energy book take, has the same normal gradient (the mean of the cell's and
+the wall's over the normal distance). p₀, the mass and the density are the
+same to 10⁻⁹; walls at rest, among them the side walls here, whose nodes
+only slide, get no such row, and cases without a wall that accelerates
+keep their results bit for bit (the output files compared byte for byte
+before and after: `cavity_re100`, `natural_convection_cavity_ra1e5`,
+`vd_cavity_large_dt`, `vof_dam_break`, and on a deforming mesh
+`motion_free_stream` and `motion_channel_ranks`, whose walls are at rest).
+At the bottom dead centre, where the piston stands still, the gas is now
+at rest: the largest Courant number of that step is 0.0004 instead of 0.074,
+and over the revolution 0.069 instead of 0.160.
+Over the full revolution the kinetic-energy book
+still warns (BAL003), now at −1.3 µJ instead of −1.25 mJ: the work the
+piston puts in (6 mJ up to 270°) comes back, the net work of the cycle is
+only 0.1 mJ, and the rest of the discretisation is 1.3 % of that. It is
+0.8 % with half the time step and 0.5 % with twice the cell layers.
 
 <img src="../figures/gallery/engine_bundle_replay.png" alt="Top: two views of the upper half of a cut along the axis of a valve in a pipe, a narrow port on the left, a wide pipe on the right and the white valve head between them; the cells are coloured by the weight of the nodes, red (1) at the valve head falling to blue (0) at the right end of the pipe, blue in the port. In the left view the valve is 1 mm from its seat and the gap is a thin stripe; in the right view it is 8 mm away and the gap holds four cell layers coloured from blue at the seat to red at the valve. Bottom left: the lift over the crank angle, a smooth curve from 1 mm up to 8 mm at 180 degrees and back, and the domain volume, which falls by 200 cubic millimetres and returns. Bottom right: on a logarithmic axis the differences between the solver's replay and the mesher's certificate at 74 angles, all between 10⁻¹⁷ and 2·10⁻¹³, and the closure of the space conservation law at 10⁻¹⁵, far below the dashed bound at 10⁻¹²." width="800" height="443">
 
@@ -221,15 +266,7 @@ are refused (EN2). The solver's operators are still built again in every
 step, as in stage MS0. The motion kernels are single-source (D31) and the
 CUDA and HIP launchers are written, but the motion device has not run on a
 GPU yet: `foehn motion replay DIR --backend cuda --check-host` is the check
-to run there. **Known defect, already in stage MS0:** at a wall that
-accelerates along its normal (the piston) the pressure gradient of the
-wall cells assumes a zero normal gradient of the pressure, so the gas
-velocity in the cell layer at the piston is too small (2.7 instead of
-5.2 m/s at 270° here; the layers further in agree with the exact uniform
-compression to four digits), and the kinetic-energy ledger warns (BAL003).
-p₀, the mass and the density are not affected. The pictures above therefore
-show the density; the velocity field of this case is not yet to be trusted
-at the piston.
+to run there.
 
 Reproduce (the replays take a second each, each flow run 10 to 50 s):
 

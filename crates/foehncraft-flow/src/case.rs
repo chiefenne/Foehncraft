@@ -5122,8 +5122,11 @@ pub(crate) fn wall_face_values(
     f: usize,
     ni: usize,
 ) -> (f64, [f64; 3], [f64; 3]) {
-    // pressure at the face (zero normal gradient: tangential extrapolation),
-    // viscous force of the fluid on the face, wall shear stress
+    // pressure at the face (zero normal gradient: tangential extrapolation;
+    // at a wall that accelerates along its normal the normal gradient is
+    // −ρ a_n at the face, crate::buoyancy, and the gradient of the cell at
+    // its centre: the trapezoidal rule over the normal part of r), viscous
+    // force of the fluid on the face, wall shear stress
     let fb = f - ni;
     let c = fl.disc.owner[f] as usize;
     let s = geo.face_area[f];
@@ -5131,7 +5134,13 @@ pub(crate) fn wall_face_values(
     let ss = dot(s, s);
     let rn = dot(r, s) / ss;
     let rt = [r[0] - rn * s[0], r[1] - rn * s[1], r[2] - rn * s[2]];
-    let p = fl.p[c] + dot(fl.grad_p.get(c), rt);
+    let p = match &fl.phys.wall_jump {
+        Some(j) if j[f] != 0.0 => {
+            let g = fl.phys.pressure_gradient(c, fl.grad_p.get(c));
+            fl.p[c] + dot(g, rt) + 0.5 * (rn * dot(g, s) + j[f])
+        }
+        _ => fl.p[c] + dot(fl.grad_p.get(c), rt),
+    };
     let ub = fl.ub.get(fb);
     let up = fl.u.get(c);
     let k = fl.disc.k.get(f);
