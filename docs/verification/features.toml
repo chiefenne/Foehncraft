@@ -3374,7 +3374,7 @@ evidence = [
   { kind = "consistency", case = "spray_sugar_flash_dryer", what = "wet sugar crystals in a flash dryer: product 0.09 % moisture at 84 C, an amorphous layer that stays sticky", doc = "docs/gallery/sprays.md#sugar-flash-dryer" },
   { kind = "consistency", case = "spray_sugar_flash_dryer_injectors", what = "the included sugar crystal feed of spray_sugar_flash_dryer (Rosin-Rammler cores)", doc = "docs/cases/flow.md#lagrangian-sprays" },
   { kind = "consistency", case = "spray_sugar_spray_dryer_injectors", what = "the included sugar-solution nozzle of spray_sugar_spray_dryer (Rosin-Rammler droplets)", doc = "docs/cases/flow.md#lagrangian-sprays" },
-  { kind = "consistency", case = "spray_sugar_spray_dryer", what = "30 % sucrose solution in a spray dryer at 160 C: product at X 0.033 and 109 C, all of it sticky, wall deposits", doc = "docs/gallery/sprays.md#sugar-spray-dryer" },
+  { kind = "consistency", case = "spray_sugar_spray_dryer", what = "30 % sucrose solution in a spray dryer at 160 C: product at X 0.032 and 110 C, all of it sticky, 18 mg of wall deposits", doc = "docs/gallery/sprays.md#sugar-spray-dryer" },
 ]
 gaps = [
   "no measured drying curve of a sugar crystal or a sugar droplet compared yet; the crystallisation constants are orders of magnitude and need calibration",

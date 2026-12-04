@@ -2103,13 +2103,14 @@ Files: `spray/parcels_<step>.vtkhdf` (`moisture`, `moisture_dry_basis`,
 <a id="sugar-spray-dryer"></a>
 ## sugar-spray-dryer. Sugar solution in a spray dryer
 
-<img src="../figures/gallery/sugar_spray_dryer.png" alt="Five panels of a co-current spray tower 5 m high and 1.2 m wide after 5 s. Air temperature: 160 °C at the roof, a jet from the central opening cooled to 60 to 90 °C along the spray, about 100 to 110 °C near the floor. Relative humidity: 2 to 5 % in the hot air, up to 50 % in the spray core between 2.5 and 4.5 m. Particles by moisture on a log scale: yellow droplets at X 1 to 2 kg/kg near the nozzle, green below 2 m, blue-green near 0.04 at the floor; a few particles carried up along both walls. Particles by stickiness: all red; the wall deposits 3.1 mg on the left and 2.3 mg on the right. Along the tower: the moisture falls from 1.8 to 0.04 kg/kg, the diameter from 0.93 to 0.70 of the droplets' and then stays, the particle temperature rises from 43 °C (wet bulb) to 102 °C at the floor." width="1350" height="774">
+<img src="../figures/gallery/sugar_spray_dryer.png" alt="Five panels of a co-current spray tower 5 m high and 1.2 m wide after 5 s. Air temperature: 160 °C at the roof, a jet from the central opening cooled to 60 to 90 °C along the spray, about 100 to 110 °C near the floor. Relative humidity: 2 to 5 % in the hot air, up to 50 % in the spray core between 2.5 and 4.5 m. Particles by moisture on a log scale: yellow droplets at X 1 to 2 kg/kg near the nozzle, green below 2 m, blue-green near 0.04 at the floor; a few particles carried up along both walls. Particles by stickiness: all red; the wall deposits 1.5 mg on the left and 16.2 mg on the right. Along the tower: the moisture falls from 1.7 to 0.04 kg/kg, the diameter from 0.92 to 0.70 of the droplets' and then stays, the particle temperature rises from 43 °C (wet bulb) to 102 °C at the floor." width="1350" height="774">
 
 `spray_sugar_spray_dryer.toml` spray dries a sugar solution: hot air at
 160 °C enters the roof of a tower of 5 m by 1.2 m (2D, SST k-ω) through a
 central opening of 0.3 m at 6 m/s and leaves through the floor. After 1 s
 a nozzle under the opening sprays 5 g/s of a 30 % sucrose solution at
-40 °C downwards (Rosin-Rammler about 50 µm). With `film = "solution"`
+40 °C downwards (Rosin-Rammler about 50 µm). The air is buoyant
+(Boussinesq): the spray core, up to 100 K colder, sinks. With `film = "solution"`
 each parcel is a droplet of water and dissolved sugar without a crystal
 core, two-way coupled with the gas in momentum, heat and vapour.
 
@@ -2119,11 +2120,11 @@ What happens on the way down:
   the wet bulb (43 °C) while they lose most of their water: X falls from
   2.3 to about 0.8 kg/kg in the first 1.5 m. As the solution concentrates
   its water activity (Norrish) falls and the particles heat up: 0.18 kg/kg
-  at 82 °C between 1 and 2 m, 0.04 kg/kg at 102 °C near the floor.
+  at 83 °C between 1 and 2 m, 0.04 kg/kg at 103 °C near the floor.
 - **A shell.** The droplets shrink by the volume of the water they lose
   until the surface stiffens: below X = 0.4 the shrinkage curve of the case
   holds the diameter at 0.70 of the droplet's, so the particles end up
-  hollow (mass-mean D/D₀ 0.93 near the nozzle, 0.79 at 3 to 4 m, 0.70 at
+  hollow (mass-mean D/D₀ 0.92 near the nozzle, 0.79 at 3 to 4 m, 0.70 at
   the floor). The transfer areas, the drag and the density take that
   diameter.
 - **Amorphous and sticky.** There is no core to crystallise onto, so the
@@ -2134,8 +2135,8 @@ What happens on the way down:
   the glass transition.
 - **Wall deposits.** With `capture_sticky` a sticky particle that reaches
   a wall stays there. The jet keeps most particles in the core, and the
-  recirculation carries few to the walls: 3.1 mg stuck on the left wall
-  and 2.3 mg on the right in 4 s of spraying, against 4.4 g of product
+  recirculation carries few to the walls: 1.5 mg stuck on the left wall
+  and 16.2 mg on the right in 4 s of spraying, against 4.4 g of product
   that left through the floor (`spray.wet_solids`, `deposited_kg`).
 
 The spray evaporates about 3.3 g/s of the 3.5 g/s of water fed, with
