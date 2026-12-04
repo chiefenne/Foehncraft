@@ -1120,6 +1120,8 @@ impl Flow {
         let a = self.flux_args(None, w.zero_face, None);
         self.dev.mass_flux(&a, y)?;
         self.dev.scaled_difference(y, 1.0, f.mass_flux, y)?;
+        // (the shock flux of the all-speed form is no part of it)
+        self.compressible_shock_memory(y, 1.0)?;
         self.dev.lincomb(w.relax, 1.0 - alpha, y, 0.0, y)?;
         // momentum rows and the residual of the current fields
         let time = dt.map(|_| TimeTerms {
@@ -1148,6 +1150,7 @@ impl Flow {
         let a = self.flux_args(Some(w.d), w.relax, dt.map(|_| (w.ds, y, alpha)));
         self.dev.mass_flux(&a, w.m)?;
         self.close_backflow(w.m)?;
+        self.compressible_shock_flux(w.m)?;
         res.continuity = self.continuity(w.m)?;
         self.dev.pressure_faces(w.d, cf)?;
         self.dev.pressure_rows(cf, w.m, pval, r.p)?;

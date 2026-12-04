@@ -865,6 +865,12 @@ struct EnergyField {
     /// ([`crate::simplec::Flow::total_energy_source`]). It holds the work
     /// of the viscous stress, so `viscous_heating` is not read with it.
     total_energy: Option<Vec<f64>>,
+    /// The all-speed form with the hybrid flux (stage AS3b): the
+    /// coefficient k ρ̄ c̄_p (W/K) per interior face of the temperature part
+    /// k ρ̄ c̄_p (T_P − T_N) of the shock flux, implicit in the matrix; set
+    /// by the flow before each energy solve
+    /// ([`crate::simplec::Flow::compressible_shock_faces`]).
+    shock_faces: Option<Vec<f64>>,
     /// The matrix temperatures of the porous regions (D271), solved with
     /// the energy rows in one system.
     porous: Option<Box<crate::porous_energy::Matrix>>,
@@ -2020,6 +2026,18 @@ impl Scalars {
                 {
                     cd.correct(dev, gamma_b, w_bf)?;
                 }
+                // the shock flux of the all-speed form (stage AS3b): its
+                // temperature part k ρ̄ c̄_p (T_P − T_N) out of the owner
+                if let Some(k) = f.energy.as_deref().and_then(|e| e.shock_faces.as_ref()) {
+                    let mut cp = dev.download(w_cp)?;
+                    let mut cn = dev.download(w_cn)?;
+                    for ((p, n), k) in cp.iter_mut().zip(cn.iter_mut()).zip(k) {
+                        *p += k;
+                        *n -= k;
+                    }
+                    dev.upload(w_cp, &cp)?;
+                    dev.upload(w_cn, &cn)?;
+                }
                 let time = match (step, f.old) {
                     (Some(st), Some((o1, o2, _))) => Some(ScalarTime {
                         inv_dt: 1.0 / st.dt,
@@ -3104,6 +3122,15 @@ impl Scalars {
     pub fn set_total_energy(&mut self, v: Option<Vec<f64>>) {
         if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
             e.total_energy = v;
+        }
+    }
+
+    /// Sets the coefficients (W/K per interior face) of the temperature
+    /// part of the shock flux of the all-speed form (stage AS3b): they act
+    /// in the next energy solve.
+    pub fn set_shock_faces(&mut self, v: Option<Vec<f64>>) {
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.shock_faces = v;
         }
     }
 
@@ -4364,6 +4391,17 @@ impl Scalars {
         let mut phi0: Vec<f64> = (0..nc).map(|c| ini.at(geo.cell_centroid[c], 0.0)).collect();
         // the start temperatures of the regions (D238)
         crate::start::temperature(case, mesh, geo, env, &mut phi0)?;
+        // an exact solution with a temperature (the shock tube) as the start
+        if case.initial.from_analytic
+            && let Some(a) = case.analytic()
+        {
+            let a = a.at_time(case.time.map_or(0.0, |t| t.start_time));
+            for (c, t) in phi0.iter_mut().enumerate() {
+                if let Some(v) = a.temperature(geo.cell_centroid[c]) {
+                    *t = v;
+                }
+            }
+        }
         if let Some(c) = phi0.iter().position(|t| !(*t > 0.0 && t.is_finite())) {
             return Err(diag::err(
                 Diagnostic::new(
@@ -4683,6 +4721,7 @@ impl Scalars {
             reaction_linear: None,
             var_rho: None,
             total_energy: None,
+            shock_faces: None,
             porous,
             mats,
             mat_cell,

@@ -2683,7 +2683,9 @@ impl Flow {
         let a = self.flux_args(None, self.w.zero_face, None);
         self.dev.mass_flux(&a, self.w.relax)?;
         self.dev
-            .scaled_difference(self.w.relax, 1.0 - alpha, self.f.mass_flux, self.w.relax)
+            .scaled_difference(self.w.relax, 1.0 - alpha, self.f.mass_flux, self.w.relax)?;
+        // (the shock flux of the all-speed form is no part of it)
+        self.compressible_shock_memory(self.w.relax, 1.0 - alpha)
     }
 
     /// Step 4 (assembly): momentum faces with the convecting flux `conv`
@@ -2792,10 +2794,11 @@ impl Flow {
             cn: w.cn,
             bf: w.bf,
         })?;
-        match self.turbulence.as_ref() {
-            Some(t) => t.add_explicit_stress(&mut *self.dev, f.grad_u, f.u, f.ub, w.bf),
-            None => Ok(()),
+        if let Some(t) = self.turbulence.as_ref() {
+            t.add_explicit_stress(&mut *self.dev, f.grad_u, f.u, f.ub, w.bf)?;
         }
+        // the shock flux of the all-speed form (step 33, stage AS3b)
+        self.compressible_shock_faces()
     }
 
     /// Step 4 (solve): the three momentum components; residuals over
@@ -3098,6 +3101,7 @@ impl Flow {
         let a = self.flux_args(Some(w.d), w.relax, step.map(|_| (w.ds, w.mc, alpha)));
         self.dev.mass_flux(&a, self.w.m)?;
         self.close_backflow(self.w.m)?;
+        self.compressible_shock_flux(self.w.m)?;
         res.continuity = self.continuity(self.w.m)?;
         self.dev.sync()?;
         self.timings.pressure_assembly += t.elapsed().as_secs_f64();
@@ -4001,10 +4005,11 @@ impl Flow {
         let flows = self.periodic_mass_flow()?;
         let conv = self.convecting_flux()?;
         // the all-speed form (step 33): the source of the total energy
-        if let Some(q) = self.total_energy_source(conv)?
+        if let Some((q, shock)) = self.total_energy_source(conv)?
             && let Some(sc) = self.scalars.as_mut()
         {
             sc.set_total_energy(Some(q));
+            sc.set_shock_faces(shock);
         }
         // the moist porous matrices: their rates at the iterate
         crate::moisture::prepare(self, step)?;

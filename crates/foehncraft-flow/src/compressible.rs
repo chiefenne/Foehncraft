@@ -222,6 +222,35 @@ pub struct State {
     /// The fixed-pressure boundaries of a transient run that are not
     /// `non_reflecting`: they reflect pressure waves (CMP007).
     reflecting: Vec<String>,
+    /// The shock flux of `[compressible] flux = "hybrid"` (stage AS3b).
+    pub shock: Option<Shock>,
+}
+
+/// The shock flux of the hybrid form (stage AS3b, D414): the dissipative
+/// part of the central scheme of Kurganov & Tadmor (2000) on the faces of
+/// a shock, see [`Flow::compressible_shock_faces`].
+#[derive(Debug, Clone, Default)]
+pub struct Shock {
+    /// `[compressible] blending_threshold`: the pressure switch ν of a
+    /// face below which the flux is the pressure-based one, exactly.
+    pub threshold: f64,
+    /// κ_f ½ a_f |S_f| per interior face (m³/s) of the outer iteration.
+    k: Vec<f64>,
+    /// ρ_P − ρ_N per interior face at the evaluation of `k`.
+    jump_rho: Vec<f64>,
+    /// The blending factor κ_f per interior face.
+    pub kappa: Vec<f64>,
+    /// The part of the face mass flux `f.mass_flux` that is this flux
+    /// (kg/s, out of the owner): not a part of the momentum of the face,
+    /// so the relaxation term and the time-step term of the Rhie–Chow
+    /// flux leave it out.
+    flux: Vec<f64>,
+    /// `flux` at the last step start (taking a step back).
+    saved: Option<Vec<f64>>,
+    /// The faces with κ > 0 at the last evaluation.
+    pub faces: usize,
+    /// The largest number of such faces of one evaluation in the run.
+    pub faces_max: usize,
 }
 
 /// `[compressible]`: the settings of the all-speed form (step 33; read
@@ -231,7 +260,6 @@ pub struct State {
     Clone,
     Copy,
     PartialEq,
-    Eq,
     Default,
     serde::Serialize,
     serde::Deserialize,
@@ -244,7 +272,75 @@ pub struct Section {
     /// `"venkatakrishnan"` (the default), `"barth-jespersen"` or `"none"`.
     /// The share of the limited faces is reported (CMP004).
     pub limiter: Limiter,
+    /// The face flux (stage AS3b, D414): `"pressure-based"` (the default)
+    /// or `"hybrid"`, which adds the dissipative part of a central scheme
+    /// (Kurganov & Tadmor 2000) for mass, momentum and total energy on
+    /// the faces of a shock: shocks without ringing. A face is one of a
+    /// shock where the pressure switch of Jameson, Schmidt & Turkel (1981)
+    /// is above `blending_threshold` and the gas is compressed across it;
+    /// everywhere else the flux is the pressure-based one exactly. The
+    /// share of the faces it acted on is reported (CMP008, field
+    /// `flux_blending`).
+    pub flux: FluxForm,
+    /// With `flux = "hybrid"`: the pressure switch of a cell,
+    /// |Σ (p_N − p_P)/d| / Σ (p_N + p_P)/d over its faces (the second
+    /// difference of the pressure over four times the pressure on a line
+    /// of equal cells), at which the shock flux sets in; it acts fully at
+    /// twice the value. Default 0.005. A larger value keeps the flux to
+    /// stronger shocks and leaves more ringing behind them.
+    pub blending_threshold: Option<f64>,
 }
+
+/// The face flux of the all-speed form (`[compressible] flux`; stage
+/// AS3b).
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum FluxForm {
+    /// The flux of the pressure-based method (Rhie–Chow interpolation,
+    /// the upwind-biased face density above Mach 0.9).
+    #[default]
+    PressureBased,
+    /// The pressure-based flux and, on the faces of a shock, the
+    /// dissipative part of the central scheme.
+    Hybrid,
+}
+
+/// The default of `[compressible] blending_threshold`: the pressure switch
+/// at which the shock flux sets in (the flux study of stage AS3b: with
+/// 0.02 a shock of Mach 1.4 keeps an overshoot of 10 % of its jump, with
+/// 0.005 one of 1 %; a smooth flow resolved by ten cells or more per
+/// change of the pressure by its own size stays below 0.001).
+pub const BLENDING_THRESHOLD: f64 = 0.005;
+
+/// The compression of a face, the fall of the normal velocity from one
+/// cell to the next over the speed of sound, at which the shock flux sets
+/// in; it acts fully at twice the value. With it the flux leaves the
+/// kinks of a rarefaction alone, which the pressure switch sees as well.
+pub const COMPRESSION_THRESHOLD: f64 = 0.02;
+
+/// The speed of the shock flux is this factor times |c − |u_n||, the
+/// speed of the slowest sound wave through the face: an upwind flux for
+/// that wave would take the factor 1.
+pub const SHOCK_SPEED_FACTOR: f64 = 2.0;
+
+/// The least speed of the shock flux over the speed of sound: at Mach 1
+/// the slowest sound wave stands still.
+pub const SHOCK_SPEED_FLOOR: f64 = 0.25;
+
+/// The weight of the new blending factor κ in an iteration of a steady
+/// run (the old one keeps the rest): without it the shock flux and the
+/// position of a shock can drive each other in a cycle of two iterations.
+pub const BLENDING_RELAXATION: f64 = 0.5;
 
 /// A boundary that the all-speed form treats (stage AS3).
 #[derive(Debug, Clone)]
@@ -579,6 +675,62 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
              remove the key"
         );
     }
+    if let Some(c) = case.compressible {
+        if let Some(t) = c.blending_threshold {
+            crate::need!(
+                c.flux == FluxForm::Hybrid,
+                CASE_INCONSISTENT,
+                "[compressible] blending_threshold is read with flux = \"hybrid\""
+            );
+            crate::need!(
+                t > 0.0 && t.is_finite(),
+                CASE_RANGE,
+                "[compressible] blending_threshold must be > 0"
+            );
+        }
+    }
+    if let Some(a) = case.analytic
+        && let crate::analytic::Analytic::ShockTube {
+            left_pressure,
+            left_temperature,
+            right_pressure,
+            right_temperature,
+            gas_constant,
+            heat_capacity_ratio,
+            ..
+        } = a
+    {
+        crate::need!(
+            on,
+            CASE_INCONSISTENT,
+            "[analytic] type = \"shock-tube\" belongs to the all-speed form: add [energy] \
+             density = \"compressible\""
+        );
+        for (key, v) in [
+            ("left_pressure", left_pressure),
+            ("left_temperature", left_temperature),
+            ("right_pressure", right_pressure),
+            ("right_temperature", right_temperature),
+            ("gas_constant", gas_constant),
+        ] {
+            crate::need!(
+                v > 0.0 && v.is_finite(),
+                CASE_RANGE,
+                "[analytic] {key} must be > 0"
+            );
+        }
+        crate::need!(
+            heat_capacity_ratio > 1.0 && heat_capacity_ratio.is_finite(),
+            CASE_RANGE,
+            "[analytic] heat_capacity_ratio must be > 1"
+        );
+        crate::need!(
+            a.star_velocity().is_some(),
+            CASE_RANGE,
+            "[analytic] type = \"shock-tube\": the two states move apart so fast that a vacuum \
+             opens between them; the solution holds for u_R − u_L < 2 (a_L + a_R)/(γ − 1)"
+        );
+    }
     for (name, bc) in &case.boundary {
         let given = if bc.total_temperature().is_some() {
             Some("total_temperature")
@@ -716,13 +868,19 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
             choked: 0,
         });
     }
+    let section = case.compressible.unwrap_or_default();
+    let shock = (section.flux == FluxForm::Hybrid).then(|| Shock {
+        threshold: section.blending_threshold.unwrap_or(BLENDING_THRESHOLD),
+        ..Default::default()
+    });
     fl.compressible = Some(Box::new(State {
         p_op,
         pressure_range: (p_op, p_op),
         enthalpy: Some(enthalpy),
-        limiter: case.compressible.unwrap_or_default().limiter,
+        limiter: section.limiter,
         edges,
         reflecting,
+        shock,
         ..Default::default()
     }));
     Ok(())
@@ -967,6 +1125,9 @@ impl Flow {
             p: [p, p1],
             k: [k, k1],
         });
+        if let Some(sh) = st.shock.as_mut() {
+            sh.saved = Some(sh.flux.clone());
+        }
         // the non-reflecting boundaries (stage AS3): the boundary pressure
         // and the normal velocity of the cells at the step start
         if st.edges.iter().any(|e| e.relax.is_some()) {
@@ -1011,6 +1172,11 @@ impl Flow {
         };
         if let Some(saved) = st.saved.take() {
             st.levels = saved;
+        }
+        if let Some(sh) = st.shock.as_mut()
+            && let Some(saved) = sh.saved.take()
+        {
+            sh.flux = saved;
         }
         if st.edges.iter().any(|e| e.saved.is_some()) {
             let mut pb = self.dev.download(self.f.pb)?;
@@ -1449,7 +1615,10 @@ impl Flow {
     /// convecting mass fluxes `conv`, the pressure and the velocity after
     /// the pressure correction, the velocity gradients of its start.
     /// `None` without the all-speed form or without an energy equation.
-    pub(crate) fn total_energy_source(&mut self, conv: Buf) -> Result<Option<Vec<f64>>> {
+    pub(crate) fn total_energy_source(
+        &mut self,
+        conv: Buf,
+    ) -> Result<Option<(Vec<f64>, Option<Vec<f64>>)>> {
         if self.compressible.is_none() || self.density.is_none() {
             return Ok(None);
         }
@@ -1629,10 +1798,12 @@ impl Flow {
                 q[c] += d.cell_volume[c] * (dp - den.rho[c] * dk + cross) / dt;
             }
         }
-        for (x, v) in q.iter_mut().zip(&d.cell_volume) {
+        // the energy part of the shock flux (stage AS3b)
+        let shock = self.shock_energy(&t, &p, &kc, &mut q);
+        for (x, v) in q.iter_mut().zip(&self.disc.cell_volume) {
             *x /= v;
         }
-        Ok(Some(q))
+        Ok(Some((q, shock)))
     }
 
     /// In a time step (stage AS2): after a pressure correction `w.pc`
@@ -1776,6 +1947,12 @@ impl Flow {
         let rho = &den.rho;
         let storage = self.density_time.map(|(a, dt)| a[0] / dt);
         let inv_p = &st.inv_p;
+        // the shock flux (stage AS3b): k (ρ_P − ρ_N) with ρ′ = ψ p′
+        let shock = st
+            .shock
+            .as_ref()
+            .filter(|sh| sh.k.len() == ni)
+            .map(|sh| sh.k.as_slice());
         let mut dominance: f64 = 0.0;
         for c in 0..nc {
             let mut diag = match storage {
@@ -1795,11 +1972,17 @@ impl Flow {
                 }
                 let pos = d.sell.pos(c, j);
                 let out = if is_nb { -flux[f] } else { flux[f] };
+                let other = if is_nb { d.owner[f] } else { d.neighbour[f] } as usize;
                 if out > 0.0 {
                     diag += out * inv_p[c];
                 } else {
-                    let other = if is_nb { d.owner[f] } else { d.neighbour[f] } as usize;
                     val[pos] += out * inv_p[other];
+                }
+                if let Some(k) = shock
+                    && k[f] > 0.0
+                {
+                    diag += k[f] * rho[c] * inv_p[c];
+                    val[pos] -= k[f] * rho[other] * inv_p[other];
                 }
                 off += val[pos].abs();
                 j += 1;
@@ -1965,7 +2148,8 @@ impl Flow {
     /// [`Flow::compressible_fluxes`] with the pressure increment `dp` (the
     /// increment δp of the coupled system).
     pub(crate) fn compressible_fluxes_of(&mut self, dp: Buf) -> Result<()> {
-        let Some(st) = self.compressible.as_deref() else {
+        let (Some(st), Some(den)) = (self.compressible.as_deref_mut(), self.density.as_deref())
+        else {
             return Ok(());
         };
         let w = self.w;
@@ -1977,6 +2161,19 @@ impl Flow {
             let u = if m >= 0.0 { d.owner[f] } else { d.neighbour[f] } as usize;
             *corrected += m * st.inv_p[u] * pc[u];
         }
+        // the shock flux (stage AS3b) follows the density: k (ρ′_P − ρ′_N)
+        if let Some(sh) = st.shock.as_mut().filter(|sh| sh.k.len() == d.n_interior) {
+            let rho = &den.rho;
+            for f in 0..d.n_interior {
+                if sh.k[f] == 0.0 {
+                    continue;
+                }
+                let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
+                let more = sh.k[f] * (rho[o] * st.inv_p[o] * pc[o] - rho[n] * st.inv_p[n] * pc[n]);
+                mc[f] += more;
+                sh.flux[f] += more;
+            }
+        }
         // the faces with a supersonic outflow (stage AS3)
         for &fb in &st.open {
             let f = d.n_interior + fb;
@@ -1986,6 +2183,283 @@ impl Flow {
             }
         }
         self.dev.upload(w.mc, &mc)
+    }
+}
+
+/// The blending function of the shock flux: 0 up to the threshold, 1 from
+/// twice the threshold, a cubic in between (value and slope continuous).
+pub fn blending(value: f64, threshold: f64) -> f64 {
+    let x = ((value - threshold) / threshold).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// The shock flux of the hybrid form (stage AS3b, D414).
+impl Flow {
+    /// The shock flux of `[compressible] flux = "hybrid"` for the current
+    /// fields, once per outer iteration (after the momentum faces, whose
+    /// coefficients `w.cp` and `w.cn` take its momentum part).
+    ///
+    /// The central scheme of Kurganov & Tadmor (2000) is the mean of the
+    /// fluxes of the two sides of a face and a dissipative part,
+    /// −½ a (U_N − U_P) |S| for U = (ρ, ρu, ρE) with a local speed a. The
+    /// pressure-based flux stands for the mean; the dissipative part is
+    /// added with the factor κ on the faces of a shock:
+    ///
+    /// ```text
+    /// k_f = κ_f ½ a_f |S_f|
+    /// mass      ṁ_f += k_f (ρ_P − ρ_N)
+    /// momentum  F_f += k_f ρ̄ (u_P − u_N)                 (and ṁ_f carries u)
+    /// energy    E_f += k_f [ρ̄ (H_P − H_N) − (p_P − p_N)]  (and ṁ_f carries H)
+    ///
+    /// κ_f = blending(max(ν_P, ν_N), ν₀) · blending(σ_f, σ₀)
+    /// ν_c = |Σ (p_N − p_c)/d| / Σ (p_N + p_c)/d     over the faces of cell c
+    /// σ_f = max(0, (u_P − u_N)·n̂) / c_f
+    /// a_f = clamp(2 |c_f − |u_n||, ¼ c_f, |u_n| + c_f)
+    /// ```
+    ///
+    /// ν is the pressure switch of Jameson, Schmidt & Turkel (1981) with
+    /// the absolute pressure: the second difference of the pressure over
+    /// four times the pressure on a line of equal cells, of second order
+    /// in the cell size in a smooth flow and of the order of M² at low
+    /// Mach number, so that it is far below ν₀ (`blending_threshold`)
+    /// there, κ = 0 and the flux is the pressure-based one bit for bit. It
+    /// does not see a shear layer or a contact surface (no pressure
+    /// change). σ is the Mach number of the compression across the face
+    /// (σ₀ = [`COMPRESSION_THRESHOLD`]): the flux acts where the gas is
+    /// compressed, not at the kinks of a rarefaction. Both do not depend
+    /// on the frame, so a running shock is found as a standing one.
+    ///
+    /// The speed a is twice that of the slowest sound wave through the
+    /// face, not the largest wave speed |u_n| + c of the central scheme
+    /// (its upper limit here): with the largest speed a shock is 10 to 14
+    /// cells wide, because the wave that runs against the flow behind the
+    /// shock is slow and takes ½ a/|c − u_n| cells to decay. With twice
+    /// its own speed it takes one cell on either side of the shock, at
+    /// any shock strength; at Mach 1, where it stands still, a quarter of
+    /// the speed of sound is the floor. The jumps are those of the cell
+    /// values (limited linear reconstructions leave half of the ringing).
+    /// These choices are the result of the flux study of the stage
+    /// (docs/requirements/step33-all-speed-compressible.md, section 9.5).
+    ///
+    /// The parts with ṁ make the three fluxes those of ρ, ρu and ρE: one
+    /// flux per face, conservative. All three are implicit: the momentum
+    /// part in the face coefficients here, the mass part through
+    /// ρ′ = ψ p′ in the pressure correction ([`Flow::compressible_rows`]),
+    /// the temperature part of the energy in the matrix of the energy
+    /// equation ([`crate::scalar::Scalars::set_shock_faces`]). In a steady
+    /// run κ is relaxed between the iterations
+    /// ([`BLENDING_RELAXATION`]).
+    pub(crate) fn compressible_shock_faces(&mut self) -> Result<()> {
+        if self
+            .compressible
+            .as_deref()
+            .is_none_or(|st| st.shock.is_none())
+        {
+            return Ok(());
+        }
+        let fu = self.f.u;
+        let mut u = Vec::with_capacity(3);
+        for c in fu.all() {
+            u.push(self.dev.download_with_halo(c)?);
+        }
+        let w = self.w;
+        let mut cp = self.dev.download(w.cp)?;
+        let mut cn = self.dev.download(w.cn)?;
+        let (Some(st), Some(den)) = (self.compressible.as_deref_mut(), self.density.as_deref())
+        else {
+            return Ok(());
+        };
+        let d = &self.disc;
+        let (nc, ni) = (d.n_cells, d.n_interior);
+        let rho = &den.rho;
+        if st.gamma.len() < rho.len() || st.p_abs.len() < rho.len() {
+            // (before the first density refresh)
+            return Ok(());
+        }
+        let (gamma, p_abs) = (&st.gamma, &st.p_abs);
+        let sound = |c: usize| (gamma[c] * p_abs[c] / rho[c]).sqrt();
+        let Some(sh) = st.shock.as_mut() else {
+            return Ok(());
+        };
+        sh.k.clear();
+        sh.k.resize(ni, 0.0);
+        let previous = std::mem::take(&mut sh.kappa);
+        sh.kappa.resize(ni, 0.0);
+        let steady = self.density_time.is_none();
+        if sh.flux.len() != ni {
+            sh.flux = vec![0.0; ni];
+        }
+        // the pressure switch of the cells: zero for a pressure that is
+        // linear along a line of cells
+        let mut num = vec![0.0; nc];
+        let mut sum = vec![0.0; nc];
+        for f in 0..ni {
+            let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
+            if o >= nc || n >= nc {
+                continue;
+            }
+            let xc = &d.cell_centroid;
+            let dx = [xc.x[n] - xc.x[o], xc.y[n] - xc.y[o], xc.z[n] - xc.z[o]];
+            let dist = (dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2]).sqrt();
+            let (a, b) = ((p_abs[n] - p_abs[o]) / dist, (p_abs[n] + p_abs[o]) / dist);
+            num[o] += a;
+            num[n] -= a;
+            sum[o] += b;
+            sum[n] += b;
+        }
+        let switch: Vec<f64> = num
+            .iter()
+            .zip(&sum)
+            .map(|(a, b)| if *b > 0.0 { a.abs() / b } else { 0.0 })
+            .collect();
+        let mut faces = 0;
+        for f in 0..ni {
+            let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
+            if o >= nc || n >= nc {
+                // (a halo cell: ranks come with stage AS4)
+                continue;
+            }
+            let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
+            let area = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+            let normal = |c: usize| (u[0][c] * s[0] + u[1][c] * s[1] + u[2][c] * s[2]) / area;
+            let (uo, un) = (normal(o), normal(n));
+            let wf = d.weight[f];
+            let c = wf * sound(o) + (1.0 - wf) * sound(n);
+            let mut kappa = blending(switch[o].max(switch[n]), sh.threshold)
+                * blending((uo - un).max(0.0) / c, COMPRESSION_THRESHOLD);
+            if steady && previous.len() == ni {
+                kappa = BLENDING_RELAXATION * kappa + (1.0 - BLENDING_RELAXATION) * previous[f];
+                if kappa < 1e-6 {
+                    kappa = 0.0;
+                }
+            }
+            if kappa == 0.0 {
+                continue;
+            }
+            let mean = (wf * uo + (1.0 - wf) * un).abs();
+            let speed = (SHOCK_SPEED_FACTOR * (c - mean).abs())
+                .max(SHOCK_SPEED_FLOOR * c)
+                .min(mean + c);
+            let k = kappa * 0.5 * speed * area;
+            sh.k[f] = k;
+            sh.kappa[f] = kappa;
+            faces += 1;
+            let r = 0.5 * (rho[o] + rho[n]);
+            cp[f] += k * r;
+            cn[f] -= k * r;
+        }
+        sh.faces = faces;
+        sh.faces_max = sh.faces_max.max(faces);
+        sh.jump_rho.clear();
+        if faces > 0 {
+            sh.jump_rho
+                .extend((0..ni).map(|f| rho[d.owner[f] as usize] - rho[d.neighbour[f] as usize]));
+            self.dev.upload(w.cp, &cp)?;
+            self.dev.upload(w.cn, &cn)?;
+        }
+        Ok(())
+    }
+
+    /// Takes the shock flux out of a difference ṁ − ρ ū·S of the Rhie–Chow
+    /// flux in `b` (its relaxation term, the old level of its time-step
+    /// term), weighted with `factor` as the difference is: the shock flux
+    /// is no momentum of the face that the next flux would have to keep.
+    pub(crate) fn compressible_shock_memory(&mut self, b: Buf, factor: f64) -> Result<()> {
+        let Some(sh) = self
+            .compressible
+            .as_deref()
+            .and_then(|st| st.shock.as_ref())
+        else {
+            return Ok(());
+        };
+        if !sh.flux.iter().any(|&x| x != 0.0) {
+            return Ok(());
+        }
+        let mut v = self.dev.download(b)?;
+        for (x, d) in v.iter_mut().zip(&sh.flux) {
+            *x -= factor * d;
+        }
+        self.dev.upload(b, &v)
+    }
+
+    /// Adds the mass part k_f (ρ_P − ρ_N) of the shock flux to the
+    /// predicted fluxes `m` of the outer iteration.
+    pub(crate) fn compressible_shock_flux(&mut self, m: Buf) -> Result<()> {
+        let Some(sh) = self
+            .compressible
+            .as_deref_mut()
+            .and_then(|st| st.shock.as_mut())
+        else {
+            return Ok(());
+        };
+        let ni = self.disc.n_interior;
+        if sh.k.len() != ni {
+            return Ok(());
+        }
+        // (a flux of the last iteration is gone)
+        sh.flux.clear();
+        sh.flux.resize(ni, 0.0);
+        if sh.faces == 0 || sh.jump_rho.len() != ni {
+            return Ok(());
+        }
+        let mut v = self.dev.download(m)?;
+        for f in 0..ni {
+            if sh.k[f] == 0.0 {
+                continue;
+            }
+            let flux = sh.k[f] * sh.jump_rho[f];
+            v[f] += flux;
+            sh.flux[f] = flux;
+        }
+        self.dev.upload(m, &v)
+    }
+
+    /// The energy part of the shock flux: the explicit part
+    /// k_f [−ρ̄ (K_N − K_P) + (p_N − p_P)] out of the owner as a source per
+    /// cell (W) added to `q`, and the coefficient k_f ρ̄ c̄_p (W/K) of the
+    /// implicit part k_f ρ̄ c̄_p (T_P − T_N) per interior face, with
+    /// c̄_p = (h_N − h_P)/(T_N − T_P), so that the two are
+    /// −k_f [ρ̄ (H_N − H_P) − (p_N − p_P)].
+    fn shock_energy(&self, t: &[f64], p: &[f64], kc: &[f64], q: &mut [f64]) -> Option<Vec<f64>> {
+        let st = self.compressible.as_deref()?;
+        let den = self.density.as_deref()?;
+        let sh = st.shock.as_ref()?;
+        let h = st.enthalpy.as_ref()?;
+        let d = &self.disc;
+        let (nc, ni) = (d.n_cells, d.n_interior);
+        if sh.k.len() != ni || sh.faces == 0 {
+            return None;
+        }
+        if t.len() < nc || kc.len() < nc || p.len() < nc {
+            return None;
+        }
+        let cp = den.specific_heat();
+        let mut coefficient = vec![0.0; ni];
+        for f in 0..ni {
+            let k = sh.k[f];
+            if k == 0.0 {
+                continue;
+            }
+            let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
+            if o >= nc || n >= nc {
+                continue;
+            }
+            let r = 0.5 * (den.rho[o] + den.rho[n]);
+            let dt = t[n] - t[o];
+            let (ho, hn) = (h.at(t[o]), h.at(t[n]));
+            let mean = if dt.abs() > 1e-9 * t[o].abs() {
+                (hn - ho) / dt
+            } else {
+                cp.at(0.5 * (t[o] + t[n]))
+            };
+            coefficient[f] = k * r * mean;
+            // the flux out of the owner less its implicit part
+            let jump_h = (ho + kc[o]) - (hn + kc[n]);
+            let out = k * (r * jump_h - (p[o] - p[n])) - coefficient[f] * (t[o] - t[n]);
+            q[o] -= out;
+            q[n] += out;
+        }
+        Some(coefficient)
     }
 }
 

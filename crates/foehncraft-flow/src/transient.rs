@@ -399,7 +399,9 @@ impl Transient {
         let a = fl.flux_args(None, fl.w.zero_face, None);
         fl.dev.mass_flux(&a, self.l.x_cur)?;
         fl.dev
-            .scaled_difference(self.l.x_cur, 1.0, fl.f.mass_flux, self.l.x_cur)
+            .scaled_difference(self.l.x_cur, 1.0, fl.f.mass_flux, self.l.x_cur)?;
+        // (the shock flux of the all-speed form is no part of it)
+        fl.compressible_shock_memory(self.l.x_cur, 1.0)
     }
 
     /// The end of a hand-over between two epoch meshes (engine stage EN1,
@@ -995,6 +997,7 @@ impl Transient {
             let a = fl.flux_args(Some(w.d), relax, Some((w.ds, l.y, alpha)));
             fl.dev.mass_flux(&a, w.m)?;
             fl.close_backflow(w.m)?;
+            fl.compressible_shock_flux(w.m)?;
             res.continuity = fl.continuity(w.m)?;
             fl.dev.sync()?;
             fl.timings.pressure_assembly += t.elapsed().as_secs_f64();

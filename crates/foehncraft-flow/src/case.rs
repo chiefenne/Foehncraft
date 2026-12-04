@@ -1776,9 +1776,7 @@ impl FlowCase {
             && a.is_transient()
             && !transient
         {
-            anyhow::bail!(
-                "[analytic] type = \"taylor-green\" is transient and needs a [time] table"
-            );
+            anyhow::bail!("the solution of [analytic] is transient and needs a [time] table");
         }
         if let Some(c) = &self.output.coefficients {
             crate::need!(
