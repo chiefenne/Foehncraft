@@ -280,6 +280,27 @@ impl Variable {
         (gamma.is_finite() && gamma > 1.0).then(|| (gamma * r_spec * t).sqrt())
     }
 
+    /// The ratio γ = c_p/c_v = c_p/(c_p − R/M) of the specific heats of an
+    /// ideal gas at temperature `t` (1 for a liquid): the isothermal
+    /// compressibility of a fluid is γ times its isentropic one.
+    pub(crate) fn gamma(&self, t: f64) -> f64 {
+        let Some(pmr) = self.pm_over_r else {
+            return 1.0;
+        };
+        let cp = self.cp.at(t);
+        let gamma = cp / (cp - self.p_op / pmr);
+        if gamma.is_finite() && gamma > 1.0 {
+            gamma
+        } else {
+            1.0
+        }
+    }
+
+    /// c_p(T) of the `[fluid]`.
+    pub(crate) fn specific_heat(&self) -> &Curve {
+        &self.cp
+    }
+
     /// Sets the factor M/M_fluid of a species mixture per cell and per
     /// boundary face (stage SF1), for the next refresh.
     pub fn set_molar(&mut self, f: Option<(Vec<f64>, Vec<f64>)>) {

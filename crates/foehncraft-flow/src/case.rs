@@ -4457,7 +4457,10 @@ pub fn run_steered(
                 .filter_map(|s| s.energy.as_ref())
                 .flat_map(|e| e.regions.iter().map(|r| r.region.clone()))
                 .collect();
-            let heating = case.energy.as_ref().is_some_and(|e| e.viscous_heating);
+            // the total energy of the all-speed form returns the dissipation
+            // as heat whatever `viscous_heating` says (step 33, stage AS2)
+            let heating = case.energy.as_ref().is_some_and(|e| e.viscous_heating)
+                || crate::compressible::wanted(&case);
             if case.energy.is_some() {
                 summary.first_law = crate::first_law::of(&summary.last, "W", heating, &regions);
             }

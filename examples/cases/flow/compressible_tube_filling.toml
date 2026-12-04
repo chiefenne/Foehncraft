@@ -1,24 +1,34 @@
 # A closed tube filled through an inlet: the gas stores the inflow and the
-# pressure rises (step 33, stage AS1, check V1b).
+# pressure rises (step 33, stages AS1 and AS2, check V1b).
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/compressible_tube_filling.toml
 #
 # An ideal gas with the molar mass of air in a tube 0.1 m long, closed at
 # the far end, at 300 K and 101 325 Pa. Gas enters at 1 m/s (a Mach number
 # of 0.003, so the pressure in the tube stays uniform to 6 Pa) with the
-# density of the pressure at the inlet. The mass in the tube then grows as
-# dM/dt = ρ u A = M u/L, and at the constant temperature of stage AS1 the
-# pressure follows it: M(t)/M₀ = p(t)/p₀ = exp(u t/L). After 10 ms the
-# pressure is 101 325 e^0.1 = 111 981 Pa.
+# density of the pressure at the inlet and at 300 K. No heat leaves the
+# tube, so the total energy of the gas grows by the enthalpy that enters,
+# d(p V/(γ − 1))/dt = ρ u A c_p T = p u A γ/(γ − 1): the pressure follows
+# p(t)/p₀ = exp(γ u t/L), and the mass M(t)/M₀ = 1 + (exp(γ u t/L) − 1)/γ
+# (γ = 1.39983). After 10 ms the pressure is 101 325 e^0.139983 =
+# 116 549 Pa and the mass 1.107337 M₀. The gas that was in the tube at the
+# start is compressed along its isentrope to 312.2 K; the gas that enters
+# later at 300 K is compressed less. (With the temperature form of stage
+# AS1 the gas stayed at 300 K and the pressure rose as exp(u t/L).)
 #
 # The incompressible solver and the steady all-speed form refuse a case
 # with an inflow and no outlet (BC014); in a time step of the all-speed
 # form the storage term of the pressure equation takes the inflow up, and
 # the pressure level follows from the mass (no reference cell, BC015 says
-# so). The time step is an acoustic Courant number of 1.2, so the pressure
-# solve takes the multigrid. With `bdf1` the mass ledger of every step
-# closes to round-off (see sound_burst_box.toml for BDF2); the solution is
-# slow and smooth, the time error of the first-order scheme is 10⁻⁵.
+# so). The time step is an acoustic Courant number of 1.4, so the pressure
+# solve takes the multigrid. The pressure and the temperature of a step are
+# found one after the other: at this Courant number the mass account of the
+# last step closes to 7·10⁻⁵ of the inflow after three outer iterations, to
+# 5·10⁻⁹ after eight and to 3·10⁻¹⁰ after twelve. Over all steps the
+# largest imbalance is 8·10⁻⁸ with eight (above the 10⁻⁸ of the balance
+# check, BAL001) and 5·10⁻⁹ with twelve, which this case takes. The
+# solution is slow and smooth; the time error of the first-order scheme is
+# 10⁻⁵.
 
 case_format = "0.7"
 
@@ -73,7 +83,7 @@ time_step = 1.0e-5
 end_time = 1.0e-2
 
 [solver]
-outer_iterations = 3
+outer_iterations = 12
 outer_tolerance = 1e-10
 
 [verification]

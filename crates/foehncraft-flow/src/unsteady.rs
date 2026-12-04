@@ -1939,7 +1939,10 @@ fn run_one<F: FnMut(&str)>(
         bhead.push(',');
         bhead.push_str(crate::first_law::CSV_HEAD);
     }
-    let viscous_heating = case.energy.as_ref().is_some_and(|e| e.viscous_heating);
+    // the total energy of the all-speed form (step 33, stage AS2) returns
+    // the dissipation as heat whatever `viscous_heating` says
+    let viscous_heating = case.energy.as_ref().is_some_and(|e| e.viscous_heating)
+        || crate::compressible::wanted(&case);
     let mut balance_csv = History::new(
         out,
         &suffix_name("balance", desc, last),
@@ -3860,9 +3863,11 @@ fn run_one<F: FnMut(&str)>(
                 rows,
             ));
         }
-        // the all-speed form of stage AS1 (step 33) keeps the temperature
-        // equation without the work of the pressure: its first law is
-        // printed, the check comes with the total energy of stage AS2
+        // the all-speed form (step 33): the first law of a time step is
+        // printed with the rows of the low-Mach form; its own rows (the
+        // storage of p, the weights of BDF2) and the check come with the
+        // ledger of stage AS4. Until then `total_energy` of the density
+        // summary holds the content at the start and at the end.
         let checked = !crate::compressible::wanted(&case);
         for (fs, what) in [(&first_law, "last step"), (&first_law_run, "run")] {
             if !checked {

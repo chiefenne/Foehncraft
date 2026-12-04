@@ -855,6 +855,12 @@ struct EnergyField {
     /// The variable density of the fluid (stage 7c), set by the flow
     /// after each refresh of ρ(T, p₀).
     var_rho: Option<VarRho>,
+    /// The all-speed form (step 33, stage AS2): the source per cell
+    /// (W/m³) that makes the residual of this equation the one of the
+    /// total energy, set by the flow before each energy solve
+    /// ([`crate::simplec::Flow::total_energy_source`]). It holds the work
+    /// of the viscous stress, so `viscous_heating` is not read with it.
+    total_energy: Option<Vec<f64>>,
     /// The matrix temperatures of the porous regions (D271), solved with
     /// the energy rows in one system.
     porous: Option<Box<crate::porous_energy::Matrix>>,
@@ -3077,6 +3083,14 @@ impl Scalars {
         ))
     }
 
+    /// Sets the source of the total energy per cell (W/m³; the all-speed
+    /// form, step 33): it acts in the next energy solve.
+    pub fn set_total_energy(&mut self, v: Option<Vec<f64>>) {
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.total_energy = v;
+        }
+    }
+
     /// Sets the variable density of the fluid (stage 7c): it acts from the
     /// next energy solve.
     pub fn set_energy_density(&mut self, v: Option<VarRho>) {
@@ -4038,6 +4052,16 @@ impl Scalars {
         g
     }
 
+    /// The temperatures Tⁿ and Tⁿ⁻¹ of the energy equation in a time step
+    /// (the second is valid from the second step on).
+    pub fn energy_old(&self) -> Option<(Buf, Buf)> {
+        self.fields
+            .iter()
+            .find(|f| f.energy.is_some())
+            .and_then(|f| f.old)
+            .map(|(o1, o2, _)| (o1, o2))
+    }
+
     /// The device buffer of the temperature of the energy equation, if
     /// the scalars have one.
     pub fn energy_phi(&self) -> Option<Buf> {
@@ -4641,6 +4665,7 @@ impl Scalars {
             radiation_out: Vec::new(),
             reaction_linear: None,
             var_rho: None,
+            total_energy: None,
             porous,
             mats,
             mat_cell,
@@ -5338,7 +5363,14 @@ fn refresh_energy(
                 }
             }
         }
-        if let (true, Some(l)) = (e.viscous_heating, link) {
+        // the all-speed form (step 33): pressure change, kinetic energy
+        // and the work of the viscous stress, from the flow
+        if let Some(te) = &e.total_energy {
+            for (h, q) in heat.iter_mut().zip(te) {
+                *h += q;
+            }
+        }
+        if let (true, None, Some(l)) = (e.viscous_heating, &e.total_energy, link) {
             let mut g = Vec::with_capacity(3);
             for b in &l.grad_u {
                 g.push([dev.download(b.x)?, dev.download(b.y)?, dev.download(b.z)?]);

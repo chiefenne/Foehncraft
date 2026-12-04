@@ -24,9 +24,8 @@
 # pressure, and with `algorithm = "coupled"` the continuity row of the
 # coupled system and the pressure block of its preconditioner carry the
 # convection of the density (stage AS1b). The coupled algorithm converges
-# in about 25 outer iterations on the first mesh; SIMPLEC
-# (`--set 'solver.algorithm="simplec"'`) reaches the same solution in about
-# 330.
+# in 27 outer iterations on the first mesh; SIMPLEC
+# (`--set 'solver.algorithm="simplec"'`) reaches the same solution in 385.
 #
 # Three meshes (100 × 16 to 400 × 64 cells) give the mass flow with its
 # observed order 2.0: on N cells across the gap it is 1 + 2/N² times the
@@ -38,6 +37,25 @@
 # does not satisfy because the gas still speeds up there: the velocity
 # differs by 1 to 2 % in that layer on every mesh, so the error norms of
 # the whole field stop falling at 10⁻³ and no order is required of them.
+#
+# The film solution is that of a gas at one temperature. With the total
+# energy (stage AS2) the gas cools in the middle of the gap, where it
+# expands fastest, and is heated by friction at the walls; the two cancel
+# over the cross-section (an ideal gas leaves a throttle as warm as it
+# entered), and how far the temperature strays in between depends on the
+# conductivity. The model gas has the Prandtl number of air, 0.69 (its
+# conductivity is that of air times the same factor as its viscosity,
+# 183 W/(m K)): like a real gas film it stays within 10⁻³ K of the walls.
+# With the conductivity of air and this viscosity (a Prandtl number of
+# 4800) the middle of the gap would cool by 4.5 K and the mass flow would
+# be 0.5 % larger (`--set materials.gas.conductivity=0.0263`).
+#
+# The temperature is solved without under-relaxation
+# (`[solver.energy] relaxation = 1.0`): its equation is linear here. With
+# the default of 0.9 the heat balance is still open by 7·10⁻⁴ W (1 % of
+# the heat that friction and expansion exchange across the gap) when the
+# flow has converged, and the run says so (ENE007, BAL004); without
+# under-relaxation it closes to 10⁻¹⁰ W in the same number of iterations.
 
 case_format = "0.7"
 
@@ -49,11 +67,11 @@ cells = [100, 16, 1]
 
 [materials.gas]
 kind = "gas"
-description = "a model gas: an ideal gas with the molar mass of dry air and a viscosity high enough for creeping flow"
+description = "a model gas: an ideal gas with the molar mass of dry air, a viscosity high enough for creeping flow and the Prandtl number of air"
 molar_mass = 0.0289647
 density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
 specific_heat = 1005.0
-conductivity = 0.0263
+conductivity = 182.64     # W/(m K): 0.0263 × 0.125/1.8e-5, the Prandtl number of air (see above)
 viscosity = 0.125
 
 [fluid]
@@ -97,6 +115,9 @@ type = "symmetry"
 algorithm = "coupled"
 tolerance = 1e-9
 max_iterations = 2000
+
+[solver.energy]
+relaxation = 1.0          # the temperature without under-relaxation (see above)
 
 [verification]
 levels = [0, 1, 2]

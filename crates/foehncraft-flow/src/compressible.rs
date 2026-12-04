@@ -1,6 +1,7 @@
 //! All-speed compressible flow (step 33, D414 to D420): stage AS1, the
 //! density of the local pressure and the compressible pressure equation,
-//! and stage AS1b, the same terms in the coupled algorithm.
+//! stage AS1b, the same terms in the coupled algorithm, and stage AS2, the
+//! conservative total energy.
 //!
 //! Switched on by `[energy] density = "compressible"`; without it nothing
 //! here runs and every case is bit for bit as before (D418).
@@ -65,13 +66,49 @@
 //! residuals are those of the segregated algorithm, so a converged result
 //! is the one of SIMPLEC.
 //!
-//! **Not yet.** The energy equation is still the temperature
-//! form of stage 7 without the work of the pressure, so a uniform
-//! temperature stays uniform and sound travels at the isothermal speed
-//! √(p/ρ); the conservative total energy is stage AS2. The compressible
-//! terms are assembled on the host from device buffers; the kernels come
-//! with the GPU stage AS5. [`validate`] refuses what the form does not run
-//! with yet (CMP001).
+//! **Total energy (stage AS2, D415).** The energy equation of the solver
+//! is solved for the temperature (D150): ρ c_p on the diagonal, the
+//! conduction implicit, and its residual at convergence is that of the
+//! sensible enthalpy in the form ρ ∂h/∂t + Σ ṁ (h_f − h_P). The residual
+//! of the specific total energy E = h − p/ρ + ½|u|² in conservative form,
+//!
+//! ```text
+//! V ∂(ρE)/∂t + Σ_f ṁ_f (h + ½|u|²)_f = Σ_f λ ∇T·S + Σ_f (τ·u)_f·S ,
+//! ```
+//!
+//! differs from it by terms that [`Flow::total_energy_source`] puts on the
+//! right-hand side as a source per cell: the change of the pressure
+//! V ∂p/∂t, the storage and the upwind convection of the kinetic energy
+//! K = ½|u|², −(ρ V ∂K/∂t + Σ ṁ (K_f − K_P)), the work of the viscous
+//! stress on the faces (with the work of a moving wall), and the products
+//! of the density change and the change of h + K over the time levels,
+//! which make the storage that of ρ(h + K) when the continuity holds. What
+//! is conserved is the sum over the cells of the left-hand side; the
+//! kinetic energy that the discrete momentum equation loses is heat inside
+//! this total. All terms are explicit in the outer iteration, so the
+//! balance of a time step holds to the tolerance of its outer iterations.
+//!
+//! **Isentropic compressibility.** The pressure equation is solved before
+//! the energy equation, which then raises the temperature with the
+//! pressure: T′ = p′/(ρ c_p) without heat conduction. The density that
+//! follows is ρ* + ψ p′/γ, not ρ* + ψ p′: in a time step the pressure
+//! correction therefore takes the isentropic compressibility ψ/γ = 1/c²
+//! (γ = c_p/c_v), and one outer iteration carries sound at the isentropic
+//! speed. With ψ instead, the mass defect left by the temperature change
+//! would fall by only (γ − 1)/γ per outer iteration (compare the analysis
+//! of segregated and coupled forms by Nerinckx, Vierendeels & Dick 2005).
+//! The converged step does not depend on the choice: the density is always
+//! that of the equation of state. A steady run keeps ψ.
+//!
+//! **Not yet.** The compressible terms are assembled on the host from
+//! device buffers; the kernels come with the GPU stage AS5. [`validate`]
+//! refuses what the form does not run with yet (CMP001). A restart does
+//! not hold pⁿ⁻¹ and Kⁿ⁻¹ (nor ρⁿ⁻¹, as in stage 7c): the first step of a
+//! restarted BDF2 run takes them from the fields of the restart, so the
+//! total energy is kept over a restart to the error of one first-order
+//! step, not to round-off. The first-law frame of a run still has the rows
+//! of the low-Mach form, and its check (BAL004) is off in a time step; the
+//! rows of the total energy come with the ledger of stage AS4.
 
 use crate::case::FlowCase;
 use crate::density::{DensityModel, ThermodynamicPressure};
@@ -88,8 +125,9 @@ pub struct State {
     /// The operating pressure p_op (Pa): the absolute pressure of a cell is
     /// p_op + p.
     pub p_op: f64,
-    /// 1/(p_op + p) per cell at the last density refresh: ψ/ρ of an ideal
-    /// gas.
+    /// ψ/ρ of the pressure equation per cell at the last density refresh:
+    /// 1/(p_op + p) of an ideal gas in a steady run, the isentropic
+    /// 1/(γ (p_op + p)) = 1/(ρ c²) in a time step.
     inv_p: Vec<f64>,
     /// The predicted fluxes of the last [`Flow::compressible_rows`], for
     /// the flux correction of the same corrector.
@@ -124,6 +162,23 @@ pub struct State {
     /// The smallest and the largest absolute pressure of the cells at the
     /// last density refresh (Pa).
     pub pressure_range: (f64, f64),
+    /// h_s(T) of the gas, for the total energy (stage AS2).
+    enthalpy: Option<crate::energy::Enthalpy>,
+    /// The fields of the last two time levels that the total energy needs.
+    levels: Option<Levels>,
+    /// The levels before the last step start (taking a step back).
+    saved: Option<Option<Levels>>,
+    /// The total energy of the domain at the first step start (J).
+    energy_start: Option<f64>,
+}
+
+/// The pressure (relative to the operating pressure) and the kinetic
+/// energy ½|u|² per cell at tⁿ and tⁿ⁻¹ (the temperatures of these levels
+/// are those of the energy equation).
+#[derive(Debug, Clone, Default)]
+struct Levels {
+    p: [Vec<f64>; 2],
+    k: [Vec<f64>; 2],
 }
 
 /// The diagonal dominance Σ|a_ij|/a_ii below which the pressure solve
@@ -153,7 +208,7 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             Diagnostic::new(
                 diag::CMP_UNSUPPORTED,
                 format!(
-                    "[energy] density = \"compressible\" (the all-speed form, stage AS1) does \
+                    "[energy] density = \"compressible\" (the all-speed form, step 33) does \
                      not run with {what}"
                 ),
             )
@@ -170,7 +225,7 @@ pub fn validate(case: &FlowCase) -> Result<()> {
     if e.pressure_work.is_some() {
         return refuse(
             "[energy] pressure_work: the work of the pressure is an exact term of the total \
-             energy of stage AS2; remove the key",
+             energy; remove the key",
             "energy.pressure_work",
         );
     }
@@ -265,9 +320,11 @@ pub fn attach(fl: &mut Flow, case: &FlowCase) -> Result<()> {
         fl.reference_cell = None;
         fl.reference_rank = None;
     }
+    let enthalpy = crate::energy::Enthalpy::of(d.specific_heat());
     fl.compressible = Some(Box::new(State {
         p_op,
         pressure_range: (p_op, p_op),
+        enthalpy: Some(enthalpy),
         ..Default::default()
     }));
     Ok(())
@@ -277,8 +334,13 @@ impl Flow {
     /// The factor (p_op + p)/p_op of the all-speed form per cell (with the
     /// halo) and per boundary face, from the current pressure (`None` in
     /// the incompressible and low-Mach forms). A pressure that is not
-    /// positive stops the run (CMP003).
-    pub(crate) fn compressible_pressure_factor(&mut self) -> Result<Option<(Vec<f64>, Vec<f64>)>> {
+    /// positive stops the run (CMP003). `t` is the temperature per cell:
+    /// in a time step the pressure equation takes the isentropic
+    /// compressibility ψ/γ(T) (stage AS2).
+    pub(crate) fn compressible_pressure_factor(
+        &mut self,
+        t: &[f64],
+    ) -> Result<Option<(Vec<f64>, Vec<f64>)>> {
         let Some(p_op) = self.compressible.as_deref().map(|s| s.p_op) else {
             return Ok(None);
         };
@@ -328,11 +390,316 @@ impl Flow {
                 }
             })
             .collect();
+        let isentropic = self.density_time.is_some();
+        let den = self.density.as_deref();
+        let inv_p: Vec<f64> = p
+            .iter()
+            .enumerate()
+            .map(|(c, &g)| {
+                let gamma = match (isentropic, den, t.get(c)) {
+                    (true, Some(d), Some(&t)) => d.gamma(t),
+                    _ => 1.0,
+                };
+                1.0 / (gamma * (p_op + g))
+            })
+            .collect();
         if let Some(st) = self.compressible.as_deref_mut() {
-            st.inv_p = p.iter().map(|&g| 1.0 / (p_op + g)).collect();
+            st.inv_p = inv_p;
             st.pressure_range = (lo, hi);
         }
         Ok(Some((cells, faces)))
+    }
+
+    /// ½|u|² per own cell.
+    fn kinetic_energy(&mut self) -> Result<Vec<f64>> {
+        let u = self.f.u;
+        let (ux, uy, uz) = (
+            self.dev.download(u.x)?,
+            self.dev.download(u.y)?,
+            self.dev.download(u.z)?,
+        );
+        Ok((0..self.disc.n_cells)
+            .map(|c| 0.5 * (ux[c] * ux[c] + uy[c] * uy[c] + uz[c] * uz[c]))
+            .collect())
+    }
+
+    /// The start of a time step (stage AS2): the pressure and the kinetic
+    /// energy of the current fields become level n of the total energy,
+    /// level n becomes n − 1.
+    pub(crate) fn compressible_step_start(&mut self) -> Result<()> {
+        if self.compressible.is_none() {
+            return Ok(());
+        }
+        let nc = self.disc.n_cells;
+        let mut p = self.dev.download(self.f.p)?;
+        p.truncate(nc);
+        let k = self.kinetic_energy()?;
+        let first = self
+            .compressible
+            .as_deref()
+            .is_some_and(|st| st.energy_start.is_none());
+        let energy = if first {
+            Some(self.total_energy()?)
+        } else {
+            None
+        };
+        let Some(st) = self.compressible.as_deref_mut() else {
+            return Ok(());
+        };
+        if let Some(e) = energy {
+            st.energy_start = e;
+        }
+        let prev = st.levels.take();
+        st.saved = Some(prev.clone());
+        let (p1, k1) = match prev {
+            Some(l) => {
+                let [p, _] = l.p;
+                let [k, _] = l.k;
+                (p, k)
+            }
+            None => (p.clone(), k.clone()),
+        };
+        st.levels = Some(Levels {
+            p: [p, p1],
+            k: [k, k1],
+        });
+        Ok(())
+    }
+
+    /// Takes the last [`Flow::compressible_step_start`] back (a rejected
+    /// step).
+    pub(crate) fn compressible_step_back(&mut self) {
+        if let Some(st) = self.compressible.as_deref_mut()
+            && let Some(saved) = st.saved.take()
+        {
+            st.levels = saved;
+        }
+    }
+
+    /// The total energy of the domain Σ V (ρ (h_s + ½|u|²) − p) with the
+    /// absolute pressure and h_s from [`crate::energy::H_REF_T`] (J);
+    /// `None` without the all-speed form.
+    pub(crate) fn total_energy(&mut self) -> Result<Option<f64>> {
+        if self.compressible.is_none() {
+            return Ok(None);
+        }
+        let nc = self.disc.n_cells;
+        let p = self.dev.download(self.f.p)?;
+        let k = self.kinetic_energy()?;
+        let Some(t) = self.fluid_temperature()? else {
+            return Ok(None);
+        };
+        let (Some(st), Some(den)) = (self.compressible.as_deref(), self.density.as_deref()) else {
+            return Ok(None);
+        };
+        let Some(h) = st.enthalpy.as_ref() else {
+            return Ok(None);
+        };
+        let mut sum = foehncraft_core::exact::ExactSum::new();
+        for c in 0..nc {
+            sum.add(
+                self.disc.cell_volume[c] * (den.rho[c] * (h.at(t[c]) + k[c]) - (st.p_op + p[c])),
+            );
+        }
+        Ok(Some(sum.value()))
+    }
+
+    /// The source of the energy equation per cell (W/m³) that makes its
+    /// residual the one of the conservative total energy (stage AS2, the
+    /// module text), with the fields of this outer iteration: the
+    /// convecting mass fluxes `conv`, the pressure and the velocity after
+    /// the pressure correction, the velocity gradients of its start.
+    /// `None` without the all-speed form or without an energy equation.
+    pub(crate) fn total_energy_source(&mut self, conv: Buf) -> Result<Option<Vec<f64>>> {
+        if self.compressible.is_none() || self.density.is_none() {
+            return Ok(None);
+        }
+        let Some(mut t) = self.fluid_temperature()? else {
+            return Ok(None);
+        };
+        let (nc, ni, nf) = (self.disc.n_cells, self.disc.n_interior, self.disc.n_faces);
+        t.truncate(nc);
+        let m = self.dev.download(conv)?;
+        let p = self.dev.download(self.f.p)?;
+        let mu = self.dev.download(self.dev.face_viscosity())?;
+        let (fu, fb, fg) = (self.f.u, self.f.ub, self.f.grad_u);
+        let mut u = Vec::with_capacity(3);
+        let mut ub = Vec::with_capacity(3);
+        for (c, b) in fu.all().into_iter().zip(fb.all()) {
+            u.push(self.dev.download_with_halo(c)?);
+            ub.push(self.dev.download(b)?);
+        }
+        // g[i][j] = ∂u_i/∂x_j
+        let mut g = Vec::with_capacity(3);
+        for b in fg {
+            g.push([
+                self.dev.download_with_halo(b.x)?,
+                self.dev.download_with_halo(b.y)?,
+                self.dev.download_with_halo(b.z)?,
+            ]);
+        }
+        // Tⁿ and Tⁿ⁻¹ of the energy equation (its current field starts a
+        // step from an extrapolated value)
+        let t_old = match (
+            self.density_time,
+            self.scalars.as_ref().and_then(|s| s.energy_old()),
+        ) {
+            (Some((a, _)), Some((o1, o2))) => Some([
+                self.dev.download(o1)?,
+                if a[2] != 0.0 {
+                    self.dev.download(o2)?
+                } else {
+                    Vec::new()
+                },
+            ]),
+            _ => None,
+        };
+        let (Some(st), Some(den)) = (self.compressible.as_deref(), self.density.as_deref()) else {
+            return Ok(None);
+        };
+        let d = &self.disc;
+        let kin = |c: usize| 0.5 * (u[0][c] * u[0][c] + u[1][c] * u[1][c] + u[2][c] * u[2][c]);
+        let mut q = vec![0.0; nc];
+        let (xc, sf) = (&d.cell_centroid, &d.face_area);
+        for f in 0..nf {
+            let o = d.owner[f] as usize;
+            let s = [sf.x[f], sf.y[f], sf.z[f]];
+            if f < ni {
+                let n = d.neighbour[f] as usize;
+                let w = d.weight[f];
+                // the kinetic energy carried by the flux, upwind, in the
+                // form Σ ṁ (K_f − K_P)
+                let (ko, kn) = (kin(o), kin(n));
+                let kf = if m[f] >= 0.0 { ko } else { kn };
+                // the work of the viscous stress τ = μ (∇u + ∇uᵀ − ⅔ ∇·u I)
+                // on the face: the interpolated gradient with the compact
+                // difference along the line of the centroids
+                let mut dx = [xc.x[n] - xc.x[o], xc.y[n] - xc.y[o], xc.z[n] - xc.z[o]];
+                if f >= d.periodic {
+                    let k = f - d.periodic;
+                    dx[0] += d.shift.x[k];
+                    dx[1] += d.shift.y[k];
+                    dx[2] += d.shift.z[k];
+                }
+                let d2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
+                let mut gf = [[0.0; 3]; 3];
+                let mut uf = [0.0; 3];
+                for i in 0..3 {
+                    uf[i] = w * u[i][o] + (1.0 - w) * u[i][n];
+                    let mut along = 0.0;
+                    for j in 0..3 {
+                        gf[i][j] = w * g[i][j][o] + (1.0 - w) * g[i][j][n];
+                        along += gf[i][j] * dx[j];
+                    }
+                    let corr = (u[i][n] - u[i][o] - along) / d2;
+                    for j in 0..3 {
+                        gf[i][j] += corr * dx[j];
+                    }
+                }
+                let div = gf[0][0] + gf[1][1] + gf[2][2];
+                let mut work = 0.0;
+                for i in 0..3 {
+                    let mut traction = -2.0 / 3.0 * div * s[i];
+                    for j in 0..3 {
+                        traction += (gf[i][j] + gf[j][i]) * s[j];
+                    }
+                    work += mu[f] * traction * uf[i];
+                }
+                if o < nc {
+                    q[o] += work - m[f] * (kf - ko);
+                }
+                if n < nc {
+                    q[n] += -work + m[f] * (kf - kn);
+                }
+            } else {
+                // a boundary face: the kinetic energy of an inflow is that
+                // of the boundary velocity; the viscous work is that of the
+                // shear stress μ Δu_t |S|²/(d·S) on the boundary velocity
+                // (the work of a moving wall on the gas)
+                let b = f - ni;
+                let vb = [ub[0][b], ub[1][b], ub[2][b]];
+                let ko = kin(o);
+                let kf = if m[f] >= 0.0 {
+                    ko
+                } else {
+                    0.5 * (vb[0] * vb[0] + vb[1] * vb[1] + vb[2] * vb[2])
+                };
+                let s2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
+                let du = [vb[0] - u[0][o], vb[1] - u[1][o], vb[2] - u[2][o]];
+                let dn = (du[0] * s[0] + du[1] * s[1] + du[2] * s[2]) / s2;
+                let mut work = 0.0;
+                for i in 0..3 {
+                    work += mu[f] * d.dgeo[f] * (du[i] - dn * s[i]) * vb[i];
+                }
+                q[o] += work - m[f] * (kf - ko);
+            }
+        }
+        // the time terms: V ∂p/∂t − ρ V ∂K/∂t and the products of the
+        // changes of ρ and of h + K over the levels
+        if let (Some((a, dt)), Some(l), Some(old), Some(h), Some(t_old)) = (
+            self.density_time,
+            st.levels.as_ref(),
+            den.old.as_ref(),
+            st.enthalpy.as_ref(),
+            t_old.as_ref(),
+        ) {
+            // the coefficients of the levels n and n − 1 (a holds −a₁, −a₂)
+            let b = [-a[1], -a[2]];
+            for c in 0..nc {
+                let k0 = kin(c);
+                let h0 = h.at(t[c]);
+                let mut dp = a[0] * p[c];
+                let mut dk = a[0] * k0;
+                let mut cross = 0.0;
+                for (i, &bi) in b.iter().enumerate() {
+                    if bi == 0.0 {
+                        continue;
+                    }
+                    dp += bi * l.p[i][c];
+                    dk += bi * l.k[i][c];
+                    cross +=
+                        bi * (den.rho[c] - old[i][c]) * (h.at(t_old[i][c]) - h0 + l.k[i][c] - k0);
+                }
+                q[c] += d.cell_volume[c] * (dp - den.rho[c] * dk + cross) / dt;
+            }
+        }
+        for (x, v) in q.iter_mut().zip(&d.cell_volume) {
+            *x /= v;
+        }
+        Ok(Some(q))
+    }
+
+    /// In a time step (stage AS2): after a pressure correction `w.pc`
+    /// (taken with the factor `alpha_p`) the temperature follows the
+    /// pressure along the isentrope, T (p_new/p_old)^((γ − 1)/γ), so that
+    /// the density of the new pressure is the one the pressure equation
+    /// assumed, ρ* + ψ p′/γ. The energy equation of the outer iteration
+    /// then replaces this prediction by its solution.
+    pub(crate) fn compressible_temperature(&mut self, alpha_p: f64) -> Result<()> {
+        let Some(p_op) = self.compressible.as_deref().map(|s| s.p_op) else {
+            return Ok(());
+        };
+        if self.density_time.is_none() || self.cht.is_some() {
+            return Ok(());
+        }
+        let Some(phi) = self.scalars.as_ref().and_then(|s| s.energy_phi()) else {
+            return Ok(());
+        };
+        let Some(den) = self.density.as_deref() else {
+            return Ok(());
+        };
+        let mut t = self.dev.download(phi)?;
+        let p = self.dev.download(self.f.p)?;
+        let pc = self.dev.download(self.w.pc)?;
+        for c in 0..self.disc.n_cells {
+            let new = p_op + p[c];
+            let old = new - alpha_p * pc[c];
+            if old > 0.0 && new > 0.0 {
+                let gamma = den.gamma(t[c]);
+                t[c] *= (new / old).powf((gamma - 1.0) / gamma);
+            }
+        }
+        self.dev.upload(phi, &t)
     }
 
     /// Adds the compressibility terms to the pressure-correction rows in
@@ -362,7 +729,7 @@ impl Flow {
         let mut dominance: f64 = 0.0;
         for c in 0..nc {
             let mut diag = match storage {
-                // ψ V a₀/Δt with ψ = ρ/(p_op + p)
+                // ψ V a₀/Δt with the isentropic ψ = ρ/(γ (p_op + p))
                 Some(s) => s * d.cell_volume[c] * rho[c] * inv_p[c],
                 None => 0.0,
             };
@@ -567,10 +934,20 @@ pub struct Summary {
     pub pressure_max: f64,
     /// The largest acoustic Courant number of the last time step,
     /// (|u| + a) Δt/Δx with Δx = V/A_max, the extent of the cell normal to
-    /// its largest face, and a the speed at which this stage carries sound
-    /// (stage AS1: the isothermal speed √(p/ρ)); `None` in a steady run.
+    /// its largest face, and a the speed of sound √(γ p/ρ); `None` in a
+    /// steady run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub acoustic_courant: Option<f64>,
+    /// The total energy of the domain Σ V (ρ (h_s + ½|u|²) − p) at the end
+    /// of the run (J; stage AS2), with the absolute pressure and the
+    /// sensible enthalpy h_s counted from 298.15 K as everywhere in the
+    /// solver (so the value can be negative; its change is what the
+    /// boundaries add); `None` in a steady run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_energy: Option<f64>,
+    /// The same at the start of the first time step (J).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_energy_start: Option<f64>,
     /// The continuity of the domain in the last time step, with the
     /// weights of its backward differences: the storage Σ V ∂ρ/∂t plus the
     /// net flow out through the boundaries, over the larger of the boundary
@@ -615,7 +992,7 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
             };
             let mut cfl: f64 = 0.0;
             for c in 0..d.n_cells.min(st.inv_p.len()) {
-                // the isothermal speed of sound √(p/ρ) (stage AS1)
+                // the speed of sound √(γ p/ρ)
                 let a = (1.0 / (st.inv_p[c] * den.rho[c])).sqrt();
                 let speed = (ux[c] * ux[c] + uy[c] * uy[c] + uz[c] * uz[c]).sqrt();
                 let (lo, hi) = (d.cell_ptr[c] as usize, d.cell_ptr[c + 1] as usize);
@@ -665,10 +1042,16 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
         }
         None => None,
     };
+    let total_energy = match fl.density_time {
+        Some(_) => fl.total_energy()?,
+        None => None,
+    };
     let Some(st) = fl.compressible.as_deref() else {
         return Ok(None);
     };
     Ok(Some(Summary {
+        total_energy,
+        total_energy_start: st.energy_start.filter(|_| total_energy.is_some()),
         operating_pressure: st.p_op,
         pressure_min: st.pressure_range.0,
         pressure_max: st.pressure_range.1,

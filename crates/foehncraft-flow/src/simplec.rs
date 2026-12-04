@@ -2949,8 +2949,10 @@ impl Flow {
         self.drive_mass_flow()?;
         self.dev.lincomb(f.p, 1.0, f.p, alpha_p, w.pc)?;
         if self.compressible.is_some() {
-            // the density of the new pressure; a steady closed domain
-            // keeps its mass
+            // the density of the new pressure (in a time step with the
+            // temperature of the isentrope); a steady closed domain keeps
+            // its mass
+            self.compressible_temperature(alpha_p)?;
             self.refresh_density()?;
             self.compressible_closed_level()?;
         }
@@ -3268,7 +3270,7 @@ impl Flow {
         // the molar mass of a species mixture (SF1)
         let molar = self.scalars.as_ref().and_then(|s| s.species_molar_factor());
         // the local pressure of the all-speed form (step 33)
-        let factor = self.compressible_pressure_factor()?;
+        let factor = self.compressible_pressure_factor(&t)?;
         let d = self.density.as_deref_mut().expect("density");
         if molar.is_some() {
             d.set_molar(molar);
@@ -3725,6 +3727,7 @@ impl Flow {
         };
         d.start_step();
         self.density_time = Some((a, dt));
+        self.compressible_step_start()?;
         self.refresh_density()
     }
 
@@ -3736,6 +3739,7 @@ impl Flow {
         };
         d.step_back();
         self.density_time = None;
+        self.compressible_step_back();
         self.refresh_density()
     }
 
@@ -3870,6 +3874,12 @@ impl Flow {
         };
         let flows = self.periodic_mass_flow()?;
         let conv = self.convecting_flux()?;
+        // the all-speed form (step 33): the source of the total energy
+        if let Some(q) = self.total_energy_source(conv)? {
+            if let Some(sc) = self.scalars.as_mut() {
+                sc.set_total_energy(Some(q));
+            }
+        }
         // the moist porous matrices: their rates at the iterate
         crate::moisture::prepare(self, step)?;
         let Some(sc) = self.scalars.as_mut() else {

@@ -124,8 +124,12 @@ pub struct EnergySection {
     /// `variable`: ρ(T, p₀) from the fluid's density form in every cell, the
     /// low-Mach variable density of stage 7c (D151); `compressible`: ρ(p, T)
     /// of an ideal gas with the local pressure `operating_pressure` + p, the
-    /// all-speed form of step 33 (sound waves, a gas that stores an inflow;
-    /// stage AS1: laminar, SIMPLEC and PISO, CPU).
+    /// all-speed form of step 33 with the conservative total energy (sound
+    /// waves at the isentropic speed, a gas that stores an inflow and warms
+    /// as it is compressed; laminar, with PISO, SIMPLEC and the coupled
+    /// algorithm, CPU). The work of the pressure and the viscous
+    /// dissipation are terms of the total energy: `pressure_work` is
+    /// refused and `viscous_heating` not read with it.
     #[serde(
         default,
         skip_serializing_if = "crate::density::DensityModel::is_default"

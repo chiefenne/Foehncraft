@@ -1,5 +1,6 @@
 # A tone burst from a membrane in the wall of a closed box: sound waves in
-# two dimensions with the all-speed compressible form (step 33, stage AS1).
+# two dimensions with the all-speed compressible form (step 33, stages AS1
+# and AS2).
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/sound_burst_box.toml
 #
@@ -9,16 +10,17 @@
 # loudspeaker membrane: a burst at 1.5 kHz with a Gaussian envelope around
 # t = 1 ms, a velocity of up to ±0.5 m/s, and no net mass. The burst leaves
 # the wall as rings of high and low pressure, is mirrored by the floor and
-# has run 0.4 m into the box when the run ends at 2.4 ms.
+# has run 0.4 m into the box when the run ends at 2.2 ms.
 #
 # The incompressible solver refuses this case: a flow through the only
 # open boundary of a box has nowhere to go (BC014). With
 # `[energy] density = "compressible"` the gas stores it, and the pressure
-# equation carries the waves. In stage AS1 they travel at the isothermal
-# speed of sound √(R T/M) = 293.5 m/s (the energy equation is still the
-# temperature form, so the gas stays at 300 K); the total energy of stage
-# AS2 brings the adiabatic speed 347.2 m/s. The wave length is 0.196 m,
-# 31 cells; the time step is an acoustic Courant number of 0.23.
+# equation carries the waves. With the total energy of stage AS2 the gas
+# warms where it is compressed, and the waves travel at the isentropic
+# speed of sound √(γ R T/M) = 347.2 m/s. The wave length is 0.231 m,
+# 37 cells; the time step is an acoustic Courant number of 0.28. The box
+# lets no heat through: its total energy changes only by the enthalpy that
+# the membrane carries in and out.
 #
 # The mass ledger of a step compares the change of the mass over the step
 # with the flow through the boundaries at its end. BDF2 closes the
@@ -91,10 +93,10 @@ type = "symmetry"
 [time]
 scheme = "bdf2"
 time_step = 5.0e-6
-end_time = 2.4e-3
+end_time = 2.2e-3
 
 [solver]
-outer_iterations = 2
+outer_iterations = 3
 outer_tolerance = 1e-10
 
 [balance]
