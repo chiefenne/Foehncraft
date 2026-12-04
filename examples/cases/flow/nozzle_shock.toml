@@ -26,8 +26,9 @@
 # behind it is the exact one to 4·10⁻⁴. The shock takes three cells; the
 # cells next to it ring (the pressure of the first cell behind it is 15 %
 # too high, after eight cells the ringing is gone). The pressure-based
-# flux of this stage has no shock sensor; the hybrid flux of stage AS3b
-# is for that. Back pressures from 0.5 to 0.98 p₀ move the shock between
+# flux has no shock sensor; `--set compressible.flux=hybrid` adds the
+# shock flux of stage AS3b (1.3 % in place of the 15 %, gallery 397h).
+# Back pressures from 0.5 to 0.98 p₀ move the shock between
 # x = 2.34 l and the throat (`--set boundary.outlet.pressure=...`); below
 # 0.21 p₀ the flow leaves supersonic, and the back pressure is not
 # imposed (the run lists it, CMP006).

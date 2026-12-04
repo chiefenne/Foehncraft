@@ -85,7 +85,7 @@ end_time = 0.000477
 # a time step with a shock: under-relaxed outer iterations until the step
 # has converged (section 9.5 of the step page)
 [solver]
-outer_iterations = 20
+outer_iterations = 25
 outer_tolerance = 1e-8
 
 [solver.momentum]

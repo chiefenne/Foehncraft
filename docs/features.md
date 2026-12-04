@@ -165,7 +165,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   p₀(t), a manufactured solution with ρ = 1/T converges at second order,
   and air between walls at 960 K and 240 K has a heat flow with GCI
   0.02 % (gallery 195).
-- **All-speed compressible flow, first stages (step 33, AS1 to AS3).** `[energy]
+- **All-speed compressible flow, first stages (step 33, AS1 to AS3b).** `[energy]
   density = "compressible"`: the density of an ideal gas follows the
   local pressure, ρ(p_op + p, T), and the pressure equation carries the
   storage and the convection of the density (Karki & Patankar 1989;
@@ -201,10 +201,23 @@ validated range, one mesh only, …) in its report and its JSON result.
   to 3 × 10⁻⁵, the normal shock within a third of a cell for back
   pressures from 0.5 to 0.98 of the total pressure, the total pressure
   behind it to 4 × 10⁻⁴, a supersonic outlet at Mach 3.36 ([gallery
-  397g](gallery/energy.md#all-speed-boundaries)). Laminar, SIMPLEC, PISO
-  and the coupled algorithm, CPU, up to Mach 3.3 in the nozzle; the cells
-  next to a shock ring. The shock flux and the shock tubes, turbulence,
-  deforming meshes and real gas are the next stages of the [step
+  397g](gallery/energy.md#all-speed-boundaries)). The hybrid flux (stage
+  AS3b, D414), `[compressible] flux = "hybrid"`: in the cells of a shock
+  (a pressure switch times a compression gate; field `flux_blending`,
+  listed with CMP008) the dissipative part of a central scheme is added
+  to the fluxes of mass, momentum and total energy, and nowhere else (a
+  low-Mach case runs bit for bit as before). The overshoot behind the
+  nozzle shock falls from 15 to 22 % of the jump to 1 to 2.5 %. Four
+  shock tubes (Sod, Lax, two rarefactions, a pressure ratio of 30) meet
+  the exact Riemann solution, which is a start field and a reference
+  (`[analytic] type = "shock-tube"`): shocks within 0.06 cells of their
+  place, the closed Sod tube keeps mass and total energy to 2 × 10⁻⁹ and
+  10⁻¹⁰ J ([gallery 397h](gallery/energy.md#all-speed-shock-flux)).
+  Laminar, SIMPLEC, PISO and the coupled algorithm, CPU, up to Mach 3.3
+  in the nozzle. A time step with a shock needs under-relaxed outer
+  iterations; very strong shocks and expansions towards a vacuum fail
+  (CMP003). A supersonic inflow with the wedge, turbulence, deforming
+  meshes and real gas are the next stages of the [step
   page](requirements/step33-all-speed-compressible.md).
 - **Lagrangian sprays (L12, SP1).** Droplets as parcels in a transient flow run (`[spray]` with an included injector file): exact exponential integration of drag (Schiller and Naumann) and gravity, tracking on the mesh locator, stick, rebound, escape or mirror at boundaries, a mass book that stops the run when it does not close, parcel files and restart, results bitwise equal on 1 to 4 threads, one source for CPU and GPU kernels. One process ([gallery 242](gallery/sprays.md#spray-duct)).
 - **Datums and spray statistics (SP1b).** Rosin-Rammler and log-normal droplet sizes; `[[datum]]` planes (cut through the cells or moved to the faces, discs, rectangles), STL surfaces, boundaries, zone interfaces, boxes, cylinders and zones; the liquid through each datum bitwise equal on any thread count, the gas mass, volume and momentum flow and area averages; D10 to D43, Dv10/50/90, histograms, a Rosin-Rammler fit and the penetration, in `datums.csv`, `spray_hist_<datum>.csv` and `result.json`, also as the tools `post.datums`, `post.droplets` and `post.penetration`; `series.json` lists the files of a run for a viewer ([gallery 265](gallery/sprays.md#spray-datums)).

@@ -11,12 +11,14 @@
 # at 514 m/s. The run ends at 0.68 ms, before a wave reaches an end.
 #
 # `[analytic] type = "shock-tube"` holds the two states: the run starts
-# from them (`from_analytic`) and `tools/plot/shock_tube.py` draws the
-# result over the exact solution.
+# from them (`from_analytic`), `tools/plot/shock_tube_exact.py` gives the
+# errors against the exact solution and `tools/plot/shock_flux.py` draws
+# the result over it.
 #
 # `flux = "hybrid"` adds the shock flux: the pressure behind the shock
-# rises without the overshoot of 21 % of its jump that the pressure-based
-# flux leaves there.
+# rises without the overshoot of a third of its jump that the
+# pressure-based flux leaves there (1.7 % are left), and the shock stands
+# where the exact one does (0.02 cells; half a cell behind without).
 
 case_format = "0.7"
 
@@ -90,7 +92,7 @@ end_time = 0.00068
 # a time step with a shock: under-relaxed outer iterations until the step
 # has converged (section 9.5 of the step page)
 [solver]
-outer_iterations = 20
+outer_iterations = 25
 outer_tolerance = 1e-8
 
 [solver.momentum]

@@ -1,18 +1,18 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS3) on this machine.
+stages AS1 to AS3b) on this machine.
 
     python3 tools/check/all_speed.py
 
 It builds foehn, runs the tests of the feature, the cases of the gallery
-entries (the nozzle at four back pressures) and their pictures, and
-prints one line per step: PASS or
-FAIL and the numbers that matter. The whole output of a step is kept in
+entries (the nozzle at four back pressures, with both fluxes; four shock
+tubes with both fluxes) and their pictures, and prints one line per step:
+PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
 pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-four picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+five picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -35,8 +35,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-# the exact nozzle flow (Python only)
+# the exact nozzle flow and the exact shock tube (Python only)
 from tools.plot import nozzle_exact as nozzle
+from tools.plot import shock_tube_exact as riemann
 
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
 WORK = TARGET / "all-speed-check"
@@ -104,17 +105,22 @@ def tests(least):
     return judge
 
 
-def case(name, judge, folder=None, settings=()):
+def case(name, judge, folder=None, settings=(), allowed=()):
     """A step that runs a case file and judges its `flow.json`; `settings`
     are `key=value` changes of the case (`--set`), `folder` the name of the
-    output folder where it is not the name of the case."""
+    output folder where it is not the name of the case, `allowed` the codes
+    of warnings that do not fail the step (the judge reports them)."""
     out = WORK / (folder or name)
 
     def judged(status, stdout, stderr):
         if status != 0:
             return False, last_line(stderr)
         result = json.loads((out / "flow.json").read_text())
-        problems = [str(p)[:90] for p in result["failures"] + result["warnings"]]
+        problems = [
+            str(p)[:90]
+            for p in result["failures"] + result["warnings"]
+            if not (isinstance(p, dict) and p.get("code") in allowed)
+        ]
         if problems:
             return False, f"{len(problems)} warnings or failures, the first: {problems[0]}"
         return judge(result, result["solves"])
@@ -358,6 +364,120 @@ def open_tube_fixed(result, solves):
     return ok, f"each half came back inverted ({p_lo:+.1f} Pa of 50 Pa); the run lists both ends as reflecting{missed}"
 
 
+def overshoot_behind(folder, pe):
+    """The largest pressure above the exact one behind the nozzle shock,
+    over the pressure jump of the shock (from half a cell to 0.3 l behind
+    the exact place)."""
+    xs, m1, p02 = nozzle.shock(pe)
+    jump = p02 * nozzle.p_ratio(nozzle.shock_m2(m1)) - nozzle.p_ratio(m1)
+    worst = 0.0
+    for q in nozzle.read_line(WORK / folder / "line_axis.csv"):
+        x = q["x"] / nozzle.LENGTH_UNIT
+        if xs + 0.0125 < x < xs + 0.3:
+            worst = max(worst, ((q["p"] + nozzle.P0) / nozzle.P0 - nozzle.state(x, pe)[1]) / jump)
+    return worst
+
+
+def nozzle_hybrid(pe, folder, base):
+    """The one-row nozzle with the hybrid flux (stage AS3b) for the back
+    pressure `pe`; `base` is the folder of the pressure-based run."""
+
+    def judge(result, solves):
+        s = solves[0]
+        c = s["density"]["compressible"]
+        points = nozzle.read_line(WORK / folder / "line_axis.csv")
+        flow = mass_flows(s)["outlet"] / nozzle.mass_flow(0.5 * 0.001 * 0.01) - 1.0
+        exact = nozzle.shock(pe)[0]
+        found = nozzle.found_shock(points, pe)
+        cells = None if found is None else (found - exact) / 0.025
+        over = overshoot_behind(folder, pe)
+        faces, interior = c.get("shock_faces", 0), c["interior_faces"]
+        ok, missed = all_of([
+            ("convergence", s["converged"]),
+            ("mass flow", abs(flow) < 1e-4),
+            ("shock position", cells is not None and abs(cells) < 0.3),
+            ("overshoot", over < 0.04),
+            ("faces of the shock flux", 4 <= faces <= 16),
+        ])
+        before = ""
+        if (WORK / base / "line_axis.csv").is_file():
+            before = f" ({100.0 * overshoot_behind(base, pe):.1f} % with the pressure-based flux)"
+        where = "no shock found" if cells is None else f"shock {cells:+.2f} cells from its exact place"
+        return ok, (
+            f"overshoot behind the shock {100.0 * over:.1f} % of the jump{before}, {where}, "
+            f"shock flux on {faces} of {interior} faces{missed}"
+        )
+
+    return judge
+
+
+def nozzle_plane_hybrid(result, solves):
+    s = solves[0]
+    c = s["density"]["compressible"]
+    flow = mass_flows(s)["outlet"] / nozzle.mass_flow(0.5 * 0.004 * 0.01) - 1.0
+    faces, interior = c.get("shock_faces", 0), c["interior_faces"]
+    ok, missed = all_of([
+        ("convergence", s["converged"] and s["iterations"] < 1900),  # 932 where it was written
+        ("mass flow", abs(flow) < 5e-4),
+        ("faces of the shock flux", 50 < faces < 0.1 * interior),
+    ])
+    return ok, (
+        f"{s['iterations']} iterations, mass flow {flow:+.1e} off the choked one, "
+        f"shock flux on {faces} of {interior} faces{missed}"
+    )
+
+
+def shock_tube(folder, bands, hybrid, shock=True, closed=False, overshoot=0.1):
+    """A shock tube against the exact Riemann solution (stage AS3b, check
+    V2): `bands` for the mean errors of density, velocity and pressure;
+    with the hybrid flux also the place of the shock, the overshoot behind
+    it and the mass account of every step."""
+
+    def judge(result, solves):
+        s = solves[0]
+        d = s["density"]
+        c = d["compressible"]
+        e = riemann.errors(str(WORK / folder))
+        account = s["balance"]["largest_mass_relative"]
+        checks = [
+            ("density", e["density"] < bands[0]),
+            ("velocity", e["velocity"] < bands[1]),
+            ("pressure", e["pressure"] < bands[2]),
+        ]
+        note = (
+            f"density {100.0 * e['density']:.2f} %, velocity {100.0 * e['velocity']:.2f} %, "
+            f"pressure {100.0 * e['pressure']:.2f} % off the exact solution"
+        )
+        right = [w for w in e["shocks"] if w["side"] == "right" and w["cells_off"] is not None]
+        if shock:
+            checks.append(("a shock", bool(right)))
+        if right:
+            note += f", shock {right[0]['cells_off']:+.2f} cells, overshoot {100.0 * right[0]['overshoot']:.1f} % of the jump"
+        if hybrid:
+            faces = c.get("shock_faces", 0)
+            checks.append(("mass account of a step", account < 1e-8))
+            if right:
+                checks += [
+                    ("shock position", abs(right[0]["cells_off"]) < 0.25),
+                    ("overshoot", right[0]["overshoot"] < overshoot),
+                    ("faces of the shock flux", 4 <= faces <= 20),
+                ]
+            else:
+                checks.append(("faces of the shock flux", c.get("shock_faces_max", 0) < 20))
+            note += f", shock flux on {faces} faces"
+            if closed:
+                mass = d["mass"] / d["mass_start"] - 1.0
+                energy = c["total_energy"] - c["total_energy_start"]
+                checks += [("mass", abs(mass) < 1e-7), ("total energy", abs(energy) < 1e-8)]
+                note += f", mass {mass:+.0e}, total energy {energy:+.0e} J"
+        elif result["warnings"]:
+            note += f"; steps not converged with this flux (mass account {account:.0e}, BAL001)"
+        ok, missed = all_of(checks)
+        return ok, note + missed
+
+    return judge
+
+
 def pictures(names):
     def judge(status, out, err):
         if "ModuleNotFoundError" in err:
@@ -385,8 +505,8 @@ def main():
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True, exist_ok=True)
     print(
-        f"All-speed compressible solver check (step 33, AS1 to AS3). Logs and results: {shown(WORK)}/. "
-        "About three minutes after the build.\n"
+        f"All-speed compressible solver check (step 33, AS1 to AS3b). Logs and results: {shown(WORK)}/. "
+        "About six minutes after the build.\n"
     )
     flow_tests = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
 
@@ -395,7 +515,7 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(17))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(25))
         step("limitation and diagnostic tests", flow_tests + ["--lib", "--", "limitations", "diag"], tests(LIB_TESTS))
         step("sound pulse in a tube", *case("sound_pulse_tube", sound_pulse))
         step("tube filled through its inlet", *case("compressible_tube_filling", tube_filling))
@@ -427,6 +547,43 @@ def main():
                 ["boundary.xmin.non_reflecting=false", "boundary.xmax.non_reflecting=false"],
             ),
         )
+        # stage AS3b: the hybrid flux in the nozzle (the pressure-based runs are the ones above) …
+        hybrid = "compressible.flux=hybrid"
+        step(
+            "nozzle shock, hybrid flux",
+            *case("nozzle_shock", nozzle_hybrid(0.6784, "nozzle_shock_hybrid", "nozzle_shock"), "nozzle_shock_hybrid",
+                  [hybrid]),
+        )
+        step(
+            "nozzle 0.50, hybrid flux",
+            *case("nozzle_shock", nozzle_hybrid(0.5, "nozzle_50_hybrid", "nozzle_50"), "nozzle_50_hybrid",
+                  [back + "50662.5", hybrid]),
+        )
+        step(
+            "nozzle 0.85, hybrid flux",
+            *case("nozzle_shock", nozzle_hybrid(0.85, "nozzle_85_hybrid", "nozzle_85"), "nozzle_85_hybrid",
+                  [back + "86126.25", hybrid]),
+        )
+        step(
+            "plane nozzle, hybrid flux",
+            *case("nozzle_plane", nozzle_plane_hybrid, "nozzle_plane_hybrid", [hybrid]),
+        )
+        # … and four shock tubes against the exact Riemann solution, with both fluxes
+        tubes = [
+            ("Sod shock tube", "shock_tube_sod", [0.004, 0.008, 0.003], {"closed": True, "overshoot": 0.04}),
+            ("Lax shock tube", "shock_tube_lax", [0.02, 0.004, 0.0045], {}),
+            ("two rarefactions", "shock_tube_two_rarefactions", [0.0055, 0.0075, 0.0055], {"shock": False}),
+            ("tube, ratio 30", "shock_tube_strong", [0.004, 0.01, 0.0025], {}),
+        ]
+        for title, name, bands, more in tubes:
+            step(f"{title}, hybrid flux", *case(name, shock_tube(name, bands, True, **more)))
+            step(
+                f"{title}, pressure-based",
+                *case(
+                    name, shock_tube(name + "_pb", bands, False, shock=more.get("shock", True)), name + "_pb",
+                    ["compressible.flux=pressure-based"], allowed=("BAL001",),
+                ),
+            )
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -448,6 +605,14 @@ def main():
             "picture of the open tube",
             plot + ["tools.plot.open_tube", out("pictures"), out("sound_pulse_open_tube"), out("open_tube_fixed")],
             pictures(["sound_pulse_open_tube.png"]),
+        )
+        step(
+            "pictures of the shock flux",
+            plot + ["tools.plot.shock_flux", out("pictures"), "--plane", out("nozzle_plane_hybrid"), "--nozzle",
+                    out("nozzle_50"), out("nozzle_50_hybrid"), out("nozzle_shock"), out("nozzle_shock_hybrid"),
+                    out("nozzle_85"), out("nozzle_85_hybrid"), "--tubes"]
+            + [out(name + tail) for _, name, _, _ in tubes for tail in ("_pb", "")],
+            pictures(["shock_flux_fields.png", "shock_flux_nozzle.png", "shock_tubes.png"]),
         )
     failed = [name for name, passed, _ in results if not passed]
     print()

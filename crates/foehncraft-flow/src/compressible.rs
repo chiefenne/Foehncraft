@@ -226,9 +226,14 @@ pub struct State {
     pub shock: Option<Shock>,
 }
 
+/// What [`crate::simplec::Flow::total_energy_source`] returns: the source
+/// of the energy equation per cell (W/m³) and, with the shock flux, its
+/// implicit coefficient per interior face (W/K).
+pub(crate) type EnergySource = (Vec<f64>, Option<Vec<f64>>);
+
 /// The shock flux of the hybrid form (stage AS3b, D414): the dissipative
 /// part of the central scheme of Kurganov & Tadmor (2000) on the faces of
-/// a shock, see [`Flow::compressible_shock_faces`].
+/// a shock, see `Flow::compressible_shock_faces`.
 #[derive(Debug, Clone, Default)]
 pub struct Shock {
     /// `[compressible] blending_threshold`: the pressure switch ν of a
@@ -247,6 +252,8 @@ pub struct Shock {
     flux: Vec<f64>,
     /// `flux` at the last step start (taking a step back).
     saved: Option<Vec<f64>>,
+    /// A time step has started and κ has not been evaluated in it yet.
+    fresh: bool,
     /// The faces with κ > 0 at the last evaluation.
     pub faces: usize,
     /// The largest number of such faces of one evaluation in the run.
@@ -676,19 +683,19 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
              remove the key"
         );
     }
-    if let Some(c) = case.compressible {
-        if let Some(t) = c.blending_threshold {
-            crate::need!(
-                c.flux == FluxForm::Hybrid,
-                CASE_INCONSISTENT,
-                "[compressible] blending_threshold is read with flux = \"hybrid\""
-            );
-            crate::need!(
-                t > 0.0 && t.is_finite(),
-                CASE_RANGE,
-                "[compressible] blending_threshold must be > 0"
-            );
-        }
+    if let Some(c) = case.compressible
+        && let Some(t) = c.blending_threshold
+    {
+        crate::need!(
+            c.flux == FluxForm::Hybrid,
+            CASE_INCONSISTENT,
+            "[compressible] blending_threshold is read with flux = \"hybrid\""
+        );
+        crate::need!(
+            t > 0.0 && t.is_finite(),
+            CASE_RANGE,
+            "[compressible] blending_threshold must be > 0"
+        );
     }
     if let Some(a) = case.analytic
         && let crate::analytic::Analytic::ShockTube {
@@ -1128,6 +1135,7 @@ impl Flow {
         });
         if let Some(sh) = st.shock.as_mut() {
             sh.saved = Some(sh.flux.clone());
+            sh.fresh = true;
         }
         // the non-reflecting boundaries (stage AS3): the boundary pressure
         // and the normal velocity of the cells at the step start
@@ -1632,10 +1640,7 @@ impl Flow {
     /// convecting mass fluxes `conv`, the pressure and the velocity after
     /// the pressure correction, the velocity gradients of its start.
     /// `None` without the all-speed form or without an energy equation.
-    pub(crate) fn total_energy_source(
-        &mut self,
-        conv: Buf,
-    ) -> Result<Option<(Vec<f64>, Option<Vec<f64>>)>> {
+    pub(crate) fn total_energy_source(&mut self, conv: Buf) -> Result<Option<EnergySource>> {
         if self.compressible.is_none() || self.density.is_none() {
             return Ok(None);
         }
@@ -2181,14 +2186,15 @@ impl Flow {
         // the shock flux (stage AS3b) follows the density: k (ρ′_P − ρ′_N)
         if let Some(sh) = st.shock.as_mut().filter(|sh| sh.k.len() == d.n_interior) {
             let rho = &den.rho;
-            for f in 0..d.n_interior {
-                if sh.k[f] == 0.0 {
+            let faces = mc.iter_mut().zip(sh.flux.iter_mut()).zip(&sh.k);
+            for (f, ((corrected, flux), &k)) in faces.enumerate() {
+                if k == 0.0 {
                     continue;
                 }
                 let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
-                let more = sh.k[f] * (rho[o] * st.inv_p[o] * pc[o] - rho[n] * st.inv_p[n] * pc[n]);
-                mc[f] += more;
-                sh.flux[f] += more;
+                let more = k * (rho[o] * st.inv_p[o] * pc[o] - rho[n] * st.inv_p[n] * pc[n]);
+                *corrected += more;
+                *flux += more;
             }
         }
         // the faces with a supersonic outflow (stage AS3)
@@ -2268,9 +2274,19 @@ impl Flow {
     /// part in the face coefficients here, the mass part through
     /// ρ′ = ψ p′ in the pressure correction ([`Flow::compressible_rows`]),
     /// the temperature part of the energy in the matrix of the energy
-    /// equation ([`crate::scalar::Scalars::set_shock_faces`]). In a steady
-    /// run κ is relaxed between the iterations
-    /// ([`BLENDING_RELAXATION`]).
+    /// equation ([`crate::scalar::Scalars::set_shock_faces`]).
+    ///
+    /// κ follows the fields from one outer iteration to the next, and the
+    /// fields follow κ: left alone, a face at the edge of a shock can go
+    /// on and off in a cycle of two iterations that never converges. In a
+    /// steady run κ is therefore relaxed between the iterations
+    /// ([`BLENDING_RELAXATION`]); within a time step it only grows (the
+    /// first outer iteration of a step takes it from the fields, every
+    /// later one the larger of that and the last value), so the outer
+    /// iterations of a step converge with a fixed κ. Without it six of
+    /// the 680 steps of the Sod tube and every sixteenth step of the Lax
+    /// tube ended in such a cycle, with the mass account of the step open
+    /// at 10⁻⁶ to 10⁻⁵.
     pub(crate) fn compressible_shock_faces(&mut self) -> Result<()> {
         if self
             .compressible
@@ -2308,6 +2324,7 @@ impl Flow {
         let previous = std::mem::take(&mut sh.kappa);
         sh.kappa.resize(ni, 0.0);
         let steady = self.density_time.is_none();
+        let fresh = std::mem::replace(&mut sh.fresh, false);
         if sh.flux.len() != ni {
             sh.flux = vec![0.0; ni];
         }
@@ -2365,10 +2382,15 @@ impl Flow {
             let c = wf * sound(o) + (1.0 - wf) * sound(n);
             let mut kappa = blending(switch[o].max(switch[n]), sh.threshold)
                 * blending(squeeze[o].max(squeeze[n]), COMPRESSION_THRESHOLD);
-            if steady && previous.len() == ni {
-                kappa = BLENDING_RELAXATION * kappa + (1.0 - BLENDING_RELAXATION) * previous[f];
-                if kappa < 1e-6 {
-                    kappa = 0.0;
+            if previous.len() == ni {
+                if steady {
+                    kappa = BLENDING_RELAXATION * kappa + (1.0 - BLENDING_RELAXATION) * previous[f];
+                    if kappa < 1e-6 {
+                        kappa = 0.0;
+                    }
+                } else if !fresh {
+                    // within a time step κ only grows
+                    kappa = kappa.max(previous[f]);
                 }
             }
             if kappa == 0.0 {
@@ -2441,13 +2463,13 @@ impl Flow {
             return Ok(());
         }
         let mut v = self.dev.download(m)?;
-        for f in 0..ni {
-            if sh.k[f] == 0.0 {
+        let faces = v.iter_mut().zip(sh.flux.iter_mut());
+        for ((x, flux), (&k, &jump)) in faces.zip(sh.k.iter().zip(&sh.jump_rho)) {
+            if k == 0.0 {
                 continue;
             }
-            let flux = sh.k[f] * sh.jump_rho[f];
-            v[f] += flux;
-            sh.flux[f] = flux;
+            *flux = k * jump;
+            *x += *flux;
         }
         self.dev.upload(m, &v)
     }
@@ -2473,8 +2495,7 @@ impl Flow {
         }
         let cp = den.specific_heat();
         let mut coefficient = vec![0.0; ni];
-        for f in 0..ni {
-            let k = sh.k[f];
+        for (f, (slot, &k)) in coefficient.iter_mut().zip(&sh.k).enumerate() {
             if k == 0.0 {
                 continue;
             }
@@ -2490,10 +2511,11 @@ impl Flow {
             } else {
                 cp.at(0.5 * (t[o] + t[n]))
             };
-            coefficient[f] = k * r * mean;
+            let implicit = k * r * mean;
+            *slot = implicit;
             // the flux out of the owner less its implicit part
             let jump_h = (ho + kc[o]) - (hn + kc[n]);
-            let out = k * (r * jump_h - (p[o] - p[n])) - coefficient[f] * (t[o] - t[n]);
+            let out = k * (r * jump_h - (p[o] - p[n])) - implicit * (t[o] - t[n]);
             q[o] -= out;
             q[n] += out;
         }

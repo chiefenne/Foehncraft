@@ -35,6 +35,7 @@ instead.
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
 - [Near-body refinement](#refine)
+- [Shocks in the all-speed form](#all-speed-shocks)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -1112,3 +1113,43 @@ Found with the FSCK duct (RA4) and the flue-gas channel, 2026-11-30:
   the conductivity k, not ρ Γ: k (T_w − T_P)/d_n is already W/m². Code
   written for passive scalars (divide by ρ for the kinematic flux) gives
   1/ρ times the heat flux on the temperature.
+
+<a id="all-speed-shocks"></a>
+## Shocks in the all-speed form
+
+Found in stage AS3b of step 33 (the hybrid flux, 2026-12-04; numbers in
+[the step page](requirements/step33-all-speed-compressible.md), section
+9.5):
+
+- **A sensor that follows the iterate cycles with it.** The blending of
+  the shock flux is computed from the fields of each outer iteration, and
+  the fields answer: a face at the edge of a shock went on and off in a
+  cycle of two iterations (a steady nozzle that never converged; time
+  steps whose mass account stayed open at 10⁻⁶). In a steady run the
+  blending is relaxed between iterations; within a time step it only
+  grows. A relaxation alone did not stop the cycle in a time step. Any
+  new switch on the iterate (a limiter, a sensor, a model switch) needs
+  the same care, and the test for it is the mass account of every step
+  (BAL001), not the result at the end, which looked fine.
+- **Mark cells, not faces.** With the compression of each face as the
+  gate, the faces along a plane shock carried no flux and the shock broke
+  up along its length (the plane nozzle failed after 130 iterations). A
+  one-dimensional check cannot show this: run a new flux on a plane case
+  before fixing its form.
+- **Not to try again** (each measured on the nozzle and the Sod tube):
+  the largest wave speed |u_n| + c as the speed of the shock flux (shocks
+  of 10 to 14 cells), limited linear reconstructions for its jumps (half
+  of the ringing stays), the compression alone as the sensor (weak shocks
+  smeared over ten cells), the pressure switch alone (ringing left, or
+  the rarefaction smeared).
+- **A time step with a shock must be converged.** Three outer
+  iterations without relaxation, fine for sound waves, put the shock of
+  the Sod tube 20 cells from its place (with a warning, BAL001); four to
+  six end with a negative pressure (CMP003), with either flux; more
+  pressure correctors do not help. A momentum relaxation of 0.7 with up
+  to 25 outer iterations and a tolerance converges every step.
+- **Regions do not run with the all-speed form yet**, so two start
+  states come from `[analytic] type = "shock-tube"` with `from_analytic`.
+- **The pressure of a line output is relative** to the operating
+  pressure; the fields file holds the absolute one. A comparison with an
+  exact solution adds the operating pressure of `case.resolved.toml`.

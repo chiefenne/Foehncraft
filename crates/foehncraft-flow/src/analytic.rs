@@ -385,7 +385,8 @@ fn riemann_star(l: GasState, r: GasState, g: f64) -> Option<(f64, f64)> {
     let sound = |s: GasState| (g * s.pressure / s.density).sqrt();
     let (al, ar) = (sound(l), sound(r));
     let du = r.velocity - l.velocity;
-    if !(2.0 * (al + ar) / (g - 1.0) > du) {
+    // (all four are finite here) the states move apart too fast: a vacuum
+    if 2.0 * (al + ar) / (g - 1.0) <= du {
         return None;
     }
     // f_K(p) and its derivative
@@ -430,7 +431,8 @@ fn riemann_star(l: GasState, r: GasState, g: f64) -> Option<(f64, f64)> {
 /// The exact solution of the Riemann problem of an ideal gas with constant
 /// heat capacities on the ray x/t = `xi`: the states `l` (x < 0) and `r`
 /// (x > 0) at t = 0, `g` the ratio of the heat capacities (Toro 2009,
-/// sections 4.3 to 4.5). `None` as [`riemann_star`].
+/// sections 4.3 to 4.5). `None` where the problem has no solution: a state
+/// that is not positive, or a vacuum between the two waves.
 pub fn riemann(l: GasState, r: GasState, g: f64, xi: f64) -> Option<GasState> {
     let (ps, us) = riemann_star(l, r, g)?;
     let (gm, gp) = (g - 1.0, g + 1.0);

@@ -10,7 +10,10 @@
 //! converging-diverging nozzle against the exact quasi-one-dimensional
 //! flow: the choked mass flow, the normal shock against the back pressure,
 //! the supersonic outlet) with the boundary conditions (total pressure and
-//! total temperature, mass flow, non-reflecting outlets) of
+//! total temperature, mass flow, non-reflecting outlets) and, of stage
+//! AS3b, the shock flux of the hybrid form: V2 (shock tubes against the
+//! exact solution of the Riemann problem), V3 without the ringing behind
+//! the shock, the plane nozzle, and the low-Mach limit unchanged, of
 //! docs/requirements/step33-all-speed-compressible.md.
 
 use foehncraft_flow::case::{FlowCase, FlowReport, run};
@@ -1399,4 +1402,588 @@ fn compressible_settings_are_checked() {
         msg.contains("limiter") || msg.contains("minmod"),
         "{code}: {msg}"
     );
+}
+
+/// The exact solution of the Riemann problem against the five tests of
+/// Toro (2009, tables 4.1 to 4.3; γ = 1.4): the pressure and the velocity
+/// between the waves to the printed digits, the two densities next to the
+/// contact surface of the first test, the start state, and a pair of
+/// states that leaves a vacuum.
+#[test]
+fn riemann_solution_is_that_of_the_textbook() {
+    use foehncraft_flow::analytic::{Analytic, GasState, riemann};
+    let tube = |l: [f64; 3], r: [f64; 3]| Analytic::ShockTube {
+        position: 0.0,
+        left_pressure: l[2],
+        left_temperature: l[2] / l[0],
+        left_velocity: l[1],
+        right_pressure: r[2],
+        right_temperature: r[2] / r[0],
+        right_velocity: r[1],
+        gas_constant: 1.0,
+        heat_capacity_ratio: 1.4,
+        operating_pressure: 0.0,
+        time: 0.0,
+    };
+    for (l, r, p_star, u_star) in [
+        ([1.0, 0.0, 1.0], [0.125, 0.0, 0.1], 0.30313, 0.92745),
+        ([1.0, -2.0, 0.4], [1.0, 2.0, 0.4], 0.00189, 0.0),
+        ([1.0, 0.0, 1000.0], [1.0, 0.0, 0.01], 460.894, 19.5975),
+        ([1.0, 0.0, 0.01], [1.0, 0.0, 100.0], 46.0950, -6.19633),
+        (
+            [5.99924, 19.5975, 460.894],
+            [5.99242, -6.19633, 46.0950],
+            1691.64,
+            8.68975,
+        ),
+    ] {
+        let a = tube(l, r);
+        let u = a.star_velocity().unwrap();
+        assert!(
+            (u - u_star).abs() < 2e-5 * u_star.abs().max(1.0),
+            "u* = {u} against {u_star}"
+        );
+        // just left of the contact surface at t = 1
+        let g = a.at_time(1.0).gas([u - 1e-9, 0.0, 0.0]).unwrap();
+        assert!(
+            (g.pressure / p_star - 1.0).abs() < 3e-3 && (g.velocity - u).abs() < 1e-12,
+            "p* = {} against {p_star}",
+            g.pressure
+        );
+        // the start: the two states
+        let s = a.gas([-1e-9, 0.0, 0.0]).unwrap();
+        assert_eq!((s.density, s.velocity, s.pressure), (l[0], l[1], l[2]));
+        let s = a.gas([1e-9, 0.0, 0.0]).unwrap();
+        assert_eq!((s.density, s.velocity, s.pressure), (r[0], r[1], r[2]));
+        // far away the states are untouched
+        let s = a.at_time(1.0).gas([-1e6, 0.0, 0.0]).unwrap();
+        assert_eq!((s.density, s.pressure), (l[0], l[2]));
+    }
+    // the first test: 0.42632 and 0.26557 on the two sides of the contact
+    // surface, 0.30313 between the waves (table 4.3)
+    let state = |s: [f64; 3]| GasState {
+        density: s[0],
+        velocity: s[1],
+        pressure: s[2],
+    };
+    let (l, r) = (state([1.0, 0.0, 1.0]), state([0.125, 0.0, 0.1]));
+    let left = riemann(l, r, 1.4, 0.9).unwrap();
+    let right = riemann(l, r, 1.4, 0.95).unwrap();
+    assert!((left.density - 0.42632).abs() < 1e-5, "{}", left.density);
+    assert!((right.density - 0.26557).abs() < 1e-5, "{}", right.density);
+    assert!((left.pressure - 0.30313).abs() < 1e-5 && left.pressure == right.pressure);
+    // the shock keeps mass, momentum and energy (Rankine–Hugoniot): its
+    // speed from the mass balance is that of the momentum balance
+    let ahead = riemann(l, r, 1.4, 10.0).unwrap();
+    let s_mass = right.density * right.velocity / (right.density - ahead.density);
+    let s_momentum = (right.density * right.velocity * right.velocity + right.pressure
+        - ahead.pressure)
+        / (right.density * right.velocity);
+    assert!((s_mass / s_momentum - 1.0).abs() < 1e-12 && (s_mass - 1.75216).abs() < 1e-5);
+    // two sides that move apart faster than 2 (a_L + a_R)/(γ − 1)
+    assert!(riemann(state([1.0, -20.0, 0.4]), state([1.0, 20.0, 0.4]), 1.4, 0.0).is_none());
+    assert!(
+        tube([1.0, -20.0, 0.4], [1.0, 20.0, 0.4])
+            .star_velocity()
+            .is_none()
+    );
+}
+
+/// The blending function of the shock flux: nothing up to the threshold,
+/// all from twice the threshold, smooth and rising between.
+#[test]
+fn blending_function_is_smooth() {
+    use foehncraft_flow::compressible::blending;
+    assert_eq!(blending(0.0, 0.005), 0.0);
+    assert_eq!(blending(0.005, 0.005), 0.0);
+    assert_eq!(blending(0.01, 0.005), 1.0);
+    assert_eq!(blending(1.0, 0.005), 1.0);
+    assert!((blending(0.0075, 0.005) - 0.5).abs() < 1e-15);
+    let mut last = 0.0;
+    for i in 0..=100 {
+        let b = blending(0.005 + 0.005 * f64::from(i) / 100.0, 0.005);
+        assert!(b >= last && (0.0..=1.0).contains(&b));
+        last = b;
+    }
+    // the slope is zero at both ends
+    assert!(blending(0.005 + 1e-7, 0.005) < 1e-8);
+    assert!(1.0 - blending(0.01 - 1e-7, 0.005) < 1e-8);
+}
+
+/// The largest pressure of the line behind the shock over the exact one
+/// there, in units of the pressure jump of the shock, between half a cell
+/// and twelve cells behind it.
+fn nozzle_overshoot(pts: &[LinePoint], s: &nozzle::Shock) -> f64 {
+    let p1 = nozzle::p_ratio(s.m1, GAMMA);
+    let p2 = s.p02 * nozzle::p_ratio(nozzle::shock_m2(s.m1, GAMMA), GAMMA);
+    pts.iter()
+        .map(|q| (q.x / NOZZLE_L, (q.p + P_OP) / P_OP))
+        .filter(|(x, _)| *x > s.x + 0.0125 && *x < s.x + 0.3)
+        .map(|(x, p)| (p - nozzle::state(x, s, GAMMA).1) / (p2 - p1))
+        .fold(0.0, f64::max)
+}
+
+/// V3 with the shock flux (`flux = "hybrid"`): the nozzle of
+/// `nozzle_shock_stands_where_the_exact_flow_has_it` for four back
+/// pressures (shocks of Mach 1.38 to 2.46). The shock stands within a
+/// quarter of a cell of the exact place and the pressure behind it rises
+/// over the exact one by at most 3 % of its jump; the pressure-based flux
+/// leaves 15 to 22 % there. The mass flow stays the choked one. The run
+/// lists the faces of the shock flux (CMP008).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn shock_flux_removes_the_ringing_behind_the_nozzle_shock() {
+    let t = text("nozzle_shock.toml");
+    let hybrid = with(
+        &t,
+        "[boundary.inlet]\n",
+        "[compressible]\nflux = \"hybrid\"\n\n[boundary.inlet]\n",
+    );
+    let exact = nozzle_mass_flow();
+    // measured: the shock +0.05, +0.20, +0.08 and −0.16 cells from the
+    // exact place, the overshoot 1.3, 2.5, 0.8 and 0.9 % of the jump, 416
+    // to 616 iterations
+    for (pe, name) in [(0.6784, "a"), (0.5, "b"), (0.85, "c"), (0.95, "d")] {
+        let text = with(
+            &hybrid,
+            "pressure = 68738.88",
+            &format!("pressure = {}", pe * P_OP),
+        );
+        let case = parse(&text);
+        let (rep, dir) = run_keep(&case, &format!("nozzle_hybrid_{name}"));
+        let pts = line(&dir, "axis");
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = &rep.solves[0];
+        assert!(s.converged && s.iterations < 1200, "{pe}: {}", s.iterations);
+        assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+        assert!(
+            (mass_flow(s, "outlet") / exact - 1.0).abs() < 1e-4,
+            "{pe}: mass flow {}",
+            mass_flow(s, "outlet")
+        );
+        let sh = nozzle::shock(pe, GAMMA);
+        let xs = shock_position(&pts, &sh);
+        assert!(
+            (xs - sh.x).abs() < 0.3 * 0.025,
+            "{pe}: shock at {xs} l, exact at {} l",
+            sh.x
+        );
+        let over = nozzle_overshoot(&pts, &sh);
+        assert!(over < 0.04, "{pe}: overshoot {over} of the jump");
+        // the shock flux acted on the faces of the shock (measured 7 to
+        // 11 of the 119) and the run says so
+        let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
+        assert_eq!(c.flux, foehncraft_flow::compressible::FluxForm::Hybrid);
+        assert_eq!(c.blending_threshold, Some(0.005));
+        assert_eq!(c.interior_faces, 119);
+        assert!(
+            (4..=16).contains(&c.shock_faces) && c.shock_faces_max >= c.shock_faces,
+            "{pe}: {} faces",
+            c.shock_faces
+        );
+        let lim = foehncraft_flow::limitations::of_run(&case, &rep);
+        let l = lim
+            .iter()
+            .find(|l| l.code == diag::CMP_SHOCK_FLUX)
+            .expect("CMP008 in the limitations");
+        assert_eq!(l.feature.as_deref(), Some("compressible.hybrid_flux"));
+        assert!(
+            l.message.contains("of the 119 interior faces"),
+            "{}",
+            l.message
+        );
+    }
+    // the pressure-based flux on the first of them (measured 19.8 % of the
+    // jump; it lists no shock flux)
+    let case = parse(&t);
+    let (rep, dir) = run_keep(&case, "nozzle_ringing");
+    let pts = line(&dir, "axis");
+    let _ = std::fs::remove_dir_all(&dir);
+    let over = nozzle_overshoot(&pts, &nozzle::shock(0.6784, GAMMA));
+    assert!(over > 0.12, "overshoot {over} of the jump");
+    let c = rep.solves[0]
+        .density
+        .as_ref()
+        .unwrap()
+        .compressible
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        c.flux,
+        foehncraft_flow::compressible::FluxForm::PressureBased
+    );
+    assert!(c.shock_faces == 0 && c.blending_threshold.is_none());
+    assert!(
+        foehncraft_flow::limitations::of_run(&case, &rep)
+            .iter()
+            .all(|l| l.code != diag::CMP_SHOCK_FLUX)
+    );
+}
+
+/// A shock-tube run against the exact solution of its `[analytic]` table.
+struct TubeErrors {
+    /// The mean errors of the density, the velocity and the pressure along
+    /// the tube, over the largest density, speed of sound and pressure of
+    /// the two states.
+    l1: [f64; 3],
+    /// Where the pressure crosses the middle of the jump of the shock that
+    /// runs to the right, in cells from the exact place.
+    shock: Option<f64>,
+    /// The largest pressure within twelve cells behind that shock over the
+    /// exact pressure there, in units of its jump.
+    overshoot: f64,
+}
+
+fn tube_errors(case: &FlowCase, pts: &[LinePoint], time: f64) -> TubeErrors {
+    use foehncraft_flow::analytic::Analytic;
+    let a = case.analytic.expect("an [analytic] table");
+    let Analytic::ShockTube {
+        position,
+        left_pressure,
+        left_temperature,
+        right_pressure,
+        right_temperature,
+        gas_constant,
+        heat_capacity_ratio: g,
+        ..
+    } = a
+    else {
+        panic!("no shock tube");
+    };
+    let p_op = case.fluid.conditions().pressure;
+    let a = a.at_time(time);
+    let rho = |p: f64, t: f64| p / (gas_constant * t);
+    let scale = [
+        rho(left_pressure, left_temperature).max(rho(right_pressure, right_temperature)),
+        (g * gas_constant * left_temperature.max(right_temperature)).sqrt(),
+        left_pressure.max(right_pressure),
+    ];
+    let exact: Vec<_> = pts
+        .iter()
+        .map(|q| a.gas([q.x, 0.0, 0.0]).unwrap())
+        .collect();
+    let mut l1 = [0.0; 3];
+    for (q, e) in pts.iter().zip(&exact) {
+        let p = q.p + p_op;
+        l1[0] += (rho(p, q.t) - e.density).abs() / scale[0];
+        l1[1] += (q.u - e.velocity).abs() / scale[1];
+        l1[2] += (p - e.pressure).abs() / scale[2];
+    }
+    for e in &mut l1 {
+        *e /= pts.len() as f64;
+    }
+    // the shock that runs to the right: the last jump of the exact
+    // pressure along the tube
+    let h = (pts[pts.len() - 1].x - pts[0].x) / (pts.len() - 1) as f64;
+    let jump = exact
+        .windows(2)
+        .rposition(|w| (w[0].pressure - w[1].pressure).abs() > 1e-6 * scale[2]);
+    let (mut shock, mut overshoot) = (None, 0.0_f64);
+    if let Some(i) = jump.filter(|&i| exact[i].pressure > exact[i + 1].pressure) {
+        let (behind, ahead) = (exact[i].pressure, exact[i + 1].pressure);
+        let star = a.star_velocity().unwrap();
+        // the exact place from the mass balance of the shock
+        let speed = exact[i].density * (star - exact[i + 1].velocity)
+            / (exact[i].density - exact[i + 1].density)
+            + exact[i + 1].velocity;
+        let xs = position + speed * time;
+        let mid = 0.5 * (behind + ahead);
+        shock = pts
+            .windows(2)
+            .rfind(|w| (w[0].p + p_op) >= mid && mid > (w[1].p + p_op))
+            .map(|w| {
+                let (pa, pb) = (w[0].p + p_op, w[1].p + p_op);
+                (w[0].x + (mid - pa) / (pb - pa) * (w[1].x - w[0].x) - xs) / h
+            });
+        overshoot = pts
+            .iter()
+            .filter(|q| q.x < xs && q.x > xs - 12.0 * h)
+            .map(|q| (q.p + p_op - behind) / (behind - ahead))
+            .fold(0.0, f64::max);
+    }
+    TubeErrors {
+        l1,
+        shock,
+        overshoot,
+    }
+}
+
+fn run_tube(file: &str, pressure_based: bool) -> (FlowCase, FlowReport, TubeErrors) {
+    let mut t = text(file);
+    if pressure_based {
+        t = with(&t, "flux = \"hybrid\"", "flux = \"pressure-based\"");
+    }
+    let case = parse(&t);
+    let name = format!("{}_{pressure_based}", file.trim_end_matches(".toml"));
+    let (rep, dir) = run_keep(&case, &name);
+    let pts = line(&dir, "axis");
+    let _ = std::fs::remove_dir_all(&dir);
+    let time = case.time.unwrap().end_time.unwrap();
+    let e = tube_errors(&case, &pts, time);
+    (case, rep, e)
+}
+
+/// V2: the shock tube of Sod on 400 cells against the exact solution of
+/// the Riemann problem, with the shock flux. The density, the velocity
+/// and the pressure are those of the exact solution to 0.3 %, 0.5 % and
+/// 0.2 % in the mean; the shock stands within a tenth of a cell and the
+/// pressure behind it rises 2 % of its jump over the exact one. Every
+/// time step is converged (under-relaxed outer iterations; no warning of
+/// the mass account), so the closed tube keeps its mass and its total
+/// energy to 10⁻⁷. The pressure-based flux has the same mean errors but
+/// leaves an overshoot of a third of the jump and the shock half a cell
+/// behind.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn sod_shock_tube_follows_the_exact_solution() {
+    let (case, rep, e) = run_tube("shock_tube_sod.toml", false);
+    let s = &rep.solves[0];
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+    // measured 0.0026, 0.0050 and 0.0020
+    assert!(
+        e.l1[0] < 0.004 && e.l1[1] < 0.008 && e.l1[2] < 0.003,
+        "mean errors {:?}",
+        e.l1
+    );
+    // measured +0.02 cells and 1.7 % of the jump
+    let shock = e.shock.expect("a shock");
+    assert!(shock.abs() < 0.25, "shock {shock} cells off");
+    assert!(e.overshoot < 0.04, "overshoot {}", e.overshoot);
+    // the closed tube: mass (measured −2e-9 of it) and total energy
+    // (measured −1.4e-10 J of 1.9 J of internal energy)
+    let d = s.density.as_ref().unwrap();
+    let c = d.compressible.as_ref().unwrap();
+    assert!(
+        (d.mass / d.mass_start - 1.0).abs() < 1e-7,
+        "mass {} against {}",
+        d.mass,
+        d.mass_start
+    );
+    let (e1, e0) = (c.total_energy.unwrap(), c.total_energy_start.unwrap());
+    assert!((e1 - e0).abs() < 1e-8, "total energy {e1} J against {e0} J");
+    // the continuity of the last step (measured 4e-9)
+    assert!(c.continuity.unwrap().abs() < 2e-7);
+    // the shock flux: the faces of the shock (measured 11 of 399) …
+    assert!(
+        (5..=20).contains(&c.shock_faces) && c.shock_faces_max < 40,
+        "{} faces, at most {}",
+        c.shock_faces,
+        c.shock_faces_max
+    );
+    let lim = foehncraft_flow::limitations::of_run(&case, &rep);
+    assert!(
+        lim.iter().any(|l| l.code == diag::CMP_SHOCK_FLUX),
+        "{lim:?}"
+    );
+    // … and the error norms of the run are those against the same exact
+    // solution (the velocity over the largest speed)
+    let n = s.errors.as_ref().unwrap();
+    assert!(n.l2 < 0.06, "{}", n.l2);
+    // the pressure-based flux: measured an overshoot of 34 % of the jump
+    // and the shock −0.54 cells from its place
+    let (_, _, p) = run_tube("shock_tube_sod.toml", true);
+    assert!(p.overshoot > 0.2, "overshoot {}", p.overshoot);
+    assert!(p.l1[0] < 0.004, "{:?}", p.l1);
+}
+
+/// V2: the other tubes with the shock flux. Lax (a strong contact
+/// surface, the gas on the left moving), two rarefactions (no shock: the
+/// flux stays off but for the start) and a pressure ratio of 30 at one
+/// temperature (a shock of Mach 2.2, supersonic gas behind it).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn shock_tubes_follow_the_exact_solutions() {
+    // measured: Lax 0.0135, 0.0027, 0.0029, the shock +0.01 cells, 6.5 %;
+    // two rarefactions 0.0035, 0.0049, 0.0035; the strong shock 0.0025,
+    // 0.0066, 0.0016, +0.06 cells, 6.2 %. Every step converges: no
+    // warning of the mass account (measured 3e-9 at most)
+    for (file, band, shock) in [
+        ("shock_tube_lax.toml", [0.02, 0.004, 0.0045], true),
+        (
+            "shock_tube_two_rarefactions.toml",
+            [0.0055, 0.0075, 0.0055],
+            false,
+        ),
+        ("shock_tube_strong.toml", [0.004, 0.01, 0.0025], true),
+    ] {
+        let (_, rep, e) = run_tube(file, false);
+        assert!(rep.failures.is_empty(), "{file}: {:?}", rep.failures);
+        assert!(rep.warnings.is_empty(), "{file}: {:?}", rep.warnings);
+        assert!(
+            e.l1.iter().zip(band).all(|(e, b)| *e < b),
+            "{file}: mean errors {:?}",
+            e.l1
+        );
+        let c = rep.solves[0]
+            .density
+            .as_ref()
+            .unwrap()
+            .compressible
+            .as_ref()
+            .unwrap();
+        assert!(c.continuity.unwrap().abs() < 1e-6, "{file}");
+        if shock {
+            let x = e.shock.expect("a shock");
+            assert!(x.abs() < 0.25, "{file}: shock {x} cells off");
+            assert!(e.overshoot < 0.1, "{file}: overshoot {}", e.overshoot);
+            assert!(c.shock_faces >= 4, "{file}: {} faces", c.shock_faces);
+        } else {
+            assert!(e.shock.is_none());
+            // (measured 4 faces at the end, 8 at most)
+            assert!(c.shock_faces_max < 20, "{file}: {}", c.shock_faces_max);
+        }
+    }
+}
+
+/// The shock flux in two dimensions: the plane nozzle of stage AS3 (2880
+/// cells, the shock across 24 rows of cells) converges with it and keeps
+/// the mass flow of the pressure-based flux. Every face of a cell in the
+/// shock carries the flux, also the faces along the shock; with the faces
+/// across the shock alone the run diverged in 130 iterations.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn shock_flux_holds_a_plane_shock() {
+    let t = text("nozzle_plane.toml");
+    let hybrid = with(
+        &t,
+        "[boundary.inlet]\n",
+        "[compressible]\nflux = \"hybrid\"\n\n[boundary.inlet]\n",
+    );
+    let a = run_case(&parse(&hybrid), "plane_hybrid");
+    let b = run_case(&parse(&t), "plane_pressure_based");
+    let (sa, sb) = (&a.solves[0], &b.solves[0]);
+    // measured 932 and 661 iterations
+    assert!(sa.converged && sa.iterations < 1900, "{}", sa.iterations);
+    assert!(sb.converged);
+    assert!(a.failures.is_empty(), "{:?}", a.failures);
+    let (ma, mb) = (mass_flow(sa, "outlet"), mass_flow(sb, "outlet"));
+    assert!((ma / mb - 1.0).abs() < 1e-4, "mass flows {ma} and {mb}");
+    assert!((mass_flow(sa, "inlet") + ma).abs() < 1e-6 * ma.abs());
+    let c = sa.density.as_ref().unwrap().compressible.as_ref().unwrap();
+    // (the faces of about three columns of cells)
+    assert!(
+        c.shock_faces > 50 && 10 * c.shock_faces < c.interior_faces,
+        "{} of {} faces",
+        c.shock_faces,
+        c.interior_faces
+    );
+}
+
+/// V6 with the shock flux switched on: at Mach 0.003 the pressure switch
+/// is far below its threshold, the flux never acts and the run is the
+/// pressure-based one bit for bit.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn shock_flux_is_off_at_low_mach() {
+    let t = text("cavity_re100_compressible.toml");
+    let hybrid = with(
+        &t,
+        "\ndensity = \"compressible\"\n",
+        "\ndensity = \"compressible\"\n\n[compressible]\nflux = \"hybrid\"\n",
+    );
+    let case = parse(&hybrid);
+    let a = run_case(&case, "cavity_hybrid");
+    let b = run_case(&parse(&t), "cavity_pressure_based");
+    let (sa, sb) = (&a.solves[0], &b.solves[0]);
+    assert!(sa.converged && sa.iterations == sb.iterations);
+    let (ra, rb) = (
+        sa.reference.as_ref().unwrap(),
+        sb.reference.as_ref().unwrap(),
+    );
+    assert!(
+        ra.u.iter().zip(&rb.u).all(|(x, y)| x.1 == y.1)
+            && ra.v.iter().zip(&rb.v).all(|(x, y)| x.1 == y.1),
+        "the centre lines differ"
+    );
+    let c = sa.density.as_ref().unwrap().compressible.as_ref().unwrap();
+    assert_eq!(c.flux, foehncraft_flow::compressible::FluxForm::Hybrid);
+    assert!(c.shock_faces == 0 && c.shock_faces_max == 0);
+    let lim = foehncraft_flow::limitations::of_run(&case, &a);
+    assert!(
+        lim.iter().all(|l| l.code != diag::CMP_SHOCK_FLUX),
+        "{lim:?}"
+    );
+}
+
+/// The keys of stage AS3b where they do not belong: a blending threshold
+/// without the hybrid flux or without a size, a flux name that does not
+/// exist, and a shock tube without the all-speed form, with a state that
+/// is no gas, or with two sides that leave a vacuum.
+#[test]
+fn shock_flux_settings_are_checked() {
+    let n = text("nozzle_shock.toml");
+    let at = "[boundary.inlet]\n";
+    let (code, msg) = refused(&with(
+        &n,
+        at,
+        "[compressible]\nblending_threshold = 0.01\n\n[boundary.inlet]\n",
+    ));
+    assert_eq!(code, diag::CASE_INCONSISTENT, "{msg}");
+    assert!(msg.contains("blending_threshold"), "{msg}");
+    for bad in ["0.0", "-0.01"] {
+        let (code, msg) = refused(&with(
+            &n,
+            at,
+            &format!(
+                "[compressible]\nflux = \"hybrid\"\nblending_threshold = {bad}\n\n\
+                 [boundary.inlet]\n"
+            ),
+        ));
+        assert_eq!(code, diag::CASE_RANGE, "{bad}: {msg}");
+    }
+    let (code, msg) = refused(&with(
+        &n,
+        at,
+        "[compressible]\nflux = \"central\"\n\n[boundary.inlet]\n",
+    ));
+    assert!(
+        msg.contains("flux") || msg.contains("central"),
+        "{code}: {msg}"
+    );
+    // the shock tube
+    let t = text("shock_tube_sod.toml");
+    let low = with(
+        &with(&t, "density = \"compressible\"", "density = \"variable\""),
+        "[compressible]\nflux = \"hybrid\"\n",
+        "",
+    );
+    let (code, msg) = refused(&low);
+    assert_eq!(code, diag::CASE_INCONSISTENT, "{msg}");
+    assert!(msg.contains("shock-tube"), "{msg}");
+    for (from, to, key) in [
+        (
+            "right_pressure = 10132.5",
+            "right_pressure = -1.0",
+            "right_pressure",
+        ),
+        (
+            "left_temperature = 300.0",
+            "left_temperature = 0.0",
+            "left_temperature",
+        ),
+        (
+            "gas_constant = 287.0550228",
+            "gas_constant = 0.0",
+            "gas_constant",
+        ),
+        (
+            "heat_capacity_ratio = 1.3998287",
+            "heat_capacity_ratio = 1.0",
+            "heat_capacity_ratio",
+        ),
+        // 2 (a_L + a_R)/(γ − 1) is 3288 m/s for these two states
+        (
+            "right_temperature = 240.0",
+            "right_temperature = 240.0\nright_velocity = 3400.0",
+            "vacuum",
+        ),
+    ] {
+        let (code, msg) = refused(&with(&t, from, to));
+        assert_eq!(code, diag::CASE_RANGE, "{key}: {msg}");
+        assert!(msg.contains(key), "{key}: {msg}");
+    }
+    // without a [time] table the transient solution is refused
+    let (_, msg) = refused(&t[..t.find("[time]").unwrap()]);
+    assert!(msg.contains("transient") || msg.contains("[time]"), "{msg}");
 }

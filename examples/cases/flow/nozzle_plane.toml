@@ -19,8 +19,8 @@
 # Mach number in front of it is 2.038 on the axis and 2.042 at the wall.
 # The quasi-one-dimensional solution is the check of the one-row case;
 # this case shows the fields. The cells behind the shock ring in the
-# pressure for some eight cells (the hybrid flux of stage AS3b is for
-# that).
+# pressure for some eight cells; `--set compressible.flux=hybrid` adds the
+# shock flux of stage AS3b in the cells of the shock (gallery 397h).
 #
 # Where the Mach number of a face is above 0.9 its density is taken from
 # the upwind side with a limited linear reconstruction; `flow.json` counts

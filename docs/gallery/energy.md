@@ -28,6 +28,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 397d | [A gas creeping through a gap from 2 bar to 1 bar: the all-speed form with the coupled algorithm](#all-speed-coupled) | step 33 | `[energy] density = "compressible"` with `[solver] algorithm = "coupled"`, `[analytic] type = "gas-film"` |
 | 397e | [Compression heats a gas: sound at its true speed, a tube pumped up and the work of a lid (the total energy)](#all-speed-total-energy) | step 33 | `[energy] density = "compressible"`, `flow.json` `density.compressible.total_energy` |
 | 397g | [A nozzle with a normal shock: total conditions at the inlet, a supersonic outlet, and open ends that let sound out](#all-speed-boundaries) | step 33 | `total_temperature`, `non_reflecting`, `relaxation_length`, `[compressible] limiter`, `time.max_acoustic_cfl`, fields `mach` … `entropy`, CMP004–CMP007 |
+| 397h | [Shocks without ringing: the hybrid flux in a nozzle and in four shock tubes](#all-speed-shock-flux) | step 33 | `[compressible] flux = "hybrid"`, `blending_threshold`, `[analytic] type = "shock-tube"`, field `flux_blending`, CMP008 |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -1292,8 +1293,9 @@ a step: the filling tube at 1.4 takes twelve (5 × 10⁻⁹ of the inflow;
 enough: the sound pulse then diverges (CMP003).
 
 Not in this stage: shock tubes (they need the limiters and the shock
-flux of stages AS3 and AS3b), and the rows of the total energy in the
-first-law table of a time step (stage AS4).
+flux of stages AS3 and AS3b, [gallery 397h](#all-speed-shock-flux)), and
+the rows of the total energy in the first-law table of a time step
+(stage AS4).
 
 ```
 cargo build --release -p foehncraft-cli
@@ -1369,7 +1371,7 @@ next to it ring: the pressure of the first cell behind it is 15 % too
 high, and the ringing is gone after eight cells (the dots next to the
 jumps in the middle picture, the stripes in the fields). The
 pressure-based flux of this stage has no sensor for a shock; the hybrid
-flux of stage AS3b is for that. The limiters of the velocity gradients
+flux ([gallery 397h](#all-speed-shock-flux)) is for that. The limiters of the velocity gradients
 (`[solver.momentum] limiter`) halve the overshoot at most. The density of
 the faces above Mach 0.9 comes from the upwind cell with a limited linear
 reconstruction (`[compressible] limiter`, default `"venkatakrishnan"`);
@@ -1406,9 +1408,9 @@ Courant number of the sound speed (0.5 on the pulse tube: steps up to
 form: `mach`, `sound_speed`, `compressibility`, `total_energy`,
 `total_enthalpy` and `entropy`.
 
-Not in this stage: the shock flux and the shock tubes (stage AS3b),
-turbulence with the all-speed form and the transonic diffuser (stage
-AS8), plenum and far-field boundaries. What does not run yet is listed
+Not in this stage: the shock flux and the shock tubes ([gallery
+397h](#all-speed-shock-flux)), turbulence with the all-speed form and the
+transonic diffuser (stage AS8), plenum and far-field boundaries. What does not run yet is listed
 in [recipe 397g](../recipes/energy.md#all-speed-boundaries).
 
 ```
@@ -1429,6 +1431,122 @@ pip install matplotlib h5py numpy
 python3 -m tools.plot.nozzle_shock docs/figures/gallery output/nozzle_plane output/nozzle_50 \
     output/nozzle_shock output/nozzle_85 output/nozzle_10
 python3 -m tools.plot.open_tube docs/figures/gallery output/open_tube output/open_tube_fixed
+```
+
+---
+
+<a id="all-speed-shock-flux"></a>
+## 397h. Shocks without ringing: the hybrid flux in a nozzle and in four shock tubes
+
+<img src="../figures/gallery/shock_flux_fields.png" alt="Three pictures of a plane converging-diverging nozzle, 300 mm long, drawn mirrored at its axis and stretched in height, the flow from left to right, computed with the hybrid flux. Top, the Mach number: dark blue at the inlet, light blue and green towards the throat at x = 150 mm, yellow, orange and red in the diverging part up to Mach 2 at x = 208 mm, where the colour changes along a straight vertical line within three columns of cells to light blue and then to dark blue towards the outlet, without stripes. Middle, the share of the shock flux: blue (zero) everywhere but for a red band (one) three cells wide along the shock, from wall to wall. Bottom, the pressure over the total pressure of the inlet: red at the inlet, falling through orange, yellow and green at the throat to dark blue in front of the shock, then a jump to yellow and a slow rise to orange at the outlet" width="800" height="517">
+
+<img src="../figures/gallery/shock_flux_nozzle.png" alt="Three plots of the pressure over the total pressure of the inlet against x over the length unit l around the normal shock of the one-row nozzle, for back pressures of 0.50, 0.68 and 0.95 of the total pressure (Mach 2.46, 2.07 and 1.40 in front of the shock). Black: the exact curve, falling to the shock, a vertical jump, and a rising branch behind it. Red dots, the pressure-based flux: on the curve in front of the shock, two dots on the jump, then two dots well above the curve (0.52 against 0.45 in the first plot) and two slightly below it before they settle on the curve. Blue dots, the hybrid flux: they leave the curve two cells in front of the shock, cross the jump in three cells and join the curve behind it without rising above it" width="800" height="245">
+
+<img src="../figures/gallery/shock_tubes.png" alt="Twelve plots in four columns, one column per shock tube (Sod, Lax, two rarefactions, a pressure ratio of 30), and three rows: density, velocity and pressure along the tube of 1 m at the end of the run. Black lines: the exact solutions, each with a smooth ramp (the rarefaction), flat parts, and vertical jumps at the contact surface and at the shock near x = 0.85 m (0.73 m in the last column); the third column has two ramps and no jump. Blue lines, the hybrid flux, lie on the black ones, with rounded corners at the ends of the ramps and jumps a few cells wide. Red lines, the pressure-based flux, are the same but for a thin spike at each shock that rises a third of the jump above the level behind the shock" width="800" height="391">
+
+**The hybrid flux (step 33, stage AS3b, D414).** The pressure-based
+flux of the all-speed form has nothing that knows a shock: the cells
+behind one ring ([gallery 397g](#all-speed-boundaries)).
+`[compressible] flux = "hybrid"` adds, in the cells of a shock only, the
+dissipative part of a central scheme (Kurganov & Tadmor 2000) to the
+fluxes of mass, momentum and total energy: one coefficient per face for
+all three, so mass, momentum and energy stay conserved. A sensor marks
+the cells: the pressure switch of Jameson, Schmidt & Turkel (1981), a
+normalised second difference of the pressure, times a gate that opens
+where the gas is compressed. Everywhere else, and in every run without a
+shock, the flux is the pressure-based one bit for bit (the lid cavity at
+Mach 0.003 of [gallery 397c](#all-speed-compressible) gives the same
+numbers to the last digit with the key set).
+
+**The nozzle (top and middle picture).** The nozzle of gallery 397g,
+`nozzle_shock.toml` on one row of 120 cells, with both fluxes against the
+exact quasi-one-dimensional flow:
+
+| Back pressure / p₀ | Mach in front | Overshoot behind the shock, pressure-based | hybrid | Shock from its exact place, pressure-based | hybrid | Iterations |
+|---|---|---|---|---|---|---|
+| 0.5 | 2.46 | 21.9 % of the jump | 2.5 % | +0.35 cells | +0.20 | 409, 456 |
+| 0.6784 | 2.07 | 19.8 % | 1.3 % | +0.29 | +0.05 | 391, 416 |
+| 0.85 | 1.70 | 17.2 % | 0.8 % | +0.32 | +0.08 | 472, 427 |
+| 0.95 | 1.40 | 15.4 % | 0.9 % | +0.33 | −0.16 | 673, 616 |
+
+The price is two cells: the pressure leaves the exact curve two cells in
+front of the shock (blue dots in the middle picture). The mass flow is
+the same with both fluxes to 6 × 10⁻⁶. The run says where
+the flux acted: the field `flux_blending` (0 to 1; the red band in the
+second panel on top, `nozzle_plane.toml` with the key set: 90 of 5564
+faces), and a line in its limitations, "CMP008 the shock flux of the
+hybrid form acted on 8 of the 119 interior faces at the end of the run
+(6.7 %; at most 12 during the run): the fluxes of mass, momentum and
+total energy are first order there".
+
+**Four shock tubes (bottom picture, check V2).** A tube of 1 m and 400
+cells holds two states of an ideal gas; at t = 0 the wall between them
+is gone. `[analytic] type = "shock-tube"` is the exact solution of this
+Riemann problem (Toro 2009): the run starts from it and is compared with
+it at the end.
+
+| Case | The two states | Mean error of density, velocity, pressure | Shock from its exact place | Overshoot behind the shock |
+|---|---|---|---|---|
+| `shock_tube_sod.toml` | Sod (1978): pressure ratio 10, at rest | 0.26 %, 0.50 %, 0.20 % | +0.02 cells (pressure-based −0.54) | 1.7 % of the jump (34 %) |
+| `shock_tube_lax.toml` | Lax (1954): the hot gas on the left moves at 205 m/s | 1.35 %, 0.27 %, 0.29 % | +0.01 (−0.46) | 6.5 % (27 %) |
+| `shock_tube_two_rarefactions.toml` | one gas moving apart at Mach 0.845 to either side | 0.35 %, 0.49 %, 0.35 % | no shock | – |
+| `shock_tube_strong.toml` | pressure ratio 30 at one temperature, a shock of Mach 2.2 | 0.25 %, 0.66 %, 0.16 % | +0.06 (−0.24) | 6.2 % (28 %) |
+
+(Errors over the largest density, sound speed and pressure of the two
+states.) The mean errors belong to the contact surface, which both
+fluxes spread over five to eight cells, and to the corners of the
+rarefactions; the pressure-based flux has the same ones. What the hybrid
+flux changes is the shock: it stands where the exact one does, and the
+spike behind it is gone. Every time step is converged: the closed Sod
+tube keeps its mass to 2 × 10⁻⁹ and its total energy to 1.4 × 10⁻¹⁰ J of
+1.9 J over 680 steps, and the mass account of every step of the four
+tubes closes to 3 × 10⁻⁹. The flux acts on 9 to 11 of the 399 faces.
+
+**What a shock costs.** A time step with a shock needs under-relaxed
+outer iterations until it has converged: `[solver.momentum] relaxation =
+0.7` and up to 25 of them (22 on average in the Sod tube, 7 to 22 s per
+tube). The three iterations without relaxation of the smooth cases of
+stages AS1 and AS2 are not enough here: the Sod tube then ends with its
+shock 20 cells from its place (the run warns: the mass account of its
+steps is open at 3 × 10⁻⁴, BAL001), and with four to six the run stops
+with a negative pressure (CMP003), with either flux. The pressure ratio
+of 30 needs a relaxation of 0.5 and 30 iterations.
+
+**Where it ends.** The tubes are moderate ones. Two rarefactions that
+leave nearly a vacuum between them (Toro's test 2, Mach 2.7 apart; Mach
+1.27 fails too), a pressure ratio of 100 000 (his test 3) and a ratio of
+100 at one temperature stop in their first steps with a negative
+pressure (CMP003). Behind the shocks of the Lax tube and of the ratio 30
+some 6 % of the jump are left as an overshoot. The supersonic wedge
+(check V5) needs a supersonic inflow and is the next stage.
+`"pressure-based"` stays the default; more in [recipe
+397h](../recipes/energy.md#all-speed-shock-flux).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/nozzle_plane.toml --out output/plane_hybrid \
+    --set compressible.flux=hybrid
+for p in 50662.5 68738.88 96258.75; do
+  target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_$p \
+      --set boundary.outlet.pressure=$p
+  target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_hybrid_$p \
+      --set boundary.outlet.pressure=$p --set compressible.flux=hybrid
+done
+for t in sod lax two_rarefactions strong; do
+  target/release/foehn flow examples/cases/flow/shock_tube_$t.toml --out output/tube_$t
+  target/release/foehn flow examples/cases/flow/shock_tube_$t.toml --out output/tube_${t}_pb \
+      --set compressible.flux=pressure-based
+done
+pip install matplotlib h5py numpy
+python3 -m tools.plot.shock_tube_exact output/tube_sod output/tube_lax \
+    output/tube_two_rarefactions output/tube_strong
+python3 -m tools.plot.shock_flux docs/figures/gallery --plane output/plane_hybrid \
+    --nozzle output/nozzle_50662.5 output/nozzle_hybrid_50662.5 \
+        output/nozzle_68738.88 output/nozzle_hybrid_68738.88 \
+        output/nozzle_96258.75 output/nozzle_hybrid_96258.75 \
+    --tubes output/tube_sod_pb output/tube_sod output/tube_lax_pb output/tube_lax \
+        output/tube_two_rarefactions_pb output/tube_two_rarefactions \
+        output/tube_strong_pb output/tube_strong
 ```
 
 ---

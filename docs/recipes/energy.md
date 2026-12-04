@@ -27,6 +27,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 397d | [Run a steady compressible flow with the coupled algorithm (a gas with a large pressure ratio at low speed)](#all-speed-coupled) |
 | 397e | [Let compression heat a gas: what the total energy of the all-speed form does, and how to check it](#all-speed-total-energy) |
 | 397g | [Set the boundaries of a compressible flow: a total state at the inlet, a mass flow, a back pressure, open ends that let sound out](#all-speed-boundaries) |
+| 397h | [Compute a flow with shocks: the hybrid flux, a shock tube against its exact solution, and time steps that converge](#all-speed-shock-flux) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -1373,9 +1374,10 @@ same factor (the same Prandtl number); with the conductivity of air and
 a viscosity of 0.125 Pa s the middle of the gap of gallery 397d is 4.5 K
 colder and the mass flow 0.5 % larger.
 
-**Not yet.** Shocks (the limiters of AS3 and the shock flux of AS3b; the
-shock tubes are checked there). A restart is refused as for the low-Mach
-form (ENE006). The first-law table of a
+**Not yet.** A flow with shocks takes the limiters of stage AS3 and the
+shock flux of [recipe 397h](#all-speed-shock-flux), where the shock
+tubes are checked. A restart is refused as for the low-Mach form
+(ENE006). The first-law table of a
 time step has the rows of the low-Mach form (the viscous dissipation as
 "kinetic to heat", the pressure dilatation) and is not checked (BAL004);
 the rows of the total energy, the work on moving walls of a deforming
@@ -1394,9 +1396,9 @@ target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap
 ```
 
 **One command checks all of it.** It builds foehn, runs the tests of the
-all-speed form, the cases of gallery 397c to 397g and their pictures,
+all-speed form, the cases of gallery 397c to 397h and their pictures,
 and prints one line per step with the numbers of these recipes against
-the exact solutions, then `ALL 20 STEPS PASSED`:
+the exact solutions, then `ALL 33 STEPS PASSED`:
 
 ```
 python3 tools/check/all_speed.py
@@ -1520,8 +1522,8 @@ density (`upwind_faces` of `interior_faces`), those the limiter held back
 cells next to it ring (the first cell behind it is up to 15 % too high
 in the pressure, eight cells later the ringing is gone). The pressure
 far from the shock, the shock position, the mass flow and the total
-pressure loss are not touched by it; the hybrid flux of stage AS3b
-removes it.
+pressure loss are not touched by it; the hybrid flux removes it
+([recipe 397h](#all-speed-shock-flux)).
 
 **Reading the result.** `fields.vtkhdf` holds `mach`, `sound_speed`,
 `compressibility` ((∂ρ/∂p) at constant temperature), `total_energy`,
@@ -1566,8 +1568,144 @@ target/release/foehn flow examples/cases/flow/sound_pulse_open_tube.toml --out o
 ```
 
 **One command checks all of it** (the build, the tests, the cases of
-gallery 397c to 397g against their exact solutions, the pictures; one
-line per step and `ALL 20 STEPS PASSED`):
+gallery 397c to 397h against their exact solutions, the pictures; one
+line per step and `ALL 33 STEPS PASSED`):
+
+```
+python3 tools/check/all_speed.py
+```
+
+<a id="all-speed-shock-flux"></a>
+## 397h. Compute a flow with shocks: the hybrid flux, a shock tube against its exact solution, and time steps that converge
+
+**When.** A compressible flow (`[energy] density = "compressible"`,
+[recipe 397c](#all-speed-compressible)) with a shock: a nozzle or a
+valve above the critical pressure ratio, a shock tube, a pressure wave
+that steepens. The cases and their numbers are in [gallery
+397h](../gallery/energy.md#all-speed-shock-flux).
+
+**Switch the shock flux on.**
+
+```toml
+[compressible]
+flux = "hybrid"               # default "pressure-based"
+# blending_threshold = 0.005  # default; the flux is full at twice the value
+```
+
+With the default flux the cells behind a shock ring: the pressure of the
+first cell is 15 to 34 % of the jump too high. `"hybrid"` adds a central
+shock flux in the cells of a shock: the overshoot falls to 1 to 2.5 % in
+a steady nozzle and to 2 to 7 % behind a running shock, and the shock
+stands where the exact one does. The shock is then three to four cells
+wide. Nothing changes in the cells the sensor does not mark, and a run
+without a shock gives the same numbers with either value. Leave
+`blending_threshold` alone unless you study it: a larger value marks
+fewer cells and lets more of the ringing through (0.02: 3 to 10 % of
+the jump), a smaller one starts to act at the ends of rarefactions.
+
+**See where it acted.** `fields.vtkhdf` has the cell field
+`flux_blending` (0: the pressure-based flux; 1: the full shock flux).
+`flow.json` has `flux`, `blending_threshold`, `shock_faces` and
+`shock_faces_max` under `solves[].density.compressible`, and the run
+lists it in its limitations: "CMP008 the shock flux of the hybrid form
+acted on 11 of the 399 interior faces at the end of the run (2.8 %; at
+most 11 during the run)". The fluxes are first order on those faces. A
+band of marked cells that is not a shock (a large share of the faces, or
+cells in a smooth part of the flow) is a reason to look at the mesh
+there.
+
+**A steady run with a shock** needs nothing more than the settings of
+[recipe 397g](#all-speed-boundaries) (a start velocity, a pressure
+relaxation of 0.3). The iteration count stays about the same (416
+against 391 in the nozzle, 932 against 661 in the plane nozzle).
+
+**A time step with a shock must be converged.** Three outer iterations
+without relaxation, enough for sound waves, leave the steps open at a
+shock: the result is wrong (the shock of the Sod tube 20 cells from its
+place), and with four to six the run stops with a negative pressure
+(CMP003). Use under-relaxed outer iterations with a tolerance:
+
+```toml
+[time]
+scheme = "bdf2"
+time_step = 1e-6              # an acoustic Courant number of about 0.2
+
+[solver]
+outer_iterations = 25         # the most; a step stops at the tolerance
+outer_tolerance = 1e-8
+
+[solver.momentum]
+relaxation = 0.7              # 0.5 and 30 iterations at a pressure ratio of 30
+```
+
+The mass account of every step then closes to some 10⁻⁹ and a closed
+volume keeps its mass and its total energy. A warning BAL001 ("the
+relative mass imbalance reached …") says that steps were not converged:
+raise `outer_iterations`.
+
+**A shock tube with its exact solution.**
+
+```toml
+[analytic]
+type = "shock-tube"
+position = 0.5                # m, where the two states meet at t = 0
+left_pressure = 101325.0      # Pa, absolute
+left_temperature = 300.0      # K
+right_pressure = 10132.5
+right_temperature = 240.0
+# left_velocity, right_velocity (m/s, along x), default 0
+gas_constant = 287.0550228    # J/(kg K): 8.314462618 / molar mass
+heat_capacity_ratio = 1.3998287   # c_p / (c_p - R)
+
+[initial]
+from_analytic = true          # start from the two states
+```
+
+The tube lies along x. The gas needs constant heat capacities, and
+`gas_constant` and `heat_capacity_ratio` must be those of the material
+(R/M and c_p/(c_p − R/M)); the case is refused if a state is not
+positive or if the two states move apart so fast that a vacuum opens.
+Regions with start values (`[regions.*]`) do not run with the all-speed
+form yet, so this is the way to start from two states. With a line
+output along the tube that holds the temperature
+(`examples/cases/flow/shock_tube_sod.toml`), one command compares a run
+with the exact solution:
+
+```
+python3 -m tools.plot.shock_tube_exact output/tube_sod
+```
+
+It prints the mean errors of density, velocity and pressure, where each
+shock stands (in cells from its exact place) and the overshoot behind
+it. The run itself reports the error norms of velocity and pressure
+against the same solution (`errors` in `flow.json`).
+
+**What does not run yet.**
+
+- Expansions towards a vacuum and very strong shocks: two rarefactions
+  that move apart at Mach 1.27 or more, a pressure ratio of 100 at one
+  temperature, the ratio of 100 000 of Toro's third test. The run stops
+  in its first steps with a negative pressure (CMP003).
+- Behind a running shock 2 to 7 % of the jump are left as an overshoot
+  (1.7 % in the Sod tube, 6.5 % in the Lax tube).
+- A supersonic inflow (a wedge, an expansion corner): the next stage.
+- The coupled algorithm with the shock flux, stretched and unstructured
+  meshes at a shock, and shear layers that are not aligned with the mesh
+  have no check yet.
+- Turbulence, several ranks and the GPU, as for the whole all-speed form
+  ([recipe 397c](#all-speed-compressible)).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/shock_tube_sod.toml --out output/tube_sod
+python3 -m tools.plot.shock_tube_exact output/tube_sod
+target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_hybrid \
+    --set compressible.flux=hybrid
+```
+
+**One command checks all of it** (the build, the tests, the cases of
+gallery 397c to 397h against their exact solutions, the pictures; one
+line per step and `ALL 33 STEPS PASSED`):
 
 ```
 python3 tools/check/all_speed.py

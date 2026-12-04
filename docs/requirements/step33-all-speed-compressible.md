@@ -100,15 +100,21 @@ the absolute value (D239).
 - Gradients of pressure and density are limited at shocks. The fraction of
   faces where a limiter acts is written to the run record, so a
   first-order fallback is never silent (`CMP004`).
-- **Hybrid flux (D414, stage AS3b).** A central flux of the
-  Kurganov–Tadmor type is blended with the pressure-based flux by a fixed,
-  smooth function of the local Mach number and the local acoustic Courant
-  number (Kraposhin, Bovtrikova & Strijhak 2015). One flux per face for
-  mass, momentum and total energy, so the scheme stays conservative. Below
-  the blending threshold the function is exactly zero and the low-Mach
-  results do not change. The threshold has one fixed default and is a
-  named key; the blending field is an output and its activity a number of
-  the run record (`CMP008`).
+- **Hybrid flux (D414, stage AS3b).** The dissipative part of a central
+  flux of the Kurganov–Tadmor type is added to the pressure-based flux at
+  shocks. The same face coefficient acts on mass, momentum and total
+  energy, one flux per face, so the scheme stays conservative. The blending
+  is a fixed, smooth function of a shock sensor; where the sensor is below
+  its threshold the function is exactly zero and the low-Mach results do
+  not change by a bit. The threshold has one fixed default and is a named
+  key; the blending field is an output and its activity a number of the run
+  record (`CMP008`). *As built* (section 9.5): the sensor is the pressure
+  switch of Jameson, Schmidt & Turkel (1981) times a compression gate, not
+  the function of the local Mach number and the acoustic Courant number
+  this page planned at first (Kraposhin, Bovtrikova & Strijhak 2015): a
+  function of the Mach number alone would also act in smooth supersonic
+  flow, and the Courant number would make a steady result depend on the
+  step (D27).
 
 ### 3.3 Energy (D415)
 
@@ -249,8 +255,9 @@ every case runs bit for bit as before (D418).
 | `boundary.<name>.non_reflecting` | boolean, default `false` | AS3 | characteristic, non-reflecting form of a static-pressure inlet or outlet; time steps only (a steady run refuses it, `CMP001`) |
 | `boundary.<name>.relaxation_length` | number, m | AS3 | with `non_reflecting`: the length over which the boundary pressure relaxes to the given value (default: the largest extent of the domain) |
 | `compressible.limiter` | `"venkatakrishnan"` (default), `"barth-jespersen"`, `"none"` | AS3 | limiter of the linear reconstruction of the upwind-biased face density (faces above Mach 0.9). Venkatakrishnan's function with the domain scale of Wang (2000), ε = 0.05 (ρ_max − ρ_min); the default was fixed with V3. The gradients of the velocity and the temperature keep their own limiters (`[solver.momentum] limiter`, `[solver.energy] limiter`, D25 and D237) |
-| `compressible.flux` | `"pressure-based"` (default), `"hybrid"` | AS3b | `hybrid`: the blended central shock flux of D414. Whether it becomes the default is proposed with the results of AS3b |
-| `compressible.blending_threshold` | number | AS3b | the one parameter of the blending function; fixed default, set in AS3b from V2, V5 and V6 |
+| `compressible.flux` | `"pressure-based"` (default), `"hybrid"` | AS3b | `hybrid`: the shock flux of D414 at the faces of shock cells (section 9.5); elsewhere, and in a run without a shock, the pressure-based flux bit for bit. The default stays `"pressure-based"` until the maintainer decides with the numbers of section 9.5 |
+| `compressible.blending_threshold` | number > 0 | AS3b | with `flux = "hybrid"` only: the value of the pressure switch at which the shock flux starts; it is full at twice the value. Default 0.005, fixed with V2, V3 and V6 |
+| `analytic.type = "shock-tube"` | `position` (m), `left_pressure`, `right_pressure` (Pa, absolute), `left_temperature`, `right_temperature` (K), `left_velocity`, `right_velocity` (m/s, default 0), `gas_constant` (J/(kg K)), `heat_capacity_ratio` | AS3b | the exact solution of the Riemann problem of an ideal gas with constant heat capacities (Toro 2009, chapter 4), along x: start field (`[initial] from_analytic = true` sets pressure, velocity and temperature) and reference of the error norms (check V2). All-speed form only |
 | `[materials.<name>] density.form` | adds `"peng-robinson"`, `"soave-redlich-kwong"`, `"table-pt"` | AS4b | the equation of state of a real gas, with the critical data of the material (`critical_temperature`, `critical_pressure`, `acentric_factor`), or a table in (p, T) |
 
 ## 7. Diagnostics (`CMP`)
@@ -268,7 +275,7 @@ another meaning.
 | `CMP005` | error | AS3 | A total-pressure inlet without `total_temperature` in the all-speed form |
 | `CMP006` | note | AS3 | The outflow through faces of a pressure outlet is supersonic: the given pressure is not imposed there, the pressure of those faces is extrapolated from the cells. Listed in the limitations of the run (D199) with the number of faces. (A supersonic inflow, which needs all quantities, is not built) |
 | `CMP007` | note | AS3 | A transient all-speed run with a fixed-pressure boundary that is not `non_reflecting`: it reflects pressure waves; listed in the limitations of the run (D199) |
-| `CMP008` | note | AS3b | The hybrid flux was active on the stated fraction of the faces (field `flux_blending`) |
+| `CMP008` | note | AS3b | The shock flux of the hybrid form acted on the stated number and fraction of the interior faces at the end of the run, and on at most the stated number during the run (field `flux_blending`). Listed in the limitations of the run (D199) |
 | `CMP009` | error | AS4b | A real-gas state without a valid root of the equation of state, or outside the range of its table |
 | `CMP010` | note | AS1 | The acoustic Courant number is above one with BDF1 or BDF2: sound waves are damped; a smaller time step keeps them (`time.max_acoustic_cfl` from AS3). Listed in the limitations of the run (D199), not as a warning |
 
@@ -326,7 +333,8 @@ its steps to it.
 | AS1b | The coupled algorithm with the compressibility terms (D416): continuity row and pressure block of the preconditioner; same discrete equations as SIMPLEC (section 9.2). The coupled algorithm is a steady algorithm, so the sound pulse V1 stays with PISO | V6, V6b; V3 and V4 steady after AS3 | built 2026-12-04, waits for the maintainer's test |
 | AS2 | Total-energy residual on the temperature equation: the change of the pressure, kinetic energy and viscous work as a source per cell; the isentropic compressibility of a time step (section 9.3). The shock checks V2 and V5 moved to AS3b (they need its flux and the limiters of AS3), the ledger rows and the restart to AS4 | V1 and V1b with the energy, V6 and V6b unchanged; the total energy of a closed and of an open tube | built 2026-12-04, waits for the maintainer's test |
 | AS3 | Boundary conditions of 3.5 (total state, mass flow with the local density, supersonic outlets, non-reflecting ends); the upwind-biased face density above Mach 0.9 with its limiter and the reported fraction; the acoustic Courant limit of the adaptive step; the fields of section 8 (section 9.4). The flux study of 3.2 moved to AS3b, where the shock flux is built; turbulence with the all-speed form and the diffuser V4 to AS8 | V3; the mass-flow inlet and the non-reflecting ends against exact solutions | built 2026-12-04, waits for the maintainer's test |
-| AS3b | Hybrid flux (D414); the flux study of 3.2 (the Rhie–Chow pressure term at high Mach number) with the ringing behind the shocks of V3 as a judge | V2 (all four shock tubes), V5; V3 without ringing; V6 unchanged | planned |
+| AS3b | Hybrid flux (D414): the shock flux for mass, momentum and total energy with its sensor; the flux study of 3.2 with the ringing behind the shocks of V3 as a judge; the exact Riemann solution as start field and reference (section 9.5). The wedge V5 moved to AS3c: it needs a supersonic inflow | V2 (four shock tubes); V3 without ringing; V6 unchanged | built 2026-12-04, waits for the maintainer's test |
+| AS3c | Supersonic inflow (all quantities given at the boundary); wedge and expansion corner | V5 | planned |
 | AS4 | Moving mesh: grid flux in continuity and energy, wall work in the ledger, ranks | V7, V8 | planned |
 | AS4b | Real gas (D417) | V15 | planned |
 | AS5 | GPU parity (bitwise against the CPU) and timing on the T4; the pressure preconditioner fixed by measurement | V13 | planned (maintainer's Colab) |
@@ -335,8 +343,8 @@ its steps to it.
 | AS9 | Under-expanded jet; poppet valve on a flow bench and in blow-down (needs the engine mesher) | V9, V10 | not sized yet |
 | AS10 | Far field, plenum, liquids with a sound speed (water hammer), the semi-implicit variant | V11 | not sized yet |
 
-Order: AS1 with AS1b, then AS2 to AS4 in sequence (AS3b after AS3, AS4b
-after AS4); AS5 when the maintainer has time for the Colab run; AS7 and
+Order: AS1 with AS1b, then AS2 to AS4 in sequence (AS3b and AS3c after
+AS3, AS4b after AS4); AS5 when the maintainer has time for the Colab run; AS7 and
 AS8 in any order after AS3. None of AS1 to AS3 depends on the engine mesh
 track; AS4 needs only MS0, which is built. The motored engine (EN7) needs
 AS4. (AS6 was the coupled algorithm as a later stage; D416 made it AS1b.)
@@ -665,6 +673,148 @@ refused.
   the fields file holds the absolute one (D239 did not reach the line
   output).
 
+### 9.5 Stage AS3b as built (2026-12-04)
+
+`[compressible] flux = "hybrid"` adds a shock flux to the pressure-based
+flux at the faces of shock cells. Without the key, and in every cell the
+sensor does not mark, the run is the one of AS3 bit for bit.
+
+- **The flux.** With κ_f the blending of a face (0 to 1), a_f a wave
+  speed and |S_f| the face area, k_f = κ_f ½ a_f |S_f|, and the face gets
+  for mass, momentum and total energy
+
+  ṁ_f += k_f (ρ_P − ρ_N), F_f += k_f ρ̄ (u_P − u_N),
+  E_f += k_f [ρ̄ (H_P − H_N) − (p_P − p_N)]:
+
+  the dissipative part of the central scheme of Kurganov & Tadmor (2000)
+  with one speed for both sides, written for the variables of this solver
+  (ρ̄ the mean density of the two cells, H the total enthalpy; with the
+  total enthalpy that the mass part carries across the face the energy
+  part is the jump of ρE = ρH − p). The central part of their flux is the
+  flux the solver has already. The mass part enters the pressure
+  correction through ρ′ = ψ p′ (an implicit diffusion of the pressure),
+  the momentum part the
+  momentum matrix, the energy part the temperature matrix with k ρ̄ c̄_p
+  and the remainder as a source; the shock flux is left out of the
+  Rhie–Chow memory terms, so the result does not depend on the step or
+  the relaxation (D27). Cell values are taken, not limited
+  reconstructions: with them 9 % of the jump stayed as an overshoot.
+- **The sensor.** κ_f = B(max(ν_P, ν_N), ν₀) · B(max(σ_P, σ_N), σ₀) with
+  B(x, x₀) = 0 up to x₀, 1 from 2 x₀ and a cubic in between. ν is the
+  pressure switch of Jameson, Schmidt & Turkel (1981) of a cell,
+  |Σ (p_N − p_c)/d| / Σ (p_N + p_c)/d over its faces with the absolute
+  pressure; ν₀ is `compressible.blending_threshold`, default 0.005. σ is
+  the largest compression of a cell, max(0, (u_P − u_N)·n̂)/c over its
+  faces, with the fixed threshold 0.02: a shock compresses, a rarefaction
+  and a contact surface do not. Both are cell values: a face-wise
+  compression gate broke a plane shock in two dimensions (the plane
+  nozzle failed at iteration 127), because the faces along the shock
+  carried no flux. a_f = 2 |c_f − |u_n||, at least ¼ c_f and at most
+  |u_n| + c_f: twice the speed of the slower sound wave across the face.
+  With it a shock takes about one cell on either side at any strength.
+- **The sensor in the iterations.** κ follows the fields and the fields
+  follow κ: a face at the edge of a shock can go on and off in a cycle of
+  two iterations. In a steady run κ is therefore under-relaxed by 0.5
+  between iterations (without it the nozzle at 0.5 p₀ ends in a cycle).
+  Within a time step κ only grows from one outer iteration to the next
+  (the first one takes it from the fields): the outer iterations of a
+  step then converge with a fixed κ. Without it six of the 680 steps of
+  the Sod tube and every sixteenth step of the Lax tube ended in such a
+  cycle, the mass account of the step open at 10⁻⁶ to 10⁻⁵ (BAL001); a
+  relaxation of 0.5 was not enough there.
+- **Why this form (the flux study).** The compression alone as a sensor
+  smears weak shocks over ten cells and would act in a shear layer on a
+  mesh that is not aligned with it; the pressure switch alone leaves 3 to
+  10 % overshoot with a threshold of 0.02 and smears the rarefaction of
+  the Sod tube with 0.005; the full speed |u_n| + c gives shocks of 10 to
+  14 cells. The Rhie–Chow pressure term was left as it is: the two
+  published scalings of section 3.2 were not compared, since the shock
+  flux removes the ringing they were to be judged by (open; the term is
+  the one of AS1, checked by V1 and V6). The nozzle of V3 on 120 cells
+  (shock offset in cells; cells that differ by more than 2 % of the jump;
+  overshoot behind the shock in % of the jump; iterations):
+
+  | Back pressure / p₀ | Mach in front | pressure-based | hybrid |
+  |---|---|---|---|
+  | 0.5 | 2.46 | +0.35; 6; 21.9 %; 409 | +0.20; 6; 2.5 %; 456 |
+  | 0.6784 | 2.07 | +0.29; 7; 19.8 %; 391 | +0.05; 5; 1.3 %; 416 |
+  | 0.85 | 1.70 | +0.32; 7; 17.2 %; 472 | +0.08; 4; 0.8 %; 427 |
+  | 0.95 | 1.40 | +0.33; 8; 15.4 %; 673 | −0.16; 6; 0.9 %; 616 |
+
+  The shock flux acts on 8 of the 119 interior faces (at most 12 during
+  the run); the mass flow of the two forms is the same to 6·10⁻⁶. The
+  plane nozzle (2880 cells) converges in 932 iterations against 661, with
+  the shock flux on 90 of its 5564 faces.
+- **Shock tubes (V2).** `[analytic] type = "shock-tube"` is the exact
+  Riemann solution (Toro 2009, chapter 4; the five star states of his
+  table are reproduced by the Rust and by the Python implementation) as
+  start field and reference. Four tubes of 400 cells, BDF2, compared at
+  the end time with `tools/plot/shock_tube_exact.py` (mean errors of
+  density, velocity and pressure over the largest density, sound speed
+  and pressure; shock offset in cells; overshoot in % of the jump):
+
+  | Tube | hybrid | pressure-based |
+  |---|---|---|
+  | Sod (pressure ratio 10) | 0.0026, 0.0050, 0.0020; +0.02; 1.7 % | 0.0024, 0.0038, 0.0018; −0.54; 34.1 % |
+  | Lax (moving left state) | 0.0135, 0.0027, 0.0029; +0.01; 6.5 % | 0.0123, 0.0021, 0.0028; −0.46; 27.2 % |
+  | Two rarefactions (Mach 0.845 apart) | 0.0035, 0.0049, 0.0035; no shock | 0.0040, 0.0056, 0.0038 |
+  | Strong (pressure ratio 30) | 0.0025, 0.0066, 0.0016; +0.06; 6.2 % | 0.0027, 0.0062, 0.0019; −0.24; 28.1 % |
+
+  The shock flux acts on 9 to 11 of the 399 faces (at most 14; in the
+  tube without a shock weakly on 4, at the inner ends of the
+  rarefactions). The closed Sod tube keeps its mass to 2·10⁻⁹ and its
+  total energy to 1.4·10⁻¹⁰ J of 1.9 J; the mass account of every step
+  of the four tubes closes to 3·10⁻⁹. The mean errors are those of the
+  contact surface (five to eight cells wide with both forms) and of the
+  corners of the rarefaction, where both forms are the same scheme; the
+  shock flux changes the shock: its place and the overshoot behind it.
+- **Low Mach number (V6).** The lid cavity of V6 with `flux = "hybrid"`
+  is the pressure-based run bit for bit: no face is marked, `CMP008` is
+  not raised.
+- **Outputs.** The cell field `flux_blending` (the largest κ of the faces
+  of a cell); `flow.json` `density.compressible.flux`,
+  `blending_threshold`, `shock_faces`, `shock_faces_max`; the note
+  `CMP008` in the limitations of the run; the feature row
+  `compressible.hybrid_flux`. Pictures: `tools/plot/shock_flux.py`.
+- **Found: the outer iterations of a time step at a shock.** With both
+  flux forms the outer iteration of a PISO step converges slowly at a
+  shock (a factor of about 0.5 per iteration at first, then 0.8). Three
+  iterations without relaxation, the setting of the smooth cases, run to
+  the end with the shock of the Sod tube 20 cells from its place and the
+  mass account of the steps open at 3·10⁻⁴ (BAL001); four to six fail
+  with a negative pressure (CMP003); eight run with a mass drift of 5 to
+  8·10⁻⁴. The tubes run with `[solver.momentum] relaxation = 0.7` and up
+  to 25 outer iterations
+  (`outer_tolerance = 1e-8`; 22 on average in the Sod tube, 25 in every
+  step of the Lax tube). More pressure correctors do not help. With the
+  same settings the pressure-based flux leaves steps of the Lax tube
+  open at 10⁻⁷ (BAL001). This is the cost of the segregated energy
+  coupling of section 9.3 at a shock (risk A3); it is not worked on
+  without the maintainer's go.
+- **Limits found.** A start with a vacuum between two rarefactions (Mach
+  2.7 apart: Toro's test 2; Mach 1.27 fails too), a pressure ratio of 10⁵
+  (Toro's test 3) and a ratio of 100 at one temperature fail in the first
+  steps with a negative pressure (CMP003); the likely cause, not
+  examined further, is that the pressure correction takes the density
+  change as linear in the pressure change. A ratio of 30 at one
+  temperature needs a
+  relaxation of 0.5 and up to 30 outer iterations. The cases of V2 are
+  therefore the moderate ones of the table; section 5 says the same for
+  shocks above about Mach 3.
+- **Open.** 6 to 7 % of the jump stay as an overshoot behind the shocks
+  of the Lax tube and of the ratio 30; the two-rarefaction tube keeps
+  start-up wiggles of the velocity in its middle. The observed order at a
+  shock and the entropy condition of V2 are not measured. The coupled
+  algorithm with the shock flux has no check. The shock flux has no code
+  for faces between ranks and no device kernels: several ranks and a GPU
+  backend are refused for the whole all-speed form until AS4 and AS5
+  (CMP001). The pressure switch has no check on a stretched or an
+  unstructured mesh. Whether `"hybrid"` becomes the default is the
+  maintainer's decision.
+- **Moved.** The wedge and the expansion corner (V5) to a stage of their
+  own, AS3c: they need a supersonic inflow, where all quantities are
+  given at the boundary, and AS3 built none.
+
 ## 10. Checks
 
 D201: exact solutions and measurements only; no numbers of other codes.
@@ -673,10 +823,10 @@ D201: exact solutions and measurements only; no numbers of other codes.
 |---|---|---|---|---|
 | V1 | Sound pulse in a tube, one and two dimensions | exact (linear acoustics) | AS1 | speed, damping against step and mesh, order. **AS1, AS2:** one dimension, `sound_pulse_tube.toml`, at the isentropic speed 347.2 m/s since AS2: velocity error 1.0·10⁻³ (L2) and 3.1·10⁻³ (largest), pressure 2.7·10⁻³; observed order 1.99; the pulses 42 mK warm, the gas of the start pulse 85 mK cold; total energy to 2·10⁻¹⁴ J; at an acoustic Courant number of 2.8 (eight outer iterations) the pulses keep 94 % of their height. Two dimensions: the tone burst `sound_burst_box.toml` as a picture; the exact two-dimensional pulse is open |
 | V1b | A closed tube filled through an inlet | exact for a uniform pressure and no conduction: p/p₀ = exp(γ u t/L), M/M₀ = 1 + (exp(γ u t/L) − 1)/γ, T(x) = T_in (1 − x/L)^(−(γ − 1)) up to the contact at L (1 − e^(−u t/L)) and T_in e^((γ − 1) u t/L) behind it | AS1, AS2 | **AS2:** `compressible_tube_filling.toml`: pressure ratio 1.150254 to 1.150257 against 1.150254 after 10 ms, mass ratio 1.107349 against 1.107337 (the time error of BDF1), 312.239 K at the closed end against 312.238 K; without conduction the total energy rises by (h_s + ½u²) ΔM to 7·10⁻¹¹; the mass account of every step to 5·10⁻⁹ with twelve outer iterations. (AS1 alone, at constant temperature: e^(u t/L)) |
-| V2 | Shock tubes: Sod, Lax, two rarefactions, strong shock | exact Riemann solution (Toro 2009) | AS3b | shock position and plateaus, total energy to round-off, order near 1 at the shock, entropy never falls |
-| V3 | Converging–diverging nozzle | exact quasi-one-dimensional theory | AS3 | choked mass flow, shock position against back pressure, total pressure loss. **AS3:** `nozzle_shock.toml`, A/A* = 1 + 2.2 (x/l − 1.5)² on one row of 120 cells, steady: mass flow 3.1·10⁻⁵ below the choked one; shock at 2.107 l against 2.099 l for a back pressure of 0.6784 p₀ (a third of a cell), within 0.009 l for nine back pressures from 0.5 to 0.98 p₀ (shock Mach numbers 1.25 to 2.46); total pressure behind the shock 0.6879 against 0.6882 p₀; pressure within 1.4·10⁻³ in front of the shock and 3·10⁻⁴ behind it, total enthalpy within 2·10⁻⁴, outside the cells that ring; supersonic outlet at Mach 3.359 against 3.344 and 0.01640 p₀ against 0.01640. The coupled algorithm gives the same shock at 0.68 and 0.85 p₀ in 99 and 68 iterations (SIMPLEC 391 and 472) |
+| V2 | Shock tubes: Sod, Lax, two rarefactions, strong shock | exact Riemann solution (Toro 2009) | AS3b | shock position and plateaus, total energy to round-off, order near 1 at the shock, entropy never falls. **AS3b:** `shock_tube_sod.toml`, `shock_tube_lax.toml`, `shock_tube_two_rarefactions.toml`, `shock_tube_strong.toml` on 400 cells with the hybrid flux: shocks within 0.06 cells of the exact place (pressure-based: 0.24 to 0.54 cells behind), overshoot behind the shock 1.7 % (Sod), 6.5 % (Lax) and 6.2 % (ratio 30) of the jump against 27 to 34 %; mean errors of density, velocity and pressure 0.16 to 1.35 % (table of section 9.5); mass of the closed Sod tube to 2·10⁻⁹, total energy to 1.4·10⁻¹⁰ J, the mass account of every step to 3·10⁻⁹. The tubes are moderate ones: Toro's tests 2 and 3 fail at the start (section 9.5). Order and entropy condition are not measured yet |
+| V3 | Converging–diverging nozzle | exact quasi-one-dimensional theory | AS3 | choked mass flow, shock position against back pressure, total pressure loss. **AS3:** `nozzle_shock.toml`, A/A* = 1 + 2.2 (x/l − 1.5)² on one row of 120 cells, steady: mass flow 3.1·10⁻⁵ below the choked one; shock at 2.107 l against 2.099 l for a back pressure of 0.6784 p₀ (a third of a cell), within 0.009 l for nine back pressures from 0.5 to 0.98 p₀ (shock Mach numbers 1.25 to 2.46); total pressure behind the shock 0.6879 against 0.6882 p₀; pressure within 1.4·10⁻³ in front of the shock and 3·10⁻⁴ behind it, total enthalpy within 2·10⁻⁴, outside the cells that ring; supersonic outlet at Mach 3.359 against 3.344 and 0.01640 p₀ against 0.01640. The coupled algorithm gives the same shock at 0.68 and 0.85 p₀ in 99 and 68 iterations (SIMPLEC 391 and 472). **AS3b:** with `flux = "hybrid"` the overshoot behind the shock is 0.8 to 2.5 % of the jump against 15 to 22 %, the shock within 0.2 cells of the exact place, for back pressures of 0.5 to 0.95 p₀ (table of section 9.5) |
 | V4 | Transonic diffuser, weak and strong shock | measurements of Bogar, Sajben & Kroutil (1983); comparison only, no data in the repository until the terms are known | AS8 (it needs a turbulence model, which the all-speed form refuses until then) | wall pressure, shock position; the strong case separates and is hard for RANS: a number, not a promise |
-| V5 | Supersonic wedge and expansion corner | exact (oblique shock relations, Prandtl–Meyer) | AS3b | shock angle, states behind |
+| V5 | Supersonic wedge and expansion corner | exact (oblique shock relations, Prandtl–Meyer) | AS3c (it needs a supersonic inflow) | shock angle, states behind |
 | V6 | Low-Mach limit: lid cavity, the 7c cavity with a large temperature difference, a step | our own low-Mach results on the same mesh and their references | AS1 | the difference falls with the Mach number squared; no checkerboard; steady state independent of the step. **AS1:** the lid cavity with a lid 3 K warmer, `cavity_re100_compressible.toml`, Mach 0.003: 4·10⁻⁷ of the lid velocity from the low-Mach form (M² = 7·10⁻⁶), the same 446 iterations, the same pressure level of the closed cavity. The 7c cavity with gravity and the step follow with their stages (gravity AS4, turbulence AS3) |
 | V6b | A gas film: an ideal gas at one temperature creeping through a gap with a pressure ratio of 2 | exact for h/L → 0 and Re h/L → 0: the Reynolds equation of a gas film, p² linear, mass flow h³(p₁² − p₂²)/(24 μ R T L) (Reynolds 1886; Harrison 1913; the limit without slip of Arkilic, Schmidt & Breuer 1997) | AS1b | a density change by a factor of 2 at Mach 0.004, which the low-Mach form cannot give; SIMPLEC and the coupled algorithm on the same solution. **AS1b:** `gas_film_gap.toml`: mass flow of observed order 2.02 on 100 × 16 to 400 × 64 cells, on N cells across the gap 1 + 2/N² times the exact value to 2·10⁻⁵, extrapolated within 3·10⁻⁵; pressure within 1 Pa away from the ends; 27, 74 and 247 coupled iterations, SIMPLEC 385 on the first mesh with the same mass flow to 3·10⁻⁸ (3·10⁻¹⁰ with both converged to 10⁻¹¹); the low-Mach form 0.66668 of the mass flow. **AS2:** with the total energy and a model gas of the Prandtl number of air the same numbers (on N cells 1·10⁻⁵ and 1·10⁻⁶, extrapolated within 3·10⁻⁵), the gas within 10⁻³ K of the walls, the heat balance closed to 10⁻¹⁰ W. Within one gap height of the outlet the velocity differs by 1 to 2 % on every mesh (the outlet condition, not the scheme) |
 | V7 | Moving mesh: (a) uniform state on a swinging mesh; (b) closed piston, isentropic; (c) piston pushed into a gas at constant speed (exact shock); (d) piston pulled away (exact rarefaction) | exact | AS4 | round-off for (a); p V^γ and entropy for (b); shock speed for (c); mass and total energy to round-off; the wall work row |
@@ -694,9 +844,9 @@ D201: exact solutions and measurements only; no numbers of other codes.
 | Id | Risk | Mitigation |
 |---|---|---|
 | A1 | Non-symmetric pressure matrix; multigrid less effective at transonic speed | the time term strengthens the diagonal; two preconditioners measured in AS1 and AS5; Jacobi as the fall-back. *Seen in AS1b:* on cells with an aspect ratio of several hundred BiCGStab with the multigrid of the symmetric part fails (section 9.2); open until AS5 |
-| A2 | Rhie–Chow damping wrong at high Mach number: smeared or wiggly shocks | the flux study of AS1 with V1 and V6 as judges; the hybrid flux takes over at shocks |
-| A2b | The hybrid flux acts where it should not (boundary layers, low-Mach zones) or switches in time | fixed default, smooth function, blending field written out, V6 must stay unchanged with the flux on |
-| A3 | Outer iterations per step grow at strong coupling (start of a blow-down) | Newton linearisation; both Courant numbers; the coupled algorithm |
+| A2 | Rhie–Chow damping wrong at high Mach number: smeared or wiggly shocks | the flux study of AS1 with V1 and V6 as judges; the hybrid flux takes over at shocks. *Seen in AS3:* 15 to 22 % overshoot behind a shock; *AS3b:* 1 to 2.5 % with the hybrid flux in the nozzle, 2 to 7 % in the tubes (section 9.5) |
+| A2b | The hybrid flux acts where it should not (boundary layers, low-Mach zones) or switches in time | fixed default, smooth function, blending field written out, V6 must stay unchanged with the flux on. *AS3b:* a pressure switch times a compression gate; V6 bit for bit; the blending did switch between iterations: relaxed in a steady run, only growing within a time step (section 9.5). Shear layers on unaligned meshes are not checked yet |
+| A3 | Outer iterations per step grow at strong coupling (start of a blow-down) | Newton linearisation; both Courant numbers; the coupled algorithm. *Seen in AS3b:* a time step with a shock needs up to 25 under-relaxed outer iterations (section 9.5); open |
 | A4 | The total energy loses digits of the temperature at low Mach number or at high speed | residual in total energy, solve for the temperature increment; pressure relative to the operating pressure; V6 checks it |
 | A5 | Sound waves from the start fields | damped first phase (BDF1); start fields that fit together (D45) |
 | A6 | Wave reflection at fixed-pressure boundaries | non-reflecting conditions in AS3; `CMP007` |
@@ -739,7 +889,9 @@ abstracts and on the textbook form of the methods.
 - P. Bartholomew, F. Denner, M. H. Abdol-Azis, A. Marquis & B. van Wachem, Journal of Computational Physics 375, 2018 (momentum-weighted interpolation).
 - M.-S. Liou, Journal of Computational Physics 214, 2006 (AUSM⁺-up).
 - A. Kurganov & E. Tadmor, Journal of Computational Physics 160, 2000 (central scheme).
-- M. Kraposhin, A. Bovtrikova & S. Strijhak, Procedia Computer Science 66, 2015 (central flux blended with PISO).
+- M. Kraposhin, A. Bovtrikova & S. Strijhak, Procedia Computer Science 66, 2015 (central flux blended with PISO; the idea of D414. The blending of section 9.5 is an own form, the paper's formulas were not used).
+- A. Jameson, W. Schmidt & E. Turkel, AIAA Paper 81-1259, 1981 (the pressure switch as a shock sensor).
+- G. A. Sod, Journal of Computational Physics 27, 1978; P. D. Lax, Communications on Pure and Applied Mathematics 7, 1954 (the shock tubes of check V2).
 - T. J. Poinsot & S. K. Lele, Journal of Computational Physics 101, 1992 (characteristic boundary conditions).
 - D. H. Rudy & J. C. Strikwerda, Journal of Computational Physics 36, 1980 (non-reflecting outflow with a relaxation of the pressure).
 - T. J. Barth & D. C. Jespersen, AIAA Paper 89-0366, 1989; V. Venkatakrishnan, Journal of Computational Physics 118, 1995; Z. J. Wang, International Journal for Numerical Methods in Fluids 33, 2000 (limiters of a linear reconstruction and the domain scale of the threshold).

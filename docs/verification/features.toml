@@ -1443,7 +1443,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_settings_are_checked", what = "what the stage does not run with is refused with CMP001, a density without a pressure dependence with CMP002, a pressure that is not positive with CMP003" },
 ]
 gaps = [
-  "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact), no unsteady flow with a shock yet (the shock tubes of stage AS3b)",
+  "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact) and the shock tubes of compressible.hybrid_flux (exact)",
   "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
   "laminar, an ideal gas, on the CPU, one rank: turbulence, gravity, regions, species, sprays, immersed bodies, radiation, deforming meshes, GPU backends and real gas are refused (CMP001, CMP002)",
   "on cells several hundred times longer than high (air in a gap of 10 µm over 20 mm) the pressure solve, BiCGStab with the multigrid of the symmetric part, does not converge and the run stops with CMP003; the preconditioner is settled with stage AS5",
@@ -1491,7 +1491,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::gas_film_follows_the_square_root_law", what = "the gas film stays within 10⁻³ K of its walls and its heat balance closes to 10⁻⁷ W (measured 10⁻¹⁰ W of the 0.07 W that friction and expansion exchange)" },
 ]
 gaps = [
-  "across a steady normal shock the total enthalpy is kept (the nozzle of compressible.boundaries); the shock tubes (V2) and the wedge (V5) need the shock flux of stage AS3b",
+  "across a steady normal shock the total enthalpy is kept (the nozzle of compressible.boundaries) and a closed shock tube keeps its total energy (compressible.hybrid_flux); the wedge (V5) needs a supersonic inflow (stage AS3c)",
   "the work of the viscous stress is checked as a sum (the lid cavity), not as a field: a Couette flow heated by its friction needs a periodic mesh, which the variable density does not run on",
   "the terms of the total energy are explicit in the outer iteration: a time step takes three outer iterations below an acoustic Courant number of one and eight to twelve above it; one diverges",
   "the first-law table of a time step has the rows of the low-Mach form and is not checked (BAL004); the total energy of the domain is reported at the start and at the end of a run only (ledger rows: stage AS4)",
@@ -1522,7 +1522,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_settings_are_checked", what = "a total-pressure inlet without total_temperature (CMP005), non_reflecting in a steady run (CMP001), the keys of the stage without the all-speed form" },
 ]
 gaps = [
-  "the cells next to a shock ring: the pressure of the first cell behind it is up to 15 % too high, eight cells later the ringing is gone; the pressure-based flux has no shock sensor (the hybrid flux of stage AS3b)",
+  "with the default flux the cells next to a shock ring: the pressure of the first cell behind it is up to 15 % too high, eight cells later the ringing is gone; [compressible] flux = \"hybrid\" removes it (compressible.hybrid_flux)",
   "a steady run does not start from a gas at rest (CMP003 in the second iteration): the cases start with 20 m/s and a pressure relaxation of 0.3",
   "a shock in the last cells before the outlet does not converge (a back pressure of 0.25 of the total pressure in the nozzle); a shock of Mach 1.04 right behind the throat stalls at a residual of 4·10⁻⁷",
   "an unchoked nozzle converges slowly with SIMPLEC (the residual halves every 500 iterations)",
@@ -1530,6 +1530,41 @@ gaps = [
   "no case for the backflow with a total temperature, for a choked inlet or for a mass-flow inlet in a steady run; supersonic inflow, plenum and far-field boundaries are not built",
   "non-reflecting ends are checked with a plane wave normal to the boundary only; 2.4 % of it comes back with the default relaxation length",
   "no reference-data case: the transonic diffuser (V4) needs a turbulence model (stage AS8); one mesh family (a slender nozzle)",
+]
+
+[[feature]]
+id = "compressible.hybrid_flux"
+area = "Flow models"
+title = "Hybrid flux of the all-speed form: a central shock flux in the cells of a shock (stage AS3b)"
+switch = "[energy] density = \"compressible\" with [compressible] flux = \"hybrid\""
+decisions = ["D414"]
+model = true
+range = { mach = [0.0, 2.5] }
+evidence = [
+  { kind = "exact", case = "shock_tube_sod", what = "the shock tube of Sod on 400 cells against the exact Riemann solution (check V2): mean errors of density, velocity and pressure 0.26 %, 0.50 % and 0.20 %, the shock 0.02 cells from its exact place, the pressure behind it 1.7 % of the jump too high (34 % and half a cell with the pressure-based flux); the closed tube keeps its mass to 2·10⁻⁹ and its total energy to 1.4·10⁻¹⁰ J", doc = "docs/gallery/energy.md#all-speed-shock-flux" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::sod_shock_tube_follows_the_exact_solution", what = "mean errors, shock within a quarter of a cell, overshoot below 4 %, mass to 10⁻⁷ and total energy to 10⁻⁸ J, no warning of the mass account, the faces of the shock flux listed (CMP008); the pressure-based flux leaves more than 20 %" },
+  { kind = "exact", case = "shock_tube_lax", what = "the shock tube of Lax (a strong contact surface, a moving left state): mean errors 1.35 %, 0.27 % and 0.29 %, the shock 0.01 cells from its place, 6.5 % overshoot (27 % with the pressure-based flux)", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
+  { kind = "exact", case = "shock_tube_two_rarefactions", what = "one gas moving apart at Mach 0.845 to either side, no shock: mean errors 0.35 %, 0.49 % and 0.35 %; the shock flux acts weakly on four faces", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
+  { kind = "exact", case = "shock_tube_strong", what = "a pressure ratio of 30 at one temperature, a shock of Mach 2.2 with supersonic gas behind it: mean errors 0.25 %, 0.66 % and 0.16 %, the shock 0.06 cells from its place, 6.2 % overshoot (28 %)", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::shock_tubes_follow_the_exact_solutions", what = "the three tubes: mean errors, shocks within a quarter of a cell, overshoot below 10 %, every step converged (no warning)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::shock_flux_removes_the_ringing_behind_the_nozzle_shock", what = "the nozzle of check V3 at four back pressures (Mach 1.4 to 2.5 in front of the shock): overshoot behind the shock below 4 % of the jump (measured 0.8 to 2.5 %; more than 12 % with the pressure-based flux), the shock within 0.3 cells, the choked mass flow to 10⁻⁴" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::riemann_solution_is_that_of_the_textbook", what = "[analytic] type = \"shock-tube\": the pressure and the velocity between the waves of the five tests of Toro (2009), the states of the Sod tube along x" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::shock_flux_is_off_at_low_mach", what = "the lid cavity at Mach 0.003 with the key set is the pressure-based run bit for bit: no face marked, no CMP008 (check V6)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::shock_flux_holds_a_plane_shock", what = "the plane nozzle (2880 cells): converges with the shock flux on every face of the shock cells, the mass flow of the pressure-based flux to 10⁻⁴" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::blending_function_is_smooth", what = "the blending is zero up to the threshold, one from twice the threshold, monotone and smooth in between" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::shock_flux_settings_are_checked", what = "blending_threshold without the hybrid flux or not positive, the shock tube without the all-speed form, with a state that is not positive or with a vacuum between the waves" },
+]
+gaps = [
+  "a time step with a shock needs under-relaxed outer iterations until it has converged ([solver.momentum] relaxation = 0.7 and up to 25 of them; 0.5 and 30 at a pressure ratio of 30); three without relaxation put the shock of the Sod tube 20 cells from its place (BAL001), four to six end with a negative pressure (CMP003), with either flux",
+  "strong expansions and very strong shocks fail at the start with a negative pressure (CMP003): two rarefactions that leave nearly a vacuum (Toro's test 2; Mach 1.27 apart fails too), a pressure ratio of 100 000 (Toro's test 3) and a ratio of 100 at one temperature",
+  "6 to 7 % of the jump are left as an overshoot behind the shocks of the Lax tube and of the pressure ratio 30; in the nozzle the pressure leaves the exact curve two cells in front of the shock",
+  "the tube with two rarefactions keeps wiggles of the start in its middle, and the shock flux acts weakly on four faces at the inner ends of the rarefactions",
+  "the observed order at a shock and the entropy condition (check V2) are not measured",
+  "no check with the coupled algorithm, on a stretched or an unstructured mesh, or of a shear layer that is not aligned with the mesh (where the compression gate could open)",
+  "no oblique shock: the wedge and the expansion corner (check V5) need a supersonic inflow (stage AS3c)",
+  "the sensor follows the outer iterations: relaxed by 0.5 in a steady run, only growing within a time step, so the faces a step marks depend on its iterates (a face marked by an early iterate stays marked for that step)",
+  "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, several ranks, the GPU",
+  "no reference-data case",
 ]
 
 # ---------------------------------------------------------------- rotating machinery

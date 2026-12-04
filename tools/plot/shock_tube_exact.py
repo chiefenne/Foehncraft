@@ -8,6 +8,13 @@ surface between them, all straight lines from (x0, 0) in the x-t plane.
 Python only, no other module: the plot tool `tools.plot.shock_flux` and
 the check command `tools/check/all_speed.py` both take the solution from
 here; the solver has the same solution as `[analytic] type = "shock-tube"`.
+
+    python3 -m tools.plot.shock_tube_exact RUN [RUN ...]
+
+prints the errors of runs against the exact solution (a run needs a line
+output along the tube with the temperature, as the cases
+`examples/cases/flow/shock_tube_*.toml` have it); without a run it prints
+the pressure and the velocity between the waves of the five tests of Toro.
 """
 
 import math
@@ -222,9 +229,36 @@ def errors(run):
     return out
 
 
+def report(run):
+    """One line for a run: the mean errors and the shocks."""
+    e = errors(run)
+    text = (
+        f"{run}: t = {1000.0 * e['time']:.3f} ms, {e['points']} points; mean error of the density "
+        f"{e['density']:.4f}, the velocity {e['velocity']:.4f}, the pressure {e['pressure']:.4f} "
+        "(over the largest density, sound speed and pressure of the two states)"
+    )
+    for s in e["shocks"]:
+        if s["cells_off"] is None:
+            text += f"; {s['side']} shock not found"
+        else:
+            text += (
+                f"; {s['side']} shock {s['cells_off']:+.2f} cells from x = {s['exact']:.4f} m, "
+                f"overshoot {100.0 * s['overshoot']:.1f} % of its jump"
+            )
+    return text
+
+
 if __name__ == "__main__":
-    # the pressure and the velocity between the waves of the five tests of
-    # Toro (2009), table 4.1, for gamma = 1.4
+    import sys
+
+    # runs of a case with `[analytic] type = "shock-tube"` and a line
+    # output along the tube: their errors against the exact solution
+    for run in sys.argv[1:]:
+        print(report(run))
+    if len(sys.argv) > 1:
+        sys.exit(0)
+    # no run: the pressure and the velocity between the waves of the five
+    # tests of Toro (2009), table 4.1, for gamma = 1.4
     for name, l, r in (
         ("1", (1.0, 0.0, 1.0), (0.125, 0.0, 0.1)),
         ("2", (1.0, -2.0, 0.4), (1.0, 2.0, 0.4)),
