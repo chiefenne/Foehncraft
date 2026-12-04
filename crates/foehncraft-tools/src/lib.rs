@@ -41,6 +41,7 @@ pub mod session;
 pub mod spray;
 pub mod structure;
 pub mod study;
+pub mod suite;
 pub mod system;
 
 /// Format of the result envelope.
@@ -441,6 +442,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<study::Scalar>(),
         entry::<study::Poisson>(),
         entry::<study::G1>(),
+        entry::<suite::Suite>(),
         entry::<journal::Replay>(),
         entry::<chemistry::Reactor>(),
         entry::<chemistry::Equilibrium>(),

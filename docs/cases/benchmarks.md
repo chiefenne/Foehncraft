@@ -23,6 +23,10 @@ override the file (`foehn bench g1 --help`).
 | `bench/g1_cpu_poly_2m_shuffled.toml` | CPU | generated, 2 M polyhedra, shuffled | the same, worst-case ordering | [gallery 7](../gallery/benchmarks.md#g1-stage1), [recipe 10](../recipes/benchmarks.md#g1-stage1) |
 | `bench/g1_cpu_tet_2m.toml` | CPU | generated, 2 M tetrahedra, natural | G1 rerun on tetrahedra | [gallery 7](../gallery/benchmarks.md#g1-stage1), [recipe 10](../recipes/benchmarks.md#g1-stage1) |
 | `bench/g1_gpu_poly_4m.toml` | GPU and CPU | generated, 4 M polyhedra, natural | the GPU verdict rerun on polyhedra (fits a Colab T4) | [recipe 10](../recipes/benchmarks.md#g1-stage1) |
+| `bench/suite_channel_sst.toml` | CPU, GPU | generated 3D box, resized by `foehn bench suite` | benchmark suite case 1: steady k-omega SST channel, fixed iteration count, check = kinetic energy | [gallery 393b](../gallery/benchmarks.md#bench-suite), [recipe 393b](../recipes/benchmarks.md#bench-suite) |
+| `bench/suite_cavity_transient.toml` | CPU, GPU | generated 3D box, resized by `foehn bench suite` | benchmark suite case 2: transient lid-driven cavity (PISO, BDF2), fixed step count | [gallery 393b](../gallery/benchmarks.md#bench-suite), [recipe 393b](../recipes/benchmarks.md#bench-suite) |
+| `bench/suite_cht_pipes.toml` | CPU, GPU | generated 2D wedge, 4k x 52k cells, resized by `foehn bench suite` | benchmark suite case 3: conjugate heat transfer in concentric pipes (three fluids, three solids), fixed iteration count | [gallery 393b](../gallery/benchmarks.md#bench-suite), [recipe 393b](../recipes/benchmarks.md#bench-suite) |
+| `bench/suite_cht_pipes_radiation.toml` | CPU, GPU | the same mesh | benchmark suite case 4: the same with Monte Carlo radiation across the air gap; the time difference to case 3 is the cost of radiation | [gallery 393b](../gallery/benchmarks.md#bench-suite), [recipe 393b](../recipes/benchmarks.md#bench-suite) |
 
 ## Case-file keys
 
