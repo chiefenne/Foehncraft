@@ -1,12 +1,13 @@
 # GPU runs
 
-Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow cases on an NVIDIA GPU (also a free Colab T4).
+Part of the [Recipes](../recipes.md): scalar operators, pressure solver and flow cases on an NVIDIA GPU (also a free Colab T4) or an AMD GPU.
 
 | # | Recipe |
 |---|---|
 | 14 | [Run the scalar operators on an NVIDIA GPU](#scalar-gpu) (also: free Colab T4) |
 | 16 | [Run the pressure solver on an NVIDIA GPU against hypre](#poisson-gpu) (also: free Colab T4) |
 | 24 | [Run a flow case on an NVIDIA GPU and compare it with the CPU](#flow-gpu) (also: free Colab T4) |
+| amd-gpu | [Run on an AMD GPU (HIP): build, check, compare with the CPU](#amd-gpu) |
 
 ---
 
@@ -131,5 +132,67 @@ Keys: `run.backend` (`cpu`, `cuda`), `run.ptx` (the PTX module); the
 command-line options `--backend` and `--ptx` override them. A build
 without the `cuda` feature, or a machine without the NVIDIA driver, stops
 with a message instead of running on the CPU.
+
+[↑ back to top](#gpu-runs)
+
+---
+
+<a id="amd-gpu"></a>
+## amd-gpu. Run on an AMD GPU (HIP): build, check, compare with the CPU
+
+The AMD backend (L16, crate `foehncraft-hip`) runs the same Rust kernel
+bodies as the NVIDIA backend and the CPU: the flow loop, the scalar
+operators and multigrid, radiation, chemistry and steam. It needs an AMD
+GPU with ROCm 6.2 or newer on Linux (or the HIP SDK on Windows) at run
+time; the build needs no ROCm. macOS has no ROCm, so an AMD GPU in a Mac
+cannot be used, and Apple GPUs have no float64 (D16).
+
+**1. Kernels.** Unlike PTX, an AMD code object runs only on the
+architecture it was built for, so the build makes one per family:
+
+```
+python3 gpu/ptx-kernels/build.py --amd           # gfx90a (MI200), gfx942 (MI300), gfx950 (MI350),
+                                                 # gfx10-3-, gfx11-, gfx12-generic (Radeon RX 6000, 7000, 9000)
+python3 gpu/ptx-kernels/build.py --amd gfx1100   # only your GPU: rocminfo | grep gfx
+python3 -m tools.check.kernels --amd             # R10: no contraction, no fast math, denormals kept
+```
+
+The files land in `target/amdgcn-amd-amdhsa/release/`; the backend tries
+them in turn (chip-specific before generic) and uses the first the GPU
+accepts. `run.ptx` (`--ptx`, or `run.rust_ptx` / `--rust-ptx` for `foehn
+scalar`, `poisson` and `bench`) may name one `.hsaco` file or a directory
+of them instead; the default PTX path means the directory above.
+
+**2. Build and run.**
+
+```
+cargo build --release -p foehncraft-cli --features hip          # or --features cuda,hip
+target/release/foehn info                                        # features: hip ...
+target/release/foehn scalar examples/cases/scalar/mms_poly_amd_gpu.toml
+target/release/foehn flow examples/cases/flow/cylinder_re100_gpu.toml --backend cpu --out output/amd/cpu
+target/release/foehn flow examples/cases/flow/cylinder_re100_gpu.toml --backend hip --out output/amd/hip
+python3 -m tools.check.compare_runs output/amd/cpu output/amd/hip   # differences in the last bits, as on NVIDIA
+```
+
+`mms_poly_amd_gpu.toml` solves on the CPU and twice on the GPU and reports
+the difference of each GPU run from the CPU run and whether the two GPU
+runs are bitwise equal. Every flow case takes `--backend hip`.
+
+**3. Gate G1 on AMD.** `foehn bench` with the backends `hip-reference`
+(the CUDA C reference `g1_reference.cu`, compiled by HIPRTC with
+`-ffp-contract=off`) and `hip-rust` (the Rust code objects) compares the
+single-source kernels with hand-written ones on the same GPU, as G1 did
+on the T4 (D8, D60: each new backend passes a G1-type gate).
+
+```
+target/release/foehn bench g1 examples/cases/bench/g1_amd_gpu_10m.toml
+```
+
+Status (2026-12-04): built and checked, not yet run on AMD hardware; the
+verification table lists `backend.hip` as unverified until the parity runs
+of recipe 24 and the G1 gate have run on an AMD GPU. Keys: `run.backend`
+(`cpu`, `cuda`, `hip`), `run.ptx`. A build without the `hip` feature, or a
+machine without the HIP runtime, stops with a message instead of running
+on the CPU.
 
 [↑ back to top](#gpu-runs)

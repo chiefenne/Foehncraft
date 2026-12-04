@@ -10,7 +10,7 @@ use core::slice::{from_raw_parts as sl, from_raw_parts_mut as sl_mut};
 use foehncraft_kernels::particle::{self, ParcelArrays};
 
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn particle_step(
+pub unsafe extern "gpu-kernel" fn particle_step(
     n: u32,
     vx: *const f64,
     vy: *const f64,

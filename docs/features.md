@@ -452,3 +452,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   with the CPU to rounding (bitwise until the exact CPU sums of W2; the
   GPU keeps block sums until v1.1); the Python package `foehncraft` that builds, runs and
   studies cases; the grid convergence index of every mesh sweep.
+- **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
+  Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
+  Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched
+  through the HIP runtime by `foehncraft-hip`, which mirrors the NVIDIA
+  backend for the flow loop, the scalar operators and multigrid, radiation,
+  chemistry, steam and gate G1. The code objects pass the R10 check (no
+  contraction, no fast math, denormals kept, integer atomics only in the
+  radiation). Built and checked; no run on AMD hardware yet, so
+  `backend.hip` is unverified ([recipe](recipes/gpu.md#amd-gpu)).

@@ -11,7 +11,7 @@ use foehncraft_kernels::entry::{self as e, Entry};
 macro_rules! entries {
     ($($name:ident => $op:ty),* $(,)?) => {$(
         #[unsafe(no_mangle)]
-        pub unsafe extern "ptx-kernel" fn $name(n: u64, a: <$op as Entry>::Args) {
+        pub unsafe extern "gpu-kernel" fn $name(n: u64, a: <$op as Entry>::Args) {
             let i = tid();
             if (i as u64) < n {
                 // SAFETY: i < n; the host built every array of `a` for the

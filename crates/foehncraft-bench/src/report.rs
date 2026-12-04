@@ -178,11 +178,15 @@ impl G1Report {
                 let _ = writeln!(s, "| {k} | {q:.3} |");
             }
         }
-        if !self.verdicts.iter().any(|v| v.candidate == "cuda-rust") {
+        if !self
+            .verdicts
+            .iter()
+            .any(|v| v.candidate == "cuda-rust" || v.candidate == "hip-rust")
+        {
             let _ = writeln!(
                 s,
-                "\nThe GPU pair (cuda-rust against cuda-reference) did not run; \
-                 G1 is decided on the GPU."
+                "\nNo GPU pair (cuda-rust against cuda-reference, or hip-rust against \
+                 hip-reference) ran; G1 is decided on the GPU."
             );
         }
         s

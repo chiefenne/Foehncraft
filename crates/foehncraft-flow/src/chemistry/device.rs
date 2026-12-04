@@ -9,7 +9,6 @@ use anyhow::Result;
 use foehncraft_kernels::chemistry::{self as kc, Program, Settings, Stats};
 use rayon::prelude::*;
 use std::path::Path;
-use std::sync::OnceLock;
 
 /// A device that integrates the reactors of many cells over one time step.
 pub trait Device: Send {
@@ -39,17 +38,24 @@ pub trait Device: Send {
 /// module (for CUDA the PTX file of `gpu/ptx-kernels/build.py`).
 pub type GpuFactory = fn(&Program<'_>, usize, &Path) -> Result<Box<dyn Device>>;
 
-static GPU: OnceLock<(&'static str, GpuFactory)> = OnceLock::new();
+static GPU: std::sync::Mutex<Vec<(&'static str, GpuFactory)>> = std::sync::Mutex::new(Vec::new());
 
-/// Registers the GPU backend of this build under `name` (`cuda`); called
-/// once by `foehncraft_cuda::register`. Later calls are ignored.
+/// Registers a GPU backend of this build under `name` (`cuda`, `hip`);
+/// called once per vendor by `foehncraft_cuda::register` and
+/// `foehncraft_hip::register`. A second registration of a name is ignored.
 pub fn register_gpu(name: &'static str, f: GpuFactory) {
-    let _ = GPU.set((name, f));
+    let mut g = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    if !g.iter().any(|(n, _)| *n == name) {
+        g.push((name, f));
+    }
 }
 
-/// The name of the registered GPU backend, if any.
+/// The name of the first registered GPU backend, if any.
 pub fn gpu_backend() -> Option<&'static str> {
-    GPU.get().map(|g| g.0)
+    GPU.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .first()
+        .map(|g| g.0)
 }
 
 /// Creates the GPU device `name` for the mechanism `prog`.
@@ -59,10 +65,16 @@ pub fn create_gpu(
     ordinal: usize,
     ptx: &Path,
 ) -> Result<Box<dyn Device>> {
-    match GPU.get() {
-        Some((n, f)) if *n == name => f(prog, ordinal, ptx),
-        _ => anyhow::bail!(
-            "this build has no `{name}` backend for the chemistry; build with `--features cuda`"
+    let f = GPU
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|g| g.0 == name)
+        .map(|g| g.1);
+    match f {
+        Some(f) => f(prog, ordinal, ptx),
+        None => anyhow::bail!(
+            "this build has no `{name}` backend for the chemistry; build with `--features {name}`"
         ),
     }
 }

@@ -16,7 +16,6 @@ pub mod cpu;
 use crate::amg::Hierarchy;
 use crate::amg::cycle::LevelOps;
 use crate::disc::Discretisation;
-use std::sync::OnceLock;
 
 /// The named vectors of a backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -208,22 +207,44 @@ pub trait Backend: LevelOps {
 pub type GpuFactory =
     fn(&Discretisation, usize, &std::path::Path) -> anyhow::Result<Box<dyn Backend>>;
 
-static GPU: OnceLock<(&'static str, GpuFactory)> = OnceLock::new();
+static GPU: std::sync::Mutex<Vec<(&'static str, GpuFactory)>> = std::sync::Mutex::new(Vec::new());
 
-/// Registers the GPU backend of this build under `name` (`cuda`); called
-/// once by the front end (`foehncraft_cuda::register`). Later calls are
+/// Registers a GPU backend of this build under `name` (`cuda`, `hip`);
+/// called once per vendor by the front end (`foehncraft_cuda::register`,
+/// `foehncraft_hip::register`). A second registration of a name is
 /// ignored.
 pub fn register_gpu(name: &'static str, f: GpuFactory) {
-    let _ = GPU.set((name, f));
+    let mut g = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    if !g.iter().any(|(n, _)| *n == name) {
+        g.push((name, f));
+    }
 }
 
-/// The name of the registered GPU backend, if any.
+/// The name of the first registered GPU backend, if any.
 pub fn gpu_backend() -> Option<&'static str> {
-    GPU.get().map(|g| g.0)
+    gpu_backends().first().copied()
 }
 
-/// Builds a backend by name: `cpu` (all threads), `cpu-serial`, or `cuda`
-/// (when registered; `ptx` is the module built by `gpu/ptx-kernels/build.py`).
+/// The names of the registered GPU backends, in order of registration.
+pub fn gpu_backends() -> Vec<&'static str> {
+    GPU.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|g| g.0)
+        .collect()
+}
+
+fn gpu_factory(name: &str) -> Option<GpuFactory> {
+    GPU.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|g| g.0 == name)
+        .map(|g| g.1)
+}
+
+/// Builds a backend by name: `cpu` (all threads), `cpu-serial`, `cuda` or
+/// `hip` (when registered; `ptx` is the kernel module built by
+/// `gpu/ptx-kernels/build.py`, for `hip` its code objects).
 pub fn create(
     name: &str,
     disc: &Discretisation,
@@ -233,10 +254,12 @@ pub fn create(
     match name {
         "cpu" => Ok(Box::new(cpu::CpuBackend::new(disc.clone(), threads)?)),
         "cpu-serial" => Ok(Box::new(cpu::CpuBackend::new(disc.clone(), Some(1))?)),
-        "cuda" => match GPU.get() {
-            Some((n, f)) if *n == name => f(disc, 0, ptx),
-            _ => anyhow::bail!("this build has no GPU backend; build with `--features cuda`"),
+        "cuda" | "hip" => match gpu_factory(name) {
+            Some(f) => f(disc, 0, ptx),
+            None => {
+                anyhow::bail!("this build has no `{name}` backend; build with `--features {name}`")
+            }
         },
-        other => anyhow::bail!("unknown backend `{other}` (cpu, cpu-serial, cuda)"),
+        other => anyhow::bail!("unknown backend `{other}` (cpu, cpu-serial, cuda, hip)"),
     }
 }

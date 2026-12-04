@@ -1794,6 +1794,19 @@ gaps = [
 ]
 
 [[feature]]
+id = "backend.hip"
+area = "Backends and interfaces"
+title = "Flow loop on AMD GPUs (HIP)"
+switch = 'run.backend = "hip"'
+decisions = ["D60", "L16"]
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/ptx_entries.rs::the_ptx_module_has_every_entry", what = "the kernel wrappers have every entry; the same source builds the AMD code objects (python3 gpu/ptx-kernels/build.py --amd) and python3 -m tools.check.kernels --amd checks entries and R10 in them" },
+]
+gaps = [
+  "no run on an AMD GPU yet: the parity runs of backend.cuda (stage 2, 3, 5 and 6 cases) and gate G1 against the HIPRTC reference are still to do (L16)",
+]
+
+[[feature]]
 id = "interface.python"
 area = "Backends and interfaces"
 title = "Python package foehncraft (cases, runs, studies)"

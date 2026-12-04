@@ -547,10 +547,11 @@ struct FlowArgs {
     /// `time.steps`).
     #[arg(long)]
     end_time: Option<f64>,
-    /// Where the flow loop runs: cpu or cuda (overrides `run.backend`).
+    /// Where the flow loop runs: cpu, cuda or hip (overrides `run.backend`).
     #[arg(long)]
     backend: Option<String>,
-    /// PTX module of the cuda backend (overrides `run.ptx`).
+    /// Kernel module of the GPU backend: PTX for cuda, code objects for hip
+    /// (overrides `run.ptx`).
     #[arg(long)]
     ptx: Option<PathBuf>,
     /// Output directory (overrides `output.directory`).
@@ -586,8 +587,9 @@ struct G1Args {
 }
 
 fn main() {
-    // GPU backends (feature `cuda`; nothing without it)
+    // GPU backends (features `cuda` and `hip`; nothing without them)
     foehncraft_cuda::register();
+    foehncraft_hip::register();
     let cli = Cli::parse();
     // the MPI processes of a run (W7): only rank 0 journals and prints
     let mpi = tools::mpi::start();
@@ -770,6 +772,7 @@ fn derive(a: DeriveArgs, out: Out) -> Result<Done> {
 fn features() -> Vec<String> {
     [
         ("cuda", cfg!(feature = "cuda")),
+        ("hip", cfg!(feature = "hip")),
         ("mpi", cfg!(feature = "mpi")),
         ("checked-indexing", cfg!(feature = "checked-indexing")),
         ("hdf5", cfg!(feature = "hdf5")),

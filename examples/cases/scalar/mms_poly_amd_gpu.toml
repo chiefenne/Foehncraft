@@ -1,0 +1,59 @@
+# Stage 2 on an AMD GPU (HIP, L16): the polyhedral manufactured-solution
+# case of mms_poly_gpu.toml on about 0.9 million cells, solved on the CPU and
+# twice on the AMD GPU. The report states for each GPU run its difference
+# from the CPU run (rounding: the CPU sums exactly, the GPU in fixed blocks)
+# and whether the two GPU runs are bitwise equal; the run fails if any
+# difference exceeds 1e-10.
+#
+#   python3 gpu/ptx-kernels/build.py --amd      # or --amd gfx942, gfx1100, ...
+#   cargo build --release -p foehncraft-cli --features hip
+#   target/release/foehn scalar examples/cases/scalar/mms_poly_amd_gpu.toml
+#
+# Needs an AMD GPU with ROCm 6.2 or newer (Linux) or the HIP SDK (Windows)
+# and about 1 GB of GPU memory.
+
+case_format = "0.6"
+
+[mesh.generate]
+type = "poly"
+cells = [12, 12, 12]
+refine = 3             # 96 intervals per direction: 97³ = 912 673 cells
+perturb = 0.15
+
+[mesh]
+renumber = "rcm"
+
+[problem]
+diffusivity = 0.2
+velocity = [1.0, 0.6, 0.3]
+manufactured = {}
+
+[problem.boundary.xmin]
+type = "fixed-value"
+profile = "manufactured"
+[problem.boundary.xmax]
+type = "fixed-value"
+profile = "manufactured"
+[problem.boundary.ymin]
+type = "fixed-value"
+profile = "manufactured"
+[problem.boundary.ymax]
+type = "fixed-value"
+profile = "manufactured"
+[problem.boundary.zmin]
+type = "fixed-value"
+profile = "manufactured"
+[problem.boundary.zmax]
+type = "fixed-value"
+profile = "manufactured"
+
+[solver]
+scheme = "linear-upwind"
+limiter = "venkatakrishnan"     # exercises the limiter kernel; K = 5 keeps
+limiter_k = 5.0                 # smooth regions unlimited
+
+[run]
+backends = ["cpu", "hip", "hip"]
+
+[output]
+vtkhdf = false

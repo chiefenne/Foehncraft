@@ -1457,6 +1457,19 @@
    "range": {}
   },
   {
+   "id": "backend.hip",
+   "title": "Flow loop on AMD GPUs (HIP)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "gaps written"
+   ],
+   "gaps": [
+    "no run on an AMD GPU yet: the parity runs of backend.cuda (stage 2, 3, 5 and 6 cases) and gate G1 against the HIPRTC reference are still to do (L16)"
+   ],
+   "range": {}
+  },
+  {
    "id": "interface.python",
    "title": "Python package foehncraft (cases, runs, studies)",
    "grade": "verified",

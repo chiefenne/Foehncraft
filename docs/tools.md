@@ -146,8 +146,8 @@ Category `case`, action `read`, version 1.
 | `no_vtkhdf` | boolean | `false` | Do not write the VTKHDF file. |
 | `restart` | string | – | Restart file, or `latest` (overrides `run.restart`). |
 | `end_time` | number | – | End time of a transient case in s (replaces `time.end_time` and `time.steps`). |
-| `backend` | string | – | Where the flow loop runs: cpu or cuda (overrides `run.backend`). |
-| `ptx` | string | – | PTX module of the cuda backend (overrides `run.ptx`). |
+| `backend` | string | – | Where the flow loop runs: cpu, cuda or hip (overrides `run.backend`). |
+| `ptx` | string | – | Kernel module of the GPU backend: PTX for cuda, code objects for hip (overrides `run.ptx`). |
 | `ranks` | integer | – | Solve on this number of ranks (overrides `run.rank_count`, MPI step W7): threads of this process, or the processes of an MPI launcher. |
 
 ### Output
@@ -181,8 +181,8 @@ Category `case`, action `read`, version 1.
 | `no_vtkhdf` | boolean | `false` | Do not write the VTKHDF file. |
 | `restart` | string | – | Restart file, or `latest` (overrides `run.restart`). |
 | `end_time` | number | – | End time of a transient case in s (replaces `time.end_time` and `time.steps`). |
-| `backend` | string | – | Where the flow loop runs: cpu or cuda (overrides `run.backend`). |
-| `ptx` | string | – | PTX module of the cuda backend (overrides `run.ptx`). |
+| `backend` | string | – | Where the flow loop runs: cpu, cuda or hip (overrides `run.backend`). |
+| `ptx` | string | – | Kernel module of the GPU backend: PTX for cuda, code objects for hip (overrides `run.ptx`). |
 | `ranks` | integer | – | Solve on this number of ranks (overrides `run.rank_count`, MPI step W7): threads of this process, or the processes of an MPI launcher. |
 
 ### Output
@@ -213,8 +213,8 @@ Category `case`, action `read`, version 1.
 | `no_vtkhdf` | boolean | `false` | Do not write the VTKHDF file. |
 | `restart` | string | – | Restart file, or `latest` (overrides `run.restart`). |
 | `end_time` | number | – | End time of a transient case in s (replaces `time.end_time` and `time.steps`). |
-| `backend` | string | – | Where the flow loop runs: cpu or cuda (overrides `run.backend`). |
-| `ptx` | string | – | PTX module of the cuda backend (overrides `run.ptx`). |
+| `backend` | string | – | Where the flow loop runs: cpu, cuda or hip (overrides `run.backend`). |
+| `ptx` | string | – | Kernel module of the GPU backend: PTX for cuda, code objects for hip (overrides `run.ptx`). |
 | `ranks` | integer | – | Solve on this number of ranks (overrides `run.rank_count`, MPI step W7): threads of this process, or the processes of an MPI launcher. |
 
 ### Output
@@ -442,8 +442,8 @@ Category `flow`, action `start-run`, version 1, streams the rows of the run reco
 | `no_vtkhdf` | boolean | `false` | Do not write the VTKHDF file. |
 | `restart` | string | – | Restart file, or `latest` (overrides `run.restart`). |
 | `end_time` | number | – | End time of a transient case in s (replaces `time.end_time` and `time.steps`). |
-| `backend` | string | – | Where the flow loop runs: cpu or cuda (overrides `run.backend`). |
-| `ptx` | string | – | PTX module of the cuda backend (overrides `run.ptx`). |
+| `backend` | string | – | Where the flow loop runs: cpu, cuda or hip (overrides `run.backend`). |
+| `ptx` | string | – | Kernel module of the GPU backend: PTX for cuda, code objects for hip (overrides `run.ptx`). |
 | `ranks` | integer | – | Solve on this number of ranks (overrides `run.rank_count`, MPI step W7): threads of this process, or the processes of an MPI launcher. |
 
 ### Output

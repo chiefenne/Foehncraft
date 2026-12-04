@@ -13,12 +13,13 @@ members = [
     "crates/foehncraft-opt",
     "crates/foehncraft-bench",
     "crates/foehncraft-cuda",
+    "crates/foehncraft-hip",
     "crates/foehncraft-tools",
     "crates/foehncraft-cli",
     "xtask",
 ]
-# Built separately with the nightly toolchain for the NVIDIA PTX target
-# (see gpu/ptx-kernels/README.md).
+# Built separately with the nightly toolchain for the NVIDIA PTX and AMD
+# amdgcn targets (see gpu/ptx-kernels/README.md).
 # The Python bindings need a Python interpreter to build (python/,
 # built with maturin); the solver crates build and test without one.
 exclude = ["gpu/ptx-kernels", "crates/foehncraft-py"]
@@ -45,6 +46,7 @@ foehncraft-particles = { path = "crates/foehncraft-particles", version = "1.6.0"
 foehncraft-flow = { path = "crates/foehncraft-flow", version = "1.6.0", default-features = false }
 foehncraft-bench = { path = "crates/foehncraft-bench", version = "1.6.0" }
 foehncraft-cuda = { path = "crates/foehncraft-cuda", version = "1.6.0" }
+foehncraft-hip = { path = "crates/foehncraft-hip", version = "1.6.0" }
 foehncraft-tools = { path = "crates/foehncraft-tools", version = "1.6.0", default-features = false }
 rayon = "1.12"
 clap = { version = "4.6", features = ["derive"] }
@@ -58,6 +60,9 @@ hdf5-metno = { version = "0.15", features = ["static"] }
 ndarray = { version = "0.17", default-features = false }
 metis = "0.2"
 cudarc = { version = "0.19", default-features = false }
+# The HIP runtime of the AMD backend, opened at run time (L16); already a
+# dependency of cudarc. ISC licence.
+libloading = "0.9"
 schemars = "1.2"
 # The hashes of output files in result.json (D84, maintainer's choice
 # 2026-11-24): CC0-1.0 OR Apache-2.0, with rayon (already a dependency).

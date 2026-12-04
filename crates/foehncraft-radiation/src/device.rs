@@ -12,7 +12,6 @@ use foehncraft_kernels::radiation::{BUNDLE_WORDS, Medium, Tally, transport_words
 use foehncraft_kernels::walk::WalkMesh;
 use rayon::prelude::*;
 use std::path::Path;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 /// The tallies of one launch: quanta per batch and cell, per batch and
@@ -53,27 +52,46 @@ pub trait Transport: Send {
 /// module (for CUDA the PTX file of `gpu/ptx-kernels/build.py`).
 pub type GpuFactory = fn(&WalkMesh<'_>, usize, &Path) -> anyhow::Result<Box<dyn Transport>>;
 
-static GPU: OnceLock<(&'static str, GpuFactory)> = OnceLock::new();
+static GPU: std::sync::Mutex<Vec<(&'static str, GpuFactory)>> = std::sync::Mutex::new(Vec::new());
 
-/// Registers the GPU backend of this build under `name` (`cuda`); called
-/// once by `foehncraft_cuda::register`. Later calls are ignored.
+/// Registers a GPU backend of this build under `name` (`cuda`, `hip`);
+/// called once per vendor by `foehncraft_cuda::register` and
+/// `foehncraft_hip::register`. A second registration of a name is ignored.
 pub fn register_gpu(name: &'static str, f: GpuFactory) {
-    let _ = GPU.set((name, f));
+    let mut g = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    if !g.iter().any(|(n, _)| *n == name) {
+        g.push((name, f));
+    }
 }
 
-/// The name of the registered GPU backend, if any.
+/// The name of the first registered GPU backend, if any.
 pub fn gpu_backend() -> Option<&'static str> {
-    GPU.get().map(|g| g.0)
+    GPU.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .first()
+        .map(|g| g.0)
 }
 
+/// The GPU device `name` (`None`: the first registered one).
 pub(crate) fn create_gpu(
+    name: Option<&str>,
     m: &WalkMesh<'_>,
     ordinal: usize,
     ptx: &Path,
 ) -> anyhow::Result<Box<dyn Transport>> {
-    match GPU.get() {
-        Some((_, f)) => f(m, ordinal, ptx),
-        None => anyhow::bail!("this build has no GPU backend; build with `--features cuda`"),
+    let f = {
+        let g = GPU.lock().unwrap_or_else(|e| e.into_inner());
+        match name {
+            Some(n) => g.iter().find(|x| x.0 == n).map(|x| x.1),
+            None => g.first().map(|x| x.1),
+        }
+    };
+    match f {
+        Some(f) => f(m, ordinal, ptx),
+        None => anyhow::bail!(
+            "this build has no {} backend; build with `--features cuda` or `--features hip`",
+            name.map_or("GPU".to_string(), |n| format!("`{n}`"))
+        ),
     }
 }
 

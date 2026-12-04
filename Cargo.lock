@@ -400,6 +400,7 @@ dependencies = [
  "foehncraft-cuda",
  "foehncraft-flow",
  "foehncraft-fv",
+ "foehncraft-hip",
  "foehncraft-tools",
  "serde_json",
  "signal-hook",
@@ -466,6 +467,20 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "foehncraft-hip"
+version = "1.6.0"
+dependencies = [
+ "anyhow",
+ "foehncraft-bench",
+ "foehncraft-core",
+ "foehncraft-flow",
+ "foehncraft-fv",
+ "foehncraft-kernels",
+ "foehncraft-radiation",
+ "libloading 0.9.1",
 ]
 
 [[package]]
