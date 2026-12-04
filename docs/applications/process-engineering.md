@@ -48,8 +48,7 @@ dryer the hot air brings it, and the dried crystals behind the front
 warm towards 80 °C; over the cooler the crystals give it, and cool from
 50 °C to about 20 °C from the plate up. In the real machine the crystals
 travel from the dryer into the cooler and are mixed by the air; that
-needs the parcels of variants A and B of the [drying
-assessment](../assessments/sugar-drying-granular-assessment.md).
+needs the parcels of variants A and B of the sugar drying plan.
 
 **The graded layers.** Where the resistance of the bed (μ/K ≈ 4·10⁴
 Pa s/m²) meets free air in one face, the pressure-velocity coupling puts
