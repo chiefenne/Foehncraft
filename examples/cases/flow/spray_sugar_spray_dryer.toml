@@ -55,6 +55,13 @@ pressure_values = "gauge"
 [gravity]
 vector = [0.0, -9.81, 0.0]
 
+# the spray core cools by up to 100 K and sinks: buoyancy of the air
+# (Boussinesq about the inlet air, beta = 1/T of an ideal gas)
+[buoyancy]
+model = "boussinesq"
+reference_temperature = 433.15
+expansion_coefficient = 2.309e-3
+
 [turbulence]
 model = "k-omega-sst"
 wall_treatment = "automatic"
