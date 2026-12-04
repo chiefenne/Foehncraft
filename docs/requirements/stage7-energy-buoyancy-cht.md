@@ -275,9 +275,12 @@ text above or make it concrete:
    codes and fall under D201; the large-ΔT cavity of gallery 195 carries
    our own GCI instead (heat flow 0.020 %, p₀ 0.003 % on 32² to 128²
    clustered meshes).
-5. Not yet with the variable density (ENE006): passive scalars, a restart,
-   periodic meshes, convective outlets, mass-flow inlets, wall mass fluxes,
-   rotating zones. The turbulence outlet value ⅔ρk uses the reference
+5. Not yet with the variable density (ENE006): passive scalars, the
+   restart of a steady run, periodic meshes, convective outlets, mass-flow
+   inlets, wall mass fluxes, rotating zones. A time-dependent run can be
+   restarted since engine stage EN1 (step 32): `restart.h5` holds the
+   density of both time levels, p₀ and the start mass; a file written
+   before lacks them and is refused. The turbulence outlet value ⅔ρk uses the reference
    density.
 
 

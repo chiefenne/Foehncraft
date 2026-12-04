@@ -1445,6 +1445,20 @@ impl Ledger {
         }
     }
 
+    /// The state `r` of the run after a hand-over to another mesh at the
+    /// same time (engine stage EN1): the next step is booked from it. What
+    /// the transfer changed of the kinetic energy and of the mass enters
+    /// the storage of the run and none of its terms, so the run shows it
+    /// as numerical dissipation (D90) and as mass imbalance.
+    pub fn hand_over(&mut self, r: Rates) {
+        if r.mass.is_some() {
+            self.mass = r.mass;
+        }
+        self.energy = r.kinetic_energy;
+        self.kinds = r.boundaries.clone();
+        self.prev = Some(r);
+    }
+
     /// Books the step to the state `r` at time `t`.
     pub fn step(&mut self, r: Rates, step: usize, t: f64) -> Balance {
         let prev = self.prev.take().unwrap_or_else(|| r.clone());

@@ -659,3 +659,83 @@ fn motion_bundle_reader_survives_the_corpus() {
         "{accepted} of the damaged bundles were accepted"
     );
 }
+
+/// The transfer file of an event (engine stage EN1,
+/// `koflcraft.motion-transfer`): damaged copies of the transfer of a small
+/// example bundle with layer events go through the reader and the check
+/// against the two epoch meshes that a run makes before it hands its
+/// solution over. A file that is cut off, is no HDF5 file, is another
+/// HDF5 file or is the transfer of another event ends in MOV009; never in
+/// a panic or a hang.
+#[cfg(feature = "hdf5")]
+#[test]
+fn transfer_file_reader_survives_the_corpus() {
+    use foehncraft_flow::bundle::Bundle;
+    use foehncraft_flow::bundle_example::{ExampleSpec, write};
+    use foehncraft_flow::handover::{CLOSURE_LIMIT, event_closure};
+    fn checked(dir: PathBuf) -> anyhow::Result<()> {
+        let b = Bundle::open(&dir)?;
+        let c = event_closure(&b, 0, CLOSURE_LIMIT)?;
+        anyhow::ensure!(c.is_some(), "the transfer file was not found");
+        Ok(())
+    }
+    let dir = scratch("motion-transfer");
+    let spec = ExampleSpec {
+        cells: [3, 2, 2],
+        layers: vec![2, 3, 5],
+        keep: 1,
+        period: 360.0,
+        ..ExampleSpec::default()
+    };
+    write(&dir, &spec).unwrap();
+    let d = dir.clone();
+    assert_eq!(
+        guarded("transfer file, as written", move || checked(d)),
+        None
+    );
+    let file = dir.join("transfer_000.h5");
+    let whole = std::fs::read(&file).unwrap();
+    let n = whole.len();
+    let mut damaged: Vec<(String, Vec<u8>)> = Vec::new();
+    damaged.push(("an empty file".into(), Vec::new()));
+    for len in [1, 8, 96, 512, n / 4, n / 2, n - 512, n - 1] {
+        damaged.push((
+            format!("cut off after {len} of {n} bytes"),
+            whole[..len].to_vec(),
+        ));
+    }
+    damaged.push(("a text file".into(), b"transfer\n".to_vec()));
+    damaged.push((
+        "the index of the bundle".into(),
+        std::fs::read(dir.join(foehncraft_flow::bundle::INDEX)).unwrap(),
+    ));
+    damaged.push((
+        "an epoch mesh".into(),
+        std::fs::read(dir.join("epoch_000.vtkhdf")).unwrap(),
+    ));
+    damaged.push((
+        "the transfer of another event".into(),
+        std::fs::read(dir.join("transfer_001.h5")).unwrap(),
+    ));
+    let count = damaged.len();
+    for (what, bytes) in damaged {
+        std::fs::write(&file, &bytes).unwrap();
+        let d = dir.clone();
+        let label = format!("transfer file, {what}");
+        assert_eq!(
+            guarded(&label, move || checked(d)).as_deref(),
+            Some("MOV009"),
+            "{label}"
+        );
+    }
+    assert_eq!(count, 13);
+    // an event without its file is no transfer either
+    std::fs::remove_file(&file).unwrap();
+    let b = Bundle::open(&dir).unwrap();
+    assert!(event_closure(&b, 0, CLOSURE_LIMIT).unwrap().is_none());
+    assert_eq!(
+        diag::of_error(&b.read_transfer(0).unwrap_err()).code,
+        "MOV009"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

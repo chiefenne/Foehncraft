@@ -2292,13 +2292,31 @@
     "gaps written"
    ],
    "gaps": [
-    "one epoch per run: a run stops with MOV007 at the end of the epoch it started in; the hand-over of the solution to the next mesh (transfer files of the bundle) is stage EN1",
     "the motion device has CUDA and HIP launchers and kernel entries that compile, but no run on a GPU yet (check: foehn motion replay DIR --backend cuda --check-host)",
     "the flow solver rebuilds its operators and the AMG setup on the host every step, as for [mesh_motion] displacement; the device geometry of the bundle serves the node motion, the swept volumes and the replay so far",
     "min_clearance and max_boundary_deviation of the certificate are the mesher's numbers: the replay does not compute them again",
     "the mesher's own bundles are not in this repository: the agreement with them is a recorded run, the tests use the fixtures of foehn motion example",
-    "refused with MOV001 as for every deforming mesh: turning zones, regions, sprays, immersed bodies, periodic boundaries, level sweeps, ranks",
+    "refused with MOV001 as for every deforming mesh: turning zones, regions, sprays, immersed bodies, periodic boundaries, level sweeps",
     "valves that close (an epoch without gap cells), ports with inflow and the all-speed solver are later stages (EN2 to EN9)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "engine.epoch-handover",
+   "title": "Hand-over of the solution between the epoch meshes of a motion bundle at an event (engine stage EN1)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the mass ledger of a constant density books no storage on a domain that changes its volume (older than this stage): a plug flow in front of a piston ends with BAL001 and BAL002 although its fields are exact to round-off",
+    "the kinetic energy is not conserved at an event (the momentum is): it falls where the mesh gets coarser and its resolved part rises where it gets finer; booked as numerical dissipation, not repaired",
+    "the level before on the new mesh uses overlaps fitted to the volumes of that level: exact where the cells of a column stretch evenly (layer events), not yet measured on polyhedral transfers of the mesher (its stage KE1)",
+    "every rank carries out the transfer on the whole mesh: the memory of an event is that of the whole case on every rank",
+    "not handed over, refused before the run (MOV007): field statistics, volume of fluid, two-fluid, chemistry in the cells, fog, the time-saving loops of the energy equation; sprays, solid regions and periodic boundaries are refused on every deforming mesh",
+    "wall quantities per face (the /faces group of the transfer file, for wall films) are reserved by the format and not read",
+    "events of other kinds than cell layers (valves that open and close, regions that split and join) are stage EN2; no GPU run of an event yet",
+    "a steady restart with a variable density stays refused (ENE006); the first step after a restart on a deforming mesh starts its books from walls that are tight, so a wall with a mass flux of its own is booked without it in that step"
    ],
    "range": {}
   },

@@ -398,6 +398,68 @@ impl Variable {
         self.refresh(t, tb);
     }
 
+    /// What a restart file keeps of the density (engine stage EN1): the
+    /// mass of the closed volume, p₀ and the densities of the levels.
+    pub fn restart_part(&self) -> crate::restart::DensityRestart {
+        crate::restart::DensityRestart {
+            p0: self.p0,
+            p0_old: self.p0_old,
+            mass: self.mass,
+            rho: self.rho.clone(),
+            old: self.old.as_ref().map(|o| o.to_vec()).unwrap_or_default(),
+        }
+    }
+
+    /// Takes the mass of the closed volume, p₀ and the densities of the
+    /// levels from `r` (a restart file, or the hand-over between two
+    /// epoch meshes), given for the own cells at least; a halo cell keeps
+    /// the density of the last refresh in every level. The next
+    /// [`refresh`](Self::refresh) finds p₀ from this mass.
+    pub fn restore(&mut self, r: &crate::restart::DensityRestart) -> Result<()> {
+        let n = self.volume.len();
+        anyhow::ensure!(
+            r.rho.len() >= n && r.old.iter().all(|o| o.len() >= n) && self.rho.len() >= n,
+            "the density levels of the restart belong to another mesh ({} cells, the mesh has \
+             {n})",
+            r.rho.len()
+        );
+        anyhow::ensure!(
+            r.mass.is_finite() && r.p0.is_finite() && r.p0 > 0.0,
+            "the restart holds no valid thermodynamic pressure or mass"
+        );
+        let fit = |v: &[f64]| {
+            let mut out = self.rho.clone();
+            out[..n].copy_from_slice(&v[..n]);
+            out
+        };
+        let old = match r.old.as_slice() {
+            [] => None,
+            [a] => Some([fit(a), fit(a)]),
+            [a, b, ..] => Some([fit(a), fit(b)]),
+        };
+        self.rho = fit(&r.rho);
+        self.old = old;
+        if self.closed {
+            self.mass = r.mass;
+        }
+        self.p0 = r.p0;
+        self.p0_old = r.p0_old;
+        self.saved = None;
+        self.moved = None;
+        // the mass this solver starts with is that of the restored state
+        self.mass_start = self.mass_sum();
+        Ok(())
+    }
+
+    /// The mass in the domain when the solver started (kg; on ranks of
+    /// all ranks).
+    pub(crate) fn start_mass(&self, on: Option<&crate::ranks::OnRanks>) -> f64 {
+        match on {
+            Some(o) => o.comm.sum_exact(&self.mass_start),
+            None => self.mass_start.value(),
+        }
+    }
+
     /// The mass in the domain, Σ ρ V (kg).
     pub fn total_mass(&self) -> f64 {
         self.mass_sum().value()
@@ -615,8 +677,10 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     }
     let unsupported = if !case.scalars.is_empty() {
         Some("passive scalars")
-    } else if case.run.restart.is_some() {
-        Some("a restart")
+    } else if case.run.restart.is_some() && case.time.is_none() {
+        // (a transient restart file holds p₀, the mass and the density
+        // of the time levels, engine stage EN1)
+        Some("a restart of a steady run")
     } else if case.boundary.values().any(|b| b.is_periodic()) {
         Some("a periodic mesh")
     } else if case.boundary.values().any(|b| b.is_convective_outlet()) {

@@ -2875,6 +2875,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         geometry: None,
         cht: crate::cht::restart_part(fl, None, None)?,
         spray: None,
+        density: None,
     })
 }
 

@@ -1,0 +1,102 @@
+# A piston on a crank compresses a closed gas volume and lets it expand
+# again; on the way the run changes its mesh five times (engine stage EN1,
+# L55, D404: the hand-over at the events of a motion bundle).
+#
+#   cargo run --release -p foehncraft-cli -- motion replay examples/bundles/piston_box_layers --out output/piston_box_layers_replay
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/engine_piston_layer_events.toml
+#
+# The bundle `examples/bundles/piston_box_layers` (written by `foehn motion
+# example --cells 12,6,6 --layers 4,7,12 --keep 2 --period 360`) holds the
+# chamber of `engine_piston_bundle.toml` (86 mm × 86 mm, stroke 86 mm, rod
+# 148 mm, compression ratio 10) with 6 × 6 cells across and five epochs.
+# Two cell layers at the head, half the clearance thick, are at rest and
+# are the same cells in every epoch (the identity cells of the transfer
+# files). The part between them and the piston is compressed and has 12
+# layers while the chamber is high, 7 in the middle band and 4 near the
+# top dead centre. The events lie at 71.714°, 111.961°, 248.039° and
+# 288.286° crank angle, and one at 360° between two equal meshes, where
+# the cycle starts again.
+#
+# The run starts at the bottom dead centre in epoch 2 and passes, in this
+# order, the events 2 and 3 (to 7 and to 4 layers), 4 (the cycle wraps), 0
+# and 1 (back to 7 and to 12 layers). At each event every field and the
+# time level before go to the next mesh by the transfer file of the bundle,
+# conservative and of second order with a limiter; one pressure correction
+# gives every new cell the net outflow its old cells had. `events.csv` has
+# a row per event.
+#
+# What to look at: the mass of the gas and the thermodynamic pressure p₀
+# are the same before and after every event to round-off (2·10⁻¹⁶); p₀ at
+# the top dead centre is 2541.53 kPa (isentrope 2544.17 kPa, −0.103 %; the
+# run on one mesh, `engine_piston_bundle.toml` with 6 × 6 cells across,
+# gives −0.105 %) and 101.328 kPa after the revolution. The kinetic energy
+# falls by 0.28 % and 0.75 % at the two events to a coarser mesh and rises
+# by 0.76 % and 0.28 % at the two to a finer one (gallery
+# `engine-epoch-handover`).
+
+case_format = "0.6"
+
+[mesh_motion]
+bundle = "../../bundles/piston_box_layers"
+
+[engine]
+speed = 1200.0        # rev/min
+start_angle = 180.0   # the bottom dead centre, in epoch 2 of the bundle
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+
+[energy]
+initial = 300.0
+density = "variable"
+thermodynamic_pressure = "closed-volume"
+
+[boundary.head]
+type = "wall"
+[boundary.head.energy]
+heat_flux = 0.0
+[boundary.piston]
+type = "wall"
+[boundary.piston.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "wall"
+[boundary.zmin.energy]
+heat_flux = 0.0
+[boundary.zmax]
+type = "wall"
+[boundary.zmax.energy]
+heat_flux = 0.0
+
+[time]
+scheme = "bdf2"
+time_step = 2.5e-4
+end_time = 0.05
+
+[solver]
+outer_iterations = 20
+outer_tolerance = 1e-10
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false

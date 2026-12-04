@@ -109,6 +109,33 @@ pub struct Restart {
     /// The temperature of a conjugate case on the full mesh (fluid and
     /// solids, stage 7) and the state of its cycle-averaged loop (D204).
     pub cht: Option<ChtRestart>,
+    /// The variable density of the fluid (stage 7c): what the temperature
+    /// of the file does not give back.
+    pub density: Option<DensityRestart>,
+}
+
+/// The variable density of a run in a restart file (stage 7c; written
+/// since engine stage EN1): the mass of a closed volume (from which p₀
+/// follows; the start state of the case gives another mass once the gas
+/// was compressed or heated), p₀ and the density of the old time levels.
+/// Attributes `density_p0`, `density_p0_old` (two values) and
+/// `density_mass`, datasets `density` and `density_old_<k>` (kg/m³ per
+/// cell; k = 0 is level n, 1 level n − 1). A file without them continues
+/// as before: with the mass of the start state and the current density
+/// as its old levels.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DensityRestart {
+    /// The thermodynamic pressure p₀ (Pa).
+    pub p0: f64,
+    /// p₀ at the old time levels n and n − 1 (Pa).
+    pub p0_old: [f64; 2],
+    /// The mass of a closed volume (kg).
+    pub mass: f64,
+    /// ρ per cell (kg/m³).
+    pub rho: Vec<f64>,
+    /// ρ per cell at the old time levels n and n − 1 (none before the
+    /// first step).
+    pub old: Vec<Vec<f64>>,
 }
 
 /// The energy equation of a conjugate case in a restart file: datasets
@@ -155,6 +182,10 @@ pub struct RestartGeometry {
     /// The smallest and the largest ratio of a cell volume to its volume
     /// in the mesh file so far.
     pub volume_ratio: Option<[f64; 2]>,
+    /// The epoch of a motion bundle whose mesh the state is on (attribute
+    /// `motion_epoch`, engine stage EN1); `None` without a bundle and in
+    /// files of one epoch written before.
+    pub epoch: Option<u64>,
 }
 
 #[cfg(feature = "hdf5")]
@@ -420,6 +451,27 @@ mod io {
                         .create("volume_ratio")?
                         .write_raw(&r)?;
                 }
+                if let Some(e) = geo.epoch {
+                    attr(&g, "motion_epoch", &e)?;
+                }
+            }
+            if let Some(d) = &r.density {
+                attr(&g, "density_p0", &d.p0)?;
+                g.new_attr::<f64>()
+                    .shape([2])
+                    .create("density_p0_old")?
+                    .write_raw(&d.p0_old)?;
+                attr(&g, "density_mass", &d.mass)?;
+                sattr(
+                    &g,
+                    "density_units",
+                    "density kg/m3; density_old_0 density_old_1 kg/m3; density_p0 Pa; \
+                     density_p0_old Pa; density_mass kg",
+                )?;
+                ds(&g, "density", &d.rho)?;
+                for (k, v) in d.old.iter().enumerate() {
+                    ds(&g, &format!("density_old_{k}"), v)?;
+                }
             }
         }
         std::fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))?;
@@ -549,6 +601,16 @@ mod io {
             rattr(&g, "iteration")?
         };
         Ok((transient, n))
+    }
+
+    /// The epoch of a motion bundle a restart file was written on.
+    pub fn epoch(path: &Path) -> Result<Option<u64>> {
+        let g = h5::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        if g.attr("motion_epoch").is_ok() {
+            Ok(Some(rattr(&g, "motion_epoch")?))
+        } else {
+            Ok(None)
+        }
     }
 
     /// Reads a restart file.
@@ -685,6 +747,28 @@ mod io {
                     }
                     Err(_) => None,
                 },
+                epoch: if g.attr("motion_epoch").is_ok() {
+                    Some(rattr(&g, "motion_epoch")?)
+                } else {
+                    None
+                },
+            })
+        } else {
+            None
+        };
+        let density = if g.link_exists("density") {
+            let old = g.attr("density_p0_old")?.read_raw::<f64>()?;
+            ensure!(old.len() == 2, "density_p0_old has {} values", old.len());
+            Some(DensityRestart {
+                p0: rattr(&g, "density_p0")?,
+                p0_old: [old[0], old[1]],
+                mass: rattr(&g, "density_mass")?,
+                rho: rd(&g, "density")?,
+                old: (0..2)
+                    .map(|k| format!("density_old_{k}"))
+                    .take_while(|n| g.link_exists(n))
+                    .map(|n| rd(&g, &n))
+                    .collect::<Result<_>>()?,
             })
         } else {
             None
@@ -731,6 +815,7 @@ mod io {
             geometry,
             spray,
             cht,
+            density,
             case: rsattr(&g, "case")?,
             cell_id: g.dataset("cell_id")?.read_raw::<u64>()?,
             face_id: g.dataset("face_id")?.read_raw::<u64>()?,
@@ -754,6 +839,21 @@ pub fn progress(path: &Path) -> Result<(bool, u64)> {
     #[cfg(feature = "hdf5")]
     {
         io::progress(path)
+    }
+    #[cfg(not(feature = "hdf5"))]
+    {
+        let _ = path;
+        anyhow::bail!("restart files need the `hdf5` feature")
+    }
+}
+
+/// The epoch of a motion bundle whose mesh the state of a restart file is
+/// on (attribute `motion_epoch`, engine stage EN1): `None` in a file
+/// without one.
+pub fn epoch(path: &Path) -> Result<Option<u64>> {
+    #[cfg(feature = "hdf5")]
+    {
+        io::epoch(path)
     }
     #[cfg(not(feature = "hdf5"))]
     {
@@ -999,24 +1099,53 @@ impl Restart {
         cell_id: &[u64],
         face_id: &[u64],
     ) -> Result<Self> {
-        let state = map_state(&self.state, m)?;
+        let state = {
+            use anyhow::Context as _;
+            map_state(&self.state, m).context("the fields of the level")?
+        };
         self.state = state;
         if let Some((o, ..)) = &mut self.transient {
             let c3a = |m: &mut dyn FieldMap, u: &[Vec<f64>; 3]| -> Result<[Vec<f64>; 3]> {
                 Ok([m.cells(&u[0])?, m.cells(&u[1])?, m.cells(&u[2])?])
             };
+            use anyhow::Context as _;
             *o = OldLevels {
-                u_old: c3a(m, &o.u_old)?,
-                m_old: m.faces(&o.m_old)?,
-                x_cur: m.faces(&o.x_cur)?,
-                x_old: m.faces(&o.x_old)?,
-                g_old: o.g_old.iter().map(|v| m.cells(v)).collect::<Result<_>>()?,
-                u_old2: o.u_old2.as_ref().map(|u| c3a(m, u)).transpose()?,
+                u_old: c3a(m, &o.u_old).context("the velocity of the level before")?,
+                m_old: m
+                    .faces(&o.m_old)
+                    .context("the fluxes of the level before")?,
+                x_cur: m
+                    .faces(&o.x_cur)
+                    .context("the face differences of the level")?,
+                x_old: m
+                    .faces(&o.x_old)
+                    .context("the face differences of the level before")?,
+                g_old: o
+                    .g_old
+                    .iter()
+                    .map(|v| m.cells(v))
+                    .collect::<Result<_>>()
+                    .context("the gradients of the level before")?,
+                u_old2: o
+                    .u_old2
+                    .as_ref()
+                    .map(|u| c3a(m, u))
+                    .transpose()
+                    .context("the velocity two levels before")?,
                 ub_old: match &o.ub_old {
                     None => None,
-                    Some(u) => Some([m.boundary(&u[0])?, m.boundary(&u[1])?, m.boundary(&u[2])?]),
+                    Some(u) => Some([
+                        m.boundary(&u[0])
+                            .context("the boundary velocity of the level before")?,
+                        m.boundary(&u[1])?,
+                        m.boundary(&u[2])?,
+                    ]),
                 },
             };
+        }
+        if let Some(d) = &mut self.density {
+            d.rho = m.cells(&d.rho)?;
+            d.old = d.old.iter().map(|v| m.cells(v)).collect::<Result<_>>()?;
         }
         if let Some(geo) = &mut self.geometry {
             geo.volumes = geo
