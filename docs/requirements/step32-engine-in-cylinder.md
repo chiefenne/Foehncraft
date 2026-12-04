@@ -74,7 +74,9 @@ and KE6 (moving Voronoi core, D406) are off the path.
   are refused, not ignored, and so are numbers the replay could not
   compare (a certificate row or an expected volume outside the certified
   range of its epoch, rows for an epoch the bundle does not have, a
-  certified range that reaches more than one period beyond its epoch).
+  certified range that reaches more than one period beyond its epoch, a
+  stored mesh whose angle `rest` lies outside that range): the rules the
+  format page lists under "Made exact within 0.2".
   The two laws that decide what is exactly zero are evaluated in the
   mesher's order (format page, section 5, "Rounding"): the crank-slider
   law is exactly 0 at the top dead centre, and a monotone-cubic table is
@@ -103,7 +105,55 @@ Evidence and gaps: `engine.motion-bundle` in
 [features.toml](../verification/features.toml); gallery and recipe
 `engine-motion-bundle`.
 
-## 5. Open after EN0
+## 5. Walls and what lives on them
+
+Maintainer requirement 2026-12-04: a wall and its mesh are two things.
+The flow sees the velocity of the wall, never the velocity of the nodes
+on it.
+
+| Patch list of the bundle | Engine part | Velocity of the wall | Nodes |
+|---|---|---|---|
+| `patches` of a body | piston crown, valve head | of the body, from its motion law | move with the body |
+| `sliding_patches` of a body | valve stem | of the body | slide along the wall |
+| `sliding_patches` | liner | at rest (the wall velocity of the case) | slide along the wall |
+| `fixed_patches` | head, ports | at rest | at rest |
+
+**Built in stage EN0.** No-slip, wall functions, wall shear and heat
+transfer take the velocity of the wall (`motion::Grid::wall_velocities`).
+Its normal part is the grid velocity Ḟ_f/|S_f|, so that a wall is
+mass-tight with the swept volumes; a face that slides in its wall sweeps
+no volume. Test `walls_keep_their_velocity_while_the_mesh_slides`: on the
+example bundle the side walls stay at rest while their nodes slide, the
+piston has the velocity of its nodes and the head is at rest.
+
+**Required of everything that lives on a wall**: the wall film of D123,
+D124 and D190 first, and wall temperatures of thin walls and solids,
+deposits (stage EN8; nothing of it is built).
+
+1. A wall quantity belongs to the wall, not to the faces. Along the wall
+   the faces move against it with u_nodes − u_wall: zero on a piston crown
+   and a valve head, the node velocity on the liner, the node velocity
+   less the valve's on a stem.
+2. A film on the liner stays where it is while the faces slide under it.
+   Gravity, the gas shear and its own pressure move it, the mesh does
+   not. A film on a piston or a valve rides with the body.
+3. In the frame of a moving wall a film feels gravity less the
+   acceleration of the wall, g − a_w, with the a_w of the wall pressure
+   (section 6). On the liner that is gravity alone. (Added by the
+   implementation, to be confirmed by the maintainer at the film stage.)
+4. The film equation on moving faces is written like the space
+   conservation law of the cells: the face areas change and the edges of
+   a face sweep area. Checks with the film stage: a film at rest on the
+   liner keeps its height in space and its mass to round-off while the
+   faces slide; a film on the piston keeps its height per face.
+5. Where a sliding wall meets a body (the piston rim on the liner), wall
+   surface enters and leaves the domain. What happens to the film on the
+   covered strip is a maintainer decision at the film stage.
+6. At an event the wall quantities go to the faces of the next epoch by a
+   conservative hand-over of their own. The bundle format reserves
+   `/faces` of the transfer file for it (a later format version).
+
+## 6. Open after EN0
 
 - **Pressure at an accelerating wall (defect of stage MS0).** The
   least-squares pressure gradient of a wall cell takes a zero normal

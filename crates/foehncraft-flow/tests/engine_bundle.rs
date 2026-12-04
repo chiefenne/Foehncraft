@@ -202,6 +202,9 @@ mod with_meshes {
         b["index"] = json!(1);
         b["start"] = json!(300.0);
         b["valid_from"] = json!(300.0);
+        // the stored mesh (the bottom dead centre) is inside the range of
+        // the second epoch one turn of the crank later: s(540) = s(180)
+        b["rest"] = json!(540.0);
         j["epochs"] = json!([a, b]);
         j["events"] = json!([
             {"index": 0, "theta": 300.0, "from": 0, "to": 1, "kind": "layers",
@@ -301,6 +304,88 @@ mod with_meshes {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The wall and its mesh are two things (maintainer 2026-12-04, step 32
+    /// page, section 5). On the example bundle, over 36 degrees of crank
+    /// angle: the side walls are walls at rest whose nodes slide in the
+    /// wall; the piston has the velocity of its nodes; the head is at rest
+    /// with its nodes.
+    #[test]
+    fn walls_keep_their_velocity_while_the_mesh_slides() {
+        use foehncraft_flow::motion::{Deforming, bundle_start};
+        let case = FlowCase::from_toml(&text("engine_piston_bundle.toml"), &cases()).unwrap();
+        let start = bundle_start(&case, false).unwrap().unwrap();
+        let mesh = start.mesh.mesh;
+        let ni = mesh.n_interior_faces();
+        let mut d = Deforming::new(&case, &mesh, 0.0).unwrap().unwrap();
+        let before = d.mesh.points.clone();
+        let dt = 5.0e-3;
+        let mut g = d.advance(dt).unwrap();
+        g.set_step([1.0, -1.0, 0.0], dt);
+        let zero = vec![0.0; mesh.n_faces() - ni];
+        let u = g.wall_velocities(ni, &[zero.clone(), zero.clone(), zero]);
+        let after = &d.mesh.points;
+        let node_velocity = |n: u32| -> [f64; 3] {
+            let (a, b) = (before[n as usize], after[n as usize]);
+            [(b[0] - a[0]) / dt, (b[1] - a[1]) / dt, (b[2] - a[2]) / dt]
+        };
+        let piston = mesh
+            .boundaries
+            .iter()
+            .find(|p| p.name == "piston")
+            .expect("the example has a piston");
+        // the piston moves towards the head at x = 0
+        let speed = -node_velocity(mesh.face(piston.range().start)[0])[0];
+        assert!(speed > 0.5, "the piston moved at {speed} m/s");
+        let tol = 1e-12 * speed;
+        let (mut sliding_faces, mut slid, mut worst) = (0, 0, 0.0f64);
+        for p in &mesh.boundaries {
+            for f in p.range() {
+                let w = [u[0][f - ni], u[1][f - ni], u[2][f - ni]];
+                let nodes = mesh.face(f);
+                match p.name.as_str() {
+                    "piston" => {
+                        for &n in nodes {
+                            let v = node_velocity(n);
+                            for k in 0..3 {
+                                assert!(
+                                    (w[k] - v[k]).abs() <= tol,
+                                    "piston face {f}: wall {w:?}, node {v:?}"
+                                );
+                            }
+                        }
+                    }
+                    "head" => {
+                        assert_eq!(w, [0.0; 3], "head face {f}");
+                        for &n in nodes {
+                            assert_eq!(node_velocity(n), [0.0; 3], "head node {n}");
+                        }
+                    }
+                    side => {
+                        // a wall at rest for the flow ...
+                        for k in 0..3 {
+                            worst = worst.max(w[k].abs());
+                            assert!(w[k].abs() <= tol, "{side} face {f}: wall velocity {w:?}");
+                        }
+                        // ... whose nodes slide in the wall, along x
+                        sliding_faces += 1;
+                        let mut moved = false;
+                        for &n in nodes {
+                            let v = node_velocity(n);
+                            assert_eq!([v[1], v[2]], [0.0; 2], "{side} node {n} left the wall");
+                            moved |= v[0].abs() > 0.05 * speed;
+                        }
+                        slid += usize::from(moved);
+                    }
+                }
+            }
+        }
+        // 4 side walls of 12 × 10 faces; only the row at the head has nodes
+        // that hardly move
+        assert_eq!(sliding_faces, 480);
+        assert!(slid >= 440, "{slid} of {sliding_faces} side faces slid");
+        println!("piston {speed} m/s, largest side wall velocity {worst:e} m/s");
+    }
+
     /// The run moved by the bundle is the run moved by the same motion
     /// written as an expression (stage MS0): a quarter revolution from the
     /// bottom dead centre, 50 steps. p₀, the volume and the mass agree to
@@ -370,7 +455,8 @@ fn engine_and_bundle_settings_are_checked() {
         })
         .map(|l| format!("{l}\n"))
         .collect();
-    assert!(!alone.contains("[engine]"));
+    // (the comments of the case still speak of the table)
+    assert!(!alone.lines().any(|l| l.starts_with("[engine]")));
     let (code, msg) = refused(&alone, "no_engine");
     assert_eq!(code, "ENG001", "{msg}");
     // the engine table without a bundle

@@ -1039,6 +1039,15 @@ impl Bundle {
                     e.valid_from, e.valid_to, e.start, e.end
                 )));
             }
+            // the stored mesh is one of the certified meshes (format page,
+            // section 3)
+            if e.rest < e.valid_from - tol || e.rest > e.valid_to + tol {
+                return Err(format_error(format!(
+                    "epoch {i}: rest = {} lies outside the certified range {} to {} of the \
+                     epoch: the stored mesh must be one of the certified meshes",
+                    e.rest, e.valid_from, e.valid_to
+                )));
+            }
             if i > 0 && (e.start - index.epochs[i - 1].end).abs() > tol {
                 return Err(format_error(format!(
                     "epoch {i} starts at {}, epoch {} ends at {}: the epochs must follow each \
@@ -1703,7 +1712,7 @@ pub(crate) mod tests {
 
     #[test]
     fn check_values_guard_the_law() {
-        let good = r#"{"kind": "crank_slider", "stroke": 0.086, "rod": 0.148}, "check": {"theta": [0.0, 90.0, 180.0], "s": [0.0, -0.04938432290303272, -0.086]}"#;
+        let good = r#"{"kind": "crank_slider", "stroke": 0.086, "rod": 0.148}, "check": {"theta": [0.0, 90.0, 180.0], "s": [0.0, -0.0493843229017352, -0.086]}"#;
         let b = Bundle::from_json(&index(good, ""), Path::new("."));
         assert!(b.is_ok(), "{:?}", b.err());
         // a mesher that means another rod length
@@ -2001,6 +2010,11 @@ pub(crate) mod tests {
         refused(
             &base.replace(r#""valid_from": 0.0"#, r#""valid_from": -721.0"#),
             "more than one period",
+        );
+        // the stored mesh is not one of the certified meshes
+        refused(
+            &base.replace(r#""rest": 0.0"#, r#""rest": 730.0"#),
+            "lies outside the certified range",
         );
         // numbers the replay could not compare: a certificate row or an
         // expected volume outside the certified range, rows for an epoch
