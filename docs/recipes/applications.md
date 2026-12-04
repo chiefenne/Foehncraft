@@ -6,6 +6,7 @@ Part of the [Recipes](../recipes.md): run an application of the [Engineering Gal
 |---|---|
 | 161 | [Run the 2 L stirred tank of Fyfe et al.: power number and mixing time](#fyfe-stirred-tank-recipe) |
 | 203 | [Mesh and run a multi-region heat exchanger from a STEP assembly](#shell-tube-hx-recipe) |
+| | [Run the sugar dryer-cooler and draw its cutaway](#sugar-dryer-cooler-recipe) |
 
 ---
 
@@ -93,3 +94,21 @@ The renderings of the application page and the README come from ParaView (6.2, i
 
 About 35 s on an iMac. It writes `hx_render_hero.jpg`, `hx_render_cut.jpg`, `hx_render_airpath.jpg` and `hx_render_baffle.jpg`, and with the third argument the README teaser `heat_exchanger_renderings.webp`, the hero and the air path cross-fading every 3.5 s (made by plain `python3`, whose Pillow needs WebP support). The steel is shaded as metal (physically based, metallic and roughness) under a studio environment map that the script draws itself; OSPRay path tracing is not used, because in ParaView 6.2 on macOS its path tracer loses the red channel. Each colour range is the 2nd to 98th percentile of what the picture shows. Change the cameras at the end of each block (`CameraPosition`, `CameraFocalPoint`) for other views and the seed count of `air_streamlines` for more or fewer streamlines; half of the seeds sit in the inlet nozzle (traced forwards), half in the outlet nozzle (traced backwards), so the lines cover the whole air path.
 
+---
+
+<a id="sugar-dryer-cooler-recipe"></a>
+## Run the sugar dryer-cooler and draw its cutaway
+
+The entry is the [sugar dryer-cooler](../applications/process-engineering.md#sugar-dryer-cooler), the case in the [case catalogue](../cases/applications.md).
+
+```
+pip install gmsh numpy pyvista h5py matplotlib
+cargo build --release -p foehncraft-cli
+python3 examples/applications/sugar_dryer_cooler/mesh.py           # 56 880 cells, a few seconds
+target/release/foehn flow examples/applications/sugar_dryer_cooler/case.toml --out output/sugar_dryer_cooler
+python3 examples/applications/sugar_dryer_cooler/hero.py output/sugar_dryer_cooler hero_sugar.png --time 45
+```
+
+The run writes fields at 30, 45 and 60 s (`output.fields_times`); `--time` picks the written state nearest to it (default: the last). `moisture.csv` holds the mean, lowest and highest moisture and the latent heat of every step.
+
+**Your own dryer.** `mesh.py` builds the trough from lists of break points (`axis(...)`) and gives each cell a zone from its centre, so other lengths, a third part or other exhausts are a few lines. Keep the graded layers (`grade-1` to `grade-3`) between a bed of high resistance and free air: without them the pressure-velocity coupling puts a false jet along the bed and the time step collapses. Do not set `[initial] velocity` in such a case: with the bed it made the pressure multigrid singular (GEN001); start at rest and let the adaptive step (`time.adaptive`, `max_cfl = 40`) grow. For other granular goods, give the bed its own resistance and h, and the moisture an isotherm of its own (`gab` or `table`, [gallery 392d](../gallery/porous.md#porous-moisture)).
