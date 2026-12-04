@@ -563,7 +563,7 @@ struct FlowArgs {
 
 #[derive(clap::Args)]
 struct SuiteArgs {
-    /// Comma-separated cases: channel, cavity (default: both).
+    /// Comma-separated cases: channel, cavity, cht-pipes, cht-pipes-radiation (default: all).
     #[arg(long, value_delimiter = ',')]
     cases: Option<Vec<String>>,
     /// Comma-separated approximate cell counts (default: 100000 up to

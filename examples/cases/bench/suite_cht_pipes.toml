@@ -1,0 +1,177 @@
+# Benchmark suite case 3: conjugate heat transfer in two concentric pipes (three fluids, three solids, one periodic wedge module), without radiation.
+# `foehn bench suite` sets `mesh.generate.cells = [4k, 52k, 1]` for each size of the
+# ladder (the zone borders stay on cell borders) and the iteration count; the
+# keys here are the defaults of a plain `foehn flow` run. A timing vehicle: a
+# fixed iteration count, not converged. Generated from
+# cht_concentric_pipes_*periodic.toml (made-up geometry and materials).
+#
+#   target/release/foehn bench suite --cases cht-pipes
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.02, 0.026, 0.001]
+cells = [4, 52, 1]
+wedge = 5.0
+split = [
+  { boundary = "xmin", axis = "y", at = 0.024, name = "shell_a" },
+  { boundary = "xmin", axis = "y", at = 0.016, name = "oil_a" },
+  { boundary = "xmin", axis = "y", at = 0.015, name = "outer_tube_a" },
+  { boundary = "xmin", axis = "y", at = 0.011, name = "gap_a" },
+  { boundary = "xmin", axis = "y", at = 0.010, name = "inner_tube_a" },
+  { boundary = "xmax", axis = "y", at = 0.024, name = "shell_b" },
+  { boundary = "xmax", axis = "y", at = 0.016, name = "oil_b" },
+  { boundary = "xmax", axis = "y", at = 0.015, name = "outer_tube_b" },
+  { boundary = "xmax", axis = "y", at = 0.011, name = "gap_b" },
+  { boundary = "xmax", axis = "y", at = 0.010, name = "inner_tube_b" },
+]
+zones = [
+  { name = "water", lower = [0.0, 0.0, 0.0], upper = [0.02, 0.010, 0.001] },
+  { name = "inner_tube", lower = [0.0, 0.010, 0.0], upper = [0.02, 0.011, 0.001] },
+  { name = "gap", lower = [0.0, 0.011, 0.0], upper = [0.02, 0.015, 0.001] },
+  { name = "outer_tube", lower = [0.0, 0.015, 0.0], upper = [0.02, 0.016, 0.001] },
+  { name = "oil", lower = [0.0, 0.016, 0.0], upper = [0.02, 0.024, 0.001] },
+  { name = "shell", lower = [0.0, 0.024, 0.0], upper = [0.02, 0.026, 0.001] },
+]
+
+[fluid]
+material = "hot-water"
+temperature = 330.0
+
+# constant made-up properties, so the reference above is exact
+[materials.hot-water]
+kind = "liquid"
+description = "water-like liquid with constant properties (not a database material)"
+density = 1000.0
+viscosity = 1.0e-3
+specific_heat = 4180.0
+conductivity = 0.65
+
+[materials.cold-oil]
+kind = "liquid"
+description = "a made-up light oil with constant properties (not a database material)"
+density = 850.0
+viscosity = 0.005
+specific_heat = 2000.0
+conductivity = 0.13
+
+[materials.gap-air]
+kind = "gas"
+description = "air-like gas at rest with constant properties (not a database material)"
+density = 1.1
+viscosity = 1.9e-5
+specific_heat = 1007.0
+conductivity = 0.028
+
+[materials.tube-steel]
+kind = "solid"
+description = "a stainless steel with constant properties"
+density = 7900.0
+specific_heat = 500.0
+conductivity = 15.0
+
+[materials.insulation]
+kind = "solid"
+description = "a made-up insulation with constant properties"
+density = 100.0
+specific_heat = 900.0
+conductivity = 0.04
+
+[regions.water]
+kind = "fluid"
+zones = ["water"]
+
+[regions.gap]
+kind = "fluid"
+zones = ["gap"]
+material = "gap-air"
+
+[regions.oil]
+kind = "fluid"
+zones = ["oil"]
+material = "cold-oil"
+
+[regions.inner_tube]
+kind = "solid"
+zones = ["inner_tube"]
+material = "tube-steel"
+
+[regions.outer_tube]
+kind = "solid"
+zones = ["outer_tube"]
+material = "tube-steel"
+
+[regions.shell]
+kind = "solid"
+zones = ["shell"]
+material = "insulation"
+
+[energy]
+initial = 330.0
+temperature_dependent = false
+
+# the water: U = 0.03 m/s over the 5° wedge of the 10 mm pipe
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+mass_flow = 1.3090e-4              # kg/s
+[boundary.xmin.energy]
+periodic = "heat-flux"
+bulk_temperature = 360.0
+[boundary.xmax]
+type = "periodic"
+
+# the oil: U = 0.05 m/s over the 5° wedge of the annulus
+[boundary.oil_a]
+type = "periodic"
+partner = "oil_b"
+mass_flow = 5.9342e-4              # kg/s
+[boundary.oil_a.energy]
+periodic = "heat-flux"
+bulk_temperature = 300.0
+[boundary.oil_b]
+type = "periodic"
+
+# the air gap at rest and the solids: plain pairs
+[boundary.gap_a]
+type = "periodic"
+partner = "gap_b"
+[boundary.gap_b]
+type = "periodic"
+[boundary.inner_tube_a]
+type = "periodic"
+partner = "inner_tube_b"
+[boundary.inner_tube_b]
+type = "periodic"
+[boundary.outer_tube_a]
+type = "periodic"
+partner = "outer_tube_b"
+[boundary.outer_tube_b]
+type = "periodic"
+[boundary.shell_a]
+type = "periodic"
+partner = "shell_b"
+[boundary.shell_b]
+type = "periodic"
+
+[boundary.ymax]
+type = "wall"                      # adiabatic outside of the insulation
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+tolerance = 1e-14
+max_iterations = 100
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-12
+max_iter = 300
+
+[output]
+vtkhdf = false
+wall_csv = false

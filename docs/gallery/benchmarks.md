@@ -170,15 +170,16 @@ Without a GPU of your own: `tools/notebooks/stage5_colab.ipynb` on a free Colab 
 <a id="bench-suite"></a>
 ## 393b. The benchmark suite and its results table
 
-`foehn bench suite` runs two whole-solver cases, a steady k-omega SST channel
-and a transient lid-driven cavity, on generated boxes from 0.1 million to 100
+`foehn bench suite` runs four whole-solver cases, a steady k-omega SST channel,
+a transient lid-driven cavity and the concentric pipes of gallery 379 and 380
+without and with radiation (the time difference is the cost of radiation), on generated boxes from 0.1 million to 100
 million cells with a fixed iteration count, and writes one `bench.json` per
 run: time per iteration, million cell-iterations per second, peak memory, and
 the total kinetic energy checked against a reference (a fast wrong answer is
 not ranked). A case stops at the first size that does not fit in memory. The
 results of every machine that was sent in are in the generated table
 [Benchmark results](../benchmarks/results.md); send yours by pull request
-(recipe 393b). The plan covers CPU, GPU and operating systems, and later adds
-conjugate heat transfer, sprays and radiation as further tiers.
+(recipe 393b). The plan covers CPU, GPU and operating systems; sprays, reacting
+flows and rotating zones are later tiers.
 
 [↑ back to top](#kernel-benchmarks-and-gpu-runs)

@@ -17,12 +17,16 @@ foehn bench suite --record-reference      # on the reference machine, once
 foehn bench suite --submitter "your name" # everywhere else (name optional)
 ```
 
-Cases: `channel` (steady k-omega SST channel, 3D box) and `cavity` (transient
-lid-driven cavity, 3D box), on 0.1M, 0.4M, 1.6M, 6.4M, 25M and 100M cells
+Cases: `channel` (steady k-omega SST channel, 3D box), `cavity` (transient
+lid-driven cavity, 3D box), `cht-pipes` (conjugate heat transfer in two
+concentric pipes, periodic wedge module) and `cht-pipes-radiation` (the same
+with Monte Carlo radiation across the air gap; the time difference is the cost
+of radiation), on 0.1M, 0.4M, 1.6M, 6.4M, 25M and 100M cells
 (`--sizes`), with 100 iterations or 20 time steps (`--iterations`). A case
 stops at the first size whose estimated memory exceeds 85 % of the installed
 memory (`--memory-gib`; `--gpu-memory-gib` with `--backend cuda`) and is
-recorded as `out_of_memory`. The check is the total kinetic energy after the
+recorded as `out_of_memory`. The check is the total kinetic energy (for the
+pipe cases the norm of the first-law terms of the domain) after the
 fixed count against `benchmarks/references.json` (relative tolerance 1e-6,
 `--tolerance`); a run with no reference, or a mismatch, is not ranked. One
 `bench-<case>-<cells>.json` per run is written to `output/bench-suite/`; copy

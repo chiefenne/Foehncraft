@@ -33,6 +33,10 @@ pub const LADDER: [u64; 6] = [
 
 /// One suite case.
 struct SuiteCase {
+    /// Cells per direction from the wanted count.
+    mesh: fn(u64) -> [u64; 3],
+    /// Thermal case: the check is the first-law norm, else the kinetic energy.
+    thermal: bool,
     id: &'static str,
     short: &'static str,
     file: &'static str,
@@ -40,8 +44,28 @@ struct SuiteCase {
     default_steps: usize,
 }
 
-const CASES: [SuiteCase; 2] = [
+/// Concentric pipes: 4k x 52k cells in one wedge layer (208 k^2 cells; the
+/// zone borders stay on cell borders).
+fn pipe_cells(n: u64) -> [u64; 3] {
+    let k = (((n as f64) / 208.0).sqrt().round() as u64).max(1);
+    [4 * k, 52 * k, 1]
+}
+
+fn channel_cells(n: u64) -> [u64; 3] {
+    // the channel box is 1 : 20 : 1 in length; cells 1 : 2 : 1
+    let a = (((n as f64) / 2.0).cbrt().round() as u64).max(2);
+    [a, 2 * a, a]
+}
+
+fn cavity_cells(n: u64) -> [u64; 3] {
+    let a = ((n as f64).cbrt().round() as u64).max(2);
+    [a, a, a]
+}
+
+const CASES: [SuiteCase; 4] = [
     SuiteCase {
+        mesh: channel_cells,
+        thermal: false,
         id: "steady-sst-channel",
         short: "channel",
         file: "examples/cases/bench/suite_channel_sst.toml",
@@ -49,31 +73,40 @@ const CASES: [SuiteCase; 2] = [
         default_steps: 100,
     },
     SuiteCase {
+        mesh: cavity_cells,
+        thermal: false,
         id: "transient-cavity",
         short: "cavity",
         file: "examples/cases/bench/suite_cavity_transient.toml",
         transient: true,
         default_steps: 20,
     },
+    SuiteCase {
+        mesh: pipe_cells,
+        thermal: true,
+        id: "cht-concentric-pipes",
+        short: "cht-pipes",
+        file: "examples/cases/bench/suite_cht_pipes.toml",
+        transient: false,
+        default_steps: 100,
+    },
+    SuiteCase {
+        mesh: pipe_cells,
+        thermal: true,
+        id: "cht-concentric-pipes-radiation",
+        short: "cht-pipes-radiation",
+        file: "examples/cases/bench/suite_cht_pipes_radiation.toml",
+        transient: false,
+        default_steps: 100,
+    },
 ];
-
-/// Cells per direction of a box with about `n` cells.
-fn mesh_cells(case: &SuiteCase, n: u64) -> [u64; 3] {
-    if case.transient {
-        let a = ((n as f64).cbrt().round() as u64).max(2);
-        [a, a, a]
-    } else {
-        // the channel box is 1 : 20 : 1 in length; cells 1 : 2 : 1
-        let a = (((n as f64) / 2.0).cbrt().round() as u64).max(2);
-        [a, 2 * a, a]
-    }
-}
 
 /// Input of `bench.suite`.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SuiteInput {
-    /// Cases: `channel`, `cavity` (default: both).
+    /// Cases: `channel`, `cavity`, `cht-pipes`, `cht-pipes-radiation`
+    /// (default: all four).
     #[serde(default)]
     pub cases: Option<Vec<String>>,
     /// Approximate cell counts (default: 0.1M, 0.4M, 1.6M, 6.4M, 25M, 100M).
@@ -227,7 +260,7 @@ impl Tool for Suite {
                 let mut v = Vec::new();
                 for n in names {
                     let Some(c) = CASES.iter().find(|c| c.short == n || c.id == n) else {
-                        anyhow::bail!("unknown suite case `{n}` (channel, cavity)");
+                        anyhow::bail!("unknown suite case `{n}` (channel, cavity, cht-pipes, cht-pipes-radiation)");
                     };
                     v.push(c);
                 }
@@ -239,7 +272,7 @@ impl Tool for Suite {
         for case in wanted {
             let steps = a.iterations.unwrap_or(case.default_steps);
             for &n in &sizes {
-                let cells = mesh_cells(case, n);
+                let cells = (case.mesh)(n);
                 let name = format!("{}-{}", case.short, cells[0] * cells[1] * cells[2]);
                 let dir = out.join(&name);
                 let mut set = vec![format!(
@@ -306,16 +339,14 @@ impl Tool for Suite {
                             stop = true;
                         }
                         Ok(o) => {
-                            let ke = o.summary.solves.first().and_then(|s| {
-                                s["balance"]["last"]["kinetic_energy"]["energy"].as_f64()
-                            });
+                            let (check_name, ke) = check_value(case, &o.summary.solves);
                             let t = timings(&rdir);
                             match (ke, t) {
                                 (Some(ke), Some((c, spi))) => {
                                     r.case.cells = c;
                                     r.metrics.seconds_per_iteration = Some(spi * c as f64);
                                     r.metrics.peak_memory_gib = peak;
-                                    r.metrics.check_name = Some("kinetic_energy".into());
+                                    r.metrics.check_name = Some(check_name.into());
                                     r.metrics.check_value = Some(ke);
                                     let key = format!("{}/{}/{}", case.id, c, steps);
                                     if a.record_reference {
@@ -454,4 +485,27 @@ fn base_result(
             note: None,
         },
     }
+}
+
+/// The check quantity of a run: the total kinetic energy, or for the
+/// thermal cases the root of the sum of squares of the first-law terms of the
+/// domain (heat in and out, sources, radiation, storage), which changes with
+/// the temperature field and with the radiation. Name and value.
+fn check_value(case: &SuiteCase, solves: &[serde_json::Value]) -> (&'static str, Option<f64>) {
+    let Some(s) = solves.first() else {
+        return ("kinetic_energy", None);
+    };
+    if case.thermal {
+        let f = &s["balance"]["first_law"][0];
+        let terms: Vec<f64> = ["e_in", "e_out", "e_source", "e_radiation", "storage"]
+            .iter()
+            .filter_map(|k| f[*k].as_f64())
+            .collect();
+        let v = (terms.len() == 5).then(|| terms.iter().map(|x| x * x).sum::<f64>().sqrt());
+        return ("first_law_norm", v);
+    }
+    (
+        "kinetic_energy",
+        s["balance"]["last"]["kinetic_energy"]["energy"].as_f64(),
+    )
 }
