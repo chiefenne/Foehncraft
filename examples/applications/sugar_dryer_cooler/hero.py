@@ -113,7 +113,6 @@ def main():
     bed = select(grid, np.isin(z, bed_ids))
     bed.cell_data["X"] = bed.cell_data["matrix_moisture"] * 100.0  # %
     bed.cell_data["Ts"] = bed.cell_data["matrix_temperature"] - 273.15
-    air = select(grid, ~np.isin(z, bed_ids))
     bb = bed.bounds
     y0, y1 = bb[2], bb[3]
 

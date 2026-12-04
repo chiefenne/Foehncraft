@@ -110,7 +110,7 @@ def build(fine, out):
         return 0 <= i < nx - 1 and 0 <= j < ny - 1 and 0 <= k < nz - 1 and zone[i, j, k] >= 0
 
     for i, j, k in np.argwhere(zone >= 0):
-        cx, cy, cz = xc[i], yc[j], zc[k]
+        cx = xc[i]
         for d, (di, dj, dk) in enumerate(((-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1))):
             if has(i + di, j + dj, k + dk):
                 continue

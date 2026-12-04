@@ -27,7 +27,6 @@ import glob
 import os
 import sys
 
-import h5py
 import matplotlib
 
 matplotlib.use("Agg")

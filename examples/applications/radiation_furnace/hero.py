@@ -25,7 +25,6 @@ paths) is the solver's.
 """
 import csv
 import os
-import re
 import sys
 
 import matplotlib
