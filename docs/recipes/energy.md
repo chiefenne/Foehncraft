@@ -14,7 +14,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 202 | [Get the swing of the wall temperature from the cycle loop, and restart a conjugate run](#cht-cycle-skin) |
 | 208 | [Warm up a conjugate run with the flow held, or the warm-up history of a periodic flow](#cht-frozen-flow) |
 | 206 | [Put several fluids in one conjugate case (water and air in a heat exchanger)](#two-fluids) |
-| – | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](#heat-pipe) |
+| 396 | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](#heat-pipe) |
 | 379 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
@@ -1114,7 +1114,7 @@ target/release/foehn flow examples/cases/flow/cht_two_fluids_start.toml --out ou
 ```
 
 <a id="heat-pipe"></a>
-## Heat pipe. Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them
+## 396. Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them
 
 *The entry takes its number with the batch pull request.* Mesh the wall,
 the wick and the vapour space as three zones. The wall is a solid region,

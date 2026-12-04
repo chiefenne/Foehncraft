@@ -6,7 +6,7 @@ Part of the [Recipes](../recipes.md): run an application of the [Engineering Gal
 |---|---|
 | 161 | [Run the 2 L stirred tank of Fyfe et al.: power number and mixing time](#fyfe-stirred-tank-recipe) |
 | 203 | [Mesh and run a multi-region heat exchanger from a STEP assembly](#shell-tube-hx-recipe) |
-| | [Run the sugar dryer-cooler and draw its cutaway](#sugar-dryer-cooler-recipe) |
+| 396e | [Run the sugar dryer-cooler and draw its cutaway](#sugar-dryer-cooler-recipe) |
 
 ---
 
@@ -97,7 +97,7 @@ About 35 s on an iMac. It writes `hx_render_hero.jpg`, `hx_render_cut.jpg`, `hx_
 ---
 
 <a id="sugar-dryer-cooler-recipe"></a>
-## Run the sugar dryer-cooler and draw its cutaway
+## 396e. Run the sugar dryer-cooler and draw its cutaway
 
 The entry is the [sugar dryer-cooler](../applications/process-engineering.md#sugar-dryer-cooler), the case in the [case catalogue](../cases/applications.md).
 

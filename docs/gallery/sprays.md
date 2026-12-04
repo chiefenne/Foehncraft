@@ -30,8 +30,8 @@ Part of the [Example gallery](../gallery.md): droplets as Lagrangian parcels in 
 | 363 | [Bouncing drops in ECN Spray G (Post collision outcomes)](#spray-collision-post) | D378 | `outcomes = "post"`: bouncing (Estrade) and reflexive separation (Ashgriz-Poo) before O'Rourke; G1 to 0.9 ms: D32 at 15 mm 13.0 µm (O'Rourke 14.5, no collisions 9.6, measured 7 to 10), liquid +20 % at 0.3 ms and +4 % at 0.8 ms (O'Rourke +23 % and +9 %) |
 | 369 | [Collision cells of their own in ECN Spray G](#spray-collision-cells) | D379 | `cell = 6e-4`: drops meet in cubes of 0.6 mm turned and shifted at random every step instead of the gas cells; G1 to 0.9 ms: D32 at 15 mm 10.8 µm (gas cells 13.0, measured 7 to 10), liquid -1 % at 0.3 ms and +10 % at 0.8 ms; smaller cubes merge more (0.2 mm: 14.0 µm) |
 | 390a | [Humid air dried by a cold water spray](#spray-condensation) | SP5, A | condensation on cold droplets (B_M < 0), `gas + liquid` first-law summary with the latent heat row, mixture h-form correction with sprays, derived field `humidity` (relative humidity, saturation ratio, dew point, humidity ratio) |
-| sugar-flash-dryer | [Wet sugar crystals in a flash dryer](#sugar-flash-dryer) | sugar drying A | `[spray.wet_solid]` (`film`, `cdc`, `rea`): wet solid parcels with a core and a film of water and dissolved sugar, Norrish activity, crystallisation with WLF mobility, Gordon-Taylor glass transition, stickiness, `result.json` `spray.wet_solids` (product and sticky wall hits) |
-| sugar-spray-dryer | [Sugar solution in a spray dryer](#sugar-spray-dryer) | sugar drying A | `[spray.wet_solid] film = "solution"`: droplets of solution without a core dry to amorphous particles, `shrinkage_curve` (shell diameter), `capture_sticky` and `capture_speed` (wall deposits, `deposited_kg`) |
+| 396c | [Wet sugar crystals in a flash dryer](#sugar-flash-dryer) | sugar drying A | `[spray.wet_solid]` (`film`, `cdc`, `rea`): wet solid parcels with a core and a film of water and dissolved sugar, Norrish activity, crystallisation with WLF mobility, Gordon-Taylor glass transition, stickiness, `result.json` `spray.wet_solids` (product and sticky wall hits) |
+| 396d | [Sugar solution in a spray dryer](#sugar-spray-dryer) | sugar drying A | `[spray.wet_solid] film = "solution"`: droplets of solution without a core dry to amorphous particles, `shrinkage_curve` (shell diameter), `capture_sticky` and `capture_speed` (wall deposits, `deposited_kg`) |
 
 ---
 
@@ -2010,7 +2010,7 @@ droplets keeps its vapour. Water only.
 [case row](../cases/flow.md#lagrangian-sprays).
 
 <a id="sugar-flash-dryer"></a>
-## sugar-flash-dryer. Wet sugar crystals in a flash dryer
+## 396c. Wet sugar crystals in a flash dryer
 
 <img src="../figures/gallery/sugar_flash_dryer.png" alt="Five panels of a riser 8 m high and 0.3 m wide, drawn five times wider, after 3 s. Air temperature: 100 °C at the inlet, a core of cooler air at 80 to 85 °C above the sugar feed at 0.4 m and up to the outlet, the sides at 88 to 95 °C. Relative humidity: 1 to 2 % in the inlet air, up to 8 % in the plume of the feed and 3 to 5 % in the core higher up. Crystals by moisture on a log scale: yellow at 1 % at the feed, green below 1 m, blue-green near 0.1 % above 2 m. Crystals by stickiness: all red, 20 to 60 K above the sticky point. Along the riser: the crystal moisture falls from 0.7 % to 0.2 % within 1 m and to 0.09 % at the top; the crystal temperature first falls from 60 to 55 °C (evaporative cooling), then rises to 84 °C at the top, close to the air on the axis." width="800" height="480">
 
@@ -2082,7 +2082,7 @@ stays amorphous and need calibration against sugar data. Water diffusion
 inside the amorphous layer is not resolved: the layer releases water at
 the rate of its surface activity. In this case a sticky hit is counted and the
 crystal rebounds; `capture_sticky` keeps it at the wall as a deposit
-([sugar-spray-dryer](#sugar-spray-dryer)). No breakup, no drop collisions, no steady spray
+([gallery 396d](#sugar-spray-dryer)). No breakup, no drop collisions, no steady spray
 mode with wet solids. CPU only.
 
 **What is checked.** The kernel tests: the Norrish activity of a
@@ -2097,11 +2097,11 @@ closed box of hot air with 20 parcels of wet sugar (`tests/wet_solid.rs`).
 Files: `spray/parcels_<step>.vtkhdf` (`moisture`, `moisture_dry_basis`,
 `film_solids`, `core_mass`, `glass_transition`, `stickiness`, `sticky`),
 `fields.vtkhdf` (`Y_H2O`, `temperature`, humidity fields), `spray.csv`,
-`result.json` (`spray.wet_solids`). [Recipe sugar-flash-dryer](../recipes/sprays.md#sugar-flash-dryer),
+`result.json` (`spray.wet_solids`). [Recipe 396c](../recipes/sprays.md#sugar-flash-dryer),
 [case rows](../cases/flow.md#lagrangian-sprays).
 
 <a id="sugar-spray-dryer"></a>
-## sugar-spray-dryer. Sugar solution in a spray dryer
+## 396d. Sugar solution in a spray dryer
 
 <img src="../figures/gallery/sugar_spray_dryer.png" alt="Five panels of a co-current spray tower 5 m high and 1.2 m wide after 5 s. Air temperature: 160 °C at the roof, a jet from the central opening cooled to 60 to 90 °C along the spray, about 100 to 110 °C near the floor. Relative humidity: 2 to 5 % in the hot air, up to 50 % in the spray core between 2.5 and 4.5 m. Particles by moisture on a log scale: yellow droplets at X 1 to 2 kg/kg near the nozzle, green below 2 m, blue-green near 0.04 at the floor; a few particles carried up along both walls. Particles by stickiness: all red; the wall deposits 1.5 mg on the left and 16.2 mg on the right. Along the tower: the moisture falls from 1.7 to 0.04 kg/kg, the diameter from 0.92 to 0.70 of the droplets' and then stays, the particle temperature rises from 43 °C (wet bulb) to 102 °C at the floor." width="1350" height="774">
 
@@ -2145,7 +2145,7 @@ liquid` first law of the run closes to 5·10⁻⁶; the closed-box test keeps
 the water and the energy of solution droplets to 10⁻¹¹.
 
 **How it is built.** The wet kernel of
-[sugar-flash-dryer](#sugar-flash-dryer) with a core of zero: the film is
+[gallery 396c](#sugar-flash-dryer) with a core of zero: the film is
 the whole droplet, its activity, glass transition and stickiness those of
 the solution. `shrinkage_curve` gives a lower bound D₀ g(X) of the outer
 diameter, D₀ the droplet's at the nozzle; above it the volume of water
@@ -2172,5 +2172,5 @@ deposited, the water of the deposits booked) in `tests/wet_solid.rs`.
 Files: `spray/parcels_<step>.vtkhdf` (`moisture_dry_basis`, `solid_mass`,
 `shrinkage`, `glass_transition`, `stickiness`, `sticky`),
 `fields.vtkhdf`, `result.json` (`spray.wet_solids`).
-[Recipe sugar-spray-dryer](../recipes/sprays.md#sugar-spray-dryer),
+[Recipe 396d](../recipes/sprays.md#sugar-spray-dryer),
 [case rows](../cases/flow.md#lagrangian-sprays).

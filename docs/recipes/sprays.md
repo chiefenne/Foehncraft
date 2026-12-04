@@ -29,8 +29,8 @@ Part of the [Recipes](../recipes.md): droplets that move with and through the ga
 | 363 | [Let colliding drops bounce (Post outcomes)](#spray-collision-post) |
 | 369 | [Let the drops meet in collision cells of their own](#spray-collision-cells) |
 | 390a | [Dry humid air with a cold spray (condensation)](#spray-condensation) |
-| sugar-flash-dryer | [Dry wet solid particles: sugar crystals in a flash dryer](#sugar-flash-dryer) |
-| sugar-spray-dryer | [Spray dry a sugar solution: shrinking shells and sticky wall deposits](#sugar-spray-dryer) |
+| 396c | [Dry wet solid particles: sugar crystals in a flash dryer](#sugar-flash-dryer) |
+| 396d | [Spray dry a sugar solution: shrinking shells and sticky wall deposits](#sugar-spray-dryer) |
 
 ---
 
@@ -1228,7 +1228,7 @@ Case: `examples/cases/flow/spray_condensation.toml`;
 [gallery entry](../gallery/sprays.md#spray-condensation).
 
 <a id="sugar-flash-dryer"></a>
-## sugar-flash-dryer. Dry wet solid particles: sugar crystals in a flash dryer
+## 396c. Dry wet solid particles: sugar crystals in a flash dryer
 
 **Switch on.** `[spray.wet_solid]` makes the parcels of a spray wet solid
 particles: a core (a crystal) with a film of water and dissolved solid.
@@ -1295,7 +1295,7 @@ Case: `examples/cases/flow/spray_sugar_flash_dryer.toml`;
 [gallery entry](../gallery/sprays.md#sugar-flash-dryer).
 
 <a id="sugar-spray-dryer"></a>
-## sugar-spray-dryer. Spray dry a sugar solution: shrinking shells and sticky wall deposits
+## 396d. Spray dry a sugar solution: shrinking shells and sticky wall deposits
 
 **Switch on.** `film = "solution"` in `[spray.wet_solid]` feeds droplets
 of solution without a core: the injector sizes are the droplets', and
