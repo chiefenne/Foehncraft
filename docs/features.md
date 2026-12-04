@@ -165,7 +165,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   p₀(t), a manufactured solution with ρ = 1/T converges at second order,
   and air between walls at 960 K and 240 K has a heat flow with GCI
   0.02 % (gallery 195).
-- **All-speed compressible flow, first stages (step 33, AS1 to AS2).** `[energy]
+- **All-speed compressible flow, first stages (step 33, AS1 to AS3).** `[energy]
   density = "compressible"`: the density of an ideal gas follows the
   local pressure, ρ(p_op + p, T), and the pressure equation carries the
   storage and the convection of the density (Karki & Patankar 1989;
@@ -187,10 +187,25 @@ validated range, one mesh only, …) in its report and its JSON result.
   of a gas film (mass flow within 3 × 10⁻⁵, order 2.0) in 27 outer
   iterations, where SIMPLEC needs 385 and the low-Mach form gives two
   thirds of the mass flow ([gallery
-  397d](gallery/energy.md#all-speed-coupled)). Laminar, SIMPLEC, PISO and
-  the coupled algorithm, CPU, up to Mach 0.3. Turbulence, shocks, boundaries for
-  high-speed flow, deforming meshes and real gas are the next stages of
-  the [step page](requirements/step33-all-speed-compressible.md).
+  397d](gallery/energy.md#all-speed-coupled)). The boundaries of a
+  high-speed flow (stage AS3, D419): a total-pressure inlet with its
+  `total_temperature`, a mass-flow inlet that takes the density of the
+  local pressure, outlets that do not impose their pressure where the gas
+  leaves supersonic, and `non_reflecting` ends that let sound out (2.4 %
+  of a pulse comes back, all of it with a fixed pressure); above Mach 0.9
+  the density of a face is upwind-biased with a limiter (`[compressible]
+  limiter`), `time.max_acoustic_cfl` bounds the adaptive step, and the
+  fields file holds `mach`, `sound_speed`, `compressibility`,
+  `total_energy`, `total_enthalpy` and `entropy`. A converging-diverging
+  nozzle meets the exact quasi-one-dimensional flow: the choked mass flow
+  to 3 × 10⁻⁵, the normal shock within a third of a cell for back
+  pressures from 0.5 to 0.98 of the total pressure, the total pressure
+  behind it to 4 × 10⁻⁴, a supersonic outlet at Mach 3.36 ([gallery
+  397g](gallery/energy.md#all-speed-boundaries)). Laminar, SIMPLEC, PISO
+  and the coupled algorithm, CPU, up to Mach 3.3 in the nozzle; the cells
+  next to a shock ring. The shock flux and the shock tubes, turbulence,
+  deforming meshes and real gas are the next stages of the [step
+  page](requirements/step33-all-speed-compressible.md).
 - **Lagrangian sprays (L12, SP1).** Droplets as parcels in a transient flow run (`[spray]` with an included injector file): exact exponential integration of drag (Schiller and Naumann) and gravity, tracking on the mesh locator, stick, rebound, escape or mirror at boundaries, a mass book that stops the run when it does not close, parcel files and restart, results bitwise equal on 1 to 4 threads, one source for CPU and GPU kernels. One process ([gallery 242](gallery/sprays.md#spray-duct)).
 - **Datums and spray statistics (SP1b).** Rosin-Rammler and log-normal droplet sizes; `[[datum]]` planes (cut through the cells or moved to the faces, discs, rectangles), STL surfaces, boundaries, zone interfaces, boxes, cylinders and zones; the liquid through each datum bitwise equal on any thread count, the gas mass, volume and momentum flow and area averages; D10 to D43, Dv10/50/90, histograms, a Rosin-Rammler fit and the penetration, in `datums.csv`, `spray_hist_<datum>.csv` and `result.json`, also as the tools `post.datums`, `post.droplets` and `post.penetration`; `series.json` lists the files of a run for a viewer ([gallery 265](gallery/sprays.md#spray-datums)).
 - **Two-way spray coupling, momentum (SP2a).** `[spray.coupling] mode = "two-way"`: the drag on the droplets is an implicit source of the gas momentum (value plus slope), parcel passes inside the time step until the coupling lag is small (at most 3), a closing step that gives the parcels what the gas received, so the ledger pair cancels to the bit; bitwise equal for any parcel order and thread count, stable and without overshoot at steps of 100 droplet response times. ([gallery 280](gallery/sprays.md#spray-two-way)).

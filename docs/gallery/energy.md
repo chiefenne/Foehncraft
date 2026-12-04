@@ -27,6 +27,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 397c | [Sound waves in a gas: a tone burst from a membrane in a closed box, and a pulse on the exact solution](#all-speed-compressible) | step 33 | `[energy] density = "compressible"`, `[analytic] type = "sound-pulse"`, `flow.json` `density.compressible`, CMP001–CMP003, CMP010 |
 | 397d | [A gas creeping through a gap from 2 bar to 1 bar: the all-speed form with the coupled algorithm](#all-speed-coupled) | step 33 | `[energy] density = "compressible"` with `[solver] algorithm = "coupled"`, `[analytic] type = "gas-film"` |
 | 397e | [Compression heats a gas: sound at its true speed, a tube pumped up and the work of a lid (the total energy)](#all-speed-total-energy) | step 33 | `[energy] density = "compressible"`, `flow.json` `density.compressible.total_energy` |
+| 397g | [A nozzle with a normal shock: total conditions at the inlet, a supersonic outlet, and open ends that let sound out](#all-speed-boundaries) | step 33 | `total_temperature`, `non_reflecting`, `relaxation_length`, `[compressible] limiter`, `time.max_acoustic_cfl`, fields `mach` … `entropy`, CMP004–CMP007 |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -1304,6 +1305,130 @@ target/release/foehn flow examples/cases/flow/sound_pulse_tube.toml --out output
     --set analytic.amplitude=20000.0 --set solver.outer_iterations=8
 pip install matplotlib h5py numpy
 python3 -m tools.plot.compression_heat docs/figures/gallery output/burst output/pulse output/filling
+```
+
+---
+
+<a id="all-speed-boundaries"></a>
+## 397g. A nozzle with a normal shock: total conditions at the inlet, a supersonic outlet, and open ends that let sound out
+
+<img src="../figures/gallery/nozzle_shock_fields.png" alt="Three pictures of a plane converging-diverging nozzle, 300 mm long, drawn mirrored at its axis and stretched in height, the flow from left to right. Top, the Mach number: dark blue (0.1) at the inlet, light blue towards the throat at x = 150 mm, green at the throat (Mach 1), yellow, orange and red in the diverging part up to Mach 2.04 at x = 210 mm, where the colour jumps along a straight vertical line to blue (Mach 0.5), followed by three thin stripes and dark blue to the outlet. Middle, the pressure over the total pressure of the inlet: red (0.99) at the inlet, falling through orange and yellow to green at the throat (0.52) and to dark blue (0.12) in front of the shock, then a jump to yellow (0.6) with thin stripes and a slow rise to orange (0.68) at the outlet. Bottom, the temperature: red (300 K) at the inlet, yellow to orange at the throat (250 K), blue (165 K) in front of the shock, red again behind it (290 K and more)" width="800" height="517">
+
+<img src="../figures/gallery/nozzle_shock_profiles.png" alt="Left: the Mach number along the nozzle against x over the length unit l from 0 to 3, the exact curves in black and the computed cells as dots for four runs. All share one curve from 0.1 at the inlet through 1 at x = 1.5 l. The purple dots of the run with a supersonic outlet follow it up to 3.34 at the outlet. With a back pressure of 0.5 (red), 0.68 (blue) and 0.85 (green) of the total pressure the curve drops vertically to about 0.55 at x = 2.34, 2.10 and 1.89 l and falls on to 0.2, 0.14 and 0.11; the dots follow, with one or two dots on the drop and a few dots below the curve just behind it. Middle: the pressure over the total pressure, the same four runs: one falling curve from 0.99 to 0.016 at the outlet for the supersonic run, and for the others a vertical jump at the shock up to a branch that rises to the back pressure; the first dot behind each jump lies above the black curve. Right: the position of the shock against the back pressure, a black curve falling from 3.0 l at a back pressure of 0.21 to the throat at 0.99, with the three computed shocks as coloured dots on it" width="800" height="277">
+
+<img src="../figures/gallery/sound_pulse_open_tube.png" alt="The pressure along a tube of 1 m, 2.2 ms after a pulse of 100 Pa was released in its middle (dashed grey bell for scale). Blue, with the pressure fixed at both ends: two bells of minus 50 Pa at x = 0.26 m and 0.74 m, the two halves of the pulse on their way back with the opposite sign. Red, with non-reflecting ends: a nearly flat line at zero with two bumps of about 1 Pa at the same places" width="800" height="349">
+
+**The boundaries of a compressible flow (step 33, stage AS3, D419).**
+With `[energy] density = "compressible"` an inlet can hold the total
+state of the gas (`total_pressure` with `total_temperature`) or a mass
+flow, an outlet stops imposing its pressure where the gas leaves
+supersonic, and an open end can let pressure waves out
+(`non_reflecting`). Above a Mach number of 0.9 the density of a face is
+taken from the upwind side.
+
+**The nozzle (top and middle picture).** `nozzle_shock.toml` is the
+converging-diverging nozzle of the textbooks (Anderson 1995), the area
+A/A* = 1 + 2.2 (x/l − 1.5)², plane and so slender that the flow is the
+quasi-one-dimensional one, on one row of 120 cells. Air enters from rest
+at 101 325 Pa and 300 K and leaves against 0.6784 of the total pressure.
+The exact flow is sonic at the throat, supersonic up to a normal shock
+at x = 2.099 l (Mach 2.07 in front of it), and subsonic to the outlet;
+the shock costs 31.2 % of the total pressure. Computed, steady, in 391
+outer iterations and 0.3 s:
+
+| | exact | computed |
+|---|---|---|
+| mass flow (the choked one) | 1.182076 g/s | 3.1 × 10⁻⁵ below |
+| shock position | 2.099 l | 2.107 l (a third of a cell behind) |
+| total pressure behind the shock | 0.6882 p₀ | 0.6879 p₀ |
+| pressure in front of the shock | isentropic | within 1.4 × 10⁻³ |
+| pressure behind the shock | | within 3 × 10⁻⁴ |
+| total enthalpy | c_p T₀ everywhere | within 2 × 10⁻⁴ |
+
+(The last three rows leave out four cells in front of the shock and
+twelve behind it, see below.) A lower back pressure moves the shock down
+the diverging part and makes it stronger, a higher one moves it to the
+throat (right panel): at 0.5 p₀ it stands at 2.348 l (exact 2.340, Mach
+2.46), at 0.85 p₀ at 1.897 l (exact 1.889, Mach 1.70), and nine back
+pressures from 0.5 to 0.98 p₀ all give the shock within 0.009 l of the
+exact place. The mass flow does not notice the back pressure (the three
+runs differ by 4 × 10⁻⁶): the throat is sonic. `nozzle_plane.toml` is the same nozzle with
+16 cells across (the pictures on top): the shock is a straight line at
+2.104 l and the mass flow 4 × 10⁻⁵ below the choked one.
+
+**A supersonic outlet.** Below a back pressure of 0.21 p₀ no shock fits
+into the nozzle and the gas leaves supersonic. A pressure given at such
+an outlet cannot act upstream: the faces take their pressure from the
+cells, and the run says so in its limitations (CMP006: "the outflow
+through 1 of the 1 faces of `outlet` is supersonic"). Back pressures of
+0.1 and 0.15 p₀ give the same flow to 4 × 10⁻⁸; the last cell is at Mach
+3.359 (exact 3.344) and 0.01640 p₀ (exact 0.01640).
+
+**What the shock looks like.** The shock takes three cells. The cells
+next to it ring: the pressure of the first cell behind it is 15 % too
+high, and the ringing is gone after eight cells (the dots next to the
+jumps in the middle picture, the stripes in the fields). The
+pressure-based flux of this stage has no sensor for a shock; the hybrid
+flux of stage AS3b is for that. The limiters of the velocity gradients
+(`[solver.momentum] limiter`) halve the overshoot at most. The density of
+the faces above Mach 0.9 comes from the upwind cell with a limited linear
+reconstruction (`[compressible] limiter`, default `"venkatakrishnan"`);
+`flow.json` counts those faces (27 of 119 here) and the ones the limiter
+held back (1, at the shock), and the run lists it (CMP004). With
+first-order convection of the momentum the mass flow is 0.88 %, 0.44 %
+and 0.22 % too high on 120, 240 and 480 cells; the default second-order
+scheme gives the 3 × 10⁻⁵ above on 120.
+
+**A mass-flow inlet.** `compressible_tube_mass_inflow.toml` fills a
+closed tube with 7.3537 mg/s. The inlet holds the mass flux and takes the
+density of the local pressure, so its velocity falls as the pressure
+rises. The mass grows by ṁ t (computed to 10⁻¹⁰) and the pressure
+linearly, p = p₀ + γ (R/M) T ṁ t/V: 115 507.5 Pa after 10 ms against the
+exact 115 508.6 Pa. (A velocity inlet lets the mass flow grow with the
+pressure: the exponential law of [gallery 397e](#all-speed-total-energy).)
+
+**Open ends (bottom picture).** A fixed pressure at an open end sends
+every sound wave back with the opposite sign. In
+`sound_pulse_open_tube.toml` the two halves of a pulse of 100 Pa reach
+the ends of a tube after 1.44 ms. With `non_reflecting = true` the
+pressure of the boundary follows the wave that arrives and is pulled
+back to the given value over the time a wave needs for
+`relaxation_length` (default: the largest extent of the domain, 1 m
+here): 2.4 % of the pulse comes back. A shorter length holds the
+pressure closer and reflects more (3.9 % with 0.3 m, 10.6 % with 0.1 m).
+Without the key the halves come back whole, −49.9 Pa of 50 Pa, and the
+run lists both ends (CMP007). The mass account of every step closes to
+2 × 10⁻⁹ while the waves pass the boundaries.
+
+**More.** `[time] max_acoustic_cfl` bounds the adaptive time step by the
+Courant number of the sound speed (0.5 on the pulse tube: steps up to
+3.6 × 10⁻⁶ s). `fields.vtkhdf` holds six more fields with the all-speed
+form: `mach`, `sound_speed`, `compressibility`, `total_energy`,
+`total_enthalpy` and `entropy`.
+
+Not in this stage: the shock flux and the shock tubes (stage AS3b),
+turbulence with the all-speed form and the transonic diffuser (stage
+AS8), plenum and far-field boundaries. What does not run yet is listed
+in [recipe 397g](../recipes/energy.md#all-speed-boundaries).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/nozzle_plane.toml --out output/nozzle_plane
+target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_shock
+target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_50 \
+    --set boundary.outlet.pressure=50662.5
+target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_85 \
+    --set boundary.outlet.pressure=86126.25
+target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_10 \
+    --set boundary.outlet.pressure=10132.5
+target/release/foehn flow examples/cases/flow/compressible_tube_mass_inflow.toml --out output/mass_inflow
+target/release/foehn flow examples/cases/flow/sound_pulse_open_tube.toml --out output/open_tube
+target/release/foehn flow examples/cases/flow/sound_pulse_open_tube.toml --out output/open_tube_fixed \
+    --set boundary.xmin.non_reflecting=false --set boundary.xmax.non_reflecting=false
+pip install matplotlib h5py numpy
+python3 -m tools.plot.nozzle_shock docs/figures/gallery output/nozzle_plane output/nozzle_50 \
+    output/nozzle_shock output/nozzle_85 output/nozzle_10
+python3 -m tools.plot.open_tube docs/figures/gallery output/open_tube output/open_tube_fixed
 ```
 
 ---

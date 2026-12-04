@@ -1,20 +1,21 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1, AS1b and AS2) on this machine.
+stages AS1 to AS3) on this machine.
 
     python3 tools/check/all_speed.py
 
-It builds foehn, runs the tests of the feature, the five cases of the
-gallery entries and their pictures, and prints one line per step: PASS or
+It builds foehn, runs the tests of the feature, the cases of the gallery
+entries (the nozzle at four back pressures) and their pictures, and
+prints one line per step: PASS or
 FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
 pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
-Needs Python 3 and cargo; the two picture steps also need
-`pip install matplotlib h5py numpy`. `--profile ci` takes the build
+Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
+four picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
-(separated by commas), for example `--only cavity,film` after a failure.
+(separated by commas), for example `--only cavity,nozzle` after a failure.
 
 The numbers are judged against the exact solutions of the cases (the same
 bands as crates/foehncraft-flow/tests/compressible.rs), never against
@@ -32,6 +33,11 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+
+# the exact nozzle flow (Python only)
+from tools.plot import nozzle_exact as nozzle
+
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
 WORK = TARGET / "all-speed-check"
 CASES = "examples/cases/flow"
@@ -98,9 +104,11 @@ def tests(least):
     return judge
 
 
-def case(name, judge):
-    """A step that runs a case file and judges its `flow.json`."""
-    out = WORK / name
+def case(name, judge, folder=None, settings=()):
+    """A step that runs a case file and judges its `flow.json`; `settings`
+    are `key=value` changes of the case (`--set`), `folder` the name of the
+    output folder where it is not the name of the case."""
+    out = WORK / (folder or name)
 
     def judged(status, stdout, stderr):
         if status != 0:
@@ -111,7 +119,8 @@ def case(name, judge):
             return False, f"{len(problems)} warnings or failures, the first: {problems[0]}"
         return judge(result, result["solves"])
 
-    return [FOEHN, "flow", f"{CASES}/{name}.toml", "--out", str(out)], judged
+    changes = [word for s in settings for word in ("--set", s)]
+    return [FOEHN, "flow", f"{CASES}/{name}.toml", "--out", str(out)] + changes, judged
 
 
 def all_of(checks):
@@ -224,6 +233,131 @@ def tone_burst(result, solves):
     )
 
 
+def mass_flows(solve):
+    return {b["name"]: b["mass_flow"] for b in solve["boundaries"]}
+
+
+def nozzle_row(pe, folder):
+    """The one-row nozzle with a normal shock for the back pressure `pe`
+    (over the total pressure of the inlet) against the exact flow."""
+
+    def judge(result, solves):
+        s = solves[0]
+        points = nozzle.read_line(WORK / folder / "line_axis.csv")
+        flow = mass_flows(s)["outlet"] / nozzle.mass_flow(0.5 * 0.001 * 0.01) - 1.0
+        exact, _, p02 = nozzle.shock(pe)
+        found = nozzle.found_shock(points, pe)
+        last = points[-1]
+        mach = last["u"] / math.sqrt(GAMMA * R_GAS * last["temperature"])
+        p0 = (last["p"] + nozzle.P0) / nozzle.P0 / nozzle.p_ratio(mach)
+        ok, missed = all_of([
+            ("convergence", s["converged"]),
+            ("mass flow", abs(flow) < 1e-4),
+            ("shock position", found is not None and abs(found - exact) < 0.0125),  # half a cell
+            ("total pressure", abs(p0 / p02 - 1.0) < 1.5e-3),
+        ])
+        where = "no shock found" if found is None else f"shock at {found:.3f} l"
+        return ok, (
+            f"mass flow {flow:+.1e} off the choked one, {where} (exact {exact:.3f}), "
+            f"total pressure behind it {p0:.4f} ({p02:.4f}){missed}"
+        )
+
+    return judge
+
+
+def nozzle_supersonic(folder):
+    """The one-row nozzle against a back pressure too low for a shock."""
+
+    def judge(result, solves):
+        s = solves[0]
+        c = s["density"]["compressible"]
+        last = nozzle.read_line(WORK / folder / "line_axis.csv")[-1]
+        mach = last["u"] / math.sqrt(GAMMA * R_GAS * last["temperature"])
+        p = (last["p"] + nozzle.P0) / nozzle.P0
+        m_exact, p_exact = nozzle.state(last["x"] / nozzle.LENGTH_UNIT)
+        flow = mass_flows(s)["outlet"] / nozzle.mass_flow(0.5 * 0.001 * 0.01) - 1.0
+        listed = [b["boundary"] for b in c.get("supersonic_outflow", [])]
+        ok, missed = all_of([
+            ("convergence", s["converged"]),
+            ("mass flow", abs(flow) < 1e-4),
+            ("Mach number", abs(mach / m_exact - 1.0) < 0.01),
+            ("pressure", abs(p / p_exact - 1.0) < 2e-3),
+            ("outlet listed as supersonic", listed == ["outlet"]),
+        ])
+        return ok, (
+            f"leaves at Mach {mach:.3f} (exact {m_exact:.3f}) and {p:.5f} of the total pressure "
+            f"({p_exact:.5f}); the back pressure of 0.1 is not imposed{missed}"
+        )
+
+    return judge
+
+
+def nozzle_plane(result, solves):
+    s = solves[0]
+    c = s["density"]["compressible"]
+    flow = mass_flows(s)["outlet"] / nozzle.mass_flow(0.5 * 0.004 * 0.01) - 1.0
+    mach = s["density"]["mach_max"]
+    limited, interior = c.get("limited_faces", 0), c["interior_faces"]
+    ok, missed = all_of([
+        ("convergence", s["converged"]),
+        ("mass flow", abs(flow) < 5e-4),  # -3.7e-5 where it was written
+        ("Mach number", 1.95 < mach < 2.12),  # 2.07 in front of the exact shock
+        ("limiter", 0 < limited < 0.02 * interior),
+    ])
+    return ok, (
+        f"{s['iterations']} iterations, mass flow {flow:+.1e} off the choked one, Mach up to {mach:.2f}, "
+        f"limiter on {limited} of {interior} faces{missed}"
+    )
+
+
+def tube_mass_inflow(result, solves):
+    s = solves[0]
+    d = s["density"]
+    c = d["compressible"]
+    rate, time_, volume = 7.3537e-6, 1.0e-2, 0.1 * 0.0025 * 0.0025
+    gain = (d["mass"] - d["mass_start"]) / (rate * time_) - 1.0
+    p_exact = c["operating_pressure"] + GAMMA * R_GAS * 300.0 * rate * time_ / volume
+    account = s["balance"]["largest_mass_relative"]
+    ok, missed = all_of([
+        ("mass gain", abs(gain) < 1e-8),
+        ("pressure", all(abs(c[k] / p_exact - 1.0) < 5e-5 for k in ("pressure_min", "pressure_max"))),
+        ("inlet mass flow", abs(mass_flows(s)["xmin"] / -rate - 1.0) < 1e-12),
+        ("mass account of a step", account < 1e-8),
+    ])
+    return ok, (
+        f"mass gain {gain:+.0e} off the inflow, pressure {c['pressure_max']:.1f} Pa (exact {p_exact:.1f}), "
+        f"mass account of a step {account:.0e}{missed}"
+    )
+
+
+def open_tube(result, solves):
+    s = solves[0]
+    c = s["density"]["compressible"]
+    back = s["errors"]["linf"]  # the velocity left over the one of the pulse
+    p_lo, p_hi = (c[k] - c["operating_pressure"] for k in ("pressure_min", "pressure_max"))
+    account = s["balance"]["largest_mass_relative"]
+    ok, missed = all_of([
+        ("reflection", back < 0.04),
+        ("pressure left", -1.5 < p_lo and p_hi < 2.5),
+        ("mass account of a step", account < 1e-8),
+        ("no reflecting boundary listed", not c.get("reflecting")),
+    ])
+    return ok, (
+        f"{100.0 * back:.1f} % of the pulse came back, {p_lo:+.2f} to {p_hi:+.2f} Pa left of 50 Pa, "
+        f"mass account of a step {account:.0e}{missed}"
+    )
+
+
+def open_tube_fixed(result, solves):
+    c = solves[0]["density"]["compressible"]
+    p_lo, p_hi = (c[k] - c["operating_pressure"] for k in ("pressure_min", "pressure_max"))
+    ok, missed = all_of([
+        ("the pulse came back", p_lo < -45.0 and p_hi < 1.0),
+        ("both ends listed as reflecting", c.get("reflecting") == ["xmin", "xmax"]),
+    ])
+    return ok, f"each half came back inverted ({p_lo:+.1f} Pa of 50 Pa); the run lists both ends as reflecting{missed}"
+
+
 def pictures(names):
     def judge(status, out, err):
         if "ModuleNotFoundError" in err:
@@ -251,8 +385,8 @@ def main():
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True, exist_ok=True)
     print(
-        f"All-speed compressible solver check (step 33, AS1 to AS2). Logs and results: {shown(WORK)}/. "
-        "About two minutes after the build.\n"
+        f"All-speed compressible solver check (step 33, AS1 to AS3). Logs and results: {shown(WORK)}/. "
+        "About three minutes after the build.\n"
     )
     flow_tests = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
 
@@ -261,13 +395,38 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(9))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(17))
         step("limitation and diagnostic tests", flow_tests + ["--lib", "--", "limitations", "diag"], tests(LIB_TESTS))
         step("sound pulse in a tube", *case("sound_pulse_tube", sound_pulse))
         step("tube filled through its inlet", *case("compressible_tube_filling", tube_filling))
         step("lid cavity at Mach 0.003", *case("cavity_re100_compressible", cavity))
         step("gas film, pressure ratio 2", *case("gas_film_gap", gas_film))
         step("tone burst in a closed box", *case("sound_burst_box", tone_burst))
+        # stage AS3: the nozzle against four back pressures (Pa), the plane nozzle, the boundaries
+        back = "boundary.outlet.pressure="
+        step("nozzle with a normal shock", *case("nozzle_shock", nozzle_row(0.6784, "nozzle_shock")))
+        step(
+            "nozzle, back pressure 0.50",
+            *case("nozzle_shock", nozzle_row(0.5, "nozzle_50"), "nozzle_50", [back + "50662.5"]),
+        )
+        step(
+            "nozzle, back pressure 0.85",
+            *case("nozzle_shock", nozzle_row(0.85, "nozzle_85"), "nozzle_85", [back + "86126.25"]),
+        )
+        step(
+            "nozzle with a supersonic outlet",
+            *case("nozzle_shock", nozzle_supersonic("nozzle_10"), "nozzle_10", [back + "10132.5"]),
+        )
+        step("plane nozzle, 2880 cells", *case("nozzle_plane", nozzle_plane))
+        step("tube filled by a mass flow", *case("compressible_tube_mass_inflow", tube_mass_inflow))
+        step("sound pulse leaves an open tube", *case("sound_pulse_open_tube", open_tube))
+        step(
+            "open tube with fixed pressures",
+            *case(
+                "sound_pulse_open_tube", open_tube_fixed, "open_tube_fixed",
+                ["boundary.xmin.non_reflecting=false", "boundary.xmax.non_reflecting=false"],
+            ),
+        )
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -278,6 +437,17 @@ def main():
             plot + ["tools.plot.compression_heat", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube"),
                     out("compressible_tube_filling")],
             pictures(["compression_heat.png"]),
+        )
+        step(
+            "pictures of the nozzle",
+            plot + ["tools.plot.nozzle_shock", out("pictures"), out("nozzle_plane"), out("nozzle_50"),
+                    out("nozzle_shock"), out("nozzle_85"), out("nozzle_10")],
+            pictures(["nozzle_shock_fields.png", "nozzle_shock_profiles.png"]),
+        )
+        step(
+            "picture of the open tube",
+            plot + ["tools.plot.open_tube", out("pictures"), out("sound_pulse_open_tube"), out("open_tube_fixed")],
+            pictures(["sound_pulse_open_tube.png"]),
         )
     failed = [name for name, passed, _ in results if not passed]
     print()

@@ -1429,7 +1429,7 @@ title = "All-speed pressure equation: PISO, SIMPLEC (stage AS1)"
 switch = "[energy] density = \"compressible\""
 decisions = ["D414", "D415", "D416", "D417", "D418", "D419", "D420"]
 model = true
-range = { mach = [0.0, 0.3] }
+range = { mach = [0.0, 3.3] }
 evidence = [
   { kind = "exact", case = "sound_pulse_tube", what = "a pressure pulse of 100 Pa splits into two that run apart at the speed of sound (d'Alembert): relative L2 velocity error 1.0·10⁻³ after 0.84 ms on 400 cells at an acoustic Courant number of 0.28, peaks 49.97 Pa, mass kept to 8·10⁻¹³", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::sound_pulse_runs_at_the_speed_of_sound", what = "velocity and pressure of the pulse to a few 10⁻³, the mass to 10⁻¹¹, no warning" },
@@ -1443,12 +1443,11 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_settings_are_checked", what = "what the stage does not run with is refused with CMP001, a density without a pressure dependence with CMP002, a pressure that is not positive with CMP003" },
 ]
 gaps = [
-  "no reference-data case, and nothing above Mach 0.3: the face density is interpolated centrally, the upwind-biased density, shocks and the boundaries for high-speed flow come with stages AS3 and AS3b",
+  "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact), no unsteady flow with a shock yet (the shock tubes of stage AS3b)",
   "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
   "laminar, an ideal gas, on the CPU, one rank: turbulence, gravity, regions, species, sprays, immersed bodies, radiation, deforming meshes, GPU backends and real gas are refused (CMP001, CMP002)",
   "on cells several hundred times longer than high (air in a gap of 10 µm over 20 mm) the pressure solve, BiCGStab with the multigrid of the symmetric part, does not converge and the run stops with CMP003; the preconditioner is settled with stage AS5",
   "not yet with passive scalars, a restart, periodic meshes, convective outlets, wall mass fluxes or rotating zones (ENE006)",
-  "with bdf2 and a boundary flow that changes in time the mass ledger of a step differs from the discrete continuity by a few 10⁻³ of the flow (BAL001 unless [balance] tolerance_step is raised); the continuity is closed and the mass account of the whole run closes; the ledger rows of the all-speed form come with stage AS4",
   "above an acoustic Courant number of one the mass ledger of a step needs eight to twelve outer iterations (BAL001 with three); one outer iteration is not enough (the sound pulse diverges, CMP003)",
 ]
 
@@ -1459,14 +1458,15 @@ title = "All-speed form with the coupled algorithm (stage AS1b)"
 switch = "[energy] density = \"compressible\" with [solver] algorithm = \"coupled\""
 decisions = ["D416"]
 model = true
-range = { mach = [0.0, 0.3] }
+range = { mach = [0.0, 2.1] }
 evidence = [
   { kind = "exact", case = "gas_film_gap", what = "a gas creeping through a gap from 2 bar to 1 bar (the density falls to half): the pressure within 1 Pa of the square-root law away from the ends, the mass flow of observed order 2.02 and its extrapolated value within 3·10⁻⁵ of h³(p₁² − p₂²)/(24 μ R T L); 27, 74 and 247 outer iterations on 1 600 to 25 600 cells", doc = "docs/gallery/energy.md#all-speed-coupled" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::gas_film_follows_the_square_root_law", what = "the mass flow on two meshes against the film solution times 1 + 2/N², the extrapolated value to 10⁻⁴; SIMPLEC gives the same flow to 10⁻⁵, the low-Mach form two thirds of it" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::coupled_algorithm_gives_the_simplec_solution", what = "the lid cavity at Mach 0.003, both converged to 10⁻¹⁰: the centre-line velocities of SIMPLEC to 10⁻⁷, the same pressure level and mass of the closed cavity" },
 ]
 gaps = [
-  "what the all-speed form itself does not have yet (compressible.all_speed): anything above Mach 0.3, turbulence, the GPU",
+  "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, the GPU",
+  "with a shock: the nozzle at back pressures of 0.68 and 0.85 of the total pressure converges in 99 and 68 iterations on the shock of SIMPLEC, the strongest shock (0.5, Mach 2.46) and a supersonic outlet fail with CMP003 (no open-face terms in the continuity row)",
   "the energy equation stays segregated: where the gas conducts well on thin cells the temperature is solved without under-relaxation ([solver.energy] relaxation = 1.0), else the heat balance is still open when the flow has converged (ENE007, BAL004; the gas film)",
   "the error norms of the gas film stop falling at 10⁻³: within one gap height of the outlet the flow adjusts to the outlet condition, which the film solution does not satisfy",
   "on cells several hundred times longer than high the pressure block does not converge (BiCGStab with the multigrid of the symmetric part); the run stops with CMP003",
@@ -1480,7 +1480,7 @@ title = "Conservative total energy of the all-speed form (stage AS2)"
 switch = "[energy] density = \"compressible\""
 decisions = ["D415"]
 model = true
-range = { mach = [0.0, 0.3] }
+range = { mach = [0.0, 3.3] }
 evidence = [
   { kind = "exact", case = "sound_pulse_tube", what = "sound at the isentropic speed √(γ R T/M) = 347.2 m/s (velocity error 1.0·10⁻³, order 1.99); the two pulses 42 mK warm and the gas of the start pulse 85 mK cold, each particle on its isentrope; the total energy of the closed tube kept to 2·10⁻¹⁴ J of 0.62 J over 420 steps", doc = "docs/gallery/energy.md#all-speed-total-energy" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::sound_pulse_runs_at_the_speed_of_sound", what = "the speed, the temperature of the pulses and of the cold spot to 3·10⁻⁴ K, the total energy to 10⁻¹¹" },
@@ -1491,11 +1491,45 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::gas_film_follows_the_square_root_law", what = "the gas film stays within 10⁻³ K of its walls and its heat balance closes to 10⁻⁷ W (measured 10⁻¹⁰ W of the 0.07 W that friction and expansion exchange)" },
 ]
 gaps = [
-  "no shock yet: the shock tubes (V2) and the wedge (V5) need the limiters and the shock flux of stages AS3 and AS3b; nothing above Mach 0.3 is validated",
+  "across a steady normal shock the total enthalpy is kept (the nozzle of compressible.boundaries); the shock tubes (V2) and the wedge (V5) need the shock flux of stage AS3b",
   "the work of the viscous stress is checked as a sum (the lid cavity), not as a field: a Couette flow heated by its friction needs a periodic mesh, which the variable density does not run on",
   "the terms of the total energy are explicit in the outer iteration: a time step takes three outer iterations below an acoustic Courant number of one and eight to twelve above it; one diverges",
   "the first-law table of a time step has the rows of the low-Mach form and is not checked (BAL004); the total energy of the domain is reported at the start and at the end of a run only (ledger rows: stage AS4)",
   "no reference-data case",
+]
+
+[[feature]]
+id = "compressible.boundaries"
+area = "Flow models"
+title = "Boundaries of the all-speed form: total state, mass flow, supersonic outlets, non-reflecting ends; upwind-biased face density (stage AS3)"
+switch = "[energy] density = \"compressible\" with total_temperature, non_reflecting or a mass-flow inlet"
+decisions = ["D419"]
+model = true
+range = { mach = [0.0, 3.3] }
+evidence = [
+  { kind = "exact", case = "nozzle_shock", what = "a converging-diverging nozzle on one row of 120 cells against the quasi-one-dimensional flow (check V3): the choked mass flow to 3.1·10⁻⁵, the normal shock at 2.107 l against 2.099 l (Mach 2.07 in front), the total pressure behind it 0.6879 against 0.6882 of the inlet's, the pressure within 1.4·10⁻³ in front of and 3·10⁻⁴ behind the shock and the total enthalpy within 2·10⁻⁴ outside the cells next to it", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::nozzle_shock_stands_where_the_exact_flow_has_it", what = "mass flow to 10⁻⁴, shock within half a cell, pressures in front of and behind the shock, total pressure and total enthalpy; the limited faces are listed (CMP004)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::nozzle_shock_follows_the_back_pressure", what = "back pressures of 0.5 and 0.85 of the total pressure: the shock within half a cell of 2.340 l and 1.889 l, the same choked mass flow" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::supersonic_outlet_does_not_take_the_back_pressure", what = "back pressures of 0.1 and 0.15: the same supersonic flow to 10⁻⁵, the last cell at Mach 3.36 against 3.34 and at the exact pressure to 2·10⁻³, the outlet listed (CMP006)" },
+  { kind = "exact", case = "compressible_tube_mass_inflow", what = "a closed tube filled through a mass-flow inlet: the mass grows by ṁ t to 10⁻¹⁰, the pressure linearly to 115 507.5 Pa against the exact 115 508.6 Pa", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::mass_flow_inlet_holds_the_mass_flow", what = "mass gain to 10⁻⁸, pressure to 5·10⁻⁵, the temperature of the gas of the start on its isentrope" },
+  { kind = "exact", case = "sound_pulse_open_tube", what = "a sound pulse leaves a tube through non-reflecting outlets: 2.4 % of it comes back (the solution of d'Alembert for an endless tube); with fixed pressures all of it, inverted", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::non_reflecting_outlet_lets_the_pulse_leave", what = "the velocity left below 4 % of the pulse, more with a short relaxation length, the whole pulse inverted with fixed pressures (CMP007); the mass account of every step to 10⁻⁸" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::inflow_mach_inverts_the_mass_flux", what = "the Mach number of a total-pressure inlet from its mass flux to 10⁻⁹, choked at and above the sonic flux" },
+  { kind = "consistency", case = "nozzle_plane", what = "the nozzle with 16 cells across: a straight shock at 2.104 l, the mass flow 4·10⁻⁵ below the choked one, the limiter on 23 of the 640 faces above Mach 0.9", doc = "docs/gallery/energy.md#all-speed-boundaries" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::coupled_algorithm_finds_the_same_shock", what = "the coupled algorithm and SIMPLEC give the same shock (10⁻⁴ l) and mass flow (10⁻⁶)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::adaptive_step_keeps_the_acoustic_courant_number", what = "time.max_acoustic_cfl = 0.5 holds the adaptive step at an acoustic Courant number of 0.5" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_settings_are_checked", what = "a total-pressure inlet without total_temperature (CMP005), non_reflecting in a steady run (CMP001), the keys of the stage without the all-speed form" },
+]
+gaps = [
+  "the cells next to a shock ring: the pressure of the first cell behind it is up to 15 % too high, eight cells later the ringing is gone; the pressure-based flux has no shock sensor (the hybrid flux of stage AS3b)",
+  "a steady run does not start from a gas at rest (CMP003 in the second iteration): the cases start with 20 m/s and a pressure relaxation of 0.3",
+  "a shock in the last cells before the outlet does not converge (a back pressure of 0.25 of the total pressure in the nozzle); a shock of Mach 1.04 right behind the throat stalls at a residual of 4·10⁻⁷",
+  "an unchoked nozzle converges slowly with SIMPLEC (the residual halves every 500 iterations)",
+  "a time-marching start from rest needs under-relaxed outer iterations, and at a large acoustic Courant number the mass account of its steps stays open (BAL001)",
+  "no case for the backflow with a total temperature, for a choked inlet or for a mass-flow inlet in a steady run; supersonic inflow, plenum and far-field boundaries are not built",
+  "non-reflecting ends are checked with a plane wave normal to the boundary only; 2.4 % of it comes back with the default relaxation length",
+  "no reference-data case: the transonic diffuser (V4) needs a turbulence model (stage AS8); one mesh family (a slender nozzle)",
 ]
 
 # ---------------------------------------------------------------- rotating machinery

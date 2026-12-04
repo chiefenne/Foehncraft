@@ -26,6 +26,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 397c | [Let the density of a gas follow the local pressure: sound waves and a gas that stores an inflow (all-speed compressible form)](#all-speed-compressible) |
 | 397d | [Run a steady compressible flow with the coupled algorithm (a gas with a large pressure ratio at low speed)](#all-speed-coupled) |
 | 397e | [Let compression heat a gas: what the total energy of the all-speed form does, and how to check it](#all-speed-total-energy) |
+| 397g | [Set the boundaries of a compressible flow: a total state at the inlet, a mass flow, a back pressure, open ends that let sound out](#all-speed-boundaries) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -1137,14 +1138,11 @@ convective outlets, wall mass fluxes and rotating zones are refused as
 for the low-Mach form (ENE006). A pressure that is not
 positive stops the run (CMP003). In a time step the first-law table of
 the energy ledger still has the rows of the low-Mach form and its check
-(BAL004) is off until the ledger of AS4, and with `bdf2` and a boundary
-flow that changes in time the mass ledger of a step differs from the
-discrete continuity by a few 10⁻³ of the flow, although the continuity
-is closed and the mass account of the whole run closes
-(`sound_burst_box.toml` sets `[balance] tolerance_step` for it; the ledger rows of the all-speed form come with AS4). The face
-density is interpolated centrally: the validated range ends at Mach 0.3
-(LIM002 above it) until the upwind-biased density and the boundaries of
-stage AS3.
+(BAL004) is off until the ledger of AS4; the mass account of a step
+takes the storage with the weights of the time scheme and closes with
+`bdf2` too. Above a Mach number of 0.9 the density of a face comes from
+the upwind side ([recipe 397g](#all-speed-boundaries)); the validated
+range ends at Mach 3.3, the nozzle of that recipe (LIM002 above it).
 
 ```
 cargo build --release -p foehncraft-cli
@@ -1396,9 +1394,180 @@ target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap
 ```
 
 **One command checks all of it.** It builds foehn, runs the tests of the
-all-speed form, the five cases of gallery 397c to 397e and their
-pictures, and prints one line per step with the numbers of this recipe
-against the exact solutions, then `ALL 10 STEPS PASSED`:
+all-speed form, the cases of gallery 397c to 397g and their pictures,
+and prints one line per step with the numbers of these recipes against
+the exact solutions, then `ALL 20 STEPS PASSED`:
+
+```
+python3 tools/check/all_speed.py
+```
+
+<a id="all-speed-boundaries"></a>
+## 397g. Set the boundaries of a compressible flow: a total state at the inlet, a mass flow, a back pressure, open ends that let sound out
+
+**When.** A gas flow whose speed is not small against the speed of sound
+(a nozzle, a valve, a gap with a large pressure ratio), an inlet fed
+from a vessel, a volume filled with a given mass flow, or a transient
+run whose open ends should not send sound back. All of it needs
+`[energy] density = "compressible"` ([recipe
+397c](#all-speed-compressible)); the keys are refused without it. The
+cases and their numbers are in [gallery
+397g](../gallery/energy.md#all-speed-boundaries).
+
+**An inlet fed from a vessel: the total state.**
+
+```toml
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 101325.0      # Pa, the pressure of the gas at rest
+total_temperature = 300.0      # K, its temperature at rest
+```
+
+The static pressure, the static temperature and the velocity of each
+face follow from the mass flux of the face and the isentropic relations,
+T = T₀/(1 + ½(γ − 1)M²) and p = p₀ (T/T₀)^(γ/(γ − 1)). The total enthalpy
+that enters is c_p T₀ whatever the speed. `total_temperature` is
+required (CMP005 without it) and takes the place of
+`[boundary.inlet.energy] temperature`, which is refused beside it. The
+most the total state can push through a face is the sonic mass flux,
+ρ* a*; `flow.json` lists the boundaries with such faces
+(`density.compressible.choked_inflow`).
+
+**A given mass flow.** `type = "mass-flow-inlet"` with `mass_flow` (kg/s)
+and `[boundary.<name>.energy] temperature` holds the mass flux of its
+faces and takes the density of the local pressure, so the velocity
+follows the pressure. Use it where the mass flow is what is known (a
+filling, a metered feed); a velocity inlet lets the mass flow change with
+the density.
+
+**A back pressure.** `type = "static-pressure-outlet"` with `pressure`.
+Where the gas leaves subsonic the pressure is imposed. Where it leaves
+supersonic nothing can act upstream: those faces take their pressure
+from the cells, and the run lists the boundary in its limitations
+(CMP006). So a back pressure below the one a shock needs does not have to
+be exact. Gas that flows back in through an outlet takes
+`total_temperature` as its total temperature when the key is set (with
+the default `backflow = "total-pressure"`).
+
+**Open ends in a transient run.**
+
+```toml
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+relaxation_length = 1.0        # m, optional: the largest extent of the domain
+```
+
+A fixed pressure reflects every sound wave with the opposite sign; a
+transient all-speed run with such a boundary says so in its limitations
+(CMP007). With `non_reflecting = true` the pressure of the boundary
+follows the wave that arrives (Poinsot & Lele 1992) and relaxes to
+`pressure` over the time a wave needs for `relaxation_length` (Rudy &
+Strikwerda 1980). The length is a trade: a long one lets waves out (2.4 %
+of a pulse comes back with 1 m in the open tube of the gallery) and
+holds the mean pressure loosely; a short one holds the pressure and
+reflects (3.9 % with 0.3 m, 10.6 % with 0.1 m). The key works on
+static-pressure inlets and outlets, in time steps only (a steady run
+refuses it, CMP001).
+
+**The time step.** With `[time] adaptive = true` the step follows the
+Courant number of the flow velocity. `max_acoustic_cfl` bounds it by the
+Courant number of the sound speed as well, (|u| + a) Δt/Δx:
+
+```toml
+[time]
+adaptive = true
+max_cfl = 1.0
+max_acoustic_cfl = 0.5         # resolves sound; leave it out where sound does not matter
+```
+
+**Starting a steady run with a shock.** Two settings differ from an
+incompressible case (`nozzle_shock.toml`):
+
+```toml
+[initial]
+velocity = [20.0, 0.0, 0.0]    # not from rest
+
+[solver.pressure]
+relaxation = 0.3               # the density follows the pressure
+```
+
+From a gas at rest the first iteration predicts a mass flux far above
+the choked one and the second fails with a pressure that is not positive
+(CMP003). The nozzle converges in 390 to 1070 outer iterations for back
+pressures from 0.5 to 0.98 of the total pressure. A nozzle with a
+steeper wall also needs `[solver.momentum] relaxation = 0.5` and a
+pressure relaxation of 0.2. The coupled algorithm (`[solver] algorithm =
+"coupled"`, [recipe 397d](#all-speed-coupled)) finds the same shock in a
+quarter of the iterations at back pressures of 0.68 and 0.85 p₀ (99 and
+68); see below for where it stops.
+
+**The face density and its limiter.** Above a face Mach number of 0.9
+the density of a face moves from the central value to the upwind one,
+reconstructed linearly and limited:
+
+```toml
+[compressible]
+limiter = "venkatakrishnan"    # default; or "barth-jespersen", "none"
+```
+
+Below Mach 0.9 nothing changes against stages AS1 and AS2. `flow.json`
+has under `solves[].density.compressible` the faces with the upwind
+density (`upwind_faces` of `interior_faces`), those the limiter held back
+(`limited_faces`; listed as CMP004), `supersonic_outflow`,
+`choked_inflow` and `reflecting`. A shock takes three cells, and the
+cells next to it ring (the first cell behind it is up to 15 % too high
+in the pressure, eight cells later the ringing is gone). The pressure
+far from the shock, the shock position, the mass flow and the total
+pressure loss are not touched by it; the hybrid flux of stage AS3b
+removes it.
+
+**Reading the result.** `fields.vtkhdf` holds `mach`, `sound_speed`,
+`compressibility` ((∂ρ/∂p) at constant temperature), `total_energy`,
+`total_enthalpy` and `entropy` (∫ c_p/T dT from 298.15 K minus (R/M)
+ln(p/p_op)) with the all-speed form. Its `pressure` is absolute when the case file has absolute
+pressures (the default); the `p` of a line output (`[[output.lines]]`) is
+relative to the operating pressure.
+
+**What does not run yet.**
+
+- Steady runs from a gas at rest (CMP003 in the second iteration): give
+  a start velocity.
+- A back pressure for which the shock stands in the last cells before
+  the outlet (0.25 p₀ in the nozzle) does not converge; 0.2 p₀ and below
+  (supersonic outlet) and 0.5 p₀ and above do. A shock of Mach 1.04 right
+  behind the throat (0.99 p₀) stalls at a residual of 4 × 10⁻⁷.
+- An unchoked nozzle (back pressure above 0.9933 p₀) converges slowly
+  with SIMPLEC (the residual halves every 500 iterations); the coupled
+  algorithm takes 1100 to 1450 iterations.
+- The coupled algorithm does not get through the start of the strongest
+  shock (0.5 p₀, Mach 2.46) and does not run a supersonic outlet yet
+  (CMP003 in both).
+- A time-marching start from rest needs under-relaxed outer iterations
+  (`[solver] outer_iterations = 20`, `[solver.momentum] relaxation =
+  0.7`), and at a large acoustic Courant number the mass account of its
+  steps stays open (BAL001).
+- One row of cells in a nozzle with a steep wall (a slope of 0.66) holds
+  a cross velocity the quasi-one-dimensional flow does not have (43 m/s
+  at the outlet), which shows as 0.3 % missing in the static
+  temperature. Use a slender nozzle for a one-row check, or more rows.
+- Turbulence with the all-speed form and the transonic diffuser (stage
+  AS8), plenum and far-field boundaries, supersonic inflow.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_shock
+target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_10 \
+    --set boundary.outlet.pressure=10132.5
+target/release/foehn flow examples/cases/flow/nozzle_plane.toml --out output/nozzle_plane
+target/release/foehn flow examples/cases/flow/compressible_tube_mass_inflow.toml --out output/mass_inflow
+target/release/foehn flow examples/cases/flow/sound_pulse_open_tube.toml --out output/open_tube
+```
+
+**One command checks all of it** (the build, the tests, the cases of
+gallery 397c to 397g against their exact solutions, the pictures; one
+line per step and `ALL 20 STEPS PASSED`):
 
 ```
 python3 tools/check/all_speed.py

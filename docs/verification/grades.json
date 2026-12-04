@@ -1196,18 +1196,17 @@
     "gaps written"
    ],
    "gaps": [
-    "no reference-data case, and nothing above Mach 0.3: the face density is interpolated centrally, the upwind-biased density, shocks and the boundaries for high-speed flow come with stages AS3 and AS3b",
+    "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact), no unsteady flow with a shock yet (the shock tubes of stage AS3b)",
     "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
     "laminar, an ideal gas, on the CPU, one rank: turbulence, gravity, regions, species, sprays, immersed bodies, radiation, deforming meshes, GPU backends and real gas are refused (CMP001, CMP002)",
     "on cells several hundred times longer than high (air in a gap of 10 µm over 20 mm) the pressure solve, BiCGStab with the multigrid of the symmetric part, does not converge and the run stops with CMP003; the preconditioner is settled with stage AS5",
     "not yet with passive scalars, a restart, periodic meshes, convective outlets, wall mass fluxes or rotating zones (ENE006)",
-    "with bdf2 and a boundary flow that changes in time the mass ledger of a step differs from the discrete continuity by a few 10⁻³ of the flow (BAL001 unless [balance] tolerance_step is raised); the continuity is closed and the mass account of the whole run closes; the ledger rows of the all-speed form come with stage AS4",
     "above an acoustic Courant number of one the mass ledger of a step needs eight to twelve outer iterations (BAL001 with three); one outer iteration is not enough (the sound pulse diverges, CMP003)"
    ],
    "range": {
     "mach": [
      0.0,
-     0.3
+     3.3
     ]
    }
   },
@@ -1220,7 +1219,8 @@
     "gaps written"
    ],
    "gaps": [
-    "what the all-speed form itself does not have yet (compressible.all_speed): anything above Mach 0.3, turbulence, the GPU",
+    "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, the GPU",
+    "with a shock: the nozzle at back pressures of 0.68 and 0.85 of the total pressure converges in 99 and 68 iterations on the shock of SIMPLEC, the strongest shock (0.5, Mach 2.46) and a supersonic outlet fail with CMP003 (no open-face terms in the continuity row)",
     "the energy equation stays segregated: where the gas conducts well on thin cells the temperature is solved without under-relaxation ([solver.energy] relaxation = 1.0), else the heat balance is still open when the flow has converged (ENE007, BAL004; the gas film)",
     "the error norms of the gas film stop falling at 10⁻³: within one gap height of the outlet the flow adjusts to the outlet condition, which the film solution does not satisfy",
     "on cells several hundred times longer than high the pressure block does not converge (BiCGStab with the multigrid of the symmetric part); the run stops with CMP003",
@@ -1229,7 +1229,7 @@
    "range": {
     "mach": [
      0.0,
-     0.3
+     2.1
     ]
    }
   },
@@ -1242,7 +1242,7 @@
     "gaps written"
    ],
    "gaps": [
-    "no shock yet: the shock tubes (V2) and the wedge (V5) need the limiters and the shock flux of stages AS3 and AS3b; nothing above Mach 0.3 is validated",
+    "across a steady normal shock the total enthalpy is kept (the nozzle of compressible.boundaries); the shock tubes (V2) and the wedge (V5) need the shock flux of stage AS3b",
     "the work of the viscous stress is checked as a sum (the lid cavity), not as a field: a Couette flow heated by its friction needs a periodic mesh, which the variable density does not run on",
     "the terms of the total energy are explicit in the outer iteration: a time step takes three outer iterations below an acoustic Courant number of one and eight to twelve above it; one diverges",
     "the first-law table of a time step has the rows of the low-Mach form and is not checked (BAL004); the total energy of the domain is reported at the start and at the end of a run only (ledger rows: stage AS4)",
@@ -1251,7 +1251,32 @@
    "range": {
     "mach": [
      0.0,
-     0.3
+     3.3
+    ]
+   }
+  },
+  {
+   "id": "compressible.boundaries",
+   "title": "Boundaries of the all-speed form: total state, mass flow, supersonic outlets, non-reflecting ends; upwind-biased face density (stage AS3)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "the cells next to a shock ring: the pressure of the first cell behind it is up to 15 % too high, eight cells later the ringing is gone; the pressure-based flux has no shock sensor (the hybrid flux of stage AS3b)",
+    "a steady run does not start from a gas at rest (CMP003 in the second iteration): the cases start with 20 m/s and a pressure relaxation of 0.3",
+    "a shock in the last cells before the outlet does not converge (a back pressure of 0.25 of the total pressure in the nozzle); a shock of Mach 1.04 right behind the throat stalls at a residual of 4·10⁻⁷",
+    "an unchoked nozzle converges slowly with SIMPLEC (the residual halves every 500 iterations)",
+    "a time-marching start from rest needs under-relaxed outer iterations, and at a large acoustic Courant number the mass account of its steps stays open (BAL001)",
+    "no case for the backflow with a total temperature, for a choked inlet or for a mass-flow inlet in a steady run; supersonic inflow, plenum and far-field boundaries are not built",
+    "non-reflecting ends are checked with a plane wave normal to the boundary only; 2.4 % of it comes back with the default relaxation length",
+    "no reference-data case: the transonic diffuser (V4) needs a turbulence model (stage AS8); one mesh family (a slender nozzle)"
+   ],
+   "range": {
+    "mach": [
+     0.0,
+     3.3
     ]
    }
   },
