@@ -38,6 +38,15 @@
 
 <table>
   <tr>
+    <td colspan="3"><a href="https://foehncraft.github.io/"><img src="assets/readme/hero_heat_pipe.jpg" alt="Cutaway of a flattened copper heat pipe above two chips and a fin stack: the far half shows the wick surface, red where water evaporates over the chips and blue where the vapour condenses over the fins; the near half shows the liquid pressure in the wick with white arrows of the liquid flowing back; stream lines of the vapour run from the chips to the cold end" width="900" height="506"></a></td>
+  </tr>
+  <tr>
+    <td colspan="3" align="center"><a href="docs/applications/heat-exchangers.md#shell-tube-hx"><img src="assets/readme/hero_hx_cutaway.jpg" alt="Stepped cutaway of the shell and tube exchanger: the air temperature around the tubes on the mid plane, 300 °C at the inlet nozzle, the water in the tubes near 20 °C and air stream lines winding round the baffles to the outlet at about 125 °C" width="446" height="251"></a> <a href="docs/gallery/multiphase.md#wall-boiling"><img src="assets/readme/hero_tube_boiling.jpg" alt="Illustration of the Bartolomei B-7 tube: water entering at 193 °C, the liquid speed on the axis plane, the liquid temperature on six sections up to saturation at 284 °C, steam bubbles appearing at the wall and filling the upper end, red arrows of the wall heat" width="446" height="251"></a></td>
+  </tr>
+  <tr>
+    <td colspan="3" align="center"><a href="docs/applications/rotating-machinery.md#stirred-tank"><img src="assets/readme/hero_stirred_tank.jpg" alt="Cutaway of the baffled stirred tank: turbulent kinetic energy and speed on the two faces of a wedge cut, the three-blade hydrofoil coloured by pressure and the tip vortex of each blade as a Q iso-surface" width="446" height="251"></a> <a href="docs/gallery/radiation.md#furnace-paths"><img src="assets/readme/hero_furnace_cutaway.jpg" alt="Cutaway of the box furnace at the flame plane: gas temperature of the flame, net radiative flux on the walls and the seven cooled tubes, and paths of Monte Carlo energy bundles fading as the gas absorbs them" width="446" height="251"></a></td>
+  </tr>
+  <tr>
     <td colspan="3"><a href="docs/applications/heat-exchangers.md#shell-tube-hx"><img src="assets/readme/heat_exchanger_renderings.webp" alt="Shell and tube heat exchanger on about a million cells, two views that alternate: the steel housing cut open with the tube bundle coloured by its temperature and air streamlines coloured by speed, then the housing as glass with the air winding around the baffles from the inlet to the outlet nozzle" width="900" height="563"></a></td>
   </tr>
   <tr>
@@ -52,8 +61,12 @@
   </tr>
 </table>
 
-<sub>Real results of Foehncraft, each linked to its entry: a shell and tube
-heat exchanger with hot air, water and steel in one conjugate case; the
+<sub>Real results of Foehncraft, each linked to its entry (the heat pipe to the website until its entry reaches main): a flattened laptop
+heat pipe with evaporation, condensation and the liquid in the wick; a shell
+and tube heat exchanger cut open; water boiling in a heated tube against
+Bartolomei et al. (two-fluid model with wall boiling); the tip vortices of a
+stirred tank; Monte Carlo radiation in a box furnace cut open at the flame;
+the same heat exchanger with hot air, water and steel in one conjugate case; the
 eight plumes of the ECN Spray G gasoline injector under its drawn tip, from
 the first drops to 1.2 ms, and one plume up close (Lagrangian parcels with
 KH-ACT breakup and collisions, drops sized by their diameter and coloured by
