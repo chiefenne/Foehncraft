@@ -195,6 +195,7 @@ impl Solver {
             geometry: None,
             cht: None,
             spray: None,
+            density: None,
         })
     }
 
@@ -1411,7 +1412,12 @@ impl Layout {
         let mut out = vec![0.0; len];
         let mut filled = 0;
         for (vals, pos) in parts.iter().zip(positions) {
-            anyhow::ensure!(vals.len() == pos.len(), "gather: the parts do not match");
+            anyhow::ensure!(
+                vals.len() == pos.len(),
+                "gather: the parts do not match ({} values of a rank for {} places, {len} in all)",
+                vals.len(),
+                pos.len()
+            );
             for (&v, &g) in vals.iter().zip(pos) {
                 out[g] = v;
             }

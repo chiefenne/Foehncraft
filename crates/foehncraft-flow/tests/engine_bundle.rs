@@ -1,9 +1,17 @@
 //! The motion bundle of the mesher in the solver (engine stage EN0, L55,
-//! D404, D405): the replay of a bundle without flow with its twelve
+//! D404, D405): the replay of a bundle without flow with its thirteen
 //! checks (among them the device's geometry against the host's, bit for
 //! bit) on every cell type; a run moved by the bundle against the same
 //! run moved by an expression; and the refusals ENG001, MOV001, MOV006 and
 //! MOV007.
+//!
+//! The hand-over between the epoch meshes of a bundle (engine stage EN1):
+//! a uniform stream through layer events (check V1), the compression of a
+//! closed gas volume by ten through layer events against the isentrope
+//! and against the run on one epoch mesh (V3), a restart from a file
+//! across an event, the run on two ranks, and the refusals MOV007 and
+//! MOV009. The transfer itself (V2) is tested in
+//! `foehncraft_flow::handover`.
 //!
 //! The bundles of the mesher itself (KoflCraft, stage KE0) are not in this
 //! repository; the bundles here are the fixtures of `foehn motion example`
@@ -64,6 +72,7 @@ mod with_meshes {
     use foehncraft_flow::bundle::{Bundle, INDEX};
     use foehncraft_flow::bundle_example::{ExampleSpec, write};
     use foehncraft_flow::case::FlowReport;
+    use foehncraft_flow::handover::EventRecord;
     use foehncraft_flow::replay::{self, Options, Report};
     use foehncraft_mesh::generate::Kind;
     use serde_json::{Value, json};
@@ -110,7 +119,7 @@ mod with_meshes {
             assert!(c.passed, "{label}: check {} failed: {}", c.name, c.detail);
         }
         assert!(rep.passed, "{label}");
-        assert_eq!(rep.checks.len(), 12, "{label}: the list of checks");
+        assert_eq!(rep.checks.len(), 13, "{label}: the list of checks");
         assert_eq!(rep.device, "cpu", "{label}");
         let n = rep.rows.len();
         assert!(n > 10, "{label}: only {n} angles");
@@ -152,6 +161,7 @@ mod with_meshes {
         assert_eq!(rep.bodies, ["piston"]);
         assert_eq!(rep.epochs.len(), 1);
         assert_eq!(check(&rep, "event_domain_volume").count, 0);
+        assert_eq!(check(&rep, "transfer_closure").count, 0);
         let (lo, hi) = rep.rows.iter().fold((f64::MAX, 0.0_f64), |a, r| {
             (a.0.min(r.domain_volume), a.1.max(r.domain_volume))
         });
@@ -250,11 +260,12 @@ mod with_meshes {
     }
 
     /// A bundle of two epochs is replayed over both, with the volume of
-    /// the domain compared on both sides of each event; a run stops with
-    /// MOV007 where it would leave the epoch it started in, since the
-    /// hand-over of the solution is stage EN1.
+    /// the domain compared on both sides of each event. Its events name
+    /// transfer files that are not there: the replay says so in a note,
+    /// and a run stops with MOV009 at the event it cannot pass (engine
+    /// stage EN1 hands the solution over with the transfer file).
     #[test]
-    fn several_epochs_are_replayed_and_a_run_stops_at_the_event() {
+    fn several_epochs_are_replayed_and_a_run_needs_the_transfer_file() {
         let dir = two_epochs("two-epochs");
         let rep = replayed(&dir, 15.0);
         passed(&rep, "two epochs");
@@ -262,13 +273,511 @@ mod with_meshes {
         let e = check(&rep, "event_domain_volume");
         assert_eq!(e.count, 2, "one comparison per event");
         assert!(e.worst < 1e-12, "volume across the events {:e}", e.worst);
-        // 295 degrees + 1.8 degrees per step: the third step ends behind
-        // the event at 300 degrees
+        assert_eq!(check(&rep, "transfer_closure").count, 0);
+        assert!(
+            rep.notes
+                .iter()
+                .any(|n| n.contains("transfer_000.h5") && n.contains("MOV009")),
+            "{:?}",
+            rep.notes
+        );
+        // 295 degrees + 1.8 degrees per step: the third step lands on the
+        // event at 300 degrees
         let t = with_bundle(&dir).replace("start_angle = 180.0", "start_angle = 295.0");
         assert!(t.contains("start_angle = 295.0"));
         let (code, msg) = refused(&t, "two_epochs");
+        assert_eq!(code, "MOV009", "{msg}");
+        assert!(msg.contains("transfer_000.h5"), "{msg}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A bundle with layer events (engine stage EN1,
+    /// [`foehncraft_flow::bundle_example`]): bands of 4, 7 and 12 cell
+    /// layers along the axis, the two layers at the head kept by every
+    /// epoch, one revolution per cycle. Five epochs and five events: 0 at
+    /// 71.714, 1 at 111.961, 2 at 248.039 and 3 at 288.286 degrees with
+    /// the piston on the crank, and 4 at 360 degrees between two equal
+    /// meshes. `ramp`: the piston at constant speed between the dead
+    /// centres.
+    fn layered(tag: &str, ramp: bool) -> PathBuf {
+        let dir = scratch(tag);
+        let spec = ExampleSpec {
+            cells: [12, 6, 6],
+            layers: vec![4, 7, 12],
+            keep: 2,
+            period: 360.0,
+            ramp,
+            ..ExampleSpec::default()
+        };
+        write(&dir, &spec).unwrap();
+        dir
+    }
+
+    /// Runs a case text; the report and its output directory.
+    fn run_kept(text: &str, name: &str) -> (FlowReport, PathBuf) {
+        let case = FlowCase::from_toml(text, &cases()).unwrap();
+        let dir = scratch(&format!("run-{name}"));
+        let rep = run(&case, name, &dir, |_| {}).unwrap();
+        (rep, dir)
+    }
+
+    fn motion_of(rep: &FlowReport) -> foehncraft_flow::motion::MotionSummary {
+        rep.solves[0]
+            .transient
+            .as_ref()
+            .unwrap()
+            .mesh_motion
+            .clone()
+            .unwrap()
+    }
+
+    fn rel(a: f64, b: f64) -> f64 {
+        (a / b - 1.0).abs()
+    }
+
+    /// The kinetic energy that the books of a run let flow through the
+    /// piston, as a fraction of the work of the pressure on it: zero when
+    /// the piston is a wall in every step, also in the first one after an
+    /// event or after a restart from a file.
+    fn through_the_piston(rep: &FlowReport) -> f64 {
+        let run = rep.solves[0]
+            .balance
+            .as_ref()
+            .and_then(|b| b.run.as_ref())
+            .expect("the books of the run");
+        let piston = run
+            .boundaries
+            .iter()
+            .find(|b| b.boundary == "piston")
+            .expect("the piston in the books");
+        assert!(piston.pressure_power != 0.0);
+        (piston.convective_power / piston.pressure_power).abs()
+    }
+
+    /// What every hand-over keeps, whatever the flow: the transfer closes,
+    /// both time levels go over, the mass and the momentum are those of
+    /// before, and the repair leaves every cell the net outflow it had.
+    fn kept_by(e: &EventRecord, label: &str) {
+        assert!(
+            e.closure.worst() < 1e-12,
+            "{label}: closure {:?}",
+            e.closure
+        );
+        assert_eq!(e.levels, 2, "{label}: time levels");
+        assert!(
+            rel(e.volume[1], e.volume[0]) < 1e-13,
+            "{label}: volume {:?}",
+            e.volume
+        );
+        assert!(
+            rel(e.mass[1], e.mass[0]) < 1e-13,
+            "{label}: mass {:?}",
+            e.mass
+        );
+        let size = e.momentum[0]
+            .iter()
+            .fold(0.0_f64, |a, x| a.max(x.abs()))
+            .max(f64::MIN_POSITIVE);
+        for d in 0..3 {
+            assert!(
+                (e.momentum[1][d] - e.momentum[0][d]).abs() < 1e-12 * size,
+                "{label}: momentum {:?}",
+                e.momentum
+            );
+        }
+        assert!(e.boundary_flow > 0.0, "{label}: no boundary flow");
+        assert!(
+            e.continuity[1] <= 1e-10 * e.boundary_flow,
+            "{label}: continuity {:?} of {:e} kg/s",
+            e.continuity,
+            e.boundary_flow
+        );
+        assert!(e.faces_kept > 0 && e.faces_kept <= e.faces, "{label}");
+    }
+
+    /// The layer events of the example are replayed with their transfer
+    /// files: each closes against its two meshes to round-off. A transfer
+    /// file of another event is refused with MOV009.
+    #[test]
+    fn layer_events_are_replayed_with_their_transfer_files() {
+        let dir = layered("layers-replay", false);
+        let rep = replayed(&dir, 15.0);
+        passed(&rep, "layers");
+        assert_eq!(rep.epochs.len(), 5);
+        assert_eq!(check(&rep, "event_domain_volume").count, 5);
+        let t = check(&rep, "transfer_closure");
+        assert_eq!(t.count, 5, "one transfer per event");
+        assert!(t.worst < 1e-12, "closure {:e}", t.worst);
+        // the events 0 and 1 with each other's files
+        let index = dir.join(INDEX);
+        let mut j: Value = serde_json::from_str(&std::fs::read_to_string(&index).unwrap()).unwrap();
+        let (a, b) = (
+            j["events"][0]["transfer"].clone(),
+            j["events"][1]["transfer"].clone(),
+        );
+        assert_ne!(a, b);
+        j["events"][0]["transfer"] = b;
+        j["events"][1]["transfer"] = a;
+        std::fs::write(&index, serde_json::to_string_pretty(&j).unwrap()).unwrap();
+        let e = replay::run(
+            &Options {
+                bundle: dir.clone(),
+                ..Options::default()
+            },
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(diag::of_error(&e).code, "MOV009", "{e:#}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The case of check V1: a fluid of constant density that the piston
+    /// pushes out through the head at constant speed, between slip walls,
+    /// started as the uniform stream it stays (3.44 m/s: 86 mm stroke in
+    /// half a revolution at 1200 rev/min).
+    fn plug_flow(dir: &Path) -> String {
+        let mut t = format!(
+            "case_format = \"0.6\"\n\n[mesh_motion]\nbundle = '{}'\n\n[engine]\nspeed = \
+             1200.0\nstart_angle = 180.0\n\n[fluid]\ndensity = 1.2\nviscosity = \
+             1.8e-5\n\n[initial]\nvelocity = [-3.44, 0.0, 0.0]\n\n[boundary.head]\ntype = \
+             \"static-pressure-outlet\"\npressure = 0.0\n[boundary.piston]\ntype = \"wall\"\n",
+            dir.display()
+        );
+        for side in ["ymin", "ymax", "zmin", "zmax"] {
+            t.push_str(&format!("[boundary.{side}]\ntype = \"symmetry\"\n"));
+        }
+        t.push_str(
+            "\n[time]\nscheme = \"bdf2\"\ntime_step = 2.5e-4\nend_time = \
+             0.0225\n\n[solver]\nouter_iterations = 30\nouter_tolerance = \
+             1e-10\n\n[verification]\nrequire_convergence = false\n\n[output]\nwall_csv = \
+             false\n",
+        );
+        t
+    }
+
+    /// The largest deviation of the cell velocities of a restart file
+    /// from the stream of [`plug_flow`] (m/s), and the largest pressure
+    /// (Pa).
+    fn off_the_stream(restart: &Path) -> (f64, f64) {
+        let r = foehncraft_flow::restart::read(restart).unwrap();
+        let u = &r.state.u;
+        let mut worst = 0.0_f64;
+        for c in 0..u.x.len() {
+            worst = worst
+                .max((u.x[c] + 3.44).abs())
+                .max(u.y[c].abs())
+                .max(u.z[c].abs());
+        }
+        let p = r.state.p.iter().fold(0.0_f64, |a, x| a.max(x.abs()));
+        (worst, p)
+    }
+
+    /// Check V1 of stage EN1: a uniform stream stays uniform through layer
+    /// events. The piston moves at constant speed and pushes a fluid of
+    /// constant density out through the head; 162 degrees of crank angle
+    /// with two events, each to a mesh with fewer layers. At the end
+    /// every cell has the velocity of the piston to round-off and no
+    /// pressure, and the rows of the events are zero: the kinetic energy
+    /// is unchanged and the fluxes of the new faces are continuous before
+    /// the repair touches them.
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+    fn a_uniform_stream_passes_layer_events_unchanged() {
+        let dir = layered("plug", true);
+        let (rep, out) = run_kept(&plug_flow(&dir), "plug");
+        let m = motion_of(&rep);
+        assert!((m.crank_angle.unwrap() - 342.0).abs() < 1e-9);
+        assert_eq!(m.epoch, Some(4));
+        assert_eq!(m.events.iter().map(|e| e.event).collect::<Vec<_>>(), [2, 3]);
+        for e in &m.events {
+            let label = format!("event {}", e.event);
+            kept_by(e, &label);
+            assert!(e.rows > 0 && e.cells_to < e.cells_from, "{label}");
+            assert!(
+                rel(e.kinetic_energy[1], e.kinetic_energy[0]) < 1e-12,
+                "{label}: kinetic energy {:?}",
+                e.kinetic_energy
+            );
+            // the interpolated uniform velocity is continuous as it is
+            assert!(
+                e.continuity[0] <= 1e-10 * e.boundary_flow,
+                "{label}: continuity before the repair {:e} of {:e} kg/s",
+                e.continuity[0],
+                e.boundary_flow
+            );
+            assert!(
+                e.kept_flux_change <= 1e-10 * e.boundary_flow,
+                "{label}: a kept flux changed by {:e} kg/s",
+                e.kept_flux_change
+            );
+            assert_eq!(e.limited_velocity, 0, "{label}");
+            println!(
+                "{label}: kinetic energy {:+.1e}, continuity {:.1e} -> {:.1e} of {:.1e} kg/s",
+                e.kinetic_energy[1] / e.kinetic_energy[0] - 1.0,
+                e.continuity[0],
+                e.continuity[1],
+                e.boundary_flow
+            );
+        }
+        let (du, p) = off_the_stream(&out.join("restart.h5"));
+        println!("largest deviation from the stream {du:.1e} m/s, largest pressure {p:.1e} Pa");
+        assert!(du < 1e-10, "the stream is off by {du:e} m/s");
+        assert!(p < 1e-8, "a pressure of {p:e} Pa");
+        // events.csv: a row per event after the two comment lines and the
+        // header
+        let csv = std::fs::read_to_string(out.join("events.csv")).unwrap();
+        let rows: Vec<&str> = csv.lines().filter(|l| !l.starts_with('#')).collect();
+        assert_eq!(rows.len(), 3, "{csv}");
+        assert!(rows[0].starts_with("event,step,time,crank_angle"), "{csv}");
+        assert!(rows[1].starts_with("2,"), "{csv}");
+        let _ = std::fs::remove_dir_all(&out);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The same run on two ranks (every rank maps the state at an event
+    /// and the mesh of the next epoch is partitioned afresh) ends with
+    /// the fields of the run on one rank.
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+    fn layer_events_on_two_ranks_are_those_of_one_rank() {
+        use foehncraft_flow::engine::{self, RunOptions};
+        let dir = layered("plug-ranks", true);
+        let text = plug_flow(&dir);
+        let on = |ranks: usize| -> (PathBuf, Vec<EventRecord>) {
+            let mut case = FlowCase::from_toml(&text, &cases()).unwrap();
+            case.run.rank_count = ranks;
+            case.run.threads = Some(ranks);
+            let out = scratch(&format!("run-plug-ranks-{ranks}"));
+            engine::run(&case, "plug", &out, &RunOptions::default(), |_| {}).unwrap();
+            let j: Value =
+                serde_json::from_str(&std::fs::read_to_string(out.join("result.json")).unwrap())
+                    .unwrap();
+            let events = serde_json::from_value(
+                j["solves"][0]["transient"]["mesh_motion"]["events"].clone(),
+            )
+            .unwrap();
+            (out, events)
+        };
+        let (one, e1) = on(1);
+        let (two, e2) = on(2);
+        assert_eq!(e1.len(), 2);
+        assert_eq!(e2.len(), 2);
+        for (a, b) in e1.iter().zip(&e2) {
+            let label = format!("event {} on two ranks", b.event);
+            kept_by(b, &label);
+            assert_eq!(
+                (a.event, a.step, a.rows, a.pairs, a.faces_kept, a.faces),
+                (b.event, b.step, b.rows, b.pairs, b.faces_kept, b.faces),
+                "{label}"
+            );
+            assert!(
+                rel(b.kinetic_energy[1], a.kinetic_energy[1]) < 1e-12,
+                "{label}"
+            );
+        }
+        let (du, p) = off_the_stream(&two.join("restart.h5"));
+        println!("two ranks: deviation from the stream {du:.1e} m/s, pressure {p:.1e} Pa");
+        assert!(du < 1e-10, "the stream is off by {du:e} m/s on two ranks");
+        assert!(p < 1e-8, "a pressure of {p:e} Pa on two ranks");
+        let (a, b) = (
+            foehncraft_flow::restart::read(&one.join("restart.h5")).unwrap(),
+            foehncraft_flow::restart::read(&two.join("restart.h5")).unwrap(),
+        );
+        assert_eq!(a.cell_id, b.cell_id, "the order of the whole mesh");
+        let worst = a
+            .state
+            .u
+            .x
+            .iter()
+            .zip(&b.state.u.x)
+            .fold(0.0_f64, |w, (x, y)| w.max((x - y).abs()));
+        assert!(worst < 1e-11, "one rank against two: {worst:e} m/s");
+        for d in [&one, &two, &dir] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// Check V3 of stage EN1: the adiabatic compression of a closed gas
+    /// volume by ten and its expansion, one revolution through five layer
+    /// events (two to coarser meshes, the event between two equal meshes
+    /// at the top dead centre, two to finer meshes), against the same run
+    /// on one epoch mesh. Every event keeps the mass and p₀ to round-off;
+    /// the event between equal meshes changes nothing at all; at the top
+    /// dead centre the gas is on the isentrope to the time error, and
+    /// after the revolution it is back at its start pressure (no entropy
+    /// from the events).
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+    fn closed_compression_passes_layer_events() {
+        let dir = layered("layers-gas", false);
+        let single = scratch("layers-gas-one-epoch");
+        write(
+            &single,
+            &ExampleSpec {
+                cells: [12, 6, 6],
+                period: 360.0,
+                ..ExampleSpec::default()
+            },
+        )
+        .unwrap();
+        let rep = run_case(&with_bundle(&dir), "layers");
+        let one = run_case(&with_bundle(&single), "one-epoch");
+        let m = motion_of(&rep);
+        assert!((m.crank_angle.unwrap() - 540.0).abs() < 1e-9);
+        assert_eq!(m.epoch, Some(2), "back in the epoch of the start");
+        assert_eq!(
+            m.events.iter().map(|e| e.event).collect::<Vec<_>>(),
+            [2, 3, 4, 0, 1]
+        );
+        assert!(motion_of(&one).events.is_empty());
+        let gamma = CP / (CP - R_GAS);
+        for e in &m.events {
+            let label = format!("event {}", e.event);
+            kept_by(e, &label);
+            let p0 = e.p0.expect("the pressure of the closed volume");
+            assert!(rel(p0[1], p0[0]) < 1e-12, "{label}: p₀ {p0:?}");
+            let temperature = e
+                .scalars
+                .iter()
+                .find(|(n, _)| n == "temperature")
+                .expect("the temperature of the gas");
+            // (Σ ρ T V = p₀ V M / R of an ideal gas)
+            assert!(
+                rel(temperature.1[1], temperature.1[0]) < 1e-12,
+                "{label}: {temperature:?}"
+            );
+            let ke = e.kinetic_energy[1] / e.kinetic_energy[0] - 1.0;
+            println!(
+                "{label} at {:.3} degrees: {} -> {} cells, kinetic energy {ke:+.2e}, p0 {:.6e} Pa",
+                e.crank_angle, e.cells_from, e.cells_to, p0[1]
+            );
+            if e.rows == 0 {
+                // between two equal meshes: nothing changes
+                assert_eq!(e.faces_kept, e.faces, "{label}");
+                assert!(ke.abs() < 1e-12, "{label}: kinetic energy {ke:e}");
+                assert!(
+                    e.kept_flux_change <= 1e-10 * e.boundary_flow,
+                    "{label}: a flux changed by {:e} of {:e} kg/s",
+                    e.kept_flux_change,
+                    e.boundary_flow
+                );
+                // the top dead centre: the isentrope p₀ V^γ = const
+                let exact = P_OP * 10.0_f64.powf(gamma);
+                assert!(
+                    rel(p0[0], exact) < 3e-3,
+                    "p₀ {} at the top dead centre against {exact}",
+                    p0[0]
+                );
+            } else {
+                // the average over a coarser cell takes kinetic energy,
+                // the linear profile in a finer one gives it back: a per
+                // cent of a small number (the gas moves at Mach 0.02)
+                assert!(ke.abs() < 2e-2, "{label}: kinetic energy {ke:e}");
+                assert_eq!(ke < 0.0, e.cells_to < e.cells_from, "{label}: {ke:e}");
+            }
+        }
+        let (d, d1) = (
+            rep.solves[0].density.as_ref().unwrap(),
+            one.solves[0].density.as_ref().unwrap(),
+        );
+        assert!(rel(d.mass, d.mass_start) < 1e-12, "the mass of the gas");
+        assert!(rel(d.mass, d1.mass) < 1e-12, "the mass of both runs");
+        println!(
+            "p0 after the revolution: {:.4} Pa through 5 events, {:.4} Pa on one epoch mesh",
+            d.p0, d1.p0
+        );
+        // back at the start pressure to the time error of the run, with
+        // and without events
+        assert!(rel(d.p0, P_OP) < 2e-4, "p₀ {} after the revolution", d.p0);
+        assert!(rel(d.p0, d1.p0) < 5e-5, "p₀ {} against {}", d.p0, d1.p0);
+        // the books: the piston stays a wall in the first step after an
+        // event (the state on the new mesh has the flux of its walls)
+        let through = through_the_piston(&rep);
+        println!("kinetic energy through the piston in the books: {through:.1e} of its work");
+        assert!(
+            through < 1e-9,
+            "the books let {through:e} through the piston"
+        );
+        for d in [&dir, &single] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// A restart from a file across an event: the run is stopped in the
+    /// second epoch it passes (ten steps after the event at 248.039
+    /// degrees, so that the steps of both runs are the same), continued
+    /// from the file through the next event, and ends as the run without
+    /// a stop. The file names its epoch and holds the state of the
+    /// variable density.
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+    fn a_restart_from_a_file_passes_the_next_event() {
+        let dir = layered("layers-restart", false);
+        let base = with_bundle(&dir);
+        assert!(base.contains("end_time = 0.05"));
+        let until = |end: &str| base.replace("end_time = 0.05", &format!("end_time = {end}"));
+        // the event is at t = (248.039 − 180)/7200 s; ten steps of 0.25 ms
+        // later
+        let stop = (248.039 - 180.0) / 7200.0 + 10.0 * 2.5e-4;
+        let (first, a) = run_kept(&until(&format!("{stop:e}")), "restart-first");
+        assert_eq!(motion_of(&first).epoch, Some(3));
+        let file = a.join("restart.h5");
+        assert_eq!(foehncraft_flow::restart::epoch(&file).unwrap(), Some(3));
+        let r = foehncraft_flow::restart::read(&file).unwrap();
+        let density = r.density.expect("the state of the variable density");
+        assert!(rel(density.p0, first.solves[0].density.as_ref().unwrap().p0) < 1e-15);
+        let second = format!(
+            "{}\n[run]\nrestart = '{}'\n",
+            until("0.016"),
+            file.display()
+        );
+        let b = run_case(&second, "restart-second");
+        let c = run_case(&until("0.016"), "restart-none");
+        let (mb, mc) = (motion_of(&b), motion_of(&c));
+        assert_eq!(mb.epoch, Some(4));
+        assert_eq!(mb.events.iter().map(|e| e.event).collect::<Vec<_>>(), [3]);
+        assert_eq!(
+            mc.events.iter().map(|e| e.event).collect::<Vec<_>>(),
+            [2, 3]
+        );
+        kept_by(&mb.events[0], "event 3 after the restart");
+        let (db, dc) = (
+            b.solves[0].density.as_ref().unwrap(),
+            c.solves[0].density.as_ref().unwrap(),
+        );
+        println!(
+            "p0 {:.9e} Pa after the restart, {:.9e} Pa without",
+            db.p0, dc.p0
+        );
+        assert!(rel(db.p0, dc.p0) < 1e-10, "p₀ {} against {}", db.p0, dc.p0);
+        assert!(rel(db.mass, dc.mass) < 1e-13);
+        assert!(rel(db.mass, db.mass_start) < 1e-13, "the mass of the gas");
+        assert!(rel(mb.volume, mc.volume) < 1e-13);
+        // the books of the restarted run start from a piston that is a
+        // wall
+        let through = through_the_piston(&b);
+        assert!(
+            through < 1e-9,
+            "the books let {through:e} through the piston"
+        );
+        for d in [&a, &dir] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// What the hand-over does not carry is refused before the run when
+    /// its end lies behind the event (MOV007): statistics of the run
+    /// belong to one mesh. A run that ends at the event is accepted.
+    #[test]
+    fn what_the_hand_over_does_not_carry_is_refused_before_the_run() {
+        let dir = layered("layers-refused", true);
+        let stats = format!(
+            "{}\n[output.statistics]\nstart = 0.0\nbatches = 2\n",
+            plug_flow(&dir)
+        );
+        let (code, msg) = refused(&stats, "statistics");
         assert_eq!(code, "MOV007", "{msg}");
-        assert!(msg.contains("epoch 0"), "{msg}");
+        assert!(msg.contains("statistics"), "{msg}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

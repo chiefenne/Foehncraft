@@ -180,7 +180,7 @@ def test_every_tool_through_call(tmp_path):
     assert abs(results["structure.fitclamp"]["frequency"] - 150.0) < 1e-3
     assert results["circuits.run"]["format"] == "foehncraft.circuit-result"
     assert results["motion.replay"]["passed"]
-    assert len(results["motion.replay"]["report"]["checks"]) == 12
+    assert len(results["motion.replay"]["report"]["checks"]) == 13
     assert (tmp_path / "bundle" / "motion.json").exists()
     assert results["chemistry.reactor"]["failures"] == []
     assert 2690.0 < results["chemistry.equilibrium"]["state"]["temperature"] < 2705.0

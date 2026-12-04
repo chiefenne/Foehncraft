@@ -154,7 +154,8 @@ pub struct ExampleInput {
     pub out: PathBuf,
     /// The chamber: dimensions, cell type and intervals (default: 86 mm
     /// bore and stroke, 148 mm rod, compression ratio 10, 12 × 10 × 10
-    /// hexahedra, a cycle of 720 degrees).
+    /// hexahedra, a cycle of 720 degrees); with `layers` the epochs of
+    /// layer events (engine stage EN1).
     #[serde(default)]
     pub chamber: ExampleSpec,
 }
@@ -174,7 +175,7 @@ pub struct Example;
 impl Tool for Example {
     const ID: &'static str = "motion.example";
     const VERSION: u32 = 1;
-    const SUMMARY: &'static str = "Write an example motion bundle (a box-shaped chamber with a piston on a crank, one epoch) for the reader, the replay and the gallery.";
+    const SUMMARY: &'static str = "Write an example motion bundle (a box-shaped chamber with a piston on a crank: one epoch, or with `layers` several epochs with layer events and transfer files) for the reader, the replay, the hand-over between epochs and the gallery.";
     const CATEGORY: Category = Category::Mesh;
     const ACTION: Action = Action::WriteFiles;
     type Input = ExampleInput;

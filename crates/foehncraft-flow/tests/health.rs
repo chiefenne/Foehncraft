@@ -290,6 +290,7 @@ fn restart_geometry_round_trip() {
         volumes: vec![vec![1.0; n], vec![0.5; n]],
         swept: vec![vec![0.25; r.face_id.len()]],
         volume_ratio: Some([0.5, 2.0]),
+        epoch: Some(3),
     };
     r.geometry = Some(g.clone());
     let f = d.join("geometry.h5");

@@ -3799,7 +3799,13 @@ impl Flow {
         let t = match t {
             Some(t) => t,
             // no temperature: the wall rows of a deforming mesh alone
-            None if self.buoyancy.as_ref().is_some_and(|b| b.has_wall_rows()) => Vec::new(),
+            // (on ranks also where the walls of this rank do not accelerate
+            // but those of another rank do: the uploads below are collective)
+            None if self.buoyancy.as_ref().is_some_and(|b| b.has_wall_rows())
+                || self.walls_accelerate() =>
+            {
+                Vec::new()
+            }
             None => return Ok(()),
         };
         let nc = self.disc.n_cells;
@@ -3816,6 +3822,10 @@ impl Flow {
                 b
             }
         };
+        // (on ranks the arrays of the wall rows exist on every rank when a
+        // wall of some rank accelerates: they are gathered for the output)
+        let wall_rows = self.walls_accelerate();
+        let (n_all, n_faces) = (nc + self.disc.n_halo, self.disc.n_faces);
         let b = self.buoyancy.as_mut().expect("buoyancy");
         let a = if on_rank {
             // B_P of the halo cells from the ranks that own them: the own
@@ -3837,14 +3847,19 @@ impl Flow {
         };
         // the part of B_P of the walls that accelerate: pressure force,
         // with the pressure difference to the wall face
-        self.phys.wall_gradient = (!b.wall_part.is_empty()).then(|| {
+        self.phys.wall_gradient = (!b.wall_part.is_empty() || wall_rows).then(|| {
             std::sync::Arc::new(std::array::from_fn(|i| {
-                b.wall_part.iter().map(|g| g[i]).collect()
+                if b.wall_part.is_empty() {
+                    vec![0.0; n_all]
+                } else {
+                    b.wall_part.iter().map(|g| g[i]).collect()
+                }
             }))
         });
-        self.phys.wall_jump = b.has_wall_rows().then(|| {
+        self.phys.wall_jump = (b.has_wall_rows() || wall_rows).then(|| {
             let mut j = vec![0.0; self.disc.n_interior];
             j.extend(b.wall_jumps(rho.as_deref()));
+            j.resize(n_faces, 0.0);
             std::sync::Arc::new(j)
         });
         for (bi, v) in src.all().into_iter().zip(&a.source) {
