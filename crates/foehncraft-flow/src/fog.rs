@@ -864,41 +864,9 @@ impl Fog {
         // the handover to parcels (C3, D400): every node above the radius
         // leaves the fog whole, at most with the liquid the cell holds
         if let Some(rh) = self.cfg.handover_radius {
-            let q = nk::quadrature(&st.mu[..nm], self.cfg.nodes);
-            let mut hand = [(0.0, 0.0, 0.0); nk::MAX_NODES];
-            let mut nh = 0;
-            let mut ml = 0.0;
-            for i in 0..q.n {
-                if q.r[i] > rh && q.w[i] > 0.0 {
-                    let m = vol * q.w[i] * q.r[i] * q.r[i] * q.r[i];
-                    hand[nh] = (q.w[i], q.r[i], m);
-                    ml += m;
-                    nh += 1;
-                }
-            }
-            let have = rho * st.yl.max(0.0);
-            let f = if ml > have && ml > 0.0 {
-                have / ml
-            } else {
-                1.0
-            };
-            for h in hand.iter_mut().take(nh) {
-                h.0 *= f;
-                h.2 *= f;
-                for k in 0..nm {
-                    st.mu[k] = (st.mu[k] - h.0 * nk_pow(h.1, k)).max(0.0);
-                }
-            }
-            // (a node with no liquid left makes no parcel)
-            let mut j = 0;
-            for i in 0..nh {
-                if hand[i].0 > 0.0 && hand[i].2 > 0.0 {
-                    hand[j] = hand[i];
-                    j += 1;
-                }
-            }
+            let (hand, n) = handover_nodes(&mut st.mu, nm, self.cfg.nodes, rh, vol, rho, st.yl);
             out.hand = hand;
-            out.nhand = j;
+            out.nhand = n;
         }
         out.t_end = st.t;
         for k in 0..nm {
@@ -948,6 +916,63 @@ fn yv_of(y: &[Vec<f64>], iv: usize, n: usize, c: usize) -> f64 {
     }
 }
 
+/// The handover of one cell (C3, D400): the quadrature nodes of the set
+/// `mu` (`nm` moments, `nodes` nodes) above the radius `rh` leave the fog
+/// whole, at most with the liquid `rho yl` the cell holds; `vol` is
+/// 4/3 π ρ_l. Returns (droplets per m³, radius, liquid kg per m³) of each
+/// node handed over and their number, and takes them out of `mu`.
+///
+/// A node of a nearly empty set can lie far outside the radii of the fog
+/// (μ₀ of 10⁻⁵⁰ with a node at 10⁸ m): its radius is clamped as in
+/// [`realisable`], and a node with less liquid than 10⁻¹² of the gas mass
+/// makes no parcel (numerical dust, not droplets; it stays in the fog).
+fn handover_nodes(
+    mu: &mut [f64; 2 * nk::MAX_NODES],
+    nm: usize,
+    nodes: usize,
+    rh: f64,
+    vol: f64,
+    rho: f64,
+    yl: f64,
+) -> ([(f64, f64, f64); nk::MAX_NODES], usize) {
+    let q = nk::quadrature(&mu[..nm], nodes);
+    let mut hand = [(0.0, 0.0, 0.0); nk::MAX_NODES];
+    let mut nh = 0;
+    let mut ml = 0.0;
+    let dust = 1e-12 * rho;
+    for i in 0..q.n {
+        let r = q.r[i].clamp(NODE_RADIUS_MIN, NODE_RADIUS_MAX);
+        if r > rh && q.w[i] > 0.0 && vol * q.w[i] * r * r * r >= dust {
+            let m = vol * q.w[i] * r * r * r;
+            hand[nh] = (q.w[i], r, m);
+            ml += m;
+            nh += 1;
+        }
+    }
+    let have = rho * yl.max(0.0);
+    let f = if ml > have && ml > 0.0 {
+        have / ml
+    } else {
+        1.0
+    };
+    for h in hand.iter_mut().take(nh) {
+        h.0 *= f;
+        h.2 *= f;
+        for k in 0..nm {
+            mu[k] = (mu[k] - h.0 * nk_pow(h.1, k)).max(0.0);
+        }
+    }
+    // (a node with no liquid left makes no parcel)
+    let mut j = 0;
+    for i in 0..nh {
+        if hand[i].0 > 0.0 && hand[i].2 > 0.0 {
+            hand[j] = hand[i];
+            j += 1;
+        }
+    }
+    (hand, j)
+}
+
 fn nk_pow(x: f64, k: usize) -> f64 {
     let mut p = 1.0;
     for _ in 0..k {
@@ -992,5 +1017,58 @@ mod tests {
         // no droplets or no liquid: no fog
         assert_eq!(realisable(set(&[-1.0, 1e-6, 1e-12, 1e-18]), 4, 2), [0.0; 6]);
         assert_eq!(realisable(set(&[1e9, 1e3, 1e-3, -1e-9]), 4, 2), [0.0; 6]);
+    }
+
+    /// One node of `w` droplets per m³ at radius `r`: its four moments.
+    fn mono(w: f64, r: f64) -> [f64; 2 * nk::MAX_NODES] {
+        set(&[w, w * r, w * r * r, w * r * r * r])
+    }
+
+    #[test]
+    fn a_nearly_empty_cell_hands_over_no_giant_parcel() {
+        // the crash of the pulsed humid jet: a cell at the edge of the fog
+        // with μ₀ = 10⁻⁵⁰ and its node at 10⁸ m became a parcel 10⁸ m
+        // across, and the flow solve broke within a few steps
+        let vol = 4.0 / 3.0 * core::f64::consts::PI * 998.0;
+        let (rho, rh) = (1.2, 5e-6);
+        let mut mu = mono(1e-50, 1e8);
+        let before = mu;
+        let (_, n) = handover_nodes(&mut mu, 4, 2, rh, vol, rho, 1e-3);
+        assert_eq!(n, 0, "numerical dust makes no parcel");
+        assert_eq!(mu, before, "the dust stays in the fog");
+        // a node beyond the largest fog radius with real liquid in it is
+        // handed over at that radius, never beyond
+        let mut mu = mono(1e3, 1e-3);
+        let (hand, n) = handover_nodes(&mut mu, 4, 2, rh, vol, rho, 1.0);
+        assert_eq!(n, 1);
+        assert!(hand[0].1 <= NODE_RADIUS_MAX, "{:e}", hand[0].1);
+        assert!(hand
+            .iter()
+            .all(|h| h.0.is_finite() && h.1.is_finite() && h.2.is_finite()));
+    }
+
+    #[test]
+    fn a_fog_node_above_the_radius_is_handed_over_whole() {
+        let vol = 4.0 / 3.0 * core::f64::consts::PI * 998.0;
+        let (rho, rh) = (1.2, 5e-6);
+        // 10⁸ droplets per m³ at 10 µm: 4.2e-4 kg/m³ of liquid, the cell
+        // holds 1.2e-3 kg/m³
+        let (w, r) = (1e8, 10e-6);
+        let mut mu = mono(w, r);
+        let (hand, n) = handover_nodes(&mut mu, 4, 2, rh, vol, rho, 1e-3);
+        assert_eq!(n, 1);
+        assert!((hand[0].0 / w - 1.0).abs() < 1e-9);
+        assert!((hand[0].1 / r - 1.0).abs() < 1e-9);
+        assert!((hand[0].2 / (vol * w * r * r * r) - 1.0).abs() < 1e-9);
+        assert!(mu[0] < 1e-6 * w && mu[3] < 1e-6 * w * r * r * r, "{mu:?}");
+        // at most the liquid the cell holds: a tenth of the node's liquid
+        let mut mu = mono(w, r);
+        let have = 0.1 * vol * w * r * r * r;
+        let (hand, n) = handover_nodes(&mut mu, 4, 2, rh, vol, rho, have / rho);
+        assert_eq!(n, 1);
+        assert!((hand[0].2 / have - 1.0).abs() < 1e-9);
+        // a node below the radius stays
+        let mut mu = mono(w, 1e-6);
+        assert_eq!(handover_nodes(&mut mu, 4, 2, rh, vol, rho, 1e-3).1, 0);
     }
 }

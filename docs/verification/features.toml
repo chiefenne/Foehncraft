@@ -3391,6 +3391,25 @@ gaps = [
 ]
 
 [[feature]]
+id = "fog.handover"
+area = "Multiphase"
+title = "Fog droplets above a radius handed over to spray parcels (C3, D400)"
+switch = "[fog] handover_radius"
+model = true
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::the_fog_hands_large_droplets_to_parcels_with_exact_books_bdf2", what = "a fog box hands its large droplets to parcels (BDF2): the mass and energy books of gas, fog and parcels close, ledger pair fog to parcels" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::the_fog_hands_large_droplets_to_parcels_with_exact_books_bdf1", what = "the same with BDF1" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_reader_refuses_a_handover_without_its_spray", what = "a handover radius without the spray that takes the parcels is refused (FOG001)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::a_fog_node_above_the_radius_is_handed_over_whole", what = "a node of 1e8 droplets/m3 at 10 um leaves the fog whole (number, radius, liquid to 1e-9), at most with the liquid the cell holds; a node below the radius stays" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::a_nearly_empty_cell_hands_over_no_giant_parcel", what = "the crash of a pulsed humid jet: a nearly empty cell (mu0 1e-50, node at 1e8 m) makes no parcel and keeps its moments; a node beyond 50 um with real liquid is handed over at 50 um" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/nucleation.rs::the_factor_acts_before_the_cut_off", what = "fog.factor scales the nucleation rate before its cut-off: a rate of e^-108 at S = 2.4, 263 K is lifted by e^120; factor <= 0 gives no rate" },
+]
+gaps = [
+  "one parcel per cell and node: the handed-over droplets of a node share one diameter",
+  "no measured fog-to-droplet data compared; the tests check the books and the robustness of the handover",
+]
+
+[[feature]]
 id = "porous.moisture"
 area = "Heat and passive scalars"
 title = "Moist porous beds: drying and wetting by humid air, sugar drying baseline (392d)"
