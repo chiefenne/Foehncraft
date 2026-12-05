@@ -15,7 +15,8 @@ counts when it wrote its fields, even when its checks failed (not
 converged, the mass account still open).
 
 Prints one line `near: ...` with the largest difference, the field, the
-pressure iterations and the seconds of both runs, or `differs: ...` when
+number of cells where the switch of the shock flux (`flux_blending`, 0 or
+1) differs, the pressure iterations and the seconds of both runs, or `differs: ...` when
 a run fails or a field is missing; the exit status is 0 only for `near`.
 Judging the difference is the caller's: `all_speed.py` holds the band and
 judges the GPU run against the exact solution of the case.
@@ -47,17 +48,43 @@ def fields(folder):
     return out
 
 
+# fields of decisions rather than of the flow: the blending of the shock
+# flux is 0 or 1 on a face where the sensor is near its threshold, so the
+# last bits of a run can flip it; such cells are counted, not measured
+SWITCHES = ("flux_blending",)
+
+
+def scale_of(k, va, a):
+    """The size a difference of field `k` is measured against: its range, or
+    its largest value; the components of the velocity against the speed (a
+    component that is zero up to round-off would measure noise)."""
+    import numpy as np
+
+    ref = a["speed"] if k.startswith("velocity_") and "speed" in a else va
+    return max(float(np.ptp(ref)), float(np.abs(ref).max()), 1e-300)
+
+
+def flipped(a, b):
+    """The number of cells where a switch field of the two runs differs."""
+    import numpy as np
+
+    return sum(int(np.count_nonzero(np.abs(a[k] - b[k]) > 1e-6)) for k in SWITCHES
+               if k in a and k in b and a[k].shape == b[k].shape)
+
+
 def largest(a, b):
-    """The largest difference of a field relative to its range, and the field."""
+    """The largest difference of a field relative to its size (`scale_of`),
+    and the field; the switch fields are left out (`flipped`)."""
     import numpy as np
 
     worst, name = 0.0, ""
     for k, va in a.items():
+        if k in SWITCHES:
+            continue
         vb = b.get(k)
         if vb is None or va.shape != vb.shape:
             return float("inf"), k
-        scale = max(float(np.ptp(va)), float(np.abs(va).max()), 1e-300)
-        d = float(np.abs(va - vb).max()) / scale
+        d = float(np.abs(va - vb).max()) / scale_of(k, va, a)
         if not d <= worst:  # (a NaN is the largest)
             worst, name = d, k
     return worst, name
@@ -94,13 +121,16 @@ def main():
         if done.returncode != 0 and not (timing and wrote):
             tail = (done.stdout + done.stderr).strip().splitlines()[-1:]
             sys.exit(f"differs: the run on {be} into {folder} failed: {' '.join(tail)[:200]}")
-    d, name = largest(fields(out / "cpu"), fields(out / backend))
+    a, b = fields(out / "cpu"), fields(out / backend)
+    d, name = largest(a, b)
+    flips = flipped(a, b)
     if d == float("inf"):
         sys.exit(f"differs: the field {name} is missing or has another size on {backend}")
     its = [pressure_iterations(out / be) for be in ("cpu", backend)]
     iterations = "" if None in its else f", pressure iterations {its[0]} on the CPU, {its[1]} on {backend}"
     print(
-        f"near: largest difference {d:.1e} of the range ({name}){iterations}; "
+        f"near: largest difference {d:.1e} of the range ({name}), the shock-flux switch differs in {flips} cells"
+        f"{iterations}; "
         f"cpu {seconds['cpu']:.1f} s, {backend} {seconds[backend]:.1f} s"
     )
 

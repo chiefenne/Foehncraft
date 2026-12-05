@@ -1276,9 +1276,13 @@ digits shown.
   - Not every step of the pushed piston (V7c) reaches its tolerance of
     10⁻⁸: 36 of the 700 steps stop at the limit of 30 outer iterations
     (12 without the momentum relaxation), with their mass account below
-    the warning level. What is left moves the shock by a few hundredths
-    of a cell: it stands −0.06 cells from its place with the settings of
-    the case, −0.02 with at most 25 iterations, −0.08 without the
+    the warning level. (Since AS5 the case allows 40: 7 steps reach the
+    limit; with 30 the account of a step ended between 3·10⁻⁹ and
+    9·10⁻⁹ depending on the last bits, and a GPU run went above the
+    10⁻⁸ of BAL001, section 9.11.) What is left moves the shock by a few hundredths
+    of a cell: it stood −0.06 cells from its place with the settings of
+    the case (−0.005 with the 40 iterations of AS5, −0.045 with the
+    speed of the piston changed in its last bit), −0.02 with at most 25 iterations, −0.08 without the
     relaxation, and the work of the piston is 0.378565, 0.378563 and
     0.378558 J. Before the corrector the case read +0.03 cells and
     0.378561 J. The band of the test is half a cell.
@@ -1652,8 +1656,30 @@ run; everything else below ran on the CPU here.
   `python3 tools/check/all_speed.py --gpu` does that for eleven cases of
   V1 to V15 (sound pulse to the CO₂ nozzle), a restart on the GPU and a
   timing of the wedge on 86 400 cells, 16 steps; the notebook
-  `tools/notebooks/all_speed_colab.ipynb` runs it on a Colab T4. Not run
-  yet: there is no GPU here.
+  `tools/notebooks/all_speed_colab.ipynb` runs it on Colab. The first
+  run (2026-12-05, an NVIDIA L4, sm_89) needed three fixes of the check
+  itself: PTX ISA 7.8 for sm_89 (`gpu/ptx-kernels/build.py`), the result
+  line read whole, the timing run allowed to stop unconverged. Then 14
+  of 16 steps passed. Nine cases agree with the CPU to 10⁻¹² to 10⁻⁷ of
+  the range of every field. The wedge and the pushed piston did not:
+  the switch of the shock flux (`flux_blending`, 0 or 1 per cell) flips
+  in some cells, which moves the shock by a fraction of a cell, and two
+  CPU runs whose inputs differ in the last bit (the inflow of the wedge
+  changed by 2·10⁻¹⁶, the speed of the piston by 3·10⁻¹⁶) differ as
+  much: the piston 10⁻² of the range in about 10 of 400 cells, the
+  steady wedge, whose blending is held, up to 0.26 in 1000 of 5400
+  cells near the shock. Their numbers against the exact solutions stay
+  in the bands (the wedge on the GPU p₂/p₁ 1.7075, the perturbed CPU
+  run 1.7070, exact 1.7065). `gpu_same.py` now counts the cells where the
+  switch differs; a run with such cells is judged by its exact solution
+  alone. The pushed piston on the GPU also warned BAL001: with at most
+  30 outer iterations the mass account of a step ended between 3·10⁻⁹
+  and 9·10⁻⁹ depending on the last bits; the case now allows 40 (7 steps
+  at the limit, 3·10⁻¹⁰ from any start). The GPU is slower than the CPU
+  on the small cases (the vessel of 180 cells 720 s against 66 s: a few
+  hundred kernel launches and two copies per outer iteration) and 3
+  times faster on the wedge of 86 400 cells. The second L4 run is
+  outstanding.
 - **Tests.** `pressure_solves_go_on_past_their_limit` (the plane nozzle
   from three starts), `compressible_settings_are_checked` (cuda and hip
   accepted), the restart test with the states of the hierarchy (ready

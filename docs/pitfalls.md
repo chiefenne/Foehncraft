@@ -1501,3 +1501,17 @@ and of the iterations; `crates/foehncraft-flow/src/compressible.rs`).
   the last bits; the all-speed form on `cuda` is compared to the CPU to
   10⁻³ of the range of each field (`tools/check/gpu_same.py`), and a
   steady run with a shock may need a few outer iterations more or less.
+- **A switch amplifies the last bits.** Where the blending of the shock
+  flux flips in a cell, the shock moves by a fraction of a cell: a
+  change of the inflow of the wedge by 2·10⁻¹⁶ moved up to 0.26 of the
+  range in 1000 of its 5400 cells (its blending is held, so the steady
+  field depends on the path), and the GPU run differed as much. Before
+  calling a CPU–GPU difference a defect, perturb the CPU run in its last
+  bit (`--set` a boundary value one ulp off) and compare the two CPU
+  runs; judge such cases by their exact solutions.
+- **A check band at the edge of a case fails on another machine.** The
+  pushed piston kept the mass account of each step below 10⁻⁸ with 30
+  outer iterations, but at 3·10⁻⁹ to 9·10⁻⁹ depending on the last bits;
+  on the GPU one step went above (BAL001). 40 iterations bring it to
+  3·10⁻¹⁰. A margin of less than ten under a band is a case setting to
+  fix, not a pass.

@@ -1697,7 +1697,7 @@ crosses cells that move. With `flux = "hybrid"`, after 1.4 ms:
 
 | | exact | run |
 |---|---|---|
-| Shock Mach number, shock speed | 1.4036, 487.34 m/s | shock 0.06 cells from its place (0.6823 m) |
+| Shock Mach number, shock speed | 1.4036, 487.34 m/s | shock 0.005 cells from its place (0.6823 m; 0.06 until stage AS4b, with at most 30 outer iterations) |
 | Pressure behind the shock | 216.01 kPa | 215.99 kPa |
 | Temperature behind the shock | 377.08 K | 376.99 K |
 | Velocity of the gas | 200 m/s | 199.98 m/s |
@@ -2144,9 +2144,17 @@ so its results agree with the CPU to rounding, not bit for bit
 --gpu` runs eleven cases from the sound pulse to the CO₂ nozzle on the
 CPU and on the GPU and compares every cell field to 10⁻³ of its range,
 continues a run from a restart on the GPU and times the wedge on
-86 400 cells; `tools/notebooks/all_speed_colab.ipynb` runs it on a
-Colab T4. That run has not been made yet: there is no GPU in the cloud
-machine of this stage. More in [recipe
+86 400 cells; `tools/notebooks/all_speed_colab.ipynb` runs it on
+Colab. On an NVIDIA L4 nine of the cases agree with the CPU to 10⁻¹² to
+10⁻⁷ of the range of every field. In the wedge and the pushed piston the
+switch of the shock flux flips in a few cells and moves the shock by a
+fraction of a cell; two CPU runs whose inputs differ in the last bit
+differ as much, so these two are judged by their exact solutions alone
+(the wedge on the GPU 1.7075 times the pressure behind the shock, on the
+CPU 1.7066, exact 1.7065). The GPU pays for each outer iteration a few
+hundred kernel launches and the copies of the host assembly: the vessel
+of 180 cells takes 720 s against 66 s on the CPU, the wedge on 86 400
+cells 35 s against 106 s. More in [recipe
 397n](../recipes/energy.md#all-speed-own-pressure-solves).
 
 ```

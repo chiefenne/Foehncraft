@@ -228,7 +228,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   pressure equation, the face density and the shock sensor take the flux
   relative to the moving faces, and the total energy takes the work of
   the pressure on them. A piston pushed into a gas at 200 m/s drives its
-  exact shock (0.06 cells from its place, the pressure behind it to
+  exact shock (within 0.05 cells of its place, the pressure behind it to
   10⁻⁴), a piston pulled away its exact expansion wave (1.3 × 10⁻⁴ of the
   pressure in the mean), a closed cylinder follows the isentrope at
   second order in the time step, and a uniform stream stays uniform to

@@ -2401,9 +2401,17 @@ python3 -m tools.check.gpu_same target/release/foehn \
 
 `gpu_same` runs the case with `--backend cpu --ranks 1` and with the GPU,
 compares every cell field of `fields.vtkhdf` relative to its range and
-prints `near: largest difference … of the range (field), pressure
-iterations … on the CPU, … on cuda; cpu … s, cuda … s`; it fails above
-10⁻³ (`key=value` words after the backend go to `--set`).
+prints `near: largest difference … of the range (field), the
+shock-flux switch differs in … cells, pressure iterations … on the CPU,
+… on cuda; cpu … s, cuda … s` (`key=value` words after the backend go to
+`--set`). The check script holds the band: 10⁻³ of the range where the
+switch of the shock flux (`flux_blending`) is the same in every cell.
+Where it flips, the shock moves by a fraction of a cell and two CPU runs
+whose inputs differ in the last bit differ as much (try it: `--set` a
+boundary value one ulp off); such a run is judged by its exact solution.
+Use a GPU for large meshes: on a Colab L4 the wedge on 86 400 cells runs
+3 times faster than on the CPU, the vessel of 180 cells 11 times
+slower.
 
 **On a Colab T4.** Open `tools/notebooks/all_speed_colab.ipynb` in
 Colab, choose a T4 runtime, and run all cells: it clones the branch

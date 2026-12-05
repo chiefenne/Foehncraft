@@ -22,8 +22,8 @@
 # wall` of the first-law table): the total energy of the gas rises by
 # 0.3786 J, the mass stays.
 #
-# `flux = "hybrid"` (stage AS3b): the shock stands 0.06 cells from the
-# exact place, the pressure between the piston and the shock is 1·10⁻⁴
+# `flux = "hybrid"` (stage AS3b): the shock stands 0.005 cells from the
+# exact place (0.06 with 30 outer iterations), the pressure between the piston and the shock is 1·10⁻⁴
 # below the exact one. The first three cells at the piston stay 9 to 13 K
 # too warm, and the velocity of the first is 8 m/s behind the piston: the
 # heating at a wall whose velocity jumps at t = 0 (Noh 1987), which no
@@ -94,11 +94,14 @@ time_step = 2e-06
 end_time = 0.0014
 
 # a time step with a shock: outer iterations until the step has converged
-# (section 9.5 of the step page). The settings are those of stage AS4;
-# since stage AS4c 25 iterations are enough, and without the momentum
-# relaxation the steps take 15 on average instead of 23 (section 9.8)
+# (section 9.5 of the step page). Without the momentum relaxation the
+# steps take 15 on average instead of 23 (section 9.8). With at most 30
+# iterations 36 of the 700 steps stopped at the limit and the mass account
+# of a step ended between 3e-9 and 9e-9 of the mass, depending on the last
+# bits of the run (a GPU run went above the 1e-8 of BAL001); with 40 (stage
+# AS5) 7 steps reach the limit and the account stays at 3e-10
 [solver]
-outer_iterations = 30
+outer_iterations = 40
 outer_tolerance = 1e-8
 
 [solver.momentum]
