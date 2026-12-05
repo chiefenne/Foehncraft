@@ -19,10 +19,7 @@ OUT = ROOT / "assets" / "readme"
 
 # (gallery figure, crop box left/top/right/bottom, output name, square pad)
 TILES = [
-    ("three_mixer_curved_rotor.png", (6, 53, 497, 544), "hero_curved_rotor.jpg", False),
-    ("radiation_paths_3d.png", (112, 100, 815, 705), "hero_furnace_radiation.jpg", True),
     ("spray_two_way.png", (58, 34, 511, 487), "hero_spray_two_way.jpg", False),
-    ("cht_heat_sink.png", (73, 40, 1218, 311), "hero_heat_sink.jpg", False),
 ]
 
 
