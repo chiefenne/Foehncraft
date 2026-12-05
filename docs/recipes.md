@@ -9,7 +9,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 
 | Page | What it covers | Recipes |
 |---|---|---|
-| [Kernel benchmark G1](recipes/benchmarks.md) | build and run gate G1 on a CPU, on Windows and on an NVIDIA GPU, and rerun it on unstructured meshes | 1, 2, 3, 10 |
+| [Kernel benchmark G1](recipes/benchmarks.md) | build and run gate G1 on a CPU, on Windows and on an NVIDIA GPU, and rerun it on unstructured meshes | 1, 2, 3, 10, 393b |
 | [Development: tests, CI and releases](recipes/development.md) | MPI tests, checking a change the way CI does, releases, derivative checks of the kernels, manufactured solutions of the turbulence models | 4, 5, 6, 25, 184, 350 |
 | [Meshes](recipes/meshes.md) | generate, read, convert and partition meshes, update the mesher's golden values, run flows on poor Gmsh meshes, the operator exactness check, the canonical local mesh and exact reductions | 7, 8, 9, 11, 36, 127, 129, 134, 138, 189, 200, 219, 230, 231, 234, 244, 262, 279, 290, 301, 303, 304, 305 |
 | [Scalar transport and the pressure solver](recipes/scalar-pressure.md) | order of accuracy of the scalar operators, convection schemes, pressure-solver studies, hypre | 12, 13, 15, 17 |
@@ -33,7 +33,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | [Python](recipes/python.md) | the `foehncraft` package: cases, expressions, runs with callbacks, results, materials, studies | 33, 388a, 388c |
 | [Verification](recipes/verification.md) | the discretisation uncertainty of a sweep (GCI), the generated verification manual | 34, 35, 165, 170, 271 |
 | [Post-processing](recipes/post-processing.md) | derived fields with the output and from restart files (`foehn post derive`) | 30, 108, 110 |
-| [Engineering gallery](recipes/applications.md) | run an application of the Engineering Gallery and compare it with published data | 161, 203, 396e |
+| [Engineering gallery](recipes/applications.md) | run an application of the Engineering Gallery and compare it with published data | 203, 396e |
 | [Run control and health](recipes/runs.md) | restart, stop and steer runs, drive runs from a script or an agent, balances and divergence reports, the log, scheduled changes and case upgrades, iteration budgets, the tool registry, journals, the MCP server and the control port | 22, 26, 27, 37, 38, 39, 166, 171, 172, 175, 177, 181, 316 |
 
 ## All recipes by number
@@ -119,7 +119,6 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="cht-turbulent"></a>158 | [Couple a turbulent flow with a solid (turbulent conjugate heat transfer)](recipes/energy.md#cht-turbulent) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="cht-transient"></a>159 | [Follow how a solid and a fluid heat up together (transient conjugate heat transfer)](recipes/energy.md#cht-transient) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="cht-contact"></a>160 | [Put a contact resistance between two parts, orient an orthotropic solid, heat a component](recipes/energy.md#cht-contact) | [Energy equation and heat transfer](recipes/energy.md) |
-| <a id="fyfe-stirred-tank-recipe"></a>161 | [Run the 2 L stirred tank of Fyfe et al.: power number and mixing time](recipes/applications.md#fyfe-stirred-tank-recipe) | [Engineering gallery](recipes/applications.md) |
 | <a id="status"></a>165 | [Grade a feature on the verification status page](recipes/verification.md#status) | [Verification](recipes/verification.md) |
 | <a id="budgets"></a>166 | [Set an iteration budget and a budget per study](recipes/runs.md#budgets) | [Run control and health](recipes/runs.md) |
 | <a id="limitations"></a>170 | [Read and act on the limitations of a run](recipes/verification.md#limitations) | [Verification](recipes/verification.md) |
@@ -247,6 +246,7 @@ The recipes are split by topic; each page has its own table of contents. The num
 | <a id="topology-filters-recipe"></a>392a | [Make a topology search mesh-independent with a filter and projection](recipes/immersed.md#topology-filters-recipe) | [Immersed bodies](recipes/immersed.md) |
 | <a id="topology-mma-recipe"></a>392b | [Use MMA in a topology search, or minimise the fluid volume at a pressure-drop limit](recipes/immersed.md#topology-mma-recipe) | [Immersed bodies](recipes/immersed.md) |
 | <a id="topology-extrusion-recipe"></a>392c | [Design an extruded part, the same cross-section along an axis](recipes/immersed.md#topology-extrusion-recipe) | [Immersed bodies](recipes/immersed.md) |
+| <a id="bench-suite"></a>393b | [Run the benchmark suite and send in your results](recipes/benchmarks.md#bench-suite) | [Kernel benchmark G1](recipes/benchmarks.md) |
 | <a id="kdist-multigroup"></a>393c | [Use spectral groups when a hot gas radiates through cold gas (multi-group FSCK)](recipes/radiation.md#kdist-multigroup) | [Thermal radiation](recipes/radiation.md) |
 | <a id="heat-pipe"></a>396 | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](recipes/energy.md#heat-pipe) | [Energy equation and heat transfer](recipes/energy.md) |
 | <a id="sugar-flash-dryer"></a>396c | [Dry wet solid particles: sugar crystals in a flash dryer](recipes/sprays.md#sugar-flash-dryer) | [Lagrangian sprays](recipes/sprays.md) |
