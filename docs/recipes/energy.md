@@ -28,6 +28,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 397e | [Let compression heat a gas: what the total energy of the all-speed form does, and how to check it](#all-speed-total-energy) |
 | 397g | [Set the boundaries of a compressible flow: a total state at the inlet, a mass flow, a back pressure, open ends that let sound out](#all-speed-boundaries) |
 | 397h | [Compute a flow with shocks: the hybrid flux, a shock tube against its exact solution, and time steps that converge](#all-speed-shock-flux) |
+| 397i | [Set up a supersonic inflow: a wedge and an expansion corner against their exact solutions, and the pressure solve at supersonic speed](#all-speed-supersonic-inflow) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -1396,9 +1397,9 @@ target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap
 ```
 
 **One command checks all of it.** It builds foehn, runs the tests of the
-all-speed form, the cases of gallery 397c to 397h and their pictures,
+all-speed form, the cases of gallery 397c to 397i and their pictures,
 and prints one line per step with the numbers of these recipes against
-the exact solutions, then `ALL 33 STEPS PASSED`:
+the exact solutions, then `ALL 37 STEPS PASSED`:
 
 ```
 python3 tools/check/all_speed.py
@@ -1555,7 +1556,8 @@ relative to the operating pressure.
   at the outlet), which shows as 0.3 % missing in the static
   temperature. Use a slender nozzle for a one-row check, or more rows.
 - Turbulence with the all-speed form and the transonic diffuser (stage
-  AS8), plenum and far-field boundaries, supersonic inflow.
+  AS8), plenum and far-field boundaries. (A supersonic inflow: [recipe
+  397i](#all-speed-supersonic-inflow).)
 
 ```
 cargo build --release -p foehncraft-cli
@@ -1568,8 +1570,8 @@ target/release/foehn flow examples/cases/flow/sound_pulse_open_tube.toml --out o
 ```
 
 **One command checks all of it** (the build, the tests, the cases of
-gallery 397c to 397h against their exact solutions, the pictures; one
-line per step and `ALL 33 STEPS PASSED`):
+gallery 397c to 397i against their exact solutions, the pictures; one
+line per step and `ALL 37 STEPS PASSED`):
 
 ```
 python3 tools/check/all_speed.py
@@ -1688,7 +1690,9 @@ against the same solution (`errors` in `flow.json`).
   in its first steps with a negative pressure (CMP003).
 - Behind a running shock 2 to 7 % of the jump are left as an overshoot
   (1.7 % in the Sod tube, 6.5 % in the Lax tube).
-- A supersonic inflow (a wedge, an expansion corner): the next stage.
+- An oblique shock keeps more of its overshoot (a tenth of the jump at
+  a wedge of 10° at Mach 2) and needs the hold of [recipe
+  397i](#all-speed-supersonic-inflow) to converge.
 - The coupled algorithm with the shock flux, stretched and unstructured
   meshes at a shock, and shear layers that are not aligned with the mesh
   have no check yet.
@@ -1704,8 +1708,127 @@ target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/noz
 ```
 
 **One command checks all of it** (the build, the tests, the cases of
-gallery 397c to 397h against their exact solutions, the pictures; one
-line per step and `ALL 33 STEPS PASSED`):
+gallery 397c to 397i against their exact solutions, the pictures; one
+line per step and `ALL 37 STEPS PASSED`):
+
+```
+python3 tools/check/all_speed.py
+```
+
+<a id="all-speed-supersonic-inflow"></a>
+## 397i. Set up a supersonic inflow: a wedge and an expansion corner against their exact solutions, and the pressure solve at supersonic speed
+
+**When.** A compressible flow (`[energy] density = "compressible"`,
+[recipe 397c](#all-speed-compressible)) whose gas enters faster than
+sound: a wedge or a ramp in a supersonic stream, an expansion corner,
+the supersonic part of a nozzle computed by itself. The cases and their
+numbers are in [gallery
+397i](../gallery/energy.md#all-speed-supersonic-inflow).
+
+**Give the whole state at the inlet.** No wave runs back to a supersonic
+inlet, so the boundary gives velocity, temperature and pressure:
+
+```toml
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = [694.4015, 0.0, 0.0]   # m/s
+pressure = 101325.0               # Pa, the static pressure (absolute, as every pressure of the file)
+[boundary.inlet.energy]
+temperature = 300.0               # K, the static temperature
+```
+
+The Mach number is yours to set through the velocity: |u|/√(γ R T) with
+the gas constant R of the gas (8.314/molar mass), here 694.4015/347.2007. If you have total conditions instead, convert
+them first (T = T₀/(1 + ½(γ − 1) M²), p = p₀ (T/T₀)^(γ/(γ − 1))); a
+total-pressure inlet ([recipe 397g](#all-speed-boundaries)) is for a
+subsonic or choked inflow.
+
+- The inflow normal to **every** face of the inlet must be supersonic.
+  Otherwise the run stops: "CMP011 [boundary.inlet] is a velocity inlet
+  with `pressure` …, but the inflow normal to 60 of its 60 faces is
+  subsonic (lowest Mach number 0.8641)". Remove `pressure` for a
+  subsonic inflow.
+- A velocity inlet **without** `pressure` and with a supersonic inflow
+  runs, but nothing fixes its pressure; the run lists it (CMP012). Add
+  the key.
+- The outlet of a supersonic flow is a `static-pressure-outlet` with any
+  sensible pressure: where the gas leaves supersonic the value is not
+  imposed, and the run lists the faces (CMP006).
+- `flow.json` lists both under `solves[].density.compressible`:
+  `supersonic_inflow` and `supersonic_outflow`, each with the boundary
+  and its number of faces.
+
+**Set the pressure solver for supersonic flow.**
+
+```toml
+[solver.pressure]
+relaxation = 0.3
+preconditioner = "jacobi"     # the multigrid does not fit this matrix
+max_iter = 300                # above the number of cells along the flow
+```
+
+With the defaults (multigrid, 100 iterations) the expansion corner takes
+three times as long, and on a finer mesh the solves stop at the limit before
+they have converged and the run fails within a few iterations. The
+run counts such solves (`pressure_solves_at_limit` in `flow.json`), and
+its error then names the count and these two settings. A count above
+zero in a run that finished means: raise `max_iter`.
+
+**Start from the potential flow** (`[initial] potential_flow = true`),
+not from a uniform field: at an expansion corner a uniform start can
+leave the turned wall.
+
+**With a shock, switch the shock flux on** (`[compressible] flux =
+"hybrid"`, [recipe 397h](#all-speed-shock-flux)). An oblique shock
+across the mesh is the hard case for it: if the run stops converging
+while the marked faces stay the same, it holds the blending and goes on;
+the limitations then say "its blending factor is held since outer
+iteration 286" (also `blending_held` in `flow.json`). Nothing to set.
+Expect about a tenth of the pressure jump as an overshoot behind a weak
+oblique shock, a third with the default flux. A flow without a shock (an
+expansion) needs the default flux only.
+
+**Compare with the exact flow.** For a channel whose lower wall turns at
+a corner (the meshes of `examples/meshes/wedge.py`, any angle, any Mach
+number of the inlet) with the line outputs `across` and `along` of the
+two cases:
+
+```
+python3 examples/meshes/wedge.py my_wedge.su2 --angle 15 --nx 120 --ny 80
+python3 -m tools.plot.wedge_exact output/wedge
+```
+
+prints the exact state behind the shock or the fan (the θ-β-M relation;
+the Prandtl–Meyer function), the state the run has there, the mean
+differences of pressure, Mach number and flow angle on the two lines,
+and for a wedge where the shock stands and the overshoot behind it.
+Without a run it prints the textbook numbers. Run it from the folder the
+case was run from, or give the mesh with `--mesh`.
+
+**What does not run yet, and what to expect.**
+
+- An expansion fan is wider than the exact one and has ripples behind it
+  on a coarse mesh (at 60 cells across: the pressure 1.1 % low behind
+  the fan, waves of −4 to +2 % of the inflow pressure); refine.
+- One row of cells behind a sharp compression corner keeps a wrong Mach
+  number (1.72 against 1.64 at the wedge).
+- A detached shock (a wedge too steep for its Mach number), a viscous
+  wall and turbulence (stage AS8) have no case. The supersonic inflow
+  has no check with a profile or in a time-dependent run.
+- An inlet that is supersonic on some faces and subsonic on others, and
+  a far-field boundary that switches by itself, are not built.
+- The automatic choice of the pressure preconditioner.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/wedge_mach2.toml --out output/wedge
+target/release/foehn flow examples/cases/flow/expansion_corner_mach2.toml --out output/expansion
+python3 -m tools.plot.wedge_exact output/wedge output/expansion
+```
+
+**One command checks all of it** (the build, the tests, the cases of
+gallery 397c to 397i against their exact solutions, the pictures; one
+line per step and `ALL 37 STEPS PASSED`):
 
 ```
 python3 tools/check/all_speed.py

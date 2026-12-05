@@ -1501,8 +1501,8 @@ gaps = [
 [[feature]]
 id = "compressible.boundaries"
 area = "Flow models"
-title = "Boundaries of the all-speed form: total state, mass flow, supersonic outlets, non-reflecting ends; upwind-biased face density (stage AS3)"
-switch = "[energy] density = \"compressible\" with total_temperature, non_reflecting or a mass-flow inlet"
+title = "Boundaries of the all-speed form: total state, mass flow, supersonic inflow and outlets, non-reflecting ends; upwind-biased face density (stages AS3, AS3c)"
+switch = "[energy] density = \"compressible\" with total_temperature, non_reflecting, a mass-flow inlet or a velocity inlet with pressure"
 decisions = ["D419"]
 model = true
 range = { mach = [0.0, 3.3] }
@@ -1520,6 +1520,13 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::coupled_algorithm_finds_the_same_shock", what = "the coupled algorithm and SIMPLEC give the same shock (10⁻⁴ l) and mass flow (10⁻⁶)" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::adaptive_step_keeps_the_acoustic_courant_number", what = "time.max_acoustic_cfl = 0.5 holds the adaptive step at an acoustic Courant number of 0.5" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_settings_are_checked", what = "a total-pressure inlet without total_temperature (CMP005), non_reflecting in a steady run (CMP001), the keys of the stage without the all-speed form" },
+  { kind = "exact", case = "wedge_mach2", what = "a supersonic inflow (a velocity inlet with its pressure) on a wedge of 10° at Mach 2, 90 × 60 cells, against the exact oblique shock (check V5): behind the shock p₂/p₁ 1.7062 against 1.7065, Mach 1.6403 against 1.6406, the flow at 9.999°; the shock within 0.35 cells of its place on two lines; the wave drag and the lift of the wall +0.6 % and +0.9 %; the given mass flow to round-off", doc = "docs/gallery/energy.md#all-speed-supersonic-inflow" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::wedge_shock_stands_at_the_exact_angle", what = "the state behind the shock (pressure to 1.5·10⁻³), the shock within a cell on two lines, the force on the wall to 2 %, the mass flow of the given state to 10⁻⁹; inlet and outlet listed as supersonic on all their faces" },
+  { kind = "exact", case = "expansion_corner_mach2", what = "the same stream past a corner that turns away by 10° against the fan of Prandtl and Meyer (check V5): behind the fan p₂/p₁ 0.5421 against 0.5480, Mach 2.3910 against 2.3848, the flow at −10.18°; mean differences on two lines 0.015 p₁, 0.016 in the Mach number and 0.39°; the force on the wall +1.2 %", doc = "docs/gallery/energy.md#all-speed-supersonic-inflow" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::expansion_corner_follows_the_fan", what = "the state behind the fan (pressure to 2 %, Mach number to 0.5 %, angle to 0.3°), the mean differences on the lines, the force on the wall to 2 %; the same flow with the hybrid flux" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::corner_flows_are_those_of_the_textbook", what = "the oblique-shock and Prandtl–Meyer relations the two cases are held against: three wedges and two corners with γ = 1.4 (NACA Report 1135), the Rankine–Hugoniot conditions of every shock and the isentropic relations of every fan to round-off" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::supersonic_inflow_is_checked", what = "the pressure of a velocity inlet is refused without the all-speed form, on a subsonic inflow (CMP011, with the lowest Mach number) and as a non-positive absolute pressure (PRS001)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::supersonic_inflow_without_its_pressure_is_listed", what = "a supersonic inflow without its pressure is listed (CMP012); pressure solves that stop at their limit are counted and named by the error of a run that then fails; the case with gauge values is the same run bit for bit" },
 ]
 gaps = [
   "with the default flux the cells next to a shock ring: the pressure of the first cell behind it is up to 15 % too high, eight cells later the ringing is gone; [compressible] flux = \"hybrid\" removes it (compressible.hybrid_flux)",
@@ -1527,7 +1534,11 @@ gaps = [
   "a shock in the last cells before the outlet does not converge (a back pressure of 0.25 of the total pressure in the nozzle); a shock of Mach 1.04 right behind the throat stalls at a residual of 4·10⁻⁷",
   "an unchoked nozzle converges slowly with SIMPLEC (the residual halves every 500 iterations)",
   "a time-marching start from rest needs under-relaxed outer iterations, and at a large acoustic Courant number the mass account of its steps stays open (BAL001)",
-  "no case for the backflow with a total temperature, for a choked inlet or for a mass-flow inlet in a steady run; supersonic inflow, plenum and far-field boundaries are not built",
+  "no case for the backflow with a total temperature, for a choked inlet or for a mass-flow inlet in a steady run; plenum and far-field boundaries are not built",
+  "the supersonic inflow is checked with a uniform stream normal to the inlet in steady runs with SIMPLEC: no profile, no time-dependent run, no test with the coupled algorithm (the wedge converges with it); an inlet that is supersonic on some faces only is refused",
+  "where the flow is supersonic the multigrid of the pressure equation does not fit: the cases set [solver.pressure] preconditioner = \"jacobi\" and max_iter = 300 by hand; with the defaults the solves of a finer mesh stopped at their limit and the run failed (its error names the count)",
+  "the expansion fan of check V5 at 60 cells across: its head is rounded over seven cells, the pressure behind it is 1.1 % low and waves between 0.509 and 0.569 of the inflow pressure (exact 0.548), the corner cell has Mach 2.53 against 2.38; behind the corner of the wedge one row of cells at the wall keeps Mach 1.72 instead of 1.64",
+  "the observed order of the wedge and of the expansion corner is not measured (two meshes); no detached shock, no viscous wall",
   "non-reflecting ends are checked with a plane wave normal to the boundary only; 2.4 % of it comes back with the default relaxation length",
   "no reference-data case: the transonic diffuser (V4) needs a turbulence model (stage AS8); one mesh family (a slender nozzle)",
 ]
@@ -1553,6 +1564,8 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::shock_flux_holds_a_plane_shock", what = "the plane nozzle (2880 cells): converges with the shock flux on every face of the shock cells, the mass flow of the pressure-based flux to 10⁻⁴" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::blending_function_is_smooth", what = "the blending is zero up to the threshold, one from twice the threshold, monotone and smooth in between" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::shock_flux_settings_are_checked", what = "blending_threshold without the hybrid flux or not positive, the shock tube without the all-speed form, with a state that is not positive or with a vacuum between the waves" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::wedge_shock_stands_at_the_exact_angle", what = "an oblique shock across the mesh (a wedge of 10° at Mach 2, check V5): the run converges with the blending held (CMP008 says since which iteration), the overshoot behind the shock is below 15 % of the jump (measured 9.3 %) and below half of the one of the pressure-based flux (32 %), the shock within a cell of its exact place" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::expansion_corner_follows_the_fan", what = "an expansion fan at Mach 2 with the key set: the flow of the pressure-based flux to 10⁻³, the shock flux on less than 1 % of the faces, nothing held" },
 ]
 gaps = [
   "a time step with a shock needs under-relaxed outer iterations until it has converged ([solver.momentum] relaxation = 0.7 and up to 25 of them; 0.5 and 30 at a pressure ratio of 30); three without relaxation put the shock of the Sod tube 20 cells from its place (BAL001), four to six end with a negative pressure (CMP003), with either flux",
@@ -1561,7 +1574,8 @@ gaps = [
   "the tube with two rarefactions keeps wiggles of the start in its middle, and the shock flux acts weakly on four faces at the inner ends of the rarefactions",
   "the observed order at a shock and the entropy condition (check V2) are not measured",
   "no check with the coupled algorithm, on a stretched or an unstructured mesh, or of a shear layer that is not aligned with the mesh (where the compression gate could open)",
-  "no oblique shock: the wedge and the expansion corner (check V5) need a supersonic inflow (stage AS3c)",
+  "a weak oblique shock across the mesh (Mach 1.27 normal to it) keeps the blending between 0.2 and 1, and a steady run cycles; the run holds the blending after 200 iterations without progress and says so (CMP008): a tenth of the jump stays as an overshoot, and the shock offset and the overshoot depend in their last digits on the iteration the hold falls on",
+  "one oblique shock only (10° at Mach 2); no stronger one, no detached shock, no reflected shock",
   "the sensor follows the outer iterations: relaxed by 0.5 in a steady run, only growing within a time step, so the faces a step marks depend on its iterates (a face marked by an early iterate stays marked for that step)",
   "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, several ranks, the GPU",
   "no reference-data case",

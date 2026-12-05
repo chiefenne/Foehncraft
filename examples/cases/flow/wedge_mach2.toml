@@ -1,0 +1,117 @@
+# A wedge of 10° in a stream of Mach 2: the oblique shock against its
+# exact solution (step 33, stage AS3c, check V5; gallery and recipe 397i).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/wedge_mach2.toml
+#
+# Air at 694.4 m/s, 300 K and 101 325 Pa (Mach 2) flows along a wall that
+# turns into the flow by 10° at x = 0.5 m. The channel is 1.5 m long and
+# 1 m high, 90 × 60 cells of 16.7 mm:
+#
+#   python3 examples/meshes/wedge.py examples/meshes/wedge_10.su2   (committed)
+#
+# The inlet is a supersonic inflow: a velocity inlet that gives its static
+# pressure too (`pressure`), so that velocity, temperature and pressure
+# are all given and nothing comes from the cells. Where the inflow normal
+# to a face is subsonic the key is refused (CMP011). The outlet is a
+# static-pressure outlet; the gas leaves supersonic, so its pressure is
+# not imposed (the run lists it, CMP006). The walls are slip walls, the
+# top is a symmetry plane the shock does not reach.
+#
+# Exact (Anderson 2003, Modern Compressible Flow; NACA Report 1135): a
+# straight shock from the corner at 39.31°, behind it 1.7065 times the
+# pressure, 1.1701 times the temperature, Mach 1.6406, the flow along the
+# wedge. The run, with the hybrid flux of stage AS3b: 1.7062 times the
+# pressure, Mach 1.6403, the flow at 9.999°; the shock within 6 mm (0.35
+# cells) of its place on the two lines of the output; 9 % of the jump as
+# an overshoot behind it; the force on the wall 127.0 N and −722.5 N
+# against the exact wave drag of 126.2 N and lift of −715.9 N (for the 10
+# mm of depth). `--set compressible.flux=pressure-based` gives the same
+# shock with an overshoot of 32 %.
+#
+#   python3 -m tools.plot.wedge_exact output/wedge_mach2
+#
+# compares a run with the exact flow (run from the folder the case was
+# run from).
+#
+# Settings. A weak oblique shock keeps the blending of the shock flux
+# between 0 and 1, and the blending and the shock then drive each other
+# in a cycle; the run holds the blending after 200 iterations without
+# progress (here from iteration 286) and says so (CMP008). Where the flow
+# is supersonic the multigrid of the pressure equation does not fit: the
+# Jacobi preconditioner with a `max_iter` above the number of cells along
+# the flow is three times as fast. The start is the potential flow.
+# 595 outer iterations, about 11 s.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/wedge_10.su2"
+thickness = 0.01
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air, constant properties, nearly inviscid"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 1.0e-6
+viscosity = 1.0e-7
+
+[fluid]
+material = "gas"
+temperature = 300.0
+
+[flow]
+convection = true
+
+[initial]
+potential_flow = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = [694.4015, 0.0, 0.0]
+pressure = 101325.0
+[boundary.inlet.energy]
+temperature = 300.0
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.wall]
+type = "slip-wall"
+[boundary.top]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+max_iterations = 2000
+tolerance = 1e-8
+
+[solver.pressure]
+relaxation = 0.3
+preconditioner = "jacobi"
+max_iter = 300
+
+[[output.lines]]
+name = "across"
+from = [1.4, 0.16, 0.005]
+to = [1.4, 0.99, 0.005]
+points = 200
+
+[[output.lines]]
+name = "along"
+from = [0.01, 0.4, 0.005]
+to = [1.49, 0.4, 0.005]
+points = 200
+
+[output]
+wall_csv = false

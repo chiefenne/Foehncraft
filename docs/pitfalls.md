@@ -1153,3 +1153,46 @@ Found in stage AS3b of step 33 (the hybrid flux, 2026-12-04; numbers in
 - **The pressure of a line output is relative** to the operating
   pressure; the fields file holds the absolute one. A comparison with an
   exact solution adds the operating pressure of `case.resolved.toml`.
+
+Found in stage AS3c (the supersonic inflow, the wedge and the expansion
+corner, 2026-12-05; section 9.6 of the step page):
+
+- **A weak oblique shock cycles with its sensor, and relaxation does
+  not stop it.** On a wedge of 10° at Mach 2 the pressure switch of the
+  shock cells lies on the ramp of the blending function; the blending and
+  the shock drive each other in a cycle of about 22 iterations and the
+  residual stays at 10⁻³. Not to try again (each measured): a relaxation
+  of the blending of 0.1 or 0.02, one that falls with the iteration
+  count, hysteresis of the thresholds (one factor converged, two others
+  stalled at 3·10⁻⁵ to 6·10⁻⁵), a relaxation that follows the residual
+  (it converges, but leaves the shock flux on 150 cells away from the
+  shock), a larger threshold (0.02 converges with the flux nearly off:
+  29 % overshoot), and freezing the blending as soon as it disagrees
+  little with its target (thirteen holds and releases, no convergence).
+  What works: hold the blending when the residual has made no progress
+  for 200 iterations and the marked faces are still largely the same.
+  With 100 iterations the plane nozzle, which converges by itself, was
+  held too early and then stalled: a hold must not act on a run that is
+  still converging slowly.
+- **The multigrid of the pressure equation does not fit supersonic
+  flow.** The pressure matrix is then ruled by convection; BiCGStab with
+  the aggregation multigrid of its symmetric part is three times slower
+  than with the Jacobi preconditioner, and on a finer mesh the solves
+  stopped at the default `max_iter` of 100 without a word and the run
+  failed in its sixth iteration with a pressure that is not a number.
+  Supersonic cases set `[solver.pressure] preconditioner = "jacobi"` and
+  a `max_iter` above the number of cells along the flow. A pressure floor
+  did not help (the whole field was wrong, not a few cells). When a run
+  fails early, look at `pressure_solves_at_limit` first. Choosing the
+  preconditioner by itself is solver-speed work and needs the
+  maintainer's go.
+- **A check on boundary values must not hide a run that has diverged.**
+  The first version of the inflow check (CMP011) read a temperature that
+  was not a number and reported "subsonic (lowest Mach number inf)". It
+  now leaves a non-finite value to the error of the run itself.
+- **Start an expansion corner from the potential flow.** From a uniform
+  field the flow can leave the turned wall in the first iterations.
+- **Limiters of the velocity gradient do not smooth the ripples behind
+  an expansion fan** (Venkatakrishnan, Barth–Jespersen: the run stalls at
+  5·10⁻⁶ to 9·10⁻⁶ with the same ripples), and without the limiter of the
+  face density the run fails (CMP003 in iteration 39).

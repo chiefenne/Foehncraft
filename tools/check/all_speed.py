@@ -1,18 +1,19 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS3b) on this machine.
+stages AS1 to AS3c) on this machine.
 
     python3 tools/check/all_speed.py
 
 It builds foehn, runs the tests of the feature, the cases of the gallery
 entries (the nozzle at four back pressures, with both fluxes; four shock
-tubes with both fluxes) and their pictures, and prints one line per step:
+tubes with both fluxes; a wedge and an expansion corner at Mach 2) and
+their pictures, and prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
 pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-five picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+six picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -35,9 +36,11 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-# the exact nozzle flow and the exact shock tube (Python only)
+# the exact nozzle flow, the exact shock tube and the exact flow past a
+# corner (Python only)
 from tools.plot import nozzle_exact as nozzle
 from tools.plot import shock_tube_exact as riemann
+from tools.plot import wedge_exact as corner_flow
 
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
 WORK = TARGET / "all-speed-check"
@@ -478,6 +481,93 @@ def shock_tube(folder, bands, hybrid, shock=True, closed=False, overshoot=0.1):
     return judge
 
 
+def wall_force(solve, exact):
+    """The force of the gas on the boundary `wall` (x and y) over the exact
+    one, less one."""
+    force = next(b["force"] for b in solve["boundaries"] if b["name"] == "wall")
+    return [force[i] / exact[i] - 1.0 for i in range(2)]
+
+
+def wedge(folder, hybrid):
+    """The wedge of 10 degrees at Mach 2 (stage AS3c, check V5) against the
+    exact oblique shock: the state behind the shock, the place of the shock
+    on the two lines of the output, the overshoot behind it and, with the
+    hybrid flux, the force on the wall and the hold of the blending."""
+
+    def judge(result, solves):
+        s = solves[0]
+        c = s["density"]["compressible"]
+        e = corner_flow.compare(str(WORK / folder), str(REPO / "examples/meshes/wedge_10.su2"))
+        (p2, _, m2, _), b = e["exact"], e["behind"]
+        cells = [o / (1.5 / 90.0) for o in e["shock_offsets"]]
+        inflow = [(q["boundary"], q["faces"]) for q in c.get("supersonic_inflow", [])]
+        checks = [
+            ("convergence", s["converged"]),
+            ("pressure behind the shock", abs(b[0] / p2 - 1.0) < (1.5e-3 if hybrid else 5e-3)),
+            ("shock position", len(cells) == 2 and all(abs(o) < 1.0 for o in cells)),
+            ("supersonic inflow listed", inflow == [("inlet", 60)]),
+            ("pressure solves at their limit", c.get("pressure_solves_at_limit", 0) == 0),
+        ]
+        note = (
+            f"{s['iterations']} iterations, p2/p1 {b[0]:.4f} (exact {p2:.4f}), Mach {b[2]:.4f} ({m2:.4f}), "
+            f"shock {' and '.join(f'{o:+.2f}' for o in cells)} cells off, "
+            f"overshoot {100.0 * e['overshoot']:.1f} % of the jump"
+        )
+        if hybrid:
+            rise = (p2 - 1.0) * 101325.0 * 0.01  # N per 10 mm of depth and metre of wall along x
+            force = wall_force(s, [rise * math.tan(math.radians(10.0)), -rise])
+            held = c.get("blending_held")
+            checks += [
+                ("Mach number behind the shock", abs(b[2] - m2) < 3e-3),
+                ("flow angle", abs(b[3] - 10.0) < 0.05),
+                ("overshoot", e["overshoot"] < 0.15),
+                ("wall force", all(abs(f) < 0.02 for f in force)),
+                ("blending held", held is not None),
+            ]
+            note += (
+                f", wall force {100.0 * force[0]:+.2f} % and {100.0 * force[1]:+.2f} % off the exact one, "
+                f"blending held from iteration {held}"
+            )
+        else:
+            checks.append(("the overshoot this flux leaves", e["overshoot"] > 0.2))
+        ok, missed = all_of(checks)
+        return ok, note + missed
+
+    return judge
+
+
+def expansion_corner(folder):
+    """The corner that turns away by 10 degrees at Mach 2 (stage AS3c, check
+    V5) against the fan of Prandtl and Meyer."""
+
+    def judge(result, solves):
+        s = solves[0]
+        c = s["density"]["compressible"]
+        e = corner_flow.compare(str(WORK / folder), str(REPO / "examples/meshes/expansion_10.su2"))
+        (p2, _, m2, _), b = e["exact"], e["behind"]
+        drop = (p2 - 1.0) * 101325.0 * 0.01
+        force = wall_force(s, [-drop * math.tan(math.radians(10.0)), -drop])
+        ok, missed = all_of([
+            ("convergence", s["converged"]),
+            ("pressure behind the fan", abs(b[0] / p2 - 1.0) < 0.02),
+            ("Mach number behind the fan", abs(b[2] / m2 - 1.0) < 5e-3),
+            ("flow angle", abs(b[3] + 10.0) < 0.3),
+            (
+                "mean differences on the lines",
+                e["pressure_error"] < 0.022 and e["mach_error"] < 0.023 and e["angle_error"] < 0.55,
+            ),
+            ("wall force", all(abs(f) < 0.02 for f in force)),
+            ("pressure solves at their limit", c.get("pressure_solves_at_limit", 0) == 0),
+        ])
+        return ok, (
+            f"{s['iterations']} iterations, p2/p1 {b[0]:.4f} (exact {p2:.4f}), Mach {b[2]:.4f} ({m2:.4f}), "
+            f"flow at {b[3]:.2f} degrees, mean pressure difference {e['pressure_error']:.4f} p1, "
+            f"wall force {100.0 * force[0]:+.2f} % and {100.0 * force[1]:+.2f} % off{missed}"
+        )
+
+    return judge
+
+
 def pictures(names):
     def judge(status, out, err):
         if "ModuleNotFoundError" in err:
@@ -505,7 +595,7 @@ def main():
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True, exist_ok=True)
     print(
-        f"All-speed compressible solver check (step 33, AS1 to AS3b). Logs and results: {shown(WORK)}/. "
+        f"All-speed compressible solver check (step 33, AS1 to AS3c). Logs and results: {shown(WORK)}/. "
         "About six minutes after the build.\n"
     )
     flow_tests = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
@@ -515,7 +605,7 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(25))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(30))
         step("limitation and diagnostic tests", flow_tests + ["--lib", "--", "limitations", "diag"], tests(LIB_TESTS))
         step("sound pulse in a tube", *case("sound_pulse_tube", sound_pulse))
         step("tube filled through its inlet", *case("compressible_tube_filling", tube_filling))
@@ -584,6 +674,13 @@ def main():
                     ["compressible.flux=pressure-based"], allowed=("BAL001",),
                 ),
             )
+        # stage AS3c: the supersonic inflow, a wedge and an expansion corner at Mach 2
+        step("wedge at Mach 2, hybrid flux", *case("wedge_mach2", wedge("wedge_mach2", True)))
+        step(
+            "wedge at Mach 2, pressure-based",
+            *case("wedge_mach2", wedge("wedge_mach2_pb", False), "wedge_mach2_pb", ["compressible.flux=pressure-based"]),
+        )
+        step("expansion corner at Mach 2", *case("expansion_corner_mach2", expansion_corner("expansion_corner_mach2")))
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -613,6 +710,12 @@ def main():
                     out("nozzle_85"), out("nozzle_85_hybrid"), "--tubes"]
             + [out(name + tail) for _, name, _, _ in tubes for tail in ("_pb", "")],
             pictures(["shock_flux_fields.png", "shock_flux_nozzle.png", "shock_tubes.png"]),
+        )
+        step(
+            "pictures of wedge and corner",
+            plot + ["tools.plot.wedge_flow", out("pictures"), out("wedge_mach2"), out("wedge_mach2_pb"),
+                    out("expansion_corner_mach2")],
+            pictures(["wedge_fields.png", "expansion_fields.png", "wedge_profiles.png"]),
         )
     failed = [name for name, passed, _ in results if not passed]
     print()

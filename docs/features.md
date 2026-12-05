@@ -165,7 +165,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   p₀(t), a manufactured solution with ρ = 1/T converges at second order,
   and air between walls at 960 K and 240 K has a heat flow with GCI
   0.02 % (gallery 195).
-- **All-speed compressible flow, first stages (step 33, AS1 to AS3b).** `[energy]
+- **All-speed compressible flow, first stages (step 33, AS1 to AS3c).** `[energy]
   density = "compressible"`: the density of an ideal gas follows the
   local pressure, ρ(p_op + p, T), and the pressure equation carries the
   storage and the convection of the density (Karki & Patankar 1989;
@@ -213,10 +213,22 @@ validated range, one mesh only, …) in its report and its JSON result.
   (`[analytic] type = "shock-tube"`): shocks within 0.06 cells of their
   place, the closed Sod tube keeps mass and total energy to 2 × 10⁻⁹ and
   10⁻¹⁰ J ([gallery 397h](gallery/energy.md#all-speed-shock-flux)).
+  The supersonic inflow (stage AS3c): a `velocity-inlet` with `pressure`
+  gives the whole state of a gas that enters faster than sound (refused
+  where the inflow is subsonic, CMP011; a supersonic inflow without the
+  key is listed, CMP012). A wedge of 10° at Mach 2 meets the exact
+  oblique shock (the pressure behind it to 2 × 10⁻⁴, the shock within
+  0.35 cells, the wave drag to 0.6 %; 9 % of the jump as an overshoot
+  with the hybrid flux, 32 % without), an expansion corner the fan of
+  Prandtl and Meyer (the pressure behind it 1.1 % low at 60 cells
+  across). A steady run with the hybrid flux that stops converging at a
+  weak oblique shock holds its blending and says so (CMP008) ([gallery
+  397i](gallery/energy.md#all-speed-supersonic-inflow)).
   Laminar, SIMPLEC, PISO and the coupled algorithm, CPU, up to Mach 3.3
   in the nozzle. A time step with a shock needs under-relaxed outer
   iterations; very strong shocks and expansions towards a vacuum fail
-  (CMP003). A supersonic inflow with the wedge, turbulence, deforming
+  (CMP003); a supersonic flow needs the Jacobi preconditioner of the
+  pressure solve set by hand. Turbulence, deforming
   meshes and real gas are the next stages of the [step
   page](requirements/step33-all-speed-compressible.md).
 - **Lagrangian sprays (L12, SP1).** Droplets as parcels in a transient flow run (`[spray]` with an included injector file): exact exponential integration of drag (Schiller and Naumann) and gravity, tracking on the mesh locator, stick, rebound, escape or mirror at boundaries, a mass book that stops the run when it does not close, parcel files and restart, results bitwise equal on 1 to 4 threads, one source for CPU and GPU kernels. One process ([gallery 242](gallery/sprays.md#spray-duct)).

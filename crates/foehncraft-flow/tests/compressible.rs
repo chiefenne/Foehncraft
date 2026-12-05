@@ -1,4 +1,4 @@
-//! Step 33, stages AS1 to AS3: the all-speed compressible form, ρ(p, T)
+//! Step 33, stages AS1 to AS3c: the all-speed compressible form, ρ(p, T)
 //! with the local pressure, the compressible pressure equation and the
 //! conservative total energy (`[energy] density = "compressible"`), with
 //! PISO, SIMPLEC and the coupled algorithm. Checks V1 (a sound pulse
@@ -13,7 +13,10 @@
 //! total temperature, mass flow, non-reflecting outlets) and, of stage
 //! AS3b, the shock flux of the hybrid form: V2 (shock tubes against the
 //! exact solution of the Riemann problem), V3 without the ringing behind
-//! the shock, the plane nozzle, and the low-Mach limit unchanged, of
+//! the shock, the plane nozzle, and the low-Mach limit unchanged, and, of
+//! stage AS3c, the supersonic inflow (a velocity inlet with its static
+//! pressure): V5 (a wedge against the exact oblique shock, an expansion
+//! corner against the fan of Prandtl and Meyer), of
 //! docs/requirements/step33-all-speed-compressible.md.
 
 use foehncraft_flow::case::{FlowCase, FlowReport, run};
@@ -59,10 +62,11 @@ fn run_keep(case: &FlowCase, name: &str) -> (FlowReport, PathBuf) {
     (rep, dir)
 }
 
-/// The points of a line output `line_<name>.csv`: x, u, v, the pressure
-/// relative to the operating pressure and the temperature.
+/// The points of a line output `line_<name>.csv`: x, y, u, v, the
+/// pressure relative to the operating pressure and the temperature.
 struct LinePoint {
     x: f64,
+    y: f64,
     u: f64,
     v: f64,
     p: f64,
@@ -74,11 +78,13 @@ fn line(dir: &Path, name: &str) -> Vec<LinePoint> {
     let mut rows = text.lines().filter(|l| !l.starts_with('#'));
     let head: Vec<&str> = rows.next().unwrap().split(',').collect();
     let col = |n: &str| head.iter().position(|h| *h == n).unwrap();
-    let (x, u, v, p, t) = (col("x"), col("u"), col("v"), col("p"), col("temperature"));
+    let (x, y, u, v) = (col("x"), col("y"), col("u"), col("v"));
+    let (p, t) = (col("p"), col("temperature"));
     rows.map(|r| {
         let f: Vec<f64> = r.split(',').map(|s| s.parse().unwrap()).collect();
         LinePoint {
             x: f[x],
+            y: f[y],
             u: f[u],
             v: f[v],
             p: f[p],
@@ -1986,4 +1992,753 @@ fn shock_flux_settings_are_checked() {
     // without a [time] table the transient solution is refused
     let (_, msg) = refused(&t[..t.find("[time]").unwrap()]);
     assert!(msg.contains("transient") || msg.contains("[time]"), "{msg}");
+}
+
+/// The exact supersonic flow of an ideal gas past a corner of a wall
+/// (Anderson 2003, Modern Compressible Flow, chapters 4 and 9; NACA Report
+/// 1135, 1953): the weak oblique shock of a wedge and the fan of Prandtl
+/// and Meyer of a corner that turns away.
+mod corner {
+    /// The angle an oblique shock at the angle `beta` turns the stream by.
+    fn turning(mach: f64, beta: f64, g: f64) -> f64 {
+        let s = beta.sin();
+        (2.0 / beta.tan() * (mach * mach * s * s - 1.0)
+            / (mach * mach * (g + (2.0 * beta).cos()) + 2.0))
+            .atan()
+    }
+
+    /// An oblique shock: its angle β, p₂/p₁, T₂/T₁ and the Mach number
+    /// behind it.
+    pub struct Shock {
+        pub beta: f64,
+        pub p: f64,
+        pub t: f64,
+        pub m2: f64,
+    }
+
+    /// The weak shock that turns a stream of Mach number `mach` by `theta`
+    /// (rad, > 0); none when no attached shock turns it that far.
+    pub fn oblique_shock(mach: f64, theta: f64, g: f64) -> Option<Shock> {
+        // the largest turning lies between the Mach angle and 90 degrees
+        let start = (1.0 / mach).asin();
+        let (mut a, mut b) = (start, std::f64::consts::FRAC_PI_2);
+        for _ in 0..200 {
+            let (m1, m2) = (a + (b - a) / 3.0, b - (b - a) / 3.0);
+            if turning(mach, m1, g) < turning(mach, m2, g) {
+                a = m1;
+            } else {
+                b = m2;
+            }
+        }
+        let peak = 0.5 * (a + b);
+        if theta > turning(mach, peak, g) {
+            return None;
+        }
+        let (mut lo, mut hi) = (start, peak);
+        for _ in 0..200 {
+            let mid = 0.5 * (lo + hi);
+            if turning(mach, mid, g) < theta {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let beta = 0.5 * (lo + hi);
+        // the normal shock at the Mach number normal to it
+        let n2 = (mach * beta.sin()).powi(2);
+        let p = 1.0 + 2.0 * g / (g + 1.0) * (n2 - 1.0);
+        let rho = (g + 1.0) * n2 / ((g - 1.0) * n2 + 2.0);
+        let normal = ((1.0 + 0.5 * (g - 1.0) * n2) / (g * n2 - 0.5 * (g - 1.0))).sqrt();
+        Some(Shock {
+            beta,
+            p,
+            t: p / rho,
+            m2: normal / (beta - theta).sin(),
+        })
+    }
+
+    /// The Prandtl–Meyer function ν(M) (rad).
+    pub fn prandtl_meyer(mach: f64, g: f64) -> f64 {
+        let k = ((g + 1.0) / (g - 1.0)).sqrt();
+        let b = (mach * mach - 1.0).sqrt();
+        k * (b / k).atan() - b.atan()
+    }
+
+    /// (p₂/p₁, T₂/T₁) between two Mach numbers of one streamline without
+    /// a shock.
+    pub fn isentropic(m1: f64, m2: f64, g: f64) -> (f64, f64) {
+        let t = (1.0 + 0.5 * (g - 1.0) * m1 * m1) / (1.0 + 0.5 * (g - 1.0) * m2 * m2);
+        (t.powf(g / (g - 1.0)), t)
+    }
+
+    /// The root of a function that falls from `lo` to `hi`.
+    fn root(f: impl Fn(f64) -> f64, mut lo: f64, mut hi: f64) -> f64 {
+        for _ in 0..200 {
+            let mid = 0.5 * (lo + hi);
+            if f(mid) > 0.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        0.5 * (lo + hi)
+    }
+
+    /// (M₂, p₂/p₁, T₂/T₁) behind the fan that turns a stream of Mach
+    /// number `mach` away by `delta` (rad, > 0).
+    pub fn expansion(mach: f64, delta: f64, g: f64) -> (f64, f64, f64) {
+        let nu = prandtl_meyer(mach, g) + delta;
+        let m2 = root(|m| nu - prandtl_meyer(m, g), mach, 1e3);
+        let (p, t) = isentropic(mach, m2, g);
+        (m2, p, t)
+    }
+
+    /// The angle of the ray of Mach number `m` of the fan of a stream of
+    /// Mach number `mach` (rad, from the direction of the stream): the Mach
+    /// angle of m less the angle the flow has turned by.
+    pub fn ray(m: f64, mach: f64, g: f64) -> f64 {
+        (1.0 / m).asin() - (prandtl_meyer(m, g) - prandtl_meyer(mach, g))
+    }
+
+    /// p/p₁, T/T₁, the Mach number and the flow angle (rad) at the point
+    /// (x, y) seen from the corner: the stream of Mach number `mach` along
+    /// +x, the wall behind the corner turned by `theta` (> 0 a wedge, < 0
+    /// an expansion corner).
+    pub fn state(x: f64, y: f64, mach: f64, theta: f64, g: f64) -> [f64; 4] {
+        let free = [1.0, 1.0, mach, 0.0];
+        if theta == 0.0 || (x <= 0.0 && y <= 0.0) {
+            return free;
+        }
+        let phi = y.atan2(x);
+        if theta > 0.0 {
+            return match oblique_shock(mach, theta, g) {
+                Some(s) if phi < s.beta => [s.p, s.t, s.m2, theta],
+                _ => free,
+            };
+        }
+        if phi >= (1.0 / mach).asin() {
+            return free;
+        }
+        let (m2, p2, t2) = expansion(mach, -theta, g);
+        if phi <= ray(m2, mach, g) {
+            return [p2, t2, m2, theta];
+        }
+        let m = root(|m| ray(m, mach, g) - phi, mach, m2);
+        let (p, t) = isentropic(mach, m, g);
+        [p, t, m, -(prandtl_meyer(m, g) - prandtl_meyer(mach, g))]
+    }
+}
+
+/// The exact corner flows the cases of stage AS3c are held against. The
+/// relations of NACA Report 1135 with γ = 1.4: the wedges of 10° at Mach
+/// 2, of 20° at Mach 3 and at Mach 2 (the example of the textbooks: a
+/// shock at 53.4° with p₂/p₁ = 2.84), the Prandtl–Meyer angles ν(1.5) =
+/// 11.905° and ν(2) = 26.380° of its tables, and the corners of 15° at
+/// Mach 1.5 and of 10° at Mach 2. Beyond the printed numbers every shock
+/// keeps the mass, the momentum normal to it, the velocity along it and
+/// the total enthalpy, and every fan is isentropic with the same total
+/// temperature; no attached shock turns Mach 2 by more than 22.97°.
+#[test]
+fn corner_flows_are_those_of_the_textbook() {
+    let g = 1.4_f64;
+    for (mach, deg, beta, p, t, m2) in [
+        (2.0_f64, 10.0_f64, 39.314, 1.7066, 1.1702, 1.6405),
+        (3.0, 20.0, 37.764, 3.7713, 1.5596, 1.9941),
+        (2.0, 20.0, 53.423, 2.8429, 1.3922, 1.2102),
+    ] {
+        let theta = deg.to_radians();
+        let s = corner::oblique_shock(mach, theta, g).unwrap();
+        assert!(
+            (s.beta.to_degrees() - beta).abs() < 1e-3,
+            "{}",
+            s.beta.to_degrees()
+        );
+        assert!((s.p - p).abs() < 1e-4, "{}", s.p);
+        assert!((s.t - t).abs() < 1e-4, "{}", s.t);
+        assert!((s.m2 - m2).abs() < 1e-4, "{}", s.m2);
+        // the Rankine–Hugoniot conditions in the frame of the shock, with
+        // the speed of sound of side 1 as the unit: mass, momentum normal
+        // to the shock, velocity along it, total enthalpy
+        let (n1, n2) = (
+            mach * s.beta.sin(),
+            s.m2 * (s.beta - theta).sin() * s.t.sqrt(),
+        );
+        let rho = s.p / s.t;
+        assert!((rho * n2 / n1 - 1.0).abs() < 1e-12, "mass");
+        assert!(
+            ((s.p + g * rho * n2 * n2) / (1.0 + g * n1 * n1) - 1.0).abs() < 1e-12,
+            "momentum"
+        );
+        assert!(
+            (s.m2 * (s.beta - theta).cos() * s.t.sqrt() / (mach * s.beta.cos()) - 1.0).abs()
+                < 1e-12,
+            "tangential velocity"
+        );
+        assert!(
+            (s.t * (1.0 + 0.2 * s.m2 * s.m2) / (1.0 + 0.2 * mach * mach) - 1.0).abs() < 1e-12,
+            "total enthalpy"
+        );
+        // the point just below the shock holds the state behind it, the
+        // one just above it the free stream
+        let at = |b: f64| corner::state(b.cos(), b.sin(), mach, theta, g);
+        assert_eq!(at(s.beta - 1e-6), [s.p, s.t, s.m2, theta]);
+        assert_eq!(at(s.beta + 1e-6), [1.0, 1.0, mach, 0.0]);
+    }
+    assert!(corner::oblique_shock(2.0, 22.9_f64.to_radians(), g).is_some());
+    assert!(corner::oblique_shock(2.0, 23.0_f64.to_radians(), g).is_none());
+    for (mach, deg, nu1, m2, p, t) in [
+        (1.5_f64, 15.0_f64, 11.905, 2.0191, 0.4554, 0.7987),
+        (2.0, 10.0, 26.380, 2.3849, 0.5480, 0.8421),
+    ] {
+        let delta = deg.to_radians();
+        let nu = corner::prandtl_meyer(mach, g);
+        assert!((nu.to_degrees() - nu1).abs() < 1e-3, "{}", nu.to_degrees());
+        let (m, pr, tr) = corner::expansion(mach, delta, g);
+        assert!((m - m2).abs() < 1e-4, "{m}");
+        assert!((pr - p).abs() < 1e-4, "{pr}");
+        assert!((tr - t).abs() < 1e-4, "{tr}");
+        assert!((corner::prandtl_meyer(m, g) - nu - delta).abs() < 1e-12);
+        // isentropic, with the total temperature of the stream
+        assert!((pr / tr.powf(3.5) - 1.0).abs() < 1e-12);
+        assert!((tr * (1.0 + 0.2 * m * m) / (1.0 + 0.2 * mach * mach) - 1.0).abs() < 1e-12);
+        // the fan lies between the Mach line of the stream and the one of
+        // the turned flow; a ray in it carries its own Mach number and
+        // the flow there has turned by the rise of ν
+        let (head, tail) = ((1.0 / mach).asin(), (1.0 / m).asin() - delta);
+        let at = |b: f64| corner::state(b.cos(), b.sin(), mach, -delta, g);
+        assert_eq!(at(head + 1e-6), [1.0, 1.0, mach, 0.0]);
+        assert_eq!(at(tail - 1e-6), [pr, tr, m, -delta]);
+        let mid = 0.5 * (mach + m);
+        let s = at(corner::ray(mid, mach, g));
+        assert!((s[2] - mid).abs() < 1e-10, "{}", s[2]);
+        assert!((s[3] + corner::prandtl_meyer(mid, g) - nu).abs() < 1e-10);
+        let (pm, tm) = corner::isentropic(mach, mid, g);
+        assert!((s[0] - pm).abs() < 1e-10 && (s[1] - tm).abs() < 1e-10);
+        assert!(s[0] < 1.0 && s[0] > pr);
+    }
+}
+
+/// The corner of the meshes `wedge_10.su2` and `expansion_10.su2` (m),
+/// the turn of their walls (rad), and the inflow of the cases: 694.4015
+/// m/s at 300 K and 101 325 Pa, Mach 2.
+const CORNER_X: f64 = 0.5;
+const CORNER_TURN: f64 = 10.0 * std::f64::consts::PI / 180.0;
+const CORNER_U: f64 = 694.4015;
+const CORNER_T: f64 = 300.0;
+
+fn corner_mach() -> f64 {
+    CORNER_U / (GAMMA * R_GAS * CORNER_T).sqrt()
+}
+
+/// p/p₁, T/T₁, the Mach number and the flow angle (rad) of a point of a
+/// line output of the corner cases.
+fn corner_numbers(q: &LinePoint) -> [f64; 4] {
+    [
+        (q.p + P_OP) / P_OP,
+        q.t / CORNER_T,
+        q.u.hypot(q.v) / (GAMMA * R_GAS * q.t).sqrt(),
+        q.v.atan2(q.u),
+    ]
+}
+
+/// A run of a corner case against the exact flow.
+struct CornerErrors {
+    /// The mean differences over the points of the lines `across` and
+    /// `along`: the pressure over p₁, the Mach number, the flow angle
+    /// (degrees).
+    mean: [f64; 3],
+    /// The largest difference of the pressure over p₁ on `across`.
+    largest: f64,
+    /// The mean state of the points of `across` in the uniform flow
+    /// behind the wave, without the cells at the wall: p/p₁, T/T₁, the
+    /// Mach number, the flow angle (degrees).
+    behind: [f64; 4],
+}
+
+/// `theta` is the turn of the wall (rad; > 0 the wedge), `edge` the angle
+/// from the corner below which the points of `across` count as behind
+/// the wave.
+fn corner_errors(lines: [&[LinePoint]; 2], theta: f64, edge: f64) -> CornerErrors {
+    let mach = corner_mach();
+    let (mut sum, mut count, mut largest) = ([0.0_f64; 3], 0.0, 0.0_f64);
+    for (k, pts) in lines.iter().enumerate() {
+        for q in *pts {
+            let have = corner_numbers(q);
+            let want = corner::state(q.x - CORNER_X, q.y, mach, theta, GAMMA);
+            for (s, i) in sum.iter_mut().zip([0, 2, 3]) {
+                *s += (have[i] - want[i]).abs();
+            }
+            if k == 0 {
+                largest = largest.max((have[0] - want[0]).abs());
+            }
+            count += 1.0;
+        }
+    }
+    let inside: Vec<[f64; 4]> = lines[0]
+        .iter()
+        .filter(|q| q.y < (q.x - CORNER_X) * edge.tan())
+        .map(corner_numbers)
+        .collect();
+    let inside = &inside[(inside.len() / 10).max(1)..];
+    let mut behind = [0.0; 4];
+    for v in inside {
+        for (b, x) in behind.iter_mut().zip(v) {
+            *b += x / inside.len() as f64;
+        }
+    }
+    behind[3] = behind[3].to_degrees();
+    CornerErrors {
+        mean: [
+            sum[0] / count,
+            sum[1] / count,
+            (sum[2] / count).to_degrees(),
+        ],
+        largest,
+        behind,
+    }
+}
+
+/// Where the pressure of a line crosses the mean of the two exact states
+/// of a shock, along x (`along_x`) or along y.
+fn crossing(pts: &[LinePoint], mid: f64, along_x: bool) -> f64 {
+    let at = |q: &LinePoint| if along_x { q.x } else { q.y };
+    let p = |q: &LinePoint| (q.p + P_OP) / P_OP;
+    pts.windows(2)
+        .find(|w| (p(&w[0]) - mid) * (p(&w[1]) - mid) <= 0.0 && p(&w[0]) != p(&w[1]))
+        .map(|w| at(&w[0]) + (mid - p(&w[0])) / (p(&w[1]) - p(&w[0])) * (at(&w[1]) - at(&w[0])))
+        .expect("a shock on the line")
+}
+
+/// What a run of the wedge is judged by.
+struct Wedge {
+    iterations: usize,
+    errors: CornerErrors,
+    /// The shock from its exact place on `across` and on `along` (m).
+    offsets: [f64; 2],
+    /// The largest pressure above the exact one behind the shock, over
+    /// the jump.
+    overshoot: f64,
+    /// The force of the gas on the wall (N; with the pressure relative to
+    /// the one of the stream).
+    force: [f64; 2],
+    report: FlowReport,
+    case: FlowCase,
+}
+
+fn run_wedge(text: &str, name: &str) -> Wedge {
+    let case = parse(text);
+    let (report, dir) = run_keep(&case, name);
+    let (across, along) = (line(&dir, "across"), line(&dir, "along"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let sh = corner::oblique_shock(corner_mach(), CORNER_TURN, GAMMA).unwrap();
+    // behind the shock: below it by a tenth of the angle between the wall
+    // and the shock
+    let edge = sh.beta - 0.1 * (sh.beta - CORNER_TURN);
+    let errors = corner_errors([&across, &along], CORNER_TURN, edge);
+    let mid = 0.5 * (1.0 + sh.p);
+    let offsets = [
+        crossing(&across, mid, false) - (across[0].x - CORNER_X) * sh.beta.tan(),
+        crossing(&along, mid, true) - (CORNER_X + along[0].y / sh.beta.tan()),
+    ];
+    let overshoot = across
+        .iter()
+        .chain(&along)
+        .map(|q| ((q.p + P_OP) / P_OP - sh.p) / (sh.p - 1.0))
+        .fold(f64::MIN, f64::max);
+    let s = &report.solves[0];
+    assert!(s.converged, "{name}: not converged");
+    let f = s
+        .boundaries
+        .iter()
+        .find(|b| b.name == "wall")
+        .unwrap()
+        .force;
+    Wedge {
+        iterations: s.iterations,
+        errors,
+        offsets,
+        overshoot,
+        force: [f[0], f[1]],
+        report,
+        case,
+    }
+}
+
+/// V5: a wedge of 10° in a stream of Mach 2 (5400 cells, the gas enters
+/// through a velocity inlet with its static pressure, the supersonic
+/// inflow of stage AS3c) against the exact oblique shock: 39.31° from the
+/// corner, p₂/p₁ = 1.7065, Mach 1.6406 behind it, the flow along the
+/// wedge. With the hybrid flux the uniform state behind the shock is the
+/// exact one to 2·10⁻⁴ in the pressure, the shock stands within half a
+/// cell of its place on a line across and on a line along the flow, and
+/// the wave drag and the lift of the wall are the exact ones (126.2 N and
+/// −715.9 N for the 10 mm of depth) to 1 %. A weak oblique shock keeps
+/// the blending factor on the ramp of its function, where the factor and
+/// the shock drive each other in a cycle; the run holds the factor after
+/// 200 iterations without progress, converges and says so (CMP008). The
+/// pressure-based flux finds the same shock with three times the
+/// overshoot. Both boundaries are listed as supersonic.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn wedge_shock_stands_at_the_exact_angle() {
+    let t = text("wedge_mach2.toml");
+    let mach = corner_mach();
+    assert!((mach - 2.0).abs() < 1e-6, "{mach}");
+    let sh = corner::oblique_shock(mach, CORNER_TURN, GAMMA).unwrap();
+    assert!((sh.beta.to_degrees() - 39.313).abs() < 1e-3 && (sh.p - 1.7065).abs() < 1e-4);
+    let w = run_wedge(&t, "wedge");
+    let s = &w.report.solves[0];
+    // measured 595 outer iterations, the factor held from iteration 286
+    assert!(w.iterations < 1200, "{} iterations", w.iterations);
+    assert!(w.report.warnings.is_empty(), "{:?}", w.report.warnings);
+    assert!(w.report.failures.is_empty(), "{:?}", w.report.failures);
+    // behind the shock: measured p/p₁ 1.7062, T/T₁ 1.1700, Mach 1.6403,
+    // 9.999°
+    let b = w.errors.behind;
+    assert!((b[0] / sh.p - 1.0).abs() < 1.5e-3, "pressure {}", b[0]);
+    assert!((b[1] / sh.t - 1.0).abs() < 1e-3, "temperature {}", b[1]);
+    assert!((b[2] - sh.m2).abs() < 3e-3, "Mach number {}", b[2]);
+    assert!((b[3] - 10.0).abs() < 0.05, "flow angle {}", b[3]);
+    // the shock: measured +0.4 mm and +5.9 mm of its place (cells of
+    // 16.7 mm), 9.3 % of the jump above the exact pressure
+    let cell = 1.5 / 90.0;
+    assert!(
+        w.offsets.iter().all(|o| o.abs() < cell),
+        "shock {:?} m from its place",
+        w.offsets
+    );
+    assert!(w.overshoot < 0.15, "overshoot {}", w.overshoot);
+    // the mean differences on the two lines (measured 0.0201 p₁, 0.0115
+    // and 0.287°: the shock is spread over three cells)
+    let e = w.errors.mean;
+    assert!(e[0] < 0.03 && e[1] < 0.018 && e[2] < 0.45, "{e:?}");
+    // the force of the gas on the wall: the pressure rise on the wedge
+    // (measured +0.64 % and +0.94 %)
+    let rise = (sh.p - 1.0) * P_OP * 0.01;
+    let exact = [rise * CORNER_TURN.tan(), -rise];
+    assert!((exact[0] - 126.2).abs() < 0.1 && (exact[1] + 715.9).abs() < 0.1);
+    for (f, x) in w.force.iter().zip(exact) {
+        assert!((f / x - 1.0).abs() < 0.02, "force {f} N, exact {x} N");
+    }
+    // the mass flow is the given one, ρ₁ u₁ over the 1 m × 10 mm of the
+    // inlet, and leaves through the outlet
+    let given = P_OP / (R_GAS * CORNER_T) * CORNER_U * 0.01;
+    let (m_in, m_out) = (mass_flow(s, "inlet"), mass_flow(s, "outlet"));
+    assert!((-m_in / given - 1.0).abs() < 1e-9, "{m_in} against {given}");
+    assert!(
+        (m_in + m_out).abs() < 1e-6 * given,
+        "{m_in} in, {m_out} out"
+    );
+    // the summary: the inlet is a supersonic inflow on all its faces, the
+    // outlet a supersonic outflow, the factor is held, no pressure solve
+    // stopped at its limit
+    let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
+    let all = |l: &[foehncraft_flow::compressible::BoundaryFaces], name: &str| {
+        l.len() == 1 && l[0].boundary == name && l[0].faces == 60 && l[0].of == 60
+    };
+    assert!(
+        all(&c.supersonic_inflow, "inlet"),
+        "{:?}",
+        c.supersonic_inflow
+    );
+    assert!(
+        all(&c.supersonic_outflow, "outlet"),
+        "{:?}",
+        c.supersonic_outflow
+    );
+    assert!(c.inflow_without_pressure.is_empty());
+    assert!(
+        c.blending_held.is_some_and(|i| i > 200),
+        "{:?}",
+        c.blending_held
+    );
+    assert_eq!(c.blending_releases, 0);
+    assert_eq!(c.pressure_solves_at_limit, 0);
+    // (measured 978 of the 10 650 interior faces)
+    assert!(
+        c.shock_faces > 300 && 5 * c.shock_faces < c.interior_faces,
+        "{} of {} faces",
+        c.shock_faces,
+        c.interior_faces
+    );
+    let lim = foehncraft_flow::limitations::of_run(&w.case, &w.report);
+    let l = lim
+        .iter()
+        .find(|l| l.code == diag::CMP_SHOCK_FLUX)
+        .expect("CMP008 in the limitations");
+    assert!(
+        l.message.contains("held since outer iteration"),
+        "{}",
+        l.message
+    );
+    assert!(lim.iter().any(|l| l.code == diag::CMP_SUPERSONIC));
+    assert!(
+        lim.iter().all(|l| l.code != diag::CMP_SUPERSONIC_INFLOW),
+        "{lim:?}"
+    );
+    // the pressure-based flux: the same shock (measured p/p₁ 1.7019,
+    // −11.5 mm and +13.8 mm) with 32 % of the jump above the exact pressure
+    let pb = run_wedge(
+        &with(&t, "flux = \"hybrid\"", "flux = \"pressure-based\""),
+        "wedge_pressure_based",
+    );
+    // measured 426 outer iterations
+    assert!(pb.iterations < 900, "{} iterations", pb.iterations);
+    assert!((pb.errors.behind[0] / sh.p - 1.0).abs() < 5e-3);
+    assert!(
+        pb.offsets.iter().all(|o| o.abs() < cell),
+        "shock {:?} m from its place",
+        pb.offsets
+    );
+    assert!(
+        pb.overshoot > 0.2 && w.overshoot < 0.5 * pb.overshoot,
+        "overshoot {} with the hybrid flux, {} without",
+        w.overshoot,
+        pb.overshoot
+    );
+    let c = pb.report.solves[0]
+        .density
+        .as_ref()
+        .unwrap()
+        .compressible
+        .as_ref()
+        .unwrap();
+    assert!(c.blending_held.is_none() && c.shock_faces == 0);
+}
+
+/// V5: a corner that turns away by 10° in the same stream against the
+/// fan of Prandtl and Meyer: the flow expands between the Mach lines at
+/// 30° and at 14.8° from the corner to p₂/p₁ = 0.5480 and Mach 2.3848.
+/// Behind the fan the pressure is 1.1 % low and the Mach number 0.3 %
+/// high (the fan is 16 cells wide where it leaves the domain, the corner
+/// cell overshoots), the force on the wall is the exact one to 1.2 %.
+/// The case has no shock and runs with the pressure-based flux; with the
+/// hybrid flux it is the same flow: the shock flux acts on less than 1 %
+/// of the faces (at the corner) and nothing has to be held.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn expansion_corner_follows_the_fan() {
+    let t = text("expansion_corner_mach2.toml");
+    let case = parse(&t);
+    let (rep, dir) = run_keep(&case, "expansion");
+    let (across, along) = (line(&dir, "across"), line(&dir, "along"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mach = corner_mach();
+    let (m2, p2, t2) = corner::expansion(mach, CORNER_TURN, GAMMA);
+    assert!(
+        (m2 - 2.3848).abs() < 1e-4 && (p2 - 0.5480).abs() < 1e-4,
+        "{m2} {p2}"
+    );
+    let s = &rep.solves[0];
+    // measured 317 outer iterations
+    assert!(s.converged && s.iterations < 650, "{}", s.iterations);
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    // behind the fan (a degree below its last ray): measured p/p₁ 0.5421,
+    // T/T₁ 0.8399, Mach 2.3910, −10.18°
+    let edge = corner::ray(m2, mach, GAMMA) - 1.0_f64.to_radians();
+    let e = corner_errors([&across, &along], -CORNER_TURN, edge);
+    let b = e.behind;
+    assert!((b[0] / p2 - 1.0).abs() < 0.02, "pressure {}", b[0]);
+    assert!((b[1] / t2 - 1.0).abs() < 6e-3, "temperature {}", b[1]);
+    assert!((b[2] / m2 - 1.0).abs() < 5e-3, "Mach number {}", b[2]);
+    assert!((b[3] + 10.0).abs() < 0.3, "flow angle {}", b[3]);
+    // the lines (measured 0.0152 p₁, 0.0159 and 0.385° in the mean, 0.042
+    // p₁ at most across the flow)
+    assert!(
+        e.mean[0] < 0.022 && e.mean[1] < 0.023 && e.mean[2] < 0.55,
+        "{:?}",
+        e.mean
+    );
+    assert!(e.largest < 0.06, "pressure difference {}", e.largest);
+    // the force on the wall: the pressure drop behind the corner (measured
+    // +1.1 % and +1.2 %)
+    let drop = (p2 - 1.0) * P_OP * 0.01;
+    let exact = [-drop * CORNER_TURN.tan(), -drop];
+    assert!((exact[0] - 80.75).abs() < 0.05 && (exact[1] - 458.0).abs() < 0.1);
+    let f = s
+        .boundaries
+        .iter()
+        .find(|b| b.name == "wall")
+        .unwrap()
+        .force;
+    for (f, x) in f.iter().zip(exact) {
+        assert!((f / x - 1.0).abs() < 0.02, "force {f} N, exact {x} N");
+    }
+    let given = P_OP / (R_GAS * CORNER_T) * CORNER_U * 0.01;
+    let (m_in, m_out) = (mass_flow(s, "inlet"), mass_flow(s, "outlet"));
+    assert!((-m_in / given - 1.0).abs() < 1e-9, "{m_in} against {given}");
+    assert!(
+        (m_in + m_out).abs() < 1e-6 * given,
+        "{m_in} in, {m_out} out"
+    );
+    let d = s.density.as_ref().unwrap();
+    let c = d.compressible.as_ref().unwrap();
+    assert!(c.supersonic_inflow.len() == 1 && c.supersonic_inflow[0].faces == 60);
+    assert!(c.supersonic_outflow.len() == 1 && c.supersonic_outflow[0].faces == 60);
+    assert!(c.shock_faces == 0 && c.pressure_solves_at_limit == 0);
+    // the largest Mach number is the one of the cell at the corner
+    // (measured 2.530, 6 % above the exact 2.385)
+    let m = d.mach_max.unwrap();
+    assert!(m > m2 && m < 2.6, "largest Mach number {m}");
+    // the hybrid flux: the same flow (measured 0.5422 against 0.5421), the
+    // shock flux on 80 of the 10 650 interior faces, at the corner
+    let hybrid = with(
+        &t,
+        "[boundary.inlet]\n",
+        "[compressible]\nflux = \"hybrid\"\n\n[boundary.inlet]\n",
+    );
+    let (rep, dir) = run_keep(&parse(&hybrid), "expansion_hybrid");
+    let (across, along) = (line(&dir, "across"), line(&dir, "along"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let h = corner_errors([&across, &along], -CORNER_TURN, edge);
+    assert!(
+        (h.behind[0] / b[0] - 1.0).abs() < 1e-3,
+        "pressure {} with the hybrid flux, {} without",
+        h.behind[0],
+        b[0]
+    );
+    let s = &rep.solves[0];
+    let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
+    assert!(s.converged && c.blending_held.is_none());
+    assert!(
+        c.shock_faces > 0 && 100 * c.shock_faces < c.interior_faces,
+        "{} of {} faces",
+        c.shock_faces,
+        c.interior_faces
+    );
+}
+
+/// A supersonic inflow without its pressure: the velocity inlet of the
+/// wedge without `pressure` leaves the pressure of the inflow to the
+/// cells, where nothing holds it (after 2000 iterations it had drifted to
+/// twice the given one); the run lists the boundary (CMP012). A pressure
+/// solve that stops at its iteration limit is counted, and the error of
+/// a run that diverges names the count. And the case with gauge values is
+/// the same run bit for bit (D239).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn supersonic_inflow_without_its_pressure_is_listed() {
+    let t = with(
+        &text("wedge_mach2.toml"),
+        "max_iterations = 2000",
+        "max_iterations = 30",
+    );
+    let inlet = "velocity = [694.4015, 0.0, 0.0]\npressure = 101325.0\n";
+    let case = parse(&with(&t, inlet, "velocity = [694.4015, 0.0, 0.0]\n"));
+    let rep = run_case(&case, "wedge_no_pressure");
+    let c = rep.solves[0]
+        .density
+        .as_ref()
+        .unwrap()
+        .compressible
+        .as_ref()
+        .unwrap();
+    assert!(c.supersonic_inflow.is_empty(), "{:?}", c.supersonic_inflow);
+    let b = &c.inflow_without_pressure;
+    assert!(
+        b.len() == 1 && b[0].boundary == "inlet" && b[0].faces == 60 && b[0].of == 60,
+        "{b:?}"
+    );
+    let lim = foehncraft_flow::limitations::of_run(&case, &rep);
+    let l = lim
+        .iter()
+        .find(|l| l.code == diag::CMP_SUPERSONIC_INFLOW)
+        .expect("CMP012 in the limitations");
+    assert_eq!(l.feature.as_deref(), Some("compressible.boundaries"));
+    assert!(
+        l.message.contains("`inlet`") && l.message.contains("`pressure`"),
+        "{}",
+        l.message
+    );
+    // five iterations for a pressure equation that needs about a hundred:
+    // every solve of three outer iterations stops at the limit and is
+    // counted; left to run, the case diverges (measured in iteration 27)
+    // and the error says what the solves did
+    let few = with(&t, "max_iter = 300", "max_iter = 5");
+    let rep = run_case(
+        &parse(&with(&few, "max_iterations = 30", "max_iterations = 3")),
+        "wedge_limit",
+    );
+    let c = rep.solves[0]
+        .density
+        .as_ref()
+        .unwrap()
+        .compressible
+        .as_ref()
+        .unwrap();
+    assert_eq!(c.pressure_solves_at_limit, 3);
+    let (code, msg) = refused(&with(&few, "max_iterations = 30", "max_iterations = 300"));
+    assert_eq!(code, diag::CMP_NOT_POSITIVE, "{msg}");
+    assert!(
+        msg.contains("stopped at the limit of 5 iterations") && msg.contains("jacobi"),
+        "{msg}"
+    );
+    // gauge values: the same bits
+    let gauge = with(
+        &with(
+            &with(
+                &t,
+                inlet,
+                "velocity = [694.4015, 0.0, 0.0]\npressure = 0.0\n",
+            ),
+            "type = \"static-pressure-outlet\"\npressure = 101325.0\n",
+            "type = \"static-pressure-outlet\"\npressure = 0.0\n",
+        ),
+        "[fluid]\n",
+        "[fluid]\npressure_values = \"gauge\"\n",
+    );
+    let (a, b) = (
+        run_case(&parse(&t), "wedge_absolute"),
+        run_case(&parse(&gauge), "wedge_gauge"),
+    );
+    let (sa, sb) = (&a.solves[0], &b.solves[0]);
+    assert!(mass_flow(sa, "outlet") == mass_flow(sb, "outlet"));
+    let wall = |s: &foehncraft_flow::case::Solve| {
+        s.boundaries
+            .iter()
+            .find(|b| b.name == "wall")
+            .unwrap()
+            .force
+    };
+    assert!(wall(sa) == wall(sb), "{:?} and {:?}", wall(sa), wall(sb));
+    let c = sb.density.as_ref().unwrap().compressible.as_ref().unwrap();
+    assert!(c.supersonic_inflow.len() == 1 && c.inflow_without_pressure.is_empty());
+}
+
+/// The `pressure` of a velocity inlet where it does not belong: without
+/// the all-speed form, on an inflow that is subsonic (CMP011, with the
+/// lowest Mach number), and with a value that is no absolute pressure
+/// (PRS001).
+#[test]
+fn supersonic_inflow_is_checked() {
+    let t = text("wedge_mach2.toml");
+    let low = with(
+        &with(&t, "density = \"compressible\"", "density = \"variable\""),
+        "[compressible]\nflux = \"hybrid\"\n",
+        "",
+    );
+    let (code, msg) = refused(&low);
+    assert_eq!(code, diag::CASE_INCONSISTENT, "{msg}");
+    assert!(
+        msg.contains("pressure") && msg.contains("supersonic inflow"),
+        "{msg}"
+    );
+    let (code, msg) = refused(&with(
+        &t,
+        "velocity = [694.4015, 0.0, 0.0]",
+        "velocity = [300.0, 0.0, 0.0]",
+    ));
+    assert_eq!(code, diag::CMP_SUBSONIC_INFLOW, "{msg}");
+    assert!(
+        msg.contains("[boundary.inlet]") && msg.contains("60 of its 60 faces"),
+        "{msg}"
+    );
+    assert!(msg.contains("0.8641"), "{msg}");
+    let (code, msg) = refused(&with(
+        &t,
+        "velocity = [694.4015, 0.0, 0.0]\npressure = 101325.0\n",
+        "velocity = [694.4015, 0.0, 0.0]\npressure = -5.0\n",
+    ));
+    assert_eq!(code, diag::PRS_NOT_POSITIVE, "{msg}");
 }

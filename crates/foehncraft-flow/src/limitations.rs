@@ -791,8 +791,9 @@ pub fn of_run(case: &FlowCase, rep: &FlowReport) -> Vec<Limitation> {
             ),
         ));
     }
-    // CMP004, CMP006, CMP007: the all-speed form (step 33, stage AS3) with
-    // limited faces, supersonic outflow and reflecting boundaries
+    // CMP004, CMP006, CMP007, CMP012: the all-speed form (step 33, stages
+    // AS3 and AS3c) with limited faces, supersonic outflow, reflecting
+    // boundaries and a supersonic inflow without its pressure
     if let Some(c) = rep
         .solves
         .iter()
@@ -824,11 +825,18 @@ pub fn of_run(case: &FlowCase, rep: &FlowReport) -> Vec<Limitation> {
                 format!(
                     "the shock flux of the hybrid form acted on {} of the {} interior faces at \
                      the end of the run ({:.1} %; at most {} during the run): the fluxes of \
-                     mass, momentum and total energy are first order there",
+                     mass, momentum and total energy are first order there{}",
                     c.shock_faces,
                     c.interior_faces,
                     100.0 * c.shock_faces as f64 / c.interior_faces.max(1) as f64,
-                    c.shock_faces_max
+                    c.shock_faces_max,
+                    match c.blending_held {
+                        Some(i) => format!(
+                            "; its blending factor is held since outer iteration {i}, where the \
+                             run had stopped converging while the factor followed the fields"
+                        ),
+                        None => String::new(),
+                    }
                 ),
             ));
         }
@@ -840,6 +848,18 @@ pub fn of_run(case: &FlowCase, rep: &FlowReport) -> Vec<Limitation> {
                     "the outflow through {} of the {} faces of `{}` is supersonic: the given \
                      pressure is not imposed there, the pressure of those faces is extrapolated \
                      from the cells",
+                    b.faces, b.of, b.boundary
+                ),
+            ));
+        }
+        for b in &c.inflow_without_pressure {
+            out.push(Limitation::new(
+                diag::CMP_SUPERSONIC_INFLOW,
+                Some("compressible.boundaries"),
+                format!(
+                    "the inflow through {} of the {} faces of the velocity inlet `{}` is \
+                     supersonic and the inlet gives no `pressure`: the pressure of those faces \
+                     is extrapolated from the cells, nothing fixes it",
                     b.faces, b.of, b.boundary
                 ),
             ));

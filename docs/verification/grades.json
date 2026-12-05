@@ -1257,7 +1257,7 @@
   },
   {
    "id": "compressible.boundaries",
-   "title": "Boundaries of the all-speed form: total state, mass flow, supersonic outlets, non-reflecting ends; upwind-biased face density (stage AS3)",
+   "title": "Boundaries of the all-speed form: total state, mass flow, supersonic inflow and outlets, non-reflecting ends; upwind-biased face density (stages AS3, AS3c)",
    "grade": "partial",
    "why": [
     "a model without reference data",
@@ -1269,7 +1269,11 @@
     "a shock in the last cells before the outlet does not converge (a back pressure of 0.25 of the total pressure in the nozzle); a shock of Mach 1.04 right behind the throat stalls at a residual of 4·10⁻⁷",
     "an unchoked nozzle converges slowly with SIMPLEC (the residual halves every 500 iterations)",
     "a time-marching start from rest needs under-relaxed outer iterations, and at a large acoustic Courant number the mass account of its steps stays open (BAL001)",
-    "no case for the backflow with a total temperature, for a choked inlet or for a mass-flow inlet in a steady run; supersonic inflow, plenum and far-field boundaries are not built",
+    "no case for the backflow with a total temperature, for a choked inlet or for a mass-flow inlet in a steady run; plenum and far-field boundaries are not built",
+    "the supersonic inflow is checked with a uniform stream normal to the inlet in steady runs with SIMPLEC: no profile, no time-dependent run, no test with the coupled algorithm (the wedge converges with it); an inlet that is supersonic on some faces only is refused",
+    "where the flow is supersonic the multigrid of the pressure equation does not fit: the cases set [solver.pressure] preconditioner = \"jacobi\" and max_iter = 300 by hand; with the defaults the solves of a finer mesh stopped at their limit and the run failed (its error names the count)",
+    "the expansion fan of check V5 at 60 cells across: its head is rounded over seven cells, the pressure behind it is 1.1 % low and waves between 0.509 and 0.569 of the inflow pressure (exact 0.548), the corner cell has Mach 2.53 against 2.38; behind the corner of the wedge one row of cells at the wall keeps Mach 1.72 instead of 1.64",
+    "the observed order of the wedge and of the expansion corner is not measured (two meshes); no detached shock, no viscous wall",
     "non-reflecting ends are checked with a plane wave normal to the boundary only; 2.4 % of it comes back with the default relaxation length",
     "no reference-data case: the transonic diffuser (V4) needs a turbulence model (stage AS8); one mesh family (a slender nozzle)"
    ],
@@ -1295,7 +1299,8 @@
     "the tube with two rarefactions keeps wiggles of the start in its middle, and the shock flux acts weakly on four faces at the inner ends of the rarefactions",
     "the observed order at a shock and the entropy condition (check V2) are not measured",
     "no check with the coupled algorithm, on a stretched or an unstructured mesh, or of a shear layer that is not aligned with the mesh (where the compression gate could open)",
-    "no oblique shock: the wedge and the expansion corner (check V5) need a supersonic inflow (stage AS3c)",
+    "a weak oblique shock across the mesh (Mach 1.27 normal to it) keeps the blending between 0.2 and 1, and a steady run cycles; the run holds the blending after 200 iterations without progress and says so (CMP008): a tenth of the jump stays as an overshoot, and the shock offset and the overshoot depend in their last digits on the iteration the hold falls on",
+    "one oblique shock only (10° at Mach 2); no stronger one, no detached shock, no reflected shock",
     "the sensor follows the outer iterations: relaxed by 0.5 in a steady run, only growing within a time step, so the faces a step marks depend on its iterates (a face marked by an early iterate stays marked for that step)",
     "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, several ranks, the GPU",
     "no reference-data case"

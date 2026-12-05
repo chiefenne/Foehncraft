@@ -190,6 +190,8 @@ pub struct State {
     /// Multigrid setups on the non-symmetric matrix that failed (the solve
     /// then took the Jacobi preconditioner).
     pub fallbacks: usize,
+    /// Solves that stopped at `[solver.pressure] max_iter`.
+    pub solves_at_limit: usize,
     /// The smallest and the largest absolute pressure of the cells at the
     /// last density refresh (Pa).
     pub pressure_range: (f64, f64),
@@ -254,6 +256,19 @@ pub struct Shock {
     saved: Option<Vec<f64>>,
     /// A time step has started and κ has not been evaluated in it yet.
     fresh: bool,
+    /// A steady run: κ is held from this outer iteration on
+    /// ([`HOLD_AFTER`]).
+    pub held: Option<usize>,
+    /// A steady run: the lowest largest residual of the stretch that is
+    /// watched (0 before the first iteration), the outer iterations since
+    /// it last fell by [`HOLD_GAIN`], and κ at the start of the stretch.
+    lowest: f64,
+    /// See `lowest`.
+    stalled: usize,
+    /// See `lowest`.
+    watched: Vec<f64>,
+    /// The times a held κ was released in the run.
+    pub releases: usize,
     /// The faces with κ > 0 at the last evaluation.
     pub faces: usize,
     /// The largest number of such faces of one evaluation in the run.
@@ -350,6 +365,32 @@ pub const SHOCK_SPEED_FLOOR: f64 = 0.25;
 /// position of a shock can drive each other in a cycle of two iterations.
 pub const BLENDING_RELAXATION: f64 = 0.5;
 
+/// A steady run holds κ when its largest residual has not fallen below
+/// [`HOLD_GAIN`] times its lowest value for this many outer iterations
+/// while the shock faces stayed where they were ([`HOLD_OVERLAP`]): the
+/// run has stopped converging, and a weak shock whose pressure switch lies
+/// on the ramp of the blending function is the usual cause (the shock flux
+/// widens the shock, the switch falls, the flux goes, the shock steepens: a
+/// cycle of some twenty iterations that no relaxation of κ ends; stage
+/// AS3c). A held κ that does not help either (the residual stands still
+/// for as many iterations again) is released. With 100 iterations the
+/// plane nozzle of stage AS3 was held at iteration 278, in a slow stretch
+/// of a run that converges (10 % in 110 iterations), and then stood still
+/// at 10⁻⁶.
+pub const HOLD_AFTER: usize = 200;
+
+/// See [`HOLD_AFTER`].
+pub const HOLD_GAIN: f64 = 0.9;
+
+/// κ is held only where the shock faces have not moved while the residual
+/// stood still: the overlap Σ min(κ, κ₀) / Σ max(κ, κ₀) of κ with its
+/// values κ₀ at the start of that stretch must be at least this (1: the
+/// same faces with the same values, 0: no face in common). A shock that is
+/// still on its way (the start of a nozzle flow, where the residual stands
+/// still as well: overlap 0) keeps a free κ; the faces of a shock in a
+/// cycle go on and off and overlap by about a half.
+pub const HOLD_OVERLAP: f64 = 0.3;
+
 /// A boundary that the all-speed form treats (stage AS3).
 #[derive(Debug, Clone)]
 struct Edge {
@@ -371,9 +412,12 @@ struct Edge {
     g: Vec<f64>,
     /// The Mach number of the inflow per face at the last update (total
     /// conditions): a steady run under-relaxes it ([`INFLOW_RELAXATION`]).
+    /// Of a velocity inlet: the Mach number normal to the face of the
+    /// given velocity and temperature.
     mach: Vec<f64>,
-    /// The faces with a supersonic outflow, and those with a choked
-    /// inflow, at the last update.
+    /// The faces with a supersonic outflow (of a velocity inlet: with a
+    /// supersonic inflow), and those with a choked inflow, at the last
+    /// update.
     supersonic: usize,
     /// See `supersonic`.
     choked: usize,
@@ -392,6 +436,9 @@ enum EdgeKind {
     /// A mass-flow inlet: the mass flow is that of the case with the
     /// density of the local pressure.
     MassInlet,
+    /// A velocity inlet; `fixed`: with `pressure`, the supersonic inflow
+    /// that gives the whole state (stage AS3c).
+    VelocityInlet { fixed: bool },
 }
 
 /// The limiter of the density gradient in the upwind-biased face density
@@ -742,6 +789,9 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
     for (name, bc) in &case.boundary {
         let given = if bc.total_temperature().is_some() {
             Some("total_temperature")
+        } else if bc.is_supersonic_inlet() {
+            // the static pressure of a supersonic inflow (stage AS3c)
+            Some("pressure (of a velocity inlet: a supersonic inflow)")
         } else if bc.non_reflecting().is_some() {
             Some("non_reflecting")
         } else if bc.has_relaxation_length() {
@@ -844,10 +894,14 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
                 t0: *total_temperature,
             },
             B::MassFlowInlet { .. } => EdgeKind::MassInlet,
+            B::VelocityInlet { pressure, .. } => EdgeKind::VelocityInlet {
+                fixed: pressure.is_some(),
+            },
             _ => continue,
         };
         let relax = bc.non_reflecting().map(|l| l.unwrap_or(extent));
-        if fl.transient && relax.is_none() && kind != EdgeKind::MassInlet {
+        let fixes_pressure = !matches!(kind, EdgeKind::MassInlet | EdgeKind::VelocityInlet { .. });
+        if fl.transient && relax.is_none() && fixes_pressure {
             reflecting.push(p.name.clone());
         }
         if kind == EdgeKind::StaticInlet && relax.is_none() {
@@ -1030,6 +1084,25 @@ impl Flow {
             } else {
                 String::new()
             };
+            // pressure solves that stopped at their limit are a likelier
+            // cause than the settings the message names otherwise
+            let limit = self.settings.pressure.max_iter;
+            let stopped = self
+                .compressible
+                .as_deref()
+                .map_or(0, |st| st.solves_at_limit);
+            let solve = if stopped > 0 {
+                format!(
+                    ". {stopped} pressure solve{} of the run stopped at the limit of {limit} \
+                     iterations ([solver.pressure] max_iter) before {} had converged: where the \
+                     flow is supersonic set [solver.pressure] preconditioner = \"jacobi\" and \
+                     a max_iter above the number of cells along the flow",
+                    if stopped == 1 { "" } else { "s" },
+                    if stopped == 1 { "it" } else { "they" },
+                )
+            } else {
+                String::new()
+            };
             return Err(diag::err(Diagnostic::new(
                 diag::CMP_NOT_POSITIVE,
                 format!(
@@ -1037,7 +1110,7 @@ impl Flow {
                      (operating pressure {p_op:.6e} Pa): the all-speed form needs a positive \
                      pressure; try a smaller time step, a start field closer to the boundary \
                      values, or with shocks under-relaxed outer iterations ([solver.momentum] \
-                     relaxation = 0.7)",
+                     relaxation = 0.7){solve}",
                     self.iteration
                 ),
             )));
@@ -1231,10 +1304,16 @@ impl Flow {
     /// The mass-flow inlets follow the density at every density refresh
     /// ([`Flow::compressible_mass_inlets`]).
     pub(crate) fn compressible_boundaries(&mut self) -> Result<()> {
+        // a supersonic inflow must be one (stage AS3c)
+        self.compressible_inflows(true)?;
         let Some(st) = self.compressible.as_deref() else {
             return Ok(());
         };
-        if st.edges.iter().all(|e| e.kind == EdgeKind::MassInlet) {
+        if st
+            .edges
+            .iter()
+            .all(|e| matches!(e.kind, EdgeKind::MassInlet | EdgeKind::VelocityInlet { .. }))
+        {
             return Ok(());
         }
         let Some(t) = self.fluid_temperature()? else {
@@ -1287,6 +1366,9 @@ impl Flow {
             )
         };
         for e in &mut st.edges {
+            if matches!(e.kind, EdgeKind::VelocityInlet { .. }) {
+                continue;
+            }
             (e.supersonic, e.choked) = (0, 0);
             for (k, fb) in e.faces.clone().enumerate() {
                 let fa = ni + fb;
@@ -1350,7 +1432,9 @@ impl Flow {
                             e.choked += usize::from(choked);
                         }
                     }
-                    EdgeKind::StaticInlet | EdgeKind::MassInlet => {}
+                    EdgeKind::StaticInlet
+                    | EdgeKind::MassInlet
+                    | EdgeKind::VelocityInlet { .. } => {}
                 }
                 if let (Some(l), Some(dt), Some(&(p_old, un_old))) = (e.relax, dt, e.old.get(k)) {
                     let mach = un_o / c_o;
@@ -1372,6 +1456,94 @@ impl Flow {
         }
         if let Some(s) = self.scalars.as_mut() {
             s.set_energy_face_temperatures(face_t);
+        }
+        Ok(())
+    }
+
+    /// The velocity inlets of the all-speed form (stage AS3c): the Mach
+    /// number of the inflow normal to each face, M = −u_b·n̂/√(γ R T_b),
+    /// which the given velocity and the temperature of the boundary fix
+    /// alone, and the number of faces with M ≥ 1.
+    ///
+    /// Where the inflow normal to a face is supersonic all three waves run
+    /// into the domain, so the boundary must give the whole state: the
+    /// velocity, the temperature and the pressure (`pressure` of the
+    /// velocity inlet, a fixed boundary pressure on its faces). Where it is
+    /// subsonic one wave runs out and brings the pressure from the cells.
+    /// So a velocity inlet with `pressure` whose inflow is subsonic on a
+    /// face is an error (CMP011: the given pressure would contradict the
+    /// one that arrives), and one without `pressure` whose inflow is
+    /// supersonic is reported (CMP012: nothing fixes its pressure).
+    /// `given_only` looks at the inlets with `pressure` alone (every update
+    /// of the boundary values); the summary of the run looks at all.
+    pub(crate) fn compressible_inflows(&mut self, given_only: bool) -> Result<()> {
+        fn wanted(e: &Edge, given_only: bool) -> bool {
+            match e.kind {
+                EdgeKind::VelocityInlet { fixed } => fixed || !given_only,
+                _ => false,
+            }
+        }
+        let Some(st) = self.compressible.as_deref() else {
+            return Ok(());
+        };
+        if !st.edges.iter().any(|e| wanted(e, given_only)) {
+            return Ok(());
+        }
+        let Some(t) = self.fluid_temperature()? else {
+            return Ok(());
+        };
+        let tb = self.fluid_boundary_temperature(&t)?;
+        let (Some(st), Some(den)) = (self.compressible.as_deref_mut(), self.density.as_deref())
+        else {
+            return Ok(());
+        };
+        let Some(r_gas) = den.gas_constant() else {
+            return Ok(());
+        };
+        let (d, ub) = (&self.disc, &self.bc.ub);
+        let ni = d.n_interior;
+        for e in st.edges.iter_mut().filter(|e| wanted(e, given_only)) {
+            e.supersonic = 0;
+            let mut lowest = f64::INFINITY;
+            let mut broken = false;
+            for (k, fb) in e.faces.clone().enumerate() {
+                let fa = ni + fb;
+                let s = [d.face_area.x[fa], d.face_area.y[fa], d.face_area.z[fa]];
+                let area = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+                let un = -(ub[0][fb] * s[0] + ub[1][fb] * s[1] + ub[2][fb] * s[2]) / area;
+                let mach = un / (den.gamma(tb[fb]) * r_gas * tb[fb]).sqrt();
+                e.mach[k] = mach;
+                if mach >= 1.0 {
+                    e.supersonic += 1;
+                } else if mach.is_finite() {
+                    lowest = lowest.min(mach);
+                } else {
+                    // a temperature that is not a number: the run has
+                    // diverged, and says so itself
+                    broken = true;
+                }
+            }
+            if e.kind == (EdgeKind::VelocityInlet { fixed: true })
+                && e.supersonic < e.faces.len()
+                && !broken
+            {
+                return Err(diag::err(
+                    Diagnostic::new(
+                        diag::CMP_SUBSONIC_INFLOW,
+                        format!(
+                            "[boundary.{name}] is a velocity inlet with `pressure` (a supersonic \
+                             inflow: velocity, pressure and temperature given), but the inflow \
+                             normal to {n} of its {of} faces is subsonic (lowest Mach number \
+                             {lowest:.4}): a subsonic inflow takes its pressure from the domain; \
+                             remove `pressure`, or use a total-pressure or a mass-flow inlet",
+                            name = e.name,
+                            n = e.faces.len() - e.supersonic,
+                            of = e.faces.len(),
+                        ),
+                    )
+                    .key(format!("boundary.{}.pressure", e.name)),
+                ));
+            }
         }
         Ok(())
     }
@@ -2152,11 +2324,15 @@ impl Flow {
         self.refresh_density()
     }
 
-    /// Books a pressure solve of the all-speed form.
+    /// Books a pressure solve of the all-speed form; one that stopped at
+    /// `[solver.pressure] max_iter` is counted (its correction is not the
+    /// solution of the pressure equation).
     pub(crate) fn compressible_solved(&mut self, iterations: usize) {
+        let limit = self.settings.pressure.max_iter;
         if let Some(st) = self.compressible.as_deref_mut() {
             st.solves += 1;
             st.iterations += iterations;
+            st.solves_at_limit += usize::from(iterations >= limit);
         }
     }
 
@@ -2218,6 +2394,54 @@ pub fn blending(value: f64, threshold: f64) -> f64 {
 
 /// The shock flux of the hybrid form (stage AS3b, D414).
 impl Flow {
+    /// The largest residual `r` of the steady outer iteration `iteration`,
+    /// for the hold of the blending factor κ of the shock flux: when `r`
+    /// has not fallen below [`HOLD_GAIN`] times its lowest value for
+    /// [`HOLD_AFTER`] iterations and κ overlaps with its values at the
+    /// start of that stretch by [`HOLD_OVERLAP`] or more, κ is held from
+    /// the next iteration on; with less overlap (the shock moved) a new
+    /// stretch starts. A held κ under which `r` stands still in the same
+    /// way is released. Nothing without the hybrid flux.
+    pub(crate) fn compressible_residual(&mut self, r: f64, iteration: usize) {
+        let Some(sh) = self
+            .compressible
+            .as_deref_mut()
+            .and_then(|st| st.shock.as_mut())
+        else {
+            return;
+        };
+        if !r.is_finite() {
+            return;
+        }
+        if sh.lowest == 0.0 || r < HOLD_GAIN * sh.lowest || sh.watched.len() != sh.kappa.len() {
+            (sh.lowest, sh.stalled) = (r, 0);
+            if sh.held.is_none() {
+                sh.watched.clone_from(&sh.kappa);
+            }
+            return;
+        }
+        sh.stalled += 1;
+        if sh.stalled < HOLD_AFTER {
+            return;
+        }
+        (sh.lowest, sh.stalled) = (r, 0);
+        if sh.held.take().is_some() {
+            sh.releases += 1;
+            sh.watched.clone_from(&sh.kappa);
+            return;
+        }
+        let (mut common, mut all) = (0.0, 0.0);
+        for (a, b) in sh.kappa.iter().zip(&sh.watched) {
+            common += a.min(*b);
+            all += a.max(*b);
+        }
+        if all > 0.0 && common >= HOLD_OVERLAP * all {
+            sh.held = Some(iteration + 1);
+        } else {
+            sh.watched.clone_from(&sh.kappa);
+        }
+    }
+
     /// The shock flux of `[compressible] flux = "hybrid"` for the current
     /// fields, once per outer iteration (after the momentum faces, whose
     /// coefficients `w.cp` and `w.cn` take its momentum part).
@@ -2280,7 +2504,16 @@ impl Flow {
     /// fields follow κ: left alone, a face at the edge of a shock can go
     /// on and off in a cycle of two iterations that never converges. In a
     /// steady run κ is therefore relaxed between the iterations
-    /// ([`BLENDING_RELAXATION`]); within a time step it only grows (the
+    /// ([`BLENDING_RELAXATION`]), and held when the run has stopped
+    /// converging all the same while the shock faces stay where they are
+    /// ([`HOLD_AFTER`], [`HOLD_OVERLAP`]; [`Flow::compressible_residual`]).
+    /// The
+    /// oblique shock of a wedge at Mach 2 and 10° (normal Mach number 1.27,
+    /// its pressure switch on the ramp of the blending function) cycles
+    /// with a period of some 22 iterations at a residual of 10⁻³ without
+    /// the hold; a slower κ (weights 0.1 and 0.02), a κ with hysteresis and
+    /// a weight that follows the residual either cycle on or leave κ where
+    /// the shock was at the start. Within a time step κ only grows (the
     /// first outer iteration of a step takes it from the fields, every
     /// later one the larger of that and the last value), so the outer
     /// iterations of a step converge with a fixed κ. Without it six of
@@ -2367,11 +2600,21 @@ impl Flow {
             squeeze[o] = squeeze[o].max(sigma);
             squeeze[n] = squeeze[n].max(sigma);
         }
+        // what the fields ask for
+        let wanted = |f: usize| {
+            let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
+            if o >= nc || n >= nc {
+                // (a halo cell: ranks come with stage AS4)
+                return 0.0;
+            }
+            blending(switch[o].max(switch[n]), sh.threshold)
+                * blending(squeeze[o].max(squeeze[n]), COMPRESSION_THRESHOLD)
+        };
+        let held = steady && sh.held.is_some() && previous.len() == ni;
         let mut faces = 0;
         for f in 0..ni {
             let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
             if o >= nc || n >= nc {
-                // (a halo cell: ranks come with stage AS4)
                 continue;
             }
             let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
@@ -2380,9 +2623,8 @@ impl Flow {
             let (uo, un) = (normal(o), normal(n));
             let wf = d.weight[f];
             let c = wf * sound(o) + (1.0 - wf) * sound(n);
-            let mut kappa = blending(switch[o].max(switch[n]), sh.threshold)
-                * blending(squeeze[o].max(squeeze[n]), COMPRESSION_THRESHOLD);
-            if previous.len() == ni {
+            let mut kappa = if held { previous[f] } else { wanted(f) };
+            if previous.len() == ni && !held {
                 if steady {
                     kappa = BLENDING_RELAXATION * kappa + (1.0 - BLENDING_RELAXATION) * previous[f];
                     if kappa < 1e-6 {
@@ -2566,6 +2808,13 @@ pub struct Summary {
     /// preconditioner).
     #[serde(skip_serializing_if = "is_zero")]
     pub multigrid_fallbacks: usize,
+    /// Of the solves, those that stopped at `[solver.pressure] max_iter`
+    /// before they reached the tolerance (stage AS3c): at supersonic
+    /// speeds the pressure equation carries its corrections with the flow,
+    /// and the Jacobi preconditioner needs about as many iterations as
+    /// there are cells along the flow.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub pressure_solves_at_limit: usize,
     /// The interior faces whose density was upwind-biased at the end of
     /// the run (a Mach number above 0.9; stage AS3), of `interior_faces`.
     #[serde(skip_serializing_if = "is_zero")]
@@ -2593,6 +2842,16 @@ pub struct Summary {
     /// outer iteration of the run.
     #[serde(skip_serializing_if = "is_zero")]
     pub shock_faces_max: usize,
+    /// With the hybrid flux in a steady run: the outer iteration from
+    /// which the blending factor of the shock flux was held, because the
+    /// run had stopped converging while the factor followed the fields
+    /// (stage AS3c); absent where it followed them to the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blending_held: Option<usize>,
+    /// The times a held blending factor was released, because the run
+    /// did not converge with it either.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub blending_releases: usize,
     /// The pressure outlets with faces whose outflow was supersonic at the
     /// end of the run: the given pressure is not imposed there (CMP006).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -2601,6 +2860,15 @@ pub struct Summary {
     /// run (Mach 1 on the face: the total state cannot push more through).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub choked_inflow: Vec<BoundaryFaces>,
+    /// The supersonic inflows (velocity inlets with `pressure`; stage
+    /// AS3c): the whole state is given on their faces.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub supersonic_inflow: Vec<BoundaryFaces>,
+    /// The velocity inlets without `pressure` with faces whose inflow was
+    /// supersonic at the end of the run: nothing fixes the pressure of
+    /// those faces (CMP012).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inflow_without_pressure: Vec<BoundaryFaces>,
     /// The fixed-pressure boundaries of a transient run that are not
     /// `non_reflecting`: they reflect pressure waves (CMP007).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -2631,6 +2899,7 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
         return Ok(None);
     }
     let acoustic_courant = fl.acoustic_courant()?;
+    fl.compressible_inflows(false)?;
     let continuity = match fl.density_time {
         Some((a, dt)) => {
             let flux = fl.dev.download(fl.f.mass_flux)?;
@@ -2691,6 +2960,7 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
         pressure_iterations: st.iterations,
         jacobi_solves: st.jacobi_solves,
         multigrid_fallbacks: st.fallbacks,
+        pressure_solves_at_limit: st.solves_at_limit,
         upwind_faces: st.upwind_faces,
         limited_faces: st.limited_faces,
         interior_faces: if st.upwind_faces > 0 || st.shock.as_ref().is_some_and(|s| s.faces_max > 0)
@@ -2708,8 +2978,21 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
         blending_threshold: st.shock.as_ref().map(|s| s.threshold),
         shock_faces: st.shock.as_ref().map_or(0, |s| s.faces),
         shock_faces_max: st.shock.as_ref().map_or(0, |s| s.faces_max),
-        supersonic_outflow: counted(|e| e.supersonic),
+        blending_held: st.shock.as_ref().and_then(|s| s.held),
+        blending_releases: st.shock.as_ref().map_or(0, |s| s.releases),
+        supersonic_outflow: counted(|e| match e.kind {
+            EdgeKind::VelocityInlet { .. } => 0,
+            _ => e.supersonic,
+        }),
         choked_inflow: counted(|e| e.choked),
+        supersonic_inflow: counted(|e| match e.kind {
+            EdgeKind::VelocityInlet { fixed: true } => e.supersonic,
+            _ => 0,
+        }),
+        inflow_without_pressure: counted(|e| match e.kind {
+            EdgeKind::VelocityInlet { fixed: false } => e.supersonic,
+            _ => 0,
+        }),
         reflecting: st.reflecting.clone(),
     }))
 }

@@ -12,7 +12,8 @@
 //! - every fluid part (fluid cells connected without a solid between them,
 //!   D194) takes its operating pressure from its own pressure boundaries:
 //!   the smallest number of its static-pressure outlets, else of its
-//!   total-pressure outlets, else of its pressure inlets; a part without a
+//!   total-pressure outlets, else of its pressure inlets, else of its
+//!   supersonic inflows (a velocity inlet with `pressure`); a part without a
 //!   pressure boundary from its `[pressure] reference_value` or
 //!   `[initial] pressure`, else 101 325 Pa. An explicit `[fluid]
 //!   operating_pressure` or `[regions.<name>] operating_pressure` wins;
@@ -280,6 +281,11 @@ fn pressure_of(bc: &BoundaryCondition) -> Option<(&Scalar, u8)> {
         BoundaryCondition::TotalPressureOutlet { total_pressure, .. } => Some((total_pressure, 1)),
         BoundaryCondition::StaticPressureInlet { pressure, .. } => Some((pressure, 2)),
         BoundaryCondition::TotalPressureInlet { total_pressure, .. } => Some((total_pressure, 3)),
+        // the static pressure of a supersonic inflow (step 33, stage AS3c)
+        BoundaryCondition::VelocityInlet {
+            pressure: Some(pressure),
+            ..
+        } => Some((pressure, 4)),
         _ => None,
     }
 }
@@ -287,7 +293,11 @@ fn pressure_of(bc: &BoundaryCondition) -> Option<(&Scalar, u8)> {
 fn pressure_of_mut(bc: &mut BoundaryCondition) -> Option<&mut Scalar> {
     match bc {
         BoundaryCondition::StaticPressureOutlet { pressure, .. }
-        | BoundaryCondition::StaticPressureInlet { pressure, .. } => Some(pressure),
+        | BoundaryCondition::StaticPressureInlet { pressure, .. }
+        | BoundaryCondition::VelocityInlet {
+            pressure: Some(pressure),
+            ..
+        } => Some(pressure),
         BoundaryCondition::TotalPressureOutlet { total_pressure, .. }
         | BoundaryCondition::TotalPressureInlet { total_pressure, .. } => Some(total_pressure),
         _ => None,

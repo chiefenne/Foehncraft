@@ -328,7 +328,7 @@ on the [key page](../keys.md) and in [recipe
 ## All-speed compressible flow
 
 The all-speed compressible form of step 33 (D414 to D420, stages AS1 to
-AS3): `[energy] density = "compressible"` makes the density follow the
+AS3c): `[energy] density = "compressible"` makes the density follow the
 local pressure, ρ(p_op + p, T), and gives the pressure equation the
 storage and the convection of the density, so that it carries sound waves
 and a gas stores an inflow. The energy equation is the conservative total
@@ -342,8 +342,9 @@ algorithm on the CPU so far. The keys are on the
 [397c](../recipes/energy.md#all-speed-compressible),
 [397d](../recipes/energy.md#all-speed-coupled),
 [397e](../recipes/energy.md#all-speed-total-energy),
-[397g](../recipes/energy.md#all-speed-boundaries) and
-[397h](../recipes/energy.md#all-speed-shock-flux); the method and what is
+[397g](../recipes/energy.md#all-speed-boundaries),
+[397h](../recipes/energy.md#all-speed-shock-flux) and
+[397i](../recipes/energy.md#all-speed-supersonic-inflow); the method and what is
 still to come are in the [step
 page](../requirements/step33-all-speed-compressible.md).
 
@@ -362,6 +363,8 @@ page](../requirements/step33-all-speed-compressible.md).
 | `flow/shock_tube_lax.toml` | generated hex 2D, 400 × 1 cells | check V2: the shock tube of Lax (1954), the gas on the left at 2378 K moving at 205 m/s through an inlet, a contact surface with a density ratio of 3.8: mean errors 1.35 %, 0.27 % and 0.29 %, the shock 0.01 cells from its place, 6.5 % overshoot behind it (pressure-based flux: 0.46 cells and 27 %) | [gallery 397h](../gallery/energy.md#all-speed-shock-flux), [recipe 397h](../recipes/energy.md#all-speed-shock-flux) |
 | `flow/shock_tube_two_rarefactions.toml` | generated hex 2D, 400 × 1 cells | check V2: one gas moving apart at Mach 0.845 to either side through two outlets, two rarefactions and a gas at rest at 27.4 % of the pressure between them (the pattern of Toro's test 2 at a lower speed; with his speeds the run fails with a negative pressure, CMP003): mean errors 0.35 %, 0.49 % and 0.35 %; no shock, the shock flux acts weakly on four faces | [gallery 397h](../gallery/energy.md#all-speed-shock-flux), [recipe 397h](../recipes/energy.md#all-speed-shock-flux) |
 | `flow/shock_tube_strong.toml` | generated hex 2D, 400 × 1 cells | check V2: a pressure ratio of 30 at 300 K, a shock of Mach 2.2 with supersonic gas (Mach 1.6) behind the rarefaction: mean errors 0.25 %, 0.66 % and 0.16 %, the shock 0.06 cells from its place, 6.2 % overshoot (pressure-based flux: 0.24 cells and 28 %); a momentum relaxation of 0.5 and up to 30 outer iterations per step; a ratio of 100 fails at the start (CMP003) | [gallery 397h](../gallery/energy.md#all-speed-shock-flux), [recipe 397h](../recipes/energy.md#all-speed-shock-flux) |
+| `flow/wedge_mach2.toml` | `meshes/wedge_10.su2` (written by `meshes/wedge.py`), 90 × 60 quadrilaterals | check V5, the supersonic inflow (a `velocity-inlet` with `pressure`) and the hybrid flux: air at Mach 2 meets a wedge of 10°; against the exact oblique shock (39.31°, p₂/p₁ = 1.7065, Mach 1.6406) the run has 1.7062 and Mach 1.6403 behind the shock, the shock within 0.35 cells of its place on two lines, 9.3 % of the jump as an overshoot (32 % with `--set compressible.flux=pressure-based`), and the wave drag and the lift of the wall to +0.6 % and +0.9 %; the blending of the shock flux is held from iteration 286 (CMP008), inlet and outlet are listed as supersonic; 595 iterations, 11 s | [gallery 397i](../gallery/energy.md#all-speed-supersonic-inflow) |
+| `flow/expansion_corner_mach2.toml` | `meshes/expansion_10.su2` (written by `meshes/wedge.py --angle -10`), 90 × 60 quadrilaterals | check V5: the same stream past a corner that turns away by 10°, against the fan of Prandtl and Meyer (rays between 30° and 14.79°, p₂/p₁ = 0.5480, Mach 2.3848 behind it): the run has 0.5421 (−1.1 %) and Mach 2.3910, the flow at −10.18°, the force on the wall to +1.2 %; at this mesh the fan is wider than the exact one and the pressure behind it waves between 0.509 and 0.569; pressure-based flux (no shock); 317 iterations, 5 s | [gallery 397i](../gallery/energy.md#all-speed-supersonic-inflow) |
 
 ## Water and steam (IAPWS-IF97)
 

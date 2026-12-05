@@ -1296,6 +1296,7 @@ impl Flow {
         }
         self.turbulence_step(Some(step))?;
         self.solve_scalars(None, &mut res)?;
+        self.compressible_residual(res.max(), self.iteration);
         Ok(res)
     }
 }

@@ -584,6 +584,15 @@ pub enum BoundaryCondition {
         /// expression (D53).
         #[serde(default)]
         normal_velocity: Option<Scalar>,
+        /// The static pressure (Pa) of a supersonic inflow of the all-speed
+        /// form (step 33, stage AS3c): a number or an expression (D53).
+        /// Every wave of a supersonic inflow runs into the domain, so the
+        /// boundary gives the whole state: the velocity, this pressure and
+        /// the temperature of `[boundary.<name>.energy]`. Without the key
+        /// the pressure of the faces comes from the cells, as a subsonic
+        /// inflow needs it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pressure: Option<Scalar>,
         /// Profile instead of a constant.
         #[serde(default)]
         profile: Option<InletProfile>,
@@ -935,6 +944,19 @@ impl BoundaryCondition {
             } => Some(*relaxation_length),
             _ => None,
         }
+    }
+
+    /// True for a velocity inlet with `pressure`: the supersonic inflow of
+    /// the all-speed form (step 33, stage AS3c), which gives the whole
+    /// state at the boundary.
+    pub fn is_supersonic_inlet(&self) -> bool {
+        matches!(
+            self,
+            Self::VelocityInlet {
+                pressure: Some(_),
+                ..
+            }
+        )
     }
 
     /// True when the condition gives `relaxation_length`.
@@ -1371,6 +1393,7 @@ impl BoundaryCondition {
             BoundaryCondition::VelocityInlet {
                 velocity,
                 normal_velocity,
+                pressure,
                 ..
             } => {
                 if let Some(u) = velocity {
@@ -1378,6 +1401,9 @@ impl BoundaryCondition {
                 }
                 if let Some(u) = normal_velocity {
                     v.normal_velocity = Some(one(u, "normal_velocity", field)?);
+                }
+                if let Some(p) = pressure {
+                    v.pressure = Some(one(p, "pressure", field)?);
                 }
             }
             BoundaryCondition::MassFlowInlet { mass_flow, .. } => {
@@ -1417,12 +1443,17 @@ impl BoundaryCondition {
         }
     }
 
-    /// The prescribed pressure or total pressure at `x`.
+    /// The prescribed pressure or total pressure at `x` (of a velocity
+    /// inlet: the static pressure of a supersonic inflow, if given).
     pub fn pressure_at(&self, vals: Option<&Values>, x: [f64; 3], t: f64) -> f64 {
         let p = vals.and_then(|v| v.pressure.as_ref());
         match self {
             BoundaryCondition::StaticPressureInlet { pressure, .. }
-            | BoundaryCondition::StaticPressureOutlet { pressure, .. } => sval(pressure, p, x, t),
+            | BoundaryCondition::StaticPressureOutlet { pressure, .. }
+            | BoundaryCondition::VelocityInlet {
+                pressure: Some(pressure),
+                ..
+            } => sval(pressure, p, x, t),
             BoundaryCondition::TotalPressureInlet { total_pressure, .. }
             | BoundaryCondition::TotalPressureOutlet { total_pressure, .. } => {
                 sval(total_pressure, p, x, t)
@@ -2851,8 +2882,15 @@ pub fn arrays<'a>(
                         set_ub(wall);
                     }
                 }
-                BoundaryCondition::VelocityInlet { .. } => {
+                BoundaryCondition::VelocityInlet { pressure, .. } => {
                     set_ub(inlet_velocity(bc, vals, geo, f, at, &ext).unwrap_or([0.0; 3]));
+                    // a supersonic inflow (step 33, stage AS3c): the
+                    // pressure of the face is given too; the flux stays
+                    // that of the velocity
+                    if pressure.is_some() {
+                        a.pb_rule[fb] = PB_FIXED;
+                        a.pset[fb] = bc.pressure_at(vals, xf, at.t);
+                    }
                 }
                 BoundaryCondition::MassFlowInlet { .. } => {
                     let mass_flow = bc.mass_flow_at(vals, at.t);

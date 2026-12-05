@@ -29,6 +29,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 397e | [Compression heats a gas: sound at its true speed, a tube pumped up and the work of a lid (the total energy)](#all-speed-total-energy) | step 33 | `[energy] density = "compressible"`, `flow.json` `density.compressible.total_energy` |
 | 397g | [A nozzle with a normal shock: total conditions at the inlet, a supersonic outlet, and open ends that let sound out](#all-speed-boundaries) | step 33 | `total_temperature`, `non_reflecting`, `relaxation_length`, `[compressible] limiter`, `time.max_acoustic_cfl`, fields `mach` … `entropy`, CMP004–CMP007 |
 | 397h | [Shocks without ringing: the hybrid flux in a nozzle and in four shock tubes](#all-speed-shock-flux) | step 33 | `[compressible] flux = "hybrid"`, `blending_threshold`, `[analytic] type = "shock-tube"`, field `flux_blending`, CMP008 |
+| 397i | [A wedge and an expansion corner at Mach 2: the supersonic inflow against the oblique shock and the Prandtl–Meyer fan](#all-speed-supersonic-inflow) | step 33 | `velocity-inlet` with `pressure`, `flow.json` `supersonic_inflow`, `blending_held`, `pressure_solves_at_limit`, CMP011, CMP012 |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -1518,7 +1519,8 @@ leave nearly a vacuum between them (Toro's test 2, Mach 2.7 apart; Mach
 100 at one temperature stop in their first steps with a negative
 pressure (CMP003). Behind the shocks of the Lax tube and of the ratio 30
 some 6 % of the jump are left as an overshoot. The supersonic wedge
-(check V5) needs a supersonic inflow and is the next stage.
+(check V5) needs a supersonic inflow: [gallery
+397i](#all-speed-supersonic-inflow).
 `"pressure-based"` stays the default; more in [recipe
 397h](../recipes/energy.md#all-speed-shock-flux).
 
@@ -1547,6 +1549,118 @@ python3 -m tools.plot.shock_flux docs/figures/gallery --plane output/plane_hybri
     --tubes output/tube_sod_pb output/tube_sod output/tube_lax_pb output/tube_lax \
         output/tube_two_rarefactions_pb output/tube_two_rarefactions \
         output/tube_strong_pb output/tube_strong
+```
+
+---
+
+<a id="all-speed-supersonic-inflow"></a>
+## 397i. A wedge and an expansion corner at Mach 2: the supersonic inflow against the oblique shock and the Prandtl–Meyer fan
+
+<img src="../figures/gallery/wedge_fields.png" alt="Four panels of air at Mach 2 flowing from the left along a wall that turns upwards by 10 degrees at x = 0.5 m, in a channel 1.5 m long and 1 m high. Top left, the Mach number: red (2.0) in front of a straight band that runs from the corner up to the right at 39 degrees, dark blue (1.64) between the band and the wedge, with a thin light blue line of cells along the wedge surface; a dashed black line, the exact shock, lies in the middle of the band. Top right, the pressure over that of the inflow: blue (1.0) in front of the same band, dark red (1.7) behind it. Bottom left, the share of the shock flux: blue (zero) everywhere but for a band three to four cells wide along the shock, coloured from light blue to red (0.2 to 1). Bottom right, a plot of the pressure against the height y at x = 1.4 m: the exact curve is a step from 1.0 to 1.71 at y = 0.74 m; the blue dots of the hybrid flux cross the step in five cells and rise to 1.77 before they settle on 1.71; the red dots of the pressure-based flux rise to 1.94 and swing three times around 1.71" width="800" height="491">
+
+<img src="../figures/gallery/expansion_fields.png" alt="Two panels of air at Mach 2 flowing from the left along a wall that turns downwards by 10 degrees at x = 0.5 m. Left, the Mach number: dark blue (2.0) in the upper left part, then a fan of coloured bands that opens from the corner to the right, through light blue, green and yellow to orange (2.38) along the turned wall, with a small dark red spot (2.5) right behind the corner; two dashed black lines from the corner, at 30 and at 14.8 degrees, mark the first and the last ray of the exact fan, and the colours change between them and a little outside. Right, the pressure over that of the inflow: red (1.0) above the fan, falling through orange, yellow and green inside it to blue (0.55) along the turned wall, with slightly darker and lighter blue stripes parallel to the wall" width="800" height="337">
+
+<img src="../figures/gallery/wedge_profiles.png" alt="Two plots. Left, the pressure over that of the inflow against the height y at x = 1.4 m of the expansion corner: the exact curve is 0.548 up to y = 0.24 m, rises in a straight ramp to 1.0 at y = 0.52 m and stays there; the blue dots follow the ramp, round its upper corner between 0.5 and 0.65 m, undershoot to 0.51 at the lower corner and swing between 0.51 and 0.57 below it. Right, the pressure along the flow of both cases with the exact curves in black: the wedge at y = 0.4 m, a step from 1.0 to 1.71 at x = 0.99 m that the blue dots cross in six cells with one overshoot to 1.76; the expansion corner at y = 0.1 m, a curved fall from 1.0 at x = 0.67 m to 0.548 at 0.88 m, which the red dots begin earlier, at 0.55 m, and finish later, near 1.0 m, before they dip to 0.50 and come back to 0.56 at the outlet" width="800" height="320">
+
+**A supersonic inflow (step 33, stage AS3c).** Gas that enters faster
+than sound brings everything with it: no wave runs back to the inlet, so
+the boundary must give velocity, temperature and pressure. A
+`velocity-inlet` of the all-speed form takes the third one as `pressure`:
+
+```toml
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = [694.4015, 0.0, 0.0]   # Mach 2 at 300 K
+pressure = 101325.0               # the static pressure of the stream
+[boundary.inlet.energy]
+temperature = 300.0
+```
+
+The run computes the Mach number of the inflow normal to every face of
+such an inlet. Below Mach 1 on any face it stops (CMP011, with the
+number of faces and the lowest Mach number): a subsonic inflow takes its
+pressure from the domain, and a given one would contradict it. Without
+`pressure` a velocity inlet is the subsonic one it always was; if its
+inflow is supersonic, the run lists it (CMP012). On the wedge below such
+an inlet let the pressure of the inflow drift to twice the intended one.
+
+**The wedge (top picture, check V5).** `wedge_mach2.toml`: air at Mach
+2, 300 K and 101 325 Pa meets a wedge of 10° on 90 × 60 cells. The exact
+flow is a straight shock at 39.31° from the corner with a uniform state
+behind it (Anderson 2003; NACA Report 1135):
+
+| | exact | hybrid flux | pressure-based flux |
+|---|---|---|---|
+| Pressure behind the shock / inflow | 1.7065 | 1.7062 | 1.7019 |
+| Mach number behind the shock | 1.6406 | 1.6403 | 1.6424 |
+| Flow angle behind the shock | 10° | 9.999° | 9.944° |
+| Shock from its exact place, across and along the flow | – | +0.02 and +0.35 cells | −0.69 and +0.83 cells |
+| Largest pressure above the exact one, of the jump | – | 9.3 % | 32.2 % |
+| Outer iterations, run time | – | 595, 11 s | 426, 7.5 s |
+
+The force on the wedge is the pressure rise on its surface, the wave
+drag: 127.0 N and −722.5 N per 10 mm of depth against the exact 126.2 N
+and −715.9 N (+0.6 % and +0.9 %). The mass flow is the given
+8.170 kg/s and leaves to 3 × 10⁻⁹.
+
+**A weak oblique shock and the blending.** This shock is weak (Mach 1.27
+normal to it) and lies across the mesh, so the shock flux of [gallery
+397h](#all-speed-shock-flux) acts with a share between 0.2 and 1 (bottom
+left), and the share and the shock drive each other in a cycle: the
+residual stays at 10⁻³. The run notices that it has stopped converging
+(200 iterations without progress while the marked faces stay largely the
+same), holds the share as it stands and converges with it; it says so in
+its limitations: "CMP008 the shock flux of the hybrid form acted on 978
+of the 10650 interior faces at the end of the run (9.2 %; at most 994
+during the run) … its blending factor is held since outer iteration
+286". A tenth of the jump stays as an overshoot, against 1 to 2.5 %
+behind the normal shocks of the nozzle; the pressure-based flux leaves a
+third.
+
+**The expansion corner (middle and bottom picture, check V5).**
+`expansion_corner_mach2.toml`: the same stream past a corner that turns
+away by 10°. The exact flow is the fan of Prandtl and Meyer: straight
+rays from the corner between 30° and 14.79°, each with its own state,
+and a uniform flow along the wall behind them. An expansion has no
+shock, so the case runs with the default flux.
+
+| | exact | run |
+|---|---|---|
+| Pressure behind the fan / inflow | 0.5480 | 0.5421 (−1.1 %) |
+| Mach number behind the fan | 2.3848 | 2.3910 |
+| Flow angle behind the fan | −10° | −10.18° |
+| Force on the wall | 80.75 N, 458.0 N | +1.1 %, +1.2 % |
+| Outer iterations, run time | – | 317, 5 s |
+
+**What the pictures also show.** At 60 cells across, the fan is wider
+than the exact one: its first ray is rounded over about seven cells, and
+behind the last ray the pressure waves between 0.509 and 0.569 of the
+inflow pressure around the exact 0.548, in stripes that start at the
+corner cell (Mach 2.53 there against 2.38). On 120 × 80 cells the
+pressure behind the fan is 0.5434. Behind the corner of the wedge one
+row of cells at the wall keeps Mach 1.72 instead of 1.64, and faint
+streaks run behind the shock. These are limits of the scheme at this
+mesh, listed with the feature.
+
+**The pressure solve.** Where the flow is supersonic the multigrid of
+the pressure equation does not fit its matrix. Both cases set
+`[solver.pressure] preconditioner = "jacobi"` and `max_iter = 300` (more
+than the cells along the flow), which is also three times as fast on
+the expansion corner. A
+pressure solve that stops at its limit is counted (`flow.json`
+`pressure_solves_at_limit`), and a run that fails after such solves says
+so in its error. More in [recipe
+397i](../recipes/energy.md#all-speed-supersonic-inflow).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/wedge_mach2.toml --out output/wedge
+target/release/foehn flow examples/cases/flow/wedge_mach2.toml --out output/wedge_pb \
+    --set compressible.flux=pressure-based
+target/release/foehn flow examples/cases/flow/expansion_corner_mach2.toml --out output/expansion
+pip install matplotlib h5py numpy
+python3 -m tools.plot.wedge_exact output/wedge output/wedge_pb output/expansion
+python3 -m tools.plot.wedge_flow docs/figures/gallery output/wedge output/wedge_pb output/expansion
 ```
 
 ---
