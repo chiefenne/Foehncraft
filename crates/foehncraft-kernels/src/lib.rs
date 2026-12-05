@@ -45,6 +45,10 @@
 //! - [`realfluid`]: the Peng-Robinson equation of state of a mixture, its
 //!   fugacities and departure enthalpies and the phase equilibrium at a
 //!   droplet surface at high pressure (ECN Spray A, SA1);
+//! - [`cubic`]: the cubic equations of state of one gas (Peng–Robinson,
+//!   Soave–Redlich–Kwong) for the all-speed compressible form (step 33,
+//!   stage AS4b): density, its derivatives, departure functions, speed of
+//!   sound;
 //! - [`species`]: the properties of an ideal-gas mixture (stage SF1):
 //!   NASA-7 specific heat, Chapman–Enskog viscosity, Wilke and Mathur rules;
 //! - [`motion`]: the geometry of a moving mesh (engine stage EN0): node
@@ -80,6 +84,7 @@ pub mod blas;
 pub mod boiling;
 pub mod breakup;
 pub mod chemistry;
+pub mod cubic;
 pub mod distortion;
 pub mod entry;
 pub mod evaporation;

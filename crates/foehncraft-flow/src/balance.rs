@@ -814,6 +814,14 @@ pub mod names {
     /// Of the source of the total energy, per boundary: the kinetic energy
     /// the flow carries in.
     pub const KINETIC_FLOW: &str = "kinetic energy convected";
+    /// Of the source of the total energy of a real gas (stage AS4b): the
+    /// storage of the departure of the enthalpy from the ideal gas,
+    /// d(M (h − h^ig))/dt.
+    pub const TOTAL_DEPARTURE: &str =
+        "of the total energy: storage of the real-gas enthalpy departure";
+    /// Of the source of the total energy of a real gas, per boundary: the
+    /// departure of the enthalpy the flow carries in.
+    pub const DEPARTURE_FLOW: &str = "real-gas enthalpy departure convected";
     /// The heat release of the reactions of a reacting flow (SF2b/SF3).
     pub const REACTION_HEAT: &str = "reaction heat release";
     /// Thermal radiation absorbed less emitted (R1b) as a volume row.
@@ -1155,11 +1163,17 @@ pub fn thermal_account(
             .push(part(names::TOTAL_KINETIC, None, te.kinetic_storage));
         a.terms
             .push(part(names::TOTAL_LEVELS, None, te.enthalpy_levels));
+        // (a real gas, stage AS4b)
+        if te.departure_storage != 0.0 {
+            a.terms
+                .push(part(names::TOTAL_DEPARTURE, None, te.departure_storage));
+        }
         for b in &te.boundaries {
             for (name, v) in [
                 (names::WALL_WORK, b.wall_work),
                 (names::KINETIC_FLOW, b.kinetic_flow),
                 (names::VISCOUS_WORK, b.viscous_work),
+                (names::DEPARTURE_FLOW, b.departure_flow),
             ] {
                 if v != 0.0 {
                     a.terms.push(part(name, Some(&b.boundary), v));

@@ -4208,7 +4208,14 @@ pub fn run_steered(
         };
         let fl_host = out_sol!();
         let sol = &fl_host;
-        let errors = analytic.map(|a| error_norms(sol, &mesh, &geo, &a, dimension(&case)));
+        // (the shock tube of `[analytic]` is that of an ideal gas: with a
+        // real gas, step 33 stage AS4b, its two states are the start only,
+        // and `tools/plot/real_gas_exact.py` holds the exact solution)
+        let real_gas = crate::compressible::wanted(&case)
+            && crate::density::fluid_curve(&case).is_ok_and(|(c, _)| c.cubic().is_some());
+        let errors = analytic
+            .filter(|_| !real_gas)
+            .map(|a| error_norms(sol, &mesh, &geo, &a, dimension(&case)));
         let mut verification = crate::console::Frame::new("Verification").summary();
         if let Some(e) = &errors {
             verification.push_kv(

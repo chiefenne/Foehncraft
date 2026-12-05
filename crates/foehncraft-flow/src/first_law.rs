@@ -353,6 +353,7 @@ fn total_energy(b: &Balance, a: &Account, kinetic: Option<&Account>, unit: &str)
         names::TOTAL_PRESSURE,
         names::TOTAL_KINETIC,
         names::TOTAL_LEVELS,
+        names::TOTAL_DEPARTURE,
     ];
     for t in &a.terms {
         match (t.kind, t.name.as_str(), t.boundary.as_deref()) {
@@ -362,7 +363,9 @@ fn total_energy(b: &Balance, a: &Account, kinetic: Option<&Account>, unit: &str)
                     fl.push(Group::Work, &t.name, Some(bn), t.value);
                 }
             }
-            (TermKind::Part, names::KINETIC_FLOW, Some(bn)) => fl.crossing(&t.name, bn, t.value),
+            (TermKind::Part, names::KINETIC_FLOW | names::DEPARTURE_FLOW, Some(bn)) => {
+                fl.crossing(&t.name, bn, t.value)
+            }
             (TermKind::Part | TermKind::Internal, ..) => {
                 fl.push(Group::Internal, &t.name, t.boundary.as_deref(), t.value)
             }
@@ -394,6 +397,16 @@ fn total_energy(b: &Balance, a: &Account, kinetic: Option<&Account>, unit: &str)
         None,
         -part(names::TOTAL_PRESSURE),
     );
+    // a real gas (stage AS4b): the departure of its enthalpy
+    let departure = part(names::TOTAL_DEPARTURE);
+    if departure != 0.0 {
+        fl.push(
+            Group::Storage,
+            "real-gas enthalpy departure",
+            None,
+            departure,
+        );
+    }
     if let Some(k) = kinetic {
         fl.push(
             Group::Internal,
@@ -781,6 +794,47 @@ mod tests {
     /// time-level terms = 3 + 12 − 0.5 + 0.25 = 14.75 W, which the heat
     /// balance stores. Read as the first law of Σ V (ρ (h + K) − p): the
     /// work of the wall is the change of enthalpy + kinetic energy − pV.
+    /// A real gas (step 33, stage AS4b): the departure of its enthalpy
+    /// from the ideal gas is stored in the domain and carried through the
+    /// boundaries; the first law of the total energy lists both, and the
+    /// heat balance in h_s(T) closes with them.
+    #[test]
+    fn total_energy_lists_the_real_gas_departure() {
+        use crate::scalar::{TotalEnergyBalance, TotalEnergyBoundary};
+        // source = −departure_storage + Σ departure_flow = −2 + 3
+        let mut e = crate::scalar::EnergyBalance {
+            source: 1.0,
+            total_energy: Some(TotalEnergyBalance {
+                source: 1.0,
+                exchange: 1.0,
+                departure_storage: 2.0,
+                boundaries: vec![TotalEnergyBoundary {
+                    boundary: "inlet".into(),
+                    departure_flow: 3.0,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        e.storage = Some(1.0);
+        let b = Balance {
+            accounts: vec![crate::balance::thermal_account(&e, &[])],
+            ..Default::default()
+        };
+        let f = domain(&b, "W", false);
+        assert!(f.conservative);
+        assert_eq!(f.storage, 3.0);
+        assert_eq!(f.e_in, 3.0);
+        assert_eq!(f.balance, 0.0);
+        let row = |n: &str| f.rows.iter().find(|r| r.name == n).unwrap();
+        assert_eq!(row("real-gas enthalpy departure").value, 2.0);
+        assert_eq!(row("enthalpy").value, 1.0);
+        let flow = row(names::DEPARTURE_FLOW);
+        assert_eq!(flow.boundary.as_deref(), Some("inlet"));
+        assert_eq!(flow.value, 3.0);
+    }
+
     #[test]
     fn total_energy_lists_the_work_on_the_moving_wall() {
         use crate::scalar::{TotalEnergyBalance, TotalEnergyBoundary};
@@ -792,6 +846,7 @@ mod tests {
                 pressure_storage: 3.0,
                 kinetic_storage: 0.5,
                 enthalpy_levels: 0.25,
+                departure_storage: 0.0,
                 boundaries: vec![TotalEnergyBoundary {
                     boundary: "piston".into(),
                     wall_work: 12.0,

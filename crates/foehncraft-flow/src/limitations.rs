@@ -282,6 +282,10 @@ pub fn features_in_use(case: &FlowCase) -> Vec<&'static str> {
         if case.mesh_motion.is_some() {
             f.push("compressible.moving_mesh");
         }
+        // stage AS4b: a real gas with a cubic equation of state
+        if crate::density::fluid_curve(case).is_ok_and(|(c, _)| c.cubic().is_some()) {
+            f.push("compressible.real_gas");
+        }
     }
     let solid = case
         .regions
@@ -992,6 +996,7 @@ mod tests {
             "compressible.boundaries",
             "compressible.hybrid_flux",
             "compressible.moving_mesh",
+            "compressible.real_gas",
             "cht.transient",
             "cht.steady",
             "cht.turbulent",

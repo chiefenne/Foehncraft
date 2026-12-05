@@ -147,6 +147,11 @@ pub struct Variable {
     /// The factor p_abs/p_op of the all-speed form per cell and per
     /// boundary face (`None` in the low-Mach form: p₀ for all cells).
     pressure: Option<(Vec<f64>, Vec<f64>)>,
+    /// The gas of a cubic equation of state (step 33, stage AS4b): in the
+    /// all-speed form ρ(p, T) of the local pressure from it (`None` for
+    /// any other density; the low-Mach form takes ρ(T) at the operating
+    /// pressure from the curve).
+    cubic: Option<foehncraft_kernels::cubic::Gas>,
 }
 
 /// The equation of state of one further fluid of a case of several fluids
@@ -311,6 +316,20 @@ impl Variable {
         self.pm_over_r.map(|pmr| self.p_op / pmr)
     }
 
+    /// The gas of a cubic equation of state (step 33, stage AS4b; `None`
+    /// for any other density).
+    pub(crate) fn cubic(&self) -> Option<foehncraft_kernels::cubic::Gas> {
+        self.cubic
+    }
+
+    /// The state of the real gas at the absolute pressure `p` (Pa) and the
+    /// temperature `t` (K): density, its derivatives and the departure
+    /// functions (`None` without a cubic equation of state, or where it has
+    /// no state there).
+    pub(crate) fn real_state(&self, p: f64, t: f64) -> Option<foehncraft_kernels::cubic::State> {
+        self.cubic?.state(p, t)
+    }
+
     /// Sets the factor M/M_fluid of a species mixture per cell and per
     /// boundary face (stage SF1), for the next refresh.
     pub fn set_molar(&mut self, f: Option<(Vec<f64>, Vec<f64>)>) {
@@ -403,14 +422,24 @@ impl Variable {
                 .exact_sum();
             self.p0 = self.mass * self.p_op / s;
         }
-        self.rho = match self.pressure.is_some() {
+        self.rho = match (self.pressure.is_some(), self.cubic) {
+            // the all-speed form with a real gas (stage AS4b): ρ(p, T) of
+            // the cubic equation at the local pressure (NaN where it has no
+            // state: the pressure factor has stopped the run before, CMP009)
+            (true, Some(gas)) => t
+                .iter()
+                .enumerate()
+                .map(|(c, &tc)| {
+                    gas.density(self.p_op * self.pc(c), tc).unwrap_or(f64::NAN) * self.fc(c)
+                })
+                .collect(),
             // the all-speed form: the local pressure (step 33)
-            true => t
+            (true, None) => t
                 .iter()
                 .enumerate()
                 .map(|(c, &tc)| self.at_cell(c, tc) * self.fc(c) * self.pc(c))
                 .collect(),
-            false => t
+            (false, _) => t
                 .iter()
                 .enumerate()
                 .map(|(c, &tc)| self.at_cell(c, tc) * self.fc(c))
@@ -424,6 +453,11 @@ impl Variable {
                     let w = self.weight[f];
                     w * self.rho[self.owner[f] as usize]
                         + (1.0 - w) * self.rho[self.neighbour[f] as usize]
+                } else if let (true, Some(gas)) = (self.pressure.is_some(), self.cubic) {
+                    let fb = f - ni;
+                    gas.density(self.p_op * self.pb(fb), tb[fb])
+                        .unwrap_or(f64::NAN)
+                        * self.fb(fb)
                 } else if self.pressure.is_some() {
                     self.at_bface(f - ni, tb[f - ni]) * self.fb(f - ni) * self.pb(f - ni)
                 } else {
@@ -911,6 +945,7 @@ pub fn setup(
     let ni = d.n_interior;
     let mut v = Variable {
         pm_over_r: curve.ideal_gas(),
+        cubic: curve.cubic(),
         curve,
         p_op: cond.pressure,
         p0: cond.pressure,

@@ -4013,11 +4013,12 @@ impl Flow {
         let flows = self.periodic_mass_flow()?;
         let conv = self.convecting_flux()?;
         // the all-speed form (step 33): the source of the total energy
-        if let Some((q, shock)) = self.total_energy_source(conv)?
+        if let Some((q, shock, capacity)) = self.total_energy_source(conv)?
             && let Some(sc) = self.scalars.as_mut()
         {
             sc.set_total_energy(Some(q));
             sc.set_shock_faces(shock);
+            sc.set_capacity_ratio(capacity);
         }
         // the moist porous matrices: their rates at the iterate
         crate::moisture::prepare(self, step)?;

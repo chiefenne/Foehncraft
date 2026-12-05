@@ -865,6 +865,13 @@ struct EnergyField {
     /// ([`crate::simplec::Flow::total_energy_source`]). It holds the work
     /// of the viscous stress, so `viscous_heating` is not read with it.
     total_energy: Option<Vec<f64>>,
+    /// The all-speed form with a real gas (stage AS4b): c_p/c_p^ig per
+    /// cell (with the halo), set by the flow before each energy solve. The
+    /// heat capacity of the matrix (ρ c_p and the heat capacity flux) takes
+    /// the c_p of the real gas, the h-form correction keeps the residual
+    /// that of h_s(T): the departure of the enthalpy is in the source of
+    /// the total energy.
+    capacity_ratio: Option<Vec<f64>>,
     /// The all-speed form with the hybrid flux (stage AS3b): the
     /// coefficient k ρ̄ c̄_p (W/K) per interior face of the temperature part
     /// k ρ̄ c̄_p (T_P − T_N) of the shock flux, implicit in the matrix; set
@@ -3156,6 +3163,14 @@ impl Scalars {
         }
     }
 
+    /// Sets the ratio c_p/c_p^ig of a real gas per cell (with the halo;
+    /// the all-speed form, stage AS4b): it acts in the next energy solve.
+    pub fn set_capacity_ratio(&mut self, v: Option<Vec<f64>>) {
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.capacity_ratio = v;
+        }
+    }
+
     /// Sets the coefficients (W/K per interior face) of the temperature
     /// part of the shock flux of the all-speed form (stage AS3b): they act
     /// in the next energy solve.
@@ -4752,6 +4767,7 @@ impl Scalars {
             reaction_linear: None,
             var_rho: None,
             total_energy: None,
+            capacity_ratio: None,
             shock_faces: None,
             porous,
             mats,
@@ -5258,6 +5274,22 @@ fn refresh_energy(
             e.k_face.copy_from_slice(&mx.k_face);
         }
     }
+    // a real gas (step 33, stage AS4b): the c_p of its equation of state in
+    // the heat capacity of the matrix, c_p^ig times the ratio of the cell
+    // (interpolated on an interior face, of the owner on a boundary face);
+    // the h-form correction below keeps the residual that of h_s
+    if let Some(r) = e.capacity_ratio.as_ref().filter(|r| r.len() >= nc) {
+        for (c, x) in e.cp_cell.iter_mut().enumerate() {
+            *x *= r[c];
+        }
+        for (f, x) in e.cp_face.iter_mut().enumerate() {
+            let o = e.owner[f] as usize;
+            *x *= match (f < ni).then(|| e.neighbour[f] as usize) {
+                Some(n) if n < r.len() => e.weight[f] * r[o] + (1.0 - e.weight[f]) * r[n],
+                _ => r.get(o).copied().unwrap_or(1.0),
+            };
+        }
+    }
     for (what, vals, ts, cell) in [
         ("specific_heat", &e.cp_cell, &tv, true),
         ("specific_heat", &e.cp_face, &tf, false),
@@ -5511,7 +5543,7 @@ fn refresh_energy(
         // material's, the enthalpy of the diffusing species and the
         // standard heat of reaction
         let mix = e.mix_h.take();
-        if mix.is_some() || e.h.iter().any(|h| !h.is_constant()) {
+        if mix.is_some() || e.h.iter().any(|h| !h.is_constant()) || e.capacity_ratio.is_some() {
             // on ranks `tv` holds the halo cells too (their material is
             // the fluid's, `mc`); the correction of a halo cell belongs to
             // its own rank
@@ -6272,8 +6304,11 @@ pub struct EnergyBalance {
 ///
 /// ```text
 /// source = pressure_storage − kinetic_storage + enthalpy_levels
-///          + Σ (wall_work + kinetic_flow + viscous_work) ,
+///          − departure_storage
+///          + Σ (wall_work + kinetic_flow + viscous_work + departure_flow) ,
 /// ```
+///
+/// (the departures of a real gas, stage AS4b, zero for an ideal gas)
 ///
 /// so that the heat balance conduction + convection + source = storage is
 /// the first law of the total energy Σ V (ρ (h_s + ½|u|²) − p): its change
@@ -6296,6 +6331,11 @@ pub struct TotalEnergyBalance {
     /// What the storage of the heat balance (M dh/dt + h dM/dt) is above
     /// d(M h)/dt with the weights of the time scheme.
     pub enthalpy_levels: f64,
+    /// A real gas (stage AS4b): the storage of the departure of the
+    /// enthalpy from the ideal gas, d(M (h − h^ig))/dt (zero for an ideal
+    /// gas and in a steady run).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub departure_storage: f64,
     /// The boundaries with a part that is not zero.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub boundaries: Vec<TotalEnergyBoundary>,
@@ -6315,6 +6355,10 @@ pub struct TotalEnergyBoundary {
     /// The work of the viscous stress on the boundary velocity (a wall
     /// that slides or moves).
     pub viscous_work: f64,
+    /// A real gas (stage AS4b): the departure of the enthalpy from the
+    /// ideal gas that the flow carries in.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub departure_flow: f64,
 }
 
 impl TotalEnergyBalance {
@@ -6334,8 +6378,17 @@ impl TotalEnergyBalance {
                 wall_work: sum(&p.wall_work),
                 kinetic_flow: sum(&p.kinetic_flow),
                 viscous_work: sum(&p.viscous_work),
+                departure_flow: if p.departure_flow.len() == nb {
+                    sum(&p.departure_flow)
+                } else {
+                    0.0
+                },
             };
-            if row.wall_work != 0.0 || row.kinetic_flow != 0.0 || row.viscous_work != 0.0 {
+            if row.wall_work != 0.0
+                || row.kinetic_flow != 0.0
+                || row.viscous_work != 0.0
+                || row.departure_flow != 0.0
+            {
                 boundaries.push(row);
             }
         }
@@ -6345,6 +6398,7 @@ impl TotalEnergyBalance {
             pressure_storage: p.pressure_storage,
             kinetic_storage: p.kinetic_storage,
             enthalpy_levels: p.enthalpy_levels,
+            departure_storage: p.departure_storage,
             boundaries,
         })
     }
