@@ -56,12 +56,6 @@
   <tr>
     <td colspan="3"><a href="docs/gallery/sprays.md#spray-g"><img src="assets/readme/hero_spray_g_cutaway.jpg" alt="The eight plumes of the ECN Spray G gasoline injector in 3D at 0.4 ms, cut open along the plane of plumes 1 and 5 under the injector: drops as spheres coloured by their diameter, liquid blobs at the holes breaking up into clouds of small drops with larger drops at the plume heads; behind them the plane shows the fuel vapour on one side and the gas cooled by evaporation on the other, with labels and colour bars" width="900" height="506"></a></td>
   </tr>
-  <tr>
-    <td colspan="3" align="center"><a href="docs/gallery/flow.md#curved-blades"><img src="assets/readme/hero_curved_rotor.jpg" alt="Vorticity around a rotor with seven curved blades on a sliding mesh, with the polyhedral cells and the imprinted interface circle" width="446" height="446"></a> <a href="docs/gallery/radiation.md#furnace-paths"><img src="assets/readme/hero_furnace_radiation.jpg" alt="Box furnace in 3D with seven cooled tubes under the roof: the walls coloured by the net radiative flux, and Monte Carlo bundle paths crossing the chamber" width="446" height="446"></a></td>
-  </tr>
-  <tr>
-    <td colspan="3"><a href="docs/gallery/energy.md#cht-turbulent"><img src="assets/readme/hero_heat_sink.jpg" alt="Temperature and streamlines around a finned aluminium heat sink in a turbulent air channel: warm air trapped in the vortices between the fins and a long recirculation behind the last fin" width="900" height="213"></a></td>
-  </tr>
 </table>
 
 <sub>Real results of Foehncraft, each linked to its entry: a flattened laptop
@@ -73,9 +67,7 @@ the same heat exchanger with hot air, water and steel in one conjugate case; the
 eight plumes of the ECN Spray G gasoline injector under its drawn tip, from
 the first drops to 1.2 ms, and one plume up close (Lagrangian parcels with
 KH-ACT breakup and collisions, drops sized by their diameter and coloured by
-their speed); a rotor with seven curved blades on a sliding mesh; Monte Carlo
-radiation in a box furnace with cooled tubes; a finned heat sink in turbulent
-air (conjugate heat transfer, k-ω SST).</sub>
+their speed).</sub>
 
 ## From one sentence to a moving rotor
 
