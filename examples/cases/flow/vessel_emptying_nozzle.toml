@@ -35,7 +35,7 @@
 # sonic and the law ends (after 27.8 ms; the run stops before).
 #
 # Settings: the cells at the throat are 0.5 mm high and 2.5 mm long, so
-# the acoustic Courant number is 12.6 across them at this step (CMP010
+# the acoustic Courant number is 12 to 13 across them at this step (CMP010
 # lists it; along the nozzle it is 3). At that number the outer iterations
 # of a step with a shock need the momentum relaxation of 0.7 (with a step
 # of 2e-6 s, a number of 2.6, they converge without it; with 5e-6 s they

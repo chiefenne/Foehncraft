@@ -37,6 +37,7 @@ instead.
 - [Near-body refinement](#refine)
 - [Shocks in the all-speed form](#all-speed-shocks)
 - [Moving meshes with the all-speed form](#all-speed-moving-mesh)
+- [Restart and time steps of the all-speed form](#all-speed-restart)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -1154,11 +1155,16 @@ Found in stage AS3b of step 33 (the hybrid flux, 2026-12-04; numbers in
   smeared over ten cells), the pressure switch alone (ringing left, or
   the rarefaction smeared).
 - **A time step with a shock must be converged.** Three outer
-  iterations without relaxation, fine for sound waves, put the shock of
-  the Sod tube 20 cells from its place (with a warning, BAL001); four to
-  six end with a negative pressure (CMP003), with either flux; more
-  pressure correctors do not help. A momentum relaxation of 0.7 with up
-  to 25 outer iterations and a tolerance converges every step.
+  iterations, fine for sound waves, leave the mass account of the steps
+  of the Sod tube open at 3·10⁻⁴ (BAL001, and the run fails with the mass
+  that left); six close it to 3·10⁻⁶. Give the steps a tolerance
+  (`outer_tolerance = 1e-8`, up to 25 iterations). What stage AS3b found
+  beyond that (the shock 20 cells from its place with three iterations,
+  a negative pressure with four to six, a momentum relaxation of 0.7 as
+  the cure) was the defect that stage AS4c fixed
+  ([Restart and time steps of the all-speed form](#all-speed-restart)):
+  the relaxation is no longer needed below an acoustic Courant number of
+  about 3.
 - **Regions do not run with the all-speed form yet**, so two start
   states come from `[analytic] type = "shock-tube"` with `from_analytic`.
 - **The pressure of a line output is relative** to the operating
@@ -1274,3 +1280,68 @@ Found in stage AS4 of step 33 (2026-12-05; section 9.7 of the step page):
   enough in time.** With a snapshot every 20 steps the shock moved eight
   cells between two of them and the interpolated map showed a saw-tooth
   along the shock; every 5 steps (two cells) it is a line.
+
+<a id="all-speed-restart"></a>
+## Restart and time steps of the all-speed form
+
+Found in stage AS4c of step 33 (2026-12-05; section 9.8 of the step page):
+
+- **When the density of a cell changes, its velocity must change with
+  it.** The time term of the momentum equation is conservative, so the
+  predictor gives the velocity that belongs to the density of that
+  moment. The pressure correction changed the density and corrected the
+  velocity by −D ∇p′ only: for one outer iteration the cell had a
+  momentum, and a kinetic energy in the total energy, that it does not
+  have. In smooth flow nobody sees it. At a shock that moves through
+  supersonic flow the outer iterations diverge (an eigenvalue of
+  −(g + √(g² + 4g))/2 with g = (γ − 1) M²: above one from Mach 1.12, 2.3
+  at Mach 2). The momentum relaxation of stage AS3b hid it in the shock
+  tubes, where it was taken for the cure, but not on the wedge at Mach 2
+  (a growth of 1.3 to 1.4 per iteration with 0.7). The velocity is now
+  divided by 1 + σ ρ′/ρ after the density refresh, σ the share of the
+  time term in the momentum row. Any new place that changes the density
+  inside a time step (a real-gas state, a species source) must go through
+  the same call (`Flow::compressible_momentum`).
+- **Find such a defect with a one-cell model before trying settings.**
+  Settings (relaxations, more pressure correctors, smaller steps, the
+  other flux) did not find it; the 3 × 3 matrix of δp/p, δρ/ρ, δu/u of
+  one cell gave the growth factor that the wedge showed (1.42 against
+  1.3 to 1.4) and the cure.
+- **Under-relaxed boundary values belong in the restart file.** The
+  Mach number of the inflow through a total-pressure inlet is relaxed
+  between steady iterations; a continuation without it took 59 % more
+  mass through the inlet of the nozzle in its first step. The same holds
+  for the boundary coefficients of the temperature (the density of a
+  boundary face follows the static temperature of the last iteration,
+  not the given total one): the first face flux after a load reads them
+  before any solve has rebuilt them. A bit-identical continuation of a
+  steady run finds each of these; a test that only looks at the result
+  of the continued run does not.
+- **Compare end states with end states.** `restart.h5` is written after
+  the update of the output, `restart_NNNNNN.h5` before it; the two differ
+  for the same step. The comparison runs the case once to the end and
+  once from a file written on the way, and compares the two files of the
+  end and the two field files.
+- **No pressure relaxation in a time step.** A case that goes on from a
+  steady file inherits `[solver.pressure] relaxation = 0.3`; the
+  continuity of its steps then stays open at 3·10⁻³. Set it to 1.0.
+- **A closed domain has no boundary flow to measure a mass error
+  against.** The continuity of the report divided round-off by the
+  storage of a steady flow, which is zero: −1.5·10⁻³ and a failure for
+  the lid cavity. The scale of a domain without a pressure boundary
+  includes the mass flow that circulates (Σ ρ |u| V/L). Do not raise the
+  limit for such a case.
+- **Flat cells set the acoustic Courant number.** The cells at the
+  throat of the nozzle are 0.5 mm high and 2.5 mm long; a step that gives
+  3 along the nozzle gives 12 to 13 across them. Above about 3 the outer
+  iterations of a step with a shock need the momentum relaxation (0.7)
+  again: the vessel fails without it at 5 µs and runs with it at 10 µs.
+- **On one row of cells the multigrid of the pressure equation costs
+  more than it saves.** 92 % of the vessel run went into it; the Jacobi
+  preconditioner with `max_iter = 300` is ten times faster with the same
+  result. It is a case setting until the solver chooses (AS5; solver
+  speed: ask first).
+- **A valve that opens at once rings.** The vessel keeps a wave with the
+  period of its acoustic time (0.75 ms) for milliseconds; a law for a
+  vessel at rest is compared from a time at which the ringing is small,
+  with the state of that time as its start, not from t = 0.

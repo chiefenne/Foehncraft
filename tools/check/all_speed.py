@@ -924,7 +924,7 @@ def main():
             *restart("compressible_piston_shock", 60, "restart_piston", ["time.end_time=0.00024"]),
         )
         step(
-            "restart: steady nozzle, hybrid flux",
+            "restart: steady nozzle with shock",
             *restart("nozzle_shock", 150, "restart_nozzle", ['compressible.flux="hybrid"']),
         )
         step(

@@ -328,7 +328,7 @@ on the [key page](../keys.md) and in [recipe
 ## All-speed compressible flow
 
 The all-speed compressible form of step 33 (D414 to D420, stages AS1 to
-AS4): `[energy] density = "compressible"` makes the density follow the
+AS4c): `[energy] density = "compressible"` makes the density follow the
 local pressure, ρ(p_op + p, T), and gives the pressure equation the
 storage and the convection of the density, so that it carries sound waves
 and a gas stores an inflow. The energy equation is the conservative total
@@ -344,8 +344,9 @@ algorithm on the CPU so far. The keys are on the
 [397e](../recipes/energy.md#all-speed-total-energy),
 [397g](../recipes/energy.md#all-speed-boundaries),
 [397h](../recipes/energy.md#all-speed-shock-flux),
-[397i](../recipes/energy.md#all-speed-supersonic-inflow) and
-[397j](../recipes/energy.md#all-speed-moving-mesh); the method and what is
+[397i](../recipes/energy.md#all-speed-supersonic-inflow),
+[397j](../recipes/energy.md#all-speed-moving-mesh) and
+[397k](../recipes/energy.md#all-speed-vessel); the method and what is
 still to come are in the [step
 page](../requirements/step33-all-speed-compressible.md).
 
@@ -370,6 +371,7 @@ page](../requirements/step33-all-speed-compressible.md).
 | `flow/compressible_piston_adiabatic.toml` | generated hex 2D, 10 × 20 cells, compressed to a quarter | check V7b: the closed cylinder of `motion_piston_adiabatic.toml` with the all-speed form, against the isentrope: 705.38 kPa and 522.12 K at the top dead centre with 100 steps per period (exact 705.50 kPa, 522.21 K; 5 × 10⁻⁵ with 200 steps, second order), +6 × 10⁻⁵ after the period, the mass to 10⁻¹²; the first-law table of every step has the row `work on the moving wall` and closes to 3 × 10⁻¹⁰; probe `gas`; 3 s | [gallery 397j](../gallery/energy.md#all-speed-moving-mesh), [recipe 397j](../recipes/energy.md#all-speed-moving-mesh) |
 | `flow/compressible_piston_shock.toml` | generated hex 2D, 400 × 1 cells, compressed by 28 % | check V7c, hybrid flux: a piston pushed into gas at rest at 200 m/s drives a shock of Mach 1.4036; after 1.4 ms the shock is 0.03 cells from its exact place, 215.98 kPa and 376.99 K behind it (exact 216.01 kPa, 377.08 K), 2.7 % of the jump as an overshoot; the work of the piston, 0.3786 J, is the change of the total energy to 3 × 10⁻⁹ J; the three cells at the piston stay 9 to 13 K too warm (the piston starts at once); 30 outer iterations per step, snapshots every 5 steps for the picture (60 MB); 19 s | [gallery 397j](../gallery/energy.md#all-speed-moving-mesh), [recipe 397j](../recipes/energy.md#all-speed-moving-mesh) |
 | `flow/compressible_piston_expansion.toml` | generated hex 2D, 400 × 1 cells, stretched by 27 % | check V7d: a piston pulled away at 150 m/s (reached smoothly in 0.4 ms) leaves a simple wave; after 2 ms the mean differences from the exact wave are 1.3 × 10⁻⁴ of the start pressure, 0.04 m/s and 0.014 K, the gas at the piston has 53 830.9 Pa (exact 53 830.8), the entropy stays within 1 J/(kg K); the gas does 0.0928 J on the piston; pressure-based flux; snapshots every 10 steps (44 MB); 17 s | [gallery 397j](../gallery/energy.md#all-speed-moving-mesh), [recipe 397j](../recipes/energy.md#all-speed-moving-mesh) |
+| `flow/vessel_emptying_nozzle.toml` | `meshes/nozzle_vessel.su2` (written by `meshes/nozzle.py --vessel`), 180 × 1 quadrilaterals: a vessel of 0.1 m, a contraction and the nozzle of `nozzle_shock` | check V8: a vessel of air at 2 atm and 300 K (52.7 cm³) empties through the choked nozzle into 1 atm; in 20 ms its pressure falls from 202.65 to 123.61 kPa, from 4 ms on within 1.3 × 10⁻³ of the exact law of an isentropic vessel (time scale 53.1 ms; 2 × 10⁻⁴ in the last millisecond), the temperature within 4 × 10⁻⁴, the isentrope to 7 × 10⁻⁵; the cells at the throat at Mach 0.978 and 1.019, the shock walks from 2.225 l (7 ms) to 1.939 l (exact 2.213 l and 1.928 l), the Mach number along the nozzle within 0.005 of the quasi-steady flow; hybrid flux, 2000 steps of 10 µs at an acoustic Courant number of 12 to 13, momentum relaxation 0.7, Jacobi preconditioner; fields at 1 and 7 ms; 42 s | [gallery 397k](../gallery/energy.md#all-speed-vessel), [recipe 397k](../recipes/energy.md#all-speed-vessel) |
 
 ## Water and steam (IAPWS-IF97)
 

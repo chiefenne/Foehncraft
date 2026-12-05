@@ -1425,7 +1425,7 @@ evidence = [
 [[feature]]
 id = "compressible.all_speed"
 area = "Flow models"
-title = "All-speed pressure equation: PISO, SIMPLEC (stage AS1)"
+title = "All-speed pressure equation: PISO, SIMPLEC (stage AS1); restart (stage AS4c)"
 switch = "[energy] density = \"compressible\""
 decisions = ["D414", "D415", "D416", "D417", "D418", "D419", "D420"]
 model = true
@@ -1440,14 +1440,20 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::low_mach_cavity_is_the_low_mach_flow", what = "the two forms agree to 10⁻⁵ of the lid velocity; mass and pressure level of the steady closed cavity" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::large_time_step_is_stable_and_listed", what = "an acoustic Courant number of 2.8 is stable with eight outer iterations, damps the pulse by less than 10 % and is listed as a limitation (CMP010)" },
   { kind = "consistency", case = "sound_burst_box", what = "a tone burst of 1.5 kHz from a membrane in the wall of a closed box: waves in two dimensions with a reflection, an in-and-out flow through the only open boundary, the mass account of the run closes to 7·10⁻¹² kg", doc = "docs/gallery/energy.md#all-speed-compressible" },
-  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_settings_are_checked", what = "what the stage does not run with is refused with CMP001, a density without a pressure dependence with CMP002, a pressure that is not positive with CMP003" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_settings_are_checked", what = "what the stage does not run with is refused with CMP001 (several ranks by [run] ranks and by rank_count among it), a density without a pressure dependence with CMP002, a pressure that is not positive with CMP003" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::restart_continues_bit_identically", what = "stage AS4c: a time-dependent run continued from a restart file ends as the run without the interruption in every byte of restart.h5 and fields.vtkhdf: the sound pulse (the levels of the total energy), the same with ten times the step (the multigrid of the non-symmetric pressure matrix rebuilt from the matrix in the file), an adaptive step, the open tube with non-reflecting ends, the Sod tube with the hybrid flux, the pushed piston on its deforming mesh" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::steady_restart_continues_bit_identically", what = "the same for steady runs: the wedge at Mach 2 after its blending was held, the nozzle with its total-pressure inlet, the closed lid cavity with SIMPLEC and with the coupled algorithm (the pressure level from the start mass of the file)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::time_steps_start_from_a_steady_restart", what = "time steps from the steady file of the nozzle with its shock: after 20 steps the mass flows of inlet and outlet are the steady ones to 10⁻⁶ (measured 4·10⁻⁸), the mass to 10⁻⁸, the continuity of the steps below 10⁻⁷" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::restart_file_of_another_form_is_refused", what = "a restart file without the section of the all-speed form is refused (CMP001)" },
 ]
 gaps = [
   "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact) and the shock tubes of compressible.hybrid_flux (exact)",
   "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
-  "laminar, an ideal gas, on the CPU, one rank: turbulence, gravity, regions, species, sprays, immersed bodies, radiation, motion bundles of several epochs, GPU backends and real gas are refused (CMP001, CMP002); several ranks and a restart come with stage AS4c",
+  "laminar, an ideal gas, on the CPU, one rank: turbulence, gravity, regions, species, sprays, immersed bodies, radiation, motion bundles of several epochs, GPU backends, several ranks and real gas are refused (CMP001, CMP002); several ranks come with stage AS4d",
+  "a restart file is read on one rank; a file in another cell order is mapped by identity, its multigrid matrix dropped, and the continuation is then not bit-identical (RUN010)",
+  "in time steps that start from a steady file the pressure relaxation of the steady case must be taken out by hand ([solver.pressure] relaxation = 1.0): with 0.3 the continuity of a step stays open at 3·10⁻³",
   "on cells several hundred times longer than high (air in a gap of 10 µm over 20 mm) the pressure solve, BiCGStab with the multigrid of the symmetric part, does not converge and the run stops with CMP003; the preconditioner is settled with stage AS5",
-  "not yet with passive scalars, a restart, periodic meshes, convective outlets, wall mass fluxes or rotating zones (ENE006)",
+  "not yet with passive scalars, periodic meshes, convective outlets, wall mass fluxes or rotating zones (ENE006)",
   "above an acoustic Courant number of one the mass ledger of a step needs eight to twelve outer iterations (BAL001 with three); one outer iteration is not enough (the sound pulse diverges, CMP003)",
 ]
 
@@ -1566,9 +1572,13 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::shock_flux_settings_are_checked", what = "blending_threshold without the hybrid flux or not positive, the shock tube without the all-speed form, with a state that is not positive or with a vacuum between the waves" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::wedge_shock_stands_at_the_exact_angle", what = "an oblique shock across the mesh (a wedge of 10° at Mach 2, check V5): the run converges with the blending held (CMP008 says since which iteration), the overshoot behind the shock is below 15 % of the jump (measured 9.3 %) and below half of the one of the pressure-based flux (32 %), the shock within a cell of its exact place" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::expansion_corner_follows_the_fan", what = "an expansion fan at Mach 2 with the key set: the flow of the pressure-based flux to 10⁻³, the shock flux on less than 1 % of the faces, nothing held" },
+  { kind = "exact", case = "vessel_emptying_nozzle", what = "a vessel of air at 2 atm empties through the choked nozzle of check V3 into 1 atm (check V8, stage AS4c; 180 cells in a row, 2000 time steps with a shock that moves through supersonic flow): the pressure of the vessel falls from 202.65 to 123.61 kPa in 20 ms and follows the exact law of an isentropic vessel from 4 ms on within 1.3·10⁻³ (the ringing of the sudden opening; 2·10⁻⁴ in the last millisecond), the temperature within 4·10⁻⁴, the isentrope to 7·10⁻⁵; the cells at the throat at Mach 0.978 and 1.019; the shock at 2.225 l after 7 ms and at 1.939 l after 20 ms against 2.213 l and 1.928 l of the quasi-steady exact flow, the Mach number along the nozzle within 0.005; the mass account to 2·10⁻¹⁰, the first law of the run to 10⁻⁸", doc = "docs/gallery/energy.md#all-speed-vessel" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::vessel_empties_through_the_choked_nozzle", what = "8 ms of the case: the volume and the throat of the mesh, the time scale 53.1 ms, pressure within 2·10⁻³ and temperature within 6·10⁻⁴ of the law from 4 ms on, the isentrope to 2·10⁻⁴, a sonic throat, the shock within a cell and the Mach number within 0.012 of the quasi-steady flow, continuity below 10⁻⁷, first law below 10⁻⁶; no warning" },
 ]
 gaps = [
-  "a time step with a shock needs under-relaxed outer iterations until it has converged ([solver.momentum] relaxation = 0.7 and up to 25 of them; 0.5 and 30 at a pressure ratio of 30); three without relaxation put the shock of the Sod tube 20 cells from its place (BAL001), four to six end with a negative pressure (CMP003), with either flux",
+  "a time step with a shock must be converged with a tolerance (13 to 17 outer iterations per step in the tubes, a factor of 0.3 to 0.6 per iteration): three fixed iterations leave the mass account of the steps of the Sod tube open at 3·10⁻⁴ (BAL001), six at 3·10⁻⁶. Above an acoustic Courant number of about 3 the outer iterations also need a momentum relaxation of 0.7 (the vessel of check V8 fails without it at a number of 6.5 across its flat throat cells); the tube cases still carry the relaxation that stage AS3b took for necessary (0.7, and 0.5 at the pressure ratio of 30) and take 22 to 30 iterations with it",
+  "on a mesh of one row of cells the default multigrid of the pressure solve takes 92 % of the run time of check V8; the case sets the Jacobi preconditioner by hand (ten times faster, the same result). The choice is not automatic (stage AS5)",
+  "check V8 compares from 4 ms on, with the state of that time: the sudden opening leaves a ringing of ±1.3·10⁻³ there and costs 0.8 ms against the law from t = 0; the end of choking (27.8 ms, 102.0 kPa) is computed, not run; no vessel with the pressure-based flux, with friction or in three dimensions",
   "strong expansions and very strong shocks fail at the start with a negative pressure (CMP003): two rarefactions that leave nearly a vacuum (Toro's test 2; Mach 1.27 apart fails too), a pressure ratio of 100 000 (Toro's test 3) and a ratio of 100 at one temperature",
   "6 to 7 % of the jump are left as an overshoot behind the shocks of the Lax tube and of the pressure ratio 30; in the nozzle the pressure leaves the exact curve two cells in front of the shock",
   "the tube with two rarefactions keeps wiggles of the start in its middle, and the shock flux acts weakly on four faces at the inner ends of the rarefactions",
@@ -1608,9 +1618,9 @@ gaps = [
   "no case with an inlet or an outlet on a boundary that moves, with heat transfer at a moving wall, or with friction at a moving wall as a number",
   "the gas itself stays below Mach 0.52 in the checks (the shock runs at Mach 1.40, and faces move at up to Mach 1.1 through the gas of the swinging mesh): a supersonic stream on a deforming mesh and a stronger shock driven by a piston have no case",
   "one mesh and one time step for the shock and for the simple wave: the observed order in space is not measured",
-  "the time step with the shock needs 30 under-relaxed outer iterations (with 25 the mass account of a few steps stays open at 3·10⁻⁸, BAL001)",
+  "the time step with the shock takes 23 outer iterations on average with the momentum relaxation of the case (0.7) and 15 without it; the case keeps its settings of stage AS4",
   "the flux relative to a moving wall is zero to the tolerance of the outer iterations only (2·10⁻⁹ of ρ u A at the pushed piston): the first-law table shows it as a tiny convected enthalpy of the wall",
-  "the parts of the first-law table are summed on one rank; several ranks and a restart are refused for the whole all-speed form (stage AS4c)",
+  "the parts of the first-law table are summed on one rank; several ranks are refused for the whole all-speed form (stage AS4d)",
   "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, gravity, the GPU",
   "no reference-data case",
 ]

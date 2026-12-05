@@ -165,7 +165,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   p₀(t), a manufactured solution with ρ = 1/T converges at second order,
   and air between walls at 960 K and 240 K has a heat flow with GCI
   0.02 % (gallery 195).
-- **All-speed compressible flow, first stages (step 33, AS1 to AS4).** `[energy]
+- **All-speed compressible flow, first stages (step 33, AS1 to AS4c).** `[energy]
   density = "compressible"`: the density of an ideal gas follows the
   local pressure, ρ(p_op + p, T), and the pressure equation carries the
   storage and the convection of the density (Karki & Patankar 1989;
@@ -238,14 +238,27 @@ validated range, one mesh only, …) in its report and its JSON result.
   and is checked in every time step (BAL004): the work of the piston is
   the change of the total energy of the gas to 10⁻⁸ ([gallery
   397j](gallery/energy.md#all-speed-moving-mesh)).
-  Laminar, SIMPLEC, PISO and the coupled algorithm, CPU, up to Mach 3.3
-  in the nozzle. A time step with a shock needs under-relaxed outer
-  iterations; very strong shocks and expansions towards a vacuum fail
-  (CMP003); a supersonic flow needs the Jacobi preconditioner of the
-  pressure solve set by hand; a piston that starts at once leaves its
-  first cells too warm. A restart and several ranks (stage AS4c),
-  turbulence and real gas are the next stages of the [step
-  page](requirements/step33-all-speed-compressible.md).
+  Restart (stage AS4c): a run of the all-speed form continues from a
+  restart file bit for bit, time-dependent and steady, with its levels
+  of the total energy, the shock flux, the blending of a steady run and
+  the multigrid of its pressure matrix in the file; time steps start
+  from a steady solution. After a pressure correction the velocity of a
+  cell follows its density, which time steps with a shock in supersonic
+  flow need (they diverged before; the shock tubes now converge without
+  a momentum relaxation). A vessel that empties through a choked nozzle
+  follows the exact law of an isentropic vessel within 1.3 × 10⁻³ of its
+  pressure over 16 ms, while the shock in the nozzle walks to the throat
+  on the quasi-steady exact flow ([gallery
+  397k](gallery/energy.md#all-speed-vessel)).
+  Laminar, SIMPLEC, PISO and the coupled algorithm, CPU, one rank, up to
+  Mach 3.3 in the nozzle. A time step with a shock must be converged
+  with a tolerance, and needs a momentum relaxation above an acoustic
+  Courant number of about 3; very strong shocks and expansions towards a
+  vacuum fail (CMP003); a supersonic flow and a mesh of one row of cells
+  need the Jacobi preconditioner of the pressure solve set by hand; a
+  piston that starts at once leaves its first cells too warm. Several
+  ranks (stage AS4d), real gas and turbulence are the next stages of the
+  [step page](requirements/step33-all-speed-compressible.md).
 - **Lagrangian sprays (L12, SP1).** Droplets as parcels in a transient flow run (`[spray]` with an included injector file): exact exponential integration of drag (Schiller and Naumann) and gravity, tracking on the mesh locator, stick, rebound, escape or mirror at boundaries, a mass book that stops the run when it does not close, parcel files and restart, results bitwise equal on 1 to 4 threads, one source for CPU and GPU kernels. One process ([gallery 242](gallery/sprays.md#spray-duct)).
 - **Datums and spray statistics (SP1b).** Rosin-Rammler and log-normal droplet sizes; `[[datum]]` planes (cut through the cells or moved to the faces, discs, rectangles), STL surfaces, boundaries, zone interfaces, boxes, cylinders and zones; the liquid through each datum bitwise equal on any thread count, the gas mass, volume and momentum flow and area averages; D10 to D43, Dv10/50/90, histograms, a Rosin-Rammler fit and the penetration, in `datums.csv`, `spray_hist_<datum>.csv` and `result.json`, also as the tools `post.datums`, `post.droplets` and `post.penetration`; `series.json` lists the files of a run for a viewer ([gallery 265](gallery/sprays.md#spray-datums)).
 - **Two-way spray coupling, momentum (SP2a).** `[spray.coupling] mode = "two-way"`: the drag on the droplets is an implicit source of the gas momentum (value plus slope), parcel passes inside the time step until the coupling lag is small (at most 3), a closing step that gives the parcels what the gas received, so the ledger pair cancels to the bit; bitwise equal for any parcel order and thread count, stable and without overshoot at steps of 100 droplet response times. ([gallery 280](gallery/sprays.md#spray-two-way)).

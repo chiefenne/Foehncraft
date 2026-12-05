@@ -30,6 +30,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 397h | [Compute a flow with shocks: the hybrid flux, a shock tube against its exact solution, and time steps that converge](#all-speed-shock-flux) |
 | 397i | [Set up a supersonic inflow: a wedge and an expansion corner against their exact solutions, and the pressure solve at supersonic speed](#all-speed-supersonic-inflow) |
 | 397j | [Run a compressible gas on a moving mesh: pistons, the work of a moving wall in the first law, and what a piston that starts at once leaves behind](#all-speed-moving-mesh) |
+| 397k | [Continue a compressible run from a restart file, start time steps from a steady solution, and check a blow-down against its exact law](#all-speed-vessel) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -1398,9 +1399,9 @@ target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap
 ```
 
 **One command checks all of it.** It builds foehn, runs the tests of the
-all-speed form, the cases of gallery 397c to 397j and their pictures,
+all-speed form, the cases of gallery 397c to 397k and their pictures,
 and prints one line per step with the numbers of these recipes against
-the exact solutions, then `ALL 43 STEPS PASSED`:
+the exact solutions, then `ALL 48 STEPS PASSED`:
 
 ```
 python3 tools/check/all_speed.py
@@ -1571,8 +1572,8 @@ target/release/foehn flow examples/cases/flow/sound_pulse_open_tube.toml --out o
 ```
 
 **One command checks all of it** (the build, the tests, the cases of
-gallery 397c to 397j against their exact solutions, the pictures; one
-line per step and `ALL 43 STEPS PASSED`):
+gallery 397c to 397k against their exact solutions, the pictures; one
+line per step and `ALL 48 STEPS PASSED`):
 
 ```
 python3 tools/check/all_speed.py
@@ -1622,11 +1623,10 @@ there.
 relaxation of 0.3). The iteration count stays about the same (416
 against 391 in the nozzle, 932 against 661 in the plane nozzle).
 
-**A time step with a shock must be converged.** Three outer iterations
-without relaxation, enough for sound waves, leave the steps open at a
-shock: the result is wrong (the shock of the Sod tube 20 cells from its
-place), and with four to six the run stops with a negative pressure
-(CMP003). Use under-relaxed outer iterations with a tolerance:
+**A time step with a shock must be converged.** Three outer iterations,
+enough for sound waves, leave the steps open at a shock (3 × 10⁻⁴ of the
+mass in the Sod tube, BAL001, and the run fails with the mass that
+left). Give the steps a tolerance and enough iterations to reach it:
 
 ```toml
 [time]
@@ -1636,10 +1636,15 @@ time_step = 1e-6              # an acoustic Courant number of about 0.2
 [solver]
 outer_iterations = 25         # the most; a step stops at the tolerance
 outer_tolerance = 1e-8
-
-[solver.momentum]
-relaxation = 0.7              # 0.5 and 30 iterations at a pressure ratio of 30
 ```
+
+The tube cases also set `[solver.momentum] relaxation = 0.7` (0.5 at
+the pressure ratio of 30). Since stage AS4c ([recipe
+397k](#all-speed-vessel)) that is no longer needed below an acoustic
+Courant number of about 3: without it the same tolerance is reached in
+13 iterations per step instead of 22 in the Sod tube, 16 instead of 23
+in the Lax tube and 17 instead of 30 at the pressure ratio of 30, with
+the same errors. Keep 0.7 for larger steps.
 
 The mass account of every step then closes to some 10⁻⁹ and a closed
 volume keeps its mass and its total energy. A warning BAL001 ("the
@@ -1709,8 +1714,8 @@ target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/noz
 ```
 
 **One command checks all of it** (the build, the tests, the cases of
-gallery 397c to 397j against their exact solutions, the pictures; one
-line per step and `ALL 43 STEPS PASSED`):
+gallery 397c to 397k against their exact solutions, the pictures; one
+line per step and `ALL 48 STEPS PASSED`):
 
 ```
 python3 tools/check/all_speed.py
@@ -1828,8 +1833,8 @@ python3 -m tools.plot.wedge_exact output/wedge output/expansion
 ```
 
 **One command checks all of it** (the build, the tests, the cases of
-gallery 397c to 397j against their exact solutions, the pictures; one
-line per step and `ALL 43 STEPS PASSED`):
+gallery 397c to 397k against their exact solutions, the pictures; one
+line per step and `ALL 48 STEPS PASSED`):
 
 ```
 python3 tools/check/all_speed.py
@@ -1883,10 +1888,12 @@ closed cylinder takes 100 steps per period at an acoustic Courant number
 of 1700 and more and is on the isentrope to 2 × 10⁻⁴.
 
 **With a shock:** `[compressible] flux = "hybrid"` ([recipe
-397h](#all-speed-shock-flux)), `[solver.momentum] relaxation = 0.7` and
-enough outer iterations per step for the mass account to close: 30 for
-the pushed piston (with 25 a few steps stay open at 3 × 10⁻⁸, BAL001).
-An expansion needs the default flux only.
+397h](#all-speed-shock-flux)) and outer iterations with a tolerance, so
+that the mass account of every step closes: the pushed piston takes 23
+per step on average with its momentum relaxation of 0.7 and 15 without
+it (the relaxation is not needed at its acoustic Courant number of 0.7,
+[recipe 397k](#all-speed-vessel)). An expansion needs the default flux
+only.
 
 **Read the work of the wall.** The first-law table of the log, of
 `flow.md` and of `flow.json` (`solves[].balance.first_law` for the last
@@ -1997,8 +2004,147 @@ python3 -m tools.plot.piston_exact output/piston_shock output/piston_expansion o
 ```
 
 **One command checks all of it** (the build, the tests, the cases of
-gallery 397c to 397j against their exact solutions, the pictures; one
-line per step and `ALL 43 STEPS PASSED`):
+gallery 397c to 397k against their exact solutions, the pictures; one
+line per step and `ALL 48 STEPS PASSED`):
+
+```
+python3 tools/check/all_speed.py
+```
+
+<a id="all-speed-vessel"></a>
+## 397k. Continue a compressible run from a restart file, start time steps from a steady solution, and check a blow-down against its exact law
+
+**When.** A run with `[energy] density = "compressible"` that is too
+long for one session, a time-dependent run that should start from a
+converged steady flow, or a vessel that empties or fills through a
+choked opening. The case and its numbers are in [gallery
+397k](../gallery/energy.md#all-speed-vessel).
+
+**Write restart files and continue.** As for every other case:
+
+```toml
+[run]
+restart_at = [500, 1000]      # time steps (outer iterations in a steady run)
+```
+
+writes `restart_000500.h5` and `restart_001000.h5` beside the
+`restart.h5` of the end, and
+
+```toml
+[run]
+restart = "output/vessel/restart_001000.h5"
+```
+
+continues from one. The continued run ends as the run without the
+interruption, bit for bit, time-dependent or steady: the file holds the
+state of the all-speed form beside the fields (the pressure and the
+kinetic energy of the step before, the shock flux, the blending of a
+steady run with the hybrid flux, the Mach numbers of total-pressure
+inlets, the multigrid of the pressure matrix). A file that a run
+without `density = "compressible"` wrote is refused (CMP001). To see it
+for a case of your own:
+
+```
+python3 -m tools.check.restart_continues target/release/foehn CASE.toml 500 output/check
+```
+
+It runs the case to its end with a file written at step 500, runs it
+again from that file and compares the bytes of `restart.h5` and
+`fields.vtkhdf` of the two ends. Compare ends with ends:
+`restart_000500.h5` of one run and the `restart.h5` of a run that stops
+at step 500 differ, because the file of the end is written after the
+output was updated.
+
+**Start time steps from a steady solution.** Run the steady case, then
+add a `[time]` table and the file:
+
+```toml
+[time]
+scheme = "bdf2"
+time_step = 2e-6
+
+[solver]
+outer_iterations = 30
+outer_tolerance = 1e-8
+
+[solver.pressure]
+relaxation = 1.0              # not the 0.3 of the steady run
+
+[run]
+restart = "output/nozzle/restart.h5"
+```
+
+The steady flow stays what it is (the nozzle with its shock: mass flows
+within 4 × 10⁻⁸ after 20 steps). Take the pressure relaxation out: a
+steady compressible case under-relaxes its pressure correction, and in a
+time step that leaves the continuity open (3 × 10⁻³ with 0.3).
+
+**Time steps with a shock: what to set.**
+
+- `[compressible] flux = "hybrid"`, `outer_tolerance = 1e-8` and up to
+  25 or 30 outer iterations.
+- No momentum relaxation while the acoustic Courant number of the
+  smallest cells stays below about 3 (the run prints the number). Above
+  it, `[solver.momentum] relaxation = 0.7`: the vessel case runs at
+  12 to 13 across its flat throat cells with it and fails without it
+  at half that step.
+- The number is set by the flattest cells: the cells at the throat of
+  the nozzle are 0.5 mm high and 2.5 mm long, and a step that gives 3
+  along the nozzle gives 12 to 13 across them.
+- On a mesh of one row of cells, `[solver.pressure] preconditioner =
+  "jacobi"` with `max_iter = 300` solves the pressure equation ten times
+  faster than the default multigrid, with the same result.
+
+**A blow-down against its law.** A vessel at rest that empties through
+a choked throat follows
+
+p₀(t)/p₀(t₁) = (1 + (γ − 1)/2 · (t − t₁)/τ)^(−2γ/(γ − 1)), T₀(t)/T₀(t₁) = (1 + (γ − 1)/2 · (t − t₁)/τ)^(−2)
+
+with τ = V/(A* a₀(t₁)) · ((γ + 1)/2)^((γ + 1)/(2(γ − 1))). Put a probe
+into the vessel and compare:
+
+```toml
+[[output.probes]]
+name = "vessel"
+point = [-0.1, 0.01, 0.005]
+```
+
+```
+python3 -m tools.plot.vessel_emptying docs/figures/gallery output/vessel
+```
+
+prints the time scale, the largest difference of pressure and
+temperature from the law, the isentrope and the place of the shock, and
+draws the two pictures. Three things decide whether the comparison is
+fair:
+
+- **The volume.** V is the volume in front of the throat. The gas in
+  the converging part is already expanded: count it with ρ/ρ₀ of the
+  area–Mach relation (`tools.plot.vessel_exact.volume` does it from the
+  wall of the mesh). In the case it makes 0.17 % of the time scale.
+- **The start.** A valve that opens at once leaves the vessel ringing
+  with its acoustic period (0.75 ms here), and the nozzle needs a
+  millisecond to choke. Start the law at a time t₁ when both are over
+  (4 ms in the case), with the state of the run at t₁. The law from
+  t = 0 is off by the time the start took (0.8 ms, 2.1 % of the
+  pressure).
+- **The end.** The law holds while the throat is sonic. With a normal
+  shock in the diverging part that is down to a vessel pressure only a
+  little above the back pressure (102.0 kPa against 101.3 kPa here:
+  `tools.plot.vessel_exact.choked_down_to`), far below the 1.89 times
+  the back pressure of a plain hole.
+
+The mass flow through the outlet is not the flow through the throat
+while the shock moves (1.7 % less in the case: the gas between throat
+and shock grows). Check the throat by the Mach number of its two cells.
+
+**Several ranks.** The all-speed form runs on one rank; `--ranks 2`
+and `[run] rank_count` stop with CMP001 before the run. Ranks are the
+next stage.
+
+**One command checks all of it** (the build, the tests, the cases of
+gallery 397c to 397k against their exact solutions, the pictures; one
+line per step and `ALL 48 STEPS PASSED`):
 
 ```
 python3 tools/check/all_speed.py

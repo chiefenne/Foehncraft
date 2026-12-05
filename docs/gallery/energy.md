@@ -31,6 +31,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 397h | [Shocks without ringing: the hybrid flux in a nozzle and in four shock tubes](#all-speed-shock-flux) | step 33 | `[compressible] flux = "hybrid"`, `blending_threshold`, `[analytic] type = "shock-tube"`, field `flux_blending`, CMP008 |
 | 397i | [A wedge and an expansion corner at Mach 2: the supersonic inflow against the oblique shock and the Prandtl–Meyer fan](#all-speed-supersonic-inflow) | step 33 | `velocity-inlet` with `pressure`, `flow.json` `supersonic_inflow`, `blending_held`, `pressure_solves_at_limit`, CMP011, CMP012 |
 | 397j | [Pistons in a gas: a shock, an expansion wave and a closed cylinder on a moving mesh, with the work of the piston in the first law](#all-speed-moving-mesh) | step 33 | `[mesh_motion]` with `density = "compressible"`, first-law rows `work on the moving wall`, `kinetic energy convected`, `pressure, −p V`, `fields_every` |
+| 397k | [A vessel empties through a choked nozzle: the pressure on its exact law, a shock that walks to the throat, and runs that continue bit for bit from a restart file](#all-speed-vessel) | step 33 | `[run] restart`, `restart_at` with `density = "compressible"`, time steps from a steady file, `examples/meshes/nozzle.py --vessel`, `fields_times`, `[[output.probes]]` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -1504,15 +1505,16 @@ tube keeps its mass to 2 × 10⁻⁹ and its total energy to 1.4 × 10⁻¹⁰ J
 1.9 J over 680 steps, and the mass account of every step of the four
 tubes closes to 3 × 10⁻⁹. The flux acts on 9 to 11 of the 399 faces.
 
-**What a shock costs.** A time step with a shock needs under-relaxed
-outer iterations until it has converged: `[solver.momentum] relaxation =
-0.7` and up to 25 of them (22 on average in the Sod tube, 7 to 22 s per
-tube). The three iterations without relaxation of the smooth cases of
-stages AS1 and AS2 are not enough here: the Sod tube then ends with its
-shock 20 cells from its place (the run warns: the mass account of its
-steps is open at 3 × 10⁻⁴, BAL001), and with four to six the run stops
-with a negative pressure (CMP003), with either flux. The pressure ratio
-of 30 needs a relaxation of 0.5 and 30 iterations.
+**What a shock costs.** A time step with a shock needs outer iterations
+until it has converged: a tolerance and up to 25 of them. The three
+iterations of the smooth cases of stages AS1 and AS2 are not enough
+here: the mass account of the steps of the Sod tube then stays open at
+3 × 10⁻⁴ and the run fails (BAL001). The tubes carry a momentum
+relaxation of 0.7 (0.5 at the pressure ratio of 30) and take 22 to 30
+iterations per step with it (7 to 27 s per tube). That relaxation was
+the cure for a defect that stage AS4c found and fixed ([gallery
+397k](#all-speed-vessel)); since then the tubes converge without it in
+13 to 17 iterations per step, with the same errors.
 
 **Where it ends.** The tubes are moderate ones. Two rarefactions that
 leave nearly a vacuum between them (Toro's test 2, Mach 2.7 apart; Mach
@@ -1787,6 +1789,105 @@ target/release/foehn flow examples/cases/flow/compressible_moving_mesh_free_stre
 pip install matplotlib h5py numpy
 python3 -m tools.plot.piston_exact output/piston_shock output/piston_expansion output/piston_cycle
 python3 -m tools.plot.piston_flow docs/figures/gallery output/piston_shock output/piston_expansion output/piston_cycle
+```
+
+---
+
+<a id="all-speed-vessel"></a>
+## 397k. A vessel empties through a choked nozzle: the pressure on its exact law, a shock that walks to the throat, and runs that continue bit for bit from a restart file
+
+<img src="../figures/gallery/vessel_emptying_fields.png" alt="Four coloured maps. Top, the pressure after 7 ms in a vessel and the nozzle behind it, drawn with its mirror image below the axis: the vessel on the left, 80 mm high and 100 mm long, is uniformly red (172 kPa); it narrows in a smooth S-shaped contraction to a slender nozzle 300 mm long whose colour runs from red through orange, yellow, green and light blue to dark blue (28 kPa) at x = 220 mm, where it jumps to green and ends yellow-green (101 kPa) at the outlet. Below, three maps of the Mach number in the nozzle alone, stretched across so that its shape shows: narrowest in the middle at x = 150 mm, wider at both ends. After 1 ms: dark blue (below 0.2) at the inlet, light blue, green (Mach 1) at the throat, yellow, orange and red (1.7) up to x = 203 mm, then a sharp jump back to dark blue. After 7 ms, with the vessel at 172.1 kPa: the same colours up to the throat, the red part longer and darker (Mach 2.1) up to x = 221 mm, then the jump to light blue, fading to dark blue at the outlet. After 20 ms, with the vessel at 123.6 kPa: the red part is shorter again and ends at x = 193 mm at Mach 1.7, the jump has moved towards the throat" width="800" height="566">
+
+<img src="../figures/gallery/vessel_emptying_law.png" alt="Three plots. Left, the pressure of the vessel over 20 ms: blue dots of the run start flat at 202.6 kPa for the first millisecond and then fall in a slightly bent curve to 123.6 kPa; a black line, the emptying law, lies on the dots from 4 ms on and is drawn dotted back to the start, where it lies above them; a grey line at 102 kPa is marked 'the nozzle chokes above this'. Middle, the pressure over the law less one, in per mille: an oscillation with a period of 0.75 ms that leaves the frame of ±4 in the first two milliseconds, has an amplitude of 1.3 at 4 ms, marked by a dotted vertical line, and dies away to a nearly flat line at +0.2 by 14 ms. Right, the Mach number along the nozzle at three times, dots for the run and black lines for the quasi-steady exact flow: all three rise from 0.1 at the inlet through 1 at the throat (x/l = 1.5); the green dots (7 ms) follow the black line up to Mach 2.1 and fall at x/l = 2.22 to 0.5, the red dots (20 ms) follow the same line up to Mach 1.7 and fall at 1.93 to 0.65, both then lie on their black lines down to 0.15 at the outlet; the blue dots (1 ms) lie a little below the line, reach 1.65 and fall at 2.05 to values below the others" width="800" height="267">
+
+**A vessel that empties (step 33, stage AS4c, check V8).**
+`vessel_emptying_nozzle.toml`: a vessel of air at 2 atm and 300 K, closed
+at its left end, with the converging-diverging nozzle of [gallery
+397g](#all-speed-boundaries) at its right end (throat 1 mm, plane, 10 mm
+deep). At t = 0 the outlet of the nozzle opens to 1 atm. The mesh is one
+row of 180 cells, 40 for the vessel, 20 for the contraction and 120 for
+the nozzle (`examples/meshes/nozzle.py --vessel`); the run takes 2000
+steps of 10 µs with the hybrid flux.
+
+After a start of about 1 ms the nozzle is choked: sonic at the throat,
+supersonic behind it up to a normal shock. The mass flow then depends on
+the state of the vessel only, and the gas that stays expands along its
+isentrope. That gives the pressure of the vessel in closed form, from any
+time t₁ at which the nozzle is choked:
+
+p₀(t)/p₀(t₁) = (1 + (γ − 1)/2 · (t − t₁)/τ)^(−2γ/(γ − 1)), τ = V/(A* a₀(t₁)) · ((γ + 1)/2)^((γ + 1)/(2(γ − 1)))
+
+with V the volume in front of the throat (52.7 cm³, the converging part
+counted by the mass it holds), A* the throat area and a₀ the speed of
+sound in the vessel: τ = 53.1 ms.
+
+| | exact | run |
+|---|---|---|
+| Pressure of the vessel after 20 ms | 123.58 kPa (law from the state at 4 ms) | 123.61 kPa |
+| Pressure against the law, 4 to 20 ms | – | within 1.3 × 10⁻³ (the ringing); 2 × 10⁻⁴ in the last millisecond |
+| Temperature against the law | – | within 4 × 10⁻⁴ |
+| p₀/T₀^(γ/(γ − 1)) of the vessel (its isentrope) | constant | to 7 × 10⁻⁵ |
+| Mach number of the two cells at the throat | 1 between them | 0.978 and 1.019 |
+| Shock after 7 ms (vessel at 172.1 kPa) | 2.213 l | 2.225 l (a cell is 0.025 l) |
+| Shock after 20 ms (vessel at 123.6 kPa) | 1.928 l | 1.939 l |
+| Mach number along the nozzle, away from the shock | quasi-steady flow | within 0.005 |
+| Mass account of the run, first law of the run | closed | −2 × 10⁻¹⁰, −9 × 10⁻⁹ |
+
+After the 20 ms the domain holds 69.5 % of its mass. The throat stays
+sonic down to 102.0 kPa in the vessel, which the law reaches after
+27.8 ms; the run ends before, because the law ends there.
+
+**What the pictures show.** The shock first runs downstream while the
+nozzle starts (at 1 ms it is still on its way, blue dots), stands
+farthest out when the pressure ratio is largest, and then walks back
+towards the throat as the vessel empties: at every moment the flow in
+the nozzle is the steady flow for the pressure ratio of that moment
+(green and red dots on their black lines). The middle plot shows what a
+valve that opens at once does: the vessel rings with its acoustic period
+of 0.75 ms. The wave dies away over ten milliseconds; the law is
+compared from 4 ms on, with the state of that time as its start. Against
+the law from t = 0 the run is 2.1 % high later on: the start costs
+0.8 ms.
+
+**Restart.** A run of the all-speed form now continues from a restart
+file, and it ends as the run without the interruption in every bit of
+its fields. The file holds what the fields alone do not give back: the
+pressure and the kinetic energy of the step before (the total energy
+with BDF2), the shock flux of the faces, the Mach numbers of the inflow,
+and the pressure matrix of the last multigrid setup. Steady runs
+continue as well (the wedge of gallery 397i after its blending was held,
+the nozzle, the closed cavity with SIMPLEC and with the coupled
+algorithm), and time steps start from a steady file:
+
+```
+python3 -m tools.check.restart_continues target/release/foehn \
+    examples/cases/flow/shock_tube_sod.toml 80 output/sod_restart
+```
+
+runs the Sod tube to its end with a restart file written at step 80
+(`[run] restart_at = [80]`), runs it again from that file (`[run]
+restart`), compares the bytes of `restart.h5` and `fields.vtkhdf` of the
+two ends and prints `same: …`.
+
+**Two defects found on the way, both fixed.** A time step with a shock
+in supersonic flow diverged in its outer iterations (the wedge at Mach 2
+continued in time steps; a nozzle started in time steps). The pressure
+correction changed the density of a cell but not its velocity, so for
+one outer iteration the cell had a momentum and a kinetic energy that it
+does not have; above Mach 1.12 that error grows. The velocity now
+follows the density. A consequence for the shock tubes of [gallery
+397h](#all-speed-shock-flux): they no longer need a momentum relaxation
+and converge in 13 to 17 outer iterations per step instead of 22 to 30
+(the cases keep their settings and their results). And a closed steady
+flow that went on in time steps failed with a false mass alarm: its
+mass error was measured against boundary flows that a closed domain
+does not have. More in [recipe 397k](../recipes/energy.md#all-speed-vessel).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/vessel_emptying_nozzle.toml --out output/vessel
+pip install matplotlib h5py numpy
+python3 -m tools.plot.vessel_emptying docs/figures/gallery output/vessel
 ```
 
 ---

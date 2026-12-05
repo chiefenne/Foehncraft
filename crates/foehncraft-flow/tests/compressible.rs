@@ -1,4 +1,4 @@
-//! Step 33, stages AS1 to AS4: the all-speed compressible form, ρ(p, T)
+//! Step 33, stages AS1 to AS4c: the all-speed compressible form, ρ(p, T)
 //! with the local pressure, the compressible pressure equation and the
 //! conservative total energy (`[energy] density = "compressible"`), with
 //! PISO, SIMPLEC and the coupled algorithm. Checks V1 (a sound pulse
@@ -20,8 +20,11 @@
 //! deforming mesh: V7 (a uniform stream on a swinging mesh, a closed
 //! cylinder on its isentrope, a piston pushed in against the exact shock
 //! and one pulled away against the exact simple wave) with the first law
-//! of the total energy and its row `work on the moving wall`, of
-//! docs/requirements/step33-all-speed-compressible.md.
+//! of the total energy and its row `work on the moving wall`, and, of
+//! stage AS4c, the restart (a run continues bit for bit, time-dependent
+//! and steady; time steps start from a steady file) and V8 (a vessel that
+//! empties through the choked nozzle against the law of an isentropic
+//! vessel), of docs/requirements/step33-all-speed-compressible.md.
 
 use foehncraft_flow::case::{FlowCase, FlowReport, run};
 use foehncraft_flow::diag;

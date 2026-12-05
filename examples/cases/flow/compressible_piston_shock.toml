@@ -93,9 +93,10 @@ scheme = "bdf2"
 time_step = 2e-06
 end_time = 0.0014
 
-# a time step with a shock: under-relaxed outer iterations until the step
-# has converged (section 9.5 of the step page; with 25 the mass account of
-# a few steps stays open at 3·10⁻⁸, BAL001)
+# a time step with a shock: outer iterations until the step has converged
+# (section 9.5 of the step page). The settings are those of stage AS4;
+# since stage AS4c 25 iterations are enough, and without the momentum
+# relaxation the steps take 15 on average instead of 23 (section 9.8)
 [solver]
 outer_iterations = 30
 outer_tolerance = 1e-8
