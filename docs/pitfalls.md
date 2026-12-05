@@ -1488,6 +1488,15 @@ and of the iterations; `crates/foehncraft-flow/src/compressible.rs`).
   the wedge used to fail in its third iteration; now it runs. A test that
   needs CMP003 from unconverged solves needs a start the solver cannot
   recover from (`max_iter = 1` with a uniform start field).
+- **A changed preconditioner moves a start that is on the edge.** The
+  nozzle with a back pressure of 0.15 p₀ (just below the 0.21 p₀ of a
+  shock at the outlet) passes a shock near the outlet in its first 60
+  iterations; from 20 m/s it converged with the solves of stage AS4b and
+  failed (a negative pressure, CMP003) with those of AS5, and the AS4b
+  solves failed from 19.999 and 19.9 m/s instead. The test now takes
+  0.05 and 0.1 p₀, which converge from every start tried. A test that
+  fails after a change of the linear solves: first run it from a few
+  perturbed starts with the old binary too.
 - **The GPU is not the CPU bit for bit.** The block sums of a GPU change
   the last bits; the all-speed form on `cuda` is compared to the CPU to
   10⁻³ of the range of each field (`tools/check/gpu_same.py`), and a

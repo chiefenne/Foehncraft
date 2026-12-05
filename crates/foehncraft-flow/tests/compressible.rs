@@ -985,15 +985,19 @@ fn nozzle_shock_follows_the_back_pressure() {
 /// A back pressure below the one a shock at the outlet needs (0.21 p₀):
 /// the flow leaves supersonic, the pressure of the outlet faces comes
 /// from the cells and the given back pressure is not imposed. The run
-/// says so (CMP006). Back pressures of 0.1 and 0.15 p₀ give the same flow;
+/// says so (CMP006). Back pressures of 0.05 and 0.1 p₀ give the same flow;
 /// the last cell (x = 2.9875 l) is at a Mach number of 3.344 and 0.01640
-/// of the total pressure in the exact flow.
+/// of the total pressure in the exact flow. (0.15 p₀ was the second
+/// back pressure until stage AS5: it lies on the edge, its start passes a
+/// shock near the outlet and some start velocities drive the pressure of
+/// the last cells negative, with the solves of stage AS4b as well; 0.05
+/// and 0.1 converge from every start tried, 19.5 to 20.1 m/s.)
 #[test]
 #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
 fn supersonic_outlet_does_not_take_the_back_pressure() {
     let t = text("nozzle_shock.toml");
     let mut last = Vec::new();
-    for (pe, name) in [(0.1, "nozzle_10"), (0.15, "nozzle_15")] {
+    for (pe, name) in [(0.05, "nozzle_5"), (0.1, "nozzle_10")] {
         let case = parse(&with(
             &t,
             "pressure = 68738.88",
@@ -1003,7 +1007,7 @@ fn supersonic_outlet_does_not_take_the_back_pressure() {
         let pts = line(&dir, "axis");
         let _ = std::fs::remove_dir_all(&dir);
         let s = &rep.solves[0];
-        // measured 201 and 283 outer iterations
+        // measured 202 and 200 outer iterations
         assert!(s.converged, "back pressure {pe}");
         assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
         let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
@@ -1913,7 +1917,10 @@ fn pressure_solves_go_on_past_their_limit() {
         "[boundary.inlet]\n",
         "[compressible]\nflux = \"hybrid\"\n\n[boundary.inlet]\n",
     );
-    assert!(!t.contains("max_iter ="), "the case leaves max_iter at 100");
+    assert!(
+        !t.lines().any(|l| l.trim_start().starts_with("max_iter =")),
+        "the case leaves max_iter at 100"
+    );
     let reference = run_case(&parse(&t), "plane_start_20");
     let m0 = mass_flow(&reference.solves[0], "outlet");
     for v in ["19.999", "20.1"] {

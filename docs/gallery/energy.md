@@ -1368,7 +1368,7 @@ into the nozzle and the gas leaves supersonic. A pressure given at such
 an outlet cannot act upstream: the faces take their pressure from the
 cells, and the run says so in its limitations (CMP006: "the outflow
 through 1 of the 1 faces of `outlet` is supersonic"). Back pressures of
-0.1 and 0.15 p₀ give the same flow to 4 × 10⁻⁸; the last cell is at Mach
+0.05 and 0.1 p₀ give the same flow to 10⁻⁸; the last cell is at Mach
 3.359 (exact 3.344) and 0.01640 p₀ (exact 0.01640).
 
 **What the shock looks like.** The shock takes three cells. The cells
