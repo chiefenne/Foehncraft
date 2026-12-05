@@ -1300,12 +1300,6 @@ fn compressible_settings_are_checked() {
             "[gravity]\nvector = [0.0, -9.81, 0.0]\n\n[solver]\n",
             "gravity",
         ),
-        // (a restart file holds the levels of the low-Mach form only)
-        (
-            "[solver]\n",
-            "[run]\nrestart = \"restart.h5\"\n\n[solver]\n",
-            "restart",
-        ),
     ] {
         let (code, msg) = refused(&with(&t, from, to));
         assert_eq!(code, diag::CMP_UNSUPPORTED, "{key}: {msg}");
@@ -3226,4 +3220,237 @@ fn bundle_of_several_epochs_is_refused() {
         "[energy]\nthermodynamic_pressure = \"closed-volume\"\n",
     ));
     validate_bundle(&low, 3).unwrap();
+}
+
+/// Runs the case `text` with a restart file written at step or iteration
+/// `at`, then the same case from that file; returns the output folders
+/// of the two runs (the caller removes them) and the report of the
+/// second.
+#[cfg(feature = "hdf5")]
+fn interrupted(text: &str, name: &str, at: usize) -> (PathBuf, PathBuf, FlowReport) {
+    assert!(
+        !text.contains("[run]"),
+        "{name}: the case has a [run] table"
+    );
+    let (da, db) = (out(&format!("{name}_full")), out(&format!("{name}_cont")));
+    let full = format!("{text}\n[run]\nrestart_at = [{at}]\n");
+    run(&parse(&full), name, &da, |_| {}).unwrap();
+    let from = da.join(format!("restart_{at:06}.h5"));
+    assert!(from.exists(), "{name}: no restart file of {at}");
+    let cont = format!("{text}\n[run]\nrestart = '{}'\n", from.display());
+    let rep = run(&parse(&cont), name, &db, |_| {}).unwrap();
+    (da, db, rep)
+}
+
+/// The end state of the two runs of [`interrupted`] is the same in every
+/// bit: the restart file of the end (fields, levels, the state of the
+/// all-speed form) and the fields of the result.
+#[cfg(feature = "hdf5")]
+fn assert_same_end(name: &str, da: &Path, db: &Path) {
+    for f in ["restart.h5", "fields.vtkhdf"] {
+        assert!(
+            std::fs::read(da.join(f)).unwrap() == std::fs::read(db.join(f)).unwrap(),
+            "{name}: {f} of the continued run differs"
+        );
+    }
+}
+
+/// Stage AS4c: a time-dependent run of the all-speed form that continues
+/// from a restart file ends bit for bit as the run without the
+/// interruption (D42). The file holds the pressure and the kinetic energy
+/// of the level before (the total energy with BDF2), the shock flux in
+/// the mass flux and the pressure matrix of the last multigrid setup,
+/// beside the fields and the density levels.
+///
+/// - the sound pulse: the levels of the total energy;
+/// - the same with ten times the time step: the multigrid of the
+///   non-symmetric pressure matrix, kept for ten steps, is rebuilt from
+///   its matrix (the file is written three steps after a setup);
+/// - an adaptive time step from the acoustic Courant number;
+/// - the open tube while the pulses leave: the non-reflecting ends;
+/// - the Sod tube: the hybrid flux with under-relaxed outer iterations;
+/// - the piston that drives a shock: all of it on a deforming mesh.
+#[cfg(feature = "hdf5")]
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn restart_continues_bit_identically() {
+    let pulse = with(
+        &text("sound_pulse_tube.toml"),
+        "end_time = 8.4e-4",
+        "end_time = 3.0e-4",
+    );
+    let large = with(
+        &with(&pulse, "time_step = 2.0e-6", "time_step = 2.0e-5"),
+        "outer_iterations = 3",
+        "outer_iterations = 8",
+    );
+    let adaptive = with(
+        &pulse,
+        "time_step = 2.0e-6\n",
+        "time_step = 2.0e-6\nadaptive = true\nmax_acoustic_cfl = 0.5\n",
+    );
+    let open = text("sound_pulse_open_tube.toml");
+    let sod = with(
+        &text("shock_tube_sod.toml"),
+        "end_time = 0.00068",
+        "end_time = 0.00016",
+    );
+    let piston = with(
+        &piston_text("compressible_piston_shock.toml"),
+        "end_time = 0.0014",
+        "end_time = 0.00024",
+    );
+    for (name, text, at) in [
+        ("pulse", &pulse, 70),
+        ("large_step", &large, 13),
+        ("adaptive", &adaptive, 40),
+        ("open_tube", &open, 720),
+        ("sod", &sod, 80),
+        ("piston", &piston, 60),
+    ] {
+        let (da, db, rep) = interrupted(text, &format!("restart_{name}"), at);
+        assert_same_end(name, &da, &db);
+        assert!(
+            rep.failures.is_empty() && rep.warnings.is_empty(),
+            "{name}: {:?} {:?}",
+            rep.failures,
+            rep.warnings
+        );
+        if name == "large_step" {
+            // the hierarchy of the file took the solves: none was set up
+            // again before the next rebuild, none fell back to Jacobi
+            let c = rep.solves[0]
+                .density
+                .as_ref()
+                .unwrap()
+                .compressible
+                .clone()
+                .unwrap();
+            assert_eq!(c.jacobi_solves, 0, "{name}");
+            assert_eq!(c.multigrid_fallbacks, 0, "{name}");
+            let file = foehncraft_flow::restart::read(&da.join("restart_000013.h5")).unwrap();
+            let a = file.all_speed.expect("the all-speed section");
+            assert_eq!(a.multigrid, Some(true));
+            assert!(a.amg_matrix.is_some() && a.old.is_some());
+        }
+        if name == "sod" {
+            let file = foehncraft_flow::restart::read(&da.join("restart_000080.h5")).unwrap();
+            let a = file.all_speed.expect("the all-speed section");
+            let flux = a.shock_flux.expect("the shock flux of the faces");
+            assert!(flux.iter().any(|&x| x != 0.0));
+        }
+        let _ = std::fs::remove_dir_all(&da);
+        let _ = std::fs::remove_dir_all(&db);
+    }
+}
+
+/// Stage AS4c: a steady run of the all-speed form continues bit for bit
+/// as well.
+///
+/// - the wedge at Mach 2 with the hybrid flux, interrupted after its
+///   blending factor was held: κ, the κ of the watched stretch and the
+///   hold are in the file;
+/// - the nozzle with a shock: the Mach number of its total-pressure
+///   inlet, under-relaxed between the iterations;
+/// - the closed lid cavity: the pressure level follows from the mass of
+///   the start state, which the file holds (the mass of the restored
+///   state differs from it in the last bits);
+/// - the same with the coupled algorithm.
+#[cfg(feature = "hdf5")]
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn steady_restart_continues_bit_identically() {
+    let wedge = text("wedge_mach2.toml");
+    let nozzle = text("nozzle_shock.toml");
+    let cavity = text("cavity_re100_compressible.toml");
+    let coupled = with(&cavity, "[solver]\n", "[solver]\nalgorithm = \"coupled\"\n");
+    for (name, text, at) in [
+        ("wedge", &wedge, 400),
+        ("nozzle", &nozzle, 150),
+        ("cavity", &cavity, 200),
+        ("cavity_coupled", &coupled, 12),
+    ] {
+        let (da, db, rep) = interrupted(text, &format!("steady_{name}"), at);
+        assert_same_end(name, &da, &db);
+        assert!(rep.failures.is_empty(), "{name}: {:?}", rep.failures);
+        let file = foehncraft_flow::restart::read(&da.join(format!("restart_{at:06}.h5"))).unwrap();
+        let a = file.all_speed.expect("the all-speed section");
+        assert!(a.old.is_none(), "{name}: a steady run has no level before");
+        assert!(a.mass_start > 0.0, "{name}");
+        if name == "wedge" {
+            let hold = a.shock_hold.expect("the hold of the blending");
+            assert!(hold[0] > 0.0 && hold[0] < 400.0, "held from {}", hold[0]);
+            assert!(a.shock_kappa.is_some() && a.shock_watched.is_some());
+        }
+        if name == "nozzle" {
+            let mach = a.inflow_mach.expect("the Mach numbers of the inflow");
+            assert!(mach.iter().any(|&m| m > 0.1 && m < 1.0), "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&da);
+        let _ = std::fs::remove_dir_all(&db);
+    }
+}
+
+/// Stage AS4c: a time-dependent run of the all-speed form starts from the
+/// steady solution of a restart file, as from start fields: the density
+/// follows the loaded pressure and temperature and its mass is the start
+/// mass of the run. The steady nozzle with its shock stays what it is
+/// (the mass flows within 10⁻³, measured 2·10⁻⁴ and 7·10⁻⁴; the two
+/// discretisations of the shock differ by 0.3 % of the pressure).
+#[cfg(feature = "hdf5")]
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn time_steps_start_from_a_steady_restart() {
+    let t = text("nozzle_shock.toml");
+    let (steady, dir) = run_keep(&parse(&t), "nozzle_steady_file");
+    let file = dir.join("restart.h5");
+    let step = with(
+        &with(
+            &t,
+            "[solver]\n",
+            "[time]\nscheme = \"bdf2\"\ntime_step = 2e-5\nend_time = 2e-4\n\n[solver]\n\
+             outer_iterations = 20\n",
+        ),
+        "[solver.pressure]\n",
+        "[solver.momentum]\nrelaxation = 0.7\n\n[solver.pressure]\n",
+    ) + &format!("\n[run]\nrestart = '{}'\n", file.display());
+    let rep = run_case(&parse(&step), "nozzle_from_steady");
+    let (a, b) = (&steady.solves[0], &rep.solves[0]);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    assert_eq!(b.transient.as_ref().unwrap().steps, 10);
+    let flow = mass_flow(a, "outlet");
+    for name in ["inlet", "outlet"] {
+        let (m0, m1) = (mass_flow(a, name), mass_flow(b, name));
+        assert!(
+            (m1 - m0).abs() < 1e-3 * flow,
+            "{name}: mass flow {m1} after the steps, {m0} in the steady run"
+        );
+    }
+    // the start mass of the time steps is the mass of the steady solution
+    let (da, db) = (a.density.as_ref().unwrap(), b.density.as_ref().unwrap());
+    assert_eq!(db.mass_start, da.mass, "the start mass of the steps");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Stage AS4c: a restart file that the all-speed form did not write is
+/// refused (CMP001): its pressure is not the local pressure of the gas
+/// and it holds no level of the total energy.
+#[cfg(feature = "hdf5")]
+#[test]
+fn restart_file_of_another_form_is_refused() {
+    use foehncraft_flow::restart;
+    let t = with(
+        &text("sound_pulse_tube.toml"),
+        "end_time = 8.4e-4",
+        "end_time = 8.0e-6",
+    );
+    let (_, dir) = run_keep(&parse(&t), "pulse_file");
+    let mut r = restart::read(&dir.join("restart.h5")).unwrap();
+    assert!(r.all_speed.take().is_some(), "the all-speed section");
+    let other = dir.join("other.h5");
+    restart::write(&other, &r).unwrap();
+    let (code, msg) = refused(&format!("{t}\n[run]\nrestart = '{}'\n", other.display()));
+    assert_eq!(code, diag::CMP_UNSUPPORTED, "{msg}");
+    assert!(msg.contains("did not write it"), "{msg}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

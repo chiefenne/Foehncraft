@@ -106,6 +106,10 @@ pub struct Variable {
     /// The exact sum of the start mass of the own cells (a run on ranks
     /// adds those of all ranks, MPI step W7).
     mass_start: foehncraft_core::exact::ExactSum,
+    /// The start mass of all ranks from a restart file (step 33, stage
+    /// AS4c): a steady closed domain of the all-speed form keeps the mass
+    /// of the run that wrote the file, not that of the restored state.
+    start_given: Option<f64>,
     /// The pressure work dp₀/dt enters the energy equation.
     pub pressure_work: bool,
     /// The specific heat c_p(T) of the fluid (the speed of sound).
@@ -335,6 +339,13 @@ impl Variable {
     pub(crate) fn start_mass_from_state(&mut self) {
         self.mass_start = self.mass_sum();
         self.mass = self.mass_start.value();
+        self.start_given = None;
+    }
+
+    /// Takes `mass` (kg, of all ranks) as the mass of the start state: a
+    /// restart of the all-speed form (stage AS4c).
+    pub(crate) fn set_start_mass(&mut self, mass: f64) {
+        self.start_given = Some(mass);
     }
 
     /// The cell volumes of the own cells (m³).
@@ -534,7 +545,8 @@ impl Variable {
         };
         self.rho = fit(&r.rho);
         self.old = old;
-        if self.closed {
+        // (the all-speed form keeps the mass of its start state there)
+        if self.closed || self.compressible {
             self.mass = r.mass;
         }
         self.p0 = r.p0;
@@ -543,15 +555,32 @@ impl Variable {
         self.moved = None;
         // the mass this solver starts with is that of the restored state
         self.mass_start = self.mass_sum();
+        self.start_given = None;
         Ok(())
     }
 
     /// The mass in the domain when the solver started (kg; on ranks of
     /// all ranks).
     pub(crate) fn start_mass(&self, on: Option<&crate::ranks::OnRanks>) -> f64 {
+        if let Some(m) = self.start_given {
+            return m;
+        }
         match on {
             Some(o) => o.comm.sum_exact(&self.mass_start),
             None => self.mass_start.value(),
+        }
+    }
+
+    /// [`start_mass`](Self::start_mass) over the ranks of `comm` (`None`:
+    /// one rank). Collective on ranks.
+    pub(crate) fn start_mass_over(
+        &self,
+        comm: Option<&foehncraft_mesh::decompose::SharedComm>,
+    ) -> f64 {
+        match (self.start_given, comm) {
+            (Some(m), _) => m,
+            (None, Some(c)) => c.sum_exact(&self.mass_start),
+            (None, None) => self.mass_start.value(),
         }
     }
 
@@ -782,9 +811,10 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     }
     let unsupported = if !case.scalars.is_empty() {
         Some("passive scalars")
-    } else if case.run.restart.is_some() && case.time.is_none() {
+    } else if case.run.restart.is_some() && case.time.is_none() && !compressible {
         // (a transient restart file holds p₀, the mass and the density
-        // of the time levels, engine stage EN1)
+        // of the time levels, engine stage EN1; the all-speed form
+        // continues a steady run as well, step 33 stage AS4c)
         Some("a restart of a steady run")
     } else if case.boundary.values().any(|b| b.is_periodic()) {
         Some("a periodic mesh")
@@ -879,6 +909,7 @@ pub fn setup(
         closed,
         mass: 0.0,
         mass_start: foehncraft_core::exact::ExactSum::new(),
+        start_given: None,
         pressure_work,
         cp: fl.cp,
         rho: Vec::new(),
@@ -1020,11 +1051,10 @@ pub(crate) fn summary_on(
         ),
         _ => None,
     };
-    let (mut mass, mut mass_start) = (d.total_mass(), d.mass_start.value());
+    let (mut mass, mass_start) = (d.total_mass(), d.start_mass(on));
     let (mut lo, mut hi, mut mach_max) = (lo, hi, mach_max);
     if let Some(o) = on {
         mass = o.comm.sum_exact(&d.mass_sum());
-        mass_start = o.comm.sum_exact(&d.mass_start);
         lo = o.comm.min(lo);
         hi = o.comm.max(hi);
         mach_max = mach_max.map(|m| o.comm.max(m));

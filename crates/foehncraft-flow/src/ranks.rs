@@ -196,6 +196,7 @@ impl Solver {
             cht: None,
             spray: None,
             density: None,
+            all_speed: None,
         })
     }
 

@@ -2891,6 +2891,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         cht: crate::cht::restart_part(fl, None, None)?,
         spray: None,
         density: None,
+        all_speed: fl.compressible_restart(),
     })
 }
 
@@ -3369,11 +3370,14 @@ pub fn run_steered(
                 );
             }
             fl.load(&r.state)?;
+            fl.compressible_loaded(&r.state)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), &path)?;
             fl.iteration = r.iteration;
             if let Some(m) = &r.amg_matrix {
                 fl.restore_amg(m, r.amg_setups)?;
             }
+            // the all-speed form (step 33, stage AS4c)
+            fl.compressible_restore(r.all_speed.as_ref(), r.amg_setups, &path, false)?;
             if case.solver.algorithm(false) == simplec::Algorithm::Coupled
                 && case.solver.coupled.momentum_sweep == crate::coupled::MomentumSweep::Multigrid
             {

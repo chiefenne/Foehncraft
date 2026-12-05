@@ -2548,6 +2548,37 @@ impl Scalars {
         Ok(missing)
     }
 
+    /// Puts the boundary coefficients of the last solve (φ_b = a φ_P + b,
+    /// [`ScalarWall`]) of the fields of `states` back on the device, after
+    /// [`load`](Self::load). They are rebuilt before every solve; what
+    /// reads them before the next one sees those of the start otherwise.
+    /// The all-speed form reads them at once (step 33, stage AS4c): the
+    /// density of its boundary faces follows the temperature of the face,
+    /// which at a total-pressure inlet is the static temperature of the
+    /// last iteration, not the given total temperature. A field without
+    /// coefficients in `states`, or with those of another mesh, keeps its
+    /// own.
+    pub(crate) fn load_boundary(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        states: &[ScalarState],
+    ) -> Result<()> {
+        for f in &self.fields {
+            let wall = states
+                .iter()
+                .find(|s| s.name == f.name)
+                .and_then(|s| s.wall.as_ref());
+            if let Some(w) = wall {
+                let n = dev.download(f.bc_a)?.len();
+                if w.a.len() == n && w.b.len() == n {
+                    dev.upload(f.bc_a, &w.a)?;
+                    dev.upload(f.bc_b, &w.b)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Per scalar: the cell values, the boundary coefficients a and b and
     /// the face diffusivity ρΓ.
     #[allow(clippy::type_complexity)]

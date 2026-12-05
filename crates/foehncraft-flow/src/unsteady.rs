@@ -1002,6 +1002,7 @@ fn restart_part(
             .density
             .as_deref()
             .map(crate::density::Variable::restart_part),
+        all_speed: fl.compressible_restart(),
     })
 }
 
@@ -1862,6 +1863,7 @@ fn run_one<F: FnMut(&str)>(
                 ));
             }
             fl.load(&r.state)?;
+            fl.compressible_loaded(&r.state)?;
             // the mass of a closed volume, p₀ and the densities of the
             // levels (engine stage EN1; a file without them continues
             // from the density of its temperature)
@@ -1886,6 +1888,9 @@ fn run_one<F: FnMut(&str)>(
                 }
                 _ => {}
             }
+            // the all-speed form (step 33, stage AS4c): its levels, the
+            // shock flux and the multigrid of its pressure matrix
+            fl.compressible_restore(r.all_speed.as_ref(), r.amg_setups, path, false)?;
             tr.restore(&mut fl, &old, clock)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), path)?;
             cycle_state = r.cht.as_ref().and_then(|c| c.cycle.clone());
@@ -1933,7 +1938,11 @@ fn run_one<F: FnMut(&str)>(
             // turbulence) are the start fields of the run at `start_time`,
             // with no older time levels, as after an initial condition
             fl.load(&r.state)?;
+            fl.compressible_loaded(&r.state)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), path)?;
+            // the all-speed form (stage AS4c): the density of the loaded
+            // pressure, and the shock flux that the face memory leaves out
+            fl.compressible_restore(r.all_speed.as_ref(), r.amg_setups, path, true)?;
             af.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
             tv.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
             tr.start(&mut fl)?;

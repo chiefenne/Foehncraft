@@ -167,14 +167,22 @@
 //! and kinetic energy the flow carries and the work on the walls, closed
 //! to the tolerance of the outer iterations in every time step (BAL004).
 //!
+//! **Restart** (stage AS4c). A restart file holds what the fields and the
+//! density levels (engine stage EN1) do not give back
+//! ([`crate::restart::AllSpeedRestart`], `Flow::compressible_restart`,
+//! `Flow::compressible_restore`): the pressure and the kinetic energy of
+//! the level before, the shock flux in the mass flux, in a steady run the
+//! blending factor with its hold and the under-relaxed Mach numbers of
+//! the inflows, the start mass (the pressure level of a steady closed
+//! domain) and the pressure matrix of the last multigrid setup. A run
+//! continued from it ends bit for bit as the run without the
+//! interruption; a file that the all-speed form did not write is refused
+//! (CMP001).
+//!
 //! **Not yet.** The compressible terms are assembled on the host from
 //! device buffers; the kernels come with the GPU stage AS5. [`validate`]
-//! refuses what the form does not run with yet (CMP001), a restart among
-//! it: the file of a time step holds the density levels of the low-Mach
-//! form (engine stage EN1); for the all-speed form (stage AS4c) it has to
-//! hold pⁿ⁻¹ and Kⁿ⁻¹ of `Levels` beside ρⁿ⁻¹. Several ranks come with
-//! the same stage, and a motion bundle with events (several epoch meshes)
-//! with the engine track.
+//! refuses what the form does not run with yet (CMP001); a motion bundle
+//! with events (several epoch meshes) comes with the engine track.
 
 use crate::case::FlowCase;
 use crate::density::{DensityModel, ThermodynamicPressure};
@@ -213,8 +221,10 @@ pub struct State {
     /// solves of one outer iteration).
     amg: bool,
     /// The matrix of the last multigrid setup: the pressure block of the
-    /// coupled algorithm changes in every outer iteration, and a hierarchy
-    /// of an older matrix needs many more iterations.
+    /// steady coupled algorithm changes in every outer iteration, and a
+    /// hierarchy of an older matrix needs many more iterations; a restart
+    /// file holds it, so that the hierarchy is rebuilt as it was (stage
+    /// AS4c).
     setup_matrix: Option<Vec<f64>>,
     /// The largest ratio Σ|a_ij|/a_ii (j ≠ i) of the rows of the last
     /// pressure matrix: below [`JACOBI_DOMINANCE`] the storage term rules
@@ -270,6 +280,13 @@ pub struct State {
     reflecting: Vec<String>,
     /// The shock flux of `[compressible] flux = "hybrid"` (stage AS3b).
     pub shock: Option<Shock>,
+    /// No boundary fixes the pressure (walls, and inlets with a given
+    /// velocity at most), and the largest extent of the domain along an
+    /// axis (m): the scale of the continuity of a closed domain
+    /// ([`Summary::continuity`]).
+    closed: bool,
+    /// See `closed`.
+    extent: f64,
 }
 
 /// What the source of the total energy of one outer iteration
@@ -736,14 +753,6 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             ))
         } else if case.run.ranks.iter().any(|&r| r > 1) {
             Some(("several ranks yet (stage AS4c)", "run.ranks"))
-        } else if case.run.restart.is_some() {
-            // (the restart file of a time step holds the density levels
-            // of the low-Mach form, engine stage EN1, not pⁿ⁻¹ and Kⁿ⁻¹)
-            Some((
-                "a restart yet (stage AS4c): a restart file does not hold the pressure and the \
-                 kinetic energy of the old time level",
-                "run.restart",
-            ))
         } else {
             None
         };
@@ -970,6 +979,7 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
     // equation fixes the pressure level through the mass, so the reference
     // cell goes; a steady run keeps it (its level is the operating
     // pressure at the reference point)
+    let closed = fl.reference_cell.is_some() || fl.reference_rank.is_some();
     if fl.transient {
         fl.reference_cell = None;
         fl.reference_rank = None;
@@ -1067,6 +1077,8 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
         edges,
         reflecting,
         shock,
+        closed,
+        extent,
         ..Default::default()
     }));
     Ok(())
@@ -1424,6 +1436,222 @@ impl Flow {
                 e.old = saved;
             }
             self.dev.upload(self.f.pb, &pb)?;
+        }
+        Ok(())
+    }
+
+    /// What a restart file keeps of the all-speed form (stage AS4c;
+    /// [`crate::restart::AllSpeedRestart`]): the state that the fields and
+    /// the density levels of the file do not give back. `None` without
+    /// the all-speed form. Collective on ranks (the start mass is that of
+    /// all ranks).
+    pub(crate) fn compressible_restart(&self) -> Option<crate::restart::AllSpeedRestart> {
+        let st = self.compressible.as_deref()?;
+        let den = self.density.as_deref()?;
+        let d = &self.disc;
+        let (ni, nf) = (d.n_interior, d.n_faces);
+        let steady = !self.transient;
+        // an array of the interior faces as one of all faces
+        let faces = |v: &[f64]| {
+            let mut out = v.to_vec();
+            out.resize(nf, 0.0);
+            out
+        };
+        let sh = st.shock.as_ref();
+        let multigrid = st.multigrid.filter(|&ok| !ok || st.setup_matrix.is_some());
+        Some(crate::restart::AllSpeedRestart {
+            old: st.levels.as_ref().map(|l| [l.p[0].clone(), l.k[0].clone()]),
+            mass_start: den.start_mass_over(self.dev.comm().as_ref()),
+            shock_flux: sh
+                .filter(|sh| sh.flux.len() == ni && sh.flux.iter().any(|&x| x != 0.0))
+                .map(|sh| faces(&sh.flux)),
+            shock_kappa: sh
+                .filter(|sh| steady && sh.kappa.len() == ni)
+                .map(|sh| faces(&sh.kappa)),
+            shock_watched: sh
+                .filter(|sh| steady && sh.watched.len() == ni)
+                .map(|sh| faces(&sh.watched)),
+            shock_hold: sh.filter(|_| steady).map(|sh| {
+                [
+                    sh.held.map_or(-1.0, |i| i as f64),
+                    sh.lowest,
+                    sh.stalled as f64,
+                ]
+            }),
+            inflow_mach: (steady && !st.edges.is_empty()).then(|| {
+                let mut out = vec![0.0; nf - ni];
+                for e in &st.edges {
+                    for (fb, &m) in e.faces.clone().zip(&e.mach) {
+                        out[fb] = m;
+                    }
+                }
+                out
+            }),
+            multigrid,
+            amg_matrix: match multigrid {
+                Some(true) => st.setup_matrix.clone(),
+                _ => None,
+            },
+        })
+    }
+
+    /// After [`Flow::load`] of the fields of a restart file (stage AS4c):
+    /// the boundary coefficients of the energy equation as its last solve
+    /// left them, which the next density refresh reads
+    /// ([`crate::scalar::Scalars::load_boundary`]). Nothing without the
+    /// all-speed form.
+    pub(crate) fn compressible_loaded(&mut self, s: &crate::simplec::State) -> Result<()> {
+        if self.compressible.is_none() {
+            return Ok(());
+        }
+        match self.scalars.as_mut() {
+            Some(sc) => sc.load_boundary(self.dev.as_mut(), &s.scalars),
+            None => Ok(()),
+        }
+    }
+
+    /// Takes the state of the all-speed form from the restart file `path`
+    /// (stage AS4c), after [`Flow::load`] and, in a run that continues a
+    /// transient one, after the density levels
+    /// ([`crate::density::Variable::restore`]). `setups` are the multigrid
+    /// setups of the run that wrote the file.
+    ///
+    /// - A run that continues (`start` false: a steady run from a steady
+    ///   file, a transient run from a transient file) takes the pressure
+    ///   and the kinetic energy of the level before, the shock flux in
+    ///   the mass flux, the blending factor and its hold and the Mach
+    ///   numbers of the inflows of a steady run, and the multigrid
+    ///   hierarchy, rebuilt from the matrix of its last setup, and keeps
+    ///   the start mass of the file: the pressure level of a steady
+    ///   closed domain follows from it.
+    /// - A transient run that starts from a steady file (`start` true)
+    ///   takes the shock flux alone (the face memory of the first step
+    ///   leaves it out) and the mass of the loaded state as its start
+    ///   mass.
+    ///
+    /// The density then follows the loaded pressure and temperature. A
+    /// file that the all-speed form did not write is refused (CMP001):
+    /// its pressure is not the local pressure of the gas. Nothing without
+    /// the all-speed form.
+    pub(crate) fn compressible_restore(
+        &mut self,
+        r: Option<&crate::restart::AllSpeedRestart>,
+        setups: usize,
+        path: &std::path::Path,
+        start: bool,
+    ) -> Result<()> {
+        if self.compressible.is_none() {
+            return Ok(());
+        }
+        let Some(r) = r else {
+            return Err(diag::err(
+                Diagnostic::new(
+                    diag::CMP_UNSUPPORTED,
+                    format!(
+                        "[energy] density = \"compressible\" (the all-speed form, step 33) does \
+                         not run with the restart file {}: the all-speed form did not write it \
+                         (no attribute `all_speed`), so its pressure is not the local pressure \
+                         of the gas and it holds no level of the total energy",
+                        path.display()
+                    ),
+                )
+                .key("run.restart"),
+            ));
+        };
+        let d = &self.disc;
+        let (nc, ni, nf) = (d.n_cells, d.n_interior, d.n_faces);
+        let per_face = [&r.shock_flux, &r.shock_kappa, &r.shock_watched];
+        anyhow::ensure!(
+            r.old
+                .as_ref()
+                .is_none_or(|[p, k]| p.len() >= nc && k.len() >= nc)
+                && per_face
+                    .iter()
+                    .all(|v| v.as_ref().is_none_or(|v| v.len() == nf))
+                && r.inflow_mach.as_ref().is_none_or(|v| v.len() == nf - ni),
+            "{}: the state of the all-speed form belongs to another mesh ({nc} cells, {nf} \
+             faces here)",
+            path.display()
+        );
+        let steady = !self.transient;
+        let amg = self.settings.pressure.preconditioner == Preconditioner::Amg;
+        let Some(st) = self.compressible.as_deref_mut() else {
+            return Ok(());
+        };
+        let interior = |v: &Vec<f64>| v[..ni].to_vec();
+        if let Some(sh) = st.shock.as_mut() {
+            if let Some(v) = &r.shock_flux {
+                sh.flux = interior(v);
+            }
+            if steady && !start {
+                if let Some(v) = &r.shock_kappa {
+                    sh.kappa = interior(v);
+                }
+                if let Some(v) = &r.shock_watched {
+                    sh.watched = interior(v);
+                }
+                if let Some([held, lowest, stalled]) = r.shock_hold {
+                    sh.held = (held >= 0.0).then_some(held as usize);
+                    sh.lowest = lowest;
+                    sh.stalled = stalled as usize;
+                }
+            }
+        }
+        if start {
+            // new start fields: the density of the loaded pressure and
+            // temperature, and its mass
+            self.refresh_density()?;
+            if let Some(den) = self.density.as_deref_mut() {
+                den.start_mass_from_state();
+            }
+            return Ok(());
+        }
+        if steady {
+            if let Some(v) = &r.inflow_mach {
+                for e in &mut st.edges {
+                    for (fb, m) in e.faces.clone().zip(e.mach.iter_mut()) {
+                        *m = v[fb];
+                    }
+                }
+            }
+        } else {
+            st.levels = r.old.as_ref().map(|[p, k]| {
+                let (p, k) = (p[..nc].to_vec(), k[..nc].to_vec());
+                Levels {
+                    p: [p.clone(), p],
+                    k: [k.clone(), k],
+                }
+            });
+            st.saved = None;
+        }
+        // the hierarchy of the pressure matrix as the run had it
+        st.multigrid = None;
+        st.setup_matrix = None;
+        match (r.multigrid, &r.amg_matrix) {
+            (Some(true), Some(m)) if amg => {
+                self.dev.upload(self.w.pval, m)?;
+                let settings = self.settings.pressure.amg.clone();
+                let ok = self
+                    .dev
+                    .amg_setup_slot(0, self.w.pval, &settings, true)
+                    .is_ok();
+                if let Some(st) = self.compressible.as_deref_mut() {
+                    st.multigrid = Some(ok);
+                    st.setup_matrix = ok.then(|| m.clone());
+                }
+            }
+            (Some(false), _) if amg => st.multigrid = Some(false),
+            _ => {}
+        }
+        self.amg_setups = setups;
+        // the start mass is that of the run that wrote the file: the
+        // pressure level of a steady closed domain follows from it, and
+        // the mass account of the run is measured against it
+        if let Some(den) = self.density.as_deref_mut() {
+            den.set_start_mass(r.mass_start);
+        }
+        if steady {
+            self.refresh_density()?;
         }
         Ok(())
     }
@@ -2512,6 +2740,10 @@ impl Flow {
     /// the coupled algorithm, whose pressure block changes with D̂ in every
     /// outer iteration). `false` without a kept matrix.
     pub(crate) fn compressible_matrix_changed(&mut self, reuse: f64) -> Result<bool> {
+        // (a time step keeps its hierarchy for `[solver] amg_rebuild` steps)
+        if self.transient || self.settings.algorithm(false) != Algorithm::Coupled {
+            return Ok(false);
+        }
         let Some(old) = self
             .compressible
             .as_deref()
@@ -2537,6 +2769,7 @@ impl Flow {
         if st.dominance <= JACOBI_DOMINANCE {
             // a hierarchy of an earlier matrix is not kept
             st.multigrid = None;
+            st.setup_matrix = None;
             st.jacobi_solves += 1;
             return Ok(Preconditioner::Jacobi);
         }
@@ -2548,9 +2781,10 @@ impl Flow {
         let t = std::time::Instant::now();
         let amg = self.settings.pressure.amg.clone();
         let ok = self.dev.amg_setup_slot(0, self.w.pval, &amg, true).is_ok();
-        // the coupled algorithm compares later matrices with this one
-        let kept = if ok && !self.transient && self.settings.algorithm(false) == Algorithm::Coupled
-        {
+        // the matrix of the setup: the steady coupled algorithm compares
+        // later matrices with it, and a restart file holds it, so that
+        // the hierarchy of the run that continues is the same (stage AS4c)
+        let kept = if ok {
             Some(self.dev.download(self.w.pval)?)
         } else {
             None
@@ -3090,7 +3324,12 @@ pub struct Summary {
     /// The continuity of the domain in the last time step, with the
     /// weights of its backward differences: the storage Σ V ∂ρ/∂t plus the
     /// net flow out through the boundaries, over the larger of the boundary
-    /// flows Σ|ṁ| and the storage Σ|V ∂ρ/∂t| (`None` in a steady run).
+    /// flows Σ|ṁ| and the storage Σ|V ∂ρ/∂t| (`None` in a steady run). A
+    /// domain without a pressure boundary has a third scale, the mass flow
+    /// that circulates in it, Σ ρ|u|V/L with the largest extent L of the
+    /// domain along an axis: once its flow has become steady, the storage
+    /// of the cells is what the outer iterations left open, and no flow
+    /// crosses a boundary (stage AS4c).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub continuity: Option<f64>,
     /// Pressure solves with BiCGStab and their iterations.
@@ -3200,6 +3439,11 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
     let continuity = match fl.density_time {
         Some((a, dt)) => {
             let flux = fl.dev.download(fl.f.mass_flux)?;
+            // the mass flow that circulates in a closed domain
+            let speed = match fl.compressible.as_deref() {
+                Some(st) if st.closed && st.extent > 0.0 => Some(fl.kinetic_energy()?),
+                _ => None,
+            };
             let boundary = &flux[fl.disc.n_interior.min(flux.len())..];
             let Some(den) = fl.density.as_deref() else {
                 return Ok(None);
@@ -3230,7 +3474,17 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
                 net.add(s);
                 stored.add(s.abs());
             }
-            let scale = flows.value().max(stored.value());
+            let circulating = match (speed, fl.compressible.as_deref()) {
+                (Some(k), Some(st)) => {
+                    let mut sum = foehncraft_core::exact::ExactSum::new();
+                    for ((&k, &r), &v) in k.iter().zip(&den.rho).zip(den.volumes()) {
+                        sum.add(r * (2.0 * k).sqrt() * v);
+                    }
+                    sum.value() / st.extent
+                }
+                _ => 0.0,
+            };
+            let scale = flows.value().max(stored.value()).max(circulating);
             Some(if scale > 0.0 {
                 net.value() / scale
             } else {
