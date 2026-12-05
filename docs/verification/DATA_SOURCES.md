@@ -655,6 +655,37 @@ the transcription and the method against exact grey-gas sums.
   `ehlme_2025_sets`; a different reference model, not a transcription
   error).
 
+## 3o. Reference states of three gases for the cubic equations of state (step 33, AS4b, check V15 (b))
+
+Published reference values, quoted by the test
+`reference_data_of_three_gases` of `crates/foehncraft-kernels/src/cubic.rs`
+(eight states, four numbers each); no data set is stored.
+
+- NIST Chemistry WebBook, NIST Standard Reference Database 69, section
+  "Thermophysical Properties of Fluid Systems" (Lemmon, E. W., McLinden,
+  M. O., Friend, D. G.), doi:10.18434/T4D303, read on 2026-12-05: the
+  density, the speed of sound and the Joule–Thomson coefficient at the
+  state, and the isobaric heat capacity at 1 kPa (the ideal-gas part
+  c_p^ig of the test) at the same temperature. The WebBook computes them
+  from the reference equations of state of each fluid: nitrogen (Span,
+  Lemmon, Jacobsen, Wagner, Yokozeki 2000) at 300 K and 5 and 20 MPa, at
+  200 K and 10 MPa; carbon dioxide (Span and Wagner 1996) at 10 MPa and
+  350, 420 and 500 K; n-dodecane (Lemmon and Huber 2004) at 700 K and 3
+  and 6 MPa. The values are those of the WebBook's equations, not
+  measurements; the cubic equations are compared with them, and the
+  differences are the result of the test (gaps of the feature row
+  `compressible.real_gas`), not targets.
+- The critical data the equations take are those of section 3e (the
+  reference equations of state above) and, for n-dodecane, of Ambrose
+  and Walton (1989); acentric factors from Poling, B. E., Prausnitz,
+  J. M., O'Connell, J. P. (2001), The Properties of Gases and Liquids,
+  5th ed., McGraw-Hill, appendix A.
+- The case files `real_gas_*.toml` take the same critical data of CO₂ and
+  a constant c_p^ig between the WebBook values above (895 J/(kg K) at
+  350 K, 1014 at 500 K); their checks are against the exact solutions of
+  the same equation of state (`tools/plot/real_gas_exact.py`), not
+  against data.
+
 ## 4. Rules for adding an entry
 
 1. A value goes into the repository only when a test or a validation page

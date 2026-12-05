@@ -32,6 +32,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 397j | [Run a compressible gas on a moving mesh: pistons, the work of a moving wall in the first law, and what a piston that starts at once leaves behind](#all-speed-moving-mesh) |
 | 397k | [Continue a compressible run from a restart file, start time steps from a steady solution, and check a blow-down against its exact law](#all-speed-vessel) |
 | 397l | [Run a compressible flow on several ranks, continue it on another number of ranks, and check that it gives the bits of one rank](#all-speed-ranks) |
+| 397m | [Compute a gas at high pressure as a real gas: a cubic equation of state in the all-speed form, and how to check it against its exact solutions](#all-speed-real-gas) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -2213,6 +2214,98 @@ rank. Only the CPU runs on ranks; a GPU run is one rank (stage AS5).
 gallery 397c to 397l against their exact solutions, four cases on ranks
 against one rank, the pictures; one line per step and `ALL 53 STEPS
 PASSED`):
+
+<a id="all-speed-real-gas"></a>
+## 397m. Compute a gas at high pressure as a real gas: a cubic equation of state in the all-speed form, and how to check it against its exact solutions
+
+**When.** A gas at a pressure where it is no longer ideal: carbon
+dioxide, nitrogen or methane at tens of bar and more, a gas near its
+critical temperature, a high-pressure nozzle or vessel. A rule of thumb:
+when the compressibility factor Z = p/(ρ R T) of the state differs from
+1 by more than the accuracy you need. The all-speed form only
+([gallery 397m](../gallery/energy.md#all-speed-real-gas)).
+
+**How.** Give the density of the fluid's material a cubic form with the
+critical point and the acentric factor of the gas, and keep its
+`specific_heat` as the heat capacity of the ideal gas, c_p^ig(T) (a
+number, or a table or polynomial in T):
+
+```toml
+[materials.co2]
+kind = "gas"
+molar_mass = 0.0440095
+density = { form = "peng-robinson", critical_temperature = 304.1282, critical_pressure = 7.3773e6, acentric_factor = 0.2239, source = "critical point: Span & Wagner 1996" }
+specific_heat = 900.0
+
+[energy]
+density = "compressible"
+```
+
+`form = "soave-redlich-kwong"` takes the equation of Soave (1972) with
+the same keys. A `molar_mass` inside the form overrides the material's.
+Critical data are in the tables of Poling, Prausnitz and O'Connell
+(2001) and with the reference equation of state of the gas (the
+critical points the solver carries for its real-fluid properties are
+listed in `docs/verification/DATA_SOURCES.md`, section 3e). The
+viscosity and the conductivity stay those of the material.
+
+Everything else is set as for an ideal gas: the boundaries of
+[recipe 397g](#all-speed-boundaries) (a total-pressure inlet finds its
+static state on the isentrope of the real gas), the hybrid flux of
+[recipe 397h](#all-speed-shock-flux) for shocks, time steps with outer
+iterations to a tolerance. Restart and ranks work as in recipes 397k and
+397l.
+
+**What you get.** The field `compressibility_factor` (Z) next to
+`mach`, `sound_speed` (the speed of sound of the real gas),
+`total_enthalpy` and `entropy` (with the departure functions);
+`flow.json` lists the equation, its critical data and the range of Z of
+the cells under `density.compressible.real_gas`; the first-law table of
+the total energy has two rows more, `real-gas enthalpy departure`
+(stored) and `real-gas enthalpy departure convected` (through each
+boundary), and closes as for an ideal gas.
+
+**Check it.**
+
+```
+python3 -m tools.plot.real_gas_exact output/rg_tube output/rg_nozzle
+```
+
+prints the differences of a shock-tube run (a case with `[analytic]
+type = "shock-tube"`: its two states) and of a run of the nozzle of
+gallery 397g against the exact solutions of the same equation of state:
+the mean differences of density, velocity, pressure and temperature
+along the tube; the mass flow, the place of the shock, the total
+pressure behind it and the total enthalpy along the nozzle. Without a
+run it prints the exact numbers of the three cases
+`examples/cases/flow/real_gas_*.toml`. The `[analytic]` table of a real
+gas holds the two start states only: its `gas_constant` and
+`heat_capacity_ratio` are those of an ideal gas, and the solver
+computes no error norms against that solution for a real gas.
+
+**CMP009.** The run stops when a cell, a boundary face or a total state
+has no gas state: no root of the cubic, or the liquid is the stable root
+of the equation there (the gas would condense). The message names the
+place, the pressure, the temperature and the critical point. The
+all-speed form does not model condensation: keep the states away from
+the two-phase region (an expansion cools the gas; CO₂ at 350 K expanded
+from 100 bar is a liquid of the equation once it falls below the
+critical temperature, near 87 bar and 303 K). Near the critical point
+the equation itself is poor.
+
+**How good is the equation?** Against the NIST reference data
+Peng–Robinson gives the density of nitrogen and carbon dioxide to about
+3 % and the speed of sound to about 5 % (up to 8 % with
+Soave–Redlich–Kwong); heavy molecules near their critical point (n-dodecane
+at 700 K) only to 15 to 20 %. For more, property tables in (p, T) are a
+later stage. Each cell and boundary face evaluates the equation in every
+outer iteration: a real-gas run takes several times the time of the
+ideal gas (the plane nozzle 53 s against 9 s).
+
+**One command checks all of it** (the build, the tests, the cases of
+gallery 397c to 397m against their exact solutions, the cases on ranks
+against one rank, the pictures; one line per step and `ALL 64 STEPS
+PASSED`, about half an hour with the build):
 
 ```
 python3 tools/check/all_speed.py

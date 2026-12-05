@@ -705,7 +705,7 @@ fn departure(
     let (mut cell, mut capacity) = (Vec::with_capacity(n), Vec::with_capacity(n));
     for c in 0..n {
         let pa = p_op + p[c];
-        let Some(s) = gas.state(pa, t[c]) else {
+        let Some(s) = gas.gas_state(pa, t[c]) else {
             return Err(no_state(Some(gas), pa, t[c], &format!("cell {c}")));
         };
         cell.push(s.h_dep);
@@ -722,7 +722,7 @@ fn departure(
         } else {
             let fb = f - ni;
             let pa = p_op + pb[fb];
-            let Some(s) = gas.state(pa, tb[fb]) else {
+            let Some(s) = gas.gas_state(pa, tb[fb]) else {
                 return Err(no_state(
                     Some(gas),
                     pa,
@@ -759,7 +759,7 @@ fn departure_levels(
         let mut v = Vec::with_capacity(nc);
         for c in 0..nc {
             let pa = p_op + lp[i][c];
-            let Some(s) = gas.state(pa, lt[i][c]) else {
+            let Some(s) = gas.gas_state(pa, lt[i][c]) else {
                 return Err(no_state(
                     Some(gas),
                     pa,
@@ -785,15 +785,21 @@ fn no_state(
     let (name, tc, pc) = gas.map_or(("cubic", f64::NAN, f64::NAN), |g| {
         (g.equation.name(), g.tc, g.pc)
     });
+    // the liquid root is the stable one: the gas condenses
+    let why = if gas.and_then(|g| g.state(p, t)).is_some_and(|s| s.liquid) {
+        "the liquid is the stable phase of the equation there: the gas would condense, which \
+         the all-speed form does not model"
+    } else {
+        "the gas would condense there, or the run has left the range of the equation"
+    };
     diag::err(
         Diagnostic::new(
             diag::CMP_REAL_STATE,
             format!(
                 "the {name} equation of state has no gas state at p = {p:.6e} Pa and T = {t:.6e} \
-                 K ({place}; critical point T_c = {tc} K, p_c = {pc:.6e} Pa): the gas would \
-                 condense there, or the run has left the range of the equation; try a smaller \
-                 time step, a start field closer to the boundary values, or states further from \
-                 the two-phase region"
+                 K ({place}; critical point T_c = {tc} K, p_c = {pc:.6e} Pa): {why}; try a \
+                 smaller time step, a start field closer to the boundary values, or states \
+                 further from the two-phase region"
             ),
         )
         .key("fluid.density"),
@@ -2260,7 +2266,7 @@ impl Flow {
                     // a real gas (stage AS4b): c of the state of the face
                     Some(gas) => {
                         let pa = p_op + pb[fb];
-                        let Some(s) = gas.state(pa, tb[fb]) else {
+                        let Some(s) = gas.gas_state(pa, tb[fb]) else {
                             return Err(no_state(
                                 cubic,
                                 pa,
@@ -2429,7 +2435,10 @@ impl Flow {
     /// the specific total enthalpy h_s + ½|u|² (J/kg, h_s from
     /// [`crate::energy::H_REF_T`]), and the specific entropy of the ideal
     /// gas relative to that temperature and the operating pressure,
-    /// s = ∫ c_p/T dT − (R/M) ln(p/p_op) (J/(kg K)).
+    /// s = ∫ c_p/T dT − (R/M) ln(p/p_op) (J/(kg K)). A real gas (stage
+    /// AS4b) takes c, ψ, h and s of its equation of state (with the
+    /// departures from the ideal gas) and adds the compressibility factor
+    /// Z = p/(ρ R T/M).
     pub(crate) fn compressible_fields(&mut self) -> Result<()> {
         if self.compressible.is_none() || self.density.is_none() {
             return Ok(());
@@ -2470,7 +2479,7 @@ impl Flow {
             let rho = den.rho[c];
             // a real gas (stage AS4b): c, ψ, h and s of its equation of
             // state (NaN where it has no state)
-            let real = cubic.and_then(|g| g.state(pa, t[c]));
+            let real = cubic.and_then(|g| g.gas_state(pa, t[c]));
             let (sound, psi, hs, s_dep) = match (cubic, real) {
                 (Some(_), Some(x)) => (
                     x.sound_speed(cp.at(t[c]), r_gas),
@@ -2513,6 +2522,14 @@ impl Flow {
                 }
             }
             out.push(("flux_blending".to_string(), kappa));
+        }
+        // a real gas (stage AS4b): the compressibility factor
+        // Z = p/(ρ R T/M), 1 for an ideal gas
+        if cubic.is_some() {
+            let z = (0..nc)
+                .map(|c| (st.p_op + p[c]) / (den.rho[c] * r_gas * t[c]))
+                .collect();
+            out.push(("compressibility_factor".to_string(), z));
         }
         self.phys.all_speed_fields = Some(std::sync::Arc::new(out));
         Ok(())
@@ -2586,7 +2603,9 @@ impl Flow {
         let mut sum = foehncraft_core::exact::ExactSum::new();
         // (a real gas, stage AS4b: with the departure of its enthalpy)
         let dep = |c: usize| match den.cubic() {
-            Some(g) => g.state(st.p_op + p[c], t[c]).map_or(f64::NAN, |s| s.h_dep),
+            Some(g) => g
+                .gas_state(st.p_op + p[c], t[c])
+                .map_or(f64::NAN, |s| s.h_dep),
             None => 0.0,
         };
         for c in 0..nc {
@@ -2749,7 +2768,7 @@ impl Flow {
         let h_at = |c: usize, f: usize| match (&dep, &recon_p, real) {
             (Some(x), Some((grad, phi)), Some(gas)) => {
                 let pf = st.p_op + p[c] + phi[c] * slope(d, grad, c, f);
-                gas.state(pf, t[c]).map_or(x.cell[c], |s| s.h_dep)
+                gas.gas_state(pf, t[c]).map_or(x.cell[c], |s| s.h_dep)
             }
             (Some(x), ..) => x.cell[c],
             _ => 0.0,
@@ -3074,7 +3093,7 @@ impl Flow {
         if let Some(gas) = den.cubic() {
             let cp = den.specific_heat();
             let slope = |pa: f64, tc: f64| {
-                gas.state(pa, tc)
+                gas.gas_state(pa, tc)
                     .map(|s| s.isentropic_dt_dp(cp.at(tc)))
                     .filter(|x| x.is_finite())
             };
@@ -3930,8 +3949,8 @@ impl Flow {
     /// k_f [−ρ̄ (K_N − K_P) + (p_N − p_P)] out of the owner as a source per
     /// cell (W) added to `q`, and the coefficient k_f ρ̄ c̄_p (W/K) of the
     /// implicit part k_f ρ̄ c̄_p (T_P − T_N) per interior face, with
-    /// c̄_p = (h_N − h_P)/(T_N − T_P), so that the two are
-    /// −k_f [ρ̄ (H_N − H_P) − (p_N − p_P)].
+    /// c̄_p = (h_N − h_P)/(T_N − T_P) (a real gas: the mean c_p of the two
+    /// cells), so that the two are −k_f [ρ̄ (H_N − H_P) − (p_N − p_P)].
     fn shock_energy(
         &self,
         t: &[f64],
@@ -3980,16 +3999,18 @@ impl Flow {
                 Some(x) => (h.at(t[o]) + x.cell[o], h.at(t[n]) + x.cell[n]),
                 None => (h.at(t[o]), h.at(t[n])),
             };
-            let mean = if dt.abs() > 1e-9 * t[o].abs() {
-                (hn - ho) / dt
-            } else {
-                match dep {
-                    Some(x) => {
-                        let tm = 0.5 * (t[o] + t[n]);
-                        cp.at(tm) * 0.5 * (x.capacity[o] + x.capacity[n])
-                    }
-                    None => cp.at(0.5 * (t[o] + t[n])),
-                }
+            let mean = match dep {
+                // a real gas: h depends on the pressure as well, and the
+                // secant over the temperature takes any size and sign
+                // where the two temperatures nearly agree across a jump
+                // of the pressure (the outer iterations of such a step
+                // crawl). The c_p of the real gas is the derivative at
+                // the pressure of the cells; the split into the implicit
+                // and the explicit part is exact at convergence with any
+                // coefficient
+                Some(x) => cp.at(0.5 * (t[o] + t[n])) * 0.5 * (x.capacity[o] + x.capacity[n]),
+                None if dt.abs() > 1e-9 * t[o].abs() => (hn - ho) / dt,
+                None => cp.at(0.5 * (t[o] + t[n])),
             };
             let implicit = k * r * mean;
             *slot = implicit;
@@ -4020,7 +4041,8 @@ pub struct Summary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub acoustic_courant: Option<f64>,
     /// The total energy of the domain Σ V (ρ (h_s + ½|u|²) − p) at the end
-    /// of the run (J; stage AS2), with the absolute pressure and the
+    /// of the run (J; stage AS2; a real gas adds the departure h − h^ig of
+    /// its enthalpy to h_s, stage AS4b), with the absolute pressure and the
     /// sensible enthalpy h_s counted from 298.15 K as everywhere in the
     /// solver (so the value can be negative; its change is what the
     /// boundaries add); `None` in a steady run.
@@ -4242,8 +4264,9 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
                 return Ok(None);
             };
             let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-            for c in 0..fl.disc.n_cells.min(t.len()).min(st.p_abs.len()) {
-                let z = st.p_abs[c] / (den.rho[c] * gas.r() * t[c]);
+            let cells = st.p_abs.iter().zip(&den.rho).zip(&t).take(fl.disc.n_cells);
+            for ((&p, &rho), &tc) in cells {
+                let z = p / (rho * gas.r() * tc);
                 lo = lo.min(z);
                 hi = hi.max(z);
             }

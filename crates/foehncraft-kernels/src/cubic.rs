@@ -28,8 +28,11 @@
 //! Of its real roots above B the state takes the one of the lower Gibbs
 //! energy (the stable phase; one gas has one root above the critical
 //! temperature). A state without a root above B, or on the spinodal
-//! ((∂p/∂v)_T ≥ 0), has no density: [`Gas::state`] returns `None` and the
-//! flow solver stops with CMP009.
+//! ((∂p/∂v)_T ≥ 0), has no density: [`Gas::state`] returns `None`. The
+//! flow solver takes [`Gas::gas_state`], which has no state either where
+//! the stable root is the liquid one (of three roots the smallest, or one
+//! root below the critical temperature whose volume is below the critical
+//! volume of the equation), and stops with CMP009.
 //!
 //! **Departure functions** (from the residual Helmholtz energy, the
 //! standard results, own derivation for the general δ₁, δ₂), with
@@ -150,6 +153,11 @@ pub struct State {
     pub cp_dep: f64,
     /// The number of real roots of the cubic above B (1 or 3).
     pub roots: u32,
+    /// True for a liquid below the critical temperature, above the vapour
+    /// pressure of the equation: of three roots the smallest is the stable
+    /// one, or the one root has a volume below the critical volume of the
+    /// equation ([`Gas::gas_state`] has no state there).
+    pub liquid: bool,
 }
 
 impl State {
@@ -260,17 +268,26 @@ impl Gas {
         let log_ratio = |z: f64| math::ln((z + d1 * bb) / (z + d2 * bb));
         // the Gibbs departure over R T: Z − 1 − ln(Z − B) − (A/B) ln(…)/(δ₁ − δ₂)
         let gibbs = |z: f64| z - 1.0 - math::ln(z - bb) - aa / bb * log_ratio(z) / (d1 - d2);
-        let z = if count > 1 && gibbs(lo) < gibbs(hi) {
-            lo
+        // three roots: the one of the lower Gibbs energy; one root below the
+        // critical temperature: a liquid where its volume is below the
+        // critical one of the equation (the isotherm crosses only its
+        // liquid branch above the largest pressure of the spinodal, whose
+        // volumes lie on either side of the critical volume); Z_c is the
+        // triple root of the cubic at the critical point, (1 + (1 − u) Ω_b)/3
+        let liquid = if count > 1 {
+            gibbs(lo) < gibbs(hi)
         } else {
-            hi
+            let (_, omega_b) = self.equation.omegas();
+            let zc = (1.0 + (1.0 - u) * omega_b) / 3.0;
+            t < self.tc && hi * rt / p < zc * R * self.tc / self.pc
         };
+        let z = if liquid { lo } else { hi };
         let v = z * rt / p;
         let lam = log_ratio(z) / ((d1 - d2) * b);
         let dd = (v + d1 * b) * (v + d2 * b);
         let dp_dt = R / (v - b) - da / dd;
         let dp_dv = -rt / ((v - b) * (v - b)) + a * (2.0 * v + u * b) / (dd * dd);
-        if !(dp_dv < 0.0) {
+        if dp_dv.is_nan() || dp_dv >= 0.0 {
             return None;
         }
         let mm = self.molar_mass;
@@ -292,7 +309,17 @@ impl Gas {
             cv_dep: cv_dep / mm,
             cp_dep: cp_dep / mm,
             roots: count,
+            liquid,
         })
+    }
+
+    /// The state of the gas (or of the fluid above its critical
+    /// temperature) at `p` and `t`: [`Gas::state`], and `None` also where
+    /// the stable root is the liquid one (the gas would condense there).
+    /// The all-speed form takes its states from here.
+    #[inline]
+    pub fn gas_state(&self, p: f64, t: f64) -> Option<State> {
+        self.state(p, t).filter(|s| !s.liquid)
     }
 
     /// The density (kg/m³) at `p` (Pa) and `t` (K), or `None` (see
@@ -505,6 +532,17 @@ mod tests {
             );
             let near = g.state(4.0e6, 280.0).expect("a state");
             assert_eq!(near.roots, 3, "{e:?}");
+            // the gas of the all-speed form: no state where the liquid is
+            // stable (at 6 MPa the one root of the liquid branch), the same
+            // state where the gas is
+            assert_eq!(liquid.roots, 1, "{e:?}");
+            assert!(liquid.liquid && !gas.liquid && !near.liquid, "{e:?}");
+            assert!(g.gas_state(6.0e6, 280.0).is_none(), "{e:?}");
+            assert_eq!(g.gas_state(2.0e6, 280.0), Some(gas), "{e:?}");
+            assert_eq!(g.gas_state(4.0e6, 280.0), Some(near), "{e:?}");
+            // above the critical temperature one root, never a liquid
+            let dense = g.state(20.0e6, 320.0).expect("a state");
+            assert!(!dense.liquid && dense.roots == 1, "{e:?}");
         }
     }
 
@@ -514,5 +552,164 @@ mod tests {
         assert!(g.state(-1.0, 300.0).is_none());
         assert!(g.state(1e5, 0.0).is_none());
         assert!(g.state(f64::NAN, 300.0).is_none());
+    }
+
+    /// One state of the reference data (check V15 (b)): temperature (K),
+    /// pressure (Pa), density (kg/m³), speed of sound (m/s), Joule–Thomson
+    /// coefficient (K/MPa), and the ideal-gas c_p (J/(kg K)) of the same
+    /// temperature (the tables at 1 kPa).
+    struct Reference {
+        t: f64,
+        p: f64,
+        rho: f64,
+        sound: f64,
+        jt: f64,
+        cp_ig: f64,
+    }
+
+    /// The reference equations of state of nitrogen (Span, Lemmon,
+    /// Jacobsen, Wagner and Yokozeki 2000), carbon dioxide (Span and Wagner
+    /// 1996) and n-dodecane (Lemmon and Huber 2004), values of the NIST
+    /// Chemistry WebBook fluid tables (SRD 69), read 2026-12-05
+    /// (`docs/verification/DATA_SOURCES.md`, section 3o).
+    const NITROGEN: [Reference; 3] = [
+        Reference {
+            t: 300.0,
+            p: 5.0e6,
+            rho: 56.3445,
+            sound: 363.420,
+            jt: 1.75005,
+            cp_ig: 1039.74,
+        },
+        Reference {
+            t: 300.0,
+            p: 20.0e6,
+            rho: 212.537,
+            sound: 425.963,
+            jt: 0.716253,
+            cp_ig: 1039.74,
+        },
+        Reference {
+            t: 200.0,
+            p: 10.0e6,
+            rho: 199.439,
+            sound: 307.710,
+            jt: 2.65463,
+            cp_ig: 1039.10,
+        },
+    ];
+    const CARBON_DIOXIDE: [Reference; 3] = [
+        Reference {
+            t: 350.0,
+            p: 10.0e6,
+            rho: 228.804,
+            sound: 248.624,
+            jt: 6.04349,
+            cp_ig: 895.160,
+        },
+        Reference {
+            t: 420.0,
+            p: 10.0e6,
+            rho: 147.475,
+            sound: 298.768,
+            jt: 4.08525,
+            cp_ig: 955.515,
+        },
+        Reference {
+            t: 500.0,
+            p: 10.0e6,
+            rho: 113.071,
+            sound: 337.450,
+            jt: 2.69482,
+            cp_ig: 1014.15,
+        },
+    ];
+    const DODECANE: [Reference; 2] = [
+        Reference {
+            t: 700.0,
+            p: 3.0e6,
+            rho: 249.474,
+            sound: 96.3970,
+            jt: 9.92864,
+            cp_ig: 3128.72,
+        },
+        Reference {
+            t: 700.0,
+            p: 6.0e6,
+            rho: 387.424,
+            sound: 253.366,
+            jt: 1.04289,
+            cp_ig: 3128.72,
+        },
+    ];
+
+    /// V15 (b): density, speed of sound and Joule–Thomson coefficient of
+    /// the two equations against the reference data, with the critical
+    /// points of the reference equations and the acentric factors of the
+    /// kernel (`realfluid::gases`, `realfluid::fuels`). The bounds are the
+    /// errors of the equations themselves (the step page lists them, check
+    /// V15): nitrogen and carbon dioxide within 3.5 % in density, 9 % in the
+    /// speed of sound and 15 % in the Joule–Thomson coefficient; the
+    /// heavy, long molecule of n-dodecane near its critical point 9 to
+    /// 20 % in density, the known weakness of a cubic equation without a
+    /// volume translation (a gap of the feature row).
+    #[test]
+    fn reference_data_of_three_gases() {
+        use crate::realfluid::{Component, fuels, gases};
+        let gas = |c: &Component, e: Equation| Gas {
+            equation: e,
+            tc: c.tc,
+            pc: c.pc,
+            omega: c.omega,
+            molar_mass: c.molar_mass,
+        };
+        let sets: [(&str, Component, &[Reference], [f64; 3]); 3] = [
+            ("nitrogen", gases::N2, &NITROGEN, [0.035, 0.09, 0.15]),
+            (
+                "carbon dioxide",
+                gases::CO2,
+                &CARBON_DIOXIDE,
+                [0.035, 0.09, 0.15],
+            ),
+            (
+                "n-dodecane",
+                fuels::N_DODECANE.component,
+                &DODECANE,
+                [0.21, 0.26, 0.42],
+            ),
+        ];
+        for (name, c, refs, bound) in sets {
+            for e in EQUATIONS {
+                let g = gas(&c, e);
+                for x in refs {
+                    let s = g.state(x.p, x.t).expect("a gas state");
+                    let rho = s.rho / x.rho - 1.0;
+                    let sound = s.sound_speed(x.cp_ig, g.r()) / x.sound - 1.0;
+                    // μ_JT = −(∂h/∂p)_T/c_p, in K/MPa
+                    let jt = -s.dh_dp() / s.cp(x.cp_ig) * 1e6 / x.jt - 1.0;
+                    std::println!(
+                        "{name} {} {} K {} MPa: density {:+.2} %, sound {:+.2} %, \
+                         Joule-Thomson {:+.1} %",
+                        e.name(),
+                        x.t,
+                        x.p / 1e6,
+                        100.0 * rho,
+                        100.0 * sound,
+                        100.0 * jt
+                    );
+                    assert!(
+                        rho.abs() < bound[0],
+                        "{name} {e:?} {} K: density {rho}",
+                        x.t
+                    );
+                    assert!(
+                        sound.abs() < bound[1],
+                        "{name} {e:?} {} K: sound {sound}",
+                        x.t
+                    );
+                    assert!(jt.abs() < bound[2], "{name} {e:?} {} K: JT {jt}", x.t);
+                }
+            }
+        }
     }
 }

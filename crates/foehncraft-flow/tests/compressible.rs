@@ -1,4 +1,4 @@
-//! Step 33, stages AS1 to AS4d: the all-speed compressible form, ρ(p, T)
+//! Step 33, stages AS1 to AS4d and AS4b: the all-speed compressible form, ρ(p, T)
 //! with the local pressure, the compressible pressure equation and the
 //! conservative total energy (`[energy] density = "compressible"`), with
 //! PISO, SIMPLEC and the coupled algorithm. Checks V1 (a sound pulse
@@ -26,7 +26,10 @@
 //! empties through the choked nozzle against the law of an isentropic
 //! vessel), and, of stage AS4d, several ranks (every rank finds the bits
 //! of the run on one rank, a run on ranks writes the files of one rank
-//! and continues on another number of ranks), of
+//! and continues on another number of ranks), and, of stage AS4b, a real
+//! gas with a cubic equation of state: V15 (c) (carbon dioxide in a shock
+//! tube and through the nozzle against the exact solutions of its
+//! equation, condensation refused, the same files on ranks), of
 //! docs/requirements/step33-all-speed-compressible.md.
 
 use foehncraft_flow::case::{FlowCase, FlowReport, run};
@@ -3938,4 +3941,264 @@ fn run_on_ranks_writes_the_files_of_one_rank() {
         let _ = std::fs::remove_dir_all(&dir);
     }
     let _ = std::fs::remove_dir_all(&one);
+}
+
+/// Carbon dioxide with the critical data of the case files (Span & Wagner
+/// 1996; the acentric factor of Poling, Prausnitz & O'Connell 2001).
+fn carbon_dioxide(e: foehncraft_kernels::cubic::Equation) -> foehncraft_kernels::cubic::Gas {
+    foehncraft_kernels::cubic::Gas {
+        equation: e,
+        tc: 304.1282,
+        pc: 7.3773e6,
+        omega: 0.2239,
+        molar_mass: 0.0440095,
+    }
+}
+
+/// The mean of `f` over the points of a line with x in [a, b].
+fn plateau(pts: &[LinePoint], a: f64, b: f64, f: impl Fn(&LinePoint) -> f64) -> f64 {
+    let v: Vec<f64> = pts.iter().filter(|q| q.x >= a && q.x <= b).map(f).collect();
+    assert!(v.len() > 10, "{} points in [{a}, {b}]", v.len());
+    v.iter().sum::<f64>() / v.len() as f64
+}
+
+/// V15 (c), stage AS4b: carbon dioxide as a real gas (Peng–Robinson) in a
+/// shock tube, 10 MPa and 420 K left, 2 MPa and 320 K right, to 0.5 ms.
+/// The exact solution of the Riemann problem with this equation of state
+/// (`python3 -m tools.plot.real_gas_exact`: the Hugoniot of the shock, the
+/// isentrope of the rarefaction): 4.415793 MPa and 174.0159 m/s between
+/// the waves, 344.976 K and 80.549 kg/m³ behind the rarefaction, 388.103 K
+/// and 66.957 kg/m³ behind the shock, which runs at 381.35 m/s; an ideal
+/// gas with the same heat capacity has 4.539 MPa and 189.8 m/s. The two
+/// plateaus of the run are the exact ones to a few 10⁻³, the shock stands
+/// within a quarter of a cell, every time step converges (no warning of
+/// the mass account), the closed tube keeps its mass and its total energy
+/// with the departure of the enthalpy, and the first law of the run
+/// closes.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn real_gas_shock_tube_follows_the_exact_solution() {
+    use foehncraft_kernels::cubic::Equation;
+    let t = with(
+        &text("real_gas_shock_tube_co2.toml"),
+        "end_time = 0.001",
+        "end_time = 0.0005",
+    );
+    let case = parse(&t);
+    let (rep, dir) = run_keep(&case, "real_gas_tube");
+    let pts = line(&dir, "axis");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+    let p_op = 1.0e6;
+    let gas = carbon_dioxide(Equation::PengRobinson);
+    let rho = |q: &LinePoint| gas.gas_state(q.p + p_op, q.t).map_or(f64::NAN, |s| s.rho);
+    // behind the rarefaction (its tail at 0.454 m, the contact at 0.587 m)
+    // and behind the shock (the contact, the shock at 0.691 m); measured
+    // −1.7e-3, +2.0e-3, −4e-4 and +2.4e-4, +3.7e-4, +1e-4 of the exact
+    // pressure, velocity and temperature
+    for ((a, b), t_x, rho_x) in [
+        ((0.47, 0.57), 344.976, 80.5492),
+        ((0.61, 0.67), 388.103, 66.9571),
+    ] {
+        let p = plateau(&pts, a, b, |q| q.p + p_op);
+        let u = plateau(&pts, a, b, |q| q.u);
+        let tt = plateau(&pts, a, b, |q| q.t);
+        let r = plateau(&pts, a, b, rho);
+        assert!((p / 4.415_793e6 - 1.0).abs() < 4e-3, "[{a}, {b}]: p {p}");
+        assert!((u / 174.0159 - 1.0).abs() < 5e-3, "[{a}, {b}]: u {u}");
+        assert!((tt / t_x - 1.0).abs() < 2e-3, "[{a}, {b}]: T {tt}");
+        assert!((r / rho_x - 1.0).abs() < 5e-3, "[{a}, {b}]: rho {r}");
+    }
+    // the shock: where the pressure crosses the middle of its jump
+    // (measured −0.09 cells)
+    let mid = 0.5 * (4.415_793e6 + 2.0e6);
+    let xs = pts
+        .windows(2)
+        .rfind(|w| w[0].p + p_op >= mid && mid > w[1].p + p_op)
+        .map(|w| {
+            let (pa, pb) = (w[0].p + p_op, w[1].p + p_op);
+            w[0].x + (mid - pa) / (pb - pa) * (w[1].x - w[0].x)
+        })
+        .expect("a shock");
+    let cells = (xs - (0.5 + 381.3515 * 5e-4)) / 0.0025;
+    assert!(cells.abs() < 0.25, "shock {cells} cells off");
+    // the closed tube: mass (measured −1e-11 of it), total energy with the
+    // departure of the enthalpy (measured −9e-10 J of some 100 J of
+    // internal energy), the first law of the run (measured 7e-11)
+    let s = &rep.solves[0];
+    let d = s.density.as_ref().unwrap();
+    let c = d.compressible.as_ref().unwrap();
+    assert!((d.mass / d.mass_start - 1.0).abs() < 1e-9, "mass");
+    let (e1, e0) = (c.total_energy.unwrap(), c.total_energy_start.unwrap());
+    assert!((e1 - e0).abs() < 1e-7, "total energy {e1} J against {e0} J");
+    let law = &s.balance.as_ref().unwrap().first_law_run[0];
+    assert!(
+        law.relative.abs() < 1e-8,
+        "first law of the run {}",
+        law.relative
+    );
+    // the gas: 15 % denser than an ideal gas on the left (Z = 0.848), 9 %
+    // on the right (Z = 0.9088), less in the cold of the rarefaction
+    let real = c.real_gas.as_ref().expect("the real gas in the summary");
+    assert_eq!(real.equation, "peng-robinson");
+    assert!((real.compressibility_max - 0.9088).abs() < 1e-3, "{real:?}");
+    assert!(real.compressibility_min < 0.848, "{real:?}");
+    let lim = foehncraft_flow::limitations::of_run(&case, &rep);
+    assert!(
+        lim.iter()
+            .any(|l| l.feature.as_deref() == Some("compressible.real_gas")),
+        "{lim:?}"
+    );
+}
+
+/// V15 (c), stage AS4b: carbon dioxide as a real gas through the nozzle of
+/// stage AS3 (one row of 120 cells), from 10 MPa and 500 K against
+/// 6.9 MPa. The exact quasi-one-dimensional flow of the gas
+/// (`tools/plot/real_gas_exact.py`): the choked mass flux 22 433.07
+/// kg/(m² s) of Peng–Robinson (5.0 % above that of an ideal gas with the
+/// same heat capacity), 22 258.94 kg/(m² s) of Soave–Redlich–Kwong; the
+/// normal shock at x = 2.1016 l (2.1012 l); at the last point of the line
+/// (x = 2.9875 l) 6.89741 MPa and 489.068 K. Both runs converge with the
+/// mass flow of the exact flow to 10⁻⁴, the shock within half a cell.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn real_gas_nozzle_has_the_exact_choked_flow() {
+    let t = text("real_gas_nozzle_co2.toml");
+    // (equation, mass flux, shock, pressures in front of and behind it)
+    for (form, flux, shock, jump) in [
+        (
+            "peng-robinson",
+            22_433.066_2,
+            2.1016,
+            (1.365_29e6, 5.765_04e6),
+        ),
+        (
+            "soave-redlich-kwong",
+            22_258.939_6,
+            2.1012,
+            (1.350_99e6, 5.759_27e6),
+        ),
+    ] {
+        let text = with(
+            &t,
+            "form = \"peng-robinson\"",
+            &format!("form = \"{form}\""),
+        );
+        let (rep, dir) = run_keep(&parse(&text), &format!("real_gas_nozzle_{form}"));
+        let pts = line(&dir, "axis");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(rep.failures.is_empty(), "{form}: {:?}", rep.failures);
+        assert!(rep.warnings.is_empty(), "{form}: {:?}", rep.warnings);
+        let s = &rep.solves[0];
+        assert!(s.converged, "{form}");
+        // measured +1.0e-5 and +4.8e-6
+        let flow = mass_flow(s, "outlet") / (flux * 0.5 * 0.001 * 0.01) - 1.0;
+        assert!(
+            flow.abs() < 1e-4,
+            "{form}: mass flow {flow:+e} off the exact one"
+        );
+        assert!((mass_flow(s, "inlet") + mass_flow(s, "outlet")).abs() < 1e-9);
+        // the shock (measured +0.03 cells of Peng–Robinson)
+        let p_op = 1.0e7;
+        let mid = 0.5 * (jump.0 + jump.1);
+        let xs = pts
+            .windows(2)
+            .find(|w| w[0].x > 0.15 && w[0].p + p_op < mid && mid <= w[1].p + p_op)
+            .map(|w| {
+                let (pa, pb) = (w[0].p + p_op, w[1].p + p_op);
+                (w[0].x + (mid - pa) / (pb - pa) * (w[1].x - w[0].x)) / 0.1
+            })
+            .expect("a shock");
+        assert!((xs - shock).abs() < 0.0125, "{form}: shock at {xs} l");
+        if form == "peng-robinson" {
+            // the outlet: measured −1.4e-4 and +8e-5
+            let last = &pts[pts.len() - 1];
+            assert!(
+                ((last.p + p_op) / 6.897_41e6 - 1.0).abs() < 5e-4,
+                "{}",
+                last.p
+            );
+            assert!((last.t / 489.068 - 1.0).abs() < 3e-4, "{}", last.t);
+            // Z = 0.926 at the throat (exact 0.9261)
+            let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
+            let real = c.real_gas.as_ref().expect("the real gas in the summary");
+            assert!((real.compressibility_min - 0.9261).abs() < 2e-3, "{real:?}");
+        }
+    }
+}
+
+/// Stage AS4b: a real gas that would condense stops with CMP009 and names
+/// the liquid: the rarefaction of carbon dioxide from 10 MPa and 350 K
+/// into 1 MPa reaches the liquid of the equation (below the critical
+/// temperature above the vapour pressure, near 8.7 MPa and 303 K in the
+/// first steps). Critical data that are not
+/// positive are refused before the run (MAT005), and the cubic forms give
+/// the density only (MAT002).
+#[test]
+fn real_gas_that_condenses_is_refused() {
+    let t = text("real_gas_shock_tube_co2.toml");
+    let cold = with(
+        &with(
+            &with(&t, "left_temperature = 420.0", "left_temperature = 350.0"),
+            "right_pressure = 2.0e6",
+            "right_pressure = 1.0e6",
+        ),
+        "right_temperature = 320.0",
+        "right_temperature = 300.0",
+    );
+    let (code, message) = refused(&cold);
+    assert_eq!(code, diag::CMP_REAL_STATE, "{message}");
+    assert!(message.contains("liquid"), "{message}");
+    let (code, message) = refused(&with(
+        &t,
+        "critical_pressure = 7.3773e6",
+        "critical_pressure = -1.0",
+    ));
+    assert_eq!(code, diag::MAT_VALUE, "{message}");
+    let on_cp = with(
+        &t,
+        "specific_heat = 900.0",
+        "specific_heat = { form = \"peng-robinson\", critical_temperature = 304.1282, \
+         critical_pressure = 7.3773e6, acentric_factor = 0.2239 }",
+    );
+    let (code, message) = refused(&on_cp);
+    assert_eq!(code, diag::MAT_FORM, "{message}");
+}
+
+/// Stage AS4b on ranks (stage AS4d): the real-gas shock tube on 2 ranks
+/// writes the files of the run on one rank byte for byte, the ledger with
+/// the rows of the departure of the enthalpy included.
+#[cfg(feature = "hdf5")]
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn real_gas_on_ranks_writes_the_files_of_one_rank() {
+    let tube = with(
+        &text("real_gas_shock_tube_co2.toml"),
+        "end_time = 0.001",
+        "end_time = 0.00004",
+    );
+    let files = [
+        "history.csv",
+        "balance.csv",
+        "heat.csv",
+        "boundaries.csv",
+        "fields.vtkhdf",
+        "restart.h5",
+    ];
+    let one = out("real_gas_ranks_1");
+    run_on(&tube, "real_gas", &one, 1);
+    let ledger: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(one.join("flow.json")).unwrap()).unwrap();
+    assert!(
+        ledger["solves"][0]["balance"]
+            .to_string()
+            .contains("real-gas enthalpy departure"),
+        "the ledger has no row of the departure"
+    );
+    let two = out("real_gas_ranks_2");
+    run_on(&tube, "real_gas", &two, 2);
+    assert_same_files("real-gas tube on 2 ranks", &one, &two, &files);
+    let _ = std::fs::remove_dir_all(&one);
+    let _ = std::fs::remove_dir_all(&two);
 }

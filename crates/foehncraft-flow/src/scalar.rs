@@ -6527,6 +6527,12 @@ pub(crate) fn summaries_on(
                     wall_work: g.boundary(&p.wall_work)?,
                     kinetic_flow: g.boundary(&p.kinetic_flow)?,
                     viscous_work: g.boundary(&p.viscous_work)?,
+                    // (a real gas, stage AS4b)
+                    departure_flow: if p.departure_flow.is_empty() {
+                        Vec::new()
+                    } else {
+                        g.boundary(&p.departure_flow)?
+                    },
                     ..p.clone()
                 };
                 TotalEnergyBalance::of(&whole, mesh)

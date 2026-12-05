@@ -215,7 +215,10 @@ the work rows are `work on the moving wall` (the pressure on the faces of
 a boundary that moves with the mesh) and `viscous work`, each with its
 `boundary`; the rows through the boundaries are `conduction`, `convected
 enthalpy` and `kinetic energy convected`; the storage rows are `enthalpy`,
-`kinetic energy` and `pressure, −p V`; the `internal` rows `viscous
+`kinetic energy` and `pressure, −p V`; a real gas (stage AS4b) adds the
+storage row `real-gas enthalpy departure` and, per boundary, `real-gas
+enthalpy departure convected` (h − h^ig of the cubic equation of state);
+the `internal` rows `viscous
 dissipation, kinetic to heat` and `numerical dissipation, kinetic to
 heat` stay inside the total and are not summed (`numerical_dissipation`
 is zero), and so does `exchange between the parts, Σ |q| V`: what the
@@ -226,8 +229,10 @@ expanding cells cancel in every other row). The heat balance of the
 temperature (`scalars[].energy`) then has `total_energy`: the `source` of
 the total energy in the temperature equation, `exchange` (Σ |q V| of the
 same source over the cells) and the parts `pressure_storage`,
-`kinetic_storage`, `enthalpy_levels` and, per entry of `boundaries`,
-`wall_work`, `kinetic_flow` and `viscous_work` (W; one rank).
+`kinetic_storage`, `enthalpy_levels`, with a real gas
+`departure_storage`, and, per entry of `boundaries`, `wall_work`,
+`kinetic_flow`, `viscous_work` and with a real gas `departure_flow` (W;
+one rank).
 
 ## Divergence report (D63)
 
@@ -483,6 +488,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `CMP006` | note | Faces of a pressure outlet have a supersonic outflow in the all-speed form: the given pressure is not imposed there (nothing travels upstream), the pressure of those faces is extrapolated from the cells. |
 | `CMP007` | note | A transient run with the all-speed form has a fixed-pressure boundary that is not `non_reflecting`: it reflects every pressure wave that reaches it; a case that needs its waves to leave sets `non_reflecting = true` on that boundary. |
 | `CMP008` | note | The shock flux of `[compressible] flux = "hybrid"` acted on the stated share of the interior faces: the fluxes of mass, momentum and total energy carry the dissipative part of a central scheme there and are first order (at shocks, as intended; a large share in a flow without shocks asks for a finer mesh or a larger `blending_threshold`). |
+| `CMP009` | error | A real gas of the all-speed form (`form = "peng-robinson"` or `"soave-redlich-kwong"`) has no gas state at the pressure and temperature of a cell, a boundary face or a total state: no root of the cubic equation of state there, or its stable root is the liquid one (the gas would condense), or the state left the range of the equation; the message names the place, the state and the critical point. |
 | `CMP010` | note | The acoustic Courant number (flow speed plus speed of sound) Δt / Δx of a transient run with the all-speed form is above one: the run is stable, but pressure waves are damped; a case that needs the waves takes a smaller time step. |
 | `CMP011` | error | A velocity inlet with `pressure` (the supersonic inflow of the all-speed form: velocity, pressure and temperature given) whose inflow normal to a face is subsonic: a subsonic inflow takes its pressure from the domain, so the given one would contradict it; remove `pressure`, or use a total-pressure or a mass-flow inlet. |
 | `CMP012` | note | Faces of a velocity inlet without `pressure` have a supersonic inflow in the all-speed form: the pressure of those faces is extrapolated from the cells, so nothing fixes the pressure of the gas that enters; a supersonic inflow gives `pressure` on the velocity inlet. |

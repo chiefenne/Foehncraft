@@ -5849,15 +5849,25 @@ pub(crate) fn write_fields(
             ""
         },
         match &fl.phys.all_speed_fields {
-            Some(f) if f.iter().any(|(n, _)| n == "flux_blending") => {
-                "; mach 1; sound_speed m/s; compressibility kg/(m3 Pa); total_energy J/kg; \
-                 total_enthalpy J/kg; entropy J/(kg K); flux_blending 1"
+            Some(f) => {
+                let has = |x: &str| f.iter().any(|(n, _)| n == x);
+                format!(
+                    "; mach 1; sound_speed m/s; compressibility kg/(m3 Pa); total_energy J/kg; \
+                     total_enthalpy J/kg; entropy J/(kg K){}{}",
+                    if has("flux_blending") {
+                        "; flux_blending 1"
+                    } else {
+                        ""
+                    },
+                    // (a real gas, step 33 stage AS4b)
+                    if has("compressibility_factor") {
+                        "; compressibility_factor 1"
+                    } else {
+                        ""
+                    }
+                )
             }
-            Some(_) => {
-                "; mach 1; sound_speed m/s; compressibility kg/(m3 Pa); total_energy J/kg; \
-                 total_enthalpy J/kg; entropy J/(kg K)"
-            }
-            None => "",
+            None => String::new(),
         },
         match &fl.state.turbulence {
             Some(t) if t.zeta.is_some() => {

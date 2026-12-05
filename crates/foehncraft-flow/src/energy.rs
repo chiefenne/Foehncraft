@@ -123,7 +123,9 @@ pub struct EnergySection {
     /// `constant` (default): one density, that of `[fluid] temperature`;
     /// `variable`: ρ(T, p₀) from the fluid's density form in every cell, the
     /// low-Mach variable density of stage 7c (D151); `compressible`: ρ(p, T)
-    /// of an ideal gas with the local pressure `operating_pressure` + p, the
+    /// of an ideal gas, or of a real gas with the cubic equation of state
+    /// of its density form (`peng-robinson`, `soave-redlich-kwong`), with the
+    /// local pressure `operating_pressure` + p, the
     /// all-speed form of step 33 with the conservative total energy (sound
     /// waves at the isentropic speed, a gas that stores an inflow and warms
     /// as it is compressed; laminar, with PISO, SIMPLEC and the coupled

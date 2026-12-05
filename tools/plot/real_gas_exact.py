@@ -36,6 +36,8 @@ the cases `examples/cases/flow/real_gas_*.toml`.
 import math
 import os
 import sys
+from itertools import pairwise
+
 import tomllib
 
 R_UNIV = 8.314462618
@@ -172,7 +174,7 @@ class Gas:
         None where the equation has no gas state."""
         if not (p > 0.0 and t > 0.0):
             return None
-        zs, A, B = self.z_roots(p, t)
+        zs, _, _ = self.z_roots(p, t)
         if not zs:
             return None
         best = None
@@ -514,19 +516,103 @@ def tube_errors(run):
     return tube, {k: v / n for k, v in e.items()}
 
 
+def total_pressure(gas, h0, st):
+    """The total pressure of a state (dict of p, T) moving with the total
+    enthalpy h0: the pressure of its isentrope where h = h0."""
+    k = gas.state(st["p"], st["t"])
+    def f(p):
+        return gas.isentrope(p, k["s"], k)["h"] - h0
+    hi = k["p"] * 1.05
+    while f(hi) < 0.0:
+        hi *= 1.1
+    return brent(f, k["p"], hi)
+
+
+def nozzle_errors(run, height=0.5 * 0.001, depth=0.01, length=0.1):
+    """A nozzle run (one row, the throat half height `height` and the depth
+    `depth` in m, the length unit l in m) against the exact flow: the mass
+    flow from `flow.json`, the place of the shock where the pressure
+    crosses the mean of the exact ones in front of and behind it, the
+    total pressure of the last point over the exact one behind the shock,
+    and the largest error of the total enthalpy (h + u^2/2 - h0) / (h0 - h*)
+    along the line outside the shock, h* that of the sonic point."""
+    import json
+
+    with open(os.path.join(run, "case.resolved.toml"), "rb") as f:
+        case = tomllib.load(f)
+    gas = gas_of_case(case)
+    inlet = next(b for b in case["boundary"].values() if b.get("type") == "total-pressure-inlet")
+    outlet = next(b for b in case["boundary"].values() if b.get("type") == "static-pressure-outlet")
+    p_op = case["fluid"]["operating_pressure"]
+    back = outlet["pressure"] + (0.0 if case["fluid"].get("pressure_values") == "absolute" else p_op)
+    p0 = inlet["total_pressure"] + (0.0 if case["fluid"].get("pressure_values") == "absolute" else p_op)
+    if p0 > 2.0 * p_op:  # (an absolute total pressure in a case of gauge values)
+        p0 = inlet["total_pressure"]
+    noz = Nozzle(gas, p0, inlet["total_temperature"], back)
+    with open(os.path.join(run, "flow.json"), encoding="utf-8") as f:
+        solve = json.load(f)["solves"][0]
+    flows = {b["name"]: b["mass_flow"] for b in solve["boundaries"]}
+    exact_flow = noz.sonic["flux"] * height * depth
+    _, rows = read_line(run)
+    s1, s2 = noz.shock
+    mid = 0.5 * (s1["p"] + s2["p"])
+    found = None
+    for a, b in pairwise(rows):
+        if a["x"] / length > 1.5 and a["p"] < mid <= b["p"]:
+            found = (a["x"] + (mid - a["p"]) / (b["p"] - a["p"]) * (b["x"] - a["x"])) / length
+            break
+    last = rows[-1]
+    h_last = gas.state(last["p"], last["T"])["h"] + 0.5 * last["u"] ** 2
+    p02 = total_pressure(gas, h_last, {"p": last["p"], "t": last["T"]})
+    scale = noz.h0 - noz.sonic["h"]
+    # (the cells of the shock and the ringing behind it, 0.2 l = 8 cells
+    # of the one-row mesh on each side, are left out)
+    away = [r for r in rows if found is None or abs(r["x"] / length - found) > 0.2]
+    enthalpy = max(
+        abs(gas.state(r["p"], r["T"])["h"] + 0.5 * r["u"] ** 2 - noz.h0) / scale for r in away
+    )
+    return noz, {
+        "mass_flow": flows["outlet"] / exact_flow - 1.0,
+        "shock": found,
+        "shock_exact": noz.xs,
+        "mach_front": s1["u"] / s1["c"],
+        "total_pressure": p02 / p0,
+        "total_pressure_exact": noz.behind.total["p"] / p0,
+        "enthalpy": enthalpy,
+    }
+
+
 def main(argv):
     if not argv:
-        co2 = Gas("peng-robinson", 304.12, 7.374e6, 0.225, 0.0440095, 900.0, p_op=1e6)
-        tube = ShockTube(co2, (1.0e7, 350.0), (1.0e6, 300.0))
-        w = tube.speeds()
-        print(f"CO2 (Peng-Robinson) 10 MPa 350 K | 1 MPa 300 K: p* = {tube.p:.6e} Pa, "
-              f"u* = {tube.u:.6f} m/s, T*L = {tube.SL['t']:.4f} K, T*R = {tube.SR['t']:.4f} K, "
-              f"Z_L = {tube.L['z']:.4f}, waves {w}")
+        # the states of the cases examples/cases/flow/real_gas_*.toml
+        for equation in ("peng-robinson", "soave-redlich-kwong"):
+            co2 = Gas(equation, 304.1282, 7.3773e6, 0.2239, 0.0440095, 900.0, p_op=1e6)
+            tube = ShockTube(co2, (1.0e7, 420.0), (2.0e6, 320.0))
+            w = tube.speeds()
+            print(f"CO2 ({equation}) shock tube 10 MPa 420 K | 2 MPa 320 K: p* = {tube.p:.6e} Pa, "
+                  f"u* = {tube.u:.4f} m/s, T*L = {tube.SL['t']:.3f} K, T*R = {tube.SR['t']:.3f} K, "
+                  f"Z = {tube.L['z']:.4f} | {tube.R['z']:.4f}, shock at {w['right'][0]:.2f} m/s")
+            co2 = Gas(equation, 304.1282, 7.3773e6, 0.2239, 0.0440095, 970.0, p_op=1e7)
+            noz = Nozzle(co2, 1.0e7, 500.0, 6.9e6)
+            s1, _ = noz.shock
+            print(f"CO2 ({equation}) nozzle 10 MPa 500 K, back 6.9 MPa: mass flux {noz.sonic['flux']:.4f} "
+                  f"kg/(m2 s), throat {noz.sonic['p']:.5e} Pa {noz.sonic['t']:.3f} K Z = {noz.sonic['z']:.4f}, "
+                  f"shock at {noz.xs:.4f} l, Mach {s1['u'] / s1['c']:.4f} in front, total pressure "
+                  f"behind {noz.behind.total['p'] / 1e7:.5f}")
         return 0
     for run in argv:
-        tube, e = tube_errors(run)
-        print(f"{run}: p* = {tube.p:.6e} Pa, u* = {tube.u:.4f} m/s; mean errors density "
-              f"{e['rho']:.4f}, velocity {e['u']:.4f}, pressure {e['p']:.4f}, temperature {e['T']:.4f}")
+        with open(os.path.join(run, "case.resolved.toml"), "rb") as f:
+            case = tomllib.load(f)
+        if "analytic" in case:
+            tube, e = tube_errors(run)
+            print(f"{run}: p* = {tube.p:.6e} Pa, u* = {tube.u:.4f} m/s; mean errors density "
+                  f"{e['rho']:.4f}, velocity {e['u']:.4f}, pressure {e['p']:.4f}, temperature {e['T']:.4f}")
+        else:
+            _, e = nozzle_errors(run)
+            where = "no shock found" if e["shock"] is None else f"shock at {e['shock']:.4f} l"
+            print(f"{run}: mass flow {e['mass_flow']:+.2e} off the exact one, {where} "
+                  f"(exact {e['shock_exact']:.4f}), total pressure behind it {e['total_pressure']:.5f} "
+                  f"({e['total_pressure_exact']:.5f}), total enthalpy within {e['enthalpy']:.1e}")
     return 0
 
 

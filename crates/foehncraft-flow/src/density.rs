@@ -327,7 +327,7 @@ impl Variable {
     /// functions (`None` without a cubic equation of state, or where it has
     /// no state there).
     pub(crate) fn real_state(&self, p: f64, t: f64) -> Option<foehncraft_kernels::cubic::State> {
-        self.cubic?.state(p, t)
+        self.cubic?.gas_state(p, t)
     }
 
     /// Sets the factor M/M_fluid of a species mixture per cell and per
@@ -430,7 +430,9 @@ impl Variable {
                 .iter()
                 .enumerate()
                 .map(|(c, &tc)| {
-                    gas.density(self.p_op * self.pc(c), tc).unwrap_or(f64::NAN) * self.fc(c)
+                    gas.gas_state(self.p_op * self.pc(c), tc)
+                        .map_or(f64::NAN, |s| s.rho)
+                        * self.fc(c)
                 })
                 .collect(),
             // the all-speed form: the local pressure (step 33)
@@ -455,8 +457,8 @@ impl Variable {
                         + (1.0 - w) * self.rho[self.neighbour[f] as usize]
                 } else if let (true, Some(gas)) = (self.pressure.is_some(), self.cubic) {
                     let fb = f - ni;
-                    gas.density(self.p_op * self.pb(fb), tb[fb])
-                        .unwrap_or(f64::NAN)
+                    gas.gas_state(self.p_op * self.pb(fb), tb[fb])
+                        .map_or(f64::NAN, |s| s.rho)
                         * self.fb(fb)
                 } else if self.pressure.is_some() {
                     self.at_bface(f - ni, tb[f - ni]) * self.fb(f - ni) * self.pb(f - ni)

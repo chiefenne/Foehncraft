@@ -85,7 +85,7 @@ impl RealGas<'_> {
 
     /// The state of the equation at (p, T).
     pub fn state(&self, p: f64, t: f64) -> Option<State> {
-        self.gas.state(p, t)
+        self.gas.gas_state(p, t)
     }
 
     /// c_p of the state `s`.
@@ -252,7 +252,7 @@ impl Total {
     /// between the total pressure and the sonic point; a larger `g` gives
     /// the sonic point and `true` (a choked inflow).
     pub fn inflow(&self, gas: &RealGas, g: f64, sonic: &Point) -> Option<(Point, bool)> {
-        if !(g > 0.0) {
+        if g.is_nan() || g <= 0.0 {
             return Some((self.at(gas, self.p0)?, false));
         }
         if g >= sonic.flux() {

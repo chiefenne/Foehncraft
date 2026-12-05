@@ -7,7 +7,7 @@ stage MS8 of the [moving solids plan](../assessments/moving-solids-reed-valves-p
 and stage EN6 of the engine plan (step 32). Ids taken by this page: D414 to
 D420 and the diagnostic family `CMP`. No new L row: L10 and L23 carry it.
 
-Stages AS1 to AS4d are built (sections 9.1 to 9.9, each with what was
+Stages AS1 to AS4d and AS4b are built (sections 9.1 to 9.10, each with what was
 found and what stays open). Section 9 says which stage builds what;
 the keys of section 6 and the codes of section 7 are fixed here so that the
 stages, the engine track and the tools can rely on them.
@@ -289,7 +289,7 @@ another meaning.
 | `CMP006` | note | AS3 | The outflow through faces of a pressure outlet is supersonic: the given pressure is not imposed there, the pressure of those faces is extrapolated from the cells. Listed in the limitations of the run (D199) with the number of faces. (A supersonic inflow, which needs all quantities, is the velocity inlet with `pressure` of AS3c) |
 | `CMP007` | note | AS3 | A transient all-speed run with a fixed-pressure boundary that is not `non_reflecting`: it reflects pressure waves; listed in the limitations of the run (D199) |
 | `CMP008` | note | AS3b | The shock flux of the hybrid form acted on the stated number and fraction of the interior faces at the end of the run, and on at most the stated number during the run (field `flux_blending`). Listed in the limitations of the run (D199) |
-| `CMP009` | error | AS4b | A real-gas state without a valid root of the equation of state, or outside the range of its table |
+| `CMP009` | error | AS4b | A real-gas state without a valid root of the equation of state, a state where its stable root is the liquid one (the gas would condense), or one outside the range of its table |
 | `CMP010` | note | AS1 | The acoustic Courant number is above one with BDF1 or BDF2: sound waves are damped; a smaller time step keeps them (`time.max_acoustic_cfl` from AS3). Listed in the limitations of the run (D199), not as a warning |
 | `CMP011` | error | AS3c | A velocity inlet with `pressure` (a supersonic inflow) whose inflow normal to some of its faces is subsonic: the message gives the number of faces and the lowest Mach number. A subsonic inflow takes its pressure from the domain: remove `pressure`, or use a total-pressure or a mass-flow inlet |
 | `CMP012` | note | AS3c | The inflow through faces of a velocity inlet without `pressure` is supersonic: the pressure of those faces is extrapolated from the cells and nothing fixes it. Listed in the limitations of the run (D199) with the number of faces; `pressure` on the inlet gives the missing quantity |
@@ -363,7 +363,7 @@ its steps to it.
 | AS4 | Moving mesh: the flux relative to the moving faces in continuity, pressure equation, face density and shock sensor; the work of the pressure on the moving faces in the total energy; the first-law table of the total energy with the work on moving walls, checked in every step (section 9.7). Restart, ranks and the vessel V8 moved to AS4c | V7 | built 2026-12-05, waits for the maintainer's test |
 | AS4c | Restart of the all-speed form: the levels of the total energy, the shock flux, the blending of a steady run, the inflow and the multigrid of the pressure matrix in the file, bit-identical continuation of time-dependent and steady runs, time steps from a steady file; the velocity keeps the momentum of the cell after a pressure correction (time steps with a shock in supersonic flow diverged without it); the continuity scale of a closed domain; the vessel that empties through the choked nozzle (section 9.8). Several ranks moved to AS4d | V8 | built 2026-12-05, waits for the maintainer's test |
 | AS4d | Several ranks: the face density, the shock sensor and the shock flux across rank borders, the sums of the ledger parts, the restart section gathered and scattered; every check of the stages before on two and on four ranks against one (section 9.9) | the cases of V1 to V8 on ranks | built 2026-12-05, waits for the maintainer's test |
-| AS4b | Real gas (D417) | V15 | planned |
+| AS4b | Real gas (D417): the cubic equations of Peng–Robinson and Soave–Redlich–Kwong for one gas in the all-speed form, with the departure functions in the total energy, the boundaries on the isentrope of the real gas and the first-law table (section 9.10). Property tables in (p, T), the transport properties at high pressure and the throttling check V15 (d) moved to a later stage | V15 (a) to (c) | built 2026-12-05, waits for the maintainer's test |
 | AS5 | GPU parity (bitwise against the CPU) and timing on the T4; the pressure preconditioner fixed by measurement | V13 | planned (maintainer's Colab) |
 | AS7 | Species, reacting flows and sprays on the compressible density | V12 | later |
 | AS8 | Turbulence items: wall functions with a density change, viscous heating in the total energy, the strong-shock diffuser | V4 strong | later |
@@ -1413,6 +1413,151 @@ moving mesh, the steady nozzle).
   by runs with `--ranks`. Time steps started from a steady file were
   checked on one rank only (9.8). A motion bundle of several epochs is
   still refused (9.7). A GPU run is one rank (AS5).
+
+### 9.10 Stage AS4b as built (2026-12-05)
+
+A gas of the all-speed form can follow a cubic equation of state:
+`density = { form = "peng-robinson", critical_temperature, critical_pressure,
+acentric_factor }` or `form = "soave-redlich-kwong"` on the fluid's
+material, with `[energy] density = "compressible"`; the material's
+`specific_heat` is the ideal-gas part c_p^ig(T). One gas, no mixture.
+Checks V15 (a) to (c) hold; V15 (d) and the property tables moved (below).
+
+- **Kernel.** `foehncraft_kernels::cubic` (one gas, both equations): the
+  root of the cubic in Z of the lower Gibbs energy, the density and its
+  derivatives (∂ρ/∂p)_T and (∂ρ/∂T)_p, the departure functions of the
+  enthalpy, the entropy and the heat capacities from the residual
+  Helmholtz energy, the speed of sound √((c_p/c_v)/(∂ρ/∂p)_T), the
+  Joule–Thomson coefficient; `gas_state` has no state where the stable
+  root is the liquid one (of three roots the smallest, or a single root
+  below the critical temperature with a volume below the critical one). It takes the cubic roots and Ω constants of
+  the spray kernel `realfluid` and the in-house `exp`, `ln` and `sqrt`
+  (bitwise on CPU and GPU, D93 (6)); the mixture kernel of the sprays was
+  not reused, because the flow needs the stable root of one gas and the
+  Soave–Redlich–Kwong equation beside Peng–Robinson. The low-Mach form
+  takes the equation at the operating pressure, ρ(T).
+- **The all-speed form with a real gas.** ρ(p, T) in every cell and on
+  every boundary face; ψ = (∂ρ/∂p)_T in steady runs and the isentropic
+  1/(ρ c²) of a time step; an effective γ = ρ c²/p in the state, so that
+  every place that computes √(γ p/ρ) (Mach number, acoustic Courant
+  number, the shock sensor and the wave speed of the shock flux, the
+  fields) has the speed of sound of the real gas; the isentropic
+  temperature change of a time step with the real (∂T/∂p)_s (Heun's
+  step). Inlets with a total pressure find their static state on the
+  isentrope of the real gas (`real_gas::Total`: the entropy of the total
+  state, the sonic point, bisection in ln p, the Mach number
+  under-relaxed as for the ideal gas); outlets compute their total
+  pressure with the isentropic exponent of the real gas (Kouremenos &
+  Antonopoulos 1987).
+- **Energy.** The temperature equation stores and convects h_s(T) with
+  the c_p of the real gas in ρ c_p and in its face heat capacity flux
+  (the ratio c_p/c_p^ig per cell with its halo); its h-form correction
+  (D150) keeps the residual in h_s. The departure h − h^ig is explicit in
+  the source of the total energy: its storage over the time levels and
+  its convection Σ ṁ (h_dep,f − h_dep,P), the face value at the upwind
+  temperature and the reconstructed pressure (the second-order part of
+  the temperature comes with the real c_p already). The shock flux
+  carries h with its departure. The first-law table of the total energy
+  has two rows more, `real-gas enthalpy departure` (storage) and
+  `real-gas enthalpy departure convected` (per boundary), and is checked
+  in every step (BAL004). `flow.json` lists the equation, its critical
+  data and the range of the compressibility factor (`density.compressible.real_gas`);
+  the field `compressibility_factor` joins the fields of section 8, and
+  `sound_speed`, `total_enthalpy` and `entropy` have the departure
+  functions. The error norms of `[analytic] type = "shock-tube"` (an
+  ideal-gas solution) are not computed for a real gas: its table holds
+  the start states only.
+- **V15 (a), (b).** The kernel tests: the derivatives against centred
+  differences of the equation (10⁻⁷ for the density), the critical point
+  of the equation, the dilute limit, the stable root; against the NIST
+  Chemistry WebBook (reference equations of state, read 2026-12-05;
+  `docs/verification/DATA_SOURCES.md`, section 3o) nitrogen (126 to
+  300 K, 5 to 20 MPa) and carbon dioxide (350 to 500 K, 10 MPa) within
+  3 % in density, 5 % in the speed of sound (Peng–Robinson; up to 8 %
+  with Soave–Redlich–Kwong) and 14 % in the Joule–Thomson coefficient,
+  n-dodecane at 700 K within 15 to 20 % in density and 18 % in the speed
+  of sound.
+- **V15 (c).** Exact solutions of the same equation of state in
+  `tools/plot/real_gas_exact.py` (Python only; Colella & Glaz 1985 for
+  the Riemann problem of a general gas). CO₂, Peng–Robinson, c_p^ig =
+  900 J/(kg K), 10 MPa and 420 K against 2 MPa and 320 K, 400 cells,
+  hybrid flux, 1 ms: mean differences 0.23 % (density), 0.37 %
+  (velocity), 0.21 % (pressure), 0.16 % (temperature), 4.4158 MPa and
+  174.02 m/s between the waves (the ideal gas: 4.539 MPa, 189.8 m/s),
+  the shock 0.12 cells behind; mass 2·10⁻¹¹, total energy 3·10⁻¹⁰ J, the
+  first law of the run 7·10⁻¹¹. Soave–Redlich–Kwong to 0.5 ms: 0.22 %,
+  0.37 %, 0.20 %, 0.15 %. A near-critical tube (10 and 8 MPa at 350 K):
+  below 10⁻³. The nozzle of V3 with CO₂ from 10 MPa and 500 K against
+  6.9 MPa (c_p^ig = 970 J/(kg K)): the mass flow 1.0·10⁻⁵ above the exact
+  choked one (5.0 % above the ideal gas; Soave–Redlich–Kwong
+  +4.8·10⁻⁶), the shock 0.03 cells behind 2.1016 l, the total pressure
+  behind it to 3·10⁻⁴, the total enthalpy away from the shock to 6·10⁻⁴
+  of h₀ − h*. A contact of CO₂ at 10 MPa between 320 K (423 kg/m³,
+  Z = 0.39) and 450 K (132 kg/m³) stays at rest for 1 ms: the pressure
+  to 5·10⁻¹², the velocity below 10⁻⁹ m/s, so no pressure wiggles at a
+  cold–warm contact (the risk A13; the pressure is a solved variable).
+  Restart and ranks: the tube and the nozzle continue bit for bit from a
+  restart file and run on 2 and 4 ranks with the files of one rank.
+- **Cases, tests, check.** `real_gas_shock_tube_co2.toml`,
+  `real_gas_nozzle_co2.toml`, `real_gas_nozzle_plane_co2.toml` (gallery
+  and recipe 397m, pictures by `tools/plot/real_gas.py`); tests
+  `compressible::real_gas_shock_tube_follows_the_exact_solution`,
+  `real_gas_nozzle_has_the_exact_choked_flow` (both equations),
+  `real_gas_that_condenses_is_refused`,
+  `real_gas_on_ranks_writes_the_files_of_one_rank`, the kernel tests of
+  `cubic.rs` and `first_law::total_energy_lists_the_real_gas_departure`;
+  the steps `real gas …` of `tools/check/all_speed.py`.
+- **Found.**
+  - The implicit part of the energy of the shock flux took the secant
+    heat capacity (h_N − h_P)/(T_N − T_P). With a real gas h depends on
+    the pressure as well, and across a jump of the pressure with nearly
+    equal temperatures the secant takes any size and sign: seven steps
+    of the CO₂ tube crawled to the limit of 30 outer iterations
+    (contraction 0.9 per iteration) and left the mass account at
+    9·10⁻⁶ (BAL001). The real gas takes the mean c_p of the two cells
+    now (the split is exact at convergence with any coefficient): every
+    step converges in 12 to 26 iterations, 13 in the mean, and closes
+    the mass account to 2·10⁻¹⁰. The ideal gas keeps its secant, bit for
+    bit.
+  - The face departure was first the reconstructed h_dep of the cells.
+    With the real c_p in the deferred correction of the temperature that
+    counted c_p,dep ΔT twice: the total enthalpy of the nozzle drifted by
+    6·10⁻⁴ of h₀. At the upwind temperature and the reconstructed
+    pressure the drift is gone (the numbers above).
+  - The root of the lower Gibbs energy is the liquid below the critical
+    temperature and above the vapour pressure of the equation. A
+    rarefaction of CO₂ from 10 MPa and 350 K into 1 MPa reached it near
+    6 MPa and 295 K; the density jumped to that of the liquid and the run
+    stopped later with a negative pressure (CMP003). The all-speed form
+    takes `gas_state` now and stops at once with CMP009, which names the
+    liquid. The flag of the liquid first looked at three roots only; a
+    liquid with one root (CO₂ at 280 K and 6 MPa, above the largest
+    pressure of the spinodal) passed as a gas. Below the critical
+    temperature a single root with a volume below the critical volume of
+    the equation is the liquid now (the kernel test holds it); the
+    rarefaction above stops at once where it falls below the critical
+    temperature, near 8.7 MPa and 303 K.
+  - On ranks the per-boundary rows of the convected departure were not
+    gathered in the order of the whole mesh: `balance.csv` differed from
+    one rank in E_in and E_out at 10⁻²⁹. Gathered now.
+  - A gas at rest in a closed domain gets false alarms of its relative
+    accounts, with the ideal gas as well: the stationary contact above
+    ends with BAL001, BAL004 and the failed check of the net mass flow
+    (1.7·10⁻² "of the largest boundary flow", which is round-off), and
+    every step runs to the limit of its outer iterations, because the
+    scales of these accounts vanish. Not fixed here (it is not a matter
+    of the real gas); noted for the maintainer.
+- **Moved.** Property tables in (p, T) (`form = "table-pt"`, D96, L23),
+  the transport properties at high pressure (Chung et al. 1988), mixtures
+  and the throttling through a choked gap V15 (d) to a later stage; the
+  plan of 3.7 to solve the temperature from the total energy by Newton's
+  method with the real c_v was replaced by the temperature equation with
+  the departure as a source (the form of stage AS2, so restart, ranks and
+  the ledger stay as they are).
+- **Open.** The equation is evaluated in every cell and on every
+  boundary face in every outer iteration: the plane nozzle takes 53 s
+  against 9 s with the ideal gas (solver-speed work, waits for the
+  maintainer's word). The GPU path of the real gas comes with AS5.
 
 ## 10. Checks
 

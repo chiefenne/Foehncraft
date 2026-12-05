@@ -1631,6 +1631,35 @@ gaps = [
   "no reference-data case",
 ]
 
+[[feature]]
+id = "compressible.real_gas"
+area = "Flow models"
+title = "All-speed form with a real gas: the cubic equations of Peng–Robinson and Soave–Redlich–Kwong (stage AS4b)"
+switch = "[energy] density = \"compressible\" with density = { form = \"peng-robinson\" } or \"soave-redlich-kwong\""
+decisions = ["D417", "D420"]
+model = true
+range = { mach = [0.0, 2.0] }
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/cubic.rs::identities_of_the_property_set", what = "the kernel against its own equation (check V15 (a)): the derivatives of the density, the departure functions of the enthalpy, the entropy and the heat capacities and the speed of sound against centred differences of the equation (to 10⁻⁷ for the density), for both equations, nitrogen and carbon dioxide; the critical point of the equation, the dilute limit, the stable root" },
+  { kind = "reference-data", test = "crates/foehncraft-kernels/src/cubic.rs::reference_data_of_three_gases", what = "density, speed of sound and Joule–Thomson coefficient against the reference equations of state of the NIST Chemistry WebBook (check V15 (b)): nitrogen and carbon dioxide within 3.5 %, 9 % and 15 %, n-dodecane at 700 K within 21 %, 26 % and 42 % (the largest differences of Peng–Robinson: CO2 +1.5 % in density, +4.7 % in the speed of sound)" },
+  { kind = "exact", case = "real_gas_shock_tube_co2", what = "carbon dioxide (Peng–Robinson), 10 MPa and 420 K against 2 MPa and 320 K, 400 cells, hybrid flux (check V15 (c)): after 1 ms the mean differences from the exact solution of the Riemann problem with the same equation are 0.23 % in density, 0.37 % in velocity, 0.21 % in pressure and 0.16 % in temperature; every step converges, the mass to 2·10⁻¹¹, the total energy with the departure of the enthalpy to 3·10⁻¹⁰ J, the first law of the run to 7·10⁻¹¹", doc = "docs/gallery/energy.md#all-speed-real-gas" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::real_gas_shock_tube_follows_the_exact_solution", what = "the two plateaus between the waves to 4·10⁻³ (pressure), 5·10⁻³ (velocity, density) and 2·10⁻³ (temperature) of the exact ones, the shock within a quarter of a cell, the conservation of mass, total energy and the first law; no warning" },
+  { kind = "exact", case = "real_gas_nozzle_co2", what = "carbon dioxide from 10 MPa and 500 K through the nozzle against 6.9 MPa (120 cells, hybrid flux): the mass flow 1.0·10⁻⁵ above the exact choked one (5.0 % above that of an ideal gas), the shock 0.03 cells behind its exact place, the total pressure behind it to 3·10⁻⁴, the total enthalpy away from the shock to 6·10⁻⁴ of h₀ − h*", doc = "docs/gallery/energy.md#all-speed-real-gas" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::real_gas_nozzle_has_the_exact_choked_flow", what = "both equations: the mass flow to 10⁻⁴ of the exact one, the shock within half a cell, the outlet state of Peng–Robinson to 5·10⁻⁴; the compressibility factor at the throat" },
+  { kind = "consistency", case = "real_gas_nozzle_plane_co2", what = "the CO2 nozzle with 16 cells across and the hybrid flux: the mass flow 1.7·10⁻⁵ below the exact choked one, a straight shock near 2.1 l, the compressibility factor 0.926 at the throat and 0.945 behind the shock", doc = "docs/gallery/energy.md#all-speed-real-gas" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::real_gas_that_condenses_is_refused", what = "a rarefaction into the two-phase region of the equation stops with CMP009 and names the liquid; critical data that are not positive are refused (MAT005), a cubic form on another property than the density too (MAT002)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::real_gas_on_ranks_writes_the_files_of_one_rank", what = "the real-gas tube on 2 ranks writes the files of one rank byte for byte, the ledger with the rows of the departure of the enthalpy" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/first_law.rs::total_energy_lists_the_real_gas_departure", what = "the first-law table of the total energy has the departure of the enthalpy as a storage row and as a row convected through the boundaries" },
+]
+gaps = [
+  "a cubic equation of state is not a reference equation: against the NIST reference data the densities of nitrogen and carbon dioxide are off by up to 3 %, their speeds of sound by up to 5 %, and those of n-dodecane near its critical point by up to 20 % (density) and 18 % (speed of sound); near the critical point every cubic equation is poor",
+  "one gas: no mixtures (no mixing rules), no condensation and no liquid (a state on the liquid side of the equation stops the run with CMP009), no property tables in (p, T) (a later stage)",
+  "the ideal-gas part c_p^ig is the material's specific_heat; the viscosity and the conductivity stay those of the material, without a correction for the pressure",
+  "the exact checks run with the gas away from its critical point (compressibility factor 0.83 to 0.95): near-critical flow has the run of the tube with 10 and 8 MPa at 350 K only (mean differences below 10⁻³), no case",
+  "the real gas is evaluated in every cell and on every boundary face in every outer iteration: the plane nozzle needs about six times the time of the ideal gas (53 s against 9 s)",
+  "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, gravity, the GPU",
+]
+
 # ---------------------------------------------------------------- rotating machinery
 
 [[feature]]

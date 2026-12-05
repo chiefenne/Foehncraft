@@ -33,6 +33,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 397j | [Pistons in a gas: a shock, an expansion wave and a closed cylinder on a moving mesh, with the work of the piston in the first law](#all-speed-moving-mesh) | step 33 | `[mesh_motion]` with `density = "compressible"`, first-law rows `work on the moving wall`, `kinetic energy convected`, `pressure, −p V`, `fields_every` |
 | 397k | [A vessel empties through a choked nozzle: the pressure on its exact law, a shock that walks to the throat, and runs that continue bit for bit from a restart file](#all-speed-vessel) | step 33 | `[run] restart`, `restart_at` with `density = "compressible"`, time steps from a steady file, `examples/meshes/nozzle.py --vessel`, `fields_times`, `[[output.probes]]` |
 | 397l | [A wedge at Mach 2 on three ranks: the all-speed form on several ranks, every output file byte for byte that of one rank](#all-speed-ranks) | step 33 | `[run] rank_count`, `--ranks` and `[run] ranks` with `density = "compressible"`, a restart file read on another number of ranks, `ranks.vtkhdf`, `tools/check/ranks_same.py` |
+| 397m | [Carbon dioxide at 100 bar as a real gas: the equations of Peng–Robinson and Soave–Redlich–Kwong in a shock tube and a nozzle](#all-speed-real-gas) | step 33 | `density = { form = "peng-robinson" }` or `"soave-redlich-kwong"` with `density = "compressible"`, field `compressibility_factor`, `flow.json` `real_gas`, first-law rows `real-gas enthalpy departure`, CMP009 |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -1965,6 +1966,111 @@ target/release/foehn flow $F --ranks 1 --out output/one
 target/release/foehn flow $F --out output/three
 pip install matplotlib h5py numpy
 python3 -m tools.plot.wedge_ranks docs/figures/gallery output/one output/three
+```
+
+---
+
+<a id="all-speed-real-gas"></a>
+## 397m. Carbon dioxide at 100 bar as a real gas: the equations of Peng–Robinson and Soave–Redlich–Kwong in a shock tube and a nozzle
+
+<img src="../figures/gallery/real_gas_nozzle_fields.png" alt="Three coloured maps of a slender plane nozzle 300 mm long, drawn with its mirror image below the axis and stretched across, narrowest at x = 150 mm. Top, the Mach number: dark blue (0.1) at the inlet on the left, light blue, cyan, green (1) at the throat, yellow, orange, red and dark red (1.9) up to x = 210 mm, where a straight vertical line jumps back to cyan and blue, then dark blue to the outlet, with faint darker streaks along the axis. Middle, the compressibility factor Z = p/(rho R T) on a scale from 0.926 to 0.951: green-cyan (0.935) at the inlet, light blue, dark blue at the throat (0.926), then cyan, green, yellow and orange in the widening part, a thin red line (0.95) just in front of the shock, and orange (0.945) behind it to the outlet. Bottom, the temperature from 340 to 500 K: red (500 K) at the inlet, dark red, orange and yellow (440 K) at the throat, green, cyan and dark blue (337 K) up to the shock, then a jump to dark red (480 to 490 K) to the outlet" width="800" height="517">
+
+<img src="../figures/gallery/real_gas_profiles.png" alt="Four plots, each with a black line for the exact solution of the real gas, a grey dashed line for the exact solution of an ideal gas with the same heat capacity and red dots for the run. Top left, the density in a shock tube 1 m long after 1 ms: 148.6 kg/m³ on the left (the ideal gas has 126), a straight fall through the rarefaction from x = 0.19 to 0.41 m, a plateau of 80.5 kg/m³ to the contact at 0.67 m, 67.0 kg/m³ to the shock at 0.88 m and 36.4 kg/m³ to the right end; the dashed ideal line lies 15 % lower on the left, reaches its plateau at 67.5, and its shock stands at 0.90 m; the dots lie on the black line, with a small dip of two dots at the tail of the rarefaction. Top right, the temperature in the tube: 420 K on the left, falling to 345 K behind the rarefaction (the ideal gas 356 K), a step up to 388 K at the contact (the ideal gas 385 K) and down to 320 K at the shock; the dots lie on the black line. Bottom left, the density along the nozzle over x/l from 0 to 3: the black line falls from 113 kg/m³ at the inlet to 23 in front of the shock at x/l = 2.1, jumps to 69 and rises to 79 at the outlet; the dashed ideal line lies 7 % below it everywhere; the dots lie on the black line with one dot in the middle of the jump. Bottom right, the pressure over the total pressure along the nozzle: from 1.0 down to 0.14 in front of the shock, a jump to 0.58 and a rise to 0.69 at the outlet; black and dashed lines lie on each other, and so do the dots" width="800" height="554">
+
+**A real gas (step 33, stage AS4b, D417, check V15).** With `[energy]
+density = "compressible"` the density of a gas can now follow a cubic
+equation of state, the one of Peng and Robinson (1976) or of Soave
+(1972), from the critical temperature, the critical pressure and the
+acentric factor of the gas:
+
+```toml
+[materials.co2]
+kind = "gas"
+molar_mass = 0.0440095
+density = { form = "peng-robinson", critical_temperature = 304.1282, critical_pressure = 7.3773e6, acentric_factor = 0.2239 }
+specific_heat = 900.0   # the ideal-gas part c_p^ig(T)
+```
+
+The equation gives ρ(p, T) in every cell and on every boundary face, and
+with its departure functions the rest of what the all-speed form takes
+from the gas: the speed of sound √((c_p/c_v)/(∂ρ/∂p)_T), the heat
+capacities, and the enthalpy h = h^ig(T) + (h − h^ig)(p, T) of the
+conservative total energy. The inlets with a total pressure find their
+static state on the isentrope of the real gas, the outlets their total
+pressure. At 100 bar carbon dioxide is denser than an ideal gas by 1/Z − 1,
+with the compressibility factor Z = p/(ρ R T): 18 % on the high-pressure
+side of the tube below (Z = 0.848), 8 % at the throat of the nozzle
+(Z = 0.926). That changes the flow.
+
+| Shock tube, CO₂ 100 bar 420 K \| 20 bar 320 K, 400 cells, 1 ms | exact (Peng–Robinson) | run | ideal gas, same c_p |
+|---|---|---|---|
+| Pressure between the waves | 4.4158 MPa | 4.4133 to 4.4162 MPa | 4.539 MPa |
+| Velocity between the waves | 174.02 m/s | 174.04 to 174.14 m/s | 189.8 m/s |
+| Temperature behind the rarefaction, behind the shock | 344.98 K, 388.10 K | 344.93 K, 388.12 K | 356 K, 385 K |
+| Density behind the rarefaction, behind the shock | 80.55, 66.96 kg/m³ | 80.51, 66.96 kg/m³ | 67.5, 62.4 kg/m³ |
+| Shock | at 0.8814 m (381.35 m/s) | 0.12 cells behind | at 0.90 m |
+| Mean differences along the tube: density, velocity, pressure, temperature | – | 0.23 %, 0.37 %, 0.21 %, 0.16 % | – |
+| Mass, total energy, first law of the run (closed tube) | kept | 2 × 10⁻¹¹, 3 × 10⁻¹⁰ J, 7 × 10⁻¹¹ | – |
+
+| Nozzle, CO₂ from 100 bar 500 K against 69 bar, 120 cells | exact (Peng–Robinson) | run |
+|---|---|---|
+| Mass flux of the throat (choked) | 22 433 kg/(m² s), 5.0 % above the ideal gas | mass flow +1.0 × 10⁻⁵ |
+| Throat | 55.10 bar, 439.9 K, Z = 0.926 | Z = 0.926 |
+| Shock | x = 2.1016 l, Mach 1.992 in front | 0.03 cells behind |
+| Total pressure behind the shock | 0.69904 p₀ | 0.69881 p₀ |
+| Total enthalpy, away from the shock | h₀ | within 6 × 10⁻⁴ of h₀ − h* |
+| Soave–Redlich–Kwong in place of Peng–Robinson | 22 259 kg/(m² s), shock at 2.1012 l | mass flow +4.8 × 10⁻⁶ |
+
+The exact solutions are those of the same equation of state
+(`tools/plot/real_gas_exact.py`, Python only): for the tube the Hugoniot
+of the shock and the isentrope of the rarefaction (Colella & Glaz 1985),
+for the nozzle the isentrope of the total state with its largest mass
+flux and the normal shock on the Hugoniot. The run is as close to them
+as the ideal-gas runs of gallery [397h](#all-speed-shock-flux) and
+[397g](#all-speed-boundaries) are to theirs, and the ideal gas misses by
+much more: 2.8 % in the pressure and 9 % in the velocity of the tube,
+5 % in the mass flow of the nozzle.
+
+**What the pictures show.** The density of the real gas is higher
+everywhere (top left, bottom left), most where the pressure is high:
+the dashed ideal-gas line lies 15 % below the run on the left of the
+tube and 7 % below it at the inlet of the nozzle. The rarefaction cools the real gas
+11 K more than the ideal one (top right). In the plane nozzle (first
+picture, 2880 cells, hybrid flux) Z is lowest at the throat, where the
+gas is still dense and already cool, and rises towards 1 as the
+pressure falls in front of the shock. The pressure along the nozzle is
+nearly that of the ideal gas: it follows the area, the density and the
+mass flow do not.
+
+**How good the equation is.** A cubic equation is not a reference
+equation: against the reference data of the NIST Chemistry WebBook
+(check V15 (b), `crates/foehncraft-kernels/src/cubic.rs`) Peng–Robinson
+gives the density of nitrogen and carbon dioxide to 3 %, their speed of
+sound to 5 %, and n-dodecane near its critical point only to 15 to 20 %.
+It describes the gas; a state where the liquid is the stable root of the
+equation stops the run with CMP009, which names the place and the state:
+a rarefaction of CO₂ from 100 bar and 350 K into 10 bar condenses near
+60 bar. Property tables in (p, T) are a later stage.
+
+**A fix found on the way.** The shock flux of the hybrid form splits its
+energy part into an implicit part with a mean heat capacity, the secant
+(h_N − h_P)/(T_N − T_P). For a real gas h depends on the pressure too,
+and where two cells of a shock have nearly the same temperature that
+secant takes any size and sign: seven steps of the CO₂ tube crawled to
+the limit of 30 outer iterations and left the mass account open at
+9 × 10⁻⁶ (BAL001). With the c_p of the real gas in its place every step
+converges in 12 to 26 iterations (13 in the mean) and closes the mass
+account to 2 × 10⁻¹⁰; the ideal gas keeps its secant, bit for bit. More
+in [recipe 397m](../recipes/energy.md#all-speed-real-gas).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/real_gas_nozzle_plane_co2.toml --out output/rg_plane
+target/release/foehn flow examples/cases/flow/real_gas_shock_tube_co2.toml --out output/rg_tube
+target/release/foehn flow examples/cases/flow/real_gas_nozzle_co2.toml --out output/rg_nozzle
+python3 -m tools.plot.real_gas_exact output/rg_tube output/rg_nozzle
+pip install matplotlib h5py numpy
+python3 -m tools.plot.real_gas docs/figures/gallery output/rg_plane output/rg_tube output/rg_nozzle
 ```
 
 ---

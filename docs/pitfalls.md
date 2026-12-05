@@ -39,6 +39,7 @@ instead.
 - [Moving meshes with the all-speed form](#all-speed-moving-mesh)
 - [Restart and time steps of the all-speed form](#all-speed-restart)
 - [The all-speed form on several ranks](#all-speed-ranks)
+- [A real gas in the all-speed form](#all-speed-real-gas)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -1393,3 +1394,54 @@ ranks](#property-solves) hold; these are the ways they were broken:
   hundred cells ranks are several times slower than one rank. Do not
   quote a speed-up for a small case; tuning is solver-speed work (ask
   first).
+
+<a id="all-speed-real-gas"></a>
+## A real gas in the all-speed form
+
+Found in stage AS4b of step 33 (2026-12-05; section 9.10 of the step
+page): a cubic equation of state (Peng–Robinson, Soave–Redlich–Kwong) in
+place of the ideal gas.
+
+- **A secant heat capacity is no heat capacity for a real gas.** The
+  implicit part of the energy of the shock flux took
+  (h_N − h_P)/(T_N − T_P). With a real gas h depends on the pressure as
+  well; across a jump of the pressure with nearly equal temperatures the
+  secant takes any size and sign, and the outer iterations crawl
+  (contraction 0.9 per iteration, the mass account of seven steps of the
+  CO₂ tube left at 9·10⁻⁶). Take the c_p of the real gas as the
+  coefficient of an implicit split; the split is exact at convergence
+  with any coefficient, so only the convergence changes.
+- **Do not count a departure twice.** The temperature equation carries
+  the real c_p in its deferred correction already (c_p,dep ΔT of the
+  second-order part). A face value of h − h^ig reconstructed from the
+  cells counts that part again: the total enthalpy of the nozzle drifted
+  by 6·10⁻⁴ of h₀. Take the departure at the upwind temperature and the
+  reconstructed pressure.
+- **The root of the lower Gibbs energy can be the liquid.** Below the
+  critical temperature and above the vapour pressure of the equation the
+  stable root is the liquid one; a gas solver that takes it jumps to the
+  liquid density and fails later with a negative pressure. The all-speed
+  form takes `cubic::Gas::gas_state`, which has no state there, and stops
+  at once with CMP009. A liquid can also have only one root: above the
+  largest pressure of the spinodal the isotherm crosses its liquid branch
+  alone (CO₂ at 280 K and 6 MPa), so "one root" does not mean "gas" below
+  the critical temperature; the kernel calls a single root a liquid where
+  its volume is below the critical volume of the equation. An expansion cools the gas: check that the
+  isentrope of the coldest state stays on the gas side
+  (`tools/plot/real_gas_exact.py` finds the same CMP009 with an error).
+- **New per-boundary rows of the ledger must be gathered on ranks.** The
+  rows of the convected departure were summed in the order of the local
+  faces: `balance.csv` on two ranks differed from one rank at 10⁻²⁹ in
+  E_in and E_out. Every new per-face part of `EnergyParts` goes through
+  `g.boundary` in `scalar.rs` like `kinetic_flow`.
+- **An ideal-gas solution is not the reference of a real gas.** The
+  `[analytic] type = "shock-tube"` table is an ideal-gas Riemann
+  solution; with a real gas it holds the start states only, and the
+  solver computes no error norms against it. Compare with the exact
+  solutions of the same equation of state (`tools/plot/real_gas_exact.py`).
+- **A gas at rest gives false alarms** (any gas): the relative accounts
+  of a closed domain whose flow is zero divide round-off by round-off
+  (BAL001, BAL004, the check of the net mass flow), and every step runs
+  to the limit of its outer iterations. Not fixed; a stationary contact
+  is judged by its pressure and velocity (5·10⁻¹² and 10⁻⁹ m/s for CO₂
+  between 320 and 450 K at 10 MPa).

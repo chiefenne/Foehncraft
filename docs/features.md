@@ -165,7 +165,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   p₀(t), a manufactured solution with ρ = 1/T converges at second order,
   and air between walls at 960 K and 240 K has a heat flow with GCI
   0.02 % (gallery 195).
-- **All-speed compressible flow, first stages (step 33, AS1 to AS4c).** `[energy]
+- **All-speed compressible flow, first stages (step 33, AS1 to AS4d and AS4b).** `[energy]
   density = "compressible"`: the density of an ideal gas follows the
   local pressure, ρ(p_op + p, T), and the pressure equation carries the
   storage and the convection of the density (Karki & Patankar 1989;
@@ -253,14 +253,30 @@ validated range, one mesh only, …) in its report and its JSON result.
   with every output file byte for byte that of one rank, and a restart
   file continues on any number of ranks ([gallery
   397l](gallery/energy.md#all-speed-ranks)).
+  A real gas (stage AS4b, D417): `density = { form = "peng-robinson" }` or
+  `"soave-redlich-kwong"` with the critical point and the acentric factor
+  gives ρ(p, T), the speed of sound, the heat capacities and the enthalpy
+  departure of a cubic equation of state in every cell and on every
+  boundary face; inlets and outlets follow the isentrope of the real gas,
+  and the first-law table has rows of the enthalpy departure. Carbon
+  dioxide at 100 bar meets the exact solutions of its equation of state:
+  a shock tube to 0.2 to 0.4 % in the mean (the ideal gas misses its
+  velocity by 9 %), a nozzle whose choked mass flow (5 % above the ideal
+  gas) it meets to 10⁻⁵ with the shock within 0.03 cells; a gas that
+  would condense stops with CMP009; field `compressibility_factor`
+  ([gallery 397m](gallery/energy.md#all-speed-real-gas)). Against the
+  reference data of NIST the cubic equations give the density of
+  nitrogen and carbon dioxide to 3 %, of n-dodecane near its critical
+  point to 20 %.
   Laminar, SIMPLEC, PISO and the coupled algorithm, CPU, up to
   Mach 3.3 in the nozzle; on small meshes ranks are slower than one rank. A time step with a shock must be converged
   with a tolerance, and needs a momentum relaxation above an acoustic
   Courant number of about 3; very strong shocks and expansions towards a
   vacuum fail (CMP003); a supersonic flow and a mesh of one row of cells
   need the Jacobi preconditioner of the pressure solve set by hand; a
-  piston that starts at once leaves its first cells too warm. Real gas
-  (stage AS4b) and turbulence are the next stages of the
+  piston that starts at once leaves its first cells too warm. Property
+  tables in (p, T), mixtures of real gases, the GPU and turbulence are
+  later stages of the
   [step page](requirements/step33-all-speed-compressible.md).
 - **Lagrangian sprays (L12, SP1).** Droplets as parcels in a transient flow run (`[spray]` with an included injector file): exact exponential integration of drag (Schiller and Naumann) and gravity, tracking on the mesh locator, stick, rebound, escape or mirror at boundaries, a mass book that stops the run when it does not close, parcel files and restart, results bitwise equal on 1 to 4 threads, one source for CPU and GPU kernels. One process ([gallery 242](gallery/sprays.md#spray-duct)).
 - **Datums and spray statistics (SP1b).** Rosin-Rammler and log-normal droplet sizes; `[[datum]]` planes (cut through the cells or moved to the faces, discs, rectangles), STL surfaces, boundaries, zone interfaces, boxes, cylinders and zones; the liquid through each datum bitwise equal on any thread count, the gas mass, volume and momentum flow and area averages; D10 to D43, Dv10/50/90, histograms, a Rosin-Rammler fit and the penetration, in `datums.csv`, `spray_hist_<datum>.csv` and `result.json`, also as the tools `post.datums`, `post.droplets` and `post.penetration`; `series.json` lists the files of a run for a viewer ([gallery 265](gallery/sprays.md#spray-datums)).

@@ -1,5 +1,5 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS4d) on this machine.
+stages AS1 to AS4d and AS4b) on this machine.
 
     python3 tools/check/all_speed.py
 
@@ -9,15 +9,17 @@ gallery entries (the nozzle at four back pressures, with both fluxes; four
 shock tubes with both fluxes; a wedge and an expansion corner at Mach 2; a
 uniform stream and three pistons on a deforming mesh; a vessel that empties
 through the nozzle; three runs that are interrupted and continued; four
-cases on several ranks against one rank, byte for byte) and their
-pictures, and prints one line per step:
+cases on several ranks against one rank, byte for byte; carbon dioxide as a
+real gas in a shock tube and the nozzle with two cubic equations of state,
+and a state where it would condense) and their pictures, and prints one
+line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
 pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-nine picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+ten picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -35,15 +37,17 @@ import shutil
 import subprocess
 import sys
 import time
+from itertools import pairwise
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-# the exact nozzle flow, the exact shock tube, the exact flow past a corner
-# and the exact piston flows (Python only)
+# the exact nozzle flow, the exact shock tube, the exact flow past a corner,
+# the exact piston flows and the exact flows of a real gas (Python only)
 from tools.plot import nozzle_exact as nozzle
 from tools.plot import piston_exact as piston
+from tools.plot import real_gas_exact as real_gas
 from tools.plot import shock_tube_exact as riemann
 from tools.plot import vessel_exact as vessel
 from tools.plot import wedge_exact as corner_flow
@@ -52,7 +56,7 @@ TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
 WORK = TARGET / "all-speed-check"
 CASES = "examples/cases/flow"
 
-# the gas of all cases: the molar mass of dry air, c_p = 1005 J/(kg K)
+# the gas of all cases but those of a real gas: the molar mass of dry air, c_p = 1005 J/(kg K)
 R_GAS = 8.314462618 / 0.0289647
 GAMMA = 1005.0 / (1005.0 - R_GAS)
 
@@ -771,6 +775,117 @@ def vessel_emptying(folder):
     return judge
 
 
+def real_gas_note(c):
+    """The equation and the range of the compressibility factor of a real-gas run."""
+    g = c["real_gas"]
+    return g, f"{g['equation']}, Z {g['compressibility_min']:.3f} to {g['compressibility_max']:.3f}"
+
+
+def real_gas_tube(folder, equation):
+    """The CO2 shock tube with a cubic equation of state (stage AS4b, check
+    V15 (c)) against the exact Riemann solution of the same equation: the
+    mean errors, the place of the shock, mass, total energy and the first
+    law of the run."""
+
+    def judge(result, solves):
+        s = solves[0]
+        d = s["density"]
+        c = d["compressible"]
+        run = WORK / folder
+        tube, e = real_gas.tube_errors(str(run))
+        t_end, points = real_gas.read_line(str(run))
+        mid = 0.5 * (tube.p + tube.R["p"])
+        found = next(
+            (
+                a["x"] + (mid - a["p"]) / (b["p"] - a["p"]) * (b["x"] - a["x"])
+                for a, b in pairwise(points)
+                if a["x"] > tube.x0 and a["p"] >= mid > b["p"]
+            ),
+            None,
+        )
+        cells = None if found is None else (found - (tube.x0 + tube.speeds()["right"][0] * t_end)) / 0.0025
+        mass = d["mass"] / d["mass_start"] - 1.0
+        energy = c["total_energy"] - c["total_energy_start"]
+        law = s["balance"]["first_law_run"][0]["relative"]
+        gas, named = real_gas_note(c)
+        ok, missed = all_of([
+            ("the equation", gas["equation"] == equation),
+            ("density", e["rho"] < 0.004),  # 0.0023 where it was written
+            ("velocity", e["u"] < 0.006),  # 0.0037
+            ("pressure", e["p"] < 0.004),  # 0.0021
+            ("temperature", e["T"] < 0.003),  # 0.0016
+            ("shock position", cells is not None and abs(cells) < 0.25),
+            ("mass", abs(mass) < 1e-9),
+            ("total energy", abs(energy) < 1e-7),
+            ("first law of the run", abs(law) < 1e-8),
+        ])
+        where = "no shock found" if cells is None else f"shock {cells:+.2f} cells"
+        return ok, (
+            f"{named}; density {100.0 * e['rho']:.2f} %, velocity {100.0 * e['u']:.2f} %, pressure "
+            f"{100.0 * e['p']:.2f} %, temperature {100.0 * e['T']:.2f} % off the exact solution "
+            f"(p* {tube.p / 1e6:.4f} MPa), {where}, mass {mass:+.0e}, total energy {energy:+.0e} J{missed}"
+        )
+
+    return judge
+
+
+def real_gas_nozzle(folder, equation):
+    """The one-row nozzle with CO2 from 10 MPa and 500 K as a real gas
+    (stage AS4b, check V15 (c)) against the exact flow of the same
+    equation: the choked mass flow, the shock, the total pressure behind
+    it and the total enthalpy away from it."""
+
+    def judge(result, solves):
+        s = solves[0]
+        _, e = real_gas.nozzle_errors(str(WORK / folder))
+        flow, found, exact = e["mass_flow"], e["shock"], e["shock_exact"]
+        p0 = e["total_pressure"] / e["total_pressure_exact"] - 1.0
+        gas, named = real_gas_note(s["density"]["compressible"])
+        ok, missed = all_of([
+            ("the equation", gas["equation"] == equation),
+            ("convergence", s["converged"]),
+            ("mass flow", abs(flow) < 1e-4),
+            ("shock position", found is not None and abs(found - exact) < 0.0125),  # half a cell
+            ("total pressure", abs(p0) < 1.5e-3),
+            ("total enthalpy", e["enthalpy"] < 2e-3),
+        ])
+        where = "no shock found" if found is None else f"shock at {found:.4f} l"
+        return ok, (
+            f"{named}; mass flow {flow:+.1e} off the exact one, {where} (exact {exact:.4f}), total pressure "
+            f"{p0:+.0e}, total enthalpy within {e['enthalpy']:.0e}{missed}"
+        )
+
+    return judge
+
+
+def real_gas_plane(result, solves):
+    s = solves[0]
+    c = s["density"]["compressible"]
+    _, e = real_gas.nozzle_errors(str(WORK / "real_gas_nozzle_plane_co2"), height=2e-3)
+    faces, interior = c.get("shock_faces", 0), c["interior_faces"]
+    gas, named = real_gas_note(c)
+    ok, missed = all_of([
+        ("convergence", s["converged"] and s["iterations"] < 1900),  # 1195 where it was written
+        ("mass flow", abs(e["mass_flow"]) < 5e-4),  # -1.7e-5
+        ("faces of the shock flux", 50 < faces < 0.1 * interior),
+        ("denser than an ideal gas", 0.92 < gas["compressibility_min"] < gas["compressibility_max"] < 1.0),
+    ])
+    return ok, (
+        f"{s['iterations']} iterations, {named}, mass flow {e['mass_flow']:+.1e} off the exact one, "
+        f"shock flux on {faces} of {interior} faces{missed}"
+    )
+
+
+def condenses(status, out, err):
+    """A rarefaction of CO2 into the two-phase region of the equation stops
+    with CMP009, which names the liquid."""
+    text = out + err
+    ok = status != 0 and "CMP009" in text and "liquid" in text
+    found = re.search(r"no gas state at p = (\S+) Pa and T = (\S+) K", text)
+    where = f" at {float(found.group(1)) / 1e6:.2f} MPa and {float(found.group(2)):.1f} K" if found else ""
+    return ok, (f"stopped with CMP009{where}: the liquid is the stable root" if ok else last_line(err or out))
+
+
 def restart(case_file, at, folder, settings=()):
     """A step that runs a case to its end and again from its restart file
     of step `at` (stage AS4c): both ends have the same bytes."""
@@ -854,8 +969,8 @@ def main():
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True, exist_ok=True)
     print(
-        f"All-speed compressible solver check (step 33, AS1 to AS4d). Logs and results: {shown(WORK)}/. "
-        "About thirteen minutes after the build.\n"
+        f"All-speed compressible solver check (step 33, AS1 to AS4d and AS4b). Logs and results: {shown(WORK)}/. "
+        "About sixteen minutes after the build.\n"
     )
     flow_tests = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
 
@@ -864,7 +979,7 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(43))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(47))
         step(
             "limitation and diagnostic tests",
             flow_tests + ["--lib", "--", "limitations", "diag", "first_law::tests::total_energy"],
@@ -986,6 +1101,46 @@ def main():
             *on_ranks("nozzle_shock", "2,4", "ranks_nozzle", ["restart=150", 'compressible.flux="hybrid"']),
         )
         step("ranks: wedge at Mach 2 on 3", *wedge_on_ranks("ranks_wedge", 3))
+        # stage AS4b: carbon dioxide as a real gas, the kernel of the cubic equations against their own
+        # derivatives and the NIST reference data, a shock tube and the nozzle against the exact
+        # solutions of the same equation, both equations, a state where the gas would condense, a restart
+        # and two rank counts
+        step(
+            "real-gas kernel tests",
+            ["cargo", "test"] + cargo + ["-p", "foehncraft-kernels", "--lib", "cubic"],
+            tests(8),
+        )
+        tube_co2, nozzle_co2 = "real_gas_shock_tube_co2", "real_gas_nozzle_co2"
+        srk = 'materials.co2.density.form="soave-redlich-kwong"'
+        step("real gas: CO2 shock tube", *case(tube_co2, real_gas_tube(tube_co2, "peng-robinson")))
+        step(
+            "real gas: tube, Soave equation",
+            *case(tube_co2, real_gas_tube("tube_co2_srk", "soave-redlich-kwong"), "tube_co2_srk",
+                  [srk, "time.end_time=0.0005"]),
+        )
+        step("real gas: CO2 nozzle", *case(nozzle_co2, real_gas_nozzle(nozzle_co2, "peng-robinson")))
+        step(
+            "real gas: nozzle, Soave equation",
+            *case(nozzle_co2, real_gas_nozzle("nozzle_co2_srk", "soave-redlich-kwong"), "nozzle_co2_srk", [srk]),
+        )
+        step(
+            "real gas: nozzle, pressure-based",
+            *case(nozzle_co2, real_gas_nozzle("nozzle_co2_pb", "peng-robinson"), "nozzle_co2_pb",
+                  ["compressible.flux=pressure-based"]),
+        )
+        step("real gas: plane nozzle", *case("real_gas_nozzle_plane_co2", real_gas_plane))
+        cold = ["analytic.left_temperature=350.0", "analytic.right_pressure=1.0e6", "analytic.right_temperature=300.0"]
+        step(
+            "real gas that would condense",
+            [FOEHN, "flow", f"{CASES}/{tube_co2}.toml", "--out", out("tube_co2_condenses")]
+            + [word for s in cold for word in ("--set", s)],
+            condenses,
+        )
+        step("restart: real-gas tube", *restart(tube_co2, 40, "restart_tube_co2", ["time.end_time=0.00016"]))
+        step(
+            "ranks: real-gas tube on 2 and 4",
+            *on_ranks(tube_co2, "2,4", "ranks_tube_co2", ["restart=40", "time.end_time=0.00016"]),
+        )
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -1037,6 +1192,12 @@ def main():
             plot + ["tools.plot.wedge_ranks", out("pictures"), out("ranks_wedge/1"), out("ranks_wedge/3")],
             pictures(["wedge_ranks.png"]),
         )
+        step(
+            "pictures of the real gas",
+            plot + ["tools.plot.real_gas", out("pictures"), out("real_gas_nozzle_plane_co2"), out(tube_co2),
+                    out(nozzle_co2)],
+            pictures(["real_gas_nozzle_fields.png", "real_gas_profiles.png"]),
+        )
     failed = [name for name, passed, _ in results if not passed]
     print()
     if failed:
@@ -1048,7 +1209,7 @@ def main():
 
 # the unit tests of the run limitations, of the diagnostic codes and of the
 # first-law table of the total energy (at least this many)
-LIB_TESTS = 8
+LIB_TESTS = 9
 FOEHN = ""
 
 if __name__ == "__main__":

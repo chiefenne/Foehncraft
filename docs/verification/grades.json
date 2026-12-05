@@ -1347,6 +1347,28 @@
    }
   },
   {
+   "id": "compressible.real_gas",
+   "title": "All-speed form with a real gas: the cubic equations of Peng–Robinson and Soave–Redlich–Kwong (stage AS4b)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "a cubic equation of state is not a reference equation: against the NIST reference data the densities of nitrogen and carbon dioxide are off by up to 3 %, their speeds of sound by up to 5 %, and those of n-dodecane near its critical point by up to 20 % (density) and 18 % (speed of sound); near the critical point every cubic equation is poor",
+    "one gas: no mixtures (no mixing rules), no condensation and no liquid (a state on the liquid side of the equation stops the run with CMP009), no property tables in (p, T) (a later stage)",
+    "the ideal-gas part c_p^ig is the material's specific_heat; the viscosity and the conductivity stay those of the material, without a correction for the pressure",
+    "the exact checks run with the gas away from its critical point (compressibility factor 0.83 to 0.95): near-critical flow has the run of the tube with 10 and 8 MPa at 350 K only (mean differences below 10⁻³), no case",
+    "the real gas is evaluated in every cell and on every boundary face in every outer iteration: the plane nozzle needs about six times the time of the ideal gas (53 s against 9 s)",
+    "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, gravity, the GPU"
+   ],
+   "range": {
+    "mach": [
+     0.0,
+     2.0
+    ]
+   }
+  },
+  {
    "id": "rotating.mrf",
    "title": "Moving reference frame (steady frozen rotor)",
    "grade": "partial",
