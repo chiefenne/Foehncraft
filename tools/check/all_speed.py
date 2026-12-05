@@ -322,6 +322,8 @@ def nozzle_plane(result, solves):
         ("mass flow", abs(flow) < 5e-4),  # -3.7e-5 where it was written
         ("Mach number", 1.95 < mach < 2.12),  # 2.07 in front of the exact shock
         ("limiter", 0 < limited < 0.02 * interior),
+        # (solves that stop at their limit make the start chaotic: AS4b, section 9.10)
+        ("pressure solves at their limit", c.get("pressure_solves_at_limit", 0) == 0),
     ])
     return ok, (
         f"{s['iterations']} iterations, mass flow {flow:+.1e} off the choked one, Mach up to {mach:.2f}, "
@@ -433,6 +435,7 @@ def nozzle_plane_hybrid(result, solves):
         ("convergence", s["converged"] and s["iterations"] < 1900),  # 932 where it was written
         ("mass flow", abs(flow) < 5e-4),
         ("faces of the shock flux", 50 < faces < 0.1 * interior),
+        ("pressure solves at their limit", c.get("pressure_solves_at_limit", 0) == 0),
     ])
     return ok, (
         f"{s['iterations']} iterations, mass flow {flow:+.1e} off the choked one, "
@@ -865,9 +868,10 @@ def real_gas_plane(result, solves):
     faces, interior = c.get("shock_faces", 0), c["interior_faces"]
     gas, named = real_gas_note(c)
     ok, missed = all_of([
-        ("convergence", s["converged"] and s["iterations"] < 1900),  # 1195 where it was written
+        ("convergence", s["converged"] and s["iterations"] < 1900),  # 1176 where it was written
         ("mass flow", abs(e["mass_flow"]) < 5e-4),  # -1.7e-5
         ("faces of the shock flux", 50 < faces < 0.1 * interior),
+        ("pressure solves at their limit", c.get("pressure_solves_at_limit", 0) == 0),
         ("denser than an ideal gas", 0.92 < gas["compressibility_min"] < gas["compressibility_max"] < 1.0),
     ])
     return ok, (

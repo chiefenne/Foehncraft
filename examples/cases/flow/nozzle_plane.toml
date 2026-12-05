@@ -27,7 +27,13 @@
 # those faces and the ones the limiter held back (at the shock; the run
 # lists it, CMP004). Settings as in nozzle_shock.toml: steady SIMPLEC, the
 # pressure correction under-relaxed (0.3), a start velocity of 20 m/s.
-# 661 outer iterations, about 9 s. A nozzle 2.5 times as high (a throat of
+# 648 outer iterations (932 with the hybrid flux), about 9 s. The pressure
+# equation of the supersonic part needs up to some 270 iterations of its
+# solver: `max_iter = 1000` lets every solve converge. With the default of
+# 100 about a third of the solves stopped at their limit, and the start
+# of the run became chaotic: a start velocity of 19.999 m/s, or the last
+# bits of another machine, ended in CMP003 (a negative pressure near the
+# outlet in iteration 124) with the hybrid flux. A nozzle 2.5 times as high (a throat of
 # 10 mm, 180 × 24 cells) needs `[solver.momentum] relaxation = 0.5` and
 # `[solver.pressure] relaxation = 0.2` and gives the same picture.
 
@@ -83,6 +89,7 @@ tolerance = 1e-8
 
 [solver.pressure]
 relaxation = 0.3
+max_iter = 1000
 
 [output]
 wall_csv = false

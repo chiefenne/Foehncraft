@@ -1873,7 +1873,7 @@ fn shock_flux_holds_a_plane_shock() {
     let a = run_case(&parse(&hybrid), "plane_hybrid");
     let b = run_case(&parse(&t), "plane_pressure_based");
     let (sa, sb) = (&a.solves[0], &b.solves[0]);
-    // measured 932 and 661 iterations
+    // measured 932 and 648 iterations (with `max_iter = 1000`)
     assert!(sa.converged && sa.iterations < 1900, "{}", sa.iterations);
     assert!(sb.converged);
     assert!(a.failures.is_empty(), "{:?}", a.failures);

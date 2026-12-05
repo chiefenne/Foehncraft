@@ -1205,6 +1205,18 @@ corner, 2026-12-05; section 9.6 of the step page):
   fails early, look at `pressure_solves_at_limit` first. Choosing the
   preconditioner by itself is solver-speed work and needs the
   maintainer's go.
+- **Pressure solves at their limit make a steady start chaotic.** The
+  plane nozzle with the hybrid flux converged here and stopped with
+  CMP003 on the maintainer's Mac (the last bits of another machine);
+  a start velocity of 19.999 m/s in place of 20 did the same here. A
+  third of its pressure solves stopped at the limit of 100 iterations
+  (the supersonic part needs up to 274). A smaller pressure relaxation
+  or the Jacobi preconditioner with 300 iterations only moved the
+  failure to other starts; with `max_iter = 1000` every start converged
+  in the same number of iterations to the same flow. Before calling a
+  case robust, run it from a few perturbed starts (`--set
+  initial.velocity=[19.999, 0, 0]`), and keep `pressure_solves_at_limit`
+  at zero in steady cases.
 - **A check on boundary values must not hide a run that has diverged.**
   The first version of the inflow check (CMP011) read a temperature that
   was not a number and reported "subsonic (lowest Mach number inf)". It

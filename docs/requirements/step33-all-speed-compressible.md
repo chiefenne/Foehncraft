@@ -773,8 +773,9 @@ sensor does not mark, the run is the one of AS3 bit for bit.
 
   The shock flux acts on 8 of the 119 interior faces (at most 12 during
   the run); the mass flow of the two forms is the same to 6·10⁻⁶. The
-  plane nozzle (2880 cells) converges in 932 iterations against 661, with
-  the shock flux on 90 of its 5564 faces.
+  plane nozzle (2880 cells) converges in 932 iterations against 648, with
+  the shock flux on 90 of its 5564 faces (with `[solver.pressure]
+  max_iter = 1000` since stage AS4b, section 9.10).
 - **Shock tubes (V2).** `[analytic] type = "shock-tube"` is the exact
   Riemann solution (Toro 2009, chapter 4; the five star states of his
   table are reproduced by the Rust and by the Python implementation) as
@@ -1547,6 +1548,23 @@ Checks V15 (a) to (c) hold; V15 (d) and the property tables moved (below).
     every step runs to the limit of its outer iterations, because the
     scales of these accounts vanish. Not fixed here (it is not a matter
     of the real gas); noted for the maintainer.
+  - On the maintainer's Mac the plane nozzle with the hybrid flux (stage
+    AS3b) stopped with CMP003 after 2 s, here it converged. The same
+    happened here with a start velocity of 19.999 m/s in place of 20: a
+    backflow grew at the outlet and the pressure of a cell there went
+    negative in iteration 124. About 290 of the 932 pressure solves of
+    the run stopped at the limit of 100 iterations (BiCGStab with the
+    multigrid; the supersonic part needs up to 274), and the unconverged
+    corrections made the start chaotic: a pressure relaxation of 0.2 or
+    the Jacobi preconditioner with 300 iterations failed on other start
+    velocities. With `[solver.pressure] max_iter = 1000` no solve stops
+    at its limit, and starts from 19.9 to 20.1 m/s converge in 931 to
+    933 iterations to the same mass flow (seven digits). Both plane
+    nozzles carry it now (the pressure-based one in 648 iterations, the
+    real gas in 1176); the check script fails a plane nozzle whose
+    pressure solves reach their limit. The solver choosing the budget
+    and the preconditioner itself is stage AS5 (the maintainer's answer
+    of 2026-12-05).
 - **Moved.** Property tables in (p, T) (`form = "table-pt"`, D96, L23),
   the transport properties at high pressure (Chung et al. 1988), mixtures
   and the throttling through a choked gap V15 (d) to a later stage; the
@@ -1555,7 +1573,7 @@ Checks V15 (a) to (c) hold; V15 (d) and the property tables moved (below).
   the departure as a source (the form of stage AS2, so restart, ranks and
   the ledger stay as they are).
 - **Open.** The equation is evaluated in every cell and on every
-  boundary face in every outer iteration: the plane nozzle takes 53 s
+  boundary face in every outer iteration: the plane nozzle takes 57 s
   against 9 s with the ideal gas (solver-speed work, waits for the
   maintainer's word). The GPU path of the real gas comes with AS5.
 

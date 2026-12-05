@@ -1623,7 +1623,11 @@ there.
 **A steady run with a shock** needs nothing more than the settings of
 [recipe 397g](#all-speed-boundaries) (a start velocity, a pressure
 relaxation of 0.3). The iteration count stays about the same (416
-against 391 in the nozzle, 932 against 661 in the plane nozzle).
+against 391 in the nozzle, 932 against 648 in the plane nozzle). On a
+plane mesh give the pressure solves enough iterations
+(`[solver.pressure] max_iter = 1000`, as in `nozzle_plane.toml`): with
+the default of 100 a third of them stopped at the limit and the start of
+the hybrid run turned on the last bits of the start field.
 
 **A time step with a shock must be converged.** Three outer iterations,
 enough for sound waves, leave the steps open at a shock (3 × 10⁻⁴ of the
@@ -2300,7 +2304,7 @@ Soave–Redlich–Kwong); heavy molecules near their critical point (n-dodecane
 at 700 K) only to 15 to 20 %. For more, property tables in (p, T) are a
 later stage. Each cell and boundary face evaluates the equation in every
 outer iteration: a real-gas run takes several times the time of the
-ideal gas (the plane nozzle 53 s against 9 s).
+ideal gas (the plane nozzle 57 s against 9 s).
 
 **One command checks all of it** (the build, the tests, the cases of
 gallery 397c to 397m against their exact solutions, the cases on ranks

@@ -15,7 +15,9 @@
 # at 1.6 MPa) and 0.945 behind it: the gas is denser than an ideal gas
 # everywhere, most where the pressure is high and the gas cool. About 1200
 # outer iterations, a minute (each cell and boundary face evaluates the
-# equation of state in every iteration).
+# equation of state in every iteration). `max_iter = 1000`: the pressure
+# solves of the supersonic part need more than the default 100 iterations
+# (nozzle_plane.toml).
 
 case_format = "0.7"
 
@@ -69,6 +71,7 @@ tolerance = 1e-8
 
 [solver.pressure]
 relaxation = 0.3
+max_iter = 1000
 
 [compressible]
 flux = "hybrid"
