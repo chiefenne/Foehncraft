@@ -117,7 +117,11 @@ def last_line(text):
 
 
 def built(status, out, err):
-    return status == 0, "foehn built" if status == 0 else "the build failed"
+    if status == 0:
+        return True, "foehn built"
+    # the first error says why, on the line of the step (the log has the rest)
+    errors = [line.strip() for line in (err + out).splitlines() if "error" in line.lower()]
+    return False, "the build failed" + (f": {errors[0][:120]}" if errors else "")
 
 
 def tests(least):
@@ -1373,9 +1377,16 @@ def main():
 def finish():
     failed = [name for name, passed, _ in results if not passed]
     print()
+    for name, passed, log in results:
+        if not passed:
+            # the end of the log, for machines whose files are hard to reach (Colab)
+            lines = log.read_text(errors="replace").strip().splitlines()
+            print(f"--- last lines of {shown(log)}")
+            print("\n".join(line[:200] for line in lines[-15:]))
+            print()
     if failed:
         print(f"{len(failed)} OF {len(results)} STEPS FAILED: " + ", ".join(failed))
-        print("Send the log files named above.")
+        print("Send these lines; the whole logs are the files named above.")
         sys.exit(1)
     print(f"ALL {len(results)} STEPS PASSED" + (" (only the chosen steps)" if only else ""))
 
