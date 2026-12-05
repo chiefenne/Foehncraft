@@ -3384,7 +3384,11 @@ fn steady_restart_continues_bit_identically() {
         }
         if name == "nozzle" {
             let mach = a.inflow_mach.expect("the Mach numbers of the inflow");
-            assert!(mach.iter().any(|&m| m > 0.1 && m < 1.0), "{name}");
+            // (the exact Mach number of the inlet is 0.098)
+            assert!(
+                mach.iter().any(|&m| m > 0.05 && m < 0.2),
+                "{name}: {mach:?}"
+            );
         }
         let _ = std::fs::remove_dir_all(&da);
         let _ = std::fs::remove_dir_all(&db);
@@ -3393,10 +3397,16 @@ fn steady_restart_continues_bit_identically() {
 
 /// Stage AS4c: a time-dependent run of the all-speed form starts from the
 /// steady solution of a restart file, as from start fields: the density
-/// follows the loaded pressure and temperature and its mass is the start
-/// mass of the run. The steady nozzle with its shock stays what it is
-/// (the mass flows within 10⁻³, measured 2·10⁻⁴ and 7·10⁻⁴; the two
-/// discretisations of the shock differ by 0.3 % of the pressure).
+/// follows the loaded pressure and temperature, its mass is the start
+/// mass of the run, and the inflow begins with the Mach numbers of the
+/// file. The steady nozzle with its shock stays what it is: after 20 steps
+/// of 2 µs the mass flows of the inlet and the outlet are those of the
+/// steady run within 10⁻⁶ (measured 4·10⁻⁸), the mass in the nozzle within
+/// 10⁻⁸ (measured 10⁻¹⁰) and the steps close their continuity. (Without
+/// the Mach numbers of the file the first step took 59 % more mass
+/// through the inlet, and the pressure wave needed 200 steps to die.) The
+/// pressure correction is not under-relaxed in a time step: with the 0.3
+/// of the steady case the continuity of a step stays open at 3·10⁻³.
 #[cfg(feature = "hdf5")]
 #[test]
 #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
@@ -3408,27 +3418,36 @@ fn time_steps_start_from_a_steady_restart() {
         &with(
             &t,
             "[solver]\n",
-            "[time]\nscheme = \"bdf2\"\ntime_step = 2e-5\nend_time = 2e-4\n\n[solver]\n\
-             outer_iterations = 20\n",
+            "[time]\nscheme = \"bdf2\"\ntime_step = 2e-6\nsteps = 20\n\n[solver]\n\
+             outer_iterations = 30\n",
         ),
-        "[solver.pressure]\n",
-        "[solver.momentum]\nrelaxation = 0.7\n\n[solver.pressure]\n",
+        "[solver.pressure]\nrelaxation = 0.3\n",
+        "[solver.pressure]\nrelaxation = 1.0\n",
     ) + &format!("\n[run]\nrestart = '{}'\n", file.display());
     let rep = run_case(&parse(&step), "nozzle_from_steady");
     let (a, b) = (&steady.solves[0], &rep.solves[0]);
     assert!(rep.failures.is_empty(), "{:?}", rep.failures);
-    assert_eq!(b.transient.as_ref().unwrap().steps, 10);
+    assert_eq!(b.transient.as_ref().unwrap().steps, 20);
     let flow = mass_flow(a, "outlet");
     for name in ["inlet", "outlet"] {
         let (m0, m1) = (mass_flow(a, name), mass_flow(b, name));
         assert!(
-            (m1 - m0).abs() < 1e-3 * flow,
+            (m1 - m0).abs() < 1e-6 * flow,
             "{name}: mass flow {m1} after the steps, {m0} in the steady run"
         );
     }
-    // the start mass of the time steps is the mass of the steady solution
+    // the start mass of the time steps is the mass of the steady solution,
+    // and the steps keep it
     let (da, db) = (a.density.as_ref().unwrap(), b.density.as_ref().unwrap());
     assert_eq!(db.mass_start, da.mass, "the start mass of the steps");
+    assert!(
+        (db.mass / da.mass - 1.0).abs() < 1e-8,
+        "mass {} after the steps, {} in the steady run",
+        db.mass,
+        da.mass
+    );
+    let continuity = db.compressible.as_ref().unwrap().continuity.unwrap();
+    assert!(continuity.abs() < 1e-7, "continuity {continuity:e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

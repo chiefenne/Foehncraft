@@ -1478,7 +1478,7 @@ impl Flow {
                     sh.stalled as f64,
                 ]
             }),
-            inflow_mach: (steady && !st.edges.is_empty()).then(|| {
+            inflow_mach: (!st.edges.is_empty()).then(|| {
                 let mut out = vec![0.0; nf - ni];
                 for e in &st.edges {
                     for (fb, &m) in e.faces.clone().zip(&e.mach) {
@@ -1597,6 +1597,18 @@ impl Flow {
                 }
             }
         }
+        // the Mach numbers of the inflow faces belong to the boundary
+        // values of the loaded fields (time steps that start from a steady
+        // file would otherwise begin with the inflow of the start fields:
+        // the nozzle then takes 59 % more mass through its inlet in the
+        // first step, a pressure wave that needs 200 steps to die)
+        if let Some(v) = &r.inflow_mach {
+            for e in &mut st.edges {
+                for (fb, m) in e.faces.clone().zip(e.mach.iter_mut()) {
+                    *m = v[fb];
+                }
+            }
+        }
         if start {
             // new start fields: the density of the loaded pressure and
             // temperature, and its mass
@@ -1606,15 +1618,7 @@ impl Flow {
             }
             return Ok(());
         }
-        if steady {
-            if let Some(v) = &r.inflow_mach {
-                for e in &mut st.edges {
-                    for (fb, m) in e.faces.clone().zip(e.mach.iter_mut()) {
-                        *m = v[fb];
-                    }
-                }
-            }
-        } else {
+        if !steady {
             st.levels = r.old.as_ref().map(|[p, k]| {
                 let (p, k) = (p[..nc].to_vec(), k[..nc].to_vec());
                 Levels {
@@ -2525,6 +2529,63 @@ impl Flow {
             }
         }
         self.dev.upload(phi, &t)
+    }
+
+    /// The cell densities before the density refresh of a pressure
+    /// correction, for [`Flow::compressible_momentum`] (`None` outside a
+    /// time step of the all-speed form).
+    pub(crate) fn compressible_momentum_density(&self) -> Option<Vec<f64>> {
+        self.compressible.as_ref()?;
+        self.density_time?;
+        Some(self.density.as_deref()?.rho.clone())
+    }
+
+    /// In a time step (stage AS4c): the pressure correction has changed
+    /// the density of the cells from `before` to ρ, and the time term of
+    /// the momentum rows, τ_P = a₀ ρ_P V_P/Δt, holds the density. With the
+    /// new density the corrected row is
+    /// (a_P + τ_P ρ′/ρ) u = a_P u* − V ∇p′ (+ the neighbours of the
+    /// corrector), so the velocity of the corrector, u* − D ∇p′, is
+    /// divided by 1 + σ ρ′/ρ with the share σ = τ_P D_P/V_P of the time
+    /// term in the row (D the coefficient of the corrector, `w.dc`). A
+    /// small time step has σ = 1: the cell keeps its momentum ρu, as the
+    /// momentum equation asks, instead of its velocity.
+    ///
+    /// Without this the velocity lags the density by one outer iteration,
+    /// and the kinetic energy of the total-energy equation with it: the
+    /// temperature answers a density error δρ/ρ with (γ − 1) M² δρ/ρ, the
+    /// next pressure correction answers the temperature, and above a Mach
+    /// number of 1.1 the outer iterations of a small time step grow (by a
+    /// factor 2.3 each at Mach 2).
+    pub(crate) fn compressible_momentum(&mut self, before: Option<Vec<f64>>) -> Result<()> {
+        let (Some(before), Some((a, dt))) = (before, self.density_time) else {
+            return Ok(());
+        };
+        let Some(den) = self.density.as_deref() else {
+            return Ok(());
+        };
+        let d = self.dev.download(self.w.dc)?;
+        let nc = self.disc.n_cells;
+        let factor: Vec<f64> = (0..nc)
+            .map(|c| {
+                let f = 1.0 + a[0] * d[c] / dt * (den.rho[c] - before[c]);
+                // (a density that falls to a fraction of itself in one
+                // correction: the run is about to fail, CMP003)
+                if f > 0.1 && f.is_finite() {
+                    1.0 / f
+                } else {
+                    1.0
+                }
+            })
+            .collect();
+        for b in self.f.u.all() {
+            let mut u = self.dev.download(b)?;
+            for (u, f) in u.iter_mut().zip(&factor) {
+                *u *= f;
+            }
+            self.dev.upload(b, &u)?;
+        }
+        Ok(())
     }
 
     /// The face densities of the all-speed form above [`UPWIND_MACH`]

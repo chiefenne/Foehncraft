@@ -72,7 +72,7 @@
 //!   of the last time step), per face `all_speed_shock_flux` and, in a
 //!   steady run, `all_speed_shock_kappa` and `all_speed_shock_watched`
 //!   with the attribute `all_speed_shock_hold`, per boundary face
-//!   `all_speed_inflow_mach` (steady), and
+//!   `all_speed_inflow_mach`, and
 //!   `all_speed_amg_matrix`, the pressure matrix of the last multigrid
 //!   setup.
 //!
@@ -152,9 +152,10 @@ pub struct Restart {
 ///   watched) per face, and `all_speed_shock_hold`: the outer
 ///   iteration from which κ is held (−1: not held), the lowest residual
 ///   of the stretch and the iterations since it last fell;
-/// - in a steady run `all_speed_inflow_mach` per boundary face: the Mach
-///   number of the inflow through total-pressure boundaries, which is
-///   under-relaxed between the iterations (0 on every other face);
+/// - `all_speed_inflow_mach` per boundary face: the Mach number of the
+///   inflow through total-pressure boundaries, which a steady run
+///   under-relaxes between its iterations (0 on every other face); time
+///   steps that start from a steady file begin with it;
 /// - `all_speed_multigrid` (1 set up, 0 the last setup failed, −1 none)
 ///   and `all_speed_amg_matrix`: the non-symmetric pressure matrix of the
 ///   last multigrid setup, from which the hierarchy is rebuilt.

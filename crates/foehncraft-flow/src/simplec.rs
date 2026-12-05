@@ -3009,9 +3009,11 @@ impl Flow {
             // the density of the new pressure (in a time step with the
             // temperature of the isentrope); a steady closed domain keeps
             // its mass
+            let before = self.compressible_momentum_density();
             self.compressible_temperature(alpha_p)?;
             self.refresh_density()?;
             self.compressible_closed_level()?;
+            self.compressible_momentum(before)?;
         }
         Ok(())
     }
