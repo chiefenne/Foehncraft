@@ -1260,11 +1260,14 @@ fn take_over(
         // the all-speed form (step 33, stage AS4): its time levels, the
         // memory of its boundaries and of the shock flux and its counts go
         // along (same cells and faces); the pressure matrix is a new one
-        if let (Some(mut st), true) = (fl.compressible.take(), nfl.compressible.is_some()) {
-            st.moved();
+        if let (Some(mut st), Some(fresh)) = (fl.compressible.take(), nfl.compressible.as_deref()) {
+            st.moved(fresh);
             nfl.compressible = Some(st);
         }
-        let tc = nfl.fluid_temperature()?.context("the temperature")?;
+        // (with the halo: the face densities between two ranks)
+        let tc = nfl
+            .fluid_temperature_with_halo()?
+            .context("the temperature")?;
         let tb = nfl.fluid_boundary_temperature(&tc)?;
         d.set_geometry(&nfl.disc, &tc, &tb);
         nfl.density = Some(d);

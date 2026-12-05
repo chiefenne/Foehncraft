@@ -372,12 +372,23 @@ impl Grid {
     }
 
     /// Σ_f ±ρ_f Ḟ_f per cell (out of the cell) of the grid mass flux `m`.
+    /// Every own cell sums over its faces in their order in the mesh, so
+    /// that a rank finds the bits of one rank (a face to a cell of another
+    /// rank among them; step 33, stage AS4d).
     pub fn cell_sum(disc: &foehncraft_fv::Discretisation, m: &[f64]) -> Vec<f64> {
         let mut s = vec![0.0; disc.n_cells];
-        for (f, &mf) in m.iter().enumerate() {
-            s[disc.owner[f] as usize] += mf;
-            if f < disc.n_interior {
-                s[disc.neighbour[f] as usize] -= mf;
+        for (c, s) in s.iter_mut().enumerate() {
+            let (lo, hi) = (disc.cell_ptr[c] as usize, disc.cell_ptr[c + 1] as usize);
+            for &entry in &disc.cell_faces[lo..hi] {
+                let (f, is_nb) = foehncraft_kernels::unpack_face(entry);
+                let Some(&mf) = m.get(f) else {
+                    continue;
+                };
+                if is_nb {
+                    *s -= mf;
+                } else {
+                    *s += mf;
+                }
             }
         }
         s

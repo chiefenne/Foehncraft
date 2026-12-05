@@ -1,5 +1,5 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS4c) on this machine.
+stages AS1 to AS4d) on this machine.
 
     python3 tools/check/all_speed.py
 
@@ -8,15 +8,16 @@ mesh with the low-Mach form, which stage AS4 touched), the cases of the
 gallery entries (the nozzle at four back pressures, with both fluxes; four
 shock tubes with both fluxes; a wedge and an expansion corner at Mach 2; a
 uniform stream and three pistons on a deforming mesh; a vessel that empties
-through the nozzle; three runs that are interrupted and continued) and
-their pictures, and prints one line per step:
+through the nozzle; three runs that are interrupted and continued; four
+cases on several ranks against one rank, byte for byte) and their
+pictures, and prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
 pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-eight picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+nine picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -783,6 +784,41 @@ def restart(case_file, at, folder, settings=()):
     return command, judge
 
 
+def on_ranks(case_file, counts, folder, settings=()):
+    """A step that runs a case on one rank and on the ranks of `counts`
+    (stage AS4d): every output file is the same, and with `restart=STEP` in
+    `settings` the restart file of the largest count continues on fewer."""
+    command = [sys.executable, "-m", "tools.check.ranks_same", FOEHN, f"{CASES}/{case_file}.toml",
+               str(WORK / folder), counts] + list(settings)
+
+    def judge(status, out, err):
+        note = last_line(out if status == 0 else err or out)
+        return status == 0 and note.startswith("same:"), note
+
+    return command, judge
+
+
+def wedge_on_ranks(folder, count):
+    """The wedge on `count` ranks (stage AS4d): the files of one rank, and
+    the run of `count` ranks against the exact oblique shock."""
+    command, same = on_ranks("ranks_run_wedge_mach2", str(count), folder)
+    exact = wedge(f"{folder}/{count}", True)
+
+    def judge(status, out, err):
+        ok, note = same(status, out, err)
+        if not ok:
+            return ok, note
+        result = json.loads((WORK / folder / str(count) / "flow.json").read_text())
+        problems = [str(p)[:90] for p in result["failures"] + result["warnings"]]
+        if problems:
+            return False, f"{len(problems)} warnings or failures, the first: {problems[0]}"
+        ok, numbers = exact(result, result["solves"])
+        files = re.search(r"same: (\d+) files", note)
+        return ok, f"{files.group(1) if files else '?'} files as on one rank; " + numbers
+
+    return command, judge
+
+
 def pictures(names):
     def judge(status, out, err):
         if "ModuleNotFoundError" in err:
@@ -818,8 +854,8 @@ def main():
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True, exist_ok=True)
     print(
-        f"All-speed compressible solver check (step 33, AS1 to AS4c). Logs and results: {shown(WORK)}/. "
-        "About nine minutes after the build.\n"
+        f"All-speed compressible solver check (step 33, AS1 to AS4d). Logs and results: {shown(WORK)}/. "
+        "About thirteen minutes after the build.\n"
     )
     flow_tests = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
 
@@ -828,7 +864,7 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(41))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(43))
         step(
             "limitation and diagnostic tests",
             flow_tests + ["--lib", "--", "limitations", "diag", "first_law::tests::total_energy"],
@@ -935,6 +971,21 @@ def main():
             "restart: steady nozzle with shock",
             *restart("nozzle_shock", 150, "restart_nozzle", ['compressible.flux="hybrid"']),
         )
+        # stage AS4d: runs on several ranks write the files of one rank, and a restart file written on
+        # four ranks continues on two and on one (time steps with a shock, a moving mesh, a steady run)
+        step(
+            "ranks: shock tube on 2 and 4",
+            *on_ranks("shock_tube_sod", "2,4", "ranks_sod", ["restart=80", "time.end_time=0.00016"]),
+        )
+        step(
+            "ranks: piston on a moving mesh",
+            *on_ranks("compressible_piston_shock", "2,4", "ranks_piston", ["restart=60", "time.end_time=0.00024"]),
+        )
+        step(
+            "ranks: steady nozzle with shock",
+            *on_ranks("nozzle_shock", "2,4", "ranks_nozzle", ["restart=150", 'compressible.flux="hybrid"']),
+        )
+        step("ranks: wedge at Mach 2 on 3", *wedge_on_ranks("ranks_wedge", 3))
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -980,6 +1031,11 @@ def main():
             "pictures of the vessel",
             plot + ["tools.plot.vessel_emptying", out("pictures"), out(emptying)],
             pictures(["vessel_emptying_fields.png", "vessel_emptying_law.png"]),
+        )
+        step(
+            "picture of the wedge on ranks",
+            plot + ["tools.plot.wedge_ranks", out("pictures"), out("ranks_wedge/1"), out("ranks_wedge/3")],
+            pictures(["wedge_ranks.png"]),
         )
     failed = [name for name, passed, _ in results if not passed]
     print()

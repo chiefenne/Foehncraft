@@ -1425,7 +1425,7 @@ evidence = [
 [[feature]]
 id = "compressible.all_speed"
 area = "Flow models"
-title = "All-speed pressure equation: PISO, SIMPLEC (stage AS1); restart (stage AS4c)"
+title = "All-speed pressure equation: PISO, SIMPLEC (stage AS1); restart (stage AS4c); several ranks (stage AS4d)"
 switch = "[energy] density = \"compressible\""
 decisions = ["D414", "D415", "D416", "D417", "D418", "D419", "D420"]
 model = true
@@ -1440,17 +1440,21 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::low_mach_cavity_is_the_low_mach_flow", what = "the two forms agree to 10⁻⁵ of the lid velocity; mass and pressure level of the steady closed cavity" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::large_time_step_is_stable_and_listed", what = "an acoustic Courant number of 2.8 is stable with eight outer iterations, damps the pulse by less than 10 % and is listed as a limitation (CMP010)" },
   { kind = "consistency", case = "sound_burst_box", what = "a tone burst of 1.5 kHz from a membrane in the wall of a closed box: waves in two dimensions with a reflection, an in-and-out flow through the only open boundary, the mass account of the run closes to 7·10⁻¹² kg", doc = "docs/gallery/energy.md#all-speed-compressible" },
-  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_settings_are_checked", what = "what the stage does not run with is refused with CMP001 (several ranks by [run] ranks and by rank_count among it), a density without a pressure dependence with CMP002, a pressure that is not positive with CMP003" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_settings_are_checked", what = "what the stage does not run with is refused with CMP001, a density without a pressure dependence with CMP002, a pressure that is not positive with CMP003; [run] ranks and rank_count are accepted (stage AS4d)" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::restart_continues_bit_identically", what = "stage AS4c: a time-dependent run continued from a restart file ends as the run without the interruption in every byte of restart.h5 and fields.vtkhdf: the sound pulse (the levels of the total energy), the same with ten times the step (the multigrid of the non-symmetric pressure matrix rebuilt from the matrix in the file), an adaptive step, the open tube with non-reflecting ends, the Sod tube with the hybrid flux, the pushed piston on its deforming mesh" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::steady_restart_continues_bit_identically", what = "the same for steady runs: the wedge at Mach 2 after its blending was held, the nozzle with its total-pressure inlet, the closed lid cavity with SIMPLEC and with the coupled algorithm (the pressure level from the start mass of the file)" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::time_steps_start_from_a_steady_restart", what = "time steps from the steady file of the nozzle with its shock: after 20 steps the mass flows of inlet and outlet are the steady ones to 10⁻⁶ (measured 4·10⁻⁸), the mass to 10⁻⁸, the continuity of the steps below 10⁻⁷" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::restart_file_of_another_form_is_refused", what = "a restart file without the section of the all-speed form is refused (CMP001)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::ranks_find_the_bits_of_one_rank", what = "stage AS4d: the check built into the solver ([run] ranks = [2, 4]) finds on two and on four ranks the bits of every cell of the run on one rank, and the restart file gathered from four ranks (with its section of the all-speed form) has the bytes of the file of one rank: the Sod tube and the open tube, the tube filled by a mass flow, the tone burst in the box, the nozzle with the hybrid flux, the wedge at Mach 2, the lid cavity, the gas film with the coupled algorithm" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::run_on_ranks_writes_the_files_of_one_rank", what = "stage AS4d: runs on 2 and 3 ranks ([run] rank_count) write history, ledger, boundaries, fields and restart byte for byte as one rank: the Sod tube, with a restart file written on three ranks continued on two and on one; the closed cylinder on its deforming mesh with the row `work on the moving wall`; the hybrid nozzle" },
+  { kind = "consistency", case = "ranks_run_wedge_mach2", what = "stage AS4d: the wedge at Mach 2 on three ranks: every .csv, .vtkhdf and .h5 file that of one rank (tools/check/ranks_same.py), 1.7062 times the pressure and Mach 1.6403 behind the shock (exact 1.7065, 1.6406); the Sod tube, the pushed piston and the steady nozzle on 2 and 4 ranks with a restart continued on 1 and 2 in tools/check/all_speed.py", doc = "docs/gallery/energy.md#all-speed-ranks" },
 ]
 gaps = [
   "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact) and the shock tubes of compressible.hybrid_flux (exact)",
   "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
-  "laminar, an ideal gas, on the CPU, one rank: turbulence, gravity, regions, species, sprays, immersed bodies, radiation, motion bundles of several epochs, GPU backends, several ranks and real gas are refused (CMP001, CMP002); several ranks come with stage AS4d",
-  "a restart file is read on one rank; a file in another cell order is mapped by identity, its multigrid matrix dropped, and the continuation is then not bit-identical (RUN010)",
+  "laminar, an ideal gas, on the CPU: turbulence, gravity, regions, species, sprays, immersed bodies, radiation, motion bundles of several epochs, GPU backends and real gas are refused (CMP001, CMP002)",
+  "several ranks are checked with threads as ranks only; a build with the mpi feature was not run with the all-speed form. On small meshes ranks are slower than one rank (about ten more halo exchanges per outer iteration: the Sod tube of 400 cells 4 s on one rank, 41 s on four); not tuned",
+  "a restart file in another cell order is mapped by identity, its multigrid matrix dropped, and the continuation is then not bit-identical (RUN010)",
   "in time steps that start from a steady file the pressure relaxation of the steady case must be taken out by hand ([solver.pressure] relaxation = 1.0): with 0.3 the continuity of a step stays open at 3·10⁻³",
   "on cells several hundred times longer than high (air in a gap of 10 µm over 20 mm) the pressure solve, BiCGStab with the multigrid of the symmetric part, does not converge and the run stops with CMP003; the preconditioner is settled with stage AS5",
   "not yet with passive scalars, periodic meshes, convective outlets, wall mass fluxes or rotating zones (ENE006)",
@@ -1622,7 +1626,7 @@ gaps = [
   "one mesh and one time step for the shock and for the simple wave: the observed order in space is not measured",
   "36 of the 700 steps of the pushed piston stop at the limit of 30 outer iterations before their tolerance of 10⁻⁸ (12 without the momentum relaxation; the mass account stays below the warning level): the place of its shock depends on the settings of the outer iterations by a few hundredths of a cell (−0.06 cells with those of the case, −0.02 with at most 25 iterations, −0.08 without the relaxation)",
   "the flux relative to a moving wall is zero to the tolerance of the outer iterations only (2·10⁻⁹ of ρ u A at the pushed piston): the first-law table shows it as a tiny convected enthalpy of the wall",
-  "the parts of the first-law table are summed on one rank; several ranks are refused for the whole all-speed form (stage AS4d)",
+  "the check built into the solver ([run] ranks) refuses a deforming mesh, as for every form: on ranks the moving-mesh cases are checked by runs with rank_count against one rank (stage AS4d)",
   "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, gravity, the GPU",
   "no reference-data case",
 ]

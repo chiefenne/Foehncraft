@@ -6462,12 +6462,24 @@ pub(crate) fn summaries_on(
     }
     let mut heat = sc.energy_host();
     // the all-speed form (step 33, stage AS4): the parts of the source of
-    // the total energy, per boundary (one rank)
-    let total_energy = match (fl.compressible.as_deref(), g.is_none()) {
-        (Some(st), true) => st
-            .energy_parts()
-            .and_then(|p| TotalEnergyBalance::of(p, mesh)),
-        _ => None,
+    // the total energy, per boundary. On ranks (stage AS4d) the sums are
+    // those of all ranks already, and the parts of the boundary faces are
+    // gathered into the order of the whole mesh.
+    let total_energy = match fl.compressible.as_deref().and_then(|st| st.energy_parts()) {
+        Some(p) => match g.as_mut() {
+            Some(g) => {
+                use crate::restart::FieldMap as _;
+                let whole = crate::compressible::EnergyParts {
+                    wall_work: g.boundary(&p.wall_work)?,
+                    kinetic_flow: g.boundary(&p.kinetic_flow)?,
+                    viscous_work: g.boundary(&p.viscous_work)?,
+                    ..p.clone()
+                };
+                TotalEnergyBalance::of(&whole, mesh)
+            }
+            None => TotalEnergyBalance::of(p, mesh),
+        },
+        None => None,
     };
     let mut reaction = sc.energy_reaction_cells();
     // a reacting mixture: the heat release at the standard state, which

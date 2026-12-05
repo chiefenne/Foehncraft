@@ -1307,9 +1307,13 @@ impl Restart {
             if let Some(x) = a.inflow_mach.take() {
                 a.inflow_mach = Some(m.boundary(&x)?);
             }
+            let had = a.amg_matrix.is_some();
             a.amg_matrix = opt_matrix(m, &a.amg_matrix)?;
-            if a.amg_matrix.is_none() {
-                // the hierarchy is set up again at the next solve
+            if had && a.amg_matrix.is_none() {
+                // the hierarchy is set up again at the next solve (a
+                // setup that failed stays: the solves take the Jacobi
+                // preconditioner until the next rebuild, on any number of
+                // ranks)
                 a.multigrid = None;
             }
         }

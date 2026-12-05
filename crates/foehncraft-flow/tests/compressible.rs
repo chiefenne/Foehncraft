@@ -1,4 +1,4 @@
-//! Step 33, stages AS1 to AS4c: the all-speed compressible form, ρ(p, T)
+//! Step 33, stages AS1 to AS4d: the all-speed compressible form, ρ(p, T)
 //! with the local pressure, the compressible pressure equation and the
 //! conservative total energy (`[energy] density = "compressible"`), with
 //! PISO, SIMPLEC and the coupled algorithm. Checks V1 (a sound pulse
@@ -24,7 +24,10 @@
 //! stage AS4c, the restart (a run continues bit for bit, time-dependent
 //! and steady; time steps start from a steady file) and V8 (a vessel that
 //! empties through the choked nozzle against the law of an isentropic
-//! vessel), of docs/requirements/step33-all-speed-compressible.md.
+//! vessel), and, of stage AS4d, several ranks (every rank finds the bits
+//! of the run on one rank, a run on ranks writes the files of one rank
+//! and continues on another number of ranks), of
+//! docs/requirements/step33-all-speed-compressible.md.
 
 use foehncraft_flow::case::{FlowCase, FlowReport, run};
 use foehncraft_flow::diag;
@@ -1308,17 +1311,12 @@ fn compressible_settings_are_checked() {
         assert_eq!(code, diag::CMP_UNSUPPORTED, "{key}: {msg}");
         assert!(msg.contains(key), "{key}: {msg}");
     }
-    // several ranks come with stage AS4d: the check against one rank
-    // ([run] ranks) is refused, and so is the run on ranks ([run]
-    // rank_count, --ranks: the check a run on ranks makes before it
-    // starts; before stage AS4c it started and failed at its output)
-    let (code, msg) = refused(&format!("{t}\n[run]\nranks = [2]\n"));
-    assert_eq!(code, diag::CMP_UNSUPPORTED, "{msg}");
-    assert!(msg.contains("several ranks"), "{msg}");
+    // several ranks run since stage AS4d: the check against one rank
+    // ([run] ranks) and the run on ranks ([run] rank_count, --ranks) are
+    // accepted
+    foehncraft_flow::ranks::supported(&parse(&format!("{t}\n[run]\nranks = [2]\n"))).unwrap();
     let on_ranks = parse(&format!("{t}\n[run]\nrank_count = 2\n"));
-    let e = foehncraft_flow::ranks::supported_run(&on_ranks).unwrap_err();
-    assert_eq!(diag::of_error(&e).code, diag::CMP_UNSUPPORTED, "{e:#}");
-    assert!(format!("{e:#}").contains("several ranks"), "{e:#}");
+    foehncraft_flow::ranks::supported_run(&on_ranks).unwrap();
     foehncraft_flow::ranks::supported_run(&parse(&t)).unwrap();
     // a constant density has no pressure to follow
     let (code, msg) = refused(&with(
@@ -3651,4 +3649,293 @@ fn vessel_empties_through_the_choked_nozzle() {
     assert!(d.mass < 0.9 * d.mass_start && d.mass > 0.8 * d.mass_start);
     let law = &s.balance.as_ref().unwrap().first_law[0];
     assert!(law.relative.abs() < 1e-6, "first law {}", law.relative);
+}
+
+/// Stage AS4d: the all-speed form on several ranks. The check of `[run]
+/// ranks` solves a case on one rank and on 2 and 4 ranks (threads of this
+/// process, each with its part of the mesh and one layer of halo cells)
+/// and compares every cell and every line of the residual history bit by
+/// bit; the restart of the 4 ranks, gathered into the order of the whole
+/// mesh, is the file of one rank byte for byte (the density levels and
+/// the state of the all-speed form in it). The cases put at the borders
+/// between the ranks what the form computes on the host:
+///
+/// - the Sod tube: the shock flux (its sensor, its mass, momentum and
+///   energy parts), from the first step on the face between two ranks;
+/// - the open tube: the non-reflecting ends, relaxed over the length of
+///   the whole domain;
+/// - the tube with a mass-flow inlet: the multigrid of the pressure
+///   matrix, chosen by the diagonal dominance of all ranks;
+/// - a sound burst in a box (two dimensions): the kinetic energy and the
+///   viscous work of the total energy, summed per cell in the order of
+///   its faces;
+/// - the nozzle with a shock and the hybrid flux, steady: the
+///   upwind-biased face density with the limited slope of a cell of
+///   another rank, the total-pressure inlet, the relaxed blending factor;
+/// - the wedge at Mach 2: a supersonic inflow (checked over the faces of
+///   all ranks) on triangles and the limiter with the density range of
+///   the whole domain;
+/// - the closed cavity, steady: the pressure level from the mass of all
+///   ranks, the reference cell on one of them;
+/// - the gas film with the coupled algorithm: the hierarchy of the
+///   pressure block is kept or rebuilt by all ranks together.
+#[cfg(feature = "hdf5")]
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn ranks_find_the_bits_of_one_rank() {
+    let check = |name: &str, text: &str| {
+        assert!(
+            !text.contains("[run]"),
+            "{name}: the case has a [run] table"
+        );
+        let case = parse(&format!("{text}\n[run]\nranks = [2, 4]\n"));
+        let dir = out(&format!("ranks_{name}"));
+        let mut lines = Vec::new();
+        run(&case, name, &dir, |l| lines.push(l.to_string())).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let found = |a: &str, b: &str| lines.iter().any(|l| l.contains(a) && l.contains(b));
+        for n in [2, 4] {
+            assert!(
+                found(&format!("solve on {n} ranks"), "bitwise equal to one rank"),
+                "{name} on {n} ranks: {:?}",
+                lines
+                    .iter()
+                    .filter(|l| l.contains("ranks"))
+                    .collect::<Vec<_>>()
+            );
+        }
+        assert!(
+            found("restart file gathered from 4 ranks", "byte for byte"),
+            "{name}: the restart file gathered from 4 ranks differs"
+        );
+    };
+    check(
+        "sod",
+        &with(
+            &text("shock_tube_sod.toml"),
+            "end_time = 0.00068",
+            "end_time = 0.00006",
+        ),
+    );
+    check(
+        "open",
+        &with(
+            &text("sound_pulse_open_tube.toml"),
+            "end_time = 2.2e-3",
+            "end_time = 6.0e-5",
+        ),
+    );
+    check(
+        "mass_inflow",
+        &with(
+            &text("compressible_tube_mass_inflow.toml"),
+            "end_time = 1.0e-2",
+            "end_time = 2.0e-4",
+        ),
+    );
+    check(
+        "box",
+        &with(
+            &with(
+                &text("sound_burst_box.toml"),
+                "cells = [160, 96, 1]",
+                "cells = [40, 24, 1]",
+            ),
+            "end_time = 2.2e-3",
+            "end_time = 5.0e-5",
+        ),
+    );
+    let hybrid = "\n[compressible]\nflux = \"hybrid\"\n";
+    check(
+        "nozzle",
+        &format!(
+            "{}{hybrid}",
+            with(
+                &text("nozzle_shock.toml"),
+                "max_iterations = 2000",
+                "max_iterations = 60"
+            )
+        ),
+    );
+    check(
+        "wedge",
+        &with(
+            &text("wedge_mach2.toml"),
+            "max_iterations = 2000",
+            "max_iterations = 40",
+        ),
+    );
+    check(
+        "cavity",
+        &with(
+            &with(
+                &with(
+                    &text("cavity_re100_compressible.toml"),
+                    "cells = [64, 64, 1]",
+                    "cells = [16, 16, 1]",
+                ),
+                "max_iterations = 3000",
+                "max_iterations = 30",
+            ),
+            "require_convergence = true",
+            "require_convergence = false",
+        ),
+    );
+    check(
+        "film",
+        &with(
+            &text("gas_film_gap.toml"),
+            "levels = [0, 1, 2]",
+            "levels = [0]",
+        ),
+    );
+}
+
+/// The case `text` on `ranks` ranks (threads of this process; 1: the run
+/// on one rank) into `dir`.
+#[cfg(feature = "hdf5")]
+fn run_on(text: &str, name: &str, dir: &Path, ranks: usize) {
+    let mut case = parse(text);
+    case.run.rank_count = ranks;
+    case.run.threads = Some(ranks);
+    let options = foehncraft_flow::engine::RunOptions::default();
+    foehncraft_flow::engine::run(&case, name, dir, &options, |_| {}).unwrap();
+}
+
+/// The files `files` of the run in `db` are those of the run in `da`
+/// byte for byte, and so is the summary of the variable density with the
+/// all-speed form in it (sums, extremes and counts of faces) and that of
+/// the balances.
+#[cfg(feature = "hdf5")]
+fn assert_same_files(name: &str, da: &Path, db: &Path, files: &[&str]) {
+    for f in files {
+        assert!(
+            std::fs::read(da.join(f)).unwrap() == std::fs::read(db.join(f)).unwrap(),
+            "{name}: {f} differs"
+        );
+    }
+    let summary = |d: &Path| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(d.join("flow.json")).unwrap()).unwrap()
+    };
+    let (a, b) = (summary(da), summary(db));
+    for part in ["density", "balance"] {
+        let (x, y) = (&a["solves"][0][part], &b["solves"][0][part]);
+        assert!(!x.is_null(), "{name}: no {part} in flow.json");
+        assert_eq!(x, y, "{name}: {part} of flow.json differs");
+    }
+}
+
+/// Stage AS4d: a run of the all-speed form on 2 and 3 ranks (`[run]
+/// rank_count`, `foehn flow --ranks N`) writes the files of the run on
+/// one rank byte for byte: the history, the ledger with the first law of
+/// the total energy, the heat balance, the fields with the Mach number
+/// and the blending factor, the restart file; and the summary of the
+/// all-speed form in `flow.json` is the same (the masses, the total
+/// energy, the pressure range, the faces of the shock flux).
+///
+/// - The Sod tube with the hybrid flux. Its restart file written on 3
+///   ranks in the middle of the run continues on 2 ranks and on one to
+///   the end of the run on one rank that was not interrupted.
+/// - A closed cylinder with a piston on a deforming mesh, two
+///   dimensions: the solver is built again on the moved mesh in every
+///   step, and the ledger has the work on the moving wall.
+/// - The nozzle with a shock, steady, with the hybrid flux.
+#[cfg(feature = "hdf5")]
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn run_on_ranks_writes_the_files_of_one_rank() {
+    let folder = |name: &str, k: &str| out(&format!("on_ranks_{name}_{k}"));
+    // the Sod tube, with a restart file after 30 of its 60 steps
+    let sod = with(
+        &text("shock_tube_sod.toml"),
+        "end_time = 0.00068",
+        "end_time = 0.00006",
+    );
+    let written = format!("{sod}\n[run]\nrestart_at = [30]\n");
+    let files = [
+        "history.csv",
+        "balance.csv",
+        "heat.csv",
+        "boundaries.csv",
+        "fields.vtkhdf",
+        "restart.h5",
+        "restart_000030.h5",
+    ];
+    let one = folder("sod", "1");
+    run_on(&written, "sod", &one, 1);
+    for n in [2, 3] {
+        let dir = folder("sod", &n.to_string());
+        run_on(&written, "sod", &dir, n);
+        assert_same_files(&format!("Sod tube on {n} ranks"), &one, &dir, &files);
+    }
+    let from = folder("sod", "3").join("restart_000030.h5");
+    let continued = format!("{sod}\n[run]\nrestart = '{}'\n", from.display());
+    for n in [2, 1] {
+        let dir = folder("sod", &format!("continued_{n}"));
+        run_on(&continued, "sod", &dir, n);
+        assert_same_end(
+            &format!("Sod tube written on 3 ranks, continued on {n}"),
+            &one,
+            &dir,
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    for k in ["1", "2", "3"] {
+        let _ = std::fs::remove_dir_all(folder("sod", k));
+    }
+    // the piston on a deforming mesh
+    let piston = with(
+        &text("compressible_piston_adiabatic.toml"),
+        "end_time = 1.0",
+        "end_time = 0.1",
+    );
+    let files = [
+        "history.csv",
+        "balance.csv",
+        "heat.csv",
+        "forces.csv",
+        "fields.vtkhdf",
+    ];
+    let one = folder("piston", "1");
+    run_on(&piston, "piston", &one, 1);
+    let law: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(one.join("flow.json")).unwrap()).unwrap();
+    assert!(
+        law["solves"][0]["balance"]
+            .to_string()
+            .contains("work on the moving wall"),
+        "the ledger of the piston has no work on the moving wall"
+    );
+    for n in [2, 3] {
+        let dir = folder("piston", &n.to_string());
+        run_on(&piston, "piston", &dir, n);
+        assert_same_files(&format!("piston on {n} ranks"), &one, &dir, &files);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let _ = std::fs::remove_dir_all(&one);
+    // the steady nozzle with a shock
+    let nozzle = format!(
+        "{}\n[compressible]\nflux = \"hybrid\"\n",
+        with(
+            &text("nozzle_shock.toml"),
+            "max_iterations = 2000",
+            "max_iterations = 60"
+        )
+    );
+    let files = [
+        "residuals.csv",
+        "balance.csv",
+        "boundaries.csv",
+        "fields.vtkhdf",
+        "restart.h5",
+    ];
+    let one = folder("nozzle", "1");
+    run_on(&nozzle, "nozzle", &one, 1);
+    for n in [2, 3] {
+        let dir = folder("nozzle", &n.to_string());
+        run_on(&nozzle, "nozzle", &dir, n);
+        assert_same_files(&format!("nozzle on {n} ranks"), &one, &dir, &files);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let _ = std::fs::remove_dir_all(&one);
 }

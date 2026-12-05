@@ -2191,8 +2191,9 @@ impl Flow {
             // the all-speed form (step 33): the density and the mass of
             // the start pressure
             self.refresh_density()?;
+            let comm = self.dev.comm();
             if let Some(d) = self.density.as_deref_mut() {
-                d.start_mass_from_state();
+                d.start_mass_from_state(comm.as_ref());
             }
         }
         self.gradients()?;
@@ -3363,14 +3364,18 @@ impl Flow {
             ),
             None => (None, 0.0),
         };
-        // the storage of mass of the step for the ledger (a fixed mesh)
+        // the storage of mass of the step for the ledger (a fixed mesh;
+        // on several ranks that of all ranks, step 33 stage AS4d)
         self.phys.mass_rate = match (&src, self.grid.as_deref()) {
             (Some(s), None) => {
                 let mut sum = foehncraft_core::exact::ExactSum::new();
                 for &x in s {
                     sum.add(x);
                 }
-                Some(sum.value())
+                Some(match self.dev.comm() {
+                    Some(comm) => comm.sum_exact(&sum),
+                    None => sum.value(),
+                })
             }
             _ => None,
         };

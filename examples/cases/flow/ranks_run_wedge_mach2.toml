@@ -1,0 +1,103 @@
+# The wedge of 10° in a stream of Mach 2 (wedge_mach2.toml) solved on
+# three ranks: the all-speed compressible form with its hybrid shock flux on
+# several ranks (step 33, stage AS4d; gallery and recipe 397l).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/ranks_run_wedge_mach2.toml
+#
+# runs it on the three ranks of `[run] rank_count` (threads of this
+# process; `--ranks N` overrides the count, `--ranks 1` is the reference
+# on one rank). Every rank solves its part of the 90 × 60 cells; the shock
+# sensor, the shock flux and the face density take the values of the
+# neighbouring ranks from a halo, the sums of the ledger and of the run
+# record are exact sums over all ranks, and every decision of the run
+# (the hold of the blending, the limits) is taken on the values of all
+# ranks. So every output file (residuals, ledger, boundaries, lines,
+# fields, restart) is byte for byte that of one rank (D93), and the
+# result is that of wedge_mach2.toml: 1.7062 times the pressure behind
+# the shock (exact 1.7065), Mach 1.6403 (exact 1.6406).
+#
+#   python3 -m tools.check.ranks_same target/release/foehn examples/cases/flow/ranks_run_wedge_mach2.toml output/ranks 3
+#
+# runs it on one rank and on three and compares the files. The run writes
+# ranks.vtkhdf with the rank of every cell (the cuts in the gallery
+# picture). The settings are those of wedge_mach2.toml (see there).
+# 595 outer iterations, about 18 s on three ranks and 12 s on one
+# (threads of one process, 4 cores): on a mesh this small the exchanges
+# between the ranks cost more than they share out.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/wedge_10.su2"
+thickness = 0.01
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air, constant properties, nearly inviscid"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 1.0e-6
+viscosity = 1.0e-7
+
+[fluid]
+material = "gas"
+temperature = 300.0
+
+[flow]
+convection = true
+
+[initial]
+potential_flow = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = [694.4015, 0.0, 0.0]
+pressure = 101325.0
+[boundary.inlet.energy]
+temperature = 300.0
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.wall]
+type = "slip-wall"
+[boundary.top]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+max_iterations = 2000
+tolerance = 1e-8
+
+[solver.pressure]
+relaxation = 0.3
+preconditioner = "jacobi"
+max_iter = 300
+
+[[output.lines]]
+name = "across"
+from = [1.4, 0.16, 0.005]
+to = [1.4, 0.99, 0.005]
+points = 200
+
+[[output.lines]]
+name = "along"
+from = [0.01, 0.4, 0.005]
+to = [1.49, 0.4, 0.005]
+points = 200
+
+[output]
+wall_csv = false
+
+[run]
+rank_count = 3

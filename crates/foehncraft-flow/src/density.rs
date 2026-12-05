@@ -336,9 +336,18 @@ impl Variable {
     /// Takes the mass of the current state as the start mass: the
     /// all-speed form after the start pressure is set (the setup knows the
     /// operating pressure only).
-    pub(crate) fn start_mass_from_state(&mut self) {
+    ///
+    /// On several ranks (`comm`) the stored mass is that of all ranks, as a
+    /// restart file holds it (step 33, stage AS4d). Collective on ranks.
+    pub(crate) fn start_mass_from_state(
+        &mut self,
+        comm: Option<&foehncraft_mesh::decompose::SharedComm>,
+    ) {
         self.mass_start = self.mass_sum();
-        self.mass = self.mass_start.value();
+        self.mass = match comm {
+            Some(c) => c.sum_exact(&self.mass_start),
+            None => self.mass_start.value(),
+        };
         self.start_given = None;
     }
 
@@ -611,7 +620,7 @@ impl Variable {
     }
 
     /// The exact sum Σ ρ V of the own cells.
-    fn mass_sum(&self) -> foehncraft_core::exact::ExactSum {
+    pub(crate) fn mass_sum(&self) -> foehncraft_core::exact::ExactSum {
         let mut s = foehncraft_core::exact::ExactSum::new();
         for (r, v) in self.rho.iter().zip(&self.volume) {
             s.add(r * v);

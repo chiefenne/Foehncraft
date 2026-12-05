@@ -38,6 +38,7 @@ instead.
 - [Shocks in the all-speed form](#all-speed-shocks)
 - [Moving meshes with the all-speed form](#all-speed-moving-mesh)
 - [Restart and time steps of the all-speed form](#all-speed-restart)
+- [The all-speed form on several ranks](#all-speed-ranks)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -1345,3 +1346,50 @@ Found in stage AS4c of step 33 (2026-12-05; section 9.8 of the step page):
   period of its acoustic time (0.75 ms) for milliseconds; a law for a
   vessel at rest is compared from a time at which the ringing is small,
   with the state of that time as its start, not from t = 0.
+
+<a id="all-speed-ranks"></a>
+## The all-speed form on several ranks
+
+Found in stage AS4d of step 33 (2026-12-05; section 9.9 of the step page).
+The rules of [the MPI steps](#multi-rank) and of [property solves on
+ranks](#property-solves) hold; these are the ways they were broken:
+
+- **A loop over faces that adds to owner and neighbour gives other bits
+  on ranks.** Every own cell lists its faces in the order of the whole
+  mesh, so a sum per cell over `cell_faces` has the bits of one rank; a
+  face loop adds the same parts in the order of the local faces (inner,
+  processor, boundary), which differs in two and three dimensions. The
+  filling tube differed on two ranks from step 5 (10⁻¹² in the energy
+  residual). Compute the part of every face once into a face array and
+  add it per cell in the face order of the cell (`add_by_cell` in
+  compressible.rs). On one rank the order is that of the face loop, so
+  nothing changes there.
+- **A face loop also miscounts periodic faces.** A periodic face is
+  stored once per side and listed by its owner only; a loop that adds the
+  neighbour part counts it twice. The per-cell sum has no such case.
+- **A face between ranks needs the reconstruction of the other cell.**
+  Not only the cell value: the gradient and the limited value at the face
+  (three components and one value per field) go through a cell buffer
+  and the halo exchange (`reconstruction_with_halo`). The kinetic energy
+  of a halo upwind cell taken as its cell value was the cause of the
+  difference above.
+- **A rank-local decision before a collective call stops the run.** A
+  rank that kept a shock flux in its restart and one that did not issued
+  different gathers ("gather: the parts do not match"); a pressure matrix
+  that changed on one rank only gave "expected i64 values from 2". Take
+  the decision on the values of all ranks (`comm.max` of a flag) before
+  any collective call that depends on it.
+- **A host sum that the balance reads must be a sum over all ranks.**
+  `phys.mass_rate` was the sum of one rank, so the mass account of the
+  balance on ranks read −6.7·10⁻³ instead of −3·10⁻⁹ (the low-Mach
+  variable density had the same defect). Use `comm.sum_exact`.
+- **A solver rebuilt on ranks has new buffers.** A deforming mesh on
+  ranks rebuilds the solver in every step; state that holds a device
+  buffer (the halo buffer of the all-speed state) must take the one of
+  the new solver, or it writes into a buffer of the old device. Host
+  arrays handed over need their halo too (the temperatures).
+- **Ranks cost halo exchanges.** The all-speed form exchanges about ten
+  small halos more per outer iteration than the low-Mach form; on a few
+  hundred cells ranks are several times slower than one rank. Do not
+  quote a speed-up for a small case; tuning is solver-speed work (ask
+  first).

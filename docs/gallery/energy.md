@@ -32,6 +32,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 397i | [A wedge and an expansion corner at Mach 2: the supersonic inflow against the oblique shock and the Prandtl–Meyer fan](#all-speed-supersonic-inflow) | step 33 | `velocity-inlet` with `pressure`, `flow.json` `supersonic_inflow`, `blending_held`, `pressure_solves_at_limit`, CMP011, CMP012 |
 | 397j | [Pistons in a gas: a shock, an expansion wave and a closed cylinder on a moving mesh, with the work of the piston in the first law](#all-speed-moving-mesh) | step 33 | `[mesh_motion]` with `density = "compressible"`, first-law rows `work on the moving wall`, `kinetic energy convected`, `pressure, −p V`, `fields_every` |
 | 397k | [A vessel empties through a choked nozzle: the pressure on its exact law, a shock that walks to the throat, and runs that continue bit for bit from a restart file](#all-speed-vessel) | step 33 | `[run] restart`, `restart_at` with `density = "compressible"`, time steps from a steady file, `examples/meshes/nozzle.py --vessel`, `fields_times`, `[[output.probes]]` |
+| 397l | [A wedge at Mach 2 on three ranks: the all-speed form on several ranks, every output file byte for byte that of one rank](#all-speed-ranks) | step 33 | `[run] rank_count`, `--ranks` and `[run] ranks` with `density = "compressible"`, a restart file read on another number of ranks, `ranks.vtkhdf`, `tools/check/ranks_same.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -1888,6 +1889,82 @@ cargo build --release -p foehncraft-cli
 target/release/foehn flow examples/cases/flow/vessel_emptying_nozzle.toml --out output/vessel
 pip install matplotlib h5py numpy
 python3 -m tools.plot.vessel_emptying docs/figures/gallery output/vessel
+```
+
+---
+
+<a id="all-speed-ranks"></a>
+## 397l. A wedge at Mach 2 on three ranks: the all-speed form on several ranks, every output file byte for byte that of one rank
+
+<img src="../figures/gallery/wedge_ranks.png" alt="Three panels. Left, a coloured map of the Mach number in a channel 1.5 m long and 1 m high: a uniform red region (Mach 2) on the left and above, a straight oblique band of yellow, green and cyan that starts at the corner of the wall at x = 0.5 m and rises at about 39 degrees to the right edge at y = 0.83 m, with a black dashed line, the exact shock, running along it, and dark blue (Mach 1.64) below the band over the wedge, whose surface is a white triangle at the bottom right. Thick white lines mark the cuts between the three ranks: a vertical line at x = 0.5 m from the bottom to the top, and a stepped horizontal line at y = 0.55 m from there to the right edge; the shock crosses the horizontal cut at x = 1.15 m without a kink. Middle, the pressure over that of the inflow against the height at x = 1.4 m: a black step line, the exact solution, from 1.0 above y = 0.74 m to 1.71 below it; a wide blue line (one rank) and orange dots (three ranks) lie on each other, rising from 1.0 at y = 0.8 m through the smeared shock, with a small peak of 1.77 at y = 0.67 m, and then lying on 1.71 down to y = 0.16 m. Right, the scaled residuals of continuity, x-momentum and energy over 595 outer iterations on a logarithmic axis, wide light lines in blue, green and red for one rank, each with a thin black line exactly on it for three ranks: all fall from 10^-2, stay between 10^-4 and 10^-3 with small waves up to iteration 286, and then fall straight to between 10^-9 and 10^-8" width="800" height="250">
+
+**The all-speed form on several ranks (step 33, stage AS4d).**
+`ranks_run_wedge_mach2.toml` is the wedge of [gallery
+397i](#all-speed-supersonic-inflow), air at Mach 2 meeting a wedge of
+10° on 90 × 60 cells with the hybrid flux, solved on the three ranks of
+`[run] rank_count = 3`. Every rank solves its third of the cells. Where a
+face lies between two ranks, the face density, the kinetic energy, the
+shock sensor and the shock flux take the values of the other rank from
+a halo; the sums of the ledger, of the energy source and of the run
+record are exact sums over all ranks; and every decision of the run
+(the upwind-biased density on or off, the hold of the blending, the
+change of the pressure matrix of the coupled algorithm, the limits) is
+taken on the values of all ranks. Rank 0 writes the output, computed on
+the fields of all ranks in the order of the whole mesh. So the run on
+three ranks is the run on one rank, bit for bit:
+
+| | one rank | three ranks |
+|---|---|---|
+| Pressure behind the shock (exact 1.7065 p₁) | 1.7062 p₁ | 1.7062 p₁ |
+| Mach number behind the shock (exact 1.6406) | 1.6403 | 1.6403 |
+| Outer iterations; blending held from | 595; 286 | 595; 286 |
+| `residuals.csv`, `balance.csv`, `boundaries.csv`, two lines, `fields.vtkhdf`, `restart.h5` | – | byte for byte the same |
+| Run time (threads as ranks, 4 cores) | 12 s | 18 s |
+
+The picture shows the cuts between the ranks as white lines: the shock
+crosses one of them without a kink, and the residuals of the two runs
+lie on each other in every iteration.
+
+**All of stages AS1 to AS4c runs on ranks:** PISO, SIMPLEC and the
+coupled algorithm; the total energy; the boundaries of stage AS3, with
+the supersonic inflow and its check CMP011 over the faces of all ranks;
+both fluxes; the moving mesh with the first-law table of the total
+energy and its row `work on the moving wall`; the restart. A restart file
+is the file of one rank whatever the number of ranks that wrote it, so
+a run continues on any other number of ranks: the Sod tube written on
+four ranks at step 80 continues on two and on one rank to the bytes of
+the run that was not interrupted, as do the pushed piston on its moving
+mesh and the steady nozzle with its shock.
+
+```
+python3 -m tools.check.ranks_same target/release/foehn \
+    examples/cases/flow/shock_tube_sod.toml output/sod_ranks 2,4 restart=80 time.end_time=0.00016
+```
+
+runs the tube on one, two and four ranks, compares every `.csv`,
+`.vtkhdf` and `.h5` file of the runs with those of one rank, continues
+the file of step 80 of the four ranks on one and on two, and prints
+`same: …`. The check built into the solver, `[run] ranks = [2, 4]`,
+compares the solutions and the gathered restart file inside one run;
+fourteen cases of gallery 397c to 397k pass it, from the sound pulse to
+the vessel.
+
+**On small meshes ranks cost time.** Each outer iteration exchanges
+about ten small halos more than the low-Mach form (gradients and
+limiters of the density and of the kinetic energy, the sensor) and adds a
+few sums over all ranks: the Sod tube of 400 cells takes 4 s on one
+rank, 22 s on two and 41 s on four (threads of one process on 4 cores).
+Ranks are for meshes that do not fit one core. These exchanges are not
+tuned: that is solver-speed work and waits for the maintainer's word.
+More in [recipe 397l](../recipes/energy.md#all-speed-ranks).
+
+```
+cargo build --release -p foehncraft-cli
+F=examples/cases/flow/ranks_run_wedge_mach2.toml
+target/release/foehn flow $F --ranks 1 --out output/one
+target/release/foehn flow $F --out output/three
+pip install matplotlib h5py numpy
+python3 -m tools.plot.wedge_ranks docs/figures/gallery output/one output/three
 ```
 
 ---

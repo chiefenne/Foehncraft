@@ -31,6 +31,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 397i | [Set up a supersonic inflow: a wedge and an expansion corner against their exact solutions, and the pressure solve at supersonic speed](#all-speed-supersonic-inflow) |
 | 397j | [Run a compressible gas on a moving mesh: pistons, the work of a moving wall in the first law, and what a piston that starts at once leaves behind](#all-speed-moving-mesh) |
 | 397k | [Continue a compressible run from a restart file, start time steps from a steady solution, and check a blow-down against its exact law](#all-speed-vessel) |
+| 397l | [Run a compressible flow on several ranks, continue it on another number of ranks, and check that it gives the bits of one rank](#all-speed-ranks) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -2138,13 +2139,80 @@ The mass flow through the outlet is not the flow through the throat
 while the shock moves (1.7 % less in the case: the gas between throat
 and shock grows). Check the throat by the Mach number of its two cells.
 
-**Several ranks.** The all-speed form runs on one rank; `--ranks 2`
-and `[run] rank_count` stop with CMP001 before the run. Ranks are the
-next stage.
+**Several ranks.** A restart file of the all-speed form is the file of
+one rank whatever the number of ranks that wrote it: continue it on any
+number of ranks ([recipe 397l](#all-speed-ranks)).
+
+<a id="all-speed-ranks"></a>
+## 397l. Run a compressible flow on several ranks, continue it on another number of ranks, and check that it gives the bits of one rank
+
+**When.** A mesh that one core solves too slowly, with `[energy] density
+= "compressible"`. Everything of the all-speed form runs on ranks: PISO,
+SIMPLEC and the coupled algorithm, both fluxes, the boundaries with the
+supersonic inflow, the moving mesh with the first-law table of the
+total energy, the restart ([gallery 397l](../gallery/energy.md#all-speed-ranks)).
+
+**How.** As for any case:
+
+```toml
+[run]
+rank_count = 3
+```
+
+or `--ranks 3` on the command line, which overrides the count of the
+file (`--ranks 1` runs the case on one rank). The ranks are threads of one
+process; with a build that has the `mpi` feature they may be MPI
+processes (`mpirun -n 3 target/release/foehn flow CASE.toml`; not run
+with the all-speed form yet). The run says `solved on 3 ranks …` in its
+log and writes `ranks.vtkhdf`, the rank of every cell. Rank 0 writes the
+output, computed on the fields of all ranks in the order of the whole
+mesh, so every output file (history or residuals, ledger, boundaries,
+forces, lines, fields, restart) is byte for byte that of one rank, and
+`flow.json` differs only in its timings.
+
+**Continue on another number of ranks.** The restart file is gathered
+from all ranks into the order of the whole mesh: it is the file of one
+rank, and any number of ranks reads it.
+
+```
+target/release/foehn flow examples/cases/flow/shock_tube_sod.toml --ranks 4 --out output/four \
+    --set 'run.restart_at=[80]' --set time.end_time=0.00016
+target/release/foehn flow examples/cases/flow/shock_tube_sod.toml --ranks 2 --out output/two \
+    --set "run.restart='output/four/restart_000080.h5'" --set time.end_time=0.00016
+```
+
+ends as the run on one rank that was not interrupted, in every byte of
+`restart.h5` and `fields.vtkhdf`. A moving mesh continues the same way.
+
+**Check it.** Two ways, both byte for byte:
+
+- `[run] ranks = [2, 4]` (or `--set 'run.ranks=[2, 4]'`) is the check
+  built into the solver: the run solves the case on one rank and again
+  on two and on four, compares the solutions bit for bit and the
+  restart file gathered from the ranks byte for byte, and reports
+  `solve on 4 ranks: … bitwise equal to one rank`. A case with a sweep of
+  mesh levels needs one level for it (`--set 'verification.levels=[0]'`).
+- `python3 -m tools.check.ranks_same FOEHN CASE.toml OUT_DIR 2,4
+  [restart=STEP] [key=value …]` runs the case from the command line on
+  one rank and on each count, compares every `.csv`, `.vtkhdf` and `.h5`
+  file with those of one rank and, with `restart=STEP`, continues the
+  file of step STEP of the largest count on one rank and on the smallest
+  count. It prints `same: …` or `differs: …`.
+
+**What it costs.** Each outer iteration of the all-speed form on ranks
+exchanges about ten small halos more than the low-Mach form (the
+gradients and limiters of the density and of the kinetic energy at the
+faces, the pressure switch and the squeeze of the shock sensor) and a
+few sums over all ranks. On small meshes that is more than the work it
+shares out: the Sod tube of 400 cells takes 4 s on one rank, 22 s on two
+and 41 s on four, the wedge of 5400 cells 12 s on one and 18 s on three
+(threads, 4 cores). Use ranks for meshes of many thousand cells per
+rank. Only the CPU runs on ranks; a GPU run is one rank (stage AS5).
 
 **One command checks all of it** (the build, the tests, the cases of
-gallery 397c to 397k against their exact solutions, the pictures; one
-line per step and `ALL 48 STEPS PASSED`):
+gallery 397c to 397l against their exact solutions, four cases on ranks
+against one rank, the pictures; one line per step and `ALL 53 STEPS
+PASSED`):
 
 ```
 python3 tools/check/all_speed.py

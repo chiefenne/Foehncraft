@@ -1189,7 +1189,7 @@
   },
   {
    "id": "compressible.all_speed",
-   "title": "All-speed pressure equation: PISO, SIMPLEC (stage AS1); restart (stage AS4c)",
+   "title": "All-speed pressure equation: PISO, SIMPLEC (stage AS1); restart (stage AS4c); several ranks (stage AS4d)",
    "grade": "partial",
    "why": [
     "a model without reference data",
@@ -1198,8 +1198,9 @@
    "gaps": [
     "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact) and the shock tubes of compressible.hybrid_flux (exact)",
     "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
-    "laminar, an ideal gas, on the CPU, one rank: turbulence, gravity, regions, species, sprays, immersed bodies, radiation, motion bundles of several epochs, GPU backends, several ranks and real gas are refused (CMP001, CMP002); several ranks come with stage AS4d",
-    "a restart file is read on one rank; a file in another cell order is mapped by identity, its multigrid matrix dropped, and the continuation is then not bit-identical (RUN010)",
+    "laminar, an ideal gas, on the CPU: turbulence, gravity, regions, species, sprays, immersed bodies, radiation, motion bundles of several epochs, GPU backends and real gas are refused (CMP001, CMP002)",
+    "several ranks are checked with threads as ranks only; a build with the mpi feature was not run with the all-speed form. On small meshes ranks are slower than one rank (about ten more halo exchanges per outer iteration: the Sod tube of 400 cells 4 s on one rank, 41 s on four); not tuned",
+    "a restart file in another cell order is mapped by identity, its multigrid matrix dropped, and the continuation is then not bit-identical (RUN010)",
     "in time steps that start from a steady file the pressure relaxation of the steady case must be taken out by hand ([solver.pressure] relaxation = 1.0): with 0.3 the continuity of a step stays open at 3·10⁻³",
     "on cells several hundred times longer than high (air in a gap of 10 µm over 20 mm) the pressure solve, BiCGStab with the multigrid of the symmetric part, does not converge and the run stops with CMP003; the preconditioner is settled with stage AS5",
     "not yet with passive scalars, periodic meshes, convective outlets, wall mass fluxes or rotating zones (ENE006)",
@@ -1334,7 +1335,7 @@
     "one mesh and one time step for the shock and for the simple wave: the observed order in space is not measured",
     "36 of the 700 steps of the pushed piston stop at the limit of 30 outer iterations before their tolerance of 10⁻⁸ (12 without the momentum relaxation; the mass account stays below the warning level): the place of its shock depends on the settings of the outer iterations by a few hundredths of a cell (−0.06 cells with those of the case, −0.02 with at most 25 iterations, −0.08 without the relaxation)",
     "the flux relative to a moving wall is zero to the tolerance of the outer iterations only (2·10⁻⁹ of ρ u A at the pushed piston): the first-law table shows it as a tiny convected enthalpy of the wall",
-    "the parts of the first-law table are summed on one rank; several ranks are refused for the whole all-speed form (stage AS4d)",
+    "the check built into the solver ([run] ranks) refuses a deforming mesh, as for every form: on ranks the moving-mesh cases are checked by runs with rank_count against one rank (stage AS4d)",
     "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, gravity, the GPU",
     "no reference-data case"
    ],

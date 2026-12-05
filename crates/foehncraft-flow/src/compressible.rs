@@ -179,6 +179,16 @@
 //! interruption; a file that the all-speed form did not write is refused
 //! (CMP001).
 //!
+//! **Several ranks** (stage AS4d). Every rank computes the bits of its
+//! cells in the run on one rank (D93): the sums over the faces of a cell
+//! (reconstruction, energy source, shock sensor) run per cell in the order
+//! of the faces of the whole mesh, values of the cells of other ranks come
+//! through the halo (`State::scratch`), sums over the domain are exact
+//! sums over all ranks, and every decision that changes the run or comes
+//! before a collective call is taken on the values of all ranks. The
+//! restart section is gathered into the order of the whole mesh, so a run
+//! continues on any number of ranks.
+//!
 //! **Not yet.** The compressible terms are assembled on the host from
 //! device buffers; the kernels come with the GPU stage AS5. [`validate`]
 //! refuses what the form does not run with yet (CMP001); a motion bundle
@@ -287,6 +297,10 @@ pub struct State {
     closed: bool,
     /// See `closed`.
     extent: f64,
+    /// On several ranks (stage AS4d): a cell buffer through which values
+    /// of the own cells reach the halo cells of the other ranks
+    /// ([`with_halo`]); `None` on one rank.
+    scratch: Option<Buf>,
 }
 
 /// What the source of the total energy of one outer iteration
@@ -338,13 +352,17 @@ impl State {
 
     /// The state goes on with the solver of a moved mesh (a deforming
     /// mesh, stage AS4: the same cells and faces): the multigrid hierarchy
-    /// and the fluxes of the last pressure matrix belong to the old one.
-    pub(crate) fn moved(&mut self) {
+    /// and the fluxes of the last pressure matrix belong to the old one,
+    /// and so does its buffer for the halo on several ranks (stage AS4d:
+    /// the one of `fresh`, the state the new solver was built with, takes
+    /// its place).
+    pub(crate) fn moved(&mut self, fresh: &State) {
         self.multigrid = None;
         self.amg = false;
         self.setup_matrix = None;
         self.flux.clear();
         self.relative = None;
+        self.scratch = fresh.scratch;
     }
 }
 
@@ -751,8 +769,6 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                 "a GPU backend yet (stage AS5); use [run] backend = \"cpu\"",
                 "run.backend",
             ))
-        } else if case.run.ranks.iter().any(|&r| r > 1) {
-            Some(("several ranks yet (stage AS4d)", "run.ranks"))
         } else {
             None
         };
@@ -832,29 +848,6 @@ pub fn validate_bundle(case: &FlowCase, epochs: usize) -> Result<()> {
             ),
         )
         .key("mesh_motion.bundle"),
-    ))
-}
-
-/// The all-speed form does not run on several ranks yet (CMP001; `[run]
-/// rank_count`, `foehn flow --ranks N`): its shock sensor, its upwind face
-/// densities and its sums over the domain read the cells of one rank
-/// (stage AS4d). Before stage AS4c such a run started and failed at its
-/// output.
-pub fn validate_ranks(case: &FlowCase) -> Result<()> {
-    if !wanted(case) || case.run.rank_count <= 1 {
-        return Ok(());
-    }
-    Err(diag::err(
-        Diagnostic::new(
-            diag::CMP_UNSUPPORTED,
-            format!(
-                "[energy] density = \"compressible\" (the all-speed form, step 33) does not run \
-                 on several ranks yet (stage AS4d), and {} were asked for: run it on one rank \
-                 (remove [run] rank_count or --ranks)",
-                case.run.rank_count
-            ),
-        )
-        .key("run.rank_count"),
     ))
 }
 
@@ -1012,13 +1005,20 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
     let disc = &fl.disc;
     let (ni, nf) = (disc.n_interior, disc.n_faces);
     let x = &disc.face_centroid;
+    // (of the whole domain: on several ranks the extremes of all, stage
+    // AS4d)
+    let comm = fl.dev.comm();
     let mut extent: f64 = 0.0;
     for v in [&x.x, &x.y, &x.z] {
-        let (lo, hi) = v[..nf]
+        let (mut lo, mut hi) = v[..nf]
             .iter()
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &a| {
                 (lo.min(a), hi.max(a))
             });
+        if let Some(comm) = &comm {
+            lo = comm.min(lo);
+            hi = comm.max(hi);
+        }
         extent = extent.max(hi - lo);
     }
     let rho_of = crate::bc::Density::from(&fl.phys);
@@ -1092,7 +1092,12 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
         threshold: section.blending_threshold.unwrap_or(BLENDING_THRESHOLD),
         ..Default::default()
     });
+    let scratch = match comm {
+        Some(_) => Some(fl.dev.alloc(fl.disc.n_cells)?),
+        None => None,
+    };
     fl.compressible = Some(Box::new(State {
+        scratch,
         p_op,
         pressure_range: (p_op, p_op),
         enthalpy: Some(enthalpy),
@@ -1148,40 +1153,44 @@ fn inlet_flux(disc: &Discretisation, ub: &[Vec<f64>; 3], fb: usize, rho: f64) ->
 /// the reconstruction at its face centroids stays inside the bounds of its
 /// face neighbours: Venkatakrishnan's function with the domain scale
 /// ε = [`LIMITER_K`] (max − min) of Wang (2000), Barth–Jespersen, or 1.
+///
+/// Every sum of a cell runs over its faces in their order in the mesh, and
+/// the domain scale is that of all ranks (`comm`, collective), so that a
+/// rank finds the bits of the run on one rank (stage AS4d). A periodic
+/// face belongs to its owner alone.
 fn reconstruction(
     d: &Discretisation,
     cell: &[f64],
     face: &[f64],
     limiter: Limiter,
+    comm: Option<&foehncraft_mesh::decompose::SharedComm>,
 ) -> (Vec<[f64; 3]>, Vec<f64>) {
-    let (nc, ni, nf) = (d.n_cells, d.n_interior, d.n_faces);
+    let (nc, ni) = (d.n_cells, d.n_interior);
     let mut grad = vec![[0.0; 3]; nc];
     let mut lo = cell[..nc].to_vec();
     let mut hi = cell[..nc].to_vec();
-    for (f, &vf) in face.iter().enumerate().take(nf) {
-        let o = d.owner[f] as usize;
-        let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
-        if o < nc {
+    for c in 0..nc {
+        let (a, b) = (d.cell_ptr[c] as usize, d.cell_ptr[c + 1] as usize);
+        for &entry in &d.cell_faces[a..b] {
+            let (f, is_nb) = unpack_face(entry);
+            let vf = face[f];
+            let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
             for i in 0..3 {
-                grad[o][i] += vf * s[i];
-            }
-        }
-        if f < ni {
-            let n = d.neighbour[f] as usize;
-            if n < nc {
-                for i in 0..3 {
-                    grad[n][i] -= vf * s[i];
+                if is_nb {
+                    grad[c][i] -= vf * s[i];
+                } else {
+                    grad[c][i] += vf * s[i];
                 }
-                lo[n] = lo[n].min(cell[o]);
-                hi[n] = hi[n].max(cell[o]);
             }
-            if o < nc {
-                lo[o] = lo[o].min(cell[n]);
-                hi[o] = hi[o].max(cell[n]);
-            }
-        } else if o < nc {
-            lo[o] = lo[o].min(vf);
-            hi[o] = hi[o].max(vf);
+            let other = if f >= ni {
+                vf
+            } else if is_nb {
+                cell[d.owner[f] as usize]
+            } else {
+                cell[d.neighbour[f] as usize]
+            };
+            lo[c] = lo[c].min(other);
+            hi[c] = hi[c].max(other);
         }
     }
     for (g, v) in grad.iter_mut().zip(&d.cell_volume) {
@@ -1197,6 +1206,10 @@ fn reconstruction(
     for &r in &cell[..nc] {
         all_lo = all_lo.min(r);
         all_hi = all_hi.max(r);
+    }
+    if let Some(comm) = comm {
+        all_lo = comm.min(all_lo);
+        all_hi = comm.max(all_hi);
     }
     let eps2 = (LIMITER_K * (all_hi - all_lo)).powi(2);
     for c in 0..nc {
@@ -1220,6 +1233,71 @@ fn reconstruction(
         }
     }
     (grad, phi)
+}
+
+/// The values `own` of the own cells with those of the halo cells behind
+/// them, which their ranks send (stage AS4d): through the cell buffer
+/// `scratch` of a rank. On one rank (`None`) `own` as it is. Collective on
+/// ranks.
+fn with_halo(
+    dev: &mut dyn crate::device::FlowDevice,
+    scratch: Option<Buf>,
+    own: Vec<f64>,
+) -> Result<Vec<f64>> {
+    match scratch {
+        Some(b) => {
+            dev.upload(b, &own)?;
+            dev.download_with_halo(b)
+        }
+        None => Ok(own),
+    }
+}
+
+/// [`reconstruction`] with the gradients and the limiters of the halo
+/// cells: every rank computes those of its own cells and sends them
+/// (stage AS4d), so a face between two ranks takes the reconstruction of
+/// its upwind cell on either side. Collective on ranks.
+fn reconstruction_with_halo(
+    dev: &mut dyn crate::device::FlowDevice,
+    scratch: Option<Buf>,
+    d: &Discretisation,
+    cell: &[f64],
+    face: &[f64],
+    limiter: Limiter,
+) -> Result<(Vec<[f64; 3]>, Vec<f64>)> {
+    let comm = dev.comm();
+    let (grad, phi) = reconstruction(d, cell, face, limiter, comm.as_ref());
+    if scratch.is_none() {
+        return Ok((grad, phi));
+    }
+    let mut parts = Vec::with_capacity(3);
+    for i in 0..3 {
+        parts.push(with_halo(
+            dev,
+            scratch,
+            grad.iter().map(|g| g[i]).collect(),
+        )?);
+    }
+    let phi = with_halo(dev, scratch, phi)?;
+    let grad = (0..parts[0].len())
+        .map(|c| [parts[0][c], parts[1][c], parts[2][c]])
+        .collect();
+    Ok((grad, phi))
+}
+
+/// Adds to `q` of every own cell the parts of its faces, `out[f]` for the
+/// owner of face `f` and `into[f]` for its neighbour, in the order of the
+/// faces of the cell in the mesh: the bits of a sum then do not depend on
+/// the number of ranks (stage AS4d). A periodic face belongs to its owner
+/// alone.
+fn add_by_cell(d: &Discretisation, q: &mut [f64], out: &[f64], into: &[f64]) {
+    for (c, q) in q.iter_mut().enumerate().take(d.n_cells) {
+        let (a, b) = (d.cell_ptr[c] as usize, d.cell_ptr[c + 1] as usize);
+        for &entry in &d.cell_faces[a..b] {
+            let (f, is_nb) = unpack_face(entry);
+            *q += if is_nb { into[f] } else { out[f] };
+        }
+    }
 }
 
 /// ∇φ_c·(x_f − x_c): the change of a reconstruction with the gradients
@@ -1482,11 +1560,18 @@ impl Flow {
         };
         let sh = st.shock.as_ref();
         let multigrid = st.multigrid.filter(|&ok| !ok || st.setup_matrix.is_some());
+        let comm = self.dev.comm();
+        // (a shock flux on any rank: every rank writes its part, stage
+        // AS4d)
+        let mut flux = sh.is_some_and(|sh| sh.flux.iter().any(|&x| x != 0.0));
+        if let (Some(comm), Some(_)) = (&comm, sh) {
+            flux = comm.max(if flux { 1.0 } else { 0.0 }) > 0.0;
+        }
         Some(crate::restart::AllSpeedRestart {
             old: st.levels.as_ref().map(|l| [l.p[0].clone(), l.k[0].clone()]),
-            mass_start: den.start_mass_over(self.dev.comm().as_ref()),
+            mass_start: den.start_mass_over(comm.as_ref()),
             shock_flux: sh
-                .filter(|sh| sh.flux.len() == ni && sh.flux.iter().any(|&x| x != 0.0))
+                .filter(|sh| sh.flux.len() == ni && flux)
                 .map(|sh| faces(&sh.flux)),
             shock_kappa: sh
                 .filter(|sh| steady && sh.kappa.len() == ni)
@@ -1636,8 +1721,9 @@ impl Flow {
             // new start fields: the density of the loaded pressure and
             // temperature, and its mass
             self.refresh_density()?;
+            let comm = self.dev.comm();
             if let Some(den) = self.density.as_deref_mut() {
-                den.start_mass_from_state();
+                den.start_mass_from_state(comm.as_ref());
             }
             return Ok(());
         }
@@ -1909,6 +1995,7 @@ impl Flow {
         };
         let (d, ub) = (&self.disc, &self.bc.ub);
         let ni = d.n_interior;
+        let comm = self.dev.comm();
         for e in st.edges.iter_mut().filter(|e| wanted(e, given_only)) {
             e.supersonic = 0;
             let mut lowest = f64::INFINITY;
@@ -1930,22 +2017,30 @@ impl Flow {
                     broken = true;
                 }
             }
-            if e.kind == (EdgeKind::VelocityInlet { fixed: true })
-                && e.supersonic < e.faces.len()
-                && !broken
-            {
+            if e.kind != (EdgeKind::VelocityInlet { fixed: true }) {
+                continue;
+            }
+            // (the faces of the boundary on all ranks, so that every rank
+            // stops with the same message: stage AS4d)
+            let (mut of, mut subsonic) = (e.faces.len(), e.faces.len() - e.supersonic);
+            if let Some(comm) = &comm {
+                of = comm.sum_reproducible(of as f64) as usize;
+                subsonic = comm.sum_reproducible(subsonic as f64) as usize;
+                lowest = comm.min(lowest);
+                broken = comm.max(if broken { 1.0 } else { 0.0 }) > 0.0;
+            }
+            if subsonic > 0 && !broken {
                 return Err(diag::err(
                     Diagnostic::new(
                         diag::CMP_SUBSONIC_INFLOW,
                         format!(
                             "[boundary.{name}] is a velocity inlet with `pressure` (a supersonic \
                              inflow: velocity, pressure and temperature given), but the inflow \
-                             normal to {n} of its {of} faces is subsonic (lowest Mach number \
-                             {lowest:.4}): a subsonic inflow takes its pressure from the domain; \
-                             remove `pressure`, or use a total-pressure or a mass-flow inlet",
+                             normal to {subsonic} of its {of} faces is subsonic (lowest Mach \
+                             number {lowest:.4}): a subsonic inflow takes its pressure from the \
+                             domain; remove `pressure`, or use a total-pressure or a mass-flow \
+                             inlet",
                             name = e.name,
-                            n = e.faces.len() - e.supersonic,
-                            of = e.faces.len(),
                         ),
                     )
                     .key(format!("boundary.{}.pressure", e.name)),
@@ -2053,6 +2148,10 @@ impl Flow {
                 );
             }
             cfl = cfl.max(dt * (speed + a) * area / d.cell_volume[c]);
+        }
+        // (the largest of all ranks)
+        if let Some(comm) = self.dev.comm() {
+            cfl = comm.max(cfl);
         }
         Ok(Some(cfl))
     }
@@ -2215,7 +2314,11 @@ impl Flow {
         for c in 0..nc {
             sum.add(volume[c] * (den.rho[c] * (h.at(t[c]) + k[c]) - (st.p_op + p[c])));
         }
-        Ok(Some(sum.value()))
+        // (of all ranks)
+        Ok(Some(match self.dev.comm() {
+            Some(comm) => comm.sum_exact(&sum),
+            None => sum.value(),
+        }))
     }
 
     /// The source of the energy equation per cell (W/m³) that makes its
@@ -2229,11 +2332,12 @@ impl Flow {
         if self.compressible.is_none() || self.density.is_none() {
             return Ok(None);
         }
-        let Some(mut t) = self.fluid_temperature()? else {
+        // (with the halo: the shock flux of a face between two ranks,
+        // stage AS4d)
+        let Some(t) = self.fluid_temperature_with_halo()? else {
             return Ok(None);
         };
         let (nc, ni, nf) = (self.disc.n_cells, self.disc.n_interior, self.disc.n_faces);
-        t.truncate(nc);
         let m = self.dev.download(conv)?;
         let p = self.dev.download_with_halo(self.f.p)?;
         let pb = self.dev.download(self.f.pb)?;
@@ -2283,7 +2387,7 @@ impl Flow {
         // upwind scheme the value of the upwind cell
         let second = self.settings.energy.scheme != Scheme::Upwind;
         let kc: Vec<f64> = (0..u[0].len()).map(kin).collect();
-        let recon = second.then(|| {
+        let recon = if second {
             let kf: Vec<f64> = (0..nf)
                 .map(|f| {
                     if f < ni {
@@ -2295,14 +2399,28 @@ impl Flow {
                     }
                 })
                 .collect();
-            reconstruction(d, &kc, &kf, st.limiter)
-        });
-        // K of cell `c` at face `f` (own cells; a halo cell gives its value)
+            Some(reconstruction_with_halo(
+                self.dev.as_mut(),
+                st.scratch,
+                d,
+                &kc,
+                &kf,
+                st.limiter,
+            )?)
+        } else {
+            None
+        };
+        // K of cell `c` at face `f` (a halo cell with the reconstruction
+        // of its rank, stage AS4d)
         let k_at = |c: usize, f: usize| match &recon {
-            Some((grad, phi)) if c < nc => kc[c] + phi[c] * slope(d, grad, c, f),
-            _ => kc[c],
+            Some((grad, phi)) => kc[c] + phi[c] * slope(d, grad, c, f),
+            None => kc[c],
         };
         let mut q = vec![0.0; nc];
+        // what a face gives its owner and its neighbour: the cells add
+        // them in the order of their faces ([`add_by_cell`])
+        let mut out = vec![0.0; nf];
+        let mut into = vec![0.0; ni];
         // the parts of the source for the ledger (stage AS4)
         let mut parts = EnergyParts {
             wall_work: vec![0.0; nf - ni],
@@ -2360,12 +2478,8 @@ impl Flow {
                     }
                     work += mu[f] * traction * uf[i];
                 }
-                if o < nc {
-                    q[o] += work - m[f] * (kf - ko);
-                }
-                if n < nc {
-                    q[n] += -work + m[f] * (kf - kn);
-                }
+                out[f] = work - m[f] * (kf - ko);
+                into[f] = -work + m[f] * (kf - kn);
             } else {
                 // a boundary face: the kinetic energy of an inflow is that
                 // of the boundary velocity; the viscous work is that of the
@@ -2386,11 +2500,12 @@ impl Flow {
                 for i in 0..3 {
                     work += mu[f] * d.dgeo[f] * (du[i] - dn * s[i]) * vb[i];
                 }
-                q[o] += work - m[f] * (kf - ko);
+                out[f] = work - m[f] * (kf - ko);
                 parts.viscous_work[b] = work;
                 parts.kinetic_flow[b] = -m[f] * kf;
             }
         }
+        add_by_cell(d, &mut q, &out, &into);
         // the time terms: V ∂p/∂t − ρ V ∂K/∂t and the products of the
         // changes of ρ and of h + K over the levels
         if let (Some((a, dt)), Some(l), Some(old), Some(h), Some(t_old)) = (
@@ -2470,6 +2585,8 @@ impl Flow {
                         k_storage.add(mk / dt);
                         h_levels.add(cross_h / dt);
                     }
+                    out.fill(0.0);
+                    into.fill(0.0);
                     for (f, &rate) in g.rate.iter().enumerate() {
                         if rate == 0.0 {
                             continue;
@@ -2481,21 +2598,25 @@ impl Flow {
                             let pf = w * p[o] + (1.0 - w) * p[n];
                             // (the storage of pV of the ledger: with the
                             // absolute pressure of the cell, p dV/dt as
-                            // the sum of its swept volumes)
+                            // the sum of its swept volumes; a periodic
+                            // face belongs to its owner alone)
+                            out[f] = -((pf - p[o]) * rate);
                             if o < nc {
-                                q[o] -= (pf - p[o]) * rate;
                                 p_storage.add((st.p_op + p[o]) * rate);
                             }
-                            if n < nc {
-                                q[n] += (pf - p[n]) * rate;
-                                p_storage.add(-(st.p_op + p[n]) * rate);
+                            if f < d.periodic {
+                                into[f] = (pf - p[n]) * rate;
+                                if n < nc {
+                                    p_storage.add(-(st.p_op + p[n]) * rate);
+                                }
                             }
                         } else {
-                            q[o] -= (pb[f - ni] - p[o]) * rate;
+                            out[f] = -((pb[f - ni] - p[o]) * rate);
                             p_storage.add((st.p_op + p[o]) * rate);
                             parts.wall_work[f - ni] = -(st.p_op + pb[f - ni]) * rate;
                         }
                     }
+                    add_by_cell(d, &mut q, &out, &into);
                 }
             }
         }
@@ -2507,11 +2628,17 @@ impl Flow {
             source.add(x);
             exchange.add(x.abs());
         }
-        parts.source = source.value();
-        parts.exchange = exchange.value();
-        parts.pressure_storage = p_storage.value();
-        parts.kinetic_storage = k_storage.value();
-        parts.enthalpy_levels = h_levels.value();
+        // (the sums of the ledger are those of all ranks, stage AS4d)
+        let sums = [source, exchange, p_storage, k_storage, h_levels];
+        let sums = match self.dev.comm() {
+            Some(comm) => comm.sum_exact_many(&sums),
+            None => sums.iter().map(|s| s.value()).collect(),
+        };
+        parts.source = sums[0];
+        parts.exchange = sums[1];
+        parts.pressure_storage = sums[2];
+        parts.kinetic_storage = sums[3];
+        parts.enthalpy_levels = sums[4];
         if let Some(st) = self.compressible.as_deref_mut() {
             st.parts = Some(parts);
         }
@@ -2664,15 +2791,28 @@ impl Flow {
                 any = true;
             }
         }
+        // (on several ranks every rank takes the same way: the
+        // reconstruction is collective, stage AS4d)
+        if let Some(comm) = self.dev.comm() {
+            any = comm.max(if any { 1.0 } else { 0.0 }) > 0.0;
+        }
         if !any {
             if let Some(st) = self.compressible.as_deref_mut() {
                 (st.upwind_faces, st.limited_faces) = (0, 0);
             }
             return Ok(None);
         }
-        let (grad, phi) = reconstruction(d, rho, &den.rho_face, st.limiter);
+        let (grad, phi) = reconstruction_with_halo(
+            self.dev.as_mut(),
+            st.scratch,
+            d,
+            rho,
+            &den.rho_face,
+            st.limiter,
+        )?;
         let to_face = |c: usize, f: usize| slope(d, &grad, c, f);
         let mut out = den.rho_face.clone();
+        // (the counts: every face once, on the rank of its owner)
         let (mut upwind, mut limited) = (0, 0);
         for f in 0..ni {
             if share[f] == 0.0 {
@@ -2683,16 +2823,13 @@ impl Flow {
             } else {
                 d.neighbour[f]
             } as usize;
-            if u >= nc {
-                // (a halo cell: its gradient is not known here; ranks come
-                // with stage AS4c)
-                continue;
-            }
             let value = rho[u] + phi[u] * to_face(u, f);
             out[f] += share[f] * (value - out[f]);
-            upwind += 1;
-            if phi[u] < 0.99 {
-                limited += 1;
+            if (d.owner[f] as usize) < nc {
+                upwind += 1;
+                if phi[u] < 0.99 {
+                    limited += 1;
+                }
             }
         }
         if let Some(st) = self.compressible.as_deref_mut() {
@@ -2784,6 +2921,11 @@ impl Flow {
             }
         }
         self.dev.upload(pval, &val)?;
+        // on several ranks (stage AS4d) the largest ratio of all ranks, so
+        // that every rank takes the same preconditioner
+        if let Some(comm) = self.dev.comm() {
+            dominance = comm.max(dominance);
+        }
         if let Some(st) = self.compressible.as_deref_mut() {
             st.flux = absolute;
             st.relative = relative;
@@ -2839,8 +2981,10 @@ impl Flow {
             return Ok(false);
         }
         let cur = self.dev.download(self.w.pval)?;
-        Ok(old.len() != cur.len()
-            || crate::coupled::matrix_change(&cur, old, None, &[], None) > reuse)
+        // (the change over all ranks: they keep or rebuild together)
+        let comm = self.dev.comm();
+        let change = crate::coupled::matrix_change(&cur, old, None, &[], comm.as_ref());
+        Ok(old.len() != cur.len() || change > reuse)
     }
 
     fn compressible_choice(&mut self, rebuild: bool) -> Result<Preconditioner> {
@@ -2897,7 +3041,9 @@ impl Flow {
     /// low-Mach form. Nothing in a time step (the storage term keeps the
     /// mass) and with a pressure boundary.
     pub(crate) fn compressible_closed_level(&mut self) -> Result<()> {
-        if self.transient || self.reference_cell.is_none() {
+        // (on several ranks the reference cell lies on one of them, and
+        // the masses are those of all ranks: stage AS4d)
+        if self.transient || (self.reference_cell.is_none() && self.reference_rank.is_none()) {
             return Ok(());
         }
         let (Some(d), Some(st)) = (self.density.as_deref(), self.compressible.as_deref()) else {
@@ -2907,11 +3053,18 @@ impl Flow {
         for (c, v) in d.volumes().iter().enumerate() {
             slope.add(v * d.rho[c] * st.inv_p[c]);
         }
-        let slope = slope.value();
+        let comm = self.dev.comm();
+        let (slope, missing) = match &comm {
+            Some(comm) => (
+                comm.sum_exact(&slope),
+                d.start_mass_over(Some(comm)) - comm.sum_exact(&d.mass_sum()),
+            ),
+            None => (slope.value(), d.start_mass(None) - d.total_mass()),
+        };
         if slope <= 0.0 {
             return Ok(());
         }
-        let shift = (d.start_mass(None) - d.total_mass()) / slope;
+        let shift = missing / slope;
         if shift == 0.0 || !shift.is_finite() {
             return Ok(());
         }
@@ -3037,11 +3190,25 @@ impl Flow {
             sh.watched.clone_from(&sh.kappa);
             return;
         }
-        let (mut common, mut all) = (0.0, 0.0);
-        for (a, b) in sh.kappa.iter().zip(&sh.watched) {
-            common += a.min(*b);
-            all += a.max(*b);
+        // (exact sums over the faces of all ranks, every face on the rank
+        // of its owner: the same decision on any number of ranks, stage
+        // AS4d)
+        let nc = self.disc.n_cells;
+        let mut sums = [
+            foehncraft_core::exact::ExactSum::new(),
+            foehncraft_core::exact::ExactSum::new(),
+        ];
+        for ((a, b), &o) in sh.kappa.iter().zip(&sh.watched).zip(&self.disc.owner) {
+            if (o as usize) < nc {
+                sums[0].add(a.min(*b));
+                sums[1].add(a.max(*b));
+            }
         }
+        let sums = match self.dev.comm() {
+            Some(comm) => comm.sum_exact_many(&sums),
+            None => sums.iter().map(|s| s.value()).collect(),
+        };
+        let (common, all) = (sums[0], sums[1]);
         if all > 0.0 && common >= HOLD_OVERLAP * all {
             sh.held = Some(iteration + 1);
         } else {
@@ -3169,51 +3336,52 @@ impl Flow {
             sh.flux = vec![0.0; ni];
         }
         // the pressure switch of the cells: zero for a pressure that is
-        // linear along a line of cells
+        // linear along a line of cells. Every cell sums over its faces in
+        // their order in the mesh, the faces to the cells of other ranks
+        // among them (stage AS4d); a periodic face belongs to its owner.
         let mut num = vec![0.0; nc];
         let mut sum = vec![0.0; nc];
-        for f in 0..ni {
-            let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
-            if o >= nc || n >= nc {
-                continue;
+        // the compression of the cells: the largest of their faces
+        let mut squeeze = vec![0.0f64; nc];
+        for c in 0..nc {
+            let (lo, hi) = (d.cell_ptr[c] as usize, d.cell_ptr[c + 1] as usize);
+            for &entry in &d.cell_faces[lo..hi] {
+                let (f, is_nb) = unpack_face(entry);
+                if f >= ni {
+                    continue;
+                }
+                let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
+                let xc = &d.cell_centroid;
+                let dx = [xc.x[n] - xc.x[o], xc.y[n] - xc.y[o], xc.z[n] - xc.z[o]];
+                let dist = (dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2]).sqrt();
+                let (a, b) = ((p_abs[n] - p_abs[o]) / dist, (p_abs[n] + p_abs[o]) / dist);
+                if is_nb {
+                    num[c] -= a;
+                } else {
+                    num[c] += a;
+                }
+                sum[c] += b;
+                let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
+                let area = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+                let normal = |c: usize| (u[0][c] * s[0] + u[1][c] * s[1] + u[2][c] * s[2]) / area;
+                let wf = d.weight[f];
+                let speed = wf * sound(o) + (1.0 - wf) * sound(n);
+                let sigma = (normal(o) - normal(n)).max(0.0) / speed;
+                squeeze[c] = squeeze[c].max(sigma);
             }
-            let xc = &d.cell_centroid;
-            let dx = [xc.x[n] - xc.x[o], xc.y[n] - xc.y[o], xc.z[n] - xc.z[o]];
-            let dist = (dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2]).sqrt();
-            let (a, b) = ((p_abs[n] - p_abs[o]) / dist, (p_abs[n] + p_abs[o]) / dist);
-            num[o] += a;
-            num[n] -= a;
-            sum[o] += b;
-            sum[n] += b;
         }
         let switch: Vec<f64> = num
             .iter()
             .zip(&sum)
             .map(|(a, b)| if *b > 0.0 { a.abs() / b } else { 0.0 })
             .collect();
-        // the compression of the cells: the largest of their faces
-        let mut squeeze = vec![0.0f64; nc];
-        for f in 0..ni {
-            let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
-            if o >= nc || n >= nc {
-                continue;
-            }
-            let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
-            let area = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
-            let normal = |c: usize| (u[0][c] * s[0] + u[1][c] * s[1] + u[2][c] * s[2]) / area;
-            let wf = d.weight[f];
-            let c = wf * sound(o) + (1.0 - wf) * sound(n);
-            let sigma = (normal(o) - normal(n)).max(0.0) / c;
-            squeeze[o] = squeeze[o].max(sigma);
-            squeeze[n] = squeeze[n].max(sigma);
-        }
+        // the two of the halo cells, from their ranks
+        let scratch = st.scratch;
+        let switch = with_halo(self.dev.as_mut(), scratch, switch)?;
+        let squeeze = with_halo(self.dev.as_mut(), scratch, squeeze)?;
         // what the fields ask for
         let wanted = |f: usize| {
             let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
-            if o >= nc || n >= nc {
-                // (a halo cell: ranks come with stage AS4d)
-                return 0.0;
-            }
             blending(switch[o].max(switch[n]), sh.threshold)
                 * blending(squeeze[o].max(squeeze[n]), COMPRESSION_THRESHOLD)
         };
@@ -3225,12 +3393,10 @@ impl Flow {
             .as_deref()
             .map(|g| g.rate.as_slice())
             .filter(|r| r.len() >= ni);
+        // (the count: every face once, on the rank of its owner)
         let mut faces = 0;
         for f in 0..ni {
             let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
-            if o >= nc || n >= nc {
-                continue;
-            }
             let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
             let area = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
             let normal = |c: usize| (u[0][c] * s[0] + u[1][c] * s[1] + u[2][c] * s[2]) / area;
@@ -3260,10 +3426,15 @@ impl Flow {
             let k = kappa * 0.5 * speed * area;
             sh.k[f] = k;
             sh.kappa[f] = kappa;
-            faces += 1;
+            faces += usize::from(o < nc);
             let r = 0.5 * (rho[o] + rho[n]);
             cp[f] += k * r;
             cn[f] -= k * r;
+        }
+        // (of all ranks, so that every rank takes the same way through
+        // the shock flux of this iteration)
+        if let Some(comm) = self.dev.comm() {
+            faces = comm.sum_reproducible(faces as f64) as usize;
         }
         sh.faces = faces;
         sh.faces_max = sh.faces_max.max(faces);
@@ -3352,14 +3523,25 @@ impl Flow {
         }
         let cp = den.specific_heat();
         let mut coefficient = vec![0.0; ni];
+        // (a face between two ranks: the values of the halo cell, stage
+        // AS4d; the cells add the parts of their faces in the order of
+        // the faces, [`add_by_cell`])
+        let halo = d.owner[..ni]
+            .iter()
+            .chain(&d.neighbour[..ni])
+            .map(|&c| c as usize + 1)
+            .max()
+            .unwrap_or(0);
+        if t.len() < halo || kc.len() < halo || p.len() < halo {
+            return None;
+        }
+        let mut gives = vec![0.0; d.n_faces];
+        let mut takes = vec![0.0; ni];
         for (f, (slot, &k)) in coefficient.iter_mut().zip(&sh.k).enumerate() {
             if k == 0.0 {
                 continue;
             }
             let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
-            if o >= nc || n >= nc {
-                continue;
-            }
             let r = 0.5 * (den.rho[o] + den.rho[n]);
             let dt = t[n] - t[o];
             let (ho, hn) = (h.at(t[o]), h.at(t[n]));
@@ -3373,9 +3555,10 @@ impl Flow {
             // the flux out of the owner less its implicit part
             let jump_h = (ho + kc[o]) - (hn + kc[n]);
             let out = k * (r * jump_h - (p[o] - p[n])) - implicit * (t[o] - t[n]);
-            q[o] -= out;
-            q[n] += out;
+            gives[f] = -out;
+            takes[f] = out;
         }
+        add_by_cell(d, q, &gives, &takes);
         Some(coefficient)
     }
 }
@@ -3518,6 +3701,9 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
     if fl.compressible.is_none() || fl.density.is_none() {
         return Ok(None);
     }
+    // on several ranks (stage AS4d) every sum, extreme and count is that
+    // of all ranks: collective
+    let comm = fl.dev.comm();
     let acoustic_courant = fl.acoustic_courant()?;
     fl.compressible_inflows(false)?;
     let continuity = match fl.density_time {
@@ -3540,7 +3726,8 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
                 (Some(g), Some(o)) => g.mass_rate(den.volumes(), &den.rho, [&o[0], &o[1]], a, dt),
                 _ => den.mass_source(a, dt).unwrap_or_default(),
             };
-            let (mut net, mut flows, mut stored) = (
+            let (mut net, mut flows, mut stored, mut moved) = (
+                foehncraft_core::exact::ExactSum::new(),
                 foehncraft_core::exact::ExactSum::new(),
                 foehncraft_core::exact::ExactSum::new(),
                 foehncraft_core::exact::ExactSum::new(),
@@ -3558,22 +3745,23 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
                 net.add(s);
                 stored.add(s.abs());
             }
-            let circulating = match (speed, fl.compressible.as_deref()) {
+            let extent = match (&speed, fl.compressible.as_deref()) {
                 (Some(k), Some(st)) => {
-                    let mut sum = foehncraft_core::exact::ExactSum::new();
                     for ((&k, &r), &v) in k.iter().zip(&den.rho).zip(den.volumes()) {
-                        sum.add(r * (2.0 * k).sqrt() * v);
+                        moved.add(r * (2.0 * k).sqrt() * v);
                     }
-                    sum.value() / st.extent
+                    Some(st.extent)
                 }
-                _ => 0.0,
+                _ => None,
             };
-            let scale = flows.value().max(stored.value()).max(circulating);
-            Some(if scale > 0.0 {
-                net.value() / scale
-            } else {
-                0.0
-            })
+            let sums = [net, flows, stored, moved];
+            let sums = match &comm {
+                Some(comm) => comm.sum_exact_many(&sums),
+                None => sums.iter().map(|s| s.value()).collect(),
+            };
+            let circulating = extent.map_or(0.0, |l| sums[3] / l);
+            let scale = sums[1].max(sums[2]).max(circulating);
+            Some(if scale > 0.0 { sums[0] / scale } else { 0.0 })
         }
         None => None,
     };
@@ -3584,14 +3772,33 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
     let Some(st) = fl.compressible.as_deref() else {
         return Ok(None);
     };
+    // the counts of faces: every interior face on the rank of its owner
+    let nc = fl.disc.n_cells;
+    let over = |n: usize| match &comm {
+        Some(comm) => comm.sum_reproducible(n as f64) as usize,
+        None => n,
+    };
+    let interior = over(
+        fl.disc.owner[..fl.disc.n_interior]
+            .iter()
+            .filter(|&&o| (o as usize) < nc)
+            .count(),
+    );
+    let (upwind_faces, limited_faces) = (over(st.upwind_faces), over(st.limited_faces));
+    let pressure_range = match &comm {
+        Some(comm) => (comm.min(st.pressure_range.0), comm.max(st.pressure_range.1)),
+        None => st.pressure_range,
+    };
     let counted = |count: fn(&Edge) -> usize| -> Vec<BoundaryFaces> {
         st.edges
             .iter()
-            .filter(|e| count(e) > 0)
-            .map(|e| BoundaryFaces {
-                boundary: e.name.clone(),
-                faces: count(e),
-                of: e.faces.len(),
+            .filter_map(|e| {
+                let (faces, of) = (over(count(e)), over(e.faces.len()));
+                (faces > 0).then(|| BoundaryFaces {
+                    boundary: e.name.clone(),
+                    faces,
+                    of,
+                })
             })
             .collect()
     };
@@ -3599,8 +3806,8 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
         total_energy,
         total_energy_start: st.energy_start.filter(|_| total_energy.is_some()),
         operating_pressure: st.p_op,
-        pressure_min: st.pressure_range.0,
-        pressure_max: st.pressure_range.1,
+        pressure_min: pressure_range.0,
+        pressure_max: pressure_range.1,
         acoustic_courant,
         continuity,
         pressure_solves: st.solves,
@@ -3608,11 +3815,10 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
         jacobi_solves: st.jacobi_solves,
         multigrid_fallbacks: st.fallbacks,
         pressure_solves_at_limit: st.solves_at_limit,
-        upwind_faces: st.upwind_faces,
-        limited_faces: st.limited_faces,
-        interior_faces: if st.upwind_faces > 0 || st.shock.as_ref().is_some_and(|s| s.faces_max > 0)
-        {
-            fl.disc.n_interior
+        upwind_faces,
+        limited_faces,
+        interior_faces: if upwind_faces > 0 || st.shock.as_ref().is_some_and(|s| s.faces_max > 0) {
+            interior
         } else {
             0
         },

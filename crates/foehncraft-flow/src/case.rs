@@ -279,7 +279,10 @@ pub struct RunSection {
     /// coordinate bisection, and the run fails unless every rank's cells
     /// are bitwise those of one rank. Steady and transient, SIMPLEC, PISO
     /// and the coupled solver, laminar, k-ω SST and k-ε, passive scalars
-    /// and the energy equation of one fluid; from the start fields or a
+    /// and the energy equation of one fluid, also with the all-speed
+    /// compressible density (`energy.density = "compressible"`, step 33
+    /// stage AS4d: the restart section of the all-speed form is gathered
+    /// too); from the start fields or a
     /// `run.restart` file (read on every rank count by global identity,
     /// MPI step W6); the restart of the largest count is gathered into
     /// `ranks.restart.h5` and must have the bytes of the one-rank restart.
@@ -297,7 +300,9 @@ pub struct RunSection {
     /// that of one rank. Under an MPI launcher (`mpirun -n N foehn run`,
     /// a build with the `mpi` feature) the ranks are its processes;
     /// otherwise threads of this process. 1: no ranks. Steady and transient
-    /// runs with scalars, species, energy (constant or variable density),
+    /// runs with scalars, species, energy (constant or variable density,
+    /// and the all-speed compressible form with its shock flux, ledger and
+    /// restart since step 33 stage AS4d),
     /// k-ω SST and k-ε, statistics, the rotating zones of `[[mrf]]` and the
     /// sliding mesh, in conformal stepping and by imprinting, and the
     /// deforming mesh of `[mesh_motion]` (refused: a closed volume, the

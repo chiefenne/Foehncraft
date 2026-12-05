@@ -7,7 +7,7 @@ stage MS8 of the [moving solids plan](../assessments/moving-solids-reed-valves-p
 and stage EN6 of the engine plan (step 32). Ids taken by this page: D414 to
 D420 and the diagnostic family `CMP`. No new L row: L10 and L23 carry it.
 
-Stages AS1 to AS4c are built (sections 9.1 to 9.8, each with what was
+Stages AS1 to AS4d are built (sections 9.1 to 9.9, each with what was
 found and what stays open). Section 9 says which stage builds what;
 the keys of section 6 and the codes of section 7 are fixed here so that the
 stages, the engine track and the tools can rely on them.
@@ -362,7 +362,7 @@ its steps to it.
 | AS3c | Supersonic inflow: a velocity inlet with its static pressure (all quantities given at the boundary); the blending of the shock flux held in a steady run that has stopped converging; wedge and expansion corner against their exact solutions (section 9.6) | V5 | built 2026-12-05, waits for the maintainer's test |
 | AS4 | Moving mesh: the flux relative to the moving faces in continuity, pressure equation, face density and shock sensor; the work of the pressure on the moving faces in the total energy; the first-law table of the total energy with the work on moving walls, checked in every step (section 9.7). Restart, ranks and the vessel V8 moved to AS4c | V7 | built 2026-12-05, waits for the maintainer's test |
 | AS4c | Restart of the all-speed form: the levels of the total energy, the shock flux, the blending of a steady run, the inflow and the multigrid of the pressure matrix in the file, bit-identical continuation of time-dependent and steady runs, time steps from a steady file; the velocity keeps the momentum of the cell after a pressure correction (time steps with a shock in supersonic flow diverged without it); the continuity scale of a closed domain; the vessel that empties through the choked nozzle (section 9.8). Several ranks moved to AS4d | V8 | built 2026-12-05, waits for the maintainer's test |
-| AS4d | Several ranks: the face density, the shock sensor and the shock flux across rank borders, the sums of the ledger parts, the restart section gathered and scattered; every check of the stages before on two and on four ranks against one | the cases of V1 to V8 on ranks | planned |
+| AS4d | Several ranks: the face density, the shock sensor and the shock flux across rank borders, the sums of the ledger parts, the restart section gathered and scattered; every check of the stages before on two and on four ranks against one (section 9.9) | the cases of V1 to V8 on ranks | built 2026-12-05, waits for the maintainer's test |
 | AS4b | Real gas (D417) | V15 | planned |
 | AS5 | GPU parity (bitwise against the CPU) and timing on the T4; the pressure preconditioner fixed by measurement | V13 | planned (maintainer's Colab) |
 | AS7 | Species, reacting flows and sprays on the compressible density | V12 | later |
@@ -1285,7 +1285,7 @@ digits shown.
   stage with its own checks (every case of V1 to V8 on two and four
   ranks against one).
 - **Open.** A restart file is not read by a run with another number of
-  ranks (AS4d). A file with another renumbering of the cells is mapped
+  ranks (AS4d; done since, section 9.9). A file with another renumbering of the cells is mapped
   by identity, the multigrid matrix is dropped and the continuation is
   not bit-identical (as for every restart). A motion bundle of several
   epochs is still refused (9.7). The time when choking ends in V8 (27.8
@@ -1293,6 +1293,126 @@ digits shown.
   20 ms, and the law ends there by its own assumption. The vessel has no
   check with the pressure-based flux, with friction or in three
   dimensions.
+
+### 9.9 Stage AS4d as built (2026-12-05)
+
+The all-speed form runs on several ranks, and every rank computes the
+bits of its cells in the run on one rank (D93). The check built into the
+solver (`[run] ranks = [2, 4]`) finds the bits of one rank on two and on
+four ranks, and the restart file gathered from four ranks has the bytes
+of the file of one rank, for fourteen cases: the filling tube, the tube
+filled by a mass flow, the sound pulse in a closed and in an open tube,
+the Sod tube (40 steps and all 680), the Lax tube (200 steps), the lid
+cavity, the tone burst in the box, the nozzle with its shock with both
+fluxes, the plane nozzle, the wedge and the expansion corner at Mach 2,
+the gas film with the coupled algorithm and the vessel (30 steps). Runs on
+ranks (`[run] rank_count`, `--ranks`) write every output file byte for
+byte as one rank, `flow.json` but for its timings: the history or the
+residuals, `balance.csv` with the first-law table, `heat.csv`,
+`boundaries.csv`, `forces.csv`, the lines, `fields.vtkhdf` and
+`restart.h5`, for the Sod tube, the hybrid nozzle, the box, the vessel,
+the cavity, the wedge, and on a moving mesh the closed cylinder, the
+swinging free stream and the pushed piston. A restart file written on
+four ranks continues on two and on one to the bytes of the run on one
+rank that was not interrupted (the Sod tube, the pushed piston on its
+moving mesh, the steady nozzle).
+
+- **Per-cell sums in the order of the whole mesh.** On ranks every own
+  cell lists its faces in the order of the faces of the whole mesh, so a
+  sum over the faces of a cell has the bits of one rank, while a loop
+  over the faces that adds to owner and neighbour does not (the parts
+  arrive in another order in two and three dimensions). The loops of the
+  reconstruction (gradient and limiter of the face density and of the
+  kinetic energy), of the source of the total energy and its rate on a
+  moving mesh, of the shock energy and of the pressure switch and the
+  squeeze of the shock sensor now compute the part of every face once
+  and add it per cell (`add_by_cell`). On one rank the order is the
+  order of before, and the results did not change in any bit.
+- **Halo.** A face between two ranks needs the reconstruction of the
+  cell of the other rank: the gradient (three components) and the
+  limited value of ρ and of the kinetic energy, the pressure switch and
+  the squeeze of the sensor, the temperature. They go through a cell
+  buffer of the state (`State::scratch`, allocated on ranks only) and the
+  halo exchange of the device. A deforming mesh rebuilds the solver on
+  ranks in every step: the state takes the buffer of the new solver
+  (`State::moved`), and the temperatures of the hand-over carry their
+  halo.
+- **Sums and decisions of all ranks.** The five sums of the total-energy
+  source, the overlap of the residual, the continuity sums and counts of
+  the run record, the start mass, the mass storage of the balance and
+  the total energy that enters are exact sums over all ranks; extremes
+  (pressure range, dominance, acoustic Courant number, extent of the
+  domain) are those of all ranks. Every decision that changes the run or
+  comes before a collective call is taken on the values of all ranks:
+  the upwind-biased face density on or off, the shock flux kept in the
+  restart, the change of the pressure matrix of the coupled algorithm,
+  the hold of the blending, the supersonic inflow (CMP011 over the faces
+  of all ranks).
+- **Restart and output.** The rank check writes the section `all_speed_*`
+  and the density levels and reads them back on every count; the output
+  fields of the form (`mach`, `flux_blending`, …) are gathered into the
+  field file; the first-law table of the total energy with its rows of
+  wall work, convected kinetic energy and viscous work is summed over the
+  boundary faces of all ranks.
+- **Refusals lifted.** `[run] ranks`, `[run] rank_count` and `--ranks`
+  run with `density = "compressible"`; `compressible::validate_ranks` is
+  gone. Only the CPU runs on ranks, as for every form.
+- **Check script.** `tools/check/ranks_same.py` runs a case from the
+  command line on one rank and on the given counts, compares every
+  `.csv`, `.vtkhdf` and `.h5` file and continues the restart file of the
+  largest count on one rank and on the smallest count. Four steps of
+  `tools/check/all_speed.py` use it: the Sod tube on 2 and 4 ranks with
+  the restart of step 80, the pushed piston on 2 and 4 with the restart
+  of step 60, the steady nozzle with the hybrid flux on 2 and 4 with the
+  restart of iteration 150, and the new case `ranks_run_wedge_mach2.toml`
+  on its three ranks, judged against the exact oblique shock too
+  (1.7062 times the pressure, exact 1.7065). The script has 53 steps.
+  Gallery and recipe 397l; `tools/plot/wedge_ranks.py` draws the Mach
+  number with the cuts between the ranks.
+- **Tests.** `compressible::ranks_find_the_bits_of_one_rank` (the rank
+  check of eight shortened cases: the Sod and the open tube, the tube
+  filled by a mass flow, the box, the hybrid nozzle, the wedge, the
+  cavity, the gas film), `run_on_ranks_writes_the_files_of_one_rank`
+  (the Sod tube on 1, 2 and 3 ranks with a restart written on three
+  ranks and continued on two and on one; the closed cylinder on its
+  moving mesh with the row `work on the moving wall`; the hybrid nozzle),
+  and `compressible_settings_are_checked`, which now expects the ranks to
+  be accepted.
+- **Found.**
+  - A periodic face is stored once on each side and listed by its owner
+    only; the loops over the faces added its neighbour part twice in the
+    reconstruction, the energy source and the shock sensor. The
+    all-speed form refuses periodic meshes (ENE006), so nothing showed;
+    the per-cell sums are right for them when they come.
+  - `phys.mass_rate`, the mass storage of the balance with a variable
+    density, was the sum of one rank: on ranks the mass account of the
+    balance read −6.7·10⁻³ instead of −3·10⁻⁹. It is the exact sum over
+    all ranks now, for the low-Mach variable density as well.
+  - `Grid::cell_sum` (motion.rs), the swept volume per cell of a
+    deforming mesh, looped over the faces and indexed cells of other
+    ranks: a variable density on a deforming mesh had never run on
+    ranks. It sums per cell now, for the low-Mach form as well.
+  - A decision taken by one rank before a collective call stops the run:
+    "gather: the parts do not match" when one rank kept a shock flux and
+    the other did not, a panic "expected i64 values from 2" when one
+    rank found its pressure matrix changed. Every such decision is now
+    taken on all ranks.
+  - The mapping of the restart fields reset a failed multigrid setup
+    (`Some(false)`) to none, so the file of several ranks differed from
+    that of one rank in one attribute. It keeps the flag now.
+  - Ranks cost time on small meshes: each outer iteration exchanges
+    about ten small halos more than the low-Mach form and adds a few
+    sums over all ranks. The Sod tube of 400 cells takes 4 s on one
+    rank, 22 s on two and 41 s on four, the wedge of 5400 cells 12 s on
+    one and 18 s on three (threads as ranks, 4 cores). Not tuned: it is
+    solver-speed work and waits for the maintainer's word.
+- **Open.** The ranks ran as threads of one process; a build with the
+  `mpi` feature was not run with the all-speed form (it uses the same
+  calls of the communicator). The built-in rank check refuses a
+  deforming mesh, as for every form: the moving-mesh cases were checked
+  by runs with `--ranks`. Time steps started from a steady file were
+  checked on one rank only (9.8). A motion bundle of several epochs is
+  still refused (9.7). A GPU run is one rank (AS5).
 
 ## 10. Checks
 
