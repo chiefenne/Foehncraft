@@ -328,7 +328,7 @@ on the [key page](../keys.md) and in [recipe
 ## All-speed compressible flow
 
 The all-speed compressible form of step 33 (D414 to D420, stages AS1 to
-AS3c): `[energy] density = "compressible"` makes the density follow the
+AS4): `[energy] density = "compressible"` makes the density follow the
 local pressure, ρ(p_op + p, T), and gives the pressure equation the
 storage and the convection of the density, so that it carries sound waves
 and a gas stores an inflow. The energy equation is the conservative total
@@ -343,8 +343,9 @@ algorithm on the CPU so far. The keys are on the
 [397d](../recipes/energy.md#all-speed-coupled),
 [397e](../recipes/energy.md#all-speed-total-energy),
 [397g](../recipes/energy.md#all-speed-boundaries),
-[397h](../recipes/energy.md#all-speed-shock-flux) and
-[397i](../recipes/energy.md#all-speed-supersonic-inflow); the method and what is
+[397h](../recipes/energy.md#all-speed-shock-flux),
+[397i](../recipes/energy.md#all-speed-supersonic-inflow) and
+[397j](../recipes/energy.md#all-speed-moving-mesh); the method and what is
 still to come are in the [step
 page](../requirements/step33-all-speed-compressible.md).
 
@@ -365,6 +366,10 @@ page](../requirements/step33-all-speed-compressible.md).
 | `flow/shock_tube_strong.toml` | generated hex 2D, 400 × 1 cells | check V2: a pressure ratio of 30 at 300 K, a shock of Mach 2.2 with supersonic gas (Mach 1.6) behind the rarefaction: mean errors 0.25 %, 0.66 % and 0.16 %, the shock 0.06 cells from its place, 6.2 % overshoot (pressure-based flux: 0.24 cells and 28 %); a momentum relaxation of 0.5 and up to 30 outer iterations per step; a ratio of 100 fails at the start (CMP003) | [gallery 397h](../gallery/energy.md#all-speed-shock-flux), [recipe 397h](../recipes/energy.md#all-speed-shock-flux) |
 | `flow/wedge_mach2.toml` | `meshes/wedge_10.su2` (written by `meshes/wedge.py`), 90 × 60 quadrilaterals | check V5, the supersonic inflow (a `velocity-inlet` with `pressure`) and the hybrid flux: air at Mach 2 meets a wedge of 10°; against the exact oblique shock (39.31°, p₂/p₁ = 1.7065, Mach 1.6406) the run has 1.7062 and Mach 1.6403 behind the shock, the shock within 0.35 cells of its place on two lines, 9.3 % of the jump as an overshoot (32 % with `--set compressible.flux=pressure-based`), and the wave drag and the lift of the wall to +0.6 % and +0.9 %; the blending of the shock flux is held from iteration 286 (CMP008), inlet and outlet are listed as supersonic; 595 iterations, 11 s | [gallery 397i](../gallery/energy.md#all-speed-supersonic-inflow) |
 | `flow/expansion_corner_mach2.toml` | `meshes/expansion_10.su2` (written by `meshes/wedge.py --angle -10`), 90 × 60 quadrilaterals | check V5: the same stream past a corner that turns away by 10°, against the fan of Prandtl and Meyer (rays between 30° and 14.79°, p₂/p₁ = 0.5480, Mach 2.3848 behind it): the run has 0.5421 (−1.1 %) and Mach 2.3910, the flow at −10.18°, the force on the wall to +1.2 %; at this mesh the fan is wider than the exact one and the pressure behind it waves between 0.509 and 0.569; pressure-based flux (no shock); 317 iterations, 5 s | [gallery 397i](../gallery/energy.md#all-speed-supersonic-inflow) |
+| `flow/compressible_moving_mesh_free_stream.toml` | generated hex 2D, 20 × 10 perturbed cells that swing | check V7a, the all-speed form on a deforming mesh: a uniform stream of gas at 100 m/s through a channel whose inner nodes swing by 3 cm 2000 times per second (faces at up to 377 m/s, faster than sound) stays uniform: 10⁻¹² m/s, 6 × 10⁻¹⁰ Pa and 8 × 10⁻¹³ K on two lines after 50 steps, the mass to 2 × 10⁻¹⁵; under 1 s | [gallery 397j](../gallery/energy.md#all-speed-moving-mesh) |
+| `flow/compressible_piston_adiabatic.toml` | generated hex 2D, 10 × 20 cells, compressed to a quarter | check V7b: the closed cylinder of `motion_piston_adiabatic.toml` with the all-speed form, against the isentrope: 705.38 kPa and 522.12 K at the top dead centre with 100 steps per period (exact 705.50 kPa, 522.21 K; 5 × 10⁻⁵ with 200 steps, second order), +6 × 10⁻⁵ after the period, the mass to 10⁻¹²; the first-law table of every step has the row `work on the moving wall` and closes to 3 × 10⁻¹⁰; probe `gas`; 3 s | [gallery 397j](../gallery/energy.md#all-speed-moving-mesh), [recipe 397j](../recipes/energy.md#all-speed-moving-mesh) |
+| `flow/compressible_piston_shock.toml` | generated hex 2D, 400 × 1 cells, compressed by 28 % | check V7c, hybrid flux: a piston pushed into gas at rest at 200 m/s drives a shock of Mach 1.4036; after 1.4 ms the shock is 0.03 cells from its exact place, 215.98 kPa and 376.99 K behind it (exact 216.01 kPa, 377.08 K), 2.7 % of the jump as an overshoot; the work of the piston, 0.3786 J, is the change of the total energy to 3 × 10⁻⁹ J; the three cells at the piston stay 9 to 13 K too warm (the piston starts at once); 30 outer iterations per step, snapshots every 5 steps for the picture (60 MB); 19 s | [gallery 397j](../gallery/energy.md#all-speed-moving-mesh), [recipe 397j](../recipes/energy.md#all-speed-moving-mesh) |
+| `flow/compressible_piston_expansion.toml` | generated hex 2D, 400 × 1 cells, stretched by 27 % | check V7d: a piston pulled away at 150 m/s (reached smoothly in 0.4 ms) leaves a simple wave; after 2 ms the mean differences from the exact wave are 1.3 × 10⁻⁴ of the start pressure, 0.04 m/s and 0.014 K, the gas at the piston has 53 830.9 Pa (exact 53 830.8), the entropy stays within 1 J/(kg K); the gas does 0.0928 J on the piston; pressure-based flux; snapshots every 10 steps (44 MB); 17 s | [gallery 397j](../gallery/energy.md#all-speed-moving-mesh), [recipe 397j](../recipes/energy.md#all-speed-moving-mesh) |
 
 ## Water and steam (IAPWS-IF97)
 

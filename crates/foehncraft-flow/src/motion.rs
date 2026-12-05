@@ -328,6 +328,17 @@ impl Grid {
         [lv(0), lv(1)]
     }
 
+    /// The cell volumes Vⁿ and Vⁿ⁻¹ of the old levels (Vⁿ for both before
+    /// the second step), as the time terms take them.
+    pub fn old_volumes(&self) -> [&[f64]; 2] {
+        let second = if self.vol_old[1].is_empty() {
+            &self.vol_old[0]
+        } else {
+            &self.vol_old[1]
+        };
+        [&self.vol_old[0], second]
+    }
+
     /// The rate of change d(ρV)/dt per cell with the coefficients `a`, the
     /// step `dt`, the new density `rho` and the old ones.
     pub fn mass_rate(
@@ -517,6 +528,9 @@ pub fn bundle_epoch(
     if verify {
         bundle.verify_files()?;
     }
+    // the all-speed form (step 33, stage AS4): one epoch mesh; the
+    // hand-over at an event does not carry its time levels yet
+    crate::compressible::validate_bundle(case, bundle.index.epochs.len())?;
     let theta = engine.theta(case.time.map_or(0.0, |t| t.start_time));
     let epoch = match epoch {
         Some(e) if e < bundle.index.epochs.len() => e,
@@ -1469,7 +1483,8 @@ impl Flow {
     /// the faces with the coefficients `a` and the step `dt`, the walls
     /// moving with the mesh, the grid mass flux and the old-level
     /// densities of the time terms (a constant density; the variable one
-    /// sets them in [`Flow::refresh_density`]).
+    /// sets them in [`Flow::refresh_density`], and here the grid mass flux
+    /// of the densities the step starts from).
     pub(crate) fn grid_step_start(&mut self, a: [f64; 3], dt: f64) -> Result<()> {
         let Some(g) = self.grid.as_deref_mut() else {
             return Ok(());
@@ -1491,6 +1506,20 @@ impl Flow {
             self.dev.upload(flux, &m)?;
             self.dev.set_variable_density(None, Some(&o1), Some(&o2))?;
             self.phys.grid_flux = Some(std::sync::Arc::new(m));
+        } else if let (Some(d), Some(g)) = (self.density.as_deref(), self.grid.as_deref()) {
+            // a variable density: the grid mass flux with the face densities
+            // the step starts from, for the first convecting flux of the
+            // step, which is formed before the density refresh of the step
+            // start renews it with the levels (without it that flux was
+            // the absolute one, and a uniform flow through a moving mesh
+            // did not stay uniform within the outer iterations of a step)
+            if d.rho_face.len() == g.rate.len()
+                && let Some((flux, _)) = g.flux
+            {
+                let m = g.mass_flux(&d.rho_face);
+                self.dev.upload(flux, &m)?;
+                self.phys.grid_flux = Some(std::sync::Arc::new(m));
+            }
         }
         Ok(())
     }

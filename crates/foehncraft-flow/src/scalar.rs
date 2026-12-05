@@ -6218,6 +6218,11 @@ pub struct EnergyBalance {
     /// heat balance; empty otherwise.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub regions: Vec<RegionBalance>,
+    /// The all-speed form (step 33, stage AS4; one rank): what the source
+    /// of the total energy, a part of `source`, is made of. With it the
+    /// heat balance reads as the first law of the total energy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_energy: Option<TotalEnergyBalance>,
     /// conduction + convection + source − storage (W): zero in a
     /// converged steady run and in every converged time step.
     pub imbalance: f64,
@@ -6227,6 +6232,91 @@ pub struct EnergyBalance {
     /// The porous regions with two temperatures (D271).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub porous: Vec<crate::porous_energy::PorousHeat>,
+}
+
+/// The source of the total energy of the all-speed form in the heat
+/// balance (step 33, stage AS4), by its parts (W; those of the last outer
+/// iteration, [`crate::compressible::EnergyParts`]). With the continuity
+/// closed in every cell
+///
+/// ```text
+/// source = pressure_storage − kinetic_storage + enthalpy_levels
+///          + Σ (wall_work + kinetic_flow + viscous_work) ,
+/// ```
+///
+/// so that the heat balance conduction + convection + source = storage is
+/// the first law of the total energy Σ V (ρ (h_s + ½|u|²) − p): its change
+/// is what conduction, the flow (enthalpy and kinetic energy) and the work
+/// on the boundaries bring.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct TotalEnergyBalance {
+    /// The source of the total energy in the temperature equation, Σ q V.
+    pub source: f64,
+    /// Σ |q V| over the cells: what they exchange between the enthalpy,
+    /// the kinetic energy and pV (in a sound wave the sums over the domain
+    /// cancel; this is the size of what cancels). The first-law summary
+    /// measures its balance against it.
+    pub exchange: f64,
+    /// d(pV)/dt of the domain, with the absolute pressure and the weights
+    /// of the time scheme (zero in a steady run).
+    pub pressure_storage: f64,
+    /// The change of the kinetic energy, d(ρ V ½|u|²)/dt.
+    pub kinetic_storage: f64,
+    /// What the storage of the heat balance (M dh/dt + h dM/dt) is above
+    /// d(M h)/dt with the weights of the time scheme.
+    pub enthalpy_levels: f64,
+    /// The boundaries with a part that is not zero.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub boundaries: Vec<TotalEnergyBoundary>,
+}
+
+/// The parts of [`TotalEnergyBalance`] of one boundary (W, into the gas).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct TotalEnergyBoundary {
+    /// The boundary.
+    pub boundary: String,
+    /// The work of the pressure on the faces that move with the mesh,
+    /// −Σ p Ḟ_f with the absolute pressure (a piston; zero on a boundary
+    /// at rest).
+    pub wall_work: f64,
+    /// The kinetic energy the flow carries in.
+    pub kinetic_flow: f64,
+    /// The work of the viscous stress on the boundary velocity (a wall
+    /// that slides or moves).
+    pub viscous_work: f64,
+}
+
+impl TotalEnergyBalance {
+    /// The parts `p` of the solver on `mesh` (one rank), per boundary.
+    pub(crate) fn of(p: &crate::compressible::EnergyParts, mesh: &Mesh) -> Option<Self> {
+        let ni = mesh.n_interior_faces();
+        let nb = mesh.n_faces() - ni;
+        if p.wall_work.len() != nb || p.kinetic_flow.len() != nb || p.viscous_work.len() != nb {
+            return None;
+        }
+        let mut boundaries = Vec::new();
+        for b in &mesh.boundaries {
+            let r = b.start - ni..b.start + b.len - ni;
+            let sum = |v: &[f64]| v[r.clone()].iter().exact_sum();
+            let row = TotalEnergyBoundary {
+                boundary: b.name.clone(),
+                wall_work: sum(&p.wall_work),
+                kinetic_flow: sum(&p.kinetic_flow),
+                viscous_work: sum(&p.viscous_work),
+            };
+            if row.wall_work != 0.0 || row.kinetic_flow != 0.0 || row.viscous_work != 0.0 {
+                boundaries.push(row);
+            }
+        }
+        Some(Self {
+            source: p.source,
+            exchange: p.exchange,
+            pressure_storage: p.pressure_storage,
+            kinetic_storage: p.kinetic_storage,
+            enthalpy_levels: p.enthalpy_levels,
+            boundaries,
+        })
+    }
 }
 
 /// The heat stored in a region in the last time step (stage 7d6).
@@ -6340,6 +6430,14 @@ pub(crate) fn summaries_on(
         }
     }
     let mut heat = sc.energy_host();
+    // the all-speed form (step 33, stage AS4): the parts of the source of
+    // the total energy, per boundary (one rank)
+    let total_energy = match (fl.compressible.as_deref(), g.is_none()) {
+        (Some(st), true) => st
+            .energy_parts()
+            .and_then(|p| TotalEnergyBalance::of(p, mesh)),
+        _ => None,
+    };
     let mut reaction = sc.energy_reaction_cells();
     // a reacting mixture: the heat release at the standard state, which
     // the sensible enthalpy of the mixture at the boundaries balances (one
@@ -6734,6 +6832,7 @@ pub(crate) fn summaries_on(
                 }
                 bal.regions = std::mem::take(&mut by_region);
             }
+            bal.total_energy = total_energy.clone();
             bal.clone()
         });
         // the two sides of each periodic pair: the face value interpolated

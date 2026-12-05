@@ -1,19 +1,21 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS3c) on this machine.
+stages AS1 to AS4) on this machine.
 
     python3 tools/check/all_speed.py
 
-It builds foehn, runs the tests of the feature, the cases of the gallery
-entries (the nozzle at four back pressures, with both fluxes; four shock
-tubes with both fluxes; a wedge and an expansion corner at Mach 2) and
-their pictures, and prints one line per step:
+It builds foehn, runs the tests of the feature (and those of the deforming
+mesh with the low-Mach form, which stage AS4 touched), the cases of the
+gallery entries (the nozzle at four back pressures, with both fluxes; four
+shock tubes with both fluxes; a wedge and an expansion corner at Mach 2; a
+uniform stream and three pistons on a deforming mesh) and their pictures,
+and prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
 pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-six picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+seven picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -36,9 +38,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
-# the exact nozzle flow, the exact shock tube and the exact flow past a
-# corner (Python only)
+# the exact nozzle flow, the exact shock tube, the exact flow past a corner
+# and the exact piston flows (Python only)
 from tools.plot import nozzle_exact as nozzle
+from tools.plot import piston_exact as piston
 from tools.plot import shock_tube_exact as riemann
 from tools.plot import wedge_exact as corner_flow
 
@@ -568,6 +571,143 @@ def expansion_corner(folder):
     return judge
 
 
+def first_law_note(folder, checks, band):
+    """The first law of the total energy of a run on a deforming mesh
+    (stage AS4): the row `work on the moving wall` of its table against
+    the change of the content; adds its checks and returns the note."""
+    law = piston.first_law(str(WORK / folder))
+    checks += [
+        ("first law of the run", abs(law["relative"]) < band),
+        ("work is the change of the content", abs(law["storage"] - law["wall_work"]) < band * abs(law["wall_work"])),
+    ]
+    return (
+        f"work on the moving wall {law['wall_work']:+.4g} J = change of the total energy "
+        f"(balance {law['balance']:+.0e} J)"
+    )
+
+
+def swinging_mesh(folder):
+    """A uniform stream on a mesh that swings (stage AS4, check V7a): the
+    velocity, the pressure and the temperature on the two lines of the
+    output stay uniform to round-off."""
+
+    def judge(result, solves):
+        s = solves[0]
+        d = s["density"]
+        motion = s["transient"]["mesh_motion"]
+        pts = [q for n in ("lower", "upper") for q in piston.read_table(str(WORK / folder / f"line_{n}.csv"))]
+        du = max(max(abs(q["u"] - 100.0), abs(q["v"])) for q in pts)
+        dp = max(abs(q["p"]) for q in pts)
+        dt = max(abs(q["temperature"] - 300.0) for q in pts)
+        mass = d["mass"] / d["mass_start"] - 1.0
+        ok, missed = all_of([
+            ("the mesh deforms", motion["volume_ratio_min"] < 0.9 and motion["volume_ratio_max"] > 1.1),
+            ("swept volumes add up", motion["closure_max"] < 1e-13),
+            ("velocity", du < 1e-8),
+            ("pressure", dp < 1e-7),
+            ("temperature", dt < 1e-10),
+            ("mass", abs(mass) < 1e-12),
+        ])
+        return ok, (
+            f"cells between {motion['volume_ratio_min']:.2f} and {motion['volume_ratio_max']:.2f} of their volume; "
+            f"from uniform: velocity {du:.0e} m/s, pressure {dp:.0e} Pa, temperature {dt:.0e} K; mass {mass:+.0e}"
+            f"{missed}"
+        )
+
+    return judge
+
+
+def closed_cylinder(folder):
+    """A closed cylinder compressed to a quarter and released (stage AS4,
+    check V7b) against the isentrope, with the first law of the total
+    energy of every step and of the run."""
+
+    def judge(result, solves):
+        s = solves[0]
+        d = s["density"]
+        e = piston.compare_cycle(str(WORK / folder))
+        mass = d["mass"] / d["mass_start"] - 1.0
+        ledger = s["transient"]["heat_relative_max"]
+        checks = [
+            ("top dead centre", abs(e["top"][0] - 1.0) < 3e-4 and abs(e["top"][1] - 1.0) < 3e-4),
+            ("back at the start", abs(e["end"][0] - 1.0) < 1.5e-4 and abs(e["end"][1] - 1.0) < 1.5e-4),
+            ("on the isentrope", e["isentrope"] < 1e-3),
+            ("mass", abs(mass) < 1e-10),
+            ("heat ledger of every step", ledger < 1e-8),
+        ]
+        law = first_law_note(folder, checks, 1e-8)
+        ok, missed = all_of(checks)
+        return ok, (
+            f"top dead centre {e['top_state'][0] / 1000.0:.2f} kPa, {e['top_state'][1]:.2f} K (isentrope "
+            f"{e['exact'][0] / 1000.0:.2f} kPa, {e['exact'][1]:.2f} K), after the period {e['end'][0] - 1.0:+.1e}, "
+            f"mass {mass:+.0e}, {law}{missed}"
+        )
+
+    return judge
+
+
+def pushed_piston(folder):
+    """A piston pushed into the gas at 200 m/s (stage AS4, check V7c)
+    against the exact shock."""
+
+    def judge(result, solves):
+        s = solves[0]
+        d = s["density"]
+        e = piston.compare_shock(str(WORK / folder))
+        ex, b = e["exact"], e["behind"]
+        mass = d["mass"] / d["mass_start"] - 1.0
+        faces = d["compressible"].get("shock_faces", 0)
+        checks = [
+            ("pressure behind the shock", abs(b[0] - 1.0) < 5e-4),
+            ("velocity behind the shock", abs(b[1] - 1.0) < 5e-4),
+            ("temperature behind the shock", abs(b[2] - 1.0) < 1e-3),
+            ("shock position", e["shock_offset"] is not None and abs(e["shock_offset"]) < 0.5),
+            ("overshoot", e["overshoot"] < 0.05),
+            ("warm cells at the piston", 0.0 <= e["wall_heating"] < 20.0),
+            ("mass", abs(mass) < 1e-7),
+            ("mass account of a step", s["balance"]["largest_mass_relative"] < 1e-8),
+            ("faces of the shock flux", 4 <= faces <= 30),
+        ]
+        law = first_law_note(folder, checks, 1e-6)
+        ok, missed = all_of(checks)
+        return ok, (
+            f"shock Mach {ex['mach']:.4f}: behind it {b[0] * ex['p'] / 1000.0:.2f} kPa (exact {ex['p'] / 1000.0:.2f}), "
+            f"{b[2] * ex['t']:.2f} K ({ex['t']:.2f}), shock {e['shock_offset']:+.2f} cells, overshoot "
+            f"{100.0 * e['overshoot']:.1f} % of the jump, first cell {e['wall_heating']:+.0f} K (start-up), {law}{missed}"
+        )
+
+    return judge
+
+
+def pulled_piston(folder):
+    """A piston pulled away from the gas at 150 m/s (stage AS4, check V7d)
+    against the exact simple wave."""
+
+    def judge(result, solves):
+        s = solves[0]
+        d = s["density"]
+        e = piston.compare_expansion(str(WORK / folder))
+        mass = d["mass"] / d["mass_start"] - 1.0
+        checks = [
+            ("pressure", e["pressure_error"] < 3e-4 and e["pressure_worst"] < 6e-3),
+            ("velocity", e["velocity_error"] < 0.1 and e["velocity_worst"] < 1.5),
+            ("temperature", e["temperature_error"] < 0.04 and e["temperature_worst"] < 0.5),
+            ("pressure at the piston", abs(e["piston"] - 1.0) < 1e-4),
+            ("entropy", -2.0 < e["entropy"][0] and e["entropy"][1] < 2.0),
+            ("mass", abs(mass) < 1e-8),
+        ]
+        law = first_law_note(folder, checks, 1e-7)
+        ok, missed = all_of(checks)
+        return ok, (
+            f"mean differences from the exact wave: pressure {e['pressure_error']:.1e} p1, velocity "
+            f"{e['velocity_error']:.3f} m/s, temperature {e['temperature_error']:.3f} K; at the piston "
+            f"{e['piston'] * e['exact'][0] / 1000.0:.3f} kPa (exact {e['exact'][0] / 1000.0:.3f}); entropy "
+            f"{e['entropy'][0]:+.1f} to {e['entropy'][1]:+.1f} J/(kg K), {law}{missed}"
+        )
+
+    return judge
+
+
 def pictures(names):
     def judge(status, out, err):
         if "ModuleNotFoundError" in err:
@@ -595,8 +735,8 @@ def main():
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True, exist_ok=True)
     print(
-        f"All-speed compressible solver check (step 33, AS1 to AS3c). Logs and results: {shown(WORK)}/. "
-        "About six minutes after the build.\n"
+        f"All-speed compressible solver check (step 33, AS1 to AS4). Logs and results: {shown(WORK)}/. "
+        "About seven minutes after the build.\n"
     )
     flow_tests = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
 
@@ -605,8 +745,19 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(30))
-        step("limitation and diagnostic tests", flow_tests + ["--lib", "--", "limitations", "diag"], tests(LIB_TESTS))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(36))
+        step(
+            "limitation and diagnostic tests",
+            flow_tests + ["--lib", "--", "limitations", "diag", "first_law::tests::total_energy"],
+            tests(LIB_TESTS),
+        )
+        # stage AS4 changed how a deforming mesh starts a time step with a variable density (a fix of
+        # stage MS0): the tests of the deforming mesh and of the motion bundles with the low-Mach form
+        step(
+            "deforming mesh tests, low-Mach form",
+            flow_tests + ["--test", "flow", "--", "mesh_motion::", "engine_bundle::"],
+            tests(4),
+        )
         step("sound pulse in a tube", *case("sound_pulse_tube", sound_pulse))
         step("tube filled through its inlet", *case("compressible_tube_filling", tube_filling))
         step("lid cavity at Mach 0.003", *case("cavity_re100_compressible", cavity))
@@ -681,6 +832,13 @@ def main():
             *case("wedge_mach2", wedge("wedge_mach2_pb", False), "wedge_mach2_pb", ["compressible.flux=pressure-based"]),
         )
         step("expansion corner at Mach 2", *case("expansion_corner_mach2", expansion_corner("expansion_corner_mach2")))
+        # stage AS4: the deforming mesh, a uniform stream and three pistons against their exact solutions
+        swing = "compressible_moving_mesh_free_stream"
+        step("uniform stream, swinging mesh", *case(swing, swinging_mesh(swing)))
+        cylinder, pushed, pulled = (f"compressible_piston_{n}" for n in ("adiabatic", "shock", "expansion"))
+        step("closed cylinder, isentrope", *case(cylinder, closed_cylinder(cylinder)))
+        step("piston pushed in: shock", *case(pushed, pushed_piston(pushed)))
+        step("piston pulled away: simple wave", *case(pulled, pulled_piston(pulled)))
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -717,6 +875,11 @@ def main():
                     out("expansion_corner_mach2")],
             pictures(["wedge_fields.png", "expansion_fields.png", "wedge_profiles.png"]),
         )
+        step(
+            "pictures of the pistons",
+            plot + ["tools.plot.piston_flow", out("pictures"), out(pushed), out(pulled), out(cylinder)],
+            pictures(["piston_waves.png", "piston_profiles.png", "piston_cycle.png"]),
+        )
     failed = [name for name, passed, _ in results if not passed]
     print()
     if failed:
@@ -726,8 +889,9 @@ def main():
     print(f"ALL {len(results)} STEPS PASSED" + (" (only the chosen steps)" if only else ""))
 
 
-# the unit tests of the run limitations and of the diagnostic codes (at least this many)
-LIB_TESTS = 7
+# the unit tests of the run limitations, of the diagnostic codes and of the
+# first-law table of the total energy (at least this many)
+LIB_TESTS = 8
 FOEHN = ""
 
 if __name__ == "__main__":

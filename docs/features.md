@@ -165,7 +165,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   p₀(t), a manufactured solution with ρ = 1/T converges at second order,
   and air between walls at 960 K and 240 K has a heat flow with GCI
   0.02 % (gallery 195).
-- **All-speed compressible flow, first stages (step 33, AS1 to AS3c).** `[energy]
+- **All-speed compressible flow, first stages (step 33, AS1 to AS4).** `[energy]
   density = "compressible"`: the density of an ideal gas follows the
   local pressure, ρ(p_op + p, T), and the pressure equation carries the
   storage and the convection of the density (Karki & Patankar 1989;
@@ -224,12 +224,27 @@ validated range, one mesh only, …) in its report and its JSON result.
   across). A steady run with the hybrid flux that stops converging at a
   weak oblique shock holds its blending and says so (CMP008) ([gallery
   397i](gallery/energy.md#all-speed-supersonic-inflow)).
+  Deforming meshes (stage AS4): with `[mesh_motion]` the continuity, the
+  pressure equation, the face density and the shock sensor take the flux
+  relative to the moving faces, and the total energy takes the work of
+  the pressure on them. A piston pushed into a gas at 200 m/s drives its
+  exact shock (0.03 cells from its place, the pressure behind it to
+  10⁻⁴), a piston pulled away its exact expansion wave (1.3 × 10⁻⁴ of the
+  pressure in the mean), a closed cylinder follows the isentrope at
+  second order in the time step, and a uniform stream stays uniform to
+  round-off on a mesh that swings faster than sound. The first-law table
+  of an all-speed case is that of the total energy, with the rows `work
+  on the moving wall`, `kinetic energy convected` and `pressure, −p V`,
+  and is checked in every time step (BAL004): the work of the piston is
+  the change of the total energy of the gas to 10⁻⁸ ([gallery
+  397j](gallery/energy.md#all-speed-moving-mesh)).
   Laminar, SIMPLEC, PISO and the coupled algorithm, CPU, up to Mach 3.3
   in the nozzle. A time step with a shock needs under-relaxed outer
   iterations; very strong shocks and expansions towards a vacuum fail
   (CMP003); a supersonic flow needs the Jacobi preconditioner of the
-  pressure solve set by hand. Turbulence, deforming
-  meshes and real gas are the next stages of the [step
+  pressure solve set by hand; a piston that starts at once leaves its
+  first cells too warm. A restart and several ranks (stage AS4c),
+  turbulence and real gas are the next stages of the [step
   page](requirements/step33-all-speed-compressible.md).
 - **Lagrangian sprays (L12, SP1).** Droplets as parcels in a transient flow run (`[spray]` with an included injector file): exact exponential integration of drag (Schiller and Naumann) and gravity, tracking on the mesh locator, stick, rebound, escape or mirror at boundaries, a mass book that stops the run when it does not close, parcel files and restart, results bitwise equal on 1 to 4 threads, one source for CPU and GPU kernels. One process ([gallery 242](gallery/sprays.md#spray-duct)).
 - **Datums and spray statistics (SP1b).** Rosin-Rammler and log-normal droplet sizes; `[[datum]]` planes (cut through the cells or moved to the faces, discs, rectangles), STL surfaces, boundaries, zone interfaces, boxes, cylinders and zones; the liquid through each datum bitwise equal on any thread count, the gas mass, volume and momentum flow and area averages; D10 to D43, Dv10/50/90, histograms, a Rosin-Rammler fit and the penetration, in `datums.csv`, `spray_hist_<datum>.csv` and `result.json`, also as the tools `post.datums`, `post.droplets` and `post.penetration`; `series.json` lists the files of a run for a viewer ([gallery 265](gallery/sprays.md#spray-datums)).

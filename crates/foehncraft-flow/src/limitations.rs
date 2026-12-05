@@ -278,6 +278,10 @@ pub fn features_in_use(case: &FlowCase) -> Vec<&'static str> {
         {
             f.push("compressible.hybrid_flux");
         }
+        // stage AS4: a deforming mesh
+        if case.mesh_motion.is_some() {
+            f.push("compressible.moving_mesh");
+        }
     }
     let solid = case
         .regions
@@ -987,6 +991,7 @@ mod tests {
             "compressible.coupled",
             "compressible.boundaries",
             "compressible.hybrid_flux",
+            "compressible.moving_mesh",
             "cht.transient",
             "cht.steady",
             "cht.turbulent",

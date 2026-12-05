@@ -1256,6 +1256,13 @@ fn take_over(
 ) -> Result<()> {
     nfl.load(state)?;
     if density && let Some(mut d) = fl.density.take() {
+        // the all-speed form (step 33, stage AS4): its time levels, the
+        // memory of its boundaries and of the shock flux and its counts go
+        // along (same cells and faces); the pressure matrix is a new one
+        if let (Some(mut st), true) = (fl.compressible.take(), nfl.compressible.is_some()) {
+            st.moved();
+            nfl.compressible = Some(st);
+        }
         let tc = nfl.fluid_temperature()?.context("the temperature")?;
         let tb = nfl.fluid_boundary_temperature(&tc)?;
         d.set_geometry(&nfl.disc, &tc, &tb);
@@ -4355,16 +4362,10 @@ fn run_one<F: FnMut(&str)>(
                 rows,
             ));
         }
-        // the all-speed form (step 33): the first law of a time step is
-        // printed with the rows of the low-Mach form; its own rows (the
-        // storage of p, the weights of BDF2) and the check come with the
-        // ledger of stage AS4. Until then `total_energy` of the density
-        // summary holds the content at the start and at the end.
-        let checked = !crate::compressible::wanted(&case);
+        // (the all-speed form, step 33: its summary is that of the total
+        // energy, with the storage of pV and of the kinetic energy and the
+        // work on moving walls as rows, since stage AS4)
         for (fs, what) in [(&first_law, "last step"), (&first_law_run, "run")] {
-            if !checked {
-                break;
-            }
             for d in crate::first_law::findings(fs, case.balance.tolerance_energy, what) {
                 lg.warn(&format!("{}: {}", d.code, d.message));
                 steer.event(d.code, steps_total, &d.message);
@@ -4401,10 +4402,10 @@ fn run_one<F: FnMut(&str)>(
             warnings.push(d);
             continue;
         }
-        // the all-speed form (step 33): the kinetic-energy account has no
-        // row for the work of compression p ∇·u yet (the ledger of stage
-        // AS4), so a gas that expands would be read as a scheme that adds
-        // energy
+        // the all-speed form (step 33): kinetic energy that the momentum
+        // equation loses or gains by its scheme is heat of the same cell in
+        // the total energy, whose first law is checked instead (BAL004,
+        // stage AS4); a gas that expands is not a scheme that adds energy
         if d.code == crate::diag::BAL_NEGATIVE_DISSIPATION && crate::compressible::wanted(&case) {
             continue;
         }

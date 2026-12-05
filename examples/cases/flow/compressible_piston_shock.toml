@@ -1,0 +1,118 @@
+# A piston pushed into a gas at rest: the shock it drives (step 33, stage
+# AS4, check V7c).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/compressible_piston_shock.toml
+#
+# A tube of 1 m with an ideal gas (the molar mass of air, c_p = 1005
+# J/(kg K): γ = 1.39983) at rest, 101 325 Pa and 300 K. From t = 0 the
+# wall at x = 0 is a piston that moves into the gas at 200 m/s. A shock
+# runs ahead of it; between the piston and the shock the gas moves with
+# the piston. The exact solution follows from the jump conditions of the
+# shock (a textbook problem, e.g. Liepmann & Roshko 1957, Elements of
+# Gasdynamics, section 3.2): with a₁ = 347.20 m/s the shock Mach number is
+# the root of u_p = 2 a₁/(γ + 1) (M_s − 1/M_s), M_s = 1.4036, the shock
+# moves at 487.34 m/s and leaves 216 007 Pa, 377.08 K and 1.9956 kg/m³
+# behind it. The run ends at 1.4 ms: the piston is at 0.28 m, the shock at
+# 0.6823 m.
+#
+# The mesh is compressed evenly between the piston and the wall at the
+# far end, x → x + u_p t (1 − x/L): every face moves, and the convecting
+# flux of every equation is the one relative to its face (stage MS0). The
+# piston does the work p u_p A on the gas (the row `work on the moving
+# wall` of the first-law table): the total energy of the gas rises by
+# 0.3785 J, the mass stays.
+#
+# `flux = "hybrid"` (stage AS3b): the shock stands 0.03 cells from the
+# exact place, the pressure between the piston and the shock is 1·10⁻⁴
+# below the exact one. The first three cells at the piston stay 9 to 13 K
+# too warm, and the velocity of the first is 8 m/s behind the piston: the
+# heating at a wall whose velocity jumps at t = 0 (Noh 1987), which no
+# scheme without heat conduction removes; the pressure there is right.
+#
+# `tools/plot/piston_exact.py` gives the errors against the exact
+# solution, `tools/plot/piston_flow.py` the pictures.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.0025, 0.0025]
+cells = [400, 1, 1]
+
+[constants]
+speed = 200.0     # of the piston, m/s, into the gas
+length = 1.0
+
+[mesh_motion]
+displacement = ["speed * t * (1 - x / length)", 0.0, 0.0]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air, constant heat capacities, nearly inviscid"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 1.0e-6
+viscosity = 1.0e-7
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[boundary.xmin]
+type = "wall"           # the piston
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 2e-06
+end_time = 0.0014
+
+# a time step with a shock: under-relaxed outer iterations until the step
+# has converged (section 9.5 of the step page; with 25 the mass account of
+# a few steps stays open at 3·10⁻⁸, BAL001)
+[solver]
+outer_iterations = 30
+outer_tolerance = 1e-8
+
+[solver.momentum]
+relaxation = 0.7
+
+[verification]
+require_convergence = false
+
+# the cells of the end of the run: the piston is at 0.28 m then
+[[output.lines]]
+name = "axis"
+from = [0.2809, 0.00125, 0.00125]
+to = [0.9991, 0.00125, 0.00125]
+points = 400
+
+[output]
+wall_csv = false
+fields_every = 5        # for the picture of the waves over time (140 snapshots, 60 MB)

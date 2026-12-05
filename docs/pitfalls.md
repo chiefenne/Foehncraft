@@ -36,6 +36,7 @@ instead.
 - [Conditions on cut bodies](#cut-patches)
 - [Near-body refinement](#refine)
 - [Shocks in the all-speed form](#all-speed-shocks)
+- [Moving meshes with the all-speed form](#all-speed-moving-mesh)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -593,6 +594,16 @@ Found with the deforming mesh of stage MS0 (#296):
   flow on a moving mesh lost its uniformity (pressure 4 % of the dynamic
   pressure, momentum residual 7·10⁻³). `grid_step_start` is the first call
   of `step_with`; free-stream preservation is the test that catches it.
+- **With a density that varies, the grid flux is a mass flux and needs
+  the same care.** The rule above was kept for a constant density only:
+  with a variable density the grid mass flux ρ_f Ḟ_f was uploaded with
+  the density refresh, after the first convecting flux of the step, and a
+  uniform gas stream on a moving mesh lost its uniformity in the same way
+  (found with the all-speed form in stage AS4, 2026-12-05; the low-Mach
+  form had it since stage MS0, where the only variable-density case is a
+  closed piston with no flow through it). `grid_step_start` now uploads it
+  with the face density of the level before. The free-stream test needs
+  a through-flow **and** a variable density to catch it.
 - **Mass flows at a moving wall are relative.** The boundary summaries, the
   balances and the scalar books must subtract the grid flux too; with the
   absolute flux a piston wall showed a mass flow and the heat book of the
@@ -1196,3 +1207,70 @@ corner, 2026-12-05; section 9.6 of the step page):
   an expansion fan** (Venkatakrishnan, Barth–Jespersen: the run stalls at
   5·10⁻⁶ to 9·10⁻⁶ with the same ripples), and without the limiter of the
   face density the run fails (CMP003 in iteration 39).
+
+<a id="all-speed-moving-mesh"></a>
+## Moving meshes with the all-speed form
+
+Found in stage AS4 of step 33 (2026-12-05; section 9.7 of the step page):
+
+- **Everything that looks at the direction or the speed of the flow
+  through a face must take the flux relative to the face.** In the
+  all-speed form that is more than the convection: the upwind cell of the
+  compressibility term of the pressure equation, the upwind cell of the
+  flux correction, the upwind-biased face density and its limiter, and
+  the Mach number of the shock sensor. A face that moves with the gas is
+  a low-Mach face however fast both are. The free-stream check on a mesh
+  that swings faster than sound exercises all of them.
+- **Take the old total energy with the old volumes.** The flow is
+  rebuilt on the moved mesh before the step starts; the total energy of
+  the start of a step computed then was off by p ΔV.
+- **The work of the pressure on moving faces needs the face pressure,
+  and the same one on both sides.** d(pV)/dt of a cell less Σ p_f Ḟ_f:
+  with the cell pressure in the second term the work of a face would be
+  counted differently by its two cells, and a uniform pressure on a
+  swinging mesh would not give zero. With p_f − p_P the uniform state is
+  exact (the swept volumes add up to the change of the volume) and the
+  work of an inner face cancels between its cells.
+- **A piston that starts at once leaves its first cells wrong for good.**
+  A velocity jump of the wall at t = 0 leaves the cells next to it too
+  warm (9 to 13 K at a piston pushed in at 200 m/s; 8 K and 35 m/s too
+  slow at one pulled away at 150 m/s). Those cells move with the gas, so
+  nothing is convected through them, and the pressure, which is right,
+  does not correct a temperature. It is the wall heating of Noh (1987),
+  a property of the equations discretised without heat conduction, not a
+  defect of the moving mesh: do not tune the scheme for it. Checks start
+  the piston smoothly or read the solution away from it.
+- **The table of a run is the sum of step rates, not a difference of
+  states.** With BDF2 the storage rate of a step is not (E_new −
+  E_old)/Δt, so Σ Δt × rate differs from E_end − E_start by half of
+  (last change − first change): 0.30056 J against 0.30021 J for the
+  compression of the closed cylinder. Every step closes and the table
+  closes; a test that compares the work of a wall with the change of the
+  total energy of the fields must run BDF1, where the two are equal to
+  round-off.
+- **A closed tube with a shock has a first law in which nothing crosses
+  the boundary** while enthalpy, kinetic energy and −pV exchange 100 W
+  among themselves. A balance of 10⁻⁷ W measured against the boundary
+  terms (all zero) is a false alarm (BAL004): the scale of the table of
+  the total energy includes its largest storage row.
+- **A weak sound wave has storage rows that cancel as well.** In a pulse
+  of 100 Pa in a closed tube (`sound_pulse_tube.toml`) the compressed
+  cells and the expanding ones exchange 0.43 W, and every row of the
+  table is their difference, 10⁻⁹ W. What three outer iterations leave
+  open, 5.6·10⁻¹¹ W, is 4.6 % of those rows and 1.3·10⁻¹⁰ of what the
+  cells do: a second false alarm (found by the whole check script, not
+  by the tests of the stage). The scale therefore also includes Σ |q| V,
+  the source of the total energy summed over the cells without sign; the
+  table lists it inside as `exchange between the parts, Σ |q| V`. Do not
+  widen the tolerance for such a case: the scale is what was wrong.
+- **The flux relative to a moving wall is not exactly zero.** The mass
+  flux of the wall takes the density of the boundary of the current outer
+  iteration, the grid flux the face density of the last refresh; what is
+  left (2·10⁻⁹ of ρ u A at the pushed piston) shows as a tiny `convected
+  enthalpy` of the wall in the first-law table. It is the tolerance of
+  the outer iterations: do not assert zero, assert it small against the
+  work.
+- **Snapshots of a tube for a picture over place and time must be close
+  enough in time.** With a snapshot every 20 steps the shock moved eight
+  cells between two of them and the interpolated map showed a saw-tooth
+  along the shock; every 5 steps (two cells) it is a line.

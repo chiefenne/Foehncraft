@@ -29,6 +29,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 397g | [Set the boundaries of a compressible flow: a total state at the inlet, a mass flow, a back pressure, open ends that let sound out](#all-speed-boundaries) |
 | 397h | [Compute a flow with shocks: the hybrid flux, a shock tube against its exact solution, and time steps that converge](#all-speed-shock-flux) |
 | 397i | [Set up a supersonic inflow: a wedge and an expansion corner against their exact solutions, and the pressure solve at supersonic speed](#all-speed-supersonic-inflow) |
+| 397j | [Run a compressible gas on a moving mesh: pistons, the work of a moving wall in the first law, and what a piston that starts at once leaves behind](#all-speed-moving-mesh) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -1397,9 +1398,9 @@ target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap
 ```
 
 **One command checks all of it.** It builds foehn, runs the tests of the
-all-speed form, the cases of gallery 397c to 397i and their pictures,
+all-speed form, the cases of gallery 397c to 397j and their pictures,
 and prints one line per step with the numbers of these recipes against
-the exact solutions, then `ALL 37 STEPS PASSED`:
+the exact solutions, then `ALL 43 STEPS PASSED`:
 
 ```
 python3 tools/check/all_speed.py
@@ -1570,8 +1571,8 @@ target/release/foehn flow examples/cases/flow/sound_pulse_open_tube.toml --out o
 ```
 
 **One command checks all of it** (the build, the tests, the cases of
-gallery 397c to 397i against their exact solutions, the pictures; one
-line per step and `ALL 37 STEPS PASSED`):
+gallery 397c to 397j against their exact solutions, the pictures; one
+line per step and `ALL 43 STEPS PASSED`):
 
 ```
 python3 tools/check/all_speed.py
@@ -1708,8 +1709,8 @@ target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/noz
 ```
 
 **One command checks all of it** (the build, the tests, the cases of
-gallery 397c to 397i against their exact solutions, the pictures; one
-line per step and `ALL 37 STEPS PASSED`):
+gallery 397c to 397j against their exact solutions, the pictures; one
+line per step and `ALL 43 STEPS PASSED`):
 
 ```
 python3 tools/check/all_speed.py
@@ -1827,8 +1828,177 @@ python3 -m tools.plot.wedge_exact output/wedge output/expansion
 ```
 
 **One command checks all of it** (the build, the tests, the cases of
-gallery 397c to 397i against their exact solutions, the pictures; one
-line per step and `ALL 37 STEPS PASSED`):
+gallery 397c to 397j against their exact solutions, the pictures; one
+line per step and `ALL 43 STEPS PASSED`):
+
+```
+python3 tools/check/all_speed.py
+```
+
+<a id="all-speed-moving-mesh"></a>
+## 397j. Run a compressible gas on a moving mesh: pistons, the work of a moving wall in the first law, and what a piston that starts at once leaves behind
+
+**When.** A gas whose pressure waves or whose compression matter, in a
+volume that changes: a piston that drives or follows a wave, a cylinder
+that is compressed, a wall that pushes gas through a gap. The cases and
+their numbers are in [gallery
+397j](../gallery/energy.md#all-speed-moving-mesh). For a slow compression
+of a closed volume without waves the low-Mach form with one
+thermodynamic pressure ([recipe
+296](moving-solids.md#deforming-mesh)) is enough and takes larger time
+steps.
+
+**Two tables, nothing new to learn.** The mesh moves by `[mesh_motion]`
+as in recipe 296, the gas is compressible by `[energy] density =
+"compressible"` as in [recipe 397c](#all-speed-compressible):
+
+```toml
+[constants]
+speed = 200.0     # of the piston, m/s
+length = 1.0
+
+[mesh_motion]
+# the wall at x = 0 moves at `speed`, the wall at x = length stays, the nodes between follow evenly
+displacement = ["speed * t * (1 - x / length)", 0.0, 0.0]
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[boundary.xmin]
+type = "wall"           # the piston: a wall moves with its nodes
+[boundary.xmin.energy]
+heat_flux = 0.0
+```
+
+A wall needs no velocity: it moves with its nodes, and the gas at it
+moves with the wall. `x`, `y`, `z` in the displacement are the places of
+the nodes in the mesh file, `t` the time.
+
+**Choose the time step by the waves.** A wave you want to keep needs an
+acoustic Courant number near or below one (the run prints it; above one
+it lists CMP010): the two tube cases take Δt = 2 µs on cells of 2.5 mm.
+A slow compression without waves of interest runs far above it: the
+closed cylinder takes 100 steps per period at an acoustic Courant number
+of 1700 and more and is on the isentrope to 2 × 10⁻⁴.
+
+**With a shock:** `[compressible] flux = "hybrid"` ([recipe
+397h](#all-speed-shock-flux)), `[solver.momentum] relaxation = 0.7` and
+enough outer iterations per step for the mass account to close: 30 for
+the pushed piston (with 25 a few steps stay open at 3 × 10⁻⁸, BAL001).
+An expansion needs the default flux only.
+
+**Read the work of the wall.** The first-law table of the log, of
+`flow.md` and of `flow.json` (`solves[].balance.first_law` for the last
+step in W, `first_law_run` for the run in J) has a row per moving
+boundary:
+
+```
+E_work    work on the fluid                                 3.785605E-01 J
+  xmin work on the moving wall                              3.785605E-01 J
+dE/dt     change of the content                             3.785605E-01 J
+  enthalpy                                                  3.899693E-01 J
+  kinetic energy                                            9.997687E-02 J
+  pressure, −p V                                           -1.113857E-01 J
+```
+
+- `work on the moving wall` is −∫ p dV of that boundary, positive when
+  the wall compresses the gas. `balance.csv` has the sum of the work rows
+  of every step in the column `E_work` and the change of the content in
+  `dE_dt`.
+- The content is the total energy of the gas, enthalpy + kinetic energy
+  − p V (the internal plus the kinetic energy). With `conservative: true`
+  in `flow.json` the table is this one; a case without
+  `density = "compressible"` keeps the table of [gallery
+  387c](../gallery/energy.md#first-law).
+- An inlet or an outlet shows `convected enthalpy` and
+  `kinetic energy convected`; the work of the pressure on an open
+  boundary is inside the enthalpy.
+- `Inside (listed, not summed)`: the kinetic energy that friction and
+  the scheme (a shock) turn into heat. It does not leave the gas. The row
+  `exchange between the parts, Σ |q| V` is what the cells move between
+  enthalpy, kinetic energy and p V, summed without sign: the balance is
+  measured against it too, because in a sound wave the other rows cancel
+  between the compressed and the expanding cells.
+- A step whose table does not close to `[balance] tolerance_energy` is
+  warned (BAL004), as for every other case.
+
+**The sum over a run and the state.** The table of the run adds the
+rates at the ends of the steps times Δt. With `scheme = "bdf1"` that is
+exactly the total energy at the end less that at the start
+(`density.compressible.total_energy`, `total_energy_start` in
+`flow.json`). With `bdf2` each step closes with the weights of BDF2 and
+the sum differs from the difference of the states by about half the
+change of one step (0.30056 J against 0.30021 J for the compression of
+the cylinder). For an energy over a cycle from a BDF2 run, take the
+table; for a comparison with the states, run BDF1.
+
+**Start a piston smoothly if the gas next to it matters.** A piston
+whose velocity jumps at t = 0 leaves the cells next to it wrong for the
+rest of the run: 9 to 13 K too warm at the pushed piston, 8 K and a
+35 m/s behind a piston pulled away at once. The pressure is
+right there and the waves are right everywhere; it is the first few
+cells only. A ramp over a few hundred time steps removes it:
+
+```toml
+[constants]
+speed = 150.0
+ramp = 0.0004     # s
+length = 1.0
+
+[mesh_motion]
+# speed ½ U (1 − cos πt/t_r) up to t_r, then U; the place is its integral
+displacement = [
+  "-speed * (min(t, ramp) / 2 - ramp / (2 * pi) * sin(pi * min(t, ramp) / ramp) + t - min(t, ramp)) * (1 - x / length)",
+  0.0,
+  0.0,
+]
+```
+
+**Compare with the exact flow.**
+
+```
+python3 -m tools.plot.piston_exact output/piston_shock output/piston_expansion output/piston_cycle
+```
+
+prints, for a run of one of the three piston cases (also with another
+speed, ramp or compression in `[constants]`), the exact state and what
+the run has: the state behind the shock, the place of the shock in cells
+and the overshoot; the mean and the largest differences from the simple
+wave and the entropy; the top dead centre and the end of the period
+against the isentrope; and for each the work on the moving wall against
+the change of the content. Without a run it prints the three exact
+solutions. The functions `piston_shock`, `simple_wave` (exact for any
+path of a piston that only speeds up) and `isentrope` are plain Python.
+
+**A picture over place and time.** `fields_every = 5` in `[output]`
+writes `fields_000005.vtkhdf`, `fields_000010.vtkhdf`, …;
+`tools/plot/piston_flow.py` stacks them to the maps of the gallery. The
+140 snapshots of the pushed piston take 60 MB; remove the key when you
+do not need them.
+
+**What does not run yet.**
+
+- A restart and several ranks with the all-speed form (stage AS4c), a
+  GPU (AS5), turbulence (AS8), gravity.
+- A motion bundle with more than one epoch (CMP001): the hand-over at
+  an event does not carry the time levels of the all-speed form yet. A
+  bundle of one epoch runs through the same code as a displacement but
+  has no case of its own.
+- No case has an inlet or an outlet on a boundary that moves, or a
+  moving wall with heat transfer.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/compressible_piston_shock.toml --out output/piston_shock
+target/release/foehn flow examples/cases/flow/compressible_piston_expansion.toml --out output/piston_expansion
+target/release/foehn flow examples/cases/flow/compressible_piston_adiabatic.toml --out output/piston_cycle
+python3 -m tools.plot.piston_exact output/piston_shock output/piston_expansion output/piston_cycle
+```
+
+**One command checks all of it** (the build, the tests, the cases of
+gallery 397c to 397j against their exact solutions, the pictures; one
+line per step and `ALL 43 STEPS PASSED`):
 
 ```
 python3 tools/check/all_speed.py

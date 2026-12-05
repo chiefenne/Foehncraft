@@ -208,6 +208,26 @@ account. In a reacting flow the heat release of the reactions is the
 source row `reaction heat release`, apart from `heat sources` (q''' of the
 case, Φ, dp₀/dt). The run sums the heat
 balances of the `[output] history_every` steps. Both are additive.
+With the all-speed form (`[energy] density = "compressible"`, step 33,
+stage AS4) the entry of the domain has `conservative: true` and is the
+first law of the conserved total energy, enthalpy + kinetic energy − pV:
+the work rows are `work on the moving wall` (the pressure on the faces of
+a boundary that moves with the mesh) and `viscous work`, each with its
+`boundary`; the rows through the boundaries are `conduction`, `convected
+enthalpy` and `kinetic energy convected`; the storage rows are `enthalpy`,
+`kinetic energy` and `pressure, −p V`; the `internal` rows `viscous
+dissipation, kinetic to heat` and `numerical dissipation, kinetic to
+heat` stay inside the total and are not summed (`numerical_dissipation`
+is zero), and so does `exchange between the parts, Σ |q| V`: what the
+cells move between enthalpy, kinetic energy and pV, summed without sign.
+`relative` is measured against the largest of the groups, of the storage
+rows and of that exchange (in a sound wave the compressed and the
+expanding cells cancel in every other row). The heat balance of the
+temperature (`scalars[].energy`) then has `total_energy`: the `source` of
+the total energy in the temperature equation, `exchange` (Σ |q V| of the
+same source over the cells) and the parts `pressure_storage`,
+`kinetic_storage`, `enthalpy_levels` and, per entry of `boundaries`,
+`wall_work`, `kinetic_flow` and `viscous_work` (W; one rank).
 
 ## Divergence report (D63)
 

@@ -30,6 +30,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 397g | [A nozzle with a normal shock: total conditions at the inlet, a supersonic outlet, and open ends that let sound out](#all-speed-boundaries) | step 33 | `total_temperature`, `non_reflecting`, `relaxation_length`, `[compressible] limiter`, `time.max_acoustic_cfl`, fields `mach` … `entropy`, CMP004–CMP007 |
 | 397h | [Shocks without ringing: the hybrid flux in a nozzle and in four shock tubes](#all-speed-shock-flux) | step 33 | `[compressible] flux = "hybrid"`, `blending_threshold`, `[analytic] type = "shock-tube"`, field `flux_blending`, CMP008 |
 | 397i | [A wedge and an expansion corner at Mach 2: the supersonic inflow against the oblique shock and the Prandtl–Meyer fan](#all-speed-supersonic-inflow) | step 33 | `velocity-inlet` with `pressure`, `flow.json` `supersonic_inflow`, `blending_held`, `pressure_solves_at_limit`, CMP011, CMP012 |
+| 397j | [Pistons in a gas: a shock, an expansion wave and a closed cylinder on a moving mesh, with the work of the piston in the first law](#all-speed-moving-mesh) | step 33 | `[mesh_motion]` with `density = "compressible"`, first-law rows `work on the moving wall`, `kinetic energy convected`, `pressure, −p V`, `fields_every` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -1661,6 +1662,131 @@ target/release/foehn flow examples/cases/flow/expansion_corner_mach2.toml --out 
 pip install matplotlib h5py numpy
 python3 -m tools.plot.wedge_exact output/wedge output/wedge_pb output/expansion
 python3 -m tools.plot.wedge_flow docs/figures/gallery output/wedge output/wedge_pb output/expansion
+```
+
+---
+
+<a id="all-speed-moving-mesh"></a>
+## 397j. Pistons in a gas: a shock, an expansion wave and a closed cylinder on a moving mesh, with the work of the piston in the first law
+
+<img src="../figures/gallery/piston_waves.png" alt="Four maps over the place x along a tube (horizontal) and the time (vertical, upwards). Top row, a piston pushed into the gas at 200 m/s: a grey triangle on the left, bounded by a straight line from x = 0 at the start to 0.28 m after 1.4 ms, is where the piston has been. Top left, the pressure over that of the start: dark red (2.13) in a wedge between the piston line and a second, flatter straight line that reaches 0.68 m after 1.4 ms, blue (1.0) to the right of it; a dashed black line, the exact path of the shock, lies exactly on the sharp border of the two colours. Top right, the temperature: orange-red (377 K) in the same wedge, blue (300 K) outside, and a thin dark red line (390 K) along the piston. Bottom row, a piston pulled away at 150 m/s: the grey area on the left is bounded by a line that leaves x = 0 with a smooth curve and runs straight to −0.27 m after 2 ms. Bottom left, the pressure: red (1.0) on the right, then a fan of colour bands (orange, yellow, green, light blue, dark blue) that opens from the origin, and uniform violet blue (0.53) between the fan and the piston; two dashed black lines mark the first and the last sound wave of the exact fan, and the colours change between them. Bottom right, the velocity of the gas with the same fan: red (zero) on the right, violet blue (−150 m/s) at the piston" width="800" height="537">
+
+<img src="../figures/gallery/piston_profiles.png" alt="Six plots along the tube at the end of the two runs, dots for the 400 cells and a black line for the exact solution. Top row, the pushed piston after 1.4 ms: the pressure is a step from 216 kPa to 101 kPa at x = 0.68 m, which the dots cross in about five cells with one dot at 219 kPa before the step; the velocity is the same step from 200 m/s to zero, with the first dot at the piston at 192 m/s; the temperature is a step from 377 K to 300 K, and the first few dots at the piston rise to 390 K. Bottom row, the pulled piston after 2 ms: pressure, velocity and temperature are flat at 53.8 kPa, −150 m/s and 250.4 K from the piston at −0.27 m to x = 0.24 m, rise in a slightly curved ramp to 101.3 kPa, zero and 300 K at 0.69 m and stay there; the dots lie on the black lines, with rounded corners at both ends of the ramp" width="800" height="434">
+
+<img src="../figures/gallery/piston_cycle.png" alt="Three plots of the closed cylinder. Left, the pressure against the volume over the start volume on logarithmic axes: a straight black line, the isentrope, from 101 kPa at the full volume to 705 kPa at a quarter; red dots for the piston moving in and open blue dots for the piston moving out lie on it. Middle, the distance of p V^gamma from its start value over the time, in units of 0.0001: it rises to 5 at 0.35 s, falls to −1.7 at the top dead centre at 0.5 s, rises to 5.4 at 0.67 s and ends at 0.6. Right, the power over the time: a thick light red curve, the work on the moving wall, rises from zero to 1130 mW at 0.38 s, crosses zero at 0.5 s, falls to −1130 mW at 0.62 s and returns to zero; a dashed black curve, the change of the total energy of the gas, lies exactly on it" width="800" height="256">
+
+**The all-speed form on a deforming mesh (step 33, stage AS4).** The
+mesh of stage MS0 moves by a displacement, `[mesh_motion] displacement`;
+with `[energy] density = "compressible"` the gas on it now has its local
+pressure, stores mass and follows the total energy. Every face sweeps a
+volume in every step. What flows through a face is counted relative to
+it; the pressure does work on every moving face, and on a wall that
+moves with the mesh that work is the work of the wall on the gas. Three
+pistons with exact solutions check it.
+
+**A piston pushed in (check V7c).** `compressible_piston_shock.toml`:
+the wall at the left end of a tube of 1 m moves into gas at rest
+(101 325 Pa, 300 K) at 200 m/s from t = 0. A shock runs ahead of it, and
+the gas between piston and shock moves with the piston. The 400 cells
+are compressed evenly between the piston and the far wall, so the shock
+crosses cells that move. With `flux = "hybrid"`, after 1.4 ms:
+
+| | exact | run |
+|---|---|---|
+| Shock Mach number, shock speed | 1.4036, 487.34 m/s | shock 0.03 cells from its place (0.6823 m) |
+| Pressure behind the shock | 216.01 kPa | 215.98 kPa |
+| Temperature behind the shock | 377.08 K | 376.99 K |
+| Velocity of the gas | 200 m/s | 199.98 m/s |
+| Largest pressure above the exact one, of the jump | – | 2.7 % |
+| Mass of the gas | kept | to 5 × 10⁻⁹ |
+
+**A piston pulled away (check V7d).** `compressible_piston_expansion.toml`:
+the same wall moves away from the gas and reaches 150 m/s smoothly in
+0.4 ms. The gas expands in a simple wave: every sound wave that leaves
+the piston keeps the velocity the piston had then and runs along a
+straight line, which gives the exact flow for any path of the piston.
+The mesh is stretched by 27 %; the case runs with the default flux (an
+expansion has no shock). After 2 ms the mean differences from the exact
+wave are 1.3 × 10⁻⁴ of the start pressure, 0.04 m/s and 0.014 K (largest
+at the head of the wave: 2.8 × 10⁻³, 0.7 m/s, 0.24 K); the gas at the
+piston has 53 830.9 Pa against the exact 53 830.8 Pa, and its entropy
+stays within −0.4 and +0.9 J/(kg K) (the shock above adds 26).
+
+**A closed cylinder (bottom picture, check V7b).**
+`compressible_piston_adiabatic.toml` is the cylinder of [gallery
+296](moving-solids.md#deforming-mesh) with the all-speed form: a piston compresses the gas
+to a quarter of its volume in half a second and lets it out again. A
+slow compression without heat is isentropic, p V^γ = const:
+
+| | isentrope | 100 steps per period | 200 steps |
+|---|---|---|---|
+| Pressure at the top dead centre | 705.50 kPa | 705.38 kPa (−1.7 × 10⁻⁴) | −5.0 × 10⁻⁵ |
+| Temperature at the top dead centre | 522.21 K | 522.12 K | |
+| Pressure after the period | 101.325 kPa | +6 × 10⁻⁵ | |
+| Mass | kept | to 10⁻¹² | |
+
+The error falls with the square of the time step (BDF2).
+
+**The first law, with the work of the piston.** The energy equation of
+the all-speed form is that of the total energy, so its balance is the
+first law of E = Σ V (ρ (h + ½|u|²) − p). Every time step and the run
+print it; for the pushed piston, over the run:
+
+```
+Energy balance, first law, run of 1.4000E-03 s: domain (total energy, enthalpy + kinetic − p V)
+
+E_in      through the boundaries                            1.053624E-10 J
+E_out     through the boundaries                            2.093961E-35 J
+E_source  volume sources                                    0.000000E+00 J
+E_work    work on the fluid                                 3.785605E-01 J
+  xmin work on the moving wall                              3.785605E-01 J
+dE/dt     change of the content                             3.785605E-01 J
+  enthalpy                                                  3.899693E-01 J
+  kinetic energy                                            9.997687E-02 J
+  pressure, −p V                                           -1.113857E-01 J
+Balance = E_in − E_out + E_source + E_work − dE/dt         -2.949331E-09 J
+Inside (listed, not summed)
+  numerical dissipation, kinetic to heat                    2.144912E-02 J
+```
+
+The piston does 0.3786 J on the gas (p u A t = 0.3780 J for the state
+behind the shock, plus the start); a quarter of it is kinetic energy of
+the gas that now moves. The row at the bottom is what the shock turns
+from kinetic energy into heat, 0.0214 J: it stays inside the gas, so it
+is listed and not summed. The gas of the pulled piston does 0.0928 J on
+its piston, the fall of its total energy to 10⁻¹⁰ J, and each step of
+the closed cylinder closes to 3 × 10⁻¹⁰ of the work of its piston (right
+plot of the bottom picture). The check of every time step (BAL004) is
+now on for the all-speed form.
+
+**A uniform stream on a swinging mesh (check V7a).**
+`compressible_moving_mesh_free_stream.toml`: gas flows at 100 m/s
+through a channel whose inner nodes swing by 3 cm, 2000 times per second,
+so that faces move at up to 377 m/s, faster than sound. Velocity,
+pressure and temperature stay uniform to 10⁻¹² m/s, 6 × 10⁻¹⁰ Pa and
+8 × 10⁻¹³ K. This check found a defect of stage MS0 in the low-Mach form
+with a variable density (the first outer iteration of a step convected
+with the flux relative to a mesh at rest), which is fixed.
+
+**What the pictures also show.** The thin dark line along the pushed
+piston in the temperature map, and the first dots of the profiles: the
+three cells next to the piston stay 13, 11 and 9 K too warm, and the
+first is 8 m/s slower than the piston. The velocity of that piston jumps
+at t = 0; the cells next to it move with the gas, nothing is convected
+through them, and the pressure there is right, so nothing removes the
+error of the first steps (the wall heating of Noh 1987). The pulled
+piston starts smoothly and has none. More in [recipe
+397j](../recipes/energy.md#all-speed-moving-mesh).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/compressible_piston_shock.toml --out output/piston_shock
+target/release/foehn flow examples/cases/flow/compressible_piston_expansion.toml --out output/piston_expansion
+target/release/foehn flow examples/cases/flow/compressible_piston_adiabatic.toml --out output/piston_cycle
+target/release/foehn flow examples/cases/flow/compressible_moving_mesh_free_stream.toml --out output/swinging
+pip install matplotlib h5py numpy
+python3 -m tools.plot.piston_exact output/piston_shock output/piston_expansion output/piston_cycle
+python3 -m tools.plot.piston_flow docs/figures/gallery output/piston_shock output/piston_expansion output/piston_cycle
 ```
 
 ---

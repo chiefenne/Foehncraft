@@ -1,8 +1,9 @@
 //! All-speed compressible flow (step 33, D414 to D420): stage AS1, the
 //! density of the local pressure and the compressible pressure equation,
 //! stage AS1b, the same terms in the coupled algorithm, stage AS2, the
-//! conservative total energy, and stage AS3, the upwind-biased face
-//! density and the boundaries of a high-speed flow.
+//! conservative total energy, stage AS3, the upwind-biased face density
+//! and the boundaries of a high-speed flow, and stage AS4, the deforming
+//! mesh and the ledger of the total energy.
 //!
 //! Switched on by `[energy] density = "compressible"`; without it nothing
 //! here runs and every case is bit for bit as before (D418).
@@ -129,15 +130,51 @@
 //! p_b = [p_bⁿ + ρ c (u_n − u_nⁿ) + Δt K p_∞]/(1 + Δt K) with
 //! K = [`NON_REFLECTING_SIGMA`] c (1 − M²)/L and L the relaxation length.
 //!
+//! **Deforming mesh (stage AS4).** On a mesh that moves (stage MS0,
+//! [`crate::motion`]) a face sweeps the volume Ḟ_f per time and the
+//! continuity of a cell is d(ρV)/dt + Σ_f ±(ṁ_f − ρ_f Ḟ_f) = 0, with the
+//! volume of every time level and Σ_f ±Ḟ_f = dV/dt exactly (the space
+//! conservation law). The pressure correction keeps its form with the
+//! volume of the new level in the storage term and the relative flux
+//! ṁ* − ρ*_f Ḟ_f in the convection term and its upwind direction; the
+//! Mach number of a face (upwind-biased density, shock flux) is that of
+//! the flow relative to it. The conservative total energy of a moving
+//! cell,
+//!
+//! ```text
+//! d(ρEV)/dt + Σ_f (ṁ_f − ρ_f Ḟ_f)(h + ½|u|²)_f + Σ_f p_f Ḟ_f = Σ_f λ ∇T·S + Σ_f (τ·u)_f·S ,
+//! ```
+//!
+//! has the work of the pressure on the moving faces as its new term (on a
+//! wall that moves with the mesh the relative flux is zero and p Ḟ_f is
+//! the work of the wall). In the source of the temperature equation
+//! V ∂p/∂t becomes d(pV)/dt − Σ_f p_f Ḟ_f, which the space conservation
+//! law turns into Σ_i b_i V^i (p^i − p)/Δt − Σ_f (p_f − p) Ḟ_f with the
+//! weights b_i and the volumes V^i of the old levels (the operating
+//! pressure drops out, and a uniform state gives zero to round-off); the
+//! masses of the levels are ρ^i V^i and the convecting flux is the
+//! relative one. The state of the form goes along when the solver is
+//! built again on the moved mesh (`State::moved`).
+//!
+//! **Ledger (stage AS4).** `Flow::total_energy_source` also sums what the
+//! source is made of ([`EnergyParts`]): the storage of pV and of the
+//! kinetic energy, the kinetic energy the flow carries through each
+//! boundary, the work of the pressure on each moving wall and the viscous
+//! work on each boundary. The heat balance books them as parts of its
+//! heat sources, and the first-law summary of the domain
+//! ([`crate::first_law`]) then is that of the total energy
+//! Σ V (ρ (h_s + ½|u|²) − p): its change against conduction, the enthalpy
+//! and kinetic energy the flow carries and the work on the walls, closed
+//! to the tolerance of the outer iterations in every time step (BAL004).
+//!
 //! **Not yet.** The compressible terms are assembled on the host from
 //! device buffers; the kernels come with the GPU stage AS5. [`validate`]
 //! refuses what the form does not run with yet (CMP001), a restart among
 //! it: the file of a time step holds the density levels of the low-Mach
-//! form (engine stage EN1); for the all-speed form (stage AS4) it has to
-//! hold pⁿ⁻¹ and Kⁿ⁻¹ of `Levels` beside ρⁿ⁻¹. The
-//! first-law frame of a run still has the rows of the low-Mach form, and
-//! its check (BAL004) is off in a time step; the rows of the total energy
-//! come with the ledger of stage AS4.
+//! form (engine stage EN1); for the all-speed form (stage AS4c) it has to
+//! hold pⁿ⁻¹ and Kⁿ⁻¹ of `Levels` beside ρⁿ⁻¹. Several ranks come with
+//! the same stage, and a motion bundle with events (several epoch meshes)
+//! with the engine track.
 
 use crate::case::FlowCase;
 use crate::density::{DensityModel, ThermodynamicPressure};
@@ -163,6 +200,10 @@ pub struct State {
     /// The predicted fluxes of the last [`Flow::compressible_rows`], for
     /// the flux correction of the same corrector.
     flux: Vec<f64>,
+    /// On a deforming mesh (stage AS4): those fluxes relative to the
+    /// moving faces, ṁ − ρ_f Ḟ_f, which carry the density of the pressure
+    /// equation (`None` on a mesh at rest).
+    relative: Option<Vec<f64>>,
     /// The multigrid hierarchy of the pressure matrix: set up (`true`),
     /// failed at the last setup (`false`: Jacobi until the next rebuild) or
     /// not tried yet.
@@ -203,6 +244,9 @@ pub struct State {
     saved: Option<Option<Levels>>,
     /// The total energy of the domain at the first step start (J).
     energy_start: Option<f64>,
+    /// The parts of the last total-energy source, for the ledger (stage
+    /// AS4).
+    parts: Option<EnergyParts>,
     /// γ = c_p/c_v and the absolute pressure per cell (with the halo) at
     /// the last density refresh: the speed of sound √(γ p/ρ) (stage AS3).
     gamma: Vec<f64>,
@@ -226,6 +270,65 @@ pub struct State {
     reflecting: Vec<String>,
     /// The shock flux of `[compressible] flux = "hybrid"` (stage AS3b).
     pub shock: Option<Shock>,
+}
+
+/// What the source of the total energy of one outer iteration
+/// (`Flow::total_energy_source`) is made of, summed over
+/// the cells (W): the terms that turn the heat balance of the temperature
+/// equation into the first law of the total energy
+/// Σ V (ρ (h_s + ½|u|²) − p) (stage AS4). With the continuity closed in
+/// every cell,
+///
+/// ```text
+/// source = pressure_storage + Σ wall_work − kinetic_storage
+///          + Σ kinetic_flow + Σ viscous_work + enthalpy_levels .
+/// ```
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EnergyParts {
+    /// The whole source Σ q V.
+    pub source: f64,
+    /// Σ |q V|: what the cells exchange between the enthalpy, the kinetic
+    /// energy and pV. In a sound wave the cells that are compressed and
+    /// those that expand cancel in every sum over the domain; this is the
+    /// size of what cancels, the scale the closure of the first law is
+    /// measured against.
+    pub exchange: f64,
+    /// d(pV)/dt with the absolute pressure and the weights of the time
+    /// scheme (zero in a steady run).
+    pub pressure_storage: f64,
+    /// d(ρ V ½|u|²)/dt with the weights of the time scheme.
+    pub kinetic_storage: f64,
+    /// Σ_i b_i (M − M^i)(h^i − h)/Δt: what the storage of the heat
+    /// balance, M dh/dt + h dM/dt, is above d(M h)/dt with the weights of
+    /// the time scheme.
+    pub enthalpy_levels: f64,
+    /// Per boundary face: the work of the pressure on the moving face,
+    /// −p Ḟ_f (into the gas; zero on a face at rest).
+    pub wall_work: Vec<f64>,
+    /// Per boundary face: the kinetic energy the flow carries in, −ṁ K_f.
+    pub kinetic_flow: Vec<f64>,
+    /// Per boundary face: the work of the viscous stress on the boundary
+    /// velocity.
+    pub viscous_work: Vec<f64>,
+}
+
+impl State {
+    /// The parts of the last total-energy source (`None` before the first
+    /// one).
+    pub fn energy_parts(&self) -> Option<&EnergyParts> {
+        self.parts.as_ref()
+    }
+
+    /// The state goes on with the solver of a moved mesh (a deforming
+    /// mesh, stage AS4: the same cells and faces): the multigrid hierarchy
+    /// and the fluxes of the last pressure matrix belong to the old one.
+    pub(crate) fn moved(&mut self) {
+        self.multigrid = None;
+        self.amg = false;
+        self.setup_matrix = None;
+        self.flux.clear();
+        self.relative = None;
+    }
 }
 
 /// What [`crate::simplec::Flow::total_energy_source`] returns: the source
@@ -621,8 +724,6 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             Some(("immersed bodies yet", "immersed"))
         } else if case.radiation.is_some() || case.circuits.is_some() {
             Some(("radiation or circuits yet", "radiation"))
-        } else if case.mesh_motion.is_some() {
-            Some(("a deforming mesh yet (stage AS4)", "mesh_motion"))
         } else if e.acceleration.is_some() || e.cycle.is_some() || e.frozen_flow.is_some() {
             Some((
                 "[energy.acceleration], [energy.cycle] or [energy.frozen_flow]",
@@ -634,12 +735,12 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                 "run.backend",
             ))
         } else if case.run.ranks.iter().any(|&r| r > 1) {
-            Some(("several ranks yet (stage AS4)", "run.ranks"))
+            Some(("several ranks yet (stage AS4c)", "run.ranks"))
         } else if case.run.restart.is_some() {
             // (the restart file of a time step holds the density levels
             // of the low-Mach form, engine stage EN1, not pⁿ⁻¹ and Kⁿ⁻¹)
             Some((
-                "a restart yet (stage AS4): a restart file does not hold the pressure and the \
+                "a restart yet (stage AS4c): a restart file does not hold the pressure and the \
                  kinetic energy of the old time level",
                 "run.restart",
             ))
@@ -700,6 +801,29 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The all-speed form on a motion bundle with `epochs` epoch meshes: one
+/// epoch only (CMP001). At an event the state is handed over to the mesh
+/// of the next epoch (engine stage EN1), and that hand-over carries the
+/// density levels of the low-Mach form, not the pressure and the kinetic
+/// energy of the old time level.
+pub fn validate_bundle(case: &FlowCase, epochs: usize) -> Result<()> {
+    if !wanted(case) || epochs <= 1 {
+        return Ok(());
+    }
+    Err(diag::err(
+        Diagnostic::new(
+            diag::CMP_UNSUPPORTED,
+            format!(
+                "[energy] density = \"compressible\" (the all-speed form, step 33) does not run \
+                 with a motion bundle of {epochs} epochs yet: the hand-over at an event does not \
+                 carry the time levels of the form (the engine track); a bundle of one epoch \
+                 runs"
+            ),
+        )
+        .key("mesh_motion.bundle"),
+    ))
 }
 
 /// The checks of the keys of the all-speed form that hold for every case:
@@ -948,6 +1072,27 @@ pub fn attach(fl: &mut Flow, case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> R
     Ok(())
 }
 
+/// The fluxes `m` relative to the moving faces of `grid`, ṁ − ρ_f Ḟ_f with
+/// the face densities `rho_face` (`None` on a mesh at rest, and before the
+/// volume rates of a step are set).
+fn relative_flux(
+    grid: Option<&crate::motion::Grid>,
+    m: &[f64],
+    rho_face: &[f64],
+) -> Option<Vec<f64>> {
+    let rate = &grid?.rate;
+    if rate.len() != m.len() || rho_face.len() < m.len() {
+        return None;
+    }
+    Some(
+        m.iter()
+            .zip(rate)
+            .zip(rho_face)
+            .map(|((m, r), rho)| m - rho * r)
+            .collect(),
+    )
+}
+
 /// The mass flux density −ρ u_b·n̂ (kg/(m² s), into the domain) of boundary
 /// face `fb` with the boundary velocity `ub` and the density `rho`.
 fn inlet_flux(disc: &Discretisation, ub: &[Vec<f64>; 3], fb: usize, rho: f64) -> f64 {
@@ -1181,8 +1326,15 @@ impl Flow {
             .compressible
             .as_deref()
             .is_some_and(|st| st.energy_start.is_none());
+        // (on a deforming mesh the fields of level n are on the mesh of
+        // level n + 1 already: their energy takes the volumes of level n)
         let energy = if first {
-            Some(self.total_energy()?)
+            let old = self
+                .grid
+                .as_deref()
+                .map(|g| g.old_volumes()[0].to_vec())
+                .filter(|v| v.len() >= nc);
+            Some(self.total_energy_in(old.as_deref())?)
         } else {
             None
         };
@@ -1782,6 +1934,12 @@ impl Flow {
     /// absolute pressure and h_s from [`crate::energy::H_REF_T`] (J);
     /// `None` without the all-speed form.
     pub(crate) fn total_energy(&mut self) -> Result<Option<f64>> {
+        self.total_energy_in(None)
+    }
+
+    /// [`Flow::total_energy`] with the cell volumes `volume` (those of the
+    /// mesh without them).
+    fn total_energy_in(&mut self, volume: Option<&[f64]>) -> Result<Option<f64>> {
         if self.compressible.is_none() {
             return Ok(None);
         }
@@ -1797,11 +1955,10 @@ impl Flow {
         let Some(h) = st.enthalpy.as_ref() else {
             return Ok(None);
         };
+        let volume = volume.unwrap_or(&self.disc.cell_volume);
         let mut sum = foehncraft_core::exact::ExactSum::new();
         for c in 0..nc {
-            sum.add(
-                self.disc.cell_volume[c] * (den.rho[c] * (h.at(t[c]) + k[c]) - (st.p_op + p[c])),
-            );
+            sum.add(volume[c] * (den.rho[c] * (h.at(t[c]) + k[c]) - (st.p_op + p[c])));
         }
         Ok(Some(sum.value()))
     }
@@ -1809,8 +1966,9 @@ impl Flow {
     /// The source of the energy equation per cell (W/m³) that makes its
     /// residual the one of the conservative total energy (stage AS2, the
     /// module text), with the fields of this outer iteration: the
-    /// convecting mass fluxes `conv`, the pressure and the velocity after
-    /// the pressure correction, the velocity gradients of its start.
+    /// convecting mass fluxes `conv` (on a deforming mesh those relative
+    /// to the moving faces, stage AS4), the pressure and the velocity
+    /// after the pressure correction, the velocity gradients of its start.
     /// `None` without the all-speed form or without an energy equation.
     pub(crate) fn total_energy_source(&mut self, conv: Buf) -> Result<Option<EnergySource>> {
         if self.compressible.is_none() || self.density.is_none() {
@@ -1822,7 +1980,8 @@ impl Flow {
         let (nc, ni, nf) = (self.disc.n_cells, self.disc.n_interior, self.disc.n_faces);
         t.truncate(nc);
         let m = self.dev.download(conv)?;
-        let p = self.dev.download(self.f.p)?;
+        let p = self.dev.download_with_halo(self.f.p)?;
+        let pb = self.dev.download(self.f.pb)?;
         let mu = self.dev.download(self.dev.face_viscosity())?;
         let (fu, fb, fg) = (self.f.u, self.f.ub, self.f.grad_u);
         let mut u = Vec::with_capacity(3);
@@ -1889,6 +2048,18 @@ impl Flow {
             _ => kc[c],
         };
         let mut q = vec![0.0; nc];
+        // the parts of the source for the ledger (stage AS4)
+        let mut parts = EnergyParts {
+            wall_work: vec![0.0; nf - ni],
+            kinetic_flow: vec![0.0; nf - ni],
+            viscous_work: vec![0.0; nf - ni],
+            ..Default::default()
+        };
+        let (mut p_storage, mut k_storage, mut h_levels) = (
+            foehncraft_core::exact::ExactSum::new(),
+            foehncraft_core::exact::ExactSum::new(),
+            foehncraft_core::exact::ExactSum::new(),
+        );
         let (xc, sf) = (&d.cell_centroid, &d.face_area);
         for f in 0..nf {
             let o = d.owner[f] as usize;
@@ -1961,6 +2132,8 @@ impl Flow {
                     work += mu[f] * d.dgeo[f] * (du[i] - dn * s[i]) * vb[i];
                 }
                 q[o] += work - m[f] * (kf - ko);
+                parts.viscous_work[b] = work;
+                parts.kinetic_flow[b] = -m[f] * kf;
             }
         }
         // the time terms: V ∂p/∂t − ρ V ∂K/∂t and the products of the
@@ -1974,26 +2147,119 @@ impl Flow {
         ) {
             // the coefficients of the levels n and n − 1 (a holds −a₁, −a₂)
             let b = [-a[1], -a[2]];
-            for c in 0..nc {
-                let k0 = kin(c);
-                let h0 = h.at(t[c]);
-                let mut dp = a[0] * p[c];
-                let mut dk = a[0] * k0;
-                let mut cross = 0.0;
-                for (i, &bi) in b.iter().enumerate() {
-                    if bi == 0.0 {
-                        continue;
+            // a deforming mesh (stage AS4): every level with its own volume
+            let moving = self
+                .grid
+                .as_deref()
+                .filter(|g| g.rate.len() == nf && g.old_volumes()[0].len() >= nc);
+            match moving {
+                None => {
+                    for c in 0..nc {
+                        let k0 = kin(c);
+                        let h0 = h.at(t[c]);
+                        let mut dp = a[0] * p[c];
+                        let mut dk = a[0] * k0;
+                        let mut cross = 0.0;
+                        let mut mk = a[0] * den.rho[c] * k0;
+                        let mut cross_h = 0.0;
+                        for (i, &bi) in b.iter().enumerate() {
+                            if bi == 0.0 {
+                                continue;
+                            }
+                            dp += bi * l.p[i][c];
+                            dk += bi * l.k[i][c];
+                            cross += bi
+                                * (den.rho[c] - old[i][c])
+                                * (h.at(t_old[i][c]) - h0 + l.k[i][c] - k0);
+                            mk += bi * old[i][c] * l.k[i][c];
+                            cross_h += bi * (den.rho[c] - old[i][c]) * (h.at(t_old[i][c]) - h0);
+                        }
+                        let v = d.cell_volume[c];
+                        q[c] += v * (dp - den.rho[c] * dk + cross) / dt;
+                        p_storage.add(v * dp / dt);
+                        k_storage.add(v * mk / dt);
+                        h_levels.add(v * cross_h / dt);
                     }
-                    dp += bi * l.p[i][c];
-                    dk += bi * l.k[i][c];
-                    cross +=
-                        bi * (den.rho[c] - old[i][c]) * (h.at(t_old[i][c]) - h0 + l.k[i][c] - k0);
                 }
-                q[c] += d.cell_volume[c] * (dp - den.rho[c] * dk + cross) / dt;
+                Some(g) => {
+                    // d(pV)/dt − Σ p_f Ḟ_f, the storage of −pV less the work
+                    // of the pressure on the moving faces: with the space
+                    // conservation law Σ Ḟ_f = dV/dt it is
+                    // Σ_i b_i V^i (p^i − p)/Δt − Σ (p_f − p) Ḟ_f, and the
+                    // operating pressure drops out. The masses of the
+                    // levels are ρ^i V^i.
+                    let v_old = g.old_volumes();
+                    for c in 0..nc {
+                        let k0 = kin(c);
+                        let h0 = h.at(t[c]);
+                        let mass = den.rho[c] * d.cell_volume[c];
+                        let mut dpv = 0.0;
+                        let mut dk = a[0] * k0;
+                        let mut cross = 0.0;
+                        let mut mk = a[0] * mass * k0;
+                        let mut cross_h = 0.0;
+                        for (i, &bi) in b.iter().enumerate() {
+                            if bi == 0.0 {
+                                continue;
+                            }
+                            let mass_i = old[i][c] * v_old[i][c];
+                            dpv += bi * v_old[i][c] * (l.p[i][c] - p[c]);
+                            dk += bi * l.k[i][c];
+                            cross +=
+                                bi * (mass - mass_i) * (h.at(t_old[i][c]) - h0 + l.k[i][c] - k0);
+                            mk += bi * mass_i * l.k[i][c];
+                            cross_h += bi * (mass - mass_i) * (h.at(t_old[i][c]) - h0);
+                        }
+                        q[c] += (dpv - mass * dk + cross) / dt;
+                        p_storage.add(dpv / dt);
+                        k_storage.add(mk / dt);
+                        h_levels.add(cross_h / dt);
+                    }
+                    for (f, &rate) in g.rate.iter().enumerate() {
+                        if rate == 0.0 {
+                            continue;
+                        }
+                        let o = d.owner[f] as usize;
+                        if f < ni {
+                            let n = d.neighbour[f] as usize;
+                            let w = d.weight[f];
+                            let pf = w * p[o] + (1.0 - w) * p[n];
+                            // (the storage of pV of the ledger: with the
+                            // absolute pressure of the cell, p dV/dt as
+                            // the sum of its swept volumes)
+                            if o < nc {
+                                q[o] -= (pf - p[o]) * rate;
+                                p_storage.add((st.p_op + p[o]) * rate);
+                            }
+                            if n < nc {
+                                q[n] += (pf - p[n]) * rate;
+                                p_storage.add(-(st.p_op + p[n]) * rate);
+                            }
+                        } else {
+                            q[o] -= (pb[f - ni] - p[o]) * rate;
+                            p_storage.add((st.p_op + p[o]) * rate);
+                            parts.wall_work[f - ni] = -(st.p_op + pb[f - ni]) * rate;
+                        }
+                    }
+                }
             }
         }
         // the energy part of the shock flux (stage AS3b)
         let shock = self.shock_energy(&t, &p, &kc, &mut q);
+        let mut source = foehncraft_core::exact::ExactSum::new();
+        let mut exchange = foehncraft_core::exact::ExactSum::new();
+        for &x in &q {
+            source.add(x);
+            exchange.add(x.abs());
+        }
+        parts.source = source.value();
+        parts.exchange = exchange.value();
+        parts.pressure_storage = p_storage.value();
+        parts.kinetic_storage = k_storage.value();
+        parts.enthalpy_levels = h_levels.value();
+        if let Some(st) = self.compressible.as_deref_mut() {
+            st.parts = Some(parts);
+        }
         for (x, v) in q.iter_mut().zip(&self.disc.cell_volume) {
             *x /= v;
         }
@@ -2035,7 +2301,8 @@ impl Flow {
 
     /// The face densities of the all-speed form above [`UPWIND_MACH`]
     /// (stage AS3), from the cell and face densities of the last refresh:
-    /// on a face whose Mach number M = |ṁ|/(ρ |S| c) is above it,
+    /// on a face whose Mach number M = |ṁ|/(ρ |S| c) is above it (ṁ
+    /// relative to the face on a deforming mesh),
     ///
     /// ```text
     /// ρ_f = ρ̄_f + (1 − (M_c/M)²) (ρ_u + φ_u ∇ρ_u·(x_f − x_u) − ρ̄_f) ,
@@ -2052,7 +2319,7 @@ impl Flow {
         if self.compressible.is_none() || self.density.is_none() {
             return Ok(None);
         }
-        let m = self.dev.download(self.f.mass_flux)?;
+        let mut m = self.dev.download(self.f.mass_flux)?;
         let (Some(st), Some(den)) = (self.compressible.as_deref(), self.density.as_deref()) else {
             return Ok(None);
         };
@@ -2061,6 +2328,11 @@ impl Flow {
         let rho = &den.rho;
         if st.gamma.len() < rho.len() || m.len() < nf || den.rho_face.len() < nf {
             return Ok(None);
+        }
+        // a deforming mesh (stage AS4): the Mach number and the upwind cell
+        // of a face are those of the flow relative to it
+        if let Some(r) = relative_flux(self.grid.as_deref(), &m, &den.rho_face) {
+            m = r;
         }
         let sound = |c: usize| (st.gamma[c] * st.p_abs[c] / rho[c]).sqrt();
         let area = |f: usize| {
@@ -2101,7 +2373,7 @@ impl Flow {
             } as usize;
             if u >= nc {
                 // (a halo cell: its gradient is not known here; ranks come
-                // with stage AS4)
+                // with stage AS4c)
                 continue;
             }
             let value = rho[u] + phi[u] * to_face(u, f);
@@ -2120,8 +2392,10 @@ impl Flow {
     /// Adds the compressibility terms to the pressure-correction rows in
     /// `w.pval` for the predicted fluxes `m`: the storage term
     /// ψ V a₀/Δt on the diagonal (in a time step) and the convection term
-    /// Σ ±ṁ (ψ/ρ)_u p′_u, upwind. Returns whether the all-speed form is
-    /// on (the matrix is then not symmetric).
+    /// Σ ±ṁ (ψ/ρ)_u p′_u, upwind (on a deforming mesh with the flux
+    /// relative to the moving faces and the volume of the new level,
+    /// stage AS4). Returns whether the all-speed form is on (the matrix is
+    /// then not symmetric).
     pub(crate) fn compressible_rows(&mut self, m: Buf) -> Result<bool> {
         self.compressible_rows_in(self.w.pval, m)
     }
@@ -2135,7 +2409,11 @@ impl Flow {
             return Ok(false);
         };
         let mut val = self.dev.download(pval)?;
-        let flux = self.dev.download(m)?;
+        let absolute = self.dev.download(m)?;
+        // a deforming mesh (stage AS4): the continuity holds Σ (ṁ − ρ_f Ḟ_f),
+        // so the density of a face is carried by the flux relative to it
+        let relative = relative_flux(self.grid.as_deref(), &absolute, &den.rho_face);
+        let flux = relative.as_deref().unwrap_or(&absolute);
         let d = &self.disc;
         let (nc, ni) = (d.n_cells, d.n_interior);
         let rho = &den.rho;
@@ -2195,7 +2473,8 @@ impl Flow {
         }
         self.dev.upload(pval, &val)?;
         if let Some(st) = self.compressible.as_deref_mut() {
-            st.flux = flux;
+            st.flux = absolute;
+            st.relative = relative;
             st.dominance = dominance;
         }
         Ok(true)
@@ -2354,9 +2633,19 @@ impl Flow {
         let pc = self.dev.download_with_halo(dp)?;
         let mut mc = self.dev.download(w.mc)?;
         let d = &self.disc;
+        // (on a deforming mesh the upwind cell is that of the relative
+        // flux, as in the rows; the correction ρ′_f u_f·S is that of the
+        // flux itself, and the grid flux ρ_f Ḟ_f follows at the density
+        // refresh)
+        let relative = st.relative.as_deref();
         let faces = mc.iter_mut().zip(&st.flux).take(d.n_interior);
         for (f, (corrected, &m)) in faces.enumerate() {
-            let u = if m >= 0.0 { d.owner[f] } else { d.neighbour[f] } as usize;
+            let carried = relative.map_or(m, |r| r[f]);
+            let u = if carried >= 0.0 {
+                d.owner[f]
+            } else {
+                d.neighbour[f]
+            } as usize;
             *corrected += m * st.inv_p[u] * pc[u];
         }
         // the shock flux (stage AS3b) follows the density: k (ρ′_P − ρ′_N)
@@ -2604,13 +2893,20 @@ impl Flow {
         let wanted = |f: usize| {
             let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
             if o >= nc || n >= nc {
-                // (a halo cell: ranks come with stage AS4)
+                // (a halo cell: ranks come with stage AS4c)
                 return 0.0;
             }
             blending(switch[o].max(switch[n]), sh.threshold)
                 * blending(squeeze[o].max(squeeze[n]), COMPRESSION_THRESHOLD)
         };
         let held = steady && sh.held.is_some() && previous.len() == ni;
+        // a deforming mesh (stage AS4): the wave speeds are those relative
+        // to the moving face
+        let rate = self
+            .grid
+            .as_deref()
+            .map(|g| g.rate.as_slice())
+            .filter(|r| r.len() >= ni);
         let mut faces = 0;
         for f in 0..ni {
             let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
@@ -2638,7 +2934,8 @@ impl Flow {
             if kappa == 0.0 {
                 continue;
             }
-            let mean = (wf * uo + (1.0 - wf) * un).abs();
+            let grid = rate.map_or(0.0, |r| r[f] / area);
+            let mean = (wf * uo + (1.0 - wf) * un - grid).abs();
             let speed = (SHOCK_SPEED_FACTOR * (c - mean).abs())
                 .max(SHOCK_SPEED_FLOOR * c)
                 .min(mean + c);
@@ -2907,13 +3204,25 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
             let Some(den) = fl.density.as_deref() else {
                 return Ok(None);
             };
-            let storage = den.mass_source(a, dt).unwrap_or_default();
+            // (a deforming mesh, stage AS4: the storage d(ρV)/dt with the
+            // volume of each level, and the flows relative to the faces;
+            // a wall that moves with the mesh lets nothing through)
+            let moving = fl.grid.as_deref().filter(|g| g.rate.len() == flux.len());
+            let storage = match (moving, den.old.as_ref()) {
+                (Some(g), Some(o)) => g.mass_rate(den.volumes(), &den.rho, [&o[0], &o[1]], a, dt),
+                _ => den.mass_source(a, dt).unwrap_or_default(),
+            };
             let (mut net, mut flows, mut stored) = (
                 foehncraft_core::exact::ExactSum::new(),
                 foehncraft_core::exact::ExactSum::new(),
                 foehncraft_core::exact::ExactSum::new(),
             );
-            for &m in boundary {
+            let ni = fl.disc.n_interior;
+            for (fb, &m) in boundary.iter().enumerate() {
+                let m = match moving {
+                    Some(g) => m - den.rho_face[ni + fb] * g.rate[ni + fb],
+                    None => m,
+                };
                 net.add(m);
                 flows.add(m.abs());
             }

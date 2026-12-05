@@ -4389,10 +4389,11 @@ pub fn run_steered(
             ..Default::default()
         };
         for d in balance::check(&summary, &case.balance) {
-            // the all-speed form (step 33): no row for the work of
-            // compression p ∇·u in the kinetic-energy account yet (stage
-            // AS4), so an expanding gas would be read as a scheme that
-            // adds energy
+            // the all-speed form (step 33): kinetic energy that the
+            // momentum equation loses or gains by its scheme is heat of
+            // the same cell in the total energy, whose first law is
+            // checked instead (BAL004, stage AS4); an expanding gas is not
+            // a scheme that adds energy
             if d.code == crate::diag::BAL_NEGATIVE_DISSIPATION && crate::compressible::wanted(&case)
             {
                 continue;

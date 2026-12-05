@@ -7,7 +7,7 @@ stage MS8 of the [moving solids plan](../assessments/moving-solids-reed-valves-p
 and stage EN6 of the engine plan (step 32). Ids taken by this page: D414 to
 D420 and the diagnostic family `CMP`. No new L row: L10 and L23 carry it.
 
-Stages AS1 to AS3c are built (sections 9.1 to 9.6, each with what was
+Stages AS1 to AS4 are built (sections 9.1 to 9.7, each with what was
 found and what stays open). Section 9 says which stage builds what;
 the keys of section 6 and the codes of section 7 are fixed here so that the
 stages, the engine track and the tools can rely on them.
@@ -174,6 +174,9 @@ shock, and the amount is a row of the first-law summary.
 
 ### 3.6 Moving meshes and the ledger (stage AS4)
 
+Built with stage AS4 (section 9.7 has the form as built and its
+numbers).
+
 - The swept volumes of MS0 are exact (closure 1e-12). The flux of total
   energy through a moving face is ṁ_rel (h + ½|u|²) + p V̇_f, with ṁ_rel
   the mass flux relative to the face and V̇_f its swept volume per time.
@@ -185,10 +188,11 @@ shock, and the amount is a row of the first-law summary.
 - Mass and total energy close to round-off in every step. The first-law
   summary gets its missing row, the work on moving walls; this closes the
   open item "piston work" of the energy ledger.
-- For the engine track: an epoch event transfers ρ, ρu and ρE, so mass,
-  momentum and total energy pass exactly; each closed or open region has
-  its own pressure field by itself, so "p₀ per closed region" is not
-  needed in the all-speed form.
+- For the engine track (not built: a motion bundle of several epochs is
+  refused with the all-speed form, CMP001): an epoch event transfers ρ,
+  ρu and ρE, so mass, momentum and total energy pass exactly; each closed
+  or open region has its own pressure field by itself, so "p₀ per closed
+  region" is not needed in the all-speed form.
 
 ### 3.7 Real gas (D417, stage AS4b)
 
@@ -298,13 +302,19 @@ Mach range of each feature row is checked by LIM002 (`range`, key `mach`).
 - Log and run record: both Courant numbers, the largest Mach number, the
   limiter fraction, the blending fraction, the iterations of the pressure
   solve and its method.
-- Ledger: mass and total energy per step; first-law rows for the kinetic
-  energy turned into heat and for the work on moving walls (AS4). Since
-  AS2 `flow.json` has the total energy of the domain at the start and at
-  the end of a transient run (`density.compressible.total_energy`,
+- Ledger: mass and total energy per step. Since AS4 the first-law table
+  of an all-speed case (`balance.first_law`, `first_law_run`, the frame
+  of the log, `balance.csv`) is that of the conserved total energy, flag
+  `conservative`: the rows `work on the moving wall` and `viscous work`
+  (E_work), `kinetic energy convected` beside the enthalpy (E_in,
+  E_out), the change of the content as `enthalpy`, `kinetic energy` and
+  `pressure, −p V`, and the kinetic energy turned into heat by friction
+  and by the scheme (listed inside, not summed). Since AS2 `flow.json`
+  has the total energy of the domain at the start and at the end of a
+  transient run (`density.compressible.total_energy`,
   `total_energy_start`).
-- Restart: the new fields and their time levels (AS4, with the restart of
-  the variable density, which stage 7c refuses); bit-identical
+- Restart: the new fields and their time levels (AS4c, with the restart
+  of the variable density, which stage 7c refuses); bit-identical
   continuation as for the other fields.
 
 Rows of `docs/verification/features.toml`, added with the stage that
@@ -342,7 +352,8 @@ its steps to it.
 | AS3 | Boundary conditions of 3.5 (total state, mass flow with the local density, supersonic outlets, non-reflecting ends); the upwind-biased face density above Mach 0.9 with its limiter and the reported fraction; the acoustic Courant limit of the adaptive step; the fields of section 8 (section 9.4). The flux study of 3.2 moved to AS3b, where the shock flux is built; turbulence with the all-speed form and the diffuser V4 to AS8 | V3; the mass-flow inlet and the non-reflecting ends against exact solutions | built 2026-12-04, waits for the maintainer's test |
 | AS3b | Hybrid flux (D414): the shock flux for mass, momentum and total energy with its sensor; the flux study of 3.2 with the ringing behind the shocks of V3 as a judge; the exact Riemann solution as start field and reference (section 9.5). The wedge V5 moved to AS3c: it needs a supersonic inflow | V2 (four shock tubes); V3 without ringing; V6 unchanged | built 2026-12-04, waits for the maintainer's test |
 | AS3c | Supersonic inflow: a velocity inlet with its static pressure (all quantities given at the boundary); the blending of the shock flux held in a steady run that has stopped converging; wedge and expansion corner against their exact solutions (section 9.6) | V5 | built 2026-12-05, waits for the maintainer's test |
-| AS4 | Moving mesh: grid flux in continuity and energy, wall work in the ledger, ranks | V7, V8 | planned |
+| AS4 | Moving mesh: the flux relative to the moving faces in continuity, pressure equation, face density and shock sensor; the work of the pressure on the moving faces in the total energy; the first-law table of the total energy with the work on moving walls, checked in every step (section 9.7). Restart, ranks and the vessel V8 moved to AS4c | V7 | built 2026-12-05, waits for the maintainer's test |
+| AS4c | Restart of the all-speed time levels (pressure, kinetic energy, the memory of the shock flux and of the non-reflecting ends), bit-identical continuation; several ranks (the face density, the shock sensor and the parts of the ledger across rank borders); the vessel that empties through the choked nozzle | V8 | planned |
 | AS4b | Real gas (D417) | V15 | planned |
 | AS5 | GPU parity (bitwise against the CPU) and timing on the T4; the pressure preconditioner fixed by measurement | V13 | planned (maintainer's Colab) |
 | AS7 | Species, reacting flows and sprays on the compressible density | V12 | later |
@@ -351,7 +362,7 @@ its steps to it.
 | AS10 | Far field, plenum, liquids with a sound speed (water hammer), the semi-implicit variant | V11 | not sized yet |
 
 Order: AS1 with AS1b, then AS2 to AS4 in sequence (AS3b and AS3c after
-AS3, AS4b after AS4); AS5 when the maintainer has time for the Colab run; AS7 and
+AS3, AS4c and AS4b after AS4); AS5 when the maintainer has time for the Colab run; AS7 and
 AS8 in any order after AS3. None of AS1 to AS3 depends on the engine mesh
 track; AS4 needs only MS0, which is built. The motored engine (EN7) needs
 AS4. (AS6 was the coupled algorithm as a later stage; D416 made it AS1b.)
@@ -398,9 +409,10 @@ steady solver; without `[energy] density = "compressible"` none of it runs.
   gravity and buoyancy, Crank–Nicolson, a
   turbulence model (AS8), regions, species, chemistry, sprays, fog, the
   volume of fluid and the two-fluid model, immersed bodies, radiation,
-  circuits, a deforming mesh (AS4), the thermal acceleration, cycle and
-  frozen-flow switches, a GPU backend (AS5), several ranks, a restart
-  (AS4; since the engine stage EN1 a restart file holds the density
+  circuits, a deforming mesh (until AS4, section 9.7), the thermal
+  acceleration, cycle and frozen-flow switches, a GPU backend (AS5),
+  several ranks, a restart
+  (both AS4c; since the engine stage EN1 a restart file holds the density
   levels of the low-Mach form, not the pressure and the kinetic energy
   of the old level). From stage 7c: passive scalars, periodic meshes,
   convective outlets, wall mass fluxes and rotating zones (ENE006).
@@ -412,7 +424,7 @@ steady solver; without `[energy] density = "compressible"` none of it runs.
   took Jacobi. The mass check at the end of a transient run is that
   continuity. A Mach number above 0.3 is outside the validated range of
   the feature (LIM002).
-- **Ledger, open until AS4.** The mass account of a step compares the
+- **Ledger, open until AS4 (closed there, section 9.7).** The mass account of a step compares the
   change of the mass over the step with the boundary flow at its end;
   BDF2 closes the continuity with its own weights of two steps. With a
   boundary flow that changes in time the two differ by a few 10⁻³ of the
@@ -541,7 +553,7 @@ Without `[energy] density = "compressible"` none of it runs.
   scheme without limiter and shock flux rings at a shock, and a check
   that needs them would test the wrong stage. The ledger rows of the
   total energy, the first-law check of a time step (BAL004) and the
-  restart (refused, CMP001) to AS4.
+  restart (refused, CMP001) to AS4 (the restart later to AS4c).
 - **Open.** The viscous work is checked as a sum (the lid cavity), not
   as a field: the Couette flow heated by its friction needs a periodic
   mesh, which the variable density does not run on (the variant with an
@@ -625,7 +637,8 @@ refused.
   2·10⁻⁹ in the open tube and in the tone burst box, whose raised
   tolerance is gone. The check for a negative numerical dissipation of
   the kinetic energy (BAL003) is off for the all-speed form, where the
-  pressure does work on the gas; the ledger rows of AS4 replace it.
+  pressure does work on the gas; the ledger rows of AS4 replace it
+  (section 9.7: the first law of the total energy is checked instead).
 - **Checks.** V3 (section 10) with `nozzle_shock.toml` and its back
   pressures, `nozzle_plane.toml` (16 cells across: the shock a straight
   line at 2.104 l, the mass flow 4·10⁻⁵ below the choked one);
@@ -815,7 +828,7 @@ sensor does not mark, the run is the one of AS3 bit for bit.
   shock and the entropy condition of V2 are not measured. The coupled
   algorithm with the shock flux has no check. The shock flux has no code
   for faces between ranks and no device kernels: several ranks and a GPU
-  backend are refused for the whole all-speed form until AS4 and AS5
+  backend are refused for the whole all-speed form until AS4c and AS5
   (CMP001). The pressure switch has no check on a stretched or an
   unstructured mesh. Whether `"hybrid"` becomes the default is the
   maintainer's decision.
@@ -958,6 +971,139 @@ hybrid flux that stall for 200 iterations (the hold below).
   is AS10. The automatic choice of the pressure preconditioner at
   supersonic speed (above).
 
+### 9.7 Stage AS4 as built (2026-12-05)
+
+The all-speed form runs on a deforming mesh (`[mesh_motion]` of stage
+MS0: a displacement as expressions of x, y, z, t, or a motion bundle of
+one epoch), and the first-law table of every all-speed case is now that
+of the conserved total energy, with the work on moving walls as a row and
+its check in every time step. On a mesh at rest the fields of every case
+of the earlier stages are what they were.
+
+- **Continuity and pressure equation.** A cell of a moving mesh holds
+  d(ρV)/dt + Σ_f (ṁ_f − ρ_f Ḟ_f) = 0, with the volume of each time level
+  and Ḟ_f the volume a face sweeps per time (stage MS0; Σ ±Ḟ_f = dV/dt
+  of the cell exactly, the space conservation law of Demirdžić & Perić
+  1988). What convects is the flux relative to the face, ṁ − ρ_f Ḟ_f.
+  The storage of the pressure rows is ψ V a₀/Δt with the volume of the
+  new level; their convection term takes the predicted relative flux and
+  its upwind direction; the flux correction of a face is ṁ* (ψ/ρ)_u p′_u
+  with u the upwind cell of the relative flux, and the grid flux is
+  renewed with the density. The upwind-biased face density above Mach
+  0.9, its limiter (3.2) and the sensor of the shock flux measure the
+  Mach number relative to the face: a face that runs at the speed of the
+  gas is a low-Mach face however fast both are.
+- **Energy.** The source of the total energy (9.3) of a cell on a moving
+  mesh is, per time step,
+
+  q V = Σ_i b_i Vⁱ (pⁱ − p)/Δt − Σ_f (p_f − p_P) Ḟ_f − M dK/dt
+        + Σ_i b_i (M − Mⁱ)(hⁱ − h + Kⁱ − K)/Δt − Σ_f ṁ_rel (K_f − K_P) + viscous work,
+
+  with the old levels i, their weights b_i of the time scheme, M = ρV and
+  K = ½|u|². The first two terms are d(pV)/dt less the work of the
+  pressure on the faces of the cell, Σ p_f Ḟ_f: the pressure of an inner
+  face is the interpolated one, that of a boundary face the pressure of
+  the boundary. A uniform pressure gives zero to round-off because the
+  swept volumes add up to the change of the volume. At a wall that moves
+  with the mesh the relative flux is zero and p_f Ḟ_f is the work of the
+  wall on the gas.
+- **The ledger.** While it builds the source, the solver sums its parts
+  (`compressible::EnergyParts`): d(pV)/dt and d(MK)/dt of the domain, the
+  time-level terms of the enthalpy, and per boundary face the work of the
+  pressure on a moving face, −p Ḟ_f, the kinetic energy the flow carries
+  in, −ṁ K_f, and the viscous work. With the continuity closed, the
+  source is exactly the sum of those parts, so the heat balance of the
+  temperature equation (conduction + convected enthalpy + sources =
+  storage) is the first law of E = Σ V (ρ (h + ½|u|²) − p), the total
+  energy of the gas. The heat balance carries the parts
+  (`scalars[].energy.total_energy`), and the first-law table reads:
+  E_in and E_out the conduction, the enthalpy and the kinetic energy that
+  cross the boundaries; E_source the heat sources of the case; E_work the
+  rows `work on the moving wall` and `viscous work` per boundary; dE/dt
+  the rows `enthalpy`, `kinetic energy` and `pressure, −p V`. The kinetic
+  energy that friction and the scheme turn into heat stays inside E and
+  is listed, not summed. The balance is what the outer iterations left
+  open, measured against the largest row (in a closed tube with a shock
+  the three parts of the content move 94 W between them while nothing
+  crosses the boundary) and against what the cells exchange between the
+  parts, Σ |q| V of the source of the total energy (listed inside as
+  `exchange between the parts, Σ |q| V`): in a weak sound pulse the
+  compressed and the expanding cells cancel in every row, 10⁻⁹ W from
+  cells that exchange 0.43 W, and the 5.6·10⁻¹¹ W that three outer
+  iterations leave would read as 4.6 % instead of 1.3·10⁻¹⁰ (the sound
+  pulse of stage AS1 showed it in the whole check script). The check of
+  every time step (BAL004) is on for
+  the all-speed form; the check for a negative numerical dissipation of
+  the kinetic energy (BAL003) stays off, because a gas that expands is
+  not a scheme that adds energy.
+- **A defect of stage MS0, found and fixed.** With a density that varies
+  (the low-Mach form of stage 7c as well) the grid mass flux ρ_f Ḟ_f was
+  renewed only when the density was, so the first outer iteration of
+  every time step convected with the absolute flux. A uniform stream
+  through a moving mesh did not stay uniform: a residual of 7·10⁻³ in the
+  first step and ±90 Pa. `Flow::grid_step_start` now sets the grid mass
+  flux with the density of the level before. Cases with a constant
+  density never had the defect; variable-density cases on a deforming
+  mesh change within the tolerance of their outer iterations
+  (docs/pitfalls.md, "Moving meshes with the all-speed form").
+- **Checks.** V7 (section 10), four cases with exact solutions:
+  `compressible_moving_mesh_free_stream.toml` (V7a),
+  `compressible_piston_adiabatic.toml` (V7b),
+  `compressible_piston_shock.toml` (V7c) and
+  `compressible_piston_expansion.toml` (V7d); the tests
+  `compressible::uniform_stream_on_a_swinging_mesh_stays_uniform`,
+  `closed_piston_follows_the_isentrope`,
+  `piston_work_is_the_change_of_the_total_energy`,
+  `pushed_piston_drives_the_exact_shock`,
+  `pulled_piston_leaves_the_simple_wave`,
+  `bundle_of_several_epochs_is_refused` and the unit test
+  `first_law::tests::total_energy_lists_the_work_on_the_moving_wall`.
+  Tools: `tools/plot/piston_exact.py` (the exact shock, the exact simple
+  wave for any path of the piston, the isentrope, the comparison of a
+  run), `tools/plot/piston_flow.py` (pictures). Gallery and recipe 397j.
+- **Found.**
+  - A piston whose velocity jumps at t = 0 leaves an error in the cells
+    next to it that does not go away: the first three cells of the pushed
+    piston stay 13, 11 and 9 K too warm and the first is 8 m/s slower
+    than the piston; a piston pulled away at once leaves its first cell at
+    −115 instead of −150 m/s and 8 K too warm. The cells at the piston
+    move with the gas, so nothing is convected through them, and the
+    pressure, which is right there, does not correct them. It is the wall
+    heating of Noh (1987); only heat conduction (real or artificial)
+    removes it. The check of the expansion therefore starts its piston
+    smoothly (the simple wave is exact for any path), and the shock check
+    reads the plateau away from the piston and reports the first cell.
+  - The sum of the steps of a run (the column of the first-law table in
+    J) is Σ Δt × the rates at the ends of the steps. With BDF1 the storage
+    of a step is the change of the content over the step, so the sum is
+    the difference of the total energy between end and start to round-off
+    (test `piston_work_is_the_change_of_the_total_energy`). With BDF2 the
+    rate at the end of a step is not that difference, and the sum is off
+    by half of (last change − first change): 0.30056 J against 0.30021 J
+    for the compression of V7b. Every step closes; the table of the run
+    closes; the comparison with the state needs BDF1.
+  - The time step with the shock needs 30 outer iterations here: with 25
+    the mass account of a few steps stays open at 3·10⁻⁸ (BAL001).
+  - On the swinging mesh the faces move at up to 377 m/s through gas at
+    100 m/s: the flow relative to 36 faces is supersonic, their density is
+    the upwind-biased one and the limiter note (CMP004) is printed. The
+    uniform state is kept all the same.
+- **Moved.** The restart of the all-speed time levels, several ranks and
+  the vessel V8 to a stage of their own, AS4c: none of them needs the
+  moving mesh, and the stage with the moving mesh and its ledger is
+  complete without them. The refusals (CMP001) name the stage.
+- **Open.** A motion bundle of several epochs is refused with the
+  all-speed form (CMP001): the hand-over at an event carries the density
+  levels of the low-Mach form, not the pressure and the kinetic energy of
+  the old level (the engine track); a bundle of one epoch goes through the
+  same code as a displacement but has no case of its own. No case has a
+  boundary with through-flow that moves (an inlet on a moving face), a
+  moving wall with heat transfer, or friction at a moving wall as a
+  number (the viscous work is checked on the lid cavity of AS2 only). The
+  parts of the ledger are summed on one rank (ranks: AS4c). The observed
+  order in space of V7c and V7d is not measured (one mesh each). The
+  wall heating above has no remedy in the code.
+
 ## 10. Checks
 
 D201: exact solutions and measurements only; no numbers of other codes.
@@ -972,8 +1118,8 @@ D201: exact solutions and measurements only; no numbers of other codes.
 | V5 | Supersonic wedge and expansion corner | exact (oblique shock relations, Prandtl–Meyer) | AS3c (it needs a supersonic inflow) | shock angle, states behind. **AS3c:** `wedge_mach2.toml` (Mach 2, 10°, 90 × 60 cells, hybrid flux): p₂/p₁ 1.7062 against 1.7065, Mach 1.6403 against 1.6406, the flow at 9.999°; the shock within 0.4 cells of its place on two lines (39.31°); 9.3 % of the jump as an overshoot (32 % with the pressure-based flux); wave drag and lift of the wall +0.6 % and +0.9 %. `expansion_corner_mach2.toml` (10° away, pressure-based flux): p₂/p₁ 0.5421 against 0.5480, Mach 2.3910 against 2.3848, −10.18°; the fan too wide and with ripples of −4 % to +2 % of p₁ behind it at this mesh (section 9.6). The observed order is not measured yet |
 | V6 | Low-Mach limit: lid cavity, the 7c cavity with a large temperature difference, a step | our own low-Mach results on the same mesh and their references | AS1 | the difference falls with the Mach number squared; no checkerboard; steady state independent of the step. **AS1:** the lid cavity with a lid 3 K warmer, `cavity_re100_compressible.toml`, Mach 0.003: 4·10⁻⁷ of the lid velocity from the low-Mach form (M² = 7·10⁻⁶), the same 446 iterations, the same pressure level of the closed cavity. The 7c cavity with gravity and the step follow with their stages (gravity AS4, turbulence AS3) |
 | V6b | A gas film: an ideal gas at one temperature creeping through a gap with a pressure ratio of 2 | exact for h/L → 0 and Re h/L → 0: the Reynolds equation of a gas film, p² linear, mass flow h³(p₁² − p₂²)/(24 μ R T L) (Reynolds 1886; Harrison 1913; the limit without slip of Arkilic, Schmidt & Breuer 1997) | AS1b | a density change by a factor of 2 at Mach 0.004, which the low-Mach form cannot give; SIMPLEC and the coupled algorithm on the same solution. **AS1b:** `gas_film_gap.toml`: mass flow of observed order 2.02 on 100 × 16 to 400 × 64 cells, on N cells across the gap 1 + 2/N² times the exact value to 2·10⁻⁵, extrapolated within 3·10⁻⁵; pressure within 1 Pa away from the ends; 27, 74 and 247 coupled iterations, SIMPLEC 385 on the first mesh with the same mass flow to 3·10⁻⁸ (3·10⁻¹⁰ with both converged to 10⁻¹¹); the low-Mach form 0.66668 of the mass flow. **AS2:** with the total energy and a model gas of the Prandtl number of air the same numbers (on N cells 1·10⁻⁵ and 1·10⁻⁶, extrapolated within 3·10⁻⁵), the gas within 10⁻³ K of the walls, the heat balance closed to 10⁻¹⁰ W. Within one gap height of the outlet the velocity differs by 1 to 2 % on every mesh (the outlet condition, not the scheme) |
-| V7 | Moving mesh: (a) uniform state on a swinging mesh; (b) closed piston, isentropic; (c) piston pushed into a gas at constant speed (exact shock); (d) piston pulled away (exact rarefaction) | exact | AS4 | round-off for (a); p V^γ and entropy for (b); shock speed for (c); mass and total energy to round-off; the wall work row |
-| V8 | Vessel emptying through a choked nozzle | exact for an isentropic vessel with the nozzle of V3 | AS4 | pressure history, the time when choking ends |
+| V7 | Moving mesh: (a) uniform state on a swinging mesh; (b) closed piston, isentropic; (c) piston pushed into a gas at constant speed (exact shock); (d) piston pulled away (exact rarefaction) | exact | AS4 | round-off for (a); p V^γ and entropy for (b); shock speed for (c); mass and total energy to round-off; the wall work row. **AS4:** (a) `compressible_moving_mesh_free_stream.toml`, 200 perturbed cells that swing 3 cm 2000 times per second (faces up to 377 m/s) in a stream of 100 m/s: after 50 steps 10⁻¹² m/s, 6·10⁻¹⁰ Pa and 8·10⁻¹³ K from uniform on two lines, the mass to 2·10⁻¹⁵ (the low-Mach form of the same case: 4·10⁻¹¹ m/s and 2·10⁻⁶ Pa, ±90 Pa before the fix of 9.7). (b) `compressible_piston_adiabatic.toml`, compression 4 in 0.5 s and back: 705.38 kPa and 522.12 K at the top dead centre with 100 steps per period (isentrope 705.50 kPa, 522.21 K: 1.7·10⁻⁴ below; 5.0·10⁻⁵ with 200 steps, second order), +6·10⁻⁵ after the period, the mass to 10⁻¹², the first law of every step to 3·10⁻¹⁰ of the work of the piston. (c) `compressible_piston_shock.toml`, a piston at 200 m/s, shock Mach number 1.4036, 400 cells, hybrid flux: after 1.4 ms the shock is 0.03 cells from its exact place (0.6823 m), 215.98 kPa and 376.99 K behind it (exact 216.01 kPa, 377.08 K), the gas at 199.98 m/s, 2.7 % of the jump as overshoot, the mass to 5·10⁻⁹; the work of the piston, 0.37856 J, is the change of the total energy to 3·10⁻⁹ J. (d) `compressible_piston_expansion.toml`, a piston pulled away at 150 m/s (reached in 0.4 ms), 400 cells: after 2 ms the mean differences from the exact simple wave are 1.3·10⁻⁴ p₁, 0.04 m/s and 0.014 K (largest at the head of the wave: 2.8·10⁻³ p₁), 53 830.9 Pa at the piston (exact 53 830.8), the entropy within −0.4 and +0.9 J/(kg K); the gas does 0.09282 J on the piston, the fall of its total energy to 10⁻¹⁰ J |
+| V8 | Vessel emptying through a choked nozzle | exact for an isentropic vessel with the nozzle of V3 | AS4c | pressure history, the time when choking ends |
 | V9 | Poppet valve: steady bench and blow-down | Winroth, Ford & Alfredsson (2018) | AS9 | discharge coefficient, steady and dynamic |
 | V10 | Under-expanded jet | measured Mach-disk position (Ashkenas & Sherman 1966; Crist, Sherman & Glass 1966) | AS9 | Mach-disk distance against pressure ratio |
 | V11 | Water hammer in a pipe | exact (Joukowsky) | AS10 | pressure rise ρ c Δu, wave speed |
@@ -1038,6 +1184,8 @@ abstracts and on the textbook form of the methods.
 - T. J. Poinsot & S. K. Lele, Journal of Computational Physics 101, 1992 (characteristic boundary conditions).
 - D. H. Rudy & J. C. Strikwerda, Journal of Computational Physics 36, 1980 (non-reflecting outflow with a relaxation of the pressure).
 - T. J. Barth & D. C. Jespersen, AIAA Paper 89-0366, 1989; V. Venkatakrishnan, Journal of Computational Physics 118, 1995; Z. J. Wang, International Journal for Numerical Methods in Fluids 33, 2000 (limiters of a linear reconstruction and the domain scale of the threshold).
+- H. W. Liepmann & A. Roshko, *Elements of Gasdynamics*, Wiley, 1957 (the shock ahead of a piston, check V7c); L. D. Landau & E. M. Lifshitz, *Fluid Mechanics*, 2nd ed., Pergamon, 1987 (section 101: the simple wave behind a piston, check V7d). Textbook relations, cited from memory of the standard forms; the numbers of the checks are computed by `tools/plot/piston_exact.py`.
+- W. F. Noh, Journal of Computational Physics 72, 1987 (errors at a wall when a shock starts there: "wall heating"; cited for the name of the effect, not read in full).
 - J. D. Anderson, *Computational Fluid Dynamics: The Basics with Applications*, McGraw-Hill, 1995 (chapter 7: the quasi-one-dimensional nozzle of check V3).
 - J. D. Anderson, *Modern Compressible Flow: With Historical Perspective*, 3rd ed., McGraw-Hill, 2003 (chapters 4 and 9: the oblique shock and the Prandtl–Meyer expansion of check V5).
 - Ames Research Staff, "Equations, tables, and charts for compressible flow", NACA Report 1135, 1953 (the relations and tables of the oblique shock and of the Prandtl–Meyer function).

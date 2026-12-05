@@ -1445,7 +1445,7 @@ evidence = [
 gaps = [
   "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact) and the shock tubes of compressible.hybrid_flux (exact)",
   "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
-  "laminar, an ideal gas, on the CPU, one rank: turbulence, gravity, regions, species, sprays, immersed bodies, radiation, deforming meshes, GPU backends and real gas are refused (CMP001, CMP002)",
+  "laminar, an ideal gas, on the CPU, one rank: turbulence, gravity, regions, species, sprays, immersed bodies, radiation, motion bundles of several epochs, GPU backends and real gas are refused (CMP001, CMP002); several ranks and a restart come with stage AS4c",
   "on cells several hundred times longer than high (air in a gap of 10 µm over 20 mm) the pressure solve, BiCGStab with the multigrid of the symmetric part, does not converge and the run stops with CMP003; the preconditioner is settled with stage AS5",
   "not yet with passive scalars, a restart, periodic meshes, convective outlets, wall mass fluxes or rotating zones (ENE006)",
   "above an acoustic Courant number of one the mass ledger of a step needs eight to twelve outer iterations (BAL001 with three); one outer iteration is not enough (the sound pulse diverges, CMP003)",
@@ -1491,10 +1491,10 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::gas_film_follows_the_square_root_law", what = "the gas film stays within 10⁻³ K of its walls and its heat balance closes to 10⁻⁷ W (measured 10⁻¹⁰ W of the 0.07 W that friction and expansion exchange)" },
 ]
 gaps = [
-  "across a steady normal shock the total enthalpy is kept (the nozzle of compressible.boundaries) and a closed shock tube keeps its total energy (compressible.hybrid_flux); the wedge (V5) needs a supersonic inflow (stage AS3c)",
+  "across a steady normal shock the total enthalpy is kept (the nozzle of compressible.boundaries) and a closed shock tube keeps its total energy (compressible.hybrid_flux); across the oblique shock of the wedge (V5, stage AS3c) the total enthalpy is not measured",
   "the work of the viscous stress is checked as a sum (the lid cavity), not as a field: a Couette flow heated by its friction needs a periodic mesh, which the variable density does not run on",
   "the terms of the total energy are explicit in the outer iteration: a time step takes three outer iterations below an acoustic Courant number of one and eight to twelve above it; one diverges",
-  "the first-law table of a time step has the rows of the low-Mach form and is not checked (BAL004); the total energy of the domain is reported at the start and at the end of a run only (ledger rows: stage AS4)",
+  "the first-law table of the total energy (compressible.moving_mesh, stage AS4) adds the rates at the ends of the time steps: with BDF2 its sum over a run differs from the change of the total energy of the fields by about half the change of one step (0.30056 J against 0.30021 J for the compression of the closed cylinder); with BDF1 the two agree to round-off",
   "no reference-data case",
 ]
 
@@ -1578,6 +1578,40 @@ gaps = [
   "one oblique shock only (10° at Mach 2); no stronger one, no detached shock, no reflected shock",
   "the sensor follows the outer iterations: relaxed by 0.5 in a steady run, only growing within a time step, so the faces a step marks depend on its iterates (a face marked by an early iterate stays marked for that step)",
   "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, several ranks, the GPU",
+  "no reference-data case",
+]
+
+[[feature]]
+id = "compressible.moving_mesh"
+area = "Flow models"
+title = "All-speed form on deforming meshes, the work of a moving wall in the first law (stage AS4)"
+switch = "[energy] density = \"compressible\" with [mesh_motion]"
+decisions = ["D415", "D420"]
+model = true
+range = { mach = [0.0, 0.55] }
+evidence = [
+  { kind = "exact", case = "compressible_moving_mesh_free_stream", what = "a uniform stream of gas at 100 m/s on a mesh that swings by 3 cm 2000 times per second (faces at up to 377 m/s, faster than sound) stays uniform (check V7a): 10⁻¹² m/s, 6·10⁻¹⁰ Pa and 8·10⁻¹³ K on two lines after 50 steps, the mass to 2·10⁻¹⁵", doc = "docs/cases/flow.md#all-speed-compressible-flow" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::uniform_stream_on_a_swinging_mesh_stays_uniform", what = "velocity to 10⁻⁸ m/s, pressure to 10⁻⁷ Pa, temperature to 10⁻¹⁰ K, the swept volumes of every cell add up to 10⁻¹³; the same stream with the low-Mach variable density (the regression of a defect of stage MS0: ±90 Pa before the fix, 2·10⁻⁶ Pa now)" },
+  { kind = "exact", case = "compressible_piston_adiabatic", what = "a closed cylinder compressed to a quarter by a crank motion and released (check V7b): 705.38 kPa and 522.12 K at the top dead centre with 100 steps per period against the isentrope 705.50 kPa and 522.21 K (1.7·10⁻⁴; 5.0·10⁻⁵ with 200 steps, second order), +6·10⁻⁵ after the period, the mass to 10⁻¹², the first law of every step to 3·10⁻¹⁰", doc = "docs/gallery/energy.md#all-speed-moving-mesh" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::closed_piston_follows_the_isentrope", what = "the top dead centre to 3·10⁻⁴ and of observed order 1.6 to 2.2 in the time step, the start state after the period to 1.5·10⁻⁴, the mass to 10⁻¹⁰; the work of the piston is the isentropic work to 2·10⁻³ and the change of enthalpy + kinetic energy − pV to 10⁻⁸; no warning" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::piston_work_is_the_change_of_the_total_energy", what = "with BDF1 the row `work on the moving wall` summed over the run is the total energy of the fields at the end less that at the start to 10⁻⁸" },
+  { kind = "exact", case = "compressible_piston_shock", what = "a piston pushed into gas at rest at 200 m/s drives a shock of Mach 1.4036 through cells that move (check V7c, hybrid flux, 400 cells): after 1.4 ms the shock is 0.03 cells from its exact place, 215.98 kPa and 376.99 K behind it against 216.01 kPa and 377.08 K, the gas at 199.98 m/s, 2.7 % of the jump as an overshoot, the mass to 5·10⁻⁹; the work of the piston, 0.37856 J, is the change of the total energy to 3·10⁻⁹ J", doc = "docs/gallery/energy.md#all-speed-moving-mesh" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::pushed_piston_drives_the_exact_shock", what = "the state behind the shock to 5·10⁻⁴ (pressure, velocity) and 10⁻³ (temperature), the shock within half a cell, overshoot below 5 %, the work of the piston to 3·10⁻³ of p₂ u_p A t and equal to the change of the content to 10⁻⁶; no warning" },
+  { kind = "exact", case = "compressible_piston_expansion", what = "a piston pulled away at 150 m/s, reached smoothly in 0.4 ms, leaves a simple wave (check V7d, 400 cells stretched by 27 %): after 2 ms the mean differences from the exact wave are 1.3·10⁻⁴ of the start pressure, 0.04 m/s and 0.014 K (largest 2.8·10⁻³, 0.7 m/s, 0.24 K at the head of the wave), 53 830.9 Pa at the piston against 53 830.8 Pa, the entropy within −0.4 and +0.9 J/(kg K); the gas does 0.09282 J on the piston, the fall of its total energy to 10⁻¹⁰ J", doc = "docs/gallery/energy.md#all-speed-moving-mesh" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::pulled_piston_leaves_the_simple_wave", what = "the mean and the largest differences of pressure, velocity and temperature, the pressure at the piston to 10⁻⁴, the entropy within 2 J/(kg K), the first law of the run to 10⁻⁷; no warning" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/first_law.rs::total_energy_lists_the_work_on_the_moving_wall", what = "the first-law table of the total energy from the parts of its source: the work of a wall is the change of enthalpy + kinetic energy − pV; a closed tube with a shock is measured against its largest storage row, a weak sound pulse against what its cells exchange" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::bundle_of_several_epochs_is_refused", what = "a motion bundle of several epochs is refused with the all-speed form (CMP001); one epoch and the low-Mach form are not" },
+]
+gaps = [
+  "a piston whose velocity jumps at the start leaves the cells next to it wrong for the rest of the run: the first three cells of the piston pushed in at 200 m/s stay 13, 11 and 9 K too warm and the first is 8 m/s slower than the piston; a piston pulled away at once leaves its first cell 8 K too warm and 35 m/s too slow (wall heating; the pressure is right). Start a piston smoothly",
+  "a motion bundle of several epochs is refused (CMP001): the hand-over at an event does not carry the pressure and the kinetic energy of the old time level; a bundle of one epoch goes through the same code as a displacement but has no case",
+  "no case with an inlet or an outlet on a boundary that moves, with heat transfer at a moving wall, or with friction at a moving wall as a number",
+  "the gas itself stays below Mach 0.52 in the checks (the shock runs at Mach 1.40, and faces move at up to Mach 1.1 through the gas of the swinging mesh): a supersonic stream on a deforming mesh and a stronger shock driven by a piston have no case",
+  "one mesh and one time step for the shock and for the simple wave: the observed order in space is not measured",
+  "the time step with the shock needs 30 under-relaxed outer iterations (with 25 the mass account of a few steps stays open at 3·10⁻⁸, BAL001)",
+  "the flux relative to a moving wall is zero to the tolerance of the outer iterations only (2·10⁻⁹ of ρ u A at the pushed piston): the first-law table shows it as a tiny convected enthalpy of the wall",
+  "the parts of the first-law table are summed on one rank; several ranks and a restart are refused for the whole all-speed form (stage AS4c)",
+  "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, gravity, the GPU",
   "no reference-data case",
 ]
 

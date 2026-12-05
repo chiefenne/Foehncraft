@@ -1,4 +1,4 @@
-//! Step 33, stages AS1 to AS3c: the all-speed compressible form, ρ(p, T)
+//! Step 33, stages AS1 to AS4: the all-speed compressible form, ρ(p, T)
 //! with the local pressure, the compressible pressure equation and the
 //! conservative total energy (`[energy] density = "compressible"`), with
 //! PISO, SIMPLEC and the coupled algorithm. Checks V1 (a sound pulse
@@ -16,7 +16,11 @@
 //! the shock, the plane nozzle, and the low-Mach limit unchanged, and, of
 //! stage AS3c, the supersonic inflow (a velocity inlet with its static
 //! pressure): V5 (a wedge against the exact oblique shock, an expansion
-//! corner against the fan of Prandtl and Meyer), of
+//! corner against the fan of Prandtl and Meyer), and, of stage AS4, the
+//! deforming mesh: V7 (a uniform stream on a swinging mesh, a closed
+//! cylinder on its isentrope, a piston pushed in against the exact shock
+//! and one pulled away against the exact simple wave) with the first law
+//! of the total energy and its row `work on the moving wall`, of
 //! docs/requirements/step33-all-speed-compressible.md.
 
 use foehncraft_flow::case::{FlowCase, FlowReport, run};
@@ -2741,4 +2745,485 @@ fn supersonic_inflow_is_checked() {
         "velocity = [694.4015, 0.0, 0.0]\npressure = -5.0\n",
     ));
     assert_eq!(code, diag::PRS_NOT_POSITIVE, "{msg}");
+}
+
+/// The text of a piston case without the snapshots of its pictures.
+fn piston_text(file: &str) -> String {
+    let t = text(file);
+    let kept: Vec<&str> = t
+        .lines()
+        .filter(|l| !l.starts_with("fields_every"))
+        .collect();
+    assert_eq!(kept.len() + 1, t.lines().count(), "{file}: fields_every");
+    kept.join("\n") + "\n"
+}
+
+/// The first-law table of the run of a case (J) and the sum of its rows
+/// `work on the moving wall`.
+fn wall_work(s: &foehncraft_flow::case::Solve) -> (&foehncraft_flow::first_law::FirstLaw, f64) {
+    let fl = &s.balance.as_ref().unwrap().first_law_run[0];
+    assert!(fl.conservative && fl.region == "domain" && fl.unit == "J");
+    let work = fl
+        .rows
+        .iter()
+        .filter(|r| r.name == "work on the moving wall")
+        .map(|r| {
+            assert_eq!(r.group, foehncraft_flow::first_law::Group::Work);
+            r.value
+        })
+        .sum();
+    (fl, work)
+}
+
+/// V7a: a uniform stream of gas at 100 m/s on a mesh whose inner nodes
+/// swing by up to 3 cm, 2000 times per second (faces at up to 377 m/s,
+/// faster than sound), stays uniform to round-off: velocity, pressure and
+/// temperature. The same stream with the low-Mach form of the density is
+/// the regression of a defect of stage MS0 that this stage found: the
+/// convecting flux of the first outer iteration of a step was the
+/// absolute one when the density varies (the grid mass flux was renewed
+/// with the density only), so the stream did not stay uniform.
+#[test]
+fn uniform_stream_on_a_swinging_mesh_stays_uniform() {
+    let base = text("compressible_moving_mesh_free_stream.toml");
+    // the pressure of the low-Mach form comes from a Poisson equation
+    // solved to a tolerance: measured 2.4e-6 Pa of the dynamic pressure of
+    // 5.9 kPa (±90 Pa with the defect)
+    for (name, t, band) in [
+        ("all_speed", base.clone(), 1e-7),
+        (
+            "low_mach",
+            with(
+                &base,
+                "density = \"compressible\"",
+                "density = \"variable\"",
+            ),
+            1e-4,
+        ),
+    ] {
+        let (rep, dir) = run_keep(&parse(&t), &format!("swing_{name}"));
+        let pts: Vec<LinePoint> = ["lower", "upper"]
+            .iter()
+            .flat_map(|n| line(&dir, n))
+            .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(pts.len(), 80);
+        let s = &rep.solves[0];
+        let m = s.transient.as_ref().unwrap().mesh_motion.as_ref().unwrap();
+        assert!(m.closure_max < 1e-13, "{name}: closure {}", m.closure_max);
+        assert!(
+            m.volume_ratio_min < 0.9 && m.volume_ratio_max > 1.1,
+            "{name}: the mesh did not deform ({m:?})"
+        );
+        // measured 1e-12 m/s, 6e-10 Pa and 8e-13 K (all-speed), 4e-11 m/s
+        // and 7e-13 K (low-Mach)
+        let worst = |f: &dyn Fn(&LinePoint) -> f64| pts.iter().map(f).fold(0.0, f64::max);
+        let du = worst(&|q| (q.u - 100.0).abs().max(q.v.abs()));
+        let dp = worst(&|q| q.p.abs());
+        let dt = worst(&|q| (q.t - 300.0).abs());
+        assert!(du < 1e-8, "{name}: velocity {du} m/s from uniform");
+        assert!(dp < band, "{name}: pressure {dp} Pa from uniform");
+        assert!(dt < 1e-10, "{name}: temperature {dt} K from uniform");
+        let d = s.density.as_ref().unwrap();
+        assert!(
+            (d.mass - d.mass_start).abs() < 1e-12 * d.mass,
+            "{name}: mass {} against {}",
+            d.mass,
+            d.mass_start
+        );
+        if let Some(c) = &d.compressible {
+            assert!(
+                c.pressure_max - c.pressure_min < 1e-7,
+                "{name}: pressure from {} to {}",
+                c.pressure_min,
+                c.pressure_max
+            );
+            // nothing crosses a wall and the stream carries out what it
+            // carries in: the total energy stays
+            let (fl, work) = wall_work(s);
+            assert!(work.abs() < 1e-12 && fl.relative.abs() < 1e-9, "{fl:?}");
+        }
+        assert!(rep.warnings.is_empty(), "{name}: {:?}", rep.warnings);
+    }
+}
+
+/// The closed cylinder of `compressible_piston_adiabatic.toml` run with
+/// the step `dt` until `end`: the report, V₀/V at the end and the mean of
+/// the smallest and the largest pressure.
+fn closed_piston(dt: f64, end: f64, scheme: &str) -> (FlowReport, f64, f64) {
+    let t = text("compressible_piston_adiabatic.toml")
+        .replace("time_step = 0.01", &format!("time_step = {dt}"))
+        .replace("end_time = 1.0", &format!("end_time = {end}"))
+        .replace("scheme = \"bdf2\"", &format!("scheme = \"{scheme}\""));
+    let rep = run_case(&parse(&t), &format!("piston_{scheme}_{dt}_{end}"));
+    let s = &rep.solves[0];
+    let tr = s.transient.as_ref().unwrap();
+    let ratio = 0.02 * 0.04 * 0.002 / tr.mesh_motion.as_ref().unwrap().volume;
+    let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
+    let p = 0.5 * (c.pressure_min + c.pressure_max);
+    (rep, ratio, p)
+}
+
+/// V7b: a closed cylinder compressed to a quarter of its volume by a
+/// piston with the motion of a crank (the piston of stage MS0, here with
+/// the local pressure, the stored mass and the total energy). At the top
+/// dead centre the gas is on the isentrope, 705.50 kPa and 522.2 K, to the
+/// time error of BDF2, which falls as Δt²; after the whole period it is
+/// back at the start. The mass stays, and the first law of the total
+/// energy closes in every step and over the run: the row `work on the
+/// moving wall` is the change of enthalpy + kinetic energy − pV.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn closed_piston_follows_the_isentrope() {
+    let exact = |ratio: f64| P_OP * ratio.powf(GAMMA);
+    let (rep, r1, p1) = closed_piston(0.01, 0.5, "bdf2");
+    let (_, r2, p2) = closed_piston(0.005, 0.5, "bdf2");
+    assert!((r1 / 4.0 - 1.0).abs() < 1e-12 && (r2 / 4.0 - 1.0).abs() < 1e-12);
+    assert!((exact(r1) / 705_500.8 - 1.0).abs() < 1e-6, "{}", exact(r1));
+    // measured −1.74e-4 and −4.95e-5
+    let (err1, err2) = ((p1 / exact(r1) - 1.0).abs(), (p2 / exact(r2) - 1.0).abs());
+    assert!(err1 < 3e-4, "p {p1} against {}", exact(r1));
+    let order = (err1 / err2).log2();
+    assert!(
+        (1.6..2.2).contains(&order),
+        "order {order} ({err1:e}, {err2:e})"
+    );
+    let s = &rep.solves[0];
+    let d = s.density.as_ref().unwrap();
+    let c = d.compressible.as_ref().unwrap();
+    // a slow piston (0.07 m/s at most): the pressure is uniform to a few
+    // 10⁻⁸ of its value, the temperature to the film at the walls
+    assert!(
+        c.pressure_max - c.pressure_min < 1e-6 * p1,
+        "pressure from {} to {}",
+        c.pressure_min,
+        c.pressure_max
+    );
+    let t = s.scalars.iter().find(|x| x.name == "temperature").unwrap();
+    let te = 300.0 * r1.powf(GAMMA - 1.0);
+    assert!(
+        (t.max / te - 1.0).abs() < 3e-4 && t.max - t.min < 1e-3,
+        "T from {} to {} against {te}",
+        t.min,
+        t.max
+    );
+    // measured 1e-12
+    assert!(
+        (d.mass - d.mass_start).abs() < 1e-10 * d.mass_start,
+        "mass {} against {}",
+        d.mass,
+        d.mass_start
+    );
+    // the work of an isentropic compression, (p₂V₂ − p₁V₁)/(γ − 1) =
+    // 0.30033 J, is the change of the content: the sum of the steps with
+    // BDF2 is 8e-4 above it (the rates of the step ends times Δt)
+    let (fl, work) = wall_work(s);
+    let v0 = 0.02 * 0.04 * 0.002;
+    let ideal = (exact(r1) * v0 / r1 - P_OP * v0) / (GAMMA - 1.0);
+    assert!(
+        (work / ideal - 1.0).abs() < 2e-3,
+        "work of the piston {work} J against {ideal} J"
+    );
+    // nothing crosses the walls but what the outer iterations left of the
+    // flux relative to the piston (measured 2e-13 J)
+    assert!(
+        fl.e_work == work && fl.e_in < 1e-9 * work && fl.e_out < 1e-9 * work,
+        "work {work} J of {} J, in {} J, out {} J",
+        fl.e_work,
+        fl.e_in,
+        fl.e_out
+    );
+    assert!(
+        (fl.storage / work - 1.0).abs() < 1e-8 && fl.relative.abs() < 1e-8,
+        "work {work} J, change of the content {} J, relative {}",
+        fl.storage,
+        fl.relative
+    );
+    let row = |n: &str| fl.rows.iter().find(|r| r.name == n).unwrap().value;
+    // the enthalpy takes γ times the work, −pV gives (γ − 1) times back
+    assert!(
+        (row("enthalpy") / (GAMMA * work) - 1.0).abs() < 1e-3
+            && (row("pressure, −p V") / ((1.0 - GAMMA) * work) - 1.0).abs() < 1e-3
+            && row("kinetic energy").abs() < 1e-6 * work,
+        "{:?}",
+        fl.rows
+    );
+    // every step: the heat ledger and the first law (BAL004 is silent)
+    let tr = s.transient.as_ref().unwrap();
+    assert!(
+        tr.heat_relative_max.unwrap() < 1e-8,
+        "heat ledger {:?}",
+        tr.heat_relative_max
+    );
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+    // the whole period: back at the start (measured +6.0e-5)
+    let (rep, r, p) = closed_piston(0.01, 1.0, "bdf2");
+    assert!((r - 1.0).abs() < 1e-12, "V₀/V = {r}");
+    assert!((p / P_OP - 1.0).abs() < 1.5e-4, "p {p} after the period");
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+}
+
+/// The ledger against the state: with BDF1 the storage of a step is the
+/// change of the content over the step, so the work of the piston summed
+/// over a run is the total energy Σ V (ρ (h + ½|u|²) − p) of its end less
+/// that of its start, which the summary takes from the fields.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn piston_work_is_the_change_of_the_total_energy() {
+    let (rep, ratio, _) = closed_piston(0.01, 0.25, "bdf1");
+    assert!(ratio > 1.5, "V₀/V = {ratio}");
+    let s = &rep.solves[0];
+    let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
+    let change = c.total_energy.unwrap() - c.total_energy_start.unwrap();
+    let (fl, work) = wall_work(s);
+    assert!(work > 0.05, "work of the piston {work} J");
+    assert!(
+        (work / change - 1.0).abs() < 1e-8 && (fl.storage / change - 1.0).abs() < 1e-8,
+        "work {work} J, ledger {} J, total energy by {change} J",
+        fl.storage
+    );
+}
+
+/// The shock ahead of a piston that moves at `speed` into the gas of the
+/// cases at rest at 300 K: its speed, and the pressure and the
+/// temperature behind it (the jump conditions; Liepmann & Roshko 1957,
+/// section 3.2).
+fn piston_shock(speed: f64) -> (f64, f64, f64) {
+    let a1 = (GAMMA * R_GAS * 300.0).sqrt();
+    let b = speed * (GAMMA + 1.0) / (2.0 * a1);
+    let m = 0.5 * (b + (b * b + 4.0).sqrt());
+    let p2 = P_OP * (1.0 + 2.0 * GAMMA / (GAMMA + 1.0) * (m * m - 1.0));
+    let rho2 = P_OP / (R_GAS * 300.0) * (GAMMA + 1.0) * m * m / ((GAMMA - 1.0) * m * m + 2.0);
+    (m * a1, p2, p2 / (rho2 * R_GAS))
+}
+
+/// V7c: a piston pushed into the gas at 200 m/s drives a shock of Mach
+/// 1.4036. The mesh is compressed between the piston and the far wall, so
+/// every face moves. After 1.4 ms the shock stands at its exact place,
+/// the gas between it and the piston has the exact state and moves with
+/// the piston, and the work of the piston is the change of the total
+/// energy.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn pushed_piston_drives_the_exact_shock() {
+    let case = parse(&piston_text("compressible_piston_shock.toml"));
+    let (rep, dir) = run_keep(&case, "piston_shock");
+    let pts = line(&dir, "axis");
+    let _ = std::fs::remove_dir_all(&dir);
+    let (speed, end) = (200.0, 1.4e-3);
+    let (shock_speed, p2, t2) = piston_shock(speed);
+    assert!(
+        (shock_speed - 487.342).abs() < 2e-3
+            && (p2 - 216_006.6).abs() < 0.1
+            && (t2 - 377.083).abs() < 1e-3,
+        "{shock_speed} m/s, {p2} Pa, {t2} K"
+    );
+    let (xp, xs) = (speed * end, shock_speed * end);
+    // the plateau between the piston and the shock (its middle 70 %):
+    // measured −1.0e-4 (pressure), −1e-4 (velocity), −2.4e-4 (temperature)
+    let inside: Vec<&LinePoint> = pts
+        .iter()
+        .filter(|q| q.x > xp + 0.15 * (xs - xp) && q.x < xs - 0.15 * (xs - xp))
+        .collect();
+    assert!(inside.len() > 100, "{} points", inside.len());
+    let mean = |f: &dyn Fn(&LinePoint) -> f64| {
+        inside.iter().map(|q| f(q)).sum::<f64>() / inside.len() as f64
+    };
+    let (p, u, t) = (mean(&|q| q.p + P_OP), mean(&|q| q.u), mean(&|q| q.t));
+    assert!((p / p2 - 1.0).abs() < 5e-4, "p {p} against {p2}");
+    assert!((u / speed - 1.0).abs() < 5e-4, "u {u} against {speed}");
+    assert!((t / t2 - 1.0).abs() < 1e-3, "T {t} against {t2}");
+    // the shock: where the pressure crosses the mean of the two states,
+    // in cells from the exact place (measured +0.03)
+    let mid = 0.5 * (P_OP + p2);
+    let w = pts
+        .windows(2)
+        .find(|w| w[0].p + P_OP >= mid && w[1].p + P_OP < mid)
+        .expect("a shock on the line");
+    let found = w[0].x + (w[0].p + P_OP - mid) / (w[0].p - w[1].p) * (w[1].x - w[0].x);
+    let cells = (found - xs) / (w[1].x - w[0].x);
+    assert!(cells.abs() < 0.5, "shock {cells} cells from {xs} m");
+    // the overshoot behind it over the jump (measured 2.7 %)
+    let over = (pts.iter().map(|q| q.p).fold(f64::MIN, f64::max) + P_OP - p2) / (p2 - P_OP);
+    assert!(over < 0.05, "overshoot {over}");
+    // the cells at the piston stay warm from the start of the motion
+    // (the velocity of the wall jumps: wall heating, Noh 1987; measured
+    // +13 K); the pressure there is right
+    assert!(
+        (0.0..20.0).contains(&(pts[0].t - t2)) && ((pts[0].p + P_OP) / p2 - 1.0).abs() < 2e-3,
+        "first cell {} K, {} Pa",
+        pts[0].t,
+        pts[0].p + P_OP
+    );
+    let s = &rep.solves[0];
+    let d = s.density.as_ref().unwrap();
+    // measured 3e-9
+    assert!(
+        (d.mass - d.mass_start).abs() < 1e-7 * d.mass,
+        "mass {} against {}",
+        d.mass,
+        d.mass_start
+    );
+    // the work of the piston, p₂ u_p A t = 0.37801 J without the start
+    // (measured 0.37856 J), is the change of the content
+    let (fl, work) = wall_work(s);
+    let ideal = p2 * speed * 0.0025 * 0.0025 * end;
+    assert!(
+        (work / ideal - 1.0).abs() < 3e-3,
+        "work {work} J against {ideal} J"
+    );
+    assert!(
+        (fl.storage / work - 1.0).abs() < 1e-6 && fl.relative.abs() < 1e-6,
+        "work {work} J, change of the content {} J",
+        fl.storage
+    );
+    let c = d.compressible.as_ref().unwrap();
+    assert!(c.shock_faces > 0 && c.shock_faces < 30, "{}", c.shock_faces);
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+}
+
+/// The place and the velocity of the piston of
+/// `compressible_piston_expansion.toml` at the time `t`: pulled towards
+/// −x, its speed rises as ½ U (1 − cos πt/t_r) up to t_r and is U then.
+fn pulled_piston(t: f64, speed: f64, ramp: f64) -> (f64, f64) {
+    let pi = std::f64::consts::PI;
+    let s = t.min(ramp);
+    let x = speed * (0.5 * s - ramp / (2.0 * pi) * (pi * s / ramp).sin() + t - s);
+    let v = if t >= ramp {
+        speed
+    } else {
+        0.5 * speed * (1.0 - (pi * s / ramp).cos())
+    };
+    (-x, -v)
+}
+
+/// The simple wave right of that piston (Landau & Lifshitz 1987, section
+/// 101): velocity, pressure and temperature at (x, t). A sound wave that
+/// leaves the piston at the time τ keeps the velocity u of the piston at
+/// that time and runs at u + a with a = a₁ + ½(γ − 1) u; the gas is at
+/// rest ahead of the first one.
+fn simple_wave(x: f64, t: f64, speed: f64, ramp: f64) -> (f64, f64, f64) {
+    let a1 = (GAMMA * R_GAS * 300.0).sqrt();
+    if x >= a1 * t {
+        return (0.0, P_OP, 300.0);
+    }
+    let ahead = |tau: f64| {
+        let (xp, up) = pulled_piston(tau, speed, ramp);
+        xp + (up + a1 + 0.5 * (GAMMA - 1.0) * up) * (t - tau) - x
+    };
+    let (mut lo, mut hi) = (0.0, t);
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        if ahead(mid) > 0.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let (_, u) = pulled_piston(0.5 * (lo + hi), speed, ramp);
+    let a = a1 + 0.5 * (GAMMA - 1.0) * u;
+    (
+        u,
+        P_OP * (a / a1).powf(2.0 * GAMMA / (GAMMA - 1.0)),
+        300.0 * (a / a1).powi(2),
+    )
+}
+
+/// V7d: a piston pulled away from the gas at 150 m/s (reached smoothly in
+/// 0.4 ms) leaves an expansion wave, a simple wave with an exact solution
+/// for any path of the piston. The mesh is stretched by 27 %. After 2 ms
+/// pressure, velocity and temperature along the tube are those of the
+/// exact wave, the gas at the piston has 53.83 kPa, the entropy of the
+/// gas stays, and the work the gas does on the piston is the fall of its
+/// total energy.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn pulled_piston_leaves_the_simple_wave() {
+    let case = parse(&piston_text("compressible_piston_expansion.toml"));
+    let (rep, dir) = run_keep(&case, "piston_expansion");
+    let pts = line(&dir, "axis");
+    let _ = std::fs::remove_dir_all(&dir);
+    let (speed, ramp, end) = (150.0, 4e-4, 2e-3);
+    let n = pts.len() as f64;
+    let (mut dp, mut du, mut dt) = ((0.0, 0.0_f64), (0.0, 0.0_f64), (0.0, 0.0_f64));
+    let (mut s_min, mut s_max) = (f64::MAX, f64::MIN);
+    for q in &pts {
+        let (u, p, t) = simple_wave(q.x, end, speed, ramp);
+        let e = [
+            (q.p + P_OP - p).abs() / P_OP,
+            (q.u - u).abs(),
+            (q.t - t).abs(),
+        ];
+        dp = (dp.0 + e[0] / n, dp.1.max(e[0]));
+        du = (du.0 + e[1] / n, du.1.max(e[1]));
+        dt = (dt.0 + e[2] / n, dt.1.max(e[2]));
+        let entropy = 1005.0 * (q.t / 300.0).ln() - R_GAS * ((q.p + P_OP) / P_OP).ln();
+        s_min = s_min.min(entropy);
+        s_max = s_max.max(entropy);
+    }
+    // measured: pressure 1.3e-4 of p₁ in the mean and 2.8e-3 at the head
+    // of the wave, velocity 0.04 and 0.69 m/s, temperature 0.014 and
+    // 0.24 K
+    assert!(dp.0 < 3e-4 && dp.1 < 6e-3, "pressure {dp:?}");
+    assert!(du.0 < 0.1 && du.1 < 1.5, "velocity {du:?}");
+    assert!(dt.0 < 0.04 && dt.1 < 0.5, "temperature {dt:?}");
+    // the gas at the piston: 53 830.8 Pa and 250.42 K (measured 2e-6 off)
+    let (xp, up) = pulled_piston(end, speed, ramp);
+    assert!(
+        (xp + 0.27).abs() < 1e-12 && up == -speed,
+        "{xp} m, {up} m/s"
+    );
+    let (_, p, t) = simple_wave(xp, end, speed, ramp);
+    assert!(
+        (p - 53_830.8).abs() < 0.1 && (t - 250.417).abs() < 1e-3,
+        "{p} Pa, {t} K"
+    );
+    assert!(
+        ((pts[0].p + P_OP) / p - 1.0).abs() < 1e-4,
+        "at the piston {} Pa against {p}",
+        pts[0].p + P_OP
+    );
+    // no shock: the entropy stays (measured −0.4 to +0.9 J/(kg K); a
+    // shock of Mach 1.4 would add 26)
+    assert!(
+        s_min > -2.0 && s_max < 2.0,
+        "entropy {s_min} to {s_max} J/(kg K)"
+    );
+    let s = &rep.solves[0];
+    let d = s.density.as_ref().unwrap();
+    assert!(
+        (d.mass - d.mass_start).abs() < 1e-8 * d.mass,
+        "mass {} against {}",
+        d.mass,
+        d.mass_start
+    );
+    // the gas works on the piston: −0.0928 J, the fall of its content
+    let (fl, work) = wall_work(s);
+    assert!(work < -0.09 && work > -0.096, "work {work} J");
+    assert!(
+        (fl.storage / work - 1.0).abs() < 1e-7 && fl.relative.abs() < 1e-7,
+        "work {work} J, change of the content {} J",
+        fl.storage
+    );
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+}
+
+/// A motion bundle of several epochs is refused with the all-speed form
+/// (CMP001; one epoch runs), and the low-Mach form takes any.
+#[test]
+fn bundle_of_several_epochs_is_refused() {
+    use foehncraft_flow::compressible::validate_bundle;
+    let t = text("compressible_piston_adiabatic.toml");
+    let case = parse(&t);
+    validate_bundle(&case, 1).unwrap();
+    let e = validate_bundle(&case, 3).unwrap_err();
+    let d = diag::of_error(&e);
+    assert_eq!(d.code, diag::CMP_UNSUPPORTED, "{e:#}");
+    assert!(format!("{e:#}").contains("3 epochs"), "{e:#}");
+    let low = parse(&with(
+        &with(&t, "density = \"compressible\"", "density = \"variable\""),
+        "[energy]\n",
+        "[energy]\nthermodynamic_pressure = \"closed-volume\"\n",
+    ));
+    validate_bundle(&low, 3).unwrap();
 }

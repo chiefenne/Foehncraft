@@ -793,6 +793,27 @@ pub mod names {
     /// The heat sources of the energy equation (q''' of the case, Φ with
     /// `viscous_heating`, dp₀/dt of a closed volume), without reactions.
     pub const HEAT_SOURCES: &str = "heat sources";
+    /// The all-speed form (step 33, stage AS4), parts of the heat sources:
+    /// the source of the total energy in the temperature equation.
+    pub const TOTAL_SOURCE: &str = "of the heat sources: source of the total energy";
+    /// The sum of the magnitudes of the source of the total energy over
+    /// the cells: what they exchange between enthalpy, kinetic energy and
+    /// pV, the scale of the first law of the total energy.
+    pub const TOTAL_EXCHANGE: &str = "exchange between the parts, Σ |q| V";
+    /// Of the source of the total energy: d(pV)/dt of the domain.
+    pub const TOTAL_PRESSURE: &str = "of the total energy: storage of p V";
+    /// Of the source of the total energy: the change of the kinetic
+    /// energy.
+    pub const TOTAL_KINETIC: &str = "of the total energy: storage of kinetic energy";
+    /// Of the source of the total energy: the storage of the heat balance
+    /// above d(M h)/dt with the weights of the time scheme.
+    pub const TOTAL_LEVELS: &str = "of the total energy: enthalpy storage, time-level terms";
+    /// Of the source of the total energy, per boundary: the work of the
+    /// pressure on the faces that move with the mesh.
+    pub const WALL_WORK: &str = "work on the moving wall";
+    /// Of the source of the total energy, per boundary: the kinetic energy
+    /// the flow carries in.
+    pub const KINETIC_FLOW: &str = "kinetic energy convected";
     /// The heat release of the reactions of a reacting flow (SF2b/SF3).
     pub const REACTION_HEAT: &str = "reaction heat release";
     /// Thermal radiation absorbed less emitted (R1b) as a volume row.
@@ -1114,6 +1135,38 @@ pub fn thermal_account(
         ));
     }
     push_sources(&mut a, e.source, e.reaction);
+    // the all-speed form (step 33, stage AS4): what the source of the
+    // total energy is made of, as parts (the first-law summary reads the
+    // account as that of the total energy with them)
+    if let Some(te) = &e.total_energy {
+        let part = |name: &str, boundary: Option<&str>, value: f64| Term {
+            name: name.into(),
+            kind: TermKind::Part,
+            boundary: boundary.map(Into::into),
+            pair: None,
+            rule: StepRule::Trapezoid,
+            value,
+        };
+        a.terms.push(part(names::TOTAL_SOURCE, None, te.source));
+        a.terms.push(part(names::TOTAL_EXCHANGE, None, te.exchange));
+        a.terms
+            .push(part(names::TOTAL_PRESSURE, None, te.pressure_storage));
+        a.terms
+            .push(part(names::TOTAL_KINETIC, None, te.kinetic_storage));
+        a.terms
+            .push(part(names::TOTAL_LEVELS, None, te.enthalpy_levels));
+        for b in &te.boundaries {
+            for (name, v) in [
+                (names::WALL_WORK, b.wall_work),
+                (names::KINETIC_FLOW, b.kinetic_flow),
+                (names::VISCOUS_WORK, b.viscous_work),
+            ] {
+                if v != 0.0 {
+                    a.terms.push(part(name, Some(&b.boundary), v));
+                }
+            }
+        }
+    }
     if let Some(q) = e.reaction_energy_rows {
         a.terms.push(Term::volume(
             "of the reactions: in the energy rows, −Σ h_i(T) ω_i",
