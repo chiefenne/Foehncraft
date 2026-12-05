@@ -102,7 +102,7 @@ def step(name, command, judge):
     log.write_text("$ " + " ".join(command) + f"\n[exit {status}]\n--- stdout\n{out}\n--- stderr\n{err}\n")
     try:
         passed, note = judge(status, out, err)
-    except (KeyError, IndexError, TypeError, ValueError, ArithmeticError, OSError) as problem:
+    except (KeyError, IndexError, TypeError, ValueError, ArithmeticError, OSError, AttributeError) as problem:
         # output that is not what the step expects is a failure, with the reason
         passed, note = False, f"unexpected output ({type(problem).__name__}: {problem})"
     results.append((name, passed, log))
@@ -113,7 +113,12 @@ def step(name, command, judge):
 
 
 def last_line(text):
-    return (text.strip().splitlines() or ["no output"])[-1][:110]
+    return final_line(text)[:110]
+
+
+def final_line(text):
+    """The last line of an output, whole (`last_line` cuts it for the line of a step)."""
+    return (text.strip().splitlines() or ["no output"])[-1]
 
 
 def built(status, out, err):
@@ -1010,9 +1015,9 @@ def on_gpu(name, judge_of, folder, settings=()):
     exact = judge_of(gpu)
 
     def judge(status, out, err):
-        note = last_line(out if status == 0 else err or out)
+        note = final_line(out if status == 0 else err or out)
         if status != 0 or not note.startswith("near:"):
-            return False, note
+            return False, note[:110]
         result = json.loads((WORK / gpu / "flow.json").read_text())
         problems = [str(p)[:90] for p in result["failures"] + result["warnings"]]
         if problems:
@@ -1037,9 +1042,9 @@ def gpu_found(status, out, err):
 
 
 def timing(status, out, err):
-    note = last_line(out if status == 0 else err or out)
+    note = final_line(out if status == 0 else err or out)
     if status != 0 or not note.startswith("near:"):
-        return False, note
+        return False, note[:110]
     cpu, gpu_s = (float(x) for x in re.search(r"cpu (\S+) s, \w+ (\S+) s", note).groups())
     d = re.search(r"largest difference (\S+) of the range", note).group(1)
     return True, f"{cpu:.0f} s on the CPU, {gpu_s:.0f} s on the GPU ({cpu / gpu_s:.1f} times), CPU-GPU {d}"
@@ -1066,6 +1071,12 @@ def gpu_main(cargo):
     if not step("build foehn with CUDA", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli", "--features", "cuda"],
                 built):
         return
+    gpu_cases()
+
+
+def gpu_cases():
+    """The steps of the GPU check after the build (with `BACKEND = "cpu"` they check themselves on a
+    machine without a GPU: every field difference is then 0)."""
 
     def same(judge):
         """A judge for any output folder (it reads no file of the folder)."""
@@ -1100,7 +1111,7 @@ def gpu_main(cargo):
     subprocess.run([sys.executable, "examples/meshes/wedge.py", str(fine), "--nx", "360", "--ny", "240"], cwd=REPO,
                    check=False, capture_output=True)
     command, _ = on_gpu("wedge_mach2", same(wedge), "gpu/wedge_fine",
-                        [f"mesh.file='{fine}'", "solver.max_iterations=100"])
+                        ["--timing", f"mesh.file='{fine}'", "solver.max_iterations=100"])
     step("GPU: wedge on 86400 cells, timing", command, timing)
 
 

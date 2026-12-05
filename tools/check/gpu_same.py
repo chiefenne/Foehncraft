@@ -1,7 +1,7 @@
 """Does a run on a GPU give the results of the run on the CPU? (Used by
 `tools/check/all_speed.py --gpu`, stage AS5 of step 33.)
 
-    python3 -m tools.check.gpu_same FOEHN CASE.toml OUT_DIR BACKEND [key=value ...]
+    python3 -m tools.check.gpu_same FOEHN CASE.toml OUT_DIR BACKEND [--timing] [key=value ...]
 
 Runs the case on one rank with `FOEHN flow --backend cpu` into OUT_DIR/cpu
 and with `--backend BACKEND` (`cuda` or `hip`) into OUT_DIR/BACKEND. The
@@ -9,7 +9,10 @@ CPU sums exactly and a GPU keeps its block sums (the maintainer's decision
 of 2026-11-23), so the two agree to rounding, not bit for bit: compares
 every cell field of the last field file (`fields.vtkhdf`) and gives the
 largest difference relative to the range of the field. The `key=value`
-words change the case for both runs (`--set`).
+words change the case for both runs (`--set`). With `--timing` the runs may
+stop before they converge (a timing over a set number of iterations): a run
+counts when it wrote its fields, even when its checks failed (not
+converged, the mass account still open).
 
 Prints one line `near: ...` with the largest difference, the field, the
 pressure iterations and the seconds of both runs, or `differs: ...` when
@@ -71,7 +74,8 @@ def main():
     if len(sys.argv) < 5:
         sys.exit(__doc__)
     foehn, case, out, backend = sys.argv[1], sys.argv[2], Path(sys.argv[3]), sys.argv[4]
-    changes = sys.argv[5:]
+    changes = [w for w in sys.argv[5:] if w != "--timing"]
+    timing = "--timing" in sys.argv[5:]
     seconds = {}
     out.mkdir(parents=True, exist_ok=True)
     for be in ("cpu", backend):
@@ -86,7 +90,8 @@ def main():
         (out / f"{be}.log").write_text(
             "$ " + " ".join(command) + f"\n[exit {done.returncode}]\n{done.stdout}\n{done.stderr}"
         )
-        if done.returncode != 0:
+        wrote = (folder / "flow.json").is_file() and (folder / "fields.vtkhdf").is_file()
+        if done.returncode != 0 and not (timing and wrote):
             tail = (done.stdout + done.stderr).strip().splitlines()[-1:]
             sys.exit(f"differs: the run on {be} into {folder} failed: {' '.join(tail)[:200]}")
     d, name = largest(fields(out / "cpu"), fields(out / backend))
