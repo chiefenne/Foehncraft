@@ -211,8 +211,8 @@ validated range, one mesh only, …) in its report and its JSON result.
   shock tubes (Sod, Lax, two rarefactions, a pressure ratio of 30) meet
   the exact Riemann solution, which is a start field and a reference
   (`[analytic] type = "shock-tube"`): shocks within 0.06 cells of their
-  place, the closed Sod tube keeps mass and total energy to 2 × 10⁻⁹ and
-  10⁻¹⁰ J ([gallery 397h](gallery/energy.md#all-speed-shock-flux)).
+  place, the closed Sod tube keeps mass and total energy to 3 × 10⁻¹⁰ and
+  5 × 10⁻¹⁰ J ([gallery 397h](gallery/energy.md#all-speed-shock-flux)).
   The supersonic inflow (stage AS3c): a `velocity-inlet` with `pressure`
   gives the whole state of a gas that enters faster than sound (refused
   where the inflow is subsonic, CMP011; a supersonic inflow without the
@@ -228,7 +228,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   pressure equation, the face density and the shock sensor take the flux
   relative to the moving faces, and the total energy takes the work of
   the pressure on them. A piston pushed into a gas at 200 m/s drives its
-  exact shock (0.03 cells from its place, the pressure behind it to
+  exact shock (0.06 cells from its place, the pressure behind it to
   10⁻⁴), a piston pulled away its exact expansion wave (1.3 × 10⁻⁴ of the
   pressure in the mean), a closed cylinder follows the isentrope at
   second order in the time step, and a uniform stream stays uniform to

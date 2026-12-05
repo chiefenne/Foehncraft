@@ -1308,14 +1308,18 @@ fn compressible_settings_are_checked() {
         assert_eq!(code, diag::CMP_UNSUPPORTED, "{key}: {msg}");
         assert!(msg.contains(key), "{key}: {msg}");
     }
-    // several ranks come with stage AS4d: the check against one rank and
-    // the run on ranks are both refused (before stage AS4c the run on
-    // ranks started and failed at its output)
-    for run in ["[run]\nranks = [2]\n", "[run]\nrank_count = 2\n"] {
-        let (code, msg) = refused(&format!("{t}\n{run}"));
-        assert_eq!(code, diag::CMP_UNSUPPORTED, "{run}: {msg}");
-        assert!(msg.contains("several ranks"), "{run}: {msg}");
-    }
+    // several ranks come with stage AS4d: the check against one rank
+    // ([run] ranks) is refused, and so is the run on ranks ([run]
+    // rank_count, --ranks: the check a run on ranks makes before it
+    // starts; before stage AS4c it started and failed at its output)
+    let (code, msg) = refused(&format!("{t}\n[run]\nranks = [2]\n"));
+    assert_eq!(code, diag::CMP_UNSUPPORTED, "{msg}");
+    assert!(msg.contains("several ranks"), "{msg}");
+    let on_ranks = parse(&format!("{t}\n[run]\nrank_count = 2\n"));
+    let e = foehncraft_flow::ranks::supported_run(&on_ranks).unwrap_err();
+    assert_eq!(diag::of_error(&e).code, diag::CMP_UNSUPPORTED, "{e:#}");
+    assert!(format!("{e:#}").contains("several ranks"), "{e:#}");
+    foehncraft_flow::ranks::supported_run(&parse(&t)).unwrap();
     // a constant density has no pressure to follow
     let (code, msg) = refused(&with(
         &t,
@@ -3048,7 +3052,7 @@ fn pushed_piston_drives_the_exact_shock() {
     let found = w[0].x + (w[0].p + P_OP - mid) / (w[0].p - w[1].p) * (w[1].x - w[0].x);
     let cells = (found - xs) / (w[1].x - w[0].x);
     assert!(cells.abs() < 0.5, "shock {cells} cells from {xs} m");
-    // the overshoot behind it over the jump (measured 2.7 %)
+    // the overshoot behind it over the jump (measured 3.0 %)
     let over = (pts.iter().map(|q| q.p).fold(f64::MIN, f64::max) + P_OP - p2) / (p2 - P_OP);
     assert!(over < 0.05, "overshoot {over}");
     // the cells at the piston stay warm from the start of the motion
@@ -3070,7 +3074,7 @@ fn pushed_piston_drives_the_exact_shock() {
         d.mass_start
     );
     // the work of the piston, p₂ u_p A t = 0.37801 J without the start
-    // (measured 0.37856 J), is the change of the content
+    // (measured 0.37857 J), is the change of the content
     let (fl, work) = wall_work(s);
     let ideal = p2 * speed * 0.0025 * 0.0025 * end;
     assert!(

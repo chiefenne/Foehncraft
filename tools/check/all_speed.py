@@ -800,6 +800,14 @@ def pictures(names):
 def main():
     global FOEHN
     profile = "release"
+    # an option this script does not know (`--help` too) prints the text above and runs nothing
+    known = {"--profile": 1, "--only": 1}
+    words = sys.argv[1:]
+    while words:
+        if words[0] not in known or len(words) <= known[words[0]]:
+            print(__doc__)
+            sys.exit(0 if words[0] in ("-h", "--help") else 2)
+        words = words[1 + known[words[0]] :]
     if "--profile" in sys.argv:
         profile = sys.argv[sys.argv.index("--profile") + 1]
     if "--only" in sys.argv:

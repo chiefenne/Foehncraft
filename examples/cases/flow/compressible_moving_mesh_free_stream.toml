@@ -18,7 +18,7 @@
 # work of the pressure on the moving faces, Σ p Ḟ, against d(pV)/dt. So
 # the uniform state is a solution of the discrete equations on the moving
 # mesh: velocity, pressure and temperature stay uniform to round-off
-# (measured 10⁻¹² m/s, 6·10⁻¹⁰ Pa and 8·10⁻¹³ K on the two lines of the
+# (measured 2·10⁻¹² m/s, 5·10⁻¹⁰ Pa and 9·10⁻¹³ K on the two lines of the
 # output after 50 steps; the test asserts 10⁻⁸ m/s, 10⁻⁷ Pa and 10⁻¹⁰ K).
 
 case_format = "0.7"

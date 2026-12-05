@@ -1295,7 +1295,9 @@
     "gaps written"
    ],
    "gaps": [
-    "a time step with a shock must be converged with a tolerance (13 to 17 outer iterations per step in the tubes, a factor of 0.3 to 0.6 per iteration): three fixed iterations leave the mass account of the steps of the Sod tube open at 3·10⁻⁴ (BAL001), six at 3·10⁻⁶. Above an acoustic Courant number of about 3 the outer iterations also need a momentum relaxation of 0.7 (the vessel of check V8 fails without it at a number of 6.5 across its flat throat cells); the tube cases still carry the relaxation that stage AS3b took for necessary (0.7, and 0.5 at the pressure ratio of 30) and take 22 to 30 iterations with it",
+    "a time step with a shock must be converged with a tolerance (13 to 17 outer iterations per step in the tubes); above an acoustic Courant number of about 3 the iterations also need [solver.momentum] relaxation = 0.7",
+    "three fixed outer iterations leave the mass account of the steps of the Sod tube open at 3·10⁻⁴ (BAL001), six at 3·10⁻⁶; the outer iterations converge by a factor of 0.3 to 0.6 per iteration at a shock, which is not worked on; the vessel of check V8 fails without the momentum relaxation at an acoustic Courant number of 6.5 across its flat throat cells",
+    "the tube cases still carry the momentum relaxation that stage AS3b took for necessary (0.7, and 0.5 at the pressure ratio of 30) and take 22 to 30 iterations per step with it",
     "on a mesh of one row of cells the default multigrid of the pressure solve takes 92 % of the run time of check V8; the case sets the Jacobi preconditioner by hand (ten times faster, the same result). The choice is not automatic (stage AS5)",
     "check V8 compares from 4 ms on, with the state of that time: the sudden opening leaves a ringing of ±1.3·10⁻³ there and costs 0.8 ms against the law from t = 0; the end of choking (27.8 ms, 102.0 kPa) is computed, not run; no vessel with the pressure-based flux, with friction or in three dimensions",
     "strong expansions and very strong shocks fail at the start with a negative pressure (CMP003): two rarefactions that leave nearly a vacuum (Toro's test 2; Mach 1.27 apart fails too), a pressure ratio of 100 000 (Toro's test 3) and a ratio of 100 at one temperature",
@@ -1330,7 +1332,7 @@
     "no case with an inlet or an outlet on a boundary that moves, with heat transfer at a moving wall, or with friction at a moving wall as a number",
     "the gas itself stays below Mach 0.52 in the checks (the shock runs at Mach 1.40, and faces move at up to Mach 1.1 through the gas of the swinging mesh): a supersonic stream on a deforming mesh and a stronger shock driven by a piston have no case",
     "one mesh and one time step for the shock and for the simple wave: the observed order in space is not measured",
-    "the time step with the shock takes 23 outer iterations on average with the momentum relaxation of the case (0.7) and 15 without it; the case keeps its settings of stage AS4",
+    "36 of the 700 steps of the pushed piston stop at the limit of 30 outer iterations before their tolerance of 10⁻⁸ (12 without the momentum relaxation; the mass account stays below the warning level): the place of its shock depends on the settings of the outer iterations by a few hundredths of a cell (−0.06 cells with those of the case, −0.02 with at most 25 iterations, −0.08 without the relaxation)",
     "the flux relative to a moving wall is zero to the tolerance of the outer iterations only (2·10⁻⁹ of ρ u A at the pushed piston): the first-law table shows it as a tiny convected enthalpy of the wall",
     "the parts of the first-law table are summed on one rank; several ranks are refused for the whole all-speed form (stage AS4d)",
     "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, gravity, the GPU",

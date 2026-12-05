@@ -1901,12 +1901,12 @@ step in W, `first_law_run` for the run in J) has a row per moving
 boundary:
 
 ```
-E_work    work on the fluid                                 3.785605E-01 J
-  xmin work on the moving wall                              3.785605E-01 J
-dE/dt     change of the content                             3.785605E-01 J
-  enthalpy                                                  3.899693E-01 J
-  kinetic energy                                            9.997687E-02 J
-  pressure, −p V                                           -1.113857E-01 J
+E_work    work on the fluid                                 3.785652E-01 J
+  xmin work on the moving wall                              3.785652E-01 J
+dE/dt     change of the content                             3.785652E-01 J
+  enthalpy                                                  3.899573E-01 J
+  kinetic energy                                            9.999023E-02 J
+  pressure, −p V                                           -1.113823E-01 J
 ```
 
 - `work on the moving wall` is −∫ p dV of that boundary, positive when

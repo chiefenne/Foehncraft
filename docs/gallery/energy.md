@@ -1244,7 +1244,7 @@ is back at the pressure level and 85 mK colder, a spot that stays where
 it is. Every particle follows its own isentrope, T = T₀ (p/p_start)^((γ −
 1)/γ) (the black curve). The tube is closed and its walls pass no heat:
 over the 420 steps of the run its total energy changes by 2 × 10⁻¹⁴ J of
-0.62 J and its mass by 8 × 10⁻¹³, and with a pulse of 20 kPa, waves of
+0.62 J and its mass by 7 × 10⁻¹³, and with a pulse of 20 kPa, waves of
 Mach number 0.06 that steepen, by 4 × 10⁻¹⁵ J (eight outer iterations;
 `flow.json`, `density.compressible.total_energy` and
 `total_energy_start`).
@@ -1492,7 +1492,7 @@ it at the end.
 |---|---|---|---|---|
 | `shock_tube_sod.toml` | Sod (1978): pressure ratio 10, at rest | 0.26 %, 0.50 %, 0.20 % | +0.02 cells (pressure-based −0.54) | 1.7 % of the jump (34 %) |
 | `shock_tube_lax.toml` | Lax (1954): the hot gas on the left moves at 205 m/s | 1.35 %, 0.27 %, 0.29 % | +0.01 (−0.46) | 6.5 % (27 %) |
-| `shock_tube_two_rarefactions.toml` | one gas moving apart at Mach 0.845 to either side | 0.35 %, 0.49 %, 0.35 % | no shock | – |
+| `shock_tube_two_rarefactions.toml` | one gas moving apart at Mach 0.845 to either side | 0.35 %, 0.50 %, 0.35 % | no shock | – |
 | `shock_tube_strong.toml` | pressure ratio 30 at one temperature, a shock of Mach 2.2 | 0.25 %, 0.66 %, 0.16 % | +0.06 (−0.24) | 6.2 % (28 %) |
 
 (Errors over the largest density, sound speed and pressure of the two
@@ -1501,7 +1501,7 @@ fluxes spread over five to eight cells, and to the corners of the
 rarefactions; the pressure-based flux has the same ones. What the hybrid
 flux changes is the shock: it stands where the exact one does, and the
 spike behind it is gone. Every time step is converged: the closed Sod
-tube keeps its mass to 2 × 10⁻⁹ and its total energy to 1.4 × 10⁻¹⁰ J of
+tube keeps its mass to 3 × 10⁻¹⁰ and its total energy to 5 × 10⁻¹⁰ J of
 1.9 J over 680 steps, and the mass account of every step of the four
 tubes closes to 3 × 10⁻⁹. The flux acts on 9 to 11 of the 399 faces.
 
@@ -1695,11 +1695,11 @@ crosses cells that move. With `flux = "hybrid"`, after 1.4 ms:
 
 | | exact | run |
 |---|---|---|
-| Shock Mach number, shock speed | 1.4036, 487.34 m/s | shock 0.03 cells from its place (0.6823 m) |
-| Pressure behind the shock | 216.01 kPa | 215.98 kPa |
+| Shock Mach number, shock speed | 1.4036, 487.34 m/s | shock 0.06 cells from its place (0.6823 m) |
+| Pressure behind the shock | 216.01 kPa | 215.99 kPa |
 | Temperature behind the shock | 377.08 K | 376.99 K |
 | Velocity of the gas | 200 m/s | 199.98 m/s |
-| Largest pressure above the exact one, of the jump | – | 2.7 % |
+| Largest pressure above the exact one, of the jump | – | 3.0 % |
 | Mass of the gas | kept | to 5 × 10⁻⁹ |
 
 **A piston pulled away (check V7d).** `compressible_piston_expansion.toml`:
@@ -1737,18 +1737,18 @@ print it; for the pushed piston, over the run:
 ```
 Energy balance, first law, run of 1.4000E-03 s: domain (total energy, enthalpy + kinetic − p V)
 
-E_in      through the boundaries                            1.053624E-10 J
-E_out     through the boundaries                            2.093961E-35 J
+E_in      through the boundaries                            1.654561E-11 J
+E_out     through the boundaries                            4.083213E-35 J
 E_source  volume sources                                    0.000000E+00 J
-E_work    work on the fluid                                 3.785605E-01 J
-  xmin work on the moving wall                              3.785605E-01 J
-dE/dt     change of the content                             3.785605E-01 J
-  enthalpy                                                  3.899693E-01 J
-  kinetic energy                                            9.997687E-02 J
-  pressure, −p V                                           -1.113857E-01 J
-Balance = E_in − E_out + E_source + E_work − dE/dt         -2.949331E-09 J
+E_work    work on the fluid                                 3.785652E-01 J
+  xmin work on the moving wall                              3.785652E-01 J
+dE/dt     change of the content                             3.785652E-01 J
+  enthalpy                                                  3.899573E-01 J
+  kinetic energy                                            9.999023E-02 J
+  pressure, −p V                                           -1.113823E-01 J
+Balance = E_in − E_out + E_source + E_work − dE/dt          3.072342E-09 J
 Inside (listed, not summed)
-  numerical dissipation, kinetic to heat                    2.144912E-02 J
+  numerical dissipation, kinetic to heat                    2.143863E-02 J
 ```
 
 The piston does 0.3786 J on the gas (p u A t = 0.3780 J for the state
@@ -1756,7 +1756,7 @@ behind the shock, plus the start); a quarter of it is kinetic energy of
 the gas that now moves. The row at the bottom is what the shock turns
 from kinetic energy into heat, 0.0214 J: it stays inside the gas, so it
 is listed and not summed. The gas of the pulled piston does 0.0928 J on
-its piston, the fall of its total energy to 10⁻¹⁰ J, and each step of
+its piston, the fall of its total energy to 2 × 10⁻⁹ J, and each step of
 the closed cylinder closes to 3 × 10⁻¹⁰ of the work of its piston (right
 plot of the bottom picture). The check of every time step (BAL004) is
 now on for the all-speed form.
@@ -1765,8 +1765,8 @@ now on for the all-speed form.
 `compressible_moving_mesh_free_stream.toml`: gas flows at 100 m/s
 through a channel whose inner nodes swing by 3 cm, 2000 times per second,
 so that faces move at up to 377 m/s, faster than sound. Velocity,
-pressure and temperature stay uniform to 10⁻¹² m/s, 6 × 10⁻¹⁰ Pa and
-8 × 10⁻¹³ K. This check found a defect of stage MS0 in the low-Mach form
+pressure and temperature stay uniform to 2 × 10⁻¹² m/s, 5 × 10⁻¹⁰ Pa
+and 9 × 10⁻¹³ K. This check found a defect of stage MS0 in the low-Mach form
 with a variable density (the first outer iteration of a step convected
 with the flux relative to a mesh at rest), which is fixed.
 
