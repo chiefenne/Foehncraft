@@ -1894,6 +1894,7 @@ impl OnRanks {
 /// in a rotating frame of the whole domain), without the time-saving loops
 /// of conjugate runs.
 pub fn supported_run(case: &FlowCase) -> Result<()> {
+    crate::compressible::validate_ranks(case)?;
     let n = case.run.rank_count;
     anyhow::ensure!(
         (1..=256).contains(&n),

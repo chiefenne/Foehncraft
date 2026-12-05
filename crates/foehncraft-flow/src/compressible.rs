@@ -752,7 +752,7 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                 "run.backend",
             ))
         } else if case.run.ranks.iter().any(|&r| r > 1) {
-            Some(("several ranks yet (stage AS4c)", "run.ranks"))
+            Some(("several ranks yet (stage AS4d)", "run.ranks"))
         } else {
             None
         };
@@ -832,6 +832,29 @@ pub fn validate_bundle(case: &FlowCase, epochs: usize) -> Result<()> {
             ),
         )
         .key("mesh_motion.bundle"),
+    ))
+}
+
+/// The all-speed form does not run on several ranks yet (CMP001; `[run]
+/// rank_count`, `foehn flow --ranks N`): its shock sensor, its upwind face
+/// densities and its sums over the domain read the cells of one rank
+/// (stage AS4d). Before stage AS4c such a run started and failed at its
+/// output.
+pub fn validate_ranks(case: &FlowCase) -> Result<()> {
+    if !wanted(case) || case.run.rank_count <= 1 {
+        return Ok(());
+    }
+    Err(diag::err(
+        Diagnostic::new(
+            diag::CMP_UNSUPPORTED,
+            format!(
+                "[energy] density = \"compressible\" (the all-speed form, step 33) does not run \
+                 on several ranks yet (stage AS4d), and {} were asked for: run it on one rank \
+                 (remove [run] rank_count or --ranks)",
+                case.run.rank_count
+            ),
+        )
+        .key("run.rank_count"),
     ))
 }
 
@@ -3188,7 +3211,7 @@ impl Flow {
         let wanted = |f: usize| {
             let (o, n) = (d.owner[f] as usize, d.neighbour[f] as usize);
             if o >= nc || n >= nc {
-                // (a halo cell: ranks come with stage AS4c)
+                // (a halo cell: ranks come with stage AS4d)
                 return 0.0;
             }
             blending(switch[o].max(switch[n]), sh.threshold)

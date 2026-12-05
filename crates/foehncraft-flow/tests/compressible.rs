@@ -1305,6 +1305,14 @@ fn compressible_settings_are_checked() {
         assert_eq!(code, diag::CMP_UNSUPPORTED, "{key}: {msg}");
         assert!(msg.contains(key), "{key}: {msg}");
     }
+    // several ranks come with stage AS4d: the check against one rank and
+    // the run on ranks are both refused (before stage AS4c the run on
+    // ranks started and failed at its output)
+    for run in ["[run]\nranks = [2]\n", "[run]\nrank_count = 2\n"] {
+        let (code, msg) = refused(&format!("{t}\n{run}"));
+        assert_eq!(code, diag::CMP_UNSUPPORTED, "{run}: {msg}");
+        assert!(msg.contains("several ranks"), "{run}: {msg}");
+    }
     // a constant density has no pressure to follow
     let (code, msg) = refused(&with(
         &t,
@@ -3472,4 +3480,168 @@ fn restart_file_of_another_form_is_refused() {
     assert_eq!(code, diag::CMP_UNSUPPORTED, "{msg}");
     assert!(msg.contains("did not write it"), "{msg}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The rows of `probes.csv` of a run as (time, absolute pressure,
+/// temperature) of the probe `name`.
+fn probe(dir: &Path, name: &str) -> Vec<(f64, f64, f64)> {
+    let text = std::fs::read_to_string(dir.join("probes.csv")).unwrap();
+    let mut rows = text.lines().filter(|l| !l.starts_with('#'));
+    let head: Vec<&str> = rows.next().unwrap().split(',').collect();
+    let col = |n: String| head.iter().position(|h| *h == n).unwrap();
+    let (t, p, temp) = (
+        col("time".into()),
+        col(format!("{name}_p")),
+        col(format!("{name}_T")),
+    );
+    rows.map(|r| {
+        let f: Vec<f64> = r.split(',').map(|s| s.parse().unwrap()).collect();
+        (f[t], f[p], f[temp])
+    })
+    .collect()
+}
+
+/// The volume in front of the throat of the mesh `nozzle_vessel.su2` that
+/// the emptying law of a vessel takes (m³ for the depth `depth`): the
+/// cells up to the throat, those of the converging part weighted with
+/// ρ/ρ₀ of the quasi-one-dimensional flow; and the throat area (m²).
+fn vessel_volume(depth: f64) -> (f64, f64) {
+    let text = std::fs::read_to_string(cases().join("../../meshes/nozzle_vessel.su2")).unwrap();
+    let mut lines = text.lines().skip_while(|l| !l.starts_with("NPOIN"));
+    let n: usize = lines.next().unwrap()[6..].trim().parse().unwrap();
+    // the points of the wall (one row of cells: every point above the axis)
+    let mut wall: Vec<(f64, f64)> = lines
+        .take(n)
+        .map(|l| {
+            let mut f = l.split_whitespace().map(|s| s.parse::<f64>().unwrap());
+            (f.next().unwrap(), f.next().unwrap())
+        })
+        .filter(|&(_, y)| y > 0.0)
+        .collect();
+    wall.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let &(xt, ht) = wall.iter().min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+    let volume: f64 = wall
+        .windows(2)
+        .filter(|w| w[1].0 <= xt + 1e-12)
+        .map(|w| {
+            let h = 0.5 * (w[0].1 + w[1].1);
+            let m = nozzle::mach_of_area((h / ht).max(1.0), GAMMA, false);
+            (w[1].0 - w[0].0)
+                * h
+                * depth
+                * (1.0 + 0.5 * (GAMMA - 1.0) * m * m).powf(-1.0 / (GAMMA - 1.0))
+        })
+        .sum();
+    (volume, ht * depth)
+}
+
+/// V8 (stage AS4c): a vessel empties through the nozzle of V3 into
+/// surroundings of half its pressure (2 atm against 1 atm, air from rest
+/// at 300 K, the outlet opened at once). The nozzle chokes, and from then
+/// on the mass flow depends on the vessel only: its pressure falls as
+/// p₀(t)/p₀(t₁) = (1 + (γ − 1)/2 (t − t₁)/τ)^(−2γ/(γ − 1)) with
+/// τ = V/(A* a₀(t₁)) ((γ + 1)/2)^((γ + 1)/(2(γ − 1))) = 53 ms, and the gas
+/// that stays expands along its isentrope. Over the first 8 ms (the case
+/// runs 20 ms) the pressure follows the law from t₁ = 4 ms within 2·10⁻³
+/// (measured 1.3·10⁻³: the ringing that the sudden opening left, around a
+/// mean of 2·10⁻⁴) and the temperature within 6·10⁻⁴; the vessel stays on
+/// its isentrope from the start within 2·10⁻⁴ (measured 7·10⁻⁵). At the
+/// end the nozzle flow is the quasi-steady one of the pressure ratio of
+/// that moment: sonic at the throat, the shock within a cell of the exact
+/// place, which moves towards the throat as the vessel empties. The steps
+/// close their continuity and the first law of the total energy.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn vessel_empties_through_the_choked_nozzle() {
+    let t = with(
+        &with(
+            &text("vessel_emptying_nozzle.toml"),
+            "end_time = 0.02",
+            "end_time = 0.008",
+        ),
+        "fields_times = [0.001, 0.007]",
+        "fields_times = []",
+    );
+    let (rep, dir) = run_keep(&parse(&t), "vessel");
+    let rows = probe(&dir, "vessel");
+    let pts = line(&dir, "axis");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+    // the volume in front of the throat and the time scale of the law
+    let (volume, throat) = vessel_volume(0.01);
+    assert!((volume / 5.2712e-5 - 1.0).abs() < 1e-4, "{volume}");
+    assert!((throat - 5e-6).abs() < 1e-12, "{throat}");
+    let first = rows.iter().position(|r| r.0 >= 0.004 - 1e-12).unwrap();
+    let (t1, p1, temp1) = rows[first];
+    let flow = (2.0 / (GAMMA + 1.0)).powf((GAMMA + 1.0) / (2.0 * (GAMMA - 1.0)));
+    let tau = volume / (throat * flow * (GAMMA * R_GAS * temp1).sqrt());
+    assert!((tau - 0.0531).abs() < 2e-4, "tau {tau}");
+    let (mut worst_p, mut worst_t) = (0.0_f64, 0.0_f64);
+    for &(t, p, temp) in &rows[first..] {
+        let base = 1.0 + 0.5 * (GAMMA - 1.0) * (t - t1) / tau;
+        worst_p = worst_p.max((p / (p1 * base.powf(-2.0 * GAMMA / (GAMMA - 1.0))) - 1.0).abs());
+        worst_t = worst_t.max((temp / (temp1 / (base * base)) - 1.0).abs());
+    }
+    assert!(worst_p < 2e-3, "pressure against the law {worst_p}");
+    assert!(worst_t < 6e-4, "temperature against the law {worst_t}");
+    // the vessel on its isentrope from the start
+    let isentrope = rows
+        .iter()
+        .map(|&(_, p, temp)| {
+            (temp / (300.0 * (p / (2.0 * P_OP)).powf((GAMMA - 1.0) / GAMMA)) - 1.0).abs()
+        })
+        .fold(0.0_f64, f64::max);
+    assert!(isentrope < 2e-4, "the isentrope of the vessel {isentrope}");
+    // 8 ms: the pressure has fallen from 202.65 to 167.7 kPa
+    let &(_, p_end, _) = rows.last().unwrap();
+    assert!((p_end - 167_720.0).abs() < 300.0, "{p_end} Pa");
+    // the nozzle at the end: the quasi-steady flow of p_a/p₀ = 0.604
+    let sh = nozzle::shock(P_OP / p_end, GAMMA);
+    let p = |q: &LinePoint| (q.p + P_OP) / p_end;
+    let mach = |q: &LinePoint| q.u.hypot(q.v) / (GAMMA * R_GAS * q.t).sqrt();
+    let at = |x: f64| {
+        pts.iter()
+            .min_by(|a, b| (a.x - x).abs().total_cmp(&(b.x - x).abs()))
+            .unwrap()
+    };
+    // sonic at the throat (the cells left and right of it, exact 0.980
+    // and 1.020)
+    let (m_left, m_right) = (mach(at(0.148_75)), mach(at(0.151_25)));
+    assert!(
+        m_left > 0.96 && m_left < 1.0 && m_right > 1.0 && m_right < 1.04,
+        "Mach {m_left} and {m_right} at the throat"
+    );
+    // the shock within a cell (0.025 l) of the exact place
+    let p1 = nozzle::p_ratio(sh.m1, GAMMA);
+    let p2 = sh.p02 * nozzle::p_ratio(nozzle::shock_m2(sh.m1, GAMMA), GAMMA);
+    let mid = 0.5 * (p1 + p2);
+    let xs = pts
+        .windows(2)
+        .find(|w| w[0].x > 1.5 * NOZZLE_L && p(&w[0]) < mid && mid <= p(&w[1]))
+        .map(|w| (w[0].x + (mid - p(&w[0])) / (p(&w[1]) - p(&w[0])) * (w[1].x - w[0].x)) / NOZZLE_L)
+        .expect("a shock in the diverging part");
+    assert!(
+        (xs - sh.x).abs() < 0.025,
+        "shock at {xs} l, exact at {} l",
+        sh.x
+    );
+    // the Mach number of the nozzle away from the shock (measured 0.006)
+    let worst = pts
+        .iter()
+        .filter(|q| q.x > 0.005 && (q.x / NOZZLE_L - sh.x).abs() > 0.1)
+        .map(|q| (mach(q) - nozzle::state(q.x / NOZZLE_L, &sh, GAMMA).0).abs())
+        .fold(0.0_f64, f64::max);
+    assert!(
+        worst < 0.012,
+        "Mach number against the quasi-steady flow {worst}"
+    );
+    // the account of the mass and the first law of the total energy
+    let s = &rep.solves[0];
+    let d = s.density.as_ref().unwrap();
+    let c = d.compressible.as_ref().unwrap();
+    assert!(c.continuity.unwrap().abs() < 1e-7, "{:?}", c.continuity);
+    assert!(d.mass < 0.9 * d.mass_start && d.mass > 0.8 * d.mass_start);
+    let law = &s.balance.as_ref().unwrap().first_law[0];
+    assert!(law.relative.abs() < 1e-6, "first law {}", law.relative);
 }

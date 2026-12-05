@@ -49,6 +49,9 @@ examples/meshes/*.su2
 # 2 880 cells, 0.2 MB), read by nozzle_shock.toml and nozzle_plane.toml
 !examples/meshes/nozzle_row.su2
 !examples/meshes/nozzle_plane.su2
+# the vessel in front of that nozzle of the all-speed check V8 (stage AS4c; 180 cells,
+# 19 kB), read by vessel_emptying_nozzle.toml
+!examples/meshes/nozzle_vessel.su2
 # the corner meshes of the all-speed check V5 (step 33, stage AS3c; 5 400 cells, 0.35 MB each),
 # read by wedge_mach2.toml and expansion_corner_mach2.toml
 !examples/meshes/wedge_10.su2

@@ -1,5 +1,5 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS4) on this machine.
+stages AS1 to AS4c) on this machine.
 
     python3 tools/check/all_speed.py
 
@@ -7,15 +7,16 @@ It builds foehn, runs the tests of the feature (and those of the deforming
 mesh with the low-Mach form, which stage AS4 touched), the cases of the
 gallery entries (the nozzle at four back pressures, with both fluxes; four
 shock tubes with both fluxes; a wedge and an expansion corner at Mach 2; a
-uniform stream and three pistons on a deforming mesh) and their pictures,
-and prints one line per step:
+uniform stream and three pistons on a deforming mesh; a vessel that empties
+through the nozzle; three runs that are interrupted and continued) and
+their pictures, and prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
 pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-seven picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+eight picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -43,6 +44,7 @@ sys.path.insert(0, str(REPO))
 from tools.plot import nozzle_exact as nozzle
 from tools.plot import piston_exact as piston
 from tools.plot import shock_tube_exact as riemann
+from tools.plot import vessel_exact as vessel
 from tools.plot import wedge_exact as corner_flow
 
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target"))
@@ -708,6 +710,79 @@ def pulled_piston(folder):
     return judge
 
 
+def vessel_emptying(folder):
+    """A vessel that empties through the choked nozzle (stage AS4c, check
+    V8) against the emptying law from 4 ms on, its isentrope, and the
+    quasi-steady exact nozzle flow at the end."""
+
+    def judge(result, solves):
+        s = solves[0]
+        d = s["density"]
+        back = 101325.0
+        run = WORK / folder
+        volume, throat = vessel.volume(vessel.wall(str(REPO / "examples/meshes/nozzle_vessel.su2")), 0.01)
+        rows = vessel.read_probe(str(run / "probes.csv"), "vessel")
+        e = vessel.compare(rows, volume, throat, 0.004)
+        isentrope = max(abs(t / (300.0 * (p / (2.0 * back)) ** ((GAMMA - 1.0) / GAMMA)) - 1.0) for _, p, t in rows)
+        _, p_end, _ = rows[-1]
+        # the nozzle at the end: the flow of the pressure ratio of that moment
+        points = nozzle.read_line(str(run / "line_axis.csv"))
+        pe = back / p_end
+        xs, _, _ = nozzle.shock(pe)
+        p1, p2 = nozzle.shock_pressures(pe)
+        mid = 0.5 * (p1 + p2)
+        x = [q["x"] / nozzle.LENGTH_UNIT for q in points]
+        p = [(q["p"] + back) / p_end for q in points]
+        mach = [math.hypot(q["u"], q["v"]) / math.sqrt(GAMMA * R_GAS * q["temperature"]) for q in points]
+        found = next(
+            (
+                x[i] + (mid - p[i]) / (p[i + 1] - p[i]) * (x[i + 1] - x[i])
+                for i in range(len(x) - 1)
+                if x[i] > 1.5 and p[i] < mid <= p[i + 1]
+            ),
+            None,
+        )
+        left = max(i for i in range(len(x)) if x[i] < 1.5)
+        worst = max(
+            abs(m - nozzle.state(a, pe)[0]) for a, m in zip(x, mach) if a > 0.05 and abs(a - xs) > 0.1
+        )
+        law = s["balance"]["first_law"][0]
+        continuity = d["compressible"]["continuity"]
+        checks = [
+            ("pressure against the law", e["pressure"] < 2e-3),
+            ("temperature against the law", e["temperature"] < 6e-4),
+            ("isentrope of the vessel", isentrope < 2e-4),
+            ("pressure at the end", abs(p_end - 123600.0) < 400.0),
+            ("sonic throat", 0.96 < mach[left] < 1.0 < mach[left + 1] < 1.04),
+            ("shock position", found is not None and abs(found - xs) < 0.025),
+            ("Mach number of the nozzle", worst < 0.012),
+            ("continuity of the last step", abs(continuity) < 1e-7),
+            ("first law", abs(law["relative"]) < 1e-6),
+        ]
+        ok, missed = all_of(checks)
+        return ok, (
+            f"vessel {rows[0][1] / 1000.0:.2f} to {p_end / 1000.0:.2f} kPa in {1000.0 * rows[-1][0]:.0f} ms "
+            f"(law {e['end'][2] / 1000.0:.2f}), within {e['pressure']:.1e} of the law from 4 ms, isentrope "
+            f"{isentrope:.0e}; shock at {found:.3f} l (exact {xs:.3f}), Mach within {worst:.3f}, "
+            f"first law {law['relative']:+.0e}{missed}"
+        )
+
+    return judge
+
+
+def restart(case_file, at, folder, settings=()):
+    """A step that runs a case to its end and again from its restart file
+    of step `at` (stage AS4c): both ends have the same bytes."""
+    command = [sys.executable, "-m", "tools.check.restart_continues", FOEHN, f"{CASES}/{case_file}.toml", str(at),
+               str(WORK / folder)] + list(settings)
+
+    def judge(status, out, err):
+        note = last_line(out if status == 0 else err or out)
+        return status == 0 and note.startswith("same:"), note
+
+    return command, judge
+
+
 def pictures(names):
     def judge(status, out, err):
         if "ModuleNotFoundError" in err:
@@ -735,8 +810,8 @@ def main():
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True, exist_ok=True)
     print(
-        f"All-speed compressible solver check (step 33, AS1 to AS4). Logs and results: {shown(WORK)}/. "
-        "About seven minutes after the build.\n"
+        f"All-speed compressible solver check (step 33, AS1 to AS4c). Logs and results: {shown(WORK)}/. "
+        "About nine minutes after the build.\n"
     )
     flow_tests = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
 
@@ -745,7 +820,7 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(36))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(41))
         step(
             "limitation and diagnostic tests",
             flow_tests + ["--lib", "--", "limitations", "diag", "first_law::tests::total_energy"],
@@ -839,6 +914,19 @@ def main():
         step("closed cylinder, isentrope", *case(cylinder, closed_cylinder(cylinder)))
         step("piston pushed in: shock", *case(pushed, pushed_piston(pushed)))
         step("piston pulled away: simple wave", *case(pulled, pulled_piston(pulled)))
+        # stage AS4c: the vessel that empties through the choked nozzle, and runs that are interrupted and
+        # continued from their restart file (time steps with a shock, on a moving mesh; a steady run)
+        emptying = "vessel_emptying_nozzle"
+        step("vessel empties through the nozzle", *case(emptying, vessel_emptying(emptying)))
+        step("restart: shock tube", *restart("shock_tube_sod", 80, "restart_sod", ["time.end_time=0.00016"]))
+        step(
+            "restart: piston on a moving mesh",
+            *restart("compressible_piston_shock", 60, "restart_piston", ["time.end_time=0.00024"]),
+        )
+        step(
+            "restart: steady nozzle, hybrid flux",
+            *restart("nozzle_shock", 150, "restart_nozzle", ['compressible.flux="hybrid"']),
+        )
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -879,6 +967,11 @@ def main():
             "pictures of the pistons",
             plot + ["tools.plot.piston_flow", out("pictures"), out(pushed), out(pulled), out(cylinder)],
             pictures(["piston_waves.png", "piston_profiles.png", "piston_cycle.png"]),
+        )
+        step(
+            "pictures of the vessel",
+            plot + ["tools.plot.vessel_emptying", out("pictures"), out(emptying)],
+            pictures(["vessel_emptying_fields.png", "vessel_emptying_law.png"]),
         )
     failed = [name for name, passed, _ in results if not passed]
     print()

@@ -1,0 +1,125 @@
+# A vessel that empties through a choked nozzle (step 33, stage AS4c,
+# check V8).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/vessel_emptying_nozzle.toml
+#
+# A vessel of air at 2 atm and 300 K, closed at its left end, with the
+# converging-diverging nozzle of nozzle_shock.toml at its right end (throat
+# 1 mm, 0.3 m long, here plane and 10 mm deep). At t = 0 the outlet of the
+# nozzle opens to 1 atm. The mesh has one row of 180 cells between the axis
+# and the wall, 40 for the vessel (0.1 m long, 80 mm high), 20 for the
+# contraction, 120 for the nozzle:
+#
+#   python3 examples/meshes/nozzle.py examples/meshes/nozzle_vessel.su2 --throat 0.001 --vessel 0.1 0.08   (committed)
+#
+# After a start of about 1 ms the nozzle is choked: the flow is sonic at
+# the throat, supersonic up to a normal shock in the diverging part, and
+# the mass flow depends on the state of the vessel only,
+# ρ₀ a₀ A* (2/(γ + 1))^((γ + 1)/(2(γ − 1))). The gas that stays expands
+# along its isentrope, so the pressure of the vessel follows
+#
+#   p₀(t)/p₀(t₁) = (1 + (γ − 1)/2 (t − t₁)/τ)^(−2γ/(γ − 1)),
+#   τ = V/(A* a₀(t₁)) ((γ + 1)/2)^((γ + 1)/(2(γ − 1))) = 53 ms
+#
+# from any time t₁ at which the nozzle is choked (V: the volume in front
+# of the throat, 52.7 cm³, with the converging part counted by the mass it
+# holds). In the 20 ms of the run the pressure falls from 202.65 to
+# 123.6 kPa; from t₁ = 4 ms on it follows the law within 1.3·10⁻³ (a
+# ringing of 0.75 ms that the sudden opening left and that dies away,
+# around a mean of 2·10⁻⁴), the temperature within 4·10⁻⁴, and the vessel
+# stays on its isentrope within 7·10⁻⁵. The shock walks towards the throat
+# as the vessel empties: it stands at 2.22 l after 7 ms and at 1.94 l
+# after 20 ms (l = 0.1 m), each time half a cell from the place of the
+# quasi-steady exact flow for the pressure ratio of that moment (2.21 l
+# and 1.93 l). Below 102.0 kPa in the vessel the throat would no longer be
+# sonic and the law ends (after 27.8 ms; the run stops before).
+#
+# Settings: the cells at the throat are 0.5 mm high and 2.5 mm long, so
+# the acoustic Courant number is 12.6 across them at this step (CMP010
+# lists it; along the nozzle it is 3). At that number the outer iterations
+# of a step with a shock need the momentum relaxation of 0.7 (with a step
+# of 2e-6 s, a number of 2.6, they converge without it; with 5e-6 s they
+# do not). On 180 cells in a row the Jacobi preconditioner solves the
+# pressure equation ten times faster than the multigrid. The outlet has a
+# fixed pressure and reflects waves (CMP007): it is the open end of a
+# nozzle.
+#
+# Pictures and numbers: python3 -m tools.plot.vessel_emptying OUT_DIR RUN
+# (gallery 397k); the law itself: tools/plot/vessel_exact.py.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/nozzle_vessel.su2"
+thickness = 0.01
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air, constant properties, nearly inviscid"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 1.0e-6
+viscosity = 1.0e-7
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+pressure = 202650.0
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[boundary.closed]
+type = "slip-wall"
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.wall]
+type = "slip-wall"
+[boundary.axis]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 1e-5
+end_time = 0.02
+
+[solver]
+outer_iterations = 30
+outer_tolerance = 1e-8
+
+[solver.momentum]
+relaxation = 0.7
+
+[solver.pressure]
+preconditioner = "jacobi"
+max_iter = 300
+
+[[output.probes]]
+name = "vessel"
+point = [-0.1, 0.01, 0.005]
+
+[[output.lines]]
+name = "axis"
+from = [-0.14875, 0.0002, 0.005]
+to = [0.29875, 0.0002, 0.005]
+points = 180
+
+[output]
+wall_csv = false
+fields_times = [0.001, 0.007]
