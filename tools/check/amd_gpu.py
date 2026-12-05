@@ -58,10 +58,10 @@ def plain(ok_note):
     return lambda status, out, err: (status == 0, ok_note if status == 0 else last(err or out))
 
 
-def tests(status, out, err):
+def tests(status, out, err, hip=False):
     passed = sum(int(n) for n in re.findall(r"test result: \w+\. (\d+) passed", out))
     failed = sum(int(n) for n in re.findall(r"test result: \w+\. \d+ passed; (\d+) failed", out))
-    return status == 0 and failed == 0 and passed > 0, f"{passed} passed, {failed} failed"
+    return status == 0 and failed == 0 and (passed > 0 or hip), f"{passed} passed, {failed} failed"
 
 
 def objects(status, out, err):
@@ -83,7 +83,9 @@ def main():
     step("checkout", ["git", "log", "--oneline", "-1"], head)
     step("build foehn with hip", ["cargo", "build", "-p", "foehncraft-cli", "--features", "hip"], plain("foehn built"))
     for crate in CRATES:
-        step(f"tests {crate}", ["cargo", "test", "-p", crate], tests)
+        # the HIP crate has no unit tests (they need a GPU): it must only compile and run clean
+        step(f"tests {crate}", ["cargo", "test", "-p", crate],
+             lambda s, o, e, h=crate == "foehncraft-hip": tests(s, o, e, h))
     step("hip backends registered", [str(TARGET / "debug/foehn"), "info"], backends)
     step("AMD kernels (6 families)", [sys.executable, "gpu/ptx-kernels/build.py", "--amd"], objects)
     step("R10 reproducibility (LLVM IR)", [sys.executable, "-m", "tools.check.kernels", "--amd"], plain("no contraction, fast math or denormal flush"))

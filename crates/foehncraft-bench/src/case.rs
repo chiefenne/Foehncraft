@@ -267,7 +267,9 @@ mod tests {
         let mut n = 0;
         for e in std::fs::read_dir(dir).unwrap() {
             let p = e.unwrap().path();
-            if p.extension().is_some_and(|x| x == "toml") {
+            // g1_*.toml are G1 cases; suite_*.toml are flow cases of `foehn bench suite`
+            let g1 = p.file_name().is_some_and(|f| f.to_string_lossy().starts_with("g1_"));
+            if g1 && p.extension().is_some_and(|x| x == "toml") {
                 G1Case::from_file(&p).unwrap();
                 n += 1;
             }

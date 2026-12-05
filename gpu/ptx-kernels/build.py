@@ -77,6 +77,13 @@ def amd(archs) -> int:
         if arch.endswith("-generic"):
             flags.append("-C llvm-args=--amdhsa-code-object-version=6")
         env = dict(os.environ, RUSTFLAGS=" ".join(flags))
+        # pin the nightly compiler itself: a stable rustc found first on PATH
+        # (or RUSTC in the environment) rejects -Z in the target probe
+        for var, tool in (("RUSTC", "rustc"), ("CARGO", "cargo")):
+            found = subprocess.run(["rustup", "which", "--toolchain", "nightly", tool],
+                                   capture_output=True, text=True, check=True)
+            env[var] = found.stdout.strip()
+        env.pop("RUSTC_WRAPPER", None)
         tdir = ROOT / "target/amdgpu" / arch
         # nightly cargo by name: a cargo on PATH that is not the rustup proxy
         # (Homebrew, a distribution package) is the stable one and rejects -Z
