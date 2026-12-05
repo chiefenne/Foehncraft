@@ -88,8 +88,6 @@ tolerance = 1e-8
 
 [solver.pressure]
 relaxation = 0.3
-preconditioner = "jacobi"
-max_iter = 300
 
 [[output.lines]]
 name = "across"

@@ -1245,16 +1245,17 @@ impl Flow {
         self.compressible_rows(w.mc)?;
         self.dev.fill(w.pc, 0.0)?;
         let (preconditioner, cg) = self.pressure_krylov();
-        let (it, _) = self.dev.solve(
-            w.pval,
-            w.prhs,
-            w.pc,
-            preconditioner,
-            cg,
-            s.pressure_tol(false),
-            s.pressure.max_iter,
-        )?;
-        self.compressible_solved(it);
+        let (tol, limit) = (s.pressure_tol(false), s.pressure.max_iter);
+        let (it, r0) = self
+            .dev
+            .solve(w.pval, w.prhs, w.pc, preconditioner, cg, tol, limit)?;
+        // the all-speed form (stage AS5): a solve that stops at its limit
+        // goes on
+        let it = if self.compressible.is_some() && !cg {
+            self.compressible_continue(preconditioner, (it, r0), limit, tol, limit, false)?
+        } else {
+            it
+        };
         res.pressure_iterations += it;
         if let Some(shift) = self.reference_value(w.pc)? {
             self.dev.subtract(w.pc, shift)?;

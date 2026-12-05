@@ -40,7 +40,9 @@
 # of a step with a shock need the momentum relaxation of 0.7 (with a step
 # of 2e-6 s, a number of 2.6, they converge without it; with 5e-6 s they
 # do not). On 180 cells in a row the Jacobi preconditioner solves the
-# pressure equation ten times faster than the multigrid. The outlet has a
+# pressure equation ten times faster than the multigrid: the solver finds
+# that by itself at every rebuild of the hierarchy (stage AS5; until
+# stage AS4b the file set it by hand). The outlet has a
 # fixed pressure and reflects waves (CMP007): it is the open end of a
 # nozzle.
 #
@@ -105,10 +107,6 @@ outer_tolerance = 1e-8
 
 [solver.momentum]
 relaxation = 0.7
-
-[solver.pressure]
-preconditioner = "jacobi"
-max_iter = 300
 
 [[output.probes]]
 name = "vessel"

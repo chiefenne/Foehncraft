@@ -21,7 +21,7 @@
 # runs it on one rank and on three and compares the files. The run writes
 # ranks.vtkhdf with the rank of every cell (the cuts in the gallery
 # picture). The settings are those of wedge_mach2.toml (see there).
-# 595 outer iterations, about 18 s on three ranks and 12 s on one
+# 596 outer iterations, about 18 s on three ranks and 13 s on one
 # (threads of one process, 4 cores): on a mesh this small the exchanges
 # between the ranks cost more than they share out.
 
@@ -81,8 +81,6 @@ tolerance = 1e-8
 
 [solver.pressure]
 relaxation = 0.3
-preconditioner = "jacobi"
-max_iter = 300
 
 [[output.lines]]
 name = "across"

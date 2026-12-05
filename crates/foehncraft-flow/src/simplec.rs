@@ -495,9 +495,15 @@ pub struct PressureSettings {
     /// Relative tolerance of each pressure-correction solve (default 1e-2
     /// steady, 1e-8 transient).
     pub tolerance: Option<f64>,
-    /// Largest number of CG iterations per pressure solve.
+    /// Largest number of CG iterations per pressure solve. In the all-speed
+    /// form (`[energy] density = "compressible"`) a solve that reaches it
+    /// goes on from where it stopped, up to ten times this number, and the
+    /// run stops (CMP003) only when a solve has not converged then.
     pub max_iter: usize,
-    /// Preconditioner of the pressure solve.
+    /// Preconditioner of the pressure solve. In the all-speed form `"amg"`
+    /// lets the solver choose: it tries Jacobi first at each rebuild of the
+    /// multigrid and keeps it where Jacobi is cheaper; `"jacobi"` fixes
+    /// Jacobi.
     pub preconditioner: Preconditioner,
     /// Multigrid settings.
     pub amg: AmgSettings,
@@ -2925,24 +2931,30 @@ impl Flow {
         self.dev.sync()?;
         self.timings.pressure_assembly += t.elapsed().as_secs_f64();
         let s = self.settings.clone();
-        let preconditioner = if compressible {
-            self.compressible_preconditioner(rebuild)?
+        let (tol, limit) = (s.pressure_tol(self.transient), s.pressure.max_iter);
+        let it = if compressible {
+            // the all-speed form (stage AS5): the solver chooses the
+            // preconditioner and lets the solve converge; a multigrid
+            // setup on the way is counted under the setup
+            let t = Instant::now();
+            let setup = self.timings.amg_setup;
+            self.dev.fill(w.pc, 0.0)?;
+            let it = self.compressible_solve(tol, limit, rebuild)?;
+            self.dev.sync()?;
+            self.timings.pressure_solve +=
+                t.elapsed().as_secs_f64() - (self.timings.amg_setup - setup);
+            it
         } else {
             self.pressure_amg(rebuild)?;
-            s.pressure.preconditioner
+            let t = Instant::now();
+            self.dev.fill(w.pc, 0.0)?;
+            let pc = s.pressure.preconditioner;
+            let (it, _) = self.dev.solve(w.pval, w.prhs, w.pc, pc, true, tol, limit)?;
+            self.dev.sync()?;
+            self.timings.pressure_solve += t.elapsed().as_secs_f64();
+            it
         };
         let t = Instant::now();
-        self.dev.fill(w.pc, 0.0)?;
-        let (it, _) = self.dev.solve(
-            w.pval,
-            w.prhs,
-            w.pc,
-            preconditioner,
-            !compressible,
-            s.pressure_tol(self.transient),
-            s.pressure.max_iter,
-        )?;
-        self.compressible_solved(it);
         if let Some(shift) = self.reference_value(w.pc)? {
             self.dev.subtract(w.pc, shift)?;
         }

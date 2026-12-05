@@ -1321,6 +1321,11 @@ fn compressible_settings_are_checked() {
     let on_ranks = parse(&format!("{t}\n[run]\nrank_count = 2\n"));
     foehncraft_flow::ranks::supported_run(&on_ranks).unwrap();
     foehncraft_flow::ranks::supported_run(&parse(&t)).unwrap();
+    // a GPU backend runs since stage AS5 (on one rank)
+    for backend in ["cuda", "hip"] {
+        let gpu = parse(&format!("{t}\n[run]\nbackend = \"{backend}\"\n"));
+        foehncraft_flow::compressible::validate(&gpu).unwrap();
+    }
     // a constant density has no pressure to follow
     let (code, msg) = refused(&with(
         &t,
@@ -1873,7 +1878,8 @@ fn shock_flux_holds_a_plane_shock() {
     let a = run_case(&parse(&hybrid), "plane_hybrid");
     let b = run_case(&parse(&t), "plane_pressure_based");
     let (sa, sb) = (&a.solves[0], &b.solves[0]);
-    // measured 932 and 648 iterations (with `max_iter = 1000`)
+    // measured 934 and 641 iterations (the solves that stop at
+    // `max_iter` go on, stage AS5; 932 and 648 with `max_iter = 1000`)
     assert!(sa.converged && sa.iterations < 1900, "{}", sa.iterations);
     assert!(sb.converged);
     assert!(a.failures.is_empty(), "{:?}", a.failures);
@@ -1888,6 +1894,54 @@ fn shock_flux_holds_a_plane_shock() {
         c.shock_faces,
         c.interior_faces
     );
+}
+
+/// Stage AS5: a pressure solve that stops at `[solver.pressure] max_iter`
+/// goes on from its iterate until it converges. Until stage AS4b about a
+/// third of the solves of the plane nozzle with the hybrid flux stopped at
+/// the limit of 100 iterations, the start of the run became chaotic, and
+/// starts of 19.999 and 20.1 m/s ended in CMP003 (a negative pressure near
+/// the outlet; the case then set `max_iter = 1000`). With the limit of 100
+/// both starts converge to the mass flow of the start of 20 m/s (measured:
+/// the same eight digits), no solve stays unconverged, and the solver
+/// chose the preconditioner at every rebuild point itself.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn pressure_solves_go_on_past_their_limit() {
+    let t = with(
+        &text("nozzle_plane.toml"),
+        "[boundary.inlet]\n",
+        "[compressible]\nflux = \"hybrid\"\n\n[boundary.inlet]\n",
+    );
+    assert!(!t.contains("max_iter ="), "the case leaves max_iter at 100");
+    let reference = run_case(&parse(&t), "plane_start_20");
+    let m0 = mass_flow(&reference.solves[0], "outlet");
+    for v in ["19.999", "20.1"] {
+        let start = with(
+            &t,
+            "velocity = [20.0, 0.0, 0.0]",
+            &format!("velocity = [{v}, 0.0, 0.0]"),
+        );
+        let rep = run_case(&parse(&start), &format!("plane_start_{v}"));
+        let s = &rep.solves[0];
+        assert!(rep.failures.is_empty(), "{v}: {:?}", rep.failures);
+        // measured 934 iterations from every start
+        assert!(s.converged && s.iterations < 1900, "{v}: {}", s.iterations);
+        let m = mass_flow(s, "outlet");
+        assert!(
+            (m / m0 - 1.0).abs() < 1e-6,
+            "{v}: mass flow {m} against {m0}"
+        );
+        let c = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
+        assert_eq!(c.pressure_solves_at_limit, 0, "{v}");
+        // (measured 216 and 232 of 934 solves went on past the limit)
+        assert!(
+            c.pressure_solves_continued > 50,
+            "{v}: {} solves went on",
+            c.pressure_solves_continued
+        );
+        assert!(c.jacobi_trials > 0 && c.multigrid_solves > 0, "{v}");
+    }
 }
 
 /// V6 with the shock flux switched on: at Mach 0.003 the pressure switch
@@ -2402,7 +2456,8 @@ fn wedge_shock_stands_at_the_exact_angle() {
     assert!((sh.beta.to_degrees() - 39.313).abs() < 1e-3 && (sh.p - 1.7065).abs() < 1e-4);
     let w = run_wedge(&t, "wedge");
     let s = &w.report.solves[0];
-    // measured 595 outer iterations, the factor held from iteration 286
+    // measured 596 outer iterations, the factor held from iteration 285
+    // (595 and 286 with the Jacobi preconditioner set by hand, AS3c)
     assert!(w.iterations < 1200, "{} iterations", w.iterations);
     assert!(w.report.warnings.is_empty(), "{:?}", w.report.warnings);
     assert!(w.report.failures.is_empty(), "{:?}", w.report.failures);
@@ -2468,6 +2523,16 @@ fn wedge_shock_stands_at_the_exact_angle() {
     );
     assert_eq!(c.blending_releases, 0);
     assert_eq!(c.pressure_solves_at_limit, 0);
+    // stage AS5: the case leaves the pressure solves to the solver, which
+    // finds at most rebuild points that the Jacobi preconditioner
+    // converges within the budget of four multigrid iterations each
+    // (measured 59 of 61; until stage AS4b the case set Jacobi by hand)
+    assert!(
+        c.jacobi_trials > 40 && 10 * c.jacobi_cheaper >= 8 * c.jacobi_trials,
+        "Jacobi cheaper at {} of {} rebuild points",
+        c.jacobi_cheaper,
+        c.jacobi_trials
+    );
     // (measured 978 of the 10 650 interior faces)
     assert!(
         c.shock_faces > 300 && 5 * c.shock_faces < c.interior_faces,
@@ -2627,8 +2692,8 @@ fn expansion_corner_follows_the_fan() {
 /// wedge without `pressure` leaves the pressure of the inflow to the
 /// cells, where nothing holds it (after 2000 iterations it had drifted to
 /// twice the given one); the run lists the boundary (CMP012). A pressure
-/// solve that stops at its iteration limit is counted, and the error of
-/// a run that diverges names the count. And the case with gauge values is
+/// solve that has not converged after ten times its iteration limit is
+/// counted, and the error of a run that diverges names the count. And the case with gauge values is
 /// the same run bit for bit (D239).
 #[test]
 #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
@@ -2665,11 +2730,18 @@ fn supersonic_inflow_without_its_pressure_is_listed() {
         "{}",
         l.message
     );
-    // five iterations for a pressure equation that needs about a hundred:
-    // every solve of three outer iterations stops at the limit and is
-    // counted; left to run, the case diverges (measured in iteration 27)
-    // and the error says what the solves did
-    let few = with(&t, "max_iter = 300", "max_iter = 5");
+    // two iterations for a pressure equation that needs about a hundred:
+    // a solve goes on past its limit (stage AS5) up to ten times it, and
+    // the three of three outer iterations that have not converged then
+    // are counted. Left to run, the case no longer diverges (until stage
+    // AS4b, when the solves stopped at the limit, it did in iteration 3
+    // with the multigrid and 13 with Jacobi; now it runs 300 iterations
+    // with one iteration per round as well)
+    let few = with(
+        &t,
+        "[solver.pressure]\n",
+        "[solver.pressure]\nmax_iter = 2\n",
+    );
     let rep = run_case(
         &parse(&with(&few, "max_iterations = 30", "max_iterations = 3")),
         "wedge_limit",
@@ -2682,10 +2754,20 @@ fn supersonic_inflow_without_its_pressure_is_listed() {
         .as_ref()
         .unwrap();
     assert_eq!(c.pressure_solves_at_limit, 3);
-    let (code, msg) = refused(&with(&few, "max_iterations = 30", "max_iterations = 300"));
+    assert!(c.pressure_solves_continued >= 3);
+    // a run that diverges (from a uniform start in place of the potential
+    // flow, in its second iteration) names the solves that had not
+    // converged in the error
+    let one = with(
+        &t,
+        "[solver.pressure]\n",
+        "[solver.pressure]\nmax_iter = 1\n",
+    );
+    let uniform = with(&one, "potential_flow = true", "potential_flow = false");
+    let (code, msg) = refused(&uniform);
     assert_eq!(code, diag::CMP_NOT_POSITIVE, "{msg}");
     assert!(
-        msg.contains("stopped at the limit of 5 iterations") && msg.contains("jacobi"),
+        msg.contains("had not converged after 10 iterations") && msg.contains("raise max_iter"),
         "{msg}"
     );
     // gauge values: the same bits
@@ -3281,7 +3363,10 @@ fn assert_same_end(name: &str, da: &Path, db: &Path) {
 /// - the sound pulse: the levels of the total energy;
 /// - the same with ten times the time step: the multigrid of the
 ///   non-symmetric pressure matrix, kept for ten steps, is rebuilt from
-///   its matrix (the file is written three steps after a setup);
+///   its matrix (the file is written six steps after the setup); and the
+///   file of step 13, after the trial of stage AS5 found the Jacobi
+///   preconditioner cheaper at the rebuild of step 11: the state of the
+///   choice and the measurement of the multigrid behind it;
 /// - an adaptive time step from the acoustic Courant number;
 /// - the open tube while the pulses leave: the non-reflecting ends;
 /// - the Sod tube: the hybrid flux with under-relaxed outer iterations;
@@ -3318,7 +3403,8 @@ fn restart_continues_bit_identically() {
     );
     for (name, text, at) in [
         ("pulse", &pulse, 70),
-        ("large_step", &large, 13),
+        ("large_step", &large, 7),
+        ("large_step_jacobi", &large, 13),
         ("adaptive", &adaptive, 40),
         ("open_tube", &open, 720),
         ("sod", &sod, 80),
@@ -3344,10 +3430,22 @@ fn restart_continues_bit_identically() {
                 .unwrap();
             assert_eq!(c.jacobi_solves, 0, "{name}");
             assert_eq!(c.multigrid_fallbacks, 0, "{name}");
+            let file = foehncraft_flow::restart::read(&da.join("restart_000007.h5")).unwrap();
+            let a = file.all_speed.expect("the all-speed section");
+            assert_eq!(a.multigrid, 1, "{name}: the hierarchy set up");
+            assert!(a.amg_matrix.is_some() && a.old.is_some());
+            assert!(a.multigrid_record.is_some());
+        }
+        if name == "large_step_jacobi" {
+            // Jacobi until the next rebuild, from the measurement of the
+            // multigrid in steps 1 to 10 (measured 7.1 iterations per
+            // solve)
             let file = foehncraft_flow::restart::read(&da.join("restart_000013.h5")).unwrap();
             let a = file.all_speed.expect("the all-speed section");
-            assert_eq!(a.multigrid, Some(true));
-            assert!(a.amg_matrix.is_some() && a.old.is_some());
+            assert_eq!(a.multigrid, 2, "{name}: Jacobi was cheaper");
+            assert!(a.amg_matrix.is_none());
+            let [measured, ..] = a.multigrid_record.expect("the measurement");
+            assert!(measured > 1.0 && measured < 20.0, "{name}: {measured}");
         }
         if name == "sod" {
             let file = foehncraft_flow::restart::read(&da.join("restart_000080.h5")).unwrap();

@@ -1,7 +1,8 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS4d and AS4b) on this machine.
+stages AS1 to AS5) on this machine.
 
     python3 tools/check/all_speed.py
+    python3 tools/check/all_speed.py --gpu    (on a machine with an NVIDIA GPU, stage AS5)
 
 It builds foehn, runs the tests of the feature (and those of the deforming
 mesh with the low-Mach form, which stage AS4 touched), the cases of the
@@ -11,8 +12,9 @@ uniform stream and three pistons on a deforming mesh; a vessel that empties
 through the nozzle; three runs that are interrupted and continued; four
 cases on several ranks against one rank, byte for byte; carbon dioxide as a
 real gas in a shock tube and the nozzle with two cubic equations of state,
-and a state where it would condense) and their pictures, and prints one
-line per step:
+and a state where it would condense; the plane nozzle from start
+velocities a thousandth apart, with the pressure solves left to the
+solver) and their pictures, and prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
 pictures below the same folder. The last line says whether every step
@@ -27,6 +29,16 @@ build and then only the steps whose name contains one of the words
 The numbers are judged against the exact solutions of the cases (the same
 bands as crates/foehncraft-flow/tests/compressible.rs), never against
 stored results.
+
+`--gpu` (stage AS5) builds the PTX kernels for the GPU found by
+`nvidia-smi` and foehn with the `cuda` feature (installing Rust where
+there is none, as on Colab: tools/notebooks/all_speed_colab.ipynb), then
+runs eleven cases once on the CPU and once on the GPU: each GPU run
+against the exact solution of its case with the bands above, the cell
+fields of the two runs to rounding (the CPU sums exactly, the GPU keeps
+its block sums), a restart on the GPU byte for byte, and the time per
+outer iteration of the wedge on 86 400 cells on both. Needs h5py and
+numpy as well.
 """
 
 import json
@@ -421,6 +433,30 @@ def nozzle_hybrid(pe, folder, base):
         return ok, (
             f"overshoot behind the shock {100.0 * over:.1f} % of the jump{before}, {where}, "
             f"shock flux on {faces} of {interior} faces{missed}"
+        )
+
+    return judge
+
+
+def plane_start(start):
+    """The plane nozzle with the hybrid flux from another start velocity
+    (stage AS5): the solves that stop at `max_iter` go on, so the run ends
+    where the start of 20 m/s ends (until stage AS4b a start of 19.999
+    m/s ended in CMP003)."""
+
+    def judge(result, solves):
+        s = solves[0]
+        c = s["density"]["compressible"]
+        ref = json.loads((WORK / "nozzle_plane_hybrid" / "flow.json").read_text())["solves"][0]
+        gap = mass_flows(s)["outlet"] / mass_flows(ref)["outlet"] - 1.0
+        ok, missed = all_of([
+            ("convergence", s["converged"] and s["iterations"] < 1900),  # 934 where it was written
+            ("the mass flow of the start of 20 m/s", abs(gap) < 1e-6),
+            ("pressure solves at their limit", c.get("pressure_solves_at_limit", 0) == 0),
+        ])
+        return ok, (
+            f"from {start} m/s: {s['iterations']} iterations, mass flow {gap:+.0e} off the start of 20 m/s, "
+            f"{c.get('pressure_solves_continued', 0)} of {c['pressure_solves']} solves went past max_iter{missed}"
         )
 
     return judge
@@ -952,11 +988,123 @@ def pictures(names):
     return judge
 
 
+# the largest difference of a cell field between the CPU and the GPU run of a case, relative to the
+# range of the field (stage AS5): the CPU sums exactly and the GPU keeps its block sums, so the runs
+# agree to rounding, which the switches of the shock flux and the limiter may amplify locally
+GPU_LIMIT = 1e-3
+BACKEND = "cuda"
+
+
+def on_gpu(name, judge_of, folder, settings=()):
+    """A step that runs a case on the CPU and on the GPU (stage AS5): the
+    GPU run against the exact solution of the case (`judge_of(folder)` is
+    the judge of the CPU step for the output folder `folder`), the cell
+    fields of the two to rounding (`GPU_LIMIT`), and the seconds of both."""
+    gpu = f"{folder}/{BACKEND}"
+    command = [sys.executable, "-m", "tools.check.gpu_same", FOEHN, f"{CASES}/{name}.toml", str(WORK / folder),
+               BACKEND] + list(settings)
+    exact = judge_of(gpu)
+
+    def judge(status, out, err):
+        note = last_line(out if status == 0 else err or out)
+        if status != 0 or not note.startswith("near:"):
+            return False, note
+        result = json.loads((WORK / gpu / "flow.json").read_text())
+        problems = [str(p)[:90] for p in result["failures"] + result["warnings"]]
+        if problems:
+            return False, f"GPU run: {len(problems)} warnings or failures, the first: {problems[0]}"
+        ok, numbers = exact(result, result["solves"])
+        d = float(re.search(r"largest difference (\S+) of the range", note).group(1))
+        cpu, gpu_s = re.search(r"cpu (\S+) s, \w+ (\S+) s", note).groups()
+        near = d <= GPU_LIMIT
+        return ok and near, f"CPU-GPU {d:.0e}{'' if near else ' OUT OF BAND'}, {cpu} s / {gpu_s} s; {numbers}"
+
+    return command, judge
+
+
+def gpu_found(status, out, err):
+    """The GPU of `nvidia-smi` (compute capability 7.0 or newer for the single-source kernels)."""
+    global SM
+    if status != 0:
+        return False, "no NVIDIA GPU or driver: " + last_line(err or out)
+    name, cc = (x.strip() for x in out.strip().splitlines()[0].split(",")[:2])
+    SM = cc.replace(".", "")
+    return int(SM) >= 70, f"{name}, compute capability {cc}" + ("" if int(SM) >= 70 else " (7.0 or newer needed)")
+
+
+def timing(status, out, err):
+    note = last_line(out if status == 0 else err or out)
+    if status != 0 or not note.startswith("near:"):
+        return False, note
+    cpu, gpu_s = (float(x) for x in re.search(r"cpu (\S+) s, \w+ (\S+) s", note).groups())
+    d = re.search(r"largest difference (\S+) of the range", note).group(1)
+    return True, f"{cpu:.0f} s on the CPU, {gpu_s:.0f} s on the GPU ({cpu / gpu_s:.1f} times), CPU-GPU {d}"
+
+
+def gpu_main(cargo):
+    """The GPU check (`--gpu`, stage AS5): the cases on the CPU and the GPU of this machine."""
+    from tools.bench.stage5_cloud import rust
+
+    print(f"All-speed compressible solver on the GPU (step 33, AS5). Logs and results: {shown(WORK)}/. "
+          "About 30 minutes on a Colab T4, most of it the build.\n", flush=True)
+    query = ["nvidia-smi", "--query-gpu=name,compute_cap", "--format=csv,noheader"]
+    try:
+        found = step("GPU found", query, gpu_found)
+    except FileNotFoundError:
+        found = False
+        results.append(("GPU found", False, WORK))
+        print("FAIL  GPU found                          nvidia-smi is missing: no NVIDIA driver", flush=True)
+    if not found:
+        return
+    rust()  # (installs Rust where there is none, as on Colab)
+    if not step("PTX kernels for the GPU", [sys.executable, "gpu/ptx-kernels/build.py", f"sm_{SM}"], built):
+        return
+    if not step("build foehn with CUDA", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli", "--features", "cuda"],
+                built):
+        return
+
+    def same(judge):
+        """A judge for any output folder (it reads no file of the folder)."""
+        return lambda folder: judge
+
+    hybrid = "compressible.flux=hybrid"
+    step("GPU: sound pulse in a tube", *on_gpu("sound_pulse_tube", same(sound_pulse), "gpu/sound_pulse_tube"))
+    step("GPU: tube filled through inlet",
+         *on_gpu("compressible_tube_filling", same(tube_filling), "gpu/tube_filling"))
+    step("GPU: lid cavity at Mach 0.003", *on_gpu("cavity_re100_compressible", same(cavity), "gpu/cavity"))
+    step("GPU: nozzle with a normal shock",
+         *on_gpu("nozzle_shock", lambda f: nozzle_row(0.6784, f), "gpu/nozzle_shock"))
+    step("GPU: nozzle shock, hybrid flux",
+         *on_gpu("nozzle_shock", lambda f: nozzle_hybrid(0.6784, f, "gpu/nozzle_shock/cpu"), "gpu/nozzle_hybrid",
+                 [hybrid]))
+    step("GPU: plane nozzle, hybrid flux",
+         *on_gpu("nozzle_plane", same(nozzle_plane_hybrid), "gpu/nozzle_plane_hybrid", [hybrid]))
+    step("GPU: Sod shock tube",
+         *on_gpu("shock_tube_sod", lambda f: shock_tube(f, [0.004, 0.008, 0.003], True, closed=True, overshoot=0.04),
+                 "gpu/shock_tube_sod"))
+    step("GPU: wedge at Mach 2", *on_gpu("wedge_mach2", lambda f: wedge(f, True), "gpu/wedge_mach2"))
+    pushed = "compressible_piston_shock"
+    step("GPU: piston pushed in, shock", *on_gpu(pushed, pushed_piston, "gpu/piston_shock"))
+    step("GPU: vessel empties", *on_gpu("vessel_emptying_nozzle", vessel_emptying, "gpu/vessel"))
+    step("GPU: real gas, CO2 nozzle",
+         *on_gpu("real_gas_nozzle_co2", lambda f: real_gas_nozzle(f, "peng-robinson"), "gpu/real_gas_nozzle"))
+    step("GPU: restart of the shock tube",
+         *restart("shock_tube_sod", 80, "gpu/restart_sod", ["time.end_time=0.00016", f"run.backend={BACKEND}"]))
+    # the time per outer iteration on a mesh of 86 400 cells (the wedge, four times finer each way)
+    fine = WORK / "gpu" / "wedge_fine.su2"
+    fine.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([sys.executable, "examples/meshes/wedge.py", str(fine), "--nx", "360", "--ny", "240"], cwd=REPO,
+                   check=False, capture_output=True)
+    command, _ = on_gpu("wedge_mach2", same(wedge), "gpu/wedge_fine",
+                        [f"mesh.file='{fine}'", "solver.max_iterations=100"])
+    step("GPU: wedge on 86400 cells, timing", command, timing)
+
+
 def main():
     global FOEHN
     profile = "release"
     # an option this script does not know (`--help` too) prints the text above and runs nothing
-    known = {"--profile": 1, "--only": 1}
+    known = {"--profile": 1, "--only": 1, "--gpu": 0}
     words = sys.argv[1:]
     while words:
         if words[0] not in known or len(words) <= known[words[0]]:
@@ -972,9 +1120,13 @@ def main():
     if WORK.exists() and not only:  # a run of chosen steps keeps the results of the others
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True, exist_ok=True)
+    if "--gpu" in sys.argv:
+        gpu_main(cargo)
+        finish()
+        return
     print(
-        f"All-speed compressible solver check (step 33, AS1 to AS4d and AS4b). Logs and results: {shown(WORK)}/. "
-        "About sixteen minutes after the build.\n"
+        f"All-speed compressible solver check (step 33, AS1 to AS5). Logs and results: {shown(WORK)}/. "
+        "About seventeen minutes after the build.\n"
     )
     flow_tests = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
 
@@ -983,7 +1135,7 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(47))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(48))
         step(
             "limitation and diagnostic tests",
             flow_tests + ["--lib", "--", "limitations", "diag", "first_law::tests::total_energy"],
@@ -1145,6 +1297,13 @@ def main():
             "ranks: real-gas tube on 2 and 4",
             *on_ranks(tube_co2, "2,4", "ranks_tube_co2", ["restart=40", "time.end_time=0.00016"]),
         )
+        # stage AS5: the pressure solves left to the solver: the plane nozzle from two other starts
+        for start in ("19.999", "20.1"):
+            step(
+                f"plane nozzle, start {start} m/s",
+                *case("nozzle_plane", plane_start(start), f"plane_start_{start}",
+                      [hybrid, f"initial.velocity=[{start}, 0.0, 0.0]"]),
+            )
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -1202,6 +1361,16 @@ def main():
                     out(nozzle_co2)],
             pictures(["real_gas_nozzle_fields.png", "real_gas_profiles.png"]),
         )
+        step(
+            "picture of the pressure solves",
+            plot + ["tools.plot.pressure_solves", out("pictures"), out("nozzle_plane_hybrid"),
+                    out("plane_start_19.999"), out("plane_start_20.1")],
+            pictures(["pressure_solves.png"]),
+        )
+    finish()
+
+
+def finish():
     failed = [name for name, passed, _ in results if not passed]
     print()
     if failed:
@@ -1215,6 +1384,7 @@ def main():
 # first-law table of the total energy (at least this many)
 LIB_TESTS = 9
 FOEHN = ""
+SM = ""
 
 if __name__ == "__main__":
     main()
