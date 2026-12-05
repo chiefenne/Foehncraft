@@ -348,7 +348,7 @@ mod io {
         let tmp = path.with_extension("h5.tmp");
         {
             // no object timestamps: the same state gives the same bytes (D84)
-            let g = h5::File::with_options()
+            let g = foehncraft_mesh::vtkhdf::hdf5_file()
                 .with_fcpl(|p| p.obj_track_times(false))
                 .create(&tmp)
                 .with_context(|| format!("creating {}", tmp.display()))?;
@@ -712,7 +712,9 @@ mod io {
 
     /// Kind and progress of a restart file, from its attributes.
     pub fn progress(path: &Path) -> Result<(bool, u64)> {
-        let g = h5::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let g = foehncraft_mesh::vtkhdf::hdf5_file()
+            .open(path)
+            .with_context(|| format!("opening {}", path.display()))?;
         let fmt = rsattr(&g, "format")?;
         ensure!(
             fmt == "foehncraft-restart",
@@ -730,7 +732,9 @@ mod io {
 
     /// The epoch of a motion bundle a restart file was written on.
     pub fn epoch(path: &Path) -> Result<Option<u64>> {
-        let g = h5::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let g = foehncraft_mesh::vtkhdf::hdf5_file()
+            .open(path)
+            .with_context(|| format!("opening {}", path.display()))?;
         if g.attr("motion_epoch").is_ok() {
             Ok(Some(rattr(&g, "motion_epoch")?))
         } else {
@@ -740,7 +744,9 @@ mod io {
 
     /// Reads a restart file.
     pub fn read(path: &Path) -> Result<Restart> {
-        let g = h5::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let g = foehncraft_mesh::vtkhdf::hdf5_file()
+            .open(path)
+            .with_context(|| format!("opening {}", path.display()))?;
         let fmt = rsattr(&g, "format")?;
         ensure!(
             fmt == "foehncraft-restart",

@@ -40,6 +40,8 @@ instead.
 - [Restart and time steps of the all-speed form](#all-speed-restart)
 - [The all-speed form on several ranks](#all-speed-ranks)
 - [A real gas in the all-speed form](#all-speed-real-gas)
+- [Pressure solves of the all-speed form](#all-speed-pressure-solves)
+- [HDF5 files and started programs](#hdf5-lock)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -1459,6 +1461,8 @@ place of the ideal gas.
   is judged by its pressure and velocity (5·10⁻¹² and 10⁻⁹ m/s for CO₂
   between 320 and 450 K at 10 MPa).
 
+<a id="all-speed-pressure-solves"></a>
+
 ## Pressure solves of the all-speed form
 
 From stage AS5 of step 33 (the solver's own choice of the preconditioner
@@ -1515,3 +1519,26 @@ and of the iterations; `crates/foehncraft-flow/src/compressible.rs`).
   on the GPU one step went above (BAL001). 40 iterations bring it to
   3·10⁻¹⁰. A margin of less than ten under a band is a case setting to
   fix, not a pass.
+
+<a id="hdf5-lock"></a>
+
+## HDF5 files and started programs
+
+From the engine-bundle tests that failed now and then on a Mac only
+(2026-12-05; `foehncraft_mesh::vtkhdf::hdf5_file`).
+
+- **A started program keeps the lock of an HDF5 file.** HDF5 opens its
+  files without close-on-exec and places a `flock` on them. A program
+  started while a file is open (on macOS a run asked the `hostname`
+  program for its log header; Linux reads `/proc`) inherits the open
+  file and keeps the lock after the run has closed it, so a file written
+  and opened again within those milliseconds fails with "unable to lock
+  file, errno = 35" (11 on Linux). A test process runs many cases at
+  once, so it happened on a Mac now and then, and a scratch folder per
+  process did not help. Open every HDF5 file through `hdf5_file()`
+  (without HDF5's file lock) and start no programs during a run.
+- **One process, one locking setting.** HDF5 refuses to open a file that
+  is still open with another locking setting ("file locking flag values
+  don't match"); a test that opens a file directly with
+  `hdf5_metno::File::open` while a dataset handle of it is still alive
+  fails then. Tests open files through `hdf5_file()` too.

@@ -43,7 +43,7 @@ fn a_run_becomes_a_graph_sample() {
     assert!(r.fields.iter().any(|(n, w)| n == "velocity" && *w == 3));
     assert_eq!(r.provenance.as_ref().unwrap()["case_hash"], "abc");
 
-    let h = hdf5_metno::File::open(&file).unwrap();
+    let h = foehncraft_mesh::vtkhdf::hdf5_file().open(&file).unwrap();
     let owner: Vec<u32> = h.dataset("graph/owner").unwrap().read_raw().unwrap();
     let neigh: Vec<u32> = h.dataset("graph/neighbour").unwrap().read_raw().unwrap();
     let area: Vec<f64> = h.dataset("graph/face_area").unwrap().read_raw().unwrap();

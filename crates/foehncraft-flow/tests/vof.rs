@@ -341,7 +341,9 @@ fn static_drop_laplace_jump() {
     .unwrap();
     let dir = out("drop");
     run(&case, "drop", &dir, |_| {}).unwrap();
-    let f = hdf5_metno::File::open(dir.join("fields.vtkhdf")).unwrap();
+    let f = foehncraft_mesh::vtkhdf::hdf5_file()
+        .open(dir.join("fields.vtkhdf"))
+        .unwrap();
     let g = f.group("VTKHDF/internal").unwrap();
     let read = |n: &str| {
         g.dataset(&format!("CellData/{n}"))

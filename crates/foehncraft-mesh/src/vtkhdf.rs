@@ -43,6 +43,20 @@ use h5::types::FixedAscii;
 use hdf5_metno as h5;
 use std::path::Path;
 
+/// The way every HDF5 file of Foehncraft is opened and created: without
+/// HDF5's advisory file lock. The lock sits on the open file, and a process
+/// started while the file is open (macOS asks the `hostname` program for the
+/// log header) inherits it; a file written and opened again at once then
+/// fails with "unable to lock file". The files are written by one run each,
+/// so the lock guards nothing the runs need. Open every file of a process
+/// this way, tests included: HDF5 refuses a second opening of a file that
+/// is still open with the lock ("file locking flag values don't match").
+pub fn hdf5_file() -> h5::FileBuilder {
+    let mut b = h5::File::with_options();
+    b.with_fapl(|p| p.file_locking(false));
+    b
+}
+
 /// VTKHDF format version written.
 pub const VERSION: [i64; 2] = [2, 4];
 
@@ -181,7 +195,7 @@ pub fn write_blocks_with_nodes(
             mesh.n_cells
         );
     }
-    let file = h5::File::with_options()
+    let file = hdf5_file()
         .with_fcpl(|p| p.obj_track_times(false))
         .create(path)
         .with_context(|| format!("creating {}", path.display()))?;
@@ -259,7 +273,7 @@ pub fn write_points(
             f.components
         );
     }
-    let file = h5::File::with_options()
+    let file = hdf5_file()
         .with_fcpl(|p| p.obj_track_times(false))
         .create(path)
         .with_context(|| format!("creating {}", path.display()))?;
@@ -331,7 +345,9 @@ pub struct PointFile {
 /// datasets are checked against the number of points (D202).
 pub fn read_points(path: impl AsRef<Path>) -> Result<PointFile> {
     let path = path.as_ref();
-    let file = h5::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let file = hdf5_file()
+        .open(path)
+        .with_context(|| format!("opening {}", path.display()))?;
     let mut out = PointFile::default();
     for name in file.attr_names().unwrap_or_default() {
         let Ok(a) = file.attr(&name) else { continue };
