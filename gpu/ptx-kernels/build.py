@@ -78,7 +78,10 @@ def amd(archs) -> int:
             flags.append("-C llvm-args=--amdhsa-code-object-version=6")
         env = dict(os.environ, RUSTFLAGS=" ".join(flags))
         tdir = ROOT / "target/amdgpu" / arch
-        cmd = ["cargo", "rustc", "--release", "--target", "amdgcn-amd-amdhsa", "-Zbuild-std=core",
+        # nightly cargo by name: a cargo on PATH that is not the rustup proxy
+        # (Homebrew, a distribution package) is the stable one and rejects -Z
+        cmd = ["rustup", "run", "nightly", "cargo", "rustc", "--release", "--target",
+               "amdgcn-amd-amdhsa", "-Zbuild-std=core",
                "--target-dir", str(tdir)] + extra + ["--", "--emit=link,llvm-ir,asm"]
         if subprocess.run(cmd, cwd=HERE, env=env).returncode != 0:
             print(f"AMD build for {arch} failed", file=sys.stderr)
