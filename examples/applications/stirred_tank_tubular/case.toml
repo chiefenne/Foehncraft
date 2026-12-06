@@ -1,0 +1,64 @@
+# Lugo-Hinojosa et al. (2025), Chem. Eng. Process. Process Intensif. 216, 110466,
+# doi:10.1016/j.cep.2025.110466: 12 L tank, 4-blade 45 degree pitched-blade
+# turbine, 500 rpm, water, steady in the frame of the rotor (D55).
+#
+#   pip install gmsh
+#   python3 examples/applications/stirred_tank_tubular/mesh.py --baffles flat --level 0
+#   target/release/foehn flow examples/applications/stirred_tank_tubular/case.toml
+#
+# Other variants: --set mesh.file=tank_tubes4_L0.msh, and
+#   --set turbulence.model=k-omega-sst (also k-epsilon-zeta-f, elliptic-blending-k-epsilon).
+# Water: 998.2 kg/m3, 1.003e-3 Pa s in the paper; the library water at 20 C is
+# the same to 0.1 percent.
+
+case_format = "0.6"
+
+[mesh]
+file = "tank_flat_L0.msh"
+renumber = "rcm"
+
+[fluid]
+material = "water"
+
+[constants]
+spin = 52.35987755982988   # rad/s = 500 rpm
+
+[turbulence]
+model = "realizable-k-epsilon"
+wall_treatment = "standard"   # the paper: standard wall functions; SST needs "automatic"
+
+[initial]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[flow]
+convection = true
+
+[[mrf]]
+zone = "rotor"
+axis = [0.0, 0.0, 1.0]
+rpm = 500.0
+walls = ["impeller", "shaft"]
+
+[boundary.impeller]
+type = "wall"
+velocity = ["-spin * y", "spin * x", 0.0]
+[boundary.shaft]
+type = "wall"
+velocity = ["-spin * y", "spin * x", 0.0]
+[boundary.vessel]
+type = "wall"
+[boundary.baffles]
+type = "wall"
+[boundary.surface]
+type = "symmetry"
+
+[solver]
+algorithm = "coupled"
+tolerance = 1e-5
+max_iterations = 2500
+
+[output]
+vtkhdf = true
+wall_csv = false
+derived = ["vorticity", "relative-velocity", "wall-shear-stress", "y-plus"]
