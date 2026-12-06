@@ -71,7 +71,7 @@ def main():
     a = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     foehn = REPO / "target" / "release" / "foehn"
-    step("build foehn (release)", ["cargo", "build", "--release", "-p", "foehncraft"], run_ok)
+    step("build foehn (release)", ["cargo", "build", "--release", "-p", "foehncraft-cli"], run_ok)
     mesh = WORK / f"tank_{a.baffles}_L{a.level}.msh"
     step(f"mesh {a.baffles} level {a.level}", [sys.executable, str(CASE / "mesh.py"), "--baffles", a.baffles,
          "--level", str(a.level), "--out", str(WORK)], lambda c, o: (c == 0 and mesh.exists(), o.strip().splitlines()[-1].split(": ")[-1] if c == 0 else "failed"))
