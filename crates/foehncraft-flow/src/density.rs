@@ -1002,7 +1002,13 @@ pub fn attach(
     };
     let tb = fl.fluid_boundary_temperature(&t)?;
     let molar = fl.scalars().and_then(|s| s.species_molar_factor());
-    if let Some(v) = setup(case, &fl.disc, &t, &tb, molar, Some(mesh))? {
+    if let Some(mut v) = setup(case, &fl.disc, &t, &tb, molar, Some(mesh))? {
+        // on ranks the mass of the start state is that of all ranks, as a
+        // restart file holds it (setup summed the own cells only;
+        // collective)
+        if let Some(c) = fl.dev.comm() {
+            v.mass = c.sum_exact(&v.mass_start);
+        }
         fl.density = Some(Box::new(v));
     }
     // the all-speed form (step 33): its state, before the first density
