@@ -656,7 +656,7 @@ fn open_grid(path: &Path) -> Result<Opened, String> {
     let len = std::fs::metadata(path)
         .map_err(|x| format!("{}: {x}", path.display()))?
         .len() as usize;
-    let file = h5::File::open(path).map_err(e)?;
+    let file = crate::vtkhdf::hdf5_file().open(path).map_err(e)?;
     if !file.link_exists("VTKHDF") {
         return Err("no group /VTKHDF: not a VTKHDF file".into());
     }

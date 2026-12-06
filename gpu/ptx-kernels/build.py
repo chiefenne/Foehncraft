@@ -111,6 +111,14 @@ def amd(archs) -> int:
     return 0
 
 
+# The PTX ISA version an architecture needs where it is above the 7.0 that
+# the rustc NVPTX target writes by default (CUDA C++ Programming Guide,
+# PTX ISA release notes): an L4 or RTX 40 (sm_89) stops with "PTX version
+# 7.0 does not support target 'sm_89'" without it.
+PTX_ISA = {"sm_86": "ptx71", "sm_87": "ptx74", "sm_89": "ptx78", "sm_90": "ptx78",
+           "sm_100": "ptx86", "sm_101": "ptx86", "sm_120": "ptx87"}
+
+
 def main(argv) -> int:
     if argv and argv[0] == "--amd":
         return amd(argv[1:])
@@ -123,6 +131,8 @@ def main(argv) -> int:
         subprocess.run(["rustup", "component", "add", "rust-src", "--toolchain", "nightly"],
                        cwd=HERE, check=True, stdout=subprocess.DEVNULL)
         env["RUSTFLAGS"] = f"-C target-cpu={arch}"
+        if arch in PTX_ISA:
+            env["RUSTFLAGS"] += f" -C target-feature=+{PTX_ISA[arch]}"
         cmd.append("-Zbuild-std=core")
     if subprocess.run(cmd + extra, cwd=HERE, env=env).returncode != 0:
         return 1

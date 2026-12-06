@@ -57,6 +57,24 @@
 //! Otherwise the aggregation multigrid of the symmetric part
 //! preconditions the solve.
 //!
+//! **The solver's own choice (stage AS5).** At each rebuild point of the
+//! hierarchy (`[solver] amg_rebuild`) the solve first tries the Jacobi
+//! preconditioner with the budget of [`MULTIGRID_COST`] times the
+//! iterations per solve that the multigrid took since the last rebuild
+//! point ([`TRIAL_ITERATIONS`] before the first measurement): when it
+//! converges within it, Jacobi is cheaper and takes the solves until the
+//! next rebuild point, without a setup; otherwise the multigrid is set up
+//! and the solve goes on from the iterate. A solve that stops at
+//! `[solver.pressure] max_iter` goes on from its iterate, up to
+//! [`SOLVE_ROUNDS`] times that limit in all: a Jacobi solve with the
+//! multigrid once (the matrix may have changed since the rebuild point),
+//! and a round of the multigrid that leaves more than [`STALL`] of the
+//! residual hands the solve to Jacobi until the next rebuild point. Only
+//! a solve that has not converged then counts as stopped at its limit.
+//! The decisions follow from iteration counts and the residuals of all
+//! cells, never from timings, so a run is reproducible and the ranks of a
+//! run decide alike.
+//!
 //! **Coupled algorithm (stage AS1b, D416).** The continuity row of the
 //! coupled system of [`crate::coupled`] becomes D δu + (L + C) δp with C
 //! the convection term above for the Rhie–Chow fluxes of the current
@@ -189,10 +207,19 @@
 //! restart section is gathered into the order of the whole mesh, so a run
 //! continues on any number of ranks.
 //!
-//! **Not yet.** The compressible terms are assembled on the host from
-//! device buffers; the kernels come with the GPU stage AS5. [`validate`]
-//! refuses what the form does not run with yet (CMP001); a motion bundle
-//! with events (several epoch meshes) comes with the engine track.
+//! **GPU backends** (stage AS5). The form runs on `cuda` and `hip` as on
+//! the CPU, on one rank: the device solves the momentum, the pressure
+//! and the energy, and the compressible terms are assembled on the host
+//! from device buffers (a download and an upload per pressure matrix).
+//! The block sums of a GPU make the results equal to those of the CPU to
+//! rounding, not bit for bit (`python3 tools/check/all_speed.py --gpu`
+//! compares both, on a Colab T4 with `tools/notebooks/all_speed_colab.ipynb`).
+//!
+//! **Not yet.** Kernels for the compressible terms on the device; GPUs
+//! on several ranks.
+//! [`validate`] refuses what the form does not run with yet (CMP001); a
+//! motion bundle with events (several epoch meshes) comes with the engine
+//! track.
 
 use crate::case::FlowCase;
 use crate::density::{DensityModel, ThermodynamicPressure};
@@ -222,10 +249,17 @@ pub struct State {
     /// moving faces, ṁ − ρ_f Ḟ_f, which carry the density of the pressure
     /// equation (`None` on a mesh at rest).
     relative: Option<Vec<f64>>,
-    /// The multigrid hierarchy of the pressure matrix: set up (`true`),
-    /// failed at the last setup (`false`: Jacobi until the next rebuild) or
-    /// not tried yet.
-    multigrid: Option<bool>,
+    /// The multigrid hierarchy of the pressure matrix until the next
+    /// rebuild point.
+    multigrid: Hierarchy,
+    /// The iterations per solve of the multigrid between the last two
+    /// rebuild points at which it took the solves (0: not measured yet),
+    /// from which the budget of the trial of the Jacobi preconditioner
+    /// follows (stage AS5).
+    measured: f64,
+    /// The solves with the multigrid since the last rebuild point and
+    /// their iterations with it (stage AS5).
+    interval: (usize, usize),
     /// The preconditioner of the last [`Flow::compressible_preconditioner`]
     /// was the multigrid (the coupled algorithm keeps the choice for the
     /// solves of one outer iteration).
@@ -251,7 +285,22 @@ pub struct State {
     /// Multigrid setups on the non-symmetric matrix that failed (the solve
     /// then took the Jacobi preconditioner).
     pub fallbacks: usize,
-    /// Solves that stopped at `[solver.pressure] max_iter`.
+    /// Solves that took the multigrid, in whole or in part (stage AS5).
+    pub multigrid_solves: usize,
+    /// Rebuild points at which the Jacobi preconditioner was tried first,
+    /// and of them those at which it converged within its budget and took
+    /// the solves until the next one (stage AS5).
+    pub trials: usize,
+    /// See `trials`.
+    pub jacobi_cheaper: usize,
+    /// Solves in which a round of the multigrid stalled and Jacobi took
+    /// over (stage AS5).
+    pub stalls: usize,
+    /// Solves that went on past `[solver.pressure] max_iter` (stage AS5).
+    pub continued: usize,
+    /// Solves that had not converged after [`SOLVE_ROUNDS`] times
+    /// `[solver.pressure] max_iter` iterations (before stage AS5: at
+    /// `max_iter`).
     pub solves_at_limit: usize,
     /// The smallest and the largest absolute pressure of the cells at the
     /// last density refresh (Pa).
@@ -301,6 +350,10 @@ pub struct State {
     /// of the own cells reach the halo cells of the other ranks
     /// ([`with_halo`]); `None` on one rank.
     scratch: Option<Buf>,
+    /// The iterate with the smallest residual of a pressure solve that
+    /// goes on past its limit (stage AS5: a restarted BiCGStab may end a
+    /// round with a larger residual); allocated at the first such solve.
+    best: Option<Buf>,
 }
 
 /// What the source of the total energy of one outer iteration
@@ -364,12 +417,13 @@ impl State {
     /// the one of `fresh`, the state the new solver was built with, takes
     /// its place).
     pub(crate) fn moved(&mut self, fresh: &State) {
-        self.multigrid = None;
+        self.multigrid = Hierarchy::None;
         self.amg = false;
         self.setup_matrix = None;
         self.flux.clear();
         self.relative = None;
         self.scratch = fresh.scratch;
+        self.best = None;
     }
 }
 
@@ -821,6 +875,86 @@ struct Levels {
 /// decades, while the aggregation finds no strong connections to coarsen.
 const JACOBI_DOMINANCE: f64 = 0.5;
 
+/// A pressure solve of the all-speed form takes at most this many times
+/// `[solver.pressure] max_iter` iterations in all: one that stops at the
+/// limit goes on from its iterate (stage AS5; the supersonic part of a
+/// plane nozzle needed up to 274 iterations, the default limit is 100).
+pub const SOLVE_ROUNDS: usize = 10;
+
+/// The budget of the trial of the Jacobi preconditioner at a rebuild
+/// point before the multigrid has been measured (stage AS5): a storage
+/// term that nearly rules the matrix needs fewer, a supersonic flow about
+/// as many as there are cells along it.
+const TRIAL_ITERATIONS: usize = 20;
+
+/// The cost of an iteration with the multigrid preconditioner counted in
+/// iterations with the Jacobi one (stage AS5): one V-cycle smooths twice
+/// on each level and moves the residual down and the correction up, about
+/// four products with the matrix of the level against one. A trial of the
+/// Jacobi preconditioner that converges within this many times the
+/// iterations of the multigrid is the cheaper choice.
+const MULTIGRID_COST: f64 = 4.0;
+
+/// A round of `max_iter` iterations of the multigrid that leaves more than
+/// this fraction of the residual has stalled (stage AS5): on cells several
+/// hundred times longer than high the hierarchy of the symmetric part
+/// does not carry the non-symmetric solve (section 9.2 of the step page).
+const STALL: f64 = 0.5;
+
+/// The multigrid of the pressure matrix of the all-speed form until the
+/// next rebuild point (stage AS5; a restart file holds it as
+/// `all_speed_multigrid`, see [`Hierarchy::code`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Hierarchy {
+    /// Not set up since the last rebuild point (or the storage term
+    /// ruled the matrix).
+    #[default]
+    None,
+    /// Set up: the solves take it.
+    Ready,
+    /// The setup failed: Jacobi until the next rebuild point.
+    Failed,
+    /// The trial of the Jacobi preconditioner converged within its
+    /// budget: Jacobi until the next rebuild point.
+    Cheaper,
+    /// A round of the multigrid stalled: Jacobi until the next rebuild
+    /// point.
+    Stalled,
+}
+
+impl Hierarchy {
+    /// The number of a restart file: −1 none, 0 failed, 1 set up (the
+    /// numbers of stage AS4c), 2 Jacobi cheaper, 3 stalled.
+    pub(crate) fn code(self) -> i64 {
+        match self {
+            Hierarchy::None => -1,
+            Hierarchy::Failed => 0,
+            Hierarchy::Ready => 1,
+            Hierarchy::Cheaper => 2,
+            Hierarchy::Stalled => 3,
+        }
+    }
+
+    /// The state of the number `code` of a restart file.
+    pub(crate) fn of_code(code: i64) -> Self {
+        match code {
+            0 => Hierarchy::Failed,
+            1 => Hierarchy::Ready,
+            2 => Hierarchy::Cheaper,
+            3 => Hierarchy::Stalled,
+            _ => Hierarchy::None,
+        }
+    }
+
+    /// Jacobi takes the solves until the next rebuild point.
+    fn jacobi(self) -> bool {
+        matches!(
+            self,
+            Hierarchy::Failed | Hierarchy::Cheaper | Hierarchy::Stalled
+        )
+    }
+}
+
 /// True when the case asks for the all-speed form.
 pub fn wanted(case: &FlowCase) -> bool {
     case.energy
@@ -901,11 +1035,6 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             Some((
                 "[energy.acceleration], [energy.cycle] or [energy.frozen_flow]",
                 "energy",
-            ))
-        } else if case.run.backend != "cpu" {
-            Some((
-                "a GPU backend yet (stage AS5); use [run] backend = \"cpu\"",
-                "run.backend",
             ))
         } else {
             None
@@ -1482,8 +1611,8 @@ impl Flow {
             } else {
                 String::new()
             };
-            // pressure solves that stopped at their limit are a likelier
-            // cause than the settings the message names otherwise
+            // pressure solves that had not converged at their cap are a
+            // likelier cause than the settings the message names otherwise
             let limit = self.settings.pressure.max_iter;
             let stopped = self
                 .compressible
@@ -1491,12 +1620,12 @@ impl Flow {
                 .map_or(0, |st| st.solves_at_limit);
             let solve = if stopped > 0 {
                 format!(
-                    ". {stopped} pressure solve{} of the run stopped at the limit of {limit} \
-                     iterations ([solver.pressure] max_iter) before {} had converged: where the \
-                     flow is supersonic set [solver.pressure] preconditioner = \"jacobi\" and \
-                     a max_iter above the number of cells along the flow",
+                    ". {stopped} pressure solve{} of the run had not converged after {} \
+                     iterations ({SOLVE_ROUNDS} times [solver.pressure] max_iter = {limit}): \
+                     where the flow is supersonic a solve needs about as many iterations as \
+                     there are cells along the flow; raise max_iter",
                     if stopped == 1 { "" } else { "s" },
-                    if stopped == 1 { "it" } else { "they" },
+                    SOLVE_ROUNDS * limit.max(1),
                 )
             } else {
                 String::new()
@@ -1763,7 +1892,11 @@ impl Flow {
             out
         };
         let sh = st.shock.as_ref();
-        let multigrid = st.multigrid.filter(|&ok| !ok || st.setup_matrix.is_some());
+        // (a hierarchy without its matrix cannot be rebuilt as it was)
+        let multigrid = match st.multigrid {
+            Hierarchy::Ready if st.setup_matrix.is_none() => Hierarchy::None,
+            m => m,
+        };
         let comm = self.dev.comm();
         // (a shock flux on any rank: every rank writes its part, stage
         // AS4d)
@@ -1799,11 +1932,16 @@ impl Flow {
                 }
                 out
             }),
-            multigrid,
+            multigrid: multigrid.code(),
             amg_matrix: match multigrid {
-                Some(true) => st.setup_matrix.clone(),
+                Hierarchy::Ready => st.setup_matrix.clone(),
                 _ => None,
             },
+            multigrid_record: (st.measured > 0.0 || st.interval != (0, 0)).then_some([
+                st.measured,
+                st.interval.0 as f64,
+                st.interval.1 as f64,
+            ]),
         })
     }
 
@@ -1941,11 +2079,17 @@ impl Flow {
             });
             st.saved = None;
         }
-        // the hierarchy of the pressure matrix as the run had it
-        st.multigrid = None;
+        // the hierarchy of the pressure matrix as the run had it, and the
+        // measurement of the multigrid behind the next trial of Jacobi
+        // (stage AS5)
+        st.multigrid = Hierarchy::None;
         st.setup_matrix = None;
-        match (r.multigrid, &r.amg_matrix) {
-            (Some(true), Some(m)) if amg => {
+        if let Some([measured, solves, iterations]) = r.multigrid_record {
+            st.measured = measured;
+            st.interval = (solves as usize, iterations as usize);
+        }
+        match (Hierarchy::of_code(r.multigrid), &r.amg_matrix) {
+            (Hierarchy::Ready, Some(m)) if amg => {
                 self.dev.upload(self.w.pval, m)?;
                 let settings = self.settings.pressure.amg.clone();
                 let ok = self
@@ -1953,11 +2097,15 @@ impl Flow {
                     .amg_setup_slot(0, self.w.pval, &settings, true)
                     .is_ok();
                 if let Some(st) = self.compressible.as_deref_mut() {
-                    st.multigrid = Some(ok);
+                    st.multigrid = if ok {
+                        Hierarchy::Ready
+                    } else {
+                        Hierarchy::Failed
+                    };
                     st.setup_matrix = ok.then(|| m.clone());
                 }
             }
-            (Some(false), _) if amg => st.multigrid = Some(false),
+            (m, _) if amg && m.jacobi() => st.multigrid = m,
             _ => {}
         }
         self.amg_setups = setups;
@@ -3439,16 +3587,25 @@ impl Flow {
         };
         if st.dominance <= JACOBI_DOMINANCE {
             // a hierarchy of an earlier matrix is not kept
-            st.multigrid = None;
+            st.multigrid = Hierarchy::None;
             st.setup_matrix = None;
             st.jacobi_solves += 1;
             return Ok(Preconditioner::Jacobi);
         }
-        match st.multigrid {
-            Some(true) if !rebuild => return Ok(Preconditioner::Amg),
-            Some(false) if !rebuild => return Ok(Preconditioner::Jacobi),
-            _ => {}
+        if !rebuild {
+            match st.multigrid {
+                Hierarchy::Ready => return Ok(Preconditioner::Amg),
+                m if m.jacobi() => return Ok(Preconditioner::Jacobi),
+                _ => {}
+            }
         }
+        self.compressible_setup()
+    }
+
+    /// Sets up the multigrid of the symmetric part of `w.pval`: the
+    /// multigrid, or Jacobi until the next rebuild point when the setup
+    /// fails.
+    fn compressible_setup(&mut self) -> Result<Preconditioner> {
         let t = std::time::Instant::now();
         let amg = self.settings.pressure.amg.clone();
         let ok = self.dev.amg_setup_slot(0, self.w.pval, &amg, true).is_ok();
@@ -3462,9 +3619,14 @@ impl Flow {
         };
         self.timings.amg_setup += t.elapsed().as_secs_f64();
         if let Some(st) = self.compressible.as_deref_mut() {
-            st.multigrid = Some(ok);
+            st.multigrid = if ok {
+                Hierarchy::Ready
+            } else {
+                Hierarchy::Failed
+            };
             st.fallbacks += usize::from(!ok);
             st.setup_matrix = kept;
+            st.amg = ok;
         }
         if ok {
             self.amg_setups += 1;
@@ -3473,6 +3635,220 @@ impl Flow {
             self.dev.amg_select(0)?;
             Ok(Preconditioner::Jacobi)
         }
+    }
+
+    /// The budget of the trial of the Jacobi preconditioner before the
+    /// solve (stage AS5): at a rebuild point (or when no hierarchy has
+    /// been chosen since the storage term ruled the matrix) with
+    /// `[solver.pressure] preconditioner = "amg"`, [`MULTIGRID_COST`]
+    /// times the iterations per solve of the multigrid since the last
+    /// measurement, [`TRIAL_ITERATIONS`] before the first, at most
+    /// `limit`. `None`: no trial.
+    fn compressible_trial(&mut self, rebuild: bool, limit: usize) -> Option<usize> {
+        if self.settings.pressure.preconditioner != Preconditioner::Amg {
+            return None;
+        }
+        let st = self.compressible.as_deref_mut()?;
+        if st.dominance <= JACOBI_DOMINANCE || !(rebuild || st.multigrid == Hierarchy::None) {
+            return None;
+        }
+        // the measurement of the multigrid since the last rebuild point
+        // (the iterations are those of all ranks: every rank decides
+        // alike)
+        if st.interval.0 > 0 {
+            st.measured = st.interval.1 as f64 / st.interval.0 as f64;
+            st.interval = (0, 0);
+        }
+        let budget = if st.measured > 0.0 {
+            (MULTIGRID_COST * st.measured).ceil() as usize
+        } else {
+            TRIAL_ITERATIONS
+        };
+        Some(budget.clamp(1, limit.max(1)))
+    }
+
+    /// The pressure solve of the all-speed form in SIMPLEC and PISO
+    /// (stage AS5): `w.pval` p′ = `w.prhs` into `w.pc` (which holds the
+    /// start value) with BiCGStab to the relative tolerance `tol`, the
+    /// preconditioner chosen by the solver (see the module
+    /// documentation); `rebuild`: a rebuild point of the hierarchy.
+    /// Returns the iterations of all preconditioners.
+    pub(crate) fn compressible_solve(
+        &mut self,
+        tol: f64,
+        limit: usize,
+        rebuild: bool,
+    ) -> Result<usize> {
+        let (val, rhs, x) = (self.w.pval, self.w.prhs, self.w.pc);
+        match self.compressible_trial(rebuild, limit) {
+            Some(budget) => {
+                let jacobi = Preconditioner::Jacobi;
+                let (it, r0) = self.dev.solve(val, rhs, x, jacobi, false, tol, budget)?;
+                self.compressible_continue(jacobi, (it, r0), budget, tol, limit, true)
+            }
+            None => {
+                let pc = self.compressible_preconditioner(rebuild)?;
+                let (it, r0) = self.dev.solve(val, rhs, x, pc, false, tol, limit)?;
+                self.compressible_continue(pc, (it, r0), limit, tol, limit, false)
+            }
+        }
+    }
+
+    /// The residual ‖b − A x‖ of `w.pval` x = `w.prhs` at the iterate
+    /// `w.pc` (over all cells of all ranks; `x` is left as it is).
+    fn pressure_residual_at(&mut self, pc: Preconditioner) -> Result<f64> {
+        let (val, rhs, x) = (self.w.pval, self.w.prhs, self.w.pc);
+        Ok(self.dev.solve(val, rhs, x, pc, false, 1.0, 0)?.1)
+    }
+
+    /// Keeps the iterate `x` as the best one of a solve (`save`), or takes
+    /// the best one back into `x`.
+    fn compressible_keep(&mut self, x: Buf, save: bool) -> Result<()> {
+        let n = self.disc.n_cells;
+        let kept = match self.compressible.as_deref().and_then(|st| st.best) {
+            Some(b) => b,
+            None => {
+                let b = self.dev.alloc(n)?;
+                if let Some(st) = self.compressible.as_deref_mut() {
+                    st.best = Some(b);
+                }
+                b
+            }
+        };
+        if save {
+            self.dev.copy(x, kept)
+        } else {
+            self.dev.copy(kept, x)
+        }
+    }
+
+    /// A round of the multigrid stalled: Jacobi until the next rebuild
+    /// point.
+    fn compressible_stalled(&mut self) -> Preconditioner {
+        if let Some(st) = self.compressible.as_deref_mut() {
+            st.multigrid = Hierarchy::Stalled;
+            st.amg = false;
+            st.stalls += 1;
+        }
+        Preconditioner::Jacobi
+    }
+
+    /// Goes on with a pressure solve of the all-speed form (stage AS5)
+    /// whose first call took `first` = (iterations, ‖b − A x₀‖) with `pc`
+    /// and a budget of `budget` iterations (`trial`: the trial of the
+    /// Jacobi preconditioner at a rebuild point), until it reaches the
+    /// tolerance `tol` relative to ‖b − A x₀‖ or [`SOLVE_ROUNDS`] times
+    /// `limit` iterations in all; books the solve and returns its
+    /// iterations. A solve that met its tolerance within the first call
+    /// is booked as before stage AS5.
+    pub(crate) fn compressible_continue(
+        &mut self,
+        mut pc: Preconditioner,
+        first: (usize, f64),
+        budget: usize,
+        tol: f64,
+        limit: usize,
+        trial: bool,
+    ) -> Result<usize> {
+        let (val, rhs, x) = (self.w.pval, self.w.prhs, self.w.pc);
+        let (it, r0) = first;
+        let target = tol * r0;
+        let mut total = it;
+        let mut multigrid = if pc == Preconditioner::Amg { it } else { 0 };
+        // a call stops before its budget when it converged (or broke
+        // down, which the solves before stage AS5 took as an end too)
+        let mut r = 0.0;
+        let mut converged = it < budget || r0 == 0.0 || {
+            r = self.pressure_residual_at(pc)?;
+            r <= target
+        };
+        let amg = self.settings.pressure.preconditioner == Preconditioner::Amg;
+        if trial {
+            if let Some(st) = self.compressible.as_deref_mut() {
+                st.trials += 1;
+                if converged {
+                    // Jacobi is the cheaper one until the next rebuild point
+                    st.multigrid = Hierarchy::Cheaper;
+                    st.setup_matrix = None;
+                    st.amg = false;
+                    st.jacobi_cheaper += 1;
+                }
+            }
+            if !converged {
+                pc = self.compressible_setup()?;
+            }
+        }
+        // a Jacobi solve that stops at its limit tries the multigrid once
+        // (not after a failed setup or a stall since the rebuild point)
+        let mut tried = trial
+            || pc == Preconditioner::Amg
+            || !amg
+            || self
+                .compressible
+                .as_deref()
+                .is_some_and(|st| matches!(st.multigrid, Hierarchy::Failed | Hierarchy::Stalled));
+        let cap = SOLVE_ROUNDS * limit.max(1);
+        let mut continued = false;
+        // the iterate with the smallest residual so far: a round of a
+        // restarted BiCGStab may end above the residual it started from
+        // (the next round often converges from there all the same), and
+        // a solve that does not converge ends with the best one
+        let mut best = r;
+        if !converged && r.is_finite() && total < cap {
+            self.compressible_keep(x, true)?;
+        }
+        while !converged && r.is_finite() && total < cap {
+            if pc == Preconditioner::Jacobi && !tried {
+                tried = true;
+                pc = self.compressible_setup()?;
+            }
+            let n_max = limit.max(1).min(cap - total);
+            let (n, _) = self.dev.solve(val, rhs, x, pc, false, target / r, n_max)?;
+            continued = true;
+            total += n;
+            if pc == Preconditioner::Amg {
+                multigrid += n;
+            }
+            let next = self.pressure_residual_at(pc)?;
+            converged = next <= target;
+            if converged {
+                break;
+            }
+            let better = next < best;
+            if better {
+                best = next;
+                self.compressible_keep(x, true)?;
+            }
+            if pc == Preconditioner::Amg && (n == 0 || next.is_nan() || next > STALL * r) {
+                // the multigrid does not carry this matrix: Jacobi until
+                // the next rebuild point, from the best iterate
+                if !better {
+                    self.compressible_keep(x, false)?;
+                }
+                pc = self.compressible_stalled();
+                r = best;
+                continue;
+            }
+            if n == 0 {
+                break;
+            }
+            r = next;
+        }
+        if !converged && continued && best.is_finite() && (r.is_nan() || r > best) {
+            self.compressible_keep(x, false)?;
+        }
+        if let Some(st) = self.compressible.as_deref_mut() {
+            st.solves += 1;
+            st.iterations += total;
+            st.continued += usize::from(continued);
+            st.solves_at_limit += usize::from(!converged);
+            if multigrid > 0 {
+                st.multigrid_solves += 1;
+                st.interval.0 += 1;
+                st.interval.1 += multigrid;
+            }
+        }
+        Ok(total)
     }
 
     /// A steady closed domain keeps the mass of its start state: the
@@ -3515,18 +3891,6 @@ impl Flow {
         self.dev.subtract(self.f.p, -shift)?;
         self.dev.subtract(self.f.pb, -shift)?;
         self.refresh_density()
-    }
-
-    /// Books a pressure solve of the all-speed form; one that stopped at
-    /// `[solver.pressure] max_iter` is counted (its correction is not the
-    /// solution of the pressure equation).
-    pub(crate) fn compressible_solved(&mut self, iterations: usize) {
-        let limit = self.settings.pressure.max_iter;
-        if let Some(st) = self.compressible.as_deref_mut() {
-            st.solves += 1;
-            st.iterations += iterations;
-            st.solves_at_limit += usize::from(iterations >= limit);
-        }
     }
 
     /// Adds the density part ṁ* (ψ/ρ)_u p′_u of the flux correction to
@@ -4067,18 +4431,39 @@ pub struct Summary {
     /// See `pressure_solves`.
     pub pressure_iterations: usize,
     /// Of the solves, those with the Jacobi preconditioner because the
-    /// storage term ruled the matrix (a small acoustic Courant number); the
-    /// others took the multigrid.
+    /// storage term ruled the matrix (a small acoustic Courant number);
+    /// `multigrid_solves` took the multigrid, the others Jacobi as the
+    /// settings, a failed setup or the trial of stage AS5 chose.
     pub jacobi_solves: usize,
     /// Multigrid setups that failed (those solves took the Jacobi
     /// preconditioner).
     #[serde(skip_serializing_if = "is_zero")]
     pub multigrid_fallbacks: usize,
-    /// Of the solves, those that stopped at `[solver.pressure] max_iter`
-    /// before they reached the tolerance (stage AS3c): at supersonic
-    /// speeds the pressure equation carries its corrections with the flow,
-    /// and the Jacobi preconditioner needs about as many iterations as
-    /// there are cells along the flow.
+    /// Of the solves, those that took the multigrid, in whole or in part
+    /// (stage AS5).
+    pub multigrid_solves: usize,
+    /// Rebuild points of the hierarchy at which the solver tried the
+    /// Jacobi preconditioner first (stage AS5).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub jacobi_trials: usize,
+    /// Of the trials, those at which Jacobi converged within its budget
+    /// and took the solves until the next rebuild point, without a setup.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub jacobi_cheaper: usize,
+    /// Solves in which a round of the multigrid stalled and Jacobi took
+    /// over until the next rebuild point (stage AS5).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub multigrid_stalls: usize,
+    /// Solves that went on past `[solver.pressure] max_iter` from their
+    /// iterate (stage AS5).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub pressure_solves_continued: usize,
+    /// Of the solves, those that had not reached the tolerance after ten
+    /// times `[solver.pressure] max_iter` iterations (stage AS5; stages
+    /// AS3c to AS4b counted those that stopped at `max_iter`): at
+    /// supersonic speeds the pressure equation carries its corrections
+    /// with the flow, and a solve needs about as many iterations as there
+    /// are cells along the flow.
     #[serde(skip_serializing_if = "is_zero")]
     pub pressure_solves_at_limit: usize,
     /// The interior faces whose density was upwind-biased at the end of
@@ -4331,6 +4716,11 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
         pressure_iterations: st.iterations,
         jacobi_solves: st.jacobi_solves,
         multigrid_fallbacks: st.fallbacks,
+        multigrid_solves: st.multigrid_solves,
+        jacobi_trials: st.trials,
+        jacobi_cheaper: st.jacobi_cheaper,
+        multigrid_stalls: st.stalls,
+        pressure_solves_continued: st.continued,
         pressure_solves_at_limit: st.solves_at_limit,
         upwind_faces,
         limited_faces,

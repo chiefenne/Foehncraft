@@ -1135,11 +1135,11 @@ took the Jacobi preconditioner. `history.csv` has `mass`, `rho_min` and
 
 **Not yet (refused with CMP001 or CMP002, each with its stage).**
 Turbulence models, gravity and buoyancy, solid and several fluid
-regions, species, sprays, two fluids, immersed bodies, radiation, a
-deforming mesh (AS4), Crank–Nicolson, the
-GPU backends (AS5), several ranks, a density that is not an ideal gas
-(real gas, AS4b), `thermodynamic_pressure` and `pressure_work` (the local
-pressure replaces both), a restart (AS4). Passive scalars, periodic
+regions, species, sprays, two fluids, immersed bodies, radiation,
+Crank–Nicolson, `thermodynamic_pressure` and `pressure_work` (the local
+pressure replaces both). The moving mesh and the restart (AS4, AS4c),
+several ranks (AS4d), a real gas (AS4b) and the GPU backends on one rank
+(AS5) came with the later stages. Passive scalars, periodic
 meshes, convective outlets, wall mass fluxes and rotating zones are
 refused as for the low-Mach form (ENE006). A pressure that is not
 positive stops the run (CMP003). In a time step the first-law table of
@@ -1251,9 +1251,11 @@ error.
 of micrometres over millimetres): the pressure solve of the all-speed
 form, BiCGStab with the multigrid of the symmetric part, does not
 converge on them, with SIMPLEC or the coupled algorithm, and the run
-stops with CMP003 after a few iterations; keep the aspect ratio of the
-cells below about 20 until the preconditioner is settled (stage AS5 of
-[step 33](../requirements/step33-all-speed-compressible.md)). Everything
+stopped with CMP003 after a few iterations. Since stage AS5 of
+[step 33](../requirements/step33-all-speed-compressible.md) a solve goes
+on past `max_iter` and leaves a stalled multigrid for Jacobi
+([recipe 397n](#all-speed-own-pressure-solves)), but no such case has
+run again: keep the aspect ratio of the cells below about 20. Everything
 the all-speed form does not run with yet is listed in recipe 397c.
 
 ```
@@ -1623,11 +1625,12 @@ there.
 **A steady run with a shock** needs nothing more than the settings of
 [recipe 397g](#all-speed-boundaries) (a start velocity, a pressure
 relaxation of 0.3). The iteration count stays about the same (416
-against 391 in the nozzle, 932 against 648 in the plane nozzle). On a
-plane mesh give the pressure solves enough iterations
-(`[solver.pressure] max_iter = 1000`, as in `nozzle_plane.toml`): with
-the default of 100 a third of them stopped at the limit and the start of
-the hybrid run turned on the last bits of the start field.
+against 391 in the nozzle, 934 against 641 in the plane nozzle). Until
+stage AS5 a plane mesh needed `[solver.pressure] max_iter = 1000`: with
+the default of 100 a third of the solves stopped at the limit and the
+start of the hybrid run turned on the last bits of the start field. Now
+a solve goes on past its limit by itself
+([recipe 397n](#all-speed-own-pressure-solves)).
 
 **A time step with a shock must be converged.** Three outer iterations,
 enough for sound waves, leave the steps open at a shock (3 × 10⁻⁴ of the
@@ -1770,21 +1773,23 @@ subsonic or choked inflow.
   `supersonic_inflow` and `supersonic_outflow`, each with the boundary
   and its number of faces.
 
-**Set the pressure solver for supersonic flow.**
+**Leave the pressure solver to the solver.**
 
 ```toml
 [solver.pressure]
 relaxation = 0.3
-preconditioner = "jacobi"     # the multigrid does not fit this matrix
-max_iter = 300                # above the number of cells along the flow
 ```
 
-With the defaults (multigrid, 100 iterations) the expansion corner takes
-three times as long, and on a finer mesh the solves stop at the limit before
-they have converged and the run fails within a few iterations. The
-run counts such solves (`pressure_solves_at_limit` in `flow.json`), and
-its error then names the count and these two settings. A count above
-zero in a run that finished means: raise `max_iter`.
+Where the flow is supersonic the multigrid of the pressure equation does
+not fit its matrix. Until stage AS4b these cases set `preconditioner =
+"jacobi"` and `max_iter = 300` by hand; since stage AS5 the solver tries
+Jacobi at each rebuild of the multigrid and keeps it where it is cheaper
+(59 of 61 trials in the wedge), and a solve that reaches `max_iter` goes
+on, up to ten times that number ([recipe
+397n](#all-speed-own-pressure-solves)). The run counts the solves that
+have not converged even then (`pressure_solves_at_limit` in
+`flow.json`), and its error names the count. A count above zero in a run
+that finished means: raise `max_iter`.
 
 **Start from the potential flow** (`[initial] potential_flow = true`),
 not from a uniform field: at an expansion corner a uniform start can
@@ -1992,8 +1997,8 @@ do not need them.
 
 **What does not run yet.**
 
-- A restart and several ranks with the all-speed form (stage AS4c), a
-  GPU (AS5), turbulence (AS8), gravity.
+- Turbulence (AS8), gravity. (The restart, several ranks and a GPU on
+  one rank came with stages AS4c, AS4d and AS5.)
 - A motion bundle with more than one epoch (CMP001): the hand-over at
   an event does not carry the time levels of the all-speed form yet. A
   bundle of one epoch runs through the same code as a displacement but
@@ -2097,9 +2102,10 @@ time step that leaves the continuity open (3 × 10⁻³ with 0.3).
 - The number is set by the flattest cells: the cells at the throat of
   the nozzle are 0.5 mm high and 2.5 mm long, and a step that gives 3
   along the nozzle gives 12 to 13 across them.
-- On a mesh of one row of cells, `[solver.pressure] preconditioner =
-  "jacobi"` with `max_iter = 300` solves the pressure equation ten times
-  faster than the default multigrid, with the same result.
+- On a mesh of one row of cells the Jacobi preconditioner solves the
+  pressure equation ten times faster than the multigrid, with the same
+  result. Since stage AS5 the solver finds that by itself (Jacobi at 200
+  of 200 trials in the vessel); until then the case set it by hand.
 
 **A blow-down against its law.** A vessel at rest that empties through
 a choked throat follows
@@ -2212,7 +2218,8 @@ few sums over all ranks. On small meshes that is more than the work it
 shares out: the Sod tube of 400 cells takes 4 s on one rank, 22 s on two
 and 41 s on four, the wedge of 5400 cells 12 s on one and 18 s on three
 (threads, 4 cores). Use ranks for meshes of many thousand cells per
-rank. Only the CPU runs on ranks; a GPU run is one rank (stage AS5).
+rank. Only the CPU runs on ranks; a GPU run is one rank ([recipe
+397n](#all-speed-own-pressure-solves)).
 
 **One command checks all of it** (the build, the tests, the cases of
 gallery 397c to 397l against their exact solutions, four cases on ranks
@@ -2310,6 +2317,114 @@ ideal gas (the plane nozzle 57 s against 9 s).
 gallery 397c to 397m against their exact solutions, the cases on ranks
 against one rank, the pictures; one line per step and `ALL 64 STEPS
 PASSED`, about half an hour with the build):
+
+```
+python3 tools/check/all_speed.py
+```
+
+<a id="all-speed-own-pressure-solves"></a>
+## 397n. Leave the pressure solve of a compressible flow to the solver, read what it chose, and compare a GPU run with the CPU
+
+[Gallery 397n](../gallery/energy.md#all-speed-own-pressure-solves) shows
+a plane nozzle at Mach 2 that converges from every start once the
+pressure solves go on past their limit.
+
+**Set nothing.** With `[energy] density = "compressible"` the defaults of
+`[solver.pressure]` (`preconditioner = "amg"`, `max_iter = 100`) let the
+solver choose:
+
+- At each rebuild of the multigrid (`[solver] amg_rebuild`, every 10
+  outer iterations or time steps) it tries Jacobi with a budget of four
+  times the multigrid iterations per solve it measured since the last
+  rebuild (20 before the first measurement). If Jacobi converges within
+  it, Jacobi is kept to the next rebuild; otherwise the multigrid is set
+  up and goes on from the Jacobi iterate.
+- A solve that reaches `max_iter` goes on from where it stopped, up to
+  ten times `max_iter`. A Jacobi solve at its limit tries the multigrid
+  once; a multigrid that leaves more than half of the residual of a round
+  gives way to Jacobi until the next rebuild. A solve that has not
+  converged after ten rounds ends with its best iterate.
+
+`preconditioner = "jacobi"` still fixes Jacobi (the solves still go on
+past the limit). Remove `preconditioner = "jacobi"` and `max_iter` from
+an older case file of the all-speed form: they were hand settings for
+supersonic flow and for one row of cells.
+
+**Read what it chose.** `flow.json`, `solves[0].density.compressible`:
+
+| Key | Meaning |
+|---|---|
+| `pressure_solves`, `pressure_iterations` | solves and their BiCGStab iterations |
+| `jacobi_trials`, `jacobi_cheaper` | trials of Jacobi at the rebuilds, and those it passed |
+| `multigrid_solves` | solves that used the multigrid |
+| `multigrid_stalls` | rounds in which the multigrid stalled and gave way to Jacobi |
+| `pressure_solves_continued` | solves that went on past `max_iter` |
+| `pressure_solves_at_limit` | solves that had not converged after ten times `max_iter` |
+| `jacobi_solves` | solves with Jacobi because the storage term rules the matrix (stage AS1) |
+
+The wedge of gallery 397i: 59 of 61 trials passed, 15 multigrid solves,
+2 continued, none at the limit. A count of `pressure_solves_at_limit`
+above zero in a steady run means: raise `max_iter` (supersonic parts need
+about as many iterations as there are cells along the flow, and ten
+rounds of the default are 1000). The choice is made on counts and
+residuals only, so it is the same on every machine and every rank; the
+time it costs is in `solves[0].timings` (`pressure_solve`, `amg_setup`).
+
+**Check a steady case from several starts.** A steady start that turns
+on the last bits of its start field is a case on the edge; run it from
+a few perturbed starts and compare a monitored quantity:
+
+```
+F=examples/cases/flow/nozzle_plane.toml
+for v in 20.0 19.999 20.1; do
+  target/release/foehn flow $F --out output/plane_$v \
+      --set compressible.flux=hybrid --set "initial.velocity=[$v, 0.0, 0.0]"
+done
+python3 -m tools.plot.pressure_solves output/pictures output/plane_20.0 output/plane_19.999 output/plane_20.1
+```
+
+The three runs reach 4.7281282 g/s in 934 iterations each; the picture
+shows their residuals and the iterations of every pressure solve.
+
+**Run it on a GPU.** `--backend cuda` (or `run.backend = "cuda"`; `hip`
+for AMD) runs the all-speed form on one GPU; several ranks with a GPU are
+refused. The compressible terms are assembled on the host, so a small
+case is not faster on the GPU. The GPU sums in blocks: compare with the
+CPU to rounding, not bit for bit.
+
+```
+python3 gpu/ptx-kernels/build.py sm_75            # your GPU's sm_XY (nvidia-smi: compute_cap)
+cargo build --release -p foehncraft-cli --features cuda
+python3 -m tools.check.gpu_same target/release/foehn \
+    examples/cases/flow/wedge_mach2.toml output/wedge_gpu cuda
+```
+
+`gpu_same` runs the case with `--backend cpu --ranks 1` and with the GPU,
+compares every cell field of `fields.vtkhdf` relative to its range and
+prints `near: largest difference … of the range (field), the
+shock-flux switch differs in … cells, pressure iterations … on the CPU,
+… on cuda; cpu … s, cuda … s` (`key=value` words after the backend go to
+`--set`). The check script holds the band: 10⁻³ of the range where the
+switch of the shock flux (`flux_blending`) is the same in every cell.
+Where it flips, the shock moves by a fraction of a cell and two CPU runs
+whose inputs differ in the last bit differ as much (try it: `--set` a
+boundary value one ulp off); such a run is judged by its exact solution.
+Use a GPU for large meshes: on Colab the wedge on 86 400 cells runs 3
+to 5 times faster than on the CPU, the vessel of 180 cells 10 to 11 times
+slower.
+
+**On a Colab T4.** Open `tools/notebooks/all_speed_colab.ipynb` in
+Colab, choose a T4 runtime, and run all cells: it clones the branch
+given in its first cell and runs `python3 tools/check/all_speed.py
+--gpu` (16 steps: the GPU found, the PTX kernels, the build, eleven
+cases against the CPU, a restart on the GPU, the timing of the wedge on
+86 400 cells; `ALL 16 STEPS PASSED`).
+
+**One command checks all of it on the CPU** (the build, the tests, the
+cases of gallery 397c to 397n against their exact solutions, the cases
+on ranks against one rank, the plane nozzle from three starts, the
+pictures; one line per step and `ALL 67 STEPS PASSED`, about half an
+hour with the build):
 
 ```
 python3 tools/check/all_speed.py

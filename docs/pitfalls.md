@@ -40,6 +40,8 @@ instead.
 - [Restart and time steps of the all-speed form](#all-speed-restart)
 - [The all-speed form on several ranks](#all-speed-ranks)
 - [A real gas in the all-speed form](#all-speed-real-gas)
+- [Pressure solves of the all-speed form](#all-speed-pressure-solves)
+- [HDF5 files and started programs](#hdf5-lock)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -1200,11 +1202,11 @@ corner, 2026-12-05; section 9.6 of the step page):
   stopped at the default `max_iter` of 100 without a word and the run
   failed in its sixth iteration with a pressure that is not a number.
   Supersonic cases set `[solver.pressure] preconditioner = "jacobi"` and
-  a `max_iter` above the number of cells along the flow. A pressure floor
-  did not help (the whole field was wrong, not a few cells). When a run
-  fails early, look at `pressure_solves_at_limit` first. Choosing the
-  preconditioner by itself is solver-speed work and needs the
-  maintainer's go.
+  a `max_iter` above the number of cells along the flow, until the
+  solver chose both itself (stage AS5, see "Pressure solves of the
+  all-speed form"). A pressure
+  floor did not help (the whole field was wrong, not a few cells). When a
+  run fails early, look at `pressure_solves_at_limit` first.
 - **Pressure solves at their limit make a steady start chaotic.** The
   plane nozzle with the hybrid flux converged here and stopped with
   CMP003 on the maintainer's Mac (the last bits of another machine);
@@ -1216,7 +1218,8 @@ corner, 2026-12-05; section 9.6 of the step page):
   in the same number of iterations to the same flow. Before calling a
   case robust, run it from a few perturbed starts (`--set
   initial.velocity=[19.999, 0, 0]`), and keep `pressure_solves_at_limit`
-  at zero in steady cases.
+  at zero in steady cases. Since stage AS5 the solves go on past the
+  limit and `max_iter = 1000` is gone from the files.
 - **A check on boundary values must not hide a run that has diverged.**
   The first version of the inflow check (CMP011) read a temperature that
   was not a number and reported "subsonic (lowest Mach number inf)". It
@@ -1353,8 +1356,8 @@ Found in stage AS4c of step 33 (2026-12-05; section 9.8 of the step page):
 - **On one row of cells the multigrid of the pressure equation costs
   more than it saves.** 92 % of the vessel run went into it; the Jacobi
   preconditioner with `max_iter = 300` is ten times faster with the same
-  result. It is a case setting until the solver chooses (AS5; solver
-  speed: ask first).
+  result. Since stage AS5 the solver finds it by itself at every rebuild
+  of the multigrid.
 - **A valve that opens at once rings.** The vessel keeps a wave with the
   period of its acoustic time (0.75 ms) for milliseconds; a law for a
   vessel at rest is compared from a time at which the ringing is small,
@@ -1457,3 +1460,85 @@ place of the ideal gas.
   to the limit of its outer iterations. Not fixed; a stationary contact
   is judged by its pressure and velocity (5·10⁻¹² and 10⁻⁹ m/s for CO₂
   between 320 and 450 K at 10 MPa).
+
+<a id="all-speed-pressure-solves"></a>
+
+## Pressure solves of the all-speed form
+
+From stage AS5 of step 33 (the solver's own choice of the preconditioner
+and of the iterations; `crates/foehncraft-flow/src/compressible.rs`).
+
+- **A restarted BiCGStab can end worse than it started.** The first
+  version went on past `max_iter` in rounds and stopped when a round
+  made no progress: two solves of the plane nozzle still ended open,
+  because the round that made none had also moved the iterate away from
+  its best. Keep the best iterate (`State::best`), go on from the
+  current one, and take the best back only at the end or when the
+  multigrid stalls. Then every start of the plane nozzle converged.
+- **Decide on counts and residuals, never on timings.** The choice
+  between Jacobi and the multigrid compares iterations (four Jacobi
+  iterations count as one of the multigrid), so a run takes the same
+  path on every machine and every rank takes the same decision; the
+  timers only report. A choice by measured seconds would break the
+  restart and the ranks bit for bit.
+- **Try the cheap preconditioner first, and keep the iterate.** At each
+  rebuild point Jacobi gets the budget of four times the multigrid
+  iterations measured since the last rebuild; if it does not converge,
+  the multigrid is set up and goes on from the Jacobi iterate, so the
+  trial costs no more than that budget. The measured number goes into the
+  restart file (`all_speed_multigrid_record`), else a continued run tries
+  with another budget.
+- **A tiny `max_iter` no longer makes a run diverge.** With `max_iter = 2`
+  the wedge used to fail in its third iteration; now it runs. A test that
+  needs CMP003 from unconverged solves needs a start the solver cannot
+  recover from (`max_iter = 1` with a uniform start field).
+- **A changed preconditioner moves a start that is on the edge.** The
+  nozzle with a back pressure of 0.15 p₀ (just below the 0.21 p₀ of a
+  shock at the outlet) passes a shock near the outlet in its first 60
+  iterations; from 20 m/s it converged with the solves of stage AS4b and
+  failed (a negative pressure, CMP003) with those of AS5, and the AS4b
+  solves failed from 19.999 and 19.9 m/s instead. The test now takes
+  0.05 and 0.1 p₀, which converge from every start tried. A test that
+  fails after a change of the linear solves: first run it from a few
+  perturbed starts with the old binary too.
+- **The GPU is not the CPU bit for bit.** The block sums of a GPU change
+  the last bits; the all-speed form on `cuda` is compared to the CPU to
+  10⁻³ of the range of each field (`tools/check/gpu_same.py`), and a
+  steady run with a shock may need a few outer iterations more or less.
+- **A switch amplifies the last bits.** Where the blending of the shock
+  flux flips in a cell, the shock moves by a fraction of a cell: a
+  change of the inflow of the wedge by 2·10⁻¹⁶ moved up to 0.26 of the
+  range in 1000 of its 5400 cells (its blending is held, so the steady
+  field depends on the path), and the GPU run differed as much. Before
+  calling a CPU–GPU difference a defect, perturb the CPU run in its last
+  bit (`--set` a boundary value one ulp off) and compare the two CPU
+  runs; judge such cases by their exact solutions.
+- **A check band at the edge of a case fails on another machine.** The
+  pushed piston kept the mass account of each step below 10⁻⁸ with 30
+  outer iterations, but at 3·10⁻⁹ to 9·10⁻⁹ depending on the last bits;
+  on the GPU one step went above (BAL001). 40 iterations bring it to
+  3·10⁻¹⁰. A margin of less than ten under a band is a case setting to
+  fix, not a pass.
+
+<a id="hdf5-lock"></a>
+
+## HDF5 files and started programs
+
+From the engine-bundle tests that failed now and then on a Mac only
+(2026-12-05; `foehncraft_mesh::vtkhdf::hdf5_file`).
+
+- **A started program keeps the lock of an HDF5 file.** HDF5 opens its
+  files without close-on-exec and places a `flock` on them. A program
+  started while a file is open (on macOS a run asked the `hostname`
+  program for its log header; Linux reads `/proc`) inherits the open
+  file and keeps the lock after the run has closed it, so a file written
+  and opened again within those milliseconds fails with "unable to lock
+  file, errno = 35" (11 on Linux). A test process runs many cases at
+  once, so it happened on a Mac now and then, and a scratch folder per
+  process did not help. Open every HDF5 file through `hdf5_file()`
+  (without HDF5's file lock) and start no programs during a run.
+- **One process, one locking setting.** HDF5 refuses to open a file that
+  is still open with another locking setting ("file locking flag values
+  don't match"); a test that opens a file directly with
+  `hdf5_metno::File::open` while a dataset handle of it is still alive
+  fails then. Tests open files through `hdf5_file()` too.

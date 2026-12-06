@@ -953,7 +953,7 @@ mod layers {
         centroids: &[[f64; 3]],
     ) -> Result<()> {
         use hdf5_metno as h5;
-        let f = h5::File::with_options()
+        let f = foehncraft_mesh::vtkhdf::hdf5_file()
             .with_fcpl(|p| p.obj_track_times(false))
             .create(path)
             .with_context(|| format!("creating {}", path.display()))?;

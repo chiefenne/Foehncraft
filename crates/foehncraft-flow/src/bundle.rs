@@ -1625,7 +1625,9 @@ impl Bundle {
         let len = std::fs::metadata(&path)
             .map_err(|x| at(format!("{x}")))?
             .len() as usize;
-        let file = h5::File::open(&path).map_err(|x| at(format!("no HDF5 file ({x})")))?;
+        let file = foehncraft_mesh::vtkhdf::hdf5_file()
+            .open(&path)
+            .map_err(|x| at(format!("no HDF5 file ({x})")))?;
         let text = |name: &str| -> Result<String> {
             use h5::types::{FixedAscii, FixedUnicode, TypeDescriptor as T};
             use h5::types::{VarLenAscii, VarLenUnicode};

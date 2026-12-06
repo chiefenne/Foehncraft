@@ -228,7 +228,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   pressure equation, the face density and the shock sensor take the flux
   relative to the moving faces, and the total energy takes the work of
   the pressure on them. A piston pushed into a gas at 200 m/s drives its
-  exact shock (0.06 cells from its place, the pressure behind it to
+  exact shock (within 0.05 cells of its place, the pressure behind it to
   10⁻⁴), a piston pulled away its exact expansion wave (1.3 × 10⁻⁴ of the
   pressure in the mean), a closed cylinder follows the isentrope at
   second order in the time step, and a uniform stream stays uniform to
@@ -268,14 +268,25 @@ validated range, one mesh only, …) in its report and its JSON result.
   reference data of NIST the cubic equations give the density of
   nitrogen and carbon dioxide to 3 %, of n-dodecane near its critical
   point to 20 %.
-  Laminar, SIMPLEC, PISO and the coupled algorithm, CPU, up to
+  The pressure solve (stage AS5): the solver tries the Jacobi
+  preconditioner at every rebuild of the multigrid and keeps it where it
+  is cheaper, decided on iteration counts so that runs and ranks stay
+  reproducible, and lets a solve that reaches `max_iter` go on from where
+  it stopped, up to ten times, keeping its best iterate. No case sets the
+  pressure solver by hand any more, and the plane nozzle with the shock
+  flux converges from every start to the same mass flow to eight digits
+  (two perturbed starts stopped with CMP003 before) ([gallery
+  397n](gallery/energy.md#all-speed-own-pressure-solves)). On `cuda` and
+  `hip` the form runs on one rank, the compressible terms assembled on
+  the host; its comparison with the CPU on the T4 has not run yet.
+  Laminar, SIMPLEC, PISO and the coupled algorithm, CPU and one GPU, up to
   Mach 3.3 in the nozzle; on small meshes ranks are slower than one rank. A time step with a shock must be converged
   with a tolerance, and needs a momentum relaxation above an acoustic
   Courant number of about 3; very strong shocks and expansions towards a
-  vacuum fail (CMP003); a supersonic flow and a mesh of one row of cells
-  need the Jacobi preconditioner of the pressure solve set by hand; a
-  piston that starts at once leaves its first cells too warm. Property
-  tables in (p, T), mixtures of real gases, the GPU and turbulence are
+  vacuum fail (CMP003); a piston that starts at once leaves its first
+  cells too warm. Property tables in (p, T), mixtures of real gases,
+  device kernels for the compressible terms, GPUs on ranks and turbulence
+  are
   later stages of the
   [step page](requirements/step33-all-speed-compressible.md).
 - **Lagrangian sprays (L12, SP1).** Droplets as parcels in a transient flow run (`[spray]` with an included injector file): exact exponential integration of drag (Schiller and Naumann) and gravity, tracking on the mesh locator, stick, rebound, escape or mirror at boundaries, a mass book that stops the run when it does not close, parcel files and restart, results bitwise equal on 1 to 4 threads, one source for CPU and GPU kernels. One process ([gallery 242](gallery/sprays.md#spray-duct)).

@@ -35,8 +35,13 @@ fn text(file: &str) -> String {
         .replace("\r\n", "\n")
 }
 
+/// A fresh folder of this test process: two test runs at the same time
+/// (two check scripts on one checkout) must not open each other's HDF5
+/// files, which libhdf5 refuses with "unable to lock file" (seen once on
+/// macOS, errno 35).
 fn scratch(tag: &str) -> PathBuf {
-    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("engine-bundle-{tag}"));
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("engine-bundle-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

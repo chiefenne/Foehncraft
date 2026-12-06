@@ -1368,7 +1368,7 @@ into the nozzle and the gas leaves supersonic. A pressure given at such
 an outlet cannot act upstream: the faces take their pressure from the
 cells, and the run says so in its limitations (CMP006: "the outflow
 through 1 of the 1 faces of `outlet` is supersonic"). Back pressures of
-0.1 and 0.15 p₀ give the same flow to 4 × 10⁻⁸; the last cell is at Mach
+0.05 and 0.1 p₀ give the same flow to 10⁻⁸; the last cell is at Mach
 3.359 (exact 3.344) and 0.01640 p₀ (exact 0.01640).
 
 **What the shock looks like.** The shock takes three cells. The cells
@@ -1648,13 +1648,13 @@ streaks run behind the shock. These are limits of the scheme at this
 mesh, listed with the feature.
 
 **The pressure solve.** Where the flow is supersonic the multigrid of
-the pressure equation does not fit its matrix. Both cases set
-`[solver.pressure] preconditioner = "jacobi"` and `max_iter = 300` (more
-than the cells along the flow), which is also three times as fast on
-the expansion corner. A
-pressure solve that stops at its limit is counted (`flow.json`
-`pressure_solves_at_limit`), and a run that fails after such solves says
-so in its error. More in [recipe
+the pressure equation does not fit its matrix. Until stage AS4b both
+cases set `[solver.pressure] preconditioner = "jacobi"` and `max_iter =
+300` by hand; since stage AS5 the solver chooses Jacobi itself and lets
+a solve go on past its limit ([gallery 397n](#all-speed-own-pressure-solves)).
+A pressure solve that has not converged even then is counted
+(`flow.json` `pressure_solves_at_limit`), and a run that fails after
+such solves says so in its error. More in [recipe
 397i](../recipes/energy.md#all-speed-supersonic-inflow).
 
 ```
@@ -1697,7 +1697,7 @@ crosses cells that move. With `flux = "hybrid"`, after 1.4 ms:
 
 | | exact | run |
 |---|---|---|
-| Shock Mach number, shock speed | 1.4036, 487.34 m/s | shock 0.06 cells from its place (0.6823 m) |
+| Shock Mach number, shock speed | 1.4036, 487.34 m/s | shock 0.005 cells from its place (0.6823 m; 0.06 until stage AS4b, with at most 30 outer iterations) |
 | Pressure behind the shock | 216.01 kPa | 215.99 kPa |
 | Temperature behind the shock | 377.08 K | 376.99 K |
 | Velocity of the gas | 200 m/s | 199.98 m/s |
@@ -2071,6 +2071,102 @@ target/release/foehn flow examples/cases/flow/real_gas_nozzle_co2.toml --out out
 python3 -m tools.plot.real_gas_exact output/rg_tube output/rg_nozzle
 pip install matplotlib h5py numpy
 python3 -m tools.plot.real_gas docs/figures/gallery output/rg_plane output/rg_tube output/rg_nozzle
+```
+
+---
+
+<a id="all-speed-own-pressure-solves"></a>
+## 397n. Pressure solves the solver sets itself: a plane nozzle at Mach 2 that converges from every start, and the all-speed form on the GPU
+
+<img src="../figures/gallery/pressure_solves.png" alt="Two plots of the plane nozzle at Mach 2 with the hybrid flux on 2880 cells. Left, the continuity residual on a logarithmic axis from 10^-8 to 1 against the outer iteration from 0 to 950: three solid lines in blue, orange and purple for the starts 20, 19.999 and 20.1 m/s lie on each other, fall from 0.05 to 0.002 at iteration 40, rise to 0.02 at iteration 120, fall with two small bumps near iterations 230 and 260 to 3 x 10^-4 at iteration 400 and then smoothly to 10^-8 at iteration 934. Three dashed lines of the same colours, the runs before this stage, follow them: the blue one to its end at iteration 932, the orange one ends with a cross at iteration 124 and the purple one rises steeply to a cross near 0.7 at iteration 145, each labelled CMP003. Right, the iterations of each pressure solve against the outer iteration as dots in the three colours, lying on each other: below 20 in the first 60 iterations, a cloud between 50 and 230 from iteration 70 to 160, then mostly between 30 and 150 with single dots up to 480; a dotted horizontal line at 100 is labelled max_iter = 100: until stage AS4b a solve stopped here" width="800" height="295">
+
+**The solver sets the pressure solve itself (step 33, stage AS5).** The
+pressure equation of the all-speed form is not symmetric, and where the
+flow is supersonic it is ruled by convection; BiCGStab then needs about
+as many iterations as there are cells along the flow, and the multigrid
+of the symmetric part, the default preconditioner, hardly helps. Until
+stage AS4b the supersonic cases chose `[solver.pressure] preconditioner =
+"jacobi"` and a larger `max_iter` by hand. Now the solver does both:
+
+- At every rebuild of the multigrid (every 10 outer iterations or steps)
+  it tries Jacobi first, with a budget of four times the multigrid
+  iterations it measured since the last rebuild. When Jacobi converges
+  within it, Jacobi stays to the next rebuild and no hierarchy is set up;
+  otherwise the multigrid is set up and goes on from the Jacobi iterate.
+- A solve that reaches `max_iter` goes on from where it stopped, in rounds
+  of `max_iter`, up to ten times that number; a multigrid that stalls
+  gives way to Jacobi, and the solve keeps its best iterate. Only a solve
+  that has not converged after ten rounds counts as stopped
+  (`pressure_solves_at_limit`), and a run that then fails says so
+  (CMP003).
+
+Every decision is taken on iteration counts and residuals, not on
+seconds, so a run takes the same path on every machine, every rank
+decides alike, and a restart continues bit for bit (the state of the
+hierarchy and the measured count are in the restart file).
+
+**The start that failed.** The plane nozzle of [gallery
+397g](#all-speed-boundaries) with the hybrid flux converged from a start
+velocity of 20 m/s but stopped with CMP003 on the maintainer's Mac: a
+third of its pressure solves ended at the limit of 100 iterations, and
+the last bits of the start decided the rest. Stage AS4b gave both plane
+nozzles `max_iter = 1000`. With the default of 100 and the solves going
+on (left, solid lines) the starts 20, 19.999 and 20.1 m/s follow one
+residual history and reach the same mass flow, 4.7281282 g/s, to eight
+digits in 934 iterations; before (dashed) two of them failed in
+iterations 124 and 145. On the right, the iterations of every pressure
+solve: a third of them need more than 100, up to 480, and get them.
+
+| Case (CPU, 4 cores) | hand settings until stage AS4b | the solver's choice |
+|---|---|---|
+| Wedge at Mach 2, hybrid flux ([397i](#all-speed-supersonic-inflow)) | Jacobi, `max_iter = 300`: 595 iterations, 12.7 s | Jacobi at 59 of 61 trials: 596 iterations, 12.5 s |
+| Wedge, pressure-based flux | the same: 9.0 s | 426 iterations, 9.6 s |
+| Expansion corner | the same: 6.7 s | 317 iterations, 8.4 s |
+| Emptying vessel, 2000 steps ([397k](#all-speed-vessel)) | the same: 46.4 s | Jacobi at 200 of 200 trials: the same iterations, 47.2 s |
+| Plane nozzle, hybrid flux | `max_iter = 1000`: 932 iterations | 934 iterations, 17 s |
+| CO₂ plane nozzle, hybrid flux ([397m](#all-speed-real-gas)) | `max_iter = 1000`: 1176 iterations, 59.9 s | 1185 iterations, 52.9 s |
+
+The results are those of the hand settings (1.7062 times the pressure
+behind the shock of the wedge, the vessel on its exact law), and the run
+times differ by a few seconds either way: on one row of cells (the
+vessel) and in supersonic flow (the wedge) the solver finds Jacobi
+itself; in the plane nozzles, where the subsonic part wants the
+multigrid and the supersonic part does not, it sets the multigrid up
+where Jacobi needs too many iterations. No case file of the all-speed
+form sets the pressure solver by hand any more.
+
+**On the GPU.** `run.backend = "cuda"` (or `"hip"`) now runs the
+all-speed form on one GPU: the device solves the momentum, the pressure
+and the energy, and the compressible terms are assembled on the host
+(a download and an upload per pressure matrix). The GPU sums in blocks,
+so its results agree with the CPU to rounding, not bit for bit
+(maintainer decision of 2026-11-23). `python3 tools/check/all_speed.py
+--gpu` runs eleven cases from the sound pulse to the CO₂ nozzle on the
+CPU and on the GPU and compares every cell field to 10⁻³ of its range,
+continues a run from a restart on the GPU and times the wedge on
+86 400 cells; `tools/notebooks/all_speed_colab.ipynb` runs it on
+Colab. On an NVIDIA L4 nine of the cases agree with the CPU to 10⁻¹² to
+10⁻⁷ of the range of every field. In the wedge and the pushed piston the
+switch of the shock flux flips in a few cells and moves the shock by a
+fraction of a cell; two CPU runs whose inputs differ in the last bit
+differ as much, so these two are judged by their exact solutions alone
+(the wedge on the GPU 1.7075 times the pressure behind the shock, on the
+CPU 1.7066, exact 1.7065). The GPU pays for each outer iteration a few
+hundred kernel launches and the copies of the host assembly: the vessel
+of 180 cells takes 720 s against 66 s on the CPU, the wedge on 86 400
+cells 35 s against 106 s (47 s against 249 s on a second Colab machine,
+where all 16 steps of the GPU check passed). More in [recipe
+397n](../recipes/energy.md#all-speed-own-pressure-solves).
+
+```
+cargo build --release -p foehncraft-cli
+F=examples/cases/flow/nozzle_plane.toml
+for v in 20.0 19.999 20.1; do
+  target/release/foehn flow $F --out output/plane_$v \
+      --set compressible.flux=hybrid --set "initial.velocity=[$v, 0.0, 0.0]"
+done
+pip install matplotlib numpy
+python3 -m tools.plot.pressure_solves docs/figures/gallery output/plane_20.0 output/plane_19.999 output/plane_20.1
 ```
 
 ---

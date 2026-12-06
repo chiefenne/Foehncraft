@@ -161,7 +161,9 @@ shock, and the amount is a row of the first-law summary.
   untouched); BiCGStab otherwise, with a multigrid preconditioner. Two
   candidates are measured in AS1 and AS5: the reduction multigrid of D179
   and the aggregation hierarchy of the symmetric part. The fall-back is
-  the Jacobi preconditioner. The time term adds to the diagonal, so the
+  the Jacobi preconditioner. (As built in AS5, section 9.11: the solver
+  chooses between Jacobi and the aggregation hierarchy by iteration
+  counts; the cases did not need the reduction multigrid.) The time term adds to the diagonal, so the
   matrix gets easier as the step shrinks and the Mach number grows.
 
 ### 3.5 Boundary conditions (D419, stage AS3)
@@ -230,8 +232,10 @@ relations. The matrix keeps the stencil and pattern of today's pressure
 matrix; only its values change. The non-symmetric Krylov method and the
 reduction multigrid exist on both backends. A few more fields per cell
 (ψ, the total-energy levels, limiter fields): an estimated 10 to 15 % more
-memory than a 7c run. CPU and GPU stay bitwise equal (D31); stage AS5 is
-the GPU check and the timing on the T4.
+memory than a 7c run. CPU and GPU agree to rounding: since MPI step W2
+the CPU sums exactly and the GPU keeps its block sums (maintainer
+decision of 2026-11-23; D31 holds per backend). Stage AS5 is the GPU
+check and the timing on the T4 (section 9.11).
 
 ## 5. Honest limits
 
@@ -259,7 +263,7 @@ every case runs bit for bit as before (D418).
 | Key | Values | Stage | Meaning |
 |---|---|---|---|
 | `energy.density` | `"constant"` (default), `"variable"`, **`"compressible"`** | AS1 | `compressible`: ρ(p, T) with the local pressure, the all-speed form of this page. With it `energy.thermodynamic_pressure` and `energy.pressure_work` are refused (`CMP001`): the pressure work is an exact term, and a closed volume needs no p₀(t) |
-| `solver.pressure.preconditioner` | `"amg"` (default), `"jacobi"`, **`"reduction"`** | AS5 | `reduction`: the reduction multigrid of D179 on the non-symmetric pressure matrix, if the measurement of AS5 shows a gain. The Krylov method is not a key: conjugate gradients when ψ = 0, BiCGStab otherwise. Since AS1 `"amg"` means: the aggregation multigrid of the symmetric part, and the Jacobi preconditioner by itself while the storage term rules the matrix (section 9.1) |
+| `solver.pressure.preconditioner` | `"amg"` (default), `"jacobi"`, **`"reduction"`** | AS5 | `reduction`: the reduction multigrid of D179 on the non-symmetric pressure matrix, if the measurement of AS5 shows a gain (not built: the cases of V1 to V15 converge with the choice of AS5, section 9.11). Since AS5 `"amg"` lets the solver choose between Jacobi and the multigrid at every rebuild, and a solve goes on past `max_iter` up to ten times. The Krylov method is not a key: conjugate gradients when ψ = 0, BiCGStab otherwise. Since AS1 `"amg"` means: the aggregation multigrid of the symmetric part, and the Jacobi preconditioner by itself while the storage term rules the matrix (section 9.1) |
 | `time.max_acoustic_cfl` | number, optional | AS3 | with `time.adaptive`: the largest Courant number of the sound speed, (\|u\| + c) Δt/Δx; default none (not limited). The acoustic Courant number is reported since AS1 (`flow.json`: `density.compressible.acoustic_courant`) |
 | `analytic.type = "sound-pulse"` | `amplitude` (Pa), `width` (m), `centre` (m), `sound_speed` (m/s), `pressure` (Pa, relative to the operating pressure) | AS1 | the exact solution of d'Alembert for a plane pulse of small amplitude in a gas at rest, as start field and for the error norms (check V1) |
 | `energy.viscous_heating` | – | AS2 | not read in the all-speed form: the work of the viscous stress is always part of the total energy |
@@ -364,14 +368,14 @@ its steps to it.
 | AS4c | Restart of the all-speed form: the levels of the total energy, the shock flux, the blending of a steady run, the inflow and the multigrid of the pressure matrix in the file, bit-identical continuation of time-dependent and steady runs, time steps from a steady file; the velocity keeps the momentum of the cell after a pressure correction (time steps with a shock in supersonic flow diverged without it); the continuity scale of a closed domain; the vessel that empties through the choked nozzle (section 9.8). Several ranks moved to AS4d | V8 | built 2026-12-05, waits for the maintainer's test |
 | AS4d | Several ranks: the face density, the shock sensor and the shock flux across rank borders, the sums of the ledger parts, the restart section gathered and scattered; every check of the stages before on two and on four ranks against one (section 9.9) | the cases of V1 to V8 on ranks | built 2026-12-05, waits for the maintainer's test |
 | AS4b | Real gas (D417): the cubic equations of Peng–Robinson and Soave–Redlich–Kwong for one gas in the all-speed form, with the departure functions in the total energy, the boundaries on the isentrope of the real gas and the first-law table (section 9.10). Property tables in (p, T), the transport properties at high pressure and the throttling check V15 (d) moved to a later stage | V15 (a) to (c) | built 2026-12-05, waits for the maintainer's test |
-| AS5 | GPU parity (bitwise against the CPU) and timing on the T4; the pressure preconditioner fixed by measurement | V13 | planned (maintainer's Colab) |
+| AS5 | GPU backends on one rank, the compressible terms assembled on the host; parity with the CPU (to rounding) and the timing on the T4; the pressure preconditioner and the iterations of a solve chosen by the solver (section 9.11). Device kernels for the compressible terms and GPUs on ranks moved to a later stage | V13 | built 2026-12-05; the maintainer's Mac check passed all 67 steps and his second Colab GPU run all 16 (2026-12-06); merged into dev-integration |
 | AS7 | Species, reacting flows and sprays on the compressible density | V12 | later |
 | AS8 | Turbulence items: wall functions with a density change, viscous heating in the total energy, the strong-shock diffuser | V4 strong | later |
 | AS9 | Under-expanded jet; poppet valve on a flow bench and in blow-down (needs the engine mesher) | V9, V10 | not sized yet |
 | AS10 | Far field, plenum, liquids with a sound speed (water hammer), the semi-implicit variant | V11 | not sized yet |
 
 Order: AS1 with AS1b, then AS2 to AS4 in sequence (AS3b and AS3c after
-AS3; AS4c, AS4d and AS4b after AS4); AS5 when the maintainer has time for the Colab run; AS7 and
+AS3; AS4c, AS4d and AS4b after AS4); AS5 after AS4b (its T4 run when the maintainer has time for Colab); AS7 and
 AS8 in any order after AS3. None of AS1 to AS3 depends on the engine mesh
 track; AS4 needs only MS0, which is built. The motored engine (EN7) needs
 AS4. (AS6 was the coupled algorithm as a later stage; D416 made it AS1b.)
@@ -391,8 +395,8 @@ steady solver; without `[energy] density = "compressible"` none of it runs.
   term. For an ideal gas at a given temperature ρ is linear in p, so the
   corrected fluxes close the continuity of the new density to the
   tolerance of the linear solve. Boundary faces carry no implicit density
-  term. The terms are assembled on the host from device buffers; kernels
-  come with the GPU stage AS5.
+  term. The terms are assembled on the host from device buffers; device
+  kernels for them are not built (AS5, section 9.11).
 - **Linear solve.** BiCGStab. While the storage term rules the matrix
   (Σ|a_ij| ≤ ½ a_ii in every row, an acoustic Courant number below about
   0.6 to 1) the preconditioner is Jacobi: about three iterations per
@@ -419,7 +423,8 @@ steady solver; without `[energy] density = "compressible"` none of it runs.
   turbulence model (AS8), regions, species, chemistry, sprays, fog, the
   volume of fluid and the two-fluid model, immersed bodies, radiation,
   circuits, a deforming mesh (until AS4, section 9.7), the thermal
-  acceleration, cycle and frozen-flow switches, a GPU backend (AS5),
+  acceleration, cycle and frozen-flow switches, a GPU backend (until AS5,
+  section 9.11),
   several ranks (AS4d), a restart
   (until AS4c, section 9.8; since the engine stage EN1 a restart file
   holds the density levels of the low-Mach form, not the pressure and
@@ -475,10 +480,10 @@ coupled algorithm is bit for bit as before.
   iterations there and still converge), BiCGStab is not, and its result
   drives the absolute pressure negative (CMP003) within a few outer
   iterations. The check V6b therefore uses a model gas on cells of 16 to
-  1. This is risk A1 on a stretched mesh; it is settled with the
-  preconditioner of AS5 (the reduction multigrid of D179 is the
-  candidate), or earlier when a case needs it, and it is solver work
-  that needs the maintainer's go.
+  1. This is risk A1 on a stretched mesh. Since AS5 a solve goes on past
+  its limit and a stalled multigrid gives way to Jacobi (section 9.11);
+  the stretched case was not run again, and the reduction multigrid of
+  D179 was not built.
 - **Not studied.** The outer iterations of the coupled algorithm grow
   with the mesh on the gas film (27, 74, 247 on 1 600 to 25 600 cells)
   with the automatic pseudo-time step: feature work only (A9).
@@ -914,9 +919,8 @@ hybrid flux that stall for 200 iterations (the hold below).
   about as many iterations as there are cells along the flow). The run
   now counts the pressure solves that stop at their limit (`flow.json`
   `pressure_solves_at_limit`), and the error of a run that then fails
-  (`CMP003`) names the count and the two settings. Choosing the
-  preconditioner by itself is solver-speed work and waits for the
-  maintainer's go (with AS5).
+  (`CMP003`) names the count and the two settings. Since AS5 the solver
+  chooses both itself and the cases no longer set them (section 9.11).
 - **The wedge (V5).** `wedge_mach2.toml`: air at Mach 2, 300 K and
   101 325 Pa meets a wedge of 10° (slip wall; 90 × 60 cells of 16.7 mm,
   the mesh of `examples/meshes/wedge.py`; start from the potential flow).
@@ -1258,8 +1262,7 @@ digits shown.
     solves); with `[solver.pressure] preconditioner = "jacobi"` and
     `max_iter = 300` the same results come ten times faster (13 s
     against 128 s for 10 ms). The case sets it by hand, as the wedge of
-    9.6 does; a choice by the solver is part of AS5 (it is solver-speed
-    work and waits for the maintainer's word).
+    9.6 did; since AS5 the solver finds it itself (section 9.11).
   - A valve that opens at once leaves a ringing in the vessel (a period
     of 0.75 ms, the acoustic time of vessel and contraction, ±1.3·10⁻³
     of the pressure at 4 ms, 2·10⁻⁴ in the last millisecond): the law
@@ -1273,9 +1276,13 @@ digits shown.
   - Not every step of the pushed piston (V7c) reaches its tolerance of
     10⁻⁸: 36 of the 700 steps stop at the limit of 30 outer iterations
     (12 without the momentum relaxation), with their mass account below
-    the warning level. What is left moves the shock by a few hundredths
-    of a cell: it stands −0.06 cells from its place with the settings of
-    the case, −0.02 with at most 25 iterations, −0.08 without the
+    the warning level. (Since AS5 the case allows 40: 7 steps reach the
+    limit; with 30 the account of a step ended between 3·10⁻⁹ and
+    9·10⁻⁹ depending on the last bits, and a GPU run went above the
+    10⁻⁸ of BAL001, section 9.11.) What is left moves the shock by a few hundredths
+    of a cell: it stood −0.06 cells from its place with the settings of
+    the case (−0.005 with the 40 iterations of AS5, −0.045 with the
+    speed of the piston changed in its last bit), −0.02 with at most 25 iterations, −0.08 without the
     relaxation, and the work of the piston is 0.378565, 0.378563 and
     0.378558 J. Before the corrector the case read +0.03 cells and
     0.378561 J. The band of the test is half a cell.
@@ -1413,7 +1420,7 @@ moving mesh, the steady nozzle).
   deforming mesh, as for every form: the moving-mesh cases were checked
   by runs with `--ranks`. Time steps started from a steady file were
   checked on one rank only (9.8). A motion bundle of several epochs is
-  still refused (9.7). A GPU run is one rank (AS5).
+  still refused (9.7). A GPU run is one rank (section 9.11).
 
 ### 9.10 Stage AS4b as built (2026-12-05)
 
@@ -1564,7 +1571,8 @@ Checks V15 (a) to (c) hold; V15 (d) and the property tables moved (below).
     real gas in 1176); the check script fails a plane nozzle whose
     pressure solves reach their limit. The solver choosing the budget
     and the preconditioner itself is stage AS5 (the maintainer's answer
-    of 2026-12-05).
+    of 2026-12-05); since then both files run without `max_iter = 1000`
+    (section 9.11).
 - **Moved.** Property tables in (p, T) (`form = "table-pt"`, D96, L23),
   the transport properties at high pressure (Chung et al. 1988), mixtures
   and the throttling through a choked gap V15 (d) to a later stage; the
@@ -1575,7 +1583,123 @@ Checks V15 (a) to (c) hold; V15 (d) and the property tables moved (below).
 - **Open.** The equation is evaluated in every cell and on every
   boundary face in every outer iteration: the plane nozzle takes 57 s
   against 9 s with the ideal gas (solver-speed work, waits for the
-  maintainer's word). The GPU path of the real gas comes with AS5.
+  maintainer's word). On a GPU the real gas runs with the host assembly
+  of AS5 (section 9.11); the kernel is not used on the device yet.
+
+### 9.11 Stage AS5 as built (2026-12-05)
+
+The maintainer's go of 2026-12-05 ("Start AS5 now"): the all-speed form
+on the GPU backends, and the preconditioner and iteration budget of the
+pressure solve chosen by the solver (his answer of the same morning:
+"With stage AS5, as planned"). Check V13 ran on his Colab GPU runs
+(not on a T4: Colab gave an L4); everything else below ran on the CPU
+here, and on his Mac (all 67 steps of the check, 2026-12-06).
+
+- **The solver chooses the preconditioner.** With `[solver.pressure]
+  preconditioner = "amg"` (the default) the solver tries Jacobi at
+  every rebuild point of the multigrid (`[solver] amg_rebuild`, every 10
+  outer iterations or steps), with a budget of four times the multigrid
+  iterations per solve measured since the last rebuild (20 before the
+  first measurement). When Jacobi converges within it, Jacobi stays to
+  the next rebuild point and no hierarchy is set up; otherwise the
+  multigrid is set up and goes on from the Jacobi iterate, so a failed
+  trial costs at most its budget. The choice of AS1 stays in front of it
+  (Jacobi where the storage term rules the matrix, and after a failed
+  setup). Every decision is taken on iteration counts and residuals,
+  never on seconds: a run takes the same path on every machine and every
+  rank takes the same decision. The state of the hierarchy (none, ready,
+  failed, Jacobi cheaper, stalled) and the measured count are in the
+  restart file (`all_speed_multigrid`, `all_speed_multigrid_record`), so
+  the bit-identical continuation of 9.8 holds.
+- **A solve goes on past `max_iter`.** A BiCGStab solve that reaches
+  `max_iter` goes on from its iterate in rounds of `max_iter`, each a
+  restarted BiCGStab with the tolerance that is left, up to ten times
+  `max_iter`. A Jacobi solve at its limit tries the multigrid once; a
+  multigrid round that leaves more than half of its residual gives way
+  to Jacobi until the next rebuild point (a stall). A restarted BiCGStab
+  can end worse than it started, so the best iterate is kept, and a
+  solve that has not converged after the ten rounds ends with it.
+  `pressure_solves_at_limit` now counts these solves, and CMP003 names
+  them with the advice to raise `max_iter`. The coupled algorithm goes on
+  the same way in its final pressure correction. New counts in
+  `flow.json` (`density.compressible`): `multigrid_solves`,
+  `jacobi_trials`, `jacobi_cheaper`, `multigrid_stalls`,
+  `pressure_solves_continued`.
+- **The hand settings are gone.** Six case files of AS3c to AS4d set
+  the pressure solver by hand; now none does (CPU, the profile `ci`, the
+  check script):
+
+  | Case | by hand (until AS4b) | the solver's choice (AS5) |
+  |---|---|---|
+  | wedge at Mach 2, hybrid flux | Jacobi, `max_iter = 300`: 595 iterations, 12.7 s | 596 iterations, 12.5 s; Jacobi at 59 of 61 trials |
+  | wedge, pressure-based flux | the same: 9.0 s | 426 iterations, 9.6 s |
+  | expansion corner | the same: 6.7 s | 317 iterations, 8.4 s |
+  | emptying vessel, 2000 steps | the same: 46.4 s | the same iterations, 47.2 s; Jacobi at 200 of 200 trials |
+  | plane nozzle, hybrid flux | `max_iter = 1000`: 932 iterations | 934 iterations, 17 s |
+  | CO₂ plane nozzle, hybrid flux | `max_iter = 1000`: 1176 iterations, 59.9 s | 1185 iterations, 52.9 s |
+
+  The results are those of the hand settings (the wedge 1.7062 p₁ behind
+  the shock, the vessel on its law); the run times differ by a few
+  seconds either way.
+- **The start that failed.** The plane nozzle with the hybrid flux and
+  the default `max_iter = 100` converges from the starts 20, 19.999 and
+  20.1 m/s in 934 iterations to the same mass flow (4.7281282 g/s, eight
+  digits), with no solve left open (230, 216 and 232 solves went on past
+  100). With the binary of AS4b the two perturbed starts stopped with
+  CMP003 in iterations 124 and 145. A `max_iter` of 5, 2 or 1 no longer
+  makes the wedge diverge.
+- **GPU backends.** `run.backend = "cuda"` and `"hip"` are accepted
+  (CMP001 before) on one rank: the device solves momentum, pressure
+  (BiCGStab with the same rounds) and energy; the compressible terms are
+  assembled on the host from device buffers (a download and an upload
+  per pressure matrix). `tools/check/gpu_same.py` runs a case on the CPU
+  and on the GPU and compares every cell field to 10⁻³ of its range;
+  `python3 tools/check/all_speed.py --gpu` does that for eleven cases of
+  V1 to V15 (sound pulse to the CO₂ nozzle), a restart on the GPU and a
+  timing of the wedge on 86 400 cells, 16 steps; the notebook
+  `tools/notebooks/all_speed_colab.ipynb` runs it on Colab. The first
+  run (2026-12-05, an NVIDIA L4, sm_89) needed three fixes of the check
+  itself: PTX ISA 7.8 for sm_89 (`gpu/ptx-kernels/build.py`), the result
+  line read whole, the timing run allowed to stop unconverged. Then 14
+  of 16 steps passed. Nine cases agree with the CPU to 10⁻¹² to 10⁻⁷ of
+  the range of every field. The wedge and the pushed piston did not:
+  the switch of the shock flux (`flux_blending`, 0 or 1 per cell) flips
+  in some cells, which moves the shock by a fraction of a cell, and two
+  CPU runs whose inputs differ in the last bit (the inflow of the wedge
+  changed by 2·10⁻¹⁶, the speed of the piston by 3·10⁻¹⁶) differ as
+  much: the piston 10⁻² of the range in about 10 of 400 cells, the
+  steady wedge, whose blending is held, up to 0.26 in 1000 of 5400
+  cells near the shock. Their numbers against the exact solutions stay
+  in the bands (the wedge on the GPU p₂/p₁ 1.7075, the perturbed CPU
+  run 1.7070, exact 1.7065). `gpu_same.py` now counts the cells where the
+  switch differs; a run with such cells is judged by its exact solution
+  alone. The pushed piston on the GPU also warned BAL001: with at most
+  30 outer iterations the mass account of a step ended between 3·10⁻⁹
+  and 9·10⁻⁹ depending on the last bits; the case now allows 40 (7 steps
+  at the limit, 3·10⁻¹⁰ from any start). The GPU is slower than the CPU
+  on the small cases (the vessel of 180 cells 720 s against 66 s: a few
+  hundred kernel launches and two copies per outer iteration) and 3
+  times faster on the wedge of 86 400 cells. The second run
+  (2026-12-06) passed all 16 steps: nine cases agree with the CPU to
+  10⁻¹³ to 10⁻⁷ of the range of every field; the switch flipped in 545
+  cells of the wedge (p₂/p₁ 1.7075, Mach 1.6394; exact 1.7065 and
+  1.6406) and in 12 of the piston (behind the shock 215.99 kPa and
+  377.00 K, exact 216.01 and 377.08; the wall work equals the change
+  of the total energy to 3·10⁻⁹ J); the restart on the GPU is
+  bit-identical; the wedge on 86 400 cells took 47 s against 249 s on
+  the CPU of that machine (5.3 times).
+- **Tests.** `pressure_solves_go_on_past_their_limit` (the plane nozzle
+  from three starts), `compressible_settings_are_checked` (cuda and hip
+  accepted), the restart test with the states of the hierarchy (ready
+  with its matrix at step 7, Jacobi cheaper at step 13), the limit test
+  with `max_iter = 2` (counted, the run goes on) and `max_iter = 1` from
+  a uniform start (CMP003 with its count). The check script has three
+  steps more (two perturbed starts and the picture of the pressure
+  solves).
+- **Moved.** Device kernels for the compressible terms, GPUs on several
+  ranks, the reduction multigrid of D179 (no case of V1 to V15 needed it;
+  the stretched cells of 9.2 were not run again), the real-gas kernel
+  on the device.
 
 ## 10. Checks
 
@@ -1597,7 +1721,7 @@ D201: exact solutions and measurements only; no numbers of other codes.
 | V10 | Under-expanded jet | measured Mach-disk position (Ashkenas & Sherman 1966; Crist, Sherman & Glass 1966) | AS9 | Mach-disk distance against pressure ratio |
 | V11 | Water hammer in a pipe | exact (Joukowsky) | AS10 | pressure rise ρ c Δu, wave speed |
 | V12 | Closed vessel with heat release; first acoustic mode of a cylinder | exact thermodynamics; analytic mode frequency | AS7 | end pressure, frequency |
-| V13 | Ledgers and parity | – | all | mass, momentum and total energy closed every step; CPU and GPU bitwise |
+| V13 | Ledgers and parity | – | all | mass, momentum and total energy closed every step; CPU and GPU to rounding (since 2026-11-23 the GPU keeps block sums; `tools/check/gpu_same.py`, 10⁻³ of the range of each field) |
 | V14 | Motored engine with gas exchange | the project's own pent-roof engine of the engine plan, against a zero-dimensional model of the same engine | EN7 | pressure trace, trapped mass, ledgers |
 | V15 | Real gas: (a) identities of the property set (Maxwell relations, c_p − c_v, sound speed) to round-off; (b) density, sound speed and Joule–Thomson coefficient of nitrogen, carbon dioxide and n-dodecane against reference property data; (c) nozzle and shock tube with the cubic equation against the exact solution for that equation; (d) throttling through a choked gap | reference property data (source and terms checked at the stage); exact for (a) and (c) | AS4b | errors as numbers; total enthalpy conserved in (d); no pressure wiggles at a cold–warm contact surface |
 
@@ -1605,7 +1729,7 @@ D201: exact solutions and measurements only; no numbers of other codes.
 
 | Id | Risk | Mitigation |
 |---|---|---|
-| A1 | Non-symmetric pressure matrix; multigrid less effective at transonic speed | the time term strengthens the diagonal; two preconditioners measured in AS1 and AS5; Jacobi as the fall-back. *Seen in AS1b:* on cells with an aspect ratio of several hundred BiCGStab with the multigrid of the symmetric part fails (section 9.2); open until AS5 |
+| A1 | Non-symmetric pressure matrix; multigrid less effective at transonic speed | the time term strengthens the diagonal; two preconditioners measured in AS1 and AS5; Jacobi as the fall-back. *Seen in AS1b:* on cells with an aspect ratio of several hundred BiCGStab with the multigrid of the symmetric part fails (section 9.2). *AS5:* a solve goes on past its limit and a stalled multigrid gives way to Jacobi (section 9.11); the stretched case was not run again |
 | A2 | Rhie–Chow damping wrong at high Mach number: smeared or wiggly shocks | the flux study of AS1 with V1 and V6 as judges; the hybrid flux takes over at shocks. *Seen in AS3:* 15 to 22 % overshoot behind a shock; *AS3b:* 1 to 2.5 % with the hybrid flux in the nozzle, 2 to 7 % in the tubes (section 9.5) |
 | A2b | The hybrid flux acts where it should not (boundary layers, low-Mach zones) or switches in time | fixed default, smooth function, blending field written out, V6 must stay unchanged with the flux on. *AS3b:* a pressure switch times a compression gate; V6 bit for bit; the blending did switch between iterations: relaxed in a steady run, only growing within a time step (section 9.5). Shear layers on unaligned meshes are not checked yet |
 | A3 | Outer iterations per step grow at strong coupling (start of a blow-down) | Newton linearisation; both Courant numbers; the coupled algorithm. *Seen in AS3b:* a time step with a shock needs up to 25 under-relaxed outer iterations (section 9.5); open |
@@ -1618,7 +1742,7 @@ D201: exact solutions and measurements only; no numbers of other codes.
 | A10 | Measured references without stated terms (the diffuser page, the geometry of the valve paper) | the exact cases carry the verification; data never in the repository; ask before publishing a comparison |
 | A12 | No runs in the cloud: every check waits for the maintainer's machine | cases sized for minutes; commands given in full each time |
 | A13 | Real gas with a conservative energy: pressure wiggles at contact surfaces with a large density ratio near the critical point (Terashima & Koshi 2012; Ma, Lv & Ihme 2017) | the pressure is a solved variable here, which helps; V15 has the contact-surface case; if needed a documented, reported correction at those faces only |
-| A14 | Real-gas properties cost a cubic root and departure functions per cell and iteration | the kernel exists and is bitwise; tables as the fast path; measured in AS5 |
+| A14 | Real-gas properties cost a cubic root and departure functions per cell and iteration | the kernel exists and is bitwise; tables as the fast path; on the GPU of AS5 evaluated on the host, not timed there yet |
 
 ## 12. Flaws of industry practice that are not copied
 

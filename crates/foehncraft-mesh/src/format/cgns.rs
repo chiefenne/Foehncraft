@@ -321,7 +321,7 @@ pub fn read_file(path: &Path, options: &ReadOptions) -> Result<MeshFile, String>
             );
         }
     }
-    let file = h5::File::open(path).map_err(e)?;
+    let file = crate::vtkhdf::hdf5_file().open(path).map_err(e)?;
     let root = Node(file.as_group().map_err(e)?);
     let bases = root.with_label("CGNSBase_t");
     let Some((base_name, base)) = bases.first() else {

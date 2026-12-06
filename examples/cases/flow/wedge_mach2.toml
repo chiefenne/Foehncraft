@@ -38,9 +38,10 @@
 # in a cycle; the run holds the blending after 200 iterations without
 # progress (here from iteration 286) and says so (CMP008). Where the flow
 # is supersonic the multigrid of the pressure equation does not fit: the
-# Jacobi preconditioner with a `max_iter` above the number of cells along
-# the flow is three times as fast. The start is the potential flow.
-# 595 outer iterations, about 11 s.
+# solver finds that the Jacobi preconditioner is cheaper and lets each
+# solve run past `max_iter` until it converges (stage AS5; until stage
+# AS4b the file set both by hand). The start is the potential flow.
+# 596 outer iterations, about 12 s.
 
 case_format = "0.7"
 
@@ -98,8 +99,6 @@ tolerance = 1e-8
 
 [solver.pressure]
 relaxation = 0.3
-preconditioner = "jacobi"
-max_iter = 300
 
 [[output.lines]]
 name = "across"

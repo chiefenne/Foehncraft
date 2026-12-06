@@ -184,7 +184,7 @@ pub fn export(
     if let Some(d) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(d)?;
     }
-    let h = h5::File::create(file)?;
+    let h = foehncraft_mesh::vtkhdf::hdf5_file().create(file)?;
     let f64s = |g: &h5::Group, name: &str, data: &[f64], width: usize| -> Result<()> {
         if width == 1 {
             g.new_dataset::<f64>()

@@ -74,7 +74,9 @@
 //!   with the attribute `all_speed_shock_hold`, per boundary face
 //!   `all_speed_inflow_mach`, and
 //!   `all_speed_amg_matrix`, the pressure matrix of the last multigrid
-//!   setup.
+//!   setup; since stage AS5 the attribute `all_speed_multigrid_record`
+//!   (the measurement of the multigrid behind the trial of the Jacobi
+//!   preconditioner).
 //!
 //! A file whose identities are in another order (another renumbering) is
 //! mapped by identity; the multigrid matrix is then dropped and the
@@ -156,9 +158,17 @@ pub struct Restart {
 ///   inflow through total-pressure boundaries, which a steady run
 ///   under-relaxes between its iterations (0 on every other face); time
 ///   steps that start from a steady file begin with it;
-/// - `all_speed_multigrid` (1 set up, 0 the last setup failed, −1 none)
-///   and `all_speed_amg_matrix`: the non-symmetric pressure matrix of the
-///   last multigrid setup, from which the hierarchy is rebuilt.
+/// - `all_speed_multigrid` (1 set up, 0 the last setup failed, −1 none;
+///   since stage AS5 also 2: the trial of the Jacobi preconditioner
+///   converged, 3: the multigrid stalled, both Jacobi until the next
+///   rebuild point) and `all_speed_amg_matrix`: the non-symmetric pressure
+///   matrix of the last multigrid setup, from which the hierarchy is
+///   rebuilt;
+/// - `all_speed_multigrid_record` (stage AS5, written once there is one):
+///   the iterations per solve of the multigrid between the last two
+///   rebuild points at which it took the solves, and the solves with it
+///   since the last rebuild point and their iterations, from which the
+///   budget of the next trial of Jacobi follows.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AllSpeedRestart {
     /// The pressure (relative to the operating pressure, Pa) and ½|u|²
@@ -178,10 +188,16 @@ pub struct AllSpeedRestart {
     pub shock_hold: Option<[f64; 3]>,
     /// Steady: the Mach number of the inflow per boundary face.
     pub inflow_mach: Option<Vec<f64>>,
-    /// The multigrid of the pressure matrix: set up, failed, or none.
-    pub multigrid: Option<bool>,
+    /// The multigrid of the pressure matrix: −1 none, 0 the setup failed,
+    /// 1 set up, 2 the Jacobi preconditioner was cheaper, 3 the multigrid
+    /// stalled.
+    pub multigrid: i64,
     /// The pressure matrix of the last multigrid setup.
     pub amg_matrix: Option<Vec<f64>>,
+    /// The iterations per solve of the multigrid measured at the last
+    /// rebuild point, the solves with it since then and their iterations
+    /// (stage AS5).
+    pub multigrid_record: Option<[f64; 3]>,
 }
 
 /// The variable density of a run in a restart file (stage 7c; written
@@ -332,7 +348,7 @@ mod io {
         let tmp = path.with_extension("h5.tmp");
         {
             // no object timestamps: the same state gives the same bytes (D84)
-            let g = h5::File::with_options()
+            let g = foehncraft_mesh::vtkhdf::hdf5_file()
                 .with_fcpl(|p| p.obj_track_times(false))
                 .create(&tmp)
                 .with_context(|| format!("creating {}", tmp.display()))?;
@@ -546,11 +562,13 @@ mod io {
             if let Some(a) = &r.all_speed {
                 attr(&g, "all_speed", &1u8)?;
                 attr(&g, "all_speed_mass_start", &a.mass_start)?;
-                attr(
-                    &g,
-                    "all_speed_multigrid",
-                    &a.multigrid.map_or(-1i64, i64::from),
-                )?;
+                attr(&g, "all_speed_multigrid", &a.multigrid)?;
+                if let Some(m) = &a.multigrid_record {
+                    g.new_attr::<f64>()
+                        .shape([3])
+                        .create("all_speed_multigrid_record")?
+                        .write_raw(m)?;
+                }
                 sattr(
                     &g,
                     "all_speed_units",
@@ -694,7 +712,9 @@ mod io {
 
     /// Kind and progress of a restart file, from its attributes.
     pub fn progress(path: &Path) -> Result<(bool, u64)> {
-        let g = h5::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let g = foehncraft_mesh::vtkhdf::hdf5_file()
+            .open(path)
+            .with_context(|| format!("opening {}", path.display()))?;
         let fmt = rsattr(&g, "format")?;
         ensure!(
             fmt == "foehncraft-restart",
@@ -712,7 +732,9 @@ mod io {
 
     /// The epoch of a motion bundle a restart file was written on.
     pub fn epoch(path: &Path) -> Result<Option<u64>> {
-        let g = h5::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let g = foehncraft_mesh::vtkhdf::hdf5_file()
+            .open(path)
+            .with_context(|| format!("opening {}", path.display()))?;
         if g.attr("motion_epoch").is_ok() {
             Ok(Some(rattr(&g, "motion_epoch")?))
         } else {
@@ -722,7 +744,9 @@ mod io {
 
     /// Reads a restart file.
     pub fn read(path: &Path) -> Result<Restart> {
-        let g = h5::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let g = foehncraft_mesh::vtkhdf::hdf5_file()
+            .open(path)
+            .with_context(|| format!("opening {}", path.display()))?;
         let fmt = rsattr(&g, "format")?;
         ensure!(
             fmt == "foehncraft-restart",
@@ -905,12 +929,20 @@ mod io {
                     Err(_) => None,
                 },
                 inflow_mach: opt("all_speed_inflow_mach")?,
-                multigrid: match rattr::<i64>(&g, "all_speed_multigrid")? {
-                    1 => Some(true),
-                    0 => Some(false),
-                    _ => None,
-                },
+                multigrid: rattr::<i64>(&g, "all_speed_multigrid")?,
                 amg_matrix: opt("all_speed_amg_matrix")?,
+                multigrid_record: match g.attr("all_speed_multigrid_record") {
+                    Ok(a) => {
+                        let v = a.read_raw::<f64>()?;
+                        ensure!(
+                            v.len() == 3,
+                            "all_speed_multigrid_record has {} values",
+                            v.len()
+                        );
+                        Some([v[0], v[1], v[2]])
+                    }
+                    Err(_) => None,
+                },
             })
         } else {
             None
@@ -1311,10 +1343,10 @@ impl Restart {
             a.amg_matrix = opt_matrix(m, &a.amg_matrix)?;
             if had && a.amg_matrix.is_none() {
                 // the hierarchy is set up again at the next solve (a
-                // setup that failed stays: the solves take the Jacobi
-                // preconditioner until the next rebuild, on any number of
-                // ranks)
-                a.multigrid = None;
+                // setup that failed, a cheaper Jacobi or a stall stays:
+                // the solves take the Jacobi preconditioner until the next
+                // rebuild, on any number of ranks)
+                a.multigrid = -1;
             }
         }
         if let Some(geo) = &mut self.geometry {
