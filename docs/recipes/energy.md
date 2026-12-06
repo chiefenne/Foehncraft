@@ -2409,8 +2409,8 @@ switch of the shock flux (`flux_blending`) is the same in every cell.
 Where it flips, the shock moves by a fraction of a cell and two CPU runs
 whose inputs differ in the last bit differ as much (try it: `--set` a
 boundary value one ulp off); such a run is judged by its exact solution.
-Use a GPU for large meshes: on a Colab L4 the wedge on 86 400 cells runs
-3 times faster than on the CPU, the vessel of 180 cells 11 times
+Use a GPU for large meshes: on Colab the wedge on 86 400 cells runs 3
+to 5 times faster than on the CPU, the vessel of 180 cells 10 to 11 times
 slower.
 
 **On a Colab T4.** Open `tools/notebooks/all_speed_colab.ipynb` in

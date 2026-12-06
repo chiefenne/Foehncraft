@@ -2154,7 +2154,8 @@ differ as much, so these two are judged by their exact solutions alone
 CPU 1.7066, exact 1.7065). The GPU pays for each outer iteration a few
 hundred kernel launches and the copies of the host assembly: the vessel
 of 180 cells takes 720 s against 66 s on the CPU, the wedge on 86 400
-cells 35 s against 106 s. More in [recipe
+cells 35 s against 106 s (47 s against 249 s on a second Colab machine,
+where all 16 steps of the GPU check passed). More in [recipe
 397n](../recipes/energy.md#all-speed-own-pressure-solves).
 
 ```

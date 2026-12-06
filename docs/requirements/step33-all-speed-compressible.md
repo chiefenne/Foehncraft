@@ -368,7 +368,7 @@ its steps to it.
 | AS4c | Restart of the all-speed form: the levels of the total energy, the shock flux, the blending of a steady run, the inflow and the multigrid of the pressure matrix in the file, bit-identical continuation of time-dependent and steady runs, time steps from a steady file; the velocity keeps the momentum of the cell after a pressure correction (time steps with a shock in supersonic flow diverged without it); the continuity scale of a closed domain; the vessel that empties through the choked nozzle (section 9.8). Several ranks moved to AS4d | V8 | built 2026-12-05, waits for the maintainer's test |
 | AS4d | Several ranks: the face density, the shock sensor and the shock flux across rank borders, the sums of the ledger parts, the restart section gathered and scattered; every check of the stages before on two and on four ranks against one (section 9.9) | the cases of V1 to V8 on ranks | built 2026-12-05, waits for the maintainer's test |
 | AS4b | Real gas (D417): the cubic equations of Peng–Robinson and Soave–Redlich–Kwong for one gas in the all-speed form, with the departure functions in the total energy, the boundaries on the isentrope of the real gas and the first-law table (section 9.10). Property tables in (p, T), the transport properties at high pressure and the throttling check V15 (d) moved to a later stage | V15 (a) to (c) | built 2026-12-05, waits for the maintainer's test |
-| AS5 | GPU backends on one rank, the compressible terms assembled on the host; parity with the CPU (to rounding) and the timing on the T4; the pressure preconditioner and the iterations of a solve chosen by the solver (section 9.11). Device kernels for the compressible terms and GPUs on ranks moved to a later stage | V13 | built 2026-12-05, waits for the maintainer's test and his Colab T4 run |
+| AS5 | GPU backends on one rank, the compressible terms assembled on the host; parity with the CPU (to rounding) and the timing on the T4; the pressure preconditioner and the iterations of a solve chosen by the solver (section 9.11). Device kernels for the compressible terms and GPUs on ranks moved to a later stage | V13 | built 2026-12-05; the maintainer's Mac check passed all 67 steps and his second Colab GPU run all 16 (2026-12-06); merged into dev-integration |
 | AS7 | Species, reacting flows and sprays on the compressible density | V12 | later |
 | AS8 | Turbulence items: wall functions with a density change, viscous heating in the total energy, the strong-shock diffuser | V4 strong | later |
 | AS9 | Under-expanded jet; poppet valve on a flow bench and in blow-down (needs the engine mesher) | V9, V10 | not sized yet |
@@ -1591,8 +1591,9 @@ Checks V15 (a) to (c) hold; V15 (d) and the property tables moved (below).
 The maintainer's go of 2026-12-05 ("Start AS5 now"): the all-speed form
 on the GPU backends, and the preconditioner and iteration budget of the
 pressure solve chosen by the solver (his answer of the same morning:
-"With stage AS5, as planned"). Check V13 on the T4 waits for his Colab
-run; everything else below ran on the CPU here.
+"With stage AS5, as planned"). Check V13 ran on his Colab GPU runs
+(not on a T4: Colab gave an L4); everything else below ran on the CPU
+here, and on his Mac (all 67 steps of the check, 2026-12-06).
 
 - **The solver chooses the preconditioner.** With `[solver.pressure]
   preconditioner = "amg"` (the default) the solver tries Jacobi at
@@ -1678,8 +1679,15 @@ run; everything else below ran on the CPU here.
   at the limit, 3·10⁻¹⁰ from any start). The GPU is slower than the CPU
   on the small cases (the vessel of 180 cells 720 s against 66 s: a few
   hundred kernel launches and two copies per outer iteration) and 3
-  times faster on the wedge of 86 400 cells. The second L4 run is
-  outstanding.
+  times faster on the wedge of 86 400 cells. The second run
+  (2026-12-06) passed all 16 steps: nine cases agree with the CPU to
+  10⁻¹³ to 10⁻⁷ of the range of every field; the switch flipped in 545
+  cells of the wedge (p₂/p₁ 1.7075, Mach 1.6394; exact 1.7065 and
+  1.6406) and in 12 of the piston (behind the shock 215.99 kPa and
+  377.00 K, exact 216.01 and 377.08; the wall work equals the change
+  of the total energy to 3·10⁻⁹ J); the restart on the GPU is
+  bit-identical; the wedge on 86 400 cells took 47 s against 249 s on
+  the CPU of that machine (5.3 times).
 - **Tests.** `pressure_solves_go_on_past_their_limit` (the plane nozzle
   from three starts), `compressible_settings_are_checked` (cuda and hip
   accepted), the restart test with the states of the hierarchy (ready
