@@ -503,7 +503,12 @@ fn base_result(
         hardware: HardwareInfo {
             platform: b.platform.clone(),
             os_version: None,
-            cpu: b.cpu.clone(),
+            // (the Python module's build info names no CPU)
+            cpu: if b.cpu.trim().is_empty() {
+                sysinfo::cpu_model()
+            } else {
+                b.cpu.clone()
+            },
             cpu_cores: sysinfo::cpu_cores(),
             memory_gib: sysinfo::host_memory_gib(),
             gpu,
