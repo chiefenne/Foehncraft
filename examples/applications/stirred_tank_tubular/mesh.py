@@ -57,6 +57,7 @@ BLADE_PHASE = 0.0           # azimuth of the first blade (deg); 0 = in a baffle 
 R_ZONE = 0.060
 Z0_ZONE, Z1_ZONE = C - 0.022, C + 0.022
 R_COLUMN = 0.012
+COLUMN = False             # --column: rotor zone up the shaft to the surface (old layout)
 
 LEVEL_SIZES = {  # bulk, rotor zone, blades, baffles, shaft and hub
     0: (0.022, 0.009, 0.0045, 0.0055, 0.0065),
@@ -127,8 +128,17 @@ def geometry(kind):
 
     # rotor zone in four 90 degree sectors, cut midway between the blades, so
     # that each lateral interface face has four sides (structured, see interface())
-    corners = [(0, Z0_ZONE), (R_ZONE, Z0_ZONE), (R_ZONE, Z1_ZONE), (R_COLUMN, Z1_ZONE),
-               (R_COLUMN, H), (0, H)]
+    # COLUMN (old): the zone went up the shaft to the liquid surface, so the
+    # interface met the symmetry plane at a ring next to the shaft; the run
+    # blew up there (400 m/s after 10 iterations, 2026-12-07). Default now:
+    # the zone ends above the impeller and the shaft crosses its top face, as
+    # in examples/applications/stirred_tank (the shaft above is a wall moving
+    # with Omega x r in the fixed frame).
+    if COLUMN:
+        corners = [(0, Z0_ZONE), (R_ZONE, Z0_ZONE), (R_ZONE, Z1_ZONE), (R_COLUMN, Z1_ZONE),
+                   (R_COLUMN, H), (0, H)]
+    else:
+        corners = [(0, Z0_ZONE), (R_ZONE, Z0_ZONE), (R_ZONE, Z1_ZONE), (0, Z1_ZONE)]
     p = [occ.addPoint(r, 0, z) for r, z in corners]
     loop = occ.addCurveLoop([occ.addLine(p[i], p[(i + 1) % len(p)]) for i in range(len(p))])
     face = occ.addPlaneSurface([loop])
@@ -211,8 +221,8 @@ def interface(rotor, stator, level):
             gmsh.model.mesh.setTransfiniteCurve(c, (n_z if vertical else n_theta) + 1)
         gmsh.model.mesh.setTransfiniteSurface(s, "Alternate")
         lateral.append(s)
-    if len(lateral) != 2 * N_BLADES:
-        raise SystemExit(f"expected {2 * N_BLADES} lateral interface faces, found {lateral}")
+    if len(lateral) != (2 if COLUMN else 1) * N_BLADES:
+        raise SystemExit(f"expected {(2 if COLUMN else 1) * N_BLADES} lateral interface faces, found {lateral}")
 
 
 def size_fields(groups, level):
@@ -289,7 +299,10 @@ def main():
     ap.add_argument("--level", type=int, default=1, help="0 smoke, 1 coarse, 2 medium, 3 fine")
     ap.add_argument("--out", default=os.path.dirname(os.path.abspath(__file__)))
     ap.add_argument("--threads", type=int, default=os.cpu_count() or 1)
+    ap.add_argument("--column", action="store_true", help="old layout: rotor zone up the shaft to the liquid surface")
     a = ap.parse_args()
+    global COLUMN
+    COLUMN = a.column
     path = os.path.join(a.out, f"tank_{a.baffles}_L{a.level}.msh")
     n = build(a.baffles, a.level, path, a.threads)
     print(f"{path}: {n} cells")
