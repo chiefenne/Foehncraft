@@ -95,7 +95,10 @@ def diagnose(a, foehn, mesh):
         sk = cell_field(f, "skewness")
         cx = cell_field(f, "mass_imbalance")
         worst = int(np.argmax(mi))
-        return True, f"mass imbalance max {mi.max():.2e} (cell {worst}), {(mi > 1e-3).sum()} cells above 1e-3; skewness max {sk.max():.2f}; open {f} in MurmelCraft"
+        sp = cell_field(f, "speed")
+        tip = 3.141592653589793 * N_REV * D
+        ok = sp.max() < 2.0 * tip
+        return ok, f"speed max {sp.max():.2f} m/s (tip {tip:.2f}, cell {int(np.argmax(sp))}); mass imbalance max {mi.max():.2e} (cell {worst}), {(mi > 1e-3).sum()} cells above 1e-3; skewness max {sk.max():.2f}; open {f} in MurmelCraft"
     step(f"run {a.models.split(',')[0]} {a.iterations} iterations with cell diagnostics",
          [str(foehn), "flow", str(CASE / "case.toml"), "--set", f"mesh.file={mesh}", "--set", f"turbulence.model={a.models.split(',')[0]}",
           "--set", f"solver.max_iterations={a.iterations}", "--set",
