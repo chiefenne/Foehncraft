@@ -12,7 +12,7 @@
 //! generic targets `gfx10-3-generic`, `gfx11-generic`, `gfx12-generic`).
 //! The backend loads the first one the GPU accepts. The host code mirrors
 //! `foehncraft-cuda` module for module on a small binding of the HIP runtime
-//! ([`hip`]), loaded at run time.
+//! (`hip`), loaded at run time.
 //!
 //! - `flow`: the executor of the flow loop (entries `flow_*`);
 //! - `fv`: the scalar operators, Krylov vector operations and AMG V-cycle
