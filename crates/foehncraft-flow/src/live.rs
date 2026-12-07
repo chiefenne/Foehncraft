@@ -12,6 +12,8 @@
 //! | `status` | the last iteration or step row, the stop request and the changes made through the port |
 //! | `stop` | as `.stop`: restart file, final output, exit code 3 (`RUN022`) |
 //! | `restart` | writes `restart.h5` at the end of the iteration and goes on |
+//! | `tables` | the tables (`*.csv`) the run writes, with their row counts (D425) |
+//! | `rows` | the rows of one table after the first `after`, as they reached the file; the header with `after = 0` (D425) |
 //! | `set` | changes run-time settings ([`crate::control::RUNTIME_KEYS`], without `run.limits.*`: a limit is the person's, an agent cannot raise its own); a setting that is invalid when it is applied is reported and left out |
 //!
 //! Access: the run writes two files into its output directory, `control.json`
@@ -170,7 +172,101 @@ fn to_toml(v: &Value) -> Option<toml::Value> {
 }
 
 /// The answer to one request line.
-fn handle(line: &str, token: &str, live: &Live, interrupts: &crate::engine::Interrupts) -> Value {
+/// The most rows one `rows` answer holds; `more` says there are others.
+pub const MAX_ROWS: usize = 20_000;
+
+/// A table file of the run: the comment and header lines, and the rows
+/// that are whole (a last line without its newline is still being
+/// written and left out).
+fn read_table(path: &Path) -> Option<(String, Vec<String>)> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let whole = match text.rfind('\n') {
+        Some(i) => &text[..=i],
+        None => "",
+    };
+    let mut header = String::new();
+    let mut rows = Vec::new();
+    let mut lines = whole.lines();
+    for l in lines.by_ref() {
+        header.push_str(l);
+        header.push('\n');
+        if !l.starts_with('#') {
+            break;
+        }
+    }
+    rows.extend(lines.map(str::to_string));
+    Some((header, rows))
+}
+
+/// The tables of the run in `dir`: `*.csv` at its top, by name.
+fn tables(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut v: Vec<(String, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "csv") && p.is_file())
+        .filter_map(|p| Some((p.file_stem()?.to_str()?.to_string(), p)))
+        .collect();
+    v.sort();
+    v
+}
+
+/// `tables` and `rows` (D425): what the run wrote to its table files, read
+/// from the files, so that an answer holds the rows a reader of the file
+/// would see and the solver is never held up.
+fn table_answer(dir: &Path, req: &Value) -> Value {
+    if req["op"] == "tables" {
+        let list: Vec<Value> = tables(dir)
+            .into_iter()
+            .filter_map(|(name, p)| {
+                let (_, rows) = read_table(&p)?;
+                Some(json!({
+                    "table": name,
+                    "file": p.file_name()?.to_str()?,
+                    "rows_total": rows.len(),
+                }))
+            })
+            .collect();
+        return json!({"ok": true, "tables": list});
+    }
+    let name = req["table"].as_str().unwrap_or("");
+    let after = req["after"].as_u64().map_or(0, |a| a as usize);
+    let known = tables(dir);
+    let Some((_, path)) = known.iter().find(|(n, _)| n == name) else {
+        let names: Vec<&str> = known.iter().map(|(n, _)| n.as_str()).collect();
+        return json!({
+            "ok": false,
+            "code": crate::diag::RUN_TABLE_UNKNOWN,
+            "error": format!("the run writes no table `{name}` (tables: {})", names.join(", ")),
+        });
+    };
+    let Some((header, rows)) = read_table(path) else {
+        return json!({"ok": false, "code": "TOOL007", "error": format!("reading {}", path.display())});
+    };
+    let end = rows.len().min(after.saturating_add(MAX_ROWS));
+    let lines = rows.get(after.min(rows.len())..end).unwrap_or(&[]);
+    let mut a = json!({
+        "ok": true,
+        "table": name,
+        "file": path.file_name().and_then(|f| f.to_str()).unwrap_or(""),
+        "rows_total": rows.len(),
+        "lines": lines,
+        "more": end < rows.len(),
+    });
+    if after == 0 {
+        a["header"] = json!(header);
+    }
+    a
+}
+
+fn handle(
+    line: &str,
+    token: &str,
+    dir: &Path,
+    live: &Live,
+    interrupts: &crate::engine::Interrupts,
+) -> Value {
     let refuse = |msg: &str| json!({"ok": false, "code": "TOOL007", "error": msg});
     let req: Value = match serde_json::from_str(line) {
         Ok(v) => v,
@@ -221,8 +317,9 @@ fn handle(line: &str, token: &str, live: &Live, interrupts: &crate::engine::Inte
             live.with(|s| s.pending.extend(pending));
             json!({"ok": true, "queued": queued, "applied_at": "the end of the current iteration or step"})
         }
+        "tables" | "rows" => table_answer(dir, &req),
         other => refuse(&format!(
-            "unknown operation `{other}` (status, stop, restart, set)"
+            "unknown operation `{other}` (status, stop, restart, set, tables, rows)"
         )),
     }
 }
@@ -301,6 +398,7 @@ impl Port {
         live.begin();
         let thread = {
             let (done, live, interrupts) = (done.clone(), live.clone(), interrupts.clone());
+            let dir = dir.to_path_buf();
             std::thread::spawn(move || {
                 for conn in listener.incoming() {
                     if done.load(Ordering::SeqCst) {
@@ -313,7 +411,7 @@ impl Port {
                         .take(1 << 16)
                         .read_line(&mut line);
                     let answer = match read {
-                        Ok(n) if n > 0 => handle(&line, &token, &live, &interrupts),
+                        Ok(n) if n > 0 => handle(&line, &token, &dir, &live, &interrupts),
                         _ => json!({"ok": false, "code": "TOOL007", "error": "no request"}),
                     };
                     let _ = writeln!(s, "{answer}");
@@ -417,6 +515,26 @@ mod tests {
         std::io::BufReader::new(&c).read_line(&mut line).unwrap();
         assert!(line.contains("\"ok\":false"));
         assert!(!live.stop_requested());
+        // the tables: whole rows only, the header with `after = 0`
+        std::fs::write(
+            dir.join("monitors.csv"),
+            "# format = \"foehncraft-monitors\"\niteration,a\n1,2e0\n2,3e0\n3,4",
+        )
+        .unwrap();
+        let t = request(&dir, json!({"op": "tables"})).unwrap();
+        assert_eq!(t["tables"][0]["table"], "monitors");
+        assert_eq!(t["tables"][0]["rows_total"], 2);
+        let r = request(&dir, json!({"op": "rows", "table": "monitors", "after": 0})).unwrap();
+        assert_eq!(
+            r["header"],
+            "# format = \"foehncraft-monitors\"\niteration,a\n"
+        );
+        assert_eq!(r["lines"], json!(["1,2e0", "2,3e0"]));
+        let r = request(&dir, json!({"op": "rows", "table": "monitors", "after": 1})).unwrap();
+        assert_eq!(r["lines"], json!(["2,3e0"]));
+        assert!(r.get("header").is_none());
+        let r = request(&dir, json!({"op": "rows", "table": "../x", "after": 0})).unwrap();
+        assert_eq!(r["code"], "RUN026");
         request(&dir, json!({"op": "stop"})).unwrap();
         assert!(live.stop_requested());
         #[cfg(unix)]
