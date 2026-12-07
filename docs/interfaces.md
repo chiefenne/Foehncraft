@@ -67,7 +67,7 @@ The limits may change during a run (a re-read of the case file, D40).
 
 | File | Format | Contents |
 |---|---|---|
-| `result.json` | `foehncraft.result` | The result summary (D62): status, exit code, stop, overrides, provenance, diagnostics, one entry per solve (mesh hash, iterations, residuals, mass imbalance, boundaries, coefficients, errors, transient summary), observed orders, the discretisation uncertainty of a sweep of three or more meshes or time steps (`uncertainty`, D67: per quantity the values, ratios, order, extrapolated value, band, GCI and verdict), the output files with sizes and SHA-256 hashes, and `limitations` (D199: `code` LIM001 to LIM006, `feature`, `message`; below). No timings: two identical runs give the same bytes. |
+| `result.json` | `foehncraft.result` | The result summary (D62): status, exit code, stop, overrides, provenance, diagnostics, one entry per solve (mesh hash, iterations, residuals, mass imbalance, boundaries, coefficients, errors, transient summary, the last values of the `[[monitor]]` tables as `monitors`, D425), observed orders, the discretisation uncertainty of a sweep of three or more meshes or time steps (`uncertainty`, D67: per quantity the values, ratios, order, extrapolated value, band, GCI and verdict), the output files with sizes and SHA-256 hashes, and `limitations` (D199: `code` LIM001 to LIM006, `feature`, `message`; below). No timings: two identical runs give the same bytes. |
 | `run.jsonl` | `foehncraft.run_record` | The run record (D69), one JSON object per line, flushed at every log line, so it can be followed while the run goes on (`tail -f`). |
 | `flow.log`, `flow.md`, `flow.json` | | The log and the report for people, with timings. |
 | `fields.vtkhdf`, `fields_N.vtkhdf` | VTKHDF 2.x | Fields, with the root attributes `foehncraft_format`, `foehncraft_format_version`, `foehncraft_version`, `case`, `units` and `step`/`time` or `iteration`. The derived fields of `[output] derived` (D72) are cell datasets of the `internal` block, as the passive scalars (`[scalars.<name>]`, one dataset per scalar under its name, and `<name>_error` with an `exact` solution); the wall shear stress and y⁺ are cell datasets of the boundary blocks (one value per boundary face, zero off walls). `units` names every dataset. |
@@ -77,6 +77,7 @@ The limits may change during a run (a re-read of the case file, D40).
 | `events.csv` | `foehncraft-events` version 2 | Runs on a motion bundle that pass an event (engine stage EN1): one row per hand-over between two epoch meshes: `event,step,time,crank_angle,from,to,cells_from,cells_to,rows,pairs`, the closure of the transfer file `closure_rows,closure_columns,closure_moments,closure_identity`, `levels` (time levels handed over), `limited_velocity,limited_density`, `faces_kept,faces`, then before and after the event `volume_*`, `mass_*`, `momentum_x_*` to `momentum_z_*`, `kinetic_*`, `<scalar>_*` (Σ ρ φ V) and `p0_*`, and the flux repair `continuity_before,continuity_after,repair_iterations,kept_flux_change,boundary_flow`. The same rows are `transient.mesh_motion.events` of `result.json`. |
 | `balance.csv` | `foehncraft-balance` | The conservation ledger (D88, D89, below): one row per time step (every `output.history_every`) or per balance table of a steady run and its final state. |
 | `heat.csv` | `foehncraft-heat` | Transient runs with the energy equation (stage 7d6): one row per time step (every `output.history_every`), `step,time,conduction,convection,source,storage`, the heat stored per region `<region>_storage` (`fluid` first), the heat flow into the fluid through each interface `interface-<region>_heat`, `imbalance` (conduction + convection + source − storage, W) and `relative` (over the largest heat flow). |
+| `monitors.csv` | `foehncraft-monitors` version 2 | Runs with `[[monitor]]` (D425): `iteration` (steady, every outer iteration or every `[monitors] every`) or `step,time` (transient, every `output.monitor_every` steps or at `monitor_interval`, or every `[monitors] every`), then one column per monitor under its name; a force as `<name>.x`, `.y`, `.z` and with `parts = true` `.pressure_x` … `.viscous_z`. The header gives the unit, the label and the group `monitor` of each column. The last row is `solves[].monitors` of `result.json` (`name`, `unit`, `value` per column). Sums are exact (D84): the same bytes on any thread count and over a restart. |
 | `balance.svg` | SVG | Bars of the kinetic-energy terms at the end: of the final state (steady, W) or over the run (transient, J). `tools/plot/balance_chart.py` draws the time histories of a transient `balance.csv`. |
 | `spray.csv` | `foehncraft-spray` | Runs with `[spray]` (SP1, D265): one row per time step, the mass book (`parcels`, `injected_kg`, `in_flow_kg`, `deposited_kg`, `escaped_kg`, `lost_kg`, `lost_parcels`, `rebounds`, `substeps`), the centre of mass of the liquid in the flow `com_x`, `com_y`, `com_z`, its Sauter diameter `d32_m`, and per injector `<name>.parcels`, `<name>.in_flow_kg`, `<name>.penetration_m` (the length within which `[spray] penetration_fraction` of its liquid lies, along the injector axis or radial) and `<name>.farthest_m`. |
 | `spray/parcels_N.vtkhdf` | VTKHDF 2.x PolyData, `foehncraft.parcels` | The parcels of step N as vertices: point fields `velocity`, `diameter`, `droplets` (droplets per parcel), `age`, `parcel_id`, `injector` (the index of the injector in the order of the case) and `parcel_number` (the running number of the parcel within its injector, the low 48 bits of the identity, exact as a double where `parcel_id` of the fog slot 65535 is not); root attributes `case`, `step`, `time`, `liquid`, `liquid_density`, `parcels`, `units`. Read by `foehncraft.read_parcels` and `foehn call post.droplets`. |
@@ -165,6 +166,39 @@ step,time,momentum_x,cg
   and `# units: <free text>`. Python `foehncraft.read_header` (and
   `Result.header`) reads both versions; `read_csv` skips the `#` lines of
   either.
+
+### Reading flow.log (D425)
+
+`flow.log` is written for people, but its tables can be read by a program
+(the MurmelCraft run monitor does when a run has no table files yet). The
+line ` %FOEHN-I-LOG, table layout 1` follows the banner; layout 1 is:
+
+1. A table starts at a line whose first word is `Iter` (steady) or `Step`
+   (transient): the row of column names. The line above it holds the group
+   titles (`-- scaled residuals ---`). A new `Iter` or `Step` line replaces
+   the columns (the header is printed again every `[log] header_every`
+   rows and when `log.columns` changes, D214).
+2. A row is a line whose first word is a whole number (the iteration or
+   step) below such a header. Its values hold no spaces: numbers (`7.07E-01`,
+   `5.0000E-04`, `0.425`, `21`) or `-` for a value the run does not have at
+   that row. Split it at runs of spaces.
+3. The columns are right-aligned: a value ends at the same character as its
+   column name. The name of a column is the header text between the end of
+   the previous value and the end of its own, trimmed; so a name may hold a
+   space (`Time [s]`, `Torque rotor`).
+4. At `[log] detail = "full"` a transient log prints, for each logged step,
+   a table of its outer iterations, headed `Outer`, between the step rows.
+   Its rows end at the next blank line and belong to no step table.
+5. Every other line is not a row and does not end a table: frames (lines in
+   `*`), messages (` %FOEHN-<severity>-<FILE>, text`), `balance` lines, blank
+   lines.
+
+The values are rounded to the digits printed (`[log] digits`); the table
+files hold them in full. `run.jsonl` names every column by its full id
+(`columns` rows, D214), so `monitor.lid_force` stands where the log prints
+`lid_force`. The test `crates/foehncraft-flow/tests/log_tables.rs` reads
+logs this way and compares them with the table files. A layout that breaks
+a rule above gets the next number.
 
 ### Byte-identical output (D84)
 
@@ -836,6 +870,8 @@ connection, the token in every request:
 | `{"token": …, "op": "status"}` | `foehn.run-status`: `state` (`running`, `finished`), `pid`, `wall_time`, `stop_requested`, `last` (the last `iteration` or `step` row of the run record: residuals, linear iterations), `control` (what the run did with the requests so far), `pending` |
 | `{"token": …, "op": "stop"}` | the run stops at the end of the current iteration or step, as at `.stop`: restart file, final output, exit code 3, `RUN022` |
 | `{"token": …, "op": "restart"}` | `restart.h5` at the end of the current iteration or step, the run goes on |
+| `{"token": …, "op": "tables"}` | `tables`: one entry per `*.csv` of the output directory with `table` (the file name without `.csv`), `file` and `rows_total` (D425) |
+| `{"token": …, "op": "rows", "table": "monitors", "after": N}` | `table`, `file`, `rows_total`, `lines` (the CSV rows after the first `N`, at most 20 000; `more` when there are others) and, when `N` is 0, `header` (the comment lines and the header row). Read from the file: a row is answered once it is on disk (every log line, D425), a last line still being written is left out, and the solver is never held up. A table the run does not write is `RUN026`. |
 | `{"token": …, "op": "set", "set": {"key": value}}` | the settings are queued (`queued`); only the keys a re-read of the case file may change (D40), never `run.limits.*`: a run's limits are the person's, an assistant cannot raise its own |
 
 Everything is applied after an iteration or step, like the control files

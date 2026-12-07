@@ -542,6 +542,15 @@ validated range, one mesh only, …) in its report and its JSON result.
   spray cooler from one question: the assistant writes the case, runs it
   three times and answers with the water flow, the outlet temperature
   across the duct and the limitations ([gallery 316](gallery/runs.md#spray-cooler-chat)).
+- **Monitors and tables a viewer can read (D425).** `[[monitor]]` follows
+  forces, torques, power, mass and volume flows, heat flow and flux,
+  averages, extremes, integrals, coefficients and expressions in
+  `monitors.csv`, the log (`monitor.<name>`) and `result.json`. Every CSV
+  table starts with a TOML header (version 2: unit, label and group of each
+  column), reaches the disk with each log line and continues over a
+  restart; `flow.log` names its table layout, and the control port answers
+  `tables` and `rows` ([gallery 402](gallery/runs.md#monitors),
+  [recipe 402](recipes/runs.md#monitors)).
 - **Model-correction fields (D104).** `[corrections]` takes a per-cell
   multiplier β on the production of k and added sources of the k, ω or ε
   and momentum equations, as numbers, expressions of x, y, z, cell fields

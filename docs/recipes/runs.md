@@ -17,6 +17,7 @@ Part of the [Recipes](../recipes.md): restart, stop and steer runs, drive runs f
 | 177 | [Watch and steer a running case](#control-port) |
 | 181 | [Let an assistant run a parameter study](#heat-sink-study) |
 | 316 | [Ask an assistant an engineering question: size a spray cooler](#spray-cooler-chat) |
+| 402 | [Follow quantities of your own while a run goes](#monitors) |
 
 ---
 
@@ -697,5 +698,67 @@ calls:
 
 Its case files are in `examples/cases/tools/mcp/spray_cooler/`; start from
 `spray_cooler.toml` for a duct of your own.
+
+[↑ back to top](#run-control-and-health)
+
+<a id="monitors"></a>
+## 402. Follow quantities of your own while a run goes
+
+Name what you want to watch in the case file, one `[[monitor]]` table each.
+`name` is the column (lower-case letters, digits and `_`); `quantity` one
+of `force`, `torque`, `power`, `heat_flow`, `heat_flux`, `mass_flow`,
+`volume_flow`, `area_average`, `mass_average`, `min`, `max` over
+`boundaries`, `volume_average`, `volume_integral` over a `zone` or
+`region`, or `coefficient` of a force or torque monitor (`of`,
+`direction` or `length`, `area`); or leave `quantity` out and write an
+`expression` of other monitors (a force as `<name>_x`) and `[constants]`.
+
+```toml
+[[monitor]]
+name = "drag"
+quantity = "force"
+boundaries = ["cylinder"]
+
+[[monitor]]
+name = "outflow"
+quantity = "mass_flow"
+boundaries = ["outlet"]
+
+[[monitor]]
+name = "drag_coefficient"
+expression = "drag_x / (0.5 * 1.0 * 1.0^2 * 0.1 * 0.01)"
+
+[monitors]
+every = 5          # a row every 5 iterations or steps (default: every
+                   # iteration, every output.monitor_every steps)
+
+[log]
+columns = ["residual.momentum", "residual.continuity", "monitor.drag_coefficient"]
+```
+
+Check the case first: `foehn flow case.toml --check` lists the monitors and
+the size of `monitors.csv`, and a wrong monitor stops with its code
+(MON001 name, MON002 quantity, MON003 boundary or zone, MON004 a missing
+key, MON005 field, MON006 expression, MON007 a quantity the physics cannot
+give). During the run `monitors.csv` grows with every log line; at the end
+the last values are in the log and in `result.json`.
+
+Read them in Python, with their units:
+
+```python
+from foehncraft import Result
+r = Result("output/monitors_tc")
+torque = r.monitors("torque_inner")          # iteration and the column
+units = r.header("monitors")["columns"]      # unit, label, group per column
+```
+
+Or ask a running case (started with `--control-port`) for the rows it has
+written since the last look: `{"op": "rows", "table": "monitors", "after":
+120}` ([interfaces](../interfaces.md#live-control-port-l19)). Try it on the
+gallery example:
+
+```
+target/release/foehn flow examples/cases/flow/monitors_taylor_couette.toml --out output/monitors_tc
+```
 
 [↑ back to top](#run-control-and-health)

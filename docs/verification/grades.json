@@ -1519,6 +1519,35 @@
    "range": {}
   },
   {
+   "id": "run.monitors",
+   "title": "User monitors: forces, torques, power, flows, heat and averages in monitors.csv, the log and result.json",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "monitors on several ranks and on the GPU are not checked against a CPU run (they read the gathered or downloaded state)",
+    "volume quantities over a zone of a conjugate case and a sliding mesh are not tested"
+   ],
+   "range": {}
+  },
+  {
+   "id": "run.streamed-tables",
+   "title": "Tables that grow while the run goes: every row on disk at the next log line, a restart continues them",
+   "grade": "verified",
+   "why": [],
+   "gaps": [],
+   "range": {}
+  },
+  {
+   "id": "run.log-tables",
+   "title": "A log a program can read: the table layout line and tables that give the values of the CSV files",
+   "grade": "verified",
+   "why": [],
+   "gaps": [],
+   "range": {}
+  },
+  {
    "id": "run.start-values",
    "title": "Start values per region and per fluid part",
    "grade": "partial",
