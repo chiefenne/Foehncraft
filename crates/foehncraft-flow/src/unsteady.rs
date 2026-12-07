@@ -3580,6 +3580,18 @@ fn run_one<F: FnMut(&str)>(
             if let Some(r) = reports.as_mut() {
                 r.flush()?;
             }
+            // (D425: every table that grows during the run)
+            for f in [
+                spray_csv.as_mut(),
+                vof_csv.as_mut(),
+                chem_csv.as_mut(),
+                fog_csv.as_mut(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                f.flush()?;
+            }
         }
         last_balance = Some(bal);
         let mut req = control.check(n, case.run.reread_every);
