@@ -430,7 +430,7 @@ Category `mesh`, action `read`, version 1.
 
 Move a motion bundle through its cycle without flow, as a run would: check positive volumes, the space conservation law, the certificate and the expected volumes.
 
-Category `mesh`, action `write-files`, version 1.
+Category `motion`, action `write-files`, version 1.
 
 ### Input
 
@@ -457,7 +457,7 @@ Category `mesh`, action `write-files`, version 1.
 
 Write an example motion bundle (a box-shaped chamber with a piston on a crank: one epoch, or with `layers` several epochs with layer events and transfer files) for the reader, the replay, the hand-over between epochs and the gallery.
 
-Category `mesh`, action `write-files`, version 1.
+Category `motion`, action `write-files`, version 1.
 
 ### Input
 
@@ -1156,7 +1156,7 @@ Category `study`, action `start-run`, version 1.
 
 Run the benchmark suite: the suite cases on a ladder of mesh sizes with a fixed iteration count, a check value against a reference, stops at the memory limit, one bench.json per run (benchmarks/README.md).
 
-Category `study`, action `start-run`, version 1.
+Category `bench`, action `start-run`, version 1.
 
 ### Input
 

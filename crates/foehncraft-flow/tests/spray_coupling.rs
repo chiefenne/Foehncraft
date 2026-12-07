@@ -528,9 +528,12 @@ fn dispersion_gives_the_same_bits_on_any_number_of_threads() {
                     let name = format!("dispersion{n}");
                     let d = out(&name);
                     run(&case, &name, &d, |_| {}).unwrap();
-                    // the rows, without the first line (it names the run)
+                    // the file without the line that names the run
                     let csv = std::fs::read_to_string(d.join("spray.csv")).unwrap();
-                    csv.lines().skip(1).collect::<Vec<_>>().join("\n")
+                    csv.lines()
+                        .filter(|l| !l.starts_with("# case ="))
+                        .collect::<Vec<_>>()
+                        .join("\n")
                 })
         })
         .collect();
