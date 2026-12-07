@@ -795,7 +795,9 @@ pub struct OutputSection {
     /// D183), wall-distance, wall-shear-stress, y-plus, wall-heat-flux,
     /// heat-transfer-coefficient, nusselt-number (with `[energy]`: the wall
     /// heat values, stage 7), turbulence-features (with a turbulence model:
-    /// the invariant features of D166).
+    /// the invariant features of D166), cell-diagnostics (the mass
+    /// imbalance and the worst face quality of each cell, to find where a
+    /// run has trouble).
     pub derived: Vec<crate::derived::Derived>,
     /// Reference values of the pressure coefficient and the Nusselt number.
     pub reference: crate::derived::ReferenceValues,

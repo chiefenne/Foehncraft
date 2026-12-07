@@ -62,19 +62,69 @@ def judge_run(code, out):
     return abs(dist) <= 30.0, f"Np {np_:.3f} ({dist:+.0f} % vs paper {NP_PAPER}), shaft power {p:.2f} W"
 
 
+def cell_field(path, name):
+    """The cell dataset `name` of a VTKHDF file (needs h5py and numpy)."""
+    import h5py
+    found = []
+    with h5py.File(path, "r") as f:
+        f.visititems(lambda n, o: found.append(o[()]) if n.split("/")[-1] == name and "CellData" in n and hasattr(o, "shape") else None)
+    if not found:
+        raise ValueError(f"no cell field {name} in {path}")
+    return found[0]
+
+
+def diagnose(a, foehn, mesh):
+    """Mesh check, then a short run; prints where the worst cells are (VTKHDF files for MurmelCraft)."""
+    import numpy as np
+    mdir = WORK / "diagnose_mesh"
+    step("mesh check (quality fields, mesh.vtkhdf)", [str(foehn), "mesh", str(mesh), "--out", str(mdir)], run_ok)
+
+    def judge_mesh(code, out):
+        sk = cell_field(mdir / "mesh.vtkhdf", "skewness")
+        no = cell_field(mdir / "mesh.vtkhdf", "non_orthogonality")
+        return code == 0, f"skewness max {sk.max():.2f} ({(sk > 0.9).sum()} cells above 0.9), non-orthogonality max {no.max():.0f} deg ({(no > 70).sum()} cells above 70)"
+    step("mesh quality numbers", ["true"], judge_mesh)
+    out = WORK / "diagnose_run"
+    shutil.rmtree(out, ignore_errors=True)
+
+    def judge_diag(code, text):
+        f = out / "fields.vtkhdf"
+        if not f.exists():
+            return False, "no fields.vtkhdf written"
+        mi = np.abs(cell_field(f, "mass_imbalance"))
+        sk = cell_field(f, "skewness")
+        cx = cell_field(f, "mass_imbalance")
+        worst = int(np.argmax(mi))
+        return True, f"mass imbalance max {mi.max():.2e} (cell {worst}), {(mi > 1e-3).sum()} cells above 1e-3; skewness max {sk.max():.2f}; open {f} in MurmelCraft"
+    step(f"run {a.models.split(',')[0]} {a.iterations} iterations with cell diagnostics",
+         [str(foehn), "flow", str(CASE / "case.toml"), "--set", f"mesh.file={mesh}", "--set", f"turbulence.model={a.models.split(',')[0]}",
+          "--set", f"solver.max_iterations={a.iterations}", "--set",
+          'output.derived=["cell-diagnostics","y-plus","wall-distance","relative-velocity"]', "--out", str(out)],
+         lambda c, t: judge_diag(0, t))
+    bad = results.count(False)
+    print(f"ALL {len(results)} STEPS PASSED" if not bad else f"{bad} OF {len(results)} STEPS FAILED")
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", default="realizable-k-epsilon,k-omega-sst")
     ap.add_argument("--level", type=int, default=0)
     ap.add_argument("--iterations", type=int, default=2000)
     ap.add_argument("--baffles", default="flat")
+    ap.add_argument("--diagnose", action="store_true",
+                    help="mesh check plus a short run (--iterations, default 10 here) that writes the cell diagnostics, then stop")
     a = ap.parse_args()
+    if a.diagnose and "--iterations" not in sys.argv:
+        a.iterations = 10
     WORK.mkdir(parents=True, exist_ok=True)
     foehn = REPO / "target" / "release" / "foehn"
     step("build foehn (release)", ["cargo", "build", "--release", "-p", "foehncraft-cli"], run_ok)
     mesh = WORK / f"tank_{a.baffles}_L{a.level}.msh"
     step(f"mesh {a.baffles} level {a.level}", [sys.executable, str(CASE / "mesh.py"), "--baffles", a.baffles,
          "--level", str(a.level), "--out", str(WORK)], lambda c, o: (c == 0 and mesh.exists(), o.strip().splitlines()[-1].split(": ")[-1] if c == 0 else "failed"))
+    if a.diagnose:
+        return diagnose(a, foehn, mesh)
     for model in a.models.split(","):
         out = WORK / f"run_{model}"
         shutil.rmtree(out, ignore_errors=True)
