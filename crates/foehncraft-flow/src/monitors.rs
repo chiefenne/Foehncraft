@@ -1160,6 +1160,22 @@ pub fn rows(case: &FlowCase, steps: usize) -> usize {
     steps / every + 1
 }
 
+/// The entry of `monitors.csv` in the outputs block of the log: the
+/// monitors and the size for a run of `steps`; `None` without monitors.
+pub fn output_line(case: &FlowCase, steps: usize) -> Option<String> {
+    if case.monitors.is_empty() {
+        return None;
+    }
+    let rows = rows(case, steps);
+    let cols = column_count(case);
+    let bytes = rows * (12 + 16 * cols) + 400 + 120 * cols;
+    Some(format!(
+        "{} monitor(s), {cols} columns, up to {rows} rows, about {} kB",
+        case.monitors.len(),
+        bytes.div_ceil(1000)
+    ))
+}
+
 /// The lines of `--check` and the run's summary: the monitors with their
 /// unit, and the estimated size of `monitors.csv` for `rows` rows.
 pub fn check_lines(case: &FlowCase, rows: usize) -> Vec<String> {

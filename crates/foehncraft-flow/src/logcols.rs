@@ -192,6 +192,17 @@ impl MachineQ {
     }
 }
 
+/// The layout of the iteration and step tables of `flow.log` (D425 part
+/// 4), announced after the banner by [`layout_line`]: a reader that knows
+/// this number can take the tables apart (docs/interfaces.md, "Reading
+/// flow.log"). It goes up when that description stops holding.
+pub const LOG_LAYOUT: u32 = 1;
+
+/// The line ` %FOEHN-I-LOG, table layout 1` after the banner.
+pub fn layout_line() -> String {
+    format!(" %FOEHN-I-LOG, table layout {LOG_LAYOUT}")
+}
+
 /// The names that `[log] columns` accepts, for the schema and the hints.
 pub const KINDS: &[&str] = &[
     "residual.momentum",

@@ -482,6 +482,7 @@ pub fn run(
         if ri == 0 {
             rep.findings = findings.clone();
             lg.frame(&crate::logblocks::banner(steer.build.as_ref(), case));
+            lg.line(&crate::logcols::layout_line());
             for n in std::mem::take(&mut steer.notes) {
                 lg.note(&n);
             }
@@ -887,6 +888,9 @@ fn files_frame(
                 }
             ),
         );
+    }
+    if let Some(l) = crate::monitors::output_line(case, steps) {
+        f.push_kv("monitors.csv", l);
     }
     if !o.probes.is_empty() {
         f.push_kv(

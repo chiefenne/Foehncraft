@@ -3176,6 +3176,7 @@ pub fn run_steered(
         steer.set_cells(nc, usize::from(case.run.backend != "cpu"));
         if li == 0 {
             lg.frame(&crate::logblocks::banner(steer.build.as_ref(), &case));
+            lg.line(&crate::logcols::layout_line());
             for n in std::mem::take(&mut steer.notes) {
                 lg.note(&n);
             }
@@ -5125,6 +5126,9 @@ pub(crate) fn files_frame(
         "boundaries.csv",
         "area, mass flow, pressure and force per boundary",
     );
+    if let Some(l) = crate::monitors::output_line(case, case.solver.max_iterations) {
+        f.push_kv("monitors.csv", l);
+    }
     f.push_kv("residuals.svg", "residual history");
     f
 }
