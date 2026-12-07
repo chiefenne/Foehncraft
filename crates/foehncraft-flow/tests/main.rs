@@ -30,6 +30,7 @@ mod energy;
 mod engine_bundle;
 mod fluids;
 mod health;
+mod table_stream;
 mod heat_pipe;
 mod immersed;
 mod inlet_table;
