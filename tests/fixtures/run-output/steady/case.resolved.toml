@@ -1,0 +1,308 @@
+case_format = "0.7"
+
+[mesh]
+merge_nodes = false
+scale = 1.0
+polyhedral = false
+renumber = "none"
+seed = 2026
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [
+    0.0,
+    0.0,
+    0.0,
+]
+upper = [
+    1.0,
+    1.0,
+    0.0625,
+]
+cells = [
+    16,
+    16,
+    1,
+]
+refine = 0
+perturb = 0.0
+seed = 2026
+
+[mesh.generate.grading.x]
+ratio = 1.0
+symmetric = false
+
+[mesh.generate.grading.y]
+ratio = 1.0
+symmetric = false
+
+[mesh.generate.grading.z]
+ratio = 1.0
+symmetric = false
+
+[mesh.boundaries]
+
+[fluid]
+density = 1.0
+viscosity = 0.01
+pressure_values = "gauge"
+
+[flow]
+convection = true
+body_force = [
+    0.0,
+    0.0,
+    0.0,
+]
+frame_rotation = [
+    0.0,
+    0.0,
+    0.0,
+]
+
+[initial]
+velocity = [
+    0.0,
+    0.0,
+    0.0,
+]
+pressure = 0.0
+potential_flow = false
+from_analytic = false
+
+[pressure]
+reference_value = 0.0
+
+[boundary.xmax]
+type = "wall"
+velocity = [
+    0.0,
+    0.0,
+    0.0,
+]
+
+[boundary.xmin]
+type = "wall"
+velocity = [
+    0.0,
+    0.0,
+    0.0,
+]
+
+[boundary.ymax]
+type = "wall"
+velocity = [
+    1.0,
+    0.0,
+    0.0,
+]
+
+[boundary.ymin]
+type = "wall"
+velocity = [
+    0.0,
+    0.0,
+    0.0,
+]
+
+[boundary.zmax]
+type = "symmetry"
+
+[boundary.zmin]
+type = "symmetry"
+
+[[monitor]]
+name = "lid_force"
+quantity = "force"
+boundaries = ["ymax"]
+parts = true
+
+[[monitor]]
+name = "mean_speed"
+quantity = "volume_average"
+zone = "fluid"
+field = "speed"
+
+[[monitor]]
+name = "max_speed_bottom"
+quantity = "max"
+boundaries = ["ymin"]
+field = "speed"
+
+[[monitor]]
+name = "lid_drag_coefficient"
+expression = "lid_force_x / (0.5 * 1.0 * 1.0 * 0.0625)"
+
+[solver]
+pressure_gradient = "least-squares"
+face_velocity = "interpolated"
+transposed_stress = "full"
+remediation = "auto"
+skewness_limit = 0.9
+operator_tolerance = 0.01
+nonorth_correction = true
+max_iterations = 40
+tolerance = 0.000000000001
+amg_rebuild = 10
+log_every = 5
+correctors = 2
+outer_iterations = 1
+corrector = "auto"
+outer_tolerance = 0.000001
+extrapolation = true
+
+[solver.momentum]
+scheme = "linear-upwind"
+central_blending = 1.0
+central_bounding = 0.1
+limiter = "none"
+limiter_k = 5.0
+max_iter = 50
+
+[solver.pressure]
+max_iter = 100
+preconditioner = "amg"
+
+[solver.pressure.amg]
+aggregation = "smoothed"
+strength = 0.04
+smoother = "chebyshev"
+degree = 2
+chebyshev_interval = [
+    0.1,
+    1.1,
+]
+jacobi_weight = 1.3333333333333333
+prolongation_weight = 1.3333333333333333
+max_coarse = 256
+max_levels = 20
+power_iterations = 20
+precision = "mixed"
+
+[solver.coupled]
+tolerance = 0.1
+max_iter = 30
+momentum_sweep = "multigrid"
+momentum_cycles = 1
+momentum_reuse = 0.02
+momentum_tolerance = 0.01
+momentum_max_iter = 10
+pressure_tolerance = 0.3
+pressure_max_iter = 20
+pressure_reuse = 0.05
+
+[solver.coupled.multigrid]
+strength = 0.3
+restriction_strength = 0.05
+drop_tolerance = 0.0001
+max_coarse = 64
+max_levels = 30
+precision = "mixed"
+
+[solver.pseudo_time]
+factor = 1.0
+momentum = true
+
+[solver.scalar]
+scheme = "linear-upwind"
+central_blending = 1.0
+central_bounding = 0.1
+limiter = "venkatakrishnan"
+limiter_k = 5.0
+limiter_function = "r3"
+limiter_epsilon = 0.01
+limiter_epsilon_scaling = "domain"
+limiter_relaxation = 0.5
+bounded = false
+max_iter = 50
+sweeps = 1
+preconditioner = "jacobi"
+
+[solver.energy]
+scheme = "linear-upwind"
+central_blending = 1.0
+central_bounding = 0.1
+limiter = "venkatakrishnan"
+limiter_k = 5.0
+limiter_function = "r3"
+limiter_epsilon = 0.01
+limiter_epsilon_scaling = "domain"
+limiter_relaxation = 0.5
+bounded = false
+max_iter = 50
+sweeps = 1
+preconditioner = "jacobi"
+
+[solver.turbulence]
+scheme = "linear-upwind"
+limiter = "venkatakrishnan"
+limiter_k = 0.0
+max_iter = 50
+viscosity_relaxation = 1.0
+reuse = 0.02
+
+[solver.elliptic]
+max_iter = 100
+preconditioner = "amg"
+
+[verification]
+levels = []
+require_convergence = false
+time_steps = []
+
+[run]
+backend = "cpu"
+ptx = "target/nvptx64-nvidia-cuda/release/foehncraft_ptx_kernels.ptx"
+restart_every = 0
+restart_at = []
+restart_times = []
+restart_final = true
+reread_every = 0
+
+[run.limits]
+
+[output]
+vtkhdf = false
+history_every = 1
+wall_csv = false
+lines = []
+fields_every = 0
+fields_at = []
+fields_times = []
+monitor_every = 1
+derived = []
+
+[[output.probes]]
+name = "centre"
+point = [
+    0.5,
+    0.5,
+    0.03125,
+]
+
+[output.reference]
+pressure = 0.0
+
+[balance]
+every = 20
+tolerance_step = 0.00000001
+tolerance_run = 0.0001
+tolerance_energy = 0.01
+action = "warn"
+
+[log]
+style = "asterisk"
+header_every = 40
+columns = [
+    "residual.momentum",
+    "residual.continuity",
+    "monitor.lid_force",
+    "monitor.mean_speed",
+]
+digits = 3
+detail = "full"
+
+# resolved property program (D94): T = 293.15 K, p = 101325 Pa, database be977be1b97a3781
+#   fluid [(fluid shorthand)] density = 1.0  (1.0)
+#   fluid [(fluid shorthand)] viscosity = 0.01  (0.01)

@@ -1,0 +1,25 @@
+# format = "foehncraft-boundaries"
+# version = 2
+# foehncraft = "1.6.0"
+# case = "steady_cavity_monitors"
+# solve = "steady"
+# index = "boundary"
+# iteration = 40
+#
+# [columns]
+# boundary      = { role = "index", label = "Boundary name", group = "index" }
+# type          = { label = "Boundary type", group = "boundary" }
+# area          = { unit = "m²", label = "Area", group = "boundary" }
+# mass_flow     = { unit = "kg/s", label = "Mass flow, positive out of the domain", group = "boundary" }
+# mean_pressure = { unit = "Pa", label = "Area-mean pressure", group = "boundary" }
+# force_x       = { unit = "N", label = "Force of the fluid on the boundary, x", group = "force" }
+# force_y       = { unit = "N", label = "Force of the fluid on the boundary, y", group = "force" }
+# force_z       = { unit = "N", label = "Force of the fluid on the boundary, z", group = "force" }
+# torque        = { unit = "N m", label = "Torque about the axis of its rotor", group = "force" }
+boundary,type,area,mass_flow,mean_pressure,force_x,force_y,force_z,torque
+xmin,wall,6.25e-2,0e0,-4.324356866554313e-2,2.8591058095226033e-3,1.2878079406770334e-3,0e0,
+xmax,wall,6.25e-2,0e0,7.87447202283821e-2,5.210239056699029e-3,-2.560761072340823e-3,0e0,
+ymin,wall,6.25e-2,0e0,2.845936979495355e-3,-1.9113355846416103e-4,-1.7727582548851225e-4,0e0,
+ymax,wall,6.25e-2,0e0,2.0112638927966865e-2,-7.883916477628214e-3,1.4548366966585478e-3,0e0,
+zmin,symmetry,1e0,0e0,-1.2968998086816261e-2,0e0,0e0,1.2968998086816261e-2,
+zmax,symmetry,1e0,0e0,-1.296899808681627e-2,0e0,0e0,-1.296899808681627e-2,

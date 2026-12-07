@@ -1,0 +1,345 @@
+
+*************************************************************************************************************************************
+*                                                                                                                                   *
+*             _____                   _______                   _____                    _____                    _____             *
+*            /\    \                 /::\    \                 /\    \                  /\    \                  /\    \            *
+*           /::\    \               /::::\    \               /::\    \                /::\____\                /::\____\           *
+*          /::::\    \             /::::::\    \             /::::\    \              /:::/    /               /::::|   |           *
+*         /::::::\    \           /::::::::\    \           /::::::\    \            /:::/    /               /:::::|   |           *
+*        /:::/\:::\    \         /:::/~~\:::\    \         /:::/\:::\    \          /:::/    /               /::::::|   |           *
+*       /:::/__\:::\    \       /:::/    \:::\    \       /:::/__\:::\    \        /:::/____/               /:::/|::|   |           *
+*      /::::\   \:::\    \     /:::/    / \:::\    \     /::::\   \:::\    \      /::::\    \              /:::/ |::|   |           *
+*     /::::::\   \:::\    \   /:::/____/   \:::\____\   /::::::\   \:::\    \    /::::::\    \   _____    /:::/  |::|   | _____     *
+*    /:::/\:::\   \:::\    \ |:::|    |     |:::|    | /:::/\:::\   \:::\    \  /:::/\:::\    \ /\    \  /:::/   |::|   |/\    \    *
+*   /:::/  \:::\   \:::\____\|:::|____|     |:::|    |/:::/__\:::\   \:::\____\/:::/  \:::\    /::\____\/:: /    |::|   /::\____\   *
+*   \::/    \:::\   \::/    / \:::\    \   /:::/    / \:::\   \:::\   \::/    /\::/    \:::\  /:::/    /\::/    /|::|  /:::/    /   *
+*    \/____/ \:::\   \/____/   \:::\    \ /:::/    /   \:::\   \:::\   \/____/  \/____/ \:::\/:::/    /  \/____/ |::| /:::/    /    *
+*             \:::\    \        \:::\    /:::/    /     \:::\   \:::\    \               \::::::/    /           |::|/:::/    /     *
+*              \:::\____\        \:::\__/:::/    /       \:::\   \:::\____\               \::::/    /            |::::::/    /      *
+*               \::/    /         \::::::::/    /         \:::\   \::/    /               /:::/    /             |:::::/    /       *
+*                \/____/           \::::::/    /           \:::\   \/____/               /:::/    /              |::::/    /        *
+*                                   \::::/    /             \:::\    \                  /:::/    /               /:::/    /         *
+*                                    \::/____/               \:::\____\                /:::/    /               /:::/    /          *
+*                                     ~~                      \::/    /                \::/    /                \::/    /           *
+*                                                              \/____/                  \/____/                  \/____/            *
+*                                                                                                                                   *
+*               _____                    _____                    _____                    _____                _____               *
+*              /\    \                  /\    \                  /\    \                  /\    \              /\    \              *
+*             /::\    \                /::\    \                /::\    \                /::\    \            /::\    \             *
+*            /::::\    \              /::::\    \              /::::\    \              /::::\    \           \:::\    \            *
+*           /::::::\    \            /::::::\    \            /::::::\    \            /::::::\    \           \:::\    \           *
+*          /:::/\:::\    \          /:::/\:::\    \          /:::/\:::\    \          /:::/\:::\    \           \:::\    \          *
+*         /:::/  \:::\    \        /:::/__\:::\    \        /:::/__\:::\    \        /:::/__\:::\    \           \:::\    \         *
+*        /:::/    \:::\    \      /::::\   \:::\    \      /::::\   \:::\    \      /::::\   \:::\    \          /::::\    \        *
+*       /:::/    / \:::\    \    /::::::\   \:::\    \    /::::::\   \:::\    \    /::::::\   \:::\    \        /::::::\    \       *
+*      /:::/    /   \:::\    \  /:::/\:::\   \:::\____\  /:::/\:::\   \:::\    \  /:::/\:::\   \:::\    \      /:::/\:::\    \      *
+*     /:::/____/     \:::\____\/:::/  \:::\   \:::|    |/:::/  \:::\   \:::\____\/:::/  \:::\   \:::\____\    /:::/  \:::\____\     *
+*     \:::\    \      \::/    /\::/   |::::\  /:::|____|\::/    \:::\  /:::/    /\::/    \:::\   \::/    /   /:::/    \::/    /     *
+*      \:::\    \      \/____/  \/____|:::::\/:::/    /  \/____/ \:::\/:::/    /  \/____/ \:::\   \/____/   /:::/    / \/____/      *
+*       \:::\    \                    |:::::::::/    /            \::::::/    /            \:::\    \      /:::/    /               *
+*        \:::\    \                   |::|\::::/    /              \::::/    /              \:::\____\    /:::/    /                *
+*         \:::\    \                  |::| \::/____/               /:::/    /                \::/    /    \::/    /                 *
+*          \:::\    \                 |::|  ~|                    /:::/    /                  \/____/      \/____/                  *
+*           \:::\    \                |::|   |                   /:::/    /                                                         *
+*            \:::\____\               \::|   |                  /:::/    /                                                          *
+*             \::/    /                \:|   |                  \::/    /                                                           *
+*              \/____/                  \|___|                   \/____/                                                            *
+*                                                                                                                                   *
+*************************************************************************************************************************************
+*   Version                            1.6.0  (build 08cc185-dirty)                                                                 *
+*   Date and time                      2026-12-07 23:35:43 UTC                                                                      *
+*   Host name                          vm                                                                                           *
+*   Platform                           linux-x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz                                           *
+*   Features                           hdf5, metis                                                                                  *
+*   Threads / backend                  4 / cpu                                                                                      *
+*************************************************************************************************************************************
+ %FOEHN-I-LOG, table layout 1
+
+     ***************************************************************************************************************************
+     *   Input and output files                                                                                                *
+     ***************************************************************************************************************************
+     *   Case file                          /home/user/Foehncraft/tests/fixtures/run-output/transient_cylinder_monitors.toml   *
+     *   Overrides (--set)                  none                                                                               *
+     *   Mesh                               generated: channel 0.75 x 0.41 m with a cylinder D = 0.1 m                         *
+     *                                      at [0.2, 0.2], O-grid 128 x 32 (around x radial), wake 26 x                        *
+     *                                      32, refine 0: 4928 cells                                                           *
+     *   Material                           constant properties of the case file                                               *
+     *   Restart from                       none                                                                               *
+     ***************************************************************************************************************************
+     *   Output directory                   /tmp/tmpi57oatso/transient                                                         *
+     *   Resolved case                      case.resolved.toml                                                                 *
+     *   Log / run record                   flow.log / run.jsonl                                                               *
+     ***************************************************************************************************************************
+     *   history.csv                        9 rows, about 1 kB                                                                 *
+     *   forces.csv                         9 rows (every 1 steps), forces on 2 wall(s)                                        *
+     *   monitors.csv                       3 monitor(s), 5 columns, up to 9 rows, about 2 kB                                  *
+     *   probes.csv                         1 probe(s), 9 rows                                                                 *
+     *   restart.h5                         about 2 MB                                                                         *
+     *   flow.md, flow.json                 report and its data                                                                *
+     *   result.json                        summary for programs (exit code, checks)                                           *
+     *   balance.csv, balance.svg           mass and energy ledger                                                             *
+     *   boundaries.csv                     area, mass flow, pressure and force per boundary                                   *
+     ***************************************************************************************************************************
+
+                       **************************************************************************************
+                       *   Run control                                                                      *
+                       **************************************************************************************
+                       *   Run mode                           transient                                     *
+                       *   Flow category                      incompressible, laminar                       *
+                       *   Algorithm                          PISO                                          *
+                       *   Time integration                   BDF2                                          *
+                       *   Time step                          5.0000E-04 s, adaptive (Courant number 0.8)   *
+                       *   Start time                         0 s                                           *
+                       *   End                                8 steps                                       *
+                       *   Correctors / outer iterations      2 / 1                                         *
+                       *   Initial field                      u = (0, 0, 0) m/s, p = 0 Pa                   *
+                       *   Monitoring points                  wake at (0.4, 0.2, 0.005) m                   *
+                       *   Log every                          2 steps                                       *
+                       *   History every                      1 steps                                       *
+                       *   Balance table every                run end only                                  *
+                       *   Control files                      .stop, .result_N, .read_toml_N                *
+                       **************************************************************************************
+
+               ******************************************************************************************************
+               *   Mesh information                                                                                 *
+               ******************************************************************************************************
+               *   Source                             generated: channel 0.75 x 0.41 m with a cylinder D = 0.1 m    *
+               *                                      at [0.2, 0.2], O-grid 128 x 32 (around x radial), wake 26 x   *
+               *                                      32, refine 0: 4928 cells                                      *
+               *   No. of cells                       4 928  (4 928 hexahedra)                                      *
+               *   No. of faces                       19 866  (interior 9 702, boundary 10 164)                     *
+               *   No. of nodes                       10 164                                                        *
+               *   Dimensions [m]                     7.500E-01 x 4.100E-01 x 1.000E-02                             *
+               *   Volume [m3]                        2.9965E-03                                                    *
+               ******************************************************************************************************
+               *   Quality                           Min        Mean         Max                                    *
+               *   Non-orthogonality [deg]           0.0         6.7        49.8                                    *
+               *   Skewness [-]                    0.000       0.007       0.485                                    *
+               *   Aspect ratio [-]                 1.02        2.24        6.03                                    *
+               *   Volume ratio [-]                 1.00        1.06        1.42                                    *
+               ******************************************************************************************************
+
+                                   ***************************************************************
+                                   *   Fluid properties                                          *
+                                   ***************************************************************
+                                   *   Material                           constant (case file)   *
+                                   *   Density                            1.0000E+00  [kg/m3]    *
+                                   *   Dynamic viscosity                  1.0000E-03  [Pa s]     *
+                                   *   Convection                         on                     *
+                                   ***************************************************************
+
+                          ********************************************************************************
+                          *   Solution settings                                                          *
+                          ********************************************************************************
+                          *   Variable                           U           V           W           P   *
+                          ********************************************************************************
+                          *   Linear solver               BiCGStab    BiCGStab    BiCGStab      CG+AMG   *
+                          *   Max. solver iterations            50          50          50         100   *
+                          *   Solver tolerance               1E-08       1E-08       1E-08       1E-08   *
+                          *   Relaxation factor               1.00        1.00        1.00        1.00   *
+                          *   Differencing scheme              LUD         LUD         LUD           -   *
+                          *   Gradient limiter                none        none        none           -   *
+                          ********************************************************************************
+                          *   Gradients                          weighted least squares                  *
+                          *   Non-orthogonal correction          on                                      *
+                          *   Multigrid rebuild                  every 10 steps                          *
+                          ********************************************************************************
+
+                *****************************************************************************************************
+                *   Boundary conditions                                                                             *
+                *****************************************************************************************************
+                *   Boundary        Type                  Faces    Area [m2]                                        *
+                *****************************************************************************************************
+                *   inlet           velocity-inlet           32    4.100E-03                                        *
+                *       max_velocity = 1.5, profile = "parabolic", profile_axes = ["y"], table_origin = [0, 0, 0]   *
+                *   outlet          static-pressure-outlet       32    4.100E-03                                    *
+                *       backflow = "total-pressure", pressure = 0                                                   *
+                *   walls           wall                    116    1.500E-02                                        *
+                *       velocity = [0, 0, 0]                                                                        *
+                *   cylinder        wall                    128    3.141E-03                                        *
+                *       velocity = [0, 0, 0]                                                                        *
+                *   zmin            symmetry               4928    2.996E-01                                        *
+                *   zmax            symmetry               4928    2.996E-01                                        *
+                *****************************************************************************************************
+
+               ******************************************************************************************************
+               *   Limitations known before the run                                                                 *
+               ******************************************************************************************************
+               *   LIM004                             one mesh only: the discretisation uncertainty is not          *
+               *                                      estimated (a level sweep with `[verification] levels` gives   *
+               *                                      the GCI)                                                      *
+               ******************************************************************************************************
+
+ %FOEHN-I-LOGBLOCKS, case format 0.6: pressure values are absolute by default from format 0.7 (D239); this file's values are gauge values (`fluid.pressure_values = "gauge"`; `foehn case upgrade` writes it into the file)
+ %FOEHN-I-LOGBLOCKS, [PRS005] pressure values are gauge (D239); p = p_op + p_gauge
+ %FOEHN-I-LOGBLOCKS, [PRS005]   part 1: operating pressure 101325 Pa (default)
+
+                                                   *******************************
+                                                   *   Time steps (PISO, BDF2)   *
+                                                   *******************************
+
+
+                               **********************************************************************
+                               *         1. TIME STEP     TIME = 5.00000E-04     DT = 5.00000E-04   *
+                               *            COURANT NUMBER = 0.425     OUTER ITERATIONS = 1         *
+                               **********************************************************************
+
+         -- scaled residuals ----------------- -- linear iterations
+   Outer      ResU     ResV     ResW     ResM      U    V    W    P 
+       1  1.00E+00 0.00E+00 0.00E+00 8.88E-01      2    0    0   23
+
+         -- time ------------- -- scaled residuals ----------------- -- monitors ----
+    Step    Time [s]   Dt [s]       ResU     ResV     ResW     ResM   drag_coefficie 
+       1  5.0000E-04 5.00E-04   1.00E+00 0.00E+00 0.00E+00 8.88E-01         6.90E+02
+      balance  mass +1.98e-14  kinetic energy: dK/dt +3.336e0 W, boundary +3.246e0 W, dissipation 4.463e-3 W, numerical -9.456e-2 W (-2.8e-2)
+
+                               **********************************************************************
+                               *         2. TIME STEP     TIME = 1.10000E-03     DT = 6.00000E-04   *
+                               *            COURANT NUMBER = 0.471     OUTER ITERATIONS = 1         *
+                               **********************************************************************
+
+         -- scaled residuals ----------------- -- linear iterations
+   Outer      ResU     ResV     ResW     ResM      U    V    W    P 
+       1  3.59E-01 8.17E-02 2.21E-18 4.97E-02      5    5    6   24
+
+       2  1.1000E-03 6.00E-04   3.59E-01 8.17E-02 2.21E-18 4.97E-02        -3.79E+02
+      balance  mass -1.42e-13  kinetic energy: dK/dt -1.611e-1 W, boundary +1.421e0 W, dissipation 6.993e-3 W, numerical +1.575e0 W (+1.0e0)
+
+                               **********************************************************************
+                               *         4. TIME STEP     TIME = 2.68400E-03     DT = 8.64000E-04   *
+                               *            COURANT NUMBER = 0.652     OUTER ITERATIONS = 1         *
+                               **********************************************************************
+
+         -- scaled residuals ----------------- -- linear iterations
+   Outer      ResU     ResV     ResW     ResM      U    V    W    P 
+       1  8.91E-02 4.25E-02 4.52E-18 5.33E-02      6    6    6   23
+
+       4  2.6840E-03 8.64E-04   8.91E-02 4.25E-02 4.52E-18 5.33E-02        -4.79E+00
+      balance  mass -2.13e-14  kinetic energy: dK/dt +2.292e-2 W, boundary +1.653e-1 W, dissipation 5.717e-3 W, numerical +1.367e-1 W (+5.5e-1)
+
+                               **********************************************************************
+                               *         6. TIME STEP     TIME = 4.81021E-03     DT = 1.08941E-03   *
+                               *            COURANT NUMBER = 0.792     OUTER ITERATIONS = 1         *
+                               **********************************************************************
+
+         -- scaled residuals ----------------- -- linear iterations
+   Outer      ResU     ResV     ResW     ResM      U    V    W    P 
+       1  2.36E-02 7.35E-03 1.52E-18 1.68E-02      7    7    7   24
+
+       6  4.8102E-03 1.09E-03   2.36E-02 7.35E-03 1.52E-18 1.68E-02         3.64E+00
+      balance  mass -3.07e-14  kinetic energy: dK/dt +8.815e-3 W, boundary +2.095e-2 W, dissipation 5.216e-3 W, numerical +6.917e-3 W (+1.2e-1)
+
+                               **********************************************************************
+                               *         8. TIME STEP     TIME = 7.02376E-03     DT = 1.11312E-03   *
+                               *            COURANT NUMBER = 0.791     OUTER ITERATIONS = 1         *
+                               **********************************************************************
+
+         -- scaled residuals ----------------- -- linear iterations
+   Outer      ResU     ResV     ResW     ResM      U    V    W    P 
+       1  7.58E-03 2.73E-03 1.24E-18 6.61E-03      7    7    7   24
+
+       8  7.0238E-03 1.11E-03   7.58E-03 2.73E-03 1.24E-18 6.61E-03         3.90E+00
+      balance  mass -3.67e-15  kinetic energy: dK/dt -2.587e-2 W, boundary -8.527e-3 W, dissipation 4.647e-3 W, numerical +1.270e-2 W (+4.9e-1)
+
+                    ********************************************************************************************
+                    *                                                                                          *
+                    *   Time stepping:                                                                         *
+                    *                                                                                          *
+                    *   Status                             DONE: 8 steps to t = 7.02376E-03 s                  *
+                    *   Time step                          5.000E-04 to 1.113E-03 s                            *
+                    *   Largest Courant number             0.792                                               *
+                    *   Solve time                         0.14 s  (setup 0.03 s, 3552 ns per cell and step)   *
+                    *                                                                                          *
+                    ********************************************************************************************
+
+                           *******************************************************************************
+                           *                                                                             *
+                           *   Results per boundary:                                                     *
+                           *                                                                             *
+                           *   Boundary          Mass flow     Mean p    Force x    Force y    Force z   *
+                           *                        [kg/s]       [Pa]        [N]        [N]        [N]   *
+                            --------------------------------------------------------------------------- *
+                           *   inlet             -4.10E-03  -1.27E+00   5.20E-03   0.00E+00   0.00E+00   *
+                           *   outlet             4.10E-03   0.00E+00   0.00E+00   0.00E+00   0.00E+00   *
+                           *   walls              0.00E+00  -6.48E-01   2.45E-03  -3.81E-04   3.94E-21   *
+                           *   cylinder           0.00E+00  -7.07E-01   1.95E-03   2.54E-05  -1.56E-21   *
+                           *   zmin              -2.69E-35  -4.82E-01   0.00E+00   0.00E+00   1.45E-01   *
+                           *   zmax               2.86E-35  -4.82E-01   0.00E+00   0.00E+00  -1.45E-01   *
+                           *                                                                             *
+                           *******************************************************************************
+
+                       ***************************************************************************************
+                       *                                                                                     *
+                       *   Balance of the run:                                                               *
+                       *                                                                                     *
+                       *   t = 0.0000E+00 to 7.0238E-03 s (8 steps, 4 with negative numerical dissipation)   *
+                        ----------------------------------------------------------------------------------- *
+                       *   mass                                                                              *
+                       *     inlet (velocity-inlet) out                   -2.881149e-5 kg                    *
+                       *     outlet (static-pressure-outlet) out          +2.881149e-5 kg                    *
+                       *     walls (wall) out                              +0.000000e0 kg                    *
+                       *     cylinder (wall) out                           +0.000000e0 kg                    *
+                       *     zmin (symmetry) out                         -5.353762e-38 kg                    *
+                       *     zmax (symmetry) out                         +6.510380e-38 kg                    *
+                       *     storage                                       +0.000000e0 kg                    *
+                       *     imbalance (-2.31e-14)                       -1.226707e-16 kg                    *
+                       *   kinetic energy                                                                    *
+                       *     inlet viscous work in                        -1.474775e-6 J                     *
+                       *     inlet convected out                          -2.221512e-5 J                     *
+                       *     inlet pressure work out                      -1.492675e-3 J                     *
+                       *     outlet convected out                         +8.114710e-5 J                     *
+                       *     zmin convected out                          -1.295406e-37 J                     *
+                       *     zmin pressure work out                      +2.915570e-36 J                     *
+                       *     zmax convected out                          +1.420199e-37 J                     *
+                       *     zmax pressure work out                      +1.839853e-36 J                     *
+                       *     viscous dissipation                          +3.761078e-5 J                     *
+                       *     storage                                      +1.903406e-3 J                     *
+                       *     numerical dissipation (-2.67e-1)             -5.087481e-4 J                     *
+                       *       of it pressure                             -3.737881e-4 J                     *
+                       *       of it schemes                              -1.349599e-4 J                     *
+                       *                                                                                     *
+                       ***************************************************************************************
+
+                             **************************************************************************
+                             *                                                                        *
+                             *   Run time analysis:                                                   *
+                             *                                                                        *
+                             *   Gradients and limiters             0.01 s    7.2 %                   *
+                             *   Momentum assembly                  0.01 s    9.5 %                   *
+                             *   Momentum solver                    0.02 s   18.1 %                   *
+                             *   Pressure assembly                  0.01 s    7.9 %                   *
+                             *   Pressure solver                    0.06 s   46.0 %                   *
+                             *   Multigrid setup                    0.01 s   11.4 %                   *
+                              ---------------------------------------------------------------------- *
+                             *   Total                              0.12 s                            *
+                             *   Per cell and iteration             3120 ns  (8 steps, 4 928 cells)   *
+                             *                                                                        *
+                             **************************************************************************
+ %FOEHN-W-UNSTEADY, BAL003: the numerical dissipation of kinetic energy is negative: -5.087e-4 J (-2.67e-1 of the largest term, below [balance] tolerance_energy 1.0e-2; pressure part -3.738e-4 J, schemes -1.350e-4 J); the discretisation adds energy (D90)
+monitor cylinder_force.x = 1.952115e-3 N
+monitor cylinder_force.y = 2.535228e-5 N
+monitor cylinder_force.z = -1.562968e-21 N
+monitor inflow = -4.102002e-3 m³/s
+monitor drag_coefficient = 3.904230e0
+
+******************************************************************************************************************************************************************************************************************************************************
+*                                                                                                                                                                                                                                                    *
+*   Warnings and failed checks (1):                                                                                                                                                                                                                  *
+*                                                                                                                                                                                                                                                    *
+*   [W] BAL003: the numerical dissipation of kinetic energy is negative: -5.087e-4 J (-2.67e-1 of the largest term, below [balance] tolerance_energy 1.0e-2; pressure part -3.738e-4 J, schemes -1.350e-4 J); the discretisation adds energy (D90)   *
+*                                                                                                                                                                                                                                                    *
+******************************************************************************************************************************************************************************************************************************************************
+
+               ******************************************************************************************************
+               *                                                                                                    *
+               *   Run finished with 1 limitation: every check passed                                               *
+               *                                                                                                    *
+               *   Exit code                          0                                                             *
+               *   Elapsed time                       0:00:00                                                       *
+               *   Results in                         /tmp/tmpi57oatso/transient                                    *
+               *   Report                             flow.md, result.json                                          *
+               *   LIM004                             one mesh only: the discretisation uncertainty is not          *
+               *                                      estimated (a level sweep with `[verification] levels` gives   *
+               *                                      the GCI)                                                      *
+               *                                                                                                    *
+               ******************************************************************************************************

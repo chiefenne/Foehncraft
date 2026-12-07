@@ -1,6 +1,10 @@
 """The header of the CSV tables (D425): version 2 (TOML in the comment
 lines) and version 1 (D75) are both read."""
 
+from pathlib import Path
+
+import pytest
+
 from foehncraft import Result, read_csv, read_header
 
 V2 = """# format = "foehncraft-residuals"
@@ -51,3 +55,40 @@ def test_version_1_header(tmp_path):
     assert h["units"].startswith("boundary -")
     assert list(h["columns"]) == ["boundary", "area"]
     assert read_csv(p)["area"] == [0.01]
+
+
+FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "run-output"
+
+
+def test_monitors_of_the_run_output_fixtures():
+    steady = Result(FIXTURES / "steady")
+    m = steady.monitors()
+    assert m["iteration"][0] == 1.0
+    assert len(m["iteration"]) == 40
+    lid = steady.monitors("lid_force")
+    assert set(lid) == {
+        "iteration",
+        "lid_force.x",
+        "lid_force.y",
+        "lid_force.z",
+        "lid_force.pressure_x",
+        "lid_force.pressure_y",
+        "lid_force.pressure_z",
+        "lid_force.viscous_x",
+        "lid_force.viscous_y",
+        "lid_force.viscous_z",
+    }
+    # the expression is the coefficient of the force column
+    for f, c in zip(m["lid_force.x"], m["lid_drag_coefficient"], strict=True):
+        assert abs(c - f / (0.5 * 0.0625)) <= 1e-12 * abs(c)
+    h = steady.header("monitors")
+    assert h["version"] == 2
+    assert h["columns"]["mean_speed"]["unit"] == "m/s"
+    with pytest.raises(KeyError, match="mean_speed"):
+        steady.monitors("nothing")
+    transient = Result(FIXTURES / "transient")
+    t = transient.monitors("inflow")
+    assert list(t) == ["step", "time", "inflow"]
+    # 1 m/s mean speed through the 0.41 m x 0.01 m inlet, into the domain
+    assert all(abs(v + 0.41 * 0.01) < 1e-5 for v in t["inflow"])
+    assert transient.header("monitors")["solve"] == "transient"
