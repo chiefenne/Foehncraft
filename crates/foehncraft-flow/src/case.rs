@@ -980,6 +980,16 @@ pub struct FlowCase {
     /// flows go to `datums.csv`.
     #[serde(rename = "datum", skip_serializing_if = "Vec::is_empty")]
     pub datums: Vec<crate::datum::DatumSection>,
+    /// User-defined monitors (D425): `[[monitor]]` tables, one column each
+    /// in `monitors.csv`, a row per outer iteration or time step.
+    #[serde(rename = "monitor", skip_serializing_if = "Vec::is_empty")]
+    pub monitors: Vec<crate::monitors::MonitorSection>,
+    /// The cadence of the monitors: `[monitors] every`.
+    #[serde(
+        rename = "monitors",
+        skip_serializing_if = "crate::monitors::MonitorsSection::is_empty"
+    )]
+    pub monitors_cadence: crate::monitors::MonitorsSection,
     /// The fluid view of a conjugate heat transfer case (stage 7d1): set on
     /// the case of the flow, which runs on the fluid cells only, with the
     /// full case and mesh behind it ([`crate::cht`]).
@@ -1214,6 +1224,8 @@ impl FlowCase {
             two_fluid: _,
             spray: _,
             datums: _,
+            monitors: _,
+            monitors_cadence: _,
             solver: _,
             analytic: _,
             verification: _,
@@ -1690,6 +1702,7 @@ impl FlowCase {
         crate::twofluid::validate(self)?;
         crate::immersed::check_case(self)?;
         crate::datum::validate(self)?;
+        crate::monitors::validate(self)?;
         if let Some(d) = &self.fluid.density
             && let Some(v) = d.number()
         {
@@ -2163,6 +2176,10 @@ pub struct Solve {
     /// The topology search (L13 stage 1, D226).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub topology: Option<crate::topology::TopologyReport>,
+    /// The last values of the user monitors (D425 part 3), one per
+    /// column of `monitors.csv`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub monitors: Vec<crate::monitors::MonitorValue>,
 }
 
 /// The value of a wall probe at the end of a solve.
@@ -3544,7 +3561,13 @@ pub fn run_steered(
         let mut csv = crate::monitor::History::new(
             out,
             &format!("residuals{suffix}.csv"),
-            &csv_preamble("residuals", name, crate::csvhead::Solve::Steady, None, &head),
+            &csv_preamble(
+                "residuals",
+                name,
+                crate::csvhead::Solve::Steady,
+                None,
+                &head,
+            ),
             &head,
             table_cont,
         )?;
@@ -3582,6 +3605,20 @@ pub fn run_steered(
             }
             _ => None,
         };
+        // the user monitors (D425 part 3): `monitors.csv` as the run goes
+        let monitors = crate::monitors::Monitors::build(&case, &mesh)?;
+        let mut mon_csv = match &monitors {
+            Some(m) => Some(crate::monitor::History::new(
+                out,
+                &format!("monitors{suffix}.csv"),
+                &m.preamble(name, false),
+                &m.csv_head(false),
+                table_cont,
+            )?),
+            None => None,
+        };
+        let mon_every = case.monitors_cadence.every.max(1);
+        let mut mon_last: Vec<f64> = Vec::new();
         let nonorth = case.solver.nonorth_correction;
         let mut hist = Vec::new();
         let mut converged = false;
@@ -3842,6 +3879,25 @@ pub fn run_steered(
                     steer.record.row(&row);
                 }
             }
+            // the monitors of the current state, with its boundary values
+            // and gradients; the run goes on from those it had (D31)
+            if let Some(m) = &monitors
+                && (it.is_multiple_of(mon_every) || done)
+            {
+                let lagged = fl.lagged()?;
+                fl.update_boundaries()?;
+                fl.gradients()?;
+                let sol = out_sol!();
+                let row = m.evaluate(&case, &sol, &mesh, &geo);
+                fl.set_lagged(&lagged)?;
+                mon_last = row?;
+                if let Some(h) = mon_csv.as_mut() {
+                    h.row(&crate::monitors::Monitors::csv_row(
+                        &it.to_string(),
+                        &mon_last,
+                    ));
+                }
+            }
             if it == first + 1 || it % case.solver.log_every == 0 || done {
                 lg.sync(&mut steer.record);
                 steer.record.flush();
@@ -3851,9 +3907,14 @@ pub fn run_steered(
                     h.rows_text(ss.take_rows());
                 }
                 csv.flush()?;
-                for h in [bcsv.as_mut(), chem_csv.as_mut(), spray_rows.as_mut()]
-                    .into_iter()
-                    .flatten()
+                for h in [
+                    bcsv.as_mut(),
+                    chem_csv.as_mut(),
+                    spray_rows.as_mut(),
+                    mon_csv.as_mut(),
+                ]
+                .into_iter()
+                .flatten()
                 {
                     h.flush()?;
                 }
@@ -3890,6 +3951,10 @@ pub fn run_steered(
                         time: None,
                         sol: sol.as_ref(),
                         rotors: rotors.as_ref(),
+                        monitors: monitors
+                            .as_ref()
+                            .filter(|_| !mon_last.is_empty())
+                            .map(|m| (m, mon_last.as_slice())),
                     },
                     &geo,
                 );
@@ -4224,6 +4289,9 @@ pub fn run_steered(
             lg.frame(&f);
         }
         csv.flush()?;
+        for h in [chem_csv.as_mut(), mon_csv.as_mut()].into_iter().flatten() {
+            h.flush()?;
+        }
         histories.push((
             level.map_or("residual".into(), |l| format!("level {l}")),
             hist,
@@ -4611,7 +4679,16 @@ pub fn run_steered(
                 restart::write(&out.join("restart.h5"), &rs)?;
             }
         }
+        // the last monitor values (D425 part 3)
+        if let Some(m) = &monitors {
+            for l in m.summary_lines(&mon_last) {
+                lg.line(&l);
+            }
+        }
         rep.solves.push(Solve {
+            monitors: monitors
+                .as_ref()
+                .map_or_else(Vec::new, |m| m.values(&mon_last)),
             mesh: desc,
             mesh_hash,
             device: fl.device(),

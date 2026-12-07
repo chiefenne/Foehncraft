@@ -152,6 +152,7 @@ impl Tool for Check {
             diagnostics: Vec::new(),
             estimate: None,
             operators: None,
+            monitors: Vec::new(),
         };
         match a.load(ctx) {
             Ok(case) => engine::check_case(
@@ -181,6 +182,9 @@ impl Tool for Check {
         }
         if let Some(e) = &rep.estimate {
             ctx.line(&estimate_text(e));
+        }
+        for l in &rep.monitors {
+            ctx.line(l);
         }
         ctx.line(if rep.ok {
             "the case can be run"

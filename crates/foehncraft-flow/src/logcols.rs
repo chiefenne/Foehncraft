@@ -15,6 +15,7 @@
 //! | `min.<q>`, `max.<q>` | extreme over the domain and the cell it occurs in |
 //! | `boundary.<name>.mass_flow` | mass flow out of a boundary (kg/s) |
 //! | `rotor.<zone>.torque`, `.power` | torque of the fluid on a rotor (N m), its shaft power (W, D184) |
+//! | `monitor.<name>` | a `[[monitor]]` value; the magnitude of a force (D425) |
 //! | `machine.<name>.flow`, `.pressure_rise`, `.head`, `.efficiency` | an `[[output.machines]]` entry (D184) |
 //! | `time.simulated`, `.dt`, `.courant`, `.outer`, `.error` | transient runs |
 //! | `time.elapsed`, `time.per_iteration` | wall-clock seconds |
@@ -123,6 +124,8 @@ pub enum Spec {
     Max(Quantity),
     /// `boundary.<name>.mass_flow`.
     BoundaryMassFlow(String),
+    /// `monitor.<name>`: a `[[monitor]]` value (D425).
+    Monitor(String),
     /// `rotor.<zone>.<quantity>` (D184).
     Rotor(String, RotorQ),
     /// `machine.<name>.<quantity>` (D184).
@@ -204,6 +207,7 @@ pub const KINDS: &[&str] = &[
     "min.<quantity>",
     "max.<quantity>",
     "boundary.<name>.mass_flow",
+    "monitor.<name>",
     "rotor.<zone>.<torque|power|angle>",
     "machine.<name>.<flow|pressure_rise|head|efficiency>",
     "time.simulated",
@@ -258,6 +262,7 @@ impl Spec {
             ("boundary", n) if n >= 3 && parts[n - 1] == "mass_flow" => {
                 Self::BoundaryMassFlow(target())
             }
+            ("monitor", n) if n >= 2 => Self::Monitor(parts[1..].join(".")),
             ("rotor", n) if n >= 3 => match parts[n - 1] {
                 "torque" => Self::Rotor(target(), RotorQ::Torque),
                 "power" => Self::Rotor(target(), RotorQ::Power),
@@ -334,6 +339,11 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                 case.boundary.contains_key(b),
                 CASE_BAD_VALUE,
                 "[log] columns: `{n}`: no boundary `{b}` in the case"
+            ),
+            Spec::Monitor(m) => crate::need!(
+                case.monitors.iter().any(|x| &x.name == m),
+                CASE_BAD_VALUE,
+                "[log] columns: `{n}`: no `{m}` in [[monitor]]"
             ),
             Spec::Rotor(r, _) => crate::need!(
                 rotor_names(case).contains(r),
@@ -430,6 +440,8 @@ pub struct RowCtx<'a> {
     /// The saturation-level change and net mass of the phase-change
     /// interfaces (D401).
     pub phase_change: Option<[f64; 2]>,
+    /// The monitors and their latest row (D425).
+    pub monitors: Option<(&'a crate::monitors::Monitors, &'a [f64])>,
 }
 
 /// What [`refresh`] needs to build the columns again.
@@ -787,6 +799,10 @@ impl Columns {
                     });
                     out.push(v.map_or_else(dash, num));
                 }
+                Spec::Monitor(name) => {
+                    let v = ctx.monitors.and_then(|(m, row)| m.value_of(row, name));
+                    out.push(v.map_or_else(dash, num));
+                }
                 Spec::Rotor(name, q) => {
                     let v = ctx
                         .rotors
@@ -1040,6 +1056,13 @@ fn layout(s: &Spec, d: usize, transient: bool) -> Vec<Column> {
             &n.chars().take(14).collect::<String>(),
             "flow kg/s",
             "kg/s",
+            ws.max(n.chars().count().min(14)),
+        )],
+        Spec::Monitor(n) => vec![col(
+            format!("monitor.{n}"),
+            &n.chars().take(14).collect::<String>(),
+            "monitors",
+            "",
             ws.max(n.chars().count().min(14)),
         )],
         Spec::Rotor(n, q) => {

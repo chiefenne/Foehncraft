@@ -77,6 +77,7 @@ pub mod logcols;
 pub mod materials;
 pub mod moisture;
 pub mod monitor;
+pub mod monitors;
 pub mod motion;
 pub mod motion_device;
 pub mod operators;
