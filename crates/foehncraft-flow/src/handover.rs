@@ -1886,6 +1886,7 @@ mod tests {
             ((x[1] * 1e6).round() as i64, (x[2] * 1e6).round() as i64)
         };
         let mut of_a: HashMap<((i64, i64), usize), usize> = HashMap::new();
+        #[allow(clippy::needless_range_loop)] // (several arrays share the index)
         for c in 0..ma.n_cells {
             of_a.insert((column(&ga, c), layer(&ga, &xa, c)), ma.cell_id[c] as usize);
         }
