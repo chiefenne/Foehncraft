@@ -1126,15 +1126,9 @@ pub fn liquid_report(
     )
 }
 
-/// Units of the columns of `datums.csv`.
-pub const CSV_UNITS: &str = "step -; time s; <datum>.area m²; .mass_flow kg/s; .volume_flow m³/s; \
-     .momentum_flow_* N; .velocity_*_area m/s; .pressure_area Pa; .<scalar>_area, .<scalar>_mass \
-     (scalar unit; mass-flow weighted with |ṁ|); .cut_error - (cut plane against the same plane \
-     snapped to the faces); volumes: .volume m³, .*_volume (volume averages); sprays: \
-     .liquid_kg_pos, .liquid_kg_neg kg (cumulative along/against the datum's direction), \
-     .liquid_rate kg/s (net, over the report interval), .crossings - (in the interval), .d10 .d32 \
-     .dv50 m (all crossings so far, flux-weighted); volumes .liquid_kg kg, .parcels -, .d10 .d32 \
-     .dv50 m (parcels inside now)";
+/// The header row of `spray_hist_<datum>.csv`: bin -1 is below `d_lo` of
+/// bin 0, bin = bins above the last.
+const HIST_HEAD: &str = "step,time,bin,d_lo,d_hi,droplets,mass";
 
 /// The reports of a run: `datums.csv` and `spray_hist_<datum>.csv`.
 pub struct Reports {
@@ -1194,12 +1188,11 @@ impl Reports {
                             &crate::case::csv_preamble(
                                 "spray-histogram",
                                 &self.name,
+                                crate::csvhead::Solve::Transient,
                                 None,
-                                "step -; time s (end of the interval); bin -; d_lo m; d_hi m; \
-                                 droplets - (crossings of the interval, both directions); mass kg; \
-                                 bin -1 is below d_lo of bin 0, bin = bins above the last",
+                                HIST_HEAD,
                             ),
-                            "step,time,bin,d_lo,d_hi,droplets,mass",
+                            HIST_HEAD,
                             self.cont,
                         )?);
                     }
@@ -1235,7 +1228,13 @@ impl Reports {
             self.csv = Some(crate::monitor::History::new(
                 &self.out,
                 "datums.csv",
-                &crate::case::csv_preamble("datums", &self.name, None, CSV_UNITS),
+                &crate::case::csv_preamble(
+                    "datums",
+                    &self.name,
+                    crate::csvhead::Solve::Transient,
+                    None,
+                    &head,
+                ),
                 &head,
                 self.cont,
             )?);

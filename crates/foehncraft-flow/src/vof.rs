@@ -1566,11 +1566,6 @@ pub fn advect(
     })
 }
 
-/// Units of `vof.csv`.
-pub const CSV_UNITS: &str = "step -, time s, volume m3 (phase 1), volume_out m3 (net through the \
-    boundaries), clipped m3, substeps -, alpha_min alpha_max -, x_min..z_max m (extent of the \
-    cells with alpha > 0.5), evaporated kg (net, MP2), phase_rate kg/s, interface_cells -";
-
 /// The header of `vof.csv`.
 pub const CSV_HEAD: &str = "step,time,volume,volume_out,clipped,substeps,alpha_min,alpha_max,\
     x_min,x_max,y_min,y_max,z_min,z_max,evaporated,phase_rate,interface_cells";

@@ -1981,30 +1981,18 @@ const CSV_TERMS: &str = "mass_outflow,mass_relative,kinetic_energy,storage,bound
 body_force_power,viscous_dissipation,numerical_dissipation,numerical_relative,pressure_dissipation,\
 scheme_dissipation";
 
-/// The units line (of the D75 preamble) and the header of
-/// `balance.csv`: per time step with the time (transient), or per outer
-/// iteration (steady); with rotors (D184) a last column `shaft_power`.
-pub fn csv_head(transient: bool, shaft: bool) -> (String, String) {
-    let mut units = String::from(
-        "mass_outflow kg/s, mass_relative -, kinetic_energy J, storage boundary_power \
-         body_force_power viscous_dissipation numerical_dissipation W, numerical_relative -, \
-         pressure_dissipation scheme_dissipation W",
-    );
+/// The header of `balance.csv`: per time step with the time (transient),
+/// or per outer iteration (steady); with rotors (D184) a last column
+/// `shaft_power`. The units are in [`crate::csvhead`].
+pub fn csv_head(transient: bool, shaft: bool) -> String {
     let mut terms = String::from(CSV_TERMS);
     if shaft {
-        units.push_str(", shaft_power W (of the rotors, in boundary_power)");
         terms.push_str(",shaft_power");
     }
     if transient {
-        (
-            format!("step -, time s, {units}"),
-            format!("step,time,{terms}"),
-        )
+        format!("step,time,{terms}")
     } else {
-        (
-            format!("iteration -, {units}"),
-            format!("iteration,{terms}"),
-        )
+        format!("iteration,{terms}")
     }
 }
 

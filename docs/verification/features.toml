@@ -1840,6 +1840,24 @@ gaps = [
 ]
 
 [[feature]]
+id = "run.table-headers"
+area = "Runs and results"
+title = "Readable table files: a TOML header with the unit and label of every column"
+switch = "(always on: every foehncraft-* CSV table)"
+decisions = ["D425", "D75"]
+infrastructure = true
+contracts = ["schema", "round-trip"]
+evidence = [
+  { kind = "contract", property = "schema", test = "crates/foehncraft-flow/tests/csv_header.rs::every_table_has_a_toml_header_matching_its_columns", what = "every table of four short example runs (steady energy cavity, transient CHT, cylinder, two rotors): the comment lines are TOML, [columns] matches the header row in count, names and order, every unit is known, every column has a rule" },
+  { kind = "contract", property = "schema", test = "crates/foehncraft-flow/src/csvhead.rs::every_rule_gives_a_known_unit_and_a_known_group", what = "every column rule of the 24 table kinds gives a known unit, a label and a group" },
+  { kind = "contract", property = "round-trip", test = "python/tests/test_csv_header.py::test_version_1_header", what = "Python read_header reads the version 1 header (D75) and the version 2 header" },
+]
+gaps = [
+  "files of the tools (radiation spectra, reactor tables, circuit/walls.csv and profiles.csv) keep their own headers",
+  "the units of a passive scalar are not known to the solver: its columns say `-`",
+]
+
+[[feature]]
 id = "run.start-values"
 area = "Runs and results"
 title = "Start values per region and per fluid part"

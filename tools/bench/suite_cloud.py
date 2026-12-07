@@ -27,7 +27,6 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
-from pathlib import Path
 
 from tools.bench import cloud
 from tools.bench.results_table import load, render

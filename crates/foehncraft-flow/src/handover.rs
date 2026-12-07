@@ -961,18 +961,6 @@ impl EventRecord {
         h
     }
 
-    /// The units of the columns, for the preamble of `events.csv`.
-    pub const CSV_UNITS: &'static str = "event - (number in the bundle), step -, time s, crank_angle deg, from to - \
-         (epochs), cells_from cells_to -, rows - (new cells that are no identity cells), pairs - \
-         (overlaps), closure_* - (relative, of the transfer against the two meshes), levels - \
-         (time levels handed over), limited_* - (old cells whose gradient the limiter cut), \
-         faces_kept faces - (interior faces that kept their flux, all), volume_* m³, mass_* kg, \
-         momentum_* kg m/s, kinetic_* J, <scalar>_* (the sum of ρ φ V), p0_* Pa (closed \
-         volume), continuity_* kg/s (largest difference of a cell to its net outflow on the \
-         old mesh, before and after the flux repair), repair_iterations - (CG), \
-         kept_flux_change kg/s (largest change of a kept flux by the repair), boundary_flow \
-         kg/s (sum of |flux| over the boundary faces)";
-
     /// The row of `events.csv`.
     pub fn csv_row(&self) -> String {
         let c = &self.closure;
@@ -1114,12 +1102,17 @@ pub fn write_events(out: &std::path::Path, events: &[EventRecord]) -> Result<()>
         .first()
         .map(|e| e.scalars.iter().map(|(n, _)| n.clone()).collect())
         .unwrap_or_default();
-    let mut text = format!(
-        "# hand-overs between the epoch meshes of a motion bundle (engine stage EN1)\n# units: \
-         {}\n{}\n",
-        EventRecord::CSV_UNITS,
-        EventRecord::csv_header(&names)
-    );
+    let head = EventRecord::csv_header(&names);
+    // (the case name is not known here: the bundle's events)
+    let mut text = crate::csvhead::Header::new("events", "", &head)
+        .solve(crate::csvhead::Solve::Transient)
+        .value(
+            "about",
+            crate::csvhead::toml_str(
+                "hand-overs between the epoch meshes of a motion bundle (engine stage EN1)",
+            ),
+        )
+        .text();
     for e in events {
         text.push_str(&e.csv_row());
         text.push('\n');

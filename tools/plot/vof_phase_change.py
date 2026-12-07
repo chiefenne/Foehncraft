@@ -41,11 +41,23 @@ SCRIVEN = dict(r0=2.0e-6, r1=5.0e-4, angle=2.0, beta=4.0669305415576495, alpha=1
 FILM = dict(l0=0.007230164703039606, k_v=1.0, dT=5.0, rho_v=5.0, rho_l=200.0, mu_v=0.005, h_lv=1.0e4, g=9.81)
 
 
+
+def _comment_lines(path):
+    """The `#` lines at the top of a CSV table of the solver (D425: a TOML
+    block of any length; before: two lines)."""
+    n = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.startswith("#"):
+                break
+            n += 1
+    return n
+
 def vof_csv(run, need=("time", "volume")):
     path = os.path.join(run, "vof.csv")
     if not os.path.exists(path):
         raise SystemExit(f"{run} has no vof.csv (not a volume-of-fluid run?)")
-    csv = np.genfromtxt(path, delimiter=",", names=True, comments=None, skip_header=2)
+    csv = np.genfromtxt(path, delimiter=",", names=True, comments=None, skip_header=_comment_lines(path))
     for c in need:
         if c not in csv.dtype.names:
             raise SystemExit(f"vof.csv has no column `{c}`; it has {', '.join(csv.dtype.names)}")
@@ -127,7 +139,7 @@ def wall_nusselt(run):
     path = os.path.join(run, "heat.csv")
     if not os.path.exists(path):
         raise SystemExit(f"{run} has no heat.csv (a run without [energy]?)")
-    csv = np.genfromtxt(path, delimiter=",", names=True, comments=None, skip_header=2)
+    csv = np.genfromtxt(path, delimiter=",", names=True, comments=None, skip_header=_comment_lines(path))
     names = csv.dtype.names
     for c in ("time", "conduction"):
         if c not in names:

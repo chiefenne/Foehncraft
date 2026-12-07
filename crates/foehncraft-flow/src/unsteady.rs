@@ -2075,45 +2075,36 @@ fn run_one<F: FnMut(&str)>(
     // (the files of the step of an event were written on the mesh before)
     let series_cont = cont.map(|c| if resumed { c + 1 } else { c });
     let hist_dir = out;
-    let mut hunits = String::from(
-        "step -, time s, dt s, cfl - (largest Courant number), momentum_x momentum_y \
-         momentum_z continuity - (scaled residuals), outer cg - (iterations)",
-    );
     let mut hhead =
         String::from("step,time,dt,cfl,momentum_x,momentum_y,momentum_z,continuity,outer,cg");
     if !case.turbulence.is_laminar() {
         for s in crate::turbulence::equations(case.turbulence.model) {
-            let _ = write!(hunits, ", {s} - (scaled residual)");
             let _ = write!(hhead, ",{s}");
         }
     }
     for s in case.scalars.keys() {
-        let _ = write!(
-            hunits,
-            ", scalar_{s} - (scaled residual), first_order_{s} - (cells at first order)"
-        );
         let _ = write!(hhead, ",scalar_{s},first_order_{s}");
     }
     if case.energy.is_some() {
-        hunits
-            .push_str(", energy - (scaled residual), first_order_energy - (cells at first order)");
         hhead.push_str(",energy,first_order_energy");
     }
     let vd_csv = crate::density::wanted(&case);
     if vd_csv {
-        hunits.push_str(
-            ", p0 Pa (thermodynamic pressure), mass kg (in the domain), rho_min rho_max kg/m³",
-        );
         hhead.push_str(",p0,mass,rho_min,rho_max");
     }
     if deform.is_some() {
-        hunits.push_str(", volume m³ (of the deforming mesh, stage MS0)");
         hhead.push_str(",volume");
     }
     let mut history = History::new(
         hist_dir,
         &suffix_name("history", desc, last),
-        &crate::case::csv_preamble("history", name, None, &hunits),
+        &crate::case::csv_preamble(
+            "history",
+            name,
+            crate::csvhead::Solve::Transient,
+            None,
+            &hhead,
+        ),
         &hhead,
         cont,
     )?;
@@ -2154,12 +2145,9 @@ fn run_one<F: FnMut(&str)>(
             &crate::case::csv_preamble(
                 "moisture",
                 name,
+                crate::csvhead::Solve::Transient,
                 None,
-                "step -, time s, per moist porous region: <r>_moisture kg/kg (mean over the \
-                 dry solid), <r>_moisture_min kg/kg, <r>_moisture_max kg/kg, <r>_liquid kg \
-                 (held by the matrix), <r>_vapour kg/s (into the gas; negative: \
-                 condensation), <r>_latent W (latent heat into the matrix), \
-                 <r>_matrix_temperature K (volume mean), <r>_gas_temperature K (volume mean)",
+                &head,
             ),
             &head,
             cont,
@@ -2182,19 +2170,7 @@ fn run_one<F: FnMut(&str)>(
         Some(History::new(
             out,
             "heat.csv",
-            &crate::case::csv_preamble(
-                "heat",
-                name,
-                None,
-                "step -, time s, conduction W (into the domain through the boundaries), \
-                 convection W (sensible enthalpy carried in by the flow), source W (q''' and \
-                 viscous heating), storage W (stored in the step, all regions), \
-                 <region>_storage W, <interface>_heat W (into the fluid), inertia_scaling W \
-                 (with [energy.acceleration]: the heat the true ρ c_p of the accelerated solids \
-                 would have stored in addition), imbalance W \
-                 (conduction + convection + source - storage), relative - (|imbalance| over \
-                 the largest heat flow)",
-            ),
+            &crate::case::csv_preamble("heat", name, crate::csvhead::Solve::Transient, None, &head),
             &head,
             cont,
         )?)
@@ -2247,12 +2223,7 @@ fn run_one<F: FnMut(&str)>(
         Some(History::new(
             out,
             "forces.csv",
-            &crate::case::csv_preamble(
-                "forces",
-                name,
-                None,
-                "step -, time s, <wall>_fx <wall>_fy <wall>_fz N (force of the fluid on the wall), <wall>_torque N m (about the axis of its rotor), <rotor>_torque N m, <rotor>_power W (shaft power), <rotor>_angle deg, <machine>_flow m3/s, _dpt Pa, _head m, _power W, _efficiency -, cd cl -",
-            ),
+            &crate::case::csv_preamble("forces", name, crate::csvhead::Solve::Transient, None, &fh),
             &fh,
             cont,
         )?)
@@ -2271,21 +2242,11 @@ fn run_one<F: FnMut(&str)>(
             let _ = write!(ph, ",{n}_T");
         }
     }
-    let mut probe_units =
-        String::from("step -, time s, <probe>_u <probe>_v <probe>_w m/s, <probe>_p Pa");
-    if frames.is_some() {
-        probe_units.push_str(
-            ", <probe>_u_rel <probe>_v_rel <probe>_w_rel m/s (relative to the turning zone)",
-        );
-    }
-    if probe_temperature {
-        probe_units.push_str(", <probe>_T K (the value of the cell)");
-    }
     let mut probe_csv = if monitors && !probes.names.is_empty() {
         Some(History::new(
             out,
             "probes.csv",
-            &crate::case::csv_preamble("probes", name, None, &probe_units),
+            &crate::case::csv_preamble("probes", name, crate::csvhead::Solve::Transient, None, &ph),
             &ph,
             cont,
         )?)
@@ -2297,13 +2258,11 @@ fn run_one<F: FnMut(&str)>(
     // the conservation ledger (D88, D89, D90 part 4), booked every step
     // from the state at the start or the restart
     let nonorth = case.solver.nonorth_correction;
-    let (mut bunits, mut bhead) = balance::csv_head(true, !case.turning().is_empty());
+    let mut bhead = balance::csv_head(true, !case.turning().is_empty());
     // the first-law summary of the domain on every row with a heat balance
     // (with the energy equation)
     let first_law_cols = case.energy.is_some();
     if first_law_cols {
-        bunits.push_str(", ");
-        bunits.push_str(crate::first_law::CSV_UNITS);
         bhead.push(',');
         bhead.push_str(crate::first_law::CSV_HEAD);
     }
@@ -2314,16 +2273,32 @@ fn run_one<F: FnMut(&str)>(
     let mut balance_csv = History::new(
         out,
         &suffix_name("balance", desc, last),
-        &crate::case::csv_preamble("balance", name, None, &bunits),
+        &crate::case::csv_preamble(
+            "balance",
+            name,
+            crate::csvhead::Solve::Transient,
+            None,
+            &bhead,
+        ),
         &bhead,
         cont,
     )?;
+    let spray_head = match spray.as_ref() {
+        Some(sp) => crate::spray::csv_head(sp),
+        None => String::new(),
+    };
     let mut spray_csv = if spray.is_some() {
         Some(History::new(
             out,
             &suffix_name("spray", desc, last),
-            &crate::case::csv_preamble("spray", name, None, crate::spray::CSV_UNITS),
-            &crate::spray::csv_head(spray.as_ref().context("spray")?),
+            &crate::case::csv_preamble(
+                "spray",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                &spray_head,
+            ),
+            &spray_head,
             cont,
         )?)
     } else {
@@ -2336,7 +2311,13 @@ fn run_one<F: FnMut(&str)>(
         Some(History::new(
             out,
             &suffix_name("vof", desc, last),
-            &crate::case::csv_preamble("vof", name, None, crate::vof::CSV_UNITS),
+            &crate::case::csv_preamble(
+                "vof",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                crate::vof::CSV_HEAD,
+            ),
             crate::vof::CSV_HEAD,
             cont,
         )?)
@@ -2344,35 +2325,44 @@ fn run_one<F: FnMut(&str)>(
     let mut two_fluid_csv = if case.two_fluid.is_empty() {
         None
     } else {
+        let head = crate::twofluid::csv_head(
+            case.two_fluid.boiling.is_some(),
+            &case
+                .two_fluid
+                .dispersed()
+                .into_iter()
+                .map(|g| g.name)
+                .collect::<Vec<_>>(),
+        );
         Some(History::new(
             out,
             &suffix_name("two_fluid", desc, last),
-            &crate::case::csv_preamble("two_fluid", name, None, crate::twofluid::CSV_UNITS),
-            &crate::twofluid::csv_head(
-                case.two_fluid.boiling.is_some(),
-                &case
-                    .two_fluid
-                    .dispersed()
-                    .into_iter()
-                    .map(|g| g.name)
-                    .collect::<Vec<_>>(),
+            &crate::case::csv_preamble(
+                "two_fluid",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                &head,
             ),
+            &head,
             cont,
         )?)
     };
     let mut chem_csv = match (&chem, &case.species) {
         (Some(_), Some(sp)) => {
             let names = crate::species::Resolved::of(sp)?.names;
+            let head = crate::chemistry::flow::Chemistry::csv_head(&names);
             Some(History::new(
                 out,
                 &suffix_name("chemistry", desc, last),
                 &crate::case::csv_preamble(
                     "chemistry",
                     name,
+                    crate::csvhead::Solve::Transient,
                     None,
-                    crate::chemistry::flow::Chemistry::CSV_UNITS,
+                    &head,
                 ),
-                &crate::chemistry::flow::Chemistry::csv_head(&names),
+                &head,
                 cont,
             )?)
         }
@@ -2382,7 +2372,13 @@ fn run_one<F: FnMut(&str)>(
         Some(_) => Some(History::new(
             out,
             &suffix_name("fog", desc, last),
-            &crate::case::csv_preamble("fog", name, None, crate::fog::Fog::CSV_UNITS),
+            &crate::case::csv_preamble(
+                "fog",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                crate::fog::Fog::csv_head(),
+            ),
             crate::fog::Fog::csv_head(),
             cont,
         )?),
@@ -4091,18 +4087,9 @@ fn run_one<F: FnMut(&str)>(
                     &crate::case::csv_preamble(
                         "cycle_coupling",
                         name,
+                        crate::csvhead::Solve::Transient,
                         None,
-                        "update -, time s (end of the fluid phase), cycles - (of the fluid \
-                         phase), periodic - (1: within cycle_tolerance), cycle_change - \
-                         (relative change of the mean interface heat flow, last two cycles), \
-                         <interface>_heat W (cycle mean, into the fluid), heat_change - \
-                         (against the fluid phase before), wall_change_max K, wall_change_mean K \
-                         (solid side of the interface faces, solid phase against the update \
-                         before), wall_mean K, solid_iterations -, relaxation - (of the \
-                         update), solid_imbalance W, solid_relative - (balance of the solids with \
-                         the Robin heat or the defect of the mean-flow model), swing_max K \
-                         (skin: largest surface swing amplitude), swing_change K (skin: largest \
-                         change of a harmonic of the swing)",
+                        &head,
                     ),
                     &head,
                     None,
@@ -4123,16 +4110,9 @@ fn run_one<F: FnMut(&str)>(
                     &crate::case::csv_preamble(
                         "cycle_faces",
                         name,
+                        crate::csvhead::Solve::Transient,
                         None,
-                        "face - (of the full mesh), interface -, x y z m (face centroid), area \
-                         m², h_fluid W/(m² K) (cycle mean of the fluid side), conductance W/(m² \
-                         K) (fluid side, contact and solid half cell in series), t_ref K, \
-                         heat_flux W/m² (cycle mean, into the solid), t_wall K (solid side \
-                         after the last solid phase); with skin = \"effusivity\": \
-                         t_wall_amplitude K (half the range of the estimated surface swing), \
-                         t_wall_min K, t_wall_max K; with resolved_cycles: \
-                         resolved_t_wall_min K, resolved_t_wall_max K (over the last fully \
-                         coupled cycle)",
+                        &head,
                     ),
                     &head,
                     None,

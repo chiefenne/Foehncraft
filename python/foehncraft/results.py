@@ -154,6 +154,12 @@ class Result:
         p = self.out / (name if name.endswith(".csv") else f"{name}.csv")
         return read_csv(p)
 
+    def header(self, name: str) -> dict[str, Any]:
+        """The header of a CSV table (`read_header`): format, version, case
+        and `columns` with the unit, label and group of every column."""
+        p = self.out / (name if name.endswith(".csv") else f"{name}.csv")
+        return read_header(p)
+
     def line(self, name: str) -> dict[str, list]:
         """The values along `[[output.lines]]` `name`."""
         return self.table(f"line_{name}")
@@ -233,6 +239,65 @@ def read_csv(path) -> dict[str, list]:
         for k, v in r.items():
             cols[k].append(_number(v))
     return cols
+
+
+def read_header(path) -> dict[str, Any]:
+    """The comment lines of a CSV file of the solver as a dict.
+
+    Version 2 (D425): the lines before the column header row are TOML once
+    their leading `# ` is taken off: `format`, `version`, `foehncraft`,
+    `case`, `solve`, `index`, the step of a final-state table and
+    `columns` (name -> `unit`, `label`, `group`, `role`, `scale`), in the
+    order of the header row.
+
+    Version 1 (D75, files written before 1.8): `# format foehncraft-<kind> 1;
+    Foehncraft <version>; case <name>[; iteration N | step N; time T s]` and
+    `# units: <free text>`; the result has the same keys where line 1 gives
+    them, `units` holds the free text and `columns` has the names only.
+    """
+    lines: list[str] = []
+    row = None
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("#"):
+                lines.append(line.rstrip("\n"))
+            else:
+                row = line.strip()
+                break
+    names = row.split(",") if row else []
+    first = lines[0] if lines else ""
+    if first.startswith("# format ") and "=" not in first.split(";")[0]:
+        return _header_v1(lines, names)
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # Python 3.10
+        import tomli as tomllib
+    text = "\n".join(x[2:] if x.startswith("# ") else x[1:] for x in lines)
+    head = tomllib.loads(text)
+    cols = head.get("columns", {})
+    head["columns"] = {n: cols.get(n, {}) for n in names}
+    return head
+
+
+def _header_v1(lines: list[str], names: list[str]) -> dict[str, Any]:
+    parts = [p.strip() for p in lines[0][len("# format ") :].split(";")]
+    fmt, _, ver = parts[0].partition(" ")
+    head: dict[str, Any] = {"format": fmt, "version": int(ver or 1)}
+    for p in parts[1:]:
+        key, _, val = p.partition(" ")
+        if key == "Foehncraft":
+            head["foehncraft"] = val
+        elif key == "case":
+            head["case"] = val
+        elif key in ("iteration", "step"):
+            head[key] = int(val)
+        elif key == "time":
+            head["time"] = float(val.split()[0])
+    for line in lines[1:]:
+        if line.startswith("# units:"):
+            head["units"] = line[len("# units:") :].strip()
+    head["columns"] = {n: {} for n in names}
+    return head
 
 
 def read_vtkhdf(path, block: str = "internal") -> dict:

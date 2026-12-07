@@ -173,7 +173,7 @@ fn taylor_green_ledger_falls_with_the_mesh() {
             k.scheme_dissipation,
         ));
         let csv = std::fs::read_to_string(d.join("balance.csv")).unwrap();
-        assert!(csv.starts_with("# format foehncraft-balance 1"));
+        assert!(csv.starts_with("# format = \"foehncraft-balance\"\n# version = 2\n"));
         assert_eq!(
             csv.lines().filter(|l| !l.starts_with('#')).count(),
             1 + n * 5 / 8

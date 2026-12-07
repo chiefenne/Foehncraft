@@ -39,6 +39,18 @@ DP = 60e6           # injection pressure above the gas (Pa)
 D0 = 1.5e-4         # hole diameter (m)
 
 
+
+def _comment_lines(path):
+    """The `#` lines at the top of a CSV table of the solver (D425: a TOML
+    block of any length; before: two lines)."""
+    n = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.startswith("#"):
+                break
+            n += 1
+    return n
+
 def hiroyasu_arai(t):
     """Spray tip penetration of Hiroyasu and Arai (1990), SAE 900475 (m)."""
     tb = 28.65 * RHO_L * D0 / np.sqrt(RHO_G * DP)
@@ -87,7 +99,7 @@ def parcels(run):
 
 
 def csv(run):
-    c = np.genfromtxt(os.path.join(run, "spray.csv"), delimiter=",", names=True, comments=None, skip_header=2)
+    c = np.genfromtxt(os.path.join(run, "spray.csv"), delimiter=",", names=True, comments=None, skip_header=_comment_lines(os.path.join(run, "spray.csv")))
     for name in ("time", "holepenetration_m", "holefarthest_m"):
         if name not in c.dtype.names:
             raise SystemExit(f"spray.csv has no column `{name}`; it has {', '.join(c.dtype.names)}")
