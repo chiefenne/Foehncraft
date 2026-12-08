@@ -295,7 +295,7 @@ pub const LIGHT_SPECIES: f64 = 5e-3;
 ///
 /// D_km = Σ_{j≠k} X_j W_j / (W̄ Σ_{j≠k} X_j/D_kj) multiplies the
 /// mole-fraction gradient: j_k = −ρ D_km (∇Y_k + Y_k ∇ln W̄ + Θ_k (W_k/W̄)
-/// ∇ln T) (Kee et al. 2003, eq. 12.180). For two species it gives back
+/// ∇ln T) (the TRANSPORT package of CHEMKIN, Kee et al. 1986). For two species it gives back
 /// Fick's law j_k = −ρ D ∇Y_k.
 #[inline(always)]
 pub fn mixture_diffusion(
