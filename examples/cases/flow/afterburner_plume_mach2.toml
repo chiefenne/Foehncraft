@@ -114,6 +114,9 @@ log_every = 100
 
 [solver.momentum]
 limiter = "venkatakrishnan"
+# first run 12-08 stopped in outer iteration 1 with CMP003 (negative pressure
+# next to the jet inlet); the message advises under-relaxed momentum
+relaxation = 0.7
 
 [solver.pressure]
 relaxation = 0.3

@@ -1,1 +1,1 @@
-// Owner go for the afterburner hero run, 2026-12-08 23:03 Vienna. Change this file and push to start a run.
+// go 2026-12-08 23:14 Vienna, attempt 2: momentum relaxation 0.7 after CMP003 in attempt 1
