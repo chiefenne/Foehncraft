@@ -126,6 +126,8 @@ def main():
     ap.add_argument("--level", type=int, default=0)
     ap.add_argument("--iterations", type=int, default=2000)
     ap.add_argument("--baffles", default="flat")
+    ap.add_argument("--wall", default="scalable", help="wall treatment of the k-epsilon models (the paper's standard wall functions trap k "
+                    "in wall cells where the impeller jet hits the bottom: k floors, epsilon bursts; scalable does not); SST always uses automatic")
     ap.add_argument("--diagnose", action="store_true",
                     help="mesh check plus a short run (--iterations, default 10 here) that writes the cell diagnostics, then stop")
     a = ap.parse_args()
@@ -142,7 +144,7 @@ def main():
     for model in a.models.split(","):
         out = WORK / f"run_{model}"
         shutil.rmtree(out, ignore_errors=True)
-        wall = "automatic" if model == "k-omega-sst" else "standard"
+        wall = "automatic" if model == "k-omega-sst" else a.wall
         step(f"run {model} ({a.iterations} iterations max)",
              [str(foehn), "flow", str(CASE / "case.toml"), "--set", f"mesh.file={mesh}", "--set", f"turbulence.model={model}",
               "--set", f"turbulence.wall_treatment={wall}", "--set", f"solver.max_iterations={a.iterations}", "--out", str(out)], lambda c, t, o=out: judge_run(c, t, o))

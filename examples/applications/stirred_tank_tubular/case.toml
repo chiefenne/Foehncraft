@@ -25,7 +25,7 @@ spin = 52.35987755982988   # rad/s = 500 rpm
 
 [turbulence]
 model = "realizable-k-epsilon"
-wall_treatment = "standard"   # the paper: standard wall functions; SST needs "automatic"
+wall_treatment = "scalable"   # the paper used standard wall functions; with them k collapses in wall cells where the jet hits the bottom (see tools/check/lugo_tank.py --wall)
 
 [initial]
 turbulence_intensity = 0.05
