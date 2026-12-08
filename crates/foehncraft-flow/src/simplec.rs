@@ -4032,6 +4032,13 @@ impl Flow {
             sc.set_shock_faces(shock);
             sc.set_capacity_ratio(capacity);
         }
+        // the mass fractions' part of the shock flux (stage AS7)
+        if self.compressible.is_some() {
+            let k = self.compressible_shock_mass();
+            if let Some(sc) = self.scalars.as_mut() {
+                sc.set_shock_mass(k);
+            }
+        }
         // the moist porous matrices: their rates at the iterate
         crate::moisture::prepare(self, step)?;
         let Some(sc) = self.scalars.as_mut() else {

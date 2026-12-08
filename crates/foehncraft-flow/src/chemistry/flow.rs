@@ -554,6 +554,9 @@ impl Chemistry {
         time: f64,
     ) -> Result<()> {
         let p = fl.density.as_ref().map_or(self.pressure, |d| d.p0);
+        // the all-speed form (step 33, stage AS7): the absolute pressure of
+        // each cell
+        let p_cell = fl.compressible_cell_pressure();
         let sc = fl.scalars.as_ref().context("scalars")?;
         let link = sc.species().context("species")?;
         let t = sc.temperature(fl.dev.as_mut())?.context("energy")?;
@@ -635,9 +638,23 @@ impl Chemistry {
                 let start = state.clone();
                 let mut stats = vec![kc::Stats::default(); nc];
                 let set = self.settings;
-                match self.gpu.as_mut() {
-                    Some(g) => g.react(p, 0.0, Some(&taus), tmin, &set, &mut state, &mut stats)?,
-                    None => super::device::react_cpu(
+                match (self.gpu.as_mut(), p_cell.as_deref()) {
+                    // the all-speed form (step 33, stage AS7): every cell at
+                    // its own pressure
+                    (_, Some(pc)) => super::device::react_cpu_at(
+                        &self.mech.program(),
+                        pc,
+                        0.0,
+                        Some(&taus),
+                        tmin,
+                        &set,
+                        &mut state,
+                        &mut stats,
+                    ),
+                    (Some(g), None) => {
+                        g.react(p, 0.0, Some(&taus), tmin, &set, &mut state, &mut stats)?
+                    }
+                    (None, None) => super::device::react_cpu(
                         &self.mech.program(),
                         p,
                         0.0,
@@ -956,6 +973,9 @@ impl Chemistry {
     /// current fields, the sources of the step.
     fn react_laminar(&mut self, fl: &mut crate::simplec::Flow, dt: f64, time: f64) -> Result<()> {
         let p = fl.density.as_ref().map_or(self.pressure, |d| d.p0);
+        // the all-speed form (step 33, stage AS7): the absolute pressure of
+        // each cell
+        let p_cell = fl.compressible_cell_pressure();
         let sc = fl.scalars.as_ref().context("scalars")?;
         let link = sc.species().context("species")?;
         let t = sc.temperature(fl.dev.as_mut())?.context("energy")?;
@@ -977,9 +997,21 @@ impl Chemistry {
             z[n] = t[c];
         }
         let mut stats = vec![kc::Stats::default(); nc];
-        match self.gpu.as_mut() {
-            Some(g) => g.react(p, dt, None, tmin, &set, &mut state, &mut stats)?,
-            None => super::device::react_cpu(
+        match (self.gpu.as_mut(), p_cell.as_deref()) {
+            // the all-speed form (step 33, stage AS7): every cell at its
+            // own pressure
+            (_, Some(pc)) => super::device::react_cpu_at(
+                &self.mech.program(),
+                pc,
+                dt,
+                None,
+                tmin,
+                &set,
+                &mut state,
+                &mut stats,
+            ),
+            (Some(g), None) => g.react(p, dt, None, tmin, &set, &mut state, &mut stats)?,
+            (None, None) => super::device::react_cpu(
                 &self.mech.program(),
                 p,
                 dt,

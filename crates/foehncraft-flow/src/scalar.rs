@@ -1308,6 +1308,11 @@ pub struct Scalars {
     /// The liquid the fog hands over to parcels in the step (fog track C3,
     /// D400).
     fog_sink: Option<FogSink>,
+    /// The all-speed form with the hybrid flux (step 33, stage AS7): the
+    /// coefficient k ρ̄ (kg/s) per interior face of the part k ρ̄ (Y_P − Y_N)
+    /// of the shock flux of each mass fraction, implicit in the species
+    /// rows (empty: no shock face).
+    shock_mass: Option<Vec<f64>>,
 }
 
 /// The liquid the fog hands over to parcels in a time step (fog track C3,
@@ -1666,6 +1671,7 @@ impl Scalars {
             spray_species: None,
             spray_bufs: BTreeMap::new(),
             fog_sink: None,
+            shock_mass: None,
         };
         let cells: Vec<[f64; 3]> = geo.cell_centroid[..nc].to_vec();
         s.set_values(dev, &cells, 0.0, true)?;
@@ -1833,6 +1839,12 @@ impl Scalars {
         // iteration per step the correction lagged a step, a fog box missed
         // 2.2 % of its first law; with the species first 7e-4, and 1e-10 with
         // two outer iterations)
+        // the transported species (the shock flux of their mass fractions,
+        // stage AS7)
+        let species_ix: Vec<usize> = self
+            .species
+            .as_deref()
+            .map_or_else(Vec::new, |s| s.fields.clone());
         let species_first = tr
             && self.fields.iter().any(|f| f.energy.is_some())
             && self
@@ -2032,6 +2044,25 @@ impl Scalars {
                     .filter(|c| c.is_active())
                 {
                     cd.correct(dev, gamma_b, w_bf)?;
+                }
+                // the shock flux of the all-speed form (stage AS7): the part
+                // k ρ̄ (Y_P − Y_N) of a mass fraction, implicit, so that ρY
+                // has the flux of ρ, ρu and ρE (its mass part, the shock
+                // flux in the mass flux, carries the upwind Y): a positive
+                // coefficient on both sides keeps 0 ≤ Y ≤ 1
+                if let Some(k) = self
+                    .shock_mass
+                    .as_ref()
+                    .filter(|_| f.energy.is_none() && species_ix.contains(&idx))
+                {
+                    let mut cp = dev.download(w_cp)?;
+                    let mut cn = dev.download(w_cn)?;
+                    for ((p, n), k) in cp.iter_mut().zip(cn.iter_mut()).zip(k) {
+                        *p += k;
+                        *n -= k;
+                    }
+                    dev.upload(w_cp, &cp)?;
+                    dev.upload(w_cn, &cn)?;
                 }
                 // the shock flux of the all-speed form (stage AS3b): its
                 // temperature part k ρ̄ c̄_p (T_P − T_N) out of the owner
@@ -2846,29 +2877,7 @@ impl Scalars {
             diff.clear();
         }
         let old = if transient {
-            let mut l1 = Vec::with_capacity(sp.res.len());
-            let mut l2 = Vec::with_capacity(sp.res.len());
-            let mut ok = true;
-            for &i in &sp.fields {
-                let f = &self.fields[i];
-                match f.old {
-                    Some((o1, o2, _)) => {
-                        l1.push(dev.download(f.content.map_or(o1, |c| c.0))?);
-                        l2.push(dev.download(f.content.map_or(o2, |c| c.1))?);
-                    }
-                    None => ok = false,
-                }
-            }
-            ok.then(|| {
-                for l in [&mut l1, &mut l2] {
-                    let n = l.first().map_or(0, Vec::len);
-                    let last = (0..n)
-                        .map(|c| (1.0 - l.iter().map(|y| y[c]).sum::<f64>()).max(0.0))
-                        .collect();
-                    l.push(last);
-                }
-                (l1, l2)
-            })
+            self.species_old_levels(dev)?.map(|[l1, l2]| (l1, l2))
         } else {
             None
         };
@@ -2882,6 +2891,41 @@ impl Scalars {
             spray,
             fog,
         }))
+    }
+
+    /// The mass fractions of a species mixture (closure last) per own cell
+    /// at the old levels n and n − 1 of a time step (`None` without species
+    /// or outside a time step).
+    pub(crate) fn species_old_levels(
+        &self,
+        dev: &mut dyn FlowDevice,
+    ) -> Result<Option<[Vec<Vec<f64>>; 2]>> {
+        let Some(sp) = self.species.as_deref() else {
+            return Ok(None);
+        };
+        if sp.fields.is_empty() {
+            return Ok(None);
+        }
+        let mut l1 = Vec::with_capacity(sp.res.len());
+        let mut l2 = Vec::with_capacity(sp.res.len());
+        for &i in &sp.fields {
+            let f = &self.fields[i];
+            match f.old {
+                Some((o1, o2, _)) => {
+                    l1.push(dev.download(f.content.map_or(o1, |c| c.0))?);
+                    l2.push(dev.download(f.content.map_or(o2, |c| c.1))?);
+                }
+                None => return Ok(None),
+            }
+        }
+        for l in [&mut l1, &mut l2] {
+            let n = l.first().map_or(0, Vec::len);
+            let last = (0..n)
+                .map(|c| (1.0 - l.iter().map(|y| y[c]).sum::<f64>()).max(0.0))
+                .collect();
+            l.push(last);
+        }
+        Ok(Some([l1, l2]))
     }
 
     /// The species data of the vapour of an evaporating spray, when the
@@ -3178,6 +3222,13 @@ impl Scalars {
         if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
             e.shock_faces = v;
         }
+    }
+
+    /// Sets the coefficients k ρ̄ (kg/s) per interior face of the mass
+    /// fractions' part of the shock flux of the all-speed form (stage
+    /// AS7): they act in the next species solves.
+    pub fn set_shock_mass(&mut self, v: Option<Vec<f64>>) {
+        self.shock_mass = v;
     }
 
     /// Sets the variable density of the fluid (stage 7c): it acts from the
@@ -7183,7 +7234,7 @@ pub fn check_sweep(
     }
 }
 /// h_i(T) − h_i(T₀) of one species (J/kg), T₀ = 298.15 K.
-fn species_sensible(d: &foehncraft_kernels::species::Species, t: f64) -> f64 {
+pub(crate) fn species_sensible(d: &foehncraft_kernels::species::Species, t: f64) -> f64 {
     let r = foehncraft_kernels::species::R / d.molar_mass;
     r * (t * d.h_over_rt(t)) - species_sensible_zero(d)
 }
