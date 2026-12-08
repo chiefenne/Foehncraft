@@ -65,6 +65,39 @@ pub fn field_name(s: &str) -> String {
     format!("{PREFIX}{}", n.trim_end_matches('_'))
 }
 
+/// Takes the species data of the mechanism of `[chemistry]` into
+/// `[species]` (stage H0, [`SpeciesSection::records`]). A record equal to
+/// the built-in one but for the rounding of its molar mass (the
+/// mechanism's sum of the atomic weights) keeps the built-in record, so
+/// that a GRI-Mech case gives the bits it gave before. A mechanism that
+/// cannot be read is left to the validation of `[chemistry]`.
+pub fn attach_mechanism_records(case: &mut crate::case::FlowCase) {
+    let (Some(sp), Some(ch)) = (case.species.as_mut(), case.chemistry.as_ref()) else {
+        return;
+    };
+    let Ok(m) = crate::chemistry::mechanism::Mechanism::load(&ch.mechanism, None) else {
+        return;
+    };
+    let db = database();
+    sp.records = m
+        .species
+        .iter()
+        .zip(m.records)
+        .filter(|(n, r)| match db.get(*n) {
+            Some(d) => {
+                let same_mass = (d.molar_mass - r.molar_mass).abs() <= 1e-12 * d.molar_mass;
+                !(same_mass
+                    && Record {
+                        molar_mass: d.molar_mass,
+                        ..r.clone()
+                    } == *d)
+            }
+            None => true,
+        })
+        .map(|(n, r)| (n.clone(), r))
+        .collect();
+}
+
 /// The species data file (GRI-Mech 3.0, written by
 /// `tools/data/gri30_species.py`).
 pub const DATA: &str = include_str!("../data/species-gri30.toml");
@@ -273,6 +306,15 @@ pub struct SpeciesSection {
     /// the report gives the L2 and largest error as for a scalar.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub exact: BTreeMap<String, Scalar>,
+    /// The species data of the case's reaction mechanism (`[chemistry]
+    /// mechanism`), filled in when the case is read (stage H0): the
+    /// species of the mixture take the thermo and transport data of their
+    /// mechanism, so that the heat of the kinetics and the energy equation
+    /// use the same enthalpies; a species without a record here comes from
+    /// the built-in data (GRI-Mech 3.0).
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub records: BTreeMap<String, Record>,
 }
 
 /// Moves the `[boundary.<name>.species]` sub-tables out of the boundary
@@ -360,12 +402,13 @@ impl Resolved {
                     format!("species `{n}` is named twice"),
                 ));
             }
-            if !db.contains_key(n) {
+            if !db.contains_key(n) && !s.records.contains_key(n) {
                 let known: Vec<&str> = db.keys().map(String::as_str).collect();
                 return Err(bad(
                     "species.names",
                     format!(
-                        "species `{n}` is not in the species data (GRI-Mech 3.0); known: {}",
+                        "species `{n}` is not in the species data (GRI-Mech 3.0) or in the \
+                         mechanism of [chemistry]; known: {}",
                         known.join(", ")
                     ),
                 ));
@@ -383,7 +426,10 @@ impl Resolved {
         }
         let mut names: Vec<String> = s.names.iter().filter(|n| **n != closure).cloned().collect();
         names.push(closure);
-        let recs: Vec<&Record> = names.iter().map(|n| &db[n]).collect();
+        let recs: Vec<&Record> = names
+            .iter()
+            .map(|n| s.records.get(n).unwrap_or_else(|| &db[n]))
+            .collect();
         let mut els: Vec<String> = Vec::new();
         for r in &recs {
             for e in r.composition.keys() {

@@ -9,11 +9,13 @@
 //! `reactions` with `equation`, `rate-constant`, `type: three-body`,
 //! `type: falloff` with `low-P-rate-constant`, `high-P-rate-constant`,
 //! `Troe`, `efficiencies`, `default-efficiency`, `orders`,
-//! `nonreactant-orders`, `duplicate`); no library is linked. A phase
+//! `nonreactant-orders`, `duplicate`, and `type:
+//! pressure-dependent-Arrhenius` with its `rate-constants` (the PLOG form,
+//! stage H0)); no library is linked. A phase
 //! whose species have no record in the file takes them from the built-in
 //! species database of SF1 (GRI-Mech 3.0 thermo and transport), so a global
 //! mechanism needs only its reactions. Forms not implemented yet
-//! (pressure-dependent Arrhenius, Chebyshev, SRI fall-off, chemically
+//! (Chebyshev, SRI fall-off, chemically
 //! activated reactions, a specific collider `(+N2)`) are refused with
 //! CHM001, as is a reaction that does not conserve the elements.
 
@@ -41,6 +43,16 @@ pub const BUILT_IN: &[(&str, &str, &str)] = &[
         "jones-lindstedt-4",
         "Four-step global CH4 mechanism of Jones & Lindstedt (1988)",
         include_str!("../../data/mechanisms/jones-lindstedt-4.yaml"),
+    ),
+    (
+        "konnov-h2",
+        "Hydrogen-oxygen part of the Lund NH3 model of Padhi & Konnov (2026, CC BY 4.0): 11 species, 39 reactions",
+        include_str!("../../data/mechanisms/konnov-h2.yaml"),
+    ),
+    (
+        "konnov-nh3",
+        "Ammonia, hydrogen and NOx: the ground-state Lund NH3 model of Padhi & Konnov (2026, CC BY 4.0), 35 species, 346 reactions",
+        include_str!("../../data/mechanisms/konnov-nh3.yaml"),
     ),
 ];
 
@@ -72,6 +84,8 @@ pub struct Mechanism {
     pub terms: Vec<kc::Term>,
     /// Their third-body efficiencies.
     pub efficiencies: Vec<kc::Efficiency>,
+    /// The rates of the pressure-dependent (PLOG) reactions.
+    pub plogs: Vec<kc::Plog>,
     /// The equation of each reaction, as written in the file.
     pub equations: Vec<String>,
 }
@@ -84,6 +98,7 @@ impl Mechanism {
             reactions: &self.reactions,
             terms: &self.terms,
             efficiencies: &self.efficiencies,
+            plogs: &self.plogs,
         }
     }
 
@@ -229,6 +244,7 @@ impl Mechanism {
             reactions: Vec::new(),
             terms: Vec::new(),
             efficiencies: Vec::new(),
+            plogs: Vec::new(),
             equations: Vec::new(),
         };
         if let Some(rs) = doc["reactions"].as_vec() {
@@ -260,6 +276,7 @@ impl Mechanism {
                     kc::TROE
                 }
             }
+            ("pressure-dependent-Arrhenius", Third::None) => kc::PLOG,
             ("falloff", Third::Collider(c)) | ("three-body", Third::Collider(c)) => {
                 return Err(format!(
                     "a specific collider `{c}` is not implemented yet; write `M` with efficiencies"
@@ -268,7 +285,8 @@ impl Mechanism {
             (k, t) => {
                 return Err(format!(
                     "the rate form `{k}` (third body {t:?}) is not implemented yet (implemented: \
-                     elementary, three-body, falloff with Lindemann or Troe)"
+                     elementary, three-body, falloff with Lindemann or Troe, \
+                     pressure-dependent-Arrhenius)"
                 ));
             }
         };
@@ -357,7 +375,33 @@ impl Mechanism {
             }
             units.arrhenius(y, order_sum + extra)
         };
+        let p0 = self.plogs.len() as u32;
         let (rate, low) = match kind {
+            kc::PLOG => {
+                let list = r["rate-constants"]
+                    .as_vec()
+                    .ok_or("a pressure-dependent reaction without `rate-constants`")?;
+                if list.is_empty() {
+                    return Err("a pressure-dependent reaction with no `rate-constants`".into());
+                }
+                let mut rates = Vec::with_capacity(list.len());
+                for y in list {
+                    let p = units.pressure(&y["P"])?;
+                    if !(p > 0.0 && p.is_finite()) {
+                        return Err(format!("a PLOG pressure must be > 0, not {p}"));
+                    }
+                    rates.push(kc::Plog {
+                        ln_p: foehncraft_core::math::ln(p),
+                        rate: units.arrhenius(y, order_sum)?,
+                    });
+                }
+                // sorted by pressure (stable: terms of one pressure stay
+                // together, in the order of the file)
+                rates.sort_by(|a, b| a.ln_p.total_cmp(&b.ln_p));
+                let first = rates[0].rate;
+                self.plogs.extend(rates);
+                (first, [0.0; 3])
+            }
             kc::ELEMENTARY => (conv("rate-constant", 0.0)?, [0.0; 3]),
             kc::THREE_BODY => (conv("rate-constant", 1.0)?, [0.0; 3]),
             _ => (
@@ -383,10 +427,14 @@ impl Mechanism {
         let e0 = self.efficiencies.len() as u32;
         let default_efficiency = if kind == kc::ELEMENTARY {
             0.0
+        } else if kind == kc::PLOG {
+            // [M] of a PLOG reaction is the total concentration (P = [M] R T)
+            1.0
         } else {
             number(&r["default-efficiency"]).unwrap_or(1.0)
         };
         if kind != kc::ELEMENTARY
+            && kind != kc::PLOG
             && let Some(h) = r["efficiencies"].as_hash()
         {
             for (k, v) in h {
@@ -416,6 +464,7 @@ impl Mechanism {
             low,
             troe,
             has_t2,
+            plog: [p0, self.plogs.len() as u32],
         });
         self.equations.push(eq);
         Ok(())
@@ -440,6 +489,8 @@ struct Units {
     time: f64,
     /// J/mol of one activation-energy unit; NaN for kelvin.
     energy: f64,
+    /// Pa of one pressure unit (for a pressure given as a bare number).
+    pressure: f64,
 }
 
 impl Units {
@@ -464,11 +515,33 @@ impl Units {
         };
         let energy = energy_unit(&get("activation-energy", "J/kmol"))
             .ok_or_else(|| bad("mechanism", format!("{name}: activation-energy unit")))?;
+        let pressure = pressure_unit(&get("pressure", "Pa"))
+            .ok_or_else(|| bad("mechanism", format!("{name}: pressure unit")))?;
         Ok(Self {
             volume: length * length * length / quantity,
             time,
             energy,
+            pressure,
         })
+    }
+
+    /// A pressure (Pa): a number in the file's unit or `"<value> <unit>"`.
+    fn pressure(&self, y: &Yaml) -> std::result::Result<f64, String> {
+        match y {
+            Yaml::String(s) => {
+                let mut it = s.split_whitespace();
+                let v: f64 = it
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .ok_or_else(|| format!("the pressure `{s}` is not a number"))?;
+                let u = pressure_unit(it.next().unwrap_or("Pa"))
+                    .ok_or_else(|| format!("the pressure unit of `{s}`"))?;
+                Ok(v * u)
+            }
+            y => number(y)
+                .map(|v| v * self.pressure)
+                .ok_or_else(|| "a PLOG rate without its pressure `P`".to_string()),
+        }
     }
 
     /// [A, b, T_a] in SI of a rate constant whose concentration orders sum
@@ -506,6 +579,18 @@ fn energy_unit(u: &str) -> Option<f64> {
         "cal/mol" => 4.184,
         "kcal/mol" => 4184.0,
         "K" => f64::NAN,
+        _ => return None,
+    })
+}
+
+fn pressure_unit(u: &str) -> Option<f64> {
+    Some(match u {
+        "Pa" => 1.0,
+        "kPa" => 1e3,
+        "MPa" => 1e6,
+        "bar" => 1e5,
+        "atm" => 101_325.0,
+        "torr" | "Torr" => 101_325.0 / 760.0,
         _ => return None,
     })
 }
@@ -759,10 +844,16 @@ mod tests {
             "{base}- equation: H2 + O2 <=> 2 OH\n  type: pressure-dependent-Arrhenius\n  rate-constants: []\n"
         );
         let e = Mechanism::from_yaml(&plog, "t").unwrap_err().to_string();
+        assert!(e.contains("no `rate-constants`"), "{e}");
+        let cheb = format!(
+            "{base}- equation: H2 + O2 <=> 2 OH\n  type: Chebyshev\n  temperature-range: [300, 3000]\n"
+        );
+        let e = Mechanism::from_yaml(&cheb, "t").unwrap_err().to_string();
         assert!(e.contains("not implemented"), "{e}");
         assert_eq!(
-            diag::of_error(&Mechanism::from_yaml(&plog, "t").unwrap_err()).code,
+            diag::of_error(&Mechanism::from_yaml(&cheb, "t").unwrap_err()).code,
             diag::CHEMISTRY
         );
     }
 }
+

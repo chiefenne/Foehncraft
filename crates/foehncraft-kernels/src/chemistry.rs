@@ -32,6 +32,12 @@
 //!   log F_c/(1 + ((log P_r + c)/(n − 0.14 (log P_r + c)))²), c = −0.4 −
 //!   0.67 log F_c, n = 0.75 − 1.27 log F_c, F_c = (1 − a) exp(−T/T₃) +
 //!   a exp(−T/T₁) + exp(−T₂/T);
+//! - pressure-dependent reactions (the PLOG form of CHEMKIN, stage H0)
+//!   give k at a list of pressures P_i, each a sum of modified Arrhenius
+//!   terms, and interpolate ln k linearly in ln P between the two
+//!   neighbours of the local pressure P = C_tot R T; outside the list the
+//!   end value holds (Kee, Rupley, Meeks & Miller, CHEMKIN-III manual,
+//!   1996, section 3.5.3);
 //! - reversible reactions take k_r = k_f/K_c with K_c = K_p (p°/(R T))^Δν
 //!   and ln K_p = −Σ ν_k g_k°/(R T) from the NASA-7 polynomials (Kee,
 //!   Coltrin & Glarborg 2003, chapter 9).
@@ -93,12 +99,27 @@ pub const THREE_BODY: u32 = 1;
 pub const LINDEMANN: u32 = 2;
 /// A fall-off reaction with the Troe broadening.
 pub const TROE: u32 = 3;
+/// A pressure-dependent reaction (PLOG): ln k interpolated in ln P.
+pub const PLOG: u32 = 4;
+
+/// One rate of a pressure-dependent reaction ([`PLOG`]): the modified
+/// Arrhenius term A T^b exp(−T_a/T) at the pressure exp(`ln_p`). Terms of
+/// one pressure follow each other and are summed.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Plog {
+    /// ln of the pressure (Pa).
+    pub ln_p: f64,
+    /// A (SI units: m, mol, s), b, T_a (K).
+    pub rate: [f64; 3],
+}
 
 /// One reaction of a mechanism, flat (`repr(C)`, for the GPU as well).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Reaction {
-    /// [`ELEMENTARY`], [`THREE_BODY`], [`LINDEMANN`] or [`TROE`].
+    /// [`ELEMENTARY`], [`THREE_BODY`], [`LINDEMANN`], [`TROE`] or
+    /// [`PLOG`].
     pub kind: u32,
     /// 1: reversible with k_r = k_f/K_c; 0: forward only.
     pub reversible: u32,
@@ -117,6 +138,10 @@ pub struct Reaction {
     pub troe: [f64; 4],
     /// 1 when the Troe form has its fourth parameter T₂.
     pub has_t2: u32,
+    /// The range of the rates of a [`PLOG`] reaction in the PLOG array,
+    /// sorted by pressure (its \[M\] is the total concentration: default
+    /// efficiency 1, none listed).
+    pub plog: [u32; 2],
 }
 
 /// One species of a reaction.
@@ -154,6 +179,8 @@ pub struct Program<'a> {
     pub terms: &'a [Term],
     /// The third-body efficiencies of all reactions.
     pub efficiencies: &'a [Efficiency],
+    /// The rates of the pressure-dependent reactions.
+    pub plogs: &'a [Plog],
 }
 
 impl Program<'_> {
@@ -231,9 +258,13 @@ fn arrhenius(r: &[f64; 3], t: f64, ln_t: f64) -> (f64, f64) {
 
 /// The forward rate coefficient of reaction `rx` with its derivatives
 /// (k, ∂k/∂T, ∂k/∂\[M\]) at the third-body concentration `m` (the factor
-/// \[M\] of a three-body reaction included).
+/// \[M\] of a three-body reaction included; for [`PLOG`] \[M\] is the
+/// total concentration, P = \[M\] R T).
 #[inline(always)]
-fn forward(rx: &Reaction, t: f64, ln_t: f64, m: f64) -> (f64, f64, f64) {
+fn forward(rx: &Reaction, plogs: &[Plog], t: f64, ln_t: f64, m: f64) -> (f64, f64, f64) {
+    if rx.kind == PLOG {
+        return pressure_dependent(&plogs[rx.plog[0] as usize..rx.plog[1] as usize], t, ln_t, m);
+    }
     let (k, dl) = arrhenius(&rx.rate, t, ln_t);
     match rx.kind {
         THREE_BODY => (k * m, k * m * dl, k),
@@ -258,6 +289,67 @@ fn forward(rx: &Reaction, t: f64, ln_t: f64, m: f64) -> (f64, f64, f64) {
             (kf, dt, dm)
         }
         _ => (k, k * dl, 0.0),
+    }
+}
+
+/// The rate of one pressure of a [`PLOG`] list starting at `rates[i]`:
+/// (k, d ln k/dT, the index after its terms).
+#[inline(always)]
+fn plog_level(rates: &[Plog], i: usize, t: f64, ln_t: f64) -> (f64, f64, usize) {
+    let lp = rates[i].ln_p;
+    let mut k = 0.0;
+    let mut dk = 0.0;
+    let mut j = i;
+    while j < rates.len() && rates[j].ln_p == lp {
+        let (kj, dlj) = arrhenius(&rates[j].rate, t, ln_t);
+        k += kj;
+        dk += kj * dlj;
+        j += 1;
+    }
+    let dl = if k != 0.0 { dk / k } else { 0.0 };
+    (k, dl, j)
+}
+
+/// k of a [`PLOG`] reaction with (k, ∂k/∂T, ∂k/∂\[M\]) at fixed
+/// concentrations, P = \[M\] R T: ln k linear in ln P between the two
+/// pressures around P, the end value outside the list.
+#[inline(always)]
+fn pressure_dependent(rates: &[Plog], t: f64, ln_t: f64, m: f64) -> (f64, f64, f64) {
+    if rates.is_empty() || !(m > 0.0) {
+        return (0.0, 0.0, 0.0);
+    }
+    let lnp = math::ln(m * R * t);
+    // the first pressure
+    let (mut k1, mut dl1, mut next) = plog_level(rates, 0, t, ln_t);
+    let mut lp1 = rates[0].ln_p;
+    if lnp <= lp1 || next >= rates.len() {
+        // below the first pressure, or a single pressure: its rate
+        return (k1, k1 * dl1, 0.0);
+    }
+    loop {
+        let lp2 = rates[next].ln_p;
+        let (k2, dl2, after) = plog_level(rates, next, t, ln_t);
+        if lnp <= lp2 {
+            if !(k1 > 0.0) || !(k2 > 0.0) {
+                // a sum that is not positive has no logarithm
+                let w = (lnp - lp1) / (lp2 - lp1);
+                let k = (1.0 - w) * k1 + w * k2;
+                return (k, (1.0 - w) * k1 * dl1 + w * k2 * dl2, 0.0);
+            }
+            let s = (math::ln(k2) - math::ln(k1)) / (lp2 - lp1);
+            let w = (lnp - lp1) / (lp2 - lp1);
+            let k = math::exp((1.0 - w) * math::ln(k1) + w * math::ln(k2));
+            let dl = (1.0 - w) * dl1 + w * dl2 + s / t;
+            return (k, k * dl, k * s / m);
+        }
+        if after >= rates.len() {
+            // above the last pressure
+            return (k2, k2 * dl2, 0.0);
+        }
+        k1 = k2;
+        dl1 = dl2;
+        lp1 = lp2;
+        next = after;
     }
 }
 
@@ -380,7 +472,7 @@ pub fn rates(
                 m += (e.value - rx.default_efficiency) * c[e.species as usize];
             }
         }
-        let (kf, dkf_dt, dkf_dm) = forward(rx, t, ln_t, m);
+        let (kf, dkf_dt, dkf_dm) = forward(rx, prog.plogs, t, ln_t, m);
         let (inv_kc, dlnkc) = if rx.reversible == 1 {
             let (lk, dlk) = equilibrium(prog, rx, t, grt, hrt);
             (math::exp((-lk).max(-700.0).min(700.0)), dlk)
@@ -897,6 +989,8 @@ pub struct ReactArgs {
     pub terms: Raw<Term>,
     /// Their third-body efficiencies.
     pub efficiencies: Raw<Efficiency>,
+    /// The rates of the pressure-dependent reactions.
+    pub plogs: Raw<Plog>,
     /// The integrator settings.
     pub settings: Settings,
     /// The pressure (Pa).
@@ -934,6 +1028,7 @@ pub unsafe fn react_entry(i: usize, a: &ReactArgs) {
             reactions: a.reactions.get(),
             terms: a.terms.get(),
             efficiencies: a.efficiencies.get(),
+            plogs: a.plogs.get(),
         };
         let nz = prog.n() + 1;
         let wl = work_len(prog.n());
@@ -1016,6 +1111,7 @@ mod tests {
             low: [0.0; 3],
             troe: [0.0; 4],
             has_t2: 0,
+            plog: [0, 0],
         }];
         let terms = [
             Term {
@@ -1036,6 +1132,7 @@ mod tests {
             reactions: &reactions,
             terms: &terms,
             efficiencies: &[],
+            plogs: &[],
         };
         let mut work = [0.0; work_len(2)];
         let fixed = Settings {
@@ -1106,6 +1203,7 @@ mod tests {
             low: [0.0; 3],
             troe: [0.0; 4],
             has_t2: 0,
+            plog: [0, 0],
         }];
         let terms = [
             Term {
@@ -1126,6 +1224,7 @@ mod tests {
             reactions: &reactions,
             terms: &terms,
             efficiencies: &[],
+            plogs: &[],
         };
         let (nc, nz, wl) = (6, 3, work_len(2));
         let mut start = [0.0; 18];
@@ -1156,6 +1255,7 @@ mod tests {
             reactions: Raw::new(reactions.as_ptr() as u64, 1),
             terms: Raw::new(terms.as_ptr() as u64, 2),
             efficiencies: Raw::EMPTY,
+            plogs: Raw::EMPTY,
             settings: set,
             pressure: p,
             dt,

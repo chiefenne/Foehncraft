@@ -1376,6 +1376,7 @@ impl FlowCase {
         c.boundary_scalar = boundary_scalar;
         c.boundary_energy = boundary_energy;
         c.boundary_species = boundary_species;
+        crate::species::attach_mechanism_records(&mut c);
         c.notes = notes;
         c.overrides = sets.to_vec();
         if let Some(f) = &c.mesh.file {
