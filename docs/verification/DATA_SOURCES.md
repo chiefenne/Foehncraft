@@ -109,21 +109,6 @@ data (D201, rule 5 below). The numbering of 1.3 is kept.
   CC BY-NC-SA 4.0, and it stays out of this repository. Values come from the
   paper.
 
-## 3b. Stirred tank mixing (Fyfe et al. 2024)
-
-- Citation: C. Fyfe, H. Barrington, C. M. Gordon, M. Reid, *A computer vision
-  approach towards verifying CFD models*, Organic Process Research &
-  Development 28 (9), 3661–3673 (2024), CC BY 4.0.
-- DOI: 10.1021/acs.oprd.4c00229 (**verified**: the DOI and the page range
-  are printed on the paper's pages)
-- Quantities used: the measured plateau (macromixing) times of Table 3 for
-  the phenolphthalein runs, 200 rpm unbaffled 17.3 s, 200 rpm baffled
-  18.7 s, 400 rpm unbaffled 20.0 s, 400 rpm baffled 6.5 s (single runs,
-  whole-reactor colour metric); the vessel, impeller and baffle dimensions
-  of its Supporting Information. Not used: its CFD results (velocity planes,
-  the Table 1 velocity differences) and the blend times of its
-  correlation tool (Table 2), which are numbers of other solvers (D201).
-
 ### 3c. Power number and blend time correlations (to verify)
 
 - Grenville blend time, θ₉₅ = 5.20 N_P^(−1/3) N⁻¹ (T/D)²: **to verify**
