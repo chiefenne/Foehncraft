@@ -5,10 +5,9 @@
 # It starts ONLY when a push changes .github/afterburner-run.go: the owner's
 # go is that file. Pushes of the case or this workflow start nothing.
 #
-# Steps: build, mesh, --check, start probes (80 outer iterations with each
-# pseudo-time step, largest first), then the full run with the largest step
-# that got through the start; if that run stops with an error, the next
-# smaller passing step runs, in the time that is left.
+# Steps: build, mesh, --check, then the run with the pseudo-time steps of
+# STEPS in turn (largest first): the next step runs only when the run before
+# stopped with an error, in the time that is left.
 name: Afterburner hero run
 
 on:
@@ -30,7 +29,7 @@ jobs:
     env:
       CASE: examples/cases/flow/afterburner_plume_mach2.toml
       OUT: output/afterburner_plume_mach2
-      STEPS: "auto 2e-5 5e-6 1e-6"
+      STEPS: "2e-5 5e-6 1e-6"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -45,28 +44,11 @@ jobs:
         run: python3 examples/meshes/jet_plume.py examples/meshes/jet_plume.su2
       - name: Check the case
         run: target/ci/foehn flow "$CASE" --check
-      - name: Start probes
-        run: |
-          mkdir -p logs
-          passed=""
-          for s in $STEPS; do
-            args=(--set solver.max_iterations=80 --set solver.log_every=10 --out "output/probe-$s")
-            [ "$s" != auto ] && args+=(--set "solver.pseudo_time.step=$s")
-            t0=$(date +%s)
-            if target/ci/foehn flow "$CASE" "${args[@]}" > "logs/probe-$s.log" 2>&1; then
-              r=PASS; passed="$passed $s"
-            else
-              r=FAIL
-            fi
-            echo "$r  probe pseudo_time.step=$s  $(grep -m1 -o 'Error CMP[0-9]*[^(]*' "logs/probe-$s.log" | cut -c1-140)  [$(( $(date +%s) - t0 )) s]"
-            tail -n 12 "logs/probe-$s.log"
-          done
-          echo "PASSED_STEPS=$passed" >> "$GITHUB_ENV"
-          [ -n "$passed" ] || { echo "::error::no pseudo-time step got through the start"; exit 1; }
-      - name: Run (largest passing step; stops cleanly with SIGINT at the time limit)
+      - name: Run (steps in turn; stops cleanly with SIGINT at the time limit)
         run: |
           deadline=$(( $(date +%s) + 290 * 60 ))
-          for s in $PASSED_STEPS; do
+          mkdir -p logs
+          for s in $STEPS; do
             left=$(( deadline - $(date +%s) ))
             [ "$left" -gt 600 ] || break
             args=(--out "$OUT")

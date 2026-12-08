@@ -30,9 +30,9 @@
 # T0; the hero image takes the run's own peak as the colour maximum.
 #
 # Box 1000 x 350 cells + nozzle 135 x 100 = 363 500 cells. The run goes to
-# GitHub (.github/workflows/afterburner-hero-run.yml): short start probes
-# with several pseudo-time steps, then the run with the largest step that
-# got through the start. Hero image: tools/render/afterburner_hero.json
+# GitHub (.github/workflows/afterburner-hero-run.yml) with pseudo-time
+# steps of 2e-5, 5e-6 and 1e-6 s in turn: the next one only if the run
+# before stopped with an error. Hero image: tools/render/afterburner_hero.json
 # (MurmelCraft).
 
 case_format = "0.7"
@@ -58,10 +58,16 @@ operating_pressure = 101325.0
 [flow]
 convection = true
 
-# ambient air; 20 m/s as every steady all-speed case of 2.0 (from rest the
-# first iteration over-predicts the mass flux, nozzle_shock.toml)
+# ambient air everywhere, also in the nozzle, as the published set-ups.
+# `pressure` matters: without it 2.0 starts from a Laplace solve between
+# the pressure boundaries, which put up to 1.4 MPa of cold gas into the box
+# at the nozzle exit; that blob blew out through the left side at
+# supersonic speed and the runs of 2026-12-08 stopped with CMP003 (run
+# 48179445338). 20 m/s as every steady all-speed case of 2.0 (from rest
+# the first iteration over-predicts the mass flux, nozzle_shock.toml).
 [initial]
 velocity = [20.0, 0.0, 0.0]
+pressure = 101325.0
 
 [energy]
 initial = 300.0
@@ -115,6 +121,9 @@ limiter = "venkatakrishnan"
 
 [solver.pressure]
 relaxation = 0.3
+# the solver's advice (CMP003 note): where the flow is supersonic a solve
+# needs about as many iterations as there are cells along the flow (1135)
+max_iter = 1200
 
 [verification]
 require_convergence = false
