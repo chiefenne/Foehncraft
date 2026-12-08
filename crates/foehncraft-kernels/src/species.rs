@@ -22,8 +22,23 @@
 //! - Mixture viscosity: Wilke (1950); mixture conductivity: Mathur, Tondon
 //!   & Saxena (1967), λ = ½ (Σ x_i λ_i + 1/Σ (x_i/λ_i)).
 //! - Binary diffusion coefficients (for Lewis-number checks and the
-//!   mixture-averaged model of SF2h): Chapman–Enskog with Ω(1,1)* of
+//!   mixture-averaged model of stage H0): Chapman–Enskog with Ω(1,1)* of
 //!   Neufeld et al. (1972), Poling et al. 2001, eq. 11-3.2.
+//! - Mixture-averaged diffusion coefficients (stage H0): D_km =
+//!   (1 − Y_k)/Σ_{j≠k} X_j/D_kj (Hirschfelder & Curtiss; Kee, Coltrin &
+//!   Glarborg 2003, eq. 12.178), written with the molar masses as
+//!   Σ_{j≠k} X_j W_j/(W̄ Σ_{j≠k} X_j/D_kj), every mole fraction raised by
+//!   10⁻¹² so that a pure species keeps a finite coefficient.
+//! - Thermal diffusion (the Soret effect) of the light species (W < 5
+//!   g/mol, H and H₂): the thermal diffusion ratio Θ_k = Σ_{j≠k} θ_kj X_k
+//!   X_j with θ_kj = 15/2 (2A* + 5)(6C* − 5)/(A* (16A* − 12B* + 55)) (W_k −
+//!   W_j)/(W_k + W_j), the first approximation of Chapman & Cowling as in
+//!   the TRANSPORT package (Kee, Dixon-Lewis, Warnatz, Coltrin & Miller
+//!   1986, SAND86-8246, eqs. 3, 27); A* = Ω(2,2)*/Ω(1,1)*, B* = (5Ω(1,2)* −
+//!   4Ω(1,3)*)/Ω(1,1)*, C* = Ω(1,2)*/Ω(1,1)*, with Ω(1,2)* and Ω(1,3)*
+//!   from Ω(1,1)* by the recursion Ω(l,s+1)* = Ω(l,s)* + T*/(s + 2)
+//!   dΩ(l,s)*/dT* (Hirschfelder, Curtiss & Bird 1954, section 8.2; exact
+//!   for the Lennard-Jones integrals) applied to the Neufeld fit.
 
 use foehncraft_core::Real;
 
@@ -194,6 +209,154 @@ pub fn binary_diffusion(a: &Species, b: &Species, t: f64, p: f64) -> f64 {
     d * 1e-4
 }
 
+/// Ω(1,1)* of Neufeld et al. (1972) with its first and second derivative
+/// in T*.
+#[inline(always)]
+pub fn omega11_derivatives(ts: f64) -> (f64, f64, f64) {
+    let (a, b) = (1.06036, 0.15610);
+    let (c, d) = (0.19300, 0.47635);
+    let (e, f) = (1.03587, 1.52996);
+    let (g, h) = (1.76474, 3.89411);
+    let p = powf(ts, -b);
+    let (ed, ef, eh) = (exp(-d * ts), exp(-f * ts), exp(-h * ts));
+    let o = a * p + c * ed + e * ef + g * eh;
+    let o1 = -a * b * p / ts - c * d * ed - e * f * ef - g * h * eh;
+    let o2 = a * b * (b + 1.0) * p / (ts * ts) + c * d * d * ed + e * f * f * ef + g * h * h * eh;
+    (o, o1, o2)
+}
+
+/// The ratios A*, B*, C* of the Lennard-Jones collision integrals at T*
+/// (module documentation).
+#[inline(always)]
+pub fn collision_ratios(ts: f64) -> (f64, f64, f64) {
+    let (o11, d11, dd11) = omega11_derivatives(ts);
+    // Ω(1,2)* = Ω(1,1)* + T*/3 Ω(1,1)*'; Ω(1,2)*' = 4/3 Ω(1,1)*' + T*/3 Ω(1,1)*''
+    let o12 = o11 + ts / 3.0 * d11;
+    let d12 = 4.0 / 3.0 * d11 + ts / 3.0 * dd11;
+    // Ω(1,3)* = Ω(1,2)* + T*/4 Ω(1,2)*'
+    let o13 = o12 + ts / 4.0 * d12;
+    let a = omega22(ts) / o11;
+    let b = (5.0 * o12 - 4.0 * o13) / o11;
+    let c = o12 / o11;
+    (a, b, c)
+}
+
+/// The constants of one pair of species for [`pair_diffusion`] and
+/// [`pair_thermal_factor`]: computed once per mixture.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Pair {
+    /// 0.00266 e-4/(1e-5 √M_ij σ_ij²): D_ij = this T^1.5/(p Ω(1,1)*) (m²/s
+    /// with p in Pa).
+    pub d0: f64,
+    /// ε_ij/k_B (K).
+    pub well_depth: f64,
+    /// (W_i − W_j)/(W_i + W_j) · 15/2.
+    pub mass_term: f64,
+}
+
+/// The pair constants of species `a` and `b` (the combining rules of
+/// [`binary_diffusion`]).
+#[inline(always)]
+pub fn pair(a: &Species, b: &Species) -> Pair {
+    let m = 2.0 / (1.0 / (1000.0 * a.molar_mass) + 1.0 / (1000.0 * b.molar_mass));
+    let s = 0.5 * (a.diameter + b.diameter);
+    Pair {
+        d0: 0.00266 / (1e-5 * sqrt(m) * s * s) * 1e-4,
+        well_depth: sqrt(a.well_depth * b.well_depth),
+        mass_term: 7.5 * (a.molar_mass - b.molar_mass) / (a.molar_mass + b.molar_mass),
+    }
+}
+
+/// D_ij (m²/s) of a pair at `t` (with `t15` = T^1.5) and `p` (Pa): the
+/// value of [`binary_diffusion`].
+#[inline(always)]
+pub fn pair_diffusion(pp: &Pair, t: f64, t15: f64, p: f64) -> f64 {
+    pp.d0 * t15 / (p * omega11(t / pp.well_depth))
+}
+
+/// θ_ij of the thermal diffusion ratio of species i in species j at `t`
+/// (module documentation): negative for a light species in a heavier one
+/// (it moves towards the heat).
+#[inline(always)]
+pub fn pair_thermal_factor(pp: &Pair, t: f64) -> f64 {
+    let (a, b, c) = collision_ratios(t / pp.well_depth);
+    (2.0 * a + 5.0) * (6.0 * c - 5.0) / (a * (16.0 * a - 12.0 * b + 55.0)) * pp.mass_term
+}
+
+/// The molar mass below which a species is light (kg/mol): its thermal
+/// diffusion is kept (H, H₂ and He; the TRANSPORT package's limit).
+pub const LIGHT_SPECIES: f64 = 5e-3;
+
+/// Mixture-averaged diffusion coefficients D_km (m²/s) of every species
+/// of the mixture with the mass fractions `y` at `t` and `p`, written to
+/// `d`; with `theta`, also the thermal diffusion ratios Θ_k of the light
+/// species (0 for the others). `pairs[k n + j]` from [`pair`].
+///
+/// D_km = Σ_{j≠k} X_j W_j / (W̄ Σ_{j≠k} X_j/D_kj) multiplies the
+/// mole-fraction gradient: j_k = −ρ D_km (∇Y_k + Y_k ∇ln W̄ + Θ_k (W_k/W̄)
+/// ∇ln T) (Kee et al. 2003, eq. 12.180). For two species it gives back
+/// Fick's law j_k = −ρ D ∇Y_k.
+#[inline(always)]
+pub fn mixture_diffusion(
+    sp: &[Species],
+    pairs: &[Pair],
+    y: &[f64],
+    t: f64,
+    p: f64,
+    d: &mut [f64],
+    mut theta: Option<&mut [f64]>,
+) {
+    const EPS: f64 = 1e-12;
+    let n = sp.len();
+    let mut x = [0.0; MAX_SPECIES];
+    let mut inv_m = 0.0;
+    for i in 0..n {
+        if !sp[i].is_condensed() {
+            inv_m += y[i].max(0.0) / sp[i].molar_mass;
+        }
+    }
+    let m = 1.0 / inv_m;
+    let mut wbar = 0.0;
+    for i in 0..n {
+        x[i] = if sp[i].is_condensed() {
+            0.0
+        } else {
+            y[i].max(0.0) * m / sp[i].molar_mass + EPS
+        };
+        wbar += x[i] * sp[i].molar_mass;
+    }
+    let t15 = t * sqrt(t);
+    for k in 0..n {
+        if sp[k].is_condensed() {
+            d[k] = 0.0;
+            if let Some(th) = theta.as_deref_mut() {
+                th[k] = 0.0;
+            }
+            continue;
+        }
+        let mut num = 0.0;
+        let mut den = 0.0;
+        let mut th = 0.0;
+        let light = sp[k].molar_mass < LIGHT_SPECIES && theta.is_some();
+        for j in 0..n {
+            if j == k || sp[j].is_condensed() {
+                continue;
+            }
+            let pp = &pairs[k * n + j];
+            num += x[j] * sp[j].molar_mass;
+            den += x[j] / pair_diffusion(pp, t, t15, p);
+            if light {
+                th += pair_thermal_factor(pp, t) * x[k] * x[j];
+            }
+        }
+        d[k] = num / (wbar * den);
+        if let Some(tv) = theta.as_deref_mut() {
+            tv[k] = th;
+        }
+    }
+}
+
 /// The properties of a mixture at one point.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Mixture {
@@ -350,6 +513,134 @@ pub fn mixture(sp: &[Species], y: &[f64], t: f64) -> Mixture {
         cp,
         viscosity: visc,
         conductivity: 0.5 * (s1 + 1.0 / s2),
+    }
+}
+
+#[cfg(test)]
+mod diffusion_tests {
+    use super::*;
+
+    fn gas(w: f64, eps: f64, sigma: f64, geometry: u32) -> Species {
+        Species {
+            molar_mass: w,
+            t_range: [300.0, 1000.0, 5000.0],
+            low: [3.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            high: [3.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            well_depth: eps,
+            diameter: sigma,
+            dipole: 0.0,
+            geometry,
+        }
+    }
+
+    // Lennard-Jones data of GRI-Mech 3.0 (H2, N2, O2)
+    fn h2() -> Species {
+        gas(2.01588e-3, 38.0, 2.92, 1)
+    }
+    fn n2() -> Species {
+        gas(28.0134e-3, 97.53, 3.621, 1)
+    }
+    fn o2() -> Species {
+        gas(31.9988e-3, 107.4, 3.458, 1)
+    }
+
+    #[test]
+    fn pair_diffusion_is_the_binary_coefficient() {
+        let (a, b) = (h2(), n2());
+        let pp = pair(&a, &b);
+        for t in [300.0, 1000.0, 2400.0] {
+            for p in [1e5, 2e6] {
+                let d1 = binary_diffusion(&a, &b, t, p);
+                let d2 = pair_diffusion(&pp, t, t * t.sqrt(), p);
+                assert!((d1 / d2 - 1.0).abs() < 1e-12, "{t} {p}: {d1} {d2}");
+            }
+        }
+        // H2 in N2 at 1 atm and 293 K: measured 0.76-0.78 cm²/s (Marrero &
+        // Mason 1972); Chapman–Enskog with these data within 10 %
+        let d = binary_diffusion(&h2(), &n2(), 293.0, 101_325.0);
+        assert!((d / 0.77e-4 - 1.0).abs() < 0.1, "{d}");
+    }
+
+    #[test]
+    fn the_recursion_of_the_collision_integrals_holds() {
+        // the derivatives of the Neufeld fit against differences, and the
+        // ratios in the ranges of the Lennard-Jones tables (A* 1.0-1.2,
+        // C* 0.75-1.0 for 0.3 < T* < 100; all three are 1 for rigid
+        // spheres)
+        for ts in [0.4, 1.0, 2.5, 7.0, 30.0, 90.0] {
+            let h = 1e-5 * ts;
+            let (o, d1, d2) = omega11_derivatives(ts);
+            assert!((o - omega11(ts)).abs() < 1e-14);
+            let fd1 = (omega11(ts + h) - omega11(ts - h)) / (2.0 * h);
+            let fd2 = (omega11(ts + h) - 2.0 * o + omega11(ts - h)) / (h * h);
+            assert!((fd1 - d1).abs() < 1e-7 * (1.0 + d1.abs()), "{ts}: {fd1} {d1}");
+            assert!((fd2 - d2).abs() < 1e-3 * (1.0 + d2.abs()), "{ts}: {fd2} {d2}");
+            let (a, _b, c) = collision_ratios(ts);
+            assert!(a > 1.0 && a < 1.2, "A*({ts}) = {a}");
+            assert!(c > 0.75 && c < 1.0, "C*({ts}) = {c}");
+        }
+    }
+
+    #[test]
+    fn hydrogen_moves_towards_the_heat() {
+        // the thermal diffusion factor of H2 in N2 near room temperature:
+        // measured α_T ≈ 0.3-0.4 (Grew & Ibbs 1952), the first
+        // approximation a little below; light species negative θ
+        let pp = pair(&h2(), &n2());
+        let th = pair_thermal_factor(&pp, 300.0);
+        assert!(th < -0.2 && th > -0.45, "θ(H2, N2) = {th}");
+        // antisymmetric in the masses
+        let qq = pair(&n2(), &h2());
+        assert!((pair_thermal_factor(&qq, 300.0) + th).abs() < 1e-12);
+    }
+
+    #[test]
+    fn mixture_averaged_coefficients_reduce_to_the_binary_ones() {
+        // two species: D_km = D W_j / W̄ (the coefficient of the gradient
+        // (W_k/W̄)∇X_k = ∇Y_k + Y_k ∇ln W̄), which gives back Fick's law
+        // j_k = -ρ D ∇Y_k exactly; in a trace (W̄ -> W_j) D_km -> D
+        let sp = [h2(), n2()];
+        let mut pairs = [Pair::default(); 4];
+        for i in 0..2 {
+            for j in 0..2 {
+                pairs[i * 2 + j] = pair(&sp[i], &sp[j]);
+            }
+        }
+        let (t, p) = (1200.0, 101_325.0);
+        let dbin = binary_diffusion(&sp[0], &sp[1], t, p);
+        let mut d = [0.0; 2];
+        let mut th = [0.0; 2];
+        for y0 in [1e-9, 0.02, 0.3, 0.9] {
+            mixture_diffusion(&sp, &pairs, &[y0, 1.0 - y0], t, p, &mut d, Some(&mut th));
+            let w = [sp[0].molar_mass, sp[1].molar_mass];
+            let wbar = 1.0 / (y0 / w[0] + (1.0 - y0) / w[1]);
+            for k in 0..2 {
+                let expect = dbin * w[1 - k] / wbar;
+                // the 1e-12 mole-fraction floor moves the value by ~1e-11
+                assert!((d[k] / expect - 1.0).abs() < 1e-9, "y0 {y0} k {k}: {} {expect}", d[k]);
+            }
+            // only H2 is light; its ratio is θ X_H2 X_N2
+            assert_eq!(th[1], 0.0);
+            assert!(th[0] < 0.0);
+        }
+        // three species: (1 - X_k)/(1 - Y_k) D_km is a mole-fraction
+        // weighted harmonic mean of the binary values, so it lies between them
+        let sp3 = [h2(), o2(), n2()];
+        let mut p3 = [Pair::default(); 9];
+        for i in 0..3 {
+            for j in 0..3 {
+                p3[i * 3 + j] = pair(&sp3[i], &sp3[j]);
+            }
+        }
+        let mut d3 = [0.0; 3];
+        let y3 = [0.02, 0.23, 0.75];
+        mixture_diffusion(&sp3, &p3, &y3, t, p, &mut d3, None);
+        let wbar = 1.0 / (0..3).map(|i| y3[i] / sp3[i].molar_mass).sum::<f64>();
+        let x0 = y3[0] * wbar / sp3[0].molar_mass;
+        let h = d3[0] * (1.0 - x0) / (1.0 - y3[0]);
+        let a = binary_diffusion(&sp3[0], &sp3[1], t, p);
+        let b = binary_diffusion(&sp3[0], &sp3[2], t, p);
+        assert!(h > a.min(b) && h < a.max(b), "{h} {a} {b}");
     }
 }
 
