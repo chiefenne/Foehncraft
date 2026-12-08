@@ -1,0 +1,104 @@
+# User monitors (D425 part 3) on laminar Taylor-Couette flow: the torque of
+# the fluid on both cylinders, the shaft power, the force on the inner
+# cylinder with its pressure and viscous parts, the mean speed in the gap
+# and a moment coefficient, one row per outer iteration in monitors.csv.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/monitors_taylor_couette.toml
+#
+# The gap between a cylinder of radius R1 = 0.05 m turning at 10 rad/s and
+# a fixed outer cylinder of radius R2 = 0.10 m, 0.01 m deep (one layer of
+# cells), mu = 5e-4 Pa s. The exact torque on the inner cylinder is
+#   T = -4 pi mu omega R1² R2² / (R2² - R1²) * depth = -2.0944e-6 N m
+# (against the rotation), on the outer one +2.0944e-6 N m, and the shaft
+# power T omega. The inner cylinder turns through the `velocity` of its
+# wall, not a turning zone, so the power monitor names `omega` itself.
+
+case_format = "0.6"
+
+[mesh.annulus]
+r_inner = 0.05
+r_outer = 0.10
+depth = 0.01
+n_theta = 64
+n_r = 16
+refine = 0
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+viscosity = 5e-4
+
+[constants]
+spin = 10.0
+r1 = 0.05
+depth = 0.01
+
+[flow]
+convection = true
+
+[boundary.inner]
+type = "wall"
+velocity = ["-spin * y", "spin * x", 0.0]
+[boundary.outer]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-10
+max_iterations = 3000
+
+[solver.momentum]
+relaxation = 0.8
+
+[analytic]
+type = "taylor-couette"
+inner_radius = 0.05
+outer_radius = 0.10
+inner_omega = 10.0
+
+[[monitor]]
+name = "torque_inner"
+quantity = "torque"
+boundaries = ["inner"]
+axis = [0.0, 0.0, 1.0]
+
+[[monitor]]
+name = "torque_outer"
+quantity = "torque"
+boundaries = ["outer"]
+axis = [0.0, 0.0, 1.0]
+
+[[monitor]]
+name = "shaft_power"
+quantity = "power"
+boundaries = ["inner"]
+axis = [0.0, 0.0, 1.0]
+omega = 10.0
+
+[[monitor]]
+name = "force_inner"
+quantity = "force"
+boundaries = ["inner"]
+parts = true
+
+[[monitor]]
+name = "gap_speed"
+quantity = "volume_average"
+field = "speed"
+zone = "fluid"
+
+[[monitor]]
+name = "moment_coefficient"
+expression = "torque_inner / (0.5 * 1.0 * (spin * r1)^2 * (2 * r1 * depth) * r1)"
+
+[log]
+columns = ["residual.momentum", "residual.continuity", "monitor.torque_inner", "monitor.shaft_power"]
+
+[output]
+vtkhdf = false
+wall_csv = false

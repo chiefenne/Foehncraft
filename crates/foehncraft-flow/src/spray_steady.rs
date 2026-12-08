@@ -181,6 +181,8 @@ pub struct SteadySpray {
     /// The source residual of the last pass.
     pub residual: Option<SourceResidual>,
     csv: String,
+    /// The bytes of `csv` handed out by [`SteadySpray::take_rows`].
+    taken: usize,
     /// The vapour of an evaporating spray (SP5).
     vapour: Option<VapourLink>,
     /// The mass and energy the gas holds at the final state (kg/s, W; the
@@ -214,6 +216,7 @@ impl SteadySpray {
             full_first: restarted,
             residual: None,
             csv: String::new(),
+            taken: 0,
             vapour: VapourLink::of(case),
             final_gas: None,
         }))
@@ -649,8 +652,8 @@ impl SteadySpray {
         Ok((summary, pass))
     }
 
-    /// The rows of `spray.csv`.
-    pub fn csv(&self, name: &str) -> String {
+    /// The header row of `spray.csv`.
+    pub fn header(&self) -> String {
         let mut head = String::from(CSV_HEAD);
         if self.vapour.is_some() {
             head.push_str(
@@ -658,12 +661,26 @@ impl SteadySpray {
                  limiter_cells,limiter_kg_s",
             );
         }
+        head
+    }
+
+    /// The whole text of `spray.csv`.
+    pub fn csv(&self, name: &str) -> String {
+        let head = self.header();
         let mut s =
             crate::case::csv_preamble("spray", name, crate::csvhead::Solve::Steady, None, &head);
         s.push_str(&head);
         s.push('\n');
         s.push_str(&self.csv);
         s
+    }
+
+    /// The rows of `spray.csv` made since the last call (whole lines, each
+    /// ending in a newline), for a table written as the run goes (D425).
+    pub fn take_rows(&mut self) -> &str {
+        let from = self.taken;
+        self.taken = self.csv.len();
+        &self.csv[from..]
     }
 
     /// The ledger rows of the steady spray on the balance of the final

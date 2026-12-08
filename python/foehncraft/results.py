@@ -160,6 +160,23 @@ class Result:
         p = self.out / (name if name.endswith(".csv") else f"{name}.csv")
         return read_header(p)
 
+    def monitors(self, name: str | None = None) -> dict[str, list]:
+        """`monitors.csv` of the `[[monitor]]` tables (D425) as columns:
+        `iteration` or `step` and `time`, then one column per monitor (a
+        force as `<name>.x`, `.y`, `.z`). With `name` only that monitor's
+        columns and the index columns; an unknown monitor raises a
+        `KeyError` that lists the monitors of the file. The units are in
+        `header("monitors")["columns"]`."""
+        cols = self.table("monitors")
+        if name is None:
+            return cols
+        index = [k for k in ("iteration", "step", "time") if k in cols]
+        mine = [k for k in cols if k == name or k.startswith(name + ".")]
+        if not mine:
+            names = sorted({k.split(".", 1)[0] for k in cols if k not in index})
+            raise KeyError(f"no monitor {name!r} in monitors.csv (monitors: {', '.join(names)})")
+        return {k: cols[k] for k in index + mine}
+
     def line(self, name: str) -> dict[str, list]:
         """The values along `[[output.lines]]` `name`."""
         return self.table(f"line_{name}")

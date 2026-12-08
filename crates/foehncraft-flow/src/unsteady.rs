@@ -482,6 +482,7 @@ pub fn run(
         if ri == 0 {
             rep.findings = findings.clone();
             lg.frame(&crate::logblocks::banner(steer.build.as_ref(), case));
+            lg.line(&crate::logcols::layout_line());
             for n in std::mem::take(&mut steer.notes) {
                 lg.note(&n);
             }
@@ -887,6 +888,9 @@ fn files_frame(
                 }
             ),
         );
+    }
+    if let Some(l) = crate::monitors::output_line(case, steps) {
+        f.push_kv("monitors.csv", l);
     }
     if !o.probes.is_empty() {
         f.push_kv(
@@ -2230,6 +2234,24 @@ fn run_one<F: FnMut(&str)>(
     } else {
         None
     };
+    // the user monitors (D425 part 3): `monitors.csv` as the run goes, on
+    // the schedule of `[monitors] every` or of the other monitors
+    let user_mons = if last {
+        crate::monitors::Monitors::build(&case, mesh)?
+    } else {
+        None
+    };
+    let mut mon_csv = match &user_mons {
+        Some(m) => Some(History::new(
+            out,
+            "monitors.csv",
+            &m.preamble(name, true),
+            &m.csv_head(true),
+            cont,
+        )?),
+        None => None,
+    };
+    let mut mon_last: Vec<f64> = Vec::new();
     // rotating machinery (D183): the velocity relative to the turning zone
     let frames = crate::derived::Frames::new(&case);
     let mut ph = String::from("step,time");
@@ -3433,6 +3455,27 @@ fn run_one<F: FnMut(&str)>(
                 steer.stop_for(crate::diag::BAL_MASS_STEP, format!("stopped: {m}"));
             }
         }
+        if let Some(m) = &user_mons {
+            let every = case.monitors_cadence.every;
+            let [_, sm, _] = schedules(&case);
+            let now = if every > 0 {
+                n.is_multiple_of(every)
+            } else if sm.interval.is_some() {
+                sm.fired(t0, rp.time, 1e-6 * h)
+            } else {
+                n.is_multiple_of(case.output.monitor_every)
+            };
+            if now {
+                let sol = out_sol!();
+                mon_last = m.evaluate(&case, &sol, mesh, geo)?;
+                if let Some(f) = mon_csv.as_mut() {
+                    f.row(&crate::monitors::Monitors::csv_row(
+                        &format!("{n},{:e}", rp.time),
+                        &mon_last,
+                    ));
+                }
+            }
+        }
         let log_now = n == first_step + 1 || n.is_multiple_of(case.solver.log_every);
         if log_now {
             lg.sync(&mut steer.record);
@@ -3465,6 +3508,10 @@ fn run_one<F: FnMut(&str)>(
             let entries = cols.eval(
                 &crate::logcols::RowCtx {
                     phase_change: None,
+                    monitors: user_mons
+                        .as_ref()
+                        .filter(|_| !mon_last.is_empty())
+                        .map(|m| (m, mon_last.as_slice())),
                     index: n,
                     res: r,
                     time: Some(crate::logcols::TimeInfo {
@@ -3579,6 +3626,19 @@ fn run_one<F: FnMut(&str)>(
             }
             if let Some(r) = reports.as_mut() {
                 r.flush()?;
+            }
+            // (D425: every table that grows during the run)
+            for f in [
+                spray_csv.as_mut(),
+                vof_csv.as_mut(),
+                chem_csv.as_mut(),
+                fog_csv.as_mut(),
+                mon_csv.as_mut(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                f.flush()?;
             }
         }
         last_balance = Some(bal);
@@ -3861,6 +3921,9 @@ fn run_one<F: FnMut(&str)>(
     let (mesh, geo) = current(&work, &deform, mesh0, geo0);
     history.flush()?;
     balance_csv.flush()?;
+    if let Some(f) = mon_csv.as_mut() {
+        f.flush()?;
+    }
     if let Some(f) = spray_csv.as_mut() {
         f.flush()?;
     }
@@ -4554,7 +4617,16 @@ fn run_one<F: FnMut(&str)>(
         }
         None => None,
     };
+    // the last monitor values (D425 part 3)
+    if let Some(m) = &user_mons {
+        for l in m.summary_lines(&mon_last) {
+            lg.line(&l);
+        }
+    }
     let solve = Solve {
+        monitors: user_mons
+            .as_ref()
+            .map_or_else(Vec::new, |m| m.values(&mon_last)),
         chemistry,
         immersed,
         topology: None,

@@ -1,0 +1,76 @@
+# Fixture of a short steady run (D425): the lid-driven cavity at Re 100 on
+# 16 x 16 cells, 40 outer iterations, with user monitors and their log
+# columns. Its output (steady/) is what a reader of a run directory sees:
+# CSV tables with the TOML header (version 2), flow.log with the table
+# layout line, run.jsonl and result.json. Written by
+#   python3 tools/fixtures/run_output.py
+
+case_format = "0.6"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 1.0, 0.0625]
+cells = [16, 16, 1]
+
+[fluid]
+density = 1.0
+viscosity = 0.01
+
+[boundary.ymax]
+type = "wall"
+velocity = [1.0, 0.0, 0.0]
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-12
+max_iterations = 40
+log_every = 5
+
+[balance]
+every = 20
+
+[verification]
+require_convergence = false
+
+[[monitor]]
+name = "lid_force"
+quantity = "force"
+boundaries = ["ymax"]
+parts = true
+
+[[monitor]]
+name = "mean_speed"
+quantity = "volume_average"
+field = "speed"
+zone = "fluid"
+
+[[monitor]]
+name = "max_speed_bottom"
+quantity = "max"
+field = "speed"
+boundaries = ["ymin"]
+
+[[monitor]]
+name = "lid_drag_coefficient"
+expression = "lid_force_x / (0.5 * 1.0 * 1.0 * 0.0625)"
+
+[log]
+columns = ["residual.momentum", "residual.continuity", "monitor.lid_force", "monitor.mean_speed"]
+
+[[output.probes]]
+name = "centre"
+point = [0.5, 0.5, 0.03125]
+
+[output]
+vtkhdf = false
+wall_csv = false

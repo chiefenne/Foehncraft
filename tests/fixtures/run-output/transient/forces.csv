@@ -1,0 +1,25 @@
+# format = "foehncraft-forces"
+# version = 2
+# foehncraft = "1.6.0"
+# case = "transient_cylinder_monitors"
+# solve = "transient"
+# index = "step"
+#
+# [columns]
+# step        = { role = "index", label = "Time step", group = "index" }
+# time        = { role = "time", unit = "s", label = "Simulated time", group = "time" }
+# walls_fx    = { unit = "N", label = "Force of the fluid on walls, x", group = "force" }
+# walls_fy    = { unit = "N", label = "Force of the fluid on walls, y", group = "force" }
+# walls_fz    = { unit = "N", label = "Force of the fluid on walls, z", group = "force" }
+# cylinder_fx = { unit = "N", label = "Force of the fluid on cylinder, x", group = "force" }
+# cylinder_fy = { unit = "N", label = "Force of the fluid on cylinder, y", group = "force" }
+# cylinder_fz = { unit = "N", label = "Force of the fluid on cylinder, z", group = "force" }
+step,time,walls_fx,walls_fy,walls_fz,cylinder_fx,cylinder_fy,cylinder_fz
+1,5e-4,2.3168403808819494e-3,9.093920469938722e-3,-1.3721974675752095e-22,3.4476655881559853e-1,-1.183137999956084e-3,2.318226510467181e-21
+2,1.0999999999999998e-3,2.440214620280967e-3,-7.4618503650245175e-3,1.7400779383672718e-21,-1.894014634754313e-1,4.5258725344184125e-4,1.3072669355223583e-22
+3,1.8199999999999998e-3,2.551436643426624e-3,-4.6744321379251397e-4,3.3346899621562807e-21,1.5927491342810456e-2,4.312376995337054e-4,-7.2738032030460105e-22
+4,2.6839999999999998e-3,2.5512016695143224e-3,8.092114057985294e-4,3.8969932490888255e-21,-2.394371890770087e-3,-1.4238726056821339e-4,-1.3991967081495425e-21
+5,3.7208e-3,2.5516420835582144e-3,-9.280711041775447e-4,4.609965162100815e-21,4.181768427557562e-3,5.9008948125129475e-5,-1.6366344823778571e-21
+6,4.810214883408164e-3,2.5240963057330877e-3,-5.355718546919689e-5,4.638069628583827e-21,1.8194320771494498e-3,2.684296193214395e-6,-1.6642266418359394e-21
+7,5.910638561876125e-3,2.489780931977281e-3,-7.652159457787485e-4,4.43242385403397e-21,2.4234194967277145e-3,3.9269449811248036e-5,-1.6172117541672682e-21
+8,7.023762824564411e-3,2.4461056348855426e-3,-3.805846650337785e-4,3.937367203135433e-21,1.9521147557962542e-3,2.535227852972198e-5,-1.5629684076686038e-21

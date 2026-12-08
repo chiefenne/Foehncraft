@@ -1858,6 +1858,53 @@ gaps = [
 ]
 
 [[feature]]
+id = "run.monitors"
+area = "Runs and results"
+title = "User monitors: forces, torques, power, flows, heat and averages in monitors.csv, the log and result.json"
+switch = "[[monitor]]"
+decisions = ["D425"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/monitors.rs::the_taylor_couette_torque_is_the_exact_one", what = "torque on both cylinders of laminar Taylor-Couette flow within 2 % of 4 pi mu omega R1^2 R2^2 / (R2^2 - R1^2) (0.9 % and 0.2 % on 64 x 16 cells); power = torque x omega in every row; force = pressure + viscous part; the expression monitor; log columns, result.json and the header" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/monitors.rs::the_poiseuille_wall_force_and_flows_agree_with_the_exact_ones_and_the_tables", what = "plane Poiseuille flow: wall force within 3 % of 6 mu U / H times the wall area, inlet pressure within 3 % of 12 mu U L / H^2, outflow = -inflow, centre speed 1.5 U within 1 %; the same numbers as boundaries.csv to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/monitors.rs::the_heat_flow_through_a_plane_wall_is_k_dt_over_l", what = "conduction between two walls: heat flow k dT / L times the area within 1e-6 on both walls (signs into the fluid), the heat flux, the mean temperature" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/monitors.rs::transient_forces_match_forces_csv", what = "a transient force monitor equals the forces.csv columns, row by row, to 1e-12" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/monitors.rs::monitors_have_the_same_bits_on_any_thread_count_and_over_a_restart", what = "monitors.csv has the same bytes on 1 and 4 threads and after 20 + 20 iterations with a restart as after 40" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/monitors.rs::wrong_monitors_name_their_code", what = "MON001 to MON007 and a log column of a missing monitor" },
+  { kind = "consistency", case = "monitors_taylor_couette", what = "the gallery example: six monitors with two log columns" },
+]
+gaps = [
+  "monitors on several ranks and on the GPU are not checked against a CPU run (they read the gathered or downloaded state)",
+  "volume quantities over a zone of a conjugate case and a sliding mesh are not tested",
+]
+
+[[feature]]
+id = "run.streamed-tables"
+area = "Runs and results"
+title = "Tables that grow while the run goes: every row on disk at the next log line, a restart continues them"
+switch = "(always on)"
+decisions = ["D425"]
+infrastructure = true
+contracts = ["bitwise", "control"]
+evidence = [
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/table_stream.rs::a_restarted_steady_run_continues_its_tables", what = "20 + 20 iterations with a restart give the residuals.csv of 40 iterations, one header" },
+  { kind = "contract", property = "control", test = "crates/foehncraft-flow/tests/table_stream.rs::steady_residuals_grow_during_the_run", what = "residuals.csv grows during the run, with every log line" },
+  { kind = "contract", property = "control", test = "crates/foehncraft-flow/src/live.rs::port_answers_and_cleans_up", what = "the control port answers `tables` and `rows` with the whole rows of the file, the header with after = 0, RUN026 for an unknown table" },
+]
+
+[[feature]]
+id = "run.log-tables"
+area = "Runs and results"
+title = "A log a program can read: the table layout line and tables that give the values of the CSV files"
+switch = "(always on: flow.log)"
+decisions = ["D425", "D125"]
+infrastructure = true
+contracts = ["round-trip"]
+evidence = [
+  { kind = "contract", property = "round-trip", test = "crates/foehncraft-flow/tests/log_tables.rs::the_steady_log_gives_the_residuals_and_monitors", what = "the tables of a steady flow.log, read as docs/interfaces.md says, give residuals.csv and monitors.csv to the printed digits" },
+  { kind = "contract", property = "round-trip", test = "crates/foehncraft-flow/tests/log_tables.rs::the_transient_log_gives_the_history", what = "the step table of a transient flow.log, with the outer-iteration tables between its rows, gives history.csv" },
+]
+
+[[feature]]
 id = "run.start-values"
 area = "Runs and results"
 title = "Start values per region and per fluid part"

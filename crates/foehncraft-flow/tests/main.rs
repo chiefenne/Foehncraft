@@ -48,6 +48,7 @@ mod spray_steady;
 mod stage4;
 mod start_values;
 mod symmetry_stress;
+mod table_stream;
 mod transient;
 mod turbulence;
 mod variable_density;

@@ -1277,6 +1277,16 @@ pub(crate) fn outputs(case: &FlowCase, mesh: &Mesh, steps: usize) -> Vec<OutputE
             );
         }
     }
+    if !case.monitors.is_empty() {
+        let cols = crate::monitors::column_count(case);
+        add(
+            "monitors.csv",
+            1,
+            crate::monitors::rows(case, steps) as f64 * (12.0 + 16.0 * cols as f64)
+                + 400.0
+                + 120.0 * cols as f64,
+        );
+    }
     if o.wall_csv {
         for w in &walls {
             if let Some(p) = mesh.boundary(w) {
@@ -1661,6 +1671,10 @@ pub struct CheckReport {
     /// where the velocity gradient or Hessian is not exact, worst first.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operators: Option<crate::operators::OperatorReport>,
+    /// The user monitors (D425 part 3) with their quantity, and the
+    /// estimated size of `monitors.csv`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monitors: Vec<String>,
 }
 
 /// Checks a case file: reads it (with overrides and roots), checks the
@@ -1681,6 +1695,7 @@ pub fn check_file(
         diagnostics: Vec::new(),
         estimate: None,
         operators: None,
+        monitors: Vec::new(),
     };
     let case = match load(path, sets, roots) {
         Ok(c) => c,
@@ -1763,6 +1778,8 @@ pub fn check_case(
     match estimate(case, &out, build) {
         Ok(e) => {
             rep.diagnostics.extend(budget_findings(case, &e, &out));
+            let steps = e.steps.last().copied().unwrap_or(0);
+            rep.monitors = crate::monitors::check_lines(case, crate::monitors::rows(case, steps));
             rep.estimate = Some(e);
         }
         Err(e) => rep.diagnostics.push(diag::of_error(&e)),

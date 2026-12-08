@@ -1,0 +1,334 @@
+
+*************************************************************************************************************************************
+*                                                                                                                                   *
+*             _____                   _______                   _____                    _____                    _____             *
+*            /\    \                 /::\    \                 /\    \                  /\    \                  /\    \            *
+*           /::\    \               /::::\    \               /::\    \                /::\____\                /::\____\           *
+*          /::::\    \             /::::::\    \             /::::\    \              /:::/    /               /::::|   |           *
+*         /::::::\    \           /::::::::\    \           /::::::\    \            /:::/    /               /:::::|   |           *
+*        /:::/\:::\    \         /:::/~~\:::\    \         /:::/\:::\    \          /:::/    /               /::::::|   |           *
+*       /:::/__\:::\    \       /:::/    \:::\    \       /:::/__\:::\    \        /:::/____/               /:::/|::|   |           *
+*      /::::\   \:::\    \     /:::/    / \:::\    \     /::::\   \:::\    \      /::::\    \              /:::/ |::|   |           *
+*     /::::::\   \:::\    \   /:::/____/   \:::\____\   /::::::\   \:::\    \    /::::::\    \   _____    /:::/  |::|   | _____     *
+*    /:::/\:::\   \:::\    \ |:::|    |     |:::|    | /:::/\:::\   \:::\    \  /:::/\:::\    \ /\    \  /:::/   |::|   |/\    \    *
+*   /:::/  \:::\   \:::\____\|:::|____|     |:::|    |/:::/__\:::\   \:::\____\/:::/  \:::\    /::\____\/:: /    |::|   /::\____\   *
+*   \::/    \:::\   \::/    / \:::\    \   /:::/    / \:::\   \:::\   \::/    /\::/    \:::\  /:::/    /\::/    /|::|  /:::/    /   *
+*    \/____/ \:::\   \/____/   \:::\    \ /:::/    /   \:::\   \:::\   \/____/  \/____/ \:::\/:::/    /  \/____/ |::| /:::/    /    *
+*             \:::\    \        \:::\    /:::/    /     \:::\   \:::\    \               \::::::/    /           |::|/:::/    /     *
+*              \:::\____\        \:::\__/:::/    /       \:::\   \:::\____\               \::::/    /            |::::::/    /      *
+*               \::/    /         \::::::::/    /         \:::\   \::/    /               /:::/    /             |:::::/    /       *
+*                \/____/           \::::::/    /           \:::\   \/____/               /:::/    /              |::::/    /        *
+*                                   \::::/    /             \:::\    \                  /:::/    /               /:::/    /         *
+*                                    \::/____/               \:::\____\                /:::/    /               /:::/    /          *
+*                                     ~~                      \::/    /                \::/    /                \::/    /           *
+*                                                              \/____/                  \/____/                  \/____/            *
+*                                                                                                                                   *
+*               _____                    _____                    _____                    _____                _____               *
+*              /\    \                  /\    \                  /\    \                  /\    \              /\    \              *
+*             /::\    \                /::\    \                /::\    \                /::\    \            /::\    \             *
+*            /::::\    \              /::::\    \              /::::\    \              /::::\    \           \:::\    \            *
+*           /::::::\    \            /::::::\    \            /::::::\    \            /::::::\    \           \:::\    \           *
+*          /:::/\:::\    \          /:::/\:::\    \          /:::/\:::\    \          /:::/\:::\    \           \:::\    \          *
+*         /:::/  \:::\    \        /:::/__\:::\    \        /:::/__\:::\    \        /:::/__\:::\    \           \:::\    \         *
+*        /:::/    \:::\    \      /::::\   \:::\    \      /::::\   \:::\    \      /::::\   \:::\    \          /::::\    \        *
+*       /:::/    / \:::\    \    /::::::\   \:::\    \    /::::::\   \:::\    \    /::::::\   \:::\    \        /::::::\    \       *
+*      /:::/    /   \:::\    \  /:::/\:::\   \:::\____\  /:::/\:::\   \:::\    \  /:::/\:::\   \:::\    \      /:::/\:::\    \      *
+*     /:::/____/     \:::\____\/:::/  \:::\   \:::|    |/:::/  \:::\   \:::\____\/:::/  \:::\   \:::\____\    /:::/  \:::\____\     *
+*     \:::\    \      \::/    /\::/   |::::\  /:::|____|\::/    \:::\  /:::/    /\::/    \:::\   \::/    /   /:::/    \::/    /     *
+*      \:::\    \      \/____/  \/____|:::::\/:::/    /  \/____/ \:::\/:::/    /  \/____/ \:::\   \/____/   /:::/    / \/____/      *
+*       \:::\    \                    |:::::::::/    /            \::::::/    /            \:::\    \      /:::/    /               *
+*        \:::\    \                   |::|\::::/    /              \::::/    /              \:::\____\    /:::/    /                *
+*         \:::\    \                  |::| \::/____/               /:::/    /                \::/    /    \::/    /                 *
+*          \:::\    \                 |::|  ~|                    /:::/    /                  \/____/      \/____/                  *
+*           \:::\    \                |::|   |                   /:::/    /                                                         *
+*            \:::\____\               \::|   |                  /:::/    /                                                          *
+*             \::/    /                \:|   |                  \::/    /                                                           *
+*              \/____/                  \|___|                   \/____/                                                            *
+*                                                                                                                                   *
+*************************************************************************************************************************************
+*   Version                            1.6.0  (build 08cc185-dirty)                                                                 *
+*   Date and time                      2026-12-07 23:35:43 UTC                                                                      *
+*   Host name                          vm                                                                                           *
+*   Platform                           linux-x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz                                           *
+*   Features                           hdf5, metis                                                                                  *
+*   Threads / backend                  4 / cpu                                                                                      *
+*************************************************************************************************************************************
+ %FOEHN-I-LOG, table layout 1
+ %FOEHN-I-CASE, iteration budget 40 (solver.max_iterations); no diagnosis
+
+       **********************************************************************************************************************
+       *   Input and output files                                                                                           *
+       **********************************************************************************************************************
+       *   Case file                          /home/user/Foehncraft/tests/fixtures/run-output/steady_cavity_monitors.toml   *
+       *   Overrides (--set)                  none                                                                          *
+       *   Mesh                               generated: hex 2D, 16 x 16 x 1 intervals, refine 0, perturb                   *
+       *                                      0: 256 cells                                                                  *
+       *   Material                           constant properties of the case file                                          *
+       *   Restart from                       none                                                                          *
+       **********************************************************************************************************************
+       *   Output directory                   /tmp/tmpi57oatso/steady                                                       *
+       *   Resolved case                      case.resolved.toml                                                            *
+       *   Log / run record                   flow.log / run.jsonl                                                          *
+       **********************************************************************************************************************
+       *   residuals.csv                      up to 40 rows (every 1 iterations), about 4 kB                                *
+       *   flow.md, flow.json                 report and its data                                                           *
+       *   result.json                        summary for programs (exit code, checks)                                      *
+       *   balance.csv, balance.svg           mass and energy ledger                                                        *
+       *   boundaries.csv                     area, mass flow, pressure and force per boundary                              *
+       *   monitors.csv                       4 monitor(s), 12 columns, up to 41 rows, about 11 kB                          *
+       *   residuals.svg                      residual history                                                              *
+       **********************************************************************************************************************
+
+                             ***************************************************************************
+                             *   Run control                                                           *
+                             ***************************************************************************
+                             *   Run mode                           steady                             *
+                             *   Flow category                      incompressible, laminar            *
+                             *   Algorithm                          SIMPLEC                            *
+                             *   Max. iterations                    40                                 *
+                             *   Convergence criterion              1.0E-12  (every scaled residual)   *
+                             *   Initial field                      u = (0, 0, 0) m/s, p = 0 Pa        *
+                             *   Monitoring points                  centre at (0.5, 0.5, 0.03125) m    *
+                             *   Log every                          5 iterations                       *
+                             *   History every                      1 iterations                       *
+                             *   Balance table every                20 iterations                      *
+                             *   Control files                      .stop, .result_N, .read_toml_N     *
+                             ***************************************************************************
+
+               ******************************************************************************************************
+               *   Mesh information                                                                                 *
+               ******************************************************************************************************
+               *   Source                             generated: hex 2D, 16 x 16 x 1 intervals, refine 0, perturb   *
+               *                                      0: 256 cells                                                  *
+               *   No. of cells                       256  (256 hexahedra)                                          *
+               *   No. of faces                       1 056  (interior 480, boundary 576)                           *
+               *   No. of nodes                       578                                                           *
+               *   Dimensions [m]                     1.000E+00 x 1.000E+00 x 6.250E-02                             *
+               *   Volume [m3]                        6.2500E-02                                                    *
+               ******************************************************************************************************
+               *   Quality                           Min        Mean         Max                                    *
+               *   Non-orthogonality [deg]           0.0         0.0         0.0                                    *
+               *   Skewness [-]                    0.000       0.000       0.000                                    *
+               *   Aspect ratio [-]                 1.00        1.00        1.00                                    *
+               *   Volume ratio [-]                 1.00        1.00        1.00                                    *
+               ******************************************************************************************************
+
+                                   ***************************************************************
+                                   *   Fluid properties                                          *
+                                   ***************************************************************
+                                   *   Material                           constant (case file)   *
+                                   *   Density                            1.0000E+00  [kg/m3]    *
+                                   *   Dynamic viscosity                  1.0000E-02  [Pa s]     *
+                                   *   Convection                         on                     *
+                                   ***************************************************************
+
+                          ********************************************************************************
+                          *   Solution settings                                                          *
+                          ********************************************************************************
+                          *   Variable                           U           V           W           P   *
+                          ********************************************************************************
+                          *   Linear solver               BiCGStab    BiCGStab    BiCGStab      CG+AMG   *
+                          *   Max. solver iterations            50          50          50         100   *
+                          *   Solver tolerance               1E-02       1E-02       1E-02       1E-02   *
+                          *   Relaxation factor               0.70        0.70        0.70        1.00   *
+                          *   Differencing scheme              LUD         LUD         LUD           -   *
+                          *   Gradient limiter                none        none        none           -   *
+                          ********************************************************************************
+                          *   Gradients                          weighted least squares                  *
+                          *   Non-orthogonal correction          on                                      *
+                          *   Multigrid rebuild                  every 10 iterations                     *
+                          ********************************************************************************
+
+                                  ****************************************************************
+                                  *   Boundary conditions                                        *
+                                  ****************************************************************
+                                  *   Boundary        Type                  Faces    Area [m2]   *
+                                  ****************************************************************
+                                  *   xmin            wall                     16    6.250E-02   *
+                                  *       velocity = [0, 0, 0]                                   *
+                                  *   xmax            wall                     16    6.250E-02   *
+                                  *       velocity = [0, 0, 0]                                   *
+                                  *   ymin            wall                     16    6.250E-02   *
+                                  *       velocity = [0, 0, 0]                                   *
+                                  *   ymax            wall                     16    6.250E-02   *
+                                  *       velocity = [1, 0, 0]                                   *
+                                  *   zmin            symmetry                256    1.000E+00   *
+                                  *   zmax            symmetry                256    1.000E+00   *
+                                  ****************************************************************
+
+               ******************************************************************************************************
+               *   Limitations known before the run                                                                 *
+               ******************************************************************************************************
+               *   LIM004                             one mesh only: the discretisation uncertainty is not          *
+               *                                      estimated (a level sweep with `[verification] levels` gives   *
+               *                                      the GCI)                                                      *
+               ******************************************************************************************************
+
+ %FOEHN-I-LOGBLOCKS, case format 0.6: pressure values are absolute by default from format 0.7 (D239); this file's values are gauge values (`fluid.pressure_values = "gauge"`; `foehn case upgrade` writes it into the file)
+ %FOEHN-I-LOGBLOCKS, [PRS005] pressure values are gauge (D239); p = p_op + p_gauge
+ %FOEHN-I-LOGBLOCKS, [PRS005]   part 1: operating pressure 101325 Pa (default)
+ %FOEHN-I-CASE, BC015: no pressure boundary: the pressure level is fixed in the reference cell ([pressure] reference_point, reference_value)
+
+                                                ************************************
+                                                *   Iterations (SIMPLEC, steady)   *
+                                                ************************************
+
+         -- scaled residuals ----------------- -- monitors ----------
+    Iter      ResU     ResV     ResW     ResM   lid_force mean_speed 
+       1  1.00E+00 0.00E+00 0.00E+00 1.57E-01    1.35E-02   5.33E-02
+       5  2.79E-02 1.63E-02 0.00E+00 9.28E-03    8.92E-03   1.19E-01
+      10  7.67E-03 7.12E-03 0.00E+00 3.13E-03    8.24E-03   1.47E-01
+      15  3.65E-03 3.82E-03 0.00E+00 1.55E-03    8.12E-03   1.60E-01
+      20  2.12E-03 2.23E-03 0.00E+00 8.03E-04    8.08E-03   1.68E-01
+
+                              ************************************************************************
+                              *                                                                      *
+                              *   Balance of iteration 20:                                           *
+                              *                                                                      *
+                              *   mass                                                               *
+                              *     xmin (wall) out                               +0.000000e0 kg/s   *
+                              *     xmax (wall) out                               +0.000000e0 kg/s   *
+                              *     ymin (wall) out                               +0.000000e0 kg/s   *
+                              *     ymax (wall) out                               +0.000000e0 kg/s   *
+                              *     zmin (symmetry) out                           +0.000000e0 kg/s   *
+                              *     zmax (symmetry) out                           +0.000000e0 kg/s   *
+                              *     storage                                       +0.000000e0 kg/s   *
+                              *     imbalance (+0.00e0)                           +0.000000e0 kg/s   *
+                              *   kinetic energy                                                     *
+                              *     ymax viscous work in                         +7.941758e-3 W      *
+                              *     viscous dissipation                          +7.658386e-3 W      *
+                              *     storage                                       +0.000000e0 W      *
+                              *     numerical dissipation (+3.57e-2)             +2.833720e-4 W      *
+                              *       of it pressure                             +3.055532e-4 W      *
+                              *       of it schemes                              -2.218120e-5 W      *
+                              *                                                                      *
+                              ************************************************************************
+      25  1.35E-03 1.39E-03 0.00E+00 4.58E-04    8.05E-03   1.74E-01
+      30  8.94E-04 8.98E-04 0.00E+00 2.83E-04    8.04E-03   1.78E-01
+      35  5.97E-04 5.93E-04 0.00E+00 1.82E-04    8.03E-03   1.80E-01
+      40  4.00E-04 3.95E-04 0.00E+00 1.18E-04    8.02E-03   1.82E-01
+
+                              ************************************************************************
+                              *                                                                      *
+                              *   Balance of iteration 40:                                           *
+                              *                                                                      *
+                              *   mass                                                               *
+                              *     xmin (wall) out                               +0.000000e0 kg/s   *
+                              *     xmax (wall) out                               +0.000000e0 kg/s   *
+                              *     ymin (wall) out                               +0.000000e0 kg/s   *
+                              *     ymax (wall) out                               +0.000000e0 kg/s   *
+                              *     zmin (symmetry) out                           +0.000000e0 kg/s   *
+                              *     zmax (symmetry) out                           +0.000000e0 kg/s   *
+                              *     storage                                       +0.000000e0 kg/s   *
+                              *     imbalance (+0.00e0)                           +0.000000e0 kg/s   *
+                              *   kinetic energy                                                     *
+                              *     ymax viscous work in                         +7.883916e-3 W      *
+                              *     viscous dissipation                          +7.698640e-3 W      *
+                              *     storage                                       +0.000000e0 W      *
+                              *     numerical dissipation (+2.35e-2)             +1.852768e-4 W      *
+                              *       of it pressure                             +3.052431e-4 W      *
+                              *       of it schemes                              -1.199663e-4 W      *
+                              *                                                                      *
+                              ************************************************************************
+
+                         ***********************************************************************************
+                         *                                                                                 *
+                         *   Convergence:                                                                  *
+                         *                                                                                 *
+                         *   Status                             NOT CONVERGED in 40 iterations             *
+                         *   Largest scaled residual            4.00E-04                                   *
+                         *   Solve time                         0.05 s  (4282 ns per cell and iteration)   *
+                         *                                                                                 *
+                         ***********************************************************************************
+
+                           *******************************************************************************
+                           *                                                                             *
+                           *   Results per boundary:                                                     *
+                           *                                                                             *
+                           *   Boundary          Mass flow     Mean p    Force x    Force y    Force z   *
+                           *                        [kg/s]       [Pa]        [N]        [N]        [N]   *
+                            --------------------------------------------------------------------------- *
+                           *   xmin               0.00E+00  -4.32E-02   2.86E-03   1.29E-03   0.00E+00   *
+                           *   xmax               0.00E+00   7.87E-02   5.21E-03  -2.56E-03   0.00E+00   *
+                           *   ymin               0.00E+00   2.85E-03  -1.91E-04  -1.77E-04   0.00E+00   *
+                           *   ymax               0.00E+00   2.01E-02  -7.88E-03   1.45E-03   0.00E+00   *
+                           *   zmin               0.00E+00  -1.30E-02   0.00E+00   0.00E+00   1.30E-02   *
+                           *   zmax               0.00E+00  -1.30E-02   0.00E+00   0.00E+00  -1.30E-02   *
+                           *                                                                             *
+                           *******************************************************************************
+
+                              ************************************************************************
+                              *                                                                      *
+                              *   Balance of the final state:                                        *
+                              *                                                                      *
+                              *   mass                                                               *
+                              *     xmin (wall) out                               +0.000000e0 kg/s   *
+                              *     xmax (wall) out                               +0.000000e0 kg/s   *
+                              *     ymin (wall) out                               +0.000000e0 kg/s   *
+                              *     ymax (wall) out                               +0.000000e0 kg/s   *
+                              *     zmin (symmetry) out                           +0.000000e0 kg/s   *
+                              *     zmax (symmetry) out                           +0.000000e0 kg/s   *
+                              *     storage                                       +0.000000e0 kg/s   *
+                              *     imbalance (+0.00e0)                           +0.000000e0 kg/s   *
+                              *   kinetic energy                                                     *
+                              *     ymax viscous work in                         +7.883916e-3 W      *
+                              *     viscous dissipation                          +7.698640e-3 W      *
+                              *     storage                                       +0.000000e0 W      *
+                              *     numerical dissipation (+2.35e-2)             +1.852768e-4 W      *
+                              *       of it pressure                             +3.052431e-4 W      *
+                              *       of it schemes                              -1.199663e-4 W      *
+                              *                                                                      *
+                              ************************************************************************
+
+                           ******************************************************************************
+                           *                                                                            *
+                           *   Run time analysis:                                                       *
+                           *                                                                            *
+                           *   Gradients and limiters             0.00 s    1.5 %                       *
+                           *   Momentum assembly                  0.00 s    7.4 %                       *
+                           *   Momentum solver                    0.00 s    7.6 %                       *
+                           *   Pressure assembly                  0.00 s    3.5 %                       *
+                           *   Pressure solver                    0.00 s    7.7 %                       *
+                           *   Multigrid setup                    0.03 s   72.3 %                       *
+                            -------------------------------------------------------------------------- *
+                           *   Total                              0.04 s                                *
+                           *   Per cell and iteration             4282 ns  (40 iterations, 256 cells)   *
+                           *                                                                            *
+                           ******************************************************************************
+monitor lid_force.x = -7.883916e-3 N
+monitor lid_force.y = 1.454837e-3 N
+monitor lid_force.z = 0.000000e0 N
+monitor lid_force.pressure_x = 0.000000e0 N
+monitor lid_force.pressure_y = 1.257040e-3 N
+monitor lid_force.pressure_z = 0.000000e0 N
+monitor lid_force.viscous_x = -7.883916e-3 N
+monitor lid_force.viscous_y = 1.977968e-4 N
+monitor lid_force.viscous_z = 0.000000e0 N
+monitor mean_speed = 1.820222e-1 m/s
+monitor max_speed_bottom = 0.000000e0 m/s
+monitor lid_drag_coefficient = -2.522853e-1
+
+                                               ***************************************
+                                               *                                     *
+                                               *   Warnings and failed checks (0):   *
+                                               *                                     *
+                                               *   none                              *
+                                               *                                     *
+                                               ***************************************
+
+               ******************************************************************************************************
+               *                                                                                                    *
+               *   Run finished with 2 limitations: every check passed                                              *
+               *                                                                                                    *
+               *   Exit code                          0                                                             *
+               *   Elapsed time                       0:00:00                                                       *
+               *   Results in                         /tmp/tmpi57oatso/steady                                       *
+               *   Report                             flow.md, result.json                                          *
+               *   LIM003                             steady solve not converged to its tolerance on the mesh of    *
+               *                                      256 cells (40 iterations): the result may still change with   *
+               *                                      more iterations                                               *
+               *   LIM004                             one mesh only: the discretisation uncertainty is not          *
+               *                                      estimated (a level sweep with `[verification] levels` gives   *
+               *                                      the GCI)                                                      *
+               *                                                                                                    *
+               ******************************************************************************************************

@@ -67,6 +67,8 @@ line (recipe 26).
 | `solver.pressure.amg.*` | as `linear.amg.*` of the [Poisson cases](poisson.md#poisson-case-file-keys) | multigrid settings |
 | `solver.amg_rebuild` | 10 | rebuild the hierarchy every N outer iterations |
 | `case_format` | current (`"0.7"`; absent = `"0.5"`) | version of the case-file format; keys renamed later are mapped on reading and logged, defaults changed later keep their old value in an older file (`fluid.pressure_values = "gauge"` before 0.7), `foehn case upgrade` rewrites the file |
+| `monitor[].name`, `.quantity`, `.boundaries`, `.zone`, `.region`, `.field`, `.axis`, `.origin`, `.omega`, `.parts`, `.of`, `.direction`, `.area`, `.length`, `.expression`, `.unit` | none | user monitors into `monitors.csv`, the log column `monitor.<name>` and `result.json` (D425, [recipe 402](../recipes/runs.md#monitors)) |
+| `monitors.every` | 0 | a row of `monitors.csv` every N outer iterations or time steps (0: every iteration of a steady run, every `output.monitor_every` steps of a transient one) |
 | `log.style` | `"asterisk"` | frames of the log: `asterisk` (horizontal rules only) or `box` (drawn with box characters); console and `flow.log` are identical, without colour |
 | `solver.log_every` | 10 | a log line every N outer iterations |
 | `schedule[].at_iteration` | none | steady: the iteration from whose start the values of `set` hold (one trigger per entry, entries in ascending order, D128) |

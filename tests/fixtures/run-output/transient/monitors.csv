@@ -1,0 +1,24 @@
+# format = "foehncraft-monitors"
+# version = 2
+# foehncraft = "1.6.0"
+# case = "transient_cylinder_monitors"
+# solve = "transient"
+# index = "step"
+#
+# [columns]
+# step               = { role = "index", label = "Time step", group = "index" }
+# time               = { role = "time", unit = "s", label = "Simulated time", group = "time" }
+# "cylinder_force.x" = { unit = "N", label = "Force of the fluid on cylinder, x", group = "monitor" }
+# "cylinder_force.y" = { unit = "N", label = "Force of the fluid on cylinder, y", group = "monitor" }
+# "cylinder_force.z" = { unit = "N", label = "Force of the fluid on cylinder, z", group = "monitor" }
+# inflow             = { unit = "m³/s", label = "Volume flow out through inlet", group = "monitor" }
+# drag_coefficient   = { unit = "-", label = "= cylinder_force_x / (0.5 * 1.0 * 1.0^2 * 0.1 * 0.01)", group = "monitor" }
+step,time,cylinder_force.x,cylinder_force.y,cylinder_force.z,inflow,drag_coefficient
+1,5e-4,3.447665588155984e-1,-1.183137999956196e-3,2.318226510467181e-21,-4.102001953125e-3,6.895331176311969e2
+2,1.0999999999999998e-3,-1.8940146347543138e-1,4.5258725344193227e-4,1.307266935522361e-22,-4.102001953125e-3,-3.7880292695086274e2
+3,1.8199999999999998e-3,1.5927491342810466e-2,4.312376995336945e-4,-7.273803203046012e-22,-4.102001953125e-3,3.1854982685620932e1
+4,2.6839999999999998e-3,-2.3943718907700863e-3,-1.4238726056821713e-4,-1.3991967081495427e-21,-4.102001953125e-3,-4.788743781540172e0
+5,3.7208e-3,4.181768427557559e-3,5.9008948125128974e-5,-1.6366344823778573e-21,-4.102001953125e-3,8.363536855115116e0
+6,4.810214883408164e-3,1.81943207714945e-3,2.6842961932143937e-6,-1.6642266418359398e-21,-4.102001953125e-3,3.6388641542988998e0
+7,5.910638561876125e-3,2.423419496727716e-3,3.92694498112478e-5,-1.6172117541672682e-21,-4.102001953125e-3,4.846838993455432e0
+8,7.023762824564411e-3,1.952114755796253e-3,2.535227852972197e-5,-1.5629684076686036e-21,-4.102001953125e-3,3.904229511592506e0

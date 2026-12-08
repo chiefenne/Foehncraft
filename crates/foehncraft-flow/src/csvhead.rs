@@ -1224,6 +1224,10 @@ const TOPOLOGY: &[Rule] = &[
     ("stage", "-", "Stage", "monitor"),
 ];
 
+/// `monitors.csv` (D425 part 3): the index columns; the monitor columns
+/// are described by [`crate::monitors::Monitors::columns`].
+const MONITORS: &[Rule] = &[INDEX_ITERATION, INDEX_STEP, TIME];
+
 /// The rules of a table kind, in the order they are tried.
 fn rules(kind: &str) -> Vec<&'static [Rule]> {
     match kind {
@@ -1250,6 +1254,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "events" => vec![EVENTS],
         "circuit" => vec![CIRCUIT],
         "topology" => vec![TOPOLOGY],
+        "monitors" => vec![MONITORS],
         _ => Vec::new(),
     }
 }

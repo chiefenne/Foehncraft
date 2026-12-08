@@ -181,6 +181,14 @@ codes! {
     // datums and their reports (SP1b, D262 to D267)
     DATUM_CONFIG = "DAT001", Error, "A `[[datum]]` table that cannot be used: a name used twice or with other characters than letters, digits, `_` and `-`, an unknown type, a missing or invalid key of its type (plane point and normal, bound, boundary, zones, STL file, box corners, cylinder, zone), or bad histogram bins.";
     DATUM_EMPTY = "DAT002", Error, "A `[[datum]]` that meets no face or cell of the mesh (a plane outside the domain, an interface between zones that do not touch, an empty volume).";
+    // user-defined monitors (D425 part 3)
+    MONITOR_NAME = "MON001", Error, "A `[[monitor]]` name that cannot be a column: empty, not lower-case letters, digits and `_` starting with a letter, a name of the expressions, or used twice.";
+    MONITOR_QUANTITY = "MON002", Error, "A `[[monitor]]` with an unknown `quantity`, or with both `quantity` and `expression`.";
+    MONITOR_PLACE = "MON003", Error, "A `[[monitor]]` on a boundary, zone or region the case or the mesh does not have, or on a zone without cells of the flow mesh.";
+    MONITOR_KEY = "MON004", Error, "A `[[monitor]]` without a key its quantity needs: `boundaries`, `zone` or `region`, `field`, a non-zero `axis` (torque, power), `of` naming a force or torque monitor, `direction` or `length` (coefficient), `area`.";
+    MONITOR_FIELD = "MON005", Error, "A `[[monitor]]` field the run does not have (pressure, velocity_x/y/z, speed, temperature with `[energy]`, or a scalar of the case).";
+    MONITOR_EXPRESSION = "MON006", Error, "A `[[monitor]]` expression that uses a name that is no monitor and no constant, or monitors whose expressions refer to each other in a cycle.";
+    MONITOR_PHYSICS = "MON007", Error, "A `[[monitor]]` quantity the physics of the case cannot give: heat flow or heat flux without the energy equation or over a boundary that is not a wall, power without `omega` or a turning zone, a coefficient without the reference velocity.";
     ENE_UNSUPPORTED = "ENE006", Error, "An energy setting this version does not have: a passive scalar named `temperature` beside `[energy]`, solid regions with a sliding mesh, a restart with `[energy.acceleration]`, passive scalars or a periodic mesh, or with the variable density (stage 7c) passive scalars, the restart of a steady run, a restart file without the state of the density, a periodic mesh, a convective outlet, a wall mass flux or a rotating zone.";
     ENE_SOURCE = "ENE008", Error, "An `[[energy.sources]]` entry for a region the case does not have, or without exactly one of `power` and `power_density`.";
     CHT_INTERFACE = "CHT004", Error, "An `[interfaces.<name>]` table that is not on a region interface (regions unknown, the same, two fluids, or not touching), or without exactly one of `contact_resistance` (≥ 0), `thin_wall` (thickness > 0 with `conductivity` or `material`) and `phase_change` (the liquid region first, the vapour region second; steady, laminar, with a solid region).";
@@ -316,6 +324,7 @@ codes! {
     RUN_CONTROL_SET = "RUN023", Note, "A setting changed through the live control port (`run.set`): key, old and new value, with the equivalent `[[schedule]]` entry (L19).";
     RUN_CONTROL_REJECTED = "RUN024", Warning, "A setting asked for through the live control port that cannot be applied (not valid for the case at that point); the run goes on with the settings it had.";
     RUN_REREAD = "RUN025", Note, "A setting changed by re-reading the case file (`.read_toml_N`, `[run] reread_every`): key, old and new value (D40, D214).";
+    RUN_TABLE_UNKNOWN = "RUN026", Error, "A `rows` request of the live control port names a table the run does not write (`tables` lists them): the name is the file name without `.csv`, such as `residuals` or `monitors` (D425).";
     // the causes of a divergence (D63)
     DIV_TIME_STEP = "DIV001", Note, "Divergence cause: the Courant number near the failing cells is large; reduce the time step.";
     DIV_RELAXATION = "DIV002", Note, "Divergence cause: under-relaxation factors too large for the case.";
@@ -631,7 +640,7 @@ mod tests {
                     "REG", "MESH", "TURB", "MRF", "SLD", "ROT", "STAT", "ENE", "THM", "CHT",
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
-                    "SES", "FOG", "ENG", "CMP"
+                    "SES", "FOG", "ENG", "CMP", "MON"
                 ]
                 .contains(&p),
                 "{}",

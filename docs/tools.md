@@ -164,6 +164,7 @@ Category `case`, action `read`, version 1.
 | `diagnostics` | array of object | Findings of the validation and the boundary-condition check. |
 | `estimate` | object | The estimate (when the case could be read). |
 | `operators` | object | The operator exactness check of the first mesh (D236): the cells where the velocity gradient or Hessian is not exact, worst first. |
+| `monitors` | array of string | The user monitors (D425 part 3) with their quantity, and the estimated size of `monitors.csv`. |
 
 ## `case.resolve`
 

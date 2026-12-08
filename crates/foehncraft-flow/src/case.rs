@@ -980,6 +980,16 @@ pub struct FlowCase {
     /// flows go to `datums.csv`.
     #[serde(rename = "datum", skip_serializing_if = "Vec::is_empty")]
     pub datums: Vec<crate::datum::DatumSection>,
+    /// User-defined monitors (D425): `[[monitor]]` tables, one column each
+    /// in `monitors.csv`, a row per outer iteration or time step.
+    #[serde(rename = "monitor", skip_serializing_if = "Vec::is_empty")]
+    pub monitors: Vec<crate::monitors::MonitorSection>,
+    /// The cadence of the monitors: `[monitors] every`.
+    #[serde(
+        rename = "monitors",
+        skip_serializing_if = "crate::monitors::MonitorsSection::is_empty"
+    )]
+    pub monitors_cadence: crate::monitors::MonitorsSection,
     /// The fluid view of a conjugate heat transfer case (stage 7d1): set on
     /// the case of the flow, which runs on the fluid cells only, with the
     /// full case and mesh behind it ([`crate::cht`]).
@@ -1214,6 +1224,8 @@ impl FlowCase {
             two_fluid: _,
             spray: _,
             datums: _,
+            monitors: _,
+            monitors_cadence: _,
             solver: _,
             analytic: _,
             verification: _,
@@ -1690,6 +1702,7 @@ impl FlowCase {
         crate::twofluid::validate(self)?;
         crate::immersed::check_case(self)?;
         crate::datum::validate(self)?;
+        crate::monitors::validate(self)?;
         if let Some(d) = &self.fluid.density
             && let Some(v) = d.number()
         {
@@ -2163,6 +2176,10 @@ pub struct Solve {
     /// The topology search (L13 stage 1, D226).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub topology: Option<crate::topology::TopologyReport>,
+    /// The last values of the user monitors (D425 part 3), one per
+    /// column of `monitors.csv`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub monitors: Vec<crate::monitors::MonitorValue>,
 }
 
 /// The value of a wall probe at the end of a solve.
@@ -3159,6 +3176,7 @@ pub fn run_steered(
         steer.set_cells(nc, usize::from(case.run.backend != "cpu"));
         if li == 0 {
             lg.frame(&crate::logblocks::banner(steer.build.as_ref(), &case));
+            lg.line(&crate::logcols::layout_line());
             for n in std::mem::take(&mut steer.notes) {
                 lg.note(&n);
             }
@@ -3467,20 +3485,29 @@ pub fn run_steered(
         // steady turbulent flames (SF3): the reaction sources renewed every
         // `update_every` outer iterations
         let mut chem = crate::chemistry::flow::Chemistry::of(&case, &geo.cell_volume)?;
+        // the tables of the run are written as it goes (D425): a restart
+        // keeps the rows up to its first iteration
+        let suffix = level.map_or(String::new(), |l| format!("_level{l}"));
+        let table_cont = case.run.restart.is_some().then_some(first);
         let mut chem_csv = match (&chem, &case.species) {
             (Some(_), Some(sp)) => {
                 let names = crate::species::Resolved::of(sp)?.names;
                 let head = crate::chemistry::flow::Chemistry::csv_head(&names);
-                let mut c = csv_preamble(
-                    "chemistry",
-                    name,
-                    crate::csvhead::Solve::Steady,
-                    None,
+                // written as the run goes (D425): the rows reach the file
+                // with every log line
+                Some(crate::monitor::History::new(
+                    out,
+                    &format!("chemistry{suffix}.csv"),
+                    &csv_preamble(
+                        "chemistry",
+                        name,
+                        crate::csvhead::Solve::Steady,
+                        None,
+                        &head,
+                    ),
                     &head,
-                );
-                c.push_str(&head);
-                c.push('\n');
-                Some(c)
+                    table_cont,
+                )?)
             }
             _ => None,
         };
@@ -3532,15 +3559,19 @@ pub fn run_steered(
         if coupled {
             head.push_str(",krylov");
         }
-        let mut csv = csv_preamble(
-            "residuals",
-            name,
-            crate::csvhead::Solve::Steady,
-            None,
+        let mut csv = crate::monitor::History::new(
+            out,
+            &format!("residuals{suffix}.csv"),
+            &csv_preamble(
+                "residuals",
+                name,
+                crate::csvhead::Solve::Steady,
+                None,
+                &head,
+            ),
             &head,
-        );
-        csv.push_str(&head);
-        csv.push('\n');
+            table_cont,
+        )?;
         let mut bhead = balance::csv_head(false, !case.turning().is_empty());
         // the first-law summary of the domain (with the energy equation),
         // on the final row
@@ -3549,9 +3580,46 @@ pub fn run_steered(
             bhead.push(',');
             bhead.push_str(crate::first_law::CSV_HEAD);
         }
-        let mut bcsv = csv_preamble("balance", name, crate::csvhead::Solve::Steady, None, &bhead);
-        bcsv.push_str(&bhead);
-        bcsv.push('\n');
+        let mut bcsv = if lead {
+            Some(crate::monitor::History::new(
+                out,
+                &format!("balance{suffix}.csv"),
+                &csv_preamble("balance", name, crate::csvhead::Solve::Steady, None, &bhead),
+                &bhead,
+                table_cont,
+            )?)
+        } else {
+            None
+        };
+        // the steady spray (D260): `spray.csv` of the last level, written
+        // as the passes go
+        let mut spray_rows = match (&steady_spray, li == last) {
+            (Some(ss), true) => {
+                let head = ss.header();
+                Some(crate::monitor::History::new(
+                    out,
+                    "spray.csv",
+                    &csv_preamble("spray", name, crate::csvhead::Solve::Steady, None, &head),
+                    &head,
+                    table_cont,
+                )?)
+            }
+            _ => None,
+        };
+        // the user monitors (D425 part 3): `monitors.csv` as the run goes
+        let monitors = crate::monitors::Monitors::build(&case, &mesh)?;
+        let mut mon_csv = match &monitors {
+            Some(m) => Some(crate::monitor::History::new(
+                out,
+                &format!("monitors{suffix}.csv"),
+                &m.preamble(name, false),
+                &m.csv_head(false),
+                table_cont,
+            )?),
+            None => None,
+        };
+        let mon_every = case.monitors_cadence.every.max(1);
+        let mut mon_last: Vec<f64> = Vec::new();
         let nonorth = case.solver.nonorth_correction;
         let mut hist = Vec::new();
         let mut converged = false;
@@ -3709,8 +3777,7 @@ pub fn run_steered(
                 && let (Some(ch), Some(c)) = (chem.as_ref(), chem_csv.as_mut())
                 && let Some(row) = ch.csv_row(it)
             {
-                c.push_str(&row);
-                c.push('\n');
+                c.row(&row);
             }
             let gas_done = res.max() < case.solver.tolerance;
             // the spray's source residual is part of the test (D260 (4))
@@ -3764,8 +3831,9 @@ pub fn run_steered(
                 steer.diagnosis(&d, case.run.limits.stops_at_diagnosis());
             }
             if it % case.output.history_every == 0 || done {
+                let mut row = String::new();
                 let _ = write!(
-                    csv,
+                    row,
                     "{},{:e},{:e},{:e},{:e},{},{},{},{}",
                     it,
                     res.momentum[0],
@@ -3784,12 +3852,12 @@ pub fn run_steered(
                     .zip(&res.turbulence.iterations)
                     .chain(res.scalars.residual.iter().zip(&res.scalars.iterations))
                 {
-                    let _ = write!(csv, ",{r:e},{n}");
+                    let _ = write!(row, ",{r:e},{n}");
                 }
                 if coupled {
-                    let _ = write!(csv, ",{}", res.coupled_iterations);
+                    let _ = write!(row, ",{}", res.coupled_iterations);
                 }
-                csv.push('\n');
+                csv.row(&row);
                 hist.push((it as f64, res.max()));
                 if steer.record.on() {
                     let mut row = serde_json::json!({
@@ -3812,9 +3880,45 @@ pub fn run_steered(
                     steer.record.row(&row);
                 }
             }
+            // the monitors of the current state, with its boundary values
+            // and gradients; the run goes on from those it had (D31)
+            if let Some(m) = &monitors
+                && (it.is_multiple_of(mon_every) || done)
+            {
+                let lagged = fl.lagged()?;
+                fl.update_boundaries()?;
+                fl.gradients()?;
+                let sol = out_sol!();
+                let row = m.evaluate(&case, &sol, &mesh, &geo);
+                fl.set_lagged(&lagged)?;
+                mon_last = row?;
+                if let Some(h) = mon_csv.as_mut() {
+                    h.row(&crate::monitors::Monitors::csv_row(
+                        &it.to_string(),
+                        &mon_last,
+                    ));
+                }
+            }
             if it == first + 1 || it % case.solver.log_every == 0 || done {
                 lg.sync(&mut steer.record);
                 steer.record.flush();
+                // the tables reach the disk with every log line (D425), so
+                // that a reader follows the run and a killed run keeps them
+                if let (Some(ss), Some(h)) = (steady_spray.as_mut(), spray_rows.as_mut()) {
+                    h.rows_text(ss.take_rows());
+                }
+                csv.flush()?;
+                for h in [
+                    bcsv.as_mut(),
+                    chem_csv.as_mut(),
+                    spray_rows.as_mut(),
+                    mon_csv.as_mut(),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    h.flush()?;
+                }
                 // `log.columns` changed during the run (D214): new columns,
                 // the header row again
                 crate::logcols::refresh(
@@ -3848,6 +3952,10 @@ pub fn run_steered(
                         time: None,
                         sol: sol.as_ref(),
                         rotors: rotors.as_ref(),
+                        monitors: monitors
+                            .as_ref()
+                            .filter(|_| !mon_last.is_empty())
+                            .map(|m| (m, mon_last.as_slice())),
                     },
                     &geo,
                 );
@@ -3885,11 +3993,13 @@ pub fn run_steered(
                 );
                 fl.set_lagged(&lagged)?;
                 let b = balance::steady(&r, it);
-                bcsv.push_str(&balance::csv_row(&b));
-                if first_law_cols {
-                    bcsv.push_str(&crate::first_law::csv_fields(None));
+                if let Some(h) = bcsv.as_mut() {
+                    let mut row = balance::csv_row(&b);
+                    if first_law_cols {
+                        row.push_str(&crate::first_law::csv_fields(None));
+                    }
+                    h.row(&row);
                 }
-                bcsv.push('\n');
                 if steer.record.on() {
                     steer.record.row(&balance::record_row(&b));
                 }
@@ -4079,7 +4189,10 @@ pub fn run_steered(
             }
             lg.frame(&crate::spray_steady::frame(&sm));
             if li == last {
-                std::fs::write(out.join("spray.csv"), ss.csv(name))?;
+                if let Some(h) = spray_rows.as_mut() {
+                    h.rows_text(ss.take_rows());
+                    h.flush()?;
+                }
                 if let Some(f) = ss.write_streams(&pass, out, name, iters)? {
                     lg.note(&format!(
                         "stream paths written ({})",
@@ -4176,8 +4289,10 @@ pub fn run_steered(
             );
             lg.frame(&f);
         }
-        let suffix = level.map_or(String::new(), |l| format!("_level{l}"));
-        std::fs::write(out.join(format!("residuals{suffix}.csv")), &csv)?;
+        csv.flush()?;
+        for h in [chem_csv.as_mut(), mon_csv.as_mut()].into_iter().flatten() {
+            h.flush()?;
+        }
         histories.push((
             level.map_or("residual".into(), |l| format!("level {l}")),
             hist,
@@ -4384,12 +4499,12 @@ pub fn run_steered(
             "iterations",
         ));
         // the final row is written with the first-law summary, below
-        bcsv.push_str(&balance::csv_row(&bal));
+        let mut final_row = balance::csv_row(&bal);
         if steer.record.on() {
             steer.record.row(&balance::record_row(&bal));
         }
-        if let Some(c) = &chem_csv {
-            std::fs::write(out.join(format!("chemistry{suffix}.csv")), c)?;
+        if let Some(c) = chem_csv.as_mut() {
+            c.flush()?;
         }
         let mut summary = BalanceSummary {
             largest_mass_relative: bal.mass.relative.abs(),
@@ -4543,11 +4658,11 @@ pub fn run_steered(
                 rep.warnings.push(d);
             }
             if first_law_cols {
-                bcsv.push_str(&crate::first_law::csv_fields(summary.first_law.first()));
+                final_row.push_str(&crate::first_law::csv_fields(summary.first_law.first()));
             }
-            bcsv.push('\n');
-            if lead {
-                std::fs::write(out.join(format!("balance{suffix}.csv")), &bcsv)?;
+            if let Some(h) = bcsv.as_mut() {
+                h.row(&final_row);
+                h.flush()?;
             }
         }
         let periodic = periodic_summaries(&mut fl, &mesh, &mut lg)?;
@@ -4565,7 +4680,16 @@ pub fn run_steered(
                 restart::write(&out.join("restart.h5"), &rs)?;
             }
         }
+        // the last monitor values (D425 part 3)
+        if let Some(m) = &monitors {
+            for l in m.summary_lines(&mon_last) {
+                lg.line(&l);
+            }
+        }
         rep.solves.push(Solve {
+            monitors: monitors
+                .as_ref()
+                .map_or_else(Vec::new, |m| m.values(&mon_last)),
             mesh: desc,
             mesh_hash,
             device: fl.device(),
@@ -5002,6 +5126,9 @@ pub(crate) fn files_frame(
         "boundaries.csv",
         "area, mass flow, pressure and force per boundary",
     );
+    if let Some(l) = crate::monitors::output_line(case, case.solver.max_iterations) {
+        f.push_kv("monitors.csv", l);
+    }
     f.push_kv("residuals.svg", "residual history");
     f
 }
