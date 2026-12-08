@@ -1,1 +1,0 @@
-- **README: old hero tiles removed.** The rotor with seven curved blades, the furnace with Monte Carlo paths and the finned heat sink tiles gave way to the newer 3D hero images; their files and crop entries in `tools/plot/readme_hero.py` are gone. The gallery pages keep their own figures.

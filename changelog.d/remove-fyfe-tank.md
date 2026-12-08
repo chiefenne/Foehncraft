@@ -1,1 +1,0 @@
-- **Fyfe 2 L tank entry removed.** Application 161 (the 2 L lab tank of Fyfe et al.), its recipe, case files, scripts and figure are gone; the stirred-tank benchmark moves to a tank with measured PIV velocities, torque and mixing time. The 1 m industrial tank (application 131) stays.
