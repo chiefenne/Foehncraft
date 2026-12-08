@@ -1,0 +1,51 @@
+# One long run of the afterburner plume hero case
+# (examples/cases/flow/afterburner_plume_mach2.toml) on a GitHub runner.
+# Lives only on branch afterburner-hero-case, which is never merged.
+#
+# It starts ONLY when a push changes .github/afterburner-run.go: the owner's
+# go is that file. Pushes of the case or this workflow start nothing.
+# A re-run: change the file (e.g. a new line with the date) and push.
+name: Afterburner hero run
+
+on:
+  push:
+    branches: [afterburner-hero-case]
+    paths: [".github/afterburner-run.go"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: afterburner-hero-run
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: Machine
+        run: nproc; free -g; df -h .
+      - name: Build
+        run: cargo build --profile ci -p foehncraft-cli --locked
+      - name: Check the case
+        run: target/ci/foehn flow examples/cases/flow/afterburner_plume_mach2.toml --check
+      - name: Run (stops cleanly with SIGINT after 320 min)
+        run: |
+          set -o pipefail
+          timeout --signal=INT 320m target/ci/foehn flow examples/cases/flow/afterburner_plume_mach2.toml \
+            --out output/afterburner_plume_mach2 2>&1 | tee output-run.log
+      - name: Keep the log with the output
+        if: always()
+        run: mkdir -p output/afterburner_plume_mach2 && cp -f output-run.log output/afterburner_plume_mach2/ || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: afterburner_plume_mach2
+          path: output/afterburner_plume_mach2
+          retention-days: 30
