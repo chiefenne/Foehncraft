@@ -245,6 +245,21 @@ def btree2_latest(p):
     stored(p, "latest", 300, chunks=(2,), maxshape="unlimited", compression="gzip")
 
 
+@case
+def sparse_arrays(p):
+    """Not VTKHDF: sparse_arrays.h5 with two datasets of one-element chunks
+    where only a few chunks are written, so that pages of the index stay
+    unwritten: /fixed (5,000 rows, paged fixed array, rows 10, 3000, 4999
+    set) and /extensible (200,000 rows, extensible array whose later data
+    blocks are paged, rows 3, 140001, 150000 set)."""
+    with h5py.File(p.replace(".vtkhdf", ".h5"), "w", libver="v110") as f:
+        d = f.create_dataset("fixed", shape=(5000,), chunks=(1,), dtype="f8")
+        d[10], d[3000], d[4999] = 3.0, 7.0, 2.0
+        d = f.create_dataset("extensible", shape=(200000,), maxshape=(None,),
+                             chunks=(1,), dtype="f8")
+        d[3], d[140001], d[150000] = 1.0, 9.0, 5.0
+
+
 if __name__ == "__main__":
     out, names = sys.argv[1], sys.argv[2:] or list(CASES)
     for name in names:
