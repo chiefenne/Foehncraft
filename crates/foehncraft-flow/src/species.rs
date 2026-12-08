@@ -818,11 +818,12 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                  use \"schmidt\" or \"lewis\"",
             ));
         }
-        if let Some(n) = s
-            .names
-            .iter()
-            .find(|n| s.records.get(*n).map_or(database().get(*n), Some).is_some_and(|r| r.diameter <= 0.0 || r.well_depth <= 0.0))
-        {
+        if let Some(n) = s.names.iter().find(|n| {
+            s.records
+                .get(*n)
+                .map_or(database().get(*n), Some)
+                .is_some_and(|r| r.diameter <= 0.0 || r.well_depth <= 0.0)
+        }) {
             return Err(bad(
                 "species.diffusion",
                 format!(
@@ -1291,6 +1292,31 @@ pub fn accounts(flows: &[SpeciesFlow], res: &Resolved) -> Vec<crate::balance::Ac
         out.push(book(format!("element {e}"), &|j| w[j]));
     }
     out
+}
+
+/// The mass fraction of `species` in the gas that leaves through the
+/// outflow boundaries (those with a mass flow out of the domain), from
+/// its convected and diffusive flows: the burnt side of a premixed flame
+/// for its consumption speed (stage H0). `None` without an outflow.
+pub fn outflow_fraction(
+    flows: &[SpeciesFlow],
+    species: &str,
+    boundaries: &[crate::case::BoundarySummary],
+) -> Option<f64> {
+    let f = flows.iter().find(|f| f.species == species)?;
+    let mut mass = 0.0;
+    let mut out = 0.0;
+    for (name, conv, dif) in &f.boundaries {
+        let Some(b) = boundaries.iter().find(|b| &b.name == name) else {
+            continue;
+        };
+        if b.mass_flow > 0.0 {
+            mass += b.mass_flow;
+            // the flows are into the domain
+            out -= conv + dif;
+        }
+    }
+    (mass > 0.0).then(|| out / mass)
 }
 
 /// The species part of the report: per species its extremes and its

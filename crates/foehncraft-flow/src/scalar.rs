@@ -1037,8 +1037,7 @@ impl MixtureEnthalpy {
                 if d == 0.0 && x == 0.0 {
                     return 0.0;
                 }
-                (species_sensible(&self.species[i], t) - hn)
-                    * (d * (y_n[i][j] - self.y[i][o]) + x)
+                (species_sensible(&self.species[i], t) - hn) * (d * (y_n[i][j] - self.y[i][o]) + x)
             })
             .sum()
     }

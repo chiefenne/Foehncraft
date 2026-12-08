@@ -4386,7 +4386,7 @@ pub fn run_steered(
         // the steady turbulent flame (SF3)
         let chemistry_summary = match chem.as_ref() {
             Some(ch) => {
-                let s = ch.summary(&case, &boundaries)?;
+                let s = ch.summary(&case, &boundaries, None)?;
                 lg.line(&format!(
                     "chemistry {} ({}): heat release {:.4e} W",
                     s.mechanism, s.interaction, s.heat_release

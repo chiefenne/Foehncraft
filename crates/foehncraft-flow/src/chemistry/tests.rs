@@ -280,11 +280,7 @@ fn the_hydrogen_and_ammonia_mechanisms_load() {
     assert_eq!(nh3.len(), 35);
     assert_eq!(nh3.reactions.len(), 346);
     assert_eq!(nh3.species.last().map(String::as_str), Some("N2"));
-    let plog = nh3
-        .reactions
-        .iter()
-        .filter(|r| r.kind == kc::PLOG)
-        .count();
+    let plog = nh3.reactions.iter().filter(|r| r.kind == kc::PLOG).count();
     assert_eq!(plog, 13);
     // every PLOG reaction has its rates sorted by pressure
     for r in nh3.reactions.iter().filter(|r| r.kind == kc::PLOG) {

@@ -573,8 +573,14 @@ mod diffusion_tests {
             assert!((o - omega11(ts)).abs() < 1e-14);
             let fd1 = (omega11(ts + h) - omega11(ts - h)) / (2.0 * h);
             let fd2 = (omega11(ts + h) - 2.0 * o + omega11(ts - h)) / (h * h);
-            assert!((fd1 - d1).abs() < 1e-7 * (1.0 + d1.abs()), "{ts}: {fd1} {d1}");
-            assert!((fd2 - d2).abs() < 1e-3 * (1.0 + d2.abs()), "{ts}: {fd2} {d2}");
+            assert!(
+                (fd1 - d1).abs() < 1e-7 * (1.0 + d1.abs()),
+                "{ts}: {fd1} {d1}"
+            );
+            assert!(
+                (fd2 - d2).abs() < 1e-3 * (1.0 + d2.abs()),
+                "{ts}: {fd2} {d2}"
+            );
             let (a, _b, c) = collision_ratios(ts);
             assert!(a > 1.0 && a < 1.2, "A*({ts}) = {a}");
             assert!(c > 0.75 && c < 1.0, "C*({ts}) = {c}");
@@ -617,7 +623,11 @@ mod diffusion_tests {
             for k in 0..2 {
                 let expect = dbin * w[1 - k] / wbar;
                 // the 1e-12 mole-fraction floor moves the value by ~1e-11
-                assert!((d[k] / expect - 1.0).abs() < 1e-9, "y0 {y0} k {k}: {} {expect}", d[k]);
+                assert!(
+                    (d[k] / expect - 1.0).abs() < 1e-9,
+                    "y0 {y0} k {k}: {} {expect}",
+                    d[k]
+                );
             }
             // only H2 is light; its ratio is θ X_H2 X_N2
             assert_eq!(th[1], 0.0);

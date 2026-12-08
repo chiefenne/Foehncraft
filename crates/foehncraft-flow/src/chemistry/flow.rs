@@ -118,11 +118,17 @@ fn unit() -> f64 {
 }
 
 /// `[chemistry.flame_speed]`: the burning speed of a premixed flame from
-/// the fuel the reactions consume, S_c = −ṁ_F/(ρ_u Y_F,u A), with ṁ_F the
-/// net production of the fuel (kg/s), ρ_u and Y_F,u the density and fuel
-/// mass fraction of the fresh mixture at the inlet and A the inlet area;
-/// averaged over the end of the run. For a flat flame it is the laminar
-/// burning velocity, whatever the flame does in the frame of the mesh.
+/// the fuel the reactions consume, S_c = −ṁ_F/(ρ_u (Y_F,u − Y_F,b) A),
+/// with ṁ_F the net production of the fuel (kg/s), ρ_u and Y_F,u the
+/// density and fuel mass fraction of the fresh mixture at the inlet, Y_F,b
+/// the fuel mass fraction of the burnt gas that leaves through the
+/// outflow boundaries at the end of the run, and A the inlet area;
+/// averaged over the end of the run (the consumption speed, Poinsot &
+/// Veynante 2005, chapter 2). For a flat flame that translates steadily
+/// it is the laminar burning velocity, whatever the flame does in the
+/// frame of the mesh. Y_F,b matters where fuel is left in the burnt gas: a
+/// rich flame, or hydrogen near stoichiometry (dissociation, and the slow
+/// recombination behind the flame, stage H0).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FlameSpeedSection {
@@ -1095,6 +1101,7 @@ impl Chemistry {
         &self,
         case: &crate::case::FlowCase,
         boundaries: &[crate::case::BoundarySummary],
+        burnt_fuel: Option<f64>,
     ) -> Result<Summary> {
         let fs = case.chemistry.as_ref().and_then(|c| c.flame_speed.as_ref());
         let (mut speed, mut window) = (None, None);
@@ -1149,8 +1156,9 @@ impl Chemistry {
                 .collect();
             let dt: f64 = rows.iter().map(|r| r.1).exact_sum();
             let m: f64 = rows.iter().map(|r| r.1 * r.2).exact_sum();
-            if dt > 0.0 && y[k] > 0.0 && area > 0.0 {
-                speed = Some(-m / dt / (rho_u * y[k] * area));
+            let consumed = y[k] - burnt_fuel.unwrap_or(0.0).max(0.0);
+            if dt > 0.0 && consumed > 0.0 && area > 0.0 {
+                speed = Some(-m / dt / (rho_u * consumed * area));
                 window = Some([from, *t_end]);
             }
         }

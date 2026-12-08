@@ -4429,6 +4429,7 @@ fn run_one<F: FnMut(&str)>(
         }
     }
     // the species and element accounts of the last step (SF1, D119)
+    let species_sum_flows = species_sum.as_ref().map(|s| s.flows.clone());
     if let Some(sp) = species_sum {
         for l in crate::species::summary_lines(&sp) {
             lg.line(&l);
@@ -4586,7 +4587,15 @@ fn run_one<F: FnMut(&str)>(
     let immersed = crate::immersed::forces(&case, mesh, geo, &sol.u, &sol.phys)?;
     let chemistry = match chem.as_ref() {
         Some(ch) => {
-            let s = ch.summary(&case, &boundaries)?;
+            // the fuel left in the burnt gas (stage H0)
+            let burnt = match (
+                species_sum_flows.as_ref(),
+                case.chemistry.as_ref().and_then(|c| c.flame_speed.as_ref()),
+            ) {
+                (Some(fl), Some(f)) => crate::species::outflow_fraction(fl, &f.fuel, &boundaries),
+                _ => None,
+            };
+            let s = ch.summary(&case, &boundaries, burnt)?;
             match s.flame_speed {
                 Some(v) => {
                     let w = s.flame_speed_window.unwrap_or_default();

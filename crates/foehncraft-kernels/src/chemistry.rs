@@ -1053,9 +1053,18 @@ mod tests {
         // two pressures, 1 bar and 10 bar; the second with two terms
         let (p1, p2) = (1e5f64, 1e6f64);
         let rates = [
-            Plog { ln_p: math::ln(p1), rate: [2.0e3, 0.5, 1000.0] },
-            Plog { ln_p: math::ln(p2), rate: [1.0e4, 0.0, 800.0] },
-            Plog { ln_p: math::ln(p2), rate: [5.0e2, 1.0, 1500.0] },
+            Plog {
+                ln_p: math::ln(p1),
+                rate: [2.0e3, 0.5, 1000.0],
+            },
+            Plog {
+                ln_p: math::ln(p2),
+                rate: [1.0e4, 0.0, 800.0],
+            },
+            Plog {
+                ln_p: math::ln(p2),
+                rate: [5.0e2, 1.0, 1500.0],
+            },
         ];
         let t = 1300.0f64;
         let lt = math::ln(t);
