@@ -377,8 +377,10 @@ impl Tool for G1 {
                 if !all_correct {
                     f.push("a backend did not reproduce the reference results".to_string());
                 }
-                // a G1 verdict that prints FAIL must fail the run too
-                for v in report.verdicts.iter().filter(|v| !v.pass) {
+                // a G1 verdict that prints FAIL must fail the run too,
+                // unless the case turns the timing gate off (CI smoke runs)
+                let gate = case.run.timing_gate;
+                for v in report.verdicts.iter().filter(|v| !v.pass && gate) {
                     f.push(format!("G1 {} against {}: FAIL", v.candidate, v.reference));
                 }
                 f
