@@ -851,3 +851,42 @@ fn koflcraft_channel_matches_its_evidence() {
     let names: Vec<&str> = zones.iter().map(|z| z["name"].as_str().unwrap()).collect();
     assert_eq!(m.zones, names);
 }
+
+/// Files written by h5py (`tests/data/vtkhdf/h5py/make.py`): the `Type`
+/// attribute in every string form h5py writes, and deflate-compressed
+/// datasets in the chunk indexes of HDF5 1.8 to 2.0. All read as the
+/// strip of tetrahedra they hold; a missing or non-string `Type` is
+/// refused with a message that says which.
+#[test]
+fn h5py_files_read() {
+    let cells = [
+        ("type_fixed_nullterm", 8),
+        ("type_fixed_nullpad", 8),
+        ("type_fixed_spacepad", 8),
+        ("type_fixed_utf8", 8),
+        ("type_vlen_utf8", 8),
+        ("type_vlen_ascii", 8),
+        ("type_array_of_one", 8),
+        ("type_committed", 8),
+        ("type_committed_latest", 8),
+        ("type_dense_attrs", 8),
+        ("type_huge_attr", 8),
+        ("gzip_shuffle", 64),
+        ("gzip_v110", 64),
+        ("extensible_array_gzip_v110", 600),
+        ("btree2_gzip_v110", 600),
+        ("extensible_array_latest", 300),
+        ("btree2_latest", 300),
+    ];
+    for (name, n) in cells {
+        let m = read(Path::new(&data(&format!("vtkhdf/h5py/{name}.vtkhdf"))));
+        assert_eq!(m.mesh.n_cells, n, "{name}");
+    }
+    for (name, says) in [
+        ("type_missing", "no attribute Type"),
+        ("type_number", "Type is not a string"),
+    ] {
+        let e = format::read(data(&format!("vtkhdf/h5py/{name}.vtkhdf")), None).unwrap_err();
+        assert!(e.contains(says), "{name}: {e}");
+    }
+}

@@ -127,6 +127,31 @@ fn text_attr(g: &h5::Group, name: &str) -> Option<String> {
     texts(&a).ok()?.into_iter().next()
 }
 
+/// The `Type` attribute of `/VTKHDF`, or why it cannot be read: missing,
+/// or not a string (then its HDF5 type is named, so that a file from
+/// another writer shows what it holds).
+fn type_attr(g: &h5::Group) -> Result<String, String> {
+    let a = g.attr("Type").map_err(|_| {
+        "/VTKHDF has no attribute Type (UnstructuredGrid or PartitionedDataSetCollection)"
+            .to_string()
+    })?;
+    let raw = || {
+        a.dtype()
+            .and_then(|t| t.to_descriptor())
+            .map_or_else(|x| x.to_string(), |d| format!("{d:?}"))
+    };
+    match texts(&a) {
+        Ok(v) => v
+            .into_iter()
+            .next()
+            .ok_or_else(|| "/VTKHDF attribute Type is empty (no element)".to_string()),
+        Err(_) => Err(format!(
+            "/VTKHDF attribute Type is not a string but {}",
+            raw()
+        )),
+    }
+}
+
 fn int_attr(g: &h5::Group, name: &str) -> Option<i64> {
     g.attr(name).ok()?.read_raw::<i64>().ok()?.first().copied()
 }
@@ -674,7 +699,7 @@ fn open_grid(path: &Path) -> Result<Opened, String> {
             "VTKHDF version {major}.{minor}: versions 1 and 2 are read"
         ));
     }
-    let ty = text_attr(&root, "Type").unwrap_or_default();
+    let ty = type_attr(&root)?;
     let (grid, patches) = match ty.as_str() {
         "UnstructuredGrid" => (root.clone(), Vec::new()),
         "PartitionedDataSetCollection" => blocks(&root)?,
