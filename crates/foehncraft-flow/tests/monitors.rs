@@ -453,10 +453,9 @@ type = "symmetry"
 type = "symmetry"
 "#
     );
-    let e = FlowCase::from_toml(&text, Path::new("."))
-        .and_then(|c| c.validate().map(|_| c))
-        .err()
-        .expect("an error");
+    let Err(e) = FlowCase::from_toml(&text, Path::new(".")).and_then(|c| c.validate()) else {
+        panic!("no error for {extra}");
+    };
     diag::of_error(&e).code.to_string()
 }
 
