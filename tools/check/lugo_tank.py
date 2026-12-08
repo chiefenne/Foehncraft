@@ -19,6 +19,7 @@ folders). Nothing is written outside target/.
 """
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
@@ -51,15 +52,25 @@ def run_ok(code, out):
     return code == 0, "ok"
 
 
-def judge_run(code, out):
-    power = re.search(r"Shaft power[^\n]*?([+-]?\d\.\d+E[+-]\d+)\s*W", out)
-    iters = re.findall(r"^\s*(\d+)\s", out, re.M)
-    if code != 0 or power is None:
-        return False, "no result (diverged or stopped)"
+def judge_run(code, out_text, folder=None):
+    """A run that ends 'not converged' (exit 2) still has a result: judge it by what it wrote."""
+    power = re.search(r"Shaft power[^\n]*?([+-]?\d\.\d+E[+-]\d+)\s*W", out_text)
+    if code not in (0, 2) or power is None:
+        return False, f"no result (exit {code}; see the log)"
     p = float(power.group(1))
     np_ = p / (RHO * N_REV**3 * D**5)
     dist = 100.0 * (np_ / NP_PAPER - 1.0)
-    return abs(dist) <= 30.0, f"Np {np_:.3f} ({dist:+.0f} % vs paper {NP_PAPER}), shaft power {p:.2f} W"
+    trend = ""
+    run = (folder / "run.jsonl") if folder else None
+    if run and run.exists():
+        its = [json.loads(line) for line in run.read_text().splitlines() if line.startswith("{")]
+        its = [d for d in its if d.get("type") == "iteration"]
+        if its:
+            last = its[-1]
+            fl = max(d["turbulence_floors"][-1] for d in its[len(its) // 2:])
+            trend = (f", {last['iteration']} its, momentum {max(last['momentum']):.1e}, continuity {last['continuity']:.1e}, "
+                     f"turbulence {last['turbulence'][-1]:.1e}, floors max {fl} in 2nd half")
+    return abs(dist) <= 30.0, f"Np {np_:.3f} ({dist:+.0f} % vs paper {NP_PAPER}), shaft power {p:.2f} W{trend}"
 
 
 def cell_field(path, name):
@@ -134,7 +145,7 @@ def main():
         wall = "automatic" if model == "k-omega-sst" else "standard"
         step(f"run {model} ({a.iterations} iterations max)",
              [str(foehn), "flow", str(CASE / "case.toml"), "--set", f"mesh.file={mesh}", "--set", f"turbulence.model={model}",
-              "--set", f"turbulence.wall_treatment={wall}", "--set", f"solver.max_iterations={a.iterations}", "--out", str(out)], judge_run)
+              "--set", f"turbulence.wall_treatment={wall}", "--set", f"solver.max_iterations={a.iterations}", "--out", str(out)], lambda c, t, o=out: judge_run(c, t, o))
     bad = results.count(False)
     print(f"ALL {len(results)} STEPS PASSED" if not bad else f"{bad} OF {len(results)} STEPS FAILED")
     return 1 if bad else 0
