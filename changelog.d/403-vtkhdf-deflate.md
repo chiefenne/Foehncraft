@@ -1,0 +1,1 @@
+- **VTKHDF: compressed files and clearer Type errors.** Deflate-compressed VTKHDF meshes (h5py `compression="gzip"`, VTK's compressed output) now read: HDF5 is built with zlib. A missing or non-string `/VTKHDF` `Type` attribute is named as such in the error. Tested on 19 files written by h5py in every string form and chunk layout it uses.
