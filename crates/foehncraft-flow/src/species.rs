@@ -224,6 +224,14 @@ pub enum DiffusionModel {
     Schmidt,
     /// ρ D_i = λ/(c_p Le_i).
     Lewis,
+    /// Mixture-averaged (stage H0): ρ D_km from the binary coefficients
+    /// of kinetic theory (Chapman–Enskog with the Lennard-Jones data of
+    /// each species), D_km = Σ_{j≠k} X_j W_j / (W̄ Σ_{j≠k} X_j/D_kj),
+    /// with the flux j_k = −ρ D_km (∇Y_k + Y_k ∇ln W̄ [+ Θ_k (W_k/W̄) ∇ln T])
+    /// and a correction velocity so that the fluxes sum to zero; the
+    /// ∇Y_k part is implicit, the rest explicit at the last iterate. The
+    /// diffusion of hydrogen (Le ≈ 0.3) and of the H atom needs it.
+    MixtureAveraged,
 }
 
 /// `[species] properties`: where c_p, λ and μ come from.
@@ -301,6 +309,12 @@ pub struct SpeciesSection {
     /// Where c_p, λ and μ come from.
     #[serde(default)]
     pub properties: PropertyModel,
+    /// Thermal diffusion (the Soret effect) of the light species H and H₂
+    /// (W < 5 g/mol) with `diffusion = "mixture-averaged"`: the thermal
+    /// diffusion ratios Θ_k of kinetic theory (Chapman & Cowling), which
+    /// drive hydrogen towards the hot side of a flame.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub soret: bool,
     /// The exact mass fractions of transported species, for the
     /// verification (expressions of x, y, z and, in a transient case, t):
     /// the report gives the L2 and largest error as for a scalar.
@@ -452,11 +466,11 @@ impl Resolved {
             })
             .collect();
         let (model, default) = match s.diffusion {
-            DiffusionModel::Schmidt => (&s.schmidt, 0.7),
+            DiffusionModel::Schmidt | DiffusionModel::MixtureAveraged => (&s.schmidt, 0.7),
             DiffusionModel::Lewis => (&s.lewis, 1.0),
         };
         let key = match s.diffusion {
-            DiffusionModel::Schmidt => "species.schmidt",
+            DiffusionModel::Schmidt | DiffusionModel::MixtureAveraged => "species.schmidt",
             DiffusionModel::Lewis => "species.lewis",
         };
         if let PerSpecies::Each(m) = model {
@@ -788,6 +802,43 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             "[species] diffusion = \"lewis\" needs the energy equation ([energy]) for λ and c_p",
         ));
     }
+    if s.diffusion == DiffusionModel::MixtureAveraged {
+        if case.energy.is_none() {
+            return Err(bad(
+                "species.diffusion",
+                "[species] diffusion = \"mixture-averaged\" needs the energy equation \
+                 ([energy]) for the temperature of the binary diffusion coefficients",
+            ));
+        }
+        if crate::spray::VapourLink::of(case).is_some() {
+            return Err(bad(
+                "species.diffusion",
+                "[species] diffusion = \"mixture-averaged\" is not yet coupled to the \
+                 evaporation of a spray (which takes the vapour's Schmidt or Lewis number): \
+                 use \"schmidt\" or \"lewis\"",
+            ));
+        }
+        if let Some(n) = s
+            .names
+            .iter()
+            .find(|n| s.records.get(*n).map_or(database().get(*n), Some).is_some_and(|r| r.diameter <= 0.0 || r.well_depth <= 0.0))
+        {
+            return Err(bad(
+                "species.diffusion",
+                format!(
+                    "[species] diffusion = \"mixture-averaged\": species `{n}` has no \
+                     Lennard-Jones data (σ, ε/k_B) for its binary diffusion coefficients"
+                ),
+            ));
+        }
+    }
+    if s.soret && s.diffusion != DiffusionModel::MixtureAveraged {
+        return Err(bad(
+            "species.soret",
+            "[species] soret = true needs diffusion = \"mixture-averaged\" (the thermal \
+             diffusion ratios come from the same kinetic theory)",
+        ));
+    }
     if variable {
         let m = fluid_molar_mass(case)?;
         if m.is_none() {
@@ -847,6 +898,24 @@ pub struct Link {
     pub closure_min: f64,
     /// The factors of Wilke's rule per pair of species.
     pairs: Vec<f64>,
+    /// The pressure of the binary diffusion coefficients (Pa; ρ D_km does
+    /// not depend on it).
+    pub pressure: f64,
+    /// The own cells (the halo cells follow them).
+    n_own: usize,
+    /// The constants of the binary diffusion of each pair of species
+    /// (`diffusion = "mixture-averaged"`).
+    diff_pairs: Vec<ks::Pair>,
+    /// ρ D_km per species (closure last) per face (mixture-averaged).
+    rho_d: Vec<Vec<f64>>,
+    /// The explicit part of the diffusive mass flux of each transported
+    /// species into the owner per face (kg/s, mixture-averaged; zero on
+    /// the boundary faces): ρ D_km |S|²/(d·S) (Y_k ∆ln W̄ + Θ_k (W_k/W̄)
+    /// ∆ln T) − Y_k J with the sum J of all species' fluxes (the
+    /// correction velocity). The closure species takes minus the sum.
+    pub extra_face: Vec<Vec<f64>>,
+    /// The net of `extra_face` per own cell (kg/s into the cell).
+    pub extra_cell: Vec<Vec<f64>>,
 }
 
 impl Link {
@@ -876,7 +945,106 @@ impl Link {
             face: Vec::new(),
             closure_min: 0.0,
             pairs: Vec::new(),
+            pressure: 101_325.0,
+            n_own: disc.n_cells,
+            diff_pairs: Vec::new(),
+            rho_d: Vec::new(),
+            extra_face: Vec::new(),
+            extra_cell: Vec::new(),
         }
+    }
+
+    /// True with `diffusion = "mixture-averaged"`.
+    pub fn mixture_averaged(&self) -> bool {
+        self.res.section.diffusion == DiffusionModel::MixtureAveraged
+    }
+
+    /// The mixture-averaged ρ D_km per face and the explicit fluxes
+    /// (`extra_face`, `extra_cell`) of the current fractions and the
+    /// temperature per cell `tc` and boundary face `tb`.
+    fn mixture_averaged_fluxes(&mut self, tc: &[f64], tb: &[f64]) {
+        let n = self.res.len();
+        let sp = &self.res.data;
+        if self.diff_pairs.len() != n * n {
+            self.diff_pairs = (0..n * n)
+                .map(|k| ks::pair(&sp[k / n], &sp[k % n]))
+                .collect();
+        }
+        let ni = self.neighbour.len();
+        let nf = self.owner.len();
+        let p = self.pressure;
+        let soret = self.res.section.soret;
+        let (pairs, face, y_cell, y_bface) =
+            (&self.diff_pairs, &self.face, &self.y_cell, &self.y_bface);
+        let (owner, neighbour, weight) = (&self.owner, &self.neighbour, &self.weight);
+        // ρ D_km and Θ_k per face (species-major below)
+        let per_face: Vec<([f64; ks::MAX_SPECIES], [f64; ks::MAX_SPECIES])> = (0..nf)
+            .into_par_iter()
+            .map(|f| {
+                let mut yy = [0.0; ks::MAX_SPECIES];
+                let t = if f < ni {
+                    let (o, nn) = (owner[f] as usize, neighbour[f] as usize);
+                    let w = weight[f];
+                    for (v, y) in yy.iter_mut().zip(y_cell) {
+                        *v = w * y[o] + (1.0 - w) * y[nn];
+                    }
+                    w * tc[o] + (1.0 - w) * tc[nn]
+                } else {
+                    for (v, y) in yy.iter_mut().zip(y_bface) {
+                        *v = y[f - ni];
+                    }
+                    tb[f - ni]
+                };
+                let mut d = [0.0; ks::MAX_SPECIES];
+                let mut th = [0.0; ks::MAX_SPECIES];
+                let theta = soret.then_some(&mut th[..n]);
+                ks::mixture_diffusion(sp, pairs, &yy[..n], t, p, &mut d[..n], theta);
+                // ρ = p W̄/(R T)
+                let rho = p * face[f].molar_mass / (ks::R * t);
+                for v in &mut d[..n] {
+                    *v *= rho;
+                }
+                (d, th)
+            })
+            .collect();
+        self.rho_d = (0..n)
+            .map(|k| per_face.iter().map(|(d, _)| d[k]).collect())
+            .collect();
+        // the explicit fluxes of the interior faces
+        let nt = n - 1;
+        let mut ef = vec![vec![0.0; nf]; nt];
+        let mut ec = vec![vec![0.0; self.n_own]; nt];
+        let cell = &self.cell;
+        for f in 0..ni {
+            let (o, nn) = (owner[f] as usize, neighbour[f] as usize);
+            let w = weight[f];
+            let g = self.dgeo[f];
+            let (d, th) = &per_face[f];
+            let dlnw = (cell[nn].molar_mass / cell[o].molar_mass).ln();
+            let dlnt = (tc[nn] / tc[o]).ln();
+            let wf = face[f].molar_mass;
+            let mut add = [0.0; ks::MAX_SPECIES];
+            let mut yf = [0.0; ks::MAX_SPECIES];
+            let mut j = 0.0;
+            for k in 0..n {
+                let (yo, yn) = (y_cell[k][o], y_cell[k][nn]);
+                yf[k] = w * yo + (1.0 - w) * yn;
+                let base = d[k] * g;
+                add[k] = base * (yf[k] * dlnw + th[k] * sp[k].molar_mass / wf * dlnt);
+                j += base * (yn - yo) + add[k];
+            }
+            let ys: f64 = yf[..n].iter().sum();
+            for k in 0..nt {
+                let e = add[k] - yf[k] / ys * j;
+                ef[k][f] = e;
+                ec[k][o] += e;
+                if nn < self.n_own {
+                    ec[k][nn] -= e;
+                }
+            }
+        }
+        self.extra_face = ef;
+        self.extra_cell = ec;
     }
 
     /// The owner cell of boundary face `fb`.
@@ -957,11 +1125,19 @@ impl Link {
                 ks::mixture_with(sp, pairs, &yy[..n], tfv)
             })
             .collect();
+        if self.mixture_averaged() {
+            let tcv: Vec<f64> = (0..nc).map(tc).collect();
+            let tbv: Vec<f64> = (0..nb).map(|fb| t.map_or(tf, |(_, tb)| tb[fb])).collect();
+            self.mixture_averaged_fluxes(&tcv, &tbv);
+        }
     }
 
     /// ρ D_i per face of transported species `i` (μ/Sc_i or λ/(c_p Le_i):
-    /// no density needed).
+    /// no density needed; mixture-averaged: ρ D_km with ρ = p W̄/(R T)).
     pub fn gamma(&self, i: usize) -> Vec<f64> {
+        if self.mixture_averaged() {
+            return self.rho_d[i].clone();
+        }
         let num = self.res.number[i];
         let fluid = self.properties() == PropertyModel::Fluid;
         let (mu_f, k_f, cp_f) = self.fluid_props;
@@ -980,6 +1156,7 @@ impl Link {
                     };
                     k / (cp * num)
                 }
+                DiffusionModel::MixtureAveraged => f64::NAN,
             })
             .collect()
     }
@@ -1563,7 +1740,9 @@ mod tests {
             lewis: default_le(),
             turbulent_schmidt: 0.7,
             properties: PropertyModel::Mixture,
+            soret: false,
             exact: BTreeMap::new(),
+            records: BTreeMap::new(),
         };
         let r = Resolved::of(&s).unwrap();
         assert_eq!(r.names, ["CH4", "O2", "N2"]);

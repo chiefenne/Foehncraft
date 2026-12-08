@@ -969,6 +969,10 @@ struct MixtureEnthalpy {
     /// ρD_i |S|²/(d·S) per face of each transported species (with the
     /// turbulent part of its last solve).
     diff: Vec<Vec<f64>>,
+    /// The explicit diffusive mass flux of each transported species into
+    /// the owner per face (kg/s) of the mixture-averaged diffusion (stage
+    /// H0; empty otherwise).
+    extra: Vec<Vec<f64>>,
     /// −V Σ_i h°_f,i ω_i per cell (W), with reactions.
     formation: Option<Vec<f64>>,
     /// An evaporating spray: the vapour species and the vapour mass source
@@ -1019,20 +1023,22 @@ impl MixtureEnthalpy {
     }
 
     /// The enthalpy that the diffusion of the species carries into the
-    /// owner through face `f` (W): Σ_i (h_s,i − h_s,N)(T_f) ρD_i
-    /// |S|²/(d·S) (Y_i,N − Y_i,P), the closure species N taking the rest of
-    /// the mass flux; `y_n` the neighbour's (or the boundary face's)
-    /// fractions at index `j`.
+    /// owner through face `f` (W): Σ_i (h_s,i − h_s,N)(T_f) (ρD_i
+    /// |S|²/(d·S) (Y_i,N − Y_i,P) + the explicit mixture-averaged flux),
+    /// the closure species N taking the rest of the mass flux; `y_n` the
+    /// neighbour's (or the boundary face's) fractions at index `j`.
     fn diffusion(&self, f: usize, o: usize, y_n: &[Vec<f64>], j: usize, t: f64) -> f64 {
         let n = self.species.len();
         let hn = species_sensible(&self.species[n - 1], t);
         (0..n - 1)
             .map(|i| {
                 let d = self.diff[i][f];
-                if d == 0.0 {
+                let x = self.extra.get(i).map_or(0.0, |e| e[f]);
+                if d == 0.0 && x == 0.0 {
                     return 0.0;
                 }
-                (species_sensible(&self.species[i], t) - hn) * d * (y_n[i][j] - self.y[i][o])
+                (species_sensible(&self.species[i], t) - hn)
+                    * (d * (y_n[i][j] - self.y[i][o]) + x)
             })
             .sum()
     }
@@ -1300,6 +1306,9 @@ pub struct Scalars {
     /// The species of a mixture (stage SF1): their fields among the
     /// scalars and the mixture of the last refresh.
     species: Option<Box<crate::species::Link>>,
+    /// The source buffer of a species with the explicit part of the
+    /// mixture-averaged diffusion (stage H0) added.
+    extra_su: Option<Buf>,
     /// The vapour and the mass a spray gives the gas (SP4, SP5), per
     /// spray cell, for the species equations.
     spray_species: Option<SpraySpecies>,
@@ -1663,6 +1672,7 @@ impl Scalars {
             vert,
             eps_cell,
             species: None,
+            extra_su: None,
             spray_species: None,
             spray_bufs: BTreeMap::new(),
             fog_sink: None,
@@ -1853,6 +1863,26 @@ impl Scalars {
                     e.mix_h = mix_h;
                 }
             }
+            // the explicit part of the mixture-averaged diffusion of a
+            // species (stage H0) per unit ρ V of the current density
+            let extra: Option<Vec<f64>> = match (
+                self.species.as_deref().filter(|sp| sp.mixture_averaged()),
+                self.fields.iter().find_map(|f| f.energy.as_deref()),
+            ) {
+                (Some(sp), Some(e)) => sp
+                    .fields
+                    .iter()
+                    .position(|&i| i == idx)
+                    .and_then(|k| sp.extra_cell.get(k))
+                    .map(|ec| {
+                        ec.iter()
+                            .enumerate()
+                            .map(|(c, v)| v / (e.cell_rho(c) * e.volume[c]))
+                            .collect()
+                    }),
+                _ => None,
+            };
+            let extra_buf = self.extra_su;
             let f = &mut self.fields[idx];
             let s = f.settings.clone();
             let alpha = s.alpha(tr);
@@ -2112,6 +2142,20 @@ impl Scalars {
                         (Some(bu), Some(bp))
                     }
                     _ => (f.su, robin_sp.or(f.reaction_sp.as_ref().map(|r| r.0))),
+                };
+                let su = match (&extra, extra_buf) {
+                    (Some(x), Some(b)) => {
+                        let mut u = match su {
+                            Some(b0) => dev.download(b0)?,
+                            None => vec![0.0; x.len()],
+                        };
+                        for (u, x) in u.iter_mut().zip(x) {
+                            *u += x;
+                        }
+                        dev.upload(b, &u)?;
+                        Some(b)
+                    }
+                    _ => su,
                 };
                 dev.scalar_rows(&ScalarRowArgs {
                     cp: w_cp,
@@ -2878,6 +2922,11 @@ impl Scalars {
             yb: sp.y_bface.clone(),
             old,
             diff,
+            extra: if sp.mixture_averaged() {
+                sp.extra_face.clone()
+            } else {
+                Vec::new()
+            },
             formation: self.formation_cells(dev)?,
             spray,
             fog,
@@ -5920,7 +5969,11 @@ impl Scalars {
             None
         };
         let _ = rho;
-        let link = crate::species::Link::new(res, fields, disc, t_fluid, (mu, k, cp), m_fluid);
+        let mut link = crate::species::Link::new(res, fields, disc, t_fluid, (mu, k, cp), m_fluid);
+        link.pressure = case.fluid.conditions().pressure;
+        if link.mixture_averaged() {
+            self.extra_su = Some(dev.alloc(self.nc)?);
+        }
         self.species = Some(Box::new(link));
         refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)
     }

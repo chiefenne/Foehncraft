@@ -1049,6 +1049,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pressure_dependent_rates_interpolate_in_ln_p() {
+        // two pressures, 1 bar and 10 bar; the second with two terms
+        let (p1, p2) = (1e5f64, 1e6f64);
+        let rates = [
+            Plog { ln_p: math::ln(p1), rate: [2.0e3, 0.5, 1000.0] },
+            Plog { ln_p: math::ln(p2), rate: [1.0e4, 0.0, 800.0] },
+            Plog { ln_p: math::ln(p2), rate: [5.0e2, 1.0, 1500.0] },
+        ];
+        let t = 1300.0f64;
+        let lt = math::ln(t);
+        let k1 = arrhenius(&rates[0].rate, t, lt).0;
+        let k2 = arrhenius(&rates[1].rate, t, lt).0 + arrhenius(&rates[2].rate, t, lt).0;
+        let m_of = |p: f64| p / (R * t);
+        // at the listed pressures: their rates (a sum at the second)
+        let (k, _, _) = pressure_dependent(&rates, t, lt, m_of(p1));
+        assert!((k / k1 - 1.0).abs() < 1e-12, "{k} {k1}");
+        let (k, _, _) = pressure_dependent(&rates, t, lt, m_of(p2));
+        assert!((k / k2 - 1.0).abs() < 1e-12, "{k} {k2}");
+        // between: ln k linear in ln P (at √(p1 p2) the geometric mean)
+        let (k, _, _) = pressure_dependent(&rates, t, lt, m_of((p1 * p2).sqrt()));
+        assert!((k / (k1 * k2).sqrt() - 1.0).abs() < 1e-12, "{k}");
+        // outside: the end values, with no pressure slope
+        let (k, _, dm) = pressure_dependent(&rates, t, lt, m_of(1e3));
+        assert!((k / k1 - 1.0).abs() < 1e-12 && dm == 0.0);
+        let (k, _, dm) = pressure_dependent(&rates, t, lt, m_of(1e8));
+        assert!((k / k2 - 1.0).abs() < 1e-12 && dm == 0.0);
+        // the derivatives against central differences at 3 bar
+        let m = m_of(3e5);
+        let (_, dt, dm) = pressure_dependent(&rates, t, lt, m);
+        let h = 1e-3;
+        let kt = |tt: f64| pressure_dependent(&rates, tt, math::ln(tt), m).0;
+        let fd_t = (kt(t + h) - kt(t - h)) / (2.0 * h);
+        assert!((dt / fd_t - 1.0).abs() < 1e-6, "{dt} {fd_t}");
+        let hm = 1e-6 * m;
+        let km = |mm: f64| pressure_dependent(&rates, t, lt, mm).0;
+        let fd_m = (km(m + hm) - km(m - hm)) / (2.0 * hm);
+        assert!((dm / fd_m - 1.0).abs() < 1e-6, "{dm} {fd_m}");
+    }
+
+    #[test]
     fn phi_is_smooth_below_order_one() {
         let eps = 1e-12;
         for a in [0.5, -0.3, 0.25, -0.75] {

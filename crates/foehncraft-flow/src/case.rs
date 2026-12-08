@@ -1252,6 +1252,8 @@ impl FlowCase {
         self.source = source.clone();
         self.overrides = overrides.clone();
         self.pressure_frame = pressure_frame.clone();
+        // the mechanism's species data (stage H0), not part of the TOML
+        crate::species::attach_mechanism_records(self);
     }
 
     /// Reads and validates a case file; relative paths are taken from its
