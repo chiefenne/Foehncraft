@@ -36,6 +36,18 @@ A = 0.05715  # the column width (m)
 G = 9.81
 
 
+
+def _comment_lines(path):
+    """The `#` lines at the top of a CSV table of the solver (D425: a TOML
+    block of any length; before: two lines)."""
+    n = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.startswith("#"):
+                break
+            n += 1
+    return n
+
 def field(d, name):
     if name in d:
         return d[name]
@@ -47,7 +59,7 @@ def vof_csv(run):
     path = os.path.join(run, "vof.csv")
     if not os.path.exists(path):
         raise SystemExit(f"{run} has no vof.csv (not a volume-of-fluid run?)")
-    csv = np.genfromtxt(path, delimiter=",", names=True, comments=None, skip_header=2)
+    csv = np.genfromtxt(path, delimiter=",", names=True, comments=None, skip_header=_comment_lines(path))
     for c in ("time", "x_max"):
         if c not in csv.dtype.names:
             raise SystemExit(f"vof.csv has no column `{c}`; it has {', '.join(csv.dtype.names)}")

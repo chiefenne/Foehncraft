@@ -59,16 +59,16 @@
 //!
 //! **The solver's own choice (stage AS5).** At each rebuild point of the
 //! hierarchy (`[solver] amg_rebuild`) the solve first tries the Jacobi
-//! preconditioner with the budget of [`MULTIGRID_COST`] times the
+//! preconditioner with the budget of `MULTIGRID_COST` times the
 //! iterations per solve that the multigrid took since the last rebuild
-//! point ([`TRIAL_ITERATIONS`] before the first measurement): when it
+//! point (`TRIAL_ITERATIONS` before the first measurement): when it
 //! converges within it, Jacobi is cheaper and takes the solves until the
 //! next rebuild point, without a setup; otherwise the multigrid is set up
 //! and the solve goes on from the iterate. A solve that stops at
 //! `[solver.pressure] max_iter` goes on from its iterate, up to
 //! [`SOLVE_ROUNDS`] times that limit in all: a Jacobi solve with the
 //! multigrid once (the matrix may have changed since the rebuild point),
-//! and a round of the multigrid that leaves more than [`STALL`] of the
+//! and a round of the multigrid that leaves more than `STALL` of the
 //! residual hands the solve to Jacobi until the next rebuild point. Only
 //! a solve that has not converged then counts as stopped at its limit.
 //! The decisions follow from iteration counts and the residuals of all

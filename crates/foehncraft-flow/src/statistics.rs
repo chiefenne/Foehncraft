@@ -492,34 +492,24 @@ pub(crate) fn finish<F: FnMut(&str)>(
     warnings: &mut Vec<crate::diag::Diagnostic>,
 ) -> Result<StatisticsSummary> {
     let mut sum = series.summary_periodic(start, cfg.batches, cfg.phase_period, cfg.tolerance);
-    let pre = |what: &str, units: &str| {
-        crate::case::csv_preamble(what, name, Some((at.0, Some(at.1))), units)
+    let pre = |what: &str, head: &str| {
+        crate::case::csv_preamble(
+            what,
+            name,
+            crate::csvhead::Solve::Transient,
+            Some((at.0, Some(at.1))),
+            head,
+        )
     };
     std::fs::write(
         out.join("statistics.csv"),
-        summary_csv(
-            &pre(
-                "statistics",
-                "quantity -, mean rms min max (unit of the quantity), half_width_95 (of the \
-                 95 % confidence interval of the mean, batch means), batch_correlation - \
-                 (lag-1 autocorrelation of the batch means), verdict",
-            ),
-            &sum,
-        ),
+        summary_csv(&pre("statistics", SUMMARY_HEAD), &sum),
     )?;
     if let Some(p) = cfg.phase_period {
         let rows = series.phase(start, p, cfg.phase_bins);
         std::fs::write(
             out.join("statistics_phase.csv"),
-            phase_csv(
-                &pre(
-                    "statistics_phase",
-                    "phase - (bin centre, fraction of the period), weight s (time in the \
-                     bin), then the time mean of every series in the bin",
-                ),
-                series,
-                &rows,
-            ),
+            phase_csv(&pre("statistics_phase", &phase_head(series)), series, &rows),
         )?;
     }
     lg.line("");
@@ -623,14 +613,24 @@ pub fn correlation_bound(nb: usize) -> f64 {
     1.645 * ((n - 2.0).max(0.0) / (n * n - 1.0).max(1.0)).sqrt()
 }
 
+/// The header row of `statistics.csv`.
+pub const SUMMARY_HEAD: &str = "quantity,mean,rms,min,max,half_width_95,batch_correlation,verdict";
+
+/// The header row of `statistics_phase.csv`.
+pub fn phase_head(series: &Series) -> String {
+    let mut s = String::from("phase,weight");
+    for n in &series.names {
+        s.push(',');
+        s.push_str(n);
+    }
+    s
+}
+
 /// The CSV text of the phase averages of `series` (D75 preamble included).
 pub fn phase_csv(preamble: &str, series: &Series, rows: &[(f64, f64, Vec<f64>)]) -> String {
     use std::fmt::Write as _;
     let mut s = String::from(preamble);
-    s.push_str("phase,weight");
-    for n in &series.names {
-        let _ = write!(s, ",{n}");
-    }
+    s.push_str(&phase_head(series));
     s.push('\n');
     for (ph, w, v) in rows {
         let _ = write!(s, "{ph:e},{w:e}");
@@ -646,7 +646,8 @@ pub fn phase_csv(preamble: &str, series: &Series, rows: &[(f64, f64, Vec<f64>)])
 pub fn summary_csv(preamble: &str, s: &StatisticsSummary) -> String {
     use std::fmt::Write as _;
     let mut out = String::from(preamble);
-    out.push_str("quantity,mean,rms,min,max,half_width_95,batch_correlation,verdict\n");
+    out.push_str(SUMMARY_HEAD);
+    out.push('\n');
     for e in &s.series {
         let _ = writeln!(
             out,

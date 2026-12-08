@@ -55,7 +55,7 @@ def main():
     print(f"Species ranks restart check ({profile} build). Logs: {WORK}/\n")
     test = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
     if not step("build the flow tests", test + ["--test", "flow", "--test", "flow2", "--no-run"]):
-        print(f"\nFAILED: 1 of 1 steps (the build); nothing else ran")
+        print("\nFAILED: 1 of 1 steps (the build); nothing else ran")
         return 1
     step("species ranks restart (the failing test)", test + ["--test", "flow2", "--", FAILING, "--exact"], least=1)
     step("all run_ranks tests", test + ["--test", "flow2", "--", "run_ranks::"], least=21)

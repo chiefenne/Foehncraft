@@ -881,9 +881,6 @@ impl Fog {
         "time,condensed_kg_s,latent_w,nucleated_s,liquid_kg,number,max_saturation,capped_cells,sub_steps,handover_kg_s,handover_parcels,water_kg"
     }
 
-    /// The units row of `fog.csv`.
-    pub const CSV_UNITS: &'static str = "s,kg/s,W,1/s,kg,-,-,-,-,kg/s,-,kg";
-
     /// The row of the last step.
     pub fn csv_row(&self) -> Option<String> {
         self.rows.last().map(|r| {

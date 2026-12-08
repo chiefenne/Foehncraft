@@ -665,15 +665,6 @@ fn is_zero(x: &f64) -> bool {
     *x == 0.0
 }
 
-/// Units of `two_fluid.csv`.
-pub const CSV_UNITS: &str = "step -, time s, volume m3 (dispersed, all phases), volume_out m3 (net through the \
-    boundaries), clipped m3, substeps -, dispersion_iterations -, alpha_min alpha_max - (total dispersed fraction), \
-    gas_residual -; with several phases (MP5): alpha_sum_error - (|alpha_l advected + sum alpha - 1|), \
-    sum_clipped m3, then volume_<phase> m3, alpha_max_<phase> - per phase; \
-    with [two_fluid.boiling] (MP4): wall_heat W, wall_evaporation_heat W, \
-    wall_vapour_heat W (into the vapour at dry wall), wall_vapour kg/s, interface_vapour kg/s (net, negative: condensation), max_wall_temperature K, \
-    enthalpy_out W (out less in), energy_iterations_liquid energy_iterations_vapour -";
-
 /// The header of `two_fluid.csv` (`boiling`: with the columns of MP4;
 /// `names`: the phases when there are several, MP5).
 pub fn csv_head(boiling: bool, names: &[String]) -> String {

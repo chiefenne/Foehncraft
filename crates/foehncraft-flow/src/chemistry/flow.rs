@@ -1167,14 +1167,6 @@ impl Chemistry {
         })
     }
 
-    /// The units line of `chemistry.csv`.
-    pub const CSV_UNITS: &'static str = "step - (the outer iteration in a steady run); time s; \
-         heat_release W; production_<species> kg/s (net production by the reactions, ρ V dY/dt \
-         summed over the cells); steps, rejected (integrator steps over all cells); cells (cells \
-         that reacted); failed (cells whose fine-structure reactor failed, EDC); clipped (cells \
-         with γ* at max_fine_fraction, EDC); tau_min s, tau_max s (the range of the \
-         fine-structure residence time τ*, EDC); fraction_max - (the largest γ*, EDC)";
-
     /// The header of `chemistry.csv`.
     pub fn csv_head(names: &[String]) -> String {
         let mut s = String::from("step,time,heat_release");

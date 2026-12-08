@@ -1506,6 +1506,19 @@
    "range": {}
   },
   {
+   "id": "run.table-headers",
+   "title": "Readable table files: a TOML header with the unit and label of every column",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "files of the tools (radiation spectra, reactor tables, circuit/walls.csv and profiles.csv) keep their own headers",
+    "the units of a passive scalar are not known to the solver: its columns say `-`"
+   ],
+   "range": {}
+  },
+  {
    "id": "run.start-values",
    "title": "Start values per region and per fluid part",
    "grade": "partial",

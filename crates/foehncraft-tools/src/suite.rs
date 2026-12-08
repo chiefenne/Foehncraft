@@ -247,7 +247,7 @@ impl Tool for Suite {
     const ID: &'static str = "bench.suite";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "Run the benchmark suite: the suite cases on a ladder of mesh sizes with a fixed iteration count, a check value against a reference, stops at the memory limit, one bench.json per run (benchmarks/README.md).";
-    const CATEGORY: Category = Category::Study;
+    const CATEGORY: Category = Category::Bench;
     const ACTION: Action = Action::StartRun;
     type Input = SuiteInput;
     type Output = SuiteOutput;
@@ -503,7 +503,12 @@ fn base_result(
         hardware: HardwareInfo {
             platform: b.platform.clone(),
             os_version: None,
-            cpu: b.cpu.clone(),
+            // (the Python module's build info names no CPU)
+            cpu: if b.cpu.trim().is_empty() {
+                sysinfo::cpu_model()
+            } else {
+                b.cpu.clone()
+            },
             cpu_cores: sysinfo::cpu_cores(),
             memory_gib: sysinfo::host_memory_gib(),
             gpu,

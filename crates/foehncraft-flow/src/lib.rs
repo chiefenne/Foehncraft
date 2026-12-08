@@ -50,6 +50,7 @@ pub mod console;
 pub mod control;
 pub mod corrections;
 pub mod coupled;
+pub mod csvhead;
 pub mod cycle;
 pub mod dataset;
 pub mod datum;

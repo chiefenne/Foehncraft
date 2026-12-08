@@ -26,6 +26,18 @@ from tools.plot.colormaps import RAINBOW
 from tools.plot.turbulence_fields import read
 
 
+
+def _comment_lines(path):
+    """The `#` lines at the top of a CSV table of the solver (D425: a TOML
+    block of any length; before: two lines)."""
+    n = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.startswith("#"):
+                break
+            n += 1
+    return n
+
 def field(d, name):
     if name in d:
         return d[name]
@@ -49,7 +61,7 @@ def plot(out, run):
     ux = field(d, "velocity_x")
     last = sorted(glob.glob(os.path.join(run, "spray", "parcels_*.vtkhdf")))[-1]
     x, tp, attrs = parcels(last)
-    csv = np.genfromtxt(os.path.join(run, "spray.csv"), delimiter=",", names=True, comments=None, skip_header=2)
+    csv = np.genfromtxt(os.path.join(run, "spray.csv"), delimiter=",", names=True, comments=None, skip_header=_comment_lines(os.path.join(run, "spray.csv")))
     for c in ("gas_heat_w", "t_mean_k"):
         if c not in csv.dtype.names:
             raise SystemExit(f"spray.csv has no column `{c}`; it has {', '.join(csv.dtype.names)}")

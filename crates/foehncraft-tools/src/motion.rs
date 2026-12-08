@@ -73,7 +73,7 @@ impl Tool for Replay {
     const ID: &'static str = "motion.replay";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "Move a motion bundle through its cycle without flow, as a run would: check positive volumes, the space conservation law, the certificate and the expected volumes.";
-    const CATEGORY: Category = Category::Mesh;
+    const CATEGORY: Category = Category::Motion;
     const ACTION: Action = Action::WriteFiles;
     type Input = ReplayInput;
     type Output = ReplayOutput;
@@ -176,7 +176,7 @@ impl Tool for Example {
     const ID: &'static str = "motion.example";
     const VERSION: u32 = 1;
     const SUMMARY: &'static str = "Write an example motion bundle (a box-shaped chamber with a piston on a crank: one epoch, or with `layers` several epochs with layer events and transfer files) for the reader, the replay, the hand-over between epochs and the gallery.";
-    const CATEGORY: Category = Category::Mesh;
+    const CATEGORY: Category = Category::Motion;
     const ACTION: Action = Action::WriteFiles;
     type Input = ExampleInput;
     type Output = ExampleOutput;

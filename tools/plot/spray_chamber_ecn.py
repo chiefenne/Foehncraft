@@ -36,6 +36,18 @@ BIN = 2.5e-3
 NOZZLE = np.array([0.0005, 0.08])
 
 
+
+def _comment_lines(path):
+    """The `#` lines at the top of a CSV table of the solver (D425: a TOML
+    block of any length; before: two lines)."""
+    n = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.startswith("#"):
+                break
+            n += 1
+    return n
+
 def field(d, name):
     if name in d:
         return d[name]
@@ -83,7 +95,7 @@ def plot(out, run):
     if not files:
         raise SystemExit(f"{run}/spray has no parcel files: run the case first (see the docstring)")
     x, dp, n, attrs = parcels(max(files))
-    csv = np.genfromtxt(os.path.join(run, "spray.csv"), delimiter=",", names=True, comments=None, skip_header=2)
+    csv = np.genfromtxt(os.path.join(run, "spray.csv"), delimiter=",", names=True, comments=None, skip_header=_comment_lines(os.path.join(run, "spray.csv")))
     t = column(csv, "time")
     # numpy drops the dots of the column names
     l1 = column(csv, "nozzleliquid_length_1_m")

@@ -1752,7 +1752,7 @@ impl Bundle {
         let pairs = columns.len();
         let volumes = floats("cells/volumes", Some(pairs), 1)?;
         let flat = floats("cells/centroids", Some(pairs), 3)?;
-        let centroids: Vec<[f64; 3]> = flat.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+        let centroids: Vec<[f64; 3]> = flat.as_chunks::<3>().0.to_vec();
         let t = Transfer {
             event: ev,
             theta,

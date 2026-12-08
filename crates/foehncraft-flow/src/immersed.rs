@@ -1283,6 +1283,7 @@ pub fn fractions(bodies: &[Body], samples: usize, mesh: &Mesh, geo: &Geometry) -
         return out;
     }
     let mut inside = vec![0.0; bodies.len()];
+    #[allow(clippy::needless_range_loop)] // (several arrays share the index)
     for c in 0..nc {
         let xc = geo.cell_centroid[c];
         let mut vol = 0.0;

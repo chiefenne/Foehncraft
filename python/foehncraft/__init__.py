@@ -16,7 +16,7 @@ process) or with the `foehn` executable alone (`backend="cli"`).
 
 from . import dataset, expr, materials, study
 from .case import Case
-from .results import Result, read_csv
+from .results import Result, read_csv, read_header
 from .run import FoehncraftError, check, find_foehn, native_available, run
 from .session import Session
 from .tools import call, commands
@@ -35,6 +35,7 @@ __all__ = [
     "materials",
     "native_available",
     "read_csv",
+    "read_header",
     "run",
     "study",
 ]

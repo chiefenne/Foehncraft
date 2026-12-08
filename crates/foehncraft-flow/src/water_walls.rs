@@ -779,15 +779,16 @@ impl Walls {
         }
     }
 
-    /// `circuit.csv`: one row per circuit solve.
+    /// `circuit.csv`: one row per circuit solve (residual: Σ|Q_3D − Q_circuit|
+    /// / Σ|Q_3D| of the heats it took).
     fn csv(&self, name: &str) -> String {
-        let mut s = format!(
-            "# circuit: the circuit solves of the coupled walls (SF7c) of `{name}`\n# units: \
-             iteration - (the outer iteration it ran before); residual - (Σ|Q_3D − Q_circuit| / \
-             Σ|Q_3D| of the heats it took); heat_w W (heat of the coupled tubes it was given); \
-             newton - (iterations); failed - (1: the water side before was kept)\n\
-             iteration,residual,heat_w,newton,failed\n"
-        );
+        let mut s = crate::csvhead::Header::new("circuit", name, CIRCUIT_HEAD)
+            .solve(crate::csvhead::Solve::Steady)
+            .value(
+                "about",
+                crate::csvhead::toml_str("the circuit solves of the coupled walls (SF7c)"),
+            )
+            .text();
         for u in &self.updates {
             let _ = writeln!(
                 s,
@@ -887,3 +888,6 @@ pub fn frame(s: &CircuitSummary, tolerance: f64) -> crate::console::Frame {
     }
     f
 }
+
+/// The header row of `circuit.csv`.
+const CIRCUIT_HEAD: &str = "iteration,residual,heat_w,newton,failed";

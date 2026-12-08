@@ -73,14 +73,14 @@ The limits may change during a run (a re-read of the case file, D40).
 | `fields.vtkhdf`, `fields_N.vtkhdf` | VTKHDF 2.x | Fields, with the root attributes `foehncraft_format`, `foehncraft_format_version`, `foehncraft_version`, `case`, `units` and `step`/`time` or `iteration`. The derived fields of `[output] derived` (D72) are cell datasets of the `internal` block, as the passive scalars (`[scalars.<name>]`, one dataset per scalar under its name, and `<name>_error` with an `exact` solution); the wall shear stress and y⁺ are cell datasets of the boundary blocks (one value per boundary face, zero off walls). `units` names every dataset. |
 | `derived.vtkhdf`, `derived_N.vtkhdf` | VTKHDF 2.x | Written by `foehn post derive`; the same layout and attributes as `fields.vtkhdf`. |
 | `restart.h5` | Foehncraft restart | With `foehncraft_version` and `units`; transient files carry the attribute `dt_prev2` (the step before the last; read as 0 from older files) and, with the error estimate of the time step (D65), the datasets `u_old2_x`, `u_old2_y`, `u_old2_z`, and with a convective outlet (D29) the old boundary velocity `ub_old_x`, `ub_old_y`, `ub_old_z`; optional datasets `point_id`, `points_x`, `points_y`, `points_z` and `volume_<k>` for meshes that move (D91), left out for fixed meshes; with a motion bundle the attribute `motion_epoch`, the epoch whose mesh the state is on (engine stage EN1); with a variable density (stage 7c) of a time-dependent run the datasets `density`, `density_old_0`, `density_old_1` and the attributes `density_p0`, `density_p0_old`, `density_mass` (units in `density_units`), without which such a run is not continued (ENE006); with the all-speed form (`[energy] density = "compressible"`, step 33 stage AS4c) the attributes `all_speed` (1), `all_speed_mass_start` (the mass of the start state, kg) and `all_speed_multigrid` (1 set up, 0 the last setup failed, −1 none), the datasets `all_speed_p_old` and `all_speed_k_old` per cell (the pressure relative to the operating pressure, Pa, and ½\|u\|², J/kg, at the start of the last time step; none in a steady run), `all_speed_shock_flux` per face (the shock part of the mass flux with `flux = "hybrid"`, kg/s), in a steady run with the hybrid flux `all_speed_shock_kappa` and `all_speed_shock_watched` per face with the attribute `all_speed_shock_hold` (the iteration from which the blending is held, −1 for none, the lowest residual of the watched stretch, the iterations since it fell), `all_speed_inflow_mach` per boundary face (the Mach number of the inflow through total-pressure boundaries) and `all_speed_amg_matrix` (the pressure matrix of the last multigrid setup), units in `all_speed_units`; a file without the attribute `all_speed` is not continued by the all-speed form (CMP001), and a steady file starts a time-dependent run; on several ranks (stage AS4d) the section is gathered into the order of the whole mesh like the fields, so the file is that of one rank and a run on any number of ranks continues it. |
-| `*.csv` | `foehncraft-<kind>` | Residuals, history, forces, probes, boundaries, wall and line data, each with a comment preamble (below). |
-| `events.csv` | CSV with a comment preamble | Runs on a motion bundle that pass an event (engine stage EN1): one row per hand-over between two epoch meshes: `event,step,time,crank_angle,from,to,cells_from,cells_to,rows,pairs`, the closure of the transfer file `closure_rows,closure_columns,closure_moments,closure_identity`, `levels` (time levels handed over), `limited_velocity,limited_density`, `faces_kept,faces`, then before and after the event `volume_*`, `mass_*`, `momentum_x_*` to `momentum_z_*`, `kinetic_*`, `<scalar>_*` (Σ ρ φ V) and `p0_*`, and the flux repair `continuity_before,continuity_after,repair_iterations,kept_flux_change,boundary_flow`. The same rows are `transient.mesh_motion.events` of `result.json`. |
+| `*.csv` | `foehncraft-<kind>` version 2 | Residuals, history, forces, probes, boundaries, wall and line data and every other table, each with a TOML header in comment lines (below). |
+| `events.csv` | `foehncraft-events` version 2 | Runs on a motion bundle that pass an event (engine stage EN1): one row per hand-over between two epoch meshes: `event,step,time,crank_angle,from,to,cells_from,cells_to,rows,pairs`, the closure of the transfer file `closure_rows,closure_columns,closure_moments,closure_identity`, `levels` (time levels handed over), `limited_velocity,limited_density`, `faces_kept,faces`, then before and after the event `volume_*`, `mass_*`, `momentum_x_*` to `momentum_z_*`, `kinetic_*`, `<scalar>_*` (Σ ρ φ V) and `p0_*`, and the flux repair `continuity_before,continuity_after,repair_iterations,kept_flux_change,boundary_flow`. The same rows are `transient.mesh_motion.events` of `result.json`. |
 | `balance.csv` | `foehncraft-balance` | The conservation ledger (D88, D89, below): one row per time step (every `output.history_every`) or per balance table of a steady run and its final state. |
 | `heat.csv` | `foehncraft-heat` | Transient runs with the energy equation (stage 7d6): one row per time step (every `output.history_every`), `step,time,conduction,convection,source,storage`, the heat stored per region `<region>_storage` (`fluid` first), the heat flow into the fluid through each interface `interface-<region>_heat`, `imbalance` (conduction + convection + source − storage, W) and `relative` (over the largest heat flow). |
 | `balance.svg` | SVG | Bars of the kinetic-energy terms at the end: of the final state (steady, W) or over the run (transient, J). `tools/plot/balance_chart.py` draws the time histories of a transient `balance.csv`. |
 | `spray.csv` | `foehncraft-spray` | Runs with `[spray]` (SP1, D265): one row per time step, the mass book (`parcels`, `injected_kg`, `in_flow_kg`, `deposited_kg`, `escaped_kg`, `lost_kg`, `lost_parcels`, `rebounds`, `substeps`), the centre of mass of the liquid in the flow `com_x`, `com_y`, `com_z`, its Sauter diameter `d32_m`, and per injector `<name>.parcels`, `<name>.in_flow_kg`, `<name>.penetration_m` (the length within which `[spray] penetration_fraction` of its liquid lies, along the injector axis or radial) and `<name>.farthest_m`. |
 | `spray/parcels_N.vtkhdf` | VTKHDF 2.x PolyData, `foehncraft.parcels` | The parcels of step N as vertices: point fields `velocity`, `diameter`, `droplets` (droplets per parcel), `age`, `parcel_id`, `injector` (the index of the injector in the order of the case) and `parcel_number` (the running number of the parcel within its injector, the low 48 bits of the identity, exact as a double where `parcel_id` of the fog slot 65535 is not); root attributes `case`, `step`, `time`, `liquid`, `liquid_density`, `parcels`, `units`. Read by `foehncraft.read_parcels` and `foehn call post.droplets`. |
-| `datums.csv` | `foehncraft-datums` | Runs with `[[datum]]` (SP1b, D262 to D267): one row every `output.monitor_every` steps and at the end, the column group `<datum>.<quantity>` of every datum. Surfaces: `area`, `mass_flow` (along the datum's direction), `volume_flow`, `momentum_flow_x/y/z`, area averages `velocity_*_area`, `pressure_area`, `<scalar>_area` and mass-flow averages `<scalar>_mass`, and for a cut plane `cut_error` (relative difference to the same plane moved to the faces); volumes: `volume` and `*_volume`. With sprays: `liquid_kg_pos`, `liquid_kg_neg` (cumulative mass through the surface each way, from the crossing records, the same bits on any thread count), `liquid_rate` (net over the interval), `crossings`, `d10`, `d32`, `dv50` of the interval; volumes `liquid_kg` and `parcels`. The units are in the preamble. |
+| `datums.csv` | `foehncraft-datums` | Runs with `[[datum]]` (SP1b, D262 to D267): one row every `output.monitor_every` steps and at the end, the column group `<datum>.<quantity>` of every datum. Surfaces: `area`, `mass_flow` (along the datum's direction), `volume_flow`, `momentum_flow_x/y/z`, area averages `velocity_*_area`, `pressure_area`, `<scalar>_area` and mass-flow averages `<scalar>_mass`, and for a cut plane `cut_error` (relative difference to the same plane moved to the faces); volumes: `volume` and `*_volume`. With sprays: `liquid_kg_pos`, `liquid_kg_neg` (cumulative mass through the surface each way, from the crossing records, the same bits on any thread count), `liquid_rate` (net over the interval), `crossings`, `d10`, `d32`, `dv50` of the interval; volumes `liquid_kg` and `parcels`. The units are in the TOML header. |
 | `spray_hist_<datum>.csv` | `foehncraft-spray-histogram` | Runs with sprays and datums: per interval and bin `d_lo`, `d_hi`, `droplets`, `mass` of the crossings (surfaces) or the parcels inside (volumes); bin −1 and bin `bins` hold what lies below and above the histogram. `[[datum]] histogram` sets the bins (default 40 logarithmic bins from 1 µm to 1 mm). |
 | `series.json` | `foehncraft.series` | Transient runs (D268): one entry per output step, `{"step", "time", "files": {"fields": …, "parcels": …}}`, paths relative to the folder, sorted by step, rewritten through a temporary file after every output so a running case can be followed; a restart keeps the entries before its first step. The time player of MurmelCraft reads it. |
 | `case.read_toml_N.toml` | TOML | The settings in force after a re-read (D40). |
@@ -111,15 +111,60 @@ The limits may change during a run (a re-read of the case file, D40).
 A reader skips a `type` it does not know; new types and new fields do not
 raise the major version.
 
-### Self-describing files (D75)
+### Self-describing files (D75, CSV header version 2 of D425)
 
-Every CSV starts with comment lines that a reader may skip (`#`):
+Every CSV table (`foehncraft-<kind>`) starts with a block of `#` lines.
+Taking the leading `# ` (or `#`) off each line before the column header
+row gives valid TOML; a comment inside the block is written `## text`.
+Then come the CSV header row and the data rows, plain CSV for Excel,
+pandas and gnuplot:
 
 ```
-# format foehncraft-history 1; Foehncraft 0.5.0; case cylinder_re100; step 400; time 40 s
-# units: time s, Fx N, Fy N, Fz N
-time,Fx,Fy,Fz
+# format = "foehncraft-history"
+# version = 2
+# foehncraft = "1.8.0"
+# case = "cylinder_re100"
+# solve = "transient"
+# index = "step"
+#
+# [columns]
+# step       = { role = "index", label = "Time step", group = "index" }
+# time       = { role = "time", unit = "s", label = "Simulated time", group = "time" }
+# momentum_x = { unit = "-", label = "x-momentum residual (scaled)", group = "residual", scale = "log" }
+# cg         = { unit = "-", label = "CG iterations of the pressure correction", group = "linear" }
+step,time,momentum_x,cg
+1,1e-2,3.2e-1,14
 ```
+
+- Top-level keys: `format`, `version` (2 for every table), `foehncraft`
+  (the version that wrote it), `case`, `solve` (`steady` or `transient`;
+  absent where the table does not say), `index` (the name of the first
+  column: `iteration`, `step`, or the row key of a table of the final
+  state such as `boundary` or `s`), and for a table of the final state the
+  `iteration`, or the `step` and `time`, of the state it holds. Some
+  tables add `about` (plain words).
+- `[columns]`: one entry per CSV column, in the order of the header row,
+  keyed by the exact header text (quoted when it holds a dot or another
+  character TOML needs quoted). Fields: `unit` (SI text, `-` dimensionless,
+  left out for counters, names and mixed units), `label` (plain words),
+  `group` (`index`, `time`, `residual`, `linear`, `balance`, `heat`,
+  `force`, `probe`, `monitor`, `field`, `geometry`, `wall`, `boundary`,
+  `spray`, `phase`, `chemistry`, `fog`, `moisture`, `cycle`, `event`,
+  `statistics`, `scalar`, `circuit`), `role` (`index` for the first column,
+  `time` for the simulated time) and `scale = "log"` (an axis hint, on the
+  residuals).
+- The units a column may give are the list `csvhead::UNITS`
+  (crates/foehncraft-flow/src/csvhead.rs); the descriptions of all tables
+  come from the rules of that one module, and the contract test
+  `crates/foehncraft-flow/tests/csv_header.rs` checks every table of a set
+  of example runs: TOML, `[columns]` against the header row (count, names,
+  order), known units, a rule for every column.
+- No dates, host names or timings (D84).
+- Version 1 (before 1.8, D75) had two lines,
+  `# format foehncraft-<kind> 1; Foehncraft <ver>; case <name>[; iteration N | step N; time T s]`
+  and `# units: <free text>`. Python `foehncraft.read_header` (and
+  `Result.header`) reads both versions; `read_csv` skips the `#` lines of
+  either.
 
 ### Byte-identical output (D84)
 

@@ -1198,12 +1198,20 @@ impl Search {
     }
 
     /// `topology.csv`.
-    pub fn csv(&self) -> String {
-        let mut s = String::from(
-            "# topology search (L13 stage 1, D226): one row per design update\n\
-             # units: design -, iteration -, objective W, fluid_fraction -, change -, grey -, stage -\n\
-             design,iteration,objective,fluid_fraction,change,grey,stage\n",
-        );
+    pub fn csv(&self, case: &str) -> String {
+        let mut s = crate::csvhead::Header::new(
+            "topology",
+            case,
+            "design,iteration,objective,fluid_fraction,change,grey,stage",
+        )
+        .solve(crate::csvhead::Solve::Steady)
+        .value(
+            "about",
+            crate::csvhead::toml_str(
+                "topology search (L13 stage 1, D226): one row per design update",
+            ),
+        )
+        .text();
         for r in &self.history {
             let _ = writeln!(
                 s,

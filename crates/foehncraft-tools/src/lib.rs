@@ -92,6 +92,10 @@ pub enum Category {
     Radiation,
     /// Flow sessions: the stepping API (D105).
     Session,
+    /// Motion bundles of moving meshes (engine stage EN0).
+    Motion,
+    /// The benchmark suite (benchmarks/README.md).
+    Bench,
 }
 
 impl Category {
@@ -116,6 +120,8 @@ impl Category {
             Self::Spray => "spray",
             Self::Radiation => "radiation",
             Self::Session => "session",
+            Self::Motion => "motion",
+            Self::Bench => "bench",
         }
     }
 }

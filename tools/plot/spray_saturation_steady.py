@@ -37,6 +37,18 @@ M_GAS = 1.0 / (0.2328 / 0.031998 + 0.7662 / 0.028014)
 M_VAP = 0.018015268
 
 
+
+def _comment_lines(path):
+    """The `#` lines at the top of a CSV table of the solver (D425: a TOML
+    block of any length; before: two lines)."""
+    n = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.startswith("#"):
+                break
+            n += 1
+    return n
+
 def y_sat(t):
     th = 1.0 - t / 647.096
     s = math.sqrt(th)
@@ -74,7 +86,7 @@ def streams(path):
 
 
 def csv(path, cols):
-    d = np.atleast_1d(np.genfromtxt(path, delimiter=",", names=True, comments=None, skip_header=2))
+    d = np.atleast_1d(np.genfromtxt(path, delimiter=",", names=True, comments=None, skip_header=_comment_lines(path)))
     for c in cols:
         if c not in d.dtype.names:
             raise SystemExit(f"{path} has no column `{c}`; it has {', '.join(d.dtype.names)}")

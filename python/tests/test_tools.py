@@ -112,6 +112,17 @@ def test_every_tool_through_call(tmp_path):
             "solvers": ["amg"],
             "out": tmp_path / "poisson",
         },
+        # the benchmark suite on one tiny mesh, two iterations, its reference
+        # recorded into a scratch table (the suite reads its case files
+        # below the working directory, copied there below)
+        "bench.suite": {
+            "cases": ["cavity"],
+            "sizes": [2000],
+            "iterations": 2,
+            "record_reference": True,
+            "out": tmp_path / "bench",
+            "references": tmp_path / "references.json",
+        },
         "study.g1": {
             "case": ROOT / "examples/cases/bench/g1_ci_small.toml",
             "out": tmp_path / "g1",
@@ -146,6 +157,7 @@ def test_every_tool_through_call(tmp_path):
         # the call of flow.run in its run record, run again
         "journal.replay": {"script": out / "run.jsonl"},
     }
+    shutil.copytree(ROOT / "examples/cases/bench", tmp_path / "examples/cases/bench")
     listed = [t["id"] for t in fc.commands()["tools"]]
     assert sorted(listed) == sorted(inputs), "a tool of the catalogue has no call here"
     results = {}

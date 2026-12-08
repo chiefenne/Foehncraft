@@ -45,7 +45,7 @@ fn rows(d: &Path, file: &str) -> String {
     std::fs::read_to_string(d.join(file))
         .unwrap()
         .lines()
-        .skip(1)
+        .filter(|l| !l.starts_with("# case ="))
         .collect::<Vec<_>>()
         .join("\n")
 }

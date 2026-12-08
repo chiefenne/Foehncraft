@@ -542,10 +542,6 @@ pub fn of(b: &Balance, unit: &str, viscous_heating: bool, regions: &[String]) ->
     v
 }
 
-/// The extra columns of `balance.csv` (units, header).
-pub const CSV_UNITS: &str = "E_in E_out E_source E_work dE_dt first_law_balance W, \
-                             first_law_relative -, E_source_reaction E_source_radiation W \
-                             (of E_source) (the first-law summary of the domain)";
 /// The header of the extra columns.
 pub const CSV_HEAD: &str = "E_in,E_out,E_source,E_work,dE_dt,first_law_balance,first_law_relative,\
                             E_source_reaction,E_source_radiation";

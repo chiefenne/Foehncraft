@@ -912,6 +912,7 @@ fn cut_with(
         for (w, (c, _)) in walls.iter().enumerate() {
             walls_of[parent[*c as usize] as usize].push(w);
         }
+        #[allow(clippy::needless_range_loop)] // (several arrays share the index)
         for c in 0..mesh.n_cells {
             let mut uf = LocalUf::default();
             let mut any = false;
