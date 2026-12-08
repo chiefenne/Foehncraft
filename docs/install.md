@@ -153,7 +153,7 @@ On all three systems, in a terminal (PowerShell on Windows):
 ```
 git clone https://github.com/chiefenne/Foehncraft.git
 cd Foehncraft
-git checkout v1.6.0          # optional: the release instead of main
+git checkout v1.7.0          # optional: the release instead of main
 cargo build --release --locked -p foehncraft-cli
 target/release/foehn info
 ```

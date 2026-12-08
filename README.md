@@ -10,11 +10,11 @@
 
 ---
 
-> **Status: release 1.6.0.** Incompressible and low-Mach flow, laminar and
+> **Status: release 1.7.0.** Incompressible and low-Mach flow, laminar and
 > RANS, the energy equation, conjugate heat transfer with several fluids and
 > solids, buoyancy and rotating machinery, on CPUs and NVIDIA GPUs and on
 > several MPI ranks, with the first multiphysics modules: Lagrangian sprays,
-> species and laminar and turbulent reacting flows, fog in the gas, water and steam with boiler circuits,
+> species and laminar and turbulent reacting flows, fog in the gas, heat pipes, water and steam with boiler circuits,
 > Monte Carlo radiation, two fluids by the volume of fluid and the two-fluid model, porous regions,
 > deforming meshes, a structural solver, immersed walls and topology optimisation of them. The stage plan
 > and every decision are in [docs/requirements.md](docs/requirements.md);
@@ -56,12 +56,6 @@
   <tr>
     <td colspan="3"><a href="docs/gallery/sprays.md#spray-g"><img src="assets/readme/hero_spray_g_cutaway.jpg" alt="The eight plumes of the ECN Spray G gasoline injector in 3D at 0.4 ms, cut open along the plane of plumes 1 and 5 under the injector: drops as spheres coloured by their diameter, liquid blobs at the holes breaking up into clouds of small drops with larger drops at the plume heads; behind them the plane shows the fuel vapour on one side and the gas cooled by evaporation on the other, with labels and colour bars" width="900" height="506"></a></td>
   </tr>
-  <tr>
-    <td colspan="3" align="center"><a href="docs/gallery/flow.md#curved-blades"><img src="assets/readme/hero_curved_rotor.jpg" alt="Vorticity around a rotor with seven curved blades on a sliding mesh, with the polyhedral cells and the imprinted interface circle" width="446" height="446"></a> <a href="docs/gallery/radiation.md#furnace-paths"><img src="assets/readme/hero_furnace_radiation.jpg" alt="Box furnace in 3D with seven cooled tubes under the roof: the walls coloured by the net radiative flux, and Monte Carlo bundle paths crossing the chamber" width="446" height="446"></a></td>
-  </tr>
-  <tr>
-    <td colspan="3"><a href="docs/gallery/energy.md#cht-turbulent"><img src="assets/readme/hero_heat_sink.jpg" alt="Temperature and streamlines around a finned aluminium heat sink in a turbulent air channel: warm air trapped in the vortices between the fins and a long recirculation behind the last fin" width="900" height="213"></a></td>
-  </tr>
 </table>
 
 <sub>Real results of Foehncraft, each linked to its entry: a flattened laptop
@@ -73,9 +67,7 @@ the same heat exchanger with hot air, water and steel in one conjugate case; the
 eight plumes of the ECN Spray G gasoline injector under its drawn tip, from
 the first drops to 1.2 ms, and one plume up close (Lagrangian parcels with
 KH-ACT breakup and collisions, drops sized by their diameter and coloured by
-their speed); a rotor with seven curved blades on a sliding mesh; Monte Carlo
-radiation in a box furnace with cooled tubes; a finned heat sink in turbulent
-air (conjugate heat transfer, k-ω SST).</sub>
+their speed).</sub>
 
 ## From one sentence to a moving rotor
 
@@ -209,11 +201,17 @@ the Mac Apple's Command Line Tools).
 
 2. Start it:
    - **macOS:** open the `.dmg` and drag Kraxn into Applications, then
-     open it. Kraxn is not signed with an Apple Developer ID, so the first
-     time macOS refuses it ("cannot be opened" or "cannot verify the
-     developer"): open System Settings ▸ Privacy & Security, scroll down
-     and click **Open Anyway** (on macOS 14 and older a right-click on
-     Kraxn ▸ **Open** ▸ **Open** also works). Or in Terminal:
+     open it. From v1.7.0 on, Kraxn is signed with an
+     Apple Developer ID and notarized by Apple, so it opens with a
+     normal double click. Kraxn from v1.6.0 and older is not signed, so
+     macOS refuses it the first time ("cannot be opened" or "cannot
+     verify the developer"). Allow it in System Settings, the way Apple
+     describes it ([Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac)):
+     open **System Settings ▸ Privacy & Security**, scroll down to
+     **Security**, click **Open Anyway** beside Kraxn (the button stays
+     for about an hour after the refused start) and enter your login
+     password. On macOS 14 and older a right-click on Kraxn ▸ **Open** ▸
+     **Open** also works. The second option is the Terminal:
      `xattr -dr com.apple.quarantine /Applications/Kraxn.app`.
    - **Windows:** double-click the `.exe`. When SmartScreen says
      "Windows protected your PC", click **More info** ▸ **Run anyway**.
@@ -258,16 +256,23 @@ several versions side by side (`foehncraft-use 1.2.0`, `module load
 foehncraft/1.2.0`), see [Shared install on Linux](docs/install.md#shared-install-on-linux)
 and `tools/install-shared.sh`.
 
-The Mac programs are not signed with an Apple Developer ID, so macOS stops
-them the first time ("cannot be opened" or "cannot verify the developer").
-Clear the download mark once, in the unpacked folder:
+From v1.7.0 on, the Mac programs are signed with an
+Apple Developer ID and notarized by Apple, so they start without a
+question. v1.6.0 and older are not signed, and macOS stops them the first
+time ("cannot be opened" or "cannot verify the developer").
+Allow them once in System Settings, the way Apple describes it
+([Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac)): start a
+program (macOS refuses), open **System Settings ▸ Privacy & Security**,
+scroll down to **Security**, click **Open Anyway** (the button stays for
+about an hour after the refused start) and enter your login password.
+The second option is the Terminal: clear the download mark once, in the
+unpacked folder,
 
 ```sh
 xattr -dr com.apple.quarantine .
 ```
 
-(or try to start it, then System Settings ▸ Privacy & Security ▸ **Open
-Anyway**). Windows SmartScreen may warn the same way: **More info** ▸
+Windows SmartScreen may warn the same way: **More info** ▸
 **Run anyway**. To check a download: `shasum -a 256 -c SHA256SUMS.txt
 --ignore-missing` (macOS), `sha256sum -c SHA256SUMS.txt --ignore-missing`
 (Linux), `certutil -hashfile <file> SHA256` (Windows).
@@ -481,7 +486,7 @@ Innsbruck since the early twentieth century. The command is `foehn`.
 
 ## Contributing
 
-The project is at release 1.6.0 and has one maintainer. Comments on the
+The project is at release 1.7.0 and has one maintainer. Comments on the
 requirements are welcome as GitHub issues. [CONTRIBUTING.md](CONTRIBUTING.md)
 has the rules every pull request follows, among them that it keeps this
 README and the documentation up to date with what it changes.

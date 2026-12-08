@@ -1129,6 +1129,11 @@ Found with the FSCK duct (RA4) and the flue-gas channel, 2026-11-30:
   the conductivity k, not ρ Γ: k (T_w − T_P)/d_n is already W/m². Code
   written for passive scalars (divide by ρ for the kinematic flux) gives
   1/ρ times the heat flux on the temperature.
+- `hdf5-metno` with only the `static` feature builds HDF5 without zlib:
+  every deflate-compressed dataset (h5py `compression="gzip"`, VTK's
+  compressed VTKHDF) fails to read with "can't open directory …/plugin",
+  which looks like a plugin path problem. Keep the `zlib` feature on, and
+  test readers on files written by others (`tests/data/vtkhdf/h5py`).
 
 <a id="all-speed-shocks"></a>
 ## Shocks in the all-speed form

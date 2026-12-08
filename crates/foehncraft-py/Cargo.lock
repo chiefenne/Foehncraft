@@ -187,7 +187,7 @@ checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
 
 [[package]]
 name = "foehncraft-bench"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "foehncraft-core",
@@ -201,7 +201,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-circuits"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "foehncraft-kernels",
  "schemars",
@@ -212,11 +212,11 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-core"
-version = "1.6.0"
+version = "1.7.0"
 
 [[package]]
 name = "foehncraft-flow"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-fv"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "foehncraft-core",
@@ -257,14 +257,14 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-kernels"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "foehncraft-core",
 ]
 
 [[package]]
 name = "foehncraft-mesh"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "foehncraft-core",
@@ -282,11 +282,11 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-opt"
-version = "1.6.0"
+version = "1.7.0"
 
 [[package]]
 name = "foehncraft-parallel"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "foehncraft-core",
  "rayon",
@@ -294,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-particles"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "foehncraft-core",
@@ -309,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-py"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "foehncraft-flow",
@@ -320,7 +320,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-radiation"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "foehncraft-core",
@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-structure"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "foehncraft-core",
  "foehncraft-mesh",
@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-tools"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "foehncraft-bench",
@@ -425,6 +425,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69c883c565498492954e344c482f8622525e58c7a71100dd9498c4940da82885"
 dependencies = [
  "cmake",
+ "libz-sys",
 ]
 
 [[package]]
@@ -436,6 +437,7 @@ dependencies = [
  "hdf5-metno-src",
  "libc",
  "libloading",
+ "libz-sys",
  "parking_lot",
  "pkg-config",
  "regex",
@@ -510,6 +512,18 @@ checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
 dependencies = [
  "cfg-if",
  "windows-link",
+]
+
+[[package]]
+name = "libz-sys"
+version = "1.1.33"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fee3f59f4321dab0c78d828942e7aa09d0bd8ad6e78a501977e6bf3d02938045"
+dependencies = [
+ "cc",
+ "libc",
+ "pkg-config",
+ "vcpkg",
 ]
 
 [[package]]
@@ -1039,6 +1053,12 @@ name = "unindent"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7264e107f553ccae879d21fbea1d6724ac785e8c3bfc762137959b5802826ef3"
+
+[[package]]
+name = "vcpkg"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "windows-link"
