@@ -4,7 +4,11 @@
 #
 # It starts ONLY when a push changes .github/afterburner-run.go: the owner's
 # go is that file. Pushes of the case or this workflow start nothing.
-# A re-run: change the file (e.g. a new line with the date) and push.
+#
+# Steps: build, mesh, --check, start probes (80 outer iterations with each
+# pseudo-time step, largest first), then the full run with the largest step
+# that got through the start; if that run stops with an error, the next
+# smaller passing step runs, in the time that is left.
 name: Afterburner hero run
 
 on:
@@ -17,12 +21,16 @@ permissions:
 
 concurrency:
   group: afterburner-hero-run
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 355
+    env:
+      CASE: examples/cases/flow/afterburner_plume_mach2.toml
+      OUT: output/afterburner_plume_mach2
+      STEPS: "auto 2e-5 5e-6 1e-6"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -33,16 +41,51 @@ jobs:
         run: nproc; free -g; df -h .
       - name: Build
         run: cargo build --profile ci -p foehncraft-cli --locked
+      - name: Mesh
+        run: python3 examples/meshes/jet_plume.py examples/meshes/jet_plume.su2
       - name: Check the case
-        run: target/ci/foehn flow examples/cases/flow/afterburner_plume_mach2.toml --check
-      - name: Run (stops cleanly with SIGINT after 320 min)
+        run: target/ci/foehn flow "$CASE" --check
+      - name: Start probes
         run: |
-          set -o pipefail
-          timeout --signal=INT 320m target/ci/foehn flow examples/cases/flow/afterburner_plume_mach2.toml \
-            --out output/afterburner_plume_mach2 2>&1 | tee output-run.log
-      - name: Keep the log with the output
+          mkdir -p logs
+          passed=""
+          for s in $STEPS; do
+            args=(--set solver.max_iterations=80 --set solver.log_every=10 --out "output/probe-$s")
+            [ "$s" != auto ] && args+=(--set "solver.pseudo_time.step=$s")
+            t0=$(date +%s)
+            if target/ci/foehn flow "$CASE" "${args[@]}" > "logs/probe-$s.log" 2>&1; then
+              r=PASS; passed="$passed $s"
+            else
+              r=FAIL
+            fi
+            echo "$r  probe pseudo_time.step=$s  $(grep -m1 -o 'Error CMP[0-9]*[^(]*' "logs/probe-$s.log" | cut -c1-140)  [$(( $(date +%s) - t0 )) s]"
+            tail -n 12 "logs/probe-$s.log"
+          done
+          echo "PASSED_STEPS=$passed" >> "$GITHUB_ENV"
+          [ -n "$passed" ] || { echo "::error::no pseudo-time step got through the start"; exit 1; }
+      - name: Run (largest passing step; stops cleanly with SIGINT at the time limit)
+        run: |
+          deadline=$(( $(date +%s) + 290 * 60 ))
+          for s in $PASSED_STEPS; do
+            left=$(( deadline - $(date +%s) ))
+            [ "$left" -gt 600 ] || break
+            args=(--out "$OUT")
+            [ "$s" != auto ] && args+=(--set "solver.pseudo_time.step=$s")
+            echo "== run with pseudo_time.step=$s, $(( left / 60 )) min left"
+            rm -rf "$OUT"
+            set +e
+            timeout --signal=INT "${left}s" target/ci/foehn flow "$CASE" "${args[@]}" 2>&1 | tee "logs/run-$s.log"
+            code=${PIPESTATUS[0]}
+            set -e
+            echo "pseudo_time.step=$s exit $code"
+            echo "$s" > logs/chosen-step.txt
+            # 0: done; 124: stopped at the time limit (the output is written)
+            if [ "$code" = 0 ] || [ "$code" = 124 ]; then exit 0; fi
+          done
+          exit 1
+      - name: Keep the logs with the output
         if: always()
-        run: mkdir -p output/afterburner_plume_mach2 && cp -f output-run.log output/afterburner_plume_mach2/ || true
+        run: mkdir -p "$OUT" && cp -rf logs "$OUT/" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

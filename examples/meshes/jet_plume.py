@@ -1,0 +1,132 @@
+"""Structured quadrilateral mesh of a plane converging-diverging nozzle that
+exhausts into a box of still air, as an SU2 file: the afterburner plume
+hero case (examples/cases/flow/afterburner_plume_mach2.toml).
+
+    python3 examples/meshes/jet_plume.py OUT.su2
+
+The set-up of published steady under-expanded jets: the nozzle is part of
+the domain and is fed from a total-pressure inlet, the jet leaves it into
+air at ambient pressure.
+
+Nozzle (plane, symmetric about y = 0), -0.27 m <= x <= 0:
+  inlet half height 0.0889 m (A/A* = 3, Mach 0.197), a cosine contraction
+  over 0.12 m to the throat (half height 0.02963 m), a cosine expansion
+  over 0.15 m to the exit (half height 0.05 m, A/A* = 1.6875: Mach 2.0 in
+  the quasi-one-dimensional flow). Both walls have zero slope at the inlet,
+  the throat and the exit; the lip has no thickness. 135 cells along
+  (2 mm), 100 cells across (1 mm at the exit, 0.59 mm at the throat).
+
+Box, 0 <= x <= 2.0 m, -0.35 <= y <= 0.35 m: 1000 x 350 cells, 2 mm along,
+1 mm across |y| <= 0.10 m, growing 2.8 % per cell to 7.8 mm at top and
+bottom (the y spacing of the first hero case). The nozzle exit nodes are
+the box nodes of |y| <= 0.05 m: one conformal mesh.
+
+Markers: nozzle_inlet, nozzle_wall, ambient_left (x = 0 outside the
+nozzle), outlet (x = 2.0), ambient_bottom, ambient_top. The case file
+takes `thickness` for the one layer in z (zmin, zmax).
+"""
+
+import math
+import sys
+
+X_IN, X_THROAT, X_EXIT = -0.27, -0.15, 0.0
+H_EXIT = 0.05
+H_THROAT = H_EXIT / 1.6875
+H_IN = 3.0 * H_THROAT
+NX_NOZZLE, NY_NOZZLE = 135, 100
+X_END, NX_BOX = 2.0, 1000
+
+
+def half_height(x: float) -> float:
+    if x <= X_THROAT:
+        s = (x - X_IN) / (X_THROAT - X_IN)
+        return H_THROAT + (H_IN - H_THROAT) * 0.5 * (1.0 + math.cos(math.pi * s))
+    s = (x - X_THROAT) / (X_EXIT - X_THROAT)
+    return H_THROAT + (H_EXIT - H_THROAT) * 0.5 * (1.0 - math.cos(math.pi * s))
+
+
+def graded(a: float, b: float, n: int, ratio: float) -> list[float]:
+    """n + 1 nodes from a to b, last interval / first interval = ratio."""
+    q = ratio ** (1.0 / (n - 1)) if n > 1 else 1.0
+    d = [q**k for k in range(n)]
+    total = sum(d)
+    nodes = [a]
+    for dk in d:
+        nodes.append(nodes[-1] + (b - a) * dk / total)
+    nodes[-1] = b
+    return nodes
+
+
+def box_y() -> list[float]:
+    lower = graded(-0.35, -0.10, 75, 0.12773)
+    middle = graded(-0.10, 0.10, 200, 1.0)
+    upper = graded(0.10, 0.35, 75, 7.8289)
+    return lower + middle[1:] + upper[1:]
+
+
+def write(path: str) -> None:
+    ys = box_y()
+    ny = len(ys) - 1
+    j_core = 125  # box node at y = -0.05
+    assert abs(ys[j_core] + 0.05) < 1e-9 and abs(ys[j_core + NY_NOZZLE] - 0.05) < 1e-9
+    xs = [X_END * i / NX_BOX for i in range(NX_BOX + 1)]
+    pts: list[tuple[float, float]] = [(x, y) for x in xs for y in ys]
+
+    def box(i: int, j: int) -> int:
+        return i * (ny + 1) + j
+
+    nozzle_base = len(pts)
+    nxs = [X_IN + (X_EXIT - X_IN) * i / NX_NOZZLE for i in range(NX_NOZZLE)]
+    for x in nxs:
+        h = half_height(x)
+        pts += [(x, h * (-1.0 + 2.0 * j / NY_NOZZLE)) for j in range(NY_NOZZLE + 1)]
+
+    def noz(i: int, j: int) -> int:
+        if i == NX_NOZZLE:
+            return box(0, j_core + j)
+        return nozzle_base + i * (NY_NOZZLE + 1) + j
+
+    cells = []
+    for i in range(NX_BOX):
+        for j in range(ny):
+            cells.append((box(i, j), box(i + 1, j), box(i + 1, j + 1), box(i, j + 1)))
+    for i in range(NX_NOZZLE):
+        for j in range(NY_NOZZLE):
+            cells.append((noz(i, j), noz(i + 1, j), noz(i + 1, j + 1), noz(i, j + 1)))
+
+    markers = [
+        ("nozzle_inlet", [(noz(0, j), noz(0, j + 1)) for j in range(NY_NOZZLE)]),
+        (
+            "nozzle_wall",
+            [(noz(i, NY_NOZZLE), noz(i + 1, NY_NOZZLE)) for i in range(NX_NOZZLE)]
+            + [(noz(i + 1, 0), noz(i, 0)) for i in range(NX_NOZZLE)],
+        ),
+        (
+            "ambient_left",
+            [(box(0, j), box(0, j + 1)) for j in range(ny) if j < j_core or j >= j_core + NY_NOZZLE],
+        ),
+        ("outlet", [(box(NX_BOX, j + 1), box(NX_BOX, j)) for j in range(ny)]),
+        ("ambient_bottom", [(box(i + 1, 0), box(i, 0)) for i in range(NX_BOX)]),
+        ("ambient_top", [(box(i, ny), box(i + 1, ny)) for i in range(NX_BOX)]),
+    ]
+
+    with open(path, "w") as f:
+        f.write("NDIME= 2\n")
+        f.write(f"NELEM= {len(cells)}\n")
+        for e, (a, b, c, d) in enumerate(cells):
+            f.write(f"9 {a} {b} {c} {d} {e}\n")
+        f.write(f"NPOIN= {len(pts)}\n")
+        for k, (x, y) in enumerate(pts):
+            f.write(f"{x!r} {y!r} {k}\n")
+        f.write(f"NMARK= {len(markers)}\n")
+        for name, lines in markers:
+            f.write(f"MARKER_TAG= {name}\nMARKER_ELEMS= {len(lines)}\n")
+            for a, b in lines:
+                f.write(f"3 {a} {b}\n")
+    print(f"{path}: {len(cells)} cells, {len(pts)} nodes, throat half height {H_THROAT:.5f} m")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    write(sys.argv[1])
