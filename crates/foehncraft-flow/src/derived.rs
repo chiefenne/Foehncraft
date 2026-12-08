@@ -28,6 +28,7 @@
 //! | `wall-normal` | `wall_normal_x`, `_y`, `_z` | n = ∇α/\|∇α\| of the elliptic-blending k-ε (0 where ∇α vanishes), for the GGDH of stage 7; α = 0 on walls, zero gradient elsewhere | - |
 //! | `humidity` | `relative_humidity`, `saturation_ratio`, `dew_point`, `humidity_ratio`, `wet_bulb` | water vapour in the gas ([`foehncraft_kernels::humid`]): p_v/p_sat(T) over liquid water (not capped; the same number as the saturation ratio S, which marks with S > 1 where fog can form), the dew point T(p_sat = p_v), x = Y/(1 − Y), the thermodynamic wet bulb (adiabatic saturation, c_p of `[fluid]` or of dry air); p_v = X_v p₀ at the operating pressure; needs `[energy]` and the species `H2O` | -, -, K, kg/kg, K |
 //! | `curvature-correction` | `rotation_function` | f_r1 of the curvature correction of SST (D170; 1 in pure shear, above 1 where curvature or rotation destabilise, below where they stabilise); needs `turbulence.curvature_correction` | - |
+//! | `cell-diagnostics` | `mass_imbalance`, `skewness`, `non_orthogonality`, `volume_ratio` | where a run has trouble: the net mass flux out of each cell over the largest flux through one of its faces (0 where the flux field is continuous), and the worst face skewness (D50), non-orthogonality (degrees) and volume ratio to a neighbour of the cell | -, -, °, - |
 //!
 //! Boundary face fields, on the boundary blocks of the file (zero on boundaries
 //! that are not walls), from the same wall values as `wall_<boundary>.csv`:
@@ -181,11 +182,14 @@ pub enum Derived {
     /// Relative humidity, saturation ratio, dew point and humidity ratio of
     /// the water vapour of the gas (-, -, K, kg/kg).
     Humidity,
+    /// Where a run has trouble: the continuity imbalance of each cell and
+    /// its worst face skewness, non-orthogonality and volume ratio (-).
+    CellDiagnostics,
 }
 
 impl Derived {
     /// Every derived field, in the order they are written.
-    pub const ALL: [Derived; 26] = [
+    pub const ALL: [Derived; 27] = [
         Derived::Vorticity,
         Derived::QCriterion,
         Derived::Lambda2,
@@ -212,6 +216,7 @@ impl Derived {
         Derived::CurvatureCorrection,
         Derived::SolidFraction,
         Derived::Humidity,
+        Derived::CellDiagnostics,
     ];
 
     /// The name in the case file.
@@ -243,6 +248,7 @@ impl Derived {
             Derived::CurvatureCorrection => "curvature-correction",
             Derived::SolidFraction => "solid-fraction",
             Derived::Humidity => "humidity",
+            Derived::CellDiagnostics => "cell-diagnostics",
         }
     }
 
@@ -341,6 +347,12 @@ impl Derived {
             ],
             Derived::CurvatureCorrection => &[("rotation_function", "-")],
             Derived::SolidFraction => &[("solid_fraction", "-")],
+            Derived::CellDiagnostics => &[
+                ("mass_imbalance", "-"),
+                ("skewness", "-"),
+                ("non_orthogonality", "°"),
+                ("volume_ratio", "-"),
+            ],
             Derived::Humidity => &[
                 ("relative_humidity", "-"),
                 ("saturation_ratio", "-"),
@@ -1130,6 +1142,26 @@ pub fn compute(
                     }
                 };
                 out.cells.push(("solid_fraction", x));
+            }
+            Derived::CellDiagnostics => {
+                // net mass flux out of each cell over the largest flux through
+                // one of its faces: 0 where the flux field is continuous
+                let imbalance: Vec<f64> = (0..nc)
+                    .map(|c| {
+                        let (mut net, mut big) = (0.0f64, 0.0f64);
+                        for (f, is_neighbour) in mesh.cell_face_iter(c) {
+                            let m = fl.mass_flux[f];
+                            net += if is_neighbour { -m } else { m };
+                            big = big.max(m.abs());
+                        }
+                        if big > 0.0 { net / big } else { 0.0 }
+                    })
+                    .collect();
+                let (_, cq) = foehncraft_mesh::quality::QualityReport::compute(mesh, geo);
+                out.cells.push(("mass_imbalance", imbalance));
+                out.cells.push(("skewness", cq.skewness));
+                out.cells.push(("non_orthogonality", cq.non_orthogonality));
+                out.cells.push(("volume_ratio", cq.volume_ratio));
             }
             Derived::Humidity => {
                 let [rh, s, dew, x, wb] = humidity(case, fl, nc)?;

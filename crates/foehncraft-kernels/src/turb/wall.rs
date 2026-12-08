@@ -522,7 +522,12 @@ pub fn keps_wall_face<T: Real>(
         if log {
             (ys / log_plus(ys), y, T::ZERO, T::ONE, T::ZERO)
         } else {
-            (T::ONE, y, T::ONE, T::ZERO, T::ZERO)
+            // the viscous sublayer: ε = e_wall ν k/y² (the viscous limit
+            // of the compound treatment). It was 0 here, so the fixed ε of
+            // every wall cell below y* = 11.06 was 1e-300: ν_t of those
+            // cells became huge and the ε solve failed in the whole field
+            // (ε floored in every cell, stirred tank 2026-12-07).
+            (T::ONE, y, T::ONE, T::ZERO, f(c.e_wall) * nu * k / (y * y))
         }
     } else {
         // scalable: the log law at ỹ* = max(y*, 11.06), ỹ = ỹ* ν/u*
@@ -773,8 +778,13 @@ mod tests {
             assert!((r.nu_wall - nu).abs() < 1e-6 * nu, "{t}: {}", r.nu_wall);
             assert!((r.u_tau - 1.0).abs() < 1e-6);
         }
+        // the viscous wall ε in the sublayer, standard included (it was
+        // 1e-300 for standard, which failed the ε solve, 2026-12-07)
+        for t in [STANDARD, COMPOUND] {
+            let r = keps_wall_face(&i, &c, t);
+            assert!((r.epsilon - 2.0 * nu * k / (y * y)).abs() < 1e-6 * r.epsilon, "{t}");
+        }
         let r = keps_wall_face(&i, &c, COMPOUND);
-        assert!((r.epsilon - 2.0 * nu * k / (y * y)).abs() < 1e-6 * r.epsilon);
         assert!(r.prod_weight.abs() < 1e-6 && r.pk_wall == 0.0);
         // scalable takes the log law at ỹ* = max(y*, 11.06) (it moves the
         // wall; accurate for y⁺ ≥ 30 only)
