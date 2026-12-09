@@ -1,0 +1,27 @@
+# format = "foehncraft-boundaries"
+# version = 2
+# foehncraft = "2.0.0"
+# case = "afterburner_plume_mach2"
+# solve = "steady"
+# index = "boundary"
+# iteration = 3000
+#
+# [columns]
+# boundary      = { role = "index", label = "Boundary name", group = "index" }
+# type          = { label = "Boundary type", group = "boundary" }
+# area          = { unit = "m²", label = "Area", group = "boundary" }
+# mass_flow     = { unit = "kg/s", label = "Mass flow, positive out of the domain", group = "boundary" }
+# mean_pressure = { unit = "Pa", label = "Area-mean pressure", group = "boundary" }
+# force_x       = { unit = "N", label = "Force of the fluid on the boundary, x", group = "force" }
+# force_y       = { unit = "N", label = "Force of the fluid on the boundary, y", group = "force" }
+# force_z       = { unit = "N", label = "Force of the fluid on the boundary, z", group = "force" }
+# torque        = { unit = "N m", label = "Torque about the axis of its rotor", group = "force" }
+boundary,type,area,mass_flow,mean_pressure,force_x,force_y,force_z,torque
+nozzle_inlet,total-pressure-inlet,1.7777777777777779e-3,-8.08905649656487e-1,1.3693549755569121e6,-2.2542755121011774e3,0e0,0e0,
+nozzle_wall,slip-wall,5.76160953979506e-3,-1.311991692889499e-17,7.628446263280414e5,1.3159139935644628e3,1.222650596757191e-4,0e0,
+ambient_left,static-pressure-outlet,1.8999999999999965e-2,-6.120928539741284e-1,1.0031681275657169e5,1.9155557625143743e1,0e0,0e0,
+outlet,static-pressure-outlet,1.999999999999992e-2,1.1334422326464124e0,1.0045054569778926e5,-1.7489086044223004e1,0e0,0e0,
+ambient_bottom,static-pressure-outlet,1.999999999999996e-2,1.654919336059547e-1,1.0131381600716789e5,0e0,2.2367985661922907e-1,0e0,
+ambient_top,static-pressure-outlet,1.999999999999996e-2,1.6712319829983255e-1,1.0131380950145838e5,0e0,-2.2380997080932347e-1,0e0,
+zmin,symmetry,4.026166650798243e0,3.068043365176488e-33,1.043402205039641e5,0e0,0e0,-1.213978023775644e4,
+zmax,symmetry,4.026166650798243e0,-4.126004048056024e-33,1.043402205039641e5,0e0,0e0,1.2139780237756444e4,

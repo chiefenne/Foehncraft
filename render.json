@@ -1,0 +1,414 @@
+{
+  "calls": [
+    {
+      "diagnostics": [],
+      "exit_code": 0,
+      "format": "murmelcraft.tool-result",
+      "format_version": "1.0",
+      "result": {
+        "digest": "47f0889e6ce00c95e837b18fca108978602c3527f1b4b9e3ee7661d7219b3bab",
+        "evidence": null,
+        "fields": [
+          "velocity",
+          "speed",
+          "pressure",
+          "density",
+          "mach",
+          "sound_speed",
+          "compressibility",
+          "total_energy",
+          "total_enthalpy",
+          "entropy",
+          "flux_blending",
+          "k",
+          "omega",
+          "nu_t",
+          "turbulence_wall_distance",
+          "modified_pressure",
+          "temperature"
+        ],
+        "files": [
+          {
+            "blake3": "47f0889e6ce00c95e837b18fca108978602c3527f1b4b9e3ee7661d7219b3bab",
+            "name": "fields.vtkhdf"
+          }
+        ],
+        "format": "vtkhdf",
+        "hash": "blake3",
+        "imported": false,
+        "items": [
+          "mesh",
+          "zone:fluid",
+          "kind:hexahedron",
+          "patch:nozzle_inlet",
+          "patch:nozzle_wall",
+          "patch:ambient_left",
+          "patch:outlet",
+          "patch:ambient_bottom",
+          "patch:ambient_top",
+          "patch:zmin",
+          "patch:zmax"
+        ],
+        "metadata": {
+          "block_order": "hilbert",
+          "case": "afterburner_plume_mach2",
+          "foehncraft_format": "foehncraft-fields",
+          "foehncraft_format_version": "1",
+          "foehncraft_version": "2.0.0",
+          "murmelcraft_blocks": "1",
+          "vtkhdf": "2"
+        },
+        "origin": "foehncraft",
+        "overview": null,
+        "path": "output/afterburner_plume_mach2/fields.vtkhdf",
+        "summary": {
+          "boundary_extracted": false,
+          "boundary_faces": 344816,
+          "bounds": {
+            "max": [
+              2.0,
+              1.0,
+              0.01
+            ],
+            "min": [
+              -0.27,
+              -1.0,
+              0.0
+            ]
+          },
+          "cell_kinds": {
+            "hexahedron": 171400
+          },
+          "cells": 171400,
+          "patches": [
+            {
+              "faces": 50,
+              "name": "nozzle_inlet",
+              "role": "inlet"
+            },
+            {
+              "faces": 136,
+              "name": "nozzle_wall",
+              "role": "wall"
+            },
+            {
+              "faces": 190,
+              "name": "ambient_left",
+              "role": "unspecified"
+            },
+            {
+              "faces": 240,
+              "name": "outlet",
+              "role": "outlet"
+            },
+            {
+              "faces": 700,
+              "name": "ambient_bottom",
+              "role": "unspecified"
+            },
+            {
+              "faces": 700,
+              "name": "ambient_top",
+              "role": "unspecified"
+            },
+            {
+              "faces": 171400,
+              "name": "zmin",
+              "role": "unspecified"
+            },
+            {
+              "faces": 171400,
+              "name": "zmax",
+              "role": "unspecified"
+            }
+          ],
+          "points": 344818,
+          "zones": [
+            {
+              "cells": 171400,
+              "name": "fluid"
+            }
+          ]
+        },
+        "surface": {
+          "edges": 689632,
+          "triangles": 1379264
+        },
+        "validity": "no_evidence",
+        "warnings": []
+      },
+      "seconds": 0.433207579,
+      "status": "finished",
+      "tool": "mesh.open",
+      "tool_version": 8
+    },
+    {
+      "diagnostics": [],
+      "exit_code": 0,
+      "format": "murmelcraft.tool-result",
+      "format_version": "1.0",
+      "result": {
+        "arrows": null,
+        "category": null,
+        "clip": null,
+        "clips": [],
+        "color_by": "solid",
+        "color_off": [],
+        "colors": {},
+        "explode": null,
+        "field": null,
+        "geometry": {
+          "look": "faces",
+          "opacity": 0.25,
+          "shown": true
+        },
+        "hidden": [],
+        "isolated": [],
+        "isos": [],
+        "mesh_look": "see_through",
+        "opacity": {},
+        "patch_colors": {
+          "patch:ambient_bottom": "#988BDD",
+          "patch:ambient_left": "#D2A249",
+          "patch:ambient_top": "#CC91DA",
+          "patch:nozzle_inlet": "#D38151",
+          "patch:nozzle_wall": "#7EABF6",
+          "patch:outlet": "#ED8B8B",
+          "patch:zmax": "#CF78A3",
+          "patch:zmin": "#32B08D"
+        },
+        "pick": "cell",
+        "quality": {
+          "metric": "non_orthogonality",
+          "range": null,
+          "threshold": null
+        },
+        "regions": {
+          "blocks": null,
+          "regions": [],
+          "shown": null
+        },
+        "render_mode": "shaded",
+        "selection": [],
+        "slices": [],
+        "streams": [],
+        "surfaces": [],
+        "visible_cells": 171400,
+        "visible_faces": 344816
+      },
+      "seconds": 0.190918464,
+      "status": "finished",
+      "tool": "display.render_mode",
+      "tool_version": 1
+    },
+    {
+      "diagnostics": [],
+      "exit_code": 0,
+      "format": "murmelcraft.tool-result",
+      "format_version": "1.0",
+      "result": {
+        "arrows": null,
+        "category": null,
+        "clip": null,
+        "clips": [],
+        "color_by": "field",
+        "color_off": [],
+        "colors": {},
+        "explode": null,
+        "field": {
+          "component": "magnitude",
+          "field": "temperature",
+          "field_range": [
+            295.79134670944273,
+            1705.2098943258538
+          ],
+          "location": "cell",
+          "map": "rainbow_desaturated",
+          "range": [
+            295.79134670944273,
+            1705.2098943258538
+          ],
+          "steps_range": null,
+          "style": {
+            "bands": 12,
+            "line_count": 12,
+            "lines": false,
+            "mode": "smooth",
+            "range": "field",
+            "reverse": false
+          },
+          "title": "temperature",
+          "unit": null
+        },
+        "geometry": {
+          "look": "faces",
+          "opacity": 0.25,
+          "shown": true
+        },
+        "hidden": [],
+        "isolated": [],
+        "isos": [],
+        "mesh_look": "see_through",
+        "opacity": {},
+        "patch_colors": {
+          "patch:ambient_bottom": "#988BDD",
+          "patch:ambient_left": "#D2A249",
+          "patch:ambient_top": "#CC91DA",
+          "patch:nozzle_inlet": "#D38151",
+          "patch:nozzle_wall": "#7EABF6",
+          "patch:outlet": "#ED8B8B",
+          "patch:zmax": "#CF78A3",
+          "patch:zmin": "#32B08D"
+        },
+        "pick": "cell",
+        "quality": {
+          "metric": "non_orthogonality",
+          "range": null,
+          "threshold": null
+        },
+        "regions": {
+          "blocks": null,
+          "regions": [],
+          "shown": null
+        },
+        "render_mode": "shaded",
+        "selection": [],
+        "slices": [],
+        "streams": [],
+        "surfaces": [],
+        "visible_cells": 171400,
+        "visible_faces": 344816
+      },
+      "seconds": 0.300584297,
+      "status": "finished",
+      "tool": "display.color_by",
+      "tool_version": 3
+    },
+    {
+      "diagnostics": [],
+      "exit_code": 0,
+      "format": "murmelcraft.tool-result",
+      "format_version": "1.0",
+      "result": {
+        "component": "magnitude",
+        "field": "temperature",
+        "field_range": [
+          295.79134670944273,
+          1705.2098943258538
+        ],
+        "location": "cell",
+        "map": "inferno",
+        "range": [
+          300.0,
+          1705.2098943258538
+        ],
+        "steps_range": null,
+        "style": {
+          "bands": 12,
+          "line_count": 12,
+          "lines": false,
+          "map": "inferno",
+          "mode": "smooth",
+          "range": {
+            "fixed": {
+              "max": 1705.2098943258538,
+              "min": 300.0
+            }
+          },
+          "reverse": false
+        },
+        "title": "temperature",
+        "unit": null
+      },
+      "seconds": 0.00001645,
+      "status": "finished",
+      "tool": "field.style",
+      "tool_version": 1
+    },
+    {
+      "diagnostics": [],
+      "exit_code": 0,
+      "format": "murmelcraft.tool-result",
+      "format_version": "1.0",
+      "result": {
+        "distance": 0.933013,
+        "eye": [
+          0.583333,
+          -5.713056920064347e-17,
+          0.938013
+        ],
+        "fov_deg": 30.0,
+        "orthographic": true,
+        "pitch_deg": 90.0,
+        "projection": "orthographic",
+        "roll_deg": 0.0,
+        "target": [
+          0.583333,
+          0.0,
+          0.005
+        ],
+        "view": "top",
+        "viewport": [
+          3360.0,
+          1440.0
+        ],
+        "yaw_deg": -90.0
+      },
+      "seconds": 0.000011882,
+      "status": "finished",
+      "tool": "view.set_camera",
+      "tool_version": 1
+    },
+    {
+      "diagnostics": [],
+      "exit_code": 0,
+      "format": "murmelcraft.tool-result",
+      "format_version": "1.0",
+      "result": {
+        "adapter": "llvmpipe (LLVM 22.1.2, 256 bits) · Vulkan",
+        "axes": false,
+        "camera": {
+          "distance": 0.933013,
+          "eye": [
+            0.583333,
+            -5.713056920064347e-17,
+            0.938013
+          ],
+          "fov_deg": 30.0,
+          "orthographic": true,
+          "pitch_deg": 90.0,
+          "projection": "orthographic",
+          "roll_deg": 0.0,
+          "target": [
+            0.583333,
+            0.0,
+            0.005
+          ],
+          "view": "top",
+          "viewport": [
+            3360.0,
+            1440.0
+          ],
+          "yaw_deg": -90.0
+        },
+        "dpi": null,
+        "files": [
+          "afterburner_plume_hero.png"
+        ],
+        "height": 1440,
+        "legend": false,
+        "line_width": 1.0,
+        "scale": 1.0,
+        "time": false,
+        "transparent": false,
+        "width": 3360
+      },
+      "seconds": 3.409233778,
+      "status": "finished",
+      "tool": "export.image",
+      "tool_version": 1
+    }
+  ],
+  "format": "murmelcraft.script-result",
+  "format_version": "1.0"
+}

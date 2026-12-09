@@ -1,0 +1,602 @@
+
+*************************************************************************************************************************************
+*                                                                                                                                   *
+*             _____                   _______                   _____                    _____                    _____             *
+*            /\    \                 /::\    \                 /\    \                  /\    \                  /\    \            *
+*           /::\    \               /::::\    \               /::\    \                /::\____\                /::\____\           *
+*          /::::\    \             /::::::\    \             /::::\    \              /:::/    /               /::::|   |           *
+*         /::::::\    \           /::::::::\    \           /::::::\    \            /:::/    /               /:::::|   |           *
+*        /:::/\:::\    \         /:::/~~\:::\    \         /:::/\:::\    \          /:::/    /               /::::::|   |           *
+*       /:::/__\:::\    \       /:::/    \:::\    \       /:::/__\:::\    \        /:::/____/               /:::/|::|   |           *
+*      /::::\   \:::\    \     /:::/    / \:::\    \     /::::\   \:::\    \      /::::\    \              /:::/ |::|   |           *
+*     /::::::\   \:::\    \   /:::/____/   \:::\____\   /::::::\   \:::\    \    /::::::\    \   _____    /:::/  |::|   | _____     *
+*    /:::/\:::\   \:::\    \ |:::|    |     |:::|    | /:::/\:::\   \:::\    \  /:::/\:::\    \ /\    \  /:::/   |::|   |/\    \    *
+*   /:::/  \:::\   \:::\____\|:::|____|     |:::|    |/:::/__\:::\   \:::\____\/:::/  \:::\    /::\____\/:: /    |::|   /::\____\   *
+*   \::/    \:::\   \::/    / \:::\    \   /:::/    / \:::\   \:::\   \::/    /\::/    \:::\  /:::/    /\::/    /|::|  /:::/    /   *
+*    \/____/ \:::\   \/____/   \:::\    \ /:::/    /   \:::\   \:::\   \/____/  \/____/ \:::\/:::/    /  \/____/ |::| /:::/    /    *
+*             \:::\    \        \:::\    /:::/    /     \:::\   \:::\    \               \::::::/    /           |::|/:::/    /     *
+*              \:::\____\        \:::\__/:::/    /       \:::\   \:::\____\               \::::/    /            |::::::/    /      *
+*               \::/    /         \::::::::/    /         \:::\   \::/    /               /:::/    /             |:::::/    /       *
+*                \/____/           \::::::/    /           \:::\   \/____/               /:::/    /              |::::/    /        *
+*                                   \::::/    /             \:::\    \                  /:::/    /               /:::/    /         *
+*                                    \::/____/               \:::\____\                /:::/    /               /:::/    /          *
+*                                     ~~                      \::/    /                \::/    /                \::/    /           *
+*                                                              \/____/                  \/____/                  \/____/            *
+*                                                                                                                                   *
+*               _____                    _____                    _____                    _____                _____               *
+*              /\    \                  /\    \                  /\    \                  /\    \              /\    \              *
+*             /::\    \                /::\    \                /::\    \                /::\    \            /::\    \             *
+*            /::::\    \              /::::\    \              /::::\    \              /::::\    \           \:::\    \            *
+*           /::::::\    \            /::::::\    \            /::::::\    \            /::::::\    \           \:::\    \           *
+*          /:::/\:::\    \          /:::/\:::\    \          /:::/\:::\    \          /:::/\:::\    \           \:::\    \          *
+*         /:::/  \:::\    \        /:::/__\:::\    \        /:::/__\:::\    \        /:::/__\:::\    \           \:::\    \         *
+*        /:::/    \:::\    \      /::::\   \:::\    \      /::::\   \:::\    \      /::::\   \:::\    \          /::::\    \        *
+*       /:::/    / \:::\    \    /::::::\   \:::\    \    /::::::\   \:::\    \    /::::::\   \:::\    \        /::::::\    \       *
+*      /:::/    /   \:::\    \  /:::/\:::\   \:::\____\  /:::/\:::\   \:::\    \  /:::/\:::\   \:::\    \      /:::/\:::\    \      *
+*     /:::/____/     \:::\____\/:::/  \:::\   \:::|    |/:::/  \:::\   \:::\____\/:::/  \:::\   \:::\____\    /:::/  \:::\____\     *
+*     \:::\    \      \::/    /\::/   |::::\  /:::|____|\::/    \:::\  /:::/    /\::/    \:::\   \::/    /   /:::/    \::/    /     *
+*      \:::\    \      \/____/  \/____|:::::\/:::/    /  \/____/ \:::\/:::/    /  \/____/ \:::\   \/____/   /:::/    / \/____/      *
+*       \:::\    \                    |:::::::::/    /            \::::::/    /            \:::\    \      /:::/    /               *
+*        \:::\    \                   |::|\::::/    /              \::::/    /              \:::\____\    /:::/    /                *
+*         \:::\    \                  |::| \::/____/               /:::/    /                \::/    /    \::/    /                 *
+*          \:::\    \                 |::|  ~|                    /:::/    /                  \/____/      \/____/                  *
+*           \:::\    \                |::|   |                   /:::/    /                                                         *
+*            \:::\____\               \::|   |                  /:::/    /                                                          *
+*             \::/    /                \:|   |                  \::/    /                                                           *
+*              \/____/                  \|___|                   \/____/                                                            *
+*                                                                                                                                   *
+*************************************************************************************************************************************
+*   Version                            2.0.0  (build bec4a4f)                                                                       *
+*   Date and time                      2026-12-09 16:57:07 UTC                                                                      *
+*   Host name                          runnervm5g69j                                                                                *
+*   Platform                           linux-x86_64, AMD EPYC 9V74 80-Core Processor                                                *
+*   Features                           hdf5, metis                                                                                  *
+*   Threads / backend                  4 / cpu                                                                                      *
+*************************************************************************************************************************************
+ %FOEHN-I-LOG, table layout 1
+ %FOEHN-I-CASE, iteration budget 3000 (solver.max_iterations); diagnosis at iteration 2000 ([run.limits] diagnose_at, recorded)
+
+**********************************************************************************************************************************************
+*   Input and output files                                                                                                                   *
+**********************************************************************************************************************************************
+*   Case file                          examples/cases/flow/afterburner_plume_mach2.toml                                                      *
+*   Overrides (--set)                  boundary.nozzle_inlet.total_pressure=1408349                                                          *
+*                                      boundary.nozzle_inlet.total_temperature=1709.7                                                        *
+*                                      solver.max_iterations=3000                                                                            *
+*                                      run.restart_every=100                                                                                 *
+*                                      solver.turbulence.scheme=upwind                                                                       *
+*                                      run.restart=/home/runner/work/Foehncraft/Foehncraft/output/stage-1408349-1709.7-1-global/restart.h5   *
+*   Mesh                               examples/cases/flow/../../meshes/jet_plume.su2 (SU2 2D                                                *
+*                                      ASCII): 171400 cells                                                                                  *
+*   Material                           gas                                                                                                   *
+*   Restart from                       /home/runner/work/Foehncraft/Foehncraft/output/stage-1408349-1709.7-1-global/restart.h5               *
+**********************************************************************************************************************************************
+*   Output directory                   output/stage-1408349-1709.7-2-global                                                                  *
+*   Resolved case                      case.resolved.toml                                                                                    *
+*   Log / run record                   flow.log / run.jsonl                                                                                  *
+**********************************************************************************************************************************************
+*   residuals.csv                      up to 3000 rows (every 1 iterations), about 271 kB                                                    *
+*   fields.vtkhdf                      velocity, pressure on 171400 cells, about 39 MB                                                       *
+*   line_axis.csv                      1136 points                                                                                           *
+*   flow.md, flow.json                 report and its data                                                                                   *
+*   result.json                        summary for programs (exit code, checks)                                                              *
+*   balance.csv, balance.svg           mass and energy ledger                                                                                *
+*   boundaries.csv                     area, mass flow, pressure and force per boundary                                                      *
+*   residuals.svg                      residual history                                                                                      *
+**********************************************************************************************************************************************
+
+               *******************************************************************************************************
+               *   Run control                                                                                       *
+               *******************************************************************************************************
+               *   Run mode                           steady                                                         *
+               *   Flow category                      compressible (all-speed), turbulent (k-omega-sst, automatic)   *
+               *   Algorithm                          COUPLED                                                        *
+               *   Max. iterations                    3000                                                           *
+               *   Convergence criterion              1.0E-08  (every scaled residual)                               *
+               *   Initial field                      restart file                                                   *
+               *   Log every                          50 iterations                                                  *
+               *   History every                      1 iterations                                                   *
+               *   Balance table every                run end only                                                   *
+               *   Control files                      .stop, .result_N, .read_toml_N                                 *
+               *******************************************************************************************************
+
+                  *************************************************************************************************
+                  *   Mesh information                                                                            *
+                  *************************************************************************************************
+                  *   Source                             examples/cases/flow/../../meshes/jet_plume.su2 (SU2 2D   *
+                  *                                      ASCII): 171400 cells                                     *
+                  *   No. of cells                       171 400  (171 400 hexahedra)                             *
+                  *   No. of faces                       686 608  (interior 341 792, boundary 344 816)            *
+                  *   No. of nodes                       344 818                                                  *
+                  *   Dimensions [m]                     2.270E+00 x 2.000E+00 x 1.000E-02                        *
+                  *   Volume [m3]                        4.0262E-02                                               *
+                  *************************************************************************************************
+                  *   Quality                           Min        Mean         Max                               *
+                  *   Non-orthogonality [deg]           0.0         0.1        37.2                               *
+                  *   Skewness [-]                    0.000       0.000       0.020                               *
+                  *   Aspect ratio [-]                 2.82        5.32       14.06                               *
+                  *   Volume ratio [-]                 1.00        1.01        1.39                               *
+                  *************************************************************************************************
+
+                                   **************************************************************
+                                   *   Fluid properties                                         *
+                                   **************************************************************
+                                   *   Material                           gas                   *
+                                   *   Density                            1.1766E+00  [kg/m3]   *
+                                   *   Dynamic viscosity                  1.8459E-05  [Pa s]    *
+                                   *   Temperature                        300  [K]              *
+                                   *   Convection                         on                    *
+                                   **************************************************************
+
+                          ********************************************************************************
+                          *   Solution settings                                                          *
+                          ********************************************************************************
+                          *   Variable                           U           V           W           P   *
+                          ********************************************************************************
+                          *   Linear solver               BiCGStab    BiCGStab    BiCGStab      CG+AMG   *
+                          *   Max. solver iterations            50          50          50        1200   *
+                          *   Solver tolerance               1E-02       1E-02       1E-02       1E-02   *
+                          *   Relaxation factor               0.70        0.70        0.70        0.30   *
+                          *   Differencing scheme              LUD         LUD         LUD           -   *
+                          *   Gradient limiter             Venkat.     Venkat.     Venkat.           -   *
+                          ********************************************************************************
+                          *   Gradients                          weighted least squares                  *
+                          *   Non-orthogonal correction          on                                      *
+                          *   Multigrid rebuild                  every 10 iterations                     *
+                          ********************************************************************************
+
+         *******************************************************************************************************************
+         *   Boundary conditions                                                                                           *
+         *******************************************************************************************************************
+         *   Boundary        Type                  Faces    Area [m2]                                                      *
+         *******************************************************************************************************************
+         *   nozzle_inlet    total-pressure-inlet       50    1.778E-03                                                    *
+         *       total_pressure = 1307024, total_temperature = 1709.7, turbulence_intensity = 0.02, viscosity_ratio = 10   *
+         *   nozzle_wall     slip-wall               136    5.762E-03                                                      *
+         *   ambient_left    static-pressure-outlet      190    1.900E-02                                                  *
+         *       backflow = "total-pressure", pressure = 0, total_temperature = 300                                        *
+         *   outlet          static-pressure-outlet      240    2.000E-02                                                  *
+         *       backflow = "total-pressure", pressure = 0, total_temperature = 300                                        *
+         *   ambient_bottom  static-pressure-outlet      700    2.000E-02                                                  *
+         *       backflow = "total-pressure", pressure = 0, total_temperature = 300                                        *
+         *   ambient_top     static-pressure-outlet      700    2.000E-02                                                  *
+         *       backflow = "total-pressure", pressure = 0, total_temperature = 300                                        *
+         *   zmin            symmetry             171400    4.026E+00                                                      *
+         *   zmax            symmetry             171400    4.026E+00                                                      *
+         *******************************************************************************************************************
+
+               *******************************************************************************************************
+               *   Limitations known before the run                                                                  *
+               *******************************************************************************************************
+               *   LIM001                             Coupled pressure–velocity algorithm with pseudo-time steps     *
+               *                                      is graded partial: one exact solution run with the coupled     *
+               *                                      algorithm itself (the gas film of step 33); the                *
+               *                                      incompressible cases are checked by giving the SIMPLEC         *
+               *                                      result (docs/verification/status.md)                           *
+               *   LIM001                             Total-pressure inlet is graded partial: no exact solution      *
+               *                                      with a total-pressure inlet (for example Poiseuille flow       *
+               *                                      driven by p₀) (docs/verification/status.md)                    *
+               *   LIM001                             k-ω SST (2003) is graded partial: asymmetric diffuser          *
+               *                                      (gallery 199): not compared with the measurements of Buice &   *
+               *                                      Eaton (pending); the separation point converges at order 1.6   *
+               *                                      only (GCI 4 %), and the steady solver needs about three        *
+               *                                      times the iterations per halving of the mesh (4 909 on 111     *
+               *                                      360 cells) while the jet moves slowly to the upper wall;       *
+               *                                      with sharp corners the finest mesh ends at the 8               *
+               *                                      000-iteration cap with residuals of 4e-7 and the separation    *
+               *                                      point converges at order 0.6 (GCI 9 %)                         *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM001                             automatic (SST, any y⁺) is graded partial: buffer layer: C_f   *
+               *                                      +15.6 % and +14.8 % at first-cell y⁺ 4.6 and 9.3 (band ±2 %;   *
+               *                                      TURB001 warns there) (docs/verification/status.md)             *
+               *   LIM001                             Energy with a turbulence model (thermal wall function, Pr_t)   *
+               *                                      is graded partial: no reference-data case of the energy        *
+               *                                      equation with turbulence (the passive-scalar path has them;    *
+               *                                      the energy path is checked against it)                         *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM001                             All-speed pressure equation: PISO, SIMPLEC (stage AS1);        *
+               *                                      restart (stage AS4c); several ranks (stage AS4d); pressure     *
+               *                                      solves chosen by the solver, GPU backends (stage AS5) is       *
+               *                                      graded partial: no reference-data case; above Mach 0.3 the     *
+               *                                      evidence is the steady nozzle of compressible.boundaries (to   *
+               *                                      Mach 3.3, exact) and the shock tubes of                        *
+               *                                      compressible.hybrid_flux (exact)                               *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM001                             Conservative total energy of the all-speed form (stage AS2)    *
+               *                                      is graded partial: across a steady normal shock the total      *
+               *                                      enthalpy is kept (the nozzle of compressible.boundaries) and   *
+               *                                      a closed shock tube keeps its total energy                     *
+               *                                      (compressible.hybrid_flux); across the oblique shock of the    *
+               *                                      wedge (V5, stage AS3c) the total enthalpy is not measured      *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM001                             All-speed form with the coupled algorithm (stage AS1b) is      *
+               *                                      graded partial: what the all-speed form itself does not have   *
+               *                                      yet (compressible.all_speed): turbulence, the GPU              *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM001                             Boundaries of the all-speed form: total state, mass flow,      *
+               *                                      supersonic inflow and outlets, non-reflecting ends;            *
+               *                                      upwind-biased face density (stages AS3, AS3c) is graded        *
+               *                                      partial: with the default flux the cells next to a shock       *
+               *                                      ring: the pressure of the first cell behind it is up to 15 %   *
+               *                                      too high, eight cells later the ringing is gone;               *
+               *                                      [compressible] flux = "hybrid" removes it                      *
+               *                                      (compressible.hybrid_flux) (docs/verification/status.md)       *
+               *   LIM001                             Hybrid flux of the all-speed form: a central shock flux in     *
+               *                                      the cells of a shock (stage AS3b) is graded partial: a time    *
+               *                                      step with a shock must be converged with a tolerance (13 to    *
+               *                                      17 outer iterations per step in the tubes); above an           *
+               *                                      acoustic Courant number of about 3 the iterations also need    *
+               *                                      [solver.momentum] relaxation = 0.7                             *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM001                             RANS turbulence models in the all-speed form: the static       *
+               *                                      pressure, the viscous heating of the turbulent layer (stage    *
+               *                                      AS8) is graded partial: the comparison of the diffuser with    *
+               *                                      the measured wall pressures and shock positions of Bogar,      *
+               *                                      Sajben & Kroutil was not made: the data stay out of the        *
+               *                                      repository and the comparison waits for the maintainer's       *
+               *                                      decision (A10 of the step page)                                *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM004                             one mesh only: the discretisation uncertainty is not           *
+               *                                      estimated (a level sweep with `[verification] levels` gives    *
+               *                                      the GCI)                                                       *
+               *******************************************************************************************************
+
+ %FOEHN-I-LOGBLOCKS, [PRS005] pressure values are absolute (D239); the solver works with p - p_op, the outputs are absolute
+ %FOEHN-I-LOGBLOCKS, [PRS005]   part 1: operating pressure 101325 Pa ([fluid] operating_pressure)
+ %FOEHN-I-CASE, BC018: no prescribed inflow: the flow rate follows from the pressure boundaries
+ %FOEHN-I-CASE, TURB005: no wall boundary: the wall distance is infinite (F₁ = 0, F₂ = 0)
+ %FOEHN-W-CASE, THM005: walls without [boundary.<name>.energy] are adiabatic: nozzle_wall
+ %FOEHN-I-CASE, restart from /home/runner/work/Foehncraft/Foehncraft/output/stage-1408349-1709.7-1-global/restart.h5 at iteration 1500
+
+                                                ************************************
+                                                *   Iterations (COUPLED, steady)   *
+                                                ************************************
+
+ %FOEHN-W-CASE, CMP013: outer iteration 1501: 125 pressure falls cut, 373 temperature falls cut, 403 values clipped; largest fall 165 % at (1.3357e0, -9.0000e-3, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+         -- scaled residuals ----------------------------------- -- linear iterations ------
+    Iter      ResU     ResV     ResW     ResM     ResK    ResOm      K    U    V    W     P 
+    1501  1.90E-03 1.10E-03 2.88E-18 8.36E-03 3.97E-04 2.71E-04      2    2    2    0    18
+ %FOEHN-W-CASE, CMP013: outer iteration 1550: 104 pressure falls cut, 227 temperature falls cut, 286 values clipped; largest fall 106 % at (1.3957e0, 4.5000e-2, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+    1550  2.32E-03 1.21E-03 2.76E-18 9.40E-03 4.66E-04 3.03E-04      2    2    2    0    20
+ %FOEHN-W-CASE, CMP013: outer iteration 1600: 118 pressure falls cut, 198 temperature falls cut, 409 values clipped; largest fall 88 % at (1.6643e0, 1.2615e-1, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+    1600  2.97E-03 1.47E-03 3.88E-18 1.45E-02 4.35E-04 3.21E-04      2    2    2    0    17
+ %FOEHN-I-CASE, iteration 1600: restart.h5 written
+ %FOEHN-W-CASE, CMP013: outer iteration 1650: 142 pressure falls cut, 203 temperature falls cut, 376 values clipped; largest fall 78 % at (1.5986e0, -7.7000e-2, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+    1650  3.23E-03 1.59E-03 4.01E-18 1.49E-02 5.11E-04 3.88E-04      2    2    2    0    19
+ %FOEHN-W-CASE, CMP013: outer iteration 1700: 129 pressure falls cut, 199 temperature falls cut, 364 values clipped; largest fall 144 % at (1.6671e0, -8.1000e-2, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+    1700  3.88E-03 1.77E-03 4.60E-18 1.57E-02 5.92E-04 4.47E-04      2    2    2    0    17
+ %FOEHN-I-CASE, iteration 1700: restart.h5 written
+ %FOEHN-W-CASE, CMP013: outer iteration 1750: 245 pressure falls cut, 259 temperature falls cut, 407 values clipped; largest fall 89 % at (1.7129e0, -8.9000e-2, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+    1750  3.84E-03 1.78E-03 5.17E-18 1.87E-02 6.18E-04 5.44E-04      2    2    2    0    18
+ %FOEHN-W-CASE, CMP013: outer iteration 1800: 112 pressure falls cut, 269 temperature falls cut, 642 values clipped; largest fall 130 % at (1.6957e0, -2.7000e-2, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+    1800  4.97E-03 2.02E-03 7.51E-18 2.64E-02 6.18E-04 5.21E-04      2    2    2    0    17
+ %FOEHN-I-CASE, iteration 1800: restart.h5 written
+ %FOEHN-W-CASE, CMP013: outer iteration 1850: 189 pressure falls cut, 252 temperature falls cut, 736 values clipped; largest fall 90 % at (1.7014e0, 1.3000e-2, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+    1850  4.63E-03 2.03E-03 4.95E-18 2.09E-02 5.38E-04 4.67E-04      3    3    3    0    19
+ %FOEHN-W-CASE, CMP013: outer iteration 1900: 250 pressure falls cut, 327 temperature falls cut, 565 values clipped; largest fall 106 % at (1.8671e0, 7.9000e-2, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+    1900  4.39E-03 1.84E-03 3.45E-18 2.36E-02 5.64E-04 4.60E-04      2    2    2    0    16
+ %FOEHN-I-CASE, iteration 1900: restart.h5 written
+ %FOEHN-W-CASE, CMP013: outer iteration 1950: 84 pressure falls cut, 219 temperature falls cut, 614 values clipped; largest fall 112 % at (1.9043e0, -7.7000e-2, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+    1950  4.29E-03 1.71E-03 3.45E-18 1.98E-02 5.59E-04 4.07E-04      2    3    2    0    16
+ %FOEHN-W-CASE, CMP013: outer iteration 2000: 39 pressure falls cut, 182 temperature falls cut, 619 values clipped; largest fall 134 % at (1.9900e0, 6.1000e-2, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+
+                   **********************************************************************************************
+                   *   Diagnosis at iteration 2000                                                              *
+                   **********************************************************************************************
+                   *   Verdict                            RISING                                                *
+                   *   Budget                             3000 iterations                                       *
+                   *   Controlling                        continuity                                            *
+                   *   Window                             last 500 iterations                                   *
+                   *   momentum_x                         3.08e-3, rising, +0.30 decades per 1000 iterations    *
+                   *   momentum_y                         1.46e-3, rising, +0.31 decades per 1000 iterations    *
+                   *   continuity                         2.35e-2, rising, +0.68 decades per 1000 iterations    *
+                   *   k                                  4.73e-4, stalled, +0.04 decades per 1000 iterations   *
+                   *   omega                              3.36e-4, stalled, +0.19 decades per 1000 iterations   *
+                   *   energy                             1.84e-3, stalled, -0.19 decades per 1000 iterations   *
+                   **********************************************************************************************
+ %FOEHN-W-CASE, diagnosis at iteration 2000: momentum_x rises (+0.30 decades per 1000 iterations, now 3.1e-3): lower the relaxation, check the boundary conditions and the mesh; stop before it diverges
+    2000  3.08E-03 1.46E-03 3.61E-18 2.35E-02 4.73E-04 3.36E-04      2    3    2    0    14
+ %FOEHN-I-CASE, iteration 2000: restart.h5 written
+ %FOEHN-W-CASE, CMP013: outer iteration 2050: 49 pressure falls cut, 119 temperature falls cut, 354 values clipped; largest fall 88 % at (1.9757e0, -4.7000e-2, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+    2050  4.17E-03 1.46E-03 4.10E-18 2.69E-02 4.63E-04 3.42E-04      2    2    2    0    13
+ %FOEHN-W-CASE, CMP013: outer iteration 2100: 5 pressure falls cut, 47 temperature falls cut, 196 values clipped; largest fall 74 % at (1.9329e0, 1.1000e-2, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+    2100  3.40E-03 1.48E-03 5.29E-18 2.08E-02 3.64E-04 2.73E-04      2    2    2    0    30
+ %FOEHN-I-CASE, iteration 2100: restart.h5 written
+ %FOEHN-W-CASE, CMP013: outer iteration 2150: 2 pressure falls cut, 1 temperature fall cut, 8 values clipped; largest fall 30 % at (1.9986e0, 1.3000e-2, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+    2150  1.56E-03 1.37E-03 7.18E-18 1.14E-02 2.47E-04 1.88E-04      2    2    2    0    21
+    2200  1.26E-03 1.09E-03 9.61E-18 5.58E-04 1.78E-04 1.39E-04      1    1    1    0    12
+ %FOEHN-I-CASE, iteration 2200: restart.h5 written
+ %FOEHN-W-CASE, CMP013: outer iteration 2250: 9 pressure falls cut, 0 temperature falls cut, 0 values clipped; largest fall 47 % at (1.9986e0, -1.1000e-2, 5.0000e-3) m ([solver.limits]; the pseudo-time step of those cells was cut)
+    2250  2.38E-03 1.22E-03 1.19E-17 6.70E-03 5.13E-04 2.72E-04      2    2    2    0    11
+    2300  7.59E-04 6.44E-04 1.72E-17 2.51E-03 5.23E-04 5.26E-04      3    3    3    0    13
+ %FOEHN-I-CASE, iteration 2300: restart.h5 written
+    2350  4.97E-04 4.89E-04 1.09E-17 2.91E-04 6.72E-05 3.71E-05      1    1    1    0     4
+    2400  5.74E-04 4.69E-04 1.20E-17 2.46E-04 9.25E-05 5.05E-05      1    1    1    0     7
+ %FOEHN-I-CASE, iteration 2400: restart.h5 written
+    2450  6.52E-04 4.45E-04 1.27E-17 2.60E-04 6.50E-05 4.95E-05      1    1    1    0     5
+    2500  6.27E-04 3.98E-04 1.22E-17 1.81E-04 5.11E-05 4.87E-05      1    1    1    0     6
+ %FOEHN-I-CASE, iteration 2500: restart.h5 written
+    2550  5.23E-04 2.91E-04 1.16E-17 1.94E-04 4.25E-05 2.71E-05      1    1    1    0     6
+    2600  4.78E-04 2.34E-04 1.16E-17 1.59E-04 3.62E-05 2.60E-05      1    1    1    0     6
+ %FOEHN-I-CASE, iteration 2600: restart.h5 written
+    2650  4.34E-04 3.35E-04 1.08E-17 1.08E-04 4.75E-05 2.96E-05      1    1    1    0     6
+    2700  4.18E-04 3.25E-04 9.81E-18 1.46E-04 4.72E-05 3.11E-05      1    1    1    0     5
+ %FOEHN-I-CASE, iteration 2700: restart.h5 written
+    2750  4.25E-04 3.46E-04 9.18E-18 8.89E-05 4.24E-05 2.66E-05      1    1    1    0     6
+    2800  4.02E-04 3.44E-04 8.75E-18 9.36E-05 5.12E-05 2.60E-05      1    1    1    0     6
+ %FOEHN-I-CASE, iteration 2800: restart.h5 written
+    2850  3.99E-04 3.25E-04 7.76E-18 7.27E-05 5.10E-05 2.59E-05      1    1    1    0     6
+    2900  4.03E-04 3.28E-04 6.92E-18 9.00E-05 4.33E-05 3.78E-05      1    1    1    0     6
+ %FOEHN-I-CASE, iteration 2900: restart.h5 written
+    2950  3.99E-04 3.23E-04 6.49E-18 1.07E-04 4.27E-05 4.06E-05      1    1    1    0     6
+    3000  3.96E-04 3.25E-04 6.13E-18 8.27E-05 3.58E-05 3.13E-05      1    1    1    0     7
+ %FOEHN-I-CASE, iteration 3000: restart.h5 written
+
+                ****************************************************************************************************
+                *                                                                                                  *
+                *   Convergence:                                                                                   *
+                *                                                                                                  *
+                *   Status                             NOT CONVERGED in 3000 iterations                            *
+                *   Largest scaled residual            3.96E-04                                                    *
+                *   Pseudo-time step per cell          Courant number 2.00E+02, 9.13E-06 to 2.52E-04 s (last       *
+                *                                      iteration)                                                  *
+                *   Positivity limits                  1779 outer iterations limited cells; last iteration: none   *
+                *   Solve time                         1438.50 s  (5300 ns per cell and iteration)                 *
+                *                                                                                                  *
+                ****************************************************************************************************
+
+                           *******************************************************************************
+                           *                                                                             *
+                           *   Results per boundary:                                                     *
+                           *                                                                             *
+                           *   Boundary          Mass flow     Mean p    Force x    Force y    Force z   *
+                           *                        [kg/s]       [Pa]        [N]        [N]        [N]   *
+                            --------------------------------------------------------------------------- *
+                           *   nozzle_inlet      -8.09E-01   1.37E+06  -2.25E+03   0.00E+00   0.00E+00   *
+                           *   nozzle_wall       -1.31E-17   7.63E+05   1.32E+03   1.22E-04   0.00E+00   *
+                           *   ambient_left      -6.12E-01   1.00E+05   1.92E+01   0.00E+00   0.00E+00   *
+                           *   outlet             1.13E+00   1.00E+05  -1.75E+01   0.00E+00   0.00E+00   *
+                           *   ambient_bottom     1.65E-01   1.01E+05   0.00E+00   2.24E-01   0.00E+00   *
+                           *   ambient_top        1.67E-01   1.01E+05   0.00E+00  -2.24E-01   0.00E+00   *
+                           *   zmin               3.07E-33   1.04E+05   0.00E+00   0.00E+00  -1.21E+04   *
+                           *   zmax              -4.13E-33   1.04E+05   0.00E+00   0.00E+00   1.21E+04   *
+                           *                                                                             *
+                           *******************************************************************************
+
+                              *************************************************************************
+                              *                                                                       *
+                              *   Balance of the final state:                                         *
+                              *                                                                       *
+                              *   mass                                                                *
+                              *     nozzle_inlet (total-pressure-inlet) out      -8.089056e-1 kg/s    *
+                              *     nozzle_wall (slip-wall) out                 -1.311992e-17 kg/s    *
+                              *     ambient_left (static-pressure-outlet) out    -6.120929e-1 kg/s    *
+                              *     outlet (static-pressure-outlet) out           +1.133442e0 kg/s    *
+                              *     ambient_bottom (static-pressure-outlet) out   +1.654919e-1 kg/s   *
+                              *     ambient_top (static-pressure-outlet) out     +1.671232e-1 kg/s    *
+                              *     zmin (symmetry) out                         +3.068043e-33 kg/s    *
+                              *     zmax (symmetry) out                         -4.126004e-33 kg/s    *
+                              *     storage                                       +0.000000e0 kg/s    *
+                              *     imbalance (+6.30e-6)                         +4.505886e-2 kg/s    *
+                              *   kinetic energy                                                      *
+                              *     nozzle_inlet viscous work in                 -1.307364e-2 W       *
+                              *     nozzle_inlet convected out                    -1.203787e4 W       *
+                              *     nozzle_inlet pressure work out                -3.643633e5 W       *
+                              *     nozzle_wall convected out                   -2.380501e-13 W       *
+                              *     nozzle_wall pressure work out               +4.291642e-13 W       *
+                              *     ambient_left convected out                    -8.659988e3 W       *
+                              *     ambient_left pressure work out                +5.026329e3 W       *
+                              *     outlet convected out                          +2.842543e5 W       *
+                              *     outlet pressure work out                      -1.596712e4 W       *
+                              *     ambient_bottom convected out                  +8.046751e1 W       *
+                              *     ambient_bottom pressure work out              +1.743461e0 W       *
+                              *     ambient_top convected out                     +8.360066e1 W       *
+                              *     ambient_top pressure work out                 +1.744589e0 W       *
+                              *     zmin convected out                          +1.501925e-27 W       *
+                              *     zmin pressure work out                      -1.951158e-28 W       *
+                              *     zmax convected out                          -1.690189e-27 W       *
+                              *     zmax pressure work out                      +2.251145e-28 W       *
+                              *     viscous dissipation                           +2.273742e5 W       *
+                              *     storage                                       +0.000000e0 W       *
+                              *     numerical dissipation (+3.26e-1)              +2.355395e5 W       *
+                              *       of it pressure                              +3.067958e3 W       *
+                              *       of it schemes                               +2.324715e5 W       *
+                              *                                                                       *
+                              *************************************************************************
+
+                        ************************************************************************************
+                        *                                                                                  *
+                        *   Run time analysis:                                                             *
+                        *                                                                                  *
+                        *   Gradients and limiters             51.31 s    3.8 %                            *
+                        *   Momentum assembly                  81.27 s    6.0 %                            *
+                        *   Momentum solver                    33.72 s    2.5 %                            *
+                        *   Pressure assembly                  244.67 s   18.0 %                           *
+                        *   Pressure solver                    77.86 s    5.7 %                            *
+                        *   Multigrid setup                    178.25 s   13.1 %                           *
+                        *   Turbulence model                   483.37 s   35.5 %                           *
+                        *   Passive scalars                    212.07 s   15.6 %                           *
+                         -------------------------------------------------------------------------------- *
+                        *   Total                              1362.53 s                                   *
+                        *   Per cell and iteration             5300 ns  (1500 iterations, 171 400 cells)   *
+                        *                                                                                  *
+                        ************************************************************************************
+ %FOEHN-W-CASE, BAL001: the relative mass imbalance reached 6.30e-6, above [balance] tolerance_step 1.0e-8 (tighten [solver.pressure] tolerance)
+scalar temperature: min 2.957913e2, max 1.705210e3; heat balance: conduction -5.153567e3 W, convection 4.204800e4 W, sources -3.057661e5 W, imbalance -2.689e5 W (2.37e-1 of the largest flow)
+
+                         **********************************************************************************
+                         *                                                                                *
+                         *   Energy balance, first law: domain (total energy, enthalpy + kinetic − p V)   *
+                         *                                                                                *
+                         *   E_in      through the boundaries                            1.156180E+06 W   *
+                         *     nozzle_inlet conduction                                   1.835450E-02 W   *
+                         *     nozzle_inlet convected enthalpy                           1.135482E+06 W   *
+                         *     nozzle_inlet kinetic energy convected                     1.203787E+04 W   *
+                         *     ambient_left kinetic energy convected                     8.659869E+03 W   *
+                         *   E_out     through the boundaries                            1.382951E+06 W   *
+                         *     ambient_left conduction                                   4.863210E+03 W   *
+                         *     ambient_left convected enthalpy                           1.681061E+03 W   *
+                         *     outlet conduction                                         2.595934E+02 W   *
+                         *     outlet convected enthalpy                                 1.090756E+06 W   *
+                         *     ambient_bottom conduction                                 1.507028E+01 W   *
+                         *     ambient_bottom convected enthalpy                         4.974973E+02 W   *
+                         *     ambient_top conduction                                    1.571202E+01 W   *
+                         *     ambient_top convected enthalpy                            4.996435E+02 W   *
+                         *     outlet kinetic energy convected                           2.841984E+05 W   *
+                         *     ambient_bottom kinetic energy convected                   8.116434E+01 W   *
+                         *     ambient_top kinetic energy convected                      8.430592E+01 W   *
+                         *   E_source  volume sources                                    0.000000E+00 W   *
+                         *   E_work    work on the fluid                                -3.022187E+04 W   *
+                         *     nozzle_wall viscous work                                 -8.448337E-04 W   *
+                         *     outlet viscous work                                      -1.648233E+01 W   *
+                         *     ambient_bottom viscous work                              -2.756315E-02 W   *
+                         *     ambient_top viscous work                                 -2.942868E-02 W   *
+                         *     zmin viscous work                                        -1.510266E+04 W   *
+                         *     zmax viscous work                                        -1.510266E+04 W   *
+                         *   dE/dt     change of the content                             2.025565E+04 W   *
+                         *     kinetic energy                                            2.025565E+04 W   *
+                          ------------------------------------------------------------------------------ *
+                         *   Balance = E_in − E_out + E_source + E_work − dE/dt         -2.772492E+05 W   *
+                         *   relative imbalance                                            -1.236E-01     *
+                          ------------------------------------------------------------------------------ *
+                         *   Inside (listed, not summed)                                                  *
+                         *     exchange between the parts, Σ |q| V                       2.244004E+06 W   *
+                         *     viscous dissipation, kinetic to heat                     -2.273742E+05 W   *
+                         *     numerical dissipation, kinetic to heat                    2.355395E+05 W   *
+                         *                                                                                *
+                         **********************************************************************************
+ %FOEHN-W-CASE, BAL004: the first-law balance of domain (total, final state) is -2.772e5 W (-1.24e-1 of its largest term), above [balance] tolerance_energy 1.0e-2: see the first-law block of the log for its terms
+turbulence: k-omega SST (2003), automatic wall treatment, Menter-limited production; largest ν_t/ν 1.0000e5 in cell 24
+  floors: k at most 867 cells (29 solves above 0.1 %, 1 in the final tenth), ω at most 0 cells (0, 0); ν_t capped in at most 115338 cells
+ %FOEHN-I-CASE, the positivity floor of k acted on more than 0.1 % of the cells in 1 of the final tenth of the solves, at most 867 cells in one (a converging run does not need it at its end: check the mesh near the boundary-layer edge and the inlet values)
+
+*********************************************************************************************************************************************************************************************************************************************************************
+*                                                                                                                                                                                                                                                                   *
+*   Warnings and failed checks (5):                                                                                                                                                                                                                                 *
+*                                                                                                                                                                                                                                                                   *
+*   %FOEHN-W-CASE, THM005: walls without [boundary.<name>.energy] are adiabatic: nozzle_wall                                                                                                                                                                        *
+*   [W] BAL001: the relative mass imbalance reached 6.30e-6, above [balance] tolerance_step 1.0e-8 (tighten [solver.pressure] tolerance)                                                                                                                            *
+*   [W] BAL004: the first-law balance of domain (total, final state) is -2.772e5 W (-1.24e-1 of its largest term), above [balance] tolerance_energy 1.0e-2: see the first-law block of the log for its terms                                                        *
+*   [W] TURB002: the positivity floor of k acted on more than 0.1 % of the cells in 1 of the final tenth of the solves, at most 867 cells in one (a converging run does not need it at its end: check the mesh near the boundary-layer edge and the inlet values)   *
+*   [E] FAILED: examples/cases/flow/../../meshes/jet_plume.su2 (SU2 2D ASCII): 171400 cells: net mass flow out of the domain 6.30e-6 of the largest boundary flow                                                                                                   *
+*                                                                                                                                                                                                                                                                   *
+*********************************************************************************************************************************************************************************************************************************************************************
+
+               *******************************************************************************************************
+               *                                                                                                     *
+               *   Events:                                                                                           *
+               *                                                                                                     *
+               *   Iter.  elapsed  code               what happened                                                  *
+               *   2000   0:09:22  RUN016             diagnosis at iteration 2000: momentum_x rises (+0.30 decades   *
+               *                                      per 1000 iterations, now 3.1e-3): lower the relaxation,        *
+               *                                      check the boundary conditions and the mesh; stop before it     *
+               *                                      diverges                                                       *
+               *                                                                                                     *
+               *******************************************************************************************************
+
+               *******************************************************************************************************
+               *                                                                                                     *
+               *   Run finished with failed checks:                                                                  *
+               *                                                                                                     *
+               *   Exit code                          2                                                              *
+               *   Elapsed time                       0:24:02                                                        *
+               *   Results in                         output/stage-1408349-1709.7-2-global                           *
+               *   Report                             flow.md, result.json                                           *
+               *   LIM001                             Coupled pressure–velocity algorithm with pseudo-time steps     *
+               *                                      is graded partial: one exact solution run with the coupled     *
+               *                                      algorithm itself (the gas film of step 33); the                *
+               *                                      incompressible cases are checked by giving the SIMPLEC         *
+               *                                      result (docs/verification/status.md)                           *
+               *   LIM001                             Total-pressure inlet is graded partial: no exact solution      *
+               *                                      with a total-pressure inlet (for example Poiseuille flow       *
+               *                                      driven by p₀) (docs/verification/status.md)                    *
+               *   LIM001                             k-ω SST (2003) is graded partial: asymmetric diffuser          *
+               *                                      (gallery 199): not compared with the measurements of Buice &   *
+               *                                      Eaton (pending); the separation point converges at order 1.6   *
+               *                                      only (GCI 4 %), and the steady solver needs about three        *
+               *                                      times the iterations per halving of the mesh (4 909 on 111     *
+               *                                      360 cells) while the jet moves slowly to the upper wall;       *
+               *                                      with sharp corners the finest mesh ends at the 8               *
+               *                                      000-iteration cap with residuals of 4e-7 and the separation    *
+               *                                      point converges at order 0.6 (GCI 9 %)                         *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM001                             automatic (SST, any y⁺) is graded partial: buffer layer: C_f   *
+               *                                      +15.6 % and +14.8 % at first-cell y⁺ 4.6 and 9.3 (band ±2 %;   *
+               *                                      TURB001 warns there) (docs/verification/status.md)             *
+               *   LIM001                             Energy with a turbulence model (thermal wall function, Pr_t)   *
+               *                                      is graded partial: no reference-data case of the energy        *
+               *                                      equation with turbulence (the passive-scalar path has them;    *
+               *                                      the energy path is checked against it)                         *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM001                             All-speed pressure equation: PISO, SIMPLEC (stage AS1);        *
+               *                                      restart (stage AS4c); several ranks (stage AS4d); pressure     *
+               *                                      solves chosen by the solver, GPU backends (stage AS5) is       *
+               *                                      graded partial: no reference-data case; above Mach 0.3 the     *
+               *                                      evidence is the steady nozzle of compressible.boundaries (to   *
+               *                                      Mach 3.3, exact) and the shock tubes of                        *
+               *                                      compressible.hybrid_flux (exact)                               *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM001                             Conservative total energy of the all-speed form (stage AS2)    *
+               *                                      is graded partial: across a steady normal shock the total      *
+               *                                      enthalpy is kept (the nozzle of compressible.boundaries) and   *
+               *                                      a closed shock tube keeps its total energy                     *
+               *                                      (compressible.hybrid_flux); across the oblique shock of the    *
+               *                                      wedge (V5, stage AS3c) the total enthalpy is not measured      *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM001                             All-speed form with the coupled algorithm (stage AS1b) is      *
+               *                                      graded partial: what the all-speed form itself does not have   *
+               *                                      yet (compressible.all_speed): turbulence, the GPU              *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM001                             Boundaries of the all-speed form: total state, mass flow,      *
+               *                                      supersonic inflow and outlets, non-reflecting ends;            *
+               *                                      upwind-biased face density (stages AS3, AS3c) is graded        *
+               *                                      partial: with the default flux the cells next to a shock       *
+               *                                      ring: the pressure of the first cell behind it is up to 15 %   *
+               *                                      too high, eight cells later the ringing is gone;               *
+               *                                      [compressible] flux = "hybrid" removes it                      *
+               *                                      (compressible.hybrid_flux) (docs/verification/status.md)       *
+               *   LIM001                             Hybrid flux of the all-speed form: a central shock flux in     *
+               *                                      the cells of a shock (stage AS3b) is graded partial: a time    *
+               *                                      step with a shock must be converged with a tolerance (13 to    *
+               *                                      17 outer iterations per step in the tubes); above an           *
+               *                                      acoustic Courant number of about 3 the iterations also need    *
+               *                                      [solver.momentum] relaxation = 0.7                             *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM001                             RANS turbulence models in the all-speed form: the static       *
+               *                                      pressure, the viscous heating of the turbulent layer (stage    *
+               *                                      AS8) is graded partial: the comparison of the diffuser with    *
+               *                                      the measured wall pressures and shock positions of Bogar,      *
+               *                                      Sajben & Kroutil was not made: the data stay out of the        *
+               *                                      repository and the comparison waits for the maintainer's       *
+               *                                      decision (A10 of the step page)                                *
+               *                                      (docs/verification/status.md)                                  *
+               *   LIM002                             largest Mach number 3.1454 is outside the validated range 0    *
+               *                                      to 2.1 of All-speed form with the coupled algorithm (stage     *
+               *                                      AS1b)                                                          *
+               *   LIM002                             largest Mach number 3.1454 is outside the validated range 0    *
+               *                                      to 2.5 of Hybrid flux of the all-speed form: a central shock   *
+               *                                      flux in the cells of a shock (stage AS3b)                      *
+               *   LIM002                             largest Mach number 3.1454 is outside the validated range 0    *
+               *                                      to 1.4 of RANS turbulence models in the all-speed form: the    *
+               *                                      static pressure, the viscous heating of the turbulent layer    *
+               *                                      (stage AS8)                                                    *
+               *   LIM003                             steady solve not converged to its tolerance on the mesh of     *
+               *                                      171400 cells (3000 iterations): the result may still change    *
+               *                                      with more iterations                                           *
+               *   LIM004                             one mesh only: the discretisation uncertainty is not           *
+               *                                      estimated (a level sweep with `[verification] levels` gives    *
+               *                                      the GCI)                                                       *
+               *   CMP004                             the limiter (venkatakrishnan) held the density back on 74 of   *
+               *                                      the 85433 faces above Mach 0.9 (0.0 % of all interior          *
+               *                                      faces): the face density is first order there                  *
+               *   CMP008                             the shock flux of the hybrid form acted on 367 of the 341792   *
+               *                                      interior faces at the end of the run (0.1 %; at most 19635     *
+               *                                      during the run): the fluxes of mass, momentum and total        *
+               *                                      energy are first order there                                   *
+               *   CMP006                             the outflow through 98 of the 240 faces of `outlet` is         *
+               *                                      supersonic: the given pressure is not imposed there, the       *
+               *                                      pressure of those faces is extrapolated from the cells         *
+               *                                                                                                     *
+               *******************************************************************************************************
+1 check(s) failed:
+  examples/cases/flow/../../meshes/jet_plume.su2 (SU2 2D ASCII): 171400 cells: net mass flow out of the domain 6.30e-6 of the largest boundary flow
