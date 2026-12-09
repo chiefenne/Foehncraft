@@ -36,6 +36,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 403a | [Compute a compressible flow of several gases, or one that reacts: hydrogen and air in the all-speed form, and how to check it](#all-speed-species) |
 | 403b | [Compute a turbulent flow with sound speed and shocks: a RANS model in the all-speed form, and the mesh a curved wall needs](#all-speed-turbulence) |
 | 403d | [Start a strong jet or any steady compressible flow from rest: the pseudo-time step per cell, the limits, start fields as expressions, and what to do when a run still fails](#all-speed-jet-start) |
+| 403g | [Check that a species mixture of variable density carries a contact cleanly: a moving hydrogen–air contact in the low-Mach form](#low-mach-contact) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -2512,7 +2513,10 @@ python3 -m tools.plot.closed_vessel_exact output/h2_vessel
 The first prints the mean differences of pressure, velocity and
 temperature of a two-gas tube from its exact solution with c_p(T) of the
 species, where the shock and the contact stand (the contact in mass and
-in mole fraction), and the range of the mass fractions. The second
+in mole fraction), how far the hottest cell at the contact lies above
+the gases beside it (below 1 K; more points to an energy flux that does
+not carry the enthalpy of the species, section 9.14 of the step page),
+and the range of the mass fractions. The second
 prints the exact end state of a closed vessel of hydrogen and air (the
 equilibrium of H₂ + ½ O₂ ⇌ H₂O at the internal energy of the start) and
 the end state of the run beside it. `python3 tools/check/all_speed.py`
@@ -2665,6 +2669,53 @@ run with `courant = 0.0`, or with another `courant_acoustic`, ends at
 the same fields. `python3 tools/check/all_speed.py` runs the jet with
 the build and the tests and checks that no cell is limited at its end
 and none is hotter than the total temperature of the inlet.
+<a id="low-mach-contact"></a>
+## 403g. Check that a species mixture of variable density carries a contact cleanly: a moving hydrogen–air contact in the low-Mach form
+
+**When.** A low-Mach case with `[species]` and `[energy] density =
+"variable"` in which gases of very different densities meet and move:
+hydrogen or helium released into air, a fuel jet, a purge of a vessel.
+Before trusting the temperatures and velocities at the boundary of the
+two gases, run the contact of the gallery
+([gallery 403g](../gallery/energy.md#low-mach-contact)) with your gases,
+temperatures and time step.
+
+**How.** Copy `examples/cases/flow/hydrogen_air_contact.toml` and change
+the two gases (`[species] names` and the two compositions of
+`initial`), the two temperatures of `[energy] initial` and the inflow
+of `[boundary.xmin]`. Nothing has to be switched on: the energy of a
+mixture convects the enthalpy of the composition the species carry
+through a face, the face density takes the molar mass of that
+composition, and the species rows store ρY conservatively in every
+form (stage AS8c). A sharp contact needs 20 to 40 outer iterations per
+step to close its mass account to 10⁻⁸, up to 60 at a density ratio
+of 14 (both gases at 300 K):
+
+```toml
+[solver]
+outer_iterations = 60
+outer_tolerance = 1e-8
+
+[solver.scalar]
+limiter = "barth-jespersen"   # keeps 0 <= Y <= 1 at a contact of light and heavy gas
+```
+
+**What you get.** `line_axis.csv` along the tube at the end and
+`probes.csv` with the velocity of the air 0.3 m behind the contact at
+every step.
+
+**Check it.**
+
+```
+python3 -m tools.plot.hydrogen_air_contact output output/h2_contact output/h2_contact_300
+```
+
+prints the temperatures at the contact (exact: the two start
+temperatures, no cell outside them) and the range of the air's velocity
+(exact: the inflow speed). Expect about ±2 % of the velocity when the
+two gases have different temperatures and ±0.2 % at one temperature; a
+larger spread, or a temperature outside the two, points to a species
+mixture without these terms (section 9.16 of the step 33 page).
 
 <a id="natural-convection"></a>
 ## 272. Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow

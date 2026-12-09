@@ -4524,11 +4524,14 @@ impl Flow {
 
     /// (ρ_k − ρ)/(ρ Δt) (1/s) per own cell of the density levels k = n and
     /// n − 1 of a time step, with which the species rows store ρY
-    /// conservatively (stage AS7, [`crate::scalar::Scalars::set_species_storage`]);
+    /// conservatively (stage AS7 in the all-speed form, stage AS8c in the
+    /// low-Mach forms, [`crate::scalar::Scalars::set_species_storage`]);
     /// `None` without species, outside a time step or on a deforming mesh.
-    pub(crate) fn compressible_species_storage(&self) -> Option<Vec<[f64; 2]>> {
+    /// In the low-Mach form a hydrogen–air contact carried at 10 m/s
+    /// without it drove the air behind it between 3 and 19 m/s from one
+    /// step to the next.
+    pub(crate) fn species_storage_rates(&self) -> Option<Vec<[f64; 2]>> {
         self.scalars.as_ref()?.species()?;
-        self.compressible.as_deref()?;
         let (_, dt) = self.density_time?;
         // a deforming mesh stores ρ V of each level with its own volume:
         // not covered (its rows store as before)

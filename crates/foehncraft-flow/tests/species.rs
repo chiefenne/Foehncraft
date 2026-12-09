@@ -114,6 +114,81 @@ fn coaxial_jet_closes_the_element_accounts() {
     );
 }
 
+/// The axis of a run of `hydrogen_air_contact.toml` to 5 ms (x, u, T) and
+/// its report, with `set` replaced in the case text.
+fn contact_line(set: &[(&str, &str)], name: &str) -> (FlowReport, Vec<(f64, f64, f64)>) {
+    let mut t = text("hydrogen_air_contact.toml").replace("end_time = 0.02", "end_time = 0.005");
+    for (a, b) in set {
+        assert!(t.contains(a), "{a}");
+        t = t.replace(a, b);
+    }
+    let dir = out(name);
+    let rep = run(&parse(&t), name, &dir, |_| {}).unwrap();
+    let line = std::fs::read_to_string(dir.join("line_axis.csv")).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rows = line.lines().filter(|l| !l.starts_with('#'));
+    let head: Vec<&str> = rows.next().unwrap().split(',').collect();
+    let col = |n: &str| head.iter().position(|h| *h == n).unwrap();
+    let (x, u, temp) = (col("x"), col("u"), col("temperature"));
+    let pts = rows
+        .map(|r| {
+            let f: Vec<f64> = r.split(',').map(|v| v.parse().unwrap()).collect();
+            (f[x], f[u], f[temp])
+        })
+        .collect();
+    (rep, pts)
+}
+
+/// Stage AS8c (step 33 page, section 9.16): a contact of hydrogen at 300 K
+/// and air at 560 K carried along a tube at 10 m/s in the low-Mach form
+/// keeps its two temperatures and its speed (exact: the start state
+/// moves). Without the enthalpy of the species' face composition the air
+/// beside the contact came out up to 587 K; without the conservative
+/// storage of ρY the velocity behind a contact of hydrogen and air at
+/// 300 K jumped between 3 and 19 m/s from one step to the next, and
+/// without the face density of that composition the cells of the contact
+/// moved between 9.1 and 13.1 m/s. Now 300.00 to 560.00 K, within 3 % of
+/// 10 m/s (2.1 % at the most at 5 ms), and at one temperature within 1 %
+/// (0.5 %).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn low_mach_hydrogen_air_contact_stays_sharp() {
+    let (rep, pts) = contact_line(&[], "contact");
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    let (tl, th) = pts
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| {
+            (a.min(q.2), b.max(q.2))
+        });
+    assert!(
+        tl > 299.9 && th < 560.1,
+        "the temperature between {tl:.2} and {th:.2} K"
+    );
+    let (ul, uh) = pts
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| {
+            (a.min(q.1), b.max(q.1))
+        });
+    assert!(
+        ul > 9.7 && uh < 10.3,
+        "the velocity between {ul:.3} and {uh:.3} m/s"
+    );
+    let (rep, pts) = contact_line(
+        &[("initial = \"if(x < x0, 300.0, 560.0)\"", "initial = 300.0")],
+        "contact_300",
+    );
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    let (ul, uh) = pts
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| {
+            (a.min(q.1), b.max(q.1))
+        });
+    assert!(
+        ul > 9.9 && uh < 10.1,
+        "at one temperature the velocity between {ul:.4} and {uh:.4} m/s"
+    );
+}
+
 const BASE: &str = r#"
 case_format = "0.7"
 [mesh.generate]
