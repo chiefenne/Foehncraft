@@ -1645,6 +1645,41 @@ diffuser of Bogar, Sajben & Kroutil.
   the maintainer's decision first (A10 of the step page); the checks use
   the normal-shock relations and the plate correlations only.
 
+## Starting steady all-speed runs (the step per cell)
+
+Found in stage AS9a of step 33 (2026-12-09; section 9.15 of the step
+page): a strong under-expanded jet started from still air.
+
+- **One limited cell must not brake the run.** A ramp of the Courant
+  number that also held every cell back while any cell was limited kept
+  the jet at Co 2 for 500 iterations because of one cell at the outlet.
+  Cut the step of the limited cell alone.
+- **The reference speed needs a cut-off, and not a whole one.** With the
+  local flow speed alone the still air round a jet takes steps a hundred
+  times those of the jet and is clipped at 5000 K within a few
+  iterations; with the largest speed of the run as the cut-off the thin
+  wall cells of a boundary layer take that speed across their thin side
+  and a flat plate needs more than twice the iterations; with a tenth of
+  it the still air cools to 237 K. 0.3 of the largest speed keeps both.
+  The first iteration knows only the speed of the start field: the
+  pressure jump of a face (√(δp/ρ), also towards a boundary's pressure)
+  gives the sound to a total-pressure inlet that opens onto still gas.
+- **Store the total enthalpy, not h.** An energy row whose pseudo-time
+  storage holds h alone runs ahead of the momentum rows that accelerate
+  the gas: the jet reached three times its total temperature. The
+  kinetic part K − Kᵏ goes in as a source with the same step as the
+  momentum rows, which is also why the step on the energy alone (with
+  SIMPLEC's relaxation on the momentum) diverged.
+- **Sums per cell in the cell's order.** A per-cell sum of face values
+  added in the order of the faces is not the same bits on several ranks;
+  sum over each cell's faces (`add_by_cell`). A host decision before an
+  upload must be the same on every rank (the upload swaps the halo): the
+  first positivity uploaded only on the ranks that changed a value, and
+  the halo exchange of the ranks no longer matched.
+- **SIMPLEC keeps its relaxation.** Its under-relaxation is already a
+  step per cell; the step on top made its shock cases two to three times
+  slower.
+
 <a id="hdf5-lock"></a>
 
 ## HDF5 files and started programs

@@ -1551,6 +1551,9 @@ impl Clone for CurvFresh {
 pub(crate) struct PseudoStep {
     /// 1/Δτ_max.
     pub inv_dt: f64,
+    /// 1/Δτ_max per cell in place of `inv_dt` (the step per cell of a
+    /// steady all-speed run, stage AS9a).
+    pub cells: Option<crate::device::Buf>,
     /// 1/c_T.
     pub rate_factor: f64,
 }
@@ -2506,7 +2509,7 @@ impl Turbulence {
     ) -> Result<(Vec<f64>, Vec<f64>)> {
         let nc = self.nc;
         let i = &case.initial;
-        let u0 = i.velocity;
+        let u0 = i.uniform_velocity();
         let speed0 = (u0[0] * u0[0] + u0[1] * u0[1] + u0[2] * u0[2]).sqrt();
         let speed0 = if speed0 > 0.0 { speed0 } else { 1.0 };
         let cells = &geo.cell_centroid[..nc];
@@ -3494,7 +3497,7 @@ impl Turbulence {
                     None if self.eps => (p.rate_factor, Some(self.w.phi), Some(self.k.phi)),
                     None => (p.rate_factor * self.c.beta_star, Some(self.w.phi), None),
                 };
-                dev.pseudo_coefficient(self.pseudo_coef, p.inv_dt, factor, num, den)?;
+                dev.pseudo_coefficient(self.pseudo_coef, p.inv_dt, p.cells, factor, num, den)?;
                 Some(self.pseudo_coef)
             }
             None => None,

@@ -195,6 +195,10 @@ pub struct TwoFluidRestart {
 ///   rebuild points at which it took the solves, and the solves with it
 ///   since the last rebuild point and their iterations, from which the
 ///   budget of the next trial of Jacobi follows.
+/// - `all_speed_local_step` (stage AS9a, a steady run with the step per
+///   cell): the Courant number, R₀ of its ramp (−1: none) and the outer
+///   iterations that limited cells; `all_speed_local_damp` per cell, the
+///   factor of the step that the positivity cut, when one is below 1.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct AllSpeedRestart {
     /// The pressure (relative to the operating pressure, Pa) and ½|u|²
@@ -224,6 +228,13 @@ pub struct AllSpeedRestart {
     /// rebuild point, the solves with it since then and their iterations
     /// (stage AS5).
     pub multigrid_record: Option<[f64; 3]>,
+    /// Steady (stage AS9a): the Courant number of the step per cell, R₀ of
+    /// its ramp (−1: none yet) and the outer iterations that limited
+    /// cells.
+    pub local_step: Option<[f64; 3]>,
+    /// Steady (stage AS9a): the factor of the step per cell that the
+    /// positivity cut (written when one is below 1).
+    pub local_damp: Option<Vec<f64>>,
 }
 
 /// The variable density of a run in a restart file (stage 7c; written
@@ -635,6 +646,15 @@ mod io {
                         .create("all_speed_shock_hold")?
                         .write_raw(h)?;
                 }
+                if let Some(l) = &a.local_step {
+                    g.new_attr::<f64>()
+                        .shape([3])
+                        .create("all_speed_local_step")?
+                        .write_raw(l)?;
+                }
+                if let Some(v) = &a.local_damp {
+                    ds(&g, "all_speed_local_damp", v)?;
+                }
             }
         }
         std::fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))?;
@@ -1015,6 +1035,15 @@ mod io {
                     }
                     Err(_) => None,
                 },
+                local_step: match g.attr("all_speed_local_step") {
+                    Ok(a) => {
+                        let v = a.read_raw::<f64>()?;
+                        ensure!(v.len() == 3, "all_speed_local_step has {} values", v.len());
+                        Some([v[0], v[1], v[2]])
+                    }
+                    Err(_) => None,
+                },
+                local_damp: opt("all_speed_local_damp")?,
             })
         } else {
             None

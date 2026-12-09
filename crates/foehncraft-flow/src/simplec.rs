@@ -367,6 +367,9 @@ pub struct Settings {
     pub coupled: crate::coupled::CoupledSettings,
     /// The pseudo-time steps of a steady run (`[solver.pseudo_time]`).
     pub pseudo_time: crate::coupled::PseudoTimeSettings,
+    /// The positivity of a steady all-speed run (`[solver.limits]`, step 33,
+    /// stage AS9a, D451).
+    pub limits: crate::local_step::LimitSettings,
     /// The passive scalars (`[solver.scalar]`, D51).
     pub scalar: crate::scalar::ScalarSettings,
     /// The energy equation (`[solver.energy]`, stage 7a1): the settings of
@@ -529,6 +532,7 @@ impl Default for Settings {
             pressure: PressureSettings::default(),
             coupled: crate::coupled::CoupledSettings::default(),
             pseudo_time: crate::coupled::PseudoTimeSettings::default(),
+            limits: crate::local_step::LimitSettings::default(),
             scalar: crate::scalar::ScalarSettings::default(),
             energy: crate::scalar::ScalarSettings::default(),
             turbulence: crate::turbulence::TurbulenceSettings::default(),
@@ -697,6 +701,7 @@ impl Settings {
                 "[solver] algorithm = \"piso\" is transient and needs a [time] table"
             );
             self.pseudo_time.validate()?;
+            self.limits.validate()?;
             if alg == Algorithm::Coupled {
                 self.coupled.validate()?;
                 crate::need!(
@@ -1287,6 +1292,9 @@ pub struct Flow {
     /// momentum time terms) and Δt of the current time step (`None` in a
     /// steady run): the mass source V ∂ρ/∂t of the continuity.
     pub(crate) density_time: Option<([f64; 3], f64)>,
+    /// The step per cell and the positivity of a steady all-speed run
+    /// (step 33, stage AS9a).
+    pub(crate) local: Option<Box<crate::local_step::LocalStep>>,
     /// The mass source V ∂ρ/∂t per cell on the device (the continuity
     /// residual adds it).
     density_source: Option<Buf>,
@@ -1926,6 +1934,7 @@ impl Flow {
             vof: None,
             two_fluid: None,
             density_time: None,
+            local: None,
             grid: None,
             density_source: None,
             vof_mass_source: false,
@@ -2147,6 +2156,13 @@ impl Flow {
         // the kept hierarchies of the momentum sweeps belong to later
         // matrices
         self.sweep = Default::default();
+        // a steady run of the all-speed form (stage AS9a): the density of
+        // the state put back (a time step takes its own back,
+        // `density_step_back`)
+        if self.compressible.is_some() && self.density_time.is_none() {
+            self.local_step_rewind();
+            self.refresh_density()?;
+        }
         self.refresh_buoyancy()?;
         self.update_boundaries()?;
         self.gradients()?;
@@ -3082,8 +3098,15 @@ impl Flow {
         // current iterate as the old level: Y = ṁ − ρ ū·S into the scratch
         // `w.mc` (free until the corrections)
         let t = Instant::now();
-        let step = self.buoyancy_step();
-        res.pseudo_step = step;
+        // the step per cell of a steady all-speed run (step 33, stage AS9a,
+        // D450, D452) in place of the buoyancy step
+        let local = self.local_step_prepare()?;
+        let step = if local.is_some() {
+            Some(1.0)
+        } else {
+            self.buoyancy_step()
+        };
+        res.pseudo_step = step.filter(|_| local.is_none());
         let w = self.w;
         let time = match step {
             Some(dt) => {
@@ -3091,10 +3114,15 @@ impl Flow {
                 self.dev.mass_flux(&a, w.mc)?;
                 self.dev
                     .scaled_difference(w.mc, 1.0, self.f.mass_flux, w.mc)?;
+                // (the shock flux of the all-speed form is no part of it)
+                if local.is_some() {
+                    self.compressible_shock_memory(w.mc, 1.0)?;
+                }
                 self.dev.lincomb(w.relax, 1.0 - alpha, w.mc, 0.0, w.mc)?;
                 Some(TimeTerms {
                     a: [1.0, 1.0, 0.0],
                     dt,
+                    inv_dt: local,
                     u_old: self.f.u,
                     u_old2: self.f.u,
                     explicit: (0.0, self.f.u),
@@ -3151,6 +3179,7 @@ impl Flow {
         self.turbulence_step(None)?;
         self.solve_scalars(None, &mut res)?;
         self.compressible_residual(res.max(), self.iteration);
+        self.local_step_finish(res.max());
         Ok(res)
     }
 
@@ -3344,6 +3373,9 @@ impl Flow {
         let Some(t) = self.fluid_temperature_with_halo()? else {
             return Ok(());
         };
+        // the positivity of a steady all-speed run (step 33, stage AS9a,
+        // D451): falls of p and T cut to `[solver.limits]`
+        let t = self.positivity_fields(t)?;
         let tb = self.fluid_boundary_temperature(&t)?;
         // the molar mass of a species mixture (SF1)
         let molar = self.scalars.as_ref().and_then(|s| s.species_molar_factor());

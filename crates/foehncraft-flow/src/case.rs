@@ -190,10 +190,13 @@ impl Default for FlowSection {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct InitialSection {
-    /// Start velocity (m/s).
-    pub velocity: [f64; 3],
-    /// Start pressure (Pa).
-    pub pressure: f64,
+    /// Start velocity (m/s): numbers, or expressions of x, y, z and the
+    /// case constants (step 33, stage AS9a), e.g. a jet that is already
+    /// there.
+    pub velocity: crate::expr::Vector,
+    /// Start pressure (Pa): a number, or an expression of x, y, z and the
+    /// case constants (stage AS9a).
+    pub pressure: crate::expr::Scalar,
     /// Start from potential flow (D52) instead of `velocity`: the
     /// irrotational velocity that carries the inflow through the domain to
     /// the pressure boundaries, from one Laplace solve with the pressure
@@ -224,6 +227,26 @@ pub struct InitialSection {
     /// 2/3, isotropy; in (0, 2]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zeta: Option<f64>,
+}
+
+impl InitialSection {
+    /// The uniform part of the start velocity: the numbers (0 for an
+    /// expression; [`crate::start::flow_fields`] sets the field of an
+    /// expression).
+    pub fn uniform_velocity(&self) -> [f64; 3] {
+        std::array::from_fn(|i| self.velocity[i].number().unwrap_or(0.0))
+    }
+
+    /// The uniform start pressure: the number (0 for an expression, whose
+    /// field [`crate::start::flow_fields`] sets).
+    pub fn uniform_pressure(&self) -> f64 {
+        self.pressure.number().unwrap_or(0.0)
+    }
+
+    /// The start velocity or the start pressure is an expression.
+    pub fn has_expressions(&self) -> bool {
+        self.velocity.iter().any(crate::expr::Scalar::is_expr) || self.pressure.is_expr()
+    }
 }
 
 /// `[pressure]`
@@ -768,10 +791,12 @@ pub struct OutputSection {
     pub wall_csv: bool,
     /// Sample lines.
     pub lines: Vec<Line>,
-    /// Transient: write `fields_<step>.vtkhdf` every N steps (0: none; the
-    /// final fields are `fields.vtkhdf`).
+    /// Write `fields_<step>.vtkhdf` every N time steps, in a steady run
+    /// every N outer iterations (0: none; the final fields are
+    /// `fields.vtkhdf`).
     pub fields_every: usize,
-    /// Transient: also write the fields at these steps.
+    /// Also write the fields at these time steps (steady: outer
+    /// iterations).
     pub fields_at: Vec<usize>,
     /// Transient: write `fields_<step>.vtkhdf` every this much simulated
     /// time (s), at the multiples of it; the time step is shortened to
@@ -3323,14 +3348,14 @@ pub fn run_steered(
         let p0 = if reference_cell.is_some() {
             case.pressure.reference_value
         } else {
-            case.initial.pressure
+            case.initial.uniform_pressure()
         };
         let mut fl = Flow::new(
             disc,
             arrays,
             phys,
             case.solver.clone(),
-            case.initial.velocity,
+            case.initial.uniform_velocity(),
             p0,
             reference_cell,
             &crate::simplec::Target {
@@ -3429,7 +3454,7 @@ pub fn run_steered(
                 &case,
                 &mesh,
                 &geo,
-                case.initial.velocity,
+                case.initial.uniform_velocity(),
                 p0,
                 reference_cell.is_some(),
             )? {
@@ -3692,6 +3717,7 @@ pub fn run_steered(
                 Err(e) if divergence::is_divergence(&e, &mut fl) => {
                     // D63: the last valid state, the snapshot and the report
                     lg.line(&crate::console::tagged("error", &format!("{e:#}")));
+                    let first_error = diag::of_error(&e);
                     let at = fl.iteration();
                     let ctx = divergence::Context {
                         name,
@@ -3762,6 +3788,7 @@ pub fn run_steered(
                             )
                         }
                     };
+                    let e = divergence::keep_code(&first_error, e);
                     lg.sync(&mut steer.record);
                     steer.record.flush();
                     std::fs::write(out.join("flow.log"), &lg.text)?;
@@ -3797,6 +3824,16 @@ pub fn run_steered(
                         crate::phase::LEVEL_TOLERANCE,
                         case.solver.tolerance.max(1e-9),
                     );
+            }
+            // the positivity of a steady all-speed run (step 33, stage AS9a,
+            // D451): an outer iteration that limited a cell is not converged
+            if let Some((c, _)) = fl.limit_counts()
+                && c.any()
+            {
+                done = false;
+                if it == first + 1 || it % case.solver.log_every == 0 {
+                    lg.warn(&crate::local_step::limit_line(&c, it));
+                }
             }
             // the coupling residual of the circuit behind the walls (SF7c)
             if let Some(w) = walls.as_mut() {
@@ -4032,7 +4069,14 @@ pub fn run_steered(
             } else {
                 restart_asked
             };
-            if req.result && li == last {
+            // a steady run writes its fields every `fields_every` outer
+            // iterations and at `fields_at` too (step 33, stage AS9a), so
+            // that a run on its way to a failure shows its path
+            let o = &case.output;
+            let fields_due = o.vtkhdf
+                && ((o.fields_every > 0 && it.is_multiple_of(o.fields_every))
+                    || o.fields_at.contains(&it));
+            if (req.result || fields_due) && li == last {
                 // as for the ledger: the run goes on from the boundary
                 // values and gradients it had (D31)
                 let lagged = fl.lagged()?;
@@ -4269,6 +4313,34 @@ pub fn run_steered(
                 },
             );
             f.push_kv("Largest scaled residual", crate::console::sci3(res.max()));
+            // the step per cell and the positivity (step 33, stage AS9a)
+            if let Some((co, lo, hi)) = fl.local_step_report() {
+                f.push_kv(
+                    "Pseudo-time step per cell",
+                    format!(
+                        "Courant number {}, {} to {} s (last iteration)",
+                        crate::console::sci3(co),
+                        crate::console::sci3(lo),
+                        crate::console::sci3(hi)
+                    ),
+                );
+            }
+            if let Some((c, n)) = fl.limit_counts()
+                && n > 0
+            {
+                f.push_kv(
+                    "Positivity limits",
+                    format!(
+                        "{n} outer iteration{} limited cells; last iteration: {}",
+                        if n == 1 { "" } else { "s" },
+                        if c.any() {
+                            crate::local_step::limit_summary(&c)
+                        } else {
+                            "none".to_string()
+                        }
+                    ),
+                );
+            }
             if let Some(dt) = res.pseudo_step {
                 f.push_kv(
                     "Pseudo-time step",

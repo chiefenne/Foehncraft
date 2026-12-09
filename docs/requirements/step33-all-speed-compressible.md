@@ -301,6 +301,7 @@ another meaning.
 | `CMP010` | note | AS1 | The acoustic Courant number is above one with BDF1 or BDF2: sound waves are damped; a smaller time step keeps them (`time.max_acoustic_cfl` from AS3). Listed in the limitations of the run (D199), not as a warning |
 | `CMP011` | error | AS3c | A velocity inlet with `pressure` (a supersonic inflow) whose inflow normal to some of its faces is subsonic: the message gives the number of faces and the lowest Mach number. A subsonic inflow takes its pressure from the domain: remove `pressure`, or use a total-pressure or a mass-flow inlet |
 | `CMP012` | note | AS3c | The inflow through faces of a velocity inlet without `pressure` is supersonic: the pressure of those faces is extrapolated from the cells and nothing fixes it. Listed in the limitations of the run (D199) with the number of faces; `pressure` on the inlet gives the missing quantity |
+| `CMP013` | warning | AS9a | The positivity of a steady all-speed run (`[solver.limits]`, D451) acted in an outer iteration: falls of the absolute pressure or the temperature cut to `positivity_rate`, values set to a limit; the step of those cells was halved. The message gives the counts and the cell with the largest fall; a run that still limits in its last outer iteration is not converged |
 
 ENE004 (Mach number above 0.3 with the low-Mach density) stays and gains
 the fix `energy.density=compressible` once AS2 is merged. The validated
@@ -377,6 +378,7 @@ its steps to it.
 | AS5 | GPU backends on one rank, the compressible terms assembled on the host; parity with the CPU (to rounding) and the timing on the T4; the pressure preconditioner and the iterations of a solve chosen by the solver (section 9.11). Device kernels for the compressible terms and GPUs on ranks moved to a later stage | V13 | built 2026-12-05; the maintainer's Mac check passed all 67 steps and his second Colab GPU run all 16 (2026-12-06); merged into dev-integration |
 | AS7 | Species and reacting flows on the compressible density: the gas constant, c_p(T), γ and h_s of the composition of every cell, the mass fractions through the shock flux, the reactor of a cell at its own pressure; the exact Riemann problem of two gases (section 9.12). Sprays and fog, the chemistry on the GPU and mixtures of real gases moved to a later stage | V12, V16 | built 2026-12-09, waits for the maintainer's test |
 | AS8 | Turbulence in the all-speed form: the RANS models with the static pressure (⅔ρk left out), the viscous heating of the turbulent layer in the total energy, flat plates at Mach 0.2 and 0.8, the transonic diffuser with weak and strong shock (section 9.13). Wall functions with the compressible log law and compressibility corrections of the k equation moved to a later stage | V4 weak and strong (numbers of the code; the comparison with the measurements waits for the maintainer, A10) | built 2026-12-09, waits for the maintainer's test |
+| AS9a | The jet start (D450 to D452): the pseudo-time step per cell of steady coupled runs with the total enthalpy on the step, the positivity of steady runs (CMP013), start velocity and pressure as expressions, fields of steady runs at chosen iterations, the CMP003 report with the temperature and the lowest cell (section 9.15). The Mach disk V10 stays in AS9 | the jet started from still air; the coupled steady cases again | built 2026-12-09, waits for the maintainer's test |
 | AS9 | Under-expanded jet; poppet valve on a flow bench and in blow-down (needs the engine mesher) | V9, V10 | not sized yet |
 | AS10 | Far field, plenum, liquids with a sound speed (water hammer), the semi-implicit variant | V11 | not sized yet |
 
@@ -1961,6 +1963,139 @@ The RANS models run in the all-speed form: `[turbulence] model` =
   (y⁺ ≤ 4). Compressibility corrections of the k equation; the turbulence
   models of the all-speed form on several ranks and on the GPU (not
   run); the comparison of V4 with the measurements (A10).
+
+### 9.15 Stage AS9a as built (2026-12-09)
+
+The afterburner plume of the 2.0 picture (a reservoir at 13.9 times the
+ambient pressure and 1710 K) could not be started in a steady run: with
+the global pseudo-time step of D177 every attempt stopped with a negative
+pressure (CMP003), the first in its second outer iteration. The
+maintainer's cards of 2026-12-09 (D450 to D452) asked for a stage before
+AS9 with the items of the gap list that a start from rest needs.
+
+- **The step per cell (D450, D452).** A steady run of the all-speed form
+  with the coupled algorithm marches every cell P at its own Courant
+  number (local time stepping):
+
+  ```text
+  1/Δτ_P = (1/V_P) Σ_f ( |ṁ_f|/ρ_f + U_f |S_f| ) / Co_f
+  U_f    = min(c_f, max(|u|_f, 0.3 U_max, 10⁻³ c_f, √(|δp_f|/ρ_f)))
+  Co_f   = Co_a + (Co − Co_a)(1 − U_f/c_f),   Co_a = min(Co, courant_acoustic)
+  ```
+
+  U_f is the reference speed of low-Mach preconditioning (Weiss & Smith
+  1995): the pressure equation carries the sound, so slow flow marches at
+  its own speed with `courant` (200) and the faces where U_f is the speed
+  of sound take `courant_acoustic` (20). U_max is the largest flow speed
+  of the run (ranks: the largest of all); δp_f the pressure jump across
+  the face, or from the cell to the pressure of a boundary face, so that a
+  wave in still gas and a total-pressure inlet that opens onto still gas
+  march at the speed of sound from the first iteration. Symmetry faces are
+  left out (on a mesh of one layer they would tie the step to the
+  thickness); the viscous rate is left out (the diffusion is implicit; in
+  the gas film, whose viscous rate is a thousand times its convective one,
+  a step with it did not converge in 2000 iterations). The Courant number
+  ramps by switched evolution relaxation (Mulder & van Leer 1985),
+  Co_n = Co_start R₀/R_n between `courant_start` (2) and `courant`.
+- **Every equation takes the step.** The momentum rows ρ_P V_P/Δτ_P with
+  the current iterate as the old level (D_P, the Rhie–Chow pseudo-time
+  term and the diagonal D̂ of the coupled preconditioner hold the step of
+  the cell); the continuity rows ψ_P V_P/Δτ_P; the energy row the total
+  enthalpy, ρ_P V_P/Δτ_P ((h + K) − (h + K)ᵏ) with K = ½|u|², as
+  (ρc_p)_P V_P/Δτ_P on the row and the kinetic part as a source
+  (`[solver.pseudo_time] energy`); the turbulence equations
+  min(Δτ_P, c_T T) with Δτ_P from the convective rates alone (they carry
+  no sound). Every term acts on the increment and vanishes at
+  convergence: the converged result is that of the global step.
+- **SIMPLEC and SIMPLE keep their relaxation.** Their under-relaxation is
+  already a step per cell, ρV/Δτ_P = (1 − α)/α a_P. With the step above as
+  well every shock check of SIMPLEC took two to three times the outer
+  iterations (the wedge 1635 in place of 596, the plane nozzle did not
+  converge in 2000) and lived only by the limits; with the step on the
+  energy alone the wedge diverged in 50 outer iterations, because the
+  kinetic source then takes the change of a velocity that did not march
+  with the same step. D452 asked for the step in every steady all-speed
+  run; the maintainer kept the narrower default (card "Coupled only,
+  SIMPLEC relaxes", 2026-12-09).
+- **Positivity (D451).** After every density refresh of a steady
+  all-speed run (any algorithm) a cell whose absolute pressure or
+  temperature falls by more than `[solver.limits] positivity_rate` (0.2)
+  takes exactly that fall, and values beyond `pressure_min` (10⁻³ of the
+  operating pressure), `temperature_min` (10 K) and `temperature_max`
+  (5000 K) are set to them. The step of such a cell is halved (down to
+  1/32) and doubles back after an outer iteration without a limit. The
+  counts and the cell with the largest fall are reported (CMP013,
+  warning) and in `flow.json` (`density.compressible.local_step`: the
+  Courant number, the range of Δτ_P, the outer iterations that limited
+  cells and the counts of the last one); a run that still limits in its
+  last outer iteration is not converged.
+- **Start fields, output, failures.** `[initial] velocity` and `pressure`
+  take expressions of x, y and z (a jet core in still air); a steady run
+  writes `fields_every` and `fields_at`. CMP003 checks the temperature as
+  well as the pressure, names the lowest cell, counts the cells, says
+  which pressure solves stopped at their limit, and the run leaves the
+  last valid fields and the report of a diverged run (D63).
+- **Restart and ranks.** The restart file keeps the Courant number, R₀,
+  the count of limited iterations (`all_speed_local_step`) and the factors
+  of the cut cells (`all_speed_local_damp`); the coupled cavity continues
+  bit for bit. The sums of the face rates run per cell over its faces in
+  the cell's order, and a rank uploads the limited fields whenever any
+  rank changed one (the uploads swap the halo): the gas film runs on two
+  and four ranks byte for byte as on one.
+- **The check case.** `underexpanded_jet_start.toml`: a plane
+  converging–diverging nozzle (exit Mach 2.0, `examples/meshes/jet_plume.py
+  --small`, 31 284 cells) at p₀ = 1 408 349 Pa and T₀ = 1709.7 K opens into
+  a box of still air at 1 bar and 300 K; k-ω SST, the hybrid flux, the
+  coupled algorithm. The run takes 2000 outer iterations in 11 minutes
+  (three threads). The first iteration cuts the temperature fall of 266
+  cells at the inlet (the largest speed of the run is not known before
+  it); the limits then act during the start, while the jet head crosses
+  the box (468 outer iterations with a limit, the last logged at 500,
+  two values clipped at 350), and none at the end. The residuals fall to
+  3·10⁻⁴ (momentum) and 3 to 4·10⁻⁵ (continuity, k, ω) at 2000: a
+  turbulent plume with a nearly steady mean. Peak Mach 2.96, lowest
+  pressure 40.9 kPa, as a run with a fixed acoustic Courant number of 20;
+  the hottest cell 1704.7 K against T₀ = 1709.7 K, the coldest 298.3 K.
+  With the automatic global step of D177 the case stopped with CMP003 in
+  its second outer iteration. No reference data: the
+  Mach disk against measurements is V10 (AS9).
+- **The steady all-speed cases again (D452).** The coupled cases changed:
+  the gas film 36, 98 and 315 outer iterations on its three meshes (27, 74
+  and 247 with the global step; the same mass flows), the TMR plate at
+  Mach 0.8 848 (906; the same recovery factor and friction to the bands of
+  AS8), the coupled cavity at Mach 0.003 the same flow as SIMPLEC. The
+  SIMPLEC cases (wedge, expansion corner, nozzles, real-gas nozzles, the
+  cavity, the plate at Mach 0.2 and the diffuser) keep their numbers.
+- **Found on the way.** (1) A first form of the ramp also braked the
+  Courant number of every cell while any cell was limited: one cell at
+  the outlet held the whole jet at Co 2 for 500 iterations; the brake now
+  acts per cell only. (2) With the flow speed alone as the reference the
+  still air round the jet took steps a hundred times those of the jet,
+  and in the first iteration the largest speed of the run was the 20 m/s
+  of the start field: thousands of cells were clipped at 5000 K. The cut-off
+  U_max and the pressure jump δp took that away. (3) With the whole of
+  U_max as the cut-off the thin wall cells of a boundary layer took the
+  step of that speed across their thin side, and the plate at Mach 0.8
+  needed more than 2000 outer iterations; with 0.1 U_max the still air of
+  the jet cooled to 237 K. 0.3 U_max keeps both (848 iterations; the air
+  above 296 K). (4) With the storage of h alone the energy row ran ahead
+  of the momentum rows and the jet reached a total temperature of
+  5581 K, three times that of its reservoir; the old global step also
+  overshot by about 13 %. The storage of the total enthalpy keeps every
+  cell below T₀.
+- **Tests.** `gas_film_follows_the_square_root_law` (the step at its
+  Courant number and no cell limited at the end; SIMPLEC without a step),
+  `start_fields_take_expressions`,
+  `supersonic_inflow_without_its_pressure_is_listed` (the CMP003 report
+  with the solves at their limit), `steady_restart_continues_bit_identically`
+  and `ranks_find_the_bits_of_one_rank` with the step, and the unit tests
+  of the limits in `local_step.rs`. The check script runs the jet case
+  (no cell limited at the end, no cell above T₀ or below 250 K, Mach 2.5
+  to 3.5) and draws its pictures.
+- **Moved.** The Mach disk against measurements (V10) and the poppet valve
+  stay in AS9; the far field in AS10; the step on several ranks with a jet
+  and on the GPU (the step is computed on the host) are not run; the
+  Courant numbers are not tuned beyond the cases here.
 
 ## 10. Checks
 

@@ -120,6 +120,8 @@ FLOW = {
         "hydrogen_bubble_shock",
         # the transonic diffuser with k-ω SST (step 33, stage AS8, check V4; twelve minutes)
         "sajben_diffuser",
+        # an under-expanded jet started from still air (step 33, stage AS9a; nine minutes)
+        "underexpanded_jet_start",
         # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3);
         # wall boiling in the Bartolomei tube (MP4)
         "vof_dam_break", "vof_scriven", "vof_film_boiling",

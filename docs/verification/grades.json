@@ -1231,7 +1231,7 @@
     "the energy equation stays segregated: where the gas conducts well on thin cells the temperature is solved without under-relaxation ([solver.energy] relaxation = 1.0), else the heat balance is still open when the flow has converged (ENE007, BAL004; the gas film)",
     "the error norms of the gas film stop falling at 10⁻³: within one gap height of the outlet the flow adjusts to the outlet condition, which the film solution does not satisfy",
     "on cells several hundred times longer than high the pressure block does not converge (BiCGStab with the multigrid of the symmetric part); the run stops with CMP003",
-    "the outer iterations grow with the mesh (27, 74, 247 on the three meshes of the gas film) with the automatic pseudo-time step; not studied (no speed work without a go)"
+    "the outer iterations grow with the mesh (36, 98, 315 on the three meshes of the gas film with the step per cell; 27, 74, 247 with the automatic global step); not studied (no speed work without a go)"
    ],
    "range": {
     "mach": [
@@ -1421,6 +1421,42 @@
      1.4
     ]
    }
+  },
+  {
+   "id": "compressible.local_step",
+   "title": "Pseudo-time step per cell of steady all-speed runs of the coupled algorithm, with the total enthalpy on the step (stage AS9a)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no reference data of the jet: the Mach-disk check V10 (measured positions) comes with stage AS9",
+    "the turbulent plume of the check case does not converge below about 10⁻⁴ (a mean that is nearly steady); the nearly inviscid (laminar) plume does not become steady at all: its shear layers keep cells limited",
+    "the gas film takes about 30 % more outer iterations than with the global step (315 against 247 on the finest mesh)",
+    "SIMPLEC and SIMPLE keep their relaxation (D452 asked for the step in every steady all-speed run): with the step as well their shock checks took two to three times the outer iterations, with the step on the energy alone the wedge diverged; the maintainer kept the narrower default (D452, card of 2026-12-09)",
+    "the first outer iteration of the jet cuts the temperature fall of about 270 cells at the inlet: the reference speed of the run is not known before it",
+    "not run on several ranks with a jet, nor on the GPU (the step is computed on the host)"
+   ],
+   "range": {
+    "mach": [
+     0.0,
+     3.0
+    ]
+   }
+  },
+  {
+   "id": "compressible.limits",
+   "title": "Positivity of steady all-speed runs: falls of pressure and temperature cut, values clipped, the step of those cells cut (stage AS9a)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the limits are not physics: a run that limits cells in its last outer iteration is not converged (CMP013, flow.json local_step)",
+    "time steps are not limited; the positivity acts in steady runs only",
+    "the step of a limited cell is halved down to 1/32: a cell limited in every outer iteration holds back only itself, not the run"
+   ],
+   "range": {}
   },
   {
    "id": "rotating.mrf",

@@ -1,5 +1,5 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS5, AS7 and AS8) on this machine.
+stages AS1 to AS5, AS7, AS8 and AS9a) on this machine.
 
     python3 tools/check/all_speed.py
     python3 tools/check/all_speed.py --gpu    (on a machine with an NVIDIA GPU, stage AS5)
@@ -17,15 +17,16 @@ velocities a thousandth apart, with the pressure solves left to the
 solver; hydrogen and air: a shock tube of two gases, a closed vessel that
 burns to its equilibrium, a sound pulse in the mixture and a shock on a
 cylinder of hydrogen; k-ω SST on the TMR flat plate at Mach 0.2 and 0.8
-and in the transonic diffuser with a weak and a strong shock) and their
-pictures, and prints one line per step:
+and in the transonic diffuser with a weak and a strong shock; a strong
+under-expanded jet started from still air with the pseudo-time step per
+cell) and their pictures, and prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
 pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-twelve picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+thirteen picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -1131,6 +1132,37 @@ def sajben(folder, separated):
     return judge
 
 
+# the jet start (stage AS9a): the total temperature of the nozzle's reservoir (K)
+JET_TOTAL_TEMPERATURE = 1709.7
+
+
+def jet_start(result, solves):
+    """The under-expanded jet started from still air (stage AS9a): the run ends without a failure, no cell
+    is limited in its last outer iteration (a run that still limits is not converged), no cell is hotter
+    than the total temperature of the reservoir (to 0.5 %) or colder than 250 K (the air is at 300 K), the
+    plume reaches Mach 2.5 to 3.5 in its first shock cell, and the step per cell has ramped to its
+    Courant number. No reference data: the Mach-disk check V10 is stage AS9."""
+    s = solves[0]
+    c = s["density"]["compressible"]
+    ls = c["local_step"]
+    t = next(x for x in s["scalars"] if x["name"] == "temperature")
+    mach = s["density"]["mach_max"]
+    last = ls["last_pressure_limited"] + ls["last_temperature_limited"] + ls["last_clipped"]
+    checks = [
+        ("no cell limited at the end", last == 0),
+        ("no cell above the total temperature", t["max"] <= 1.005 * JET_TOTAL_TEMPERATURE),
+        ("no cell below 250 K", t["min"] >= 250.0),
+        ("Mach 2.5 to 3.5", 2.5 <= mach <= 3.5),
+        ("pressure above a fifth of the ambient", c["pressure_min"] > 0.2 * c["operating_pressure"]),
+        ("the step at its Courant number", ls.get("courant") == 200.0),
+    ]
+    ok, missed = all_of(checks)
+    return ok, (
+        f"Mach {mach:.2f} at most, T {t['min']:.0f} to {t['max']:.0f} K, lowest p {c['pressure_min'] / 1e3:.1f} kPa, "
+        f"cells limited in {ls['iterations_limited']} of {s['iterations']} it., {last} at the end{missed}"
+    )
+
+
 def restart(case_file, at, folder, settings=()):
     """A step that runs a case to its end and again from its restart file
     of step `at` (stage AS4c): both ends have the same bytes."""
@@ -1344,7 +1376,7 @@ def main():
         finish()
         return
     print(
-        f"All-speed compressible solver check (step 33, AS1 to AS5, AS7 and AS8). Logs and results: {shown(WORK)}/. "
+        f"All-speed compressible solver check (step 33, AS1 to AS5, AS7, AS8 and AS9a). Logs and results: {shown(WORK)}/. "
         "About an hour after the build.\n"
     )
     flow_tests = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
@@ -1354,10 +1386,10 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(55))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(56))
         step(
             "limitation and diagnostic tests",
-            flow_tests + ["--lib", "--", "limitations", "diag", "first_law::tests::total_energy"],
+            flow_tests + ["--lib", "--", "limitations", "diag", "first_law::tests::total_energy", "local_step"],
             tests(LIB_TESTS),
         )
         # stage AS4 changed how a deforming mesh starts a time step with a variable density (a fix of
@@ -1560,6 +1592,12 @@ def main():
             *case("sajben_diffuser", sajben("sajben_strong", True), "sajben_strong",
                   ["boundary.outlet.pressure=97216.0"]),
         )
+        # stage AS9a: the jet from still air with the step per cell (the plume is nearly steady, so the
+        # run does not converge; the start leaves the balances of mass and energy open)
+        step(
+            "jet start from still air",
+            *case("underexpanded_jet_start", jet_start, allowed=("BAL001", "BAL004")),
+        )
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -1633,6 +1671,11 @@ def main():
             plot + ["tools.plot.sajben_diffuser", out("pictures"), out("sajben_weak"), out("sajben_strong")],
             pictures(["sajben_diffuser_mach.png", "sajben_diffuser_turbulence.png"]),
         )
+        step(
+            "pictures of the jet start",
+            plot + ["tools.plot.jet_start", out("pictures"), out("underexpanded_jet_start")],
+            pictures(["jet_start_mach.png", "jet_start_temperature.png"]),
+        )
     finish()
 
 
@@ -1653,9 +1696,9 @@ def finish():
     print(f"ALL {len(results)} STEPS PASSED" + (" (only the chosen steps)" if only else ""))
 
 
-# the unit tests of the run limitations, of the diagnostic codes and of the
-# first-law table of the total energy (at least this many)
-LIB_TESTS = 9
+# the unit tests of the run limitations, of the diagnostic codes, of the
+# first-law table of the total energy and of the positivity limits (at least this many)
+LIB_TESTS = 13
 FOEHN = ""
 SM = ""
 

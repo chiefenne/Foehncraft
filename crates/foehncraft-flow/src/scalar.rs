@@ -1319,6 +1319,10 @@ pub struct Scalars {
     species_storage: Option<Vec<[f64; 2]>>,
     /// S_u and S_p of the species rows with that storage, per field.
     storage_bufs: BTreeMap<usize, (Buf, Buf)>,
+    /// The pseudo-time coefficient ρ c_p V/Δτ_P per cell of the energy
+    /// equation in a steady all-speed run with a step per cell (step 33,
+    /// stage AS9a); `None`: the steady energy row without one.
+    pub(crate) energy_pseudo: Option<Buf>,
 }
 
 /// The liquid the fog hands over to parcels in a time step (fog track C3,
@@ -1680,6 +1684,7 @@ impl Scalars {
             shock_mass: None,
             species_storage: None,
             storage_bufs: BTreeMap::new(),
+            energy_pseudo: None,
         };
         let cells: Vec<[f64; 3]> = geo.cell_centroid[..nc].to_vec();
         s.set_values(dev, &cells, 0.0, true)?;
@@ -2215,6 +2220,11 @@ impl Scalars {
                     }
                     _ => (su, sp),
                 };
+                // the step per cell of a steady all-speed run (stage AS9a):
+                // the energy equation marches with the momentum equations
+                let energy_pseudo = self
+                    .energy_pseudo
+                    .filter(|_| f.energy.is_some() && time.is_none());
                 dev.scalar_rows(&ScalarRowArgs {
                     cp: w_cp,
                     cn: w_cn,
@@ -2227,7 +2237,7 @@ impl Scalars {
                     time,
                     fix: frozen,
                     positive: false,
-                    pseudo: None,
+                    pseudo: energy_pseudo,
                     capacity,
                     val: w_val,
                     rhs: w_rhs,
@@ -2252,7 +2262,7 @@ impl Scalars {
                         s.max_iter,
                     )?
                 } else {
-                    let scale = dev.scalar_scale(f.phi, w_rhs, w_diag, alpha, None)?;
+                    let scale = dev.scalar_scale(f.phi, w_rhs, w_diag, alpha, energy_pseudo)?;
                     let amg = s.preconditioner == ScalarPreconditioner::Reduction
                         && match dev.reduction_setup_slot(
                             SCALAR_SLOT,

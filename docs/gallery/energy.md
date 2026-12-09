@@ -36,6 +36,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 397m | [Carbon dioxide at 100 bar as a real gas: the equations of Peng–Robinson and Soave–Redlich–Kwong in a shock tube and a nozzle](#all-speed-real-gas) | step 33 | `density = { form = "peng-robinson" }` or `"soave-redlich-kwong"` with `density = "compressible"`, field `compressibility_factor`, `flow.json` `real_gas`, first-law rows `real-gas enthalpy departure`, CMP009 |
 | 403a | [Hydrogen and air in the all-speed form: a shock rolls up a cylinder of hydrogen, a hydrogen-driven shock tube, and a closed vessel that burns to its exact equilibrium](#all-speed-species) | step 33 | `[species]` and `[chemistry]` with `density = "compressible"`, `[analytic]` `right_gas_constant`, `right_heat_capacity_ratio`, sound-pulse `density`, `tools/plot/two_gas_tube_exact.py`, `tools/plot/closed_vessel_exact.py` |
 | 403b | [A transonic diffuser with k-ω SST: a weak and a strong shock, and the layer that separates behind the strong one](#all-speed-turbulence) | step 33 | `[turbulence]` with `density = "compressible"`, `examples/meshes/sajben.py`, `tools/plot/sajben_diffuser.py` |
+| 403d | [An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive](#all-speed-jet-start) | step 33 | `[solver.pseudo_time]` `courant`, `courant_acoustic`, `courant_start`, `energy`, `[solver.limits]`, expressions in `[initial]` `velocity` and `pressure`, steady `fields_at`, `flow.json` `local_step`, CMP013, `examples/meshes/jet_plume.py`, `tools/plot/jet_start.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -1190,8 +1191,9 @@ pressure falls linearly, and it carries two thirds of the mass flow
 (0.66668 here). `[energy] density = "compressible"` takes the local
 pressure. With `[solver] algorithm = "coupled"` the continuity row of the
 coupled system and the pressure block of its preconditioner carry the
-convection of the density (D416), so the steady flow converges in 27
-outer iterations on 100 × 16 cells; SIMPLEC needs 385 for the same
+convection of the density (D416), so the steady flow converges in 36
+outer iterations on 100 × 16 cells (27 with the global pseudo-time step
+before the step per cell of stage AS9a); SIMPLEC needs 385 for the same
 solution (the mass flows agree to 3 × 10⁻¹⁰ with both converged to
 10⁻¹¹). On three meshes up to 400 × 64 cells the mass flow has the
 observed order 2.02; on N cells across the gap it is 1 + 2/N² times the
@@ -2305,6 +2307,77 @@ target/release/foehn flow examples/cases/flow/tmr_plate_sst_compressible.toml --
 pip install matplotlib h5py numpy
 python3 -m tools.plot.sajben_diffuser --shock output/sajben_weak output/sajben_strong
 python3 -m tools.plot.sajben_diffuser docs/figures/gallery output/sajben_weak output/sajben_strong
+```
+
+---
+
+<a id="all-speed-jet-start"></a>
+## 403d. An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive
+
+<img src="../figures/gallery/jet_start_mach.png" alt="Three maps of the Mach number stacked, x from −0.28 to 1.6 m and y from −0.35 to 0.35 m, on a rainbow scale from 0 (blue) to 3 (red), white lines at Mach 1. On the left in each a plane nozzle narrows from 0.18 m to a throat at x = −0.15 m and widens to 0.1 m at its exit at x = 0. Top, after 100 outer iterations: the jet leaves the nozzle at about Mach 2 and spreads into an arrow-shaped head reaching x = 0.7 m, red and orange arms bending back to the top and bottom near x = 0.25 m, cyan and green gas round them, the air on the right still blue. Middle, after 300: a long red core at Mach 3 and more to x = 1.0 m ends at a bright shock, behind which the gas spreads in a wide yellow and green fan to the right edge; the air round the core dark blue. Bottom, at the end of the run: a straight plume about 0.2 m wide with dark red cells at x = 0.25 m and 0.9 m and narrower orange waists at 0.6 m and 1.25 m, framed by thin white sonic lines, the air round it blue" width="640" height="694">
+
+<img src="../figures/gallery/jet_start_temperature.png" alt="The temperature of the same plume at the end of the run on a rainbow scale from 150 K (blue) to 1750 K (red): the nozzle red at its inlet, orange behind the throat, yellow further on and green at the exit (about 800 K); the plume green and turquoise (600 to 900 K) with lighter diamond patterns at x = 0.3 m and 0.6 m and yellow-green spots at 0.6 m and 1.25 m, edged by turquoise and dark blue mixing layers that widen to the right; a thin black line marks the edge of the hot gas; the air round it dark blue at 300 K" width="800" height="332">
+
+**A jet from rest (step 33, stage AS9a).** A plane converging–diverging
+nozzle (exit Mach 2.0) is fed from a reservoir at 13.9 times the ambient
+pressure and 1709.7 K, the state of an afterburner exhaust, and opens
+into a box of still air at 1 bar and 300 K. The jet leaves the nozzle
+under-expanded (about 1.8 times the ambient pressure at the exit) and
+forms shock cells. A steady run has to march it there from rest: the
+head of the starting jet pushes a strong wave into the still air (top
+picture), the core over-expands to above Mach 3 before a shock closes it
+(middle), and the plume settles into its shock cells (bottom). Before
+this stage the run stopped with a negative pressure in its second outer
+iteration. Now it runs 2000 outer iterations on 31 284 cells in 11
+minutes (three threads), with k-ω SST, the hybrid shock flux and the
+coupled algorithm. The limits act in 468 outer iterations, all during
+the start (the inlet in the first, then the jet head on its way to the
+outlet, the last logged at iteration 500), none at the end; the
+residuals fall to 3·10⁻⁴ (momentum) and 3 to 4·10⁻⁵ (continuity,
+turbulence) at 2000, the mean of a turbulent plume that is nearly
+steady. A run with a fixed acoustic Courant number of 20 gives the same
+plume (peak Mach 2.96, lowest pressure 40.9 kPa), no cell is hotter
+than the total temperature of the inlet (1704.7 K at most against
+1709.7 K), and the air stays above 298 K.
+
+**What changed.** A steady run of the all-speed form with the coupled
+algorithm takes a pseudo-time step per cell,
+Δτ_P = Co V_P/Σ(|ṁ|/ρ + U|S|): every cell marches at its own Courant
+number (local time stepping), in momentum, continuity, energy and
+turbulence. U is the reference speed of low-Mach preconditioning: the
+speed of sound where the flow is fast or a pressure wave crosses a face,
+the flow speed (at least 0.3 times the largest of the run) where it is
+slow, so the low-Mach cases keep large steps (`courant` 200) and the
+faces that carry sound take `courant_acoustic` 20. SIMPLEC and SIMPLE
+keep their relaxation, a step per cell of its own. The
+energy equation stores the total enthalpy in pseudo time; with the
+enthalpy alone the jet reached three times its total temperature. Cells
+whose pressure or temperature would fall by more than a fifth in one
+outer iteration take that fifth and half their step (`[solver.limits]`,
+counted as CMP013); a run that still limits a cell at its end is not
+converged. The start velocity and pressure take expressions of x, y and
+z, a steady run writes fields at chosen iterations (`fields_at`), and a
+run that fails with a negative pressure or temperature (CMP003) now
+names the lowest cell, counts the cells and leaves the last valid
+fields and the report of a diverged run.
+
+**Checks.** The step per cell is the default of every steady coupled
+all-speed run: the gas film still meets the Reynolds equation of a gas
+film (36, 98 and 315 outer iterations on its three meshes, 27, 74 and
+247 with the global step), the TMR plate at Mach 0.8 the recovery
+temperature and the friction of van Driest (848 iterations, 906 before),
+the coupled cavity at Mach 0.003 the flow of SIMPLEC, and the gas film
+on two and four ranks the bits of one rank. All 56 tests of the
+all-speed form pass. The Mach-disk position of under-expanded jets
+against measurements is check V10 of stage AS9. More in
+[recipe 403d](../recipes/energy.md#all-speed-jet-start).
+
+```
+cargo build --release -p foehncraft-cli
+python3 examples/meshes/jet_plume.py examples/meshes/jet_start.su2 --small
+target/release/foehn flow examples/cases/flow/underexpanded_jet_start.toml --out output/jet_start
+pip install matplotlib h5py numpy
+python3 -m tools.plot.jet_start docs/figures/gallery output/jet_start
 ```
 
 ---

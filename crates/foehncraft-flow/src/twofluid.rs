@@ -1684,6 +1684,7 @@ impl TwoFluid {
         let time = crate::device::TimeTerms {
             a: [1.0, 1.0, 0.0],
             dt,
+            inv_dt: None,
             u_old: ph.u_old,
             u_old2: ph.u_old,
             explicit: (0.0, ph.u_old),

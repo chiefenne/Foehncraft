@@ -35,6 +35,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 397m | [Compute a gas at high pressure as a real gas: a cubic equation of state in the all-speed form, and how to check it against its exact solutions](#all-speed-real-gas) |
 | 403a | [Compute a compressible flow of several gases, or one that reacts: hydrogen and air in the all-speed form, and how to check it](#all-speed-species) |
 | 403b | [Compute a turbulent flow with sound speed and shocks: a RANS model in the all-speed form, and the mesh a curved wall needs](#all-speed-turbulence) |
+| 403d | [Start a strong jet or any steady compressible flow from rest: the pseudo-time step per cell, the limits, start fields as expressions, and what to do when a run still fails](#all-speed-jet-start) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -1214,7 +1215,7 @@ is a steady algorithm: a case with `[time]` runs PISO.
 
 **SIMPLEC or coupled.** Both work. Where the pressure field itself is
 the unknown of the problem, as in the gas film, the coupled algorithm
-needs far fewer outer iterations (27 against 385 on 1600 cells), because
+needs far fewer outer iterations (36 against 385 on 1600 cells), because
 SIMPLEC's pressure correction sees only the local response of the
 velocity. A closed cavity at a low Mach number takes about the same
 number with both. The pseudo-time step and the relaxation of the coupled
@@ -1373,7 +1374,8 @@ without under-relaxation:
 relaxation = 1.0
 ```
 
-The gas film then closes to 10⁻¹⁰ W in the same 27 outer iterations.
+The gas film then closes to 10⁻¹⁰ W in the same 27 outer iterations (36
+since the step per cell of stage AS9a).
 
 **A thin film is at the wall temperature only if the gas conducts.** In
 a gap friction heats the gas at the walls and expansion cools it in the
@@ -2590,6 +2592,79 @@ faster, with the transformation of van Driest; an adiabatic wall takes
 the recovery temperature T_e + r u_e²/(2 c_p) with r ≈ Pr^⅓.
 `python3 tools/check/all_speed.py` runs the plates and both diffusers
 with the build and the tests.
+
+<a id="all-speed-jet-start"></a>
+## 403d. Start a strong jet or any steady compressible flow from rest: the pseudo-time step per cell, the limits, start fields as expressions, and what to do when a run still fails
+
+**When.** A steady run of the all-speed form (`[energy] density =
+"compressible"` without `[time]`) whose start is far from its solution:
+a jet into still air, a nozzle opened at a high pressure ratio, a valve,
+a plume. Take the coupled algorithm (`[solver] algorithm = "coupled"`);
+nothing else has to be switched on: every steady all-speed run of the
+coupled algorithm takes the step per cell since stage AS9a, and every
+steady all-speed run the limits
+([gallery 403d](../gallery/energy.md#all-speed-jet-start)). SIMPLEC and
+SIMPLE keep their relaxation, which is a step per cell of its own (with
+the step above as well their shock cases took two to three times the
+outer iterations).
+
+**How.** The defaults, written out:
+
+```toml
+[solver]
+algorithm = "coupled"
+
+[solver.pseudo_time]
+courant = 200.0            # faces where the flow is slow; 0: one global step (D177)
+courant_acoustic = 20.0    # faces where the sound sets the step (fast flow, a wave)
+courant_start = 2.0        # the first outer iteration; grows as the residuals fall
+energy = true              # the energy row takes the step too (total enthalpy)
+
+[solver.limits]
+positivity_rate = 0.2      # a fall of p or T by more than this fraction per outer iteration is cut
+temperature_min = 10.0     # K
+temperature_max = 5000.0   # K
+# pressure_min: 1e-3 of the operating pressure
+
+[initial]
+# a start that is already near the solution helps: expressions of x, y, z
+velocity = ["if(abs(y) < 0.05 and x > 0.0, 600.0, 20.0)", 0.0, 0.0]
+pressure = 101325.0
+```
+
+Mind:
+
+- **When a run still fails.** CMP003 names the cell with the lowest
+  pressure or temperature, counts the cells and writes
+  `fields_last_valid.vtkhdf`, `restart.h5` and `divergence.md`. Lower
+  `courant_acoustic` (10, 5) first; a jet with a laminar (nearly
+  inviscid) plume never becomes steady, take a turbulence model.
+- **CMP013 in the log.** The limits acted in that outer iteration (the
+  counts and the cell of the largest fall). During the start that is
+  normal; in the last iteration it means the run is not converged.
+  `flow.json` gives `local_step` with the counts of the last iteration.
+- **Watch the start.** `[output] fields_at = [100, 300]` (or
+  `fields_every`) writes the fields of a steady run at those outer
+  iterations.
+- **Low-Mach and viscous cases.** They keep large steps; the gas film
+  takes 36 outer iterations (27 with the global step), the TMR plate at
+  Mach 0.8 848 (906). Where the old behaviour is wanted, `courant = 0.0`
+  gives the global step back.
+- **Thin wall cells.** The reference speed of a face is at least 0.3
+  times the largest flow speed of the run, so the thin cells of a
+  boundary layer take small steps across their thin side; the turbulence
+  equations take the convective share of the step alone.
+
+**What you get.** The Courant number and the range of Δτ_P of the last
+outer iteration and the outer iterations with limits, in the
+convergence block of the log and in `flow.json`
+(`density.compressible.local_step`).
+
+**Check it.** The converged result does not depend on the steps: a
+run with `courant = 0.0`, or with another `courant_acoustic`, ends at
+the same fields. `python3 tools/check/all_speed.py` runs the jet with
+the build and the tests and checks that no cell is limited at its end
+and none is hotter than the total temperature of the inlet.
 
 <a id="natural-convection"></a>
 ## 272. Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow

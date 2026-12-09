@@ -471,6 +471,9 @@ pub struct PseudoArgs {
     pub m: Mesh,
     /// 1/Δτ_max.
     pub inv_dt: f64,
+    /// 1/Δτ_max per cell in place of `inv_dt` (the step per cell of a
+    /// steady all-speed run, stage AS9a; empty: `inv_dt`).
+    pub cells: Raw<f64>,
     /// Factor f of the rate f · num / den.
     pub factor: f64,
     /// Numerator per cell (empty: 1).
@@ -491,10 +494,14 @@ impl Entry for PseudoCoefficient {
     unsafe fn run(c: usize, a: &PseudoArgs) {
         // SAFETY: guaranteed by the caller; index c only.
         unsafe {
-            let (num, den) = (a.num.get(), a.den.get());
+            let (num, den, cells) = (a.num.get(), a.den.get(), a.cells.get());
             *a.out.out().add(c) = crate::scalar::pseudo_coefficient(
                 ld(a.m.rho.get(), c) * ld(a.m.volume.get(), c),
-                a.inv_dt,
+                if cells.is_empty() {
+                    a.inv_dt
+                } else {
+                    ld(cells, c)
+                },
                 a.factor,
                 if num.is_empty() { 1.0 } else { ld(num, c) },
                 if den.is_empty() { 1.0 } else { ld(den, c) },
@@ -1080,6 +1087,8 @@ pub struct MomentumRowArgs {
     pub time_a: [f64; 3],
     /// Δt.
     pub dt: f64,
+    /// 1/Δτ_P per cell in place of `dt` (stage AS9a; empty: `dt`).
+    pub inv_dt: Raw<f64>,
     /// uⁿ.
     pub u_old: Raw3,
     /// uⁿ⁻¹.
@@ -1133,6 +1142,7 @@ impl Entry for MomentumRows {
                 rho_old2: a.m.rho_old2.get(),
                 time_a: a.time_a,
                 dt: a.dt,
+                inv_dt: a.inv_dt.get(),
                 u_old: a.u_old.v(),
                 u_old2: a.u_old2.v(),
                 explicit_weight: a.explicit_weight,

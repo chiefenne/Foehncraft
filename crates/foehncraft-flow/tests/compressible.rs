@@ -641,8 +641,24 @@ fn gas_film_follows_the_square_root_law() {
         d.rho_max
     );
     assert!(d.mach_max.unwrap() < 0.01);
+    // the step per cell (stage AS9a, the default of a steady coupled run)
+    // has ramped to its Courant number, and no cell is limited at the end
+    for s in &coupled.solves {
+        let ls = s.density.as_ref().unwrap().compressible.as_ref().unwrap();
+        let ls = ls.local_step.as_ref().expect("the step per cell");
+        assert!(ls.courant == Some(200.0), "{ls:?}");
+        assert!(
+            ls.step_min.unwrap() > 0.0 && ls.step_min <= ls.step_max,
+            "{ls:?}"
+        );
+        assert!(
+            ls.last_pressure_limited + ls.last_temperature_limited + ls.last_clipped == 0,
+            "{ls:?}"
+        );
+    }
     // SIMPLEC: the same flow on the first mesh (measured 3e-8 at this
-    // tolerance), in 385 outer iterations against 27
+    // tolerance), in 385 outer iterations against 36 (27 with the global
+    // step)
     let one = with(&t, "levels = [0, 1, 2]", "levels = [0]");
     let simplec = run_case(
         &parse(&with(
@@ -655,6 +671,16 @@ fn gas_film_follows_the_square_root_law() {
     let ms = flow(&simplec.solves[0]);
     assert!((ms / m0 - 1.0).abs() < 1e-5, "SIMPLEC {ms}, coupled {m0}");
     assert!(simplec.solves[0].iterations > 5 * coupled.solves[0].iterations);
+    // SIMPLEC keeps its relaxation: the positivity alone, no step per cell
+    let ls = simplec.solves[0]
+        .density
+        .as_ref()
+        .unwrap()
+        .compressible
+        .as_ref()
+        .unwrap();
+    let ls = ls.local_step.as_ref().expect("the positivity");
+    assert!(ls.courant.is_none() && ls.step_min.is_none(), "{ls:?}");
     // the low-Mach form: the density of the operating pressure p₂
     // everywhere and a linear pressure, so its mass flow is
     // 2 p₂/(p₁ + p₂) = 2/3 of the one above
@@ -2838,10 +2864,13 @@ fn supersonic_inflow_without_its_pressure_is_listed() {
     // AS4b, when the solves stopped at the limit, it did in iteration 3
     // with the multigrid and 13 with Jacobi; now it runs 300 iterations
     // with one iteration per round as well)
+    // (with the global step of D177: the step per cell of stage AS9a
+    // makes the storage term rule the pressure matrix, and two iterations
+    // converge its solves)
     let few = with(
         &t,
         "[solver.pressure]\n",
-        "[solver.pressure]\nmax_iter = 2\n",
+        "[solver.pseudo_time]\ncourant = 0.0\n\n[solver.pressure]\nmax_iter = 2\n",
     );
     let rep = run_case(
         &parse(&with(&few, "max_iterations = 30", "max_iterations = 3")),
@@ -2858,11 +2887,12 @@ fn supersonic_inflow_without_its_pressure_is_listed() {
     assert!(c.pressure_solves_continued >= 3);
     // a run that diverges (from a uniform start in place of the potential
     // flow, in its second iteration) names the solves that had not
-    // converged in the error
+    // converged in the error, and leaves the report of D63 (stage AS9a; with
+    // the step per cell the same start runs)
     let one = with(
         &t,
         "[solver.pressure]\n",
-        "[solver.pressure]\nmax_iter = 1\n",
+        "[solver.pseudo_time]\ncourant = 0.0\n\n[solver.pressure]\nmax_iter = 1\n",
     );
     let uniform = with(&one, "potential_flow = true", "potential_flow = false");
     let (code, msg) = refused(&uniform);
@@ -2871,6 +2901,8 @@ fn supersonic_inflow_without_its_pressure_is_listed() {
         msg.contains("had not converged after 10 iterations") && msg.contains("raise max_iter"),
         "{msg}"
     );
+    assert!(out("refused").join("divergence.md").is_file(), "{msg}");
+    let _ = std::fs::remove_dir_all(out("refused"));
     // gauge values: the same bits
     let gauge = with(
         &with(
@@ -4756,4 +4788,51 @@ fn adiabatic_plate_at_mach_0_8_has_the_recovery_temperature_and_the_friction_of_
         "C_f {c} / incompressible {i} = {} against van Driest II {ratio}",
         c / i
     );
+}
+
+/// Stage AS9a (D450): the case-wide start velocity and pressure take
+/// expressions of x, y, z. The nozzle starts on a ramp of both; after no
+/// iteration the line output shows them along the axis, `flow.json`
+/// names them, and an expression of the time is refused in a steady case.
+#[test]
+fn start_fields_take_expressions() {
+    let t = with(
+        &text("nozzle_shock.toml"),
+        "[initial]\nvelocity = [20.0, 0.0, 0.0]\n",
+        "[initial]\nvelocity = [\"20.0 + 100.0 * x\", 0.0, 0.0]\npressure = \"101325.0 + 2.0e4 * x\"\n",
+    );
+    let c = parse(&with(&t, "max_iterations = 2000", "max_iterations = 0"));
+    let (_, dir) = run_keep(&c, "start_expr");
+    let pts = line(&dir, "axis");
+    assert!(pts.len() > 10);
+    for p in &pts {
+        // the line output reconstructs from the cell centres with the
+        // gradients of the cells, which the walls of the nozzle and the
+        // boundary values of the end cells make inexact: the ramps to a few
+        // 10⁻³ away from the ends
+        if p.x > 0.0025 && p.x < 0.2975 {
+            assert!((p.u - (20.0 + 100.0 * p.x)).abs() < 0.1, "{}: {}", p.x, p.u);
+            assert!(
+                (p.p - 2.0e4 * p.x).abs() < 0.01 * 2.0e4 * p.x + 1.0,
+                "{}: {}",
+                p.x,
+                p.p
+            );
+        }
+        assert!((p.t - 300.0).abs() < 1e-9);
+    }
+    let j: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("flow.json")).unwrap()).unwrap();
+    let sv = j["start_values"].as_array().expect("start_values");
+    for q in ["velocity", "pressure"] {
+        assert!(
+            sv.iter().any(|s| s["scope"] == "case"
+                && s["quantity"].as_str().unwrap().starts_with(q)
+                && s["value"].as_str().unwrap().contains("x")),
+            "{q}: {sv:?}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    let (code, msg) = refused(&with(&t, "\"20.0 + 100.0 * x\"", "\"20.0 + t\""));
+    assert!(msg.contains("initial.velocity"), "{code}: {msg}");
 }

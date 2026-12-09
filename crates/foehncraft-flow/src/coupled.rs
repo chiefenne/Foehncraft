@@ -304,6 +304,27 @@ pub struct PseudoTimeSettings {
     /// k-ε-ζ-f). 0: under-relaxation only. Default 0.5 with the coupled
     /// algorithm, 0 with SIMPLEC and SIMPLE.
     pub turbulence: Option<f64>,
+    /// The Courant number of the step per cell of a steady all-speed run
+    /// with the coupled algorithm (step 33, stage AS9a, D450, D452):
+    /// Δτ_P = Co V_P/Σ_f(|u·S| + U|S|) with U the speed of sound in
+    /// supersonic flow and the flow speed in slow flow (at least 0.3 times
+    /// the largest flow speed of the run), the default of every such run
+    /// without a `step`; SIMPLEC and SIMPLE keep their relaxation. Default
+    /// 200; 0: the global step.
+    pub courant: Option<f64>,
+    /// The Courant number of the first outer iteration; it grows by
+    /// switched evolution relaxation, Co_0 R_0/R_n, up to `courant`.
+    /// Default 2.
+    pub courant_start: Option<f64>,
+    /// The Courant number of the sound: where a face's reference speed U
+    /// is the speed of sound (supersonic flow, a wave in still gas), its
+    /// share of the step takes min(Co, `courant_acoustic`); in slow flow
+    /// `courant` alone, blended linearly in U/c between. Default 20.
+    pub courant_acoustic: Option<f64>,
+    /// The energy equation of a steady all-speed run takes the step per
+    /// cell (with the coupled algorithm): the storage ρ_P V_P/Δτ_P of the
+    /// total enthalpy h + ½|u|²; false: under-relaxation only.
+    pub energy: bool,
 }
 
 impl Default for PseudoTimeSettings {
@@ -313,6 +334,10 @@ impl Default for PseudoTimeSettings {
             factor: 1.0,
             momentum: true,
             turbulence: None,
+            courant: None,
+            courant_start: None,
+            courant_acoustic: None,
+            energy: true,
         }
     }
 }
@@ -324,6 +349,23 @@ impl PseudoTimeSettings {
             .unwrap_or(if alg == Algorithm::Coupled { 0.5 } else { 0.0 })
     }
 
+    /// The Courant number of the step per cell (0: off).
+    pub fn courant_in_force(&self) -> f64 {
+        self.courant.unwrap_or(crate::local_step::DEFAULT_COURANT)
+    }
+
+    /// The Courant number at the start of the ramp.
+    pub fn courant_start_in_force(&self) -> f64 {
+        self.courant_start
+            .unwrap_or(crate::local_step::DEFAULT_COURANT_START)
+    }
+
+    /// The acoustic Courant number of the step per cell.
+    pub fn courant_acoustic_in_force(&self) -> f64 {
+        self.courant_acoustic
+            .unwrap_or(crate::local_step::DEFAULT_COURANT_ACOUSTIC)
+    }
+
     /// Checks the ranges.
     pub fn validate(&self) -> Result<()> {
         if let Some(dt) = self.step {
@@ -331,6 +373,27 @@ impl PseudoTimeSettings {
                 dt > 0.0 && dt.is_finite(),
                 CASE_RANGE,
                 "[solver.pseudo_time] step must be > 0"
+            );
+        }
+        if let Some(c) = self.courant {
+            crate::need!(
+                c >= 0.0 && c.is_finite(),
+                CASE_RANGE,
+                "[solver.pseudo_time] courant must be >= 0 (0: the global step), is {c}"
+            );
+        }
+        if let Some(c) = self.courant_acoustic {
+            crate::need!(
+                c > 0.0 && c.is_finite(),
+                CASE_RANGE,
+                "[solver.pseudo_time] courant_acoustic must be > 0, is {c}"
+            );
+        }
+        if let Some(c) = self.courant_start {
+            crate::need!(
+                c > 0.0 && c.is_finite(),
+                CASE_RANGE,
+                "[solver.pseudo_time] courant_start must be > 0, is {c}"
             );
         }
         crate::need!(
@@ -1074,6 +1137,8 @@ impl Flow {
             Some(PseudoStep {
                 inv_dt: step.map_or(0.0, |dt| 1.0 / dt),
                 rate_factor: 1.0 / c,
+                // the step per cell of a steady all-speed run (stage AS9a)
+                cells: self.local_step_cells(),
             })
         } else {
             None
@@ -1106,8 +1171,12 @@ impl Flow {
         self.update_boundaries()?;
         self.gradients()?;
         let step = self.pseudo_step()?;
-        let dt = step.filter(|_| s.pseudo_time.momentum);
+        // the step per cell of a steady all-speed run (step 33, stage AS9a,
+        // D450, D452) in place of the global step
+        let local = self.local_step_prepare()?;
+        let dt = step.filter(|_| s.pseudo_time.momentum && local.is_none());
         res.pseudo_step = dt;
+        let pseudo = dt.is_some() || local.is_some();
         let tau = dt.map_or(0.0, |dt| self.phys.rho / dt);
         self.dev.sync()?;
         self.timings.gradients += tm.elapsed().as_secs_f64();
@@ -1124,9 +1193,10 @@ impl Flow {
         self.compressible_shock_memory(y, 1.0)?;
         self.dev.lincomb(w.relax, 1.0 - alpha, y, 0.0, y)?;
         // momentum rows and the residual of the current fields
-        let time = dt.map(|_| TimeTerms {
+        let time = pseudo.then(|| TimeTerms {
             a: [1.0, 1.0, 0.0],
             dt: dt.unwrap_or(1.0),
+            inv_dt: local,
             u_old: f.u,
             u_old2: f.u,
             explicit: (0.0, f.u),
@@ -1147,7 +1217,7 @@ impl Flow {
         // Rhie–Chow fluxes of the current fields, the continuity residual,
         // the matrix L and the matrix Ŝ of the preconditioner
         let tm = Instant::now();
-        let a = self.flux_args(Some(w.d), w.relax, dt.map(|_| (w.ds, y, alpha)));
+        let a = self.flux_args(Some(w.d), w.relax, pseudo.then_some((w.ds, y, alpha)));
         self.dev.mass_flux(&a, w.m)?;
         self.close_backflow(w.m)?;
         self.compressible_shock_flux(w.m)?;
@@ -1155,6 +1225,8 @@ impl Flow {
         self.dev.pressure_faces(w.d, cf)?;
         self.dev.pressure_rows(cf, w.m, pval, r.p)?;
         match zones {
+            // the step per cell: ρ_P/Δτ_P of each cell
+            _ if local.is_some() => self.local_step_dhat(dhat, alpha, w.ds, w.dc)?,
             // several fluids: 1/(a/D^s + ρ b) = (1/ρ) / (a/(ρ D^s) + b),
             // and the bound D^C as ρ D^C before the division
             Some((rho, inv, work)) if tau > 0.0 => {
@@ -1298,6 +1370,7 @@ impl Flow {
         self.turbulence_step(Some(step))?;
         self.solve_scalars(None, &mut res)?;
         self.compressible_residual(res.max(), self.iteration);
+        self.local_step_finish(res.max());
         Ok(res)
     }
 }
