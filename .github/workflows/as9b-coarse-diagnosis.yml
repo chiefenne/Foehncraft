@@ -1,0 +1,86 @@
+# AS9b item D (owner card D456 set, 2026-12-09): the afterburner plume on the
+# coarse mesh of jet_plume.py (--coarse --wide, 171 400 cells) to 5000 outer
+# iterations with the stage AS9b solver (bounded turbulence step, implicit
+# cross diffusion of omega), and the shock cells along the axis every 250
+# iterations from 3000 on: steady when none moves by more than 1 % over the
+# last 1000. Lives only on branch afterburner-hero-image, never merged.
+#
+# It starts ONLY when a push changes .github/as9b-coarse-d.go.
+name: AS9b coarse diagnosis
+
+on:
+  push:
+    branches: [afterburner-hero-image]
+    paths: [".github/as9b-coarse-d.go"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: as9b-coarse-diagnosis
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      CASE: examples/cases/flow/afterburner_plume_mach2.toml
+      OUT: output/as9b_coarse_d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: Machine
+        run: nproc; free -g; df -h .
+      - name: Build
+        run: cargo build --profile ci -p foehncraft-cli --locked
+      - name: Mesh
+        run: python3 examples/meshes/jet_plume.py examples/meshes/jet_plume.su2 --coarse --wide
+      - name: Check the case
+        run: target/ci/foehn flow "$CASE" --check
+      - name: Run (1500 first order, 1500 second order, then 8 x 250 with the axis line kept)
+        run: |
+          mkdir -p logs monitor "$OUT"
+          deadline=$(( $(date +%s) + 320 * 60 ))
+          prev=""
+          total=0
+          k=0
+          for st in 1500:1 1500:2 250:2 250:2 250:2 250:2 250:2 250:2 250:2 250:2; do
+            IFS=: read -r n order <<< "$st"
+            total=$(( total + n )); k=$(( k + 1 ))
+            out="output/stage-$k"
+            left=$(( deadline - $(date +%s) ))
+            [ "$left" -gt 300 ] || { echo "no time left for stage $k"; break; }
+            args=(--out "$out" --set "solver.max_iterations=$total" --set run.restart_every=250 --set solver.turbulence.scheme=upwind)
+            [ "$order" = 1 ] && args+=(--set solver.momentum.scheme=upwind --set solver.energy.scheme=upwind)
+            [ -n "$prev" ] && args+=(--set "run.restart=$prev")
+            echo "== stage $k: order $order, $n iterations (to $total), $(( left / 60 )) min left"
+            set +e
+            timeout --signal=INT "${left}s" target/ci/foehn flow "$CASE" "${args[@]}" 2>&1 | tee "logs/stage-$k.log" | grep -v "^ *[0-9]" | tail -40
+            code=${PIPESTATUS[0]}
+            set -e
+            tail -3 "$out/residuals.csv" || true
+            echo "stage $k exit $code"
+            cp "$out/line_axis.csv" "monitor/axis_$total.csv" 2>/dev/null || true
+            cp "$out"/*.csv "$out"/*.json "$out"/*.md "$OUT/" 2>/dev/null || true
+            cp "$out/fields.vtkhdf" "$OUT/" 2>/dev/null || true
+            echo "stage $k order $order to $total exit $code" >> "$OUT/stages.txt"
+            if [ "$code" != 0 ] && [ "$code" != 2 ]; then break; fi
+            prev="$PWD/$out/restart.h5"
+            rm -f output/stage-$(( k - 1 ))/fields*.vtkhdf
+          done
+          cp "$prev" "$OUT/restart.h5" 2>/dev/null || true
+      - name: Shock cells along the axis
+        if: always()
+        run: |
+          python3 .github/as9b/shock_cells.py monitor | tee "$OUT/axis_monitor.md"
+          cp -r monitor logs "$OUT/" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: as9b_coarse_d
+          path: output/as9b_coarse_d
+          retention-days: 30
