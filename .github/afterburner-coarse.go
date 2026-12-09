@@ -1,1 +1,1 @@
-// go 2026-12-09 05:35 Vienna, attempt 13 coarse: as 12, start, cold jet and heating first order
+// go 2026-12-09 06:00 Vienna, attempt 14 coarse: ambient pressure on the left, from rest, first order until the hot jet stands
