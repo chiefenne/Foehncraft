@@ -1,1 +1,1 @@
-// go 2026-12-09 06:35 Vienna, attempt 15 coarse: --coarse --wide (open sides at |y| = 1.0 m), from rest, first order until the hot jet stands
+// go 2026-12-09 07:05 Vienna, attempt 16 coarse: --coarse --wide, total pressure in seven steps, step 5e-6, first order until the hot jet stands
