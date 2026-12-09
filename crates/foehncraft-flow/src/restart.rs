@@ -127,6 +127,32 @@ pub struct Restart {
     /// The all-speed compressible form (step 33, stage AS4c): what the
     /// fields and the density levels do not give back.
     pub all_speed: Option<AllSpeedRestart>,
+    /// The two-fluid model (L3, stage MP5a): the fields of the dispersed
+    /// phases and what the liquid's fields do not give back.
+    pub two_fluid: Option<TwoFluidRestart>,
+}
+
+/// The two-fluid model of a run in a restart file (stage MP5a), written by
+/// `crate::twofluid::restart_part`: the dataset `two_fluid_state` (bytes of
+/// a JSON object with the names of the dispersed phases, the names of the
+/// arrays below and the totals of the run), and one dataset per array,
+/// `two_fluid_cell_<name>` per cell and `two_fluid_face_<name>` per face
+/// (interior faces first, as `mass_flux`). Per dispersed phase i (from 0):
+/// `alpha_<i>` (–), `ux_<i>`, `uy_<i>`, `uz_<i>` (m/s), and per face
+/// `mass_flux_<i>` (kg/s), `x_old_<i>` (the Rhie–Chow difference of the
+/// level, kg/s) and `alpha_f_<i>` (the face fraction of the last pressure
+/// solution); of the liquid `x_old_l` and `alpha_f_l`; `mu_eff` (Pa s per
+/// face); with boiling `t_l`, `t_g` (K) and `boiling_source` (kg/s per
+/// cell). A file without `two_fluid_state` was not written by the
+/// two-fluid model.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TwoFluidRestart {
+    /// The JSON state.
+    pub state: Vec<u8>,
+    /// The arrays per cell by name.
+    pub cells: Vec<(String, Vec<f64>)>,
+    /// The arrays per face by name.
+    pub faces: Vec<(String, Vec<f64>)>,
 }
 
 /// The all-speed compressible form of a run in a restart file (step 33,
@@ -541,6 +567,18 @@ mod io {
                     attr(&g, "motion_epoch", &e)?;
                 }
             }
+            if let Some(t) = &r.two_fluid {
+                g.new_dataset::<u8>()
+                    .shape([t.state.len()])
+                    .create("two_fluid_state")?
+                    .write_raw(&t.state)?;
+                for (n, v) in &t.cells {
+                    ds(&g, &format!("two_fluid_cell_{n}"), v)?;
+                }
+                for (n, v) in &t.faces {
+                    ds(&g, &format!("two_fluid_face_{n}"), v)?;
+                }
+            }
             if let Some(d) = &r.density {
                 attr(&g, "density_p0", &d.p0)?;
                 g.new_attr::<f64>()
@@ -887,6 +925,40 @@ mod io {
         } else {
             None
         };
+        let two_fluid = if g.link_exists("two_fluid_state") {
+            let state = g.dataset("two_fluid_state")?.read_raw::<u8>()?;
+            let j: serde_json::Value = serde_json::from_slice(&state)
+                .context("restart file: the two-fluid state is no JSON")?;
+            let names = |key: &str| -> Result<Vec<String>> {
+                j.get(key)
+                    .and_then(|v| v.as_array())
+                    .with_context(|| format!("restart file: two-fluid state without `{key}`"))?
+                    .iter()
+                    .map(|n| {
+                        n.as_str()
+                            .map(str::to_string)
+                            .context("restart file: a two-fluid array name is no text")
+                    })
+                    .collect()
+            };
+            let mut t = TwoFluidRestart {
+                state: Vec::new(),
+                cells: Vec::new(),
+                faces: Vec::new(),
+            };
+            for n in names("cells")? {
+                let v = rd(&g, &format!("two_fluid_cell_{n}"))?;
+                t.cells.push((n, v));
+            }
+            for n in names("faces")? {
+                let v = rd(&g, &format!("two_fluid_face_{n}"))?;
+                t.faces.push((n, v));
+            }
+            t.state = state;
+            Some(t)
+        } else {
+            None
+        };
         let density = if g.link_exists("density") {
             let old = g.attr("density_p0_old")?.read_raw::<f64>()?;
             ensure!(old.len() == 2, "density_p0_old has {} values", old.len());
@@ -991,6 +1063,7 @@ mod io {
             cht,
             density,
             all_speed,
+            two_fluid,
             case: rsattr(&g, "case")?,
             cell_id: g.dataset("cell_id")?.read_raw::<u64>()?,
             face_id: g.dataset("face_id")?.read_raw::<u64>()?,
@@ -1317,6 +1390,19 @@ impl Restart {
                     ]),
                 },
             };
+        }
+        if let Some(t) = &mut self.two_fluid {
+            use anyhow::Context as _;
+            for (n, v) in &mut t.cells {
+                *v = m
+                    .cells(v)
+                    .with_context(|| format!("the two-fluid array {n}"))?;
+            }
+            for (n, v) in &mut t.faces {
+                *v = m
+                    .faces(v)
+                    .with_context(|| format!("the two-fluid array {n}"))?;
+            }
         }
         if let Some(d) = &mut self.density {
             d.rho = m.cells(&d.rho)?;

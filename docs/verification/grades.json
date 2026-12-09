@@ -1174,7 +1174,7 @@
    ],
    "gaps": [
     "no reference-data case (a measured flow with a large temperature difference)",
-    "not yet with passive scalars, a restart, periodic meshes, convective outlets, wall mass fluxes or rotating zones (ENE006)",
+    "not yet with passive scalars, a restart of a steady run, a periodic pair with a driving or in the heat-flux mode (a pair without a driving, the sides of a channel, runs since 2026-12-09), convective outlets, wall mass fluxes or rotating zones (ENE006)",
     "the turbulence outlet value ⅔ρk uses the reference density"
    ],
    "range": {}
@@ -1250,7 +1250,7 @@
    ],
    "gaps": [
     "across a steady normal shock the total enthalpy is kept (the nozzle of compressible.boundaries) and a closed shock tube keeps its total energy (compressible.hybrid_flux); across the oblique shock of the wedge (V5, stage AS3c) the total enthalpy is not measured",
-    "the work of the viscous stress is checked as a sum (the lid cavity), not as a field: a Couette flow heated by its friction needs a periodic mesh, which the variable density does not run on",
+    "the work of the viscous stress is checked as a sum (the lid cavity), not as a field: a Couette flow heated by its friction needs a periodic mesh, which the all-speed form does not run on",
     "the terms of the total energy are explicit in the outer iteration: a time step takes three outer iterations below an acoustic Courant number of one and eight to twelve above it; one diverges",
     "the first-law table of the total energy (compressible.moving_mesh, stage AS4) adds the rates at the ends of the time steps: with BDF2 its sum over a run differs from the change of the total energy of the fields by about half the change of one step (0.30056 J against 0.30021 J for the compression of the closed cylinder); with BDF1 the two agree to round-off",
     "no reference-data case"
@@ -2201,7 +2201,7 @@
     "one fluid region: no solids, porous regions or several fluids with species (SPE002)",
     "the mixture is evaluated on the host once per outer iteration (as the energy properties); its device kernel follows with SF2; not run on a GPU in this PR",
     "the MLP limiter lets mass fractions leave [0, 1] by its smooth-extremum allowance (a few 1e-6 in the jet); strictly bounded (limiter_epsilon = 0) stalls the steady residual",
-    "the ledger takes the linear-upwind reconstruction without the clip of bounded = true, and the bounded BDF2 fallback is not booked in the storage",
+    "the ledger takes the linear-upwind reconstruction without the clip of bounded = true (the first-order fallback of the bounded BDF2 is booked in the storage since 2026-12-09)",
     "no measured reference case of turbulent mixing yet (a jet with measured mass fractions)",
     "on ranks (parallel.run-ranks-species) without a closed volume and without chemistry in the cells"
    ],
@@ -2795,6 +2795,24 @@
     "the liquid-advection check alpha_sum_error is 0.009 in the two-size pipe and 0.006 to 0.011 in the air-steam pipe with spikes to 0.07 and 0.045 at its last step (the face fractions of the pressure equation and of the advection are not the same upwind values, and the steam blob at the axis reaches a total fraction of 0.93); it is a health number, not a bound, and the air-steam pipe is not a converged result",
     "memory and time grow with the number of phases: one full field set and one momentum solve per dispersed phase and outer iteration; at most 8 phases in one device call; one bubble size per phase until MP6; transient BDF1, one process; the GPU (PTX) entries are built but not yet run on a GPU",
     "the explicit alpha advection of several phases can overshoot the total fraction; where it passes 1 - 1e-5 the phases are scaled down together (sum_clipped), a limiter, not a closure"
+   ],
+   "range": {}
+  },
+  {
+   "id": "multiphase.two-fluid-numerics-base",
+   "title": "Numerics base of the two-fluid model: bounded second-order transport of the fractions in the mixture form with exact sum, virtual mass, restart, timing line (L3, MP5a)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "the virtual mass does not run the turbulent air and steam pipe: with virtual_mass 0.5 or 0.1 it diverges after 0.51 s in a few cells near the wall ahead of the gas front, also with 30 outer iterations, half the time step or the upwind transport; it runs with the lift or the turbulent dispersion switched off. The explicit lift and dispersion forces with the added inertia are the suspected cause; not solved",
+    "the force is C_VM rho_l alpha_l alpha_k (D u_l/Dt - D u_k/Dt) with a constant C_VM; the liquid fraction in it is a choice that lets the force fade without liquid, not a measured dependence; the acceleration of the other phase is a lagged source, not part of the drag elimination",
+    "with the bounded transport the head of the steam column that fills the empty pipe packs to a fraction of 0.99 for a short time (0.93 with upwind) and the fractions need up to 25 sub-steps; the closures describe bubbly flow, no model limits the packing",
+    "explicit transport with sub-steps; second order in space for the mixture part only (the pair slip terms use upwind states); time BDF1; one process; the GPU (PTX) entry of the transport kernel is built but was never run on a GPU",
+    "the restart is tested on the three-phase column only (identical profiles there); the restart of a boiling case is written and read but has no test of its own, and bitwise equality is not asserted (the test band is 1e-9)",
+    "no measured case validates the virtual mass (an oscillating or accelerating bubbly flow) or the sharper transport (measured front or profile development); the pipe is a demonstration"
    ],
    "range": {}
   },

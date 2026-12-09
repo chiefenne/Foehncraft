@@ -7,6 +7,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 317 | [Put water and air into one case](#vof-two-fluids) |
 | 358 | [Let a liquid evaporate or boil](#vof-phase-change) |
 | 368 | [Put dispersed bubbles into a liquid (two-fluid model)](#two-fluid) |
+| 375a | [Sharper fractions, virtual mass and restart in the two-fluid model](#two-fluid-numerics-base) |
 
 ---
 
@@ -295,3 +296,34 @@ A boundary named in the inflow of any phase is an inflow for all of them; a phas
 **4. Read the results.** With several phases the field files carry `volume_fraction` (the total), `alpha_<name>` and `<name>_velocity_x/y/z` per phase; line files the same names and `alpha_gas` for the total; `two_fluid.csv` the total volume, α range and residual and per phase `volume_<name>` and `alpha_max_<name>`. Two checks of the run are there: `alpha_sum_error`, the largest |α_l + Σ α_k − 1| of the step with the liquid advected with its own flux (about 1 % in the gallery pipes, with short spikes to several percent where a dense blob passes; a growing value means the time step is too long or a phase has run away), and `sum_clipped`, the volume removed where the phases together passed 1 − 10⁻⁵.
 
 **5. What it does not do yet.** The phases do not drag each other (only against the liquid), there is no second liquid, and `[two_fluid.boiling]` works with one dispersed phase only (TWF002). Each is a later card.
+
+<a id="two-fluid-numerics-base"></a>
+## 375a. Sharper fractions, virtual mass and restart in the two-fluid model
+
+Three settings of `[two_fluid]` for runs of recipes 368 and 375 that need more than the first-order start (L3, MP5a). All are off by default: a case without them gives the same numbers as before.
+
+**1. Bounded transport of the fractions.**
+
+```toml
+[two_fluid]
+transport = "bounded"            # default "upwind"
+```
+
+All phases, the liquid too, are moved in one step with the mixture form of their fluxes: second order with the van Leer limiter, one limiter for all phases of a face, so the fractions of a cell add up to 1 to the tolerance of the pressure solution. Read the check in `two_fluid.csv`: `alpha_sum_error` is then the volume defect of the mixture flux (1e-9 and below in the gallery pipe, against 0.006 to 0.07 with `upwind`), and `sum_clipped` stays 0. A front is much narrower (2 rows of cells in place of 9 in the bubble column test). `"bounded-upwind"` is the same form in first order, for a comparison or a run that needs the smearing.
+
+Sharper also means less forgiving: the head of a gas column that fills an empty pipe packs more densely than with `upwind` (above 0.95 for a short time in the gallery pipe), and the closures describe bubbly flow. Give the phases a start fraction (`initial`) close to the inflow when the start-up is not what you are after.
+
+**2. Virtual mass.**
+
+```toml
+[two_fluid]
+virtual_mass = 0.5               # C_VM; 0.5 for spheres, default 0: none
+```
+
+The force C_VM ρ_l α_l α_k (D u_l/Dt − D u_k/Dt) on each dispersed phase k, and its opposite on the liquid. It matters where bubbles accelerate: at the start, behind an inlet, in an oscillating or strongly curved flow; a bubble released from rest starts with 2 g in place of about 800 g. In steady developed flow it changes nothing. It is checked for a starting bubble and for columns; the turbulent pipe of the gallery does not run with it yet (it diverges after 0.5 s where lift and turbulent dispersion act together with it, [gallery 375a](../gallery/multiphase.md#two-fluid-numerics-base)), so leave it out of pipe cases with `lift` and `turbulent_dispersion` for now. The liquid fraction α_l in it lets the force fade where little liquid is left. With the virtual mass the phases start with the velocity of the liquid (without it: with their terminal rise speed alone, which the drag corrects within the first step).
+
+**3. Restart.** `--restart-final` (or `[run] restart_final = true`) and `--restart FILE` work as for single-phase runs. The file holds the fractions, velocities, fluxes and totals of every phase and the temperatures of `[two_fluid.boiling]`; the run continues with the same numbers as a run without a stop (identical profiles in the test of the three-phase column). A file of another set of phases, or of a run without `[two_fluid]`, is refused with TWF003.
+
+**4. Where the time goes.** The log ends with one line, `two-fluid seconds: transport …, interphase …, momentum <phase> …, momentum liquid …, elimination …, pressure …, turbulence …`, and the share of one dispersed phase. Use it to judge what a further phase costs.
+
+**5. Check it on your machine.** `python3 tools/check/two_fluid_numerics_base.py` builds, runs the tests and the gallery pipe and prints one line per step.

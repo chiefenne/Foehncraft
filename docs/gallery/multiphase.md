@@ -9,6 +9,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 368 | [Bubbly up-flow in a pipe with the two-fluid model, against Wang et al. (1987)](#two-fluid-pipe) | MP3 | `[two_fluid]`, `[two_fluid.gas]`, `[two_fluid.inflow.<boundary>]`, `volume_fraction`, `gas_velocity_x/y/z`, line columns `alpha_gas` |
 | 373 | [Subcooled boiling in a heated tube, against Bartolomei et al. (1982)](#wall-boiling) | MP4 | `[two_fluid.boiling]`, `heat_flux`, `liquid_temperature`, `vapour_temperature`, `vapour_generation`, `two_fluid.csv` heat columns |
 | 375 | [Several dispersed phases in the two-fluid model: gas, oil, two bubble sizes, air and steam](#n-phase-two-fluid) | MP5 | `[[two_fluid.phase]]`, `[two_fluid.phase.inflow.<boundary>]`, `alpha_<name>`, `<name>_velocity_x/y/z`, `alpha_sum_error`, `sum_clipped` |
+| 375a | [Numerics base of the two-fluid model: fractions that keep the sum 1, virtual mass, restart](#two-fluid-numerics-base) | MP5a | `transport`, `virtual_mass`, `--restart`, `alpha_sum_error`, `two-fluid seconds` |
 
 ---
 
@@ -194,4 +195,42 @@ target/release/foehn flow examples/cases/flow/bubbly_pipe_two_sizes.toml --out o
 target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam.toml --out output/bubbly_pipe/air_steam
 python3 -m tools.plot.two_fluid phases docs/figures/gallery output/bubbly_pipe/two_sizes "small=small bubbles, 3 mm" "large=large bubbles, 7 mm"
 python3 -m tools.plot.two_fluid phases docs/figures/gallery output/bubbly_pipe/air_steam "air=air bubbles, 3 mm" "steam=steam bubbles, 7 mm"
+```
+
+<a id="two-fluid-numerics-base"></a>
+## 375a. Numerics base of the two-fluid model: fractions that keep the sum 1, virtual mass, restart
+
+<img src="../figures/gallery/two_fluid_air_steam_bounded.png" alt="Left, two maps of the pipe with water at 100 degrees, 42 pipe diameters long, the radius stretched and mirrored about the axis, flow from left to right, computed with the bounded transport. Top, the 3 mm air bubbles: red and orange layers of 0.25 to 0.38 at both walls from the inlet on, yellow further down, the core dark blue below 0.05 after 10 diameters. Bottom, the 7 mm steam bubbles: a red arrow-head shaped blob of 0.7 at the axis between 9 and 17 diameters with sharp green and yellow edges, then cyan to green, about 0.2, in the core, blue at the walls. Right, the radial profiles at L/D = 35: air (blue) rises from 0.05 at the axis to 0.23 at the wall, steam (red) falls from 0.22 at the axis to 0.04 at the wall, the total (black) lies between 0.20 and 0.28, with the measured points of Wang et al. for 3 mm bubbles for reference." width="800" height="414">
+
+Stage MP5a makes the numerics of the N-phase model of 375 fit for the stages that follow. Four parts, all off by default (a case without the new keys gives the numbers of 375 bit for bit):
+
+- **Bounded transport of the fractions** (`[two_fluid] transport = "bounded"`). Until now every dispersed phase was moved on its own with first-order upwind fluxes and sub-steps, and the liquid was the remainder; where the fractions were large the sum of all phases drifted from 1 (`alpha_sum_error` 0.006 to 0.07 in the air and steam pipe of 375). Now all phases, the liquid included, are moved together. The volume flux of phase k through a face is written as G_k = α_k,f j + Σ_m α_k,f α_m,f (φ_k − φ_m), with j the mixture volume flux of the last pressure solution (free of divergence) and φ_k the volume flux of phase k alone. The face fractions of the first part are second order with the van Leer limiter and one limiter for all phases of a face (the smallest), so they add up to 1; the pair terms are antisymmetric and cancel in the sum. The fractions of a cell then add up to 1 as exactly as j is free of divergence. `"bounded-upwind"` is the same form in first order.
+- **Virtual mass** (`[two_fluid] virtual_mass = 0.5`): the force C_VM ρ_l α_l α_k (D u_l/Dt − D u_k/Dt) on each dispersed phase and its opposite on the liquid. The acceleration of the phase of a row is implicit (added inertia in the time term and in the convecting flux), that of the other phase a source that the outer iterations of the step bring up to date.
+- **Restart**: the restart file carries the fractions, velocities, fluxes and totals of every phase and the temperatures of the boiling model. A file that does not fit the phases of the case is refused (TWF003).
+- **Timing line**: the log ends with the seconds of the transport, the interphase forces, the momentum of each phase, the elimination, the pressure and the turbulence, and the share of one dispersed phase.
+
+The checks:
+
+| Check | Result |
+|---|---|
+| Three-phase column (air, oil, water), `alpha_sum_error` | 5e-16 with both new forms (the test asks for 1e-6); drag balance of each phase within 0.3 % as before |
+| Gas front rising through the column, rows between 10 % and 90 % | 2 rows against 9 with the upwind transport (the test asks for two thirds at most), peak 0.9999 of the value behind the front |
+| Kernel: a step profile moved through a row of cells | bounded between 0 and its maximum (within 0.1 %), sum of the phase fluxes equal to the mixture flux to round-off |
+| Bubble released at rest, slip after 0.1 ms, C_VM 0.5 and 2 | 1.777e-3 and 4.777e-4 m/s against the exact 1.778e-3 and 4.777e-4 m/s (Δρ g/(ρ_g + ρ_l α_g/α_l + C_VM ρ_l/α_l)/α_l Δt) |
+| Steady column with C_VM 0.5 | slip unchanged, within 0.2 % of the drag balance |
+| Run of 60 steps in one piece and as 30 + 30 with a restart file | profiles and totals identical (the test asks for 1e-9) |
+| Water, air and steam pipe (image), 1250 steps, `transport = "bounded"` | `alpha_sum_error` at most 6e-10 (upwind: 0.006 to 0.07), nothing clipped from the sum |
+
+The pipe of the image is `bubbly_pipe_air_steam.toml` of 375 with the bounded transport. At L/D = 35 the steam holds the core (0.221 against air 0.048) and the air the wall (0.226 against steam 0.038), close to the upwind run (0.233, 0.048, 0.226, 0.040); the edges of the steam blob of the start-up are sharper. The timing line of this run: pressure 23 %, turbulence 20 %, liquid momentum 20 %, each dispersed phase 9 %, elimination 7 %, transport 6 %, interphase forces 4 % of the two-fluid time.
+
+What is open, and said plainly:
+
+- **The virtual mass does not yet run this pipe.** With `virtual_mass = 0.5` (also 0.1) the pipe diverges after 0.51 s in a few cells near the wall ahead of the gas front; more outer iterations, half the time step or the upwind transport do not help, and it runs with the lift or the turbulent dispersion switched off. The force itself is exact in the start test and leaves the steady column unchanged; what fails is its combination with the lift and the dispersion, which are explicit. Use it for columns and start-up studies for now.
+- **Sharper fronts pack more densely.** The head of the steam column that fills the empty pipe reaches a fraction of 0.99 for a short time (0.93 with the upwind transport); the run passes it, with up to 25 sub-steps of the fractions, but the closures describe bubbly flow.
+- The transport is explicit (sub-steps), transient BDF1 only, one process; the GPU entries of the new kernel are built but were never run on a GPU.
+
+```sh
+python3 tools/check/two_fluid_numerics_base.py        # every check above, one line per step
+target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam_bounded.toml --out output/bubbly_pipe/air_steam_bounded
+python3 -m tools.plot.two_fluid phases docs/figures/gallery output/bubbly_pipe/air_steam_bounded "air=air bubbles, 3 mm" "steam=steam bubbles, 7 mm"
 ```
