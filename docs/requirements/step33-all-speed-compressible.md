@@ -2015,7 +2015,8 @@ AS9 with the items of the gap list that a start from rest needs.
   energy alone the wedge diverged in 50 outer iterations, because the
   kinetic source then takes the change of a velocity that did not march
   with the same step. D452 asked for the step in every steady all-speed
-  run; the narrower default is put to the maintainer on a card.
+  run; the maintainer kept the narrower default (card "Coupled only,
+  SIMPLEC relaxes", 2026-12-09).
 - **Positivity (D451).** After every density refresh of a steady
   all-speed run (any algorithm) a cell whose absolute pressure or
   temperature falls by more than `[solver.limits] positivity_rate` (0.2)

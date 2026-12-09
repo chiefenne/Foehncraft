@@ -1433,7 +1433,7 @@
     "no reference data of the jet: the Mach-disk check V10 (measured positions) comes with stage AS9",
     "the turbulent plume of the check case does not converge below about 10⁻⁴ (a mean that is nearly steady); the nearly inviscid (laminar) plume does not become steady at all: its shear layers keep cells limited",
     "the gas film takes about 30 % more outer iterations than with the global step (315 against 247 on the finest mesh)",
-    "SIMPLEC and SIMPLE keep their relaxation (D452 asked for the step in every steady all-speed run): with the step as well their shock checks took two to three times the outer iterations, with the step on the energy alone the wedge diverged; the narrower default waits for the maintainer's card",
+    "SIMPLEC and SIMPLE keep their relaxation (D452 asked for the step in every steady all-speed run): with the step as well their shock checks took two to three times the outer iterations, with the step on the energy alone the wedge diverged; the maintainer kept the narrower default (D452, card of 2026-12-09)",
     "the first outer iteration of the jet cuts the temperature fall of about 270 cells at the inlet: the reference speed of the run is not known before it",
     "not run on several ranks with a jet, nor on the GPU (the step is computed on the host)"
    ],
