@@ -6,8 +6,9 @@
 #
 # Starts when a push changes .github/afterburner-render.go; its first line is
 # the id of the run whose artifact is drawn, its second line the artifact's
-# name (default afterburner_plume_mach2; afterburner_plume_mach2_coarse for
-# the coarse run, whose pictures go to branch afterburner-coarse-results).
+# name (default afterburner_plume_mach2, pictures to branch
+# afterburner-hero-results; afterburner_plume_mach2_<x> to branch
+# afterburner-<x>-results, as coarse and trial).
 name: Afterburner hero render
 
 on:
@@ -30,7 +31,7 @@ jobs:
           echo "RUN_ID=$(head -n1 .github/afterburner-render.go | tr -dc 0-9)" >> "$GITHUB_ENV"
           name=$(sed -n 2p .github/afterburner-render.go | tr -dc 'a-z0-9_')
           echo "ARTIFACT=${name:-afterburner_plume_mach2}" >> "$GITHUB_ENV"
-          if [ "$name" = afterburner_plume_mach2_coarse ]; then b=afterburner-coarse-results; else b=afterburner-hero-results; fi
+          case "$name" in afterburner_plume_mach2_*) b="afterburner-${name#afterburner_plume_mach2_}-results";; *) b=afterburner-hero-results;; esac
           echo "RESULTS_BRANCH=$b" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
