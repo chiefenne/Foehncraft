@@ -541,9 +541,8 @@ fn virtual_mass_slows_the_start_only() {
     };
     let (rho_l, rho_g, g, a) = (998.2_f64, 1.2_f64, 9.81_f64, 0.05_f64);
     let al = 1.0 - a;
-    let slip = |cvm: f64| {
-        (rho_l - rho_g) * g / (rho_g + rho_l * a / al + cvm * rho_l / al) / al * 1e-4
-    };
+    let slip =
+        |cvm: f64| (rho_l - rho_g) * g / (rho_g + rho_l * a / al + cvm * rho_l / al) / al * 1e-4;
     for (cvm, tag) in [(0.5, "vm_half"), (2.0, "vm_two")] {
         let s = start(cvm, tag);
         println!(
