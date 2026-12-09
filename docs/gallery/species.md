@@ -296,7 +296,7 @@ equilibrium (where 4 % would be left).
 <img src="../figures/gallery/hydrogen_flame_speed.png" alt="Burning velocity over time: the stoichiometric flame settles at 2.10 m/s inside the measured band 2.11 plus or minus 0.11 m/s; the lean flame at phi 0.5 settles at 0.45 m/s" width="800" height="354">
 
 **Against the measurement.** The burning velocity settles after 0.15 ms
-at **2.097 m/s** (2.102 m/s with 0.5 µs steps, the same on 10 µm cells), against
+at **2.093 m/s** (2.098 m/s with 0.5 µs steps, 2.100 m/s with them on 10 µm cells), against
 the measured 2.11 ± 0.11 m/s (the experimental target of stoichiometric
 hydrogen and air at 298 K and 1 atm compiled for FFCM-2 at Stanford from
 nine sets of measurements); the case fails outside [2.00, 2.22] m/s and
@@ -372,6 +372,13 @@ no band for a lean flame; the explicit parts of the diffusion are not on
 the boundary faces; no polar corrections of the binary coefficients, no
 Dufour effect, no multicomponent diffusion; not with evaporating sprays
 (refused). The NO of ammonia and hydrogen flames is stage H4.
+
+**After the all-speed species change (AS8c).** The merge of 2026-12-09
+that brought the conservative storage of ρY and the face density of the
+face composition to the low-Mach forms moved these flames slightly: the
+stoichiometric flame from 2.097 to the 2.093 m/s quoted above, the lean
+flame with 5 µs steps from 0.453 to 0.452 m/s. Its step study (10 and
+2.5 µs) was run before it.
 
 Files: `output/<case>/chemistry.csv`, `fields.vtkhdf` with every
 `Y_<species>`. [Recipe hydrogen-flames-h0](../recipes/species.md#hydrogen-flames-h0),
@@ -479,6 +486,14 @@ so the cellular case of H1 runs with 20 µs); a model problem with stiff
 transport and stiff chemistry decays more slowly than with Lie. The
 methane flames of gallery 298 keep Lie splitting.
 
+**After the all-speed species change (AS8c).** With the conservative
+storage of ρY and the face density of the face composition in the
+low-Mach forms (merged 2026-12-09) the planar flame at φ = 0.4 burns at
+0.2044 m/s with 40 and with 20 µs steps (0.2058 and 0.2057 before), Lie
+with 40 µs at 0.1690 m/s (0.1699); the fronts that move at 0.15 m/s stay
+within −0.59 and +0.72 %, the restart within 0.08 %. The other numbers
+of this entry and its picture were measured before it.
+
 Files: `output/<case>/chemistry.csv` as before. [Recipe
 balanced-splitting](../recipes/species.md#balanced-splitting), the picture
 by `python3 tools/check/chemistry_splitting.py --full`
@@ -569,6 +584,12 @@ published runs average over 50 and more: the means over 12 to 26 and 26 to
 on CPU threads; no measured band (the cell sizes and speeds of lean
 hydrogen flames are published from simulations). The cellular Bunsen tip
 and the rich–lean comparison of the plan are not built yet.
+
+**After the all-speed species change (AS8c).** Since the merge of
+2026-12-09 the planar flame burns at 0.2044 m/s (0.2057 before) and the
+cellular front over 2 to 4 ms at 0.551 m/s, 2.70 times it (0.556 m/s
+before); the 40 ms run, its numbers and its pictures above were made
+before it.
 
 Files: `output/<case>/chemistry.csv`, `fields_<step>.vtkhdf` every 100
 steps (2 ms) with `temperature`, `heat_release_rate` and every

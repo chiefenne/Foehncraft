@@ -259,7 +259,7 @@ Stagni et al. 2020 is CC BY-NC, so neither is shipped. PLOG rates in the
 kernel and the importer with their Jacobian. The species of a reacting
 flow take the thermo and transport data of their mechanism. Diffusion
 (D432): `[species] diffusion = "mixture-averaged"` and `soret = true`.
-Validation: the stoichiometric H₂–air flame at 2.097 m/s against the
+Validation: the stoichiometric H₂–air flame at 2.093 m/s against the
 measured 2.11 ± 0.11 m/s (FFCM-2 target fls_H2_1_5); the consumption
 speed now takes off the fuel left in the burnt gas (hydrogen near
 stoichiometry leaves about 9 %, which had read as a 10 % low speed).

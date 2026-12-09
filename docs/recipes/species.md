@@ -276,7 +276,7 @@ times, which constant Lewis numbers of a methane flame do not give.
     target/release/foehn flow examples/cases/flow/flame_hydrogen_air_konnov.toml
 
 ```
-chemistry konnov-h2: flame speed 2.09725 m/s (fuel consumption, mean over 5.0000e-4 … 1.0000e-3 s), heat release 2.1098e-3 W
+chemistry konnov-h2: flame speed 2.09291 m/s (fuel consumption, mean over 5.0000e-4 … 1.0000e-3 s), heat release 2.1048e-3 W
 ```
 
 Resolve the flame with 15 or more cells over its thermal thickness (0.3 mm
