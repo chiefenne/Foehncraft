@@ -2199,7 +2199,7 @@
     "gaps written"
    ],
    "gaps": [
-    "first-order Lie splitting at the first outer iteration of each step: on 100 um cells halving the time step from 10 to 5 us raises the GRI-Mech flame speed at 4 ms from 0.264 to 0.285 m/s; no Strang splitting yet",
+    "first-order Lie splitting at the first outer iteration of each step (the default): on 100 um cells halving the time step from 10 to 5 us raises the GRI-Mech flame speed at 4 ms from 0.264 to 0.285 m/s; splitting = \"balanced\" (chemistry.balanced_splitting, D438) removes the step from a steady flame, checked on hydrogen flames only; no Strang splitting",
     "the methane flames use Fickian diffusion with constant Lewis numbers per species (mixture-averaged diffusion with thermal diffusion came with stage H0, species.mixture_averaged, and is checked on hydrogen only; no multicomponent diffusion); on 100 um cells Lewis 1 for every species gives 0.29 m/s for the GRI-Mech flame, the species Lewis numbers 0.33 m/s",
     "the first steps after the start fields are out of mass balance by up to 6e-4 (BAL001 warning) while the flow adjusts to the expansion; 1e-7 later",
     "the energy balance books the convected enthalpy with the fluid's c_p, not the mixture's: its imbalance shows about 26 % in a flame although the temperature equation uses the mixture c_p",
@@ -2222,7 +2222,25 @@
     "no measured lean hydrogen burning velocity with a band yet: the phi = 0.5 flame gives its speed without a band (the stretch corrections of the published measurements scatter)",
     "Chebyshev rates and specific colliders (+N2) are still refused (CHM001); PLOG takes the total concentration as [M] (no efficiencies), as the CHEMKIN form",
     "the adiabatic flame temperature reference (Glassman & Yetter) is to be re-read against the book",
-    "the chemistry is split from the transport to first order in the time step (Lie, held sources): lean hydrogen flames burn 5 % slow at phi = 0.5 with 5 us steps and 9 % slow at phi = 0.4 with 20 us against the speed extrapolated to a zero step; balanced or Strang splitting is an open decision"
+    "the cellular flame of H1 is 2D on 7 points per thermal thickness (published direct simulations use 10) with slip sides (variable density with periodic sides is refused), 24 ms (about 7 flame times; after some 20 ms the longest wave the sides allow tilts the front across the channel); no measured band for cell sizes or the gain of the front",
+    "the element accounts of a step of the 2D cellular front scatter up to 4e-4 of the element flow (a run without chemistry shows the same: the species transport of the variable-density front); the forced reactor falls back to the reactor alone in a few cells (CHM002, 30 of 11.5 million cell steps)",
+    "with splitting = \"lie\" (the default) the chemistry is split from the transport to first order in the time step: lean hydrogen flames burn 5 % slow at phi = 0.5 with 5 us steps and 9 % slow at phi = 0.4 with 20 us against the speed extrapolated to a zero step; splitting = \"balanced\" removes the step from a steady flame (chemistry.balanced_splitting, D438)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "chemistry.balanced_splitting",
+   "title": "Balanced splitting of transport and chemistry in a laminar flame: the reactor of each cell forced by the transport rate of the last step (D438)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "CPU threads only: the GPU reactor has no forcing yet (CHM003 with a GPU backend); laminar flames only (interaction = \"laminar\")",
+    "the first step of a new run takes the reactor alone; the first step after a restart takes c = -R(z^n), the balance of a steady flame: a restarted run is not bitwise the run without the restart (the planar flame stays within 0.6 %)",
+    "the forcing lags one step: in a flame that moves or changes, the coupling error is of the order of the change of the transport rate over a step; a model problem with stiff transport and stiff chemistry decays slowly (by b dt/(1 + b dt) per step for a diffusion number b dt) where Lie decays at once",
+    "checked on lean hydrogen flames only; the methane flames of gallery 298 still run with Lie splitting"
    ],
    "range": {}
   },

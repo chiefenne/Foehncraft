@@ -9,6 +9,7 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | 298 | [A laminar methane–air flame burns at the measured speed with GRI-Mech 3.0](#reacting-flow-cells) | SF2b | `[chemistry]`, `mechanism`, `min_temperature`, `[chemistry.integrator]`, `[chemistry.flame_speed]`, `chemistry.csv`, `[run] backend = "cuda"` |
 | hydrogen-flames-h0 | [Hydrogen–air flames at the measured speed: the Lund mechanisms, mixture-averaged diffusion and the thermal diffusion of hydrogen](#hydrogen-flames-h0) | H0 (D430–D432) | `mechanism = "konnov-h2"`, `"konnov-nh3"` (PLOG rates), `[species] diffusion = "mixture-averaged"`, `soret`, the consumption speed with the burnt-side fuel |
 | balanced-splitting | [Balanced splitting: a laminar flame that does not depend on the time step](#balanced-splitting) | D438 | `[chemistry] splitting = "balanced"`, `tools/check/chemistry_splitting.py` |
+| hydrogen-cellular-flame-h1 | [A lean hydrogen flame breaks into cells: the thermodiffusive instability with chemistry in every cell](#hydrogen-cellular-flame-h1) | H1 (D430, D433) | a seeded 2D front, `fields_every`, `heat_release_rate`, the planar reference of the same numerics, `splitting = "balanced"` |
 | 351 | [A piloted turbulent jet flame with the eddy dissipation concept and model](#turbulent-flames) | SF3 | `[chemistry] interaction` (`edc`, `edm`), `[chemistry.edc]`, `[chemistry.edm]`, `update_every`, `relaxation`, fields `heat_release_rate`, `fine_structure_fraction`, `fine_structure_time` |
 
 ---
@@ -449,6 +450,76 @@ with Lie. The methane flames of gallery 298 keep Lie splitting.
 Files: `output/<case>/chemistry.csv` as before. [Recipe balanced-splitting](../recipes/species.md#balanced-splitting),
 the picture by `python3 tools/check/chemistry_splitting.py --full`
 (`tools/plot/chemistry_splitting.py`).
+
+---
+
+<a id="hydrogen-cellular-flame-h1"></a>
+## hydrogen-cellular-flame-h1. A lean hydrogen flame breaks into cells: the thermodiffusive instability with chemistry in every cell
+
+<img src="../figures/gallery/hydrogen_cellular_flame.png" alt="Temperature and heat release rate of the cellular lean hydrogen flame at 24 ms: the front, tilted across the channel, bulges into the fresh gas where it burns hot and strongly and burns weakly in the troughs between the bulges" width="800" height="366">
+
+`flame_hydrogen_cellular_konnov.toml` is a channel of 16 × 12 mm on
+0.1 mm cells (19 200) in which hydrogen and air at φ = 0.4 (14.4 % H₂ by
+volume, 298 K, 1 atm) flow in at 0.5 m/s against a flame front. The
+physics is that of stage H0, nothing new: `konnov-h2` in every cell,
+mixture-averaged diffusion and the thermal diffusion of H and H₂, with
+balanced splitting of transport and chemistry ([gallery balanced-splitting](#balanced-splitting))
+and 40 µs steps. The start front carries three small sine waves (0.3 mm,
+fixed phases). In a lean hydrogen flame the fuel diffuses about three
+times faster than heat (effective Lewis number near 0.3): a bulge that
+reaches into the fresh gas gathers more hydrogen than it loses heat, burns
+hotter and faster and grows; the trough behind it starves. Within 2 ms the three seeded waves have become cells; they split, merge and drift along the front, and by 24 ms the front is twice as long as the channel is wide. Behind the bulges the burnt gas reaches 1583 K, 156 K above the adiabatic temperature of the planar flame, because the hydrogen that the bulges gather is missing behind the troughs, which stay cooler.
+
+<img src="../figures/gallery/hydrogen_cellular_growth.png" alt="Left: the flame front every 2 ms, coloured by time, from three small waves to large cells. Right: the burning speed over the planar flame, between 1.9 and 2.9, and the front length over the channel width, between 1.3 and 2.0, over 24 ms" width="800" height="334">
+
+**How fast it burns.** The planar flame of the same mixture, cells and
+time step (`flame_hydrogen_air_phi04_konnov.toml`, one dimension) burns at
+0.2063 m/s with a thermal thickness of 0.69 mm and ends at 1428 K, its
+adiabatic temperature (1427 K at the Gibbs equilibrium); the published
+simulations of this mixture use 0.20 m/s (code-to-code, D201: context,
+not a band). The cellular front consumes fuel at 0.480 m/s over 12 to 24 ms, 2.33 times the planar flame, while its length is 1.5 to 2.0 times the width of the channel: each piece of the front burns faster than the planar flame, not only the longer front. With 20 µs steps the first 4 ms burn within 1.6 % of the 40 µs run (0.544 against 0.552 m/s over 2 to 4 ms).
+
+**What the coupling does.** With Lie splitting (the reactor alone over
+the step, first order in it) the same flames at 20 µs steps burn slower:
+the planar one at 0.188 m/s (9 % low), the cellular one at 0.404 m/s against 0.524 m/s with balanced splitting at the same 0.3 m/s inflow over 4 to 12 ms (23 % low), because
+the hot bulges react fastest and feel the splitting most. The first
+version of this case ran that way; balanced splitting removes the step
+from the planar flame (0.2063, 0.2059, 0.2058 m/s at 40, 20, 10 µs) and
+lets the case take twice the step.
+
+**What is checked.** The elements of the planar flame close to 10⁻⁹ of
+their inflow and its burnt gas ends at the adiabatic temperature. The
+cellular flame closes the mass of its steps to 1.1·10⁻⁶ of the flow (eight
+outer iterations per step; six leave 10⁻⁵ and fail the mass check at the
+end); its element accounts scatter from step to step between 10⁻⁶ and
+4·10⁻⁴ of the element flow, and a run without chemistry shows the same (the species
+transport of the variable-density front, an open item). In 30 of its
+11.5 million cell steps the forced reactor did not reach the end of the
+step and the cell took the reactor alone (CHM002). The cellular front
+burns faster than the planar flame of the same numerics, the signature of
+the thermodiffusive instability.
+`python3 tools/check/hydrogen_h1.py` runs the planar flame and the first
+4 ms of the cellular one (`--full`: the whole run and the two pictures).
+
+**What this version does not do.** Two dimensions only (in three the
+cells are smaller and the front burns faster again); 7 points over the
+thermal thickness where the published direct simulations use 10, so the
+shortest unstable waves are damped; the sides are slip walls, mirror
+planes (the variable density does not yet run with periodic sides), and
+the longest wave they allow, twice the width, tilts the front across the
+channel after some 20 ms (near 28 ms its leading tip reaches the inlet),
+so the run ends at 24 ms, about 7 flame times, where the published runs
+average over 50 and more;
+no measured band (the cell sizes and speeds of lean hydrogen flames are
+published from simulations). The cellular Bunsen tip and the rich–lean
+comparison of the plan are not built yet.
+
+Files: `output/<case>/chemistry.csv`, `fields_<step>.vtkhdf` every 50
+steps (2 ms) with `temperature`, `heat_release_rate` and every
+`Y_<species>`.
+[Recipe hydrogen-cellular-flame-h1](../recipes/species.md#hydrogen-cellular-flame-h1),
+cases in the [catalogue](../cases/flow.md), images by
+`python3 -m tools.plot.hydrogen_cellular`.
 
 ---
 

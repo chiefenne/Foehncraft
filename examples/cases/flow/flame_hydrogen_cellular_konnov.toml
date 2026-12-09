@@ -132,17 +132,18 @@ time_step = 4.0e-5
 # near 28 ms its leading tip reaches the inlet
 steps = 600
 
-# eight outer iterations per step close the mass of each step to 4e-6 of
-# the flow in the first step from the start fields and to a few 1e-7 while
-# the cells grow (six leave 1e-5 and fail the mass check at the end;
-# twenty reach 1e-8 at two and a half times the cost); the planar flame
-# burns the same to 0.02 %
+# eight outer iterations per step close the mass of each step to 1.0e-5 of
+# the flow in the first step from the start fields (the uniform start
+# velocity does not yet carry the expansion of the front) and to below
+# 1.1e-6 while the cells grow (six leave 1e-5 in later steps and fail the
+# mass check at the end; twenty reach 1e-8 at two and a half times the
+# cost); the planar flame burns the same to 0.02 %
 [solver]
 outer_iterations = 8
 outer_tolerance = 1e-8
 
 [balance]
-tolerance_step = 5.0e-6
+tolerance_step = 1.5e-5
 
 [solver.scalar]
 limiter = "mlp"

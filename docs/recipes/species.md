@@ -9,6 +9,7 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | 298 | [Let the species react in the cells of a laminar flow](#reacting-flow-cells) |
 | hydrogen-flames-h0 | [Burn hydrogen or ammonia with mixture-averaged diffusion](#hydrogen-flames-h0) |
 | balanced-splitting | [Make a laminar flame independent of the time step](#balanced-splitting) |
+| hydrogen-cellular-flame-h1 | [Let a lean hydrogen flame grow cells](#hydrogen-cellular-flame-h1) |
 | 351 | [Model a turbulent flame with the eddy dissipation concept or model](#turbulent-flames) |
 
 ---
@@ -360,6 +361,57 @@ otherwise.
 
     python3 tools/check/chemistry_splitting.py           # about 5 minutes after the build
     python3 tools/check/chemistry_splitting.py --full    # the step study and the picture of the gallery
+
+---
+
+<a id="hydrogen-cellular-flame-h1"></a>
+## hydrogen-cellular-flame-h1. Let a lean hydrogen flame grow cells
+
+**Seed the front.** A planar flame on a 2D mesh stays planar until
+something disturbs it; give the start front a few waves in the expressions
+of the start fields (fixed phases: every run the same). With
+`[constants]` for the front position `xf`, the amplitude `a`, the width
+`width` and the blend `d`:
+
+```toml
+[energy]
+initial = "298 + 1102*0.5*(1 + tanh((x - xf - a*(0.6*sin(2*pi*(3*y/width + 0.07)) + 0.3*sin(2*pi*(5*y/width + 0.33)) + 0.2*sin(2*pi*(8*y/width + 0.64))))/d))"
+```
+
+and the same front in the `mass_fractions` of H₂, O₂ and H₂O
+(`flame_hydrogen_cellular_konnov.toml`). `w` is a reserved name of the
+expressions; call the width something else.
+
+**Take its planar flame along.** Run the planar flame with the same
+cells, time step and solver settings (`flame_hydrogen_air_phi04_konnov.toml`,
+one minute): the ratio of the two speeds is the gain of the instability,
+and most errors of the numerics cancel in it.
+
+**Run it.**
+
+    target/release/foehn flow examples/cases/flow/flame_hydrogen_cellular_konnov.toml --set run.restart_every=50 --set run.threads=3
+
+about 50 minutes on three cores of a laptop; `--restart latest` continues
+an interrupted run (its `chemistry.csv` goes on). `fields_every = 50`
+writes the fields for the pictures:
+
+    python3 -m tools.plot.hydrogen_cellular docs/figures/gallery output/flame_hydrogen_cellular_konnov 0.2063
+
+**Choose the numbers.** Cells: 6 or more over the thermal thickness of the
+planar flame (0.1 mm for 0.69 mm here; the published direct simulations
+use 10). Coupling: `[chemistry] splitting = "balanced"`, so the time step
+is chosen for the flow (40 µs here, a CFL near 1 in the burnt gas) and not
+for the chemistry ([recipe balanced-splitting](#balanced-splitting)).
+Inflow: near the speed of the cellular front (0.5 m/s here, 2.4 times the
+planar speed), or the front runs into the inlet. Outer iterations: 8 per
+step close the mass of each step to below 1.1·10⁻⁶ (1.0·10⁻⁵ in the first
+step from the start fields: `[balance] tolerance_step = 1.5e-5`); 6 leave 10⁻⁵
+and the run fails its mass check at the end. Sides: slip walls (the
+variable density does not run with periodic sides yet). Length: 600 steps,
+24 ms; after some 20 ms the longest wave the slip sides allow (twice the
+width) tilts the front across the channel, and near 28 ms its leading tip
+reaches the inlet, so a longer run needs a wider channel and a faster
+inflow.
 
 ---
 
