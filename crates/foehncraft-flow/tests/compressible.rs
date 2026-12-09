@@ -1451,6 +1451,8 @@ fn riemann_solution_is_that_of_the_textbook() {
         right_velocity: r[1],
         gas_constant: 1.0,
         heat_capacity_ratio: 1.4,
+        right_gas_constant: None,
+        right_heat_capacity_ratio: None,
         operating_pressure: 0.0,
         time: 0.0,
     };
@@ -1516,6 +1518,86 @@ fn riemann_solution_is_that_of_the_textbook() {
             .star_velocity()
             .is_none()
     );
+}
+
+/// Stage AS7: the shock tube with another gas on either side. The same
+/// gas given twice is the tube of one gas; two gases at one pressure and
+/// velocity stay at rest (a contact surface only); a tube and its mirror
+/// image have mirrored solutions; the waves keep mass, momentum and
+/// energy each in the gas of its own side; and hydrogen at 10 bar driving
+/// air at 1 bar gives p* = 5.635 bar, u* = 516.6 m/s with the γ of the
+/// two gases at 300 K (the value of `tools/plot/two_gas_tube_exact.py`
+/// with c_p(T) is 5.626 bar, 517.2 m/s).
+#[test]
+fn riemann_solution_of_two_gases() {
+    use foehncraft_flow::analytic::{GasState, riemann, riemann_two_gases};
+    let state = |s: [f64; 3]| GasState {
+        density: s[0],
+        velocity: s[1],
+        pressure: s[2],
+    };
+    let (l, r) = (state([1.0, 0.0, 1.0]), state([0.125, 0.0, 0.1]));
+    for xi in [-2.0, -1.0, 0.0, 0.5, 0.9, 1.0, 1.5, 2.0] {
+        assert_eq!(
+            riemann(l, r, 1.4, xi),
+            riemann_two_gases(l, r, [1.4, 1.4], xi)
+        );
+    }
+    // a contact surface only
+    let (a, b) = (state([0.08, 3.0, 1.0e5]), state([1.16, 3.0, 1.0e5]));
+    for xi in [-1000.0, 2.9, 3.1, 1000.0] {
+        let s = riemann_two_gases(a, b, [1.405, 1.399], xi).unwrap();
+        assert!((s.pressure / 1.0e5 - 1.0).abs() < 1e-12 && (s.velocity - 3.0).abs() < 1e-9);
+        let rho: f64 = if xi < 3.0 { 0.08 } else { 1.16 };
+        assert!((s.density / rho - 1.0).abs() < 1e-12, "{} at {xi}", s.density);
+    }
+    // hydrogen driving air (O2 0.2329, N2 0.7671): R of H2 4124.5, of the
+    // air 288.19 J/(kg K), γ at 300 K from the NASA polynomials
+    let (rl, rr) = (8.314462618 / 0.00201588, 288.19359);
+    let (gl, gr) = (1.40487, 1.39922);
+    let h2 = state([1.0e6 / (rl * 300.0), 0.0, 1.0e6]);
+    let air = state([1.0e5 / (rr * 300.0), 0.0, 1.0e5]);
+    let mirror = |s: GasState| GasState {
+        velocity: -s.velocity,
+        ..s
+    };
+    let star = riemann_two_gases(h2, air, [gl, gr], 0.0).unwrap();
+    let swapped = riemann_two_gases(mirror(air), mirror(h2), [gr, gl], 0.0).unwrap();
+    assert!((star.pressure - swapped.pressure).abs() < 1e-6 * star.pressure);
+    assert!((star.velocity + swapped.velocity).abs() < 1e-9 * star.velocity.abs());
+    // the star state: the velocity of the contact surface is u*
+    let u = riemann_two_gases(h2, air, [gl, gr], 1e9)
+        .map(|_| {
+            // left of the contact the gas moves at u*, right of it too
+            let left = riemann_two_gases(h2, air, [gl, gr], 400.0).unwrap();
+            let right = riemann_two_gases(h2, air, [gl, gr], 600.0).unwrap();
+            assert!((left.pressure / right.pressure - 1.0).abs() < 1e-12);
+            assert!((left.velocity - right.velocity).abs() < 1e-9);
+            left.velocity
+        })
+        .unwrap();
+    assert!((u - 516.6).abs() < 0.5, "u* = {u}");
+    let behind = riemann_two_gases(h2, air, [gl, gr], 600.0).unwrap();
+    assert!((behind.pressure - 5.635e5).abs() < 1.5e2, "p* = {}", behind.pressure);
+    // the shock in the air keeps mass, momentum and energy with the γ of
+    // the air
+    let ahead = riemann_two_gases(h2, air, [gl, gr], 1e4).unwrap();
+    let s = behind.density * behind.velocity / (behind.density - ahead.density);
+    let s_momentum = (behind.density * behind.velocity * behind.velocity + behind.pressure
+        - ahead.pressure)
+        / (behind.density * behind.velocity);
+    assert!((s / s_momentum - 1.0).abs() < 1e-12, "{s} {s_momentum}");
+    let e = |q: GasState| q.pressure / ((gr - 1.0) * q.density);
+    let energy = |q: GasState, w: f64| {
+        let m = q.density * (q.velocity - w);
+        m * (e(q) + q.pressure / q.density + 0.5 * (q.velocity - w).powi(2))
+    };
+    assert!((energy(behind, s) / energy(ahead, s) - 1.0).abs() < 1e-10);
+    // the rarefaction in the hydrogen: isentropic, p/ρ^γ_L stays
+    let fan = riemann_two_gases(h2, air, [gl, gr], -1000.0).unwrap();
+    assert!(fan.pressure < h2.pressure && fan.pressure > behind.pressure);
+    let k = |q: GasState| q.pressure / q.density.powf(gl);
+    assert!((k(fan) / k(h2) - 1.0).abs() < 1e-12);
 }
 
 /// The blending function of the shock flux: nothing up to the threshold,

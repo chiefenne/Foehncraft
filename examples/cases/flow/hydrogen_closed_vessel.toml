@@ -1,0 +1,109 @@
+# A closed vessel of lean hydrogen and air that reacts (step 33, stage AS7,
+# check V12).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/hydrogen_closed_vessel.toml
+#
+# A closed, rigid, adiabatic vessel holds a uniform mixture of hydrogen and
+# air with half the hydrogen that the oxygen could burn (equivalence ratio
+# 0.5) at 1 000 K and 1 bar. The hydrogen step of the mechanism of Jones &
+# Lindstedt (1988), H2 + 1/2 O2 <=> H2O, turns it to water within a
+# millisecond. The vessel keeps its mass, its volume and its internal
+# energy, so the end state is exact: the temperature and the composition
+# at which the reaction stands in equilibrium with that energy, from the
+# NASA polynomials of the species and the equilibrium constant of the
+# step (`tools/plot/closed_vessel_exact.py`): 2 532.9 K and 2.316 bar,
+# 1.5 % of the hydrogen left. The way there (the ignition delay) belongs
+# to the rates of the mechanism and is not checked.
+#
+# The all-speed form carries the heat release in its total energy, the
+# pressure of every cell follows from the density, the temperature and the
+# gas constant of the mixture, and the reactor of each cell runs at the
+# pressure of that cell. The ledgers say whether the mass, the elements
+# and the energy of the closed vessel stay.
+
+case_format = "0.7"
+
+# the start; `tools/plot/closed_vessel_exact.py` reads it from here
+[constants]
+p0 = 1.0e5
+t0 = 1000.0
+y_CH4 = 0.0
+y_O2 = 0.229637
+y_CO = 0.0
+y_CO2 = 0.0
+y_H2O = 0.0
+y_H2 = 0.014467
+y_AR = 0.0
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.1, 0.01, 0.01]
+cells = [10, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas; the mixture of species replaces its molar mass, c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 1000.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[energy]
+initial = "t0"
+density = "compressible"
+
+[species]
+names = ["CH4", "O2", "CO", "CO2", "H2O", "H2", "AR", "N2"]
+initial = { mass_fractions = { O2 = "y_O2", H2 = "y_H2" } }
+
+[chemistry]
+mechanism = "jones-lindstedt-4"
+
+[initial]
+pressure = 1.0e5
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-5
+end_time = 0.002
+
+[solver]
+outer_iterations = 25
+outer_tolerance = 1e-8
+
+[verification]
+require_convergence = false
+
+[[output.probes]]
+name = "centre"
+point = [0.05, 0.005, 0.005]
+
+[output]
+wall_csv = false

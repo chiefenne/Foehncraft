@@ -1,0 +1,133 @@
+# A shock in air hits a cylinder of hydrogen (step 33, stage AS7, gallery).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/hydrogen_bubble_shock.toml
+#
+# The shock–bubble problem of Haas & Sturtevant (1987, J. Fluid Mech. 181,
+# 41–76; their light bubble was helium) with hydrogen: a plane shock of
+# Mach 1.22 runs through air at 1 atm and 300 K and hits a cylinder of
+# hydrogen of 50 mm diameter at the same pressure and temperature. The
+# hydrogen is 14 times lighter than the air and its speed of sound is 3.8
+# times higher: the shock runs ahead inside the cylinder, the pressure
+# jump across the tilted interface spins it up (baroclinic vorticity,
+# ∇p × ∇ρ), and the cylinder rolls into two vortices and a kidney shape
+# with an air jet through its middle. Half of the cylinder is computed,
+# with a symmetry plane on its axis.
+#
+# The all-speed form takes R/M, c_p(T) and γ of every cell from the mass
+# fractions of hydrogen, oxygen and nitrogen, carries them through the
+# hybrid shock flux with the shock flux of the species (they stay between
+# 0 and 1), and the total energy with the sensible enthalpy of the mixture.
+# Molecular diffusion, viscosity and conduction are those of the mixture.
+#
+# The start: the air behind the shock (159 184 Pa, 342.08 K, 116.35 m/s,
+# the Rankine–Hugoniot state of Mach 1.22 with c_p(T) of the air) left of
+# x = 35 mm, the air ahead of it right of it, from `[analytic] type =
+# "shock-tube"` (the solution of that tube without the cylinder is not
+# this flow: there is no band on it); the cylinder from the mass fractions
+# with an edge of about two cells. The run ends at 0.3 ms, before the
+# shock leaves the domain.
+
+case_format = "0.7"
+
+[constants]
+xb = 0.07          # m, centre of the cylinder
+rb = 0.025         # m, its radius
+w = 0.0006         # m, width of its edge
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.2, 0.0445, 0.0006]
+cells = [360, 80, 1]
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas; the mixture of species replaces its molar mass, c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[species]
+names = ["H2", "O2", "N2"]
+initial = { mass_fractions = { H2 = "0.5*(1 - tanh((sqrt((x - xb)^2 + y^2) - rb)/w))", O2 = "0.2329*0.5*(1 + tanh((sqrt((x - xb)^2 + y^2) - rb)/w))" } }
+
+# the plane shock: the two states of a tube of air (R/M and γ of the air
+# at 300 K)
+[analytic]
+type = "shock-tube"
+position = 0.035
+left_pressure = 159183.80
+left_temperature = 342.0806
+left_velocity = 116.3463
+right_pressure = 101325.0
+right_temperature = 300.0
+gas_constant = 288.19359
+heat_capacity_ratio = 1.39922
+
+[initial]
+from_analytic = true
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [116.3463, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 342.0806
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.0, O2 = 0.2329 }
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.xmax.energy]
+temperature = 300.0
+[boundary.xmax.species]
+mass_fractions = { H2 = 0.0, O2 = 0.2329 }
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 5.0e-7
+end_time = 3.0e-4
+
+[solver]
+outer_iterations = 25
+outer_tolerance = 1e-8
+
+# the strict limiter of Barth & Jespersen keeps the mass fractions within
+# [0, 1] to round-off at a contact surface with a density ratio of 14 (the
+# default limiter of Venkatakrishnan lets 1e-4 through, MLP 1e-3)
+[solver.scalar]
+limiter = "barth-jespersen"
+
+[verification]
+require_convergence = false
+
+# the cylinder as the shock passes, as it rolls up, and at the end
+[output]
+wall_csv = false
+fields_times = [1.0e-4, 2.0e-4]

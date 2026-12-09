@@ -1202,6 +1202,8 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
             right_temperature,
             gas_constant,
             heat_capacity_ratio,
+            right_gas_constant,
+            right_heat_capacity_ratio,
             ..
         } = a
     {
@@ -1217,6 +1219,10 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
             ("right_pressure", right_pressure),
             ("right_temperature", right_temperature),
             ("gas_constant", gas_constant),
+            (
+                "right_gas_constant",
+                right_gas_constant.unwrap_or(gas_constant),
+            ),
         ] {
             crate::need!(
                 v > 0.0 && v.is_finite(),
@@ -1224,11 +1230,19 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
                 "[analytic] {key} must be > 0"
             );
         }
-        crate::need!(
-            heat_capacity_ratio > 1.0 && heat_capacity_ratio.is_finite(),
-            CASE_RANGE,
-            "[analytic] heat_capacity_ratio must be > 1"
-        );
+        for (key, g) in [
+            ("heat_capacity_ratio", heat_capacity_ratio),
+            (
+                "right_heat_capacity_ratio",
+                right_heat_capacity_ratio.unwrap_or(heat_capacity_ratio),
+            ),
+        ] {
+            crate::need!(
+                g > 1.0 && g.is_finite(),
+                CASE_RANGE,
+                "[analytic] {key} must be > 1"
+            );
+        }
         crate::need!(
             a.star_velocity().is_some(),
             CASE_RANGE,
@@ -4564,7 +4578,9 @@ pub struct Summary {
     /// that circulates in it, Σ ρ|u|V/L with the largest extent L of the
     /// domain along an axis: once its flow has become steady, the storage
     /// of the cells is what the outer iterations left open, and no flow
-    /// crosses a boundary (stage AS4c).
+    /// crosses a boundary (stage AS4c). A fourth scale is a floor of
+    /// 10⁻⁶ of the mass in the domain per time step: a closed vessel at
+    /// rest has neither flows nor storage beyond round-off (stage AS7).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub continuity: Option<f64>,
     /// Pressure solves with BiCGStab and their iterations.
@@ -4738,12 +4754,16 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
                 (Some(g), Some(o)) => g.mass_rate(den.volumes(), &den.rho, [&o[0], &o[1]], a, dt),
                 _ => den.mass_source(a, dt).unwrap_or_default(),
             };
-            let (mut net, mut flows, mut stored, mut moved) = (
+            let (mut net, mut flows, mut stored, mut moved, mut mass) = (
+                foehncraft_core::exact::ExactSum::new(),
                 foehncraft_core::exact::ExactSum::new(),
                 foehncraft_core::exact::ExactSum::new(),
                 foehncraft_core::exact::ExactSum::new(),
                 foehncraft_core::exact::ExactSum::new(),
             );
+            for (&r, &v) in den.rho.iter().zip(den.volumes()) {
+                mass.add(r * v);
+            }
             let ni = fl.disc.n_interior;
             for (fb, &m) in boundary.iter().enumerate() {
                 let m = match moving {
@@ -4766,13 +4786,17 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
                 }
                 _ => None,
             };
-            let sums = [net, flows, stored, moved];
+            let sums = [net, flows, stored, moved, mass];
             let sums = match &comm {
                 Some(comm) => comm.sum_exact_many(&sums),
                 None => sums.iter().map(|s| s.value()).collect(),
             };
             let circulating = extent.map_or(0.0, |l| sums[3] / l);
-            let scale = sums[1].max(sums[2]).max(circulating);
+            // a floor of 10⁻⁶ of the mass per time step: a closed vessel
+            // at rest (stage AS7, V12) has no flow to scale with, and its
+            // storage is round-off over round-off
+            let resting = if dt > 0.0 { 1e-6 * sums[4] / dt } else { 0.0 };
+            let scale = sums[1].max(sums[2]).max(circulating).max(resting);
             Some(if scale > 0.0 { sums[0] / scale } else { 0.0 })
         }
         None => None,
