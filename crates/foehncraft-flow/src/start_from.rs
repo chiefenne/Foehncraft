@@ -415,8 +415,7 @@ pub fn write_nested_transfer(case: &FlowCase, old_mesh: &Path, path: &Path) -> R
         centroids.push(x);
         offsets.push(columns.len() as i64);
     }
-    if let Some(i) =
-        (0..om.n_cells).find(|&i| (filled[i] / og.cell_volume[i] - 1.0).abs() > 1e-10)
+    if let Some(i) = (0..om.n_cells).find(|&i| (filled[i] / og.cell_volume[i] - 1.0).abs() > 1e-10)
     {
         anyhow::bail!(
             "the meshes do not nest: the new cells in old cell {i} fill {:.6} of it",
@@ -697,6 +696,22 @@ type = "symmetry"
         let t = case_text([8, 4], &text(&fields, &fields, &transfer, "closure = 2.0"));
         let e = FlowCase::from_toml(&t, Path::new(".")).unwrap_err();
         assert_eq!(diag::of_error(&e).code, diag::RUN_START_FROM);
+        // the settings the start does not go with are refused when the case is read
+        let from = text(&fields, &fields, &transfer, "");
+        for (before, after) in [
+            ("", "[time]\ntime_step = 1e-5\nend_time = 1e-4\n"),
+            ("", "[run]\nrestart = \"restart.h5\"\n"),
+            ("", "[run]\nranks = [2]\n"),
+            ("potential_flow = true\n", ""),
+        ] {
+            let t = case_text([8, 4], &format!("{before}{from}\n{after}"));
+            let e = FlowCase::from_toml(&t, Path::new(".")).unwrap_err();
+            assert_eq!(
+                diag::of_error(&e).code,
+                diag::RUN_START_FROM,
+                "{before}{after}: {e:#}"
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

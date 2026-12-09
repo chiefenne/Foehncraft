@@ -2300,8 +2300,8 @@ At Mach 0.8 (the coupled algorithm) its adiabatic wall warms to 333.6 K
 under a stream of 299.8 K: a recovery factor of 0.876 against Pr^⅓ = 0.896,
 and the skin friction falls to 0.9419 of the incompressible value, where
 the transformation of van Driest gives 0.9418. In the diffuser the total
-pressure ahead of the shocks stays at 0.997 and 0.998 of the inlet, and
-behind them it is within −0.5 % and +1.4 % of the ratio of a normal shock
+pressure ahead of the shocks stays at 0.997 and 0.996 of the inlet, and
+behind them it is within −0.5 % and +1.6 % of the ratio of a normal shock
 at the Mach number ahead (the shock is smeared over about six cells and
 the core speeds up behind the strong one).
 

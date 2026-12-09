@@ -36,7 +36,10 @@
 //! U_f is the speed of sound the face takes the acoustic Courant number
 //! Co_a (`courant_acoustic`, 20), where it is the flow speed the Courant
 //! number Co (`courant`, 200), linear in U_f/c_f between: the jet starts
-//! at the acoustic scale, the low-Mach checks keep their large steps. The
+//! at the acoustic scale, the low-Mach checks keep their large steps. Co_a
+//! grows geometrically from `courant_acoustic_start` (5) to
+//! `courant_acoustic` in the first `courant_acoustic_ramp` (500) outer
+//! iterations (stage AS9b, D454). The
 //! viscous rate is left out: the diffusion is implicit, and in the gas
 //! film of check V6b, whose viscous rate is a thousand times its
 //! convective one, a step with it did not converge in 2000 outer
@@ -117,6 +120,10 @@ pub const DEFAULT_COURANT_ACOUSTIC: f64 = 20.0;
 /// The default acoustic Courant number at the start of a run
 /// (`[solver.pseudo_time] courant_acoustic_start`, D454).
 pub const DEFAULT_COURANT_ACOUSTIC_START: f64 = 5.0;
+/// The default number of outer iterations over which the acoustic Courant
+/// number grows from its start to `courant_acoustic`
+/// (`[solver.pseudo_time] courant_acoustic_ramp`, D454).
+pub const DEFAULT_COURANT_ACOUSTIC_RAMP: usize = 500;
 /// Default largest fall of the pressure or the temperature of a cell per
 /// outer iteration (`[solver.limits] positivity_rate`).
 pub const DEFAULT_POSITIVITY_RATE: f64 = 0.2;
@@ -355,7 +362,7 @@ impl Flow {
         // of a boundary layer the steps of that speed across them)
         u_max *= REFERENCE_SHARE;
         let co = self.local.as_deref().map_or(1.0, |ls| ls.courant);
-        let co_ac = self.acoustic_courant_of_step(co).min(co);
+        let co_ac = self.acoustic_courant_of_step().min(co);
         // the rate of each face, summed per cell over its faces in the
         // order of the cell (bit for bit the same on any number of ranks)
         let mut face_rate = vec![0.0; nf];
@@ -680,36 +687,22 @@ impl Flow {
         ls.courant = (start * r0 / r).clamp(start, max.max(start));
     }
 
-    /// The acoustic Courant number of the outer iteration with the flow
-    /// Courant number `co`: from `courant_acoustic_start` to
-    /// `courant_acoustic` (D454; the form of the ramp is being measured).
-    pub(crate) fn acoustic_courant_of_step(&self, co: f64) -> f64 {
+    /// The acoustic Courant number of the outer iteration (D454): from
+    /// `courant_acoustic_start` a0 to `courant_acoustic` a1 in N =
+    /// `courant_acoustic_ramp` outer iterations, a0 (a1/a0)^min(n/N, 1).
+    /// The ramp follows the count of outer iterations, not the residuals:
+    /// those of a jet start fall by a factor 100 in its first 60 outer
+    /// iterations, so a ramp tied to them (as that of `courant`) is at a1
+    /// before the starting jet has left the nozzle. The count goes on
+    /// across a restart, so a continued run takes the steps of the run
+    /// without a stop.
+    pub(crate) fn acoustic_courant_of_step(&self) -> f64 {
         let s = &self.settings.pseudo_time;
         let (a0, a1) = (
             s.courant_acoustic_start_in_force(),
             s.courant_acoustic_in_force(),
         );
-        if a1 <= a0 {
-            return a1;
-        }
-        let form = std::env::var("FOEHN_AS9B_AC_RAMP").unwrap_or_default();
-        let share = if let Some(n) = form.strip_prefix("iter:") {
-            let n: f64 = n.parse().unwrap_or(1.0);
-            (self.iteration as f64 / n.max(1.0)).min(1.0)
-        } else if form == "follow" {
-            let (c0, c1) = (
-                s.courant_start_in_force().min(s.courant_in_force()),
-                s.courant_in_force(),
-            );
-            if c1 > c0 {
-                ((co / c0).ln() / (c1 / c0).ln()).clamp(0.0, 1.0)
-            } else {
-                1.0
-            }
-        } else {
-            1.0
-        };
-        a0 * (a1 / a0).powf(share)
+        acoustic_ramp(a0, a1, s.courant_acoustic_ramp_in_force(), self.iteration)
     }
 
     /// The step per cell as the run report shows it: the Courant number
@@ -920,9 +913,39 @@ pub fn limit_line(c: &LimitCounts, iteration: usize) -> String {
     )
 }
 
+/// The acoustic Courant number of outer iteration `n` of a ramp of `ramp`
+/// iterations from `a0` to `a1`: a0 (a1/a0)^min(n/ramp, 1); `a1` without
+/// a ramp or when `a1` is not above `a0`.
+pub(crate) fn acoustic_ramp(a0: f64, a1: f64, ramp: usize, n: usize) -> f64 {
+    if a1 <= a0 || ramp == 0 {
+        return a1;
+    }
+    a0 * (a1 / a0).powf((n as f64 / ramp as f64).min(1.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_acoustic_courant_number_grows_geometrically_to_its_end() {
+        // from 5 at the start to 20 in 500 outer iterations, the geometric mean half way
+        assert_eq!(acoustic_ramp(5.0, 20.0, 500, 0), 5.0);
+        assert!((acoustic_ramp(5.0, 20.0, 500, 250) - 10.0).abs() < 1e-12);
+        assert!((acoustic_ramp(5.0, 20.0, 500, 500) - 20.0).abs() < 1e-12);
+        assert!((acoustic_ramp(5.0, 20.0, 500, 5000) - 20.0).abs() < 1e-12);
+        // no ramp, or a start at or above the end: the end from the first iteration
+        assert_eq!(acoustic_ramp(5.0, 20.0, 0, 0), 20.0);
+        assert_eq!(acoustic_ramp(20.0, 20.0, 500, 0), 20.0);
+        assert_eq!(acoustic_ramp(30.0, 20.0, 500, 0), 20.0);
+        // it never falls
+        let mut last = 0.0;
+        for n in 0..600 {
+            let a = acoustic_ramp(5.0, 20.0, 500, n);
+            assert!(a >= last && a <= 20.0);
+            last = a;
+        }
+    }
 
     const LIMITS: (f64, f64, f64) = (101.325, 10.0, 5000.0);
 

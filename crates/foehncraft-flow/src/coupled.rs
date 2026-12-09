@@ -322,8 +322,13 @@ pub struct PseudoTimeSettings {
     /// `courant` alone, blended linearly in U/c between. Default 20.
     pub courant_acoustic: Option<f64>,
     /// The acoustic Courant number at the start of a run; it grows to
-    /// `courant_acoustic` (stage AS9b, D454). Default 5.
+    /// `courant_acoustic` over `courant_acoustic_ramp` outer iterations
+    /// (stage AS9b, D454). Default 5.
     pub courant_acoustic_start: Option<f64>,
+    /// The outer iterations over which the acoustic Courant number grows
+    /// geometrically from `courant_acoustic_start` to `courant_acoustic`
+    /// (stage AS9b, D454); 0: `courant_acoustic` from the first. Default 500.
+    pub courant_acoustic_ramp: Option<usize>,
     /// The energy equation of a steady all-speed run takes the step per
     /// cell (with the coupled algorithm): the storage ρ_P V_P/Δτ_P of the
     /// total enthalpy h + ½|u|²; false: under-relaxation only.
@@ -341,6 +346,7 @@ impl Default for PseudoTimeSettings {
             courant_start: None,
             courant_acoustic: None,
             courant_acoustic_start: None,
+            courant_acoustic_ramp: None,
             energy: true,
         }
     }
@@ -376,6 +382,12 @@ impl PseudoTimeSettings {
         self.courant_acoustic_start
             .unwrap_or(crate::local_step::DEFAULT_COURANT_ACOUSTIC_START)
             .min(self.courant_acoustic_in_force())
+    }
+
+    /// The outer iterations of the ramp of the acoustic Courant number.
+    pub fn courant_acoustic_ramp_in_force(&self) -> usize {
+        self.courant_acoustic_ramp
+            .unwrap_or(crate::local_step::DEFAULT_COURANT_ACOUSTIC_RAMP)
     }
 
     /// Checks the ranges.

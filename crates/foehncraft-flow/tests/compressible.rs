@@ -575,7 +575,11 @@ fn coupled_algorithm_gives_the_simplec_solution() {
 #[test]
 #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
 fn a_fine_gas_film_starts_from_the_coarse_one() {
-    let t = with(&text("gas_film_gap.toml"), "levels = [0, 1, 2]", "levels = [0]");
+    let t = with(
+        &text("gas_film_gap.toml"),
+        "levels = [0, 1, 2]",
+        "levels = [0]",
+    );
     let (coarse, dir) = run_keep(&parse(&t), "film_from_coarse");
     assert!(coarse.failures.is_empty(), "{:?}", coarse.failures);
     let fine = with(&t, "cells = [100, 16, 1]", "cells = [200, 32, 1]");
@@ -620,6 +624,11 @@ fn a_fine_gas_film_starts_from_the_coarse_one() {
         );
     }
     let its = |r: &FlowReport| r.solves[0].iterations;
+    eprintln!(
+        "gas film 200 x 32: {} outer iterations from the coarse mesh, {} from rest",
+        its(&mapped),
+        its(&scratch)
+    );
     assert!(
         its(&mapped) < its(&scratch),
         "{} outer iterations from the coarse mesh, {} from rest",

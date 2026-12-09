@@ -37,6 +37,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 403b | [Compute a turbulent flow with sound speed and shocks: a RANS model in the all-speed form, and the mesh a curved wall needs](#all-speed-turbulence) |
 | 403d | [Start a strong jet or any steady compressible flow from rest: the pseudo-time step per cell, the limits, start fields as expressions, and what to do when a run still fails](#all-speed-jet-start) |
 | 403g | [Check that a species mixture of variable density carries a contact cleanly: a moving hydrogen–air contact in the low-Mach form](#low-mach-contact) |
+| 403h | [Start a fine mesh from a run on a coarser one: the conservative hand-over of the fields, and the start of a strong jet on a fine mesh](#start-from-coarse) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -2716,6 +2717,69 @@ temperatures, no cell outside them) and the range of the air's velocity
 two gases have different temperatures and ±0.2 % at one temperature; a
 larger spread, or a temperature outside the two, points to a species
 mixture without these terms (section 9.16 of the step 33 page).
+
+<a id="start-from-coarse"></a>
+## 403h. Start a fine mesh from a run on a coarser one: the conservative hand-over of the fields, and the start of a strong jet on a fine mesh
+
+**When.** A steady case whose fine mesh does not start from rest, or
+starts slowly: a strong jet or plume, a nozzle at a high pressure
+ratio, any steady run whose start transient takes most of its outer
+iterations. Run it first on a coarser mesh of the same domain, then
+start the fine mesh from that solution
+([gallery 403h](../gallery/energy.md#start-from-coarse)). The two
+meshes need not be nested: any two meshes of one domain work.
+
+**How.** Three commands and one table:
+
+```
+foehn flow coarse.toml --out output/coarse          # converge the coarse mesh
+kofl motion transfer coarse.su2 fine.su2 output/xfer --thickness 0.01 --closure 0.05
+foehn flow fine.toml --out output/fine              # with [initial.from] below
+```
+
+```toml
+[initial.from]
+mesh = "coarse.su2"                       # the mesh of the old run, read with this case's [mesh] settings
+fields = "output/coarse/fields.vtkhdf"    # its fields
+transfer = "output/xfer/transfer.h5"      # the overlaps of the two meshes (old mesh first)
+closure = 0.05                            # the largest share of a cell the other mesh may leave uncovered
+```
+
+`kofl motion transfer` (KoflCraft) clips every pair of cells exactly and
+writes the volume and centroid of their overlap; `--thickness` extrudes
+2D SU2 files as the solver does (`[mesh] thickness`). The solver checks
+the overlaps against its own volumes and centroids, then hands over the
+density with its limited second-order reconstruction, the velocity, k
+and ω per unit mass, the temperature from ρT and the absolute pressure
+as the volume mean: mass and momentum are kept, and every new cell of an
+ideal gas satisfies its equation of state exactly.
+
+Mind:
+
+- **Curved walls.** Two meshes whose curved walls are cut with
+  different chords do not fill the same volume: a cell the other mesh
+  covers only in part takes the average of its covered part, up to
+  `closure`. A cell of the new mesh that the old one does not touch is
+  refused.
+- **What is refused (RUN027).** Transient cases, restarts, `[run]
+  ranks`, moving meshes and the potential-flow start. Species, volume
+  fractions, scalars, radiation and particles start from their start
+  values.
+- **A jet on a fine mesh.** The acoustic Courant number now starts at
+  `courant_acoustic_start` (5) and grows to `courant_acoustic` (20)
+  (stage AS9b): the starting vortices of a jet that opens into still air
+  no longer empty their cores. ω no longer runs away in still air: the
+  turbulence step is bounded where the gas is at rest, and the positive
+  cross diffusion of k-ω SST is implicit in steady all-speed runs.
+
+**What you get.** The log names the start (RUN028: the two meshes, the
+closure, the cells whose gradient the limiter cut) and `flow.json` lists
+it with the start values (source `initial.from`).
+
+**Check it.** The converged result does not depend on the start: the
+gas film of the tests reaches the mass flow of its run from rest on
+200 × 32 cells in 57 outer iterations instead of 98
+(`a_fine_gas_film_starts_from_the_coarse_one`).
 
 <a id="natural-convection"></a>
 ## 272. Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow

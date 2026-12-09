@@ -1709,8 +1709,9 @@ evidence = [
   { kind = "consistency", case = "tmr_plate_sst_compressible", what = "the TMR flat plate in air at Mach 0.2 with k-ω SST (low-re walls, the mesh and Re of tmr_plate_sst): C_f at x = 0.97 m 2.6579·10⁻³ against 2.6680·10⁻³ of the incompressible plate (−0.38 %), 639 iterations", doc = "docs/gallery/energy.md#all-speed-turbulence" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::turbulent_plate_at_mach_0_2_has_the_friction_of_the_incompressible_plate", what = "C_f of the plate at Mach 0.2 within 1 % of the incompressible plate, both converged" },
   { kind = "reference-data", test = "crates/foehncraft-flow/tests/compressible.rs::adiabatic_plate_at_mach_0_8_has_the_recovery_temperature_and_the_friction_of_van_driest", what = "the plate at Mach 0.8 (coupled algorithm, Re and Pr kept): the adiabatic wall at the recovery factor 0.8756 against Pr^⅓ = 0.896 (band 0.03; measured factors of turbulent layers in air 0.87 to 0.91), C_f/C_f,inc 0.9419 against 0.9418 of van Driest II with the wall temperature of the run (band 2 %)", doc = "docs/requirements/step33-all-speed-compressible.md#913-stage-as8-as-built-2026-12-09" },
-  { kind = "consistency", case = "sajben_diffuser", what = "the transonic diffuser of Bogar, Sajben & Kroutil (check V4, wall of the NPARC archive, 29 120 cells, k-ω SST, hybrid flux), weak shock (exit 0.82 p₀) and strong shock (0.72 p₀): normal shocks at x/h* = 1.68 and 2.43 with Mach 1.224 and 1.369 ahead; total pressure ahead of them 0.997 and 0.998 of the inlet; behind them −0.5 % and +1.4 % from the normal-shock ratio at that Mach number; reversed flow along the upper wall from x/h* 2.17 to 6.59 in the strong case; converged to 10⁻⁶ in about 2 550 iterations", doc = "docs/gallery/energy.md#all-speed-turbulence" },
+  { kind = "consistency", case = "sajben_diffuser", what = "the transonic diffuser of Bogar, Sajben & Kroutil (check V4, wall of the NPARC archive, 29 120 cells, k-ω SST, hybrid flux), weak shock (exit 0.82 p₀) and strong shock (0.72 p₀): normal shocks at x/h* = 1.68 and 2.43 with Mach 1.224 and 1.368 ahead; total pressure ahead of them 0.997 and 0.996 of the inlet; behind them −0.5 % and +1.6 % from the normal-shock ratio at that Mach number (stage AS9b; the largest Mach number within 0.25 h* ahead of the fall is the state ahead); reversed flow along the upper wall from x/h* 2.17 to 6.59 in the strong case; converged to 10⁻⁶ in about 2 550 iterations", doc = "docs/gallery/energy.md#all-speed-turbulence" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_settings_are_checked", what = "k-ω SST, k-ε and k-ε-ζ-f pass the checks of the all-speed form (CMP001 before stage AS8)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/turb/sst.rs::the_tangent_cross_diffusion_keeps_its_value_and_bounds_the_growth", what = "the tangent of the positive cross diffusion of SST (S_u = 2 CD, S_p = −CD/ω*, steady all-speed runs, stage AS9b) gives the source of the explicit form at ω = ω* and at most doubles ω in one solve where the explicit form grows it without a bound" },
 ]
 gaps = [
   "the comparison of the diffuser with the measured wall pressures and shock positions of Bogar, Sajben & Kroutil was not made: the data stay out of the repository and the comparison waits for the maintainer's decision (A10 of the step page)",
@@ -1721,14 +1722,15 @@ gaps = [
   "SIMPLEC does not converge on the plate at Mach 0.8 (the coupled algorithm does), and the coupled algorithm stops the diffuser with NaN in its fifth iteration (SIMPLEC runs it)",
   "thin wall cells along a curved wall need cells along the wall of at most √(first/κ) and lines normal to the wall; vertical lines diverged in the first iterations (docs/pitfalls.md)",
   "not run on several ranks or on the GPU; the shock is smeared over about six cells",
+  "ω at the front of a turbulent region in slow or hot laminar gas falls to its floor (k_floor/(0.01 ν)); the explicit positive cross diffusion then grew it to 10¹⁷ in one start (the fine plume); steady all-speed runs take that term by its tangent and bound the turbulence step in gas at rest (stage AS9b), transient runs and the low-Mach forms keep the explicit term; the floor itself is still reached at the head of a starting jet",
 ]
 
 [[feature]]
 id = "compressible.local_step"
 area = "Flow models"
 title = "Pseudo-time step per cell of steady all-speed runs of the coupled algorithm, with the total enthalpy on the step (stage AS9a)"
-switch = "[energy] density = \"compressible\" in a steady run with [solver] algorithm = \"coupled\" (the default there; [solver.pseudo_time] courant, courant_acoustic, courant_start, energy)"
-decisions = ["D450", "D452"]
+switch = "[energy] density = \"compressible\" in a steady run with [solver] algorithm = \"coupled\" (the default there; [solver.pseudo_time] courant, courant_acoustic, courant_acoustic_start, courant_acoustic_ramp, courant_start, energy)"
+decisions = ["D450", "D452", "D454", "D455"]
 range = { mach = [0.0, 3.0] }
 evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::gas_film_follows_the_square_root_law", what = "the gas film of check V6b against the Reynolds equation of a gas film with the step per cell (the default): the same mass flows as with the global step; 36, 98 and 315 coupled iterations on the three meshes (27, 74 and 247 with the global step); at the end the step has ramped to Courant 200 and limits no cell, and SIMPLEC reports the positivity without a step" },
@@ -1737,6 +1739,8 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::ranks_find_the_bits_of_one_rank", what = "the gas film (coupled, with the step per cell) on two and four ranks byte for byte as on one rank" },
   { kind = "consistency", case = "underexpanded_jet_start", what = "a plane nozzle at 13.9 times the ambient pressure and 1709.7 K (exit Mach 2.0) started from still air with k-ω SST on 31 284 cells: no failure, the limits only during the start (468 of 2000 outer iterations, the last logged at 500), none at the end, residuals 3·10⁻⁴ (momentum) to 3·10⁻⁵ after 2000; the plume of a run at a fixed acoustic Courant number of 20 (Mach 2.96, lowest pressure 40.9 kPa); no cell above the total temperature of the inlet. With the global step the case stopped with a negative pressure in its second outer iteration", doc = "docs/gallery/energy.md#all-speed-jet-start" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::steady_restart_continues_bit_identically", what = "steady all-speed runs (wedge, nozzle, cavity, coupled cavity) continue from their restart file bit for bit, with the Courant number, its ramp and the factors of the cut cells in the file" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/local_step.rs::the_acoustic_courant_number_grows_geometrically_to_its_end", what = "the acoustic Courant number grows from courant_acoustic_start to courant_acoustic over courant_acoustic_ramp outer iterations (the geometric mean half way), never falls, and is courant_acoustic from the first iteration without a ramp (stage AS9b, D454)" },
+  { kind = "consistency", run = "the AS9a cases with the ramp of the acoustic Courant number (stage AS9b, 2026-12-09, CPU, tools/check/all_speed.py)", doc = "docs/requirements/step33-all-speed-compressible.md#917-stage-as9b-as-built-the-start-of-a-fine-mesh-2026-12-09", what = "the gas film 35, 98 and 316 outer iterations (36, 98, 315 before), the plate at Mach 0.2 641 (639) and at Mach 0.8 839 (848) with the same recovery factor and friction, the weak diffuser 2511 (2507) with the same shock" },
 ]
 gaps = [
   "no reference data of the jet: the Mach-disk check V10 (measured positions) comes with stage AS9",
@@ -1745,6 +1749,7 @@ gaps = [
   "SIMPLEC and SIMPLE keep their relaxation (D452 asked for the step in every steady all-speed run): with the step as well their shock checks took two to three times the outer iterations, with the step on the energy alone the wedge diverged; the maintainer kept the narrower default (D452, card of 2026-12-09)",
   "the first outer iteration of the jet cuts the temperature fall of about 270 cells at the inlet: the reference speed of the run is not known before it",
   "not run on several ranks with a jet, nor on the GPU (the step is computed on the host)",
+  "a fine mesh does not start from rest (the plume on 381 500 cells): at an acoustic Courant number of 20 the cores of the starting vortices empty within 400 outer iterations, with the ramp from 5 once it passes about 10, and at 5 throughout the start is calm but holds the vortex pair beside the nozzle; such meshes start from a coarser run ([initial.from], stage AS9b)",
 ]
 
 [[feature]]
@@ -1764,6 +1769,25 @@ gaps = [
   "the limits are not physics: a run that limits cells in its last outer iteration is not converged (CMP013, flow.json local_step)",
   "time steps are not limited; the positivity acts in steady runs only",
   "the step of a limited cell is halved down to 1/32: a cell limited in every outer iteration holds back only itself, not the run",
+]
+
+[[feature]]
+id = "compressible.start_from"
+area = "Flow models"
+title = "Start of a steady case from the converged fields of a run on another mesh, by the conservative overlap transfer of the engine hand-over (stage AS9b)"
+switch = "[initial.from] mesh, fields, transfer, closure (overlaps from `kofl motion transfer OLD NEW OUT`)"
+decisions = ["D453", "D456"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/start_from.rs::a_coarse_run_starts_a_fine_mesh_conservatively", what = "a gas at rest with a density and temperature that vary in space, handed from 4 to 8 layers: the mass and Σ ρφV of velocity, k and ω kept to round-off, ρT (p/R of an ideal gas) the same in every new cell, the absolute pressure the volume mean and the gauge pressure against the operating pressure" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/start_from.rs::broken_starts_end_in_run027", what = "a transient case, a restart, ranks, the potential-flow start, a moving mesh, a closure outside (0, 1), a transfer file of other meshes and missing fields end in RUN027 before the run; none panics" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::a_fine_gas_film_starts_from_the_coarse_one", what = "the gas film of check V6b on 200 × 32 cells started from its converged run on 100 × 16: the mass flow of the film law (1 + 2/N²) to 10⁻⁴ as the run from rest, in 57 outer iterations against 98 from rest; the start is reported in flow.json (start values, source initial.from) and in the log (RUN028)" },
+  { kind = "consistency", run = "the afterburner plume of the 2.0 picture (stage AS9b, 2026-12-09, CPU)", doc = "docs/requirements/step33-all-speed-compressible.md#917-stage-as9b-as-built-the-start-of-a-fine-mesh-2026-12-09", what = "the first-order start of 31 284 cells handed to 171 000 cells: closure 3.4·10⁻² (curved nozzle walls cut with different chords), every field inside the range of the old run" },
+]
+gaps = [
+  "steady cases on one rank only: transient cases, restarts, ranks, moving meshes and the potential-flow start are refused (RUN027)",
+  "the overlaps come from the mesher (KoflCraft); the solver checks them against its own volumes and centroids but cannot make them",
+  "cells of the new mesh that the old mesh does not cover at all are refused; partly covered cells take the average of their covered part (closure)",
+  "species, the volume fraction, the scalars and the fields of radiation and particles are not handed over: they start from their start values",
 ]
 
 # ---------------------------------------------------------------- rotating machinery
