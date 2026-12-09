@@ -4,14 +4,18 @@ cellular flame that grows from it in two dimensions (the thermodiffusive
 instability), with chemistry in every cell (konnov-h2) and mixture-averaged
 diffusion with the thermal diffusion of H and H2.
 
-    python3 tools/check/hydrogen_h1.py           # about 15 minutes after the build
-    python3 tools/check/hydrogen_h1.py --full    # the whole 24 ms and the pictures, about an hour on 3 cores
+    python3 tools/check/hydrogen_h1.py           # about 20 minutes after the builds
+    python3 tools/check/hydrogen_h1.py --full    # the whole 40 ms and the pictures, about 1.5 hours on 3 cores
 
-It builds foehn, runs the planar flame (its burning speed with the cells and
-the time step of the cellular flame), then the cellular flame: by default
-its first 4 ms, with --full the whole case and the two pictures of the
-gallery entry. It prints one line per step: PASS or FAIL and the numbers
-that matter. The whole output of a step is kept in
+It builds foehn, runs the tests of the fixes of 2026-12-09 (the species
+ledger where cells fall back to first order in time, periodic sides with
+the variable density, the limiter across a periodic pair), the planar flame
+(its burning speed with the cells and the time step of the cellular flame,
+and the element accounts of its first 20 steps), the flame in a strip with
+periodic sides shifted across the pair (tools/check/periodic_sides.py),
+then the cellular flame: by default its first 4 ms, with --full the whole
+case and the two pictures of the gallery entry. It prints one line per
+step: PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/hydrogen-h1-check/NN-step.log, the results below the same folder.
 The last line says whether every step passed; the exit status is 0 only
 then. It writes only below target/.
@@ -23,12 +27,13 @@ build and then only the steps whose name contains one of the words
 (separated by commas).
 
 Judged: the elements of the planar flame conserved to 1e-8 of their
-inflow, those of a step of the cellular flame to 1e-3 of the element flow
-(they scatter from 1e-6 to 4e-4 with the front), no warnings but the
-count of the forced reactors that fell back to the reactor alone (CHM002,
-up to 1e-4 of the cell steps), and the physics of the instability: the cellular front burns
-faster than the planar flame of the same cells and time step (by at least
-half), never against stored results.
+inflow (1e-5 in its first 20 steps, while the front forms), those of a
+step of the cellular flame to 1e-4 of the element flow, no warnings, the
+forced reactors that fell back to the reactor alone up to 1e-4 of the cell
+steps (`chemistry.reactor_fallbacks` of the report), a flame shifted across
+the periodic pair equal to the unshifted one, and the physics of the
+instability: the cellular front burns faster than the planar flame of the
+same cells and time step (by at least half), never against stored results.
 """
 
 import json
@@ -55,17 +60,19 @@ FOEHN = ""
 CELLULAR_GAIN = 1.5
 EARLY_GAIN = 1.5
 # the element accounts of the planar flame close to about 4e-9 of the
-# inflow with eight outer iterations per step. Those of a step of the
-# cellular flame close to 1e-6 to 4e-4 of the element flow, varying with
-# the front from step to step (6e-6 at 4 ms, 4e-4 at 24 ms): the species
-# transport of the variable-density front carries a large continuity
-# defect term, and the same scatter shows without chemistry; open item
+# inflow with eight outer iterations per step, and to 9e-7 in its first 20
+# steps, while the front forms from the start fields (6e-4 before the
+# ledger booked the storage of a cell at first order as its row takes it).
+# Those of a step of the cellular flame close to 7e-7 of the element flow
+# at 4 ms and to about 1e-5 later (the rest is the residual of the eight
+# outer iterations; 5e-12 with 24)
 ELEMENTS = 1e-8
-CELL_ELEMENTS = 1e-3
-# a forced reactor that fails takes the reactor alone in that step (CHM002):
-# some 20 cells in the first 100 steps and 30 in all 600 (of 11.5 million
-# cell steps); allowed up to 1e-4 of the cell steps, the count reported
-CELLS = 160 * 120
+START_ELEMENTS = 1e-5
+CELL_ELEMENTS = 1e-4
+# a forced reactor that fails takes the reactor alone in that step: some 20
+# cells in the first 100 steps (of 1.9 million cell steps), where the
+# igniting front passes a cell in fewer than three time steps; allowed up
+# to 1e-4 of the cell steps (above that the run warns, CHM002)
 FALLBACKS = 1e-4
 
 
@@ -155,6 +162,38 @@ def flame(name, band, folder=None, settings=(), element_limit=1e-9):
     return [FOEHN, "flow", f"{CASES}/flow/{name}.toml", "--out", str(out)] + changes, judged
 
 
+def tests(least):
+    def judge(status, out, err):
+        passed = sum(int(n) for n in re.findall(r"test result: \w+\. (\d+) passed", out))
+        failed = sum(int(n) for n in re.findall(r"test result: \w+\. \d+ passed; (\d+) failed", out))
+        ok = status == 0 and failed == 0 and passed >= least
+        return ok, f"{passed} passed, {failed} failed" + ("" if passed >= least else f" (expected at least {least})")
+
+    return judge
+
+
+def start_elements(folder):
+    """The element accounts of the last step of a short start of a flame
+    (the front still forms: the end checks of a whole run do not apply)."""
+
+    def judged(status, stdout, stderr):
+        result = json.loads((WORK / folder / "flow.json").read_text())
+        worst = elements(result)
+        warnings = [str(w)[:90] for w in result["warnings"]]
+        ok = worst < START_ELEMENTS and not warnings
+        note = f"elements {worst:.1e} of the inflow (limit {START_ELEMENTS:.0e})"
+        if warnings:
+            note += f"; warnings: {warnings[0]}"
+        return ok, note
+
+    return judged
+
+
+def said(status, out, err):
+    """A check that prints its own line and judges by its exit status."""
+    return status == 0, last_line(out or err)
+
+
 def pictures(names):
     def judge(status, out, err):
         if "ModuleNotFoundError" in err:
@@ -201,28 +240,21 @@ def cellular(least):
         s = result["solves"][0]["chemistry"]["flame_speed"]
         planar = speed_of("flame_hydrogen_air_phi04_konnov")
         worst = elements(result)
-        # the forced reactors that fell back to the reactor alone (CHM002)
-        fallbacks = 0
-        for w in result["warnings"]:
-            m = re.search(r"(\d+) times over the run", str(w.get("message", ""))) if w.get("code") == "CHM002" else None
-            fallbacks += int(m.group(1)) if m else 0
-        steps = round(result["solves"][0]["balance"]["run"]["step"])
-        problems = [
-            str(p)[:90]
-            for p in result["failures"] + result["warnings"]
-            if not (isinstance(p, dict) and p.get("code") == "CHM002")
-        ]
+        # the forced reactors that fell back to the reactor alone, and all
+        # forced cell steps
+        fallbacks, cell_steps = result["solves"][0]["chemistry"]["reactor_fallbacks"]
+        problems = [str(p)[:90] for p in result["failures"] + result["warnings"]]
         checks = [
             ("exit status", status == 0),
             ("warnings or failures", not problems),
             ("elements", worst < CELL_ELEMENTS),
-            ("reactor fallbacks", fallbacks <= FALLBACKS * CELLS * steps),
+            ("reactor fallbacks", fallbacks <= FALLBACKS * cell_steps),
             (f"speed at least {least:.2f} of the planar", s >= least * planar),
         ]
         missed = [n for n, ok in checks if not ok]
         note = (
             f"flame speed {s:.4f} m/s = {s / planar:.2f} of the planar, elements {worst:.1e} of the element flow, "
-            f"{fallbacks} reactor fallbacks in {CELLS * steps / 1e6:.1f} M cell steps"
+            f"{fallbacks} reactor fallbacks in {cell_steps / 1e6:.1f} M cell steps"
         )
         if missed:
             note += "; OUT: " + ", ".join(missed) + (f" ({problems[0]})" if problems else "")
@@ -253,14 +285,32 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     print(
         f"Laminar hydrogen flames check (reacting flows, stage H1). Logs and results: {shown(WORK)}/. "
-        + ("About an hour after the build.\n" if full else "About fifteen minutes after the build (--full: the whole run).\n")
+        + ("About 1.5 hours after the builds.\n" if full else "About twenty minutes after the builds (--full: the whole run).\n")
     )
+    test = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
+        step(
+            "tests: ledger, periodic duct",
+            test + ["--test", "flow2", "--", "the_accounts_close_where", "heated_duct_runs_with_periodic_sides"],
+            tests(2),
+        )
+        step(
+            "tests: limiter, diagnostics",
+            test + ["--lib", "--", "limiter::tests", "interfaces_doc_lists_every_code", "chemistry_cases_are_checked"],
+            tests(4),
+        )
         # the planar flame with the cells and the time step of the cellular one
         step("planar flame, phi 0.4", *flame("flame_hydrogen_air_phi04_konnov", None, element_limit=ELEMENTS))
+        command, _ = flame("flame_hydrogen_air_phi04_konnov", None, folder="planar_start", settings=["time.steps=20"])
+        step("planar flame, first 20 steps", command, start_elements("planar_start"))
+        step(
+            "periodic sides: shifted flame",
+            [sys.executable, "-m", "tools.check.periodic_sides", FOEHN, str(WORK / "periodic_sides")],
+            said,
+        )
         if full:
             command, _ = flame("flame_hydrogen_cellular_konnov", None, settings=["run.threads=3"])
-            step("cellular flame, phi 0.4, 24 ms", command, cellular(CELLULAR_GAIN))
+            step("cellular flame, phi 0.4, 40 ms", command, cellular(CELLULAR_GAIN))
             step(
                 "pictures",
                 [

@@ -90,6 +90,23 @@ def time_of(path):
     return int(m.group(1)) * STEP if m else float("nan")
 
 
+def periodic(run):
+    """Whether the sides of the run are a periodic pair (its resolved case
+    file says so): the front then also crosses the pair."""
+    try:
+        with open(os.path.join(run, "case.resolved.toml")) as f:
+            return 'type = "periodic"' in f.read()
+    except OSError:
+        return False
+
+
+def wrapped(x, y, t):
+    """The fields with the first row of cells once more beyond the last one:
+    the neighbours across a periodic pair in y."""
+    width = y[-1, 0] + y[0, 0]
+    return np.vstack([x, x[:1]]), np.vstack([y, y[:1] + width]), np.vstack([t, t[:1]])
+
+
 def front_length(x, y, t):
     """Length (mm) of the FRONT isotherm."""
     fig = plt.figure()
@@ -187,11 +204,16 @@ def main():
     lengths = []
     dt = ts[0] if len(ts) else 0.0
     t_end = snaps[-1][0] * dt if snaps else 1.0
+    around = periodic(run)
     for step, path in snaps:
         xx, yy, dd = grid(path)
+        tt = dd["temperature"]
+        if around:
+            xx, yy, tt = wrapped(xx, yy, tt)
         colour = cmap(step * dt / t_end)
-        a1.contour(xx, yy, dd["temperature"], levels=[FRONT], colors=[colour], linewidths=1.3)
-        lengths.append((step * dt, front_length(xx, yy, dd["temperature"]) / width))
+        a1.contour(xx, yy, tt, levels=[FRONT], colors=[colour], linewidths=1.3)
+        lengths.append((step * dt, front_length(xx, yy, tt) / width))
+    a1.set_ylim(0.0, width)
     a1.set_aspect("equal")
     a1.set_xlabel("x (mm)")
     a1.set_ylabel("y (mm)")
