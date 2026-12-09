@@ -2311,8 +2311,10 @@ four items.
   against 178 (204 with a ramp of 100, 238 with 200), and the jet of the
   check case settled about 500 outer iterations later. Since the counts
   of AS9a were to stay within about 10 % (D454), the ramp is off unless
-  `courant_acoustic_start` is given: every count of AS9a is unchanged
-  (the nozzle 178 again). A violent start may still take
+  `courant_acoustic_start` is given: the nozzle takes 178 outer
+  iterations again, the gas film 36, 98 and 315, and the other counts of
+  AS9a stay within 3 % (the plate at Mach 0.2 641, at Mach 0.8 821
+  against 848, the weak diffuser 2511 against 2507: item B). A violent start may still take
   `courant_acoustic_start = 5`; the jet of the check case then limits
   cells in 215 outer iterations instead of 468, with the same plume.
 - **The check jet to 3000.** With items B and C the jet of the check case

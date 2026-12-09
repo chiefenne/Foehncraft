@@ -2515,8 +2515,8 @@ run on 100 × 16 reaches its mass flow in 57 outer iterations instead of
 98 from rest (`a_fine_gas_film_starts_from_the_coarse_one`); the unit
 tests hand a coarse run to a fine mesh with its mass and momentum kept to
 rounding, and refuse transient cases, restarts, ranks, moving meshes and
-the potential-flow start (RUN027). All counts of the all-speed checks of
-AS9a are unchanged. More in
+the potential-flow start (RUN027). The counts of the all-speed checks of
+AS9a stay within 3 %. More in
 [recipe 403h](../recipes/energy.md#start-from-coarse).
 
 ```
