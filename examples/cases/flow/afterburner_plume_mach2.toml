@@ -27,6 +27,24 @@
 # with pressure and temperature ramps. Those attempts are listed in the
 # case file of that branch.
 #
+# Runs of 2026-12-09 with this file (none converged; branch
+# afterburner-hero-image):
+# - fine mesh, second order: starts 1 to 4 above all failed within 80 to
+#   800 outer iterations; the coarse mesh (--coarse --wide, GitHub run
+#   48344805399) with the flowing nozzle diverged in iteration 756;
+# - first order (upwind momentum, energy, turbulence) from the flowing
+#   nozzle: fine mesh failed by iteration 600 (striped near-vacuum pockets
+#   beside the jet head, omega 1e74 in still air near the open sides);
+#   coarse mesh (run 48348986840, 1500 first order + 1500 second order)
+#   looked converged at 3000 (residuals 1e-4, T 296-1705 K, Mach 3.15, no
+#   limits) but its continuation (run 48362488864) broke down from
+#   iteration 3750 (Mach 16.6 and clipped temperatures at 5000);
+# - first order with solver.pseudo_time.courant_acoustic = 5, then 10, on
+#   the fine mesh: a calm, physical start (a starting vortex pair with
+#   pressure in its cores, T never above T0) that is too slow (the starting
+#   cloud moves 0.3 m in 900 outer iterations).
+# The converged plume is the one of the small mesh (the check case).
+#
 # Hero image: tools/render/afterburner_hero.json (MurmelCraft; the
 # temperature dataset of fields.vtkhdf is named `temperature`).
 
