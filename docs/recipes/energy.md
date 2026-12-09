@@ -2765,12 +2765,16 @@ Mind:
   ranks`, moving meshes and the potential-flow start. Species, volume
   fractions, scalars, radiation and particles start from their start
   values.
-- **A jet on a fine mesh.** The acoustic Courant number now starts at
-  `courant_acoustic_start` (5) and grows to `courant_acoustic` (20)
-  (stage AS9b): the starting vortices of a jet that opens into still air
-  no longer empty their cores. ω no longer runs away in still air: the
-  turbulence step is bounded where the gas is at rest, and the positive
-  cross diffusion of k-ω SST is implicit in steady all-speed runs.
+- **A jet on a fine mesh.** Started from rest, the vortices of a jet
+  that opens into still air empty their cores on a fine mesh whatever
+  the acoustic Courant number: start it from a coarser run. A violent
+  start may take `[solver.pseudo_time] courant_acoustic_start = 5`, which
+  grows to `courant_acoustic` (20) over `courant_acoustic_ramp` (500)
+  outer iterations and limits fewer cells, at the price of a later
+  steady state (off by default). ω no longer runs away in still air
+  (stage AS9b): the turbulence step is bounded where the gas is at rest,
+  and the positive cross diffusion of k-ω SST is implicit in steady
+  all-speed runs.
 - **Shock cells on the axis of a fine mesh.** The oblique shocks of a
   plume cross on its axis in a pressure jump that the shock sensor of
   the hybrid flux (`[compressible] blending_threshold`, 0.005) can miss

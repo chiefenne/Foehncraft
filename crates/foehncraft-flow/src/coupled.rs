@@ -323,7 +323,8 @@ pub struct PseudoTimeSettings {
     pub courant_acoustic: Option<f64>,
     /// The acoustic Courant number at the start of a run; it grows to
     /// `courant_acoustic` over `courant_acoustic_ramp` outer iterations
-    /// (stage AS9b, D454). Default 5.
+    /// (stage AS9b, D454), for example 5 for a violent start. Default
+    /// `courant_acoustic` (no ramp).
     pub courant_acoustic_start: Option<f64>,
     /// The outer iterations over which the acoustic Courant number grows
     /// geometrically from `courant_acoustic_start` to `courant_acoustic`
@@ -377,11 +378,11 @@ impl PseudoTimeSettings {
     }
 
     /// The acoustic Courant number at the start of the ramp (not above
-    /// `courant_acoustic`).
+    /// `courant_acoustic`; without `courant_acoustic_start`
+    /// `courant_acoustic`, no ramp).
     pub fn courant_acoustic_start_in_force(&self) -> f64 {
-        self.courant_acoustic_start
-            .unwrap_or(crate::local_step::DEFAULT_COURANT_ACOUSTIC_START)
-            .min(self.courant_acoustic_in_force())
+        let end = self.courant_acoustic_in_force();
+        self.courant_acoustic_start.unwrap_or(end).min(end)
     }
 
     /// The outer iterations of the ramp of the acoustic Courant number.

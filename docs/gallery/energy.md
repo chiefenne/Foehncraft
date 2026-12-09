@@ -2347,17 +2347,19 @@ picture), the core over-expands to above Mach 3 before a shock closes it
 this stage the run stopped with a negative pressure in its second outer
 iteration. Now it runs 3000 outer iterations on 31 284 cells in about
 13 minutes (three threads), with k-ω SST, the hybrid shock flux and the
-coupled algorithm. The limits act in 215 outer iterations, all during
-the start, none at the end; the residuals fall to 1.4·10⁻⁴ (momentum)
-and 2 to 3·10⁻⁵ (continuity, turbulence) at 3000, the mean of a
-turbulent plume that is nearly steady, and the net mass flow out of the
-box is 10⁻⁷ of the inflow. The acoustic Courant number grows from 5 to
-20 in the first 500 outer iterations (stage AS9b,
-[gallery 403h](#start-from-coarse)); a run at 20 from the start gives
-the same plume (peak Mach 2.96, lowest pressure 40.9 kPa) about 500
-outer iterations sooner. No cell is hotter than the total temperature
-of the inlet (1704.7 K at most against 1709.7 K), and the air stays
-above 298 K.
+coupled algorithm. The limits act in 457 outer iterations, all during
+the start (the inlet in the first, then the jet head on its way to the
+outlet, the last near iteration 500), none at the end; the residuals
+fall to 9·10⁻⁵ (momentum) and 2 to 6·10⁻⁵ (continuity, turbulence) at
+3000, the mean of a turbulent plume that is nearly steady, and the net
+mass flow out of the box is 2·10⁻⁷ of the inflow (at 2000 it still
+swings by about 10⁻⁶). The plume reaches Mach 2.96 at most and
+40.9 kPa at the least, no cell is hotter than the total temperature of
+the inlet (1704.7 K at most against 1709.7 K), and the air stays above
+298 K. With `courant_acoustic_start = 5` (stage AS9b,
+[gallery 403h](#start-from-coarse)) the acoustic Courant number grows
+from 5 to 20 over 500 outer iterations: the limits act in 215, and the
+same plume settles about 500 outer iterations later.
 
 **What changed.** A steady run of the all-speed form with the coupled
 algorithm takes a pseudo-time step per cell,

@@ -1729,6 +1729,12 @@ jet on meshes of 171 400 and 381 500 cells.
   fall by a factor of 100 in 60 outer iterations: a ramp that follows
   them is at its end before the jet has left the nozzle. Count outer
   iterations.
+- **Do not ramp the acoustic Courant number by default.** A ramp from 5
+  to 20 over 500 outer iterations kept the low-Mach and transonic counts
+  but cost the supersonic nozzle of the coupled check 322 outer
+  iterations instead of 178, and a jet 500 more: a run that converges
+  inside the ramp pays for all of it. It is off unless
+  `courant_acoustic_start` is given.
 - **ω at a turbulence front in still air.** ω falls to its floor there,
   and the explicit positive cross diffusion of SST then grows it without
   a bound (10¹⁷ in one run). Bounding the turbulence step where the gas

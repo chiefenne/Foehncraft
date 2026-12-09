@@ -36,10 +36,14 @@
 //! U_f is the speed of sound the face takes the acoustic Courant number
 //! Co_a (`courant_acoustic`, 20), where it is the flow speed the Courant
 //! number Co (`courant`, 200), linear in U_f/c_f between: the jet starts
-//! at the acoustic scale, the low-Mach checks keep their large steps. Co_a
-//! grows geometrically from `courant_acoustic_start` (5) to
+//! at the acoustic scale, the low-Mach checks keep their large steps. With
+//! `courant_acoustic_start` Co_a grows geometrically from it to
 //! `courant_acoustic` in the first `courant_acoustic_ramp` (500) outer
-//! iterations (stage AS9b, D454). The
+//! iterations (stage AS9b, D454); without it Co_a is `courant_acoustic`
+//! from the first: a ramp from 5 over 500 outer iterations cost the
+//! nozzle of `coupled_algorithm_finds_the_same_shock` 322 outer iterations
+//! instead of 178 and did not bring a fine plume from rest to a steady
+//! one (the start from a coarser run does, [`crate::start_from`]). The
 //! viscous rate is left out: the diffusion is implicit, and in the gas
 //! film of check V6b, whose viscous rate is a thousand times its
 //! convective one, a step with it did not converge in 2000 outer
@@ -117,9 +121,6 @@ pub const DEFAULT_COURANT_START: f64 = 2.0;
 
 /// The default acoustic Courant number of the step per cell.
 pub const DEFAULT_COURANT_ACOUSTIC: f64 = 20.0;
-/// The default acoustic Courant number at the start of a run
-/// (`[solver.pseudo_time] courant_acoustic_start`, D454).
-pub const DEFAULT_COURANT_ACOUSTIC_START: f64 = 5.0;
 /// The default number of outer iterations over which the acoustic Courant
 /// number grows from its start to `courant_acoustic`
 /// (`[solver.pseudo_time] courant_acoustic_ramp`, D454).
