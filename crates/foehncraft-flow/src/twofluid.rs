@@ -743,6 +743,10 @@ struct Disp {
     grad_alpha: Buf3,
     gnorm: Buf,
     kv: Buf,
+    /// The virtual mass of the phase over the step, C_VM ρ_l α_l α_k V/Δt
+    /// (kg/s; 0 without virtual mass): the coupling of the two time terms,
+    /// which the partial elimination makes implicit as the drag.
+    kv_vm: Buf,
     fv: Buf3,
     mu_bit: Buf,
     disp: Buf,
@@ -1772,6 +1776,9 @@ impl TwoFluid {
                 dev.product(self.tmp, vm * rl / ph.rho, ph.mat.rho, self.vol)?;
                 dev.product(self.tmp, 1.0, self.tmp, self.liq.alpha)?;
                 add(dev, ph.src, dd.f.u, self.liq.u_old, &dd.f.grad_u)?;
+                // (the coupling M V/Δt of the two time terms for the
+                // elimination)
+                dev.lincomb(dd.kv_vm, 1.0 / dt, self.tmp, 0.0, self.tmp)?;
                 dev.product(self.work, vm * rl / ph.rho, ph.mat.rho, self.liq.alpha)?;
                 dev.lincomb(d.rho, 1.0, ph.mat.rho, 1.0, self.work)?;
             }
@@ -2149,6 +2156,11 @@ pub fn attach(
             grad_alpha: cell3(dev)?,
             gnorm: cell(dev)?,
             kv: cell(dev)?,
+            kv_vm: {
+                let b = cell(dev)?;
+                dev.fill(b, 0.0)?;
+                b
+            },
             fv: cell3(dev)?,
             mu_bit: cell(dev)?,
             disp: cell(dev)?,
@@ -2514,6 +2526,7 @@ fn step_inner(
                 .map(|g| EliminatePhase {
                     alpha: g.ph.alpha,
                     kv: g.kv,
+                    kv_time: (tf.section.virtual_mass.unwrap_or(0.0) > 0.0).then_some(g.kv_vm),
                     diag: g.w.diag,
                     u: g.f.u,
                     d: [g.w.d, g.w.ds, g.w.dc],

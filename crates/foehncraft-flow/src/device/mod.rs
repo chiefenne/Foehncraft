@@ -777,6 +777,11 @@ pub struct EliminatePhase {
     pub alpha: Buf,
     /// K_k V per cell.
     pub kv: Buf,
+    /// The coupling of the time terms per cell, the virtual mass
+    /// C_VM ρ_l α_l α_k V/Δt (MP5a fix); `None`: none. It couples the
+    /// velocities and the coefficients d, d^C with the drag, not d^s (the
+    /// coefficient without the time term).
+    pub kv_time: Option<Buf>,
     /// The diagonals of the phase's rows.
     pub diag: Buf3,
     /// The solved velocity of the phase (in and out).
