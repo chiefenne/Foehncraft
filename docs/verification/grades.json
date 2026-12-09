@@ -2713,7 +2713,7 @@
     "the force is C_VM rho_l alpha_l alpha_k (D u_l/Dt - D u_k/Dt) with a constant C_VM; the liquid fraction in it is a choice that lets the force fade without liquid, not a measured dependence; the acceleration of the other phase is a lagged source, not part of the drag elimination",
     "with the bounded transport the head of the steam column that fills the empty pipe packs to a fraction of 0.99 for a short time (0.93 with upwind) and the fractions need up to 25 sub-steps; the closures describe bubbly flow, no model limits the packing",
     "explicit transport with sub-steps; second order in space for the mixture part only (the pair slip terms use upwind states); time BDF1; one process; the GPU (PTX) entry of the transport kernel is built but was never run on a GPU",
-    "the restart is not bit for bit (profiles to about 1e-12): the limiter state and the boundary velocities of the phases are rebuilt, not stored; restart of a boiling case is written and read but has no test of its own",
+    "the restart is tested on the three-phase column only (identical profiles there); the restart of a boiling case is written and read but has no test of its own, and bitwise equality is not asserted (the test band is 1e-9)",
     "no measured case validates the virtual mass (an oscillating or accelerating bubbly flow) or the sharper transport (measured front or profile development); the pipe is a demonstration"
    ],
    "range": {}

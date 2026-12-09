@@ -213,12 +213,12 @@ The checks:
 
 | Check | Result |
 |---|---|
-| Three-phase column (air, oil, water), `alpha_sum_error` | below 1e-6 with both new forms (the tolerance of the pressure solution); drag balance of each phase within 0.3 % as before |
-| Gas front rising through the column, rows between 10 % and 90 % | at most two thirds of the rows of the upwind transport, peak within 2 % of the value behind the front |
+| Three-phase column (air, oil, water), `alpha_sum_error` | 5e-16 with both new forms (the test asks for 1e-6); drag balance of each phase within 0.3 % as before |
+| Gas front rising through the column, rows between 10 % and 90 % | 2 rows against 9 with the upwind transport (the test asks for two thirds at most), peak 0.9999 of the value behind the front |
 | Kernel: a step profile moved through a row of cells | bounded between 0 and its maximum (within 0.1 %), sum of the phase fluxes equal to the mixture flux to round-off |
 | Bubble released at rest, slip after 0.1 ms, C_VM 0.5 and 2 | 1.777e-3 and 4.777e-4 m/s against the exact 1.778e-3 and 4.777e-4 m/s (Δρ g/(ρ_g + ρ_l α_g/α_l + C_VM ρ_l/α_l)/α_l Δt) |
 | Steady column with C_VM 0.5 | slip unchanged, within 0.2 % of the drag balance |
-| Run of 60 steps in one piece and as 30 + 30 with a restart file | profiles and totals agree to 1e-9 or better |
+| Run of 60 steps in one piece and as 30 + 30 with a restart file | profiles and totals identical (the test asks for 1e-9) |
 | Water, air and steam pipe (image), 1250 steps, `transport = "bounded"` | `alpha_sum_error` at most 6e-10 (upwind: 0.006 to 0.07), nothing clipped from the sum |
 
 The pipe of the image is `bubbly_pipe_air_steam.toml` of 375 with the bounded transport. At L/D = 35 the steam holds the core (0.221 against air 0.048) and the air the wall (0.226 against steam 0.038), close to the upwind run (0.233, 0.048, 0.226, 0.040); the edges of the steam blob of the start-up are sharper. The timing line of this run: pressure 23 %, turbulence 20 %, liquid momentum 20 %, each dispersed phase 9 %, elimination 7 %, transport 6 %, interphase forces 4 % of the two-fluid time.

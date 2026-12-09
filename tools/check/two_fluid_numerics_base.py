@@ -190,10 +190,13 @@ def column_run(out_dir, upwind_dir=None):
         worst = max(column(Path(out_dir) / "two_fluid.csv", "alpha_sum_error", skip=1))
         clipped = column(Path(out_dir) / "two_fluid.csv", "sum_clipped")[-1]
         if upwind_dir is None:
-            return worst < 0.05, f"upwind transport: |sum - 1| up to {worst:.1e} (the number to beat)"
+            return worst < 0.05, f"upwind transport: |sum - 1| up to {worst:.1e} (a uniform column is easy for both)"
         before = max(column(Path(upwind_dir) / "two_fluid.csv", "alpha_sum_error", skip=1))
-        ok, missed = all_of([("sum", worst < 1e-6), ("no clipping", clipped == 0.0), ("below upwind", worst < before)])
-        return ok, f"bounded transport: |sum - 1| up to {worst:.1e} (upwind {before:.1e}), clipped {clipped:.0e} m3{missed}"
+        ok, missed = all_of([("sum", worst < 1e-6), ("no clipping", clipped == 0.0)])
+        return ok, (
+            f"bounded transport and virtual mass: |sum - 1| up to {worst:.1e} (upwind {before:.1e}), "
+            f"clipped {clipped:.0e} m3{missed}"
+        )
 
     return judge
 
