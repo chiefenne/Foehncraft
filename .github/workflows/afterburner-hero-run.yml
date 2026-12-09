@@ -41,13 +41,14 @@ jobs:
       # 800 K with second-order schemes turned the field NaN after 97
       # iterations, so the heating stages run first order and only the last
       # stage goes back to second order.
-      STAGES: "202650:540:300:2 810600:540:150:2 1408349:540:200:2 1408349:800:200:1 1408349:1100:200:1 1408349:1400:200:1 1408349:1709.7:200:1 1408349:1709.7:3000:2"
+      # Attempt 10: SIMPLEC from rest (no resume), cold stages a little longer.
+      STAGES: "202650:540:300:2 810600:540:300:2 1408349:540:400:2 1408349:800:200:1 1408349:1100:200:1 1408349:1400:200:1 1408349:1709.7:200:1 1408349:1709.7:3000:2"
       # Start from the artifact of an earlier run instead of from rest:
       # its restart.h5 (iteration RESUME_ITERATION) is the end of the stage
       # RESUME_STAGES skips. Empty RESUME_RUN: the whole ramp from rest.
-      RESUME_RUN: "48208392080"
-      RESUME_ITERATION: "650"
-      RESUME_STAGES: "3"
+      RESUME_RUN: ""
+      RESUME_ITERATION: "0"
+      RESUME_STAGES: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
