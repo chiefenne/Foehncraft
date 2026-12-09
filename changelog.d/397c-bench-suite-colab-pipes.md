@@ -1,1 +1,0 @@
-- **Benchmark suite on a Colab GPU: all four cases and the ray sweep.** The notebook and `tools.bench.suite_cloud` now run the pipe cases too, add a radiation ray sweep on the GPU, and record the memory type of known NVIDIA GPUs (A100 HBM2e, H100 HBM3, V100 HBM2, T4 and L4 GDDR6).

@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 820" width="800" height="820" font-family="Helvetica, Arial, sans-serif" font-size="12">
 <rect width="800" height="820" fill="white"/>
-<text x="400.0" y="22" text-anchor="middle" font-size="15" font-weight="bold">Verification grades of 189 features (D199)</text>
+<text x="400.0" y="22" text-anchor="middle" font-size="15" font-weight="bold">Verification grades of 203 features (D199)</text>
 <rect x="230" y="36" width="14" height="14" fill="#2e9d5b"/>
-<text x="250" y="48">verified (49)</text>
+<text x="250" y="48">verified (51)</text>
 <rect x="380" y="36" width="14" height="14" fill="#e9a23b"/>
-<text x="400" y="48">partial (137)</text>
+<text x="400" y="48">partial (150)</text>
 <rect x="530" y="36" width="14" height="14" fill="#d64541"/>
-<text x="550" y="48">unverified (3)</text>
+<text x="550" y="48">unverified (2)</text>
 <text x="220" y="84.0" text-anchor="end">Meshes</text>
 <rect x="230.0" y="70" width="27.9" height="20" fill="#2e9d5b"/>
 <text x="243.9" y="84.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
@@ -38,10 +38,10 @@
 <text x="220" y="252.0" text-anchor="end">Boundary conditions</text>
 <rect x="230.0" y="238" width="223.2" height="20" fill="#2e9d5b"/>
 <text x="341.6" y="252.0" text-anchor="middle" fill="white" font-weight="bold">8</text>
-<rect x="453.2" y="238" width="55.8" height="20" fill="#e9a23b"/>
-<text x="481.1" y="252.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
-<rect x="508.9" y="238" width="83.7" height="20" fill="#d64541"/>
-<text x="550.8" y="252.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
+<rect x="453.2" y="238" width="83.7" height="20" fill="#e9a23b"/>
+<text x="495.0" y="252.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
+<rect x="536.8" y="238" width="55.8" height="20" fill="#d64541"/>
+<text x="564.7" y="252.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
 <text x="220" y="280.0" text-anchor="end">Turbulence models</text>
 <rect x="230.0" y="266" width="55.8" height="20" fill="#2e9d5b"/>
 <text x="257.9" y="280.0" text-anchor="middle" fill="white" font-weight="bold">2</text>
@@ -68,8 +68,8 @@
 <rect x="341.6" y="378" width="306.8" height="20" fill="#e9a23b"/>
 <text x="495.0" y="392.0" text-anchor="middle" fill="white" font-weight="bold">11</text>
 <text x="220" y="420.0" text-anchor="end">Flow models</text>
-<rect x="230.0" y="406" width="195.3" height="20" fill="#e9a23b"/>
-<text x="327.6" y="420.0" text-anchor="middle" fill="white" font-weight="bold">7</text>
+<rect x="230.0" y="406" width="390.5" height="20" fill="#e9a23b"/>
+<text x="425.3" y="420.0" text-anchor="middle" fill="white" font-weight="bold">14</text>
 <text x="220" y="448.0" text-anchor="end">Radiation</text>
 <rect x="230.0" y="434" width="111.6" height="20" fill="#e9a23b"/>
 <text x="285.8" y="448.0" text-anchor="middle" fill="white" font-weight="bold">4</text>
@@ -89,15 +89,15 @@
 <rect x="257.9" y="518" width="83.7" height="20" fill="#e9a23b"/>
 <text x="299.7" y="532.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
 <text x="220" y="560.0" text-anchor="end">Runs and results</text>
-<rect x="230.0" y="546" width="167.4" height="20" fill="#2e9d5b"/>
-<text x="313.7" y="560.0" text-anchor="middle" fill="white" font-weight="bold">6</text>
-<rect x="397.4" y="546" width="167.4" height="20" fill="#e9a23b"/>
-<text x="481.1" y="560.0" text-anchor="middle" fill="white" font-weight="bold">6</text>
+<rect x="230.0" y="546" width="223.2" height="20" fill="#2e9d5b"/>
+<text x="341.6" y="560.0" text-anchor="middle" fill="white" font-weight="bold">8</text>
+<rect x="453.2" y="546" width="223.2" height="20" fill="#e9a23b"/>
+<text x="564.7" y="560.0" text-anchor="middle" fill="white" font-weight="bold">8</text>
 <text x="220" y="588.0" text-anchor="end">Backends and interfaces</text>
 <rect x="230.0" y="574" width="167.4" height="20" fill="#2e9d5b"/>
 <text x="313.7" y="588.0" text-anchor="middle" fill="white" font-weight="bold">6</text>
-<rect x="397.4" y="574" width="278.9" height="20" fill="#e9a23b"/>
-<text x="536.8" y="588.0" text-anchor="middle" fill="white" font-weight="bold">10</text>
+<rect x="397.4" y="574" width="306.8" height="20" fill="#e9a23b"/>
+<text x="550.8" y="588.0" text-anchor="middle" fill="white" font-weight="bold">11</text>
 <text x="220" y="616.0" text-anchor="end">Sprays</text>
 <rect x="230.0" y="602" width="530.0" height="20" fill="#e9a23b"/>
 <text x="495.0" y="616.0" text-anchor="middle" fill="white" font-weight="bold">19</text>
@@ -108,8 +108,8 @@
 <rect x="230.0" y="658" width="223.2" height="20" fill="#e9a23b"/>
 <text x="341.6" y="672.0" text-anchor="middle" fill="white" font-weight="bold">8</text>
 <text x="220" y="700.0" text-anchor="end">Moving meshes and solids</text>
-<rect x="230.0" y="686" width="27.9" height="20" fill="#e9a23b"/>
-<text x="243.9" y="700.0" text-anchor="middle" fill="white" font-weight="bold">1</text>
+<rect x="230.0" y="686" width="83.7" height="20" fill="#e9a23b"/>
+<text x="271.8" y="700.0" text-anchor="middle" fill="white" font-weight="bold">3</text>
 <text x="220" y="728.0" text-anchor="end">Multiphase</text>
 <rect x="230.0" y="714" width="195.3" height="20" fill="#e9a23b"/>
 <text x="327.6" y="728.0" text-anchor="middle" fill="white" font-weight="bold">7</text>

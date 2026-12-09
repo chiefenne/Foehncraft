@@ -141,6 +141,10 @@ pub struct RunSection {
     /// Allowed relative difference between a backend's results and
     /// `cpu-serial` (GPUs may contract a·b+c into one fused operation).
     pub tolerance: f64,
+    /// A timing verdict of G1 that fails fails the run (`foehn bench g1`
+    /// exits with an error). Off for smoke cases on shared CI runners, whose
+    /// timings mean little; wrong results fail the run either way.
+    pub timing_gate: bool,
 }
 
 impl Default for RunSection {
@@ -163,6 +167,7 @@ impl Default for RunSection {
                 "target/nvptx64-nvidia-cuda/release/foehncraft_ptx_kernels.ptx",
             ),
             tolerance: 1e-12,
+            timing_gate: true,
         }
     }
 }
