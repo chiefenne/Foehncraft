@@ -1,0 +1,134 @@
+# A shock tube driven by hydrogen (step 33, stage AS7, check V16).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/hydrogen_shock_tube.toml
+#
+# A tube of 1 m, closed at both ends: hydrogen at 10 bar left of
+# x0 = 0.4 m, air (O2 and N2) at 1 bar right of it, both at 300 K and at
+# rest. At t = 0 the wall between them is gone. The light hydrogen, whose
+# speed of sound is 1 318 m/s against the 348 m/s of air, drives a shock
+# into the air: the gases are one mixture of species whose composition
+# jumps at the contact surface, and the all-speed form takes the gas
+# constant, c_p(T) and γ of every cell from its mass fractions (NASA
+# polynomials of the GRI-Mech data).
+#
+# The exact solution is the Riemann problem of two gases: with c_p(T) of
+# the species (`tools/plot/two_gas_tube_exact.py`) the pressure between
+# the waves is 5.626 bar, the gas there moves at 517.2 m/s, the shock runs
+# into the air at 773.4 m/s and heats it to 559 K, the rarefaction cools
+# the hydrogen to 254 K. With the γ of the two gases at 300 K held
+# constant (`[analytic]` below, the start of the run) the values are
+# 5.635 bar and 516.6 m/s. The run ends at 0.25 ms, before the head of the
+# rarefaction (1 318 m/s) reaches the left end.
+#
+# What the check looks at: the mean errors of pressure, velocity and
+# temperature against the exact solution with c_p(T), where the shock and
+# the contact surface stand, that the mass fractions stay within [0, 1]
+# with the shock flux of the species (`flux = "hybrid"`), and that the
+# masses of hydrogen, oxygen and nitrogen in the closed tube stay.
+
+case_format = "0.7"
+
+# the two states; `tools/plot/two_gas_tube_exact.py` takes the mass
+# fractions of either side from here (y_<species>_left, _right)
+[constants]
+x0 = 0.4
+y_H2_left = 1.0
+y_H2_right = 0.0
+y_O2_left = 0.0
+y_O2_right = 0.2329
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.0025, 0.0025]
+cells = [400, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas; the mixture of species replaces its molar mass, c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+[species]
+names = ["H2", "O2", "N2"]
+initial = { mass_fractions = { H2 = "if(x < x0, y_H2_left, y_H2_right)", O2 = "if(x < x0, y_O2_left, y_O2_right)" } }
+
+# the two states and the solution of two gases with constant heat
+# capacities: R = 8.314462618 J/(mol K) over the molar mass of either gas,
+# γ = c_p/(c_p − R) at 300 K from the NASA polynomials
+[analytic]
+type = "shock-tube"
+position = 0.4
+left_pressure = 1.0e6
+left_temperature = 300.0
+right_pressure = 1.0e5
+right_temperature = 300.0
+gas_constant = 4124.4829
+heat_capacity_ratio = 1.40487
+right_gas_constant = 288.19359
+right_heat_capacity_ratio = 1.39922
+
+[initial]
+from_analytic = true
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 5.0e-7
+end_time = 0.00025
+
+[solver]
+outer_iterations = 25
+outer_tolerance = 1e-8
+
+# the strict limiter of Barth & Jespersen keeps the mass fractions within
+# [0, 1] to round-off at a contact surface with a density ratio of 14 (the
+# default limiter of Venkatakrishnan lets 1e-4 through, MLP 1e-3)
+[solver.scalar]
+limiter = "barth-jespersen"
+
+[verification]
+require_convergence = false
+
+[[output.lines]]
+name = "axis"
+from = [0.00125, 0.00125, 0.00125]
+to = [0.99875, 0.00125, 0.00125]
+points = 400
+
+[output]
+wall_csv = false

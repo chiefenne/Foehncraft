@@ -1,5 +1,5 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS5) on this machine.
+stages AS1 to AS5, AS7 and AS8) on this machine.
 
     python3 tools/check/all_speed.py
     python3 tools/check/all_speed.py --gpu    (on a machine with an NVIDIA GPU, stage AS5)
@@ -14,14 +14,18 @@ cases on several ranks against one rank, byte for byte; carbon dioxide as a
 real gas in a shock tube and the nozzle with two cubic equations of state,
 and a state where it would condense; the plane nozzle from start
 velocities a thousandth apart, with the pressure solves left to the
-solver) and their pictures, and prints one line per step:
+solver; hydrogen and air: a shock tube of two gases, a closed vessel that
+burns to its equilibrium, a sound pulse in the mixture and a shock on a
+cylinder of hydrogen; k-ω SST on the TMR flat plate at Mach 0.2 and 0.8
+and in the transonic diffuser with a weak and a strong shock) and their
+pictures, and prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
 pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-ten picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+twelve picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -57,10 +61,13 @@ sys.path.insert(0, str(REPO))
 
 # the exact nozzle flow, the exact shock tube, the exact flow past a corner,
 # the exact piston flows and the exact flows of a real gas (Python only)
+from tools.plot import closed_vessel_exact as hydrogen_vessel
 from tools.plot import nozzle_exact as nozzle
 from tools.plot import piston_exact as piston
 from tools.plot import real_gas_exact as real_gas
+from tools.plot import sajben_diffuser as diffuser
 from tools.plot import shock_tube_exact as riemann
+from tools.plot import two_gas_tube_exact as two_gas
 from tools.plot import vessel_exact as vessel
 from tools.plot import wedge_exact as corner_flow
 
@@ -935,6 +942,195 @@ def condenses(status, out, err):
     return ok, (f"stopped with CMP009{where}: the liquid is the stable root" if ok else last_line(err or out))
 
 
+def hydrogen_tube(folder):
+    """Hydrogen at 10 bar drives a shock into air (stage AS7, check V16):
+    the mean errors against the exact solution of two gases with c_p(T),
+    the shock, the mass fractions within [0, 1], the masses of hydrogen and
+    oxygen, mass and total energy of the closed tube. The largest
+    temperature above the exact one (the air next to the contact, a known
+    limit of section 9.12 of the step page) is reported, not judged."""
+
+    def judge(result, solves):
+        s = solves[0]
+        d = s["density"]
+        c = d["compressible"]
+        run = str(WORK / folder)
+        e = two_gas.errors(run)
+        shock = next((x for x in e["shocks"] if x["side"] == "right"), None)
+        cells = None if shock is None else shock["cells_off"]
+        lo, hi = e["fractions"]
+        species = two_gas.species_masses(run)
+        mass = d["mass"] / d["mass_start"] - 1.0
+        energy = c["total_energy"] / c["total_energy_start"] - 1.0
+        tube, p_op, _, _ = two_gas.tube(run)
+        t_end, points = two_gas.read_line(run, p_op)
+        rim = max(q["temperature"] - tube.sample(q["x"], t_end)[3] for q in points)
+        ok, missed = all_of([
+            ("pressure", e["pressure"] < 0.005),  # 0.0026 where it was written
+            ("velocity", e["velocity"] < 0.005),  # 0.0028
+            ("temperature", e["temperature"] < 0.012),  # 0.0063
+            ("shock position", cells is not None and abs(cells) < 0.5),  # +0.03
+            ("mass fractions in [0, 1]", lo > -1e-10 and hi < 1.0 + 1e-10),  # -4e-13
+            ("hydrogen and oxygen", max(abs(v) for v in species.values()) < 1e-8),  # 4e-10
+            ("mass", abs(mass) < 1e-9),  # 3e-11
+            ("total energy", abs(energy) < 1e-7),  # 2e-9
+        ])
+        where = "no shock found" if cells is None else f"shock {cells:+.2f} cells"
+        worst = max(species.values(), key=abs)
+        return ok, (
+            f"pressure {100.0 * e['pressure']:.2f} %, velocity {100.0 * e['velocity']:.2f} %, temperature "
+            f"{100.0 * e['temperature']:.2f} % off the exact solution, {where}, Y in [{lo:.0e}, {hi:.6f}], "
+            f"species {worst:+.0e}, mass {mass:+.0e}; contact rim +{rim:.0f} K (known){missed}"
+        )
+
+    return judge
+
+
+def hydrogen_vessel_end(folder):
+    """A closed vessel of hydrogen and air burns to the exact equilibrium
+    at the internal energy of its start (stage AS7, check V12). The
+    ledger of a gas at rest warns BAL001 and BAL004 (a known false alarm)."""
+
+    def judge(result, solves):
+        s = solves[0]
+        run = str(WORK / folder)
+        y0, t0, p0, _ = hydrogen_vessel.vessel(run)
+        t, p, y = hydrogen_vessel.end_state(y0, t0, p0)
+        tc, pc, yc = hydrogen_vessel.end_of_run(run)
+        d = s["density"]
+        mass = d["mass"] / d["mass_start"] - 1.0
+        ok, missed = all_of([
+            ("temperature", abs(tc - t) < 0.01),  # 1e-4 K where it was written
+            ("pressure", abs(pc / p - 1.0) < 2e-5),  # 4e-8
+            ("hydrogen left", abs(yc["H2"] / y["H2"] - 1.0) < 1e-3),  # 5e-7
+            ("water", abs(yc["H2O"] - y["H2O"]) < 2e-6),  # 9e-10
+            ("mass", abs(mass) < 1e-12),
+            ("no failed reactor", s["chemistry"]["failed_cells"] == 0),
+        ])
+        return ok, (
+            f"{tc:.3f} K and {pc:.1f} Pa (exact {t:.3f} K, {p:.1f} Pa), Y_H2 {yc['H2']:.4e} "
+            f"(exact {y['H2']:.4e}), mass {mass:+.0e}{missed}"
+        )
+
+    return judge
+
+
+def hydrogen_pulse(result, solves):
+    """The pulse runs at the speed of sound of stoichiometric hydrogen and air (stage AS7, check V12)."""
+    e = solves[0]["errors"]
+    ok, missed = all_of([("velocity error", e["l2"] < 3e-3)])  # 1.2e-3 where it was written
+    return ok, f"velocity error {e['l2']:.1e} (L2) against d'Alembert at 408.78 m/s{missed}"
+
+
+def hydrogen_bubble(result, solves):
+    """A shock rolls up a cylinder of hydrogen (stage AS7, the gallery case): the mass fractions stay
+    within [0, 1], the shock flux acts."""
+    s = solves[0]
+    c = s["density"]["compressible"]
+    ys = [x for x in s["scalars"] if x["name"].startswith("Y_")]
+    lo, hi = min(x["min"] for x in ys), max(x["max"] for x in ys)
+    ok, missed = all_of([
+        ("mass fractions in [0, 1]", lo > -1e-8 and hi < 1.0 + 1e-8),
+        ("shock flux", 0 < c.get("shock_faces_max", 0) < 0.1 * c["interior_faces"]),
+    ])
+    return ok, (
+        f"Y in [{lo:.0e}, {hi:.9f}], shock flux on at most {c.get('shock_faces_max', 0)} of "
+        f"{c['interior_faces']} faces{missed}"
+    )
+
+
+def plate_friction(result, solves):
+    """C_f at x = 0.97 m and the convergence of a flat-plate run."""
+    s = solves[0]
+    return s["converged"], s["wall_probes"][0]["skin_friction"]
+
+
+def plate_incompressible(result, solves):
+    """The TMR plate with the low-Mach form, the reference of the two all-speed plates (stage AS8)."""
+    converged, cf = plate_friction(result, solves)
+    return converged, f"C_f(0.97) {cf:.4e}, {solves[0]['iterations']} iterations" + ("" if converged else "; NOT CONVERGED")
+
+
+def incompressible_friction():
+    """C_f of the incompressible plate of the step before, or None."""
+    path = WORK / "tmr_plate_sst" / "flow.json"
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text())["solves"][0]["wall_probes"][0]["skin_friction"]
+
+
+def plate_mach02(result, solves):
+    """The plate at Mach 0.2 has the friction of the incompressible plate to 1 % (stage AS8)."""
+    converged, cf = plate_friction(result, solves)
+    ci = incompressible_friction()
+    if ci is None:
+        return False, "the incompressible plate has not run (its step comes first)"
+    ok, missed = all_of([("converged", converged), ("C_f", abs(cf / ci - 1.0) < 0.01)])  # -0.38 %
+    return ok, f"C_f(0.97) {cf:.4e} against {ci:.4e} incompressible ({100 * (cf / ci - 1):+.2f} %){missed}"
+
+
+def plate_mach08(folder):
+    """The adiabatic plate at Mach 0.8 (stage AS8): the recovery factor against Pr^(1/3) (band 0.03,
+    measured factors of turbulent layers 0.87 to 0.91) and C_f against the incompressible plate by the
+    transformation of van Driest II with the wall temperature of the run (band 2 %), the bands of
+    adiabatic_plate_at_mach_0_8_has_the_recovery_temperature_and_the_friction_of_van_driest."""
+
+    def judge(result, solves):
+        converged, cf = plate_friction(result, solves)
+        wall = next(x["wall"] for x in solves[0]["wall_probes"][0]["scalars"] if x["name"] == "temperature")
+        edge = nozzle.read_line(WORK / folder / "line_x097.csv")[-1]
+        r = (wall - edge["temperature"]) / (edge["u"] ** 2 / (2.0 * 1005.0))
+        pr = 6.45124e-5 * 1005.0 / 0.0900488
+        ci = incompressible_friction()
+        if ci is None:
+            return False, "the incompressible plate has not run (its step comes first)"
+        m = wall / edge["temperature"] - 1.0
+        fc = m / math.asin(math.sqrt(1.0 - edge["temperature"] / wall)) ** 2
+        white = lambda re: 0.455 / math.log(0.06 * re) ** 2
+        ratio = white(5.0e6 * 0.97 / fc) / fc / white(5.0e6 * 0.97)
+        ok, missed = all_of([
+            ("converged", converged),
+            ("recovery factor", abs(r - pr ** (1.0 / 3.0)) < 0.03),  # 0.8756
+            ("C_f against van Driest II", abs(cf / ci / ratio - 1.0) < 0.02),  # 0.9419 / 0.9418
+        ])
+        return ok, (
+            f"recovery factor {r:.4f} (Pr^1/3 {pr ** (1.0 / 3.0):.4f}), C_f/C_f,inc {cf / ci:.4f} "
+            f"(van Driest II {ratio:.4f}){missed}"
+        )
+
+    return judge
+
+
+def sajben(folder, separated):
+    """The transonic diffuser (stage AS8, check V4): a normal shock behind the throat on the middle line,
+    the total pressure ahead of it that of the inlet to 1 % (the core is isentropic there), behind it
+    the normal-shock ratio at the Mach number ahead to 2.5 % (the shock is smeared over about six cells
+    and the core of the strong case speeds up behind it: -0.5 % and +1.4 % where it was written), and
+    in the strong case flow turned back along the upper wall. Not compared with the measurements."""
+
+    def judge(result, solves):
+        sh = diffuser.shock(str(WORK / folder))
+        top = nozzle.read_line(WORK / folder / "wall_top.csv")
+        back = [q["x"] / diffuser.THROAT for q in top if q["tau_x"] < 0.0]
+        checks = [
+            ("converged", solves[0]["converged"]),
+            ("a shock behind the throat", sh["mach_ahead"] > 1.05 and 0.5 < sh["x"] < 4.0),
+            ("total pressure ahead", abs(sh["total_ahead"] - 1.0) < 0.01),
+            ("normal-shock loss", abs(sh["total_ratio"] / sh["total_ratio_exact"] - 1.0) < 0.025),
+        ]
+        if separated:
+            checks.append(("separation at the upper wall", len(back) > 10))
+        ok, missed = all_of(checks)
+        sep = f", reversed at the top x/h* {min(back):.2f} to {max(back):.2f}" if back else ""
+        return ok, (
+            f"shock at x/h* {sh['x']:.2f}, Mach {sh['mach_ahead']:.3f} ahead, p0 ahead {sh['total_ahead']:.4f}, "
+            f"behind/ahead {sh['total_ratio']:.4f} (normal shock {sh['total_ratio_exact']:.4f}){sep}, "
+            f"{solves[0]['iterations']} it.{missed}"
+        )
+
+    return judge
+
+
 def restart(case_file, at, folder, settings=()):
     """A step that runs a case to its end and again from its restart file
     of step `at` (stage AS4c): both ends have the same bytes."""
@@ -1148,8 +1344,8 @@ def main():
         finish()
         return
     print(
-        f"All-speed compressible solver check (step 33, AS1 to AS5). Logs and results: {shown(WORK)}/. "
-        "About seventeen minutes after the build.\n"
+        f"All-speed compressible solver check (step 33, AS1 to AS5, AS7 and AS8). Logs and results: {shown(WORK)}/. "
+        "About an hour after the build.\n"
     )
     flow_tests = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
 
@@ -1158,7 +1354,7 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(48))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(55))
         step(
             "limitation and diagnostic tests",
             flow_tests + ["--lib", "--", "limitations", "diag", "first_law::tests::total_energy"],
@@ -1327,6 +1523,43 @@ def main():
                 *case("nozzle_plane", plane_start(start), f"plane_start_{start}",
                       [hybrid, f"initial.velocity=[{start}, 0.0, 0.0]"]),
             )
+        # stage AS7: species mixtures and reacting flows, hydrogen and air
+        step(
+            "mixture gas unit tests",
+            flow_tests + ["--lib", "mixture_gas"],
+            tests(2),
+        )
+        step("hydrogen shock tube", *case("hydrogen_shock_tube", hydrogen_tube("hydrogen_shock_tube")))
+        step(
+            "closed hydrogen vessel",
+            *case("hydrogen_closed_vessel", hydrogen_vessel_end("hydrogen_closed_vessel"),
+                  allowed=("BAL001", "BAL004")),
+        )
+        step("sound pulse in hydrogen and air", *case("sound_pulse_hydrogen_air", hydrogen_pulse))
+        step("shock on a hydrogen cylinder", *case("hydrogen_bubble_shock", hydrogen_bubble))
+        # stage AS8: turbulence in the all-speed form
+        step("flat plate, incompressible", *case("tmr_plate_sst", plate_incompressible))
+        step("flat plate at Mach 0.2", *case("tmr_plate_sst_compressible", plate_mach02))
+        mach08 = [
+            "materials.air.viscosity=6.45124e-5",
+            "materials.air.conductivity=0.0900488",
+            "initial.velocity=[277.7776, 0.0, 0.0]",
+            "initial.omega=2170.1",
+            "boundary.xmin.velocity=[277.7776, 0.0, 0.0]",
+            "boundary.xmin.omega=2170.1",
+            "output.reference.velocity=277.7776",
+            'solver.algorithm="coupled"',
+        ]
+        step(
+            "adiabatic plate at Mach 0.8",
+            *case("tmr_plate_sst_compressible", plate_mach08("plate_mach08"), "plate_mach08", mach08),
+        )
+        step("diffuser, weak shock", *case("sajben_diffuser", sajben("sajben_weak", False), "sajben_weak"))
+        step(
+            "diffuser, strong shock",
+            *case("sajben_diffuser", sajben("sajben_strong", True), "sajben_strong",
+                  ["boundary.outlet.pressure=97216.0"]),
+        )
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -1389,6 +1622,16 @@ def main():
             plot + ["tools.plot.pressure_solves", out("pictures"), out("nozzle_plane_hybrid"),
                     out("plane_start_19.999"), out("plane_start_20.1")],
             pictures(["pressure_solves.png"]),
+        )
+        step(
+            "pictures of the hydrogen cylinder",
+            plot + ["tools.plot.hydrogen_bubble", out("pictures"), out("hydrogen_bubble_shock")],
+            pictures(["hydrogen_bubble_shock.png", "hydrogen_bubble_schlieren.png"]),
+        )
+        step(
+            "pictures of the diffuser",
+            plot + ["tools.plot.sajben_diffuser", out("pictures"), out("sajben_weak"), out("sajben_strong")],
+            pictures(["sajben_diffuser_mach.png", "sajben_diffuser_turbulence.png"]),
         )
     finish()
 

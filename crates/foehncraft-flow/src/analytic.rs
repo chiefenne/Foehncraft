@@ -259,7 +259,13 @@ pub enum Analytic {
         /// Mean pressure p₀ (Pa), relative to the operating pressure.
         #[serde(default)]
         pressure: f64,
-        /// Density (kg/m³), set by the case from `[fluid]`.
+        /// Density of the gas at rest (kg/m³) in the velocity of the waves,
+        /// p'/(ρ a); default the density of `[fluid]`. A mixture of species
+        /// (stage AS7) has the molar mass of its composition, which
+        /// `[fluid]` does not know: give ρ = p M/(R T) of the mixture.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        density: Option<f64>,
+        /// Density (kg/m³), set by the case: `density` or that of `[fluid]`.
         #[serde(skip, default)]
         rho: f64,
         /// Time (s) at which the solution is evaluated, set by the solver.
@@ -298,6 +304,21 @@ pub enum Analytic {
         gas_constant: f64,
         /// Ratio γ of the heat capacities, c_p/(c_p − R) of the material.
         heat_capacity_ratio: f64,
+        /// Gas constant of the right state when the right side holds
+        /// another gas (J/(kg K); stage AS7, a mixture of species whose
+        /// composition differs left and right, such as hydrogen beside
+        /// air); default `gas_constant`. The two gases do not mix: they
+        /// meet at the contact surface.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        right_gas_constant: Option<f64>,
+        /// Ratio γ of the heat capacities of the gas of the right state
+        /// (stage AS7); default `heat_capacity_ratio`. The solution is
+        /// that of two gases with constant heat capacities; a mixture of
+        /// species has c_p(T), within a few tenths of a percent of it for
+        /// moderate shocks (`tools/plot/two_gas_tube_exact.py` has the
+        /// solution with c_p(T)).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        right_heat_capacity_ratio: Option<f64>,
         /// Operating pressure (Pa), set by the case: the pressure of the
         /// solution is relative to it, as the pressure of the solver.
         #[serde(skip, default)]
@@ -370,27 +391,30 @@ pub struct GasState {
 }
 
 /// The pressure p* and the velocity u* between the two waves of the
-/// Riemann problem with the states `l` and `r` and the ratio `g` of the
-/// heat capacities (Toro 2009, section 4.3): the root of
+/// Riemann problem with the states `l` and `r` and the ratios `g` = [γ_L,
+/// γ_R] of the heat capacities of the gas on either side (Toro 2009,
+/// section 4.3; one gas: γ_L = γ_R): the root of
 /// f_L(p) + f_R(p) + u_R − u_L = 0, where f_K is the fall of the velocity
 /// across the wave of side K, a shock for p > p_K (Rankine–Hugoniot) and a
-/// rarefaction otherwise (isentropic). `None` for a state that is no gas
-/// (density or pressure not positive, γ ≤ 1) and when the two sides move
-/// apart so fast that a vacuum opens between them.
-fn riemann_star(l: GasState, r: GasState, g: f64) -> Option<(f64, f64)> {
+/// rarefaction otherwise (isentropic), each with the γ of its own side.
+/// `None` for a state that is no gas (density or pressure not positive,
+/// γ ≤ 1) and when the two sides move apart so fast that a vacuum opens
+/// between them.
+fn riemann_star(l: GasState, r: GasState, g: [f64; 2]) -> Option<(f64, f64)> {
     let gas = |s: GasState| s.density > 0.0 && s.pressure > 0.0 && s.velocity.is_finite();
-    if !(g > 1.0 && g.is_finite() && gas(l) && gas(r)) {
+    let ratio_ok = |g: f64| g > 1.0 && g.is_finite();
+    if !(ratio_ok(g[0]) && ratio_ok(g[1]) && gas(l) && gas(r)) {
         return None;
     }
-    let sound = |s: GasState| (g * s.pressure / s.density).sqrt();
-    let (al, ar) = (sound(l), sound(r));
+    let sound = |s: GasState, g: f64| (g * s.pressure / s.density).sqrt();
+    let (al, ar) = (sound(l, g[0]), sound(r, g[1]));
     let du = r.velocity - l.velocity;
     // (all four are finite here) the states move apart too fast: a vacuum
-    if 2.0 * (al + ar) / (g - 1.0) <= du {
+    if 2.0 * al / (g[0] - 1.0) + 2.0 * ar / (g[1] - 1.0) <= du {
         return None;
     }
     // f_K(p) and its derivative
-    let side = |p: f64, s: GasState, a: f64| -> (f64, f64) {
+    let side = |p: f64, s: GasState, a: f64, g: f64| -> (f64, f64) {
         if p > s.pressure {
             let ak = 2.0 / ((g + 1.0) * s.density);
             let bk = (g - 1.0) / (g + 1.0) * s.pressure;
@@ -407,15 +431,20 @@ fn riemann_star(l: GasState, r: GasState, g: f64) -> Option<(f64, f64)> {
             )
         }
     };
-    // Newton's method from the value for two rarefactions (exact then);
-    // f is monotone and concave, so the iteration converges from there
-    let z = (g - 1.0) / (2.0 * g);
-    let mut p = ((al + ar - 0.5 * (g - 1.0) * du)
+    // Newton's method from the value for two rarefactions (exact then for
+    // one gas; with the mean γ for two); f is monotone and concave, so the
+    // iteration converges from any positive start
+    let gm = 0.5 * (g[0] + g[1]);
+    let z = (gm - 1.0) / (2.0 * gm);
+    let mut p = ((al + ar - 0.5 * (gm - 1.0) * du)
         / (al / l.pressure.powf(z) + ar / r.pressure.powf(z)))
     .powf(1.0 / z);
+    if !(p > 0.0 && p.is_finite()) {
+        p = 0.5 * (l.pressure + r.pressure);
+    }
     for _ in 0..200 {
-        let (fl, dl) = side(p, l, al);
-        let (fr, dr) = side(p, r, ar);
+        let (fl, dl) = side(p, l, al, g[0]);
+        let (fr, dr) = side(p, r, ar, g[1]);
         let next = (p - (fl + fr + du) / (dl + dr)).max(1e-6 * p);
         let change = (next - p).abs() / (0.5 * (next + p));
         p = next;
@@ -423,8 +452,8 @@ fn riemann_star(l: GasState, r: GasState, g: f64) -> Option<(f64, f64)> {
             break;
         }
     }
-    let (fl, _) = side(p, l, al);
-    let (fr, _) = side(p, r, ar);
+    let (fl, _) = side(p, l, al, g[0]);
+    let (fr, _) = side(p, r, ar, g[1]);
     Some((p, 0.5 * (l.velocity + r.velocity) + 0.5 * (fr - fl)))
 }
 
@@ -434,11 +463,18 @@ fn riemann_star(l: GasState, r: GasState, g: f64) -> Option<(f64, f64)> {
 /// sections 4.3 to 4.5). `None` where the problem has no solution: a state
 /// that is not positive, or a vacuum between the two waves.
 pub fn riemann(l: GasState, r: GasState, g: f64, xi: f64) -> Option<GasState> {
+    riemann_two_gases(l, r, [g, g], xi)
+}
+
+/// [`riemann`] with another gas on either side (stage AS7): `g` = [γ_L,
+/// γ_R]. Each wave lives in the gas of its side; the gases meet at the
+/// contact surface, across which pressure and velocity are continuous.
+pub fn riemann_two_gases(l: GasState, r: GasState, g: [f64; 2], xi: f64) -> Option<GasState> {
     let (ps, us) = riemann_star(l, r, g)?;
-    let (gm, gp) = (g - 1.0, g + 1.0);
     // the solution left of the contact surface for a tube whose left side
     // is `s`; the right side is its mirror image (sign = −1)
-    let half = |s: GasState, sign: f64| -> GasState {
+    let half = |s: GasState, sign: f64, g: f64| -> GasState {
+        let (gm, gp) = (g - 1.0, g + 1.0);
         let (u, x, star) = (sign * s.velocity, sign * xi, sign * us);
         let a = (g * s.pressure / s.density).sqrt();
         let ratio = ps / s.pressure;
@@ -478,9 +514,9 @@ pub fn riemann(l: GasState, r: GasState, g: f64, xi: f64) -> Option<GasState> {
         }
     };
     Some(if xi <= us {
-        half(l, 1.0)
+        half(l, 1.0, g[0])
     } else {
-        half(r, -1.0)
+        half(r, -1.0, g[1])
     })
 }
 
@@ -754,40 +790,70 @@ impl Analytic {
         )
     }
 
-    /// The state of the gas at `x` for a solution that is one (the shock
-    /// tube): density, velocity along x and absolute pressure. `None` for
-    /// the other solutions and for a shock tube without a solution (states
-    /// that are no gas, or a vacuum between the two sides).
-    pub fn gas(&self, x: [f64; 3]) -> Option<GasState> {
+    /// The gas constants and the ratios of the heat capacities of the
+    /// left and the right gas of a shock tube.
+    fn shock_tube_gases(&self) -> Option<([f64; 2], [f64; 2])> {
         let Self::ShockTube {
-            position,
+            gas_constant,
+            heat_capacity_ratio,
+            right_gas_constant,
+            right_heat_capacity_ratio,
+            ..
+        } = *self
+        else {
+            return None;
+        };
+        Some((
+            [gas_constant, right_gas_constant.unwrap_or(gas_constant)],
+            [
+                heat_capacity_ratio,
+                right_heat_capacity_ratio.unwrap_or(heat_capacity_ratio),
+            ],
+        ))
+    }
+
+    /// The two states of a shock tube at t = 0.
+    fn shock_tube_states(&self) -> Option<(GasState, GasState)> {
+        let Self::ShockTube {
             left_pressure,
             left_temperature,
             left_velocity,
             right_pressure,
             right_temperature,
             right_velocity,
-            gas_constant,
-            heat_capacity_ratio,
-            time,
             ..
         } = *self
         else {
             return None;
         };
-        let state = |p: f64, t: f64, u: f64| GasState {
-            density: p / (gas_constant * t),
+        let (r, _) = self.shock_tube_gases()?;
+        let state = |p: f64, t: f64, u: f64, r: f64| GasState {
+            density: p / (r * t),
             velocity: u,
             pressure: p,
         };
-        let l = state(left_pressure, left_temperature, left_velocity);
-        let r = state(right_pressure, right_temperature, right_velocity);
+        Some((
+            state(left_pressure, left_temperature, left_velocity, r[0]),
+            state(right_pressure, right_temperature, right_velocity, r[1]),
+        ))
+    }
+
+    /// The state of the gas at `x` for a solution that is one (the shock
+    /// tube): density, velocity along x and absolute pressure. `None` for
+    /// the other solutions and for a shock tube without a solution (states
+    /// that are no gas, or a vacuum between the two sides).
+    pub fn gas(&self, x: [f64; 3]) -> Option<GasState> {
+        let Self::ShockTube { position, time, .. } = *self else {
+            return None;
+        };
+        let (l, r) = self.shock_tube_states()?;
+        let (_, g) = self.shock_tube_gases()?;
         let xi = x[0] - position;
         if time > 0.0 {
-            riemann(l, r, heat_capacity_ratio, xi / time)
+            riemann_two_gases(l, r, g, xi / time)
         } else {
             // (the start: the two states; checked as the solution is)
-            riemann_star(l, r, heat_capacity_ratio)?;
+            riemann_star(l, r, g)?;
             Some(if xi < 0.0 { l } else { r })
         }
     }
@@ -795,40 +861,26 @@ impl Analytic {
     /// The velocity of the gas between the two waves of a shock tube
     /// (m/s), that of its contact surface.
     pub fn star_velocity(&self) -> Option<f64> {
-        let Self::ShockTube {
-            left_pressure,
-            left_temperature,
-            left_velocity,
-            right_pressure,
-            right_temperature,
-            right_velocity,
-            gas_constant,
-            heat_capacity_ratio,
-            ..
-        } = *self
-        else {
-            return None;
-        };
-        let state = |p: f64, t: f64, u: f64| GasState {
-            density: p / (gas_constant * t),
-            velocity: u,
-            pressure: p,
-        };
-        riemann_star(
-            state(left_pressure, left_temperature, left_velocity),
-            state(right_pressure, right_temperature, right_velocity),
-            heat_capacity_ratio,
-        )
-        .map(|(_, u)| u)
+        let (l, r) = self.shock_tube_states()?;
+        let (_, g) = self.shock_tube_gases()?;
+        riemann_star(l, r, g).map(|(_, u)| u)
     }
 
     /// The temperature (K) of the solution at `x` for a solution that
-    /// has one (the shock tube): p/(ρ R).
+    /// has one (the shock tube): p/(ρ R), R of the gas on the side of the
+    /// contact surface where `x` is.
     pub fn temperature(&self, x: [f64; 3]) -> Option<f64> {
-        let Self::ShockTube { gas_constant, .. } = *self else {
+        let Self::ShockTube { position, time, .. } = *self else {
             return None;
         };
-        self.gas(x).map(|g| g.pressure / (g.density * gas_constant))
+        let (r, _) = self.shock_tube_gases()?;
+        let contact = position + self.star_velocity()? * time;
+        let side = if x[0] < contact || (time <= 0.0 && x[0] < position) {
+            r[0]
+        } else {
+            r[1]
+        };
+        self.gas(x).map(|g| g.pressure / (g.density * side))
     }
 
     /// True when the pressure of the exact solution is known only up to a
@@ -862,7 +914,10 @@ impl Analytic {
                 *nu = viscosity / density;
                 *rho = density;
             }
-            Self::TaylorCouette { rho, .. } | Self::SoundPulse { rho, .. } => *rho = density,
+            Self::TaylorCouette { rho, .. } => *rho = density,
+            Self::SoundPulse {
+                rho, density: d, ..
+            } => *rho = d.unwrap_or(density),
             Self::CouetteTranspiration { nu, .. } | Self::BuoyantSlot { nu, .. } => {
                 *nu = viscosity / density
             }

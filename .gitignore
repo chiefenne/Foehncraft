@@ -49,6 +49,9 @@ examples/meshes/*.su2
 # 2 880 cells, 0.2 MB), read by nozzle_shock.toml and nozzle_plane.toml
 !examples/meshes/nozzle_row.su2
 !examples/meshes/nozzle_plane.su2
+# the transonic diffuser of Bogar, Sajben & Kroutil (all-speed check V4, stage AS8;
+# 29 120 cells, 1.9 MB), written by sajben.py, read by sajben_diffuser.toml
+!examples/meshes/sajben.su2
 # the vessel in front of that nozzle of the all-speed check V8 (stage AS4c; 180 cells,
 # 19 kB), read by vessel_emptying_nozzle.toml
 !examples/meshes/nozzle_vessel.su2

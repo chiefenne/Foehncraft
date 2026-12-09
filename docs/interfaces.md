@@ -297,6 +297,9 @@ enthalpy` and `kinetic energy convected`; the storage rows are `enthalpy`,
 `kinetic energy` and `pressure, −p V`; a real gas (stage AS4b) adds the
 storage row `real-gas enthalpy departure` and, per boundary, `real-gas
 enthalpy departure convected` (h − h^ig of the cubic equation of state);
+with a species mixture (stage AS7) the `enthalpy` rows are those of
+h_s(T, Y), with the composition of each time level, and the heat the
+reactions release comes in as the row `reaction heat release`;
 the `internal` rows `viscous
 dissipation, kinetic to heat` and `numerical dissipation, kinetic to
 heat` stay inside the total and are not summed (`numerical_dissipation`

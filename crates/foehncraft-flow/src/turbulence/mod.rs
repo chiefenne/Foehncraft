@@ -1745,6 +1745,12 @@ pub struct Turbulence {
     /// The pressure faces (boundary face index) and their owners.
     pressure_faces: Vec<u32>,
     pressure_owners: Vec<u32>,
+    /// The solver's pressure is the modified one p̂ = p + ⅔ρk (D130): not
+    /// in the all-speed form (step 33, stage AS8), whose density follows
+    /// the static pressure and which drops the isotropic part ⅔ρk of the
+    /// Reynolds stress, as the compressible forms of the NASA Turbulence
+    /// Modeling Resource allow.
+    modified: bool,
     added: Option<(Buf, Buf)>,
     /// The production multiplier β of the correction fields (D104), if any:
     /// β, 1 − β and the work buffers of the weighted wall production.
@@ -2308,11 +2314,14 @@ impl Turbulence {
             Some(wd)
         };
         let fix_mask = up(dev, &vec![0.0; nc])?;
+        // (none in the all-speed form, stage AS8: its pressure is the
+        // static one)
+        let modified = !crate::compressible::wanted(case);
         let pressure: Vec<u32> = bc_arrays
             .pb_rule
             .iter()
             .enumerate()
-            .filter(|(_, r)| **r != foehncraft_kernels::flow::PB_EXTRAPOLATE)
+            .filter(|(_, r)| modified && **r != foehncraft_kernels::flow::PB_EXTRAPOLATE)
             .map(|(fb, _)| fb as u32)
             .collect();
         let pressure_owners = pressure
@@ -2402,6 +2411,7 @@ impl Turbulence {
             bf_state: Vec::new(),
             pressure_faces: pressure,
             pressure_owners,
+            modified,
             added: None,
             beta: None,
             added_z: None,
@@ -4139,6 +4149,12 @@ impl Turbulence {
     }
 
     /// k on the boundary faces, a k_P + b.
+    /// The factor of k in the modified pressure p̂ = p + c ρ k: ⅔, and 0
+    /// in the all-speed form (stage AS8), whose pressure is the static one.
+    pub(crate) fn modified_pressure_factor(&self) -> f64 {
+        if self.modified { 2.0 / 3.0 } else { 0.0 }
+    }
+
     pub(crate) fn k_face(&self, k: &[f64], k_b: &[f64], owner: &[u32]) -> Vec<f64> {
         (0..self.nb)
             .map(|fb| self.ka_host[fb] * k[owner[self.ni + fb] as usize] + k_b[fb])

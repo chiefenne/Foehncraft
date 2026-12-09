@@ -128,8 +128,9 @@ pub struct EnergySection {
     /// local pressure `operating_pressure` + p, the
     /// all-speed form of step 33 with the conservative total energy (sound
     /// waves at the isentropic speed, a gas that stores an inflow and warms
-    /// as it is compressed; laminar, with PISO, SIMPLEC and the coupled
-    /// algorithm, CPU). The work of the pressure and the viscous
+    /// as it is compressed, shocks; laminar or with a RANS model, species
+    /// mixtures and reacting flows, with PISO, SIMPLEC and the coupled
+    /// algorithm, CPU and one GPU). The work of the pressure and the viscous
     /// dissipation are terms of the total energy: `pressure_work` is
     /// refused and `viscous_heating` not read with it.
     #[serde(

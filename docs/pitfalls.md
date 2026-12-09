@@ -41,6 +41,8 @@ instead.
 - [The all-speed form on several ranks](#all-speed-ranks)
 - [A real gas in the all-speed form](#all-speed-real-gas)
 - [Pressure solves of the all-speed form](#all-speed-pressure-solves)
+- [Species mixtures in the all-speed form](#all-speed-species)
+- [Turbulence in the all-speed form](#all-speed-turbulence)
 - [HDF5 files and started programs](#hdf5-lock)
 
 <a id="steady-runs"></a>
@@ -1461,7 +1463,8 @@ place of the ideal gas.
   solutions of the same equation of state (`tools/plot/real_gas_exact.py`).
 - **A gas at rest gives false alarms** (any gas): the relative accounts
   of a closed domain whose flow is zero divide round-off by round-off
-  (BAL001, BAL004, the check of the net mass flow), and every step runs
+  (BAL001, BAL004; the check of the net mass flow until stage AS7, which
+  gave the continuity a floor), and every step runs
   to the limit of its outer iterations. Not fixed; a stationary contact
   is judged by its pressure and velocity (5·10⁻¹² and 10⁻⁹ m/s for CO₂
   between 320 and 450 K at 10 MPa).
@@ -1524,6 +1527,101 @@ and of the iterations; `crates/foehncraft-flow/src/compressible.rs`).
   on the GPU one step went above (BAL001). 40 iterations bring it to
   3·10⁻¹⁰. A margin of less than ten under a band is a case setting to
   fix, not a pass.
+
+<a id="all-speed-species"></a>
+## Species mixtures in the all-speed form
+
+Found in stage AS7 of step 33 (2026-12-09; section 9.12 of the step
+page): hydrogen and air as a species mixture, with and without a
+reaction.
+
+- **BDF2 and a reaction that uses up a species within one step.** The
+  chemistry sub-step hands the flow a source held over the step; BDF2
+  extrapolates with it, the mass fraction of the species that runs out
+  overshoots below zero, and the reactor clips it, which makes elements.
+  The closed hydrogen vessel ended 159 K too hot with 9 % too much
+  pressure and 0.019 too much water. With `[time] scheme = "bdf1"` it
+  ends on the exact equilibrium (to 10⁻⁴ K). Take BDF1 where the
+  chemistry is faster than the time step; judge a reacting case by its
+  element accounts.
+- **Mass fractions at a contact with a large density ratio.** At the
+  hydrogen–air contact (density ratio 14) the limiter of Venkatakrishnan
+  let mass fractions 10⁻⁴ out of [0, 1], MLP 10⁻³;
+  `[solver.scalar] limiter = "barth-jespersen"` keeps them to round-off
+  (−3·10⁻¹³). The shock flux of the species is implicit with a
+  positive coefficient and does not cause it; the reconstruction does.
+- **The middle of a smeared contact depends on what you measure.** With
+  a density ratio of 14 the middle of the jump of the hydrogen mass
+  fraction lies 2.7 cells behind the exact contact and that of its mole
+  fraction 1.8 cells ahead. Neither is an error of the contact speed
+  (the velocity is right to 0.3 %); `tools/plot/two_gas_tube_exact.py`
+  prints both.
+- **A closed domain starts at `[initial] pressure`.** The all-speed form
+  of a closed domain started at the reference pressure (1.01325 bar), so
+  a vessel meant to be at 1 bar held 1.3 % more mass. Fixed in AS7; the
+  low-Mach form keeps its reference value.
+- **A vessel at rest and the continuity of the run.** Nothing flows
+  through the walls and nothing circulates, so the continuity was
+  scaled with zero and the run failed with "net mass flow" while every
+  step closed its mass to 10⁻¹². The scale has a floor of 10⁻⁶ of the
+  mass per step. BAL001 and BAL004 of a gas at rest stay (see
+  [A real gas](#all-speed-real-gas)).
+- **The non-conservative storage of a mass fraction loses species.**
+  The rows ρ (a₀Y + a₁Yⁿ + a₂Yⁿ⁻¹) − Y ∇·ṁ of the low-Mach stages miss
+  Σ_k a_k (ρ_k − ρ)(Y_k − Y): harmless while the density changes slowly,
+  but where a shock meets a contact the hydrogen tube gained 6·10⁻⁵ of
+  its hydrogen while its mass stayed to 3·10⁻¹¹. Check the mass of each
+  species, not only the total; the all-speed form adds the sum
+  (4·10⁻¹⁰).
+- **Too hot where two gases mix.** Second-order face values of T and Y,
+  each with its own limiter, do not carry the enthalpy of the species: a
+  hydrogen–air contact moved at 100 m/s leaves the air next to it 48 K
+  too hot. Test any change of the species or energy fluxes with a moving
+  contact of two gases at one pressure (exact: nothing changes); not
+  fixed yet (step page section 9.12).
+- **The pressure-based flux does not run the hydrogen tube.** Without
+  the shock flux the tube of 10 bar hydrogen against 1 bar air stops
+  with CMP003; take `[compressible] flux = "hybrid"` for any shock that
+  meets a contact of two gases.
+
+<a id="all-speed-turbulence"></a>
+## Turbulence in the all-speed form
+
+Found in stage AS8 of step 33 (2026-12-09; section 9.13 of the step
+page): k-ω SST on a flat plate at Mach 0.2 and 0.8 and in the transonic
+diffuser of Bogar, Sajben & Kroutil.
+
+- **Thin wall cells on a curved wall.** The diffuser meshes with
+  vertical lines and wall cells of 10 to 50 µm diverged in the first or
+  second iteration at the upper wall where it curves into the throat:
+  with SST, laminar, with slip walls and even in the low-Mach form, so
+  the mesh, not the model. Two things skew such cells by many cell
+  heights: vertical lines on a sloping wall shift the centres of
+  neighbouring wall cells by the slope times their length, and along a
+  wall of the curvature κ the centres of two cells of the length Δx lie
+  κΔx²/4 off the line between them. Let the lines meet the wall at a
+  right angle and keep Δx ≤ √(h₁/κ) where the wall curves (h₁ the first
+  cell height): `examples/meshes/sajben.py`, function `along`; skewness
+  at most 0.24. A mesh with a first cell of 0.2 mm ran before, which
+  hid it. Starting from a potential-flow field does not help (the run
+  still diverged).
+- **Which algorithm.** The plate at Mach 0.8 does not converge with
+  SIMPLEC (its residuals rise again after 400 iterations; with a
+  symmetry top it stops with CMP003 ahead of the leading edge); the
+  coupled algorithm converges in 906 iterations. The diffuser is the
+  other way round: the coupled algorithm gives NaN in its fifth
+  iteration, SIMPLEC with `[solver.pressure] relaxation = 0.3`
+  converges in about 2 550. Try both before changing the mesh or the
+  model.
+- **The modified pressure.** The low-Mach forms solve p + ⅔ρk; the
+  all-speed form solves the static pressure and leaves ⅔ρk out
+  (`Turbulence::modified_pressure_factor` is 0). Code that turns the
+  solver's pressure into the static one, or back, must take that factor,
+  never ⅔ directly.
+- **Comparing with the measurements.** The measured wall pressures of
+  the diffuser are not in the repository and a comparison with them needs
+  the maintainer's decision first (A10 of the step page); the checks use
+  the normal-shock relations and the plate correlations only.
 
 <a id="hdf5-lock"></a>
 
