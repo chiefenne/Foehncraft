@@ -2332,9 +2332,18 @@ four items.
   −11 J/(kg K) in the first-order run), its total temperature 1.4 % above
   that of the reservoir, and the shock flux is off there (its sensor sees
   no shock); the loss grows to −800 J/(kg K) by 150 and the cells run
-  away (Mach 30, 10 K). A shock can only raise the entropy: the
-  second-order discretisation makes gas that breaks the second law at
-  shock crossings that the finer mesh resolves. Not fixed in this stage.
+  away (Mach 30, 10 K). A shock can only raise the entropy. The same
+  loss appears in first order (−209 J/(kg K) at outer iteration 100) and
+  decays there (−18 at 300); first order in momentum alone, in energy
+  alone, in both, or in the turbulence alone does not stop the runaway.
+  The shock flux does: with `[compressible] blending_threshold = 0.001`
+  (default 0.005) it acts at those crossings, the loss stays at −100 to
+  −142 J/(kg K) and falls to −34 by outer iteration 200, and the second-
+  order run goes on without a limit. The pressure switch of the sensor
+  falls with the strength of a wave, so the weak oblique shocks of a
+  finer mesh stay below the default; the plume of the picture runs with
+  0.001. Whether the default or the sensor should change (a check of the
+  entropy, which the pressure switch does not see) is left open.
 - **Tests.** `the_tangent_cross_diffusion_keeps_its_value_and_bounds_the_growth`
   (kernels), `a_coarse_run_starts_a_fine_mesh_conservatively` and
   `broken_starts_end_in_run027` (start_from.rs),
