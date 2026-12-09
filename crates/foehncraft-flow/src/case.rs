@@ -3478,10 +3478,10 @@ pub fn run_steered(
             if let (Some(m), Some(from)) = (&mapped, &case.initial.from) {
                 fl.set_start_fields(m)?;
                 fl.initialise(&m.u, &m.p)?;
-                let line = m.line(from);
-                lg.note(&line);
-                rep.warnings
-                    .push(diag::Diagnostic::new(diag::RUN_START_MAPPED, line));
+                // RUN028: a note in the log and the start values of the
+                // report (not a warning: a mapped start is what was asked)
+                lg.note(&format!("{}: {}", diag::RUN_START_MAPPED, m.line(from)));
+                starts.push(m.start_value(from));
             } else if let Some((u, p, lines)) = crate::start::initial_flow(
                 &case,
                 &mesh,

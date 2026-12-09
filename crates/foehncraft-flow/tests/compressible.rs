@@ -568,6 +568,66 @@ fn coupled_algorithm_gives_the_simplec_solution() {
     assert_eq!(cb.multigrid_fallbacks, 0);
 }
 
+/// Stage AS9b (D456): the gas film on its second mesh starts from the
+/// solution of the first (`[initial.from]`, the conservative transfer of
+/// two meshes that nest): the mass flow of the film law as from rest, in
+/// fewer outer iterations, and the mapped start reported.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn a_fine_gas_film_starts_from_the_coarse_one() {
+    let t = with(&text("gas_film_gap.toml"), "levels = [0, 1, 2]", "levels = [0]");
+    let (coarse, dir) = run_keep(&parse(&t), "film_from_coarse");
+    assert!(coarse.failures.is_empty(), "{:?}", coarse.failures);
+    let fine = with(&t, "cells = [100, 16, 1]", "cells = [200, 32, 1]");
+    let scratch = run_case(&parse(&fine), "film_from_scratch");
+    let fields = dir.join("fields.vtkhdf");
+    let transfer = dir.join("transfer.h5");
+    foehncraft_flow::start_from::write_nested_transfer(&parse(&fine), &fields, &transfer).unwrap();
+    let from = format!(
+        "{fine}\n[initial.from]\nmesh = {:?}\nfields = {:?}\ntransfer = {:?}\n",
+        fields.display().to_string(),
+        fields.display().to_string(),
+        transfer.display().to_string()
+    );
+    let mapped = run_case(&parse(&from), "film_from_mapped");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(mapped.failures.is_empty(), "{:?}", mapped.failures);
+    assert!(mapped.warnings.is_empty(), "{:?}", mapped.warnings);
+    assert!(
+        mapped
+            .start_values
+            .iter()
+            .any(|v| v.source.starts_with("initial.from")),
+        "{:?}",
+        mapped.start_values
+    );
+    let flow = |r: &FlowReport| {
+        let s = &r.solves[0];
+        s.boundaries
+            .iter()
+            .find(|b| b.name == "xmax")
+            .unwrap()
+            .mass_flow
+    };
+    let (r_gas, temp) = (8.314_462_618 / 0.028_964_7, 300.0);
+    let exact = 1e-9 * (4e10 - 1e10) / (24.0 * 0.125 * r_gas * temp * 0.1) * 1e-3;
+    let discrete = exact * (1.0 + 2.0 / (32.0 * 32.0));
+    for (what, r) in [("from rest", &scratch), ("from the coarse mesh", &mapped)] {
+        assert!(
+            (flow(r) / discrete - 1.0).abs() < 1e-4,
+            "{what}: mass flow {} against {discrete}",
+            flow(r)
+        );
+    }
+    let its = |r: &FlowReport| r.solves[0].iterations;
+    assert!(
+        its(&mapped) < its(&scratch),
+        "{} outer iterations from the coarse mesh, {} from rest",
+        its(&mapped),
+        its(&scratch)
+    );
+}
+
 /// V6b: a gas film, an ideal gas creeping through a gap between walls at
 /// 300 K from 2 bar to 1 bar; with the Prandtl number of air it stays at
 /// the temperature of the walls to 10⁻³ K (friction heats it at the

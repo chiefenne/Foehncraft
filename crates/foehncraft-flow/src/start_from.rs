@@ -133,6 +133,22 @@ pub struct Mapped {
 }
 
 impl Mapped {
+    /// The entry of the run report's start values.
+    pub fn start_value(&self, from: &StartFrom) -> crate::start::StartValue {
+        crate::start::StartValue {
+            scope: "case".into(),
+            quantity: "all fields".into(),
+            value: format!(
+                "the run {} on {} cells (closure {:.2e}, {} old cells with a limited gradient)",
+                from.fields.display(),
+                self.cells.0,
+                self.closure,
+                self.limited
+            ),
+            source: format!("initial.from, transfer {}", from.transfer.display()),
+        }
+    }
+
     /// The log line (RUN028).
     pub fn line(&self, from: &StartFrom) -> String {
         format!(
@@ -175,7 +191,7 @@ fn pressure_convention(_: &Path) -> Result<(Option<String>, Option<f64>)> {
 
 /// The mesh of the old run, built as this case builds its own (with the
 /// file of `[initial.from]`).
-fn old_mesh(case: &FlowCase, from: &StartFrom) -> Result<(Mesh, Geometry)> {
+fn old_mesh_of(case: &FlowCase, from: &StartFrom) -> Result<(Mesh, Geometry)> {
     let mut old = case.clone();
     old.mesh.file = Some(from.mesh.clone());
     old.mesh.generate = None;
@@ -195,7 +211,7 @@ pub fn map(case: &FlowCase, mesh: &Mesh, geo: &Geometry) -> Result<Option<Mapped
         return Ok(None);
     };
     validate(case)?;
-    let (om, og) = old_mesh(case, from)?;
+    let (om, og) = old_mesh_of(case, from)?;
     let t = crate::bundle::read_transfer_file(
         &from.transfer,
         &crate::bundle::TransferWanted::default(),
@@ -359,6 +375,69 @@ pub fn map(case: &FlowCase, _: &Mesh, _: &Geometry) -> Result<Option<Mapped>> {
     Ok(None)
 }
 
+/// A transfer file between two meshes that nest (every new cell lies in
+/// one old cell, as a generated box and the same box refined): the
+/// overlap of a new cell is the whole cell. A fixture for tests and the
+/// check script, as the example bundle of the engine stages is; the
+/// transfer of two meshes that do not nest is the mesher's (`kofl motion
+/// transfer`). Refuses meshes that do not nest (the new cells of an old
+/// cell do not fill it to 10⁻¹⁰).
+///
+/// `case` is the new case; `old_mesh` the mesh file of the old run, read
+/// with the case's `[mesh]` settings as `[initial.from]` reads it.
+#[cfg(feature = "hdf5")]
+#[doc(hidden)]
+pub fn write_nested_transfer(case: &FlowCase, old_mesh: &Path, path: &Path) -> Result<()> {
+    let from = StartFrom {
+        mesh: old_mesh.to_path_buf(),
+        fields: old_mesh.to_path_buf(),
+        transfer: path.to_path_buf(),
+        closure: DEFAULT_CLOSURE,
+    };
+    let (om, og) = old_mesh_of(case, &from)?;
+    let (nm, ng, _) = crate::case::mesh_for(case, None)?;
+    let (om, og, nm, ng) = (&om, &og, &nm, &ng);
+    let loc = foehncraft_mesh::locate::Locator::new(om, og);
+    let mut at_new = vec![0usize; nm.n_cells];
+    for (j, &id) in nm.cell_id[..nm.n_cells].iter().enumerate() {
+        at_new[id as usize] = j;
+    }
+    let mut filled = vec![0.0; om.n_cells];
+    let (mut rows, mut offsets, mut columns, mut volumes, mut centroids) =
+        (Vec::new(), vec![0i64], Vec::new(), Vec::new(), Vec::new());
+    for (id, &j) in at_new.iter().enumerate() {
+        let x = ng.cell_centroid[j];
+        let i = crate::case::locate(&loc, og, x);
+        filled[i] += ng.cell_volume[j];
+        rows.push(id as i64);
+        columns.push(om.cell_id[i] as i64);
+        volumes.push(ng.cell_volume[j]);
+        centroids.push(x);
+        offsets.push(columns.len() as i64);
+    }
+    if let Some(i) =
+        (0..om.n_cells).find(|&i| (filled[i] / og.cell_volume[i] - 1.0).abs() > 1e-10)
+    {
+        anyhow::bail!(
+            "the meshes do not nest: the new cells in old cell {i} fill {:.6} of it",
+            filled[i] / og.cell_volume[i]
+        );
+    }
+    crate::bundle_example::layers::write_transfer(
+        path,
+        "0.3",
+        (0, 1),
+        (om.n_cells, nm.n_cells),
+        0.0,
+        &vec![-1; nm.n_cells],
+        &rows,
+        &offsets,
+        &columns,
+        &volumes,
+        &centroids,
+    )
+}
+
 impl crate::simplec::Flow {
     /// Sets the start temperature of the energy equation and the start k
     /// and ω (or ε) of the turbulence model (before
@@ -487,7 +566,7 @@ type = "symmetry"
             closure: DEFAULT_CLOSURE,
         };
         let new = case([8, 4], "");
-        let (om, og) = old_mesh(&new, &from).unwrap();
+        let (om, og) = old_mesh_of(&new, &from).unwrap();
         let (nm, ng, _) = mesh_for(&new, None).unwrap();
         let mut by_id = vec![0usize; nm.n_cells];
         for (j, &id) in nm.cell_id[..nm.n_cells].iter().enumerate() {

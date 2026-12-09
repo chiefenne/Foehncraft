@@ -500,6 +500,51 @@ mod tests {
         }
     }
 
+    /// Stage AS9b: the tangent form of the positive cross diffusion has
+    /// the source of the explicit form at the current ω (the same converged
+    /// result) and takes it as S_u = 2 CD, S_p = −CD/ω: alone it can at
+    /// most double ω in one solve, where the explicit CD ∝ 1/ω of an ω at
+    /// its floor grew without bound (the fine jet start: 10⁻⁷ to 2·10¹⁷).
+    #[test]
+    fn the_tangent_cross_diffusion_keeps_its_value_and_bounds_the_growth() {
+        let mut i = base();
+        // far from walls (F₁ = 0) at an ω near its floor, ∇k·∇ω > 0
+        i.d = f64::INFINITY;
+        i.w = 1e-6;
+        i.grad_k = [0.0, 0.3, 0.0];
+        i.grad_w = [0.0, 40.0, 0.0];
+        let c = SstConstants::default();
+        let ex = sst_cell(&i, &c, &SstOptions::default());
+        let tg = sst_cell(
+            &i,
+            &c,
+            &SstOptions {
+                cross_newton: 1,
+                ..Default::default()
+            },
+        );
+        assert_eq!(ex.f1, 0.0);
+        let cd = 2.0 * c.sigma_w2 * 0.3 * 40.0 / i.w;
+        let at = |r: &SstCell<f64>| r.su_w + r.sp_w * i.w;
+        assert!((at(&ex) - at(&tg)).abs() <= 1e-12 * at(&ex).abs());
+        assert!((tg.su_w - ex.su_w - cd).abs() <= 1e-12 * cd);
+        assert!((ex.sp_w - tg.sp_w - cd / i.w).abs() <= 1e-12 * cd / i.w);
+        // a negative cross diffusion is a sink in both forms
+        i.grad_w = [0.0, -40.0, 0.0];
+        let (ex, tg) = (
+            sst_cell(&i, &c, &SstOptions::default()),
+            sst_cell(
+                &i,
+                &c,
+                &SstOptions {
+                    cross_newton: 1,
+                    ..Default::default()
+                },
+            ),
+        );
+        assert_eq!((ex.su_w, ex.sp_w), (tg.su_w, tg.sp_w));
+    }
+
     #[test]
     fn eddy_viscosity_and_production_in_equilibrium_shear() {
         // far from walls (F₁ = F₂ = 0): ν_t = k/ω where a₁ω > S F₂
