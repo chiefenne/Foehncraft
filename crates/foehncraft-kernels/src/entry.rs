@@ -3651,6 +3651,9 @@ pub struct TwoFluidElimArgs {
     pub alpha: [Raw<f64>; crate::twofluid::MAX_DISP],
     /// K_k V per cell.
     pub kv: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// The coupling of the time terms per cell (the virtual mass
+    /// C_VM ρ_l α_l α_k V/Δt); empty: none.
+    pub kv_time: [Raw<f64>; crate::twofluid::MAX_DISP],
     /// The diagonals of the rows of the dispersed phases.
     pub diag_d: [Raw3; crate::twofluid::MAX_DISP],
     /// The solved velocities of the dispersed phases (in and out).
@@ -3684,10 +3687,18 @@ impl Entry for TwoFluidEliminate {
         unsafe {
             let nd = (a.nd as usize).min(MAX_DISP);
             let v = a.m.volume.read(c);
+            // (the drag K V and the virtual mass's coupling of the time
+            // terms; d^s carries the added inertia too, see
+            // twofluid::momentum)
             let mut kv = [0.0; MAX_DISP];
+            let mut kt = [0.0; MAX_DISP];
             let mut al = [0.0; MAX_DISP];
             for k in 0..nd {
                 kv[k] = a.kv[k].read(c);
+                kt[k] = kv[k];
+                if a.kv_time[k].len != 0 {
+                    kt[k] += a.kv_time[k].read(c);
+                }
                 al[k] = a.alpha[k].read(c);
             }
             for comp in 0..3 {
@@ -3704,7 +3715,7 @@ impl Entry for TwoFluidEliminate {
                 }
                 let (o, l) = eliminate_many(
                     nd,
-                    &kv,
+                    &kt,
                     &ad,
                     pick(a.diag_l).read(c),
                     &ud,
@@ -3721,7 +3732,7 @@ impl Entry for TwoFluidEliminate {
                 for k in 0..nd {
                     dd[k] = a.d_d[k][i].read(c);
                 }
-                let (o, l) = eliminate_d_many(nd, v, &kv, &al, &dd, a.d_l[i].read(c));
+                let (o, l) = eliminate_d_many(nd, v, &kt, &al, &dd, a.d_l[i].read(c));
                 for k in 0..nd {
                     *a.d_d[k][i].out().add(c) = o[k];
                 }

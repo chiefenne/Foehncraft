@@ -1768,6 +1768,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             outs.extend(p.u.all());
             outs.extend(p.d);
             ins.extend([p.alpha, p.kv]);
+            ins.extend(p.kv_time);
             ins.extend(p.diag.all());
         }
         check(&outs, &ins)?;
@@ -1777,6 +1778,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             pad: 0,
             alpha: [Raw::EMPTY; MAX_DISP],
             kv: [Raw::EMPTY; MAX_DISP],
+            kv_time: [Raw::EMPTY; MAX_DISP],
             diag_d: [Raw3::default(); MAX_DISP],
             ud: [Raw3::default(); MAX_DISP],
             d_d: [[Raw::EMPTY; 3]; MAX_DISP],
@@ -1788,6 +1790,9 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         for (k, p) in b.phases.iter().enumerate() {
             args.alpha[k] = self.r(p.alpha);
             args.kv[k] = self.r(p.kv);
+            if let Some(t) = p.kv_time {
+                args.kv_time[k] = self.r(t);
+            }
             args.diag_d[k] = self.r3(p.diag);
             args.ud[k] = self.r3(p.u);
             args.d_d[k] = p.d.map(|x| self.r(x));

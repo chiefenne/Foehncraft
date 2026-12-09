@@ -11,8 +11,9 @@
 # transport of each phase on its own it is 0.006 to 0.07 in this pipe; here
 # it is the volume defect of the mixture flux, below 1e-9. About 7 minutes
 # on one core. No virtual mass here: with `virtual_mass = 0.5` this pipe
-# diverges after 0.51 s (lift and turbulent dispersion together with it,
-# an open item of MP5a).
+# runs to 0.77 s and stops where the steam packs to 98-99 % (open until
+# the continuous-phase blending of MP5e; the check script runs it to
+# 0.7 s).
 case_format = "0.7"
 
 [mesh.generate]
