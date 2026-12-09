@@ -1381,13 +1381,12 @@
     "gaps written"
    ],
    "gaps": [
-    "a contact of two gases at one pressure moved at 100 m/s keeps wiggles of ±1 % in pressure and −9 to +13 % in velocity (±1.7 % and ±15 % at equal temperatures); not studied (step page section 9.14)",
-    "the low-Mach forms of a mixture still convect the enthalpy of the upwind composition while the species convect their face values (the hot rim fixed in the all-speed form, section 9.14); a change there waits for the maintainer",
+    "a contact of two gases of different temperatures moved at 100 m/s keeps wiggles of about ±2 % in velocity (hydrogen at 300 K, air at 560 K; ±0.2 % at one temperature): the part of the temperature, which one gas with the same density ratio shows as well (step page section 9.15)",
     "the contact of the two-gas tube is smeared over about five cells (the middle of the hydrogen mass fraction 2.7 cells behind the exact place, of its mole fraction 1.8 cells ahead)",
     "the chemistry at the local pressure runs on the CPU only ([chemistry] with a GPU backend is refused, CMP001); sprays and fog and mixtures of real gases are refused; species with a turbulence model (allowed since stage AS8) have no check yet",
     "a reaction faster than the time step needs BDF1: with BDF2 the closed vessel ended 159 K too hot, 9 % above its pressure",
     "molecular diffusion with Schmidt or Lewis numbers per species only: mixture-averaged diffusion coefficients come with the hydrogen stage H0 (D432)",
-    "on a deforming mesh the species rows store ρY as in the low-Mach form (not exactly conservative where the density changes fast)",
+    "on a deforming mesh the species rows store ρY non-conservatively (not exactly conservative where the density changes fast), and the face density stays interpolated; rotating frames keep the interpolated face density too",
     "the first acoustic mode of a cylinder (check V12) was not run; the pulse checks the same speed of sound"
    ],
    "range": {
@@ -2197,6 +2196,7 @@
    ],
    "gaps": [
     "no chemistry and no heat release (SF2, SF3); no enthalpy flux of the species diffusion in the energy equation (zero for isothermal mixing, needed with SF2)",
+    "a contact of gases of different temperatures carried at 10 m/s moves the velocity by about ±2 % from step to step as it crosses the cells (±0.2 % at one temperature; step 33 page, section 9.15)",
     "Schmidt or Lewis numbers only: no mixture-averaged or multicomponent diffusion with a correction velocity (differential diffusion of hydrogen, SF2h)",
     "one fluid region: no solids, porous regions or several fluids with species (SPE002)",
     "the mixture is evaluated on the host once per outer iteration (as the energy properties); its device kernel follows with SF2; not run on a GPU in this PR",

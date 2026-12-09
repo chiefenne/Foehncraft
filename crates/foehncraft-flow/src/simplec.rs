@@ -3349,6 +3349,19 @@ impl Flow {
         let molar = self.scalars.as_ref().and_then(|s| s.species_molar_factor());
         // the local pressure of the all-speed form (step 33)
         let factor = self.compressible_pressure_factor(&t)?;
+        // the molar mass of the species' face composition (stage AS8c),
+        // in a time step with the directions of the fluxes at the step
+        // start
+        let ratios = match (
+            self.density.as_deref(),
+            self.grid.is_none() && self.frames.is_none(),
+            self.scalars.as_mut(),
+        ) {
+            (Some(d), true, Some(sc)) => {
+                sc.species_face_molar(self.dev.as_mut(), self.f.mass_flux, d.step_flux.as_deref())?
+            }
+            _ => None,
+        };
         {
             let d = self.density.as_deref_mut().expect("density");
             if molar.is_some() {
@@ -3358,6 +3371,29 @@ impl Flow {
                 d.set_pressure_factor(factor);
             }
             d.refresh(&t, &tb);
+        }
+        // a species mixture (stage AS8c): the density of an interior face
+        // is the molar concentration p/(R T) of its cells, interpolated,
+        // times the molar mass of the composition the species convect
+        // through it, so that the mass the continuity moves and the mass
+        // of the species agree (an interpolated density made a hydrogen–air
+        // contact at one pressure and temperature wiggle by ±1.7 % in
+        // pressure and ±15 % in velocity in the all-speed form, and the
+        // cells of a contact carried at 10 m/s in the low-Mach form
+        // between 9.1 and 13.1 m/s). The same as before where the
+        // composition is uniform; a deforming mesh and rotating frames keep
+        // the interpolated one
+        if let Some(r) = ratios {
+            let d = self.density.as_deref_mut().expect("density");
+            let disc = &self.disc;
+            for (f, r) in r.iter().enumerate().take(disc.n_interior) {
+                if *r == [1.0, 1.0] {
+                    continue;
+                }
+                let (o, n) = (disc.owner[f] as usize, disc.neighbour[f] as usize);
+                let w = disc.weight[f];
+                d.rho_face[f] = w * d.rho[o] * r[0] + (1.0 - w) * d.rho[n] * r[1];
+            }
         }
         // the all-speed form above Mach 0.9 (step 33, stage AS3): the
         // density of those faces is upwind-biased
@@ -3829,6 +3865,13 @@ impl Flow {
             return Ok(());
         };
         d.start_step();
+        // a species mixture (stage AS8c): the direction of the face
+        // composition for the step
+        d.step_flux = if self.scalars.as_ref().and_then(|s| s.species()).is_some() {
+            Some(self.dev.download(self.f.mass_flux)?)
+        } else {
+            None
+        };
         self.density_time = Some((a, dt));
         self.compressible_step_start()?;
         self.refresh_density()
@@ -4036,16 +4079,19 @@ impl Flow {
             sc.set_shock_faces(shock);
             sc.set_capacity_ratio(capacity);
         }
+        // the species rows store ρY conservatively with a variable
+        // density (stage AS7, the low-Mach forms since stage AS8c)
+        if self.density.is_some() {
+            let r = self.species_storage_rates();
+            if let Some(sc) = self.scalars.as_mut() {
+                sc.set_species_storage(r);
+            }
+        }
         // the mass fractions' part of the shock flux (stage AS7)
         if self.compressible.is_some() {
             let k = self.compressible_shock_mass();
-            let r = self.compressible_species_storage();
             if let Some(sc) = self.scalars.as_mut() {
                 sc.set_shock_mass(k);
-                sc.set_species_storage(r);
-                // the energy convects the enthalpy of the species' face
-                // composition (after stage AS8)
-                sc.set_species_enthalpy_flux(true);
             }
         }
         // the moist porous matrices: their rates at the iterate

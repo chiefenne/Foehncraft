@@ -2211,7 +2211,7 @@ now runs at the pressure of each cell. Sprays and fog still wait.
 
 | Case | Exact solution | Result |
 |---|---|---|
-| `hydrogen_shock_tube.toml`: hydrogen at 10 bar against air at 1 bar, 400 cells | the Riemann problem of two gases with c_p(T), `tools/plot/two_gas_tube_exact.py`: 5.626 bar and 517.2 m/s between the waves, 559 K behind the shock | mean errors 0.26 % (pressure), 0.28 % (velocity), 0.62 % (temperature); the shock 0.07 cells from its place; the contact 1.4 K above the shocked air; mass fractions within [−3·10⁻¹³, 1] |
+| `hydrogen_shock_tube.toml`: hydrogen at 10 bar against air at 1 bar, 400 cells | the Riemann problem of two gases with c_p(T), `tools/plot/two_gas_tube_exact.py`: 5.626 bar and 517.2 m/s between the waves, 559 K behind the shock | mean errors 0.26 % (pressure), 0.27 % (velocity), 0.50 % (temperature); the shock 0.03 cells from its place; the contact 0.6 K above the shocked air; mass fractions within [−6·10⁻¹⁴, 1] |
 | `hydrogen_closed_vessel.toml`: lean hydrogen and air (equivalence ratio 0.5) at 1 000 K and 1 bar, the hydrogen step of Jones–Lindstedt | the equilibrium of H₂ + ½ O₂ ⇌ H₂O at the internal energy of the start, `tools/plot/closed_vessel_exact.py`: 2 532.947 K, 231 628.5 Pa | 2 532.947 K (1·10⁻⁴ K off), 231 628.5 Pa (4·10⁻⁸), Y_H2 = 2.1149·10⁻⁴ (5·10⁻⁷); the elements H and O to 10⁻⁶ |
 | `sound_pulse_hydrogen_air.toml`: a pulse of 100 Pa in stoichiometric hydrogen and air | d'Alembert's solution at the speed of the mixture, 408.78 m/s (air 347.2 m/s) | velocity error 1.2·10⁻³ (in air 1.0·10⁻³); at the speed of air it is 0.26 |
 
@@ -2229,11 +2229,19 @@ moving contact keeps 560.5 K, the tube's contact is 1.4 K above the
 shocked air (section 9.14 of the step page). The pictures above are of
 the fixed version.
 
-**Limits found.** At a contact of two gases the pressure wiggles by
-about 1 % and the velocity by up to 15 % (a known trait of conservative
-schemes at such contacts, not studied yet). The closed vessel needs
-BDF1: with BDF2 the hydrogen that burns within one step overshoots and
-the vessel ends 159 K too hot.
+**Fixed: the wiggles at a contact (stage AS8c).** At a contact of two
+gases the pressure wiggled by about 1 % and the velocity by up to 15 %
+(a known trait of conservative schemes at such contacts): the density of
+a face was interpolated between hydrogen and air while the gas crossing
+it had the composition the species convect. The face density now takes
+the molar mass of that composition; a contact of hydrogen and air at
+300 K moved at 100 m/s keeps 99.6 to 100.0 m/s and its pressure within
+40 Pa, one of hydrogen at 300 K and air at 560 K 98.2 to 101.9 m/s (the
+temperature's part, which one gas shows as well; section 9.15 of the
+step page and [entry 403d](#low-mach-contact) for the low-Mach form).
+
+**Limits found.** The closed vessel needs BDF1: with BDF2 the hydrogen
+that burns within one step overshoots and the vessel ends 159 K too hot.
 More in [recipe 403a](../recipes/energy.md#all-speed-species).
 
 ```
@@ -2313,6 +2321,59 @@ target/release/foehn flow examples/cases/flow/tmr_plate_sst_compressible.toml --
 pip install matplotlib h5py numpy
 python3 -m tools.plot.sajben_diffuser --shock output/sajben_weak output/sajben_strong
 python3 -m tools.plot.sajben_diffuser docs/figures/gallery output/sajben_weak output/sajben_strong
+```
+
+---
+
+<a id="low-mach-contact"></a>
+## 403d. Hydrogen pushes hot air along a tube in the low-Mach form: the contact keeps its temperatures and its speed
+
+<img src="../figures/gallery/hydrogen_air_contact.png" alt="Two charts. Top: the tube between x = 0.45 and 0.75 m at 20 ms. A red temperature curve rises from 300 K on the left to 560 K on the right through an S-shaped front between x = 0.575 and 0.615 m, close to a grey dashed step at x = 0.6 m (the exact contact); a blue curve, the hydrogen mass fraction, falls from 1 to 0 over a few cells at x = 0.6 m; a green curve, the velocity over 10 m/s, stays at 1 with a step of 2 % at the contact. Bottom: the velocity of the air at x = 0.9 m over the 20 ms of the run against a grey dashed line at 10 m/s: an orange saw-tooth between 9.8 and 10.25 m/s (hydrogen at 300 K, air at 560 K), one tooth for each cell the contact crosses, and a purple line that stays within 0.02 m/s of 10 m/s (both gases at 300 K)" width="1100" height="800">
+
+**A contact in the low-Mach form (stage AS8c).** In
+`hydrogen_air_contact.toml` hydrogen at 300 K enters a tube of 1 m at
+10 m/s and pushes air at 560 K ahead of it; the right end is open. The
+exact solution is the start state carried along: the contact moves at
+10 m/s, the two gases keep their temperatures, the velocity stays
+10 m/s everywhere. The density of the mixture, p₀ M(Y)/(R T), jumps by
+a factor of eight at the contact. The upper chart is the tube at 20 ms:
+temperature, hydrogen and velocity across the contact. The lower chart
+is the air 0.3 m behind it, every time step; the saw-tooth has one tooth
+per cell the contact crosses. 800 steps of 25 µs on 400 cells, about two
+minutes.
+
+**What changed.** Three things the all-speed form already had, or got
+in section 9.14 of the step page, now hold for the low-Mach forms of a
+species mixture too: the energy convects the enthalpy of the
+composition the species carry through a face, the density of a face is
+that of the same composition, and in a time step the species rows store
+ρY conservatively. Without the last one the air behind a contact of
+hydrogen and air at 300 K jumped between 3 and 19 m/s from one step to
+the next; the air beside the contact of the picture came out 587 K for
+560 K without the first.
+
+| Contact carried at 10 m/s, 20 ms | Before | Now |
+|---|---|---|
+| hydrogen 300 K, air 560 K: temperature at the contact | 299.7 to 586.9 K | 300.00 to 560.00 K |
+| the same: air at x = 0.9 m, from step 41 on | 9.65 to 10.83 m/s | 9.80 to 10.25 m/s |
+| both at 300 K: air at x = 0.9 m | 3.2 to 19.0 m/s | 9.987 to 10.016 m/s |
+| mass account of a step, largest | 3·10⁻⁷ | 7·10⁻¹⁰ |
+
+**Limits found.** With gases of different temperatures the velocity
+still moves by about 2 % as the contact crosses a cell: the part of the
+temperature, which one gas with the same density ratio shows as well in
+the all-speed form. These changes move the results of every low-Mach
+species mixture a little (reacting flows, sprays, fog); their tests and
+catalogue cases keep their bands. More in
+[recipe 403d](../recipes/energy.md#low-mach-contact).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/hydrogen_air_contact.toml --out output/h2_contact
+target/release/foehn flow examples/cases/flow/hydrogen_air_contact.toml --out output/h2_contact_300 \
+    --set energy.initial=300.0
+pip install matplotlib
+python3 -m tools.plot.hydrogen_air_contact docs/figures/gallery output/h2_contact output/h2_contact_300
 ```
 
 ---

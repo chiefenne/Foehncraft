@@ -1568,23 +1568,37 @@ reaction.
   [A real gas](#all-speed-real-gas)).
 - **The non-conservative storage of a mass fraction loses species.**
   The rows ρ (a₀Y + a₁Yⁿ + a₂Yⁿ⁻¹) − Y ∇·ṁ of the low-Mach stages miss
-  Σ_k a_k (ρ_k − ρ)(Y_k − Y): harmless while the density changes slowly,
-  but where a shock meets a contact the hydrogen tube gained 6·10⁻⁵ of
-  its hydrogen while its mass stayed to 3·10⁻¹¹. Check the mass of each
-  species, not only the total; the all-speed form adds the sum
-  (4·10⁻¹⁰).
+  Σ_k a_k (ρ_k − ρ)(Y_k − Y): not harmless even at low speed. Where a
+  shock meets a contact the hydrogen tube gained 6·10⁻⁵ of its hydrogen
+  while its mass stayed to 3·10⁻¹¹, and in the low-Mach form a
+  hydrogen–air contact carried at 10 m/s drove the air behind it between
+  3 and 19 m/s from one step to the next (the mass of the cells and their
+  equation of state disagreed every time the contact entered a cell).
+  Check the mass of each species, not only the total, and the velocity
+  behind a moving contact over time, not only at the end. Every form
+  adds the sum since stage AS8c (all-speed since AS7).
 - **Too hot where two gases mix.** An energy equation that convects the
   enthalpy of the upwind composition while the species convect their
   second-order face values books a different enthalpy than the species
   carry: a hydrogen–air contact moved at 100 m/s left the air next to it
-  48 K too hot, and Barth–Jespersen on T too made it worse (621 K). The
-  energy of the all-speed form now convects h_s(T_U, Y_f) with the
-  species' own face values (step page section 9.14); the low-Mach forms
-  still take Y_U. Test any change of the species or energy fluxes with a
+  48 K too hot, and Barth–Jespersen on T too made it worse (621 K); in
+  the low-Mach form 27 K at 10 m/s. The energy now convects
+  h_s(T_U, Y_f) with the species' own face values in every form (step
+  page sections 9.14 and 9.15). Test any change of the species or energy fluxes with a
   moving contact of two gases at one pressure (exact: nothing changes;
   `hydrogen_air_contact_keeps_its_temperatures`), at two different
   temperatures: at equal temperatures near 298 K the enthalpies of the
   gases nearly agree and the error does not show.
+- **An interpolated face density at a contact of two gases.** The
+  continuity moves ρ_f u with ρ_f interpolated between hydrogen and air,
+  the species move the composition of their face values: the cell gets
+  the mass of one gas with the species of the other, and the pressure
+  answers with waves (±1.7 % of the pressure and ±15 % of the velocity at
+  100 m/s). The face density takes the molar mass of the species' face
+  composition since stage AS8c. Take the upwind side of that composition
+  from the flux at the step start: with the current flux a contact face
+  whose flux nearly vanishes flips its upwind cell between outer
+  iterations, and the first step of the hydrogen tube never converged.
 - **Do not add the composition part of the shock flux twice.** The
   explicit part of the energy's shock flux (`Flow::shock_energy`)
   already takes h_s(T, Y) of both cells; a second composition term in

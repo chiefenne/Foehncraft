@@ -122,6 +122,15 @@ pub struct Variable {
     pub old: Option<[Vec<f64>; 2]>,
     /// The levels before the last `start_step` (taking a step back).
     saved: Option<([Vec<f64>; 2], [f64; 2])>,
+    /// A species mixture in a time step (stage AS8c): the mass flux per
+    /// face at the step start, whose direction gives the upwind cell of
+    /// the face composition in the face density
+    /// ([`crate::scalar::Scalars::species_face_molar`]). With the direction
+    /// of the current flux the contact face of the hydrogen tube changed
+    /// its upwind cell from one outer iteration to the next in the first
+    /// step and the iterations cycled (the mass account of the step open
+    /// at 10⁻³ after 120 iterations).
+    pub(crate) step_flux: Option<Vec<f64>>,
     /// ρ and p₀ of the current level before the mesh moved (a deforming
     /// mesh, stage MS0): level n of the next step.
     moved: Option<(Vec<f64>, f64)>,
@@ -493,6 +502,7 @@ impl Variable {
 
     /// Takes the last `start_step` back (a rejected step).
     pub fn step_back(&mut self) {
+        self.step_flux = None;
         if let Some(o) = self.old.as_ref() {
             self.rho = o[0].clone();
             self.p0 = self.p0_old[0];
@@ -962,6 +972,7 @@ pub fn setup(
         rho_face: Vec::new(),
         old: None,
         saved: None,
+        step_flux: None,
         moved: None,
         owner: d.owner.clone(),
         neighbour: d.neighbour[..ni].to_vec(),

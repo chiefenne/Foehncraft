@@ -938,6 +938,16 @@ impl Link {
             .collect()
     }
 
+    /// The owner cell of interior face `f`.
+    pub fn owner_of(&self, f: usize) -> usize {
+        self.owner[f] as usize
+    }
+
+    /// The neighbour cell of interior face `f`.
+    pub fn neighbour_of(&self, f: usize) -> usize {
+        self.neighbour[f] as usize
+    }
+
     /// The factor M/M_fluid of the density per cell and per boundary face,
     /// with a variable density.
     pub fn molar_factor(&self) -> Option<(Vec<f64>, Vec<f64>)> {

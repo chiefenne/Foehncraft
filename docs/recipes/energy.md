@@ -2511,7 +2511,7 @@ The first prints the mean differences of pressure, velocity and
 temperature of a two-gas tube from its exact solution with c_p(T) of the
 species, where the shock and the contact stand (the contact in mass and
 in mole fraction), how far the hottest cell at the contact lies above
-the gases beside it (about 1 K; more points to an energy flux that does
+the gases beside it (below 1 K; more points to an energy flux that does
 not carry the enthalpy of the species, section 9.14 of the step page),
 and the range of the mass fractions. The second
 prints the exact end state of a closed vessel of hydrogen and air (the
@@ -2593,6 +2593,53 @@ faster, with the transformation of van Driest; an adiabatic wall takes
 the recovery temperature T_e + r u_e²/(2 c_p) with r ≈ Pr^⅓.
 `python3 tools/check/all_speed.py` runs the plates and both diffusers
 with the build and the tests.
+
+<a id="low-mach-contact"></a>
+## 403d. Check that a species mixture of variable density carries a contact cleanly: a moving hydrogen–air contact in the low-Mach form
+
+**When.** A low-Mach case with `[species]` and `[energy] density =
+"variable"` in which gases of very different densities meet and move:
+hydrogen or helium released into air, a fuel jet, a purge of a vessel.
+Before trusting the temperatures and velocities at the boundary of the
+two gases, run the contact of the gallery
+([gallery 403d](../gallery/energy.md#low-mach-contact)) with your gases,
+temperatures and time step.
+
+**How.** Copy `examples/cases/flow/hydrogen_air_contact.toml` and change
+the two gases (`[species] names` and the two compositions of
+`initial`), the two temperatures of `[energy] initial` and the inflow
+of `[boundary.xmin]`. Nothing has to be switched on: the energy of a
+mixture convects the enthalpy of the composition the species carry
+through a face, the face density takes the molar mass of that
+composition, and the species rows store ρY conservatively in every
+form (stage AS8c). A sharp contact needs 20 to 40 outer iterations per
+step to close its mass account to 10⁻⁸:
+
+```toml
+[solver]
+outer_iterations = 40
+outer_tolerance = 1e-8
+
+[solver.scalar]
+limiter = "barth-jespersen"   # keeps 0 <= Y <= 1 at a contact of light and heavy gas
+```
+
+**What you get.** `line_axis.csv` along the tube at the end and
+`probes.csv` with the velocity of the air 0.3 m behind the contact at
+every step.
+
+**Check it.**
+
+```
+python3 -m tools.plot.hydrogen_air_contact output output/h2_contact output/h2_contact_300
+```
+
+prints the temperatures at the contact (exact: the two start
+temperatures, no cell outside them) and the range of the air's velocity
+(exact: the inflow speed). Expect about ±2 % of the velocity when the
+two gases have different temperatures and ±0.2 % at one temperature; a
+larger spread, or a temperature outside the two, points to a species
+mixture without these terms (section 9.15 of the step 33 page).
 
 <a id="natural-convection"></a>
 ## 272. Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow
