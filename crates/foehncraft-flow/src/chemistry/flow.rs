@@ -137,7 +137,9 @@ pub struct ChemistrySection {
 /// the step (the idea of balanced splitting, Speth, Green, MacNamara &
 /// Strang 2013; the constant forcing of the reactions by the transport as
 /// in the deferred-correction scheme of Nonaka et al. 2012). The first step
-/// of a run, and of a restart, has no last step and takes c = 0.
+/// of a new run has no last step and takes c = 0; the first step after a
+/// restart takes the transport that balances the reactions of the restart
+/// state, c = −R(z^n), the balance of a steady flame.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
 )]
@@ -496,6 +498,10 @@ struct Record {
 struct Balance {
     prev: Option<Record>,
     cur: Option<Record>,
+    /// A run continued from a restart file: a step without the record of
+    /// the step before (the first one) takes the transport of a flame in
+    /// balance, c = −R(z^n).
+    restarted: bool,
 }
 
 impl Balance {
@@ -511,7 +517,10 @@ impl Balance {
             // before stays the one before
             Some(c) if (c.start - start).abs() <= tol => {}
             Some(c) if c.start < start => self.prev = self.cur.take(),
-            Some(_) => *self = Self::default(),
+            Some(_) => {
+                self.prev = None;
+                self.cur = None;
+            }
             None => {}
         }
         let p = self.prev.as_ref()?;
@@ -619,7 +628,10 @@ impl Chemistry {
             failed: 0,
             gpu,
             splitting: ch.splitting,
-            balance: Balance::default(),
+            balance: Balance {
+                restarted: case.run.restart.is_some(),
+                ..Balance::default()
+            },
             unbalanced: 0,
         }))
     }
@@ -1136,6 +1148,29 @@ impl Chemistry {
             None
         };
         let prog = self.mech.program();
+        // the first step after a restart has no record of the step before:
+        // it takes the transport that balances the reactions at the state
+        // of the restart, c = −R(z^n) (a steady flame; the first step of a
+        // new run takes the reactor alone)
+        if balanced && forcing.is_none() && self.balance.restarted {
+            let mut c = vec![0.0; nc * nz];
+            c.par_chunks_mut(nz)
+                .zip(state.par_chunks(nz))
+                .for_each_init(
+                    || vec![0.0; kc::rhs_work_len(n)],
+                    |work, (f, z)| {
+                        if z[n] >= tmin && z[n] > 0.0 && kc::reactor_rhs(&prog, p, z, f, None, work)
+                        {
+                            for v in f.iter_mut() {
+                                *v = -*v;
+                            }
+                        } else {
+                            f.fill(0.0);
+                        }
+                    },
+                );
+            forcing = Some(c);
+        }
         match (self.gpu.as_mut(), forcing.as_deref()) {
             (Some(g), _) => g.react(p, dt, None, tmin, &set, &mut state, &mut stats)?,
             (None, Some(f)) => {
@@ -1556,6 +1591,7 @@ mod tests {
                 z: vec![0.0],
                 s: vec![0.0],
             }),
+            restarted: false,
         };
         assert!(c.forcing(0.2, 0.1, &[0.0]).is_none());
         assert!(c.cur.is_none() && c.prev.is_none());

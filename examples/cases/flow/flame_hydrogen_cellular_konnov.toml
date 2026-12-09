@@ -30,7 +30,7 @@
 # (flame_hydrogen_air_phi04_konnov.toml). The published two-dimensional and
 # three-dimensional simulations of this mixture (code-to-code, D201)
 # resolve the thickness with 10 points; this case uses 7 (0.1 mm cells) so
-# that it runs in about one and a half hours on three cores of a laptop.
+# that it runs in about an hour on three cores of a laptop.
 #
 # Balanced splitting (`[chemistry] splitting = "balanced"`): the reactor of
 # each cell carries the transport rate of the last step, so the burning
@@ -127,7 +127,10 @@ type = "symmetry"
 [time]
 scheme = "bdf2"
 time_step = 4.0e-5
-steps = 1000
+# 24 ms, about 7 flame times: after some 20 ms the longest wave the mirror
+# sides allow (twice the width) tilts the front across the channel, and
+# near 28 ms its leading tip reaches the inlet
+steps = 600
 
 # eight outer iterations per step close the mass of each step to 4e-6 of
 # the flow in the first step from the start fields and to a few 1e-7 while

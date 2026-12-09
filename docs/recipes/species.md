@@ -346,9 +346,11 @@ and is closer to the zero-step speed.
 
 **What to know.** The forcing of a step is the change of the cell over
 the last step less its reaction source, c = (z^n − z^{n−1})/Δt − S. The
-first step of a run, and the first after a restart, has no last step and
-takes the reactor alone (so a restarted run is not bitwise the run
-without the restart; the steady flame is the same). A cell whose forced
+first step of a new run has no last step and takes the reactor alone;
+the first step after a restart takes c = −R(z^n), the transport that
+balances the reactions of the restart state (a restarted run is not
+bitwise the run without the restart; the planar flame stays within
+0.6 % of it). A cell whose forced
 reactor does not reach the end of the step takes the reactor alone in
 that step; the run counts them and ends with a CHM002 warning. CPU
 threads only, laminar flames only (`interaction = "laminar"`): CHM003

@@ -10,7 +10,8 @@ It builds foehn, runs the tests of the feature (the forced reactor in the
 kernels; the key, its refusals and the forcing records in the flow crate),
 then the planar lean hydrogen-air flame at phi = 0.4 (konnov-h2,
 mixture-averaged diffusion, 0.1 mm cells) with balanced splitting at 40 and
-20 us steps and with Lie splitting at 40 us. With --full also 10 us steps,
+20 us steps and with Lie splitting at 40 us, and once continued from a
+restart file at 12 ms. With --full also 10 us steps,
 Lie at 20 and 10 us, the lean flame at phi = 0.5 of stage H0 with both
 couplings, and the picture of the gallery entry. It prints one line per
 step: PASS or FAIL and the numbers that matter. The whole output of a step
@@ -59,6 +60,12 @@ STEP_CHANGE = 0.01
 # Lie splitting at the largest step stays at least this far from balanced
 # (first order in the step: 18 % at 40 us for this flame)
 LIE_APART = 0.03
+# a run continued from a restart file has no record of the step before
+# the restart; its first step takes the transport that balances the
+# reactions there, which leaves the fuel consumption of the next steps
+# within 0.6 % of the run without a restart (the reactor alone in that
+# step: -52 % and then +17 % in the cellular flame)
+RESTART_CHANGE = 0.02
 # the element accounts of the last step close to about 1e-9 of the inflow
 # with balanced splitting; Lie splitting leaves 4e-9 at 20 us and 5e-8 at
 # 40 us (its flame moves against the cells from step to step), and the lean
@@ -188,6 +195,41 @@ def flame(case, split, dt, end, same_as=None, apart_from=None):
     return command, judged, folder
 
 
+def production(folder):
+    """{time: net production of H2} of the run in `folder`, the rows of a
+    continued run replacing those it repeats."""
+    rows = [line for line in (WORK / folder / "chemistry.csv").read_text().splitlines() if not line.startswith("#")]
+    head = rows[0].split(",")
+    i, j = head.index("time"), head.index("production_H2")
+    return {round(float(r.split(",")[i]), 9): float(r.split(",")[j]) for r in rows[1:]}
+
+
+def restarted(straight):
+    """Two commands that run the planar flame with balanced splitting and
+    40 us steps to 12 ms, write a restart file, and continue it to 16 ms;
+    the judge compares the fuel consumption of the 25 steps after the
+    restart with the run in `straight` (no restart)."""
+    folder = f"{PLANAR}/balanced_restart"
+    out = WORK / folder
+    base = [FOEHN, "flow", f"{CASES}/flow/{PLANAR}.toml", "--out", str(out), "--set", "run.threads=1",
+            "--set", "output.fields_every=0"]
+    first = base + ["--set", "time.steps=300", "--set", "run.restart_every=300"]
+    second = base + ["--set", "time.steps=400", "--restart", str(out / "restart.h5")]
+
+    def judged(status, stdout, stderr):
+        if status != 0:
+            return False, last_line(stderr)
+        a, b = production(folder), production(straight)
+        after = [t for t in sorted(a) if 0.012 < t <= 0.013 + 1e-9]
+        worst = max(abs(a[t] / b[t] - 1.0) for t in after)
+        ok = worst < RESTART_CHANGE and len(after) == 25
+        return ok, f"fuel consumption of the 25 steps after the restart within {worst:.2%} of the run without one" + (
+            "" if ok else f"; OUT: above {RESTART_CHANGE:.0%}")
+
+    script = f"{' '.join(first)} && {' '.join(second)}"
+    return ["sh", "-c", script], judged
+
+
 def pictures(names):
     def judge(status, out, err):
         if "ModuleNotFoundError" in err:
@@ -253,6 +295,7 @@ def main():
         step("planar phi 0.4, balanced, 20 us", command, judge)
         command, judge, _ = flame(PLANAR, "lie", 4e-5, 0.05, apart_from=b40)
         step("planar phi 0.4, Lie, 40 us", command, judge)
+        step("planar phi 0.4, balanced, restart", *restarted(b40))
         if full:
             command, judge, _ = flame(PLANAR, "balanced", 1e-5, 0.05, same_as=b20)
             step("planar phi 0.4, balanced, 10 us", command, judge)

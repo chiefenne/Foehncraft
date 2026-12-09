@@ -418,9 +418,11 @@ that of R); the flow keeps per cell the state at the start of the last
 step and its source. This is the idea of balanced splitting (Speth,
 Green, MacNamara & Strang 2013), the transport rate as a constant forcing
 of the reactions as in the deferred-correction scheme of Nonaka et al.
-(2012). The first step of a run, and the first after a restart, has no
-last step and runs the reactor alone; a step taken back and repeated
-keeps the step before. A cell whose forced reactor fails takes the
+(2012). The first step of a new run has no last step and runs the
+reactor alone; the first step after a restart takes the transport that
+balances the reactions of the restart state, c = −R(z^n), the balance
+of a steady flame; a step taken back and repeated keeps the step
+before. A cell whose forced reactor fails takes the
 reactor alone in that step, and the run counts these cells (CHM002).
 
 **What is checked.** A forced reactor A → B follows the exact solution
@@ -430,11 +432,15 @@ step is the transport rate of the step before, through repeated steps;
 the key is refused with a turbulence–chemistry interaction and with a
 GPU backend (CHM003); the planar flames above, judged by
 `python3 tools/check/chemistry_splitting.py` (speeds within 1 % between
-the steps, elements, no warnings).
+the steps, elements, no warnings; the planar flame continued from a
+restart at 12 ms stays within 0.6 % of the run without one over the next
+25 steps, where the reactor alone in the first step after the restart
+had put the fuel consumption of the cellular flame 52 % low and then
+17 % high).
 
 **What this version does not do.** CPU threads only (the GPU reactor has
 no forcing yet) and laminar flames only; a restarted run is not bitwise
-the run without the restart (its first step runs the reactor alone);
+the run without the restart (its first step estimates the transport);
 the forcing lags one step, so a flame that changes fast still carries an
 error of the order of the change of its transport over a step; a model
 problem with stiff transport and stiff chemistry decays more slowly than
