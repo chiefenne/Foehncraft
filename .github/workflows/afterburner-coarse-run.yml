@@ -32,4 +32,11 @@ jobs:
       # momentum, energy and turbulence) for the start, then second order for
       # momentum and energy.
       extra_sets: "solver.turbulence.scheme=upwind"
-      stages: "1408349:1709.7:1500:1:global 1408349:1709.7:1500:2:global"
+      # Run 48348986840 ran both stages (3000 iterations; residuals level at
+      # 1e-4, the kinetic energy of the domain still changing, the first law
+      # open by 12 % while the hot remnant of the start leaves at the
+      # outlet): 2000 more second-order iterations from its restart file.
+      stages: "1408349:1709.7:1500:1:global 1408349:1709.7:1500:2:global 1408349:1709.7:2000:2:global"
+      resume_run: "48348986840"
+      resume_iteration: "3000"
+      resume_stages: "2"
