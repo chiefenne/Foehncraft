@@ -32,8 +32,10 @@
 # Box 1000 x 350 cells + nozzle 135 x 100 = 363 500 cells. The run goes to
 # GitHub (.github/workflows/afterburner-hero-run.yml) in stages, each from
 # the restart file of the one before: a cold jet (T0 540 K) with the nozzle
-# total pressure ramped 2, 4, 8 and 13.9 times ambient, then T0 raised to
-# 1000 K and to the 1709.7 K of the case. A start at the full ratio stopped
+# total pressure ramped 2, 8 and 13.9 times ambient, then T0 raised in steps
+# of about 300 K to the 1709.7 K of the case. The cold ramp reached the
+# full pressure ratio (run 48192805006); a jump of T0 from 540 K straight
+# to 1709.7 K stopped after 109 iterations. A start at the full ratio stopped
 # with CMP003 in the still air beside the jet (runs 48179445338 and
 # 48186050547, every pseudo-time step from 1e-6 to 2e-5 s); a hot start at
 # 2 times ambient stopped at the head of the starting jet (iteration 244,
@@ -91,12 +93,19 @@ total_temperature = 1709.7
 [boundary.nozzle_wall]
 type = "slip-wall"
 
-# ambient pressure all round (the far field of the published set-ups); air
-# that enters comes in at 300 K total temperature
+# air coflow on the left beside the nozzle, 20 m/s at 300 K. The published
+# set-ups take a far field here, which 2.0 does not have yet (stage AS10);
+# with a pressure boundary here too, the corner cell where it meets
+# ambient_bottom turned NaN three times (runs 48179445338, 48186050547,
+# 48192805006).
 [boundary.ambient_left]
-type = "static-pressure-outlet"
-pressure = 101325.0
-total_temperature = 300.0
+type = "velocity-inlet"
+velocity = [20.0, 0.0, 0.0]
+[boundary.ambient_left.energy]
+temperature = 300.0
+
+# ambient pressure on the other sides; air that enters comes in at 300 K
+# total temperature
 [boundary.ambient_top]
 type = "static-pressure-outlet"
 pressure = 101325.0

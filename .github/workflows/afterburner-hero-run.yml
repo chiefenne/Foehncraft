@@ -30,11 +30,12 @@ jobs:
     env:
       CASE: examples/cases/flow/afterburner_plume_mach2.toml
       OUT: output/afterburner_plume_mach2
-      # nozzle total pressure (Pa) : total temperature (K) : iterations.
-      # Cold first (540 K: 300 K static at Mach 2, no density jump at the
-      # jet edge), pressure ramped 2, 4, 8, 13.9 times ambient, then the
-      # total temperature raised to the afterburner's 1709.7 K.
-      STAGES: "202650:540:300 405300:540:300 810600:540:400 1408349:540:500 1408349:1000:400 1408349:1709.7:3000"
+      # nozzle total pressure (Pa) : total temperature (K) : iterations of
+      # the stage (the iteration count goes on across restarts). Cold first
+      # (540 K: 300 K static at Mach 2, no density jump at the jet edge),
+      # pressure ramped 2, 8, 13.9 times ambient, then the total temperature
+      # raised in steps of about 300 K to the afterburner's 1709.7 K.
+      STAGES: "202650:540:300 810600:540:150 1408349:540:200 1408349:800:200 1408349:1100:200 1408349:1400:200 1408349:1709.7:3000"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -54,23 +55,27 @@ jobs:
           mkdir -p logs
           deadline=$(( $(date +%s) + 300 * 60 ))
           prev=""
+          total=0
           for st in $STAGES; do
             IFS=: read -r p t n <<< "$st"
+            total=$(( total + n ))
             out="output/stage-$p-$t"
             left=$(( deadline - $(date +%s) ))
             [ "$left" -gt 300 ] || { echo "no time left for stage $p"; break; }
-            args=(--out "$out" --set "boundary.nozzle_inlet.total_pressure=$p" --set "boundary.nozzle_inlet.total_temperature=$t" --set "solver.max_iterations=$n" --set run.restart_every=100)
+            args=(--out "$out" --set "boundary.nozzle_inlet.total_pressure=$p" --set "boundary.nozzle_inlet.total_temperature=$t" --set "solver.max_iterations=$total" --set run.restart_every=100)
             [ -n "$prev" ] && args+=(--set "run.restart=$prev")
-            echo "== stage total_pressure=$p Pa total_temperature=$t K, $n iterations, $(( left / 60 )) min left"
+            echo "== stage total_pressure=$p Pa total_temperature=$t K, $n iterations (to $total), $(( left / 60 )) min left"
             set +e
             timeout --signal=INT "${left}s" target/ci/foehn flow "$CASE" "${args[@]}" 2>&1 | tee "logs/stage-$p-$t.log"
             code=${PIPESTATUS[0]}
             set -e
             echo "stage $p $t exit $code"
+            # 0: done; 124: stopped at the time limit (the output is written).
+            # On an error the artifact keeps the last stage that finished.
+            if [ "$code" != 0 ] && [ "$code" != 124 ]; then exit 1; fi
             rm -rf "$OUT"; mkdir -p "$(dirname "$OUT")"; cp -r "$out" "$OUT"
-            # 0: done; 124: stopped at the time limit (the output is written)
+            echo "stage $p $t" > "$OUT/stage.txt"
             if [ "$code" = 124 ]; then exit 0; fi
-            if [ "$code" != 0 ]; then exit 1; fi
             prev="$PWD/$out/restart.h5"
           done
       - name: Keep the logs with the output

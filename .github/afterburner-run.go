@@ -1,1 +1,1 @@
-// go 2026-12-09 01:08 Vienna, attempt 6: cold jet (T0 540 K) pressure ramp, then T0 ramp to 1709.7 K
+// go 2026-12-09 02:00 Vienna, attempt 7: cumulative iteration targets, T0 ramp in 300 K steps, coflow inlet on the left
