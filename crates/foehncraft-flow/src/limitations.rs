@@ -286,6 +286,10 @@ pub fn features_in_use(case: &FlowCase) -> Vec<&'static str> {
         if crate::density::fluid_curve(case).is_ok_and(|(c, _)| c.cubic().is_some()) {
             f.push("compressible.real_gas");
         }
+        // stage AS7: a species mixture, with or without chemistry
+        if case.species.is_some() {
+            f.push("compressible.species");
+        }
     }
     let solid = case
         .regions
