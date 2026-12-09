@@ -27,10 +27,12 @@ jobs:
       mesh_args: "--coarse --wide"
       # pseudo-time step 5e-6 s, as the case (7e-6 s stopped attempt 15)
       extra_sets: "solver.pseudo_time.step=5e-6"
-      # Attempt 16: from rest, first order until the jet stands and is hot,
-      # then second order. The total pressure in seven steps (1.5, 2, 3,
-      # 4.5, 6.5, 9.5, 13.9 times ambient): attempt 15 (run 48236323557,
-      # --wide) stopped in the first iteration after the step from 2 to 8
-      # times ambient, at the nozzle exit; attempt 14 on the case's mesh
-      # (run 48231496543) at iteration 881 at the jet edge.
-      stages: "151988:540:200:1:global 202650:540:200:1:global 303975:540:200:1:global 455962:540:200:1:global 658612:540:200:1:global 962588:540:200:1:global 1408349:540:1500:1:global 1408349:800:300:1:global 1408349:1100:300:1:global 1408349:1400:300:1:global 1408349:1709.7:300:1:global 1408349:1709.7:4000:2:global"
+      # Attempt 17: from rest, first order until the jet stands and is hot,
+      # then second order. Attempt 16 (run 48239875635, seven pressure
+      # steps) came through the ramp and 500 iterations at the full ratio,
+      # then turned NaN at iteration 1700: at iteration 1600 the head of the
+      # starting jet was at x = 0.75 m, and two lobes of Mach 3.7 and about
+      # 100 K sat at its shoulders (x 0.37 m, y +-0.17 m). Now the jet runs
+      # long at 6.5 times ambient, where those lobes are weaker, until its
+      # head has left the box, and only then goes to 9.5 and 13.9 times.
+      stages: "151988:540:200:1:global 202650:540:200:1:global 303975:540:200:1:global 455962:540:200:1:global 658612:540:2500:1:global 962588:540:300:1:global 1408349:540:1000:1:global 1408349:800:300:1:global 1408349:1100:300:1:global 1408349:1400:300:1:global 1408349:1709.7:300:1:global 1408349:1709.7:4000:2:global"
