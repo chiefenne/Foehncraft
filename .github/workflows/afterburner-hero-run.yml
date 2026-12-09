@@ -24,13 +24,7 @@ jobs:
     uses: ./.github/workflows/afterburner-run-core.yml
     with:
       artifact: afterburner_plume_mach2
-      # Attempt 13: run 8's cold full-ratio state (iteration 650, the head
-      # of the starting jet at x = 0.25 m). Attempt 12 (run 48226060174)
-      # went on with second-order schemes and stopped at iteration 719 with
-      # a negative pressure at (0.079, 0.1005) m, in the starting vortex at
-      # the jet edge: the inviscid vortex core of the second-order scheme.
-      # Now first order (upwind) until the jet stands and is hot, then the
-      # second order of the case.
-      resume_run: "48208392080"
-      resume_iteration: "650"
-      stages: "1408349:540:1500:1:global 1408349:800:200:1:global 1408349:1100:200:1:global 1408349:1400:200:1:global 1408349:1709.7:200:1:global 1408349:1709.7:3000:2:global"
+      # Attempt 14: from rest with ambient pressure on the left (the case
+      # file), first order (upwind) for the start, the cold jet and the
+      # heating, then the second order of the case.
+      stages: "202650:540:300:1:global 810600:540:150:1:global 1408349:540:1000:1:global 1408349:800:200:1:global 1408349:1100:200:1:global 1408349:1400:200:1:global 1408349:1709.7:200:1:global 1408349:1709.7:3000:2:global"

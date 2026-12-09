@@ -60,7 +60,12 @@
 # 48226060174, 48226060398): a negative pressure in the starting vortex at
 # the jet edge, whose core the second-order schemes keep nearly inviscid.
 # So the jet starts and is heated with upwind schemes (attempt 13), and
-# only the standing hot jet takes the second order of this file.
+# only the standing hot jet takes the second order of this file. Attempt
+# 13 stopped as well (iterations 770 and 752): the Mach picture of the
+# state before shows a supersonic region over the whole height of the
+# frame beside the nozzle, the jet expanding into air that the 20 m/s
+# velocity inlet on the left could not refill (54 kPa there in run 8). So
+# the left side is open at ambient pressure again (attempt 14, from rest).
 # Hero image: tools/render/afterburner_hero.json (MurmelCraft; the
 # temperature dataset of fields.vtkhdf is named `temperature`).
 
@@ -115,16 +120,17 @@ total_temperature = 1709.7
 [boundary.nozzle_wall]
 type = "slip-wall"
 
-# air coflow on the left beside the nozzle, 20 m/s at 300 K. The published
-# set-ups take a far field here, which 2.0 does not have yet (stage AS10);
-# with a pressure boundary here too, the corner cell where it meets
-# ambient_bottom turned NaN three times (runs 48179445338, 48186050547,
-# 48192805006).
+# the open side on the left beside the nozzle: ambient pressure, as the
+# published set-ups (a far field there is stage AS10). Air that the jet
+# draws in comes at 300 K total temperature. (The NaN that runs
+# 48179445338, 48186050547 and 48192805006 reported in "cell 0", the corner
+# of this side and ambient_bottom, was a field NaN everywhere: CMP003 names
+# the first cell of the list. A 20 m/s velocity inlet here, runs
+# 48200291836 to 48228973428, starved the air beside the nozzle.)
 [boundary.ambient_left]
-type = "velocity-inlet"
-velocity = [20.0, 0.0, 0.0]
-[boundary.ambient_left.energy]
-temperature = 300.0
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 300.0
 
 # ambient pressure on the other sides; air that enters comes in at 300 K
 # total temperature
