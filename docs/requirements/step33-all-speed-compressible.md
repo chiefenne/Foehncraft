@@ -2304,7 +2304,20 @@ four items.
   The ramp keeps the counts of AS9a: the gas film 35, 98 and 316 outer
   iterations (36, 98, 315), the plate at Mach 0.2 641 (639) and at Mach
   0.8 839 (848) with the same recovery factor and friction, the weak
-  diffuser 2511 (2507) with the same shock; JET_AND_STRONG
+  diffuser 2511 (2507) with the same shock, the strong diffuser 2585
+  (2586) with the shock at x/h* 2.43, Mach 1.368 ahead and its total
+  pressure 0.996 of the inlet (+1.6 % against the exact normal shock).
+  The jet of the check case gives the same plume (Mach 2.96 at most,
+  298 to 1705 K, lowest pressure 40.9 kPa) and limits cells in 215 outer
+  iterations (468 before), but it settles about 500 outer iterations
+  later: at 2000 its net mass flow still swings by about 10⁻⁶ of the
+  inflow (1.4·10⁻⁶ with the ramp, −8.1·10⁻⁷ without), above the 10⁻⁶ of
+  the case checks. The case now runs 3000 outer iterations (about 13
+  minutes): the net mass flow is 10⁻⁷ of the inflow, the first law
+  closes to 0.9 % and the residuals are 1.4·10⁻⁴ (momentum) and 2 to
+  3·10⁻⁵. The diffuser judge measured the Mach number ahead of the strong
+  shock at a dip of 5·10⁻⁴ in front of it; it now takes the largest Mach
+  number of the quarter throat height ahead (band unchanged).
 - **The coarse plume to 5000 (item D).** The plume on 171 400 cells
   (`jet_plume.py --coarse --wide`) from rest with items B and C, 1500
   outer iterations of first order, 1500 of second order and eight times

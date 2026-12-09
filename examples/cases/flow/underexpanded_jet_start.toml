@@ -15,9 +15,13 @@
 # outer iteration.
 #
 # The plume is turbulent (k-ω SST); the limits act only during the start
-# (468 of 2000 outer iterations, the last logged at 500), and the residuals
-# fall to 3·10⁻⁴ (momentum) and 3 to 4·10⁻⁵ at 2000 (a turbulent plume
-# with a nearly steady mean). `fields_at` writes the starting jet.
+# (215 of 3000 outer iterations), and the residuals fall to 1.4·10⁻⁴
+# (momentum) and 2 to 3·10⁻⁵ at 3000 (a turbulent plume with a nearly
+# steady mean). The acoustic Courant number grows from 5 to 20 in the
+# first 500 outer iterations (stage AS9b), so the plume settles about 500
+# iterations later than with 20 from the start: at 2000 its net mass flow
+# still swings by about 10⁻⁶ of the inflow, at 3000 it is 10⁻⁷.
+# `fields_at` writes the starting jet.
 #
 # Mesh: python3 examples/meshes/jet_plume.py examples/meshes/jet_start.su2 --small
 # (31 284 cells, the box 2.0 m long and 2.0 m high, one layer in z).
@@ -101,7 +105,7 @@ type = "symmetry"
 
 [solver]
 algorithm = "coupled"
-max_iterations = 2000
+max_iterations = 3000
 tolerance = 1e-8
 log_every = 50
 

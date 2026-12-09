@@ -2771,6 +2771,14 @@ Mind:
   no longer empty their cores. ω no longer runs away in still air: the
   turbulence step is bounded where the gas is at rest, and the positive
   cross diffusion of k-ω SST is implicit in steady all-speed runs.
+- **Shock cells on the axis of a fine mesh.** The oblique shocks of a
+  plume cross on its axis in a pressure jump that the shock sensor of
+  the hybrid flux (`[compressible] blending_threshold`, 0.005) can miss
+  on a fine mesh: the second-order flux then loses entropy there and the
+  plume breaks down (Mach 30, 10 K) after a few hundred outer
+  iterations. `blending_threshold = 0.001` holds it. Watch the shock
+  positions on the axis, not only the residuals: a plume whose shock
+  cells still move is not steady.
 
 **What you get.** The log names the start (RUN028: the two meshes, the
 closure, the cells whose gradient the limiter cut) and `flow.json` lists

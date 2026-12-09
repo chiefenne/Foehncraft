@@ -886,11 +886,11 @@ pub fn read_transfer_file(
 ) -> Result<Transfer> {
     use hdf5_metno as h5;
     let at = |msg: String| fail(format!("{}: {msg}", path.display()));
-    let len = std::fs::metadata(&path)
+    let len = std::fs::metadata(path)
         .map_err(|x| at(format!("{x}")))?
         .len() as usize;
     let file = foehncraft_mesh::vtkhdf::hdf5_file()
-        .open(&path)
+        .open(path)
         .map_err(|x| at(format!("no HDF5 file ({x})")))?;
     let text = |name: &str| -> Result<String> {
         use h5::types::{FixedAscii, FixedUnicode, TypeDescriptor as T};
