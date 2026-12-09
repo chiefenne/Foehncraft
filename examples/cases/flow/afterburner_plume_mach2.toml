@@ -45,13 +45,16 @@
 # heating stages run with upwind momentum and energy (`--set` per stage)
 # and only the last stage takes the linear-upwind schemes of this file.
 # Run 8's cold state at iteration 650 (Mach picture of the render
-# workflow) was still the STARTING jet: its head at x = 0.25 m, the box
-# behind it not yet flushed (one pseudo-time step of 5e-6 s for every cell
-# moves the 20 m/s air 0.1 mm per iteration), and a 20 m/s velocity inlet
-# on the left that held the air there at 54 kPa. So, as the steady
-# supersonic cases of 2.0 (wedge_mach2, nozzle_shock,
-# expansion_corner_mach2): SIMPLEC with under-relaxation, which steps every
-# cell at its own pace, and ambient pressure on the left too (attempt 10).
+# workflow) was still the STARTING jet: its head at x = 0.25 m and the box
+# behind it not flushed, because one pseudo-time step of 5e-6 s for every
+# cell moves the 20 m/s air 0.1 mm per iteration (2.0 has no step per
+# cell). SIMPLEC from rest (attempt 10, run 48220473349) stopped in its
+# second iteration: the first pressure solve did not converge in 12 000
+# iterations and the field turned NaN. So the jet is started with the
+# pseudo-time step as before, and once it stands the momentum drops the
+# global step (`solver.pseudo_time.momentum = false`): the coupled
+# algorithm then steps each cell by its under-relaxation alone (0.7, about
+# a Courant number of 2 in every cell), which flushes the box.
 # Hero image: tools/render/afterburner_hero.json (MurmelCraft; the
 # temperature dataset of fields.vtkhdf is named `temperature`).
 
@@ -106,17 +109,16 @@ total_temperature = 1709.7
 [boundary.nozzle_wall]
 type = "slip-wall"
 
-# the open side on the left beside the nozzle: ambient pressure, as the
-# published set-ups (a far field there is stage AS10). The NaN that runs
-# 48179445338, 48186050547 and 48192805006 reported in "cell 0", the
-# corner of this side and ambient_bottom, was a field NaN everywhere:
-# CMP003 names the first cell of the list, not where the NaN began. A 20 m/s
-# velocity inlet here (runs 48200291836, 48208392080) held the air beside
-# the nozzle at 54 kPa.
+# air coflow on the left beside the nozzle, 20 m/s at 300 K. The published
+# set-ups take a far field here, which 2.0 does not have yet (stage AS10);
+# with a pressure boundary here too, the corner cell where it meets
+# ambient_bottom turned NaN three times (runs 48179445338, 48186050547,
+# 48192805006).
 [boundary.ambient_left]
-type = "static-pressure-outlet"
-pressure = 101325.0
-total_temperature = 300.0
+type = "velocity-inlet"
+velocity = [20.0, 0.0, 0.0]
+[boundary.ambient_left.energy]
+temperature = 300.0
 
 # ambient pressure on the other sides; air that enters comes in at 300 K
 # total temperature
@@ -138,17 +140,19 @@ type = "symmetry"
 [boundary.zmax]
 type = "symmetry"
 
-# SIMPLEC (the default), as the steady supersonic cases of 2.0; the
-# coupled algorithm steps every cell with one pseudo-time step, too slow
-# for the 20 m/s air of the box beside a 1200 m/s jet
 [solver]
+algorithm = "coupled"
 max_iterations = 3000
 tolerance = 1e-8
 log_every = 100
 
 [solver.momentum]
 limiter = "venkatakrishnan"
+# the hybrid flux above an acoustic Courant number of about 3 (LIM001)
 relaxation = 0.7
+
+[solver.pseudo_time]
+step = 5e-6
 
 [solver.pressure]
 relaxation = 0.3
