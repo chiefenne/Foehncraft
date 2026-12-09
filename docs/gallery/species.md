@@ -406,7 +406,9 @@ flame burns at **0.2063, 0.2059 and 0.2058 m/s** with 40, 20 and 10 µs,
 0.25 % over a factor of four in the step and at the speed Lie reaches only
 at a zero step. The lean flame at φ = 0.5 of stage H0 (`flame_hydrogen_air_lean_konnov.toml`, 20 µm cells) burns at **0.4721, 0.4735 and 0.4741 m/s** with 20, 10 and 5 µs (Lie: 0.430, 0.453 and 0.465 m/s with 10, 5 and 2.5 µs, 0.476 m/s at a zero step); what is left of the step there halves with each halving, the transient of a flame that moves against its cells. The H1 flames now run with balanced
 splitting and 40 µs steps, twice the step of their Lie version and closer
-to the zero-step speed; they also close their element accounts better
+to the zero-step speed (the cellular flame in two dimensions burns at
+0.552 and 0.544 m/s over its first 2 to 4 ms with 40 and 20 µs, while
+Lie splitting slows it by 23 %, [gallery hydrogen-cellular-flame-h1](#hydrogen-cellular-flame-h1)); they also close their element accounts better
 (10⁻⁹ of the inflow against 5·10⁻⁸ with Lie at 40 µs).
 
 **How it is built.** The stiff kernel integrates dz/dt = R(z) + c for the
