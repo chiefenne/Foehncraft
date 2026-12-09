@@ -126,6 +126,193 @@ fn g_abs<T: Real>(c: &Constants<T>) -> T {
     dot(c.g, c.g).sqrt_of()
 }
 
+/// Face scheme of the bounded transport of the fractions (MP5a): first
+/// order (the donor value).
+pub const TRANSPORT_UPWIND: u32 = 0;
+/// Face scheme of the bounded transport: second order with the limiter of
+/// van Leer (1974).
+pub const TRANSPORT_VAN_LEER: u32 = 1;
+
+/// All phases of the transport: the dispersed ones and the liquid.
+pub const MAX_PH: usize = MAX_DISP + 1;
+
+/// The limiter ψ(r) of van Leer, (r + |r|)/(1 + |r|): 0 for r ≤ 0, below
+/// 2 and below 2 r (total variation diminishing).
+#[inline(always)]
+pub fn van_leer<T: Real>(r: T) -> T {
+    if r > T::ZERO {
+        (r + r) / (T::ONE + r)
+    } else {
+        T::ZERO
+    }
+}
+
+/// The limiter of the face between the donor (value `au`, slope `su` =
+/// ∇α_U·d along d from the donor to the acceptor) and the acceptor `ad`:
+/// (ψ, true), or (0, false) where the two values are equal (the face value
+/// is then theirs for any ψ). r = 2 ∇α_U·d/(α_D − α_U) − 1 (Darwish &
+/// Moukalled 2003).
+#[inline(always)]
+fn transport_psi<T: Real>(scheme: u32, au: T, ad: T, su: T) -> (T, bool) {
+    let den = ad - au;
+    if den.abs() < T::from_f64(1e-12) {
+        return (T::ZERO, false);
+    }
+    if scheme == TRANSPORT_UPWIND {
+        return (T::ZERO, true);
+    }
+    (van_leer((su + su) / den - T::ONE), true)
+}
+
+/// The volume fluxes G_k (m³/s, out of the owner P) of the fractions of
+/// the dispersed phases through an interior face (MP5a), in the mixture
+/// form
+///
+///   G_k = α_k,f j + Σ_m α_k,f α_m,f (φ_k − φ_m),
+///
+/// with the volume flux φ_m of each phase (the liquid is phase `nd`), the
+/// mixture volume flux j = Σ_m α_m φ_m of the last pressure solution
+/// (free of divergence), and:
+///
+/// - α_k,f of the mixture part from the donor of j, second order with ONE
+///   limiter for all phases (the smallest of the phases' limiters), so
+///   that Σ_m α_m,f = 1 and the mixture parts of all phases add up to j;
+/// - each pair (k, m) of the slip part with the face value of k from its
+///   donor side and that of m from the other side (each phase moves
+///   against the other), the same product for both phases with opposite
+///   signs, so that the pairs cancel in the sum.
+///
+/// So Σ_k G_k + G_l = j for any limiter and in every sub-step: the
+/// fractions of all phases keep the sum 1 where j is free of divergence.
+/// `ap`, `an`: α of the dispersed phases in P and N; `sp`, `sn`: ∇α·d in P
+/// and N with d from P to N; `phi`: the volume fluxes of the dispersed
+/// phases, `phi_l` the liquid's.
+#[inline(always)]
+#[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
+pub fn transport_interior<T: Real>(
+    nd: usize,
+    scheme: u32,
+    ap: &[T; MAX_DISP],
+    an: &[T; MAX_DISP],
+    sp: &[T; MAX_DISP],
+    sn: &[T; MAX_DISP],
+    phi: &[T; MAX_DISP],
+    phi_l: T,
+    j: T,
+) -> [T; MAX_DISP] {
+    let np = nd + 1;
+    let half = T::from_f64(0.5);
+    // all phases: the liquid last, as the remainder
+    let mut a_p = [T::ZERO; MAX_PH];
+    let mut a_n = [T::ZERO; MAX_PH];
+    let mut s_p = [T::ZERO; MAX_PH];
+    let mut s_n = [T::ZERO; MAX_PH];
+    let mut f = [T::ZERO; MAX_PH];
+    let (mut tp, mut tn, mut gp, mut gn) = (T::ZERO, T::ZERO, T::ZERO, T::ZERO);
+    for k in 0..nd {
+        a_p[k] = ap[k];
+        a_n[k] = an[k];
+        s_p[k] = sp[k];
+        s_n[k] = sn[k];
+        f[k] = phi[k];
+        tp += ap[k];
+        tn += an[k];
+        gp += sp[k];
+        gn += sn[k];
+    }
+    a_p[nd] = T::ONE - tp;
+    a_n[nd] = T::ONE - tn;
+    s_p[nd] = -gp;
+    s_n[nd] = -gn;
+    f[nd] = phi_l;
+    // the limited states of both sides: L from P towards N, R from N
+    // towards P (the slope of N along −d is −s_n, so r is that of s_n
+    // against a_n − a_p)
+    let mut lft = [T::ZERO; MAX_PH];
+    let mut rgt = [T::ZERO; MAX_PH];
+    let mut psi_c = T::from_f64(2.0);
+    for m in 0..np {
+        let (pl, live) = transport_psi(scheme, a_p[m], a_n[m], s_p[m]);
+        let (pr, _) = transport_psi(scheme, a_n[m], a_p[m], -s_n[m]);
+        lft[m] = a_p[m] + half * pl * (a_n[m] - a_p[m]);
+        rgt[m] = a_n[m] + half * pr * (a_p[m] - a_n[m]);
+        if live {
+            let p = if j >= T::ZERO { pl } else { pr };
+            psi_c = psi_c.min_of(p);
+        }
+    }
+    let mut g = [T::ZERO; MAX_PH];
+    for m in 0..np {
+        let (u, d) = if j >= T::ZERO {
+            (a_p[m], a_n[m])
+        } else {
+            (a_n[m], a_p[m])
+        };
+        g[m] = (u + half * psi_c * (d - u)) * j;
+    }
+    for k in 0..np {
+        for m in (k + 1)..np {
+            let r = f[k] - f[m];
+            let t = if r >= T::ZERO {
+                lft[k] * rgt[m] * r
+            } else {
+                rgt[k] * lft[m] * r
+            };
+            g[k] += t;
+            g[m] -= t;
+        }
+    }
+    let mut out = [T::ZERO; MAX_DISP];
+    for k in 0..nd {
+        out[k] = g[k];
+    }
+    out
+}
+
+/// As [`transport_interior`] for a boundary face: each phase has one face
+/// value, the owner's where its flux leaves and the inflow value `ab`
+/// where it enters (the liquid's are the remainders), and G_k = a_k (j +
+/// Σ_m a_m (φ_k − φ_m)): a_k φ_k where all phases enter or all leave with
+/// the fractions the mixture flux was made of.
+#[inline(always)]
+#[allow(clippy::needless_range_loop)]
+pub fn transport_boundary<T: Real>(
+    nd: usize,
+    ap: &[T; MAX_DISP],
+    ab: &[T; MAX_DISP],
+    phi: &[T; MAX_DISP],
+    phi_l: T,
+    j: T,
+) -> [T; MAX_DISP] {
+    let np = nd + 1;
+    let mut a = [T::ZERO; MAX_PH];
+    let mut f = [T::ZERO; MAX_PH];
+    let (mut tp, mut tb) = (T::ZERO, T::ZERO);
+    for k in 0..nd {
+        a[k] = if phi[k] >= T::ZERO { ap[k] } else { ab[k] };
+        f[k] = phi[k];
+        tp += ap[k];
+        tb += ab[k];
+    }
+    a[nd] = if phi_l >= T::ZERO {
+        T::ONE - tp
+    } else {
+        T::ONE - tb
+    };
+    f[nd] = phi_l;
+    let mut mean = T::ZERO;
+    let mut sum = T::ZERO;
+    for m in 0..np {
+        mean += a[m] * f[m];
+        sum += a[m];
+    }
+    let mut out = [T::ZERO; MAX_DISP];
+    for k in 0..nd {
+        out[k] = a[k] * (j + sum * f[k] - mean);
+    }
+    out
+}
+
 /// The Eötvös number g Δρ d²/σ of the diameter `d` (0 without σ).
 #[inline(always)]
 pub fn eotvos<T: Real>(c: &Constants<T>, d: T) -> T {
@@ -677,7 +864,10 @@ pub unsafe fn face_arrays<T: Real>(f: usize, inp: &FaceIn<T>, k: &Constants<T>) 
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
     use super::*;
+    use std::vec;
+    use std::vec::Vec;
 
     /// With one dispersed phase the N-phase elimination is the pair of
     /// [`eliminate`] and [`eliminate_d`] bit for bit.
@@ -769,5 +959,228 @@ mod tests {
         let k2 = drag_k_swarm(&c, 0.05, 0.25, 1e-9, c.d);
         let stokes = 18.0 * c.mu_l * 0.05 / (0.75 * c.d * c.d);
         assert!((k2 / stokes - 1.0).abs() < 1e-4, "{k2} {stokes}");
+    }
+
+    fn arr(v: &[f64]) -> [f64; MAX_DISP] {
+        let mut a = [0.0; MAX_DISP];
+        a[..v.len()].copy_from_slice(v);
+        a
+    }
+
+    /// The limiter of van Leer: 0 against the slope, 1 on a uniform slope,
+    /// below 2 and below 2 r.
+    #[test]
+    fn van_leer_limiter() {
+        assert_eq!(van_leer(-1.0_f64), 0.0);
+        assert_eq!(van_leer(0.0_f64), 0.0);
+        assert_eq!(van_leer(1.0_f64), 1.0);
+        for i in 1..200 {
+            let r = 0.05 * f64::from(i);
+            let p = van_leer(r);
+            assert!(p <= 2.0 * r && p < 2.0, "{r} {p}");
+        }
+    }
+
+    /// The fluxes of the fractions of ALL phases through an interior face
+    /// add up to the mixture flux j, for any limiter: the liquid's flux is
+    /// that of the same function with the liquid as a listed phase and
+    /// another phase as the remainder.
+    #[test]
+    fn transport_fluxes_add_up_to_the_mixture_flux() {
+        // three phases a, b, c with Σ α = 1 in both cells and Σ ∇α·d = 0
+        let ap = [0.12_f64, 0.31, 0.57];
+        let an = [0.30_f64, 0.05, 0.65];
+        let sp = [0.10_f64, -0.20, 0.10];
+        let sn = [0.25_f64, -0.05, -0.20];
+        let phi = [0.8_f64, -0.3, 0.45];
+        for scheme in [TRANSPORT_UPWIND, TRANSPORT_VAN_LEER] {
+            for j in [0.37_f64, -0.37, 0.0] {
+                // a and b listed, c the remainder
+                let g = transport_interior(
+                    2,
+                    scheme,
+                    &arr(&ap[..2]),
+                    &arr(&an[..2]),
+                    &arr(&sp[..2]),
+                    &arr(&sn[..2]),
+                    &arr(&phi[..2]),
+                    phi[2],
+                    j,
+                );
+                // c and a listed, b the remainder
+                let h = transport_interior(
+                    2,
+                    scheme,
+                    &arr(&[ap[2], ap[0]]),
+                    &arr(&[an[2], an[0]]),
+                    &arr(&[sp[2], sp[0]]),
+                    &arr(&[sn[2], sn[0]]),
+                    &arr(&[phi[2], phi[0]]),
+                    phi[1],
+                    j,
+                );
+                assert!((g[0] - h[1]).abs() < 1e-15, "{} {}", g[0], h[1]);
+                let sum = g[0] + g[1] + h[0];
+                assert!((sum - j).abs() < 1e-15, "scheme {scheme} j {j}: {sum}");
+            }
+        }
+    }
+
+    /// Phases that move together are carried by the mixture flux alone,
+    /// and a uniform field gives α_k φ_k whatever the slip.
+    #[test]
+    fn transport_of_equal_velocities_and_uniform_fields() {
+        let ap = arr(&[0.2, 0.1]);
+        let an = arr(&[0.4, 0.3]);
+        let z = arr(&[0.0, 0.0]);
+        let g = transport_interior(
+            2,
+            TRANSPORT_UPWIND,
+            &ap,
+            &an,
+            &z,
+            &z,
+            &arr(&[0.5, 0.5]),
+            0.5,
+            0.5,
+        );
+        assert!((g[0] - 0.1).abs() < 1e-15 && (g[1] - 0.05).abs() < 1e-15);
+        // uniform: j = Σ α φ
+        let a = arr(&[0.25, 0.15]);
+        let phi = [0.9_f64, -0.2];
+        let phi_l = 0.3;
+        let j = 0.25 * 0.9 - 0.15 * 0.2 + 0.6 * phi_l;
+        let g = transport_interior(2, TRANSPORT_VAN_LEER, &a, &a, &z, &z, &arr(&phi), phi_l, j);
+        assert!((g[0] - 0.25 * 0.9).abs() < 1e-15, "{}", g[0]);
+        assert!((g[1] + 0.15 * 0.2).abs() < 1e-15, "{}", g[1]);
+    }
+
+    /// A boundary face: an inflow gives the inflow fraction times the
+    /// phase flux, an outflow the owner's, a wall nothing.
+    #[test]
+    fn transport_boundary_faces() {
+        let ap = arr(&[0.3, 0.2]);
+        let ab = arr(&[0.05, 0.0]);
+        // inflow: all phases enter, j of the inflow fractions
+        let phi = [-0.4_f64, -0.6];
+        let phi_l = -0.2;
+        let j = 0.05 * phi[0] + 0.95 * phi_l;
+        let g = transport_boundary(2, &ap, &ab, &arr(&phi), phi_l, j);
+        assert!((g[0] - 0.05 * phi[0]).abs() < 1e-15, "{}", g[0]);
+        assert_eq!(g[1], 0.0);
+        // outflow with the fractions of the mixture flux
+        let phi = [0.7_f64, 0.5];
+        let phi_l = 0.4;
+        let j = 0.3 * 0.7 + 0.2 * 0.5 + 0.5 * 0.4;
+        let g = transport_boundary(2, &ap, &ab, &arr(&phi), phi_l, j);
+        assert!((g[0] - 0.21).abs() < 1e-15 && (g[1] - 0.1).abs() < 1e-15);
+        // a wall
+        let g = transport_boundary(2, &ap, &ab, &arr(&[0.0, 0.0]), 0.0, 0.0);
+        assert_eq!((g[0], g[1]), (0.0, 0.0));
+    }
+
+    /// One row of cells, two dispersed phases that slip against the liquid
+    /// in opposite directions in a closed box (j = 0): the fractions stay
+    /// in [0, 1], each phase keeps its volume, the three fractions keep
+    /// the sum 1 to round-off, and the second-order scheme keeps a block
+    /// sharper than the first-order one.
+    #[test]
+    fn transport_in_a_row_of_cells_is_bounded_and_sharp() {
+        let n = 80;
+        let run = |scheme: u32| -> (Vec<[f64; 2]>, f64) {
+            let mut a: Vec<[f64; 2]> = (0..n)
+                .map(|i| {
+                    [
+                        if (20..40).contains(&i) { 0.3 } else { 0.0 },
+                        if (45..60).contains(&i) { 0.2 } else { 0.0 },
+                    ]
+                })
+                .collect();
+            let grad = |a: &Vec<[f64; 2]>, i: usize, k: usize| -> f64 {
+                let l = if i == 0 { a[i][k] } else { a[i - 1][k] };
+                let r = if i == n - 1 { a[i][k] } else { a[i + 1][k] };
+                0.5 * (r - l)
+            };
+            let mut worst: f64 = 0.0;
+            // interior face i between cells i and i + 1; phase volume
+            // fluxes: phase 0 to the right, phase 1 to the left, the
+            // liquid such that j = 0 with the upwind fractions
+            for _ in 0..120 {
+                let mut flux = vec![[0.0; 2]; n - 1];
+                let mut liq = vec![0.0; n - 1];
+                for f in 0..n - 1 {
+                    let (p, q) = (f, f + 1);
+                    let (u0, u1) = (0.2, -0.15);
+                    let al = 1.0 - a[p][0] - a[q][1];
+                    let ul = -(a[p][0] * u0 + a[q][1] * u1) / al;
+                    let g = transport_interior(
+                        2,
+                        scheme,
+                        &arr(&a[p]),
+                        &arr(&a[q]),
+                        &arr(&[grad(&a, p, 0), grad(&a, p, 1)]),
+                        &arr(&[grad(&a, q, 0), grad(&a, q, 1)]),
+                        &arr(&[u0, u1]),
+                        ul,
+                        0.0,
+                    );
+                    // the liquid's own flux: the liquid listed, phase 1
+                    // the remainder
+                    let lp = 1.0 - a[p][0] - a[p][1];
+                    let lq = 1.0 - a[q][0] - a[q][1];
+                    let gl = |c: usize| -(grad(&a, c, 0) + grad(&a, c, 1));
+                    let h = transport_interior(
+                        2,
+                        scheme,
+                        &arr(&[lp, a[p][0]]),
+                        &arr(&[lq, a[q][0]]),
+                        &arr(&[gl(p), grad(&a, p, 0)]),
+                        &arr(&[gl(q), grad(&a, q, 0)]),
+                        &arr(&[ul, u0]),
+                        u1,
+                        0.0,
+                    );
+                    flux[f] = [g[0], g[1]];
+                    liq[f] = h[0];
+                    worst = worst.max((g[0] + g[1] + h[0]).abs());
+                }
+                let dt = 1.0; // Courant number 0.2 with a cell length of 1
+                for i in 0..n {
+                    for k in 0..2 {
+                        let out = if i < n - 1 { flux[i][k] } else { 0.0 };
+                        let inn = if i > 0 { flux[i - 1][k] } else { 0.0 };
+                        a[i][k] -= dt * (out - inn);
+                    }
+                }
+            }
+            (a, worst)
+        };
+        let (up, e1) = run(TRANSPORT_UPWIND);
+        let (vl, e2) = run(TRANSPORT_VAN_LEER);
+        assert!(e1 < 1e-15 && e2 < 1e-15, "sum of the fluxes: {e1} {e2}");
+        for a in [&up, &vl] {
+            for k in 0..2 {
+                let v: f64 = a.iter().map(|x| x[k]).sum();
+                let v0 = if k == 0 { 0.3 * 20.0 } else { 0.2 * 15.0 };
+                assert!((v - v0).abs() < 1e-12, "volume of phase {k}: {v}");
+                for x in a.iter() {
+                    assert!(x[k] > -1e-12 && x[k] < 1.0 + 1e-12, "{}", x[k]);
+                    assert!(x[0] + x[1] < 1.0 + 1e-12);
+                }
+            }
+        }
+        // sharper: the block that moved 24 cells keeps its height (within
+        // 0.1 %: the speed of a phase follows the face fractions of the
+        // others, so its field is compressed slightly where they change)
+        let peak = |a: &Vec<[f64; 2]>| a.iter().map(|x| x[0]).fold(0.0, f64::max);
+        assert!((peak(&vl) / 0.3 - 1.0).abs() < 1e-3, "{}", peak(&vl));
+        assert!(peak(&up) <= 0.3 + 1e-12, "{}", peak(&up));
+        let width = |a: &Vec<[f64; 2]>| a.iter().filter(|x| x[0] > 0.003 && x[0] < 0.297).count();
+        assert!(
+            width(&vl) * 2 <= width(&up),
+            "smeared cells: second order {} first order {}",
+            width(&vl),
+            width(&up)
+        );
     }
 }

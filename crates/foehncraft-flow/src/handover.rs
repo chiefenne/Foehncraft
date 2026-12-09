@@ -1190,6 +1190,7 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         density,
         // (a bundle of several epochs is refused with the all-speed form)
         all_speed: _,
+        two_fluid: _,
     } = r;
     let refuse = |what: &str| {
         diag::err(
@@ -1550,6 +1551,7 @@ pub fn hand_over(r: Restart, ev: &Event<'_>) -> Result<(Restart, EventRecord, Re
         cht: None,
         density: new_density,
         all_speed: None,
+        two_fluid: None,
     };
     Ok((out, record, target))
 }

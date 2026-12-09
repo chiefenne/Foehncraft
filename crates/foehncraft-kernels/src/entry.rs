@@ -3721,6 +3721,91 @@ impl Entry for TwoFluidEliminate {
     }
 }
 
+/// Arguments of [`TwoFluidTransport`] (MP5a: the bounded transport of the
+/// fractions of up to [`crate::twofluid::MAX_DISP`] dispersed phases).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TwoFluidTransportArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// The number of dispersed phases (1 to `MAX_DISP`).
+    pub nd: u32,
+    /// The face scheme ([`crate::twofluid::TRANSPORT_VAN_LEER`] …).
+    pub scheme: u32,
+    /// α_k per cell of the dispersed phases.
+    pub alpha: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// ∇α_k per cell.
+    pub grad: [Raw3; crate::twofluid::MAX_DISP],
+    /// α_k of the inflow per boundary face.
+    pub alpha_b: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// The mass flux of each dispersed phase per face (kg/s).
+    pub mass: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// 1/ρ_k of the dispersed phases.
+    pub inv_rho: [f64; crate::twofluid::MAX_DISP],
+    /// The mass flux of the liquid per face.
+    pub mass_l: Raw<f64>,
+    /// 1/ρ_l.
+    pub inv_rho_l: f64,
+    /// The mixture volume flux j per face (m³/s).
+    pub mix: Raw<f64>,
+    /// The volume flux G_k of each fraction per face (out).
+    pub out: [Raw<f64>; crate::twofluid::MAX_DISP],
+}
+
+/// The fluxes of the fractions of all dispersed phases through face `f`
+/// ([`crate::twofluid::transport_interior`],
+/// [`crate::twofluid::transport_boundary`]).
+pub struct TwoFluidTransport;
+impl Entry for TwoFluidTransport {
+    type Args = TwoFluidTransportArgs;
+    const NAME: &'static str = "two_fluid_transport";
+    #[inline(always)]
+    #[allow(clippy::needless_range_loop)]
+    unsafe fn run(f: usize, a: &TwoFluidTransportArgs) {
+        use crate::twofluid::{MAX_DISP, transport_boundary, transport_interior};
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let nd = (a.nd as usize).min(MAX_DISP);
+            let ni = a.m.n_interior as usize;
+            let p = a.m.owner.read(f) as usize;
+            let mut phi = [0.0; MAX_DISP];
+            let mut ap = [0.0; MAX_DISP];
+            for k in 0..nd {
+                phi[k] = a.mass[k].read(f) * a.inv_rho[k];
+                ap[k] = a.alpha[k].read(p);
+            }
+            let phi_l = a.mass_l.read(f) * a.inv_rho_l;
+            let j = a.mix.read(f);
+            let g = if f >= ni {
+                let mut ab = [0.0; MAX_DISP];
+                for k in 0..nd {
+                    ab[k] = a.alpha_b[k].read(f - ni);
+                }
+                transport_boundary(nd, &ap, &ab, &phi, phi_l, j)
+            } else {
+                let n = a.m.neighbour.read(f) as usize;
+                let cc = a.m.cell_centroid.v();
+                let (xp, xn) = (cc.at(p), cc.at(n));
+                let d = [xn[0] - xp[0], xn[1] - xp[1], xn[2] - xp[2]];
+                let mut an = [0.0; MAX_DISP];
+                let mut sp = [0.0; MAX_DISP];
+                let mut sn = [0.0; MAX_DISP];
+                for k in 0..nd {
+                    an[k] = a.alpha[k].read(n);
+                    let gr = a.grad[k].v();
+                    let (gp, gn) = (gr.at(p), gr.at(n));
+                    sp[k] = gp[0] * d[0] + gp[1] * d[1] + gp[2] * d[2];
+                    sn[k] = gn[0] * d[0] + gn[1] * d[1] + gn[2] * d[2];
+                }
+                transport_interior(nd, a.scheme, &ap, &an, &sp, &sn, &phi, phi_l, j)
+            };
+            for k in 0..nd {
+                *a.out[k].out().add(f) = g[k];
+            }
+        }
+    }
+}
+
 /// Arguments of the boiling entries (L3 MP4, [`crate::boiling`]).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -3908,6 +3993,7 @@ send_sync!(
     VofArgs,
     TwoFluidArgs,
     TwoFluidElimArgs,
+    TwoFluidTransportArgs,
     BoilingArgs,
     VecArgs,
     PseudoArgs,
@@ -3947,7 +4033,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 72] = [
+pub const NAMES: [&str; 73] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -4017,6 +4103,7 @@ pub const NAMES: [&str; 72] = [
     TwoFluidCells::NAME,
     TwoFluidFaces::NAME,
     TwoFluidEliminate::NAME,
+    TwoFluidTransport::NAME,
     BoilingWall::NAME,
     BoilingWallCells::NAME,
     BoilingCells::NAME,
@@ -4069,6 +4156,7 @@ mod tests {
             size_of::<QuadGradArgs>(),
             size_of::<TwoFluidArgs>(),
             size_of::<TwoFluidElimArgs>(),
+            size_of::<TwoFluidTransportArgs>(),
             size_of::<BoilingArgs>(),
             size_of::<VofArgs>(),
         ];
@@ -4146,7 +4234,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 72);
+        assert_eq!(NAMES.len(), 73);
         // the elliptic-blending helpers: out += |v|², out3 = s v
         let (vx, vy, vz) = ([1.0, 0.0], [2.0, -3.0], [2.0, 4.0]);
         let s = [0.5, -2.0];

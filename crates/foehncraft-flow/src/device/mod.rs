@@ -800,6 +800,40 @@ pub struct EliminateBufs {
     pub d_l: [Buf; 3],
 }
 
+/// The buffers of one dispersed phase of
+/// [`FlowDevice::two_fluid_transport`].
+#[derive(Clone, Copy, Debug)]
+pub struct TransportPhase {
+    /// α_k per cell.
+    pub alpha: Buf,
+    /// ∇α_k per cell.
+    pub grad: Buf3,
+    /// α_k of the inflow per boundary face.
+    pub alpha_b: Buf,
+    /// The mass flux of the phase per face.
+    pub mass: Buf,
+    /// ρ_k.
+    pub rho: f64,
+    /// The volume flux of the fraction per face (out).
+    pub out: Buf,
+}
+
+/// The buffers of [`FlowDevice::two_fluid_transport`].
+#[derive(Clone, Debug)]
+pub struct TransportBufs {
+    /// The dispersed phases (1 to `foehncraft_kernels::twofluid::MAX_DISP`).
+    pub phases: Vec<TransportPhase>,
+    /// The mass flux of the liquid per face.
+    pub mass_l: Buf,
+    /// ρ_l.
+    pub rho_l: f64,
+    /// The mixture volume flux per face.
+    pub mix: Buf,
+    /// The face scheme (`foehncraft_kernels::twofluid::TRANSPORT_VAN_LEER`
+    /// …).
+    pub scheme: u32,
+}
+
 /// The two-fluid operations (L3, stage MP3): which body of
 /// `foehncraft_kernels::twofluid` [`FlowDevice::two_fluid`] runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1163,6 +1197,11 @@ pub trait FlowDevice {
     /// phase coefficients D out, see
     /// `foehncraft_kernels::twofluid::eliminate_d_many`).
     fn two_fluid_eliminate(&mut self, b: &EliminateBufs) -> Result<()>;
+    /// The volume fluxes of the fractions of all dispersed phases per face
+    /// in the mixture form (MP5a,
+    /// `foehncraft_kernels::twofluid::transport_interior`): the fractions
+    /// of all phases keep the sum 1.
+    fn two_fluid_transport(&mut self, b: &TransportBufs) -> Result<()>;
     /// The heated wall faces of the boiling (MP4): per slot its near-wall
     /// cell, area (m²), cell-centre wall distance (m) and heat flux (W/m²);
     /// the near-wall cells (ascending) with the start of their slots.

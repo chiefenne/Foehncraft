@@ -2701,6 +2701,24 @@
    "range": {}
   },
   {
+   "id": "multiphase.two-fluid-numerics-base",
+   "title": "Numerics base of the two-fluid model: bounded second-order transport of the fractions in the mixture form with exact sum, virtual mass, restart, timing line (L3, MP5a)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "the virtual mass does not run the turbulent air and steam pipe: with virtual_mass 0.5 or 0.1 it diverges after 0.51 s in a few cells near the wall ahead of the gas front, also with 30 outer iterations, half the time step or the upwind transport; it runs with the lift or the turbulent dispersion switched off. The explicit lift and dispersion forces with the added inertia are the suspected cause; not solved",
+    "the force is C_VM rho_l alpha_l alpha_k (D u_l/Dt - D u_k/Dt) with a constant C_VM; the liquid fraction in it is a choice that lets the force fade without liquid, not a measured dependence; the acceleration of the other phase is a lagged source, not part of the drag elimination",
+    "with the bounded transport the head of the steam column that fills the empty pipe packs to a fraction of 0.99 for a short time (0.93 with upwind) and the fractions need up to 25 sub-steps; the closures describe bubbly flow, no model limits the packing",
+    "explicit transport with sub-steps; second order in space for the mixture part only (the pair slip terms use upwind states); time BDF1; one process; the GPU (PTX) entry of the transport kernel is built but was never run on a GPU",
+    "the restart is not bit for bit (profiles to about 1e-12): the limiter state and the boundary velocities of the phases are rebuilt, not stored; restart of a boiling case is written and read but has no test of its own",
+    "no measured case validates the virtual mass (an oscillating or accelerating bubbly flow) or the sharper transport (measured front or profile development); the pipe is a demonstration"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.wall-boiling",
    "title": "Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)",
    "grade": "partial",

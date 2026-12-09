@@ -955,6 +955,28 @@ Found with the circuits behind the walls (SF7c, #356):
 
 ## Several dispersed phases in the two-fluid model
 
+- **A light phase hides a wrong start velocity.** The dispersed phases
+  started with their terminal rise speed alone, without the liquid's start
+  velocity (the phases are set up before the start field of the liquid).
+  Nobody saw it: a bubble without added mass follows the drag within one
+  step. With the virtual mass the first step was a jolt of the whole
+  column. Check a start field with the heaviest inertia the model can
+  have, and test a start from rest against the exact acceleration (MP5a).
+- **An inlet that brings more volume than the start field pushes the
+  whole column in the first step.** In the virtual mass test the gas
+  entered at the liquid's speed plus its rise speed: the liquid jumped by
+  0.012 m/s in the first step and the bubbles by three times that, which
+  is the right answer to the wrong question. Let the gas enter at the
+  liquid's speed when the start acceleration is what is measured (MP5a).
+- **The virtual mass needs the liquid fraction.** C_VM ρ_l α_k alone
+  keeps its full size where no liquid is left; the lagged pair of
+  accelerations then stops converging. The force is C_VM ρ_l α_l α_k.
+- **Do not try again without a new idea: virtual mass in the turbulent
+  pipe with explicit lift and dispersion.** It diverges after 0.51 s near
+  the wall ahead of the gas front; 30 outer iterations, half the time
+  step, C_VM 0.1 and the upwind transport do not help; lift off or
+  dispersion off does (MP5a).
+
 - **"Bit for bit" includes the order of the sums of the booking.** The
   first version added the boundary volume of a step to `volume_out` once
   per step instead of once per α sub-step: the solution and every field

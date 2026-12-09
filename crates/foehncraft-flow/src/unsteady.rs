@@ -1007,6 +1007,7 @@ fn restart_part(
             .as_deref()
             .map(crate::density::Variable::restart_part),
         all_speed: fl.compressible_restart(),
+        two_fluid: crate::twofluid::restart_part(fl)?,
     })
 }
 
@@ -1871,6 +1872,8 @@ fn run_one<F: FnMut(&str)>(
             }
             fl.load(&r.state)?;
             fl.compressible_loaded(&r.state)?;
+            // the dispersed phases of the two-fluid model (MP5a)
+            crate::twofluid::restore(&mut fl, r.two_fluid.as_ref(), path)?;
             // the mass of a closed volume, p₀ and the densities of the
             // levels (engine stage EN1; a file without them continues
             // from the density of its temperature)
@@ -2036,6 +2039,7 @@ fn run_one<F: FnMut(&str)>(
             }
             None => fl.initialise(&u, &p)?,
         }
+        crate::twofluid::start_with_liquid(&mut fl)?;
         if case.initial.potential_flow {
             let it = fl.potential_flow(smesh, sgeo)?;
             lg.note(&format!(
@@ -3932,6 +3936,9 @@ fn run_one<F: FnMut(&str)>(
     }
     if let Some(f) = two_fluid_csv.as_mut() {
         f.flush()?;
+    }
+    if let Some(t) = fl.two_fluid.as_deref() {
+        lg.line(&t.timing.line(&t.names()));
     }
     if let Some(t) = fl.vof.as_deref().map(|v| &v.totals)
         && t.clipped_volume.abs() > 1e-6 * t.volume_start.abs()

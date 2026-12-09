@@ -385,3 +385,251 @@ fn boiling_refusals() {
     assert_ne!(second, listed);
     assert_eq!(refused(&second), "TWF002");
 }
+
+/// The three-phase column with a setting added under `[two_fluid]`.
+fn three_phase_with(setting: &str) -> String {
+    let base = std::fs::read_to_string(cases().join("two_fluid_column_three_phase.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let from = "[two_fluid]\nsurface_tension = 0.072\n";
+    assert!(base.contains(from), "the three-phase case file changed");
+    base.replace(from, &format!("{from}{setting}\n"))
+}
+
+/// The bounded transport (MP5a): all phases move in the mixture form, so
+/// the fractions keep the sum 1 (the check is the volume defect of the
+/// mixture flux, the tolerance of the pressure solution, far below the
+/// 0.02 of the upwind transport), and the drag balance of the three-phase
+/// column holds as with the upwind transport; the first-order mixture form
+/// keeps the sum as well.
+#[test]
+fn bounded_transport_keeps_the_sum() {
+    use foehncraft_flow::twofluid::TwoFluid;
+    use foehncraft_kernels::twofluid::drag_k_swarm;
+    for (mode, tag) in [("bounded", "bnd"), ("bounded-upwind", "bndup")] {
+        let text = three_phase_with(&format!("transport = \"{mode}\""));
+        let case = FlowCase::from_toml(&text, &cases()).unwrap();
+        let dir = out(tag);
+        run(&case, tag, &dir, |_| {}).unwrap();
+        let (head, rows) = table(&dir.join("two_fluid.csv"));
+        let e = head.iter().position(|h| h == "alpha_sum_error").unwrap();
+        // (the first step starts from fluxes no pressure solution made)
+        let worst = rows[1..].iter().map(|r| r[e]).fold(0.0, f64::max);
+        assert!(worst < 1e-6, "{mode}: the sum check {worst:.3e}");
+        println!("{mode}: sum check {worst:.1e}");
+        let c = head.iter().position(|h| h == "sum_clipped").unwrap();
+        assert_eq!(rows.last().unwrap()[c], 0.0, "{mode}: volume was clipped");
+        let (head, rows) = table(&dir.join("line_axis.csv"));
+        let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+        let (cy, cv, ct) = (col("y"), col("v"), col("alpha_gas"));
+        let kcs = TwoFluid::constants_all(&case).unwrap();
+        let names = ["air", "oil"];
+        let g = 9.81;
+        let mut n = 0;
+        for r in rows.iter().filter(|r| r[cy] > 0.09 && r[cy] < 0.17) {
+            let at = r[ct];
+            let a: Vec<f64> = names
+                .iter()
+                .map(|m| r[col(&format!("alpha_{m}"))])
+                .collect();
+            let buoy: f64 = a
+                .iter()
+                .zip(&kcs)
+                .map(|(a, c)| a * (c.rho_l - c.rho_g))
+                .sum::<f64>()
+                * g;
+            for (i, m) in names.iter().enumerate() {
+                let slip = r[col(&format!("{m}_velocity_y"))] - r[cv];
+                let c = &kcs[i];
+                let k = drag_k_swarm(c, a[i], at, slip.abs(), c.d);
+                let want = a[i] * ((c.rho_l - c.rho_g) * g - buoy);
+                assert!(
+                    (k * slip - want).abs() < 3e-3 * want,
+                    "{mode} y {:.3} {m}: K u {:.5} against {want:.5}",
+                    r[cy],
+                    k * slip
+                );
+            }
+            n += 1;
+        }
+        assert!(n > 8, "too few points in the filled column ({n})");
+    }
+}
+
+/// The gas front that rises through the column is sharper with the
+/// second-order transport: fewer rows of the axis line lie between 10 %
+/// and 90 % of the fraction behind the front, and no row exceeds it by
+/// more than 2 %.
+#[test]
+fn bounded_transport_sharpens_the_front() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_column.toml"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace("steps = 200", "steps = 60");
+    let front = |text: &str, tag: &str| -> (usize, f64) {
+        let case = FlowCase::from_toml(text, &cases()).unwrap();
+        let dir = out(tag);
+        run(&case, tag, &dir, |_| {}).unwrap();
+        let (head, rows) = table(&dir.join("line_axis.csv"));
+        let a = head.iter().position(|h| h == "alpha_gas").unwrap();
+        let top = rows.iter().map(|r| r[a]).fold(0.0, f64::max);
+        let behind = 0.0504;
+        let n = rows
+            .iter()
+            .filter(|r| r[a] > 0.1 * behind && r[a] < 0.9 * behind)
+            .count();
+        (n, top / behind)
+    };
+    let (up, _) = front(&base, "front_up");
+    let bounded = base.replace("[two_fluid]\n", "[two_fluid]\ntransport = \"bounded\"\n");
+    assert!(
+        bounded.contains("transport"),
+        "the column case file changed"
+    );
+    let (vl, top) = front(&bounded, "front_vl");
+    println!("front: {vl} rows bounded, {up} rows upwind, peak {top:.4}");
+    assert!(vl * 3 <= up * 2, "rows in the front: {vl} against {up}");
+    assert!(top < 1.02, "overshoot behind the front: {top}");
+}
+
+/// The virtual mass (MP5a). (a) With it the bubbles start with the
+/// liquid, at rest against it: with the drag still at its small Stokes
+/// value, the slip of the first short step is the acceleration of the
+/// pair times Δt, a_g = Δρ g/(ρ_g + ρ_l α_g/α_l + C_VM ρ_l/α_l) and slip
+/// a_g/α_l, for two coefficients. (b) The steady drag balance of the
+/// column is unchanged.
+#[test]
+fn virtual_mass_slows_the_start_only() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_column.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let start = |cvm: f64, tag: &str| -> f64 {
+        let text = base
+            .replace(
+                "[two_fluid]\n",
+                &format!("[two_fluid]\ninitial = 0.05\nvirtual_mass = {cvm}\n"),
+            )
+            // (the gas enters at the liquid's speed, or the larger volume
+            // flux of the inlet would push the whole column in the first step)
+            .replace(
+                "[two_fluid.inflow.ymin]\nalpha = 0.05\n",
+                "[two_fluid.inflow.ymin]\nalpha = 0.05\nvelocity = [0.0, 0.5, 0.0]\n",
+            )
+            .replace(
+                "time_step = 2.0e-3\nsteps = 200",
+                "time_step = 1.0e-4\nsteps = 1",
+            )
+            .replace("outer_iterations = 10", "outer_iterations = 60")
+            .replace("outer_tolerance = 1.0e-6", "outer_tolerance = 1.0e-10");
+        assert!(text.contains("steps = 1\n") && text.contains("initial = 0.05"));
+        assert!(
+            text.contains("velocity = [0.0, 0.5, 0.0]\n[boundary")
+                || text.matches("velocity = [0.0, 0.5, 0.0]").count() >= 3
+        );
+        let case = FlowCase::from_toml(&text, &cases()).unwrap();
+        let dir = out(tag);
+        run(&case, tag, &dir, |_| {}).unwrap();
+        let (head, rows) = table(&dir.join("line_axis.csv"));
+        let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+        let (cy, cv, cg) = (col("y"), col("v"), col("v_gas"));
+        let mid: Vec<f64> = rows
+            .iter()
+            .filter(|r| r[cy] > 0.06 && r[cy] < 0.14)
+            .map(|r| r[cg] - r[cv])
+            .collect();
+        mid.iter().sum::<f64>() / mid.len() as f64
+    };
+    let (rho_l, rho_g, g, a) = (998.2_f64, 1.2_f64, 9.81_f64, 0.05_f64);
+    let al = 1.0 - a;
+    let slip = |cvm: f64| {
+        (rho_l - rho_g) * g / (rho_g + rho_l * a / al + cvm * rho_l / al) / al * 1e-4
+    };
+    for (cvm, tag) in [(0.5, "vm_half"), (2.0, "vm_two")] {
+        let s = start(cvm, tag);
+        println!(
+            "start: C_VM {cvm}: slip {s:.4e} m/s, exact {:.4e}",
+            slip(cvm)
+        );
+        assert!(
+            (s - slip(cvm)).abs() < 0.03 * slip(cvm),
+            "C_VM {cvm}: slip {s:.5e} against {:.5e}",
+            slip(cvm)
+        );
+    }
+    // (b) the steady column
+    let text = base.replace("[two_fluid]\n", "[two_fluid]\nvirtual_mass = 0.5\n");
+    let case = FlowCase::from_toml(&text, &cases()).unwrap();
+    let dir = out("vm_column");
+    run(&case, "vm_column", &dir, |_| {}).unwrap();
+    let (head, rows) = table(&dir.join("line_axis.csv"));
+    let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+    let (cy, cv, ca, cg) = (col("y"), col("v"), col("alpha_gas"), col("v_gas"));
+    let ut = 2.0_f64.sqrt() * (g * (rho_l - rho_g) * 0.072).powf(0.25) / rho_l.sqrt();
+    let mut n = 0;
+    for r in rows.iter().filter(|r| r[cy] > 0.02 && r[cy] < 0.18) {
+        let exact = ut * (1.0 - r[ca]).sqrt();
+        let s = r[cg] - r[cv];
+        assert!(
+            (s - exact).abs() < 2e-3 * exact,
+            "slip {s:.5} against {exact:.5}"
+        );
+        n += 1;
+    }
+    assert!(n > 20);
+}
+
+/// A restart (MP5a): the three-phase column with the bounded transport
+/// and the virtual mass, run in one piece and run in two with a restart
+/// file between them, gives the same profile and the same totals.
+#[test]
+fn restart_continues_a_two_fluid_run() {
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let text =
+        three_phase_with("transport = \"bounded\"\nvirtual_mass = 0.5").replace("\r\n", "\n");
+    let steps = |n: usize| -> FlowCase {
+        let mut c = FlowCase::from_toml(&text, &cases()).unwrap();
+        c.time.as_mut().unwrap().steps = Some(n);
+        c
+    };
+    let whole = out("rs_whole");
+    run(&steps(60), "rs_whole", &whole, |_| {}).unwrap();
+    let mut first = steps(30);
+    first.run.restart_final = true;
+    let a = out("rs_a");
+    run(&first, "rs_a", &a, |_| {}).unwrap();
+    let mut second = steps(60);
+    second.run.restart = Some(a.join("restart.h5"));
+    let b = out("rs_b");
+    run(&second, "rs_b", &b, |_| {}).unwrap();
+    let (h1, r1) = table(&whole.join("line_axis.csv"));
+    let (h2, r2) = table(&b.join("line_axis.csv"));
+    assert_eq!(h1, h2);
+    let mut worst: f64 = 0.0;
+    for (x, y) in r1.iter().zip(&r2) {
+        for (p, q) in x.iter().zip(y) {
+            worst = worst.max((p - q).abs());
+        }
+    }
+    println!("restart: profiles differ by {worst:.1e}");
+    assert!(worst < 1e-9, "the profiles differ by {worst:.3e}");
+    let (h1, t1) = table(&whole.join("two_fluid.csv"));
+    let (_, t2) = table(&b.join("two_fluid.csv"));
+    let (x, y) = (t1.last().unwrap(), t2.last().unwrap());
+    for name in ["volume", "volume_out", "volume_air", "volume_oil"] {
+        let c = h1.iter().position(|h| h == name).unwrap();
+        assert!(
+            (x[c] - y[c]).abs() < 1e-12 + 1e-9 * x[c].abs(),
+            "{name}: {} against {}",
+            x[c],
+            y[c]
+        );
+    }
+    // a file of a run without the model is refused
+    let mut wrong = steps(60);
+    wrong.two_fluid.phase.pop();
+    wrong.run.restart = Some(a.join("restart.h5"));
+    let e = run(&wrong, "rs_wrong", &out("rs_wrong"), |_| {}).unwrap_err();
+    assert_eq!(diag::of_error(&e).code.to_string(), "TWF003");
+}

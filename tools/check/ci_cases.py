@@ -116,7 +116,7 @@ FLOW = {
         # wall boiling in the Bartolomei tube (MP4)
         "vof_dam_break", "vof_scriven", "vof_film_boiling",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
-        "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam",
+        "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "boiling_pipe_bartolomei_b5", "boiling_pipe_bartolomei_b7",
         "boiling_pipe_bartolomei_b11", "boiling_pipe_bartolomei_b12", "boiling_pipe_bartolomei_b13",
         "cylinder_re100", "cylinder_re100_short", "cylinder_re100_statistics", "cylinder_re100_convective", "cylinder_re20_gci",
@@ -170,6 +170,7 @@ ARGS = {
     # two dispersed phases (MP5): 2.5 s in the gallery, the first 0.4 s here
     F + "bubbly_pipe_two_sizes.toml": ["--set", "time.steps=200"],
     F + "bubbly_pipe_air_steam.toml": ["--set", "time.steps=200"],
+    F + "bubbly_pipe_air_steam_bounded.toml": ["--set", "time.steps=200"],
     # wall boiling (MP4): 2 s of flow in the gallery, the first 0.1 s here
     F + "boiling_pipe_bartolomei_b5.toml": ["--set", "time.steps=200"],
     F + "boiling_pipe_bartolomei_b7.toml": ["--set", "time.steps=200"],

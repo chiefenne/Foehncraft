@@ -782,7 +782,10 @@ mod tests {
         // 1e-300 for standard, which failed the ε solve, 2026-12-07)
         for t in [STANDARD, COMPOUND] {
             let r = keps_wall_face(&i, &c, t);
-            assert!((r.epsilon - 2.0 * nu * k / (y * y)).abs() < 1e-6 * r.epsilon, "{t}");
+            assert!(
+                (r.epsilon - 2.0 * nu * k / (y * y)).abs() < 1e-6 * r.epsilon,
+                "{t}"
+            );
         }
         let r = keps_wall_face(&i, &c, COMPOUND);
         assert!(r.prod_weight.abs() < 1e-6 && r.pk_wall == 0.0);
