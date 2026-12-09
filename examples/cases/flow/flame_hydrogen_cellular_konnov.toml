@@ -1,0 +1,153 @@
+# A cellular lean hydrogen-air flame in two dimensions (stage H1): the
+# thermodiffusive instability of a planar flame front at phi = 0.4, with
+# chemistry in every cell (konnov-h2, the H2/O2 part of the Lund NH3 model,
+# CC BY 4.0), mixture-averaged diffusion and the thermal diffusion of H and
+# H2 (Soret). No new model: the same physics as the one-dimensional flames
+# of stage H0.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/flame_hydrogen_cellular_konnov.toml
+#
+# Hydrogen and air at phi = 0.4 (14.4 % H2 by volume), 298 K and 1 atm flow
+# in at x = 0 with 0.5 m/s, near the speed of the cellular front, so that
+# the front stays in the channel (the planar flame burns at 0.2 m/s and
+# drifts downstream for the first milliseconds, the cells then burn at
+# more than twice that); the far end is open and the sides are a periodic
+# pair: the channel is one period of an endless row of cells, and no wall
+# or mirror plane holds the front. The
+# start fields are a flame front near x = xf with the products of complete
+# reaction (H2O, the O2 left, N2) at 1400 K behind it, blended over 0.3 mm,
+# and three sine waves of a few tenths of a millimetre on the front (the
+# seed of the instability: fixed phases, no random numbers, so every run is
+# the same). Hydrogen diffuses faster than heat (Lewis number about 0.3):
+# the bulges that reach into the fresh gas get more fuel than heat leaves
+# them, burn hotter and faster and grow, and the troughs between them fall
+# behind and go out locally. The front breaks into cells that split and
+# merge. The burning speed of the whole front is the fuel consumption in
+# `chemistry.csv`; it rises well above the speed of the planar flame.
+#
+# The planar flame at phi = 0.4 has a thermal thickness of about 0.7 mm and
+# a burning speed of 0.206 m/s with these cells
+# (flame_hydrogen_air_phi04_konnov.toml). The published two-dimensional and
+# three-dimensional simulations of this mixture (code-to-code, D201)
+# resolve the thickness with 10 points; this case uses 7 (0.1 mm cells) so
+# that it runs in about two and a half hours on three cores.
+#
+# Balanced splitting (`[chemistry] splitting = "balanced"`, two reactor
+# passes per step): the reactor of each cell carries the transport rate of
+# the step, so the burning speed does not depend on the 20 us step (the
+# planar flame: 0.2058, 0.2057 and 0.2057 m/s with 40, 20 and 10 us; Lie
+# splitting gives 0.170 and 0.188 m/s with 40 and 20 us), also where the
+# front moves across the mesh, as the bulges and troughs of this flame do.
+
+case_format = "0.7"
+
+[constants]
+# The mean position of the start front (m), the amplitude of the seed (m),
+# the width of the channel (m) and the blend width of the start front (m).
+xf = 0.006
+a = 3.0e-4
+width = 0.012
+d = 3.0e-4
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.016, 0.012, 1.0e-4]
+cells = [160, 120, 1]
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 298.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[energy]
+initial = "298 + 1102*0.5*(1 + tanh((x - xf - a*(0.6*sin(2*pi*(3*y/width + 0.07)) + 0.3*sin(2*pi*(5*y/width + 0.33)) + 0.2*sin(2*pi*(8*y/width + 0.64))))/d))"
+density = "variable"
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+initial = { mass_fractions = { H2 = "0.011603*0.5*(1 - tanh((x - xf - a*(0.6*sin(2*pi*(3*y/width + 0.07)) + 0.3*sin(2*pi*(5*y/width + 0.33)) + 0.2*sin(2*pi*(8*y/width + 0.64))))/d))", O2 = "0.23022 - 0.09209*0.5*(1 + tanh((x - xf - a*(0.6*sin(2*pi*(3*y/width + 0.07)) + 0.3*sin(2*pi*(5*y/width + 0.33)) + 0.2*sin(2*pi*(8*y/width + 0.64))))/d))", H2O = "0.10369*0.5*(1 + tanh((x - xf - a*(0.6*sin(2*pi*(3*y/width + 0.07)) + 0.3*sin(2*pi*(5*y/width + 0.33)) + 0.2*sin(2*pi*(8*y/width + 0.64))))/d))" } }
+diffusion = "mixture-averaged"
+soret = true
+
+[chemistry]
+mechanism = "konnov-h2"
+min_temperature = 350.0
+splitting = "balanced"
+
+[chemistry.flame_speed]
+fuel = "H2"
+inlet = "xmin"
+average_from = 0.5
+
+[initial]
+velocity = [0.5, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.5, 0.0, 0.0]
+
+[boundary.xmin.energy]
+temperature = 298.0
+
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.011603, O2 = 0.23022 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymin]
+type = "periodic"
+partner = "ymax"
+
+[boundary.ymax]
+type = "periodic"
+
+[boundary.zmin]
+type = "symmetry"
+
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+# 20 us: with 40 us steps the forced reactors of about 20 cells per step
+# overdrew a radical once troughs recede fast and pockets of fresh gas
+# pinch off, and fell back to the reactor alone (1e-3 of the cell steps,
+# CHM002); with 20 us none did, and the mean speed over 12 to 40 ms moved
+# by 1.6 %, less than its two halves differ (3 %)
+time_step = 2.0e-5
+# 40 ms, about 12 flame times (thickness over burning speed of the planar
+# flame, 3.3 ms)
+steps = 2000
+
+# eight outer iterations per step close the mass of each step to 5.4e-6 of
+# the flow in the first step from the start fields (the uniform start
+# velocity does not yet carry the expansion of the front) and to below
+# 7e-7 after it (six leave 1e-5 in later steps and fail the
+# mass check at the end; twenty reach 1e-8 at two and a half times the
+# cost); the planar flame burns the same to 0.02 %
+[solver]
+outer_iterations = 8
+outer_tolerance = 1e-8
+
+[balance]
+tolerance_step = 1.5e-5
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+wall_csv = false
+fields_every = 100

@@ -2094,11 +2094,23 @@ fn run_one<F: FnMut(&str)>(
             let _ = write!(hhead, ",{s}");
         }
     }
-    for s in case.scalars.keys() {
-        let _ = write!(hhead, ",scalar_{s},first_order_{s}");
-    }
-    if case.energy.is_some() {
-        hhead.push_str(",energy,first_order_energy");
+    // a pair of columns per scalar equation in the order of the residuals
+    // of a step (the species of a mixture too: their columns had no names,
+    // so every name after `cg` stood over the wrong column)
+    match fl.scalars() {
+        Some(sc) => {
+            for (residual, first_order) in sc.history_columns() {
+                let _ = write!(hhead, ",{residual},{first_order}");
+            }
+        }
+        None => {
+            for s in case.scalars.keys() {
+                let _ = write!(hhead, ",scalar_{s},first_order_{s}");
+            }
+            if case.energy.is_some() {
+                hhead.push_str(",energy,first_order_energy");
+            }
+        }
     }
     let vd_csv = crate::density::wanted(&case);
     if vd_csv {
@@ -4443,6 +4455,7 @@ fn run_one<F: FnMut(&str)>(
         }
     }
     // the species and element accounts of the last step (SF1, D119)
+    let species_sum_flows = species_sum.as_ref().map(|s| s.flows.clone());
     if let Some(sp) = species_sum {
         for l in crate::species::summary_lines(&sp) {
             lg.line(&l);
@@ -4600,7 +4613,15 @@ fn run_one<F: FnMut(&str)>(
     let immersed = crate::immersed::forces(&case, mesh, geo, &sol.u, &sol.phys)?;
     let chemistry = match chem.as_ref() {
         Some(ch) => {
-            let s = ch.summary(&case, &boundaries)?;
+            // the fuel left in the burnt gas (stage H0)
+            let burnt = match (
+                species_sum_flows.as_ref(),
+                case.chemistry.as_ref().and_then(|c| c.flame_speed.as_ref()),
+            ) {
+                (Some(fl), Some(f)) => crate::species::outflow_fraction(fl, &f.fuel, &boundaries),
+                _ => None,
+            };
+            let s = ch.summary(&case, &boundaries, burnt)?;
             match s.flame_speed {
                 Some(v) => {
                     let w = s.flame_speed_window.unwrap_or_default();
@@ -4622,6 +4643,9 @@ fn run_one<F: FnMut(&str)>(
                      cells at max_fine_fraction",
                     f.cells, f.tau[0], f.tau[1], f.fraction_max, f.clipped
                 ));
+            }
+            if let Some(n) = ch.fallback_note() {
+                lg.note(&n);
             }
             if let Some(d) = ch.finding() {
                 lg.warn(&format!("{}: {}", d.code, d.message));

@@ -377,8 +377,11 @@ boundary that gives it towards its partner, β = G) or adjusted after every
 pressure correction so that the mass flow through the pair is `mass_flow`
 (kg/s, from the boundary that gives it towards its partner). The log, the
 report (`periodic`: `mass_flow`, `driving_force`) and the restart file
-carry β. Without a driving and without a body force the check warns
-(BC031): the flow decays. The mesh needs at least two cells across the
+carry β. Without a driving, without a body force and without an inlet or
+an outlet in the case the check warns (BC031): the flow decays. A pair
+without a driving beside an inlet and an outlet makes the sides of a
+channel periodic; this form also runs with the variable density, species
+and chemistry (a driven pair and the heat-flux mode do not, ENE006). The mesh needs at least two cells across the
 periodic direction, is renumbered before the pairing and runs on one
 partition for now; generated boxes keep the perturbed nodes of
 `xmin`–`xmax` (and of y, z) translated copies when the case pairs them.
@@ -542,10 +545,11 @@ fractions are the fields `Y_<name>`:
 
 | Key | Meaning |
 |---|---|
-| `species.names` | the species, names of GRI-Mech 3.0 (`CH4`, `O2`, `N2`, `H2O`, `CO2`, `CO`, `H2`, `AR`, …); at least two |
+| `species.names` | the species, names of GRI-Mech 3.0 (`CH4`, `O2`, `N2`, `H2O`, `CO2`, `CO`, `H2`, `AR`, …); at least two. With `[chemistry]` they are the mechanism's species and take its thermo and transport data |
 | `species.closure` | the species by Y = 1 − Σ of the others (default: the last name) |
 | `species.initial` | start composition: `mole_fractions = { … }` (numbers) or `mass_fractions = { … }` (numbers or expressions of x, y, z); a species left out is 0, the closure species takes the rest |
-| `species.diffusion` | `schmidt` (ρ D_i = μ/Sc_i, default) or `lewis` (ρ D_i = λ/(c_p Le_i), needs `[energy]`) |
+| `species.diffusion` | `schmidt` (ρ D_i = μ/Sc_i, default), `lewis` (ρ D_i = λ/(c_p Le_i), needs `[energy]`) or `mixture-averaged` (ρ D_km from the binary coefficients of kinetic theory with the ∇ln W̄ term and a correction velocity, needs `[energy]` and Lennard-Jones data for every species; stage H0) |
+| `species.soret` | `true`: the thermal diffusion of the light species H and H₂ (needs `mixture-averaged`; default `false`) |
 | `species.schmidt`, `species.lewis` | one number, or one per species `{ CH4 = 0.71 }` (defaults 0.7 and 1) |
 | `species.turbulent_schmidt` | Sc_t of the turbulent diffusivity μ_t/Sc_t (default 0.7) |
 | `species.properties` | `mixture` (default, needs `[energy]`): c_p, λ, μ of the mixture (NASA-7, Chapman–Enskog, Wilke, Mathur); `fluid`: the fluid's own (only the molar mass follows the mixture) |
@@ -649,10 +653,10 @@ steady or transient; a steady laminar case, a turbulence model without
 
 | Key | Meaning |
 |---|---|
-| `chemistry.mechanism` | a built-in mechanism (`gri30`, `westbrook-dryer-2`, `jones-lindstedt-4`) or a YAML mechanism file relative to the case file (D103) |
+| `chemistry.mechanism` | a built-in mechanism (`gri30`, `westbrook-dryer-2`, `jones-lindstedt-4`, and from stage H0 the Lund model: `konnov-h2` for hydrogen, 11 species, and `konnov-nh3` for ammonia and its blends with hydrogen, 35 species with pressure-dependent PLOG rates) or a YAML mechanism file relative to the case file (D103) |
 | `chemistry.min_temperature` | cells colder than this (K) do not react (default 0: every cell) |
 | `chemistry.integrator.rtol`, `.atol`, `.atol_temperature`, `.max_steps` | the stiff integrator in every cell (defaults 10⁻⁶, 10⁻¹², 10⁻⁶ K, 100 000); CHM002 when a cell does not reach the end of the step |
-| `chemistry.flame_speed.fuel`, `.inlet` | report the burning velocity S_c = −ṁ_F/(ρ_u Y_F,u A) of a premixed flame from the fuel the reactions consume; ρ_u, Y_F,u and A of the inlet |
+| `chemistry.flame_speed.fuel`, `.inlet` | report the burning velocity S_c = −ṁ_F/(ρ_u (Y_F,u − Y_F,b) A) of a premixed flame from the fuel the reactions consume (the consumption speed); ρ_u, Y_F,u and A of the inlet, Y_F,b the fuel left in the gas that leaves through the outflow boundaries at the end (hydrogen near stoichiometry leaves about 9 %, stage H0) |
 | `chemistry.flame_speed.average_from` | average over the part of the run after this fraction of the end time (default 0.5) |
 | `chemistry.flame_speed.range` | `[low, high]` (m/s): the run fails when the mean is outside, as a `[verification]` band |
 | `chemistry.interaction` | `"laminar"` (default: the cell's own rates), `"edc"` (eddy dissipation concept: the fine structures integrated over their residence time τ*, mean rate ρ κ (Y* − Y)) or `"edm"` (eddy dissipation model: each reaction at the mixing rate A ε/k, capped by its Arrhenius rate); `edc` and `edm` need a turbulence model (SF3, D349) |
@@ -663,6 +667,8 @@ steady or transient; a steady laminar case, a turbulence model without
 | `chemistry.edm.kinetic_limit` | cap every reaction at its Arrhenius rate (default true; a reaction and its exact reverse are then capped as a pair, their net rate by the mixing rate); the mechanism must have reactions in one direction only (CHM001 otherwise) |
 | `chemistry.update_every` | steady runs: renew the reaction sources every N outer iterations (default 1) |
 | `chemistry.relaxation` | steady runs: relax the rate and its implicit part between renewals, in (0, 1] (default 1) |
+| `chemistry.splitting` | laminar flames: `"lie"` (default: each cell's reactor alone over the step, its change the source of the flow; first order in the step) or `"balanced"` (the reactor also carries the transport rate of the cell as a constant forcing c, first that of the last step, c = (z^n − z^{n−1})/Δt − S, then in a second pass that of the step itself (`passes`), and the flow takes the reactor's change less c Δt, so a steady flame balances transport and reaction exactly, whatever the step; the forced reactor starts from the mass fractions as the flow holds them, and one that fails or ends with a mass fraction below −10⁻⁶ takes the reactor alone in that pass; CPU threads, laminar flames and the low-Mach density only, CHM003 otherwise; the first step of a new run takes c = 0 in its first pass, the first after a restart c = −R(z^n)) |
+| `chemistry.passes` | balanced splitting: the reactor passes of a time step, 1 to 3 (default 2). The first pass carries the transport rate of the step before. A second pass, before the second outer iteration, starts again from the states at the start of the step and carries the transport of this step; a front that moves across the mesh needs it (a lean hydrogen flame whose front moves at 0.15 m/s with 40 µs steps burns 4.7 % slow where it recedes and 4.2 % fast where it advances with one pass, 0.6 % with two; a third brings nothing more). Each pass costs the chemistry of a step once more, and a step takes at least as many outer iterations as passes. CHM001 with another splitting or outside 1 to 3 |
 
 With `[run] backend = "cuda"` the cells are integrated on the GPU (PTX
 entry `chemistry_react`, the same body as the CPU threads). The log has a

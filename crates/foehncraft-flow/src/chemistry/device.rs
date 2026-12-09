@@ -146,3 +146,30 @@ fn react_cells(
             },
         );
 }
+
+/// The CPU threads with a constant forcing per cell (balanced splitting):
+/// cell `c` integrates dz/dt = R(z) + `forcing[c]` (species + 1 values per
+/// cell, cell-major) over `dt`.
+#[allow(clippy::too_many_arguments)]
+pub fn react_cpu_forced(
+    prog: &Program<'_>,
+    p: f64,
+    dt: f64,
+    min_temperature: f64,
+    set: &Settings,
+    forcing: &[f64],
+    state: &mut [f64],
+    stats: &mut [Stats],
+) {
+    let n = prog.n();
+    state
+        .par_chunks_mut(n + 1)
+        .zip(forcing.par_chunks(n + 1))
+        .zip(stats.par_iter_mut())
+        .for_each_init(
+            || vec![0.0; kc::work_len(n)],
+            |work, ((z, f), st)| {
+                *st = kc::react_cell_forced(prog, p, z, dt, set, min_temperature, Some(f), work);
+            },
+        );
+}

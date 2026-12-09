@@ -2022,8 +2022,10 @@ pub fn check<'a>(
         && !ctx.body_force
     {
         // (a pair beside a driven one is a side of the module: the flow
-        // that crosses it is that of the driven pair)
-        let driven = pairs.iter().any(|p| p.drive != Drive::None);
+        // that crosses it is that of the driven pair; so is a pair beside
+        // an inlet or an outlet, such as the sides of a channel)
+        let driven =
+            pairs.iter().any(|p| p.drive != Drive::None) || bcs.values().any(|b| b.is_open());
         for pc in pairs.iter().filter(|p| p.drive == Drive::None && !driven) {
             push(
                 Level::Warning,

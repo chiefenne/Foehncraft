@@ -1277,6 +1277,8 @@ impl FlowCase {
         self.source = source.clone();
         self.overrides = overrides.clone();
         self.pressure_frame = pressure_frame.clone();
+        // the mechanism's species data (stage H0), not part of the TOML
+        crate::species::attach_mechanism_records(self);
     }
 
     /// Reads and validates a case file; relative paths are taken from its
@@ -1401,6 +1403,7 @@ impl FlowCase {
         c.boundary_scalar = boundary_scalar;
         c.boundary_energy = boundary_energy;
         c.boundary_species = boundary_species;
+        crate::species::attach_mechanism_records(&mut c);
         c.notes = notes;
         c.overrides = sets.to_vec();
         if let Some(f) = &c.mesh.file {
@@ -4456,7 +4459,7 @@ pub fn run_steered(
         // the steady turbulent flame (SF3)
         let chemistry_summary = match chem.as_ref() {
             Some(ch) => {
-                let s = ch.summary(&case, &boundaries)?;
+                let s = ch.summary(&case, &boundaries, None)?;
                 lg.line(&format!(
                     "chemistry {} ({}): heat release {:.4e} W",
                     s.mechanism, s.interaction, s.heat_release

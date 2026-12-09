@@ -44,6 +44,7 @@ instead.
 - [Species mixtures in the all-speed form](#all-speed-species)
 - [Turbulence in the all-speed form](#all-speed-turbulence)
 - [HDF5 files and started programs](#hdf5-lock)
+- [Laminar flames: accounts, balanced splitting and periodic sides](#laminar-flames)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -1714,3 +1715,105 @@ From the engine-bundle tests that failed now and then on a Mac only
   don't match"); a test that opens a file directly with
   `hdf5_metno::File::open` while a dataset handle of it is still alive
   fails then. Tests open files through `hdf5_file()` too.
+
+<a id="laminar-flames"></a>
+
+## Laminar flames: accounts, balanced splitting and periodic sides
+
+From the fixes of the cellular hydrogen flame (stage H1, 2026-12-09).
+
+- **The ledger must book the storage as the row takes it.** A cell whose
+  BDF2 start value leaves the bounds of its field takes the first-order
+  row (bounded BDF2, D28). The species ledger booked every cell at second
+  order, so the element accounts of a step of the two-dimensional front
+  looked open by up to 2·10⁻² of the element flow, and a run without
+  chemistry showed the same. Nothing was lost: with the storage booked by
+  `scalar::bounded_difference`, the selection of the kernel, the accounts
+  close to 10⁻⁵ with eight outer iterations and to 5·10⁻¹² with 24. Two
+  guesses cost time first, the lag of the outer iterations and a missing
+  diffusion term. When an account does not close, compare the row of one
+  cell with the formula of the ledger before changing the solver.
+- **Name the columns of a table from the order the solver takes.** The
+  species are solved before the energy in a transient mixture; the header
+  of `history.csv` listed the energy first, so every column after `cg`
+  carried the wrong name. `Scalars::history_columns` gives the names in
+  the solve order.
+- **Test a splitting on a front that moves across the mesh, not only on
+  one that stands.** Balanced splitting with one reactor pass carries the
+  transport of the step before. A planar flame that stands still in the
+  mesh is its best case: the transport of a cell does not change from
+  step to step, and the step study (0.2063, 0.2059, 0.2058 m/s at 40, 20,
+  10 µs) looked finished. With the inflow at 0.35 or 0.05 m/s in place of
+  0.2 the same flame moves across the cells at 0.15 m/s, and with 40 µs
+  steps it burned 4.7 % slow where the front recedes and 4.2 % fast where
+  it advances (1.4 % at 20 µs, 0.5 % at 10 µs): the reactor of a cell
+  spends the supply of radicals of the step before, and when the supply
+  falls, the cell is overdrawn. In the cellular flame every bulge advances
+  and every trough recedes, so the error fed the instability the case was
+  built to show. A second reactor pass with the transport of the current
+  step (`[chemistry] passes`, default 2) leaves 0.5 and 0.6 %, which Lie
+  splitting and the 10 µs runs show too: the time discretisation of the
+  moving front, no longer the coupling. A third pass brings nothing more.
+  The steps "front recedes" and "front advances" of
+  `tools/check/chemistry_splitting.py` keep it.
+- **Do not clip the start of a forced reactor at zero.** The reactor took
+  max(Y, 0) as its start, a habit from Lie splitting, where it is
+  harmless. With a forcing it hides a species that an earlier step
+  overdrew from the reactions: the flow holds −5·10⁻⁵ of atomic hydrogen,
+  the reactor starts from zero, nothing repays the debt, and the forcing
+  forgets it only by 1/(k Δt) per step. Atomic hydrogen stayed below
+  −10⁻⁶ in 400 to 2100 of the 19 200 cells of every written field, ahead
+  of the troughs, at up to half its peak; with a second pass the first
+  steps left H₂O₂ at −5·10⁻³ in the burnt gas. Started from the mass
+  fractions as the flow holds them, the reverse rates repay an overdrawn
+  species within the step, the transport of a step is exactly the change
+  of the flow less its source, and after 4 ms no radical of the cellular
+  flame is below −2·10⁻⁷. Look at every radical in the first fields, not
+  only at the one the last error showed.
+- **A forced reactor can leave the physical range.** The forcing is a
+  constant over the step; where the transport takes more of a species
+  than the cell holds and makes, the reactor ends below zero (balanced
+  splitting gives no guarantee that concentrations stay positive: Speth,
+  Green, MacNamara & Strang 2013), and a reaction of second order in a
+  negative species then runs away (HO₂ at −3·10⁻² in a pinching trough;
+  the integrator's step becomes too small, and more steps or a looser
+  tolerance do not help). A forced reactor that fails, or ends below
+  −10⁻⁶ and below its start, takes the reactor alone for that pass, from
+  Y ≥ 0. The threshold matters: at 10⁻⁹ the reactor alone took 37 cells
+  of every step of the cellular flame, 2 % of its front; at 10⁻⁶ none of
+  the planar flames. In the cellular flame with 40 µs steps none
+  fell back in the first 4 ms, but later, as troughs recede and pockets of
+  fresh gas pinch off, about 20 cells of every step did (6.9·10⁻⁴ of the
+  cell steps over 37 ms, 1.1·10⁻³ over the last 4 ms, CHM002); the same
+  stretch with 20 µs steps had none and burned within 1 %. The overdraft
+  of a step grows with the step (the forcing takes c Δt from a cell), so
+  a smaller step is the cure, not a looser threshold. The report counts them
+  (`chemistry.reactor_fallbacks`), the first ten steps of a run, its
+  start-up, left out.
+- **Host loops that add to both cells of a face count a periodic face
+  twice** ([the same lesson on ranks](#all-speed-ranks)). With periodic
+  sides and the variable density these were: the explicit part of the
+  mixture-averaged species flux and its divergence in the summary
+  (species.rs), the enthalpy-form correction and the mean of the viscous
+  heating (scalar.rs), the face mean of the viscosity for the chemistry
+  (chemistry/flow.rs) and the pressure dilatation of the kinetic energy
+  account (balance.rs). Add the neighbour part only for faces below
+  `periodic_start`.
+- **A vertex stencil must reach across a periodic pair.** The MLP limiter
+  took, at a vertex on the pair, only the cells of its own side: tighter
+  bounds there, so the solution knew where the pair lay (a flame shifted
+  by 8 cells across the pair differed by 3.5 K after 20 steps of 40 µs;
+  4·10⁻⁹ K with the cells of the twin vertex, 3.5·10⁻⁷ K after 20 steps
+  of the case's 20 µs with two reactor passes, `limiter::vertex_stencil`). A field
+  that jumps across the pair (the heat-flux mode) keeps the own-side
+  stencil.
+- **Test periodic sides by a shift, not by a mirror.** A seed
+  cos(2π y/W) puts the pair on a mirror line: nothing crosses it and a
+  double-counted face passes unseen. Shift the start fields by a
+  quarter of the period, so that the pair lies in the flank of a wave,
+  and compare the fields shifted back (`tools/check/periodic_sides.py`).
+  A half channel between slip walls or symmetry planes is no field
+  reference either: the pressure gradient at a wall face is one-sided,
+  the cells at the wall differ from the first step (4·10⁻³ m/s) and the
+  igniting front amplifies it to 17 K after 20 steps; its heat release
+  agrees to 3·10⁻⁴, and that is what the check compares.

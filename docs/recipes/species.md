@@ -7,6 +7,9 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | 278 | [Carry the species of a gas mixture with the flow](#species-transport) |
 | 289 | [Run a mechanism in a constant-pressure reactor and find the equilibrium](#gas-chemistry) |
 | 298 | [Let the species react in the cells of a laminar flow](#reacting-flow-cells) |
+| hydrogen-flames-h0 | [Burn hydrogen or ammonia with mixture-averaged diffusion](#hydrogen-flames-h0) |
+| balanced-splitting | [Make a laminar flame independent of the time step](#balanced-splitting) |
+| hydrogen-cellular-flame-h1 | [Let a lean hydrogen flame grow cells](#hydrogen-cellular-flame-h1) |
 | 351 | [Model a turbulent flame with the eddy dissipation concept or model](#turbulent-flames) |
 
 ---
@@ -242,6 +245,225 @@ with chemistry, and a turbulence model needs an `interaction`
     python3 -m tools.plot.flame_profiles output/img output/gri output/jl4
 
 [Gallery 298](../gallery/species.md#reacting-flow-cells).
+
+<a id="hydrogen-flames-h0"></a>
+## hydrogen-flames-h0. Burn hydrogen or ammonia with mixture-averaged diffusion
+
+**Take a hydrogen mechanism.** `konnov-h2` has the 11 species of
+hydrogen and oxygen with N₂ and Ar; `konnov-nh3` has 35 species for
+ammonia and its blends with hydrogen (both from the Lund NH₃ model,
+CC BY 4.0). `[species] names` must be the mechanism's species, N₂ last
+as the closure:
+
+```toml
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+diffusion = "mixture-averaged"   # each species its own rho D_km from kinetic theory
+soret = true                     # thermal diffusion of H and H2 (optional)
+
+[chemistry]
+mechanism = "konnov-h2"          # or "konnov-nh3" for ammonia and NH3/H2 blends
+min_temperature = 350.0
+```
+
+Mixture-averaged diffusion needs `[energy]` (the temperature of the
+coefficients); `schmidt` and `lewis` keys are not used with it. Hydrogen
+needs it: H₂ diffuses three times faster than heat and the H atom five
+times, which constant Lewis numbers of a methane flame do not give.
+
+**Run the flame.**
+
+    target/release/foehn flow examples/cases/flow/flame_hydrogen_air_konnov.toml
+
+```
+chemistry konnov-h2: flame speed 2.09725 m/s (fuel consumption, mean over 5.0000e-4 … 1.0000e-3 s), heat release 2.1098e-3 W
+```
+
+Resolve the flame with 15 or more cells over its thermal thickness (0.3 mm
+for stoichiometric hydrogen and air, so 20 µm cells) and keep the time
+step near a CFL of 1 in the burnt gas (1 µs at 13 m/s); halving the step
+raises the speed by 0.2 %. A lean flame needs a smaller step for the same
+accuracy: the chemistry is split from the transport to first order in the
+step, and at φ = 0.5 the speed rises from 0.430 to 0.453 and 0.465 m/s with
+10, 5 and 2.5 µs. Keep the step below about a hundredth of the flame time
+l_F/S_L and quote the step with the speed, or take
+`[chemistry] splitting = "balanced"`, which removes the step from a steady
+flame ([recipe balanced-splitting](#balanced-splitting)). The reported speed is the consumption speed:
+it divides by the fuel that burns, the fresh fuel less what leaves
+through the outlet, so a flame that leaves fuel in its burnt gas (rich, or
+hydrogen near stoichiometry) is read right.
+
+**Ignite ammonia in a reactor.**
+
+    target/release/foehn chemistry reactor examples/cases/chemistry/reactor_ammonia_hydrogen_air_konnov.toml
+
+13 of its reactions are pressure-dependent (PLOG); any YAML mechanism
+with `type: pressure-dependent-Arrhenius` is now read as well. Chebyshev
+rates and specific colliders are still refused (CHM001).
+
+**If it stops.** SPE errors: `mixture-averaged` without `[energy]`, with
+an evaporating spray (not yet), or with a species that has no
+Lennard-Jones data; `soret = true` without `mixture-averaged`. The images
+of the gallery:
+
+    target/release/foehn flow examples/cases/flow/flame_hydrogen_air_konnov.toml --out output/h2
+    target/release/foehn flow examples/cases/flow/flame_hydrogen_air_lean_konnov.toml --out output/h2lean
+    python3 -m tools.plot.hydrogen_flames docs/figures/gallery output/h2/flame_hydrogen_air_konnov output/h2lean/flame_hydrogen_air_lean_konnov
+
+---
+
+<a id="balanced-splitting"></a>
+## balanced-splitting. Make a laminar flame independent of the time step
+
+**Switch it on.** In a laminar flame the chemistry of each cell is
+integrated over the time step and handed to the flow as a source. By
+default (`splitting = "lie"`) the reactor runs alone, which is first
+order in the step: a lean hydrogen flame burns 9 % slow with 20 µs steps.
+With balanced splitting the reactor also carries the rate at which the
+transport changes the cell, and a steady flame balances transport and
+reaction exactly, whatever the step:
+
+```toml
+[chemistry]
+mechanism = "konnov-h2"
+min_temperature = 350.0
+splitting = "balanced"     # default "lie"
+# passes = 2               # reactor passes of a step, 1 to 3
+```
+
+**Run the flame.**
+
+    target/release/foehn flow examples/cases/flow/flame_hydrogen_air_phi04_konnov.toml
+
+```
+chemistry konnov-h2: flame speed 0.20574 m/s (fuel consumption, mean over 2.5000e-2 … 5.0000e-2 s), heat release 2.9867e-3 W
+```
+
+(20 µs steps). The same flame gives 0.2058 and 0.2057 m/s with 40 and
+10 µs steps; `--set chemistry.splitting="lie"` gives 0.170, 0.188 and
+0.197 m/s with 40, 20 and 10 µs, 0.207 m/s extrapolated to a zero step.
+So choose the step for the transport (a CFL near 1 in the burnt gas, a
+fraction of the flame time l_F/S_L for a front that moves) and no longer
+for the coupling: balanced splitting with 40 µs is within 0.6 % of that
+zero-step speed, Lie with 10 µs is still 5 % slow.
+
+**What to know.** Each step runs the reactors twice (`passes = 2`). The
+first pass carries the transport of the step before,
+c = (z^n − z^{n−1})/Δt − S, the change of the cell over that step less
+its reaction source. That alone is exact only where the transport of a
+cell stays the same from step to step, a front that stands still in the
+mesh. So before the second outer iteration the reactors start again from
+the states at the start of the step, now with the transport of the step
+itself. A front that moves across the cells at 0.15 m/s then burns
+within 0.6 % of the one that stands, as it does with Lie splitting or a
+quarter of the step; with `passes = 1` and 40 µs steps it burns 4.7 %
+slow where it recedes and 4.2 % fast where it advances. The second pass
+costs the chemistry of a step once more, about a fifth of the run time
+of the cellular flame, and a step takes at least two outer iterations.
+
+The forced reactor starts from the mass fractions as the flow holds
+them (the reactor alone starts from Y ≥ 0): a species that a step
+overdrew is repaid by the reactions of the next. A cell whose forced
+reactor does not reach the end of the step, or ends with a mass fraction
+below −10⁻⁶ and below its start, takes the reactor alone in that pass;
+the transport then took more of a radical than the cell holds and
+makes. The run counts these cell steps
+(`chemistry.reactor_fallbacks` in `flow.json`: how many, of how many;
+the first ten steps of a run, its start-up, are left out), says so in a
+note at its end and warns (CHM002) only above 10⁻⁴ of the cell steps; a
+smaller time step removes them. The first step of a new run has no step
+before it and takes the reactor alone in its first pass; the first step
+after a restart takes c = −R(z^n) there, the transport that balances the
+reactions of the restart state (a restarted run is not bitwise the run
+without the restart; the planar flame stays within 0.1 % of it).
+CPU threads only, laminar flames only (`interaction = "laminar"`), the
+low-Mach density only (`density = "variable"`): CHM003 otherwise.
+
+**Check it.**
+
+    python3 tools/check/chemistry_splitting.py           # about 12 minutes after the build
+    python3 tools/check/chemistry_splitting.py --full    # the step study and the picture of the gallery
+
+---
+
+<a id="hydrogen-cellular-flame-h1"></a>
+## hydrogen-cellular-flame-h1. Let a lean hydrogen flame grow cells
+
+**Seed the front.** A planar flame on a 2D mesh stays planar until
+something disturbs it; give the start front a few waves in the expressions
+of the start fields (fixed phases: every run the same). With
+`[constants]` for the front position `xf`, the amplitude `a`, the width
+`width` and the blend `d`:
+
+```toml
+[energy]
+initial = "298 + 1102*0.5*(1 + tanh((x - xf - a*(0.6*sin(2*pi*(3*y/width + 0.07)) + 0.3*sin(2*pi*(5*y/width + 0.33)) + 0.2*sin(2*pi*(8*y/width + 0.64))))/d))"
+```
+
+and the same front in the `mass_fractions` of H₂, O₂ and H₂O
+(`flame_hydrogen_cellular_konnov.toml`). `w` is a reserved name of the
+expressions; call the width something else.
+
+**Take its planar flame along.** Run the planar flame with the same
+cells, time step and solver settings (`flame_hydrogen_air_phi04_konnov.toml`,
+two minutes): the ratio of the two speeds is the gain of the instability,
+and most errors of the numerics cancel in it.
+
+**Make the sides periodic.** The channel is then one period of an endless
+row of cells, and no wall or mirror plane holds the front:
+
+```toml
+[boundary.ymin]
+type = "periodic"
+partner = "ymax"
+
+[boundary.ymax]
+type = "periodic"
+```
+
+Between slip walls (mirror planes) the longest wave they allow, twice the
+width, tilted the front across the channel after some 20 ms. A periodic
+pair runs with the variable density, species and chemistry when nothing
+drives it (no `mass_flow` or `pressure_gradient` on the pair; ENE006 otherwise).
+
+**Run it.**
+
+    target/release/foehn flow examples/cases/flow/flame_hydrogen_cellular_konnov.toml --set run.restart_every=100 --set run.threads=3
+
+About two and a half hours on three cloud cores; `--restart latest`
+continues an interrupted run (its `chemistry.csv` goes on; the flame speed
+in its `flow.json` averages over the continued part only, as
+`flame_speed_window` says, so take the speed of the whole run from
+`chemistry.csv`, as the plot does). `fields_every = 100` writes the fields
+for the pictures; the fourth argument picks the step of the field picture
+(default the last written):
+
+    python3 -m tools.plot.hydrogen_cellular docs/figures/gallery output/flame_hydrogen_cellular_konnov 0.2057 900
+
+**Choose the numbers.** Cells: 6 or more over the thermal thickness of the
+planar flame (0.1 mm for 0.69 mm here; the published direct simulations
+use 10). Coupling: `[chemistry] splitting = "balanced"` with its two
+reactor passes, so the time step is chosen for the flow and not for the
+chemistry, also where bulges advance and troughs recede across the mesh
+([recipe balanced-splitting](#balanced-splitting)). Time step: 20 µs here;
+with 40 µs about 20 cells of every step overdrew a radical once the cells
+were large (troughs that recede fast, pockets of fresh gas that pinch off)
+and took the reactor alone, 10⁻³ of the cell steps, and the run warned
+(CHM002); with 20 µs none did, and the mean speed over 12 to 40 ms moved
+by 1.6 %, less than its two halves differ. Inflow: near the speed of the
+cellular front (0.5 m/s here, 2.4 times the planar speed), or the front
+runs into the inlet or out of the channel. Outer iterations: 8 per step
+close the mass of each step to below 7·10⁻⁷ (5.4·10⁻⁶ in the first step
+from the start fields: `[balance] tolerance_step = 1.5e-5`); 6 leave 10⁻⁵
+and the run fails its mass check at the end. Length: 2000 steps, 40 ms,
+about 12 flame times (thermal thickness over planar speed, 3.3 ms). The
+speed swings between 2.2 and 3.0 times the planar one as cells split and
+merge: average it over the second half or more (`average_from = 0.5` in
+`[chemistry.flame_speed]`) and compare the two halves of that window (3 %
+apart here) before you trust a gain to the per cent; the published runs
+average over 50 flame times and more.
+
+---
 
 <a id="turbulent-flames"></a>
 ## 351. Model a turbulent flame with the eddy dissipation concept or model

@@ -861,8 +861,27 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         // of the time levels, engine stage EN1; the all-speed form
         // continues a steady run as well, step 33 stage AS4c)
         Some("a restart of a steady run")
-    } else if case.boundary.values().any(|b| b.is_periodic()) {
+    } else if compressible && case.boundary.values().any(|b| b.is_periodic()) {
         Some("a periodic mesh")
+    } else if case.boundary.values().any(|b| {
+        matches!(
+            b,
+            crate::bc::BoundaryCondition::Periodic {
+                mass_flow,
+                pressure_gradient,
+                ..
+            } if mass_flow.is_some() || pressure_gradient.is_some()
+        )
+    }) {
+        // (a periodic pair without a driving, such as the sides of a
+        // channel, runs: the host loops count a periodic face once)
+        Some("a periodic pair with a driving (`mass_flow` or `pressure_gradient`)")
+    } else if case
+        .boundary_energy
+        .values()
+        .any(|t| t.periodic == Some(crate::scalar::PeriodicMode::HeatFlux))
+    {
+        Some("a periodic pair in the heat-flux mode (`periodic = \"heat-flux\"`)")
     } else if case.boundary.values().any(|b| b.is_convective_outlet()) {
         Some("a convective outlet")
     } else if case.boundary.values().any(|b| b.has_wall_mass_flux()) {

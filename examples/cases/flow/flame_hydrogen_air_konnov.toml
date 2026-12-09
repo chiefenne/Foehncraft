@@ -1,0 +1,104 @@
+# A laminar premixed hydrogen-air flame in one dimension (stage H0):
+# chemistry in the cells of a transient flow with the H2/O2 subset of the
+# Lund NH3 model (konnov-h2, 11 species, CC BY 4.0) and mixture-averaged
+# diffusion with the thermal diffusion of H and H2 (Soret).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/flame_hydrogen_air_konnov.toml
+#
+# A tube 0 < x < 4 mm of one row of 20 um cells: stoichiometric hydrogen
+# and air (29.59 % H2, 14.79 % O2, 55.62 % N2 by volume) at 298 K and
+# 1 atm flow in at x = 0 with 2.0 m/s, the far end is open. The start
+# fields are a flame front at x = 2 mm: fresh mixture upstream, the
+# products of complete reaction (H2O, N2) at 2300 K downstream, blended
+# over 0.1 mm. The flame burns into the fresh gas; its speed is the fuel
+# consumption, S_L = -(dm_H2/dt)/(A rho_u Y_H2,u), in `chemistry.csv`,
+# averaged over the second half of the run. c_p, lambda and mu are those of
+# the local mixture. Measured: 2.11 +- 0.11 m/s (the experimental target
+# fls_H2_1_5 of FFCM-2, Stanford, the mean of the measurements at
+# phi = 1.0, 298 K, 1 atm).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.004, 2.0e-5, 2.0e-5]
+cells = [200, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 298.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[energy]
+initial = "298 + 2002*0.5*(1 + tanh((x - 0.002)/0.0001))"
+density = "variable"
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+initial = { mass_fractions = { H2 = "0.02853*0.5*(1 - tanh((x - 0.002)/0.0001))", O2 = "0.2264*0.5*(1 - tanh((x - 0.002)/0.0001))", H2O = "0.2549*0.5*(1 + tanh((x - 0.002)/0.0001))" } }
+diffusion = "mixture-averaged"
+soret = true
+
+[chemistry]
+mechanism = "konnov-h2"
+min_temperature = 350.0
+
+[chemistry.flame_speed]
+fuel = "H2"
+inlet = "xmin"
+average_from = 0.5
+range = [2.0, 2.22]
+
+[initial]
+velocity = [2.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [2.0, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 298.0
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.02853, O2 = 0.2264 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymin]
+type = "slip-wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 1.0e-6
+steps = 1000
+
+[solver]
+outer_iterations = 20
+outer_tolerance = 1e-8
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+wall_csv = false

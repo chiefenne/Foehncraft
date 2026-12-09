@@ -239,6 +239,8 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/scalars.rs::mlp_limiter_bounds_the_oblique_step", what = "within ε of the bounds with c = 0.01, within 10⁻⁹ with c = 0, the face limiter outside" },
   { kind = "consistency", test = "crates/foehncraft-kernels/src/fv.rs::nishikawa_functions_are_bounded_and_smooth", what = "R3, R4 and R5 bounded at ε = 0 and smooth" },
   { kind = "consistency", test = "crates/foehncraft-flow/src/limiter.rs::a_strip_of_two_hexahedra_shares_four_vertices", what = "the vertex stencil of a small mesh" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/limiter.rs::a_vertex_on_a_periodic_pair_takes_the_cells_across", what = "on 3 x 4 cells periodic in y a vertex on the pair takes the cells of its twin vertex across the pair (four cells, as an inner vertex), so the limiter does not see where the pair lies; the own-side stencil stays for fields that jump across the pair (heat-flux mode)" },
+  { kind = "consistency", case = "flame_hydrogen_cellular_konnov", what = "a strip of the case (6 x 3.2 mm, periodic sides) with its start fields shifted by 8 of 32 cells across the pair: the temperature after 20 steps of 20 us is the shifted field to 3.5e-7 K (3.5 K after 20 steps of 40 us before the vertex stencil reached across the pair); judged by tools/check/periodic_sides.py" },
   { kind = "consistency", case = "tjunction_mixing", what = "θ of the T-junction within [−0.0019, 1.0015], the scalar difference converges at order 2.1 over three meshes", doc = "docs/gallery/flow.md#tjunction-mixing" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/scalars.rs::mlp_limiter_restart_continues_bit_identically", what = "ψ of the relaxation in restart.h5 (`scalar_psi_<name>`): a steady run continued from the middle ends bit-identically" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/cht_cycle.rs::steady_cht_restart_with_the_mlp_energy_limiter_is_bit_identical", what = "the energy's ψ in restart.h5 (`cht_psi`): a steady conjugate run continued from the middle ends bit-identically" },
@@ -1400,10 +1402,12 @@ evidence = [
   { kind = "manufactured", test = "crates/foehncraft-flow/tests/variable_density.rs::manufactured_solution_converges_at_second_order", what = "second order on hexahedra and polygons; SIMPLEC and the coupled algorithm on the same discrete solution" },
   { kind = "consistency", case = "vd_cavity_large_dt", what = "air in a cavity with walls at 960 K and 240 K: heat flow order 2.13, GCI 0.020 %; p₀ order 2.2, GCI 0.003 %", doc = "docs/gallery/energy.md#variable-density" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/variable_density.rs::variable_density_settings_are_checked", what = "the settings without a low-Mach meaning or not built yet are refused with their codes" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/periodic.rs::heated_duct_runs_with_periodic_sides", what = "the heated duct with a periodic pair in place of its slip walls: the same three one-dimensional balances and heat ledger, no BC031; a pair with a mass flow is refused (ENE006)" },
+  { kind = "consistency", case = "flame_hydrogen_cellular_konnov", what = "a strip of the case (variable density, species, chemistry; 6 x 3.2 mm) with periodic sides is translation invariant: start fields shifted by 8 of 32 cells across the pair give the shifted temperature to 3.5e-7 K after 20 steps of 20 us; the half strip between mirror planes releases the same heat to 4e-5; judged by tools/check/periodic_sides.py" },
 ]
 gaps = [
   "no reference-data case (a measured flow with a large temperature difference)",
-  "not yet with passive scalars, a restart, periodic meshes, convective outlets, wall mass fluxes or rotating zones (ENE006)",
+  "not yet with passive scalars, a restart of a steady run, a periodic pair with a driving or in the heat-flux mode (a pair without a driving, the sides of a channel, runs since 2026-12-09), convective outlets, wall mass fluxes or rotating zones (ENE006)",
   "the turbulence outlet value ⅔ρk uses the reference density",
 ]
 
@@ -1508,7 +1512,7 @@ evidence = [
 ]
 gaps = [
   "across a steady normal shock the total enthalpy is kept (the nozzle of compressible.boundaries) and a closed shock tube keeps its total energy (compressible.hybrid_flux); across the oblique shock of the wedge (V5, stage AS3c) the total enthalpy is not measured",
-  "the work of the viscous stress is checked as a sum (the lid cavity), not as a field: a Couette flow heated by its friction needs a periodic mesh, which the variable density does not run on",
+  "the work of the viscous stress is checked as a sum (the lid cavity), not as a field: a Couette flow heated by its friction needs a periodic mesh, which the all-speed form does not run on",
   "the terms of the total energy are explicit in the outer iteration: a time step takes three outer iterations below an acoustic Courant number of one and eight to twelve above it; one diverges",
   "the first-law table of the total energy (compressible.moving_mesh, stage AS4) adds the rates at the ends of the time steps: with BDF2 its sum over a run differs from the change of the total energy of the fields by about half the change of one step (0.30056 J against 0.30021 J for the compression of the closed cylinder); with BDF1 the two agree to round-off",
   "no reference-data case",
@@ -2927,6 +2931,7 @@ evidence = [
   { kind = "reference-data", test = "crates/foehncraft-flow/src/species.rs::binary_diffusion_of_methane_in_nitrogen", what = "D of CH4-N2 at 298 K within 6 % of the measured 2.15e-5 m2/s (Marrero and Mason 1972)" },
   { kind = "consistency", test = "crates/foehncraft-flow/src/species.rs::nasa_polynomials_give_the_formation_enthalpy", what = "the NASA-7 enthalpy of formation of CH4 within 0.2 % of the Active Thermochemical Tables, c_p continuous at the middle temperature" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/ranks.rs::flow_on_ranks_is_bitwise_one_rank", what = "three species with mixture properties and the energy equation on 1 to 4 ranks, bitwise one rank" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/species.rs::the_accounts_close_where_cells_fall_back_to_first_order", what = "a steep CH4 front in N2 with a large time step: cells whose BDF2 row falls back to first order (bounded BDF2, D28) are booked at first order in the storage, so the species and element accounts of the step close to 1e-13 (before the fix of 2026-12-09 the accounts of a step of a 2D hydrogen front were out by up to 2e-2 of the element flow)" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/species.rs::the_reader_refuses_broken_species_tables", what = "SPE001 for unknown species, missing inlet compositions, fractions above one, mixture properties without energy, boundary tables without [species]" },
 ]
 gaps = [
@@ -2935,7 +2940,7 @@ gaps = [
   "one fluid region: no solids, porous regions or several fluids with species (SPE002)",
   "the mixture is evaluated on the host once per outer iteration (as the energy properties); its device kernel follows with SF2; not run on a GPU in this PR",
   "the MLP limiter lets mass fractions leave [0, 1] by its smooth-extremum allowance (a few 1e-6 in the jet); strictly bounded (limiter_epsilon = 0) stalls the steady residual",
-  "the ledger takes the linear-upwind reconstruction without the clip of bounded = true, and the bounded BDF2 fallback is not booked in the storage",
+  "the ledger takes the linear-upwind reconstruction without the clip of bounded = true (the first-order fallback of the bounded BDF2 is booked in the storage since 2026-12-09)",
   "no measured reference case of turbulent mixing yet (a jet with measured mass fractions)",
   "on ranks (parallel.run-ranks-species) without a closed volume and without chemistry in the cells",
 ]
@@ -3013,14 +3018,88 @@ evidence = [
   { kind = "consistency", run = "Tesla T4 (sm_75), tools/notebooks/sf2_chemistry_colab.ipynb, 2026-11-25", doc = "docs/gallery/species.md#reacting-flow-cells", what = "example chemistry_gpu: 4096 methane-air cells (900 to 2400 K, fresh, half and fully burnt) over one flow step, end states and step counts bitwise equal on CPU and GPU for GRI-Mech 3.0 and Jones-Lindstedt; GPU 1.7x (GRI) and 8.5x (Jones-Lindstedt) faster per cell than the 2 Colab CPU cores" },
 ]
 gaps = [
-  "first-order Lie splitting at the first outer iteration of each step: on 100 um cells halving the time step from 10 to 5 us raises the GRI-Mech flame speed at 4 ms from 0.264 to 0.285 m/s; no Strang splitting yet",
-  "species diffusion is Fickian with constant Lewis numbers per species (no mixture-averaged or multicomponent diffusion, no thermal diffusion); on 100 um cells Lewis 1 for every species gives 0.29 m/s for the GRI-Mech flame, the species Lewis numbers 0.33 m/s",
+  "first-order Lie splitting at the first outer iteration of each step (the default): on 100 um cells halving the time step from 10 to 5 us raises the GRI-Mech flame speed at 4 ms from 0.264 to 0.285 m/s; splitting = \"balanced\" (chemistry.balanced_splitting, D438) removes the step from a steady flame, checked on hydrogen flames only; no Strang splitting",
+  "the methane flames use Fickian diffusion with constant Lewis numbers per species (mixture-averaged diffusion with thermal diffusion came with stage H0, species.mixture_averaged, and is checked on hydrogen only; no multicomponent diffusion); on 100 um cells Lewis 1 for every species gives 0.29 m/s for the GRI-Mech flame, the species Lewis numbers 0.33 m/s",
   "the first steps after the start fields are out of mass balance by up to 6e-4 (BAL001 warning) while the flow adjusts to the expansion; 1e-7 later",
   "the energy balance books the convected enthalpy with the fluid's c_p, not the mixture's: its imbalance shows about 26 % in a flame although the temperature equation uses the mixture c_p",
   "laminar flames transient only (CHM003 for steady laminar runs; turbulent flames are chemistry.turbulent, SF3), no sprays with chemistry",
   "not on ranks: the variable density it needs (stage 7c) is not on ranks yet",
   "GPU checked on one device only, the Tesla T4 (sm_75); one thread per cell with a dense Jacobian makes GRI-Mech 3.0 only 1.7x faster than 2 CPU cores (register spill; a block per cell or a sparse Jacobian would be needed); the flame cases themselves have not run with backend = \"cuda\"",
   "the burning velocity oscillates by a few per cent as the flame crosses cells (period dx/(S_L - u_inlet)); the case averages over the second half of the run",
+]
+
+[[feature]]
+id = "chemistry.hydrogen"
+area = "Flow models"
+title = "Hydrogen and ammonia chemistry of the Lund model with pressure-dependent (PLOG) rates (stage H0)"
+switch = "[chemistry] mechanism = \"konnov-h2\" | \"konnov-nh3\""
+decisions = ["D430", "D431", "D120"]
+model = true
+evidence = [
+  { kind = "reference-data", case = "flame_hydrogen_air_konnov", what = "stoichiometric H2-air at 298 K, 1 atm, konnov-h2 with mixture-averaged diffusion and Soret, 20 um cells: consumption speed 2.097 m/s (2.102 m/s with 0.5 us steps on 20 um and on 10 um cells; mean over 0.5 to 1 ms) against the measured 2.11 +- 0.11 m/s (FFCM-2 experimental target fls_H2_1_5); band of the case [2.00, 2.22] m/s" },
+  { kind = "reference-data", test = "crates/foehncraft-flow/src/chemistry/tests.rs::adiabatic_flame_temperature_of_hydrogen_and_air", what = "stoichiometric H2-air from 298.15 K at 1 atm: Gibbs equilibrium at fixed enthalpy within 25 K of 2400 K (Glassman & Yetter 2008)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/chemistry.rs::pressure_dependent_rates_interpolate_in_ln_p", what = "PLOG: the rates of the listed pressures (a sum of terms at one pressure), ln k linear in ln P between them (the geometric mean at the mean of ln P), the end values outside, and dk/dT and dk/d[M] against central differences" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::the_jacobian_of_the_hydrogen_and_ammonia_mechanisms_matches_finite_differences", what = "the analytic Jacobian of konnov-h2 and konnov-nh3 (13 PLOG reactions) against central differences at 1000 and 1700 K, 1 and 20 atm, row-scaled error below 1e-4" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::hydrogen_and_ammonia_reactions_stop_at_the_gibbs_equilibrium", what = "every reversible reaction of both mechanisms, PLOG included, has a net rate below 1e-6 of its forward rate at the Gibbs equilibrium at 2000 K, 1 and 20 atm" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::hydrogen_and_ammonia_reactors_end_at_the_equilibrium", what = "H2-air from 1100 K and NH3/H2-air from 1500 K ignite, end within 0.5 K and 2e-4 in mole fraction of their equilibrium, elements conserved to 1e-9" },
+  { kind = "consistency", case = "flame_hydrogen_air_phi04_konnov", what = "planar H2-air at phi = 0.4, 0.1 mm cells, balanced splitting with 20 us steps and two passes: 0.2057 m/s, burnt gas at the adiabatic 1427 K within 2 K, elements to 1e-8 of the inflow" },
+  { kind = "consistency", case = "flame_hydrogen_cellular_konnov", what = "2D lean H2-air at phi = 0.4 from a front with three sine waves, periodic sides, balanced splitting with two passes, 40 ms: 0.557 m/s over 12 to 40 ms, 2.71 times the planar flame of the same cells and step (0.2057 m/s), between 2.2 and 3.0 times; front 1.4 to 2.3 times the width; burnt gas up to 1580 K against the adiabatic 1427 K; 40 us steps give 0.548 m/s (+1.6 %)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::the_hydrogen_and_ammonia_mechanisms_load", what = "11 species and 39 reactions, 35 species and 346 reactions with 13 PLOG reactions sorted by pressure, N2 last" },
+]
+gaps = [
+  "no measured ignition delays of hydrogen or ammonia yet: the reactor cases carry regression bands of the code (0.207 ms for H2-air from 1000 K, 36 us for NH3/H2-air from 1400 K at 10 atm)",
+  "no measured lean hydrogen burning velocity with a band yet: the phi = 0.5 flame gives its speed without a band (the stretch corrections of the published measurements scatter)",
+  "Chebyshev rates and specific colliders (+N2) are still refused (CHM001); PLOG takes the total concentration as [M] (no efficiencies), as the CHEMKIN form",
+  "the adiabatic flame temperature reference (Glassman & Yetter) is to be re-read against the book",
+  "the cellular flame of H1 is 2D on 7 points per thermal thickness (published direct simulations use 10) in a channel of 12 mm, about 17 thermal thicknesses (published runs use about 100; 62 mm here would take about 70 hours on three cloud cores), 40 ms (about 12 flame times, published runs average over 50 and more) (the means over 12 to 26 and 26 to 40 ms differ by 3 %); no measured band for cell sizes or the gain of the front",
+  "the element accounts of a step of the 2D cellular front close to 2e-8 at 40 ms (1e-8 at 4 ms) of the element flow with eight outer iterations (5e-12 with 24); the forced reactor falls back to the reactor alone in none of the 18.8 M cell steps counted with 20 us steps (the first 4 ms in the check, 24 to 40 ms of the run; 1.1e-3 of them with 40 us steps, CHM002)",
+  "with splitting = \"lie\" (the default) the chemistry is split from the transport to first order in the time step: lean hydrogen flames burn 5 % slow at phi = 0.5 with 5 us steps and 9 % slow at phi = 0.4 with 20 us against the speed extrapolated to a zero step; splitting = \"balanced\" removes the step from a steady flame (chemistry.balanced_splitting, D438)",
+]
+
+[[feature]]
+id = "chemistry.balanced_splitting"
+area = "Flow models"
+title = "Balanced splitting of transport and chemistry in a laminar flame: the reactor of each cell forced by the transport rate, in two passes per step (D438)"
+switch = "[chemistry] splitting = \"balanced\", passes"
+decisions = ["D438"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/chemistry.rs::a_forced_reactor_follows_the_rate_plus_the_forcing", what = "A -> B at k = 10 1/s with a constant forcing c = 2 1/s ends at the exact Y_A = c/k + (1 - c/k) e^(-5) to 1e-6, also from a start at Y_A = -0.1 (the forced reactor does not clip its start); a forcing equal to minus the rate keeps the state to 1e-12; no forcing gives the bits of react_cell, which clips the start at zero" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/flow.rs::the_forcing_is_the_transport_rate_of_the_last_step", what = "the forcing of a step is (z^n - z^(n-1))/dt - S of the step before; a repeated step keeps the step before; the first step, a step after a gap and a step back have none" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/flow.rs::a_forced_reactor_that_ends_below_zero_is_overdrawn", what = "the range check: a forced reactor that ends below -1e-6 and below its start falls back to the reactor alone; a small undershoot, or a species below zero that the reactions are repaying, does not" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::chemistry_cases_are_checked", what = "splitting = \"balanced\" with a turbulence-chemistry interaction, a GPU backend or the all-speed form ends in CHM003; an unknown splitting, passes outside 1 to 3 and passes with Lie splitting end in CHM001" },
+  { kind = "consistency", case = "flame_hydrogen_air_phi04_konnov", what = "the planar lean H2-air flame at phi = 0.4 (konnov-h2, mixture-averaged diffusion with Soret, 0.1 mm cells, 50 ms, two passes): 0.2058, 0.2057 and 0.2057 m/s with 40, 20 and 10 us steps (0.05 % over a factor 4 in the step), elements conserved to 1e-8 of the inflow, no mass fraction below -1e-7; Lie splitting gives 0.170, 0.188 and 0.197 m/s and extrapolates linearly to 0.207 m/s at a zero step; judged by tools/check/chemistry_splitting.py" },
+  { kind = "consistency", case = "flame_hydrogen_air_phi04_konnov", what = "Galilean invariance: with the inflow at 0.35 or 0.05 m/s the planar flame moves across the mesh at 0.15 m/s; with 40 us steps and two passes it burns -0.5 % (receding) and +0.6 % (advancing) against the standing flame, limit 1.5 %, no mass fraction below -1e-6 (one pass: -4.7 % and +4.2 %, atomic hydrogen down to -1.1e-5 ahead of the receding front; Lie -0.9 % and +0.8 %); judged by tools/check/chemistry_splitting.py" },
+  { kind = "consistency", case = "flame_hydrogen_air_lean_konnov", what = "the lean H2-air flame at phi = 0.5 on 20 um cells (15 ms) with splitting = \"balanced\": 0.47435, 0.47442 and 0.47445 m/s with 20, 10 and 5 us (0.02 % over a factor 4); Lie gives 0.430, 0.453, 0.465 m/s with 10, 5, 2.5 us and extrapolates to 0.476 m/s; judged by tools/check/chemistry_splitting.py --full" },
+  { kind = "consistency", case = "flame_hydrogen_cellular_konnov", what = "the 2D cellular lean H2-air flame of H1 (0.5 m/s inflow, two passes) over 2 to 4 ms: 0.559 m/s with 40 us steps and 0.556 m/s with 20 us (0.5 %; one pass 1.6 %); over 4 to 12 ms Lie splitting with 40 us gives 0.359 m/s against 0.431 m/s with balanced splitting (17 % slow, as the planar flame); with one pass and a reactor start clipped at zero atomic hydrogen stood below -1e-6 in 400 to 2100 of the 19 200 cells of every written field, with two passes and the unclipped start at most 61 cells with 40 us steps (atomic hydrogen -4e-6, 3 % of its peak, at 40 ms) and none with 20 us steps over the whole 40 ms (-8e-7, 0.6 %)" },
+  { kind = "consistency", case = "flame_hydrogen_air_phi04_konnov", what = "restart: the planar phi = 0.4 flame continued from a restart file at 12 ms (its first step forced by c = -R(z^n)) keeps the fuel consumption of the 25 steps after the restart within 0.1 % of the run without a restart (limit 2 %); the reactor alone in that step had put the cellular flame 52 % low and then 17 % high; judged by tools/check/chemistry_splitting.py" },
+]
+gaps = [
+  "CPU threads only: the GPU reactor has no forcing yet (CHM003 with a GPU backend); laminar flames and the low-Mach density only (interaction = \"laminar\"; the all-speed form is refused)",
+  "the first pass of the first step of a new run takes the reactor alone; the first step after a restart takes c = -R(z^n), the balance of a steady flame: a restarted run is not bitwise the run without the restart (the planar flame stays within 0.1 %)",
+  "the forcing is constant over a step: a front that moves across the mesh keeps an error of the order of the change of its transport within the step (0.6 % at 0.15 m/s and 40 us with two passes, as Lie splitting); ahead of a trough of the cellular flame that recedes fast, atomic hydrogen undershoots zero by up to 3 % of its peak with 40 us steps and about 20 cells per step overdraw a radical and take the reactor alone (1.1e-3 of the cell steps, CHM002); with 20 us 0.6 % and no fallback in the steps counted, so the cellular case runs with 20 us; the second pass costs about 20 % of the run time; a model problem with stiff transport and stiff chemistry decays slowly (by b dt/(1 + b dt) per step for a diffusion number b dt) where Lie decays at once",
+  "checked on lean hydrogen flames only; the methane flames of gallery 298 still run with Lie splitting",
+]
+
+[[feature]]
+id = "species.mixture_averaged"
+area = "Flow models"
+title = "Mixture-averaged species diffusion with the thermal diffusion of H and H2 (stage H0)"
+switch = "[species] diffusion = \"mixture-averaged\", soret"
+decisions = ["D432"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/species.rs::mixture_averaged_coefficients_reduce_to_the_binary_ones", what = "for two species D_km = D W_j/W-bar, which gives back Fick's law j = -rho D grad Y exactly (to 1e-9 with the mole-fraction floor); with three species (1 - X_k)/(1 - Y_k) D_km lies between the binary values" },
+  { kind = "reference-data", test = "crates/foehncraft-kernels/src/species.rs::pair_diffusion_is_the_binary_coefficient", what = "the pair constants give the Chapman-Enskog binary coefficient; H2-N2 at 293 K within 10 % of 0.77 cm2/s (Marrero & Mason 1972)" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/species.rs::the_recursion_of_the_collision_integrals_holds", what = "A* and C* from the Omega(1,1)* recursion within their known ranges" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/species.rs::hydrogen_moves_towards_the_heat", what = "the thermal diffusion factor of H2 in N2 at 300 K is negative (towards the heat) and antisymmetric" },
+  { kind = "reference-data", case = "flame_hydrogen_air_konnov", what = "the stoichiometric H2-air flame at its measured speed (chemistry.hydrogen), which depends on the fast diffusion of H2 and H" },
+  { kind = "consistency", case = "flame_hydrogen_air_lean_konnov", what = "the lean H2-air flame at phi = 0.5 (the base flame of the cellular flame of H1): a steady 1D flame with elements conserved; its speed is reported without a band: 0.453 m/s with 5 us steps over 7.5 to 15 ms, 0.430 and 0.465 m/s with 10 and 2.5 us (first order in the step, 0.476 m/s extrapolated)" },
+]
+gaps = [
+  "the W-bar, Soret and correction-velocity parts are explicit at the last iterate (a cell source); the boundary faces carry only the implicit Fickian part",
+  "no polar corrections of the binary coefficients (H2O pairs, the Stockmayer potential of the TRANSPORT package) and no Dufour effect",
+  "not coupled to spray evaporation (refused) and checked on 1D laminar flames only; the pure-species conductivity stays the Eucken mean of SF1",
 ]
 
 [[feature]]

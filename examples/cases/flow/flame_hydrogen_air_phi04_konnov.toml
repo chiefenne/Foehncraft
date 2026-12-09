@@ -1,0 +1,116 @@
+# The planar lean hydrogen-air flame at phi = 0.4 in one dimension (stage
+# H1): the reference of the cellular flame `flame_hydrogen_cellular_konnov`,
+# with its cells (0.1 mm), its time step (20 us), its coupling of transport
+# and chemistry and its solver settings, so that the ratio of the two
+# burning speeds compares like with like.
+# konnov-h2 (the H2/O2 part of the Lund NH3 model, CC BY 4.0),
+# mixture-averaged diffusion and the thermal diffusion of H and H2 (Soret).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/flame_hydrogen_air_phi04_konnov.toml
+#
+# A tube 0 < x < 12 mm of one row of 0.1 mm cells: hydrogen and air at
+# phi = 0.4 (14.4 % H2 by volume) at 298 K and 1 atm flow in at x = 0 with
+# 0.2 m/s, the far end is open. The start fields are a flame front at
+# x = 4 mm with the products of complete reaction at 1400 K downstream,
+# blended over 0.3 mm. The burning speed is the fuel consumption in
+# `chemistry.csv`, averaged over the second half of the 50 ms run (about
+# 15 flame times l_F/S_L): 0.2057 m/s.
+#
+# Balanced splitting (`[chemistry] splitting = "balanced"`, two reactor
+# passes per step): the reactor of each cell carries the transport rate,
+# so that the flame does not depend on the step: 0.2058, 0.2057 and 0.2057 m/s
+# with 40, 20 and 10 us steps. With splitting = "lie" (the reactor alone,
+# first order in the step) the same flame burns at 0.170, 0.188 and 0.197 m/s.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.012, 1.0e-4, 1.0e-4]
+cells = [120, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 298.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[energy]
+initial = "298 + 1102*0.5*(1 + tanh((x - 0.004)/0.0003))"
+density = "variable"
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+initial = { mass_fractions = { H2 = "0.011603*0.5*(1 - tanh((x - 0.004)/0.0003))", O2 = "0.23022 - 0.09209*0.5*(1 + tanh((x - 0.004)/0.0003))", H2O = "0.10369*0.5*(1 + tanh((x - 0.004)/0.0003))" } }
+diffusion = "mixture-averaged"
+soret = true
+
+[chemistry]
+mechanism = "konnov-h2"
+min_temperature = 350.0
+splitting = "balanced"
+
+[chemistry.flame_speed]
+fuel = "H2"
+inlet = "xmin"
+average_from = 0.5
+
+[initial]
+velocity = [0.2, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.2, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 298.0
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.011603, O2 = 0.23022 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymin]
+type = "slip-wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 2.0e-5
+steps = 2500
+
+# eight outer iterations per step close the mass of each step to 2e-6 of
+# the flow in the first steps and below 1e-7 once the flame has formed (six
+# leave 1e-5 and fail the mass check at the end; twenty reach 1e-8 at two
+# and a half times the cost); the planar flame burns the same to 0.02 %
+[solver]
+outer_iterations = 8
+outer_tolerance = 1e-8
+
+[balance]
+tolerance_step = 3.0e-6
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+wall_csv = false
