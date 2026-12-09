@@ -1,1 +1,1 @@
-// go 2026-12-09 04:55 Vienna, attempt 11: from run 48208392080's cold state, coupled with local steps (pseudo_time.momentum = false), T0 ramp first order, then second order
+// go 2026-12-09 05:20 Vienna, attempt 12: from run 48208392080's cold state, 1500 cold iterations with the global step, then T0 ramp first order, then second order
