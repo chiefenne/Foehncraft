@@ -1,0 +1,31 @@
+# The afterburner plume hero case on the coarse mesh of jet_plume.py
+# (--coarse --wide, 171 400 cells, about two times cheaper per iteration) on
+# a GitHub runner, beside the run on the case's mesh. Lives only on branch
+# afterburner-hero-image, never merged.
+#
+# It starts ONLY when a push changes .github/afterburner-coarse.go.
+name: Afterburner coarse run
+
+on:
+  push:
+    branches: [afterburner-hero-image]
+    paths: [".github/afterburner-coarse.go"]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: afterburner-coarse-run
+  cancel-in-progress: true
+
+jobs:
+  run:
+    uses: ./.github/workflows/afterburner-run-core.yml
+    with:
+      artifact: afterburner_plume_mach2_coarse
+      mesh_args: "--coarse --wide"
+      # The solver of dev-integration (stage AS9a: the pseudo-time step per
+      # cell, solution limits; k-omega SST of AS8) at the full nozzle state
+      # from the start expressions of the case, in one stage.
+      stages: "1408349:1709.7:3000:2:global"

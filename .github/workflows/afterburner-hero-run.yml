@@ -1,0 +1,29 @@
+# The afterburner plume hero case on the mesh of the case file
+# (examples/cases/flow/afterburner_plume_mach2.toml, jet_plume.py --wide, 381 500 cells) on a
+# GitHub runner. Lives only on branch afterburner-hero-image, never merged.
+#
+# It starts ONLY when a push changes .github/afterburner-run.go: the owner's
+# go is that file. Pushes of the case or the workflows start nothing.
+name: Afterburner hero run
+
+on:
+  push:
+    branches: [afterburner-hero-image]
+    paths: [".github/afterburner-run.go"]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: afterburner-hero-run
+  cancel-in-progress: true
+
+jobs:
+  run:
+    uses: ./.github/workflows/afterburner-run-core.yml
+    with:
+      artifact: afterburner_plume_mach2
+      mesh_args: "--wide"
+      # one stage at the full nozzle state of the case (start expressions)
+      stages: "1408349:1709.7:4000:2:global"

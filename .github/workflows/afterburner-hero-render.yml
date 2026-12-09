@@ -1,0 +1,85 @@
+# Renders the hero image of the afterburner plume run with MurmelCraft's own
+# tools (clean room: no ParaView) and pushes the picture and the small result
+# files to branch afterburner-hero-results, so they can be fetched with git
+# (the artifact storage is not reachable from every machine).
+# Lives only on branch afterburner-hero-image, which is never merged.
+#
+# Starts when a push changes .github/afterburner-render.go; its first line is
+# the id of the run whose artifact is drawn, its second line the artifact's
+# name (default afterburner_plume_mach2, pictures to branch
+# afterburner-hero-results; afterburner_plume_mach2_<x> to branch
+# afterburner-<x>-results, as coarse and trial).
+name: Afterburner hero render
+
+on:
+  push:
+    branches: [afterburner-hero-image]
+    paths: [".github/afterburner-render.go"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run id
+        run: |
+          echo "RUN_ID=$(head -n1 .github/afterburner-render.go | tr -dc 0-9)" >> "$GITHUB_ENV"
+          name=$(sed -n 2p .github/afterburner-render.go | tr -dc 'a-z0-9_')
+          echo "ARTIFACT=${name:-afterburner_plume_mach2}" >> "$GITHUB_ENV"
+          case "$name" in afterburner_plume_mach2_*) b="afterburner-${name#afterburner_plume_mach2_}-results";; *) b=afterburner-hero-results;; esac
+          echo "RESULTS_BRANCH=$b" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT }}
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          path: output/afterburner_plume_mach2
+      - name: Software Vulkan (lavapipe)
+        run: sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers libvulkan1
+      - uses: actions/checkout@v4
+        with:
+          repository: chiefenne/MurmelCraft
+          ref: main
+          path: murmelcraft
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build MurmelCraft
+        run: cd murmelcraft && cargo build --release -p murmel-cli --locked
+      - name: Render
+        run: |
+          ls -la output/afterburner_plume_mach2 output/afterburner_plume_mach2/failed 2>/dev/null || true
+          m=murmelcraft/target/release/murmel
+          if [ -f output/afterburner_plume_mach2/fields.vtkhdf ]; then
+            $m run --script tools/render/afterburner_hero.json | tee render.json
+            # Check picture (not the hero): Mach number with legend and axes, to see the shock cells.
+            $m run --script tools/render/afterburner_mach.json | tee render_mach.json || true
+          fi
+          # A failed stage: the temperature of its last restart file, with legend and axes.
+          if [ -f output/afterburner_plume_mach2/failed/fields.vtkhdf ]; then
+            $m run --script tools/render/afterburner_failed.json | tee render_failed.json || true
+            $m run --script tools/render/afterburner_failed_mach.json | tee render_failed_mach.json || true
+            $m run --script tools/render/afterburner_failed_pressure.json | tee render_failed_pressure.json || true
+          fi
+          ls *.png
+      - name: Push the picture and the small files
+        run: |
+          mkdir -p /tmp/res && cp ./*.png ./render*.json /tmp/res/
+          [ -d output/afterburner_plume_mach2/failed ] && mkdir -p /tmp/res/failed && find output/afterburner_plume_mach2/failed -maxdepth 1 -type f ! -name '*.vtkhdf' ! -name '*.h5' -exec cp {} /tmp/res/failed/ \;
+          cd output/afterburner_plume_mach2
+          cp -r logs /tmp/res/ 2>/dev/null || true
+          for f in flow.md flow.json result.json checks.json balance.csv boundaries.csv residuals.csv line_axis.csv case.resolved.toml; do
+            [ -f "$f" ] && cp "$f" /tmp/res/
+          done
+          cd "$GITHUB_WORKSPACE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan "$RESULTS_BRANCH"
+          git rm -rq --cached . && find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r /tmp/res/. .
+          git add -A
+          git commit -qm "Afterburner render of run $RUN_ID ($ARTIFACT)"
+          git push -f origin "$RESULTS_BRANCH"
