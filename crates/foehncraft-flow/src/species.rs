@@ -975,41 +975,66 @@ impl Link {
         let nf = self.owner.len();
         let p = self.pressure;
         let soret = self.res.section.soret;
-        let (pairs, face, y_cell, y_bface) =
-            (&self.diff_pairs, &self.face, &self.y_cell, &self.y_bface);
+        let (pairs, y_cell, y_bface) = (&self.diff_pairs, &self.y_cell, &self.y_bface);
         let (owner, neighbour, weight) = (&self.owner, &self.neighbour, &self.weight);
-        // ρ D_km and Θ_k per face (species-major below)
-        let per_face: Vec<([f64; ks::MAX_SPECIES], [f64; ks::MAX_SPECIES])> = (0..nf)
-            .into_par_iter()
-            .map(|f| {
+        // ρ D_km and Θ_k at the cells, interpolated to the interior faces
+        // like the state; a boundary face is evaluated at its own state
+        // where it differs from its cell's (inlets), else it takes the
+        // cell's values (symmetry planes, walls, outlets)
+        let nc = tc.len();
+        let (cell, face) = (&self.cell, &self.face);
+        let point = |yy: &[f64], t: f64, molar_mass: f64, d: &mut [f64], th: &mut [f64]| {
+            ks::mixture_diffusion(sp, pairs, yy, t, p, d, soret.then_some(th));
+            // ρ = p W̄/(R T)
+            let rho = p * molar_mass / (ks::R * t);
+            for v in d.iter_mut() {
+                *v *= rho;
+            }
+        };
+        let mut dc = vec![0.0; nc * n];
+        let mut thc = vec![0.0; nc * n];
+        dc.par_chunks_mut(n)
+            .zip(thc.par_chunks_mut(n))
+            .enumerate()
+            .for_each(|(c, (d, th))| {
                 let mut yy = [0.0; ks::MAX_SPECIES];
-                let t = if f < ni {
-                    let (o, nn) = (owner[f] as usize, neighbour[f] as usize);
-                    let w = weight[f];
-                    for (v, y) in yy.iter_mut().zip(y_cell) {
-                        *v = w * y[o] + (1.0 - w) * y[nn];
-                    }
-                    w * tc[o] + (1.0 - w) * tc[nn]
-                } else {
-                    for (v, y) in yy.iter_mut().zip(y_bface) {
-                        *v = y[f - ni];
-                    }
-                    tb[f - ni]
-                };
-                let mut d = [0.0; ks::MAX_SPECIES];
-                let mut th = [0.0; ks::MAX_SPECIES];
-                let theta = soret.then_some(&mut th[..n]);
-                ks::mixture_diffusion(sp, pairs, &yy[..n], t, p, &mut d[..n], theta);
-                // ρ = p W̄/(R T)
-                let rho = p * face[f].molar_mass / (ks::R * t);
-                for v in &mut d[..n] {
-                    *v *= rho;
+                for (v, y) in yy.iter_mut().zip(y_cell) {
+                    *v = y[c];
                 }
-                (d, th)
-            })
-            .collect();
+                point(&yy[..n], tc[c], cell[c].molar_mass, d, th);
+            });
+        let mut df = vec![0.0; nf * n];
+        let mut thf = vec![0.0; nf * n];
+        df.par_chunks_mut(n)
+            .zip(thf.par_chunks_mut(n))
+            .enumerate()
+            .for_each(|(f, (d, th))| {
+                let o = owner[f] as usize;
+                let (co, to) = (&dc[o * n..(o + 1) * n], &thc[o * n..(o + 1) * n]);
+                if f < ni {
+                    let nn = neighbour[f] as usize;
+                    let w = weight[f];
+                    let (cn, tn) = (&dc[nn * n..(nn + 1) * n], &thc[nn * n..(nn + 1) * n]);
+                    for k in 0..n {
+                        d[k] = w * co[k] + (1.0 - w) * cn[k];
+                        th[k] = w * to[k] + (1.0 - w) * tn[k];
+                    }
+                    return;
+                }
+                let fb = f - ni;
+                if tb[fb] == tc[o] && (0..n).all(|k| y_bface[k][fb] == y_cell[k][o]) {
+                    d.copy_from_slice(co);
+                    th.copy_from_slice(to);
+                } else {
+                    let mut yy = [0.0; ks::MAX_SPECIES];
+                    for (v, y) in yy.iter_mut().zip(y_bface) {
+                        *v = y[fb];
+                    }
+                    point(&yy[..n], tb[fb], face[f].molar_mass, d, th);
+                }
+            });
         self.rho_d = (0..n)
-            .map(|k| per_face.iter().map(|(d, _)| d[k]).collect())
+            .map(|k| (0..nf).map(|f| df[f * n + k]).collect())
             .collect();
         // the explicit fluxes of the interior faces
         let nt = n - 1;
@@ -1020,7 +1045,7 @@ impl Link {
             let (o, nn) = (owner[f] as usize, neighbour[f] as usize);
             let w = weight[f];
             let g = self.dgeo[f];
-            let (d, th) = &per_face[f];
+            let (d, th) = (&df[f * n..(f + 1) * n], &thf[f * n..(f + 1) * n]);
             let dlnw = (cell[nn].molar_mass / cell[o].molar_mass).ln();
             let dlnt = (tc[nn] / tc[o]).ln();
             let wf = face[f].molar_mass;
@@ -1106,6 +1131,7 @@ impl Link {
             .collect();
         let (owner, neighbour, weight, y_bface) =
             (&self.owner, &self.neighbour, &self.weight, &self.y_bface);
+        let cell = &self.cell;
         self.face = (0..nf)
             .into_par_iter()
             .map(|f| {
@@ -1118,10 +1144,18 @@ impl Link {
                     }
                     w * tc(o) + (1.0 - w) * tc(nn)
                 } else {
-                    for (v, y) in yy.iter_mut().zip(y_bface) {
-                        *v = y[f - ni];
+                    let (fb, o) = (f - ni, owner[f] as usize);
+                    let tb = t.map_or(tf, |(_, tb)| tb[fb]);
+                    // a boundary face in the state of its cell (symmetry
+                    // planes, walls, outlets): the same mixture, no new
+                    // evaluation (the same bits)
+                    if tb == tc(o) && (0..n).all(|k| y_bface[k][fb] == y_cell[k][o]) {
+                        return cell[o];
                     }
-                    t.map_or(tf, |(_, tb)| tb[f - ni])
+                    for (v, y) in yy.iter_mut().zip(y_bface) {
+                        *v = y[fb];
+                    }
+                    tb
                 };
                 ks::mixture_with(sp, pairs, &yy[..n], tfv)
             })

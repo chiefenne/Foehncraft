@@ -327,32 +327,43 @@ pub fn mixture_diffusion(
         wbar += x[i] * sp[i].molar_mass;
     }
     let t15 = t * sqrt(t);
+    // one evaluation per pair: D_kj = D_jk
+    let want_theta = theta.is_some();
+    let mut num = [0.0; MAX_SPECIES];
+    let mut den = [0.0; MAX_SPECIES];
+    let mut th = [0.0; MAX_SPECIES];
     for k in 0..n {
         if sp[k].is_condensed() {
-            d[k] = 0.0;
-            if let Some(th) = theta.as_deref_mut() {
-                th[k] = 0.0;
-            }
             continue;
         }
-        let mut num = 0.0;
-        let mut den = 0.0;
-        let mut th = 0.0;
-        let light = sp[k].molar_mass < LIGHT_SPECIES && theta.is_some();
-        for j in 0..n {
-            if j == k || sp[j].is_condensed() {
+        for j in k + 1..n {
+            if sp[j].is_condensed() {
                 continue;
             }
-            let pp = &pairs[k * n + j];
-            num += x[j] * sp[j].molar_mass;
-            den += x[j] / pair_diffusion(pp, t, t15, p);
-            if light {
-                th += pair_thermal_factor(pp, t) * x[k] * x[j];
+            let inv = 1.0 / pair_diffusion(&pairs[k * n + j], t, t15, p);
+            num[k] += x[j] * sp[j].molar_mass;
+            num[j] += x[k] * sp[k].molar_mass;
+            den[k] += x[j] * inv;
+            den[j] += x[k] * inv;
+            if want_theta {
+                let xx = x[k] * x[j];
+                if sp[k].molar_mass < LIGHT_SPECIES {
+                    th[k] += pair_thermal_factor(&pairs[k * n + j], t) * xx;
+                }
+                if sp[j].molar_mass < LIGHT_SPECIES {
+                    th[j] += pair_thermal_factor(&pairs[j * n + k], t) * xx;
+                }
             }
         }
-        d[k] = num / (wbar * den);
+    }
+    for k in 0..n {
+        d[k] = if sp[k].is_condensed() {
+            0.0
+        } else {
+            num[k] / (wbar * den[k])
+        };
         if let Some(tv) = theta.as_deref_mut() {
-            tv[k] = th;
+            tv[k] = if sp[k].is_condensed() { 0.0 } else { th[k] };
         }
     }
 }
