@@ -1305,11 +1305,6 @@ fn compressible_settings_are_checked() {
         ),
         (
             "[solver]\n",
-            "[turbulence]\nmodel = \"k-omega-sst\"\n\n[solver]\n",
-            "turbulence model",
-        ),
-        (
-            "[solver]\n",
             "[gravity]\nvector = [0.0, -9.81, 0.0]\n\n[solver]\n",
             "gravity",
         ),
@@ -1329,6 +1324,15 @@ fn compressible_settings_are_checked() {
     for backend in ["cuda", "hip"] {
         let gpu = parse(&format!("{t}\n[run]\nbackend = \"{backend}\"\n"));
         foehncraft_flow::compressible::validate(&gpu).unwrap();
+    }
+    // the turbulence models of RANS run since stage AS8
+    for model in ["k-omega-sst", "k-epsilon", "k-epsilon-zeta-f"] {
+        let rans = parse(&with(
+            &t,
+            "[solver]\n",
+            &format!("[turbulence]\nmodel = \"{model}\"\n\n[solver]\n"),
+        ));
+        foehncraft_flow::compressible::validate(&rans).unwrap();
     }
     // a constant density has no pressure to follow
     let (code, msg) = refused(&with(
@@ -4652,4 +4656,104 @@ fn sound_pulse_in_hydrogen_and_air_runs_at_its_speed() {
         .unwrap();
     // (measured 0.26)
     assert!(n.l2 > 0.1, "velocity L2 {}", n.l2);
+}
+
+/// Stage AS8: the TMR flat plate in air at M = 0.2 with k-ω SST in the
+/// all-speed form (`tmr_plate_sst_compressible.toml`, level 1, 64 × 48
+/// cells) has the skin friction of the incompressible plate
+/// (`tmr_plate_sst.toml`, the same mesh and Reynolds number) at x = 0.97 m
+/// to within 1 % (the compressibility of M = 0.2 lowers it by a few
+/// tenths of a percent), and converges.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn turbulent_plate_at_mach_0_2_has_the_friction_of_the_incompressible_plate() {
+    let rc = run_case(
+        &parse(&text("tmr_plate_sst_compressible.toml")),
+        "plate_mach02",
+    );
+    let ri = run_case(&parse(&text("tmr_plate_sst.toml")), "plate_incompressible");
+    let cf = |r: &FlowReport| {
+        let s = &r.solves[0];
+        assert!(s.converged, "{} did not converge", r.name);
+        s.wall_probes[0].skin_friction.unwrap()
+    };
+    let (c, i) = (cf(&rc), cf(&ri));
+    // measured 2.6579e-3 and 2.6680e-3 (−0.38 %)
+    assert!((c / i - 1.0).abs() < 0.01, "C_f {c} (incompressible {i})");
+}
+
+/// Stage AS8, the viscous heating of a turbulent layer in the total
+/// energy and the friction of a compressible layer: the plate of
+/// `tmr_plate_sst_compressible.toml` at M = 0.8 (the viscosity and the
+/// conductivity four times larger, so that Re and Pr stay; ω of the free
+/// stream a quarter) with the coupled algorithm.
+///
+/// - The adiabatic wall at x = 0.97 m takes the recovery temperature
+///   T_e + r u_e²/(2 c_p) of the edge state, r = Pr^⅓ = 0.896 for
+///   turbulent layers (measured recovery factors of turbulent layers in
+///   air lie between 0.87 and 0.91); the band is 0.03.
+/// - Its skin friction against that of the incompressible plate
+///   (`tmr_plate_sst.toml`, the same Re) is the ratio of the
+///   transformation of van Driest (II, in the form of Hopkins & Inouye
+///   1971) with the wall temperature of the run and a constant viscosity:
+///   C_f = C_f,inc(Re_x/F_c)/F_c, F_c = (T_w/T_e − 1)/asin²√(1 − T_e/T_w),
+///   with C_f,inc = 0.455/ln²(0.06 Re_x) (White 2006). The correlation
+///   holds to a few percent; the band is 2 %.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn adiabatic_plate_at_mach_0_8_has_the_recovery_temperature_and_the_friction_of_van_driest() {
+    let mut t = text("tmr_plate_sst_compressible.toml");
+    for (from, to) in [
+        ("69.4444", "277.7776"),
+        ("viscosity = 1.61281e-5", "viscosity = 6.45124e-5"),
+        ("conductivity = 0.022512", "conductivity = 0.0900488"),
+        ("omega = 8680.4", "omega = 2170.1"),
+        ("[solver]\n", "[solver]\nalgorithm = \"coupled\"\n"),
+    ] {
+        t = with(&t, from, to);
+    }
+    let (rep, dir) = run_keep(&parse(&t), "plate_mach08");
+    let s = &rep.solves[0];
+    assert!(s.converged, "the plate at M = 0.8 did not converge");
+    let wall = s.wall_probes[0]
+        .scalars
+        .iter()
+        .find(|x| x.name == "temperature")
+        .unwrap()
+        .wall;
+    let pts = line(&dir, "x097");
+    let edge = pts.last().unwrap();
+    let r = (wall - edge.t) / (edge.u * edge.u / (2.0 * 1005.0));
+    let _ = std::fs::remove_dir_all(&dir);
+    // measured 0.8756 (T_w 333.58 K, edge 299.79 K at 278.53 m/s)
+    let pr: f64 = 6.45124e-5 * 1005.0 / 0.0900488;
+    assert!(
+        (r - pr.powf(1.0 / 3.0)).abs() < 0.03,
+        "recovery factor {r} (Pr^⅓ = {})",
+        pr.powf(1.0 / 3.0)
+    );
+    // the friction against van Driest II
+    let ri = run_case(
+        &parse(&text("tmr_plate_sst.toml")),
+        "plate_incompressible_08",
+    );
+    assert!(
+        ri.solves[0].converged,
+        "the incompressible plate did not converge"
+    );
+    let (c, i) = (
+        s.wall_probes[0].skin_friction.unwrap(),
+        ri.solves[0].wall_probes[0].skin_friction.unwrap(),
+    );
+    let m = wall / edge.t - 1.0;
+    let fc = m / (1.0 - edge.t / wall).sqrt().asin().powi(2);
+    let white = |re: f64| 0.455 / (0.06 * re).ln().powi(2);
+    let re_x = 5.0e6 * 0.97;
+    let ratio = white(re_x / fc) / fc / white(re_x);
+    // measured 0.9419 against 0.9418 (C_f 2.5129e-3, incompressible 2.6680e-3)
+    assert!(
+        (c / i / ratio - 1.0).abs() < 0.02,
+        "C_f {c} / incompressible {i} = {} against van Driest II {ratio}",
+        c / i
+    );
 }

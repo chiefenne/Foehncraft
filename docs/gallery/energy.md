@@ -35,6 +35,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 397l | [A wedge at Mach 2 on three ranks: the all-speed form on several ranks, every output file byte for byte that of one rank](#all-speed-ranks) | step 33 | `[run] rank_count`, `--ranks` and `[run] ranks` with `density = "compressible"`, a restart file read on another number of ranks, `ranks.vtkhdf`, `tools/check/ranks_same.py` |
 | 397m | [Carbon dioxide at 100 bar as a real gas: the equations of Peng–Robinson and Soave–Redlich–Kwong in a shock tube and a nozzle](#all-speed-real-gas) | step 33 | `density = { form = "peng-robinson" }` or `"soave-redlich-kwong"` with `density = "compressible"`, field `compressibility_factor`, `flow.json` `real_gas`, first-law rows `real-gas enthalpy departure`, CMP009 |
 | 403a | [Hydrogen and air in the all-speed form: a shock rolls up a cylinder of hydrogen, a hydrogen-driven shock tube, and a closed vessel that burns to its exact equilibrium](#all-speed-species) | step 33 | `[species]` and `[chemistry]` with `density = "compressible"`, `[analytic]` `right_gas_constant`, `right_heat_capacity_ratio`, sound-pulse `density`, `tools/plot/two_gas_tube_exact.py`, `tools/plot/closed_vessel_exact.py` |
+| 403b | [A transonic diffuser with k-ω SST: a weak and a strong shock, and the layer that separates behind the strong one](#all-speed-turbulence) | step 33 | `[turbulence]` with `density = "compressible"`, `examples/meshes/sajben.py`, `tools/plot/sajben_diffuser.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -2204,8 +2205,7 @@ sensor and the boundaries follow the composition: 1 320 m/s in hydrogen,
 348 m/s in air. At the faces of shocks the mass fractions get their own
 part of the shock flux, which keeps them between 0 and 1. The heat of
 reaction enters the total energy through the chemistry, whose reactor
-now runs at the pressure of each cell. Sprays and fog, and turbulence
-(stage AS8), still wait.
+now runs at the pressure of each cell. Sprays and fog still wait.
 
 **Three checks against exact solutions.**
 
@@ -2238,6 +2238,73 @@ python3 -m tools.plot.two_gas_tube_exact output/h2_tube
 python3 -m tools.plot.closed_vessel_exact output/h2_vessel
 pip install matplotlib h5py numpy
 python3 -m tools.plot.hydrogen_bubble docs/figures/gallery output/h2_bubble
+```
+
+---
+
+<a id="all-speed-turbulence"></a>
+## 403b. A transonic diffuser with k-ω SST: a weak and a strong shock, and the layer that separates behind the strong one
+
+<img src="../figures/gallery/sajben_diffuser_mach.png" alt="Two maps of the Mach number in a long plane channel, stacked, x/h* from −4 to 8.7 and y/h* from 0 to 1.5, on a rainbow scale from 0 (blue) to 1.4 (red). The upper wall falls from 1.41 to the throat at x = 0 and rises slowly to 1.5. Upper map, exit pressure 0.82 p0: cyan (0.45) air at the inlet, green, yellow and orange towards the throat, a red supersonic region enclosed by a white sonic line from x = 0 to 1.7, where a straight vertical shock drops it to yellow; behind it the core is green (0.6) and thin blue layers line both walls, thicker at the top. Lower map, exit pressure 0.72 p0: the supersonic region runs on to x = 2.4 and reaches Mach 1.37; the shock bends forward near the upper wall, and behind it a thick dark blue layer of slow and reversed flow fills the upper third of the channel to the exit while the core stays yellow (0.8 to 0.9)" width="800" height="269">
+
+<img src="../figures/gallery/sajben_diffuser_turbulence.png" alt="The same two channels coloured by the logarithm of the ratio of the eddy viscosity to the molecular one, from −1 (blue) to 3.5 (red). Ahead of the shocks the core is green (about 10) and thin yellow lines mark the boundary layers. Behind the weak shock at x = 1.7 the layers on both walls grow into dark red bands (about 1 000) that fill a third of the channel at the exit. Behind the strong shock at x = 2.4 the upper layer swells into a red region (about 3 000) over the upper half of the channel, with a black line from the wall at x = 2.2 to the wall at x = 6.6 that encloses the flow turned back, and a yellow and orange shear layer along its lower edge to the exit" width="800" height="269">
+
+**A diffuser with a shock (step 33, stage AS8, check V4).** The
+channel of Bogar, Sajben & Kroutil (1983) has a flat lower wall and an
+upper wall that narrows to a throat of h* = 44 mm and opens again; air
+from a reservoir at 135 kPa and 277.8 K speeds up to sound at the throat
+and beyond it, until a normal shock brings it back below sound. The
+pressure at the exit sets where: at 0.82 of the total pressure the shock
+stands at x/h* = 1.68 with Mach 1.22 ahead of it (the weak shock), at
+0.72 it moves to 2.43 with Mach 1.37 (the strong shock). Behind the
+strong shock the boundary layer of the upper wall cannot climb the rise
+of pressure and separates: the flow along the wall turns back from
+x/h* = 2.17 to 6.59 (black line in the second picture), the separated
+layer fills the upper third of the channel and the core speeds up again
+beside it. The weak shock only lifts the layers at its foot. Both runs
+use k-ω SST with the automatic wall treatment, the hybrid shock flux and
+SIMPLEC on 29 120 cells, and converge in about 2 550 iterations (12
+minutes each).
+
+**What changed.** The RANS models (`k-omega-sst`, `k-epsilon`,
+`k-epsilon-zeta-f`) now run with `[energy] density = "compressible"`.
+The all-speed form solves the static pressure, which the equation of
+state and the boundaries need; the term ⅔ρk, which the low-Mach forms
+carry in their modified pressure, is left out (allowed by the NASA
+Turbulence Modeling Resource, at most 1.6 % of the total pressure here).
+The friction heats the turbulent layer through the effective viscosity
+in the total energy.
+
+**Checks.** The TMR flat plate in air (`tmr_plate_sst_compressible.toml`)
+at Mach 0.2 has the skin friction of the incompressible plate to 0.4 %.
+At Mach 0.8 (the coupled algorithm) its adiabatic wall warms to 333.6 K
+under a stream of 299.8 K: a recovery factor of 0.876 against Pr^⅓ = 0.896,
+and the skin friction falls to 0.9419 of the incompressible value, where
+the transformation of van Driest gives 0.9418. In the diffuser the total
+pressure ahead of the shocks stays at 0.997 and 0.998 of the inlet, and
+behind them it is within −0.5 % and +1.4 % of the ratio of a normal shock
+at the Mach number ahead (the shock is smeared over about six cells and
+the core speeds up behind the strong one).
+
+**Not compared yet.** The measured wall pressures and shock positions of
+the experiment (the NASA NPARC archive) stay out of the repository; the
+comparison waits for a decision of its own. Only the 81 points of the
+upper wall come from the archive, in `examples/meshes/sajben.py`.
+Thin wall cells on a curved wall need lines normal to the wall and short
+cells where it curves: the first meshes with vertical lines diverged in
+their first iteration (docs/pitfalls.md). More in
+[recipe 403b](../recipes/energy.md#all-speed-turbulence).
+
+```
+cargo build --release -p foehncraft-cli
+python3 examples/meshes/sajben.py examples/meshes/sajben.su2
+target/release/foehn flow examples/cases/flow/sajben_diffuser.toml --out output/sajben_weak
+target/release/foehn flow examples/cases/flow/sajben_diffuser.toml --out output/sajben_strong \
+    --set boundary.outlet.pressure=97216.0
+target/release/foehn flow examples/cases/flow/tmr_plate_sst_compressible.toml --out output/plate_mach02
+pip install matplotlib h5py numpy
+python3 -m tools.plot.sajben_diffuser --shock output/sajben_weak output/sajben_strong
+python3 -m tools.plot.sajben_diffuser docs/figures/gallery output/sajben_weak output/sajben_strong
 ```
 
 ---

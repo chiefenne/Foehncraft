@@ -112,10 +112,14 @@ FLOW = {
         "real_gas_shock_tube_co2", "real_gas_nozzle_co2", "real_gas_nozzle_plane_co2",
         # species and reacting flows in the all-speed form (stage AS7)
         "hydrogen_shock_tube", "hydrogen_closed_vessel", "sound_pulse_hydrogen_air",
+        # turbulence in the all-speed form (stage AS8)
+        "tmr_plate_sst_compressible",
     ],
     "long": [
         # a shock rolls up a cylinder of hydrogen (step 33, stage AS7; eight minutes)
         "hydrogen_bubble_shock",
+        # the transonic diffuser with k-ω SST (step 33, stage AS8, check V4; twelve minutes)
+        "sajben_diffuser",
         # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3);
         # wall boiling in the Bartolomei tube (MP4)
         "vof_dam_break", "vof_scriven", "vof_film_boiling",

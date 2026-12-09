@@ -289,14 +289,25 @@ validated range, one mesh only, …) in its report and its JSON result.
   equilibrium to 10⁻⁴ K, and a shock rolls up a cylinder of hydrogen
   ([gallery 403a](gallery/energy.md#all-speed-species)); a layer where
   hydrogen and air mix comes out about 50 K too hot (a fix is planned).
-  Laminar, SIMPLEC, PISO and the coupled algorithm, CPU and one GPU, up to
+  Turbulence (stage AS8): the RANS models run with the static pressure
+  (the term ⅔ρk left out), and the friction heats the turbulent layer
+  through μ + μ_t in the total energy. The TMR flat plate at Mach 0.2
+  has the friction of the incompressible plate to 0.4 %; at Mach 0.8 its
+  adiabatic wall takes the recovery factor 0.876 (Pr^⅓ = 0.896) and its
+  friction the ratio of van Driest II to 0.01 %. The transonic diffuser
+  of Bogar, Sajben & Kroutil with k-ω SST runs with a weak and a strong
+  shock, the strong one separating the upper boundary layer
+  ([gallery 403b](gallery/energy.md#all-speed-turbulence)); its
+  comparison with the measurements is not made yet, and wall functions
+  with the compressible log law are a later stage.
+  Laminar and RANS, SIMPLEC, PISO and the coupled algorithm, CPU and one GPU, up to
   Mach 3.3 in the nozzle; on small meshes ranks are slower than one rank. A time step with a shock must be converged
   with a tolerance, and needs a momentum relaxation above an acoustic
   Courant number of about 3; very strong shocks and expansions towards a
   vacuum fail (CMP003); a piston that starts at once leaves its first
   cells too warm. Property tables in (p, T), mixtures of real gases,
   sprays and fog, the chemistry on a GPU, device kernels for the
-  compressible terms, GPUs on ranks and turbulence are
+  compressible terms and GPUs on ranks are
   later stages of the
   [step page](requirements/step33-all-speed-compressible.md).
 - **Lagrangian sprays (L12, SP1).** Droplets as parcels in a transient flow run (`[spray]` with an included injector file): exact exponential integration of drag (Schiller and Naumann) and gravity, tracking on the mesh locator, stick, rebound, escape or mirror at boundaries, a mass book that stops the run when it does not close, parcel files and restart, results bitwise equal on 1 to 4 threads, one source for CPU and GPU kernels. One process ([gallery 242](gallery/sprays.md#spray-duct)).

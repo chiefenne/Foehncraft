@@ -1009,11 +1009,6 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                 "the Crank–Nicolson scheme yet; use bdf2 or bdf1",
                 "time.scheme",
             ))
-        } else if case.turbulence.model != crate::turbulence::TurbulenceModel::Laminar {
-            Some((
-                "a turbulence model yet (stage AS8); use model = \"laminar\"",
-                "turbulence.model",
-            ))
         } else if !case.regions.is_empty() {
             Some((
                 "regions (conjugate heat transfer, porous media, several fluids) yet",

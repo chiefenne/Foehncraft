@@ -2367,14 +2367,18 @@ impl Flow {
         let turbulence = match &self.turbulence {
             Some(t) => {
                 let ts = t.state(self.dev.as_mut(), &p, &pb)?;
-                // the static pressure p = p̂ − ⅔ρk
-                for (c, (pi, ki)) in p.iter_mut().zip(&ts.k).enumerate() {
-                    *pi -= 2.0 / 3.0 * self.phys.rho_at(c) * ki;
-                }
-                let kf = t.k_face(&ts.k, &ts.k_b, &self.disc.owner);
-                let ni = self.disc.n_interior;
-                for (fb, (pi, ki)) in pb.iter_mut().zip(&kf).enumerate() {
-                    *pi -= 2.0 / 3.0 * self.phys.rho_face_at(ni + fb) * ki;
+                // the static pressure p = p̂ − ⅔ρk (the all-speed form
+                // solves for the static pressure, stage AS8)
+                let c23 = t.modified_pressure_factor();
+                if c23 != 0.0 {
+                    for (c, (pi, ki)) in p.iter_mut().zip(&ts.k).enumerate() {
+                        *pi -= c23 * self.phys.rho_at(c) * ki;
+                    }
+                    let kf = t.k_face(&ts.k, &ts.k_b, &self.disc.owner);
+                    let ni = self.disc.n_interior;
+                    for (fb, (pi, ki)) in pb.iter_mut().zip(&kf).enumerate() {
+                        *pi -= c23 * self.phys.rho_face_at(ni + fb) * ki;
+                    }
                 }
                 Some(ts)
             }

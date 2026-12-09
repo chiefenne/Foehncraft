@@ -42,6 +42,7 @@ instead.
 - [A real gas in the all-speed form](#all-speed-real-gas)
 - [Pressure solves of the all-speed form](#all-speed-pressure-solves)
 - [Species mixtures in the all-speed form](#all-speed-species)
+- [Turbulence in the all-speed form](#all-speed-turbulence)
 - [HDF5 files and started programs](#hdf5-lock)
 
 <a id="steady-runs"></a>
@@ -1582,6 +1583,45 @@ reaction.
   the shock flux the tube of 10 bar hydrogen against 1 bar air stops
   with CMP003; take `[compressible] flux = "hybrid"` for any shock that
   meets a contact of two gases.
+
+<a id="all-speed-turbulence"></a>
+## Turbulence in the all-speed form
+
+Found in stage AS8 of step 33 (2026-12-09; section 9.13 of the step
+page): k-ω SST on a flat plate at Mach 0.2 and 0.8 and in the transonic
+diffuser of Bogar, Sajben & Kroutil.
+
+- **Thin wall cells on a curved wall.** The diffuser meshes with
+  vertical lines and wall cells of 10 to 50 µm diverged in the first or
+  second iteration at the upper wall where it curves into the throat:
+  with SST, laminar, with slip walls and even in the low-Mach form, so
+  the mesh, not the model. Two things skew such cells by many cell
+  heights: vertical lines on a sloping wall shift the centres of
+  neighbouring wall cells by the slope times their length, and along a
+  wall of the curvature κ the centres of two cells of the length Δx lie
+  κΔx²/4 off the line between them. Let the lines meet the wall at a
+  right angle and keep Δx ≤ √(h₁/κ) where the wall curves (h₁ the first
+  cell height): `examples/meshes/sajben.py`, function `along`; skewness
+  at most 0.24. A mesh with a first cell of 0.2 mm ran before, which
+  hid it. Starting from a potential-flow field does not help (the run
+  still diverged).
+- **Which algorithm.** The plate at Mach 0.8 does not converge with
+  SIMPLEC (its residuals rise again after 400 iterations; with a
+  symmetry top it stops with CMP003 ahead of the leading edge); the
+  coupled algorithm converges in 906 iterations. The diffuser is the
+  other way round: the coupled algorithm gives NaN in its fifth
+  iteration, SIMPLEC with `[solver.pressure] relaxation = 0.3`
+  converges in about 2 550. Try both before changing the mesh or the
+  model.
+- **The modified pressure.** The low-Mach forms solve p + ⅔ρk; the
+  all-speed form solves the static pressure and leaves ⅔ρk out
+  (`Turbulence::modified_pressure_factor` is 0). Code that turns the
+  solver's pressure into the static one, or back, must take that factor,
+  never ⅔ directly.
+- **Comparing with the measurements.** The measured wall pressures of
+  the diffuser are not in the repository and a comparison with them needs
+  the maintainer's decision first (A10 of the step page); the checks use
+  the normal-shock relations and the plate correlations only.
 
 <a id="hdf5-lock"></a>
 

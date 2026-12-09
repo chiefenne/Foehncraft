@@ -34,6 +34,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 397l | [Run a compressible flow on several ranks, continue it on another number of ranks, and check that it gives the bits of one rank](#all-speed-ranks) |
 | 397m | [Compute a gas at high pressure as a real gas: a cubic equation of state in the all-speed form, and how to check it against its exact solutions](#all-speed-real-gas) |
 | 403a | [Compute a compressible flow of several gases, or one that reacts: hydrogen and air in the all-speed form, and how to check it](#all-speed-species) |
+| 403b | [Compute a turbulent flow with sound speed and shocks: a RANS model in the all-speed form, and the mesh a curved wall needs](#all-speed-turbulence) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -2471,8 +2472,8 @@ runs at the pressure of that cell; it runs on the CPU (`[run] backend =
 "cpu"`). Take `[time] scheme = "bdf1"` when the chemistry is faster than
 the time step: with BDF2 a species that runs out within a step
 overshoots, and the vessel of the gallery ended 159 K too hot
-([pitfalls](../pitfalls.md#all-speed-species)). Sprays and fog, and
-turbulence (stage AS8), are not run with the all-speed form yet.
+([pitfalls](../pitfalls.md#all-speed-species)). Sprays and fog are not
+run with the all-speed form yet.
 
 For a shock tube of two gases give the gas on the right in the
 `[analytic]` table; the run starts from the exact solution of two gases
@@ -2514,6 +2515,81 @@ prints the exact end state of a closed vessel of hydrogen and air (the
 equilibrium of H₂ + ½ O₂ ⇌ H₂O at the internal energy of the start) and
 the end state of the run beside it. `python3 tools/check/all_speed.py`
 runs both with the build and the tests.
+
+<a id="all-speed-turbulence"></a>
+## 403b. Compute a turbulent flow with sound speed and shocks: a RANS model in the all-speed form, and the mesh a curved wall needs
+
+**When.** A turbulent flow fast enough that the density follows the
+pressure: a transonic diffuser or inlet, a nozzle with a boundary layer,
+a valve or a jet above Mach 0.3, a wall heated by its own friction at
+high speed. Below Mach 0.3 the low-Mach form with a turbulence model is
+cheaper and the same ([gallery 403b](../gallery/energy.md#all-speed-turbulence)).
+
+**How.** Add the turbulence model to an all-speed case, as for any
+other flow:
+
+```toml
+[energy]
+density = "compressible"
+
+[turbulence]
+model = "k-omega-sst"               # or "k-epsilon", "k-epsilon-zeta-f"
+wall_treatment = "automatic"        # "low-re" when the first cell has y+ below 1
+
+[compressible]
+flux = "hybrid"                     # where there are shocks
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 135000.0
+total_temperature = 277.8
+turbulence_intensity = 0.01
+viscosity_ratio = 10.0
+```
+
+The model is that of the low-Mach forms; the solver works with the
+static pressure, so the term ⅔ρk is left out of the momentum and the
+energy (the field `modified_pressure` equals the pressure). Viscous
+heating with μ + μ_t is always on in the total energy. Mind:
+
+- **Mesh along a curved wall.** Thin wall cells (y⁺ ≈ 1) on a curved
+  wall need lines that meet the wall at a right angle and cells along
+  the wall no longer than √(h₁/κ) (h₁ the first cell height, κ the
+  curvature): with vertical lines on a sloping, curving wall every run
+  of the diffuser diverged in its first iteration
+  ([pitfalls](../pitfalls.md#all-speed-turbulence)).
+  `examples/meshes/sajben.py` shows both (the function `along`).
+- **Algorithm.** The plate at Mach 0.8 converges only with
+  `[solver] algorithm = "coupled"`; the diffuser only with SIMPLEC (the
+  coupled algorithm gives NaN in its fifth iteration) and
+  `[solver.pressure] relaxation = 0.3`. Try SIMPLEC first and look at
+  the residuals after 2 000 to 3 000 iterations.
+- **Wall functions.** Keep y⁺ of the first cell below about 5: the log
+  law of the wall functions takes the density of the wall cell, without
+  the compressible (van Driest) velocity, which matters with large
+  temperature differences across the layer.
+
+**What you get.** `k`, `omega`, `nu_t` next to `mach`, `density`,
+`total_enthalpy` and the other all-speed fields; `wall_<name>.csv` with
+`tau_x`, `y_plus` and the wall temperature; the probes of
+`[output] wall_probes` with C_f.
+
+**Check it.**
+
+```
+python3 -m tools.plot.sajben_diffuser --shock output/sajben_weak output/sajben_strong
+```
+
+prints the normal shock on the middle line of the diffuser: where it
+stands, the Mach number ahead of and behind it, the total pressure ahead
+of it against the inlet (a loss there is numerical) and the total
+pressure behind it against the ratio of a normal shock at the Mach
+number ahead. For a flat plate compare the skin friction with that of
+the incompressible run on the same mesh (Mach 0.2: within 1 %) and,
+faster, with the transformation of van Driest; an adiabatic wall takes
+the recovery temperature T_e + r u_e²/(2 c_p) with r ≈ Pr^⅓.
+`python3 tools/check/all_speed.py` runs the plates and both diffusers
+with the build and the tests.
 
 <a id="natural-convection"></a>
 ## 272. Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow

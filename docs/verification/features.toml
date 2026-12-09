@@ -1689,11 +1689,37 @@ gaps = [
   "a layer where hydrogen and air mix comes out about 50 K too hot (step page section 9.12)",
   "where two gases of very different density mix, the second-order face values of the temperature and of the mass fractions do not carry the enthalpy the species carry: a hydrogen–air contact moved at 100 m/s leaves the air next to it 48 K too hot (608 K for 560 K) with pressure wiggles of ±1 %, and the mixing layer of the hydrogen cylinder is up to 32 K hotter than both gases; first-order face values remove it and smear the contact",
   "the contact of the two-gas tube is smeared over about five cells (the middle of the hydrogen mass fraction 2.7 cells behind the exact place, of its mole fraction 1.8 cells ahead)",
-  "the chemistry at the local pressure runs on the CPU only ([chemistry] with a GPU backend is refused, CMP001); sprays and fog, mixtures of real gases and turbulence (stage AS8) are refused",
+  "the chemistry at the local pressure runs on the CPU only ([chemistry] with a GPU backend is refused, CMP001); sprays and fog and mixtures of real gases are refused; species with a turbulence model (allowed since stage AS8) have no check yet",
   "a reaction faster than the time step needs BDF1: with BDF2 the closed vessel ended 159 K too hot, 9 % above its pressure",
   "molecular diffusion with Schmidt or Lewis numbers per species only: mixture-averaged diffusion coefficients come with the hydrogen stage H0 (D432)",
   "on a deforming mesh the species rows store ρY as in the low-Mach form (not exactly conservative where the density changes fast)",
   "the first acoustic mode of a cylinder (check V12) was not run; the pulse checks the same speed of sound",
+]
+
+[[feature]]
+id = "compressible.turbulence"
+area = "Flow models"
+title = "RANS turbulence models in the all-speed form: the static pressure, the viscous heating of the turbulent layer (stage AS8)"
+switch = "[energy] density = \"compressible\" with [turbulence] model = \"k-omega-sst\", \"k-epsilon\" or \"k-epsilon-zeta-f\""
+decisions = ["D414", "D415", "D420"]
+model = true
+range = { mach = [0.0, 1.4] }
+evidence = [
+  { kind = "consistency", case = "tmr_plate_sst_compressible", what = "the TMR flat plate in air at Mach 0.2 with k-ω SST (low-re walls, the mesh and Re of tmr_plate_sst): C_f at x = 0.97 m 2.6579·10⁻³ against 2.6680·10⁻³ of the incompressible plate (−0.38 %), 639 iterations", doc = "docs/gallery/energy.md#all-speed-turbulence" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::turbulent_plate_at_mach_0_2_has_the_friction_of_the_incompressible_plate", what = "C_f of the plate at Mach 0.2 within 1 % of the incompressible plate, both converged" },
+  { kind = "reference-data", test = "crates/foehncraft-flow/tests/compressible.rs::adiabatic_plate_at_mach_0_8_has_the_recovery_temperature_and_the_friction_of_van_driest", what = "the plate at Mach 0.8 (coupled algorithm, Re and Pr kept): the adiabatic wall at the recovery factor 0.8756 against Pr^⅓ = 0.896 (band 0.03; measured factors of turbulent layers in air 0.87 to 0.91), C_f/C_f,inc 0.9419 against 0.9418 of van Driest II with the wall temperature of the run (band 2 %)", doc = "docs/requirements/step33-all-speed-compressible.md#913-stage-as8-as-built-2026-12-09" },
+  { kind = "consistency", case = "sajben_diffuser", what = "the transonic diffuser of Bogar, Sajben & Kroutil (check V4, wall of the NPARC archive, 29 120 cells, k-ω SST, hybrid flux), weak shock (exit 0.82 p₀) and strong shock (0.72 p₀): normal shocks at x/h* = 1.68 and 2.43 with Mach 1.224 and 1.369 ahead; total pressure ahead of them 0.997 and 0.998 of the inlet; behind them −0.5 % and +1.4 % from the normal-shock ratio at that Mach number; reversed flow along the upper wall from x/h* 2.17 to 6.59 in the strong case; converged to 10⁻⁶ in about 2 550 iterations", doc = "docs/gallery/energy.md#all-speed-turbulence" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_settings_are_checked", what = "k-ω SST, k-ε and k-ε-ζ-f pass the checks of the all-speed form (CMP001 before stage AS8)" },
+]
+gaps = [
+  "the comparison of the diffuser with the measured wall pressures and shock positions of Bogar, Sajben & Kroutil was not made: the data stay out of the repository and the comparison waits for the maintainer's decision (A10 of the step page)",
+  "the term ⅔ρk of the Boussinesq relation is left out (the all-speed form solves the static pressure, TMR variant SSTm): up to 1.6 % of the total pressure in the shear layer of the strong-shock diffuser",
+  "the recovery factor of the plate at Mach 0.8 is 2.3 % below Pr^⅓ (0.8756 for 0.896)",
+  "wall functions with the compressible log law (van Driest velocity) are not built: the log law of the automatic and wall-function treatments takes the density and viscosity of the wall cell; the checks integrate to the wall (y⁺ ≤ 4)",
+  "no compressibility corrections of the k equation (dilatation dissipation, pressure dilatation): layers and mixing layers above about Mach 3 are not covered",
+  "SIMPLEC does not converge on the plate at Mach 0.8 (the coupled algorithm does), and the coupled algorithm stops the diffuser with NaN in its fifth iteration (SIMPLEC runs it)",
+  "thin wall cells along a curved wall need cells along the wall of at most √(first/κ) and lines normal to the wall; vertical lines diverged in the first iterations (docs/pitfalls.md)",
+  "not run on several ranks or on the GPU; the shock is smeared over about six cells",
 ]
 
 # ---------------------------------------------------------------- rotating machinery
