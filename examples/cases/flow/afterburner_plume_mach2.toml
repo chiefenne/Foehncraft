@@ -1,0 +1,136 @@
+# Hero case: the exhaust plume of an afterburner, a plane steady supersonic
+# jet (Mach 2 at 950 K, under-expanded about 180 kPa into 101 325 Pa) with
+# its train of shock cells, on the all-speed compressible solver (step 33).
+# Not reacting: one ideal gas with the molar mass of air.
+#
+#   python3 examples/meshes/jet_plume.py examples/meshes/jet_plume.su2 --wide   (381 500 cells, not committed)
+#   cargo run --profile ci -p foehncraft-cli -- flow examples/cases/flow/afterburner_plume_mach2.toml
+#
+# The set-up of the check case underexpanded_jet_start.toml (stage AS9a) on
+# the fine mesh: the nozzle is part of the domain and is fed from a
+# total-pressure inlet; the air around starts at rest at ambient state and
+# all open sides are at ambient pressure. The steady run marches the jet
+# from rest with the pseudo-time step per cell (the default of steady
+# all-speed runs with the coupled algorithm, AS9a) and the solution limits
+# (CMP013) during the start. Turbulent plume, k-ω SST (AS8).
+#
+# Nozzle (examples/meshes/jet_plume.py): plane, A/A* = 3 at the inlet,
+# cosine contraction to the throat, cosine expansion to A/A* = 1.6875 at
+# the exit (x = 0, |y| <= 0.05 m): Mach 2.0 in the quasi-one-dimensional
+# flow. Exit state Mach 2.0, 950 K, 180 kPa from the total state
+# p0 = 1 408 349 Pa, T0 = 1709.7 K (gamma = 1.39983 of c_p 1005).
+#
+# Before AS9a (one global pseudo-time step, no limits; branch
+# afterburner-hero-case off release 2.0.0, 17 attempts) every run of this
+# plume stopped: a negative pressure in the still air beside the starting
+# jet, at the head of the jet or at the open sides, whatever the step and
+# with pressure and temperature ramps. Those attempts are listed in the
+# case file of that branch.
+#
+# Hero image: tools/render/afterburner_hero.json (MurmelCraft; the
+# temperature dataset of fields.vtkhdf is named `temperature`).
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/jet_plume.su2"
+thickness = 0.01
+
+[materials.gas]
+kind = "gas"
+description = "dry air as an ideal gas, Sutherland viscosity, constant c_p"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0242
+viscosity = { form = "sutherland", mu_ref = 1.716e-5, t_ref = 273.15, s = 110.4, source = "Sutherland's law for air (White, Viscous Fluid Flow, 3rd ed., table 1-2)" }
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = [20.0, 0.0, 0.0]
+pressure = 101325.0
+turbulence_intensity = 0.01
+viscosity_ratio = 10.0
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+limiter = "venkatakrishnan"
+
+# the combustor end of the nozzle: total state of Mach 2.0 / 950 K / 180 kPa
+[boundary.nozzle_inlet]
+type = "total-pressure-inlet"
+total_pressure = 1408349.0
+total_temperature = 1709.7
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+[boundary.nozzle_wall]
+type = "slip-wall"
+
+# the open sides at ambient pressure; air the jet draws in comes at 300 K
+# total temperature (a far field is stage AS10)
+[boundary.ambient_left]
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 300.0
+
+[boundary.ambient_top]
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 300.0
+
+[boundary.ambient_bottom]
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 300.0
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 101325.0
+total_temperature = 300.0
+
+[boundary.zmin]
+type = "symmetry"
+
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "coupled"
+max_iterations = 2000
+tolerance = 1e-8
+log_every = 50
+
+[solver.momentum]
+limiter = "venkatakrishnan"
+relaxation = 0.7
+
+[solver.pressure]
+relaxation = 0.3
+# where the flow is supersonic a solve needs about as many iterations as
+# there are cells along the flow (1135)
+max_iter = 1200
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false
+lines = [
+  { name = "axis", from = [-0.27, 0.0, 0.005], to = [2.0, 0.0, 0.005], points = 1136 },
+]

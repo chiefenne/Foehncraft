@@ -1,0 +1,8 @@
+[
+  {"tool": "mesh.open", "input": {"path": "output/afterburner_plume_mach2/fields.vtkhdf"}},
+  {"tool": "display.render_mode", "input": {"mode": "shaded"}},
+  {"tool": "display.color_by", "input": {"by": "field", "field": "temperature"}},
+  {"tool": "field.style", "input": {"field": "temperature", "mode": "smooth", "map": "inferno", "range": "fixed", "min": 300.0}},
+  {"tool": "view.set_camera", "input": {"projection": "orthographic", "target": [0.583333, 0.0, 0.005], "yaw_deg": -90.0, "pitch_deg": 90.0, "roll_deg": 0.0, "fov_deg": 30.0, "distance": 0.933013, "viewport": [3360, 1440]}},
+  {"tool": "export.image", "input": {"path": "afterburner_plume_hero.png", "width": 3360, "height": 1440, "legend": false, "axes": false}}
+]
