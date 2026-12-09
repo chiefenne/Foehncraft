@@ -1,0 +1,290 @@
+case_format = "0.7"
+
+[mesh]
+file = "examples/cases/flow/../../meshes/jet_plume.su2"
+thickness = 0.01
+merge_nodes = false
+scale = 1.0
+polyhedral = false
+renumber = "none"
+seed = 2026
+
+[mesh.boundaries]
+
+[fluid]
+density = 1.1766036934030026
+viscosity = 0.0000001
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[materials.gas]
+description = "an ideal gas with the molar mass of dry air, constant properties, nearly inviscid"
+kind = "gas"
+molar_mass = 0.0289647
+viscosity = 0.0000001
+specific_heat = 1005.0
+conductivity = 0.000001
+
+[materials.gas.density]
+form = "ideal-gas"
+source = "ideal gas, rho = p M / (R T)"
+
+[flow]
+convection = true
+body_force = [
+    0.0,
+    0.0,
+    0.0,
+]
+frame_rotation = [
+    0.0,
+    0.0,
+    0.0,
+]
+
+[initial]
+velocity = [
+    20.0,
+    0.0,
+    0.0,
+]
+pressure = 0.0
+potential_flow = false
+from_analytic = false
+
+[pressure]
+reference_value = 0.0
+
+[boundary.ambient_bottom]
+type = "static-pressure-outlet"
+pressure = 0.0
+backflow = "total-pressure"
+total_temperature = 300.0
+
+[boundary.ambient_left]
+type = "static-pressure-outlet"
+pressure = 0.0
+backflow = "total-pressure"
+total_temperature = 300.0
+
+[boundary.ambient_top]
+type = "static-pressure-outlet"
+pressure = 0.0
+backflow = "total-pressure"
+total_temperature = 300.0
+
+[boundary.nozzle_inlet]
+type = "total-pressure-inlet"
+total_pressure = 709275.0
+total_temperature = 540.0
+
+[boundary.nozzle_wall]
+type = "slip-wall"
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+backflow = "total-pressure"
+total_temperature = 300.0
+
+[boundary.zmax]
+type = "symmetry"
+
+[boundary.zmin]
+type = "symmetry"
+
+[energy]
+initial = 300.0
+source = 0.0
+viscous_heating = false
+mixture_enthalpy_start = 500
+mixture_enthalpy = true
+temperature_dependent = true
+turbulent_prandtl = 0.85
+turbulent_prandtl_model = "constant"
+wall_function = "kader"
+density = "compressible"
+
+[solver]
+algorithm = "coupled"
+pressure_gradient = "least-squares"
+face_velocity = "interpolated"
+transposed_stress = "full"
+remediation = "auto"
+skewness_limit = 0.9
+operator_tolerance = 0.01
+nonorth_correction = true
+max_iterations = 450
+tolerance = 0.00000001
+amg_rebuild = 10
+log_every = 100
+correctors = 2
+outer_iterations = 1
+corrector = "auto"
+outer_tolerance = 0.000001
+extrapolation = true
+
+[solver.momentum]
+scheme = "upwind"
+central_blending = 1.0
+central_bounding = 0.1
+limiter = "venkatakrishnan"
+limiter_k = 5.0
+relaxation = 0.7
+max_iter = 50
+
+[solver.pressure]
+relaxation = 0.3
+max_iter = 1200
+preconditioner = "amg"
+
+[solver.pressure.amg]
+aggregation = "smoothed"
+strength = 0.04
+smoother = "chebyshev"
+degree = 2
+chebyshev_interval = [
+    0.1,
+    1.1,
+]
+jacobi_weight = 1.3333333333333333
+prolongation_weight = 1.3333333333333333
+max_coarse = 256
+max_levels = 20
+power_iterations = 20
+precision = "mixed"
+
+[solver.coupled]
+tolerance = 0.1
+max_iter = 30
+momentum_sweep = "multigrid"
+momentum_cycles = 1
+momentum_reuse = 0.02
+momentum_tolerance = 0.01
+momentum_max_iter = 10
+pressure_tolerance = 0.3
+pressure_max_iter = 20
+pressure_reuse = 0.05
+
+[solver.coupled.multigrid]
+strength = 0.3
+restriction_strength = 0.05
+drop_tolerance = 0.0001
+max_coarse = 64
+max_levels = 30
+precision = "mixed"
+
+[solver.pseudo_time]
+step = 0.000005
+factor = 1.0
+momentum = true
+
+[solver.scalar]
+scheme = "linear-upwind"
+central_blending = 1.0
+central_bounding = 0.1
+limiter = "venkatakrishnan"
+limiter_k = 5.0
+limiter_function = "r3"
+limiter_epsilon = 0.01
+limiter_epsilon_scaling = "domain"
+limiter_relaxation = 0.5
+bounded = false
+max_iter = 50
+sweeps = 1
+preconditioner = "jacobi"
+
+[solver.energy]
+scheme = "upwind"
+central_blending = 1.0
+central_bounding = 0.1
+limiter = "venkatakrishnan"
+limiter_k = 5.0
+limiter_function = "r3"
+limiter_epsilon = 0.01
+limiter_epsilon_scaling = "domain"
+limiter_relaxation = 0.5
+bounded = false
+max_iter = 50
+sweeps = 1
+preconditioner = "jacobi"
+
+[solver.turbulence]
+scheme = "linear-upwind"
+limiter = "venkatakrishnan"
+limiter_k = 0.0
+max_iter = 50
+viscosity_relaxation = 1.0
+reuse = 0.02
+
+[solver.elliptic]
+max_iter = 100
+preconditioner = "amg"
+
+[verification]
+levels = []
+require_convergence = false
+time_steps = []
+
+[run]
+backend = "cpu"
+ptx = "target/nvptx64-nvidia-cuda/release/foehncraft_ptx_kernels.ptx"
+restart = "/home/runner/work/Foehncraft/Foehncraft/output/stage-202650-540-1-global/restart.h5"
+restart_every = 100
+restart_at = []
+restart_times = []
+restart_final = true
+reread_every = 0
+
+[run.limits]
+
+[output]
+vtkhdf = true
+history_every = 1
+wall_csv = false
+fields_every = 0
+fields_at = []
+fields_times = []
+monitor_every = 1
+probes = []
+derived = []
+
+[[output.lines]]
+name = "axis"
+from = [
+    -0.27,
+    0.0,
+    0.005,
+]
+to = [
+    2.0,
+    0.0,
+    0.005,
+]
+points = 1136
+
+[output.reference]
+pressure = 0.0
+
+[balance]
+every = 0
+tolerance_step = 0.00000001
+tolerance_run = 0.0001
+tolerance_energy = 0.01
+action = "warn"
+
+[log]
+style = "asterisk"
+header_every = 40
+digits = 3
+detail = "full"
+
+[compressible]
+limiter = "venkatakrishnan"
+flux = "hybrid"
+
+# resolved property program (D94): T = 300 K, p = 101325 Pa, database be977be1b97a3781
+#   fluid [gas] density = 1.1766036934030026  (ideal-gas, p = 101325 Pa, M = 0.0289647 kg/mol, T = 300 K; ideal gas, rho = p M / (R T))
+#   fluid [gas] viscosity = 1e-7  (1e-7)

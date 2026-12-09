@@ -1,0 +1,31 @@
+# format = "foehncraft-balance"
+# version = 2
+# foehncraft = "2.0.0"
+# case = "afterburner_plume_mach2"
+# solve = "steady"
+# index = "iteration"
+#
+# [columns]
+# iteration             = { role = "index", label = "Outer iteration", group = "index" }
+# mass_outflow          = { unit = "kg/s", label = "Net mass flow out of the domain", group = "balance" }
+# mass_relative         = { unit = "-", label = "Mass imbalance over the largest mass flow", group = "balance" }
+# kinetic_energy        = { unit = "J", label = "Kinetic energy in the domain", group = "balance" }
+# storage               = { unit = "W", label = "Change of the kinetic energy", group = "balance" }
+# boundary_power        = { unit = "W", label = "Power of the boundaries", group = "balance" }
+# body_force_power      = { unit = "W", label = "Power of the body forces", group = "balance" }
+# viscous_dissipation   = { unit = "W", label = "Viscous dissipation", group = "balance" }
+# numerical_dissipation = { unit = "W", label = "Numerical dissipation", group = "balance" }
+# numerical_relative    = { unit = "-", label = "Numerical dissipation over the viscous one", group = "balance" }
+# pressure_dissipation  = { unit = "W", label = "Dissipation of the pressure coupling", group = "balance" }
+# scheme_dissipation    = { unit = "W", label = "Dissipation of the convection scheme", group = "balance" }
+# E_in                  = { unit = "W", label = "Energy flowing in", group = "heat" }
+# E_out                 = { unit = "W", label = "Energy flowing out", group = "heat" }
+# E_source              = { unit = "W", label = "Energy sources", group = "heat" }
+# E_work                = { unit = "W", label = "Work on the domain", group = "heat" }
+# dE_dt                 = { unit = "W", label = "Change of the energy in the domain", group = "heat" }
+# first_law_balance     = { unit = "W", label = "First-law imbalance", group = "heat" }
+# first_law_relative    = { unit = "-", label = "First-law imbalance, relative", group = "heat" }
+# E_source_reaction     = { unit = "W", label = "Energy source of the reactions", group = "heat" }
+# E_source_radiation    = { unit = "W", label = "Energy source of the radiation", group = "heat" }
+iteration,mass_outflow,mass_relative,kinetic_energy,storage,boundary_power,body_force_power,viscous_dissipation,numerical_dissipation,numerical_relative,pressure_dissipation,scheme_dissipation,E_in,E_out,E_source,E_work,dE_dt,first_law_balance,first_law_relative,E_source_reaction,E_source_radiation
+450,2.0593239265119298e-4,1.8943301184123597e-7,1.0294632853721343e2,0e0,1.0572994782207829e5,0e0,5.754697692101689e-3,2.079233218762711e5,1.0167066878565914e0,6.96415285828276e2,2.072269065904428e5,2.0218908644104545e5,2.3089072020380286e5,0e0,-2.4717589213208327e-3,0e0,-2.8701636234516332e4,-6.276436684000036e-2,0e0,0e0

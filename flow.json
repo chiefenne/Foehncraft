@@ -1,0 +1,1198 @@
+{
+  "name": "afterburner_plume_mach2",
+  "reynolds": null,
+  "findings": [
+    {
+      "level": "note",
+      "code": "BC018",
+      "boundary": null,
+      "message": "no prescribed inflow: the flow rate follows from the pressure boundaries"
+    },
+    {
+      "level": "warning",
+      "code": "THM005",
+      "boundary": null,
+      "message": "walls without [boundary.<name>.energy] are adiabatic: nozzle_wall"
+    }
+  ],
+  "solves": [
+    {
+      "mesh": "examples/cases/flow/../../meshes/jet_plume.su2 (SU2 2D ASCII): 363500 cells",
+      "mesh_hash": "bd7e259975b4ddb2c47b7bd90746346980a210d0755d0971e4a98cab27f943ef",
+      "device": "CPU, 4 threads",
+      "cells": 363500,
+      "iterations": 450,
+      "converged": false,
+      "residuals": {
+        "iteration": 450,
+        "momentum": [
+          0.002408272057821923,
+          0.0017630885579942221,
+          4.818514182268801e-17
+        ],
+        "continuity": 0.00011331700679199238,
+        "momentum_iterations": [
+          1,
+          1,
+          0
+        ],
+        "pressure_iterations": 457,
+        "coupled_iterations": 1,
+        "pseudo_step": 5e-6,
+        "scalars": {
+          "residual": [
+            0.00036651916445432965
+          ],
+          "iterations": [
+            34
+          ],
+          "first_order": [
+            0
+          ]
+        }
+      },
+      "timings": {
+        "gradients": 2.806785843999998,
+        "momentum_assembly": 14.368451183,
+        "momentum_solve": 2.611782215999999,
+        "pressure_assembly": 427.03861201899997,
+        "pressure_solve": 41.91971737699997,
+        "amg_setup": 18.844327828,
+        "scalars": 39.809142374000025,
+        "turbulence": 0.0
+      },
+      "amg_setups": 48,
+      "sweep_setups": 78,
+      "turbulence_setups": 0,
+      "ns_per_cell_iteration": 10039.409790756534,
+      "errors": null,
+      "reference": null,
+      "boundaries": [
+        {
+          "name": "nozzle_inlet",
+          "kind": "total-pressure-inlet",
+          "area": 0.0017777777777777776,
+          "mass_flow": -0.8247639656695561,
+          "mean_pressure": 788499.2870450424,
+          "force": [
+            -1221.643176968964,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "nozzle_wall",
+          "kind": "slip-wall",
+          "area": 0.005761823046924652,
+          "mass_flow": -2.2534148213440533e-18,
+          "mean_pressure": 475388.31128543837,
+          "force": [
+            697.9682594807261,
+            1.4027929327294832,
+            0.0
+          ]
+        },
+        {
+          "name": "ambient_left",
+          "kind": "static-pressure-outlet",
+          "area": 0.005999999999999998,
+          "mass_flow": 0.024457608103921485,
+          "mean_pressure": 95320.22170174522,
+          "force": [
+            36.02866978953129,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "outlet",
+          "kind": "static-pressure-outlet",
+          "area": 0.006999999999999977,
+          "mass_flow": 0.09183568266221367,
+          "mean_pressure": 101325.00000000108,
+          "force": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "name": "ambient_bottom",
+          "kind": "static-pressure-outlet",
+          "area": 0.01999999999999951,
+          "mass_flow": 0.35402802213175966,
+          "mean_pressure": 101324.99891572833,
+          "force": [
+            0.0,
+            0.00002168546616710955,
+            0.0
+          ]
+        },
+        {
+          "name": "ambient_top",
+          "kind": "static-pressure-outlet",
+          "area": 0.01999999999999951,
+          "mass_flow": 0.3546485851643123,
+          "mean_pressure": 101324.99888477373,
+          "force": [
+            0.0,
+            -0.000022304558156465645,
+            0.0
+          ]
+        },
+        {
+          "name": "zmin",
+          "kind": "symmetry",
+          "area": 1.4261666666662787,
+          "mass_flow": -1.0171422869137916e-32,
+          "mean_pressure": 112196.22655973093,
+          "force": [
+            0.0,
+            0.0,
+            -15504.180944776755
+          ]
+        },
+        {
+          "name": "zmax",
+          "kind": "symmetry",
+          "area": 1.4261666666662787,
+          "mass_flow": 1.6195854955005282e-32,
+          "mean_pressure": 112196.22655973093,
+          "force": [
+            0.0,
+            0.0,
+            15504.180944776755
+          ]
+        }
+      ],
+      "mass_imbalance": 1.8943301184110558e-7,
+      "coefficients": null,
+      "transient": null,
+      "benchmark": null,
+      "balance": {
+        "last": {
+          "iteration": 450,
+          "mass": {
+            "storage": 0.0,
+            "outflow": 0.00020593239265119298,
+            "imbalance": 0.00020593239265119298,
+            "relative": 1.8943301184123597e-7
+          },
+          "kinetic_energy": {
+            "energy": 102.94632853721343,
+            "storage": 0.0,
+            "boundary": 105729.94782207829,
+            "shaft": 0.0,
+            "body_force": 0.0,
+            "viscous_dissipation": 0.005754697692101689,
+            "numerical_dissipation": 207923.3218762711,
+            "pressure_dissipation": 696.415285828276,
+            "scheme_dissipation": 207226.9065904428,
+            "relative": 1.0167066878565914
+          },
+          "boundaries": [
+            {
+              "boundary": "nozzle_inlet",
+              "kind": "total-pressure-inlet",
+              "mass_flow": -0.8247639656695563,
+              "convective_power": -3790.563852435301,
+              "pressure_power": -110354.05121704942,
+              "viscous_power": -1.586057562810003e-6
+            },
+            {
+              "boundary": "nozzle_wall",
+              "kind": "slip-wall",
+              "mass_flow": -2.2534148213440545e-18,
+              "convective_power": -9.599817827444219e-13,
+              "pressure_power": -1.7423986685686893e-13,
+              "viscous_power": 0.0
+            },
+            {
+              "boundary": "ambient_left",
+              "kind": "static-pressure-outlet",
+              "mass_flow": 0.024457608103921516,
+              "convective_power": -1770.5217908878144,
+              "pressure_power": 7344.323331724994,
+              "viscous_power": 0.0
+            },
+            {
+              "boundary": "outlet",
+              "kind": "static-pressure-outlet",
+              "mass_flow": 0.09183568266221362,
+              "convective_power": 18.62225823656797,
+              "pressure_power": 0.0,
+              "viscous_power": 0.0
+            },
+            {
+              "boundary": "ambient_bottom",
+              "kind": "static-pressure-outlet",
+              "mass_flow": 0.3540280221317596,
+              "convective_power": 1406.7051280151645,
+              "pressure_power": 3.2492593064317665e-6,
+              "viscous_power": 0.0
+            },
+            {
+              "boundary": "ambient_top",
+              "kind": "static-pressure-outlet",
+              "mass_flow": 0.3546485851643128,
+              "convective_power": 1415.538312076216,
+              "pressure_power": 3.405987159151213e-6,
+              "viscous_power": 0.0
+            },
+            {
+              "boundary": "zmin",
+              "kind": "symmetry",
+              "mass_flow": -1.0171422869137927e-32,
+              "convective_power": -4.4448058814751186e-29,
+              "pressure_power": -4.862885872515481e-27,
+              "viscous_power": 0.0
+            },
+            {
+              "boundary": "zmax",
+              "kind": "symmetry",
+              "mass_flow": 1.619585495500526e-32,
+              "convective_power": 6.578622383235149e-29,
+              "pressure_power": 3.622218930210655e-27,
+              "viscous_power": 0.0
+            }
+          ],
+          "ledger": [
+            {
+              "quantity": "mass",
+              "unit": "kg",
+              "region": "domain",
+              "content": 0.010387643713926368,
+              "storage": 0.0,
+              "boundary": -0.00020593239265119298,
+              "contributions": -0.00020593239265119298,
+              "imbalance": 0.00020593239265119298,
+              "relative": 1.8943301184123597e-7,
+              "terms": [
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "nozzle_inlet",
+                  "value": 0.8247639656695563
+                },
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "nozzle_wall",
+                  "value": 2.2534148213440545e-18
+                },
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "ambient_left",
+                  "value": -0.024457608103921516
+                },
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "outlet",
+                  "value": -0.09183568266221362
+                },
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "ambient_bottom",
+                  "value": -0.3540280221317596
+                },
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "ambient_top",
+                  "value": -0.3546485851643128
+                },
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "zmin",
+                  "value": 1.0171422869137927e-32
+                },
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "zmax",
+                  "value": -1.619585495500526e-32
+                }
+              ]
+            },
+            {
+              "quantity": "kinetic energy",
+              "unit": "J",
+              "region": "domain",
+              "content": 102.94632853721343,
+              "storage": 0.0,
+              "boundary": 105729.94782207829,
+              "contributions": 207923.3218762711,
+              "imbalance": -207923.3218762711,
+              "relative": -1.0167066878565914,
+              "terms": [
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "nozzle_inlet",
+                  "value": -1.586057562810003e-6
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "nozzle_inlet",
+                  "value": 3790.563852435301
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "nozzle_inlet",
+                  "value": 110354.05121704942
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "nozzle_wall",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "nozzle_wall",
+                  "value": 9.599817827444219e-13
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "nozzle_wall",
+                  "value": 1.7423986685686893e-13
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "ambient_left",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "ambient_left",
+                  "value": 1770.5217908878144
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "ambient_left",
+                  "value": -7344.323331724994
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "outlet",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "outlet",
+                  "value": -18.62225823656797
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "outlet",
+                  "value": -0.0
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "ambient_bottom",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "ambient_bottom",
+                  "value": -1406.7051280151645
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "ambient_bottom",
+                  "value": -3.2492593064317665e-6
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "ambient_top",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "ambient_top",
+                  "value": -1415.538312076216
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "ambient_top",
+                  "value": -3.405987159151213e-6
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "zmin",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "zmin",
+                  "value": 4.4448058814751186e-29
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "zmin",
+                  "value": 4.862885872515481e-27
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "zmax",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "zmax",
+                  "value": -6.578622383235149e-29
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "zmax",
+                  "value": -3.622218930210655e-27
+                },
+                {
+                  "name": "body force",
+                  "kind": "source",
+                  "value": 0.0
+                },
+                {
+                  "name": "viscous dissipation",
+                  "kind": "dissipation",
+                  "value": -0.005754697692101689
+                },
+                {
+                  "name": "pressure source",
+                  "kind": "part",
+                  "value": 204506.69240173142
+                },
+                {
+                  "name": "pressure dilatation",
+                  "kind": "exchange",
+                  "value": 102193.37980889052
+                }
+              ]
+            },
+            {
+              "quantity": "thermal energy",
+              "unit": "J",
+              "region": "domain",
+              "storage": 0.0,
+              "boundary": -31372.177384539118,
+              "contributions": -28700.051107085317,
+              "imbalance": 28700.051107085317,
+              "relative": 0.06276090050383906,
+              "terms": [
+                {
+                  "name": "conduction",
+                  "kind": "boundary",
+                  "boundary": "nozzle_inlet",
+                  "value": 2.0593977045512465e-8
+                },
+                {
+                  "name": "convected enthalpy",
+                  "kind": "boundary",
+                  "boundary": "nozzle_inlet",
+                  "value": 196677.67712099745
+                },
+                {
+                  "name": "conduction",
+                  "kind": "boundary",
+                  "boundary": "nozzle_wall",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected enthalpy",
+                  "kind": "boundary",
+                  "boundary": "nozzle_wall",
+                  "value": -4.1168196251686036e-13
+                },
+                {
+                  "name": "conduction",
+                  "kind": "boundary",
+                  "boundary": "ambient_left",
+                  "value": -0.000018869449482140257
+                },
+                {
+                  "name": "convected enthalpy",
+                  "kind": "boundary",
+                  "boundary": "ambient_left",
+                  "value": -24350.66124149224
+                },
+                {
+                  "name": "conduction",
+                  "kind": "boundary",
+                  "boundary": "outlet",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected enthalpy",
+                  "kind": "boundary",
+                  "boundary": "outlet",
+                  "value": -22947.037978663746
+                },
+                {
+                  "name": "conduction",
+                  "kind": "boundary",
+                  "boundary": "ambient_bottom",
+                  "value": -0.00016918195960270244
+                },
+                {
+                  "name": "convected enthalpy",
+                  "kind": "boundary",
+                  "boundary": "ambient_bottom",
+                  "value": -90319.06854600128
+                },
+                {
+                  "name": "conduction",
+                  "kind": "boundary",
+                  "boundary": "ambient_top",
+                  "value": -0.00016996739285075508
+                },
+                {
+                  "name": "convected enthalpy",
+                  "kind": "boundary",
+                  "boundary": "ambient_top",
+                  "value": -90433.08638138112
+                },
+                {
+                  "name": "conduction",
+                  "kind": "boundary",
+                  "boundary": "zmin",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected enthalpy",
+                  "kind": "boundary",
+                  "boundary": "zmin",
+                  "value": 2.4203038525481566e-27
+                },
+                {
+                  "name": "conduction",
+                  "kind": "boundary",
+                  "boundary": "zmax",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected enthalpy",
+                  "kind": "boundary",
+                  "boundary": "zmax",
+                  "value": -3.861620069276708e-27
+                },
+                {
+                  "name": "heat sources",
+                  "kind": "source",
+                  "value": 2672.1262774537995
+                },
+                {
+                  "name": "of the heat sources: source of the total energy",
+                  "kind": "part",
+                  "value": 2672.1262774537995
+                },
+                {
+                  "name": "exchange between the parts, Σ |q| V",
+                  "kind": "part",
+                  "value": 457291.89474153175
+                },
+                {
+                  "name": "of the total energy: storage of p V",
+                  "kind": "part",
+                  "value": 0.0
+                },
+                {
+                  "name": "of the total energy: storage of kinetic energy",
+                  "kind": "part",
+                  "value": 0.0
+                },
+                {
+                  "name": "of the total energy: enthalpy storage, time-level terms",
+                  "kind": "part",
+                  "value": 0.0
+                },
+                {
+                  "name": "kinetic energy convected",
+                  "kind": "part",
+                  "boundary": "nozzle_inlet",
+                  "value": 3788.8338016707053
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "part",
+                  "boundary": "nozzle_inlet",
+                  "value": 5.302830363991654e-23
+                },
+                {
+                  "name": "kinetic energy convected",
+                  "kind": "part",
+                  "boundary": "nozzle_wall",
+                  "value": 9.4406524117406e-13
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "part",
+                  "boundary": "nozzle_wall",
+                  "value": -0.0003763169174382106
+                },
+                {
+                  "name": "kinetic energy convected",
+                  "kind": "part",
+                  "boundary": "ambient_left",
+                  "value": 1722.5755183566907
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "part",
+                  "boundary": "ambient_left",
+                  "value": -3.904603008638343e-6
+                },
+                {
+                  "name": "kinetic energy convected",
+                  "kind": "part",
+                  "boundary": "outlet",
+                  "value": -18.62225823656797
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "part",
+                  "boundary": "outlet",
+                  "value": 5.941634085092054e-13
+                },
+                {
+                  "name": "kinetic energy convected",
+                  "kind": "part",
+                  "boundary": "ambient_bottom",
+                  "value": -1406.7051279745056
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "part",
+                  "boundary": "ambient_bottom",
+                  "value": -1.358488996924769e-7
+                },
+                {
+                  "name": "kinetic energy convected",
+                  "kind": "part",
+                  "boundary": "ambient_top",
+                  "value": -1415.5383120346135
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "part",
+                  "boundary": "ambient_top",
+                  "value": -1.3748957867448085e-7
+                },
+                {
+                  "name": "kinetic energy convected",
+                  "kind": "part",
+                  "boundary": "zmin",
+                  "value": 4.3685204287836776e-29
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "part",
+                  "boundary": "zmin",
+                  "value": -0.0010456320314948897
+                },
+                {
+                  "name": "kinetic energy convected",
+                  "kind": "part",
+                  "boundary": "zmax",
+                  "value": -6.653682536873504e-29
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "part",
+                  "boundary": "zmax",
+                  "value": -0.0010456320314948904
+                }
+              ]
+            }
+          ]
+        },
+        "largest_mass_relative": 1.8943301184123597e-7,
+        "first_law": [
+          {
+            "region": "domain",
+            "energy": "total",
+            "unit": "W",
+            "e_in": 202189.08644104545,
+            "e_out": 230890.72020380286,
+            "e_source": 0.0,
+            "e_reaction": 0.0,
+            "e_radiation": 0.0,
+            "e_work": -0.0024717589213208327,
+            "storage": 0.0,
+            "balance": -28701.636234516332,
+            "relative": -0.06276436684000036,
+            "numerical_dissipation": 0.0,
+            "rows": [
+              {
+                "group": "in",
+                "name": "conduction",
+                "boundary": "nozzle_inlet",
+                "value": 2.0593977045512465e-8
+              },
+              {
+                "group": "in",
+                "name": "convected enthalpy",
+                "boundary": "nozzle_inlet",
+                "value": 196677.67712099745
+              },
+              {
+                "group": "in",
+                "name": "conduction",
+                "boundary": "nozzle_wall",
+                "value": 0.0
+              },
+              {
+                "group": "in",
+                "name": "conduction",
+                "boundary": "outlet",
+                "value": 0.0
+              },
+              {
+                "group": "in",
+                "name": "conduction",
+                "boundary": "zmin",
+                "value": 0.0
+              },
+              {
+                "group": "in",
+                "name": "convected enthalpy",
+                "boundary": "zmin",
+                "value": 2.4203038525481566e-27
+              },
+              {
+                "group": "in",
+                "name": "conduction",
+                "boundary": "zmax",
+                "value": 0.0
+              },
+              {
+                "group": "in",
+                "name": "kinetic energy convected",
+                "boundary": "nozzle_inlet",
+                "value": 3788.8338016707053
+              },
+              {
+                "group": "in",
+                "name": "kinetic energy convected",
+                "boundary": "nozzle_wall",
+                "value": 9.4406524117406e-13
+              },
+              {
+                "group": "in",
+                "name": "kinetic energy convected",
+                "boundary": "ambient_left",
+                "value": 1722.5755183566907
+              },
+              {
+                "group": "in",
+                "name": "kinetic energy convected",
+                "boundary": "zmin",
+                "value": 4.3685204287836776e-29
+              },
+              {
+                "group": "out",
+                "name": "convected enthalpy",
+                "boundary": "nozzle_wall",
+                "value": 4.1168196251686036e-13
+              },
+              {
+                "group": "out",
+                "name": "conduction",
+                "boundary": "ambient_left",
+                "value": 0.000018869449482140257
+              },
+              {
+                "group": "out",
+                "name": "convected enthalpy",
+                "boundary": "ambient_left",
+                "value": 24350.66124149224
+              },
+              {
+                "group": "out",
+                "name": "convected enthalpy",
+                "boundary": "outlet",
+                "value": 22947.037978663746
+              },
+              {
+                "group": "out",
+                "name": "conduction",
+                "boundary": "ambient_bottom",
+                "value": 0.00016918195960270244
+              },
+              {
+                "group": "out",
+                "name": "convected enthalpy",
+                "boundary": "ambient_bottom",
+                "value": 90319.06854600128
+              },
+              {
+                "group": "out",
+                "name": "conduction",
+                "boundary": "ambient_top",
+                "value": 0.00016996739285075508
+              },
+              {
+                "group": "out",
+                "name": "convected enthalpy",
+                "boundary": "ambient_top",
+                "value": 90433.08638138112
+              },
+              {
+                "group": "out",
+                "name": "convected enthalpy",
+                "boundary": "zmax",
+                "value": 3.861620069276708e-27
+              },
+              {
+                "group": "out",
+                "name": "kinetic energy convected",
+                "boundary": "outlet",
+                "value": 18.62225823656797
+              },
+              {
+                "group": "out",
+                "name": "kinetic energy convected",
+                "boundary": "ambient_bottom",
+                "value": 1406.7051279745056
+              },
+              {
+                "group": "out",
+                "name": "kinetic energy convected",
+                "boundary": "ambient_top",
+                "value": 1415.5383120346135
+              },
+              {
+                "group": "out",
+                "name": "kinetic energy convected",
+                "boundary": "zmax",
+                "value": 6.653682536873504e-29
+              },
+              {
+                "group": "source",
+                "name": "heat sources",
+                "value": 0.0
+              },
+              {
+                "group": "work",
+                "name": "viscous work",
+                "boundary": "nozzle_inlet",
+                "value": 5.302830363991654e-23
+              },
+              {
+                "group": "work",
+                "name": "viscous work",
+                "boundary": "nozzle_wall",
+                "value": -0.0003763169174382106
+              },
+              {
+                "group": "work",
+                "name": "viscous work",
+                "boundary": "ambient_left",
+                "value": -3.904603008638343e-6
+              },
+              {
+                "group": "work",
+                "name": "viscous work",
+                "boundary": "outlet",
+                "value": 5.941634085092054e-13
+              },
+              {
+                "group": "work",
+                "name": "viscous work",
+                "boundary": "ambient_bottom",
+                "value": -1.358488996924769e-7
+              },
+              {
+                "group": "work",
+                "name": "viscous work",
+                "boundary": "ambient_top",
+                "value": -1.3748957867448085e-7
+              },
+              {
+                "group": "work",
+                "name": "viscous work",
+                "boundary": "zmin",
+                "value": -0.0010456320314948897
+              },
+              {
+                "group": "work",
+                "name": "viscous work",
+                "boundary": "zmax",
+                "value": -0.0010456320314948904
+              },
+              {
+                "group": "storage",
+                "name": "enthalpy",
+                "value": 0.0
+              },
+              {
+                "group": "storage",
+                "name": "kinetic energy",
+                "value": 0.0
+              },
+              {
+                "group": "storage",
+                "name": "pressure, −p V",
+                "value": -0.0
+              },
+              {
+                "group": "internal",
+                "name": "exchange between the parts, Σ |q| V",
+                "value": 457291.89474153175
+              },
+              {
+                "group": "internal",
+                "name": "viscous dissipation, kinetic to heat",
+                "value": -0.005754697692101689
+              },
+              {
+                "group": "internal",
+                "name": "numerical dissipation, kinetic to heat",
+                "value": 207923.3218762711
+              }
+            ],
+            "conservative": true
+          }
+        ]
+      },
+      "scalars": [
+        {
+          "name": "temperature",
+          "min": 205.65802486339305,
+          "max": 556.229922828281,
+          "h": 0.0033979888970092492,
+          "l2": null,
+          "linf": null,
+          "boundaries": [
+            {
+              "boundary": "nozzle_inlet",
+              "mean": 535.7489233256354,
+              "mixed_mean": 535.4290147979505,
+              "flux": 0.000011584112088100762,
+              "heat_flow": 2.0593977045512465e-8,
+              "enthalpy_flow": 196677.67712099745
+            },
+            {
+              "boundary": "nozzle_wall",
+              "mean": 469.00289206268695,
+              "mixed_mean": 473.4072920358041,
+              "flux": 0.0,
+              "heat_flow": 0.0,
+              "enthalpy_flow": -4.1168196251686036e-13
+            },
+            {
+              "boundary": "ambient_left",
+              "mean": 351.46582476130015,
+              "mixed_mean": 314.99136597060755,
+              "flux": -0.003144908247023377,
+              "heat_flow": -0.000018869449482140257,
+              "enthalpy_flow": -24350.66124149224
+            },
+            {
+              "boundary": "outlet",
+              "mean": 547.1544028122931,
+              "mixed_mean": 546.7774719010218,
+              "flux": 0.0,
+              "heat_flow": 0.0,
+              "enthalpy_flow": -22947.037978663746
+            },
+            {
+              "boundary": "ambient_bottom",
+              "mean": 514.5536630616054,
+              "mixed_mean": 551.5275569315789,
+              "flux": -0.00845909798013533,
+              "heat_flow": -0.00016918195960270244,
+              "enthalpy_flow": -90319.06854600128
+            },
+            {
+              "boundary": "ambient_top",
+              "mean": 514.2584144300876,
+              "mixed_mean": 551.39566904181,
+              "flux": -0.008498369642537962,
+              "heat_flow": -0.00016996739285075508,
+              "enthalpy_flow": -90433.08638138112
+            },
+            {
+              "boundary": "zmin",
+              "mean": 542.6100649888015,
+              "mixed_mean": 529.7776533862782,
+              "flux": 0.0,
+              "heat_flow": 0.0,
+              "enthalpy_flow": 2.4203038525481566e-27
+            },
+            {
+              "boundary": "zmax",
+              "mean": 542.6100649888015,
+              "mixed_mean": 529.065695421694,
+              "flux": 0.0,
+              "heat_flow": 0.0,
+              "enthalpy_flow": -3.861620069276708e-27
+            }
+          ],
+          "energy": {
+            "conduction": -0.0003579982079585523,
+            "convection": -31372.177026540914,
+            "source": 2672.1262774537995,
+            "total_energy": {
+              "source": 2672.1262774537995,
+              "exchange": 457291.89474153175,
+              "pressure_storage": 0.0,
+              "kinetic_storage": 0.0,
+              "enthalpy_levels": 0.0,
+              "boundaries": [
+                {
+                  "boundary": "nozzle_inlet",
+                  "wall_work": 0.0,
+                  "kinetic_flow": 3788.8338016707053,
+                  "viscous_work": 5.302830363991654e-23
+                },
+                {
+                  "boundary": "nozzle_wall",
+                  "wall_work": 0.0,
+                  "kinetic_flow": 9.4406524117406e-13,
+                  "viscous_work": -0.0003763169174382106
+                },
+                {
+                  "boundary": "ambient_left",
+                  "wall_work": 0.0,
+                  "kinetic_flow": 1722.5755183566907,
+                  "viscous_work": -3.904603008638343e-6
+                },
+                {
+                  "boundary": "outlet",
+                  "wall_work": 0.0,
+                  "kinetic_flow": -18.62225823656797,
+                  "viscous_work": 5.941634085092054e-13
+                },
+                {
+                  "boundary": "ambient_bottom",
+                  "wall_work": 0.0,
+                  "kinetic_flow": -1406.7051279745056,
+                  "viscous_work": -1.358488996924769e-7
+                },
+                {
+                  "boundary": "ambient_top",
+                  "wall_work": 0.0,
+                  "kinetic_flow": -1415.5383120346135,
+                  "viscous_work": -1.3748957867448085e-7
+                },
+                {
+                  "boundary": "zmin",
+                  "wall_work": 0.0,
+                  "kinetic_flow": 4.3685204287836776e-29,
+                  "viscous_work": -0.0010456320314948897
+                },
+                {
+                  "boundary": "zmax",
+                  "wall_work": 0.0,
+                  "kinetic_flow": -6.653682536873504e-29,
+                  "viscous_work": -0.0010456320314948904
+                }
+              ]
+            },
+            "imbalance": -28700.05110708532,
+            "relative": 0.1459242936321078
+          }
+        }
+      ],
+      "density": {
+        "p0": 101325.0,
+        "closed_volume": false,
+        "mass": 0.010387643713926368,
+        "mass_start": 0.016780329674082488,
+        "rho_min": 0.5652391961485241,
+        "rho_max": 5.19458338765959,
+        "mach_max": 1.767241294592667,
+        "compressible": {
+          "operating_pressure": 101325.0,
+          "pressure_min": 41068.06154071114,
+          "pressure_max": 803064.8278901948,
+          "pressure_solves": 150,
+          "pressure_iterations": 37531,
+          "jacobi_solves": 0,
+          "multigrid_fallbacks": 4,
+          "multigrid_solves": 102,
+          "multigrid_stalls": 1,
+          "pressure_solves_continued": 3,
+          "upwind_faces": 19316,
+          "limited_faces": 32,
+          "interior_faces": 725515,
+          "limiter": "venkatakrishnan",
+          "flux": "hybrid",
+          "blending_threshold": 0.005,
+          "shock_faces": 114,
+          "shock_faces_max": 1067
+        }
+      }
+    }
+  ],
+  "orders": [],
+  "time_orders": [],
+  "scalar_orders": [],
+  "uncertainty": [],
+  "uncertainty_of": "",
+  "stopped": false,
+  "stop": null,
+  "warnings": [
+    {
+      "code": "BAL001",
+      "severity": "warning",
+      "key": "balance.tolerance_step",
+      "message": "the relative mass imbalance reached 1.89e-7, above [balance] tolerance_step 1.0e-8 (tighten [solver.pressure] tolerance)"
+    },
+    {
+      "code": "BAL004",
+      "severity": "warning",
+      "key": "balance.tolerance_energy",
+      "message": "the first-law balance of domain (total, final state) is -2.870e4 W (-6.28e-2 of its largest term), above [balance] tolerance_energy 1.0e-2: see the first-law block of the log for its terms"
+    }
+  ],
+  "failures": [],
+  "seconds": 561.678555704,
+  "pressure_values": {
+    "pressure_values": "absolute",
+    "parts": [
+      {
+        "operating_pressure": 101325.0,
+        "source": "[fluid] operating_pressure",
+        "boundaries": [
+          "ambient_bottom",
+          "ambient_left",
+          "ambient_top",
+          "nozzle_inlet",
+          "nozzle_wall",
+          "outlet",
+          "zmax",
+          "zmin"
+        ],
+        "regions": []
+      }
+    ],
+    "initial_given": true
+  }
+}

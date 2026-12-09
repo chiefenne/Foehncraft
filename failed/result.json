@@ -1,0 +1,73 @@
+{
+  "format": "foehncraft.result",
+  "format_version": "2.0",
+  "status": "error",
+  "exit_code": 1,
+  "stop": null,
+  "case": "afterburner_plume_mach2",
+  "overrides": [
+    "boundary.nozzle_inlet.total_pressure=1408349",
+    "boundary.nozzle_inlet.total_temperature=540",
+    "solver.max_iterations=1450",
+    "run.restart_every=100",
+    "solver.momentum.scheme=upwind",
+    "solver.energy.scheme=upwind",
+    "run.restart=/home/runner/work/Foehncraft/Foehncraft/output/stage-810600-540-1-global/restart.h5"
+  ],
+  "provenance": {
+    "version": "2.0.0",
+    "commit": "bbcb7b8a94e5b13ca773b8d136e55496e2eeb512",
+    "features": [
+      "hdf5",
+      "metis"
+    ],
+    "backends": [
+      "cpu"
+    ],
+    "backend": "cpu",
+    "platform": "linux-x86_64",
+    "cpu": "AMD EPYC 9V45 96-Core Processor",
+    "gpu": null,
+    "ranks": 1,
+    "gpus": 0,
+    "reproducible_mode": false,
+    "case_hash": "c6b4403fdaebb18dda3b88abe612f245438765ce1b0904843b9164f6f1401dfa",
+    "properties_hash": "6144e9e5afc8a125aa88f55ef8774a94b69a51178aa1233e81ea3aaafddf08b4",
+    "materials_database": "be977be1b97a3781a00f8bb6f868dcb9174313d4388bda39717311f266796b80"
+  },
+  "diagnostics": [
+    {
+      "code": "CMP003",
+      "severity": "error",
+      "message": "the absolute pressure of cell 51491 at (2.9500e-1, -1.5457e-1, 5.0000e-3) m is -2.145290e2 Pa in outer iteration 881 (operating pressure 1.013250e5 Pa): the all-speed form needs a positive pressure; try a smaller time step, a start field closer to the boundary values, or with shocks under-relaxed outer iterations ([solver.momentum] relaxation = 0.7)"
+    }
+  ],
+  "reynolds": null,
+  "solves": [],
+  "orders": [],
+  "time_orders": [],
+  "uncertainty": [],
+  "files": [
+    {
+      "name": "balance.csv",
+      "bytes": 2502,
+      "blake3": "2887fcc7d736124a49480b0a28a2924eb92ed376c1991e2571ebc34c9536445f"
+    },
+    {
+      "name": "case.resolved.toml",
+      "bytes": 5273,
+      "blake3": "d8cf76b95026ba364646097e20c51aee72e08661511bee3a15f8025c84d4992d"
+    },
+    {
+      "name": "residuals.csv",
+      "bytes": 46148,
+      "blake3": "421a747d6a811817c3269fe97e27709a19aedc080cc4dea290ee375390aa2736"
+    },
+    {
+      "name": "restart.h5",
+      "bytes": 195097344,
+      "blake3": "1dfec03595f1367a01165f6669e6d43b01474236ac3b79d1a7260f191c6ba7f5"
+    }
+  ],
+  "limitations": []
+}

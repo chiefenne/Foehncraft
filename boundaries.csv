@@ -1,0 +1,27 @@
+# format = "foehncraft-boundaries"
+# version = 2
+# foehncraft = "2.0.0"
+# case = "afterburner_plume_mach2"
+# solve = "steady"
+# index = "boundary"
+# iteration = 450
+#
+# [columns]
+# boundary      = { role = "index", label = "Boundary name", group = "index" }
+# type          = { label = "Boundary type", group = "boundary" }
+# area          = { unit = "m²", label = "Area", group = "boundary" }
+# mass_flow     = { unit = "kg/s", label = "Mass flow, positive out of the domain", group = "boundary" }
+# mean_pressure = { unit = "Pa", label = "Area-mean pressure", group = "boundary" }
+# force_x       = { unit = "N", label = "Force of the fluid on the boundary, x", group = "force" }
+# force_y       = { unit = "N", label = "Force of the fluid on the boundary, y", group = "force" }
+# force_z       = { unit = "N", label = "Force of the fluid on the boundary, z", group = "force" }
+# torque        = { unit = "N m", label = "Torque about the axis of its rotor", group = "force" }
+boundary,type,area,mass_flow,mean_pressure,force_x,force_y,force_z,torque
+nozzle_inlet,total-pressure-inlet,1.7777777777777776e-3,-8.247639656695561e-1,7.884992870450424e5,-1.221643176968964e3,0e0,0e0,
+nozzle_wall,slip-wall,5.761823046924652e-3,-2.2534148213440533e-18,4.7538831128543837e5,6.979682594807261e2,1.4027929327294832e0,0e0,
+ambient_left,static-pressure-outlet,5.999999999999998e-3,2.4457608103921485e-2,9.532022170174522e4,3.602866978953129e1,0e0,0e0,
+outlet,static-pressure-outlet,6.999999999999977e-3,9.183568266221367e-2,1.0132500000000108e5,0e0,0e0,0e0,
+ambient_bottom,static-pressure-outlet,1.999999999999951e-2,3.5402802213175966e-1,1.0132499891572833e5,0e0,2.168546616710955e-5,0e0,
+ambient_top,static-pressure-outlet,1.999999999999951e-2,3.546485851643123e-1,1.0132499888477373e5,0e0,-2.2304558156465645e-5,0e0,
+zmin,symmetry,1.4261666666662787e0,-1.0171422869137916e-32,1.1219622655973093e5,0e0,0e0,-1.5504180944776755e4,
+zmax,symmetry,1.4261666666662787e0,1.6195854955005282e-32,1.1219622655973093e5,0e0,0e0,1.5504180944776755e4,
