@@ -382,7 +382,7 @@ cases in the [catalogue](../cases/flow.md), images by
 <a id="balanced-splitting"></a>
 ## balanced-splitting. Balanced splitting: a laminar flame that does not depend on the time step
 
-<img src="../figures/gallery/chemistry_splitting_steps.png" alt="Burning velocity against the time step for two planar lean hydrogen flames: with Lie splitting the speed falls as the step grows, with balanced splitting it stays flat at the speed Lie reaches at a zero step">
+<img src="../figures/gallery/chemistry_splitting_steps.png" alt="Burning velocity against the time step for two planar lean hydrogen flames: with Lie splitting the speed falls as the step grows, with balanced splitting it stays flat at the speed Lie reaches at a zero step" width="800" height="289">
 
 In a laminar flame the chemistry of each cell is integrated over the time
 step by the stiff reactor and handed to the flow as a source held over the

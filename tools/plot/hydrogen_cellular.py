@@ -19,7 +19,7 @@ with the output directory of
     target/release/foehn flow examples/cases/flow/flame_hydrogen_cellular_konnov.toml --out output/h2cells
 
 and the burning speed of the planar flame at phi = 0.4 with the same cells
-and time step (`flame_hydrogen_air_phi04_konnov`, default 0.188 m/s).
+and time step (`flame_hydrogen_air_phi04_konnov`, default 0.2063 m/s).
 """
 import glob
 import os
@@ -109,8 +109,17 @@ def speed(run, width, depth, y_burnt):
     with open(os.path.join(run, "chemistry.csv")) as f:
         rows = [l for l in f if not l.startswith("#")]
     head = rows[0].strip().split(",")
-    v = np.array([[float(s) for s in l.split(",")] for l in rows[1:]])
-    t = v[:, head.index("time")]
+    i = head.index("time")
+    kept = []
+    for line in rows[1:]:
+        r = [float(s) for s in line.split(",")]
+        # a run continued from a restart file repeats the steps after it:
+        # its rows replace those of the first run
+        while kept and kept[-1][i] >= r[i]:
+            kept.pop()
+        kept.append(r)
+    v = np.array(kept)
+    t = v[:, i]
     m = -v[:, head.index("production_H2")]
     w = 1.0 / (y_f / W["H2"] + y_o / W["O2"] + (1 - y_f - y_o) / W["N2"])
     rho = p * w / (8.314462618 * t_u)
@@ -121,7 +130,7 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     out, run = sys.argv[1], sys.argv[2]
-    planar = float(sys.argv[3]) if len(sys.argv) > 3 else 0.188
+    planar = float(sys.argv[3]) if len(sys.argv) > 3 else 0.2063
     os.makedirs(out, exist_ok=True)
     snaps = snapshots(run)
     last = os.path.join(run, "fields.vtkhdf")

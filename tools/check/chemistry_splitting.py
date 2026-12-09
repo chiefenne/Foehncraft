@@ -273,8 +273,8 @@ def main():
                 "picture",
                 [
                     sys.executable, "-m", "tools.plot.chemistry_splitting", str(WORK / "pictures"),
-                    f"planar flame, phi = 0.4, 0.1 mm cells={WORK / PLANAR}",
-                    f"planar flame, phi = 0.5, 20 um cells={WORK / LEAN}",
+                    f"planar flame, φ = 0.4, 0.1 mm cells={WORK / PLANAR}",
+                    f"planar flame, φ = 0.5, 20 µm cells={WORK / LEAN}",
                 ],
                 pictures(["chemistry_splitting_steps.png"]),
             )

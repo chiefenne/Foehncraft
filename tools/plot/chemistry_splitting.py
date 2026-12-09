@@ -69,7 +69,7 @@ def panel(ax, title, data):
     ax.set_ylabel("burning velocity (m/s)")
     ax.set_title(title, fontsize=10)
     ax.grid(alpha=0.3)
-    ax.legend(loc="lower left", fontsize=8, frameon=False)
+    ax.legend(loc="best", fontsize=8, frameon=True, framealpha=0.9, edgecolor="none")
 
 
 def main(argv):
