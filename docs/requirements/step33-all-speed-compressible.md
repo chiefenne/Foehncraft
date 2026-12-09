@@ -2368,6 +2368,19 @@ four items.
   finer mesh stay below the default; the plume of the picture runs with
   0.001. Whether the default or the sensor should change (a check of the
   entropy, which the pressure switch does not see) is left open.
+- **The plume of the picture.** On 171 400 cells with 0.001 the run goes
+  on to 2500 outer iterations (from the hand-over of the converged
+  31 284-cell plume, `courant_acoustic_start` 5): the first three shock
+  cells on the axis (x = 0.25, 0.42 and 0.90 m) move by less than 0.6 %
+  of their distance from the exit over the last 1000, the loss on the
+  axis is −3 to −6 J/(kg K), Mach 3.01, 293 to 1705 K; the residuals stay
+  near 3·10⁻⁴ and the net mass flow at 1.4·10⁻⁶ of the inflow (the plume
+  still breathes downstream of x = 1.2 m). This is the hero picture of
+  2.0 (maintainer card 2026-12-09, "The 171k plume now"). On 381 500
+  cells, started from it, the run is calm for 300 outer iterations, then
+  loses entropy in its first shock cells, now off the axis where the
+  shock flux acts (−191 J/(kg K) at x = 0.43 m, y = −0.05 m, blending
+  0.8; Mach 3.5 and 213 K by 600): a later item.
 - **Tests.** `the_tangent_cross_diffusion_keeps_its_value_and_bounds_the_growth`
   (kernels), `a_coarse_run_starts_a_fine_mesh_conservatively` and
   `broken_starts_end_in_run027` (start_from.rs),

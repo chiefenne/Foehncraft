@@ -1470,7 +1470,9 @@
     "steady cases on one rank only: transient cases, restarts, ranks, moving meshes and the potential-flow start are refused (RUN027)",
     "the overlaps come from the mesher (KoflCraft); the solver checks them against its own volumes and centroids but cannot make them",
     "cells of the new mesh that the old mesh does not cover at all are refused; partly covered cells take the average of their covered part (closure)",
-    "species, the volume fraction, the scalars and the fields of radiation and particles are not handed over: they start from their start values"
+    "species, the volume fraction, the scalars and the fields of radiation and particles are not handed over: they start from their start values",
+    "the plume on 381 500 cells started from the one on 171 400 runs calm for 300 outer iterations, then loses entropy in its first shock cells where the shock flux acts (Mach 3.5, 213 K by 600, blending_threshold 0.001): the finest mesh of the plume is not converged yet",
+    "the hand-over needs a transfer file from KoflCraft: no case of a CI set starts from another mesh yet"
    ],
    "range": {}
   },

@@ -1782,13 +1782,15 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/src/start_from.rs::a_coarse_run_starts_a_fine_mesh_conservatively", what = "a gas at rest with a density and temperature that vary in space, handed from 4 to 8 layers: the mass and Σ ρφV of velocity, k and ω kept to round-off, ρT (p/R of an ideal gas) the same in every new cell, the absolute pressure the volume mean and the gauge pressure against the operating pressure" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/start_from.rs::broken_starts_end_in_run027", what = "a transient case, a restart, ranks, the potential-flow start, a moving mesh, a closure outside (0, 1), a transfer file of other meshes and missing fields end in RUN027 before the run; none panics" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::a_fine_gas_film_starts_from_the_coarse_one", what = "the gas film of check V6b on 200 × 32 cells started from its converged run on 100 × 16: the mass flow of the film law (1 + 2/N²) to 10⁻⁴ as the run from rest, in 57 outer iterations against 98 from rest; the start is reported in flow.json (start values, source initial.from) and in the log (RUN028)" },
-  { kind = "consistency", run = "the afterburner plume of the 2.0 picture (stage AS9b, 2026-12-09, CPU)", doc = "docs/requirements/step33-all-speed-compressible.md#917-stage-as9b-as-built-the-start-of-a-fine-mesh-2026-12-09", what = "the first-order start of 31 284 cells handed to 171 000 cells: closure 3.4·10⁻² (curved nozzle walls cut with different chords), every field inside the range of the old run" },
+  { kind = "consistency", run = "the afterburner plume of the 2.0 picture (stage AS9b, 2026-12-09, CPU)", doc = "docs/requirements/step33-all-speed-compressible.md#917-stage-as9b-as-built-the-start-of-a-fine-mesh-2026-12-09", what = "the converged plume of 31 284 cells handed to 171 400 cells: closure 3.4·10⁻² (curved nozzle walls cut with different chords), every field inside the range of the old run; with [compressible] blending_threshold = 0.001 the run on 171 400 cells (2500 outer iterations, second order) keeps its first three shock cells on the axis within 0.6 % of their distance from the exit over the last 1000 outer iterations, Mach 3.01, 293 to 1705 K" },
 ]
 gaps = [
   "steady cases on one rank only: transient cases, restarts, ranks, moving meshes and the potential-flow start are refused (RUN027)",
   "the overlaps come from the mesher (KoflCraft); the solver checks them against its own volumes and centroids but cannot make them",
   "cells of the new mesh that the old mesh does not cover at all are refused; partly covered cells take the average of their covered part (closure)",
   "species, the volume fraction, the scalars and the fields of radiation and particles are not handed over: they start from their start values",
+  "the plume on 381 500 cells started from the one on 171 400 runs calm for 300 outer iterations, then loses entropy in its first shock cells where the shock flux acts (Mach 3.5, 213 K by 600, blending_threshold 0.001): the finest mesh of the plume is not converged yet",
+  "the hand-over needs a transfer file from KoflCraft: no case of a CI set starts from another mesh yet",
 ]
 
 # ---------------------------------------------------------------- rotating machinery
