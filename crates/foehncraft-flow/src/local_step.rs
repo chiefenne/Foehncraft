@@ -58,7 +58,14 @@
 //!    storage of h alone the jet of the check case reached three times
 //!    its total temperature);
 //! 4. the turbulence equations min(Δτ_P, c_T T) per cell, with Δτ_P from
-//!    the convective rates alone (they carry no sound).
+//!    the convective rates alone (they carry no sound), bounded by the
+//!    reference speed across the cell's longest side, 1/Δτ_P ≥ U_ref/(Co
+//!    V/A_min) with U_ref = 0.3 U_max (stage AS9b, D455): in gas at rest
+//!    the convective rate vanishes and so did every bound on the step, so
+//!    that one pseudo step of ω at a turbulence front in still air went
+//!    from its floor to 3e5 (the still box of the AS9b diagnosis, with the
+//!    explicit cross diffusion of SST; that term is implicit in these runs
+//!    as well, see `turbulence`).
 //!
 //! Every term acts on the increment and vanishes at convergence: the
 //! converged result is the one of the global step and of SIMPLEC.
@@ -107,6 +114,9 @@ pub const DEFAULT_COURANT_START: f64 = 2.0;
 
 /// The default acoustic Courant number of the step per cell.
 pub const DEFAULT_COURANT_ACOUSTIC: f64 = 20.0;
+/// The default acoustic Courant number at the start of a run
+/// (`[solver.pseudo_time] courant_acoustic_start`, D454).
+pub const DEFAULT_COURANT_ACOUSTIC_START: f64 = 5.0;
 /// Default largest fall of the pressure or the temperature of a cell per
 /// outer iteration (`[solver.limits] positivity_rate`).
 pub const DEFAULT_POSITIVITY_RATE: f64 = 0.2;
@@ -345,11 +355,7 @@ impl Flow {
         // of a boundary layer the steps of that speed across them)
         u_max *= REFERENCE_SHARE;
         let co = self.local.as_deref().map_or(1.0, |ls| ls.courant);
-        let co_ac = self
-            .settings
-            .pseudo_time
-            .courant_acoustic_in_force()
-            .min(co);
+        let co_ac = self.acoustic_courant_of_step(co).min(co);
         // the rate of each face, summed per cell over its faces in the
         // order of the cell (bit for bit the same on any number of ranks)
         let mut face_rate = vec![0.0; nf];
@@ -358,6 +364,9 @@ impl Flow {
         // layer takes the step of the flow along it, not that of the
         // reference speed across it)
         let mut face_conv = vec![0.0; nf];
+        // the smallest face of each cell (symmetry planes left out): its
+        // longest side is V/A_min
+        let mut a_min = vec![f64::INFINITY; nc];
         for f in 0..nf {
             if f >= ni && self.bc.mom_kind.get(f - ni) == Some(&k::MOM_SYMMETRY) {
                 continue;
@@ -366,6 +375,15 @@ impl Flow {
             let area =
                 (d.face_area.x[f].powi(2) + d.face_area.y[f].powi(2) + d.face_area.z[f].powi(2))
                     .sqrt();
+            if o < nc {
+                a_min[o] = a_min[o].min(area);
+            }
+            if f < ni {
+                let n = d.neighbour[f] as usize;
+                if n < nc {
+                    a_min[n] = a_min[n].min(area);
+                }
+            }
             let rho_f = rf.get(f).copied().unwrap_or(0.0);
             let conv = if rho_f > 0.0 {
                 m.get(f).copied().unwrap_or(0.0).abs() / rho_f
@@ -433,7 +451,17 @@ impl Flow {
         ls.k_start = k_start;
         let mut host = vec![0.0; nc];
         let turb: Vec<f64> = (0..nc)
-            .map(|c| sum_conv[c] / d.cell_volume[c] / ls.damp[c].max(1e-12))
+            .map(|c| {
+                let conv = sum_conv[c] / d.cell_volume[c];
+                // the bound of still gas (D455): the reference speed
+                // across the longest side of the cell
+                let floor = if a_min[c].is_finite() && a_min[c] > 0.0 {
+                    u_max / co / (d.cell_volume[c] / a_min[c])
+                } else {
+                    0.0
+                };
+                conv.max(floor) / ls.damp[c].max(1e-12)
+            })
             .collect();
         let (mut lo, mut hi) = (f64::INFINITY, 0.0f64);
         for c in 0..nc {
@@ -650,6 +678,38 @@ impl Flow {
         }
         let r0 = *ls.r0.get_or_insert(r);
         ls.courant = (start * r0 / r).clamp(start, max.max(start));
+    }
+
+    /// The acoustic Courant number of the outer iteration with the flow
+    /// Courant number `co`: from `courant_acoustic_start` to
+    /// `courant_acoustic` (D454; the form of the ramp is being measured).
+    pub(crate) fn acoustic_courant_of_step(&self, co: f64) -> f64 {
+        let s = &self.settings.pseudo_time;
+        let (a0, a1) = (
+            s.courant_acoustic_start_in_force(),
+            s.courant_acoustic_in_force(),
+        );
+        if a1 <= a0 {
+            return a1;
+        }
+        let form = std::env::var("FOEHN_AS9B_AC_RAMP").unwrap_or_default();
+        let share = if let Some(n) = form.strip_prefix("iter:") {
+            let n: f64 = n.parse().unwrap_or(1.0);
+            (self.iteration as f64 / n.max(1.0)).min(1.0)
+        } else if form == "follow" {
+            let (c0, c1) = (
+                s.courant_start_in_force().min(s.courant_in_force()),
+                s.courant_in_force(),
+            );
+            if c1 > c0 {
+                ((co / c0).ln() / (c1 / c0).ln()).clamp(0.0, 1.0)
+            } else {
+                1.0
+            }
+        } else {
+            1.0
+        };
+        a0 * (a1 / a0).powf(share)
     }
 
     /// The step per cell as the run report shows it: the Courant number

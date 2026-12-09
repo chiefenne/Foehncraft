@@ -7,7 +7,8 @@ virtual mass force, the restart and the timing line.
 It builds foehn, runs the tests of the feature, runs the three-phase
 column and the gas front with both transports, runs the water, air and
 steam pipe of the gallery entry (about six minutes on one core) and draws
-its picture, and prints one line per step: PASS or FAIL and the numbers
+its picture, runs the same pipe with virtual mass to 0.7 s (about three
+minutes; it diverged at 0.51 s before the fix), and prints one line per step: PASS or FAIL and the numbers
 that matter. The whole output of a step is kept in
 target/two-fluid-numerics-check/NN-step.log, the results of the runs and
 the picture below the same folder. The last line says whether every step
@@ -18,7 +19,7 @@ Needs Python 3 and cargo; the picture step also needs
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only pipe,picture` after a failure.
-`--quick` leaves out the pipe and its picture.
+`--quick` leaves out the pipes and the picture.
 
 The numbers are judged against exact results (the sum of the fractions,
 the start acceleration of a bubble with its added mass, the drag balance
@@ -226,6 +227,22 @@ def pipe(out_dir):
     return judge
 
 
+def pipe_vm(out_dir, steps):
+    """The pipe with virtual mass past the 0.51 s where it diverged before the fix."""
+
+    def judge(status, out, err):
+        ran(status, err)
+        csv = Path(out_dir) / "two_fluid.csv"
+        errors = column(csv, "alpha_sum_error", skip=1)
+        done = len(errors) + 1
+        ok, missed = all_of([(f"{steps} steps", done == steps), ("sum", max(errors) < 1e-4)])
+        return ok, (
+            f"{done} steps to {done * 2e-3:.2f} s (diverged at 0.51 s before), |sum - 1| up to {max(errors):.1e}{missed}"
+        )
+
+    return judge
+
+
 def pictures(names):
     def judge(status, out, err):
         if "ModuleNotFoundError" in err:
@@ -314,6 +331,13 @@ def main():
                 [FOEHN, "flow", CASES + "bubbly_pipe_air_steam_bounded.toml", "--out", out("air_steam_bounded")],
                 pipe(out("air_steam_bounded")),
                 fresh=["air_steam_bounded"],
+            )
+            step(
+                "pipe with virtual mass to 0.7 s",
+                [FOEHN, "flow", CASES + "bubbly_pipe_air_steam_bounded.toml", "--out", out("air_steam_vm"),
+                 "--set", "two_fluid.virtual_mass=0.5", "--set", "time.steps=350"],
+                pipe_vm(out("air_steam_vm"), 350),
+                fresh=["air_steam_vm"],
             )
             step(
                 "picture of the pipe",

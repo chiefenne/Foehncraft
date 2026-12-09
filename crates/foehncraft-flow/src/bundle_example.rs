@@ -436,7 +436,7 @@ pub fn write(_: &Path, _: &ExampleSpec) -> Result<Vec<PathBuf>> {
 /// The example with layer events: several epochs and their transfer files
 /// (engine stage EN1; see the module documentation).
 #[cfg(feature = "hdf5")]
-mod layers {
+pub(crate) mod layers {
     use super::{CERTIFICATE_STEP, ExampleSpec};
     use crate::bundle::{
         Body, Certificate, Epoch, EpochCertificate, Event, Expected, ExpectedSeries, FORMAT,
@@ -939,7 +939,7 @@ mod layers {
 
     /// Writes a transfer file of format `koflcraft.motion-transfer`.
     #[allow(clippy::too_many_arguments)]
-    fn write_transfer(
+    pub(crate) fn write_transfer(
         path: &Path,
         version: &str,
         (from, to): (usize, usize),

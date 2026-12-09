@@ -743,6 +743,10 @@ struct Disp {
     grad_alpha: Buf3,
     gnorm: Buf,
     kv: Buf,
+    /// The virtual mass of the phase over the step, C_VM ρ_l α_l α_k V/Δt
+    /// (kg/s; 0 without virtual mass): the coupling of the two time terms,
+    /// which the partial elimination makes implicit as the drag.
+    kv_vm: Buf,
     fv: Buf3,
     mu_bit: Buf,
     disp: Buf,
@@ -1609,13 +1613,50 @@ impl TwoFluid {
         {
             let dev = fl.dev.as_mut();
             // the convecting flux α_k,f ṁ_k and the sink K V − Σ α_k,f ṁ_k
-            dev.product(ph.conv, 1.0, ph.alpha_f, f.mass_flux)?;
+            let vm = self.section.virtual_mass.unwrap_or(0.0);
+            if vm > 0.0 {
+                // (with virtual mass α_k,f upwind of the CURRENT flux of the
+                // outer iteration, not of the step start: where the flux
+                // of a face turned in the iterations, the step-start α_k,f
+                // is that of the other cell, and an empty cell beside a
+                // full one lost momentum at the full cell's fraction; the
+                // sink −Σ α_k,f ṁ_k then outweighed its time term, the
+                // diagonal fell to 1/250 of its neighbours' and the phase
+                // velocity ran away within one step (the turbulent pipe
+                // at 0.514 s, ahead of the gas front, with lift and
+                // turbulent dispersion turning the flux). The added
+                // inertia multiplies that flux by C_VM ρ_l/ρ_k, 400-800
+                // for gas in water, so this matters only with it; without
+                // virtual mass the step-start fractions stay (results bit
+                // for bit as before).)
+                let (ab, grad) = match which {
+                    Some(i) => (self.disp[i].alpha_b, self.disp[i].grad_alpha),
+                    None => (self.alpha_lb, self.disp[0].grad_alpha),
+                };
+                dev.lincomb(self.flux, 1.0 / ph.rho, f.mass_flux, 0.0, f.mass_flux)?;
+                dev.vof(
+                    VofOp::Faces,
+                    &VofBufs {
+                        flux: Some(self.flux),
+                        alpha: Some(ph.alpha),
+                        grad: Some(grad),
+                        alpha_b: Some(ab),
+                        scheme: foehncraft_kernels::vof::SCHEME_UPWIND,
+                        dt: 0.0,
+                        beta: 1.0,
+                        out: Some(self.tmp_f),
+                        ..Default::default()
+                    },
+                )?;
+                dev.product(ph.conv, 1.0, self.tmp_f, f.mass_flux)?;
+            } else {
+                dev.product(ph.conv, 1.0, ph.alpha_f, f.mass_flux)?;
+            }
             // (the virtual mass, MP5a: the phase's own acceleration is
             // implicit as added inertia C_VM ρ_l α_l α_d in the time term
             // and in the convecting flux: of the phase itself for a
             // dispersed phase, of the total dispersed fraction for the
             // liquid, whose flux carries 1 − α_l,f of it)
-            let vm = self.section.virtual_mass.unwrap_or(0.0);
             if vm > 0.0 {
                 match which {
                     Some(_) => {
@@ -1624,7 +1665,7 @@ impl TwoFluid {
                         dev.lincomb(ph.conv, 1.0, ph.conv, 1.0, self.flux)?;
                     }
                     None => {
-                        dev.product(self.flux, vm, ph.conv, ph.alpha_f)?;
+                        dev.product(self.flux, vm, ph.conv, self.tmp_f)?;
                         dev.lincomb(ph.conv, 1.0 + vm, ph.conv, -1.0, self.flux)?;
                     }
                 }
@@ -1710,6 +1751,33 @@ impl TwoFluid {
         for (r, q) in w.rhs.all().into_iter().zip(ph.src.all()) {
             fl.dev.lincomb(r, 1.0, r, 1.0, q)?;
         }
+        // (the virtual mass's added inertia counts with the rows without
+        // the time term, d^s = V/(a^s + C_VM ρ_l α_l α_k V/Δt): the
+        // Rhie–Chow flux keeps the old-level difference with the weight
+        // 1 − D/D^s, and with the added inertia only in D that weight was
+        // near 1 for a gas of little drag; in a nearly empty cell, where
+        // D^s ~ 1/K is large, the face flux then drifted away from the
+        // cell velocities over the steps (the pipe at 0.636 s: a steam
+        // face flux 400 times its neighbours'))
+        let vm = self.section.virtual_mass.unwrap_or(0.0);
+        if vm > 0.0 {
+            let dev = fl.dev.as_mut();
+            match which {
+                Some(i) => dev.copy(self.disp[i].kv_vm, self.work)?,
+                None => {
+                    let tot = if self.disp.len() == 1 {
+                        self.disp[0].ph.alpha
+                    } else {
+                        self.alpha_tot
+                    };
+                    dev.product(self.work, vm * self.liq.rho / dt, tot, self.liq.alpha)?;
+                    dev.product(self.work, 1.0, self.work, self.vol)?;
+                }
+            }
+            dev.quotient(self.tmp, 1.0, self.vol, w.ds)?;
+            dev.lincomb(self.tmp, 1.0, self.tmp, 1.0 / alpha, self.work)?;
+            dev.quotient(w.ds, 1.0, self.vol, self.tmp)?;
+        }
         if fl.settings.algorithm(true) == crate::simplec::Algorithm::Simple {
             fl.dev.copy(w.d, w.dc)?;
         }
@@ -1773,6 +1841,9 @@ impl TwoFluid {
                 dev.product(self.tmp, vm * rl / ph.rho, ph.mat.rho, self.vol)?;
                 dev.product(self.tmp, 1.0, self.tmp, self.liq.alpha)?;
                 add(dev, ph.src, dd.f.u, self.liq.u_old, &dd.f.grad_u)?;
+                // (the coupling M V/Δt of the two time terms for the
+                // elimination)
+                dev.lincomb(dd.kv_vm, 1.0 / dt, self.tmp, 0.0, self.tmp)?;
                 dev.product(self.work, vm * rl / ph.rho, ph.mat.rho, self.liq.alpha)?;
                 dev.lincomb(d.rho, 1.0, ph.mat.rho, 1.0, self.work)?;
             }
@@ -2150,6 +2221,11 @@ pub fn attach(
             grad_alpha: cell3(dev)?,
             gnorm: cell(dev)?,
             kv: cell(dev)?,
+            kv_vm: {
+                let b = cell(dev)?;
+                dev.fill(b, 0.0)?;
+                b
+            },
             fv: cell3(dev)?,
             mu_bit: cell(dev)?,
             disp: cell(dev)?,
@@ -2515,6 +2591,7 @@ fn step_inner(
                 .map(|g| EliminatePhase {
                     alpha: g.ph.alpha,
                     kv: g.kv,
+                    kv_time: (tf.section.virtual_mass.unwrap_or(0.0) > 0.0).then_some(g.kv_vm),
                     diag: g.w.diag,
                     u: g.f.u,
                     d: [g.w.d, g.w.ds, g.w.dc],

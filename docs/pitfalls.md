@@ -973,11 +973,23 @@ Found with the circuits behind the walls (SF7c, #356):
 - **The virtual mass needs the liquid fraction.** C_VM ρ_l α_k alone
   keeps its full size where no liquid is left; the lagged pair of
   accelerations then stops converging. The force is C_VM ρ_l α_l α_k.
-- **Do not try again without a new idea: virtual mass in the turbulent
-  pipe with explicit lift and dispersion.** It diverges after 0.51 s near
-  the wall ahead of the gas front; 30 outer iterations, half the time
-  step, C_VM 0.1 and the upwind transport do not help; lift off or
-  dispersion off does (MP5a).
+- **Added mass makes a nearly empty cell's momentum equation fragile.**
+  The convecting flux of a phase with virtual mass is C_VM ρ_l/ρ_k (400
+  to 800 for gas in water) times its own, while the time term of an
+  empty cell holds only the residual fraction. Two things went wrong in
+  the turbulent pipe: a face flux that turned in the outer iterations
+  kept the step-start face fraction of the full neighbour (the cell's
+  diagonal fell to 1/250 of its neighbours'), and the Rhie-Chow weight
+  1 − D/D^s stayed near 1 because the added inertia was only in D (the
+  face flux drifted 400-fold from the cell velocities). With virtual
+  mass the face fraction is upwind of the current flux and d^s carries
+  the added inertia. Look at one cell's row (diagonal, sink, faces) in
+  the step that fails before changing time step or iterations: neither
+  helped here.
+- **Do not try again: fading lift and dispersion where the gas packs.**
+  A smooth fade of both between 30 % and 10 % liquid made the pipe with
+  virtual mass fail earlier (0.64 s against 0.77 s). The packed steam
+  layer needs the continuous-phase blending of MP5e.
 
 - **"Bit for bit" includes the order of the sums of the booking.** The
   first version added the boundary volume of a step to `volume_out` once

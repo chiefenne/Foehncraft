@@ -122,6 +122,9 @@ pub struct SstOptions {
     pub limiter: u32,
     /// 1: Newton linearisation of −β ω² (S_p = −2βω*), 0: Picard (−βω*).
     pub newton: u32,
+    /// 1: tangent (Newton) linearisation of the positive cross
+    /// diffusion CD ∝ 1/ω (S_u = 2 CD*, S_p = −CD*/ω*), 0: explicit.
+    pub cross_newton: u32,
     /// C_lim of the Durbin bound.
     pub c_lim: f64,
     /// Relative width of the smooth switches (0: the published hard form).
@@ -139,6 +142,7 @@ impl Default for SstOptions {
         Self {
             limiter: LIMITER_MENTER,
             newton: 1,
+            cross_newton: 0,
             c_lim: 1.0,
             smooth: 0.0,
             k_amb: 0.0,
@@ -269,8 +273,14 @@ pub fn sst_cell<T: Real>(i: &SstCellInputs<T>, c: &SstConstants, o: &SstOptions)
     } else {
         (T::ZERO, -beta * w)
     };
-    let su_w = gamma * p_over + su_d + cdt.max_of(T::ZERO) + amb_w;
-    let sp_w = sp_d + cdt.min_of(T::ZERO) / w;
+    let cd_pos = cdt.max_of(T::ZERO);
+    let (su_c, sp_c) = if o.cross_newton != 0 {
+        (two * cd_pos, -cd_pos / w)
+    } else {
+        (cd_pos, T::ZERO)
+    };
+    let su_w = gamma * p_over + su_d + su_c + amb_w;
+    let sp_w = sp_d + sp_c + cdt.min_of(T::ZERO) / w;
     SstCell {
         nu_t,
         f1,
