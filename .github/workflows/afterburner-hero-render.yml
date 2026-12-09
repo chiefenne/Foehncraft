@@ -43,14 +43,22 @@ jobs:
         run: cd murmelcraft && cargo build --release -p murmel-cli --locked
       - name: Render
         run: |
-          ls -la output/afterburner_plume_mach2
-          murmelcraft/target/release/murmel run --script tools/render/afterburner_hero.json | tee render.json
-          # Check picture (not the hero): Mach number with legend and axes, to see the shock cells.
-          murmelcraft/target/release/murmel run --script tools/render/afterburner_mach.json | tee render_mach.json || true
+          ls -la output/afterburner_plume_mach2 output/afterburner_plume_mach2/failed 2>/dev/null || true
+          m=murmelcraft/target/release/murmel
+          if [ -f output/afterburner_plume_mach2/fields.vtkhdf ]; then
+            $m run --script tools/render/afterburner_hero.json | tee render.json
+            # Check picture (not the hero): Mach number with legend and axes, to see the shock cells.
+            $m run --script tools/render/afterburner_mach.json | tee render_mach.json || true
+          fi
+          # A failed stage: the temperature of its last restart file, with legend and axes.
+          if [ -f output/afterburner_plume_mach2/failed/fields.vtkhdf ]; then
+            $m run --script tools/render/afterburner_failed.json | tee render_failed.json || true
+          fi
+          ls *.png
       - name: Push the picture and the small files
         run: |
-          mkdir -p /tmp/res && cp afterburner_plume_hero.png render.json /tmp/res/
-          cp afterburner_plume_mach.png render_mach.json /tmp/res/ 2>/dev/null || true
+          mkdir -p /tmp/res && cp ./*.png ./render*.json /tmp/res/
+          [ -d output/afterburner_plume_mach2/failed ] && mkdir -p /tmp/res/failed && find output/afterburner_plume_mach2/failed -maxdepth 1 -type f ! -name '*.vtkhdf' ! -name '*.h5' -exec cp {} /tmp/res/failed/ \;
           cd output/afterburner_plume_mach2
           cp -r logs /tmp/res/ 2>/dev/null || true
           for f in flow.md flow.json result.json checks.json balance.csv boundaries.csv residuals.csv line_axis.csv case.resolved.toml; do

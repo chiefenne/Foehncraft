@@ -39,8 +39,13 @@
 # with CMP003 in the still air beside the jet (runs 48179445338 and
 # 48186050547, every pseudo-time step from 1e-6 to 2e-5 s); a hot start at
 # 2 times ambient stopped at the head of the starting jet (iteration 244,
-# run 48189301957). Hero image: tools/render/afterburner_hero.json
-# (MurmelCraft).
+# run 48189301957). With second-order schemes the step of T0 from 540 K to
+# 800 K turned the field NaN after 97 iterations (run 48208392080; the
+# mass residual of the cold full-ratio stage was still rising), so the
+# heating stages run with upwind momentum and energy (`--set` per stage)
+# and only the last stage takes the linear-upwind schemes of this file.
+# Hero image: tools/render/afterburner_hero.json (MurmelCraft; the
+# temperature dataset of fields.vtkhdf is named `temperature`).
 
 case_format = "0.7"
 
