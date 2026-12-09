@@ -1573,12 +1573,23 @@ reaction.
   its hydrogen while its mass stayed to 3·10⁻¹¹. Check the mass of each
   species, not only the total; the all-speed form adds the sum
   (4·10⁻¹⁰).
-- **Too hot where two gases mix.** Second-order face values of T and Y,
-  each with its own limiter, do not carry the enthalpy of the species: a
-  hydrogen–air contact moved at 100 m/s leaves the air next to it 48 K
-  too hot. Test any change of the species or energy fluxes with a moving
-  contact of two gases at one pressure (exact: nothing changes); not
-  fixed yet (step page section 9.12).
+- **Too hot where two gases mix.** An energy equation that convects the
+  enthalpy of the upwind composition while the species convect their
+  second-order face values books a different enthalpy than the species
+  carry: a hydrogen–air contact moved at 100 m/s left the air next to it
+  48 K too hot, and Barth–Jespersen on T too made it worse (621 K). The
+  energy of the all-speed form now convects h_s(T_U, Y_f) with the
+  species' own face values (step page section 9.14); the low-Mach forms
+  still take Y_U. Test any change of the species or energy fluxes with a
+  moving contact of two gases at one pressure (exact: nothing changes;
+  `hydrogen_air_contact_keeps_its_temperatures`), at two different
+  temperatures: at equal temperatures near 298 K the enthalpies of the
+  gases nearly agree and the error does not show.
+- **Do not add the composition part of the shock flux twice.** The
+  explicit part of the energy's shock flux (`Flow::shock_energy`)
+  already takes h_s(T, Y) of both cells; a second composition term in
+  the h-form correction let the hydrogen cylinder stop with BAL001 at its
+  outer-iteration limit.
 - **The pressure-based flux does not run the hydrogen tube.** Without
   the shock flux the tube of 10 bar hydrogen against 1 bar air stops
   with CMP003; take `[compressible] flux = "hybrid"` for any shock that

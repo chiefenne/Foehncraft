@@ -287,8 +287,10 @@ validated range, one mesh only, …) in its report and its JSON result.
   10 bar drives a shock into air within 0.3 % of the exact solution of
   two gases, a closed vessel of hydrogen and air burns to its exact
   equilibrium to 10⁻⁴ K, and a shock rolls up a cylinder of hydrogen
-  ([gallery 403a](gallery/energy.md#all-speed-species)); a layer where
-  hydrogen and air mix comes out about 50 K too hot (a fix is planned).
+  ([gallery 403a](gallery/energy.md#all-speed-species)); the energy
+  convects the enthalpy of the composition the species carry, so a layer
+  where hydrogen and air mix stays within 1 to 2 K of the two gases
+  (stage AS8b, section 9.14 of the step page).
   Turbulence (stage AS8): the RANS models run with the static pressure
   (the term ⅔ρk left out), and the friction heats the turbulent layer
   through μ + μ_t in the total energy. The TMR flat plate at Mach 0.2

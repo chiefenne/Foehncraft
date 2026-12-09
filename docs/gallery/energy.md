@@ -2211,21 +2211,29 @@ now runs at the pressure of each cell. Sprays and fog still wait.
 
 | Case | Exact solution | Result |
 |---|---|---|
-| `hydrogen_shock_tube.toml`: hydrogen at 10 bar against air at 1 bar, 400 cells | the Riemann problem of two gases with c_p(T), `tools/plot/two_gas_tube_exact.py`: 5.626 bar and 517.2 m/s between the waves, 559 K behind the shock | mean errors 0.26 % (pressure), 0.28 % (velocity), 0.63 % (temperature); the shock 0.04 cells from its place; mass fractions within [−3·10⁻¹³, 1] |
+| `hydrogen_shock_tube.toml`: hydrogen at 10 bar against air at 1 bar, 400 cells | the Riemann problem of two gases with c_p(T), `tools/plot/two_gas_tube_exact.py`: 5.626 bar and 517.2 m/s between the waves, 559 K behind the shock | mean errors 0.26 % (pressure), 0.28 % (velocity), 0.62 % (temperature); the shock 0.07 cells from its place; the contact 1.4 K above the shocked air; mass fractions within [−3·10⁻¹³, 1] |
 | `hydrogen_closed_vessel.toml`: lean hydrogen and air (equivalence ratio 0.5) at 1 000 K and 1 bar, the hydrogen step of Jones–Lindstedt | the equilibrium of H₂ + ½ O₂ ⇌ H₂O at the internal energy of the start, `tools/plot/closed_vessel_exact.py`: 2 532.947 K, 231 628.5 Pa | 2 532.947 K (1·10⁻⁴ K off), 231 628.5 Pa (4·10⁻⁸), Y_H2 = 2.1149·10⁻⁴ (5·10⁻⁷); the elements H and O to 10⁻⁶ |
 | `sound_pulse_hydrogen_air.toml`: a pulse of 100 Pa in stoichiometric hydrogen and air | d'Alembert's solution at the speed of the mixture, 408.78 m/s (air 347.2 m/s) | velocity error 1.2·10⁻³ (in air 1.0·10⁻³); at the speed of air it is 0.26 |
 
-**Limits found.** Where hydrogen and air mix the scheme makes the
-mixing layer too hot: in the cylinder above, at 0.3 ms the cells where
-5 to 20 % of the volume is hydrogen are up to 32 K hotter than the air
-and the hydrogen within three cells (half of them more than 16 K), and in the tube the air next to the contact is
-48 K too hot (608 K for 560 K in a contact moved through the tube at
-100 m/s). The face values of temperature and mass fractions are
-reconstructed one by one to second order, and they do not carry the
-enthalpy that the species carry; with first-order face values the
-error goes away and the contact smears. The fix is planned (section 9.12
-of the step page). The closed vessel needs BDF1: with BDF2 the hydrogen
-that burns within one step overshoots and the vessel ends 159 K too hot.
+**Fixed: the hot rim where hydrogen and air mix.** The first version
+made the mixing layer too hot: in the cylinder above, at 0.3 ms the
+cells where 5 to 20 % of the volume is hydrogen were up to 32 K hotter
+than the air and the hydrogen within three cells, and a contact moved
+through the tube at 100 m/s left the air next to it 48 K too hot (608 K
+for 560 K). The energy convected the enthalpy of the upwind composition
+while the species convected their second-order face values, and
+hydrogen carries 14 times the enthalpy of air at 560 K. Now the energy
+convects the enthalpy of the composition the species carry: the
+cylinder's mixing layer is at most 0.7 K above the pure gases, the
+moving contact keeps 560.5 K, the tube's contact is 1.4 K above the
+shocked air (section 9.14 of the step page). The pictures above are of
+the fixed version.
+
+**Limits found.** At a contact of two gases the pressure wiggles by
+about 1 % and the velocity by up to 15 % (a known trait of conservative
+schemes at such contacts, not studied yet). The closed vessel needs
+BDF1: with BDF2 the hydrogen that burns within one step overshoots and
+the vessel ends 159 K too hot.
 More in [recipe 403a](../recipes/energy.md#all-speed-species).
 
 ```

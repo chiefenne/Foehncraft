@@ -4525,6 +4525,20 @@ fn hydrogen_drives_a_shock_into_air() {
     let speed = behind.density * behind.velocity / (behind.density - ahead.density);
     let off = (found - (0.4 + speed * time)) / 0.0025;
     assert!(off.abs() < 0.5, "shock {off} cells off");
+    // the rim of the contact (section 9.14 of the step page): no cell
+    // within ten cells of the exact contact hotter than the shocked air
+    // beside it, 559.12 K with c_p(T) (`tools/plot/two_gas_tube_exact.py`;
+    // 564.6 K with the γ at 300 K of `[analytic]`), by more than 5 K
+    // (measured +1.4 K; +52 K while the energy convected the upwind
+    // composition)
+    let xc = 0.4 + a.star_velocity().unwrap() * time;
+    let rim = pts
+        .iter()
+        .filter(|q| (q.0 - xc).abs() < 0.025)
+        .map(|q| q.3)
+        .fold(f64::NEG_INFINITY, f64::max)
+        - 559.12;
+    assert!(rim < 5.0, "the contact {rim:+.1} K above the shocked air");
     // the mass fractions stay within [0, 1] (measured −3e-13)
     let s = &rep.solves[0];
     for y in s.scalars.iter().filter(|x| x.name.starts_with("Y_")) {
@@ -4567,6 +4581,50 @@ fn hydrogen_drives_a_shock_into_air() {
     assert!(
         (e1 / e0 - 1.0).abs() < 1e-7,
         "total energy {e1} J against {e0} J"
+    );
+}
+
+/// Section 9.14 of the step page (after stage AS8): a contact of hydrogen
+/// at 300 K and air at 560 K at one pressure, both at 100 m/s, moves
+/// with the flow and keeps the two temperatures. The energy convects the
+/// enthalpy of the mass fractions the species convect (their limited face
+/// values): with the upwind composition the air beside the contact took
+/// the enthalpy of the hydrogen (h_s at 560 K 3.8 MJ/kg against 0.27 MJ/kg
+/// of air) and came out 608 K (now 560.5 K, the hydrogen side 299.2 K).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn hydrogen_air_contact_keeps_its_temperatures() {
+    let t = text("hydrogen_shock_tube.toml")
+        .replace(
+            "left_pressure = 1.0e6",
+            "left_pressure = 1.0e5\nleft_velocity = 100.0",
+        )
+        .replace(
+            "right_temperature = 300.0",
+            "right_temperature = 560.0\nright_velocity = 100.0",
+        );
+    let case = parse(&t);
+    let time = case.time.as_ref().unwrap().end_time.unwrap();
+    let (rep, dir) = run_keep(&case, "hydrogen_contact");
+    let pts = species_line(&dir, "axis");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    // the contact at 0.4 + 100 m/s t; the walls of the closed tube send a
+    // shock (right) and an expansion (left) that stay out of its window
+    let xc = 0.4 + 100.0 * time;
+    let near: Vec<f64> = pts
+        .iter()
+        .filter(|q| (q.0 - xc).abs() < 0.05)
+        .map(|q| q.3)
+        .collect();
+    let (lo, hi) = near
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &t| {
+            (a.min(t), b.max(t))
+        });
+    assert!(
+        hi < 565.0 && lo > 295.0,
+        "the contact between {lo:.2} K and {hi:.2} K"
     );
 }
 

@@ -946,9 +946,11 @@ def hydrogen_tube(folder):
     """Hydrogen at 10 bar drives a shock into air (stage AS7, check V16):
     the mean errors against the exact solution of two gases with c_p(T),
     the shock, the mass fractions within [0, 1], the masses of hydrogen and
-    oxygen, mass and total energy of the closed tube. The largest
-    temperature above the exact one (the air next to the contact, a known
-    limit of section 9.12 of the step page) is reported, not judged."""
+    oxygen, mass and total energy of the closed tube, and the rim of the
+    contact: the hottest cell within ten cells of the exact contact above
+    the hotter of the two gases beside it (52 K with the upwind composition
+    of the energy's convection, 1.4 K since the energy convects the
+    species' face composition, section 9.14 of the step page)."""
 
     def judge(result, solves):
         s = solves[0]
@@ -962,9 +964,7 @@ def hydrogen_tube(folder):
         species = two_gas.species_masses(run)
         mass = d["mass"] / d["mass_start"] - 1.0
         energy = c["total_energy"] / c["total_energy_start"] - 1.0
-        tube, p_op, _, _ = two_gas.tube(run)
-        t_end, points = two_gas.read_line(run, p_op)
-        rim = max(q["temperature"] - tube.sample(q["x"], t_end)[3] for q in points)
+        rim = two_gas.contact_rim(run)
         ok, missed = all_of([
             ("pressure", e["pressure"] < 0.005),  # 0.0026 where it was written
             ("velocity", e["velocity"] < 0.005),  # 0.0028
@@ -974,13 +974,14 @@ def hydrogen_tube(folder):
             ("hydrogen and oxygen", max(abs(v) for v in species.values()) < 1e-8),  # 4e-10
             ("mass", abs(mass) < 1e-9),  # 3e-11
             ("total energy", abs(energy) < 1e-7),  # 2e-9
+            ("contact rim", rim < 5.0),  # +1.4 K (+52 K before section 9.14)
         ])
         where = "no shock found" if cells is None else f"shock {cells:+.2f} cells"
         worst = max(species.values(), key=abs)
         return ok, (
             f"pressure {100.0 * e['pressure']:.2f} %, velocity {100.0 * e['velocity']:.2f} %, temperature "
             f"{100.0 * e['temperature']:.2f} % off the exact solution, {where}, Y in [{lo:.0e}, {hi:.6f}], "
-            f"species {worst:+.0e}, mass {mass:+.0e}; contact rim +{rim:.0f} K (known){missed}"
+            f"species {worst:+.0e}, mass {mass:+.0e}, contact rim {rim:+.1f} K{missed}"
         )
 
     return judge
@@ -1354,7 +1355,7 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(55))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(56))
         step(
             "limitation and diagnostic tests",
             flow_tests + ["--lib", "--", "limitations", "diag", "first_law::tests::total_energy"],

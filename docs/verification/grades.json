@@ -1381,8 +1381,8 @@
     "gaps written"
    ],
    "gaps": [
-    "a layer where hydrogen and air mix comes out about 50 K too hot (step page section 9.12)",
-    "where two gases of very different density mix, the second-order face values of the temperature and of the mass fractions do not carry the enthalpy the species carry: a hydrogen–air contact moved at 100 m/s leaves the air next to it 48 K too hot (608 K for 560 K) with pressure wiggles of ±1 %, and the mixing layer of the hydrogen cylinder is up to 32 K hotter than both gases; first-order face values remove it and smear the contact",
+    "a contact of two gases at one pressure moved at 100 m/s keeps wiggles of ±1 % in pressure and −9 to +13 % in velocity (±1.7 % and ±15 % at equal temperatures); not studied (step page section 9.14)",
+    "the low-Mach forms of a mixture still convect the enthalpy of the upwind composition while the species convect their face values (the hot rim fixed in the all-speed form, section 9.14); a change there waits for the maintainer",
     "the contact of the two-gas tube is smeared over about five cells (the middle of the hydrogen mass fraction 2.7 cells behind the exact place, of its mole fraction 1.8 cells ahead)",
     "the chemistry at the local pressure runs on the CPU only ([chemistry] with a GPU backend is refused, CMP001); sprays and fog and mixtures of real gases are refused; species with a turbulence model (allowed since stage AS8) have no check yet",
     "a reaction faster than the time step needs BDF1: with BDF2 the closed vessel ended 159 K too hot, 9 % above its pressure",

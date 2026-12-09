@@ -4043,6 +4043,9 @@ impl Flow {
             if let Some(sc) = self.scalars.as_mut() {
                 sc.set_shock_mass(k);
                 sc.set_species_storage(r);
+                // the energy convects the enthalpy of the species' face
+                // composition (after stage AS8)
+                sc.set_species_enthalpy_flux(true);
             }
         }
         // the moist porous matrices: their rates at the iterate

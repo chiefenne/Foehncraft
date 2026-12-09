@@ -2510,7 +2510,10 @@ python3 -m tools.plot.closed_vessel_exact output/h2_vessel
 The first prints the mean differences of pressure, velocity and
 temperature of a two-gas tube from its exact solution with c_p(T) of the
 species, where the shock and the contact stand (the contact in mass and
-in mole fraction), and the range of the mass fractions. The second
+in mole fraction), how far the hottest cell at the contact lies above
+the gases beside it (about 1 K; more points to an energy flux that does
+not carry the enthalpy of the species, section 9.14 of the step page),
+and the range of the mass fractions. The second
 prints the exact end state of a closed vessel of hydrogen and air (the
 equilibrium of H₂ + ½ O₂ ⇌ H₂O at the internal energy of the start) and
 the end state of the run beside it. `python3 tools/check/all_speed.py`
