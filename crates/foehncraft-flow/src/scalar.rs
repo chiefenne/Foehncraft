@@ -1313,6 +1313,12 @@ pub struct Scalars {
     /// of the shock flux of each mass fraction, implicit in the species
     /// rows (empty: no shock face).
     shock_mass: Option<Vec<f64>>,
+    /// The all-speed form in a time step (step 33, stage AS7): per own cell
+    /// (ρ_k − ρ)/(ρ Δt) (1/s) of the density levels k = n, n − 1, with
+    /// which the species rows store ρY conservatively (empty: none).
+    species_storage: Option<Vec<[f64; 2]>>,
+    /// S_u and S_p of the species rows with that storage, per field.
+    storage_bufs: BTreeMap<usize, (Buf, Buf)>,
 }
 
 /// The liquid the fog hands over to parcels in a time step (fog track C3,
@@ -1672,6 +1678,8 @@ impl Scalars {
             spray_bufs: BTreeMap::new(),
             fog_sink: None,
             shock_mass: None,
+            species_storage: None,
+            storage_bufs: BTreeMap::new(),
         };
         let cells: Vec<[f64; 3]> = geo.cell_centroid[..nc].to_vec();
         s.set_values(dev, &cells, 0.0, true)?;
@@ -2143,6 +2151,69 @@ impl Scalars {
                         (Some(bu), Some(bp))
                     }
                     _ => (f.su, robin_sp.or(f.reaction_sp.as_ref().map(|r| r.0))),
+                };
+                // a species mixture in the all-speed form (stage AS7): the
+                // rows store ρ (a₀Y + a₁Yⁿ + a₂Yⁿ⁻¹) and take −Y ∇·ṁ with
+                // the continuity of the step, which differs from the change
+                // of ρY by Σ_k a_k (ρ_k − ρ)(Y_k − Y) (k = n, n − 1): a
+                // species gained or lost mass where a shock and a contact
+                // meet (hydrogen 6·10⁻⁵ in the tube of check V16). That sum
+                // is added (per unit ρV, with r_k = (ρ_k − ρ)/(ρ Δt) of the
+                // flow), implicit where it adds to the diagonal; a cell
+                // where the bounded BDF2 falls back to first order takes
+                // the coefficients of BDF1, as its row
+                let (su, sp) = match (
+                    self.species_storage
+                        .as_ref()
+                        .filter(|_| f.energy.is_none() && species_ix.contains(&idx)),
+                    time.as_ref(),
+                ) {
+                    (Some(r), Some(t)) => {
+                        let y = dev.download(f.phi)?;
+                        let y1 = dev.download(t.old)?;
+                        let y2 = if t.a[2] == 0.0 {
+                            vec![0.0; y.len()]
+                        } else {
+                            dev.download(t.old2)?
+                        };
+                        let n = y.len();
+                        let mut u = match su {
+                            Some(b) => dev.download(b)?,
+                            None => vec![0.0; n],
+                        };
+                        let mut p = match sp {
+                            Some(b) => dev.download(b)?,
+                            None => vec![0.0; n],
+                        };
+                        let [a0, a1, a2] = t.a;
+                        for (c, rc) in r.iter().enumerate().take(n) {
+                            let star = -(a1 * y1[c] + a2 * y2[c]) / a0;
+                            let (b1, b2) = if star >= t.bounds.0 && star <= t.bounds.1 {
+                                (a1, a2)
+                            } else {
+                                (-1.0, 0.0)
+                            };
+                            let w = b1 * rc[0] + b2 * rc[1];
+                            u[c] -= b1 * rc[0] * y1[c] + b2 * rc[1] * y2[c];
+                            if w <= 0.0 {
+                                p[c] = p[c].min(0.0) + w;
+                            } else {
+                                u[c] += w * y[c];
+                            }
+                        }
+                        let (bu, bp) = match self.storage_bufs.get(&idx) {
+                            Some(&b) => b,
+                            None => {
+                                let b = (dev.alloc(n)?, dev.alloc(n)?);
+                                self.storage_bufs.insert(idx, b);
+                                b
+                            }
+                        };
+                        dev.upload(bu, &u)?;
+                        dev.upload(bp, &p)?;
+                        (Some(bu), Some(bp))
+                    }
+                    _ => (su, sp),
                 };
                 dev.scalar_rows(&ScalarRowArgs {
                     cp: w_cp,
@@ -3229,6 +3300,14 @@ impl Scalars {
     /// AS7): they act in the next species solves.
     pub fn set_shock_mass(&mut self, v: Option<Vec<f64>>) {
         self.shock_mass = v;
+    }
+
+    /// Sets (ρ_k − ρ)/(ρ Δt) per own cell of the density levels n and
+    /// n − 1, with which the species rows of a time step of the all-speed
+    /// form store ρY conservatively (stage AS7): they act in the next
+    /// species solves.
+    pub fn set_species_storage(&mut self, v: Option<Vec<[f64; 2]>>) {
+        self.species_storage = v;
     }
 
     /// Sets the variable density of the fluid (stage 7c): it acts from the

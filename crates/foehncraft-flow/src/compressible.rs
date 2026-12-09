@@ -1754,7 +1754,10 @@ impl Flow {
         }
         // (a species mixture, stage AS7: γ of the composition of each cell)
         let link = self.scalars.as_ref().and_then(|s| s.species());
-        let h = self.compressible.as_deref().and_then(|st| st.enthalpy.as_ref());
+        let h = self
+            .compressible
+            .as_deref()
+            .and_then(|st| st.enthalpy.as_ref());
         let gamma: Vec<f64> = (0..p.len())
             .map(|c| match (den, h, t.get(c)) {
                 (Some(d), Some(h), Some(&t)) => Gas::new(d, h, link, None).gamma(c, t),
@@ -2683,7 +2686,12 @@ impl Flow {
         let entropy_t = |t: f64| crate::real_gas::entropy_t(cp, t);
         // (a species mixture, stage AS7: γ, h_s and s of the composition of
         // each cell, s with the entropy of mixing)
-        let gas = Gas::new(den, h, self.scalars.as_ref().and_then(|s| s.species()), None);
+        let gas = Gas::new(
+            den,
+            h,
+            self.scalars.as_ref().and_then(|s| s.species()),
+            None,
+        );
         let mut out: Vec<(String, Vec<f64>)> = [
             "mach",
             "sound_speed",
@@ -2828,7 +2836,12 @@ impl Flow {
         let volume = volume.unwrap_or(&self.disc.cell_volume);
         let mut sum = foehncraft_core::exact::ExactSum::new();
         // (a species mixture, stage AS7: h_s(T, Y) of each cell)
-        let gas = Gas::new(den, h, self.scalars.as_ref().and_then(|s| s.species()), None);
+        let gas = Gas::new(
+            den,
+            h,
+            self.scalars.as_ref().and_then(|s| s.species()),
+            None,
+        );
         // (a real gas, stage AS4b: with the departure of its enthalpy)
         let dep = |c: usize| match den.cubic() {
             Some(g) => g
@@ -3224,9 +3237,8 @@ impl Flow {
                                 * (mass - mass_i)
                                 * (hr_old(i, c, t_old[i][c]) - h0 + l.k[i][c] - k0);
                             mk += bi * mass_i * l.k[i][c];
-                            cross_h += bi
-                                * (mass - mass_i)
-                                * (h.h_old(i, c, t_old[i][c]) - h.h(c, t[c]));
+                            cross_h +=
+                                bi * (mass - mass_i) * (h.h_old(i, c, t_old[i][c]) - h.h(c, t[c]));
                         }
                         q[c] += (dpv - mass * dk + cross) / dt;
                         p_storage.add(dpv / dt);
@@ -3361,7 +3373,10 @@ impl Flow {
         // (a species mixture, stage AS7: γ of the composition of the cell,
         // frozen over the correction)
         let link = self.scalars.as_ref().and_then(|s| s.species());
-        let h = self.compressible.as_deref().and_then(|st| st.enthalpy.as_ref());
+        let h = self
+            .compressible
+            .as_deref()
+            .and_then(|st| st.enthalpy.as_ref());
         let gas = h.map(|h| Gas::new(den, h, link, None));
         for c in 0..self.disc.n_cells {
             let new = p_op + p[c];
@@ -4421,6 +4436,35 @@ impl Flow {
         let st = self.compressible.as_deref()?;
         let nc = self.disc.n_cells;
         (st.p_abs.len() >= nc).then(|| st.p_abs[..nc].to_vec())
+    }
+
+    /// (ρ_k − ρ)/(ρ Δt) (1/s) per own cell of the density levels k = n and
+    /// n − 1 of a time step, with which the species rows store ρY
+    /// conservatively (stage AS7, [`crate::scalar::Scalars::set_species_storage`]);
+    /// `None` without species, outside a time step or on a deforming mesh.
+    pub(crate) fn compressible_species_storage(&self) -> Option<Vec<[f64; 2]>> {
+        self.scalars.as_ref()?.species()?;
+        self.compressible.as_deref()?;
+        let (_, dt) = self.density_time?;
+        // a deforming mesh stores ρ V of each level with its own volume:
+        // not covered (its rows store as before)
+        if self.grid.as_deref().is_some_and(|g| !g.rate.is_empty()) {
+            return None;
+        }
+        let den = self.density.as_deref()?;
+        let old = den.old.as_ref()?;
+        let nc = self.disc.n_cells;
+        if den.rho.len() < nc || old[0].len() < nc || old[1].len() < nc || dt <= 0.0 {
+            return None;
+        }
+        Some(
+            (0..nc)
+                .map(|c| {
+                    let r = den.rho[c];
+                    [(old[0][c] - r) / (r * dt), (old[1][c] - r) / (r * dt)]
+                })
+                .collect(),
+        )
     }
 
     /// The coefficient k_f ρ̄ (kg/s) per interior face of the part

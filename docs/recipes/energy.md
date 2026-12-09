@@ -33,6 +33,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 397k | [Continue a compressible run from a restart file, start time steps from a steady solution, and check a blow-down against its exact law](#all-speed-vessel) |
 | 397l | [Run a compressible flow on several ranks, continue it on another number of ranks, and check that it gives the bits of one rank](#all-speed-ranks) |
 | 397m | [Compute a gas at high pressure as a real gas: a cubic equation of state in the all-speed form, and how to check it against its exact solutions](#all-speed-real-gas) |
+| 403a | [Compute a compressible flow of several gases, or one that reacts: hydrogen and air in the all-speed form, and how to check it](#all-speed-species) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -2429,6 +2430,90 @@ hour with the build):
 ```
 python3 tools/check/all_speed.py
 ```
+
+---
+
+<a id="all-speed-species"></a>
+## 403a. Compute a compressible flow of several gases, or one that reacts: hydrogen and air in the all-speed form, and how to check it
+
+**When.** A flow with sound waves or shocks in which the gas is a
+mixture whose composition changes from place to place: hydrogen
+released into air, a shock that meets a light gas, a closed vessel or a
+tube in which a mixture reacts and its pressure rises, the exhaust of a
+burner at high speed. With one gas, or a fixed composition, the gas of
+the `[fluid]` is enough (recipe 397c). The all-speed form only
+([gallery 403a](../gallery/energy.md#all-speed-species)).
+
+**How.** Add `[species]` (and `[chemistry]` for a reaction) to an
+all-speed case, as for the low-Mach form of the furnace stages:
+
+```toml
+[energy]
+density = "compressible"
+
+[species]
+names = ["H2", "O2", "N2"]          # the last one is the closure species
+initial = { mass_fractions = { H2 = "if(x < 0.4, 1, 0)", O2 = "if(x < 0.4, 0, 0.2329)" } }
+
+[compressible]
+flux = "hybrid"                     # any shock that meets a contact of two gases
+
+[solver.scalar]
+limiter = "barth-jespersen"         # keeps 0 <= Y <= 1 at a contact of light and heavy gas
+```
+
+The gas constant R/M, c_p(T), γ and the sensible enthalpy of every cell
+then follow its mass fractions (NASA polynomials of the species data).
+Keep `[species] properties = "mixture"` (the default) and the default
+`[energy] mixture_enthalpy`: both are refused otherwise (CMP001, the
+message names the key). With `[chemistry]` the reactor of each cell
+runs at the pressure of that cell; it runs on the CPU (`[run] backend =
+"cpu"`). Take `[time] scheme = "bdf1"` when the chemistry is faster than
+the time step: with BDF2 a species that runs out within a step
+overshoots, and the vessel of the gallery ended 159 K too hot
+([pitfalls](../pitfalls.md#all-speed-species)). Sprays and fog, and
+turbulence (stage AS8), are not run with the all-speed form yet.
+
+For a shock tube of two gases give the gas on the right in the
+`[analytic]` table; the run starts from the exact solution of two gases
+with constant heat capacities:
+
+```toml
+[analytic]
+type = "shock-tube"
+position = 0.4
+left_pressure = 1.0e6
+right_pressure = 1.0e5
+left_temperature = 300.0
+right_temperature = 300.0
+gas_constant = 4124.4829          # hydrogen
+heat_capacity_ratio = 1.40487
+right_gas_constant = 288.19359    # air (O2 and N2)
+right_heat_capacity_ratio = 1.39922
+```
+
+**What you get.** The species fields `Y_<name>` next to `mach`,
+`sound_speed` (of the composition), `density`, `total_enthalpy` and
+`entropy` (with the entropy of mixing); the species and element
+accounts of the ledger; with `[chemistry]` the heat release on its row
+of the first-law table (recipe 387d) and the reactor statistics in
+`flow.json`.
+
+**Check it.**
+
+```
+python3 -m tools.plot.two_gas_tube_exact output/h2_tube
+python3 -m tools.plot.closed_vessel_exact output/h2_vessel
+```
+
+The first prints the mean differences of pressure, velocity and
+temperature of a two-gas tube from its exact solution with c_p(T) of the
+species, where the shock and the contact stand (the contact in mass and
+in mole fraction), and the range of the mass fractions. The second
+prints the exact end state of a closed vessel of hydrogen and air (the
+equilibrium of H₂ + ½ O₂ ⇌ H₂O at the internal energy of the start) and
+the end state of the run beside it. `python3 tools/check/all_speed.py`
+runs both with the build and the tests.
 
 <a id="natural-convection"></a>
 ## 272. Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow

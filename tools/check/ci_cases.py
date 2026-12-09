@@ -110,8 +110,12 @@ FLOW = {
         "compressible_piston_shock", "compressible_piston_expansion", "vessel_emptying_nozzle",
         "ranks_run_wedge_mach2",
         "real_gas_shock_tube_co2", "real_gas_nozzle_co2", "real_gas_nozzle_plane_co2",
+        # species and reacting flows in the all-speed form (stage AS7)
+        "hydrogen_shock_tube", "hydrogen_closed_vessel", "sound_pulse_hydrogen_air",
     ],
     "long": [
+        # a shock rolls up a cylinder of hydrogen (step 33, stage AS7; eight minutes)
+        "hydrogen_bubble_shock",
         # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3);
         # wall boiling in the Bartolomei tube (MP4)
         "vof_dam_break", "vof_scriven", "vof_film_boiling",

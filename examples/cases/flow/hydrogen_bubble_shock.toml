@@ -32,13 +32,13 @@ case_format = "0.7"
 [constants]
 xb = 0.07          # m, centre of the cylinder
 rb = 0.025         # m, its radius
-w = 0.0006         # m, width of its edge
+wb = 0.001         # m, width of its edge
 
 [mesh.generate]
 type = "hex"
 dimension = 2
-upper = [0.2, 0.0445, 0.0006]
-cells = [360, 80, 1]
+upper = [0.2, 0.045, 0.001]
+cells = [200, 45, 1]
 
 [materials.gas]
 kind = "gas"
@@ -66,7 +66,7 @@ flux = "hybrid"
 
 [species]
 names = ["H2", "O2", "N2"]
-initial = { mass_fractions = { H2 = "0.5*(1 - tanh((sqrt((x - xb)^2 + y^2) - rb)/w))", O2 = "0.2329*0.5*(1 + tanh((sqrt((x - xb)^2 + y^2) - rb)/w))" } }
+initial = { mass_fractions = { H2 = "0.5*(1 - tanh((sqrt((x - xb)^2 + y^2) - rb)/wb))", O2 = "0.2329*0.5*(1 + tanh((sqrt((x - xb)^2 + y^2) - rb)/wb))" } }
 
 # the plane shock: the two states of a tube of air (R/M and γ of the air
 # at 300 K)
@@ -94,10 +94,6 @@ mass_fractions = { H2 = 0.0, O2 = 0.2329 }
 [boundary.xmax]
 type = "static-pressure-outlet"
 pressure = 101325.0
-[boundary.xmax.energy]
-temperature = 300.0
-[boundary.xmax.species]
-mass_fractions = { H2 = 0.0, O2 = 0.2329 }
 [boundary.ymin]
 type = "symmetry"
 [boundary.ymax]
@@ -111,7 +107,7 @@ type = "symmetry"
 
 [time]
 scheme = "bdf2"
-time_step = 5.0e-7
+time_step = 1.0e-6
 end_time = 3.0e-4
 
 [solver]

@@ -4035,8 +4035,10 @@ impl Flow {
         // the mass fractions' part of the shock flux (stage AS7)
         if self.compressible.is_some() {
             let k = self.compressible_shock_mass();
+            let r = self.compressible_species_storage();
             if let Some(sc) = self.scalars.as_mut() {
                 sc.set_shock_mass(k);
+                sc.set_species_storage(r);
             }
         }
         // the moist porous matrices: their rates at the iterate

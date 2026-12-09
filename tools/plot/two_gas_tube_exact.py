@@ -340,7 +340,8 @@ def errors(run):
     (over the largest pressure, sound speed and temperature of the two
     states), where the shock and the contact surface stand (cells from
     the exact place), and the smallest and largest mass fraction."""
-    t, p_op, species, closure = tube(run)
+    db = database()
+    t, p_op, species, closure = tube(run, db)
     time, points = read_line(run, p_op)
     l, r = t.left, t.right
     scale = (
@@ -364,22 +365,50 @@ def errors(run):
         "temperature": sums[2] / n,
     }
     # the contact surface: where the first transported species crosses
-    # the middle of its jump
+    # the middle of its jump, in mass fraction and in mole fraction (the
+    # share of the volume). Across a smeared contact with a large density
+    # ratio the two middles differ: the middle of the mass fraction lies
+    # on the side of the light gas
     first = next(s for s in species if s != closure)
-    col = next((k for k in points[0] if k in (first, f"Y_{first}", f"y_{first}")), None)
+
+    def column(name):
+        return next(
+            (k for k in points[0] if k in (name, f"Y_{name}", f"y_{name}")), None
+        )
+
+    col = column(first)
     xc = t.x0 + t.u * time
-    if col is not None:
-        a_, b_ = points[0][col], points[-1][col]
+
+    def middle(value):
+        a_, b_ = value(points[0]), value(points[-1])
         mid = 0.5 * (a_ + b_)
         found = None
         for a, b in itertools.pairwise(points):
-            if (a[col] - mid) * (b[col] - mid) <= 0.0 and a[col] != b[col]:
-                found = a["x"] + (mid - a[col]) / (b[col] - a[col]) * (b["x"] - a["x"])
+            va, vb = value(a), value(b)
+            if (va - mid) * (vb - mid) <= 0.0 and va != vb:
+                found = a["x"] + (mid - va) / (vb - va) * (b["x"] - a["x"])
+        return found
+
+    if col is not None:
+        found = middle(lambda q: q[col])
         out["contact"] = {
             "exact": xc,
             "found": found,
             "cells_off": None if found is None else (found - xc) / h,
         }
+        cols = {s: column(s) for s in species if s != closure}
+        if all(c is not None for c in cols.values()) and all(s in db for s in species):
+
+            def mole_fraction(q):
+                y = {s: q[c] for s, c in cols.items()}
+                y[closure] = 1.0 - sum(y.values())
+                n = {s: max(v, 0.0) / db[s][0] for s, v in y.items()}
+                return n[first] / sum(n.values())
+
+            found = middle(mole_fraction)
+            out["contact"]["mole_cells_off"] = (
+                None if found is None else (found - xc) / h
+            )
         cols = [k for k in points[0] if k.startswith("Y_") or k in species]
         out["fractions"] = (
             min(q[k] for q in points for k in cols),
@@ -410,6 +439,42 @@ def errors(run):
     return out
 
 
+def species_masses(run):
+    """The relative change of the mass per unit area of each transported
+    species of a closed tube over the run: the end from the line output
+    (cell centres; ρ from p, T and the composition), the start from the
+    two states of the tube with their composition, apart at x0."""
+    db = database()
+    t, p_op, species, closure = tube(run, db)
+    _, points = read_line(run, p_op)
+    n = len(points)
+    h = (points[-1]["x"] - points[0]["x"]) / (n - 1)
+    x_lo, x_hi = points[0]["x"] - 0.5 * h, points[-1]["x"] + 0.5 * h
+    with open(os.path.join(run, "case.resolved.toml"), "rb") as f:
+        c = tomllib.load(f).get("constants", {})
+    out = {}
+    for s in species:
+        if s == closure:
+            continue
+        col = next(k for k in points[0] if k in (s, f"Y_{s}", f"y_{s}"))
+        end = 0.0
+        for q in points:
+            y = {
+                k: q[next(j for j in q if j in (k, f"Y_{k}", f"y_{k}"))]
+                for k in species
+                if k != closure
+            }
+            y[closure] = 1.0 - sum(y.values())
+            inv_m = sum(max(v, 0.0) / db[k][0] for k, v in y.items())
+            rho = q["p_abs"] / (R_UNIVERSAL * inv_m * q["temperature"])
+            end += rho * q[col] * h
+        start = t.left.rho * c.get(f"y_{s}_left", 0.0) * (
+            t.x0 - x_lo
+        ) + t.right.rho * c.get(f"y_{s}_right", 0.0) * (x_hi - t.x0)
+        out[s] = end / start - 1.0 if start > 0.0 else end
+    return out
+
+
 def report(run):
     e = errors(run)
     text = (
@@ -429,6 +494,8 @@ def report(run):
             if c["cells_off"] is None
             else f"; contact {c['cells_off']:+.2f} cells from x = {c['exact']:.4f} m"
         )
+        if c.get("mole_cells_off") is not None:
+            text += f" ({c['mole_cells_off']:+.2f} cells in mole fraction)"
     if "fractions" in e:
         text += (
             f"; mass fractions in [{e['fractions'][0]:.3g}, {e['fractions'][1]:.6g}]"

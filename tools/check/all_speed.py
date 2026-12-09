@@ -1,5 +1,5 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS5) on this machine.
+stages AS1 to AS5 and AS7) on this machine.
 
     python3 tools/check/all_speed.py
     python3 tools/check/all_speed.py --gpu    (on a machine with an NVIDIA GPU, stage AS5)
@@ -14,14 +14,16 @@ cases on several ranks against one rank, byte for byte; carbon dioxide as a
 real gas in a shock tube and the nozzle with two cubic equations of state,
 and a state where it would condense; the plane nozzle from start
 velocities a thousandth apart, with the pressure solves left to the
-solver) and their pictures, and prints one line per step:
+solver; hydrogen and air: a shock tube of two gases, a closed vessel that
+burns to its equilibrium, a sound pulse in the mixture and a shock on a
+cylinder of hydrogen) and their pictures, and prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
 pictures below the same folder. The last line says whether every step
 passed; the exit status is 0 only then. It writes only below target/.
 
 Needs Python 3 (3.11 or later for the nozzle pictures) and cargo; the
-ten picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
+eleven picture steps also need `pip install matplotlib h5py numpy`. `--profile ci` takes the build
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas), for example `--only cavity,nozzle` after a failure.
@@ -57,10 +59,12 @@ sys.path.insert(0, str(REPO))
 
 # the exact nozzle flow, the exact shock tube, the exact flow past a corner,
 # the exact piston flows and the exact flows of a real gas (Python only)
+from tools.plot import closed_vessel_exact as hydrogen_vessel
 from tools.plot import nozzle_exact as nozzle
 from tools.plot import piston_exact as piston
 from tools.plot import real_gas_exact as real_gas
 from tools.plot import shock_tube_exact as riemann
+from tools.plot import two_gas_tube_exact as two_gas
 from tools.plot import vessel_exact as vessel
 from tools.plot import wedge_exact as corner_flow
 
@@ -935,6 +939,103 @@ def condenses(status, out, err):
     return ok, (f"stopped with CMP009{where}: the liquid is the stable root" if ok else last_line(err or out))
 
 
+def hydrogen_tube(folder):
+    """Hydrogen at 10 bar drives a shock into air (stage AS7, check V16):
+    the mean errors against the exact solution of two gases with c_p(T),
+    the shock, the mass fractions within [0, 1], the masses of hydrogen and
+    oxygen, mass and total energy of the closed tube. The largest
+    temperature above the exact one (the air next to the contact, a known
+    limit of section 9.12 of the step page) is reported, not judged."""
+
+    def judge(result, solves):
+        s = solves[0]
+        d = s["density"]
+        c = d["compressible"]
+        run = str(WORK / folder)
+        e = two_gas.errors(run)
+        shock = next((x for x in e["shocks"] if x["side"] == "right"), None)
+        cells = None if shock is None else shock["cells_off"]
+        lo, hi = e["fractions"]
+        species = two_gas.species_masses(run)
+        mass = d["mass"] / d["mass_start"] - 1.0
+        energy = c["total_energy"] / c["total_energy_start"] - 1.0
+        tube, p_op, _, _ = two_gas.tube(run)
+        t_end, points = two_gas.read_line(run, p_op)
+        rim = max(q["temperature"] - tube.sample(q["x"], t_end)[3] for q in points)
+        ok, missed = all_of([
+            ("pressure", e["pressure"] < 0.005),  # 0.0026 where it was written
+            ("velocity", e["velocity"] < 0.005),  # 0.0028
+            ("temperature", e["temperature"] < 0.012),  # 0.0063
+            ("shock position", cells is not None and abs(cells) < 0.5),  # +0.03
+            ("mass fractions in [0, 1]", lo > -1e-10 and hi < 1.0 + 1e-10),  # -4e-13
+            ("hydrogen and oxygen", max(abs(v) for v in species.values()) < 1e-8),  # 4e-10
+            ("mass", abs(mass) < 1e-9),  # 3e-11
+            ("total energy", abs(energy) < 1e-7),  # 2e-9
+        ])
+        where = "no shock found" if cells is None else f"shock {cells:+.2f} cells"
+        worst = max(species.values(), key=abs)
+        return ok, (
+            f"pressure {100.0 * e['pressure']:.2f} %, velocity {100.0 * e['velocity']:.2f} %, temperature "
+            f"{100.0 * e['temperature']:.2f} % off the exact solution, {where}, Y in [{lo:.0e}, {hi:.6f}], "
+            f"species {worst:+.0e}, mass {mass:+.0e}; contact rim +{rim:.0f} K (known){missed}"
+        )
+
+    return judge
+
+
+def hydrogen_vessel_end(folder):
+    """A closed vessel of hydrogen and air burns to the exact equilibrium
+    at the internal energy of its start (stage AS7, check V12). The
+    ledger of a gas at rest warns BAL001 and BAL004 (a known false alarm)."""
+
+    def judge(result, solves):
+        s = solves[0]
+        run = str(WORK / folder)
+        y0, t0, p0, _ = hydrogen_vessel.vessel(run)
+        t, p, y = hydrogen_vessel.end_state(y0, t0, p0)
+        tc, pc, yc = hydrogen_vessel.end_of_run(run)
+        d = s["density"]
+        mass = d["mass"] / d["mass_start"] - 1.0
+        ok, missed = all_of([
+            ("temperature", abs(tc - t) < 0.01),  # 1e-4 K where it was written
+            ("pressure", abs(pc / p - 1.0) < 2e-5),  # 4e-8
+            ("hydrogen left", abs(yc["H2"] / y["H2"] - 1.0) < 1e-3),  # 5e-7
+            ("water", abs(yc["H2O"] - y["H2O"]) < 2e-6),  # 9e-10
+            ("mass", abs(mass) < 1e-12),
+            ("no failed reactor", s["chemistry"]["failed_cells"] == 0),
+        ])
+        return ok, (
+            f"{tc:.3f} K and {pc:.1f} Pa (exact {t:.3f} K, {p:.1f} Pa), Y_H2 {yc['H2']:.4e} "
+            f"(exact {y['H2']:.4e}), mass {mass:+.0e}{missed}"
+        )
+
+    return judge
+
+
+def hydrogen_pulse(result, solves):
+    """The pulse runs at the speed of sound of stoichiometric hydrogen and air (stage AS7, check V12)."""
+    e = solves[0]["errors"]
+    ok, missed = all_of([("velocity error", e["l2"] < 3e-3)])  # 1.2e-3 where it was written
+    return ok, f"velocity error {e['l2']:.1e} (L2) against d'Alembert at 408.78 m/s{missed}"
+
+
+def hydrogen_bubble(result, solves):
+    """A shock rolls up a cylinder of hydrogen (stage AS7, the gallery case): the mass fractions stay
+    within [0, 1], the shock flux acts."""
+    s = solves[0]
+    c = s["density"]["compressible"]
+    ys = [x for x in s["scalars"] if x["name"].startswith("Y_")]
+    lo, hi = min(x["min"] for x in ys), max(x["max"] for x in ys)
+    ok, missed = all_of([
+        ("mass fractions in [0, 1]", lo > -1e-8 and hi < 1.0 + 1e-8),
+        ("shock flux", 0 < c.get("shock_faces_max", 0) < 0.1 * c["interior_faces"]),
+    ])
+    return ok, (
+        f"Y in [{lo:.0e}, {hi:.9f}], shock flux on at most {c.get('shock_faces_max', 0)} of "
+        f"{c['interior_faces']} faces{missed}"
+    )
+
+
 def restart(case_file, at, folder, settings=()):
     """A step that runs a case to its end and again from its restart file
     of step `at` (stage AS4c): both ends have the same bytes."""
@@ -1148,8 +1249,8 @@ def main():
         finish()
         return
     print(
-        f"All-speed compressible solver check (step 33, AS1 to AS5). Logs and results: {shown(WORK)}/. "
-        "About seventeen minutes after the build.\n"
+        f"All-speed compressible solver check (step 33, AS1 to AS5 and AS7). Logs and results: {shown(WORK)}/. "
+        "About half an hour after the build.\n"
     )
     flow_tests = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
 
@@ -1158,7 +1259,7 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(48))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(53))
         step(
             "limitation and diagnostic tests",
             flow_tests + ["--lib", "--", "limitations", "diag", "first_law::tests::total_energy"],
@@ -1327,6 +1428,20 @@ def main():
                 *case("nozzle_plane", plane_start(start), f"plane_start_{start}",
                       [hybrid, f"initial.velocity=[{start}, 0.0, 0.0]"]),
             )
+        # stage AS7: species mixtures and reacting flows, hydrogen and air
+        step(
+            "mixture gas unit tests",
+            flow_tests + ["--lib", "mixture_gas"],
+            tests(2),
+        )
+        step("hydrogen shock tube", *case("hydrogen_shock_tube", hydrogen_tube("hydrogen_shock_tube")))
+        step(
+            "closed hydrogen vessel",
+            *case("hydrogen_closed_vessel", hydrogen_vessel_end("hydrogen_closed_vessel"),
+                  allowed=("BAL001", "BAL004")),
+        )
+        step("sound pulse in hydrogen and air", *case("sound_pulse_hydrogen_air", hydrogen_pulse))
+        step("shock on a hydrogen cylinder", *case("hydrogen_bubble_shock", hydrogen_bubble))
         step(
             "pictures of the sound waves",
             plot + ["tools.plot.sound_waves", out("pictures"), out("sound_burst_box"), out("sound_pulse_tube")],
@@ -1389,6 +1504,11 @@ def main():
             plot + ["tools.plot.pressure_solves", out("pictures"), out("nozzle_plane_hybrid"),
                     out("plane_start_19.999"), out("plane_start_20.1")],
             pictures(["pressure_solves.png"]),
+        )
+        step(
+            "pictures of the hydrogen cylinder",
+            plot + ["tools.plot.hydrogen_bubble", out("pictures"), out("hydrogen_bubble_shock")],
+            pictures(["hydrogen_bubble_shock.png", "hydrogen_bubble_schlieren.png"]),
         )
     finish()
 

@@ -34,6 +34,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 397k | [A vessel empties through a choked nozzle: the pressure on its exact law, a shock that walks to the throat, and runs that continue bit for bit from a restart file](#all-speed-vessel) | step 33 | `[run] restart`, `restart_at` with `density = "compressible"`, time steps from a steady file, `examples/meshes/nozzle.py --vessel`, `fields_times`, `[[output.probes]]` |
 | 397l | [A wedge at Mach 2 on three ranks: the all-speed form on several ranks, every output file byte for byte that of one rank](#all-speed-ranks) | step 33 | `[run] rank_count`, `--ranks` and `[run] ranks` with `density = "compressible"`, a restart file read on another number of ranks, `ranks.vtkhdf`, `tools/check/ranks_same.py` |
 | 397m | [Carbon dioxide at 100 bar as a real gas: the equations of Peng–Robinson and Soave–Redlich–Kwong in a shock tube and a nozzle](#all-speed-real-gas) | step 33 | `density = { form = "peng-robinson" }` or `"soave-redlich-kwong"` with `density = "compressible"`, field `compressibility_factor`, `flow.json` `real_gas`, first-law rows `real-gas enthalpy departure`, CMP009 |
+| 403a | [Hydrogen and air in the all-speed form: a shock rolls up a cylinder of hydrogen, a hydrogen-driven shock tube, and a closed vessel that burns to its exact equilibrium](#all-speed-species) | step 33 | `[species]` and `[chemistry]` with `density = "compressible"`, `[analytic]` `right_gas_constant`, `right_heat_capacity_ratio`, sound-pulse `density`, `tools/plot/two_gas_tube_exact.py`, `tools/plot/closed_vessel_exact.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -2167,6 +2168,76 @@ for v in 20.0 19.999 20.1; do
 done
 pip install matplotlib numpy
 python3 -m tools.plot.pressure_solves docs/figures/gallery output/plane_20.0 output/plane_19.999 output/plane_20.1
+```
+
+---
+
+<a id="all-speed-species"></a>
+## 403a. Hydrogen and air in the all-speed form: a shock rolls up a cylinder of hydrogen, a hydrogen-driven shock tube, and a closed vessel that burns to its exact equilibrium
+
+<img src="../figures/gallery/hydrogen_bubble_shock.png" alt="Three coloured maps stacked, at 0.1, 0.2 and 0.3 ms, each a channel 200 mm long and 90 mm high with a white line along its middle. Above the line the share of the volume that is hydrogen: blue (none) everywhere except a red half-disc (all hydrogen) with a thin rim of green, cyan and yellow. At 0.1 ms the half-disc stands between x = 58 and 100 mm and is pressed flat on its left side; at 0.2 ms it has moved to 82 to 112 mm and its left side bends in; at 0.3 ms, between 85 and 127 mm, it is a kidney whose lower left part curls in towards the axis. Below the line the pressure on a dark-to-yellow scale from 100 to 200 kPa: black (100 kPa) ahead of the shock on the right, orange-red (160 kPa) behind it on the left; at 0.1 ms a dark purple bulge of lower pressure around the cylinder runs ahead of the shock near the axis, and a bright yellow spot sits where the shock meets the outer wall at x = 75 mm; at 0.2 and 0.3 ms curved bright yellow fronts near x = 120 and x = 175 mm run to the right and a patchwork of orange and purple waves fills the gas behind them" width="800" height="871">
+
+<img src="../figures/gallery/hydrogen_bubble_schlieren.png" alt="One map at 0.3 ms of the same channel. Above the white middle line the density on a rainbow scale from 0.1 to 1.85 kg/m³: dark red (1.6 to 1.7) air in most of the channel, yellow (1.2) undisturbed air at the right end beyond a curved red shock near x = 178 mm and at the left inlet, and a blue kidney (0.1, the hydrogen) between x = 85 and 127 mm with a thin cyan, green and yellow rim. Below the line a grey-scale numerical schlieren picture, white where the density is smooth: a thick black kidney outline (the interface) between x = 85 and 130 mm whose lower end curls up towards the axis, a pair of curved grey lines near x = 175 mm (the shock and its reflection from the wall), and faint grey arcs of the waves behind it" width="800" height="329">
+
+**A shock meets hydrogen (step 33, stage AS7).** In
+`hydrogen_bubble_shock.toml` a plane shock of Mach 1.22 runs through air
+and hits a cylinder of hydrogen of 50 mm at the same pressure and
+temperature, in a channel as wide as the shock tube of Haas & Sturtevant
+(1987), whose light gas was helium. Hydrogen is 14 times lighter than
+air and carries sound 3.8 times faster: the shock races ahead inside
+the cylinder and bends around it, and the pressure jump across the
+tilted interface spins the gas up (the baroclinic term ∇p × ∇ρ), so that
+the cylinder is pressed into a kidney whose rear curls in towards the
+axis. The upper half of each picture is the hydrogen, the lower half
+the pressure, mirrored at the axis; the second picture shows the
+density and a numerical schlieren picture of the interface and the
+waves. The run takes 300 steps of 1 µs on 200 × 45 cells of the half
+channel, about eight minutes; the shock flux of the hybrid form acts on
+at most 579 of the 17 755 interior faces.
+
+**What changed.** `[species]` with `properties = "mixture"` and
+`[chemistry]` now run with `[energy] density = "compressible"`. The gas
+constant R/M = R Σ Y_i/M_i, c_p(T) = Σ Y_i c_p,i(T), γ and the sensible
+enthalpy of every cell come from its mass fractions (NASA polynomials of
+the GRI-Mech data), so the speed of sound, the Mach number, the shock
+sensor and the boundaries follow the composition: 1 320 m/s in hydrogen,
+348 m/s in air. At the faces of shocks the mass fractions get their own
+part of the shock flux, which keeps them between 0 and 1. The heat of
+reaction enters the total energy through the chemistry, whose reactor
+now runs at the pressure of each cell. Sprays and fog, and turbulence
+(stage AS8), still wait.
+
+**Three checks against exact solutions.**
+
+| Case | Exact solution | Result |
+|---|---|---|
+| `hydrogen_shock_tube.toml`: hydrogen at 10 bar against air at 1 bar, 400 cells | the Riemann problem of two gases with c_p(T), `tools/plot/two_gas_tube_exact.py`: 5.626 bar and 517.2 m/s between the waves, 559 K behind the shock | mean errors 0.26 % (pressure), 0.28 % (velocity), 0.63 % (temperature); the shock 0.04 cells from its place; mass fractions within [−3·10⁻¹³, 1] |
+| `hydrogen_closed_vessel.toml`: lean hydrogen and air (equivalence ratio 0.5) at 1 000 K and 1 bar, the hydrogen step of Jones–Lindstedt | the equilibrium of H₂ + ½ O₂ ⇌ H₂O at the internal energy of the start, `tools/plot/closed_vessel_exact.py`: 2 532.947 K, 231 628.5 Pa | 2 532.947 K (1·10⁻⁴ K off), 231 628.5 Pa (4·10⁻⁸), Y_H2 = 2.1149·10⁻⁴ (5·10⁻⁷); the elements H and O to 10⁻⁶ |
+| `sound_pulse_hydrogen_air.toml`: a pulse of 100 Pa in stoichiometric hydrogen and air | d'Alembert's solution at the speed of the mixture, 408.78 m/s (air 347.2 m/s) | velocity error 1.2·10⁻³ (in air 1.0·10⁻³); at the speed of air it is 0.26 |
+
+**Limits found.** Where hydrogen and air mix the scheme makes the
+mixing layer too hot: in the cylinder above, at 0.3 ms the cells where
+5 to 20 % of the volume is hydrogen are up to 32 K hotter than the air
+and the hydrogen within three cells (half of them more than 16 K), and in the tube the air next to the contact is
+48 K too hot (608 K for 560 K in a contact moved through the tube at
+100 m/s). The face values of temperature and mass fractions are
+reconstructed one by one to second order, and they do not carry the
+enthalpy that the species carry; with first-order face values the
+error goes away and the contact smears. The fix is planned (section 9.12
+of the step page). The closed vessel needs BDF1: with BDF2 the hydrogen
+that burns within one step overshoots and the vessel ends 159 K too hot.
+More in [recipe 403a](../recipes/energy.md#all-speed-species).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/hydrogen_bubble_shock.toml --out output/h2_bubble
+target/release/foehn flow examples/cases/flow/hydrogen_shock_tube.toml --out output/h2_tube
+target/release/foehn flow examples/cases/flow/hydrogen_closed_vessel.toml --out output/h2_vessel
+target/release/foehn flow examples/cases/flow/sound_pulse_hydrogen_air.toml --out output/h2_pulse
+python3 -m tools.plot.two_gas_tube_exact output/h2_tube
+python3 -m tools.plot.closed_vessel_exact output/h2_vessel
+pip install matplotlib h5py numpy
+python3 -m tools.plot.hydrogen_bubble docs/figures/gallery output/h2_bubble
 ```
 
 ---

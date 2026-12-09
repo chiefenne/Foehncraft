@@ -29,6 +29,7 @@ from `[constants]` `p0` (absolute, Pa), `t0` (K) and the mass fractions
 the end state of `examples/cases/flow/hydrogen_closed_vessel.toml`.
 """
 
+import json
 import math
 import os
 
@@ -147,6 +148,21 @@ def vessel(run):
     return y, c["t0"], c["p0"], case["fluid"]["operating_pressure"]
 
 
+def end_of_run(run):
+    """The largest temperature, absolute pressure and mass fractions at the
+    end of a run from its `flow.json` (`None` without the file)."""
+    path = os.path.join(run, "flow.json")
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        solve = json.load(f)["solves"][0]
+    sc = {x["name"]: x for x in solve.get("scalars", [])}
+    t = sc["temperature"]["max"]
+    y = {n[2:]: x["max"] for n, x in sc.items() if n.startswith("Y_")}
+    p = solve["density"]["compressible"]["pressure_max"]
+    return t, p, y
+
+
 def hydrogen_vessel():
     """Lean hydrogen and air (equivalence ratio 0.5) at 1000 K and 1 bar."""
     db = database()
@@ -175,6 +191,17 @@ if __name__ == "__main__":
     for run in sys.argv[1:]:
         y, t0, p0, p_op = vessel(run)
         t, p, ye = end_state(y, t0, p0)
-        print(
-            f"{run}: exact end T = {t:.2f} K, p = {p:.0f} Pa, Y_H2 = {ye['H2']:.4e}, Y_H2O = {ye['H2O']:.5f}"
+        text = (
+            f"{run}: exact end T = {t:.3f} K, p = {p:.1f} Pa, Y_H2 = {ye['H2']:.4e}, "
+            f"Y_H2O = {ye['H2O']:.6f}"
         )
+        computed = end_of_run(run)
+        if computed:
+            tc, pc, yc = computed
+            text += (
+                f"; computed T = {tc:.3f} K ({tc - t:+.3f}), p = {pc:.1f} Pa "
+                f"({pc / p - 1.0:+.1e}), Y_H2 = {yc.get('H2', 0.0):.4e} "
+                f"({yc.get('H2', 0.0) / ye['H2'] - 1.0:+.1e}), Y_H2O = {yc.get('H2O', 0.0):.6f} "
+                f"({yc.get('H2O', 0.0) - ye['H2O']:+.1e})"
+            )
+        print(text)

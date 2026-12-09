@@ -165,7 +165,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   p₀(t), a manufactured solution with ρ = 1/T converges at second order,
   and air between walls at 960 K and 240 K has a heat flow with GCI
   0.02 % (gallery 195).
-- **All-speed compressible flow, first stages (step 33, AS1 to AS4d and AS4b).** `[energy]
+- **All-speed compressible flow, first stages (step 33, AS1 to AS5 and AS7).** `[energy]
   density = "compressible"`: the density of an ideal gas follows the
   local pressure, ρ(p_op + p, T), and the pressure equation carries the
   storage and the convection of the density (Karki & Patankar 1989;
@@ -279,14 +279,24 @@ validated range, one mesh only, …) in its report and its JSON result.
   397n](gallery/energy.md#all-speed-own-pressure-solves)). On `cuda` and
   `hip` the form runs on one rank, the compressible terms assembled on
   the host; its comparison with the CPU on the T4 has not run yet.
+  Species mixtures and reacting flows (stage AS7): with `[species]` and
+  `[chemistry]` the gas constant, c_p(T), γ and the enthalpy of every
+  cell follow its composition, the mass fractions have their part of the
+  shock flux and stay within [0, 1], ρY is stored conservatively, and
+  the reactor of a cell runs at its own pressure (CPU). Hydrogen at
+  10 bar drives a shock into air within 0.3 % of the exact solution of
+  two gases, a closed vessel of hydrogen and air burns to its exact
+  equilibrium to 10⁻⁴ K, and a shock rolls up a cylinder of hydrogen
+  ([gallery 403a](gallery/energy.md#all-speed-species)); a layer where
+  hydrogen and air mix comes out about 50 K too hot (a fix is planned).
   Laminar, SIMPLEC, PISO and the coupled algorithm, CPU and one GPU, up to
   Mach 3.3 in the nozzle; on small meshes ranks are slower than one rank. A time step with a shock must be converged
   with a tolerance, and needs a momentum relaxation above an acoustic
   Courant number of about 3; very strong shocks and expansions towards a
   vacuum fail (CMP003); a piston that starts at once leaves its first
   cells too warm. Property tables in (p, T), mixtures of real gases,
-  device kernels for the compressible terms, GPUs on ranks and turbulence
-  are
+  sprays and fog, the chemistry on a GPU, device kernels for the
+  compressible terms, GPUs on ranks and turbulence are
   later stages of the
   [step page](requirements/step33-all-speed-compressible.md).
 - **Lagrangian sprays (L12, SP1).** Droplets as parcels in a transient flow run (`[spray]` with an included injector file): exact exponential integration of drag (Schiller and Naumann) and gravity, tracking on the mesh locator, stick, rebound, escape or mirror at boundaries, a mass book that stops the run when it does not close, parcel files and restart, results bitwise equal on 1 to 4 threads, one source for CPU and GPU kernels. One process ([gallery 242](gallery/sprays.md#spray-duct)).

@@ -1549,7 +1549,11 @@ fn riemann_solution_of_two_gases() {
         let s = riemann_two_gases(a, b, [1.405, 1.399], xi).unwrap();
         assert!((s.pressure / 1.0e5 - 1.0).abs() < 1e-12 && (s.velocity - 3.0).abs() < 1e-9);
         let rho: f64 = if xi < 3.0 { 0.08 } else { 1.16 };
-        assert!((s.density / rho - 1.0).abs() < 1e-12, "{} at {xi}", s.density);
+        assert!(
+            (s.density / rho - 1.0).abs() < 1e-12,
+            "{} at {xi}",
+            s.density
+        );
     }
     // hydrogen driving air (O2 0.2329, N2 0.7671): R of H2 4124.5, of the
     // air 288.19 J/(kg K), γ at 300 K from the NASA polynomials
@@ -1578,7 +1582,11 @@ fn riemann_solution_of_two_gases() {
         .unwrap();
     assert!((u - 516.6).abs() < 0.5, "u* = {u}");
     let behind = riemann_two_gases(h2, air, [gl, gr], 600.0).unwrap();
-    assert!((behind.pressure - 5.635e5).abs() < 1.5e2, "p* = {}", behind.pressure);
+    assert!(
+        (behind.pressure - 5.635e5).abs() < 1.5e2,
+        "p* = {}",
+        behind.pressure
+    );
     // the shock in the air keeps mass, momentum and energy with the γ of
     // the air
     let ahead = riemann_two_gases(h2, air, [gl, gr], 1e4).unwrap();
@@ -4388,4 +4396,260 @@ fn real_gas_on_ranks_writes_the_files_of_one_rank() {
     assert_same_files("real-gas tube on 2 ranks", &one, &two, &files);
     let _ = std::fs::remove_dir_all(&one);
     let _ = std::fs::remove_dir_all(&two);
+}
+
+/// Stage AS7: what the all-speed form refuses with species. The mixture
+/// properties and the enthalpy of the mixture are needed (γ, R/M and h_s
+/// follow the composition), a real gas takes one gas only, and the
+/// reactor of a GPU runs at one pressure.
+#[test]
+fn species_settings_are_checked() {
+    let t = text("sound_pulse_hydrogen_air.toml");
+    for (from, to, key) in [
+        (
+            "initial = { mass_fractions",
+            "properties = \"fluid\"\ninitial = { mass_fractions",
+            "properties",
+        ),
+        (
+            "\ndensity = \"compressible\"\n",
+            "\ndensity = \"compressible\"\nmixture_enthalpy = false\n",
+            "mixture_enthalpy",
+        ),
+    ] {
+        let (code, msg) = refused(&with(&t, from, to));
+        assert_eq!(code, diag::CMP_UNSUPPORTED, "{key}: {msg}");
+        assert!(msg.contains(key), "{key}: {msg}");
+    }
+    // a mixture of species in the real gas of one material
+    let real = with(
+        &text("real_gas_shock_tube_co2.toml"),
+        "\n[analytic]\n",
+        "\n[species]\nnames = [\"CO2\", \"N2\"]\ninitial = { mass_fractions = { CO2 = 1.0 } }\n\n[analytic]\n",
+    );
+    // (the species ask for an ideal gas with its molar mass, SPE001)
+    let (code, msg) = refused(&real);
+    assert_eq!(code, diag::SPECIES, "{msg}");
+    assert!(msg.contains("ideal-gas"), "{msg}");
+    // the chemistry of a GPU reactor takes one pressure for all cells
+    let v = text("hydrogen_closed_vessel.toml");
+    let (code, msg) = refused(&format!("{v}\n[run]\nbackend = \"cuda\"\n"));
+    assert_eq!(code, diag::CMP_UNSUPPORTED, "{msg}");
+    assert!(msg.contains("backend"), "{msg}");
+    // the same species without chemistry run on a GPU (stage AS5)
+    let gpu = parse(&format!("{t}\n[run]\nbackend = \"cuda\"\n"));
+    foehncraft_flow::compressible::validate(&gpu).unwrap();
+}
+
+/// One point of a line output with its mass fractions: x, the absolute
+/// pressure, u, T and Y per column name `Y_<species>`.
+type SpeciesPoint = (f64, f64, f64, f64, Vec<(String, f64)>);
+
+/// A line output with its mass fractions.
+fn species_line(dir: &Path, name: &str) -> Vec<SpeciesPoint> {
+    let text = std::fs::read_to_string(dir.join(format!("line_{name}.csv"))).unwrap();
+    let mut rows = text.lines().filter(|l| !l.starts_with('#'));
+    let head: Vec<&str> = rows.next().unwrap().split(',').collect();
+    let col = |n: &str| head.iter().position(|h| *h == n).unwrap();
+    let (x, u, p, t) = (col("x"), col("u"), col("p"), col("temperature"));
+    let ys: Vec<(usize, String)> = head
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| h.starts_with("Y_"))
+        .map(|(i, h)| (i, h[2..].to_string()))
+        .collect();
+    rows.map(|r| {
+        let f: Vec<f64> = r.split(',').map(|s| s.parse().unwrap()).collect();
+        let y = ys.iter().map(|(i, n)| (n.clone(), f[*i])).collect();
+        (f[x], f[p] + P_OP, f[u], f[t], y)
+    })
+    .collect()
+}
+
+/// Stage AS7, check V16: hydrogen at 10 bar drives a shock into air at
+/// 1 bar (`hydrogen_shock_tube.toml`). Against the exact solution of two
+/// gases with the γ of each at 300 K (`[analytic]`): pressure, velocity
+/// and temperature to 0.3 %, 0.3 % and 0.7 % in the mean (the solution
+/// with c_p(T) of `tools/plot/two_gas_tube_exact.py` is as close), the
+/// shock within half a cell; the mass fractions within [0, 1] to round-off
+/// with the shock flux of the species and the limiter of Barth &
+/// Jespersen; the masses of hydrogen and oxygen and the total energy of
+/// the closed tube stay.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn hydrogen_drives_a_shock_into_air() {
+    let case = parse(&text("hydrogen_shock_tube.toml"));
+    let (rep, dir) = run_keep(&case, "hydrogen_tube");
+    let pts = species_line(&dir, "axis");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+    let time = case.time.unwrap().end_time.unwrap();
+    let a = case.analytic.unwrap().at_time(time);
+    // the scales: the largest pressure, speed of sound and temperature
+    let scale = [1.0e6, 1318.4, 559.1];
+    let mut l1 = [0.0; 3];
+    for (x, p, u, t, _) in &pts {
+        let e = a.gas([*x, 0.0, 0.0]).unwrap();
+        let te = a.temperature([*x, 0.0, 0.0]).unwrap();
+        l1[0] += (p - e.pressure).abs() / scale[0];
+        l1[1] += (u - e.velocity).abs() / scale[1];
+        l1[2] += (t - te).abs() / scale[2];
+    }
+    for e in &mut l1 {
+        *e /= pts.len() as f64;
+    }
+    assert!(
+        l1[0] < 0.005 && l1[1] < 0.005 && l1[2] < 0.012,
+        "mean errors {l1:?}"
+    );
+    // the shock: where the pressure crosses the middle of its jump
+    let star = a.gas([0.4 + 0.99 * a.star_velocity().unwrap() * time, 0.0, 0.0]);
+    let p_star = a.gas([0.59, 0.0, 0.0]).unwrap().pressure;
+    assert!(star.is_some());
+    let mid = 0.5 * (p_star + 1.0e5);
+    let found = pts
+        .windows(2)
+        .rfind(|w| w[0].1 >= mid && mid > w[1].1)
+        .map(|w| w[0].0 + (mid - w[0].1) / (w[1].1 - w[0].1) * (w[1].0 - w[0].0))
+        .expect("a shock");
+    // the exact shock from the mass balance of the solution
+    let (behind, ahead) = (
+        a.gas([found - 0.01, 0.0, 0.0]).unwrap(),
+        a.gas([found + 0.01, 0.0, 0.0]).unwrap(),
+    );
+    let speed = behind.density * behind.velocity / (behind.density - ahead.density);
+    let off = (found - (0.4 + speed * time)) / 0.0025;
+    assert!(off.abs() < 0.5, "shock {off} cells off");
+    // the mass fractions stay within [0, 1] (measured −3e-13)
+    let s = &rep.solves[0];
+    for y in s.scalars.iter().filter(|x| x.name.starts_with("Y_")) {
+        assert!(
+            y.min > -1e-10 && y.max < 1.0 + 1e-10,
+            "{} in [{}, {}]",
+            y.name,
+            y.min,
+            y.max
+        );
+    }
+    // the masses of hydrogen and oxygen per unit area (kg/m²): at the
+    // start ρ_L x0 Y and ρ_R (1 − x0) Y
+    let m = [0.00201588, 0.0319988, 0.0280134];
+    let r = 8.314_462_618;
+    let mut mass = [0.0; 2];
+    for (_, p, _, t, y) in &pts {
+        let get = |n: &str| y.iter().find(|(k, _)| k == n).map_or(0.0, |v| v.1);
+        let (h2, o2) = (get("H2"), get("O2"));
+        let n2 = 1.0 - h2 - o2;
+        let rho = p / (r * t * (h2 / m[0] + o2 / m[1] + n2 / m[2]));
+        mass[0] += rho * h2 * 0.0025;
+        mass[1] += rho * o2 * 0.0025;
+    }
+    let start = [
+        1.0e6 / (r / m[0] * 300.0) * 0.4,
+        1.0e5 / (r * 300.0 * (0.2329 / m[1] + 0.7671 / m[2])) * 0.6 * 0.2329,
+    ];
+    // (measured 4e-10; 6e-5 before the rows stored ρY conservatively)
+    for (name, (m1, m0)) in ["H2", "O2"].iter().zip(mass.iter().zip(&start)) {
+        assert!(
+            (m1 / m0 - 1.0).abs() < 1e-8,
+            "{name}: {m1} kg/m² against {m0} at the start"
+        );
+    }
+    let d = s.density.as_ref().unwrap();
+    let c = d.compressible.as_ref().unwrap();
+    assert!((d.mass / d.mass_start - 1.0).abs() < 1e-7);
+    let (e1, e0) = (c.total_energy.unwrap(), c.total_energy_start.unwrap());
+    assert!(
+        (e1 / e0 - 1.0).abs() < 1e-7,
+        "total energy {e1} J against {e0} J"
+    );
+}
+
+/// Stage AS7, check V12: a closed vessel of lean hydrogen and air
+/// (equivalence ratio 0.5) at 1 000 K and 1 bar reacts by the hydrogen
+/// step of `jones-lindstedt-4` to the equilibrium of that step at its
+/// internal energy: 2 532.947 K, 2.316 285 bar, Y_H2 = 2.114 91e-4,
+/// Y_H2O = 0.127 397 (`tools/plot/closed_vessel_exact.py`, from the NASA
+/// polynomials of the species). The run ends there to 0.01 K; mass and
+/// elements stay (the start mass is that of the start pressure: the vessel
+/// has no reference cell), and the continuity of the vessel at rest is
+/// closed against its mass per step.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn closed_vessel_of_hydrogen_and_air_ends_in_equilibrium() {
+    let case = parse(&text("hydrogen_closed_vessel.toml"));
+    let rep = run_case(&case, "hydrogen_vessel");
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    let s = &rep.solves[0];
+    let t = s.scalars.iter().find(|x| x.energy.is_some()).unwrap();
+    assert!(
+        (t.min - 2532.947).abs() < 0.01 && (t.max - 2532.947).abs() < 0.01,
+        "end temperature in [{}, {}] K",
+        t.min,
+        t.max
+    );
+    let y = |n: &str| s.scalars.iter().find(|x| x.name == n).unwrap().max;
+    assert!(
+        (y("Y_H2") / 2.11491e-4 - 1.0).abs() < 1e-3,
+        "Y_H2 {}",
+        y("Y_H2")
+    );
+    assert!((y("Y_H2O") - 0.127397).abs() < 2e-6, "Y_H2O {}", y("Y_H2O"));
+    // the elements: hydrogen and oxygen of the start in H2, H2O and O2
+    let (h2, h2o, o2) = (y("Y_H2"), y("Y_H2O"), y("Y_O2"));
+    let h = h2 + h2o * 2.01588 / 18.01528;
+    let o = o2 + h2o * 15.9994 / 18.01528;
+    assert!((h / 0.014467 - 1.0).abs() < 1e-6, "hydrogen {h}");
+    assert!((o / 0.229637 - 1.0).abs() < 1e-6, "oxygen {o}");
+    let d = s.density.as_ref().unwrap();
+    let c = d.compressible.as_ref().unwrap();
+    assert!(
+        (c.pressure_max / 2.316285e5 - 1.0).abs() < 2e-5,
+        "end pressure {} Pa",
+        c.pressure_max
+    );
+    // the start mass of 1 bar (not of the operating pressure 1.01325 bar)
+    let rho0 = 1.0e5
+        / (8.314_462_618 * 1000.0)
+        / (0.014467 / 0.00201588 + 0.229637 / 0.0319988 + 0.755896 / 0.0280134);
+    assert!(
+        (d.rho_max / rho0 - 1.0).abs() < 1e-6,
+        "density {}",
+        d.rho_max
+    );
+    assert!((d.mass / d.mass_start - 1.0).abs() < 1e-12);
+    assert!(c.continuity.unwrap().abs() < 1e-6, "{:?}", c.continuity);
+    let chem = s.chemistry.as_ref().unwrap();
+    assert!(chem.failed_cells == 0);
+}
+
+/// Stage AS7, V12 (the sound speed of a mixture): the pulse of
+/// `sound_pulse_tube.toml` in stoichiometric hydrogen and air runs at
+/// a = √(γ R T/M) = 408.777 m/s of the composition (γ = 1.40088, R/M =
+/// 397.605 J/(kg K) from the NASA polynomials), 18 % faster than in air;
+/// against d'Alembert's solution at that speed the errors are those of
+/// the air.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn sound_pulse_in_hydrogen_and_air_runs_at_its_speed() {
+    let case = parse(&text("sound_pulse_hydrogen_air.toml"));
+    let rep = run_case(&case, "pulse_hydrogen_air");
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    assert!(rep.warnings.is_empty(), "{:?}", rep.warnings);
+    let n = rep.solves[0].errors.as_ref().unwrap();
+    // measured 1.2e-3 (air: 1.0e-3)
+    assert!(n.l2 < 3e-3, "velocity L2 {}", n.l2);
+    // the same tube at the speed of air is far off
+    let off = parse(&with(
+        &text("sound_pulse_hydrogen_air.toml"),
+        "sound_speed = 408.7766",
+        "sound_speed = 347.2",
+    ));
+    let n = run_case(&off, "pulse_hydrogen_air_off").solves[0]
+        .errors
+        .clone()
+        .unwrap();
+    // (measured 0.26)
+    assert!(n.l2 > 0.1, "velocity L2 {}", n.l2);
 }

@@ -89,9 +89,9 @@ fn entropy_over_r(s: &Species, t: f64) -> f64 {
     let at = |t: f64| {
         let te = t.max(s.t_range[0]).min(s.t_range[2]);
         let a = if te <= s.t_range[1] { &s.low } else { &s.high };
-        let inside =
-            a[0] * te.ln() + te * (a[1] + te * (a[2] / 2.0 + te * (a[3] / 3.0 + te * a[4] / 4.0)))
-                + a[6];
+        let inside = a[0] * te.ln()
+            + te * (a[1] + te * (a[2] / 2.0 + te * (a[3] / 3.0 + te * a[4] / 4.0)))
+            + a[6];
         inside + s.cp_over_r(te) * (t / te).ln()
     };
     at(t) - at(H_REF_T)
