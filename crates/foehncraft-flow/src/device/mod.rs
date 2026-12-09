@@ -1387,27 +1387,34 @@ pub enum Mask {
 /// (for CUDA the PTX file of `gpu/ptx-kernels/build.py`).
 pub type GpuFactory = fn(&Setup, &std::path::Path) -> Result<Box<dyn FlowDevice>>;
 
-static GPU: std::sync::OnceLock<(&'static str, GpuFactory)> = std::sync::OnceLock::new();
+static GPU: std::sync::Mutex<Vec<(&'static str, GpuFactory)>> = std::sync::Mutex::new(Vec::new());
 
-/// Registers the GPU flow device of this build under `name` (`cuda`);
-/// called once by the front end (`foehncraft_cuda::register`, D60: no
-/// vendor code in this crate).
+/// Registers a GPU flow device of this build under `name` (`cuda`, `hip`);
+/// called once per vendor by the front end (`foehncraft_cuda::register`,
+/// `foehncraft_hip::register`, D60: no vendor code in this crate).
 pub fn register_gpu(name: &'static str, f: GpuFactory) {
-    let _ = GPU.set((name, f));
+    let mut g = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    if !g.iter().any(|(n, _)| *n == name) {
+        g.push((name, f));
+    }
 }
 
-/// The flow backends of this build: `cpu`, and the GPU backend when one is
+/// The flow backends of this build: `cpu`, and the GPU backends that are
 /// registered.
 pub fn available() -> Vec<&'static str> {
     let mut v = vec!["cpu"];
-    if let Some((n, _)) = GPU.get() {
-        v.push(n);
-    }
+    v.extend(
+        GPU.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|g| g.0),
+    );
     v
 }
 
-/// Creates a device: `cpu`, or `cuda` when the build registered it (`ptx`
-/// names its kernel module, from `gpu/ptx-kernels`).
+/// Creates a device: `cpu`, or `cuda` or `hip` when the build registered it
+/// (`ptx` names its kernel module, from `gpu/ptx-kernels`; for `hip` the
+/// code objects, see `foehncraft_hip::hip::code_objects`).
 pub fn create(name: &str, s: &Setup, ptx: &std::path::Path) -> Result<Box<dyn FlowDevice>> {
     anyhow::ensure!(
         s.ranks.is_none() || name == "cpu",
@@ -1415,13 +1422,21 @@ pub fn create(name: &str, s: &Setup, ptx: &std::path::Path) -> Result<Box<dyn Fl
     );
     match name {
         "cpu" => Ok(Box::new(cpu::CpuFlow::cpu(s)?)),
-        "cuda" => match GPU.get() {
-            Some((n, f)) if *n == name => f(s, ptx),
-            _ => anyhow::bail!(
-                "this build has no GPU backend; build with `--features cuda` \
-                 (cargo build --release -p foehncraft-cli --features cuda)"
-            ),
-        },
-        other => anyhow::bail!("unknown backend `{other}` (cpu, cuda)"),
+        "cuda" | "hip" => {
+            let f = GPU
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .find(|g| g.0 == name)
+                .map(|g| g.1);
+            match f {
+                Some(f) => f(s, ptx),
+                None => anyhow::bail!(
+                    "this build has no `{name}` backend; build with `--features {name}` \
+                     (cargo build --release -p foehncraft-cli --features {name})"
+                ),
+            }
+        }
+        other => anyhow::bail!("unknown backend `{other}` (cpu, cuda, hip)"),
     }
 }

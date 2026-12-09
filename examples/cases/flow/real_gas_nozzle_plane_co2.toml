@@ -1,0 +1,85 @@
+# The CO2 nozzle of real_gas_nozzle_co2.toml as a plane flow, 16 cells
+# from the axis to the wall (step 33, stage AS4b; the pictures of the
+# gallery).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/real_gas_nozzle_plane_co2.toml
+#
+# The mesh of nozzle_plane.toml (a throat of 4 mm, 180 × 16 cells), CO2
+# as a real gas (Peng-Robinson) from 10 MPa and 500 K against 6.9 MPa,
+# with the hybrid flux. The mass flow is the one of the exact
+# quasi-one-dimensional flow, 22 433 kg/(m² s) over the half throat of
+# 2 mm and the depth of 10 mm, 0.4486613 kg/s, to 2·10⁻⁵; the shock is a
+# straight line across the nozzle near x = 2.1 l. The compressibility
+# factor Z = p/(ρ R T) (the field `compressibility_factor`) is 0.935 at
+# the inlet, 0.926 at the throat, 0.94 in front of the shock (colder, but
+# at 1.6 MPa) and 0.945 behind it: the gas is denser than an ideal gas
+# everywhere, most where the pressure is high and the gas cool. About 1200
+# outer iterations, a minute (each cell and boundary face evaluates the
+# equation of state in every iteration). The pressure solves of the
+# supersonic part need more than `max_iter` (100) iterations and go on
+# until they converge (stage AS5; nozzle_plane.toml).
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/nozzle_plane.su2"
+thickness = 0.01
+
+[materials.co2]
+kind = "gas"
+description = "carbon dioxide as a real gas (Peng-Robinson), constant ideal-gas heat capacity, nearly inviscid"
+molar_mass = 0.0440095
+density = { form = "peng-robinson", critical_temperature = 304.1282, critical_pressure = 7.3773e6, acentric_factor = 0.2239, source = "critical point: Span & Wagner 1996; acentric factor: Poling, Prausnitz & O'Connell 2001" }
+specific_heat = 970.0
+conductivity = 1.0e-6
+viscosity = 1.0e-7
+
+[fluid]
+material = "co2"
+temperature = 500.0
+operating_pressure = 1.0e7
+
+[flow]
+convection = true
+
+[initial]
+velocity = [20.0, 0.0, 0.0]
+
+[energy]
+initial = 500.0
+density = "compressible"
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 1.0e7
+total_temperature = 500.0
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 6.9e6
+[boundary.wall]
+type = "slip-wall"
+[boundary.axis]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+max_iterations = 2000
+tolerance = 1e-8
+
+[solver.pressure]
+relaxation = 0.3
+
+[compressible]
+flux = "hybrid"
+
+[[output.lines]]
+name = "axis"
+from = [0.000833, 0.0001, 0.005]
+to = [0.299167, 0.0001, 0.005]
+points = 180
+
+[output]
+wall_csv = false

@@ -1,0 +1,95 @@
+# The chamber of engine_piston_bundle.toml with the same motion written as
+# an expression (`[mesh_motion] displacement`, stage MS0): the cross-check
+# of the motion bundle of engine stage EN0 (L55).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/engine_piston_expression.toml
+#
+# The box between the head at x = 0 and the piston at x = h0 (86 mm stroke
+# on a 148 mm rod, compression ratio 10, 12 × 10 × 10 hexahedra) is
+# generated at the bottom dead centre; every node moves along x by its
+# share x/h0 of the crank-slider law, at 20 revolutions per second
+# (1200 rev/min), starting at the bottom dead centre. This is what the
+# bundle `examples/bundles/piston_box` holds as node weights and a motion
+# law, so both cases must give the same run: p₀, the volume and the mass
+# of the two agree to 7·10⁻¹⁵ in every step but the last (4·10⁻¹¹ there:
+# the gas is at rest at the bottom dead centre and round-off decides the
+# number of outer iterations; gallery `engine-motion-bundle`).
+
+case_format = "0.6"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [0.09555555555555556, 0.086, 0.086]
+cells = [12, 10, 10]
+
+[constants]
+h0 = 0.09555555555555556
+r = 0.043
+l = 0.148
+f = 20.0
+
+[mesh_motion]
+displacement = [
+  "-(x / h0) * (2 * r - r * (1 - cos(pi + 2 * pi * f * t)) - l + sqrt(l * l - (r * sin(pi + 2 * pi * f * t))^2))",
+  0.0,
+  0.0,
+]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+
+[energy]
+initial = 300.0
+density = "variable"
+thermodynamic_pressure = "closed-volume"
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "wall"
+[boundary.zmin.energy]
+heat_flux = 0.0
+[boundary.zmax]
+type = "wall"
+[boundary.zmax.energy]
+heat_flux = 0.0
+
+[time]
+scheme = "bdf2"
+time_step = 2.5e-4
+end_time = 0.05
+
+[solver]
+outer_iterations = 20
+outer_tolerance = 1e-10
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false

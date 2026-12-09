@@ -17,6 +17,7 @@ Part of the [Example gallery](../gallery.md): adjoint-ready kernels, runs that a
 | 177 | [An assistant steers a running case: the control port](#control-port) | 7 | a run listens on `127.0.0.1` with a token in a file only its user reads; `run.status` gives the live residuals, `run.set` changes run-time settings (never limits), `run.stop` stops with restart file and results; applied after an iteration or step, reported with the equivalent `[[schedule]]` entry (L19, D198 f) |
 | 181 | [An assistant runs a study: the fin pitch of a heat sink](#heat-sink-study) | 7 | four fin pitches of the heat sink of gallery 158 run through `foehn mcp` by an assistant, under run limits and a study budget, with the refusals (no limits, a folder outside the write root, a mesh over the cell cap), live status, histories read in pages, a closing report with its limitations, and the journal a person replays (L18, L19, D197, D198) |
 | 316 | [An assistant sizes a spray cooler from one question](#spray-cooler-chat) | 7 | one engineering question, answered through `foehn mcp`: the assistant writes the case and the nozzles, runs it, reads the outlet with `post.datums`, interpolates the water flow for 150 °C, checks it with a run, reports the hot layers at the walls and the limitations; the journal of the session (L18, D197, D198) |
+| 402 | [Monitors a viewer can read: torque, flows and heat as tables that grow](#monitors) | 7 | `[[monitor]]` quantities in `monitors.csv` with units in its TOML header, `monitor.<name>` log columns, tables on disk with every log line, a log a program can read, table rows through the control port; the torque of Taylor–Couette flow against the exact value (D425) |
 
 ---
 
@@ -948,6 +949,77 @@ target/release/foehn run --script examples/cases/tools/mcp/spray_cooler/journal.
     --read-root examples/cases/tools/mcp/spray_cooler --read-root output/agent/spray_cooler \
     --write-root output/agent/spray_cooler
 python3 tools/plot/spray_cooler.py output/agent/spray_cooler docs/figures/gallery
+```
+
+[↑ back to top](#run-control-health-and-adjoint-readiness)
+
+<a id="monitors"></a>
+## 402. Monitors a viewer can read: torque, flows and heat as tables that grow
+
+<img src="../figures/gallery/monitors_taylor_couette.png" alt="Torque of the fluid on the inner and outer cylinder of Taylor-Couette flow over the outer iterations, against the exact torque, and their relative difference" width="1000" height="400">
+
+Laminar Taylor–Couette flow (a cylinder of radius 0.05 m turning at
+10 rad/s inside a fixed one of 0.10 m, μ = 5·10⁻⁴ Pa s, 0.01 m deep,
+64 × 16 cells) with six `[[monitor]]` tables: the torque of the fluid on
+each cylinder about the z axis, the shaft power (torque × ω), the force on
+the inner cylinder with its pressure and viscous parts, the mean speed in
+the gap and a moment coefficient written as an expression of the torque.
+Each outer iteration adds a row to `monitors.csv`; the chart above is
+drawn from that file alone, with the labels and units of its TOML header.
+The torques settle at −2.0748·10⁻⁶ N m on the inner and +2.0900·10⁻⁶ N m on
+the outer cylinder; the exact value 4πμωR₁²R₂²/(R₂² − R₁²) × depth is
+2.0944·10⁻⁶ N m (0.9 % and 0.2 %, the discretisation error of the coarse
+mesh). The test `tests/monitors.rs` holds this torque, the wall shear of
+plane Poiseuille flow and the heat flow k ΔT/L through a plane wall to
+their exact values, compares a transient force monitor with `forces.csv`,
+and checks the same bytes on 1 and 4 threads and over a restart.
+
+```toml
+[[monitor]]
+name = "torque_inner"
+quantity = "torque"
+boundaries = ["inner"]
+axis = [0.0, 0.0, 1.0]
+
+[[monitor]]
+name = "moment_coefficient"
+expression = "torque_inner / (0.5 * 1.0 * (spin * r1)^2 * (2 * r1 * depth) * r1)"
+
+[log]
+columns = ["residual.momentum", "residual.continuity", "monitor.torque_inner", "monitor.shaft_power"]
+```
+
+The log shows the monitors beside the residuals; ` %FOEHN-I-LOG, table
+layout 1` after the banner tells a program how to read these tables
+([interfaces](../interfaces.md#reading-flowlog-d425)):
+
+```
+         -- scaled residuals ----------------- -- monitors --------------
+    Iter      ResU     ResV     ResW     ResM   torque_inner shaft_power
+       1  7.07E-01 7.07E-01 0.00E+00 1.26E-03      -1.15E-05   -1.15E-04
+     100  2.75E-05 2.75E-05 1.76E-21 8.45E-06      -2.08E-06   -2.08E-05
+  ...
+monitor torque_inner = -2.074784e-6 N m
+monitor torque_outer = 2.089996e-6 N m
+monitor shaft_power = -2.074784e-5 W
+```
+
+Every growing table of a run (residuals, history, balance, forces, probes,
+monitors and the others) reaches the disk with each log line, so a viewer
+follows a run from the files, and a run with `--control-port` also answers
+`{"op": "rows", "table": "monitors", "after": N}` with the rows it has
+written since. `tests/fixtures/run-output/` holds a steady and a transient
+run directory of this kind for the readers.
+
+| | |
+|---|---|
+| Code | `crates/foehncraft-flow/src/monitors.rs`, `csvhead.rs`, `logcols.rs`, `live.rs`, `case.rs`, `unsteady.rs` |
+| Tests | `tests/monitors.rs`, `tests/log_tables.rs`, `tests/table_stream.rs`, `src/live.rs`, `python/tests/test_csv_header.py` |
+| Case files | `flow/monitors_taylor_couette.toml`, `tests/fixtures/run-output/*.toml` |
+
+```
+target/release/foehn flow examples/cases/flow/monitors_taylor_couette.toml --out output/monitors_tc
+python3 -m tools.plot.monitors_chart output/monitors_tc docs/figures/gallery/monitors_taylor_couette.png
 ```
 
 [↑ back to top](#run-control-health-and-adjoint-readiness)

@@ -67,19 +67,21 @@ The limits may change during a run (a re-read of the case file, D40).
 
 | File | Format | Contents |
 |---|---|---|
-| `result.json` | `foehncraft.result` | The result summary (D62): status, exit code, stop, overrides, provenance, diagnostics, one entry per solve (mesh hash, iterations, residuals, mass imbalance, boundaries, coefficients, errors, transient summary), observed orders, the discretisation uncertainty of a sweep of three or more meshes or time steps (`uncertainty`, D67: per quantity the values, ratios, order, extrapolated value, band, GCI and verdict), the output files with sizes and SHA-256 hashes, and `limitations` (D199: `code` LIM001 to LIM006, `feature`, `message`; below). No timings: two identical runs give the same bytes. |
+| `result.json` | `foehncraft.result` | The result summary (D62): status, exit code, stop, overrides, provenance, diagnostics, one entry per solve (mesh hash, iterations, residuals, mass imbalance, boundaries, coefficients, errors, transient summary, the last values of the `[[monitor]]` tables as `monitors`, D425), observed orders, the discretisation uncertainty of a sweep of three or more meshes or time steps (`uncertainty`, D67: per quantity the values, ratios, order, extrapolated value, band, GCI and verdict), the output files with sizes and SHA-256 hashes, and `limitations` (D199: `code` LIM001 to LIM006, `feature`, `message`; below). No timings: two identical runs give the same bytes. |
 | `run.jsonl` | `foehncraft.run_record` | The run record (D69), one JSON object per line, flushed at every log line, so it can be followed while the run goes on (`tail -f`). |
 | `flow.log`, `flow.md`, `flow.json` | | The log and the report for people, with timings. |
 | `fields.vtkhdf`, `fields_N.vtkhdf` | VTKHDF 2.x | Fields, with the root attributes `foehncraft_format`, `foehncraft_format_version`, `foehncraft_version`, `case`, `units` and `step`/`time` or `iteration`. The derived fields of `[output] derived` (D72) are cell datasets of the `internal` block, as the passive scalars (`[scalars.<name>]`, one dataset per scalar under its name, and `<name>_error` with an `exact` solution); the wall shear stress and y⁺ are cell datasets of the boundary blocks (one value per boundary face, zero off walls). `units` names every dataset. |
 | `derived.vtkhdf`, `derived_N.vtkhdf` | VTKHDF 2.x | Written by `foehn post derive`; the same layout and attributes as `fields.vtkhdf`. |
-| `restart.h5` | Foehncraft restart | With `foehncraft_version` and `units`; transient files carry the attribute `dt_prev2` (the step before the last; read as 0 from older files) and, with the error estimate of the time step (D65), the datasets `u_old2_x`, `u_old2_y`, `u_old2_z`, and with a convective outlet (D29) the old boundary velocity `ub_old_x`, `ub_old_y`, `ub_old_z`; optional datasets `point_id`, `points_x`, `points_y`, `points_z` and `volume_<k>` for meshes that move (D91), left out for fixed meshes. |
-| `*.csv` | `foehncraft-<kind>` | Residuals, history, forces, probes, boundaries, wall and line data, each with a comment preamble (below). |
+| `restart.h5` | Foehncraft restart | With `foehncraft_version` and `units`; transient files carry the attribute `dt_prev2` (the step before the last; read as 0 from older files) and, with the error estimate of the time step (D65), the datasets `u_old2_x`, `u_old2_y`, `u_old2_z`, and with a convective outlet (D29) the old boundary velocity `ub_old_x`, `ub_old_y`, `ub_old_z`; optional datasets `point_id`, `points_x`, `points_y`, `points_z` and `volume_<k>` for meshes that move (D91), left out for fixed meshes; with a motion bundle the attribute `motion_epoch`, the epoch whose mesh the state is on (engine stage EN1); with a variable density (stage 7c) of a time-dependent run the datasets `density`, `density_old_0`, `density_old_1` and the attributes `density_p0`, `density_p0_old`, `density_mass` (units in `density_units`), without which such a run is not continued (ENE006); with the all-speed form (`[energy] density = "compressible"`, step 33 stage AS4c) the attributes `all_speed` (1), `all_speed_mass_start` (the mass of the start state, kg) and `all_speed_multigrid` (1 set up, 0 the last setup failed, −1 none), the datasets `all_speed_p_old` and `all_speed_k_old` per cell (the pressure relative to the operating pressure, Pa, and ½\|u\|², J/kg, at the start of the last time step; none in a steady run), `all_speed_shock_flux` per face (the shock part of the mass flux with `flux = "hybrid"`, kg/s), in a steady run with the hybrid flux `all_speed_shock_kappa` and `all_speed_shock_watched` per face with the attribute `all_speed_shock_hold` (the iteration from which the blending is held, −1 for none, the lowest residual of the watched stretch, the iterations since it fell), `all_speed_inflow_mach` per boundary face (the Mach number of the inflow through total-pressure boundaries) and `all_speed_amg_matrix` (the pressure matrix of the last multigrid setup), units in `all_speed_units`; a file without the attribute `all_speed` is not continued by the all-speed form (CMP001), and a steady file starts a time-dependent run; on several ranks (stage AS4d) the section is gathered into the order of the whole mesh like the fields, so the file is that of one rank and a run on any number of ranks continues it. |
+| `*.csv` | `foehncraft-<kind>` version 2 | Residuals, history, forces, probes, boundaries, wall and line data and every other table, each with a TOML header in comment lines (below). |
+| `events.csv` | `foehncraft-events` version 2 | Runs on a motion bundle that pass an event (engine stage EN1): one row per hand-over between two epoch meshes: `event,step,time,crank_angle,from,to,cells_from,cells_to,rows,pairs`, the closure of the transfer file `closure_rows,closure_columns,closure_moments,closure_identity`, `levels` (time levels handed over), `limited_velocity,limited_density`, `faces_kept,faces`, then before and after the event `volume_*`, `mass_*`, `momentum_x_*` to `momentum_z_*`, `kinetic_*`, `<scalar>_*` (Σ ρ φ V) and `p0_*`, and the flux repair `continuity_before,continuity_after,repair_iterations,kept_flux_change,boundary_flow`. The same rows are `transient.mesh_motion.events` of `result.json`. |
 | `balance.csv` | `foehncraft-balance` | The conservation ledger (D88, D89, below): one row per time step (every `output.history_every`) or per balance table of a steady run and its final state. |
 | `heat.csv` | `foehncraft-heat` | Transient runs with the energy equation (stage 7d6): one row per time step (every `output.history_every`), `step,time,conduction,convection,source,storage`, the heat stored per region `<region>_storage` (`fluid` first), the heat flow into the fluid through each interface `interface-<region>_heat`, `imbalance` (conduction + convection + source − storage, W) and `relative` (over the largest heat flow). |
+| `monitors.csv` | `foehncraft-monitors` version 2 | Runs with `[[monitor]]` (D425): `iteration` (steady, every outer iteration or every `[monitors] every`) or `step,time` (transient, every `output.monitor_every` steps or at `monitor_interval`, or every `[monitors] every`), then one column per monitor under its name; a force as `<name>.x`, `.y`, `.z` and with `parts = true` `.pressure_x` … `.viscous_z`. The header gives the unit, the label and the group `monitor` of each column. The last row is `solves[].monitors` of `result.json` (`name`, `unit`, `value` per column). Sums are exact (D84): the same bytes on any thread count and over a restart. |
 | `balance.svg` | SVG | Bars of the kinetic-energy terms at the end: of the final state (steady, W) or over the run (transient, J). `tools/plot/balance_chart.py` draws the time histories of a transient `balance.csv`. |
 | `spray.csv` | `foehncraft-spray` | Runs with `[spray]` (SP1, D265): one row per time step, the mass book (`parcels`, `injected_kg`, `in_flow_kg`, `deposited_kg`, `escaped_kg`, `lost_kg`, `lost_parcels`, `rebounds`, `substeps`), the centre of mass of the liquid in the flow `com_x`, `com_y`, `com_z`, its Sauter diameter `d32_m`, and per injector `<name>.parcels`, `<name>.in_flow_kg`, `<name>.penetration_m` (the length within which `[spray] penetration_fraction` of its liquid lies, along the injector axis or radial) and `<name>.farthest_m`. |
 | `spray/parcels_N.vtkhdf` | VTKHDF 2.x PolyData, `foehncraft.parcels` | The parcels of step N as vertices: point fields `velocity`, `diameter`, `droplets` (droplets per parcel), `age`, `parcel_id`, `injector` (the index of the injector in the order of the case) and `parcel_number` (the running number of the parcel within its injector, the low 48 bits of the identity, exact as a double where `parcel_id` of the fog slot 65535 is not); root attributes `case`, `step`, `time`, `liquid`, `liquid_density`, `parcels`, `units`. Read by `foehncraft.read_parcels` and `foehn call post.droplets`. |
-| `datums.csv` | `foehncraft-datums` | Runs with `[[datum]]` (SP1b, D262 to D267): one row every `output.monitor_every` steps and at the end, the column group `<datum>.<quantity>` of every datum. Surfaces: `area`, `mass_flow` (along the datum's direction), `volume_flow`, `momentum_flow_x/y/z`, area averages `velocity_*_area`, `pressure_area`, `<scalar>_area` and mass-flow averages `<scalar>_mass`, and for a cut plane `cut_error` (relative difference to the same plane moved to the faces); volumes: `volume` and `*_volume`. With sprays: `liquid_kg_pos`, `liquid_kg_neg` (cumulative mass through the surface each way, from the crossing records, the same bits on any thread count), `liquid_rate` (net over the interval), `crossings`, `d10`, `d32`, `dv50` of the interval; volumes `liquid_kg` and `parcels`. The units are in the preamble. |
+| `datums.csv` | `foehncraft-datums` | Runs with `[[datum]]` (SP1b, D262 to D267): one row every `output.monitor_every` steps and at the end, the column group `<datum>.<quantity>` of every datum. Surfaces: `area`, `mass_flow` (along the datum's direction), `volume_flow`, `momentum_flow_x/y/z`, area averages `velocity_*_area`, `pressure_area`, `<scalar>_area` and mass-flow averages `<scalar>_mass`, and for a cut plane `cut_error` (relative difference to the same plane moved to the faces); volumes: `volume` and `*_volume`. With sprays: `liquid_kg_pos`, `liquid_kg_neg` (cumulative mass through the surface each way, from the crossing records, the same bits on any thread count), `liquid_rate` (net over the interval), `crossings`, `d10`, `d32`, `dv50` of the interval; volumes `liquid_kg` and `parcels`. The units are in the TOML header. |
 | `spray_hist_<datum>.csv` | `foehncraft-spray-histogram` | Runs with sprays and datums: per interval and bin `d_lo`, `d_hi`, `droplets`, `mass` of the crossings (surfaces) or the parcels inside (volumes); bin −1 and bin `bins` hold what lies below and above the histogram. `[[datum]] histogram` sets the bins (default 40 logarithmic bins from 1 µm to 1 mm). |
 | `series.json` | `foehncraft.series` | Transient runs (D268): one entry per output step, `{"step", "time", "files": {"fields": …, "parcels": …}}`, paths relative to the folder, sorted by step, rewritten through a temporary file after every output so a running case can be followed; a restart keeps the entries before its first step. The time player of MurmelCraft reads it. |
 | `case.read_toml_N.toml` | TOML | The settings in force after a re-read (D40). |
@@ -110,15 +112,93 @@ The limits may change during a run (a re-read of the case file, D40).
 A reader skips a `type` it does not know; new types and new fields do not
 raise the major version.
 
-### Self-describing files (D75)
+### Self-describing files (D75, CSV header version 2 of D425)
 
-Every CSV starts with comment lines that a reader may skip (`#`):
+Every CSV table (`foehncraft-<kind>`) starts with a block of `#` lines.
+Taking the leading `# ` (or `#`) off each line before the column header
+row gives valid TOML; a comment inside the block is written `## text`.
+Then come the CSV header row and the data rows, plain CSV for Excel,
+pandas and gnuplot:
 
 ```
-# format foehncraft-history 1; Foehncraft 0.5.0; case cylinder_re100; step 400; time 40 s
-# units: time s, Fx N, Fy N, Fz N
-time,Fx,Fy,Fz
+# format = "foehncraft-history"
+# version = 2
+# foehncraft = "1.8.0"
+# case = "cylinder_re100"
+# solve = "transient"
+# index = "step"
+#
+# [columns]
+# step       = { role = "index", label = "Time step", group = "index" }
+# time       = { role = "time", unit = "s", label = "Simulated time", group = "time" }
+# momentum_x = { unit = "-", label = "x-momentum residual (scaled)", group = "residual", scale = "log" }
+# cg         = { unit = "-", label = "CG iterations of the pressure correction", group = "linear" }
+step,time,momentum_x,cg
+1,1e-2,3.2e-1,14
 ```
+
+- Top-level keys: `format`, `version` (2 for every table), `foehncraft`
+  (the version that wrote it), `case`, `solve` (`steady` or `transient`;
+  absent where the table does not say), `index` (the name of the first
+  column: `iteration`, `step`, or the row key of a table of the final
+  state such as `boundary` or `s`), and for a table of the final state the
+  `iteration`, or the `step` and `time`, of the state it holds. Some
+  tables add `about` (plain words).
+- `[columns]`: one entry per CSV column, in the order of the header row,
+  keyed by the exact header text (quoted when it holds a dot or another
+  character TOML needs quoted). Fields: `unit` (SI text, `-` dimensionless,
+  left out for counters, names and mixed units), `label` (plain words),
+  `group` (`index`, `time`, `residual`, `linear`, `balance`, `heat`,
+  `force`, `probe`, `monitor`, `field`, `geometry`, `wall`, `boundary`,
+  `spray`, `phase`, `chemistry`, `fog`, `moisture`, `cycle`, `event`,
+  `statistics`, `scalar`, `circuit`), `role` (`index` for the first column,
+  `time` for the simulated time) and `scale = "log"` (an axis hint, on the
+  residuals).
+- The units a column may give are the list `csvhead::UNITS`
+  (crates/foehncraft-flow/src/csvhead.rs); the descriptions of all tables
+  come from the rules of that one module, and the contract test
+  `crates/foehncraft-flow/tests/csv_header.rs` checks every table of a set
+  of example runs: TOML, `[columns]` against the header row (count, names,
+  order), known units, a rule for every column.
+- No dates, host names or timings (D84).
+- Version 1 (before 1.8, D75) had two lines,
+  `# format foehncraft-<kind> 1; Foehncraft <ver>; case <name>[; iteration N | step N; time T s]`
+  and `# units: <free text>`. Python `foehncraft.read_header` (and
+  `Result.header`) reads both versions; `read_csv` skips the `#` lines of
+  either.
+
+### Reading flow.log (D425)
+
+`flow.log` is written for people, but its tables can be read by a program
+(the MurmelCraft run monitor does when a run has no table files yet). The
+line ` %FOEHN-I-LOG, table layout 1` follows the banner; layout 1 is:
+
+1. A table starts at a line whose first word is `Iter` (steady) or `Step`
+   (transient): the row of column names. The line above it holds the group
+   titles (`-- scaled residuals ---`). A new `Iter` or `Step` line replaces
+   the columns (the header is printed again every `[log] header_every`
+   rows and when `log.columns` changes, D214).
+2. A row is a line whose first word is a whole number (the iteration or
+   step) below such a header. Its values hold no spaces: numbers (`7.07E-01`,
+   `5.0000E-04`, `0.425`, `21`) or `-` for a value the run does not have at
+   that row. Split it at runs of spaces.
+3. The columns are right-aligned: a value ends at the same character as its
+   column name. The name of a column is the header text between the end of
+   the previous value and the end of its own, trimmed; so a name may hold a
+   space (`Time [s]`, `Torque rotor`).
+4. At `[log] detail = "full"` a transient log prints, for each logged step,
+   a table of its outer iterations, headed `Outer`, between the step rows.
+   Its rows end at the next blank line and belong to no step table.
+5. Every other line is not a row and does not end a table: frames (lines in
+   `*`), messages (` %FOEHN-<severity>-<FILE>, text`), `balance` lines, blank
+   lines.
+
+The values are rounded to the digits printed (`[log] digits`); the table
+files hold them in full. `run.jsonl` names every column by its full id
+(`columns` rows, D214), so `monitor.lid_force` stands where the log prints
+`lid_force`. The test `crates/foehncraft-flow/tests/log_tables.rs` reads
+logs this way and compares them with the table files. A layout that breaks
+a rule above gets the next number.
 
 ### Byte-identical output (D84)
 
@@ -207,6 +287,31 @@ account. In a reacting flow the heat release of the reactions is the
 source row `reaction heat release`, apart from `heat sources` (q''' of the
 case, Φ, dp₀/dt). The run sums the heat
 balances of the `[output] history_every` steps. Both are additive.
+With the all-speed form (`[energy] density = "compressible"`, step 33,
+stage AS4) the entry of the domain has `conservative: true` and is the
+first law of the conserved total energy, enthalpy + kinetic energy − pV:
+the work rows are `work on the moving wall` (the pressure on the faces of
+a boundary that moves with the mesh) and `viscous work`, each with its
+`boundary`; the rows through the boundaries are `conduction`, `convected
+enthalpy` and `kinetic energy convected`; the storage rows are `enthalpy`,
+`kinetic energy` and `pressure, −p V`; a real gas (stage AS4b) adds the
+storage row `real-gas enthalpy departure` and, per boundary, `real-gas
+enthalpy departure convected` (h − h^ig of the cubic equation of state);
+the `internal` rows `viscous
+dissipation, kinetic to heat` and `numerical dissipation, kinetic to
+heat` stay inside the total and are not summed (`numerical_dissipation`
+is zero), and so does `exchange between the parts, Σ |q| V`: what the
+cells move between enthalpy, kinetic energy and pV, summed without sign.
+`relative` is measured against the largest of the groups, of the storage
+rows and of that exchange (in a sound wave the compressed and the
+expanding cells cancel in every other row). The heat balance of the
+temperature (`scalars[].energy`) then has `total_energy`: the `source` of
+the total energy in the temperature equation, `exchange` (Σ |q V| of the
+same source over the cells) and the parts `pressure_storage`,
+`kinetic_storage`, `enthalpy_levels`, with a real gas
+`departure_storage`, and, per entry of `boundaries`, `wall_work`,
+`kinetic_flow`, `viscous_work` and with a real gas `departure_flow` (W;
+one rank).
 
 ## Divergence report (D63)
 
@@ -418,7 +523,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `IMM206` | note | The near-body refinement of `[immersed.refine]` (L13 stage 2f): cells before and after, cells per level, input cells refined by the distance to the surfaces and by the 2:1 balance, cells kept whole (not hexahedra), faces between cells of different levels and faces with hanging nodes, and the largest non-orthogonality, skewness and closure of the refined mesh. |
 | `DAT001` | error | A `[[datum]]` table that cannot be used: a name used twice or with other characters than letters, digits, `_` and `-`, an unknown type, a missing or invalid key of its type (plane point and normal, bound, boundary, zones, STL file, box corners, cylinder, zone), or bad histogram bins. |
 | `DAT002` | error | A `[[datum]]` that meets no face or cell of the mesh (a plane outside the domain, an interface between zones that do not touch, an empty volume). |
-| `ENE006` | error | An energy setting this version does not have: a passive scalar named `temperature` beside `[energy]`, solid regions with a sliding mesh, a restart with `[energy.acceleration]`, passive scalars or a periodic mesh, or with the variable density (stage 7c) passive scalars, a restart, a periodic mesh, a convective outlet, a wall mass flux or a rotating zone. |
+| `ENE006` | error | An energy setting this version does not have: a passive scalar named `temperature` beside `[energy]`, solid regions with a sliding mesh, a restart with `[energy.acceleration]`, passive scalars or a periodic mesh, or with the variable density (stage 7c) passive scalars, the restart of a steady run, a restart file without the state of the density, a periodic mesh, a convective outlet, a wall mass flux or a rotating zone. |
 | `ENE008` | error | An `[[energy.sources]]` entry for a region the case does not have, or without exactly one of `power` and `power_density`. |
 | `ENE009` | error | Variable-density settings that do not fit together: a density that does not depend on T, `density = "variable"` with the Boussinesq model, a closed volume with an inlet or outlet, a closed volume of a liquid, or `closed-volume` without the variable density. |
 | `CHT004` | error | An `[interfaces.<name>]` table that is not on a region interface (regions unknown, the same, two fluids, or not touching), or without exactly one of `contact_resistance` (≥ 0), `thin_wall` (thickness > 0 with `conductivity` or `material`) and `phase_change` (the liquid region first, the vapour region second; steady, laminar, with a solid region). |
@@ -454,6 +559,25 @@ A code keeps its meaning; a retired code stays in the table.
 | `BUO004` | warning | `[gravity]` with the energy equation but no buoyancy model (the temperature drives no flow); as information: a turbulence model with buoyancy, whose production of k by buoyancy comes in stage 7e1. |
 | `BUO005` | error | A variable density in a closed domain (no inlet, no outlet) without `[energy] thermodynamic_pressure = "closed-volume"`: the mass in the domain would not be conserved. |
 | `BUO006` | warning | A pressure boundary with `pressure_kind = "static"` over a height span whose hydrostatic difference ρ_ref g Δz is above the dynamic pressure: a uniform static value drives a flow through the opening. |
+| `CMP001` | error | `[energy] density = "compressible"` (the all-speed form, step 33) with a setting it does not take yet, or one that belongs to the low-Mach form (`thermodynamic_pressure`, `pressure_work`); the message names the setting and the stage that brings it. |
+| `CMP002` | error | `[energy] density = "compressible"` with a fluid whose density does not depend on the pressure (a constant density, a liquid): the all-speed form needs an equation of state ρ(p, T). |
+| `CMP003` | error | The absolute pressure, the density or the temperature of a cell is not positive in a run with the all-speed form: the state left the range of the equation of state (the message names the cell and the value); reduce the time step or the relaxation. |
+| `CMP004` | note | The limiter of the upwind-biased face density of the all-speed form acted on the stated share of the faces above Mach 0.9: the density of those faces is first order (at shocks, as intended; a large share in smooth flow asks for a finer mesh or `[compressible] limiter = "none"`). |
+| `CMP005` | error | A total-pressure inlet without `total_temperature` in the all-speed form: the static pressure and temperature of its faces follow from the total pressure, the total temperature and the speed by the isentropic relations. |
+| `CMP006` | note | Faces of a pressure outlet have a supersonic outflow in the all-speed form: the given pressure is not imposed there (nothing travels upstream), the pressure of those faces is extrapolated from the cells. |
+| `CMP007` | note | A transient run with the all-speed form has a fixed-pressure boundary that is not `non_reflecting`: it reflects every pressure wave that reaches it; a case that needs its waves to leave sets `non_reflecting = true` on that boundary. |
+| `CMP008` | note | The shock flux of `[compressible] flux = "hybrid"` acted on the stated share of the interior faces: the fluxes of mass, momentum and total energy carry the dissipative part of a central scheme there and are first order (at shocks, as intended; a large share in a flow without shocks asks for a finer mesh or a larger `blending_threshold`). |
+| `CMP009` | error | A real gas of the all-speed form (`form = "peng-robinson"` or `"soave-redlich-kwong"`) has no gas state at the pressure and temperature of a cell, a boundary face or a total state: no root of the cubic equation of state there, or its stable root is the liquid one (the gas would condense), or the state left the range of the equation; the message names the place, the state and the critical point. |
+| `CMP010` | note | The acoustic Courant number (flow speed plus speed of sound) Δt / Δx of a transient run with the all-speed form is above one: the run is stable, but pressure waves are damped; a case that needs the waves takes a smaller time step. |
+| `CMP011` | error | A velocity inlet with `pressure` (the supersonic inflow of the all-speed form: velocity, pressure and temperature given) whose inflow normal to a face is subsonic: a subsonic inflow takes its pressure from the domain, so the given one would contradict it; remove `pressure`, or use a total-pressure or a mass-flow inlet. |
+| `CMP012` | note | Faces of a velocity inlet without `pressure` have a supersonic inflow in the all-speed form: the pressure of those faces is extrapolated from the cells, so nothing fixes the pressure of the gas that enters; a supersonic inflow gives `pressure` on the velocity inlet. |
+| `MON001` | error | A `[[monitor]]` name that cannot be a column: empty, not lower-case letters, digits and `_` starting with a letter, a name of the expressions, or used twice. |
+| `MON002` | error | A `[[monitor]]` with an unknown `quantity`, or with both `quantity` and `expression`. |
+| `MON003` | error | A `[[monitor]]` on a boundary, zone or region the case or the mesh does not have, or on a zone without cells of the flow mesh. |
+| `MON004` | error | A `[[monitor]]` without a key its quantity needs: `boundaries`, `zone` or `region`, `field`, a non-zero `axis` (torque, power), `of` naming a force or torque monitor, `direction` or `length` (coefficient), `area`. |
+| `MON005` | error | A `[[monitor]]` field the run does not have (pressure, velocity_x/y/z, speed, temperature with `[energy]`, or a scalar of the case). |
+| `MON006` | error | A `[[monitor]]` expression that uses a name that is no monitor and no constant, or monitors whose expressions refer to each other in a cycle. |
+| `MON007` | error | A `[[monitor]]` quantity the physics of the case cannot give: heat flow or heat flux without the energy equation or over a boundary that is not a wall, power without `omega` or a turning zone, a coefficient without the reference velocity. |
 | `REG001` | error | A region that is not a fluid where it cannot be: a solid region without `[energy]` (solids are solved by the energy equation, stage 7d1), or a solid material as the `[fluid]`. |
 | `REG002` | error | A region that names a cell zone the mesh does not have, a region whose zones hold no cell, or a zone in two regions. |
 | `REG003` | error | A fluid part (fluid cells connected without a solid between them) without a pressure boundary in a case of several fluid parts: give it a pressure outlet or inlet, or close it through a periodic pair (its pressure level is then pinned in one of its cells); a closed part of its own comes with stage MF-B. |
@@ -490,10 +614,16 @@ A code keeps its meaning; a retired code stays in the table.
 | `SLD004` | error | The rotor cannot be moved by whole sectors: its cells have no image when it is turned by one sector (it is not a ring of identical sectors about the axis), or a boundary of the rotor is not a wall, slip wall, symmetry plane or wedge. |
 | `SLD005` | error | The interface of a sliding mesh by imprinting cannot be imprinted: a boundary or cell zone of `[[sliding]]` is missing or wrong, the two interface boundaries are not on one circular cylinder about the axis or do not cover the same surface, rotor and stator cells share a face or a node, a `[boundary]` table names an interface boundary, or a restart is asked for (not yet available). |
 | `SLD006` | warning | The cells next to the imprinted interface of a sliding mesh do not close (|Σ S|/Σ |S| above 1e-8): the faces of the interface are not those of a mesh extruded along the axis, and the mesh flux of the rigid turn leaves a small mass source. |
-| `MOV001` | error | A `[mesh_motion]` table that cannot be used: a steady case (the mesh moves in time), a displacement expression that does not compile, or a case with what the deforming mesh of stage MS0 does not work with yet (turning zones, regions, sprays, immersed bodies, periodic boundaries, the check of `[run] ranks`, an error-controlled time step, a sweep over levels), or a restart file whose nodes the displacement does not put there or whose node, cell or face order is another. |
+| `MOV001` | error | A `[mesh_motion]` table that cannot be used: a steady case (the mesh moves in time), a displacement expression that does not compile, both or none of `displacement` and `bundle`, or a case with what the deforming mesh of stage MS0 does not work with yet (turning zones, regions, sprays, immersed bodies, periodic boundaries, the check of `[run] ranks`, an error-controlled time step, a sweep over levels), or a restart file whose nodes the displacement does not put there or whose node, cell or face order is another. |
 | `MOV002` | error | The prescribed displacement of `[mesh_motion]` turns a cell inside out (its volume is no longer positive); the message gives the time, the cell and its place. |
 | `MOV003` | error | The deforming mesh moves a boundary that is not a wall out of its own plane (a face sweeps a volume): only walls move with the mesh; the nodes of symmetry planes, wedges, inlets and outlets may only slide along them. |
 | `MOV004` | error | The deforming mesh changes the volume of a closed domain (no pressure boundary) of constant density: an incompressible fluid cannot be compressed; give it a pressure boundary or the variable density of a closed volume. |
+| `MOV005` | error | The motion bundle of `[mesh_motion] bundle` cannot be used: no `motion.json`, another format or format version than this solver reads, a field the stage must not ignore (`knots`, seals or regions of closing valves), a motion law with impossible numbers or one whose values differ from the mesher's check values, a patch in two lists, epochs or events that do not cover the cycle, or no certificate or one that breaks its own limits. |
+| `MOV006` | error | A file of the motion bundle is missing, is not the file the bundle was written with (its BLAKE3 digest differs from `motion.json`), or its mesh does not fit the index: another number of cells or points, a boundary in none of the four patch lists, a weight array that is missing or not from 0 to 1, a weight other than exactly 1 on a patch of its body or other than exactly 0 on a fixed patch. |
+| `MOV007` | error | The run reaches an event of the motion bundle that it cannot pass: the hand-over to the mesh of the next epoch (engine stage EN1) carries the flow, the energy, scalars, species and the turbulence fields of one fluid; a case with a spray, solid regions, periodic boundaries, field statistics or a sweep over levels ends before the event, and so does a run whose crank angle lies outside the certified range of its epoch. |
+| `MOV008` | error | The replay of a motion bundle without flow failed a check: a cell without positive volume, a volume ratio, non-orthogonality or aspect ratio beyond the limits of the certificate, a domain volume that differs from the mesher's expected or certified value, or the space conservation law not closed to round-off; `replay.json` holds every number. |
+| `MOV009` | error | The transfer file of an event of the motion bundle cannot be used: it is missing or not HDF5, has another format, format version, epoch pair, angle or cell counts than `motion.json` names, a data set of another length, a cell number outside the meshes, a cell that is both kept and remapped, an overlap volume that is not positive, or overlaps that do not close: the overlap volumes of a cell do not add up to its volume on the old or on the new mesh within `certificate.limits.closure`. |
+| `ENG001` | error | A case whose `[engine]` and `[mesh_motion] bundle` do not fit: an `[engine]` table without a bundle (the engine speed turns the cycle parameter of a motion bundle into time), a bundle without an `[engine]` table, or a speed that is not a positive number. |
 | `VOF001` | error | A `[vof]` value that does not fit: not exactly two `[[vof.phase]]` tables, a density or viscosity that is not > 0, a negative surface tension, `thinc_beta` outside (0, 20], `max_courant` outside (0, 1], more than 10 smoothing passes, an α outside [0, 1] (`initial`, a region, an inflow), a region without the keys of its shape, an inflow for a boundary the case does not have, a phase without `specific_heat` and `conductivity` > 0 in a case with `[energy]`, or a `[vof.phase_change]` without `[energy]`, with a `liquid` that is no phase, a `pressure` outside the saturation line of IAPWS-IF97, a saturation temperature or latent heat that is not > 0, or a `relaxation` that is not > 0. |
 | `VOF002` | error | A `[vof]` case with a setting this version (MP1, MP2) does not have: a steady case, a turbulence model, a variable density of `[energy]`, passive scalars or species, a `[buoyancy]` model, regions or several fluids, sprays, immersed bodies, the coupled algorithm, rotating zones or sliding interfaces, a moving mesh, periodic boundaries, ranks, or a restart. |
 | `VOF003` | warning | The volume of phase 1 clipped to keep 0 ≤ α ≤ 1 is above 10⁻⁶ of the phase volume over the run (fix: a smaller `[vof] max_courant` or converged pressure corrections; `vof.csv` counts it per step). |
@@ -532,6 +662,7 @@ A code keeps its meaning; a retired code stays in the table.
 | `RUN023` | note | A setting changed through the live control port (`run.set`): key, old and new value, with the equivalent `[[schedule]]` entry (L19). |
 | `RUN024` | warning | A setting asked for through the live control port that cannot be applied (not valid for the case at that point); the run goes on with the settings it had. |
 | `RUN025` | note | A setting changed by re-reading the case file (`.read_toml_N`, `[run] reread_every`): key, old and new value (D40, D214). |
+| `RUN026` | error | A `rows` request of the live control port names a table the run does not write (`tables` lists them): the name is the file name without `.csv`, such as `residuals` or `monitors` (D425). |
 | `DIV001` | note | Divergence cause: the Courant number near the failing cells is large; reduce the time step. |
 | `DIV002` | note | Divergence cause: under-relaxation factors too large for the case. |
 | `DIV003` | note | Divergence cause: poor cells (skewness, non-orthogonality, volume ratio) at the failing cells. |
@@ -747,6 +878,8 @@ connection, the token in every request:
 | `{"token": …, "op": "status"}` | `foehn.run-status`: `state` (`running`, `finished`), `pid`, `wall_time`, `stop_requested`, `last` (the last `iteration` or `step` row of the run record: residuals, linear iterations), `control` (what the run did with the requests so far), `pending` |
 | `{"token": …, "op": "stop"}` | the run stops at the end of the current iteration or step, as at `.stop`: restart file, final output, exit code 3, `RUN022` |
 | `{"token": …, "op": "restart"}` | `restart.h5` at the end of the current iteration or step, the run goes on |
+| `{"token": …, "op": "tables"}` | `tables`: one entry per `*.csv` of the output directory with `table` (the file name without `.csv`), `file` and `rows_total` (D425) |
+| `{"token": …, "op": "rows", "table": "monitors", "after": N}` | `table`, `file`, `rows_total`, `lines` (the CSV rows after the first `N`, at most 20 000; `more` when there are others) and, when `N` is 0, `header` (the comment lines and the header row). Read from the file: a row is answered once it is on disk (every log line, D425), a last line still being written is left out, and the solver is never held up. A table the run does not write is `RUN026`. |
 | `{"token": …, "op": "set", "set": {"key": value}}` | the settings are queued (`queued`); only the keys a re-read of the case file may change (D40), never `run.limits.*`: a run's limits are the person's, an assistant cannot raise its own |
 
 Everything is applied after an iteration or step, like the control files

@@ -54,7 +54,7 @@ unsafe fn v3<'a>(n: usize, x: *const f64, y: *const f64, z: *const f64) -> Vec3<
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn fv_gradient(
+pub unsafe extern "gpu-kernel" fn fv_gradient(
     n_cells: u32,
     n_faces: u32,
     n_interior: u32,
@@ -99,7 +99,7 @@ pub unsafe extern "ptx-kernel" fn fv_gradient(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn fv_limiter(
+pub unsafe extern "gpu-kernel" fn fv_limiter(
     n_cells: u32,
     n_faces: u32,
     n_interior: u32,
@@ -157,7 +157,7 @@ pub unsafe extern "ptx-kernel" fn fv_limiter(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn fv_faces(
+pub unsafe extern "gpu-kernel" fn fv_faces(
     n_cells: u32,
     n_faces: u32,
     n_interior: u32,
@@ -244,7 +244,7 @@ pub unsafe extern "ptx-kernel" fn fv_faces(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn fv_assemble(
+pub unsafe extern "gpu-kernel" fn fv_assemble(
     n_cells: u32,
     n_faces: u32,
     n_interior: u32,
@@ -302,7 +302,7 @@ pub unsafe extern "ptx-kernel" fn fv_assemble(
 
 /// out = b − A x (sliced ELL, rows in cell order).
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn fv_residual(
+pub unsafe extern "gpu-kernel" fn fv_residual(
     n: u32,
     chunk: u32,
     n_slices: u32,
@@ -340,7 +340,7 @@ pub unsafe extern "ptx-kernel" fn fv_residual(
 /// Block sums of a·b: one thread per block of `foehncraft_core::repro::BLOCK`
 /// values, in the same order as on the CPU.
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn blas_block_dot(
+pub unsafe extern "gpu-kernel" fn blas_block_dot(
     n: u32,
     n_blocks: u32,
     a: *const f64,
@@ -360,7 +360,7 @@ pub unsafe extern "ptx-kernel" fn blas_block_dot(
 
 /// Block minima and maxima of a.
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn blas_block_min_max(
+pub unsafe extern "gpu-kernel" fn blas_block_min_max(
     n: u32,
     n_blocks: u32,
     a: *const f64,
@@ -381,7 +381,7 @@ pub unsafe extern "ptx-kernel" fn blas_block_min_max(
 
 /// p = r + β (p − ω v), in place.
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn blas_update_p(
+pub unsafe extern "gpu-kernel" fn blas_update_p(
     n: u32,
     beta: f64,
     omega: f64,
@@ -404,7 +404,7 @@ pub unsafe extern "ptx-kernel" fn blas_update_p(
 
 /// out = x − α z (out is not x or z).
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn blas_sub_scaled(
+pub unsafe extern "gpu-kernel" fn blas_sub_scaled(
     n: u32,
     alpha: f64,
     x: *const f64,
@@ -425,7 +425,7 @@ pub unsafe extern "ptx-kernel" fn blas_sub_scaled(
 
 /// x += α p̂ + ω ŝ, in place.
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn blas_update_x(
+pub unsafe extern "gpu-kernel" fn blas_update_x(
     n: u32,
     alpha: f64,
     omega: f64,
@@ -448,7 +448,7 @@ pub unsafe extern "ptx-kernel" fn blas_update_x(
 
 /// out = d x (Jacobi; out is not d or x).
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn blas_scale(n: u32, d: *const f64, x: *const f64, out: *mut f64) {
+pub unsafe extern "gpu-kernel" fn blas_scale(n: u32, d: *const f64, x: *const f64, out: *mut f64) {
     let i = tid();
     let n = n as usize;
     if i >= n {
@@ -463,7 +463,7 @@ pub unsafe extern "ptx-kernel" fn blas_scale(n: u32, d: *const f64, x: *const f6
 
 /// CG update y = y + α x, in place.
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn blas_axpy(n: u32, alpha: f64, x: *const f64, y: *mut f64) {
+pub unsafe extern "gpu-kernel" fn blas_axpy(n: u32, alpha: f64, x: *const f64, y: *mut f64) {
     let i = tid();
     let n = n as usize;
     if i >= n {
@@ -478,7 +478,7 @@ pub unsafe extern "ptx-kernel" fn blas_axpy(n: u32, alpha: f64, x: *const f64, y
 
 /// CG direction update y = x + β y, in place.
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn blas_xpby(n: u32, x: *const f64, beta: f64, y: *mut f64) {
+pub unsafe extern "gpu-kernel" fn blas_xpby(n: u32, x: *const f64, beta: f64, y: *mut f64) {
     let i = tid();
     let n = n as usize;
     if i >= n {

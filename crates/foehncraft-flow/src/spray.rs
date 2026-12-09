@@ -466,45 +466,6 @@ impl Gas for FlowGas<'_> {
     }
 }
 
-/// Units of `spray.csv`.
-pub const CSV_UNITS: &str = "step -; time s; parcels -; injected_kg kg; in_flow_kg kg; \
-     deposited_kg kg; escaped_kg kg; lost_kg kg; lost_parcels -; rebounds -; substeps -; \
-     com_x com_y com_z m (centre of mass of the liquid in the flow); d32_m m (Sauter mean \
-     diameter of the droplets in the flow); t_mean_k K (mass mean temperature of the droplets \
-     in the flow); per injector <name>.parcels -, <name>.in_flow_kg kg, \
-     <name>.penetration_m m (distance from the injector, along its axis or straight as [spray] \
-     penetration says, within which the share [spray] penetration_fraction of the injector's \
-     liquid in the flow lies), <name>.farthest_m m (the farthest parcel, outlier-sensitive); \
-     with [spray.ecn] (D315) <name>.liquid_length_<k>_m m (the farthest axial position where \
-     the projected liquid volume across the spray falls to the k-th threshold of [spray.ecn] \
-     plv) and, evaporating, <name>.vapour_penetration_m m (the farthest axial distance of a cell \
-     centre with the fuel mass fraction at or above [spray.ecn] vapour_fraction); \
-     two-way coupling (SP2): passes - (parcel passes of the step), coupling_lag - (largest change \
-     of the gas velocity of a spray cell against the frozen state of the last pass, over the \
-     larger of the largest slip velocity and the largest change of the gas velocity of a spray \
-     cell in the step), unconverged - (1: the passes ended at max_passes above the \
-     tolerance), gas_force_x/y/z N (momentum the gas received per second), gas_power_w W, \
-     coupling_max - (largest Δt/τ of the gas momentum of a cell, β Δt / (ρ V)), coupling_share - \
-     (share of the spray cells with Δt/τ above 1), liquid_fraction_max - (largest liquid volume \
-     fraction of a cell), parcels_per_cell_max -, gas_heat_w W (heat the gas received per \
-     second, SP2b), coupling_heat_max - (largest Δt/τ of the gas temperature of a cell, \
-     G Δt / (ρ c_p V)); evaporation (SP5): evaporated_kg kg (liquid evaporated since the \
-     start), evaporated_parcels - (parcels that evaporated completely); with two-way coupling \
-     also gas_vapour_kg_s kg/s (vapour the gas received per second), vapour_lag_kg_s kg/s (mass \
-     source of the continuity less gas_vapour_kg_s), coupling_vapour_max - (largest Δt/τ of the \
-     vapour of a cell, β Δt / (ρ V)), limiter_cells - (cells where the saturation limiter of \
-     D253 held vapour back in the last pass), limiter_kg_s kg/s (the vapour held back); breakup \
-     (SP6): child_parcels - (child parcels the blobs shed since the start), rt_breakups - \
-     (Rayleigh-Taylor breakups of drops since the start); KH-ACT: act_children - (of the child \
-     parcels, those the nozzle turbulence or the cavitation stripped); with [spray.coupling] \
-     turbulence = \"dispersion-work\" (D330): gas_turbulence_w W (work of the parcels' eddies \
-     on the turbulence of the gas per second, negative: what the drops take out of k); \
-     collisions (D331): \
-     collisions - (colliding parcel pairs since the start), coalescences - (of them, \
-     coalescences), drop_collisions - (drop collisions since the start), merged_parcels - \
-     (parcels taken up completely by coalescence), collision_capped_cells - (cell steps whose \
-     candidate pairs were capped)";
-
 /// The header of `spray.csv`.
 pub fn csv_head(sp: &foehncraft_particles::Spray) -> String {
     let mut h = String::from(

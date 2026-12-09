@@ -495,9 +495,15 @@ pub struct PressureSettings {
     /// Relative tolerance of each pressure-correction solve (default 1e-2
     /// steady, 1e-8 transient).
     pub tolerance: Option<f64>,
-    /// Largest number of CG iterations per pressure solve.
+    /// Largest number of CG iterations per pressure solve. In the all-speed
+    /// form (`[energy] density = "compressible"`) a solve that reaches it
+    /// goes on from where it stopped, up to ten times this number, and the
+    /// run stops (CMP003) only when a solve has not converged then.
     pub max_iter: usize,
-    /// Preconditioner of the pressure solve.
+    /// Preconditioner of the pressure solve. In the all-speed form `"amg"`
+    /// lets the solver choose: it tries Jacobi first at each rebuild of the
+    /// multigrid and keeps it where Jacobi is cheaper; `"jacobi"` fixes
+    /// Jacobi.
     pub preconditioner: Preconditioner,
     /// Multigrid settings.
     pub amg: AmgSettings,
@@ -800,6 +806,15 @@ pub struct Physics {
     /// The balanced buoyancy force B_P per unit volume (N/m³) per cell of
     /// the momentum rows (stage 7b1, D154), as last refreshed.
     pub buoyancy: Option<std::sync::Arc<[Vec<f64>; 3]>>,
+    /// The part of it that comes from the walls that accelerate along
+    /// their normal (a deforming mesh, stage MS0; `None` without one):
+    /// pressure force, not body force
+    /// ([`crate::buoyancy::Balanced::wall_part`]).
+    pub wall_gradient: Option<std::sync::Arc<[Vec<f64>; 3]>>,
+    /// With it, per face: the pressure difference from the cell centre to
+    /// the face of such a wall along its normal, −ρ_P a_n (n·r) (Pa; zero
+    /// on every other face).
+    pub wall_jump: Option<std::sync::Arc<Vec<f64>>>,
     /// The Brinkman sink s_P = μ χ_P V_P / K (kg/s) per cell of immersed
     /// bodies (L13 stage 1, D226); its force −s_P u_P is in the momentum
     /// rows.
@@ -849,6 +864,19 @@ pub struct Physics {
     /// case with several phases (MP5), named `alpha_<phase>` and
     /// `<phase>_velocity_x`.
     pub phase_fields: Option<ReactionFields>,
+    /// The storage of mass Σ V ∂ρ/∂t (kg/s) of a variable density in the
+    /// current time step, with the weights of its backward differences
+    /// (as last refreshed; `None` in a steady run, with a constant density
+    /// and on a deforming mesh): the mass account of the step takes it, so
+    /// that it closes with the continuity the scheme solves (the change
+    /// of the mass over the step differs from it by the time error of
+    /// BDF2).
+    pub mass_rate: Option<f64>,
+    /// The cell fields of the all-speed compressible form (step 33, stage
+    /// AS3: the Mach number, the speed of sound, the compressibility, the
+    /// total energy, the total enthalpy and the entropy), as computed for
+    /// the last host copy of the fields ([`Flow::state`]).
+    pub all_speed_fields: Option<ReactionFields>,
     /// The driving force per unit volume (N/m³) per cell of the periodic
     /// pairs that act on their own fluid part (several parts, D29), for the
     /// balances: it is not in `body_force`, which holds the driving that
@@ -867,6 +895,8 @@ impl Physics {
             mu_face: None,
             source: None,
             buoyancy: None,
+            wall_gradient: None,
+            wall_jump: None,
             sink: None,
             immersed_fields: None,
             rho_var: None,
@@ -880,7 +910,24 @@ impl Physics {
             reaction_fields: None,
             boiling_fields: None,
             phase_fields: None,
+            all_speed_fields: None,
+            mass_rate: None,
             part_drive: None,
+        }
+    }
+
+    /// The pressure gradient of cell `c` without the rows of the walls
+    /// that accelerate (`grad_p` is the gradient of the kernels, whose
+    /// rows of these walls are zero).
+    #[inline]
+    pub fn pressure_gradient(&self, c: usize, grad_p: [f64; 3]) -> [f64; 3] {
+        match &self.wall_gradient {
+            Some(w) => [
+                grad_p[0] - w[0][c],
+                grad_p[1] - w[1][c],
+                grad_p[2] - w[2][c],
+            ],
+            None => grad_p,
         }
     }
 
@@ -1247,6 +1294,9 @@ pub struct Flow {
     vof_mass_source: bool,
     /// The grid of a deforming mesh in the current step (D91, stage MS0).
     pub(crate) grid: Option<Box<crate::motion::Grid>>,
+    /// The all-speed compressible form (step 33): ρ(p, T) with the local
+    /// pressure and the density terms of the pressure equation.
+    pub compressible: Option<Box<crate::compressible::State>>,
 }
 
 /// The driving of one periodic pair: a uniform body force β t̂ along the
@@ -1879,6 +1929,7 @@ impl Flow {
             grid: None,
             density_source: None,
             vof_mass_source: false,
+            compressible: None,
         })
     }
 
@@ -2142,6 +2193,15 @@ impl Flow {
             self.conv = Some(Convective { hold: true, ..cv });
         }
         self.update_boundaries()?;
+        if self.compressible.is_some() {
+            // the all-speed form (step 33): the density and the mass of
+            // the start pressure
+            self.refresh_density()?;
+            let comm = self.dev.comm();
+            if let Some(d) = self.density.as_deref_mut() {
+                d.start_mass_from_state(comm.as_ref());
+            }
+        }
         self.gradients()?;
         let a = self.flux_args(None, self.w.zero_face, None);
         self.dev.mass_flux(&a, self.f.mass_flux)
@@ -2299,6 +2359,8 @@ impl Flow {
 
     /// Host copy of the fields.
     pub fn state(&mut self) -> Result<State> {
+        // the fields of the all-speed form for the output (step 33)
+        self.compressible_fields()?;
         let f = self.f;
         let mut p = self.dev.download(f.p)?;
         let mut pb = self.dev.download(f.pb)?;
@@ -2479,6 +2541,9 @@ impl Flow {
     /// New prescribed boundary velocity (time-dependent conditions); faces
     /// with another update rule ignore it.
     pub fn set_boundary_velocity(&mut self, ub: &[Vec<f64>; 3]) -> Result<()> {
+        // the all-speed form (step 33, stage AS3): the mass flux density
+        // of its mass-flow inlets
+        self.compressible_inlet_values(ub);
         for (own, new) in self.bc.ub.iter_mut().zip(ub) {
             own.copy_from_slice(new);
         }
@@ -2499,7 +2564,7 @@ impl Flow {
             let q = fixed_outflow(&self.disc, &self.bc, ub, &self.phys);
             self.conv = Some(Convective { q_other: q, ..cv });
         }
-        Ok(())
+        self.compressible_mass_inlets()
     }
 
     pub(crate) fn flux_args(
@@ -2554,7 +2619,9 @@ impl Flow {
                 self.dev.lincomb(u, 1.0, u, delta, n)?;
             }
         }
-        Ok(())
+        // the all-speed form (step 33, stage AS3): total conditions,
+        // supersonic outflow, non-reflecting boundaries
+        self.compressible_boundaries()
     }
 
     /// Step 2: gradients and limiters.
@@ -2623,7 +2690,9 @@ impl Flow {
         let a = self.flux_args(None, self.w.zero_face, None);
         self.dev.mass_flux(&a, self.w.relax)?;
         self.dev
-            .scaled_difference(self.w.relax, 1.0 - alpha, self.f.mass_flux, self.w.relax)
+            .scaled_difference(self.w.relax, 1.0 - alpha, self.f.mass_flux, self.w.relax)?;
+        // (the shock flux of the all-speed form is no part of it)
+        self.compressible_shock_memory(self.w.relax, 1.0 - alpha)
     }
 
     /// Step 4 (assembly): momentum faces with the convecting flux `conv`
@@ -2732,10 +2801,11 @@ impl Flow {
             cn: w.cn,
             bf: w.bf,
         })?;
-        match self.turbulence.as_ref() {
-            Some(t) => t.add_explicit_stress(&mut *self.dev, f.grad_u, f.u, f.ub, w.bf),
-            None => Ok(()),
+        if let Some(t) = self.turbulence.as_ref() {
+            t.add_explicit_stress(&mut *self.dev, f.grad_u, f.u, f.ub, w.bf)?;
         }
+        // the shock flux of the all-speed form (step 33, stage AS3b)
+        self.compressible_shock_faces()
     }
 
     /// Step 4 (solve): the three momentum components; residuals over
@@ -2833,6 +2903,9 @@ impl Flow {
         let t = Instant::now();
         let w = self.w;
         self.dev.pressure_faces(w.dc, w.cf)?;
+        // the all-speed form (step 33, stage AS3): no coefficient on the
+        // faces with a supersonic outflow
+        self.compressible_open_faces(w.cf)?;
         match self.vof.as_deref() {
             // two incompressible phases (L3): the continuity of the volume,
             // Σ ṁ_f/ρ_f = 0, with the coefficients c_f/ρ_f
@@ -2852,21 +2925,36 @@ impl Flow {
             let pos = self.disc.sell.pos(self.part_references[i], 0);
             self.dev.scale_entry(w.pval, pos, 2.0)?;
         }
+        // the all-speed form (step 33): the storage and the convection of
+        // the density; the matrix is then not symmetric (BiCGStab)
+        let compressible = self.compressible_rows(m)?;
         self.dev.sync()?;
         self.timings.pressure_assembly += t.elapsed().as_secs_f64();
-        self.pressure_amg(rebuild)?;
         let s = self.settings.clone();
+        let (tol, limit) = (s.pressure_tol(self.transient), s.pressure.max_iter);
+        let it = if compressible {
+            // the all-speed form (stage AS5): the solver chooses the
+            // preconditioner and lets the solve converge; a multigrid
+            // setup on the way is counted under the setup
+            let t = Instant::now();
+            let setup = self.timings.amg_setup;
+            self.dev.fill(w.pc, 0.0)?;
+            let it = self.compressible_solve(tol, limit, rebuild)?;
+            self.dev.sync()?;
+            self.timings.pressure_solve +=
+                t.elapsed().as_secs_f64() - (self.timings.amg_setup - setup);
+            it
+        } else {
+            self.pressure_amg(rebuild)?;
+            let t = Instant::now();
+            self.dev.fill(w.pc, 0.0)?;
+            let pc = s.pressure.preconditioner;
+            let (it, _) = self.dev.solve(w.pval, w.prhs, w.pc, pc, true, tol, limit)?;
+            self.dev.sync()?;
+            self.timings.pressure_solve += t.elapsed().as_secs_f64();
+            it
+        };
         let t = Instant::now();
-        self.dev.fill(w.pc, 0.0)?;
-        let (it, _) = self.dev.solve(
-            w.pval,
-            w.prhs,
-            w.pc,
-            s.pressure.preconditioner,
-            true,
-            s.pressure_tol(self.transient),
-            s.pressure.max_iter,
-        )?;
         if let Some(shift) = self.reference_value(w.pc)? {
             self.dev.subtract(w.pc, shift)?;
         }
@@ -2899,8 +2987,12 @@ impl Flow {
     pub(crate) fn corrections(&mut self, m: Buf, alpha_p: f64) -> Result<()> {
         let (f, w) = (self.f, self.w);
         self.dev.correct_fluxes(w.cf, m, w.pc, w.mc)?;
+        // the all-speed form (step 33): the density part of the correction
+        self.compressible_fluxes()?;
         // gradient of p': zero on pressure boundaries, zero normal gradient
-        // elsewhere
+        // elsewhere (the value of the cell on the faces with a supersonic
+        // outflow of the all-speed form)
+        self.compressible_open_correction(true)?;
         self.dev.gradient(
             Lsq::Pressure,
             w.pc,
@@ -2908,6 +3000,7 @@ impl Flow {
             w.zero_boundary,
             w.gpc,
         )?;
+        self.compressible_open_correction(false)?;
         if let Some(v) = self.vof.as_deref() {
             // two fluids (L3): the balanced reconstruction of p'
             self.dev.vof(
@@ -2924,7 +3017,18 @@ impl Flow {
         }
         self.dev.correct_velocity(w.dc, w.gpc, f.u)?;
         self.drive_mass_flow()?;
-        self.dev.lincomb(f.p, 1.0, f.p, alpha_p, w.pc)
+        self.dev.lincomb(f.p, 1.0, f.p, alpha_p, w.pc)?;
+        if self.compressible.is_some() {
+            // the density of the new pressure (in a time step with the
+            // temperature of the isentrope); a steady closed domain keeps
+            // its mass
+            let before = self.compressible_momentum_density();
+            self.compressible_temperature(alpha_p)?;
+            self.refresh_density()?;
+            self.compressible_closed_level()?;
+            self.compressible_momentum(before)?;
+        }
+        Ok(())
     }
 
     /// Rebuilds the AMG hierarchy of a restart from the stored pressure
@@ -3012,6 +3116,7 @@ impl Flow {
         let a = self.flux_args(Some(w.d), w.relax, step.map(|_| (w.ds, w.mc, alpha)));
         self.dev.mass_flux(&a, self.w.m)?;
         self.close_backflow(self.w.m)?;
+        self.compressible_shock_flux(self.w.m)?;
         res.continuity = self.continuity(self.w.m)?;
         self.dev.sync()?;
         self.timings.pressure_assembly += t.elapsed().as_secs_f64();
@@ -3041,6 +3146,7 @@ impl Flow {
         }
         self.turbulence_step(None)?;
         self.solve_scalars(None, &mut res)?;
+        self.compressible_residual(res.max(), self.iteration);
         Ok(res)
     }
 
@@ -3237,11 +3343,26 @@ impl Flow {
         let tb = self.fluid_boundary_temperature(&t)?;
         // the molar mass of a species mixture (SF1)
         let molar = self.scalars.as_ref().and_then(|s| s.species_molar_factor());
-        let d = self.density.as_deref_mut().expect("density");
-        if molar.is_some() {
-            d.set_molar(molar);
+        // the local pressure of the all-speed form (step 33)
+        let factor = self.compressible_pressure_factor(&t)?;
+        {
+            let d = self.density.as_deref_mut().expect("density");
+            if molar.is_some() {
+                d.set_molar(molar);
+            }
+            if factor.is_some() {
+                d.set_pressure_factor(factor);
+            }
+            d.refresh(&t, &tb);
         }
-        d.refresh(&t, &tb);
+        // the all-speed form above Mach 0.9 (step 33, stage AS3): the
+        // density of those faces is upwind-biased
+        let upwind = self.compressible_face_density()?;
+        self.compressible_mass_inlets()?;
+        let d = self.density.as_deref_mut().expect("density");
+        if let Some(rf) = upwind {
+            d.rho_face = rf;
+        }
         self.dev.set_density(&d.rho, &d.rho_face)?;
         self.phys.rho_var = Some(std::sync::Arc::new((d.rho.clone(), d.rho_face.clone())));
         let (mut src, dp) = match self.density_time {
@@ -3254,6 +3375,21 @@ impl Flow {
                 },
             ),
             None => (None, 0.0),
+        };
+        // the storage of mass of the step for the ledger (a fixed mesh;
+        // on several ranks that of all ranks, step 33 stage AS4d)
+        self.phys.mass_rate = match (&src, self.grid.as_deref()) {
+            (Some(s), None) => {
+                let mut sum = foehncraft_core::exact::ExactSum::new();
+                for &x in s {
+                    sum.add(x);
+                }
+                Some(match self.dev.comm() {
+                    Some(comm) => comm.sum_exact(&sum),
+                    None => sum.value(),
+                })
+            }
+            _ => None,
         };
         let old = d.old.as_ref().filter(|_| self.density_time.is_some());
         // a deforming mesh (stage MS0): the old levels with their volumes,
@@ -3690,6 +3826,7 @@ impl Flow {
         };
         d.start_step();
         self.density_time = Some((a, dt));
+        self.compressible_step_start()?;
         self.refresh_density()
     }
 
@@ -3701,6 +3838,7 @@ impl Flow {
         };
         d.step_back();
         self.density_time = None;
+        self.compressible_step_back()?;
         self.refresh_density()
     }
 
@@ -3763,17 +3901,28 @@ impl Flow {
         if self.vof.is_some() {
             return self.refresh_vof_forces();
         }
-        let Some(t) = self.fluid_temperature()? else {
-            return Ok(());
+        // (a rank's part: the halo cells too, for the processor faces)
+        let on_rank = self.disc.n_halo > 0;
+        let t = if on_rank {
+            self.fluid_temperature_with_halo()?
+        } else {
+            self.fluid_temperature()?
+        };
+        let t = match t {
+            Some(t) => t,
+            // no temperature: the wall rows of a deforming mesh alone
+            // (on ranks also where the walls of this rank do not accelerate
+            // but those of another rank do: the uploads below are collective)
+            None if self.buoyancy.as_ref().is_some_and(|b| b.has_wall_rows())
+                || self.walls_accelerate() =>
+            {
+                Vec::new()
+            }
+            None => return Ok(()),
         };
         let nc = self.disc.n_cells;
         let rho = self.density.as_ref().map(|d| d.rho.clone());
-        let a = self
-            .buoyancy
-            .as_mut()
-            .expect("buoyancy")
-            .arrays(&t, rho.as_deref());
-        let b = match self.buoyancy_source {
+        let src = match self.buoyancy_source {
             Some(b) => b,
             None => {
                 let b = Buf3 {
@@ -3785,7 +3934,47 @@ impl Flow {
                 b
             }
         };
-        for (bi, v) in b.all().into_iter().zip(&a.source) {
+        // (on ranks the arrays of the wall rows exist on every rank when a
+        // wall of some rank accelerates: they are gathered for the output)
+        let wall_rows = self.walls_accelerate();
+        let (n_all, n_faces) = (nc + self.disc.n_halo, self.disc.n_faces);
+        let b = self.buoyancy.as_mut().expect("buoyancy");
+        let a = if on_rank {
+            // B_P of the halo cells from the ranks that own them: the own
+            // values go up, the halo exchange of the upload fills the rest
+            let dev = self.dev.as_mut();
+            b.arrays_on_rank(&t, rho.as_deref(), &mut |bc: &mut [[f64; 3]]| {
+                for (i, bi) in src.all().into_iter().enumerate() {
+                    let own: Vec<f64> = bc[..nc].iter().map(|g| g[i]).collect();
+                    dev.upload(bi, &own)?;
+                    let all = dev.download_with_halo(bi)?;
+                    for (g, x) in bc.iter_mut().zip(&all) {
+                        g[i] = *x;
+                    }
+                }
+                Ok(())
+            })?
+        } else {
+            b.arrays(&t, rho.as_deref())
+        };
+        // the part of B_P of the walls that accelerate: pressure force,
+        // with the pressure difference to the wall face
+        self.phys.wall_gradient = (!b.wall_part.is_empty() || wall_rows).then(|| {
+            std::sync::Arc::new(std::array::from_fn(|i| {
+                if b.wall_part.is_empty() {
+                    vec![0.0; n_all]
+                } else {
+                    b.wall_part.iter().map(|g| g[i]).collect()
+                }
+            }))
+        });
+        self.phys.wall_jump = (b.has_wall_rows() || wall_rows).then(|| {
+            let mut j = vec![0.0; self.disc.n_interior];
+            j.extend(b.wall_jumps(rho.as_deref()));
+            j.resize(n_faces, 0.0);
+            std::sync::Arc::new(j)
+        });
+        for (bi, v) in src.all().into_iter().zip(&a.source) {
             self.dev.upload(bi, v)?;
         }
         let vol = &self.disc.cell_volume;
@@ -3835,6 +4024,14 @@ impl Flow {
         };
         let flows = self.periodic_mass_flow()?;
         let conv = self.convecting_flux()?;
+        // the all-speed form (step 33): the source of the total energy
+        if let Some((q, shock, capacity)) = self.total_energy_source(conv)?
+            && let Some(sc) = self.scalars.as_mut()
+        {
+            sc.set_total_energy(Some(q));
+            sc.set_shock_faces(shock);
+            sc.set_capacity_ratio(capacity);
+        }
         // the moist porous matrices: their rates at the iterate
         crate::moisture::prepare(self, step)?;
         let Some(sc) = self.scalars.as_mut() else {

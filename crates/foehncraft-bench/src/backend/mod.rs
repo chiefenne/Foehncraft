@@ -4,17 +4,21 @@
 pub mod cpu;
 
 use crate::workload::{Kernel, Workload};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 
 /// Builds a GPU backend by name with the options.
 pub type GpuFactory = fn(&str, &BackendOptions) -> anyhow::Result<Box<dyn Backend>>;
 
-static GPU: OnceLock<(&'static [&'static str], GpuFactory)> = OnceLock::new();
+static GPU: Mutex<Vec<(&'static [&'static str], GpuFactory)>> = Mutex::new(Vec::new());
 
-/// Registers the GPU backends of this build (names and factory); called once
-/// by the front end (`foehncraft_cuda::register`).
+/// Registers GPU backends of this build (names and factory); called once per
+/// vendor by the front end (`foehncraft_cuda::register`,
+/// `foehncraft_hip::register`).
 pub fn register_gpu(names: &'static [&'static str], f: GpuFactory) {
-    let _ = GPU.set((names, f));
+    let mut g = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    if !g.iter().any(|(n, _)| *n == names) {
+        g.push((names, f));
+    }
 }
 
 /// A way to run the G1 kernels.
@@ -36,7 +40,7 @@ pub trait Backend {
 /// Names of the backends compiled into this build.
 pub fn available() -> Vec<&'static str> {
     let mut v = vec!["cpu-serial", "cpu-threads", "cpu-native"];
-    if let Some((names, _)) = GPU.get() {
+    for (names, _) in GPU.lock().unwrap_or_else(|e| e.into_inner()).iter() {
         v.extend(names.iter().copied());
     }
     v
@@ -57,11 +61,21 @@ pub fn create(name: &str, opts: &BackendOptions) -> anyhow::Result<Box<dyn Backe
             cpu::Mode::Native,
             opts.threads,
         )?)),
-        other => match GPU.get() {
-            Some((names, f)) if names.contains(&other) => f(other, opts),
+        other => match GPU
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|(names, _)| names.contains(&other))
+            .map(|g| g.1)
+        {
+            Some(f) => f(other, opts),
             _ if matches!(other, "cuda-reference" | "cuda-rust") => anyhow::bail!(
                 "backend `{other}` needs a build with the `cuda` feature: \
                  cargo build --release -p foehncraft-cli --features cuda"
+            ),
+            _ if matches!(other, "hip-reference" | "hip-rust") => anyhow::bail!(
+                "backend `{other}` needs a build with the `hip` feature: \
+                 cargo build --release -p foehncraft-cli --features hip"
             ),
             _ => anyhow::bail!(
                 "unknown backend `{other}`; available: {}",

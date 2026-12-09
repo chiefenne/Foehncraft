@@ -1,0 +1,522 @@
+{
+  "format": "foehncraft.result",
+  "format_version": "2.0",
+  "status": "finished",
+  "exit_code": 0,
+  "stop": null,
+  "case": "steady_cavity_monitors",
+  "overrides": [],
+  "provenance": {
+    "version": "1.6.0",
+    "commit": "08cc1855d8c76463db9691337d20eb80e652102d-dirty",
+    "features": [
+      "hdf5",
+      "metis"
+    ],
+    "backends": [
+      "cpu"
+    ],
+    "backend": "cpu",
+    "platform": "linux-x86_64",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "gpu": null,
+    "ranks": 1,
+    "gpus": 0,
+    "reproducible_mode": false,
+    "case_hash": "f764085de59da4428164b08a502fe51c81523859eecdaf41883107890d9b40f9",
+    "properties_hash": "c2af8fb4db585b34ae37812c1dd0dbd9b7cca622e372c1c1cab5962425a5e1d8",
+    "materials_database": "be977be1b97a3781a00f8bb6f868dcb9174313d4388bda39717311f266796b80"
+  },
+  "diagnostics": [
+    {
+      "code": "BC015",
+      "severity": "note",
+      "message": "no pressure boundary: the pressure level is fixed in the reference cell ([pressure] reference_point, reference_value)"
+    }
+  ],
+  "reynolds": null,
+  "solves": [
+    {
+      "mesh": "generated: hex 2D, 16 x 16 x 1 intervals, refine 0, perturb 0: 256 cells",
+      "mesh_hash": "dcdf2ee03cdd4ca9d6177ee9be566d7db2ab2a4aa1b9993a129ac419a3fe89cb",
+      "cells": 256,
+      "iterations": 40,
+      "converged": false,
+      "residuals": {
+        "iteration": 40,
+        "momentum": [
+          0.0003996489877871454,
+          0.0003949071845434831,
+          0.0
+        ],
+        "continuity": 0.00011829102047200309,
+        "momentum_iterations": [
+          3,
+          5,
+          0
+        ],
+        "pressure_iterations": 2
+      },
+      "amg_setups": 4,
+      "sweep_setups": 0,
+      "turbulence_setups": 0,
+      "errors": null,
+      "reference": null,
+      "boundaries": [
+        {
+          "name": "xmin",
+          "kind": "wall",
+          "area": 0.0625,
+          "mass_flow": 0.0,
+          "mean_pressure": -0.04324356866554313,
+          "force": [
+            0.0028591058095226033,
+            0.0012878079406770334,
+            0.0
+          ]
+        },
+        {
+          "name": "xmax",
+          "kind": "wall",
+          "area": 0.0625,
+          "mass_flow": 0.0,
+          "mean_pressure": 0.0787447202283821,
+          "force": [
+            0.005210239056699029,
+            -0.002560761072340823,
+            0.0
+          ]
+        },
+        {
+          "name": "ymin",
+          "kind": "wall",
+          "area": 0.0625,
+          "mass_flow": 0.0,
+          "mean_pressure": 0.002845936979495355,
+          "force": [
+            -0.00019113355846416103,
+            -0.00017727582548851225,
+            0.0
+          ]
+        },
+        {
+          "name": "ymax",
+          "kind": "wall",
+          "area": 0.0625,
+          "mass_flow": 0.0,
+          "mean_pressure": 0.020112638927966865,
+          "force": [
+            -0.007883916477628214,
+            0.0014548366966585478,
+            0.0
+          ]
+        },
+        {
+          "name": "zmin",
+          "kind": "symmetry",
+          "area": 1.0,
+          "mass_flow": 0.0,
+          "mean_pressure": -0.012968998086816261,
+          "force": [
+            0.0,
+            0.0,
+            0.012968998086816261
+          ]
+        },
+        {
+          "name": "zmax",
+          "kind": "symmetry",
+          "area": 1.0,
+          "mass_flow": 0.0,
+          "mean_pressure": -0.01296899808681627,
+          "force": [
+            0.0,
+            0.0,
+            -0.01296899808681627
+          ]
+        }
+      ],
+      "mass_imbalance": 0.0,
+      "coefficients": null,
+      "transient": null,
+      "benchmark": null,
+      "balance": {
+        "last": {
+          "iteration": 40,
+          "mass": {
+            "storage": 0.0,
+            "outflow": 0.0,
+            "imbalance": 0.0,
+            "relative": 0.0
+          },
+          "kinetic_energy": {
+            "energy": 0.0018471067660254207,
+            "storage": 0.0,
+            "boundary": 0.007883916477628216,
+            "shaft": 0.0,
+            "body_force": 0.0,
+            "viscous_dissipation": 0.007698639632984008,
+            "numerical_dissipation": 0.00018527684464420772,
+            "pressure_dissipation": 0.00030524311070565473,
+            "scheme_dissipation": -0.00011996626606144701,
+            "relative": 0.0235006097756056
+          },
+          "boundaries": [
+            {
+              "boundary": "xmin",
+              "kind": "wall",
+              "mass_flow": 0.0,
+              "convective_power": 0.0,
+              "pressure_power": 0.0,
+              "viscous_power": 0.0
+            },
+            {
+              "boundary": "xmax",
+              "kind": "wall",
+              "mass_flow": 0.0,
+              "convective_power": 0.0,
+              "pressure_power": 0.0,
+              "viscous_power": 0.0
+            },
+            {
+              "boundary": "ymin",
+              "kind": "wall",
+              "mass_flow": 0.0,
+              "convective_power": 0.0,
+              "pressure_power": 0.0,
+              "viscous_power": 0.0
+            },
+            {
+              "boundary": "ymax",
+              "kind": "wall",
+              "mass_flow": 0.0,
+              "convective_power": 0.0,
+              "pressure_power": 0.0,
+              "viscous_power": 0.007883916477628216
+            },
+            {
+              "boundary": "zmin",
+              "kind": "symmetry",
+              "mass_flow": 0.0,
+              "convective_power": 0.0,
+              "pressure_power": 0.0,
+              "viscous_power": 0.0
+            },
+            {
+              "boundary": "zmax",
+              "kind": "symmetry",
+              "mass_flow": 0.0,
+              "convective_power": 0.0,
+              "pressure_power": 0.0,
+              "viscous_power": 0.0
+            }
+          ],
+          "ledger": [
+            {
+              "quantity": "mass",
+              "unit": "kg",
+              "region": "domain",
+              "storage": 0.0,
+              "boundary": 0.0,
+              "contributions": 0.0,
+              "imbalance": 0.0,
+              "relative": 0.0,
+              "terms": [
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "xmin",
+                  "value": -0.0
+                },
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "xmax",
+                  "value": -0.0
+                },
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "ymin",
+                  "value": -0.0
+                },
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "ymax",
+                  "value": -0.0
+                },
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "zmin",
+                  "value": -0.0
+                },
+                {
+                  "name": "outflow",
+                  "kind": "boundary",
+                  "boundary": "zmax",
+                  "value": -0.0
+                }
+              ]
+            },
+            {
+              "quantity": "kinetic energy",
+              "unit": "J",
+              "region": "domain",
+              "content": 0.0018471067660254207,
+              "storage": 0.0,
+              "boundary": 0.007883916477628216,
+              "contributions": 0.00018527684464420772,
+              "imbalance": -0.00018527684464420772,
+              "relative": -0.0235006097756056,
+              "terms": [
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "xmin",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "xmin",
+                  "value": -0.0
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "xmin",
+                  "value": -0.0
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "xmax",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "xmax",
+                  "value": -0.0
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "xmax",
+                  "value": -0.0
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "ymin",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "ymin",
+                  "value": -0.0
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "ymin",
+                  "value": -0.0
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "ymax",
+                  "value": 0.007883916477628216
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "ymax",
+                  "value": -0.0
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "ymax",
+                  "value": -0.0
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "zmin",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "zmin",
+                  "value": -0.0
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "zmin",
+                  "value": -0.0
+                },
+                {
+                  "name": "viscous work",
+                  "kind": "boundary",
+                  "boundary": "zmax",
+                  "value": 0.0
+                },
+                {
+                  "name": "convected",
+                  "kind": "boundary",
+                  "boundary": "zmax",
+                  "value": -0.0
+                },
+                {
+                  "name": "pressure work",
+                  "kind": "boundary",
+                  "boundary": "zmax",
+                  "value": -0.0
+                },
+                {
+                  "name": "body force",
+                  "kind": "source",
+                  "value": 0.0
+                },
+                {
+                  "name": "viscous dissipation",
+                  "kind": "dissipation",
+                  "value": -0.007698639632984008
+                },
+                {
+                  "name": "pressure source",
+                  "kind": "part",
+                  "value": -0.00030524311070565473
+                }
+              ]
+            }
+          ]
+        },
+        "largest_mass_relative": 0.0
+      },
+      "monitors": [
+        {
+          "name": "lid_force.x",
+          "unit": "N",
+          "value": -0.007883916477628216
+        },
+        {
+          "name": "lid_force.y",
+          "unit": "N",
+          "value": 0.001454836696658548
+        },
+        {
+          "name": "lid_force.z",
+          "unit": "N",
+          "value": 0.0
+        },
+        {
+          "name": "lid_force.pressure_x",
+          "unit": "N",
+          "value": 0.0
+        },
+        {
+          "name": "lid_force.pressure_y",
+          "unit": "N",
+          "value": 0.0012570399329979289
+        },
+        {
+          "name": "lid_force.pressure_z",
+          "unit": "N",
+          "value": 0.0
+        },
+        {
+          "name": "lid_force.viscous_x",
+          "unit": "N",
+          "value": -0.007883916477628216
+        },
+        {
+          "name": "lid_force.viscous_y",
+          "unit": "N",
+          "value": 0.00019779676366061914
+        },
+        {
+          "name": "lid_force.viscous_z",
+          "unit": "N",
+          "value": 0.0
+        },
+        {
+          "name": "mean_speed",
+          "unit": "m/s",
+          "value": 0.1820222471009231
+        },
+        {
+          "name": "max_speed_bottom",
+          "unit": "m/s",
+          "value": 0.0
+        },
+        {
+          "name": "lid_drag_coefficient",
+          "unit": "-",
+          "value": -0.2522853272841029
+        }
+      ]
+    }
+  ],
+  "orders": [],
+  "time_orders": [],
+  "uncertainty": [],
+  "files": [
+    {
+      "name": "balance.csv",
+      "bytes": 2073,
+      "blake3": "8ad074f8718378df1a56a4c680e997f86488abfb545d2cebc87460a4c8397517"
+    },
+    {
+      "name": "balance.svg",
+      "bytes": 1606,
+      "blake3": "9b8e06722860769695289d183dee9cb546efa8e52518fe874e7c369de0fd6edb"
+    },
+    {
+      "name": "boundaries.csv",
+      "bytes": 1572,
+      "blake3": "b9f8ead226bfe5628d04d48a7af4b4a866abfbfb24fed086cdd8285ca4508d8d"
+    },
+    {
+      "name": "case.resolved.toml",
+      "bytes": 4707,
+      "blake3": "ddef4669f5334b307e007aa434c12c3980f1831153fc711035ad3db7ee1c9777"
+    },
+    {
+      "name": "monitors.csv",
+      "bytes": 8818,
+      "blake3": "c94d448d4429370fdfbcde1c9010ae27311c4e461b57636988e00c3c894e4f1a"
+    },
+    {
+      "name": "residuals.csv",
+      "bytes": 4246,
+      "blake3": "701250c299dbeb7579bc647134461b27d44e8c2688964d88c3610913ed043f5b"
+    },
+    {
+      "name": "residuals.svg",
+      "bytes": 2175,
+      "blake3": "4415fa2283e913943e5af4fdb563632f76f3ff0a64f6ac16f8c83a7a250f4456"
+    },
+    {
+      "name": "restart.h5",
+      "bytes": 100864,
+      "blake3": "a478651dfcd6ea7a82bf6892a1d0f548e60a784592b0a590fa07298d5238bd1d"
+    }
+  ],
+  "limitations": [
+    {
+      "code": "LIM003",
+      "message": "steady solve not converged to its tolerance on the mesh of 256 cells (40 iterations): the result may still change with more iterations"
+    },
+    {
+      "code": "LIM004",
+      "message": "one mesh only: the discretisation uncertainty is not estimated (a level sweep with `[verification] levels` gives the GCI)"
+    }
+  ]
+}

@@ -6,7 +6,7 @@ The full list of what Foehncraft does on `main` now. The
 commands, and the [Engineering Gallery](applications.md) puts them together
 on industrial geometries.
 
-Everything below is in release 1.7.0 and on `main`, checked by the
+Everything below is in release 2.0.0 and on `main`, checked by the
 verification cases of the [case catalogue](cases.md) and shown in the
 [gallery](gallery.md). How well each feature is checked (verified,
 partial or unverified, with the evidence and the known gaps) is on the
@@ -165,6 +165,130 @@ validated range, one mesh only, …) in its report and its JSON result.
   p₀(t), a manufactured solution with ρ = 1/T converges at second order,
   and air between walls at 960 K and 240 K has a heat flow with GCI
   0.02 % (gallery 195).
+- **All-speed compressible flow, first stages (step 33, AS1 to AS4d and AS4b).** `[energy]
+  density = "compressible"`: the density of an ideal gas follows the
+  local pressure, ρ(p_op + p, T), and the pressure equation carries the
+  storage and the convection of the density (Karki & Patankar 1989;
+  Demirdžić, Lilek & Perić 1993), solved with BiCGStab and Jacobi or the
+  multigrid. Sound waves travel, a closed volume stores an inflow, and at
+  a low Mach number the flow is that of the low-Mach form (the lid cavity
+  to 4 × 10⁻⁷). A sound pulse meets the solution of d'Alembert at second
+  order (`[analytic] type = "sound-pulse"`) ([gallery
+  397c](gallery/energy.md#all-speed-compressible)). The energy equation
+  is the conservative total energy (stage AS2, D415): a compressed gas
+  warms along its isentrope, sound travels at √(γ R T/M), a closed
+  adiabatic volume keeps its total energy to round-off, a tube filled
+  through an inlet follows the exact e^(γ u t/L), and the work of a
+  moving lid is the heat of the gas ([gallery
+  397e](gallery/energy.md#all-speed-total-energy)). With the coupled
+  algorithm (stage AS1b) the continuity row and the pressure block of the
+  preconditioner carry the same terms: a gas creeping through a gap from
+  2 bar to 1 bar, whose density falls to half, meets the square-root law
+  of a gas film (mass flow within 3 × 10⁻⁵, order 2.0) in 27 outer
+  iterations, where SIMPLEC needs 385 and the low-Mach form gives two
+  thirds of the mass flow ([gallery
+  397d](gallery/energy.md#all-speed-coupled)). The boundaries of a
+  high-speed flow (stage AS3, D419): a total-pressure inlet with its
+  `total_temperature`, a mass-flow inlet that takes the density of the
+  local pressure, outlets that do not impose their pressure where the gas
+  leaves supersonic, and `non_reflecting` ends that let sound out (2.4 %
+  of a pulse comes back, all of it with a fixed pressure); above Mach 0.9
+  the density of a face is upwind-biased with a limiter (`[compressible]
+  limiter`), `time.max_acoustic_cfl` bounds the adaptive step, and the
+  fields file holds `mach`, `sound_speed`, `compressibility`,
+  `total_energy`, `total_enthalpy` and `entropy`. A converging-diverging
+  nozzle meets the exact quasi-one-dimensional flow: the choked mass flow
+  to 3 × 10⁻⁵, the normal shock within a third of a cell for back
+  pressures from 0.5 to 0.98 of the total pressure, the total pressure
+  behind it to 4 × 10⁻⁴, a supersonic outlet at Mach 3.36 ([gallery
+  397g](gallery/energy.md#all-speed-boundaries)). The hybrid flux (stage
+  AS3b, D414), `[compressible] flux = "hybrid"`: in the cells of a shock
+  (a pressure switch times a compression gate; field `flux_blending`,
+  listed with CMP008) the dissipative part of a central scheme is added
+  to the fluxes of mass, momentum and total energy, and nowhere else (a
+  low-Mach case runs bit for bit as before). The overshoot behind the
+  nozzle shock falls from 15 to 22 % of the jump to 1 to 2.5 %. Four
+  shock tubes (Sod, Lax, two rarefactions, a pressure ratio of 30) meet
+  the exact Riemann solution, which is a start field and a reference
+  (`[analytic] type = "shock-tube"`): shocks within 0.06 cells of their
+  place, the closed Sod tube keeps mass and total energy to 3 × 10⁻¹⁰ and
+  5 × 10⁻¹⁰ J ([gallery 397h](gallery/energy.md#all-speed-shock-flux)).
+  The supersonic inflow (stage AS3c): a `velocity-inlet` with `pressure`
+  gives the whole state of a gas that enters faster than sound (refused
+  where the inflow is subsonic, CMP011; a supersonic inflow without the
+  key is listed, CMP012). A wedge of 10° at Mach 2 meets the exact
+  oblique shock (the pressure behind it to 2 × 10⁻⁴, the shock within
+  0.35 cells, the wave drag to 0.6 %; 9 % of the jump as an overshoot
+  with the hybrid flux, 32 % without), an expansion corner the fan of
+  Prandtl and Meyer (the pressure behind it 1.1 % low at 60 cells
+  across). A steady run with the hybrid flux that stops converging at a
+  weak oblique shock holds its blending and says so (CMP008) ([gallery
+  397i](gallery/energy.md#all-speed-supersonic-inflow)).
+  Deforming meshes (stage AS4): with `[mesh_motion]` the continuity, the
+  pressure equation, the face density and the shock sensor take the flux
+  relative to the moving faces, and the total energy takes the work of
+  the pressure on them. A piston pushed into a gas at 200 m/s drives its
+  exact shock (within 0.05 cells of its place, the pressure behind it to
+  10⁻⁴), a piston pulled away its exact expansion wave (1.3 × 10⁻⁴ of the
+  pressure in the mean), a closed cylinder follows the isentrope at
+  second order in the time step, and a uniform stream stays uniform to
+  round-off on a mesh that swings faster than sound. The first-law table
+  of an all-speed case is that of the total energy, with the rows `work
+  on the moving wall`, `kinetic energy convected` and `pressure, −p V`,
+  and is checked in every time step (BAL004): the work of the piston is
+  the change of the total energy of the gas to 10⁻⁸ ([gallery
+  397j](gallery/energy.md#all-speed-moving-mesh)).
+  Restart (stage AS4c): a run of the all-speed form continues from a
+  restart file bit for bit, time-dependent and steady, with its levels
+  of the total energy, the shock flux, the blending of a steady run and
+  the multigrid of its pressure matrix in the file; time steps start
+  from a steady solution. After a pressure correction the velocity of a
+  cell follows its density, which time steps with a shock in supersonic
+  flow need (they diverged before; the shock tubes now converge without
+  a momentum relaxation). A vessel that empties through a choked nozzle
+  follows the exact law of an isentropic vessel within 1.3 × 10⁻³ of its
+  pressure over 16 ms, while the shock in the nozzle walks to the throat
+  on the quasi-steady exact flow ([gallery
+  397k](gallery/energy.md#all-speed-vessel)). It runs on several ranks
+  with every output file byte for byte that of one rank, and a restart
+  file continues on any number of ranks ([gallery
+  397l](gallery/energy.md#all-speed-ranks)).
+  A real gas (stage AS4b, D417): `density = { form = "peng-robinson" }` or
+  `"soave-redlich-kwong"` with the critical point and the acentric factor
+  gives ρ(p, T), the speed of sound, the heat capacities and the enthalpy
+  departure of a cubic equation of state in every cell and on every
+  boundary face; inlets and outlets follow the isentrope of the real gas,
+  and the first-law table has rows of the enthalpy departure. Carbon
+  dioxide at 100 bar meets the exact solutions of its equation of state:
+  a shock tube to 0.2 to 0.4 % in the mean (the ideal gas misses its
+  velocity by 9 %), a nozzle whose choked mass flow (5 % above the ideal
+  gas) it meets to 10⁻⁵ with the shock within 0.03 cells; a gas that
+  would condense stops with CMP009; field `compressibility_factor`
+  ([gallery 397m](gallery/energy.md#all-speed-real-gas)). Against the
+  reference data of NIST the cubic equations give the density of
+  nitrogen and carbon dioxide to 3 %, of n-dodecane near its critical
+  point to 20 %.
+  The pressure solve (stage AS5): the solver tries the Jacobi
+  preconditioner at every rebuild of the multigrid and keeps it where it
+  is cheaper, decided on iteration counts so that runs and ranks stay
+  reproducible, and lets a solve that reaches `max_iter` go on from where
+  it stopped, up to ten times, keeping its best iterate. No case sets the
+  pressure solver by hand any more, and the plane nozzle with the shock
+  flux converges from every start to the same mass flow to eight digits
+  (two perturbed starts stopped with CMP003 before) ([gallery
+  397n](gallery/energy.md#all-speed-own-pressure-solves)). On `cuda` and
+  `hip` the form runs on one rank, the compressible terms assembled on
+  the host; its comparison with the CPU on the T4 has not run yet.
+  Laminar, SIMPLEC, PISO and the coupled algorithm, CPU and one GPU, up to
+  Mach 3.3 in the nozzle; on small meshes ranks are slower than one rank. A time step with a shock must be converged
+  with a tolerance, and needs a momentum relaxation above an acoustic
+  Courant number of about 3; very strong shocks and expansions towards a
+  vacuum fail (CMP003); a piston that starts at once leaves its first
+  cells too warm. Property tables in (p, T), mixtures of real gases,
+  device kernels for the compressible terms, GPUs on ranks and turbulence
+  are
+  later stages of the
+  [step page](requirements/step33-all-speed-compressible.md).
 - **Lagrangian sprays (L12, SP1).** Droplets as parcels in a transient flow run (`[spray]` with an included injector file): exact exponential integration of drag (Schiller and Naumann) and gravity, tracking on the mesh locator, stick, rebound, escape or mirror at boundaries, a mass book that stops the run when it does not close, parcel files and restart, results bitwise equal on 1 to 4 threads, one source for CPU and GPU kernels. One process ([gallery 242](gallery/sprays.md#spray-duct)).
 - **Datums and spray statistics (SP1b).** Rosin-Rammler and log-normal droplet sizes; `[[datum]]` planes (cut through the cells or moved to the faces, discs, rectangles), STL surfaces, boundaries, zone interfaces, boxes, cylinders and zones; the liquid through each datum bitwise equal on any thread count, the gas mass, volume and momentum flow and area averages; D10 to D43, Dv10/50/90, histograms, a Rosin-Rammler fit and the penetration, in `datums.csv`, `spray_hist_<datum>.csv` and `result.json`, also as the tools `post.datums`, `post.droplets` and `post.penetration`; `series.json` lists the files of a run for a viewer ([gallery 265](gallery/sprays.md#spray-datums)).
 - **Two-way spray coupling, momentum (SP2a).** `[spray.coupling] mode = "two-way"`: the drag on the droplets is an implicit source of the gas momentum (value plus slope), parcel passes inside the time step until the coupling lag is small (at most 3), a closing step that gives the parcels what the gas received, so the ledger pair cancels to the bit; bitwise equal for any parcel order and thread count, stable and without overshoot at steps of 100 droplet response times. ([gallery 280](gallery/sprays.md#spray-two-way)).
@@ -200,7 +324,9 @@ validated range, one mesh only, …) in its report and its JSON result.
 - **Conditions on cut bodies (L13 stage 2e).** Named surface patches of an STL body (`patches`: the solids of an ASCII file or the attribute tags of a binary one) become boundaries `<body>-<patch>` with any condition (inlets, outlets, walls); `omega` turns the wall of a body about its axis with the torque in the boundary summary; `invert` keeps the fluid inside a cylinder, sphere or box. Taylor–Couette flow with both cylinders cut out of a box mesh: velocity second order, torque within 0.23 % on 176 cells across; a cylinder blowing through a slot ([gallery 360](gallery/immersed.md#cut-patches)).
 - **Near-body refinement with hanging-node faces (L13 stage 2f).** `[immersed.refine]` halves the hexahedra near the immersed bodies up to `levels` times before the cut (`layers` cells per level, or `distance` in metres), 2:1 balanced across faces, edges and corners; the faces between levels are split into the faces of the finer side with the hanging nodes on every edge, so the solver sees a closed polyhedral mesh (D57). Volume and face areas are kept to round-off, the result is deterministic and serial; planar meshes are refined in their plane, other cell types kept whole. A conduction MMS converges at second order across the hanging faces; the Schäfer–Turek cylinder on a D/10 box refined to D/40 near the body matches the uniform D/40 mesh with a seventh of its cells (IMM206; [gallery 361](gallery/immersed.md#refine)).
 - **STL bodies (L13 stage 2).** `shape = "stl"` reads a triangle surface (`file`, `scale`) for the penalisation (exact cut volumes as solid fractions) and for the cut: exact segment–triangle crossings, the vertex of dual contouring where a sharp edge or corner runs through a cell, face points that bend the clipped faces onto the surface (`[immersed.cut] face_point`), a merge that keeps every face valid and the cell volumes exact (faces at a bend stay separate faces, so two cells may share several, which the solver treats as one face) and a per-cell fallback to fewer points where the discretisation would refuse a face. Against the exact moments of the triangles the cut converges at second order on hexahedra, tetrahedra and polyhedra, also in the wall area of a sharp box (first order without the dual-contouring point); Stokes flow through an array of STL spheres reaches the series within 0.9 % on 48³ cells, second order ([gallery 322](gallery/immersed.md#stl-cut)).
-- **Deforming meshes and the piston (stage MS0, L22).** `[mesh_motion]` moves the nodes of a transient case by an expression of place and time: swept volumes per face that close the space conservation law to round-off on any cell type, the flux relative to the moving faces, the volume of each time level, walls that move with their nodes. A uniform flow on a swinging mesh stays uniform to 10⁻¹⁵, and a piston compressing a closed gas volume by four follows p₀V^γ with an error that falls as Δt² ([gallery 296](gallery/moving-solids.md#deforming-mesh)). Prescribed motion; on ranks and from restart files bitwise as one rank and as the unbroken run ([gallery 307](gallery/moving-solids.md#deforming-mesh-ranks)); mesh-motion solver and valves moved by the fluid follow (MS1, MS2).
+- **Deforming meshes and the piston (stage MS0, L22).** `[mesh_motion]` moves the nodes of a transient case by an expression of place and time: swept volumes per face that close the space conservation law to round-off on any cell type, the flux relative to the moving faces, the volume of each time level, walls that move with their nodes; at a wall that accelerates along its normal the pressure takes its normal gradient −ρ a_w·n, so the gas at a piston follows the exact even compression to 0.05 % ([gallery](gallery/moving-solids.md#engine-motion-bundle)). A uniform flow on a swinging mesh stays uniform to 10⁻¹⁵, and a piston compressing a closed gas volume by four follows p₀V^γ with an error that falls as Δt² ([gallery 296](gallery/moving-solids.md#deforming-mesh)). Prescribed motion; on ranks and from restart files bitwise as one rank and as the unbroken run ([gallery 307](gallery/moving-solids.md#deforming-mesh-ranks)); mesh-motion solver and valves moved by the fluid follow (MS1, MS2).
+- **Motion bundles for engine in-cylinder flow (stage EN0, L55, D404, D405).** `[mesh_motion] bundle` with `[engine] speed`, `start_angle` moves the mesh by the plan of the mesher: a directory with `motion.json` (bodies with crank-slider, harmonic or tabulated laws, four lists of patches, epochs, events, a quality certificate, digests) and one mesh per epoch with a weight per node and body (format `koflcraft.motion-bundle` 0.2; anything else is refused with MOV005 or MOV006). The node positions, the geometry and the swept volumes come from the motion device (one set of kernel bodies for CPU threads, CUDA and HIP; on the CPU the bits of the host's reference geometry on every cell type; not yet run on a GPU); walls of a body move with the velocity of its law. `foehn motion replay` moves a bundle through its cycle without flow and checks it (space conservation law, limits, the mesher's certificate, epoch changes, device against host): all five test bundles of KoflCraft's stage KE0 pass, the certificate numbers agree to 10⁻¹³. `foehn motion example` writes a piston box as a fixture; on it a closed gas volume at compression 10 and 1200 rev/min follows the isentrope to 0.105 % with an error that falls as Δt², and the run agrees with the same motion written as an expression to 10⁻¹⁰ (7·10⁻¹⁵ while the gas moves) ([gallery engine-motion-bundle](gallery/moving-solids.md#engine-motion-bundle)). Closed valves and the engine outputs follow (EN2, EN3, [step 32](requirements/step32-engine-in-cylinder.md)).
+- **Hand-over between epoch meshes at an event (stage EN1, L55, D404).** A run on a bundle with several epochs changes its mesh at every event: the transfer file of the bundle (overlap volumes and centroids, `koflcraft.motion-transfer` 0.2, held against both meshes before the run, MOV009) carries every field and the time level before to the new cells, conservative and of second order with a limiter that creates no new extremum; with a variable density per unit mass and by ρT, so the mass and the thermodynamic pressure of a closed volume are the same before and after to round-off. Cells that both meshes share keep their values and their face fluxes; one pressure correction gives every other cell the net outflow its old cells had, so an event between equal meshes changes nothing. `events.csv` and `result.json` hold a row per event, the energy ledger books the kinetic energy an event changes (0.3 to 0.8 % on the example), restart files name their epoch and hold the state of a variable density (a time-dependent run with a variable density can now be restarted), ranks work, and the replay holds the transfer files (check 13). Checked on a uniform stream through two events (uniform to 6·10⁻¹⁴ m/s), on a closed gas volume compressed by ten through five events (mass and p₀ to 2·10⁻¹⁶ per event, p₀ at the top dead centre 0.103 % below the isentrope against 0.105 % on one mesh) and on the mesher's bundles with ten layer events and with a valve in a pipe ([gallery engine-epoch-handover](gallery/moving-solids.md#engine-epoch-handover)). Events that change cell layers only; not handed over and refused before the run (MOV007): field statistics, volume of fluid, two-fluid, chemistry in the cells, fog; open: the mass ledger of a constant density on a domain that changes its volume.
 - **Species of gas mixtures (L2, steam furnace stage SF1).** `[species]` with the 53 species of GRI-Mech 3.0: N − 1 mass fractions carried by the flow, the closure species as 1 − Σ, Schmidt or Lewis diffusion, compositions in mole or mass fractions; the density follows the mixture's molar mass on the low-Mach variable density, and c_p, λ, μ are those of the mixture (NASA-7, kinetic theory). The energy equation is conservative in the mixture's sensible enthalpy h_s(T, Y): the h-form correction of D150 with the enthalpy of the diffusing species and the standard heat of reaction (steady runs from `[energy] mixture_enthalpy_start`, default 500; not yet with sprays and phase change); the EDM jet flame closes its first-law balance to 0.2 %, a laminar flame to 10⁻⁵ ([gallery 387e](gallery/energy.md#mixture-enthalpy)). Species and element accounts in the ledger. Binary diffusion meets its exact decay, a methane jet in air closes its element accounts to the solver tolerance (gallery [278](gallery/species.md#species-transport)). The species react in the cells with SF2b (below).
 - **Gas-phase chemistry (L2, D120, steam furnace stage SF2a).** Reaction mechanisms read from the YAML format of D103 (built in: GRI-Mech 3.0 with 325 reactions, the global methane schemes of Westbrook & Dryer and Jones & Lindstedt): Arrhenius, three-body and Lindemann/Troe fall-off rates, reverse rates from the equilibrium constants, an analytic Jacobian, and the stiff Rosenbrock integrator RODAS3 as a cell-local kernel for CPU and GPU. Chemical equilibrium by Gibbs minimisation; `foehn chemistry reactor` and `foehn chemistry equilibrium`. Methane–air ignites at 3.4 ms from 1400 K and ends 4·10⁻⁵ K from its equilibrium; the adiabatic flame temperature is 2224.9 K (gallery [289](gallery/species.md#gas-chemistry)).
 - **Reacting flows in the cells (L2, D120, steam furnace stage SF2b).** `[chemistry]` integrates every cell of a transient laminar flow over each time step with the stiff kernel and feeds the species changes and the heat release back into the flow on the variable density; the same cell body runs on the CPU threads and as a GPU entry (`[run] backend = "cuda"`). A laminar methane–air flame with GRI-Mech 3.0 burns at 0.348 m/s against the measured 0.360 ± 0.017 m/s (gallery [298](gallery/species.md#reacting-flow-cells)).
@@ -416,6 +542,15 @@ validated range, one mesh only, …) in its report and its JSON result.
   spray cooler from one question: the assistant writes the case, runs it
   three times and answers with the water flow, the outlet temperature
   across the duct and the limitations ([gallery 316](gallery/runs.md#spray-cooler-chat)).
+- **Monitors and tables a viewer can read (D425).** `[[monitor]]` follows
+  forces, torques, power, mass and volume flows, heat flow and flux,
+  averages, extremes, integrals, coefficients and expressions in
+  `monitors.csv`, the log (`monitor.<name>`) and `result.json`. Every CSV
+  table starts with a TOML header (version 2: unit, label and group of each
+  column), reaches the disk with each log line and continues over a
+  restart; `flow.log` names its table layout, and the control port answers
+  `tables` and `rows` ([gallery 402](gallery/runs.md#monitors),
+  [recipe 402](recipes/runs.md#monitors)).
 - **Model-correction fields (D104).** `[corrections]` takes a per-cell
   multiplier β on the production of k and added sources of the k, ω or ε
   and momentum equations, as numbers, expressions of x, y, z, cell fields
@@ -452,3 +587,12 @@ validated range, one mesh only, …) in its report and its JSON result.
   with the CPU to rounding (bitwise until the exact CPU sums of W2; the
   GPU keeps block sums until v1.1); the Python package `foehncraft` that builds, runs and
   studies cases; the grid convergence index of every mesh sweep.
+- **AMD GPUs (L16).** `--features hip` and `run.backend = "hip"`: the same
+  Rust kernel bodies compiled for AMD (`build.py --amd`: code objects for
+  Instinct MI200, MI300, MI350 and Radeon RX 6000, 7000, 9000), launched
+  through the HIP runtime by `foehncraft-hip`, which mirrors the NVIDIA
+  backend for the flow loop, the scalar operators and multigrid, radiation,
+  chemistry, steam and gate G1. The code objects pass the R10 check (no
+  contraction, no fast math, denormals kept, integer atomics only in the
+  radiation). Built and checked; no run on AMD hardware yet, so
+  `backend.hip` is unverified ([recipe](recipes/gpu.md#amd-gpu)).

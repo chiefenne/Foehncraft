@@ -1,0 +1,124 @@
+# A shock tube with carbon dioxide as a real gas (step 33, stage AS4b,
+# check V15 (c)).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/real_gas_shock_tube_co2.toml
+#
+# The tube of shock_tube_sod.toml, 1 m and 400 cells, filled with CO2:
+# 10 MPa and 420 K left of the middle, 2 MPa and 320 K right of it. The gas
+# follows the equation of state of Peng and Robinson (1976) with the
+# critical point and the acentric factor of CO2 (304.1282 K, 7.3773 MPa,
+# 0.2239; DATA_SOURCES section 3e) and a constant ideal-gas heat capacity
+# of 900 J/(kg K) (the NIST WebBook gives 895 at 350 K). Left the gas is
+# 18 % denser than an ideal gas (the compressibility factor Z = 0.848,
+# 148.64 kg/m³), right 10 % (Z = 0.909, 36.40 kg/m³).
+#
+# The exact solution of the Riemann problem with this equation
+# (`python3 -m tools.plot.real_gas_exact`: the Hugoniot of the shock, the
+# isentrope of the rarefaction, Colella & Glaz 1985): 4.4158 MPa and
+# 174.02 m/s between the waves, 344.98 K behind the rarefaction, 388.10 K
+# behind the shock, which runs at 381.4 m/s. An ideal gas with the same
+# heat capacity would give 4.539 MPa and 189.8 m/s. The run ends at 1 ms,
+# before a wave reaches an end. On the 400 cells the mean errors are
+# 0.2 % in density, 0.4 % in velocity, 0.2 % in pressure and in
+# temperature (`python3 -m tools.plot.real_gas_exact RUN`).
+#
+# `[analytic] type = "shock-tube"` holds the two states the run starts
+# from (`from_analytic`); its gas constant and heat capacity ratio are
+# those of the ideal gas, R = 8.314462618/0.0440095 J/(kg K) and
+# c_p/(c_p − R): the ideal-gas solution is not the one of this gas, and
+# the run computes no errors against it (the Python tool above does that
+# with the real gas). `--set materials.co2.density.form="soave-redlich-kwong"`
+# takes the equation of Soave (1972): 4.4232 MPa and 174.67 m/s, errors
+# of the same size.
+#
+# A time step with a shock as in the ideal-gas tubes: hybrid flux,
+# outer iterations until the step has converged, no momentum relaxation.
+# Mean 13 outer iterations a step, about a minute. Colder or denser states
+# leave the gas: a rarefaction from 10 MPa and 350 K to 1 MPa falls below
+# the critical temperature above the vapour pressure, near 8.7 MPa and
+# 303 K, where the equation has a liquid, and the run stops with CMP009
+# (no gas state); the equation describes the gas, not its condensation.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.0025, 0.0025]
+cells = [400, 1, 1]
+
+[materials.co2]
+kind = "gas"
+description = "carbon dioxide as a real gas (Peng-Robinson), constant ideal-gas heat capacity, nearly inviscid"
+molar_mass = 0.0440095
+density = { form = "peng-robinson", critical_temperature = 304.1282, critical_pressure = 7.3773e6, acentric_factor = 0.2239, source = "critical point: Span & Wagner 1996; acentric factor: Poling, Prausnitz & O'Connell 2001" }
+specific_heat = 900.0
+conductivity = 1.0e-6
+viscosity = 1.0e-7
+
+[fluid]
+material = "co2"
+temperature = 320.0
+operating_pressure = 1.0e6
+
+[flow]
+convection = true
+
+[energy]
+initial = 320.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+# the two states; R and gamma of the ideal gas with c_p = 900 J/(kg K)
+[analytic]
+type = "shock-tube"
+position = 0.5
+left_pressure = 1.0e7
+left_temperature = 420.0
+right_pressure = 2.0e6
+right_temperature = 320.0
+gas_constant = 188.9242690
+heat_capacity_ratio = 1.2656880
+
+[initial]
+from_analytic = true
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 2e-06
+end_time = 0.001
+
+[solver]
+outer_iterations = 30
+outer_tolerance = 1e-8
+
+[verification]
+require_convergence = false
+
+[[output.lines]]
+name = "axis"
+from = [0.00125, 0.00125, 0.00125]
+to = [0.99875, 0.00125, 0.00125]
+points = 400
+
+[output]
+wall_csv = false

@@ -175,6 +175,17 @@ impl History {
         })
     }
 
+    /// Adds rows given as text, each line ending in a newline (written on
+    /// [`flush`](Self::flush)).
+    pub fn rows_text(&mut self, text: &str) {
+        self.buf.push_str(text);
+    }
+
+    /// The path of the file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     /// Adds a row (written on [`flush`](Self::flush)).
     pub fn row(&mut self, r: &str) {
         self.buf.push_str(r);

@@ -596,8 +596,15 @@ pub fn pretty_date(iso: &str) -> String {
 }
 
 /// The name of the host, as far as the standard library and the system
-/// say it.
+/// say it. Looked up once per process: on macOS it takes the `hostname`
+/// program, and a program started while a run has an HDF5 file open keeps
+/// that file's lock until it ends (see `foehncraft_mesh::vtkhdf::hdf5_file`).
 pub fn hostname() -> String {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(look_up_hostname).clone()
+}
+
+fn look_up_hostname() -> String {
     for k in ["HOSTNAME", "HOST", "COMPUTERNAME"] {
         if let Ok(v) = std::env::var(k)
             && !v.trim().is_empty()

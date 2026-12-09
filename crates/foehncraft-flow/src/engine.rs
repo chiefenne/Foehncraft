@@ -1027,6 +1027,9 @@ pub fn check_paths(case: &FlowCase, roots: &Roots) -> Result<()> {
     if let Some(f) = &case.corrections.file {
         roots.check_read(f, "the file of the correction fields")?;
     }
+    if let Some(b) = case.mesh_motion.as_ref().and_then(|m| m.bundle.as_ref()) {
+        roots.check_read(b, "the motion bundle")?;
+    }
     if let Some(r) = &case.run.restart
         && r.as_os_str() != LATEST
     {
@@ -1273,6 +1276,16 @@ pub(crate) fn outputs(case: &FlowCase, mesh: &Mesh, steps: usize) -> Vec<OutputE
                 monitor_rows as f64 * (30.0 + 56.0 * o.probes.len() as f64),
             );
         }
+    }
+    if !case.monitors.is_empty() {
+        let cols = crate::monitors::column_count(case);
+        add(
+            "monitors.csv",
+            1,
+            crate::monitors::rows(case, steps) as f64 * (12.0 + 16.0 * cols as f64)
+                + 400.0
+                + 120.0 * cols as f64,
+        );
     }
     if o.wall_csv {
         for w in &walls {
@@ -1658,6 +1671,10 @@ pub struct CheckReport {
     /// where the velocity gradient or Hessian is not exact, worst first.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operators: Option<crate::operators::OperatorReport>,
+    /// The user monitors (D425 part 3) with their quantity, and the
+    /// estimated size of `monitors.csv`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub monitors: Vec<String>,
 }
 
 /// Checks a case file: reads it (with overrides and roots), checks the
@@ -1678,6 +1695,7 @@ pub fn check_file(
         diagnostics: Vec::new(),
         estimate: None,
         operators: None,
+        monitors: Vec::new(),
     };
     let case = match load(path, sets, roots) {
         Ok(c) => c,
@@ -1760,6 +1778,8 @@ pub fn check_case(
     match estimate(case, &out, build) {
         Ok(e) => {
             rep.diagnostics.extend(budget_findings(case, &e, &out));
+            let steps = e.steps.last().copied().unwrap_or(0);
+            rep.monitors = crate::monitors::check_lines(case, crate::monitors::rows(case, steps));
             rep.estimate = Some(e);
         }
         Err(e) => rep.diagnostics.push(diag::of_error(&e)),

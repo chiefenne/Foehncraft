@@ -43,6 +43,20 @@ use h5::types::FixedAscii;
 use hdf5_metno as h5;
 use std::path::Path;
 
+/// The way every HDF5 file of Foehncraft is opened and created: without
+/// HDF5's advisory file lock. The lock sits on the open file, and a process
+/// started while the file is open (macOS asks the `hostname` program for the
+/// log header) inherits it; a file written and opened again at once then
+/// fails with "unable to lock file". The files are written by one run each,
+/// so the lock guards nothing the runs need. Open every file of a process
+/// this way, tests included: HDF5 refuses a second opening of a file that
+/// is still open with the lock ("file locking flag values don't match").
+pub fn hdf5_file() -> h5::FileBuilder {
+    let mut b = h5::File::with_options();
+    b.with_fapl(|p| p.file_locking(false));
+    b
+}
+
 /// VTKHDF format version written.
 pub const VERSION: [i64; 2] = [2, 4];
 
@@ -124,9 +138,46 @@ pub fn write_blocks(
     attrs: &[(&str, Attr)],
     block: usize,
 ) -> Result<()> {
+    write_blocks_with_nodes(path, mesh, fields, face_fields, &[], attrs, block)
+}
+
+/// A field on the nodes of the mesh, written to `PointData` of the cells'
+/// grid (the weights of the bodies of a motion bundle, engine stage EN0).
+pub struct NodeField<'a> {
+    /// Name of the array.
+    pub name: &'a str,
+    /// One value per node of the mesh.
+    pub values: &'a [f64],
+}
+
+/// As [`write_blocks`], with fields on the nodes. A node that several
+/// blocks hold carries its value in each.
+pub fn write_blocks_with_nodes(
+    path: impl AsRef<Path>,
+    mesh: &Mesh,
+    fields: &[CellField],
+    face_fields: &[FaceField],
+    node_fields: &[NodeField],
+    attrs: &[(&str, Attr)],
+    block: usize,
+) -> Result<()> {
     let path = path.as_ref();
     anyhow::ensure!(block > 0, "blocks of 0 cells");
     let nb = mesh.n_boundary_faces();
+    for f in node_fields {
+        anyhow::ensure!(
+            f.values.len() == mesh.n_points(),
+            "node field {} has {} values for {} nodes",
+            f.name,
+            f.values.len(),
+            mesh.n_points()
+        );
+        anyhow::ensure!(
+            !matches!(f.name, "GlobalPointIds" | "vtkGhostType"),
+            "node field {}: the name is taken by the layout",
+            f.name
+        );
+    }
     for f in face_fields {
         anyhow::ensure!(
             f.values.len() == nb,
@@ -144,7 +195,7 @@ pub fn write_blocks(
             mesh.n_cells
         );
     }
-    let file = h5::File::with_options()
+    let file = hdf5_file()
         .with_fcpl(|p| p.obj_track_times(false))
         .create(path)
         .with_context(|| format!("creating {}", path.display()))?;
@@ -171,7 +222,7 @@ pub fn write_blocks(
 
     let layout = Layout::new(mesh, block);
     let internal = group(&root, "internal")?;
-    write_internal(&internal, mesh, fields, &layout)?;
+    write_internal(&internal, mesh, fields, node_fields, &layout)?;
     index_attr(&internal, 0)?;
     internal
         .new_attr::<i64>()
@@ -222,7 +273,7 @@ pub fn write_points(
             f.components
         );
     }
-    let file = h5::File::with_options()
+    let file = hdf5_file()
         .with_fcpl(|p| p.obj_track_times(false))
         .create(path)
         .with_context(|| format!("creating {}", path.display()))?;
@@ -294,7 +345,9 @@ pub struct PointFile {
 /// datasets are checked against the number of points (D202).
 pub fn read_points(path: impl AsRef<Path>) -> Result<PointFile> {
     let path = path.as_ref();
-    let file = h5::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let file = hdf5_file()
+        .open(path)
+        .with_context(|| format!("opening {}", path.display()))?;
     let mut out = PointFile::default();
     for name in file.attr_names().unwrap_or_default() {
         let Ok(a) = file.attr(&name) else { continue };
@@ -892,7 +945,13 @@ fn names_ds(g: &h5::Group, name: &str, entries: &[String]) -> Result<()> {
     ds(g, name, &v)
 }
 
-fn write_internal(g: &h5::Group, mesh: &Mesh, fields: &[CellField], layout: &Layout) -> Result<()> {
+fn write_internal(
+    g: &h5::Group,
+    mesh: &Mesh,
+    fields: &[CellField],
+    node_fields: &[NodeField],
+    layout: &Layout,
+) -> Result<()> {
     use rayon::prelude::*;
     ascii_attr(g, "Type", "UnstructuredGrid")?;
     version_attr(g)?;
@@ -931,6 +990,10 @@ fn write_internal(g: &h5::Group, mesh: &Mesh, fields: &[CellField], layout: &Lay
     let pd = group(g, "PointData")?;
     let point_ids = dataset::<i64>(&pd, "GlobalPointIds", tp)?;
     let point_ghost = dataset::<u8>(&pd, "vtkGhostType", tp)?;
+    let node_values = node_fields
+        .iter()
+        .map(|f| dataset::<f64>(&pd, f.name, tp))
+        .collect::<Result<Vec<_>>>()?;
 
     let mut ranges = vec![Vec::with_capacity(2 * nb); fields.len()];
     let mut local = vec![0u32; mesh.n_points()];
@@ -959,6 +1022,10 @@ fn write_internal(g: &h5::Group, mesh: &Mesh, fields: &[CellField], layout: &Lay
             .map(|&p| u8::from(layout.point_block[p as usize] != b32))
             .collect();
         put(&point_ghost, at_p, &ghost)?;
+        for (f, d) in node_fields.iter().zip(&node_values) {
+            let v: Vec<f64> = part.points.iter().map(|&p| f.values[p as usize]).collect();
+            put(d, at_p, &v)?;
+        }
 
         let records: Vec<Record> = part
             .cells

@@ -35,6 +35,13 @@ instead.
 - [Conjugate heat transfer on cut cells](#cut-cht)
 - [Conditions on cut bodies](#cut-patches)
 - [Near-body refinement](#refine)
+- [Shocks in the all-speed form](#all-speed-shocks)
+- [Moving meshes with the all-speed form](#all-speed-moving-mesh)
+- [Restart and time steps of the all-speed form](#all-speed-restart)
+- [The all-speed form on several ranks](#all-speed-ranks)
+- [A real gas in the all-speed form](#all-speed-real-gas)
+- [Pressure solves of the all-speed form](#all-speed-pressure-solves)
+- [HDF5 files and started programs](#hdf5-lock)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -592,6 +599,16 @@ Found with the deforming mesh of stage MS0 (#296):
   flow on a moving mesh lost its uniformity (pressure 4 % of the dynamic
   pressure, momentum residual 7·10⁻³). `grid_step_start` is the first call
   of `step_with`; free-stream preservation is the test that catches it.
+- **With a density that varies, the grid flux is a mass flux and needs
+  the same care.** The rule above was kept for a constant density only:
+  with a variable density the grid mass flux ρ_f Ḟ_f was uploaded with
+  the density refresh, after the first convecting flux of the step, and a
+  uniform gas stream on a moving mesh lost its uniformity in the same way
+  (found with the all-speed form in stage AS4, 2026-12-05; the low-Mach
+  form had it since stage MS0, where the only variable-density case is a
+  closed piston with no flow through it). `grid_step_start` now uploads it
+  with the face density of the level before. The free-stream test needs
+  a through-flow **and** a variable density to catch it.
 - **Mass flows at a moving wall are relative.** The boundary summaries, the
   balances and the scalar books must subtract the grid flux too; with the
   absolute flux a piston wall showed a mass flow and the heat book of the
@@ -1117,3 +1134,416 @@ Found with the FSCK duct (RA4) and the flue-gas channel, 2026-11-30:
   compressed VTKHDF) fails to read with "can't open directory …/plugin",
   which looks like a plugin path problem. Keep the `zlib` feature on, and
   test readers on files written by others (`tests/data/vtkhdf/h5py`).
+
+<a id="all-speed-shocks"></a>
+## Shocks in the all-speed form
+
+Found in stage AS3b of step 33 (the hybrid flux, 2026-12-04; numbers in
+[the step page](requirements/step33-all-speed-compressible.md), section
+9.5):
+
+- **A sensor that follows the iterate cycles with it.** The blending of
+  the shock flux is computed from the fields of each outer iteration, and
+  the fields answer: a face at the edge of a shock went on and off in a
+  cycle of two iterations (a steady nozzle that never converged; time
+  steps whose mass account stayed open at 10⁻⁶). In a steady run the
+  blending is relaxed between iterations; within a time step it only
+  grows. A relaxation alone did not stop the cycle in a time step. Any
+  new switch on the iterate (a limiter, a sensor, a model switch) needs
+  the same care, and the test for it is the mass account of every step
+  (BAL001), not the result at the end, which looked fine.
+- **Mark cells, not faces.** With the compression of each face as the
+  gate, the faces along a plane shock carried no flux and the shock broke
+  up along its length (the plane nozzle failed after 130 iterations). A
+  one-dimensional check cannot show this: run a new flux on a plane case
+  before fixing its form.
+- **Not to try again** (each measured on the nozzle and the Sod tube):
+  the largest wave speed |u_n| + c as the speed of the shock flux (shocks
+  of 10 to 14 cells), limited linear reconstructions for its jumps (half
+  of the ringing stays), the compression alone as the sensor (weak shocks
+  smeared over ten cells), the pressure switch alone (ringing left, or
+  the rarefaction smeared).
+- **A time step with a shock must be converged.** Three outer
+  iterations, fine for sound waves, leave the mass account of the steps
+  of the Sod tube open at 3·10⁻⁴ (BAL001, and the run fails with the mass
+  that left); six close it to 3·10⁻⁶. Give the steps a tolerance
+  (`outer_tolerance = 1e-8`, up to 25 iterations). What stage AS3b found
+  beyond that (the shock 20 cells from its place with three iterations,
+  a negative pressure with four to six, a momentum relaxation of 0.7 as
+  the cure) was the defect that stage AS4c fixed
+  ([Restart and time steps of the all-speed form](#all-speed-restart)):
+  the relaxation is no longer needed below an acoustic Courant number of
+  about 3.
+- **Regions do not run with the all-speed form yet**, so two start
+  states come from `[analytic] type = "shock-tube"` with `from_analytic`.
+- **The pressure of a line output is relative** to the operating
+  pressure; the fields file holds the absolute one. A comparison with an
+  exact solution adds the operating pressure of `case.resolved.toml`.
+
+Found in stage AS3c (the supersonic inflow, the wedge and the expansion
+corner, 2026-12-05; section 9.6 of the step page):
+
+- **A weak oblique shock cycles with its sensor, and relaxation does
+  not stop it.** On a wedge of 10° at Mach 2 the pressure switch of the
+  shock cells lies on the ramp of the blending function; the blending and
+  the shock drive each other in a cycle of about 22 iterations and the
+  residual stays at 10⁻³. Not to try again (each measured): a relaxation
+  of the blending of 0.1 or 0.02, one that falls with the iteration
+  count, hysteresis of the thresholds (one factor converged, two others
+  stalled at 3·10⁻⁵ to 6·10⁻⁵), a relaxation that follows the residual
+  (it converges, but leaves the shock flux on 150 cells away from the
+  shock), a larger threshold (0.02 converges with the flux nearly off:
+  29 % overshoot), and freezing the blending as soon as it disagrees
+  little with its target (thirteen holds and releases, no convergence).
+  What works: hold the blending when the residual has made no progress
+  for 200 iterations and the marked faces are still largely the same.
+  With 100 iterations the plane nozzle, which converges by itself, was
+  held too early and then stalled: a hold must not act on a run that is
+  still converging slowly.
+- **The multigrid of the pressure equation does not fit supersonic
+  flow.** The pressure matrix is then ruled by convection; BiCGStab with
+  the aggregation multigrid of its symmetric part is three times slower
+  than with the Jacobi preconditioner, and on a finer mesh the solves
+  stopped at the default `max_iter` of 100 without a word and the run
+  failed in its sixth iteration with a pressure that is not a number.
+  Supersonic cases set `[solver.pressure] preconditioner = "jacobi"` and
+  a `max_iter` above the number of cells along the flow, until the
+  solver chose both itself (stage AS5, see "Pressure solves of the
+  all-speed form"). A pressure
+  floor did not help (the whole field was wrong, not a few cells). When a
+  run fails early, look at `pressure_solves_at_limit` first.
+- **Pressure solves at their limit make a steady start chaotic.** The
+  plane nozzle with the hybrid flux converged here and stopped with
+  CMP003 on the maintainer's Mac (the last bits of another machine);
+  a start velocity of 19.999 m/s in place of 20 did the same here. A
+  third of its pressure solves stopped at the limit of 100 iterations
+  (the supersonic part needs up to 274). A smaller pressure relaxation
+  or the Jacobi preconditioner with 300 iterations only moved the
+  failure to other starts; with `max_iter = 1000` every start converged
+  in the same number of iterations to the same flow. Before calling a
+  case robust, run it from a few perturbed starts (`--set
+  initial.velocity=[19.999, 0, 0]`), and keep `pressure_solves_at_limit`
+  at zero in steady cases. Since stage AS5 the solves go on past the
+  limit and `max_iter = 1000` is gone from the files.
+- **A check on boundary values must not hide a run that has diverged.**
+  The first version of the inflow check (CMP011) read a temperature that
+  was not a number and reported "subsonic (lowest Mach number inf)". It
+  now leaves a non-finite value to the error of the run itself.
+- **Start an expansion corner from the potential flow.** From a uniform
+  field the flow can leave the turned wall in the first iterations.
+- **Limiters of the velocity gradient do not smooth the ripples behind
+  an expansion fan** (Venkatakrishnan, Barth–Jespersen: the run stalls at
+  5·10⁻⁶ to 9·10⁻⁶ with the same ripples), and without the limiter of the
+  face density the run fails (CMP003 in iteration 39).
+
+<a id="all-speed-moving-mesh"></a>
+## Moving meshes with the all-speed form
+
+Found in stage AS4 of step 33 (2026-12-05; section 9.7 of the step page):
+
+- **Everything that looks at the direction or the speed of the flow
+  through a face must take the flux relative to the face.** In the
+  all-speed form that is more than the convection: the upwind cell of the
+  compressibility term of the pressure equation, the upwind cell of the
+  flux correction, the upwind-biased face density and its limiter, and
+  the Mach number of the shock sensor. A face that moves with the gas is
+  a low-Mach face however fast both are. The free-stream check on a mesh
+  that swings faster than sound exercises all of them.
+- **Take the old total energy with the old volumes.** The flow is
+  rebuilt on the moved mesh before the step starts; the total energy of
+  the start of a step computed then was off by p ΔV.
+- **The work of the pressure on moving faces needs the face pressure,
+  and the same one on both sides.** d(pV)/dt of a cell less Σ p_f Ḟ_f:
+  with the cell pressure in the second term the work of a face would be
+  counted differently by its two cells, and a uniform pressure on a
+  swinging mesh would not give zero. With p_f − p_P the uniform state is
+  exact (the swept volumes add up to the change of the volume) and the
+  work of an inner face cancels between its cells.
+- **A piston that starts at once leaves its first cells wrong for good.**
+  A velocity jump of the wall at t = 0 leaves the cells next to it too
+  warm (9 to 13 K at a piston pushed in at 200 m/s; 8 K and 35 m/s too
+  slow at one pulled away at 150 m/s). Those cells move with the gas, so
+  nothing is convected through them, and the pressure, which is right,
+  does not correct a temperature. It is the wall heating of Noh (1987),
+  a property of the equations discretised without heat conduction, not a
+  defect of the moving mesh: do not tune the scheme for it. Checks start
+  the piston smoothly or read the solution away from it.
+- **The table of a run is the sum of step rates, not a difference of
+  states.** With BDF2 the storage rate of a step is not (E_new −
+  E_old)/Δt, so Σ Δt × rate differs from E_end − E_start by half of
+  (last change − first change): 0.30056 J against 0.30021 J for the
+  compression of the closed cylinder. Every step closes and the table
+  closes; a test that compares the work of a wall with the change of the
+  total energy of the fields must run BDF1, where the two are equal to
+  round-off.
+- **A closed tube with a shock has a first law in which nothing crosses
+  the boundary** while enthalpy, kinetic energy and −pV exchange 100 W
+  among themselves. A balance of 10⁻⁷ W measured against the boundary
+  terms (all zero) is a false alarm (BAL004): the scale of the table of
+  the total energy includes its largest storage row.
+- **A weak sound wave has storage rows that cancel as well.** In a pulse
+  of 100 Pa in a closed tube (`sound_pulse_tube.toml`) the compressed
+  cells and the expanding ones exchange 0.43 W, and every row of the
+  table is their difference, 10⁻⁹ W. What three outer iterations leave
+  open, 5.6·10⁻¹¹ W, is 4.6 % of those rows and 1.3·10⁻¹⁰ of what the
+  cells do: a second false alarm (found by the whole check script, not
+  by the tests of the stage). The scale therefore also includes Σ |q| V,
+  the source of the total energy summed over the cells without sign; the
+  table lists it inside as `exchange between the parts, Σ |q| V`. Do not
+  widen the tolerance for such a case: the scale is what was wrong.
+- **The flux relative to a moving wall is not exactly zero.** The mass
+  flux of the wall takes the density of the boundary of the current outer
+  iteration, the grid flux the face density of the last refresh; what is
+  left (2·10⁻⁹ of ρ u A at the pushed piston) shows as a tiny `convected
+  enthalpy` of the wall in the first-law table. It is the tolerance of
+  the outer iterations: do not assert zero, assert it small against the
+  work.
+- **Snapshots of a tube for a picture over place and time must be close
+  enough in time.** With a snapshot every 20 steps the shock moved eight
+  cells between two of them and the interpolated map showed a saw-tooth
+  along the shock; every 5 steps (two cells) it is a line.
+
+<a id="all-speed-restart"></a>
+## Restart and time steps of the all-speed form
+
+Found in stage AS4c of step 33 (2026-12-05; section 9.8 of the step page):
+
+- **When the density of a cell changes, its velocity must change with
+  it.** The time term of the momentum equation is conservative, so the
+  predictor gives the velocity that belongs to the density of that
+  moment. The pressure correction changed the density and corrected the
+  velocity by −D ∇p′ only: for one outer iteration the cell had a
+  momentum, and a kinetic energy in the total energy, that it does not
+  have. In smooth flow nobody sees it. At a shock that moves through
+  supersonic flow the outer iterations diverge (an eigenvalue of
+  −(g + √(g² + 4g))/2 with g = (γ − 1) M²: above one from Mach 1.12, 2.3
+  at Mach 2). The momentum relaxation of stage AS3b hid it in the shock
+  tubes, where it was taken for the cure, but not on the wedge at Mach 2
+  (a growth of 1.3 to 1.4 per iteration with 0.7). The velocity is now
+  divided by 1 + σ ρ′/ρ after the density refresh, σ the share of the
+  time term in the momentum row. Any new place that changes the density
+  inside a time step (a real-gas state, a species source) must go through
+  the same call (`Flow::compressible_momentum`).
+- **Find such a defect with a one-cell model before trying settings.**
+  Settings (relaxations, more pressure correctors, smaller steps, the
+  other flux) did not find it; the 3 × 3 matrix of δp/p, δρ/ρ, δu/u of
+  one cell gave the growth factor that the wedge showed (1.42 against
+  1.3 to 1.4) and the cure.
+- **Under-relaxed boundary values belong in the restart file.** The
+  Mach number of the inflow through a total-pressure inlet is relaxed
+  between steady iterations; a continuation without it took 59 % more
+  mass through the inlet of the nozzle in its first step. The same holds
+  for the boundary coefficients of the temperature (the density of a
+  boundary face follows the static temperature of the last iteration,
+  not the given total one): the first face flux after a load reads them
+  before any solve has rebuilt them. A bit-identical continuation of a
+  steady run finds each of these; a test that only looks at the result
+  of the continued run does not.
+- **Compare end states with end states.** `restart.h5` is written after
+  the update of the output, `restart_NNNNNN.h5` before it; the two differ
+  for the same step. The comparison runs the case once to the end and
+  once from a file written on the way, and compares the two files of the
+  end and the two field files.
+- **No pressure relaxation in a time step.** A case that goes on from a
+  steady file inherits `[solver.pressure] relaxation = 0.3`; the
+  continuity of its steps then stays open at 3·10⁻³. Set it to 1.0.
+- **A closed domain has no boundary flow to measure a mass error
+  against.** The continuity of the report divided round-off by the
+  storage of a steady flow, which is zero: −1.5·10⁻³ and a failure for
+  the lid cavity. The scale of a domain without a pressure boundary
+  includes the mass flow that circulates (Σ ρ |u| V/L). Do not raise the
+  limit for such a case.
+- **Flat cells set the acoustic Courant number.** The cells at the
+  throat of the nozzle are 0.5 mm high and 2.5 mm long; a step that gives
+  3 along the nozzle gives 12 to 13 across them. Above about 3 the outer
+  iterations of a step with a shock need the momentum relaxation (0.7)
+  again: the vessel fails without it at 5 µs and runs with it at 10 µs.
+- **On one row of cells the multigrid of the pressure equation costs
+  more than it saves.** 92 % of the vessel run went into it; the Jacobi
+  preconditioner with `max_iter = 300` is ten times faster with the same
+  result. Since stage AS5 the solver finds it by itself at every rebuild
+  of the multigrid.
+- **A valve that opens at once rings.** The vessel keeps a wave with the
+  period of its acoustic time (0.75 ms) for milliseconds; a law for a
+  vessel at rest is compared from a time at which the ringing is small,
+  with the state of that time as its start, not from t = 0.
+
+<a id="all-speed-ranks"></a>
+## The all-speed form on several ranks
+
+Found in stage AS4d of step 33 (2026-12-05; section 9.9 of the step page).
+The rules of [the MPI steps](#multi-rank) and of [property solves on
+ranks](#property-solves) hold; these are the ways they were broken:
+
+- **A loop over faces that adds to owner and neighbour gives other bits
+  on ranks.** Every own cell lists its faces in the order of the whole
+  mesh, so a sum per cell over `cell_faces` has the bits of one rank; a
+  face loop adds the same parts in the order of the local faces (inner,
+  processor, boundary), which differs in two and three dimensions. The
+  filling tube differed on two ranks from step 5 (10⁻¹² in the energy
+  residual). Compute the part of every face once into a face array and
+  add it per cell in the face order of the cell (`add_by_cell` in
+  compressible.rs). On one rank the order is that of the face loop, so
+  nothing changes there.
+- **A face loop also miscounts periodic faces.** A periodic face is
+  stored once per side and listed by its owner only; a loop that adds the
+  neighbour part counts it twice. The per-cell sum has no such case.
+- **A face between ranks needs the reconstruction of the other cell.**
+  Not only the cell value: the gradient and the limited value at the face
+  (three components and one value per field) go through a cell buffer
+  and the halo exchange (`reconstruction_with_halo`). The kinetic energy
+  of a halo upwind cell taken as its cell value was the cause of the
+  difference above.
+- **A rank-local decision before a collective call stops the run.** A
+  rank that kept a shock flux in its restart and one that did not issued
+  different gathers ("gather: the parts do not match"); a pressure matrix
+  that changed on one rank only gave "expected i64 values from 2". Take
+  the decision on the values of all ranks (`comm.max` of a flag) before
+  any collective call that depends on it.
+- **A host sum that the balance reads must be a sum over all ranks.**
+  `phys.mass_rate` was the sum of one rank, so the mass account of the
+  balance on ranks read −6.7·10⁻³ instead of −3·10⁻⁹ (the low-Mach
+  variable density had the same defect). Use `comm.sum_exact`.
+- **A solver rebuilt on ranks has new buffers.** A deforming mesh on
+  ranks rebuilds the solver in every step; state that holds a device
+  buffer (the halo buffer of the all-speed state) must take the one of
+  the new solver, or it writes into a buffer of the old device. Host
+  arrays handed over need their halo too (the temperatures).
+- **Ranks cost halo exchanges.** The all-speed form exchanges about ten
+  small halos more per outer iteration than the low-Mach form; on a few
+  hundred cells ranks are several times slower than one rank. Do not
+  quote a speed-up for a small case; tuning is solver-speed work (ask
+  first).
+
+<a id="all-speed-real-gas"></a>
+## A real gas in the all-speed form
+
+Found in stage AS4b of step 33 (2026-12-05; section 9.10 of the step
+page): a cubic equation of state (Peng–Robinson, Soave–Redlich–Kwong) in
+place of the ideal gas.
+
+- **A secant heat capacity is no heat capacity for a real gas.** The
+  implicit part of the energy of the shock flux took
+  (h_N − h_P)/(T_N − T_P). With a real gas h depends on the pressure as
+  well; across a jump of the pressure with nearly equal temperatures the
+  secant takes any size and sign, and the outer iterations crawl
+  (contraction 0.9 per iteration, the mass account of seven steps of the
+  CO₂ tube left at 9·10⁻⁶). Take the c_p of the real gas as the
+  coefficient of an implicit split; the split is exact at convergence
+  with any coefficient, so only the convergence changes.
+- **Do not count a departure twice.** The temperature equation carries
+  the real c_p in its deferred correction already (c_p,dep ΔT of the
+  second-order part). A face value of h − h^ig reconstructed from the
+  cells counts that part again: the total enthalpy of the nozzle drifted
+  by 6·10⁻⁴ of h₀. Take the departure at the upwind temperature and the
+  reconstructed pressure.
+- **The root of the lower Gibbs energy can be the liquid.** Below the
+  critical temperature and above the vapour pressure of the equation the
+  stable root is the liquid one; a gas solver that takes it jumps to the
+  liquid density and fails later with a negative pressure. The all-speed
+  form takes `cubic::Gas::gas_state`, which has no state there, and stops
+  at once with CMP009. A liquid can also have only one root: above the
+  largest pressure of the spinodal the isotherm crosses its liquid branch
+  alone (CO₂ at 280 K and 6 MPa), so "one root" does not mean "gas" below
+  the critical temperature; the kernel calls a single root a liquid where
+  its volume is below the critical volume of the equation. An expansion cools the gas: check that the
+  isentrope of the coldest state stays on the gas side
+  (`tools/plot/real_gas_exact.py` finds the same CMP009 with an error).
+- **New per-boundary rows of the ledger must be gathered on ranks.** The
+  rows of the convected departure were summed in the order of the local
+  faces: `balance.csv` on two ranks differed from one rank at 10⁻²⁹ in
+  E_in and E_out. Every new per-face part of `EnergyParts` goes through
+  `g.boundary` in `scalar.rs` like `kinetic_flow`.
+- **An ideal-gas solution is not the reference of a real gas.** The
+  `[analytic] type = "shock-tube"` table is an ideal-gas Riemann
+  solution; with a real gas it holds the start states only, and the
+  solver computes no error norms against it. Compare with the exact
+  solutions of the same equation of state (`tools/plot/real_gas_exact.py`).
+- **A gas at rest gives false alarms** (any gas): the relative accounts
+  of a closed domain whose flow is zero divide round-off by round-off
+  (BAL001, BAL004, the check of the net mass flow), and every step runs
+  to the limit of its outer iterations. Not fixed; a stationary contact
+  is judged by its pressure and velocity (5·10⁻¹² and 10⁻⁹ m/s for CO₂
+  between 320 and 450 K at 10 MPa).
+
+<a id="all-speed-pressure-solves"></a>
+
+## Pressure solves of the all-speed form
+
+From stage AS5 of step 33 (the solver's own choice of the preconditioner
+and of the iterations; `crates/foehncraft-flow/src/compressible.rs`).
+
+- **A restarted BiCGStab can end worse than it started.** The first
+  version went on past `max_iter` in rounds and stopped when a round
+  made no progress: two solves of the plane nozzle still ended open,
+  because the round that made none had also moved the iterate away from
+  its best. Keep the best iterate (`State::best`), go on from the
+  current one, and take the best back only at the end or when the
+  multigrid stalls. Then every start of the plane nozzle converged.
+- **Decide on counts and residuals, never on timings.** The choice
+  between Jacobi and the multigrid compares iterations (four Jacobi
+  iterations count as one of the multigrid), so a run takes the same
+  path on every machine and every rank takes the same decision; the
+  timers only report. A choice by measured seconds would break the
+  restart and the ranks bit for bit.
+- **Try the cheap preconditioner first, and keep the iterate.** At each
+  rebuild point Jacobi gets the budget of four times the multigrid
+  iterations measured since the last rebuild; if it does not converge,
+  the multigrid is set up and goes on from the Jacobi iterate, so the
+  trial costs no more than that budget. The measured number goes into the
+  restart file (`all_speed_multigrid_record`), else a continued run tries
+  with another budget.
+- **A tiny `max_iter` no longer makes a run diverge.** With `max_iter = 2`
+  the wedge used to fail in its third iteration; now it runs. A test that
+  needs CMP003 from unconverged solves needs a start the solver cannot
+  recover from (`max_iter = 1` with a uniform start field).
+- **A changed preconditioner moves a start that is on the edge.** The
+  nozzle with a back pressure of 0.15 p₀ (just below the 0.21 p₀ of a
+  shock at the outlet) passes a shock near the outlet in its first 60
+  iterations; from 20 m/s it converged with the solves of stage AS4b and
+  failed (a negative pressure, CMP003) with those of AS5, and the AS4b
+  solves failed from 19.999 and 19.9 m/s instead. The test now takes
+  0.05 and 0.1 p₀, which converge from every start tried. A test that
+  fails after a change of the linear solves: first run it from a few
+  perturbed starts with the old binary too.
+- **The GPU is not the CPU bit for bit.** The block sums of a GPU change
+  the last bits; the all-speed form on `cuda` is compared to the CPU to
+  10⁻³ of the range of each field (`tools/check/gpu_same.py`), and a
+  steady run with a shock may need a few outer iterations more or less.
+- **A switch amplifies the last bits.** Where the blending of the shock
+  flux flips in a cell, the shock moves by a fraction of a cell: a
+  change of the inflow of the wedge by 2·10⁻¹⁶ moved up to 0.26 of the
+  range in 1000 of its 5400 cells (its blending is held, so the steady
+  field depends on the path), and the GPU run differed as much. Before
+  calling a CPU–GPU difference a defect, perturb the CPU run in its last
+  bit (`--set` a boundary value one ulp off) and compare the two CPU
+  runs; judge such cases by their exact solutions.
+- **A check band at the edge of a case fails on another machine.** The
+  pushed piston kept the mass account of each step below 10⁻⁸ with 30
+  outer iterations, but at 3·10⁻⁹ to 9·10⁻⁹ depending on the last bits;
+  on the GPU one step went above (BAL001). 40 iterations bring it to
+  3·10⁻¹⁰. A margin of less than ten under a band is a case setting to
+  fix, not a pass.
+
+<a id="hdf5-lock"></a>
+
+## HDF5 files and started programs
+
+From the engine-bundle tests that failed now and then on a Mac only
+(2026-12-05; `foehncraft_mesh::vtkhdf::hdf5_file`).
+
+- **A started program keeps the lock of an HDF5 file.** HDF5 opens its
+  files without close-on-exec and places a `flock` on them. A program
+  started while a file is open (on macOS a run asked the `hostname`
+  program for its log header; Linux reads `/proc`) inherits the open
+  file and keeps the lock after the run has closed it, so a file written
+  and opened again within those milliseconds fails with "unable to lock
+  file, errno = 35" (11 on Linux). A test process runs many cases at
+  once, so it happened on a Mac now and then, and a scratch folder per
+  process did not help. Open every HDF5 file through `hdf5_file()`
+  (without HDF5's file lock) and start no programs during a run.
+- **One process, one locking setting.** HDF5 refuses to open a file that
+  is still open with another locking setting ("file locking flag values
+  don't match"); a test that opens a file directly with
+  `hdf5_metno::File::open` while a dataset handle of it is still alive
+  fails then. Tests open files through `hdf5_file()` too.

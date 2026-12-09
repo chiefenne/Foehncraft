@@ -122,7 +122,16 @@ pub struct EnergySection {
     pub acceleration: Option<Acceleration>,
     /// `constant` (default): one density, that of `[fluid] temperature`;
     /// `variable`: ρ(T, p₀) from the fluid's density form in every cell, the
-    /// low-Mach variable density of stage 7c (D151).
+    /// low-Mach variable density of stage 7c (D151); `compressible`: ρ(p, T)
+    /// of an ideal gas, or of a real gas with the cubic equation of state
+    /// of its density form (`peng-robinson`, `soave-redlich-kwong`), with the
+    /// local pressure `operating_pressure` + p, the
+    /// all-speed form of step 33 with the conservative total energy (sound
+    /// waves at the isentropic speed, a gas that stores an inflow and warms
+    /// as it is compressed; laminar, with PISO, SIMPLEC and the coupled
+    /// algorithm, CPU). The work of the pressure and the viscous
+    /// dissipation are terms of the total energy: `pressure_work` is
+    /// refused and `viscous_heating` not read with it.
     #[serde(
         default,
         skip_serializing_if = "crate::density::DensityModel::is_default"
@@ -1043,11 +1052,21 @@ pub(crate) fn backflow_temperature(
     } else {
         Vars::NONE
     });
-    case.boundary_energy
+    let given = case
+        .boundary_energy
         .get(name)
         .and_then(|t| t.temperature.as_ref())
         .map(|v| expr::value(v, env, vars, &format!("boundary.{name}.energy.temperature")))
-        .transpose()
+        .transpose()?;
+    // the all-speed form (step 33, stage AS3): the total temperature of
+    // the backflow (the static value of each face follows in the run)
+    Ok(given.or_else(|| {
+        case.boundary
+            .get(name)
+            .and_then(|b| b.total_temperature())
+            .filter(|_| crate::compressible::wanted(case))
+            .map(expr::Value::Number)
+    }))
 }
 
 pub(crate) fn conditions(
@@ -1077,6 +1096,17 @@ pub(crate) fn conditions(
         // (`backflow_temperature`); its faces keep a zero gradient
         let c = match case.boundary_energy.get(name) {
             _ if side(bc) == Side::Outlet => Condition::ZeroGradient,
+            // the all-speed form (step 33, stage AS3): an inlet with a
+            // total temperature starts from it; the run sets the static
+            // temperature of each face
+            None if side(bc) == Side::Inlet
+                && crate::compressible::wanted(case)
+                && bc.total_temperature().is_some() =>
+            {
+                Condition::Temperature(expr::Value::Number(
+                    bc.total_temperature().unwrap_or_default(),
+                ))
+            }
             None => Condition::ZeroGradient,
             Some(t) => {
                 if let Some(v) = &t.temperature {
@@ -1286,7 +1316,12 @@ pub fn validate(case: &crate::case::FlowCase, env: &Env) -> Result<()> {
                 || case
                     .boundary_energy
                     .get(b)
-                    .is_some_and(|t| t.temperature.is_some()),
+                    .is_some_and(|t| t.temperature.is_some())
+                // the all-speed form (step 33, stage AS3): a total-pressure
+                // inlet takes its total temperature (CMP005 without it)
+                || (crate::compressible::wanted(case)
+                    && (bc.total_temperature().is_some()
+                        || matches!(bc, crate::bc::BoundaryCondition::TotalPressureInlet { .. }))),
             ENE_INLET,
             "[boundary.{b}] is an inlet: with [energy] it needs `[boundary.{b}.energy] \
              temperature`"

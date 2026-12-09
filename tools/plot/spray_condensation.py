@@ -34,6 +34,18 @@ M_V = 0.018_015_268
 M_O2, M_N2 = 0.031_998, 0.028_014
 
 
+
+def _comment_lines(path):
+    """The `#` lines at the top of a CSV table of the solver (D425: a TOML
+    block of any length; before: two lines)."""
+    n = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.startswith("#"):
+                break
+            n += 1
+    return n
+
 def p_sat(t):
     """Saturation pressure of water (Pa), IAPWS-95 auxiliary equation."""
     tc, pc = 647.096, 22.064e6
@@ -59,7 +71,7 @@ def plot(out, run):
     rh, x_h = humidity(y, yo, temp)
     last = sorted(glob.glob(os.path.join(run, "spray", "parcels_*.vtkhdf")))[-1]
     xp, dp, attrs = parcels(last)
-    csv = np.genfromtxt(os.path.join(run, "spray.csv"), delimiter=",", names=True, comments=None, skip_header=2)
+    csv = np.genfromtxt(os.path.join(run, "spray.csv"), delimiter=",", names=True, comments=None, skip_header=_comment_lines(os.path.join(run, "spray.csv")))
     fig = plt.figure(figsize=(12.0, 7.4), constrained_layout=True)
     gs = fig.add_gridspec(2, 2, height_ratios=[0.9, 1.0])
     ax = fig.add_subplot(gs[0, :])

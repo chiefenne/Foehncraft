@@ -217,6 +217,44 @@ pub enum Form {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
     },
+    /// The density of a real gas from the cubic equation of state of Peng
+    /// and Robinson (1976) with the critical point and the acentric factor
+    /// of the gas (step 33, stage AS4b; `foehncraft_kernels::cubic`). With
+    /// `[energy] density = "compressible"` at the local pressure and with
+    /// the departure functions of the enthalpy and the heat capacities;
+    /// otherwise ρ(T) at the operating pressure. The material's
+    /// `specific_heat` is then the ideal-gas part c_p^ig(T). Only for
+    /// `density`.
+    PengRobinson {
+        /// Critical temperature T_c (K).
+        critical_temperature: f64,
+        /// Critical pressure p_c (Pa).
+        critical_pressure: f64,
+        /// Acentric factor ω.
+        acentric_factor: f64,
+        /// Molar mass (kg/mol); default the material's `molar_mass`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        molar_mass: Option<f64>,
+        /// Where the critical data come from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
+    },
+    /// The same with the equation of Soave (1972), the Redlich–Kwong
+    /// equation with Soave's α(T).
+    SoaveRedlichKwong {
+        /// Critical temperature T_c (K).
+        critical_temperature: f64,
+        /// Critical pressure p_c (Pa).
+        critical_pressure: f64,
+        /// Acentric factor ω.
+        acentric_factor: f64,
+        /// Molar mass (kg/mol); default the material's `molar_mass`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        molar_mass: Option<f64>,
+        /// Where the critical data come from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
+    },
 }
 
 /// The phase branch of an `if97` property.
@@ -302,6 +340,8 @@ impl Form {
             Form::Nasa7 { .. } => "nasa-7",
             Form::Nasa9 { .. } => "nasa-9",
             Form::If97 { .. } => "if97",
+            Form::PengRobinson { .. } => "peng-robinson",
+            Form::SoaveRedlichKwong { .. } => "soave-redlich-kwong",
         }
     }
 
@@ -316,7 +356,9 @@ impl Form {
             | Form::IdealGas { source, .. }
             | Form::Nasa7 { source, .. }
             | Form::Nasa9 { source, .. }
-            | Form::If97 { source, .. } => source.as_deref(),
+            | Form::If97 { source, .. }
+            | Form::PengRobinson { source, .. }
+            | Form::SoaveRedlichKwong { source, .. } => source.as_deref(),
         }
     }
 
@@ -334,6 +376,82 @@ impl Form {
             }
             _ => None,
         }
+    }
+
+    /// The gas of a cubic equation of state (`peng-robinson`,
+    /// `soave-redlich-kwong`) with the molar mass of the form or of the
+    /// material `m` (`None` for the other forms). An error where the data
+    /// are not positive (MAT002) or the molar mass is missing.
+    pub fn cubic_gas(
+        &self,
+        m: &MaterialSection,
+        key: &str,
+    ) -> Option<Result<foehncraft_kernels::cubic::Gas>> {
+        use foehncraft_kernels::cubic::{Equation, Gas};
+        let (equation, tc, pc, omega, mm) = match self {
+            Form::PengRobinson {
+                critical_temperature,
+                critical_pressure,
+                acentric_factor,
+                molar_mass,
+                ..
+            } => (
+                Equation::PengRobinson,
+                *critical_temperature,
+                *critical_pressure,
+                *acentric_factor,
+                *molar_mass,
+            ),
+            Form::SoaveRedlichKwong {
+                critical_temperature,
+                critical_pressure,
+                acentric_factor,
+                molar_mass,
+                ..
+            } => (
+                Equation::SoaveRedlichKwong,
+                *critical_temperature,
+                *critical_pressure,
+                *acentric_factor,
+                *molar_mass,
+            ),
+            _ => return None,
+        };
+        let name = equation.name();
+        let Some(mm) = mm.or(m.molar_mass) else {
+            return Some(Err(mat_err(
+                diag::MAT_FORM,
+                key,
+                format!("{key}: the {name} density needs `molar_mass`"),
+            )));
+        };
+        let ok = tc > 0.0
+            && tc.is_finite()
+            && pc > 0.0
+            && pc.is_finite()
+            && omega.is_finite()
+            && omega > -1.0
+            && omega < 2.0
+            && mm > 0.0
+            && mm.is_finite();
+        if !ok {
+            return Some(Err(mat_err(
+                diag::MAT_VALUE,
+                key,
+                format!(
+                    "{key}: the {name} density needs a positive `critical_temperature` (K) \
+                     and `critical_pressure` (Pa), an `acentric_factor` between −1 and 2 and \
+                     a positive molar mass; got T_c = {tc}, p_c = {pc}, ω = {omega}, M = {mm}"
+                ),
+            )));
+        }
+        Some(Ok(Gas {
+            equation,
+            tc,
+            pc,
+            omega,
+            molar_mass: mm,
+        }))
     }
 }
 
@@ -1273,6 +1391,46 @@ fn evaluate(
                         origin(&format!(", M = {mm} kg/mol")),
                     )
                 }
+                Form::PengRobinson { .. } | Form::SoaveRedlichKwong { .. } => {
+                    if what != "density" {
+                        return Err(mat_err(
+                            diag::MAT_FORM,
+                            &key,
+                            format!("{key}: the {} form gives the density only", f.name()),
+                        ));
+                    }
+                    let gas = f.cubic_gas(m, &key).unwrap_or_else(|| {
+                        Err(mat_err(
+                            diag::MAT_FORM,
+                            &key,
+                            format!("{key}: not a cubic form"),
+                        ))
+                    })?;
+                    let Some(rho) = gas.density(cond.pressure, t) else {
+                        return Err(mat_err(
+                            diag::MAT_VALUE,
+                            &key,
+                            format!(
+                                "{key}: the {} equation has no state at p = {} Pa and T = {t} K",
+                                f.name(),
+                                cond.pressure
+                            ),
+                        ));
+                    };
+                    num(
+                        rho,
+                        format!(
+                            "{}, p = {} Pa, T_c = {} K, p_c = {} Pa, ω = {}, M = {} kg/mol, \
+                             T = {t} K{src}",
+                            f.name(),
+                            cond.pressure,
+                            gas.tc,
+                            gas.pc,
+                            gas.omega,
+                            gas.molar_mass
+                        ),
+                    )
+                }
                 Form::If97 { phase, .. } => {
                     let (range, branch) = if97_check(what, cond, *phase, &key)?;
                     let tt = warn_range(Some(range), warnings);
@@ -1705,6 +1863,12 @@ enum CurveKind {
     IdealGas {
         pm_over_r: f64,
     },
+    /// ρ(T) of a cubic equation of state at the pressure `p` (Pa) the
+    /// curve was built for (step 33, stage AS4b).
+    Cubic {
+        gas: foehncraft_kernels::cubic::Gas,
+        p: f64,
+    },
     Sampled {
         t0: f64,
         dt: f64,
@@ -1757,6 +1921,15 @@ impl Curve {
         }
     }
 
+    /// The gas of a density curve of a cubic equation of state (`None`
+    /// for any other form; step 33, stage AS4b).
+    pub fn cubic(&self) -> Option<foehncraft_kernels::cubic::Gas> {
+        match self.kind {
+            CurveKind::Cubic { gas, .. } => Some(gas),
+            _ => None,
+        }
+    }
+
     /// The value at the temperature `t` (K), with `t` clamped to the data
     /// range.
     pub fn at(&self, t: f64) -> f64 {
@@ -1791,6 +1964,7 @@ impl Curve {
             }
             CurveKind::Nasa { t: lim, c, nine, r } => r * nasa_cp_over_r(lim, c, *nine, t),
             CurveKind::IdealGas { pm_over_r } => pm_over_r / t,
+            CurveKind::Cubic { gas, p } => gas.density(*p, t).unwrap_or(f64::NAN),
             CurveKind::Sampled { t0, dt, v } => {
                 let x = ((t - t0) / dt).clamp(0.0, (v.len() - 1) as f64);
                 let i = (x.floor() as usize).min(v.len() - 2);
@@ -1895,6 +2069,16 @@ pub fn curve(
                 nine: matches!(f, Form::Nasa9 { .. }),
                 r: R_GAS / m.molar_mass.unwrap_or(f64::NAN),
             },
+            Form::PengRobinson { .. } | Form::SoaveRedlichKwong { .. } => {
+                // checked by `evaluate` above
+                let gas = f
+                    .cubic_gas(m, &format!("{owner}.{what}"))
+                    .unwrap_or_else(|| Err(anyhow::anyhow!("{owner}.{what}: not a cubic form")))?;
+                CurveKind::Cubic {
+                    gas,
+                    p: cond.pressure,
+                }
+            }
             Form::If97 { phase, .. } => {
                 // checked by `evaluate` above
                 let (range, branch) = if97_check(what, cond, *phase, &format!("{owner}.{what}"))?;

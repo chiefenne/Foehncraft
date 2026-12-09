@@ -3,7 +3,9 @@
 //! YAML reaction mechanisms, damaged in many ways, must end in an error
 //! with a diagnostic code other than `GEN001` (the code of "no more
 //! specific code"), never in a panic or a hang. A
-//! broken mesh file named by a flow case ends in `MESH003`.
+//! broken mesh file named by a flow case ends in `MESH003`, and the damaged
+//! index of a motion bundle of the mesher (engine stage EN0) in `MOV005`,
+//! `MOV006` or `MOV008`.
 //!
 //! The mesh readers have their own corpus (foehncraft-mesh,
 //! `tests/broken_inputs.rs`); here the case layer is checked to give their
@@ -481,4 +483,259 @@ fn broken_mesh_files_end_in_mesh003() {
         });
         assert_eq!(code.as_deref(), Some("MESH003"), "{label}");
     }
+}
+
+/// The damaged versions of a JSON document: the text damaged, and every
+/// node of the tree (of a list the first, the middle and the last entry)
+/// replaced by values of the wrong kind or size and dropped, and every
+/// list made one entry longer.
+#[cfg(feature = "hdf5")]
+fn json_mutations(text: &str) -> Vec<(String, Vec<u8>)> {
+    use serde_json::Value;
+    const SENTINEL: &str = "@@damaged@@";
+    const BAD: [&str; 17] = [
+        "null",
+        "-1",
+        "0",
+        "1e308",
+        "-1e308",
+        "1e999",
+        "nan",
+        "\"x\"",
+        "\"\"",
+        "[]",
+        "{}",
+        "true",
+        "1.5",
+        "[1, \"a\"]",
+        "18446744073709551616",
+        "\"../x\"",
+        "1e-300",
+    ];
+    // the nodes as JSON pointers
+    fn walk(v: &Value, at: &str, out: &mut Vec<String>) {
+        if !at.is_empty() {
+            out.push(at.to_string());
+        }
+        match v {
+            Value::Object(m) => {
+                for (k, x) in m {
+                    let k = k.replace('~', "~0").replace('/', "~1");
+                    walk(x, &format!("{at}/{k}"), out);
+                }
+            }
+            Value::Array(a) if !a.is_empty() => {
+                let mut picks = vec![0, a.len() / 2, a.len() - 1];
+                picks.dedup();
+                for i in picks {
+                    walk(&a[i], &format!("{at}/{i}"), out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let doc: Value = serde_json::from_str(text).unwrap();
+    let raw = text.as_bytes();
+    let mut out: Vec<(String, Vec<u8>)> = vec![
+        ("empty".into(), Vec::new()),
+        ("not JSON".into(), b"this is not a bundle\n".to_vec()),
+        (
+            "invalid UTF-8".into(),
+            [&[0xff, 0xfe, 0x00, 0x80][..], raw].concat(),
+        ),
+        ("deep nesting".into(), vec![b'['; 20_000]),
+    ];
+    for k in 0..8 {
+        let cut = (k * raw.len() / 8 + 1).min(raw.len());
+        out.push((format!("truncated after byte {cut}"), raw[..cut].to_vec()));
+    }
+    let mut nodes = Vec::new();
+    walk(&doc, "", &mut nodes);
+    let quoted = format!("\"{SENTINEL}\"");
+    for at in &nodes {
+        let mut d = doc.clone();
+        *d.pointer_mut(at).unwrap() = Value::String(SENTINEL.into());
+        let s = serde_json::to_string_pretty(&d).unwrap();
+        for bad in BAD {
+            out.push((
+                format!("{at} = {bad}"),
+                s.replace(&quoted, bad).into_bytes(),
+            ));
+        }
+        let (parent, last) = at.rsplit_once('/').unwrap();
+        let mut d = doc.clone();
+        match d.pointer_mut(parent).unwrap() {
+            Value::Object(m) => {
+                m.remove(&last.replace("~1", "/").replace("~0", "~"));
+            }
+            Value::Array(a) => {
+                a.remove(last.parse().unwrap());
+            }
+            _ => panic!("{at}: no parent"),
+        }
+        out.push((format!("{at} dropped"), serde_json::to_vec(&d).unwrap()));
+        if let Some(Value::Array(a)) = doc.pointer(at) {
+            let mut longer = a.clone();
+            longer.push(a.last().cloned().unwrap_or(Value::from(0)));
+            let mut d = doc.clone();
+            *d.pointer_mut(at).unwrap() = Value::Array(longer);
+            out.push((
+                format!("{at} one entry longer"),
+                serde_json::to_vec(&d).unwrap(),
+            ));
+        }
+    }
+    out
+}
+
+/// The motion bundle of the mesher (engine stage EN0, L55): damaged copies
+/// of the index `motion.json` of a small example bundle go through the
+/// replay, which reads the index, checks the digests, reads the mesh with
+/// its weights and moves it through the cycle. Each ends in an error with
+/// a code (the format MOV005, the files MOV006, a failed check MOV008) or
+/// is a bundle that still passes (a damaged note, a key no reader needs);
+/// never in a panic, a hang or a replay without an end.
+#[cfg(feature = "hdf5")]
+#[test]
+fn motion_bundle_reader_survives_the_corpus() {
+    use foehncraft_flow::bundle::INDEX;
+    use foehncraft_flow::bundle_example::{ExampleSpec, write};
+    use foehncraft_flow::replay::{self, Options};
+    fn replayed(dir: PathBuf) -> anyhow::Result<()> {
+        let rep = replay::run(
+            &Options {
+                bundle: dir,
+                step: 90.0,
+                check_host: true,
+                ..Options::default()
+            },
+            &mut |_| {},
+        )?;
+        match rep.failure() {
+            Some(d) => Err(diag::err(d)),
+            None => Ok(()),
+        }
+    }
+    let dir = scratch("motion-bundle");
+    let spec = ExampleSpec {
+        cells: [3, 2, 2],
+        ..ExampleSpec::default()
+    };
+    write(&dir, &spec).unwrap();
+    let d = dir.clone();
+    assert_eq!(
+        guarded("motion bundle, as written", move || replayed(d)),
+        None
+    );
+    let text = std::fs::read_to_string(dir.join(INDEX)).unwrap();
+    let (mut format, mut files, mut checks, mut accepted) = (0, 0, 0, 0);
+    for (what, m) in json_mutations(&text) {
+        std::fs::write(dir.join(INDEX), &m).unwrap();
+        let d = dir.clone();
+        let label = format!("motion bundle, {what}");
+        match guarded(&label, move || replayed(d)).as_deref() {
+            Some("MOV005") => format += 1,
+            Some("MOV006") => files += 1,
+            Some("MOV008") => checks += 1,
+            Some(code) => panic!("{label}: the code {code}"),
+            None => accepted += 1,
+        }
+    }
+    // a directory without an index
+    let empty = scratch("motion-bundle-empty");
+    assert_eq!(
+        guarded("motion bundle, no index", move || replayed(empty)).as_deref(),
+        Some("MOV005")
+    );
+    assert!(
+        format > 1000 && files > 10 && checks > 30,
+        "{format} format errors, {files} file errors, {checks} failed replays, {accepted} \
+         accepted: is the damage seen?"
+    );
+    // most damage is refused: what is accepted are notes and keys no
+    // reader needs
+    assert!(
+        accepted < format / 2,
+        "{accepted} of the damaged bundles were accepted"
+    );
+}
+
+/// The transfer file of an event (engine stage EN1,
+/// `koflcraft.motion-transfer`): damaged copies of the transfer of a small
+/// example bundle with layer events go through the reader and the check
+/// against the two epoch meshes that a run makes before it hands its
+/// solution over. A file that is cut off, is no HDF5 file, is another
+/// HDF5 file or is the transfer of another event ends in MOV009; never in
+/// a panic or a hang.
+#[cfg(feature = "hdf5")]
+#[test]
+fn transfer_file_reader_survives_the_corpus() {
+    use foehncraft_flow::bundle::Bundle;
+    use foehncraft_flow::bundle_example::{ExampleSpec, write};
+    use foehncraft_flow::handover::{CLOSURE_LIMIT, event_closure};
+    fn checked(dir: PathBuf) -> anyhow::Result<()> {
+        let b = Bundle::open(&dir)?;
+        let c = event_closure(&b, 0, CLOSURE_LIMIT)?;
+        anyhow::ensure!(c.is_some(), "the transfer file was not found");
+        Ok(())
+    }
+    let dir = scratch("motion-transfer");
+    let spec = ExampleSpec {
+        cells: [3, 2, 2],
+        layers: vec![2, 3, 5],
+        keep: 1,
+        period: 360.0,
+        ..ExampleSpec::default()
+    };
+    write(&dir, &spec).unwrap();
+    let d = dir.clone();
+    assert_eq!(
+        guarded("transfer file, as written", move || checked(d)),
+        None
+    );
+    let file = dir.join("transfer_000.h5");
+    let whole = std::fs::read(&file).unwrap();
+    let n = whole.len();
+    let mut damaged: Vec<(String, Vec<u8>)> = Vec::new();
+    damaged.push(("an empty file".into(), Vec::new()));
+    for len in [1, 8, 96, 512, n / 4, n / 2, n - 512, n - 1] {
+        damaged.push((
+            format!("cut off after {len} of {n} bytes"),
+            whole[..len].to_vec(),
+        ));
+    }
+    damaged.push(("a text file".into(), b"transfer\n".to_vec()));
+    damaged.push((
+        "the index of the bundle".into(),
+        std::fs::read(dir.join(foehncraft_flow::bundle::INDEX)).unwrap(),
+    ));
+    damaged.push((
+        "an epoch mesh".into(),
+        std::fs::read(dir.join("epoch_000.vtkhdf")).unwrap(),
+    ));
+    damaged.push((
+        "the transfer of another event".into(),
+        std::fs::read(dir.join("transfer_001.h5")).unwrap(),
+    ));
+    let count = damaged.len();
+    for (what, bytes) in damaged {
+        std::fs::write(&file, &bytes).unwrap();
+        let d = dir.clone();
+        let label = format!("transfer file, {what}");
+        assert_eq!(
+            guarded(&label, move || checked(d)).as_deref(),
+            Some("MOV009"),
+            "{label}"
+        );
+    }
+    assert_eq!(count, 13);
+    // an event without its file is no transfer either
+    std::fs::remove_file(&file).unwrap();
+    let b = Bundle::open(&dir).unwrap();
+    assert!(event_closure(&b, 0, CLOSURE_LIMIT).unwrap().is_none());
+    assert_eq!(
+        diag::of_error(&b.read_transfer(0).unwrap_err()).code,
+        "MOV009"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

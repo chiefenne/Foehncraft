@@ -8,7 +8,7 @@ use crate::tid;
 use foehncraft_kernels::steam::{StateArgs, state_entry};
 
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn steam_state(a: StateArgs) {
+pub unsafe extern "gpu-kernel" fn steam_state(a: StateArgs) {
     let i = tid();
     if (i as u64) < a.a.len && (i as u64) < a.b.len {
         // SAFETY: i lies inside `a` and `b`; the host allocates `out` with

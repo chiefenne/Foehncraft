@@ -39,6 +39,19 @@
 //! pressure), so no fluid enters. A closed face opens again when the
 //! prescribed pressure would drive the flow out of it.
 //!
+//! **The all-speed form** (`[energy] density = "compressible"`, step 33,
+//! stage AS3; [`crate::compressible`]). A `total-pressure-inlet` takes
+//! `total_temperature` beside `total_pressure`: the static pressure and
+//! temperature of a face follow from the isentropic relations at the Mach
+//! number of its mass flux. A `mass-flow-inlet` holds the mass flux and
+//! takes the density of the local pressure. A pressure outlet does not
+//! impose its pressure on faces where the outflow is supersonic, and
+//! `total_temperature` is there the total temperature of a backflow.
+//! `non_reflecting = true` on a static-pressure inlet or outlet (time
+//! steps) lets the boundary pressure follow the outgoing wave and relax to
+//! `pressure` over `relaxation_length`. The keys are refused without the
+//! all-speed form.
+//!
 //! Static and total pressure conditions combine freely, for example a static
 //! pressure inlet with a total pressure outlet. Turbulence values at inlets
 //! and, for the backflow, at pressure outlets (`k` with `omega` or
@@ -571,6 +584,15 @@ pub enum BoundaryCondition {
         /// expression (D53).
         #[serde(default)]
         normal_velocity: Option<Scalar>,
+        /// The static pressure (Pa) of a supersonic inflow of the all-speed
+        /// form (step 33, stage AS3c): a number or an expression (D53).
+        /// Every wave of a supersonic inflow runs into the domain, so the
+        /// boundary gives the whole state: the velocity, this pressure and
+        /// the temperature of `[boundary.<name>.energy]`. Without the key
+        /// the pressure of the faces comes from the cells, as a subsonic
+        /// inflow needs it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pressure: Option<Scalar>,
         /// Profile instead of a constant.
         #[serde(default)]
         profile: Option<InletProfile>,
@@ -668,6 +690,18 @@ pub enum BoundaryCondition {
             skip_serializing_if = "crate::buoyancy::PressureKind::is_default"
         )]
         pressure_kind: crate::buoyancy::PressureKind,
+        /// The characteristic, non-reflecting form in a time step of the
+        /// all-speed form (step 33, stage AS3; Poinsot & Lele 1992): a
+        /// pressure wave that reaches the boundary leaves, and the pressure
+        /// of the boundary relaxes to the given value over
+        /// `relaxation_length`. A fixed pressure reflects every wave.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        non_reflecting: bool,
+        /// With `non_reflecting`: the length L (m) of the relaxation
+        /// K = σ c (1 − M²)/L, σ = 0.25 (Rudy & Strikwerda 1980); by
+        /// default the largest extent of the domain.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relaxation_length: Option<f64>,
         /// Turbulence values (stage 6).
         #[serde(default)]
         turbulence_intensity: Option<f64>,
@@ -703,6 +737,15 @@ pub enum BoundaryCondition {
             skip_serializing_if = "crate::buoyancy::PressureKind::is_default"
         )]
         pressure_kind: crate::buoyancy::PressureKind,
+        /// Total temperature T₀ (K) of the gas that enters, in the
+        /// all-speed form (`[energy] density = "compressible"`, step 33,
+        /// stage AS3): the static pressure and temperature of a face
+        /// follow from `total_pressure`, T₀ and the speed through the face
+        /// by the isentropic relations, T = T₀ − u²/(2 c_p) and
+        /// p = p₀ (T/T₀)^(γ/(γ−1)). Required there (CMP005); it takes the
+        /// place of `[boundary.<name>.energy] temperature`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total_temperature: Option<f64>,
         /// Turbulence values (stage 6).
         #[serde(default)]
         turbulence_intensity: Option<f64>,
@@ -742,6 +785,26 @@ pub enum BoundaryCondition {
         /// Treatment of the faces where the flow enters.
         #[serde(default)]
         backflow: Backflow,
+        /// Total temperature T₀ (K) of the gas that enters through the
+        /// outlet (backflow) in the all-speed form (step 33, stage AS3):
+        /// the given pressure is then the total pressure of the backflow
+        /// and its static values follow by the isentropic relations.
+        /// Without it the backflow takes `[boundary.<name>.energy]
+        /// temperature` or the temperature of the cell.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total_temperature: Option<f64>,
+        /// The characteristic, non-reflecting form in a time step of the
+        /// all-speed form (step 33, stage AS3; Poinsot & Lele 1992): a
+        /// pressure wave that reaches the boundary leaves, and the pressure
+        /// of the boundary relaxes to the given value over
+        /// `relaxation_length`. A fixed pressure reflects every wave.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        non_reflecting: bool,
+        /// With `non_reflecting`: the length L (m) of the relaxation
+        /// K = σ c (1 − M²)/L, σ = 0.25 (Rudy & Strikwerda 1980); by
+        /// default the largest extent of the domain.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relaxation_length: Option<f64>,
         /// Turbulence values of the backflow (stage 6).
         #[serde(default)]
         turbulence_intensity: Option<f64>,
@@ -779,6 +842,14 @@ pub enum BoundaryCondition {
         /// Treatment of the faces where the flow enters.
         #[serde(default)]
         backflow: Backflow,
+        /// Total temperature T₀ (K) of the gas that enters through the
+        /// outlet (backflow) in the all-speed form (step 33, stage AS3):
+        /// the given pressure is then the total pressure of the backflow
+        /// and its static values follow by the isentropic relations.
+        /// Without it the backflow takes `[boundary.<name>.energy]
+        /// temperature` or the temperature of the cell.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total_temperature: Option<f64>,
         /// Turbulence values of the backflow (stage 6).
         #[serde(default)]
         turbulence_intensity: Option<f64>,
@@ -839,6 +910,69 @@ pub enum BoundaryCondition {
 }
 
 impl BoundaryCondition {
+    /// `total_temperature` (K) of a total-pressure inlet or of the
+    /// backflow of an outlet (the all-speed form, step 33).
+    pub fn total_temperature(&self) -> Option<f64> {
+        match self {
+            Self::TotalPressureInlet {
+                total_temperature, ..
+            }
+            | Self::StaticPressureOutlet {
+                total_temperature, ..
+            }
+            | Self::TotalPressureOutlet {
+                total_temperature, ..
+            } => *total_temperature,
+            _ => None,
+        }
+    }
+
+    /// `non_reflecting` with its `relaxation_length` (`None`: the default
+    /// length) on a static-pressure inlet or outlet (the all-speed form,
+    /// step 33); `None` without it.
+    pub fn non_reflecting(&self) -> Option<Option<f64>> {
+        match self {
+            Self::StaticPressureInlet {
+                non_reflecting: true,
+                relaxation_length,
+                ..
+            }
+            | Self::StaticPressureOutlet {
+                non_reflecting: true,
+                relaxation_length,
+                ..
+            } => Some(*relaxation_length),
+            _ => None,
+        }
+    }
+
+    /// True for a velocity inlet with `pressure`: the supersonic inflow of
+    /// the all-speed form (step 33, stage AS3c), which gives the whole
+    /// state at the boundary.
+    pub fn is_supersonic_inlet(&self) -> bool {
+        matches!(
+            self,
+            Self::VelocityInlet {
+                pressure: Some(_),
+                ..
+            }
+        )
+    }
+
+    /// True when the condition gives `relaxation_length`.
+    pub fn has_relaxation_length(&self) -> bool {
+        matches!(
+            self,
+            Self::StaticPressureInlet {
+                relaxation_length: Some(_),
+                ..
+            } | Self::StaticPressureOutlet {
+                relaxation_length: Some(_),
+                ..
+            }
+        )
+    }
+
     /// The `type` name.
     pub fn type_name(&self) -> &'static str {
         match self {
@@ -1259,6 +1393,7 @@ impl BoundaryCondition {
             BoundaryCondition::VelocityInlet {
                 velocity,
                 normal_velocity,
+                pressure,
                 ..
             } => {
                 if let Some(u) = velocity {
@@ -1266,6 +1401,9 @@ impl BoundaryCondition {
                 }
                 if let Some(u) = normal_velocity {
                     v.normal_velocity = Some(one(u, "normal_velocity", field)?);
+                }
+                if let Some(p) = pressure {
+                    v.pressure = Some(one(p, "pressure", field)?);
                 }
             }
             BoundaryCondition::MassFlowInlet { mass_flow, .. } => {
@@ -1305,12 +1443,17 @@ impl BoundaryCondition {
         }
     }
 
-    /// The prescribed pressure or total pressure at `x`.
+    /// The prescribed pressure or total pressure at `x` (of a velocity
+    /// inlet: the static pressure of a supersonic inflow, if given).
     pub fn pressure_at(&self, vals: Option<&Values>, x: [f64; 3], t: f64) -> f64 {
         let p = vals.and_then(|v| v.pressure.as_ref());
         match self {
             BoundaryCondition::StaticPressureInlet { pressure, .. }
-            | BoundaryCondition::StaticPressureOutlet { pressure, .. } => sval(pressure, p, x, t),
+            | BoundaryCondition::StaticPressureOutlet { pressure, .. }
+            | BoundaryCondition::VelocityInlet {
+                pressure: Some(pressure),
+                ..
+            } => sval(pressure, p, x, t),
             BoundaryCondition::TotalPressureInlet { total_pressure, .. }
             | BoundaryCondition::TotalPressureOutlet { total_pressure, .. } => {
                 sval(total_pressure, p, x, t)
@@ -1634,6 +1777,12 @@ pub struct CheckContext {
     /// A volume source drives a flow: the phase change of a
     /// volume-of-fluid case (MP2) pushes the fluid out of an outlet.
     pub volume_source: bool,
+    /// The all-speed compressible form (step 33): the pressure level of a
+    /// domain without a pressure boundary follows from its mass. In a
+    /// transient case the mass may change, so the domain needs neither a
+    /// balanced inflow nor a reference cell; a steady case keeps the mass
+    /// of its start state.
+    pub compressible: bool,
 }
 
 /// How the flow through a periodic pair is driven (D29).
@@ -2441,7 +2590,16 @@ pub fn check<'a>(
             })
             .map(String::as_str)
             .collect();
-        if scale_q > 0.0 && net.abs() > 1e-9 * scale_q && wall_net.abs() > 1e-9 * scale_q {
+        if ctx.compressible && ctx.transient {
+            push(
+                Level::Note,
+                diag::BC_REFERENCE_CELL,
+                None,
+                "no pressure boundary: with `[energy] density = \"compressible\"` the pressure \
+                 level follows from the mass in the domain (no reference cell)"
+                    .into(),
+            );
+        } else if scale_q > 0.0 && net.abs() > 1e-9 * scale_q && wall_net.abs() > 1e-9 * scale_q {
             push(
                 Level::Error,
                 diag::BC_WALL_MASS_CLOSED,
@@ -2473,6 +2631,16 @@ pub fn check<'a>(
                     net.abs(),
                     if net < 0.0 { "into" } else { "out of" }
                 ),
+            );
+        } else if ctx.compressible {
+            push(
+                Level::Note,
+                diag::BC_REFERENCE_CELL,
+                None,
+                "no pressure boundary: with `[energy] density = \"compressible\"` the steady \
+                 domain keeps the mass of its start state and the pressure level follows from \
+                 it (the reference cell fixes the pressure correction only)"
+                    .into(),
             );
         } else {
             push(
@@ -2714,8 +2882,15 @@ pub fn arrays<'a>(
                         set_ub(wall);
                     }
                 }
-                BoundaryCondition::VelocityInlet { .. } => {
+                BoundaryCondition::VelocityInlet { pressure, .. } => {
                     set_ub(inlet_velocity(bc, vals, geo, f, at, &ext).unwrap_or([0.0; 3]));
+                    // a supersonic inflow (step 33, stage AS3c): the
+                    // pressure of the face is given too; the flux stays
+                    // that of the velocity
+                    if pressure.is_some() {
+                        a.pb_rule[fb] = PB_FIXED;
+                        a.pset[fb] = bc.pressure_at(vals, xf, at.t);
+                    }
                 }
                 BoundaryCondition::MassFlowInlet { .. } => {
                     let mass_flow = bc.mass_flow_at(vals, at.t);

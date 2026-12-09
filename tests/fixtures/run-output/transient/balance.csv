@@ -1,0 +1,30 @@
+# format = "foehncraft-balance"
+# version = 2
+# foehncraft = "1.6.0"
+# case = "transient_cylinder_monitors"
+# solve = "transient"
+# index = "step"
+#
+# [columns]
+# step                  = { role = "index", label = "Time step", group = "index" }
+# time                  = { role = "time", unit = "s", label = "Simulated time", group = "time" }
+# mass_outflow          = { unit = "kg/s", label = "Net mass flow out of the domain", group = "balance" }
+# mass_relative         = { unit = "-", label = "Mass imbalance over the largest mass flow", group = "balance" }
+# kinetic_energy        = { unit = "J", label = "Kinetic energy in the domain", group = "balance" }
+# storage               = { unit = "W", label = "Change of the kinetic energy", group = "balance" }
+# boundary_power        = { unit = "W", label = "Power of the boundaries", group = "balance" }
+# body_force_power      = { unit = "W", label = "Power of the body forces", group = "balance" }
+# viscous_dissipation   = { unit = "W", label = "Viscous dissipation", group = "balance" }
+# numerical_dissipation = { unit = "W", label = "Numerical dissipation", group = "balance" }
+# numerical_relative    = { unit = "-", label = "Numerical dissipation over the viscous one", group = "balance" }
+# pressure_dissipation  = { unit = "W", label = "Dissipation of the pressure coupling", group = "balance" }
+# scheme_dissipation    = { unit = "W", label = "Dissipation of the convection scheme", group = "balance" }
+step,time,mass_outflow,mass_relative,kinetic_energy,storage,boundary_power,body_force_power,viscous_dissipation,numerical_dissipation,numerical_relative,pressure_dissipation,scheme_dissipation
+1,5e-4,1.2967925344664621e-14,1.9805792031084834e-14,1.667819566539927e-3,3.335639133079854e0,3.2455456019840967e0,0e0,4.46332461441422e-3,-9.455685571017147e-2,-2.830409154838919e-2,-9.790581987280644e-2,3.348964162634971e-3
+2,1.0999999999999998e-3,-8.717072202957254e-14,-1.4172305607812306e-13,1.5711507594949115e-3,-1.6111467840835922e-1,1.4205828491856163e0,0e0,6.992906342477955e-3,1.5747046212514977e0,9.959874600424248e-1,-1.6008506173804515e-1,1.7347896829895428e0
+3,1.8199999999999998e-3,-9.394221511804801e-14,-1.5235985357946268e-13,1.8270612197111454e-3,3.554311947447693e-1,-1.5744294499593499e0,0e0,6.029576060030018e-3,-1.935890220764149e0,-1.232647272118712e0,-1.250829532265545e-1,-1.8108072675375946e0
+4,2.6839999999999998e-3,-1.5387864593652267e-14,-2.125575374360115e-14,1.8468617611637108e-3,2.2917293347876677e-2,1.6529332644483272e-1,0e0,5.716645435595082e-3,1.3665938766136096e-1,5.468937765109179e-1,-7.709065773865406e-2,2.1375004540001502e-1
+5,3.7208e-3,2.932376563791195e-14,3.6578783801481574e-14,1.925713104909224e-3,7.605260777923725e-2,-4.913360884804821e-2,0e0,5.404934888898658e-3,-1.305911515161841e-1,-1.7171160244137764e0,-3.311648650419909e-2,-9.747466501198501e-2
+6,4.810214883408164e-3,-2.567043799750479e-14,-3.068003462970641e-14,1.9353160033908114e-3,8.814730391368724e-3,2.0947125149210655e-2,0e0,5.215845548375465e-3,6.916549209466464e-3,1.152656939167324e-1,-2.660900428801316e-2,3.352555349747963e-2
+7,5.910638561876125e-3,4.4695150358542435e-15,5.359551802805602e-15,1.9322030129294441e-3,-2.8289017423736287e-3,-1.314507249245836e-2,0e0,4.947657743097073e-3,-1.5263828493181801e-2,-9.659247073062235e-1,-9.590359813391276e-3,-5.673468679790525e-3
+8,7.023762824564411e-3,-2.940356291780688e-15,-3.667455732297871e-15,1.9034058370962054e-3,-2.5870584981852046e-2,-8.526836155477736e-3,0e0,4.646669478565134e-3,1.2697079347809177e-2,4.907921238238737e-1,1.5800019949828775e-3,1.1117077352826299e-2

@@ -32,7 +32,7 @@ F = "examples/cases/flow/"
 
 FLOW = {
     "linux-1": [
-        "cavity_re100", "cavity_re100_columns", "cavity_re100_energy", "cavity_re100_log_steps", "cavity_re100_schedule", "cavity_re1000_poly3d", "couette_hex",
+        "cavity_re100", "cavity_re100_columns", "cavity_re100_energy", "cavity_re100_log_steps", "cavity_re100_schedule", "monitors_taylor_couette", "cavity_re1000_poly3d", "couette_hex",
         "couette_mixed", "couette_poly", "couette_tet", "channel_slip", "poiseuille_table",
         "couette_derived", "couette_viscosity", "couette_transpiration", "poiseuille_water",
         "pipe_gmsh_raw", "channel_heated", "channel_sst", "channel_keps", "channel_zeta_f",
@@ -98,7 +98,18 @@ FLOW = {
         # two fluids (L3, MP1); evaporation (MP2); the two-fluid columns (MP3, MP5)
         "vof_static_drop", "vof_stefan", "two_fluid_column", "two_fluid_column_three_phase",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
+        "engine_piston_bundle", "engine_piston_expression", "engine_piston_layer_events",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
+        # all-speed compressible flow (step 33, stages AS1 to AS4d and AS4b)
+        "sound_pulse_tube", "compressible_tube_filling", "cavity_re100_compressible",
+        "sound_burst_box", "gas_film_gap",
+        "nozzle_shock", "nozzle_plane", "compressible_tube_mass_inflow", "sound_pulse_open_tube",
+        "shock_tube_sod", "shock_tube_lax", "shock_tube_two_rarefactions", "shock_tube_strong",
+        "wedge_mach2", "expansion_corner_mach2",
+        "compressible_moving_mesh_free_stream", "compressible_piston_adiabatic",
+        "compressible_piston_shock", "compressible_piston_expansion", "vessel_emptying_nozzle",
+        "ranks_run_wedge_mach2",
+        "real_gas_shock_tube_co2", "real_gas_nozzle_co2", "real_gas_nozzle_plane_co2",
     ],
     "long": [
         # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3);

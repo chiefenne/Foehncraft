@@ -173,7 +173,7 @@ fn taylor_green_ledger_falls_with_the_mesh() {
             k.scheme_dissipation,
         ));
         let csv = std::fs::read_to_string(d.join("balance.csv")).unwrap();
-        assert!(csv.starts_with("# format foehncraft-balance 1"));
+        assert!(csv.starts_with("# format = \"foehncraft-balance\"\n# version = 2\n"));
         assert_eq!(
             csv.lines().filter(|l| !l.starts_with('#')).count(),
             1 + n * 5 / 8
@@ -290,6 +290,7 @@ fn restart_geometry_round_trip() {
         volumes: vec![vec![1.0; n], vec![0.5; n]],
         swept: vec![vec![0.25; r.face_id.len()]],
         volume_ratio: Some([0.5, 2.0]),
+        epoch: Some(3),
     };
     r.geometry = Some(g.clone());
     let f = d.join("geometry.h5");

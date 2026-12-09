@@ -1,0 +1,24 @@
+# format = "foehncraft-balance"
+# version = 2
+# foehncraft = "1.6.0"
+# case = "steady_cavity_monitors"
+# solve = "steady"
+# index = "iteration"
+#
+# [columns]
+# iteration             = { role = "index", label = "Outer iteration", group = "index" }
+# mass_outflow          = { unit = "kg/s", label = "Net mass flow out of the domain", group = "balance" }
+# mass_relative         = { unit = "-", label = "Mass imbalance over the largest mass flow", group = "balance" }
+# kinetic_energy        = { unit = "J", label = "Kinetic energy in the domain", group = "balance" }
+# storage               = { unit = "W", label = "Change of the kinetic energy", group = "balance" }
+# boundary_power        = { unit = "W", label = "Power of the boundaries", group = "balance" }
+# body_force_power      = { unit = "W", label = "Power of the body forces", group = "balance" }
+# viscous_dissipation   = { unit = "W", label = "Viscous dissipation", group = "balance" }
+# numerical_dissipation = { unit = "W", label = "Numerical dissipation", group = "balance" }
+# numerical_relative    = { unit = "-", label = "Numerical dissipation over the viscous one", group = "balance" }
+# pressure_dissipation  = { unit = "W", label = "Dissipation of the pressure coupling", group = "balance" }
+# scheme_dissipation    = { unit = "W", label = "Dissipation of the convection scheme", group = "balance" }
+iteration,mass_outflow,mass_relative,kinetic_energy,storage,boundary_power,body_force_power,viscous_dissipation,numerical_dissipation,numerical_relative,pressure_dissipation,scheme_dissipation
+20,0e0,0e0,1.6875088028165952e-3,0e0,7.941758320276547e-3,0e0,7.658386271601085e-3,2.833720486754617e-4,3.568127324549385e-2,3.055532470313431e-4,-2.2181198355881386e-5
+40,0e0,0e0,1.8471067660254207e-3,0e0,7.883916477628216e-3,0e0,7.698639632984008e-3,1.8527684464420772e-4,2.35006097756056e-2,3.0524311070565473e-4,-1.1996626606144701e-4
+40,0e0,0e0,1.8471067660254207e-3,0e0,7.883916477628216e-3,0e0,7.698639632984008e-3,1.8527684464420772e-4,2.35006097756056e-2,3.0524311070565473e-4,-1.1996626606144701e-4

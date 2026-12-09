@@ -10,7 +10,7 @@
 
 ---
 
-> **Status: release 1.7.0.** Incompressible and low-Mach flow, laminar and
+> **Status: release 2.0.0.** Incompressible, low-Mach and all-speed compressible flow, laminar and
 > RANS, the energy equation, conjugate heat transfer with several fluids and
 > solids, buoyancy and rotating machinery, on CPUs and NVIDIA GPUs and on
 > several MPI ranks, with the first multiphysics modules: Lagrangian sprays,
@@ -121,10 +121,10 @@ slips and the refusals of the action table:
 
 - **Meshes.** Polyhedral cells in 2D and 3D, read from Gmsh, SU2, CGNS, OpenFOAM, Fluent `.msh`, VTK and VTKHDF.
 - **Flow.** Steady and transient; SIMPLEC, PISO and a coupled solver; RANS from k-ω SST to k-ε-ζ-f₀, with model-correction fields (production multiplier and sources) for learned or inferred corrections.
-- **Heat.** The energy equation, conjugate heat transfer with several fluids and solids (also as one periodic module of a long exchanger), heat pipes with a wick and evaporation and condensation at its surface, buoyancy, low-Mach density, Monte Carlo radiation, also across the gas gaps of a conjugate case with its cost held by a target error and of H₂O/CO₂ flue gas by the weighted sum of grey gases, and an offline line-by-line reference of gas spectra (HITRAN/HITEMP lists, exact slab, spectral Monte Carlo, k-distribution tables, FSCK slab, own WSGG fit, SLW slab and ALBDF tables, FSCK and SLW look-up tables over temperature and mole fractions, multi-group FSCK for hot gas in front of cold gas, which the gas of a conjugate case can radiate by; tables of real flue gas built from HITEMP ship with the examples).
-- **More physics.** Rotating machinery (moving frame, sliding mesh), Lagrangian sprays with evaporation and condensation (water and fuel liquids, 1/3-rule film, high-pressure droplet surface), breakup and drop collisions, fog that nucleates in a supersaturated gas (moments of the droplet sizes, QMOM), multi-hole injectors described by their mounting and holes and drawn as standard or own tips, species and reacting flows (laminar, and turbulent with the eddy dissipation concept or model), water and steam (IAPWS-IF97) with boiler tube circuits coupled to the walls of a 3D flow, two fluids by the volume of fluid with evaporation and film boiling, dispersed bubbles by the two-fluid (Euler–Euler) model with any number of dispersed phases (sizes, air and steam, oil) and subcooled wall boiling (Kurul & Podowski, liquid and vapour temperatures), wet solid particles (sugar crystals and sugar-solution droplets drying in flash and spray dryers, stickiness and wall deposits), porous regions (with moist beds dried by humid air: sugar silos and batch dryers), immersed bodies (penalised or cut out of the mesh, primitive shapes and STL surfaces, wall functions on cut walls, conjugate heat transfer through cut cells, inlets and turning walls on cut bodies, near-body refinement with hanging-node faces), deforming meshes, linear structures.
+- **Heat.** The energy equation, conjugate heat transfer with several fluids and solids (also as one periodic module of a long exchanger), heat pipes with a wick and evaporation and condensation at its surface, buoyancy, low-Mach density, all-speed compressible flow in its first stages (a laminar ideal or real gas with the conservative total energy: sound waves, compression heating, gas films, total-state inlets, supersonic outlets and non-reflecting ends, a nozzle with a normal shock up to Mach 3.3, a shock flux that takes the ringing out of shocks, shock tubes against the exact Riemann solution, a supersonic inflow with a wedge and an expansion corner at Mach 2 against the oblique shock and the Prandtl–Meyer fan, deforming meshes with pistons that drive a shock and an expansion wave against their exact solutions and the work of the moving wall in the first law, a restart that continues bit for bit, a vessel that empties through a choked nozzle on its exact law, runs on several ranks byte for byte as one rank, and a real gas with the cubic equations of Peng–Robinson and Soave–Redlich–Kwong, carbon dioxide at 100 bar in a shock tube and a nozzle against the exact solutions of its equation, pressure solves whose preconditioner and iterations the solver chooses itself, and the GPU backends on one rank; step 33), Monte Carlo radiation, also across the gas gaps of a conjugate case with its cost held by a target error and of H₂O/CO₂ flue gas by the weighted sum of grey gases, and an offline line-by-line reference of gas spectra (HITRAN/HITEMP lists, exact slab, spectral Monte Carlo, k-distribution tables, FSCK slab, own WSGG fit, SLW slab and ALBDF tables, FSCK and SLW look-up tables over temperature and mole fractions, multi-group FSCK for hot gas in front of cold gas, which the gas of a conjugate case can radiate by; tables of real flue gas built from HITEMP ship with the examples).
+- **More physics.** Rotating machinery (moving frame, sliding mesh), Lagrangian sprays with evaporation and condensation (water and fuel liquids, 1/3-rule film, high-pressure droplet surface), breakup and drop collisions, fog that nucleates in a supersaturated gas (moments of the droplet sizes, QMOM), multi-hole injectors described by their mounting and holes and drawn as standard or own tips, species and reacting flows (laminar, and turbulent with the eddy dissipation concept or model), water and steam (IAPWS-IF97) with boiler tube circuits coupled to the walls of a 3D flow, two fluids by the volume of fluid with evaporation and film boiling, dispersed bubbles by the two-fluid (Euler–Euler) model with any number of dispersed phases (sizes, air and steam, oil) and subcooled wall boiling (Kurul & Podowski, liquid and vapour temperatures), wet solid particles (sugar crystals and sugar-solution droplets drying in flash and spray dryers, stickiness and wall deposits), porous regions (with moist beds dried by humid air: sugar silos and batch dryers), immersed bodies (penalised or cut out of the mesh, primitive shapes and STL surfaces, wall functions on cut walls, conjugate heat transfer through cut cells, inlets and turning walls on cut bodies, near-body refinement with hanging-node faces), deforming meshes (by an expression, or by a motion bundle of the mesher for engine in-cylinder flow, with a conservative hand-over of the solution between its epoch meshes where cell layers change, and a replay tool that checks a bundle without flow), linear structures.
 - **Balances.** Every run books mass, kinetic and thermal energy per boundary, region and module, and reports the energy in first-law form (in, out, sources, work, storage) for the domain and each fluid and solid; in a reacting flow the heat release of the reactions is a source row of its own, and the energy equation of a gas mixture conserves its sensible enthalpy h_s(T, Y), so a flame closes its first-law balance.
-- **Hardware.** CPUs and NVIDIA GPUs in one process; MPI ranks with results bitwise equal to one rank.
+- **Hardware.** CPUs and NVIDIA GPUs in one process; AMD GPUs (Instinct MI200/MI300/MI350, Radeon RX 6000 to 9000) through HIP with the same kernels (`--features hip`, built and checked, first runs on AMD hardware pending); MPI ranks with results bitwise equal to one rank.
 - **Driving it.** TOML case files, the `foehn` command, a Python package with a stepping API (the solver held in memory: advance n steps, fields in and out as arrays, snapshots) and a training-data export of whole studies (fields, face graph, manifest), field inversion of model corrections from measurements (ensemble Kalman, no adjoint needed), and an MCP server for AI assistants.
 
 **[The full list, with the evidence for each feature →](docs/features.md)** ·
@@ -345,6 +345,9 @@ target/release/foehn flow examples/cases/flow/taylor_green_bdf2.toml
 target/release/foehn flow examples/cases/flow/backstep_zeta_f0.toml
 target/release/foehn flow examples/cases/flow/impinging_jet.toml
 target/release/foehn flow examples/cases/flow/taylor_couette_mrf.toml
+target/release/foehn motion replay examples/bundles/piston_box --check-host
+target/release/foehn flow examples/cases/flow/engine_piston_bundle.toml
+target/release/foehn flow examples/cases/flow/engine_piston_layer_events.toml
 ```
 
 ## Connect an AI assistant (Claude, ChatGPT, others)
@@ -428,10 +431,11 @@ The [changelog](CHANGELOG.md) lists every release.
 | `foehncraft-flow` | incompressible flow: SIMPLEC and SIMPLE (steady), PISO with BDF2 and Crank–Nicolson (transient), the coupled algorithm, the Rhie–Chow interpolation, boundary conditions and their check, turbulence models and wall treatments, passive scalars and thermal wall functions, the moving reference frame and sliding meshes, torque and machine performance, restart and control files, probes and force coefficients, the flow device written once over a CPU or GPU executor, the `foehn flow` case, exact solutions, reference and benchmark data |
 | `foehncraft-bench` | gate G1: kernel benchmark, CPU backends |
 | `foehncraft-cuda` | all NVIDIA GPU code (D60): the flow executor, the scalar and multigrid backend, the radiation transport, water and steam states, the G1 backends with the CUDA C reference |
+| `foehncraft-hip` | all AMD GPU code (D60, L16): the same backends on the HIP runtime, loaded at run time, and the G1 backends with the CUDA C reference compiled by HIPRTC |
 | `foehncraft-tools` | the tool registry (D196): every engine function as a typed tool with a stable id, its JSON schemas, the catalogue and `call` by id, what a call would write and the action table of agent calls (D198); the front ends call it |
 | `foehncraft-cli` | the `foehn` command, with the MCP server `foehn mcp` |
 | `foehncraft-py` | the Python package `foehncraft` (in `python/`) |
-| `gpu/ptx-kernels` | the kernels compiled to NVIDIA PTX (nightly toolchain) |
+| `gpu/ptx-kernels` | the kernels compiled to NVIDIA PTX and to AMD code objects (nightly toolchain) |
 
 ## How it is built
 
@@ -482,7 +486,7 @@ Innsbruck since the early twentieth century. The command is `foehn`.
 
 ## Contributing
 
-The project is at release 1.7.0 and has one maintainer. Comments on the
+The project is at release 2.0.0 and has one maintainer. Comments on the
 requirements are welcome as GitHub issues. [CONTRIBUTING.md](CONTRIBUTING.md)
 has the rules every pull request follows, among them that it keeps this
 README and the documentation up to date with what it changes.

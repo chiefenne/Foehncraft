@@ -93,6 +93,17 @@ const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "foehncraft-hip",
+        &[
+            "foehncraft-core",
+            "foehncraft-kernels",
+            "foehncraft-fv",
+            "foehncraft-flow",
+            "foehncraft-bench",
+            "foehncraft-radiation",
+        ],
+    ),
+    (
         "foehncraft-tools",
         &[
             "foehncraft-core",
@@ -110,8 +121,8 @@ const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     // The front ends. `foehncraft-flow` for its types (diagnostics, build
-    // information, interrupts), `foehncraft-cuda` to register the GPU
-    // backends, `foehncraft-fv` only for the hypre library directory its
+    // information, interrupts), `foehncraft-cuda` and `foehncraft-hip` to
+    // register the GPU backends, `foehncraft-fv` only for the hypre library directory its
     // build script reports to the CLI's build script (no calls: the
     // crate paths of FORBIDDEN_PATHS are refused in the sources).
     (
@@ -120,6 +131,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
             "foehncraft-tools",
             "foehncraft-flow",
             "foehncraft-cuda",
+            "foehncraft-hip",
             "foehncraft-fv",
         ],
     ),

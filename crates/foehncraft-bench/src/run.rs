@@ -12,9 +12,11 @@ use std::collections::BTreeMap;
 pub const G1_LIMIT: f64 = 1.10;
 
 /// Candidate and reference backend pairs judged by G1.
-pub const PAIRS: [(&str, &str); 2] = [
+pub const PAIRS: [(&str, &str); 3] = [
     ("cpu-threads", "cpu-native"),
     ("cuda-rust", "cuda-reference"),
+    // AMD (L16): the same reference source, compiled by HIPRTC
+    ("hip-rust", "hip-reference"),
 ];
 
 /// Runs a G1 case. `log` receives progress lines.

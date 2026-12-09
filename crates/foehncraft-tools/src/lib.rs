@@ -34,6 +34,7 @@ pub mod journal;
 pub mod markdown;
 pub mod materials;
 pub mod mesh;
+pub mod motion;
 pub mod mpi;
 pub mod post;
 pub mod radiation;
@@ -41,6 +42,7 @@ pub mod session;
 pub mod spray;
 pub mod structure;
 pub mod study;
+pub mod suite;
 pub mod system;
 
 /// Format of the result envelope.
@@ -90,6 +92,10 @@ pub enum Category {
     Radiation,
     /// Flow sessions: the stepping API (D105).
     Session,
+    /// Motion bundles of moving meshes (engine stage EN0).
+    Motion,
+    /// The benchmark suite (benchmarks/README.md).
+    Bench,
 }
 
 impl Category {
@@ -114,6 +120,8 @@ impl Category {
             Self::Spray => "spray",
             Self::Radiation => "radiation",
             Self::Session => "session",
+            Self::Motion => "motion",
+            Self::Bench => "bench",
         }
     }
 }
@@ -413,6 +421,8 @@ pub fn registry() -> Vec<Entry> {
         entry::<expression::Eval>(),
         entry::<mesh::Process>(),
         entry::<mesh::SurfaceCheck>(),
+        entry::<motion::Replay>(),
+        entry::<motion::Example>(),
         entry::<flow::Run>(),
         entry::<flow::Read>(),
         entry::<flow::Page>(),
@@ -441,6 +451,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<study::Scalar>(),
         entry::<study::Poisson>(),
         entry::<study::G1>(),
+        entry::<suite::Suite>(),
         entry::<journal::Replay>(),
         entry::<chemistry::Reactor>(),
         entry::<chemistry::Equilibrium>(),

@@ -1,0 +1,107 @@
+# A uniform gas stream on a mesh that swings stays uniform (step 33, stage
+# AS4, check V7a): free-stream preservation with the all-speed form.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/compressible_moving_mesh_free_stream.toml
+#
+# The channel of `motion_free_stream.toml` (stage MS0, check MS0.1): 1 m ×
+# 0.5 m of perturbed hexahedra between two symmetry planes, here with an
+# ideal gas at 101 325 Pa and 300 K that flows at 100 m/s (Mach 0.29)
+# from the inlet to the outlet. The inner nodes swing back and forth by
+# up to 3 cm, 2000 times per second: the faces move at up to 377 m/s,
+# faster than the gas and faster than sound, so the flow relative to many
+# faces is supersonic and their density is the upwind-biased one of stage
+# AS3.
+#
+# Every face sweeps a volume in every step. The swept volumes of a cell
+# add up to its change of volume exactly (the space conservation law), the
+# continuity holds d(ρV)/dt + Σ (ṁ − ρ Ḟ) and the total energy takes the
+# work of the pressure on the moving faces, Σ p Ḟ, against d(pV)/dt. So
+# the uniform state is a solution of the discrete equations on the moving
+# mesh: velocity, pressure and temperature stay uniform to round-off
+# (measured 2·10⁻¹² m/s, 5·10⁻¹⁰ Pa and 9·10⁻¹³ K on the two lines of the
+# output after 50 steps; the test asserts 10⁻⁸ m/s, 10⁻⁷ Pa and 10⁻¹⁰ K).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.5, 0.05]
+cells = [20, 10, 1]
+perturb = 0.2
+
+[constants]
+amp = 0.03
+freq = 12566.370614359172   # 2π/0.5 ms
+
+[mesh_motion]
+displacement = [
+  "amp * sin(pi * x) * sin(4 * pi * y) * sin(freq * t)",
+  "amp * sin(2 * pi * x) * sin(2 * pi * y) * sin(freq * t)",
+  0.0,
+]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[initial]
+velocity = [100.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [100.0, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 1e-5
+end_time = 5e-4
+
+[solver]
+outer_iterations = 3
+
+[verification]
+require_convergence = false
+
+# two lines along the channel: the check reads the uniform state on them
+[[output.lines]]
+name = "lower"
+from = [0.01, 0.13, 0.025]
+to = [0.99, 0.13, 0.025]
+points = 40
+
+[[output.lines]]
+name = "upper"
+from = [0.01, 0.38, 0.025]
+to = [0.99, 0.38, 0.025]
+points = 40
+
+[output]
+wall_csv = false

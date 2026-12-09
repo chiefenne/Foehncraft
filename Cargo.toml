@@ -13,18 +13,19 @@ members = [
     "crates/foehncraft-opt",
     "crates/foehncraft-bench",
     "crates/foehncraft-cuda",
+    "crates/foehncraft-hip",
     "crates/foehncraft-tools",
     "crates/foehncraft-cli",
     "xtask",
 ]
-# Built separately with the nightly toolchain for the NVIDIA PTX target
-# (see gpu/ptx-kernels/README.md).
+# Built separately with the nightly toolchain for the NVIDIA PTX and AMD
+# amdgcn targets (see gpu/ptx-kernels/README.md).
 # The Python bindings need a Python interpreter to build (python/,
 # built with maturin); the solver crates build and test without one.
 exclude = ["gpu/ptx-kernels", "crates/foehncraft-py"]
 
 [workspace.package]
-version = "1.7.0"
+version = "2.0.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -32,20 +33,21 @@ repository = "https://github.com/chiefenne/Foehncraft"
 authors = ["Andreas Ennemoser"]
 
 [workspace.dependencies]
-foehncraft-core = { path = "crates/foehncraft-core", version = "1.7.0" }
-foehncraft-kernels = { path = "crates/foehncraft-kernels", version = "1.7.0" }
-foehncraft-parallel = { path = "crates/foehncraft-parallel", version = "1.7.0" }
-foehncraft-mesh = { path = "crates/foehncraft-mesh", version = "1.7.0", default-features = false }
-foehncraft-radiation = { path = "crates/foehncraft-radiation", version = "1.7.0", default-features = false }
-foehncraft-structure = { path = "crates/foehncraft-structure", version = "1.7.0", default-features = false }
-foehncraft-circuits = { path = "crates/foehncraft-circuits", version = "1.7.0" }
-foehncraft-opt = { path = "crates/foehncraft-opt", version = "1.7.0" }
-foehncraft-fv = { path = "crates/foehncraft-fv", version = "1.7.0", default-features = false }
-foehncraft-particles = { path = "crates/foehncraft-particles", version = "1.7.0", default-features = false }
-foehncraft-flow = { path = "crates/foehncraft-flow", version = "1.7.0", default-features = false }
-foehncraft-bench = { path = "crates/foehncraft-bench", version = "1.7.0" }
-foehncraft-cuda = { path = "crates/foehncraft-cuda", version = "1.7.0" }
-foehncraft-tools = { path = "crates/foehncraft-tools", version = "1.7.0", default-features = false }
+foehncraft-core = { path = "crates/foehncraft-core", version = "2.0.0" }
+foehncraft-kernels = { path = "crates/foehncraft-kernels", version = "2.0.0" }
+foehncraft-parallel = { path = "crates/foehncraft-parallel", version = "2.0.0" }
+foehncraft-mesh = { path = "crates/foehncraft-mesh", version = "2.0.0", default-features = false }
+foehncraft-radiation = { path = "crates/foehncraft-radiation", version = "2.0.0", default-features = false }
+foehncraft-structure = { path = "crates/foehncraft-structure", version = "2.0.0", default-features = false }
+foehncraft-circuits = { path = "crates/foehncraft-circuits", version = "2.0.0" }
+foehncraft-opt = { path = "crates/foehncraft-opt", version = "2.0.0" }
+foehncraft-fv = { path = "crates/foehncraft-fv", version = "2.0.0", default-features = false }
+foehncraft-particles = { path = "crates/foehncraft-particles", version = "2.0.0", default-features = false }
+foehncraft-flow = { path = "crates/foehncraft-flow", version = "2.0.0", default-features = false }
+foehncraft-bench = { path = "crates/foehncraft-bench", version = "2.0.0" }
+foehncraft-cuda = { path = "crates/foehncraft-cuda", version = "2.0.0" }
+foehncraft-hip = { path = "crates/foehncraft-hip", version = "2.0.0" }
+foehncraft-tools = { path = "crates/foehncraft-tools", version = "2.0.0", default-features = false }
 rayon = "1.12"
 clap = { version = "4.6", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -60,6 +62,9 @@ hdf5-metno = { version = "0.15", features = ["static", "zlib"] }
 ndarray = { version = "0.17", default-features = false }
 metis = "0.2"
 cudarc = { version = "0.19", default-features = false }
+# The HIP runtime of the AMD backend, opened at run time (L16); already a
+# dependency of cudarc. ISC licence.
+libloading = "0.9"
 schemars = "1.2"
 # The hashes of output files in result.json (D84, maintainer's choice
 # 2026-11-24): CC0-1.0 OR Apache-2.0, with rayon (already a dependency).

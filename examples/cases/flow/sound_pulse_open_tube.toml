@@ -1,0 +1,97 @@
+# A sound pulse leaves a tube through non-reflecting outlets (step 33,
+# stage AS3).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/sound_pulse_open_tube.toml
+#
+# The tube of sound_pulse_tube.toml (an ideal gas with the molar mass of
+# air at 300 K and 101 325 Pa, a pressure pulse of 100 Pa in the middle
+# that splits into two pulses of 50 Pa), with both ends open to the
+# pressure of the gas. The pulses reach the ends after 1.44 ms; the run
+# ends at 2.2 ms, when the exact solution of the open tube is a gas at
+# rest again.
+#
+# A fixed pressure at an open end sends every wave back with the opposite
+# sign: without `non_reflecting` the tube holds two pulses of −50 Pa at
+# the end of the run (the run lists it, CMP007). `non_reflecting = true`
+# lets the pressure of the boundary follow the wave that arrives (Poinsot
+# & Lele 1992) and pulls it back to the given pressure over the time a
+# wave takes for `relaxation_length` (Rudy & Strikwerda 1980; the default
+# is the largest extent of the domain, 1 m here): 2.4 % of the pulse come
+# back, +1.2 and −0.7 Pa are left in the tube. A shorter length holds the
+# pressure closer and reflects more.
+#
+# The error norms of the velocity in `flow.json` are those against the
+# solution of d'Alembert for an endless tube, over the velocity of the
+# pulse: 0.024 is the share that came back. The pressure norm has no
+# meaning here (the exact pressure has no range once the pulses left).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.0025, 0.0025]
+cells = [400, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[analytic]
+type = "sound-pulse"
+amplitude = 100.0          # Pa
+width = 0.05               # m
+centre = 0.5               # m
+sound_speed = 347.20075    # m/s, √(γ R T/M): isentropic (the total energy of stage AS2)
+
+[initial]
+from_analytic = true
+
+[boundary.xmin]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+non_reflecting = true
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 2.0e-6
+end_time = 2.2e-3
+
+[solver]
+outer_iterations = 3
+outer_tolerance = 1e-10
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false

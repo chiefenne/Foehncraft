@@ -1,0 +1,106 @@
+# The shock tube of Lax (step 33, stage AS3b, check V2).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/shock_tube_lax.toml
+#
+# The tube of shock_tube_sod.toml with the two states of Lax (1954) in the
+# units of that tube (101 325 Pa, 1.1766 kg/m^3, 293.45 m/s): the gas on the
+# left at 3.528 times the pressure, 0.445 times the density (2378 K) and
+# moving at 204.8 m/s, the gas on the right at 0.571 times the pressure
+# and half the density (342.6 K) at rest. The contact surface is strong:
+# the density rises by a factor of 3.8 across it, at one pressure and one
+# velocity. The left end is an inlet with the state of the left gas, the
+# right end a wall; the run ends at 0.477 ms, before a wave reaches an end.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.0025, 0.0025]
+cells = [400, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air, constant heat capacities, nearly inviscid"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 1.0e-6
+viscosity = 1.0e-7
+
+[fluid]
+material = "gas"
+temperature = 2378.427
+operating_pressure = 357474.6
+
+[flow]
+convection = true
+
+[energy]
+initial = 2378.427
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+# the two states and the exact solution; R = 8.314462618/0.0289647 J/(kg K),
+# gamma = c_p/(c_p - R) of the gas above
+[analytic]
+type = "shock-tube"
+position = 0.5
+left_pressure = 357474.6
+left_temperature = 2378.427
+left_velocity = 204.8267
+right_pressure = 57856.575
+right_temperature = 342.6
+gas_constant = 287.0550228
+heat_capacity_ratio = 1.3998287
+
+[initial]
+from_analytic = true
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [204.8267, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 2378.427
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 5e-07
+end_time = 0.000477
+
+# a time step with a shock: outer iterations until the step has converged
+# (section 9.5 of the step page). The momentum relaxation below is the
+# setting of stage AS3b; since stage AS4c the step converges without it,
+# in fewer iterations (section 9.8)
+[solver]
+outer_iterations = 25
+outer_tolerance = 1e-8
+
+[solver.momentum]
+relaxation = 0.7
+
+[verification]
+require_convergence = false
+
+[[output.lines]]
+name = "axis"
+from = [0.00125, 0.00125, 0.00125]
+to = [0.99875, 0.00125, 0.00125]
+points = 400
+
+[output]
+wall_csv = false

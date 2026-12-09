@@ -44,6 +44,18 @@ FUEL = "Y_NC12H26"
 XMAX, YMAX = 30.0, 8.0
 
 
+
+def _comment_lines(path):
+    """The `#` lines at the top of a CSV table of the solver (D425: a TOML
+    block of any length; before: two lines)."""
+    n = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.startswith("#"):
+                break
+            n += 1
+    return n
+
 def plane(path):
     """The cells of the first layer above z = zmin as quads in (x, y), and
     their cell fields."""
@@ -84,7 +96,7 @@ def parcels(run):
 
 
 def history(run):
-    csv = np.genfromtxt(os.path.join(run, "spray.csv"), delimiter=",", names=True, comments=None, skip_header=2)
+    csv = np.genfromtxt(os.path.join(run, "spray.csv"), delimiter=",", names=True, comments=None, skip_header=_comment_lines(os.path.join(run, "spray.csv")))
     out = {}
     # numpy drops the dots and dashes of the column names
     for key, col in [("t", "time"), ("ll", "sprayaliquid_length_1_m"), ("vp", "sprayavapour_penetration_m")]:

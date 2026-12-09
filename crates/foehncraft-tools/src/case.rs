@@ -41,10 +41,11 @@ pub struct FlowInput {
     /// `time.steps`).
     #[serde(default)]
     pub end_time: Option<f64>,
-    /// Where the flow loop runs: cpu or cuda (overrides `run.backend`).
+    /// Where the flow loop runs: cpu, cuda or hip (overrides `run.backend`).
     #[serde(default)]
     pub backend: Option<String>,
-    /// PTX module of the cuda backend (overrides `run.ptx`).
+    /// Kernel module of the GPU backend: PTX for cuda, code objects for hip
+    /// (overrides `run.ptx`).
     #[serde(default)]
     pub ptx: Option<PathBuf>,
     /// Solve on this number of ranks (overrides `run.rank_count`, MPI step
@@ -151,6 +152,7 @@ impl Tool for Check {
             diagnostics: Vec::new(),
             estimate: None,
             operators: None,
+            monitors: Vec::new(),
         };
         match a.load(ctx) {
             Ok(case) => engine::check_case(
@@ -180,6 +182,9 @@ impl Tool for Check {
         }
         if let Some(e) = &rep.estimate {
             ctx.line(&estimate_text(e));
+        }
+        for l in &rep.monitors {
+            ctx.line(l);
         }
         ctx.line(if rep.ok {
             "the case can be run"

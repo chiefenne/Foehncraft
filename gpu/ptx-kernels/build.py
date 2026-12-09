@@ -1,8 +1,19 @@
-"""Builds the single-source kernels (G1, stages 2, 3 and 5) as a PTX module
-for NVIDIA GPUs.
+"""Builds the single-source kernels as a PTX module for NVIDIA GPUs, or as
+code objects for AMD GPUs (L16).
 
     python3 gpu/ptx-kernels/build.py            # PTX for sm_70 (Volta), JIT-compiled for newer GPUs
     python3 gpu/ptx-kernels/build.py sm_86      # PTX for a given architecture (rebuilds `core`)
+    python3 gpu/ptx-kernels/build.py --amd      # AMD code objects for every family of AMD_FAMILIES
+    python3 gpu/ptx-kernels/build.py --amd gfx1100 gfx942   # only these (any LLVM gfx name)
+
+AMD: unlike PTX, a code object runs only on the architecture it was built
+for, so one is built per family: Instinct MI200 (gfx90a), MI300 (gfx942),
+MI350 (gfx950) and the Radeon RX 6000, 7000 and 9000 series through LLVM's
+generic targets (code object version 6, ROCm 6.2 or newer). The HIP
+backend loads the first file the GPU accepts. Output:
+target/amdgcn-amd-amdhsa/release/foehncraft_amdgpu_kernels.<gfx>.hsaco, and
+next to it the LLVM IR (.ll) and assembly (.s) that
+`python3 -m tools.check.kernels --amd` checks (R10).
 
 Needs rustup; the nightly toolchain, the nvptx64-nvidia-cuda target and the
 llvm-bitcode-linker component are installed on first use
@@ -15,6 +26,7 @@ repository root (the default `run.rust_ptx` of the G1 case files).
 
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -42,10 +54,74 @@ flow_transposed_product
 particle_step
 radiation_transport
 chemistry_react
+motion_nodes motion_faces motion_cells
 """.split()
 
 
+AMD_FAMILIES = ["gfx90a", "gfx942", "gfx950", "gfx10-3-generic", "gfx11-generic", "gfx12-generic"]
+AMD_DIR = ROOT / "target/amdgcn-amd-amdhsa/release"
+
+
+def amd(archs) -> int:
+    """Builds one code object per architecture; returns 0 when all are built
+    and have every entry point."""
+    archs = archs or AMD_FAMILIES
+    extra = shlex.split(os.environ.get("CARGO_FEATURES", ""))
+    subprocess.run(["rustup", "component", "add", "rust-src", "--toolchain", "nightly"],
+                   cwd=HERE, check=True, stdout=subprocess.DEVNULL)
+    AMD_DIR.mkdir(parents=True, exist_ok=True)
+    for arch in archs:
+        flags = [f"-C target-cpu={arch}",
+                 # identical bodies (amg_to_f64, amg_from_f64) must stay two kernels
+                 "-Z merge-functions=disabled"]
+        if arch.endswith("-generic"):
+            flags.append("-C llvm-args=--amdhsa-code-object-version=6")
+        env = dict(os.environ, RUSTFLAGS=" ".join(flags))
+        # pin the nightly compiler itself: a stable rustc found first on PATH
+        # (or RUSTC in the environment) rejects -Z in the target probe
+        for var, tool in (("RUSTC", "rustc"), ("CARGO", "cargo")):
+            found = subprocess.run(["rustup", "which", "--toolchain", "nightly", tool],
+                                   capture_output=True, text=True, check=True)
+            env[var] = found.stdout.strip()
+        env.pop("RUSTC_WRAPPER", None)
+        tdir = ROOT / "target/amdgpu" / arch
+        # nightly cargo by name: a cargo on PATH that is not the rustup proxy
+        # (Homebrew, a distribution package) is the stable one and rejects -Z
+        cmd = ["rustup", "run", "nightly", "cargo", "rustc", "--release", "--target",
+               "amdgcn-amd-amdhsa", "-Zbuild-std=core",
+               "--target-dir", str(tdir)] + extra + ["--", "--emit=link,llvm-ir,asm"]
+        if subprocess.run(cmd, cwd=HERE, env=env).returncode != 0:
+            print(f"AMD build for {arch} failed", file=sys.stderr)
+            return 1
+        rel = tdir / "amdgcn-amd-amdhsa/release"
+        elf = rel / "foehncraft_ptx_kernels.elf"
+        out = AMD_DIR / f"foehncraft_amdgpu_kernels.{arch}.hsaco"
+        shutil.copyfile(elf, out)
+        for ext in ("ll", "s"):
+            found = sorted((rel / "build").rglob(f"foehncraft_ptx_kernels.{ext}"),
+                           key=lambda p: p.stat().st_mtime)
+            if found:
+                shutil.copyfile(found[-1], out.with_suffix(f".{ext}"))
+        asm = out.with_suffix(".s").read_text(encoding="utf-8", errors="replace")
+        missing = [k for k in ENTRIES if f".amdhsa_kernel {k}\n" not in asm]
+        if missing:
+            print(f"missing entry points in {out}: {' '.join(missing)}", file=sys.stderr)
+            return 1
+        print(f"wrote {out}")
+    return 0
+
+
+# The PTX ISA version an architecture needs where it is above the 7.0 that
+# the rustc NVPTX target writes by default (CUDA C++ Programming Guide,
+# PTX ISA release notes): an L4 or RTX 40 (sm_89) stops with "PTX version
+# 7.0 does not support target 'sm_89'" without it.
+PTX_ISA = {"sm_86": "ptx71", "sm_87": "ptx74", "sm_89": "ptx78", "sm_90": "ptx78",
+           "sm_100": "ptx86", "sm_101": "ptx86", "sm_120": "ptx87"}
+
+
 def main(argv) -> int:
+    if argv and argv[0] == "--amd":
+        return amd(argv[1:])
     arch = argv[0] if argv else ""
     extra = shlex.split(os.environ.get("CARGO_FEATURES", ""))
     cmd = ["cargo", "build", "--release", "--target", "nvptx64-nvidia-cuda",
@@ -55,6 +131,8 @@ def main(argv) -> int:
         subprocess.run(["rustup", "component", "add", "rust-src", "--toolchain", "nightly"],
                        cwd=HERE, check=True, stdout=subprocess.DEVNULL)
         env["RUSTFLAGS"] = f"-C target-cpu={arch}"
+        if arch in PTX_ISA:
+            env["RUSTFLAGS"] += f" -C target-feature=+{PTX_ISA[arch]}"
         cmd.append("-Zbuild-std=core")
     if subprocess.run(cmd + extra, cwd=HERE, env=env).returncode != 0:
         return 1

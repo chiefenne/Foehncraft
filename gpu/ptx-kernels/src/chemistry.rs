@@ -9,7 +9,7 @@ use crate::tid;
 use foehncraft_kernels::chemistry::{ReactArgs, react_entry};
 
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn chemistry_react(a: ReactArgs) {
+pub unsafe extern "gpu-kernel" fn chemistry_react(a: ReactArgs) {
     let i = tid();
     if (i as u64) < a.n_cells {
         // SAFETY: i < n_cells; the host sized state, work and stats for

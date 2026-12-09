@@ -139,6 +139,12 @@ enum Command {
         #[command(subcommand)]
         chemistry: ChemistryCmd,
     },
+    /// Motion bundles of moving meshes (engine stage EN0): replay a bundle
+    /// without flow, or write an example bundle.
+    Motion {
+        #[command(subcommand)]
+        motion: MotionCmd,
+    },
     /// Post-processing of a finished or stopped flow run.
     Post {
         #[command(subcommand)]
@@ -340,6 +346,79 @@ enum ChemistryCmd {
     Equilibrium(EquilibriumArgs),
 }
 
+#[derive(Subcommand)]
+enum MotionCmd {
+    /// Move a motion bundle through its cycle without flow, as a run
+    /// would, and check positive volumes, the space conservation law, the
+    /// certificate, the expected volumes and the transfer files of the
+    /// events (exit code 2 when a check fails).
+    Replay(MotionReplayArgs),
+    /// Write an example bundle: a box-shaped chamber with a piston on a
+    /// crank; one epoch, or several with layer events and their transfer
+    /// files (`--layers`).
+    Example(MotionExampleArgs),
+}
+
+#[derive(clap::Args)]
+struct MotionReplayArgs {
+    /// The bundle directory (with `motion.json`).
+    bundle: PathBuf,
+    /// Output directory for `replay.json`, `replay.csv` and the frames.
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Step between the replayed angles (degrees).
+    #[arg(long, default_value_t = 5.0)]
+    step: f64,
+    /// VTKHDF frames of the moved mesh per epoch (needs --out).
+    #[arg(long, default_value_t = 0)]
+    frames: usize,
+    /// The device that moves the mesh: cpu, cuda or hip.
+    #[arg(long, default_value = "cpu")]
+    backend: String,
+    /// Kernel module of a GPU backend.
+    #[arg(long)]
+    ptx: Option<PathBuf>,
+    /// Compare the device's geometry with the host's reference bit for bit
+    /// at every angle (check `device_against_host`).
+    #[arg(long)]
+    check_host: bool,
+}
+
+#[derive(clap::Args)]
+struct MotionExampleArgs {
+    /// The bundle directory to write.
+    out: PathBuf,
+    /// Cell type: hex, tet, poly or mixed.
+    #[arg(long, default_value = "hex")]
+    kind: String,
+    /// Intervals along the axis and across, as `12,10,10`.
+    #[arg(long, value_delimiter = ',')]
+    cells: Option<Vec<usize>>,
+    /// Node perturbation as a fraction of the local interval (0 to 0.3).
+    #[arg(long, default_value_t = 0.0)]
+    perturb: f64,
+    /// Largest over smallest volume of the chamber.
+    #[arg(long, default_value_t = 10.0)]
+    compression_ratio: f64,
+    /// Layer events (engine stage EN1): the cell layers along the axis in
+    /// each band of the chamber height, from the top dead centre to the
+    /// bottom one, as `3,6,12`. The bundle then has several epochs with a
+    /// transfer file between them (hex cells without perturbation).
+    #[arg(long, value_delimiter = ',')]
+    layers: Option<Vec<usize>>,
+    /// With --layers: layers next to the head that every epoch keeps (the
+    /// identity cells of the transfers).
+    #[arg(long, default_value_t = 0)]
+    keep: usize,
+    /// Period of the cycle in degrees: 720 (four strokes) or 360.
+    #[arg(long)]
+    period: Option<f64>,
+    /// The piston moves at constant speed between the dead centres
+    /// instead of on a crank (the plug-flow check of the hand-over).
+    #[arg(long)]
+    ramp: bool,
+}
+
 #[derive(clap::Args)]
 struct ReactorArgs {
     /// Reactor case file (TOML with `[reactor]`).
@@ -410,6 +489,9 @@ enum Bench {
     /// Gate G1: kernel benchmark, single-source route against hand-written
     /// references (docs/benchmarks/g1.md).
     G1(G1Args),
+    /// Benchmark suite: the suite cases on a ladder of mesh sizes with a
+    /// fixed iteration count; one bench.json per run (benchmarks/README.md).
+    Suite(SuiteArgs),
     /// List the backends compiled into this build.
     Backends,
 }
@@ -547,15 +629,70 @@ struct FlowArgs {
     /// `time.steps`).
     #[arg(long)]
     end_time: Option<f64>,
-    /// Where the flow loop runs: cpu or cuda (overrides `run.backend`).
+    /// Where the flow loop runs: cpu, cuda or hip (overrides `run.backend`).
     #[arg(long)]
     backend: Option<String>,
-    /// PTX module of the cuda backend (overrides `run.ptx`).
+    /// Kernel module of the GPU backend: PTX for cuda, code objects for hip
+    /// (overrides `run.ptx`).
     #[arg(long)]
     ptx: Option<PathBuf>,
     /// Output directory (overrides `output.directory`).
     #[arg(long)]
     out: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct SuiteArgs {
+    /// Comma-separated cases: channel, cavity, cht-pipes, cht-pipes-radiation (default: all).
+    #[arg(long, value_delimiter = ',')]
+    cases: Option<Vec<String>>,
+    /// Comma-separated approximate cell counts (default: 100000 up to
+    /// 100000000, factor 4).
+    #[arg(long, value_delimiter = ',')]
+    sizes: Option<Vec<u64>>,
+    /// Iterations (steady) or time steps (transient) per run.
+    #[arg(long)]
+    iterations: Option<usize>,
+    /// Comma-separated radiation bundle counts of `cht-pipes-radiation`
+    /// (a sweep of the ray count; default 100000).
+    #[arg(long, value_delimiter = ',')]
+    bundles: Option<Vec<u64>>,
+    /// CPU threads (default: all cores).
+    #[arg(long)]
+    threads: Option<usize>,
+    /// Backend: cpu (default) or cuda.
+    #[arg(long)]
+    backend: Option<String>,
+    /// PTX module of the cuda backend.
+    #[arg(long)]
+    ptx: Option<PathBuf>,
+    /// Host memory limit in GiB (default: 85 % of the installed memory).
+    #[arg(long)]
+    memory_gib: Option<f64>,
+    /// Device memory in GiB (cuda).
+    #[arg(long)]
+    gpu_memory_gib: Option<f64>,
+    /// GPU name to record (default: what the build reports).
+    #[arg(long)]
+    gpu_name: Option<String>,
+    /// GPU memory type to record, e.g. HBM2e.
+    #[arg(long)]
+    gpu_memory_type: Option<String>,
+    /// Name or handle to record in the result files (optional).
+    #[arg(long)]
+    submitter: Option<String>,
+    /// Output directory (default output/bench-suite).
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Reference table (default benchmarks/references.json).
+    #[arg(long)]
+    references: Option<PathBuf>,
+    /// Write this run's check values into the reference table.
+    #[arg(long)]
+    record_reference: bool,
+    /// Relative tolerance of the check (default 1e-6).
+    #[arg(long)]
+    tolerance: Option<f64>,
 }
 
 #[derive(clap::Args)]
@@ -586,8 +723,9 @@ struct G1Args {
 }
 
 fn main() {
-    // GPU backends (feature `cuda`; nothing without it)
+    // GPU backends (features `cuda` and `hip`; nothing without them)
     foehncraft_cuda::register();
+    foehncraft_hip::register();
     let cli = Cli::parse();
     // the MPI processes of a run (W7): only rank 0 journals and prints
     let mpi = tools::mpi::start();
@@ -609,6 +747,7 @@ fn main() {
         Command::Steam(_) => "steam",
         Command::Case { .. } => "case",
         Command::Post { .. } => "post",
+        Command::Motion { .. } => "motion",
         Command::Chemistry { .. } => "chemistry",
         Command::Diag { .. } => "diag",
         Command::Expression(_) => "expression",
@@ -652,6 +791,23 @@ fn main() {
         Command::Post {
             post: Post::Derive(a),
         } => derive(a, out),
+        Command::Motion {
+            motion: MotionCmd::Replay(a),
+        } => typed::<tools::motion::Replay>(
+            tools::motion::ReplayInput {
+                bundle: a.bundle,
+                out: a.out,
+                step: a.step,
+                frames: a.frames,
+                backend: a.backend,
+                ptx: a.ptx,
+                check_host: a.check_host,
+            },
+            out,
+        ),
+        Command::Motion {
+            motion: MotionCmd::Example(a),
+        } => motion_example(a, out),
         Command::Chemistry {
             chemistry: ChemistryCmd::Reactor(a),
         } => typed::<tools::chemistry::Reactor>(
@@ -682,6 +838,9 @@ fn main() {
         Command::Bench {
             bench: Bench::G1(a),
         } => g1(a, out),
+        Command::Bench {
+            bench: Bench::Suite(a),
+        } => suite(a, out),
     };
     let code = match res {
         Ok(d) => {
@@ -770,6 +929,7 @@ fn derive(a: DeriveArgs, out: Out) -> Result<Done> {
 fn features() -> Vec<String> {
     [
         ("cuda", cfg!(feature = "cuda")),
+        ("hip", cfg!(feature = "hip")),
         ("mpi", cfg!(feature = "mpi")),
         ("checked-indexing", cfg!(feature = "checked-indexing")),
         ("hdf5", cfg!(feature = "hdf5")),
@@ -893,6 +1053,37 @@ fn typed<T: tools::Tool>(input: T::Input, out: Out) -> Result<Done> {
         code,
         json: serde_json::to_value(o)?,
     })
+}
+
+/// `foehn motion example`.
+fn motion_example(a: MotionExampleArgs, out: Out) -> Result<Done> {
+    use anyhow::Context as _;
+    let mut chamber = serde_json::json!({
+        "kind": a.kind,
+        "perturb": a.perturb,
+        "compression_ratio": a.compression_ratio,
+    });
+    if let Some(c) = &a.cells {
+        chamber["cells"] = serde_json::json!(c);
+    }
+    if let Some(l) = &a.layers {
+        chamber["layers"] = serde_json::json!(l);
+    }
+    if a.keep > 0 {
+        chamber["keep"] = serde_json::json!(a.keep);
+    }
+    if let Some(p) = a.period {
+        chamber["period"] = serde_json::json!(p);
+    }
+    if a.ramp {
+        chamber["ramp"] = serde_json::json!(true);
+    }
+    let input: tools::motion::ExampleInput =
+        serde_json::from_value(serde_json::json!({"out": a.out, "chamber": chamber})).context(
+            "foehn motion example: --kind is hex, tet, poly or mixed, and --cells takes three \
+             numbers as `12,10,10`",
+        )?;
+    typed::<tools::motion::Example>(input, out)
 }
 
 /// `foehn case resolve`.
@@ -1153,6 +1344,29 @@ fn poisson(a: PoissonArgs, out: Out) -> Result<Done> {
         out: a.out,
     };
     let (o, _) = tools::run::<tools::study::Poisson>(input, &mut ctx(out))?;
+    Ok(failures(&o.failures, serde_json::to_value(&o)?))
+}
+
+fn suite(a: SuiteArgs, out: Out) -> Result<Done> {
+    let input = tools::suite::SuiteInput {
+        cases: a.cases,
+        sizes: a.sizes,
+        iterations: a.iterations,
+        bundles: a.bundles,
+        threads: a.threads,
+        backend: a.backend,
+        ptx: a.ptx,
+        memory_gib: a.memory_gib,
+        gpu_memory_gib: a.gpu_memory_gib,
+        gpu_name: a.gpu_name,
+        gpu_memory_type: a.gpu_memory_type,
+        submitter: a.submitter,
+        out: a.out,
+        references: a.references,
+        record_reference: a.record_reference,
+        tolerance: a.tolerance,
+    };
+    let (o, _) = tools::run::<tools::suite::Suite>(input, &mut ctx(out))?;
     Ok(failures(&o.failures, serde_json::to_value(&o)?))
 }
 

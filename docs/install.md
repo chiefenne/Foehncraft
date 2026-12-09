@@ -28,7 +28,8 @@ Contents: [What you need](#what-you-need) ·
 | Python 3.11 or newer (3.12 in CI) | the Python package, the example mesh scripts, plots and studies | for scripts |
 | Gmsh Python module (`pip install gmsh`) | the mesh scripts in `examples/meshes/`, `examples/applications/*/mesh.py` and some studies | for those scripts |
 | Open MPI and libclang | runs on several MPI ranks (`--features mpi`) | optional |
-| NVIDIA driver | the GPU backend (`--features cuda`; no CUDA toolkit needed) | optional |
+| NVIDIA driver | the NVIDIA GPU backend (`--features cuda`; no CUDA toolkit needed) | optional |
+| ROCm 6.2 or newer (Linux) or the HIP SDK (Windows) | the AMD GPU backend (`--features hip`; only at run time, the build needs neither) | optional |
 
 You do **not** need a system HDF5, METIS or the Gmsh program: Foehncraft
 builds HDF5 and METIS itself (that is what CMake is for) and reads Gmsh
@@ -152,7 +153,7 @@ On all three systems, in a terminal (PowerShell on Windows):
 ```
 git clone https://github.com/chiefenne/Foehncraft.git
 cd Foehncraft
-git checkout v1.7.0          # optional: the release instead of main
+git checkout v2.0.0          # optional: the release instead of main
 cargo build --release --locked -p foehncraft-cli
 target/release/foehn info
 ```
@@ -250,6 +251,15 @@ cores than ranks. CI tests MPI on Linux and macOS; on Windows MPI is not built o
 needs an NVIDIA driver at run time and no CUDA toolkit to build. The GPU
 kernels themselves need nightly Rust (see `gpu/ptx-kernels`); the Colab
 notebooks in `tools/` show a working setup.
+
+**AMD GPU** (L16): `cargo build --release --locked -p foehncraft-cli --features hip`
+needs no ROCm to build; a run loads the HIP runtime (`libamdhip64`) of
+ROCm 6.2 or newer on Linux, or of the HIP SDK on Windows. Build the
+kernels with `python3 gpu/ptx-kernels/build.py --amd` (nightly Rust, about
+40 s per GPU family) and run with `--backend hip`; both features can be in
+one build. ROCm supports Instinct cards and recent Radeon cards; `rocminfo |
+grep gfx` names your GPU's architecture. macOS has no ROCm, so an AMD GPU
+in a Mac cannot be used ([recipe](recipes/gpu.md#amd-gpu)).
 
 ## Shared install on Linux
 

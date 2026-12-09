@@ -120,7 +120,9 @@ fn taylor_green_statistics_meet_the_exact_time_moments() {
         rep.warnings
     );
     // the fields
-    let f = hdf5_metno::File::open(dir.join("statistics.vtkhdf")).unwrap();
+    let f = foehncraft_mesh::vtkhdf::hdf5_file()
+        .open(dir.join("statistics.vtkhdf"))
+        .unwrap();
     let g = f.group("VTKHDF/internal").unwrap();
     let read = |n: &str| {
         g.dataset(&format!("CellData/{n}"))

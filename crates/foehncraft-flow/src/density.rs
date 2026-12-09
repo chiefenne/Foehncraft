@@ -14,6 +14,12 @@
 //! Switched on by `[energy] density = "variable"` or by
 //! `[buoyancy] model = "variable-density"`; without it the density stays
 //! one number and every path is bit for bit as before.
+//!
+//! `[energy] density = "compressible"` (step 33, stage AS1) uses the same
+//! cell and face densities, time levels and mass source with the local
+//! absolute pressure in place of p₀: ρ = ρ(T, p_op) (p_op + p)/p_op of an
+//! ideal gas ([`Variable::set_pressure_factor`]); the terms of the pressure
+//! equation are in [`crate::compressible`].
 
 use crate::diag::{self, Diagnostic};
 use crate::materials::Curve;
@@ -33,6 +39,9 @@ pub enum DensityModel {
     /// ρ(T, p₀) from the fluid's density form in every cell and face
     /// (stage 7c, D151).
     Variable,
+    /// ρ(p, T) with the local pressure: the all-speed compressible form
+    /// (step 33, D414 to D420; an ideal gas, opt-in, D418).
+    Compressible,
 }
 
 impl DensityModel {
@@ -97,6 +106,10 @@ pub struct Variable {
     /// The exact sum of the start mass of the own cells (a run on ranks
     /// adds those of all ranks, MPI step W7).
     mass_start: foehncraft_core::exact::ExactSum,
+    /// The start mass of all ranks from a restart file (step 33, stage
+    /// AS4c): a steady closed domain of the all-speed form keeps the mass
+    /// of the run that wrote the file, not that of the restored state.
+    start_given: Option<f64>,
     /// The pressure work dp₀/dt enters the energy equation.
     pub pressure_work: bool,
     /// The specific heat c_p(T) of the fluid (the speed of sound).
@@ -128,6 +141,17 @@ pub struct Variable {
     /// fluid: every path is then bit for bit that of stage 7c).
     of_cell: Vec<u32>,
     of_bface: Vec<u32>,
+    /// The all-speed form (step 33): the density follows the local
+    /// pressure through `pressure`.
+    compressible: bool,
+    /// The factor p_abs/p_op of the all-speed form per cell and per
+    /// boundary face (`None` in the low-Mach form: p₀ for all cells).
+    pressure: Option<(Vec<f64>, Vec<f64>)>,
+    /// The gas of a cubic equation of state (step 33, stage AS4b): in the
+    /// all-speed form ρ(p, T) of the local pressure from it (`None` for
+    /// any other density; the low-Mach form takes ρ(T) at the operating
+    /// pressure from the curve).
+    cubic: Option<foehncraft_kernels::cubic::Gas>,
 }
 
 /// The equation of state of one further fluid of a case of several fluids
@@ -265,10 +289,110 @@ impl Variable {
         (gamma.is_finite() && gamma > 1.0).then(|| (gamma * r_spec * t).sqrt())
     }
 
+    /// The ratio γ = c_p/c_v = c_p/(c_p − R/M) of the specific heats of an
+    /// ideal gas at temperature `t` (1 for a liquid): the isothermal
+    /// compressibility of a fluid is γ times its isentropic one.
+    pub(crate) fn gamma(&self, t: f64) -> f64 {
+        let Some(pmr) = self.pm_over_r else {
+            return 1.0;
+        };
+        let cp = self.cp.at(t);
+        let gamma = cp / (cp - self.p_op / pmr);
+        if gamma.is_finite() && gamma > 1.0 {
+            gamma
+        } else {
+            1.0
+        }
+    }
+
+    /// c_p(T) of the `[fluid]`.
+    pub(crate) fn specific_heat(&self) -> &Curve {
+        &self.cp
+    }
+
+    /// The specific gas constant R/M (J/(kg K)) of an ideal gas (`None`
+    /// for a liquid).
+    pub(crate) fn gas_constant(&self) -> Option<f64> {
+        self.pm_over_r.map(|pmr| self.p_op / pmr)
+    }
+
+    /// The gas of a cubic equation of state (step 33, stage AS4b; `None`
+    /// for any other density).
+    pub(crate) fn cubic(&self) -> Option<foehncraft_kernels::cubic::Gas> {
+        self.cubic
+    }
+
+    /// The state of the real gas at the absolute pressure `p` (Pa) and the
+    /// temperature `t` (K): density, its derivatives and the departure
+    /// functions (`None` without a cubic equation of state, or where it has
+    /// no state there).
+    pub(crate) fn real_state(&self, p: f64, t: f64) -> Option<foehncraft_kernels::cubic::State> {
+        self.cubic?.gas_state(p, t)
+    }
+
     /// Sets the factor M/M_fluid of a species mixture per cell and per
     /// boundary face (stage SF1), for the next refresh.
     pub fn set_molar(&mut self, f: Option<(Vec<f64>, Vec<f64>)>) {
         self.molar = f;
+    }
+
+    /// True for the all-speed form (`[energy] density = "compressible"`).
+    pub fn is_compressible(&self) -> bool {
+        self.compressible
+    }
+
+    /// The operating pressure p_op (Pa) of the density curve.
+    pub fn operating_pressure(&self) -> f64 {
+        self.p_op
+    }
+
+    /// Sets the factor p_abs/p_op of the all-speed form per cell and per
+    /// boundary face (step 33, stage AS1), for the next refresh.
+    pub fn set_pressure_factor(&mut self, f: Option<(Vec<f64>, Vec<f64>)>) {
+        self.pressure = f;
+    }
+
+    /// Takes the mass of the current state as the start mass: the
+    /// all-speed form after the start pressure is set (the setup knows the
+    /// operating pressure only).
+    ///
+    /// On several ranks (`comm`) the stored mass is that of all ranks, as a
+    /// restart file holds it (step 33, stage AS4d). Collective on ranks.
+    pub(crate) fn start_mass_from_state(
+        &mut self,
+        comm: Option<&foehncraft_mesh::decompose::SharedComm>,
+    ) {
+        self.mass_start = self.mass_sum();
+        self.mass = match comm {
+            Some(c) => c.sum_exact(&self.mass_start),
+            None => self.mass_start.value(),
+        };
+        self.start_given = None;
+    }
+
+    /// Takes `mass` (kg, of all ranks) as the mass of the start state: a
+    /// restart of the all-speed form (stage AS4c).
+    pub(crate) fn set_start_mass(&mut self, mass: f64) {
+        self.start_given = Some(mass);
+    }
+
+    /// The cell volumes of the own cells (m³).
+    pub(crate) fn volumes(&self) -> &[f64] {
+        &self.volume
+    }
+
+    /// The pressure factor of cell `c` (1 in the low-Mach form).
+    fn pc(&self, c: usize) -> f64 {
+        self.pressure
+            .as_ref()
+            .map_or(1.0, |(p, _)| p.get(c).copied().unwrap_or(1.0))
+    }
+
+    /// The pressure factor of boundary face `fb` (1 in the low-Mach form).
+    fn pb(&self, fb: usize) -> f64 {
+        self.pressure
+            .as_ref()
+            .map_or(1.0, |(_, p)| p.get(fb).copied().unwrap_or(1.0))
     }
 
     /// The molar factor of cell `c` (1 without species).
@@ -298,11 +422,31 @@ impl Variable {
                 .exact_sum();
             self.p0 = self.mass * self.p_op / s;
         }
-        self.rho = t
-            .iter()
-            .enumerate()
-            .map(|(c, &tc)| self.at_cell(c, tc) * self.fc(c))
-            .collect();
+        self.rho = match (self.pressure.is_some(), self.cubic) {
+            // the all-speed form with a real gas (stage AS4b): ρ(p, T) of
+            // the cubic equation at the local pressure (NaN where it has no
+            // state: the pressure factor has stopped the run before, CMP009)
+            (true, Some(gas)) => t
+                .iter()
+                .enumerate()
+                .map(|(c, &tc)| {
+                    gas.gas_state(self.p_op * self.pc(c), tc)
+                        .map_or(f64::NAN, |s| s.rho)
+                        * self.fc(c)
+                })
+                .collect(),
+            // the all-speed form: the local pressure (step 33)
+            (true, None) => t
+                .iter()
+                .enumerate()
+                .map(|(c, &tc)| self.at_cell(c, tc) * self.fc(c) * self.pc(c))
+                .collect(),
+            (false, _) => t
+                .iter()
+                .enumerate()
+                .map(|(c, &tc)| self.at_cell(c, tc) * self.fc(c))
+                .collect(),
+        };
         let ni = self.neighbour.len();
         let nf = self.owner.len();
         self.rho_face = (0..nf)
@@ -311,6 +455,13 @@ impl Variable {
                     let w = self.weight[f];
                     w * self.rho[self.owner[f] as usize]
                         + (1.0 - w) * self.rho[self.neighbour[f] as usize]
+                } else if let (true, Some(gas)) = (self.pressure.is_some(), self.cubic) {
+                    let fb = f - ni;
+                    gas.gas_state(self.p_op * self.pb(fb), tb[fb])
+                        .map_or(f64::NAN, |s| s.rho)
+                        * self.fb(fb)
+                } else if self.pressure.is_some() {
+                    self.at_bface(f - ni, tb[f - ni]) * self.fb(f - ni) * self.pb(f - ni)
                 } else {
                     self.at_bface(f - ni, tb[f - ni]) * self.fb(f - ni)
                 }
@@ -398,6 +549,86 @@ impl Variable {
         self.refresh(t, tb);
     }
 
+    /// What a restart file keeps of the density (engine stage EN1): the
+    /// mass of the closed volume, p₀ and the densities of the levels.
+    pub fn restart_part(&self) -> crate::restart::DensityRestart {
+        crate::restart::DensityRestart {
+            p0: self.p0,
+            p0_old: self.p0_old,
+            mass: self.mass,
+            rho: self.rho.clone(),
+            old: self.old.as_ref().map(|o| o.to_vec()).unwrap_or_default(),
+        }
+    }
+
+    /// Takes the mass of the closed volume, p₀ and the densities of the
+    /// levels from `r` (a restart file, or the hand-over between two
+    /// epoch meshes), given for the own cells at least; a halo cell keeps
+    /// the density of the last refresh in every level. The next
+    /// [`refresh`](Self::refresh) finds p₀ from this mass.
+    pub fn restore(&mut self, r: &crate::restart::DensityRestart) -> Result<()> {
+        let n = self.volume.len();
+        anyhow::ensure!(
+            r.rho.len() >= n && r.old.iter().all(|o| o.len() >= n) && self.rho.len() >= n,
+            "the density levels of the restart belong to another mesh ({} cells, the mesh has \
+             {n})",
+            r.rho.len()
+        );
+        anyhow::ensure!(
+            r.mass.is_finite() && r.p0.is_finite() && r.p0 > 0.0,
+            "the restart holds no valid thermodynamic pressure or mass"
+        );
+        let fit = |v: &[f64]| {
+            let mut out = self.rho.clone();
+            out[..n].copy_from_slice(&v[..n]);
+            out
+        };
+        let old = match r.old.as_slice() {
+            [] => None,
+            [a] => Some([fit(a), fit(a)]),
+            [a, b, ..] => Some([fit(a), fit(b)]),
+        };
+        self.rho = fit(&r.rho);
+        self.old = old;
+        // (the all-speed form keeps the mass of its start state there)
+        if self.closed || self.compressible {
+            self.mass = r.mass;
+        }
+        self.p0 = r.p0;
+        self.p0_old = r.p0_old;
+        self.saved = None;
+        self.moved = None;
+        // the mass this solver starts with is that of the restored state
+        self.mass_start = self.mass_sum();
+        self.start_given = None;
+        Ok(())
+    }
+
+    /// The mass in the domain when the solver started (kg; on ranks of
+    /// all ranks).
+    pub(crate) fn start_mass(&self, on: Option<&crate::ranks::OnRanks>) -> f64 {
+        if let Some(m) = self.start_given {
+            return m;
+        }
+        match on {
+            Some(o) => o.comm.sum_exact(&self.mass_start),
+            None => self.mass_start.value(),
+        }
+    }
+
+    /// [`start_mass`](Self::start_mass) over the ranks of `comm` (`None`:
+    /// one rank). Collective on ranks.
+    pub(crate) fn start_mass_over(
+        &self,
+        comm: Option<&foehncraft_mesh::decompose::SharedComm>,
+    ) -> f64 {
+        match (self.start_given, comm) {
+            (Some(m), _) => m,
+            (None, Some(c)) => c.sum_exact(&self.mass_start),
+            (None, None) => self.mass_start.value(),
+        }
+    }
+
     /// The mass in the domain, Σ ρ V (kg).
     pub fn total_mass(&self) -> f64 {
         self.mass_sum().value()
@@ -425,7 +656,7 @@ impl Variable {
     }
 
     /// The exact sum Σ ρ V of the own cells.
-    fn mass_sum(&self) -> foehncraft_core::exact::ExactSum {
+    pub(crate) fn mass_sum(&self) -> foehncraft_core::exact::ExactSum {
         let mut s = foehncraft_core::exact::ExactSum::new();
         for (r, v) in self.rho.iter().zip(&self.volume) {
             s.add(r * v);
@@ -438,7 +669,7 @@ impl Variable {
 pub fn wanted(case: &crate::case::FlowCase) -> bool {
     case.energy
         .as_ref()
-        .is_some_and(|e| e.density == DensityModel::Variable)
+        .is_some_and(|e| e.density != DensityModel::Constant)
         || case.buoyancy.model == crate::buoyancy::Model::VariableDensity
 }
 
@@ -509,6 +740,9 @@ pub fn region_curves(case: &crate::case::FlowCase) -> Result<Vec<(String, Curve,
 
 /// The checks of the variable density (ENE009, BUO005, ENE006).
 pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
+    // the keys of the all-speed form (step 33): ranges, and none of them
+    // without it
+    crate::compressible::validate_keys(case)?;
     let closed_asked = case
         .energy
         .as_ref()
@@ -525,6 +759,11 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             ));
         }
         return Ok(());
+    }
+    // the all-speed form (step 33): its own checks first (CMP001, CMP002)
+    let compressible = crate::compressible::wanted(case);
+    if compressible {
+        crate::compressible::validate(case)?;
     }
     let Some(e) = case.energy.as_ref() else {
         return Err(diag::err(
@@ -589,7 +828,9 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             .key("energy.thermodynamic_pressure"),
         ));
     }
-    if !closed && !open && !crate::phase::any(case) {
+    // (in the all-speed form the pressure of a closed domain follows its
+    // mass by itself)
+    if !closed && !open && !crate::phase::any(case) && !compressible {
         return Err(diag::err(
             Diagnostic::new(
                 diag::BUO_CLOSED,
@@ -615,8 +856,11 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     }
     let unsupported = if !case.scalars.is_empty() {
         Some("passive scalars")
-    } else if case.run.restart.is_some() {
-        Some("a restart")
+    } else if case.run.restart.is_some() && case.time.is_none() && !compressible {
+        // (a transient restart file holds p₀, the mass and the density
+        // of the time levels, engine stage EN1; the all-speed form
+        // continues a steady run as well, step 33 stage AS4c)
+        Some("a restart of a steady run")
     } else if case.boundary.values().any(|b| b.is_periodic()) {
         Some("a periodic mesh")
     } else if case.boundary.values().any(|b| b.is_convective_outlet()) {
@@ -703,6 +947,7 @@ pub fn setup(
     let ni = d.n_interior;
     let mut v = Variable {
         pm_over_r: curve.ideal_gas(),
+        cubic: curve.cubic(),
         curve,
         p_op: cond.pressure,
         p0: cond.pressure,
@@ -710,6 +955,7 @@ pub fn setup(
         closed,
         mass: 0.0,
         mass_start: foehncraft_core::exact::ExactSum::new(),
+        start_given: None,
         pressure_work,
         cp: fl.cp,
         rho: Vec::new(),
@@ -726,6 +972,8 @@ pub fn setup(
         others,
         of_cell,
         of_bface,
+        compressible: e.density == DensityModel::Compressible,
+        pressure: None,
     };
     // the start state at the operating pressure: its mass is that of the
     // closed volume
@@ -754,9 +1002,17 @@ pub fn attach(
     };
     let tb = fl.fluid_boundary_temperature(&t)?;
     let molar = fl.scalars().and_then(|s| s.species_molar_factor());
-    if let Some(v) = setup(case, &fl.disc, &t, &tb, molar, Some(mesh))? {
+    if let Some(mut v) = setup(case, &fl.disc, &t, &tb, molar, Some(mesh))? {
+        // on ranks the mass of the start state is that of all ranks, as a
+        // restart file holds it (setup summed the own cells only;
+        // collective)
+        if let Some(c) = fl.dev.comm() {
+            v.mass = c.sum_exact(&v.mass_start);
+        }
         fl.density = Some(Box::new(v));
     }
+    // the all-speed form (step 33): its state, before the first density
+    crate::compressible::attach(fl, case, mesh)?;
     fl.refresh_density()
 }
 
@@ -783,6 +1039,11 @@ pub struct Summary {
     /// largest density of its cells (kg/m³).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fluids: Vec<FluidRange>,
+    /// The all-speed form (step 33): the pressure range, the acoustic
+    /// Courant number and the pressure solves (`None` in the low-Mach
+    /// form).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compressible: Option<crate::compressible::Summary>,
 }
 
 /// The density range of one fluid of a case of several fluids.
@@ -817,6 +1078,8 @@ pub(crate) fn summary_on(
         return Ok(None);
     }
     let t = fl.fluid_temperature()?;
+    // the all-speed form (step 33)
+    let compressible = crate::compressible::summary(fl)?;
     let u = fl.f.u;
     let ux = fl.dev.download(u.x)?;
     let uy = fl.dev.download(u.y)?;
@@ -840,16 +1103,15 @@ pub(crate) fn summary_on(
         ),
         _ => None,
     };
-    let (mut mass, mut mass_start) = (d.total_mass(), d.mass_start.value());
+    let (mut mass, mass_start) = (d.total_mass(), d.start_mass(on));
     let (mut lo, mut hi, mut mach_max) = (lo, hi, mach_max);
     if let Some(o) = on {
         mass = o.comm.sum_exact(&d.mass_sum());
-        mass_start = o.comm.sum_exact(&d.mass_start);
         lo = o.comm.min(lo);
         hi = o.comm.max(hi);
         mach_max = mach_max.map(|m| o.comm.max(m));
     }
-    if let Some(m) = mach_max.filter(|&m| m > 0.3) {
+    if let Some(m) = mach_max.filter(|&m| m > 0.3 && !d.compressible) {
         warnings.push(Diagnostic::new(
             diag::VD_MACH,
             format!(
@@ -876,5 +1138,6 @@ pub(crate) fn summary_on(
                 rho_max,
             })
             .collect(),
+        compressible,
     }))
 }

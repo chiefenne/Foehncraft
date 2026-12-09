@@ -768,6 +768,10 @@ struct EnergyField {
     /// temperature (else the cell's of the last iteration) as a fixed
     /// value, so the inflow never takes from the diagonal of its cell.
     outflow: Vec<(usize, Option<Value>)>,
+    /// The temperature (K) of boundary faces that the all-speed form sets
+    /// (step 33, stage AS3: the static temperature of a total-temperature
+    /// inlet and of the backflow of an outlet), sorted by face.
+    face_temperature: Vec<(usize, f64)>,
     /// The coefficients (a, b) of the outlet faces at the last solve, in
     /// the order of `outflow`: the solve applies them, the boundary state
     /// between the iterations is a zero gradient, the summary books them.
@@ -855,6 +859,25 @@ struct EnergyField {
     /// The variable density of the fluid (stage 7c), set by the flow
     /// after each refresh of ρ(T, p₀).
     var_rho: Option<VarRho>,
+    /// The all-speed form (step 33, stage AS2): the source per cell
+    /// (W/m³) that makes the residual of this equation the one of the
+    /// total energy, set by the flow before each energy solve
+    /// ([`crate::simplec::Flow::total_energy_source`]). It holds the work
+    /// of the viscous stress, so `viscous_heating` is not read with it.
+    total_energy: Option<Vec<f64>>,
+    /// The all-speed form with a real gas (stage AS4b): c_p/c_p^ig per
+    /// cell (with the halo), set by the flow before each energy solve. The
+    /// heat capacity of the matrix (ρ c_p and the heat capacity flux) takes
+    /// the c_p of the real gas, the h-form correction keeps the residual
+    /// that of h_s(T): the departure of the enthalpy is in the source of
+    /// the total energy.
+    capacity_ratio: Option<Vec<f64>>,
+    /// The all-speed form with the hybrid flux (stage AS3b): the
+    /// coefficient k ρ̄ c̄_p (W/K) per interior face of the temperature part
+    /// k ρ̄ c̄_p (T_P − T_N) of the shock flux, implicit in the matrix; set
+    /// by the flow before each energy solve
+    /// ([`crate::simplec::Flow::compressible_shock_faces`]).
+    shock_faces: Option<Vec<f64>>,
     /// The matrix temperatures of the porous regions (D271), solved with
     /// the energy rows in one system.
     porous: Option<Box<crate::porous_energy::Matrix>>,
@@ -2010,6 +2033,18 @@ impl Scalars {
                 {
                     cd.correct(dev, gamma_b, w_bf)?;
                 }
+                // the shock flux of the all-speed form (stage AS3b): its
+                // temperature part k ρ̄ c̄_p (T_P − T_N) out of the owner
+                if let Some(k) = f.energy.as_deref().and_then(|e| e.shock_faces.as_ref()) {
+                    let mut cp = dev.download(w_cp)?;
+                    let mut cn = dev.download(w_cn)?;
+                    for ((p, n), k) in cp.iter_mut().zip(cn.iter_mut()).zip(k) {
+                        *p += k;
+                        *n -= k;
+                    }
+                    dev.upload(w_cp, &cp)?;
+                    dev.upload(w_cn, &cn)?;
+                }
                 let time = match (step, f.old) {
                     (Some(st), Some((o1, o2, _))) => Some(ScalarTime {
                         inv_dt: 1.0 / st.dt,
@@ -2518,6 +2553,37 @@ impl Scalars {
         // the mixture of the loaded mass fractions and temperature
         refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)?;
         Ok(missing)
+    }
+
+    /// Puts the boundary coefficients of the last solve (φ_b = a φ_P + b,
+    /// [`ScalarWall`]) of the fields of `states` back on the device, after
+    /// [`load`](Self::load). They are rebuilt before every solve; what
+    /// reads them before the next one sees those of the start otherwise.
+    /// The all-speed form reads them at once (step 33, stage AS4c): the
+    /// density of its boundary faces follows the temperature of the face,
+    /// which at a total-pressure inlet is the static temperature of the
+    /// last iteration, not the given total temperature. A field without
+    /// coefficients in `states`, or with those of another mesh, keeps its
+    /// own.
+    pub(crate) fn load_boundary(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        states: &[ScalarState],
+    ) -> Result<()> {
+        for f in &self.fields {
+            let wall = states
+                .iter()
+                .find(|s| s.name == f.name)
+                .and_then(|s| s.wall.as_ref());
+            if let Some(w) = wall {
+                let n = dev.download(f.bc_a)?.len();
+                if w.a.len() == n && w.b.len() == n {
+                    dev.upload(f.bc_a, &w.a)?;
+                    dev.upload(f.bc_b, &w.b)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Per scalar: the cell values, the boundary coefficients a and b and
@@ -3075,6 +3141,43 @@ impl Scalars {
                 .map(|fb| a[fb] * t[e.owner[ni + fb] as usize] + b[fb])
                 .collect(),
         ))
+    }
+
+    /// Sets the temperature of boundary faces (boundary-face index, K) that
+    /// the all-speed form computes (step 33, stage AS3): on the faces of
+    /// an inlet with a temperature it replaces the given value, on the
+    /// faces of an outlet it is the temperature of the backflow. Acts from
+    /// the next energy refresh.
+    pub fn set_energy_face_temperatures(&mut self, mut v: Vec<(usize, f64)>) {
+        v.sort_by_key(|x| x.0);
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.face_temperature = v;
+        }
+    }
+
+    /// Sets the source of the total energy per cell (W/m³; the all-speed
+    /// form, step 33): it acts in the next energy solve.
+    pub fn set_total_energy(&mut self, v: Option<Vec<f64>>) {
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.total_energy = v;
+        }
+    }
+
+    /// Sets the ratio c_p/c_p^ig of a real gas per cell (with the halo;
+    /// the all-speed form, stage AS4b): it acts in the next energy solve.
+    pub fn set_capacity_ratio(&mut self, v: Option<Vec<f64>>) {
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.capacity_ratio = v;
+        }
+    }
+
+    /// Sets the coefficients (W/K per interior face) of the temperature
+    /// part of the shock flux of the all-speed form (stage AS3b): they act
+    /// in the next energy solve.
+    pub fn set_shock_faces(&mut self, v: Option<Vec<f64>>) {
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.shock_faces = v;
+        }
     }
 
     /// Sets the variable density of the fluid (stage 7c): it acts from the
@@ -4038,6 +4141,16 @@ impl Scalars {
         g
     }
 
+    /// The temperatures Tⁿ and Tⁿ⁻¹ of the energy equation in a time step
+    /// (the second is valid from the second step on).
+    pub fn energy_old(&self) -> Option<(Buf, Buf)> {
+        self.fields
+            .iter()
+            .find(|f| f.energy.is_some())
+            .and_then(|f| f.old)
+            .map(|(o1, o2, _)| (o1, o2))
+    }
+
     /// The device buffer of the temperature of the energy equation, if
     /// the scalars have one.
     pub fn energy_phi(&self) -> Option<Buf> {
@@ -4324,6 +4437,17 @@ impl Scalars {
         let mut phi0: Vec<f64> = (0..nc).map(|c| ini.at(geo.cell_centroid[c], 0.0)).collect();
         // the start temperatures of the regions (D238)
         crate::start::temperature(case, mesh, geo, env, &mut phi0)?;
+        // an exact solution with a temperature (the shock tube) as the start
+        if case.initial.from_analytic
+            && let Some(a) = case.analytic()
+        {
+            let a = a.at_time(case.time.map_or(0.0, |t| t.start_time));
+            for (c, t) in phi0.iter_mut().enumerate() {
+                if let Some(v) = a.temperature(geo.cell_centroid[c]) {
+                    *t = v;
+                }
+            }
+        }
         if let Some(c) = phi0.iter().position(|t| !(*t > 0.0 && t.is_finite())) {
             return Err(diag::err(
                 Diagnostic::new(
@@ -4593,6 +4717,7 @@ impl Scalars {
         let energy = EnergyField {
             outflow_ab: vec![(1.0, 0.0); outflow.len()],
             outflow,
+            face_temperature: Vec::new(),
             dependent: sec.temperature_dependent,
             viscous_heating: sec.viscous_heating,
             source,
@@ -4641,6 +4766,9 @@ impl Scalars {
             radiation_out: Vec::new(),
             reaction_linear: None,
             var_rho: None,
+            total_energy: None,
+            capacity_ratio: None,
+            shock_faces: None,
             porous,
             mats,
             mat_cell,
@@ -5146,6 +5274,22 @@ fn refresh_energy(
             e.k_face.copy_from_slice(&mx.k_face);
         }
     }
+    // a real gas (step 33, stage AS4b): the c_p of its equation of state in
+    // the heat capacity of the matrix, c_p^ig times the ratio of the cell
+    // (interpolated on an interior face, of the owner on a boundary face);
+    // the h-form correction below keeps the residual that of h_s
+    if let Some(r) = e.capacity_ratio.as_ref().filter(|r| r.len() >= nc) {
+        for (c, x) in e.cp_cell.iter_mut().enumerate() {
+            *x *= r[c];
+        }
+        for (f, x) in e.cp_face.iter_mut().enumerate() {
+            let o = e.owner[f] as usize;
+            *x *= match (f < ni).then(|| e.neighbour[f] as usize) {
+                Some(n) if n < r.len() => e.weight[f] * r[o] + (1.0 - e.weight[f]) * r[n],
+                _ => r.get(o).copied().unwrap_or(1.0),
+            };
+        }
+    }
     for (what, vals, ts, cell) in [
         ("specific_heat", &e.cp_cell, &tv, true),
         ("specific_heat", &e.cp_face, &tf, false),
@@ -5271,19 +5415,35 @@ fn refresh_energy(
             }
         }
     }
+    // the all-speed form (step 33, stage AS3): the static temperature of
+    // the faces of a total-temperature inlet
+    let set = |fb: usize| {
+        e.face_temperature
+            .binary_search_by_key(&fb, |x| x.0)
+            .ok()
+            .map(|i| e.face_temperature[i].1)
+    };
+    for (fb, c) in e.conds.iter().enumerate() {
+        if let (ECond::Temperature(_), Some(tb)) = (c, set(fb)) {
+            b[fb] = tb;
+        }
+    }
     // backflow at the outlets: the given temperature, or the cell's of the
     // last iteration, as a fixed value (a zero gradient would let the
     // inflow take ṁ c_p from the diagonal of the cell)
-    for (k, (fb, back)) in e.outflow.iter().enumerate() {
+    let mut outflow_ab = Vec::with_capacity(e.outflow.len());
+    for (fb, back) in &e.outflow {
         let fb = *fb;
         if m[ni + fb] < 0.0 {
             a[fb] = 0.0;
-            b[fb] = back
-                .as_ref()
-                .map_or(tv[e.owner[ni + fb] as usize], |v| v.at(xf[fb], t));
+            b[fb] = set(fb).unwrap_or_else(|| {
+                back.as_ref()
+                    .map_or(tv[e.owner[ni + fb] as usize], |v| v.at(xf[fb], t))
+            });
         }
-        e.outflow_ab[k] = (a[fb], b[fb]);
+        outflow_ab.push((a[fb], b[fb]));
     }
+    e.outflow_ab = outflow_ab;
     dev.upload(bc_a, &a)?;
     dev.upload(bc_b, &b)?;
     dev.upload(fq, &q)?;
@@ -5338,7 +5498,14 @@ fn refresh_energy(
                 }
             }
         }
-        if let (true, Some(l)) = (e.viscous_heating, link) {
+        // the all-speed form (step 33): pressure change, kinetic energy
+        // and the work of the viscous stress, from the flow
+        if let Some(te) = &e.total_energy {
+            for (h, q) in heat.iter_mut().zip(te) {
+                *h += q;
+            }
+        }
+        if let (true, None, Some(l)) = (e.viscous_heating, &e.total_energy, link) {
             let mut g = Vec::with_capacity(3);
             for b in &l.grad_u {
                 g.push([dev.download(b.x)?, dev.download(b.y)?, dev.download(b.z)?]);
@@ -5376,7 +5543,7 @@ fn refresh_energy(
         // material's, the enthalpy of the diffusing species and the
         // standard heat of reaction
         let mix = e.mix_h.take();
-        if mix.is_some() || e.h.iter().any(|h| !h.is_constant()) {
+        if mix.is_some() || e.h.iter().any(|h| !h.is_constant()) || e.capacity_ratio.is_some() {
             // on ranks `tv` holds the halo cells too (their material is
             // the fluid's, `mc`); the correction of a halo cell belongs to
             // its own rank
@@ -6114,6 +6281,11 @@ pub struct EnergyBalance {
     /// heat balance; empty otherwise.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub regions: Vec<RegionBalance>,
+    /// The all-speed form (step 33, stage AS4; one rank): what the source
+    /// of the total energy, a part of `source`, is made of. With it the
+    /// heat balance reads as the first law of the total energy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_energy: Option<TotalEnergyBalance>,
     /// conduction + convection + source − storage (W): zero in a
     /// converged steady run and in every converged time step.
     pub imbalance: f64,
@@ -6123,6 +6295,113 @@ pub struct EnergyBalance {
     /// The porous regions with two temperatures (D271).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub porous: Vec<crate::porous_energy::PorousHeat>,
+}
+
+/// The source of the total energy of the all-speed form in the heat
+/// balance (step 33, stage AS4), by its parts (W; those of the last outer
+/// iteration, [`crate::compressible::EnergyParts`]). With the continuity
+/// closed in every cell
+///
+/// ```text
+/// source = pressure_storage − kinetic_storage + enthalpy_levels
+///          − departure_storage
+///          + Σ (wall_work + kinetic_flow + viscous_work + departure_flow) ,
+/// ```
+///
+/// (the departures of a real gas, stage AS4b, zero for an ideal gas)
+///
+/// so that the heat balance conduction + convection + source = storage is
+/// the first law of the total energy Σ V (ρ (h_s + ½|u|²) − p): its change
+/// is what conduction, the flow (enthalpy and kinetic energy) and the work
+/// on the boundaries bring.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct TotalEnergyBalance {
+    /// The source of the total energy in the temperature equation, Σ q V.
+    pub source: f64,
+    /// Σ |q V| over the cells: what they exchange between the enthalpy,
+    /// the kinetic energy and pV (in a sound wave the sums over the domain
+    /// cancel; this is the size of what cancels). The first-law summary
+    /// measures its balance against it.
+    pub exchange: f64,
+    /// d(pV)/dt of the domain, with the absolute pressure and the weights
+    /// of the time scheme (zero in a steady run).
+    pub pressure_storage: f64,
+    /// The change of the kinetic energy, d(ρ V ½|u|²)/dt.
+    pub kinetic_storage: f64,
+    /// What the storage of the heat balance (M dh/dt + h dM/dt) is above
+    /// d(M h)/dt with the weights of the time scheme.
+    pub enthalpy_levels: f64,
+    /// A real gas (stage AS4b): the storage of the departure of the
+    /// enthalpy from the ideal gas, d(M (h − h^ig))/dt (zero for an ideal
+    /// gas and in a steady run).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub departure_storage: f64,
+    /// The boundaries with a part that is not zero.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub boundaries: Vec<TotalEnergyBoundary>,
+}
+
+/// The parts of [`TotalEnergyBalance`] of one boundary (W, into the gas).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct TotalEnergyBoundary {
+    /// The boundary.
+    pub boundary: String,
+    /// The work of the pressure on the faces that move with the mesh,
+    /// −Σ p Ḟ_f with the absolute pressure (a piston; zero on a boundary
+    /// at rest).
+    pub wall_work: f64,
+    /// The kinetic energy the flow carries in.
+    pub kinetic_flow: f64,
+    /// The work of the viscous stress on the boundary velocity (a wall
+    /// that slides or moves).
+    pub viscous_work: f64,
+    /// A real gas (stage AS4b): the departure of the enthalpy from the
+    /// ideal gas that the flow carries in.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub departure_flow: f64,
+}
+
+impl TotalEnergyBalance {
+    /// The parts `p` of the solver on `mesh` (one rank), per boundary.
+    pub(crate) fn of(p: &crate::compressible::EnergyParts, mesh: &Mesh) -> Option<Self> {
+        let ni = mesh.n_interior_faces();
+        let nb = mesh.n_faces() - ni;
+        if p.wall_work.len() != nb || p.kinetic_flow.len() != nb || p.viscous_work.len() != nb {
+            return None;
+        }
+        let mut boundaries = Vec::new();
+        for b in &mesh.boundaries {
+            let r = b.start - ni..b.start + b.len - ni;
+            let sum = |v: &[f64]| v[r.clone()].iter().exact_sum();
+            let row = TotalEnergyBoundary {
+                boundary: b.name.clone(),
+                wall_work: sum(&p.wall_work),
+                kinetic_flow: sum(&p.kinetic_flow),
+                viscous_work: sum(&p.viscous_work),
+                departure_flow: if p.departure_flow.len() == nb {
+                    sum(&p.departure_flow)
+                } else {
+                    0.0
+                },
+            };
+            if row.wall_work != 0.0
+                || row.kinetic_flow != 0.0
+                || row.viscous_work != 0.0
+                || row.departure_flow != 0.0
+            {
+                boundaries.push(row);
+            }
+        }
+        Some(Self {
+            source: p.source,
+            exchange: p.exchange,
+            pressure_storage: p.pressure_storage,
+            kinetic_storage: p.kinetic_storage,
+            enthalpy_levels: p.enthalpy_levels,
+            departure_storage: p.departure_storage,
+            boundaries,
+        })
+    }
 }
 
 /// The heat stored in a region in the last time step (stage 7d6).
@@ -6236,6 +6515,32 @@ pub(crate) fn summaries_on(
         }
     }
     let mut heat = sc.energy_host();
+    // the all-speed form (step 33, stage AS4): the parts of the source of
+    // the total energy, per boundary. On ranks (stage AS4d) the sums are
+    // those of all ranks already, and the parts of the boundary faces are
+    // gathered into the order of the whole mesh.
+    let total_energy = match fl.compressible.as_deref().and_then(|st| st.energy_parts()) {
+        Some(p) => match g.as_mut() {
+            Some(g) => {
+                use crate::restart::FieldMap as _;
+                let whole = crate::compressible::EnergyParts {
+                    wall_work: g.boundary(&p.wall_work)?,
+                    kinetic_flow: g.boundary(&p.kinetic_flow)?,
+                    viscous_work: g.boundary(&p.viscous_work)?,
+                    // (a real gas, stage AS4b)
+                    departure_flow: if p.departure_flow.is_empty() {
+                        Vec::new()
+                    } else {
+                        g.boundary(&p.departure_flow)?
+                    },
+                    ..p.clone()
+                };
+                TotalEnergyBalance::of(&whole, mesh)
+            }
+            None => TotalEnergyBalance::of(p, mesh),
+        },
+        None => None,
+    };
     let mut reaction = sc.energy_reaction_cells();
     // a reacting mixture: the heat release at the standard state, which
     // the sensible enthalpy of the mixture at the boundaries balances (one
@@ -6630,6 +6935,7 @@ pub(crate) fn summaries_on(
                 }
                 bal.regions = std::mem::take(&mut by_region);
             }
+            bal.total_energy = total_energy.clone();
             bal.clone()
         });
         // the two sides of each periodic pair: the face value interpolated

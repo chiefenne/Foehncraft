@@ -120,6 +120,11 @@ pub struct FirstLaw {
     /// The largest of E_in, E_out, |E_source|, |E_work|, |dE/dt|.
     #[serde(skip)]
     pub scale: f64,
+    /// The all-speed form (step 33, stage AS4): the summary is that of the
+    /// conserved total energy Σ V (ρ (h_s + ½|u|²) − p), from the terms of
+    /// the temperature equation alone (module documentation).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub conservative: bool,
 }
 
 impl FirstLaw {
@@ -242,6 +247,12 @@ pub fn domain(b: &Balance, unit: &str, viscous_heating: bool) -> FirstLaw {
     };
     let thermal = find(names::THERMAL);
     let kinetic = find(names::KINETIC);
+    // the all-speed form (step 33, stage AS4)
+    if let Some(a) = thermal
+        && a.term(names::TOTAL_SOURCE, None).is_some()
+    {
+        return total_energy(b, a, kinetic, unit);
+    }
     let mut fl = FirstLaw::new(
         "domain",
         if thermal.is_some() {
@@ -308,6 +319,128 @@ pub fn domain(b: &Balance, unit: &str, viscous_heating: bool) -> FirstLaw {
         fl.numerical_dissipation = b.kinetic_energy.numerical_dissipation;
     }
     fl.close()
+}
+
+/// The summary of the domain of the all-speed form (step 33, stage AS4):
+/// the first law of the conserved total energy Σ V (ρ (h_s + ½|u|²) − p)
+/// from the thermal account `a` alone, whose heat sources hold the source
+/// of the total energy and its parts
+/// ([`crate::scalar::TotalEnergyBalance`]):
+///
+/// * E_in, E_out: conduction, and the enthalpy and the kinetic energy the
+///   flow carries (the work of the pressure on an open boundary is in the
+///   enthalpy);
+/// * E_source: the heat sources of the case (those of the account less
+///   the source of the total energy);
+/// * E_work: the work of the pressure on the walls that move with the
+///   mesh, and the viscous work on the boundary velocity;
+/// * dE/dt: the enthalpy, the kinetic energy and −pV, each with the
+///   weights of the time scheme.
+///
+/// The balance is what the outer iterations left open: the closure of the
+/// temperature equation and the total enthalpy of the continuity
+/// residuals. Kinetic energy that friction or the scheme takes is heat in
+/// the same cell, so the dissipation rows of the kinetic-energy account
+/// are inside (listed, not summed). The balance is measured against the
+/// largest of the groups, of the storage rows and of the exchange between
+/// the parts, Σ |q| V over the cells (also listed inside).
+fn total_energy(b: &Balance, a: &Account, kinetic: Option<&Account>, unit: &str) -> FirstLaw {
+    let mut fl = FirstLaw::new("domain", "total", unit);
+    fl.conservative = true;
+    let part = |n: &str| a.value(n, None);
+    let parts = [
+        names::TOTAL_SOURCE,
+        names::TOTAL_PRESSURE,
+        names::TOTAL_KINETIC,
+        names::TOTAL_LEVELS,
+        names::TOTAL_DEPARTURE,
+    ];
+    for t in &a.terms {
+        match (t.kind, t.name.as_str(), t.boundary.as_deref()) {
+            (TermKind::Part, n, None) if parts.contains(&n) => {}
+            (TermKind::Part, names::WALL_WORK | names::VISCOUS_WORK, Some(bn)) => {
+                if t.value != 0.0 {
+                    fl.push(Group::Work, &t.name, Some(bn), t.value);
+                }
+            }
+            (TermKind::Part, names::KINETIC_FLOW | names::DEPARTURE_FLOW, Some(bn)) => {
+                fl.crossing(&t.name, bn, t.value)
+            }
+            (TermKind::Part | TermKind::Internal, ..) => {
+                fl.push(Group::Internal, &t.name, t.boundary.as_deref(), t.value)
+            }
+            (_, names::HEAT_SOURCES, None) => fl.push(
+                Group::Source,
+                &t.name,
+                None,
+                t.value - part(names::TOTAL_SOURCE),
+            ),
+            (_, _, Some(bn)) => fl.crossing(&t.name, bn, t.value),
+            (_, _, None) => fl.push(Group::Source, &t.name, None, t.value),
+        }
+    }
+    fl.push(
+        Group::Storage,
+        "enthalpy",
+        None,
+        a.storage.unwrap_or(0.0) - part(names::TOTAL_LEVELS),
+    );
+    fl.push(
+        Group::Storage,
+        "kinetic energy",
+        None,
+        part(names::TOTAL_KINETIC),
+    );
+    fl.push(
+        Group::Storage,
+        "pressure, −p V",
+        None,
+        -part(names::TOTAL_PRESSURE),
+    );
+    // a real gas (stage AS4b): the departure of its enthalpy
+    let departure = part(names::TOTAL_DEPARTURE);
+    if departure != 0.0 {
+        fl.push(
+            Group::Storage,
+            "real-gas enthalpy departure",
+            None,
+            departure,
+        );
+    }
+    if let Some(k) = kinetic {
+        fl.push(
+            Group::Internal,
+            "viscous dissipation, kinetic to heat",
+            None,
+            k.value(names::VISCOUS_DISSIPATION, None),
+        );
+        fl.push(
+            Group::Internal,
+            "numerical dissipation, kinetic to heat",
+            None,
+            b.kinetic_energy.numerical_dissipation,
+        );
+    }
+    // the parts of the content are terms of one conservation law: a closed
+    // tube with a shock moves 100 W between them and keeps their sum, so
+    // the balance is measured against the largest of them as well; and in
+    // a sound wave the cells that are compressed and those that expand
+    // cancel in each part too (rows of 10⁻⁹ W from cells that exchange
+    // 1 W), so also against what the cells exchange, Σ |q| V (listed
+    // inside)
+    let mut fl = fl.close();
+    let largest = fl
+        .rows
+        .iter()
+        .filter(|r| r.group == Group::Storage)
+        .fold(fl.scale.max(part(names::TOTAL_EXCHANGE).abs()), |m, r| {
+            m.max(r.value.abs())
+        });
+    if largest > fl.scale {
+        fl.scale = largest;
+        fl.relative = fl.balance / largest;
+    }
+    fl
 }
 
 /// The region name of the two-phase summary of a spray case.
@@ -409,10 +542,6 @@ pub fn of(b: &Balance, unit: &str, viscous_heating: bool, regions: &[String]) ->
     v
 }
 
-/// The extra columns of `balance.csv` (units, header).
-pub const CSV_UNITS: &str = "E_in E_out E_source E_work dE_dt first_law_balance W, \
-                             first_law_relative -, E_source_reaction E_source_radiation W \
-                             (of E_source) (the first-law summary of the domain)";
 /// The header of the extra columns.
 pub const CSV_HEAD: &str = "E_in,E_out,E_source,E_work,dE_dt,first_law_balance,first_law_relative,\
                             E_source_reaction,E_source_radiation";
@@ -438,11 +567,15 @@ pub fn csv_fields(f: Option<&FirstLaw>) -> String {
     }
 }
 
+/// What the summary of the all-speed form balances.
+const TOTAL_CONSERVATIVE: &str = "total energy, enthalpy + kinetic − p V";
+
 /// The log frame of a summary. With `rows` false only the totals and the
 /// balance (`[log] detail = "summary"`).
 pub fn frame(title: &str, f: &FirstLaw, rows: bool) -> crate::console::Frame {
     use crate::console::sci;
     let what = match f.energy.as_str() {
+        "total" if f.conservative => TOTAL_CONSERVATIVE,
         "total" => "total energy, thermal + kinetic",
         "thermal" => "thermal energy",
         _ => "kinetic energy (no energy equation)",
@@ -515,6 +648,7 @@ pub fn markdown(fs: &[FirstLaw]) -> String {
     for f in fs {
         let u = f.unit.as_str();
         let what = match f.energy.as_str() {
+            "total" if f.conservative => TOTAL_CONSERVATIVE,
             "total" => "total energy, thermal + kinetic",
             "thermal" => "thermal energy",
             _ => "kinetic energy",
@@ -648,6 +782,165 @@ mod tests {
         );
         let fr = frame("Energy balance", &f, true);
         assert!(!fr.is_empty());
+    }
+
+    /// The all-speed form (step 33, stage AS4): a closed cylinder whose
+    /// piston does 12 W on the gas. The source of the total energy in the
+    /// temperature equation is d(pV)/dt + wall work − dK/dt + the
+    /// time-level terms = 3 + 12 − 0.5 + 0.25 = 14.75 W, which the heat
+    /// balance stores. Read as the first law of Σ V (ρ (h + K) − p): the
+    /// work of the wall is the change of enthalpy + kinetic energy − pV.
+    /// A real gas (step 33, stage AS4b): the departure of its enthalpy
+    /// from the ideal gas is stored in the domain and carried through the
+    /// boundaries; the first law of the total energy lists both, and the
+    /// heat balance in h_s(T) closes with them.
+    #[test]
+    fn total_energy_lists_the_real_gas_departure() {
+        use crate::scalar::{TotalEnergyBalance, TotalEnergyBoundary};
+        // source = −departure_storage + Σ departure_flow = −2 + 3
+        let mut e = crate::scalar::EnergyBalance {
+            source: 1.0,
+            total_energy: Some(TotalEnergyBalance {
+                source: 1.0,
+                exchange: 1.0,
+                departure_storage: 2.0,
+                boundaries: vec![TotalEnergyBoundary {
+                    boundary: "inlet".into(),
+                    departure_flow: 3.0,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        e.storage = Some(1.0);
+        let b = Balance {
+            accounts: vec![crate::balance::thermal_account(&e, &[])],
+            ..Default::default()
+        };
+        let f = domain(&b, "W", false);
+        assert!(f.conservative);
+        assert_eq!(f.storage, 3.0);
+        assert_eq!(f.e_in, 3.0);
+        assert_eq!(f.balance, 0.0);
+        let row = |n: &str| f.rows.iter().find(|r| r.name == n).unwrap();
+        assert_eq!(row("real-gas enthalpy departure").value, 2.0);
+        assert_eq!(row("enthalpy").value, 1.0);
+        let flow = row(names::DEPARTURE_FLOW);
+        assert_eq!(flow.boundary.as_deref(), Some("inlet"));
+        assert_eq!(flow.value, 3.0);
+    }
+
+    #[test]
+    fn total_energy_lists_the_work_on_the_moving_wall() {
+        use crate::scalar::{TotalEnergyBalance, TotalEnergyBoundary};
+        let mut e = crate::scalar::EnergyBalance {
+            source: 14.75,
+            total_energy: Some(TotalEnergyBalance {
+                source: 14.75,
+                exchange: 14.75,
+                pressure_storage: 3.0,
+                kinetic_storage: 0.5,
+                enthalpy_levels: 0.25,
+                departure_storage: 0.0,
+                boundaries: vec![TotalEnergyBoundary {
+                    boundary: "piston".into(),
+                    wall_work: 12.0,
+                    ..Default::default()
+                }],
+            }),
+            ..Default::default()
+        };
+        e.storage = Some(14.75);
+        let th = crate::balance::thermal_account(&e, &[]);
+        let b = Balance {
+            accounts: vec![th],
+            ..Default::default()
+        };
+        let f = domain(&b, "W", false);
+        assert!(f.conservative);
+        assert_eq!(f.energy, "total");
+        assert_eq!((f.e_in, f.e_out, f.e_source), (0.0, 0.0, 0.0));
+        assert_eq!(f.e_work, 12.0);
+        assert_eq!(f.storage, 12.0);
+        assert_eq!(f.balance, 0.0);
+        let row = |n: &str| f.rows.iter().find(|r| r.name == n).unwrap();
+        let work = row(names::WALL_WORK);
+        assert_eq!(work.group, Group::Work);
+        assert_eq!(work.boundary.as_deref(), Some("piston"));
+        assert_eq!(row("enthalpy").value, 14.5);
+        assert_eq!(row("kinetic energy").value, 0.5);
+        assert_eq!(row("pressure, −p V").value, -3.0);
+        // the heat source of the case is what the account holds above the
+        // source of the total energy: none here
+        assert_eq!(row(names::HEAT_SOURCES).value, 0.0);
+        // a closed tube with a shock: nothing crosses, the parts of the
+        // content move 94 W between them; the balance is measured against
+        // the largest of them
+        let mut e = crate::scalar::EnergyBalance {
+            source: -94.0,
+            total_energy: Some(TotalEnergyBalance {
+                source: -94.0,
+                pressure_storage: -40.0,
+                kinetic_storage: 54.0,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        e.storage = Some(-94.0 + 9e-8);
+        let b = Balance {
+            accounts: vec![crate::balance::thermal_account(&e, &[])],
+            ..Default::default()
+        };
+        let f = domain(&b, "W", false);
+        assert_eq!((f.e_in, f.e_out, f.e_work), (0.0, 0.0, 0.0));
+        assert!((f.storage - 9e-8).abs() < 1e-12, "{}", f.storage);
+        assert!(f.relative.abs() < 1e-8, "{}", f.relative);
+        assert!(findings(std::slice::from_ref(&f), 1e-2, "last step").is_empty());
+        assert!(markdown(std::slice::from_ref(&f)).contains(TOTAL_CONSERVATIVE));
+        // a weak sound pulse in a closed tube: the cells exchange 1 W, and
+        // those that are compressed cancel with those that expand in every
+        // part (rows of 10⁻⁹ W); what the outer iterations left, 6·10⁻¹¹ W,
+        // is measured against the exchange, not against the rows
+        let mut e = crate::scalar::EnergyBalance {
+            source: 1.16e-9,
+            total_energy: Some(TotalEnergyBalance {
+                source: 1.16e-9,
+                exchange: 1.0,
+                pressure_storage: 6.4e-10,
+                kinetic_storage: -5.2e-10,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        e.storage = Some(1.16e-9 + 6e-11);
+        let b = Balance {
+            accounts: vec![crate::balance::thermal_account(&e, &[])],
+            ..Default::default()
+        };
+        let f = domain(&b, "W", false);
+        assert!((f.balance + 6e-11).abs() < 1e-15, "{}", f.balance);
+        assert!((f.relative + 6e-11).abs() < 1e-15, "{}", f.relative);
+        assert!(findings(std::slice::from_ref(&f), 1e-2, "last step").is_empty());
+        let row = f
+            .rows
+            .iter()
+            .find(|r| r.name == names::TOTAL_EXCHANGE)
+            .unwrap();
+        assert_eq!((row.group, row.value), (Group::Internal, 1.0));
+        // without the exchange the same rows are a finding: the scale is
+        // what protects the check, not a wider tolerance
+        let mut e2 = e.clone();
+        e2.total_energy.as_mut().unwrap().exchange = 0.0;
+        let b = Balance {
+            accounts: vec![crate::balance::thermal_account(&e2, &[])],
+            ..Default::default()
+        };
+        let f = domain(&b, "W", false);
+        assert_eq!(
+            findings(std::slice::from_ref(&f), 1e-2, "last step").len(),
+            1
+        );
     }
 
     #[test]

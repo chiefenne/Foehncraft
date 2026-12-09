@@ -195,6 +195,16 @@ impl Solver {
             geometry: None,
             cht: None,
             spray: None,
+            // the all-speed form (step 33, stage AS4d): the density of
+            // its levels and its own state, as a run writes them
+            density: match fl.compressible {
+                Some(_) => fl
+                    .density
+                    .as_deref()
+                    .map(crate::density::Variable::restart_part),
+                None => None,
+            },
+            all_speed: fl.compressible_restart(),
         })
     }
 
@@ -216,12 +226,33 @@ impl Solver {
             }
         );
         self.fl.load(&r.state)?;
+        // the all-speed form (step 33, stage AS4d), in the order of a run
+        // that continues ([`crate::unsteady`], [`crate::case`])
+        if self.fl.compressible.is_some() {
+            self.fl.compressible_loaded(&r.state)?;
+            if self.tr.is_some()
+                && let (Some(d), Some(dr)) = (self.fl.density.as_deref_mut(), r.density.as_ref())
+            {
+                d.restore(dr)?;
+                self.fl.refresh_density()?;
+            }
+            let file = std::path::Path::new("the restart of the check");
+            if self.tr.is_some() {
+                self.fl
+                    .compressible_restore(r.all_speed.as_ref(), r.amg_setups, file, false)?;
+            }
+        }
         if let (Some(tr), Some((old, clock, _, _))) = (self.tr.as_mut(), &r.transient) {
             tr.restore(&mut self.fl, old, *clock)?;
         }
         self.fl.iteration = r.iteration;
         if let Some(m) = &r.amg_matrix {
             self.fl.restore_amg(m, r.amg_setups)?;
+        }
+        if self.tr.is_none() && self.fl.compressible.is_some() {
+            let file = std::path::Path::new("the restart of the check");
+            self.fl
+                .compressible_restore(r.all_speed.as_ref(), r.amg_setups, file, false)?;
         }
         if self.tr.is_none()
             && case.solver.algorithm(false) == crate::simplec::Algorithm::Coupled
@@ -1411,7 +1442,12 @@ impl Layout {
         let mut out = vec![0.0; len];
         let mut filled = 0;
         for (vals, pos) in parts.iter().zip(positions) {
-            anyhow::ensure!(vals.len() == pos.len(), "gather: the parts do not match");
+            anyhow::ensure!(
+                vals.len() == pos.len(),
+                "gather: the parts do not match ({} values of a rank for {} places, {len} in all)",
+                vals.len(),
+                pos.len()
+            );
             for (&v, &g) in vals.iter().zip(pos) {
                 out[g] = v;
             }
@@ -1788,6 +1824,16 @@ impl OnRanks {
                 m.cells(&b[2])?,
             ]));
         }
+        if let Some(b) = &phys.wall_gradient {
+            phys.wall_gradient = Some(std::sync::Arc::new([
+                m.cells(&b[0])?,
+                m.cells(&b[1])?,
+                m.cells(&b[2])?,
+            ]));
+        }
+        if let Some(j) = &phys.wall_jump {
+            phys.wall_jump = Some(std::sync::Arc::new(m.faces(j)?));
+        }
         if let Some(r) = &phys.rho_var {
             phys.rho_var = Some(std::sync::Arc::new((m.cells(&r.0)?, m.faces(&r.1)?)));
         }
@@ -1802,6 +1848,14 @@ impl OnRanks {
         // the grid mass flux of a deforming mesh (stage MS0)
         if let Some(g) = &phys.grid_flux {
             phys.grid_flux = Some(std::sync::Arc::new(m.faces(g)?));
+        }
+        // the output fields of the all-speed form (step 33, stage AS4d)
+        if let Some(r) = &phys.all_speed_fields {
+            let mut whole = Vec::with_capacity(r.len());
+            for (name, values) in r.iter() {
+                whole.push((name.clone(), m.cells(values)?));
+            }
+            phys.all_speed_fields = Some(std::sync::Arc::new(whole));
         }
         Ok(crate::simplec::Solution {
             state,

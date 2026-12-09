@@ -451,6 +451,12 @@ fn check_name(name: &str, section: &str) -> Result<()> {
     Ok(())
 }
 
+/// The identifiers of an expression (names of constants, tables, fields
+/// and functions alike).
+pub fn names(s: &str) -> Vec<String> {
+    names_in(s)
+}
+
 /// The identifiers of an expression (for the order of the constants).
 fn names_in(s: &str) -> Vec<String> {
     match lex(s) {

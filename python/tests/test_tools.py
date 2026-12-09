@@ -112,6 +112,17 @@ def test_every_tool_through_call(tmp_path):
             "solvers": ["amg"],
             "out": tmp_path / "poisson",
         },
+        # the benchmark suite on one tiny mesh, two iterations, its reference
+        # recorded into a scratch table (the suite reads its case files
+        # below the working directory, copied there below)
+        "bench.suite": {
+            "cases": ["cavity"],
+            "sizes": [2000],
+            "iterations": 2,
+            "record_reference": True,
+            "out": tmp_path / "bench",
+            "references": tmp_path / "references.json",
+        },
         "study.g1": {
             "case": ROOT / "examples/cases/bench/g1_ci_small.toml",
             "out": tmp_path / "g1",
@@ -139,9 +150,14 @@ def test_every_tool_through_call(tmp_path):
         },
         # the line-by-line reference of gas radiation (RA3), a tiny slab
         "radiation.lbl": {"case": lbl_case, "out": tmp_path / "lbl"},
+        # the motion bundle of engine stage EN0: the committed example bundle
+        # moved through its cycle, and an example bundle written
+        "motion.replay": {"bundle": ROOT / "examples/bundles/piston_box", "step": 30.0},
+        "motion.example": {"out": tmp_path / "bundle"},
         # the call of flow.run in its run record, run again
         "journal.replay": {"script": out / "run.jsonl"},
     }
+    shutil.copytree(ROOT / "examples/cases/bench", tmp_path / "examples/cases/bench")
     listed = [t["id"] for t in fc.commands()["tools"]]
     assert sorted(listed) == sorted(inputs), "a tool of the catalogue has no call here"
     results = {}
@@ -175,6 +191,9 @@ def test_every_tool_through_call(tmp_path):
     assert results["structure.run"]["modal"]["sturm"]["ok"]
     assert abs(results["structure.fitclamp"]["frequency"] - 150.0) < 1e-3
     assert results["circuits.run"]["format"] == "foehncraft.circuit-result"
+    assert results["motion.replay"]["passed"]
+    assert len(results["motion.replay"]["report"]["checks"]) == 13
+    assert (tmp_path / "bundle" / "motion.json").exists()
     assert results["chemistry.reactor"]["failures"] == []
     assert 2690.0 < results["chemistry.equilibrium"]["state"]["temperature"] < 2705.0
     assert results["radiation.lbl"]["slab"]["exact_wall_net"][0] > 0.0

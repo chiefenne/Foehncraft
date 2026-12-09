@@ -1,0 +1,73 @@
+# Fixture of a short transient run (D425): the first 8 time steps of the
+# laminar flow around a cylinder of the Schäfer-Turek benchmark, with a
+# force monitor, the drag coefficient as an expression, probes and the
+# forces. Its output (transient/) is what a reader of a run directory sees.
+# Written by
+#   python3 tools/fixtures/run_output.py
+
+case_format = "0.6"
+
+[mesh.cylinder]
+refine = 0
+length = 0.75
+wake = 26
+wake_ratio = 2.28
+
+[fluid]
+density = 1.0
+viscosity = 1e-3
+
+[flow]
+convection = true
+
+[boundary.inlet]
+type = "velocity-inlet"
+profile = "parabolic"
+max_velocity = 1.5
+profile_axes = ["y"]
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.walls]
+type = "wall"
+[boundary.cylinder]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+log_every = 2
+
+[time]
+scheme = "bdf2"
+time_step = 0.0005
+steps = 8
+adaptive = true
+max_cfl = 0.8
+
+[[monitor]]
+name = "cylinder_force"
+quantity = "force"
+boundaries = ["cylinder"]
+
+[[monitor]]
+name = "inflow"
+quantity = "volume_flow"
+boundaries = ["inlet"]
+
+[[monitor]]
+name = "drag_coefficient"
+expression = "cylinder_force_x / (0.5 * 1.0 * 1.0^2 * 0.1 * 0.01)"   # mean speed 1 m/s, D = 0.1 m, depth 0.01 m
+
+[log]
+columns = ["time.simulated", "time.dt", "residual.momentum", "residual.continuity", "monitor.drag_coefficient"]
+
+[[output.probes]]
+name = "wake"
+point = [0.4, 0.2, 0.005]
+
+[output]
+vtkhdf = false
+fields_every = 0

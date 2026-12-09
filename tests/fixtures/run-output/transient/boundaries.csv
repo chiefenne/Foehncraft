@@ -1,0 +1,26 @@
+# format = "foehncraft-boundaries"
+# version = 2
+# foehncraft = "1.6.0"
+# case = "transient_cylinder_monitors"
+# solve = "transient"
+# index = "boundary"
+# step = 8
+# time = 7.023762824564411e-3
+#
+# [columns]
+# boundary      = { role = "index", label = "Boundary name", group = "index" }
+# type          = { label = "Boundary type", group = "boundary" }
+# area          = { unit = "m²", label = "Area", group = "boundary" }
+# mass_flow     = { unit = "kg/s", label = "Mass flow, positive out of the domain", group = "boundary" }
+# mean_pressure = { unit = "Pa", label = "Area-mean pressure", group = "boundary" }
+# force_x       = { unit = "N", label = "Force of the fluid on the boundary, x", group = "force" }
+# force_y       = { unit = "N", label = "Force of the fluid on the boundary, y", group = "force" }
+# force_z       = { unit = "N", label = "Force of the fluid on the boundary, z", group = "force" }
+# torque        = { unit = "N m", label = "Torque about the axis of its rotor", group = "force" }
+boundary,type,area,mass_flow,mean_pressure,force_x,force_y,force_z,torque
+inlet,velocity-inlet,4.1e-3,-4.102001953124998e-3,-1.268915150559141e0,5.202552117292479e-3,0e0,0e0,
+outlet,static-pressure-outlet,4.100000000000001e-3,4.10200195312206e-3,0e0,0e0,0e0,0e0,
+walls,wall,1.4999999999999996e-2,0e0,-6.47820752952476e-1,2.4461056348855426e-3,-3.805846650337785e-4,3.937367203135433e-21,
+cylinder,wall,3.1412772509327746e-3,0e0,-7.070695980352592e-1,1.9521147557962542e-3,2.535227852972198e-5,-1.5629684076686038e-21,
+zmin,symmetry,2.996491721076143e-1,-2.685529588864389e-35,-4.822869338656713e-1,0e0,0e0,1.4451688045116814e-1,
+zmax,symmetry,2.996491721076143e-1,2.857160059601396e-35,-4.822869338656713e-1,0e0,0e0,-1.4451688045116814e-1,

@@ -64,7 +64,19 @@
 //!   before `swept_<k>` (attribute `swept_levels`, stage MS0 part 2) and
 //!   the attribute `volume_ratio` (the smallest and largest ratio of a cell
 //!   volume to its volume in the mesh file so far); a fixed mesh leaves
-//!   them out.
+//!   them out;
+//! - the all-speed compressible form (step 33, stage AS4c; see
+//!   [`AllSpeedRestart`]): attributes `all_speed` (1), `all_speed_mass_start`
+//!   and `all_speed_multigrid`, per cell `all_speed_p_old` and
+//!   `all_speed_k_old` (the pressure and the kinetic energy at the start
+//!   of the last time step), per face `all_speed_shock_flux` and, in a
+//!   steady run, `all_speed_shock_kappa` and `all_speed_shock_watched`
+//!   with the attribute `all_speed_shock_hold`, per boundary face
+//!   `all_speed_inflow_mach`, and
+//!   `all_speed_amg_matrix`, the pressure matrix of the last multigrid
+//!   setup; since stage AS5 the attribute `all_speed_multigrid_record`
+//!   (the measurement of the multigrid behind the trial of the Jacobi
+//!   preconditioner).
 //!
 //! A file whose identities are in another order (another renumbering) is
 //! mapped by identity; the multigrid matrix is then dropped and the
@@ -109,6 +121,107 @@ pub struct Restart {
     /// The temperature of a conjugate case on the full mesh (fluid and
     /// solids, stage 7) and the state of its cycle-averaged loop (D204).
     pub cht: Option<ChtRestart>,
+    /// The variable density of the fluid (stage 7c): what the temperature
+    /// of the file does not give back.
+    pub density: Option<DensityRestart>,
+    /// The all-speed compressible form (step 33, stage AS4c): what the
+    /// fields and the density levels do not give back.
+    pub all_speed: Option<AllSpeedRestart>,
+}
+
+/// The all-speed compressible form of a run in a restart file (step 33,
+/// stage AS4c): the state of [`crate::compressible`] that the fields and
+/// the density levels of the file do not give back, so that the run
+/// continues bit for bit. A file without the attribute `all_speed` was
+/// not written by the all-speed form.
+///
+/// Datasets and attributes (units: pressures Pa relative to the operating
+/// pressure, kinetic energy J/kg, mass fluxes kg/s, mass kg):
+///
+/// - `all_speed_p_old`, `all_speed_k_old` per cell: the pressure and
+///   ½|u|² at the start of the last time step, which are level n − 1 of
+///   the total energy in the next one (none before the first step and in
+///   a steady run);
+/// - `all_speed_mass_start`: the mass of the start state, which a steady
+///   closed domain keeps (the pressure level follows from it);
+/// - `all_speed_shock_flux` per face (`flux = "hybrid"`, when a face
+///   carries one; zero on the boundary faces): the part of `mass_flux`
+///   that is the shock flux, which the relaxation and the time-step term
+///   of the next face flux leave out;
+/// - in a steady run with the hybrid flux `all_speed_shock_kappa` (the
+///   blending factor κ, relaxed between the iterations) and
+///   `all_speed_shock_watched` (κ at the start of the stretch that is
+///   watched) per face, and `all_speed_shock_hold`: the outer
+///   iteration from which κ is held (−1: not held), the lowest residual
+///   of the stretch and the iterations since it last fell;
+/// - `all_speed_inflow_mach` per boundary face: the Mach number of the
+///   inflow through total-pressure boundaries, which a steady run
+///   under-relaxes between its iterations (0 on every other face); time
+///   steps that start from a steady file begin with it;
+/// - `all_speed_multigrid` (1 set up, 0 the last setup failed, −1 none;
+///   since stage AS5 also 2: the trial of the Jacobi preconditioner
+///   converged, 3: the multigrid stalled, both Jacobi until the next
+///   rebuild point) and `all_speed_amg_matrix`: the non-symmetric pressure
+///   matrix of the last multigrid setup, from which the hierarchy is
+///   rebuilt;
+/// - `all_speed_multigrid_record` (stage AS5, written once there is one):
+///   the iterations per solve of the multigrid between the last two
+///   rebuild points at which it took the solves, and the solves with it
+///   since the last rebuild point and their iterations, from which the
+///   budget of the next trial of Jacobi follows.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AllSpeedRestart {
+    /// The pressure (relative to the operating pressure, Pa) and ½|u|²
+    /// (J/kg) per cell at the start of the last time step.
+    pub old: Option<[Vec<f64>; 2]>,
+    /// The mass of the start state (kg; on ranks of all ranks).
+    pub mass_start: f64,
+    /// The shock part of the mass flux per face (kg/s; zero on the
+    /// boundary faces).
+    pub shock_flux: Option<Vec<f64>>,
+    /// Steady: κ per face (zero on the boundary faces).
+    pub shock_kappa: Option<Vec<f64>>,
+    /// Steady: κ at the start of the watched stretch per face.
+    pub shock_watched: Option<Vec<f64>>,
+    /// Steady: the iteration from which κ is held (−1: not held), the
+    /// lowest residual of the stretch, the iterations since it last fell.
+    pub shock_hold: Option<[f64; 3]>,
+    /// Steady: the Mach number of the inflow per boundary face.
+    pub inflow_mach: Option<Vec<f64>>,
+    /// The multigrid of the pressure matrix: −1 none, 0 the setup failed,
+    /// 1 set up, 2 the Jacobi preconditioner was cheaper, 3 the multigrid
+    /// stalled.
+    pub multigrid: i64,
+    /// The pressure matrix of the last multigrid setup.
+    pub amg_matrix: Option<Vec<f64>>,
+    /// The iterations per solve of the multigrid measured at the last
+    /// rebuild point, the solves with it since then and their iterations
+    /// (stage AS5).
+    pub multigrid_record: Option<[f64; 3]>,
+}
+
+/// The variable density of a run in a restart file (stage 7c; written
+/// since engine stage EN1): the mass of a closed volume (from which p₀
+/// follows; the start state of the case gives another mass once the gas
+/// was compressed or heated), p₀ and the density of the old time levels.
+/// Attributes `density_p0`, `density_p0_old` (two values) and
+/// `density_mass`, datasets `density` and `density_old_<k>` (kg/m³ per
+/// cell; k = 0 is level n, 1 level n − 1). A file without them continues
+/// as before: with the mass of the start state and the current density
+/// as its old levels.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DensityRestart {
+    /// The thermodynamic pressure p₀ (Pa).
+    pub p0: f64,
+    /// p₀ at the old time levels n and n − 1 (Pa).
+    pub p0_old: [f64; 2],
+    /// The mass of a closed volume (kg).
+    pub mass: f64,
+    /// ρ per cell (kg/m³).
+    pub rho: Vec<f64>,
+    /// ρ per cell at the old time levels n and n − 1 (none before the
+    /// first step).
+    pub old: Vec<Vec<f64>>,
 }
 
 /// The energy equation of a conjugate case in a restart file: datasets
@@ -155,6 +268,10 @@ pub struct RestartGeometry {
     /// The smallest and the largest ratio of a cell volume to its volume
     /// in the mesh file so far.
     pub volume_ratio: Option<[f64; 2]>,
+    /// The epoch of a motion bundle whose mesh the state is on (attribute
+    /// `motion_epoch`, engine stage EN1); `None` without a bundle and in
+    /// files of one epoch written before.
+    pub epoch: Option<u64>,
 }
 
 #[cfg(feature = "hdf5")]
@@ -231,7 +348,7 @@ mod io {
         let tmp = path.with_extension("h5.tmp");
         {
             // no object timestamps: the same state gives the same bytes (D84)
-            let g = h5::File::with_options()
+            let g = foehncraft_mesh::vtkhdf::hdf5_file()
                 .with_fcpl(|p| p.obj_track_times(false))
                 .create(&tmp)
                 .with_context(|| format!("creating {}", tmp.display()))?;
@@ -420,6 +537,66 @@ mod io {
                         .create("volume_ratio")?
                         .write_raw(&r)?;
                 }
+                if let Some(e) = geo.epoch {
+                    attr(&g, "motion_epoch", &e)?;
+                }
+            }
+            if let Some(d) = &r.density {
+                attr(&g, "density_p0", &d.p0)?;
+                g.new_attr::<f64>()
+                    .shape([2])
+                    .create("density_p0_old")?
+                    .write_raw(&d.p0_old)?;
+                attr(&g, "density_mass", &d.mass)?;
+                sattr(
+                    &g,
+                    "density_units",
+                    "density kg/m3; density_old_0 density_old_1 kg/m3; density_p0 Pa; \
+                     density_p0_old Pa; density_mass kg",
+                )?;
+                ds(&g, "density", &d.rho)?;
+                for (k, v) in d.old.iter().enumerate() {
+                    ds(&g, &format!("density_old_{k}"), v)?;
+                }
+            }
+            if let Some(a) = &r.all_speed {
+                attr(&g, "all_speed", &1u8)?;
+                attr(&g, "all_speed_mass_start", &a.mass_start)?;
+                attr(&g, "all_speed_multigrid", &a.multigrid)?;
+                if let Some(m) = &a.multigrid_record {
+                    g.new_attr::<f64>()
+                        .shape([3])
+                        .create("all_speed_multigrid_record")?
+                        .write_raw(m)?;
+                }
+                sattr(
+                    &g,
+                    "all_speed_units",
+                    "all_speed_p_old Pa (relative to the operating pressure); all_speed_k_old \
+                     J/kg; all_speed_shock_flux kg/s; all_speed_mass_start kg; \
+                     all_speed_shock_kappa all_speed_shock_watched all_speed_inflow_mach 1",
+                )?;
+                if let Some([p, k]) = &a.old {
+                    ds(&g, "all_speed_p_old", p)?;
+                    ds(&g, "all_speed_k_old", k)?;
+                }
+                for (name, v) in [
+                    ("all_speed_shock_flux", &a.shock_flux),
+                    ("all_speed_shock_kappa", &a.shock_kappa),
+                    ("all_speed_shock_watched", &a.shock_watched),
+                    ("all_speed_inflow_mach", &a.inflow_mach),
+                    ("all_speed_amg_matrix", &a.amg_matrix),
+                ] {
+                    if let Some(v) = v {
+                        ds(&g, name, v)?;
+                    }
+                }
+                if let Some(h) = &a.shock_hold {
+                    g.new_attr::<f64>()
+                        .shape([3])
+                        .create("all_speed_shock_hold")?
+                        .write_raw(h)?;
+                }
             }
         }
         std::fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))?;
@@ -535,7 +712,9 @@ mod io {
 
     /// Kind and progress of a restart file, from its attributes.
     pub fn progress(path: &Path) -> Result<(bool, u64)> {
-        let g = h5::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let g = foehncraft_mesh::vtkhdf::hdf5_file()
+            .open(path)
+            .with_context(|| format!("opening {}", path.display()))?;
         let fmt = rsattr(&g, "format")?;
         ensure!(
             fmt == "foehncraft-restart",
@@ -551,9 +730,23 @@ mod io {
         Ok((transient, n))
     }
 
+    /// The epoch of a motion bundle a restart file was written on.
+    pub fn epoch(path: &Path) -> Result<Option<u64>> {
+        let g = foehncraft_mesh::vtkhdf::hdf5_file()
+            .open(path)
+            .with_context(|| format!("opening {}", path.display()))?;
+        if g.attr("motion_epoch").is_ok() {
+            Ok(Some(rattr(&g, "motion_epoch")?))
+        } else {
+            Ok(None)
+        }
+    }
+
     /// Reads a restart file.
     pub fn read(path: &Path) -> Result<Restart> {
-        let g = h5::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let g = foehncraft_mesh::vtkhdf::hdf5_file()
+            .open(path)
+            .with_context(|| format!("opening {}", path.display()))?;
         let fmt = rsattr(&g, "format")?;
         ensure!(
             fmt == "foehncraft-restart",
@@ -685,6 +878,71 @@ mod io {
                     }
                     Err(_) => None,
                 },
+                epoch: if g.attr("motion_epoch").is_ok() {
+                    Some(rattr(&g, "motion_epoch")?)
+                } else {
+                    None
+                },
+            })
+        } else {
+            None
+        };
+        let density = if g.link_exists("density") {
+            let old = g.attr("density_p0_old")?.read_raw::<f64>()?;
+            ensure!(old.len() == 2, "density_p0_old has {} values", old.len());
+            Some(DensityRestart {
+                p0: rattr(&g, "density_p0")?,
+                p0_old: [old[0], old[1]],
+                mass: rattr(&g, "density_mass")?,
+                rho: rd(&g, "density")?,
+                old: (0..2)
+                    .map(|k| format!("density_old_{k}"))
+                    .take_while(|n| g.link_exists(n))
+                    .map(|n| rd(&g, &n))
+                    .collect::<Result<_>>()?,
+            })
+        } else {
+            None
+        };
+        let all_speed = if g.attr("all_speed").is_ok() {
+            let opt = |name: &str| -> Result<Option<Vec<f64>>> {
+                match g.link_exists(name) {
+                    true => Ok(Some(rd(&g, name)?)),
+                    false => Ok(None),
+                }
+            };
+            Some(AllSpeedRestart {
+                old: match (opt("all_speed_p_old")?, opt("all_speed_k_old")?) {
+                    (Some(p), Some(k)) => Some([p, k]),
+                    _ => None,
+                },
+                mass_start: rattr(&g, "all_speed_mass_start")?,
+                shock_flux: opt("all_speed_shock_flux")?,
+                shock_kappa: opt("all_speed_shock_kappa")?,
+                shock_watched: opt("all_speed_shock_watched")?,
+                shock_hold: match g.attr("all_speed_shock_hold") {
+                    Ok(a) => {
+                        let v = a.read_raw::<f64>()?;
+                        ensure!(v.len() == 3, "all_speed_shock_hold has {} values", v.len());
+                        Some([v[0], v[1], v[2]])
+                    }
+                    Err(_) => None,
+                },
+                inflow_mach: opt("all_speed_inflow_mach")?,
+                multigrid: rattr::<i64>(&g, "all_speed_multigrid")?,
+                amg_matrix: opt("all_speed_amg_matrix")?,
+                multigrid_record: match g.attr("all_speed_multigrid_record") {
+                    Ok(a) => {
+                        let v = a.read_raw::<f64>()?;
+                        ensure!(
+                            v.len() == 3,
+                            "all_speed_multigrid_record has {} values",
+                            v.len()
+                        );
+                        Some([v[0], v[1], v[2]])
+                    }
+                    Err(_) => None,
+                },
             })
         } else {
             None
@@ -731,6 +989,8 @@ mod io {
             geometry,
             spray,
             cht,
+            density,
+            all_speed,
             case: rsattr(&g, "case")?,
             cell_id: g.dataset("cell_id")?.read_raw::<u64>()?,
             face_id: g.dataset("face_id")?.read_raw::<u64>()?,
@@ -754,6 +1014,21 @@ pub fn progress(path: &Path) -> Result<(bool, u64)> {
     #[cfg(feature = "hdf5")]
     {
         io::progress(path)
+    }
+    #[cfg(not(feature = "hdf5"))]
+    {
+        let _ = path;
+        anyhow::bail!("restart files need the `hdf5` feature")
+    }
+}
+
+/// The epoch of a motion bundle whose mesh the state of a restart file is
+/// on (attribute `motion_epoch`, engine stage EN1): `None` in a file
+/// without one.
+pub fn epoch(path: &Path) -> Result<Option<u64>> {
+    #[cfg(feature = "hdf5")]
+    {
+        io::epoch(path)
     }
     #[cfg(not(feature = "hdf5"))]
     {
@@ -999,24 +1274,80 @@ impl Restart {
         cell_id: &[u64],
         face_id: &[u64],
     ) -> Result<Self> {
-        let state = map_state(&self.state, m)?;
+        let state = {
+            use anyhow::Context as _;
+            map_state(&self.state, m).context("the fields of the level")?
+        };
         self.state = state;
         if let Some((o, ..)) = &mut self.transient {
             let c3a = |m: &mut dyn FieldMap, u: &[Vec<f64>; 3]| -> Result<[Vec<f64>; 3]> {
                 Ok([m.cells(&u[0])?, m.cells(&u[1])?, m.cells(&u[2])?])
             };
+            use anyhow::Context as _;
             *o = OldLevels {
-                u_old: c3a(m, &o.u_old)?,
-                m_old: m.faces(&o.m_old)?,
-                x_cur: m.faces(&o.x_cur)?,
-                x_old: m.faces(&o.x_old)?,
-                g_old: o.g_old.iter().map(|v| m.cells(v)).collect::<Result<_>>()?,
-                u_old2: o.u_old2.as_ref().map(|u| c3a(m, u)).transpose()?,
+                u_old: c3a(m, &o.u_old).context("the velocity of the level before")?,
+                m_old: m
+                    .faces(&o.m_old)
+                    .context("the fluxes of the level before")?,
+                x_cur: m
+                    .faces(&o.x_cur)
+                    .context("the face differences of the level")?,
+                x_old: m
+                    .faces(&o.x_old)
+                    .context("the face differences of the level before")?,
+                g_old: o
+                    .g_old
+                    .iter()
+                    .map(|v| m.cells(v))
+                    .collect::<Result<_>>()
+                    .context("the gradients of the level before")?,
+                u_old2: o
+                    .u_old2
+                    .as_ref()
+                    .map(|u| c3a(m, u))
+                    .transpose()
+                    .context("the velocity two levels before")?,
                 ub_old: match &o.ub_old {
                     None => None,
-                    Some(u) => Some([m.boundary(&u[0])?, m.boundary(&u[1])?, m.boundary(&u[2])?]),
+                    Some(u) => Some([
+                        m.boundary(&u[0])
+                            .context("the boundary velocity of the level before")?,
+                        m.boundary(&u[1])?,
+                        m.boundary(&u[2])?,
+                    ]),
                 },
             };
+        }
+        if let Some(d) = &mut self.density {
+            d.rho = m.cells(&d.rho)?;
+            d.old = d.old.iter().map(|v| m.cells(v)).collect::<Result<_>>()?;
+        }
+        if let Some(a) = &mut self.all_speed {
+            use anyhow::Context as _;
+            if let Some([p, k]) = &a.old {
+                a.old = Some([
+                    m.cells(p)
+                        .context("the pressure of the level before (all-speed form)")?,
+                    m.cells(k)?,
+                ]);
+            }
+            for v in [&mut a.shock_flux, &mut a.shock_kappa, &mut a.shock_watched] {
+                if let Some(x) = v.take() {
+                    *v = Some(m.faces(&x).context("the shock flux of the faces")?);
+                }
+            }
+            if let Some(x) = a.inflow_mach.take() {
+                a.inflow_mach = Some(m.boundary(&x)?);
+            }
+            let had = a.amg_matrix.is_some();
+            a.amg_matrix = opt_matrix(m, &a.amg_matrix)?;
+            if had && a.amg_matrix.is_none() {
+                // the hierarchy is set up again at the next solve (a
+                // setup that failed, a cheaper Jacobi or a stall stays:
+                // the solves take the Jacobi preconditioner until the next
+                // rebuild, on any number of ranks)
+                a.multigrid = -1;
+            }
         }
         if let Some(geo) = &mut self.geometry {
             geo.volumes = geo

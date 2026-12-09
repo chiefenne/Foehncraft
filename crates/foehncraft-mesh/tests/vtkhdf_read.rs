@@ -152,7 +152,7 @@ fn write_blocked(path: &Path, m: &Mesh, l: &Layout) {
         }
     }
 
-    let file = h5::File::create(path).unwrap();
+    let file = vtkhdf::hdf5_file().create(path).unwrap();
     let root = file.create_group("VTKHDF").unwrap();
     root.new_attr::<i64>()
         .shape([2])
@@ -495,6 +495,37 @@ fn own_output_reads_back_as_its_mesh() {
     assert_eq!(count(&m), count(&r));
 }
 
+/// Invariant: a program started while a file is open (macOS starts
+/// `hostname` for the log header of a run) inherits the open file, and
+/// with HDF5's file lock it would keep the lock after the file is closed.
+/// The file is then written again and read back while the program still
+/// runs: both work, because Foehncraft opens its files without that lock.
+#[cfg(unix)]
+#[test]
+fn file_written_and_read_again_while_a_started_program_holds_it() {
+    use foehncraft_mesh::generate::{BoxSpec, Kind};
+    let m = BoxSpec::new(Kind::Hex, 3, [3, 2, 2]).generate().unwrap();
+    let g = Geometry::compute(&m);
+    let field = [CellField {
+        name: "volume",
+        values: &g.cell_volume,
+    }];
+    let p = dir().join(format!("held-{}.vtkhdf", std::process::id()));
+    vtkhdf::write(&p, &m, &field).unwrap();
+    let open = vtkhdf::hdf5_file().open_rw(&p).unwrap();
+    let mut held = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    drop(open);
+    let again = vtkhdf::write(&p, &m, &field);
+    let back = format::read(&p, None);
+    held.kill().unwrap();
+    held.wait().unwrap();
+    again.unwrap();
+    assert_eq!(back.unwrap().mesh.n_cells, m.n_cells);
+}
+
 /// The datasets of partition `p` of a 1-D dataset with `n[p]` rows per
 /// partition (`extra` more for offsets).
 fn rows<T: h5::H5Type + Clone>(g: &h5::Group, name: &str, n: &[i64], extra: usize) -> Vec<Vec<T>> {
@@ -562,7 +593,7 @@ fn blocked_output_keeps_the_layout() {
     }];
     let p = dir().join("layout.vtkhdf");
     vtkhdf::write_blocks(&p, &m, &field, &[], &[], block).unwrap();
-    let file = h5::File::open(&p).unwrap();
+    let file = vtkhdf::hdf5_file().open(&p).unwrap();
     let root = file.group("VTKHDF").unwrap();
     let blocks: i64 = root
         .attr("murmelcraft_blocks")
@@ -733,7 +764,7 @@ fn blocked_output_keeps_the_layout() {
         block,
     )
     .unwrap();
-    let fr = h5::File::open(&q).unwrap();
+    let fr = vtkhdf::hdf5_file().open(&q).unwrap();
     for name in [
         "internal/CellData/OriginalCellIds",
         "internal/CellData/GlobalCellIds",
@@ -768,7 +799,7 @@ fn broken_counts_are_refused() {
             original: true,
         },
     );
-    let file = h5::File::open_rw(&p).unwrap();
+    let file = vtkhdf::hdf5_file().open_rw(&p).unwrap();
     let g = file.group("VTKHDF/internal").unwrap();
     let d = g.dataset("NumberOfCells").unwrap();
     let mut v: Vec<i64> = d.read_raw().unwrap();
@@ -782,7 +813,7 @@ fn broken_counts_are_refused() {
         "{e}"
     );
 
-    let file = h5::File::open_rw(&p).unwrap();
+    let file = vtkhdf::hdf5_file().open_rw(&p).unwrap();
     let g = file.group("VTKHDF/internal").unwrap();
     let d = g.dataset("NumberOfCells").unwrap();
     v[0] = keep;

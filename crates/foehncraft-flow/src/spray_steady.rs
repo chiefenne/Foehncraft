@@ -25,24 +25,6 @@ use foehncraft_mesh::Mesh;
 use foehncraft_mesh::geometry::Geometry;
 use foehncraft_particles::{Env, Spray, Steady, StreamBooks, StreamPass};
 
-/// Units of `spray.csv` in a steady run.
-pub const CSV_UNITS: &str = "iteration - (the outer iteration the pass ran before); pass -; \
-     relaxation - (α of the pass; 1 for the first pass after a restart); source_residual - \
-     (the larger of the momentum and heat parts, D260 (4)); residual_momentum -, residual_heat \
-     - (Σ |S_held − S_pass| / Σ |S_pass| over the spray cells, at the gas state of the pass); \
-     streams -; injected_kg_s, escaped_kg_s, deposited_kg_s, lost_kg_s, unfinished_kg_s kg/s \
-     (liquid mass flows of the pass); residence_mean_s s (mass-flow mean time a stream is \
-     followed), residence_max_s s; gas_force_x/y/z N (momentum the gas receives per second from \
-     the pass), gas_heat_w W (heat the gas receives per second from the pass); coupling_max - \
-     (largest β / ṁ of a spray cell: the slope of the momentum source over the mass flow \
-     through the cell, Δt/τ with the residence time of the gas in the cell, D260 (5)); \
-     coupling_heat_max - (largest G / (ṁ c_p)); liquid_fraction_max - (largest liquid volume \
-     fraction of a cell); streams_per_cell_max -; substeps -; with evaporation (SP5) also \
-     residual_vapour - (the same of the vapour sources), gas_vapour_kg_s kg/s (vapour the gas \
-     receives from the pass), evaporated_kg_s kg/s (liquid the streams lose to vapour), \
-     evaporated_streams - (streams that evaporate completely), limiter_cells - (cells where the \
-     saturation limiter of D253 held vapour back), limiter_kg_s kg/s (the vapour held back)";
-
 /// The header of `spray.csv` in a steady run.
 pub const CSV_HEAD: &str = "iteration,pass,relaxation,source_residual,residual_momentum,\
      residual_heat,streams,injected_kg_s,escaped_kg_s,deposited_kg_s,lost_kg_s,unfinished_kg_s,\
@@ -199,6 +181,8 @@ pub struct SteadySpray {
     /// The source residual of the last pass.
     pub residual: Option<SourceResidual>,
     csv: String,
+    /// The bytes of `csv` handed out by [`SteadySpray::take_rows`].
+    taken: usize,
     /// The vapour of an evaporating spray (SP5).
     vapour: Option<VapourLink>,
     /// The mass and energy the gas holds at the final state (kg/s, W; the
@@ -232,6 +216,7 @@ impl SteadySpray {
             full_first: restarted,
             residual: None,
             csv: String::new(),
+            taken: 0,
             vapour: VapourLink::of(case),
             final_gas: None,
         }))
@@ -667,19 +652,35 @@ impl SteadySpray {
         Ok((summary, pass))
     }
 
-    /// The rows of `spray.csv`.
-    pub fn csv(&self, name: &str) -> String {
-        let mut s = crate::case::csv_preamble("spray", name, None, CSV_UNITS);
-        s.push_str(CSV_HEAD);
+    /// The header row of `spray.csv`.
+    pub fn header(&self) -> String {
+        let mut head = String::from(CSV_HEAD);
         if self.vapour.is_some() {
-            s.push_str(
+            head.push_str(
                 ",residual_vapour,gas_vapour_kg_s,evaporated_kg_s,evaporated_streams,\
                  limiter_cells,limiter_kg_s",
             );
         }
+        head
+    }
+
+    /// The whole text of `spray.csv`.
+    pub fn csv(&self, name: &str) -> String {
+        let head = self.header();
+        let mut s =
+            crate::case::csv_preamble("spray", name, crate::csvhead::Solve::Steady, None, &head);
+        s.push_str(&head);
         s.push('\n');
         s.push_str(&self.csv);
         s
+    }
+
+    /// The rows of `spray.csv` made since the last call (whole lines, each
+    /// ending in a newline), for a table written as the run goes (D425).
+    pub fn take_rows(&mut self) -> &str {
+        let from = self.taken;
+        self.taken = self.csv.len();
+        &self.csv[from..]
     }
 
     /// The ledger rows of the steady spray on the balance of the final

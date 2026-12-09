@@ -1,0 +1,107 @@
+# A shock tube with a pressure ratio of 30 (step 33, stage AS3b, check V2).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/shock_tube_strong.toml
+#
+# The tube of shock_tube_sod.toml with one gas at 300 K: 30.4 bar on the
+# left, 1.013 bar on the right. The shock runs at Mach 2.2 into the gas at
+# rest; the gas between the rarefaction and the contact surface is
+# supersonic (Mach 1.6). The run ends at 0.34 ms.
+#
+# A stronger shock asks for more of the outer iterations: a relaxation of
+# 0.5 and up to 30 of them (the settings of stage AS3b; since stage AS4c
+# it converges without a relaxation in 17 per step). With a pressure
+# ratio of 100 at one temperature, and with the ratio of 100 000 of Toro's
+# test 3, the run stops in its first steps with a negative pressure
+# (CMP003).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.0025, 0.0025]
+cells = [400, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air, constant heat capacities, nearly inviscid"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 1.0e-6
+viscosity = 1.0e-7
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 3039750.0
+
+[flow]
+convection = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[compressible]
+flux = "hybrid"
+
+# the two states and the exact solution; R = 8.314462618/0.0289647 J/(kg K),
+# gamma = c_p/(c_p - R) of the gas above
+[analytic]
+type = "shock-tube"
+position = 0.5
+left_pressure = 3039750.0
+left_temperature = 300.0
+right_pressure = 101325.0
+right_temperature = 300.0
+gas_constant = 287.0550228
+heat_capacity_ratio = 1.3998287
+
+[initial]
+from_analytic = true
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 7e-07
+end_time = 0.00034
+
+# a time step with a shock: outer iterations until the step has converged
+# (section 9.5 of the step page). The momentum relaxation below is the
+# setting of stage AS3b; since stage AS4c the step converges without it,
+# in fewer iterations (section 9.8)
+[solver]
+outer_iterations = 30
+outer_tolerance = 1e-8
+
+[solver.momentum]
+relaxation = 0.5
+
+[verification]
+require_convergence = false
+
+[[output.lines]]
+name = "axis"
+from = [0.00125, 0.00125, 0.00125]
+to = [0.99875, 0.00125, 0.00125]
+points = 400
+
+[output]
+wall_csv = false

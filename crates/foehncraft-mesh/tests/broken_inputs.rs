@@ -484,7 +484,9 @@ fn cgns_reader_survives_damaged_nodes() {
         "multizone/rotor_stator.cgns",
     ] {
         let nodes = {
-            let f = hdf5_metno::File::open(data(file)).unwrap();
+            let f = foehncraft_mesh::vtkhdf::hdf5_file()
+                .open(data(file))
+                .unwrap();
             let mut v = Vec::new();
             cgns_int_nodes(&f, "", &mut v);
             v
@@ -516,7 +518,7 @@ fn cgns_reader_survives_damaged_nodes() {
                 let p = dir.join("mesh.cgns");
                 std::fs::copy(data(file), &p).unwrap();
                 {
-                    let h = hdf5_metno::File::open_rw(&p).unwrap();
+                    let h = foehncraft_mesh::vtkhdf::hdf5_file().open_rw(&p).unwrap();
                     let d = h.dataset(&format!("{node}/ data")).unwrap();
                     let v: Vec<i64> = d.read_raw().unwrap();
                     let w: Vec<i64> = v.iter().enumerate().map(|(i, &x)| f(i, x)).collect();
@@ -599,7 +601,9 @@ fn int_datasets(g: &hdf5_metno::Group, at: &str, out: &mut Vec<String>) {
 fn vtkhdf_reader_survives_damaged_datasets() {
     let file = "vtkhdf/box4.vtkhdf";
     let sets = {
-        let f = hdf5_metno::File::open(data(file)).unwrap();
+        let f = foehncraft_mesh::vtkhdf::hdf5_file()
+            .open(data(file))
+            .unwrap();
         let mut v = Vec::new();
         int_datasets(&f, "", &mut v);
         v
@@ -626,7 +630,7 @@ fn vtkhdf_reader_survives_damaged_datasets() {
             let p = dir.join("mesh.vtkhdf");
             std::fs::copy(data(file), &p).unwrap();
             {
-                let h = hdf5_metno::File::open_rw(&p).unwrap();
+                let h = foehncraft_mesh::vtkhdf::hdf5_file().open_rw(&p).unwrap();
                 let d = h.dataset(set).unwrap();
                 let v: Vec<i64> = d.read_raw().unwrap();
                 let w: Vec<i64> = v.iter().enumerate().map(|(i, &x)| f(i, x)).collect();

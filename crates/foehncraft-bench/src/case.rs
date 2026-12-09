@@ -141,6 +141,10 @@ pub struct RunSection {
     /// Allowed relative difference between a backend's results and
     /// `cpu-serial` (GPUs may contract a·b+c into one fused operation).
     pub tolerance: f64,
+    /// A timing verdict of G1 that fails fails the run (`foehn bench g1`
+    /// exits with an error). Off for smoke cases on shared CI runners, whose
+    /// timings mean little; wrong results fail the run either way.
+    pub timing_gate: bool,
 }
 
 impl Default for RunSection {
@@ -163,6 +167,7 @@ impl Default for RunSection {
                 "target/nvptx64-nvidia-cuda/release/foehncraft_ptx_kernels.ptx",
             ),
             tolerance: 1e-12,
+            timing_gate: true,
         }
     }
 }
@@ -267,7 +272,11 @@ mod tests {
         let mut n = 0;
         for e in std::fs::read_dir(dir).unwrap() {
             let p = e.unwrap().path();
-            if p.extension().is_some_and(|x| x == "toml") {
+            // g1_*.toml are G1 cases; suite_*.toml are flow cases of `foehn bench suite`
+            let g1 = p
+                .file_name()
+                .is_some_and(|f| f.to_string_lossy().starts_with("g1_"));
+            if g1 && p.extension().is_some_and(|x| x == "toml") {
                 G1Case::from_file(&p).unwrap();
                 n += 1;
             }

@@ -8,6 +8,7 @@ Part of the [Recipes](../recipes.md): build and run gate G1 on a CPU, on Windows
 | 2 | [Run G1 on Windows: CPU verdict and the CUDA reference](#g1-windows) |
 | 3 | [Run gate G1 on an NVIDIA GPU](#g1-gpu) (also: free Colab T4) |
 | 10 | [Rerun G1 on polyhedral and tetrahedral meshes](#g1-stage1) |
+| 393b | [Run the benchmark suite and send in your results](#bench-suite) |
 
 ---
 
@@ -137,5 +138,34 @@ Send `output/g1_cpu_*/g1.md`. The key `mesh.type` (`poly`, `tet`, `hex`,
 `mixed`, `periodic-box`) chooses the mesh, `mesh.cells` its size. On a GPU
 of compute capability 7.0 or newer (or Colab, recipe 3):
 `foehn bench g1 examples/cases/bench/g1_gpu_poly_4m.toml`.
+
+[↑ back to top](#kernel-benchmark-g1)
+
+---
+
+<a id="bench-suite"></a>
+## 393b. Run the benchmark suite and send in your results
+
+Measures how Foehncraft runs on your machine, from small meshes up to the
+largest that fits in memory. Quiet machine, no other heavy jobs. With the
+prebuilt `foehn` (or after `cargo build --release -p foehncraft-cli`):
+
+```
+foehn bench suite --submitter "your name"          # name optional; all sizes, both cases
+foehn bench suite --sizes 100000,400000 --iterations 10   # quick smoke test
+foehn bench suite --backend cuda --gpu-memory-gib 16 --gpu-memory-type HBM2e   # GPU
+```
+
+Each run prints its size and writes `output/bench-suite/bench-<case>-<cells>.json`.
+A run is only ranked when its kinetic energy matches `benchmarks/references.json`
+(same cells and iteration count as the default; a smoke test with other counts
+has no reference). To add your results to the table, copy the files into
+`benchmarks/results/` and open a pull request; check them first with
+`python -m tools.bench.results_table --validate output/bench-suite/*.json`.
+The reference machine records the references once with `--record-reference`.
+To see what the rays of the radiation case cost, sweep the ray count next to
+the run without radiation: `foehn bench suite --cases cht-pipes,cht-pipes-radiation --sizes 100000 --bundles 100000,1000000,10000000`; the results page then has a "Radiation cost" table.
+
+Without a GPU of your own: open `tools/notebooks/bench_suite_colab.ipynb` in Google Colab with a T4 runtime and run all cells (about 20 to 30 minutes; the notebook records CPU references, checks that the GPU reproduces them and runs the size ladder on the GPU), or run `python3 -m tools.bench.suite_cloud` on any Linux machine with an NVIDIA GPU of compute capability 7.0 or newer.
 
 [↑ back to top](#kernel-benchmark-g1)

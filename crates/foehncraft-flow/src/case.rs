@@ -244,10 +244,13 @@ pub struct RunSection {
     /// CPU threads (default: all cores; meshes below 20 000 cells run on
     /// one).
     pub threads: Option<usize>,
-    /// Where the flow loop runs: `cpu` or `cuda` (a build with the `cuda`
-    /// feature; the results are bitwise those of `cpu`, D31).
+    /// Where the flow loop runs: `cpu`, `cuda` (NVIDIA, a build with the
+    /// `cuda` feature) or `hip` (AMD, a build with the `hip` feature); the
+    /// results agree with `cpu` to rounding (D31).
     pub backend: String,
-    /// PTX module of the `cuda` backend.
+    /// Kernel module of the GPU backend: the PTX file for `cuda`; for `hip`
+    /// an AMD code object (`.hsaco`) or a directory of them (with the PTX
+    /// default, `target/amdgcn-amd-amdhsa/release`).
     pub ptx: PathBuf,
     /// Restart file to continue from (D42). A transient case may also
     /// start from the restart file of a steady run: its fields are the
@@ -276,7 +279,10 @@ pub struct RunSection {
     /// coordinate bisection, and the run fails unless every rank's cells
     /// are bitwise those of one rank. Steady and transient, SIMPLEC, PISO
     /// and the coupled solver, laminar, k-ω SST and k-ε, passive scalars
-    /// and the energy equation of one fluid; from the start fields or a
+    /// and the energy equation of one fluid, also with the all-speed
+    /// compressible density (`energy.density = "compressible"`, step 33
+    /// stage AS4d: the restart section of the all-speed form is gathered
+    /// too); from the start fields or a
     /// `run.restart` file (read on every rank count by global identity,
     /// MPI step W6); the restart of the largest count is gathered into
     /// `ranks.restart.h5` and must have the bytes of the one-rank restart.
@@ -294,7 +300,9 @@ pub struct RunSection {
     /// that of one rank. Under an MPI launcher (`mpirun -n N foehn run`,
     /// a build with the `mpi` feature) the ranks are its processes;
     /// otherwise threads of this process. 1: no ranks. Steady and transient
-    /// runs with scalars, species, energy (constant or variable density),
+    /// runs with scalars, species, energy (constant or variable density,
+    /// and the all-speed compressible form with its shock flux, ledger and
+    /// restart since step 33 stage AS4d),
     /// k-ω SST and k-ε, statistics, the rotating zones of `[[mrf]]` and the
     /// sliding mesh, in conformal stepping and by imprinting, and the
     /// deforming mesh of `[mesh_motion]` (refused: a closed volume, the
@@ -464,6 +472,13 @@ pub struct TimeSection {
     /// Absolute tolerance of the local time-integration error (m/s), added
     /// to `error_tolerance` × the RMS velocity.
     pub error_absolute: f64,
+    /// With `adaptive` in the all-speed form (step 33, `[energy] density =
+    /// "compressible"`): the largest acoustic Courant number
+    /// (|u| + c) Δt/Δx, with c the speed of sound. A case that needs its
+    /// pressure waves takes a value near one; without the key the sound
+    /// does not limit the step.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_acoustic_cfl: Option<f64>,
 }
 
 impl Default for TimeSection {
@@ -481,6 +496,7 @@ impl Default for TimeSection {
             max_time_step: None,
             error_tolerance: None,
             error_absolute: 1e-6,
+            max_acoustic_cfl: None,
         }
     }
 }
@@ -792,7 +808,9 @@ pub struct OutputSection {
     /// D183), wall-distance, wall-shear-stress, y-plus, wall-heat-flux,
     /// heat-transfer-coefficient, nusselt-number (with `[energy]`: the wall
     /// heat values, stage 7), turbulence-features (with a turbulence model:
-    /// the invariant features of D166).
+    /// the invariant features of D166), cell-diagnostics (the mass
+    /// imbalance and the worst face quality of each cell, to find where a
+    /// run has trouble).
     pub derived: Vec<crate::derived::Derived>,
     /// Reference values of the pressure coefficient and the Nusselt number.
     pub reference: crate::derived::ReferenceValues,
@@ -964,6 +982,16 @@ pub struct FlowCase {
     /// flows go to `datums.csv`.
     #[serde(rename = "datum", skip_serializing_if = "Vec::is_empty")]
     pub datums: Vec<crate::datum::DatumSection>,
+    /// User-defined monitors (D425): `[[monitor]]` tables, one column each
+    /// in `monitors.csv`, a row per outer iteration or time step.
+    #[serde(rename = "monitor", skip_serializing_if = "Vec::is_empty")]
+    pub monitors: Vec<crate::monitors::MonitorSection>,
+    /// The cadence of the monitors: `[monitors] every`.
+    #[serde(
+        rename = "monitors",
+        skip_serializing_if = "crate::monitors::MonitorsSection::is_empty"
+    )]
+    pub monitors_cadence: crate::monitors::MonitorsSection,
     /// The fluid view of a conjugate heat transfer case (stage 7d1): set on
     /// the case of the flow, which runs on the fluid cells only, with the
     /// full case and mesh behind it ([`crate::cht`]).
@@ -1003,6 +1031,14 @@ pub struct FlowCase {
     /// deforming mesh, D91, stage MS0): the `[mesh_motion]` table.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mesh_motion: Option<crate::motion::MeshMotionSection>,
+    /// The engine whose cycle the motion bundle of `[mesh_motion] bundle`
+    /// holds (engine stage EN0, L55): the `[engine]` table.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<crate::motion::EngineSection>,
+    /// The settings of the all-speed compressible form (step 33; with
+    /// `[energy] density = "compressible"`): the `[compressible]` table.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compressible: Option<crate::compressible::Section>,
     /// The case file (for re-reading it during a run).
     #[serde(skip)]
     pub source: Option<PathBuf>,
@@ -1190,6 +1226,8 @@ impl FlowCase {
             two_fluid: _,
             spray: _,
             datums: _,
+            monitors: _,
+            monitors_cadence: _,
             solver: _,
             analytic: _,
             verification: _,
@@ -1202,6 +1240,8 @@ impl FlowCase {
             mrf: _,
             sliding: _,
             mesh_motion: _,
+            engine: _,
+            compressible: _,
             circuits: _,
         } = from;
         self.notes = notes.clone();
@@ -1343,6 +1383,9 @@ impl FlowCase {
         }
         if let Some(f) = &c.corrections.file {
             c.corrections.file = Some(dir.join(f));
+        }
+        if let Some(b) = c.mesh_motion.as_mut().and_then(|m| m.bundle.as_mut()) {
+            *b = dir.join(&*b);
         }
         if let Some(r) = &c.run.restart
             && r.as_os_str() != LATEST
@@ -1661,6 +1704,7 @@ impl FlowCase {
         crate::twofluid::validate(self)?;
         crate::immersed::check_case(self)?;
         crate::datum::validate(self)?;
+        crate::monitors::validate(self)?;
         if let Some(d) = &self.fluid.density
             && let Some(v) = d.number()
         {
@@ -1752,9 +1796,7 @@ impl FlowCase {
             && a.is_transient()
             && !transient
         {
-            anyhow::bail!(
-                "[analytic] type = \"taylor-green\" is transient and needs a [time] table"
-            );
+            anyhow::bail!("the solution of [analytic] is transient and needs a [time] table");
         }
         if let Some(c) = &self.output.coefficients {
             crate::need!(
@@ -1889,7 +1931,10 @@ impl FlowCase {
     }
 
     pub(crate) fn analytic(&self) -> Option<Analytic> {
-        self.analytic.map(|a| a.with_fluid(self.rho(), self.mu()))
+        self.analytic.map(|a| {
+            a.with_fluid(self.rho(), self.mu())
+                .with_operating_pressure(self.fluid.conditions().pressure)
+        })
     }
 
     /// What the boundary-condition check needs to know about the case.
@@ -1908,6 +1953,7 @@ impl FlowCase {
                 .flatten()
                 .collect(),
             volume_source: self.vof.phase_change.is_some(),
+            compressible: crate::compressible::wanted(self),
         }
     }
 
@@ -2132,6 +2178,10 @@ pub struct Solve {
     /// The topology search (L13 stage 1, D226).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub topology: Option<crate::topology::TopologyReport>,
+    /// The last values of the user monitors (D425 part 3), one per
+    /// column of `monitors.csv`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub monitors: Vec<crate::monitors::MonitorValue>,
 }
 
 /// The value of a wall probe at the end of a solve.
@@ -2586,6 +2636,31 @@ pub struct FlowReport {
 }
 
 pub(crate) fn mesh_for(case: &FlowCase, level: Option<u32>) -> Result<(Mesh, Geometry, String)> {
+    // a motion bundle brings its own mesh (engine stage EN0): the epoch
+    // mesh of the start angle, at rest
+    if case
+        .mesh_motion
+        .as_ref()
+        .is_some_and(|m| m.bundle.is_some())
+    {
+        crate::motion::validate(case)?;
+        if let Some(b) = crate::motion::bundle_start(case, true)? {
+            let e = &b.bundle.index.epochs[b.epoch];
+            let desc = format!(
+                "motion bundle {} ({}), epoch {} of {} for the crank angle {:.6} degrees ({}): {} \
+                 cells",
+                b.bundle.dir.display(),
+                b.mesh.format,
+                b.epoch,
+                b.bundle.index.epochs.len(),
+                b.theta,
+                e.mesh.display(),
+                b.mesh.mesh.n_cells
+            );
+            let geo = Geometry::compute(&b.mesh.mesh);
+            return Ok((b.mesh.mesh, geo, desc));
+        }
+    }
     let mut sec = case.mesh.clone();
     if let (Some(l), Some(g)) = (level, sec.generate.as_mut()) {
         g.refine = l;
@@ -2839,6 +2914,8 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         geometry: None,
         cht: crate::cht::restart_part(fl, None, None)?,
         spray: None,
+        density: None,
+        all_speed: fl.compressible_restart(),
     })
 }
 
@@ -3101,6 +3178,7 @@ pub fn run_steered(
         steer.set_cells(nc, usize::from(case.run.backend != "cpu"));
         if li == 0 {
             lg.frame(&crate::logblocks::banner(steer.build.as_ref(), &case));
+            lg.line(&crate::logcols::layout_line());
             for n in std::mem::take(&mut steer.notes) {
                 lg.note(&n);
             }
@@ -3317,11 +3395,14 @@ pub fn run_steered(
                 );
             }
             fl.load(&r.state)?;
+            fl.compressible_loaded(&r.state)?;
             crate::cht::load_restart(&mut fl, r.cht.as_ref(), &path)?;
             fl.iteration = r.iteration;
             if let Some(m) = &r.amg_matrix {
                 fl.restore_amg(m, r.amg_setups)?;
             }
+            // the all-speed form (step 33, stage AS4c)
+            fl.compressible_restore(r.all_speed.as_ref(), r.amg_setups, &path, false)?;
             if case.solver.algorithm(false) == simplec::Algorithm::Coupled
                 && case.solver.coupled.momentum_sweep == crate::coupled::MomentumSweep::Multigrid
             {
@@ -3406,18 +3487,29 @@ pub fn run_steered(
         // steady turbulent flames (SF3): the reaction sources renewed every
         // `update_every` outer iterations
         let mut chem = crate::chemistry::flow::Chemistry::of(&case, &geo.cell_volume)?;
+        // the tables of the run are written as it goes (D425): a restart
+        // keeps the rows up to its first iteration
+        let suffix = level.map_or(String::new(), |l| format!("_level{l}"));
+        let table_cont = case.run.restart.is_some().then_some(first);
         let mut chem_csv = match (&chem, &case.species) {
             (Some(_), Some(sp)) => {
                 let names = crate::species::Resolved::of(sp)?.names;
-                let mut c = csv_preamble(
-                    "chemistry",
-                    name,
-                    None,
-                    crate::chemistry::flow::Chemistry::CSV_UNITS,
-                );
-                c.push_str(&crate::chemistry::flow::Chemistry::csv_head(&names));
-                c.push('\n');
-                Some(c)
+                let head = crate::chemistry::flow::Chemistry::csv_head(&names);
+                // written as the run goes (D425): the rows reach the file
+                // with every log line
+                Some(crate::monitor::History::new(
+                    out,
+                    &format!("chemistry{suffix}.csv"),
+                    &csv_preamble(
+                        "chemistry",
+                        name,
+                        crate::csvhead::Solve::Steady,
+                        None,
+                        &head,
+                    ),
+                    &head,
+                    table_cont,
+                )?)
             }
             _ => None,
         };
@@ -3449,56 +3541,87 @@ pub fn run_steered(
                 }
             };
         }
-        let mut units = String::from(
-            "iteration -, momentum_x -, momentum_y -, momentum_z -, continuity - (scaled residuals), \
-             bicgstab_x -, bicgstab_y -, bicgstab_z -, cg - (iterations)",
-        );
         let mut head = String::from(
             "iteration,momentum_x,momentum_y,momentum_z,continuity,bicgstab_x,bicgstab_y,bicgstab_z,cg",
         );
         if !case.turbulence.is_laminar() {
             for s in crate::turbulence::equations(case.turbulence.model) {
-                let _ = write!(
-                    units,
-                    ", {s} - (scaled residual), bicgstab_{s} - (iterations)"
-                );
                 let _ = write!(head, ",{s},bicgstab_{s}");
             }
         }
         for s in case.scalars.keys() {
-            let _ = write!(
-                units,
-                ", scalar_{s} - (scaled residual), bicgstab_{s} - (iterations)"
-            );
             let _ = write!(head, ",scalar_{s},bicgstab_{s}");
         }
         // the energy equation, after the passive scalars (stage 7a1)
         if case.energy.is_some() {
-            units.push_str(", energy - (scaled residual), bicgstab_energy - (iterations)");
             head.push_str(",energy,bicgstab_energy");
         }
         // the Krylov iterations of the coupled algorithm: a last column
         let coupled = case.solver.algorithm(false) == crate::simplec::Algorithm::Coupled;
         if coupled {
-            units.push_str(", krylov - (iterations of the coupled system)");
             head.push_str(",krylov");
         }
-        let mut csv = csv_preamble("residuals", name, None, &units);
-        csv.push_str(&head);
-        csv.push('\n');
-        let (mut bunits, mut bhead) = balance::csv_head(false, !case.turning().is_empty());
+        let mut csv = crate::monitor::History::new(
+            out,
+            &format!("residuals{suffix}.csv"),
+            &csv_preamble(
+                "residuals",
+                name,
+                crate::csvhead::Solve::Steady,
+                None,
+                &head,
+            ),
+            &head,
+            table_cont,
+        )?;
+        let mut bhead = balance::csv_head(false, !case.turning().is_empty());
         // the first-law summary of the domain (with the energy equation),
         // on the final row
         let first_law_cols = case.energy.is_some();
         if first_law_cols {
-            bunits.push_str(", ");
-            bunits.push_str(crate::first_law::CSV_UNITS);
             bhead.push(',');
             bhead.push_str(crate::first_law::CSV_HEAD);
         }
-        let mut bcsv = csv_preamble("balance", name, None, &bunits);
-        bcsv.push_str(&bhead);
-        bcsv.push('\n');
+        let mut bcsv = if lead {
+            Some(crate::monitor::History::new(
+                out,
+                &format!("balance{suffix}.csv"),
+                &csv_preamble("balance", name, crate::csvhead::Solve::Steady, None, &bhead),
+                &bhead,
+                table_cont,
+            )?)
+        } else {
+            None
+        };
+        // the steady spray (D260): `spray.csv` of the last level, written
+        // as the passes go
+        let mut spray_rows = match (&steady_spray, li == last) {
+            (Some(ss), true) => {
+                let head = ss.header();
+                Some(crate::monitor::History::new(
+                    out,
+                    "spray.csv",
+                    &csv_preamble("spray", name, crate::csvhead::Solve::Steady, None, &head),
+                    &head,
+                    table_cont,
+                )?)
+            }
+            _ => None,
+        };
+        // the user monitors (D425 part 3): `monitors.csv` as the run goes
+        let monitors = crate::monitors::Monitors::build(&case, &mesh)?;
+        let mut mon_csv = match &monitors {
+            Some(m) => Some(crate::monitor::History::new(
+                out,
+                &format!("monitors{suffix}.csv"),
+                &m.preamble(name, false),
+                &m.csv_head(false),
+                table_cont,
+            )?),
+            None => None,
+        };
+        let mon_every = case.monitors_cadence.every.max(1);
+        let mut mon_last: Vec<f64> = Vec::new();
         let nonorth = case.solver.nonorth_correction;
         let mut hist = Vec::new();
         let mut converged = false;
@@ -3656,8 +3779,7 @@ pub fn run_steered(
                 && let (Some(ch), Some(c)) = (chem.as_ref(), chem_csv.as_mut())
                 && let Some(row) = ch.csv_row(it)
             {
-                c.push_str(&row);
-                c.push('\n');
+                c.row(&row);
             }
             let gas_done = res.max() < case.solver.tolerance;
             // the spray's source residual is part of the test (D260 (4))
@@ -3711,8 +3833,9 @@ pub fn run_steered(
                 steer.diagnosis(&d, case.run.limits.stops_at_diagnosis());
             }
             if it % case.output.history_every == 0 || done {
+                let mut row = String::new();
                 let _ = write!(
-                    csv,
+                    row,
                     "{},{:e},{:e},{:e},{:e},{},{},{},{}",
                     it,
                     res.momentum[0],
@@ -3731,12 +3854,12 @@ pub fn run_steered(
                     .zip(&res.turbulence.iterations)
                     .chain(res.scalars.residual.iter().zip(&res.scalars.iterations))
                 {
-                    let _ = write!(csv, ",{r:e},{n}");
+                    let _ = write!(row, ",{r:e},{n}");
                 }
                 if coupled {
-                    let _ = write!(csv, ",{}", res.coupled_iterations);
+                    let _ = write!(row, ",{}", res.coupled_iterations);
                 }
-                csv.push('\n');
+                csv.row(&row);
                 hist.push((it as f64, res.max()));
                 if steer.record.on() {
                     let mut row = serde_json::json!({
@@ -3759,9 +3882,45 @@ pub fn run_steered(
                     steer.record.row(&row);
                 }
             }
+            // the monitors of the current state, with its boundary values
+            // and gradients; the run goes on from those it had (D31)
+            if let Some(m) = &monitors
+                && (it.is_multiple_of(mon_every) || done)
+            {
+                let lagged = fl.lagged()?;
+                fl.update_boundaries()?;
+                fl.gradients()?;
+                let sol = out_sol!();
+                let row = m.evaluate(&case, &sol, &mesh, &geo);
+                fl.set_lagged(&lagged)?;
+                mon_last = row?;
+                if let Some(h) = mon_csv.as_mut() {
+                    h.row(&crate::monitors::Monitors::csv_row(
+                        &it.to_string(),
+                        &mon_last,
+                    ));
+                }
+            }
             if it == first + 1 || it % case.solver.log_every == 0 || done {
                 lg.sync(&mut steer.record);
                 steer.record.flush();
+                // the tables reach the disk with every log line (D425), so
+                // that a reader follows the run and a killed run keeps them
+                if let (Some(ss), Some(h)) = (steady_spray.as_mut(), spray_rows.as_mut()) {
+                    h.rows_text(ss.take_rows());
+                }
+                csv.flush()?;
+                for h in [
+                    bcsv.as_mut(),
+                    chem_csv.as_mut(),
+                    spray_rows.as_mut(),
+                    mon_csv.as_mut(),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    h.flush()?;
+                }
                 // `log.columns` changed during the run (D214): new columns,
                 // the header row again
                 crate::logcols::refresh(
@@ -3795,6 +3954,10 @@ pub fn run_steered(
                         time: None,
                         sol: sol.as_ref(),
                         rotors: rotors.as_ref(),
+                        monitors: monitors
+                            .as_ref()
+                            .filter(|_| !mon_last.is_empty())
+                            .map(|m| (m, mon_last.as_slice())),
                     },
                     &geo,
                 );
@@ -3832,11 +3995,13 @@ pub fn run_steered(
                 );
                 fl.set_lagged(&lagged)?;
                 let b = balance::steady(&r, it);
-                bcsv.push_str(&balance::csv_row(&b));
-                if first_law_cols {
-                    bcsv.push_str(&crate::first_law::csv_fields(None));
+                if let Some(h) = bcsv.as_mut() {
+                    let mut row = balance::csv_row(&b);
+                    if first_law_cols {
+                        row.push_str(&crate::first_law::csv_fields(None));
+                    }
+                    h.row(&row);
                 }
-                bcsv.push('\n');
                 if steer.record.on() {
                     steer.record.row(&balance::record_row(&b));
                 }
@@ -4026,7 +4191,10 @@ pub fn run_steered(
             }
             lg.frame(&crate::spray_steady::frame(&sm));
             if li == last {
-                std::fs::write(out.join("spray.csv"), ss.csv(name))?;
+                if let Some(h) = spray_rows.as_mut() {
+                    h.rows_text(ss.take_rows());
+                    h.flush()?;
+                }
                 if let Some(f) = ss.write_streams(&pass, out, name, iters)? {
                     lg.note(&format!(
                         "stream paths written ({})",
@@ -4123,8 +4291,10 @@ pub fn run_steered(
             );
             lg.frame(&f);
         }
-        let suffix = level.map_or(String::new(), |l| format!("_level{l}"));
-        std::fs::write(out.join(format!("residuals{suffix}.csv")), &csv)?;
+        csv.flush()?;
+        for h in [chem_csv.as_mut(), mon_csv.as_mut()].into_iter().flatten() {
+            h.flush()?;
+        }
         histories.push((
             level.map_or("residual".into(), |l| format!("level {l}")),
             hist,
@@ -4147,7 +4317,14 @@ pub fn run_steered(
         };
         let fl_host = out_sol!();
         let sol = &fl_host;
-        let errors = analytic.map(|a| error_norms(sol, &mesh, &geo, &a, dimension(&case)));
+        // (the shock tube of `[analytic]` is that of an ideal gas: with a
+        // real gas, step 33 stage AS4b, its two states are the start only,
+        // and `tools/plot/real_gas_exact.py` holds the exact solution)
+        let real_gas = crate::compressible::wanted(&case)
+            && crate::density::fluid_curve(&case).is_ok_and(|(c, _)| c.cubic().is_some());
+        let errors = analytic
+            .filter(|_| !real_gas)
+            .map(|a| error_norms(sol, &mesh, &geo, &a, dimension(&case)));
         let mut verification = crate::console::Frame::new("Verification").summary();
         if let Some(e) = &errors {
             verification.push_kv(
@@ -4230,7 +4407,7 @@ pub fn run_steered(
             Some(t) => {
                 let surface = foehncraft_mesh::isosurface::extract(&mesh, &geo, &t.solid(), 0.5);
                 if lead {
-                    std::fs::write(out.join("topology.csv"), t.csv())?;
+                    std::fs::write(out.join("topology.csv"), t.csv(name))?;
                     std::fs::write(out.join("topology.stl"), surface.stl("topology"))?;
                 }
                 let phi = crate::topology::power(&sol.state, &mesh, case.rho());
@@ -4324,12 +4501,12 @@ pub fn run_steered(
             "iterations",
         ));
         // the final row is written with the first-law summary, below
-        bcsv.push_str(&balance::csv_row(&bal));
+        let mut final_row = balance::csv_row(&bal);
         if steer.record.on() {
             steer.record.row(&balance::record_row(&bal));
         }
-        if let Some(c) = &chem_csv {
-            std::fs::write(out.join(format!("chemistry{suffix}.csv")), c)?;
+        if let Some(c) = chem_csv.as_mut() {
+            c.flush()?;
         }
         let mut summary = BalanceSummary {
             largest_mass_relative: bal.mass.relative.abs(),
@@ -4337,6 +4514,15 @@ pub fn run_steered(
             ..Default::default()
         };
         for d in balance::check(&summary, &case.balance) {
+            // the all-speed form (step 33): kinetic energy that the
+            // momentum equation loses or gains by its scheme is heat of
+            // the same cell in the total energy, whose first law is
+            // checked instead (BAL004, stage AS4); an expanding gas is not
+            // a scheme that adds energy
+            if d.code == crate::diag::BAL_NEGATIVE_DISSIPATION && crate::compressible::wanted(&case)
+            {
+                continue;
+            }
             lg.warn(&format!("{}: {}", d.code, d.message));
             steer.event(d.code, iters, &d.message);
             rep.warnings.push(d);
@@ -4450,7 +4636,10 @@ pub fn run_steered(
                 .filter_map(|s| s.energy.as_ref())
                 .flat_map(|e| e.regions.iter().map(|r| r.region.clone()))
                 .collect();
-            let heating = case.energy.as_ref().is_some_and(|e| e.viscous_heating);
+            // the total energy of the all-speed form returns the dissipation
+            // as heat whatever `viscous_heating` says (step 33, stage AS2)
+            let heating = case.energy.as_ref().is_some_and(|e| e.viscous_heating)
+                || crate::compressible::wanted(&case);
             if case.energy.is_some() {
                 summary.first_law = crate::first_law::of(&summary.last, "W", heating, &regions);
             }
@@ -4471,11 +4660,11 @@ pub fn run_steered(
                 rep.warnings.push(d);
             }
             if first_law_cols {
-                bcsv.push_str(&crate::first_law::csv_fields(summary.first_law.first()));
+                final_row.push_str(&crate::first_law::csv_fields(summary.first_law.first()));
             }
-            bcsv.push('\n');
-            if lead {
-                std::fs::write(out.join(format!("balance{suffix}.csv")), &bcsv)?;
+            if let Some(h) = bcsv.as_mut() {
+                h.row(&final_row);
+                h.flush()?;
             }
         }
         let periodic = periodic_summaries(&mut fl, &mesh, &mut lg)?;
@@ -4493,7 +4682,16 @@ pub fn run_steered(
                 restart::write(&out.join("restart.h5"), &rs)?;
             }
         }
+        // the last monitor values (D425 part 3)
+        if let Some(m) = &monitors {
+            for l in m.summary_lines(&mon_last) {
+                lg.line(&l);
+            }
+        }
         rep.solves.push(Solve {
+            monitors: monitors
+                .as_ref()
+                .map_or_else(Vec::new, |m| m.values(&mon_last)),
             mesh: desc,
             mesh_hash,
             device: fl.device(),
@@ -4930,6 +5128,9 @@ pub(crate) fn files_frame(
         "boundaries.csv",
         "area, mass flow, pressure and force per boundary",
     );
+    if let Some(l) = crate::monitors::output_line(case, case.solver.max_iterations) {
+        f.push_kv("monitors.csv", l);
+    }
     f.push_kv("residuals.svg", "residual history");
     f
 }
@@ -5086,8 +5287,11 @@ pub(crate) fn wall_face_values(
     f: usize,
     ni: usize,
 ) -> (f64, [f64; 3], [f64; 3]) {
-    // pressure at the face (zero normal gradient: tangential extrapolation),
-    // viscous force of the fluid on the face, wall shear stress
+    // pressure at the face (zero normal gradient: tangential extrapolation;
+    // at a wall that accelerates along its normal the normal gradient is
+    // −ρ a_n at the face, crate::buoyancy, and the gradient of the cell at
+    // its centre: the trapezoidal rule over the normal part of r), viscous
+    // force of the fluid on the face, wall shear stress
     let fb = f - ni;
     let c = fl.disc.owner[f] as usize;
     let s = geo.face_area[f];
@@ -5095,7 +5299,13 @@ pub(crate) fn wall_face_values(
     let ss = dot(s, s);
     let rn = dot(r, s) / ss;
     let rt = [r[0] - rn * s[0], r[1] - rn * s[1], r[2] - rn * s[2]];
-    let p = fl.p[c] + dot(fl.grad_p.get(c), rt);
+    let p = match &fl.phys.wall_jump {
+        Some(j) if j[f] != 0.0 => {
+            let g = fl.phys.pressure_gradient(c, fl.grad_p.get(c));
+            fl.p[c] + dot(g, rt) + 0.5 * (rn * dot(g, s) + j[f])
+        }
+        _ => fl.p[c] + dot(fl.grad_p.get(c), rt),
+    };
     let ub = fl.ub.get(fb);
     let up = fl.u.get(c);
     let k = fl.disc.k.get(f);
@@ -5284,14 +5494,16 @@ pub(crate) fn write_outputs(
     at: Option<(usize, Option<f64>)>,
 ) -> Result<()> {
     let name = case_name(case);
+    let bhead = "boundary,type,area,mass_flow,mean_pressure,force_x,force_y,force_z,torque";
     let mut csv = csv_preamble(
         "boundaries",
         &name,
+        crate::csvhead::Solve::Unknown,
         at,
-        "boundary -, type -, area m², mass_flow kg/s (out of the domain), mean_pressure Pa, \
-         force_x force_y force_z N, torque N m (of a wall about the axis of its rotor, D184)",
+        bhead,
     );
-    csv.push_str("boundary,type,area,mass_flow,mean_pressure,force_x,force_y,force_z,torque\n");
+    csv.push_str(bhead);
+    csv.push('\n');
     for p in boundaries {
         let _ = writeln!(
             csv,
@@ -5315,38 +5527,20 @@ pub(crate) fn write_outputs(
                 continue;
             }
             let turb = fl.state.turbulence.as_ref();
-            let mut csv = csv_preamble(
-                "wall",
-                &name,
-                at,
-                if turb.is_some() {
-                    "x y z m (face centroid), pressure Pa, tau_x tau_y tau_z Pa (wall shear \
-                     stress), y_plus - (first cell), u_tau m/s (wall treatment), per scalar \
-                     <name>_wall (wall value), <name>_flux (diffusive flux into the domain per \
-                     unit area, scalar unit m/s; temperature: heat flux W/m2), <name>_h \
-                     (flux/(wall - cell value), m/s; temperature: heat transfer coefficient \
-                     W/(m2 K)) and <name>_t_plus (u_tau over the kinematic h, h/(rho c_p) of the \
-                     temperature)"
-                } else {
-                    "x y z m (face centroid), pressure Pa, tau_x tau_y tau_z Pa (wall shear \
-                     stress), per scalar <name>_wall (wall value), <name>_flux (diffusive flux into \
-                     the domain per unit area, scalar unit m/s; temperature: heat flux W/m2) and \
-                     <name>_h (flux/(wall - cell value), m/s; temperature: heat transfer \
-                     coefficient W/(m2 K))"
-                },
-            );
-            csv.push_str(if turb.is_some() {
+            let mut whead = String::from(if turb.is_some() {
                 "x,y,z,pressure,tau_x,tau_y,tau_z,y_plus,u_tau"
             } else {
                 "x,y,z,pressure,tau_x,tau_y,tau_z"
             });
             for st in fl.state.scalars.iter().filter(|s| s.wall.is_some()) {
                 let n = &st.name;
-                let _ = write!(csv, ",{n}_wall,{n}_flux,{n}_h");
+                let _ = write!(whead, ",{n}_wall,{n}_flux,{n}_h");
                 if turb.is_some() {
-                    let _ = write!(csv, ",{n}_t_plus");
+                    let _ = write!(whead, ",{n}_t_plus");
                 }
             }
+            let mut csv = csv_preamble("wall", &name, crate::csvhead::Solve::Unknown, at, &whead);
+            csv.push_str(&whead);
             csv.push('\n');
             let mut rows: Vec<(u64, String)> = p
                 .range()
@@ -5393,29 +5587,22 @@ pub(crate) fn write_outputs(
         }
     }
     for l in &case.output.lines {
-        let mut units = String::from("s m (distance from `from`), x y z m, u v w m/s, p Pa");
         let mut head = String::from("s,x,y,z,u,v,w,p");
         if let Some(t) = &fl.state.turbulence {
             if t.epsilon {
-                units
-                    .push_str(", k m2/s2, epsilon m2/s3, nu_t m2/s, wall_distance m (cell values)");
                 head.push_str(",k,epsilon,nu_t,wall_distance");
             } else {
-                units.push_str(", k m2/s2, omega 1/s, nu_t m2/s, wall_distance m (cell values)");
                 head.push_str(",k,omega,nu_t,wall_distance");
             }
             if t.zeta.is_some() {
                 if case.turbulence.model.is_eb() {
-                    units.push_str(", phi -, alpha - (cell values)");
                     head.push_str(",phi,alpha");
                 } else {
-                    units.push_str(", zeta -, f 1/s (cell values)");
                     head.push_str(",zeta,f");
                 }
             }
         }
         for st in &fl.state.scalars {
-            let _ = write!(units, ", {} (cell value)", st.name);
             let _ = write!(head, ",{}", st.name);
         }
         // the two-fluid model (MP3): α_g and the gas velocity
@@ -5424,7 +5611,6 @@ pub(crate) fn write_outputs(
             _ => None,
         };
         if two_fluid.is_some() {
-            units.push_str(", alpha_gas -, u_gas v_gas w_gas m/s (cell values)");
             head.push_str(",alpha_gas,u_gas,v_gas,w_gas");
         }
         // (several dispersed phases, MP5: alpha_gas is the total)
@@ -5433,10 +5619,15 @@ pub(crate) fn write_outputs(
             _ => None,
         };
         if let Some(r) = &phase_cols {
-            units.push_str(", alpha_gas -(total dispersed)");
-            head.push_str(",alpha_gas");
+            // (with the gas velocity above, alpha_gas is a column already:
+            // the same values under a name of their own, so that no column
+            // name is there twice, D425)
+            head.push_str(if two_fluid.is_some() {
+                ",alpha_dispersed"
+            } else {
+                ",alpha_gas"
+            });
             for (n, _) in r.iter() {
-                let _ = write!(units, ", {n} (cell value)");
                 let _ = write!(head, ",{n}");
             }
         }
@@ -5444,13 +5635,9 @@ pub(crate) fn write_outputs(
         // cylindrical components about the axis of the zone
         let frames = crate::derived::Frames::new(case);
         if frames.is_some() {
-            units.push_str(
-                ", u_rel v_rel w_rel m/s (relative to the turning zone), c_r c_u c_a m/s \
-                 (radial, circumferential, axial), w_u m/s (relative circumferential)",
-            );
             head.push_str(",u_rel,v_rel,w_rel,c_r,c_u,c_a,w_u");
         }
-        let mut csv = csv_preamble("line", &name, at, &units);
+        let mut csv = csv_preamble("line", &name, crate::csvhead::Solve::Unknown, at, &head);
         csv.push_str(&head);
         csv.push('\n');
         let d = sub(l.to, l.from);
@@ -5525,24 +5712,22 @@ pub(crate) fn case_name(case: &FlowCase) -> String {
         .map_or("flow".into(), |s| s.to_string_lossy().into_owned())
 }
 
-/// The comment lines at the top of a CSV file (D75): format and version,
-/// the Foehncraft version, the case, the iteration or step and time of
-/// the state it holds, and the units of the columns (`-`: dimensionless).
+/// The comment lines at the top of a CSV file (D75, layout 2 of D425): a
+/// TOML block (format and version, the Foehncraft version, the case, how
+/// the run advances, the iteration or step and time of the state it holds,
+/// and `[columns]`, one entry per column of the CSV `header` row) written
+/// by [`crate::csvhead`]. The header row itself is not part of it.
 pub(crate) fn csv_preamble(
     kind: &str,
     case: &str,
+    solve: crate::csvhead::Solve,
     at: Option<(usize, Option<f64>)>,
-    units: &str,
+    header: &str,
 ) -> String {
-    let when = match at {
-        Some((n, Some(t))) => format!("; step {n}; time {t:e} s"),
-        Some((n, None)) => format!("; iteration {n}"),
-        None => String::new(),
-    };
-    format!(
-        "# format foehncraft-{kind} 1; Foehncraft {}; case {case}{when}\n# units: {units}\n",
-        foehncraft_core::VERSION
-    )
+    crate::csvhead::Header::new(kind, case, header)
+        .solve(solve)
+        .at(at)
+        .block()
 }
 
 /// Units of the fields of `fields*.vtkhdf` (attribute `units`, D75).
@@ -5688,6 +5873,12 @@ pub(crate) fn write_fields(
             fields.push(CellField { name, values });
         }
     }
+    // the fields of the all-speed compressible form (step 33, stage AS3)
+    if let Some(r) = &fl.phys.all_speed_fields {
+        for (name, values) in r.iter() {
+            fields.push(CellField { name, values });
+        }
+    }
     let err: Vec<f64>;
     if let Some(a) = analytic {
         err = (0..mesh.n_cells)
@@ -5747,11 +5938,32 @@ pub(crate) fn write_fields(
         .collect();
     let name = case_name(case);
     let units = format!(
-        "{FIELD_UNITS}{}{}{}",
+        "{FIELD_UNITS}{}{}{}{}",
         if hydro.is_some() {
             "; static_pressure Pa"
         } else {
             ""
+        },
+        match &fl.phys.all_speed_fields {
+            Some(f) => {
+                let has = |x: &str| f.iter().any(|(n, _)| n == x);
+                format!(
+                    "; mach 1; sound_speed m/s; compressibility kg/(m3 Pa); total_energy J/kg; \
+                     total_enthalpy J/kg; entropy J/(kg K){}{}",
+                    if has("flux_blending") {
+                        "; flux_blending 1"
+                    } else {
+                        ""
+                    },
+                    // (a real gas, step 33 stage AS4b)
+                    if has("compressibility_factor") {
+                        "; compressibility_factor 1"
+                    } else {
+                        ""
+                    }
+                )
+            }
+            None => String::new(),
         },
         match &fl.state.turbulence {
             Some(t) if t.zeta.is_some() => {

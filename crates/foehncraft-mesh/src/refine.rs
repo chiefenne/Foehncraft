@@ -805,6 +805,7 @@ fn build(tree: &mut Tree, maxlev: &HashMap<Key, u8>, balance: usize) -> Result<R
         }
     }
     // 2. the planes inside each refined hexahedron
+    #[allow(clippy::needless_range_loop)] // (several arrays share the index)
     for c in 0..nc {
         if !refined(c) {
             continue;

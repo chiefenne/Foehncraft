@@ -1,0 +1,32 @@
+# Gate G1 on an AMD GPU (L16, D60: every new backend passes a G1-type gate):
+# 10 million cells. hip-rust (the single-source Rust kernels as AMD code
+# objects, python3 gpu/ptx-kernels/build.py --amd) against hip-reference (the
+# hand-written CUDA C of g1_reference.cu, compiled by HIPRTC for this GPU);
+# the CPU pair runs as well. Pass: every kernel of hip-rust within 10 % of
+# hip-reference, results identical to the CPU.
+#
+#   python3 gpu/ptx-kernels/build.py --amd
+#   cargo build --release -p foehncraft-cli --features hip
+#   target/release/foehn bench g1 examples/cases/bench/g1_amd_gpu_10m.toml
+#
+# Needs ROCm 6.2 or newer with HIPRTC (libhiprtc), about 4 GB of host memory
+# and 3.5 GB of GPU memory.
+
+case_format = "0.6"
+
+[mesh]
+cells = 10_000_000
+ordering = "natural"
+
+[run]
+backends = ["hip-reference", "hip-rust", "cpu-threads", "cpu-native"]
+repeat = 20
+warmup = 3
+device = 0
+# a directory of code objects (the backend picks the one for this GPU)
+rust_ptx = "target/amdgcn-amd-amdhsa/release"
+tolerance = 1e-12
+
+[output]
+directory = "output/g1_amd_gpu_10m"
+name = "g1"

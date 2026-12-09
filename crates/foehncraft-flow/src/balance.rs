@@ -187,6 +187,10 @@ pub struct Rates {
     /// The mass in the domain, Σ ρ V (kg), with a variable density (stage
     /// 7c; its storage enters the mass account of a time step).
     pub mass: Option<f64>,
+    /// The storage of mass Σ V ∂ρ/∂t (kg/s) of a variable density with the
+    /// weights of the time scheme (`None`: the change of `mass` over the
+    /// step): the storage of the mass account of a time step.
+    pub mass_rate: Option<f64>,
     /// The pressure dilatation ∫ p ∇·u dV of a variable density (W, stage
     /// 7c): the physical exchange between kinetic and internal energy,
     /// with ∇·u from the face fluxes, Σ_f ṁ_f/ρ_f per cell.
@@ -274,6 +278,14 @@ pub fn rates(
         // the pressure source of the momentum rows, −∇p_P V_P
         // (foehncraft_kernels::flow::momentum_row)
         press[c] = -dot(sol.grad_p.get(c), u) * v;
+        // the rows of the walls that accelerate (a deforming mesh) are
+        // part of the pressure gradient, booked with it and not as a body
+        // force (crate::buoyancy, "Walls that accelerate")
+        if let Some(wg) = &sol.phys.wall_gradient {
+            let w = dot([wg[0][c], wg[1][c], wg[2][c]], u) * v;
+            body[c] -= w;
+            press[c] += w;
+        }
     }
     let d = sol.disc;
     let on = if nonorth { 1.0 } else { 0.0 };
@@ -411,6 +423,7 @@ pub fn rates(
     };
     Rates {
         mass,
+        mass_rate: sol.phys.mass_rate.filter(|_| mass.is_some()),
         pressure_dilatation,
         kinetic_energy: exact_sum(&ke),
         boundaries,
@@ -780,6 +793,35 @@ pub mod names {
     /// The heat sources of the energy equation (q''' of the case, Φ with
     /// `viscous_heating`, dp₀/dt of a closed volume), without reactions.
     pub const HEAT_SOURCES: &str = "heat sources";
+    /// The all-speed form (step 33, stage AS4), parts of the heat sources:
+    /// the source of the total energy in the temperature equation.
+    pub const TOTAL_SOURCE: &str = "of the heat sources: source of the total energy";
+    /// The sum of the magnitudes of the source of the total energy over
+    /// the cells: what they exchange between enthalpy, kinetic energy and
+    /// pV, the scale of the first law of the total energy.
+    pub const TOTAL_EXCHANGE: &str = "exchange between the parts, Σ |q| V";
+    /// Of the source of the total energy: d(pV)/dt of the domain.
+    pub const TOTAL_PRESSURE: &str = "of the total energy: storage of p V";
+    /// Of the source of the total energy: the change of the kinetic
+    /// energy.
+    pub const TOTAL_KINETIC: &str = "of the total energy: storage of kinetic energy";
+    /// Of the source of the total energy: the storage of the heat balance
+    /// above d(M h)/dt with the weights of the time scheme.
+    pub const TOTAL_LEVELS: &str = "of the total energy: enthalpy storage, time-level terms";
+    /// Of the source of the total energy, per boundary: the work of the
+    /// pressure on the faces that move with the mesh.
+    pub const WALL_WORK: &str = "work on the moving wall";
+    /// Of the source of the total energy, per boundary: the kinetic energy
+    /// the flow carries in.
+    pub const KINETIC_FLOW: &str = "kinetic energy convected";
+    /// Of the source of the total energy of a real gas (stage AS4b): the
+    /// storage of the departure of the enthalpy from the ideal gas,
+    /// d(M (h − h^ig))/dt.
+    pub const TOTAL_DEPARTURE: &str =
+        "of the total energy: storage of the real-gas enthalpy departure";
+    /// Of the source of the total energy of a real gas, per boundary: the
+    /// departure of the enthalpy the flow carries in.
+    pub const DEPARTURE_FLOW: &str = "real-gas enthalpy departure convected";
     /// The heat release of the reactions of a reacting flow (SF2b/SF3).
     pub const REACTION_HEAT: &str = "reaction heat release";
     /// Thermal radiation absorbed less emitted (R1b) as a volume row.
@@ -1101,6 +1143,44 @@ pub fn thermal_account(
         ));
     }
     push_sources(&mut a, e.source, e.reaction);
+    // the all-speed form (step 33, stage AS4): what the source of the
+    // total energy is made of, as parts (the first-law summary reads the
+    // account as that of the total energy with them)
+    if let Some(te) = &e.total_energy {
+        let part = |name: &str, boundary: Option<&str>, value: f64| Term {
+            name: name.into(),
+            kind: TermKind::Part,
+            boundary: boundary.map(Into::into),
+            pair: None,
+            rule: StepRule::Trapezoid,
+            value,
+        };
+        a.terms.push(part(names::TOTAL_SOURCE, None, te.source));
+        a.terms.push(part(names::TOTAL_EXCHANGE, None, te.exchange));
+        a.terms
+            .push(part(names::TOTAL_PRESSURE, None, te.pressure_storage));
+        a.terms
+            .push(part(names::TOTAL_KINETIC, None, te.kinetic_storage));
+        a.terms
+            .push(part(names::TOTAL_LEVELS, None, te.enthalpy_levels));
+        // (a real gas, stage AS4b)
+        if te.departure_storage != 0.0 {
+            a.terms
+                .push(part(names::TOTAL_DEPARTURE, None, te.departure_storage));
+        }
+        for b in &te.boundaries {
+            for (name, v) in [
+                (names::WALL_WORK, b.wall_work),
+                (names::KINETIC_FLOW, b.kinetic_flow),
+                (names::VISCOUS_WORK, b.viscous_work),
+                (names::DEPARTURE_FLOW, b.departure_flow),
+            ] {
+                if v != 0.0 {
+                    a.terms.push(part(name, Some(&b.boundary), v));
+                }
+            }
+        }
+    }
     if let Some(q) = e.reaction_energy_rows {
         a.terms.push(Term::volume(
             "of the reactions: in the energy rows, −Σ h_i(T) ω_i",
@@ -1437,6 +1517,20 @@ impl Ledger {
         }
     }
 
+    /// The state `r` of the run after a hand-over to another mesh at the
+    /// same time (engine stage EN1): the next step is booked from it. What
+    /// the transfer changed of the kinetic energy and of the mass enters
+    /// the storage of the run and none of its terms, so the run shows it
+    /// as numerical dissipation (D90) and as mass imbalance.
+    pub fn hand_over(&mut self, r: Rates) {
+        if r.mass.is_some() {
+            self.mass = r.mass;
+        }
+        self.energy = r.kinetic_energy;
+        self.kinds = r.boundaries.clone();
+        self.prev = Some(r);
+    }
+
     /// Books the step to the state `r` at time `t`.
     pub fn step(&mut self, r: Rates, step: usize, t: f64) -> Balance {
         let prev = self.prev.take().unwrap_or_else(|| r.clone());
@@ -1462,8 +1556,11 @@ impl Ledger {
         } else {
             0.0
         };
-        let storage_mass = match (r.mass, prev.mass) {
-            (Some(b), Some(a)) if dt > 0.0 => (b - a) / dt,
+        // (with the weights of the time scheme where the flow gives them:
+        // the account then closes with the continuity that was solved)
+        let storage_mass = match (r.mass_rate, r.mass, prev.mass) {
+            (Some(rate), _, _) if dt > 0.0 => rate,
+            (_, Some(b), Some(a)) if dt > 0.0 => (b - a) / dt,
             _ => 0.0,
         };
         // a variable density (stage 7c): the mass is known to the round-off
@@ -1884,30 +1981,18 @@ const CSV_TERMS: &str = "mass_outflow,mass_relative,kinetic_energy,storage,bound
 body_force_power,viscous_dissipation,numerical_dissipation,numerical_relative,pressure_dissipation,\
 scheme_dissipation";
 
-/// The units line (of the D75 preamble) and the header of
-/// `balance.csv`: per time step with the time (transient), or per outer
-/// iteration (steady); with rotors (D184) a last column `shaft_power`.
-pub fn csv_head(transient: bool, shaft: bool) -> (String, String) {
-    let mut units = String::from(
-        "mass_outflow kg/s, mass_relative -, kinetic_energy J, storage boundary_power \
-         body_force_power viscous_dissipation numerical_dissipation W, numerical_relative -, \
-         pressure_dissipation scheme_dissipation W",
-    );
+/// The header of `balance.csv`: per time step with the time (transient),
+/// or per outer iteration (steady); with rotors (D184) a last column
+/// `shaft_power`. The units are in [`crate::csvhead`].
+pub fn csv_head(transient: bool, shaft: bool) -> String {
     let mut terms = String::from(CSV_TERMS);
     if shaft {
-        units.push_str(", shaft_power W (of the rotors, in boundary_power)");
         terms.push_str(",shaft_power");
     }
     if transient {
-        (
-            format!("step -, time s, {units}"),
-            format!("step,time,{terms}"),
-        )
+        format!("step,time,{terms}")
     } else {
-        (
-            format!("iteration -, {units}"),
-            format!("iteration,{terms}"),
-        )
+        format!("iteration,{terms}")
     }
 }
 
@@ -2021,6 +2106,7 @@ mod tests {
             mass_scale: 1.0,
             rotors: Default::default(),
             mass: None,
+            mass_rate: None,
             pressure_dilatation: None,
             extra: Vec::new(),
         }

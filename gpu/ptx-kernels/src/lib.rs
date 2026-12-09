@@ -6,46 +6,85 @@
 //! in [`radiation`] moves the energy bundles of the radiation (step 29);
 //! `steam_state` in [`steam`] evaluates water and steam states (SF7a).
 //! `chemistry_react` in [`chemistry`] integrates the chemistry of the cells
-//! (SF2b).
+//! (SF2b). `motion_nodes`, `motion_faces` and `motion_cells` in [`motion`]
+//! move an epoch mesh of a motion bundle and compute its geometry (EN0).
 //!
 //! The wrappers only compute the thread index, build slices from the raw
 //! device pointers and their sizes, and call the body that the CPU backends
 //! also call. Argument lists are identical to the hand-written CUDA C
 //! reference (`crates/foehncraft-cuda/kernels/g1_reference.cu`).
 //!
-//! Needs the nightly toolchain: the `ptx-kernel` ABI and the NVPTX
-//! intrinsics are not stable yet. This is the open point of D11 that gate G1
-//! measures.
+//! The same wrappers build for AMD GPUs (`amdgcn-amd-amdhsa`, L16): the
+//! `gpu-kernel` ABI is `ptx_kernel` on NVIDIA and `amdgpu_kernel` on AMD;
+//! only [`tid`] and the panic handler differ by target.
+//!
+//! Needs the nightly toolchain: the `gpu-kernel` ABI and the NVPTX and
+//! AMDGPU intrinsics are not stable yet. This is the open point of D11 that
+//! gate G1 measures.
 #![no_std]
-#![feature(abi_ptx, stdarch_nvptx)]
+#![feature(abi_gpu_kernel)]
+#![cfg_attr(target_arch = "nvptx64", feature(stdarch_nvptx))]
+#![cfg_attr(target_arch = "amdgpu", feature(core_intrinsics, gpu_intrinsics, stdarch_amdgpu))]
 #![allow(clippy::missing_safety_doc, clippy::too_many_arguments)]
+// The argument structs are `#[repr(C)]` and passed by value in the kernel
+// argument segment, as the hosts pack them (PTX unchanged by the switch from
+// `ptx-kernel` to `gpu-kernel`, checked byte for byte).
+#![allow(improper_gpu_kernel_arg)]
 
 mod amg;
 mod chemistry;
 mod flow;
 mod fv;
+mod motion;
 mod particle;
 mod radiation;
 mod steam;
 
 use foehncraft_kernels::{face, spmv};
+#[cfg(target_arch = "nvptx64")]
 use core::arch::nvptx::{_block_dim_x, _block_idx_x, _thread_idx_x};
 use core::slice::{from_raw_parts as sl, from_raw_parts_mut as sl_mut};
 
+#[cfg(target_arch = "nvptx64")]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     // SAFETY: ends the kernel with an error the host sees on synchronisation.
     unsafe { core::arch::nvptx::trap() }
 }
 
+#[cfg(target_arch = "amdgpu")]
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    // `llvm.trap` (s_trap): the HIP runtime reports the fault to the host.
+    core::intrinsics::abort_immediate()
+}
+
+#[cfg(target_arch = "nvptx64")]
 #[inline(always)]
 pub(crate) fn tid() -> usize {
     // SAFETY: special registers, always readable.
     unsafe { (_block_idx_x() * _block_dim_x() + _thread_idx_x()) as usize }
 }
 
+#[cfg(target_arch = "amdgpu")]
+use core::arch::amdgpu::{workgroup_id_x, workitem_id_x};
+
+/// The global thread index on AMD GPUs: work-group id times work-group size
+/// plus the work-item id. The work-group size is the `workgroup_size_x`
+/// field (bytes 4-5) of the HSA kernel dispatch packet, the same value the
+/// host passed as the block size to `hipModuleLaunchKernel`.
+#[cfg(target_arch = "amdgpu")]
+#[inline(always)]
+pub(crate) fn tid() -> usize {
+    let packet = core::intrinsics::gpu::amdgpu_dispatch_ptr().cast::<u16>();
+    // SAFETY: the dispatch packet is valid for the whole kernel and its
+    // third u16 is workgroup_size_x (hsa_kernel_dispatch_packet_t).
+    let size = u32::from(unsafe { *packet.add(2) });
+    (workgroup_id_x() * size + workitem_id_x()) as usize
+}
+
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn g1_face_flux(
+pub unsafe extern "gpu-kernel" fn g1_face_flux(
     n_faces: u32,
     n_cells: u32,
     owner: *const u32,
@@ -76,7 +115,7 @@ pub unsafe extern "ptx-kernel" fn g1_face_flux(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn g1_cell_gather(
+pub unsafe extern "gpu-kernel" fn g1_cell_gather(
     n_cells: u32,
     n_entries: u32,
     n_faces: u32,
@@ -103,7 +142,7 @@ pub unsafe extern "ptx-kernel" fn g1_cell_gather(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn g1_spmv_csr(
+pub unsafe extern "gpu-kernel" fn g1_spmv_csr(
     n: u32,
     nnz: u32,
     row_ptr: *const u32,
@@ -126,7 +165,7 @@ pub unsafe extern "ptx-kernel" fn g1_spmv_csr(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "ptx-kernel" fn g1_spmv_sell(
+pub unsafe extern "gpu-kernel" fn g1_spmv_sell(
     n: u32,
     chunk: u32,
     n_slices: u32,

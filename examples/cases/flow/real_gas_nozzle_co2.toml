@@ -1,0 +1,106 @@
+# Carbon dioxide at 10 MPa as a real gas through the nozzle with a normal
+# shock (step 33, stage AS4b, check V15 (c)).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/real_gas_nozzle_co2.toml
+#
+# The nozzle of nozzle_shock.toml, A/A* = 1 + 2.2 (x/l − 1.5)², l = 0.1 m,
+# one row of 120 cells, a throat of 1 mm, here with CO2 from a total state
+# of 10 MPa and 500 K against a back pressure of 6.9 MPa. The gas follows
+# the equation of state of Peng and Robinson (1976) with the critical
+# point and the acentric factor of CO2 (304.1282 K, 7.3773 MPa, 0.2239;
+# DATA_SOURCES section 3e) and a constant ideal-gas heat capacity of
+# 970 J/(kg K) (the NIST WebBook gives 939 at 400 K, 1014 at 500 K).
+#
+# The exact quasi-one-dimensional flow of this gas
+# (`python3 -m tools.plot.real_gas_exact`: the isentrope of the total
+# state, the largest mass flux at Mach 1, the normal shock on the
+# Hugoniot): sonic at the throat at 5.510 MPa and 439.9 K, where the gas
+# is 8 % denser than an ideal one (Z = 0.926); a mass flux of
+# 22 433 kg/(m² s), 5.0 % above that of an ideal gas with the same heat
+# capacities (γ = 1.2419), so 0.1121653 kg/s through the half height of
+# 0.5 mm and the depth of 10 mm; supersonic up to the shock at
+# x = 2.102 l, where the Mach number falls from 1.992, and subsonic to the
+# outlet (Mach 0.142, 489.1 K). The shock costs 30.1 % of the total
+# pressure.
+#
+# On the 120 cells the mass flow is 1·10⁻⁵ above the exact one, the shock
+# stands 0.03 cells behind the exact place, the total pressure behind it
+# is the exact one to 3·10⁻⁴ and the total enthalpy, away from the shock,
+# to 6·10⁻⁴ of h₀ − h* (`python3 -m tools.plot.real_gas_exact RUN`).
+#
+# Settings of the ideal-gas nozzle (steady SIMPLEC, the pressure
+# correction under-relaxed with 0.3, a start velocity of 20 m/s) with the
+# hybrid flux (`--set compressible.flux=pressure-based`: the shock 0.3
+# cells behind the exact place, ringing behind it). 414 outer iterations,
+# about a second. The solver evaluates the equation in every cell and on
+# every boundary face; the inlet finds its static state on the isentrope
+# of the real gas from the total state.
+# `--set boundary.outlet.pressure=...` moves the shock as in the
+# ideal-gas case; `--set materials.co2.density.form="soave-redlich-kwong"`
+# takes the equation of Soave (1972): a mass flux of 22 259 kg/(m² s),
+# 0.8 % below that of Peng-Robinson, the shock at 2.101 l.
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/nozzle_row.su2"
+thickness = 0.01
+
+[materials.co2]
+kind = "gas"
+description = "carbon dioxide as a real gas (Peng-Robinson), constant ideal-gas heat capacity, nearly inviscid"
+molar_mass = 0.0440095
+density = { form = "peng-robinson", critical_temperature = 304.1282, critical_pressure = 7.3773e6, acentric_factor = 0.2239, source = "critical point: Span & Wagner 1996; acentric factor: Poling, Prausnitz & O'Connell 2001" }
+specific_heat = 970.0
+conductivity = 1.0e-6
+viscosity = 1.0e-7
+
+[fluid]
+material = "co2"
+temperature = 500.0
+operating_pressure = 1.0e7
+
+[flow]
+convection = true
+
+[initial]
+velocity = [20.0, 0.0, 0.0]
+
+[energy]
+initial = 500.0
+density = "compressible"
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 1.0e7
+total_temperature = 500.0
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 6.9e6
+[boundary.wall]
+type = "slip-wall"
+[boundary.axis]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[compressible]
+flux = "hybrid"
+
+[solver]
+max_iterations = 2000
+tolerance = 1e-8
+
+[solver.pressure]
+relaxation = 0.3
+
+[[output.lines]]
+name = "axis"
+from = [0.00125, 0.0002, 0.005]
+to = [0.29875, 0.0002, 0.005]
+points = 120
+
+[output]
+wall_csv = false

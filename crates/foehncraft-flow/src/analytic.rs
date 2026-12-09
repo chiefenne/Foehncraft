@@ -14,7 +14,9 @@
 //!   (stage 5);
 //! - the reference ranges of the flow around a cylinder in a channel of
 //!   Schäfer & Turek (1996), cases 2D-1 (Re 20, steady) and 2D-2 (Re 100,
-//!   periodic).
+//!   periodic);
+//! - the shock tube: the exact solution of the Riemann problem of an ideal
+//!   gas (Toro 2009, chapter 4; step 33).
 
 use serde::{Deserialize, Serialize};
 
@@ -235,6 +237,251 @@ pub enum Analytic {
         #[serde(skip, default)]
         time: f64,
     },
+    /// A plane sound pulse of small amplitude in a gas at rest, along x
+    /// (linear acoustics, the solution of d'Alembert): with
+    /// g(s) = exp(−(s/w)²), the speed of sound a and ξ = x − x₀,
+    /// p = p₀ + ½ A (g(ξ − a t) + g(ξ + a t)),
+    /// u = A/(2 ρ a) (g(ξ − a t) − g(ξ + a t)).
+    /// The start pulse of height A splits into two pulses of height A/2
+    /// that run apart at the speed a. Exact for an amplitude far below the
+    /// absolute pressure and without friction and heat conduction, until
+    /// the pulses reach the ends of the domain (step 33, check V1).
+    SoundPulse {
+        /// Height A of the start pulse (Pa).
+        amplitude: f64,
+        /// Width w of the pulse (m).
+        width: f64,
+        /// x₀ of the start pulse (m).
+        #[serde(default)]
+        centre: f64,
+        /// Speed of sound a (m/s) of the gas at rest.
+        sound_speed: f64,
+        /// Mean pressure p₀ (Pa), relative to the operating pressure.
+        #[serde(default)]
+        pressure: f64,
+        /// Density (kg/m³), set by the case from `[fluid]`.
+        #[serde(skip, default)]
+        rho: f64,
+        /// Time (s) at which the solution is evaluated, set by the solver.
+        #[serde(skip, default)]
+        time: f64,
+    },
+    /// A shock tube along x: an ideal gas with constant heat capacities in
+    /// two states, left and right of x = `position`, set free at t = 0 (the
+    /// Riemann problem). The exact solution has a shock or a rarefaction on
+    /// either side and a contact surface between them, all of them straight
+    /// lines from (`position`, 0) in the x-t plane (Toro 2009, chapter 4).
+    /// Exact without friction and heat conduction, until a wave reaches an
+    /// end of the domain (step 33, check V2; needs the all-speed form).
+    /// With `[initial] from_analytic = true` the pressure, the velocity and
+    /// the temperature of the run start from the two states.
+    ShockTube {
+        /// x of the surface between the two states at t = 0 (m).
+        #[serde(default)]
+        position: f64,
+        /// Absolute pressure of the left state (Pa).
+        left_pressure: f64,
+        /// Temperature of the left state (K).
+        left_temperature: f64,
+        /// Velocity of the left state along x (m/s).
+        #[serde(default)]
+        left_velocity: f64,
+        /// Absolute pressure of the right state (Pa).
+        right_pressure: f64,
+        /// Temperature of the right state (K).
+        right_temperature: f64,
+        /// Velocity of the right state along x (m/s).
+        #[serde(default)]
+        right_velocity: f64,
+        /// Gas constant R of the gas (J/(kg K)): 8.314 462 618 J/(mol K)
+        /// over its molar mass, as the density of the material.
+        gas_constant: f64,
+        /// Ratio γ of the heat capacities, c_p/(c_p − R) of the material.
+        heat_capacity_ratio: f64,
+        /// Operating pressure (Pa), set by the case: the pressure of the
+        /// solution is relative to it, as the pressure of the solver.
+        #[serde(skip, default)]
+        operating_pressure: f64,
+        /// Time (s) at which the solution is evaluated, set by the solver.
+        #[serde(skip, default)]
+        time: f64,
+    },
+    /// An ideal gas at one temperature flowing slowly through a thin gap
+    /// between two walls at y = `lower` and y = `upper`, from the absolute
+    /// pressure p₁ at x = `x_inlet` to p₂ at x = `x_inlet` + L: the
+    /// Reynolds equation of a gas film, d/dx(p dp/dx) = 0 (Reynolds 1886;
+    /// for a gas Harrison 1913; the limit without slip of Arkilic, Schmidt
+    /// & Breuer 1997). With h the gap height and η = y − `lower`,
+    /// p² = p₁² − (p₁² − p₂²)(x − x_inlet)/L,
+    /// u = (p₁² − p₂²)/(4 μ L p) η (h − η), v = 0;
+    /// the mass flow per unit depth is h³ (p₁² − p₂²)/(24 μ R T L). The
+    /// density follows the local pressure, so the gas speeds up towards the
+    /// outlet although the Mach number is small. Exact for h/L → 0 and
+    /// Re h/L → 0 (step 33, check V6b; needs the all-speed form).
+    GasFilm {
+        /// y of the lower wall (m).
+        #[serde(default)]
+        lower: f64,
+        /// y of the upper wall (m).
+        upper: f64,
+        /// x of the inlet (m).
+        #[serde(default)]
+        x_inlet: f64,
+        /// Length L of the gap along x (m).
+        length: f64,
+        /// Absolute pressure p₁ at the inlet (Pa).
+        inlet_pressure: f64,
+        /// Absolute pressure p₂ at the outlet (Pa).
+        outlet_pressure: f64,
+        /// Viscosity μ (Pa s), set by the case from `[fluid]`.
+        #[serde(skip, default)]
+        viscosity: f64,
+        /// Operating pressure (Pa), set by the case: the pressure of the
+        /// solution is relative to it, as the pressure of the solver.
+        #[serde(skip, default)]
+        operating_pressure: f64,
+    },
+}
+
+/// The absolute pressure of a gas film at `x`: p² is linear between the
+/// inlet and the outlet.
+fn gas_film_pressure(x: f64, x_inlet: f64, length: f64, p1: f64, p2: f64) -> f64 {
+    (p1 * p1 - (p1 * p1 - p2 * p2) * (x - x_inlet) / length)
+        .max(0.0)
+        .sqrt()
+}
+
+/// The two travelling halves g(ξ − a t), g(ξ + a t) of a sound pulse.
+fn sound_pulse(x: f64, centre: f64, width: f64, a: f64, t: f64) -> (f64, f64) {
+    let g = |s: f64| (-(s / width) * (s / width)).exp();
+    let xi = x - centre;
+    (g(xi - a * t), g(xi + a * t))
+}
+
+/// A state of an ideal gas along x.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GasState {
+    /// Density (kg/m³).
+    pub density: f64,
+    /// Velocity along x (m/s).
+    pub velocity: f64,
+    /// Absolute pressure (Pa).
+    pub pressure: f64,
+}
+
+/// The pressure p* and the velocity u* between the two waves of the
+/// Riemann problem with the states `l` and `r` and the ratio `g` of the
+/// heat capacities (Toro 2009, section 4.3): the root of
+/// f_L(p) + f_R(p) + u_R − u_L = 0, where f_K is the fall of the velocity
+/// across the wave of side K, a shock for p > p_K (Rankine–Hugoniot) and a
+/// rarefaction otherwise (isentropic). `None` for a state that is no gas
+/// (density or pressure not positive, γ ≤ 1) and when the two sides move
+/// apart so fast that a vacuum opens between them.
+fn riemann_star(l: GasState, r: GasState, g: f64) -> Option<(f64, f64)> {
+    let gas = |s: GasState| s.density > 0.0 && s.pressure > 0.0 && s.velocity.is_finite();
+    if !(g > 1.0 && g.is_finite() && gas(l) && gas(r)) {
+        return None;
+    }
+    let sound = |s: GasState| (g * s.pressure / s.density).sqrt();
+    let (al, ar) = (sound(l), sound(r));
+    let du = r.velocity - l.velocity;
+    // (all four are finite here) the states move apart too fast: a vacuum
+    if 2.0 * (al + ar) / (g - 1.0) <= du {
+        return None;
+    }
+    // f_K(p) and its derivative
+    let side = |p: f64, s: GasState, a: f64| -> (f64, f64) {
+        if p > s.pressure {
+            let ak = 2.0 / ((g + 1.0) * s.density);
+            let bk = (g - 1.0) / (g + 1.0) * s.pressure;
+            let q = (ak / (p + bk)).sqrt();
+            (
+                (p - s.pressure) * q,
+                q * (1.0 - 0.5 * (p - s.pressure) / (p + bk)),
+            )
+        } else {
+            let ratio = p / s.pressure;
+            (
+                2.0 * a / (g - 1.0) * (ratio.powf((g - 1.0) / (2.0 * g)) - 1.0),
+                ratio.powf(-(g + 1.0) / (2.0 * g)) / (s.density * a),
+            )
+        }
+    };
+    // Newton's method from the value for two rarefactions (exact then);
+    // f is monotone and concave, so the iteration converges from there
+    let z = (g - 1.0) / (2.0 * g);
+    let mut p = ((al + ar - 0.5 * (g - 1.0) * du)
+        / (al / l.pressure.powf(z) + ar / r.pressure.powf(z)))
+    .powf(1.0 / z);
+    for _ in 0..200 {
+        let (fl, dl) = side(p, l, al);
+        let (fr, dr) = side(p, r, ar);
+        let next = (p - (fl + fr + du) / (dl + dr)).max(1e-6 * p);
+        let change = (next - p).abs() / (0.5 * (next + p));
+        p = next;
+        if change < 1e-14 {
+            break;
+        }
+    }
+    let (fl, _) = side(p, l, al);
+    let (fr, _) = side(p, r, ar);
+    Some((p, 0.5 * (l.velocity + r.velocity) + 0.5 * (fr - fl)))
+}
+
+/// The exact solution of the Riemann problem of an ideal gas with constant
+/// heat capacities on the ray x/t = `xi`: the states `l` (x < 0) and `r`
+/// (x > 0) at t = 0, `g` the ratio of the heat capacities (Toro 2009,
+/// sections 4.3 to 4.5). `None` where the problem has no solution: a state
+/// that is not positive, or a vacuum between the two waves.
+pub fn riemann(l: GasState, r: GasState, g: f64, xi: f64) -> Option<GasState> {
+    let (ps, us) = riemann_star(l, r, g)?;
+    let (gm, gp) = (g - 1.0, g + 1.0);
+    // the solution left of the contact surface for a tube whose left side
+    // is `s`; the right side is its mirror image (sign = −1)
+    let half = |s: GasState, sign: f64| -> GasState {
+        let (u, x, star) = (sign * s.velocity, sign * xi, sign * us);
+        let a = (g * s.pressure / s.density).sqrt();
+        let ratio = ps / s.pressure;
+        let (density, velocity, pressure) = if ps > s.pressure {
+            // a shock
+            let speed = u - a * (gp / (2.0 * g) * ratio + gm / (2.0 * g)).sqrt();
+            if x <= speed {
+                (s.density, u, s.pressure)
+            } else {
+                (
+                    s.density * (ratio + gm / gp) / (gm / gp * ratio + 1.0),
+                    star,
+                    ps,
+                )
+            }
+        } else {
+            // a rarefaction between its head and its tail
+            let head = u - a;
+            let tail = star - a * ratio.powf(gm / (2.0 * g));
+            if x <= head {
+                (s.density, u, s.pressure)
+            } else if x >= tail {
+                (s.density * ratio.powf(1.0 / g), star, ps)
+            } else {
+                let c = 2.0 / gp + gm / (gp * a) * (u - x);
+                (
+                    s.density * c.powf(2.0 / gm),
+                    2.0 / gp * (a + 0.5 * gm * u + x),
+                    s.pressure * c.powf(2.0 * g / gm),
+                )
+            }
+        };
+        GasState {
+            density,
+            velocity: sign * velocity,
+            pressure,
+        }
+    };
+    Some(if xi <= us {
+        half(l, 1.0)
+    } else {
+        half(r, -1.0)
+    })
 }
 
 fn one() -> f64 {
@@ -373,6 +620,37 @@ impl Analytic {
                     0.0,
                 ]
             }
+            Self::SoundPulse {
+                amplitude,
+                width,
+                centre,
+                sound_speed,
+                rho,
+                time,
+                ..
+            } => {
+                let (right, left) = sound_pulse(x[0], centre, width, sound_speed, time);
+                [
+                    amplitude / (2.0 * rho * sound_speed) * (right - left),
+                    0.0,
+                    0.0,
+                ]
+            }
+            Self::ShockTube { .. } => [self.gas(x).map_or(f64::NAN, |g| g.velocity), 0.0, 0.0],
+            Self::GasFilm {
+                lower,
+                upper,
+                x_inlet,
+                length,
+                inlet_pressure: p1,
+                outlet_pressure: p2,
+                viscosity,
+                ..
+            } => {
+                let p = gas_film_pressure(x[0], x_inlet, length, p1, p2);
+                let k = (p1 * p1 - p2 * p2) / (4.0 * viscosity * length * p);
+                [k * (x[1] - lower) * (upper - x[1]), 0.0, 0.0]
+            }
         }
     }
 
@@ -439,12 +717,118 @@ impl Analytic {
                         * f
                         * f
             }
+            Self::SoundPulse {
+                amplitude,
+                width,
+                centre,
+                sound_speed,
+                pressure,
+                time,
+                ..
+            } => {
+                let (right, left) = sound_pulse(x[0], centre, width, sound_speed, time);
+                pressure + 0.5 * amplitude * (right + left)
+            }
+            Self::ShockTube {
+                operating_pressure, ..
+            } => self.gas(x).map_or(f64::NAN, |g| g.pressure) - operating_pressure,
+            Self::GasFilm {
+                x_inlet,
+                length,
+                inlet_pressure,
+                outlet_pressure,
+                operating_pressure,
+                ..
+            } => {
+                gas_film_pressure(x[0], x_inlet, length, inlet_pressure, outlet_pressure)
+                    - operating_pressure
+            }
         }
     }
 
     /// True for a solution that changes in time.
     pub fn is_transient(&self) -> bool {
-        matches!(self, Self::TaylorGreen { .. })
+        matches!(
+            self,
+            Self::TaylorGreen { .. } | Self::SoundPulse { .. } | Self::ShockTube { .. }
+        )
+    }
+
+    /// The state of the gas at `x` for a solution that is one (the shock
+    /// tube): density, velocity along x and absolute pressure. `None` for
+    /// the other solutions and for a shock tube without a solution (states
+    /// that are no gas, or a vacuum between the two sides).
+    pub fn gas(&self, x: [f64; 3]) -> Option<GasState> {
+        let Self::ShockTube {
+            position,
+            left_pressure,
+            left_temperature,
+            left_velocity,
+            right_pressure,
+            right_temperature,
+            right_velocity,
+            gas_constant,
+            heat_capacity_ratio,
+            time,
+            ..
+        } = *self
+        else {
+            return None;
+        };
+        let state = |p: f64, t: f64, u: f64| GasState {
+            density: p / (gas_constant * t),
+            velocity: u,
+            pressure: p,
+        };
+        let l = state(left_pressure, left_temperature, left_velocity);
+        let r = state(right_pressure, right_temperature, right_velocity);
+        let xi = x[0] - position;
+        if time > 0.0 {
+            riemann(l, r, heat_capacity_ratio, xi / time)
+        } else {
+            // (the start: the two states; checked as the solution is)
+            riemann_star(l, r, heat_capacity_ratio)?;
+            Some(if xi < 0.0 { l } else { r })
+        }
+    }
+
+    /// The velocity of the gas between the two waves of a shock tube
+    /// (m/s), that of its contact surface.
+    pub fn star_velocity(&self) -> Option<f64> {
+        let Self::ShockTube {
+            left_pressure,
+            left_temperature,
+            left_velocity,
+            right_pressure,
+            right_temperature,
+            right_velocity,
+            gas_constant,
+            heat_capacity_ratio,
+            ..
+        } = *self
+        else {
+            return None;
+        };
+        let state = |p: f64, t: f64, u: f64| GasState {
+            density: p / (gas_constant * t),
+            velocity: u,
+            pressure: p,
+        };
+        riemann_star(
+            state(left_pressure, left_temperature, left_velocity),
+            state(right_pressure, right_temperature, right_velocity),
+            heat_capacity_ratio,
+        )
+        .map(|(_, u)| u)
+    }
+
+    /// The temperature (K) of the solution at `x` for a solution that
+    /// has one (the shock tube): p/(ρ R).
+    pub fn temperature(&self, x: [f64; 3]) -> Option<f64> {
+        let Self::ShockTube { gas_constant, .. } = *self else {
+            return None;
+        };
+        self.gas(x).map(|g| g.pressure / (g.density * gas_constant))
     }
 
     /// True when the pressure of the exact solution is known only up to a
@@ -459,7 +843,10 @@ impl Analytic {
 
     /// The solution at time `t` (steady solutions ignore it).
     pub fn at_time(mut self, t: f64) -> Self {
-        if let Self::TaylorGreen { time, .. } = &mut self {
+        if let Self::TaylorGreen { time, .. }
+        | Self::SoundPulse { time, .. }
+        | Self::ShockTube { time, .. } = &mut self
+        {
             *time = t;
         }
         self
@@ -468,21 +855,38 @@ impl Analytic {
     /// Sets the fluid properties the solution depends on.
     pub fn with_fluid(mut self, density: f64, viscosity: f64) -> Self {
         match &mut self {
-            Self::Poiseuille { viscosity: v, .. } | Self::PipePoiseuille { viscosity: v, .. } => {
-                *v = viscosity
-            }
+            Self::Poiseuille { viscosity: v, .. }
+            | Self::PipePoiseuille { viscosity: v, .. }
+            | Self::GasFilm { viscosity: v, .. } => *v = viscosity,
             Self::TaylorGreen { nu, rho, .. } => {
                 *nu = viscosity / density;
                 *rho = density;
             }
-            Self::TaylorCouette { rho, .. } => *rho = density,
+            Self::TaylorCouette { rho, .. } | Self::SoundPulse { rho, .. } => *rho = density,
             Self::CouetteTranspiration { nu, .. } | Self::BuoyantSlot { nu, .. } => {
                 *nu = viscosity / density
             }
             Self::Uniform { .. }
             | Self::Couette { .. }
             | Self::CouetteViscosity { .. }
+            | Self::ShockTube { .. }
             | Self::VariableDensity { .. } => {}
+        }
+        self
+    }
+
+    /// Sets the operating pressure of the case (the pressure of the
+    /// solver is relative to it) for the solutions given in absolute
+    /// pressures.
+    pub fn with_operating_pressure(mut self, p_op: f64) -> Self {
+        if let Self::GasFilm {
+            operating_pressure, ..
+        }
+        | Self::ShockTube {
+            operating_pressure, ..
+        } = &mut self
+        {
+            *operating_pressure = p_op;
         }
         self
     }
@@ -494,11 +898,13 @@ impl Analytic {
             | Self::CouetteViscosity { lower, upper, .. }
             | Self::CouetteTranspiration { lower, upper, .. }
             | Self::Poiseuille { lower, upper, .. }
+            | Self::GasFilm { lower, upper, .. }
             | Self::BuoyantSlot { lower, upper, .. } => upper - lower,
             Self::PipePoiseuille { radius, .. } => 2.0 * radius,
-            Self::VariableDensity { .. } => 1.0,
+            Self::VariableDensity { .. } | Self::ShockTube { .. } => 1.0,
             Self::Uniform { length, .. } => length,
             Self::TaylorGreen { length, .. } => length,
+            Self::SoundPulse { width, .. } => width,
             Self::TaylorCouette {
                 inner_radius,
                 outer_radius,
@@ -530,6 +936,37 @@ impl Analytic {
                     + 1.5 * mean_velocity.abs()
             }
             Self::TaylorGreen { velocity, .. } => velocity.abs(),
+            // the centre-line speed at the outlet, where the gas is fastest
+            Self::GasFilm {
+                lower,
+                upper,
+                length,
+                inlet_pressure: p1,
+                outlet_pressure: p2,
+                viscosity,
+                ..
+            } => {
+                let h = upper - lower;
+                ((p1 * p1 - p2 * p2) / (4.0 * viscosity * length * p2) * 0.25 * h * h).abs()
+            }
+            // the largest speed of the two states and of the gas between
+            // the waves
+            Self::ShockTube {
+                left_velocity,
+                right_velocity,
+                ..
+            } => self
+                .star_velocity()
+                .map_or(0.0, f64::abs)
+                .max(left_velocity.abs())
+                .max(right_velocity.abs()),
+            // the particle velocity of one travelling pulse
+            Self::SoundPulse {
+                amplitude,
+                sound_speed,
+                rho,
+                ..
+            } => (amplitude / (2.0 * rho * sound_speed)).abs(),
             // the largest |ρu| = π A over the smallest ρ = 1/(1 + a)
             Self::VariableDensity {
                 flux, temperature, ..

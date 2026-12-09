@@ -24,6 +24,18 @@ from tools.plot.colormaps import RAINBOW
 from tools.plot.turbulence_fields import read
 
 
+
+def _comment_lines(path):
+    """The `#` lines at the top of a CSV table of the solver (D425: a TOML
+    block of any length; before: two lines)."""
+    n = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.startswith("#"):
+                break
+            n += 1
+    return n
+
 def parcels(path):
     import h5py
 
@@ -37,7 +49,7 @@ def duct(out, run):
     last = sorted(glob.glob(os.path.join(run, "spray", "parcels_*.vtkhdf")))[-1]
     x, v, diam, attrs = parcels(last)
     speed = np.hypot(v[:, 0], v[:, 1])
-    book = np.genfromtxt(os.path.join(run, "spray.csv"), delimiter=",", names=True, comments=None, skip_header=2)
+    book = np.genfromtxt(os.path.join(run, "spray.csv"), delimiter=",", names=True, comments=None, skip_header=_comment_lines(os.path.join(run, "spray.csv")))
     fig, axs = plt.subplots(
         2, 1, figsize=(11.0, 6.4), constrained_layout=True, gridspec_kw={"height_ratios": [1.0, 0.62]}
     )

@@ -1,0 +1,86 @@
+# A closed tube filled through a mass-flow inlet: the mass flow is the
+# given one whatever the pressure does (step 33, stage AS3).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/compressible_tube_mass_inflow.toml
+#
+# The tube of compressible_tube_filling.toml (0.1 m long, closed at the
+# far end, an ideal gas with the molar mass of air at 300 K and
+# 101 325 Pa), filled with 7.3537 mg/s at 300 K: the mass flow of 1 m/s
+# at the density of the start. With the all-speed form a mass-flow inlet
+# holds the mass flux ρ u of its faces and takes the density of the local
+# pressure, so the velocity of the inlet falls as the pressure in the tube
+# rises (a velocity inlet lets the mass flow grow with the pressure, which
+# gives the exponential law of the other case).
+#
+# The exact solution: the mass grows linearly, M(t) = M₀ + ṁ t, after
+# 10 ms by exactly 10 % (1.099999 M₀ with the rounded mass flow above). No
+# heat leaves, so the total energy grows by the enthalpy that enters,
+# d(p V/(γ − 1))/dt = ṁ c_p T: the pressure rises linearly too,
+# p(t) = p₀ + γ (R/M) T ṁ t/V = 101 325 + 14 183.6 = 115 508.6 Pa after
+# 10 ms (γ = 1.39983, V = 0.625 cm³). The gas of the start is compressed
+# along its isentrope to 311.4 K.
+#
+# Time step, outer iterations and the missing reference cell are those of
+# compressible_tube_filling.toml.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.1, 0.0025, 0.0025]
+cells = [40, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of dry air and constant properties"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[boundary.xmin]
+type = "mass-flow-inlet"
+mass_flow = 7.3537e-6
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-5
+end_time = 1.0e-2
+
+[solver]
+outer_iterations = 12
+outer_tolerance = 1e-10
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false

@@ -49,6 +49,18 @@ LE_QUERE_1E6 = 8.825
 DEPTH = 0.01          # cavity depth (m); k = 1, ΔT = 1: Nu = Q/DEPTH
 
 
+
+def _comment_lines(path):
+    """The `#` lines at the top of a CSV table of the solver (D425: a TOML
+    block of any length; before: two lines)."""
+    n = 0
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if not line.startswith("#"):
+                break
+            n += 1
+    return n
+
 def result(run):
     with open(os.path.join(run, "result.json")) as f:
         return json.load(f)
@@ -169,7 +181,7 @@ def plate(out, run):
         ax.set_title("Temperature" if i == 0 else "Speed", fontsize=11)
         fig.colorbar(pc, ax=ax, label=lab, shrink=0.9, pad=0.02, location="bottom")
     # local Nusselt number along the plate
-    w = np.genfromtxt(os.path.join(run, "wall_plate.csv"), delimiter=",", names=True, skip_header=2,
+    w = np.genfromtxt(os.path.join(run, "wall_plate.csv"), delimiter=",", names=True, skip_header=_comment_lines(os.path.join(run, "wall_plate.csv")),
                       )
     o = np.argsort(w["y"])
     x = w["y"][o]

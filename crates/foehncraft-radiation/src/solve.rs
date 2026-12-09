@@ -398,7 +398,18 @@ impl<'a> Domain<'a> {
     /// Moves the bundles on the registered GPU backend, device `ordinal`,
     /// with the kernel module `ptx` (`python3 gpu/ptx-kernels/build.py`).
     pub fn on_gpu(self, ordinal: usize, ptx: &std::path::Path) -> anyhow::Result<Self> {
-        let gpu = crate::device::create_gpu(&self.locator.walk_mesh(), ordinal, ptx)?;
+        let gpu = crate::device::create_gpu(None, &self.locator.walk_mesh(), ordinal, ptx)?;
+        self.on_device(gpu)
+    }
+
+    /// As [`Self::on_gpu`] on the GPU backend `name` (`cuda`, `hip`).
+    pub fn on_named_gpu(
+        self,
+        name: &str,
+        ordinal: usize,
+        ptx: &std::path::Path,
+    ) -> anyhow::Result<Self> {
+        let gpu = crate::device::create_gpu(Some(name), &self.locator.walk_mesh(), ordinal, ptx)?;
         self.on_device(gpu)
     }
 

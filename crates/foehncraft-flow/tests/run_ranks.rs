@@ -872,6 +872,25 @@ fn deforming_mesh_on_ranks_writes_the_files_of_one_rank() {
     same_as_one_rank("motion", &motion_case(), MOTION_FILES, &[2, 3]);
 }
 
+/// The breathing channel with an upper wall that swings along its normal
+/// (the wall rows of the pressure gradient, crate::buoyancy "Walls that
+/// accelerate"): the cells at the rank borders take the wall part of the
+/// balanced force from the rank that owns them, so the files are those of
+/// one rank byte for byte here too.
+#[test]
+fn walls_that_accelerate_on_ranks_write_the_files_of_one_rank() {
+    let old = "\"amp * sin(pi * x) * sin(2 * pi * y) * sin(freq * t)\"";
+    let text = motion_case();
+    assert!(text.contains(old), "the case no longer moves so");
+    // (a quarter of the swing: the channel then keeps its volume to the
+    // 10⁻⁶ of the mass check of the run)
+    let text = text.replace(
+        old,
+        "\"0.25 * amp * sin(pi * x) * (y / 0.5) * sin(freq * t)\"",
+    );
+    same_as_one_rank("motion-walls", &text, MOTION_FILES, &[2, 3]);
+}
+
 /// MS0 part 2 (D42, D93): a restart file of the deforming mesh written on
 /// three ranks continues on two and on one, and both end bitwise as the
 /// run without the interruption.

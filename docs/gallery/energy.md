@@ -24,6 +24,16 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 387e | [The energy equation of a mixture in its sensible enthalpy: the jet flame closes its balance and burns hotter](#mixture-enthalpy) | 7 | `[energy] mixture_enthalpy`, `mixture_enthalpy_start`, h-form of D150 for mixtures |
 | 186 | [A warm strip in a closed air enclosure, and a stratified box that stays at rest](#buoyancy) | 7 | `[gravity]`, `[buoyancy] model = "boussinesq"`, `expansion_coefficient`, `static_pressure` |
 | 195 | [Air between walls at 960 K and 240 K, a heated duct and two closed boxes](#variable-density) | 7 | `[energy] density = "variable"`, `thermodynamic_pressure`, `pressure_work`, `[buoyancy] model = "variable-density"`, `density` |
+| 397c | [Sound waves in a gas: a tone burst from a membrane in a closed box, and a pulse on the exact solution](#all-speed-compressible) | step 33 | `[energy] density = "compressible"`, `[analytic] type = "sound-pulse"`, `flow.json` `density.compressible`, CMP001–CMP003, CMP010 |
+| 397d | [A gas creeping through a gap from 2 bar to 1 bar: the all-speed form with the coupled algorithm](#all-speed-coupled) | step 33 | `[energy] density = "compressible"` with `[solver] algorithm = "coupled"`, `[analytic] type = "gas-film"` |
+| 397e | [Compression heats a gas: sound at its true speed, a tube pumped up and the work of a lid (the total energy)](#all-speed-total-energy) | step 33 | `[energy] density = "compressible"`, `flow.json` `density.compressible.total_energy` |
+| 397g | [A nozzle with a normal shock: total conditions at the inlet, a supersonic outlet, and open ends that let sound out](#all-speed-boundaries) | step 33 | `total_temperature`, `non_reflecting`, `relaxation_length`, `[compressible] limiter`, `time.max_acoustic_cfl`, fields `mach` … `entropy`, CMP004–CMP007 |
+| 397h | [Shocks without ringing: the hybrid flux in a nozzle and in four shock tubes](#all-speed-shock-flux) | step 33 | `[compressible] flux = "hybrid"`, `blending_threshold`, `[analytic] type = "shock-tube"`, field `flux_blending`, CMP008 |
+| 397i | [A wedge and an expansion corner at Mach 2: the supersonic inflow against the oblique shock and the Prandtl–Meyer fan](#all-speed-supersonic-inflow) | step 33 | `velocity-inlet` with `pressure`, `flow.json` `supersonic_inflow`, `blending_held`, `pressure_solves_at_limit`, CMP011, CMP012 |
+| 397j | [Pistons in a gas: a shock, an expansion wave and a closed cylinder on a moving mesh, with the work of the piston in the first law](#all-speed-moving-mesh) | step 33 | `[mesh_motion]` with `density = "compressible"`, first-law rows `work on the moving wall`, `kinetic energy convected`, `pressure, −p V`, `fields_every` |
+| 397k | [A vessel empties through a choked nozzle: the pressure on its exact law, a shock that walks to the throat, and runs that continue bit for bit from a restart file](#all-speed-vessel) | step 33 | `[run] restart`, `restart_at` with `density = "compressible"`, time steps from a steady file, `examples/meshes/nozzle.py --vessel`, `fields_times`, `[[output.probes]]` |
+| 397l | [A wedge at Mach 2 on three ranks: the all-speed form on several ranks, every output file byte for byte that of one rank](#all-speed-ranks) | step 33 | `[run] rank_count`, `--ranks` and `[run] ranks` with `density = "compressible"`, a restart file read on another number of ranks, `ranks.vtkhdf`, `tools/check/ranks_same.py` |
+| 397m | [Carbon dioxide at 100 bar as a real gas: the equations of Peng–Robinson and Soave–Redlich–Kwong in a shock tube and a nozzle](#all-speed-real-gas) | step 33 | `density = { form = "peng-robinson" }` or `"soave-redlich-kwong"` with `density = "compressible"`, field `compressibility_factor`, `flow.json` `real_gas`, first-law rows `real-gas enthalpy departure`, CMP009 |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -1087,6 +1097,1076 @@ target/release/foehn flow examples/cases/flow/vd_closed_box_side_heated.toml --o
 pip install matplotlib h5py numpy
 python3 -m tools.plot.variable_density docs/figures/gallery output/cavity output/duct \
     output/box output/side
+```
+
+---
+
+<a id="all-speed-compressible"></a>
+## 397c. Sound waves in a gas: a tone burst from a membrane in a closed box, and a pulse on the exact solution
+
+<img src="../figures/gallery/sound_burst_box.png" alt="Left: the pressure in a closed box of air 1 m wide and 0.6 m tall, 2.2 ms after a strip of the left wall at a height of 20 cm began to move in and out at 1.5 kHz, as the difference to the operating pressure of 101 325 Pa from −67 Pa (blue) to +53 Pa (red): curved bands of high and low pressure, about 23 cm from crest to crest, spread from the strip as rings; the front has reached x = 65 cm and the right third of the box is still at rest (yellow); along the floor and the ceiling the rings meet their reflections and the pressure is highest and lowest there. Right: the speed of the gas, up to 0.14 m/s: the same rings as bands of speed, twice as many because the gas moves forwards in a crest and backwards in a trough, strongest at the floor around x = 33 cm and 45 cm" width="800" height="257">
+
+**A tone burst in a closed box (step 33, stages AS1 and AS2).**
+`sound_burst_box.toml` is an ideal gas with the molar mass of air at rest
+in a closed box 1 m × 0.6 m, at 300 K and 101 325 Pa. A strip of the left
+wall (a Gaussian of width 3 cm around y = 20 cm) moves gas in and out
+like a loudspeaker membrane: a burst at 1.5 kHz with a Gaussian envelope,
+at most ±0.5 m/s, no net mass. The incompressible solver and the low-Mach
+form refuse this case, because a flow through the only open boundary of a
+box has nowhere to go (BC014). `[energy] density = "compressible"` makes
+the density follow the local pressure, ρ = (p_op + p) M/(R T), and gives
+the pressure equation the storage and the convection of the density
+(Karki & Patankar 1989; Demirdžić, Lilek & Perić 1993). The gas then
+stores the flow, and the pressure equation carries it away as sound: rings
+of −67 to +53 Pa leave the membrane, are mirrored by the floor and the
+ceiling and have run 0.4 m into the box after 2.2 ms. The gas warms where
+a wave compresses it (the total energy of stage AS2, [gallery
+397e](#all-speed-total-energy)), so the waves travel at the isentropic
+speed of sound √(γ R T/M) = 347.2 m/s. The wave length is 0.231 m (37
+cells) and the time step an acoustic Courant number of 0.28; the run
+takes 40 s on one core, and the mass account of the run closes to
+7 × 10⁻¹² kg.
+
+<img src="../figures/gallery/sound_pulse_tube.png" alt="Left: the pressure above the operating pressure along a closed tube of 1 m. A grey dashed Gaussian pulse of 100 Pa stands in the middle at the start; after 0.84 ms two pulses of 50 Pa stand at x = 0.21 m and 0.79 m, the computed values (red dots, 400 cells) on the exact black curve. Right: the velocity of the gas after 0.84 ms: −0.122 m/s in the pulse that runs to the left and +0.122 m/s in the one that runs to the right, zero between them, blue dots on the exact black curve" width="800" height="240">
+
+**A pulse on the exact solution (check V1).**
+`sound_pulse_tube.toml` starts a pressure pulse of 100 Pa in the middle
+of a closed tube. It splits into two pulses of 50 Pa that run apart at
+the speed of sound, the solution of d'Alembert (`[analytic] type =
+"sound-pulse"`), and the gas in each moves at u = ±p′/(ρ a). After
+0.84 ms the pulses stand at 0.5 ± 0.2916 m: the relative L2 error of the
+velocity is 1.0 × 10⁻³ on 400 cells with Δt = 2 µs, the peaks are
+49.97 Pa, and with Δt and Δx halved together the error falls at second
+order (1.99; BDF2, central differences). A time step ten times larger (an
+acoustic Courant number of 2.8, with eight outer iterations per step)
+stays stable and damps the waves (the peaks are 47.0 Pa), which the run
+lists as a limitation (CMP010). `compressible_tube_filling.toml` fills a
+tube closed at the far end at 1 m/s: the pressure rises by the exact
+e^(γ u t/L) (1.15025 after 10 ms, gallery 397e).
+`cavity_re100_compressible.toml` is the low-Mach limit: at Mach 0.003 the
+lid-driven cavity gives the flow of the low-Mach form of [gallery
+195](#variable-density) to 4 × 10⁻⁷ of the lid velocity in the same 446
+iterations, and the closed cavity keeps its mass.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/sound_burst_box.toml --out output/burst
+target/release/foehn flow examples/cases/flow/sound_pulse_tube.toml --out output/pulse
+target/release/foehn flow examples/cases/flow/compressible_tube_filling.toml --out output/filling
+target/release/foehn flow examples/cases/flow/cavity_re100_compressible.toml --out output/cavity
+pip install matplotlib h5py numpy
+python3 -m tools.plot.sound_waves docs/figures/gallery output/burst output/pulse
+```
+
+---
+
+<a id="all-speed-coupled"></a>
+## 397d. A gas creeping through a gap from 2 bar to 1 bar: the all-speed form with the coupled algorithm
+
+<img src="../figures/gallery/gas_film_gap.png" alt="Top: the speed of a gas in a gap 1 mm high and 100 mm long, drawn stretched in height, with 2 bar at the left end and 1 bar at the right end: zero at both walls (blue), fastest in the middle, and the middle grows from 0.75 m/s at the inlet (green) to 1.5 m/s at the outlet (dark red). Bottom left: the pressure along the gap from 2 bar to 1 bar: the computed values of the all-speed form (red dots) lie on the exact curve whose square falls linearly (black), bulging above the straight dashed line of the low-Mach form by up to 0.08 bar. Bottom right: the velocity across the gap 10, 50 and 90 mm from the inlet, three parabolas with their largest values 0.78, 0.95 and 1.31 m/s, the computed dots on the exact black curves" width="800" height="400">
+
+**A gas film (step 33, stage AS1b, check V6b).**
+`gas_film_gap.toml` is an ideal gas with the molar mass of air between
+two walls at 300 K, 1 mm apart and 100 mm long, with 2 bar at the inlet
+and 1 bar at the outlet. It is a model gas with a viscosity of 0.125 Pa s,
+so that the flow is creeping (Reynolds number 0.01, Mach number 0.004),
+and the Prandtl number of air. The gas keeps the temperature of the walls
+(with the total energy of stage AS2 friction heats it at the walls and
+expansion cools it in the middle of the gap; it stays within 10⁻³ K,
+[gallery 397e](#all-speed-total-energy)), so its density follows the
+pressure and falls to half along the gap: the mass flux is the same at
+every station,
+and the gas leaves twice as fast as it enters. The pressure does not fall
+linearly but as the square root of a straight line, the solution of the
+Reynolds equation of a gas film (Reynolds 1886; for a gas Harrison 1913;
+the limit without slip of Arkilic, Schmidt & Breuer 1997), and the mass
+flow per unit depth is h³ (p₁² − p₂²)/(24 μ R T L).
+
+The low-Mach form cannot give this flow although the Mach number is
+0.004: its density follows one pressure for the whole domain, its
+pressure falls linearly, and it carries two thirds of the mass flow
+(0.66668 here). `[energy] density = "compressible"` takes the local
+pressure. With `[solver] algorithm = "coupled"` the continuity row of the
+coupled system and the pressure block of its preconditioner carry the
+convection of the density (D416), so the steady flow converges in 27
+outer iterations on 100 × 16 cells; SIMPLEC needs 385 for the same
+solution (the mass flows agree to 3 × 10⁻¹⁰ with both converged to
+10⁻¹¹). On three meshes up to 400 × 64 cells the mass flow has the
+observed order 2.02; on N cells across the gap it is 1 + 2/N² times the
+exact value (the parabola on a uniform mesh), and the extrapolated value
+is within 3 × 10⁻⁵ of the film solution. Away from the ends the pressure
+is within 1 Pa of the square-root law. Within about one gap height of the
+outlet the flow adjusts to the outlet condition (one pressure, no
+velocity gradient), which the film solution does not satisfy because the
+gas still speeds up there; the velocity differs by 1 to 2 % in that layer
+on every mesh, so the error norms of the whole field stop falling at
+10⁻³.
+
+One limit shows on real gaps: air in a gap of 10 µm over 20 mm needs
+cells several hundred times longer than high, and on such a mesh the
+pressure solve of the all-speed form (BiCGStab with the multigrid of the
+symmetric part) does not converge yet; the run stops with CMP003. The
+model gas keeps the cells at 16 to 1.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap
+target/release/foehn flow examples/cases/flow/gas_film_gap.toml --out output/gap_low_mach \
+    --set 'energy.density="variable"' --set 'verification.levels=[0]' \
+    --set verification.max_error=1.0
+pip install matplotlib h5py numpy
+python3 -m tools.plot.gas_film docs/figures/gallery output/gap output/gap_low_mach
+```
+
+---
+
+<a id="all-speed-total-energy"></a>
+## 397e. Compression heats a gas: sound at its true speed, a tube pumped up and the work of a lid (the total energy)
+
+<img src="../figures/gallery/compression_heat.png" alt="Left: the temperature in the closed box of the tone burst of gallery 397c after 2.2 ms, as the difference to the 300 K of the start, from −57 mK (blue) to +45 mK (red): the same rings as the pressure, warm in the crests and cold in the troughs, the right third of the box still at 300 K (yellow). Middle: the temperature along the tube of the sound pulse after 0.84 ms: two bumps of +42 mK at x = 0.21 m and 0.79 m, where the two pulses of 50 Pa stand, and a dip of −85 mK in the middle, where the pulse started; the computed red dots lie on the black curve of the isentrope of each gas particle. Right: the temperature along a tube of 100 mm that was filled through its left end for 10 ms: it rises from 300 K at the inlet to 312.2 K at x = 9.5 mm, a dashed line that separates the gas that entered from the gas of the start, and stays at 312.2 K to the closed end; the computed dots on 40 cells follow the exact black curve and round its corner" width="800" height="200">
+
+**The total energy (step 33, stage AS2, D415).** With `[energy] density =
+"compressible"` the energy equation is that of the specific total energy
+E = h − p/ρ + ½|u|² in conservative form. What the pressure does to the
+gas, the kinetic energy and the work of friction are terms of one
+balance, and the sum over the cells changes only by what crosses the
+boundaries. Nothing has to be switched on; `pressure_work` and
+`viscous_heating` belong to the low-Mach form.
+
+**Sound warms the gas (left and middle).** The tone burst of [gallery
+397c](#all-speed-compressible) is 45 mK warmer than the gas at rest in
+its crests and 57 mK colder in its troughs, T′ = T (γ − 1)/γ · p′/p.
+Because the compressed gas is warmer, its pressure rises more, and the
+waves travel at the isentropic speed of sound √(γ R T/M) = 347.2 m/s
+(stage AS1 alone, with a gas that kept its temperature, gave the
+isothermal 293.5 m/s). In `sound_pulse_tube.toml` the two pulses of 50 Pa
+are 42 mK warm. The pulse of the start was 100 Pa at 300 K, not a state
+on the isentrope of the gas around it: when the waves have left, this gas
+is back at the pressure level and 85 mK colder, a spot that stays where
+it is. Every particle follows its own isentrope, T = T₀ (p/p_start)^((γ −
+1)/γ) (the black curve). The tube is closed and its walls pass no heat:
+over the 420 steps of the run its total energy changes by 2 × 10⁻¹⁴ J of
+0.62 J and its mass by 7 × 10⁻¹³, and with a pulse of 20 kPa, waves of
+Mach number 0.06 that steepen, by 4 × 10⁻¹⁵ J (eight outer iterations;
+`flow.json`, `density.compressible.total_energy` and
+`total_energy_start`).
+
+**A tube pumped up (right).** `compressible_tube_filling.toml` lets gas
+at 300 K into a tube 0.1 m long at 1 m/s; the far end is closed. The
+energy that enters is the enthalpy of the gas, so the pressure rises as
+p/p₀ = e^(γ u t/L): by 15.03 % in 10 ms, computed 1.150254 to 1.150257
+against the exact 1.150254, and the mass by 1.10735 against the exact
+1.10734 (first-order time scheme). A gas that kept its temperature would
+reach only e^(u t/L), 10.5 %. The gas that was in the tube at the start
+is compressed along one isentrope to 312.24 K. The gas that entered later
+has been compressed less: T(x) = T_in (1 − x/L)^(−(γ − 1)) up to the
+contact at x = L (1 − e^(−u t/L)) = 9.5 mm; the first-order convection of
+this case rounds the corner there. Without conduction
+(`--set materials.gas.conductivity=1e-12`) the total energy of the tube
+rises by the enthalpy and kinetic energy the flow carries in,
+(h_s + ½u²) ΔM, to 7 × 10⁻¹¹.
+
+**The work of a lid.** In `cavity_re100_compressible.toml` the lid does
+3.507 mW of work on the gas, and the heat source of the total energy,
+summed over the cavity, is the same 3.507 mW (3 × 10⁻⁶ apart at the
+tolerance of the case). It holds the heat of friction and also the
+3.5 % of the work that the discretisation takes from the kinetic energy;
+a separate dissipation function would not return the second part. At the
+steady state this heat leaves through the walls (3.506 mW with the run
+converged to 10⁻¹²; the temperature settles more slowly than the flow).
+The flow is that of the low-Mach form to 4 × 10⁻⁷ of the lid velocity, as
+in stage AS1.
+
+**A gas film.** In the gap of [gallery 397d](#all-speed-coupled) friction
+heats the gas at the walls and expansion cools it in the middle, 0.07 W
+each; over a cross-section the two cancel (an ideal gas leaves a throttle
+as warm as it entered). The model gas has the Prandtl number of air and
+stays within 10⁻³ K of the walls, and the heat balance of the run closes
+to 10⁻¹⁰ W. With the conductivity of air and the high viscosity of the
+model gas (a Prandtl number of 4800) the middle of the gap would be 4.5 K
+colder and the mass flow 0.5 % larger.
+
+**Outer iterations.** The pressure and the temperature of a time step
+are found one after the other. The pressure equation therefore takes the
+isentropic compressibility 1/a² (it expects the gas to warm), and the
+temperature is moved along the isentrope after every pressure correction
+before the energy equation is solved. Three outer iterations per step are
+then enough below an acoustic Courant number of one (the sound pulse: the
+same error as with ten). Above it more are needed for the mass account of
+a step: the filling tube at 1.4 takes twelve (5 × 10⁻⁹ of the inflow;
+8 × 10⁻⁸ with eight, 7 × 10⁻⁵ with three). One outer iteration is not
+enough: the sound pulse then diverges (CMP003).
+
+Not in this stage: shock tubes (they need the limiters and the shock
+flux of stages AS3 and AS3b, [gallery 397h](#all-speed-shock-flux)), and
+the rows of the total energy in the first-law table of a time step
+(stage AS4).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/sound_burst_box.toml --out output/burst
+target/release/foehn flow examples/cases/flow/sound_pulse_tube.toml --out output/pulse
+target/release/foehn flow examples/cases/flow/compressible_tube_filling.toml --out output/filling
+target/release/foehn flow examples/cases/flow/cavity_re100_compressible.toml --out output/cavity
+target/release/foehn flow examples/cases/flow/sound_pulse_tube.toml --out output/pulse_strong \
+    --set analytic.amplitude=20000.0 --set solver.outer_iterations=8
+pip install matplotlib h5py numpy
+python3 -m tools.plot.compression_heat docs/figures/gallery output/burst output/pulse output/filling
+```
+
+---
+
+<a id="all-speed-boundaries"></a>
+## 397g. A nozzle with a normal shock: total conditions at the inlet, a supersonic outlet, and open ends that let sound out
+
+<img src="../figures/gallery/nozzle_shock_fields.png" alt="Three pictures of a plane converging-diverging nozzle, 300 mm long, drawn mirrored at its axis and stretched in height, the flow from left to right. Top, the Mach number: dark blue (0.1) at the inlet, light blue towards the throat at x = 150 mm, green at the throat (Mach 1), yellow, orange and red in the diverging part up to Mach 2.04 at x = 210 mm, where the colour jumps along a straight vertical line to blue (Mach 0.5), followed by three thin stripes and dark blue to the outlet. Middle, the pressure over the total pressure of the inlet: red (0.99) at the inlet, falling through orange and yellow to green at the throat (0.52) and to dark blue (0.12) in front of the shock, then a jump to yellow (0.6) with thin stripes and a slow rise to orange (0.68) at the outlet. Bottom, the temperature: red (300 K) at the inlet, yellow to orange at the throat (250 K), blue (165 K) in front of the shock, red again behind it (290 K and more)" width="800" height="517">
+
+<img src="../figures/gallery/nozzle_shock_profiles.png" alt="Left: the Mach number along the nozzle against x over the length unit l from 0 to 3, the exact curves in black and the computed cells as dots for four runs. All share one curve from 0.1 at the inlet through 1 at x = 1.5 l. The purple dots of the run with a supersonic outlet follow it up to 3.34 at the outlet. With a back pressure of 0.5 (red), 0.68 (blue) and 0.85 (green) of the total pressure the curve drops vertically to about 0.55 at x = 2.34, 2.10 and 1.89 l and falls on to 0.2, 0.14 and 0.11; the dots follow, with one or two dots on the drop and a few dots below the curve just behind it. Middle: the pressure over the total pressure, the same four runs: one falling curve from 0.99 to 0.016 at the outlet for the supersonic run, and for the others a vertical jump at the shock up to a branch that rises to the back pressure; the first dot behind each jump lies above the black curve. Right: the position of the shock against the back pressure, a black curve falling from 3.0 l at a back pressure of 0.21 to the throat at 0.99, with the three computed shocks as coloured dots on it" width="800" height="277">
+
+<img src="../figures/gallery/sound_pulse_open_tube.png" alt="The pressure along a tube of 1 m, 2.2 ms after a pulse of 100 Pa was released in its middle (dashed grey bell for scale). Blue, with the pressure fixed at both ends: two bells of minus 50 Pa at x = 0.26 m and 0.74 m, the two halves of the pulse on their way back with the opposite sign. Red, with non-reflecting ends: a nearly flat line at zero with two bumps of about 1 Pa at the same places" width="800" height="349">
+
+**The boundaries of a compressible flow (step 33, stage AS3, D419).**
+With `[energy] density = "compressible"` an inlet can hold the total
+state of the gas (`total_pressure` with `total_temperature`) or a mass
+flow, an outlet stops imposing its pressure where the gas leaves
+supersonic, and an open end can let pressure waves out
+(`non_reflecting`). Above a Mach number of 0.9 the density of a face is
+taken from the upwind side.
+
+**The nozzle (top and middle picture).** `nozzle_shock.toml` is the
+converging-diverging nozzle of the textbooks (Anderson 1995), the area
+A/A* = 1 + 2.2 (x/l − 1.5)², plane and so slender that the flow is the
+quasi-one-dimensional one, on one row of 120 cells. Air enters from rest
+at 101 325 Pa and 300 K and leaves against 0.6784 of the total pressure.
+The exact flow is sonic at the throat, supersonic up to a normal shock
+at x = 2.099 l (Mach 2.07 in front of it), and subsonic to the outlet;
+the shock costs 31.2 % of the total pressure. Computed, steady, in 391
+outer iterations and 0.3 s:
+
+| | exact | computed |
+|---|---|---|
+| mass flow (the choked one) | 1.182076 g/s | 3.1 × 10⁻⁵ below |
+| shock position | 2.099 l | 2.107 l (a third of a cell behind) |
+| total pressure behind the shock | 0.6882 p₀ | 0.6879 p₀ |
+| pressure in front of the shock | isentropic | within 1.4 × 10⁻³ |
+| pressure behind the shock | | within 3 × 10⁻⁴ |
+| total enthalpy | c_p T₀ everywhere | within 2 × 10⁻⁴ |
+
+(The last three rows leave out four cells in front of the shock and
+twelve behind it, see below.) A lower back pressure moves the shock down
+the diverging part and makes it stronger, a higher one moves it to the
+throat (right panel): at 0.5 p₀ it stands at 2.348 l (exact 2.340, Mach
+2.46), at 0.85 p₀ at 1.897 l (exact 1.889, Mach 1.70), and nine back
+pressures from 0.5 to 0.98 p₀ all give the shock within 0.009 l of the
+exact place. The mass flow does not notice the back pressure (the three
+runs differ by 4 × 10⁻⁶): the throat is sonic. `nozzle_plane.toml` is the same nozzle with
+16 cells across (the pictures on top): the shock is a straight line at
+2.104 l and the mass flow 4 × 10⁻⁵ below the choked one.
+
+**A supersonic outlet.** Below a back pressure of 0.21 p₀ no shock fits
+into the nozzle and the gas leaves supersonic. A pressure given at such
+an outlet cannot act upstream: the faces take their pressure from the
+cells, and the run says so in its limitations (CMP006: "the outflow
+through 1 of the 1 faces of `outlet` is supersonic"). Back pressures of
+0.05 and 0.1 p₀ give the same flow to 10⁻⁸; the last cell is at Mach
+3.359 (exact 3.344) and 0.01640 p₀ (exact 0.01640).
+
+**What the shock looks like.** The shock takes three cells. The cells
+next to it ring: the pressure of the first cell behind it is 15 % too
+high, and the ringing is gone after eight cells (the dots next to the
+jumps in the middle picture, the stripes in the fields). The
+pressure-based flux of this stage has no sensor for a shock; the hybrid
+flux ([gallery 397h](#all-speed-shock-flux)) is for that. The limiters of the velocity gradients
+(`[solver.momentum] limiter`) halve the overshoot at most. The density of
+the faces above Mach 0.9 comes from the upwind cell with a limited linear
+reconstruction (`[compressible] limiter`, default `"venkatakrishnan"`);
+`flow.json` counts those faces (27 of 119 here) and the ones the limiter
+held back (1, at the shock), and the run lists it (CMP004). With
+first-order convection of the momentum the mass flow is 0.88 %, 0.44 %
+and 0.22 % too high on 120, 240 and 480 cells; the default second-order
+scheme gives the 3 × 10⁻⁵ above on 120.
+
+**A mass-flow inlet.** `compressible_tube_mass_inflow.toml` fills a
+closed tube with 7.3537 mg/s. The inlet holds the mass flux and takes the
+density of the local pressure, so its velocity falls as the pressure
+rises. The mass grows by ṁ t (computed to 10⁻¹⁰) and the pressure
+linearly, p = p₀ + γ (R/M) T ṁ t/V: 115 507.5 Pa after 10 ms against the
+exact 115 508.6 Pa. (A velocity inlet lets the mass flow grow with the
+pressure: the exponential law of [gallery 397e](#all-speed-total-energy).)
+
+**Open ends (bottom picture).** A fixed pressure at an open end sends
+every sound wave back with the opposite sign. In
+`sound_pulse_open_tube.toml` the two halves of a pulse of 100 Pa reach
+the ends of a tube after 1.44 ms. With `non_reflecting = true` the
+pressure of the boundary follows the wave that arrives and is pulled
+back to the given value over the time a wave needs for
+`relaxation_length` (default: the largest extent of the domain, 1 m
+here): 2.4 % of the pulse comes back. A shorter length holds the
+pressure closer and reflects more (3.9 % with 0.3 m, 10.6 % with 0.1 m).
+Without the key the halves come back whole, −49.9 Pa of 50 Pa, and the
+run lists both ends (CMP007). The mass account of every step closes to
+2 × 10⁻⁹ while the waves pass the boundaries.
+
+**More.** `[time] max_acoustic_cfl` bounds the adaptive time step by the
+Courant number of the sound speed (0.5 on the pulse tube: steps up to
+3.6 × 10⁻⁶ s). `fields.vtkhdf` holds six more fields with the all-speed
+form: `mach`, `sound_speed`, `compressibility`, `total_energy`,
+`total_enthalpy` and `entropy`.
+
+Not in this stage: the shock flux and the shock tubes ([gallery
+397h](#all-speed-shock-flux)), turbulence with the all-speed form and the
+transonic diffuser (stage AS8), plenum and far-field boundaries. What does not run yet is listed
+in [recipe 397g](../recipes/energy.md#all-speed-boundaries).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/nozzle_plane.toml --out output/nozzle_plane
+target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_shock
+target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_50 \
+    --set boundary.outlet.pressure=50662.5
+target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_85 \
+    --set boundary.outlet.pressure=86126.25
+target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_10 \
+    --set boundary.outlet.pressure=10132.5
+target/release/foehn flow examples/cases/flow/compressible_tube_mass_inflow.toml --out output/mass_inflow
+target/release/foehn flow examples/cases/flow/sound_pulse_open_tube.toml --out output/open_tube
+target/release/foehn flow examples/cases/flow/sound_pulse_open_tube.toml --out output/open_tube_fixed \
+    --set boundary.xmin.non_reflecting=false --set boundary.xmax.non_reflecting=false
+pip install matplotlib h5py numpy
+python3 -m tools.plot.nozzle_shock docs/figures/gallery output/nozzle_plane output/nozzle_50 \
+    output/nozzle_shock output/nozzle_85 output/nozzle_10
+python3 -m tools.plot.open_tube docs/figures/gallery output/open_tube output/open_tube_fixed
+```
+
+---
+
+<a id="all-speed-shock-flux"></a>
+## 397h. Shocks without ringing: the hybrid flux in a nozzle and in four shock tubes
+
+<img src="../figures/gallery/shock_flux_fields.png" alt="Three pictures of a plane converging-diverging nozzle, 300 mm long, drawn mirrored at its axis and stretched in height, the flow from left to right, computed with the hybrid flux. Top, the Mach number: dark blue at the inlet, light blue and green towards the throat at x = 150 mm, yellow, orange and red in the diverging part up to Mach 2 at x = 208 mm, where the colour changes along a straight vertical line within three columns of cells to light blue and then to dark blue towards the outlet, without stripes. Middle, the share of the shock flux: blue (zero) everywhere but for a red band (one) three cells wide along the shock, from wall to wall. Bottom, the pressure over the total pressure of the inlet: red at the inlet, falling through orange, yellow and green at the throat to dark blue in front of the shock, then a jump to yellow and a slow rise to orange at the outlet" width="800" height="517">
+
+<img src="../figures/gallery/shock_flux_nozzle.png" alt="Three plots of the pressure over the total pressure of the inlet against x over the length unit l around the normal shock of the one-row nozzle, for back pressures of 0.50, 0.68 and 0.95 of the total pressure (Mach 2.46, 2.07 and 1.40 in front of the shock). Black: the exact curve, falling to the shock, a vertical jump, and a rising branch behind it. Red dots, the pressure-based flux: on the curve in front of the shock, two dots on the jump, then two dots well above the curve (0.52 against 0.45 in the first plot) and two slightly below it before they settle on the curve. Blue dots, the hybrid flux: they leave the curve two cells in front of the shock, cross the jump in three cells and join the curve behind it without rising above it" width="800" height="245">
+
+<img src="../figures/gallery/shock_tubes.png" alt="Twelve plots in four columns, one column per shock tube (Sod, Lax, two rarefactions, a pressure ratio of 30), and three rows: density, velocity and pressure along the tube of 1 m at the end of the run. Black lines: the exact solutions, each with a smooth ramp (the rarefaction), flat parts, and vertical jumps at the contact surface and at the shock near x = 0.85 m (0.73 m in the last column); the third column has two ramps and no jump. Blue lines, the hybrid flux, lie on the black ones, with rounded corners at the ends of the ramps and jumps a few cells wide. Red lines, the pressure-based flux, are the same but for a thin spike at each shock that rises a third of the jump above the level behind the shock" width="800" height="391">
+
+**The hybrid flux (step 33, stage AS3b, D414).** The pressure-based
+flux of the all-speed form has nothing that knows a shock: the cells
+behind one ring ([gallery 397g](#all-speed-boundaries)).
+`[compressible] flux = "hybrid"` adds, in the cells of a shock only, the
+dissipative part of a central scheme (Kurganov & Tadmor 2000) to the
+fluxes of mass, momentum and total energy: one coefficient per face for
+all three, so mass, momentum and energy stay conserved. A sensor marks
+the cells: the pressure switch of Jameson, Schmidt & Turkel (1981), a
+normalised second difference of the pressure, times a gate that opens
+where the gas is compressed. Everywhere else, and in every run without a
+shock, the flux is the pressure-based one bit for bit (the lid cavity at
+Mach 0.003 of [gallery 397c](#all-speed-compressible) gives the same
+numbers to the last digit with the key set).
+
+**The nozzle (top and middle picture).** The nozzle of gallery 397g,
+`nozzle_shock.toml` on one row of 120 cells, with both fluxes against the
+exact quasi-one-dimensional flow:
+
+| Back pressure / p₀ | Mach in front | Overshoot behind the shock, pressure-based | hybrid | Shock from its exact place, pressure-based | hybrid | Iterations |
+|---|---|---|---|---|---|---|
+| 0.5 | 2.46 | 21.9 % of the jump | 2.5 % | +0.35 cells | +0.20 | 409, 456 |
+| 0.6784 | 2.07 | 19.8 % | 1.3 % | +0.29 | +0.05 | 391, 416 |
+| 0.85 | 1.70 | 17.2 % | 0.8 % | +0.32 | +0.08 | 472, 427 |
+| 0.95 | 1.40 | 15.4 % | 0.9 % | +0.33 | −0.16 | 673, 616 |
+
+The price is two cells: the pressure leaves the exact curve two cells in
+front of the shock (blue dots in the middle picture). The mass flow is
+the same with both fluxes to 6 × 10⁻⁶. The run says where
+the flux acted: the field `flux_blending` (0 to 1; the red band in the
+second panel on top, `nozzle_plane.toml` with the key set: 90 of 5564
+faces), and a line in its limitations, "CMP008 the shock flux of the
+hybrid form acted on 8 of the 119 interior faces at the end of the run
+(6.7 %; at most 12 during the run): the fluxes of mass, momentum and
+total energy are first order there".
+
+**Four shock tubes (bottom picture, check V2).** A tube of 1 m and 400
+cells holds two states of an ideal gas; at t = 0 the wall between them
+is gone. `[analytic] type = "shock-tube"` is the exact solution of this
+Riemann problem (Toro 2009): the run starts from it and is compared with
+it at the end.
+
+| Case | The two states | Mean error of density, velocity, pressure | Shock from its exact place | Overshoot behind the shock |
+|---|---|---|---|---|
+| `shock_tube_sod.toml` | Sod (1978): pressure ratio 10, at rest | 0.26 %, 0.50 %, 0.20 % | +0.02 cells (pressure-based −0.54) | 1.7 % of the jump (34 %) |
+| `shock_tube_lax.toml` | Lax (1954): the hot gas on the left moves at 205 m/s | 1.35 %, 0.27 %, 0.29 % | +0.01 (−0.46) | 6.5 % (27 %) |
+| `shock_tube_two_rarefactions.toml` | one gas moving apart at Mach 0.845 to either side | 0.35 %, 0.50 %, 0.35 % | no shock | – |
+| `shock_tube_strong.toml` | pressure ratio 30 at one temperature, a shock of Mach 2.2 | 0.25 %, 0.66 %, 0.16 % | +0.06 (−0.24) | 6.2 % (28 %) |
+
+(Errors over the largest density, sound speed and pressure of the two
+states.) The mean errors belong to the contact surface, which both
+fluxes spread over five to eight cells, and to the corners of the
+rarefactions; the pressure-based flux has the same ones. What the hybrid
+flux changes is the shock: it stands where the exact one does, and the
+spike behind it is gone. Every time step is converged: the closed Sod
+tube keeps its mass to 3 × 10⁻¹⁰ and its total energy to 5 × 10⁻¹⁰ J of
+1.9 J over 680 steps, and the mass account of every step of the four
+tubes closes to 3 × 10⁻⁹. The flux acts on 9 to 11 of the 399 faces.
+
+**What a shock costs.** A time step with a shock needs outer iterations
+until it has converged: a tolerance and up to 25 of them. The three
+iterations of the smooth cases of stages AS1 and AS2 are not enough
+here: the mass account of the steps of the Sod tube then stays open at
+3 × 10⁻⁴ and the run fails (BAL001). The tubes carry a momentum
+relaxation of 0.7 (0.5 at the pressure ratio of 30) and take 22 to 30
+iterations per step with it (7 to 27 s per tube). That relaxation was
+the cure for a defect that stage AS4c found and fixed ([gallery
+397k](#all-speed-vessel)); since then the tubes converge without it in
+13 to 17 iterations per step, with the same errors.
+
+**Where it ends.** The tubes are moderate ones. Two rarefactions that
+leave nearly a vacuum between them (Toro's test 2, Mach 2.7 apart; Mach
+1.27 fails too), a pressure ratio of 100 000 (his test 3) and a ratio of
+100 at one temperature stop in their first steps with a negative
+pressure (CMP003). Behind the shocks of the Lax tube and of the ratio 30
+some 6 % of the jump are left as an overshoot. The supersonic wedge
+(check V5) needs a supersonic inflow: [gallery
+397i](#all-speed-supersonic-inflow).
+`"pressure-based"` stays the default; more in [recipe
+397h](../recipes/energy.md#all-speed-shock-flux).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/nozzle_plane.toml --out output/plane_hybrid \
+    --set compressible.flux=hybrid
+for p in 50662.5 68738.88 96258.75; do
+  target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_$p \
+      --set boundary.outlet.pressure=$p
+  target/release/foehn flow examples/cases/flow/nozzle_shock.toml --out output/nozzle_hybrid_$p \
+      --set boundary.outlet.pressure=$p --set compressible.flux=hybrid
+done
+for t in sod lax two_rarefactions strong; do
+  target/release/foehn flow examples/cases/flow/shock_tube_$t.toml --out output/tube_$t
+  target/release/foehn flow examples/cases/flow/shock_tube_$t.toml --out output/tube_${t}_pb \
+      --set compressible.flux=pressure-based
+done
+pip install matplotlib h5py numpy
+python3 -m tools.plot.shock_tube_exact output/tube_sod output/tube_lax \
+    output/tube_two_rarefactions output/tube_strong
+python3 -m tools.plot.shock_flux docs/figures/gallery --plane output/plane_hybrid \
+    --nozzle output/nozzle_50662.5 output/nozzle_hybrid_50662.5 \
+        output/nozzle_68738.88 output/nozzle_hybrid_68738.88 \
+        output/nozzle_96258.75 output/nozzle_hybrid_96258.75 \
+    --tubes output/tube_sod_pb output/tube_sod output/tube_lax_pb output/tube_lax \
+        output/tube_two_rarefactions_pb output/tube_two_rarefactions \
+        output/tube_strong_pb output/tube_strong
+```
+
+---
+
+<a id="all-speed-supersonic-inflow"></a>
+## 397i. A wedge and an expansion corner at Mach 2: the supersonic inflow against the oblique shock and the Prandtl–Meyer fan
+
+<img src="../figures/gallery/wedge_fields.png" alt="Four panels of air at Mach 2 flowing from the left along a wall that turns upwards by 10 degrees at x = 0.5 m, in a channel 1.5 m long and 1 m high. Top left, the Mach number: red (2.0) in front of a straight band that runs from the corner up to the right at 39 degrees, dark blue (1.64) between the band and the wedge, with a thin light blue line of cells along the wedge surface; a dashed black line, the exact shock, lies in the middle of the band. Top right, the pressure over that of the inflow: blue (1.0) in front of the same band, dark red (1.7) behind it. Bottom left, the share of the shock flux: blue (zero) everywhere but for a band three to four cells wide along the shock, coloured from light blue to red (0.2 to 1). Bottom right, a plot of the pressure against the height y at x = 1.4 m: the exact curve is a step from 1.0 to 1.71 at y = 0.74 m; the blue dots of the hybrid flux cross the step in five cells and rise to 1.77 before they settle on 1.71; the red dots of the pressure-based flux rise to 1.94 and swing three times around 1.71" width="800" height="491">
+
+<img src="../figures/gallery/expansion_fields.png" alt="Two panels of air at Mach 2 flowing from the left along a wall that turns downwards by 10 degrees at x = 0.5 m. Left, the Mach number: dark blue (2.0) in the upper left part, then a fan of coloured bands that opens from the corner to the right, through light blue, green and yellow to orange (2.38) along the turned wall, with a small dark red spot (2.5) right behind the corner; two dashed black lines from the corner, at 30 and at 14.8 degrees, mark the first and the last ray of the exact fan, and the colours change between them and a little outside. Right, the pressure over that of the inflow: red (1.0) above the fan, falling through orange, yellow and green inside it to blue (0.55) along the turned wall, with slightly darker and lighter blue stripes parallel to the wall" width="800" height="337">
+
+<img src="../figures/gallery/wedge_profiles.png" alt="Two plots. Left, the pressure over that of the inflow against the height y at x = 1.4 m of the expansion corner: the exact curve is 0.548 up to y = 0.24 m, rises in a straight ramp to 1.0 at y = 0.52 m and stays there; the blue dots follow the ramp, round its upper corner between 0.5 and 0.65 m, undershoot to 0.51 at the lower corner and swing between 0.51 and 0.57 below it. Right, the pressure along the flow of both cases with the exact curves in black: the wedge at y = 0.4 m, a step from 1.0 to 1.71 at x = 0.99 m that the blue dots cross in six cells with one overshoot to 1.76; the expansion corner at y = 0.1 m, a curved fall from 1.0 at x = 0.67 m to 0.548 at 0.88 m, which the red dots begin earlier, at 0.55 m, and finish later, near 1.0 m, before they dip to 0.50 and come back to 0.56 at the outlet" width="800" height="320">
+
+**A supersonic inflow (step 33, stage AS3c).** Gas that enters faster
+than sound brings everything with it: no wave runs back to the inlet, so
+the boundary must give velocity, temperature and pressure. A
+`velocity-inlet` of the all-speed form takes the third one as `pressure`:
+
+```toml
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = [694.4015, 0.0, 0.0]   # Mach 2 at 300 K
+pressure = 101325.0               # the static pressure of the stream
+[boundary.inlet.energy]
+temperature = 300.0
+```
+
+The run computes the Mach number of the inflow normal to every face of
+such an inlet. Below Mach 1 on any face it stops (CMP011, with the
+number of faces and the lowest Mach number): a subsonic inflow takes its
+pressure from the domain, and a given one would contradict it. Without
+`pressure` a velocity inlet is the subsonic one it always was; if its
+inflow is supersonic, the run lists it (CMP012). On the wedge below such
+an inlet let the pressure of the inflow drift to twice the intended one.
+
+**The wedge (top picture, check V5).** `wedge_mach2.toml`: air at Mach
+2, 300 K and 101 325 Pa meets a wedge of 10° on 90 × 60 cells. The exact
+flow is a straight shock at 39.31° from the corner with a uniform state
+behind it (Anderson 2003; NACA Report 1135):
+
+| | exact | hybrid flux | pressure-based flux |
+|---|---|---|---|
+| Pressure behind the shock / inflow | 1.7065 | 1.7062 | 1.7019 |
+| Mach number behind the shock | 1.6406 | 1.6403 | 1.6424 |
+| Flow angle behind the shock | 10° | 9.999° | 9.944° |
+| Shock from its exact place, across and along the flow | – | +0.02 and +0.35 cells | −0.69 and +0.83 cells |
+| Largest pressure above the exact one, of the jump | – | 9.3 % | 32.2 % |
+| Outer iterations, run time | – | 595, 11 s | 426, 7.5 s |
+
+The force on the wedge is the pressure rise on its surface, the wave
+drag: 127.0 N and −722.5 N per 10 mm of depth against the exact 126.2 N
+and −715.9 N (+0.6 % and +0.9 %). The mass flow is the given
+8.170 kg/s and leaves to 3 × 10⁻⁹.
+
+**A weak oblique shock and the blending.** This shock is weak (Mach 1.27
+normal to it) and lies across the mesh, so the shock flux of [gallery
+397h](#all-speed-shock-flux) acts with a share between 0.2 and 1 (bottom
+left), and the share and the shock drive each other in a cycle: the
+residual stays at 10⁻³. The run notices that it has stopped converging
+(200 iterations without progress while the marked faces stay largely the
+same), holds the share as it stands and converges with it; it says so in
+its limitations: "CMP008 the shock flux of the hybrid form acted on 978
+of the 10650 interior faces at the end of the run (9.2 %; at most 994
+during the run) … its blending factor is held since outer iteration
+286". A tenth of the jump stays as an overshoot, against 1 to 2.5 %
+behind the normal shocks of the nozzle; the pressure-based flux leaves a
+third.
+
+**The expansion corner (middle and bottom picture, check V5).**
+`expansion_corner_mach2.toml`: the same stream past a corner that turns
+away by 10°. The exact flow is the fan of Prandtl and Meyer: straight
+rays from the corner between 30° and 14.79°, each with its own state,
+and a uniform flow along the wall behind them. An expansion has no
+shock, so the case runs with the default flux.
+
+| | exact | run |
+|---|---|---|
+| Pressure behind the fan / inflow | 0.5480 | 0.5421 (−1.1 %) |
+| Mach number behind the fan | 2.3848 | 2.3910 |
+| Flow angle behind the fan | −10° | −10.18° |
+| Force on the wall | 80.75 N, 458.0 N | +1.1 %, +1.2 % |
+| Outer iterations, run time | – | 317, 5 s |
+
+**What the pictures also show.** At 60 cells across, the fan is wider
+than the exact one: its first ray is rounded over about seven cells, and
+behind the last ray the pressure waves between 0.509 and 0.569 of the
+inflow pressure around the exact 0.548, in stripes that start at the
+corner cell (Mach 2.53 there against 2.38). On 120 × 80 cells the
+pressure behind the fan is 0.5434. Behind the corner of the wedge one
+row of cells at the wall keeps Mach 1.72 instead of 1.64, and faint
+streaks run behind the shock. These are limits of the scheme at this
+mesh, listed with the feature.
+
+**The pressure solve.** Where the flow is supersonic the multigrid of
+the pressure equation does not fit its matrix. Until stage AS4b both
+cases set `[solver.pressure] preconditioner = "jacobi"` and `max_iter =
+300` by hand; since stage AS5 the solver chooses Jacobi itself and lets
+a solve go on past its limit ([gallery 397n](#all-speed-own-pressure-solves)).
+A pressure solve that has not converged even then is counted
+(`flow.json` `pressure_solves_at_limit`), and a run that fails after
+such solves says so in its error. More in [recipe
+397i](../recipes/energy.md#all-speed-supersonic-inflow).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/wedge_mach2.toml --out output/wedge
+target/release/foehn flow examples/cases/flow/wedge_mach2.toml --out output/wedge_pb \
+    --set compressible.flux=pressure-based
+target/release/foehn flow examples/cases/flow/expansion_corner_mach2.toml --out output/expansion
+pip install matplotlib h5py numpy
+python3 -m tools.plot.wedge_exact output/wedge output/wedge_pb output/expansion
+python3 -m tools.plot.wedge_flow docs/figures/gallery output/wedge output/wedge_pb output/expansion
+```
+
+---
+
+<a id="all-speed-moving-mesh"></a>
+## 397j. Pistons in a gas: a shock, an expansion wave and a closed cylinder on a moving mesh, with the work of the piston in the first law
+
+<img src="../figures/gallery/piston_waves.png" alt="Four maps over the place x along a tube (horizontal) and the time (vertical, upwards). Top row, a piston pushed into the gas at 200 m/s: a grey triangle on the left, bounded by a straight line from x = 0 at the start to 0.28 m after 1.4 ms, is where the piston has been. Top left, the pressure over that of the start: dark red (2.13) in a wedge between the piston line and a second, flatter straight line that reaches 0.68 m after 1.4 ms, blue (1.0) to the right of it; a dashed black line, the exact path of the shock, lies exactly on the sharp border of the two colours. Top right, the temperature: orange-red (377 K) in the same wedge, blue (300 K) outside, and a thin dark red line (390 K) along the piston. Bottom row, a piston pulled away at 150 m/s: the grey area on the left is bounded by a line that leaves x = 0 with a smooth curve and runs straight to −0.27 m after 2 ms. Bottom left, the pressure: red (1.0) on the right, then a fan of colour bands (orange, yellow, green, light blue, dark blue) that opens from the origin, and uniform violet blue (0.53) between the fan and the piston; two dashed black lines mark the first and the last sound wave of the exact fan, and the colours change between them. Bottom right, the velocity of the gas with the same fan: red (zero) on the right, violet blue (−150 m/s) at the piston" width="800" height="537">
+
+<img src="../figures/gallery/piston_profiles.png" alt="Six plots along the tube at the end of the two runs, dots for the 400 cells and a black line for the exact solution. Top row, the pushed piston after 1.4 ms: the pressure is a step from 216 kPa to 101 kPa at x = 0.68 m, which the dots cross in about five cells with one dot at 219 kPa before the step; the velocity is the same step from 200 m/s to zero, with the first dot at the piston at 192 m/s; the temperature is a step from 377 K to 300 K, and the first few dots at the piston rise to 390 K. Bottom row, the pulled piston after 2 ms: pressure, velocity and temperature are flat at 53.8 kPa, −150 m/s and 250.4 K from the piston at −0.27 m to x = 0.24 m, rise in a slightly curved ramp to 101.3 kPa, zero and 300 K at 0.69 m and stay there; the dots lie on the black lines, with rounded corners at both ends of the ramp" width="800" height="434">
+
+<img src="../figures/gallery/piston_cycle.png" alt="Three plots of the closed cylinder. Left, the pressure against the volume over the start volume on logarithmic axes: a straight black line, the isentrope, from 101 kPa at the full volume to 705 kPa at a quarter; red dots for the piston moving in and open blue dots for the piston moving out lie on it. Middle, the distance of p V^gamma from its start value over the time, in units of 0.0001: it rises to 5 at 0.35 s, falls to −1.7 at the top dead centre at 0.5 s, rises to 5.4 at 0.67 s and ends at 0.6. Right, the power over the time: a thick light red curve, the work on the moving wall, rises from zero to 1130 mW at 0.38 s, crosses zero at 0.5 s, falls to −1130 mW at 0.62 s and returns to zero; a dashed black curve, the change of the total energy of the gas, lies exactly on it" width="800" height="256">
+
+**The all-speed form on a deforming mesh (step 33, stage AS4).** The
+mesh of stage MS0 moves by a displacement, `[mesh_motion] displacement`;
+with `[energy] density = "compressible"` the gas on it now has its local
+pressure, stores mass and follows the total energy. Every face sweeps a
+volume in every step. What flows through a face is counted relative to
+it; the pressure does work on every moving face, and on a wall that
+moves with the mesh that work is the work of the wall on the gas. Three
+pistons with exact solutions check it.
+
+**A piston pushed in (check V7c).** `compressible_piston_shock.toml`:
+the wall at the left end of a tube of 1 m moves into gas at rest
+(101 325 Pa, 300 K) at 200 m/s from t = 0. A shock runs ahead of it, and
+the gas between piston and shock moves with the piston. The 400 cells
+are compressed evenly between the piston and the far wall, so the shock
+crosses cells that move. With `flux = "hybrid"`, after 1.4 ms:
+
+| | exact | run |
+|---|---|---|
+| Shock Mach number, shock speed | 1.4036, 487.34 m/s | shock 0.005 cells from its place (0.6823 m; 0.06 until stage AS4b, with at most 30 outer iterations) |
+| Pressure behind the shock | 216.01 kPa | 215.99 kPa |
+| Temperature behind the shock | 377.08 K | 376.99 K |
+| Velocity of the gas | 200 m/s | 199.98 m/s |
+| Largest pressure above the exact one, of the jump | – | 3.0 % |
+| Mass of the gas | kept | to 5 × 10⁻⁹ |
+
+**A piston pulled away (check V7d).** `compressible_piston_expansion.toml`:
+the same wall moves away from the gas and reaches 150 m/s smoothly in
+0.4 ms. The gas expands in a simple wave: every sound wave that leaves
+the piston keeps the velocity the piston had then and runs along a
+straight line, which gives the exact flow for any path of the piston.
+The mesh is stretched by 27 %; the case runs with the default flux (an
+expansion has no shock). After 2 ms the mean differences from the exact
+wave are 1.3 × 10⁻⁴ of the start pressure, 0.04 m/s and 0.014 K (largest
+at the head of the wave: 2.8 × 10⁻³, 0.7 m/s, 0.24 K); the gas at the
+piston has 53 830.9 Pa against the exact 53 830.8 Pa, and its entropy
+stays within −0.4 and +0.9 J/(kg K) (the shock above adds 26).
+
+**A closed cylinder (bottom picture, check V7b).**
+`compressible_piston_adiabatic.toml` is the cylinder of [gallery
+296](moving-solids.md#deforming-mesh) with the all-speed form: a piston compresses the gas
+to a quarter of its volume in half a second and lets it out again. A
+slow compression without heat is isentropic, p V^γ = const:
+
+| | isentrope | 100 steps per period | 200 steps |
+|---|---|---|---|
+| Pressure at the top dead centre | 705.50 kPa | 705.38 kPa (−1.7 × 10⁻⁴) | −5.0 × 10⁻⁵ |
+| Temperature at the top dead centre | 522.21 K | 522.12 K | |
+| Pressure after the period | 101.325 kPa | +6 × 10⁻⁵ | |
+| Mass | kept | to 10⁻¹² | |
+
+The error falls with the square of the time step (BDF2).
+
+**The first law, with the work of the piston.** The energy equation of
+the all-speed form is that of the total energy, so its balance is the
+first law of E = Σ V (ρ (h + ½|u|²) − p). Every time step and the run
+print it; for the pushed piston, over the run:
+
+```
+Energy balance, first law, run of 1.4000E-03 s: domain (total energy, enthalpy + kinetic − p V)
+
+E_in      through the boundaries                            1.654561E-11 J
+E_out     through the boundaries                            4.083213E-35 J
+E_source  volume sources                                    0.000000E+00 J
+E_work    work on the fluid                                 3.785652E-01 J
+  xmin work on the moving wall                              3.785652E-01 J
+dE/dt     change of the content                             3.785652E-01 J
+  enthalpy                                                  3.899573E-01 J
+  kinetic energy                                            9.999023E-02 J
+  pressure, −p V                                           -1.113823E-01 J
+Balance = E_in − E_out + E_source + E_work − dE/dt          3.072342E-09 J
+Inside (listed, not summed)
+  numerical dissipation, kinetic to heat                    2.143863E-02 J
+```
+
+The piston does 0.3786 J on the gas (p u A t = 0.3780 J for the state
+behind the shock, plus the start); a quarter of it is kinetic energy of
+the gas that now moves. The row at the bottom is what the shock turns
+from kinetic energy into heat, 0.0214 J: it stays inside the gas, so it
+is listed and not summed. The gas of the pulled piston does 0.0928 J on
+its piston, the fall of its total energy to 2 × 10⁻⁹ J, and each step of
+the closed cylinder closes to 3 × 10⁻¹⁰ of the work of its piston (right
+plot of the bottom picture). The check of every time step (BAL004) is
+now on for the all-speed form.
+
+**A uniform stream on a swinging mesh (check V7a).**
+`compressible_moving_mesh_free_stream.toml`: gas flows at 100 m/s
+through a channel whose inner nodes swing by 3 cm, 2000 times per second,
+so that faces move at up to 377 m/s, faster than sound. Velocity,
+pressure and temperature stay uniform to 2 × 10⁻¹² m/s, 5 × 10⁻¹⁰ Pa
+and 9 × 10⁻¹³ K. This check found a defect of stage MS0 in the low-Mach form
+with a variable density (the first outer iteration of a step convected
+with the flux relative to a mesh at rest), which is fixed.
+
+**What the pictures also show.** The thin dark line along the pushed
+piston in the temperature map, and the first dots of the profiles: the
+three cells next to the piston stay 13, 11 and 9 K too warm, and the
+first is 8 m/s slower than the piston. The velocity of that piston jumps
+at t = 0; the cells next to it move with the gas, nothing is convected
+through them, and the pressure there is right, so nothing removes the
+error of the first steps (the wall heating of Noh 1987). The pulled
+piston starts smoothly and has none. More in [recipe
+397j](../recipes/energy.md#all-speed-moving-mesh).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/compressible_piston_shock.toml --out output/piston_shock
+target/release/foehn flow examples/cases/flow/compressible_piston_expansion.toml --out output/piston_expansion
+target/release/foehn flow examples/cases/flow/compressible_piston_adiabatic.toml --out output/piston_cycle
+target/release/foehn flow examples/cases/flow/compressible_moving_mesh_free_stream.toml --out output/swinging
+pip install matplotlib h5py numpy
+python3 -m tools.plot.piston_exact output/piston_shock output/piston_expansion output/piston_cycle
+python3 -m tools.plot.piston_flow docs/figures/gallery output/piston_shock output/piston_expansion output/piston_cycle
+```
+
+---
+
+<a id="all-speed-vessel"></a>
+## 397k. A vessel empties through a choked nozzle: the pressure on its exact law, a shock that walks to the throat, and runs that continue bit for bit from a restart file
+
+<img src="../figures/gallery/vessel_emptying_fields.png" alt="Four coloured maps. Top, the pressure after 7 ms in a vessel and the nozzle behind it, drawn with its mirror image below the axis: the vessel on the left, 80 mm high and 100 mm long, is uniformly red (172 kPa); it narrows in a smooth S-shaped contraction to a slender nozzle 300 mm long whose colour runs from red through orange, yellow, green and light blue to dark blue (28 kPa) at x = 220 mm, where it jumps to green and ends yellow-green (101 kPa) at the outlet. Below, three maps of the Mach number in the nozzle alone, stretched across so that its shape shows: narrowest in the middle at x = 150 mm, wider at both ends. After 1 ms: dark blue (below 0.2) at the inlet, light blue, green (Mach 1) at the throat, yellow, orange and red (1.7) up to x = 203 mm, then a sharp jump back to dark blue. After 7 ms, with the vessel at 172.1 kPa: the same colours up to the throat, the red part longer and darker (Mach 2.1) up to x = 221 mm, then the jump to light blue, fading to dark blue at the outlet. After 20 ms, with the vessel at 123.6 kPa: the red part is shorter again and ends at x = 193 mm at Mach 1.7, the jump has moved towards the throat" width="800" height="566">
+
+<img src="../figures/gallery/vessel_emptying_law.png" alt="Three plots. Left, the pressure of the vessel over 20 ms: blue dots of the run start flat at 202.6 kPa for the first millisecond and then fall in a slightly bent curve to 123.6 kPa; a black line, the emptying law, lies on the dots from 4 ms on and is drawn dotted back to the start, where it lies above them; a grey line at 102 kPa is marked 'the nozzle chokes above this'. Middle, the pressure over the law less one, in per mille: an oscillation with a period of 0.75 ms that leaves the frame of ±4 in the first two milliseconds, has an amplitude of 1.3 at 4 ms, marked by a dotted vertical line, and dies away to a nearly flat line at +0.2 by 14 ms. Right, the Mach number along the nozzle at three times, dots for the run and black lines for the quasi-steady exact flow: all three rise from 0.1 at the inlet through 1 at the throat (x/l = 1.5); the green dots (7 ms) follow the black line up to Mach 2.1 and fall at x/l = 2.22 to 0.5, the red dots (20 ms) follow the same line up to Mach 1.7 and fall at 1.93 to 0.65, both then lie on their black lines down to 0.15 at the outlet; the blue dots (1 ms) lie a little below the line, reach 1.65 and fall at 2.05 to values below the others" width="800" height="267">
+
+**A vessel that empties (step 33, stage AS4c, check V8).**
+`vessel_emptying_nozzle.toml`: a vessel of air at 2 atm and 300 K, closed
+at its left end, with the converging-diverging nozzle of [gallery
+397g](#all-speed-boundaries) at its right end (throat 1 mm, plane, 10 mm
+deep). At t = 0 the outlet of the nozzle opens to 1 atm. The mesh is one
+row of 180 cells, 40 for the vessel, 20 for the contraction and 120 for
+the nozzle (`examples/meshes/nozzle.py --vessel`); the run takes 2000
+steps of 10 µs with the hybrid flux.
+
+After a start of about 1 ms the nozzle is choked: sonic at the throat,
+supersonic behind it up to a normal shock. The mass flow then depends on
+the state of the vessel only, and the gas that stays expands along its
+isentrope. That gives the pressure of the vessel in closed form, from any
+time t₁ at which the nozzle is choked:
+
+p₀(t)/p₀(t₁) = (1 + (γ − 1)/2 · (t − t₁)/τ)^(−2γ/(γ − 1)), τ = V/(A* a₀(t₁)) · ((γ + 1)/2)^((γ + 1)/(2(γ − 1)))
+
+with V the volume in front of the throat (52.7 cm³, the converging part
+counted by the mass it holds), A* the throat area and a₀ the speed of
+sound in the vessel: τ = 53.1 ms.
+
+| | exact | run |
+|---|---|---|
+| Pressure of the vessel after 20 ms | 123.58 kPa (law from the state at 4 ms) | 123.61 kPa |
+| Pressure against the law, 4 to 20 ms | – | within 1.3 × 10⁻³ (the ringing); 2 × 10⁻⁴ in the last millisecond |
+| Temperature against the law | – | within 4 × 10⁻⁴ |
+| p₀/T₀^(γ/(γ − 1)) of the vessel (its isentrope) | constant | to 7 × 10⁻⁵ |
+| Mach number of the two cells at the throat | 1 between them | 0.978 and 1.019 |
+| Shock after 7 ms (vessel at 172.1 kPa) | 2.213 l | 2.225 l (a cell is 0.025 l) |
+| Shock after 20 ms (vessel at 123.6 kPa) | 1.928 l | 1.939 l |
+| Mach number along the nozzle, away from the shock | quasi-steady flow | within 0.005 |
+| Mass account of the run, first law of the run | closed | −2 × 10⁻¹⁰, −9 × 10⁻⁹ |
+
+After the 20 ms the domain holds 69.5 % of its mass. The throat stays
+sonic down to 102.0 kPa in the vessel, which the law reaches after
+27.8 ms; the run ends before, because the law ends there.
+
+**What the pictures show.** The shock first runs downstream while the
+nozzle starts (at 1 ms it is still on its way, blue dots), stands
+farthest out when the pressure ratio is largest, and then walks back
+towards the throat as the vessel empties: at every moment the flow in
+the nozzle is the steady flow for the pressure ratio of that moment
+(green and red dots on their black lines). The middle plot shows what a
+valve that opens at once does: the vessel rings with its acoustic period
+of 0.75 ms. The wave dies away over ten milliseconds; the law is
+compared from 4 ms on, with the state of that time as its start. Against
+the law from t = 0 the run is 2.1 % high later on: the start costs
+0.8 ms.
+
+**Restart.** A run of the all-speed form now continues from a restart
+file, and it ends as the run without the interruption in every bit of
+its fields. The file holds what the fields alone do not give back: the
+pressure and the kinetic energy of the step before (the total energy
+with BDF2), the shock flux of the faces, the Mach numbers of the inflow,
+and the pressure matrix of the last multigrid setup. Steady runs
+continue as well (the wedge of gallery 397i after its blending was held,
+the nozzle, the closed cavity with SIMPLEC and with the coupled
+algorithm), and time steps start from a steady file:
+
+```
+python3 -m tools.check.restart_continues target/release/foehn \
+    examples/cases/flow/shock_tube_sod.toml 80 output/sod_restart
+```
+
+runs the Sod tube to its end with a restart file written at step 80
+(`[run] restart_at = [80]`), runs it again from that file (`[run]
+restart`), compares the bytes of `restart.h5` and `fields.vtkhdf` of the
+two ends and prints `same: …`.
+
+**Two defects found on the way, both fixed.** A time step with a shock
+in supersonic flow diverged in its outer iterations (the wedge at Mach 2
+continued in time steps; a nozzle started in time steps). The pressure
+correction changed the density of a cell but not its velocity, so for
+one outer iteration the cell had a momentum and a kinetic energy that it
+does not have; above Mach 1.12 that error grows. The velocity now
+follows the density. A consequence for the shock tubes of [gallery
+397h](#all-speed-shock-flux): they no longer need a momentum relaxation
+and converge in 13 to 17 outer iterations per step instead of 22 to 30
+(the cases keep their settings and their results). And a closed steady
+flow that went on in time steps failed with a false mass alarm: its
+mass error was measured against boundary flows that a closed domain
+does not have. More in [recipe 397k](../recipes/energy.md#all-speed-vessel).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/vessel_emptying_nozzle.toml --out output/vessel
+pip install matplotlib h5py numpy
+python3 -m tools.plot.vessel_emptying docs/figures/gallery output/vessel
+```
+
+---
+
+<a id="all-speed-ranks"></a>
+## 397l. A wedge at Mach 2 on three ranks: the all-speed form on several ranks, every output file byte for byte that of one rank
+
+<img src="../figures/gallery/wedge_ranks.png" alt="Three panels. Left, a coloured map of the Mach number in a channel 1.5 m long and 1 m high: a uniform red region (Mach 2) on the left and above, a straight oblique band of yellow, green and cyan that starts at the corner of the wall at x = 0.5 m and rises at about 39 degrees to the right edge at y = 0.83 m, with a black dashed line, the exact shock, running along it, and dark blue (Mach 1.64) below the band over the wedge, whose surface is a white triangle at the bottom right. Thick white lines mark the cuts between the three ranks: a vertical line at x = 0.5 m from the bottom to the top, and a stepped horizontal line at y = 0.55 m from there to the right edge; the shock crosses the horizontal cut at x = 1.15 m without a kink. Middle, the pressure over that of the inflow against the height at x = 1.4 m: a black step line, the exact solution, from 1.0 above y = 0.74 m to 1.71 below it; a wide blue line (one rank) and orange dots (three ranks) lie on each other, rising from 1.0 at y = 0.8 m through the smeared shock, with a small peak of 1.77 at y = 0.67 m, and then lying on 1.71 down to y = 0.16 m. Right, the scaled residuals of continuity, x-momentum and energy over 595 outer iterations on a logarithmic axis, wide light lines in blue, green and red for one rank, each with a thin black line exactly on it for three ranks: all fall from 10^-2, stay between 10^-4 and 10^-3 with small waves up to iteration 286, and then fall straight to between 10^-9 and 10^-8" width="800" height="250">
+
+**The all-speed form on several ranks (step 33, stage AS4d).**
+`ranks_run_wedge_mach2.toml` is the wedge of [gallery
+397i](#all-speed-supersonic-inflow), air at Mach 2 meeting a wedge of
+10° on 90 × 60 cells with the hybrid flux, solved on the three ranks of
+`[run] rank_count = 3`. Every rank solves its third of the cells. Where a
+face lies between two ranks, the face density, the kinetic energy, the
+shock sensor and the shock flux take the values of the other rank from
+a halo; the sums of the ledger, of the energy source and of the run
+record are exact sums over all ranks; and every decision of the run
+(the upwind-biased density on or off, the hold of the blending, the
+change of the pressure matrix of the coupled algorithm, the limits) is
+taken on the values of all ranks. Rank 0 writes the output, computed on
+the fields of all ranks in the order of the whole mesh. So the run on
+three ranks is the run on one rank, bit for bit:
+
+| | one rank | three ranks |
+|---|---|---|
+| Pressure behind the shock (exact 1.7065 p₁) | 1.7062 p₁ | 1.7062 p₁ |
+| Mach number behind the shock (exact 1.6406) | 1.6403 | 1.6403 |
+| Outer iterations; blending held from | 595; 286 | 595; 286 |
+| `residuals.csv`, `balance.csv`, `boundaries.csv`, two lines, `fields.vtkhdf`, `restart.h5` | – | byte for byte the same |
+| Run time (threads as ranks, 4 cores) | 12 s | 18 s |
+
+The picture shows the cuts between the ranks as white lines: the shock
+crosses one of them without a kink, and the residuals of the two runs
+lie on each other in every iteration.
+
+**All of stages AS1 to AS4c runs on ranks:** PISO, SIMPLEC and the
+coupled algorithm; the total energy; the boundaries of stage AS3, with
+the supersonic inflow and its check CMP011 over the faces of all ranks;
+both fluxes; the moving mesh with the first-law table of the total
+energy and its row `work on the moving wall`; the restart. A restart file
+is the file of one rank whatever the number of ranks that wrote it, so
+a run continues on any other number of ranks: the Sod tube written on
+four ranks at step 80 continues on two and on one rank to the bytes of
+the run that was not interrupted, as do the pushed piston on its moving
+mesh and the steady nozzle with its shock.
+
+```
+python3 -m tools.check.ranks_same target/release/foehn \
+    examples/cases/flow/shock_tube_sod.toml output/sod_ranks 2,4 restart=80 time.end_time=0.00016
+```
+
+runs the tube on one, two and four ranks, compares every `.csv`,
+`.vtkhdf` and `.h5` file of the runs with those of one rank, continues
+the file of step 80 of the four ranks on one and on two, and prints
+`same: …`. The check built into the solver, `[run] ranks = [2, 4]`,
+compares the solutions and the gathered restart file inside one run;
+fourteen cases of gallery 397c to 397k pass it, from the sound pulse to
+the vessel.
+
+**On small meshes ranks cost time.** Each outer iteration exchanges
+about ten small halos more than the low-Mach form (gradients and
+limiters of the density and of the kinetic energy, the sensor) and adds a
+few sums over all ranks: the Sod tube of 400 cells takes 4 s on one
+rank, 22 s on two and 41 s on four (threads of one process on 4 cores).
+Ranks are for meshes that do not fit one core. These exchanges are not
+tuned: that is solver-speed work and waits for the maintainer's word.
+More in [recipe 397l](../recipes/energy.md#all-speed-ranks).
+
+```
+cargo build --release -p foehncraft-cli
+F=examples/cases/flow/ranks_run_wedge_mach2.toml
+target/release/foehn flow $F --ranks 1 --out output/one
+target/release/foehn flow $F --out output/three
+pip install matplotlib h5py numpy
+python3 -m tools.plot.wedge_ranks docs/figures/gallery output/one output/three
+```
+
+---
+
+<a id="all-speed-real-gas"></a>
+## 397m. Carbon dioxide at 100 bar as a real gas: the equations of Peng–Robinson and Soave–Redlich–Kwong in a shock tube and a nozzle
+
+<img src="../figures/gallery/real_gas_nozzle_fields.png" alt="Three coloured maps of a slender plane nozzle 300 mm long, drawn with its mirror image below the axis and stretched across, narrowest at x = 150 mm. Top, the Mach number: dark blue (0.1) at the inlet on the left, light blue, cyan, green (1) at the throat, yellow, orange, red and dark red (1.9) up to x = 210 mm, where a straight vertical line jumps back to cyan and blue, then dark blue to the outlet, with faint darker streaks along the axis. Middle, the compressibility factor Z = p/(rho R T) on a scale from 0.926 to 0.951: green-cyan (0.935) at the inlet, light blue, dark blue at the throat (0.926), then cyan, green, yellow and orange in the widening part, a thin red line (0.95) just in front of the shock, and orange (0.945) behind it to the outlet. Bottom, the temperature from 340 to 500 K: red (500 K) at the inlet, dark red, orange and yellow (440 K) at the throat, green, cyan and dark blue (337 K) up to the shock, then a jump to dark red (480 to 490 K) to the outlet" width="800" height="517">
+
+<img src="../figures/gallery/real_gas_profiles.png" alt="Four plots, each with a black line for the exact solution of the real gas, a grey dashed line for the exact solution of an ideal gas with the same heat capacity and red dots for the run. Top left, the density in a shock tube 1 m long after 1 ms: 148.6 kg/m³ on the left (the ideal gas has 126), a straight fall through the rarefaction from x = 0.19 to 0.41 m, a plateau of 80.5 kg/m³ to the contact at 0.67 m, 67.0 kg/m³ to the shock at 0.88 m and 36.4 kg/m³ to the right end; the dashed ideal line lies 15 % lower on the left, reaches its plateau at 67.5, and its shock stands at 0.90 m; the dots lie on the black line, with a small dip of two dots at the tail of the rarefaction. Top right, the temperature in the tube: 420 K on the left, falling to 345 K behind the rarefaction (the ideal gas 356 K), a step up to 388 K at the contact (the ideal gas 385 K) and down to 320 K at the shock; the dots lie on the black line. Bottom left, the density along the nozzle over x/l from 0 to 3: the black line falls from 113 kg/m³ at the inlet to 23 in front of the shock at x/l = 2.1, jumps to 69 and rises to 79 at the outlet; the dashed ideal line lies 7 % below it everywhere; the dots lie on the black line with one dot in the middle of the jump. Bottom right, the pressure over the total pressure along the nozzle: from 1.0 down to 0.14 in front of the shock, a jump to 0.58 and a rise to 0.69 at the outlet; black and dashed lines lie on each other, and so do the dots" width="800" height="554">
+
+**A real gas (step 33, stage AS4b, D417, check V15).** With `[energy]
+density = "compressible"` the density of a gas can now follow a cubic
+equation of state, the one of Peng and Robinson (1976) or of Soave
+(1972), from the critical temperature, the critical pressure and the
+acentric factor of the gas:
+
+```toml
+[materials.co2]
+kind = "gas"
+molar_mass = 0.0440095
+density = { form = "peng-robinson", critical_temperature = 304.1282, critical_pressure = 7.3773e6, acentric_factor = 0.2239 }
+specific_heat = 900.0   # the ideal-gas part c_p^ig(T)
+```
+
+The equation gives ρ(p, T) in every cell and on every boundary face, and
+with its departure functions the rest of what the all-speed form takes
+from the gas: the speed of sound √((c_p/c_v)/(∂ρ/∂p)_T), the heat
+capacities, and the enthalpy h = h^ig(T) + (h − h^ig)(p, T) of the
+conservative total energy. The inlets with a total pressure find their
+static state on the isentrope of the real gas, the outlets their total
+pressure. At 100 bar carbon dioxide is denser than an ideal gas by 1/Z − 1,
+with the compressibility factor Z = p/(ρ R T): 18 % on the high-pressure
+side of the tube below (Z = 0.848), 8 % at the throat of the nozzle
+(Z = 0.926). That changes the flow.
+
+| Shock tube, CO₂ 100 bar 420 K \| 20 bar 320 K, 400 cells, 1 ms | exact (Peng–Robinson) | run | ideal gas, same c_p |
+|---|---|---|---|
+| Pressure between the waves | 4.4158 MPa | 4.4133 to 4.4162 MPa | 4.539 MPa |
+| Velocity between the waves | 174.02 m/s | 174.04 to 174.14 m/s | 189.8 m/s |
+| Temperature behind the rarefaction, behind the shock | 344.98 K, 388.10 K | 344.93 K, 388.12 K | 356 K, 385 K |
+| Density behind the rarefaction, behind the shock | 80.55, 66.96 kg/m³ | 80.51, 66.96 kg/m³ | 67.5, 62.4 kg/m³ |
+| Shock | at 0.8814 m (381.35 m/s) | 0.12 cells behind | at 0.90 m |
+| Mean differences along the tube: density, velocity, pressure, temperature | – | 0.23 %, 0.37 %, 0.21 %, 0.16 % | – |
+| Mass, total energy, first law of the run (closed tube) | kept | 2 × 10⁻¹¹, 3 × 10⁻¹⁰ J, 7 × 10⁻¹¹ | – |
+
+| Nozzle, CO₂ from 100 bar 500 K against 69 bar, 120 cells | exact (Peng–Robinson) | run |
+|---|---|---|
+| Mass flux of the throat (choked) | 22 433 kg/(m² s), 5.0 % above the ideal gas | mass flow +1.0 × 10⁻⁵ |
+| Throat | 55.10 bar, 439.9 K, Z = 0.926 | Z = 0.926 |
+| Shock | x = 2.1016 l, Mach 1.992 in front | 0.03 cells behind |
+| Total pressure behind the shock | 0.69904 p₀ | 0.69881 p₀ |
+| Total enthalpy, away from the shock | h₀ | within 6 × 10⁻⁴ of h₀ − h* |
+| Soave–Redlich–Kwong in place of Peng–Robinson | 22 259 kg/(m² s), shock at 2.1012 l | mass flow +4.8 × 10⁻⁶ |
+
+The exact solutions are those of the same equation of state
+(`tools/plot/real_gas_exact.py`, Python only): for the tube the Hugoniot
+of the shock and the isentrope of the rarefaction (Colella & Glaz 1985),
+for the nozzle the isentrope of the total state with its largest mass
+flux and the normal shock on the Hugoniot. The run is as close to them
+as the ideal-gas runs of gallery [397h](#all-speed-shock-flux) and
+[397g](#all-speed-boundaries) are to theirs, and the ideal gas misses by
+much more: 2.8 % in the pressure and 9 % in the velocity of the tube,
+5 % in the mass flow of the nozzle.
+
+**What the pictures show.** The density of the real gas is higher
+everywhere (top left, bottom left), most where the pressure is high:
+the dashed ideal-gas line lies 15 % below the run on the left of the
+tube and 7 % below it at the inlet of the nozzle. The rarefaction cools the real gas
+11 K more than the ideal one (top right). In the plane nozzle (first
+picture, 2880 cells, hybrid flux) Z is lowest at the throat, where the
+gas is still dense and already cool, and rises towards 1 as the
+pressure falls in front of the shock. The pressure along the nozzle is
+nearly that of the ideal gas: it follows the area, the density and the
+mass flow do not.
+
+**How good the equation is.** A cubic equation is not a reference
+equation: against the reference data of the NIST Chemistry WebBook
+(check V15 (b), `crates/foehncraft-kernels/src/cubic.rs`) Peng–Robinson
+gives the density of nitrogen and carbon dioxide to 3 %, their speed of
+sound to 5 %, and n-dodecane near its critical point only to 15 to 20 %.
+It describes the gas; a state where the liquid is the stable root of the
+equation stops the run with CMP009, which names the place and the state:
+a rarefaction of CO₂ from 100 bar and 350 K into 10 bar condenses near
+60 bar. Property tables in (p, T) are a later stage.
+
+**A fix found on the way.** The shock flux of the hybrid form splits its
+energy part into an implicit part with a mean heat capacity, the secant
+(h_N − h_P)/(T_N − T_P). For a real gas h depends on the pressure too,
+and where two cells of a shock have nearly the same temperature that
+secant takes any size and sign: seven steps of the CO₂ tube crawled to
+the limit of 30 outer iterations and left the mass account open at
+9 × 10⁻⁶ (BAL001). With the c_p of the real gas in its place every step
+converges in 12 to 26 iterations (13 in the mean) and closes the mass
+account to 2 × 10⁻¹⁰; the ideal gas keeps its secant, bit for bit. More
+in [recipe 397m](../recipes/energy.md#all-speed-real-gas).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/real_gas_nozzle_plane_co2.toml --out output/rg_plane
+target/release/foehn flow examples/cases/flow/real_gas_shock_tube_co2.toml --out output/rg_tube
+target/release/foehn flow examples/cases/flow/real_gas_nozzle_co2.toml --out output/rg_nozzle
+python3 -m tools.plot.real_gas_exact output/rg_tube output/rg_nozzle
+pip install matplotlib h5py numpy
+python3 -m tools.plot.real_gas docs/figures/gallery output/rg_plane output/rg_tube output/rg_nozzle
+```
+
+---
+
+<a id="all-speed-own-pressure-solves"></a>
+## 397n. Pressure solves the solver sets itself: a plane nozzle at Mach 2 that converges from every start, and the all-speed form on the GPU
+
+<img src="../figures/gallery/pressure_solves.png" alt="Two plots of the plane nozzle at Mach 2 with the hybrid flux on 2880 cells. Left, the continuity residual on a logarithmic axis from 10^-8 to 1 against the outer iteration from 0 to 950: three solid lines in blue, orange and purple for the starts 20, 19.999 and 20.1 m/s lie on each other, fall from 0.05 to 0.002 at iteration 40, rise to 0.02 at iteration 120, fall with two small bumps near iterations 230 and 260 to 3 x 10^-4 at iteration 400 and then smoothly to 10^-8 at iteration 934. Three dashed lines of the same colours, the runs before this stage, follow them: the blue one to its end at iteration 932, the orange one ends with a cross at iteration 124 and the purple one rises steeply to a cross near 0.7 at iteration 145, each labelled CMP003. Right, the iterations of each pressure solve against the outer iteration as dots in the three colours, lying on each other: below 20 in the first 60 iterations, a cloud between 50 and 230 from iteration 70 to 160, then mostly between 30 and 150 with single dots up to 480; a dotted horizontal line at 100 is labelled max_iter = 100: until stage AS4b a solve stopped here" width="800" height="295">
+
+**The solver sets the pressure solve itself (step 33, stage AS5).** The
+pressure equation of the all-speed form is not symmetric, and where the
+flow is supersonic it is ruled by convection; BiCGStab then needs about
+as many iterations as there are cells along the flow, and the multigrid
+of the symmetric part, the default preconditioner, hardly helps. Until
+stage AS4b the supersonic cases chose `[solver.pressure] preconditioner =
+"jacobi"` and a larger `max_iter` by hand. Now the solver does both:
+
+- At every rebuild of the multigrid (every 10 outer iterations or steps)
+  it tries Jacobi first, with a budget of four times the multigrid
+  iterations it measured since the last rebuild. When Jacobi converges
+  within it, Jacobi stays to the next rebuild and no hierarchy is set up;
+  otherwise the multigrid is set up and goes on from the Jacobi iterate.
+- A solve that reaches `max_iter` goes on from where it stopped, in rounds
+  of `max_iter`, up to ten times that number; a multigrid that stalls
+  gives way to Jacobi, and the solve keeps its best iterate. Only a solve
+  that has not converged after ten rounds counts as stopped
+  (`pressure_solves_at_limit`), and a run that then fails says so
+  (CMP003).
+
+Every decision is taken on iteration counts and residuals, not on
+seconds, so a run takes the same path on every machine, every rank
+decides alike, and a restart continues bit for bit (the state of the
+hierarchy and the measured count are in the restart file).
+
+**The start that failed.** The plane nozzle of [gallery
+397g](#all-speed-boundaries) with the hybrid flux converged from a start
+velocity of 20 m/s but stopped with CMP003 on the maintainer's Mac: a
+third of its pressure solves ended at the limit of 100 iterations, and
+the last bits of the start decided the rest. Stage AS4b gave both plane
+nozzles `max_iter = 1000`. With the default of 100 and the solves going
+on (left, solid lines) the starts 20, 19.999 and 20.1 m/s follow one
+residual history and reach the same mass flow, 4.7281282 g/s, to eight
+digits in 934 iterations; before (dashed) two of them failed in
+iterations 124 and 145. On the right, the iterations of every pressure
+solve: a third of them need more than 100, up to 480, and get them.
+
+| Case (CPU, 4 cores) | hand settings until stage AS4b | the solver's choice |
+|---|---|---|
+| Wedge at Mach 2, hybrid flux ([397i](#all-speed-supersonic-inflow)) | Jacobi, `max_iter = 300`: 595 iterations, 12.7 s | Jacobi at 59 of 61 trials: 596 iterations, 12.5 s |
+| Wedge, pressure-based flux | the same: 9.0 s | 426 iterations, 9.6 s |
+| Expansion corner | the same: 6.7 s | 317 iterations, 8.4 s |
+| Emptying vessel, 2000 steps ([397k](#all-speed-vessel)) | the same: 46.4 s | Jacobi at 200 of 200 trials: the same iterations, 47.2 s |
+| Plane nozzle, hybrid flux | `max_iter = 1000`: 932 iterations | 934 iterations, 17 s |
+| CO₂ plane nozzle, hybrid flux ([397m](#all-speed-real-gas)) | `max_iter = 1000`: 1176 iterations, 59.9 s | 1185 iterations, 52.9 s |
+
+The results are those of the hand settings (1.7062 times the pressure
+behind the shock of the wedge, the vessel on its exact law), and the run
+times differ by a few seconds either way: on one row of cells (the
+vessel) and in supersonic flow (the wedge) the solver finds Jacobi
+itself; in the plane nozzles, where the subsonic part wants the
+multigrid and the supersonic part does not, it sets the multigrid up
+where Jacobi needs too many iterations. No case file of the all-speed
+form sets the pressure solver by hand any more.
+
+**On the GPU.** `run.backend = "cuda"` (or `"hip"`) now runs the
+all-speed form on one GPU: the device solves the momentum, the pressure
+and the energy, and the compressible terms are assembled on the host
+(a download and an upload per pressure matrix). The GPU sums in blocks,
+so its results agree with the CPU to rounding, not bit for bit
+(maintainer decision of 2026-11-23). `python3 tools/check/all_speed.py
+--gpu` runs eleven cases from the sound pulse to the CO₂ nozzle on the
+CPU and on the GPU and compares every cell field to 10⁻³ of its range,
+continues a run from a restart on the GPU and times the wedge on
+86 400 cells; `tools/notebooks/all_speed_colab.ipynb` runs it on
+Colab. On an NVIDIA L4 nine of the cases agree with the CPU to 10⁻¹² to
+10⁻⁷ of the range of every field. In the wedge and the pushed piston the
+switch of the shock flux flips in a few cells and moves the shock by a
+fraction of a cell; two CPU runs whose inputs differ in the last bit
+differ as much, so these two are judged by their exact solutions alone
+(the wedge on the GPU 1.7075 times the pressure behind the shock, on the
+CPU 1.7066, exact 1.7065). The GPU pays for each outer iteration a few
+hundred kernel launches and the copies of the host assembly: the vessel
+of 180 cells takes 720 s against 66 s on the CPU, the wedge on 86 400
+cells 35 s against 106 s (47 s against 249 s on a second Colab machine,
+where all 16 steps of the GPU check passed). More in [recipe
+397n](../recipes/energy.md#all-speed-own-pressure-solves).
+
+```
+cargo build --release -p foehncraft-cli
+F=examples/cases/flow/nozzle_plane.toml
+for v in 20.0 19.999 20.1; do
+  target/release/foehn flow $F --out output/plane_$v \
+      --set compressible.flux=hybrid --set "initial.velocity=[$v, 0.0, 0.0]"
+done
+pip install matplotlib numpy
+python3 -m tools.plot.pressure_solves docs/figures/gallery output/plane_20.0 output/plane_19.999 output/plane_20.1
 ```
 
 ---
