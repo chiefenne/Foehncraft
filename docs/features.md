@@ -165,7 +165,7 @@ validated range, one mesh only, …) in its report and its JSON result.
   p₀(t), a manufactured solution with ρ = 1/T converges at second order,
   and air between walls at 960 K and 240 K has a heat flow with GCI
   0.02 % (gallery 195).
-- **All-speed compressible flow, first stages (step 33, AS1 to AS5 and AS7).** `[energy]
+- **All-speed compressible flow, first stages (step 33, AS1 to AS5, AS7, AS8 and AS9a).** `[energy]
   density = "compressible"`: the density of an ideal gas follows the
   local pressure, ρ(p_op + p, T), and the pressure equation carries the
   storage and the convection of the density (Karki & Patankar 1989;
@@ -184,8 +184,9 @@ validated range, one mesh only, …) in its report and its JSON result.
   algorithm (stage AS1b) the continuity row and the pressure block of the
   preconditioner carry the same terms: a gas creeping through a gap from
   2 bar to 1 bar, whose density falls to half, meets the square-root law
-  of a gas film (mass flow within 3 × 10⁻⁵, order 2.0) in 27 outer
-  iterations, where SIMPLEC needs 385 and the low-Mach form gives two
+  of a gas film (mass flow within 3 × 10⁻⁵, order 2.0) in 36 outer
+  iterations (with the step per cell of stage AS9a; 27 with the global
+  step), where SIMPLEC needs 385 and the low-Mach form gives two
   thirds of the mass flow ([gallery
   397d](gallery/energy.md#all-speed-coupled)). The boundaries of a
   high-speed flow (stage AS3, D419): a total-pressure inlet with its
@@ -300,6 +301,18 @@ validated range, one mesh only, …) in its report and its JSON result.
   ([gallery 403b](gallery/energy.md#all-speed-turbulence)); its
   comparison with the measurements is not made yet, and wall functions
   with the compressible log law are a later stage.
+  The jet start (stage AS9a): a steady run with the coupled algorithm
+  marches every cell at its own Courant number (a pseudo-time step per
+  cell with the reference speed of low-Mach preconditioning, 200 where
+  the flow is slow and 20 where the sound sets the step, the total
+  enthalpy on the step), and every steady all-speed run cuts a fall of
+  the pressure or temperature of a cell beyond a fifth per iteration and
+  halves that cell's step (CMP013). A plane nozzle at 13.9 times the
+  ambient pressure and 1710 K, which stopped with a negative pressure in
+  its second iteration before, starts from still air into a plume with
+  shock cells ([gallery 403d](gallery/energy.md#all-speed-jet-start)).
+  Start velocity and pressure take expressions of x, y and z; SIMPLEC
+  keeps its relaxation.
   Laminar and RANS, SIMPLEC, PISO and the coupled algorithm, CPU and one GPU, up to
   Mach 3.3 in the nozzle; on small meshes ranks are slower than one rank. A time step with a shock must be converged
   with a tolerance, and needs a momentum relaxation above an acoustic

@@ -447,6 +447,10 @@ pub struct MomentumRowInputs<'a, T> {
     pub time_a: [T; 3],
     /// Δt (or the pseudo-time step).
     pub dt: T,
+    /// 1/Δτ_P per cell, the pseudo-time step of each cell of a steady
+    /// all-speed run (step 33, stage AS9a), in place of `dt`; empty: `dt`
+    /// for every cell (bit for bit the former row).
+    pub inv_dt: &'a [T],
     /// Velocity at the old time level n.
     pub u_old: Vec3<'a, T>,
     /// Velocity at the old time level n − 1 (read only when `c_old[1]` is
@@ -555,16 +559,31 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
         let mut src = [T::ZERO; 3];
         if inp.transient {
             // ρ_P a₀ / Δt in this order: a constant density gives the
-            // former single coefficient bit for bit
+            // former single coefficient bit for bit; a step per cell
+            // (stage AS9a) multiplies by its 1/Δτ_P
             let r = ld(inp.rho, c);
-            diag += r * inp.time_a[0] / inp.dt * vol;
+            let cell_step = !inp.inv_dt.is_empty();
+            let idt = if cell_step {
+                ld(inp.inv_dt, c)
+            } else {
+                T::ZERO
+            };
+            if cell_step {
+                diag += r * inp.time_a[0] * idt * vol;
+            } else {
+                diag += r * inp.time_a[0] / inp.dt * vol;
+            }
             let uo = inp.u_old.at(c);
             let r1 = if inp.rho_old.is_empty() {
                 r
             } else {
                 ld(inp.rho_old, c)
             };
-            let c1 = r1 * inp.time_a[1] / inp.dt;
+            let c1 = if cell_step {
+                r1 * inp.time_a[1] * idt
+            } else {
+                r1 * inp.time_a[1] / inp.dt
+            };
             let mut i = 0;
             while i < 3 {
                 src[i] = c1 * vol * uo[i];
@@ -576,7 +595,11 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
                 } else {
                     ld(inp.rho_old2, c)
                 };
-                let c2 = r2 * inp.time_a[2] / inp.dt;
+                let c2 = if cell_step {
+                    r2 * inp.time_a[2] * idt
+                } else {
+                    r2 * inp.time_a[2] / inp.dt
+                };
                 let uo2 = inp.u_old2.at(c);
                 i = 0;
                 while i < 3 {

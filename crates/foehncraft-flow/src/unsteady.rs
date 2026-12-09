@@ -1973,7 +1973,7 @@ fn run_one<F: FnMut(&str)>(
                 (u, p)
             }
             None => {
-                let u0 = case.initial.velocity;
+                let u0 = case.initial.uniform_velocity();
                 (
                     Soa3 {
                         x: vec![u0[0]; nc],
@@ -1988,7 +1988,7 @@ fn run_one<F: FnMut(&str)>(
                         if reference_cell.is_some() && !crate::compressible::wanted(&case) {
                             case.pressure.reference_value
                         } else {
-                            case.initial.pressure
+                            case.initial.uniform_pressure()
                         };
                         nc
                     ],
@@ -2005,7 +2005,7 @@ fn run_one<F: FnMut(&str)>(
                     &case,
                     mesh,
                     geo,
-                    case.initial.velocity,
+                    case.initial.uniform_velocity(),
                     p[0],
                     reference_cell.is_some(),
                 )
@@ -2959,6 +2959,7 @@ fn run_one<F: FnMut(&str)>(
             Err(e) if crate::divergence::is_divergence(&e, &mut fl) => {
                 // D63: the last valid state, the snapshot and the report
                 lg.line(&crate::console::tagged("error", &format!("{e:#}")));
+                let first_error = crate::diag::of_error(&e);
                 let ctx = crate::divergence::Context {
                     name,
                     case: &case,
@@ -3052,6 +3053,7 @@ fn run_one<F: FnMut(&str)>(
                         )
                     }
                 };
+                let e = crate::divergence::keep_code(&first_error, e);
                 history.flush()?;
                 balance_csv.flush()?;
                 if let Some(f) = heat_csv.as_mut() {

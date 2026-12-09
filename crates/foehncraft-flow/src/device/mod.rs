@@ -204,6 +204,9 @@ pub struct TimeTerms {
     pub a: [f64; 3],
     /// Δt.
     pub dt: f64,
+    /// 1/Δτ_P per cell in place of `dt`: the pseudo-time step of each cell
+    /// of a steady all-speed run (step 33, stage AS9a).
+    pub inv_dt: Option<Buf>,
     /// uⁿ.
     pub u_old: Buf3,
     /// uⁿ⁻¹ (used when `a[2]` is not zero).
@@ -1013,11 +1016,13 @@ pub trait FlowDevice {
     /// out = ρ V max(inv_dt, factor · num/den) per cell: the pseudo-time
     /// coefficient of a scalar row with the step min(Δτ_max, T/factor)
     /// ([`foehncraft_kernels::scalar::pseudo_coefficient`]; `num`, `den`
-    /// absent: 1).
+    /// absent: 1). `cells`: 1/Δτ_max per cell in place of `inv_dt` (the
+    /// step per cell of a steady all-speed run, stage AS9a).
     fn pseudo_coefficient(
         &mut self,
         out: Buf,
         inv_dt: f64,
+        cells: Option<Buf>,
         factor: f64,
         num: Option<Buf>,
         den: Option<Buf>,

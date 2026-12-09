@@ -370,13 +370,17 @@ fn layers(mesh: &Mesh, failing: &[usize]) -> Vec<i32> {
 }
 
 /// Whether the error `e` of an iteration or step is a divergence: the
-/// check of the residuals (`RUN014`), a breakdown of a linear solver, or
+/// check of the residuals (`RUN014`), a state of the all-speed form out of
+/// range (`CMP003`), a breakdown of a linear solver, or
 /// another error without a code of its own while the fields hold values
 /// that are not finite. Downloads the fields only for the
 /// second kind.
 pub(crate) fn is_divergence(e: &anyhow::Error, fl: &mut Flow) -> bool {
     match diag::of_error(e).code {
         diag::RUN_DIVERGED => true,
+        // the all-speed form: a pressure or temperature out of the range of
+        // the equation of state (stage AS9a)
+        diag::CMP_NOT_POSITIVE => true,
         diag::GENERAL if format!("{e:#}").contains("breakdown") => true,
         diag::GENERAL => fl.state().is_ok_and(|s| {
             (0..s.p.len()).any(|c| !finite3(s.u.get(c)) || !s.p[c].is_finite())
@@ -384,6 +388,19 @@ pub(crate) fn is_divergence(e: &anyhow::Error, fl: &mut Flow) -> bool {
         }),
         _ => false,
     }
+}
+
+/// The error of a failed run after its divergence report: a state of the
+/// all-speed form out of range keeps its own code (CMP003) and message,
+/// with the report's line after it; any other failure is the report's
+/// `RUN014`.
+pub(crate) fn keep_code(first: &Diagnostic, report: anyhow::Error) -> anyhow::Error {
+    if first.code != diag::CMP_NOT_POSITIVE {
+        return report;
+    }
+    let mut d = first.clone();
+    d.message = format!("{}; {}", d.message, diag::of_error(&report).message);
+    diag::err(d)
 }
 
 fn finite3(v: [f64; 3]) -> bool {
@@ -408,6 +425,28 @@ pub fn analyse(
         .filter(|&c| !finite3(failed.u.get(c)) || !failed.p[c].is_finite())
         .collect();
     let mut criterion = " with a velocity or pressure that is not finite";
+    if failing.is_empty() && crate::compressible::wanted(case) {
+        // the all-speed form (stage AS9a): a finite state out of the range
+        // of the equation of state (CMP003)
+        let offsets = case
+            .pressure_frame
+            .as_deref()
+            .and_then(|f| f.cell_offsets(case, mesh));
+        let t = failed
+            .scalars
+            .iter()
+            .find(|s| s.name == crate::energy::FIELD)
+            .map(|s| &s.phi);
+        failing = (0..nc)
+            .filter(|&c| {
+                offsets
+                    .as_ref()
+                    .is_some_and(|o| o.get(c).is_some_and(|&op| op + failed.p[c] <= 0.0))
+                    || t.is_some_and(|t| t.get(c).is_some_and(|&v| v.is_nan() || v <= 0.0))
+            })
+            .collect();
+        criterion = " with an absolute pressure or a temperature that is not positive";
+    }
     if failing.is_empty() {
         // the fields are finite but a flux is not: the cells of those faces
         for f in 0..mesh.n_faces() {

@@ -640,16 +640,18 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         &mut self,
         out: Buf,
         inv_dt: f64,
+        cells: Option<Buf>,
         factor: f64,
         num: Option<Buf>,
         den: Option<Buf>,
     ) -> Result<()> {
-        let ins: Vec<Buf> = num.into_iter().chain(den).collect();
+        let ins: Vec<Buf> = num.into_iter().chain(den).chain(cells).collect();
         check(&[out], &ins)?;
         let opt = |b: Option<Buf>| b.map_or(Raw::EMPTY, |b| self.r(b));
         let args = e::PseudoArgs {
             m: self.m,
             inv_dt,
+            cells: opt(cells),
             factor,
             num: opt(num),
             den: opt(den),
@@ -1146,6 +1148,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             ins.extend(t.u_old.all());
             ins.extend(t.u_old2.all());
             ins.extend(t.explicit.1.all());
+            ins.extend(t.inv_dt);
         }
         if let Some(s) = a.sink {
             ins.push(s);
@@ -1177,6 +1180,11 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             transient,
             time_a,
             dt,
+            inv_dt: a
+                .time
+                .as_ref()
+                .and_then(|t| t.inv_dt)
+                .map_or(Raw::EMPTY, |b| self.r(b)),
             u_old,
             u_old2,
             explicit_weight: ew,

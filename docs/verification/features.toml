@@ -1476,7 +1476,7 @@ decisions = ["D416"]
 model = true
 range = { mach = [0.0, 2.1] }
 evidence = [
-  { kind = "exact", case = "gas_film_gap", what = "a gas creeping through a gap from 2 bar to 1 bar (the density falls to half): the pressure within 1 Pa of the square-root law away from the ends, the mass flow of observed order 2.02 and its extrapolated value within 3·10⁻⁵ of h³(p₁² − p₂²)/(24 μ R T L); 27, 74 and 247 outer iterations on 1 600 to 25 600 cells", doc = "docs/gallery/energy.md#all-speed-coupled" },
+  { kind = "exact", case = "gas_film_gap", what = "a gas creeping through a gap from 2 bar to 1 bar (the density falls to half): the pressure within 1 Pa of the square-root law away from the ends, the mass flow of observed order 2.02 and its extrapolated value within 3·10⁻⁵ of h³(p₁² − p₂²)/(24 μ R T L); 36, 98 and 315 outer iterations on 1 600 to 25 600 cells with the step per cell (27, 74 and 247 with the global step)", doc = "docs/gallery/energy.md#all-speed-coupled" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::gas_film_follows_the_square_root_law", what = "the mass flow on two meshes against the film solution times 1 + 2/N², the extrapolated value to 10⁻⁴; SIMPLEC gives the same flow to 10⁻⁵, the low-Mach form two thirds of it" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::coupled_algorithm_gives_the_simplec_solution", what = "the lid cavity at Mach 0.003, both converged to 10⁻¹⁰: the centre-line velocities of SIMPLEC to 10⁻⁷, the same pressure level and mass of the closed cavity" },
 ]
@@ -1486,7 +1486,7 @@ gaps = [
   "the energy equation stays segregated: where the gas conducts well on thin cells the temperature is solved without under-relaxation ([solver.energy] relaxation = 1.0), else the heat balance is still open when the flow has converged (ENE007, BAL004; the gas film)",
   "the error norms of the gas film stop falling at 10⁻³: within one gap height of the outlet the flow adjusts to the outlet condition, which the film solution does not satisfy",
   "on cells several hundred times longer than high the pressure block does not converge (BiCGStab with the multigrid of the symmetric part); the run stops with CMP003",
-  "the outer iterations grow with the mesh (27, 74, 247 on the three meshes of the gas film) with the automatic pseudo-time step; not studied (no speed work without a go)",
+  "the outer iterations grow with the mesh (36, 98, 315 on the three meshes of the gas film with the step per cell; 27, 74, 247 with the automatic global step); not studied (no speed work without a go)",
 ]
 
 [[feature]]
@@ -1720,6 +1720,49 @@ gaps = [
   "SIMPLEC does not converge on the plate at Mach 0.8 (the coupled algorithm does), and the coupled algorithm stops the diffuser with NaN in its fifth iteration (SIMPLEC runs it)",
   "thin wall cells along a curved wall need cells along the wall of at most √(first/κ) and lines normal to the wall; vertical lines diverged in the first iterations (docs/pitfalls.md)",
   "not run on several ranks or on the GPU; the shock is smeared over about six cells",
+]
+
+[[feature]]
+id = "compressible.local_step"
+area = "Flow models"
+title = "Pseudo-time step per cell of steady all-speed runs of the coupled algorithm, with the total enthalpy on the step (stage AS9a)"
+switch = "[energy] density = \"compressible\" in a steady run with [solver] algorithm = \"coupled\" (the default there; [solver.pseudo_time] courant, courant_acoustic, courant_start, energy)"
+decisions = ["D450", "D452"]
+range = { mach = [0.0, 3.0] }
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::gas_film_follows_the_square_root_law", what = "the gas film of check V6b against the Reynolds equation of a gas film with the step per cell (the default): the same mass flows as with the global step; 36, 98 and 315 coupled iterations on the three meshes (27, 74 and 247 with the global step); at the end the step has ramped to Courant 200 and limits no cell, and SIMPLEC reports the positivity without a step" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::adiabatic_plate_at_mach_0_8_has_the_recovery_temperature_and_the_friction_of_van_driest", what = "the TMR plate at Mach 0.8 with k-ω SST and the step per cell: the recovery factor and the friction of van Driest II within the bands of stage AS8, 848 outer iterations (906 with the global step; more than 2000 with the whole largest speed as the cut-off of the reference speed)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::coupled_algorithm_gives_the_simplec_solution", what = "the lid cavity at Mach 0.003: the coupled algorithm with the step per cell gives the centre-line velocities of SIMPLEC to 10⁻⁷" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::ranks_find_the_bits_of_one_rank", what = "the gas film (coupled, with the step per cell) on two and four ranks byte for byte as on one rank" },
+  { kind = "consistency", case = "underexpanded_jet_start", what = "a plane nozzle at 13.9 times the ambient pressure and 1709.7 K (exit Mach 2.0) started from still air with k-ω SST on 31 284 cells: no failure, the limits only during the start (468 of 2000 outer iterations, the last logged at 500), none at the end, residuals 3·10⁻⁴ (momentum) to 3·10⁻⁵ after 2000; the plume of a run at a fixed acoustic Courant number of 20 (Mach 2.96, lowest pressure 40.9 kPa); no cell above the total temperature of the inlet. With the global step the case stopped with a negative pressure in its second outer iteration", doc = "docs/gallery/energy.md#all-speed-jet-start" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::steady_restart_continues_bit_identically", what = "steady all-speed runs (wedge, nozzle, cavity, coupled cavity) continue from their restart file bit for bit, with the Courant number, its ramp and the factors of the cut cells in the file" },
+]
+gaps = [
+  "no reference data of the jet: the Mach-disk check V10 (measured positions) comes with stage AS9",
+  "the turbulent plume of the check case does not converge below about 10⁻⁴ (a mean that is nearly steady); the nearly inviscid (laminar) plume does not become steady at all: its shear layers keep cells limited",
+  "the gas film takes about 30 % more outer iterations than with the global step (315 against 247 on the finest mesh)",
+  "SIMPLEC and SIMPLE keep their relaxation (D452 asked for the step in every steady all-speed run): with the step as well their shock checks took two to three times the outer iterations, with the step on the energy alone the wedge diverged; the narrower default waits for the maintainer's card",
+  "the first outer iteration of the jet cuts the temperature fall of about 270 cells at the inlet: the reference speed of the run is not known before it",
+  "not run on several ranks with a jet, nor on the GPU (the step is computed on the host)",
+]
+
+[[feature]]
+id = "compressible.limits"
+area = "Flow models"
+title = "Positivity of steady all-speed runs: falls of pressure and temperature cut, values clipped, the step of those cells cut (stage AS9a)"
+switch = "[solver.limits] (on in every steady run of the all-speed form)"
+decisions = ["D451"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/local_step.rs::falls_are_cut_to_the_rate", what = "a fall above positivity_rate is cut to exactly that fraction and counted, a smaller fall and a rise pass, rate 0 and the first outer iteration cut nothing" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/local_step.rs::values_are_clipped_to_the_limits", what = "negative pressures and temperatures and a hot spot are set to pressure_min, temperature_min and temperature_max" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/local_step.rs::limit_line_names_counts_and_cell", what = "CMP013 names the counts and the cell with the largest fall" },
+  { kind = "consistency", case = "underexpanded_jet_start", what = "the jet start limits cells in 468 of 2000 outer iterations (266 cells at the inlet in the first one, the jet head and its arrival at the outlet later, the last logged at 500) and none at the end; flow.json says so (local_step)", doc = "docs/gallery/energy.md#all-speed-jet-start" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::supersonic_inflow_without_its_pressure_is_listed", what = "a run that still fails (the global step, one pressure iteration) stops with CMP003, names the unconverged pressure solves and leaves the report of D63" },
+]
+gaps = [
+  "the limits are not physics: a run that limits cells in its last outer iteration is not converged (CMP013, flow.json local_step)",
+  "time steps are not limited; the positivity acts in steady runs only",
+  "the step of a limited cell is halved down to 1/32: a cell limited in every outer iteration holds back only itself, not the run",
 ]
 
 # ---------------------------------------------------------------- rotating machinery
@@ -1973,6 +2016,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/src/start.rs::a_part_between_two_pressures_starts_on_the_laplace_solution", what = "a channel between 10 Pa and 0 Pa starts on the exact straight line (1e-9)" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/start_values.rs::every_region_and_part_starts_on_its_own", what = "two parts at their own outlet pressures, inlet temperatures per region, REG010 and `start_values`" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/start_values.rs::region_tables_are_checked", what = "REG007 for a velocity in a solid region, REG009 for an inlet temperature without an inlet" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::start_fields_take_expressions", what = "stage AS9a: the case-wide start velocity and pressure as expressions of x, y, z (a nozzle on two ramps), named in REG010 and `start_values`; an expression of the time is refused in a steady case" },
 ]
 gaps = [
   "the hydrostatic start pressure per part with gravity is not built (gravity keeps the case-wide start)",

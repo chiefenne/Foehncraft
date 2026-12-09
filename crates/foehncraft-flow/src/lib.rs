@@ -72,6 +72,7 @@ pub mod immersed;
 pub mod limitations;
 pub mod limiter;
 pub mod live;
+pub mod local_step;
 pub mod logblocks;
 pub mod logcols;
 pub mod materials;

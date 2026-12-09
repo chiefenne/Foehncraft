@@ -319,8 +319,8 @@ pub struct State {
     parts: Option<EnergyParts>,
     /// γ = c_p/c_v and the absolute pressure per cell (with the halo) at
     /// the last density refresh: the speed of sound √(γ p/ρ) (stage AS3).
-    gamma: Vec<f64>,
-    p_abs: Vec<f64>,
+    pub(crate) gamma: Vec<f64>,
+    pub(crate) p_abs: Vec<f64>,
     /// The limiter of the upwind-biased face density.
     limiter: Limiter,
     /// The faces whose density was upwind-biased at the last density
@@ -1600,7 +1600,7 @@ fn reconstruction_with_halo(
 /// faces of the cell in the mesh: the bits of a sum then do not depend on
 /// the number of ranks (stage AS4d). A periodic face belongs to its owner
 /// alone.
-fn add_by_cell(d: &Discretisation, q: &mut [f64], out: &[f64], into: &[f64]) {
+pub(crate) fn add_by_cell(d: &Discretisation, q: &mut [f64], out: &[f64], into: &[f64]) {
     for (c, q) in q.iter_mut().enumerate().take(d.n_cells) {
         let (a, b) = (d.cell_ptr[c] as usize, d.cell_ptr[c + 1] as usize);
         for &entry in &d.cell_faces[a..b] {
@@ -1636,46 +1636,92 @@ impl Flow {
         let p = self.dev.download_with_halo(self.f.p)?;
         let pb = self.dev.download(self.f.pb)?;
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-        let mut bad = None;
+        // the cells out of range (stage AS9a): the lowest pressure that is
+        // not positive names the cell, a field of NaN its first cell
+        let x = &self.disc.cell_centroid;
+        let at = |c: usize| {
+            if c < x.x.len() {
+                format!(" at ({:.4e}, {:.4e}, {:.4e}) m", x.x[c], x.y[c], x.z[c])
+            } else {
+                String::new()
+            }
+        };
+        let mut bad: Option<(usize, f64)> = None;
+        let (mut n_bad, mut n_nan) = (0usize, 0usize);
         for (c, &g) in p.iter().enumerate() {
             let a = p_op + g;
-            if a.is_nan() || a <= 0.0 {
-                bad.get_or_insert((c, a));
+            if a.is_nan() {
+                n_nan += 1;
+                if bad.is_none() {
+                    bad = Some((c, a));
+                }
+            } else if a <= 0.0 {
+                n_bad += 1;
+                if bad.is_none_or(|(_, b)| b.is_nan() || a < b) {
+                    bad = Some((c, a));
+                }
             }
             lo = lo.min(a);
             hi = hi.max(a);
         }
-        if let Some((c, a)) = bad {
-            let x = &self.disc.cell_centroid;
-            let at = if c < x.x.len() {
-                format!(" at ({:.4e}, {:.4e}, {:.4e}) m", x.x[c], x.y[c], x.z[c])
-            } else {
-                String::new()
-            };
-            // pressure solves that had not converged at their cap are a
-            // likelier cause than the settings the message names otherwise
-            let limit = self.settings.pressure.max_iter;
-            let stopped = self
-                .compressible
-                .as_deref()
-                .map_or(0, |st| st.solves_at_limit);
-            let solve = if stopped > 0 {
-                format!(
-                    ". {stopped} pressure solve{} of the run had not converged after {} \
-                     iterations ({SOLVE_ROUNDS} times [solver.pressure] max_iter = {limit}): \
-                     where the flow is supersonic a solve needs about as many iterations as \
-                     there are cells along the flow; raise max_iter",
-                    if stopped == 1 { "" } else { "s" },
-                    SOLVE_ROUNDS * limit.max(1),
-                )
-            } else {
-                String::new()
-            };
+        // the temperature (stage AS9a): not finite or not positive
+        let mut t_bad: Option<(usize, f64)> = None;
+        let mut n_t = 0usize;
+        for (c, &v) in t.iter().enumerate() {
+            if !(v > 0.0 && v.is_finite()) {
+                n_t += 1;
+                if t_bad.is_none_or(|(_, b)| !b.is_nan() && (v.is_nan() || v < b)) {
+                    t_bad = Some((c, v));
+                }
+            }
+        }
+        // pressure solves that had not converged at their cap are a
+        // likelier cause than the settings the message names otherwise
+        let limit = self.settings.pressure.max_iter;
+        let stopped = self
+            .compressible
+            .as_deref()
+            .map_or(0, |st| st.solves_at_limit);
+        let solve = if stopped > 0 {
+            format!(
+                ". {stopped} pressure solve{} of the run had not converged after {} \
+                 iterations ({SOLVE_ROUNDS} times [solver.pressure] max_iter = {limit}): \
+                 where the flow is supersonic a solve needs about as many iterations as \
+                 there are cells along the flow; raise max_iter",
+                if stopped == 1 { "" } else { "s" },
+                SOLVE_ROUNDS * limit.max(1),
+            )
+        } else {
+            String::new()
+        };
+        if bad.is_none()
+            && let Some((c, v)) = t_bad
+        {
             return Err(diag::err(Diagnostic::new(
                 diag::CMP_NOT_POSITIVE,
                 format!(
-                    "the absolute pressure of cell {c}{at} is {a:.6e} Pa in outer iteration {} \
-                     (operating pressure {p_op:.6e} Pa): the all-speed form needs a positive \
+                    "the temperature of cell {c}{} is {v:.6e} K in outer iteration {} ({n_t} \
+                     cell{} out of range): the all-speed form needs a positive temperature; try \
+                     a start field closer to the boundary values or `[solver.limits]` \
+                     temperature_min{solve}",
+                    at(c),
+                    self.iteration,
+                    if n_t == 1 { "" } else { "s" },
+                ),
+            )));
+        }
+        if let Some((c, a)) = bad {
+            let at = at(c);
+            let count = format!(
+                " ({} cell{} with a pressure that is not positive, {n_nan} not finite)",
+                n_bad + n_nan,
+                if n_bad + n_nan == 1 { "" } else { "s" }
+            );
+            return Err(diag::err(Diagnostic::new(
+                diag::CMP_NOT_POSITIVE,
+                format!(
+                    "the absolute pressure of cell {c}{at} is {a:.6e} Pa in outer iteration \
+                     {}{count} (operating pressure {p_op:.6e} Pa): the all-speed form needs a positive \
                      pressure; try a smaller time step, a start field closer to the boundary \
                      values, or with shocks under-relaxed outer iterations ([solver.momentum] \
                      relaxation = 0.7){solve}",
@@ -1990,6 +2036,19 @@ impl Flow {
                 st.interval.0 as f64,
                 st.interval.1 as f64,
             ]),
+            // the step per cell and the positivity (stage AS9a)
+            local_step: self.local.as_deref().filter(|_| steady).map(|ls| {
+                [
+                    ls.courant,
+                    ls.r0.unwrap_or(-1.0),
+                    ls.iterations_limited as f64,
+                ]
+            }),
+            local_damp: self
+                .local
+                .as_deref()
+                .filter(|ls| steady && ls.damp.iter().any(|&x| x < 1.0))
+                .map(|ls| ls.damp.clone()),
         })
     }
 
@@ -2136,6 +2195,7 @@ impl Flow {
             st.measured = measured;
             st.interval = (solves as usize, iterations as usize);
         }
+
         match (Hierarchy::of_code(r.multigrid), &r.amg_matrix) {
             (Hierarchy::Ready, Some(m)) if amg => {
                 self.dev.upload(self.w.pval, m)?;
@@ -2162,6 +2222,10 @@ impl Flow {
         // the mass account of the run is measured against it
         if let Some(den) = self.density.as_deref_mut() {
             den.set_start_mass(r.mass_start);
+        }
+        // the step per cell where the run left it (stage AS9a)
+        if steady && let Some([co, r0, limited]) = r.local_step {
+            self.local_step_restore(co, r0, limited, r.local_damp.as_deref());
         }
         if steady {
             self.refresh_density()?;
@@ -3287,6 +3351,22 @@ impl Flow {
                 }
             }
         }
+        // a steady run with the step per cell (step 33, stage AS9a): the
+        // pseudo-time storage of the kinetic energy, −ρ V (K − Kᵏ)/Δτ_P,
+        // so that the energy row stores the total enthalpy (zero at
+        // convergence)
+        if self.density_time.is_none()
+            && let Some((k0, inv)) = self.local_step_kinetic()
+        {
+            for c in 0..nc.min(k0.len()).min(inv.len()) {
+                let mass = den.rho[c] * d.cell_volume[c];
+                let dk = (kc[c] - k0[c]) * inv[c];
+                if dk.is_finite() {
+                    q[c] -= mass * dk;
+                    k_storage.add(mass * dk);
+                }
+            }
+        }
         // the energy part of the shock flux (stage AS3b)
         let shock = self.shock_energy(&t, &p, &kc, &mut q, dep.as_ref());
         let mut source = foehncraft_core::exact::ExactSum::new();
@@ -3573,6 +3653,12 @@ impl Flow {
         let (nc, ni) = (d.n_cells, d.n_interior);
         let rho = &den.rho;
         let storage = self.density_time.map(|(a, dt)| a[0] / dt);
+        // the step per cell of a steady run (stage AS9a): ψ V/Δτ_P
+        let local = if storage.is_none() {
+            self.local_step_storage()
+        } else {
+            None
+        };
         let inv_p = &st.inv_p;
         // the shock flux (stage AS3b): k (ρ_P − ρ_N) with ρ′ = ψ p′
         let shock = st
@@ -3582,10 +3668,13 @@ impl Flow {
             .map(|sh| sh.k.as_slice());
         let mut dominance: f64 = 0.0;
         for c in 0..nc {
-            let mut diag = match storage {
+            let mut diag = match (storage, local) {
                 // ψ V a₀/Δt with the isentropic ψ = ρ/(γ (p_op + p))
-                Some(s) => s * d.cell_volume[c] * rho[c] * inv_p[c],
-                None => 0.0,
+                (Some(s), _) => s * d.cell_volume[c] * rho[c] * inv_p[c],
+                (None, Some(l)) => {
+                    l.get(c).copied().unwrap_or(0.0) * d.cell_volume[c] * rho[c] * inv_p[c]
+                }
+                (None, None) => 0.0,
             };
             let (lo, hi) = (d.cell_ptr[c] as usize, d.cell_ptr[c + 1] as usize);
             // the slots of the row follow its interior faces (the kernel
@@ -4724,6 +4813,38 @@ pub struct Summary {
     /// compressibility factor at the end of the run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub real_gas: Option<RealGasSummary>,
+    /// A steady run with the step per cell (stage AS9a, D450): its Courant
+    /// number and the range of Δτ_P in the last outer iteration, and the
+    /// positivity (D451).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_step: Option<LocalStepSummary>,
+}
+
+/// The step per cell and the positivity of a steady all-speed run at its
+/// end (stage AS9a; SIMPLEC and SIMPLE have the positivity alone).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct LocalStepSummary {
+    /// The Courant number of the last outer iteration (none without the
+    /// step per cell).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub courant: Option<f64>,
+    /// The smallest and the largest Δτ_P of the last outer iteration (s).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step_min: Option<f64>,
+    /// See `step_min`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step_max: Option<f64>,
+    /// The outer iterations in which the positivity limited cells
+    /// (CMP013).
+    pub iterations_limited: usize,
+    /// The cells whose pressure fall, whose temperature fall was cut and
+    /// those set to a limit in the last outer iteration (all zero in a
+    /// converged run).
+    pub last_pressure_limited: usize,
+    /// See `last_pressure_limited`.
+    pub last_temperature_limited: usize,
+    /// See `last_pressure_limited`.
+    pub last_clipped: usize,
 }
 
 /// The real gas of the all-speed form at the end of a run (stage AS4b).
@@ -4764,6 +4885,16 @@ fn is_zero(n: &usize) -> bool {
 /// acoustic Courant number above one becomes a limitation of the run
 /// (CMP010, [`crate::limitations`]).
 pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
+    let step = fl.local_step_report();
+    let local_step = fl.limit_counts().map(|(c, n)| LocalStepSummary {
+        courant: step.map(|s| s.0),
+        step_min: step.map(|s| s.1),
+        step_max: step.map(|s| s.2),
+        iterations_limited: n,
+        last_pressure_limited: c.pressure_limited,
+        last_temperature_limited: c.temperature_limited,
+        last_clipped: c.clipped,
+    });
     // the all-speed form always has the variable density of stage 7c
     if fl.compressible.is_none() || fl.density.is_none() {
         return Ok(None);
@@ -4958,5 +5089,6 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
             _ => 0,
         }),
         reflecting: st.reflecting.clone(),
+        local_step,
     }))
 }

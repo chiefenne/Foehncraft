@@ -797,13 +797,20 @@ fn start_fields(
     mesh: &Mesh,
     geo: &Geometry,
 ) -> Result<(foehncraft_fv::disc::Soa3, Vec<f64>)> {
-    let p0 = case.initial.pressure;
+    let p0 = case.initial.uniform_pressure();
     let n = mesh.n_cells;
     Ok(
-        match crate::start::initial_flow(case, mesh, geo, case.initial.velocity, p0, false)? {
+        match crate::start::initial_flow(
+            case,
+            mesh,
+            geo,
+            case.initial.uniform_velocity(),
+            p0,
+            false,
+        )? {
             Some((u, p, _)) => (u, p),
             None => {
-                let v = case.initial.velocity;
+                let v = case.initial.uniform_velocity();
                 (
                     foehncraft_fv::disc::Soa3 {
                         x: vec![v[0]; n],
