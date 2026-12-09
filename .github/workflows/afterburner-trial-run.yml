@@ -1,12 +1,20 @@
 # A trial of the afterburner plume case on the coarse wide mesh
-# (jet_plume.py --coarse --wide) at a LOWER nozzle pressure ratio than the
-# case: exit pressure 1.3 times ambient (131.7 kPa) instead of 1.78 times
-# (180 kPa), total pressure 1 030 618 Pa (NPR 10.17, fully expanded Mach
-# 2.17, inside the validated Mach 2.5 of the hybrid flux; the case's NPR
-# 13.9 reached Mach 3.1 to 3.5). Same T0 1709.7 K. Lives only on branch
-# afterburner-hero-case, never merged.
+# (jet_plume.py --coarse --wide). Lives only on branch
+# afterburner-hero-case, never merged. It starts ONLY when a push changes
+# .github/afterburner-trial.go.
 #
-# It starts ONLY when a push changes .github/afterburner-trial.go.
+# Trial 1 (run 48239875856): NPR 10.17 (exit 1.3 times ambient). It
+# stopped as the case did, NaN at iteration 1765 with Mach 7.5 at
+# iteration 1700 in the lobes at the shoulders of the starting jet.
+#
+# Trial 2: the case's NPR 13.9 with an effective viscosity of 0.02 Pa s
+# (conductivity 22.3 W/(m K), Prandtl number 0.9) instead of the nearly
+# inviscid 1e-7 Pa s. 2.0 refuses a turbulence model with the
+# compressible form (stage AS8); a constant viscosity stands in for the
+# mixing of the shear layer (an eddy viscosity there is of the order
+# 0.01 x 1235 m/s x 0.01 m x 1 kg/m3 = 0.1 Pa s), and damps the cores of
+# the starting vortices whose lobes stopped every run. The shocks stay
+# thinner than a cell (mu / (rho c) = 4e-5 m).
 name: Afterburner trial run
 
 on:
@@ -28,9 +36,7 @@ jobs:
     with:
       artifact: afterburner_plume_mach2_trial
       mesh_args: "--coarse --wide"
-      # pseudo-time step 5e-6 s, as the case (7e-6 s stopped attempt 15)
-      extra_sets: "solver.pseudo_time.step=5e-6"
-      # From rest, first order until the jet stands and is hot, then second
-      # order; the total pressure in six steps (1.5, 2, 3, 4.5, 6.5, 10.17
-      # times ambient).
-      stages: "151988:540:200:1:global 202650:540:200:1:global 303975:540:200:1:global 455962:540:200:1:global 658612:540:200:1:global 1030618:540:1500:1:global 1030618:800:300:1:global 1030618:1100:300:1:global 1030618:1400:300:1:global 1030618:1709.7:300:1:global 1030618:1709.7:4000:2:global"
+      extra_sets: "solver.pseudo_time.step=5e-6 materials.gas.viscosity=0.02 materials.gas.conductivity=22.3"
+      # the seven pressure steps of attempt 16, first order until the jet
+      # stands and is hot, then second order
+      stages: "151988:540:200:1:global 202650:540:200:1:global 303975:540:200:1:global 455962:540:200:1:global 658612:540:200:1:global 962588:540:200:1:global 1408349:540:1500:1:global 1408349:800:300:1:global 1408349:1100:300:1:global 1408349:1400:300:1:global 1408349:1709.7:300:1:global 1408349:1709.7:4000:2:global"
