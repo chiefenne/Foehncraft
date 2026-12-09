@@ -50,11 +50,12 @@
 # cell moves the 20 m/s air 0.1 mm per iteration (2.0 has no step per
 # cell). SIMPLEC from rest (attempt 10, run 48220473349) stopped in its
 # second iteration: the first pressure solve did not converge in 12 000
-# iterations and the field turned NaN. So the jet is started with the
-# pseudo-time step as before, and once it stands the momentum drops the
-# global step (`solver.pseudo_time.momentum = false`): the coupled
-# algorithm then steps each cell by its under-relaxation alone (0.7, about
-# a Courant number of 2 in every cell), which flushes the box.
+# iterations and the field turned NaN. Steps by the under-relaxation alone
+# (`solver.pseudo_time.momentum = false`, attempt 11, run 48223465174) from
+# run 8's state turned NaN after 30 iterations. So the global step stays:
+# the cold jet runs until its starting head has left the box, and only then
+# is T0 raised (attempt 12; beside it the same on the coarse mesh of
+# jet_plume.py --coarse, three times cheaper per iteration).
 # Hero image: tools/render/afterburner_hero.json (MurmelCraft; the
 # temperature dataset of fields.vtkhdf is named `temperature`).
 

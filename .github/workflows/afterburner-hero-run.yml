@@ -1,14 +1,9 @@
-# One long run of the afterburner plume hero case
-# (examples/cases/flow/afterburner_plume_mach2.toml) on a GitHub runner.
-# Lives only on branch afterburner-hero-case, which is never merged.
+# The afterburner plume hero case on the mesh of the case file
+# (examples/cases/flow/afterburner_plume_mach2.toml, 363 500 cells) on a
+# GitHub runner. Lives only on branch afterburner-hero-case, never merged.
 #
 # It starts ONLY when a push changes .github/afterburner-run.go: the owner's
-# go is that file. Pushes of the case or this workflow start nothing.
-#
-# Steps: build, mesh, --check, then a ramp of the nozzle total pressure
-# (STAGES), each stage from the restart file of the one before; the last
-# stage is the case as written. The artifact holds the output of the last
-# stage that ran, and the logs of all.
+# go is that file. Pushes of the case or the workflows start nothing.
 name: Afterburner hero run
 
 on:
@@ -26,109 +21,14 @@ concurrency:
 
 jobs:
   run:
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    env:
-      CASE: examples/cases/flow/afterburner_plume_mach2.toml
-      OUT: output/afterburner_plume_mach2
-      # nozzle total pressure (Pa) : total temperature (K) : iterations of
-      # the stage (the iteration count goes on across restarts) : order of
-      # the convection schemes of momentum and energy (1 = upwind, 2 = the
-      # case's linear-upwind). Cold first (540 K: 300 K static at Mach 2, no
-      # density jump at the jet edge), pressure ramped 2, 8, 13.9 times
-      # ambient, then the total temperature raised in steps of about 300 K
-      # to the afterburner's 1709.7 K. Run 8 (48208392080): the step to
-      # 800 K with second-order schemes turned the field NaN after 97
-      # iterations, so the heating stages run first order and only the last
-      # stage goes back to second order.
-      # 5th field: "local" drops the global pseudo-time step of the
-      # momentum (solver.pseudo_time.momentum = false: each cell steps by
-      # its under-relaxation), "global" keeps the case's 5e-6 s. Attempt 11
-      # goes on from run 8's cold full-ratio state with local steps.
-      STAGES: "202650:540:300:2:global 810600:540:150:2:global 1408349:540:200:2:global 1408349:540:400:2:local 1408349:800:200:1:local 1408349:1100:200:1:local 1408349:1400:200:1:local 1408349:1709.7:200:1:local 1408349:1709.7:3000:2:local"
-      # Start from the artifact of an earlier run instead of from rest:
-      # its restart.h5 (iteration RESUME_ITERATION) is the end of the stage
-      # RESUME_STAGES skips. Empty RESUME_RUN: the whole ramp from rest.
-      RESUME_RUN: "48208392080"
-      RESUME_ITERATION: "650"
-      RESUME_STAGES: "3"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: false
-      - name: Machine
-        run: nproc; free -g; df -h .
-      - name: Build
-        run: cargo build --profile ci -p foehncraft-cli --locked
-      - name: Mesh
-        run: python3 examples/meshes/jet_plume.py examples/meshes/jet_plume.su2
-      - name: Check the case
-        run: target/ci/foehn flow "$CASE" --check
-      - uses: actions/download-artifact@v4
-        if: env.RESUME_RUN != ''
-        with:
-          name: afterburner_plume_mach2
-          run-id: ${{ env.RESUME_RUN }}
-          github-token: ${{ github.token }}
-          path: resume
-      - name: Run (total-pressure ramp; stops cleanly with SIGINT at the time limit)
-        run: |
-          mkdir -p logs
-          deadline=$(( $(date +%s) + 300 * 60 ))
-          prev=""
-          total=0
-          skip=0
-          if [ -n "$RESUME_RUN" ]; then
-            cat resume/stage.txt
-            prev="$PWD/resume/restart.h5"; total=$RESUME_ITERATION; skip=$RESUME_STAGES
-          fi
-          for st in $STAGES; do
-            if [ "$skip" -gt 0 ]; then skip=$(( skip - 1 )); echo "== stage $st: from run $RESUME_RUN"; continue; fi
-            IFS=: read -r p t n order step <<< "$st"
-            total=$(( total + n ))
-            out="output/stage-$p-$t-$order-$step"
-            left=$(( deadline - $(date +%s) ))
-            [ "$left" -gt 300 ] || { echo "no time left for stage $p"; break; }
-            args=(--out "$out" --set "boundary.nozzle_inlet.total_pressure=$p" --set "boundary.nozzle_inlet.total_temperature=$t" --set "solver.max_iterations=$total" --set run.restart_every=100)
-            [ "$order" = 1 ] && args+=(--set solver.momentum.scheme=upwind --set solver.energy.scheme=upwind)
-            [ "$step" = local ] && args+=(--set solver.pseudo_time.momentum=false)
-            [ -n "$prev" ] && args+=(--set "run.restart=$prev")
-            echo "== stage total_pressure=$p Pa total_temperature=$t K order $order $step steps, $n iterations (to $total), $(( left / 60 )) min left"
-            set +e
-            timeout --signal=INT "${left}s" target/ci/foehn flow "$CASE" "${args[@]}" 2>&1 | tee "logs/stage-$p-$t-$order-$step.log"
-            code=${PIPESTATUS[0]}
-            set -e
-            echo "stage $p $t $order $step exit $code"
-            # 0: done; 2: done, but a check of the report failed (an open mass
-            # balance of an unconverged stage: the output is written); 124:
-            # stopped at the time limit (the output is written). On an error
-            # the artifact keeps the last stage that finished, and failed/
-            # the fields of the last restart file of the failed stage.
-            if [ "$code" != 0 ] && [ "$code" != 2 ] && [ "$code" != 124 ]; then
-              mkdir -p "$OUT/failed"
-              cp "$out"/*.csv "$out"/*.json "$out"/*.md "$OUT/failed/" 2>/dev/null || true
-              if [ -f "$out/restart.h5" ]; then
-                # zero iterations from the restart file: writes its fields
-                target/ci/foehn flow "$CASE" --out output/failed-fields --set "run.restart=$PWD/$out/restart.h5" --set solver.max_iterations=1 \
-                  --set "boundary.nozzle_inlet.total_pressure=$p" --set "boundary.nozzle_inlet.total_temperature=$t" 2>&1 | tail -20 || true
-                cp output/failed-fields/fields.vtkhdf "$OUT/failed/" 2>/dev/null || true
-              fi
-              echo "stage $p $t $order $step" > "$OUT/failed/stage.txt"
-              exit 1
-            fi
-            rm -rf "$OUT"; mkdir -p "$(dirname "$OUT")"; cp -r "$out" "$OUT"
-            echo "stage $p $t $order $step" > "$OUT/stage.txt"
-            if [ "$code" = 124 ]; then exit 0; fi
-            prev="$PWD/$out/restart.h5"
-          done
-      - name: Keep the logs with the output
-        if: always()
-        run: mkdir -p "$OUT" && cp -rf logs "$OUT/" || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: afterburner_plume_mach2
-          path: output/afterburner_plume_mach2
-          retention-days: 30
+    uses: ./.github/workflows/afterburner-run-core.yml
+    with:
+      artifact: afterburner_plume_mach2
+      # Attempt 12: run 8's cold full-ratio state (iteration 650, the head
+      # of the starting jet at x = 0.25 m) with the case's pseudo-time step
+      # until the starting jet has left the box, then T0 in steps of about
+      # 300 K with upwind schemes (the step to 800 K with second order made
+      # NaN in run 8 while the head was still in the box), then second order.
+      resume_run: "48208392080"
+      resume_iteration: "650"
+      stages: "1408349:540:1500:2:global 1408349:800:200:1:global 1408349:1100:200:1:global 1408349:1400:200:1:global 1408349:1709.7:200:1:global 1408349:1709.7:3000:2:global"

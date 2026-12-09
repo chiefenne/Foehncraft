@@ -2,7 +2,7 @@
 exhausts into a box of still air, as an SU2 file: the afterburner plume
 hero case (examples/cases/flow/afterburner_plume_mach2.toml).
 
-    python3 examples/meshes/jet_plume.py OUT.su2
+    python3 examples/meshes/jet_plume.py OUT.su2 [--coarse]
 
 The set-up of published steady under-expanded jets: the nozzle is part of
 the domain and is fed from a total-pressure inlet, the jet leaves it into
@@ -21,6 +21,10 @@ Box, 0 <= x <= 2.0 m, -0.35 <= y <= 0.35 m: 1000 x 350 cells, 2 mm along,
 bottom (the y spacing of the first hero case). The nozzle exit nodes are
 the box nodes of |y| <= 0.05 m: one conformal mesh.
 
+--coarse: half the cells across (2 mm in |y| <= 0.10 m, 50 across the
+nozzle exit), 700 cells along the box (2.9 mm) and 68 along the nozzle:
+126 600 cells, for a run about three times cheaper per iteration.
+
 Markers: nozzle_inlet, nozzle_wall, ambient_left (x = 0 outside the
 nozzle), outlet (x = 2.0), ambient_bottom, ambient_top. The case file
 takes `thickness` for the one layer in z (zmin, zmax).
@@ -35,6 +39,13 @@ H_THROAT = H_EXIT / 1.6875
 H_IN = 3.0 * H_THROAT
 NX_NOZZLE, NY_NOZZLE = 135, 100
 X_END, NX_BOX = 2.0, 1000
+# cells of the box across: below |y| = 0.10 m, inside, above
+NY_SIDE, NY_MIDDLE = 75, 200
+
+
+def coarse() -> None:
+    global NX_NOZZLE, NY_NOZZLE, NX_BOX, NY_SIDE, NY_MIDDLE
+    NX_NOZZLE, NY_NOZZLE, NX_BOX, NY_SIDE, NY_MIDDLE = 68, 50, 700, 38, 100
 
 
 def half_height(x: float) -> float:
@@ -58,16 +69,16 @@ def graded(a: float, b: float, n: int, ratio: float) -> list[float]:
 
 
 def box_y() -> list[float]:
-    lower = graded(-0.35, -0.10, 75, 0.12773)
-    middle = graded(-0.10, 0.10, 200, 1.0)
-    upper = graded(0.10, 0.35, 75, 7.8289)
+    lower = graded(-0.35, -0.10, NY_SIDE, 0.12773)
+    middle = graded(-0.10, 0.10, NY_MIDDLE, 1.0)
+    upper = graded(0.10, 0.35, NY_SIDE, 7.8289)
     return lower + middle[1:] + upper[1:]
 
 
 def write(path: str) -> None:
     ys = box_y()
     ny = len(ys) - 1
-    j_core = 125  # box node at y = -0.05
+    j_core = NY_SIDE + NY_MIDDLE // 4  # box node at y = -0.05
     assert abs(ys[j_core] + 0.05) < 1e-9 and abs(ys[j_core + NY_NOZZLE] - 0.05) < 1e-9
     xs = [X_END * i / NX_BOX for i in range(NX_BOX + 1)]
     pts: list[tuple[float, float]] = [(x, y) for x in xs for y in ys]
@@ -127,6 +138,10 @@ def write(path: str) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    args = sys.argv[1:]
+    if "--coarse" in args:
+        args.remove("--coarse")
+        coarse()
+    if len(args) != 1:
         sys.exit(__doc__)
-    write(sys.argv[1])
+    write(args[0])

@@ -5,7 +5,9 @@
 # Lives only on branch afterburner-hero-case, which is never merged.
 #
 # Starts when a push changes .github/afterburner-render.go; its first line is
-# the id of the run of "Afterburner hero run" whose artifact is drawn.
+# the id of the run whose artifact is drawn, its second line the artifact's
+# name (default afterburner_plume_mach2; afterburner_plume_mach2_coarse for
+# the coarse run, whose pictures go to branch afterburner-coarse-results).
 name: Afterburner hero render
 
 on:
@@ -24,10 +26,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run id
-        run: echo "RUN_ID=$(head -n1 .github/afterburner-render.go | tr -dc 0-9)" >> "$GITHUB_ENV"
+        run: |
+          echo "RUN_ID=$(head -n1 .github/afterburner-render.go | tr -dc 0-9)" >> "$GITHUB_ENV"
+          name=$(sed -n 2p .github/afterburner-render.go | tr -dc 'a-z0-9_')
+          echo "ARTIFACT=${name:-afterburner_plume_mach2}" >> "$GITHUB_ENV"
+          if [ "$name" = afterburner_plume_mach2_coarse ]; then b=afterburner-coarse-results; else b=afterburner-hero-results; fi
+          echo "RESULTS_BRANCH=$b" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
-          name: afterburner_plume_mach2
+          name: ${{ env.ARTIFACT }}
           run-id: ${{ env.RUN_ID }}
           github-token: ${{ github.token }}
           path: output/afterburner_plume_mach2
@@ -67,9 +74,9 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout --orphan afterburner-hero-results
+          git checkout --orphan "$RESULTS_BRANCH"
           git rm -rq --cached . && find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp -r /tmp/res/. .
           git add -A
-          git commit -qm "Afterburner hero render of run $RUN_ID"
-          git push -f origin afterburner-hero-results
+          git commit -qm "Afterburner render of run $RUN_ID ($ARTIFACT)"
+          git push -f origin "$RESULTS_BRANCH"

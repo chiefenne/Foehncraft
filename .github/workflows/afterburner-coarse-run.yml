@@ -1,0 +1,34 @@
+# The afterburner plume hero case on the coarse mesh of jet_plume.py
+# (--coarse, 126 600 cells, about three times cheaper per iteration) on a
+# GitHub runner, beside the run on the case's mesh. Lives only on branch
+# afterburner-hero-case, never merged.
+#
+# It starts ONLY when a push changes .github/afterburner-coarse.go.
+name: Afterburner coarse run
+
+on:
+  push:
+    branches: [afterburner-hero-case]
+    paths: [".github/afterburner-coarse.go"]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: afterburner-coarse-run
+  cancel-in-progress: true
+
+jobs:
+  run:
+    uses: ./.github/workflows/afterburner-run-core.yml
+    with:
+      artifact: afterburner_plume_mach2_coarse
+      mesh_args: "--coarse"
+      # cells 2.9 mm along (2 mm on the case's mesh): the pseudo-time step
+      # 7e-6 s keeps the Courant number of the jet of the case's 5e-6 s
+      extra_sets: "solver.pseudo_time.step=7e-6"
+      # from rest: the cold ramp of runs 7 and 8, the cold jet at the full
+      # ratio until the starting jet has left the box, then T0 in steps of
+      # about 300 K with upwind schemes, then second order
+      stages: "202650:540:300:2:global 810600:540:150:2:global 1408349:540:2000:2:global 1408349:800:300:1:global 1408349:1100:300:1:global 1408349:1400:300:1:global 1408349:1709.7:300:1:global 1408349:1709.7:4000:2:global"

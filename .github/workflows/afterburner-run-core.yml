@@ -1,0 +1,138 @@
+# The run of the afterburner plume hero case, called by
+# afterburner-hero-run.yml (the mesh of the case) and
+# afterburner-coarse-run.yml (jet_plume.py --coarse). Lives only on branch
+# afterburner-hero-case, which is never merged.
+#
+# Steps: build, mesh, --check, then STAGES, each stage from the restart
+# file of the one before (or of an earlier run's artifact). The artifact
+# holds the output of the last stage that finished, the logs of all, and
+# for a failed stage the fields of its last restart file (failed/).
+name: Afterburner run (called)
+
+on:
+  workflow_call:
+    inputs:
+      mesh_args:
+        type: string
+        default: ""
+      # total pressure (Pa) : total temperature (K) : iterations of the
+      # stage (the count goes on across restarts) : order of the momentum
+      # and energy convection (1 upwind, 2 the case's linear-upwind) :
+      # "global" (the case's pseudo-time step) or "local" (momentum steps
+      # by its under-relaxation only; run 48223465174: NaN after 30)
+      stages:
+        type: string
+        required: true
+      # --set key=value pairs for every stage, separated by spaces
+      extra_sets:
+        type: string
+        default: ""
+      # start from the artifact `artifact` of this run: its restart.h5 at
+      # iteration resume_iteration; resume_stages of `stages` are skipped
+      resume_run:
+        type: string
+        default: ""
+      resume_iteration:
+        type: string
+        default: "0"
+      resume_stages:
+        type: string
+        default: "0"
+      artifact:
+        type: string
+        required: true
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      CASE: examples/cases/flow/afterburner_plume_mach2.toml
+      OUT: output/afterburner_plume_mach2
+      STAGES: ${{ inputs.stages }}
+      EXTRA_SETS: ${{ inputs.extra_sets }}
+      MESH_ARGS: ${{ inputs.mesh_args }}
+      RESUME_RUN: ${{ inputs.resume_run }}
+      RESUME_ITERATION: ${{ inputs.resume_iteration }}
+      RESUME_STAGES: ${{ inputs.resume_stages }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: Machine
+        run: nproc; free -g; df -h .
+      - name: Build
+        run: cargo build --profile ci -p foehncraft-cli --locked
+      - name: Mesh
+        run: python3 examples/meshes/jet_plume.py examples/meshes/jet_plume.su2 $MESH_ARGS
+      - name: Check the case
+        run: target/ci/foehn flow "$CASE" --check
+      - uses: actions/download-artifact@v4
+        if: env.RESUME_RUN != ''
+        with:
+          name: ${{ inputs.artifact }}
+          run-id: ${{ env.RESUME_RUN }}
+          github-token: ${{ github.token }}
+          path: resume
+      - name: Run (total-pressure ramp; stops cleanly with SIGINT at the time limit)
+        run: |
+          mkdir -p logs
+          deadline=$(( $(date +%s) + 300 * 60 ))
+          prev=""
+          total=0
+          skip=0
+          if [ -n "$RESUME_RUN" ]; then
+            cat resume/stage.txt
+            prev="$PWD/resume/restart.h5"; total=$RESUME_ITERATION; skip=$RESUME_STAGES
+          fi
+          for st in $STAGES; do
+            if [ "$skip" -gt 0 ]; then skip=$(( skip - 1 )); echo "== stage $st: from run $RESUME_RUN"; continue; fi
+            IFS=: read -r p t n order step <<< "$st"
+            total=$(( total + n ))
+            out="output/stage-$p-$t-$order-$step"
+            left=$(( deadline - $(date +%s) ))
+            [ "$left" -gt 300 ] || { echo "no time left for stage $p"; break; }
+            args=(--out "$out" --set "boundary.nozzle_inlet.total_pressure=$p" --set "boundary.nozzle_inlet.total_temperature=$t" --set "solver.max_iterations=$total" --set run.restart_every=100)
+            [ "$order" = 1 ] && args+=(--set solver.momentum.scheme=upwind --set solver.energy.scheme=upwind)
+            [ "$step" = local ] && args+=(--set solver.pseudo_time.momentum=false)
+            for kv in $EXTRA_SETS; do args+=(--set "$kv"); done
+            [ -n "$prev" ] && args+=(--set "run.restart=$prev")
+            echo "== stage total_pressure=$p Pa total_temperature=$t K order $order $step steps, $n iterations (to $total), $(( left / 60 )) min left"
+            set +e
+            timeout --signal=INT "${left}s" target/ci/foehn flow "$CASE" "${args[@]}" 2>&1 | tee "logs/stage-$p-$t-$order-$step.log"
+            code=${PIPESTATUS[0]}
+            set -e
+            echo "stage $p $t $order $step exit $code"
+            # 0: done; 2: done, but a check of the report failed (an open mass
+            # balance of an unconverged stage: the output is written); 124:
+            # stopped at the time limit (the output is written). On an error
+            # the artifact keeps the last stage that finished, and failed/
+            # the fields of the last restart file of the failed stage.
+            if [ "$code" != 0 ] && [ "$code" != 2 ] && [ "$code" != 124 ]; then
+              mkdir -p "$OUT/failed"
+              cp "$out"/*.csv "$out"/*.json "$out"/*.md "$OUT/failed/" 2>/dev/null || true
+              if [ -f "$out/restart.h5" ]; then
+                # zero iterations from the restart file: writes its fields
+                target/ci/foehn flow "$CASE" --out output/failed-fields --set "run.restart=$PWD/$out/restart.h5" --set solver.max_iterations=1 \
+                  --set "boundary.nozzle_inlet.total_pressure=$p" --set "boundary.nozzle_inlet.total_temperature=$t" 2>&1 | tail -20 || true
+                cp output/failed-fields/fields.vtkhdf "$OUT/failed/" 2>/dev/null || true
+              fi
+              echo "stage $p $t $order $step" > "$OUT/failed/stage.txt"
+              exit 1
+            fi
+            rm -rf "$OUT"; mkdir -p "$(dirname "$OUT")"; cp -r "$out" "$OUT"
+            echo "stage $p $t $order $step" > "$OUT/stage.txt"
+            if [ "$code" = 124 ]; then exit 0; fi
+            prev="$PWD/$out/restart.h5"
+          done
+      - name: Keep the logs with the output
+        if: always()
+        run: mkdir -p "$OUT" && cp -rf logs "$OUT/" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ inputs.artifact }}
+          path: output/afterburner_plume_mach2
+          retention-days: 30
