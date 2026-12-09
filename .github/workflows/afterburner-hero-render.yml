@@ -60,6 +60,8 @@ jobs:
           # A failed stage: the temperature of its last restart file, with legend and axes.
           if [ -f output/afterburner_plume_mach2/failed/fields.vtkhdf ]; then
             $m run --script tools/render/afterburner_failed.json | tee render_failed.json || true
+            $m run --script tools/render/afterburner_failed_mach.json | tee render_failed_mach.json || true
+            $m run --script tools/render/afterburner_failed_pressure.json | tee render_failed_pressure.json || true
           fi
           ls *.png
       - name: Push the picture and the small files
