@@ -779,6 +779,10 @@ struct EnergyField {
     /// Host copies of the connectivity and geometry.
     owner: Vec<u32>,
     neighbour: Vec<u32>,
+    /// The first periodic face (the number of interior faces without
+    /// periodic faces, D29): a periodic face stands once on each side of
+    /// its pair, so what a host loop adds per face goes to its owner alone.
+    inner: usize,
     weight: Vec<f64>,
     /// d_n per boundary face.
     dn: Vec<f64>,
@@ -1298,8 +1302,12 @@ pub struct Scalars {
     /// balance, stage 7d6).
     last_step: Option<StepTime>,
     /// The vertex stencil on the device, once a field uses
-    /// `limiter = "mlp"` (one per mesh, shared by the fields).
+    /// `limiter = "mlp"` (one per mesh, shared by the fields); on a
+    /// periodic mesh with the cells across the pairs.
     vert: Option<usize>,
+    /// The vertex stencil of the fields that jump across a periodic pair
+    /// (the heat-flux mode): the cells on a vertex's own side of the pair.
+    vert_side: Option<usize>,
     /// The factors of `limiter_epsilon_scaling = "cell"` on the device.
     eps_cell: Option<Buf>,
     /// The species of a mixture (stage SF1): their fields among the
@@ -1428,7 +1436,7 @@ impl Scalars {
             })
             .collect();
         let mut fields = Vec::new();
-        let mut vert = None;
+        let (mut vert, mut vert_side) = (None, None);
         let eps_cell = if settings.limiter == LimiterKind::Mlp
             && settings.limiter_epsilon_scaling == EpsilonScaling::Cell
             && !scalars.is_empty()
@@ -1581,10 +1589,21 @@ impl Scalars {
             } else {
                 None
             };
-            if settings.limiter == LimiterKind::Mlp && vert.is_none() {
-                vert = Some(dev.vertex_setup(&crate::limiter::vertex_stencil(mesh))?);
-            }
-            let mlp = vert.filter(|_| settings.limiter == LimiterKind::Mlp);
+            // (a scalar that jumps across a periodic pair, the heat-flux
+            // mode, keeps the bounds of the cells on its own side of it)
+            let jumps = tables.values().any(|m| {
+                m.get(name)
+                    .is_some_and(|t| t.periodic == Some(PeriodicMode::HeatFlux))
+            });
+            let mlp = if settings.limiter == LimiterKind::Mlp {
+                let slot = if jumps { &mut vert_side } else { &mut vert };
+                if slot.is_none() {
+                    *slot = Some(dev.vertex_setup(&crate::limiter::vertex_stencil(mesh, !jumps))?);
+                }
+                *slot
+            } else {
+                None
+            };
             let psi = dev.alloc(nc)?;
             dev.fill(psi, 1.0)?;
             let old = if transient {
@@ -1669,6 +1688,7 @@ impl Scalars {
             t_set: f64::NAN,
             last_step: None,
             vert,
+            vert_side,
             eps_cell,
             species: None,
             extra_su: None,
@@ -1691,9 +1711,48 @@ impl Scalars {
         self.fields.is_empty()
     }
 
-    /// The names, in the order of the residuals.
+    /// The names, in the order of the fields.
     pub fn names(&self) -> Vec<String> {
         self.fields.iter().map(|f| f.name.clone()).collect()
+    }
+
+    /// The fields in the order a step solves them, which is the order of
+    /// its residuals ([`ScalarResiduals`]): a transient mixture with the
+    /// energy equation solves its species first and the energy last.
+    fn solve_order(&self, transient: bool) -> Vec<usize> {
+        let species_first = transient
+            && self.fields.iter().any(|f| f.energy.is_some())
+            && self
+                .species
+                .as_deref()
+                .is_some_and(|sp| !sp.fields.is_empty());
+        let mut order: Vec<usize> = (0..self.fields.len()).collect();
+        if species_first && let Some(ei) = self.fields.iter().position(|f| f.energy.is_some()) {
+            order.retain(|&i| i != ei);
+            order.push(ei);
+        }
+        order
+    }
+
+    /// The columns of `history.csv` of the scalars of a transient run, a
+    /// pair per residual in the order of [`ScalarResiduals`]: the residual
+    /// (`energy`, or `scalar_` and the field name) and the cells at first
+    /// order (`first_order_` and the name).
+    pub fn history_columns(&self) -> Vec<(String, String)> {
+        self.solve_order(true)
+            .into_iter()
+            .map(|i| {
+                let f = &self.fields[i];
+                if f.energy.is_some() {
+                    ("energy".to_string(), "first_order_energy".to_string())
+                } else {
+                    (
+                        format!("scalar_{}", f.name),
+                        format!("first_order_{}", f.name),
+                    )
+                }
+            })
+            .collect()
     }
 
     /// Boundary values and sources at time `t` (only those that depend on
@@ -1849,11 +1908,7 @@ impl Scalars {
                 .as_deref()
                 .is_some_and(|sp| !sp.fields.is_empty());
         let energy_ix = self.fields.iter().position(|f| f.energy.is_some());
-        let mut order: Vec<usize> = (0..self.fields.len()).collect();
-        if species_first && let Some(ei) = energy_ix {
-            order.retain(|&i| i != ei);
-            order.push(ei);
-        }
+        let order = self.solve_order(tr);
         for idx in order {
             if species_first && Some(idx) == energy_ix {
                 refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)?;
@@ -4457,16 +4512,28 @@ impl Scalars {
             .collect();
         let es = &case.solver.energy;
         let mlp = if es.limiter == LimiterKind::Mlp {
-            if self.vert.is_none() {
-                self.vert = Some(dev.vertex_setup(&crate::limiter::vertex_stencil(mesh))?);
+            // (a temperature that jumps across a periodic pair, the
+            // heat-flux mode, keeps the bounds of the cells on its own side)
+            let jumps = case
+                .boundary_energy
+                .values()
+                .any(|t| t.periodic == Some(PeriodicMode::HeatFlux));
+            let slot = if jumps {
+                &mut self.vert_side
+            } else {
+                &mut self.vert
+            };
+            if slot.is_none() {
+                *slot = Some(dev.vertex_setup(&crate::limiter::vertex_stencil(mesh, !jumps))?);
             }
+            let stencil = *slot;
             if es.limiter_epsilon_scaling == EpsilonScaling::Cell && self.eps_cell.is_none() {
                 let b = dev.alloc(nc)?;
                 let f = crate::limiter::cell_factors(&disc.cell_volume[..nc], dev.comm().as_ref());
                 dev.upload(b, &f)?;
                 self.eps_cell = Some(b);
             }
-            self.vert
+            stencil
         } else {
             None
         };
@@ -4776,6 +4843,7 @@ impl Scalars {
             conds,
             owner: mesh.owner[..nf].to_vec(),
             neighbour: mesh.neighbour[..ni].to_vec(),
+            inner: mesh.periodic_start().min(ni),
             weight: disc.weight[..ni].to_vec(),
             dn,
             volume: geo.cell_volume[..nc].to_vec(),
@@ -5564,7 +5632,7 @@ fn refresh_energy(
                 let o = e.owner[f] as usize;
                 sum[o] += mu_f[f];
                 cnt[o] += 1.0;
-                if f < ni {
+                if f < e.inner {
                     let n = e.neighbour[f] as usize;
                     sum[n] += mu_f[f];
                     cnt[n] += 1.0;
@@ -5639,7 +5707,9 @@ fn refresh_energy(
                 if o < nc {
                     corr[o] += cf[f] * (tu - tv[o]) - mf * (hu - hv[o]) + jd;
                 }
-                if f < ni {
+                // (the partner of a periodic face gives the cell across
+                // the period its share)
+                if f < e.inner {
                     let n = e.neighbour[f] as usize;
                     if n < nc {
                         corr[n] += -cf[f] * (tu - tv[n]) + mf * (hu - hv[n]) - jd;
@@ -6059,6 +6129,16 @@ impl Scalars {
             v.push((dev.download(o1)?, dev.download(o2)?));
         }
         Ok(Some((st, v)))
+    }
+
+    /// The bounds [lo, hi] of the bounded BDF2 (D28 (1)) of each
+    /// transported species, in the order of the mixture: a cell whose
+    /// second-order old value leaves them takes that step at first order,
+    /// and the ledger takes the storage of that cell the same way.
+    pub fn species_bounds(&self) -> Vec<(f64, f64)> {
+        self.species.as_deref().map_or_else(Vec::new, |sp| {
+            sp.fields.iter().map(|&i| self.fields[i].bounds).collect()
+        })
     }
 }
 

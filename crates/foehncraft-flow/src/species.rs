@@ -882,6 +882,10 @@ pub struct Link {
     pub m_fluid: Option<f64>,
     owner: Vec<u32>,
     neighbour: Vec<u32>,
+    /// The first periodic face (the number of interior faces without
+    /// periodic faces, D29): a periodic face stands once on each side of
+    /// its pair, so its flux goes to its owner alone.
+    periodic: usize,
     weight: Vec<f64>,
     /// |S|²/(d·S) per face: ρD_i times it times the difference of Y_i is
     /// the orthogonal diffusive flux of a species (and of its enthalpy).
@@ -938,6 +942,7 @@ impl Link {
             m_fluid,
             owner: disc.owner.clone(),
             neighbour: disc.neighbour[..ni].to_vec(),
+            periodic: disc.periodic.min(ni),
             weight: disc.weight.clone(),
             dgeo: disc.dgeo.clone(),
             y_cell: Vec::new(),
@@ -1064,7 +1069,9 @@ impl Link {
                 let e = add[k] - yf[k] / ys * j;
                 ef[k][f] = e;
                 ec[k][o] += e;
-                if nn < self.n_own {
+                // (the partner of a periodic face gives the cell across
+                // the period its share)
+                if nn < self.n_own && f < self.periodic {
                     ec[k][nn] -= e;
                 }
             }
@@ -1220,7 +1227,9 @@ pub struct SpeciesFlow {
     /// −Σ Y_P (∇·ṁ)_P V_P (kg/s): the continuity defect of the
     /// non-conservative form (zero when the continuity is converged).
     pub defect: f64,
-    /// The storage Σ ρ V ∂Y/∂t of a time step (kg/s), 0 steady.
+    /// The storage Σ ρ V ∂Y/∂t of a time step (kg/s), 0 steady: per cell
+    /// the backward difference the equation took (second order, or first
+    /// order where the bounded BDF2 fell back, D28 (1)).
     pub storage: f64,
     /// The net production by the reactions Σ ρ V S (kg/s) of the last
     /// reaction step (SF2b), 0 without chemistry.
@@ -1428,6 +1437,9 @@ pub(crate) fn summary_on(
     } else {
         None
     };
+    // the bounds of the bounded BDF2 per transported species: the storage
+    // of a cell that fell back to first order is that of first order
+    let bounds = sc.species_bounds();
     let mut m = fl.dev.download(fl.f.mass_flux)?;
     let mut rho_cells = fl.phys.rho_var.as_ref().map(|r| r.0.to_vec());
     let dgeo = match on {
@@ -1461,6 +1473,9 @@ pub(crate) fn summary_on(
     let nc = mesh.n_cells;
     let ni = mesh.n_interior_faces();
     let nf = mesh.n_faces();
+    // (a periodic face stands once on each side of its pair, D29: its
+    // flux counts for its owner alone)
+    let inner = mesh.periodic_start();
     // the net mass outflow of every own cell, Σ_f ṁ_f out
     let mut div = vec![0.0; nc];
     for (f, &mf) in m.iter().enumerate().take(nf) {
@@ -1468,7 +1483,7 @@ pub(crate) fn summary_on(
         if o < nc {
             div[o] += mf;
         }
-        if f < ni {
+        if f < inner {
             let n = mesh.neighbour[f] as usize;
             if n < nc {
                 div[n] -= mf;
@@ -1564,10 +1579,16 @@ pub(crate) fn summary_on(
         }
         if let Some((st, levels)) = &old {
             let (o1, o2) = &levels[k];
+            let (lo, hi) = bounds
+                .get(k)
+                .copied()
+                .unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
             s.storage = (0..nc)
                 .map(|c| {
                     rho(c) * geo.cell_volume[c] / st.dt
-                        * (st.a[0] * phi[c] + st.a[1] * o1[c] + st.a[2] * o2[c])
+                        * foehncraft_kernels::scalar::bounded_difference(
+                            st.a, phi[c], o1[c], o2[c], lo, hi,
+                        )
                 })
                 .exact_sum();
         }

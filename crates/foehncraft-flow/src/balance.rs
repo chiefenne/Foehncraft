@@ -412,7 +412,8 @@ pub fn rates(
             for fc in 0..d.n_faces {
                 let q = sol.mass_flux[fc] / r.1[fc];
                 div[d.owner[fc] as usize] += q;
-                if fc < ni {
+                // (a periodic face stands once on each side of its pair)
+                if fc < d.periodic.min(ni) {
                     div[d.neighbour[fc] as usize] -= q;
                 }
             }

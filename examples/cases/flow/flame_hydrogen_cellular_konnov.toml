@@ -107,16 +107,11 @@ type = "static-pressure-outlet"
 pressure = 0.0
 
 [boundary.ymin]
-type = "slip-wall"
-
-[boundary.ymin.energy]
-heat_flux = 0.0
+type = "periodic"
+partner = "ymax"
 
 [boundary.ymax]
-type = "slip-wall"
-
-[boundary.ymax.energy]
-heat_flux = 0.0
+type = "periodic"
 
 [boundary.zmin]
 type = "symmetry"

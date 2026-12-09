@@ -377,8 +377,11 @@ boundary that gives it towards its partner, β = G) or adjusted after every
 pressure correction so that the mass flow through the pair is `mass_flow`
 (kg/s, from the boundary that gives it towards its partner). The log, the
 report (`periodic`: `mass_flow`, `driving_force`) and the restart file
-carry β. Without a driving and without a body force the check warns
-(BC031): the flow decays. The mesh needs at least two cells across the
+carry β. Without a driving, without a body force and without an inlet or
+an outlet in the case the check warns (BC031): the flow decays. A pair
+without a driving beside an inlet and an outlet makes the sides of a
+channel periodic; this form also runs with the variable density, species
+and chemistry (a driven pair and the heat-flux mode do not, ENE006). The mesh needs at least two cells across the
 periodic direction, is renumbered before the pairing and runs on one
 partition for now; generated boxes keep the perturbed nodes of
 `xmin`–`xmax` (and of y, z) translated copies when the case pairs them.

@@ -30,6 +30,23 @@ use crate::fv::{SellLayout, Topology};
 use crate::{ld, unpack_face};
 use foehncraft_core::Real;
 
+/// The backward difference a₀ φⁿ⁺¹ + a₁ φⁿ + a₂ φⁿ⁻¹ (times 1/Δt: ∂φ/∂t)
+/// that [`scalar_row`] takes in a cell with the bounds [lo, hi] of the
+/// bounded BDF2 (D28 (1)): the second-order one where the old value
+/// φ* = −(a₁ φⁿ + a₂ φⁿ⁻¹)/a₀ lies inside the bounds, else that of first
+/// order, φⁿ⁺¹ − φⁿ. For the accounts of the ledger, which take the storage
+/// of a cell as its equation took it.
+pub fn bounded_difference(a: [f64; 3], new: f64, old: f64, old2: f64, lo: f64, hi: f64) -> f64 {
+    let [a0, a1, a2] = a;
+    let p2 = if a2 == 0.0 { 0.0 } else { old2 };
+    let star = -(a1 * old + a2 * p2) / a0;
+    if star >= lo && star <= hi {
+        a0 * new + a1 * old + a2 * p2
+    } else {
+        new - old
+    }
+}
+
 /// Inputs of [`scalar_row`].
 #[derive(Clone, Copy)]
 pub struct ScalarRowInputs<'a, T> {

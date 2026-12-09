@@ -2086,11 +2086,23 @@ fn run_one<F: FnMut(&str)>(
             let _ = write!(hhead, ",{s}");
         }
     }
-    for s in case.scalars.keys() {
-        let _ = write!(hhead, ",scalar_{s},first_order_{s}");
-    }
-    if case.energy.is_some() {
-        hhead.push_str(",energy,first_order_energy");
+    // a pair of columns per scalar equation in the order of the residuals
+    // of a step (the species of a mixture too: their columns had no names,
+    // so every name after `cg` stood over the wrong column)
+    match fl.scalars() {
+        Some(sc) => {
+            for (residual, first_order) in sc.history_columns() {
+                let _ = write!(hhead, ",{residual},{first_order}");
+            }
+        }
+        None => {
+            for s in case.scalars.keys() {
+                let _ = write!(hhead, ",scalar_{s},first_order_{s}");
+            }
+            if case.energy.is_some() {
+                hhead.push_str(",energy,first_order_energy");
+            }
+        }
     }
     let vd_csv = crate::density::wanted(&case);
     if vd_csv {
@@ -4617,6 +4629,9 @@ fn run_one<F: FnMut(&str)>(
                      cells at max_fine_fraction",
                     f.cells, f.tau[0], f.tau[1], f.fraction_max, f.clipped
                 ));
+            }
+            if let Some(n) = ch.fallback_note() {
+                lg.note(&n);
             }
             if let Some(d) = ch.finding() {
                 lg.warn(&format!("{}: {}", d.code, d.message));

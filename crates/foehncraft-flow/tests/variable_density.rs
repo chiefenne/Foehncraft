@@ -111,6 +111,72 @@ fn heated_duct_meets_the_one_dimensional_balances() {
     assert!(ke.relative > -1e-2, "numerical dissipation {}", ke.relative);
 }
 
+/// V7c.1 with the sides of the duct as a periodic pair in place of the slip
+/// walls (stage H1): a pair without a driving beside an inlet and an outlet
+/// runs with the variable density and gives the same one-dimensional
+/// balances, with no warning of an undriven pair (BC031). A pair with a
+/// driving is refused (ENE006).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn heated_duct_runs_with_periodic_sides() {
+    let slip = "[boundary.ymin]\ntype = \"slip-wall\"\n[boundary.ymin.energy]\nheat_flux = 0.0\n\
+                [boundary.ymax]\ntype = \"slip-wall\"\n[boundary.ymax.energy]\nheat_flux = 0.0\n";
+    let duct = text("vd_heated_duct.toml");
+    assert!(duct.contains(slip), "the duct lost its slip walls");
+    let periodic = duct.replace(
+        slip,
+        "[boundary.ymin]\ntype = \"periodic\"\npartner = \"ymax\"\n\
+         [boundary.ymax]\ntype = \"periodic\"\n",
+    );
+    let rep = run_case(&parse(&periodic), "duct_periodic");
+    assert!(
+        !rep.findings.iter().any(|w| w.code == "BC031"),
+        "{:?}",
+        rep.findings
+    );
+    let s = &rep.solves[0];
+    assert!(s.converged);
+    let b = |n: &str| s.boundaries.iter().find(|b| b.name == n).unwrap();
+    let (inl, outl) = (b("xmin"), b("xmax"));
+    let rho_in = P_OP / (R_GAS * 300.0);
+    let g = rho_in * 1.0;
+    let area = 0.1 * 0.01;
+    assert!(
+        (outl.mass_flow + inl.mass_flow).abs() < 1e-12 * g * area,
+        "mass flows {} and {}",
+        inl.mass_flow,
+        outl.mass_flow
+    );
+    let t = s.scalars.iter().find(|x| x.name == "temperature").unwrap();
+    let t_out = t
+        .boundaries
+        .iter()
+        .find(|x| x.boundary == "xmax")
+        .and_then(|x| x.mixed_mean)
+        .unwrap();
+    let dt_exact = 5.9131e5 * 0.2 * area / (g * area * CP);
+    assert!(
+        ((t_out - 300.0) - dt_exact).abs() < 1e-4 * dt_exact,
+        "outlet ΔT {} against {dt_exact}",
+        t_out - 300.0
+    );
+    let e = t.energy.as_ref().unwrap();
+    assert!(e.relative.abs() < 1e-8, "heat imbalance {}", e.relative);
+    let rho_out = P_OP / (R_GAS * t_out);
+    let dp = g * g * (1.0 / rho_out - 1.0 / rho_in);
+    assert!(
+        (inl.mean_pressure - outl.mean_pressure - dp).abs() < 2e-3 * dp,
+        "pressure difference {} against {dp}",
+        inl.mean_pressure - outl.mean_pressure
+    );
+    // a driven pair has no low-Mach form here
+    let (c, m) = refused(&periodic.replace(
+        "partner = \"ymax\"\n",
+        "partner = \"ymax\"\nmass_flow = 0.1\n",
+    ));
+    assert_eq!(c, "ENE006", "{m}");
+}
+
 /// V7c.1 with a mass-flow inlet (porous plan PM0, D279): the gas enters
 /// with the mass flow ṁ = ρ_in u_in A of the velocity inlet. The inlet
 /// takes the density of the inlet temperature, so the run gives the

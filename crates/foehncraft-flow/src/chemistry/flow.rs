@@ -226,6 +226,10 @@ pub struct Summary {
     pub fine_structures: Option<FineStats>,
     /// Cells whose fine-structure reactor failed, summed over the renewals.
     pub failed_cells: u64,
+    /// Balanced splitting: the cell steps whose forced reactor fell back
+    /// to the reactor alone, and all forced cell steps of the run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reactor_fallbacks: Option<[u64; 2]>,
 }
 
 /// The fine structures of a renewal (EDC).
@@ -479,7 +483,19 @@ pub struct Chemistry {
     /// Balanced splitting: cells whose forced reactor failed and that
     /// took the reactor alone in that step, over the run.
     unbalanced: u64,
+    /// Balanced splitting: the cells that reacted with a forcing, over the
+    /// run (cells × steps).
+    forced: u64,
 }
+
+/// Balanced splitting: the share of the forced cell steps that may fall
+/// back to the reactor alone before the run ends with the warning CHM002
+/// (below it the count is a note of the log and a number of the report).
+/// A cell falls back where the front passes it in fewer than about three
+/// time steps: the transport of the step before then no longer fits its
+/// state and drains radicals below zero (the method does not keep the
+/// fractions positive; its authors advise this fallback).
+pub const FALLBACK_SHARE: f64 = 1e-4;
 
 /// One step of balanced splitting: its start time and step, and per cell
 /// (species of the mechanism, then the temperature) the state at its
@@ -633,6 +649,7 @@ impl Chemistry {
                 ..Balance::default()
             },
             unbalanced: 0,
+            forced: 0,
         }))
     }
 
@@ -674,17 +691,49 @@ impl Chemistry {
         self.react_laminar(fl, dt, time)
     }
 
-    /// The finding of the cells whose fine-structure reactor failed.
+    /// Balanced splitting: the cell steps whose forced reactor fell back
+    /// to the reactor alone and all forced cell steps of the run.
+    pub fn fallbacks(&self) -> Option<[u64; 2]> {
+        (self.splitting == Splitting::Balanced).then_some([self.unbalanced, self.forced])
+    }
+
+    /// True when more than [`FALLBACK_SHARE`] of the forced cell steps
+    /// fell back to the reactor alone.
+    fn many_fallbacks(&self) -> bool {
+        self.unbalanced as f64 > FALLBACK_SHARE * self.forced as f64
+    }
+
+    /// The note of the log on the few forced reactors that fell back to
+    /// the reactor alone (up to [`FALLBACK_SHARE`] of the cell steps).
+    pub fn fallback_note(&self) -> Option<String> {
+        (self.unbalanced > 0 && !self.many_fallbacks()).then(|| {
+            format!(
+                "balanced splitting: {} of {} cell steps took the reactor alone (their forced \
+                 reactor did not reach the end of the step; share {:.1e}, a warning above {:.0e})",
+                self.unbalanced,
+                self.forced,
+                self.unbalanced as f64 / self.forced as f64,
+                FALLBACK_SHARE
+            )
+        })
+    }
+
+    /// The finding of the cells whose reactor failed: the forced reactors
+    /// of balanced splitting (more than [`FALLBACK_SHARE`] of the cell
+    /// steps) or the fine-structure reactors.
     pub fn finding(&self) -> Option<diag::Diagnostic> {
-        if self.unbalanced > 0 {
+        if self.unbalanced > 0 && self.many_fallbacks() {
             return Some(
                 diag::Diagnostic::new(
                     diag::CHEMISTRY_INTEGRATOR,
                     format!(
                         "the reactor forced by the transport (splitting = \"balanced\") did not \
-                         reach the end of the step {} times over the run (cells × steps); those \
-                         cells took the reactor alone in that step (splitting = \"lie\")",
-                        self.unbalanced
+                         reach the end of the step in {} of {} cell steps ({:.1e} of them); those \
+                         cells took the reactor alone in that step (splitting = \"lie\"). The \
+                         front passes a cell in too few time steps: use a smaller time step",
+                        self.unbalanced,
+                        self.forced,
+                        self.unbalanced as f64 / self.forced as f64
                     ),
                 )
                 .key("chemistry.splitting"),
@@ -740,7 +789,8 @@ impl Chemistry {
                         sum[o] += m;
                         cnt[o] += 1;
                     }
-                    if f < d.n_interior {
+                    // (a periodic face stands once on each side of its pair)
+                    if f < d.periodic.min(d.n_interior) {
                         let nb = d.neighbour[f] as usize;
                         if nb < nc {
                             sum[nb] += m;
@@ -1174,6 +1224,7 @@ impl Chemistry {
         match (self.gpu.as_mut(), forcing.as_deref()) {
             (Some(g), _) => g.react(p, dt, None, tmin, &set, &mut state, &mut stats)?,
             (None, Some(f)) => {
+                self.forced += nc as u64;
                 super::device::react_cpu_forced(&prog, p, dt, tmin, &set, f, &mut state, &mut stats)
             }
             (None, None) => {
@@ -1393,6 +1444,7 @@ impl Chemistry {
             interaction: self.interaction.name(),
             fine_structures: self.last.as_ref().and_then(|r| r.fine),
             failed_cells: self.failed,
+            reactor_fallbacks: self.fallbacks(),
         })
     }
 
