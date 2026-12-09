@@ -1,1 +1,1 @@
-// go 2026-12-09 00:50 Vienna, attempt 5: total-pressure ramp 2/4/8/13.9 x ambient with restarts, pseudo step 5e-6, momentum relaxation 0.7
+// go 2026-12-09 01:08 Vienna, attempt 6: cold jet (T0 540 K) pressure ramp, then T0 ramp to 1709.7 K

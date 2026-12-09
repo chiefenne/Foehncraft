@@ -30,12 +30,14 @@
 # T0; the hero image takes the run's own peak as the colour maximum.
 #
 # Box 1000 x 350 cells + nozzle 135 x 100 = 363 500 cells. The run goes to
-# GitHub (.github/workflows/afterburner-hero-run.yml) with a ramp of the
-# nozzle total pressure, as is usual for strong jets: 2, 4 and 8 times
-# ambient for a few hundred iterations each, then the full 13.9 times, each
-# stage from the restart file of the one before. A start at the full ratio
-# stopped with CMP003 in the still air around the jet (runs 48179445338
-# and 48186050547, every pseudo-time step from 1e-6 to 2e-5 s). Hero image: tools/render/afterburner_hero.json
+# GitHub (.github/workflows/afterburner-hero-run.yml) in stages, each from
+# the restart file of the one before: a cold jet (T0 540 K) with the nozzle
+# total pressure ramped 2, 4, 8 and 13.9 times ambient, then T0 raised to
+# 1000 K and to the 1709.7 K of the case. A start at the full ratio stopped
+# with CMP003 in the still air beside the jet (runs 48179445338 and
+# 48186050547, every pseudo-time step from 1e-6 to 2e-5 s); a hot start at
+# 2 times ambient stopped at the head of the starting jet (iteration 244,
+# run 48189301957). Hero image: tools/render/afterburner_hero.json
 # (MurmelCraft).
 
 case_format = "0.7"
