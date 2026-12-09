@@ -1613,13 +1613,50 @@ impl TwoFluid {
         {
             let dev = fl.dev.as_mut();
             // the convecting flux α_k,f ṁ_k and the sink K V − Σ α_k,f ṁ_k
-            dev.product(ph.conv, 1.0, ph.alpha_f, f.mass_flux)?;
+            let vm = self.section.virtual_mass.unwrap_or(0.0);
+            if vm > 0.0 {
+                // (with virtual mass α_k,f upwind of the CURRENT flux of the
+                // outer iteration, not of the step start: where the flux
+                // of a face turned in the iterations, the step-start α_k,f
+                // is that of the other cell, and an empty cell beside a
+                // full one lost momentum at the full cell's fraction; the
+                // sink −Σ α_k,f ṁ_k then outweighed its time term, the
+                // diagonal fell to 1/250 of its neighbours' and the phase
+                // velocity ran away within one step (the turbulent pipe
+                // at 0.514 s, ahead of the gas front, with lift and
+                // turbulent dispersion turning the flux). The added
+                // inertia multiplies that flux by C_VM ρ_l/ρ_k, 400-800
+                // for gas in water, so this matters only with it; without
+                // virtual mass the step-start fractions stay (results bit
+                // for bit as before).)
+                let (ab, grad) = match which {
+                    Some(i) => (self.disp[i].alpha_b, self.disp[i].grad_alpha),
+                    None => (self.alpha_lb, self.disp[0].grad_alpha),
+                };
+                dev.lincomb(self.flux, 1.0 / ph.rho, f.mass_flux, 0.0, f.mass_flux)?;
+                dev.vof(
+                    VofOp::Faces,
+                    &VofBufs {
+                        flux: Some(self.flux),
+                        alpha: Some(ph.alpha),
+                        grad: Some(grad),
+                        alpha_b: Some(ab),
+                        scheme: foehncraft_kernels::vof::SCHEME_UPWIND,
+                        dt: 0.0,
+                        beta: 1.0,
+                        out: Some(self.tmp_f),
+                        ..Default::default()
+                    },
+                )?;
+                dev.product(ph.conv, 1.0, self.tmp_f, f.mass_flux)?;
+            } else {
+                dev.product(ph.conv, 1.0, ph.alpha_f, f.mass_flux)?;
+            }
             // (the virtual mass, MP5a: the phase's own acceleration is
             // implicit as added inertia C_VM ρ_l α_l α_d in the time term
             // and in the convecting flux: of the phase itself for a
             // dispersed phase, of the total dispersed fraction for the
             // liquid, whose flux carries 1 − α_l,f of it)
-            let vm = self.section.virtual_mass.unwrap_or(0.0);
             if vm > 0.0 {
                 match which {
                     Some(_) => {
@@ -1628,7 +1665,7 @@ impl TwoFluid {
                         dev.lincomb(ph.conv, 1.0, ph.conv, 1.0, self.flux)?;
                     }
                     None => {
-                        dev.product(self.flux, vm, ph.conv, ph.alpha_f)?;
+                        dev.product(self.flux, vm, ph.conv, self.tmp_f)?;
                         dev.lincomb(ph.conv, 1.0 + vm, ph.conv, -1.0, self.flux)?;
                     }
                 }
