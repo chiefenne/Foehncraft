@@ -338,7 +338,9 @@ the isentropic speed √(γ R T/M). Stage AS3 adds the boundaries of a
 high-speed flow (a total state at the inlet, a mass flow, supersonic
 outlets, non-reflecting ends) and the upwind-biased face density above
 Mach 0.9. Stage AS4b adds a real gas: the cubic equations of state of
-Peng–Robinson and Soave–Redlich–Kwong for one gas. Laminar, SIMPLEC, PISO
+Peng–Robinson and Soave–Redlich–Kwong for one gas; stage AS7 species
+mixtures and reacting flows, with the gas constant, c_p(T) and γ of the
+composition of every cell (hydrogen and air). Laminar, SIMPLEC, PISO
 and (stage AS1b) the coupled algorithm on the CPU, on one rank or several
 (stage AS4d), so far. The keys
 are on the
@@ -351,8 +353,9 @@ are on the
 [397i](../recipes/energy.md#all-speed-supersonic-inflow),
 [397j](../recipes/energy.md#all-speed-moving-mesh),
 [397k](../recipes/energy.md#all-speed-vessel),
-[397l](../recipes/energy.md#all-speed-ranks) and
-[397m](../recipes/energy.md#all-speed-real-gas); the method and what is
+[397l](../recipes/energy.md#all-speed-ranks),
+[397m](../recipes/energy.md#all-speed-real-gas) and
+[403a](../recipes/energy.md#all-speed-species); the method and what is
 still to come are in the [step
 page](../requirements/step33-all-speed-compressible.md).
 
@@ -382,6 +385,12 @@ page](../requirements/step33-all-speed-compressible.md).
 | `flow/real_gas_shock_tube_co2.toml` | 400 × 1 × 1 hexahedra (generated) | check V15 (c): carbon dioxide as a real gas (Peng–Robinson, c_p^ig = 900 J/(kg K)), 10 MPa and 420 K against 2 MPa and 320 K, hybrid flux, 500 steps of 2 µs: after 1 ms the mean differences from the exact Riemann solution of the same equation are 0.23 % (density), 0.37 % (velocity), 0.21 % (pressure), 0.16 % (temperature), 4.4158 MPa and 174.02 m/s between the waves (an ideal gas: 4.539 MPa, 189.8 m/s); every step converges (13 outer iterations in the mean), mass, total energy and the first law kept to 10⁻¹⁰; `--set materials.co2.density.form="soave-redlich-kwong"` takes the other equation; a minute | [gallery 397m](../gallery/energy.md#all-speed-real-gas), [recipe 397m](../recipes/energy.md#all-speed-real-gas) |
 | `flow/real_gas_nozzle_co2.toml` | `meshes/nozzle_row.su2`, 120 × 1 quadrilaterals | check V15 (c): carbon dioxide (Peng–Robinson, c_p^ig = 970 J/(kg K)) from 10 MPa and 500 K through the nozzle of `nozzle_shock` against 6.9 MPa, hybrid flux, steady: the mass flow 1.0 × 10⁻⁵ above the exact choked one (22 433 kg/(m² s), 5.0 % above the ideal gas), the shock 0.03 cells behind the exact 2.1016 l, the total pressure behind it to 3 × 10⁻⁴, Z = 0.926 at the throat; 414 outer iterations, a second | [gallery 397m](../gallery/energy.md#all-speed-real-gas), [recipe 397m](../recipes/energy.md#all-speed-real-gas) |
 | `flow/real_gas_nozzle_plane_co2.toml` | `meshes/nozzle_plane.su2`, 180 × 16 quadrilaterals | the CO2 nozzle as a plane flow with the hybrid flux: the mass flow 1.7 × 10⁻⁵ below the exact one, a straight shock near 2.1 l, the field `compressibility_factor` from 0.926 (throat) to 0.945 (behind the shock); 1185 outer iterations, 53 s | [gallery 397m](../gallery/energy.md#all-speed-real-gas) |
+| `flow/hydrogen_shock_tube.toml` | 400 × 1 × 1 hexahedra (generated) | check V16: a closed tube of 1 m, hydrogen at 10 bar against air (O₂ and N₂) at 1 bar, both at 300 K, one species mixture with its composition per cell; hybrid flux, Barth–Jespersen limiter of the mass fractions, 500 steps of 0.5 µs: after 0.25 ms the mean differences from the exact Riemann solution of two gases with c_p(T) (`tools/plot/two_gas_tube_exact.py`: 5.626 bar, 517.2 m/s, 559 K behind the shock) are 0.26 % (pressure), 0.28 % (velocity), 0.63 % (temperature), the shock 0.04 cells from its place, the mass fractions within [−3·10⁻¹³, 1]; the air next to the contact is up to 52 K too hot (section 9.12 of the step page); half a minute | [gallery 403a](../gallery/energy.md#all-speed-species), [recipe 403a](../recipes/energy.md#all-speed-species) |
+| `flow/hydrogen_closed_vessel.toml` | 10 × 1 × 1 hexahedra (generated), closed | check V12: lean hydrogen and air (equivalence ratio 0.5) at 1 000 K and 1 bar react by the hydrogen step of `jones-lindstedt-4` in a closed, rigid, adiabatic vessel, BDF1: 2 532.947 K, 231 628.5 Pa and Y_H2 = 2.1149·10⁻⁴ at the end, the exact equilibrium at the internal energy of the start (`tools/plot/closed_vessel_exact.py`) to 10⁻⁴ K, 4·10⁻⁸ and 5·10⁻⁷; elements to 10⁻⁶ | [gallery 403a](../gallery/energy.md#all-speed-species), [recipe 403a](../recipes/energy.md#all-speed-species) |
+| `flow/sound_pulse_hydrogen_air.toml` | 400 × 1 × 1 hexahedra (generated) | check V12: the pulse of `sound_pulse_tube.toml` in stoichiometric hydrogen and air (Y_H2 = 0.0285), no chemistry: it runs at the 408.78 m/s of the composition, velocity error 1.2·10⁻³ against d'Alembert's solution (air 1.0·10⁻³) | [gallery 403a](../gallery/energy.md#all-speed-species) |
+| `flow/hydrogen_bubble_shock.toml` | 200 × 45 × 1 hexahedra (generated), half a channel with a symmetry plane | a shock of Mach 1.22 in air hits a cylinder of hydrogen of 50 mm (the shock–bubble problem of Haas & Sturtevant 1987 with hydrogen): the cylinder rolls into a kidney; fields at 0.1, 0.2 and 0.3 ms; 300 steps of 1 µs, about eight minutes; no exact solution | [gallery 403a](../gallery/energy.md#all-speed-species) |
+| `flow/tmr_plate_sst_compressible.toml` | generated hex 2D on the TMR grid family of `tmr_plate_sst.toml`, level 1: 64 × 48 cells | the TMR flat plate in the all-speed form: air at 300 K and 1 bar at Mach 0.2 (Re = 5·10⁶/m), k-ω SST with `low-re` walls, SIMPLEC: C_f(0.97) 2.6579·10⁻³ against 2.6680·10⁻³ of the incompressible plate (−0.38 %), 639 iterations; at Mach 0.8 (test: viscosity and conductivity four times larger, coupled algorithm) the adiabatic wall at the recovery factor 0.876 and C_f/C_f,inc 0.9419 against 0.9418 of van Driest II | [gallery 403b](../gallery/energy.md#all-speed-turbulence), [recipe 403b](../recipes/energy.md#all-speed-turbulence) |
+| `flow/sajben_diffuser.toml` | `meshes/sajben.su2`, 364 × 80 quadrilaterals (written by `meshes/sajben.py` from the upper-wall points of the NASA NPARC archive; first cell 5 µm, lines normal to the upper wall, cells along the channel shortened where the wall curves) | check V4: the transonic diffuser of Bogar, Sajben & Kroutil (1983), total pressure 135 kPa and 277.8 K at the inlet, exit at 0.82 p₀ (weak shock; `--set boundary.outlet.pressure=97216.0` for the strong one at 0.72 p₀), k-ω SST with the automatic wall treatment, hybrid flux, SIMPLEC: normal shocks at x/h* = 1.68 and 2.43 with Mach 1.224 and 1.369 ahead, the strong one separates the upper layer from x/h* 2.17 to 6.59 (`tools/plot/sajben_diffuser.py --shock`); about 2 550 iterations, 12 minutes; not compared with the measurements | [gallery 403b](../gallery/energy.md#all-speed-turbulence), [recipe 403b](../recipes/energy.md#all-speed-turbulence) |
 
 ## Water and steam (IAPWS-IF97)
 

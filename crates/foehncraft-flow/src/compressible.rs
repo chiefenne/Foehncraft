@@ -225,6 +225,7 @@ use crate::case::FlowCase;
 use crate::density::{DensityModel, ThermodynamicPressure};
 use crate::device::Buf;
 use crate::diag::{self, Diagnostic};
+use crate::mixture_gas::Gas;
 use crate::simplec::{Algorithm, Flow};
 use anyhow::Result;
 use foehncraft_fv::disc::Discretisation;
@@ -1008,20 +1009,37 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                 "the Crank–Nicolson scheme yet; use bdf2 or bdf1",
                 "time.scheme",
             ))
-        } else if case.turbulence.model != crate::turbulence::TurbulenceModel::Laminar {
-            Some((
-                "a turbulence model yet (stage AS8); use model = \"laminar\"",
-                "turbulence.model",
-            ))
         } else if !case.regions.is_empty() {
             Some((
                 "regions (conjugate heat transfer, porous media, several fluids) yet",
                 "regions",
             ))
-        } else if case.species.is_some() || case.chemistry.is_some() {
-            Some(("species and reacting flows yet (stage AS7)", "species"))
+        } else if case
+            .species
+            .as_ref()
+            .is_some_and(|s| s.properties != crate::species::PropertyModel::Mixture)
+        {
+            // (stage AS7: γ, c_p and the enthalpy follow the composition)
+            Some((
+                "[species] properties = \"fluid\": the ratio of the specific heats and the \
+                 enthalpy of the gas follow its composition; use properties = \"mixture\"",
+                "species.properties",
+            ))
+        } else if case.species.is_some() && !e.mixture_enthalpy {
+            Some((
+                "[energy] mixture_enthalpy = false: the total energy of a mixture is that of \
+                 h_s(T, Y); remove the key",
+                "energy.mixture_enthalpy",
+            ))
+        } else if case.chemistry.is_some() && case.run.backend != "cpu" {
+            Some((
+                "[chemistry] on a GPU backend yet: the reactor of a cell takes the local \
+                 pressure, which the GPU kernel of the chemistry does not have; run with \
+                 [run] backend = \"cpu\"",
+                "run.backend",
+            ))
         } else if crate::spray::parcels(case) || case.fog.is_some() {
-            Some(("sprays and fog yet (stage AS7)", "spray"))
+            Some(("sprays and fog yet (a later stage)", "spray"))
         } else if !case.vof.is_empty() || !case.two_fluid.is_empty() {
             Some((
                 "the volume of fluid or the two-fluid model (they stay on the incompressible form)",
@@ -1059,6 +1077,15 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             )
             .key("fluid.density"),
         ));
+    }
+    // a species mixture is an ideal gas (stage AS7): mixtures of a real
+    // gas need mixing rules of the cubic equations, a later stage
+    if curve.cubic().is_some() && case.species.is_some() {
+        return refuse(
+            "[species] with a cubic equation of state yet: a mixture is an ideal gas (the \
+             mixing rules of the cubic equations come with a later stage)",
+            "species",
+        );
     }
     // the boundaries (stage AS3)
     for (name, bc) in &case.boundary {
@@ -1170,6 +1197,8 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
             right_temperature,
             gas_constant,
             heat_capacity_ratio,
+            right_gas_constant,
+            right_heat_capacity_ratio,
             ..
         } = a
     {
@@ -1185,6 +1214,10 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
             ("right_pressure", right_pressure),
             ("right_temperature", right_temperature),
             ("gas_constant", gas_constant),
+            (
+                "right_gas_constant",
+                right_gas_constant.unwrap_or(gas_constant),
+            ),
         ] {
             crate::need!(
                 v > 0.0 && v.is_finite(),
@@ -1192,11 +1225,19 @@ pub fn validate_keys(case: &FlowCase) -> Result<()> {
                 "[analytic] {key} must be > 0"
             );
         }
-        crate::need!(
-            heat_capacity_ratio > 1.0 && heat_capacity_ratio.is_finite(),
-            CASE_RANGE,
-            "[analytic] heat_capacity_ratio must be > 1"
-        );
+        for (key, g) in [
+            ("heat_capacity_ratio", heat_capacity_ratio),
+            (
+                "right_heat_capacity_ratio",
+                right_heat_capacity_ratio.unwrap_or(heat_capacity_ratio),
+            ),
+        ] {
+            crate::need!(
+                g > 1.0 && g.is_finite(),
+                CASE_RANGE,
+                "[analytic] {key} must be > 1"
+            );
+        }
         crate::need!(
             a.star_velocity().is_some(),
             CASE_RANGE,
@@ -1706,9 +1747,16 @@ impl Flow {
             }
             return Ok(Some((cells, faces)));
         }
+        // (a species mixture, stage AS7: γ of the composition of each cell)
+        let link = self.scalars.as_ref().and_then(|s| s.species());
+        let h = self
+            .compressible
+            .as_deref()
+            .and_then(|st| st.enthalpy.as_ref());
         let gamma: Vec<f64> = (0..p.len())
-            .map(|c| match (den, t.get(c)) {
-                (Some(d), Some(&t)) => d.gamma(t),
+            .map(|c| match (den, h, t.get(c)) {
+                (Some(d), Some(h), Some(&t)) => Gas::new(d, h, link, None).gamma(c, t),
+                (Some(d), None, Some(&t)) => d.gamma(t),
                 _ => 1.0,
             })
             .collect();
@@ -2195,6 +2243,14 @@ impl Flow {
             (Some(gas), Some(h)) => Some(crate::real_gas::RealGas { gas, cp, h, p_op }),
             _ => None,
         };
+        // (a species mixture, stage AS7: γ, R/M and c_p of the composition
+        // of each face and cell)
+        let link = self.scalars.as_ref().and_then(|s| s.species());
+        let ideal = enthalpy.as_ref().map(|h| Gas::new(den, h, link, None));
+        let gamma_r = |fb: usize, t0: f64| match &ideal {
+            Some(g) => (g.gamma_face(fb, t0), g.r_face(fb)),
+            None => (den.gamma(t0), r_gas),
+        };
         // the total states of a real gas with their sonic points (one per
         // boundary value)
         let mut totals: Vec<(f64, f64, crate::real_gas::Total, crate::real_gas::Point)> =
@@ -2235,13 +2291,13 @@ impl Flow {
                 };
                 return Ok::<_, anyhow::Error>((pt.t, pt.p - p_op, pt.speed, choked));
             }
-            let gamma = den.gamma(t0);
-            let (mach, choked) = inflow_mach(-m[fa] / area, p0, t0, gamma, r_gas);
+            let (gamma, r_face) = gamma_r(fa - ni, t0);
+            let (mach, choked) = inflow_mach(-m[fa] / area, p0, t0, gamma, r_face);
             *last += weight * (mach - *last);
             let mach = *last;
             let x = 1.0 + 0.5 * (gamma - 1.0) * mach * mach;
             let tb = t0 / x;
-            let speed = mach * (gamma * r_gas * tb).sqrt();
+            let speed = mach * (gamma * r_face * tb).sqrt();
             Ok((
                 tb,
                 p0 * x.powf(-gamma / (gamma - 1.0)) - p_op,
@@ -2272,7 +2328,11 @@ impl Flow {
                     let x = if real.is_some() {
                         1.0 + 0.5 * (gamma_o - 1.0) * un * un / (c_o * c_o)
                     } else {
-                        1.0 + un * un / (2.0 * cp.at(t[o]) * t[o])
+                        let cp_o = match &ideal {
+                            Some(g) => g.cp(o, t[o]),
+                            None => cp.at(t[o]),
+                        };
+                        1.0 + un * un / (2.0 * cp_o * t[o])
                     };
                     p0 * x.powf(-gamma_o / (gamma_o - 1.0)) - p_op
                 };
@@ -2398,6 +2458,9 @@ impl Flow {
             return Ok(());
         };
         let p_op = st.p_op;
+        let enthalpy = st.enthalpy.clone();
+        let link = self.scalars.as_ref().and_then(|s| s.species());
+        let ideal = enthalpy.as_ref().map(|h| Gas::new(den, h, link, None));
         let (d, ub) = (&self.disc, &self.bc.ub);
         let ni = d.n_interior;
         let comm = self.dev.comm();
@@ -2424,7 +2487,12 @@ impl Flow {
                         };
                         un / s.sound_speed(den.specific_heat().at(tb[fb]), r_gas)
                     }
-                    None => un / (den.gamma(tb[fb]) * r_gas * tb[fb]).sqrt(),
+                    // (a species mixture, stage AS7: γ and R/M of the
+                    // composition of the face)
+                    None => match &ideal {
+                        Some(g) => un / (g.gamma_face(fb, tb[fb]) * g.r_face(fb) * tb[fb]).sqrt(),
+                        None => un / (den.gamma(tb[fb]) * r_gas * tb[fb]).sqrt(),
+                    },
                 };
                 e.mach[k] = mach;
                 if mach >= 1.0 {
@@ -2611,6 +2679,14 @@ impl Flow {
         // ∫ c_p/T dT from the reference temperature: exact for a constant
         // c_p, Simpson's rule on eight intervals otherwise
         let entropy_t = |t: f64| crate::real_gas::entropy_t(cp, t);
+        // (a species mixture, stage AS7: γ, h_s and s of the composition of
+        // each cell, s with the entropy of mixing)
+        let gas = Gas::new(
+            den,
+            h,
+            self.scalars.as_ref().and_then(|s| s.species()),
+            None,
+        );
         let mut out: Vec<(String, Vec<f64>)> = [
             "mach",
             "sound_speed",
@@ -2637,11 +2713,16 @@ impl Flow {
                 ),
                 (Some(_), None) => (f64::NAN, f64::NAN, f64::NAN, f64::NAN),
                 (None, _) => (
-                    (den.gamma(t[c]) * pa / rho).sqrt(),
+                    (gas.gamma(c, t[c]) * pa / rho).sqrt(),
                     rho / pa,
-                    h.at(t[c]),
+                    gas.h(c, t[c]),
                     0.0,
                 ),
+            };
+            let entropy = if cubic.is_some() {
+                entropy_t(t[c]) - r_gas * (pa / st.p_op).ln() + s_dep
+            } else {
+                gas.entropy(c, t[c], pa, st.p_op)
             };
             let values = [
                 (2.0 * k[c]).sqrt() / sound,
@@ -2649,7 +2730,7 @@ impl Flow {
                 psi,
                 hs - pa / rho + k[c],
                 hs + k[c],
-                entropy_t(t[c]) - r_gas * (pa / st.p_op).ln() + s_dep,
+                entropy,
             ];
             for (o, v) in out.iter_mut().zip(values) {
                 o.1.push(v);
@@ -2749,6 +2830,13 @@ impl Flow {
         };
         let volume = volume.unwrap_or(&self.disc.cell_volume);
         let mut sum = foehncraft_core::exact::ExactSum::new();
+        // (a species mixture, stage AS7: h_s(T, Y) of each cell)
+        let gas = Gas::new(
+            den,
+            h,
+            self.scalars.as_ref().and_then(|s| s.species()),
+            None,
+        );
         // (a real gas, stage AS4b: with the departure of its enthalpy)
         let dep = |c: usize| match den.cubic() {
             Some(g) => g
@@ -2757,7 +2845,7 @@ impl Flow {
             None => 0.0,
         };
         for c in 0..nc {
-            sum.add(volume[c] * (den.rho[c] * (h.at(t[c]) + dep(c) + k[c]) - (st.p_op + p[c])));
+            sum.add(volume[c] * (den.rho[c] * (gas.h(c, t[c]) + dep(c) + k[c]) - (st.p_op + p[c])));
         }
         // (of all ranks)
         Ok(Some(match self.dev.comm() {
@@ -2826,9 +2914,21 @@ impl Flow {
             ]),
             _ => None,
         };
+        // a species mixture (stage AS7): the fractions of the old levels,
+        // with which the energy equation stores h_s(T, Y) (D150 for
+        // mixtures)
+        let y_old = match (self.density_time, self.scalars.as_ref()) {
+            (Some(_), Some(sc)) => sc.species_old_levels(self.dev.as_mut())?,
+            _ => None,
+        };
         let (Some(st), Some(den)) = (self.compressible.as_deref(), self.density.as_deref()) else {
             return Ok(None);
         };
+        let link = self.scalars.as_ref().and_then(|s| s.species());
+        let gas = st
+            .enthalpy
+            .as_ref()
+            .map(|h| Gas::new(den, h, link, y_old.as_ref()));
         let d = &self.disc;
         let kin = |c: usize| 0.5 * (u[0][c] * u[0][c] + u[1][c] * u[1][c] + u[2][c] * u[2][c]);
         // the kinetic energy on the faces takes the scheme of the enthalpy
@@ -3033,7 +3133,7 @@ impl Flow {
             self.density_time,
             st.levels.as_ref(),
             den.old.as_ref(),
-            st.enthalpy.as_ref(),
+            gas.as_ref(),
             t_old.as_ref(),
         ) {
             // the coefficients of the levels n and n − 1 (a holds −a₁, −a₂)
@@ -3049,13 +3149,15 @@ impl Flow {
                 (Some(_), Some(gas)) => Some(departure_levels(gas, st.p_op, &l.p, t_old, &b, nc)?),
                 _ => None,
             };
+            // (a species mixture, stage AS7: h_s(T, Y) with the
+            // composition of each level)
             let hr = |c: usize, x: f64| match &dep {
-                Some(dx) => h.at(x) + dx.cell[c],
-                None => h.at(x),
+                Some(dx) => h.h(c, x) + dx.cell[c],
+                None => h.h(c, x),
             };
             let hr_old = |i: usize, c: usize, x: f64| match &dep_old {
-                Some(o) => h.at(x) + o[i][c],
-                None => h.at(x),
+                Some(o) => h.h_old(i, c, x) + o[i][c],
+                None => h.h_old(i, c, x),
             };
             match moving {
                 None => {
@@ -3077,8 +3179,9 @@ impl Flow {
                                 * (den.rho[c] - old[i][c])
                                 * (hr_old(i, c, t_old[i][c]) - h0 + l.k[i][c] - k0);
                             mk += bi * old[i][c] * l.k[i][c];
-                            cross_h +=
-                                bi * (den.rho[c] - old[i][c]) * (h.at(t_old[i][c]) - h.at(t[c]));
+                            cross_h += bi
+                                * (den.rho[c] - old[i][c])
+                                * (h.h_old(i, c, t_old[i][c]) - h.h(c, t[c]));
                         }
                         let v = d.cell_volume[c];
                         q[c] += v * (dp - den.rho[c] * dk + cross) / dt;
@@ -3129,7 +3232,8 @@ impl Flow {
                                 * (mass - mass_i)
                                 * (hr_old(i, c, t_old[i][c]) - h0 + l.k[i][c] - k0);
                             mk += bi * mass_i * l.k[i][c];
-                            cross_h += bi * (mass - mass_i) * (h.at(t_old[i][c]) - h.at(t[c]));
+                            cross_h +=
+                                bi * (mass - mass_i) * (h.h_old(i, c, t_old[i][c]) - h.h(c, t[c]));
                         }
                         q[c] += (dpv - mass * dk + cross) / dt;
                         p_storage.add(dpv / dt);
@@ -3261,11 +3365,22 @@ impl Flow {
             }
             return self.dev.upload(phi, &t);
         }
+        // (a species mixture, stage AS7: γ of the composition of the cell,
+        // frozen over the correction)
+        let link = self.scalars.as_ref().and_then(|s| s.species());
+        let h = self
+            .compressible
+            .as_deref()
+            .and_then(|st| st.enthalpy.as_ref());
+        let gas = h.map(|h| Gas::new(den, h, link, None));
         for c in 0..self.disc.n_cells {
             let new = p_op + p[c];
             let old = new - alpha_p * pc[c];
             if old > 0.0 && new > 0.0 {
-                let gamma = den.gamma(t[c]);
+                let gamma = match &gas {
+                    Some(g) => g.gamma(c, t[c]),
+                    None => den.gamma(t[c]),
+                };
                 t[c] *= (new / old).powf((gamma - 1.0) / gamma);
             }
         }
@@ -4309,6 +4424,73 @@ impl Flow {
         self.dev.upload(m, &v)
     }
 
+    /// The absolute pressure p_op + p (Pa) of every own cell at the last
+    /// density refresh (`None` without the all-speed form): the pressure
+    /// of the reactor of a cell (stage AS7).
+    pub(crate) fn compressible_cell_pressure(&self) -> Option<Vec<f64>> {
+        let st = self.compressible.as_deref()?;
+        let nc = self.disc.n_cells;
+        (st.p_abs.len() >= nc).then(|| st.p_abs[..nc].to_vec())
+    }
+
+    /// (ρ_k − ρ)/(ρ Δt) (1/s) per own cell of the density levels k = n and
+    /// n − 1 of a time step, with which the species rows store ρY
+    /// conservatively (stage AS7, [`crate::scalar::Scalars::set_species_storage`]);
+    /// `None` without species, outside a time step or on a deforming mesh.
+    pub(crate) fn compressible_species_storage(&self) -> Option<Vec<[f64; 2]>> {
+        self.scalars.as_ref()?.species()?;
+        self.compressible.as_deref()?;
+        let (_, dt) = self.density_time?;
+        // a deforming mesh stores ρ V of each level with its own volume:
+        // not covered (its rows store as before)
+        if self.grid.as_deref().is_some_and(|g| !g.rate.is_empty()) {
+            return None;
+        }
+        let den = self.density.as_deref()?;
+        let old = den.old.as_ref()?;
+        let nc = self.disc.n_cells;
+        if den.rho.len() < nc || old[0].len() < nc || old[1].len() < nc || dt <= 0.0 {
+            return None;
+        }
+        Some(
+            (0..nc)
+                .map(|c| {
+                    let r = den.rho[c];
+                    [(old[0][c] - r) / (r * dt), (old[1][c] - r) / (r * dt)]
+                })
+                .collect(),
+        )
+    }
+
+    /// The coefficient k_f ρ̄ (kg/s) per interior face of the part
+    /// k_f ρ̄ (Y_P − Y_N) of the shock flux of each mass fraction of a
+    /// species mixture (stage AS7), with ρ̄ the mean density of the two
+    /// cells as in the energy part; `None` without species or without a
+    /// shock face.
+    pub(crate) fn compressible_shock_mass(&self) -> Option<Vec<f64>> {
+        self.scalars.as_ref()?.species()?;
+        let st = self.compressible.as_deref()?;
+        let den = self.density.as_deref()?;
+        let sh = st.shock.as_ref()?;
+        let d = &self.disc;
+        let ni = d.n_interior;
+        if sh.k.len() != ni || sh.faces == 0 {
+            return None;
+        }
+        Some(
+            sh.k.iter()
+                .enumerate()
+                .map(|(f, &k)| {
+                    if k == 0.0 {
+                        0.0
+                    } else {
+                        k * 0.5 * (den.rho[d.owner[f] as usize] + den.rho[d.neighbour[f] as usize])
+                    }
+                })
+                .collect(),
+        )
+    }
+
     /// The energy part of the shock flux: the explicit part
     /// k_f [−ρ̄ (K_N − K_P) + (p_N − p_P)] out of the owner as a source per
     /// cell (W) added to `q`, and the coefficient k_f ρ̄ c̄_p (W/K) of the
@@ -4326,7 +4508,14 @@ impl Flow {
         let st = self.compressible.as_deref()?;
         let den = self.density.as_deref()?;
         let sh = st.shock.as_ref()?;
-        let h = st.enthalpy.as_ref()?;
+        // (a species mixture, stage AS7: h_s(T, Y) and c_p(T, Y) of each
+        // cell)
+        let h = Gas::new(
+            den,
+            st.enthalpy.as_ref()?,
+            self.scalars.as_ref().and_then(|s| s.species()),
+            None,
+        );
         let d = &self.disc;
         let (nc, ni) = (d.n_cells, d.n_interior);
         if sh.k.len() != ni || sh.faces == 0 {
@@ -4360,8 +4549,8 @@ impl Flow {
             let dt = t[n] - t[o];
             // (a real gas, stage AS4b: h with its departure, and its c_p)
             let (ho, hn) = match dep {
-                Some(x) => (h.at(t[o]) + x.cell[o], h.at(t[n]) + x.cell[n]),
-                None => (h.at(t[o]), h.at(t[n])),
+                Some(x) => (h.h(o, t[o]) + x.cell[o], h.h(n, t[n]) + x.cell[n]),
+                None => (h.h(o, t[o]), h.h(n, t[n])),
             };
             let mean = match dep {
                 // a real gas: h depends on the pressure as well, and the
@@ -4373,6 +4562,11 @@ impl Flow {
                 // and the explicit part is exact at convergence with any
                 // coefficient
                 Some(x) => cp.at(0.5 * (t[o] + t[n])) * 0.5 * (x.capacity[o] + x.capacity[n]),
+                // a species mixture (stage AS7): h also follows the
+                // composition, and the secant takes any size and sign
+                // where the composition jumps across the face; the mean
+                // c_p of the two cells
+                None if h.is_mixture() => 0.5 * (h.cp(o, t[o]) + h.cp(n, t[n])),
                 None if dt.abs() > 1e-9 * t[o].abs() => (hn - ho) / dt,
                 None => cp.at(0.5 * (t[o] + t[n])),
             };
@@ -4423,7 +4617,9 @@ pub struct Summary {
     /// that circulates in it, Σ ρ|u|V/L with the largest extent L of the
     /// domain along an axis: once its flow has become steady, the storage
     /// of the cells is what the outer iterations left open, and no flow
-    /// crosses a boundary (stage AS4c).
+    /// crosses a boundary (stage AS4c). A fourth scale is a floor of
+    /// 10⁻⁶ of the mass in the domain per time step: a closed vessel at
+    /// rest has neither flows nor storage beyond round-off (stage AS7).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub continuity: Option<f64>,
     /// Pressure solves with BiCGStab and their iterations.
@@ -4597,12 +4793,16 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
                 (Some(g), Some(o)) => g.mass_rate(den.volumes(), &den.rho, [&o[0], &o[1]], a, dt),
                 _ => den.mass_source(a, dt).unwrap_or_default(),
             };
-            let (mut net, mut flows, mut stored, mut moved) = (
+            let (mut net, mut flows, mut stored, mut moved, mut mass) = (
+                foehncraft_core::exact::ExactSum::new(),
                 foehncraft_core::exact::ExactSum::new(),
                 foehncraft_core::exact::ExactSum::new(),
                 foehncraft_core::exact::ExactSum::new(),
                 foehncraft_core::exact::ExactSum::new(),
             );
+            for (&r, &v) in den.rho.iter().zip(den.volumes()) {
+                mass.add(r * v);
+            }
             let ni = fl.disc.n_interior;
             for (fb, &m) in boundary.iter().enumerate() {
                 let m = match moving {
@@ -4625,13 +4825,17 @@ pub(crate) fn summary(fl: &mut Flow) -> Result<Option<Summary>> {
                 }
                 _ => None,
             };
-            let sums = [net, flows, stored, moved];
+            let sums = [net, flows, stored, moved, mass];
             let sums = match &comm {
                 Some(comm) => comm.sum_exact_many(&sums),
                 None => sums.iter().map(|s| s.value()).collect(),
             };
             let circulating = extent.map_or(0.0, |l| sums[3] / l);
-            let scale = sums[1].max(sums[2]).max(circulating);
+            // a floor of 10⁻⁶ of the mass per time step: a closed vessel
+            // at rest (stage AS7, V12) has no flow to scale with, and its
+            // storage is round-off over round-off
+            let resting = if dt > 0.0 { 1e-6 * sums[4] / dt } else { 0.0 };
+            let scale = sums[1].max(sums[2]).max(circulating).max(resting);
             Some(if scale > 0.0 { sums[0] / scale } else { 0.0 })
         }
         None => None,

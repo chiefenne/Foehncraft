@@ -1981,7 +1981,11 @@ fn run_one<F: FnMut(&str)>(
                         z: vec![u0[2]; nc],
                     },
                     vec![
-                        if reference_cell.is_some() {
+                        // (a closed domain of the all-speed form has no
+                        // reference cell, BC015: its pressure level is that
+                        // of its mass, so the start pressure gives the mass;
+                        // stage AS7, the closed vessel V12)
+                        if reference_cell.is_some() && !crate::compressible::wanted(&case) {
                             case.pressure.reference_value
                         } else {
                             case.initial.pressure
@@ -4303,14 +4307,15 @@ fn run_one<F: FnMut(&str)>(
         _ if vof_volume.is_some() => vof_volume.unwrap_or(0.0),
         // two phases (MP3): the volume account of both
         _ if sol.phys.two_fluid_volume.is_some() => sol.phys.two_fluid_volume.unwrap_or(0.0),
-        (Some(b), true) => b.mass.relative,
         // the all-speed form (step 33): the gas stores mass, the check is
         // the continuity of the last step with the weights of its time
-        // scheme
+        // scheme (also with reactions, stage AS7: the mass account of the
+        // ledger has no scale in a closed vessel at rest)
         _ if density.as_ref().is_some_and(|d| d.compressible.is_some()) => density
             .as_ref()
             .and_then(|d| d.compressible.as_ref()?.continuity)
             .unwrap_or(0.0),
+        (Some(b), true) => b.mass.relative,
         _ if big > 0.0 => total / big,
         _ => 0.0,
     };

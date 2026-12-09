@@ -1198,7 +1198,7 @@
    "gaps": [
     "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact) and the shock tubes of compressible.hybrid_flux (exact)",
     "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
-    "laminar: turbulence, gravity, regions, species, sprays, immersed bodies, radiation and motion bundles of several epochs are refused (CMP001, CMP002)",
+    "laminar: turbulence, gravity, regions, sprays and fog, immersed bodies, radiation and motion bundles of several epochs are refused (CMP001, CMP002); species mixtures and reacting flows run since stage AS7 (compressible.species)",
     "stage AS5: on a GPU (cuda, hip) on one rank only, with the compressible terms assembled on the host (a download and an upload per pressure matrix): small cases are slower than on the CPU (on a Colab L4 the vessel of 180 cells 720 s against 66 s, the Sod tube 110 s against 29 s); the wedge on 86 400 cells is 3 to 5 times faster (35 s against 106 s, and 47 s against 249 s on another Colab machine)",
     "stage AS5: where the switch of the shock flux flips in some cells, CPU and GPU differ as much as two CPU runs whose inputs differ in the last bit, and such runs are judged by their exact solutions only (tools/check/gpu_same.py counts the cells): the pushed piston 10⁻² of the range in about 10 of 400 cells; the steady wedge, whose blending is held, up to 0.26 of the range in 1000 of 5400 cells near the shock, with p₂/p₁ 1.7066 or 1.7070 and Mach 1.6399 or 1.6394 against the exact 1.7065 and 1.6406: the field of a steady run with a held blending depends on its path",
     "stage AS5: the GPU check ran on Colab, not on the T4: the first run, on an L4 (sm_89), passed 14 of 16 steps, the two others (wedge, piston) failed on the band of the field comparison and on a step mass account at the warning level, both fixed in the check and the case; the second Colab run (2026-12-06) passed all 16 steps (switch flipped in 545 cells of the wedge and 12 of the piston, both in the bands of their exact solutions)",
@@ -1369,6 +1369,56 @@
     "mach": [
      0.0,
      2.0
+    ]
+   }
+  },
+  {
+   "id": "compressible.species",
+   "title": "Species mixtures and reacting flows in the all-speed form: the gas of the composition of every cell (stage AS7)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "a layer where hydrogen and air mix comes out about 50 K too hot (step page section 9.12)",
+    "where two gases of very different density mix, the second-order face values of the temperature and of the mass fractions do not carry the enthalpy the species carry: a hydrogen–air contact moved at 100 m/s leaves the air next to it 48 K too hot (608 K for 560 K) with pressure wiggles of ±1 %, and the mixing layer of the hydrogen cylinder is up to 32 K hotter than both gases; first-order face values remove it and smear the contact",
+    "the contact of the two-gas tube is smeared over about five cells (the middle of the hydrogen mass fraction 2.7 cells behind the exact place, of its mole fraction 1.8 cells ahead)",
+    "the chemistry at the local pressure runs on the CPU only ([chemistry] with a GPU backend is refused, CMP001); sprays and fog and mixtures of real gases are refused; species with a turbulence model (allowed since stage AS8) have no check yet",
+    "a reaction faster than the time step needs BDF1: with BDF2 the closed vessel ended 159 K too hot, 9 % above its pressure",
+    "molecular diffusion with Schmidt or Lewis numbers per species only: mixture-averaged diffusion coefficients come with the hydrogen stage H0 (D432)",
+    "on a deforming mesh the species rows store ρY as in the low-Mach form (not exactly conservative where the density changes fast)",
+    "the first acoustic mode of a cylinder (check V12) was not run; the pulse checks the same speed of sound"
+   ],
+   "range": {
+    "mach": [
+     0.0,
+     1.2
+    ]
+   }
+  },
+  {
+   "id": "compressible.turbulence",
+   "title": "RANS turbulence models in the all-speed form: the static pressure, the viscous heating of the turbulent layer (stage AS8)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "gaps written"
+   ],
+   "gaps": [
+    "the comparison of the diffuser with the measured wall pressures and shock positions of Bogar, Sajben & Kroutil was not made: the data stay out of the repository and the comparison waits for the maintainer's decision (A10 of the step page)",
+    "the term ⅔ρk of the Boussinesq relation is left out (the all-speed form solves the static pressure, TMR variant SSTm): up to 1.6 % of the total pressure in the shear layer of the strong-shock diffuser",
+    "the recovery factor of the plate at Mach 0.8 is 2.3 % below Pr^⅓ (0.8756 for 0.896)",
+    "wall functions with the compressible log law (van Driest velocity) are not built: the log law of the automatic and wall-function treatments takes the density and viscosity of the wall cell; the checks integrate to the wall (y⁺ ≤ 4)",
+    "no compressibility corrections of the k equation (dilatation dissipation, pressure dilatation): layers and mixing layers above about Mach 3 are not covered",
+    "SIMPLEC does not converge on the plate at Mach 0.8 (the coupled algorithm does), and the coupled algorithm stops the diffuser with NaN in its fifth iteration (SIMPLEC runs it)",
+    "thin wall cells along a curved wall need cells along the wall of at most √(first/κ) and lines normal to the wall; vertical lines diverged in the first iterations (docs/pitfalls.md)",
+    "not run on several ranks or on the GPU; the shock is smeared over about six cells"
+   ],
+   "range": {
+    "mach": [
+     0.0,
+     1.4
     ]
    }
   },

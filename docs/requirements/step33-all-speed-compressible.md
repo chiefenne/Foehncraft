@@ -215,10 +215,12 @@ the first milestone (risk A13).
 ### 3.8 What follows the first milestone
 
 Species, reacting flows and sprays on the compressible density (AS7:
-the mixture density and the chemistry sub-step take the local pressure;
-the parcel energy source includes the kinetic energy); turbulence items
-(AS8: wall functions with a density change, viscous heating in the total
-energy, the strong-shock diffuser); the under-expanded jet and the poppet
+the mixture density and the chemistry sub-step take the local pressure,
+built 2026-12-09, section 9.12; the parcel energy source with the
+kinetic energy, for sprays, moved later); turbulence (AS8: the RANS
+models, the viscous heating of the turbulent layer, the weak- and
+strong-shock diffuser, built 2026-12-09, section 9.13; wall functions
+with the compressible log law moved later); the under-expanded jet and the poppet
 valve (AS9); far field, plenum, liquids with a sound speed and the
 semi-implicit variant (AS10). The volume of fluid and the two-fluid model
 stay on the incompressible and low-Mach forms.
@@ -275,6 +277,8 @@ every case runs bit for bit as before (D418).
 | `compressible.flux` | `"pressure-based"` (default), `"hybrid"` | AS3b | `hybrid`: the shock flux of D414 at the faces of shock cells (section 9.5); elsewhere, and in a run without a shock, the pressure-based flux bit for bit. The default stays `"pressure-based"` until the maintainer decides with the numbers of section 9.5 |
 | `compressible.blending_threshold` | number > 0 | AS3b | with `flux = "hybrid"` only: the value of the pressure switch at which the shock flux starts; it is full at twice the value. Default 0.005, fixed with V2, V3 and V6 |
 | `analytic.type = "shock-tube"` | `position` (m), `left_pressure`, `right_pressure` (Pa, absolute), `left_temperature`, `right_temperature` (K), `left_velocity`, `right_velocity` (m/s, default 0), `gas_constant` (J/(kg K)), `heat_capacity_ratio` | AS3b | the exact solution of the Riemann problem of an ideal gas with constant heat capacities (Toro 2009, chapter 4), along x: start field (`[initial] from_analytic = true` sets pressure, velocity and temperature) and reference of the error norms (check V2). All-speed form only |
+| `analytic.right_gas_constant`, `analytic.right_heat_capacity_ratio` | numbers, J/(kg K) and – | AS7 | with `type = "shock-tube"`: the gas on the right of `position`, when it is another gas (default: `gas_constant` and `heat_capacity_ratio` on both sides); the exact solution is then the Riemann problem of two gases |
+| `analytic.density` of `type = "sound-pulse"` | number, kg/m³ | AS7 | the density of the gas at rest, when it is not that of the fluid (a species mixture); it scales the velocity of the pulse, Δp/(ρ c) |
 | `[materials.<name>] density.form` | adds `"peng-robinson"`, `"soave-redlich-kwong"`, `"table-pt"` | AS4b | the equation of state of a real gas, with the critical data of the material (`critical_temperature`, `critical_pressure`, `acentric_factor`), or a table in (p, T) |
 
 ## 7. Diagnostics (`CMP`)
@@ -341,6 +345,8 @@ builds the feature (a row is never written before its evidence exists):
 | `compressible.hybrid_flux` | Hybrid central shock flux | AS3b | mach |
 | `compressible.moving_mesh` | All-speed form on deforming meshes, wall work | AS4 | mach |
 | `compressible.real_gas` | Cubic equations of state and (p, T) tables of the gas | AS4b | mach (the pressure and temperature range of the property data: `CMP009`) |
+| `compressible.species` | Species mixtures and reacting flows in the all-speed form | AS7 | mach |
+| `compressible.turbulence` | RANS turbulence models in the all-speed form | AS8 | mach |
 
 ## 9. Stages
 
@@ -369,8 +375,8 @@ its steps to it.
 | AS4d | Several ranks: the face density, the shock sensor and the shock flux across rank borders, the sums of the ledger parts, the restart section gathered and scattered; every check of the stages before on two and on four ranks against one (section 9.9) | the cases of V1 to V8 on ranks | built 2026-12-05, waits for the maintainer's test |
 | AS4b | Real gas (D417): the cubic equations of Peng–Robinson and Soave–Redlich–Kwong for one gas in the all-speed form, with the departure functions in the total energy, the boundaries on the isentrope of the real gas and the first-law table (section 9.10). Property tables in (p, T), the transport properties at high pressure and the throttling check V15 (d) moved to a later stage | V15 (a) to (c) | built 2026-12-05, waits for the maintainer's test |
 | AS5 | GPU backends on one rank, the compressible terms assembled on the host; parity with the CPU (to rounding) and the timing on the T4; the pressure preconditioner and the iterations of a solve chosen by the solver (section 9.11). Device kernels for the compressible terms and GPUs on ranks moved to a later stage | V13 | built 2026-12-05; the maintainer's Mac check passed all 67 steps and his second Colab GPU run all 16 (2026-12-06); merged into dev-integration |
-| AS7 | Species, reacting flows and sprays on the compressible density | V12 | later |
-| AS8 | Turbulence items: wall functions with a density change, viscous heating in the total energy, the strong-shock diffuser | V4 strong | later |
+| AS7 | Species and reacting flows on the compressible density: the gas constant, c_p(T), γ and h_s of the composition of every cell, the mass fractions through the shock flux, the reactor of a cell at its own pressure; the exact Riemann problem of two gases (section 9.12). Sprays and fog, the chemistry on the GPU and mixtures of real gases moved to a later stage | V12, V16 | built 2026-12-09, waits for the maintainer's test |
+| AS8 | Turbulence in the all-speed form: the RANS models with the static pressure (⅔ρk left out), the viscous heating of the turbulent layer in the total energy, flat plates at Mach 0.2 and 0.8, the transonic diffuser with weak and strong shock (section 9.13). Wall functions with the compressible log law and compressibility corrections of the k equation moved to a later stage | V4 weak and strong (numbers of the code; the comparison with the measurements waits for the maintainer, A10) | built 2026-12-09, waits for the maintainer's test |
 | AS9 | Under-expanded jet; poppet valve on a flow bench and in blow-down (needs the engine mesher) | V9, V10 | not sized yet |
 | AS10 | Far field, plenum, liquids with a sound speed (water hammer), the semi-implicit variant | V11 | not sized yet |
 
@@ -1701,6 +1707,261 @@ here, and on his Mac (all 67 steps of the check, 2026-12-06).
   the stretched cells of 9.2 were not run again), the real-gas kernel
   on the device.
 
+### 9.12 Stage AS7 as built (2026-12-09)
+
+A species mixture runs in the all-speed form, with and without reacting
+flows: `[species]` with `properties = "mixture"` (the default) beside
+`[energy] density = "compressible"` (CMP001 before), and `[chemistry]`
+with it. Hydrogen is the gas of the checks (the hydrogen plan, D430 to
+D437, starts from this stage). Sprays and fog stay refused.
+
+- **The gas of every cell.** `mixture_gas::Gas` gives per cell and per
+  boundary face R/M = R Σ Y_i/M_i, c_p(T, Y) = Σ Y_i c_p,i(T),
+  h_s(T, Y) = Σ Y_i h_s,i(T), γ = c_p/(c_p − R/M) and the entropy with
+  the entropy of mixing, from the NASA-7 polynomials of the species data
+  (GRI-Mech 3.0). Everything that took γ, R or c_p of the one gas takes
+  them from the composition: the speed of sound, the Mach number, both
+  Courant numbers, the shock sensor and the wave speed of the shock flux,
+  the static state of a total-pressure inlet, the total pressure of an
+  outlet, the isentropic compressibility of a time step and the fields
+  of section 8. Hydrogen at 300 K has γ = 1.41 and c = 1 320 m/s, its
+  burnt mixture with air at 2 400 K γ ≈ 1.24. The density is that of the
+  furnace stage SF1 (the molar factor M/M_fluid) times the pressure
+  factor of AS1.
+- **Total energy of a mixture.** The energy equation keeps its sensible
+  enthalpy h_s(T, Y) (the h-form of D150 for mixtures, 387e); the total
+  energy stores ρ (h_s + k) − p with the composition of each time level
+  (the mass fractions of the levels n and n − 1 come from the species
+  fields). The heat of reaction enters as the heat release of the
+  chemistry sub-step (387d), which turns chemical into sensible
+  enthalpy, so the total energy of a closed vessel stays while its
+  temperature rises. `[energy] mixture_enthalpy = false` is refused
+  (CMP001).
+- **Species through the shock flux.** At the faces of shock cells the
+  hybrid flux adds k ρ̄ (Y_P − Y_N) to each mass fraction, implicit in
+  its row, so that ρY has the flux that ρ, ρu and ρE have (the mass part
+  carries the upwind Y). The coefficient is positive on both sides and
+  keeps 0 ≤ Y ≤ 1. The energy part of the shock flux takes the mean c_p
+  of the two cells where the composition jumps: the secant
+  (h_N − h_P)/(T_N − T_P) takes any size and sign there, as for the real
+  gas of AS4b.
+- **Chemistry at the local pressure.** The reactor of each cell runs at
+  the absolute pressure of that cell (`react_cpu_at`), not at the
+  operating pressure: a closed vessel that burns rises to 2.3 bar. CPU
+  only; the GPU kernel of the chemistry has one pressure, so
+  `[chemistry]` with a GPU backend is refused (CMP001).
+- **Refused (CMP001), with the key in the message:**
+  `species.properties = "fluid"` (γ and h would not follow the
+  composition), `energy.mixture_enthalpy = false`, `run.backend` other
+  than `cpu` with `[chemistry]`, sprays and fog. A species mixture with a
+  cubic equation of state stops at SPE001 (a mixture is an ideal gas;
+  mixing rules later). Turbulence stays refused until AS8.
+- **Exact solutions.** `[analytic] type = "shock-tube"` takes another
+  gas on the right (`right_gas_constant`, `right_heat_capacity_ratio`):
+  the Riemann problem of two gases with constant heat capacities (Toro
+  2009, chapter 4, with γ_L and γ_R), the start field of the tube.
+  `tools/plot/two_gas_tube_exact.py` solves it with c_p(T) of the
+  species (thermally perfect: the Riemann invariant ∫ c_p/(c T) dT
+  through the rarefaction, the Rankine–Hugoniot relations with h(T) at
+  the shock) and compares a run with it.
+  `tools/plot/closed_vessel_exact.py` gives the end state of a closed
+  vessel: the temperature and composition at which H₂ + ½ O₂ ⇌ H₂O
+  stands in equilibrium (K_c from the NASA Gibbs energies) with the
+  internal energy, mass and volume of the start. `[analytic] type =
+  "sound-pulse"` takes `density`, for a gas whose density is not that of
+  the fluid.
+- **Two hydrogen checks, V16 and V12.** The tube
+  `hydrogen_shock_tube.toml` (hydrogen at 10 bar against air at 1 bar,
+  300 K, 400 cells, hybrid flux, Barth–Jespersen limiter): after 0.25 ms
+  the mean differences from the exact solution with c_p(T) are 0.26 %
+  of the pressure, 0.28 % of the velocity and 0.63 % of the temperature
+  (5.626 bar and 517.2 m/s between the waves, a shock at 773.4 m/s that
+  heats the air to 559 K); the shock stands 0.04 cells from its place;
+  the middle of the jump of the hydrogen mass fraction lies 2.7 cells
+  behind the contact and that of its mole fraction 1.8 cells ahead (a
+  contact smeared over about five cells, with a density ratio of 14 the
+  two middles differ); the mass fractions stay in [−3·10⁻¹³, 1]; the
+  mass of the closed tube kept to 3·10⁻¹¹, its hydrogen and oxygen to
+  10⁻⁶ (summed along the line output), the total energy to 2·10⁻⁹; at
+  most 21 outer iterations a step, 29 s. The vessel
+  `hydrogen_closed_vessel.toml` (lean hydrogen and air, equivalence
+  ratio 0.5, 1 000 K and 1 bar, the hydrogen step of Jones–Lindstedt):
+  2 532.947 K, 231 628.5 Pa and Y_H2 = 2.1149·10⁻⁴ at the end, the exact
+  equilibrium to 1·10⁻⁴ K, 4·10⁻⁸ and 5·10⁻⁷; the elements H and O to
+  10⁻⁶, the mass to 10⁻¹², no failed reactor. The pulse
+  `sound_pulse_hydrogen_air.toml` (stoichiometric hydrogen and air, no
+  chemistry) runs at 408.78 m/s, the speed of sound of its composition
+  (18 % faster than in air): velocity error 1.2·10⁻³ against
+  d'Alembert's solution (air 1.0·10⁻³); at the speed of air the error is
+  above 0.3. The first acoustic mode of a cylinder (V12) was not run: the
+  pulse checks the same speed of sound.
+- **Found on the way.** (1) A closed domain of the all-speed form
+  started at the reference pressure, not at its `[initial] pressure`
+  (the vessel of 1 bar started at 1.01325 bar); it now starts at
+  `[initial] pressure`. (2) A vessel at rest has no flow through its
+  boundaries and nothing that circulates, so the continuity of the run
+  was scaled with zero and the run failed with "net mass flow": the
+  scale has a floor of 10⁻⁶ of the mass per time step. (3) BDF2 with a
+  reaction that uses up a species within one step: the source of the
+  reactor is held over the step, BDF2 overshoots, the mass fraction
+  falls below zero and the clipping of the reactor makes elements; the
+  vessel ended 159 K too hot with 9 % too much pressure. With BDF1 it
+  ends on the exact state (docs/pitfalls.md). (4) At a contact with a
+  density ratio of 14 the limiter of Venkatakrishnan let mass fractions
+  10⁻⁴ out of [0, 1], MLP 10⁻³; Barth–Jespersen (`[solver.scalar]
+  limiter`) keeps them to round-off. (5) The pressure-based flux
+  (without the shock flux) stops the hydrogen tube with CMP003. (6) The
+  species rows store ρ (a₀Y + a₁Yⁿ + a₂Yⁿ⁻¹) and take −Y ∇·ṁ with the
+  continuity of the step (the form of the low-Mach stages); their sum
+  differs from the change of ρY by Σ_k a_k (ρ_k − ρ)(Y_k − Y), small when
+  the density changes slowly, not where a shock meets a contact: the
+  tube gained 6·10⁻⁵ of its hydrogen and lost 3·10⁻⁵ of its oxygen
+  while its mass stayed to 3·10⁻¹¹. In the all-speed form the rows now
+  add that sum (implicit where it adds to the diagonal; a cell where the
+  bounded BDF2 falls back to first order takes BDF1): hydrogen and
+  oxygen to 4·10⁻¹⁰ (`Scalars::set_species_storage`). A deforming mesh
+  keeps the old form.
+- **Limit: too hot where two gases mix.** The face values of the
+  temperature and of the mass fractions are reconstructed one by one to
+  second order (each with its limiter), and the enthalpy the energy
+  equation convects is not the one the species carry. A hydrogen–air
+  contact at 1 bar moved at 100 m/s through the tube (hydrogen 300 K,
+  air 560 K) leaves the air next to it at 608 K, with ±1 % of pressure
+  and ±7 % of velocity around the contact; at equal temperatures ±1 %
+  of temperature, ±2 % of pressure, ±16 % of velocity. In the tube of
+  V16 the air next to the contact is 52 K too hot (611 K for 559 K), in
+  the hydrogen cylinder the cells with 5 to 20 % of hydrogen up to 32 K
+  hotter at 0.3 ms than any pure gas within three cells (half of them
+  more than 16 K). Barth–Jespersen on the temperature too does
+  not help (621 K); first-order face values of both remove it (the
+  temperature stays between those of the gases, pressure to 2·10⁻⁴) and
+  smear the contact. A consistent enthalpy flux of the species at such
+  contacts is the planned fix; it matters where hydrogen mixes with air
+  at speed (the supersonic hydrogen jets of the hydrogen plan, H6).
+- **Gallery case.** `hydrogen_bubble_shock.toml`: a shock of Mach 1.22
+  in air hits a cylinder of hydrogen of 50 mm (the shock–bubble problem
+  of Haas & Sturtevant 1987, with hydrogen for their helium); 200 × 45
+  cells on the half, 300 steps of 1 µs.
+- **Tests.** `riemann_solution_of_two_gases` (the exact solver against
+  the Rankine–Hugoniot relations and the isentrope of either gas),
+  `species_settings_are_checked`, `hydrogen_drives_a_shock_into_air`,
+  `closed_vessel_of_hydrogen_and_air_ends_in_equilibrium`,
+  `sound_pulse_in_hydrogen_and_air_runs_at_its_speed`, the unit tests of
+  `mixture_gas` (γ, R/M, h_s against the NASA polynomials; the entropy
+  of a mixture against ∫ c_p/T dT and its continuity at 1 000 K). The
+  hydrogen and oxygen of the closed tube are kept to 10⁻⁸ (measured
+  4·10⁻¹⁰). The check script has the steps of the tube and the vessel
+  against their exact tools.
+- **Moved.** Sprays and fog on the compressible density (the parcel
+  energy with the kinetic energy); the chemistry at the local pressure on
+  the GPU; mixtures of real gases; mixture-averaged diffusion
+  coefficients (the hydrogen stage H0, D432: the cases here use Schmidt
+  numbers, and the species transport of H0 serves both forms).
+
+### 9.13 Stage AS8 as built (2026-12-09)
+
+The RANS models run in the all-speed form: `[turbulence] model` =
+`k-omega-sst`, `k-epsilon` or `k-epsilon-zeta-f` beside `[energy] density
+= "compressible"` (CMP001 before). The checks use k-ω SST.
+
+- **The static pressure.** The low-Mach forms solve the modified
+  pressure p̂ = p + ⅔ρk (D130), which takes the isotropic part of the
+  Reynolds stress into the pressure. The all-speed form needs the static
+  pressure itself: the density ρ(p, T), the total state of the
+  boundaries, the total energy and the shock flux all take p. It solves p,
+  and the term ⅔ρk of the Boussinesq relation is left out of the momentum
+  and energy equations, which the NASA Turbulence Modeling Resource
+  allows ("sometimes ignored", the variant SSTm). In the diffuser below it
+  is at most 0.7 % of the total pressure (weak shock) and 1.6 % (in the
+  shear layer of the strong shock's separation). In the code
+  `Turbulence::modified_pressure_factor` is ⅔ in the low-Mach forms and 0
+  in the all-speed form; the pressure faces of the turbulence no longer
+  carry ⅔ρk there, and the field `modified_pressure` equals the pressure
+  (relative to the operating pressure, as before).
+- **Viscous heating and the turbulent heat flux.** The viscous work of
+  the total energy (AS2) takes μ_eff = μ + μ_t, and the energy equation
+  the turbulent conductivity c_p μ_t/Pr_t (`[energy] turbulent_prandtl`,
+  0.85): nothing new was needed. The production of k and ω is that of the
+  low-Mach forms (μ_t S², with the divergence part of S); compressibility
+  corrections of the k equation (dilatation dissipation, pressure
+  dilatation) are not built.
+- **Flat plate at Mach 0.2 and 0.8.** `tmr_plate_sst_compressible.toml`
+  is the TMR plate of `tmr_plate_sst.toml` (the same mesh, Re = 5·10⁶
+  per metre) in air at 300 K and 1 bar, with `low-re` walls. At M = 0.2
+  (SIMPLEC, 639 iterations) C_f at x = 0.97 m is 2.6579·10⁻³ against
+  2.6680·10⁻³ of the incompressible plate (−0.38 %). At M = 0.8 (the
+  viscosity and the conductivity four times larger, so that Re and Pr
+  stay) the adiabatic wall takes 333.58 K under an edge of 299.79 K and
+  278.53 m/s: a recovery factor of 0.8756 against Pr^⅓ = 0.896 (−2.3 %;
+  measured recovery factors of turbulent layers in air lie between 0.87
+  and 0.91). C_f falls to 2.5129·10⁻³, 0.9419 of the incompressible value;
+  the transformation of van Driest (II, in the form of Hopkins & Inouye
+  1971, with the wall temperature of the run, a constant viscosity and
+  C_f,inc = 0.455/ln²(0.06 Re_x)) gives 0.9418. SIMPLEC does not
+  converge at M = 0.8 (the residuals rise again after 400 iterations); the
+  coupled algorithm converges in 906.
+- **Transonic diffuser (V4).** `examples/meshes/sajben.py` writes the
+  diffuser of Bogar, Sajben & Kroutil (1983) from the 81 upper-wall
+  points of the NASA NPARC Alliance Validation Archive (a work of the
+  United States government; the maintainer's card of 2026-12-09), joined
+  by the monotone cubic of Fritsch & Carlson (1980): 364 × 80 = 29 120
+  cells, first cell 5 µm at the throat (y⁺ 0.1 to 4.2 on both walls,
+  mean 2.0 to 2.7), the automatic wall treatment of SST, the hybrid
+  flux. `sajben_diffuser.toml`: total-pressure inlet 135 kPa and 277.8 K,
+  outlet 0.82 p₀ (110 661 Pa, the weak shock) or 0.72 p₀ (97 216 Pa,
+  `--set boundary.outlet.pressure=97216.0`, the strong shock). Both
+  converge to 10⁻⁶ in 2 507 and 2 586 iterations (12 minutes each on
+  four cores). On the line y = h*/2 (`tools/plot/sajben_diffuser.py
+  --shock`):
+
+  | | weak | strong |
+  |---|---|---|
+  | shock at x/h* | 1.68 | 2.43 |
+  | Mach ahead / behind | 1.224 / 0.788 | 1.369 / 0.809 |
+  | total pressure ahead, of the inlet | 0.9973 | 0.9978 |
+  | total pressure behind/ahead (5 mm behind the shock) | 0.985 | 0.979 |
+  | the same of a normal shock at that Mach number | 0.990 | 0.966 |
+  | reversed flow at the upper wall, x/h* | 1.66 to 1.75 (the foot of the shock) | 2.17 to 6.59 |
+  | reversed flow at the lower wall, x/h* | 1.71 (one cell) | 2.46 to 2.67 |
+
+  The shock is smeared over about six cells; the total pressure inside it
+  is not that of a sharp shock, so the loss is read 5 mm behind it,
+  where the core flow of the strong case already speeds up again round
+  its separation (−0.5 % and +1.4 % against the normal shock). These are
+  numbers of the code. The measured wall pressures and shock positions
+  stay out of the repository, and a comparison with them waits for the
+  maintainer's decision (A10).
+- **Found on the way: thin cells on a curved wall.** The first meshes
+  had vertical lines and wall cells of 10 to 50 µm; every run (SST,
+  laminar, slip walls, even the low-Mach form) diverged in the first or
+  second iteration at the upper wall where it curves into the throat.
+  Along a wall of the curvature κ the centres of two neighbouring wall
+  cells of the length Δx lie κΔx²/4 off the line between them, and
+  vertical lines on a sloping wall shift them by the slope times Δx: a
+  skewness of many cell heights. The lines now meet the upper wall at a
+  right angle, and the cells along the channel are as short as
+  √(first/κ) where the wall curves (skewness at most 0.24; the
+  docstring of `along`); a coarse mesh with a first cell of 0.2 mm ran
+  before. The coupled algorithm stops the diffuser with NaN in the fifth
+  iteration; SIMPLEC with a pressure relaxation of 0.3 runs it
+  (docs/pitfalls.md).
+- **Tests.** `compressible_settings_are_checked` (the three models pass
+  `compressible::validate`),
+  `turbulent_plate_at_mach_0_2_has_the_friction_of_the_incompressible_plate`
+  (band 1 %),
+  `adiabatic_plate_at_mach_0_8_has_the_recovery_temperature_and_the_friction_of_van_driest`
+  (recovery factor to Pr^⅓ ± 0.03, C_f ratio to van Driest II ± 2 %).
+  The check script has the steps of both plates and of the two diffuser
+  runs (their shock against the normal-shock relations and the total
+  pressure ahead of it against the inlet) and the pictures.
+- **Moved.** Wall functions with the compressible log law (the van Driest
+  velocity) for wall cells far from the wall: the log law of the
+  automatic and the wall-function treatments takes the density and
+  viscosity of the wall cell, and the checks here integrate to the wall
+  (y⁺ ≤ 4). Compressibility corrections of the k equation; the turbulence
+  models of the all-speed form on several ranks and on the GPU (not
+  run); the comparison of V4 with the measurements (A10).
+
 ## 10. Checks
 
 D201: exact solutions and measurements only; no numbers of other codes.
@@ -1711,7 +1972,7 @@ D201: exact solutions and measurements only; no numbers of other codes.
 | V1b | A closed tube filled through an inlet | exact for a uniform pressure and no conduction: p/p₀ = exp(γ u t/L), M/M₀ = 1 + (exp(γ u t/L) − 1)/γ, T(x) = T_in (1 − x/L)^(−(γ − 1)) up to the contact at L (1 − e^(−u t/L)) and T_in e^((γ − 1) u t/L) behind it | AS1, AS2 | **AS2:** `compressible_tube_filling.toml`: pressure ratio 1.150254 to 1.150257 against 1.150254 after 10 ms, mass ratio 1.107349 against 1.107337 (the time error of BDF1), 312.239 K at the closed end against 312.238 K; without conduction the total energy rises by (h_s + ½u²) ΔM to 7·10⁻¹¹; the mass account of every step to 5·10⁻⁹ with twelve outer iterations. (AS1 alone, at constant temperature: e^(u t/L)) |
 | V2 | Shock tubes: Sod, Lax, two rarefactions, strong shock | exact Riemann solution (Toro 2009) | AS3b | shock position and plateaus, total energy to round-off, order near 1 at the shock, entropy never falls. **AS3b:** `shock_tube_sod.toml`, `shock_tube_lax.toml`, `shock_tube_two_rarefactions.toml`, `shock_tube_strong.toml` on 400 cells with the hybrid flux: shocks within 0.06 cells of the exact place (pressure-based: 0.24 to 0.54 cells behind), overshoot behind the shock 1.7 % (Sod), 6.5 % (Lax) and 6.2 % (ratio 30) of the jump against 27 to 34 %; mean errors of density, velocity and pressure 0.16 to 1.35 % (table of section 9.5); mass of the closed Sod tube to 3·10⁻¹⁰, total energy to 5·10⁻¹⁰ J, the mass account of every step to 3·10⁻⁹. The tubes are moderate ones: Toro's tests 2 and 3 fail at the start (section 9.5). Order and entropy condition are not measured yet |
 | V3 | Converging–diverging nozzle | exact quasi-one-dimensional theory | AS3 | choked mass flow, shock position against back pressure, total pressure loss. **AS3:** `nozzle_shock.toml`, A/A* = 1 + 2.2 (x/l − 1.5)² on one row of 120 cells, steady: mass flow 3.1·10⁻⁵ below the choked one; shock at 2.107 l against 2.099 l for a back pressure of 0.6784 p₀ (a third of a cell), within 0.009 l for nine back pressures from 0.5 to 0.98 p₀ (shock Mach numbers 1.25 to 2.46); total pressure behind the shock 0.6879 against 0.6882 p₀; pressure within 1.4·10⁻³ in front of the shock and 3·10⁻⁴ behind it, total enthalpy within 2·10⁻⁴, outside the cells that ring; supersonic outlet at Mach 3.359 against 3.344 and 0.01640 p₀ against 0.01640. The coupled algorithm gives the same shock at 0.68 and 0.85 p₀ in 99 and 68 iterations (SIMPLEC 391 and 472). **AS3b:** with `flux = "hybrid"` the overshoot behind the shock is 0.8 to 2.5 % of the jump against 15 to 22 %, the shock within 0.2 cells of the exact place, for back pressures of 0.5 to 0.95 p₀ (table of section 9.5) |
-| V4 | Transonic diffuser, weak and strong shock | measurements of Bogar, Sajben & Kroutil (1983); comparison only, no data in the repository until the terms are known | AS8 (it needs a turbulence model, which the all-speed form refuses until then) | wall pressure, shock position; the strong case separates and is hard for RANS: a number, not a promise |
+| V4 | Transonic diffuser, weak and strong shock | measurements of Bogar, Sajben & Kroutil (1983); comparison only, no data in the repository until the terms are known | AS8 (it needs a turbulence model, which the all-speed form refuses until then) | wall pressure, shock position; the strong case separates and is hard for RANS: a number, not a promise. **AS8:** `sajben_diffuser.toml` with k-ω SST on 29 120 cells (wall points of the NPARC archive in `examples/meshes/sajben.py`): the weak shock at x/h* = 1.68 with Mach 1.224 ahead, the strong one at 2.43 with Mach 1.369 and reversed flow along the upper wall from 2.17 to 6.59; total pressure ahead of the shocks 0.997 and 0.998 of the inlet, behind them −0.5 % and +1.4 % from the normal-shock ratio (section 9.13). The comparison with the measured wall pressures waits for the maintainer's decision (A10) |
 | V5 | Supersonic wedge and expansion corner | exact (oblique shock relations, Prandtl–Meyer) | AS3c (it needs a supersonic inflow) | shock angle, states behind. **AS3c:** `wedge_mach2.toml` (Mach 2, 10°, 90 × 60 cells, hybrid flux): p₂/p₁ 1.7062 against 1.7065, Mach 1.6403 against 1.6406, the flow at 9.999°; the shock within 0.4 cells of its place on two lines (39.31°); 9.3 % of the jump as an overshoot (32 % with the pressure-based flux); wave drag and lift of the wall +0.6 % and +0.9 %. `expansion_corner_mach2.toml` (10° away, pressure-based flux): p₂/p₁ 0.5421 against 0.5480, Mach 2.3910 against 2.3848, −10.18°; the fan too wide and with ripples of −4 % to +2 % of p₁ behind it at this mesh (section 9.6). The observed order is not measured yet |
 | V6 | Low-Mach limit: lid cavity, the 7c cavity with a large temperature difference, a step | our own low-Mach results on the same mesh and their references | AS1 | the difference falls with the Mach number squared; no checkerboard; steady state independent of the step. **AS1:** the lid cavity with a lid 3 K warmer, `cavity_re100_compressible.toml`, Mach 0.003: 4·10⁻⁷ of the lid velocity from the low-Mach form (M² = 7·10⁻⁶), the same 446 iterations, the same pressure level of the closed cavity. The 7c cavity with gravity and the step follow with their stages (gravity AS4, turbulence AS3) |
 | V6b | A gas film: an ideal gas at one temperature creeping through a gap with a pressure ratio of 2 | exact for h/L → 0 and Re h/L → 0: the Reynolds equation of a gas film, p² linear, mass flow h³(p₁² − p₂²)/(24 μ R T L) (Reynolds 1886; Harrison 1913; the limit without slip of Arkilic, Schmidt & Breuer 1997) | AS1b | a density change by a factor of 2 at Mach 0.004, which the low-Mach form cannot give; SIMPLEC and the coupled algorithm on the same solution. **AS1b:** `gas_film_gap.toml`: mass flow of observed order 2.02 on 100 × 16 to 400 × 64 cells, on N cells across the gap 1 + 2/N² times the exact value to 2·10⁻⁵, extrapolated within 3·10⁻⁵; pressure within 1 Pa away from the ends; 27, 74 and 247 coupled iterations, SIMPLEC 385 on the first mesh with the same mass flow to 3·10⁻⁸ (3·10⁻¹⁰ with both converged to 10⁻¹¹); the low-Mach form 0.66668 of the mass flow. **AS2:** with the total energy and a model gas of the Prandtl number of air the same numbers (on N cells 1·10⁻⁵ and 1·10⁻⁶, extrapolated within 3·10⁻⁵), the gas within 10⁻³ K of the walls, the heat balance closed to 10⁻¹⁰ W. Within one gap height of the outlet the velocity differs by 1 to 2 % on every mesh (the outlet condition, not the scheme) |
@@ -1720,10 +1981,11 @@ D201: exact solutions and measurements only; no numbers of other codes.
 | V9 | Poppet valve: steady bench and blow-down | Winroth, Ford & Alfredsson (2018) | AS9 | discharge coefficient, steady and dynamic |
 | V10 | Under-expanded jet | measured Mach-disk position (Ashkenas & Sherman 1966; Crist, Sherman & Glass 1966) | AS9 | Mach-disk distance against pressure ratio |
 | V11 | Water hammer in a pipe | exact (Joukowsky) | AS10 | pressure rise ρ c Δu, wave speed |
-| V12 | Closed vessel with heat release; first acoustic mode of a cylinder | exact thermodynamics; analytic mode frequency | AS7 | end pressure, frequency |
+| V12 | Closed vessel with heat release; first acoustic mode of a cylinder | exact thermodynamics; analytic mode frequency | AS7 | end pressure, frequency. **AS7:** `hydrogen_closed_vessel.toml`, lean hydrogen and air (equivalence ratio 0.5) at 1 000 K and 1 bar, the hydrogen step of Jones–Lindstedt, BDF1: 2 532.947 K, 231 628.5 Pa and Y_H2 = 2.1149·10⁻⁴ at the end against the exact equilibrium at the internal energy of the start (`tools/plot/closed_vessel_exact.py`) to 1·10⁻⁴ K, 4·10⁻⁸ and 5·10⁻⁷; elements H and O to 10⁻⁶, mass to 10⁻¹². Instead of the mode of a cylinder the pulse `sound_pulse_hydrogen_air.toml` in stoichiometric hydrogen and air: at the speed of its composition, 408.78 m/s, the velocity error is 1.2·10⁻³ (air 1.0·10⁻³) |
 | V13 | Ledgers and parity | – | all | mass, momentum and total energy closed every step; CPU and GPU to rounding (since 2026-11-23 the GPU keeps block sums; `tools/check/gpu_same.py`, 10⁻³ of the range of each field) |
 | V14 | Motored engine with gas exchange | the project's own pent-roof engine of the engine plan, against a zero-dimensional model of the same engine | EN7 | pressure trace, trapped mass, ledgers |
 | V15 | Real gas: (a) identities of the property set (Maxwell relations, c_p − c_v, sound speed) to round-off; (b) density, sound speed and Joule–Thomson coefficient of nitrogen, carbon dioxide and n-dodecane against reference property data; (c) nozzle and shock tube with the cubic equation against the exact solution for that equation; (d) throttling through a choked gap | reference property data (source and terms checked at the stage); exact for (a) and (c) | AS4b | errors as numbers; total enthalpy conserved in (d); no pressure wiggles at a cold–warm contact surface |
+| V16 | Shock tube of two gases: hydrogen at 10 bar against air at 1 bar | exact Riemann solution of two thermally perfect gases (c_p(T) of the species; Toro 2009 with γ_L ≠ γ_R for the start) | AS7 | **AS7:** `hydrogen_shock_tube.toml`, 400 cells, hybrid flux, Barth–Jespersen: after 0.25 ms mean differences of 0.26 % (pressure), 0.28 % (velocity), 0.63 % (temperature) from the exact solution of `tools/plot/two_gas_tube_exact.py` (5.626 bar, 517.2 m/s, 559 K behind the shock); the shock 0.04 cells from its place, the contact smeared over about five cells; mass fractions in [−3·10⁻¹³, 1]; mass to 3·10⁻¹¹, total energy to 2·10⁻⁹ |
 
 ## 11. Risks
 
@@ -1788,6 +2050,10 @@ abstracts and on the textbook form of the methods.
 - Ames Research Staff, "Equations, tables, and charts for compressible flow", NACA Report 1135, 1953 (the relations and tables of the oblique shock and of the Prandtl–Meyer function).
 - E. F. Toro, *Riemann Solvers and Numerical Methods for Fluid Dynamics*, 3rd ed., Springer, 2009.
 - T. J. Bogar, M. Sajben & J. C. Kroutil, AIAA Journal 21, 1983 (transonic diffuser).
+- NPARC Alliance Validation Archive, "Transonic Diffuser" (NASA Glenn Research Center, www.grc.nasa.gov/www/wind/valid/transdif/transdif.html): the 81 upper-wall points of the diffuser (`upper.pts`), a work of the United States government (the measured wall pressures there stay out of the repository, A10).
+- F. N. Fritsch & R. E. Carlson, SIAM Journal on Numerical Analysis 17, 1980 (monotone piecewise cubic interpolation; the wall between the points).
+- E. R. van Driest, Journal of the Aeronautical Sciences 18, 1951; E. J. Hopkins & M. Inouye, AIAA Journal 9, 1971 (the friction of compressible turbulent layers, van Driest II); F. M. White, *Viscous Fluid Flow*, 3rd ed., McGraw-Hill, 2006 (C_f = 0.455/ln²(0.06 Re_x), recovery factor of turbulent layers).
+- NASA Turbulence Modeling Resource, "The Menter Shear Stress Transport Turbulence Model" (tmbwg.github.io/turbmodels/sst.html, read 2026-12-09): the ⅔ρk term "sometimes ignored" (variant SSTm).
 - M. Winroth, C. L. Ford & P. H. Alfredsson, Experiments in Fluids 59:24, 2018 (discharge from poppet valves).
 - H. Ashkenas & F. S. Sherman, Rarefied Gas Dynamics, 1966; S. Crist, P. M. Sherman & D. R. Glass, AIAA Journal 4, 1966 (under-expanded jets).
 - D.-Y. Peng & D. B. Robinson, Industrial & Engineering Chemistry Fundamentals 15, 1976.

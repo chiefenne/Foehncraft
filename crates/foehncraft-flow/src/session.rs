@@ -594,11 +594,17 @@ impl Session {
             }
         }
         // the solver's modified pressure p̂ = p + ⅔ρk of a turbulence model
+        // (the static pressure in the all-speed form, stage AS8)
+        let c23 = self
+            .fl
+            .turbulence
+            .as_ref()
+            .map_or(2.0 / 3.0, |t| t.modified_pressure_factor());
         if let Some(t) = s.turbulence.as_mut()
             && (pressure || k_set)
         {
             for c in 0..nc {
-                t.p_modified[c] = s.p[c] + 2.0 / 3.0 * self.fl.phys.rho_at(c) * t.k[c];
+                t.p_modified[c] = s.p[c] + c23 * self.fl.phys.rho_at(c) * t.k[c];
             }
         }
         self.fl.load(&s)?;

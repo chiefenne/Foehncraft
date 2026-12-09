@@ -104,7 +104,6 @@ def diagnose(a, foehn, mesh):
             return False, "no fields.vtkhdf written"
         mi = np.abs(cell_field(f, "mass_imbalance"))
         sk = cell_field(f, "skewness")
-        cx = cell_field(f, "mass_imbalance")
         worst = int(np.argmax(mi))
         sp = cell_field(f, "speed")
         tip = 3.141592653589793 * N_REV * D

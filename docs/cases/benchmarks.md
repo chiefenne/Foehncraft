@@ -45,6 +45,7 @@ override the file (`foehn bench g1 --help`).
 | `run.device` | 0 | CUDA device ordinal |
 | `run.rust_ptx` | `target/nvptx64-nvidia-cuda/release/foehncraft_ptx_kernels.ptx` | PTX of the single-source GPU kernels |
 | `run.tolerance` | 1e-12 | allowed relative difference to `cpu-serial` |
+| `run.timing_gate` | `true` | a failed timing verdict fails the run (exit status); `false` for smoke runs on shared CI runners, where only wrong results fail it |
 | `sell.chunk` | 32 | SELL slice height C |
 | `sell.sigma` | 1 | SELL sorting window σ |
 | `output.directory` | `"output/g1"` | report directory |

@@ -14,6 +14,7 @@ ordering = "shuffled"  # worst-case memory access, also exercises the SELL permu
 backends = ["cpu-serial", "cpu-threads", "cpu-native"]
 repeat = 3
 warmup = 1
+timing_gate = false    # shared runners: only wrong results fail the run
 
 [sell]
 chunk = 32

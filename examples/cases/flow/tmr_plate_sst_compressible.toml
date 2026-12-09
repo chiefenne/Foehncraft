@@ -1,0 +1,103 @@
+# Turbulent flat plate of the NASA Turbulence Modeling Resource (TMR,
+# 2D zero-pressure-gradient case) with the all-speed form and k-ω SST
+# 2003 (step 33, stage AS8).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/tmr_plate_sst_compressible.toml
+#
+# The TMR case as it is meant, in air at M = 0.2: T = 300 K, p = 1 bar,
+# U = 0.2 a = 69.444 m/s, Re = U L/ν = 5·10⁶ with L = 1 m (μ = 1.61281·10⁻⁵
+# Pa s, constant), Pr = 0.72, adiabatic plate. Free stream of the TMR SST
+# page: k = 9·10⁻⁹ a² = 1.0851·10⁻³ m²/s², ω = 10⁻⁶ ρ a²/μ = 8 680 1/s.
+# The mesh is that of `tmr_plate_sst.toml` (level 1, 64 × 48 cells, y⁺ of
+# the first cell about 0.4), its plate from x = 0 to 2 m.
+#
+# Checks (tests/compressible.rs): C_f at x = 0.97 m within 1 % of the
+# incompressible run of `tmr_plate_sst.toml` (the compressibility of M = 0.2
+# changes it by about 0.2 %), and with `--set` at M = 0.8 the temperature
+# of the adiabatic plate against the recovery factor r = Pr^⅓ of turbulent
+# layers (the stagnation temperature is not reached at the wall: the
+# kinetic energy the viscous stress turns into heat in the layer is partly
+# carried away by the turbulent heat flux).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [-0.3333333333333333, 0.0, 0.0]
+upper = [2.0, 1.0, 1.0]
+cells = [32, 24, 1]
+grading = { y = { ratio = 38000.0 } }
+segments = { x = [ { to = 0.0, cells = 8, ratio = 0.1 }, { to = 2.0, cells = 24, ratio = 20.0 } ] }
+split = [ { boundary = "ymin", axis = "x", at = 0.0, name = "plate" } ]
+
+[materials.air]
+kind = "gas"
+description = "air as an ideal gas, constant properties, Re = 5e6 per metre at M = 0.2"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.022512
+viscosity = 1.61281e-5
+
+[fluid]
+material = "air"
+temperature = 300.0
+operating_pressure = 100000.0
+
+[flow]
+convection = true
+
+[energy]
+initial = 300.0
+density = "compressible"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "low-re"
+
+[initial]
+velocity = [69.4444, 0.0, 0.0]
+k = 1.08507e-3
+omega = 8680.4
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [69.4444, 0.0, 0.0]
+k = 1.08507e-3
+omega = 8680.4
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 100000.0
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 100000.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.plate]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-7
+max_iterations = 2000
+log_every = 200
+
+[solver.pressure]
+relaxation = 0.3
+
+[verification]
+levels = [1]
+require_convergence = true
+
+[output]
+vtkhdf = false
+wall_csv = true
+wall_probes = [ { name = "x097", boundary = "plate", point = [0.970084, 0.0, 0.5] } ]
+reference = { velocity = 69.4444, density = 1.161218 }
+lines = [ { name = "x097", from = [0.97, 0.0, 0.5], to = [0.97, 0.05, 0.5], points = 400 } ]

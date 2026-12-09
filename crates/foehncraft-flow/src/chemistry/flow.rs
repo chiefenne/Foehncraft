@@ -364,6 +364,14 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                 ),
             ));
         }
+        if crate::compressible::wanted(case) {
+            return Err(unsupported(
+                "chemistry.splitting",
+                "\"balanced\" runs with the low-Mach density; the all-speed form \
+                 ([energy] density = \"compressible\") integrates the reactor of each cell at \
+                 its own pressure without the transport rate (take splitting = \"lie\" there)",
+            ));
+        }
     }
     if let Some(f) = &ch.flame_speed {
         if !case.boundary.contains_key(&f.inlet) || !case.boundary_species.contains_key(&f.inlet) {
@@ -763,6 +771,9 @@ impl Chemistry {
         time: f64,
     ) -> Result<()> {
         let p = fl.density.as_ref().map_or(self.pressure, |d| d.p0);
+        // the all-speed form (step 33, stage AS7): the absolute pressure of
+        // each cell
+        let p_cell = fl.compressible_cell_pressure();
         let sc = fl.scalars.as_ref().context("scalars")?;
         let link = sc.species().context("species")?;
         let t = sc.temperature(fl.dev.as_mut())?.context("energy")?;
@@ -845,9 +856,23 @@ impl Chemistry {
                 let start = state.clone();
                 let mut stats = vec![kc::Stats::default(); nc];
                 let set = self.settings;
-                match self.gpu.as_mut() {
-                    Some(g) => g.react(p, 0.0, Some(&taus), tmin, &set, &mut state, &mut stats)?,
-                    None => super::device::react_cpu(
+                match (self.gpu.as_mut(), p_cell.as_deref()) {
+                    // the all-speed form (step 33, stage AS7): every cell at
+                    // its own pressure
+                    (_, Some(pc)) => super::device::react_cpu_at(
+                        &self.mech.program(),
+                        pc,
+                        0.0,
+                        Some(&taus),
+                        tmin,
+                        &set,
+                        &mut state,
+                        &mut stats,
+                    ),
+                    (Some(g), None) => {
+                        g.react(p, 0.0, Some(&taus), tmin, &set, &mut state, &mut stats)?
+                    }
+                    (None, None) => super::device::react_cpu(
                         &self.mech.program(),
                         p,
                         0.0,
@@ -1166,6 +1191,9 @@ impl Chemistry {
     /// current fields, the sources of the step.
     fn react_laminar(&mut self, fl: &mut crate::simplec::Flow, dt: f64, time: f64) -> Result<()> {
         let p = fl.density.as_ref().map_or(self.pressure, |d| d.p0);
+        // the all-speed form (step 33, stage AS7): the absolute pressure of
+        // each cell
+        let p_cell = fl.compressible_cell_pressure();
         let sc = fl.scalars.as_ref().context("scalars")?;
         let link = sc.species().context("species")?;
         let t = sc.temperature(fl.dev.as_mut())?.context("energy")?;
@@ -1221,13 +1249,18 @@ impl Chemistry {
                 );
             forcing = Some(c);
         }
-        match (self.gpu.as_mut(), forcing.as_deref()) {
-            (Some(g), _) => g.react(p, dt, None, tmin, &set, &mut state, &mut stats)?,
-            (None, Some(f)) => {
+        match (self.gpu.as_mut(), p_cell.as_deref(), forcing.as_deref()) {
+            // the all-speed form (step 33, stage AS7): every cell at its
+            // own pressure (balanced splitting is refused there, CHM003)
+            (_, Some(pc), _) => {
+                super::device::react_cpu_at(&prog, pc, dt, None, tmin, &set, &mut state, &mut stats)
+            }
+            (Some(g), None, _) => g.react(p, dt, None, tmin, &set, &mut state, &mut stats)?,
+            (None, None, Some(f)) => {
                 self.forced += nc as u64;
                 super::device::react_cpu_forced(&prog, p, dt, tmin, &set, f, &mut state, &mut stats)
             }
-            (None, None) => {
+            (None, None, None) => {
                 super::device::react_cpu(&prog, p, dt, None, tmin, &set, &mut state, &mut stats)
             }
         }
@@ -1599,6 +1632,15 @@ mod tests {
         assert_eq!(code(&balanced_edc).as_deref(), Some("CHM003"));
         let balanced_gpu = format!("{balanced}\n[run]\nbackend = \"cuda\"\n");
         assert_eq!(code(&balanced_gpu).as_deref(), Some("CHM003"));
+        // the all-speed form reacts each cell at its own pressure and has
+        // no forced reactor
+        let all_speed = |text: &str| {
+            let t = text.replace("density = \"variable\"", "density = \"compressible\"");
+            assert_ne!(t, text);
+            t
+        };
+        assert_eq!(code(&all_speed(&balanced)).as_deref(), Some("CHM003"));
+        assert_ne!(code(&all_speed(case)).as_deref(), Some("CHM003"));
         assert!(code(&with("splitting = \"strang\"")).is_some());
     }
 
