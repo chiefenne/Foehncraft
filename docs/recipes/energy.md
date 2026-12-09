@@ -2613,11 +2613,12 @@ mixture convects the enthalpy of the composition the species carry
 through a face, the face density takes the molar mass of that
 composition, and the species rows store ρY conservatively in every
 form (stage AS8c). A sharp contact needs 20 to 40 outer iterations per
-step to close its mass account to 10⁻⁸:
+step to close its mass account to 10⁻⁸, up to 60 at a density ratio
+of 14 (both gases at 300 K):
 
 ```toml
 [solver]
-outer_iterations = 40
+outer_iterations = 60
 outer_tolerance = 1e-8
 
 [solver.scalar]
