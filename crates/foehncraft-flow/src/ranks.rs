@@ -205,6 +205,7 @@ impl Solver {
                 None => None,
             },
             all_speed: fl.compressible_restart(),
+            two_fluid: None,
         })
     }
 

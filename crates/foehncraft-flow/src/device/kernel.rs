@@ -1787,6 +1787,51 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         self.go::<e::TwoFluidEliminate>(self.nc, &args)
     }
 
+    fn two_fluid_transport(&mut self, b: &super::TransportBufs) -> Result<()> {
+        use foehncraft_kernels::twofluid::MAX_DISP;
+        self.not_on_ranks("the two-fluid model")?;
+        let nd = b.phases.len();
+        ensure!(
+            (1..=MAX_DISP).contains(&nd),
+            "flow device: {nd} dispersed phases (1 to {MAX_DISP} are supported)"
+        );
+        let outs: Vec<Buf> = b.phases.iter().map(|p| p.out).collect();
+        let mut ins: Vec<Buf> = vec![b.mass_l, b.mix];
+        for p in &b.phases {
+            ins.extend([p.alpha, p.alpha_b, p.mass]);
+            ins.extend(p.grad.all());
+        }
+        check(&outs, &ins)?;
+        let mut args = e::TwoFluidTransportArgs {
+            m: self.m,
+            nd: nd as u32,
+            scheme: b.scheme,
+            alpha: [Raw::EMPTY; MAX_DISP],
+            grad: [Raw3::default(); MAX_DISP],
+            alpha_b: [Raw::EMPTY; MAX_DISP],
+            mass: [Raw::EMPTY; MAX_DISP],
+            inv_rho: [0.0; MAX_DISP],
+            mass_l: self.r(b.mass_l),
+            inv_rho_l: 1.0 / b.rho_l,
+            mix: self.r(b.mix),
+            out: [Raw::EMPTY; MAX_DISP],
+        };
+        for (k, p) in b.phases.iter().enumerate() {
+            ensure!(
+                self.r(p.alpha_b).len as usize >= self.nb,
+                "flow device: inflow fractions of {} boundary faces expected",
+                self.nb
+            );
+            args.alpha[k] = self.r(p.alpha);
+            args.grad[k] = self.r3(p.grad);
+            args.alpha_b[k] = self.r(p.alpha_b);
+            args.mass[k] = self.r(p.mass);
+            args.inv_rho[k] = 1.0 / p.rho;
+            args.out[k] = self.r(p.out);
+        }
+        self.go::<e::TwoFluidTransport>(self.nf, &args)
+    }
+
     fn material_bufs(&self) -> super::MaterialBufs {
         super::MaterialBufs {
             rho: self.rho_buf,

@@ -367,6 +367,33 @@ pub struct Boil {
     pub totals: BoilingTotals,
 }
 
+impl Boil {
+    /// The cell arrays of a restart file (MP5a): the temperatures of the
+    /// liquid and the vapour (K) and the volume source of the last phase
+    /// change.
+    pub(super) fn restart_cells(
+        &self,
+        dev: &mut dyn crate::device::FlowDevice,
+    ) -> Result<Vec<(String, Vec<f64>)>> {
+        Ok(vec![
+            ("t_l".to_string(), dev.download(self.b.t_l)?),
+            ("t_g".to_string(), dev.download(self.b.t_g)?),
+            ("boiling_source".to_string(), dev.download(self.b.src)?),
+        ])
+    }
+
+    /// Takes the arrays of [`Self::restart_cells`] by name from `get`.
+    pub(super) fn restore_cells(
+        &mut self,
+        dev: &mut dyn crate::device::FlowDevice,
+        get: &mut dyn FnMut(&str) -> Result<Vec<f64>>,
+    ) -> Result<()> {
+        dev.upload(self.b.t_l, &get("t_l")?)?;
+        dev.upload(self.b.t_g, &get("t_g")?)?;
+        dev.upload(self.b.src, &get("boiling_source")?)
+    }
+}
+
 /// Attaches `[two_fluid.boiling]` (after the two-fluid state).
 pub(super) fn attach(
     fl: &mut Flow,

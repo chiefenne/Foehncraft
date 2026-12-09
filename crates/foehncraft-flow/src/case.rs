@@ -2916,6 +2916,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         spray: None,
         density: None,
         all_speed: fl.compressible_restart(),
+        two_fluid: None,
     })
 }
 
