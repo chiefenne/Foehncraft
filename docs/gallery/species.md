@@ -7,6 +7,7 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | 278 | [A methane jet in a coflow of air, and binary diffusion against the exact solution](#species-transport) | SF1 | `[species]`, `names`, `closure`, `initial`, `diffusion`, `schmidt`, `lewis`, `turbulent_schmidt`, `properties`, `[boundary.<name>.species]`, fields `Y_<species>` |
 | 289 | [Methane ignites in a constant-pressure reactor and ends at its chemical equilibrium](#gas-chemistry) | SF2a | `foehn chemistry reactor`, `foehn chemistry equilibrium`, `[reactor]`, `mechanism` (`gri30`, `westbrook-dryer-2`, `jones-lindstedt-4`, YAML files), `[reactor.integrator]`, `[reactor.check]` |
 | 298 | [A laminar methane–air flame burns at the measured speed with GRI-Mech 3.0](#reacting-flow-cells) | SF2b | `[chemistry]`, `mechanism`, `min_temperature`, `[chemistry.integrator]`, `[chemistry.flame_speed]`, `chemistry.csv`, `[run] backend = "cuda"` |
+| hydrogen-flames-h0 | [Hydrogen–air flames at the measured speed: the Lund mechanisms, mixture-averaged diffusion and the thermal diffusion of hydrogen](#hydrogen-flames-h0) | H0 (D430–D432) | `mechanism = "konnov-h2"`, `"konnov-nh3"` (PLOG rates), `[species] diffusion = "mixture-averaged"`, `soret`, the consumption speed with the burnt-side fuel |
 | 351 | [A piloted turbulent jet flame with the eddy dissipation concept and model](#turbulent-flames) | SF3 | `[chemistry] interaction` (`edc`, `edm`), `[chemistry.edc]`, `[chemistry.edm]`, `update_every`, `relaxation`, fields `heat_release_rate`, `fine_structure_fraction`, `fine_structure_time` |
 
 ---
@@ -265,6 +266,97 @@ each species, integrator steps per time step), `fields.vtkhdf` with every
 `Y_<species>`. [Recipe 298](../recipes/species.md#reacting-flow-cells),
 cases in the [catalogue](../cases/flow.md), images by
 `python3 -m tools.plot.flame_profiles`.
+
+---
+
+<a id="hydrogen-flames-h0"></a>
+## hydrogen-flames-h0. Hydrogen–air flames at the measured speed: the Lund mechanisms, mixture-averaged diffusion and the thermal diffusion of hydrogen
+
+<img src="../figures/gallery/hydrogen_flame_structure.png" alt="STRUCTURE_ALT" width="STRUCTURE_W" height="STRUCTURE_H">
+
+`flame_hydrogen_air_konnov.toml` is the tube of gallery 298 with
+stoichiometric hydrogen and air (29.6 % H₂ by volume) at 298 K and 1 atm,
+flowing in at 2 m/s against a flame front, on one row of 20 µm cells.
+The chemistry is `konnov-h2`, the hydrogen–oxygen part of the detailed
+NH₃ model of Lund University (Padhi & Konnov, CC BY 4.0: 11 species, 39
+reactions), and the species diffuse with the **mixture-averaged** model
+of the TRANSPORT package: each species its own ρ D_km from the binary
+coefficients of kinetic theory, the gradient of the mean molar mass, a
+correction velocity that makes the fluxes sum to zero, and the thermal
+diffusion (Soret effect) that drives H₂ and H towards the heat. Hydrogen
+leaves the fresh gas before the temperature rises (it diffuses three
+times faster than heat), H atoms run 0.5 mm ahead of the flame into the
+cold gas, and HO₂ and H₂O₂ peak on its cold side. Behind the flame the
+gas is still recombining: 9 % of the hydrogen leaves the 2 mm of burnt
+gas unburnt, at 2180 K, 200 K below the adiabatic 2384 K of the
+equilibrium (where 4 % would be left).
+
+<img src="../figures/gallery/hydrogen_flame_speed.png" alt="SPEED_ALT" width="SPEED_W" height="SPEED_H">
+
+**Against the measurement.** The burning velocity settles after 0.15 ms
+at **2.098 m/s** (2.105 m/s on 10 µm cells with 0.5 µs steps), against
+the measured 2.11 ± 0.11 m/s (the experimental target of stoichiometric
+hydrogen and air at 298 K and 1 atm compiled for FFCM-2 at Stanford from
+nine sets of measurements); the case fails outside [2.00, 2.22] m/s and
+runs in 3 minutes. The first run read 1.91 m/s: the burning velocity was
+the fuel the reactions consume divided by all the fuel that comes in,
+and here 9 % of it leaves unburnt. The consumption speed of the textbook
+divides by the fuel that burns, S_c = −ṁ_F/(ρ_u (Y_F,u − Y_F,b) A),
+with Y_F,b the fuel in the gas that leaves through the outlet; for a flame
+that translates steadily this is exact whatever the length of the burnt
+gas, and for the methane flames of gallery 298 (no methane left) nothing
+changes. The lean flame at φ = 0.5 (`flame_hydrogen_air_lean_konnov.toml`,
+adiabatic 1645 K) burns at LEAN_SPEED; it is the base flame of the cellular lean
+flames of stage H1, and the published measurements at φ = 0.5 scatter too
+much (their stretch corrections) to give it a band yet.
+
+**The mechanisms.** `konnov-h2` and `konnov-nh3` (35 species, 346
+reactions) are the Lund model converted from its CHEMKIN files to the
+YAML of D103 by `tools/data/konnov_mechanisms.py`, with the citation,
+the licence and the changes (excited species and He left out, no number
+changed) in the head of each file. The ammonia set has 13 reactions whose
+rate depends on the pressure in the PLOG form: ln k is linear in ln P
+between the listed pressures, and the kernel now carries them with their
+derivatives in the analytic Jacobian. A stoichiometric blend of 60 %
+ammonia and 40 % hydrogen ignites from 1400 K at 10 atm after 36 µs and
+ends 8·10⁻⁷ K from its equilibrium at 2843 K
+(`reactor_ammonia_hydrogen_air_konnov.toml`); hydrogen and air from
+1000 K at 1 atm after 0.21 ms, at 2689 K (`reactor_hydrogen_air_konnov.toml`).
+The species of a reacting flow now take the thermo and transport data of
+their mechanism, so the heat of the kinetics and the enthalpy of the
+energy equation are the same numbers.
+
+**How it is built.** The kernel computes per face D_km = Σ_{j≠k} X_j
+W_j/(W̄ Σ_{j≠k} X_j/D_kj) from the Chapman–Enskog coefficients (Ω(1,1)*
+of Neufeld et al. 1972) and, for H and H₂, the thermal diffusion ratio
+Θ_k = Σ_j θ_kj X_k X_j of Chapman & Cowling with A*, B*, C* from the
+recursion of the collision integrals. The flux is j_k = −ρ D_km (∇Y_k +
+Y_k ∇ln W̄ + Θ_k (W_k/W̄) ∇ln T) − Y_k Σ_j j_j: the first part is the
+implicit diffusion of the species equation (ρ D_km on the faces), the
+rest a source of the last iterate, which the outer iterations of a time
+step converge; its enthalpy is in the h-form of the energy equation.
+
+**What is checked.** The flame speed against the measurement (above); for
+two species the mixture-averaged coefficient gives back Fick's law
+exactly; the H₂–N₂ binary coefficient within 10 % of Marrero & Mason
+(1972); the thermal diffusion of H₂ in N₂ towards the heat; PLOG rates at
+and between their pressures with their derivatives; the analytic
+Jacobian of both mechanisms at 1 and 20 atm against differences; every
+reversible reaction, PLOG included, at rest at the Gibbs equilibrium; the
+adiabatic flame temperature of hydrogen and air within 25 K of 2400 K;
+the reactors at their equilibrium with the elements conserved to 10⁻¹³.
+
+**What this version does not do.** No measured ignition delays of
+hydrogen or ammonia yet (the reactor bands are regressions of the code);
+no band for a lean flame; the explicit parts of the diffusion are not on
+the boundary faces; no polar corrections of the binary coefficients, no
+Dufour effect, no multicomponent diffusion; not with evaporating sprays
+(refused). The NO of ammonia and hydrogen flames is stage H4.
+
+Files: `output/<case>/chemistry.csv`, `fields.vtkhdf` with every
+`Y_<species>`. [Recipe hydrogen-flames-h0](../recipes/species.md#hydrogen-flames-h0),
+cases in the [catalogue](../cases/flow.md), images by
+`python3 -m tools.plot.hydrogen_flames`.
 
 ---
 

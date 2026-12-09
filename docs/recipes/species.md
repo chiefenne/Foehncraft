@@ -7,6 +7,7 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | 278 | [Carry the species of a gas mixture with the flow](#species-transport) |
 | 289 | [Run a mechanism in a constant-pressure reactor and find the equilibrium](#gas-chemistry) |
 | 298 | [Let the species react in the cells of a laminar flow](#reacting-flow-cells) |
+| hydrogen-flames-h0 | [Burn hydrogen or ammonia with mixture-averaged diffusion](#hydrogen-flames-h0) |
 | 351 | [Model a turbulent flame with the eddy dissipation concept or model](#turbulent-flames) |
 
 ---
@@ -242,6 +243,66 @@ with chemistry, and a turbulence model needs an `interaction`
     python3 -m tools.plot.flame_profiles output/img output/gri output/jl4
 
 [Gallery 298](../gallery/species.md#reacting-flow-cells).
+
+<a id="hydrogen-flames-h0"></a>
+## hydrogen-flames-h0. Burn hydrogen or ammonia with mixture-averaged diffusion
+
+**Take a hydrogen mechanism.** `konnov-h2` has the 11 species of
+hydrogen and oxygen with N₂ and Ar; `konnov-nh3` has 35 species for
+ammonia and its blends with hydrogen (both from the Lund NH₃ model,
+CC BY 4.0). `[species] names` must be the mechanism's species, N₂ last
+as the closure:
+
+```toml
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+diffusion = "mixture-averaged"   # each species its own rho D_km from kinetic theory
+soret = true                     # thermal diffusion of H and H2 (optional)
+
+[chemistry]
+mechanism = "konnov-h2"          # or "konnov-nh3" for ammonia and NH3/H2 blends
+min_temperature = 350.0
+```
+
+Mixture-averaged diffusion needs `[energy]` (the temperature of the
+coefficients); `schmidt` and `lewis` keys are not used with it. Hydrogen
+needs it: H₂ diffuses three times faster than heat and the H atom five
+times, which constant Lewis numbers of a methane flame do not give.
+
+**Run the flame.**
+
+    target/release/foehn flow examples/cases/flow/flame_hydrogen_air_konnov.toml
+
+```
+chemistry konnov-h2: flame speed 2.09783 m/s (fuel consumption, mean over 5.0000e-4 … 1.0000e-3 s), heat release 2.1104e-3 W
+```
+
+Resolve the flame with 15 or more cells over its thermal thickness (0.3 mm
+for stoichiometric hydrogen and air, so 20 µm cells) and keep the time
+step near a CFL of 1 in the burnt gas (1 µs at 13 m/s); halving both
+changed the speed by 0.3 %. The reported speed is the consumption speed:
+it divides by the fuel that burns, the fresh fuel less what leaves
+through the outlet, so a flame that leaves fuel in its burnt gas (rich, or
+hydrogen near stoichiometry) is read right.
+
+**Ignite ammonia in a reactor.**
+
+    target/release/foehn chemistry reactor examples/cases/chemistry/reactor_ammonia_hydrogen_air_konnov.toml
+
+13 of its reactions are pressure-dependent (PLOG); any YAML mechanism
+with `type: pressure-dependent-Arrhenius` is now read as well. Chebyshev
+rates and specific colliders are still refused (CHM001).
+
+**If it stops.** SPE errors: `mixture-averaged` without `[energy]`, with
+an evaporating spray (not yet), or with a species that has no
+Lennard-Jones data; `soret = true` without `mixture-averaged`. The images
+of the gallery:
+
+    target/release/foehn flow examples/cases/flow/flame_hydrogen_air_konnov.toml --out output/h2
+    target/release/foehn flow examples/cases/flow/flame_hydrogen_air_lean_konnov.toml --out output/h2lean
+    python3 -m tools.plot.hydrogen_flames docs/figures/gallery output/h2/flame_hydrogen_air_konnov output/h2lean/flame_hydrogen_air_lean_konnov
+
+---
 
 <a id="turbulent-flames"></a>
 ## 351. Model a turbulent flame with the eddy dissipation concept or model

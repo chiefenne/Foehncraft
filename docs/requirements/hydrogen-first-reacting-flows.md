@@ -1,0 +1,269 @@
+# Hydrogen-first reacting flows: plan (H0 to H9, cards D430 to D437)
+
+Status: plan 2026-12-08, thread "Plan reacting flows with hydrogen first"; all eight cards D430 to D437 answered the same night, every one with the recommended option (a). Maintainer's go for H0 and the next H stages the same night ("start with H0 and then continue how far you can go"). **H0 built 2026-12-09** on branch `hydrogen-chemistry-base-h0`, see section 7.
+Decisions were asked one card at a time (provisional numbers D430 to D437;
+re-check the next free D number before anything is merged into main).
+
+Requested by the maintainer (2026-12-08): "on the reacting flows we start as
+well. there you card me through the steps we plan. we must add hydrogen
+prominently as it is everywhere nowadays".
+
+Clean-room (D201): published papers, public workshop data and public manuals
+only. Owner-uploaded papers are never copied into a repository or online.
+Numbers marked *(to re-read)* come from memory of the literature or a summary
+and must be re-read before they become a pass band.
+
+## 0. Short answer
+
+Hydrogen changes three things compared with methane, and every model choice
+below follows from them:
+
+1. **Light, fast-diffusing species (Le of H2 about 0.3, H about 0.2).** Lean
+   hydrogen flames are thermodiffusively unstable: they wrinkle into cells by
+   themselves, burn faster than the planar laminar flame speed, and respond
+   strongly to stretch. A model that assumes unit Lewis numbers, or an
+   unstretched flamelet table, is wrong by 20 % or more on lean H2
+   (Porcarelli et al. 2025, survey section 2.3). Soret (thermal) diffusion of
+   H and H2 changes lean flame speeds by a few per cent.
+2. **Fast, robust chemistry with a small mechanism.** H2/O2 needs only about 9
+   to 13 species and 20 to 30 reactions, so detailed chemistry per cell is
+   affordable, and it is the natural first fuel for every model (tables, PaSR,
+   stochastic fields). NOx is mostly thermal plus the NNH and N2O routes;
+   ammonia blends add fuel NO.
+3. **Wide flammability and high flame speed.** Flashback (boundary layer,
+   core flow, combustion-induced vortex breakdown), autoignition in hot
+   coflows, and supersonic burning (scramjets, rocket and afterburner plumes)
+   matter far more than for methane. The last needs the compressible solver
+   with species (AS7) and turbulence (AS8).
+
+What we already have: species transport (SF1), stiff chemistry per cell with
+species Lewis numbers, CPU and GPU (SF2a, SF2b, GRI 3.0 contains the H2/O2
+sub-mechanism), EDC/EDM (SF3), mixture enthalpy closed to 0.2 % (D150 for
+mixtures), radiation, the all-speed solver AS0 to AS5 in dev-integration, and
+decisions D360 to D365 (tables next, H2/NH3 in the tables from the start,
+PaSR + local EDC + clustering, reacting Spray A, stochastic fields then CMC).
+
+The recommended hydrogen-first order puts a hydrogen chemistry base (H0) and
+the laminar hydrogen flames (H1, which also give the first hero image of a
+cellular lean H2 flame) in front of the flamelet tables, makes the tables
+hydrogen-first (H2), and uses the public DLR H2/N2 jet flames and the
+Cabra lifted H2 flame as the first turbulent validation (H3). Gas-turbine
+style lean premixed H2 (H5), NOx (H4), the compressible link (H6), flashback
+(H7), safety (H8) and engines (H9) follow.
+
+## 1. What hydrogen needs, model by model
+
+| Need | Why | What we have | Gap |
+|---|---|---|---|
+| H2/O2 mechanism | the base of everything | GRI 3.0 (53 species; H2 subset inside, tuned for CH4) | a dedicated small H2 mechanism; H2/NH3 mechanism; terms of use checked |
+| Species diffusion with Lewis numbers | lean H2 flame speed, cells, stretch | constant species Lewis numbers (SF2b) | mixture-averaged diffusion coefficients per species; Soret for H and H2; correction velocity for mass conservation; enthalpy diffusion per species (done in D150) |
+| Laminar flames 1D | flame speed, Markstein length, table generation | 1D premixed flame run in the 3D code (GRI 0.348 m/s vs 0.360) | a fast 1D flame solver (freely propagating, counterflow premixed and diffusion, stretched) = SF13 part 1 |
+| Laminar multi-D flames | cellular instability, Bunsen tips, flashback in laminar tubes | transient laminar chemistry per cell | no new model; runs and a hero case |
+| Turbulent non-premixed H2 | jet flames, furnace burners, H2 boilers | EDC, EDM | flamelet table (FPV) with differential diffusion; PaSR |
+| Turbulent premixed lean H2 | gas turbines, H2 boilers with premix | none | FGM with a stretch coordinate and a thermodiffusive correction, or a turbulent flame speed closure with a Lewis number correction |
+| Lifted / autoigniting flames | hot coflow, reheat combustors, sequential GT | detailed chemistry per cell | UFPV table or PaSR; stochastic fields as reference |
+| NOx | the reason H2 burners exist (low NOx vs thermal NOx at high T) | none (SF6 post-step planned) | NO transport equation with thermal, N2O, NNH routes; fuel NO for NH3 |
+| Flashback | the main design limit of H2 premixers | none | wall-gradient criterion in RANS; resolved laminar flashback; LES later |
+| Supersonic H2 | scramjets, afterburners, rocket plumes | all-speed solver without species | AS7 species and chemistry on the compressible density, AS8 turbulence |
+| Safety | leaks, dispersion, vented deflagrations | buoyant species transport | flame-front model in compressible flow; not sized |
+
+## 2. Models: evidence and choice
+
+### 2.1 Mechanisms
+
+Candidates (all published with the paper; terms of use must be read before
+any file goes into the repository, as for GRI 3.0):
+
+- **Burke, Chaos, Ju, Dryer, Klippenstein 2012** (Int. J. Chem. Kinet. 44:444),
+  H2/O2, about 13 species and 27 reactions *(to re-read)*; widely used
+  reference for H2 at high pressure.
+- **Li, Zhao, Kazakov, Dryer 2004** (Int. J. Chem. Kinet. 36:566), about 9
+  species plus N2/Ar, 19 reactions *(to re-read)*; the classic small H2 set.
+- **FFCM-2** (Stanford, Hai Wang lab): foundational fuel chemistry with
+  uncertainty-quantified validation targets, including H2 laminar flame
+  speeds (for example fls_H2_1_5: 298 K, 1 atm, phi 1.0, 211 +- 11 cm/s,
+  [page](https://web.stanford.edu/group/haiwanglab/FFCM2/docs/ValidationPages/fls_H2_1_5/)).
+  We already use the FFCM-1 targets for the GRI flame speed. Licence terms on
+  the download page must be read.
+- **Ammonia / H2**: Stagni et al. 2020 (CRECK, Polimi), Glarborg et al. 2018
+  (Prog. Energy Combust. Sci. 67:31), and the 2025 NH3/H2 blend model
+  ([arXiv 2510.09860](https://arxiv.org/pdf/2510.09860)); comparisons in
+  [RSC 2026](https://pubs.rsc.org/en/content/articlehtml/2026/cp/d5cp04149j)
+  and [arXiv 2304.03549](https://arxiv.org/pdf/2304.03549).
+
+Recommendation: ship one small H2/O2 mechanism (Burke 2012 or Li 2004,
+whichever has clear terms) as the default H2 set, keep GRI 3.0 for CH4/H2
+blends, add one NH3/H2 mechanism (Stagni 2020 or Glarborg 2018) for ammonia.
+Verify each against FFCM targets (flame speed lean to rich, 1 and 10 bar) and
+shock-tube ignition delay.
+
+### 2.2 Species transport
+
+- Constant Lewis numbers (have) reproduce the methane flame speed; for lean H2
+  they get the trend but not the curvature response.
+- **Mixture-averaged** diffusion coefficients (Hirschfelder-Curtiss with a
+  correction velocity) are the standard in flame codes and in the lean H2 DNS
+  literature (Berger, Attili, Pitsch 2022 series *(to re-read)*).
+- **Soret** for H and H2: a few per cent on lean flame speed; cheap once the
+  mixture-averaged path exists.
+- Full multicomponent: rarely worth it in 3D.
+
+Recommendation: mixture-averaged plus optional Soret for light species (card
+D432).
+
+### 2.3 Non-premixed hydrogen (jets, burners, furnaces)
+
+- **FPV / flamelet tables** with mixture fraction, progress variable,
+  variances and enthalpy deficit. For H2 the counterflow flamelets must be
+  computed with differential diffusion, and the transported mixture fraction
+  then needs a definition that stays consistent (Bilger or a transported
+  element fraction).
+- **PaSR** and **local EDC** (D361) on the small H2 mechanism are cheap and
+  robust; lifted flames in hot coflow need either UFPV or PaSR/detailed
+  chemistry.
+- **Stochastic fields** (D363) are the reference on lifted H2 flames.
+
+### 2.4 Premixed and partially premixed lean hydrogen
+
+- **FGM** with an unstretched premixed manifold over-predicts the consumption
+  speed by about 20 % on lean H2; adding stretch (or a fixed-strain flamelet)
+  brings it under 5 % (Porcarelli et al. 2025,
+  [arXiv 2510.03324](https://arxiv.org/html/2510.03324v1)); in
+  thermodiffusively unstable flames the H radical belongs in the enthalpy
+  cross-diffusion term (Schepers and van Oijen 2025,
+  [arXiv 2503.02620](https://arxiv.org/pdf/2503.02620)). D364 already chose
+  these from the start.
+- **Turbulent flame speed closures** (TFC / Zimont, with a Lewis number or
+  "leading point" correction for H2, Lipatnikov and Chomiak; Muppala et al.
+  2005 *(to re-read)*) are what general-purpose codes offer for RANS of
+  premixers. Cheap, but tuned per fuel; the thermodiffusive enhancement factor
+  of the lean H2 DNS (Berger et al. 2022 *(to re-read)*) is the current way
+  to correct them.
+- Recommendation (card D433): FGM with stretch and H-radical cross-diffusion
+  as the main model, plus a turbulent flame speed closure with the
+  thermodiffusive correction as a cheap industrial option that also gives a
+  flame-speed input for the flashback criterion.
+
+### 2.5 NOx
+
+- H2 flames: thermal (Zeldovich), N2O intermediate and NNH routes; with
+  detailed chemistry they come from the mechanism if it carries N chemistry
+  (GRI 3.0 does; the small H2 sets do not).
+- Tables: NO is slow and must be its own transport equation with a source
+  from the table (D364: "NO by its own transport equation").
+- NH3 blends: fuel NO; non-adiabatic tables needed (survey 2.3).
+
+### 2.6 Flashback
+
+- Boundary layer flashback: the critical velocity gradient at the wall vs the
+  flame's quench distance and flame speed (Lewis-von Elbe), corrected for
+  turbulence and confinement (Eichler, Sattelmayer, TUM theses,
+  [Eichler](https://www.epc.ed.tum.de/fileadmin/w00cgc/td/Forschung/Dissertationen/Eichler.pdf));
+  a model was validated on GT geometries in a TU Delft thesis
+  ([record](https://repository.tudelft.nl/record/uuid:a48925b2-cf27-4f1b-9536-83a9ffb6ae5c)).
+  In RANS a criterion on the wall gradient field is a post-step; resolved
+  laminar flashback in a tube is a detailed chemistry run; turbulent
+  flashback itself needs LES (L39 LES plan). Not sized in full yet.
+
+### 2.7 Supersonic hydrogen
+
+Needs the all-speed solver with species and chemistry (AS7) and with
+turbulence (AS8), which another thread builds now; nothing of it is touched
+here. Public NASA cases: Burrows-Kurkov Mach 2.44 vitiated air with a wall
+H2 injection (NASA TM-X-2828, 1973,
+[NPARC archive](https://www.grc.nasa.gov/WWW/wind/valid/bk/bk.html)) and the
+Cheng et al. 1994 supersonic lifted H2 flame in a vitiated coflow (NASA CR,
+[NTRS](https://ntrs.nasa.gov/api/citations/19970034729/downloads/19970034729.pdf),
+LES with a PSR model in [arXiv 2103.14226](https://arxiv.org/pdf/2103.14226)).
+NASA reports are US government works.
+
+## 3. Validation cases with public data
+
+| Case | What | Data and terms | Stage |
+|---|---|---|---|
+| FFCM flame speed targets H2 (and NH3/H2) | laminar flame speed lean to rich, 1 to 10 bar | Stanford FFCM pages; numbers cited, files not copied | H0 |
+| Shock-tube ignition delay H2/O2/Ar | 0D | published tables (Burke 2012 validation set *(to re-read)*) | H0 |
+| Lean H2 Markstein lengths | stretch response | published (Leeds, [White Rose pdf](https://eprints.whiterose.ac.uk/202439/1/Laminar%20burning%20velocities%20and%20Markstein%20numbers%20for%20pure%20hydrogen%20and%20methane%20hydrogen%20air%20mixtures%20at%20elevated%20pressures.pdf); Caltech [report](https://www.theforce.caltech.edu/CaltechMech/reports/report_SL_H2.pdf)) | H0/H1 |
+| Thermodiffusive cell size (2D/3D laminar lean H2) | dispersion relation, cell size, consumption speed | published DNS ([arXiv 2312.11810](https://arxiv.org/pdf/2312.11810)); code-to-code (D201) | H1 |
+| **DLR H3 jet flame** (50 % H2 / 50 % N2, Re 10 000, 8 mm) and H5, MA-MD, M2 (NO measured) | Raman T, H2, O2, N2, H2O, NO | DLR / TNF archive ([DLR page](https://www.dlr.de/en/vt/research-transfer/research-services/creation-of-validation-data-records/turbulent-h2-n2-jet-diffusion-flames)); velocity from TU Darmstadt; terms to ask | H3, H4 |
+| **Cabra lifted H2/N2 flame in vitiated coflow** (Berkeley, TNF) | lift-off, T and species | TNF archive; stabilisation study [arXiv 2102.04854](https://arxiv.org/pdf/2102.04854), CMC [arXiv 2011.14083](https://arxiv.org/pdf/2011.14083) | H3 (UFPV / PaSR), stochastic fields later |
+| **TU Delft partially premixed CH4/H2 swirl burner** | reacting mean flow fields, OH-PLIF, NO and CO2 exhaust | 4TU.ResearchData, **CC BY 4.0** ([dataset](https://data.4tu.nl/datasets/7e680c48-7408-4e35-8880-10220814afd5)) | H5 |
+| DLR H2-enriched PRECCINSTA-type swirl burner | flashback and flame shapes vs H2 fraction | DLR open-access papers ([Kumar/Boxx 2023](https://elib.dlr.de/203748/1/2023_kumar_boxx_FTC_oa.pdf), [Castellani/Boxx 2023](https://elib.dlr.de/202247/1/2023_Castellani_Boxx_IJHE_oa.pdf)); comparison only unless data terms allow | H5 |
+| Cardiff pressurized CH4-H2 swirl burner | confinement and swirl | Cardiff research data ([dataset](https://research-data.cardiff.ac.uk/articles/dataset/Experimental_Analysis_of_Confinement_and_Swirl_Effects_on_Premixed_CH4-H2_Flame_Behavior_in_a_Pressurized_Generic_Swirl_Burner/27052006)); terms to read | H5 (optional) |
+| Lean H2 slot-burner DNS database | a-priori table checks | [quentinmale.com/data](https://quentinmale.com/data/) (terms to read) | H2 |
+| TUM boundary layer flashback channel | flashback limits | theses (comparison only) | H7 |
+| Burrows-Kurkov, Cheng 1994 | supersonic H2 | NASA, public | H6 (after AS7, AS8) |
+| Sandia H2 optical engine | in-cylinder H2 | local only ([[sandia-h2-engine-data]]) | H9 |
+
+## 4. Stages, order, dependencies and sizing (agent time)
+
+Sizing is agent time: code minutes to hours, runs separate, the owner's Mac
+test separate. Everything off `dev-integration` on keyword branches, no CI,
+owner test script with PASS/FAIL lines, gallery + case + recipe per feature.
+
+| Stage | Content | Depends on | Code | Runs | Gallery / cases / recipes |
+|---|---|---|---|---|---|
+| **H0 hydrogen chemistry base** | small H2/O2 mechanism + one NH3/H2 mechanism (terms checked), mixture-averaged diffusion with correction velocity, optional Soret for H and H2, `foehn chemistry flame-speed` check on FFCM targets, ignition delay tables | SF2a, SF2b | 2-3 h | 1 h | "Hydrogen flame speed lean to rich" plot vs FFCM targets; recipe "Pick a hydrogen mechanism" |
+| **H1 laminar hydrogen flames** | 2D lean H2 (phi 0.4) cellular flame, H2 Bunsen tip opening, rich vs lean comparison; detailed chemistry per cell (no new model) | H0 | 1 h | 2-4 h (GPU helps) | hero image: cellular lean H2 flame front (colourful T and OH fields, no symbol-like shapes) |
+| **H2 flamelet tables, hydrogen-first** (= SF13 brought forward, D360, D364, D365) | 1D flamelet solver (freely propagating, counterflow premixed with strain, counterflow diffusion, unsteady igniting flamelets), table generator, FGM/FPV lookup in flow cells with presumed PDFs, enthalpy deficit, H-radical cross-diffusion, stretch coordinate option, dense storage | H0 | 4-6 h (2-3 PRs) | 1-2 h | a-priori table vs lean H2 DNS; recipe "Build a hydrogen table" |
+| **H3 turbulent H2 jet flames** | DLR H3 (RANS, FPV with differential diffusion vs EDC vs PaSR); Cabra lifted H2 (UFPV vs PaSR vs detailed chemistry); PaSR and local EDC (D361) built here on H2 first | H2; D361 | 2-3 h | 3-5 h | H3 and Cabra profiles vs measured, temperature and OH fields |
+| **H4 NOx** | NO transport equation with table source; thermal, N2O, NNH; fuel NO for NH3; post-step on a frozen flow (D118) | H2 (tables) or GRI-level chemistry | 1.5-2.5 h | 1-2 h | DLR H5/M flames NO vs measured; recipe "NOx from a hydrogen burner" |
+| **H5 lean premixed H2 burner (gas-turbine style)** | FGM with stretch, turbulent flame speed closure with thermodiffusive correction (option), wall heat loss in the table; TU Delft CH4/H2 swirl burner (CC BY) H2 sweep; NO exhaust | H2, H4 | 2-3 h | 4-8 h (3D swirl, fine mesh, ranks/GPU) | swirl burner fields vs PIV, NO vs H2 fraction; case "H2 swirl burner"; hero image |
+| **H6 compressible hydrogen** | species + chemistry on the compressible density come with AS7 (other thread); here: Burrows-Kurkov, Cheng 1994 supersonic lifted H2 flame, closed-vessel H2 explosion (V12) | AS7, AS8 (other thread) | 1-2 h after AS7/AS8 | 2-4 h | supersonic H2 flame image; case |
+| **H7 flashback** | wall-gradient criterion post-step (RANS); resolved laminar tube flashback (detailed chemistry); turbulent flashback with LES later | H0, H5; LES (L39) for the turbulent part | 1-2 h criterion + laminar; LES part not sized yet | 2-3 h | laminar flashback in a tube movie; recipe "Check a premixer for flashback" |
+| **H8 hydrogen safety** | leak and dispersion (buoyant H2 jet, possible now), vented deflagration (needs flame model in compressible flow) | H6, H5 | dispersion 1 h; deflagration not sized yet | not sized | dispersion case |
+| **H9 hydrogen engines** | DI H2 jet (gas injection, compressible), H2 SI engine (Sandia, local only) | H6, engine stages EN | not sized yet | not sized | local only until terms are known |
+
+Total to H5 (the core hydrogen product: chemistry, laminar, tables, jets,
+NOx, burner): code about 13-20 h, runs about 12-22 h. H6 waits for AS7/AS8.
+
+How this fits the existing order of D360 to D365: SF3 EDC is done; the
+recommended change is to put H0 and H1 first, then SF13 tables built on
+hydrogen first (H2), with PaSR, local EDC and clustering (D361) built inside
+H3 on the small H2 mechanism; reacting Spray A (D362) and stochastic fields
+(D363) follow after H5. Methane furnace cases keep running with every new
+model (GRI 3.0 is a CH4/H2 mechanism).
+
+## 5. Cards (one at a time, each waits for the answer)
+
+| No. | Question | Options | Recommendation |
+|---|---|---|---|
+| D430 | Which hydrogen order leads | (a) H0 chemistry base + H1 laminar flames first, then tables H2, jets H3; (b) tables first and H0 inside them; (c) gas-turbine burner H5 first with EDC/PaSR | (a): every later model needs the H2 mechanism and the diffusion; H1 gives an early measured-quality check and the first hydrogen hero image with no new model **Answered 2026-12-08 (maintainer, card 1): (a).** |
+| D431 | Mechanisms to ship | (a) one small H2/O2 set + one NH3/H2 set, terms checked, GRI for blends; (b) H2 only; (c) FFCM-2 only | (a) **Answered 2026-12-08 (maintainer, card 2): (a).** |
+| D432 | Species diffusion | (a) mixture-averaged + optional Soret for H, H2; (b) constant Lewis only; (c) full multicomponent | (a) **Answered 2026-12-08 (maintainer, card 3): (a).** |
+| D433 | Turbulent premixed lean H2 model | (a) FGM with stretch + H-radical cross-diffusion, plus a flame speed closure with thermodiffusive correction as option; (b) FGM only; (c) flame speed closure only | (a) **Answered 2026-12-08 (maintainer, card 4): (a).** |
+| D434 | First turbulent validation | (a) DLR H3 jet + Cabra lifted H2; (b) TU Delft swirl burner first; (c) both at once | (a) **Answered 2026-12-08 (maintainer, card 5): (a).** |
+| D435 | NOx | (a) NO transport with table source + thermal/N2O/NNH, fuel NO for NH3, in H4; (b) post-step only | (a) **Answered 2026-12-08 (maintainer, card 6): (a).** |
+| D436 | Flashback | (a) RANS criterion + laminar resolved now, turbulent with LES later; (b) wait for LES | (a) **Answered 2026-12-08 (maintainer, card 7): (a).** |
+| D437 | Compressible and safety scope | (a) H6 supersonic cases right after AS7/AS8, H8 dispersion now, deflagration later; (b) all later | (a) **Answered 2026-12-08 (maintainer, card 8): (a).** |
+
+## 6. Rules carried over
+
+- Say "reacting flows" in docs and posts.
+- Gallery images colourful, no symbol-like shapes, every example with an image.
+- Owner-uploaded papers stay internal; data with unknown terms stays local.
+- Each stage needs its own go; the owner tests on his Mac with one PASS/FAIL
+  script before anything merges into dev-integration.
+- Do not touch the all-speed branches (AS7, AS8) or release-v2-0-0 / PR #404.
+
+## 7. Built
+
+**H0, hydrogen chemistry base (2026-12-09, branch
+`hydrogen-chemistry-base-h0`).** Mechanisms (D431): `konnov-h2` (11
+species, 39 reactions) and `konnov-nh3` (35 species, 346 reactions, 13
+PLOG) adapted from the detailed NH₃ model of Lund University (Padhi &
+Konnov, Zenodo, doi 10.5281/zenodo.19725531, CC BY 4.0; excited species and
+He left out, nothing else changed; `tools/data/konnov_mechanisms.py`). The
+Burke et al. 2012 model was not reachable from the build machine and
+Stagni et al. 2020 is CC BY-NC, so neither is shipped. PLOG rates in the
+kernel and the importer with their Jacobian. The species of a reacting
+flow take the thermo and transport data of their mechanism. Diffusion
+(D432): `[species] diffusion = "mixture-averaged"` and `soret = true`.
+Validation: the stoichiometric H₂–air flame at 2.098 m/s against the
+measured 2.11 ± 0.11 m/s (FFCM-2 target fls_H2_1_5); the consumption
+speed now takes off the fuel left in the burnt gas (hydrogen near
+stoichiometry leaves about 9 %, which had read as a 10 % low speed).
+Gaps: no measured ignition delays of H₂ or NH₃ yet (regression bands);
+no measured lean H₂ speed with a band yet; mixture-averaged diffusion is
+not yet coupled to spray evaporation; the polar corrections of the binary
+diffusion coefficients (H₂O) are not applied.

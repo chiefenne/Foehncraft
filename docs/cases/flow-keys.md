@@ -542,10 +542,11 @@ fractions are the fields `Y_<name>`:
 
 | Key | Meaning |
 |---|---|
-| `species.names` | the species, names of GRI-Mech 3.0 (`CH4`, `O2`, `N2`, `H2O`, `CO2`, `CO`, `H2`, `AR`, …); at least two |
+| `species.names` | the species, names of GRI-Mech 3.0 (`CH4`, `O2`, `N2`, `H2O`, `CO2`, `CO`, `H2`, `AR`, …); at least two. With `[chemistry]` they are the mechanism's species and take its thermo and transport data |
 | `species.closure` | the species by Y = 1 − Σ of the others (default: the last name) |
 | `species.initial` | start composition: `mole_fractions = { … }` (numbers) or `mass_fractions = { … }` (numbers or expressions of x, y, z); a species left out is 0, the closure species takes the rest |
-| `species.diffusion` | `schmidt` (ρ D_i = μ/Sc_i, default) or `lewis` (ρ D_i = λ/(c_p Le_i), needs `[energy]`) |
+| `species.diffusion` | `schmidt` (ρ D_i = μ/Sc_i, default), `lewis` (ρ D_i = λ/(c_p Le_i), needs `[energy]`) or `mixture-averaged` (ρ D_km from the binary coefficients of kinetic theory with the ∇ln W̄ term and a correction velocity, needs `[energy]` and Lennard-Jones data for every species; stage H0) |
+| `species.soret` | `true`: the thermal diffusion of the light species H and H₂ (needs `mixture-averaged`; default `false`) |
 | `species.schmidt`, `species.lewis` | one number, or one per species `{ CH4 = 0.71 }` (defaults 0.7 and 1) |
 | `species.turbulent_schmidt` | Sc_t of the turbulent diffusivity μ_t/Sc_t (default 0.7) |
 | `species.properties` | `mixture` (default, needs `[energy]`): c_p, λ, μ of the mixture (NASA-7, Chapman–Enskog, Wilke, Mathur); `fluid`: the fluid's own (only the molar mass follows the mixture) |
@@ -649,10 +650,10 @@ steady or transient; a steady laminar case, a turbulence model without
 
 | Key | Meaning |
 |---|---|
-| `chemistry.mechanism` | a built-in mechanism (`gri30`, `westbrook-dryer-2`, `jones-lindstedt-4`) or a YAML mechanism file relative to the case file (D103) |
+| `chemistry.mechanism` | a built-in mechanism (`gri30`, `westbrook-dryer-2`, `jones-lindstedt-4`, and from stage H0 the Lund model: `konnov-h2` for hydrogen, 11 species, and `konnov-nh3` for ammonia and its blends with hydrogen, 35 species with pressure-dependent PLOG rates) or a YAML mechanism file relative to the case file (D103) |
 | `chemistry.min_temperature` | cells colder than this (K) do not react (default 0: every cell) |
 | `chemistry.integrator.rtol`, `.atol`, `.atol_temperature`, `.max_steps` | the stiff integrator in every cell (defaults 10⁻⁶, 10⁻¹², 10⁻⁶ K, 100 000); CHM002 when a cell does not reach the end of the step |
-| `chemistry.flame_speed.fuel`, `.inlet` | report the burning velocity S_c = −ṁ_F/(ρ_u Y_F,u A) of a premixed flame from the fuel the reactions consume; ρ_u, Y_F,u and A of the inlet |
+| `chemistry.flame_speed.fuel`, `.inlet` | report the burning velocity S_c = −ṁ_F/(ρ_u (Y_F,u − Y_F,b) A) of a premixed flame from the fuel the reactions consume (the consumption speed); ρ_u, Y_F,u and A of the inlet, Y_F,b the fuel left in the gas that leaves through the outflow boundaries at the end (hydrogen near stoichiometry leaves about 9 %, stage H0) |
 | `chemistry.flame_speed.average_from` | average over the part of the run after this fraction of the end time (default 0.5) |
 | `chemistry.flame_speed.range` | `[low, high]` (m/s): the run fails when the mean is outside, as a `[verification]` band |
 | `chemistry.interaction` | `"laminar"` (default: the cell's own rates), `"edc"` (eddy dissipation concept: the fine structures integrated over their residence time τ*, mean rate ρ κ (Y* − Y)) or `"edm"` (eddy dissipation model: each reaction at the mixing rate A ε/k, capped by its Arrhenius rate); `edc` and `edm` need a turbulence model (SF3, D349) |

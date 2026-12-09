@@ -2914,13 +2914,57 @@ evidence = [
 ]
 gaps = [
   "first-order Lie splitting at the first outer iteration of each step: on 100 um cells halving the time step from 10 to 5 us raises the GRI-Mech flame speed at 4 ms from 0.264 to 0.285 m/s; no Strang splitting yet",
-  "species diffusion is Fickian with constant Lewis numbers per species (no mixture-averaged or multicomponent diffusion, no thermal diffusion); on 100 um cells Lewis 1 for every species gives 0.29 m/s for the GRI-Mech flame, the species Lewis numbers 0.33 m/s",
+  "the methane flames use Fickian diffusion with constant Lewis numbers per species (mixture-averaged diffusion with thermal diffusion came with stage H0, species.mixture_averaged, and is checked on hydrogen only; no multicomponent diffusion); on 100 um cells Lewis 1 for every species gives 0.29 m/s for the GRI-Mech flame, the species Lewis numbers 0.33 m/s",
   "the first steps after the start fields are out of mass balance by up to 6e-4 (BAL001 warning) while the flow adjusts to the expansion; 1e-7 later",
   "the energy balance books the convected enthalpy with the fluid's c_p, not the mixture's: its imbalance shows about 26 % in a flame although the temperature equation uses the mixture c_p",
   "laminar flames transient only (CHM003 for steady laminar runs; turbulent flames are chemistry.turbulent, SF3), no sprays with chemistry",
   "not on ranks: the variable density it needs (stage 7c) is not on ranks yet",
   "GPU checked on one device only, the Tesla T4 (sm_75); one thread per cell with a dense Jacobian makes GRI-Mech 3.0 only 1.7x faster than 2 CPU cores (register spill; a block per cell or a sparse Jacobian would be needed); the flame cases themselves have not run with backend = \"cuda\"",
   "the burning velocity oscillates by a few per cent as the flame crosses cells (period dx/(S_L - u_inlet)); the case averages over the second half of the run",
+]
+
+[[feature]]
+id = "chemistry.hydrogen"
+area = "Flow models"
+title = "Hydrogen and ammonia chemistry of the Lund model with pressure-dependent (PLOG) rates (stage H0)"
+switch = "[chemistry] mechanism = \"konnov-h2\" | \"konnov-nh3\""
+decisions = ["D430", "D431", "D120"]
+model = true
+evidence = [
+  { kind = "reference-data", case = "flame_hydrogen_air_konnov", what = "stoichiometric H2-air at 298 K, 1 atm, konnov-h2 with mixture-averaged diffusion and Soret, 20 um cells: consumption speed 2.098 m/s (2.105 m/s on 10 um cells and 0.5 us steps; mean over 0.5 to 1 ms) against the measured 2.11 +- 0.11 m/s (FFCM-2 experimental target fls_H2_1_5); band of the case [2.00, 2.22] m/s" },
+  { kind = "reference-data", test = "crates/foehncraft-flow/src/chemistry/tests.rs::adiabatic_flame_temperature_of_hydrogen_and_air", what = "stoichiometric H2-air from 298.15 K at 1 atm: Gibbs equilibrium at fixed enthalpy within 25 K of 2400 K (Glassman & Yetter 2008)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/chemistry.rs::pressure_dependent_rates_interpolate_in_ln_p", what = "PLOG: the rates of the listed pressures (a sum of terms at one pressure), ln k linear in ln P between them (the geometric mean at the mean of ln P), the end values outside, and dk/dT and dk/d[M] against central differences" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::the_jacobian_of_the_hydrogen_and_ammonia_mechanisms_matches_finite_differences", what = "the analytic Jacobian of konnov-h2 and konnov-nh3 (13 PLOG reactions) against central differences at 1000 and 1700 K, 1 and 20 atm, row-scaled error below 1e-4" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::hydrogen_and_ammonia_reactions_stop_at_the_gibbs_equilibrium", what = "every reversible reaction of both mechanisms, PLOG included, has a net rate below 1e-6 of its forward rate at the Gibbs equilibrium at 2000 K, 1 and 20 atm" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::hydrogen_and_ammonia_reactors_end_at_the_equilibrium", what = "H2-air from 1100 K and NH3/H2-air from 1500 K ignite, end within 0.5 K and 2e-4 in mole fraction of their equilibrium, elements conserved to 1e-9" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::the_hydrogen_and_ammonia_mechanisms_load", what = "11 species and 39 reactions, 35 species and 346 reactions with 13 PLOG reactions sorted by pressure, N2 last" },
+]
+gaps = [
+  "no measured ignition delays of hydrogen or ammonia yet: the reactor cases carry regression bands of the code (0.207 ms for H2-air from 1000 K, 36 us for NH3/H2-air from 1400 K at 10 atm)",
+  "no measured lean hydrogen burning velocity with a band yet: the phi = 0.5 flame gives its speed without a band (the stretch corrections of the published measurements scatter)",
+  "Chebyshev rates and specific colliders (+N2) are still refused (CHM001); PLOG takes the total concentration as [M] (no efficiencies), as the CHEMKIN form",
+  "the adiabatic flame temperature reference (Glassman & Yetter) is to be re-read against the book",
+]
+
+[[feature]]
+id = "species.mixture_averaged"
+area = "Flow models"
+title = "Mixture-averaged species diffusion with the thermal diffusion of H and H2 (stage H0)"
+switch = "[species] diffusion = \"mixture-averaged\", soret"
+decisions = ["D432"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/species.rs::mixture_averaged_coefficients_reduce_to_the_binary_ones", what = "for two species D_km = D W_j/W-bar, which gives back Fick's law j = -rho D grad Y exactly (to 1e-9 with the mole-fraction floor); with three species (1 - X_k)/(1 - Y_k) D_km lies between the binary values" },
+  { kind = "reference-data", test = "crates/foehncraft-kernels/src/species.rs::pair_diffusion_is_the_binary_coefficient", what = "the pair constants give the Chapman-Enskog binary coefficient; H2-N2 at 293 K within 10 % of 0.77 cm2/s (Marrero & Mason 1972)" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/species.rs::the_recursion_of_the_collision_integrals_holds", what = "A* and C* from the Omega(1,1)* recursion within their known ranges" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/species.rs::hydrogen_moves_towards_the_heat", what = "the thermal diffusion factor of H2 in N2 at 300 K is negative (towards the heat) and antisymmetric" },
+  { kind = "reference-data", case = "flame_hydrogen_air_konnov", what = "the stoichiometric H2-air flame at its measured speed (chemistry.hydrogen), which depends on the fast diffusion of H2 and H" },
+  { kind = "consistency", case = "flame_hydrogen_air_lean_konnov", what = "the lean H2-air flame at phi = 0.5 (the base flame of the cellular flame of H1): a steady 1D flame with elements conserved; its speed is reported without a band (LEAN_SPEED)" },
+]
+gaps = [
+  "the W-bar, Soret and correction-velocity parts are explicit at the last iterate (a cell source); the boundary faces carry only the implicit Fickian part",
+  "no polar corrections of the binary coefficients (H2O pairs, the Stockmayer potential of the TRANSPORT package) and no Dufour effect",
+  "not coupled to spray evaporation (refused) and checked on 1D laminar flames only; the pure-species conductivity stays the Eucken mean of SF1",
 ]
 
 [[feature]]
