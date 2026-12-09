@@ -1,2 +1,2 @@
-48231496543
-afterburner_plume_mach2
+48239875635
+afterburner_plume_mach2_coarse
