@@ -2,7 +2,7 @@
 exhausts into a box of still air, as an SU2 file: the afterburner plume
 hero case (examples/cases/flow/afterburner_plume_mach2.toml).
 
-    python3 examples/meshes/jet_plume.py OUT.su2 [--coarse]
+    python3 examples/meshes/jet_plume.py OUT.su2 [--coarse] [--wide]
 
 The set-up of published steady under-expanded jets: the nozzle is part of
 the domain and is fed from a total-pressure inlet, the jet leaves it into
@@ -25,6 +25,12 @@ the box nodes of |y| <= 0.05 m: one conformal mesh.
 nozzle exit), 700 cells along the box (2.9 mm) and 68 along the nozzle:
 126 600 cells, for a run about three times cheaper per iteration.
 
+--wide: the box reaches |y| = 1.0 m instead of 0.35 m (10 nozzle exit
+heights), the cells outside |y| = 0.10 m growing from the size of the
+middle cells (1 mm, 2 mm with --coarse) to 40 mm: 381 500 cells, 171 400
+with --coarse. Room for the blast of the starting jet, which reached the
+open sides at |y| = 0.35 m (2.0 has no far field yet).
+
 Markers: nozzle_inlet, nozzle_wall, ambient_left (x = 0 outside the
 nozzle), outlet (x = 2.0), ambient_bottom, ambient_top. The case file
 takes `thickness` for the one layer in z (zmin, zmax).
@@ -39,13 +45,24 @@ H_THROAT = H_EXIT / 1.6875
 H_IN = 3.0 * H_THROAT
 NX_NOZZLE, NY_NOZZLE = 135, 100
 X_END, NX_BOX = 2.0, 1000
-# cells of the box across: below |y| = 0.10 m, inside, above
+# cells of the box across: below |y| = 0.10 m, inside, above; the half
+# height of the box and the growth of the side cells (last over first)
 NY_SIDE, NY_MIDDLE = 75, 200
+H_BOX, RATIO_SIDE, RATIO_LOW = 0.35, 7.8289, 0.12773
 
 
 def coarse() -> None:
     global NX_NOZZLE, NY_NOZZLE, NX_BOX, NY_SIDE, NY_MIDDLE
     NX_NOZZLE, NY_NOZZLE, NX_BOX, NY_SIDE, NY_MIDDLE = 68, 50, 700, 38, 100
+
+
+def wide() -> None:
+    """|y| up to 1.0 m; the side cells start at the size of the middle
+    cells and grow to 40 mm."""
+    global H_BOX, NY_SIDE, RATIO_SIDE, RATIO_LOW
+    H_BOX = 1.0
+    NY_SIDE, RATIO_SIDE = (84, 40.0) if NY_MIDDLE == 200 else (70, 20.0)
+    RATIO_LOW = 1.0 / RATIO_SIDE
 
 
 def half_height(x: float) -> float:
@@ -69,9 +86,9 @@ def graded(a: float, b: float, n: int, ratio: float) -> list[float]:
 
 
 def box_y() -> list[float]:
-    lower = graded(-0.35, -0.10, NY_SIDE, 0.12773)
+    lower = graded(-H_BOX, -0.10, NY_SIDE, RATIO_LOW)
     middle = graded(-0.10, 0.10, NY_MIDDLE, 1.0)
-    upper = graded(0.10, 0.35, NY_SIDE, 7.8289)
+    upper = graded(0.10, H_BOX, NY_SIDE, RATIO_SIDE)
     return lower + middle[1:] + upper[1:]
 
 
@@ -142,6 +159,9 @@ if __name__ == "__main__":
     if "--coarse" in args:
         args.remove("--coarse")
         coarse()
+    if "--wide" in args:
+        args.remove("--wide")
+        wide()
     if len(args) != 1:
         sys.exit(__doc__)
     write(args[0])

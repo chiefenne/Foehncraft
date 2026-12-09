@@ -1,5 +1,5 @@
 # The afterburner plume hero case on the coarse mesh of jet_plume.py
-# (--coarse, 126 600 cells, about three times cheaper per iteration) on a
+# (--coarse, about three times cheaper per iteration; --wide since attempt 15) on a
 # GitHub runner, beside the run on the case's mesh. Lives only on branch
 # afterburner-hero-case, never merged.
 #
@@ -24,12 +24,14 @@ jobs:
     uses: ./.github/workflows/afterburner-run-core.yml
     with:
       artifact: afterburner_plume_mach2_coarse
-      mesh_args: "--coarse"
+      mesh_args: "--coarse --wide"
       # cells 2.9 mm along (2 mm on the case's mesh): the pseudo-time step
       # 7e-6 s keeps the Courant number of the jet of the case's 5e-6 s
       extra_sets: "solver.pseudo_time.step=7e-6"
       # from rest, first order (upwind) until the jet stands and is hot,
-      # then second order. Attempt 13 (run 48228973421) stopped at
-      # iteration 752 with the 20 m/s inlet on the left; attempt 14 has
-      # ambient pressure there (the case file).
+      # then second order. Attempt 14 (run 48231496747, ambient pressure on
+      # the left) came further (iteration 856, mass residual 2e-4 to 3e-4)
+      # and stopped with a negative pressure in the cell at the open top
+      # side (x 0.876 m, y 0.342 m): the blast of the starting jet. Attempt
+      # 15: the box to |y| = 1.0 m (--wide, 171 400 cells).
       stages: "202650:540:300:1:global 810600:540:150:1:global 1408349:540:2000:1:global 1408349:800:300:1:global 1408349:1100:300:1:global 1408349:1400:300:1:global 1408349:1709.7:300:1:global 1408349:1709.7:4000:2:global"

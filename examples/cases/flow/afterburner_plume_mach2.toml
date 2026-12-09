@@ -66,6 +66,10 @@
 # frame beside the nozzle, the jet expanding into air that the 20 m/s
 # velocity inlet on the left could not refill (54 kPa there in run 8). So
 # the left side is open at ambient pressure again (attempt 14, from rest).
+# On the coarse mesh that came further (iteration 856) and stopped with a
+# negative pressure in a cell at the open top side (x 0.88 m): the blast
+# of the starting jet at |y| = 0.35 m. jet_plume.py --wide puts the open
+# sides at |y| = 1.0 m (attempt 15).
 # Hero image: tools/render/afterburner_hero.json (MurmelCraft; the
 # temperature dataset of fields.vtkhdf is named `temperature`).
 
