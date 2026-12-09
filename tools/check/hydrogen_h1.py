@@ -5,7 +5,7 @@ instability), with chemistry in every cell (konnov-h2) and mixture-averaged
 diffusion with the thermal diffusion of H and H2.
 
     python3 tools/check/hydrogen_h1.py           # about 15 minutes after the build
-    python3 tools/check/hydrogen_h1.py --full    # the whole 40 ms and the pictures, about 3 hours
+    python3 tools/check/hydrogen_h1.py --full    # the whole 40 ms and the pictures, about 2 hours on 3 cores
 
 It builds foehn, runs the planar flame (its burning speed with the cells and
 the time step of the cellular flame), then the cellular flame: by default
@@ -22,7 +22,8 @@ profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas).
 
-Judged: the elements of every flame conserved to 1e-8 of their inflow, no
+Judged: the elements of the planar flame conserved to 1e-8 of their
+inflow, those of the cellular flame to 2e-6 (the mass of its steps), no
 warnings, and the physics of the instability: the cellular front burns
 faster than the planar flame of the same cells and time step (by at least
 half), never against stored results.
@@ -51,9 +52,11 @@ FOEHN = ""
 # formed by 2 ms; the run of the gallery has 2.4 there)
 CELLULAR_GAIN = 1.5
 EARLY_GAIN = 1.5
-# the element accounts close to about 4e-9 of the inflow with eight outer
-# iterations per step (the mass of a step to 1e-7 .. 2e-6)
+# the element accounts of the planar flame close to about 4e-9 of the
+# inflow with eight outer iterations per step; those of the cellular flame,
+# whose front changes in every step, to the mass of a step (a few 1e-7)
 ELEMENTS = 1e-8
+CELL_ELEMENTS = 2e-6
 
 
 def shown(path):
@@ -192,7 +195,7 @@ def cellular(least):
         checks = [
             ("exit status", status == 0),
             ("warnings or failures", not problems),
-            ("elements", worst < ELEMENTS),
+            ("elements", worst < CELL_ELEMENTS),
             (f"speed at least {least:.2f} of the planar", s >= least * planar),
         ]
         missed = [n for n, ok in checks if not ok]
@@ -226,13 +229,13 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     print(
         f"Laminar hydrogen flames check (reacting flows, stage H1). Logs and results: {shown(WORK)}/. "
-        + ("About three hours after the build.\n" if full else "About fifteen minutes after the build (--full: the whole run).\n")
+        + ("About two hours after the build.\n" if full else "About fifteen minutes after the build (--full: the whole run).\n")
     )
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
         # the planar flame with the cells and the time step of the cellular one
         step("planar flame, phi 0.4", *flame("flame_hydrogen_air_phi04_konnov", None, element_limit=ELEMENTS))
         if full:
-            command, _ = flame("flame_hydrogen_cellular_konnov", None)
+            command, _ = flame("flame_hydrogen_cellular_konnov", None, settings=["run.threads=3"])
             step("cellular flame, phi 0.4, 40 ms", command, cellular(CELLULAR_GAIN))
             step(
                 "pictures",
@@ -244,7 +247,7 @@ def main():
                 pictures(["hydrogen_cellular_flame.png", "hydrogen_cellular_growth.png"]),
             )
         else:
-            settings = ["time.steps=200", "output.fields_every=0", "chemistry.flame_speed.average_from=0.5"]
+            settings = ["time.steps=100", "output.fields_every=0", "chemistry.flame_speed.average_from=0.5"]
             command, _ = flame("flame_hydrogen_cellular_konnov", None, settings=settings)
             step("cellular flame, phi 0.4, 4 ms", command, cellular(EARLY_GAIN))
     finish()

@@ -827,6 +827,23 @@ pub fn integrate(
     set: &Settings,
     work: &mut [f64],
 ) -> Stats {
+    integrate_forced(prog, p, z, dt, set, None, work)
+}
+
+/// [`integrate`] with a constant rate added to the right-hand side,
+/// dz/dt = f(z) + `forcing` (N + 1 values, the mass fractions and the
+/// temperature): the transport of the balanced splitting of a reacting
+/// flow (Speth et al. 2013). The Jacobian is that of f; without `forcing`
+/// the arithmetic is that of [`integrate`], bit for bit.
+pub fn integrate_forced(
+    prog: &Program,
+    p: f64,
+    z: &mut [f64],
+    dt: f64,
+    set: &Settings,
+    forcing: Option<&[f64]>,
+    work: &mut [f64],
+) -> Stats {
     let n = prog.n();
     let nz = n + 1;
     let (jac, rest) = work.split_at_mut(nz * nz);
@@ -859,6 +876,11 @@ pub fn integrate(
             st.status = 2;
             return st;
         }
+        if let Some(c) = forcing {
+            for i in 0..nz {
+                f0[i] += c[i];
+            }
+        }
         loop {
             // the matrix I/(γh) − J
             let d = 1.0 / (GAMMA * h);
@@ -885,6 +907,11 @@ pub fn integrate(
                     zt[i] = z[i] + A31 * k1[i] + A32 * k2[i];
                 }
                 good = reactor_rhs(prog, p, zt, ft, None, rw);
+                if good && let Some(c) = forcing {
+                    for i in 0..nz {
+                        ft[i] += c[i];
+                    }
+                }
                 if good {
                     for i in 0..nz {
                         k3[i] = ft[i] + (C31 * k1[i] + C32 * k2[i]) / h;
@@ -895,6 +922,11 @@ pub fn integrate(
                         zt[i] = z[i] + A41 * k1[i] + A42 * k2[i] + A43 * k3[i];
                     }
                     good = reactor_rhs(prog, p, zt, ft, None, rw);
+                    if good && let Some(c) = forcing {
+                        for i in 0..nz {
+                            ft[i] += c[i];
+                        }
+                    }
                 }
                 if good {
                     for i in 0..nz {
@@ -963,6 +995,22 @@ pub fn react_cell(
     min_temperature: f64,
     work: &mut [f64],
 ) -> Stats {
+    react_cell_forced(prog, p, z, dt, set, min_temperature, None, work)
+}
+
+/// [`react_cell`] with the constant rate `forcing` added to the reactor
+/// ([`integrate_forced`]): the balanced splitting of a laminar flame.
+#[allow(clippy::too_many_arguments)]
+pub fn react_cell_forced(
+    prog: &Program,
+    p: f64,
+    z: &mut [f64],
+    dt: f64,
+    set: &Settings,
+    min_temperature: f64,
+    forcing: Option<&[f64]>,
+    work: &mut [f64],
+) -> Stats {
     let n = prog.n();
     let t = z[n];
     if !(t >= min_temperature) || !(t > 0.0) {
@@ -972,7 +1020,7 @@ pub fn react_cell(
         *y = y.max(0.0);
     }
     let s = Settings { h0: 0.0, ..*set };
-    integrate(prog, p, z, dt, &s, work)
+    integrate_forced(prog, p, z, dt, &s, forcing, work)
 }
 
 /// The argument block of the PTX entry `chemistry_react` (one GPU thread
@@ -1224,6 +1272,103 @@ mod tests {
         );
         assert_eq!(st.status, 0);
         assert!((z[0] / math::exp(-5.0) - 1.0).abs() < 1e-6, "{}", z[0]);
+    }
+
+    /// A forced reactor (balanced splitting) follows dY/dt = R + c: for
+    /// A → B at rate k with a constant c it reaches the exact
+    /// Y_A = c/k + (Y_0 − c/k) e^{−kt}, and a forcing that balances the
+    /// rate at the start keeps the state where it is.
+    #[test]
+    fn a_forced_reactor_follows_the_rate_plus_the_forcing() {
+        let sp = Species {
+            molar_mass: 0.028,
+            t_range: [200.0, 1000.0, 3500.0],
+            low: [3.5, 0.0, 0.0, 0.0, 0.0, -1000.0, 3.0],
+            high: [3.5, 0.0, 0.0, 0.0, 0.0, -1000.0, 3.0],
+            well_depth: 100.0,
+            diameter: 3.6,
+            dipole: 0.0,
+            geometry: 1,
+        };
+        let species = [sp, sp];
+        let reactions = [Reaction {
+            kind: ELEMENTARY,
+            reversible: 0,
+            terms: [0, 2],
+            efficiencies: [0, 0],
+            default_efficiency: 0.0,
+            rate: [10.0, 0.0, 0.0],
+            low: [0.0; 3],
+            troe: [0.0; 4],
+            has_t2: 0,
+            plog: [0, 0],
+        }];
+        let terms = [
+            Term {
+                species: 0,
+                reactant: 1.0,
+                product: 0.0,
+                order: 1.0,
+            },
+            Term {
+                species: 1,
+                reactant: 0.0,
+                product: 1.0,
+                order: 0.0,
+            },
+        ];
+        let prog = Program {
+            species: &species,
+            reactions: &reactions,
+            terms: &terms,
+            efficiencies: &[],
+            plogs: &[],
+        };
+        let mut work = [0.0; work_len(2)];
+        let set = Settings {
+            rtol: 1e-9,
+            atol: 1e-14,
+            ..Default::default()
+        };
+        // c = 2 1/s into A, out of B; k = 10 1/s
+        let mut z = [1.0, 0.0, 1000.0];
+        let st = react_cell_forced(
+            &prog,
+            1e5,
+            &mut z,
+            0.5,
+            &set,
+            0.0,
+            Some(&[2.0, -2.0, 0.0]),
+            &mut work,
+        );
+        assert_eq!(st.status, 0);
+        let exact = 0.2 + 0.8 * math::exp(-5.0);
+        assert!((z[0] / exact - 1.0).abs() < 1e-6, "{} {exact}", z[0]);
+        assert!((z[0] + z[1] - 1.0).abs() < 1e-12);
+        assert!((z[2] - 1000.0).abs() < 1e-9);
+        // c = −R at the start: the state stays
+        let mut z = [0.3, 0.7, 1000.0];
+        let st = react_cell_forced(
+            &prog,
+            1e5,
+            &mut z,
+            0.5,
+            &set,
+            0.0,
+            Some(&[3.0, -3.0, 0.0]),
+            &mut work,
+        );
+        assert_eq!(st.status, 0);
+        assert!(
+            (z[0] - 0.3).abs() < 1e-12 && (z[1] - 0.7).abs() < 1e-12,
+            "{z:?}"
+        );
+        // no forcing: the reactor alone, the bits of react_cell
+        let (mut a, mut b) = ([0.3, 0.7, 1000.0], [0.3, 0.7, 1000.0]);
+        react_cell_forced(&prog, 1e5, &mut a, 0.5, &set, 0.0, None, &mut work);
+        react_cell(&prog, 1e5, &mut b, 0.5, &set, 0.0, &mut work);
+        assert_eq!(a.map(f64::to_bits), b.map(f64::to_bits));
     }
 
     /// The argument block and the rows of the PTX entry give the bits of

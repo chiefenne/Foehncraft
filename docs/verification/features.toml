@@ -2913,7 +2913,7 @@ evidence = [
   { kind = "consistency", run = "Tesla T4 (sm_75), tools/notebooks/sf2_chemistry_colab.ipynb, 2026-11-25", doc = "docs/gallery/species.md#reacting-flow-cells", what = "example chemistry_gpu: 4096 methane-air cells (900 to 2400 K, fresh, half and fully burnt) over one flow step, end states and step counts bitwise equal on CPU and GPU for GRI-Mech 3.0 and Jones-Lindstedt; GPU 1.7x (GRI) and 8.5x (Jones-Lindstedt) faster per cell than the 2 Colab CPU cores" },
 ]
 gaps = [
-  "first-order Lie splitting at the first outer iteration of each step: on 100 um cells halving the time step from 10 to 5 us raises the GRI-Mech flame speed at 4 ms from 0.264 to 0.285 m/s; no Strang splitting yet",
+  "first-order Lie splitting at the first outer iteration of each step (the default): on 100 um cells halving the time step from 10 to 5 us raises the GRI-Mech flame speed at 4 ms from 0.264 to 0.285 m/s; splitting = \"balanced\" (chemistry.balanced_splitting, D438) removes the step from a steady flame, checked on hydrogen flames only; no Strang splitting",
   "the methane flames use Fickian diffusion with constant Lewis numbers per species (mixture-averaged diffusion with thermal diffusion came with stage H0, species.mixture_averaged, and is checked on hydrogen only; no multicomponent diffusion); on 100 um cells Lewis 1 for every species gives 0.29 m/s for the GRI-Mech flame, the species Lewis numbers 0.33 m/s",
   "the first steps after the start fields are out of mass balance by up to 6e-4 (BAL001 warning) while the flow adjusts to the expansion; 1e-7 later",
   "the energy balance books the convected enthalpy with the fluid's c_p, not the mixture's: its imbalance shows about 26 % in a flame although the temperature equation uses the mixture c_p",
@@ -2944,7 +2944,27 @@ gaps = [
   "no measured lean hydrogen burning velocity with a band yet: the phi = 0.5 flame gives its speed without a band (the stretch corrections of the published measurements scatter)",
   "Chebyshev rates and specific colliders (+N2) are still refused (CHM001); PLOG takes the total concentration as [M] (no efficiencies), as the CHEMKIN form",
   "the adiabatic flame temperature reference (Glassman & Yetter) is to be re-read against the book",
-  "the chemistry is split from the transport to first order in the time step (Lie, held sources): lean hydrogen flames burn 5 % slow at phi = 0.5 with 5 us steps and 9 % slow at phi = 0.4 with 20 us against the speed extrapolated to a zero step; balanced or Strang splitting is an open decision",
+  "with splitting = \"lie\" (the default) the chemistry is split from the transport to first order in the time step: lean hydrogen flames burn 5 % slow at phi = 0.5 with 5 us steps and 9 % slow at phi = 0.4 with 20 us against the speed extrapolated to a zero step; splitting = \"balanced\" removes the step from a steady flame (chemistry.balanced_splitting, D438)",
+]
+
+[[feature]]
+id = "chemistry.balanced_splitting"
+area = "Flow models"
+title = "Balanced splitting of transport and chemistry in a laminar flame: the reactor of each cell forced by the transport rate of the last step (D438)"
+switch = "[chemistry] splitting = \"balanced\""
+decisions = ["D438"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/chemistry.rs::a_forced_reactor_follows_the_rate_plus_the_forcing", what = "A -> B at k = 10 1/s with a constant forcing c = 2 1/s ends at the exact Y_A = c/k + (1 - c/k) e^(-5) to 1e-6; a forcing equal to minus the rate keeps the state to 1e-12; no forcing gives the bits of react_cell" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/flow.rs::the_forcing_is_the_transport_rate_of_the_last_step", what = "the forcing of a step is (z^n - z^(n-1))/dt - S of the step before; a repeated step keeps the step before; the first step, a step after a gap and a step back have none" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::chemistry_cases_are_checked", what = "splitting = \"balanced\" with a turbulence-chemistry interaction or a GPU backend ends in CHM003; an unknown splitting is refused" },
+  { kind = "consistency", case = "flame_hydrogen_air_phi04_konnov", what = "the planar lean H2-air flame at phi = 0.4 (konnov-h2, mixture-averaged diffusion with Soret, 0.1 mm cells, 50 ms): 0.2063, 0.2059 and 0.2058 m/s with 40, 20 and 10 us steps (0.25 % over a factor 4 in the step), elements conserved to 1e-8 of the inflow; Lie splitting gives 0.170, 0.188 and 0.197 m/s and extrapolates linearly to 0.207 m/s at a zero step; judged by tools/check/chemistry_splitting.py" },
+]
+gaps = [
+  "CPU threads only: the GPU reactor has no forcing yet (CHM003 with a GPU backend); laminar flames only (interaction = \"laminar\")",
+  "the first step of a run and of a restart has no last step and takes the reactor alone: a restarted run is not bitwise the run without the restart (the steady flame is the same)",
+  "the forcing lags one step: in a flame that moves or changes, the coupling error is of the order of the change of the transport rate over a step; a model problem with stiff transport and stiff chemistry decays slowly (by b dt/(1 + b dt) per step for a diffusion number b dt) where Lie decays at once",
+  "checked on lean hydrogen flames only; the methane flames of gallery 298 still run with Lie splitting",
 ]
 
 [[feature]]

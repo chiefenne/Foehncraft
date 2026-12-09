@@ -40,7 +40,7 @@ from tools.plot.colormaps import RAINBOW, SECOND
 FRESH = (0.011603, 0.23022, 298.0, 101325.0)
 W = {"H2": 2.01588e-3, "O2": 31.9988e-3, "N2": 28.0134e-3}
 FRONT = 900.0  # K: the line drawn as the flame front
-STEP = 2.0e-5  # s: the time step of the case, for field files without a time
+STEP = 4.0e-5  # s: the time step of the case, for field files without a time
 
 
 def grid(path):
@@ -74,9 +74,12 @@ def snapshots(run):
 
 
 def time_of(path):
-    """The simulated time of a field file (s), from the VTKHDF time value
-    or from the step in its name and the time step of the run."""
+    """The simulated time of a field file (s): the `time` attribute of the
+    file, else the VTKHDF time value, else the step in its name times the
+    time step of the case."""
     with h5py.File(path, "r") as f:
+        if "time" in f.attrs:
+            return float(f.attrs["time"])
         v = f["VTKHDF"]
         for g in (v, v.get("internal")):
             if g is not None and "FieldData" in g:

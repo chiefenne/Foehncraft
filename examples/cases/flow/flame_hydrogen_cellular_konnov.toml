@@ -8,7 +8,10 @@
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/flame_hydrogen_cellular_konnov.toml
 #
 # Hydrogen and air at phi = 0.4 (14.4 % H2 by volume), 298 K and 1 atm flow
-# in at x = 0; the far end is open and the sides are
+# in at x = 0 with 0.5 m/s, near the speed of the cellular front, so that
+# the front stays in the channel (the planar flame burns at 0.2 m/s and
+# drifts downstream for the first milliseconds, the cells then burn at
+# more than twice that); the far end is open and the sides are
 # slip walls (mirror planes: the variable density does not yet run with
 # periodic sides). The
 # start fields are a flame front near x = xf with the products of complete
@@ -22,12 +25,18 @@
 # merge. The burning speed of the whole front is the fuel consumption in
 # `chemistry.csv`; it rises well above the speed of the planar flame.
 #
-# The planar flame at phi = 0.4 has a thermal thickness of about 0.6 mm and
-# a burning speed of about 0.2 m/s (stage H0 case with these numbers). The
-# published two-dimensional and three-dimensional simulations of this
-# mixture (code-to-code, D201) resolve the thickness with 10 points; this
-# case uses 6 (0.1 mm cells) so that it runs in about two hours on one
-# core of a laptop.
+# The planar flame at phi = 0.4 has a thermal thickness of about 0.7 mm and
+# a burning speed of 0.206 m/s with these cells
+# (flame_hydrogen_air_phi04_konnov.toml). The published two-dimensional and
+# three-dimensional simulations of this mixture (code-to-code, D201)
+# resolve the thickness with 10 points; this case uses 7 (0.1 mm cells) so
+# that it runs in about one and a half hours on three cores of a laptop.
+#
+# Balanced splitting (`[chemistry] splitting = "balanced"`): the reactor of
+# each cell carries the transport rate of the last step, so the burning
+# speed does not depend on the 40 us step (the planar flame: 0.2063, 0.2059
+# and 0.2058 m/s with 40, 20 and 10 us; Lie splitting gives 0.170 and
+# 0.188 m/s with 40 and 20 us).
 
 case_format = "0.7"
 
@@ -73,6 +82,7 @@ soret = true
 [chemistry]
 mechanism = "konnov-h2"
 min_temperature = 350.0
+splitting = "balanced"
 
 [chemistry.flame_speed]
 fuel = "H2"
@@ -80,11 +90,11 @@ inlet = "xmin"
 average_from = 0.5
 
 [initial]
-velocity = [0.3, 0.0, 0.0]
+velocity = [0.5, 0.0, 0.0]
 
 [boundary.xmin]
 type = "velocity-inlet"
-velocity = [0.3, 0.0, 0.0]
+velocity = [0.5, 0.0, 0.0]
 
 [boundary.xmin.energy]
 temperature = 298.0
@@ -116,23 +126,24 @@ type = "symmetry"
 
 [time]
 scheme = "bdf2"
-time_step = 2.0e-5
-steps = 2000
+time_step = 4.0e-5
+steps = 1000
 
-# eight outer iterations per step close the mass of each step to 2e-6 of
-# the flow in the first steps and below 1e-7 once the flame has formed (six
-# leave 1e-5 and fail the mass check at the end; twenty reach 1e-8 at two
-# and a half times the cost); the planar flame burns the same to 0.02 %
+# eight outer iterations per step close the mass of each step to 4e-6 of
+# the flow in the first step from the start fields and to a few 1e-7 while
+# the cells grow (six leave 1e-5 and fail the mass check at the end;
+# twenty reach 1e-8 at two and a half times the cost); the planar flame
+# burns the same to 0.02 %
 [solver]
 outer_iterations = 8
 outer_tolerance = 1e-8
 
 [balance]
-tolerance_step = 3.0e-6
+tolerance_step = 5.0e-6
 
 [solver.scalar]
 limiter = "mlp"
 
 [output]
 wall_csv = false
-fields_every = 100
+fields_every = 50

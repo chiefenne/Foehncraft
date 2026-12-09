@@ -1,7 +1,8 @@
 # The planar lean hydrogen-air flame at phi = 0.4 in one dimension (stage
 # H1): the reference of the cellular flame `flame_hydrogen_cellular_konnov`,
-# with its cells (0.1 mm), its time step (20 us) and its solver settings, so
-# that the ratio of the two burning speeds compares like with like.
+# with its cells (0.1 mm), its time step (40 us), its coupling of transport
+# and chemistry and its solver settings, so that the ratio of the two
+# burning speeds compares like with like.
 # konnov-h2 (the H2/O2 part of the Lund NH3 model, CC BY 4.0),
 # mixture-averaged diffusion and the thermal diffusion of H and H2 (Soret).
 #
@@ -13,7 +14,13 @@
 # x = 4 mm with the products of complete reaction at 1400 K downstream,
 # blended over 0.3 mm. The burning speed is the fuel consumption in
 # `chemistry.csv`, averaged over the second half of the 50 ms run (about
-# 16 flame times l_F/S_L).
+# 15 flame times l_F/S_L): 0.2063 m/s.
+#
+# Balanced splitting (`[chemistry] splitting = "balanced"`): the reactor of
+# each cell carries the transport rate of the last step, so that the
+# flame does not depend on the step: 0.2063, 0.2059 and 0.2058 m/s with 40,
+# 20 and 10 us steps. With splitting = "lie" (the reactor alone, first
+# order in the step) the same flame burns at 0.170, 0.188 and 0.197 m/s.
 
 case_format = "0.7"
 
@@ -51,6 +58,7 @@ soret = true
 [chemistry]
 mechanism = "konnov-h2"
 min_temperature = 350.0
+splitting = "balanced"
 
 [chemistry.flame_speed]
 fuel = "H2"
@@ -87,8 +95,8 @@ type = "symmetry"
 
 [time]
 scheme = "bdf2"
-time_step = 2.0e-5
-steps = 2500
+time_step = 4.0e-5
+steps = 1250
 
 # eight outer iterations per step close the mass of each step to 2e-6 of
 # the flow in the first steps and below 1e-7 once the flame has formed (six

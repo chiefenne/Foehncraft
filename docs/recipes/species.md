@@ -8,6 +8,7 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | 289 | [Run a mechanism in a constant-pressure reactor and find the equilibrium](#gas-chemistry) |
 | 298 | [Let the species react in the cells of a laminar flow](#reacting-flow-cells) |
 | hydrogen-flames-h0 | [Burn hydrogen or ammonia with mixture-averaged diffusion](#hydrogen-flames-h0) |
+| balanced-splitting | [Make a laminar flame independent of the time step](#balanced-splitting) |
 | 351 | [Model a turbulent flame with the eddy dissipation concept or model](#turbulent-flames) |
 
 ---
@@ -305,6 +306,56 @@ of the gallery:
     target/release/foehn flow examples/cases/flow/flame_hydrogen_air_konnov.toml --out output/h2
     target/release/foehn flow examples/cases/flow/flame_hydrogen_air_lean_konnov.toml --out output/h2lean
     python3 -m tools.plot.hydrogen_flames docs/figures/gallery output/h2/flame_hydrogen_air_konnov output/h2lean/flame_hydrogen_air_lean_konnov
+
+---
+
+<a id="balanced-splitting"></a>
+## balanced-splitting. Make a laminar flame independent of the time step
+
+**Switch it on.** In a laminar flame the chemistry of each cell is
+integrated over the time step and handed to the flow as a source. By
+default (`splitting = "lie"`) the reactor runs alone, which is first
+order in the step: a lean hydrogen flame burns 9 % slow with 20 µs steps.
+With balanced splitting the reactor also carries the rate at which the
+transport changed the cell in the last step, and a steady flame balances
+transport and reaction exactly, whatever the step:
+
+```toml
+[chemistry]
+mechanism = "konnov-h2"
+min_temperature = 350.0
+splitting = "balanced"     # default "lie"
+```
+
+**Run the flame.**
+
+    target/release/foehn flow examples/cases/flow/flame_hydrogen_air_phi04_konnov.toml
+
+```
+chemistry konnov-h2: flame speed 0.20630 m/s (fuel consumption, mean over 2.5000e-2 … 5.0000e-2 s), heat release 2.9929e-3 W
+```
+
+The same flame gives 0.2059 and 0.2058 m/s with 20 and 10 µs steps;
+`--set chemistry.splitting="lie"` gives 0.170, 0.188 and 0.197 m/s. So
+choose the step for the transport (a CFL near 1 in the burnt gas, a
+fraction of the flame time l_F/S_L for a front that moves) and no longer
+for the coupling: the case runs with twice the step of its Lie version
+and is closer to the zero-step speed.
+
+**What to know.** The forcing of a step is the change of the cell over
+the last step less its reaction source, c = (z^n − z^{n−1})/Δt − S. The
+first step of a run, and the first after a restart, has no last step and
+takes the reactor alone (so a restarted run is not bitwise the run
+without the restart; the steady flame is the same). A cell whose forced
+reactor does not reach the end of the step takes the reactor alone in
+that step; the run counts them and ends with a CHM002 warning. CPU
+threads only, laminar flames only (`interaction = "laminar"`): CHM003
+otherwise.
+
+**Check it.**
+
+    python3 tools/check/chemistry_splitting.py           # about 5 minutes after the build
+    python3 tools/check/chemistry_splitting.py --full    # the step study and the picture of the gallery
 
 ---
 

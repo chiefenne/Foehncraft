@@ -664,6 +664,7 @@ steady or transient; a steady laminar case, a turbulence model without
 | `chemistry.edm.kinetic_limit` | cap every reaction at its Arrhenius rate (default true; a reaction and its exact reverse are then capped as a pair, their net rate by the mixing rate); the mechanism must have reactions in one direction only (CHM001 otherwise) |
 | `chemistry.update_every` | steady runs: renew the reaction sources every N outer iterations (default 1) |
 | `chemistry.relaxation` | steady runs: relax the rate and its implicit part between renewals, in (0, 1] (default 1) |
+| `chemistry.splitting` | laminar flames: `"lie"` (default: each cell's reactor alone over the step, its change the source of the flow; first order in the step) or `"balanced"` (the reactor also carries the transport rate of the last step, c = (z^n − z^{n−1})/Δt − S, and the flow takes the reactor's change less c Δt, so a steady flame balances transport and reaction exactly, whatever the step; CPU threads only, CHM003 otherwise; the first step of a run or restart takes c = 0) |
 
 With `[run] backend = "cuda"` the cells are integrated on the GPU (PTX
 entry `chemistry_react`, the same body as the CPU threads). The log has a
