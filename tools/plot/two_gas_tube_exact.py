@@ -475,6 +475,18 @@ def species_masses(run):
     return out
 
 
+def contact_rim(run, window=0.025):
+    """The hottest cell within `window` (m) of the exact contact less the
+    hotter of the two gases beside it (K): +1.4 K in the hydrogen tube
+    since the energy convects the enthalpy of the species' face
+    composition, +52 K before (step page section 9.14)."""
+    t, p_op, _, _ = tube(run)
+    time, points = read_line(run, p_op)
+    xc = t.x0 + t.u * time
+    near = [q["temperature"] for q in points if abs(q["x"] - xc) < window]
+    return max(near) - max(t.star.values()) if near else float("nan")
+
+
 def report(run):
     e = errors(run)
     text = (
@@ -496,6 +508,7 @@ def report(run):
         )
         if c.get("mole_cells_off") is not None:
             text += f" ({c['mole_cells_off']:+.2f} cells in mole fraction)"
+        text += f", its hottest cell {contact_rim(run):+.1f} K above the gases beside it"
     if "fractions" in e:
         text += (
             f"; mass fractions in [{e['fractions'][0]:.3g}, {e['fractions'][1]:.6g}]"

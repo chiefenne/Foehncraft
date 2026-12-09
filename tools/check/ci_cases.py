@@ -111,7 +111,7 @@ FLOW = {
         "ranks_run_wedge_mach2",
         "real_gas_shock_tube_co2", "real_gas_nozzle_co2", "real_gas_nozzle_plane_co2",
         # species and reacting flows in the all-speed form (stage AS7)
-        "hydrogen_shock_tube", "hydrogen_closed_vessel", "sound_pulse_hydrogen_air",
+        "hydrogen_shock_tube", "hydrogen_closed_vessel", "sound_pulse_hydrogen_air", "hydrogen_air_contact",
         # turbulence in the all-speed form (stage AS8)
         "tmr_plate_sst_compressible",
     ],
@@ -168,6 +168,8 @@ ARGS = {
     F + "spray_g_g1_grid_aligned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_g_g1_grid_turned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_distortion.toml": ["--set", "time.end_time=1e-4"],
+    # the low-Mach hydrogen-air contact (stage AS8c): its first 5 of 20 ms, half a minute
+    F + "hydrogen_air_contact.toml": ["--set", "time.end_time=0.005"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes

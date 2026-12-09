@@ -4557,6 +4557,20 @@ fn hydrogen_drives_a_shock_into_air() {
     let speed = behind.density * behind.velocity / (behind.density - ahead.density);
     let off = (found - (0.4 + speed * time)) / 0.0025;
     assert!(off.abs() < 0.5, "shock {off} cells off");
+    // the rim of the contact (section 9.14 of the step page): no cell
+    // within ten cells of the exact contact hotter than the shocked air
+    // beside it, 559.12 K with c_p(T) (`tools/plot/two_gas_tube_exact.py`;
+    // 564.6 K with the γ at 300 K of `[analytic]`), by more than 5 K
+    // (measured +1.4 K; +52 K while the energy convected the upwind
+    // composition)
+    let xc = 0.4 + a.star_velocity().unwrap() * time;
+    let rim = pts
+        .iter()
+        .filter(|q| (q.0 - xc).abs() < 0.025)
+        .map(|q| q.3)
+        .fold(f64::NEG_INFINITY, f64::max)
+        - 559.12;
+    assert!(rim < 5.0, "the contact {rim:+.1} K above the shocked air");
     // the mass fractions stay within [0, 1] (measured −3e-13)
     let s = &rep.solves[0];
     for y in s.scalars.iter().filter(|x| x.name.starts_with("Y_")) {
@@ -4599,6 +4613,90 @@ fn hydrogen_drives_a_shock_into_air() {
     assert!(
         (e1 / e0 - 1.0).abs() < 1e-7,
         "total energy {e1} J against {e0} J"
+    );
+}
+
+/// A contact of hydrogen and air at one pressure moved at 100 m/s through
+/// the tube, the window of 0.05 m around it at the end (x, p, u, T): the
+/// walls of the closed tube send a shock (right) and an expansion (left)
+/// that stay out of the window.
+fn moving_contact(right_temperature: f64, name: &str) -> Vec<(f64, f64, f64, f64)> {
+    let t = text("hydrogen_shock_tube.toml")
+        .replace(
+            "left_pressure = 1.0e6",
+            "left_pressure = 1.0e5\nleft_velocity = 100.0",
+        )
+        .replace(
+            "right_temperature = 300.0",
+            &format!("right_temperature = {right_temperature:.1}\nright_velocity = 100.0"),
+        );
+    let case = parse(&t);
+    let time = case.time.as_ref().unwrap().end_time.unwrap();
+    let (rep, dir) = run_keep(&case, name);
+    let pts = species_line(&dir, "axis");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(rep.failures.is_empty(), "{:?}", rep.failures);
+    let xc = 0.4 + 100.0 * time;
+    pts.iter()
+        .filter(|q| (q.0 - xc).abs() < 0.05)
+        .map(|q| (q.0, q.1, q.2, q.3))
+        .collect()
+}
+
+/// The range of one column of the window.
+fn range(pts: &[(f64, f64, f64, f64)], f: impl Fn(&(f64, f64, f64, f64)) -> f64) -> (f64, f64) {
+    pts.iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| {
+            (a.min(f(q)), b.max(f(q)))
+        })
+}
+
+/// Sections 9.14 and 9.16 of the step page (stages AS8b, AS8c): a contact
+/// of hydrogen at 300 K and air at 560 K at one pressure, both at
+/// 100 m/s, moves with the flow and keeps the two temperatures and its
+/// speed. The energy convects the enthalpy of the mass fractions the
+/// species convect (their limited face values): with the upwind
+/// composition the air beside the contact took the enthalpy of the
+/// hydrogen (h_s at 560 K 3.8 MJ/kg against 0.27 MJ/kg of air) and came
+/// out 608 K (now 299.9 to 560.3 K). The face density takes the molar
+/// mass of that composition: interpolated, it let the velocity wiggle by
+/// −9 to +13 % (now 98.2 to 101.9 m/s, the part of the temperature).
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn hydrogen_air_contact_keeps_its_temperatures() {
+    let near = moving_contact(560.0, "hydrogen_contact");
+    let (lo, hi) = range(&near, |q| q.3);
+    assert!(
+        hi < 565.0 && lo > 295.0,
+        "the contact between {lo:.2} K and {hi:.2} K"
+    );
+    let (ul, uh) = range(&near, |q| q.2);
+    assert!(
+        ul > 97.0 && uh < 103.0,
+        "the velocity at the contact between {ul:.2} and {uh:.2} m/s"
+    );
+}
+
+/// Section 9.16 of the step page (stage AS8c): the same contact with both
+/// gases at 300 K keeps its speed and its pressure. The continuity moved
+/// ρ_f u with ρ_f interpolated between hydrogen (0.08 kg/m³) and air
+/// (1.2 kg/m³) while the gas crossing the face had the composition the
+/// species convect: the velocity wiggled by ±15 % and the pressure by
+/// ±1.7 kPa. With the molar mass of the species' face composition in the
+/// face density 99.6 to 100.0 m/s and −39 to +1 Pa.
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
+fn hydrogen_air_contact_at_one_temperature_keeps_its_speed() {
+    let near = moving_contact(300.0, "hydrogen_contact_300");
+    let (ul, uh) = range(&near, |q| q.2);
+    assert!(
+        ul > 99.0 && uh < 101.0,
+        "the velocity at the contact between {ul:.3} and {uh:.3} m/s"
+    );
+    let (pl, ph) = range(&near, |q| q.1 - 1.0e5);
+    assert!(
+        pl > -300.0 && ph < 300.0,
+        "the pressure at the contact between {pl:+.1} and {ph:+.1} Pa off 1 bar"
     );
 }
 

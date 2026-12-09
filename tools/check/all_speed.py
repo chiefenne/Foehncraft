@@ -1,5 +1,5 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS5, AS7, AS8 and AS9a) on this machine.
+stages AS1 to AS5, AS7, AS8, AS8b, AS8c and AS9a) on this machine.
 
     python3 tools/check/all_speed.py
     python3 tools/check/all_speed.py --gpu    (on a machine with an NVIDIA GPU, stage AS5)
@@ -15,11 +15,13 @@ real gas in a shock tube and the nozzle with two cubic equations of state,
 and a state where it would condense; the plane nozzle from start
 velocities a thousandth apart, with the pressure solves left to the
 solver; hydrogen and air: a shock tube of two gases, a closed vessel that
-burns to its equilibrium, a sound pulse in the mixture and a shock on a
-cylinder of hydrogen; k-ω SST on the TMR flat plate at Mach 0.2 and 0.8
-and in the transonic diffuser with a weak and a strong shock; a strong
-under-expanded jet started from still air with the pseudo-time step per
-cell) and their pictures, and prints one line per step:
+burns to its equilibrium, a sound pulse in the mixture, a shock on a
+cylinder of hydrogen, a contact of hydrogen and air carried at 100 m/s,
+and one carried at 10 m/s in the low-Mach form with its own tests; k-ω SST
+on the TMR flat plate at Mach 0.2 and 0.8 and in the transonic diffuser
+with a weak and a strong shock; a strong under-expanded jet started from
+still air with the pseudo-time step per cell) and their pictures, and
+prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
 pictures below the same folder. The last line says whether every step
@@ -63,6 +65,7 @@ sys.path.insert(0, str(REPO))
 # the exact nozzle flow, the exact shock tube, the exact flow past a corner,
 # the exact piston flows and the exact flows of a real gas (Python only)
 from tools.plot import closed_vessel_exact as hydrogen_vessel
+from tools.plot import hydrogen_air_contact as low_mach_contact
 from tools.plot import nozzle_exact as nozzle
 from tools.plot import piston_exact as piston
 from tools.plot import real_gas_exact as real_gas
@@ -947,9 +950,11 @@ def hydrogen_tube(folder):
     """Hydrogen at 10 bar drives a shock into air (stage AS7, check V16):
     the mean errors against the exact solution of two gases with c_p(T),
     the shock, the mass fractions within [0, 1], the masses of hydrogen and
-    oxygen, mass and total energy of the closed tube. The largest
-    temperature above the exact one (the air next to the contact, a known
-    limit of section 9.12 of the step page) is reported, not judged."""
+    oxygen, mass and total energy of the closed tube, and the rim of the
+    contact: the hottest cell within ten cells of the exact contact above
+    the hotter of the two gases beside it (52 K with the upwind composition
+    of the energy's convection, 1.4 K since the energy convects the
+    species' face composition, section 9.14 of the step page)."""
 
     def judge(result, solves):
         s = solves[0]
@@ -963,9 +968,7 @@ def hydrogen_tube(folder):
         species = two_gas.species_masses(run)
         mass = d["mass"] / d["mass_start"] - 1.0
         energy = c["total_energy"] / c["total_energy_start"] - 1.0
-        tube, p_op, _, _ = two_gas.tube(run)
-        t_end, points = two_gas.read_line(run, p_op)
-        rim = max(q["temperature"] - tube.sample(q["x"], t_end)[3] for q in points)
+        rim = two_gas.contact_rim(run)
         ok, missed = all_of([
             ("pressure", e["pressure"] < 0.005),  # 0.0026 where it was written
             ("velocity", e["velocity"] < 0.005),  # 0.0028
@@ -975,13 +978,14 @@ def hydrogen_tube(folder):
             ("hydrogen and oxygen", max(abs(v) for v in species.values()) < 1e-8),  # 4e-10
             ("mass", abs(mass) < 1e-9),  # 3e-11
             ("total energy", abs(energy) < 1e-7),  # 2e-9
+            ("contact rim", rim < 5.0),  # +1.4 K (+52 K before section 9.14)
         ])
         where = "no shock found" if cells is None else f"shock {cells:+.2f} cells"
         worst = max(species.values(), key=abs)
         return ok, (
             f"pressure {100.0 * e['pressure']:.2f} %, velocity {100.0 * e['velocity']:.2f} %, temperature "
             f"{100.0 * e['temperature']:.2f} % off the exact solution, {where}, Y in [{lo:.0e}, {hi:.6f}], "
-            f"species {worst:+.0e}, mass {mass:+.0e}; contact rim +{rim:.0f} K (known){missed}"
+            f"species {worst:+.0e}, mass {mass:+.0e}, contact rim {rim:+.1f} K{missed}"
         )
 
     return judge
@@ -1038,6 +1042,58 @@ def hydrogen_bubble(result, solves):
         f"Y in [{lo:.0e}, {hi:.9f}], shock flux on at most {c.get('shock_faces_max', 0)} of "
         f"{c['interior_faces']} faces{missed}"
     )
+
+
+def moving_contact(folder):
+    """A contact of hydrogen and air at 300 K and 1 bar moved at 100 m/s
+    through the tube (stage AS8c): within 0.05 m of it the velocity and the
+    pressure stay (±15 % and ±1.7 kPa with an interpolated face density,
+    section 9.16 of the step page)."""
+
+    def judge(result, solves):
+        path = WORK / folder / "line_axis.csv"
+        with open(path) as f:
+            rows = [line for line in f if not line.startswith("#")]
+        head = rows[0].strip().split(",")
+        pts = [dict(zip(head, map(float, r.split(",")))) for r in rows[1:]]
+        xc = 0.4 + 100.0 * solves[0]["transient"]["time"]
+        near = [q for q in pts if abs(q["x"] - xc) < 0.05]
+        u = [q["u"] for q in near]
+        # the line holds the pressure over the operating pressure (101 325 Pa)
+        p = [q["p"] + 101325.0 - 1.0e5 for q in near]
+        ok, missed = all_of([
+            ("velocity", 99.0 < min(u) and max(u) < 101.0),  # 99.6 to 100.0 m/s
+            ("pressure", -300.0 < min(p) and max(p) < 300.0),  # -39 to +1 Pa
+        ])
+        return ok, (
+            f"velocity {min(u):.2f} to {max(u):.2f} m/s, pressure {min(p):+.0f} to {max(p):+.0f} Pa "
+            f"off 1 bar within 0.05 m of the contact{missed}"
+        )
+
+    return judge
+
+
+def low_mach(equal):
+    """A contact of hydrogen and air carried at 10 m/s in the low-Mach form
+    (stage AS8c): the two temperatures stay, and the air behind the contact
+    keeps its speed from step to step (3 to 19 m/s at one temperature
+    before the conservative storage of ρY, section 9.16 of the step page)."""
+
+    def judge(result, solves):
+        r = low_mach_contact.ranges(str(WORK / ("h2_contact_300" if equal else "h2_contact")))
+        tl, th = r["temperature"]
+        al, ah = r["air"]
+        if equal:
+            checks = [("temperature", 299.5 < tl and th < 300.5), ("air", 9.95 < al and ah < 10.05)]  # 9.987-10.016
+        else:
+            checks = [("temperature", 299.9 < tl and th < 560.1), ("air", 9.7 < al and ah < 10.3)]  # 9.80-10.25
+        ok, missed = all_of(checks)
+        return ok, (
+            f"temperature {tl:.2f} to {th:.2f} K at the contact, the air 0.3 m behind it "
+            f"{al:.3f} to {ah:.3f} m/s (exact 10){missed}"
+        )
+
+    return judge
 
 
 def plate_friction(result, solves):
@@ -1376,7 +1432,7 @@ def main():
         finish()
         return
     print(
-        f"All-speed compressible solver check (step 33, AS1 to AS5, AS7, AS8 and AS9a). Logs and results: {shown(WORK)}/. "
+        f"All-speed compressible solver check (step 33, AS1 to AS5, AS7, AS8, AS8b, AS8c and AS9a). Logs and results: {shown(WORK)}/. "
         "About an hour after the build.\n"
     )
     flow_tests = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
@@ -1386,7 +1442,9 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(56))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(58))
+        # stage AS8c: the species mixtures of the low-Mach forms
+        step("low-Mach species tests", flow_tests + ["--test", "flow2", "species::"], tests(LOW_MACH_SPECIES_TESTS))
         step(
             "limitation and diagnostic tests",
             flow_tests + ["--lib", "--", "limitations", "diag", "first_law::tests::total_energy", "local_step"],
@@ -1569,6 +1627,17 @@ def main():
         )
         step("sound pulse in hydrogen and air", *case("sound_pulse_hydrogen_air", hydrogen_pulse))
         step("shock on a hydrogen cylinder", *case("hydrogen_bubble_shock", hydrogen_bubble))
+        # stage AS8c: contacts of hydrogen and air, all-speed and low-Mach
+        moving = ["analytic.left_pressure=1e5", "analytic.left_velocity=100", "analytic.right_velocity=100"]
+        step(
+            "hydrogen-air contact at 100 m/s",
+            *case("hydrogen_shock_tube", moving_contact("contact_300"), "contact_300", moving),
+        )
+        step("low-Mach hydrogen-air contact", *case("hydrogen_air_contact", low_mach(False), "h2_contact"))
+        step(
+            "low-Mach contact at one temperature",
+            *case("hydrogen_air_contact", low_mach(True), "h2_contact_300", ["energy.initial=300.0"]),
+        )
         # stage AS8: turbulence in the all-speed form
         step("flat plate, incompressible", *case("tmr_plate_sst", plate_incompressible))
         step("flat plate at Mach 0.2", *case("tmr_plate_sst_compressible", plate_mach02))
@@ -1667,6 +1736,11 @@ def main():
             pictures(["hydrogen_bubble_shock.png", "hydrogen_bubble_schlieren.png"]),
         )
         step(
+            "pictures of the low-Mach contact",
+            plot + ["tools.plot.hydrogen_air_contact", out("pictures"), out("h2_contact"), out("h2_contact_300")],
+            pictures(["hydrogen_air_contact.png"]),
+        )
+        step(
             "pictures of the diffuser",
             plot + ["tools.plot.sajben_diffuser", out("pictures"), out("sajben_weak"), out("sajben_strong")],
             pictures(["sajben_diffuser_mach.png", "sajben_diffuser_turbulence.png"]),
@@ -1699,6 +1773,8 @@ def finish():
 # the unit tests of the run limitations, of the diagnostic codes, of the
 # first-law table of the total energy and of the positivity limits (at least this many)
 LIB_TESTS = 13
+# the tests of the species mixtures of the low-Mach forms (stage AS8c)
+LOW_MACH_SPECIES_TESTS = 4
 FOEHN = ""
 SM = ""
 
