@@ -735,6 +735,7 @@ impl TurbulenceSection {
                 ProductionLimiter::None => ksst::LIMITER_NONE,
             },
             newton: u32::from(s.destruction.unwrap_or_default() == Destruction::Newton),
+            cross_newton: 0,
             c_lim: self.durbin_coefficient,
             smooth: if self.smooth_limits {
                 SMOOTH_WIDTH
@@ -1927,7 +1928,18 @@ impl Turbulence {
         } else {
             section.sst_constants()?
         };
-        let o = section.sst_options(&settings);
+        let mut o = section.sst_options(&settings);
+        // a steady run of the all-speed form takes the cross diffusion of
+        // ω implicitly where it is positive (step 33, stage AS9b): at the
+        // edge of a turbulent region in slow or laminar gas ω falls to its
+        // floor, and the explicit 2σ_ω2 ∇k·∇ω/ω then grows without bound
+        // (the fine jet start: ω from 1e-7 to 2e17 in a few iterations).
+        // The tangent linearisation (Patankar 1980, section 7.2) lets the
+        // term at most double ω per iteration and has the same converged
+        // solution.
+        if !transient && crate::compressible::wanted(case) {
+            o.cross_newton = 1;
+        }
         // the ζ-f constants are read only for the ζ-f family: the
         // overrides of SST (`gamma2`) or k-ε (`a0`) are not ζ-f names
         let zc = if model.has_zeta() {
