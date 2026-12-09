@@ -399,15 +399,19 @@ zero step.
 
 `[chemistry] splitting = "balanced"` (D438) gives the reactor of each cell
 the rate at which the transport changes it, c, as a constant forcing, and
-the flow takes the reactor's change less that transport,
-S = (z* − z^n)/Δt − c. When the flame is steady the reactor starts where
-reaction and transport balance and stays there, and the flow sees exactly
-the reaction rate: the same flame burns at **0.2058, 0.2057 and 0.2057 m/s**
-with 40, 20 and 10 µs, 0.05 % over a factor of four in the step and
-within 0.5 % of the 0.207 m/s that Lie reaches only at a zero step. The lean flame at φ = 0.5 of stage H0 (`flame_hydrogen_air_lean_konnov.toml`, 20 µm cells) burns at **0.47435, 0.47442 and 0.47445 m/s** with 20, 10 and 5 µs (Lie: 0.430, 0.453 and 0.465 m/s with 10, 5 and 2.5 µs, 0.476 m/s at a zero step). The H1 flames run with balanced
-splitting and 20 µs steps ([gallery hydrogen-cellular-flame-h1](#hydrogen-cellular-flame-h1));
-balanced splitting also closes the element accounts of the planar flame
-better (10⁻⁹ of the inflow against 5·10⁻⁸ with Lie at 40 µs).
+the flow takes the reactor's change less that transport, S = (z* − z^n)/Δt
+− c. When the flame is steady the reactor starts where reaction and
+transport balance and stays there, and the flow sees exactly the reaction
+rate: the same flame burns at **0.2058, 0.2057 and 0.2057 m/s** with 40,
+20 and 10 µs, 0.05 % over a factor of four in the step and within 0.5 % of
+the 0.207 m/s that Lie reaches only at a zero step. The lean flame at φ =
+0.5 of stage H0 (`flame_hydrogen_air_lean_konnov.toml`, 20 µm cells) burns
+at **0.47435, 0.47442 and 0.47445 m/s** with 20, 10 and 5 µs (Lie: 0.430,
+0.453 and 0.465 m/s with 10, 5 and 2.5 µs, 0.476 m/s at a zero step). The
+H1 flames run with balanced splitting and 20 µs steps ([gallery
+hydrogen-cellular-flame-h1](#hydrogen-cellular-flame-h1)); balanced
+splitting also closes the element accounts of the planar flame better
+(10⁻⁹ of the inflow against 5·10⁻⁸ with Lie at 40 µs).
 
 **A front that moves across the mesh.** The transport of the step before,
 c = (z^n − z^{n−1})/Δt − S, is the transport of this step only where the
@@ -462,20 +466,22 @@ within 0.1 % of the run without one over the next 25 steps).
 
 **What this version does not do.** CPU threads only (the GPU reactor has
 no forcing yet), laminar flames only and the low-Mach density only (the
-all-speed form reacts each cell at its own pressure without the
-forcing); a restarted run is not bitwise
-the run without the restart (its first step estimates the transport);
-the forcing is constant over the step, so a front that moves fast still
-carries an error of the order of the change of its transport over a
-step: in the cellular flame with 40 µs steps the radicals ahead of a
-trough that recedes fast undershoot zero by up to 2.5 % of their peak,
-and once the cells are large about 20 cells per step take the reactor
-alone (⟦UNDERSHOOT_TEXT⟧); a model
-problem with stiff transport and stiff chemistry decays more slowly than
-with Lie. The methane flames of gallery 298 keep Lie splitting.
+all-speed form reacts each cell at its own pressure without the forcing);
+a restarted run is not bitwise the run without the restart (its first step
+estimates the transport); the forcing is constant over the step, so a
+front that moves fast still carries an error of the order of the change of
+its transport over a step: in the cellular flame with 40 µs steps the
+radicals ahead of a trough that recedes fast undershoot zero by up to 3 %
+of their peak, and once the cells are large about 20 cells per step take
+the reactor alone (10⁻³ of the cell steps, CHM002; with 20 µs steps the
+undershoot stays below 0.6 % and no cell fell back in the steps counted,
+so the cellular case of H1 runs with 20 µs); a model problem with stiff
+transport and stiff chemistry decays more slowly than with Lie. The
+methane flames of gallery 298 keep Lie splitting.
 
-Files: `output/<case>/chemistry.csv` as before. [Recipe balanced-splitting](../recipes/species.md#balanced-splitting),
-the picture by `python3 tools/check/chemistry_splitting.py --full`
+Files: `output/<case>/chemistry.csv` as before. [Recipe
+balanced-splitting](../recipes/species.md#balanced-splitting), the picture
+by `python3 tools/check/chemistry_splitting.py --full`
 (`tools/plot/chemistry_splitting.py`).
 
 ---
@@ -483,29 +489,43 @@ the picture by `python3 tools/check/chemistry_splitting.py --full`
 <a id="hydrogen-cellular-flame-h1"></a>
 ## hydrogen-cellular-flame-h1. A lean hydrogen flame breaks into cells: the thermodiffusive instability with chemistry in every cell
 
-<img src="../figures/gallery/hydrogen_cellular_flame.png" alt="⟦H1_ALT1⟧" width="800" height="366">
+<img src="../figures/gallery/hydrogen_cellular_flame.png" alt="Temperature and heat release rate of the cellular lean hydrogen flame at 18 ms: the front has broken into cells; the bulges that reach into the fresh gas on the left burn hot, the troughs between them weakly" width="800" height="472">
 
-`flame_hydrogen_cellular_konnov.toml` is a channel of 16 × 12 mm on
-0.1 mm cells (19 200) in which hydrogen and air at φ = 0.4 (14.4 % H₂ by
-volume, 298 K, 1 atm) flow in at 0.5 m/s against a flame front. The sides
-are a periodic pair: the channel is one period of an endless row of cells.
-The physics is that of stage H0, nothing new: `konnov-h2` in every cell,
+`flame_hydrogen_cellular_konnov.toml` is a channel of 16 × 12 mm on 0.1 mm
+cells (19 200) in which hydrogen and air at φ = 0.4 (14.4 % H₂ by volume,
+298 K, 1 atm) flow in at 0.5 m/s against a flame front. The sides are a
+periodic pair: the channel is one period of an endless row of cells. The
+physics is that of stage H0, nothing new: `konnov-h2` in every cell,
 mixture-averaged diffusion and the thermal diffusion of H and H₂, with
-balanced splitting of transport and chemistry ([gallery balanced-splitting](#balanced-splitting))
-and 20 µs steps. The start front carries three small sine waves (0.3 mm,
-fixed phases). In a lean hydrogen flame the fuel diffuses about three
-times faster than heat (effective Lewis number near 0.3): a bulge that
-reaches into the fresh gas gathers more hydrogen than it loses heat, burns
-hotter and faster and grows; the trough behind it starves. ⟦H1_STORY⟧
+balanced splitting of transport and chemistry ([gallery
+balanced-splitting](#balanced-splitting)) and 20 µs steps. The start front
+carries three small sine waves (0.3 mm, fixed phases). In a lean hydrogen
+flame the fuel diffuses about three times faster than heat (effective
+Lewis number near 0.3): a bulge that reaches into the fresh gas gathers
+more hydrogen than it loses heat, burns hotter and faster and grows; the
+trough behind it starves. The three waves of the start front grow into
+four cells of about 3 mm within 2 ms, and the whole front burns 2.7 times
+as fast as the planar flame over 2 to 4 ms. The small cells then flatten
+and merge (about 2.1 times over 4 to 12 ms) and regrow larger. From about
+20 ms one cell fills the period: its tip leads into the fresh gas, its
+trough, where the flanks of two neighbouring periods meet, reaches up to
+10 mm deep into the burnt gas and burns weakly, and new small cells form
+on the upper flank and are carried along it into the trough (32 to 40 ms).
 
-<img src="../figures/gallery/hydrogen_cellular_growth.png" alt="⟦H1_ALT2⟧" width="800" height="334">
+<img src="../figures/gallery/hydrogen_cellular_growth.png" alt="The flame fronts of the cellular hydrogen flame every 4 ms over 40 ms, drawn at their times; below them the burning speed over the planar flame, about 2 to 3, and the front length over the channel width, 1.3 to 2.3" width="800" height="459">
 
 **How fast it burns.** The planar flame of the same mixture, cells and
 time step (`flame_hydrogen_air_phi04_konnov.toml`, one dimension) burns at
-0.2058 m/s with a thermal thickness of 0.69 mm and ends at 1428 K, its
+0.2057 m/s with a thermal thickness of 0.69 mm and ends at 1428 K, its
 adiabatic temperature (1427 K at the Gibbs equilibrium); the published
-simulations of this mixture use 0.20 m/s (code-to-code, D201: context,
-not a band). ⟦H1_SPEED⟧
+simulations of this mixture use 0.20 m/s (code-to-code, D201: context, not
+a band). Over 12 to 40 ms the cellular front consumes fuel at **0.557 m/s,
+2.71 times the planar flame** (0.570 m/s over 20 to 40 ms); the speed
+swings between 2.2 and 3.0 times as cells split and merge, and the front
+is 1.4 to 2.3 times as long as the channel is wide. Behind the bulges the
+burnt gas reaches 1580 K, 153 K above the adiabatic temperature: the
+bulges gather more fuel than the mixture brings. With 40 µs steps the same
+run burns at 0.548 m/s over 12 to 40 ms (+1.6 %).
 
 **What the coupling does.** With Lie splitting (the reactor alone over
 the step, first order in it) the planar flame burns 17 % slow with 40 µs
@@ -520,26 +540,37 @@ cells ahead of the troughs; two passes and the unclipped start remove both
 once the cells are large (troughs that recede fast, pockets of fresh gas
 that pinch off), about 20 cells of every step still overdrew a radical and
 took the reactor alone (10⁻³ of the cell steps, CHM002); with 20 µs none
-did and the front burned within 1 % of the 40 µs run, so the case runs
+did, and the mean speed over 12 to 40 ms moved by 1.6 % from the 40 µs
+run, less than the two halves of that window differ (3 %), so the case runs
 with 20 µs.
 
 **What is checked.** The elements of the planar flame close to 10⁻⁹ of
-their inflow and its burnt gas ends at the adiabatic temperature. ⟦H1_CHECKED⟧
-The cellular front burns faster than the planar flame of the same
-numerics, the signature of the thermodiffusive instability.
-`python3 tools/check/hydrogen_h1.py` runs the planar flame, a strip of the
-flame shifted across the periodic pair, and the first 4 ms of the cellular
-one (`--full`: the whole run and the two pictures).
+their inflow and its burnt gas ends at the adiabatic temperature. The
+cellular front closes the element accounts of its last step to 2·10⁻⁸ of
+the element flow and the mass of every step after the first to below
+7·10⁻⁷; its forced reactors fell back to the reactor alone in none of the
+cell steps counted (the first 4 ms in the check, 24 to 40 ms of the run,
+18.8 million), and no radical stood below −10⁻⁶ in any written field. The
+cellular front burns faster than the planar flame of the same numerics,
+the signature of the thermodiffusive instability. `python3
+tools/check/hydrogen_h1.py` runs the planar flame, a strip of the flame
+shifted across the periodic pair, and the first 4 ms of the cellular one
+(`--full`: the whole run and the two pictures).
 
-**What this version does not do.** Two dimensions only (in three the
-cells are smaller and the front burns faster again); 7 points over the
-thermal thickness where the published direct simulations use 10, so the
-shortest unstable waves are damped; ⟦H1_LIMITS⟧ no measured band (the
-cell sizes and speeds of lean hydrogen flames are published from
-simulations). The cellular Bunsen tip and the rich–lean comparison of the
-plan are not built yet.
+**What this version does not do.** Two dimensions only (in three the cells
+are smaller and the front burns faster again); 7 points over the thermal
+thickness where the published direct simulations use 10, so the shortest
+unstable waves are damped; a channel of 12 mm, about 17 thermal
+thicknesses, where the published simulations use about 100 (62 mm, about
+70 hours here on three cloud cores), so from about 20 ms the period holds
+one cell and cuts the largest; 40 ms, about 12 flame times, where the
+published runs average over 50 and more: the means over 12 to 26 and 26 to
+40 ms differ by 3 %; the GPU reactor has no forcing yet, so the case runs
+on CPU threads; no measured band (the cell sizes and speeds of lean
+hydrogen flames are published from simulations). The cellular Bunsen tip
+and the rich–lean comparison of the plan are not built yet.
 
-Files: `output/<case>/chemistry.csv`, `fields_<step>.vtkhdf` every 50
+Files: `output/<case>/chemistry.csv`, `fields_<step>.vtkhdf` every 100
 steps (2 ms) with `temperature`, `heat_release_rate` and every
 `Y_<species>`.
 [Recipe hydrogen-cellular-flame-h1](../recipes/species.md#hydrogen-cellular-flame-h1),

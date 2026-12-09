@@ -4,8 +4,8 @@ cellular flame that grows from it in two dimensions (the thermodiffusive
 instability), with chemistry in every cell (konnov-h2) and mixture-averaged
 diffusion with the thermal diffusion of H and H2.
 
-    python3 tools/check/hydrogen_h1.py           # about 20 minutes after the builds
-    python3 tools/check/hydrogen_h1.py --full    # the whole 40 ms and the pictures, ⟦RUNTIME⟧ on 3 cores
+    python3 tools/check/hydrogen_h1.py           # about 25 minutes after the builds
+    python3 tools/check/hydrogen_h1.py --full    # the whole 40 ms and the pictures, about two and a half hours on 3 cores
 
 It builds foehn, runs the tests of the fixes of 2026-12-09 (the species
 ledger where cells fall back to first order in time, periodic sides with
@@ -64,8 +64,9 @@ EARLY_GAIN = 1.5
 # inflow with eight outer iterations per step, and to 9e-7 in its first 20
 # steps, while the front forms from the start fields (6e-4 before the
 # ledger booked the storage of a cell at first order as its row takes it).
-# Those of a step of the cellular flame close to 7e-7 of the element flow
-# at 4 ms and to about 1e-5 later (the rest is the residual of the eight
+# Those of a step of the cellular flame close to 1.2e-8 of the element
+# flow at 4 ms and 2e-8 at 40 ms with the 20 us of the case (7.6e-7 at
+# 40 ms with 40 us) (the rest is the residual of the eight
 # outer iterations; 5e-12 with 24)
 ELEMENTS = 1e-8
 START_ELEMENTS = 1e-5
@@ -80,8 +81,9 @@ FALLBACKS = 1e-4
 # the reactions repay a species that a step overdrew (with a start clipped
 # at zero and one reactor pass, atomic hydrogen stood at -5e-5, half its
 # peak, in 400 to 2100 cells ahead of the troughs of the cellular flame).
-# What is left ahead of a trough that recedes fast is about 4e-6, 2 % of
-# the peak of atomic hydrogen
+# What is left ahead of a trough that recedes fast is up to 4e-6, 3 % of
+# the peak of atomic hydrogen, with 40 us steps, and below 1e-6 (0.6 %)
+# with the 20 us of the case
 UNDERSHOOT = 1e-7
 CELL_UNDERSHOOT = 1e-5
 
@@ -305,7 +307,7 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     print(
         f"Laminar hydrogen flames check (reacting flows, stage H1). Logs and results: {shown(WORK)}/. "
-        + ("About ⟦RUNTIME⟧ after the builds.\n" if full else "About twenty minutes after the builds (--full: the whole run).\n")
+        + ("About two and a half hours after the builds.\n" if full else "About 25 minutes after the builds (--full: the whole run).\n")
     )
     test = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):

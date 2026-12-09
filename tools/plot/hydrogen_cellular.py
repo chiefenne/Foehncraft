@@ -22,7 +22,7 @@ with the output directory of
     target/release/foehn flow examples/cases/flow/flame_hydrogen_cellular_konnov.toml --out output/h2cells
 
 and the burning speed of the planar flame at phi = 0.4 with the same cells
-and time step (`flame_hydrogen_air_phi04_konnov`, default 0.2058 m/s).
+and time step (`flame_hydrogen_air_phi04_konnov`, default 0.2057 m/s).
 """
 import glob
 import os
@@ -43,7 +43,7 @@ from tools.plot.colormaps import RAINBOW, SECOND
 FRESH = (0.011603, 0.23022, 298.0, 101325.0)
 W = {"H2": 2.01588e-3, "O2": 31.9988e-3, "N2": 28.0134e-3}
 FRONT = 900.0  # K: the line drawn as the flame front
-STEP = 4.0e-5  # s: the time step of the case, for field files without a time
+STEP = 2.0e-5  # s: the time step of the case, for field files without a time
 
 
 def grid(path):
@@ -150,7 +150,7 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     out, run = sys.argv[1], sys.argv[2]
-    planar = float(sys.argv[3]) if len(sys.argv) > 3 else 0.2058
+    planar = float(sys.argv[3]) if len(sys.argv) > 3 else 0.2057
     os.makedirs(out, exist_ok=True)
     snaps = snapshots(run)
     last = os.path.join(run, "fields.vtkhdf")

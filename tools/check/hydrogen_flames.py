@@ -3,7 +3,7 @@ the checks of the hydrogen chemistry base (stage H0), of balanced splitting
 of transport and chemistry (D438) and of the cellular lean flame (stage H1)
 one after the other and prints their lines.
 
-    python3 tools/check/hydrogen_flames.py       # about 35 minutes after the build
+    python3 tools/check/hydrogen_flames.py       # about an hour after the build (three cloud cores)
 
 Each check keeps its logs and results below target/ (hydrogen-h0-check,
 chemistry-splitting-check, hydrogen-h1-check); a failed step names its log.

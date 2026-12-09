@@ -336,15 +336,16 @@ splitting = "balanced"     # default "lie"
     target/release/foehn flow examples/cases/flow/flame_hydrogen_air_phi04_konnov.toml
 
 ```
-chemistry konnov-h2: flame speed 0.20581 m/s (fuel consumption, mean over 2.5000e-2 … 5.0000e-2 s), heat release 2.9875e-3 W
+chemistry konnov-h2: flame speed 0.20574 m/s (fuel consumption, mean over 2.5000e-2 … 5.0000e-2 s), heat release 2.9867e-3 W
 ```
 
-The same flame gives 0.2057 and 0.2057 m/s with 20 and 10 µs steps;
-`--set chemistry.splitting="lie"` gives 0.170, 0.188 and 0.197 m/s. So
-choose the step for the transport (a CFL near 1 in the burnt gas, a
+(20 µs steps). The same flame gives 0.2058 and 0.2057 m/s with 40 and
+10 µs steps; `--set chemistry.splitting="lie"` gives 0.170, 0.188 and
+0.197 m/s with 40, 20 and 10 µs, 0.207 m/s extrapolated to a zero step.
+So choose the step for the transport (a CFL near 1 in the burnt gas, a
 fraction of the flame time l_F/S_L for a front that moves) and no longer
-for the coupling: the case runs with twice the step of its Lie version
-and is closer to the zero-step speed.
+for the coupling: balanced splitting with 40 µs is within 0.6 % of that
+zero-step speed, Lie with 10 µs is still 5 % slow.
 
 **What to know.** Each step runs the reactors twice (`passes = 2`). The
 first pass carries the transport of the step before,
@@ -405,7 +406,7 @@ expressions; call the width something else.
 
 **Take its planar flame along.** Run the planar flame with the same
 cells, time step and solver settings (`flame_hydrogen_air_phi04_konnov.toml`,
-one minute): the ratio of the two speeds is the gain of the instability,
+two minutes): the ratio of the two speeds is the gain of the instability,
 and most errors of the numerics cancel in it.
 
 **Make the sides periodic.** The channel is then one period of an endless
@@ -427,32 +428,40 @@ drives it (no `mass_flow` or `pressure_gradient` on the pair; ENE006 otherwise).
 
 **Run it.**
 
-    target/release/foehn flow examples/cases/flow/flame_hydrogen_cellular_konnov.toml --set run.restart_every=50 --set run.threads=3
+    target/release/foehn flow examples/cases/flow/flame_hydrogen_cellular_konnov.toml --set run.restart_every=100 --set run.threads=3
 
-⟦RUNTIME⟧ on three cores; `--restart latest` continues an interrupted run
-(its `chemistry.csv` goes on). `fields_every = 50` writes the fields for
-the pictures; the fourth argument picks the step of the field picture
+About two and a half hours on three cloud cores; `--restart latest`
+continues an interrupted run (its `chemistry.csv` goes on; the flame speed
+in its `flow.json` averages over the continued part only, as
+`flame_speed_window` says, so take the speed of the whole run from
+`chemistry.csv`, as the plot does). `fields_every = 100` writes the fields
+for the pictures; the fourth argument picks the step of the field picture
 (default the last written):
 
-    python3 -m tools.plot.hydrogen_cellular docs/figures/gallery output/flame_hydrogen_cellular_konnov 0.2058 ⟦H1_FIELD_STEP⟧
+    python3 -m tools.plot.hydrogen_cellular docs/figures/gallery output/flame_hydrogen_cellular_konnov 0.2057 900
 
 **Choose the numbers.** Cells: 6 or more over the thermal thickness of the
 planar flame (0.1 mm for 0.69 mm here; the published direct simulations
 use 10). Coupling: `[chemistry] splitting = "balanced"` with its two
 reactor passes, so the time step is chosen for the flow and not for the
 chemistry, also where bulges advance and troughs recede across the mesh
-([recipe balanced-splitting](#balanced-splitting)). Time step: 20 µs
-here; with 40 µs about 20 cells of every step overdrew a radical once
-the cells were large (troughs that recede fast, pockets of fresh gas that
-pinch off) and took the reactor alone, 10⁻³ of the cell steps, and the
-run warned (CHM002); with 20 µs none did and the front burned within 1 %. Inflow: near the speed
-of the cellular front (0.5 m/s here, 2.4 times the planar speed), or the
-front runs into the inlet or out of the channel. Outer iterations: 8 per
-step close the mass of each step to below ⟦H1_MASS⟧ (1.0·10⁻⁵ in the first
-step from the start fields: `[balance] tolerance_step = 1.5e-5`); 6 leave
-10⁻⁵ and the run fails its mass check at the end. Length: 1000 steps,
-40 ms, about 12 flame times (thermal thickness over planar speed, 3.3 ms).
-⟦H1_RECIPE_LENGTH⟧
+([recipe balanced-splitting](#balanced-splitting)). Time step: 20 µs here;
+with 40 µs about 20 cells of every step overdrew a radical once the cells
+were large (troughs that recede fast, pockets of fresh gas that pinch off)
+and took the reactor alone, 10⁻³ of the cell steps, and the run warned
+(CHM002); with 20 µs none did, and the mean speed over 12 to 40 ms moved
+by 1.6 %, less than its two halves differ. Inflow: near the speed of the
+cellular front (0.5 m/s here, 2.4 times the planar speed), or the front
+runs into the inlet or out of the channel. Outer iterations: 8 per step
+close the mass of each step to below 7·10⁻⁷ (5.4·10⁻⁶ in the first step
+from the start fields: `[balance] tolerance_step = 1.5e-5`); 6 leave 10⁻⁵
+and the run fails its mass check at the end. Length: 2000 steps, 40 ms,
+about 12 flame times (thermal thickness over planar speed, 3.3 ms). The
+speed swings between 2.2 and 3.0 times the planar one as cells split and
+merge: average it over the second half or more (`average_from = 0.5` in
+`[chemistry.flame_speed]`) and compare the two halves of that window (3 %
+apart here) before you trust a gain to the per cent; the published runs
+average over 50 flame times and more.
 
 ---
 

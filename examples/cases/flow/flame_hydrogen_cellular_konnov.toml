@@ -30,7 +30,7 @@
 # (flame_hydrogen_air_phi04_konnov.toml). The published two-dimensional and
 # three-dimensional simulations of this mixture (code-to-code, D201)
 # resolve the thickness with 10 points; this case uses 7 (0.1 mm cells) so
-# that it runs in ⟦RUNTIME⟧ on three cores.
+# that it runs in about two and a half hours on three cores.
 #
 # Balanced splitting (`[chemistry] splitting = "balanced"`, two reactor
 # passes per step): the reactor of each cell carries the transport rate of
@@ -125,16 +125,17 @@ scheme = "bdf2"
 # 20 us: with 40 us steps the forced reactors of about 20 cells per step
 # overdrew a radical once troughs recede fast and pockets of fresh gas
 # pinch off, and fell back to the reactor alone (1e-3 of the cell steps,
-# CHM002); with 20 us none did, and the front burned within 1 %
+# CHM002); with 20 us none did, and the mean speed over 12 to 40 ms moved
+# by 1.6 %, less than its two halves differ (3 %)
 time_step = 2.0e-5
 # 40 ms, about 12 flame times (thickness over burning speed of the planar
 # flame, 3.3 ms)
 steps = 2000
 
-# eight outer iterations per step close the mass of each step to 1.0e-5 of
+# eight outer iterations per step close the mass of each step to 5.4e-6 of
 # the flow in the first step from the start fields (the uniform start
 # velocity does not yet carry the expansion of the front) and to below
-# 1.1e-6 while the cells grow (six leave 1e-5 in later steps and fail the
+# 7e-7 after it (six leave 1e-5 in later steps and fail the
 # mass check at the end; twenty reach 1e-8 at two and a half times the
 # cost); the planar flame burns the same to 0.02 %
 [solver]
