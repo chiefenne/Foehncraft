@@ -376,8 +376,10 @@ its steps to it.
 | AS4d | Several ranks: the face density, the shock sensor and the shock flux across rank borders, the sums of the ledger parts, the restart section gathered and scattered; every check of the stages before on two and on four ranks against one (section 9.9) | the cases of V1 to V8 on ranks | built 2026-12-05, waits for the maintainer's test |
 | AS4b | Real gas (D417): the cubic equations of Peng–Robinson and Soave–Redlich–Kwong for one gas in the all-speed form, with the departure functions in the total energy, the boundaries on the isentrope of the real gas and the first-law table (section 9.10). Property tables in (p, T), the transport properties at high pressure and the throttling check V15 (d) moved to a later stage | V15 (a) to (c) | built 2026-12-05, waits for the maintainer's test |
 | AS5 | GPU backends on one rank, the compressible terms assembled on the host; parity with the CPU (to rounding) and the timing on the T4; the pressure preconditioner and the iterations of a solve chosen by the solver (section 9.11). Device kernels for the compressible terms and GPUs on ranks moved to a later stage | V13 | built 2026-12-05; the maintainer's Mac check passed all 67 steps and his second Colab GPU run all 16 (2026-12-06); merged into dev-integration |
-| AS7 | Species and reacting flows on the compressible density: the gas constant, c_p(T), γ and h_s of the composition of every cell, the mass fractions through the shock flux, the reactor of a cell at its own pressure; the exact Riemann problem of two gases (section 9.12). Sprays and fog, the chemistry on the GPU and mixtures of real gases moved to a later stage | V12, V16 | built 2026-12-09, waits for the maintainer's test |
-| AS8 | Turbulence in the all-speed form: the RANS models with the static pressure (⅔ρk left out), the viscous heating of the turbulent layer in the total energy, flat plates at Mach 0.2 and 0.8, the transonic diffuser with weak and strong shock (section 9.13). Wall functions with the compressible log law and compressibility corrections of the k equation moved to a later stage | V4 weak and strong (numbers of the code; the comparison with the measurements waits for the maintainer, A10) | built 2026-12-09, waits for the maintainer's test |
+| AS7 | Species and reacting flows on the compressible density: the gas constant, c_p(T), γ and h_s of the composition of every cell, the mass fractions through the shock flux, the reactor of a cell at its own pressure; the exact Riemann problem of two gases (section 9.12). Sprays and fog, the chemistry on the GPU and mixtures of real gases moved to a later stage | V12, V16 | built 2026-12-09, waits for the maintainer's test; merged into dev-integration 2026-12-09 (maintainer's "merge") |
+| AS8 | Turbulence in the all-speed form: the RANS models with the static pressure (⅔ρk left out), the viscous heating of the turbulent layer in the total energy, flat plates at Mach 0.2 and 0.8, the transonic diffuser with weak and strong shock (section 9.13). Wall functions with the compressible log law and compressibility corrections of the k equation moved to a later stage | V4 weak and strong (numbers of the code; the comparison with the measurements waits for the maintainer, A10) | built 2026-12-09, waits for the maintainer's test; merged into dev-integration 2026-12-09 (maintainer's "merge") |
+| AS8b | The enthalpy of the species' face composition in the energy convection of the all-speed form: the hot rim where hydrogen and air mix (section 9.14). The low-Mach forms of a mixture kept the upwind composition (changed in AS8c) | V16 with the rim of the contact; a moving hydrogen–air contact | built 2026-12-09; merged into dev-integration 2026-12-09 (maintainer's "merge", without his Mac run) |
+| AS8c | The face density of the species' face composition (the wiggles at a contact of two gases), and the low-Mach forms of a mixture: the energy of AS8b and the conservative species storage of AS7 (section 9.16) | moving hydrogen–air contacts in the all-speed and the low-Mach form | built 2026-12-09; merged into dev-integration 2026-12-09 (maintainer's "merge", without his Mac run) |
 | AS9a | The jet start (D450 to D452): the pseudo-time step per cell of steady coupled runs with the total enthalpy on the step, the positivity of steady runs (CMP013), start velocity and pressure as expressions, fields of steady runs at chosen iterations, the CMP003 report with the temperature and the lowest cell (section 9.15). The Mach disk V10 stays in AS9 | the jet started from still air; the coupled steady cases again | built 2026-12-09, waits for the maintainer's test |
 | AS9 | Under-expanded jet; poppet valve on a flow bench and in blow-down (needs the engine mesher) | V9, V10 | not sized yet |
 | AS10 | Far field, plenum, liquids with a sound speed (water hammer), the semi-implicit variant | V11 | not sized yet |
@@ -1823,23 +1825,19 @@ D437, starts from this stage). Sprays and fog stay refused.
   bounded BDF2 falls back to first order takes BDF1): hydrogen and
   oxygen to 4·10⁻¹⁰ (`Scalars::set_species_storage`). A deforming mesh
   keeps the old form.
-- **Limit: too hot where two gases mix.** The face values of the
-  temperature and of the mass fractions are reconstructed one by one to
-  second order (each with its limiter), and the enthalpy the energy
-  equation convects is not the one the species carry. A hydrogen–air
-  contact at 1 bar moved at 100 m/s through the tube (hydrogen 300 K,
-  air 560 K) leaves the air next to it at 608 K, with ±1 % of pressure
-  and ±7 % of velocity around the contact; at equal temperatures ±1 %
-  of temperature, ±2 % of pressure, ±16 % of velocity. In the tube of
-  V16 the air next to the contact is 52 K too hot (611 K for 559 K), in
-  the hydrogen cylinder the cells with 5 to 20 % of hydrogen up to 32 K
-  hotter at 0.3 ms than any pure gas within three cells (half of them
-  more than 16 K). Barth–Jespersen on the temperature too does
-  not help (621 K); first-order face values of both remove it (the
-  temperature stays between those of the gases, pressure to 2·10⁻⁴) and
-  smear the contact. A consistent enthalpy flux of the species at such
-  contacts is the planned fix; it matters where hydrogen mixes with air
-  at speed (the supersonic hydrogen jets of the hydrogen plan, H6).
+- **Limit: too hot where two gases mix (fixed, section 9.14).** The
+  energy equation convected the enthalpy of the upwind composition, the
+  species rows their second-order face values (each with its limiter):
+  the enthalpy the energy carried was not the one the species carried. A
+  hydrogen–air contact at 1 bar moved at 100 m/s through the tube
+  (hydrogen 300 K, air 560 K) left the air next to it at 608 K; in the
+  tube of V16 the air next to the contact was 52 K too hot (611 K for
+  559 K), in the hydrogen cylinder the cells with 5 to 20 % of hydrogen
+  up to 32 K hotter at 0.3 ms than any pure gas within three cells (half
+  of them more than 16 K). Barth–Jespersen on the temperature too did
+  not help (621 K); first-order face values of both removed it and
+  smeared the contact. Section 9.14 has the fix: 560.5 K, +1.4 K and
+  +0.7 K.
 - **Gallery case.** `hydrogen_bubble_shock.toml`: a shock of Mach 1.22
   in air hits a cylinder of hydrogen of 50 mm (the shock–bubble problem
   of Haas & Sturtevant 1987, with hydrogen for their helium); 200 × 45
@@ -1963,6 +1961,65 @@ The RANS models run in the all-speed form: `[turbulence] model` =
   (y⁺ ≤ 4). Compressibility corrections of the k equation; the turbulence
   models of the all-speed form on several ranks and on the GPU (not
   run); the comparison of V4 with the measurements (A10).
+
+### 9.14 Stage AS8b: the enthalpy of the species' face composition (2026-12-09)
+
+The limit of section 9.12, too hot where two gases mix, as its own stage
+after AS8 and before the hydrogen jets (maintainer's card 2026-12-09
+"After AS8, before hydrogen jets"; go 2026-12-09).
+
+- **Cause.** The energy equation of a mixture is solved for T in its
+  h-form (D150 for mixtures): the matrix convects c_p T, and its
+  right-hand side corrects the convection to ṁ h_s(T_U, Y_U), the
+  enthalpy of the upwind cell. The species rows convect ṁ Y_f with the
+  face values of their linear-upwind scheme and limiter. Where the
+  composition changes from cell to cell the two differ by
+  ṁ Σ_i (Y_i,f − Y_i,U) h_s,i: the hydrogen that crosses a face carries
+  h_s of hydrogen (3.8 MJ/kg at 560 K, air 0.27 MJ/kg) into the next cell,
+  and the energy equation books less or more of it than the species
+  bring. Where hydrogen moves into air the air beside the contact got the
+  difference as heat.
+- **Fix.** On the interior faces the energy convects
+  h_s(T_U, Y_f) = h_s(T_U, Y_U) + Σ_i (Y_i,f − Y_i,U)(h_s,i − h_s,N)(T_U),
+  with Y_f the face values of the species' own convection: their face
+  kernel with the gradients and limiters of their last solve and ρΓ = 0
+  (`Scalars::species_face_flux`, one face pass per transported species
+  per outer iteration; N the closure species). The temperature of the
+  face stays upwind (the matrix part); only the composition follows the
+  species. Boundary faces keep the composition of the boundary (inflow)
+  or of the owner (outflow), as the ledger books it. The shock flux of
+  the energy already takes h_s(T, Y) of both cells
+  (`Flow::shock_energy`), so it matches the shock flux k ρ̄ (Y_P − Y_N)
+  of the mass fractions and is unchanged (a first version added its
+  composition part a second time; the hydrogen cylinder then stopped
+  with BAL001 at its outer-iteration limit).
+- **Only the all-speed form.** The low-Mach forms of a mixture kept the
+  upwind composition: the same mismatch, smaller at low speed. Changing
+  them changes the results of the reacting low-Mach cases; done in stage
+  AS8c on the maintainer's go (section 9.16).
+- **Results.** The moving contact (hydrogen 300 K, air 560 K, 100 m/s):
+  560.5 K and 299.2 K within 20 cells of it (608.4 K and 299.4 K
+  before). The tube of V16: the hottest cell within ten cells of the
+  exact contact +1.4 K above the shocked air of the solution with c_p(T)
+  (+52 K before), the mean errors 0.26 %, 0.28 % and 0.62 % (0.63 %
+  before), the shock 0.07 cells from its place. The hydrogen cylinder at
+  0.3 ms: of 72 cells with 5 to 20 % of hydrogen by volume next to a pure
+  gas, 7 are hotter than every pure gas within three cells, by at most
+  0.7 K (48 of 69 before, up to 31.6 K); 16.8 outer iterations per step
+  as before.
+- **Left.** The pressure and velocity wiggles at a contact of two gases
+  stay: in the moving contact ±1 % of the pressure and −9 to +13 % of the
+  velocity within 20 cells, ±1.7 % and ±15 % at equal temperatures (300 K
+  both sides, where the enthalpies of the two gases nearly agree and the
+  fix changes nothing). Conservative schemes are known for such
+  oscillations at contacts of two gases (Abgrall 1996); fixed in stage
+  AS8c (section 9.16).
+- **Tests.** `hydrogen_air_contact_keeps_its_temperatures` (new: the
+  moving contact within 295 and 565 K), `hydrogen_drives_a_shock_into_air`
+  with the rim of the contact (at most 5 K above 559.12 K, the shocked air
+  with c_p(T); the γ at 300 K of `[analytic]` gives 564.6 K). The check
+  script judges the rim of the tube (`two_gas_tube_exact.contact_rim`,
+  printed by `python3 -m tools.plot.two_gas_tube_exact <run>` too).
 
 ### 9.15 Stage AS9a as built (2026-12-09)
 
@@ -2097,6 +2154,94 @@ AS9 with the items of the gap list that a start from rest needs.
   and on the GPU (the step is computed on the host) are not run; the
   Courant numbers are not tuned beyond the cases here.
 
+### 9.16 Stage AS8c: the face density of the species' composition, and the low-Mach forms of a mixture (2026-12-09)
+
+What section 9.14 left open, on the maintainer's go of 2026-12-09 ("fix
+what is left open"): the wiggles at a contact of two gases, and the
+low-Mach forms of a mixture, which still convected the enthalpy of the
+upwind composition. A test of the low-Mach form found a larger defect
+there, fixed in the same stage.
+
+- **Cause of the wiggles.** The continuity moves ṁ = ρ_f u_f through a
+  face with ρ_f interpolated between its two cells; the species move
+  ṁ Y_f with Y_f the face values of their own scheme, close to the
+  upwind cell. At a contact of hydrogen (0.08 kg/m³) and air (1.2 kg/m³)
+  the interpolated ρ_f is that of a half-and-half mixture while the gas
+  that crosses the face has the composition Y_f: the cell receives the
+  mass of one gas with the species of the other, its density from the
+  equation of state disagrees with its mass, and the pressure equation
+  answers with a wave. This is the contact oscillation of conservative
+  schemes for two gases (Abgrall 1996).
+- **Fix.** The density of an interior face is the molar concentration
+  p/(R T) of its two cells, interpolated, times the molar mass of the
+  composition the species convect through it:
+  ρ_f = w ρ_o M(Y_f)/M(Y_o) + (1 − w) ρ_n M(Y_f)/M(Y_n), with
+  1/M = Σ max(Y_i, 0)/M_i over the gaseous species
+  (`Scalars::species_face_molar`, applied in `Flow::refresh_density`).
+  Where the composition is the same in both cells the ratios are 1 and
+  ρ_f is the one before, bit for bit (one gas: the Sod tube is
+  unchanged). Y_f comes from the species' face kernel with the gradients
+  and limiters of the current fields (a function of the state, so that a
+  restart continues bit for bit; `limiter = "mlp"` takes the limiter of
+  the last solve, which the restart file keeps). In a time step the
+  upwind side of a face is that of the mass flux at the step start
+  (`density::Variable::step_flux`): with the current flux the contact
+  face of the hydrogen tube changed its upwind cell from one outer
+  iteration to the next in the first step and the iterations cycled (the
+  mass account of the step open at 10⁻³ after 120 iterations). A
+  deforming mesh and rotating frames keep the interpolated face density
+  (not covered).
+- **The low-Mach forms.** (a) The energy convects h_s(T_U, Y_f) as in
+  stage AS8b, now in every form. (b) The species rows of a time step
+  store ρY conservatively, the correction Σ_k a_k (ρ_k − ρ)(Y_k − Y) of
+  stage AS7 (`Flow::species_storage_rates`), which only the all-speed
+  form had: without it a hydrogen–air contact at 300 K carried at
+  10 m/s drove the air 0.3 m behind it between 3.2 and 19.0 m/s from one
+  step to the next. (c) The face density of the fix above: without it the
+  cells of the contact moved between 9.1 and 13.1 m/s even with (b).
+- **Check of the transient mass.** A transient species mixture of
+  variable density is now judged by the mass account of the ledger, as
+  runs with reactions or fog were: the mass in the domain changes as
+  hydrogen replaces air, and the boundary flows alone reported a net
+  outflow of 10⁻³ of the largest boundary flow as a failure.
+- **Results, all-speed form.** A contact moved at 100 m/s through the
+  tube (`hydrogen_shock_tube.toml` with 1 bar on both sides), within
+  0.05 m of it: both gases at 300 K, velocity 99.6 to 100.0 m/s and
+  pressure −39 to +1 Pa (±15 % and ±1.7 kPa before); hydrogen at 300 K
+  and air at 560 K, velocity 98.2 to 101.9 m/s and pressure −131 to
+  +234 Pa (−9 to +13 % and ±1 kPa before), temperatures 299.9 to
+  560.3 K. The tube of V16: 0.26 %, 0.27 % and 0.50 % off the exact
+  solution in pressure, velocity and temperature (0.26, 0.28 and
+  0.62 %), the shock +0.03 cells, the rim of the contact +0.6 K (+1.4 K);
+  16 outer iterations in the first step as before. Hydrogen cylinder,
+  closed vessel, sound pulse, the Sod tube and the four restarts of the
+  check script as before; the hydrogen tube continues bit for bit from a
+  restart, and its cell fields on 2 and 4 ranks are those of one rank.
+- **Results, low-Mach form** (new case `hydrogen_air_contact.toml`:
+  hydrogen at 300 K pushes air at 560 K along a tube at 10 m/s, 20 ms):
+  the temperature within 300.00 and 560.00 K (up to 586.9 K before), the
+  air at x = 0.9 m between 9.80 and 10.25 m/s from step 41 on (9.65 to
+  10.83); with both gases at 300 K between 9.987 and 10.016 m/s (3.2 to
+  19.0); the mass account of a step at most 7·10⁻¹⁰; 24 outer
+  iterations per step (23 before).
+- **Left.** The ±2 % of the velocity with gases of different
+  temperatures is the temperature's part: one gas with the same density
+  ratio (air at 300 K against air at 3 500 K) wiggles as much in the
+  all-speed form (98.6 to 103.5 m/s). It comes from the upwind face
+  temperature of the energy against the interpolated face density;
+  changing that changes the results of every gas with a varying
+  temperature and is not done.
+- **Changed results.** Every species mixture: the energy (every form),
+  the face density (every form, where the composition varies) and the
+  species storage (low-Mach time steps). The low-Mach reacting, spray,
+  fog and moisture tests and the catalogue cases with mixtures pass with
+  their bands (list in the hand-over of the stage).
+- **Tests.** `hydrogen_air_contact_keeps_its_temperatures` now also holds
+  the velocity within 3 % of 100 m/s, and
+  `hydrogen_air_contact_at_one_temperature_keeps_its_speed` (new) the
+  equal-temperature contact within 1 % and 300 Pa; the low-Mach case in
+  `low_mach_hydrogen_air_contact_stays_sharp` (new, `species` tests).
+
 ## 10. Checks
 
 D201: exact solutions and measurements only; no numbers of other codes.
@@ -2194,5 +2339,6 @@ abstracts and on the textbook form of the methods.
 - D.-Y. Peng & D. B. Robinson, Industrial & Engineering Chemistry Fundamentals 15, 1976.
 - T.-H. Chung, M. Ajlan, L. L. Lee & K. E. Starling, Industrial & Engineering Chemistry Research 27, 1988 (dense-fluid transport properties).
 - H. Terashima & M. Koshi, Journal of Computational Physics 231, 2012; P. C. Ma, Y. Lv & M. Ihme, Journal of Computational Physics 340, 2017 (real-gas contact surfaces).
+- R. Abgrall, Journal of Computational Physics 125, 1996 (pressure oscillations of conservative schemes at a contact of two gases; cited for the name of the effect in section 9.14, not read in full).
 - M. Tavelli & M. Dumbser, arXiv:1612.08866 (semi-implicit variant, later option).
 - K. Nerinckx, J. Vierendeels & E. Dick, Journal of Computational Physics 206, 2005 (Mach-uniformity of pressure-correction algorithms; cited for the analysis of the segregated energy coupling, not read in full: section 9.3 is an own derivation).

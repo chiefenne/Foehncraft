@@ -1381,13 +1381,12 @@
     "gaps written"
    ],
    "gaps": [
-    "a layer where hydrogen and air mix comes out about 50 K too hot (step page section 9.12)",
-    "where two gases of very different density mix, the second-order face values of the temperature and of the mass fractions do not carry the enthalpy the species carry: a hydrogen–air contact moved at 100 m/s leaves the air next to it 48 K too hot (608 K for 560 K) with pressure wiggles of ±1 %, and the mixing layer of the hydrogen cylinder is up to 32 K hotter than both gases; first-order face values remove it and smear the contact",
+    "a contact of two gases of different temperatures moved at 100 m/s keeps wiggles of about ±2 % in velocity (hydrogen at 300 K, air at 560 K; ±0.2 % at one temperature): the part of the temperature, which one gas with the same density ratio shows as well (step page section 9.16)",
     "the contact of the two-gas tube is smeared over about five cells (the middle of the hydrogen mass fraction 2.7 cells behind the exact place, of its mole fraction 1.8 cells ahead)",
     "the chemistry at the local pressure runs on the CPU only ([chemistry] with a GPU backend is refused, CMP001); sprays and fog and mixtures of real gases are refused; species with a turbulence model (allowed since stage AS8) have no check yet",
     "a reaction faster than the time step needs BDF1: with BDF2 the closed vessel ended 159 K too hot, 9 % above its pressure",
     "molecular diffusion with Schmidt or Lewis numbers per species only: mixture-averaged diffusion coefficients come with the hydrogen stage H0 (D432)",
-    "on a deforming mesh the species rows store ρY as in the low-Mach form (not exactly conservative where the density changes fast)",
+    "on a deforming mesh the species rows store ρY non-conservatively (not exactly conservative where the density changes fast), and the face density stays interpolated; rotating frames keep the interpolated face density too",
     "the first acoustic mode of a cylinder (check V12) was not run; the pulse checks the same speed of sound"
    ],
    "range": {
@@ -2233,6 +2232,7 @@
    ],
    "gaps": [
     "no chemistry and no heat release (SF2, SF3); no enthalpy flux of the species diffusion in the energy equation (zero for isothermal mixing, needed with SF2)",
+    "a contact of gases of different temperatures carried at 10 m/s moves the velocity by about ±2 % from step to step as it crosses the cells (±0.2 % at one temperature; step 33 page, section 9.16)",
     "Schmidt or Lewis numbers only: no mixture-averaged or multicomponent diffusion with a correction velocity (differential diffusion of hydrogen, SF2h)",
     "one fluid region: no solids, porous regions or several fluids with species (SPE002)",
     "the mixture is evaluated on the host once per outer iteration (as the energy properties); its device kernel follows with SF2; not run on a GPU in this PR",
@@ -2843,8 +2843,8 @@
     "gaps written"
    ],
    "gaps": [
-    "the virtual mass does not run the turbulent air and steam pipe: with virtual_mass 0.5 or 0.1 it diverges after 0.51 s in a few cells near the wall ahead of the gas front, also with 30 outer iterations, half the time step or the upwind transport; it runs with the lift or the turbulent dispersion switched off. The explicit lift and dispersion forces with the added inertia are the suspected cause; not solved",
-    "the force is C_VM rho_l alpha_l alpha_k (D u_l/Dt - D u_k/Dt) with a constant C_VM; the liquid fraction in it is a choice that lets the force fade without liquid, not a measured dependence; the acceleration of the other phase is a lagged source, not part of the drag elimination",
+    "the virtual mass runs the turbulent air and steam pipe only up to 0.77 s (1.0 s at half the time step): it stops where the steam packs to 98-99 %, a layer the bubbly closures do not describe; two earlier causes (a lagged face fraction in empty cells, and the added inertia missing from the Rhie-Chow weight) are fixed; the packed layer waits for the continuous-phase blending of MP5e",
+    "the force is C_VM rho_l alpha_l alpha_k (D u_l/Dt - D u_k/Dt) with a constant C_VM; the liquid fraction in it is a choice that lets the force fade without liquid, not a measured dependence; the time-derivative part of the other phase's acceleration is implicit in the drag elimination, its convective part a lagged source",
     "with the bounded transport the head of the steam column that fills the empty pipe packs to a fraction of 0.99 for a short time (0.93 with upwind) and the fractions need up to 25 sub-steps; the closures describe bubbly flow, no model limits the packing",
     "explicit transport with sub-steps; second order in space for the mixture part only (the pair slip terms use upwind states); time BDF1; one process; the GPU (PTX) entry of the transport kernel is built but was never run on a GPU",
     "the restart is tested on the three-phase column only (identical profiles there); the restart of a boiling case is written and read but has no test of its own, and bitwise equality is not asserted (the test band is 1e-9)",
