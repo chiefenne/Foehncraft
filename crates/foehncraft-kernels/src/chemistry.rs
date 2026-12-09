@@ -999,7 +999,8 @@ pub fn react_cell(
 }
 
 /// [`react_cell`] with the constant rate `forcing` added to the reactor
-/// ([`integrate_forced`]): the balanced splitting of a laminar flame.
+/// ([`integrate_forced`]): the balanced splitting of a laminar flame. With
+/// a forcing the mass fractions are not clipped at zero.
 #[allow(clippy::too_many_arguments)]
 pub fn react_cell_forced(
     prog: &Program,
@@ -1016,8 +1017,13 @@ pub fn react_cell_forced(
     if !(t >= min_temperature) || !(t > 0.0) {
         return Stats::default();
     }
-    for y in z[..n].iter_mut() {
-        *y = y.max(0.0);
+    // a forced reactor takes the mass fractions as they are: a species
+    // below zero (overdrawn by the forcing of an earlier step) is repaid
+    // by the reactions; the caller judges the end state
+    if forcing.is_none() {
+        for y in z[..n].iter_mut() {
+            *y = y.max(0.0);
+        }
     }
     let s = Settings { h0: 0.0, ..*set };
     integrate_forced(prog, p, z, dt, &s, forcing, work)
@@ -1276,8 +1282,9 @@ mod tests {
 
     /// A forced reactor (balanced splitting) follows dY/dt = R + c: for
     /// A → B at rate k with a constant c it reaches the exact
-    /// Y_A = c/k + (Y_0 − c/k) e^{−kt}, and a forcing that balances the
-    /// rate at the start keeps the state where it is.
+    /// Y_A = c/k + (Y_0 − c/k) e^{−kt}, also from a start below zero, and
+    /// a forcing that balances the rate at the start keeps the state
+    /// where it is.
     #[test]
     fn a_forced_reactor_follows_the_rate_plus_the_forcing() {
         let sp = Species {
@@ -1364,6 +1371,28 @@ mod tests {
             (z[0] - 0.3).abs() < 1e-12 && (z[1] - 0.7).abs() < 1e-12,
             "{z:?}"
         );
+        // a forced reactor starts from the state as it is: a species below
+        // zero (overdrawn by the forcing of an earlier step) is repaid by
+        // the reaction, here the exact solution from Y_0 = −0.1
+        let mut z = [-0.1, 1.1, 1000.0];
+        let st = react_cell_forced(
+            &prog,
+            1e5,
+            &mut z,
+            0.5,
+            &set,
+            0.0,
+            Some(&[2.0, -2.0, 0.0]),
+            &mut work,
+        );
+        assert_eq!(st.status, 0);
+        let exact = 0.2 - 0.3 * math::exp(-5.0);
+        assert!((z[0] / exact - 1.0).abs() < 1e-6, "{} {exact}", z[0]);
+        assert!((z[0] + z[1] - 1.0).abs() < 1e-12);
+        // the reactor alone clips it at zero before the step
+        let mut z = [-0.1, 1.1, 1000.0];
+        react_cell(&prog, 1e5, &mut z, 0.5, &set, 0.0, &mut work);
+        assert!(z[0].abs() < 1e-14, "{}", z[0]);
         // no forcing: the reactor alone, the bits of react_cell
         let (mut a, mut b) = ([0.3, 0.7, 1000.0], [0.3, 0.7, 1000.0]);
         react_cell_forced(&prog, 1e5, &mut a, 0.5, &set, 0.0, None, &mut work);

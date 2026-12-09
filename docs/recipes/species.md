@@ -320,14 +320,15 @@ integrated over the time step and handed to the flow as a source. By
 default (`splitting = "lie"`) the reactor runs alone, which is first
 order in the step: a lean hydrogen flame burns 9 % slow with 20 µs steps.
 With balanced splitting the reactor also carries the rate at which the
-transport changed the cell in the last step, and a steady flame balances
-transport and reaction exactly, whatever the step:
+transport changes the cell, and a steady flame balances transport and
+reaction exactly, whatever the step:
 
 ```toml
 [chemistry]
 mechanism = "konnov-h2"
 min_temperature = 350.0
 splitting = "balanced"     # default "lie"
+# passes = 2               # reactor passes of a step, 1 to 3
 ```
 
 **Run the flame.**
@@ -335,31 +336,51 @@ splitting = "balanced"     # default "lie"
     target/release/foehn flow examples/cases/flow/flame_hydrogen_air_phi04_konnov.toml
 
 ```
-chemistry konnov-h2: flame speed 0.20630 m/s (fuel consumption, mean over 2.5000e-2 … 5.0000e-2 s), heat release 2.9929e-3 W
+chemistry konnov-h2: flame speed 0.20581 m/s (fuel consumption, mean over 2.5000e-2 … 5.0000e-2 s), heat release 2.9875e-3 W
 ```
 
-The same flame gives 0.2059 and 0.2058 m/s with 20 and 10 µs steps;
+The same flame gives 0.2057 and 0.2057 m/s with 20 and 10 µs steps;
 `--set chemistry.splitting="lie"` gives 0.170, 0.188 and 0.197 m/s. So
 choose the step for the transport (a CFL near 1 in the burnt gas, a
 fraction of the flame time l_F/S_L for a front that moves) and no longer
 for the coupling: the case runs with twice the step of its Lie version
 and is closer to the zero-step speed.
 
-**What to know.** The forcing of a step is the change of the cell over
-the last step less its reaction source, c = (z^n − z^{n−1})/Δt − S. The
-first step of a new run has no last step and takes the reactor alone;
-the first step after a restart takes c = −R(z^n), the transport that
-balances the reactions of the restart state (a restarted run is not
-bitwise the run without the restart; the planar flame stays within
-0.6 % of it). A cell whose forced
-reactor does not reach the end of the step takes the reactor alone in
-that step; the run counts them and ends with a CHM002 warning. CPU
-threads only, laminar flames only (`interaction = "laminar"`): CHM003
-otherwise.
+**What to know.** Each step runs the reactors twice (`passes = 2`). The
+first pass carries the transport of the step before,
+c = (z^n − z^{n−1})/Δt − S, the change of the cell over that step less
+its reaction source. That alone is exact only where the transport of a
+cell stays the same from step to step, a front that stands still in the
+mesh. So before the second outer iteration the reactors start again from
+the states at the start of the step, now with the transport of the step
+itself. A front that moves across the cells at 0.15 m/s then burns
+within 0.6 % of the one that stands, as it does with Lie splitting or a
+quarter of the step; with `passes = 1` and 40 µs steps it burns 4.7 %
+slow where it recedes and 4.2 % fast where it advances. The second pass
+costs the chemistry of a step once more, about a fifth of the run time
+of the cellular flame, and a step takes at least two outer iterations.
+
+The forced reactor starts from the mass fractions as the flow holds
+them (the reactor alone starts from Y ≥ 0): a species that a step
+overdrew is repaid by the reactions of the next. A cell whose forced
+reactor does not reach the end of the step, or ends with a mass fraction
+below −10⁻⁶ and below its start, takes the reactor alone in that pass;
+the transport then took more of a radical than the cell holds and
+makes. The run counts these cell steps
+(`chemistry.reactor_fallbacks` in `flow.json`: how many, of how many;
+the first ten steps of a run, its start-up, are left out), says so in a
+note at its end and warns (CHM002) only above 10⁻⁴ of the cell steps; a
+smaller time step removes them. The first step of a new run has no step
+before it and takes the reactor alone in its first pass; the first step
+after a restart takes c = −R(z^n) there, the transport that balances the
+reactions of the restart state (a restarted run is not bitwise the run
+without the restart; the planar flame stays within 0.1 % of it).
+CPU threads only, laminar flames only (`interaction = "laminar"`), the
+low-Mach density only (`density = "variable"`): CHM003 otherwise.
 
 **Check it.**
 
-    python3 tools/check/chemistry_splitting.py           # about 5 minutes after the build
+    python3 tools/check/chemistry_splitting.py           # about 12 minutes after the build
     python3 tools/check/chemistry_splitting.py --full    # the step study and the picture of the gallery
 
 ---
@@ -387,31 +408,51 @@ cells, time step and solver settings (`flame_hydrogen_air_phi04_konnov.toml`,
 one minute): the ratio of the two speeds is the gain of the instability,
 and most errors of the numerics cancel in it.
 
+**Make the sides periodic.** The channel is then one period of an endless
+row of cells, and no wall or mirror plane holds the front:
+
+```toml
+[boundary.ymin]
+type = "periodic"
+partner = "ymax"
+
+[boundary.ymax]
+type = "periodic"
+```
+
+Between slip walls (mirror planes) the longest wave they allow, twice the
+width, tilted the front across the channel after some 20 ms. A periodic
+pair runs with the variable density, species and chemistry when nothing
+drives it (no `mass_flow` or `pressure_gradient` on the pair; ENE006 otherwise).
+
 **Run it.**
 
     target/release/foehn flow examples/cases/flow/flame_hydrogen_cellular_konnov.toml --set run.restart_every=50 --set run.threads=3
 
-about 50 minutes on three cores of a laptop; `--restart latest` continues
-an interrupted run (its `chemistry.csv` goes on). `fields_every = 50`
-writes the fields for the pictures:
+⟦RUNTIME⟧ on three cores; `--restart latest` continues an interrupted run
+(its `chemistry.csv` goes on). `fields_every = 50` writes the fields for
+the pictures; the fourth argument picks the step of the field picture
+(default the last written):
 
-    python3 -m tools.plot.hydrogen_cellular docs/figures/gallery output/flame_hydrogen_cellular_konnov 0.2063
+    python3 -m tools.plot.hydrogen_cellular docs/figures/gallery output/flame_hydrogen_cellular_konnov 0.2058 ⟦H1_FIELD_STEP⟧
 
 **Choose the numbers.** Cells: 6 or more over the thermal thickness of the
 planar flame (0.1 mm for 0.69 mm here; the published direct simulations
-use 10). Coupling: `[chemistry] splitting = "balanced"`, so the time step
-is chosen for the flow (40 µs here, a CFL near 1 in the burnt gas) and not
-for the chemistry ([recipe balanced-splitting](#balanced-splitting)).
-Inflow: near the speed of the cellular front (0.5 m/s here, 2.4 times the
-planar speed), or the front runs into the inlet. Outer iterations: 8 per
-step close the mass of each step to below 1.1·10⁻⁶ (1.0·10⁻⁵ in the first
-step from the start fields: `[balance] tolerance_step = 1.5e-5`); 6 leave 10⁻⁵
-and the run fails its mass check at the end. Sides: slip walls (the
-variable density does not run with periodic sides yet). Length: 600 steps,
-24 ms; after some 20 ms the longest wave the slip sides allow (twice the
-width) tilts the front across the channel, and near 28 ms its leading tip
-reaches the inlet, so a longer run needs a wider channel and a faster
-inflow.
+use 10). Coupling: `[chemistry] splitting = "balanced"` with its two
+reactor passes, so the time step is chosen for the flow and not for the
+chemistry, also where bulges advance and troughs recede across the mesh
+([recipe balanced-splitting](#balanced-splitting)). Time step: 20 µs
+here; with 40 µs about 20 cells of every step overdrew a radical once
+the cells were large (troughs that recede fast, pockets of fresh gas that
+pinch off) and took the reactor alone, 10⁻³ of the cell steps, and the
+run warned (CHM002); with 20 µs none did and the front burned within 1 %. Inflow: near the speed
+of the cellular front (0.5 m/s here, 2.4 times the planar speed), or the
+front runs into the inlet or out of the channel. Outer iterations: 8 per
+step close the mass of each step to below ⟦H1_MASS⟧ (1.0·10⁻⁵ in the first
+step from the start fields: `[balance] tolerance_step = 1.5e-5`); 6 leave
+10⁻⁵ and the run fails its mass check at the end. Length: 1000 steps,
+40 ms, about 12 flame times (thermal thickness over planar speed, 3.3 ms).
+⟦H1_RECIPE_LENGTH⟧
 
 ---
 

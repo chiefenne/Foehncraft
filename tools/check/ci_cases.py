@@ -169,8 +169,8 @@ ARGS = {
     F + "spray_g_g1_grid_aligned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_g_g1_grid_turned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_a_distortion.toml": ["--set", "time.end_time=1e-4"],
-    # the cellular hydrogen flame (H1): 100 of its 600 steps (4 ms, the cells form)
-    F + "flame_hydrogen_cellular_konnov.toml": ["--set", "time.steps=100"],
+    # the cellular hydrogen flame (H1): 200 of its 2000 steps (4 ms, the cells form)
+    F + "flame_hydrogen_cellular_konnov.toml": ["--set", "time.steps=200"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes

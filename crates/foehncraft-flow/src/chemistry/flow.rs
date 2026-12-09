@@ -112,10 +112,47 @@ pub struct ChemistrySection {
     /// step: `"lie"` (each cell's reactor alone over the step; its change
     /// is the source of the flow, first order in the step) or
     /// `"balanced"` (the reactor also carries the transport rate of the
-    /// last step, so that a steady flame does not depend on the step).
+    /// cell, so that a flame does not depend on the step).
     #[serde(default)]
     pub splitting: Splitting,
+    /// Balanced splitting: the reactor passes of a time step, 1 to 3
+    /// (default 2). The first pass carries the transport rate of the step
+    /// before. A second pass, before the second outer iteration, starts
+    /// again from the state at the start of the step and carries the
+    /// transport of this step: a front that moves across the mesh needs it
+    /// (with one pass and 40 µs steps a lean hydrogen flame that moves at
+    /// 0.15 m/s burns 4 % fast where it advances and 5 % slow where it
+    /// recedes; with two 0.6 %). Each pass costs the chemistry of a step
+    /// once more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passes: Option<usize>,
 }
+
+/// The reactor passes of a time step with balanced splitting when the
+/// case does not give them.
+pub const BALANCED_PASSES: usize = 2;
+
+/// Balanced splitting: a forced reactor that ends with a mass fraction
+/// below minus this has left the physical range (the forcing overdrew the
+/// species) and the cell takes the reactor alone in that pass. A hundredth
+/// of the peak of atomic hydrogen in a lean hydrogen flame: smaller
+/// undershoots are repaid by the reactions of the next step, and the
+/// planar flames never reach it (at 1e-9 the reactor alone took 37 cells
+/// of every step of the cellular flame, 2 % of its front).
+pub const OVERDRAWN: f64 = 1e-6;
+
+/// True when a forced reactor left the physical range: a mass fraction
+/// ends below −[`OVERDRAWN`] and below its start (a species that starts
+/// below zero and is repaid has not).
+fn overdrawn(end: &[f64], start: &[f64]) -> bool {
+    end.iter().zip(start).any(|(e, s)| *e < -OVERDRAWN && e < s)
+}
+
+/// Balanced splitting: the first steps of a run, or of a run continued
+/// from a restart file, are its start-up (start fields are no flame in
+/// balance, and the first step has no step before it); the cells that
+/// take the reactor alone in them are not counted.
+pub const START_STEPS: u64 = 10;
 
 /// `[chemistry] splitting`: the coupling of the reactions of a laminar
 /// flame to the flow within a time step.
@@ -131,13 +168,21 @@ pub struct ChemistrySection {
 /// at 10 µs, stage H0).
 ///
 /// `balanced`: the reactor integrates dz/dt = R(z) + c with c the rate of
-/// the transport over the last step, c = (z^n − z^{n−1})/Δt_{n−1} − S^{n−1},
-/// and the flow takes S = (z* − z^n)/Δt − c. At a steady state the reactor
-/// stays at z (R + c = 0) and the flow balances T + R = 0 exactly, whatever
-/// the step (the idea of balanced splitting, Speth, Green, MacNamara &
-/// Strang 2013; the constant forcing of the reactions by the transport as
-/// in the deferred-correction scheme of Nonaka et al. 2012). The first step
-/// of a new run has no last step and takes c = 0; the first step after a
+/// the transport, and the flow takes S = (z* − z^n)/Δt − c. The first pass
+/// of a step takes the transport over the last step,
+/// c = (z^n − z^{n−1})/Δt_{n−1} − S^{n−1}; a second pass (`passes`), before
+/// the second outer iteration, starts again from z^n with the transport of
+/// the step itself, the change of the first outer iteration less the
+/// source it took: a front that moves across the mesh needs it. At a
+/// steady state the reactor stays at z (R + c = 0) and the flow balances
+/// T + R = 0 exactly, whatever the step (the idea of balanced splitting,
+/// Speth, Green, MacNamara & Strang 2013; the constant forcing of the
+/// reactions by the transport and the repeated passes as in the
+/// deferred-correction scheme of Nonaka et al. 2012). The forced reactor
+/// starts from the mass fractions as the flow holds them, not clipped at
+/// zero, and one that fails or leaves the physical range ([`OVERDRAWN`])
+/// takes the reactor alone in that pass. The first step of a new run has
+/// no last step and takes c = 0 in its first pass; the first step after a
 /// restart takes the transport that balances the reactions of the restart
 /// state, c = −R(z^n), the balance of a steady flame.
 #[derive(
@@ -148,7 +193,7 @@ pub enum Splitting {
     /// The reactor alone over the step (first order in the step).
     #[default]
     Lie,
-    /// The reactor forced by the transport rate of the last step.
+    /// The reactor forced by the transport rate of the cell.
     Balanced,
 }
 
@@ -346,6 +391,18 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         return Err(bad("chemistry.min_temperature", "must be a number ≥ 0 K"));
     }
     ch.integrator.check()?;
+    if let Some(n) = ch.passes {
+        if ch.splitting != Splitting::Balanced {
+            return Err(bad(
+                "chemistry.passes",
+                "belongs to splitting = \"balanced\" (the reactor alone, splitting = \"lie\", has \
+                 one pass)",
+            ));
+        }
+        if !(1..=3).contains(&n) {
+            return Err(bad("chemistry.passes", "must be 1, 2 or 3"));
+        }
+    }
     if ch.splitting == Splitting::Balanced {
         if ch.interaction != Interaction::Laminar {
             return Err(unsupported(
@@ -488,12 +545,25 @@ pub struct Chemistry {
     splitting: Splitting,
     /// Balanced splitting: the states and sources of the last steps.
     balance: Balance,
-    /// Balanced splitting: cells whose forced reactor failed and that
-    /// took the reactor alone in that step, over the run.
+    /// Balanced splitting: cells whose forced reactor failed or left the
+    /// physical range and that took the reactor alone in that step, over
+    /// the run (the steps after the first [`START_STEPS`]).
     unbalanced: u64,
+    /// Those of the current step (a second pass replaces the count of the
+    /// first).
+    unbalanced_step: u64,
+    /// Balanced splitting: the reactor passes of a time step.
+    passes: usize,
     /// Balanced splitting: the cells that reacted with a forcing, over the
-    /// run (cells × steps).
+    /// run (cells × steps, the steps after the first [`START_STEPS`]).
     forced: u64,
+    /// Those of the current step (counted once, whichever pass carried
+    /// the first forcing).
+    forced_step: u64,
+    /// The steps reacted since the run began or continued, and the start
+    /// time of the last one.
+    started: u64,
+    step_start: f64,
 }
 
 /// Balanced splitting: the share of the forced cell steps that may fall
@@ -657,6 +727,14 @@ impl Chemistry {
                 ..Balance::default()
             },
             unbalanced: 0,
+            unbalanced_step: 0,
+            forced_step: 0,
+            started: 0,
+            step_start: f64::NAN,
+            passes: match ch.splitting {
+                Splitting::Balanced => ch.passes.unwrap_or(BALANCED_PASSES),
+                Splitting::Lie => 1,
+            },
             forced: 0,
         }))
     }
@@ -696,7 +774,34 @@ impl Chemistry {
         if self.interaction != Interaction::Laminar {
             return self.react_turbulent(fl, Some(dt), time);
         }
-        self.react_laminar(fl, dt, time)
+        self.react_laminar(fl, dt, time, false)
+    }
+
+    /// Balanced splitting with more than one pass: the reactors of the
+    /// step once more from the states at its start, forced by the
+    /// transport of this step as its last outer iteration found it, in
+    /// place of that of the step before. Called before outer iteration
+    /// `k` (2 for the second pass).
+    pub fn react_again(
+        &mut self,
+        fl: &mut crate::simplec::Flow,
+        dt: f64,
+        time: f64,
+        k: usize,
+    ) -> Result<()> {
+        if k > self.passes() || self.balance.cur.is_none() {
+            return Ok(());
+        }
+        self.react_laminar(fl, dt, time, true)
+    }
+
+    /// The reactor passes of a time step (1 without balanced splitting).
+    pub fn passes(&self) -> usize {
+        if self.interaction == Interaction::Laminar && self.splitting == Splitting::Balanced {
+            self.passes
+        } else {
+            1
+        }
     }
 
     /// Balanced splitting: the cell steps whose forced reactor fell back
@@ -717,7 +822,8 @@ impl Chemistry {
         (self.unbalanced > 0 && !self.many_fallbacks()).then(|| {
             format!(
                 "balanced splitting: {} of {} cell steps took the reactor alone (their forced \
-                 reactor did not reach the end of the step; share {:.1e}, a warning above {:.0e})",
+                 reactor did not reach the end of the step or ended below zero; share {:.1e}, \
+                 a warning above {:.0e})",
                 self.unbalanced,
                 self.forced,
                 self.unbalanced as f64 / self.forced as f64,
@@ -736,9 +842,10 @@ impl Chemistry {
                     diag::CHEMISTRY_INTEGRATOR,
                     format!(
                         "the reactor forced by the transport (splitting = \"balanced\") did not \
-                         reach the end of the step in {} of {} cell steps ({:.1e} of them); those \
-                         cells took the reactor alone in that step (splitting = \"lie\"). The \
-                         front passes a cell in too few time steps: use a smaller time step",
+                         reach the end of the step, or ended with a mass fraction below zero, in \
+                         {} of {} cell steps ({:.1e} of them); those cells took the reactor alone \
+                         in that step (splitting = \"lie\"). The front passes a cell in too few \
+                         time steps: use a smaller time step",
                         self.unbalanced,
                         self.forced,
                         self.unbalanced as f64 / self.forced as f64
@@ -1189,7 +1296,13 @@ impl Chemistry {
 
     /// A laminar flame (SF2b): every cell integrated over `dt` from the
     /// current fields, the sources of the step.
-    fn react_laminar(&mut self, fl: &mut crate::simplec::Flow, dt: f64, time: f64) -> Result<()> {
+    fn react_laminar(
+        &mut self,
+        fl: &mut crate::simplec::Flow,
+        dt: f64,
+        time: f64,
+        again: bool,
+    ) -> Result<()> {
         let p = fl.density.as_ref().map_or(self.pressure, |d| d.p0);
         // the all-speed form (step 33, stage AS7): the absolute pressure of
         // each cell
@@ -1205,22 +1318,52 @@ impl Chemistry {
         let set = self.settings;
         let tmin = self.min_temperature;
         let map = &self.to_flow;
-        // the states (Y ≥ 0, T) of all cells, cell-major
+        // the states (Y, T) of all cells, cell-major. Lie splitting takes
+        // Y ≥ 0. Balanced splitting takes the mass fractions as the flow
+        // holds them: the transport of a step is then exactly the change of
+        // the flow less its source, and a species that an earlier step
+        // overdrew is repaid by the reactions within the step (their
+        // reverse rates), where a start clipped at zero hides the debt
+        // from them and the forcing forgets it only over many steps
         let nz = n + 1;
+        let balanced = self.splitting == Splitting::Balanced;
         let mut state = vec![0.0; nc * nz];
         for (c, z) in state.chunks_mut(nz).enumerate() {
             for (k, &j) in map.iter().enumerate() {
-                z[k] = y[j][c].max(0.0);
+                z[k] = if balanced { y[j][c] } else { y[j][c].max(0.0) };
             }
             z[n] = t[c];
         }
         let mut stats = vec![kc::Stats::default(); nc];
         let start = time - dt;
-        let balanced = self.splitting == Splitting::Balanced;
+        if !again {
+            // a new step (not one taken back and repeated)
+            if !((self.step_start - start).abs() <= 1e-9 * dt) {
+                self.started += 1;
+                self.step_start = start;
+            }
+            self.forced_step = 0;
+        }
+        // the start-up steps are not counted
+        let counted = self.started > START_STEPS;
         // balanced splitting: the states at the start of the step, and the
         // transport rate of the last step per cell (none in the first step)
-        let z0 = balanced.then(|| state.clone());
-        let mut forcing = if balanced {
+        let mut z0 = balanced.then(|| state.clone());
+        let mut forcing = if again {
+            // the second pass: the transport of this step so far, the
+            // change of the iterate over the step less the source it took,
+            // and the reactors from the states at the start of the step
+            let cur = self.balance.cur.as_ref().context("the first pass")?;
+            let c: Vec<f64> = state
+                .iter()
+                .zip(&cur.z)
+                .zip(&cur.s)
+                .map(|((a, b), s)| (a - b) / dt - s)
+                .collect();
+            state.copy_from_slice(&cur.z);
+            z0 = Some(cur.z.clone());
+            Some(c)
+        } else if balanced {
             self.balance.forcing(start, dt, &state)
         } else {
             None
@@ -1230,7 +1373,7 @@ impl Chemistry {
         // it takes the transport that balances the reactions at the state
         // of the restart, c = −R(z^n) (a steady flame; the first step of a
         // new run takes the reactor alone)
-        if balanced && forcing.is_none() && self.balance.restarted {
+        if balanced && !again && forcing.is_none() && self.balance.restarted {
             let mut c = vec![0.0; nc * nz];
             c.par_chunks_mut(nz)
                 .zip(state.par_chunks(nz))
@@ -1257,25 +1400,59 @@ impl Chemistry {
             }
             (Some(g), None, _) => g.react(p, dt, None, tmin, &set, &mut state, &mut stats)?,
             (None, None, Some(f)) => {
-                self.forced += nc as u64;
+                if counted && self.forced_step == 0 {
+                    self.forced_step = nc as u64;
+                    self.forced += nc as u64;
+                }
                 super::device::react_cpu_forced(&prog, p, dt, tmin, &set, f, &mut state, &mut stats)
             }
             (None, None, None) => {
                 super::device::react_cpu(&prog, p, dt, None, tmin, &set, &mut state, &mut stats)
             }
         }
-        // a cell whose forced reactor failed takes the reactor alone
-        if let (Some(f), Some(z0)) = (forcing.as_mut(), z0.as_ref()) {
+        // the state each reactor started from: that of the flow where it
+        // was forced, with Y ≥ 0 where it ran alone (the kernel clips there)
+        let mut base = z0.clone();
+        if let (Some(b), None) = (base.as_mut(), forcing.as_ref()) {
+            for z in b.chunks_mut(nz) {
+                for v in &mut z[..n] {
+                    *v = v.max(0.0);
+                }
+            }
+        }
+        // a cell whose forced reactor failed, or left the physical range,
+        // takes the reactor alone from Y ≥ 0: the constant forcing took
+        // more of a species than the cell holds and makes (a mass fraction
+        // that ends below zero and below its start), and the rates of
+        // negative concentrations have no meaning there (a reaction of
+        // second order in a negative species runs away)
+        if let (Some(f), Some(base)) = (forcing.as_mut(), base.as_mut()) {
             let mut work = Vec::new();
-            let failed: Vec<usize> = (0..nc).filter(|&c| stats[c].status != 0).collect();
+            let failed: Vec<usize> = (0..nc)
+                .filter(|&c| {
+                    let cell = c * nz..c * nz + n;
+                    stats[c].status != 0 || overdrawn(&state[cell.clone()], &base[cell])
+                })
+                .collect();
+            // the count of the step is that of its last pass
+            if again {
+                self.unbalanced -= self.unbalanced_step;
+            }
+            self.unbalanced_step = if counted { failed.len() as u64 } else { 0 };
+            self.unbalanced += self.unbalanced_step;
             for c in failed {
                 work.resize(kc::work_len(n), 0.0);
                 let z = &mut state[c * nz..(c + 1) * nz];
-                z.copy_from_slice(&z0[c * nz..(c + 1) * nz]);
+                let b = &mut base[c * nz..(c + 1) * nz];
+                for v in &mut b[..n] {
+                    *v = v.max(0.0);
+                }
+                z.copy_from_slice(b);
                 stats[c] = kc::react_cell(&prog, p, z, dt, &set, tmin, &mut work);
                 f[c * nz..(c + 1) * nz].fill(0.0);
-                self.unbalanced += 1;
             }
+        } else {
+            self.unbalanced_step = 0;
         }
         let fc = forcing.as_deref();
         // per cell: (ΔY per flow species, heat release W/m³ per unit ρ,
@@ -1285,7 +1462,10 @@ impl Chemistry {
         let out: Vec<(Vec<f64>, f64, u32, u32, u32)> = (0..nc)
             .into_par_iter()
             .map(|c| {
-                let tc = t[c];
+                // the state the reactor started from (a second pass reads
+                // the fields of its first outer iteration)
+                let from = base.as_ref().map(|z| &z[c * nz..(c + 1) * nz]);
+                let tc = from.map_or(t[c], |z| z[n]);
                 if !(tc >= tmin) || !(tc > 0.0) {
                     return (Vec::new(), 0.0, 0, 0, 0);
                 }
@@ -1293,7 +1473,7 @@ impl Chemistry {
                 let mut dy = vec![0.0; nflow];
                 for (k, &j) in map.iter().enumerate() {
                     let ct = fc.map_or(0.0, |f| f[c * nz + k] * dt);
-                    dy[j] = z[k] - y[j][c].max(0.0) - ct;
+                    dy[j] = z[k] - from.map_or(y[j][c].max(0.0), |z| z[k]) - ct;
                 }
                 // −Σ h_i(T) ΔY_i, h_i = (h/RT)_i R T / W_i (J/kg)
                 let dh: f64 = (0..nflow)
@@ -1362,7 +1542,7 @@ impl Chemistry {
         }
         self.steps[0] += steps;
         self.steps[1] += rejected;
-        if let Some(z0) = z0 {
+        if let (Some(z0), Some(base)) = (z0, base) {
             // the source of the step per cell and value (species of the
             // mechanism, temperature): the change of the reactor less the
             // transport it carried; none in a cell that did not react
@@ -1373,7 +1553,7 @@ impl Chemistry {
                 }
                 for (k, v) in sc.iter_mut().enumerate() {
                     let i = c * nz + k;
-                    *v = (state[i] - z0[i]) / dt - fc.map_or(0.0, |f| f[i]);
+                    *v = (state[i] - base[i]) / dt - fc.map_or(0.0, |f| f[i]);
                 }
             });
             self.balance.cur = Some(Record {
@@ -1531,18 +1711,24 @@ impl<'a> Step<'a> {
 
 impl OuterHook for Step<'_> {
     fn max_outer(&self) -> usize {
-        0
+        // every pass needs its outer iteration
+        match self.chem.passes() {
+            1 => 0,
+            n => n,
+        }
     }
 
     fn before_momentum(&mut self, fl: &mut crate::simplec::Flow, k: usize) -> Result<()> {
         if k == 1 {
             self.chem.react(fl, self.dt, self.time)?;
+        } else {
+            self.chem.react_again(fl, self.dt, self.time, k)?;
         }
         Ok(())
     }
 
-    fn after_solve(&mut self, _fl: &mut crate::simplec::Flow, _k: usize) -> Result<bool> {
-        Ok(false)
+    fn after_solve(&mut self, _fl: &mut crate::simplec::Flow, k: usize) -> Result<bool> {
+        Ok(k < self.chem.passes())
     }
 }
 
@@ -1642,6 +1828,18 @@ mod tests {
         assert_eq!(code(&all_speed(&balanced)).as_deref(), Some("CHM003"));
         assert_ne!(code(&all_speed(case)).as_deref(), Some("CHM003"));
         assert!(code(&with("splitting = \"strang\"")).is_some());
+        // the reactor passes of balanced splitting: 1 to 3, and only there
+        assert_eq!(code(&with("splitting = \"balanced\"\npasses = 1")), None);
+        assert_eq!(code(&with("splitting = \"balanced\"\npasses = 3")), None);
+        assert_eq!(
+            code(&with("splitting = \"balanced\"\npasses = 4")).as_deref(),
+            Some("CHM001")
+        );
+        assert_eq!(
+            code(&with("splitting = \"balanced\"\npasses = 0")).as_deref(),
+            Some("CHM001")
+        );
+        assert_eq!(code(&with("passes = 2")).as_deref(), Some("CHM001"));
     }
 
     /// Balanced splitting: the forcing of a step is the transport rate of
@@ -1689,5 +1887,22 @@ mod tests {
         };
         assert!(c.forcing(0.2, 0.1, &[0.0]).is_none());
         assert!(c.cur.is_none() && c.prev.is_none());
+    }
+
+    /// Balanced splitting: a forced reactor has left the physical range
+    /// when a mass fraction ends below −OVERDRAWN and below its start; a
+    /// small undershoot, and a species that starts below zero and is
+    /// repaid, have not.
+    #[test]
+    fn a_forced_reactor_that_ends_below_zero_is_overdrawn() {
+        use super::{OVERDRAWN, overdrawn};
+        // the forcing took more than the cell holds and makes
+        assert!(overdrawn(&[1e-3, -2.0 * OVERDRAWN], &[1e-3, 1e-7]));
+        assert!(overdrawn(&[-5e-3, 0.2], &[-1e-5, 0.2]));
+        // a small undershoot
+        assert!(!overdrawn(&[1e-3, -0.5 * OVERDRAWN], &[1e-3, 1e-7]));
+        // below zero at the start, repaid in part
+        assert!(!overdrawn(&[-2.0 * OVERDRAWN, 0.2], &[-1e-4, 0.2]));
+        assert!(!overdrawn(&[0.1, 0.9], &[0.2, 0.8]));
     }
 }

@@ -5,8 +5,10 @@ splitting`): the picture of the gallery entry on balanced splitting.
     python3 -m tools.plot.chemistry_splitting OUT_DIR "TITLE=RUNS" ["TITLE=RUNS" ...]
 
 The text after the last "=" is the folder RUNS. Each RUNS folder holds finished runs of one flame case in its subfolders
-(their `--out` folders, with `flow.json` and `case.resolved.toml`); each
-gives one panel, titled TITLE. The splitting and the time step of a run
+named `lie_<step>us` or `balanced_<step>us` (their `--out` folders, with
+`flow.json` and `case.resolved.toml`; other subfolders, such as the
+restarted run or the moving fronts of tools/check/chemistry_splitting.py,
+are left out); each gives one panel, titled TITLE. The splitting and the time step of a run
 come from its resolved case, the speed from `flow.json`. The Lie speeds
 are extrapolated to a zero step along the line through the two smallest
 steps (first order in the step). Writes chemistry_splitting_steps.png into
@@ -15,6 +17,7 @@ OUT_DIR. Needs `pip install matplotlib`.
 
 import json
 import os
+import re
 import sys
 import tomllib
 
@@ -31,6 +34,8 @@ def runs(root):
     """{splitting: [(dt, speed), ...]} of the runs below `root`, sorted by dt."""
     found = {}
     for name in sorted(os.listdir(root)):
+        if not re.fullmatch(r"(lie|balanced)_[0-9.]+us", name):
+            continue
         folder = os.path.join(root, name)
         case = os.path.join(folder, "case.resolved.toml")
         result = os.path.join(folder, "flow.json")

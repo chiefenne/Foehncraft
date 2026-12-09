@@ -1,17 +1,21 @@
 """One command that checks balanced splitting of transport and chemistry
 (reacting flows, `[chemistry] splitting = "balanced"`): the reactor of each
-cell carries the transport rate of the last step, so that the burning speed
-of a laminar flame no longer depends on the time step.
+cell carries the transport rate of the cell, so that the burning speed of a
+laminar flame no longer depends on the time step, nor on whether its front
+stands in the mesh or moves across it.
 
-    python3 tools/check/chemistry_splitting.py           # about 5 minutes after the build
-    python3 tools/check/chemistry_splitting.py --full    # the step study and its picture, about 45 minutes
+    python3 tools/check/chemistry_splitting.py           # about 12 minutes after the build
+    python3 tools/check/chemistry_splitting.py --full    # the step study and its picture, about an hour
 
 It builds foehn, runs the tests of the feature (the forced reactor in the
-kernels; the key, its refusals and the forcing records in the flow crate),
+kernels; the keys, their refusals, the forcing records and the range check
+of a forced reactor in the flow crate),
 then the planar lean hydrogen-air flame at phi = 0.4 (konnov-h2,
 mixture-averaged diffusion, 0.1 mm cells) with balanced splitting at 40 and
-20 us steps and with Lie splitting at 40 us, and once continued from a
-restart file at 12 ms. With --full also 10 us steps,
+20 us steps and with Lie splitting at 40 us, once continued from a
+restart file at 12 ms, and with its front receding and advancing across
+the mesh at 0.15 m/s (the inflow at 0.35 and 0.05 m/s in place of 0.2).
+With --full also 10 us steps,
 Lie at 20 and 10 us, the lean flame at phi = 0.5 of stage H0 with both
 couplings, and the picture of the gallery entry. It prints one line per
 step: PASS or FAIL and the numbers that matter. The whole output of a step
@@ -26,10 +30,12 @@ the steps whose name contains one of the words (separated by commas).
 
 Judged: the elements of the planar flame at phi = 0.4 conserved to 1e-8
 of their inflow (1e-7 with Lie splitting and for the lean flame at steps
-above that of its case), no warnings, and the property of the method: with balanced splitting the
-speed changes by less than STEP_CHANGE between steps of 40 and 20 us (and
-10 us with --full), while Lie splitting, first order in the step, stays
-apart from it; never against stored results.
+above that of its case), no warnings, no mass fraction below zero by more
+than UNDERSHOOT, and the properties of the method: with balanced splitting
+the speed changes by less than STEP_CHANGE between steps of 40 and 20 us
+(and 10 us with --full), while Lie splitting, first order in the step,
+stays apart from it; the front that moves across the mesh burns within
+MOVING_CHANGE of the one that stands; never against stored results.
 """
 
 import json
@@ -62,8 +68,9 @@ STEP_CHANGE = 0.01
 LIE_APART = 0.03
 # a run continued from a restart file has no record of the step before
 # the restart; its first step takes the transport that balances the
-# reactions there, which leaves the fuel consumption of the next steps
-# within 0.6 % of the run without a restart (the reactor alone in that
+# reactions there, and its second pass the transport of the step itself,
+# which leaves the fuel consumption of the next steps within 0.1 % of the
+# run without a restart (0.6 % with one pass; the reactor alone in that
 # step: -52 % and then +17 % in the cellular flame)
 RESTART_CHANGE = 0.02
 # the element accounts of the last step close to about 1e-9 of the inflow
@@ -73,6 +80,23 @@ RESTART_CHANGE = 0.02
 # gas, four times the step of its case)
 ELEMENTS = 1e-8
 ELEMENTS_LOOSE = 1e-7
+# a planar flame whose front moves across the mesh (the inflow above or
+# below its burning speed) burns like the one that stands still: with the
+# two reactor passes of a step within 0.6 % at 40 us where the front moves
+# at 0.15 m/s (with one pass it burns 4.7 % slow where it recedes and
+# 4.2 % fast where it advances)
+MOVING_CHANGE = 0.015
+MOVING_WINDOW = (0.010, 0.012)
+# no mass fraction below zero by more than this at the end of a run with
+# balanced splitting: the forced reactor starts from the mass fractions as
+# the flow holds them, so that the reactions repay a species that a step
+# overdrew (with a start clipped at zero the burnt gas of the planar flame
+# held H2O2 at -5e-3 after its first steps and atomic hydrogen stood at
+# -2e-6 ahead of the front that recedes, -1e-5 with one reactor pass).
+# What is left is atomic hydrogen on the cold side: 5e-10 in the flame
+# that stands, 4e-8 ahead of the front that advances
+UNDERSHOOT = 1e-7
+MOVING_UNDERSHOOT = 1e-6
 
 
 def shown(path):
@@ -151,6 +175,12 @@ def elements(result):
     return worst
 
 
+def lowest(result):
+    """The lowest mass fraction at the end of the run and its species."""
+    low = min((s for s in result["solves"][0]["scalars"] if s["name"].startswith("Y_")), key=lambda s: s["min"])
+    return low["min"], low["name"][2:]
+
+
 def flame(case, split, dt, end, same_as=None, apart_from=None):
     """A step that runs the flame `case` with `split` splitting and steps of
     `dt` to the time `end`, and judges its elements, its warnings and its
@@ -170,6 +200,9 @@ def flame(case, split, dt, end, same_as=None, apart_from=None):
         limit = ELEMENTS if split == "balanced" and case == PLANAR else ELEMENTS_LOOSE
         checks = [("warnings or failures", not problems), ("elements", worst < limit)]
         note = f"flame speed {s:.4f} m/s, elements {worst:.1e}"
+        if split == "balanced":
+            low, name = lowest(result)
+            checks.append((f"a mass fraction below zero ({name} {low:.1e})", low > -UNDERSHOOT))
         if same_as and speed(same_as):
             change = s / speed(same_as) - 1.0
             checks.append((f"within {STEP_CHANGE:.0%} of the other step", abs(change) < STEP_CHANGE))
@@ -212,7 +245,7 @@ def restarted(straight):
     folder = f"{PLANAR}/balanced_restart"
     out = WORK / folder
     base = [FOEHN, "flow", f"{CASES}/flow/{PLANAR}.toml", "--out", str(out), "--set", "run.threads=1",
-            "--set", "output.fields_every=0"]
+            "--set", "output.fields_every=0", "--set", "time.time_step=4e-05"]
     first = base + ["--set", "time.steps=300", "--set", "run.restart_every=300"]
     second = base + ["--set", "time.steps=400", "--restart", str(out / "restart.h5")]
 
@@ -228,6 +261,59 @@ def restarted(straight):
 
     script = f"{' '.join(first)} && {' '.join(second)}"
     return ["sh", "-c", script], judged
+
+
+def moving(standing, inflow):
+    """A step that runs the planar flame with balanced splitting and 40 us
+    steps to 12 ms with the inflow at `inflow` m/s in place of 0.2 (its
+    burning speed is 0.206: the front recedes or advances across the mesh),
+    and compares the fuel consumption over MOVING_WINDOW with the run in
+    `standing`. The start fields do not fit the other inflow, so the mass
+    account of the first step gets the tolerance of the cellular flame; a
+    front that moves needs twelve outer iterations per step in place of
+    eight for the mass check at the end of the run (1.2e-6 with eight)."""
+    folder = f"{PLANAR}/balanced_inflow_{inflow:g}"
+    out = WORK / folder
+
+    def mean(rows):
+        window = [v for t, v in rows.items() if MOVING_WINDOW[0] < t <= MOVING_WINDOW[1] + 1e-9]
+        return sum(window) / len(window)
+
+    def judged(status, stdout, stderr):
+        if status != 0:
+            return False, last_line(stderr)
+        result = json.loads((out / "flow.json").read_text())
+        problems = [str(p)[:90] for p in result["failures"] + result["warnings"]]
+        change = mean(production(folder)) / mean(production(standing)) - 1.0
+        front = (inflow - 0.206) * 100.0
+        low, name = lowest(result)
+        checks = [
+            ("warnings or failures", not problems),
+            (f"within {MOVING_CHANGE:.1%}", abs(change) < MOVING_CHANGE),
+            (f"a mass fraction below zero ({name} {low:.1e})", low > -MOVING_UNDERSHOOT),
+        ]
+        note = (
+            f"front {'recedes' if front > 0 else 'advances'} at {abs(front):.0f} cm/s: fuel consumption over "
+            f"{MOVING_WINDOW[0] * 1e3:g} to {MOVING_WINDOW[1] * 1e3:g} ms {change:+.2%} against the flame that stands"
+            f", lowest mass fraction {low:.1e} ({name})"
+        )
+        missed = [n for n, ok in checks if not ok]
+        if missed:
+            note += "; OUT: " + ", ".join(missed) + (f" ({problems[0]})" if problems else "")
+        return not missed, note
+
+    settings = [
+        f"boundary.xmin.velocity=[{inflow},0,0]",
+        f"initial.velocity=[{inflow},0,0]",
+        "balance.tolerance_step=1.5e-5",
+        "solver.outer_iterations=12",
+        "time.time_step=4e-05",
+        f"time.steps={round(MOVING_WINDOW[1] / 4e-5)}",
+        "output.fields_every=0",
+        "run.threads=1",
+    ]
+    changes = [word for s in settings for word in ("--set", s)]
+    return [FOEHN, "flow", f"{CASES}/flow/{PLANAR}.toml", "--out", str(out)] + changes, judged
 
 
 def pictures(names):
@@ -282,12 +368,12 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     print(
         f"Balanced splitting check (reacting flows). Logs and results: {shown(WORK)}/. "
-        + ("About 45 minutes after the build.\n" if full else "About five minutes after the build (--full: the step study).\n")
+        + ("About an hour after the build.\n" if full else "About twelve minutes after the build (--full: the step study).\n")
     )
     test = ["cargo", "test"] + cargo
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
         step("kernel test: forced reactor", test + ["-p", "foehncraft-kernels", "--lib", "--", "a_forced_reactor"], tests(1))
-        step("chemistry tests: key, forcing", test + ["-p", "foehncraft-flow", "--lib", "chemistry::flow::tests"], tests(2))
+        step("chemistry tests: key, forcing", test + ["-p", "foehncraft-flow", "--lib", "chemistry::flow::tests"], tests(3))
         # the planar flame at phi = 0.4, 50 ms
         command, judge, b40 = flame(PLANAR, "balanced", 4e-5, 0.05)
         step("planar phi 0.4, balanced, 40 us", command, judge)
@@ -296,6 +382,8 @@ def main():
         command, judge, _ = flame(PLANAR, "lie", 4e-5, 0.05, apart_from=b40)
         step("planar phi 0.4, Lie, 40 us", command, judge)
         step("planar phi 0.4, balanced, restart", *restarted(b40))
+        step("planar phi 0.4, front recedes", *moving(b40, 0.35))
+        step("planar phi 0.4, front advances", *moving(b40, 0.05))
         if full:
             command, judge, _ = flame(PLANAR, "balanced", 1e-5, 0.05, same_as=b20)
             step("planar phi 0.4, balanced, 10 us", command, judge)

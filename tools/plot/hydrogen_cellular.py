@@ -3,23 +3,26 @@ the laminar hydrogen flames): phi = 0.4 in two dimensions, chemistry in
 every cell (konnov-h2), mixture-averaged diffusion with the thermal
 diffusion of H and H2.
 
-hydrogen_cellular_flame.png: the last field of the run: the temperature
-and the heat release rate. The bulges that reach into the fresh gas burn
-hot and fast; the troughs between them burn weakly or not at all.
-hydrogen_cellular_growth.png: the flame front (the 900 K line) at every
-written field, coloured by time, and over time the burning speed of the
-whole front over the speed of the planar flame of the same cells and
-time step, and the length of the front over the width of the channel.
+hydrogen_cellular_flame.png: a field of the run (the last one, or the
+written field of FIELD_STEP): the temperature and the heat release rate.
+The bulges that reach into the fresh gas burn hot and fast; the troughs
+between them burn weakly or not at all.
+hydrogen_cellular_growth.png: the flame front (the 900 K line) of every
+written field, drawn at its time and to scale, and below it over the same
+time axis the burning speed of the whole front over the speed of the
+planar flame of the same cells and time step, and the length of the front
+over the width of the channel. With periodic sides the front and its
+length go on across the pair.
 
     pip install matplotlib h5py numpy
-    python3 -m tools.plot.hydrogen_cellular OUT_DIR CELLULAR_RUN [PLANAR_SPEED]
+    python3 -m tools.plot.hydrogen_cellular OUT_DIR CELLULAR_RUN [PLANAR_SPEED [FIELD_STEP]]
 
 with the output directory of
 
     target/release/foehn flow examples/cases/flow/flame_hydrogen_cellular_konnov.toml --out output/h2cells
 
 and the burning speed of the planar flame at phi = 0.4 with the same cells
-and time step (`flame_hydrogen_air_phi04_konnov`, default 0.2063 m/s).
+and time step (`flame_hydrogen_air_phi04_konnov`, default 0.2058 m/s).
 """
 import glob
 import os
@@ -147,12 +150,18 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     out, run = sys.argv[1], sys.argv[2]
-    planar = float(sys.argv[3]) if len(sys.argv) > 3 else 0.2063
+    planar = float(sys.argv[3]) if len(sys.argv) > 3 else 0.2058
     os.makedirs(out, exist_ok=True)
     snaps = snapshots(run)
     last = os.path.join(run, "fields.vtkhdf")
     if not os.path.isfile(last) and snaps:
         last = snaps[-1][1]  # a run that is still going: its last written field
+    y_burnt = max(float(np.mean(grid(last)[2]["Y_H2"][:, -1])), 0.0)
+    if len(sys.argv) > 4:
+        written = dict(snaps)
+        if int(sys.argv[4]) not in written:
+            sys.exit(f"no field of step {sys.argv[4]}; written: " + ", ".join(str(n) for n, _ in snaps))
+        last = written[int(sys.argv[4])]
     x, y, d = grid(last)
     if "temperature" not in d:
         sys.exit("no temperature in the fields; available: " + ", ".join(sorted(d)))
@@ -173,7 +182,6 @@ def main():
     hi = min(xs[hot.max()] + 2.0, xs[-1] + dx / 2) if hot.size else xs[-1]
     ext = [x.min() - dx / 2, x.max() + dx / 2, y.min() - dx / 2, y.max() + dx / 2]
 
-    y_burnt = max(float(np.mean(d["Y_H2"][:, -1])), 0.0)
     ts, sc = speed(run, width * 1e-3, depth, y_burnt)
     t_show = time_of(last)
     if not np.isfinite(t_show):
@@ -198,40 +206,65 @@ def main():
     fig.savefig(os.path.join(out, "hydrogen_cellular_flame.png"), dpi=150)
     plt.close(fig)
 
-    # 2. the growth: fronts over time, speed and length
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11.5, 4.8), constrained_layout=True)
+    # 2. the growth: the fronts at their times, speed and length
     cmap = plt.get_cmap(RAINBOW)
-    lengths = []
     dt = ts[0] if len(ts) else 0.0
     t_end = snaps[-1][0] * dt if snaps else 1.0
+    # at most about eleven fronts, the last one among them, so that large
+    # cells do not overlap their neighbours
+    stride = max(1, -(-len(snaps) // 11))
+    drawn = {step for step, _ in snaps[::-1][::stride]}
+    every = (snaps[1][0] - snaps[0][0]) * dt * stride if len(snaps) > 1 else t_end
+    t_lo, t_hi = -0.6e3 * every, 1e3 * t_end + 1.1e3 * every
+    # the upper panel as high as leaves about 3.2 mm of its scale between
+    # two fronts (many fronts: a lower panel, a smaller scale)
+    top = min(2.6, max(1.4, width * 10.6 * 1e3 * every / (t_hi - t_lo) / 3.2))
+    fig, (a1, a2) = plt.subplots(
+        2, 1, figsize=(11.5, top + 4.0), sharex=True, constrained_layout=True, gridspec_kw={"height_ratios": [top, 3.0]}
+    )
+    a2.plot(1e3 * ts, sc / planar, color=cmap(0.85), lw=1.6, label="burning speed / planar flame")
+    a2.axhline(1.0, color="0.6", lw=0.8)
+    a2.set_xlim(t_lo, t_hi)
+    a2.set_xlabel("time (ms)")
+    a2.set_ylabel("ratio (-)")
+    a1.set_ylim(0.0, width)
+    a1.set_ylabel("y (mm)")
+    # each front is drawn at its time with its shape to scale: the layout
+    # gives the size of the panel, and with it the milliseconds of the time
+    # axis that are as long as a millimetre of y
+    fig.canvas.draw()
+    box = a1.get_window_extent()
+    ms_per_mm = (t_hi - t_lo) / box.width * box.height / width
     around = periodic(run)
+    lengths = []
     for step, path in snaps:
         xx, yy, dd = grid(path)
         tt = dd["temperature"]
         if around:
             xx, yy, tt = wrapped(xx, yy, tt)
-        colour = cmap(step * dt / t_end)
-        a1.contour(xx, yy, tt, levels=[FRONT], colors=[colour], linewidths=1.3)
         lengths.append((step * dt, front_length(xx, yy, tt) / width))
-    a1.set_ylim(0.0, width)
-    a1.set_aspect("equal")
-    a1.set_xlabel("x (mm)")
-    a1.set_ylabel("y (mm)")
-    every = f" every {1e3 * (snaps[1][0] - snaps[0][0]) * dt:.0f} ms" if len(snaps) > 1 else ""
-    a1.set_title(f"the flame front ({FRONT:.0f} K){every}")
-    sm = plt.cm.ScalarMappable(cmap=cmap, norm=plt.Normalize(0, 1e3 * t_end))
-    fig.colorbar(sm, ax=a1, label="time (ms)", shrink=0.85)
-    a2.plot(1e3 * ts, sc / planar, color=cmap(0.85), lw=1.6, label="burning speed / planar flame")
+        if step not in drawn:
+            continue
+        probe = plt.figure()
+        lines = plt.contour(xx, yy, tt, levels=[FRONT]).allsegs[0]
+        plt.close(probe)
+        if not lines:
+            continue
+        mean = float(np.mean(np.concatenate([seg[:, 0] for seg in lines])))
+        for seg in lines:
+            a1.plot(1e3 * step * dt + (seg[:, 0] - mean) * ms_per_mm, seg[:, 1], color=cmap(step * dt / t_end), lw=1.3)
+    a1.plot([t_lo + 0.35 * ms_per_mm, t_lo + 1.35 * ms_per_mm], [0.06 * width] * 2, color="0.2", lw=2.0)
+    a1.text(t_lo + 0.85 * ms_per_mm, 0.10 * width, "1 mm", ha="center", va="bottom", fontsize=8)
+    a1.set_title(
+        f"the flame front ({FRONT:.0f} K) every {1e3 * every:.0f} ms, drawn at its time and to scale; fresh gas on the left of each front"
+    )
     if lengths:
         lt = np.array(lengths)
         a2.plot(1e3 * lt[:, 0], lt[:, 1], "o-", color=cmap(0.15), ms=4, lw=1.3, label="front length / channel width")
-    a2.axhline(1.0, color="0.6", lw=0.8)
     late = sc[ts > 1e-3] / planar if np.any(ts > 1e-3) else sc / planar
     a2.set_ylim(0.0, max(3.0, 1.25 * float(np.max(late)), 1.25 * max((l for _, l in lengths), default=1.0)))
-    a2.set_xlabel("time (ms)")
-    a2.set_ylabel("ratio (-)")
-    a2.set_title(f"planar flame of the same cells and step: {planar:.3f} m/s")
-    a2.legend(loc="upper left")
+    a2.set_title(f"planar flame of the same cells and step: {planar:.3f} m/s", fontsize=10)
+    a2.legend(loc="upper right")
     fig.savefig(os.path.join(out, "hydrogen_cellular_growth.png"), dpi=150)
     plt.close(fig)
     n = max(1, len(ts) // 2)

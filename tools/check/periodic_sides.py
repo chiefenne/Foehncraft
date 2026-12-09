@@ -58,13 +58,15 @@ heat_flux = 0.0
 """
 NY, SHIFT = 32, 8
 # K: the largest difference of the temperature of `shifted` (range 1100 K;
-# measured 4e-9 K after 20 steps, the tolerance of the linear solvers)
+# measured 3.5e-7 K after 20 steps of the case's 20 us, the tolerance of
+# the linear solvers; with 40 us steps the forced reactors of this steeper
+# wave overdraw and the run warns, CHM002)
 SHIFT_LIMIT = 1e-5
 # the heat release of `mirror` times two against that of `centred`
-# (measured 5e-4 after 20 steps)
+# (measured 4e-5 after 20 steps)
 MIRROR_LIMIT = 5e-3
 # the largest element imbalance of the last step of `shifted`, of the
-# element's flow (measured 2e-6 with the case's 8 outer iterations)
+# element's flow (measured 1e-6 with the case's 8 outer iterations)
 ELEMENTS = 5e-5
 
 

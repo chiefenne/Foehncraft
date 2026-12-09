@@ -5,7 +5,7 @@ instability), with chemistry in every cell (konnov-h2) and mixture-averaged
 diffusion with the thermal diffusion of H and H2.
 
     python3 tools/check/hydrogen_h1.py           # about 20 minutes after the builds
-    python3 tools/check/hydrogen_h1.py --full    # the whole 40 ms and the pictures, about 1.5 hours on 3 cores
+    python3 tools/check/hydrogen_h1.py --full    # the whole 40 ms and the pictures, ⟦RUNTIME⟧ on 3 cores
 
 It builds foehn, runs the tests of the fixes of 2026-12-09 (the species
 ledger where cells fall back to first order in time, periodic sides with
@@ -30,7 +30,8 @@ Judged: the elements of the planar flame conserved to 1e-8 of their
 inflow (1e-5 in its first 20 steps, while the front forms), those of a
 step of the cellular flame to 1e-4 of the element flow, no warnings, the
 forced reactors that fell back to the reactor alone up to 1e-4 of the cell
-steps (`chemistry.reactor_fallbacks` of the report), a flame shifted across
+steps (`chemistry.reactor_fallbacks` of the report), no mass fraction below
+zero by more than 1e-7 (planar) and 1e-5 (cellular), a flame shifted across
 the periodic pair equal to the unshifted one, and the physics of the
 instability: the cellular front burns faster than the planar flame of the
 same cells and time step (by at least half), never against stored results.
@@ -56,7 +57,7 @@ FOEHN = ""
 
 # the cellular front over the planar flame of the same cells and time step:
 # over the second half of the whole run, and over 2 to 4 ms (the cells have
-# formed by 2 ms; the run of the gallery has 2.4 there)
+# formed by 2 ms; the run of the gallery has 2.7 there)
 CELLULAR_GAIN = 1.5
 EARLY_GAIN = 1.5
 # the element accounts of the planar flame close to about 4e-9 of the
@@ -69,11 +70,20 @@ EARLY_GAIN = 1.5
 ELEMENTS = 1e-8
 START_ELEMENTS = 1e-5
 CELL_ELEMENTS = 1e-4
-# a forced reactor that fails takes the reactor alone in that step: some 20
-# cells in the first 100 steps (of 1.9 million cell steps), where the
-# igniting front passes a cell in fewer than three time steps; allowed up
-# to 1e-4 of the cell steps (above that the run warns, CHM002)
+# a forced reactor that fails or ends below zero takes the reactor alone in
+# that pass (with 40 us steps about 20 cells of every step late in the
+# 40 ms run, 1e-3 of the cell steps; with the 20 us of the case none);
+# allowed up to 1e-4 of the cell steps (above that the run warns, CHM002)
 FALLBACKS = 1e-4
+# no mass fraction below zero by more than this at the end of a run: the
+# forced reactor starts from the mass fractions as the flow holds them, so
+# the reactions repay a species that a step overdrew (with a start clipped
+# at zero and one reactor pass, atomic hydrogen stood at -5e-5, half its
+# peak, in 400 to 2100 cells ahead of the troughs of the cellular flame).
+# What is left ahead of a trough that recedes fast is about 4e-6, 2 % of
+# the peak of atomic hydrogen
+UNDERSHOOT = 1e-7
+CELL_UNDERSHOOT = 1e-5
 
 
 def shown(path):
@@ -131,6 +141,12 @@ def elements(result):
     return worst
 
 
+def lowest(result):
+    """The lowest mass fraction at the end of the run and its species."""
+    low = min((s for s in result["solves"][0]["scalars"] if s["name"].startswith("Y_")), key=lambda s: s["min"])
+    return low["min"], low["name"][2:]
+
+
 def flame(name, band, folder=None, settings=(), element_limit=1e-9):
     """A step that runs a flame case and judges its consumption speed (in
     `band`, None: reported only) and its element accounts (largest
@@ -143,10 +159,12 @@ def flame(name, band, folder=None, settings=(), element_limit=1e-9):
         s = ch["flame_speed"]
         worst = elements(result)
         problems = [str(p)[:90] for p in result["failures"] + result["warnings"]]
+        low, species = lowest(result)
         checks = [
             ("exit status", status == 0),
             ("warnings or failures", not problems),
             ("elements", worst < element_limit),
+            (f"a mass fraction below zero ({species} {low:.1e})", low > -UNDERSHOOT),
         ]
         if band is not None:
             checks.append((f"speed in [{band[0]}, {band[1]}] m/s", band[0] <= s <= band[1]))
@@ -244,17 +262,19 @@ def cellular(least):
         # forced cell steps
         fallbacks, cell_steps = result["solves"][0]["chemistry"]["reactor_fallbacks"]
         problems = [str(p)[:90] for p in result["failures"] + result["warnings"]]
+        low, species = lowest(result)
         checks = [
             ("exit status", status == 0),
             ("warnings or failures", not problems),
             ("elements", worst < CELL_ELEMENTS),
             ("reactor fallbacks", fallbacks <= FALLBACKS * cell_steps),
+            (f"a mass fraction below zero ({species} {low:.1e})", low > -CELL_UNDERSHOOT),
             (f"speed at least {least:.2f} of the planar", s >= least * planar),
         ]
         missed = [n for n, ok in checks if not ok]
         note = (
             f"flame speed {s:.4f} m/s = {s / planar:.2f} of the planar, elements {worst:.1e} of the element flow, "
-            f"{fallbacks} reactor fallbacks in {cell_steps / 1e6:.1f} M cell steps"
+            f"{fallbacks} reactor fallbacks in {cell_steps / 1e6:.1f} M cell steps, lowest mass fraction {low:.1e} ({species})"
         )
         if missed:
             note += "; OUT: " + ", ".join(missed) + (f" ({problems[0]})" if problems else "")
@@ -285,7 +305,7 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     print(
         f"Laminar hydrogen flames check (reacting flows, stage H1). Logs and results: {shown(WORK)}/. "
-        + ("About 1.5 hours after the builds.\n" if full else "About twenty minutes after the builds (--full: the whole run).\n")
+        + ("About ⟦RUNTIME⟧ after the builds.\n" if full else "About twenty minutes after the builds (--full: the whole run).\n")
     )
     test = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
@@ -321,7 +341,7 @@ def main():
                 pictures(["hydrogen_cellular_flame.png", "hydrogen_cellular_growth.png"]),
             )
         else:
-            settings = ["time.steps=100", "output.fields_every=0", "chemistry.flame_speed.average_from=0.5"]
+            settings = ["time.steps=200", "output.fields_every=0", "chemistry.flame_speed.average_from=0.5"]
             command, _ = flame("flame_hydrogen_cellular_konnov", None, settings=settings)
             step("cellular flame, phi 0.4, 4 ms", command, cellular(EARLY_GAIN))
     finish()
