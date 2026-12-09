@@ -1,1 +1,1 @@
-// go 2026-12-09 07:05 Vienna, trial: NPR 10.17 on --coarse --wide, six pressure steps, first order until the hot jet stands
+// go 2026-12-09 08:35 Vienna, trial 2: NPR 13.9, viscosity 0.02 Pa s, conductivity 22.3, coarse wide, seven pressure steps
