@@ -285,7 +285,9 @@ raises the speed by 0.2 %. A lean flame needs a smaller step for the same
 accuracy: the chemistry is split from the transport to first order in the
 step, and at φ = 0.5 the speed rises from 0.430 to 0.453 and 0.465 m/s with
 10, 5 and 2.5 µs. Keep the step below about a hundredth of the flame time
-l_F/S_L and quote the step with the speed. The reported speed is the consumption speed:
+l_F/S_L and quote the step with the speed, or take
+`[chemistry] splitting = "balanced"`, which removes the step from a steady
+flame ([recipe balanced-splitting](#balanced-splitting)). The reported speed is the consumption speed:
 it divides by the fuel that burns, the fresh fuel less what leaves
 through the outlet, so a flame that leaves fuel in its burnt gas (rich, or
 hydrogen near stoichiometry) is read right.

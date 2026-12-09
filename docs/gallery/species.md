@@ -8,6 +8,7 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | 289 | [Methane ignites in a constant-pressure reactor and ends at its chemical equilibrium](#gas-chemistry) | SF2a | `foehn chemistry reactor`, `foehn chemistry equilibrium`, `[reactor]`, `mechanism` (`gri30`, `westbrook-dryer-2`, `jones-lindstedt-4`, YAML files), `[reactor.integrator]`, `[reactor.check]` |
 | 298 | [A laminar methane–air flame burns at the measured speed with GRI-Mech 3.0](#reacting-flow-cells) | SF2b | `[chemistry]`, `mechanism`, `min_temperature`, `[chemistry.integrator]`, `[chemistry.flame_speed]`, `chemistry.csv`, `[run] backend = "cuda"` |
 | hydrogen-flames-h0 | [Hydrogen–air flames at the measured speed: the Lund mechanisms, mixture-averaged diffusion and the thermal diffusion of hydrogen](#hydrogen-flames-h0) | H0 (D430–D432) | `mechanism = "konnov-h2"`, `"konnov-nh3"` (PLOG rates), `[species] diffusion = "mixture-averaged"`, `soret`, the consumption speed with the burnt-side fuel |
+| balanced-splitting | [Balanced splitting: a laminar flame that does not depend on the time step](#balanced-splitting) | D438 | `[chemistry] splitting = "balanced"`, `tools/check/chemistry_splitting.py` |
 | 351 | [A piloted turbulent jet flame with the eddy dissipation concept and model](#turbulent-flames) | SF3 | `[chemistry] interaction` (`edc`, `edm`), `[chemistry.edc]`, `[chemistry.edm]`, `update_every`, `relaxation`, fields `heat_release_rate`, `fine_structure_fraction`, `fine_structure_time` |
 
 ---
@@ -316,10 +317,13 @@ its old state and its change held as a source while the transport is solved
 stoichiometry this costs little: halving the 1 µs step raises the speed by
 0.2 %. The lean flame is slower to react against its transport and feels
 it: 0.430, 0.453 and 0.465 m/s with steps of 10, 5 and 2.5 µs, each halving
-halving the difference, so 0.476 m/s at a zero step (5 % above the case).
-The planar flame of stage H1 at φ = 0.4 behaves the same (0.170, 0.188,
-0.198 m/s with 40, 20, 10 µs). A coupling that removes the step from a
-steady flame (balanced or Strang splitting) is an open decision.
+of the step halving the difference, so 0.476 m/s at a zero step (5 % above
+the case). The planar flame of stage H1 at φ = 0.4 behaves the same (0.170,
+0.188, 0.197 m/s with 40, 20, 10 µs). Balanced splitting
+(`[chemistry] splitting = "balanced"`, [gallery balanced-splitting](#balanced-splitting))
+removes the step from a steady flame: this lean flame then burns at
+0.4721, 0.4735 and 0.4741 m/s with 20, 10 and 5 µs. The case keeps Lie splitting and its
+5 µs steps, as built.
 
 **The mechanisms.** `konnov-h2` and `konnov-nh3` (35 species, 346
 reactions) are the Lund model converted from its CHEMKIN files to the
@@ -372,6 +376,71 @@ Files: `output/<case>/chemistry.csv`, `fields.vtkhdf` with every
 `Y_<species>`. [Recipe hydrogen-flames-h0](../recipes/species.md#hydrogen-flames-h0),
 cases in the [catalogue](../cases/flow.md), images by
 `python3 -m tools.plot.hydrogen_flames`.
+
+---
+
+<a id="balanced-splitting"></a>
+## balanced-splitting. Balanced splitting: a laminar flame that does not depend on the time step
+
+<img src="../figures/gallery/chemistry_splitting_steps.png" alt="Burning velocity against the time step for two planar lean hydrogen flames: with Lie splitting the speed falls as the step grows, with balanced splitting it stays flat at the speed Lie reaches at a zero step">
+
+In a laminar flame the chemistry of each cell is integrated over the time
+step by the stiff reactor and handed to the flow as a source held over the
+step. With the default, Lie splitting, the reactor runs alone from the
+state at the start of the step: the flow then balances its transport
+against the reactor's average over the step instead of the reaction rate
+itself, an error of first order in the step that a lean hydrogen flame
+feels strongly (it reacts slowly against fast diffusion). The planar flame
+at φ = 0.4 of stage H1 (`flame_hydrogen_air_phi04_konnov.toml`, 0.1 mm
+cells) burns at 0.170, 0.188 and 0.197 m/s with steps of 40, 20 and
+10 µs, and the line through the two smaller steps reaches 0.207 m/s at a
+zero step.
+
+`[chemistry] splitting = "balanced"` (D438) gives the reactor of each cell
+the rate at which the transport changed it over the last step,
+c = (z^n − z^{n−1})/Δt − S, as a constant forcing, and the flow takes the
+reactor's change less that transport, S = (z* − z^n)/Δt − c. When the
+flame is steady the reactor starts where reaction and transport balance
+and stays there, and the flow sees exactly the reaction rate: the same
+flame burns at **0.2063, 0.2059 and 0.2058 m/s** with 40, 20 and 10 µs,
+0.25 % over a factor of four in the step and at the speed Lie reaches only
+at a zero step. The lean flame at φ = 0.5 of stage H0 (`flame_hydrogen_air_lean_konnov.toml`, 20 µm cells) burns at **0.4721, 0.4735 and 0.4741 m/s** with 20, 10 and 5 µs (Lie: 0.430, 0.453 and 0.465 m/s with 10, 5 and 2.5 µs, 0.476 m/s at a zero step); what is left of the step there halves with each halving, the transient of a flame that moves against its cells. The H1 flames now run with balanced
+splitting and 40 µs steps, twice the step of their Lie version and closer
+to the zero-step speed; they also close their element accounts better
+(10⁻⁹ of the inflow against 5·10⁻⁸ with Lie at 40 µs).
+
+**How it is built.** The stiff kernel integrates dz/dt = R(z) + c for the
+mass fractions and the temperature of a cell (the forcing adds to the
+right-hand side of every stage of the Rosenbrock method; the Jacobian is
+that of R); the flow keeps per cell the state at the start of the last
+step and its source. This is the idea of balanced splitting (Speth,
+Green, MacNamara & Strang 2013), the transport rate as a constant forcing
+of the reactions as in the deferred-correction scheme of Nonaka et al.
+(2012). The first step of a run, and the first after a restart, has no
+last step and runs the reactor alone; a step taken back and repeated
+keeps the step before. A cell whose forced reactor fails takes the
+reactor alone in that step, and the run counts these cells (CHM002).
+
+**What is checked.** A forced reactor A → B follows the exact solution
+with a constant forcing and stays where the forcing balances the rate;
+without forcing it gives the bits of the old reactor; the forcing of a
+step is the transport rate of the step before, through repeated steps;
+the key is refused with a turbulence–chemistry interaction and with a
+GPU backend (CHM003); the planar flames above, judged by
+`python3 tools/check/chemistry_splitting.py` (speeds within 1 % between
+the steps, elements, no warnings).
+
+**What this version does not do.** CPU threads only (the GPU reactor has
+no forcing yet) and laminar flames only; a restarted run is not bitwise
+the run without the restart (its first step runs the reactor alone);
+the forcing lags one step, so a flame that changes fast still carries an
+error of the order of the change of its transport over a step; a model
+problem with stiff transport and stiff chemistry decays more slowly than
+with Lie. The methane flames of gallery 298 keep Lie splitting.
+
+Files: `output/<case>/chemistry.csv` as before. [Recipe balanced-splitting](../recipes/species.md#balanced-splitting),
+the picture by `python3 tools/check/chemistry_splitting.py --full`
+(`tools/plot/chemistry_splitting.py`).
 
 ---
 
