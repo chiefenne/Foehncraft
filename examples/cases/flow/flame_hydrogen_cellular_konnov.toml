@@ -1,0 +1,133 @@
+# A cellular lean hydrogen-air flame in two dimensions (stage H1): the
+# thermodiffusive instability of a planar flame front at phi = 0.4, with
+# chemistry in every cell (konnov-h2, the H2/O2 part of the Lund NH3 model,
+# CC BY 4.0), mixture-averaged diffusion and the thermal diffusion of H and
+# H2 (Soret). No new model: the same physics as the one-dimensional flames
+# of stage H0.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/flame_hydrogen_cellular_konnov.toml
+#
+# Hydrogen and air at phi = 0.4 (14.4 % H2 by volume), 298 K and 1 atm flow
+# in at x = 0; the far end is open and the sides are
+# slip walls (mirror planes: the variable density does not yet run with
+# periodic sides). The
+# start fields are a flame front near x = xf with the products of complete
+# reaction (H2O, the O2 left, N2) at 1400 K behind it, blended over 0.3 mm,
+# and three sine waves of a few tenths of a millimetre on the front (the
+# seed of the instability: fixed phases, no random numbers, so every run is
+# the same). Hydrogen diffuses faster than heat (Lewis number about 0.3):
+# the bulges that reach into the fresh gas get more fuel than heat leaves
+# them, burn hotter and faster and grow, and the troughs between them fall
+# behind and go out locally. The front breaks into cells that split and
+# merge. The burning speed of the whole front is the fuel consumption in
+# `chemistry.csv`; it rises well above the speed of the planar flame.
+#
+# The planar flame at phi = 0.4 has a thermal thickness of about 0.6 mm and
+# a burning speed of about 0.2 m/s (stage H0 case with these numbers). The
+# published two-dimensional and three-dimensional simulations of this
+# mixture (code-to-code, D201) resolve the thickness with 10 points; this
+# case uses 6 (0.1 mm cells) so that it runs in about two hours on one
+# core of a laptop.
+
+case_format = "0.7"
+
+[constants]
+# The mean position of the start front (m), the amplitude of the seed (m),
+# the width of the channel (m) and the blend width of the start front (m).
+xf = 0.006
+a = 3.0e-4
+width = 0.012
+d = 3.0e-4
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.016, 0.012, 1.0e-4]
+cells = [160, 120, 1]
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 298.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[energy]
+initial = "298 + 1102*0.5*(1 + tanh((x - xf - a*(0.6*sin(2*pi*(3*y/width + 0.07)) + 0.3*sin(2*pi*(5*y/width + 0.33)) + 0.2*sin(2*pi*(8*y/width + 0.64))))/d))"
+density = "variable"
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+initial = { mass_fractions = { H2 = "0.011603*0.5*(1 - tanh((x - xf - a*(0.6*sin(2*pi*(3*y/width + 0.07)) + 0.3*sin(2*pi*(5*y/width + 0.33)) + 0.2*sin(2*pi*(8*y/width + 0.64))))/d))", O2 = "0.23022 - 0.09209*0.5*(1 + tanh((x - xf - a*(0.6*sin(2*pi*(3*y/width + 0.07)) + 0.3*sin(2*pi*(5*y/width + 0.33)) + 0.2*sin(2*pi*(8*y/width + 0.64))))/d))", H2O = "0.10369*0.5*(1 + tanh((x - xf - a*(0.6*sin(2*pi*(3*y/width + 0.07)) + 0.3*sin(2*pi*(5*y/width + 0.33)) + 0.2*sin(2*pi*(8*y/width + 0.64))))/d))" } }
+diffusion = "mixture-averaged"
+soret = true
+
+[chemistry]
+mechanism = "konnov-h2"
+min_temperature = 350.0
+
+[chemistry.flame_speed]
+fuel = "H2"
+inlet = "xmin"
+average_from = 0.5
+
+[initial]
+velocity = [0.3, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.3, 0.0, 0.0]
+
+[boundary.xmin.energy]
+temperature = 298.0
+
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.011603, O2 = 0.23022 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymin]
+type = "slip-wall"
+
+[boundary.ymin.energy]
+heat_flux = 0.0
+
+[boundary.ymax]
+type = "slip-wall"
+
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[boundary.zmin]
+type = "symmetry"
+
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 2.0e-5
+steps = 2000
+
+# eight outer iterations per step close the mass of each step to the
+# default 1e-8 (six leave 1e-5, and the planar flame burns 0.02 % slower)
+[solver]
+outer_iterations = 8
+outer_tolerance = 1e-8
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+wall_csv = false
+fields_every = 100
