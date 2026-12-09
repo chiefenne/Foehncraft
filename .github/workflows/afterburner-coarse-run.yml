@@ -28,7 +28,8 @@ jobs:
       # cells 2.9 mm along (2 mm on the case's mesh): the pseudo-time step
       # 7e-6 s keeps the Courant number of the jet of the case's 5e-6 s
       extra_sets: "solver.pseudo_time.step=7e-6"
-      # from rest: the cold ramp of runs 7 and 8, the cold jet at the full
-      # ratio until the starting jet has left the box, then T0 in steps of
-      # about 300 K with upwind schemes, then second order
-      stages: "202650:540:300:2:global 810600:540:150:2:global 1408349:540:2000:2:global 1408349:800:300:1:global 1408349:1100:300:1:global 1408349:1400:300:1:global 1408349:1709.7:300:1:global 1408349:1709.7:4000:2:global"
+      # from rest, first order (upwind) until the jet stands and is hot:
+      # attempt 12 (run 48226060398, second order) stopped with NaN 154
+      # iterations into the full ratio (iteration 604), as the case's mesh
+      # did in the starting vortex; then second order
+      stages: "202650:540:300:1:global 810600:540:150:1:global 1408349:540:2000:1:global 1408349:800:300:1:global 1408349:1100:300:1:global 1408349:1400:300:1:global 1408349:1709.7:300:1:global 1408349:1709.7:4000:2:global"

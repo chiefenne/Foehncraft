@@ -55,7 +55,12 @@
 # run 8's state turned NaN after 30 iterations. So the global step stays:
 # the cold jet runs until its starting head has left the box, and only then
 # is T0 raised (attempt 12; beside it the same on the coarse mesh of
-# jet_plume.py --coarse, three times cheaper per iteration).
+# jet_plume.py --coarse, three times cheaper per iteration). Both stopped
+# in the COLD jet at the full ratio, 70 and 150 iterations on (runs
+# 48226060174, 48226060398): a negative pressure in the starting vortex at
+# the jet edge, whose core the second-order schemes keep nearly inviscid.
+# So the jet starts and is heated with upwind schemes (attempt 13), and
+# only the standing hot jet takes the second order of this file.
 # Hero image: tools/render/afterburner_hero.json (MurmelCraft; the
 # temperature dataset of fields.vtkhdf is named `temperature`).
 
