@@ -274,13 +274,17 @@ times, which constant Lewis numbers of a methane flame do not give.
     target/release/foehn flow examples/cases/flow/flame_hydrogen_air_konnov.toml
 
 ```
-chemistry konnov-h2: flame speed 2.09783 m/s (fuel consumption, mean over 5.0000e-4 … 1.0000e-3 s), heat release 2.1104e-3 W
+chemistry konnov-h2: flame speed 2.09725 m/s (fuel consumption, mean over 5.0000e-4 … 1.0000e-3 s), heat release 2.1098e-3 W
 ```
 
 Resolve the flame with 15 or more cells over its thermal thickness (0.3 mm
 for stoichiometric hydrogen and air, so 20 µm cells) and keep the time
-step near a CFL of 1 in the burnt gas (1 µs at 13 m/s); halving both
-changed the speed by 0.3 %. The reported speed is the consumption speed:
+step near a CFL of 1 in the burnt gas (1 µs at 13 m/s); halving the step
+raises the speed by 0.2 %. A lean flame needs a smaller step for the same
+accuracy: the chemistry is split from the transport to first order in the
+step, and at φ = 0.5 the speed rises from 0.430 to 0.453 and 0.465 m/s with
+10, 5 and 2.5 µs. Keep the step below about a hundredth of the flame time
+l_F/S_L and quote the step with the speed. The reported speed is the consumption speed:
 it divides by the fuel that burns, the fresh fuel less what leaves
 through the outlet, so a flame that leaves fuel in its burnt gas (rich, or
 hydrogen near stoichiometry) is read right.

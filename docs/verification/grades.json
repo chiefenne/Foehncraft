@@ -2221,7 +2221,8 @@
     "no measured ignition delays of hydrogen or ammonia yet: the reactor cases carry regression bands of the code (0.207 ms for H2-air from 1000 K, 36 us for NH3/H2-air from 1400 K at 10 atm)",
     "no measured lean hydrogen burning velocity with a band yet: the phi = 0.5 flame gives its speed without a band (the stretch corrections of the published measurements scatter)",
     "Chebyshev rates and specific colliders (+N2) are still refused (CHM001); PLOG takes the total concentration as [M] (no efficiencies), as the CHEMKIN form",
-    "the adiabatic flame temperature reference (Glassman & Yetter) is to be re-read against the book"
+    "the adiabatic flame temperature reference (Glassman & Yetter) is to be re-read against the book",
+    "the chemistry is split from the transport to first order in the time step (Lie, held sources): lean hydrogen flames burn 5 % slow at phi = 0.5 with 5 us steps and 9 % slow at phi = 0.4 with 20 us against the speed extrapolated to a zero step; balanced or Strang splitting is an open decision"
    ],
    "range": {}
   },

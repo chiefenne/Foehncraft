@@ -12,7 +12,11 @@
 # fields are a flame front at x = 3 mm with the products of complete
 # reaction (H2O, the O2 left, N2) at 1600 K downstream, blended over
 # 0.2 mm. The burning speed is the fuel consumption in `chemistry.csv`,
-# averaged over the second half of the run. Lean hydrogen flames have no
+# averaged over the second half of the 15 ms run (it settles after about
+# 8 ms). The chemistry is split from the transport to first order in the
+# time step: 10 us steps give 0.429 m/s, these 5 us steps 0.453 m/s and
+# 2.5 us steps 0.465 m/s (0.476 m/s extrapolated to a
+# zero step). Lean hydrogen flames have no
 # single accepted measured speed at phi = 0.5 (the stretch correction of
 # the expanding flames scatters the published values), so the case gives
 # the speed and the flame thickness of the model without a band.
@@ -90,7 +94,7 @@ type = "symmetry"
 [time]
 scheme = "bdf2"
 time_step = 5.0e-6
-steps = 1000
+steps = 3000
 
 [solver]
 outer_iterations = 20

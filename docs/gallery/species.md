@@ -272,7 +272,7 @@ cases in the [catalogue](../cases/flow.md), images by
 <a id="hydrogen-flames-h0"></a>
 ## hydrogen-flames-h0. Hydrogen–air flames at the measured speed: the Lund mechanisms, mixture-averaged diffusion and the thermal diffusion of hydrogen
 
-<img src="../figures/gallery/hydrogen_flame_structure.png" alt="STRUCTURE_ALT" width="STRUCTURE_W" height="STRUCTURE_H">
+<img src="../figures/gallery/hydrogen_flame_structure.png" alt="The stoichiometric hydrogen-air flame: temperature and H-atom strips along the tube, main species and temperature, and the radicals on a log axis against the distance from the 1200 K point" width="800" height="453">
 
 `flame_hydrogen_air_konnov.toml` is the tube of gallery 298 with
 stoichiometric hydrogen and air (29.6 % H₂ by volume) at 298 K and 1 atm,
@@ -291,10 +291,10 @@ gas is still recombining: 9 % of the hydrogen leaves the 2 mm of burnt
 gas unburnt, at 2180 K, 200 K below the adiabatic 2384 K of the
 equilibrium (where 4 % would be left).
 
-<img src="../figures/gallery/hydrogen_flame_speed.png" alt="SPEED_ALT" width="SPEED_W" height="SPEED_H">
+<img src="../figures/gallery/hydrogen_flame_speed.png" alt="Burning velocity over time: the stoichiometric flame settles at 2.10 m/s inside the measured band 2.11 plus or minus 0.11 m/s; the lean flame at phi 0.5 settles at 0.45 m/s" width="800" height="354">
 
 **Against the measurement.** The burning velocity settles after 0.15 ms
-at **2.098 m/s** (2.105 m/s on 10 µm cells with 0.5 µs steps), against
+at **2.097 m/s** (2.102 m/s with 0.5 µs steps, the same on 10 µm cells), against
 the measured 2.11 ± 0.11 m/s (the experimental target of stoichiometric
 hydrogen and air at 298 K and 1 atm compiled for FFCM-2 at Stanford from
 nine sets of measurements); the case fails outside [2.00, 2.22] m/s and
@@ -306,9 +306,20 @@ with Y_F,b the fuel in the gas that leaves through the outlet; for a flame
 that translates steadily this is exact whatever the length of the burnt
 gas, and for the methane flames of gallery 298 (no methane left) nothing
 changes. The lean flame at φ = 0.5 (`flame_hydrogen_air_lean_konnov.toml`,
-adiabatic 1645 K) burns at LEAN_SPEED; it is the base flame of the cellular lean
-flames of stage H1, and the published measurements at φ = 0.5 scatter too
-much (their stretch corrections) to give it a band yet.
+adiabatic 1645 K) settles after about 8 ms at **0.453 m/s** with 5 µs
+steps; the published measurements at φ = 0.5 scatter too much (their
+stretch corrections) to give it a band yet.
+
+**The time step.** The chemistry of a cell is integrated over the step from
+its old state and its change held as a source while the transport is solved
+(Lie splitting, gallery 298), which is first order in the step. Near
+stoichiometry this costs little: halving the 1 µs step raises the speed by
+0.2 %. The lean flame is slower to react against its transport and feels
+it: 0.430, 0.453 and 0.465 m/s with steps of 10, 5 and 2.5 µs, each halving
+halving the difference, so 0.476 m/s at a zero step (5 % above the case).
+The planar flame of stage H1 at φ = 0.4 behaves the same (0.170, 0.188,
+0.198 m/s with 40, 20, 10 µs). A coupling that removes the step from a
+steady flame (balanced or Strang splitting) is an open decision.
 
 **The mechanisms.** `konnov-h2` and `konnov-nh3` (35 species, 346
 reactions) are the Lund model converted from its CHEMKIN files to the
@@ -326,11 +337,15 @@ The species of a reacting flow now take the thermo and transport data of
 their mechanism, so the heat of the kinetics and the enthalpy of the
 energy equation are the same numbers.
 
-**How it is built.** The kernel computes per face D_km = Σ_{j≠k} X_j
+**How it is built.** The kernel computes per cell D_km = Σ_{j≠k} X_j
 W_j/(W̄ Σ_{j≠k} X_j/D_kj) from the Chapman–Enskog coefficients (Ω(1,1)*
-of Neufeld et al. 1972) and, for H and H₂, the thermal diffusion ratio
-Θ_k = Σ_j θ_kj X_k X_j of Chapman & Cowling with A*, B*, C* from the
-recursion of the collision integrals. The flux is j_k = −ρ D_km (∇Y_k +
+of Neufeld et al. 1972, each pair once) and, for H and H₂, the thermal
+diffusion ratio Θ_k = Σ_j θ_kj X_k X_j of Chapman & Cowling with A*, B*,
+C* from the recursion of the collision integrals; ρ D_km and Θ_k are
+interpolated to the faces like the state (a boundary face whose state
+differs from its cell's, an inlet, is evaluated on its own). This costs
+half of the evaluation on every face of the first version on a 2D mesh
+and moves the stoichiometric speed by 0.04 %. The flux is j_k = −ρ D_km (∇Y_k +
 Y_k ∇ln W̄ + Θ_k (W_k/W̄) ∇ln T) − Y_k Σ_j j_j: the first part is the
 implicit diffusion of the species equation (ρ D_km on the faces), the
 rest a source of the last iterate, which the outer iterations of a time

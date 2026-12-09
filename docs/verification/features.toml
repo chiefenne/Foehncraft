@@ -2931,7 +2931,7 @@ switch = "[chemistry] mechanism = \"konnov-h2\" | \"konnov-nh3\""
 decisions = ["D430", "D431", "D120"]
 model = true
 evidence = [
-  { kind = "reference-data", case = "flame_hydrogen_air_konnov", what = "stoichiometric H2-air at 298 K, 1 atm, konnov-h2 with mixture-averaged diffusion and Soret, 20 um cells: consumption speed 2.098 m/s (2.105 m/s on 10 um cells and 0.5 us steps; mean over 0.5 to 1 ms) against the measured 2.11 +- 0.11 m/s (FFCM-2 experimental target fls_H2_1_5); band of the case [2.00, 2.22] m/s" },
+  { kind = "reference-data", case = "flame_hydrogen_air_konnov", what = "stoichiometric H2-air at 298 K, 1 atm, konnov-h2 with mixture-averaged diffusion and Soret, 20 um cells: consumption speed 2.097 m/s (2.102 m/s with 0.5 us steps on 20 um and on 10 um cells; mean over 0.5 to 1 ms) against the measured 2.11 +- 0.11 m/s (FFCM-2 experimental target fls_H2_1_5); band of the case [2.00, 2.22] m/s" },
   { kind = "reference-data", test = "crates/foehncraft-flow/src/chemistry/tests.rs::adiabatic_flame_temperature_of_hydrogen_and_air", what = "stoichiometric H2-air from 298.15 K at 1 atm: Gibbs equilibrium at fixed enthalpy within 25 K of 2400 K (Glassman & Yetter 2008)" },
   { kind = "exact", test = "crates/foehncraft-kernels/src/chemistry.rs::pressure_dependent_rates_interpolate_in_ln_p", what = "PLOG: the rates of the listed pressures (a sum of terms at one pressure), ln k linear in ln P between them (the geometric mean at the mean of ln P), the end values outside, and dk/dT and dk/d[M] against central differences" },
   { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::the_jacobian_of_the_hydrogen_and_ammonia_mechanisms_matches_finite_differences", what = "the analytic Jacobian of konnov-h2 and konnov-nh3 (13 PLOG reactions) against central differences at 1000 and 1700 K, 1 and 20 atm, row-scaled error below 1e-4" },
@@ -2944,6 +2944,7 @@ gaps = [
   "no measured lean hydrogen burning velocity with a band yet: the phi = 0.5 flame gives its speed without a band (the stretch corrections of the published measurements scatter)",
   "Chebyshev rates and specific colliders (+N2) are still refused (CHM001); PLOG takes the total concentration as [M] (no efficiencies), as the CHEMKIN form",
   "the adiabatic flame temperature reference (Glassman & Yetter) is to be re-read against the book",
+  "the chemistry is split from the transport to first order in the time step (Lie, held sources): lean hydrogen flames burn 5 % slow at phi = 0.5 with 5 us steps and 9 % slow at phi = 0.4 with 20 us against the speed extrapolated to a zero step; balanced or Strang splitting is an open decision",
 ]
 
 [[feature]]
@@ -2959,7 +2960,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-kernels/src/species.rs::the_recursion_of_the_collision_integrals_holds", what = "A* and C* from the Omega(1,1)* recursion within their known ranges" },
   { kind = "consistency", test = "crates/foehncraft-kernels/src/species.rs::hydrogen_moves_towards_the_heat", what = "the thermal diffusion factor of H2 in N2 at 300 K is negative (towards the heat) and antisymmetric" },
   { kind = "reference-data", case = "flame_hydrogen_air_konnov", what = "the stoichiometric H2-air flame at its measured speed (chemistry.hydrogen), which depends on the fast diffusion of H2 and H" },
-  { kind = "consistency", case = "flame_hydrogen_air_lean_konnov", what = "the lean H2-air flame at phi = 0.5 (the base flame of the cellular flame of H1): a steady 1D flame with elements conserved; its speed is reported without a band (LEAN_SPEED)" },
+  { kind = "consistency", case = "flame_hydrogen_air_lean_konnov", what = "the lean H2-air flame at phi = 0.5 (the base flame of the cellular flame of H1): a steady 1D flame with elements conserved; its speed is reported without a band: 0.453 m/s with 5 us steps over 7.5 to 15 ms, 0.430 and 0.465 m/s with 10 and 2.5 us (first order in the step, 0.476 m/s extrapolated)" },
 ]
 gaps = [
   "the W-bar, Soret and correction-velocity parts are explicit at the last iterate (a cell source); the boundary faces carry only the implicit Fickian part",
