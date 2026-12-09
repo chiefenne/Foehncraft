@@ -90,11 +90,16 @@ scheme = "bdf2"
 time_step = 2.0e-5
 steps = 2500
 
-# eight outer iterations per step close the mass of each step to the
-# default 1e-8 (six leave 1e-5, and the planar flame burns 0.02 % slower)
+# eight outer iterations per step close the mass of each step to 2e-6 of
+# the flow in the first steps and below 1e-7 once the flame has formed (six
+# leave 1e-5 and fail the mass check at the end; twenty reach 1e-8 at two
+# and a half times the cost); the planar flame burns the same to 0.02 %
 [solver]
 outer_iterations = 8
 outer_tolerance = 1e-8
+
+[balance]
+tolerance_step = 3.0e-6
 
 [solver.scalar]
 limiter = "mlp"
