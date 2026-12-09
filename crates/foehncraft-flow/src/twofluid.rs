@@ -1750,6 +1750,33 @@ impl TwoFluid {
         for (r, q) in w.rhs.all().into_iter().zip(ph.src.all()) {
             fl.dev.lincomb(r, 1.0, r, 1.0, q)?;
         }
+        // (the virtual mass's added inertia counts with the rows without
+        // the time term, d^s = V/(a^s + C_VM ρ_l α_l α_k V/Δt): the
+        // Rhie–Chow flux keeps the old-level difference with the weight
+        // 1 − D/D^s, and with the added inertia only in D that weight was
+        // near 1 for a gas of little drag; in a nearly empty cell, where
+        // D^s ~ 1/K is large, the face flux then drifted away from the
+        // cell velocities over the steps (the pipe at 0.636 s: a steam
+        // face flux 400 times its neighbours'))
+        let vm = self.section.virtual_mass.unwrap_or(0.0);
+        if vm > 0.0 {
+            let dev = fl.dev.as_mut();
+            match which {
+                Some(i) => dev.copy(self.disp[i].kv_vm, self.work)?,
+                None => {
+                    let tot = if self.disp.len() == 1 {
+                        self.disp[0].ph.alpha
+                    } else {
+                        self.alpha_tot
+                    };
+                    dev.product(self.work, vm * self.liq.rho / dt, tot, self.liq.alpha)?;
+                    dev.product(self.work, 1.0, self.work, self.vol)?;
+                }
+            }
+            dev.quotient(self.tmp, 1.0, self.vol, w.ds)?;
+            dev.lincomb(self.tmp, 1.0, self.tmp, 1.0 / alpha, self.work)?;
+            dev.quotient(w.ds, 1.0, self.vol, self.tmp)?;
+        }
         if fl.settings.algorithm(true) == crate::simplec::Algorithm::Simple {
             fl.dev.copy(w.d, w.dc)?;
         }

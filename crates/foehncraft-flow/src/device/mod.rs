@@ -779,8 +779,8 @@ pub struct EliminatePhase {
     pub kv: Buf,
     /// The coupling of the time terms per cell, the virtual mass
     /// C_VM ρ_l α_l α_k V/Δt (MP5a fix); `None`: none. It couples the
-    /// velocities and the coefficients d, d^C with the drag, not d^s (the
-    /// coefficient without the time term).
+    /// velocities and the coefficients d, d^s, d^C with the drag (d^s
+    /// carries the added inertia, `twofluid::momentum`).
     pub kv_time: Option<Buf>,
     /// The diagonals of the phase's rows.
     pub diag: Buf3,

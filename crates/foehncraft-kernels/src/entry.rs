@@ -3677,9 +3677,9 @@ impl Entry for TwoFluidEliminate {
         unsafe {
             let nd = (a.nd as usize).min(MAX_DISP);
             let v = a.m.volume.read(c);
-            // (the drag K V couples the rows without the time term, d^s;
-            // the rows with it, the velocities, d and d^C, take the virtual
-            // mass's coupling of the time terms in addition)
+            // (the drag K V and the virtual mass's coupling of the time
+            // terms; d^s carries the added inertia too, see
+            // twofluid::momentum)
             let mut kv = [0.0; MAX_DISP];
             let mut kt = [0.0; MAX_DISP];
             let mut al = [0.0; MAX_DISP];
@@ -3722,8 +3722,7 @@ impl Entry for TwoFluidEliminate {
                 for k in 0..nd {
                     dd[k] = a.d_d[k][i].read(c);
                 }
-                let kk = if i == 1 { &kv } else { &kt };
-                let (o, l) = eliminate_d_many(nd, v, kk, &al, &dd, a.d_l[i].read(c));
+                let (o, l) = eliminate_d_many(nd, v, &kt, &al, &dd, a.d_l[i].read(c));
                 for k in 0..nd {
                     *a.d_d[k][i].out().add(c) = o[k];
                 }
