@@ -1,0 +1,64 @@
+# Renders the hero image of the afterburner plume run with MurmelCraft's own
+# tools (clean room: no ParaView) and pushes the picture and the small result
+# files to branch afterburner-hero-results, so they can be fetched with git
+# (the artifact storage is not reachable from every machine).
+# Lives only on branch afterburner-hero-case, which is never merged.
+#
+# Starts when a push changes .github/afterburner-render.go; its first line is
+# the id of the run of "Afterburner hero run" whose artifact is drawn.
+name: Afterburner hero render
+
+on:
+  push:
+    branches: [afterburner-hero-case]
+    paths: [".github/afterburner-render.go"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run id
+        run: echo "RUN_ID=$(head -n1 .github/afterburner-render.go | tr -dc 0-9)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: afterburner_plume_mach2
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          path: output/afterburner_plume_mach2
+      - name: Software Vulkan (lavapipe)
+        run: sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers libvulkan1
+      - uses: actions/checkout@v4
+        with:
+          repository: chiefenne/MurmelCraft
+          ref: main
+          path: murmelcraft
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build MurmelCraft
+        run: cd murmelcraft && cargo build --release -p murmel-cli --locked
+      - name: Render
+        run: |
+          ls -la output/afterburner_plume_mach2
+          murmelcraft/target/release/murmel run --script tools/render/afterburner_hero.json | tee render.json
+      - name: Push the picture and the small files
+        run: |
+          mkdir -p /tmp/res && cp afterburner_plume_hero.png render.json /tmp/res/
+          cd output/afterburner_plume_mach2
+          cp -r logs /tmp/res/ 2>/dev/null || true
+          for f in flow.md flow.json result.json checks.json balance.csv boundaries.csv residuals.csv line_axis.csv case.resolved.toml; do
+            [ -f "$f" ] && cp "$f" /tmp/res/
+          done
+          cd "$GITHUB_WORKSPACE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan afterburner-hero-results
+          git rm -rq --cached . && find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r /tmp/res/. .
+          git add -A
+          git commit -qm "Afterburner hero render of run $RUN_ID"
+          git push -f origin afterburner-hero-results
