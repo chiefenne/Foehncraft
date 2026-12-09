@@ -1450,6 +1450,14 @@ pub(crate) fn summary_on(
     // the bounds of the bounded BDF2 per transported species: the storage
     // of a cell that fell back to first order is that of first order
     let bounds = sc.species_bounds();
+    // the conservative storage of ρY with a variable density (stages AS7,
+    // AS8c): (ρ_k − ρ)/(ρ Δt) of the levels n and n − 1 per cell, whose
+    // part Σ_k b_k (ρ_k − ρ)(Y_k − Y) the rows store besides ρ Σ_k a_k Y_k
+    let mut storage_rates: Option<Vec<[f64; 2]>> = if transient {
+        sc.species_storage().map(<[[f64; 2]]>::to_vec)
+    } else {
+        None
+    };
     let mut m = fl.dev.download(fl.f.mass_flux)?;
     let mut rho_cells = fl.phys.rho_var.as_ref().map(|r| r.0.to_vec());
     let dgeo = match on {
@@ -1475,6 +1483,11 @@ pub(crate) fn summary_on(
             m = g.faces(&m)?;
             if let Some(r) = rho_cells.as_mut() {
                 *r = g.cells(r)?;
+            }
+            if let Some(r) = storage_rates.as_mut() {
+                let r0 = g.cells(&r.iter().map(|v| v[0]).collect::<Vec<_>>())?;
+                let r1 = g.cells(&r.iter().map(|v| v[1]).collect::<Vec<_>>())?;
+                *r = r0.into_iter().zip(r1).map(|(a, b)| [a, b]).collect();
             }
             &o.disc.dgeo
         }
@@ -1593,12 +1606,29 @@ pub(crate) fn summary_on(
                 .get(k)
                 .copied()
                 .unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+            // with a variable density the rows also store
+            // Σ_k b_k (ρ_k − ρ)(Y_k − Y)/Δt per unit volume, b the
+            // coefficients of the row (those of first order where the
+            // bounded BDF2 fell back), so that together they store the
+            // change of ρY less Y times the change of ρ (scalar.rs)
+            let rates = storage_rates.as_deref().filter(|r| r.len() >= nc);
             s.storage = (0..nc)
                 .map(|c| {
-                    rho(c) * geo.cell_volume[c] / st.dt
-                        * foehncraft_kernels::scalar::bounded_difference(
-                            st.a, phi[c], o1[c], o2[c], lo, hi,
-                        )
+                    let mut per_rho = foehncraft_kernels::scalar::bounded_difference(
+                        st.a, phi[c], o1[c], o2[c], lo, hi,
+                    ) / st.dt;
+                    if let Some(r) = rates {
+                        let [a0, a1, a2] = st.a;
+                        let p2 = if a2 == 0.0 { 0.0 } else { o2[c] };
+                        let star = -(a1 * o1[c] + a2 * p2) / a0;
+                        let (b1, b2) = if star >= lo && star <= hi {
+                            (a1, a2)
+                        } else {
+                            (-1.0, 0.0)
+                        };
+                        per_rho += b1 * r[c][0] * (o1[c] - phi[c]) + b2 * r[c][1] * (p2 - phi[c]);
+                    }
+                    rho(c) * geo.cell_volume[c] * per_rho
                 })
                 .exact_sum();
         }

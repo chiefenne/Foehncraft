@@ -3689,6 +3689,12 @@ impl Scalars {
         self.species_storage = v;
     }
 
+    /// The rates of [`Self::set_species_storage`] that the species rows
+    /// of the last solves took, for the species ledger.
+    pub fn species_storage(&self) -> Option<&[[f64; 2]]> {
+        self.species_storage.as_deref()
+    }
+
     /// Sets the variable density of the fluid (stage 7c): it acts from the
     /// next energy solve.
     pub fn set_energy_density(&mut self, v: Option<VarRho>) {
