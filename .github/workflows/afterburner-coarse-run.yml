@@ -26,6 +26,10 @@ jobs:
       artifact: afterburner_plume_mach2_coarse
       mesh_args: "--coarse --wide"
       # The solver of dev-integration (stage AS9a: the pseudo-time step per
-      # cell, solution limits; k-omega SST of AS8) at the full nozzle state
-      # from the start expressions of the case, in one stage.
-      stages: "1408349:1709.7:3000:2:global"
+      # cell, solution limits; k-omega SST of AS8), the nozzle flowing at the
+      # start (start expressions of the case). Run 48344805399 (second order
+      # from the start) diverged in iteration 756; now first order (upwind
+      # momentum, energy and turbulence) for the start, then second order for
+      # momentum and energy.
+      extra_sets: "solver.turbulence.scheme=upwind"
+      stages: "1408349:1709.7:1500:1:global 1408349:1709.7:1500:2:global"
