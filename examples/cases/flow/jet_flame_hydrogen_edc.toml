@@ -1,0 +1,156 @@
+# The turbulent hydrogen-nitrogen jet flame of the DLR H3 burner with
+# finite-rate chemistry (stage H3): steady RANS, konnov-h2 (11 species) in
+# every cell with the eddy dissipation concept. The same burner, mesh,
+# turbulence model and boundaries as the flamelet-table case
+# jet_flame_hydrogen_table.toml, so that the two closures meet on one
+# flame; `--set chemistry.interaction="pasr"` runs the partially stirred
+# reactor (jet_flame_hydrogen_pasr.toml) and `--set
+# chemistry.edc.constants="local"` the local EDC constants.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/jet_flame_hydrogen_edc.toml
+#
+# Burner (DLR H3 flame of the TNF workshop; Meier et al. 1996, Tacke et
+# al. 1998): fuel 50 % H2 and 50 % N2 by volume at 300 K from a tube of
+# 8 mm at a bulk velocity of 34.8 m/s (Re 10 000), a coflow of air at
+# 0.2 m/s; a 2 degree wedge, 0.8 m long and 0.15 m wide (see the table
+# case). The species diffuse with Lewis number 1 and the turbulent Schmidt
+# number 0.85, as in the table case. The start fields put burnt gas of the
+# stoichiometric mixture along the surface where a spreading jet would have
+# its stoichiometric mixture fraction 0.304, so that the flame lights.
+#
+# The measurements of the DLR H3 flame are not compared here (their terms
+# of use are not stated; a gap).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.8, 0.15, 0.01]
+cells = [150, 55, 1]
+segments = { x = [ { to = 0.8, cells = 150, ratio = 10.0 } ], y = [ { to = 0.004, cells = 12, ratio = 1.0 }, { to = 0.00425, cells = 1, ratio = 1.0 }, { to = 0.15, cells = 42, ratio = 18.0 } ] }
+split = [
+  { boundary = "xmin", axis = "y", at = 0.00425, name = "coflow" },
+  { boundary = "xmin", axis = "y", at = 0.004, name = "rim" },
+]
+wedge = 2.0
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-epsilon"
+[turbulence.constants]
+c_epsilon1 = 1.60
+
+# burnt gas along the stoichiometric surface of a spreading jet
+[energy]
+initial = "300 + 1500*exp(-(((exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x)) - 0.3)/0.12)^2)"
+density = "variable"
+# the sensible-enthalpy correction of the mixture holds the species
+# residuals, which jump at every renewal of the reaction sources: switched
+# on at 500 it heated single cells at the flame's outer edge to 3900 K and
+# below 0 K within 100 to 400 iterations, so the flame settles in the
+# temperature form first
+mixture_enthalpy_start = 2000
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+initial = { mass_fractions = { H2 = "0.06713*(exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x))*(1 - exp(-(((exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x)) - 0.3)/0.12)^2))", O2 = "0.23292*(1 - (exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x)))*(1 - exp(-(((exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x)) - 0.3)/0.12)^2))", H2O = "0.1837*exp(-(((exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x)) - 0.3)/0.12)^2)" } }
+properties = "mixture"
+diffusion = "lewis"
+lewis = 1.0
+turbulent_schmidt = 0.85
+
+[chemistry]
+mechanism = "konnov-h2"
+interaction = "edc"
+min_temperature = 400.0
+relaxation = 0.2
+# the stiff fine-structure reactors cost most of a run: renew their rates
+# every fifth iteration (every tenth diverged after 73 iterations)
+update_every = 5
+
+# the potential flow of the inlets to start, with k and epsilon of a
+# spreading shear layer
+[initial]
+velocity = [0.2, 0.0, 0.0]
+potential_flow = true
+k = "0.01 + 20*exp(-((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)"
+epsilon = "1 + 1e5*exp(-((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)^3"
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["42.63*max(1 - y/0.004, 0)^(1/7)", 0.0, 0.0]
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.0006
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.06713 }
+
+[boundary.rim]
+type = "wall"
+[boundary.rim.energy]
+heat_flux = 0.0
+
+[boundary.coflow]
+type = "velocity-inlet"
+velocity = [0.2, 0.0, 0.0]
+turbulence_intensity = 0.01
+turbulence_length_scale = 0.005
+[boundary.coflow.energy]
+temperature = 300.0
+[boundary.coflow.species]
+mass_fractions = { O2 = 0.23292 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+tolerance = 1e-6
+max_iterations = 3000
+log_every = 100
+
+[solver.momentum]
+# 0.35 broke the pressure solve (an indefinite matrix) after 617
+# iterations while the flame spread
+relaxation = 0.25
+
+[verification]
+require_convergence = false
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+wall_csv = false
+lines = [
+  { name = "axis", from = [0.0, 0.0, 0.0], to = [0.8, 0.0, 0.0], points = 801 },
+  { name = "x10D", from = [0.08, 0.0, 0.0], to = [0.08, 0.04, 0.0], points = 201 },
+  { name = "x20D", from = [0.16, 0.0, 0.0], to = [0.16, 0.04, 0.0], points = 201 },
+  { name = "x40D", from = [0.32, 0.0, 0.0], to = [0.32, 0.06, 0.0], points = 201 },
+]

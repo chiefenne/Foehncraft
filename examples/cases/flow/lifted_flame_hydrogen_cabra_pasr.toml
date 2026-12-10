@@ -1,0 +1,156 @@
+# The lifted hydrogen-nitrogen jet flame in a vitiated coflow of Cabra et
+# al. (stage H3): a cold jet of 25 % H2 and 75 % N2 by volume into the hot
+# products of a lean hydrogen-air flame. It does not burn at the nozzle:
+# the jet entrains the hot coflow and the mixture ignites by itself some
+# ten jet diameters downstream (the lift-off height), so its base is set by
+# the chemistry of autoignition and not by a flame that propagates.
+# Steady RANS, k-epsilon (C_eps1 = 1.60), konnov-h2 (11 species) in every
+# cell with the partially stirred reactor; `--set chemistry.interaction=
+# "edc"` runs the eddy dissipation concept on the same flame.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/lifted_flame_hydrogen_cabra_pasr.toml
+#
+# Burner (Cabra, Myhrvold, Chen, Dibble, Karpetis & Barlow 2002, Proc.
+# Combust. Inst. 29, 1881-1888): jet 25 % H2 and 75 % N2 by volume (H2
+# mass fraction 0.0234) at 305 K from a tube of 4.57 mm at a bulk velocity
+# of 107 m/s (Re 23 600, the 1/7 power law of a developed pipe flow);
+# coflow of 14.74 % O2, 9.89 % H2O and 75.34 % N2 by volume (mass
+# fractions 0.1709, 0.0645, 0.7646) at 1045 K and 3.5 m/s, 210 mm wide.
+# Stoichiometric mixture fraction 0.477. Lift-off height about 10 jet
+# diameters (as reported by Cabra et al. and quoted in later work, e.g.
+# the LES of arXiv 2011.14083, which takes the first axial position where
+# the OH mass fraction reaches 2e-4; T above 1800 K gives nearly the same).
+# Axisymmetric: a 2 degree wedge, 0.3 m (66 D) long and 0.05 m wide with a
+# slip wall there (inside the hot coflow); the tube rim is a lip of
+# 0.4 mm.
+#
+# The measurements of the flame are not compared here (their terms of use
+# are not stated; a gap): the case quotes only the lift-off height.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.3, 0.05, 0.01]
+cells = [160, 56, 1]
+segments = { x = [ { to = 0.3, cells = 160, ratio = 8.0 } ], y = [ { to = 0.002285, cells = 10, ratio = 1.0 }, { to = 0.002685, cells = 1, ratio = 1.0 }, { to = 0.05, cells = 45, ratio = 14.0 } ] }
+split = [
+  { boundary = "xmin", axis = "y", at = 0.002685, name = "coflow" },
+  { boundary = "xmin", axis = "y", at = 0.002285, name = "rim" },
+]
+wedge = 2.0
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 1045.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-epsilon"
+[turbulence.constants]
+c_epsilon1 = 1.60
+
+[energy]
+initial = 1045.0
+density = "variable"
+# the sensible-enthalpy correction of the mixture from iteration 2000, as in
+# the DLR H3 jet cases (it holds the species residuals, which jump at every
+# renewal of the reaction sources)
+mixture_enthalpy_start = 2000
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+initial = { mass_fractions = { O2 = 0.17087, H2O = 0.06455 } }
+properties = "mixture"
+diffusion = "lewis"
+lewis = 1.0
+turbulent_schmidt = 0.85
+
+[chemistry]
+mechanism = "konnov-h2"
+interaction = "pasr"
+min_temperature = 400.0
+relaxation = 0.2
+# the stiff reactors cost most of a run: renew their rates every fifth
+# iteration
+update_every = 5
+
+# the potential flow of the inlets to start, with k and epsilon of a
+# spreading shear layer
+[initial]
+velocity = [3.5, 0.0, 0.0]
+potential_flow = true
+k = "0.01 + 150*exp(-((y - 0.0023)/(0.001 + 0.08*x))^2)/(1 + 60*x)"
+epsilon = "10 + 3e6*exp(-((y - 0.0023)/(0.001 + 0.08*x))^2)/(1 + 60*x)^3"
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["131.02*max(1 - y/0.002285, 0)^(1/7)", 0.0, 0.0]
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.00032
+[boundary.xmin.energy]
+temperature = 305.0
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.023425 }
+
+[boundary.rim]
+type = "wall"
+[boundary.rim.energy]
+heat_flux = 0.0
+
+[boundary.coflow]
+type = "velocity-inlet"
+velocity = [3.5, 0.0, 0.0]
+turbulence_intensity = 0.03
+turbulence_length_scale = 0.005
+[boundary.coflow.energy]
+temperature = 1045.0
+[boundary.coflow.species]
+mass_fractions = { O2 = 0.17087, H2O = 0.06455 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+tolerance = 1e-6
+max_iterations = 3000
+log_every = 100
+
+[solver.momentum]
+relaxation = 0.25
+
+[verification]
+require_convergence = false
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+wall_csv = false
+lines = [
+  { name = "axis", from = [0.0, 0.0, 0.0], to = [0.3, 0.0, 0.0], points = 601 },
+  { name = "x10D", from = [0.0457, 0.0, 0.0], to = [0.0457, 0.02, 0.0], points = 201 },
+  { name = "x30D", from = [0.1371, 0.0, 0.0], to = [0.1371, 0.03, 0.0], points = 201 },
+]
