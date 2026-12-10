@@ -259,6 +259,7 @@ codes! {
     CHEMISTRY_INTEGRATOR = "CHM002", Warning, "The stiff chemistry integrator of a reactor did not reach the end of its interval within `max_steps`, or its step became too small: raise `max_steps`, loosen `rtol`, or check the mechanism and the state. With balanced splitting (`[chemistry] splitting = \"balanced\"`): more than 1e-4 of the cell steps took the reactor alone, because the reactor forced by the transport did not reach the end of the step or ended with a mass fraction below zero (a front that passes a cell in fewer than about three time steps): use a smaller time step. Up to 1e-4 of the cell steps the count is a note of the log and `chemistry.reactor_fallbacks` of the report; the first ten steps of a run or restart, its start-up, are not counted.";
     CHEMISTRY_UNSUPPORTED = "CHM003", Error, "A setting that does not work with chemistry in the flow: a steady laminar case, a turbulence model without a turbulence–chemistry interaction (`interaction = \"edc\"` or `\"edm\"`, SF3), an interaction without a turbulence model, sprays, or ranks.";
     CHEMISTRY_FINE_STRUCTURES = "CHM004", Warning, "The fine-structure reactor of the eddy dissipation concept (SF3) failed in some cells (too many steps, the step became too small, or a state out of range); those cells kept the rates of their last renewal (steady) or got no reaction source in that step (transient): raise `[chemistry.integrator] max_steps`, loosen `rtol`, or check the state of the cells.";
+    FUEL = "FUE001", Error, "An invalid fuel surrogate input (`fuel.surrogate`, step 35 BFB-2a): an ultimate analysis with an unknown element or that does not sum to 100 % with the ash (and the moisture), a fixed carbon above the carbon, a heating value that releases no heat, volatile species outside the mechanism or not made of C, H and O, the wrong number of ratios, a split that needs a negative amount of a species (the message gives the range of the ratio that holds), or a bed stream whose char needs more oxygen than the fluidising gas brings.";
     REG_INITIAL_INLET = "REG009", Error, "`temperature = \"inlet\"` in `[regions.<name>.initial]` for a region whose fluid part has no inlet with `[boundary.<name>.energy] temperature`.";
     REG_START = "REG010", Note, "The start values of the regions and fluid parts and where they come from: given, a boundary value, a Laplace solve between the pressure boundaries of a part, or the inlets.";
     // pressure values absolute or gauge (D239)
@@ -645,7 +646,7 @@ mod tests {
                     "REG", "MESH", "TURB", "MRF", "SLD", "ROT", "STAT", "ENE", "THM", "CHT",
                     "TOOL", "LIM", "MCP", "ACC", "CYC", "BUO", "FRZ", "PRS", "SPR", "DAT", "POR",
                     "IMM", "SPE", "CHM", "STR", "MOV", "CIR", "VOF", "TWF", "RAD", "COR", "DATA",
-                    "SES", "FOG", "ENG", "CMP", "MON"
+                    "SES", "FOG", "ENG", "CMP", "MON", "FUE"
                 ]
                 .contains(&p),
                 "{}",

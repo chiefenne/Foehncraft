@@ -45,6 +45,21 @@ pub const BUILT_IN: &[(&str, &str, &str)] = &[
         include_str!("../../data/mechanisms/jones-lindstedt-4.yaml"),
     ),
     (
+        "westbrook-dryer-oxy",
+        "Two-step global CH4 mechanism of Westbrook & Dryer with the CO/CO2 steps refitted for diluted, CO2- and H2O-rich gas by Andersen et al. (2009)",
+        include_str!("../../data/mechanisms/westbrook-dryer-oxy.yaml"),
+    ),
+    (
+        "jones-lindstedt-oxy",
+        "Four-step global CH4 mechanism of Jones & Lindstedt with the hydrogen step refitted by Andersen et al. (2009)",
+        include_str!("../../data/mechanisms/jones-lindstedt-oxy.yaml"),
+    ),
+    (
+        "westbrook-dryer-oxy-h2",
+        "westbrook-dryer-oxy with the hydrogen steps of jones-lindstedt-oxy: one-way steps for the eddy dissipation model of fuel gases with H2 (step 35)",
+        include_str!("../../data/mechanisms/westbrook-dryer-oxy-h2.yaml"),
+    ),
+    (
         "konnov-h2",
         "Hydrogen-oxygen part of the Lund NH3 model of Padhi & Konnov (2026, CC BY 4.0): 11 species, 39 reactions",
         include_str!("../../data/mechanisms/konnov-h2.yaml"),
@@ -829,6 +844,64 @@ mod tests {
             assert!(m.reactions.len() >= 3, "{n}");
         }
         assert!(Mechanism::load("nonsense", None).is_err());
+        // the refits of Andersen et al. (2009) in cm, mol, s (step 35,
+        // BFB-2b): the CO step of WD-oxy with the orders 2.25 − 1
+        let wd = Mechanism::load("westbrook-dryer-oxy", None).unwrap();
+        assert_eq!(wd.reactions.len(), 3);
+        let si = |a: f64, order: f64| a * foehncraft_core::math::pow(1e-6, order - 1.0);
+        assert!((wd.reactions[1].rate[0] / si(3.98e8, 1.75) - 1.0).abs() < 1e-12);
+        assert!((wd.reactions[2].rate[1] + 0.97).abs() < 1e-15);
+        let jl = Mechanism::load("jones-lindstedt-oxy", None).unwrap();
+        assert_eq!(jl.reactions.len(), 5);
+        assert!((jl.reactions[2].rate[0] / si(5.0e20, 1.75) - 1.0).abs() < 1e-12);
+        let h2 = Mechanism::load("westbrook-dryer-oxy-h2", None).unwrap();
+        assert_eq!(h2.reactions.len(), 5);
+        assert!(h2.reactions.iter().all(|r| r.reversible == 0));
+    }
+
+    /// k_f/k_r of a one-way pair over the equilibrium constant K_c of the
+    /// forward step, at `t` (orders of the pair consistent: the reverse
+    /// orders are the forward ones − ν' + ν'').
+    fn pair_over_equilibrium(m: &Mechanism, fwd: usize, rev: usize, t: f64) -> f64 {
+        let k = |j: usize| {
+            let [a, b, ta] = m.reactions[j].rate;
+            a * t.powf(b) * (-ta / t).exp()
+        };
+        let r = &m.reactions[fwd];
+        let terms = &m.terms[r.terms[0] as usize..r.terms[1] as usize];
+        let (mut g, mut dnu) = (0.0, 0.0);
+        for tm in terms {
+            let sp = &m.data[tm.species as usize];
+            let nu = tm.product - tm.reactant;
+            g += nu * (sp.h_over_rt(t) - sp.s_over_r(t));
+            dnu += nu;
+        }
+        let kc = (-g).exp() * (kc::P_STANDARD / (ks::R * t)).powf(dnu);
+        k(fwd) / k(rev) / kc
+    }
+
+    #[test]
+    fn the_refitted_pairs_against_their_equilibrium() {
+        // WD-oxy: the CO oxidation and the CO2 dissociation of Andersen et
+        // al. (2009) hold the equilibrium of CO + 0.5 O2 = CO2 (within 10 %
+        // from 1000 to 2000 K)
+        let wd = Mechanism::load("westbrook-dryer-oxy", None).unwrap();
+        for t in [1000.0, 1500.0, 2000.0] {
+            let r = pair_over_equilibrium(&wd, 1, 2, t);
+            assert!((r - 1.0).abs() < 0.1, "{t} K: {r}");
+        }
+        // JL-oxy as printed: the hydrogen pair is off its equilibrium by a
+        // factor of about 150 at 1000 K, 29 at 1500 K and 12 at 2000 K (a
+        // forward activation energy of 40 instead of 30 kcal/mol would
+        // close it); documented in the mechanism file and on the step 35
+        // page until the original table is checked
+        let jl = Mechanism::load("jones-lindstedt-oxy", None).unwrap();
+        for (t, want) in [(1000.0, 152.0), (1500.0, 29.0), (2000.0, 12.4)] {
+            let r = pair_over_equilibrium(&jl, 2, 3, t);
+            assert!((r / want - 1.0).abs() < 0.1, "{t} K: {r}");
+            let fixed = r * (-(10_000.0 * 4.184 / ks::R) / t).exp();
+            assert!((fixed - 1.0).abs() < 0.05, "{t} K: {fixed}");
+        }
     }
 
     #[test]

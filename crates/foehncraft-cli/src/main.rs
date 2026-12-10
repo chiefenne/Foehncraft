@@ -8,7 +8,8 @@
 //! and `bench g1` (the GPU kernel gate of stage 0), `schema` (the JSON
 //! Schema of the flow case file, D77), `post derive` (derived fields from
 //! a restart file, D72), `materials` (the material database, D94), `chemistry` (the 0D reactor
-//! and the chemical equilibrium of a mechanism, SF2),
+//! and the chemical equilibrium of a mechanism, SF2), `fuel surrogate` (the
+//! gas surrogate of a solid fuel and its bed stream, step 35 BFB-2a),
 //! `case resolve`, `diag codes`, `expression`, and `commands` and `call`
 //! (the tool registry, D196: the catalogue of every tool, and any tool run
 //! from JSON). The commands build the typed input of their tool of
@@ -138,6 +139,12 @@ enum Command {
     Chemistry {
         #[command(subcommand)]
         chemistry: ChemistryCmd,
+    },
+    /// Solid fuels (step 35): the gas surrogate of a fuel and the gas
+    /// stream at the surface of a fluidized bed (BFB-2a).
+    Fuel {
+        #[command(subcommand)]
+        fuel: FuelCmd,
     },
     /// Motion bundles of moving meshes (engine stage EN0): replay a bundle
     /// without flow, or write an example bundle.
@@ -352,6 +359,25 @@ enum ChemistryCmd {
     /// or diffusion (FPV), laminar or over presumed beta PDFs (stage H2);
     /// write `<output>.json` and `<output>.bin`.
     Table(TableArgs),
+}
+
+#[derive(Subcommand)]
+enum FuelCmd {
+    /// Write a solid fuel as an equivalent gas over the species of a
+    /// mechanism from a case file (`[fuel]`, optionally `[bed]`): the
+    /// volatile split closing the elements and the heating value, and with
+    /// `[bed]` the gas stream at the bed surface and the heat the bed must
+    /// give off.
+    Surrogate(SurrogateArgs),
+}
+
+#[derive(clap::Args)]
+struct SurrogateArgs {
+    /// Surrogate case file (TOML with `[fuel]` and optionally `[bed]`).
+    case: PathBuf,
+    /// Write the TOML fragment of the bed inlet to this file.
+    #[arg(long)]
+    toml: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -775,6 +801,7 @@ fn main() {
         Command::Case { .. } => "case",
         Command::Post { .. } => "post",
         Command::Motion { .. } => "motion",
+        Command::Fuel { .. } => "fuel",
         Command::Chemistry { .. } => "chemistry",
         Command::Diag { .. } => "diag",
         Command::Expression(_) => "expression",
@@ -835,6 +862,17 @@ fn main() {
         Command::Motion {
             motion: MotionCmd::Example(a),
         } => motion_example(a, out),
+        Command::Fuel {
+            fuel: FuelCmd::Surrogate(a),
+        } => typed::<tools::fuel::Surrogate>(
+            tools::fuel::SurrogateInput {
+                case: Some(a.case),
+                fuel: None,
+                bed: None,
+                toml: a.toml,
+            },
+            out,
+        ),
         Command::Chemistry {
             chemistry: ChemistryCmd::Reactor(a),
         } => typed::<tools::chemistry::Reactor>(
