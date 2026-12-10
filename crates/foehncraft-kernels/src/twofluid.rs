@@ -1504,6 +1504,7 @@ mod tests {
     /// A random symmetric, diagonally dominant system: the direct solve
     /// satisfies every row.
     #[test]
+    #[allow(clippy::needless_range_loop)]
     fn dense_solve_of_a_dominant_system() {
         let n = 6;
         let mut seed = 12345u64;

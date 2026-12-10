@@ -157,8 +157,8 @@ def unchanged(out):
 
 
 def balanced(out):
-    worst = re.search(r"drag balance of drops and air within ([0-9.]+) %", out).group(1)
-    return f"water drops and air bubbles carried by steam: drag balances the weight within {worst} %"
+    worst = re.search(r"drag balance of drops and air within ([-+0-9.e]+)", out).group(1)
+    return f"water drops and air bubbles carried by steam: drag balances the weight to {worst}"
 
 
 def table(path):

@@ -3827,7 +3827,9 @@ impl Entry for TwoFluidBlend {
     type Args = TwoFluidBlendArgs;
     const NAME: &'static str = "two_fluid_blend";
     #[inline(always)]
-    #[allow(clippy::needless_range_loop)]
+    // max then min, not clamp: a NaN fraction gives 0, and no panic path
+    // in the device code.
+    #[allow(clippy::needless_range_loop, clippy::manual_clamp)]
     unsafe fn run(c: usize, a: &TwoFluidBlendArgs) {
         use crate::twofluid::{MAX_DISP, blend_shares, pair_drag, pair_index};
         // SAFETY: guaranteed by the caller.

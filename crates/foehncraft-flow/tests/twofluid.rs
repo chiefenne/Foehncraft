@@ -688,13 +688,19 @@ fn blending_keeps_a_bubbly_column() {
 }
 
 /// A uniform up-flow of steam as the continuous phase (90 %) that carries
-/// water drops of 0.5 mm and air bubbles of 3 mm (5 % each) with the
+/// water drops of 0.1 mm and air bubbles of 3 mm (5 % each) with the
 /// blending (MP5e): in the filled column every phase's drag balances its
 /// weight against the mixture's, K_km (u_m − u_k) = α_k (ρ_k − ρ_mix) |g|
 /// (the pressure carries the mixture), with the drag of a drop in steam
 /// (Schiller & Naumann) for the water against the steam and the drag of
 /// the air against the steam as the pair of two dispersed phases that
 /// the N × N solve couples; the liquid is the dispersed phase everywhere.
+/// The water and the air enter with the velocities of that balance at
+/// the inflow fractions (steam 4 m/s, water 3.6659, air 6.1577: the air is
+/// lighter than the mixture and rises through the steam), so the column
+/// is uniform once the start has died out (0.4 s, ten relaxation times
+/// ρ_l d²/18μ_g of the drops); a column that enters off the balance
+/// develops over some 0.15 m.
 #[test]
 fn blending_balances_drops_in_a_steam_column() {
     use foehncraft_flow::twofluid::TwoFluid;
@@ -704,18 +710,21 @@ fn blending_balances_drops_in_a_steam_column() {
         .replace("\r\n", "\n");
     let from = "[two_fluid]\nsurface_tension = 0.072\nlift = \"none\"\nwall_lubrication = \"none\"\n[two_fluid.gas]\nname = \"air\"\ndensity = 1.2\nviscosity = 1.8e-5\ndiameter = 4.0e-3\n[two_fluid.inflow.ymin]\nalpha = 0.05\n";
     assert!(base.contains(from), "the column case file changed");
-    let to = "[two_fluid]\nsurface_tension = 0.0589\nlift = \"none\"\nwall_lubrication = \"none\"\ntransport = \"bounded\"\nblending = { liquid_diameter = 0.5e-3 }\n\
+    let to = "[two_fluid]\nsurface_tension = 0.0589\nlift = \"none\"\nwall_lubrication = \"none\"\ntransport = \"bounded\"\nblending = { liquid_diameter = 0.1e-3 }\n\
 [[two_fluid.phase]]\nname = \"steam\"\ndensity = 0.5977\nviscosity = 1.227e-5\ndiameter = 7.0e-3\ninitial = 0.9\n[two_fluid.phase.inflow.ymin]\nalpha = 0.9\nvelocity = [0.0, 4.0, 0.0]\n\
-[[two_fluid.phase]]\nname = \"air\"\ndensity = 0.946\nviscosity = 2.19e-5\ndiameter = 3.0e-3\ninitial = 0.05\n[two_fluid.phase.inflow.ymin]\nalpha = 0.05\nvelocity = [0.0, 3.5, 0.0]\n";
+[[two_fluid.phase]]\nname = \"air\"\ndensity = 0.946\nviscosity = 2.19e-5\ndiameter = 3.0e-3\ninitial = 0.05\n[two_fluid.phase.inflow.ymin]\nalpha = 0.05\nvelocity = [0.0, 6.1577, 0.0]\n";
     let text = base
         .replace(from, to)
         .replace(
             "density = 998.2\nviscosity = 1.0e-3",
             "density = 958.4\nviscosity = 2.82e-4",
         )
-        .replace("velocity = [0.0, 0.5, 0.0]", "velocity = [0.0, 2.0, 0.0]")
+        .replace(
+            "velocity = [0.0, 0.5, 0.0]",
+            "velocity = [0.0, 3.6659, 0.0]",
+        )
         .replace("time_step = 2.0e-3", "time_step = 5.0e-4")
-        .replace("steps = 200", "steps = 400");
+        .replace("steps = 200", "steps = 800");
     let case = FlowCase::from_toml(&text, &cases()).unwrap();
     let dir = out("steamcol");
     run(&case, "steamcol", &dir, |_| {}).unwrap();
@@ -749,7 +758,7 @@ fn blending_balances_drops_in_a_steam_column() {
         let k_l = drag_k_in(
             a_l,
             rho_l,
-            0.5e-3,
+            0.1e-3,
             a_s,
             ks.rho_g,
             ks.mu_g,
@@ -775,10 +784,7 @@ fn blending_balances_drops_in_a_steam_column() {
         n += 1;
     }
     assert!(n > 8, "too few points in the filled column ({n})");
-    println!(
-        "steam column: drag balance of drops and air within {:.2} %",
-        100.0 * worst
-    );
+    println!("steam column: drag balance of drops and air within {worst:.1e} (relative)");
 }
 
 /// Oil and water in a closed box separate into two layers with the
