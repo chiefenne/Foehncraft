@@ -760,7 +760,7 @@ mixing rate, (Y* − Y)/τ_mix = 2 (ε/k)(Y* − Y): half the rate of the eddy
 dissipation model, too slow to hold the flame at the rim of the tube in a
 steady run, and the heat release falls to nothing within 300 iterations
 (with τ* = τ_mix as Li et al., within 100). The case takes C_mix 0.1; the
-default stays 0.5 (D361).
+default stays 0.5 (D361; the maintainer's choice of 2026-12-10).
 
 **The lifted flame of Cabra.** A cold jet of 25 % H₂ and 75 % N₂ at
 107 m/s into the hot products of a lean hydrogen–air flame (1045 K) does
