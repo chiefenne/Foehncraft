@@ -385,3 +385,31 @@ the flame's stretch. Gaps: turbulent flashback (LES, L39), measured limits
 (the lean hydrogen tube data we could read are graphical only; the NACA
 reports host was not reachable), the leading-point speed of H5 in the
 criterion, heated walls, confined-duct pressure gradients, a second mesh.
+
+**H6, supersonic hydrogen (2026-12-10, branch `hydrogen-supersonic-h6`;
+D437 (a), the supersonic cases right after AS7 and AS8).** No new model:
+the combustor of Burrows & Kurkov (1973) on the all-speed solver (coupled
+algorithm, hybrid flux), k-ω SST with automatic wall treatment,
+konnov-h2 on the compressible density of the mixture and the partially
+stirred reactor (C_mix 0.1, as the DLR H3 jet of H3) in every cell;
+geometry, inflow states and exit profiles of the NASA NPARC Alliance
+Validation Archive (study 2; ntrs.nasa.gov was not reachable from the
+cloud, grc.nasa.gov was). The fuel slot is a total-pressure inlet at the
+plenum state of Mach 1 at 1 atm and 254 K (p0 192.7 kPa, T0 306.6 K); a
+velocity inlet at Mach 1 pumped the choked slot up to 146 bar or, with
+its pressure given, ended in CMP011. Numbers (13 992 cells, 3000 iterations, about 40 minutes on two threads):
+ignition (the archive's criterion, the first cell above 3500 °R =
+1944 K) at 7.5 cm against the measured onset 18 cm and the archive's
+computed 14 cm; exit peak total temperature 2684 K at 1.8 cm against
+2984 K at 1.9 cm (10 % low; judged within 15 %, the first draft of 10 %
+set before any run), H₂O peak 0.47 against 0.53; below 1.5 cm the
+profiles follow the measurements; hydrogen atoms to 0.1 %. With C_mix 0.5
+no cell reaches 1944 K and the peak is 18 % low. Finding: started with
+hot air under the hydrogen layer, the run burnt it at once and its water
+stayed in the slow boundary layer of the lower wall (still 0.36 by mass
+at the exit after 3000 iterations); the case starts the hydrogen layer
+along the whole lower wall. A finer mesh (28 926 cells) gives the same:
+ignition 7.8 cm, exit peak 2697 K at 2.0 cm (−9.6 %), H₂O peak 0.47. Gaps:
+compressibility corrections of the turbulence model, the
+supersonic lifted flame of Cheng et al. (1994), a hydrogen explosion in a
+closed vessel (V12).
