@@ -1064,9 +1064,9 @@ target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_hitemp_
 <a id="radiation-single-fluid"></a>
 ## 406r. The flue-gas pass without a solid region: the wall a boundary condition that carries the radiation
 
-<img src="../figures/gallery/radiation_single_fluid_temperature.png" alt="Two side views of the plane flue-gas channel 2 m long and 300 mm wide, the height stretched two times, coloured by temperature from 600 K (blue) to 1500 K (red); flue gas enters at the left at 1500 K. Top, the case without a solid region, its steel walls a convection condition to the water side; bottom, the conjugate case of gallery 384a with the steel as cells. The two fields are alike: the core of the gas cools along the channel and thin layers lie on the walls">
+<img src="../figures/gallery/radiation_single_fluid_temperature.png" alt="Two side views of the plane flue-gas channel 2 m long and 300 mm wide, the height stretched two times, coloured by temperature from 600 K (blue) to 1500 K (red); flue gas enters at the left at 1500 K. Top, the case without a solid region, its steel walls a convection condition to the water side; bottom, the conjugate case of gallery 384a with the steel as cells. The two fields are alike: the core of the gas cools along the channel and thin layers lie on the walls" width="800" height="534">
 
-<img src="../figures/gallery/radiation_single_fluid_profiles.png" alt="Left: the heat flux into the water side along the channel, the case without solids and the conjugate case. Right: the wall temperature and the gas on the centre plane of both">
+<img src="../figures/gallery/radiation_single_fluid_profiles.png" alt="Left: the heat flux into the water side along the channel, the case without solids and the conjugate case. Right: the wall temperature and the gas on the centre plane of both" width="800" height="307">
 
 **The case.** `radiation_flue_gas_channel_walls.toml` is the made-up,
 generic flue-gas pass of gallery 384a (x_H₂O = 0.18, x_CO₂ = 0.09, 1 atm,
@@ -1110,6 +1110,14 @@ its flux away (T_w = (T₂⁴ + q₀/σ)^¼). For this pass the check command
 compares the heat into the water with the conjugate run of 384a, band 3 %
 (the conduction along the steel and its cells differ), and closes the
 surface balance of the wall to 10⁻³.
+
+**Result.** Both walls pass 209.7 kW per metre of depth into the water
+without solids, against 209.5 kW/m with the steel as cells (+0.1 %); the
+wall's surface balance closes to 4 × 10⁻⁷ and the energy balance to
+3 × 10⁻¹⁵, in 900 iterations and 90 radiation calls (3 min 13 s on four
+cloud cores, the conjugate run 2 min 57 s). The flux profiles along the
+wall lie on top of each other, the wall surface sits within a few kelvin
+of the steel cell next to the gas.
 
 ```
 cargo build --release -p foehncraft-cli

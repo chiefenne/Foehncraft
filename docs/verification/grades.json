@@ -1013,7 +1013,6 @@
     "gaps written"
    ],
    "gaps": [
-    "not run on the maintainer's machine yet (check command pending)",
     "one rank only; no moving or sliding mesh, no second phase",
     "uniform gas composition (local H2O/CO2 in BFB-3c)",
     "the wall's net flux is frozen between calls and linearised about the wall temperature of the last call",
