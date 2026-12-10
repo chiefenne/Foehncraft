@@ -409,8 +409,8 @@ the rate at which the transport changes it, c, as a constant forcing, and
 the flow takes the reactor's change less that transport, S = (z* − z^n)/Δt
 − c. When the flame is steady the reactor starts where reaction and
 transport balance and stays there, and the flow sees exactly the reaction
-rate: the same flame burns at **0.2044 m/s** with 40, 20 and 10 µs
-(0.20444, 0.20438 and 0.20436), 0.04 % over a factor of four in the step
+rate: the same flame burns at **0.2043 m/s** with 40, 20 and 10 µs
+(0.20439, 0.20433 and 0.20431), 0.04 % over a factor of four in the step
 and within 0.5 % of the 0.205 m/s that Lie reaches only at a zero step. The lean flame at φ =
 0.5 of stage H0 (`flame_hydrogen_air_lean_konnov.toml`, 20 µm cells) burns
 at **0.47329, 0.47337 and 0.47340 m/s** with 20, 10 and 5 µs (Lie: 0.429,
@@ -480,8 +480,8 @@ estimates the transport); the forcing is constant over the step, so a
 front that moves fast still carries an error of the order of the change of
 its transport over a step: in the cellular flame with 40 µs steps the
 radicals ahead of a trough that recedes fast undershoot zero by up to 3 %
-of their peak, and once the cells are large about 14 cells per step take
-the reactor alone (7·10⁻⁴ of the cell steps, CHM002; with 20 µs steps the
+of their peak, and once the cells are large about 15 cells per step take
+the reactor alone (8·10⁻⁴ of the cell steps, CHM002; with 20 µs steps the
 undershoot stays below 0.4 % and no cell fell back in the steps counted,
 so the cellular case of H1 runs with 20 µs); a model problem with stiff
 transport and stiff chemistry decays more slowly than with Lie. The
@@ -492,7 +492,10 @@ of ρY and the face density of the face composition in the low-Mach forms
 (merged 2026-12-09) moved the planar flame at φ = 0.4 from 0.2057 to
 0.2044 m/s and the lean flame at φ = 0.5 from 0.4744 to 0.4734 m/s; the
 numbers and the picture of this entry are those after it (run again on
-2026-12-10).
+2026-12-10). The planar flame at φ = 0.4 then took the strictly bounded
+limiter of the cellular flame (`limiter_epsilon = 0`, [gallery
+hydrogen-cellular-flame-h1](#hydrogen-cellular-flame-h1)): 0.2043 m/s,
+0.02 % slower; the moving fronts and Lie's speeds kept their numbers.
 
 Files: `output/<case>/chemistry.csv` as before. [Recipe
 balanced-splitting](../recipes/species.md#balanced-splitting), the picture
@@ -531,7 +534,7 @@ on the upper flank and are carried along it into the trough (32 to 40 ms).
 
 **How fast it burns.** The planar flame of the same mixture, cells and
 time step (`flame_hydrogen_air_phi04_konnov.toml`, one dimension) burns at
-0.2044 m/s with a thermal thickness of 0.67 mm and ends at 1428 K, its
+0.2043 m/s with a thermal thickness of 0.67 mm and ends at 1428 K, its
 adiabatic temperature (1427 K at the Gibbs equilibrium); the published
 simulations of this mixture use 0.20 m/s (code-to-code, D201: context, not
 a band). Over 12 to 40 ms the cellular front consumes fuel at **0.556 m/s,
@@ -543,7 +546,7 @@ bulges gather more fuel than the mixture brings. With 40 µs steps the same
 run follows the 20 µs run to 0.4 % over 12 to 26 ms (0.545 against
 0.543 m/s); at 34 ms its large cell splits, which the 20 µs run has not
 done by 40 ms, the front shortens from 2.1 to 1.4 channel widths, and the
-mean over 12 to 40 ms falls to 0.515 m/s (7 % below): the step moves the
+mean over 12 to 40 ms falls to 0.516 m/s (7 % below): the step moves the
 time of a split, and a 40 ms window does not average over many of them.
 
 **What the coupling does.** With Lie splitting (the reactor alone over
@@ -557,9 +560,9 @@ atomic hydrogen stood below zero at up to half its peak in 400 to 2100
 cells ahead of the troughs; two passes and the unclipped start remove both
 ([gallery balanced-splitting](#balanced-splitting)). With 40 µs steps,
 once the cells are large (troughs that recede fast, pockets of fresh gas
-that pinch off), about 14 cells of every step still overdrew a radical and
-took the reactor alone (7·10⁻⁴ of the cell steps, CHM002), and atomic
-hydrogen stood below −10⁻⁶ in up to 60 cells (2.7 % of its peak); with
+that pinch off), about 15 cells of every step still overdrew a radical and
+took the reactor alone (8·10⁻⁴ of the cell steps, CHM002), and atomic
+hydrogen stood below −10⁻⁶ in up to 74 cells (2.7 % of its peak); with
 20 µs none did, so the case runs with 20 µs. Over 2 to 4 ms, before the
 first split, the two steps burn within 0.3 % (0.552 and 0.551 m/s; one
 pass: 1.6 %).
@@ -569,14 +572,14 @@ their inflow and its burnt gas ends at the adiabatic temperature. The
 cellular front closes the element accounts of its last step to 5·10⁻⁸ of
 the element flow and the mass of every step after the first to below
 7·10⁻⁷; its forced reactors fell back to the reactor alone in none of the
-cell steps counted (the first 4 ms in the check, 10 to 40 ms of the run,
-31.8 million), and no radical stood below −10⁻⁶ in any written field
-(atomic hydrogen at most −6·10⁻⁷, 0.4 % of its peak). Water does: in the
-cold gas at the foot of the front it dips to −1.4·10⁻⁵ in 78 cells at
-40 ms (first below −10⁻⁶ at 10 ms, growing from 30 ms on), below the
-−10⁻⁵ that `hydrogen_h1.py --full` allows at the end of the run, so that
-step fails until it is cured (see below). The cellular front burns faster than the planar flame of the same numerics,
-the signature of the thermodiffusive instability. `python3
+37.8 million cell steps counted (all of the run but the first ten steps of
+each of its three parts), and no species stood below −10⁻⁶ in any written
+field: atomic hydrogen at most −5.5·10⁻⁷, 0.4 % of its peak, and water,
+whose tail in the cold gas at the foot of the front dipped to −1.4·10⁻⁵
+by 40 ms before the limiter of the species was made strictly bounded
+(below), stays at zero. The cellular front burns faster than the planar
+flame of the same numerics, the signature of the thermodiffusive
+instability. `python3
 tools/check/hydrogen_h1.py` runs the planar flame, a strip of the flame
 shifted across the periodic pair, and the first 4 ms of the cellular one
 (`--full`: the whole run and the two pictures).
@@ -589,11 +592,8 @@ thicknesses, where the published simulations use about 100 (62 mm, about
 70 hours here on three cloud cores), so from about 20 ms the period holds
 one cell and cuts the largest; 40 ms, about 12 flame times, where the
 published runs average over 50 and more: the means over 12 to 26 and 26 to
-40 ms differ by 5 %; water dips below zero ahead of the front (above; the
-explicit drift part of the mixture-averaged diffusion, Y_k ∇ln W̄ and the
-correction velocity, takes the mean of the two cells at a face, which can
-draw more from a cell than it holds where the water front ends); the GPU
-reactor has no forcing yet, so the case runs on CPU threads; no measured band (the cell sizes and speeds of lean
+40 ms differ by 5 %; the GPU reactor has no forcing yet, so the case
+runs on CPU threads; no measured band (the cell sizes and speeds of lean
 hydrogen flames are published from simulations). The cellular Bunsen tip
 and the rich–lean comparison of the plan are not built yet.
 
@@ -602,6 +602,22 @@ moved the planar flame from 0.2057 to 0.2044 m/s and the cellular front
 over 12 to 40 ms from 0.557 to 0.556 m/s (2.71 to 2.72 times the planar
 flame); the runs, numbers and pictures of this entry are those after it
 (run again on 2026-12-10).
+
+**The limiter of the species.** The vertex limiter of the convection
+(`[solver.scalar] limiter = "mlp"`) lets smooth extrema pass within ε, by
+default 1 % of a field's range over the domain, the value that keeps
+steady runs converging. For water, whose range here is 0.1, that is
+10⁻³, far above its tail in the cold gas ahead of the front: there the
+reconstruction carried more water out of a cell than it held, and the
+tail dipped below zero from 10 ms on, to −1.4·10⁻⁵ in 78 cells at 40 ms
+(−3.3·10⁻⁵ with 40 µs steps). Both H1 cases now take `limiter_epsilon =
+0`, the strictly bounded limiter: continued from the state at 40 ms the
+dip is gone within 1 ms, at the same cost and the same burning speed to
+10⁻⁵, and the whole run again burns at 0.556 m/s over 12 to 40 ms, 2.72
+times the planar flame, which itself burns 0.02 % slower (0.2043 m/s).
+The H0 flames keep the default (0.002 % on the stoichiometric flame).
+The drift part of the mixture-averaged diffusion was suspected first; a
+face value bounded by the cell it drains changed nothing.
 
 Files: `output/<case>/chemistry.csv`, `fields_<step>.vtkhdf` every 100
 steps (2 ms) with `temperature`, `heat_release_rate` and every

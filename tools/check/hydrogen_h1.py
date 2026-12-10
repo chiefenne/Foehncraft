@@ -65,15 +65,15 @@ EARLY_GAIN = 1.5
 # 20 steps, while the front forms from the start fields (6e-4 before the
 # ledger booked the storage of a cell at first order as its row takes it).
 # Those of a step of the cellular flame close to 6e-9 of the element
-# flow at 4 ms and 5e-8 at 40 ms with the 20 us of the case (2e-7 at
-# 20 ms; 1.8e-8 at 40 ms with 40 us) (the rest is the residual of the
+# flow at 4 ms and 5e-8 at 40 ms with the 20 us of the case (7e-8 at
+# 16 ms; 4e-8 at 40 ms with 40 us) (the rest is the residual of the
 # eight outer iterations; 5e-12 with 24; numbers of 2026-12-10)
 ELEMENTS = 1e-8
 START_ELEMENTS = 1e-5
 CELL_ELEMENTS = 1e-4
 # a forced reactor that fails or ends below zero takes the reactor alone in
-# that pass (with 40 us steps about 14 cells of every step late in the
-# 40 ms run, 7e-4 of the cell steps; with the 20 us of the case none);
+# that pass (with 40 us steps about 15 cells of every step late in the
+# 40 ms run, 8e-4 of the cell steps; with the 20 us of the case none);
 # allowed up to 1e-4 of the cell steps (above that the run warns, CHM002)
 FALLBACKS = 1e-4
 # no mass fraction below zero by more than this at the end of a run: the
@@ -83,10 +83,10 @@ FALLBACKS = 1e-4
 # peak, in 400 to 2100 cells ahead of the troughs of the cellular flame).
 # What is left ahead of a trough that recedes fast is up to 4e-6, 2.7 % of
 # the peak of atomic hydrogen, with 40 us steps, and below 1e-6 (0.4 %)
-# with the 20 us of the case. Water dips further in the cold gas at the
-# foot of the front: -1.4e-5 at 40 ms with 20 us (-3.3e-5 at 34 ms with
-# 40 us), so the 40 ms step of --full fails until that is cured (see the
-# gaps of chemistry.hydrogen in docs/verification/features.toml)
+# with the 20 us of the case. Water stays at zero: with the default
+# limiter epsilon (1 % of a field's range) its tail in the cold gas at
+# the foot of the front dipped to -1.4e-5 by 40 ms; the cases take the
+# strictly bounded limiter, [solver.scalar] limiter_epsilon = 0
 UNDERSHOOT = 1e-7
 CELL_UNDERSHOOT = 1e-5
 
