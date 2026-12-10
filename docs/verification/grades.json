@@ -769,6 +769,19 @@
    "range": {}
   },
   {
+   "id": "scalar.passive-variable-density",
+   "title": "Passive scalars with a variable density: mean age, exposure, Danckwerts inlet",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "mean values only: the distribution per gas parcel follows in BFB-6",
+    "not yet with solid regions or the all-speed form"
+   ],
+   "range": {}
+  },
+  {
    "id": "scalar.turbulent-prandtl",
    "title": "Turbulent Prandtl number (constant, Kays–Crawford)",
    "grade": "partial",

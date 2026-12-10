@@ -941,6 +941,20 @@ evidence = [
 ]
 
 [[feature]]
+id = "scalar.passive-variable-density"
+area = "Heat and passive scalars"
+title = "Passive scalars with a variable density: mean age, exposure, Danckwerts inlet"
+switch = "[scalars.<name>] with [energy] variable density; source reads T and scalars; convective_only"
+evidence = [
+  { kind = "exact", case = "furnace_staged_freeboard_age", what = "mass-weighted mean age at the furnace exit 2.3595 s against Σ ρV/ṁ = 2.3596 s; share of staged air 0.75993 against ṁ_air/ṁ = 0.75990", doc = "docs/gallery/scalars.md#furnace-age-bfb1-how-long-the-gas-stays-in-a-staged-furnace-and-how-long-above-850-c" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/variable_density.rs::mean_age_follows_the_expanding_gas", what = "the mean age of an expanding gas" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/variable_density.rs::uniform_scalar_stays_uniform_in_an_expanding_gas", what = "a uniform scalar stays uniform while the gas expands" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/variable_density.rs::convective_only_inlet_keeps_the_age_balance", what = "the Danckwerts inlet keeps the age balance" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/variable_density.rs::exposure_source_reads_the_temperature", what = "a source that reads the temperature" },
+]
+gaps = ["mean values only: the distribution per gas parcel follows in BFB-6", "not yet with solid regions or the all-speed form"]
+
+[[feature]]
 id = "scalar.turbulent-prandtl"
 area = "Heat and passive scalars"
 title = "Turbulent Prandtl number (constant, Kays–Crawford)"

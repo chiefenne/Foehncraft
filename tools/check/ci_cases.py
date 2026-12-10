@@ -66,6 +66,9 @@ FLOW = {
         "ranks_water_if97_channel",
         # moved from linux-3 to balance the sets (2026-11-26)
         "channel_heated_periodic", "spray_two_way",
+        # residence time and exposure scalars of a staged furnace freeboard
+        # (step 35, BFB-1; 3000 iterations, about two minutes)
+        "furnace_staged_freeboard_age",
     ],
     "linux-3": [
         # batch PR 392: fog

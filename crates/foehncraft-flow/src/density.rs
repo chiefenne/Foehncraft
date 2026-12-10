@@ -875,43 +875,48 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                 .keys()
                 .all(|k| *k == z || *k == c || ch.transported.values().any(|s| s == k))
     });
-    let unsupported = if !case.scalars.is_empty() && !table_scalars {
-        Some("passive scalars")
-    } else if case.run.restart.is_some() && case.time.is_none() && !compressible {
-        // (a transient restart file holds p₀, the mass and the density
-        // of the time levels, engine stage EN1; the all-speed form
-        // continues a steady run as well, step 33 stage AS4c)
-        Some("a restart of a steady run")
-    } else if compressible && case.boundary.values().any(|b| b.is_periodic()) {
-        Some("a periodic mesh")
-    } else if case.boundary.values().any(|b| {
-        matches!(
-            b,
-            crate::bc::BoundaryCondition::Periodic {
-                mass_flow,
-                pressure_gradient,
-                ..
-            } if mass_flow.is_some() || pressure_gradient.is_some()
-        )
-    }) {
-        // (a periodic pair without a driving, such as the sides of a
-        // channel, runs: the host loops count a periodic face once)
-        Some("a periodic pair with a driving (`mass_flow` or `pressure_gradient`)")
-    } else if case
-        .boundary_energy
-        .values()
-        .any(|t| t.periodic == Some(crate::scalar::PeriodicMode::HeatFlux))
-    {
-        Some("a periodic pair in the heat-flux mode (`periodic = \"heat-flux\"`)")
-    } else if case.boundary.values().any(|b| b.is_convective_outlet()) {
-        Some("a convective outlet")
-    } else if case.boundary.values().any(|b| b.has_wall_mass_flux()) {
-        Some("a wall with a mass flux")
-    } else if !case.mrf.is_empty() || !case.sliding.is_empty() {
-        Some("a rotating zone")
-    } else {
-        None
-    };
+    // other passive scalars (mean age, exposure; step 35, BFB-1a) run with
+    // the low-Mach form of one fluid region; not yet with solid regions
+    // (the energy view of CHT) or the all-speed form
+    let unsupported =
+        if !case.scalars.is_empty() && !table_scalars && (compressible || !case.regions.is_empty())
+        {
+            Some("passive scalars with solid regions or the all-speed form")
+        } else if case.run.restart.is_some() && case.time.is_none() && !compressible {
+            // (a transient restart file holds p₀, the mass and the density
+            // of the time levels, engine stage EN1; the all-speed form
+            // continues a steady run as well, step 33 stage AS4c)
+            Some("a restart of a steady run")
+        } else if compressible && case.boundary.values().any(|b| b.is_periodic()) {
+            Some("a periodic mesh")
+        } else if case.boundary.values().any(|b| {
+            matches!(
+                b,
+                crate::bc::BoundaryCondition::Periodic {
+                    mass_flow,
+                    pressure_gradient,
+                    ..
+                } if mass_flow.is_some() || pressure_gradient.is_some()
+            )
+        }) {
+            // (a periodic pair without a driving, such as the sides of a
+            // channel, runs: the host loops count a periodic face once)
+            Some("a periodic pair with a driving (`mass_flow` or `pressure_gradient`)")
+        } else if case
+            .boundary_energy
+            .values()
+            .any(|t| t.periodic == Some(crate::scalar::PeriodicMode::HeatFlux))
+        {
+            Some("a periodic pair in the heat-flux mode (`periodic = \"heat-flux\"`)")
+        } else if case.boundary.values().any(|b| b.is_convective_outlet()) {
+            Some("a convective outlet")
+        } else if case.boundary.values().any(|b| b.has_wall_mass_flux()) {
+            Some("a wall with a mass flux")
+        } else if !case.mrf.is_empty() || !case.sliding.is_empty() {
+            Some("a rotating zone")
+        } else {
+            None
+        };
     if let Some(what) = unsupported {
         return Err(diag::err(
             Diagnostic::new(

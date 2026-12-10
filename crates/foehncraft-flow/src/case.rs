@@ -1659,6 +1659,7 @@ impl FlowCase {
             &self.boundary,
             &self.solver.scalar,
             &env,
+            self.energy.is_some(),
             transient,
         )?;
         crate::energy::validate(self, &env)?;
