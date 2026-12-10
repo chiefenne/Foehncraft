@@ -796,12 +796,14 @@ the margin as a screening value, not as a guarantee.
 lean hydrogen flame (φ 0.5) into a cold tube of 4 mm with chemistry in
 every cell; `--set constants.U=...` sets the bulk velocity:
 
-    target/release/foehn flow examples/cases/flow/flashback_hydrogen_tube_konnov.toml --out output/tube_u020 --set constants.U=0.2
+    target/release/foehn flow examples/cases/flow/flashback_hydrogen_tube_konnov.toml --out output/flashback_hydrogen_tube_konnov_u035
+    target/release/foehn flow examples/cases/flow/flashback_hydrogen_tube_konnov.toml --out output/flashback_hydrogen_tube_konnov_u070 --set constants.U=0.7
+    target/release/foehn flow examples/cases/flow/flashback_hydrogen_tube_konnov.toml --out output/flashback_hydrogen_tube_konnov_u140 --set constants.U=1.4
     python3 -m tools.plot.hydrogen_flashback output/img output
 
-(the plot reads the runs named `flashback_hydrogen_tube_konnov_u020`,
-`_u035`, `_u050` below the folder given). About 25 minutes per run on
-four cores.
+(the plot reads the runs named `flashback_hydrogen_tube_konnov_u035`,
+`_u070`, `_u140` below the folder given). About 40 minutes per run on
+four cores (6 ms in steps of 10 µs).
 
 **Check it.** `python3 tools/check/hydrogen_flashback.py` runs the field's
 tests, the flamelet and the tube at three velocities and judges the wall

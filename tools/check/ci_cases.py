@@ -200,7 +200,7 @@ ARGS = {
     F + "jet_flame_hydrogen_nox_table.toml": ["--set", "solver.max_iterations=500"],
     # the turbulent lean hydrogen slot flame (H5): 300 of its 2000 iterations, about a minute
     F + "slot_flame_hydrogen_lean_table.toml": ["--set", "solver.max_iterations=300"],
-    # the flashback tube (H7): 50 of its 750 steps (1 ms, the front curves), about 2 minutes
+    # the flashback tube (H7): 50 of its 600 steps (0.5 ms, the front starts to curve), about 2 minutes
     F + "flashback_hydrogen_tube_konnov.toml": ["--set", "time.steps=50"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],

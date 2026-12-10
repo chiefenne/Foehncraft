@@ -330,3 +330,26 @@ Ka of the cells below 0.12; the table's own source does not settle
 reachable from the cloud; a swirl wedge needs the swirl velocity, which
 the wedge boundaries of the plane solver do not carry), the heat-loss
 axis, H cross-diffusion, the leading point at the edge of a PDF of Z.
+
+**H7, boundary layer flashback (2026-12-10, branch
+`hydrogen-flashback-h7`; D436 (a), the RANS criterion and laminar
+resolved flashback now, turbulent flashback with LES later).** The derived
+field `flashback` writes the velocity gradient at every wall, g_w =
+|τ_w|/μ, and its margin to the critical gradient of Lewis & von Elbe,
+g_c = S_L²/(Pe_p α), Pe_p = 10 (Kalantari & McDonell 2017: Pe_flow =
+Pe_flame²/80 for tube burners); `foehn chemistry flamelet` prints α and
+g_c (φ 0.5: S_L 0.474 m/s, α 31.9 mm²/s, g_c 705 1/s). Resolved laminar
+flashback: lean hydrogen–air (φ 0.5) in a cold 4 mm tube, konnov-h2 in
+every cell with mixture-averaged diffusion, Soret and balanced splitting.
+Numbers: wall gradient 8 U/D within 0.03 %; at the criterion's critical
+bulk velocity 0.35 m/s the flame runs upstream at 0.42 m/s (edge at
+0.6 to 0.8 mm from the wall, about 1.7 S_L against the fresh gas,
+1660 K above the adiabatic 1644 K); at 1.4 m/s it is carried downstream
+at 0.84 m/s; §MID_REQ§ Finding: the criterion with the planar S_L is not
+conservative for lean hydrogen (Lewis number about 0.3: the curved edge
+burns faster than the planar flame), as the literature reports; a
+premixer of lean hydrogen needs a margin well above 1 or a criterion with
+the flame's stretch. Gaps: turbulent flashback (LES, L39), measured limits
+(the lean hydrogen tube data we could read are graphical only; the NACA
+reports host was not reachable), the leading-point speed of H5 in the
+criterion, heated walls, confined-duct pressure gradients, a second mesh.

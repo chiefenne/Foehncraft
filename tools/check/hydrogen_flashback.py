@@ -3,10 +3,10 @@ H7): the derived field `flashback` (the velocity gradient of the flow at
 the wall and its margin to the critical gradient of Lewis and von Elbe),
 the critical gradient of a lean hydrogen-air flame from the flamelet
 solver, and a lean hydrogen flame in a cold tube with chemistry in every
-cell at three bulk velocities, one below and one above the critical
-velocity of the criterion.
+cell at three bulk velocities: at the critical velocity of the criterion
+and at two and four times it.
 
-    python3 tools/check/hydrogen_flashback.py        # about 50 minutes after the build
+    python3 tools/check/hydrogen_flashback.py        # about 2 hours after the build
 
 It builds foehn, runs the tests of the derived field (exact on the Couette
 flow of every cell type; the keys), solves the freely propagating flame at
@@ -25,16 +25,19 @@ build and then only the steps whose name contains one of the words
 
 Judged, never against stored results: the derived field gives the wall
 gradient 8 U/D of the parabolic inflow of the tube within 2 % (+0.03 %
-when built) and the margin g_w/g_c from it; each tube run keeps its hydrogen atoms (1e-4 of
-the inflow) and has no failed reactor; at the low velocity (margin 0.57)
-the flame runs upstream along the wall, at the high one (margin 1.42) it is
-carried downstream, and the speed of its leading point falls with the
-velocity. The critical velocity where the leading point stands still,
-interpolated between the runs, and the Peclet number Pe_p that the
-criterion would need to give it are shown, not judged: the criterion's
-Pe_p = 10 is a fit to the scatter of tube burner data, and lean hydrogen
-(Lewis number below one) is known to flash back at higher velocities than
-its laminar speed alone predicts.
+when built) and the margin g_w/g_c from it; each tube run keeps its
+hydrogen atoms (1e-4 of the inflow) and has no failed reactor; at the
+criterion's critical velocity (margin 1) the lean flame runs upstream
+along the wall: hydrogen diffuses faster than heat (Lewis number about
+0.3), so the curved, stretched leading edge near the wall burns faster
+than the planar S_L the criterion is built on; at four times the
+criterion's gradient it is carried downstream, and the speed of its
+leading point rises with the velocity. The critical velocity where the
+leading point stands still, interpolated between the runs, and the
+Peclet number Pe_p that the criterion would need to give it are shown,
+not judged: Pe_p = 10 is a fit to the scatter of tube burner data of
+many fuels, and there is no measured flashback limit of this mixture
+in this tube to judge against.
 """
 
 import json
@@ -58,13 +61,16 @@ only = []  # with --only: words, one of which the name of a step must contain
 FOEHN = ""
 
 # the tube (examples/cases/flow/flashback_hydrogen_tube_konnov.toml):
-# diameter 4 mm, 12 mm long, fields every 1 ms of the 15 ms
+# diameter 4 mm, 12 mm long, 10 us steps, fields every 1 ms of the 6 ms
 D = 0.004
 LENGTH = 0.012
-DT_FIELDS = 1.0e-3
 # the bulk velocities of the three runs (m/s): margins 8 U/D/g_c of about
-# 0.57, 0.99 and 1.42 with g_c = 705 1/s of the flamelet at phi 0.5
-VELOCITIES = (0.20, 0.35, 0.50)
+# 1, 2 and 4 with g_c = 705 1/s of the flamelet at phi 0.5
+VELOCITIES = (0.35, 0.70, 1.40)
+# the time step of the case (s): with 20 us the forced reactors of the
+# cells the front crosses near the cold wall fell back to the reactor alone
+# in 1.6e-4 (0.7 m/s) and 1.6e-3 (1.4 m/s) of the cell steps (CHM002)
+DT = 1.0e-5
 # the leading point of the flame: the most upstream cell hotter than the
 # middle of the fresh (298 K) and burnt (1644 K) temperatures
 T_MID = 971.0
@@ -186,7 +192,7 @@ def internal(h):
     return g if "Points" in g else g["internal"]
 
 
-def leading_points(folder):
+def leading_points(folder, dt=2.0e-5):
     """(t, x of the leading point) of every fields file of a tube run; x is
     the tube length once no cell is hotter than T_MID."""
     import h5py
@@ -200,7 +206,7 @@ def leading_points(folder):
             t = g["CellData"]["temperature"][:]
             x = centroids(g)[:, 0]
         hot = t > T_MID
-        out.append((n * 2.0e-5, float(x[hot].min()) if hot.any() else LENGTH))
+        out.append((n * dt, float(x[hot].min()) if hot.any() else LENGTH))
     return out
 
 
@@ -253,14 +259,14 @@ def problems_of(result):
 RUNS = {}
 
 
-def tube(name, u_bulk, expect):
+def tube(name, u_bulk, expect, dt):
     """The judge of a tube run; `expect` is "upstream", "downstream" or None."""
 
     def judge(status, out, err):
         folder = WORK / name
         result = json.loads((folder / "flow.json").read_text())
         problems = problems_of(result)
-        points = leading_points(folder)
+        points = leading_points(folder, dt)
         speed = lead_speed(points)
         h = elements(folder)
         gw, margin, exact = wall_gradient(folder, u_bulk)
@@ -362,7 +368,7 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     print(
         "Boundary layer flashback check (reacting flows, stage H7). "
-        f"Logs and results: {shown(WORK)}/. About 50 minutes after the build.\n"
+        f"Logs and results: {shown(WORK)}/. About 2 hours after the build (three tube runs of about 40 minutes).\n"
     )
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
         step(
@@ -380,7 +386,7 @@ def main():
             step(
                 f"tube, U {u:g} m/s",
                 [FOEHN, "flow", f"{CASES}/flow/{TUBE}.toml", "--out", str(WORK / name), "--set", f"constants.U={u}"],
-                tube(name, u, expect),
+                tube(name, u, expect, DT),
             )
         step("critical velocity", None, critical)
         step(

@@ -13,6 +13,7 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | hydrogen-flamelet-tables-h2 | [Hydrogen flamelet tables: a lean flame in seconds and the DLR H3 jet flame with a diffusion table](#hydrogen-flamelet-tables-h2) | H2 (D360, D364, D365, D433) | `foehn chemistry flamelet`, `foehn chemistry table`, `[table]`, `[chemistry] interaction = "table"`, `table`, `mixture_fraction`, `progress` |
 | hydrogen-nitric-oxide-h4 | [Nitric oxide of a hydrogen jet flame, carried by its own equation with the flamelets' production and destruction](#hydrogen-nitric-oxide-h4) | H4 (D435) | `[table] transported_species`, `[chemistry] transported`, mechanism `konnov-nh3` in a table |
 | hydrogen-lean-premixed-h5 | [A turbulent lean hydrogen slot flame: the stretch of the cells and the leading-point flame speed](#hydrogen-lean-premixed-h5) | H5 (D433) | `[chemistry] karlovitz`, `progress_source = "flame-speed"`, `[chemistry.turbulent_flame_speed]`, fields `karlovitz`, `turbulent_flame_speed` |
+| hydrogen-flashback-h7 | [Lean hydrogen flashes back along a cold wall: the critical gradient of Lewis and von Elbe against a flame with chemistry in every cell](#hydrogen-flashback-h7) | H7 (D436) | `[output] derived = ["flashback"]`, `[output.flashback]`, fields `wall_velocity_gradient`, `flashback_margin`, `foehn chemistry flamelet` (fresh-gas diffusivity, critical gradient) |
 | 351 | [A piloted turbulent jet flame with the eddy dissipation concept and model](#turbulent-flames) | SF3 | `[chemistry] interaction` (`edc`, `edm`), `[chemistry.edc]`, `[chemistry.edm]`, `update_every`, `relaxation`, fields `heat_release_rate`, `fine_structure_fraction`, `fine_structure_time` |
 
 ---
@@ -828,6 +829,74 @@ demonstration). Tables run on one rank on the CPU.
 [Recipe hydrogen-lean-premixed-h5](../recipes/species.md#hydrogen-lean-premixed-h5),
 case in the [catalogue](../cases/flow.md), image by
 `tools/plot/hydrogen_premixed.py`, check `python3 tools/check/hydrogen_premixed.py`.
+
+---
+
+<a id="hydrogen-flashback-h7"></a>
+## hydrogen-flashback-h7. Lean hydrogen flashes back along a cold wall: the critical gradient of Lewis and von Elbe against a flame with chemistry in every cell
+
+<img src="../figures/gallery/hydrogen_flashback_tube.png" alt="§ALT§">
+
+A premixed flame can run upstream into its premixer along a wall, where
+the flow is slow. Stage H7 brings the classic criterion as a field of the
+walls and a flame with chemistry in every cell that does it:
+
+- **the derived field `flashback`** writes on every wall the velocity
+  gradient of the flow at the wall, g_w = |τ_w|/μ (u_τ²/ν of the viscous
+  sublayer under a wall function), and its margin g_w/g_c to the critical
+  gradient of Lewis & von Elbe (1943, *J. Chem. Phys.* 11:75),
+  g_c = S_L/δ_p = S_L²/(Pe_p α) with the penetration distance
+  δ_p = Pe_p α/S_L and Pe_p = 10, the tube burner correlation
+  Pe_flow = Pe_flame²/80 (Kalantari & McDonell 2017, *Prog. Energy
+  Combust. Sci.* 61:249): below 1 the criterion expects flashback;
+- **`foehn chemistry flamelet`** prints the thermal diffusivity of the
+  fresh gas and g_c of a freely propagating flame. Lean hydrogen–air at
+  φ = 0.5 (`flamelet_hydrogen_air_phi05_konnov.toml`): S_L = 0.474 m/s,
+  α = 31.9 mm²/s, g_c = 705 1/s.
+
+**The tube.** `flashback_hydrogen_tube_konnov.toml` puts this mixture
+into a cold tube of 4 mm (wall at 298 K, a 2° wedge, 30 × 180 cells of
+0.067 mm, 6.5 across the flame's thermal thickness of 0.43 mm) with the
+parabolic profile of a developed laminar flow, chemistry in every cell
+(konnov-h2, mixture-averaged diffusion with Soret, balanced splitting) and
+a flat flame front at 6 mm to start. In this tube the wall gradient is
+8 U/D, so the criterion's critical bulk velocity is U_c = g_c D/8 =
+0.35 m/s. The derived field gives 8 U/D on the wall at the inflow within
+0.03 %.
+
+**What the flame does.** At the criterion's critical velocity the flame
+does not stand still: within 2 ms it curves into the flow, its centre
+falls behind and its edge some 0.6 mm from the wall leads; the edge burns
+at about 1.7 times S_L against the fresh gas and reaches 1660 K, above
+the adiabatic 1644 K, because hydrogen diffuses into the curved edge
+faster than heat leaves it (Lewis number about 0.3). The whole flame runs
+upstream at a steady 0.42 m/s. At four times the criterion's gradient
+(1.4 m/s) it is carried downstream at 0.84 m/s. §MID§ The criterion would
+need Pe_p ≈ §PE§ in place of 10 to give this limit: a criterion built on
+the planar speed S_L is not conservative for lean hydrogen. This is the
+known trouble of the criterion with hydrogen; the literature finds Lewis
+number and stretch effects at the flame's leading edge that S_L does not
+carry (for example the FGM study of arXiv 2406.09727 with preferential
+diffusion), and measured flashback limits of lean hydrogen in tubes are
+graphical only in the sources we could read.
+
+**Use it.** For a premixer: the cold flow with `derived = ["flashback"]`
+and g_c from the flamelet, the walls coloured by the margin, and for lean
+hydrogen a margin well above 1 (here the flame needed §FACTOR§ times the
+criterion's gradient). Turbulent boundary layers need higher gradients
+still (Fine 1957, NACA TN 3977: about three times the laminar ones for
+hydrogen): give the critical gradient directly there.
+
+**What it does not do yet.** Turbulent flashback (LES, D436 later), the
+measured flashback limits of a burner, a criterion with the flame's
+stretch (the leading-point speed of stage H5 in place of S_L), heated
+walls and the adverse pressure gradient ahead of a flame in a confined
+duct; one mesh only (6.5 cells across the thermal thickness).
+
+[Recipe hydrogen-flashback-h7](../recipes/species.md#hydrogen-flashback-h7),
+cases in the catalogue ([flow](../cases/flow.md), [chemistry](../cases/chemistry.md)),
+image by `tools/plot/hydrogen_flashback.py`, check
+`python3 tools/check/hydrogen_flashback.py`.
 
 ---
 

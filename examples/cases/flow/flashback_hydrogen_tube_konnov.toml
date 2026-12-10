@@ -7,7 +7,7 @@
 # tube is a 2 degree wedge about its axis.
 #
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/flashback_hydrogen_tube_konnov.toml
-#   ... --set constants.U=0.6     # another bulk velocity (m/s)
+#   ... --set constants.U=0.7     # another bulk velocity (m/s)
 #
 # Hydrogen and air at phi = 0.5 (17.4 % H2 by volume), 298 K and 1 atm
 # enter a tube of 4 mm diameter at x = 0 with the parabolic profile
@@ -18,7 +18,7 @@
 # expansion of the front). The front curves into the flow within a few
 # milliseconds; near the wall, where the flow is slow, it either creeps
 # upstream (flashback) or the whole flame is carried to the outlet. The
-# fields every millisecond show where it is.
+# fields every millisecond (every 100 steps) show where it is.
 #
 # The criterion of Lewis & von Elbe (1943): flashback where the velocity
 # gradient at the wall, 8 U/D in a tube, is below g_c = S_L/delta_p, the
@@ -33,10 +33,14 @@
 # below 1 the criterion expects flashback.
 #
 # Cells of 0.067 mm (6.5 across the thermal thickness, as the cellular
-# flame of stage H1 with 7) and 20 us steps with balanced splitting
-# (`[chemistry] splitting = "balanced"`): about 15 minutes for the 15 ms
-# on four cores. tools/check/hydrogen_flashback.py runs three bulk
-# velocities around U_c and finds where the front stands still.
+# flame of stage H1 with 7) and 10 us steps with balanced splitting
+# (`[chemistry] splitting = "balanced"`): about 40 minutes for the 6 ms
+# on four cores. With 20 us steps 1.6e-4 of the forced reactors fell back
+# to the reactor alone at 0.7 m/s and 1.6e-3 at 1.4 m/s (CHM002: the
+# front crosses a cell in too few steps where it meets the cold wall).
+# tools/check/hydrogen_flashback.py runs 0.35, 0.7 and 1.4 m/s: at the
+# criterion's U_c the lean flame runs upstream, at 4 U_c it is carried
+# downstream, and the critical velocity of the resolved flame lies between.
 
 case_format = "0.7"
 
@@ -120,10 +124,10 @@ type = "wedge"
 
 [time]
 scheme = "bdf2"
-time_step = 2.0e-5
-# 8 ms, about 9 flame times (thermal thickness over S_L, 0.9 ms): the
+time_step = 1.0e-5
+# 6 ms, about 7 flame times (thermal thickness over S_L, 0.9 ms): the
 # front has its shape after about 2 ms and then moves at a steady speed
-steps = 400
+steps = 600
 
 [solver]
 outer_iterations = 8
@@ -137,7 +141,7 @@ limiter = "mlp"
 
 [output]
 wall_csv = false
-fields_every = 50
+fields_every = 100
 derived = ["flashback"]
 
 [output.flashback]

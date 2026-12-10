@@ -2,19 +2,19 @@
 (stage H7, gallery and recipe of flashback).
 
 hydrogen_flashback_tube.png: the temperature in the tube of 4 mm, mirrored
-about its axis, at 1, 5, 10 and 15 ms, below the critical bulk velocity of
-the criterion of Lewis and von Elbe (the flame creeps upstream along the
-cold wall) and above it (the flame is carried downstream), with the
+about its axis, at 1, 2, 4 and 6 ms, at the critical bulk velocity of the
+criterion of Lewis and von Elbe (the flame runs upstream along the cold
+wall) and at four times it (the flame is carried downstream), with the
 leading point (the most upstream cell above 971 K) of the three runs over
 time.
 
     pip install matplotlib h5py numpy
     python3 -m tools.plot.hydrogen_flashback OUT_DIR WORK
 
-where WORK holds the run folders flashback_hydrogen_tube_konnov_u020/,
-_u035/ and _u050/ (`foehn flow
+where WORK holds the run folders flashback_hydrogen_tube_konnov_u035/,
+_u070/ and _u140/ (`foehn flow
 examples/cases/flow/flashback_hydrogen_tube_konnov.toml --out WORK/<run>
---set constants.U=0.2`, 0.35 and 0.5), as tools/check/hydrogen_flashback.py
+--set constants.U=0.35`, 0.7 and 1.4), as tools/check/hydrogen_flashback.py
 leaves them in target/hydrogen-flashback-check. A missing run is left out.
 """
 import glob
@@ -32,10 +32,10 @@ import numpy as np
 from tools.plot.colormaps import RAINBOW
 
 TUBE = "flashback_hydrogen_tube_konnov"
-RUNS = [(0.20, "#1f77b4"), (0.35, "#2ca02c"), (0.50, "#d62728")]
-SHOWN = (0.20, 0.50)
-STEPS = (50, 250, 500, 750)
-DT = 2.0e-5
+RUNS = [(0.35, "#1f77b4"), (0.70, "#2ca02c"), (1.40, "#d62728")]
+SHOWN = (0.35, 1.40)
+STEPS = (100, 200, 400, 600)
+DT = 1.0e-5
 T_MID = 971.0
 LENGTH = 12.0  # mm
 RADIUS = 2.0  # mm
@@ -58,14 +58,24 @@ def snapshot(path):
     return cen[:, 0] * 1e3, np.hypot(cen[:, 1], cen[:, 2]) * 1e3, t
 
 
+def step_of(run):
+    """The time step of a run (s), from its resolved case file."""
+    with open(os.path.join(run, "case.resolved.toml")) as f:
+        for row in f:
+            if row.split("=")[0].strip() == "time_step":
+                return float(row.split("=")[1])
+    return DT
+
+
 def leading(run):
     """(t in ms, x of the leading point in mm) of every fields file."""
+    dt = step_of(run)
     out = []
     for path in sorted(glob.glob(os.path.join(run, "fields_*.vtkhdf"))):
         n = int(os.path.basename(path).split("_")[1].split(".")[0])
         x, _, t = snapshot(path)
         hot = t > T_MID
-        out.append((n * DT * 1e3, x[hot].min() if hot.any() else np.nan))
+        out.append((n * dt * 1e3, x[hot].min() if hot.any() else np.nan))
     return np.array(out)
 
 
@@ -78,7 +88,10 @@ def main(out, work):
     for j, u in enumerate(shown):
         for i, n in enumerate(STEPS):
             ax = fig.add_subplot(grid[i, j])
-            path = os.path.join(folder(work, u), f"fields_{n:06d}.vtkhdf")
+            run = folder(work, u)
+            dt = step_of(run) if os.path.isdir(run) else DT
+            n_run = round(n * DT / dt)
+            path = os.path.join(run, f"fields_{n_run:06d}.vtkhdf")
             if os.path.isfile(path):
                 x, r, t = snapshot(path)
                 X = np.concatenate([x, x])
