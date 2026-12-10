@@ -183,6 +183,14 @@ SLOW_TABLES: set[str] = set()
 # Cases whose expected exit code is not 0: the steady cylinder that sheds is
 # stopped by its diagnosis on purpose (D198, exit code 3 = stopped).
 EXPECTED_EXIT = {F + "cylinder_steady_diagnosis.toml": 3}
+# Cases cut short in CI whose only failed check may be the named one: the
+# coupled (pseudo-time) solver of the Burrows-Kurkov combustor (H6) closes
+# its mass balance only as it converges (net outflow -3.6e-4 of the largest
+# boundary flow after 40 iterations, -6.7e-6 after 500, below 1e-6 at the
+# 3000 of the gallery run); any other failed check still fails the step.
+ALLOWED_FAILURE = {
+    F + "supersonic_hydrogen_burrows_kurkov.toml": "net mass flow out of the domain",
+}
 # Extra arguments of a case in CI: the ECN Spray G run (1.2 ms, about 30
 # minutes on 4 threads) and the Spray A run (0.6 ms, about 30 minutes on 2
 # threads) run their first 0.1 ms there; the gallery has the whole runs.
@@ -207,7 +215,7 @@ ARGS = {
     F + "slot_flame_hydrogen_lean_table.toml": ["--set", "solver.max_iterations=300"],
     # the flashback tube (H7): 50 of its 600 steps (0.5 ms, the front starts to curve), about 2 minutes
     F + "flashback_hydrogen_tube_konnov.toml": ["--set", "time.steps=50"],
-    # the Burrows-Kurkov combustor (H6): 40 of its iterations (four chemistry renewals), about a minute
+    # the Burrows-Kurkov combustor (H6): 40 of its 3000 iterations (four chemistry renewals), about a minute
     F + "supersonic_hydrogen_burrows_kurkov.toml": ["--set", "solver.max_iterations=40"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
@@ -294,12 +302,36 @@ def check() -> int:
     return 0
 
 
+def _only_failure(output: str, allowed: str) -> bool:
+    """True when the run's list of failed checks holds the allowed one alone."""
+    lines = output.splitlines()
+    heads = [i for i, line in enumerate(lines) if line.strip().endswith("check(s) failed:")]
+    if not heads:
+        return False
+    failed = []
+    for line in lines[heads[-1] + 1 :]:
+        if not line.startswith("  ") or not line.strip():
+            break
+        failed.append(line)
+    return bool(failed) and all(allowed in line for line in failed)
+
+
 def run(name: str, foehn: str) -> int:
     status = 0
     for cmd, f in cases(name):
         print(f"::group::{cmd} {f}", flush=True)
         start = time.monotonic()
-        code = subprocess.run([foehn, *cmd.split(), f, *ARGS.get(f, [])], cwd=ROOT).returncode
+        command = [foehn, *cmd.split(), f, *ARGS.get(f, [])]
+        if f in ALLOWED_FAILURE:
+            done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
+            print(done.stdout, end="", flush=True)
+            print(done.stderr, end="", file=sys.stderr, flush=True)
+            code = done.returncode
+            if code == 2 and _only_failure(done.stdout + done.stderr, ALLOWED_FAILURE[f]):
+                print(f"{f}: only '{ALLOWED_FAILURE[f]}' failed, as expected of the short run")
+                code = 0
+        else:
+            code = subprocess.run(command, cwd=ROOT).returncode
         if code != EXPECTED_EXIT.get(f, 0):
             print(f"::error::{cmd} {f} failed (exit code {code})", flush=True)
             status = 1
