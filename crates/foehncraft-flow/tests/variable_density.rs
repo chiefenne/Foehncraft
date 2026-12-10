@@ -276,12 +276,8 @@ fn variable_density_settings_are_checked() {
         "[gravity]\nvector = [0.0, -9.81, 0.0]\n\n[buoyancy]\nmodel = \"boussinesq\"\n\n[energy]",
     ));
     assert_eq!(c, "ENE009", "{m}");
-    // not built yet: passive scalars
-    let (c, m) = refused(&duct.replace(
-        "[boundary.xmin]",
-        "[scalars.c]\ndiffusivity = 1e-3\ninitial = 0.0\n\n[boundary.xmin]",
-    ));
-    assert_eq!(c, "ENE006", "{m}");
+    // passive scalars run since step 35 (BFB-1a):
+    // passive_scalars_with_variable_density_are_accepted
 }
 
 /// V7c.4: the manufactured solution (ρ = 1/T, a divergence-free mass flux,
@@ -442,4 +438,43 @@ fn field_sources_are_checked() {
     t.push_str("\n[scalars.a]\ndiffusivity = 1e-6\nsource = \"agee + 1\"\n");
     let (code, msg) = refused(&t);
     assert!(msg.contains("agee"), "{code} {msg}");
+}
+
+/// Step 35, BFB-1: the Danckwerts inlet (`convective_only`). With a large
+/// diffusivity the age, zero at a plain `value` inlet, diffuses out
+/// through it; entering by convection only, ṁ τ_out is the mass Σ ρV of
+/// the duct to the solver tolerance.
+#[test]
+fn convective_only_inlet_keeps_the_age_balance() {
+    let run_age = |extra: &str| {
+        let mut t = text("vd_heated_duct.toml");
+        t.push_str(&format!(
+            "\n[scalars.age]\ndiffusivity = 0.05\nsource = 1.0\n\
+             [boundary.xmin.scalar.age]\nvalue = 0.0\n{extra}\
+             [solver.scalar]\ntolerance = 1e-10\nmax_iter = 500\nrelaxation = 1.0\nscheme = \"upwind\"\n"
+        ));
+        let rep = run_case(&parse(&t), "danckwerts");
+        let s = &rep.solves[0];
+        let age = s.scalars.iter().find(|x| x.name == "age").unwrap();
+        let tau = age
+            .boundaries
+            .iter()
+            .find(|x| x.boundary == "xmax")
+            .and_then(|x| x.mixed_mean)
+            .unwrap();
+        let m_out = s
+            .boundaries
+            .iter()
+            .find(|b| b.name == "xmax")
+            .unwrap()
+            .mass_flow;
+        (m_out * tau, s.density.as_ref().unwrap().mass)
+    };
+    let (out, mass) = run_age("convective_only = true\n");
+    assert!(
+        (out - mass).abs() < 1e-6 * mass,
+        "ṁ τ {out} against Σ ρV {mass}"
+    );
+    let (out, mass) = run_age("");
+    assert!(out < mass * 0.99, "a plain inlet: ṁ τ {out}, Σ ρV {mass}");
 }

@@ -209,6 +209,14 @@ pub struct ScalarBoundary {
     /// 0; a transient run keeps the level of the start value).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bulk: Option<f64>,
+    /// With `value` on an inlet: the scalar enters by convection only, with
+    /// no diffusion (molecular or turbulent) across the faces (the
+    /// Danckwerts inlet; step 35, BFB-1). For the mean age, zero where the
+    /// gas enters: with a plain `value` the turbulent diffusion carries age
+    /// out through a turbulent inlet, and the mean age at the outlet falls
+    /// short of the mass of gas over its mass flow.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub convective_only: bool,
 }
 
 /// How a scalar crosses a periodic pair (D109 (1), (2)).
@@ -749,6 +757,9 @@ struct Field {
     /// `source` reads solution fields (`T`, scalars; step 35, BFB-1b): it
     /// is evaluated at the start of every solve from the current fields.
     field_source: bool,
+    /// The boundary faces with `convective_only` (step 35, BFB-1): their
+    /// face diffusivity is zero in every solve.
+    no_diffusion: Vec<usize>,
 }
 
 /// A thermal condition per boundary face of the energy equation.
@@ -1568,6 +1579,32 @@ impl Scalars {
                 points.insert(p.name.clone(), kind);
                 per_boundary.push(rule);
             }
+            let convective: Vec<bool> = mesh
+                .boundaries
+                .iter()
+                .map(|p| {
+                    tables
+                        .get(&p.name)
+                        .and_then(|m| m.get(name))
+                        .is_some_and(|t| t.convective_only)
+                })
+                .collect();
+            for (p, &c) in mesh.boundaries.iter().zip(&convective) {
+                if c {
+                    let ok = boundary.get(&p.name).and_then(side) == Some(Side::Inlet)
+                        && tables
+                            .get(&p.name)
+                            .and_then(|m| m.get(name))
+                            .is_some_and(|t| t.value.is_some());
+                    anyhow::ensure!(
+                        ok,
+                        "[boundary.{}.scalar.{name}] convective_only needs an inlet and a `value`",
+                        p.name
+                    );
+                }
+            }
+            let no_diffusion: Vec<usize> =
+                (0..nb).filter(|&fb| convective[fb_boundary[fb]]).collect();
             for fb in 0..nb {
                 let r = per_boundary[fb_boundary[fb]].clone();
                 rules.push(match r {
@@ -1739,6 +1776,7 @@ impl Scalars {
                 source_cells: Vec::new(),
                 kin_gamma: Some(gam_face.clone()),
                 field_source,
+                no_diffusion,
             });
         }
         let mut s = Self {
@@ -2205,6 +2243,16 @@ impl Scalars {
             }
             if let Some(e) = f.energy.as_deref() {
                 convection_faces(dev, e, f.bc_a, f.bc_b, f.gamma, xf, time_now)?;
+            }
+            // the Danckwerts inlets (`convective_only`): no diffusion
+            // across their faces
+            if !f.no_diffusion.is_empty() {
+                let mut g = dev.download(f.gamma)?;
+                let ni = g.len() - f.rules.len();
+                for &fb in &f.no_diffusion {
+                    g[ni + fb] = 0.0;
+                }
+                dev.upload(f.gamma, &g)?;
             }
             let mut res = f64::NAN;
             let mut its = 0;
@@ -5497,6 +5545,7 @@ impl Scalars {
             source_cells: Vec::new(),
             kin_gamma: None,
             field_source: false,
+            no_diffusion: Vec::new(),
         });
         Ok(())
     }
