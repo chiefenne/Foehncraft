@@ -2383,6 +2383,68 @@
    "range": {}
   },
   {
+   "id": "chemistry.finite_rate_jets",
+   "title": "Turbulent hydrogen jet flames with finite-rate chemistry: the partially stirred reactor, the local constants of the eddy dissipation concept, and the energy of steady reacting mixtures (stage H3)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with measurements of the DLR H3 flame or of the Cabra flame beyond its lift-off height (terms of use not stated): the closures are compared with each other and with the flamelet table",
+    "one mesh and one turbulence model (k-epsilon, C_eps1 1.60); the reactors run in every cell above 600 K on the CPU, one rank",
+    "no transported PDF, conditional moment closure, unsteady flamelets or LES of the jets yet"
+   ],
+   "range": {}
+  },
+  {
+   "id": "chemistry.nitric_oxide_transport",
+   "title": "NO of hydrogen flames by its own transport equation, with the production and destruction of the flamelet table (stage H4)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with the measured NO of the DLR H3 flame (the terms of use of the data are not stated); the emission index is a result, not checked against a reference",
+    "no fuel NO of ammonia (it needs a non-adiabatic table), the NO routes (thermal, N2O, NNH) are not told apart, no NO as a step after a converged flow (D118), NO2 and N2O not carried",
+    "the scalar's scaled residual stalls near 3e-2 with that of C: cells at the base of the flame flip between iterations by up to 80 K and the emission index still moves by 4 % between iterations 2500 and 3000 (band 5 %); a NO step on the converged, frozen flow (D118) would settle it",
+    "one rank on the CPU only, as the tables of stage H2"
+   ],
+   "range": {}
+  },
+  {
+   "id": "chemistry.turbulent_premixed_flame_speed",
+   "title": "Turbulent lean premixed hydrogen with a stretched table: the Karlovitz number of the cells and the turbulent flame speed closure with the leading-point speed (stage H5)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured comparison: the slot flame is a model demonstration; the TU Delft swirl burner of the plan (measured fields, CC BY) is not built",
+    "the table's own source of C in the RANS flame does not settle (heat release swings by about 82 to 91 W between iterations); only the closure runs steady",
+    "no heat-loss axis (flames near cooled walls), no cross-diffusion of H in the progress variable, the leading-point speed at the cell's mean Z (not at the leading edge of a PDF of Z)",
+    "one rank on the CPU only, as the tables of stage H2"
+   ],
+   "range": {}
+  },
+  {
+   "id": "chemistry.boundary_layer_flashback",
+   "title": "Boundary layer flashback: the wall velocity gradient and its margin to the critical gradient of Lewis and von Elbe, and a lean hydrogen flame in a cold tube with chemistry in every cell (stage H7)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "the criterion with the planar S_L and Pe_p = 10 is not conservative for lean hydrogen: the resolved tube flame flashes back up to twice its critical gradient (Pe_p about 5) (Lewis number and stretch at the leading edge); no stretch-aware criterion yet",
+    "no measured flashback limit is compared (the tube burner data of lean hydrogen we could read are graphical only); turbulent flashback (LES) comes later (D436)",
+    "one mesh only (6.5 cells across the thermal thickness), isothermal cold walls, no heated walls or confined-duct pressure gradients studied"
+   ],
+   "range": {}
+  },
+  {
    "id": "parallel.flow-models-ranks",
    "title": "Turbulence, energy, scalars, transient runs and the coupled solver on several ranks, bitwise one rank (MPI step W5 part 2)",
    "grade": "partial",
