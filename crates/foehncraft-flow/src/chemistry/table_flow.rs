@@ -432,9 +432,31 @@ impl TableLink {
         };
         let mut burning = Vec::with_capacity(nc);
         let mut heat = Vec::with_capacity(nc);
+        // the enthalpies of formation of the case species relative to the
+        // closure (J/kg), for the heat of the closure below
+        let formation: Vec<f64> = {
+            let sc = fl.scalars.as_ref().context("scalars")?;
+            let link = sc.species().context("species")?;
+            let h0 = |d: &foehncraft_kernels::species::Species| {
+                let t0 = 298.15;
+                foehncraft_kernels::species::R / d.molar_mass * t0 * d.h_over_rt(t0)
+            };
+            let data = &link.res.data;
+            let hn = data.last().map_or(0.0, h0);
+            data[..data.len().saturating_sub(1)]
+                .iter()
+                .map(|d| h0(d) - hn)
+                .collect()
+        };
+        let var_of = &self.var_of;
         // the turbulent flame speed closure (stage H5): ω̇_C of each cell,
-        // ρ_u S_T |∇c̃| (C_b − C_u), and its S_T and S_T/S_L
-        let tfc: Option<Vec<(f64, f64, f64)>> = match (pre, &seg) {
+        // ρ_u S_T |∇c̃| (C_b − C_u), its S_T and S_T/S_L, and the heat per
+        // unit of C of the cell's mixture, Σ_i h°_f,i (Y_i,u − Y_i,b)/(C_b −
+        // C_u) between the fresh and the burnt state of the table (the
+        // flame's heat over the C it makes; the table's local ratio of heat
+        // release to the source of C varies through the flame, and the
+        // closure's source does not sit where the table's does)
+        let tfc: Option<Vec<(f64, f64, f64, f64)>> = match (pre, &seg) {
             (Some(p), Some((k, eps, _, _, gc))) if p.source == ProgressSource::FlameSpeed => Some(
                 (0..nc)
                     .into_par_iter()
@@ -458,6 +480,26 @@ impl TableLink {
                             },
                             &mut fresh,
                         );
+                        let mut burnt = vec![0.0; nvar];
+                        tab.lookup(
+                            &Point {
+                                z: zc,
+                                c: cu + d,
+                                ka: ka_of(i),
+                                ..Point::default()
+                            },
+                            &mut burnt,
+                        );
+                        let heat_of_c = if d > 0.0 {
+                            var_of
+                                .iter()
+                                .zip(&formation)
+                                .map(|(&v, h)| h * (fresh[v] - burnt[v]))
+                                .sum::<f64>()
+                                / d
+                        } else {
+                            0.0
+                        };
                         let rho_u = fresh[V_RHO];
                         let alpha = fresh[V_LAMBDA] / (fresh[V_RHO] * fresh[V_CP]);
                         let st = zimont_speed(p.a, k[i], eps[i], sl, alpha);
@@ -465,10 +507,10 @@ impl TableLink {
                         let grad = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt() / d;
                         let w = rho_u * st * grad * d;
                         let ratio = if sl0 > 0.0 { st / sl0 } else { 0.0 };
-                        if w.is_finite() && st.is_finite() {
-                            (w, st, ratio)
+                        if w.is_finite() && st.is_finite() && heat_of_c.is_finite() {
+                            (w, st, ratio, heat_of_c)
                         } else {
-                            (0.0, 0.0, 0.0)
+                            (0.0, 0.0, 0.0, 0.0)
                         }
                     })
                     .collect(),
@@ -477,6 +519,11 @@ impl TableLink {
         };
         let mut ka_range = [f64::INFINITY, f64::NEG_INFINITY];
         let mut fs = FlameSpeedStats::default();
+        // the fields of the output: the heat release rate, and of a
+        // premixed table with stretch or the closure the Karlovitz number
+        // and S_T of the cells
+        let stretched = pre.is_some_and(|p| p.stretch.is_some());
+        let mut ka_cells = Vec::with_capacity(if stretched { nc } else { 0 });
         for (i, (out, slope, cu, d)) in cells.iter().enumerate() {
             let table_rate = out[V_OMEGA];
             let omega = match &tfc {
@@ -505,10 +552,12 @@ impl TableLink {
             // a cell held at the burnt bound makes no C and books no heat
             let on = if c[i] >= cb { 0.0 } else { 1.0 };
             burning.push(on * omega * volume[i] / d);
-            // the closure's heat: that of the table per unit of C made
+            // the closure's heat: that of the flame per unit of C made (the
+            // C made, not the C that leaves: C made up to the burnt bound of
+            // a stretched flamelet is trimmed where it flows on into cells
+            // read at less stretch, whose bound is lower)
             let q = match &tfc {
-                Some(_) if table_rate.abs() > 1e-30 => out[V_HEAT] * omega / table_rate,
-                Some(_) => 0.0,
+                Some(t) => omega * t[i].3,
                 None => out[V_HEAT],
             };
             heat.push(on * q * volume[i]);
@@ -520,9 +569,10 @@ impl TableLink {
                 fs.largest = fs.largest.max(t[i].1);
                 fs.ratio = fs.ratio.max(t[i].2);
             }
-            if pre.is_some_and(|p| p.stretch.is_some()) {
+            if stretched {
                 let ka = ka_of(i);
                 ka_range = [ka_range[0].min(ka), ka_range[1].max(ka)];
+                ka_cells.push(ka);
             }
             upd.temperature[0] = upd.temperature[0].min(out[V_T]);
             upd.temperature[1] = upd.temperature[1].max(out[V_T]);
@@ -532,6 +582,20 @@ impl TableLink {
         upd.heat_release = heat.iter().exact_sum();
         upd.karlovitz = ka_range[0].is_finite().then_some(ka_range);
         upd.flame_speed = tfc.is_some().then_some(fs);
+        let mut fields: Vec<(String, Vec<f64>)> = vec![(
+            "heat_release_rate".into(),
+            heat.iter().zip(volume).map(|(q, v)| q / v).collect(),
+        )];
+        if stretched {
+            fields.push(("karlovitz".into(), ka_cells));
+        }
+        if let Some(t) = &tfc {
+            fields.push((
+                "turbulent_flame_speed".into(),
+                t.iter().map(|x| x.1).collect(),
+            ));
+        }
+        fl.phys.reaction_fields = Some(std::sync::Arc::new(fields));
         let disc = &fl.disc;
         let face = |cell: &dyn Fn(usize) -> f64| -> Vec<f64> {
             (0..disc.n_faces)

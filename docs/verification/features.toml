@@ -3186,6 +3186,28 @@ gaps = [
 ]
 
 [[feature]]
+id = "chemistry.turbulent_premixed_flame_speed"
+area = "Flow models"
+title = "Turbulent lean premixed hydrogen with a stretched table: the Karlovitz number of the cells and the turbulent flame speed closure with the leading-point speed (stage H5)"
+switch = "[chemistry] karlovitz, progress_source, [chemistry.turbulent_flame_speed]"
+decisions = ["D433", "D430"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/premixed.rs::itnfs_efficiency_has_its_limits", what = "the ITNFS efficiency of Meneveau & Poinsot: zero for eddies below 0.4 flame thicknesses and continuous past that size, the large-eddy asymptote log10 Gamma = sigma1 s - 0.11 to 1e-9, rising with the eddy size and the turbulent velocity, one value by hand to 1e-14" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/premixed.rs::turbulent_scales_and_speeds", what = "u' = (2k/3)^1/2, l_t = 0.37 u'^3/eps, Zimont's S_T = A u'^3/4 S_L^1/2 alpha^-1/4 l_t^1/4 and the stretch Gamma_K eps/k against the formulas to 1e-12; S_T doubles with four times S_L; no speed without turbulence or laminar speed" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/premixed.rs::interpolation_is_held_at_the_ends", what = "the flamelets' speeds are interpolated linearly in the mixture fraction, exact at the points, and held at the ends of the table" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::premixed_keys_are_checked", what = "a Karlovitz number without a stretch axis, \"turbulent\" without a turbulence model, the closure with a diffusion table or without turbulence, the leading point without a stretch axis and a non-positive A end in CHM001" },
+  { kind = "consistency", case = "slot_flame_hydrogen_lean_table", what = "the plane turbulent slot flame at phi 0.5 with the leading-point speed, 2000 iterations: global consumption speed 1.30 m/s against 1.37 m/s of the closure on the mean front (band 10 %); the reaction heat within 2 % of the hydrogen's heating value (0.5 %), the closure's heat within 2 % of the ledger, elements within 1e-3; judged by tools/check/hydrogen_premixed.py" },
+  { kind = "consistency", case = "slot_flame_hydrogen_lean_table", what = "with the unstretched speed: global 1.01 m/s (closure 1.08 m/s, band 10 %); the leading-point flame 1.28 times as fast against sqrt(S_L,max/S_L) = 1.231 of the closure (band 10 %); judged by tools/check/hydrogen_premixed.py" },
+]
+gaps = [
+  "no measured comparison: the slot flame is a model demonstration; the TU Delft swirl burner of the plan (measured fields, CC BY) is not built",
+  "the table's own source of C in the RANS flame does not settle (heat release swings by about 82 to 91 W between iterations); only the closure runs steady",
+  "no heat-loss axis (flames near cooled walls), no cross-diffusion of H in the progress variable, the leading-point speed at the cell's mean Z (not at the leading edge of a PDF of Z)",
+  "one rank on the CPU only, as the tables of stage H2",
+]
+
+[[feature]]
 id = "parallel.flow-models-ranks"
 area = "Backends and interfaces"
 title = "Turbulence, energy, scalars, transient runs and the coupled solver on several ranks, bitwise one rank (MPI step W5 part 2)"
