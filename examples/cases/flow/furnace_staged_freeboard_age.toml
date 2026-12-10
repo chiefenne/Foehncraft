@@ -1,0 +1,240 @@
+# A generic staged furnace freeboard (step 35, Level 1, BFB-1): the
+# residence time of the flue gas and its time above 850 °C, from a
+# prescribed heat release, with no reacting flows and no radiation yet.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/furnace_staged_freeboard_age.toml
+#
+# A two-dimensional slice, 1 m deep, of the freeboard above a bubbling
+# fluidized bed: 6 m wide, 20 m high. The bed is not modelled (Level 1,
+# D463: preset bed temperature): its surface, the bottom, releases hot gas
+# at 850 °C (1123.15 K) and 2 m/s. Secondary air enters through slots
+# 0.2 m high on both side walls at 3 m (25 m/s), tertiary air through
+# slots at 8 m (15 m/s), both preheated to 200 °C (473.15 K): together
+# 76 % of the 15.7 kg/s that leave through the open top. The heat the
+# volatiles and the char release in the freeboard is prescribed: 10 MW
+# per metre of depth, as q''' = 3.13e5 exp(−((y − 6)/3)²) W/m³ across the
+# width. The walls are membrane walls at 300 °C (573.15 K).
+#
+# Three passive scalars ride on the gas (BFB-1a, BFB-1b); they enter by
+# convection only (`convective_only`, the Danckwerts inlet), so that the
+# turbulence over the bed does not carry age back out through it:
+#   age       the mean age (s): source 1, zero where gas enters;
+#   exposure  the time above 850 °C (s): source if(T > 1123.15, 1, 0);
+#   air       the fraction of the gas that entered as staged air.
+# Exact for any mesh and any flow, as long as the scalars are conserved:
+# the mass-weighted age at the outlet is the mass of gas in the furnace
+# over the mass flow (Σ ρ V / ṁ), and the air fraction at the outlet is
+# the air mass flow over the total. The exposure is what the regulation
+# of waste furnaces asks for (at least 2 s above 850 °C); the mean is a
+# first look, the distribution per gas parcel follows in BFB-6.
+#
+# The geometry and all numbers are generic: no plant is modelled.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [6.0, 20.0, 1.0]
+cells = [48, 80, 1]
+segments = { y = [ { to = 2.9, cells = 12, ratio = 1.0 }, { to = 3.1, cells = 2, ratio = 1.0 }, { to = 7.9, cells = 24, ratio = 1.0 }, { to = 8.1, cells = 2, ratio = 1.0 }, { to = 20.0, cells = 40, ratio = 3.0 } ] }
+split = [
+  { boundary = "xmin", axis = "y", at = 8.1, name = "wall_left_upper" },
+  { boundary = "xmin", axis = "y", at = 7.9, name = "tertiary_left" },
+  { boundary = "xmin", axis = "y", at = 3.1, name = "wall_left_middle" },
+  { boundary = "xmin", axis = "y", at = 2.9, name = "secondary_left" },
+  { boundary = "xmax", axis = "y", at = 8.1, name = "wall_right_upper" },
+  { boundary = "xmax", axis = "y", at = 7.9, name = "tertiary_right" },
+  { boundary = "xmax", axis = "y", at = 3.1, name = "wall_right_middle" },
+  { boundary = "xmax", axis = "y", at = 2.9, name = "secondary_right" },
+]
+
+[materials.flue_gas]
+kind = "gas"
+description = "an ideal gas with the molar mass of air and constant properties of a flue gas near 1000 K (Level 1)"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1150.0
+conductivity = 0.065
+viscosity = 4.2e-5
+
+[fluid]
+material = "flue_gas"
+temperature = 1123.15
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[buoyancy]
+model = "variable-density"
+
+[turbulence]
+model = "k-epsilon"
+
+[energy]
+initial = "900 + 223.15 * (1 - y / 20)"
+density = "variable"
+source = "3.13e5 * exp(-((y - 6) / 3)^2)"
+
+[initial]
+velocity = [0.0, 2.0, 0.0]
+potential_flow = true
+
+[scalars.age]
+diffusivity = 5e-5
+initial = "y / 3"
+source = 1.0
+
+[scalars.exposure]
+diffusivity = 5e-5
+initial = 0.0
+source = "if(T > 1123.15, 1, 0)"
+
+[scalars.air]
+diffusivity = 5e-5
+initial = 0.5
+bounds = [0.0, 1.0]
+
+# the bed surface: hot gas at the preset bed temperature
+[boundary.ymin]
+type = "velocity-inlet"
+velocity = [0.0, 2.0, 0.0]
+turbulence_intensity = 0.1
+turbulence_length_scale = 0.3
+[boundary.ymin.energy]
+temperature = 1123.15
+[boundary.ymin.scalar.age]
+value = 0.0
+convective_only = true
+[boundary.ymin.scalar.exposure]
+value = 0.0
+convective_only = true
+[boundary.ymin.scalar.air]
+value = 0.0
+convective_only = true
+
+[boundary.secondary_left]
+type = "velocity-inlet"
+velocity = [25.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.02
+[boundary.secondary_left.energy]
+temperature = 473.15
+[boundary.secondary_left.scalar.age]
+value = 0.0
+convective_only = true
+[boundary.secondary_left.scalar.exposure]
+value = 0.0
+convective_only = true
+[boundary.secondary_left.scalar.air]
+value = 1.0
+convective_only = true
+
+[boundary.secondary_right]
+type = "velocity-inlet"
+velocity = [-25.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.02
+[boundary.secondary_right.energy]
+temperature = 473.15
+[boundary.secondary_right.scalar.age]
+value = 0.0
+convective_only = true
+[boundary.secondary_right.scalar.exposure]
+value = 0.0
+convective_only = true
+[boundary.secondary_right.scalar.air]
+value = 1.0
+convective_only = true
+
+[boundary.tertiary_left]
+type = "velocity-inlet"
+velocity = [15.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.02
+[boundary.tertiary_left.energy]
+temperature = 473.15
+[boundary.tertiary_left.scalar.age]
+value = 0.0
+convective_only = true
+[boundary.tertiary_left.scalar.exposure]
+value = 0.0
+convective_only = true
+[boundary.tertiary_left.scalar.air]
+value = 1.0
+convective_only = true
+
+[boundary.tertiary_right]
+type = "velocity-inlet"
+velocity = [-15.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.02
+[boundary.tertiary_right.energy]
+temperature = 473.15
+[boundary.tertiary_right.scalar.age]
+value = 0.0
+convective_only = true
+[boundary.tertiary_right.scalar.exposure]
+value = 0.0
+convective_only = true
+[boundary.tertiary_right.scalar.air]
+value = 1.0
+convective_only = true
+
+# membrane walls
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = 573.15
+[boundary.wall_left_middle]
+type = "wall"
+[boundary.wall_left_middle.energy]
+temperature = 573.15
+[boundary.wall_left_upper]
+type = "wall"
+[boundary.wall_left_upper.energy]
+temperature = 573.15
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 573.15
+[boundary.wall_right_middle]
+type = "wall"
+[boundary.wall_right_middle.energy]
+temperature = 573.15
+[boundary.wall_right_upper]
+type = "wall"
+[boundary.wall_right_upper.energy]
+temperature = 573.15
+
+# the furnace exit
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-6
+max_iterations = 3000
+log_every = 100
+
+[solver.scalar]
+scheme = "upwind"
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false
+lines = [
+  { name = "y4", from = [0.0, 4.0, 0.5], to = [6.0, 4.0, 0.5], points = 121 },
+  { name = "y10", from = [0.0, 10.0, 0.5], to = [6.0, 10.0, 0.5], points = 121 },
+  { name = "y19", from = [0.0, 19.0, 0.5], to = [6.0, 19.0, 0.5], points = 121 },
+  { name = "axis", from = [3.0, 0.0, 0.5], to = [3.0, 20.0, 0.5], points = 201 },
+]

@@ -6,6 +6,7 @@ Part of the [Example gallery](../gallery.md): passive scalars carried by the flo
 |---|---|---|---|
 | 63 | [A heated channel and a bounded front](#passive-scalars) | 6 | `[scalars.<name>]`, `[boundary.<name>.scalar.<scalar>]`, `bounds`, `exact`, `wall-distance` |
 | 211 | [A step that stays a step: the MLP vertex limiter](#mlp-limiter) | 7 | `limiter = "mlp"`, `limiter_function`, `limiter_epsilon`, `limiter_epsilon_scaling`, `limiter_relaxation`, `verification.scalar_range` |
+| furnace-age-bfb1 | [How long the gas stays in a staged furnace, and how long above 850 °C](#furnace-age-bfb1) | BFB-1 (step 35) | scalars with `[energy] density = "variable"`, `source = "if(T > 1123.15, 1, 0)"` (sources that read `T` and the scalars), `convective_only` (the Danckwerts inlet) |
 
 ---
 
@@ -152,6 +153,50 @@ target/release/foehn flow $C --out output/limiters/venk --set 'solver.scalar.lim
 target/release/foehn flow $C --out output/limiters/bj --set 'solver.scalar.limiter="barth-jespersen"'
 python3 -m tools.plot.scalar_limiters docs/figures/gallery output/limiters/venk output/limiters/bj \
     output/limiters/mlp output/limiters/mlp0
+```
+
+[↑ back to top](#passive-scalars-and-the-wall-distance)
+
+---
+
+<a id="furnace-age-bfb1"></a>
+## furnace-age-bfb1. How long the gas stays in a staged furnace, and how long above 850 °C
+
+<img src="../figures/gallery/furnace_staged_freeboard_age.png" alt="Five maps of a furnace freeboard 6 m wide and 20 m high, the bed at the bottom. Temperature: about 850 °C over the bed, hot red pockets up to 1700 °C beside the walls between the secondary air at 3 m and the tertiary air at 8 m, a cooler central plume where the air jets meet, about 900 °C in the upper part; a white line marks 850 °C. Speed: 2 m/s over the bed, a fast central plume of 8 to 12 m/s from 3 m to the top, slow layers at the walls. Mean age: 0 at the bed, rising to about 1.5 s at the top in the plume and 3 s in the slow wall layers. Time above 850 °C: about 1.5 s in the hot pockets, about 1 s in the plume at the top. Share of staged air: 0 below 3 m, about 0.6 in the plume and 0.9 near the walls above." width="800" height="525">
+
+A generic staged furnace freeboard, 6 m wide and 20 m high in a two-dimensional slice 1 m deep. It is Level 1 of the [solid fuels and fluidized beds requirements](../requirements/step35-solid-fuels-fluidized-beds.md), with no reacting flows and no radiation yet:
+* **Bed:** the surface releases gas at the preset bed temperature of 850 °C and 2 m/s.
+* **Staged air:** secondary air enters through 0.2 m slots in both walls at 3 m and 25 m/s, tertiary air at 8 m and 15 m/s, both at 200 °C.
+* **Heat release:** 10 MW per metre of depth, prescribed as a Gaussian about 6 m.
+* **Walls:** membrane walls at 300 °C.
+
+Three passive scalars ride on the variable-density gas (BFB-1a):
+* the mean age (source 1);
+* the time above 850 °C, whose source `if(T > 1123.15, 1, 0)` reads the temperature (BFB-1b);
+* the share of the staged air.
+
+All three enter by convection only (`convective_only`), so the strong turbulence over the bed does not diffuse age back out through it. With a plain `value` inlet the outlet age fell 0.2 % short.
+
+| Quantity at the furnace exit | Computed | Exact |
+|---|---|---|
+| mean age (mass-weighted), s | 2.3595 | Σ ρV / ṁ = 2.3596 |
+| share of staged air | 0.75993 | ṁ_air / ṁ = 0.75990 |
+| time above 850 °C (mass-weighted), s | 1.205 | – |
+| temperature (mass-weighted), K | 1153 | – |
+| energy balance, relative | 5·10⁻⁵ | 0 |
+
+Read the exposure with care. The mean time above 850 °C is 1.2 s, below the 2 s that waste furnaces must hold, while the mean age is 2.36 s. The jets drive most of the gas up a fast central plume, and the slow wall layers hold the old gas. That is why the distribution per gas parcel (BFB-6) matters, not only the mean. The steady run reaches residuals of 2·10⁻⁴ and stays there (LIM003); with a quiet bed it converges in 630 iterations to the same exit values within 1 %.
+
+Limitations:
+* **2D slice:** the opposed slots meet in a plume that a 3D furnace would break up.
+* **Prescribed heat release:** it does not follow the air.
+* **No radiation yet:** BFB-3 lifts RAD001.
+* **No buoyancy production of k:** stage 7e1.
+
+```sh
+target/release/foehn flow examples/cases/flow/furnace_staged_freeboard_age.toml --out output/furnace_age
+python3 -m tools.plot.furnace_age docs/figures/gallery output/furnace_age
+python3 tools/check/furnace_age.py
 ```
 
 [↑ back to top](#passive-scalars-and-the-wall-distance)

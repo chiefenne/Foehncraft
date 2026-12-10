@@ -81,7 +81,10 @@ pub struct ScalarSection {
     pub initial: Scalar,
     /// Source per unit mass S (the unit of the scalar per second): a number
     /// or an expression of x, y, z and, in a transient case, t (D53);
-    /// explicit in the equation.
+    /// explicit in the equation. It may read the solution fields `T` (the
+    /// temperature, with `[energy]`) and the scalars by name (species as
+    /// `Y_<species>`), renewed every outer iteration: the mean age of the
+    /// gas is `1`, the time above 850 °C `if(T > 1123.15, 1, 0)`.
     #[serde(default)]
     pub source: Scalar,
     /// Lower and upper bound of the scalar (a mixture fraction: [0, 1]).
@@ -206,6 +209,14 @@ pub struct ScalarBoundary {
     /// 0; a transient run keeps the level of the start value).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bulk: Option<f64>,
+    /// With `value` on an inlet: the scalar enters by convection only, with
+    /// no diffusion (molecular or turbulent) across the faces (the
+    /// Danckwerts inlet; step 35, BFB-1). For the mean age, zero where the
+    /// gas enters: with a plain `value` the turbulent diffusion carries age
+    /// out through a turbulent inlet, and the mean age at the outlet falls
+    /// short of the mass of gas over its mass flow.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub convective_only: bool,
 }
 
 /// How a scalar crosses a periodic pair (D109 (1), (2)).
@@ -457,6 +468,20 @@ fn side(b: &BoundaryCondition) -> Option<Side> {
     })
 }
 
+/// The environment of the sources of `[scalars]` (step 35, BFB-1b): the
+/// case's constants and tables, and the solution fields `T` (with the
+/// energy equation) and every scalar by name (the species as
+/// `Y_<species>`), so that a source such as the time above a temperature,
+/// `if(T > 1123.15, 1, 0)`, reads the cell values of the current fields.
+pub fn source_env(env: &Env, scalars: &BTreeMap<String, ScalarSection>, energy: bool) -> Env {
+    let mut f: Vec<String> = Vec::new();
+    if energy {
+        f.push("T".into());
+    }
+    f.extend(scalars.keys().cloned());
+    env.with_fields(f)
+}
+
 /// Checks the `[scalars]` tables and the boundary sub-tables of a case.
 pub fn validate(
     scalars: &BTreeMap<String, ScalarSection>,
@@ -464,9 +489,11 @@ pub fn validate(
     boundary: &BTreeMap<String, BoundaryCondition>,
     settings: &ScalarSettings,
     env: &Env,
+    energy: bool,
     transient: bool,
 ) -> Result<()> {
     let time = if transient { Vars::T } else { Vars::NONE };
+    let senv = source_env(env, scalars, energy);
     for (name, s) in scalars {
         let ok = name
             .chars()
@@ -516,8 +543,8 @@ pub fn validate(
         }
         expr::value(
             &s.source,
-            env,
-            Vars::SPACE.with(time),
+            &senv,
+            Vars::SPACE.with(time).with(Vars::FIELDS),
             &format!("scalars.{name}.source"),
         )?;
         if let Some([lo, hi]) = s.bounds {
@@ -723,6 +750,16 @@ struct Field {
     reaction_sp: Option<(Buf, Vec<f64>)>,
     /// The values of `source` per cell of the last upload (empty: none).
     source_cells: Vec<f64>,
+    /// The kinematic molecular diffusivity Γ per face (m²/s) of a passive
+    /// scalar: with a variable density (step 35, BFB-1a) the molecular
+    /// ρ_f Γ_f follows the face density of each refresh.
+    kin_gamma: Option<Vec<f64>>,
+    /// `source` reads solution fields (`T`, scalars; step 35, BFB-1b): it
+    /// is evaluated at the start of every solve from the current fields.
+    field_source: bool,
+    /// The boundary faces with `convective_only` (step 35, BFB-1): their
+    /// face diffusivity is zero in every solve.
+    no_diffusion: Vec<usize>,
 }
 
 /// A thermal condition per boundary face of the energy equation.
@@ -1302,6 +1339,11 @@ pub struct Scalars {
     order: Buf,
     /// Boundary face centroids (for the expressions).
     xf: Vec<[f64; 3]>,
+    /// The solution fields the sources may read, variable 4 + i of their
+    /// programs ([`source_env`]; step 35, BFB-1b).
+    source_fields: Vec<String>,
+    /// The cell centroids, for the sources that read solution fields.
+    source_cells_x: Vec<[f64; 3]>,
     /// ρ |S| per boundary face and ρ V per cell (the heat input of the
     /// heat-flux mode).
     rho_area: Vec<f64>,
@@ -1442,9 +1484,11 @@ impl Scalars {
         boundary: &BTreeMap<String, BoundaryCondition>,
         settings: &ScalarSettings,
         env: &Env,
+        energy: bool,
         transient: bool,
     ) -> Result<Self> {
         let (nc, nf, ni) = (disc.n_cells, disc.n_faces, disc.n_interior);
+        let senv = source_env(env, scalars, energy);
         let nb = nf - ni;
         let stored = disc.sell.stored();
         let time = if transient { Vars::T } else { Vars::NONE };
@@ -1535,6 +1579,32 @@ impl Scalars {
                 points.insert(p.name.clone(), kind);
                 per_boundary.push(rule);
             }
+            let convective: Vec<bool> = mesh
+                .boundaries
+                .iter()
+                .map(|p| {
+                    tables
+                        .get(&p.name)
+                        .and_then(|m| m.get(name))
+                        .is_some_and(|t| t.convective_only)
+                })
+                .collect();
+            for (p, &c) in mesh.boundaries.iter().zip(&convective) {
+                if c {
+                    let ok = boundary.get(&p.name).and_then(side) == Some(Side::Inlet)
+                        && tables
+                            .get(&p.name)
+                            .and_then(|m| m.get(name))
+                            .is_some_and(|t| t.value.is_some());
+                    anyhow::ensure!(
+                        ok,
+                        "[boundary.{}.scalar.{name}] convective_only needs an inlet and a `value`",
+                        p.name
+                    );
+                }
+            }
+            let no_diffusion: Vec<usize> =
+                (0..nb).filter(|&fb| convective[fb_boundary[fb]]).collect();
             for fb in 0..nb {
                 let r = per_boundary[fb_boundary[fb]].clone();
                 rules.push(match r {
@@ -1605,10 +1675,11 @@ impl Scalars {
             let bc_b = dev.alloc(nb)?;
             let src = expr::value(
                 &s.source,
-                env,
-                Vars::SPACE.with(time),
+                &senv,
+                Vars::SPACE.with(time).with(Vars::FIELDS),
                 &format!("scalars.{name}.source"),
             )?;
+            let field_source = src.uses().fields();
             let source = (src.constant() != Some(0.0)).then_some(src);
             time_dependent |= source.as_ref().is_some_and(|v| v.uses().time());
             let su = match &source {
@@ -1703,6 +1774,9 @@ impl Scalars {
                 reaction: None,
                 reaction_sp: None,
                 source_cells: Vec::new(),
+                kin_gamma: Some(gam_face.clone()),
+                field_source,
+                no_diffusion,
             });
         }
         let mut s = Self {
@@ -1717,6 +1791,8 @@ impl Scalars {
             diag: dev.alloc(nc)?,
             order: dev.alloc(nc)?,
             xf,
+            source_fields: senv.fields.clone(),
+            source_cells_x: geo.cell_centroid[..nc].to_vec(),
             rho_area: (ni..nf).map(|f| rho * geo.normal_area(f).1).collect(),
             rho_volume: geo.cell_volume[..nc].iter().map(|v| rho * v).collect(),
             t_set: f64::NAN,
@@ -1739,6 +1815,63 @@ impl Scalars {
         let cells: Vec<[f64; 3]> = geo.cell_centroid[..nc].to_vec();
         s.set_values(dev, &cells, 0.0, true)?;
         Ok(s)
+    }
+
+    /// The sources that read solution fields (step 35, BFB-1b), from the
+    /// current cell values of `T` and the scalars: explicit, renewed at
+    /// the start of every solve (an outer iteration, a time step).
+    fn refresh_field_sources(&mut self, dev: &mut dyn FlowDevice, t: f64) -> Result<()> {
+        if !self.fields.iter().any(|f| f.field_source) {
+            return Ok(());
+        }
+        let cells = &self.source_cells_x;
+        let n = cells.len();
+        let mut vals: Vec<Vec<f64>> = Vec::with_capacity(self.source_fields.len());
+        for name in &self.source_fields {
+            let f = if name == "T" {
+                self.fields.iter().find(|f| f.energy.is_some())
+            } else {
+                self.fields
+                    .iter()
+                    .find(|f| f.energy.is_none() && f.name == *name)
+            };
+            let Some(f) = f else {
+                anyhow::bail!("a source reads `{name}`, which this run does not solve");
+            };
+            let mut v = dev.download(f.phi)?;
+            v.truncate(n);
+            vals.push(v);
+        }
+        let mut vars = vec![0.0; 4 + vals.len()];
+        for f in &mut self.fields {
+            if !f.field_source {
+                continue;
+            }
+            let (Some(src), Some(su)) = (&f.source, f.su) else {
+                continue;
+            };
+            let src_v: Vec<f64> = cells
+                .iter()
+                .enumerate()
+                .map(|(c, x)| {
+                    vars[..3].copy_from_slice(x);
+                    vars[3] = t;
+                    for (k, v) in vals.iter().enumerate() {
+                        vars[4 + k] = v[c];
+                    }
+                    src.at_vars(&vars)
+                })
+                .collect();
+            match &f.reaction {
+                Some(r) => {
+                    let v: Vec<f64> = src_v.iter().zip(r).map(|(a, b)| a + b).collect();
+                    dev.upload(su, &v)?;
+                }
+                None => dev.upload(su, &src_v)?,
+            }
+            f.source_cells = src_v;
+        }
+        Ok(())
     }
 
     /// Number of scalars.
@@ -1831,7 +1964,11 @@ impl Scalars {
                 .collect();
             dev.upload(f.turb.fq, &fq)?;
             let mut src_v = Vec::new();
-            if let (Some(src), Some(su)) = (&f.source, f.su) {
+            if f.field_source {
+                // evaluated from the current fields at the start of each
+                // solve ([`Scalars::refresh_field_sources`])
+                src_v.clone_from(&f.source_cells);
+            } else if let (Some(src), Some(su)) = (&f.source, f.su) {
                 src_v = cells.iter().map(|&x| src.at(x, t)).collect();
                 match &f.reaction {
                     Some(r) => {
@@ -1885,6 +2022,7 @@ impl Scalars {
         }
         let tr = step.is_some();
         let time_now = step.map_or(0.0, |st| st.time);
+        self.refresh_field_sources(dev, time_now)?;
         let mut out = ScalarResiduals::default();
         // the jumps of the heat-flux mode: Δ = Q/ṁ with the mass flow of
         // the current fluxes, so that the scalar balance of the module
@@ -2106,6 +2244,16 @@ impl Scalars {
             if let Some(e) = f.energy.as_deref() {
                 convection_faces(dev, e, f.bc_a, f.bc_b, f.gamma, xf, time_now)?;
             }
+            // the Danckwerts inlets (`convective_only`): no diffusion
+            // across their faces
+            if !f.no_diffusion.is_empty() {
+                let mut g = dev.download(f.gamma)?;
+                let ni = g.len() - f.rules.len();
+                for &fb in &f.no_diffusion {
+                    g[ni + fb] = 0.0;
+                }
+                dev.upload(f.gamma, &g)?;
+            }
             let mut res = f64::NAN;
             let mut its = 0;
             let mut first = 0;
@@ -2307,9 +2455,7 @@ impl Scalars {
                 // where the bounded BDF2 falls back to first order takes
                 // the coefficients of BDF1, as its row
                 let (su, sp) = match (
-                    self.species_storage
-                        .as_ref()
-                        .filter(|_| f.energy.is_none() && species_ix.contains(&idx)),
+                    self.species_storage.as_ref().filter(|_| f.energy.is_none()),
                     time.as_ref(),
                 ) {
                     (Some(r), Some(t)) => {
@@ -3693,6 +3839,41 @@ impl Scalars {
     /// of the last solves took, for the species ledger.
     pub fn species_storage(&self) -> Option<&[[f64; 2]]> {
         self.species_storage.as_deref()
+    }
+
+    /// Sets the molecular ρ_f Γ_f of the passive scalars (not the energy
+    /// equation, not the species, whose diffusivities the mixture gives)
+    /// from the face densities `rho_face` of a variable density (step 35,
+    /// BFB-1a): mean age and exposure scalars of a furnace diffuse with
+    /// the local density.
+    pub fn set_passive_density(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        rho_face: &[f64],
+    ) -> Result<()> {
+        let species: Vec<usize> = self
+            .species
+            .as_deref()
+            .map_or_else(Vec::new, |s| s.fields.clone());
+        for (i, f) in self.fields.iter().enumerate() {
+            if f.energy.is_some() || species.contains(&i) {
+                continue;
+            }
+            let Some(g) = f.kin_gamma.as_deref() else {
+                continue;
+            };
+            anyhow::ensure!(
+                g.len() == rho_face.len(),
+                "scalar {}: {} face diffusivities, {} face densities",
+                f.name,
+                g.len(),
+                rho_face.len()
+            );
+            let v: Vec<f64> = g.iter().zip(rho_face).map(|(g, r)| r * g).collect();
+            dev.upload(f.gamma, &v)?;
+            dev.upload(f.turb.gamma0, &v)?;
+        }
+        Ok(())
     }
 
     /// Sets the variable density of the fluid (stage 7c): it acts from the
@@ -5362,6 +5543,9 @@ impl Scalars {
             reaction: None,
             reaction_sp: None,
             source_cells: Vec::new(),
+            kin_gamma: None,
+            field_source: false,
+            no_diffusion: Vec::new(),
         });
         Ok(())
     }
@@ -6359,6 +6543,7 @@ pub fn attach(
         &case.boundary,
         &case.solver.scalar,
         &env,
+        case.energy.is_some(),
         transient,
     )?;
     s.add_energy(fl.dev.as_mut(), mesh, geo, &fl.disc, case, &env, transient)?;
@@ -6487,6 +6672,19 @@ impl Scalars {
     /// The species of the case, if it has any.
     pub fn species(&self) -> Option<&crate::species::Link> {
         self.species.as_deref()
+    }
+
+    /// Whether a passive scalar is transported (not the energy equation,
+    /// not a species mass fraction).
+    pub fn has_passive(&self) -> bool {
+        let species = self
+            .species
+            .as_deref()
+            .map_or(&[][..], |s| s.fields.as_slice());
+        self.fields
+            .iter()
+            .enumerate()
+            .any(|(i, f)| f.energy.is_none() && !species.contains(&i))
     }
 
     /// The factor M/M_fluid of the density per cell and per boundary face

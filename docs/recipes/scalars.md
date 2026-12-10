@@ -6,6 +6,7 @@ Part of the [Recipes](../recipes.md): passive scalars carried by the flow (D51, 
 |---|---|
 | 63 | [Carry a passive scalar and compute a Nusselt number](#passive-scalars) |
 | 211 | [Keep a scalar or the temperature within its bounds on tetrahedra and polyhedra](#mlp-limiter) |
+| furnace-age-bfb1 | [Measure the residence time of a furnace and its time above a temperature](#furnace-age-bfb1) |
 
 ---
 
@@ -146,5 +147,36 @@ for v in ["venk", "bj", "mlp", "mlp0"]:
     print(f"{v:5s} c in [{c['min']:.4f}, {c['max']:.4f}], {s['iterations']} iterations")
 PY
 ```
+
+[↑ back to top](#passive-scalars-and-the-wall-distance)
+
+---
+
+<a id="furnace-age-bfb1"></a>
+## furnace-age-bfb1. Measure the residence time of a furnace and its time above a temperature
+
+Add two passive scalars to a case with the energy equation (the variable density works too). Each is zero where gas enters and enters by convection only:
+
+```toml
+[scalars.age]            # the mean age of the gas (s)
+diffusivity = 5e-5
+source = 1.0
+
+[scalars.exposure]       # the time above 850 °C (s)
+diffusivity = 5e-5
+source = "if(T > 1123.15, 1, 0)"
+
+[boundary.bed.scalar.age]
+value = 0.0
+convective_only = true   # the Danckwerts inlet: no diffusion back out
+
+[boundary.bed.scalar.exposure]
+value = 0.0
+convective_only = true
+```
+
+A source may read `T` (with `[energy]`) and any scalar by name (a species as `Y_<species>`), renewed every outer iteration. The mass-weighted mean age at the outlet (`mixed_mean` of the outlet in `result.json`) must equal the mass of gas in the domain (`density.mass`) over the outlet mass flow: that is the check of the run. Use `[solver.scalar] scheme = "upwind"` for that balance; the linear-upwind outlet value of the report misses it by about 0.3 %.
+
+The example is [furnace-age-bfb1](../gallery/scalars.md#furnace-age-bfb1), case `examples/cases/flow/furnace_staged_freeboard_age.toml`, check `python3 tools/check/furnace_age.py`.
 
 [↑ back to top](#passive-scalars-and-the-wall-distance)

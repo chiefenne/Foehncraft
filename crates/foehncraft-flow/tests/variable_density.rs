@@ -276,12 +276,8 @@ fn variable_density_settings_are_checked() {
         "[gravity]\nvector = [0.0, -9.81, 0.0]\n\n[buoyancy]\nmodel = \"boussinesq\"\n\n[energy]",
     ));
     assert_eq!(c, "ENE009", "{m}");
-    // not built yet: passive scalars
-    let (c, m) = refused(&duct.replace(
-        "[boundary.xmin]",
-        "[scalars.c]\ndiffusivity = 1e-3\ninitial = 0.0\n\n[boundary.xmin]",
-    ));
-    assert_eq!(c, "ENE006", "{m}");
+    // passive scalars run since step 35 (BFB-1a):
+    // passive_scalars_with_variable_density_are_accepted
 }
 
 /// V7c.4: the manufactured solution (ρ = 1/T, a divergence-free mass flux,
@@ -318,4 +314,167 @@ fn manufactured_solution_converges_at_second_order() {
     };
     let (a, b) = (one("coupled"), one("simplec"));
     assert!((a - b).abs() < 1e-6 * a, "coupled {a}, SIMPLEC {b}");
+}
+
+/// Step 35, BFB-1a: the mean age of the gas (a passive scalar with the
+/// source 1 per unit mass, zero at the inlet) in the heated duct of V7c.1.
+/// The expanding gas speeds up from 1 to 4/3 m/s, so the age at the outlet
+/// is ∫ dx/u = 0.4 + 0.2 · 3 ln(4/3) + 0.4 · 0.75 = 0.8726 s, not the 1 s
+/// of a constant density; and ṁ τ_out equals the mass Σ ρ V in the duct
+/// (the source ρ · 1 of every cell leaves through the outlet). First-order
+/// upwind keeps that balance to round-off; the linear-upwind correction
+/// at the outlet face misses 0.3 % of it (also with a constant density).
+#[test]
+fn mean_age_follows_the_expanding_gas() {
+    let mut t = text("vd_heated_duct.toml");
+    t.push_str(
+        "\n[scalars.age]\ndiffusivity = 1e-6\ninitial = 0.0\nsource = 1.0\n\
+         [boundary.xmin.scalar.age]\nvalue = 0.0\n\
+         [solver.scalar]\ntolerance = 1e-10\nmax_iter = 500\nrelaxation = 1.0\nscheme = \"upwind\"\n",
+    );
+    let rep = run_case(&parse(&t), "age");
+    let s = &rep.solves[0];
+    assert!(s.converged);
+    let age = s.scalars.iter().find(|x| x.name == "age").unwrap();
+    let tau = age
+        .boundaries
+        .iter()
+        .find(|x| x.boundary == "xmax")
+        .and_then(|x| x.mixed_mean)
+        .unwrap();
+    let exact = 0.4 + 0.2 * 3.0 * (4.0_f64 / 3.0).ln() + 0.4 * 0.75;
+    assert!(
+        (tau - exact).abs() < 3e-4 * exact,
+        "outlet age {tau} against {exact}"
+    );
+}
+
+/// Passive scalars with a variable density are refused only with solid
+/// regions or the all-speed form (step 35, BFB-1a).
+#[test]
+fn passive_scalars_with_variable_density_are_accepted() {
+    let mut t = text("vd_heated_duct.toml");
+    t.push_str("\n[scalars.age]\ndiffusivity = 1e-6\nsource = 1.0\n");
+    let c = parse(&t);
+    foehncraft_flow::density::validate(&c).unwrap();
+}
+
+/// Step 35, BFB-1a: a uniform passive scalar stays uniform while the gas
+/// of the heated duct expands in time (the rows take −φ ∇·ṁ with the
+/// continuity of the step, so a uniform φ has no source of its own).
+#[test]
+fn uniform_scalar_stays_uniform_in_an_expanding_gas() {
+    let t = text("vd_heated_duct.toml").replace(
+        "max_iterations = 2000",
+        "outer_iterations = 20\n\n[time]\nscheme = \"bdf2\"\ntime_step = 0.02\nend_time = 0.4",
+    );
+    let mut t = t;
+    t.push_str(
+        "\n[scalars.tag]\ndiffusivity = 1e-5\ninitial = 1.0\n\
+         [boundary.xmin.scalar.tag]\nvalue = 1.0\n",
+    );
+    let rep = run_case(&parse(&t), "tag");
+    let s = rep.solves.last().unwrap();
+    let tag = s.scalars.iter().find(|x| x.name == "tag").unwrap();
+    assert!(
+        (tag.min - 1.0).abs() < 1e-7 && (tag.max - 1.0).abs() < 1e-7,
+        "tag between {} and {}",
+        tag.min,
+        tag.max
+    );
+}
+
+/// Step 35, BFB-1b: a source that reads the temperature. The exposure
+/// above 350 K (the time a gas parcel spends above it, source
+/// `if(T > 350, 1, 0)`) at the outlet of the heated duct is the sum of
+/// ρ V / ṁ over the cells above 350 K: half the heated section and the
+/// 0.4 m behind it, at the cell temperatures of the linear rise.
+#[test]
+fn exposure_source_reads_the_temperature() {
+    let mut t = text("vd_heated_duct.toml");
+    t.push_str(
+        "\n[scalars.exposure]\ndiffusivity = 1e-6\nsource = \"if(T > 350, 1, 0)\"\n\
+         [boundary.xmin.scalar.exposure]\nvalue = 0.0\n\
+         [solver.scalar]\ntolerance = 1e-10\nmax_iter = 500\nrelaxation = 1.0\nscheme = \"upwind\"\n",
+    );
+    let rep = run_case(&parse(&t), "exposure");
+    let s = &rep.solves[0];
+    assert!(s.converged);
+    let e = s.scalars.iter().find(|x| x.name == "exposure").unwrap();
+    let tau = e
+        .boundaries
+        .iter()
+        .find(|x| x.boundary == "xmax")
+        .and_then(|x| x.mixed_mean)
+        .unwrap();
+    let hot: f64 = (10..20)
+        .map(|i| 0.01 * 300.0 / (300.0 + 100.0 * (i as f64 + 0.5) / 20.0))
+        .sum();
+    let exact = hot + 0.4 * 0.75;
+    assert!(
+        (tau - exact).abs() < 3e-4 * exact,
+        "outlet exposure {tau} against {exact}"
+    );
+    assert!(e.min.abs() < 1e-9, "exposure before the heating {}", e.min);
+}
+
+/// A source that reads `T` needs the energy equation; a field the case
+/// does not solve is an unknown name.
+#[test]
+fn field_sources_are_checked() {
+    let base = text("vd_heated_duct.toml");
+    // without [energy]: the case up to that table, then the boundaries
+    // without their energy sub-tables
+    let cut = base.split("\n[energy]").next().unwrap().to_string()
+        + "\n[boundary.xmin]\ntype = \"velocity-inlet\"\nvelocity = [1.0, 0.0, 0.0]\n\
+           [boundary.xmax]\ntype = \"static-pressure-outlet\"\npressure = 0.0\n\
+           [boundary.ymin]\ntype = \"slip-wall\"\n[boundary.ymax]\ntype = \"slip-wall\"\n\
+           [boundary.zmin]\ntype = \"symmetry\"\n[boundary.zmax]\ntype = \"symmetry\"\n\
+           [scalars.exposure]\ndiffusivity = 1e-6\nsource = \"if(T > 350, 1, 0)\"\n";
+    let (code, msg) = refused(&cut);
+    assert_eq!(code, "EXPR002", "{msg}");
+    assert!(msg.contains("solution field"), "{msg}");
+    let mut t = base.clone();
+    t.push_str("\n[scalars.a]\ndiffusivity = 1e-6\nsource = \"agee + 1\"\n");
+    let (code, msg) = refused(&t);
+    assert!(msg.contains("agee"), "{code} {msg}");
+}
+
+/// Step 35, BFB-1: the Danckwerts inlet (`convective_only`). With a large
+/// diffusivity the age, zero at a plain `value` inlet, diffuses out
+/// through it; entering by convection only, ṁ τ_out is the mass Σ ρV of
+/// the duct to the solver tolerance.
+#[test]
+fn convective_only_inlet_keeps_the_age_balance() {
+    let run_age = |extra: &str| {
+        let mut t = text("vd_heated_duct.toml");
+        t.push_str(&format!(
+            "\n[scalars.age]\ndiffusivity = 0.05\nsource = 1.0\n\
+             [boundary.xmin.scalar.age]\nvalue = 0.0\n{extra}\
+             [solver.scalar]\ntolerance = 1e-10\nmax_iter = 500\nrelaxation = 1.0\nscheme = \"upwind\"\n"
+        ));
+        let rep = run_case(&parse(&t), "danckwerts");
+        let s = &rep.solves[0];
+        let age = s.scalars.iter().find(|x| x.name == "age").unwrap();
+        let tau = age
+            .boundaries
+            .iter()
+            .find(|x| x.boundary == "xmax")
+            .and_then(|x| x.mixed_mean)
+            .unwrap();
+        let m_out = s
+            .boundaries
+            .iter()
+            .find(|b| b.name == "xmax")
+            .unwrap()
+            .mass_flow;
+        (m_out * tau, s.density.as_ref().unwrap().mass)
+    };
+    let (out, mass) = run_age("convective_only = true\n");
+    assert!(
+        (out - mass).abs() < 1e-6 * mass,
+        "ṁ τ {out} against Σ ρV {mass}"
+    );
+    let (out, mass) = run_age("");
+    assert!(out < mass * 0.99, "a plain inlet: ṁ τ {out}, Σ ρV {mass}");
 }

@@ -136,6 +136,9 @@ impl Vars {
     pub const ALL: Vars = Vars(15);
     /// None.
     pub const NONE: Vars = Vars(0);
+    /// The solution fields of [`Env::fields`] (step 35, BFB-1b): the
+    /// variables from index 4 on.
+    pub const FIELDS: Vars = Vars(!15);
 
     /// The union.
     pub const fn with(self, o: Vars) -> Vars {
@@ -157,6 +160,11 @@ impl Vars {
         self.0 & 8 != 0
     }
 
+    /// Uses a solution field of [`Env::fields`].
+    pub const fn fields(self) -> bool {
+        self.0 & !15 != 0
+    }
+
     /// The names, for messages.
     pub fn names(self) -> String {
         let n: Vec<&str> = [("x", 1), ("y", 2), ("z", 4), ("t", 8)]
@@ -164,6 +172,10 @@ impl Vars {
             .filter(|(_, b)| self.0 & b != 0)
             .map(|(n, _)| *n)
             .collect();
+        let mut n = n;
+        if self.fields() {
+            n.push("solution fields");
+        }
         if n.is_empty() {
             "no variable".into()
         } else {
@@ -345,9 +357,25 @@ pub struct Env {
     pub constants: BTreeMap<String, f64>,
     /// `[tables]`: abscissae and ordinates.
     pub tables: BTreeMap<String, (Vec<f64>, Vec<f64>)>,
+    /// The solution fields a key may read (step 35, BFB-1b), variable
+    /// 4 + i of the program: `T` (the temperature of the energy equation)
+    /// and the scalars by name (a species mass fraction as `Y_<species>`).
+    /// Empty for every key but the sources that take them.
+    pub fields: Vec<String>,
 }
 
+/// The largest number of solution fields one expression can read.
+pub const MAX_FIELDS: usize = 28;
+
 impl Env {
+    /// This environment with the solution fields `fields` (at most
+    /// [`MAX_FIELDS`]; the rest are not readable).
+    pub fn with_fields(&self, fields: Vec<String>) -> Env {
+        let mut e = self.clone();
+        e.fields = fields.into_iter().take(MAX_FIELDS).collect();
+        e
+    }
+
     /// The environment of the case's `[constants]` and `[tables]` (each
     /// constant may use the ones defined before it in name order is not
     /// required: they are resolved in dependency order, a cycle is an
@@ -508,6 +536,13 @@ impl Program {
         )
     }
 
+    /// The value for the variables `vars` (x, y, z, t, then the solution
+    /// fields of [`Env::fields`]; a program that reads a field needs them
+    /// all).
+    pub fn eval_vars(&self, vars: &[f64]) -> f64 {
+        k::eval(&self.code, &self.consts, &self.tables, vars)
+    }
+
     /// The value when it depends on no variable.
     pub fn constant_value(&self) -> Option<f64> {
         (self.uses == Vars::NONE).then(|| self.eval_at([0.0; 3], 0.0))
@@ -530,6 +565,16 @@ impl Value {
         match self {
             Value::Number(v) => *v,
             Value::Program(p) => p.eval_at(x, t),
+        }
+    }
+
+    /// The value for the variables `vars` (x, y, z, t and the solution
+    /// fields, [`Program::eval_vars`]).
+    #[inline]
+    pub fn at_vars(&self, vars: &[f64]) -> f64 {
+        match self {
+            Value::Number(v) => *v,
+            Value::Program(p) => p.eval_vars(vars),
         }
     }
 
@@ -910,6 +955,9 @@ impl Parser<'_> {
                     if let Some(&(_, v)) = VARIABLES.iter().find(|x| x.0 == name) {
                         return Ok(Node::Var(v));
                     }
+                    if let Some(i) = self.env.fields.iter().position(|f| *f == name) {
+                        return Ok(Node::Var(4 + i as u32));
+                    }
                     if let Some(&(_, v)) = BUILTIN_CONSTANTS.iter().find(|x| x.0 == name) {
                         return Ok(Node::Num(v));
                     }
@@ -921,8 +969,8 @@ impl Parser<'_> {
                     return Err((
                         pos,
                         format!(
-                            "`{name}` is a solution field; fields in expressions come with the \
-                             physics that solves them (this version takes x, y, z and t)"
+                            "`{name}` is a solution field; this key takes x, y, z and t (the \
+                             sources of [scalars] also read T and the scalars by name)"
                         ),
                     ));
                 }
@@ -1253,5 +1301,29 @@ mod tests {
             back.contains("a = 1.0") && back.contains("c = \"x + 1\""),
             "{back}"
         );
+    }
+
+    /// Step 35, BFB-1b: the solution fields of a source.
+    #[test]
+    fn solution_fields_are_variables_after_t() {
+        let env = env().with_fields(vec!["T".into(), "age".into()]);
+        let p = compile(
+            "if(T > 1123, age * h, 0)",
+            &env,
+            Vars::ALL.with(Vars::FIELDS),
+            "s",
+        )
+        .unwrap();
+        assert!(p.uses.fields() && !p.uses.space());
+        assert_eq!(p.eval_vars(&[0.0, 0.0, 0.0, 0.0, 1200.0, 2.0]), 2.0 * 0.41);
+        assert_eq!(p.eval_vars(&[0.0, 0.0, 0.0, 0.0, 1000.0, 2.0]), 0.0);
+        // a key without the fields refuses them, by name
+        let m = format!("{:#}", compile("T + 1", &env, Vars::ALL, "s").unwrap_err());
+        assert!(m.contains("solution fields"), "{m}");
+        let m = format!(
+            "{:#}",
+            compile("T + 1", &super::Env::default(), Vars::ALL, "s").unwrap_err()
+        );
+        assert!(m.contains("solution field"), "{m}");
     }
 }

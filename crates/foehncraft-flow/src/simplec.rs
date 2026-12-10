@@ -3547,6 +3547,10 @@ impl Flow {
                 }));
             }
         } else if let Some(s) = self.scalars.as_mut() {
+            // the passive scalars diffuse with ρ_f Γ (step 35, BFB-1a)
+            if let Some(rv) = self.phys.rho_var.as_deref() {
+                s.set_passive_density(self.dev.as_mut(), &rv.1)?;
+            }
             s.set_energy_density(Some(crate::scalar::VarRho {
                 rho,
                 drho_dt,
