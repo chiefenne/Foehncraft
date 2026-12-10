@@ -321,3 +321,19 @@ the default tolerance of a steady turbulence solve (10⁻²) leaves the
 coflow's k unsolved and on its floor; such runs need 10⁻⁶. Gaps: measured
 profiles of both flames (terms not stated), transported PDF, CMC, LES,
 the reactors on the GPU and on ranks.
+
+**H4, NO of hydrogen flames (2026-12-10, branch
+`hydrogen-nitric-oxide-h4`).** A table built with `transported_species =
+["NO"]` stores the production and the destruction of NO of every flamelet
+point (the reactions of the mechanism that make and use NO at that state,
+`production_split` of the kernel), Favre-integrated over the PDFs; a flow
+carries NO with `[chemistry] transported = { NO = "nitric_oxide" }`, the
+source ω̃⁺/ρ̄ + (ω̃⁻/ρ̄) Y/Ỹ_table (Ihme & Pitsch 2008) with the destruction
+implicit, the diffusivity of Z and rows that store ρY. Numbers: the
+konnov-nh3 diffusion table of the DLR H3 fuel has the flamelets of
+konnov-h2 (1898.2 K at 10 1/s); the jet keeps its flame (axis peak 1894 K
+at x/D 46) and gives EI_NO 0.66 g/kg H₂, the carried NO 33 ppm at the tip
+of the flame against 26 ppm of the table, below the table's near the
+nozzle and downstream. Gaps: measured NO of the DLR flames (terms not
+stated), fuel NO of NH₃ (needs the heat-loss axis), the routes told apart,
+NO as a step after a converged flow (D118), NO₂ and N₂O of their own.

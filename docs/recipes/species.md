@@ -11,6 +11,7 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | balanced-splitting | [Make a laminar flame independent of the time step](#balanced-splitting) |
 | hydrogen-cellular-flame-h1 | [Let a lean hydrogen flame grow cells](#hydrogen-cellular-flame-h1) |
 | hydrogen-flamelet-tables-h2 | [Build a hydrogen flamelet table and run a flame with it](#hydrogen-flamelet-tables-h2) |
+| hydrogen-nitric-oxide-h4 | [NOx from a hydrogen burner with a flamelet table](#hydrogen-nitric-oxide-h4) |
 | 351 | [Model a turbulent flame with the eddy dissipation concept or model](#turbulent-flames) |
 
 ---
@@ -667,6 +668,80 @@ one PASS or FAIL line per step, ending in `ALL 13 STEPS PASSED`.
 
 See the [gallery hydrogen-turbulent-jets-h3](../gallery/species.md#hydrogen-turbulent-jets-h3)
 and [pitfalls](../pitfalls.md#jet-flames-coflow).
+
+---
+
+<a id="hydrogen-nitric-oxide-h4"></a>
+## hydrogen-nitric-oxide-h4. NOx from a hydrogen burner with a flamelet table
+
+**Build the table with nitrogen chemistry.** NO needs a mechanism that
+carries the nitrogen routes: `konnov-nh3` (the Lund hydrogen–ammonia
+mechanism, 35 species) has the thermal, N₂O and NNH routes; `konnov-h2`
+has none. Name the slow species in the table:
+
+```toml
+[table]
+mechanism = "konnov-nh3"
+kind = "diffusion"
+transport = "unity-lewis"
+transported_species = ["NO"]    # adds production_NO and destruction_NO
+# fuel, oxidiser, strain_rates, segregations: as in stage H2
+```
+
+    target/release/foehn chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_nox_konnov.toml
+
+Each flamelet point gets the production (the reactions that make NO) and
+the destruction (those that use it) at its own state, in kg/m³/s,
+integrated over the PDFs like the source of C.
+
+**Carry NO in the flow.** A scalar for the mass fraction of NO, zero at
+every inlet, and one key:
+
+```toml
+[scalars.nitric_oxide]
+initial = 0.0
+bounds = [0.0, 1.0]
+turbulent_prandtl = 0.85
+
+[chemistry]
+mechanism = "konnov-nh3"
+interaction = "table"
+table = "../../../output/table_hydrogen_nitrogen_nox_konnov/table.json"
+transported = { NO = "nitric_oxide" }
+
+[boundary.xmin.scalar.nitric_oxide]
+value = 0.0
+```
+
+The scalar's diffusivity is that of Z from the table; its `diffusivity`
+is not used. The result has both: `nitric_oxide` is the carried NO,
+`Y_NO` the NO read from the table at each cell.
+
+    target/release/foehn flow examples/cases/flow/jet_flame_hydrogen_nox_table.toml --out output/jet_flame_hydrogen_nox_table
+
+**Read the result.** Give NO in ppm by volume (Y_NO W/W_NO, with the
+mixture's molar mass W; the closure species N₂ is not written, it is
+1 − Σ Y) or as an emission index, the NO over the fuel through the outlet
+(g NO per kg H₂); the image and the index:
+
+    python3 -m tools.plot.hydrogen_nox output/img output
+
+Expect the carried NO below the table's where the gas has only just burnt
+and above it where hot gas lingers (the tip of a jet flame, a recirculation
+zone): NO keeps growing as long as the gas stays hot. Judge the run by the
+emission index between two field writes (`output.fields_at`), not by the
+scalar's residual, which stalls with that of C where cells at the edge of
+the flame flip between iterations; in the DLR H3 jet the index still moves
+by 4 % between iterations 2500 and 3000.
+
+**Not yet.** Fuel NO of ammonia (needs a non-adiabatic table), the routes
+told apart, NO after a converged flow (D118); measured NO of the DLR
+flames is not compared (their terms of use are not stated).
+
+**Check it.** `python3 tools/check/hydrogen_nox.py` builds both tables,
+runs the jet with konnov-h2 and with NO and judges the numbers.
+
+[Gallery hydrogen-nitric-oxide-h4](../gallery/species.md#hydrogen-nitric-oxide-h4).
 
 ---
 

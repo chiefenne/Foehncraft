@@ -2416,6 +2416,22 @@
    "range": {}
   },
   {
+   "id": "chemistry.nitric_oxide_transport",
+   "title": "NO of hydrogen flames by its own transport equation, with the production and destruction of the flamelet table (stage H4)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with the measured NO of the DLR H3 flame (the terms of use of the data are not stated); the emission index is a result, not checked against a reference",
+    "no fuel NO of ammonia (it needs a non-adiabatic table), the NO routes (thermal, N2O, NNH) are not told apart, no NO as a step after a converged flow (D118), NO2 and N2O not carried",
+    "the scalar's scaled residual stalls near 3e-2 with that of C: cells at the base of the flame flip between iterations by up to 80 K and the emission index still moves by 4 % between iterations 2500 and 3000 (band 5 %); a NO step on the converged, frozen flow (D118) would settle it",
+    "one rank on the CPU only, as the tables of stage H2"
+   ],
+   "range": {}
+  },
+  {
    "id": "parallel.flow-models-ranks",
    "title": "Turbulence, energy, scalars, transient runs and the coupled solver on several ranks, bitwise one rank (MPI step W5 part 2)",
    "grade": "partial",

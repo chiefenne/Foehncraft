@@ -149,6 +149,14 @@ pub struct ChemistrySection {
     /// progress variable C of the table (default `progress`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<String>,
+    /// `interaction = "table"` (stage H4): species too slow to follow the
+    /// flamelets, each carried by a `[scalars]` entry of its own,
+    /// `{ NO = "nitric_oxide" }`. Its source is the table's production
+    /// plus its destruction scaled by the transported over the table's mass
+    /// fraction, ρ (ω̃⁺ + ω̃⁻ Y/Ỹ_table)/ρ̄ (Ihme & Pitsch 2008), implicit in
+    /// Y; the table must hold them (`[table] transported_species`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub transported: std::collections::BTreeMap<String, String>,
 }
 
 /// The reactor passes of a time step with balanced splitting when the
@@ -426,11 +434,14 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         _ => {}
     }
     if ch.interaction != Interaction::Table
-        && (ch.table.is_some() || ch.mixture_fraction.is_some() || ch.progress.is_some())
+        && (ch.table.is_some()
+            || ch.mixture_fraction.is_some()
+            || ch.progress.is_some()
+            || !ch.transported.is_empty())
     {
         return Err(bad(
             "chemistry.table",
-            "`table`, `mixture_fraction` and `progress` belong to interaction = \"table\"",
+            "`table`, `mixture_fraction`, `progress` and `transported` belong to interaction = \"table\"",
         ));
     }
     if case.time.is_none() && laminar && ch.interaction != Interaction::Table {
@@ -618,6 +629,30 @@ fn table_checks(case: &crate::case::FlowCase, ch: &ChemistrySection) -> Result<(
         }
     }
     let tab = super::table::Table::load(std::path::Path::new(path))?;
+    // the species carried by their own equations (stage H4)
+    for (s, n) in &ch.transported {
+        if !case.scalars.contains_key(n) {
+            return Err(bad(
+                "chemistry.transported",
+                format!("`{s}` is carried by `{n}`: the case needs [scalars.{n}]"),
+            ));
+        }
+        let v = &tab.header.variables;
+        if !v.contains(&format!("production_{s}")) || !v.contains(&format!("destruction_{s}")) {
+            return Err(bad(
+                "chemistry.transported",
+                format!(
+                    "the table has no rates of `{s}`: build it with [table] transported_species = [\"{s}\"]"
+                ),
+            ));
+        }
+        if [ch.table_scalars().0, ch.table_scalars().1].contains(n) {
+            return Err(bad(
+                "chemistry.transported",
+                format!("`{n}` already carries Z or C of the table"),
+            ));
+        }
+    }
     let sp = case.species.as_ref().context("species")?;
     let names = crate::species::Resolved::of(sp)?.names;
     let h = &tab.header;
@@ -850,7 +885,11 @@ impl Chemistry {
             (Interaction::Table, Some(path)) => {
                 let (zn, cn) = ch.table_scalars();
                 Some(Box::new(super::table_flow::TableLink::new(
-                    path, zn, cn, &names,
+                    path,
+                    zn,
+                    cn,
+                    &names,
+                    &ch.transported,
                 )?))
             }
             _ => None,
@@ -2200,6 +2239,11 @@ mod tests {
         );
         assert_eq!(
             code(&with("edc = { constants = \"local\" }")).as_deref(),
+            Some("CHM001")
+        );
+        // H4: a slow species carried by its own scalar belongs to a table
+        assert_eq!(
+            code(&with("transported = { NO = \"nitric_oxide\" }")).as_deref(),
             Some("CHM001")
         );
     }

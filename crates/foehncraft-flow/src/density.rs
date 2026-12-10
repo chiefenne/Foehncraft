@@ -865,11 +865,15 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         ));
     }
     // the mixture fraction and the progress variable of a flamelet table
-    // (stage H2c) store ρφ as the species do
+    // (stage H2c) and the scalars of its slow species (stage H4) store ρφ
+    // as the species do
     let table_scalars = case.chemistry.as_ref().is_some_and(|ch| {
         let (z, c) = ch.table_scalars();
         ch.interaction == crate::chemistry::edc::Interaction::Table
-            && case.scalars.keys().all(|k| *k == z || *k == c)
+            && case
+                .scalars
+                .keys()
+                .all(|k| *k == z || *k == c || ch.transported.values().any(|s| s == k))
     });
     let unsupported = if !case.scalars.is_empty() && !table_scalars {
         Some("passive scalars")
