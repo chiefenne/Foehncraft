@@ -10,6 +10,7 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | hydrogen-flames-h0 | [Hydrogen–air flames at the measured speed: the Lund mechanisms, mixture-averaged diffusion and the thermal diffusion of hydrogen](#hydrogen-flames-h0) | H0 (D430–D432) | `mechanism = "konnov-h2"`, `"konnov-nh3"` (PLOG rates), `[species] diffusion = "mixture-averaged"`, `soret`, the consumption speed with the burnt-side fuel |
 | balanced-splitting | [Balanced splitting: a laminar flame that does not depend on the time step](#balanced-splitting) | D438 | `[chemistry] splitting = "balanced"`, `tools/check/chemistry_splitting.py` |
 | hydrogen-cellular-flame-h1 | [A lean hydrogen flame breaks into cells: the thermodiffusive instability with chemistry in every cell](#hydrogen-cellular-flame-h1) | H1 (D430, D433) | a seeded 2D front, `fields_every`, `heat_release_rate`, the planar reference of the same numerics, `splitting = "balanced"` |
+| hydrogen-flamelet-tables-h2 | [Hydrogen flamelet tables: a lean flame in seconds and the DLR H3 jet flame with a diffusion table](#hydrogen-flamelet-tables-h2) | H2 (D360, D364, D365, D433) | `foehn chemistry flamelet`, `foehn chemistry table`, `[table]`, `[chemistry] interaction = "table"`, `table`, `mixture_fraction`, `progress` |
 | 351 | [A piloted turbulent jet flame with the eddy dissipation concept and model](#turbulent-flames) | SF3 | `[chemistry] interaction` (`edc`, `edm`), `[chemistry.edc]`, `[chemistry.edm]`, `update_every`, `relaxation`, fields `heat_release_rate`, `fine_structure_fraction`, `fine_structure_time` |
 
 ---
@@ -597,6 +598,93 @@ steps (2 ms) with `temperature`, `heat_release_rate` and every
 [Recipe hydrogen-cellular-flame-h1](../recipes/species.md#hydrogen-cellular-flame-h1),
 cases in the [catalogue](../cases/flow.md), images by
 `python3 -m tools.plot.hydrogen_cellular`.
+
+---
+
+<a id="hydrogen-flamelet-tables-h2"></a>
+## hydrogen-flamelet-tables-h2. Hydrogen flamelet tables: a lean flame in seconds and the DLR H3 jet flame with a diffusion table
+
+<img src="../figures/gallery/hydrogen_table_jet.png" alt="The DLR H3 hydrogen-nitrogen jet flame with a diffusion flamelet table, mirrored about the axis: temperature up to 1890 K around x/D 45, OH mass fraction in a thin sheet along the flame that widens at its tip, and the mixture fraction with the stoichiometric line closing on the axis at x/D 48" width="800" height="600">
+
+A flamelet table moves the chemistry out of the flow: one-dimensional
+flames are solved once, ahead of the run, and the flow transports only the
+mixture fraction Z and a progress variable C and reads the rest from the
+table. Stage H2 brings the three pieces of that path.
+
+**Flamelets.** `foehn chemistry flamelet` (`[flamelet]`) solves a freely
+propagating premixed flame, a premixed counterflow flame at a strain rate
+or a counterflow diffusion flame, with mixture-averaged diffusion and the
+thermal diffusion of H and H₂ or with unity Lewis number. The stoichiometric
+hydrogen–air flame of `konnov-h2` burns at 2.098 m/s (measured
+2.11 ± 0.11 m/s; the same flame in the cells of the flow solver 2.093 m/s,
+[gallery hydrogen-flames-h0](#hydrogen-flames-h0)).
+
+**Tables.** `foehn chemistry table` (`[table]`) builds a premixed table
+(flamelet-generated manifold) from a list of equivalence ratios, or a
+diffusion table from a list of strain rates, continued with the similarity
+scaling of counterflow flames and bisected to extinction, with C = Y_H₂O
+on an axis clustered at both ends, beta-PDF integrals over the
+segregations of Z and of the progress, and a stretch axis for premixed
+flamelets (Karlovitz numbers a δ_L/S_L of counterflow flamelets). The
+values go to a dense `table.bin` next to its header `table.json`. A
+premixed table checks itself: a flame of C alone, with the table's source
+and diffusivity ρD_C, burns at the speed of its detailed flamelet within
+**0.09 %** at every equivalence ratio from 0.4 to 3 (right below; 33 s for
+the 8 flamelets on 4 cloud cores).
+
+<img src="../figures/gallery/hydrogen_table_flamelets.png" alt="Left: the temperature of the unity-Lewis diffusion table over the mixture fraction along the normalised progress, peaking at the stoichiometric mixture fraction 0.304 with 1898 K for the burnt flamelet; right: the laminar burning speed of hydrogen-air over the equivalence ratio, the detailed flamelets and the flame of C alone on top of each other, rising from 0.20 m/s at phi 0.4 to 2.84 m/s at phi 2, the measured point at phi 1 on the curve" width="800" height="320">
+
+**A lean flame in seconds.** `flame_hydrogen_air_phi04_table.toml` is the
+planar lean flame at φ = 0.4 of stage H1 (0.1 mm cells, 20 µs steps) with
+the premixed table in place of chemistry in every cell: it burns at
+**0.2035 m/s against 0.2046 m/s of its flamelet (−0.6 %)** and 0.2044 m/s
+of the flame with chemistry in every cell, in 5 s. The rows of C carry the
+preferential diffusion of the lean flamelets through ρD_C. The temperature
+of each cell is the table's (held rows of the energy equation); the
+first-law ledger books what holding it adds, 4·10⁻⁴ of the heat release
+over the run.
+
+**The DLR H3 jet flame.** `jet_flame_hydrogen_table.toml` is the
+turbulent jet flame of the DLR H3 burner (50 % H₂ and 50 % N₂ by volume
+from an 8 mm tube at 34.8 m/s, Re 10 000, into a coflow of air) as a 2°
+wedge, steady RANS with k-ε (C_ε1 = 1.60), the diffusion table with
+beta PDFs read at the segregations of Z and C from the algebraic balance
+of their variances. 3000 iterations take 5 minutes on 4 cloud cores; over
+the last 500 the axis temperature moves by less than 4 K. The flame closes
+on the axis at x/D 48 (the white line Z_st = 0.304 above); the axis peaks
+at 1894 K at x/D 46. The enthalpy that leaves the wedge, 48.0 W, is the
+heat its fuel releases, 47.4 W (98.7 % of the fuel's lower heating value),
+and what the held table temperatures add, 0.45 W (0.9 %). The
+measurements of the flame are not compared here (their terms of use are
+not stated); stage H3 compares this table with finite-rate closures on the
+same flame.
+
+**Which Lewis number.** The flamelets of the jet's table diffuse every
+species like heat (unity Lewis number), as the turbulent flow mixes Z. With
+mixture-averaged diffusion and Soret the same flamelets burn up to 2317 K,
+**420 K hotter** (the fast hydrogen gathers in the reaction zone, 270 K
+above the adiabatic temperature of the stoichiometric mixture) and are
+extinguished only at **1.7 times** the strain rate (9690 against
+5750 1/s). Read in the jet, whose Z mixes with unity Lewis number, those
+temperatures carried 78 W out of a flame whose fuel releases 48 W: the
+held rows added 60 % of the heat. The lean premixed table keeps its
+mixture-averaged flamelets, since there the flow carries the differential
+diffusion through ρD_C of the same flamelets.
+
+**What it does not do yet.** Unsteady igniting flamelets, a heat-loss
+(enthalpy-deficit) axis and the cross-diffusion of the H radical in the
+progress variable are not built; a flow reads the stretch axis at Ka = 0
+until the Karlovitz number of the cells comes with the turbulent premixed
+burner (H5); tables run on one rank on the CPU. In the jet the scaled
+residual of C stays near 3·10⁻² (a few cells at the base of the flame's
+outer edge flip between iterations, by up to 70 K); the hydrogen atoms
+close to 0.15 % of their inflow, since Z and each species are limited
+separately.
+
+[Recipe hydrogen-flamelet-tables-h2](../recipes/species.md#hydrogen-flamelet-tables-h2),
+cases in the [catalogue](../cases/flow.md), images by
+`python3 -m tools.plot.hydrogen_tables`, check
+`python3 tools/check/hydrogen_tables.py`.
 
 ---
 

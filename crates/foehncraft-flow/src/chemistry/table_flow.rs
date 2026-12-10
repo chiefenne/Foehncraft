@@ -152,7 +152,11 @@ impl TableLink {
             self.c_name
         );
         if let Some((k, eps, nut, gz, gc)) = &seg {
-            let g = |v: &[[f64; 3]]| v.iter().filter(|x| !x.iter().all(|a| a.is_finite())).count();
+            let g = |v: &[[f64; 3]]| {
+                v.iter()
+                    .filter(|x| !x.iter().all(|a| a.is_finite()))
+                    .count()
+            };
             anyhow::ensure!(
                 bad(k) + bad(eps) + bad(nut) + g(gz) + g(gc) == 0,
                 "the turbulence of the table's segregations is not finite: k {}, ε {}, ν_t {}, ∇Z {}, ∇C {} cells",
@@ -173,7 +177,11 @@ impl TableLink {
                     Some((k, eps, nut, gz, gc)) => {
                         // a cell without turbulence (ε at its floor, ν_t
                         // zero) has no segregation
-                        let tau = if eps[i] > 0.0 { k[i].max(0.0) / eps[i] } else { 0.0 };
+                        let tau = if eps[i] > 0.0 {
+                            k[i].max(0.0) / eps[i]
+                        } else {
+                            0.0
+                        };
                         let var = |g: &[f64; 3]| {
                             let v = 2.0
                                 * (nut[i].max(0.0) / SC_T)
@@ -333,6 +341,7 @@ impl TableLink {
         let dev = fl.dev.as_mut();
         let sc = fl.scalars.as_mut().context("scalars")?;
         sc.set_conservative(vec![self.z_name.clone(), self.c_name.clone()]);
+        sc.set_unrelaxed_species(true);
         sc.set_field_reaction(dev, &self.c_name, su, Some(sp))?;
         sc.set_field_gamma(dev, &self.c_name, &g_c)?;
         sc.set_field_gamma(dev, &self.z_name, &g_z)?;

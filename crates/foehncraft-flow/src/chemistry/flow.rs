@@ -91,7 +91,11 @@ pub struct ChemistrySection {
     pub flame_speed: Option<FlameSpeedSection>,
     /// The turbulence–chemistry interaction (SF3): `"laminar"` (the rates
     /// of the mean state; laminar flows only), `"edc"` (eddy dissipation
-    /// concept) or `"edm"` (eddy dissipation model, global mechanisms).
+    /// concept), `"edm"` (eddy dissipation model, global mechanisms) or
+    /// `"table"` (a flamelet table, stage H2: the flow transports the
+    /// mixture fraction and the progress variable, the table gives the
+    /// temperature, species, density and the source of the progress
+    /// variable; laminar or with a turbulence model).
     #[serde(default)]
     pub interaction: Interaction,
     /// The constants of the eddy dissipation concept.
@@ -105,7 +109,9 @@ pub struct ChemistrySection {
     #[serde(default = "one")]
     pub update_every: usize,
     /// Steady cases: the relaxation of the reaction sources between
-    /// renewals, S ← S + α (S_new − S).
+    /// renewals, S ← S + α (S_new − S); with `interaction = "table"` the
+    /// held temperatures and the species move by α towards the table's per
+    /// renewal.
     #[serde(default = "unit")]
     pub relaxation: f64,
     /// Laminar flames: how the reactions couple to the flow in a time
@@ -566,7 +572,10 @@ fn table_checks(case: &crate::case::FlowCase, ch: &ChemistrySection) -> Result<(
         ));
     }
     let (zn, cn) = ch.table_scalars();
-    for (key, n) in [("chemistry.mixture_fraction", &zn), ("chemistry.progress", &cn)] {
+    for (key, n) in [
+        ("chemistry.mixture_fraction", &zn),
+        ("chemistry.progress", &cn),
+    ] {
         if !case.scalars.contains_key(n) {
             return Err(bad(
                 key,
@@ -1030,7 +1039,11 @@ impl Chemistry {
         if let Some(dt) = dt {
             // one entry per step: the last renewal of the step replaces
             // the earlier ones
-            if self.fuel.last().is_some_and(|r| (r.0 - time).abs() <= 1e-12 * time.abs().max(1.0)) {
+            if self
+                .fuel
+                .last()
+                .is_some_and(|r| (r.0 - time).abs() <= 1e-12 * time.abs().max(1.0))
+            {
                 self.fuel.pop();
             }
             self.fuel.push((time, dt, -u.burning));
@@ -1936,8 +1949,8 @@ mod tests {
     }
 
     /// The flame case reads; steady and turbulent runs, a constant density,
-    /// species other than the mechanism's and a broken flame-speed table
-    /// are refused with their codes.
+    /// species other than the mechanism's, a broken flame-speed table and
+    /// an incomplete flamelet-table case are refused with their codes.
     #[test]
     fn chemistry_cases_are_checked() {
         // the checkout may carry CRLF line ends (Windows)
@@ -2028,6 +2041,20 @@ mod tests {
             Some("CHM001")
         );
         assert_eq!(code(&with("passes = 2")).as_deref(), Some("CHM001"));
+        // a flamelet table (H2): its keys only with interaction = "table",
+        // a header file, no reactor splitting and the two scalars
+        assert_eq!(code(&with("table = \"t.json\"")).as_deref(), Some("CHM001"));
+        assert_eq!(code(&with("progress = \"c\"")).as_deref(), Some("CHM001"));
+        assert_eq!(
+            code(&with("interaction = \"table\"")).as_deref(),
+            Some("CHM001")
+        );
+        let table = "interaction = \"table\"\ntable = \"t.json\"";
+        assert_eq!(
+            code(&with(&format!("{table}\nsplitting = \"balanced\""))).as_deref(),
+            Some("CHM001")
+        );
+        assert_eq!(code(&with(table)).as_deref(), Some("CHM001"));
     }
 
     /// Balanced splitting: the forcing of a step is the transport rate of

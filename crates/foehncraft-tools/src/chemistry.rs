@@ -419,7 +419,10 @@ impl Tool for Flamelet {
             "mm",
             ctx,
         );
-        ctx.line(&format!("  largest temperature {:.2} K", res.max_temperature));
+        ctx.line(&format!(
+            "  largest temperature {:.2} K",
+            res.max_temperature
+        ));
         opt(
             "equilibrium temperature",
             res.equilibrium_temperature,

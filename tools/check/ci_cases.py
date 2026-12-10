@@ -138,6 +138,8 @@ FLOW = {
         "natural_convection_cavity_ra1e5", "natural_convection_plate", "plate_heated_laminar",
         "flame_methane_air_gri30", "jet_flame_edc_jl4", "flame_hydrogen_air_lean_konnov",
         "flame_hydrogen_air_phi04_konnov", "flame_hydrogen_cellular_konnov",
+        # flamelet tables (H2): their tables are built first in this set
+        "flame_hydrogen_air_phi04_table", "jet_flame_hydrogen_table",
         "immersed_stokes_sphere", "immersed_cut_stl_sphere_array", "spray_saturation_steady",
         "spray_breakup", "spray_brno", "spray_chamber_ecn", "motion_piston_cooled_walls", "spray_g_g1",
         "spray_g_g1_grid_aligned", "spray_g_g1_grid_turned",
@@ -158,6 +160,7 @@ FLOW = {
     ],
 }
 LINUX = ("linux-1", "linux-2", "linux-3", "long")
+SLOW_TABLES = {"examples/cases/chemistry/table_hydrogen_stretched_konnov.toml"}
 
 # Files named *_injectors.toml are included by a case (D246), not run.
 # Cases whose expected exit code is not 0: the steady cylinder that sheds is
@@ -176,6 +179,8 @@ ARGS = {
     # the low-Mach hydrogen-air contact (stage AS8c): its first 5 of 20 ms, half a minute
     F + "hydrogen_air_contact.toml": ["--set", "time.end_time=0.005"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
+    # the hydrogen jet flame with a table (H2): 500 of its 2000 iterations, 40 s
+    F + "jet_flame_hydrogen_table.toml": ["--set", "solver.max_iterations=500"],
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
     F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],
@@ -223,8 +228,19 @@ def cases(name: str) -> list[tuple[str, str]]:
         raise SystemExit(f"unknown set '{name}' (sets: {', '.join(FLOW)})")
     flow = [("flow", F + c + ".toml") for c in FLOW[name]]
     if name == "linux-3":
-        # The 0D reactors of stage SF2 (each checks its own `[reactor.check]`).
-        flow += [("chemistry reactor", f) for f in _files("examples/cases/chemistry/*.toml")]
+        chem = _files("examples/cases/chemistry/*.toml")
+        kind = {f: Path(f).name.split("_")[0] for f in chem}
+        # The flamelet tables of stage H2 first: the flows with a table read
+        # it from output/<table case>/ (the stretched table, 8 minutes, runs
+        # in tools/check/hydrogen_tables.py --full only).
+        tables = [
+            ("chemistry table", f) for f in chem if kind[f] == "table" and f not in SLOW_TABLES
+        ]
+        # The one-dimensional flamelets of H2 and the 0D reactors of stage
+        # SF2 (each checks its own `[flamelet.check]` or `[reactor.check]`).
+        flamelets = [("chemistry flamelet", f) for f in chem if kind[f] == "flamelet"]
+        reactors = [("chemistry reactor", f) for f in chem if kind[f] not in ("table", "flamelet")]
+        flow = tables + flow + flamelets + reactors
     return _base() + flow if name in ("linux-1", "quick") else flow
 
 

@@ -23,6 +23,9 @@
 //! differences with three colours (the points j ≡ m mod 3 are perturbed
 //! together) and factored by the block Thomas algorithm.
 
+// dense block algebra: the rows, columns and blocks share their indices
+#![allow(clippy::needless_range_loop)]
+
 use foehncraft_kernels::chemistry as kc;
 
 /// A boundary-value problem on a one-dimensional grid.
@@ -207,7 +210,12 @@ impl Jacobian {
                     for r in 0..nv {
                         col[r] = self.c[j * bs + r * nv + s];
                     }
-                    kc::lu_solve(&self.b[j * bs..(j + 1) * bs], nv, &self.piv[j * nv..], &mut col);
+                    kc::lu_solve(
+                        &self.b[j * bs..(j + 1) * bs],
+                        nv,
+                        &self.piv[j * nv..],
+                        &mut col,
+                    );
                     for r in 0..nv {
                         self.g[j * bs + r * nv + s] = col[r];
                     }
@@ -555,7 +563,9 @@ impl<'p> Solver<'p> {
             let vals: Vec<f64> = (0..n).map(|j| self.x[j * nv + v]).collect();
             let (lo, hi) = vals
                 .iter()
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| (a.min(x), b.max(x)));
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| {
+                    (a.min(x), b.max(x))
+                });
             let range = hi - lo;
             let max_abs = lo.abs().max(hi.abs());
             if !(range > 0.0) || range <= 1e-3 * max_abs || self.problem.negligible(v, max_abs) {
@@ -571,7 +581,9 @@ impl<'p> Solver<'p> {
                 .collect();
             let (slo, shi) = s
                 .iter()
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| (a.min(x), b.max(x)));
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| {
+                    (a.min(x), b.max(x))
+                });
             let srange = shi - slo;
             if srange > 0.0 {
                 for j in 0..n - 2 {

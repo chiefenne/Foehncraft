@@ -1,16 +1,24 @@
 # A diffusion flamelet table of hydrogen-nitrogen against air (stage H2):
 # counterflow flamelets of the fuel of the DLR H3 jet flame (50 % H2 and
 # 50 % N2 by volume, 300 K) from a strain rate of 10 1/s up to extinction,
-# mixture-averaged diffusion with Soret, progress variable C = Y_H2O, and
-# beta-PDF integrals over the segregations of Z and of the progress.
+# progress variable C = Y_H2O, and beta-PDF integrals over the
+# segregations of Z and of the progress. Unity Lewis number: the
+# turbulent flow mixes Z and the species alike, so the flamelets must too
+# (with mixture-averaged diffusion the flamelets burn up to 2317 K, 270 K
+# above the adiabatic temperature of the stoichiometric mixture, as the
+# fast hydrogen gathers in the reaction zone; read in a flow that mixes Z
+# with unity Lewis number, those temperatures carried 60 % more heat out
+# of the jet flame than its fuel releases).
 #
 #   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_konnov.toml
 #
 # Writes output/table_hydrogen_nitrogen_konnov/table.json and table.bin
-# (about 13 MB), which the jet flame case
+# (about 13 MB, 15 s), which the jet flame case
 # examples/cases/flow/jet_flame_hydrogen_table.toml reads. The strain
 # continuation finds the extinction strain by bisection past the last
-# burning strain rate of the list (about 9700 1/s).
+# burning strain rate of the list: the flamelets cool from 1898 K at
+# 10 1/s to 1290 K at 5750 1/s and are extinguished at 6000 1/s
+# (mixture-averaged with Soret: 2317 K to 1354 K at 9690 1/s).
 
 [table]
 mechanism = "konnov-h2"
@@ -22,6 +30,6 @@ oxidiser_temperature = 300.0
 progress_variable = { H2O = 1.0 }
 strain_rates = [10.0, 100.0, 1000.0, 3000.0, 6000.0, 10000.0, 20000.0]
 width = 0.05
-soret = true
+transport = "unity-lewis"
 mixture_fraction_segregation = [0.0, 0.01, 0.03, 0.1, 0.3, 1.0]
 progress_segregation = [0.0, 0.1, 0.4, 1.0]

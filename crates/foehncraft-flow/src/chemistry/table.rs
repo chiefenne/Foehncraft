@@ -74,6 +74,9 @@
 //! fraction, its segregation, progress, its segregation, strain), the
 //! variables last.
 
+// the integrals over the table's axes: several arrays share their indices
+#![allow(clippy::needless_range_loop)]
+
 use super::equilibrium;
 use super::flamelet::{self, Bilger, FlameKind, FlameletSection, Stream};
 use super::mechanism::{Mechanism, bad};
@@ -542,8 +545,7 @@ fn validate(t: &TableSection) -> Result<()> {
             "pressure, temperatures and width must be finite and > 0",
         ));
     }
-    if !(3..=401).contains(&t.progress_points) || !(5..=401).contains(&t.mixture_fraction_points)
-    {
+    if !(3..=401).contains(&t.progress_points) || !(5..=401).contains(&t.mixture_fraction_points) {
         return Err(bad(
             "table.progress_points",
             "progress_points must lie in 3 … 401 and mixture_fraction_points in 5 … 401",
@@ -553,22 +555,30 @@ fn validate(t: &TableSection) -> Result<()> {
         return Err(bad("table.end_points", "end_points must be ≤ 50"));
     }
     for (key, v) in [
-        ("table.mixture_fraction_segregation", &t.mixture_fraction_segregation),
+        (
+            "table.mixture_fraction_segregation",
+            &t.mixture_fraction_segregation,
+        ),
         ("table.progress_segregation", &t.progress_segregation),
     ] {
         if v.iter().any(|s| !(*s >= 0.0 && *s <= 1.0)) || v.windows(2).any(|w| w[1] <= w[0]) {
             return Err(bad(key, "segregations must ascend within [0, 1]"));
         }
         if !v.is_empty() && v[0] != 0.0 {
-            return Err(bad(key, "the first segregation must be 0 (the laminar state)"));
+            return Err(bad(
+                key,
+                "the first segregation must be 0 (the laminar state)",
+            ));
         }
         if v.len() > 40 {
             return Err(bad(key, "at most 40 segregations"));
         }
     }
-    if t.strain_rates.iter().any(|a| !fin(*a)) || t.strain_rates.windows(2).any(|w| w[1] <= w[0])
-    {
-        return Err(bad("table.strain_rates", "strain rates must be > 0 and ascend"));
+    if t.strain_rates.iter().any(|a| !fin(*a)) || t.strain_rates.windows(2).any(|w| w[1] <= w[0]) {
+        return Err(bad(
+            "table.strain_rates",
+            "strain rates must be > 0 and ascend",
+        ));
     }
     match t.kind {
         TableKind::Premixed => {
@@ -710,12 +720,23 @@ pub fn build_with_starts(
         sl,
         dl,
     } = match t.kind {
-        TableKind::Premixed => {
-            premixed(t, &m, &wilke, &w, &fuel, &ox, &bil, &cgrid, &mut rows, &mut starts, base, log)?
-        }
-        TableKind::Diffusion => {
-            diffusion(t, &m, &wilke, &w, &fuel, &ox, &bil, &cgrid, &mut rows, base, log)?
-        }
+        TableKind::Premixed => premixed(
+            t,
+            &m,
+            &wilke,
+            &w,
+            &fuel,
+            &ox,
+            &bil,
+            &cgrid,
+            &mut rows,
+            &mut starts,
+            base,
+            log,
+        )?,
+        TableKind::Diffusion => diffusion(
+            t, &m, &wilke, &w, &fuel, &ox, &bil, &cgrid, &mut rows, base, log,
+        )?,
     };
     let na = aaxis.len();
     let sz = if t.mixture_fraction_segregation.is_empty() {
@@ -887,7 +908,11 @@ fn premixed(
         fgm.push(FgmStart {
             mixture_fraction: z,
             grid: prof.z.clone(),
-            progress: prof.mass_fractions.iter().map(|y| progress_of(w, y)).collect(),
+            progress: prof
+                .mass_fractions
+                .iter()
+                .map(|y| progress_of(w, y))
+                .collect(),
             mass_flux: prof.mass_flux[0],
         });
         starts[i] = Some(st);
@@ -1229,7 +1254,10 @@ fn diffusion(
         let tg = flamelet::mix(m, ox, fuel, z).t;
         for (ic, &c) in cgrid.iter().enumerate() {
             let target = c_mix + c * (c_max - c_mix);
-            let i = list.iter().position(|v| v.0 >= target).unwrap_or(list.len() - 1);
+            let i = list
+                .iter()
+                .position(|v| v.0 >= target)
+                .unwrap_or(list.len() - 1);
             let r = if i == 0 {
                 list[0].1.clone()
             } else {
@@ -1416,9 +1444,14 @@ fn integrate(
     };
     // over c: l1[Z][c̃][S_c][a][var]
     let mut l1 = vec![0.0; nz * nc * nsc * na * nvar];
-    let at1 = |iz: usize, ic: usize, is: usize, ia: usize| (((iz * nc + ic) * nsc + is) * na + ia) * nvar;
+    let at1 =
+        |iz: usize, ic: usize, is: usize, ia: usize| (((iz * nc + ic) * nsc + is) * na + ia) * nvar;
     let cw: Vec<Vec<Vec<f64>>> = (0..nc)
-        .map(|ic| (0..nsc).map(|is| beta_weights(cgrid, cgrid[ic], sc[is])).collect())
+        .map(|ic| {
+            (0..nsc)
+                .map(|is| beta_weights(cgrid, cgrid[ic], sc[is]))
+                .collect()
+        })
         .collect();
     for iz in 0..nz {
         for ia in 0..na {
@@ -1439,7 +1472,11 @@ fn integrate(
         }
     }
     let zw: Vec<Vec<Vec<f64>>> = (0..nz)
-        .map(|iz| (0..nsz).map(|is| beta_weights(zaxis, zaxis[iz], sz[is])).collect())
+        .map(|iz| {
+            (0..nsz)
+                .map(|is| beta_weights(zaxis, zaxis[iz], sz[is]))
+                .collect()
+        })
         .collect();
     let at = |iz: usize, isz: usize, ic: usize, isc: usize, ia: usize| {
         ((((iz * nsz + isz) * nc + ic) * nsc + isc) * na + ia) * nvar
@@ -1452,8 +1489,7 @@ fn integrate(
             let wz = &zw[iz][isz];
             cu_t[iz * nsz + isz] = wz.iter().zip(cu).map(|(w, c)| w * c).sum();
             for ia in 0..na {
-                cb_t[(iz * nsz + isz) * na + ia] =
-                    wz.iter().zip(cb).map(|(w, c)| w * c[ia]).sum();
+                cb_t[(iz * nsz + isz) * na + ia] = wz.iter().zip(cb).map(|(w, c)| w * c[ia]).sum();
             }
             for ic in 0..nc {
                 for isc in 0..nsc {
@@ -1578,13 +1614,25 @@ impl Table {
     /// [`Table::lookup`] with the normalised progress `c` given.
     pub fn lookup_normalised(&self, p: &Point, c: f64, out: &mut [f64]) {
         let nvar = self.nvar();
-        let ax: [&[f64]; 5] = [self.axis(0), self.axis(1), self.axis(2), self.axis(3), self.axis(4)];
+        let ax: [&[f64]; 5] = [
+            self.axis(0),
+            self.axis(1),
+            self.axis(2),
+            self.axis(3),
+            self.axis(4),
+        ];
         let x = [p.z, p.sz, c, p.sc, p.ka];
         let mut cell = [(0usize, 0.0f64); 5];
         for d in 0..5 {
             cell[d] = locate(ax[d], x[d]);
         }
-        let len = [ax[0].len(), ax[1].len(), ax[2].len(), ax[3].len(), ax[4].len()];
+        let len = [
+            ax[0].len(),
+            ax[1].len(),
+            ax[2].len(),
+            ax[3].len(),
+            ax[4].len(),
+        ];
         for v in out.iter_mut().take(nvar) {
             *v = 0.0;
         }
@@ -1656,12 +1704,14 @@ impl Table {
         let count = header
             .axes
             .iter()
-            .try_fold(header.variables.len(), |acc, a| acc.checked_mul(a.values.len()))
+            .try_fold(header.variables.len(), |acc, a| {
+                acc.checked_mul(a.values.len())
+            })
             .ok_or_else(|| bad("chemistry.table", "the table is too large"))?;
         let bin = path.with_file_name(&header.data);
         let bytes = std::fs::read(&bin)
             .map_err(|e| bad("chemistry.table", format!("{}: {e}", bin.display())))?;
-        if bytes.len() != count.checked_mul(8).unwrap_or(usize::MAX) {
+        if bytes.len() != count.saturating_mul(8) {
             return Err(bad(
                 "chemistry.table",
                 format!(
@@ -1672,7 +1722,11 @@ impl Table {
                 ),
             ));
         }
-        let (nz, nsz, na) = (header.axes[0].values.len(), header.axes[1].values.len(), header.axes[4].values.len());
+        let (nz, nsz, na) = (
+            header.axes[0].values.len(),
+            header.axes[1].values.len(),
+            header.axes[4].values.len(),
+        );
         if header.progress_unburnt.len() != nz * nsz || header.progress_burnt.len() != nz * nsz * na
         {
             return Err(bad(
@@ -1902,7 +1956,11 @@ pub fn fgm_flame_from(tab: &Table, start: &FgmStart) -> Result<f64> {
             self.jfix = z
                 .iter()
                 .enumerate()
-                .min_by(|a, b| (a.1 - self.fix.0).abs().total_cmp(&(b.1 - self.fix.0).abs()))
+                .min_by(|a, b| {
+                    (a.1 - self.fix.0)
+                        .abs()
+                        .total_cmp(&(b.1 - self.fix.0).abs())
+                })
                 .map_or(0, |p| p.0);
         }
         fn set_central(&mut self, on: bool) {
@@ -1923,11 +1981,16 @@ pub fn fgm_flame_from(tab: &Table, start: &FgmStart) -> Result<f64> {
     let rho_u = b[V_RHO];
     let n = start.grid.len();
     if n < 3 || start.progress.len() != n {
-        return Err(bad("table", "the start of a flame of C alone needs ≥ 3 points"));
+        return Err(bad(
+            "table",
+            "the start of a flame of C alone needs ≥ 3 points",
+        ));
     }
     // the fixed point: where the start crosses 30 % of the progress
     let target = cu + 0.3 * (cb - cu);
-    let jf = (0..n).find(|&j| start.progress[j] >= target).unwrap_or(n / 2);
+    let jf = (0..n)
+        .find(|&j| start.progress[j] >= target)
+        .unwrap_or(n / 2);
     let fix = (start.grid[jf], start.progress[jf]);
     let x: Vec<f64> = start
         .progress
@@ -1961,11 +2024,19 @@ pub fn fgm_flame_from(tab: &Table, start: &FgmStart) -> Result<f64> {
     drop(sol);
     prob.grid_changed(&grid);
     let mut sol = oned::Solver::new(&mut prob, grid, x, set);
-    sol.solve()
-        .map_err(|e| bad("table", format!("the flame of C alone did not converge: {e}")))?;
+    sol.solve().map_err(|e| {
+        bad(
+            "table",
+            format!("the flame of C alone did not converge: {e}"),
+        )
+    })?;
     sol.set_central(true);
-    sol.solve()
-        .map_err(|e| bad("table", format!("the flame of C alone did not converge: {e}")))?;
+    sol.solve().map_err(|e| {
+        bad(
+            "table",
+            format!("the flame of C alone did not converge: {e}"),
+        )
+    })?;
     Ok(sol.x[0] / rho_u)
 }
 
@@ -2083,7 +2154,11 @@ mod tests {
     fn lookup_is_exact_for_multilinear_data() {
         let t = linear_table();
         let mut out = [0.0; 2];
-        for &(z, sz, cn, ka) in &[(0.1, 0.2, 0.3, 0.5), (0.7, 0.45, 0.9, 1.7), (0.3, 0.0, 0.4, 2.0)] {
+        for &(z, sz, cn, ka) in &[
+            (0.1, 0.2, 0.3, 0.5),
+            (0.7, 0.45, 0.9, 1.7),
+            (0.3, 0.0, 0.4, 2.0),
+        ] {
             let (cu, cb) = (0.1 * z, 0.2 + 0.1 * ka);
             let p = Point {
                 z,

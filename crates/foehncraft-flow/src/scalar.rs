@@ -1347,6 +1347,11 @@ pub struct Scalars {
     /// Passive scalars whose rows store ρφ as the species do (the mixture
     /// fraction and the progress variable of a flamelet table, stage H2c).
     conservative: Vec<String>,
+    /// Steady runs: the species rows solved without under-relaxation (a
+    /// flamelet table holds them at its mass fractions through a stiff
+    /// source; under-relaxed, the source of an unconverged iteration would
+    /// be κ (1 − α) times the change of the table, stage H2c).
+    unrelaxed_species: bool,
     /// S_u and S_p of the species rows with that storage, per field.
     storage_bufs: BTreeMap<usize, (Buf, Buf)>,
     /// The pseudo-time coefficient ρ c_p V/Δτ_P per cell of the energy
@@ -1735,6 +1740,7 @@ impl Scalars {
             shock_mass: None,
             species_storage: None,
             conservative: Vec::new(),
+            unrelaxed_species: false,
             storage_bufs: BTreeMap::new(),
             energy_pseudo: None,
             zero_faces: None,
@@ -1967,6 +1973,7 @@ impl Scalars {
             .species
             .as_deref()
             .map_or_else(Vec::new, |s| s.fields.clone());
+        let unrelaxed_species = self.unrelaxed_species;
         let species_first = tr
             && self.fields.iter().any(|f| f.energy.is_some())
             && self
@@ -2008,7 +2015,11 @@ impl Scalars {
             let extra_buf = self.extra_su;
             let f = &mut self.fields[idx];
             let s = f.settings.clone();
-            let alpha = s.alpha(tr);
+            let alpha = if unrelaxed_species && species_ix.contains(&idx) {
+                1.0
+            } else {
+                s.alpha(tr)
+            };
             // the heat-flux mode in a domain whose temperature no boundary
             // fixes: the steady rows alone are singular (all flux
             // conditions), and the Krylov solver stalls on them; the
@@ -4195,6 +4206,12 @@ impl Scalars {
     /// variable density as the species rows do (stage H2c).
     pub(crate) fn set_conservative(&mut self, names: Vec<String>) {
         self.conservative = names;
+    }
+
+    /// Solves the species rows of a steady run without under-relaxation
+    /// (stage H2c: species held at a flamelet table by a stiff source).
+    pub(crate) fn set_unrelaxed_species(&mut self, on: bool) {
+        self.unrelaxed_species = on;
     }
 
     /// The cell values of the transported scalar `name` (stage H2c).

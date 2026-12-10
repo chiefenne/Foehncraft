@@ -407,8 +407,13 @@ impl Bilger {
 /// The mixture of the streams `a` and `b` at the fraction `z` of `b`
 /// (mass), with the temperature of the mixed enthalpy.
 pub fn mix(m: &Mechanism, a: &Stream, b: &Stream, z: f64) -> Stream {
-    let y: Vec<f64> = a.y.iter().zip(&b.y).map(|(p, q)| (1.0 - z) * p + z * q).collect();
-    let h = (1.0 - z) * equilibrium::enthalpy(m, &a.y, a.t) + z * equilibrium::enthalpy(m, &b.y, b.t);
+    let y: Vec<f64> =
+        a.y.iter()
+            .zip(&b.y)
+            .map(|(p, q)| (1.0 - z) * p + z * q)
+            .collect();
+    let h =
+        (1.0 - z) * equilibrium::enthalpy(m, &a.y, a.t) + z * equilibrium::enthalpy(m, &b.y, b.t);
     Stream {
         t: temperature_of(m, &y, h, (1.0 - z) * a.t + z * b.t),
         y,
@@ -662,8 +667,7 @@ impl<'m> Flame<'m> {
                 Transport::UnityLewis => {
                     let dth = mix.conductivity / (rho * mix.cp);
                     for i in 0..k {
-                        self.flux[j * k + i] =
-                            -rho * dth * (x[b + C_Y + i] - x[a + C_Y + i]) / h;
+                        self.flux[j * k + i] = -rho * dth * (x[b + C_Y + i] - x[a + C_Y + i]) / h;
                     }
                 }
                 Transport::MixtureAveraged => {
@@ -691,8 +695,8 @@ impl<'m> Flame<'m> {
             // the correction velocity: Σ j_k = 0
             let s: f64 = (0..k).map(|i| self.flux[j * k + i]).sum();
             let ysum: f64 = ym.iter().map(|v| v.max(0.0)).sum::<f64>().max(1e-30);
-            for i in 0..k {
-                self.flux[j * k + i] -= ym[i].max(0.0) / ysum * s;
+            for (i, y) in ym.iter().take(k).enumerate() {
+                self.flux[j * k + i] -= y.max(0.0) / ysum * s;
             }
         }
     }
@@ -796,10 +800,7 @@ impl Problem for Flame<'_> {
             // conservative, so that a planar flame keeps its elements
             // exactly on any grid (the point form U (φ_j − φ_{j−1})/h_{j−1}
             // loses them where the spacing changes)
-            let (um, upf) = (
-                0.5 * (x[r - nv + C_U] + u),
-                0.5 * (u + x[r + nv + C_U]),
-            );
+            let (um, upf) = (0.5 * (x[r - nv + C_U] + u), 0.5 * (u + x[r + nv + C_U]));
             let central = self.central;
             let ddz = |c: usize| {
                 let (dp, dm) = (x[r + nv + c] - x[r + c], x[r + c] - x[r - nv + c]);
@@ -946,7 +947,12 @@ pub struct Setup {
 }
 
 fn density(m: &Mechanism, s: &Stream, p: f64) -> f64 {
-    let w: f64 = 1.0 / s.y.iter().zip(&m.data).map(|(y, d)| y / d.molar_mass).sum::<f64>();
+    let w: f64 = 1.0
+        / s.y
+            .iter()
+            .zip(&m.data)
+            .map(|(y, d)| y / d.molar_mass)
+            .sum::<f64>();
     p * w / (ks::R * s.t)
 }
 
@@ -1160,7 +1166,9 @@ pub fn first_state(
                 let (y, t): (Vec<f64>, f64) = if zf <= zst {
                     let w = zf / zst;
                     (
-                        (0..k).map(|i| r.y[i] + w * (eq.mass_fractions[i] - r.y[i])).collect(),
+                        (0..k)
+                            .map(|i| r.y[i] + w * (eq.mass_fractions[i] - r.y[i]))
+                            .collect(),
                         r.t + w * (eq.temperature - r.t),
                     )
                 } else {
@@ -1226,7 +1234,14 @@ pub fn solve(
     su: &Setup,
     start: Option<&Start>,
 ) -> Result<(Profile, [usize; 4], Start)> {
-    let (first, fix0) = first_state(su, s.kind, s.pressure, s.width, s.grid.points, s.speed_guess)?;
+    let (first, fix0) = first_state(
+        su,
+        s.kind,
+        s.pressure,
+        s.width,
+        s.grid.points,
+        s.speed_guess,
+    )?;
     let mut fl = Flame::new(
         &su.mech,
         s.kind,
@@ -1347,7 +1362,11 @@ impl Flame<'_> {
             );
             let fl: Vec<f64> = (0..k)
                 .map(|i| {
-                    let a = if j > 0 { self.flux[(j - 1) * k + i] } else { self.flux[i] };
+                    let a = if j > 0 {
+                        self.flux[(j - 1) * k + i]
+                    } else {
+                        self.flux[i]
+                    };
                     let b = if j + 1 < n {
                         self.flux[j * k + i]
                     } else {
