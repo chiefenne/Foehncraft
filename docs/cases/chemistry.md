@@ -1,11 +1,15 @@
 # Chemistry cases (`examples/cases/chemistry/`)
 
-Part of the [Case catalogue](../cases.md): reactor case files of the gas-phase chemistry (steam furnace stage SF2). Run with `foehn chemistry reactor <file>` or `foehn chemistry equilibrium <file>`; each case checks its own result (`[reactor.check]`) and exits with 2 when a band is not met.
+Part of the [Case catalogue](../cases.md): reactor case files of the gas-phase chemistry (steam furnace stage SF2) and the one-dimensional flamelets and flamelet tables of the hydrogen-first reacting flows (stage H2). Run with `foehn chemistry reactor <file>`, `foehn chemistry equilibrium <file>`, `foehn chemistry flamelet <file>` or `foehn chemistry table <file>`; each case checks its own result (`[reactor.check]`, `[flamelet.check]`, `[table.check]`) and exits with 2 when a band is not met.
 
 ## Contents
 
 - [Reactor cases](#reactor-cases)
 - [Reactor case-file keys](#reactor-case-file-keys)
+- [Flamelet cases](#flamelet-cases)
+- [Flamelet case-file keys](#flamelet-case-file-keys)
+- [Table cases](#table-cases)
+- [Table case-file keys](#table-case-file-keys)
 
 <a id="reactor-cases"></a>
 ## Reactor cases
@@ -41,3 +45,69 @@ Part of the [Case catalogue](../cases.md): reactor case files of the gas-phase c
 | `reactor.check.equilibrium_temperature` | [K, K] | – | the range of the equilibrium temperature at the start enthalpy |
 | `reactor.check.ignition_delay` | [s, s] | – | the range of the ignition delay (the time of the largest dT/dt) |
 | `reactor.check.element_drift` | number | – | the largest relative change of an element mass |
+
+<a id="flamelet-cases"></a>
+## Flamelet cases
+
+One-dimensional laminar flames, `foehn chemistry flamelet <file>` (stage H2); the profile goes to `output/<case name>/flamelet.csv`.
+
+| File | Mechanism | What it is | Discussed in |
+|---|---|---|---|
+| `chemistry/flamelet_hydrogen_air_konnov.toml` | konnov-h2 | the freely propagating stoichiometric hydrogen–air flame at 298 K, 1 atm, mixture-averaged diffusion with Soret: 2.098 m/s (measured 2.11 ± 0.11 m/s; in the cells of the flow solver 2.093 m/s); band [2.00, 2.22] m/s, element drift below 10⁻⁶; seconds | [gallery hydrogen-flamelet-tables-h2](../gallery/species.md#hydrogen-flamelet-tables-h2), [recipe hydrogen-flamelet-tables-h2](../recipes/species.md#hydrogen-flamelet-tables-h2) |
+| `chemistry/flamelet_hydrogen_air_phi04_konnov.toml` | konnov-h2 | the lean flame at φ = 0.4, the planar reference of the cellular flame: 0.2046 m/s (0.2044 m/s in the cells of the flow solver with balanced splitting) | [gallery hydrogen-flamelet-tables-h2](../gallery/species.md#hydrogen-flamelet-tables-h2) |
+
+<a id="flamelet-case-file-keys"></a>
+## Flamelet case-file keys
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `flamelet.mechanism` | string | – | a built-in mechanism or a YAML mechanism file |
+| `flamelet.kind` | `free`, `counterflow-premixed`, `counterflow-diffusion` | `free` | a freely propagating premixed flame, a fresh mixture against its burnt products, or fuel against oxidiser |
+| `flamelet.pressure` | Pa | 101325 | the pressure |
+| `flamelet.fuel`, `flamelet.oxidiser` | table | – | the streams (mole fractions) |
+| `flamelet.equivalence_ratio` | number | – | premixed flames: the fresh mixture |
+| `flamelet.temperature` | K | – | premixed flames: the fresh mixture |
+| `flamelet.fuel_temperature`, `flamelet.oxidiser_temperature` | K | – | diffusion flames: the streams |
+| `flamelet.strain_rate` | 1/s | – | counterflow flames: the global strain rate |
+| `flamelet.width` | m | 0.02 | the domain |
+| `flamelet.speed_guess` | m/s | 0.5 | free flames: the first guess of the speed |
+| `flamelet.transport` | `mixture-averaged`, `unity-lewis` | `mixture-averaged` | species diffusion |
+| `flamelet.soret` | bool | false | thermal diffusion of H and H₂ (mixture-averaged only) |
+| `flamelet.convection` | `central`, `upwind` | `central` | second order (solved upwind first, then central on the refined grid) or first order |
+| `flamelet.grid.points`, `.slope`, `.curve`, `.ratio`, `.max_points` | | 24, 0.05, 0.1, 3, 800 | the first grid and its refinement |
+| `flamelet.rtol` | number | 1e-5 | the relative tolerance of the Newton norm |
+| `flamelet.check.flame_speed`, `.consumption_speed`, `.max_temperature` | [lo, hi] | – | bands of the result (m/s, m/s, K) |
+| `flamelet.check.element_drift` | number | – | the largest relative element drift (premixed) |
+
+<a id="table-cases"></a>
+## Table cases
+
+Flamelet tables, `foehn chemistry table <file>` (stage H2): the header goes to `output/<case name>/table.json`, the values next to it as `table.bin`; a flow reads them with `[chemistry] interaction = "table"`.
+
+| File | Mechanism | What it is | Discussed in |
+|---|---|---|---|
+| `chemistry/table_hydrogen_premixed_konnov.toml` | konnov-h2 | a premixed hydrogen–air table (FGM) from 8 freely propagating flamelets, φ 0.4 to 3, mixture-averaged with Soret, C = Y_H2O: a flame of C alone with the table burns within 0.09 % of each flamelet (band 3 %); 33 s on 4 cores. Read by `flow/flame_hydrogen_air_phi04_table.toml` | [gallery hydrogen-flamelet-tables-h2](../gallery/species.md#hydrogen-flamelet-tables-h2), [recipe hydrogen-flamelet-tables-h2](../recipes/species.md#hydrogen-flamelet-tables-h2) |
+| `chemistry/table_hydrogen_nitrogen_konnov.toml` | konnov-h2 | a diffusion table of the DLR H3 fuel (50 % H₂, 50 % N₂ by volume) against air from counterflow flamelets at strain rates from 10 1/s to extinction, unity Lewis number, beta PDFs over the segregations of Z and C: 1898 K at 10 1/s to 1290 K at 5750 1/s, extinguished at 6000 1/s; 15 s, 13 MB. Read by `flow/jet_flame_hydrogen_table.toml` | [gallery hydrogen-flamelet-tables-h2](../gallery/species.md#hydrogen-flamelet-tables-h2) |
+| `chemistry/table_hydrogen_stretched_konnov.toml` | konnov-h2 | a lean premixed table with a stretch axis, φ 0.4 to 0.8 at Karlovitz numbers 0.3, 1 and 3: the consumption speed of φ 0.4 rises to about 1.1, 1.5 and 1.9 times S_L; about 8 minutes (CI skips it) | [gallery hydrogen-flamelet-tables-h2](../gallery/species.md#hydrogen-flamelet-tables-h2) |
+
+<a id="table-case-file-keys"></a>
+## Table case-file keys
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `table.mechanism` | string | – | a built-in mechanism or a YAML mechanism file |
+| `table.kind` | `premixed`, `diffusion` | `premixed` | flamelet-generated manifold from freely propagating flamelets, or counterflow diffusion flamelets |
+| `table.pressure` | Pa | 101325 | the pressure |
+| `table.fuel`, `table.oxidiser` | table | – | the streams (mole fractions) |
+| `table.fuel_temperature`, `table.oxidiser_temperature` | K | – | the streams |
+| `table.progress_variable` | table | – | the weights of C = Σ w_k Y_k |
+| `table.equivalence_ratios` | list | – | premixed: the flamelets |
+| `table.strain_rates` | list, 1/s | – | diffusion: the flamelets, ascending; past the last burning one the extinction is bisected |
+| `table.karlovitz` | list | [] | premixed: the stretch axis, Ka = a δ_L/S_L |
+| `table.progress_points` | integer | 51 | points of the C axis |
+| `table.mixture_fraction_points` | integer | 61 | diffusion: points of the Z axis |
+| `table.end_points` | integer | 6 | premixed: points between the oxidiser and the leanest flamelet and between the richest one and the fuel |
+| `table.mixture_fraction_segregation`, `table.progress_segregation` | list | [] | turbulent tables: the segregations (variance over its largest value) of the beta-PDF integrals |
+| `table.width` | m | 0.02 | the flamelets' domain (diffusion: at the first strain rate, scaled by (a_first/a)^½) |
+| `table.transport`, `table.soret`, `table.grid` | | as `[flamelet]` | the flamelets' transport and grid |
+| `table.check.fgm_flame_speed` | number | – | premixed: the largest relative difference of a flame of C alone from its flamelet |

@@ -2391,6 +2391,13 @@ fn run_one<F: FnMut(&str)>(
             cont,
         )?)
     };
+    // a flamelet table (stage H2c): the start fields take the table's
+    // temperature and species at their Z and C
+    if let Some(ch) = chem.as_mut()
+        && case.run.restart.is_none()
+    {
+        ch.start(&mut fl)?;
+    }
     let mut chem_csv = match (&chem, &case.species) {
         (Some(_), Some(sp)) => {
             let names = crate::species::Resolved::of(sp)?.names;

@@ -267,3 +267,27 @@ Gaps: no measured ignition delays of H₂ or NH₃ yet (regression bands);
 no measured lean H₂ speed with a band yet; mixture-averaged diffusion is
 not yet coupled to spray evaporation; the polar corrections of the binary
 diffusion coefficients (H₂O) are not applied.
+
+**H2, hydrogen flamelet tables (2026-12-10, branch
+`hydrogen-flamelet-tables-h2`).** A one-dimensional flamelet solver
+(`foehn chemistry flamelet`: freely propagating, premixed counterflow,
+counterflow diffusion; mixture-averaged with Soret or unity Lewis), a table
+generator (`foehn chemistry table`: premixed FGM over φ with an optional
+stretch axis, diffusion tables by strain continuation to extinction,
+C = Y_H₂O, beta PDFs over the segregations of Z and C, `table.json` +
+`table.bin`) and the table in the flow (`[chemistry] interaction =
+"table"`). Numbers: stoichiometric flamelet 2.098 m/s (measured
+2.11 ± 0.11); flame of C alone within 0.09 % of each flamelet; planar φ 0.4
+flame with the table 0.2035 m/s against 0.2046 m/s of its flamelet; DLR H3
+jet with a unity-Lewis diffusion table: axis peak 1894 K at x/D 46, enthalpy
+out 48.0 W against 47.4 W of reaction heat, held temperatures 0.9 %.
+Finding: mixture-averaged diffusion flamelets of the H3 fuel burn 420 K
+hotter (super-adiabatic) and extinguish at 1.7 times the strain of
+unity-Lewis ones; read in a turbulent flow that mixes Z with unity Lewis
+number they break its first law (60 % more heat out than the fuel
+releases), so turbulent diffusion tables take unity Lewis number until
+differential diffusion is modelled in the flow (H3). Gaps: unsteady
+igniting flamelets (Cabra, H3), heat-loss axis (H5), H cross-diffusion
+(D433), the Karlovitz number of the cells (H5), the a-priori comparison
+with lean H₂ DNS (no data with known terms yet), measured DLR H3 profiles
+(terms not stated), tables on the GPU and on ranks.

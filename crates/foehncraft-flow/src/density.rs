@@ -864,7 +864,14 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             .key("energy.thermodynamic_pressure"),
         ));
     }
-    let unsupported = if !case.scalars.is_empty() {
+    // the mixture fraction and the progress variable of a flamelet table
+    // (stage H2c) store ρφ as the species do
+    let table_scalars = case.chemistry.as_ref().is_some_and(|ch| {
+        let (z, c) = ch.table_scalars();
+        ch.interaction == crate::chemistry::edc::Interaction::Table
+            && case.scalars.keys().all(|k| *k == z || *k == c)
+    });
+    let unsupported = if !case.scalars.is_empty() && !table_scalars {
         Some("passive scalars")
     } else if case.run.restart.is_some() && case.time.is_none() && !compressible {
         // (a transient restart file holds p₀, the mass and the density

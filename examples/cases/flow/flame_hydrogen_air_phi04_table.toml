@@ -1,0 +1,128 @@
+# The planar lean hydrogen-air flame at phi = 0.4 with a premixed
+# flamelet table (FGM, stage H2): the flow transports the mixture fraction
+# Z and the progress variable C = Y_H2O, and reads the temperature, the
+# species, the source of C and its diffusivity rho D_C from the table. The
+# same tube, cells (0.1 mm) and time step (20 us) as the flame with
+# chemistry in every cell (flame_hydrogen_air_phi04_konnov.toml); about
+# 5 s instead of minutes.
+#
+#   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_hydrogen_premixed_konnov.toml
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/flame_hydrogen_air_phi04_table.toml
+#
+# The first command writes the table where `[chemistry] table` below reads
+# it (run both from the repository root). The burning speed is the
+# consumption of the fresh mixture by the table's source of C (the fuel
+# consumption of the case), averaged over the second half of the 6 ms run:
+# 0.2035 m/s against the 0.2046 m/s of the table's own flamelet (-0.6 %)
+# and the 0.2044 m/s of the flame with chemistry in every cell. The rows
+# of C carry the preferential diffusion of the flamelets through rho D_C
+# (unity Lewis number for Z, lambda/c_p).
+#
+# The held table temperatures add 4e-4 of the heat release of the run to
+# the first-law ledger. The kinetic-energy ledger warns (BAL003): its terms
+# are of 1e-11 J in a flame at 0.2 m/s, and their numerical dissipation
+# comes out slightly negative.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.012, 1.0e-4, 1.0e-4]
+cells = [120, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "start values; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 298.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[energy]
+initial = "298 + 1102*0.5*(1 + tanh((x - 0.004)/0.0003))"
+density = "variable"
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+initial = { mass_fractions = { H2 = "0.011603*0.5*(1 - tanh((x - 0.004)/0.0003))", O2 = "0.23022 - 0.09209*0.5*(1 + tanh((x - 0.004)/0.0003))", H2O = "0.10369*0.5*(1 + tanh((x - 0.004)/0.0003))" } }
+properties = "mixture"
+
+# the diffusivities come from the table, the numbers here are not used
+[scalars.mixture_fraction]
+diffusivity = 2.0e-5
+initial = 0.0116026
+bounds = [0.0, 1.0]
+
+[scalars.progress]
+diffusivity = 2.0e-5
+initial = "0.10366*0.5*(1 + tanh((x - 0.004)/0.0003))"
+bounds = [0.0, 0.2]
+
+[chemistry]
+mechanism = "konnov-h2"
+interaction = "table"
+table = "../../../output/table_hydrogen_premixed_konnov/table.json"
+
+[chemistry.flame_speed]
+fuel = "H2"
+inlet = "xmin"
+average_from = 0.5
+
+[initial]
+velocity = [0.2, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.2, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 298.0
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.011603, O2 = 0.23022 }
+[boundary.xmin.scalar.mixture_fraction]
+value = 0.0116026
+[boundary.xmin.scalar.progress]
+value = 0.0
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymin]
+type = "slip-wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 2.0e-5
+steps = 300
+
+[solver]
+outer_iterations = 8
+outer_tolerance = 1e-8
+
+# the first step moves the start front onto the table's flame
+[balance]
+tolerance_step = 1.0e-5
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+wall_csv = false

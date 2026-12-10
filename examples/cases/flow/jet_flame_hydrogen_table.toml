@@ -1,0 +1,194 @@
+# The turbulent hydrogen-nitrogen jet flame of the DLR H3 burner with a
+# diffusion flamelet table (stage H2): steady RANS, the table read at the
+# mean mixture fraction and progress variable and their segregations
+# (beta-PDF integrals), the temperature, species and density from the
+# table. About 5 min on 4 cores.
+#
+#   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_konnov.toml
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/jet_flame_hydrogen_table.toml
+#
+# The first command writes the table where `[chemistry] table` below
+# reads it (run both from the repository root); `--set
+# chemistry.table=<file>` reads another one.
+#
+# Burner (DLR H3 flame of the TNF workshop; Meier et al. 1996, Tacke et
+# al. 1998): a straight tube of 8 mm inner diameter with a thin rim, fuel
+# 50 % H2 and 50 % N2 by volume at 300 K and a bulk velocity of 34.8 m/s
+# (Re 10 000), a coflow of air at 0.2 m/s. Stoichiometric mixture
+# fraction 0.304. Axisymmetric: a wedge of 2 degrees about the x axis, y
+# the radius, 0.8 m (100 D) long and 0.15 m wide; the tube rim is a lip of
+# 0.25 mm. The jet leaves with the 1/7 power law of a developed pipe flow.
+# The coflow fills the inlet plane up to a slip wall at 0.15 m. (An outer
+# boundary at the ambient total pressure, open for the entrainment, gave
+# the same flame on the axis to 1 % but let the steady run diverge.)
+#
+# Turbulence: standard k-epsilon with C_eps1 = 1.60 (the usual round-jet
+# correction). The mixture fraction Z and the progress variable C = Y_H2O
+# are transported; their segregations follow from the algebraic balance
+# of production and dissipation of the variances. The table's flamelets
+# have unity Lewis number, and the species of the flow diffuse as Z does
+# (Lewis number 1, turbulent Schmidt number 0.85 as the Prandtl number of
+# Z), so that the table's temperatures carry out of the domain the heat
+# its fuel releases. The start fields burn everywhere: the progress starts
+# above the table's burnt bound, which the start clips to the burnt
+# flamelet of each cell's Z.
+#
+# Steady after about 2500 iterations: between iterations 2500 and 3000
+# the axis temperature moves by less than 4 K and the field by 0.9 K on
+# average (by 7 K between 1500 and 2000); a few cells at the base of the
+# flame's outer edge, where the table's slope of the source changes sign,
+# keep flipping (up to 70 K; the scaled residual of C stays near 3e-2).
+# The axis peaks at 1894 K at x/D 46; the enthalpy leaving the wedge
+# (48.0 W) is the reaction heat (47.4 W) and the held table temperatures
+# (0.45 W, 0.9 %); hydrogen atoms close to 0.15 % of the inflow.
+#
+# The measurements of the DLR H3 flame are not compared here (their terms
+# of use are not stated; a gap): stage H3 compares this table with the
+# finite-rate closures (PaSR, local EDC) on the same flame.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.8, 0.15, 0.01]
+cells = [150, 55, 1]
+segments = { x = [ { to = 0.8, cells = 150, ratio = 10.0 } ], y = [ { to = 0.004, cells = 12, ratio = 1.0 }, { to = 0.00425, cells = 1, ratio = 1.0 }, { to = 0.15, cells = 42, ratio = 18.0 } ] }
+split = [
+  { boundary = "xmin", axis = "y", at = 0.00425, name = "coflow" },
+  { boundary = "xmin", axis = "y", at = 0.004, name = "rim" },
+]
+wedge = 2.0
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-epsilon"
+[turbulence.constants]
+c_epsilon1 = 1.60
+
+# the table holds the temperature of every cell
+[energy]
+initial = 300.0
+density = "variable"
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+initial = { mass_fractions = { O2 = 0.23292 } }
+properties = "mixture"
+diffusion = "lewis"
+lewis = 1.0
+turbulent_schmidt = 0.85
+
+# the jet spreading with x as the start; the diffusivities come from the
+# table (lambda/c_p for Z, rho D_C for C), the numbers here are not used
+[scalars.mixture_fraction]
+diffusivity = 2.0e-5
+initial = "exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x)"
+bounds = [0.0, 1.0]
+turbulent_prandtl = 0.85
+
+[scalars.progress]
+diffusivity = 2.0e-5
+initial = 1.0
+bounds = [0.0, 1.0]
+turbulent_prandtl = 0.85
+
+[chemistry]
+mechanism = "konnov-h2"
+interaction = "table"
+table = "../../../output/table_hydrogen_nitrogen_konnov/table.json"
+# the held temperatures and the species move a fifth of the way to the
+# table's per iteration (the density follows them)
+relaxation = 0.2
+
+# the potential flow of the inlets to start, with k and epsilon of a
+# spreading shear layer
+[initial]
+velocity = [0.2, 0.0, 0.0]
+potential_flow = true
+k = "0.01 + 20*exp(-((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)"
+epsilon = "1 + 1e5*exp(-((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)^3"
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["42.63*max(1 - y/0.004, 0)^(1/7)", 0.0, 0.0]
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.0006
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.06713 }
+[boundary.xmin.scalar.mixture_fraction]
+value = 1.0
+[boundary.xmin.scalar.progress]
+value = 0.0
+
+[boundary.rim]
+type = "wall"
+[boundary.rim.energy]
+heat_flux = 0.0
+
+[boundary.coflow]
+type = "velocity-inlet"
+velocity = [0.2, 0.0, 0.0]
+turbulence_intensity = 0.01
+turbulence_length_scale = 0.005
+[boundary.coflow.energy]
+temperature = 300.0
+[boundary.coflow.species]
+mass_fractions = { O2 = 0.23292 }
+[boundary.coflow.scalar.mixture_fraction]
+value = 0.0
+[boundary.coflow.scalar.progress]
+value = 0.0
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+tolerance = 1e-6
+max_iterations = 3000
+log_every = 100
+
+[solver.momentum]
+relaxation = 0.5
+
+[verification]
+require_convergence = false
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+wall_csv = false
+lines = [
+  { name = "axis", from = [0.0, 0.0, 0.0], to = [0.8, 0.0, 0.0], points = 801 },
+  { name = "x10D", from = [0.08, 0.0, 0.0], to = [0.08, 0.04, 0.0], points = 201 },
+  { name = "x20D", from = [0.16, 0.0, 0.0], to = [0.16, 0.04, 0.0], points = 201 },
+  { name = "x40D", from = [0.32, 0.0, 0.0], to = [0.32, 0.06, 0.0], points = 201 },
+]

@@ -10,6 +10,7 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | hydrogen-flames-h0 | [Burn hydrogen or ammonia with mixture-averaged diffusion](#hydrogen-flames-h0) |
 | balanced-splitting | [Make a laminar flame independent of the time step](#balanced-splitting) |
 | hydrogen-cellular-flame-h1 | [Let a lean hydrogen flame grow cells](#hydrogen-cellular-flame-h1) |
+| hydrogen-flamelet-tables-h2 | [Build a hydrogen flamelet table and run a flame with it](#hydrogen-flamelet-tables-h2) |
 | 351 | [Model a turbulent flame with the eddy dissipation concept or model](#turbulent-flames) |
 
 ---
@@ -469,6 +470,112 @@ default ε of 1 % of a field's range the reconstruction passes the tail of
 water in the cold gas ahead of the front (range 0.1, so ε = 10⁻³), and
 water dipped to −1.4·10⁻⁵ by 40 ms. Strictly bounded it stays at zero, at
 the same cost and burning speed.
+
+---
+
+<a id="hydrogen-flamelet-tables-h2"></a>
+## hydrogen-flamelet-tables-h2. Build a hydrogen flamelet table and run a flame with it
+
+**Solve one flamelet first.** `foehn chemistry flamelet` solves a
+one-dimensional flame from a `[flamelet]` file: `kind = "free"` (freely
+propagating premixed), `"counterflow-premixed"` at a `strain_rate` or
+`"counterflow-diffusion"` (fuel against oxidiser at a `strain_rate`). Diffusion is
+mixture-averaged, with the thermal diffusion of H and H₂ (`soret = true`),
+or `transport = "unity-lewis"`:
+
+    target/release/foehn chemistry flamelet examples/cases/chemistry/flamelet_hydrogen_air_konnov.toml
+
+It prints the speed, the peak temperature and the element drift and
+writes the profile to `output/<case name>/flamelet.csv` (`--csv` another file); `[flamelet.check]` turns them into a pass or fail
+(here 2.098 m/s within [2.00, 2.22], measured 2.11 ± 0.11 m/s).
+
+**Build the table.** `foehn chemistry table` takes a `[table]` file and
+writes `table.json` (the header: axes, names, the flamelets' numbers) and
+`table.bin` (the values) to `output/<case name>/` (`--output` another header file):
+
+```toml
+[table]
+mechanism = "konnov-h2"
+kind = "premixed"                    # or "diffusion"
+fuel = { H2 = 1.0 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+progress_variable = { H2O = 1.0 }    # C = Y_H2O
+equivalence_ratios = [0.4, 0.5, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0]
+# karlovitz = [0.3, 1.0, 3.0]        # a stretch axis (premixed)
+mixture_fraction_segregation = [0.0, 0.01, 0.03, 0.1, 0.3, 1.0]
+progress_segregation = [0.0, 0.1, 0.4, 1.0]
+
+[table.check]
+fgm_flame_speed = 0.03               # a flame of C alone, relative
+```
+
+A premixed table runs a freely propagating flamelet at every equivalence
+ratio. A diffusion table (`kind = "diffusion"`, `strain_rates = [...]`)
+runs counterflow flamelets from the first strain rate upwards, each started
+from the last one scaled by the similarity of counterflow flames, and
+bisects between the last burning and the first extinguished strain rate to
+the extinction strain. The segregation axes (variance over its largest
+value) give beta-PDF integrals for turbulent flows; leave them out for a
+laminar table.
+
+    target/release/foehn chemistry table examples/cases/chemistry/table_hydrogen_premixed_konnov.toml
+    target/release/foehn chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_konnov.toml
+
+**Choose the Lewis number.** Premixed laminar flames: mixture-averaged
+with Soret, so the table carries the preferential diffusion of lean
+hydrogen. Turbulent diffusion flames: `transport = "unity-lewis"`, since
+the flow mixes Z and the species alike. Mixture-averaged flamelets of the
+DLR H3 fuel burn up to 420 K hotter than unity-Lewis ones; read in a flow
+that mixes Z with unity Lewis number, they carried 60 % more heat out of
+the jet than its fuel releases.
+
+**Read it in a flow.** Two transported scalars and one key:
+
+```toml
+[scalars.mixture_fraction]
+initial = 0.0116026
+bounds = [0.0, 1.0]
+[scalars.progress]
+initial = "0.10366*0.5*(1 + tanh((x - 0.004)/0.0003))"
+bounds = [0.0, 0.2]
+
+[chemistry]
+mechanism = "konnov-h2"              # the table's mechanism
+interaction = "table"
+table = "../../../output/table_hydrogen_premixed_konnov/table.json"
+# mixture_fraction = "mixture_fraction"   # the scalars' names (defaults)
+# progress = "progress"
+relaxation = 0.2                     # steady runs: temperature and species
+```
+
+The diffusivities of Z (λ/c_p) and C (ρD_C) come from the table, the
+`diffusivity` of the scalars is not used. Give every inlet a value of Z
+and C (`[boundary.<name>.scalar.<name>]`). The species of the case are the
+table's; the temperature is the table's, held in the energy rows, and the
+first-law ledger books what holding it adds ("held cells"; a few per mille
+on a good case). Start fields above the burnt bound of a cell's Z are put
+on its burnt flamelet: `initial = 1.0` for the progress starts a diffusion
+flame burning everywhere. With a turbulence model the segregations follow
+from the algebraic balance of the variances (C_d = 2, the turbulent
+Prandtl numbers of the scalars).
+
+    target/release/foehn flow examples/cases/flow/flame_hydrogen_air_phi04_table.toml --out output/flame_table
+    target/release/foehn flow examples/cases/flow/jet_flame_hydrogen_table.toml --out output/jet_table
+
+**If the steady run diverges.** Lower `[chemistry] relaxation` (0.2 for the
+jet) and `[solver.momentum] relaxation` (0.5). A closed outer boundary
+(slip wall) far out converges better than an open one. Judge the run by
+the axis temperature between two field writes and the heat ledger, not by
+the residual of C alone, which stays near 10⁻² where cells at the edge of
+the flame flip between iterations.
+
+**Check it.** `python3 tools/check/hydrogen_tables.py` builds the tables,
+runs both flames and judges the numbers (`--full` adds the stretched
+table); the pictures:
+
+    python3 -m tools.plot.hydrogen_tables docs/figures/gallery target/hydrogen-tables-check
+
+[Gallery hydrogen-flamelet-tables-h2](../gallery/species.md#hydrogen-flamelet-tables-h2).
 
 ---
 

@@ -1,9 +1,10 @@
 //! `chemistry.*`: gas-phase chemistry (stage SF2): the 0D reactor and the
-//! chemical equilibrium of a mechanism.
+//! chemical equilibrium of a mechanism; the one-dimensional flamelets and
+//! their tables (stage H2).
 
 use crate::{Action, Category, Ctx, Tool};
 use anyhow::Result;
-use foehncraft_flow::chemistry::{equilibrium, mechanism::Mechanism, reactor};
+use foehncraft_flow::chemistry::{equilibrium, flamelet, mechanism::Mechanism, reactor, table};
 use foehncraft_flow::diag;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -281,5 +282,378 @@ impl Tool for Equilibrium {
             species: m.species.clone(),
             state: s,
         })
+    }
+}
+
+/// Input of `chemistry.flamelet`, the options of `foehn chemistry flamelet`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FlameletInput {
+    /// A flamelet case file (TOML with `[flamelet]`).
+    #[serde(default)]
+    pub case: Option<PathBuf>,
+    /// Or the `[flamelet]` table inline.
+    #[serde(default)]
+    pub flamelet: Option<flamelet::FlameletSection>,
+    /// The CSV file of the profile (z, velocities, temperature, density,
+    /// heat release, mole fractions); default `output/<case name>/flamelet.csv`,
+    /// none for an inline flame.
+    #[serde(default)]
+    pub csv: Option<PathBuf>,
+}
+
+/// Output of `chemistry.flamelet`.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct FlameletOutput {
+    /// `foehncraft.flamelet`.
+    pub format: &'static str,
+    /// The flame kind.
+    pub kind: String,
+    /// The mechanism.
+    pub mechanism: String,
+    /// Free and burner flames: ṁ/ρ_u (m/s).
+    pub flame_speed: Option<f64>,
+    /// Premixed flames: the fuel consumption speed (m/s).
+    pub consumption_speed: Option<f64>,
+    /// Premixed flames: the thermal thickness (m).
+    pub thermal_thickness: Option<f64>,
+    /// The largest temperature (K).
+    pub max_temperature: f64,
+    /// Premixed flames: the adiabatic equilibrium temperature (K).
+    pub equilibrium_temperature: Option<f64>,
+    /// Counterflow flames: the global strain rate (1/s).
+    pub strain_rate: Option<f64>,
+    /// Counterflow premixed flames: the largest −du/dz ahead of the flame (1/s).
+    pub upstream_strain: Option<f64>,
+    /// Diffusion flames: the stoichiometric mixture fraction.
+    pub stoichiometric_mixture_fraction: Option<f64>,
+    /// Diffusion flames: the scalar dissipation rate at it (1/s).
+    pub stoichiometric_dissipation: Option<f64>,
+    /// Free and burner flames: the largest relative element drift between
+    /// inflow and outflow.
+    pub element_drift: Option<f64>,
+    /// Points of the final grid.
+    pub points: usize,
+    /// Newton steps, Jacobians, pseudo-time steps, refinements.
+    pub work: [usize; 4],
+    /// Wall time (s).
+    pub seconds: f64,
+    /// The CSV file written, if one.
+    pub csv: Option<PathBuf>,
+    /// The bands of `[flamelet.check]` not met.
+    pub failures: Vec<String>,
+}
+
+fn flamelet_csv_path(a: &FlameletInput) -> Option<PathBuf> {
+    a.csv.clone().or_else(|| {
+        a.case.as_ref().and_then(|c| {
+            c.file_stem()
+                .map(|s| Path::new("output").join(s).join("flamelet.csv"))
+        })
+    })
+}
+
+/// `chemistry.flamelet`.
+pub struct Flamelet;
+
+impl Tool for Flamelet {
+    const ID: &'static str = "chemistry.flamelet";
+    const VERSION: u32 = 1;
+    const SUMMARY: &'static str = "Solve a one-dimensional laminar flame (stage H2): freely propagating or burner-stabilised premixed, strained premixed or counterflow diffusion, with mixture-averaged or unit-Lewis transport.";
+    const CATEGORY: Category = Category::Chemistry;
+    const ACTION: Action = Action::WriteFiles;
+    type Input = FlameletInput;
+    type Output = FlameletOutput;
+
+    fn effects(a: &FlameletInput, _ctx: &mut Ctx<'_>) -> Result<crate::Effects> {
+        Ok(crate::Effects {
+            writes: flamelet_csv_path(a).into_iter().collect(),
+            ..Default::default()
+        })
+    }
+
+    fn call(a: FlameletInput, ctx: &mut Ctx<'_>) -> Result<FlameletOutput> {
+        let (s, base) = match (&a.case, &a.flamelet) {
+            (Some(p), None) => {
+                ctx.roots.check_read(p, "the flamelet case file")?;
+                let (c, base) = flamelet::read(p)?;
+                (c.flamelet, base)
+            }
+            (None, Some(f)) => (f.clone(), None),
+            _ => {
+                return Err(diag::err(
+                    diag::Diagnostic::new(diag::CHEMISTRY, "give one of `case` and `flamelet`")
+                        .key("flamelet"),
+                ));
+            }
+        };
+        let csv = flamelet_csv_path(&a);
+        if let Some(p) = &csv {
+            ctx.roots.check_write(p)?;
+        }
+        let res = flamelet::run(
+            &flamelet::FlameletCase {
+                flamelet: s.clone(),
+            },
+            base.as_deref(),
+        )?;
+        ctx.line(&format!(
+            "flamelet: {} flame, {} ({} species), p = {} Pa, {} points, {:.2} s",
+            s.kind.name(),
+            res.mechanism,
+            res.profile.species.len(),
+            s.pressure,
+            res.points,
+            res.seconds
+        ));
+        let opt = |name: &str, v: Option<f64>, unit: &str, ctx: &mut Ctx<'_>| {
+            if let Some(v) = v {
+                ctx.line(&format!("  {name} {v:.6} {unit}"));
+            }
+        };
+        opt("flame speed", res.flame_speed, "m/s", ctx);
+        opt("consumption speed", res.consumption_speed, "m/s", ctx);
+        opt(
+            "thermal thickness",
+            res.thermal_thickness.map(|v| v * 1e3),
+            "mm",
+            ctx,
+        );
+        ctx.line(&format!(
+            "  largest temperature {:.2} K",
+            res.max_temperature
+        ));
+        opt(
+            "equilibrium temperature",
+            res.equilibrium_temperature,
+            "K",
+            ctx,
+        );
+        opt("global strain rate", res.strain_rate, "1/s", ctx);
+        opt("upstream strain rate", res.upstream_strain, "1/s", ctx);
+        opt(
+            "stoichiometric mixture fraction",
+            res.stoichiometric_mixture_fraction,
+            "",
+            ctx,
+        );
+        opt(
+            "stoichiometric scalar dissipation",
+            res.stoichiometric_dissipation,
+            "1/s",
+            ctx,
+        );
+        opt("element drift", res.element_drift, "", ctx);
+        if let Some(p) = &csv {
+            if let Some(d) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(d).map_err(|e| anyhow::anyhow!("{}: {e}", d.display()))?;
+            }
+            let m = Mechanism::load(&s.mechanism, base.as_deref())?;
+            std::fs::write(p, flamelet::csv(&res.profile, &m))
+                .map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
+            ctx.line(&format!("wrote {}", p.display()));
+        }
+        let failures = s
+            .check
+            .as_ref()
+            .map(|c| flamelet::failures(c, &res))
+            .unwrap_or_default();
+        for f in &failures {
+            ctx.line(&format!("check failed: {f}"));
+        }
+        if s.check.is_some() && failures.is_empty() {
+            ctx.line("checks passed");
+        }
+        Ok(FlameletOutput {
+            format: "foehncraft.flamelet",
+            kind: s.kind.name().to_string(),
+            mechanism: res.mechanism,
+            flame_speed: res.flame_speed,
+            consumption_speed: res.consumption_speed,
+            thermal_thickness: res.thermal_thickness,
+            max_temperature: res.max_temperature,
+            equilibrium_temperature: res.equilibrium_temperature,
+            strain_rate: res.strain_rate,
+            upstream_strain: res.upstream_strain,
+            stoichiometric_mixture_fraction: res.stoichiometric_mixture_fraction,
+            stoichiometric_dissipation: res.stoichiometric_dissipation,
+            element_drift: res.element_drift,
+            points: res.points,
+            work: res.work,
+            seconds: res.seconds,
+            csv,
+            failures,
+        })
+    }
+
+    fn exit_code(o: &FlameletOutput) -> i32 {
+        if o.failures.is_empty() { 0 } else { 2 }
+    }
+}
+
+/// Input of `chemistry.table`, the options of `foehn chemistry table`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TableInput {
+    /// A table case file (TOML with `[table]`).
+    #[serde(default)]
+    pub case: Option<PathBuf>,
+    /// Or the `[table]` section inline.
+    #[serde(default)]
+    pub table: Option<table::TableSection>,
+    /// The header file of the table (`.json`; the values go next to it as
+    /// `.bin`); default `output/<case name>/table.json`, required for an
+    /// inline table.
+    #[serde(default)]
+    pub output: Option<PathBuf>,
+}
+
+/// Output of `chemistry.table`.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct TableOutput {
+    /// `foehncraft.flamelet-table-build`.
+    pub format: &'static str,
+    /// `premixed` or `diffusion`.
+    pub kind: String,
+    /// The mechanism.
+    pub mechanism: String,
+    /// The header file written.
+    pub header: PathBuf,
+    /// The values file written.
+    pub data: PathBuf,
+    /// The lengths of the axes: mixture fraction, its segregation,
+    /// progress, its segregation, strain rate.
+    pub shape: [usize; 5],
+    /// The variables per node.
+    pub variables: usize,
+    /// The stoichiometric mixture fraction.
+    pub stoichiometric_mixture_fraction: f64,
+    /// The flamelets the table was built from.
+    pub flamelets: Vec<table::FlameletRow>,
+    /// Premixed: the largest relative difference of the flame speed of a
+    /// flame of C alone with the table from the detailed one.
+    pub fgm_error: Option<f64>,
+    /// Wall time (s).
+    pub seconds: f64,
+    /// The bands of `[table.check]` not met.
+    pub failures: Vec<String>,
+}
+
+fn table_path(a: &TableInput) -> Option<PathBuf> {
+    a.output.clone().or_else(|| {
+        a.case.as_ref().and_then(|c| {
+            c.file_stem()
+                .map(|s| Path::new("output").join(s).join("table.json"))
+        })
+    })
+}
+
+/// `chemistry.table`.
+pub struct Table;
+
+impl Tool for Table {
+    const ID: &'static str = "chemistry.table";
+    const VERSION: u32 = 1;
+    const SUMMARY: &'static str = "Build a flamelet table (stage H2): premixed flamelet-generated manifold (FGM) or diffusion flamelet/progress-variable (FPV) table, laminar or integrated over presumed beta PDFs, with an optional strain (stretch) axis.";
+    const CATEGORY: Category = Category::Chemistry;
+    const ACTION: Action = Action::WriteFiles;
+    type Input = TableInput;
+    type Output = TableOutput;
+
+    fn effects(a: &TableInput, _ctx: &mut Ctx<'_>) -> Result<crate::Effects> {
+        Ok(crate::Effects {
+            writes: table_path(a)
+                .into_iter()
+                .flat_map(|p| [p.with_extension("bin"), p])
+                .collect(),
+            ..Default::default()
+        })
+    }
+
+    fn call(a: TableInput, ctx: &mut Ctx<'_>) -> Result<TableOutput> {
+        let (s, base) = match (&a.case, &a.table) {
+            (Some(p), None) => {
+                ctx.roots.check_read(p, "the table case file")?;
+                let (c, base) = table::read(p)?;
+                (c.table, base)
+            }
+            (None, Some(t)) => (t.clone(), None),
+            _ => {
+                return Err(diag::err(
+                    diag::Diagnostic::new(diag::CHEMISTRY, "give one of `case` and `table`")
+                        .key("table"),
+                ));
+            }
+        };
+        let Some(path) = table_path(&a) else {
+            return Err(diag::err(
+                diag::Diagnostic::new(diag::CHEMISTRY, "give `output` for an inline table")
+                    .key("output"),
+            ));
+        };
+        ctx.roots.check_write(&path)?;
+        ctx.roots.check_write(&path.with_extension("bin"))?;
+        let run = {
+            let mut log = |l: &str| ctx.line(l);
+            table::run(
+                &table::TableCase { table: s.clone() },
+                base.as_deref(),
+                &mut log,
+            )?
+        };
+        let mut tab = run.table;
+        let data = tab.write(&path)?;
+        let h = &tab.header;
+        let shape = [
+            h.axes[0].values.len(),
+            h.axes[1].values.len(),
+            h.axes[2].values.len(),
+            h.axes[3].values.len(),
+            h.axes[4].values.len(),
+        ];
+        let kind = match s.kind {
+            table::TableKind::Premixed => "premixed",
+            table::TableKind::Diffusion => "diffusion",
+        };
+        ctx.line(&format!(
+            "table: {kind}, {} ({} species), {} flamelets, axes {:?}, {} variables, {:.1} s",
+            h.mechanism,
+            h.species.len(),
+            h.flamelets.len(),
+            shape,
+            h.variables.len(),
+            run.seconds
+        ));
+        if let Some(e) = run.fgm_error {
+            ctx.line(&format!(
+                "  flame of C alone: largest difference {:.3} % from the detailed flames",
+                100.0 * e
+            ));
+        }
+        ctx.line(&format!("wrote {} and {}", path.display(), data.display()));
+        for f in &run.failures {
+            ctx.line(&format!("check failed: {f}"));
+        }
+        if s.check.is_some() && run.failures.is_empty() {
+            ctx.line("checks passed");
+        }
+        Ok(TableOutput {
+            format: "foehncraft.flamelet-table-build",
+            kind: kind.into(),
+            mechanism: h.mechanism.clone(),
+            header: path,
+            data,
+            shape,
+            variables: h.variables.len(),
+            stoichiometric_mixture_fraction: h.stoichiometric_mixture_fraction,
+            flamelets: h.flamelets.clone(),
+            fgm_error: run.fgm_error,
+            seconds: run.seconds,
+            failures: run.failures,
+        })
+    }
+
+    fn exit_code(o: &TableOutput) -> i32 {
+        if o.failures.is_empty() { 0 } else { 2 }
     }
 }
