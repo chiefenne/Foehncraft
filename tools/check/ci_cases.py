@@ -146,6 +146,8 @@ FLOW = {
         "jet_hydrogen_hot_air_mixing",
         # nitric oxide (H4): the table jet with NO carried by its own equation
         "jet_flame_hydrogen_nox_table",
+        # turbulent lean premixed hydrogen (H5): the slot flame with the stretched table
+        "slot_flame_hydrogen_lean_table",
         "immersed_stokes_sphere", "immersed_cut_stl_sphere_array", "spray_saturation_steady",
         "spray_breakup", "spray_brno", "spray_chamber_ecn", "motion_piston_cooled_walls", "spray_g_g1",
         "spray_g_g1_grid_aligned", "spray_g_g1_grid_turned",
@@ -166,7 +168,9 @@ FLOW = {
     ],
 }
 LINUX = ("linux-1", "linux-2", "linux-3", "long")
-SLOW_TABLES = {"examples/cases/chemistry/table_hydrogen_stretched_konnov.toml"}
+# Tables not built in CI (none since stage H5: the slot flame reads the
+# stretched table, 9 minutes, built in the long set with the others).
+SLOW_TABLES: set[str] = set()
 
 # Files named *_injectors.toml are included by a case (D246), not run.
 # Cases whose expected exit code is not 0: the steady cylinder that sheds is
@@ -192,6 +196,8 @@ ARGS = {
     F + "lifted_flame_hydrogen_cabra_pasr.toml": ["--set", "solver.max_iterations=200"],
     # the hydrogen jet flame with NO (H4): 500 of its 3000 iterations
     F + "jet_flame_hydrogen_nox_table.toml": ["--set", "solver.max_iterations=500"],
+    # the turbulent lean hydrogen slot flame (H5): 300 of its 2000 iterations, about a minute
+    F + "slot_flame_hydrogen_lean_table.toml": ["--set", "solver.max_iterations=300"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
@@ -244,8 +250,7 @@ def cases(name: str) -> list[tuple[str, str]]:
     if name == "long":
         # The flamelet tables of stage H2 first, in the set of the flows that
         # read them from output/<table case>/ (each set runs on a runner of
-        # its own; the stretched table, 8 minutes, runs in
-        # tools/check/hydrogen_tables.py --full only).
+        # its own).
         tables = [
             ("chemistry table", f) for f in chem if kind[f] == "table" and f not in SLOW_TABLES
         ]
