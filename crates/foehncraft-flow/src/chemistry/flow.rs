@@ -444,10 +444,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     ch.edc.check()?;
     ch.pasr.check()?;
     if ch.interaction != Interaction::Pasr && ch.pasr != PasrSection::default() {
-        return Err(bad(
-            "chemistry.pasr",
-            "belongs to interaction = \"pasr\"",
-        ));
+        return Err(bad("chemistry.pasr", "belongs to interaction = \"pasr\""));
     }
     if ch.interaction != Interaction::Edc && ch.edc.constants == EdcConstants::Local {
         return Err(bad(
@@ -1312,7 +1309,9 @@ impl Chemistry {
                     // ∞ where nothing reacts: written as 0
                     fields.push((
                         "chemical_time".into(),
-                        tc.iter().map(|&v| if v.is_finite() { v } else { 0.0 }).collect(),
+                        tc.iter()
+                            .map(|&v| if v.is_finite() { v } else { 0.0 })
+                            .collect(),
                     ));
                 }
                 (0..nc)
@@ -2174,7 +2173,10 @@ mod tests {
         assert_eq!(code(&with(table)).as_deref(), Some("CHM001"));
         // H3: the partially stirred reactor needs a turbulence model, its
         // keys and the local EDC constants belong to their interactions
-        assert_eq!(code(&with("interaction = \"pasr\"")).as_deref(), Some("CHM003"));
+        assert_eq!(
+            code(&with("interaction = \"pasr\"")).as_deref(),
+            Some("CHM003")
+        );
         let pasr = format!(
             "{}\n[turbulence]\nmodel = \"k-epsilon\"\n",
             with("interaction = \"pasr\"\npasr = { c_mix = 0.3 }")

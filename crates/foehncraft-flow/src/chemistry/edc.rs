@@ -440,7 +440,10 @@ pub fn chemical_time(
             .filter_map(time)
             .fold(f64::NEG_INFINITY, f64::max)
     } else {
-        active.iter().filter_map(|&i| time(i)).fold(f64::NEG_INFINITY, f64::max)
+        active
+            .iter()
+            .filter_map(|&i| time(i))
+            .fold(f64::NEG_INFINITY, f64::max)
     };
     if tc > 0.0 { tc } else { f64::INFINITY }
 }
@@ -692,11 +695,21 @@ mod tests {
         assert!((fast.fraction - 1e-3 / 1.001).abs() < 1e-15);
         let slow = pasr(&p, k, eps, f64::INFINITY).unwrap();
         assert!(slow.fraction == 1.0 && (slow.kappa - 1.0 / tm).abs() < 1e-12);
-        let two = PasrSection { c_mix: 0.25, ..p.clone() };
+        let two = PasrSection {
+            c_mix: 0.25,
+            ..p.clone()
+        };
         assert!((pasr(&two, k, eps, tm).unwrap().fraction - 2.0 / 3.0).abs() < 1e-15);
         assert!(pasr(&p, 0.0, eps, tm).is_none());
         assert!(pasr(&p, k, 0.0, tm).is_none());
-        assert!(PasrSection { c_mix: 0.0, ..p.clone() }.check().is_err());
+        assert!(
+            PasrSection {
+                c_mix: 0.0,
+                ..p.clone()
+            }
+            .check()
+            .is_err()
+        );
         // the shorter residence: the reactor over τ_c where the chemistry
         // is fast, κ/τ* = 1/(τ_c + τ_mix), the mixing rate in the limit;
         // over τ_mix where it is slow
@@ -746,8 +759,18 @@ mod tests {
         assert!(cg == 5.0 && (ct - 0.05774 / x).abs() < 1e-15);
         // the standard constants do not look at the chemistry
         let std = EdcSection::default();
-        assert_eq!(fine_structure_at(&std, nu, k, eps, 1e-12), fine_structure(&std, nu, k, eps));
-        assert!(EdcSection { c1: -1.0, ..e.clone() }.check().is_err());
+        assert_eq!(
+            fine_structure_at(&std, nu, k, eps, 1e-12),
+            fine_structure(&std, nu, k, eps)
+        );
+        assert!(
+            EdcSection {
+                c1: -1.0,
+                ..e.clone()
+            }
+            .check()
+            .is_err()
+        );
     }
 
     /// The chemical time is the largest Y_i/|dY_i/dt| over the active
