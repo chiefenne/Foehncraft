@@ -85,16 +85,23 @@ update_every = 1
 [chemistry.integrator]
 rtol = 1e-4
 atol = 1e-10
+# C_mix 0.1 (tau_mix = 0.1 k/eps): where the chemistry is fast the PaSR
+# rate goes to the mixing rate, (Y* - Y)/tau_mix, and with the default
+# C_mix 0.5 (2 eps/k, half the rate of the eddy dissipation model) that is
+# too slow to hold this flame at the tube rim in a steady run: it goes out
+# within 300 iterations (tools/check/hydrogen_jets.py shows it)
 [chemistry.pasr]
-c_mix = 0.5
+c_mix = 0.1
 
-# the potential flow of the inlets to start, with k and epsilon of a
-# spreading shear layer
+# a spreading jet to start (its velocity decays as its mixture fraction
+# does) in the coflow with the coflow's own k and epsilon, the shear layer
+# with epsilon ~ k^1.5 (its profile the 1.5th power of that of k): from
+# the potential flow of the inlets the jet took more than 4000 iterations
+# to grow from the inlet
 [initial]
-velocity = [0.2, 0.0, 0.0]
-potential_flow = true
-k = "0.01 + 20*exp(-((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)"
-epsilon = "1 + 1e5*exp(-((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)^3"
+velocity = ["0.2 + 34.8*exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x)", 0.0, 0.0]
+k = "6e-6 + 20*exp(-((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)"
+epsilon = "4.8e-7 + 1e5*exp(-1.5*((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)^3"
 
 [boundary.xmin]
 type = "velocity-inlet"
@@ -144,6 +151,14 @@ log_every = 100
 # 0.35 broke the pressure solve (an indefinite matrix) after 617
 # iterations while the flame spread
 relaxation = 0.25
+
+# k spans seven decades here (20 m2/s2 in the shear layer, 6e-6 in the
+# coflow at 0.2 m/s): with the default relative tolerance of a steady
+# turbulence solve (1e-2) the coflow's k is not solved at all and sinks to
+# its positivity floor within 1000 iterations (TURB002)
+[solver.turbulence]
+tolerance = 1e-6
+max_iter = 200
 
 [verification]
 require_convergence = false

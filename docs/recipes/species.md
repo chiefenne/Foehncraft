@@ -574,6 +574,97 @@ table); the pictures:
 
 ---
 
+<a id="hydrogen-turbulent-jets-h3"></a>
+## hydrogen-turbulent-jets-h3. Run a turbulent hydrogen jet flame with finite-rate chemistry
+
+Use finite-rate chemistry with a turbulence–chemistry interaction where a
+flamelet table does not hold: ignition and lift-off, slow chemistry (NO,
+stage H4), mixtures a table does not span. Every species is transported
+and every cell above `min_temperature` runs a reactor.
+
+**Choose the closure.**
+
+```toml
+[chemistry]
+mechanism = "konnov-h2"
+interaction = "pasr"        # or "edc"
+min_temperature = 600.0     # no reactor below (hydrogen-air does not ignite within the residence times)
+relaxation = 0.2            # the reaction rates move a fifth of the way per iteration
+update_every = 1            # renew the rates every iteration
+[chemistry.integrator]
+rtol = 1e-4                 # 1e-6 takes about five times the reactor steps
+atol = 1e-10
+[chemistry.pasr]
+c_mix = 0.1                 # tau_mix = C_mix k/eps; default 0.5, which lets the DLR H3 jet go out (gallery)
+# residence = "mixing"      # tau* = tau_mix (Li, Cuoci & Parente 2018); default "shorter" = min(tau_c, tau_mix)
+# species = ["H2", "O2"]    # the species of the chemical time; default: all above 1e-3
+```
+
+For the eddy dissipation concept with constants of each cell:
+
+```toml
+[chemistry]
+interaction = "edc"
+[chemistry.edc]
+constants = "local"         # C_tau and C_gamma from Da and Re_t of each cell (Parente et al. 2016)
+```
+
+The fields `chemical_time`, `mixing_time`, `residence_time` and
+`reacting_fraction` (PaSR) show where the chemistry or the mixing sets
+the rate.
+
+**Run the DLR H3 jet.**
+
+    target/release/foehn flow examples/cases/flow/jet_flame_hydrogen_pasr.toml --out output/jet_flame_hydrogen_pasr
+    target/release/foehn flow examples/cases/flow/jet_flame_hydrogen_edc.toml --out output/jet_flame_hydrogen_edc
+    target/release/foehn flow examples/cases/flow/jet_flame_hydrogen_edc.toml --out output/jet_flame_hydrogen_edc_local --set 'chemistry.edc.constants="local"' --set chemistry.relaxation=0.1
+
+Each runs 3000 iterations, about an hour on two threads of a 4-core
+cloud machine (the table jet of stage H2: 5 minutes). Each writes the axis and three radial lines
+(`line_axis.csv`, `line_x10D.csv`, …) and its first law in the log
+(`balance` lines and the final energy check).
+
+**Run the lifted flame.**
+
+    target/release/foehn flow examples/cases/flow/lifted_flame_hydrogen_cabra_pasr.toml --out output/lifted_flame_hydrogen_cabra_pasr
+
+The lift-off height: the first axial position where the OH mass fraction
+reaches 2·10⁻⁴ (the measured flame lifts about 10 jet diameters).
+
+**Steady jets in slow coflows.** Two settings decide whether such a run
+converges:
+
+```toml
+# k spans many decades between the shear layer and a slow coflow: solve it tightly
+[solver.turbulence]
+tolerance = 1e-6
+max_iter = 200
+
+# start from a spreading jet, not from the potential flow of the inlets
+[initial]
+velocity = ["0.2 + 34.8*exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x)", 0.0, 0.0]
+k = "6e-6 + 20*exp(-((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)"
+epsilon = "4.8e-7 + 1e5*exp(-1.5*((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)^3"
+```
+
+Run `foehn flow`, not `foehn run`; a steady variable-density run cannot
+restart, so give it its iterations in one go and look at it after 2000.
+
+**Check it.**
+
+    python3 tools/check/hydrogen_jets.py
+
+It builds foehn, runs the tests of the closures, the cold jet into hot
+air, the diffusion table and the five jet runs, judges each (burns its
+fuel, axis below the equilibrium bound, hydrogen atoms, lift-off between
+5 and 15 D) and draws the two pictures; about 4 hours on 4 cloud cores,
+one PASS or FAIL line per step, ending in `ALL 13 STEPS PASSED`.
+
+See the [gallery hydrogen-turbulent-jets-h3](../gallery/species.md#hydrogen-turbulent-jets-h3)
+and [pitfalls](../pitfalls.md#jet-flames-coflow).
+
+---
+
 <a id="hydrogen-nitric-oxide-h4"></a>
 ## hydrogen-nitric-oxide-h4. NOx from a hydrogen burner with a flamelet table
 

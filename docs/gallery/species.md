@@ -691,6 +691,124 @@ cases in the [catalogue](../cases/flow.md), images by
 
 ---
 
+<a id="hydrogen-turbulent-jets-h3"></a>
+## hydrogen-turbulent-jets-h3. Turbulent hydrogen jet flames with finite-rate chemistry: the partially stirred reactor, local EDC constants and a lifted flame
+
+<img src="../figures/gallery/hydrogen_jet_closures.png" alt="The DLR H3 hydrogen jet flame: the temperature field with the eddy dissipation concept above the axis and the partially stirred reactor below, and the temperature along the axis and across the flame at x/D 20 with four closures; the finite-rate closures burn hotter than the flamelet table and stay below the 2026 K equilibrium of the fuel" width="800" height="547">
+
+A flamelet table (stage H2) assumes that the chemistry is fast and the
+flame thin. Where it is not, the flow carries every species and each cell
+reacts with finite rates under a model of how turbulence mixes the
+reacting gas: the turbulence–chemistry interaction. Stage H3 adds two of
+them for hydrogen and compares them on one flame.
+
+**The partially stirred reactor** (`[chemistry] interaction = "pasr"`).
+A cell reacts in the fraction κ = τ_c/(τ_c + τ_mix) of its mass, the
+fraction whose chemistry is slower than its mixing, over the residence
+time τ* = min(τ_c, τ_mix): where the chemistry is fast the rate goes to the
+mixing rate, where it is slow to the rate of the mean state.
+τ_mix = C_mix k/ε (C_mix = 0.5, the inverse of C_d of the algebraic
+scalar variance), τ_c the chemical time of the slowest active species,
+Y/|dY/dt| (Ferrarotti et al. 2018). `residence = "mixing"` takes τ* =
+τ_mix as Li, Cuoci & Parente (2018).
+
+**Local EDC constants** (`[chemistry.edc] constants = "local"`). The
+eddy dissipation concept with C_τ and C_γ from the Damköhler and turbulent
+Reynolds numbers of each cell (the closed form of the Sandia Fuego theory
+manual of Parente et al. 2016): C_τ = min(0.05774/√(Da (Re_t + 1)), 2.1377),
+C_γ = 0.5 √(Da (Re_t + 1)) within [0.4082, 5]. Where turbulence is weak
+and the chemistry slow, the fine structures grow and live longer than
+with the standard constants.
+
+**Two fixes of the energy of steady reacting mixtures.** Building the
+stage showed that a steady run with finite-rate chemistry booked the
+reaction heat of one iteration against the species of the next (now the
+species are solved before the energy), and that the mixture energy left
+out the enthalpy that turbulent diffusion carries with the species (the
+h-form correction read the molecular diffusivities only). A cold
+hydrogen–nitrogen jet into hot air without reactions
+(`jet_hydrogen_hot_air_mixing.toml`) shows the second: every mixed cell
+must lie on the mixing line of its two inflows; it now does within 9 K
+(1.4 K on average), 40 K off before. With the fixes the EDC jet below
+stays under the equilibrium temperature of its fuel (2111 K before, the
+bound 2026 K). They move the methane jet flame of
+[gallery 351](#turbulent-flames) too.
+
+**The DLR H3 jet flame, four closures.** The flame of stage H2 (50 % H₂
+and 50 % N₂ from an 8 mm tube at 34.8 m/s, Re 10 000, into slow air) with
+one mesh (2° wedge, 150 × 55 cells), one turbulence model (k-ε, C_ε1 =
+1.60) and konnov-h2 in every cell (11 species, unity Lewis number) above:
+the table puts the axis peak at 1894 K at x/D 46, the eddy
+dissipation concept at 1957 K at x/D 50, the partially stirred reactor
+(C_mix 0.1) at 1935 K at x/D 50, the EDC with local constants at
+1962 K at x/D 47 (its rates move by a tenth per iteration,
+`chemistry.relaxation = 0.1`: with 0.2 its heat release swings and the
+hydrogen atoms close only to 1.6 %). Each finite-rate run burns its
+fuel inside the domain (the reaction heat of the first-law ledger within
+0.3 % of the lower heating value of the hydrogen that enters, 48.0 W),
+closes its hydrogen atoms to 0.4 % or better and stays below 2026 K, the hottest
+equilibrium of the fuel with air. The finite-rate closures burn hotter
+than the table, whose flamelets carry the strain of the jet: across the
+flame at x/D 20 the table peaks at 1580 K, the partially stirred
+reactor at 1730 K, the EDC at 1820 K and 1860 K (local constants);
+the local constants also widen the flame on its air side, where the
+turbulence is weak and their fine structures grow. Each run
+takes 3000 iterations from a spreading jet; over the last 500 the EDC
+axis moves by 10 K at most (33 K with the local constants).
+
+**C_mix.** With the default C_mix 0.5 the partially stirred reactor
+lets this flame go out. Where the chemistry is fast, its rate becomes the
+mixing rate, (Y* − Y)/τ_mix = 2 (ε/k)(Y* − Y): half the rate of the eddy
+dissipation model, too slow to hold the flame at the rim of the tube in a
+steady run, and the heat release falls to nothing within 300 iterations
+(with τ* = τ_mix as Li et al., within 100). The case takes C_mix 0.1; the
+default stays 0.5 (D361).
+
+**The lifted flame of Cabra.** A cold jet of 25 % H₂ and 75 % N₂ at
+107 m/s into the hot products of a lean hydrogen–air flame (1045 K) does
+not burn at its nozzle: the jet entrains the hot coflow and the mixture
+ignites by itself downstream, about 10 jet diameters from the nozzle
+(Cabra et al. 2002). Its base is set by the chemistry of autoignition,
+not by a flame that runs upstream, so a closure that only mixes cannot
+lift it. Here the partially stirred reactor (default C_mix 0.5) lifts it: the
+flame base, the first cell where the OH mass fraction reaches 2·10⁻⁴,
+stands at 5.7 D from iteration 500 on (the same cell at 500, 1000, 1250
+and 1500 iterations), about half the measured height (judged within 5 to
+15 D); the jet ignites in its shear layer once it has taken up enough of
+the hot coflow, and the flame closes on the axis near x/D 35 (axis peak
+1508 K at x/D 40). Hydrogen atoms to 0.13 %, first law to 0.25 %. The
+core of the fuel jet (131 m/s at 305 K) reaches Mach 0.37, above the 0.3
+of the low-Mach form (ENE004); it leaves at the pressure of the coflow,
+so its density holds.
+
+<img src="../figures/gallery/hydrogen_lifted_flame.png" alt="The lifted hydrogen jet flame of Cabra et al. in a vitiated coflow with the partially stirred reactor, mirrored about the axis: temperature above, OH mass fraction below; the flame base stands at 5.7 jet diameters, the measured one at about 10" width="800" height="550">
+
+**Settings that matter.** The coflow of the DLR H3 burner moves at
+0.2 m/s, so k spans seven decades between the shear layer and the coflow:
+the default relative tolerance of a steady turbulence solve (10⁻²) does
+not solve the coflow's k at all, and it sinks to its positivity floor
+(TURB002); `[solver.turbulence] tolerance = 1e-6` cures it. A steady jet
+started from the potential flow of its inlets needs more than 4000
+iterations to grow; the cases start from a spreading jet (`[initial]`
+expressions). See [pitfalls](../pitfalls.md#jet-flames-coflow).
+
+**What it does not do yet.** The measurements of both flames are not
+compared (their terms of use are not stated): the jet compares closures
+with each other and with the table, the lifted flame its lift-off height
+alone. Transported PDF methods and conditional moment closure, unsteady
+flamelets and LES come later. Reactors in every cell above 600 K cost:
+each finite-rate jet takes about an hour on two threads of a 4-core
+cloud machine (next to other runs), against 5 minutes with the table;
+most of it goes to the reactors of the about 4000 hot cells (of 8250),
+renewed every iteration.
+
+[Recipe hydrogen-turbulent-jets-h3](../recipes/species.md#hydrogen-turbulent-jets-h3),
+cases in the [catalogue](../cases/flow.md), images by
+`python3 -m tools.plot.hydrogen_jets`, check
+`python3 tools/check/hydrogen_jets.py`.
+
+---
+
 <a id="hydrogen-nitric-oxide-h4"></a>
 ## hydrogen-nitric-oxide-h4. Nitric oxide of a hydrogen jet flame, carried by its own equation with the flamelets' production and destruction
 

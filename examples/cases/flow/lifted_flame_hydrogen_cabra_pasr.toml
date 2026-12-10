@@ -91,13 +91,14 @@ update_every = 1
 rtol = 1e-4
 atol = 1e-10
 
-# the potential flow of the inlets to start, with k and epsilon of a
-# spreading shear layer
+# a spreading jet to start (its velocity decays with x as the DLR H3 jet's,
+# scaled to this tube) with k and epsilon of a spreading shear layer
+# (epsilon ~ k^1.5) in the coflow's own k and epsilon (3 % of 3.5 m/s,
+# 5 mm: k 0.0165, epsilon 7e-3); the gas starts as the hot coflow
 [initial]
-velocity = [3.5, 0.0, 0.0]
-potential_flow = true
-k = "0.01 + 150*exp(-((y - 0.0023)/(0.001 + 0.08*x))^2)/(1 + 60*x)"
-epsilon = "10 + 3e6*exp(-((y - 0.0023)/(0.001 + 0.08*x))^2)/(1 + 60*x)^3"
+velocity = ["3.5 + 103.5*exp(-(y/(0.0023 + 0.09*x))^2)/(1 + 21*x)", 0.0, 0.0]
+k = "0.0165 + 150*exp(-((y - 0.0023)/(0.001 + 0.08*x))^2)/(1 + 60*x)"
+epsilon = "7e-3 + 3e6*exp(-1.5*((y - 0.0023)/(0.001 + 0.08*x))^2)/(1 + 60*x)^3"
 
 [boundary.xmin]
 type = "velocity-inlet"
@@ -138,13 +139,22 @@ type = "wedge"
 [boundary.zmax]
 type = "wedge"
 
+# the flame base stands at the same cell from iteration 500 on; 1500
+# iterations take about 85 minutes on two threads
 [solver]
 tolerance = 1e-6
-max_iterations = 3000
+max_iterations = 1500
 log_every = 100
 
 [solver.momentum]
 relaxation = 0.25
+
+# k spans several decades between the jet's shear layer and the coflow:
+# with the default relative tolerance of a steady turbulence solve (1e-2)
+# the coflow's k is barely solved (TURB002, as in the DLR H3 jet)
+[solver.turbulence]
+tolerance = 1e-6
+max_iter = 200
 
 [verification]
 require_convergence = false
