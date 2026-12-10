@@ -813,6 +813,86 @@ gradient against 8 U/D, the direction the flame moves and its elements.
 
 ---
 
+<a id="hydrogen-supersonic-h6"></a>
+## hydrogen-supersonic-h6. Run a supersonic hydrogen reacting flow
+
+The all-speed solver (step 33) carries species and finite-rate chemistry
+on the compressible density (stage AS7) with RANS turbulence (stage AS8).
+A supersonic reacting flow puts them together: shocks, mixing layers and
+ignition by the hot stream.
+
+**Write the mesh.** The combustor of Burrows & Kurkov (1973) from the
+coordinates of the NASA NPARC Alliance Validation Archive: a slot of 4 mm
+under a lip of 0.76 mm on the lower wall, a duct of 89 mm above it that
+widens by 1.78° on the lower side, 356 mm long; the air duct ahead of the
+lip so that the air arrives with its boundary layer.
+
+    python3 examples/meshes/burrows_kurkov.py examples/meshes/burrows_kurkov.su2           # 13 992 cells
+    python3 examples/meshes/burrows_kurkov.py output/bk_fine.su2 --scale 1.0             # 28 926 cells
+
+**The keys that matter.**
+
+```toml
+[energy]
+density = "compressible"      # the all-speed solver
+turbulent_prandtl = 0.7
+
+[compressible]
+flux = "hybrid"               # upwind where the flow is fast, central where slow
+
+[species]
+properties = "mixture"        # the gas of the species, not of [materials]
+diffusion = "lewis"
+lewis = 1.0
+turbulent_schmidt = 0.7
+
+[chemistry]
+mechanism = "konnov-h2"
+interaction = "pasr"          # a steady RANS run with chemistry needs pasr or edc
+min_temperature = 600.0
+update_every = 10             # every cell is hot here: renew the rates every 10 iterations
+[chemistry.pasr]
+c_mix = 0.1                   # with the default 0.5 the mixing layer burns too slowly
+
+[boundary.fuel]
+type = "total-pressure-inlet" # a choked slot: give its plenum, not its exit
+total_pressure = 192700.0     # Mach 1 at 1 atm and 254 K (gamma 1.414)
+total_temperature = 306.6
+
+[solver]
+algorithm = "coupled"         # SIMPLEC took a thousand pressure iterations per outer iteration
+```
+
+A velocity inlet at Mach 1 is no boundary condition: with its pressure
+from the cells (subsonic) the choked slot pumps itself up (to 146 bar
+here, before the run diverged); with the pressure given as well
+(supersonic) the slot is at Mach 0.999 and the run stops with CMP011.
+
+**Run it.**
+
+    target/release/foehn flow examples/cases/flow/supersonic_hydrogen_burrows_kurkov.toml --out output/supersonic_hydrogen_burrows_kurkov
+
+§RUN_TIME§ A steady all-speed run restarts: `--restart
+output/<run>/restart.h5` continues it.
+
+**Compare the exit.** `line_exit.csv` holds the state across the duct at
+x = 35.6 cm; `tools/plot/supersonic_hydrogen.py` turns it into the
+measured quantities (the total temperature, the Mach number and the mole
+fractions of H₂ and H₂O) and draws them over the measurements of
+`tools/data/burrows_kurkov.py`:
+
+    python3 -m tools.plot.supersonic_hydrogen output/pictures output/supersonic_hydrogen_burrows_kurkov
+
+**Check it.**
+
+    python3 tools/check/supersonic_hydrogen.py
+
+§CHECK_LINES§
+
+See the [gallery hydrogen-supersonic-h6](../gallery/species.md#hydrogen-supersonic-h6).
+
+---
+
 <a id="turbulent-flames"></a>
 ## 351. Model a turbulent flame with the eddy dissipation concept or model
 

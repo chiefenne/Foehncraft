@@ -3227,6 +3227,23 @@ gaps = [
 ]
 
 [[feature]]
+id = "chemistry.supersonic_hydrogen"
+area = "Flow models"
+title = "Supersonic hydrogen reacting flow on the all-speed solver: the combustor of Burrows and Kurkov with k-omega SST and the partially stirred reactor against its measured exit profiles (stage H6)"
+switch = "[energy] density = \"compressible\" with [species], [chemistry] interaction = \"pasr\" and [turbulence]"
+decisions = ["D437", "D430", "D361"]
+model = true
+evidence = [
+  { kind = "consistency", case = "supersonic_hydrogen_burrows_kurkov", what = "the mesh written from the coordinates of the NASA NPARC archive is the one in the repository (same cells, points within 1e-9 m); judged by tools/check/supersonic_hydrogen.py" },
+  { kind = "reference-data", case = "supersonic_hydrogen_burrows_kurkov", what = "hydrogen at Mach 1 into vitiated air at Mach 2.44 and 1270 K (Burrows & Kurkov 1973, NASA TM X-2828; exit profiles of the NASA NPARC archive), steady RANS, k-omega SST, konnov-h2 with the partially stirred reactor (C_mix 0.1), 3000 iterations: §EV_H6§; judged by tools/check/supersonic_hydrogen.py", doc = "docs/gallery/species.md#hydrogen-supersonic-h6" },
+]
+gaps = [
+  "§GAP_IGN§",
+  "the freestream above the mixing layer reads 2390 to 2420 K total temperature and an H2O mole fraction of 0.39 at the exit where the archive's inflow state gives 2253 K (konnov-h2 thermo) and 0.359: the inflow is taken as the archive states it, not fitted",
+  "one mesh (13 992 cells; the generator writes 28 926 with --scale 1.0, not judged), steady RANS only, no compressibility corrections of the turbulence model; the other cases of the plan (the supersonic lifted flame of Cheng et al. 1994, a hydrogen explosion in a closed vessel) come later",
+]
+
+[[feature]]
 id = "parallel.flow-models-ranks"
 area = "Backends and interfaces"
 title = "Turbulence, energy, scalars, transient runs and the coupled solver on several ranks, bitwise one rank (MPI step W5 part 2)"

@@ -355,3 +355,19 @@ the flame's stretch. Gaps: turbulent flashback (LES, L39), measured limits
 (the lean hydrogen tube data we could read are graphical only; the NACA
 reports host was not reachable), the leading-point speed of H5 in the
 criterion, heated walls, confined-duct pressure gradients, a second mesh.
+
+**H6, supersonic hydrogen (2026-12-10, branch `hydrogen-supersonic-h6`;
+D437 (a), the supersonic cases right after AS7 and AS8).** No new model:
+the combustor of Burrows & Kurkov (1973) on the all-speed solver (coupled
+algorithm, hybrid flux), k-ω SST with automatic wall treatment,
+konnov-h2 on the compressible density of the mixture and the partially
+stirred reactor (C_mix 0.1, as the DLR H3 jet of H3) in every cell;
+geometry, inflow states and exit profiles of the NASA NPARC Alliance
+Validation Archive (study 2; ntrs.nasa.gov was not reachable from the
+cloud, grc.nasa.gov was). The fuel slot is a total-pressure inlet at the
+plenum state of Mach 1 at 1 atm and 254 K (p0 192.7 kPa, T0 306.6 K); a
+velocity inlet at Mach 1 pumped the choked slot up to 146 bar or, with
+its pressure given, ended in CMP011. Numbers: §REQ_H6§ Gaps: a second
+mesh, compressibility corrections of the turbulence model, the
+supersonic lifted flame of Cheng et al. (1994), a hydrogen explosion in a
+closed vessel (V12).

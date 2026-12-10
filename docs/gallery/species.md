@@ -903,6 +903,41 @@ image by `tools/plot/hydrogen_flashback.py`, check
 
 ---
 
+<a id="hydrogen-supersonic-h6"></a>
+## hydrogen-supersonic-h6. Supersonic hydrogen: the combustor of Burrows and Kurkov
+
+<img src="../figures/gallery/supersonic_hydrogen_burrows_kurkov.png" alt="§ALT_FIELDS§">
+
+Hydrogen enters a Mach 2.44 stream of hot vitiated air (1270 K) through a
+slot of 4 mm parallel to the lower wall, at the speed of sound and 254 K.
+No flame holder: the hot air heats the mixing layer until the hydrogen
+ignites by itself (the measured onset lies near 18 cm behind the lip),
+and the layer burns on to the exit. Burrows & Kurkov (1973, NASA TM X-2828) measured the total
+temperature, the Mach number and the composition across the exit; the
+NASA NPARC Alliance Validation Archive keeps the geometry, the inflow
+states and the exit profiles (a work of the United States government).
+
+The run puts together what step 33 and the hydrogen stages built: the
+all-speed solver with the coupled algorithm and the hybrid flux, k-ω SST
+with automatic wall treatment, konnov-h2 (11 species) on the compressible
+density of the mixture, and the partially stirred reactor of stage H3 in
+every cell (all are above 600 K). §RUN_FACTS§
+
+<img src="../figures/gallery/supersonic_hydrogen_exit.png" alt="§ALT_EXIT§">
+
+**At the exit** (above): §EXIT_TEXT§
+
+**What it does not do yet.** §GAPS_H6§ The other cases of the plan
+for stage H6, the supersonic lifted flame of Cheng et al. (1994) and a
+hydrogen explosion in a closed vessel, come later.
+
+[Recipe hydrogen-supersonic-h6](../recipes/species.md#hydrogen-supersonic-h6),
+case in the [catalogue](../cases/flow.md), images by
+`python3 -m tools.plot.supersonic_hydrogen`, check
+`python3 tools/check/supersonic_hydrogen.py`.
+
+---
+
 <a id="turbulent-flames"></a>
 ## 351. A piloted turbulent jet flame with the eddy dissipation concept and model
 
