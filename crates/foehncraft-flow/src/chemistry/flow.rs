@@ -60,7 +60,7 @@
 //! steady run and get no source in that step of a transient one; they are
 //! counted (CHM004), as are the cells where γ* is held at its guard.
 
-use super::edc::{EdcSection, EdmSection, Interaction};
+use super::edc::{EdcConstants, EdcSection, EdmSection, Interaction, PasrSection};
 use super::mechanism::{Mechanism, bad};
 use super::reactor::IntegratorSection;
 use crate::diag;
@@ -91,7 +91,8 @@ pub struct ChemistrySection {
     pub flame_speed: Option<FlameSpeedSection>,
     /// The turbulence–chemistry interaction (SF3): `"laminar"` (the rates
     /// of the mean state; laminar flows only), `"edc"` (eddy dissipation
-    /// concept), `"edm"` (eddy dissipation model, global mechanisms) or
+    /// concept), `"edm"` (eddy dissipation model, global mechanisms),
+    /// `"pasr"` (partially stirred reactor, stage H3) or
     /// `"table"` (a flamelet table, stage H2: the flow transports the
     /// mixture fraction and the progress variable, the table gives the
     /// temperature, species, density and the source of the progress
@@ -104,6 +105,9 @@ pub struct ChemistrySection {
     /// The constants of the eddy dissipation model.
     #[serde(default)]
     pub edm: EdmSection,
+    /// The partially stirred reactor (stage H3).
+    #[serde(default)]
+    pub pasr: PasrSection,
     /// Steady cases: the outer iterations between renewals of the
     /// reaction sources.
     #[serde(default = "one")]
@@ -310,6 +314,25 @@ pub struct FineStats {
 }
 
 impl Summary {
+    /// The log line of the fine structures (EDC) or the reacting fractions
+    /// (PaSR) of the last renewal, if any.
+    pub fn fine_structure_line(&self) -> Option<String> {
+        let f = self.fine_structures.as_ref()?;
+        Some(if self.interaction == "pasr" {
+            format!(
+                "partially stirred reactor: {} cells, tau* {:.3e} … {:.3e} s, largest \
+                 reacting fraction {:.3}",
+                f.cells, f.tau[0], f.tau[1], f.fraction_max
+            )
+        } else {
+            format!(
+                "fine structures: {} cells, tau* {:.3e} … {:.3e} s, largest gamma* {:.3}, {} \
+                 cells at max_fine_fraction",
+                f.cells, f.tau[0], f.tau[1], f.fraction_max, f.clipped
+            )
+        })
+    }
+
     /// The failure of the flame-speed band, if any.
     pub fn failure(&self) -> Option<String> {
         let (s, [lo, hi]) = (self.flame_speed?, self.flame_speed_range?);
@@ -384,12 +407,13 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             return Err(unsupported(
                 "chemistry.interaction",
                 "with a turbulence model needs a turbulence–chemistry interaction: \
-                 interaction = \"edc\" (eddy dissipation concept) or \"edm\" (eddy \
-                 dissipation model)",
+                 interaction = \"edc\" (eddy dissipation concept), \"pasr\" (partially \
+                 stirred reactor), \"edm\" (eddy dissipation model) or \"table\" (a \
+                 flamelet table)",
             ));
         }
         (Interaction::Table, _) => table_checks(case, ch)?,
-        (Interaction::Edc | Interaction::Edm, true) => {
+        (Interaction::Edc | Interaction::Edm | Interaction::Pasr, true) => {
             return Err(unsupported(
                 "chemistry.interaction",
                 format!(
@@ -414,10 +438,20 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             "chemistry",
             "in a steady laminar case: a laminar flame runs in a transient case (a time step \
              splits transport and chemistry); steady reacting flows take a turbulence model \
-             and interaction = \"edc\" or \"edm\"",
+             and interaction = \"edc\", \"pasr\" or \"edm\"",
         ));
     }
     ch.edc.check()?;
+    ch.pasr.check()?;
+    if ch.interaction != Interaction::Pasr && ch.pasr != PasrSection::default() {
+        return Err(bad("chemistry.pasr", "belongs to interaction = \"pasr\""));
+    }
+    if ch.interaction != Interaction::Edc && ch.edc.constants == EdcConstants::Local {
+        return Err(bad(
+            "chemistry.edc.constants",
+            "\"local\" belongs to interaction = \"edc\"",
+        ));
+    }
     if ch.update_every == 0 {
         return Err(bad("chemistry.update_every", "must be ≥ 1"));
     }
@@ -631,6 +665,10 @@ pub struct Chemistry {
     interaction: Interaction,
     edc: EdcSection,
     edm: EdmSection,
+    pasr: PasrSection,
+    /// The species of the chemical time τ_c (mechanism indices; empty:
+    /// every species with Y ≥ 10⁻³), for PaSR and local EDC constants.
+    tc_species: Vec<usize>,
     update_every: usize,
     relaxation: f64,
     /// Steady: the rates and slopes held between renewals (R, S_p per
@@ -822,6 +860,19 @@ impl Chemistry {
             .iter()
             .map(|s| names.iter().position(|n| n == s).context("species"))
             .collect::<Result<Vec<_>>>()?;
+        let tc_species = ch
+            .pasr
+            .species
+            .iter()
+            .map(|s| {
+                mech.species.iter().position(|m| m == s).ok_or_else(|| {
+                    bad(
+                        "chemistry.pasr.species",
+                        format!("`{s}` is not a species of the mechanism `{}`", mech.name),
+                    )
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
         Ok(Some(Self {
             mech,
             to_flow,
@@ -832,6 +883,8 @@ impl Chemistry {
             interaction: ch.interaction,
             edc: ch.edc.clone(),
             edm: ch.edm.clone(),
+            pasr: ch.pasr.clone(),
+            tc_species,
             update_every: ch.update_every,
             relaxation: ch.relaxation,
             held: None,
@@ -1138,14 +1191,53 @@ impl Chemistry {
         let mut fine = None;
         let mut fields: Vec<(String, Vec<f64>)> = Vec::new();
         let out: Vec<CellOut> = match self.interaction {
-            Interaction::Edc => {
+            Interaction::Edc | Interaction::Pasr => {
+                let pasr = self.interaction == Interaction::Pasr;
+                // the chemical time of each hot cell from the formation
+                // rates of its mean state (PaSR and the local EDC
+                // constants, stage H3)
+                let tc: Option<Vec<f64>> = (pasr || self.edc.constants == EdcConstants::Local)
+                    .then(|| {
+                        let prog = self.mech.program();
+                        let active = &self.tc_species;
+                        (0..nc)
+                            .into_par_iter()
+                            .map_init(
+                                || (vec![0.0; nz], vec![0.0; kc::rhs_work_len(n)]),
+                                |(f, work), c| {
+                                    if !hot(c) {
+                                        return f64::INFINITY;
+                                    }
+                                    let pc = p_cell.as_deref().map_or(p, |pc| pc[c]);
+                                    super::edc::chemical_time(
+                                        &prog,
+                                        pc,
+                                        &state[c * nz..(c + 1) * nz],
+                                        active,
+                                        f,
+                                        work,
+                                    )
+                                },
+                            )
+                            .collect()
+                    });
                 let fs: Vec<Option<super::edc::FineStructure>> = (0..nc)
                     .map(|c| {
-                        hot(c)
-                            .then(|| {
-                                super::edc::fine_structure(&self.edc, mu[c] / rho[c], k[c], eps[c])
-                            })
-                            .flatten()
+                        if !hot(c) {
+                            return None;
+                        }
+                        let tcc = tc.as_ref().map_or(f64::INFINITY, |t| t[c]);
+                        if pasr {
+                            super::edc::pasr(&self.pasr, k[c], eps[c], tcc)
+                        } else {
+                            super::edc::fine_structure_at(
+                                &self.edc,
+                                mu[c] / rho[c],
+                                k[c],
+                                eps[c],
+                                tcc,
+                            )
+                        }
                     })
                     .collect();
                 let taus: Vec<f64> = fs.iter().map(|f| f.map_or(0.0, |f| f.tau)).collect();
@@ -1193,11 +1285,35 @@ impl Chemistry {
                     st.tau = [0.0, 0.0];
                 }
                 fine = Some(st);
+                let (frac_name, time_name) = if pasr {
+                    ("reacting_fraction", "residence_time")
+                } else {
+                    ("fine_structure_fraction", "fine_structure_time")
+                };
                 fields.push((
-                    "fine_structure_fraction".into(),
+                    frac_name.into(),
                     fs.iter().map(|f| f.map_or(0.0, |f| f.fraction)).collect(),
                 ));
-                fields.push(("fine_structure_time".into(), taus.clone()));
+                fields.push((time_name.into(), taus.clone()));
+                if pasr {
+                    // τ_mix = C_mix k/ε of the reacting cells
+                    let cm = self.pasr.c_mix;
+                    fields.push((
+                        "mixing_time".into(),
+                        (0..nc)
+                            .map(|c| fs[c].map_or(0.0, |_| cm * k[c] / eps[c]))
+                            .collect(),
+                    ));
+                }
+                if let Some(tc) = &tc {
+                    // ∞ where nothing reacts: written as 0
+                    fields.push((
+                        "chemical_time".into(),
+                        tc.iter()
+                            .map(|&v| if v.is_finite() { v } else { 0.0 })
+                            .collect(),
+                    ));
+                }
                 (0..nc)
                     .into_par_iter()
                     .map(|c| {
@@ -2055,6 +2171,37 @@ mod tests {
             Some("CHM001")
         );
         assert_eq!(code(&with(table)).as_deref(), Some("CHM001"));
+        // H3: the partially stirred reactor needs a turbulence model, its
+        // keys and the local EDC constants belong to their interactions
+        assert_eq!(
+            code(&with("interaction = \"pasr\"")).as_deref(),
+            Some("CHM003")
+        );
+        let pasr = format!(
+            "{}\n[turbulence]\nmodel = \"k-epsilon\"\n",
+            with("interaction = \"pasr\"\npasr = { c_mix = 0.3 }")
+        );
+        assert_eq!(code(&pasr), None);
+        assert_eq!(
+            code(&with("pasr = { c_mix = 0.3 }")).as_deref(),
+            Some("CHM001")
+        );
+        let bad_mix = format!(
+            "{}\n[turbulence]\nmodel = \"k-epsilon\"\n",
+            with("interaction = \"pasr\"\npasr = { c_mix = 0.0 }")
+        );
+        assert_eq!(code(&bad_mix).as_deref(), Some("CHM001"));
+        assert_eq!(
+            code(&edc_turb.replace(
+                "interaction = \"edc\"",
+                "interaction = \"edc\"\nedc = { constants = \"local\" }"
+            )),
+            None
+        );
+        assert_eq!(
+            code(&with("edc = { constants = \"local\" }")).as_deref(),
+            Some("CHM001")
+        );
     }
 
     /// Balanced splitting: the forcing of a step is the transport rate of

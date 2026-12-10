@@ -291,3 +291,33 @@ igniting flamelets (Cabra, H3), heat-loss axis (H5), H cross-diffusion
 (D433), the Karlovitz number of the cells (H5), the a-priori comparison
 with lean H₂ DNS (no data with known terms yet), measured DLR H3 profiles
 (terms not stated), tables on the GPU and on ranks.
+
+**H3, turbulent hydrogen jets with finite-rate chemistry (2026-12-10,
+branch `hydrogen-turbulent-jets-h3`, D361).** The partially stirred
+reactor (`[chemistry] interaction = "pasr"`: κ = τ_c/(τ_c + τ_mix),
+τ* = min(τ_c, τ_mix) or τ_mix, τ_mix = C_mix k/ε with C_mix 0.5 by
+default (the DLR H3 jet goes out with it and runs with 0.1), τ_c the
+slowest active species after Ferrarotti et al. 2018) and the local EDC
+constants (`[chemistry.edc] constants = "local"`, the closed form of the
+Sandia Fuego theory manual of Parente et al. 2016). Two fixes of the
+energy of steady reacting mixtures: species before energy in steady
+finite-rate runs, and the h-form correction carries the turbulent
+diffusion of the species (a cold H₂/N₂ jet into air at 1000 K stays on its
+mixing line within 9 K, 1.4 K on average; 40 K before). Numbers, DLR H3
+jet on one mesh with k-ε (C_ε1 1.60), konnov-h2, unity Lewis: axis peaks table 1894 K at x/D 46, EDC 1957 K at x/D 50,
+EDC with local constants 1962 K at x/D 47 (chemistry relaxation 0.1;
+with 0.2 the hydrogen atoms close only to 1.6 %), PaSR with C_mix 0.1
+1935 K at x/D 50; reaction heat of each finite-rate run 100.1 to 100.3 %
+of the fuel's lower heating value, hydrogen atoms to 0.4 % or better,
+below the equilibrium bound 2026 K (2111 K before the fixes). Finding:
+with the default C_mix 0.5 the PaSR rate where the chemistry is fast is
+the mixing rate 2 ε/k (Y* − Y), half the eddy dissipation model's, and
+the jet flame goes out within 300 iterations; the case runs with 0.1, the
+default stays 0.5 (maintainer's answer 2026-12-10: "Case 0.1, default 0.5
+(D361)").
+Cabra lifted flame (PaSR, C_mix 0.5): flame base at 5.7 D from
+iteration 500 on against the measured about 10 D, axis peak 1508 K. Finding: in a coflow of 0.2 m/s
+the default tolerance of a steady turbulence solve (10⁻²) leaves the
+coflow's k unsolved and on its floor; such runs need 10⁻⁶. Gaps: measured
+profiles of both flames (terms not stated), transported PDF, CMC, LES,
+the reactors on the GPU and on ranks.

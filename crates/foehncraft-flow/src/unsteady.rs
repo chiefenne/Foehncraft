@@ -4650,12 +4650,8 @@ fn run_one<F: FnMut(&str)>(
                     s.mechanism, s.interaction, s.heat_release
                 )),
             }
-            if let Some(f) = &s.fine_structures {
-                lg.line(&format!(
-                    "fine structures: {} cells, tau* {:.3e} … {:.3e} s, largest gamma* {:.3}, {} \
-                     cells at max_fine_fraction",
-                    f.cells, f.tau[0], f.tau[1], f.fraction_max, f.clipped
-                ));
+            if let Some(line) = s.fine_structure_line() {
+                lg.line(&line);
             }
             if let Some(n) = ch.fallback_note() {
                 lg.note(&n);
