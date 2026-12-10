@@ -138,7 +138,7 @@ FLOW = {
         "natural_convection_cavity_ra1e5", "natural_convection_plate", "plate_heated_laminar",
         "flame_methane_air_gri30", "jet_flame_edc_jl4", "flame_hydrogen_air_lean_konnov",
         "flame_hydrogen_air_phi04_konnov", "flame_hydrogen_cellular_konnov",
-        # flamelet tables (H2): their tables are built first in this set
+        # flamelet tables (H2): their tables are built first in this set (cases())
         "flame_hydrogen_air_phi04_table", "jet_flame_hydrogen_table",
         "immersed_stokes_sphere", "immersed_cut_stl_sphere_array", "spray_saturation_steady",
         "spray_breakup", "spray_brno", "spray_chamber_ecn", "motion_piston_cooled_walls", "spray_g_g1",
@@ -227,20 +227,23 @@ def cases(name: str) -> list[tuple[str, str]]:
     if name not in FLOW:
         raise SystemExit(f"unknown set '{name}' (sets: {', '.join(FLOW)})")
     flow = [("flow", F + c + ".toml") for c in FLOW[name]]
-    if name == "linux-3":
-        chem = _files("examples/cases/chemistry/*.toml")
-        kind = {f: Path(f).name.split("_")[0] for f in chem}
-        # The flamelet tables of stage H2 first: the flows with a table read
-        # it from output/<table case>/ (the stretched table, 8 minutes, runs
-        # in tools/check/hydrogen_tables.py --full only).
+    chem = _files("examples/cases/chemistry/*.toml")
+    kind = {f: Path(f).name.split("_")[0] for f in chem}
+    if name == "long":
+        # The flamelet tables of stage H2 first, in the set of the flows that
+        # read them from output/<table case>/ (each set runs on a runner of
+        # its own; the stretched table, 8 minutes, runs in
+        # tools/check/hydrogen_tables.py --full only).
         tables = [
             ("chemistry table", f) for f in chem if kind[f] == "table" and f not in SLOW_TABLES
         ]
+        flow = tables + flow
+    if name == "linux-3":
         # The one-dimensional flamelets of H2 and the 0D reactors of stage
         # SF2 (each checks its own `[flamelet.check]` or `[reactor.check]`).
         flamelets = [("chemistry flamelet", f) for f in chem if kind[f] == "flamelet"]
         reactors = [("chemistry reactor", f) for f in chem if kind[f] not in ("table", "flamelet")]
-        flow = tables + flow + flamelets + reactors
+        flow = flow + flamelets + reactors
     return _base() + flow if name in ("linux-1", "quick") else flow
 
 
