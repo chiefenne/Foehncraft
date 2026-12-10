@@ -396,7 +396,18 @@ Validation Archive (study 2; ntrs.nasa.gov was not reachable from the
 cloud, grc.nasa.gov was). The fuel slot is a total-pressure inlet at the
 plenum state of Mach 1 at 1 atm and 254 K (p0 192.7 kPa, T0 306.6 K); a
 velocity inlet at Mach 1 pumped the choked slot up to 146 bar or, with
-its pressure given, ended in CMP011. Numbers: §REQ_H6§ Gaps: a second
+its pressure given, ended in CMP011. Numbers (13 992 cells, 3000 iterations, about 40 minutes on two threads):
+ignition (the archive's criterion, the first cell above 3500 °R =
+1944 K) at 7.5 cm against the measured onset 18 cm and the archive's
+computed 14 cm; exit peak total temperature 2684 K at 1.8 cm against
+2984 K at 1.9 cm (10 % low; judged within 15 %, the first draft of 10 %
+set before any run), H₂O peak 0.47 against 0.53; below 1.5 cm the
+profiles follow the measurements; hydrogen atoms to 0.1 %. With C_mix 0.5
+no cell reaches 1944 K and the peak is 18 % low. Finding: started with
+hot air under the hydrogen layer, the run burnt it at once and its water
+stayed in the slow boundary layer of the lower wall (still 0.36 by mass
+at the exit after 3000 iterations); the case starts the hydrogen layer
+along the whole lower wall. Gaps: a second
 mesh, compressibility corrections of the turbulence model, the
 supersonic lifted flame of Cheng et al. (1994), a hydrogen explosion in a
 closed vessel (V12).

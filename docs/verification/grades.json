@@ -2445,6 +2445,21 @@
    "range": {}
   },
   {
+   "id": "chemistry.supersonic_hydrogen",
+   "title": "Supersonic hydrogen reacting flow on the all-speed solver: the combustor of Burrows and Kurkov with k-omega SST and the partially stirred reactor against its measured exit profiles (stage H6)",
+   "grade": "partial",
+   "why": [
+    "no exact or manufactured solution",
+    "gaps written"
+   ],
+   "gaps": [
+    "the flame ignites too early (7.5 cm against the measured 18 cm; the archive's own computation 14 cm): the reactor's mixing time in the wake of the lip holds it there; with the default C_mix 0.5 the layer burns too slowly (no cell above 1944 K, the exit peak 18 % low)",
+    "the freestream above the mixing layer reads 2390 to 2420 K total temperature and an H2O mole fraction of 0.39 at the exit where the archive's inflow state gives 2253 K (konnov-h2 thermo) and 0.359: the inflow is taken as the archive states it, not fitted",
+    "one mesh (13 992 cells; the generator writes 28 926 with --scale 1.0, not judged), steady RANS only, no compressibility corrections of the turbulence model; the other cases of the plan (the supersonic lifted flame of Cheng et al. 1994, a hydrogen explosion in a closed vessel) come later"
+   ],
+   "range": {}
+  },
+  {
    "id": "parallel.flow-models-ranks",
    "title": "Turbulence, energy, scalars, transient runs and the coupled solver on several ranks, bitwise one rank (MPI step W5 part 2)",
    "grade": "partial",

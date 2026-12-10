@@ -954,6 +954,11 @@ total_temperature = 306.6
 algorithm = "coupled"         # SIMPLEC took a thousand pressure iterations per outer iteration
 ```
 
+Start the hydrogen layer along the whole lower wall (the `[initial]`
+expressions take `if(y < 0.0042, …)`): hot air left under it burns at once
+and its water stays in the slow boundary layer of the wall for thousands
+of iterations.
+
 A velocity inlet at Mach 1 is no boundary condition: with its pressure
 from the cells (subsonic) the choked slot pumps itself up (to 146 bar
 here, before the run diverged); with the pressure given as well
@@ -963,7 +968,7 @@ here, before the run diverged); with the pressure given as well
 
     target/release/foehn flow examples/cases/flow/supersonic_hydrogen_burrows_kurkov.toml --out output/supersonic_hydrogen_burrows_kurkov
 
-§RUN_TIME§ A steady all-speed run restarts: `--restart
+3000 iterations, about 40 minutes on two threads. A steady all-speed run restarts: `--restart
 output/<run>/restart.h5` continues it.
 
 **Compare the exit.** `line_exit.csv` holds the state across the duct at
@@ -978,7 +983,13 @@ fractions of H₂ and H₂O) and draws them over the measurements of
 
     python3 tools/check/supersonic_hydrogen.py
 
-§CHECK_LINES§
+It builds foehn, writes the mesh and checks it against the one in the
+repository, runs the combustor, judges it (hydrogen atoms and first law,
+ignition inside the duct, the heights of the peaks of the total
+temperature and of the water within 0.5 cm of the measured ones, the
+peak total temperature within 15 % of the measured 2984 K) and
+draws the two pictures; about 45 minutes, one PASS or FAIL line per
+step, ending in `ALL 4 STEPS PASSED`.
 
 See the [gallery hydrogen-supersonic-h6](../gallery/species.md#hydrogen-supersonic-h6).
 
