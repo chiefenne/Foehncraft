@@ -356,10 +356,49 @@ mixture: at φ 0.5 2.6, 7.2 and 11 % more at Ka 0.3, 1 and 3, at φ 0.4
 1.30 m/s against 1.37 m/s of the closure on the front; unstretched
 49 mm, 1.01 m/s, ratio 1.28 against √(S_L,max/S_L) = 1.231;
 Ka of the cells below 0.12; the table's own source does not settle
-(heat ±82 to 91 W). Gaps: the TU Delft swirl burner (its data host was not
+(heat ±82 to 91 W). Gaps: the TU Delft swirl burner (done in part 2 below; then its data host was not
 reachable from the cloud; a swirl wedge needs the swirl velocity, which
 the wedge boundaries of the plane solver do not carry), the heat-loss
 axis, H cross-diffusion, the leading point at the edge of a PDF of Z.
+
+**H5 part 2, swirl in a wedge and the TU Delft swirl burner (2026-12-10,
+branch `hydrogen-swirl-burner-h5`; D469, "Axisymmetric swirl wedge").**
+The wedge planes take the image of the cell turned by the wedge angle for
+the gradients and the viscous stress, the cells get the centrifugal and
+Coriolis terms, the planes carry no mass; a wedge without swirl is
+unchanged bit for bit; `[mesh] wedge` revolves a 2D file mesh. Verified
+on exact solutions: rigid rotation in a turning pipe (5°, orders 2.54 and
+2.51), Taylor–Couette flow (1°, 2.52 and 2.38), swirling outflow
+w = A/r + B r³ (1°, 1.92 and 1.99; at 5° an error of order θ² of 1e-3 of
+the swirl). The curvature correction and the QCR of SST are refused with
+swirl (their tensor gradients are not turned at the planes). The TU Delft
+burner (4TU.ResearchData, CC BY 4.0) on pure hydrogen, case
+Sw11_AAI20_P12_H2_100 (φ 0.62, 11.1 kW, swirl number 1.1, 20 % axial
+air): a 5° wedge of 13 236 cells, k-ω SST, the premixed konnov-nh3 table
+(φ 0.4 to 1, Ka 1 and 3, NO) with the flame speed closure and the
+leading-point speed; 3000 iterations, about 27 minutes on four threads. Numbers (judged): the
+net heat of the ledger 152.8 W of the 154.7 W of the hydrogen's lower
+heating value (−1.2 %, band 5 %), the hydrogen atoms through the exit
+−0.7 % (band 2 %), the mixing-cup exit temperature 1873 K against the
+φ 0.62 flamelet's 1874 K (band 1 %); these three were chosen after the
+first run, which booked a reaction heat of 191.5 W and held cells of
+−38.7 W (20 %: the burnt ends of the stretched flamelets hold more water
+than complete combustion, preferential diffusion), against a first
+draft that judged the booked heat and the held share. Shown: the flame
+anchors at the lip of the tube like the measured OH-PLIF, but opens
+wider (to 43 mm and r 27 mm, on the axis at 32 mm; measured to 29 mm,
+r 20 mm, on the axis 5 to 21 mm); the axial velocity
+misses the PIV (RMS 7.76 m/s, 63 % of the bulk velocity; band 30 %
+drafted before the run, missed; shown, not judged, owner's choice of
+2026-12-10): steady SST mixes the axial
+air jet away in the swirling tube (12 m/s at the dump; the dataset's
+cold tube PIV keeps 15.2 to 16.5 m/s on the axis) and opens an inner
+recirculation zone 26 mm after the dump, which the measurement does
+not have; NO 8.9 ppm (dry, 15 % O₂) against the measured 6.28 from an
+adiabatic table (shown, not judged). Gaps: a turbulence model that keeps
+the swirling jet (curvature correction in wedges, Reynolds stresses or
+LES), the heat loss of the chamber, the discrete fuel jets, the
+precessing vortex core, one mesh; the methane–hydrogen sweep of the set.
 
 **H7, boundary layer flashback (2026-12-10, branch
 `hydrogen-flashback-h7`; D436 (a), the RANS criterion and laminar

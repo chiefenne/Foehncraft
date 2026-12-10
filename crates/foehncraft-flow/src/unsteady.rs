@@ -1684,6 +1684,7 @@ fn run_one<F: FnMut(&str)>(
     crate::density::attach(&mut fl, &case, smesh)?;
     crate::buoyancy::attach(&mut fl, &case)?;
     crate::porous::attach(&mut fl, &case, smesh)?;
+    crate::wedge_swirl::attach(&mut fl, &case, smesh)?;
     crate::vof::attach(&mut fl, &case, smesh, sgeo)?;
     for d in crate::immersed::attach(&mut fl, &case, smesh, sgeo)?.0 {
         if d.severity == crate::diag::Severity::Warning {

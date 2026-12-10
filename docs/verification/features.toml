@@ -578,6 +578,26 @@ evidence = [
 ]
 
 [[feature]]
+id = "bc.wedge-swirl"
+area = "Boundary conditions"
+title = "Swirl in axisymmetric wedges (turned image of the wedge planes, centrifugal and Coriolis terms)"
+switch = 'type = "wedge" with a velocity along e_θ; [mesh] wedge for file meshes'
+evidence = [
+  { kind = "exact", case = "swirling_outflow_wedge", what = "D469: swirling outflow w = A/r + B r³ at Re 2 in a 1° wedge, the Coriolis term; observed order 1.92 and 1.99", doc = "docs/gallery/species.md#hydrogen-swirl-burner-h5" },
+  { kind = "exact", case = "taylor_couette_wedge", what = "D469: laminar Taylor–Couette flow in a 1° wedge, the hoop stress of the turned image; observed order 2.52 and 2.38" },
+  { kind = "exact", case = "rotating_pipe_wedge", what = "D469: rigid rotation in a turning pipe in a 5° wedge, the swirl to the axis; observed order 2.54 and 2.51" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/su2.rs::case_revolves_a_2d_file_into_a_wedge", what = "D469: `[mesh] wedge` revolves an extruded SU2 file: volume sin θ ∫∫ y to 1e-12, the planes at ∓θ/2, the axis marker gone" },
+  { kind = "consistency", case = "pipe_wedge", what = "a wedge without swirl gives the residuals of before bit for bit (also the H4 NO jet)" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/bcs.rs::wedge_swirl_refuses_tensor_gradients", what = "the curvature correction and the QCR of SST stop with an error in a wedge with swirl (their tensor gradients are not turned at the wedge planes)" },
+]
+gaps = [
+  "the turned image differences the swirl over the wedge angle: an error of order θ² of the hoop terms, 1e-3 of the swirl at 5°",
+  "a sector of several cells in the angle with swirl is refused (needs rotationally periodic sides)",
+  "the curvature correction and the QCR of SST are refused with swirl: the gradients of S_ij and of the QCR stress take a zero normal gradient at the wedge planes, where the tensor turns with the angle",
+  "the terms are added on the host: a GPU run copies the velocity, its gradient and the momentum rows each outer iteration",
+]
+
+[[feature]]
 id = "bc.periodic"
 area = "Boundary conditions"
 title = "Periodic pairs driven by a mass flow or a pressure gradient"
@@ -3399,6 +3419,23 @@ gaps = [
   "the flame ignites too early (7.5 cm against the measured 18 cm; the archive's own computation 14 cm): the reactor's mixing time in the wake of the lip holds it there; with the default C_mix 0.5 the layer burns too slowly (no cell above 1944 K, the exit peak 18 % low)",
   "the freestream above the mixing layer reads 2390 to 2420 K total temperature and an H2O mole fraction of 0.39 at the exit where the archive's inflow state gives 2253 K (konnov-h2 thermo) and 0.359: the inflow is taken as the archive states it, not fitted",
   "the case is judged on 13 992 cells; a finer mesh of 28 926 (--scale 1.0) gives the same (ignition 7.8 cm, exit peak 2697 K, -9.6 %) but is not judged; steady RANS only, no compressibility corrections of the turbulence model; the other cases of the plan (the supersonic lifted flame of Cheng et al. 1994, a hydrogen explosion in a closed vessel) come later",
+]
+
+[[feature]]
+id = "chemistry.hydrogen_swirl_burner"
+area = "Flow models"
+title = "A hydrogen swirl burner as an axisymmetric wedge: the TU Delft partially premixed swirl burner with k-omega SST and the stretched premixed table against its PIV, OH-PLIF and NO (stage H5 part 2)"
+switch = "[mesh] wedge with a swirling inlet, [chemistry] interaction = \"table\" with karlovitz = \"turbulent\" and progress_source = \"flame-speed\""
+decisions = ["D469", "D433", "D435"]
+model = true
+evidence = [
+  { kind = "reference-data", case = "swirl_burner_hydrogen_tud", what = "the TU Delft partially premixed swirl burner on pure hydrogen (4TU.ResearchData, doi 10.4121/7e680c48-7408-4e35-8880-10220814afd5.v1, CC BY 4.0; PIV case Sw11_AAI20_P12_H2_100, phi 0.62, 11.1 kW, swirl number 1.1, 20 % axial air) in a 5 degree wedge of 13 236 cells, steady RANS, k-omega SST, the premixed konnov-nh3 table (Karlovitz 1 and 3, NO transported), 3000 iterations: the net heat of the first-law ledger (reaction plus held cells) -1.2 % of the hydrogen's lower heating value (band 5 %), the hydrogen atoms through the exit line -0.7 % (band 2 %), the exit mixing-cup temperature 1873 K against the phi 0.62 flamelet's 1874 K (band 1 %); these definitions were chosen after the first run (the booked reaction heat carries the water excess of the stretched flamelets, which the held cells give back, 20 %); shown, not judged: the axial velocity against the mean PIV (RMS 7.76 m/s, 63 % of the bulk velocity; the 30 % band drafted before the run is missed, maintainer's choice of 2026-12-10), the flame against the OH-PLIF, the NO 8.9 ppm dry at 15 % O2 against 6.28; judged by tools/check/hydrogen_swirl_burner.py", doc = "docs/gallery/species.md#hydrogen-swirl-burner-h5" },
+]
+gaps = [
+  "the axial air jet: steady k-omega SST mixes it out in the swirling mixing tube (12 m/s at the dump against 15.2 to 16.5 m/s of the cold tube PIV) and opens an inner recirculation zone from 26 mm that the measurement does not have; the curvature correction is refused in a wedge with swirl; a Reynolds stress model or LES (the authors' choice) is not done",
+  "the flame anchors at the tube lip as the OH-PLIF shows, but opens wider (to 43 mm and r 27 mm against 29 mm and r 20 mm) and closes on the axis at 32 mm (measured 5 to 21 mm)",
+  "adiabatic table and walls: the NO (8.9 ppm against 6.28) is an upper bound, not a test of the NO model; the four fuel holes are one slot of their area; one mesh; no precessing vortex core or thermoacoustics in a steady axisymmetric run; the methane-hydrogen sweep of the data set is not run",
+  "the table takes about 65 minutes and is not built in CI; the burner runs only in its check script",
 ]
 
 [[feature]]

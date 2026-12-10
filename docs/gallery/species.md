@@ -14,6 +14,8 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | hydrogen-nitric-oxide-h4 | [Nitric oxide of a hydrogen jet flame, carried by its own equation with the flamelets' production and destruction](#hydrogen-nitric-oxide-h4) | H4 (D435) | `[table] transported_species`, `[chemistry] transported`, mechanism `konnov-nh3` in a table |
 | hydrogen-lean-premixed-h5 | [A turbulent lean hydrogen slot flame: the stretch of the cells and the leading-point flame speed](#hydrogen-lean-premixed-h5) | H5 (D433) | `[chemistry] karlovitz`, `progress_source = "flame-speed"`, `[chemistry.turbulent_flame_speed]`, fields `karlovitz`, `turbulent_flame_speed` |
 | hydrogen-flashback-h7 | [Lean hydrogen flashes back along a cold wall: the critical gradient of Lewis and von Elbe against a flame with chemistry in every cell](#hydrogen-flashback-h7) | H7 (D436) | `[output] derived = ["flashback"]`, `[output.flashback]`, fields `wall_velocity_gradient`, `flashback_margin`, `foehn chemistry flamelet` (fresh-gas diffusivity, critical gradient) |
+| hydrogen-supersonic-h6 | [Supersonic hydrogen: the combustor of Burrows and Kurkov](#hydrogen-supersonic-h6) | H6 (D437) | `algorithm = "coupled"` with `[chemistry] interaction = "pasr"`, `total-pressure-inlet` of the fuel, `tools/check/supersonic_hydrogen.py` |
+| hydrogen-swirl-burner-h5 | [Swirl in an axisymmetric wedge: the TU Delft swirl burner on pure hydrogen](#hydrogen-swirl-burner-h5) | H5 (D469) | swirl in `type = "wedge"` planes, `[mesh] wedge` (a 2D file mesh revolved), analytic `taylor-couette` with `axis`, `swirling-outflow`, `tools/check/hydrogen_swirl_burner.py` |
 | 351 | [A piloted turbulent jet flame with the eddy dissipation concept and model](#turbulent-flames) | SF3 | `[chemistry] interaction` (`edc`, `edm`), `[chemistry.edc]`, `[chemistry.edm]`, `update_every`, `relaxation`, fields `heat_release_rate`, `fine_structure_fraction`, `fine_structure_time` |
 | 406d | [A solid fuel as a gas: the surrogate of a generic refuse-derived fuel and the gas at the bed surface](#fuel-surrogate) | BFB-2a (D464) | `foehn fuel surrogate`, tool `fuel.surrogate`, `[fuel.measured]`, `[fuel.assumed] volatiles`, `ratios`, `[bed.measured]`, `[bed.assumed]`, `--toml` (FUE001) |
 | 406e | [Global mechanisms for the gas of a solid fuel against GRI-Mech 3.0](#fuel-gas-mechanisms) | BFB-2b (D461) | `foehn chemistry compare`, tool `chemistry.compare`, `[compare]`, `[compare.check]`; mechanisms `westbrook-dryer-oxy`, `jones-lindstedt-oxy`, `westbrook-dryer-oxy-h2` |
@@ -1114,6 +1116,124 @@ hydrogen explosion in a closed vessel, come later.
 case in the [catalogue](../cases/flow.md), images by
 `python3 -m tools.plot.supersonic_hydrogen`, check
 `python3 tools/check/supersonic_hydrogen.py`.
+
+---
+
+<a id="hydrogen-swirl-burner-h5"></a>
+## hydrogen-swirl-burner-h5. Swirl in an axisymmetric wedge: the TU Delft swirl burner on pure hydrogen
+
+<img src="../figures/gallery/swirl_burner_hydrogen_flame.png" alt="The TU Delft swirl burner on hydrogen, a 5 degree wedge mirrored about the axis: the temperature with the computed flame and the flame zone of the measured OH-PLIF above the axis, the NO below" width="800" height="507">
+
+Gas-turbine burners stabilise their flames with swirl. The mean flow of
+such a burner is axisymmetric, so a wedge of a few degrees, one cell
+thick in the angle, can hold it, if the wedge carries the swirl. Before
+D469 it could not: its side planes are symmetry planes, whose mirror
+image turns a swirl w = u·e_θ into a flow through the plane, so they held
+it at zero like walls. Now the side planes take the image of the cell
+turned by the wedge angle, u_g = M_n(M_P u_P), for the gradients and the
+viscous stress (the hoop terms of the vector Laplacian, the shear ∂w/∂r
+that makes turbulence), and the cells get the centrifugal and Coriolis
+terms ρ w/r (w e_r − u_r e_θ); the planes carry no mass. A wedge without
+swirl gives the same numbers as before, bit for bit. `[mesh] wedge`
+revolves a 2D file mesh of the (x, r) half plane.
+
+**Verification** against exact solutions (laminar, three nested meshes):
+
+| Case | Flow | Wedge | Observed order |
+|---|---|---|---|
+| `rotating_pipe_wedge` | a pipe turning about its axis, the fluid in rigid rotation to the axis | 5° | 2.54, 2.51 |
+| `taylor_couette_wedge` | Taylor–Couette flow between two cylinders, Re 50 (the analytic type takes any axis) | 1° | 2.52, 2.38 |
+| `swirling_outflow_wedge` | swirl carried out of a cylinder by a radial flow, w = A/r + B r³ (analytic `swirling-outflow`) | 1° | 1.92, 1.99 |
+| `pipe_wedge` | Hagen–Poiseuille flow, no swirl: unchanged | 0.5° | 2.07, 2.04 |
+
+The swirling outflow needs the narrow wedge: the turned image takes the
+cell-centre swirl to the plane, which leaves an error of order θ² (about
+1e-3 of the swirl at 5°, the same on every mesh).
+
+**The burner.** The TU Delft partially premixed swirl burner of the
+4TU.ResearchData set of Link, de Domenico, Gangoli Rao and Eitelberg (CC
+BY 4.0, doi 10.4121/7e680c48-7408-4e35-8880-10220814afd5.v1; geometry
+and operating point of Link et al. 2025, *Int. J. Hydrogen Energy*,
+doi 10.1016/j.ijhydene.2024.12.286) on pure hydrogen: an axial swirler
+(swirl number 1.1) feeds a mixing tube of 24 mm, 20 % of the air comes
+through an 8 mm port in the swirler's hub along the axis, the hydrogen
+through four holes in the tube wall (one slot of their area in the
+wedge); φ 0.62, 5.1 g/s of air, 11.1 kW on the lower heating value
+(nominal 12 kW). The run (`swirl_burner_hydrogen_tud.toml`, a 5° wedge of
+13 236 cells, steady RANS with k-ω SST, 3000 iterations, about 27 minutes
+on four threads of a cloud machine) reads the premixed flamelet table of stage H5 (konnov-nh3, φ
+0.4 to 1, Karlovitz 1 and 3, NO as a transported slow species) with the
+turbulent flame speed closure and the leading-point speed. Its first law closes:
+the net heat of the ledger, 152.8 W, is 1.2 % below the 154.7 W that the
+hydrogen of the wedge carries on its lower heating value (judged within
+5 %), the hydrogen atoms leave through the exit 0.7 % short of the inflow
+(judged within 2 %), and the mixing-cup temperature of the exit, 1873 K,
+is the burnt temperature of the φ 0.62 flamelet, 1874 K (judged within
+1 %; the walls are adiabatic). The booked reaction heat, 191.5 W, is
+larger: hydrogen diffuses into a stretched lean flame faster than heat
+leaves it, so the burnt ends of the stretched flamelets hold more water
+than complete combustion of their mixture gives, and the cells that the
+table holds at those ends give the excess back (−38.7 W, 20 % of the
+release). These three judged quantities were chosen after the first run
+with this table; the first draft judged the booked release within 5 %
+and the held heat below 5 %, which reads the water of the stretched
+flamelets as a loss.
+
+**The flame** (top picture, above the axis): it anchors at the lip of
+the mixing tube, as the flame zone of the measurement (its OH-PLIF at half
+the peak, folded about the axis) does. The measured flame is compact: it
+ends 29 mm after the dump at r 20 mm and closes on the axis between 5 and
+21 mm. The computed one opens wider and reaches further, to 43 mm and
+r 27 mm, and closes on the axis only at 32 mm, because its axial jet has
+stalled (below). The hottest gas, up to 2355 K, sits in the corner of
+the chamber: the hydrogen enters at the tube wall and in the run stays
+near it (at the dump the gas at the wall is rich, φ 1.8, the axis carries
+air), so it reaches the outer recirculation at φ 0.85 to 1.5, where most
+of the NO forms.
+
+<img src="../figures/gallery/swirl_burner_hydrogen_piv.png" alt="Axial velocity of the swirl burner on the axis and across the chamber at 5, 10, 20 and 40 mm after the dump, computed against the mean PIV of the measurement" width="800" height="256">
+
+**Against the PIV** (above; the mean PIV of case Sw11_AAI20_P12_H2_100,
+both sides of the axis): the swirling jet leaves the tube on the right
+radius and opens into the chamber as measured at 5 mm, but the run misses
+the axis. The measurement has no inner recirculation zone: the axial air
+holds 16 m/s on the axis at the dump and 10 m/s at 80 mm. In the run the
+axial air jet loses its speed in the mixing tube already (17 m/s after
+the hub, 12 m/s at the dump), and an inner recirculation zone opens
+26 mm after the dump and reaches to 192 mm (−2.7 m/s at its strongest on
+the axis). The dataset's cold PIV of the mixing tube
+(helium in place of the hydrogen, 20 % axial air) shows why: there the
+axial air keeps 15.2 to 16.5 m/s on the axis through the 41 mm of tube
+it sees. The swirl that turns about the jet holds its turbulence down
+(a rotation whose circulation grows outwards is stable); an
+eddy-viscosity model does not know this and mixes the jet away. The RMS
+of the computed axial velocity against the mean PIV over r ≤ 40 mm is
+7.76 m/s (63 % of the bulk velocity 12.26 m/s; 5, 10, 20, 40 mm:
+3.38, 6.50, 8.26, 10.92 m/s); the band of 30 % drafted before the first
+run is missed, and the comparison is shown, not judged (the owner's
+choice). The authors computed the mixing with
+LES (Link et al. 2025, doi 10.1016/j.ijhydene.2025.05.070).
+
+<img src="../figures/gallery/swirl_burner_hydrogen_flow.png" alt="Axial velocity of the swirl burner with the lines where it changes sign above the axis, the swirl velocity below" width="800" height="507">
+
+**NO.** The analyser in the outlet read 6.28 ppm (dry, 15 % O₂). The run
+gives 8.9 ppm at the exit, dry at 15 % O₂ (13.8 ppm wet, 9.1 % O₂
+dry), from an adiabatic table: the chamber of the measurement loses heat
+through its walls and its flame sits elsewhere, so this is no test of the
+NO model (shown, not judged).
+
+**What it does not do yet.** The curvature correction and the QCR of
+SST in a wedge with swirl (refused: they take the gradient of a tensor
+that the wedge planes do not turn yet); a Reynolds stress model or LES
+for the swirling jet; the precessing vortex core and the thermoacoustics
+of the burner (a steady axisymmetric run has neither); the heat loss of
+the chamber walls; the discrete fuel jets (one slot of their area);
+one mesh.
+
+[Recipe hydrogen-swirl-burner-h5](../recipes/species.md#hydrogen-swirl-burner-h5),
+cases in the catalogue ([flow](../cases/flow.md), [chemistry](../cases/chemistry.md)),
+images by `python3 -m tools.plot.swirl_burner_hydrogen`, check
+`python3 tools/check/hydrogen_swirl_burner.py`.
 
 ---
 

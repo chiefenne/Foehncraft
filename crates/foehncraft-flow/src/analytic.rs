@@ -189,8 +189,9 @@ pub enum Analytic {
         #[serde(default)]
         pressure_outlet: f64,
     },
-    /// Laminar Taylor–Couette flow between coaxial cylinders about the z
-    /// axis through the origin (a 2D case, or 3D with free ends): the
+    /// Laminar Taylor–Couette flow between coaxial cylinders about an axis
+    /// through the origin, z by default (a 2D case, 3D with free ends, or an
+    /// axisymmetric wedge about x with `axis = [1, 0, 0]`): the
     /// azimuthal velocity u_θ = A r + B/r with
     /// A = (ω₂ r₂² − ω₁ r₁²)/(r₂² − r₁²), B = (ω₁ − ω₂) r₁² r₂²/(r₂² − r₁²),
     /// and the pressure from dp/dr = ρ u_θ²/r, p = ρ (A² r²/2 + 2 A B ln r
@@ -209,9 +210,44 @@ pub enum Analytic {
         /// Angular velocity of the outer cylinder ω₂ (rad/s).
         #[serde(default)]
         outer_omega: f64,
+        /// Direction of the axis (through the origin); z by default.
+        #[serde(default = "unit_z")]
+        axis: [f64; 3],
         /// Density (kg/m³), set by the case from `[fluid]`.
         #[serde(skip, default)]
         rho: f64,
+    },
+    /// Laminar swirling flow out of an inner cylinder of radius r₁ to an
+    /// outer radius r₂ between two planes normal to the axis (an
+    /// axisymmetric wedge about the axis through the origin, x by default):
+    /// the radial velocity u_r = Q/r with Q = r₁ U₁, and the swirl of
+    /// ρ u_r (∂w/∂r + w/r) = μ (∂²w/∂r² + ∂w/∂r/r − w/r²), the Coriolis
+    /// term against the hoop and the shear stresses: w = A/r + B r^m with
+    /// m = 1 + Q/ν, w(r₁) = W₁ and ∂w/∂r = 0 at the outlet r₂. The pressure
+    /// of ∂p/∂r = ρ (Q²/r³ + w²/r) is `pressure_outlet` at r₂.
+    SwirlingOutflow {
+        /// Inner (inlet) radius r₁ (m).
+        #[serde(default = "inner_radius")]
+        inner_radius: f64,
+        /// Outer (outlet) radius r₂ (m).
+        #[serde(default = "outer_radius")]
+        outer_radius: f64,
+        /// Radial velocity at the inlet U₁ (m/s).
+        radial_velocity: f64,
+        /// Swirl at the inlet W₁ (m/s).
+        swirl: f64,
+        /// Static pressure at the outlet (Pa).
+        #[serde(default)]
+        pressure_outlet: f64,
+        /// Direction of the axis (through the origin); x by default.
+        #[serde(default = "unit_x")]
+        axis: [f64; 3],
+        /// Density (kg/m³), set by the case from `[fluid]`.
+        #[serde(skip, default)]
+        rho: f64,
+        /// Kinematic viscosity ν (m²/s), set by the case from `[fluid]`.
+        #[serde(skip, default)]
+        nu: f64,
     },
     /// Decaying Taylor–Green vortex in the x–y plane, period L in x and y,
     /// k = 2π/L, F(t) = exp(−2 ν k² t):
@@ -545,6 +581,35 @@ fn unit_x() -> [f64; 3] {
     [1.0, 0.0, 0.0]
 }
 
+fn unit_z() -> [f64; 3] {
+    [0.0, 0.0, 1.0]
+}
+
+/// The unit axis, the radius vector of `x` from the axis through the
+/// origin and â × x (|â × x| = r).
+fn about_axis(axis: [f64; 3], x: [f64; 3]) -> ([f64; 3], [f64; 3], [f64; 3]) {
+    let l = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+    let a = [axis[0] / l, axis[1] / l, axis[2] / l];
+    let ax = a[0] * x[0] + a[1] * x[1] + a[2] * x[2];
+    let rv = [x[0] - ax * a[0], x[1] - ax * a[1], x[2] - ax * a[2]];
+    let t = [
+        a[1] * x[2] - a[2] * x[1],
+        a[2] * x[0] - a[0] * x[2],
+        a[0] * x[1] - a[1] * x[0],
+    ];
+    (a, rv, t)
+}
+
+/// The constants A, B and the exponent m of the swirl w = A/r + B r^m of
+/// [`Analytic::SwirlingOutflow`].
+fn swirling_outflow_abm(r1: f64, r2: f64, u1: f64, w1: f64, nu: f64) -> (f64, f64, f64) {
+    let m = 1.0 + r1 * u1 / nu;
+    // ∂w/∂r = 0 at r₂: B = A/(m r₂^(m+1)); w(r₁) = W₁
+    let c = 1.0 / (m * r2.powf(m + 1.0));
+    let a = w1 / (1.0 / r1 + c * r1.powf(m));
+    (a, a * c, m)
+}
+
 impl Analytic {
     /// Exact velocity at `x`.
     pub fn velocity(&self, x: [f64; 3]) -> [f64; 3] {
@@ -620,13 +685,35 @@ impl Analytic {
                 outer_radius: r2,
                 inner_omega: w1,
                 outer_omega: w2,
+                axis,
                 ..
             } => {
                 let (a, b) = taylor_couette_ab(r1, r2, w1, w2);
-                let r2x = x[0] * x[0] + x[1] * x[1];
-                // u_θ/r = A + B/r²
+                let (_, rv, t) = about_axis(axis, x);
+                let r2x = rv[0] * rv[0] + rv[1] * rv[1] + rv[2] * rv[2];
+                // u_θ/r = A + B/r²; u = (u_θ/r) â × x
                 let g = a + b / r2x;
-                [-g * x[1], g * x[0], 0.0]
+                [g * t[0], g * t[1], g * t[2]]
+            }
+            Self::SwirlingOutflow {
+                inner_radius: r1,
+                outer_radius: r2,
+                radial_velocity: u1,
+                swirl: w1,
+                axis,
+                nu,
+                ..
+            } => {
+                let (a, b, m) = swirling_outflow_abm(r1, r2, u1, w1, nu);
+                let (_, rv, t) = about_axis(axis, x);
+                let r = (rv[0] * rv[0] + rv[1] * rv[1] + rv[2] * rv[2]).sqrt();
+                // u_r/r = Q/r², w/r = A/r² + B r^(m−1)
+                let (g, h) = (r1 * u1 / (r * r), a / (r * r) + b * r.powf(m - 1.0));
+                [
+                    g * rv[0] + h * t[0],
+                    g * rv[1] + h * t[1],
+                    g * rv[2] + h * t[2],
+                ]
             }
             Self::VariableDensity {
                 flux, temperature, ..
@@ -728,11 +815,35 @@ impl Analytic {
                 outer_radius: r2,
                 inner_omega: w1,
                 outer_omega: w2,
+                axis,
                 rho,
             } => {
                 let (a, b) = taylor_couette_ab(r1, r2, w1, w2);
-                let r = (x[0] * x[0] + x[1] * x[1]).sqrt();
+                let (_, rv, _) = about_axis(axis, x);
+                let r = (rv[0] * rv[0] + rv[1] * rv[1] + rv[2] * rv[2]).sqrt();
                 rho * (0.5 * a * a * r * r + 2.0 * a * b * r.ln() - 0.5 * b * b / (r * r))
+            }
+            Self::SwirlingOutflow {
+                inner_radius: r1,
+                outer_radius: r2,
+                radial_velocity: u1,
+                swirl: w1,
+                pressure_outlet,
+                axis,
+                rho,
+                nu,
+            } => {
+                let (a, b, m) = swirling_outflow_abm(r1, r2, u1, w1, nu);
+                let q = r1 * u1;
+                // p = ρ (−(Q² + A²)/(2 r²) + 2 A B r^(m−1)/(m − 1) + B² r^(2m)/(2 m))
+                let p = |r: f64| {
+                    rho * (-(q * q + a * a) / (2.0 * r * r)
+                        + 2.0 * a * b * r.powf(m - 1.0) / (m - 1.0)
+                        + b * b * r.powf(2.0 * m) / (2.0 * m))
+                };
+                let (_, rv, _) = about_axis(axis, x);
+                let r = (rv[0] * rv[0] + rv[1] * rv[1] + rv[2] * rv[2]).sqrt();
+                pressure_outlet + p(r) - p(r2)
             }
             Self::TaylorGreen {
                 velocity,
@@ -915,6 +1026,10 @@ impl Analytic {
                 *rho = density;
             }
             Self::TaylorCouette { rho, .. } => *rho = density,
+            Self::SwirlingOutflow { rho, nu, .. } => {
+                *rho = density;
+                *nu = viscosity / density;
+            }
             Self::SoundPulse {
                 rho, density: d, ..
             } => *rho = d.unwrap_or(density),
@@ -961,6 +1076,11 @@ impl Analytic {
             Self::TaylorGreen { length, .. } => length,
             Self::SoundPulse { width, .. } => width,
             Self::TaylorCouette {
+                inner_radius,
+                outer_radius,
+                ..
+            }
+            | Self::SwirlingOutflow {
                 inner_radius,
                 outer_radius,
                 ..
@@ -1035,6 +1155,11 @@ impl Analytic {
             } => (inner_omega * inner_radius)
                 .abs()
                 .max((outer_omega * outer_radius).abs()),
+            Self::SwirlingOutflow {
+                radial_velocity,
+                swirl,
+                ..
+            } => radial_velocity.abs().max(swirl.abs()),
         }
     }
 

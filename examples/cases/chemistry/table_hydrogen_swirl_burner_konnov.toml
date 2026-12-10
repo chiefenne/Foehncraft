@@ -1,0 +1,33 @@
+# The premixed flamelet table of the TU Delft swirl burner run on hydrogen
+# (stage H5, D469): lean to stoichiometric hydrogen-air flamelets of the
+# Lund hydrogen-ammonia mechanism (its nitrogen routes for NO), with a
+# stretch axis for the leading-point flame speed and the production and
+# destruction of NO for its transport equation (stage H4).
+#
+#   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_hydrogen_swirl_burner_konnov.toml
+#
+# The burner mixes the hydrogen into the swirling air in a short tube, so
+# the flame meets a mixture around the mean phi 0.62 of the 12 kW point:
+# flamelets from phi 0.4 to 1.0, fresh gas at 293 K, premixed counterflow
+# flamelets at Karlovitz numbers 1 and 3 (the table reads between the
+# unstretched flamelet and Ka 1 below that), mixture-averaged diffusion
+# with Soret, progress variable C = Y_H2O. Outside phi 0.4 to 1.0 the
+# table carries the mixing lines to pure air and pure hydrogen. About 65
+# minutes on one core: with 35 species and Soret a counterflow flamelet
+# takes about 5 minutes at Ka 1 and 3, about 25 at Ka 0.3 (left out).
+
+[table]
+mechanism = "konnov-nh3"
+kind = "premixed"
+fuel = { H2 = 1.0 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+fuel_temperature = 293.0
+oxidiser_temperature = 293.0
+progress_variable = { H2O = 1.0 }
+equivalence_ratios = [0.4, 0.5, 0.62, 0.8, 1.0]
+karlovitz = [1.0, 3.0]
+width = 0.02
+soret = true
+transported_species = ["NO"]
+mixture_fraction_segregation = [0.0, 0.01, 0.03, 0.1, 0.3, 1.0]
+progress_segregation = [0.0, 0.05, 0.2, 0.5, 1.0]

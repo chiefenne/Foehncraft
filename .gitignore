@@ -65,6 +65,9 @@ examples/meshes/*.su2
 # the supersonic hydrogen combustor of Burrows & Kurkov (stage H6; 13 992 cells,
 # 1.0 MB), written by burrows_kurkov.py, read by supersonic_hydrogen_burrows_kurkov.toml
 !examples/meshes/burrows_kurkov.su2
+# the TU Delft hydrogen swirl burner (stage H5, D469: 13 236 cells, 0.9 MB),
+# written by tud_swirl_burner.py, read by swirl_burner_hydrogen_tud.toml
+!examples/meshes/tud_swirl_burner.su2
 
 # Python package
 __pycache__/

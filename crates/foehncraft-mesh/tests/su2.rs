@@ -149,3 +149,38 @@ fn bad_files_give_clear_errors() {
         f.warnings
     );
 }
+
+#[test]
+fn case_revolves_a_2d_file_into_a_wedge() {
+    // `[mesh] wedge` (stage H5, D469): the extruded 2D file turned about
+    // the x axis; the marker on y = 0 lies on the axis and disappears
+    let sec = MeshSection {
+        file: Some(path("channel_2d.su2").into()),
+        thickness: Some(0.1),
+        wedge: Some(5.0),
+        ..Default::default()
+    };
+    let (mesh, source, _) = build_mesh(&sec).unwrap();
+    assert!(
+        source.ends_with("revolved by 5 degrees about the x axis"),
+        "{source}"
+    );
+    let names: Vec<&str> = mesh.boundaries.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(names, ["zmin", "zmax", "inlet", "outlet", "upper"]);
+    let geo = Geometry::compute(&mesh);
+    // the wedge of the 2 x 1 rectangle with planar faces: the nodes at
+    // (y cos θ/2, ±y sin θ/2), so the volume is ∫∫ y sin θ dx dy = sin θ
+    // (θ less a fraction θ²/6, the chords)
+    let th = 5f64.to_radians();
+    let v: f64 = geo.cell_volume.iter().sum();
+    assert!((v / th.sin() - 1.0).abs() < 1e-12, "{}", v / th.sin());
+    // the planes at ∓θ/2
+    for (name, sgn) in [("zmin", -1.0), ("zmax", 1.0)] {
+        let b = mesh.boundaries.iter().find(|b| b.name == name).unwrap();
+        for f in b.range() {
+            let s = geo.face_area[f];
+            let n = s[2] / (s[1] * s[1] + s[2] * s[2]).sqrt();
+            assert!((n - sgn * (0.5 * th).cos()).abs() < 1e-12, "{name} {n}");
+        }
+    }
+}

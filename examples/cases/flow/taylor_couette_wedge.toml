@@ -1,0 +1,81 @@
+# Laminar Taylor-Couette flow in an axisymmetric wedge: swirl through the
+# wedge planes (stage H5, D469).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/taylor_couette_wedge.toml
+#
+# The gap between a cylinder of radius 0.05 m turning at 10 rad/s about the
+# x axis and a fixed outer cylinder of radius 0.10 m, as the (x, r) plane
+# revolved by 1 degree (one cell in the angle), with symmetry planes at
+# both ends. Re = w r1 (r2 - r1) / nu = 50. The exact solution is
+# u_theta = A r + B/r with the pressure of dp/dr = rho u_theta^2 / r.
+#
+# The swirl crosses the two wedge planes: each takes the image of its cell
+# turned by the wedge angle, which gives the hoop stress -mu w/r^2 and
+# carries the shear dw/dr into the gradients; the centrifugal term holds
+# the pressure gradient. With the mirror of a plain symmetry plane the
+# swirl would stay at the wall. The sweep over three refinement levels
+# checks the order. The 1° keep the error of order θ² of the turned image
+# (about 1e-3 of the swirl with 5°) below that of the meshes; the momentum
+# relaxation 0.98 lets the swirl, which no pressure couples across the
+# gap, spread by viscosity in a few thousand outer iterations.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [0.0, 0.05, 0.0]
+upper = [0.01, 0.10, 0.01]
+cells = [2, 16, 1]
+wedge = 1.0            # degrees about the x axis; y is the radius
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+viscosity = 5e-4
+pressure_values = "gauge"
+
+[constants]
+spin = 10.0
+
+[flow]
+convection = true
+
+[boundary.ymin]
+type = "wall"
+velocity = [0.0, "-spin * z", "spin * y"]
+[boundary.ymax]
+type = "wall"
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "symmetry"
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+tolerance = 1e-10
+max_iterations = 3000
+
+[solver.momentum]
+relaxation = 0.98
+
+[analytic]
+type = "taylor-couette"
+inner_radius = 0.05
+outer_radius = 0.10
+inner_omega = 10.0
+axis = [1.0, 0.0, 0.0]
+
+[verification]
+levels = [0, 1, 2]
+expected_order = [1.8, 2.6]
+require_convergence = true
+
+[output]
+vtkhdf = false
+wall_csv = false
