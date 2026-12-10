@@ -12,8 +12,9 @@
 # below one): the consumption speed of the phi 0.4 flamelets rises to
 # about 1.1, 1.5 and 1.9 times S_L at Ka 0.3, 1 and 3, that of phi 0.6 to
 # 1.05, 1.14 and 1.27 times. A flow reads the table at Ka = 0 (the
-# unstretched flame) until the Karlovitz number of the cells comes with
-# the turbulent premixed burner (stage H5).
+# unstretched flame) unless `[chemistry] karlovitz` gives a number or the
+# stretch of the turbulence of each cell (stage H5, the turbulent slot
+# flame flow/slot_flame_hydrogen_lean_table.toml).
 
 [table]
 mechanism = "konnov-h2"

@@ -337,3 +337,26 @@ of the flame against 26 ppm of the table, below the table's near the
 nozzle and downstream. Gaps: measured NO of the DLR flames (terms not
 stated), fuel NO of NH₃ (needs the heat-loss axis), the routes told apart,
 NO as a step after a converged flow (D118), NO₂ and N₂O of their own.
+
+**H5 part 1, turbulent lean premixed hydrogen (2026-12-10, branch
+`hydrogen-lean-premixed-h5`).** A premixed table with a stretch axis is
+read at the Karlovitz number of the turbulence of each cell (ITNFS,
+Meneveau & Poinsot 1991: Ka = Γ_K (ε/k) δ_L/S_L, `[chemistry] karlovitz =
+"turbulent"`, or a fixed number); the progress variable takes the source
+of the turbulent flame speed closure of Zimont (`progress_source =
+"flame-speed"`, ρ_u S_T |∇c̃| (C_b − C_u), S_T = A u'^¾ S_L^½ α_u^−¼ l_t^¼,
+A = 0.52) with the leading-point speed S_L,max of the stretched flamelets
+at the cell's Z as the thermodiffusive correction of D433 (Lipatnikov &
+Chomiak 2005); its heat is the flamelets' formation enthalpy per unit of
+C, net of the C the stiff sink trims at the burnt bound (a stretched
+flamelet's burnt end holds more H₂O than complete burning of its fresh
+mixture: at φ 0.5 2.6, 7.2 and 11 % more at Ka 0.3, 1 and 3, at φ 0.4
+14 % at Ka 3). Numbers (plane slot flame, φ 0.5, 10 m/s,
+10 % turbulence of 1 mm): leading point tip 38 mm, S_T global
+1.30 m/s against 1.37 m/s of the closure on the front; unstretched
+49 mm, 1.01 m/s, ratio 1.28 against √(S_L,max/S_L) = 1.231;
+Ka of the cells below 0.12; the table's own source does not settle
+(heat ±82 to 91 W). Gaps: the TU Delft swirl burner (its data host was not
+reachable from the cloud; a swirl wedge needs the swirl velocity, which
+the wedge boundaries of the plane solver do not carry), the heat-loss
+axis, H cross-diffusion, the leading point at the edge of a PDF of Z.

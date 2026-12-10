@@ -12,6 +12,7 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | hydrogen-cellular-flame-h1 | [A lean hydrogen flame breaks into cells: the thermodiffusive instability with chemistry in every cell](#hydrogen-cellular-flame-h1) | H1 (D430, D433) | a seeded 2D front, `fields_every`, `heat_release_rate`, the planar reference of the same numerics, `splitting = "balanced"` |
 | hydrogen-flamelet-tables-h2 | [Hydrogen flamelet tables: a lean flame in seconds and the DLR H3 jet flame with a diffusion table](#hydrogen-flamelet-tables-h2) | H2 (D360, D364, D365, D433) | `foehn chemistry flamelet`, `foehn chemistry table`, `[table]`, `[chemistry] interaction = "table"`, `table`, `mixture_fraction`, `progress` |
 | hydrogen-nitric-oxide-h4 | [Nitric oxide of a hydrogen jet flame, carried by its own equation with the flamelets' production and destruction](#hydrogen-nitric-oxide-h4) | H4 (D435) | `[table] transported_species`, `[chemistry] transported`, mechanism `konnov-nh3` in a table |
+| hydrogen-lean-premixed-h5 | [A turbulent lean hydrogen slot flame: the stretch of the cells and the leading-point flame speed](#hydrogen-lean-premixed-h5) | H5 (D433) | `[chemistry] karlovitz`, `progress_source = "flame-speed"`, `[chemistry.turbulent_flame_speed]`, fields `karlovitz`, `turbulent_flame_speed` |
 | 351 | [A piloted turbulent jet flame with the eddy dissipation concept and model](#turbulent-flames) | SF3 | `[chemistry] interaction` (`edc`, `edm`), `[chemistry.edc]`, `[chemistry.edm]`, `update_every`, `relaxation`, fields `heat_release_rate`, `fine_structure_fraction`, `fine_structure_time` |
 
 ---
@@ -703,8 +704,9 @@ diffusion through ρD_C of the same flamelets.
 **What it does not do yet.** Unsteady igniting flamelets, a heat-loss
 (enthalpy-deficit) axis and the cross-diffusion of the H radical in the
 progress variable are not built; a flow reads the stretch axis at Ka = 0
-until the Karlovitz number of the cells comes with the turbulent premixed
-burner (H5); tables run on one rank on the CPU. In the jet the scaled
+unless `[chemistry] karlovitz` sets it (the Karlovitz number of the
+cells came with stage H5, [hydrogen-lean-premixed-h5](#hydrogen-lean-premixed-h5));
+tables run on one rank on the CPU. In the jet the scaled
 residual of C stays near 3·10⁻² (a few cells at the base of the flame's
 outer edge flip between iterations, by up to 70 K); the hydrogen atoms
 close to 0.15 % of their inflow, since Z and each species are limited
@@ -890,6 +892,88 @@ left out, as in stage H2.
 cases in the [catalogue](../cases/flow.md), image by
 `python3 -m tools.plot.hydrogen_nox`, check
 `python3 tools/check/hydrogen_nox.py`.
+
+---
+
+<a id="hydrogen-lean-premixed-h5"></a>
+## hydrogen-lean-premixed-h5. A turbulent lean hydrogen slot flame: the stretch of the cells and the leading-point flame speed
+
+<img src="../figures/gallery/hydrogen_slot_flame.png" alt="Three panels of the plane turbulent hydrogen slot flame at phi 0.5, mirrored about its symmetry plane, 70 mm downstream of the slot. Top: the temperature, a dark cone of fresh gas at 298 K entering from the left between y = -5 and 5 mm inside yellow burnt gas at about 1650 K, with the mean flame front of three source models: the closure with the leading-point speed closes on the axis at 38 mm (white line), with the unstretched speed at 49 mm (dashed blue), the table's own source at 24 mm (dotted green). Middle: the turbulent flame speed of the closure in the flame brush, rising from about 0.3 m/s at the lip to 1.4 to 1.6 m/s along the outer edge of the brush and around the tip. Bottom: the Karlovitz number of the cells in the brush, below 0.12 everywhere, highest along the shear layer near the slot" width="800" height="1011">
+
+A lean hydrogen flame burns faster when it is stretched: hydrogen
+diffuses faster than heat (its Lewis number is below one), so a curved or
+strained front gathers fuel and heats up where it bulges towards the fresh
+gas. A turbulent lean hydrogen flame therefore runs well ahead of what the
+speed of its planar flame predicts. Stage H5 brings three pieces for
+turbulent premixed flames with a flamelet table:
+
+- **the Karlovitz number of the cells** (`[chemistry] karlovitz =
+  "turbulent"`): the stretch K_t = Γ_K ε/k of the turbulence of each cell
+  by the intermittent turbulent net flame stretch model of Meneveau &
+  Poinsot (1991, *Combust. Flame* 86:311), whose efficiency Γ_K lets only
+  the eddies larger than about 0.4 δ_L strain the flame; the table of
+  stage H2 with a stretch axis is read at Ka = K_t δ_L/S_L for the
+  temperature, the species and the density;
+- **the turbulent flame speed closure** (`progress_source =
+  "flame-speed"`) of Zimont (2000, *Exp. Therm. Fluid Sci.* 21:179) for the
+  source of C, ρ_u S_T |∇c̃| (C_b − C_u) with S_T = A u'^¾ S_L^½ α_u^−¼
+  l_t^¼, A = 0.52;
+- **the leading-point speed** (`laminar_speed = "leading-point"`): as the
+  laminar speed of the closure the largest consumption speed of the
+  stretched flamelets at the cell's mixture, S_L,max (Lipatnikov & Chomiak
+  2005, *Prog. Energy Combust. Sci.* 31:1; Venkateswaran et al. 2011,
+  *Combust. Flame* 158:1602): the thermodiffusive correction of D433.
+
+**The table.** `table_hydrogen_stretched_konnov.toml` of stage H2: lean
+flamelets at φ 0.4 to 0.8 at Ka 0 (freely propagating) and 0.3, 1 and 3
+(premixed counterflow), mixture-averaged diffusion with Soret. At φ = 0.5
+the consumption speed rises from S_L = 0.474 m/s to 0.517, 0.602 and
+0.718 m/s; S_L,max = 0.718 m/s is 1.51 times S_L.
+
+**The flame.** `slot_flame_hydrogen_lean_table.toml` is a plane slot
+burner of 10 mm (the half of it, with a symmetry plane), fresh
+hydrogen–air at φ = 0.5 entering at 10 m/s with 10 % turbulence of 1 mm
+eddies, beside a lip of 0.5 mm a coflow of the burnt gas of the same
+mixture at 2 m/s that holds the flame, steady RANS with k–ε, 240 × 45
+cells, 2000 iterations. With the leading-point speed the mean front
+c̃ = 0.5 closes on the axis 38 mm downstream of the slot; its length
+gives a global consumption speed (inflow velocity times half-width over
+front length) of 1.30 m/s, 5.7 % below the closure's own S_T along the
+front (1.37 m/s on average). S_T reaches 1.58 m/s in the brush,
+3.3 times S_L (2.2 times S_L,max). With the unstretched speed the
+flame is longer (tip at 49 mm, 1.01 m/s): the leading-point flame
+burns 1.28 times as fast, where the S_L^½ of the closure gives
+√(0.718/0.474) = 1.231. With the table's own source of C (the flamelets'
+laminar source at the mean C) the front closes at 24 mm; that run
+does not settle into a steady state: its heat release keeps swinging
+between 82 and 91 W over the last thousand iterations, also with the
+chemistry relaxed four times more strongly (`relaxation = 0.05`).
+
+The turbulence of this burner is weak for the flame: Ka of the cells
+stays below 0.12 (u' ≈ 1 m/s, eddies of 1 mm against δ_L = 0.43 mm and
+the strain efficiency of eddies that small), so the table is read close to
+its unstretched flamelets; the leading-point speed, which takes the
+fastest flamelet whatever the local stretch, is what makes the flame
+faster. The ledger closes: the reaction heat 86.27 W against 85.80 W of
+the inflowing hydrogen's heating value, the hydrogen atoms within 6·10⁻⁵
+of their inflow. The closure's own heat line (the formation enthalpies of
+the flamelets per unit of C it makes) is 3.2 % higher: a cell read at a
+higher Karlovitz number burns up to the burnt bound of a stretched
+flamelet, which holds more H₂O than complete burning of the fresh mixture
+(2.6 % more at Ka 0.3 at this φ), and that C is trimmed back where the gas
+flows on into cells read at less stretch.
+
+**What it does not do yet.** A swirl burner with measured fields (the TU
+Delft burner of the plan), a heat-loss axis of the table for flames near
+cooled walls, the cross-diffusion of H in the progress variable (D433),
+the leading-point speed at the leading edge of a PDF of Z (it is taken at
+the cell's mean Z), unsteady RANS or LES of the flame brush; no measured
+comparison of this flame (there is no measured counterpart, it is a model
+demonstration). Tables run on one rank on the CPU.
+
+[Recipe hydrogen-lean-premixed-h5](../recipes/species.md#hydrogen-lean-premixed-h5),
+case in the [catalogue](../cases/flow.md), image by
+`tools/plot/hydrogen_premixed.py`, check `python3 tools/check/hydrogen_premixed.py`.
 
 ---
 

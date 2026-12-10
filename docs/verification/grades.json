@@ -2432,6 +2432,22 @@
    "range": {}
   },
   {
+   "id": "chemistry.turbulent_premixed_flame_speed",
+   "title": "Turbulent lean premixed hydrogen with a stretched table: the Karlovitz number of the cells and the turbulent flame speed closure with the leading-point speed (stage H5)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured comparison: the slot flame is a model demonstration; the TU Delft swirl burner of the plan (measured fields, CC BY) is not built",
+    "the table's own source of C in the RANS flame does not settle (heat release swings by about 82 to 91 W between iterations); only the closure runs steady",
+    "no heat-loss axis (flames near cooled walls), no cross-diffusion of H in the progress variable, the leading-point speed at the cell's mean Z (not at the leading edge of a PDF of Z)",
+    "one rank on the CPU only, as the tables of stage H2"
+   ],
+   "range": {}
+  },
+  {
    "id": "parallel.flow-models-ranks",
    "title": "Turbulence, energy, scalars, transient runs and the coupled solver on several ranks, bitwise one rank (MPI step W5 part 2)",
    "grade": "partial",

@@ -4653,6 +4653,9 @@ fn run_one<F: FnMut(&str)>(
             if let Some(line) = s.fine_structure_line() {
                 lg.line(&line);
             }
+            if let Some(line) = s.premixed_line() {
+                lg.line(&line);
+            }
             if let Some(n) = ch.fallback_note() {
                 lg.note(&n);
             }

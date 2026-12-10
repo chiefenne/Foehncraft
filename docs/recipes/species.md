@@ -12,6 +12,7 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | hydrogen-cellular-flame-h1 | [Let a lean hydrogen flame grow cells](#hydrogen-cellular-flame-h1) |
 | hydrogen-flamelet-tables-h2 | [Build a hydrogen flamelet table and run a flame with it](#hydrogen-flamelet-tables-h2) |
 | hydrogen-nitric-oxide-h4 | [NOx from a hydrogen burner with a flamelet table](#hydrogen-nitric-oxide-h4) |
+| hydrogen-lean-premixed-h5 | [Run a turbulent lean hydrogen flame with a stretched table and the leading-point flame speed](#hydrogen-lean-premixed-h5) |
 | 351 | [Model a turbulent flame with the eddy dissipation concept or model](#turbulent-flames) |
 
 ---
@@ -742,6 +743,91 @@ flames is not compared (their terms of use are not stated).
 runs the jet with konnov-h2 and with NO and judges the numbers.
 
 [Gallery hydrogen-nitric-oxide-h4](../gallery/species.md#hydrogen-nitric-oxide-h4).
+
+---
+
+<a id="hydrogen-lean-premixed-h5"></a>
+## hydrogen-lean-premixed-h5. Run a turbulent lean hydrogen flame with a stretched table and the leading-point flame speed
+
+**Build a premixed table with a stretch axis.** Lean hydrogen burns
+faster when stretched; the table needs flamelets at several Karlovitz
+numbers Ka = a δ_L/S_L besides the unstretched ones:
+
+```toml
+[table]
+mechanism = "konnov-h2"
+kind = "premixed"
+progress_variable = { H2O = 1.0 }
+equivalence_ratios = [0.4, 0.5, 0.6, 0.8]
+karlovitz = [0.3, 1.0, 3.0]    # premixed counterflow flamelets at these Ka
+soret = true
+```
+
+    target/release/foehn chemistry table examples/cases/chemistry/table_hydrogen_stretched_konnov.toml
+
+About 9 minutes on 4 cores. The JSON answer lists the consumption speed
+of every flamelet: at φ = 0.5 it rises from 0.474 m/s unstretched to
+0.517, 0.602 and 0.718 m/s at Ka 0.3, 1 and 3.
+
+**Read the table at the stretch of the turbulence.** With a turbulence
+model, one key gives every cell the Karlovitz number of its turbulence
+(ITNFS, Meneveau & Poinsot 1991), at which the table is read for the
+temperature, the species and the density:
+
+```toml
+[chemistry]
+mechanism = "konnov-h2"
+interaction = "table"
+table = "../../../output/table_hydrogen_stretched_konnov/table.json"
+karlovitz = "turbulent"          # or a number: the whole flow at one stretch
+```
+
+**Give C the turbulent flame speed.** A laminar flamelet's source of C,
+read at the mean C of a RANS cell, does not know how fast the turbulent
+brush moves. The closure of Zimont gives C the source ρ_u S_T |∇c̃| with
+S_T = A u'^¾ S_L^½ α_u^−¼ l_t^¼; for lean hydrogen take as S_L the
+leading-point speed, the fastest stretched flamelet at the cell's mixture:
+
+```toml
+[chemistry]
+progress_source = "flame-speed"
+
+[chemistry.turbulent_flame_speed]
+laminar_speed = "leading-point"  # or "unstretched" (S_L of the Ka = 0 flamelet)
+# a = 0.52                       # Zimont's constant
+```
+
+    target/release/foehn flow examples/cases/flow/slot_flame_hydrogen_lean_table.toml --out output/slot_flame_hydrogen_lean_table
+
+About 6 minutes on 4 cores for 2000 iterations of the plane slot flame
+(10 800 cells).
+
+**Read the result.** The fields `turbulent_flame_speed` (S_T of the
+closure, zero outside the brush), `karlovitz` and `heat_release_rate`
+come with the others; the log's chemistry block gives the largest S_T and
+S_T/S_L. Measure the flame by its mean front c̃ = 0.5: the global
+consumption speed is the inflow velocity times the slot half-width over
+the length of that front, and should come close to the closure's S_T on
+it. The picture of the three source models:
+
+    python3 -m tools.plot.hydrogen_premixed output/img output
+
+where `output/` holds the three runs as named in the plot's header.
+
+**Keep the flame anchored.** A premixed flame needs something that holds
+it: here a coflow of the burnt gas of the same mixture beside the slot (a
+pilot), so the flame front starts at the lip, as in a piloted burner.
+
+**Not yet.** The heat loss of a flame near a cooled wall (a heat-loss
+axis of the table), the cross-diffusion of H in the table (D433), a swirl
+burner with measured fields; the leading-point speed is taken at the
+cell's Z, not at the leading edge of a PDF of Z.
+
+**Check it.** `python3 tools/check/hydrogen_premixed.py` builds the table,
+runs the slot flame with the three source models and judges the speeds,
+the first-law ledger and the elements.
+
+[Gallery hydrogen-lean-premixed-h5](../gallery/species.md#hydrogen-lean-premixed-h5).
 
 ---
 
