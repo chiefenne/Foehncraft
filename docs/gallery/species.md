@@ -1066,9 +1066,14 @@ flame. With the default C_mix 0.5 (a run of 2000 iterations) no cell
 reaches 1944 K before the exit and the peak total temperature is 18 %
 low.
 
+**On a finer mesh** (28 926 cells, `--scale 1.0`, 3000 iterations, about
+an hour on four threads) the numbers hold: ignition at 7.8 cm, the exit
+peak total temperature 2697 K at 2.0 cm (−9.6 %), the water peak 0.47 at
+1.8 cm. The 10 % shortfall is the model's, not the mesh's.
+
 **What it does not do yet.** The ignition delay of the lip wake (the
-reactor's mixing time sets it, not the chemistry alone); one mesh judged (the
-generator writes 28 926 cells with `--scale 1.0`);
+reactor's mixing time sets it, not the chemistry alone); the finer mesh
+is shown, not judged;
 no compressibility corrections of the turbulence model; steady RANS
 only, one rank on the CPU. The other cases of the plan
 for stage H6, the supersonic lifted flame of Cheng et al. (1994) and a

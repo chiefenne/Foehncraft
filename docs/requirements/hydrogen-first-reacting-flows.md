@@ -408,7 +408,8 @@ no cell reaches 1944 K and the peak is 18 % low. Finding: started with
 hot air under the hydrogen layer, the run burnt it at once and its water
 stayed in the slow boundary layer of the lower wall (still 0.36 by mass
 at the exit after 3000 iterations); the case starts the hydrogen layer
-along the whole lower wall. Gaps: a second
-mesh, compressibility corrections of the turbulence model, the
+along the whole lower wall. A finer mesh (28 926 cells) gives the same:
+ignition 7.8 cm, exit peak 2697 K at 2.0 cm (−9.6 %), H₂O peak 0.47. Gaps:
+compressibility corrections of the turbulence model, the
 supersonic lifted flame of Cheng et al. (1994), a hydrogen explosion in a
 closed vessel (V12).
