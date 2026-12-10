@@ -1,0 +1,31 @@
+# A freely propagating lean hydrogen-air flame, phi = 0.5 (stage H7): the
+# laminar burning speed S_L and the thermal diffusivity alpha of the fresh
+# mixture that give the critical velocity gradient of boundary layer
+# flashback, g_c = S_L^2/(Pe_p alpha) with Pe_p = 10 (Lewis & von Elbe
+# 1943), printed as "flashback critical gradient". The tube flashback case
+# flow/flashback_hydrogen_tube_konnov.toml takes S_L and alpha from here
+# into `[output.flashback]`.
+#
+#   cargo run --release -p foehncraft-cli -- chemistry flamelet examples/cases/chemistry/flamelet_hydrogen_air_phi05_konnov.toml
+#
+# 298 K, 1 atm, konnov-h2, mixture-averaged diffusion with Soret: 0.4739
+# m/s, thermal thickness 0.430 mm. The band is the same flame in the cells
+# of the 3D code (stage H0, flame_hydrogen_air_lean_konnov.toml: 0.476 m/s
+# extrapolated to a zero time step) within 5 %; lean hydrogen flames have
+# no single accepted measured speed at phi = 0.5.
+
+[flamelet]
+mechanism = "konnov-h2"
+kind = "free"
+pressure = 101325.0
+temperature = 298.0
+equivalence_ratio = 0.5
+fuel = { H2 = 1.0 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+width = 0.02
+speed_guess = 0.5
+soret = true
+
+[flamelet.check]
+flame_speed = [0.452, 0.500]
+element_drift = 1e-6

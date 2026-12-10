@@ -13,6 +13,7 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | hydrogen-flamelet-tables-h2 | [Build a hydrogen flamelet table and run a flame with it](#hydrogen-flamelet-tables-h2) |
 | hydrogen-nitric-oxide-h4 | [NOx from a hydrogen burner with a flamelet table](#hydrogen-nitric-oxide-h4) |
 | hydrogen-lean-premixed-h5 | [Run a turbulent lean hydrogen flame with a stretched table and the leading-point flame speed](#hydrogen-lean-premixed-h5) |
+| hydrogen-flashback-h7 | [Check a premixer for flashback](#hydrogen-flashback-h7) |
 | 351 | [Model a turbulent flame with the eddy dissipation concept or model](#turbulent-flames) |
 
 ---
@@ -730,6 +731,83 @@ runs the slot flame with the three source models and judges the speeds,
 the first-law ledger and the elements.
 
 [Gallery hydrogen-lean-premixed-h5](../gallery/species.md#hydrogen-lean-premixed-h5).
+
+---
+
+<a id="hydrogen-flashback-h7"></a>
+## hydrogen-flashback-h7. Check a premixer for flashback
+
+A premixed flame can run upstream into the premixer along a wall, where
+the flow is slow. The criterion of Lewis & von Elbe (1943) says where:
+the flame flashes back where the velocity gradient of the flow at the
+wall, g_w, is below a critical gradient g_c = S_L/δ_p, the laminar
+burning speed over the distance δ_p from the wall within which a flame
+cannot burn. Hydrogen burns fast, so its g_c is high and its premixers
+need fast flow at their walls.
+
+**Get S_L and g_c of the mixture.** Solve the freely propagating flame of
+the fresh mixture; the answer gives the burning speed, the thermal
+diffusivity α = λ/(ρ c_p) of the fresh gas and g_c = S_L²/(Pe_p α) with
+Pe_p = 10:
+
+    target/release/foehn chemistry flamelet examples/cases/chemistry/flamelet_hydrogen_air_phi05_konnov.toml
+
+      flame speed 0.473894 m/s
+      fresh thermal diffusivity 31.864823 mm²/s
+      flashback critical gradient (Pe_p 10) 704.776001 1/s
+
+Pe_p = 10 gives the tube burner correlation Pe_flow = Pe_flame²/80 of the
+flashback limits of many fuels (Pe = U D/α and S_L D/α; Kalantari &
+McDonell 2017). Methane at φ 1 burns at 0.37 m/s and has g_c of a few
+hundred 1/s; stoichiometric hydrogen at 2.1 m/s about ten thousand.
+
+**Write the margin on the walls of the flow.** Add the derived field
+`flashback` and the critical gradient to the case of the premixer (its
+cold flow is enough: the criterion is read upstream of the flame):
+
+```toml
+[output]
+derived = ["flashback"]
+
+[output.flashback]
+laminar_speed = 0.4739            # m/s, from the flamelet
+thermal_diffusivity = 3.186e-5    # m²/s, from the flamelet
+# penetration_peclet = 10.0       # Pe_p of the criterion
+# critical_gradient = 705.0       # or g_c (1/s) directly, in place of the three
+```
+
+The wall blocks of every `fields*.vtkhdf` then carry
+`wall_velocity_gradient` (g_w = |τ_w|/μ, the gradient of the flow at the
+wall; under a wall function u_τ²/ν of the viscous sublayer) and
+`flashback_margin` = g_w/g_c. Colour the walls by the margin: below 1 the
+criterion expects flashback there. In a tube of diameter D with laminar
+flow g_w = 8 U/D, in a plane channel of height H 6 U/H.
+
+**Turbulent premixers.** The criterion was built on laminar burner
+flames. In turbulent boundary layers flames flash back at higher wall
+gradients (Fine 1957, NACA TN 3977, measured about three times the
+laminar ones for hydrogen), and in swirl burners the core flow can carry the flame
+upstream too (a vortex breakdown that the flame itself causes), which no wall
+criterion sees. For a turbulent premixer give the critical gradient
+directly, from measured flashback limits of a similar burner, and read
+the margin as a screening value, not as a guarantee.
+
+**See the flame do it.** `flashback_hydrogen_tube_konnov.toml` puts the
+lean hydrogen flame (φ 0.5) into a cold tube of 4 mm with chemistry in
+every cell; `--set constants.U=...` sets the bulk velocity:
+
+    target/release/foehn flow examples/cases/flow/flashback_hydrogen_tube_konnov.toml --out output/tube_u020 --set constants.U=0.2
+    python3 -m tools.plot.hydrogen_flashback output/img output
+
+(the plot reads the runs named `flashback_hydrogen_tube_konnov_u020`,
+`_u035`, `_u050` below the folder given). About 25 minutes per run on
+four cores.
+
+**Check it.** `python3 tools/check/hydrogen_flashback.py` runs the field's
+tests, the flamelet and the tube at three velocities and judges the wall
+gradient against 8 U/D, the direction the flame moves and its elements.
+
+[Gallery hydrogen-flashback-h7](../gallery/species.md#hydrogen-flashback-h7).
 
 ---
 

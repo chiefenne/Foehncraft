@@ -1294,6 +1294,8 @@ Category `chemistry`, action `write-files`, version 1.
 | `flame_speed` | number | Free and burner flames: ṁ/ρ_u (m/s). |
 | `consumption_speed` | number | Premixed flames: the fuel consumption speed (m/s). |
 | `thermal_thickness` | number | Premixed flames: the thermal thickness (m). |
+| `fresh_thermal_diffusivity` | number | Premixed flames: the thermal diffusivity λ/(ρ c_p) of the fresh mixture (m²/s). |
+| `flashback_gradient` | number | Free premixed flames: the critical velocity gradient of boundary layer flashback S_L²/(Pe_p α) with Pe_p = 10 (1/s; Lewis & von Elbe 1943, stage H7). |
 | `max_temperature` | number | The largest temperature (K). |
 | `equilibrium_temperature` | number | Premixed flames: the adiabatic equilibrium temperature (K). |
 | `strain_rate` | number | Counterflow flames: the global strain rate (1/s). |

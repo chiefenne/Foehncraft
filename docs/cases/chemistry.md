@@ -55,6 +55,7 @@ One-dimensional laminar flames, `foehn chemistry flamelet <file>` (stage H2); th
 |---|---|---|---|
 | `chemistry/flamelet_hydrogen_air_konnov.toml` | konnov-h2 | the freely propagating stoichiometric hydrogen–air flame at 298 K, 1 atm, mixture-averaged diffusion with Soret: 2.098 m/s (measured 2.11 ± 0.11 m/s; in the cells of the flow solver 2.093 m/s); band [2.00, 2.22] m/s, element drift below 10⁻⁶; seconds | [gallery hydrogen-flamelet-tables-h2](../gallery/species.md#hydrogen-flamelet-tables-h2), [recipe hydrogen-flamelet-tables-h2](../recipes/species.md#hydrogen-flamelet-tables-h2) |
 | `chemistry/flamelet_hydrogen_air_phi04_konnov.toml` | konnov-h2 | the lean flame at φ = 0.4, the planar reference of the cellular flame: 0.2046 m/s (0.2044 m/s in the cells of the flow solver with balanced splitting) | [gallery hydrogen-flamelet-tables-h2](../gallery/species.md#hydrogen-flamelet-tables-h2) |
+| `chemistry/flamelet_hydrogen_air_phi05_konnov.toml` | konnov-h2 | the lean flame at φ = 0.5 of the flashback tube (stage H7): 0.4739 m/s, thermal thickness 0.430 mm, the thermal diffusivity of the fresh gas 31.9 mm²/s and the critical velocity gradient of boundary layer flashback S_L²/(10 α) = 705 1/s; band [0.452, 0.500] m/s (the same flame in the cells of the flow solver, 0.476 m/s at a zero time step, within 5 %); seconds | [gallery hydrogen-flashback-h7](../gallery/species.md#hydrogen-flashback-h7), [recipe hydrogen-flashback-h7](../recipes/species.md#hydrogen-flashback-h7) |
 
 <a id="flamelet-case-file-keys"></a>
 ## Flamelet case-file keys

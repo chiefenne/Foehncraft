@@ -148,6 +148,8 @@ FLOW = {
         "jet_flame_hydrogen_nox_table",
         # turbulent lean premixed hydrogen (H5): the slot flame with the stretched table
         "slot_flame_hydrogen_lean_table",
+        # boundary layer flashback (H7): the lean hydrogen flame in a cold tube
+        "flashback_hydrogen_tube_konnov",
         "immersed_stokes_sphere", "immersed_cut_stl_sphere_array", "spray_saturation_steady",
         "spray_breakup", "spray_brno", "spray_chamber_ecn", "motion_piston_cooled_walls", "spray_g_g1",
         "spray_g_g1_grid_aligned", "spray_g_g1_grid_turned",
@@ -198,6 +200,8 @@ ARGS = {
     F + "jet_flame_hydrogen_nox_table.toml": ["--set", "solver.max_iterations=500"],
     # the turbulent lean hydrogen slot flame (H5): 300 of its 2000 iterations, about a minute
     F + "slot_flame_hydrogen_lean_table.toml": ["--set", "solver.max_iterations=300"],
+    # the flashback tube (H7): 50 of its 750 steps (1 ms, the front curves), about 2 minutes
+    F + "flashback_hydrogen_tube_konnov.toml": ["--set", "time.steps=50"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes

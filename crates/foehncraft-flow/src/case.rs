@@ -835,10 +835,15 @@ pub struct OutputSection {
     /// heat values, stage 7), turbulence-features (with a turbulence model:
     /// the invariant features of D166), cell-diagnostics (the mass
     /// imbalance and the worst face quality of each cell, to find where a
-    /// run has trouble).
+    /// run has trouble), flashback (the wall velocity gradient and its
+    /// margin to boundary layer flashback, with `[output.flashback]`).
     pub derived: Vec<crate::derived::Derived>,
     /// Reference values of the pressure coefficient and the Nusselt number.
     pub reference: crate::derived::ReferenceValues,
+    /// The critical velocity gradient of boundary layer flashback for the
+    /// derived field `flashback` (stage H7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flashback: Option<crate::derived::FlashbackValues>,
     /// The turning zone (`zone` of an `[[mrf]]` or `[[sliding]]` table) whose
     /// frame the relative velocity of every cell is taken in (D183); default:
     /// each turning zone in its own frame, the rest in the fixed one.
@@ -874,6 +879,7 @@ impl Default for OutputSection {
             coefficients: None,
             derived: Vec::new(),
             reference: Default::default(),
+            flashback: None,
             frame: None,
             machines: Vec::new(),
             statistics: None,
