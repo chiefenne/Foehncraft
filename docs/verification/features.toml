@@ -3176,12 +3176,12 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/tests.rs::the_production_split_of_no_adds_up_to_its_net_rate", what = "the production and destruction of NO from the reactions of konnov-nh3 at a hot partly burnt hydrogen-air state add up to the net rate of the mechanism to 1e-10; production positive, destruction negative, an inert species gives zero" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::chemistry_cases_are_checked", what = "transported species without interaction = \"table\" end in CHM001" },
   { kind = "consistency", run = "foehn chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_nox_konnov.toml", doc = "docs/cases/chemistry.md#table-cases", what = "the konnov-nh3 diffusion table of the DLR H3 fuel with the rates of NO has the flamelets of konnov-h2: hottest 1898.2 K at 10 1/s (band 5 K); judged by tools/check/hydrogen_nox.py" },
-  { kind = "consistency", case = "jet_flame_hydrogen_nox_table", what = "the DLR H3 jet flame with the konnov-nh3 table and NO carried by its own equation, 3000 iterations: the flame of the konnov-h2 table (axis peak 1894 K at x/D 46.3 in both, band 10 K and 2 D); EI_NO 0.66 g/kg H2; carried NO non-negative to 3e-4 of its peak (band 1e-3) and up to 33 ppm against 26 ppm of the table (band: within a factor 2); judged by tools/check/hydrogen_nox.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_nox_table", what = "the DLR H3 jet flame with the konnov-nh3 table and NO carried by its own equation, 3000 iterations: the flame of the konnov-h2 table (axis peak 1894 K at x/D 46.3 in both, band 10 K and 2 D); EI_NO 0.66 g/kg H2 (0.63 at iteration 2500, drift band 5 %); carried NO non-negative to 3e-4 of its peak (band 1e-3) and up to 33 ppm against 26 ppm of the table (band: within a factor 2); judged by tools/check/hydrogen_nox.py" },
 ]
 gaps = [
   "no comparison with the measured NO of the DLR H3 flame (the terms of use of the data are not stated); the emission index is a result, not checked against a reference",
   "no fuel NO of ammonia (it needs a non-adiabatic table), the NO routes (thermal, N2O, NNH) are not told apart, no NO as a step after a converged flow (D118), NO2 and N2O not carried",
-  "the scalar's scaled residual stalls near 3e-2 with that of C (cells at the edge of the flame flip between iterations); the run is judged by the emission index between iterations 2500 and 3000",
+  "the scalar's scaled residual stalls near 3e-2 with that of C: cells at the base of the flame flip between iterations by up to 80 K and the emission index still moves by 4 % between iterations 2500 and 3000 (band 5 %); a NO step on the converged, frozen flow (D118) would settle it",
   "one rank on the CPU only, as the tables of stage H2",
 ]
 

@@ -726,9 +726,11 @@ has stayed longer than in any flamelet (33 ppm by volume at x/D 50
 against 26 ppm read from the table), and falls below it again downstream,
 where the table's leaner flamelets still hold more NO than the gas brought
 from the flame. The emission index, the NO over the hydrogen that
-crosses the end of the domain, is 0.66 g NO per kg H₂. The scalar stays
-non-negative to 3·10⁻⁴ of its peak (a few cold cells at the rim, the
-undershoot of the convection scheme).
+crosses the end of the domain, is 0.66 g NO per kg H₂ after 3000
+iterations (0.63 after 2500: cells at the base of the flame flip between
+iterations by up to 80 K, as in the table jet of stage H2, and the NO they
+make moves with them). The scalar stays non-negative to 3·10⁻⁴ of its peak
+(a few cold cells at the rim, the undershoot of the convection scheme).
 
 **What it does not do yet.** The measured NO of the DLR H3 flame is not
 compared: the terms of use of the data are not stated. The routes are not

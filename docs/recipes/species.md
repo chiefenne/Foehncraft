@@ -633,7 +633,8 @@ and above it where hot gas lingers (the tip of a jet flame, a recirculation
 zone): NO keeps growing as long as the gas stays hot. Judge the run by the
 emission index between two field writes (`output.fields_at`), not by the
 scalar's residual, which stalls with that of C where cells at the edge of
-the flame flip between iterations.
+the flame flip between iterations; in the DLR H3 jet the index still moves
+by 4 % between iterations 2500 and 3000.
 
 **Not yet.** Fuel NO of ammonia (needs a non-adiabatic table), the routes
 told apart, NO after a converged flow (D118); measured NO of the DLR
