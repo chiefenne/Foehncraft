@@ -17,6 +17,7 @@ Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo t
 | 387f | [The flue-gas duct with real spectra: FSCK and SLW tables built from HITEMP, against WSGG and a grey gas](#kdist-hitemp) | RA4 | `examples/cases/flow/hitemp_fsck.json`, `hitemp_slw.json`; `result.json` `radiation` `in_mean`, `change`, `imbalance`, `settled` |
 | 393c | [Multi-group FSCK: a hot core radiating through cold layers, within 1 to 2 % of line by line](#kdist-multigroup) | RA4 | tool `radiation.lbl`; `[lbl.slab] fsck` `groups`, `correlation`; `[[lbl.table]]` `groups` |
 | 406r | [The flue-gas pass without a solid region: the wall a boundary condition that carries the radiation](#radiation-single-fluid) | BFB-3a | `[radiation]` without solid regions; `emissivity.<boundary>` with any wall condition; `wall_<boundary>.csv` `temperature_wall` |
+| 406s | [A staged pass: WSGG of the local H₂O and CO₂, flue gas beside air](#radiation-local-wsgg) | BFB-3c | `[radiation.gas] composition = "local"`; `result.json` `radiation.spectral.local` |
 
 ---
 
@@ -1125,4 +1126,66 @@ target/release/foehn flow examples/cases/flow/radiation_flue_gas_channel_walls.t
 target/release/foehn flow examples/cases/flow/cht_flue_gas_channel_wsgg.toml --out output/fg_wsgg
 pip install matplotlib numpy h5py
 python3 -m tools.plot.radiation_single_fluid_channel output/fg_walls output/fg_wsgg docs/figures/gallery
+```
+
+---
+
+<a id="radiation-local-wsgg"></a>
+## 406s. A staged pass: WSGG of the local H₂O and CO₂, flue gas beside air
+
+<img src="../figures/gallery/radiation_local_wsgg_fields.png" alt="Three side views of a plane channel 2 m long and 300 mm wide, the height stretched two times. Top: the mole fraction of H2O plus CO2, about 0.27 in the lower half where flue gas enters and zero in the upper half where air enters, the layer between them widening slowly along the channel. Middle: the temperature with the radiation of the local composition, from 1500 K at the inlet; the flue gas below cools, the air above keeps 1500 K except in the thin layer at the wall. Bottom: the temperature with one mean composition for all cells, cooling both halves alike" width="800" height="729">
+
+<img src="../figures/gallery/radiation_local_wsgg_walls.png" alt="The heat flux into the water side along the lower wall (behind the flue gas) and the upper wall (behind the air), with the local and with the mean composition: with the local composition both walls take less than with the mean, the lower wall least" width="800" height="409">
+
+**The case.** `radiation_staged_channel_local_wsgg.toml` is a made-up,
+generic staged pass: flue gas (x_H₂O = 0.18, x_CO₂ = 0.09) in the lower
+half and air in the upper half enter side by side at 1500 K and 5 m/s, a
+plane channel 2 m long and 0.3 m wide between steel walls (ε 0.8) cooled
+to water at 600 K, the walls convection conditions (BFB-3a), laminar with
+constant properties, 80 × 100 cells.
+
+```toml
+[radiation.gas]
+model = "wsgg"
+coefficients = "bordbar2014"
+composition = "local"
+```
+
+**The model (BFB-3c).** Each radiating cell takes κ_j and a_j of the
+Bordbar 2014 set from its own molar ratio and partial pressure, computed
+from the species fields at every call; the air half is transparent where
+no H₂O and CO₂ has mixed into it. The same case with one mean composition
+for all cells (x_H₂O 0.09, x_CO₂ 0.045) spreads the emission over both
+halves.
+
+**Checks.** Exact: a slab of two layers of different molar ratio between
+cold black boundaries, the flux that leaves each side within 1 % of the
+exact sum of grey gases of the layered slab; fresh air beside flue gas
+transparent (κ = 0, no NaN, the cells counted); a homogeneous gas local
+against uniform within the noise, and `composition = "uniform"` the default
+bit for bit. The check command also runs the pass of gallery 384a and
+compares it bit for bit with the run before BFB-3c.
+
+**Result** (cloud run, 12-10). The pass of 384a with `composition =
+"uniform"` is bit for bit the run before BFB-3c (radiation record,
+temperature field and 698 iterations). In the staged pass the core of the
+air half keeps its inlet temperature to 10⁻⁵ K: air without H₂O and CO₂
+neither emits nor absorbs. With the mean composition the same cells
+radiate and cool by up to 163 K. The net radiation into the walls is 75.2
+kW/m on the flue-gas side and 79.7 kW/m on the air side, against 81.5
+kW/m on both with the mean composition (heat into the water 87.7 and 91.2
+against 93.8 kW/m). The wall behind the flue gas takes the least: both
+walls look at the same flue-gas layer, which radiates and cools to about
+1360 K, but the lower wall looks through the cooled flue gas next to it
+(700 to 1300 K), which absorbs, while the upper wall looks through
+transparent air. Local and mean composition differ by 8 % at the flue-gas
+wall: a furnace with staged air needs the local composition.
+
+```
+cargo build --release -p foehncraft-cli
+C=examples/cases/flow/radiation_staged_channel_local_wsgg.toml
+target/release/foehn flow $C --out output/staged_local
+target/release/foehn flow $C --out output/staged_uniform --set 'radiation.gas.composition="uniform"' --set radiation.gas.x_h2o=0.09 --set radiation.gas.x_co2=0.045
+pip install matplotlib numpy h5py
+python3 -m tools.plot.radiation_local_wsgg_channel output/staged_local output/staged_uniform docs/figures/gallery
 ```

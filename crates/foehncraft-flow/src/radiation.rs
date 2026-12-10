@@ -22,7 +22,12 @@
 //!   are open to cold surroundings.
 //!
 //! The gas absorbs with the `absorption_coefficient` κ of its material (0,
-//! the default, is a transparent gas: radiation from wall to wall only).
+//! the default, is a transparent gas: radiation from wall to wall only), or
+//! by `[radiation.gas]`: WSGG of one composition, or (BFB-3c, `composition =
+//! "local"`) of the H₂O and CO₂ of every cell from the species fields, κ_j
+//! = K_j(M_r) p_a and a_j(M_r, T) of each cell from its own molar ratio
+//! (held in the range of the set and counted), a wall's a_j at its
+//! temperature with the mixture of the gas cell in front of it.
 //!
 //! **Coupling.** Every `interval` energy solves (the first one included) a
 //! radiation call takes the temperatures of the last solve. Its net powers
@@ -197,6 +202,27 @@ pub enum GasModel {
     Slw,
 }
 
+/// Where the H₂O and CO₂ of a WSGG gas come from (BFB-3c).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Composition {
+    /// One composition for every cell: `x_h2o`, `x_co2` (the default).
+    #[default]
+    Uniform,
+    /// The composition of every cell from the species fields `H2O` and
+    /// `CO2` of `[species]`: κ_j and a_j of each cell from its own mole
+    /// fractions (the molar ratio form of Bordbar et al. 2014).
+    Local,
+}
+
+impl Composition {
+    fn is_uniform(&self) -> bool {
+        *self == Composition::Uniform
+    }
+}
+
 /// `[radiation.gas]`: the spectral model of the radiating gas (RA2).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -216,6 +242,12 @@ pub struct GasSection {
     /// or `table` for the own table of `k`, `b`, `reference_temperature`,
     /// `temperature_range`.
     pub coefficients: String,
+    /// WSGG: `uniform` (the default: `x_h2o` and `x_co2` in every cell) or
+    /// `local` (BFB-3c: the mole fractions of the species `H2O` and `CO2`
+    /// of `[species]` in each cell; the molar ratio is held in the range of
+    /// the set and the temperature in its range, both counted).
+    #[serde(skip_serializing_if = "Composition::is_uniform")]
+    pub composition: Composition,
     /// Mole fraction of H₂O in the radiating gas.
     pub x_h2o: f64,
     /// Mole fraction of CO₂ in the radiating gas.
@@ -247,6 +279,7 @@ impl Default for GasSection {
         Self {
             model: GasModel::Grey,
             coefficients: String::new(),
+            composition: Composition::Uniform,
             x_h2o: 0.0,
             x_co2: 0.0,
             pressure: wsgg::ATM,
@@ -277,6 +310,37 @@ pub struct RadiationGas {
     pub partial_pressure: f64,
     /// κ_j of the grey gases (1/m).
     pub absorption: Vec<f64>,
+    /// The local composition (BFB-3c), with its bounds and counters; absent
+    /// for a uniform one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local: Option<LocalComposition>,
+}
+
+/// The local composition of a WSGG gas over the radiating cells at the last
+/// call, and what had to be held (BFB-3c).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct LocalComposition {
+    /// Smallest and largest x_H₂O.
+    pub x_h2o: [f64; 2],
+    /// Smallest and largest x_CO₂.
+    pub x_co2: [f64; 2],
+    /// Smallest and largest molar ratio x_H₂O/x_CO₂ of the cells that
+    /// absorb (before it is held in the range of the set).
+    pub ratio: [f64; 2],
+    /// The molar ratios of the set (the ratio is held inside).
+    pub ratio_range: [f64; 2],
+    /// Cells of the last call whose ratio was held in the range of the set.
+    pub ratio_held: u64,
+    /// Cells of the last call whose temperature lay outside the range of
+    /// the set (the weights take the edge).
+    pub temperature_held: u64,
+    /// Cells of the last call without H₂O and CO₂: transparent (κ = 0).
+    pub transparent: u64,
+    /// Mass fractions held in [0, 1] (or not finite, taken as 0) in the last
+    /// call.
+    pub fractions_held: u64,
+    /// Cells of all calls whose ratio was held.
+    pub ratio_held_total: u64,
 }
 
 /// The tallies of one radiation call summed over the grey gases (W).
@@ -419,6 +483,9 @@ pub struct Coupling {
     wsgg: Option<(Model, Mixture, Vec<f64>)>,
     /// The FSCK or SLW look-up table and the mixture (RA4).
     kdist: Option<Kdist>,
+    /// The local composition of the WSGG gas (BFB-3c): the mixture per cell
+    /// of the radiation mesh at the last call and its record.
+    local: Option<(Vec<Mixture>, LocalComposition)>,
     /// Per boundary face of the radiation mesh.
     faces: Vec<Face>,
     /// Names of the wall groups.
@@ -782,7 +849,48 @@ impl Coupling {
             }
         }
         // the spectral model of the gas
+        let local_wanted = sec
+            .gas
+            .as_ref()
+            .is_some_and(|g| g.composition == Composition::Local);
+        if let Some(g) = sec.gas.as_ref().filter(|_| local_wanted) {
+            if g.model != GasModel::Wsgg {
+                return Err(err(
+                    "[radiation.gas] composition = \"local\" is for model = \"wsgg\" in this \
+                     version (FSCK and SLW tables of the local composition follow RA4)"
+                        .into(),
+                ));
+            }
+            if g.x_h2o != 0.0 || g.x_co2 != 0.0 {
+                return Err(err(
+                    "[radiation.gas] composition = \"local\" takes x_H₂O and x_CO₂ of every \
+                     cell from [species]: leave out x_h2o and x_co2"
+                        .into(),
+                ));
+            }
+            let names = case
+                .species
+                .as_ref()
+                .and_then(|sp| crate::species::Resolved::of(sp).ok())
+                .map(|r| r.names)
+                .unwrap_or_default();
+            if !names.iter().any(|n| n == "H2O" || n == "CO2") {
+                return Err(err(
+                    "[radiation.gas] composition = \"local\" needs [species] with H2O or CO2 \
+                     among its names"
+                        .into(),
+                ));
+            }
+        }
         let wsgg = match &sec.gas {
+            Some(g) if g.model == GasModel::Wsgg && local_wanted => {
+                // the set is chosen at the pressure of the case; the
+                // composition of each cell comes with each call
+                let mut probe = g.clone();
+                probe.x_h2o = 0.1;
+                probe.x_co2 = 0.1;
+                Some(gas_model(&probe)?)
+            }
             Some(g) if g.model == GasModel::Wsgg => Some(gas_model(g)?),
             _ => None,
         };
@@ -1081,6 +1189,7 @@ impl Coupling {
             kappa,
             wsgg,
             kdist,
+            local: local_wanted.then(|| (Vec::new(), LocalComposition::default())),
             faces,
             groups,
             solves: 0,
@@ -1201,7 +1310,36 @@ impl Coupling {
             });
         };
         let walls: Vec<Wall> = (0..nf).map(|f| wall(f, 1.0)).collect();
-        let sum = model.solve(&dom, mixture, t, &walls, &settings(bundles, self.calls))?;
+        let sum = match &self.local {
+            // the local composition (BFB-3c): κ_j and a_j of every cell from
+            // its own mixture, a wall's a_j at its temperature with the
+            // mixture of the gas cell in front of it
+            Some((mixes, _)) => {
+                let sfirst = self.mesh.n_interior_faces();
+                let nc = t.len();
+                let kap: Vec<Vec<f64>> = mixes.iter().map(|m| model.absorption(m)).collect();
+                let a_cell: Vec<Vec<f64>> =
+                    (0..nc).map(|c| model.weights(&mixes[c], t[c])).collect();
+                let a_face: Vec<Vec<f64>> = (0..nf)
+                    .map(|f| {
+                        let c = self.mesh.owner[sfirst + f] as usize;
+                        model.weights(&mixes[c], walls[f].temperature)
+                    })
+                    .collect();
+                let gases: Vec<GreyGas> = (0..=model.gases())
+                    .map(|j| GreyGas {
+                        kappa: kap
+                            .iter()
+                            .map(|k| if j == 0 { 0.0 } else { k[j - 1] })
+                            .collect(),
+                        cell_weight: a_cell.iter().map(|a| a[j]).collect(),
+                        face_weight: a_face.iter().map(|a| a[j]).collect(),
+                    })
+                    .collect();
+                wsgg::solve_grey_sum(&dom, t, &walls, &gases, &settings(bundles, self.calls))?
+            }
+            None => model.solve(&dom, mixture, t, &walls, &settings(bundles, self.calls))?,
+        };
         Ok(Tally {
             absorbed: sum.absorbed,
             source_error: sum.source_error,
@@ -1283,6 +1421,26 @@ impl Coupling {
                 Role::Open { t: x, .. } => x,
             })
             .collect();
+        // the local composition of a WSGG gas (BFB-3c): the mole fractions
+        // of H₂O and CO₂ of every radiating cell from the species fields
+        if let (Some((model, mix0, _)), Some((mixes, rec))) =
+            (self.wsgg.as_ref(), self.local.as_mut())
+        {
+            let link = sc.species().ok_or_else(|| {
+                err("[radiation.gas] composition = \"local\" needs the species fields".into())
+            })?;
+            let (x, held) = link.mole_fractions(&["H2O", "CO2"], &self.cell);
+            *mixes = (0..self.cell.len())
+                .map(|c| Mixture {
+                    x_h2o: x[0][c],
+                    x_co2: x[1][c],
+                    pressure: mix0.pressure,
+                })
+                .collect();
+            let total = rec.ratio_held_total;
+            *rec = local_record(model, mixes, &t_sub, held);
+            rec.ratio_held_total = total + rec.ratio_held;
+        }
         // FSCK or SLW (RA4): κ_j and the emission shares of the g points at
         // the cell and wall temperatures, looked up in the table
         let points = self.kdist.as_mut().map(|k| k.points(&t_sub, &tf));
@@ -1293,7 +1451,14 @@ impl Coupling {
             (Some((k, sh, _)), _) => (0..t_sub.len())
                 .map(|c| k.iter().zip(sh).map(|(k, s)| k[c] * s[c]).sum())
                 .collect(),
-            (None, Some((m, x, _))) => t_sub.iter().map(|&tc| m.planck_mean(x, tc)).collect(),
+            (None, Some((m, x, _))) => match &self.local {
+                Some((mixes, _)) => t_sub
+                    .iter()
+                    .zip(mixes)
+                    .map(|(&tc, x)| m.planck_mean(x, tc))
+                    .collect(),
+                None => t_sub.iter().map(|&tc| m.planck_mean(x, tc)).collect(),
+            },
             (None, None) => self.kappa.clone(),
         };
         let sfirst = self.mesh.n_interior_faces();
@@ -1611,14 +1776,33 @@ impl Coupling {
             spectral: self
                 .wsgg
                 .as_ref()
-                .map(|(m, x, k)| RadiationGas {
-                    model: "wsgg".into(),
-                    coefficients: m.name.clone(),
-                    source: m.source.clone(),
-                    gases: m.gases(),
-                    ratio: x.ratio(),
-                    partial_pressure: x.partial_pressure(),
-                    absorption: k.clone(),
+                .map(|(m, x, k)| match &self.local {
+                    // the local composition: the means over the cells, the
+                    // ranges and counters in `local`
+                    Some((mixes, rec)) => {
+                        let n = mixes.len().max(1) as f64;
+                        let pa = mixes.iter().map(Mixture::partial_pressure).sum::<f64>() / n;
+                        RadiationGas {
+                            model: "wsgg".into(),
+                            coefficients: m.name.clone(),
+                            source: m.source.clone(),
+                            gases: m.gases(),
+                            ratio: 0.5 * (rec.ratio[0] + rec.ratio[1]),
+                            partial_pressure: pa,
+                            absorption: Vec::new(),
+                            local: Some(rec.clone()),
+                        }
+                    }
+                    None => RadiationGas {
+                        model: "wsgg".into(),
+                        coefficients: m.name.clone(),
+                        source: m.source.clone(),
+                        gases: m.gases(),
+                        ratio: x.ratio(),
+                        partial_pressure: x.partial_pressure(),
+                        absorption: k.clone(),
+                        local: None,
+                    },
                 })
                 .or_else(|| {
                     self.kdist.as_ref().map(|k| RadiationGas {
@@ -1636,11 +1820,58 @@ impl Coupling {
                         ratio: k.mixture.ratio(),
                         partial_pressure: k.mixture.partial_pressure(),
                         absorption: Vec::new(),
+                        local: None,
                     })
                 }),
         };
         Ok(())
     }
+}
+
+/// The record of the local composition of the radiating cells `mixes` at
+/// the cell temperatures `t` (BFB-3c); `held` mass fractions were held.
+fn local_record(model: &Model, mixes: &[Mixture], t: &[f64], held: u64) -> LocalComposition {
+    let range = |v: &mut [f64; 2], x: f64| {
+        v[0] = v[0].min(x);
+        v[1] = v[1].max(x);
+    };
+    let empty = [f64::INFINITY, f64::NEG_INFINITY];
+    let mut r = LocalComposition {
+        x_h2o: empty,
+        x_co2: empty,
+        ratio: empty,
+        ratio_range: [model.ratio.0, model.ratio.1],
+        fractions_held: held,
+        ..Default::default()
+    };
+    for (m, &tc) in mixes.iter().zip(t) {
+        range(&mut r.x_h2o, m.x_h2o);
+        range(&mut r.x_co2, m.x_co2);
+        if m.x_h2o + m.x_co2 <= 0.0 {
+            r.transparent += 1;
+            continue;
+        }
+        let mr = m.ratio();
+        if mr.is_finite() {
+            range(&mut r.ratio, mr);
+        }
+        if mr < model.ratio.0 || mr > model.ratio.1 {
+            r.ratio_held += 1;
+        }
+        if tc < model.temperature.0 || tc > model.temperature.1 {
+            r.temperature_held += 1;
+        }
+    }
+    // JSON has no infinities: an empty range reads 0 (a cell without CO₂
+    // has an infinite ratio: it is counted as held, not in the range)
+    for v in [&mut r.x_h2o, &mut r.x_co2, &mut r.ratio] {
+        for x in v.iter_mut() {
+            if !x.is_finite() {
+                *x = 0.0;
+            }
+        }
+    }
+    r
 }
 
 /// The radiation of a case without solid regions (BFB-3a, D460): the

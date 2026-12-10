@@ -17,6 +17,7 @@ Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bu
 | 387f | [Build FSCK and SLW tables of real flue gas from HITEMP and use them in a flow](#kdist-hitemp) |
 | 393c | [Use spectral groups when a hot gas radiates through cold gas (multi-group FSCK)](#kdist-multigroup) |
 | 406r | [Let the gas of a case without solid regions radiate: walls with their emissivity and thermal condition](#radiation-single-fluid) |
+| 406s | [Let WSGG follow the local H₂O and CO₂ of every cell](#radiation-local-wsgg) |
 
 ---
 
@@ -880,8 +881,7 @@ ledger books the wall's share in that wall's heat flow and the gas cells'
 share as `thermal radiation`; it closes as before.
 
 **Limits.** One rank; no moving or sliding mesh, no second phase
-(RAD001); the gas composition is uniform (local H₂O and CO₂ follow in
-BFB-3c).
+(RAD001). For the local H₂O and CO₂ of a species case see recipe 406s.
 
 **The case** (gallery 406r): the flue-gas pass of 384a with its steel wall
 as a convection condition,
@@ -889,6 +889,52 @@ as a convection condition,
 ```
 target/release/foehn flow examples/cases/flow/radiation_flue_gas_channel_walls.toml --out output/fg_walls
 python3 tools/check/radiation_single_fluid.py     # tests, both passes, the comparison and the pictures
+```
+
+[↑ back to top](#thermal-radiation)
+
+---
+
+<a id="radiation-local-wsgg"></a>
+## 406s. Let WSGG follow the local H₂O and CO₂ of every cell
+
+**When.** A case with `[species]` that carries H₂O and CO₂ (a reacting
+flow, staged air, recirculated flue gas): the radiation of each cell
+should follow its own composition (BFB-3c).
+
+```toml
+[species]
+names = ["H2O", "CO2", "N2"]        # H2O and/or CO2 among the names
+
+[radiation.gas]
+model = "wsgg"
+coefficients = "bordbar2014"        # the molar-ratio form; any WSGG set works
+composition = "local"               # leave out x_h2o and x_co2
+```
+
+**What it does.** Every radiation call takes the mole fractions of H₂O
+and CO₂ of each radiating cell from its mass fractions (x_k = (Y_k/W_k) /
+Σ Y_i/W_i). Each cell gets κ_j = K_j(M_r) p_a and its weights a_j(M_r, T)
+from its own molar ratio M_r = x_H₂O/x_CO₂; a wall takes the weights at its
+own temperature with the mixture of the gas cell in front of it. A cell
+without H₂O and CO₂ is transparent (κ = 0). `composition = "uniform"` (the
+default) keeps one composition for all cells and is unchanged to the bit.
+
+**Bounds and counters.** M_r is held in the range of the set (0.01 to 4
+for Bordbar 2014) and T in its temperatures; mass fractions outside [0, 1]
+are held. `result.json` → `radiation.spectral.local` gives the ranges of
+x_H₂O, x_CO₂ and M_r of the last call and the cells held (`ratio_held`,
+`temperature_held`, `fractions_held`, `transparent`, `ratio_held_total`).
+
+**Limits.** WSGG only (FSCK and SLW tables of the local composition follow
+RA4); the total pressure is `[radiation.gas] pressure`, one for all cells;
+no soot.
+
+**The case** (gallery 406s):
+
+```
+target/release/foehn flow examples/cases/flow/radiation_staged_channel_local_wsgg.toml --out output/staged_local
+python3 tools/check/radiation_local_wsgg.py   # tests, uniform bit for bit, local against mean, pictures
 ```
 
 [↑ back to top](#thermal-radiation)

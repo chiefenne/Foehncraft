@@ -1021,6 +1021,20 @@
    "range": {}
   },
   {
+   "id": "radiation.wsgg_local",
+   "title": "Weighted sum of grey gases of the local H2O and CO2 of every cell, from the species fields (BFB-3c)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no comparison with line-by-line references for non-homogeneous slabs yet (the Bordbar 2014 benchmarks and the own RA3 line-by-line slab with HITEMP: the 10 % band of step 35)",
+    "WSGG only: FSCK and SLW tables of the local composition follow RA4 part 3",
+    "one total pressure for all cells; no soot"
+   ],
+   "range": {}
+  },
+  {
    "id": "cht.radiation.wsgg",
    "title": "Weighted sum of grey gases for H2O/CO2 gas in coupled radiation: published sets or an own table, one Monte Carlo call per grey gas (RA2, R1f)",
    "grade": "partial",
@@ -1028,7 +1042,7 @@
     "gaps written"
    ],
    "gaps": [
-    "one uniform composition and pressure over the radiating regions (no species fields)",
+    "one uniform composition unless composition = \"local\" (radiation.wsgg_local, BFB-3c); one pressure",
     "Bordbar 2021 only at its ten pressures (no interpolation between the fits)",
     "no soot, no scattering",
     "no published coupled WSGG case yet (the method is checked on the exact slab, the set on its table)"

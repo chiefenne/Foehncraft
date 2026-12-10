@@ -51,8 +51,9 @@ Rechecked in the code, not from the feature list.
     mean age of fluid in a furnace;
   - expressions know x, y, z, t but no fields (`expr.rs`): no temperature-
     dependent scalar source;
-  - radiation, WSGG, FSCK and SLW use one prescribed composition
-    (`[radiation.gas] x_h2o, x_co2`);
+  - radiation, WSGG, FSCK and SLW used one prescribed composition; BFB-3c
+    (gallery 406s) adds `composition = "local"` for WSGG (FSCK and SLW
+    still one composition);
   - chemistry refuses parcels (CHM003, `chemistry/flow.rs`); the mixture
     h_s form is off with parcels; a parcel cloud has one vapour species;
   - runs on ranks refuse gravity, regions, chemistry, sprays and circuits

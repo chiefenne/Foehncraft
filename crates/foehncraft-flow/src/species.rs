@@ -1213,6 +1213,52 @@ impl Link {
         self.neighbour[f] as usize
     }
 
+    /// The mole fractions of the species `wanted` in the cells `cells` of
+    /// the last mixture (0 for a species the mixture does not have):
+    /// x_k = (Y_k/W_k)/Σ_i (Y_i/W_i), each Y held in [0, 1] first; and
+    /// the number of mass fractions held (BFB-3c, the local composition of
+    /// a radiating gas).
+    pub fn mole_fractions(&self, wanted: &[&str], cells: &[u32]) -> (Vec<Vec<f64>>, u64) {
+        let names = &self.res.names;
+        let w: Vec<f64> = self.res.data.iter().map(|s| s.molar_mass).collect();
+        let index: Vec<Option<usize>> = wanted
+            .iter()
+            .map(|n| names.iter().position(|x| x == n))
+            .collect();
+        let mut out = vec![vec![0.0; cells.len()]; wanted.len()];
+        let mut held = 0u64;
+        for (i, &c) in cells.iter().enumerate() {
+            let c = c as usize;
+            let mut sum = 0.0;
+            let mut moles = vec![0.0; names.len()];
+            for (k, m) in moles.iter_mut().enumerate() {
+                let y = self
+                    .y_cell
+                    .get(k)
+                    .and_then(|v| v.get(c))
+                    .copied()
+                    .unwrap_or(0.0);
+                let yc = if y.is_finite() {
+                    y.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                if yc != y {
+                    held += 1;
+                }
+                *m = yc / w[k];
+                sum += *m;
+            }
+            for (o, k) in out.iter_mut().zip(&index) {
+                o[i] = match k {
+                    Some(k) if sum > 0.0 => moles[*k] / sum,
+                    _ => 0.0,
+                };
+            }
+        }
+        (out, held)
+    }
+
     /// The factor M/M_fluid of the density per cell and per boundary face,
     /// with a variable density.
     pub fn molar_factor(&self) -> Option<(Vec<f64>, Vec<f64>)> {
