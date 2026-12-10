@@ -941,6 +941,20 @@ evidence = [
 ]
 
 [[feature]]
+id = "scalar.passive-variable-density"
+area = "Heat and passive scalars"
+title = "Passive scalars with a variable density: mean age, exposure, Danckwerts inlet"
+switch = "[scalars.<name>] with [energy] variable density; source reads T and scalars; convective_only"
+evidence = [
+  { kind = "exact", case = "furnace_staged_freeboard_age", what = "mass-weighted mean age at the furnace exit 2.3595 s against Σ ρV/ṁ = 2.3596 s; share of staged air 0.75993 against ṁ_air/ṁ = 0.75990", doc = "docs/gallery/scalars.md#furnace-age-bfb1-how-long-the-gas-stays-in-a-staged-furnace-and-how-long-above-850-c" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/variable_density.rs::mean_age_follows_the_expanding_gas", what = "the mean age of an expanding gas" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/variable_density.rs::uniform_scalar_stays_uniform_in_an_expanding_gas", what = "a uniform scalar stays uniform while the gas expands" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/variable_density.rs::convective_only_inlet_keeps_the_age_balance", what = "the Danckwerts inlet keeps the age balance" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/variable_density.rs::exposure_source_reads_the_temperature", what = "a source that reads the temperature" },
+]
+gaps = ["mean values only: the distribution per gas parcel follows in BFB-6", "not yet with solid regions or the all-speed form"]
+
+[[feature]]
 id = "scalar.turbulent-prandtl"
 area = "Heat and passive scalars"
 title = "Turbulent Prandtl number (constant, Kays–Crawford)"
@@ -3185,10 +3199,141 @@ gaps = [
   "steady residuals level at about 3e-5 (EDC) and swing about 2e-4 (EDM, relaxation 0.2) while the monitored temperatures and heat release are steady: the cases do not require the residual tolerance",
   "no OH images: the 4-step mechanism has no OH and the jet flame has not run with GRI-Mech 3.0",
   "the jet inlet is uniform (49.6 m/s), not the fully developed pipe profile of the experiment; no radiation",
-  "no partially stirred reactor, local EDC constants (Parente et al. 2016) or flamelet tables",
+  "no partially stirred reactor or local EDC constants (Parente et al. 2016); flamelet tables are an interaction of their own (chemistry.flamelet_tables, stage H2)",
   "the energy equation of a mixture keeps the temperature form with sprays and phase change (their species mass sources carry an enthalpy booked in T form); a steady run starts the h_s correction at a fixed iteration (mixture_enthalpy_start, 500), not by a measure of the species balance (387e)",
   "the first law of a mixture in h_s(T, Y) at the boundaries and the enthalpy of the diffusing species is one rank only: on ranks the material's h_s stays, so E_in, E_out, dE/dt and the first-law balance differ from one rank (a 2-rank species case closes to 16 % instead of 0.5 %); the solution itself is bitwise that of one rank",
   "transient EDC and EDM ran only as a 30-step check on a coarser mesh (bounded, no case of their own in CI); not on ranks; GPU path with per-cell intervals checked through the CPU data-path test only",
+]
+
+[[feature]]
+id = "chemistry.flamelet_tables"
+area = "Flow models"
+title = "Hydrogen flamelet tables: one-dimensional flamelets, premixed and diffusion tables with beta PDFs and a stretch axis, read by laminar and turbulent flows (stage H2)"
+switch = "foehn chemistry flamelet ([flamelet]), foehn chemistry table ([table]), [chemistry] interaction = \"table\", table, mixture_fraction, progress"
+decisions = ["D430", "D433", "D360", "D364", "D365"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/oned.rs::newton_and_refinement_solve_a_poisson_problem", what = "the damped Newton solver of the flamelets with its block-tridiagonal Jacobian and grid refinement solves a two-point problem with a known solution" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/table.rs::beta_weights_keep_mass_and_mean", what = "the beta-PDF weights of a segregation sum to 1 to 1e-10 and give back the mean to 1e-8, from no segregation to full" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/table.rs::incomplete_beta_matches_closed_forms", what = "the regularised incomplete beta function against its closed forms (a or b = 1, the symmetric midpoint) to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/table.rs::lookup_is_exact_for_multilinear_data", what = "the look-up of a table whose values are multilinear in its axes is exact between the nodes and held at the ends" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/table.rs::table_files_round_trip", what = "table.json and table.bin read back to the same table, bit for bit" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/flamelet.rs::strain_scaling_follows_similarity", what = "the start of a counterflow flamelet at a new strain rate scales the width by (a_old/a)^(1/2) and the velocities by the similarity of the counterflow" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::chemistry_cases_are_checked", what = "table keys without interaction = \"table\", a table interaction without a header file, with reactor splitting or without its two transported scalars end in CHM001" },
+  { kind = "reference-data", run = "foehn chemistry flamelet examples/cases/chemistry/flamelet_hydrogen_air_konnov.toml", doc = "docs/cases/chemistry.md#flamelet-cases", what = "the freely propagating stoichiometric hydrogen-air flamelet (konnov-h2, mixture-averaged with Soret, central differences): 2.098 m/s against the measured 2.11 +- 0.11 m/s (FFCM-2 target fls_H2_1_5); band [2.00, 2.22]; the same flame in the cells of the flow solver 2.093 m/s; judged by tools/check/hydrogen_tables.py" },
+  { kind = "consistency", run = "foehn chemistry table examples/cases/chemistry/table_hydrogen_premixed_konnov.toml", doc = "docs/cases/chemistry.md#table-cases", what = "each premixed flamelet from phi 0.4 to 3 against a flame of C alone with the table's source and rho D_C: within 0.09 % (band 3 %); judged by tools/check/hydrogen_tables.py" },
+  { kind = "consistency", run = "foehn chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_konnov.toml", doc = "docs/cases/chemistry.md#table-cases", what = "the unity-Lewis diffusion flamelets of the DLR H3 fuel cool with the strain rate (1898 K at 10 1/s to 1290 K at 5750 1/s) and the strain continuation finds extinction between 5750 and 6000 1/s by bisection; the mixture-averaged flamelets with Soret burn hotter (2317 K) and are extinguished later (9690 1/s); judged by tools/check/hydrogen_tables.py" },
+  { kind = "consistency", case = "flame_hydrogen_air_phi04_table", what = "the planar lean flame at phi 0.4 with the premixed table (0.1 mm cells, 20 us steps): 0.2035 m/s against 0.2046 m/s of its flamelet (-0.6 %, band 1.5 %) and 0.2044 m/s with chemistry in every cell; the held table temperatures add 4.0e-4 of the heat release of the run in the first-law ledger (band 1e-3); judged by tools/check/hydrogen_tables.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_table", what = "the DLR H3 hydrogen-nitrogen jet flame, steady k-epsilon with the unity-Lewis diffusion table, 3000 iterations: axis peak 1894 K at x/D 46 where Z 0.314 (Z_st 0.304), no hotter than the table, flame closed at x/D 48; enthalpy out 48.0 W against 47.4 W of reaction heat (98.7 % of the fuel's lower heating value), held temperatures 0.45 W (0.9 %, band 5 %), hydrogen atoms to 0.15 % of the inflow; axis steady to 4 K between iterations 2500 and 3000; judged by tools/check/hydrogen_tables.py" },
+]
+gaps = [
+  "no comparison with measurements of the DLR H3 flame (their terms of use are not stated) and no a-priori comparison with lean hydrogen DNS (no data with known terms yet)",
+  "turbulent diffusion tables need unity Lewis number: mixture-averaged flamelets of the H3 fuel burn 420 K hotter and, read in a flow that mixes Z with unity Lewis number, carried 60 % more heat out of the jet than its fuel releases; differential diffusion in a turbulent flow is not modelled",
+  "no unsteady igniting flamelets (Cabra lifted flame, H3), no enthalpy-deficit axis (heat loss to walls and radiation), no cross-diffusion of the H radical in the progress variable (D433); the stretch axis is read at Ka = 0 until the Karlovitz number of the cells comes with H5",
+  "the steady jet keeps a scaled residual of C near 3e-2: a few cells at the base of the flame's outer edge flip between iterations by up to 70 K; Z and each species are limited separately, so the element ledger closes to 0.15 % and not to round-off",
+  "one rank on the CPU only; the table is held in memory whole (13 MB for the jet's table)",
+]
+
+[[feature]]
+id = "chemistry.finite_rate_jets"
+area = "Flow models"
+title = "Turbulent hydrogen jet flames with finite-rate chemistry: the partially stirred reactor, the local constants of the eddy dissipation concept, and the energy of steady reacting mixtures (stage H3)"
+switch = "[chemistry] interaction = \"pasr\", [chemistry.pasr], [chemistry.edc] constants = \"local\""
+decisions = ["D361", "D430", "D434"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/edc.rs::pasr_fraction_follows_the_time_scales", what = "the reacting fraction kappa = tau_c/(tau_c + tau_mix) and the rate coefficient over tau* = min(tau_c, tau_mix) or tau_mix (residence \"mixing\") against their closed forms to 1e-12; slow chemistry reacts the whole cell; no k or epsilon gives no PaSR" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/edc.rs::local_constants_follow_da_and_re", what = "C_tau = min(c1/sqrt(Da (Re_t + 1)), 2.1377) and C_gamma = c2 sqrt(Da (Re_t + 1)) within [0.4082, 5] to 1e-12, both bounds reached, and the fine structures of the cell with the local constants" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/edc.rs::chemical_time_is_the_slowest_active_species", what = "the chemical time is the largest Y_i/|dY_i/dt| of the active species (konnov-h2 at 1500 K) to 1e-12; inert species and those below 1e-3 are left out, named species give their own time; a state at 0 K has an infinite one" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::chemistry_cases_are_checked", what = "PaSR without a turbulence model ends in CHM003; PaSR keys without interaction = \"pasr\", C_mix not above zero and local EDC constants without interaction = \"edc\" end in CHM001" },
+  { kind = "consistency", case = "jet_hydrogen_hot_air_mixing", what = "a cold hydrogen-nitrogen jet into air at 1000 K without reactions (unity Lewis number, Pr_t = Sc_t): every mixed cell on the mixing line of the total enthalpy of its two inflows within 9 K (band 12 K), 1.4 K on average (band 3 K); 40 K off before the h-form correction carried the turbulent diffusion of the species; judged by tools/check/hydrogen_jets.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_edc", what = "the DLR H3 jet with the eddy dissipation concept (standard constants), 3000 iterations from a spreading jet with the turbulence solved to 1e-6: it burns (reaction heat 48.1 W, 100.2 % of the lower heating value of the fuel that enters, band 5 %), its axis peaks inside the domain at 1957 K, x/D 50, below the equilibrium bound 2026 K (2111 K before the fixes of the mixture energy), hydrogen atoms to 0.15 % (band 1 %), no failed reactor, no k at its floor; judged by tools/check/hydrogen_jets.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_edc", what = "the same jet with the local constants of the eddy dissipation concept (constants = \"local\", chemistry.relaxation 0.1), 3000 iterations: it burns (reaction heat 48.1 W, 100.3 % of the fuel's, band 5 %), axis peak 1962 K at x/D 47 below 2026 K, hydrogen atoms to 0.39 % (band 1 %); with relaxation 0.2 its heat release swings and the atoms close only to 1.6 %; judged by tools/check/hydrogen_jets.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_pasr", what = "the DLR H3 jet with the partially stirred reactor, C_mix 0.1, 3000 iterations: it burns (reaction heat 48.0 W, 100.1 % of the fuel's, band 5 %), axis peak 1935 K at x/D 50 below 2026 K, hydrogen atoms to 0.14 % (band 1 %), no failed reactor; with the default C_mix 0.5 the flame goes out within 300 iterations (heat release below a fifth of the start's), with the residence over tau_mix alone within 100; judged by tools/check/hydrogen_jets.py" },
+  { kind = "consistency", case = "lifted_flame_hydrogen_cabra_pasr", what = "the lifted hydrogen-nitrogen jet flame of Cabra et al. in a vitiated coflow at 1045 K with the partially stirred reactor (C_mix 0.5), 1500 iterations: the flame base (the first cell with Y_OH >= 2e-4) stands at 5.7 D from iteration 500 on against the measured about 10 D (band 5 to 15 D), axis peak 1508 K, hydrogen atoms to 0.13 % (band 1 %); judged by tools/check/hydrogen_jets.py" },
+]
+gaps = [
+  "no comparison with measurements of the DLR H3 flame or of the Cabra flame beyond its lift-off height (terms of use not stated): the closures are compared with each other and with the flamelet table",
+  "one mesh and one turbulence model (k-epsilon, C_eps1 1.60); the reactors run in every cell above 600 K on the CPU, one rank",
+  "no transported PDF, conditional moment closure, unsteady flamelets or LES of the jets yet",
+]
+
+[[feature]]
+id = "chemistry.nitric_oxide_transport"
+area = "Flow models"
+title = "NO of hydrogen flames by its own transport equation, with the production and destruction of the flamelet table (stage H4)"
+switch = "[table] transported_species, [chemistry] transported"
+decisions = ["D435", "D364"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/tests.rs::the_production_split_of_no_adds_up_to_its_net_rate", what = "the production and destruction of NO from the reactions of konnov-nh3 at a hot partly burnt hydrogen-air state add up to the net rate of the mechanism to 1e-10; production positive, destruction negative, an inert species gives zero" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::chemistry_cases_are_checked", what = "transported species without interaction = \"table\" end in CHM001" },
+  { kind = "consistency", run = "foehn chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_nox_konnov.toml", doc = "docs/cases/chemistry.md#table-cases", what = "the konnov-nh3 diffusion table of the DLR H3 fuel with the rates of NO has the flamelets of konnov-h2: hottest 1898.2 K at 10 1/s (band 5 K); judged by tools/check/hydrogen_nox.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_nox_table", what = "the DLR H3 jet flame with the konnov-nh3 table and NO carried by its own equation, 3000 iterations: the flame of the konnov-h2 table (axis peak 1894 K at x/D 46.3 in both, band 10 K and 2 D); EI_NO 0.66 g/kg H2 (0.63 at iteration 2500, drift band 5 %); carried NO non-negative to 3e-4 of its peak (band 1e-3) and up to 33 ppm against 26 ppm of the table (band: within a factor 2); judged by tools/check/hydrogen_nox.py" },
+]
+gaps = [
+  "no comparison with the measured NO of the DLR H3 flame (the terms of use of the data are not stated); the emission index is a result, not checked against a reference",
+  "no fuel NO of ammonia (it needs a non-adiabatic table), the NO routes (thermal, N2O, NNH) are not told apart, no NO as a step after a converged flow (D118), NO2 and N2O not carried",
+  "the scalar's scaled residual stalls near 3e-2 with that of C: cells at the base of the flame flip between iterations by up to 80 K and the emission index still moves by 4 % between iterations 2500 and 3000 (band 5 %); a NO step on the converged, frozen flow (D118) would settle it",
+  "one rank on the CPU only, as the tables of stage H2",
+]
+
+[[feature]]
+id = "chemistry.turbulent_premixed_flame_speed"
+area = "Flow models"
+title = "Turbulent lean premixed hydrogen with a stretched table: the Karlovitz number of the cells and the turbulent flame speed closure with the leading-point speed (stage H5)"
+switch = "[chemistry] karlovitz, progress_source, [chemistry.turbulent_flame_speed]"
+decisions = ["D433", "D430"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/premixed.rs::itnfs_efficiency_has_its_limits", what = "the ITNFS efficiency of Meneveau & Poinsot: zero for eddies below 0.4 flame thicknesses and continuous past that size, the large-eddy asymptote log10 Gamma = sigma1 s - 0.11 to 1e-9, rising with the eddy size and the turbulent velocity, one value by hand to 1e-14" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/premixed.rs::turbulent_scales_and_speeds", what = "u' = (2k/3)^1/2, l_t = 0.37 u'^3/eps, Zimont's S_T = A u'^3/4 S_L^1/2 alpha^-1/4 l_t^1/4 and the stretch Gamma_K eps/k against the formulas to 1e-12; S_T doubles with four times S_L; no speed without turbulence or laminar speed" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/premixed.rs::interpolation_is_held_at_the_ends", what = "the flamelets' speeds are interpolated linearly in the mixture fraction, exact at the points, and held at the ends of the table" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::premixed_keys_are_checked", what = "a Karlovitz number without a stretch axis, \"turbulent\" without a turbulence model, the closure with a diffusion table or without turbulence, the leading point without a stretch axis and a non-positive A end in CHM001" },
+  { kind = "consistency", case = "slot_flame_hydrogen_lean_table", what = "the plane turbulent slot flame at phi 0.5 with the leading-point speed, 2000 iterations: global consumption speed 1.30 m/s against 1.37 m/s of the closure on the mean front (band 10 %); the reaction heat within 2 % of the hydrogen's heating value (0.5 %), the closure's heat within 2 % of the ledger, elements within 1e-3; judged by tools/check/hydrogen_premixed.py" },
+  { kind = "consistency", case = "slot_flame_hydrogen_lean_table", what = "with the unstretched speed: global 1.01 m/s (closure 1.08 m/s, band 10 %); the leading-point flame 1.28 times as fast against sqrt(S_L,max/S_L) = 1.231 of the closure (band 10 %); judged by tools/check/hydrogen_premixed.py" },
+]
+gaps = [
+  "no measured comparison: the slot flame is a model demonstration; the TU Delft swirl burner of the plan (measured fields, CC BY) is not built",
+  "the table's own source of C in the RANS flame does not settle (heat release swings by about 82 to 91 W between iterations); only the closure runs steady",
+  "no heat-loss axis (flames near cooled walls), no cross-diffusion of H in the progress variable, the leading-point speed at the cell's mean Z (not at the leading edge of a PDF of Z)",
+  "one rank on the CPU only, as the tables of stage H2",
+]
+
+[[feature]]
+id = "chemistry.boundary_layer_flashback"
+area = "Flow models"
+title = "Boundary layer flashback: the wall velocity gradient and its margin to the critical gradient of Lewis and von Elbe, and a lean hydrogen flame in a cold tube with chemistry in every cell (stage H7)"
+switch = "[output] derived = [\"flashback\"], [output.flashback]"
+decisions = ["D436", "D430"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/derived.rs::couette_derived_fields_are_exact_on_every_mesh_type", what = "plane Couette flow on hex, tet, polyhedral and mixed meshes: the wall velocity gradient |tau_w|/mu = U/H = 1 1/s to 1e-8 on both walls, zero off the walls, and the margin g_w/g_c = 0.5 for g_c = 2 1/s" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/derived.rs::checks_of_the_derived_keys", what = "the field without a critical gradient, S_L without alpha and g_c given together with S_L end in CASE005, a negative g_c in CASE004; g_c = S_L^2/(10 alpha) from S_L and alpha" },
+  { kind = "consistency", case = "flashback_hydrogen_tube_konnov", what = "the parabolic inflow of a 4 mm tube: the derived wall gradient 8 U/D within 2 % (+0.03 %), the margin g_w/g_c; the hydrogen atoms of each run within 1e-4 of the inflow; judged by tools/check/hydrogen_flashback.py" },
+  { kind = "consistency", case = "flashback_hydrogen_tube_konnov", what = "lean hydrogen (phi 0.5) with chemistry in every cell: at the criterion's critical bulk velocity (0.35 m/s, margin 1) the flame runs upstream along the wall (-0.42 m/s), at four times the gradient it is carried downstream (+0.85 m/s), at twice the gradient its leading point stands within one cell for 5 ms (resolved critical velocity about 0.7 m/s, Pe_p about 5), and the speed of its leading point rises with the velocity; judged by tools/check/hydrogen_flashback.py" },
+]
+gaps = [
+  "the criterion with the planar S_L and Pe_p = 10 is not conservative for lean hydrogen: the resolved tube flame flashes back up to twice its critical gradient (Pe_p about 5) (Lewis number and stretch at the leading edge); no stretch-aware criterion yet",
+  "no measured flashback limit is compared (the tube burner data of lean hydrogen we could read are graphical only); turbulent flashback (LES) comes later (D436)",
+  "one mesh only (6.5 cells across the thermal thickness), isothermal cold walls, no heated walls or confined-duct pressure gradients studied",
+]
+
+[[feature]]
+id = "chemistry.supersonic_hydrogen"
+area = "Flow models"
+title = "Supersonic hydrogen reacting flow on the all-speed solver: the combustor of Burrows and Kurkov with k-omega SST and the partially stirred reactor against its measured exit profiles (stage H6)"
+switch = "[energy] density = \"compressible\" with [species], [chemistry] interaction = \"pasr\" and [turbulence]"
+decisions = ["D437", "D430", "D361"]
+model = true
+evidence = [
+  { kind = "consistency", case = "supersonic_hydrogen_burrows_kurkov", what = "the mesh written from the coordinates of the NASA NPARC archive is the one in the repository (same cells, points within 1e-9 m); judged by tools/check/supersonic_hydrogen.py" },
+  { kind = "reference-data", case = "supersonic_hydrogen_burrows_kurkov", what = "hydrogen at Mach 1 into vitiated air at Mach 2.44 and 1270 K (Burrows & Kurkov 1973, NASA TM X-2828; exit profiles of the NASA NPARC archive), steady RANS, k-omega SST, konnov-h2 with the partially stirred reactor (C_mix 0.1), 3000 iterations: the peaks of the exit total temperature and water within 0.5 cm of the measured heights (1.8 cm against 1.9 and 2.2 cm), the peak total temperature 2684 K against 2984 K (10 % low, band 15 %; the first draft of 10 % was set before any run), ignition (first cell above 3500 R, 1944 K) inside the duct at 7.5 cm (measured onset 18 cm), hydrogen atoms to 0.1 % (band 1 %), first law to 5e-4; judged by tools/check/supersonic_hydrogen.py", doc = "docs/gallery/species.md#hydrogen-supersonic-h6" },
+]
+gaps = [
+  "the flame ignites too early (7.5 cm against the measured 18 cm; the archive's own computation 14 cm): the reactor's mixing time in the wake of the lip holds it there; with the default C_mix 0.5 the layer burns too slowly (no cell above 1944 K, the exit peak 18 % low)",
+  "the freestream above the mixing layer reads 2390 to 2420 K total temperature and an H2O mole fraction of 0.39 at the exit where the archive's inflow state gives 2253 K (konnov-h2 thermo) and 0.359: the inflow is taken as the archive states it, not fitted",
+  "the case is judged on 13 992 cells; a finer mesh of 28 926 (--scale 1.0) gives the same (ignition 7.8 cm, exit peak 2697 K, -9.6 %) but is not judged; steady RANS only, no compressibility corrections of the turbulence model; the other cases of the plan (the supersonic lifted flame of Cheng et al. 1994, a hydrogen explosion in a closed vessel) come later",
 ]
 
 [[feature]]

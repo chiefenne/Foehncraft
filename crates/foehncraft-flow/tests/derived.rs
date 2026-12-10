@@ -17,7 +17,7 @@ fn out(name: &str) -> PathBuf {
 }
 
 /// Every derived field, as a `--set`.
-const ALL: &str = r#"output.derived=["vorticity","q-criterion","lambda2","enstrophy","strain-rate","pressure-coefficient","total-pressure","wall-shear-stress","y-plus"]"#;
+const ALL: &str = r#"output.derived=["vorticity","q-criterion","lambda2","enstrophy","strain-rate","pressure-coefficient","total-pressure","wall-shear-stress","y-plus","flashback"]"#;
 
 fn load(file: &str, sets: &[&str]) -> FlowCase {
     let sets: Vec<String> = sets.iter().map(|s| s.to_string()).collect();
@@ -35,6 +35,7 @@ fn couette_derived_fields_are_exact_on_every_mesh_type() {
         ALL,
         "output.reference.velocity=1.0",
         "output.reference.pressure=0.5",
+        "output.flashback.critical_gradient=2.0",
         "run.restart_final=true",
     ];
     for t in ["hex", "tet", "poly", "mixed"] {
@@ -85,6 +86,9 @@ fn couette_derived_fields_are_exact_on_every_mesh_type() {
             g("wall_shear_stress_magnitude"),
             g("y_plus"),
         );
+        // flashback (H7): the wall velocity gradient τ/μ = U/H = 1 1/s and
+        // its ratio to the critical gradient 2 1/s
+        let (gw, fm) = (g("wall_velocity_gradient"), g("flashback_margin"));
         let mut walls = 0;
         for pa in &mesh.boundaries {
             for fc in pa.range() {
@@ -94,6 +98,8 @@ fn couette_derived_fields_are_exact_on_every_mesh_type() {
                         let sign = if pa.name == "ymin" { 1.0 } else { -1.0 };
                         assert!((tx[b] - sign * 0.1).abs() < 1e-9, "{t}: tau {}", tx[b]);
                         assert!((tm[b] - 0.1).abs() < 1e-9);
+                        assert!((gw[b] - 1.0).abs() < 1e-8, "{t}: g_w {}", gw[b]);
+                        assert!((fm[b] - 0.5).abs() < 1e-8, "{t}: margin {}", fm[b]);
                         let c = mesh.owner[fc] as usize;
                         let d = if pa.name == "ymin" {
                             geo.cell_centroid[c][1]
@@ -104,7 +110,10 @@ fn couette_derived_fields_are_exact_on_every_mesh_type() {
                         assert!((yp[b] - exact).abs() < 1e-8 * exact, "{t}: y+ {}", yp[b]);
                         walls += 1;
                     }
-                    _ => assert!(tm[b] == 0.0 && yp[b] == 0.0, "{t}: not a wall"),
+                    _ => assert!(
+                        tm[b] == 0.0 && yp[b] == 0.0 && gw[b] == 0.0,
+                        "{t}: not a wall"
+                    ),
                 }
             }
         }
@@ -308,5 +317,27 @@ fn checks_of_the_derived_keys() {
     let e = with("[output.reference]\nvelocity = -1.0").unwrap_err();
     assert_eq!(foehncraft_flow::diag::of_error(&e).code, "CASE004");
     let e = with("[output.reference]\ndensity = 0.0").unwrap_err();
+    assert_eq!(foehncraft_flow::diag::of_error(&e).code, "CASE004");
+    // flashback (H7): the critical gradient, given or from S_L and α
+    let e = with("[output]\nderived = [\"flashback\"]").unwrap_err();
+    let d = foehncraft_flow::diag::of_error(&e);
+    assert_eq!(d.code, "CASE005", "{e:#}");
+    assert!(d.message.contains("critical gradient"), "{}", d.message);
+    let c = with(
+        "[output]\nderived = [\"flashback\"]\n[output.flashback]\nlaminar_speed = 0.5\nthermal_diffusivity = 2.5e-5",
+    )
+    .unwrap();
+    let g = c
+        .output
+        .flashback
+        .as_ref()
+        .and_then(|f| f.critical())
+        .unwrap();
+    assert!((g - 0.25 / (10.0 * 2.5e-5)).abs() < 1e-9, "{g}");
+    let e = with("[output.flashback]\nlaminar_speed = 0.5").unwrap_err();
+    assert_eq!(foehncraft_flow::diag::of_error(&e).code, "CASE005");
+    let e = with("[output.flashback]\ncritical_gradient = 900.0\nlaminar_speed = 0.5").unwrap_err();
+    assert_eq!(foehncraft_flow::diag::of_error(&e).code, "CASE005");
+    let e = with("[output.flashback]\ncritical_gradient = -1.0").unwrap_err();
     assert_eq!(foehncraft_flow::diag::of_error(&e).code, "CASE004");
 }

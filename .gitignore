@@ -62,6 +62,9 @@ examples/meshes/*.su2
 # read by wedge_mach2.toml and expansion_corner_mach2.toml
 !examples/meshes/wedge_10.su2
 !examples/meshes/expansion_10.su2
+# the supersonic hydrogen combustor of Burrows & Kurkov (stage H6; 13 992 cells,
+# 1.0 MB), written by burrows_kurkov.py, read by supersonic_hydrogen_burrows_kurkov.toml
+!examples/meshes/burrows_kurkov.su2
 
 # Python package
 __pycache__/

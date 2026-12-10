@@ -2391,6 +2391,13 @@ fn run_one<F: FnMut(&str)>(
             cont,
         )?)
     };
+    // a flamelet table (stage H2c): the start fields take the table's
+    // temperature and species at their Z and C
+    if let Some(ch) = chem.as_mut()
+        && case.run.restart.is_none()
+    {
+        ch.start(&mut fl)?;
+    }
     let mut chem_csv = match (&chem, &case.species) {
         (Some(_), Some(sp)) => {
             let names = crate::species::Resolved::of(sp)?.names;
@@ -4643,12 +4650,11 @@ fn run_one<F: FnMut(&str)>(
                     s.mechanism, s.interaction, s.heat_release
                 )),
             }
-            if let Some(f) = &s.fine_structures {
-                lg.line(&format!(
-                    "fine structures: {} cells, tau* {:.3e} … {:.3e} s, largest gamma* {:.3}, {} \
-                     cells at max_fine_fraction",
-                    f.cells, f.tau[0], f.tau[1], f.fraction_max, f.clipped
-                ));
+            if let Some(line) = s.fine_structure_line() {
+                lg.line(&line);
+            }
+            if let Some(line) = s.premixed_line() {
+                lg.line(&line);
             }
             if let Some(n) = ch.fallback_note() {
                 lg.note(&n);

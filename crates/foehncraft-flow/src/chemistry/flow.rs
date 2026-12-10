@@ -60,7 +60,7 @@
 //! steady run and get no source in that step of a transient one; they are
 //! counted (CHM004), as are the cells where γ* is held at its guard.
 
-use super::edc::{EdcSection, EdmSection, Interaction};
+use super::edc::{EdcConstants, EdcSection, EdmSection, Interaction, PasrSection};
 use super::mechanism::{Mechanism, bad};
 use super::reactor::IntegratorSection;
 use crate::diag;
@@ -91,7 +91,12 @@ pub struct ChemistrySection {
     pub flame_speed: Option<FlameSpeedSection>,
     /// The turbulence–chemistry interaction (SF3): `"laminar"` (the rates
     /// of the mean state; laminar flows only), `"edc"` (eddy dissipation
-    /// concept) or `"edm"` (eddy dissipation model, global mechanisms).
+    /// concept), `"edm"` (eddy dissipation model, global mechanisms),
+    /// `"pasr"` (partially stirred reactor, stage H3) or
+    /// `"table"` (a flamelet table, stage H2: the flow transports the
+    /// mixture fraction and the progress variable, the table gives the
+    /// temperature, species, density and the source of the progress
+    /// variable; laminar or with a turbulence model).
     #[serde(default)]
     pub interaction: Interaction,
     /// The constants of the eddy dissipation concept.
@@ -100,12 +105,17 @@ pub struct ChemistrySection {
     /// The constants of the eddy dissipation model.
     #[serde(default)]
     pub edm: EdmSection,
+    /// The partially stirred reactor (stage H3).
+    #[serde(default)]
+    pub pasr: PasrSection,
     /// Steady cases: the outer iterations between renewals of the
     /// reaction sources.
     #[serde(default = "one")]
     pub update_every: usize,
     /// Steady cases: the relaxation of the reaction sources between
-    /// renewals, S ← S + α (S_new − S).
+    /// renewals, S ← S + α (S_new − S); with `interaction = "table"` the
+    /// held temperatures and the species move by α towards the table's per
+    /// renewal.
     #[serde(default = "unit")]
     pub relaxation: f64,
     /// Laminar flames: how the reactions couple to the flow in a time
@@ -126,6 +136,46 @@ pub struct ChemistrySection {
     /// once more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passes: Option<usize>,
+    /// `interaction = "table"` (stage H2c): the header file of the
+    /// flamelet table (`.json`, written by `foehn chemistry table`),
+    /// relative to the case file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+    /// `interaction = "table"`: the `[scalars]` entry that carries the
+    /// mixture fraction (default `mixture_fraction`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mixture_fraction: Option<String>,
+    /// `interaction = "table"`: the `[scalars]` entry that carries the
+    /// progress variable C of the table (default `progress`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<String>,
+    /// `interaction = "table"` (stage H4): species too slow to follow the
+    /// flamelets, each carried by a `[scalars]` entry of its own,
+    /// `{ NO = "nitric_oxide" }`. Its source is the table's production
+    /// plus its destruction scaled by the transported over the table's mass
+    /// fraction, ρ (ω̃⁺ + ω̃⁻ Y/Ỹ_table)/ρ̄ (Ihme & Pitsch 2008), implicit in
+    /// Y; the table must hold them (`[table] transported_species`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub transported: std::collections::BTreeMap<String, String>,
+    /// `interaction = "table"` with a premixed table that has a stretch
+    /// axis (stage H5): the Karlovitz number Ka = a δ_L/S_L the cells read
+    /// it at, a number (the whole flow at one stretch, a fixed-strain
+    /// manifold) or `"turbulent"` (with a turbulence model: the ITNFS
+    /// stretch Γ_K ε/k of each cell over S_L/δ_L of the unstretched flamelet
+    /// at its mixture, Meneveau & Poinsot 1991). Default: Ka = 0, the
+    /// unstretched flamelets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub karlovitz: Option<super::premixed::Stretch>,
+    /// `interaction = "table"`, premixed tables with a turbulence model
+    /// (stage H5): the source of the progress variable, `"table"` (the
+    /// flamelets', default) or `"flame-speed"` (the turbulent flame speed
+    /// closure of Zimont, ρ_u S_T |∇c̃| (C_b − C_u), see
+    /// `[chemistry.turbulent_flame_speed]`).
+    #[serde(default)]
+    pub progress_source: super::premixed::ProgressSource,
+    /// The turbulent flame speed closure (stage H5).
+    #[serde(default)]
+    pub turbulent_flame_speed: super::premixed::TurbulentFlameSpeedSection,
 }
 
 /// The reactor passes of a time step with balanced splitting when the
@@ -275,6 +325,13 @@ pub struct Summary {
     /// to the reactor alone, and all forced cell steps of the run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reactor_fallbacks: Option<[u64; 2]>,
+    /// A premixed table (stage H5): the range of the Karlovitz number the
+    /// cells read it at in the last renewal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub karlovitz: Option<[f64; 2]>,
+    /// The turbulent flame speed closure of the last renewal (stage H5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turbulent_flame_speed: Option<super::table_flow::FlameSpeedStats>,
 }
 
 /// The fine structures of a renewal (EDC).
@@ -291,6 +348,43 @@ pub struct FineStats {
 }
 
 impl Summary {
+    /// The log line of the fine structures (EDC) or the reacting fractions
+    /// (PaSR) of the last renewal, if any.
+    pub fn fine_structure_line(&self) -> Option<String> {
+        let f = self.fine_structures.as_ref()?;
+        Some(if self.interaction == "pasr" {
+            format!(
+                "partially stirred reactor: {} cells, tau* {:.3e} … {:.3e} s, largest \
+                 reacting fraction {:.3}",
+                f.cells, f.tau[0], f.tau[1], f.fraction_max
+            )
+        } else {
+            format!(
+                "fine structures: {} cells, tau* {:.3e} … {:.3e} s, largest gamma* {:.3}, {} \
+                 cells at max_fine_fraction",
+                f.cells, f.tau[0], f.tau[1], f.fraction_max, f.clipped
+            )
+        })
+    }
+
+    /// The log line of the stretch and of the turbulent flame speed
+    /// closure of a premixed table (stage H5), if any.
+    pub fn premixed_line(&self) -> Option<String> {
+        let ka = self
+            .karlovitz
+            .map(|[a, b]| format!("Karlovitz number of the cells {a:.3} … {b:.3}"));
+        let tfs = self.turbulent_flame_speed.map(|f| {
+            format!(
+                "turbulent flame speed closure: {} cells, S_T up to {:.3} m/s, S_T/S_L up to {:.2}",
+                f.cells, f.largest, f.ratio
+            )
+        });
+        match (ka, tfs) {
+            (None, None) => None,
+            (a, b) => Some(a.into_iter().chain(b).collect::<Vec<_>>().join("; ")),
+        }
+    }
+
     /// The failure of the flame-speed band, if any.
     pub fn failure(&self) -> Option<String> {
         let (s, [lo, hi]) = (self.flame_speed?, self.flame_speed_range?);
@@ -308,6 +402,21 @@ impl ChemistrySection {
         if file && std::path::Path::new(m).is_relative() {
             self.mechanism = dir.join(m).to_string_lossy().into_owned();
         }
+        if let Some(t) = &self.table
+            && std::path::Path::new(t).is_relative()
+        {
+            self.table = Some(dir.join(t).to_string_lossy().into_owned());
+        }
+    }
+
+    /// The `[scalars]` entries of a table: mixture fraction, progress.
+    pub fn table_scalars(&self) -> (String, String) {
+        (
+            self.mixture_fraction
+                .clone()
+                .unwrap_or_else(|| "mixture_fraction".into()),
+            self.progress.clone().unwrap_or_else(|| "progress".into()),
+        )
     }
 }
 
@@ -350,11 +459,13 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             return Err(unsupported(
                 "chemistry.interaction",
                 "with a turbulence model needs a turbulence–chemistry interaction: \
-                 interaction = \"edc\" (eddy dissipation concept) or \"edm\" (eddy \
-                 dissipation model)",
+                 interaction = \"edc\" (eddy dissipation concept), \"pasr\" (partially \
+                 stirred reactor), \"edm\" (eddy dissipation model) or \"table\" (a \
+                 flamelet table)",
             ));
         }
-        (Interaction::Edc | Interaction::Edm, true) => {
+        (Interaction::Table, _) => table_checks(case, ch)?,
+        (Interaction::Edc | Interaction::Edm | Interaction::Pasr, true) => {
             return Err(unsupported(
                 "chemistry.interaction",
                 format!(
@@ -366,15 +477,39 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         }
         _ => {}
     }
-    if case.time.is_none() && laminar {
+    if ch.interaction != Interaction::Table
+        && (ch.table.is_some()
+            || ch.mixture_fraction.is_some()
+            || ch.progress.is_some()
+            || !ch.transported.is_empty()
+            || ch.karlovitz.is_some()
+            || ch.progress_source != super::premixed::ProgressSource::Table)
+    {
+        return Err(bad(
+            "chemistry.table",
+            "`table`, `mixture_fraction`, `progress`, `transported`, `karlovitz` and \
+             `progress_source` belong to interaction = \"table\"",
+        ));
+    }
+    if case.time.is_none() && laminar && ch.interaction != Interaction::Table {
         return Err(unsupported(
             "chemistry",
             "in a steady laminar case: a laminar flame runs in a transient case (a time step \
              splits transport and chemistry); steady reacting flows take a turbulence model \
-             and interaction = \"edc\" or \"edm\"",
+             and interaction = \"edc\", \"pasr\" or \"edm\"",
         ));
     }
     ch.edc.check()?;
+    ch.pasr.check()?;
+    if ch.interaction != Interaction::Pasr && ch.pasr != PasrSection::default() {
+        return Err(bad("chemistry.pasr", "belongs to interaction = \"pasr\""));
+    }
+    if ch.interaction != Interaction::Edc && ch.edc.constants == EdcConstants::Local {
+        return Err(bad(
+            "chemistry.edc.constants",
+            "\"local\" belongs to interaction = \"edc\"",
+        ));
+    }
     if ch.update_every == 0 {
         return Err(bad("chemistry.update_every", "must be ≥ 1"));
     }
@@ -507,9 +642,172 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     Ok(())
 }
 
+/// The checks of `interaction = "table"` (stage H2c).
+/// The stretch of the cells and the turbulent flame speed closure
+/// (stage H5) against the case and the table.
+fn premixed_checks(
+    case: &crate::case::FlowCase,
+    ch: &ChemistrySection,
+    tab: &super::table::Table,
+) -> Result<()> {
+    use super::premixed::{LaminarSpeed, ProgressSource, Stretch};
+    let premixed = tab.header.kind == super::table::TableKind::Premixed;
+    let stretched = tab.header.axes.iter().any(|a| a.name == "karlovitz");
+    let turbulent = case.turbulence.model != crate::turbulence::TurbulenceModel::Laminar;
+    match ch.karlovitz {
+        Some(Stretch::Fixed(k)) if !(k.is_finite() && k >= 0.0) => {
+            return Err(bad(
+                "chemistry.karlovitz",
+                format!("the Karlovitz number must be finite and >= 0, not {k}"),
+            ));
+        }
+        Some(_) if !(premixed && stretched) => {
+            return Err(bad(
+                "chemistry.karlovitz",
+                "the table has no stretch axis: build a premixed table with [table] karlovitz",
+            ));
+        }
+        Some(Stretch::Model(_)) if !turbulent => {
+            return Err(bad(
+                "chemistry.karlovitz",
+                "\"turbulent\" takes the stretch of a turbulence model: give [turbulence] a \
+                 model or a number here",
+            ));
+        }
+        _ => {}
+    }
+    let tfs = &ch.turbulent_flame_speed;
+    if ch.progress_source == ProgressSource::FlameSpeed {
+        if !premixed {
+            return Err(bad(
+                "chemistry.progress_source",
+                "the turbulent flame speed closure needs a premixed table",
+            ));
+        }
+        if !turbulent {
+            return Err(bad(
+                "chemistry.progress_source",
+                "the turbulent flame speed closure needs a turbulence model",
+            ));
+        }
+        if !(tfs.a.is_finite() && tfs.a > 0.0) {
+            return Err(bad(
+                "chemistry.turbulent_flame_speed.a",
+                format!("A must be finite and > 0, not {}", tfs.a),
+            ));
+        }
+        if tfs.laminar_speed == LaminarSpeed::LeadingPoint && !stretched {
+            return Err(bad(
+                "chemistry.turbulent_flame_speed.laminar_speed",
+                "the leading-point speed is the largest speed of stretched flamelets: build the \
+                 table with [table] karlovitz",
+            ));
+        }
+    } else if *tfs != super::premixed::TurbulentFlameSpeedSection::default() {
+        return Err(bad(
+            "chemistry.turbulent_flame_speed",
+            "belongs to progress_source = \"flame-speed\"",
+        ));
+    }
+    Ok(())
+}
+
+fn table_checks(case: &crate::case::FlowCase, ch: &ChemistrySection) -> Result<()> {
+    let Some(path) = &ch.table else {
+        return Err(bad(
+            "chemistry.table",
+            "interaction = \"table\" needs the header file of a flamelet table (`foehn \
+             chemistry table`)",
+        ));
+    };
+    if ch.splitting != Splitting::Lie || ch.passes.is_some() {
+        return Err(bad(
+            "chemistry.splitting",
+            "a table has no reactor to split: leave `splitting` and `passes` out",
+        ));
+    }
+    if ch.flame_speed.is_some() && case.time.is_none() {
+        return Err(bad(
+            "chemistry.flame_speed",
+            "the flame speed is an average over the time of a transient run",
+        ));
+    }
+    let (zn, cn) = ch.table_scalars();
+    for (key, n) in [
+        ("chemistry.mixture_fraction", &zn),
+        ("chemistry.progress", &cn),
+    ] {
+        if !case.scalars.contains_key(n) {
+            return Err(bad(
+                key,
+                format!("the table transports `{n}`: the case needs [scalars.{n}]"),
+            ));
+        }
+    }
+    let tab = super::table::Table::load(std::path::Path::new(path))?;
+    // the species carried by their own equations (stage H4)
+    for (s, n) in &ch.transported {
+        if !case.scalars.contains_key(n) {
+            return Err(bad(
+                "chemistry.transported",
+                format!("`{s}` is carried by `{n}`: the case needs [scalars.{n}]"),
+            ));
+        }
+        let v = &tab.header.variables;
+        if !v.contains(&format!("production_{s}")) || !v.contains(&format!("destruction_{s}")) {
+            return Err(bad(
+                "chemistry.transported",
+                format!(
+                    "the table has no rates of `{s}`: build it with [table] transported_species = [\"{s}\"]"
+                ),
+            ));
+        }
+        if [ch.table_scalars().0, ch.table_scalars().1].contains(n) {
+            return Err(bad(
+                "chemistry.transported",
+                format!("`{n}` already carries Z or C of the table"),
+            ));
+        }
+    }
+    premixed_checks(case, ch, &tab)?;
+    let sp = case.species.as_ref().context("species")?;
+    let names = crate::species::Resolved::of(sp)?.names;
+    let h = &tab.header;
+    let missing: Vec<&str> = h
+        .species
+        .iter()
+        .filter(|s| !names.contains(s))
+        .map(String::as_str)
+        .collect();
+    if !missing.is_empty() || names.len() != h.species.len() {
+        return Err(bad(
+            "species.names",
+            format!(
+                "[species] names must be the species of the table ({}): {}",
+                h.mechanism,
+                h.species.join(", ")
+            ),
+        ));
+    }
+    let p = case.fluid.conditions().pressure;
+    if (p - h.pressure).abs() > 1e-3 * h.pressure {
+        return Err(bad(
+            "chemistry.table",
+            format!(
+                "the table was built at {} Pa, the case runs at {p} Pa",
+                h.pressure
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// The reaction state of a run: the mechanism in the order of the
 /// species of the case, and the rows of the reaction log.
 pub struct Chemistry {
+    /// A premixed table (stage H5): the Karlovitz range and the flame
+    /// speed closure of the last renewal.
+    premixed: Option<(Option<[f64; 2]>, Option<super::table_flow::FlameSpeedStats>)>,
     mech: Mechanism,
     /// For each species of the mechanism its index among the species of
     /// the case (closure last).
@@ -522,6 +820,10 @@ pub struct Chemistry {
     interaction: Interaction,
     edc: EdcSection,
     edm: EdmSection,
+    pasr: PasrSection,
+    /// The species of the chemical time τ_c (mechanism indices; empty:
+    /// every species with Y ≥ 10⁻³), for PaSR and local EDC constants.
+    tc_species: Vec<usize>,
     update_every: usize,
     relaxation: f64,
     /// Steady: the rates and slopes held between renewals (R, S_p per
@@ -564,6 +866,9 @@ pub struct Chemistry {
     /// time of the last one.
     started: u64,
     step_start: f64,
+    /// `interaction = "table"` (stage H2c): the flamelet table of the
+    /// cells.
+    table: Option<Box<super::table_flow::TableLink>>,
 }
 
 /// Balanced splitting: the share of the forced cell steps that may fall
@@ -682,7 +987,9 @@ impl Chemistry {
         let mech = Mechanism::load(&ch.mechanism, None)?;
         // the eddy dissipation model runs on the CPU threads (no stiff
         // integration)
-        let gpu = if case.run.backend == "cpu" || ch.interaction == Interaction::Edm {
+        let gpu = if case.run.backend == "cpu"
+            || matches!(ch.interaction, Interaction::Edm | Interaction::Table)
+        {
             None
         } else {
             Some(super::device::create_gpu(
@@ -694,10 +1001,37 @@ impl Chemistry {
         };
         let sp = case.species.as_ref().context("species")?;
         let names = crate::species::Resolved::of(sp)?.names;
+        let table = match (ch.interaction, &ch.table) {
+            (Interaction::Table, Some(path)) => {
+                let (zn, cn) = ch.table_scalars();
+                Some(Box::new(
+                    super::table_flow::TableLink::new(path, zn, cn, &names, &ch.transported)?
+                        .with_premixed(
+                            ch.karlovitz,
+                            ch.progress_source,
+                            ch.turbulent_flame_speed.clone(),
+                        )?,
+                ))
+            }
+            _ => None,
+        };
         let to_flow = mech
             .species
             .iter()
             .map(|s| names.iter().position(|n| n == s).context("species"))
+            .collect::<Result<Vec<_>>>()?;
+        let tc_species = ch
+            .pasr
+            .species
+            .iter()
+            .map(|s| {
+                mech.species.iter().position(|m| m == s).ok_or_else(|| {
+                    bad(
+                        "chemistry.pasr.species",
+                        format!("`{s}` is not a species of the mechanism `{}`", mech.name),
+                    )
+                })
+            })
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(Self {
             mech,
@@ -709,10 +1043,13 @@ impl Chemistry {
             interaction: ch.interaction,
             edc: ch.edc.clone(),
             edm: ch.edm.clone(),
+            pasr: ch.pasr.clone(),
+            tc_species,
             update_every: ch.update_every,
             relaxation: ch.relaxation,
             held: None,
             last: None,
+            premixed: None,
             fuel: Vec::new(),
             fuel_index: ch
                 .flame_speed
@@ -736,7 +1073,21 @@ impl Chemistry {
                 Splitting::Lie => 1,
             },
             forced: 0,
+            table,
         }))
+    }
+
+    /// Before the first step or iteration of a run that does not continue
+    /// a restart file: a flamelet table (stage H2c) puts its temperature
+    /// and species at the start values of Z and C into the fields.
+    pub fn start(&mut self, fl: &mut crate::simplec::Flow) -> Result<()> {
+        if let Some(tl) = self.table.as_mut() {
+            tl.update(fl, &self.volume, 1.0)?;
+            tl.impose(fl)?;
+            // the sources and diffusivities at the imposed fields
+            tl.update(fl, &self.volume, 1.0)?;
+        }
+        Ok(())
     }
 
     /// The mechanism.
@@ -758,6 +1109,16 @@ impl Chemistry {
         it: usize,
         first: usize,
     ) -> Result<bool> {
+        if self.table.is_some() {
+            let due = it
+                .saturating_sub(first + 1)
+                .is_multiple_of(self.update_every)
+                || self.last.is_none();
+            if due {
+                self.react_table(fl, None, 0.0)?;
+            }
+            return Ok(due);
+        }
         let due = self.held.is_none()
             || it
                 .saturating_sub(first + 1)
@@ -771,6 +1132,9 @@ impl Chemistry {
     /// Integrates every cell over `dt` from the current fields and sets
     /// the sources of the step; `time` is the time at the end of the step.
     pub fn react(&mut self, fl: &mut crate::simplec::Flow, dt: f64, time: f64) -> Result<()> {
+        if self.table.is_some() {
+            return self.react_table(fl, Some(dt), time);
+        }
         if self.interaction != Interaction::Laminar {
             return self.react_turbulent(fl, Some(dt), time);
         }
@@ -871,6 +1235,47 @@ impl Chemistry {
     /// The reactions of a turbulent flame (SF3) from the current fields:
     /// over the step `dt` of a transient run, or the renewal of the held
     /// sources of a steady one (`dt` none, `time` the outer iteration).
+    /// The table at the state of the cells (stage H2c): sources,
+    /// diffusivities, species and temperatures of the next outer
+    /// iteration. `dt` is the step of a transient run (the burning rate is
+    /// recorded once per step, at its last renewal).
+    fn react_table(
+        &mut self,
+        fl: &mut crate::simplec::Flow,
+        dt: Option<f64>,
+        time: f64,
+    ) -> Result<()> {
+        let tl = self.table.as_mut().context("table")?;
+        // a steady run moves the temperatures and species towards the
+        // table's by `relaxation` per renewal
+        let a = if dt.is_some() { 1.0 } else { self.relaxation };
+        let u = tl.update(fl, &self.volume, a)?;
+        self.premixed = (u.karlovitz.is_some() || u.flame_speed.is_some())
+            .then_some((u.karlovitz, u.flame_speed));
+        if let Some(dt) = dt {
+            // one entry per step: the last renewal of the step replaces
+            // the earlier ones
+            if self
+                .fuel
+                .last()
+                .is_some_and(|r| (r.0 - time).abs() <= 1e-12 * time.abs().max(1.0))
+            {
+                self.fuel.pop();
+            }
+            self.fuel.push((time, dt, -u.burning));
+        }
+        self.last = Some(Row {
+            time,
+            heat_release: u.heat_release,
+            production: u.production,
+            steps: [0, 0],
+            cells: self.volume.len(),
+            failed: 0,
+            fine: None,
+        });
+        Ok(())
+    }
+
     fn react_turbulent(
         &mut self,
         fl: &mut crate::simplec::Flow,
@@ -949,14 +1354,53 @@ impl Chemistry {
         let mut fine = None;
         let mut fields: Vec<(String, Vec<f64>)> = Vec::new();
         let out: Vec<CellOut> = match self.interaction {
-            Interaction::Edc => {
+            Interaction::Edc | Interaction::Pasr => {
+                let pasr = self.interaction == Interaction::Pasr;
+                // the chemical time of each hot cell from the formation
+                // rates of its mean state (PaSR and the local EDC
+                // constants, stage H3)
+                let tc: Option<Vec<f64>> = (pasr || self.edc.constants == EdcConstants::Local)
+                    .then(|| {
+                        let prog = self.mech.program();
+                        let active = &self.tc_species;
+                        (0..nc)
+                            .into_par_iter()
+                            .map_init(
+                                || (vec![0.0; nz], vec![0.0; kc::rhs_work_len(n)]),
+                                |(f, work), c| {
+                                    if !hot(c) {
+                                        return f64::INFINITY;
+                                    }
+                                    let pc = p_cell.as_deref().map_or(p, |pc| pc[c]);
+                                    super::edc::chemical_time(
+                                        &prog,
+                                        pc,
+                                        &state[c * nz..(c + 1) * nz],
+                                        active,
+                                        f,
+                                        work,
+                                    )
+                                },
+                            )
+                            .collect()
+                    });
                 let fs: Vec<Option<super::edc::FineStructure>> = (0..nc)
                     .map(|c| {
-                        hot(c)
-                            .then(|| {
-                                super::edc::fine_structure(&self.edc, mu[c] / rho[c], k[c], eps[c])
-                            })
-                            .flatten()
+                        if !hot(c) {
+                            return None;
+                        }
+                        let tcc = tc.as_ref().map_or(f64::INFINITY, |t| t[c]);
+                        if pasr {
+                            super::edc::pasr(&self.pasr, k[c], eps[c], tcc)
+                        } else {
+                            super::edc::fine_structure_at(
+                                &self.edc,
+                                mu[c] / rho[c],
+                                k[c],
+                                eps[c],
+                                tcc,
+                            )
+                        }
                     })
                     .collect();
                 let taus: Vec<f64> = fs.iter().map(|f| f.map_or(0.0, |f| f.tau)).collect();
@@ -1004,11 +1448,35 @@ impl Chemistry {
                     st.tau = [0.0, 0.0];
                 }
                 fine = Some(st);
+                let (frac_name, time_name) = if pasr {
+                    ("reacting_fraction", "residence_time")
+                } else {
+                    ("fine_structure_fraction", "fine_structure_time")
+                };
                 fields.push((
-                    "fine_structure_fraction".into(),
+                    frac_name.into(),
                     fs.iter().map(|f| f.map_or(0.0, |f| f.fraction)).collect(),
                 ));
-                fields.push(("fine_structure_time".into(), taus.clone()));
+                fields.push((time_name.into(), taus.clone()));
+                if pasr {
+                    // τ_mix = C_mix k/ε of the reacting cells
+                    let cm = self.pasr.c_mix;
+                    fields.push((
+                        "mixing_time".into(),
+                        (0..nc)
+                            .map(|c| fs[c].map_or(0.0, |_| cm * k[c] / eps[c]))
+                            .collect(),
+                    ));
+                }
+                if let Some(tc) = &tc {
+                    // ∞ where nothing reacts: written as 0
+                    fields.push((
+                        "chemical_time".into(),
+                        tc.iter()
+                            .map(|&v| if v.is_finite() { v } else { 0.0 })
+                            .collect(),
+                    ));
+                }
                 (0..nc)
                     .into_par_iter()
                     .map(|c| {
@@ -1160,7 +1628,9 @@ impl Chemistry {
                     )
                     .collect()
             }
-            Interaction::Laminar => unreachable!("laminar flames take react_laminar"),
+            Interaction::Laminar | Interaction::Table => {
+                unreachable!("laminar flames take react_laminar, tables react_table")
+            }
         };
         // the sources of the transported species and the heat (W/m³)
         let mut su = vec![vec![0.0; nc]; transported];
@@ -1641,7 +2111,12 @@ impl Chemistry {
                 .collect();
             let dt: f64 = rows.iter().map(|r| r.1).exact_sum();
             let m: f64 = rows.iter().map(|r| r.1 * r.2).exact_sum();
-            let consumed = y[k] - burnt_fuel.unwrap_or(0.0).max(0.0);
+            // a table books its burning rate as fresh mixture (kg/s)
+            let consumed = if self.table.is_some() {
+                1.0
+            } else {
+                y[k] - burnt_fuel.unwrap_or(0.0).max(0.0)
+            };
             if dt > 0.0 && consumed > 0.0 && area > 0.0 {
                 speed = Some(-m / dt / (rho_u * consumed * area));
                 window = Some([from, *t_end]);
@@ -1658,6 +2133,8 @@ impl Chemistry {
             fine_structures: self.last.as_ref().and_then(|r| r.fine),
             failed_cells: self.failed,
             reactor_fallbacks: self.fallbacks(),
+            karlovitz: self.premixed.and_then(|p| p.0),
+            turbulent_flame_speed: self.premixed.and_then(|p| p.1),
         })
     }
 
@@ -1719,6 +2196,11 @@ impl OuterHook for Step<'_> {
     }
 
     fn before_momentum(&mut self, fl: &mut crate::simplec::Flow, k: usize) -> Result<()> {
+        if self.chem.table.is_some() {
+            // the table at each outer iteration: Z and C move within the
+            // step
+            return self.chem.react_table(fl, Some(self.dt), self.time);
+        }
         if k == 1 {
             self.chem.react(fl, self.dt, self.time)?;
         } else {
@@ -1748,8 +2230,8 @@ mod tests {
     }
 
     /// The flame case reads; steady and turbulent runs, a constant density,
-    /// species other than the mechanism's and a broken flame-speed table
-    /// are refused with their codes.
+    /// species other than the mechanism's, a broken flame-speed table and
+    /// an incomplete flamelet-table case are refused with their codes.
     #[test]
     fn chemistry_cases_are_checked() {
         // the checkout may carry CRLF line ends (Windows)
@@ -1840,6 +2322,180 @@ mod tests {
             Some("CHM001")
         );
         assert_eq!(code(&with("passes = 2")).as_deref(), Some("CHM001"));
+        // a flamelet table (H2): its keys only with interaction = "table",
+        // a header file, no reactor splitting and the two scalars
+        assert_eq!(code(&with("table = \"t.json\"")).as_deref(), Some("CHM001"));
+        assert_eq!(code(&with("progress = \"c\"")).as_deref(), Some("CHM001"));
+        assert_eq!(
+            code(&with("interaction = \"table\"")).as_deref(),
+            Some("CHM001")
+        );
+        let table = "interaction = \"table\"\ntable = \"t.json\"";
+        assert_eq!(
+            code(&with(&format!("{table}\nsplitting = \"balanced\""))).as_deref(),
+            Some("CHM001")
+        );
+        assert_eq!(code(&with(table)).as_deref(), Some("CHM001"));
+        // H3: the partially stirred reactor needs a turbulence model, its
+        // keys and the local EDC constants belong to their interactions
+        assert_eq!(
+            code(&with("interaction = \"pasr\"")).as_deref(),
+            Some("CHM003")
+        );
+        let pasr = format!(
+            "{}\n[turbulence]\nmodel = \"k-epsilon\"\n",
+            with("interaction = \"pasr\"\npasr = { c_mix = 0.3 }")
+        );
+        assert_eq!(code(&pasr), None);
+        assert_eq!(
+            code(&with("pasr = { c_mix = 0.3 }")).as_deref(),
+            Some("CHM001")
+        );
+        let bad_mix = format!(
+            "{}\n[turbulence]\nmodel = \"k-epsilon\"\n",
+            with("interaction = \"pasr\"\npasr = { c_mix = 0.0 }")
+        );
+        assert_eq!(code(&bad_mix).as_deref(), Some("CHM001"));
+        assert_eq!(
+            code(&edc_turb.replace(
+                "interaction = \"edc\"",
+                "interaction = \"edc\"\nedc = { constants = \"local\" }"
+            )),
+            None
+        );
+        assert_eq!(
+            code(&with("edc = { constants = \"local\" }")).as_deref(),
+            Some("CHM001")
+        );
+        // H4: a slow species carried by its own scalar belongs to a table
+        assert_eq!(
+            code(&with("transported = { NO = \"nitric_oxide\" }")).as_deref(),
+            Some("CHM001")
+        );
+    }
+
+    /// H5: the stretch of a premixed table and the turbulent flame speed
+    /// closure are checked against the table (its kind, its stretch axis)
+    /// and the turbulence model of the case, and belong to tables only.
+    #[test]
+    fn premixed_keys_are_checked() {
+        use super::super::table::{Axis, Header, Table, TableKind};
+        use super::{ChemistrySection, premixed_checks};
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/flow");
+        let case = CASE.replace("\r\n", "\n");
+        let with = |extra: &str| {
+            case.replace(
+                "min_temperature = 400.0",
+                &format!("min_temperature = 400.0\n{extra}"),
+            )
+        };
+        // the keys belong to interaction = "table"
+        assert_eq!(code(&with("karlovitz = 0.5")).as_deref(), Some("CHM001"));
+        assert_eq!(
+            code(&with("progress_source = \"flame-speed\"")).as_deref(),
+            Some("CHM001")
+        );
+        let laminar = FlowCase::from_toml(&case, &dir).expect("laminar case");
+        let turbulent = FlowCase::from_toml(
+            &format!(
+                "{}\n[turbulence]\nmodel = \"k-epsilon\"\n",
+                with("interaction = \"edc\"")
+            ),
+            &dir,
+        )
+        .expect("turbulent case");
+        let table = |kind: TableKind, stretched: bool| {
+            let mut names = vec!["mixture_fraction", "progress"];
+            if stretched {
+                names.push("karlovitz");
+            }
+            Table {
+                header: Header {
+                    format: "foehncraft.flamelet-table".into(),
+                    version: 1,
+                    kind,
+                    mechanism: "test".into(),
+                    species: vec![],
+                    pressure: 101325.0,
+                    fuel: (vec![], 300.0),
+                    oxidiser: (vec![], 300.0),
+                    progress_weights: vec![],
+                    stoichiometric_mixture_fraction: 0.03,
+                    axes: names
+                        .iter()
+                        .map(|n| Axis {
+                            name: (*n).into(),
+                            values: vec![0.0, 1.0],
+                        })
+                        .collect(),
+                    variables: vec![],
+                    progress_unburnt: vec![],
+                    progress_burnt: vec![],
+                    flamelets: vec![],
+                    laminar_speed: vec![],
+                    laminar_thickness: vec![],
+                    data: String::new(),
+                },
+                data: vec![],
+            }
+        };
+        let section = |keys: &str| -> ChemistrySection {
+            toml::from_str(&format!(
+                "mechanism = \"konnov-h2\"\ninteraction = \"table\"\n{keys}"
+            ))
+            .expect("chemistry section")
+        };
+        let check = |case: &FlowCase, keys: &str, tab: &Table| {
+            premixed_checks(case, &section(keys), tab)
+                .err()
+                .map(|e| diag::of_error(&e).code.to_string())
+        };
+        let stretched = table(TableKind::Premixed, true);
+        let plain = table(TableKind::Premixed, false);
+        let diffusion = table(TableKind::Diffusion, false);
+        // nothing asked: every table and case
+        assert_eq!(check(&laminar, "", &plain), None);
+        assert_eq!(check(&laminar, "", &diffusion), None);
+        // a fixed Karlovitz number: a stretch axis, a finite number >= 0
+        assert_eq!(check(&laminar, "karlovitz = 0.5", &stretched), None);
+        assert_eq!(check(&laminar, "karlovitz = 0.0", &stretched), None);
+        assert_eq!(
+            check(&laminar, "karlovitz = -0.5", &stretched).as_deref(),
+            Some("CHM001")
+        );
+        assert_eq!(
+            check(&laminar, "karlovitz = 0.5", &plain).as_deref(),
+            Some("CHM001")
+        );
+        assert_eq!(
+            check(&laminar, "karlovitz = 0.5", &diffusion).as_deref(),
+            Some("CHM001")
+        );
+        // the stretch of the turbulence: a turbulence model
+        assert_eq!(
+            check(&turbulent, "karlovitz = \"turbulent\"", &stretched),
+            None
+        );
+        assert_eq!(
+            check(&laminar, "karlovitz = \"turbulent\"", &stretched).as_deref(),
+            Some("CHM001")
+        );
+        // the turbulent flame speed: a premixed table and turbulence; the
+        // leading point needs the stretched flamelets; A > 0
+        let fs = "progress_source = \"flame-speed\"";
+        assert_eq!(check(&turbulent, fs, &plain), None);
+        assert_eq!(check(&laminar, fs, &plain).as_deref(), Some("CHM001"));
+        assert_eq!(check(&turbulent, fs, &diffusion).as_deref(), Some("CHM001"));
+        let lp = format!("{fs}\nturbulent_flame_speed = {{ laminar_speed = \"leading-point\" }}");
+        assert_eq!(check(&turbulent, &lp, &stretched), None);
+        assert_eq!(check(&turbulent, &lp, &plain).as_deref(), Some("CHM001"));
+        let a0 = format!("{fs}\nturbulent_flame_speed = {{ a = 0.0 }}");
+        assert_eq!(check(&turbulent, &a0, &plain).as_deref(), Some("CHM001"));
+        // the closure's section without the closure
+        assert_eq!(
+            check(&turbulent, "turbulent_flame_speed = { a = 0.6 }", &plain).as_deref(),
+            Some("CHM001")
+        );
     }
 
     /// Balanced splitting: the forcing of a step is the transport rate of

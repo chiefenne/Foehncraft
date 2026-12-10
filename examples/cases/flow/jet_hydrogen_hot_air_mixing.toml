@@ -1,0 +1,136 @@
+# A cold hydrogen-nitrogen jet into a hot coflow of air, without
+# reactions: the check of the energy equation of a turbulent mixture
+# (stage H3). The burner, mesh and turbulence model of the DLR H3 jet
+# cases (jet_flame_hydrogen_table.toml): fuel 50 % H2 and 50 % N2 by
+# volume at 300 K and 34.8 m/s from a tube of 8 mm, air at 1000 K and
+# 0.2 m/s around it, a 2 degree wedge 0.8 m long. About 4 min on 4 cores.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/jet_hydrogen_hot_air_mixing.toml
+#
+# With equal diffusivities of heat and of every species (Lewis number 1,
+# turbulent Prandtl and Schmidt numbers 0.85) the total enthalpy of a cell
+# is that of its mixture of the two inflows: h = Z h_fuel + (1 - Z) h_air,
+# Z the hydrogen atoms over those of the fuel. The energy equation of the
+# mixture holds that line only if it carries the enthalpy of the species'
+# diffusion, the turbulent part included: without that part the axis
+# came out up to 40 K too hot past the potential core, with it the cells
+# stay within 2 K of the line (8 K at the nozzle lip).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.8, 0.15, 0.01]
+cells = [150, 55, 1]
+segments = { x = [ { to = 0.8, cells = 150, ratio = 10.0 } ], y = [ { to = 0.004, cells = 12, ratio = 1.0 }, { to = 0.00425, cells = 1, ratio = 1.0 }, { to = 0.15, cells = 42, ratio = 18.0 } ] }
+split = [
+  { boundary = "xmin", axis = "y", at = 0.00425, name = "coflow" },
+  { boundary = "xmin", axis = "y", at = 0.004, name = "rim" },
+]
+wedge = 2.0
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-epsilon"
+[turbulence.constants]
+c_epsilon1 = 1.60
+
+# the cold jet spreading into the hot coflow to start
+[energy]
+initial = "1000 - 700*exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x)"
+density = "variable"
+
+[species]
+names = ["H2", "O2", "N2"]
+initial = { mass_fractions = { H2 = "0.06713*exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x)", O2 = "0.23292*(1 - exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x))" } }
+properties = "mixture"
+diffusion = "lewis"
+lewis = 1.0
+turbulent_schmidt = 0.85
+
+# the potential flow of the inlets to start, with k and epsilon of a
+# spreading shear layer
+[initial]
+velocity = [0.2, 0.0, 0.0]
+potential_flow = true
+k = "0.01 + 20*exp(-((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)"
+epsilon = "1 + 1e5*exp(-((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)^3"
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["42.63*max(1 - y/0.004, 0)^(1/7)", 0.0, 0.0]
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.0006
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.06713 }
+
+[boundary.rim]
+type = "wall"
+[boundary.rim.energy]
+heat_flux = 0.0
+
+[boundary.coflow]
+type = "velocity-inlet"
+velocity = [0.2, 0.0, 0.0]
+turbulence_intensity = 0.01
+turbulence_length_scale = 0.005
+[boundary.coflow.energy]
+temperature = 1000.0
+[boundary.coflow.species]
+mass_fractions = { O2 = 0.23292 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+tolerance = 1e-6
+max_iterations = 2000
+log_every = 100
+
+[solver.momentum]
+# 0.35 broke the pressure solve (an indefinite matrix) after 617
+# iterations while the flame spread
+relaxation = 0.25
+
+[verification]
+require_convergence = false
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+wall_csv = false
+lines = [
+  { name = "axis", from = [0.0, 0.0, 0.0], to = [0.8, 0.0, 0.0], points = 801 },
+  { name = "x10D", from = [0.08, 0.0, 0.0], to = [0.08, 0.04, 0.0], points = 201 },
+  { name = "x20D", from = [0.16, 0.0, 0.0], to = [0.16, 0.04, 0.0], points = 201 },
+  { name = "x40D", from = [0.32, 0.0, 0.0], to = [0.32, 0.06, 0.0], points = 201 },
+]

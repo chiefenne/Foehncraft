@@ -10,6 +10,10 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | hydrogen-flames-h0 | [Hydrogen–air flames at the measured speed: the Lund mechanisms, mixture-averaged diffusion and the thermal diffusion of hydrogen](#hydrogen-flames-h0) | H0 (D430–D432) | `mechanism = "konnov-h2"`, `"konnov-nh3"` (PLOG rates), `[species] diffusion = "mixture-averaged"`, `soret`, the consumption speed with the burnt-side fuel |
 | balanced-splitting | [Balanced splitting: a laminar flame that does not depend on the time step](#balanced-splitting) | D438 | `[chemistry] splitting = "balanced"`, `tools/check/chemistry_splitting.py` |
 | hydrogen-cellular-flame-h1 | [A lean hydrogen flame breaks into cells: the thermodiffusive instability with chemistry in every cell](#hydrogen-cellular-flame-h1) | H1 (D430, D433) | a seeded 2D front, `fields_every`, `heat_release_rate`, the planar reference of the same numerics, `splitting = "balanced"` |
+| hydrogen-flamelet-tables-h2 | [Hydrogen flamelet tables: a lean flame in seconds and the DLR H3 jet flame with a diffusion table](#hydrogen-flamelet-tables-h2) | H2 (D360, D364, D365, D433) | `foehn chemistry flamelet`, `foehn chemistry table`, `[table]`, `[chemistry] interaction = "table"`, `table`, `mixture_fraction`, `progress` |
+| hydrogen-nitric-oxide-h4 | [Nitric oxide of a hydrogen jet flame, carried by its own equation with the flamelets' production and destruction](#hydrogen-nitric-oxide-h4) | H4 (D435) | `[table] transported_species`, `[chemistry] transported`, mechanism `konnov-nh3` in a table |
+| hydrogen-lean-premixed-h5 | [A turbulent lean hydrogen slot flame: the stretch of the cells and the leading-point flame speed](#hydrogen-lean-premixed-h5) | H5 (D433) | `[chemistry] karlovitz`, `progress_source = "flame-speed"`, `[chemistry.turbulent_flame_speed]`, fields `karlovitz`, `turbulent_flame_speed` |
+| hydrogen-flashback-h7 | [Lean hydrogen flashes back along a cold wall: the critical gradient of Lewis and von Elbe against a flame with chemistry in every cell](#hydrogen-flashback-h7) | H7 (D436) | `[output] derived = ["flashback"]`, `[output.flashback]`, fields `wall_velocity_gradient`, `flashback_margin`, `foehn chemistry flamelet` (fresh-gas diffusivity, critical gradient) |
 | 351 | [A piloted turbulent jet flame with the eddy dissipation concept and model](#turbulent-flames) | SF3 | `[chemistry] interaction` (`edc`, `edm`), `[chemistry.edc]`, `[chemistry.edm]`, `update_every`, `relaxation`, fields `heat_release_rate`, `fine_structure_fraction`, `fine_structure_time` |
 
 ---
@@ -625,6 +629,488 @@ steps (2 ms) with `temperature`, `heat_release_rate` and every
 [Recipe hydrogen-cellular-flame-h1](../recipes/species.md#hydrogen-cellular-flame-h1),
 cases in the [catalogue](../cases/flow.md), images by
 `python3 -m tools.plot.hydrogen_cellular`.
+
+---
+
+<a id="hydrogen-flamelet-tables-h2"></a>
+## hydrogen-flamelet-tables-h2. Hydrogen flamelet tables: a lean flame in seconds and the DLR H3 jet flame with a diffusion table
+
+<img src="../figures/gallery/hydrogen_table_jet.png" alt="The DLR H3 hydrogen-nitrogen jet flame with a diffusion flamelet table, mirrored about the axis: temperature up to 1890 K around x/D 45, OH mass fraction in a thin sheet along the flame that widens at its tip, and the mixture fraction with the stoichiometric line closing on the axis at x/D 48" width="800" height="600">
+
+A flamelet table moves the chemistry out of the flow: one-dimensional
+flames are solved once, ahead of the run, and the flow transports only the
+mixture fraction Z and a progress variable C and reads the rest from the
+table. Stage H2 brings the three pieces of that path.
+
+**Flamelets.** `foehn chemistry flamelet` (`[flamelet]`) solves a freely
+propagating premixed flame, a premixed counterflow flame at a strain rate
+or a counterflow diffusion flame, with mixture-averaged diffusion and the
+thermal diffusion of H and H₂ or with unity Lewis number. The stoichiometric
+hydrogen–air flame of `konnov-h2` burns at 2.098 m/s (measured
+2.11 ± 0.11 m/s; the same flame in the cells of the flow solver 2.093 m/s,
+[gallery hydrogen-flames-h0](#hydrogen-flames-h0)).
+
+**Tables.** `foehn chemistry table` (`[table]`) builds a premixed table
+(flamelet-generated manifold) from a list of equivalence ratios, or a
+diffusion table from a list of strain rates, continued with the similarity
+scaling of counterflow flames and bisected to extinction, with C = Y_H₂O
+on an axis clustered at both ends, beta-PDF integrals over the
+segregations of Z and of the progress, and a stretch axis for premixed
+flamelets (Karlovitz numbers a δ_L/S_L of counterflow flamelets). The
+values go to a dense `table.bin` next to its header `table.json`. A
+premixed table checks itself: a flame of C alone, with the table's source
+and diffusivity ρD_C, burns at the speed of its detailed flamelet within
+**0.09 %** at every equivalence ratio from 0.4 to 3 (right below; 33 s for
+the 8 flamelets on 4 cloud cores).
+
+<img src="../figures/gallery/hydrogen_table_flamelets.png" alt="Left: the temperature of the unity-Lewis diffusion table over the mixture fraction along the normalised progress, peaking at the stoichiometric mixture fraction 0.304 with 1898 K for the burnt flamelet; right: the laminar burning speed of hydrogen-air over the equivalence ratio, the detailed flamelets and the flame of C alone on top of each other, rising from 0.20 m/s at phi 0.4 to 2.84 m/s at phi 2, the measured point at phi 1 on the curve" width="800" height="320">
+
+**A lean flame in seconds.** `flame_hydrogen_air_phi04_table.toml` is the
+planar lean flame at φ = 0.4 of stage H1 (0.1 mm cells, 20 µs steps) with
+the premixed table in place of chemistry in every cell: it burns at
+**0.2035 m/s against 0.2046 m/s of its flamelet (−0.6 %)** and 0.2044 m/s
+of the flame with chemistry in every cell, in 5 s. The rows of C carry the
+preferential diffusion of the lean flamelets through ρD_C. The temperature
+of each cell is the table's (held rows of the energy equation); the
+first-law ledger books what holding it adds, 4·10⁻⁴ of the heat release
+over the run.
+
+**The DLR H3 jet flame.** `jet_flame_hydrogen_table.toml` is the
+turbulent jet flame of the DLR H3 burner (50 % H₂ and 50 % N₂ by volume
+from an 8 mm tube at 34.8 m/s, Re 10 000, into a coflow of air) as a 2°
+wedge, steady RANS with k-ε (C_ε1 = 1.60), the diffusion table with
+beta PDFs read at the segregations of Z and C from the algebraic balance
+of their variances. 3000 iterations take 5 minutes on 4 cloud cores; over
+the last 500 the axis temperature moves by less than 4 K. The flame closes
+on the axis at x/D 48 (the white line Z_st = 0.304 above); the axis peaks
+at 1894 K at x/D 46. The enthalpy that leaves the wedge, 48.0 W, is the
+heat its fuel releases, 47.4 W (98.7 % of the fuel's lower heating value),
+and what the held table temperatures add, 0.45 W (0.9 %). The
+measurements of the flame are not compared here (their terms of use are
+not stated); stage H3 compares this table with finite-rate closures on the
+same flame.
+
+**Which Lewis number.** The flamelets of the jet's table diffuse every
+species like heat (unity Lewis number), as the turbulent flow mixes Z. With
+mixture-averaged diffusion and Soret the same flamelets burn up to 2317 K,
+**420 K hotter** (the fast hydrogen gathers in the reaction zone, 270 K
+above the adiabatic temperature of the stoichiometric mixture) and are
+extinguished only at **1.7 times** the strain rate (9690 against
+5750 1/s). Read in the jet, whose Z mixes with unity Lewis number, those
+temperatures carried 78 W out of a flame whose fuel releases 48 W: the
+held rows added 60 % of the heat. The lean premixed table keeps its
+mixture-averaged flamelets, since there the flow carries the differential
+diffusion through ρD_C of the same flamelets.
+
+**What it does not do yet.** Unsteady igniting flamelets, a heat-loss
+(enthalpy-deficit) axis and the cross-diffusion of the H radical in the
+progress variable are not built; a flow reads the stretch axis at Ka = 0
+unless `[chemistry] karlovitz` sets it (the Karlovitz number of the
+cells came with stage H5, [hydrogen-lean-premixed-h5](#hydrogen-lean-premixed-h5));
+tables run on one rank on the CPU. In the jet the scaled
+residual of C stays near 3·10⁻² (a few cells at the base of the flame's
+outer edge flip between iterations, by up to 70 K); the hydrogen atoms
+close to 0.15 % of their inflow, since Z and each species are limited
+separately.
+
+[Recipe hydrogen-flamelet-tables-h2](../recipes/species.md#hydrogen-flamelet-tables-h2),
+cases in the [catalogue](../cases/flow.md), images by
+`python3 -m tools.plot.hydrogen_tables`, check
+`python3 tools/check/hydrogen_tables.py`.
+
+---
+
+<a id="hydrogen-turbulent-jets-h3"></a>
+## hydrogen-turbulent-jets-h3. Turbulent hydrogen jet flames with finite-rate chemistry: the partially stirred reactor, local EDC constants and a lifted flame
+
+<img src="../figures/gallery/hydrogen_jet_closures.png" alt="The DLR H3 hydrogen jet flame: the temperature field with the eddy dissipation concept above the axis and the partially stirred reactor below, and the temperature along the axis and across the flame at x/D 20 with four closures; the finite-rate closures burn hotter than the flamelet table and stay below the 2026 K equilibrium of the fuel" width="800" height="547">
+
+A flamelet table (stage H2) assumes that the chemistry is fast and the
+flame thin. Where it is not, the flow carries every species and each cell
+reacts with finite rates under a model of how turbulence mixes the
+reacting gas: the turbulence–chemistry interaction. Stage H3 adds two of
+them for hydrogen and compares them on one flame.
+
+**The partially stirred reactor** (`[chemistry] interaction = "pasr"`).
+A cell reacts in the fraction κ = τ_c/(τ_c + τ_mix) of its mass, the
+fraction whose chemistry is slower than its mixing, over the residence
+time τ* = min(τ_c, τ_mix): where the chemistry is fast the rate goes to the
+mixing rate, where it is slow to the rate of the mean state.
+τ_mix = C_mix k/ε (C_mix = 0.5, the inverse of C_d of the algebraic
+scalar variance), τ_c the chemical time of the slowest active species,
+Y/|dY/dt| (Ferrarotti et al. 2018). `residence = "mixing"` takes τ* =
+τ_mix as Li, Cuoci & Parente (2018).
+
+**Local EDC constants** (`[chemistry.edc] constants = "local"`). The
+eddy dissipation concept with C_τ and C_γ from the Damköhler and turbulent
+Reynolds numbers of each cell (the closed form of the Sandia Fuego theory
+manual of Parente et al. 2016): C_τ = min(0.05774/√(Da (Re_t + 1)), 2.1377),
+C_γ = 0.5 √(Da (Re_t + 1)) within [0.4082, 5]. Where turbulence is weak
+and the chemistry slow, the fine structures grow and live longer than
+with the standard constants.
+
+**Two fixes of the energy of steady reacting mixtures.** Building the
+stage showed that a steady run with finite-rate chemistry booked the
+reaction heat of one iteration against the species of the next (now the
+species are solved before the energy), and that the mixture energy left
+out the enthalpy that turbulent diffusion carries with the species (the
+h-form correction read the molecular diffusivities only). A cold
+hydrogen–nitrogen jet into hot air without reactions
+(`jet_hydrogen_hot_air_mixing.toml`) shows the second: every mixed cell
+must lie on the mixing line of its two inflows; it now does within 9 K
+(1.4 K on average), 40 K off before. With the fixes the EDC jet below
+stays under the equilibrium temperature of its fuel (2111 K before, the
+bound 2026 K). They move the methane jet flame of
+[gallery 351](#turbulent-flames) too.
+
+**The DLR H3 jet flame, four closures.** The flame of stage H2 (50 % H₂
+and 50 % N₂ from an 8 mm tube at 34.8 m/s, Re 10 000, into slow air) with
+one mesh (2° wedge, 150 × 55 cells), one turbulence model (k-ε, C_ε1 =
+1.60) and konnov-h2 in every cell (11 species, unity Lewis number) above:
+the table puts the axis peak at 1894 K at x/D 46, the eddy
+dissipation concept at 1957 K at x/D 50, the partially stirred reactor
+(C_mix 0.1) at 1935 K at x/D 50, the EDC with local constants at
+1962 K at x/D 47 (its rates move by a tenth per iteration,
+`chemistry.relaxation = 0.1`: with 0.2 its heat release swings and the
+hydrogen atoms close only to 1.6 %). Each finite-rate run burns its
+fuel inside the domain (the reaction heat of the first-law ledger within
+0.3 % of the lower heating value of the hydrogen that enters, 48.0 W),
+closes its hydrogen atoms to 0.4 % or better and stays below 2026 K, the hottest
+equilibrium of the fuel with air. The finite-rate closures burn hotter
+than the table, whose flamelets carry the strain of the jet: across the
+flame at x/D 20 the table peaks at 1580 K, the partially stirred
+reactor at 1730 K, the EDC at 1820 K and 1860 K (local constants);
+the local constants also widen the flame on its air side, where the
+turbulence is weak and their fine structures grow. Each run
+takes 3000 iterations from a spreading jet; over the last 500 the EDC
+axis moves by 10 K at most (33 K with the local constants).
+
+**C_mix.** With the default C_mix 0.5 the partially stirred reactor
+lets this flame go out. Where the chemistry is fast, its rate becomes the
+mixing rate, (Y* − Y)/τ_mix = 2 (ε/k)(Y* − Y): half the rate of the eddy
+dissipation model, too slow to hold the flame at the rim of the tube in a
+steady run, and the heat release falls to nothing within 300 iterations
+(with τ* = τ_mix as Li et al., within 100). The case takes C_mix 0.1; the
+default stays 0.5 (D361; the maintainer's choice of 2026-12-10).
+
+**The lifted flame of Cabra.** A cold jet of 25 % H₂ and 75 % N₂ at
+107 m/s into the hot products of a lean hydrogen–air flame (1045 K) does
+not burn at its nozzle: the jet entrains the hot coflow and the mixture
+ignites by itself downstream, about 10 jet diameters from the nozzle
+(Cabra et al. 2002). Its base is set by the chemistry of autoignition,
+not by a flame that runs upstream, so a closure that only mixes cannot
+lift it. Here the partially stirred reactor (default C_mix 0.5) lifts it: the
+flame base, the first cell where the OH mass fraction reaches 2·10⁻⁴,
+stands at 5.7 D from iteration 500 on (the same cell at 500, 1000, 1250
+and 1500 iterations), about half the measured height (judged within 5 to
+15 D); the jet ignites in its shear layer once it has taken up enough of
+the hot coflow, and the flame closes on the axis near x/D 35 (axis peak
+1508 K at x/D 40). Hydrogen atoms to 0.13 %, first law to 0.25 %. The
+core of the fuel jet (131 m/s at 305 K) reaches Mach 0.37, above the 0.3
+of the low-Mach form (ENE004); it leaves at the pressure of the coflow,
+so its density holds.
+
+<img src="../figures/gallery/hydrogen_lifted_flame.png" alt="The lifted hydrogen jet flame of Cabra et al. in a vitiated coflow with the partially stirred reactor, mirrored about the axis: temperature above, OH mass fraction below; the flame base stands at 5.7 jet diameters, the measured one at about 10" width="800" height="550">
+
+**Settings that matter.** The coflow of the DLR H3 burner moves at
+0.2 m/s, so k spans seven decades between the shear layer and the coflow:
+the default relative tolerance of a steady turbulence solve (10⁻²) does
+not solve the coflow's k at all, and it sinks to its positivity floor
+(TURB002); `[solver.turbulence] tolerance = 1e-6` cures it. A steady jet
+started from the potential flow of its inlets needs more than 4000
+iterations to grow; the cases start from a spreading jet (`[initial]`
+expressions). See [pitfalls](../pitfalls.md#jet-flames-coflow).
+
+**What it does not do yet.** The measurements of both flames are not
+compared (their terms of use are not stated): the jet compares closures
+with each other and with the table, the lifted flame its lift-off height
+alone. Transported PDF methods and conditional moment closure, unsteady
+flamelets and LES come later. Reactors in every cell above 600 K cost:
+each finite-rate jet takes about an hour on two threads of a 4-core
+cloud machine (next to other runs), against 5 minutes with the table;
+most of it goes to the reactors of the about 4000 hot cells (of 8250),
+renewed every iteration.
+
+[Recipe hydrogen-turbulent-jets-h3](../recipes/species.md#hydrogen-turbulent-jets-h3),
+cases in the [catalogue](../cases/flow.md), images by
+`python3 -m tools.plot.hydrogen_jets`, check
+`python3 tools/check/hydrogen_jets.py`.
+
+---
+
+<a id="hydrogen-nitric-oxide-h4"></a>
+## hydrogen-nitric-oxide-h4. Nitric oxide of a hydrogen jet flame, carried by its own equation with the flamelets' production and destruction
+
+<img src="../figures/gallery/hydrogen_nox_jet.png" alt="The DLR H3 hydrogen-nitrogen jet flame mirrored about its axis, NO in ppm by volume: above the axis the NO carried by its own transport equation, rising along the flame to a red core of 33 ppm on the axis around x/D 50 and fading downstream; below the axis the NO read from the flamelet table, a similar but lower band up to 26 ppm; the white stoichiometric line closes on the axis at x/D 48. Below, the two along the axis with the temperature: the carried NO lags the table's up to x/D 40, passes it at the tip of the flame and falls below it again past x/D 80" width="1200" height="760">
+
+A hydrogen flame has no carbon, so its NO comes from the nitrogen of the
+air: the thermal (Zeldovich) route, the N₂O route and the NNH route.
+These form NO far more slowly than the flame burns: in a steady flamelet
+NO is still growing where the temperature has long reached its peak, and
+a flamelet table that is read for NO gives the NO the gas would have if it
+had stayed in that flamelet. Stage H4 carries NO by a transport equation
+of its own instead (Ihme & Pitsch 2008, *Phys. Fluids* 20, 055110): the
+table holds, at every point of every flamelet, the production ω⁺ and the
+destruction ω⁻ of NO, each summed over the reactions that make and use it
+at that state, integrated over the PDFs like the source of C. The flow
+gives the scalar the production as it is and the destruction scaled by
+the ratio of the carried to the table's NO, S = ω̃⁺/ρ̄ + (ω̃⁻/ρ̄) Y/Ỹ_table,
+the destruction implicit in Y, with the diffusivity of Z.
+
+**The table.** `table_hydrogen_nitrogen_nox_konnov.toml` is the diffusion
+table of stage H2 with the hydrogen–ammonia mechanism of the Lund group
+(konnov-nh3, 35 species with the nitrogen chemistry) and
+`transported_species = ["NO"]`. The nitrogen chemistry leaves the
+flamelets as they are: 1898.2 K at 10 1/s, as with konnov-h2, and
+extinction between the same strain rates (5750 and 6000 1/s); 4 minutes
+on 4 cloud cores.
+
+**The jet.** `jet_flame_hydrogen_nox_table.toml` is the DLR H3 jet flame
+of stage H2 with that table and `[chemistry] transported = { NO =
+"nitric_oxide" }`. Its flame is that of konnov-h2 (axis peak 1894 K at
+x/D 46 in both runs, heat release 47.8 against 47.4 W). The carried NO
+lags the table's along the first half of the flame, where the gas has not
+been hot long, passes it at the tip, where the slow, hot gas on the axis
+has stayed longer than in any flamelet (33 ppm by volume at x/D 50
+against 26 ppm read from the table), and falls below it again downstream,
+where the table's leaner flamelets still hold more NO than the gas brought
+from the flame. The emission index, the NO over the hydrogen that
+crosses the end of the domain, is 0.66 g NO per kg H₂ after 3000
+iterations (0.63 after 2500: cells at the base of the flame flip between
+iterations by up to 80 K, as in the table jet of stage H2, and the NO they
+make moves with them). The scalar stays non-negative to 3·10⁻⁴ of its peak
+(a few cold cells at the rim, the undershoot of the convection scheme).
+
+**What it does not do yet.** The measured NO of the DLR H3 flame is not
+compared: the terms of use of the data are not stated. The routes are not
+told apart (all reactions that make or use NO are in ω⁺ and ω⁻), there is
+no fuel NO yet (an ammonia fuel needs a non-adiabatic table), no NO as a
+step after a converged flow (D118) and no NO₂ or N₂O of their own; the
+radiation that cools the far field of a real flame, and so its NO, is
+left out, as in stage H2.
+
+[Recipe hydrogen-nitric-oxide-h4](../recipes/species.md#hydrogen-nitric-oxide-h4),
+cases in the [catalogue](../cases/flow.md), image by
+`python3 -m tools.plot.hydrogen_nox`, check
+`python3 tools/check/hydrogen_nox.py`.
+
+---
+
+<a id="hydrogen-lean-premixed-h5"></a>
+## hydrogen-lean-premixed-h5. A turbulent lean hydrogen slot flame: the stretch of the cells and the leading-point flame speed
+
+<img src="../figures/gallery/hydrogen_slot_flame.png" alt="Three panels of the plane turbulent hydrogen slot flame at phi 0.5, mirrored about its symmetry plane, 70 mm downstream of the slot. Top: the temperature, a dark cone of fresh gas at 298 K entering from the left between y = -5 and 5 mm inside yellow burnt gas at about 1650 K, with the mean flame front of three source models: the closure with the leading-point speed closes on the axis at 38 mm (white line), with the unstretched speed at 49 mm (dashed blue), the table's own source at 24 mm (dotted green). Middle: the turbulent flame speed of the closure in the flame brush, rising from about 0.3 m/s at the lip to 1.4 to 1.6 m/s along the outer edge of the brush and around the tip. Bottom: the Karlovitz number of the cells in the brush, below 0.12 everywhere, highest along the shear layer near the slot" width="800" height="1011">
+
+A lean hydrogen flame burns faster when it is stretched: hydrogen
+diffuses faster than heat (its Lewis number is below one), so a curved or
+strained front gathers fuel and heats up where it bulges towards the fresh
+gas. A turbulent lean hydrogen flame therefore runs well ahead of what the
+speed of its planar flame predicts. Stage H5 brings three pieces for
+turbulent premixed flames with a flamelet table:
+
+- **the Karlovitz number of the cells** (`[chemistry] karlovitz =
+  "turbulent"`): the stretch K_t = Γ_K ε/k of the turbulence of each cell
+  by the intermittent turbulent net flame stretch model of Meneveau &
+  Poinsot (1991, *Combust. Flame* 86:311), whose efficiency Γ_K lets only
+  the eddies larger than about 0.4 δ_L strain the flame; the table of
+  stage H2 with a stretch axis is read at Ka = K_t δ_L/S_L for the
+  temperature, the species and the density;
+- **the turbulent flame speed closure** (`progress_source =
+  "flame-speed"`) of Zimont (2000, *Exp. Therm. Fluid Sci.* 21:179) for the
+  source of C, ρ_u S_T |∇c̃| (C_b − C_u) with S_T = A u'^¾ S_L^½ α_u^−¼
+  l_t^¼, A = 0.52;
+- **the leading-point speed** (`laminar_speed = "leading-point"`): as the
+  laminar speed of the closure the largest consumption speed of the
+  stretched flamelets at the cell's mixture, S_L,max (Lipatnikov & Chomiak
+  2005, *Prog. Energy Combust. Sci.* 31:1; Venkateswaran et al. 2011,
+  *Combust. Flame* 158:1602): the thermodiffusive correction of D433.
+
+**The table.** `table_hydrogen_stretched_konnov.toml` of stage H2: lean
+flamelets at φ 0.4 to 0.8 at Ka 0 (freely propagating) and 0.3, 1 and 3
+(premixed counterflow), mixture-averaged diffusion with Soret. At φ = 0.5
+the consumption speed rises from S_L = 0.474 m/s to 0.517, 0.602 and
+0.718 m/s; S_L,max = 0.718 m/s is 1.51 times S_L.
+
+**The flame.** `slot_flame_hydrogen_lean_table.toml` is a plane slot
+burner of 10 mm (the half of it, with a symmetry plane), fresh
+hydrogen–air at φ = 0.5 entering at 10 m/s with 10 % turbulence of 1 mm
+eddies, beside a lip of 0.5 mm a coflow of the burnt gas of the same
+mixture at 2 m/s that holds the flame, steady RANS with k–ε, 240 × 45
+cells, 2000 iterations. With the leading-point speed the mean front
+c̃ = 0.5 closes on the axis 38 mm downstream of the slot; its length
+gives a global consumption speed (inflow velocity times half-width over
+front length) of 1.30 m/s, 5.7 % below the closure's own S_T along the
+front (1.37 m/s on average). S_T reaches 1.58 m/s in the brush,
+3.3 times S_L (2.2 times S_L,max). With the unstretched speed the
+flame is longer (tip at 49 mm, 1.01 m/s): the leading-point flame
+burns 1.28 times as fast, where the S_L^½ of the closure gives
+√(0.718/0.474) = 1.231. With the table's own source of C (the flamelets'
+laminar source at the mean C) the front closes at 24 mm; that run
+does not settle into a steady state: its heat release keeps swinging
+between 82 and 91 W over the last thousand iterations, also with the
+chemistry relaxed four times more strongly (`relaxation = 0.05`).
+
+The turbulence of this burner is weak for the flame: Ka of the cells
+stays below 0.12 (u' ≈ 1 m/s, eddies of 1 mm against δ_L = 0.43 mm and
+the strain efficiency of eddies that small), so the table is read close to
+its unstretched flamelets; the leading-point speed, which takes the
+fastest flamelet whatever the local stretch, is what makes the flame
+faster. The ledger closes: the reaction heat 86.27 W against 85.80 W of
+the inflowing hydrogen's heating value, the hydrogen atoms within 6·10⁻⁵
+of their inflow. The closure's own heat line (the formation enthalpies of
+the flamelets per unit of C it makes) is 3.2 % higher: a cell read at a
+higher Karlovitz number burns up to the burnt bound of a stretched
+flamelet, which holds more H₂O than complete burning of the fresh mixture
+(2.6 % more at Ka 0.3 at this φ), and that C is trimmed back where the gas
+flows on into cells read at less stretch.
+
+**What it does not do yet.** A swirl burner with measured fields (the TU
+Delft burner of the plan), a heat-loss axis of the table for flames near
+cooled walls, the cross-diffusion of H in the progress variable (D433),
+the leading-point speed at the leading edge of a PDF of Z (it is taken at
+the cell's mean Z), unsteady RANS or LES of the flame brush; no measured
+comparison of this flame (there is no measured counterpart, it is a model
+demonstration). Tables run on one rank on the CPU.
+
+[Recipe hydrogen-lean-premixed-h5](../recipes/species.md#hydrogen-lean-premixed-h5),
+case in the [catalogue](../cases/flow.md), image by
+`tools/plot/hydrogen_premixed.py`, check `python3 tools/check/hydrogen_premixed.py`.
+
+---
+
+<a id="hydrogen-flashback-h7"></a>
+## hydrogen-flashback-h7. Lean hydrogen flashes back along a cold wall: the critical gradient of Lewis and von Elbe against a flame with chemistry in every cell
+
+<img src="../figures/gallery/hydrogen_flashback_tube.png" alt="The lean hydrogen flame in the cold 4 mm tube at 1, 2, 4 and 6 ms, mirrored about the axis and coloured by temperature: at 0.35 m/s, the criterion's critical velocity, the flame curves into the flow and its edges near the wall lead it upstream from 5.4 to 3.3 mm; at 1.4 m/s the flow carries it downstream; below, the leading point over time for 0.35, 0.7 and 1.4 m/s, the 0.7 m/s flame standing still at 5.7 mm" width="761" height="749">
+
+A premixed flame can run upstream into its premixer along a wall, where
+the flow is slow. Stage H7 brings the classic criterion as a field of the
+walls and a flame with chemistry in every cell that does it:
+
+- **the derived field `flashback`** writes on every wall the velocity
+  gradient of the flow at the wall, g_w = |τ_w|/μ (u_τ²/ν of the viscous
+  sublayer under a wall function), and its margin g_w/g_c to the critical
+  gradient of Lewis & von Elbe (1943, *J. Chem. Phys.* 11:75),
+  g_c = S_L/δ_p = S_L²/(Pe_p α) with the penetration distance
+  δ_p = Pe_p α/S_L and Pe_p = 10, the tube burner correlation
+  Pe_flow = Pe_flame²/80 (Kalantari & McDonell 2017, *Prog. Energy
+  Combust. Sci.* 61:249): below 1 the criterion expects flashback;
+- **`foehn chemistry flamelet`** prints the thermal diffusivity of the
+  fresh gas and g_c of a freely propagating flame. Lean hydrogen–air at
+  φ = 0.5 (`flamelet_hydrogen_air_phi05_konnov.toml`): S_L = 0.474 m/s,
+  α = 31.9 mm²/s, g_c = 705 1/s.
+
+**The tube.** `flashback_hydrogen_tube_konnov.toml` puts this mixture
+into a cold tube of 4 mm (wall at 298 K, a 2° wedge, 30 × 180 cells of
+0.067 mm, 6.5 across the flame's thermal thickness of 0.43 mm) with the
+parabolic profile of a developed laminar flow, chemistry in every cell
+(konnov-h2, mixture-averaged diffusion with Soret, balanced splitting) and
+a flat flame front at 6 mm to start. In this tube the wall gradient is
+8 U/D, so the criterion's critical bulk velocity is U_c = g_c D/8 =
+0.35 m/s. The derived field gives 8 U/D on the wall at the inflow within
+0.03 %.
+
+**What the flame does.** At the criterion's critical velocity the flame
+does not stand still: within 2 ms it curves into the flow, its centre
+falls behind and its edge 0.5 to 0.8 mm from the wall leads; the edge burns
+at 1.5 to 1.8 times S_L against the fresh gas and reaches 1667 K, above
+the adiabatic 1644 K, because hydrogen diffuses into the curved edge
+faster than heat leaves it (Lewis number about 0.3). The whole flame runs
+upstream at a steady 0.42 m/s. At four times the criterion's gradient
+(1.4 m/s) it is carried downstream at 0.85 m/s. At twice the criterion's gradient
+(0.7 m/s) the leading point stands still at 5.7 mm from 2 to 6 ms, within
+one cell (0.07 mm): the critical velocity of the resolved flame is about
+0.7 m/s, twice the criterion's. The criterion would
+need Pe_p ≈ 5 in place of 10 to give this limit: a criterion built on
+the planar speed S_L is not conservative for lean hydrogen. This is the
+known trouble of the criterion with hydrogen; the literature finds Lewis
+number and stretch effects at the flame's leading edge that S_L does not
+carry (for example the FGM study of arXiv 2406.09727 with preferential
+diffusion), and measured flashback limits of lean hydrogen in tubes are
+graphical only in the sources we could read.
+
+**Use it.** For a premixer: the cold flow with `derived = ["flashback"]`
+and g_c from the flamelet, the walls coloured by the margin, and for lean
+hydrogen a margin well above 1 (here the flame needed twice the
+criterion's gradient). Turbulent boundary layers need higher gradients
+still (Fine 1957, NACA TN 3977: about three times the laminar ones for
+hydrogen): give the critical gradient directly there.
+
+**What it does not do yet.** Turbulent flashback (LES, D436 later), the
+measured flashback limits of a burner, a criterion with the flame's
+stretch (the leading-point speed of stage H5 in place of S_L), heated
+walls and the adverse pressure gradient ahead of a flame in a confined
+duct; one mesh only (6.5 cells across the thermal thickness).
+
+[Recipe hydrogen-flashback-h7](../recipes/species.md#hydrogen-flashback-h7),
+cases in the catalogue ([flow](../cases/flow.md), [chemistry](../cases/chemistry.md)),
+image by `tools/plot/hydrogen_flashback.py`, check
+`python3 tools/check/hydrogen_flashback.py`.
+
+---
+
+<a id="hydrogen-supersonic-h6"></a>
+## hydrogen-supersonic-h6. Supersonic hydrogen: the combustor of Burrows and Kurkov
+
+<img src="../figures/gallery/supersonic_hydrogen_burrows_kurkov.png" alt="The supersonic hydrogen combustor of Burrows and Kurkov: temperature and OH mass fraction along the 35.6 cm duct; the hydrogen layer on the lower wall burns in its mixing layer with the hot Mach 2.44 air from the lip on" width="800" height="465">
+
+Hydrogen enters a Mach 2.44 stream of hot vitiated air (1270 K) through a
+slot of 4 mm parallel to the lower wall, at the speed of sound and 254 K.
+No flame holder: the hot air heats the mixing layer until the hydrogen
+ignites by itself (the measured onset lies near 18 cm behind the lip),
+and the layer burns on to the exit. Burrows & Kurkov (1973, NASA TM X-2828) measured the total
+temperature, the Mach number and the composition across the exit; the
+NASA NPARC Alliance Validation Archive keeps the geometry, the inflow
+states and the exit profiles (a work of the United States government).
+
+The run puts together what step 33 and the hydrogen stages built: the
+all-speed solver with the coupled algorithm and the hybrid flux, k-ω SST
+with automatic wall treatment, konnov-h2 (11 species) on the compressible
+density of the mixture, and the partially stirred reactor of stage H3 in
+every cell (all are above 600 K) with C_mix 0.1, as the DLR H3 jet of
+stage H3. The hydrogen comes from its plenum: a total-pressure inlet at
+1.93 bar and 307 K that the slot chokes (a velocity inlet at Mach 1 is no
+boundary condition: with its pressure from the cells the slot pumped
+itself up to 146 bar). 13 992 cells, 3000 iterations, about 40 minutes on
+two threads of a cloud machine; hydrogen atoms close to 0.1 %, the first
+law to 5·10⁻⁴.
+
+<img src="../figures/gallery/supersonic_hydrogen_exit.png" alt="Exit profiles of the Burrows and Kurkov combustor: total temperature, Mach number and the mole fractions of hydrogen and water across the duct, computed against the measurements" width="800" height="280">
+
+**At the exit** (above): below 1.5 cm, in the hydrogen layer, the
+computed total temperature, Mach number and mole fractions follow the
+measurements. The hot layer lies where it was measured, its peak total
+temperature at 1.8 cm (measured 1.9 cm), but it is 10 % cooler, 2684 K against 2984 K (judged within 15 %;
+the first draft of the band, 10 %, was set before any run), and
+its water peaks at 0.47 (measured 0.53 at 2.2 cm). Above it the
+measured freestream reads 2390 to 2420 K and an H₂O mole fraction of
+0.39, where the inflow state of the archive (1270 K at Mach 2.44) has a
+total temperature of 2253 K with the thermo of konnov-h2 and 0.359: the inflow is taken as the archive gives it, not
+fitted. **Ignition** comes too early: the first cell above 3500 °R
+(1944 K, the criterion of the archive's study) lies 7.5 cm behind the
+lip, where the measured onset is 18 cm and the archive's own computation
+14 cm; OH forms from 1 cm on, in the wake of the lip, which holds the
+flame. With the default C_mix 0.5 (a run of 2000 iterations) no cell
+reaches 1944 K before the exit and the peak total temperature is 18 %
+low.
+
+**On a finer mesh** (28 926 cells, `--scale 1.0`, 3000 iterations, about
+an hour on four threads) the numbers hold: ignition at 7.8 cm, the exit
+peak total temperature 2697 K at 2.0 cm (−9.6 %), the water peak 0.47 at
+1.8 cm. The 10 % shortfall is the model's, not the mesh's.
+
+**What it does not do yet.** The ignition delay of the lip wake (the
+reactor's mixing time sets it, not the chemistry alone); the finer mesh
+is shown, not judged;
+no compressibility corrections of the turbulence model; steady RANS
+only, one rank on the CPU. The other cases of the plan
+for stage H6, the supersonic lifted flame of Cheng et al. (1994) and a
+hydrogen explosion in a closed vessel, come later.
+
+[Recipe hydrogen-supersonic-h6](../recipes/species.md#hydrogen-supersonic-h6),
+case in the [catalogue](../cases/flow.md), images by
+`python3 -m tools.plot.supersonic_hydrogen`, check
+`python3 tools/check/supersonic_hydrogen.py`.
 
 ---
 

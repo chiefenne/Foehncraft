@@ -840,10 +840,15 @@ pub struct OutputSection {
     /// heat values, stage 7), turbulence-features (with a turbulence model:
     /// the invariant features of D166), cell-diagnostics (the mass
     /// imbalance and the worst face quality of each cell, to find where a
-    /// run has trouble).
+    /// run has trouble), flashback (the wall velocity gradient and its
+    /// margin to boundary layer flashback, with `[output.flashback]`).
     pub derived: Vec<crate::derived::Derived>,
     /// Reference values of the pressure coefficient and the Nusselt number.
     pub reference: crate::derived::ReferenceValues,
+    /// The critical velocity gradient of boundary layer flashback for the
+    /// derived field `flashback` (stage H7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flashback: Option<crate::derived::FlashbackValues>,
     /// The turning zone (`zone` of an `[[mrf]]` or `[[sliding]]` table) whose
     /// frame the relative velocity of every cell is taken in (D183); default:
     /// each turning zone in its own frame, the rest in the fixed one.
@@ -879,6 +884,7 @@ impl Default for OutputSection {
             coefficients: None,
             derived: Vec::new(),
             reference: Default::default(),
+            flashback: None,
             frame: None,
             machines: Vec::new(),
             statistics: None,
@@ -3551,6 +3557,21 @@ pub fn run_steered(
         // steady turbulent flames (SF3): the reaction sources renewed every
         // `update_every` outer iterations
         let mut chem = crate::chemistry::flow::Chemistry::of(&case, &geo.cell_volume)?;
+        // steady finite-rate chemistry (stage H3): the species before the
+        // energy, whose heat release is linear in them
+        if let Some(ch) = chem.as_ref()
+            && ch.interaction() != crate::chemistry::edc::Interaction::Table
+            && let Some(sc) = fl.scalars.as_mut()
+        {
+            sc.set_species_before_energy(true);
+        }
+        // a flamelet table (stage H2c): the start fields take the table's
+        // temperature and species at their Z and C
+        if let Some(ch) = chem.as_mut()
+            && case.run.restart.is_none()
+        {
+            ch.start(&mut fl)?;
+        }
         // the tables of the run are written as it goes (D425): a restart
         // keeps the rows up to its first iteration
         let suffix = level.map_or(String::new(), |l| format!("_level{l}"));
@@ -4499,12 +4520,11 @@ pub fn run_steered(
                     "chemistry {} ({}): heat release {:.4e} W",
                     s.mechanism, s.interaction, s.heat_release
                 ));
-                if let Some(f) = &s.fine_structures {
-                    lg.line(&format!(
-                        "fine structures: {} cells, tau* {:.3e} … {:.3e} s, largest gamma* {:.3}, \
-                         {} cells at max_fine_fraction",
-                        f.cells, f.tau[0], f.tau[1], f.fraction_max, f.clipped
-                    ));
+                if let Some(line) = s.fine_structure_line() {
+                    lg.line(&line);
+                }
+                if let Some(line) = s.premixed_line() {
+                    lg.line(&line);
                 }
                 if let Some(d) = ch.finding() {
                     lg.warn(&format!("{}: {}", d.code, d.message));

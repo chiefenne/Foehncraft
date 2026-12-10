@@ -1,0 +1,32 @@
+# A premixed hydrogen-air flamelet table with a stretch axis (stage H2):
+# lean flamelets from phi 0.4 to 0.8 in a premixed counterflow at
+# Karlovitz numbers Ka = a delta_L/S_L of 0.3, 1 and 3 (the strain rate a
+# of each flamelet from the speed S_L and thermal thickness delta_L of the
+# unstretched flame), mixture-averaged diffusion with Soret, progress
+# variable C = Y_H2O, and beta-PDF integrals over the segregations of Z
+# and of the progress. About 8 minutes on 4 cores.
+#
+#   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_hydrogen_stretched_konnov.toml
+#
+# Lean hydrogen flames burn faster when stretched (their Lewis number is
+# below one): the consumption speed of the phi 0.4 flamelets rises to
+# about 1.1, 1.5 and 1.9 times S_L at Ka 0.3, 1 and 3, that of phi 0.6 to
+# 1.05, 1.14 and 1.27 times. A flow reads the table at Ka = 0 (the
+# unstretched flame) unless `[chemistry] karlovitz` gives a number or the
+# stretch of the turbulence of each cell (stage H5, the turbulent slot
+# flame flow/slot_flame_hydrogen_lean_table.toml).
+
+[table]
+mechanism = "konnov-h2"
+kind = "premixed"
+fuel = { H2 = 1.0 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+fuel_temperature = 298.0
+oxidiser_temperature = 298.0
+progress_variable = { H2O = 1.0 }
+equivalence_ratios = [0.4, 0.5, 0.6, 0.8]
+karlovitz = [0.3, 1.0, 3.0]
+width = 0.02
+soret = true
+mixture_fraction_segregation = [0.0, 0.01, 0.03, 0.1, 0.3, 1.0]
+progress_segregation = [0.0, 0.05, 0.2, 0.5, 1.0]

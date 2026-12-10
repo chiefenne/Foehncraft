@@ -178,6 +178,13 @@ struct TurbField {
     prt: f64,
     /// d_n per boundary face.
     dn: Vec<f64>,
+    /// ρ Γ per face with the turbulent part of the current turbulence, as
+    /// the solve of the species takes it (a species of a mixture with the
+    /// energy equation in a turbulent flow; empty otherwise), for the
+    /// h-form correction of the mixture, which carries the enthalpy of the
+    /// turbulent diffusion of the species with it
+    /// ([`Scalars::species_turbulent_gamma`]).
+    gamma_turbulent: Vec<f64>,
 }
 
 /// `[boundary.<name>.scalar.<scalar>]`: the condition of a scalar on a
@@ -1391,6 +1398,21 @@ pub struct Scalars {
     /// (1/s) of the density levels k = n, n − 1, with which the species
     /// rows store ρY conservatively (empty: none).
     species_storage: Option<Vec<[f64; 2]>>,
+    /// Passive scalars whose diffusivities a flamelet table sets (the
+    /// mixture fraction, the progress variable and the slow species of a
+    /// table, stages H2c and H4): [`Self::set_passive_density`] leaves
+    /// them alone. Their rows store ρφ as every passive scalar does.
+    conservative: Vec<String>,
+    /// Steady runs: the species rows solved without under-relaxation (a
+    /// flamelet table holds them at its mass fractions through a stiff
+    /// source; under-relaxed, the source of an unconverged iteration would
+    /// be κ (1 − α) times the change of the table, stage H2c).
+    unrelaxed_species: bool,
+    /// Steady runs: the species before the energy equation (stage H3:
+    /// steady finite-rate chemistry, whose heat release is linear in the
+    /// species of the energy refresh and must take the fractions this
+    /// iteration's rows convert to; see [`Self::set_species_before_energy`]).
+    species_before_energy: bool,
     /// S_u and S_p of the species rows with that storage, per field.
     storage_bufs: BTreeMap<usize, (Buf, Buf)>,
     /// The pseudo-time coefficient ρ c_p V/Δτ_P per cell of the energy
@@ -1399,6 +1421,9 @@ pub struct Scalars {
     pub(crate) energy_pseudo: Option<Buf>,
     /// ρΓ = 0 per face: the face values of the species' convection alone.
     zero_faces: Option<Buf>,
+    /// Scratch per face and per boundary face for the turbulent face
+    /// diffusivities of the species ([`Scalars::species_turbulent_gamma`]).
+    turbulent_scratch: Option<(Buf, Buf)>,
     /// The gradient and the limiter of one species per cell and the face
     /// coefficients (c_P, c_N, b) of its convection, for the face
     /// composition of the face density ([`Scalars::species_face_molar`]):
@@ -1656,6 +1681,7 @@ impl Scalars {
                         PrandtlModel::KaysCrawford => th::KC_PRT_INF,
                     },
                     dn: dn.clone(),
+                    gamma_turbulent: Vec::new(),
                 }
             };
             let a: Vec<f64> = rules
@@ -1812,9 +1838,13 @@ impl Scalars {
             fog_sink: None,
             shock_mass: None,
             species_storage: None,
+            conservative: Vec::new(),
+            unrelaxed_species: false,
+            species_before_energy: false,
             storage_bufs: BTreeMap::new(),
             energy_pseudo: None,
             zero_faces: None,
+            turbulent_scratch: None,
             face_scratch: None,
         };
         let cells: Vec<[f64; 3]> = geo.cell_centroid[..nc].to_vec();
@@ -1896,9 +1926,11 @@ impl Scalars {
 
     /// The fields in the order a step solves them, which is the order of
     /// its residuals ([`ScalarResiduals`]): a transient mixture with the
-    /// energy equation solves its species first and the energy last.
+    /// energy equation, and a steady one with finite-rate chemistry
+    /// ([`Self::set_species_before_energy`]), solves its species first and
+    /// the energy last.
     fn solve_order(&self, transient: bool) -> Vec<usize> {
-        let species_first = transient
+        let species_first = (transient || self.species_before_energy)
             && self.fields.iter().any(|f| f.energy.is_some())
             && self
                 .species
@@ -2065,6 +2097,13 @@ impl Scalars {
         // the h-form of a species mixture (D150 for mixtures): the fractions,
         // the species' face diffusivities and the standard heat of reaction
         // of this solve's start
+        Self::species_turbulent_gamma(
+            &mut self.fields,
+            self.species.as_deref(),
+            &mut self.turbulent_scratch,
+            dev,
+            turb,
+        )?;
         let mut mix_h = self.mixture_enthalpy(dev, tr)?;
         if let Some(mx) = mix_h.as_mut() {
             self.species_face_flux(dev, mass_flux, mx)?;
@@ -2106,7 +2145,8 @@ impl Scalars {
             .species
             .as_deref()
             .map_or_else(Vec::new, |s| s.fields.clone());
-        let species_first = tr
+        let unrelaxed_species = self.unrelaxed_species;
+        let species_first = (tr || self.species_before_energy)
             && self.fields.iter().any(|f| f.energy.is_some())
             && self
                 .species
@@ -2117,6 +2157,13 @@ impl Scalars {
         for idx in order {
             if species_first && Some(idx) == energy_ix {
                 refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)?;
+                Self::species_turbulent_gamma(
+                    &mut self.fields,
+                    self.species.as_deref(),
+                    &mut self.turbulent_scratch,
+                    dev,
+                    turb,
+                )?;
                 let mut mix_h = self.mixture_enthalpy(dev, tr)?;
                 if let Some(mx) = mix_h.as_mut() {
                     self.species_face_flux(dev, mass_flux, mx)?;
@@ -2147,7 +2194,11 @@ impl Scalars {
             let extra_buf = self.extra_su;
             let f = &mut self.fields[idx];
             let s = f.settings.clone();
-            let alpha = s.alpha(tr);
+            let alpha = if unrelaxed_species && species_ix.contains(&idx) {
+                1.0
+            } else {
+                s.alpha(tr)
+            };
             // the heat-flux mode in a domain whose temperature no boundary
             // fixes: the steady rows alone are singular (all flux
             // conditions), and the Krylov solver stalls on them; the
@@ -3186,6 +3237,85 @@ impl Scalars {
         Ok(Some(out))
     }
 
+    /// The face diffusivities ρΓ of the species of a mixture with the
+    /// energy equation in a turbulent flow, with the turbulent part of the
+    /// current turbulence as their solves take it (D135), for the h-form
+    /// correction of the mixture ([`MixtureEnthalpy::diff`]). The working
+    /// `gamma` of a species does not hold it there: the mixture refresh
+    /// puts the molecular values back after every solve, and the
+    /// correction then missed the enthalpy that the turbulent diffusion of
+    /// the species carries (a hydrogen jet at 300 K into air at 1000 K
+    /// left its mixing line by up to 40 K on the axis, a turbulent hydrogen
+    /// flame ran 190 K above its equilibrium temperature). A function of
+    /// the current state, so that a restart continues bit for bit.
+    fn species_turbulent_gamma(
+        fields: &mut [Field],
+        species: Option<&crate::species::Link>,
+        scratch: &mut Option<(Buf, Buf)>,
+        dev: &mut dyn FlowDevice,
+        turb: Option<TurbCoupling>,
+    ) -> Result<()> {
+        let on = fields
+            .iter()
+            .find_map(|f| f.energy.as_deref())
+            .is_some_and(|e| e.mix_on);
+        let Some(sp) = species else {
+            return Ok(());
+        };
+        let ix = &sp.fields;
+        let (Some(tc), true) = (turb, on) else {
+            for &i in ix {
+                fields[i].turb.gamma_turbulent.clear();
+            }
+            return Ok(());
+        };
+        let Some(first) = ix.first() else {
+            return Ok(());
+        };
+        let (g, b) = match *scratch {
+            Some(x) => x,
+            None => {
+                let f = &fields[*first];
+                let nf = dev.download(f.gamma)?.len();
+                let nb = dev.download(f.bc_b)?.len();
+                let x = (dev.alloc(nf)?, dev.alloc(nb)?);
+                *scratch = Some(x);
+                x
+            }
+        };
+        for &i in ix {
+            let f = &fields[i];
+            dev.scalar_turb_faces(&ScalarTurbOps {
+                mu: tc.mu,
+                mu_eff: tc.mu_eff,
+                gamma0: f.turb.gamma0,
+                wall: tc.wall,
+                fq: f.turb.fq,
+                bc_a: f.bc_a,
+                prt: (f.turb.prt_model, f.turb.prt),
+                gamma: g,
+                bc_b: b,
+            })?;
+            if let (Some(y_plus), true) = (tc.y_plus, f.turb.law != thermal::NONE) {
+                dev.scalar_wall_faces(&ScalarWallOps {
+                    y_plus,
+                    mu: tc.mu,
+                    gamma0: f.turb.gamma0,
+                    fq: f.turb.fq,
+                    bc_a: f.bc_a,
+                    law: f.turb.law,
+                    prt: f.turb.prt,
+                    y_floor: tc.y_floor,
+                    gamma: g,
+                    bc_b: b,
+                    t_plus: None,
+                })?;
+            }
+            fields[i].turb.gamma_turbulent = dev.download(g)?;
+        }
+        Ok(())
+    }
+
     /// With `properties = "mixture"` and the energy equation: what the
     /// h-form correction of the mixture takes ([`MixtureEnthalpy`]), from
     /// the mixture of the last refresh, the old levels of the fractions in
@@ -3237,7 +3367,13 @@ impl Scalars {
         let nf = sp.dgeo.len();
         let mut diff = Vec::with_capacity(sp.fields.len());
         for &i in &sp.fields {
-            let g = dev.download(self.fields[i].gamma)?;
+            // with its turbulent part, as its last solve had it
+            let kept = &self.fields[i].turb.gamma_turbulent;
+            let g = if kept.len() == nf {
+                kept.clone()
+            } else {
+                dev.download(self.fields[i].gamma)?
+            };
             diff.push(if g.len() == nf {
                 g.iter().zip(&sp.dgeo).map(|(g, d)| g * d).collect()
             } else {
@@ -3861,7 +3997,7 @@ impl Scalars {
             .as_deref()
             .map_or_else(Vec::new, |s| s.fields.clone());
         for (i, f) in self.fields.iter().enumerate() {
-            if f.energy.is_some() || species.contains(&i) {
+            if f.energy.is_some() || species.contains(&i) || self.conservative.contains(&f.name) {
                 continue;
             }
             let Some(g) = f.kin_gamma.as_deref() else {
@@ -4353,6 +4489,107 @@ impl Scalars {
             e.reaction_heat = Some(heat);
             e.reaction_linear = None;
         }
+        Ok(())
+    }
+
+    /// Sets the mass fractions of the transported species per cell (in
+    /// the order of [`crate::species::Link`], one vector per species) and
+    /// refreshes the mixture (stage H2c: the start fields of a flamelet
+    /// table).
+    pub(crate) fn set_species_cells(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        y: &[Vec<f64>],
+    ) -> Result<()> {
+        let idx: Vec<usize> = self
+            .species
+            .as_deref()
+            .map(|s| s.fields.clone())
+            .unwrap_or_default();
+        anyhow::ensure!(
+            idx.len() == y.len(),
+            "mass fractions of {} species, the mixture transports {}",
+            y.len(),
+            idx.len()
+        );
+        for (&i, v) in idx.iter().zip(y) {
+            anyhow::ensure!(v.len() == self.nc, "mass fractions: one value per cell");
+            dev.upload(self.fields[i].phi, v)?;
+        }
+        refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)
+    }
+
+    /// Marks the passive scalars `names` as set by a flamelet table (stage
+    /// H2c): their face diffusivities stay those the table gives.
+    pub(crate) fn set_conservative(&mut self, names: Vec<String>) {
+        self.conservative = names;
+    }
+
+    /// Solves the species rows of a steady run without under-relaxation
+    /// (stage H2c: species held at a flamelet table by a stiff source).
+    pub(crate) fn set_unrelaxed_species(&mut self, on: bool) {
+        self.unrelaxed_species = on;
+    }
+
+    /// Solves the species of a steady run before its energy equation, as a
+    /// transient run does (stage H3). The heat release of steady
+    /// finite-rate chemistry is linear in the species, q = A + Σ B_j Y_j,
+    /// taken with the fractions of the energy refresh: solved after the
+    /// species, they are those the implicit rows of this iteration convert
+    /// to. With the energy first they were the fractions of the renewal
+    /// itself, and the heat that of the renewal state: larger by
+    /// (a_P + ρ V κ)/a_P than the conversion of the rows while the iterate
+    /// moves. With the fast fine structures of hydrogen (κ near 10⁵ 1/s)
+    /// a steady EDC jet flame ran 300 K above its adiabatic temperature and
+    /// released four times the heat of its fuel before settling.
+    pub(crate) fn set_species_before_energy(&mut self, on: bool) {
+        self.species_before_energy = on;
+    }
+
+    /// The cell values of the transported scalar `name` (stage H2c).
+    pub(crate) fn field_cells(&self, dev: &mut dyn FlowDevice, name: &str) -> Result<Vec<f64>> {
+        let f = self
+            .fields
+            .iter()
+            .find(|f| f.name == name)
+            .with_context(|| format!("no transported scalar `{name}`"))?;
+        dev.download(f.phi)
+    }
+
+    /// Sets the cell values of the transported scalar `name` (stage H2c:
+    /// the start progress variable of a flamelet table).
+    pub(crate) fn set_field_cells(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        name: &str,
+        v: &[f64],
+    ) -> Result<()> {
+        let f = self
+            .fields
+            .iter()
+            .find(|f| f.name == name)
+            .with_context(|| format!("no transported scalar `{name}`"))?;
+        anyhow::ensure!(v.len() == self.nc, "`{name}`: one value per cell");
+        dev.upload(f.phi, v)
+    }
+
+    /// Sets the molecular face diffusivity ρΓ (kg/(m s), one value per
+    /// face) of the transported scalar `name` (stage H2c: the diffusivity
+    /// of a flamelet table); the turbulent part is added to it in each
+    /// solve as to the diffusivity of the case.
+    pub(crate) fn set_field_gamma(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        name: &str,
+        g: &[f64],
+    ) -> Result<()> {
+        let f = self
+            .fields
+            .iter()
+            .find(|f| f.name == name)
+            .with_context(|| format!("no transported scalar `{name}`"))?;
+        dev.upload(f.turb.gamma0, g)?;
+        dev.upload(f.gamma, g)?;
         Ok(())
     }
 
@@ -5338,6 +5575,7 @@ impl Scalars {
                 PrandtlModel::KaysCrawford => th::KC_PRT_INF,
             },
             dn: dn.clone(),
+            gamma_turbulent: Vec::new(),
         };
         let cap0: Vec<f64> = mat_cell
             .iter()
@@ -7686,10 +7924,23 @@ pub(crate) fn summaries_on(
                 largest = largest.max(x.abs());
                 out -= x;
             }
-            if let Some((_, iface, src_held, robin)) = held {
+            if let Some((mask, iface, src_held, robin)) = held {
+                // the reaction heat of the held cells (the temperatures a
+                // flamelet table holds, H2c), as the balance books it
+                let react_held: f64 = formation
+                    .as_deref()
+                    .or(reaction.as_deref())
+                    .filter(|r| r.len() >= mask.len())
+                    .map_or(0.0, |r| {
+                        r.iter()
+                            .zip(mask)
+                            .filter(|(_, h)| **h)
+                            .map(|(q, _)| *q)
+                            .exact_sum()
+                    });
                 // less what the held cells store when their temperature
                 // moves (the skin swing)
-                let h = held_b + iface + src_held - held_stored;
+                let h = held_b + iface + src_held + react_held - held_stored;
                 bal.held = Some(h);
                 largest = largest.max(h.abs());
                 out += h;

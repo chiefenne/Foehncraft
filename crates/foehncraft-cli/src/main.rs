@@ -344,6 +344,14 @@ enum ChemistryCmd {
     /// The chemical equilibrium of the mixture of a reactor case file at
     /// its enthalpy (adiabatic flame) or its temperature, and its pressure.
     Equilibrium(EquilibriumArgs),
+    /// Solve a one-dimensional laminar flame of a case file (`[flamelet]`):
+    /// free or burner premixed, strained premixed or counterflow diffusion
+    /// (stage H2); write the profile as CSV.
+    Flamelet(FlameletArgs),
+    /// Build a flamelet table of a case file (`[table]`): premixed (FGM)
+    /// or diffusion (FPV), laminar or over presumed beta PDFs (stage H2);
+    /// write `<output>.json` and `<output>.bin`.
+    Table(TableArgs),
 }
 
 #[derive(Subcommand)]
@@ -426,6 +434,25 @@ struct ReactorArgs {
     /// CSV file of the trace (default: the case file with `.csv`).
     #[arg(long)]
     csv: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct FlameletArgs {
+    /// Flamelet case file (TOML with `[flamelet]`).
+    case: PathBuf,
+    /// CSV file of the profile (default: output/<case name>/flamelet.csv).
+    #[arg(long)]
+    csv: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct TableArgs {
+    /// Table case file (TOML with `[table]`).
+    case: PathBuf,
+    /// Header file of the table (default: output/<case name>/table.json;
+    /// the values go next to it as .bin).
+    #[arg(long)]
+    output: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -815,6 +842,26 @@ fn main() {
                 case: Some(a.case),
                 reactor: None,
                 csv: a.csv,
+            },
+            out,
+        ),
+        Command::Chemistry {
+            chemistry: ChemistryCmd::Flamelet(a),
+        } => typed::<tools::chemistry::Flamelet>(
+            tools::chemistry::FlameletInput {
+                case: Some(a.case),
+                flamelet: None,
+                csv: a.csv,
+            },
+            out,
+        ),
+        Command::Chemistry {
+            chemistry: ChemistryCmd::Table(a),
+        } => typed::<tools::chemistry::Table>(
+            tools::chemistry::TableInput {
+                case: Some(a.case),
+                table: None,
+                output: a.output,
             },
             out,
         ),

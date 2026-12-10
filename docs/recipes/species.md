@@ -10,6 +10,10 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | hydrogen-flames-h0 | [Burn hydrogen or ammonia with mixture-averaged diffusion](#hydrogen-flames-h0) |
 | balanced-splitting | [Make a laminar flame independent of the time step](#balanced-splitting) |
 | hydrogen-cellular-flame-h1 | [Let a lean hydrogen flame grow cells](#hydrogen-cellular-flame-h1) |
+| hydrogen-flamelet-tables-h2 | [Build a hydrogen flamelet table and run a flame with it](#hydrogen-flamelet-tables-h2) |
+| hydrogen-nitric-oxide-h4 | [NOx from a hydrogen burner with a flamelet table](#hydrogen-nitric-oxide-h4) |
+| hydrogen-lean-premixed-h5 | [Run a turbulent lean hydrogen flame with a stretched table and the leading-point flame speed](#hydrogen-lean-premixed-h5) |
+| hydrogen-flashback-h7 | [Check a premixer for flashback](#hydrogen-flashback-h7) |
 | 351 | [Model a turbulent flame with the eddy dissipation concept or model](#turbulent-flames) |
 
 ---
@@ -469,6 +473,532 @@ default ε of 1 % of a field's range the reconstruction passes the tail of
 water in the cold gas ahead of the front (range 0.1, so ε = 10⁻³), and
 water dipped to −1.4·10⁻⁵ by 40 ms. Strictly bounded it stays at zero, at
 the same cost and burning speed.
+
+---
+
+<a id="hydrogen-flamelet-tables-h2"></a>
+## hydrogen-flamelet-tables-h2. Build a hydrogen flamelet table and run a flame with it
+
+**Solve one flamelet first.** `foehn chemistry flamelet` solves a
+one-dimensional flame from a `[flamelet]` file: `kind = "free"` (freely
+propagating premixed), `"counterflow-premixed"` at a `strain_rate` or
+`"counterflow-diffusion"` (fuel against oxidiser at a `strain_rate`). Diffusion is
+mixture-averaged, with the thermal diffusion of H and H₂ (`soret = true`),
+or `transport = "unity-lewis"`:
+
+    target/release/foehn chemistry flamelet examples/cases/chemistry/flamelet_hydrogen_air_konnov.toml
+
+It prints the speed, the peak temperature and the element drift and
+writes the profile to `output/<case name>/flamelet.csv` (`--csv` another file); `[flamelet.check]` turns them into a pass or fail
+(here 2.098 m/s within [2.00, 2.22], measured 2.11 ± 0.11 m/s).
+
+**Build the table.** `foehn chemistry table` takes a `[table]` file and
+writes `table.json` (the header: axes, names, the flamelets' numbers) and
+`table.bin` (the values) to `output/<case name>/` (`--output` another header file):
+
+```toml
+[table]
+mechanism = "konnov-h2"
+kind = "premixed"                    # or "diffusion"
+fuel = { H2 = 1.0 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+progress_variable = { H2O = 1.0 }    # C = Y_H2O
+equivalence_ratios = [0.4, 0.5, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0]
+# karlovitz = [0.3, 1.0, 3.0]        # a stretch axis (premixed)
+mixture_fraction_segregation = [0.0, 0.01, 0.03, 0.1, 0.3, 1.0]
+progress_segregation = [0.0, 0.1, 0.4, 1.0]
+
+[table.check]
+fgm_flame_speed = 0.03               # a flame of C alone, relative
+```
+
+A premixed table runs a freely propagating flamelet at every equivalence
+ratio. A diffusion table (`kind = "diffusion"`, `strain_rates = [...]`)
+runs counterflow flamelets from the first strain rate upwards, each started
+from the last one scaled by the similarity of counterflow flames, and
+bisects between the last burning and the first extinguished strain rate to
+the extinction strain. The segregation axes (variance over its largest
+value) give beta-PDF integrals for turbulent flows; leave them out for a
+laminar table.
+
+    target/release/foehn chemistry table examples/cases/chemistry/table_hydrogen_premixed_konnov.toml
+    target/release/foehn chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_konnov.toml
+
+**Choose the Lewis number.** Premixed laminar flames: mixture-averaged
+with Soret, so the table carries the preferential diffusion of lean
+hydrogen. Turbulent diffusion flames: `transport = "unity-lewis"`, since
+the flow mixes Z and the species alike. Mixture-averaged flamelets of the
+DLR H3 fuel burn up to 420 K hotter than unity-Lewis ones; read in a flow
+that mixes Z with unity Lewis number, they carried 60 % more heat out of
+the jet than its fuel releases.
+
+**Read it in a flow.** Two transported scalars and one key:
+
+```toml
+[scalars.mixture_fraction]
+initial = 0.0116026
+bounds = [0.0, 1.0]
+[scalars.progress]
+initial = "0.10366*0.5*(1 + tanh((x - 0.004)/0.0003))"
+bounds = [0.0, 0.2]
+
+[chemistry]
+mechanism = "konnov-h2"              # the table's mechanism
+interaction = "table"
+table = "../../../output/table_hydrogen_premixed_konnov/table.json"
+# mixture_fraction = "mixture_fraction"   # the scalars' names (defaults)
+# progress = "progress"
+relaxation = 0.2                     # steady runs: temperature and species
+```
+
+The diffusivities of Z (λ/c_p) and C (ρD_C) come from the table, the
+`diffusivity` of the scalars is not used. Give every inlet a value of Z
+and C (`[boundary.<name>.scalar.<name>]`). The species of the case are the
+table's; the temperature is the table's, held in the energy rows, and the
+first-law ledger books what holding it adds ("held cells"; a few per mille
+on a good case). Start fields above the burnt bound of a cell's Z are put
+on its burnt flamelet: `initial = 1.0` for the progress starts a diffusion
+flame burning everywhere. With a turbulence model the segregations follow
+from the algebraic balance of the variances (C_d = 2, the turbulent
+Prandtl numbers of the scalars).
+
+    target/release/foehn flow examples/cases/flow/flame_hydrogen_air_phi04_table.toml --out output/flame_table
+    target/release/foehn flow examples/cases/flow/jet_flame_hydrogen_table.toml --out output/jet_table
+
+**If the steady run diverges.** Lower `[chemistry] relaxation` (0.2 for the
+jet) and `[solver.momentum] relaxation` (0.5). A closed outer boundary
+(slip wall) far out converges better than an open one. Judge the run by
+the axis temperature between two field writes and the heat ledger, not by
+the residual of C alone, which stays near 10⁻² where cells at the edge of
+the flame flip between iterations.
+
+**Check it.** `python3 tools/check/hydrogen_tables.py` builds the tables,
+runs both flames and judges the numbers (`--full` adds the stretched
+table); the pictures:
+
+    python3 -m tools.plot.hydrogen_tables docs/figures/gallery target/hydrogen-tables-check
+
+[Gallery hydrogen-flamelet-tables-h2](../gallery/species.md#hydrogen-flamelet-tables-h2).
+
+---
+
+<a id="hydrogen-turbulent-jets-h3"></a>
+## hydrogen-turbulent-jets-h3. Run a turbulent hydrogen jet flame with finite-rate chemistry
+
+Use finite-rate chemistry with a turbulence–chemistry interaction where a
+flamelet table does not hold: ignition and lift-off, slow chemistry (NO,
+stage H4), mixtures a table does not span. Every species is transported
+and every cell above `min_temperature` runs a reactor.
+
+**Choose the closure.**
+
+```toml
+[chemistry]
+mechanism = "konnov-h2"
+interaction = "pasr"        # or "edc"
+min_temperature = 600.0     # no reactor below (hydrogen-air does not ignite within the residence times)
+relaxation = 0.2            # the reaction rates move a fifth of the way per iteration
+update_every = 1            # renew the rates every iteration
+[chemistry.integrator]
+rtol = 1e-4                 # 1e-6 takes about five times the reactor steps
+atol = 1e-10
+[chemistry.pasr]
+c_mix = 0.1                 # tau_mix = C_mix k/eps; default 0.5, which lets the DLR H3 jet go out (gallery)
+# residence = "mixing"      # tau* = tau_mix (Li, Cuoci & Parente 2018); default "shorter" = min(tau_c, tau_mix)
+# species = ["H2", "O2"]    # the species of the chemical time; default: all above 1e-3
+```
+
+For the eddy dissipation concept with constants of each cell:
+
+```toml
+[chemistry]
+interaction = "edc"
+[chemistry.edc]
+constants = "local"         # C_tau and C_gamma from Da and Re_t of each cell (Parente et al. 2016)
+```
+
+The fields `chemical_time`, `mixing_time`, `residence_time` and
+`reacting_fraction` (PaSR) show where the chemistry or the mixing sets
+the rate.
+
+**Run the DLR H3 jet.**
+
+    target/release/foehn flow examples/cases/flow/jet_flame_hydrogen_pasr.toml --out output/jet_flame_hydrogen_pasr
+    target/release/foehn flow examples/cases/flow/jet_flame_hydrogen_edc.toml --out output/jet_flame_hydrogen_edc
+    target/release/foehn flow examples/cases/flow/jet_flame_hydrogen_edc.toml --out output/jet_flame_hydrogen_edc_local --set 'chemistry.edc.constants="local"' --set chemistry.relaxation=0.1
+
+Each runs 3000 iterations, about an hour on two threads of a 4-core
+cloud machine (the table jet of stage H2: 5 minutes). Each writes the axis and three radial lines
+(`line_axis.csv`, `line_x10D.csv`, …) and its first law in the log
+(`balance` lines and the final energy check).
+
+**Run the lifted flame.**
+
+    target/release/foehn flow examples/cases/flow/lifted_flame_hydrogen_cabra_pasr.toml --out output/lifted_flame_hydrogen_cabra_pasr
+
+The lift-off height: the first axial position where the OH mass fraction
+reaches 2·10⁻⁴ (the measured flame lifts about 10 jet diameters).
+
+**Steady jets in slow coflows.** Two settings decide whether such a run
+converges:
+
+```toml
+# k spans many decades between the shear layer and a slow coflow: solve it tightly
+[solver.turbulence]
+tolerance = 1e-6
+max_iter = 200
+
+# start from a spreading jet, not from the potential flow of the inlets
+[initial]
+velocity = ["0.2 + 34.8*exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x)", 0.0, 0.0]
+k = "6e-6 + 20*exp(-((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)"
+epsilon = "4.8e-7 + 1e5*exp(-1.5*((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)^3"
+```
+
+Run `foehn flow`, not `foehn run`; a steady variable-density run cannot
+restart, so give it its iterations in one go and look at it after 2000.
+
+**Check it.**
+
+    python3 tools/check/hydrogen_jets.py
+
+It builds foehn, runs the tests of the closures, the cold jet into hot
+air, the diffusion table and the five jet runs, judges each (burns its
+fuel, axis below the equilibrium bound, hydrogen atoms, lift-off between
+5 and 15 D) and draws the two pictures; about 4 hours on 4 cloud cores,
+one PASS or FAIL line per step, ending in `ALL 13 STEPS PASSED`.
+
+See the [gallery hydrogen-turbulent-jets-h3](../gallery/species.md#hydrogen-turbulent-jets-h3)
+and [pitfalls](../pitfalls.md#jet-flames-coflow).
+
+---
+
+<a id="hydrogen-nitric-oxide-h4"></a>
+## hydrogen-nitric-oxide-h4. NOx from a hydrogen burner with a flamelet table
+
+**Build the table with nitrogen chemistry.** NO needs a mechanism that
+carries the nitrogen routes: `konnov-nh3` (the Lund hydrogen–ammonia
+mechanism, 35 species) has the thermal, N₂O and NNH routes; `konnov-h2`
+has none. Name the slow species in the table:
+
+```toml
+[table]
+mechanism = "konnov-nh3"
+kind = "diffusion"
+transport = "unity-lewis"
+transported_species = ["NO"]    # adds production_NO and destruction_NO
+# fuel, oxidiser, strain_rates, segregations: as in stage H2
+```
+
+    target/release/foehn chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_nox_konnov.toml
+
+Each flamelet point gets the production (the reactions that make NO) and
+the destruction (those that use it) at its own state, in kg/m³/s,
+integrated over the PDFs like the source of C.
+
+**Carry NO in the flow.** A scalar for the mass fraction of NO, zero at
+every inlet, and one key:
+
+```toml
+[scalars.nitric_oxide]
+initial = 0.0
+bounds = [0.0, 1.0]
+turbulent_prandtl = 0.85
+
+[chemistry]
+mechanism = "konnov-nh3"
+interaction = "table"
+table = "../../../output/table_hydrogen_nitrogen_nox_konnov/table.json"
+transported = { NO = "nitric_oxide" }
+
+[boundary.xmin.scalar.nitric_oxide]
+value = 0.0
+```
+
+The scalar's diffusivity is that of Z from the table; its `diffusivity`
+is not used. The result has both: `nitric_oxide` is the carried NO,
+`Y_NO` the NO read from the table at each cell.
+
+    target/release/foehn flow examples/cases/flow/jet_flame_hydrogen_nox_table.toml --out output/jet_flame_hydrogen_nox_table
+
+**Read the result.** Give NO in ppm by volume (Y_NO W/W_NO, with the
+mixture's molar mass W; the closure species N₂ is not written, it is
+1 − Σ Y) or as an emission index, the NO over the fuel through the outlet
+(g NO per kg H₂); the image and the index:
+
+    python3 -m tools.plot.hydrogen_nox output/img output
+
+Expect the carried NO below the table's where the gas has only just burnt
+and above it where hot gas lingers (the tip of a jet flame, a recirculation
+zone): NO keeps growing as long as the gas stays hot. Judge the run by the
+emission index between two field writes (`output.fields_at`), not by the
+scalar's residual, which stalls with that of C where cells at the edge of
+the flame flip between iterations; in the DLR H3 jet the index still moves
+by 4 % between iterations 2500 and 3000.
+
+**Not yet.** Fuel NO of ammonia (needs a non-adiabatic table), the routes
+told apart, NO after a converged flow (D118); measured NO of the DLR
+flames is not compared (their terms of use are not stated).
+
+**Check it.** `python3 tools/check/hydrogen_nox.py` builds both tables,
+runs the jet with konnov-h2 and with NO and judges the numbers.
+
+[Gallery hydrogen-nitric-oxide-h4](../gallery/species.md#hydrogen-nitric-oxide-h4).
+
+---
+
+<a id="hydrogen-lean-premixed-h5"></a>
+## hydrogen-lean-premixed-h5. Run a turbulent lean hydrogen flame with a stretched table and the leading-point flame speed
+
+**Build a premixed table with a stretch axis.** Lean hydrogen burns
+faster when stretched; the table needs flamelets at several Karlovitz
+numbers Ka = a δ_L/S_L besides the unstretched ones:
+
+```toml
+[table]
+mechanism = "konnov-h2"
+kind = "premixed"
+progress_variable = { H2O = 1.0 }
+equivalence_ratios = [0.4, 0.5, 0.6, 0.8]
+karlovitz = [0.3, 1.0, 3.0]    # premixed counterflow flamelets at these Ka
+soret = true
+```
+
+    target/release/foehn chemistry table examples/cases/chemistry/table_hydrogen_stretched_konnov.toml
+
+About 9 minutes on 4 cores. The JSON answer lists the consumption speed
+of every flamelet: at φ = 0.5 it rises from 0.474 m/s unstretched to
+0.517, 0.602 and 0.718 m/s at Ka 0.3, 1 and 3.
+
+**Read the table at the stretch of the turbulence.** With a turbulence
+model, one key gives every cell the Karlovitz number of its turbulence
+(ITNFS, Meneveau & Poinsot 1991), at which the table is read for the
+temperature, the species and the density:
+
+```toml
+[chemistry]
+mechanism = "konnov-h2"
+interaction = "table"
+table = "../../../output/table_hydrogen_stretched_konnov/table.json"
+karlovitz = "turbulent"          # or a number: the whole flow at one stretch
+```
+
+**Give C the turbulent flame speed.** A laminar flamelet's source of C,
+read at the mean C of a RANS cell, does not know how fast the turbulent
+brush moves. The closure of Zimont gives C the source ρ_u S_T |∇c̃| with
+S_T = A u'^¾ S_L^½ α_u^−¼ l_t^¼; for lean hydrogen take as S_L the
+leading-point speed, the fastest stretched flamelet at the cell's mixture:
+
+```toml
+[chemistry]
+progress_source = "flame-speed"
+
+[chemistry.turbulent_flame_speed]
+laminar_speed = "leading-point"  # or "unstretched" (S_L of the Ka = 0 flamelet)
+# a = 0.52                       # Zimont's constant
+```
+
+    target/release/foehn flow examples/cases/flow/slot_flame_hydrogen_lean_table.toml --out output/slot_flame_hydrogen_lean_table
+
+About 6 minutes on 4 cores for 2000 iterations of the plane slot flame
+(10 800 cells).
+
+**Read the result.** The fields `turbulent_flame_speed` (S_T of the
+closure, zero outside the brush), `karlovitz` and `heat_release_rate`
+come with the others; the log's chemistry block gives the largest S_T and
+S_T/S_L. Measure the flame by its mean front c̃ = 0.5: the global
+consumption speed is the inflow velocity times the slot half-width over
+the length of that front, and should come close to the closure's S_T on
+it. The picture of the three source models:
+
+    python3 -m tools.plot.hydrogen_premixed output/img output
+
+where `output/` holds the three runs as named in the plot's header.
+
+**Keep the flame anchored.** A premixed flame needs something that holds
+it: here a coflow of the burnt gas of the same mixture beside the slot (a
+pilot), so the flame front starts at the lip, as in a piloted burner.
+
+**Not yet.** The heat loss of a flame near a cooled wall (a heat-loss
+axis of the table), the cross-diffusion of H in the table (D433), a swirl
+burner with measured fields; the leading-point speed is taken at the
+cell's Z, not at the leading edge of a PDF of Z.
+
+**Check it.** `python3 tools/check/hydrogen_premixed.py` builds the table,
+runs the slot flame with the three source models and judges the speeds,
+the first-law ledger and the elements.
+
+[Gallery hydrogen-lean-premixed-h5](../gallery/species.md#hydrogen-lean-premixed-h5).
+
+---
+
+<a id="hydrogen-flashback-h7"></a>
+## hydrogen-flashback-h7. Check a premixer for flashback
+
+A premixed flame can run upstream into the premixer along a wall, where
+the flow is slow. The criterion of Lewis & von Elbe (1943) says where:
+the flame flashes back where the velocity gradient of the flow at the
+wall, g_w, is below a critical gradient g_c = S_L/δ_p, the laminar
+burning speed over the distance δ_p from the wall within which a flame
+cannot burn. Hydrogen burns fast, so its g_c is high and its premixers
+need fast flow at their walls.
+
+**Get S_L and g_c of the mixture.** Solve the freely propagating flame of
+the fresh mixture; the answer gives the burning speed, the thermal
+diffusivity α = λ/(ρ c_p) of the fresh gas and g_c = S_L²/(Pe_p α) with
+Pe_p = 10:
+
+    target/release/foehn chemistry flamelet examples/cases/chemistry/flamelet_hydrogen_air_phi05_konnov.toml
+
+      flame speed 0.473894 m/s
+      fresh thermal diffusivity 31.864823 mm²/s
+      flashback critical gradient (Pe_p 10) 704.776001 1/s
+
+Pe_p = 10 gives the tube burner correlation Pe_flow = Pe_flame²/80 of the
+flashback limits of many fuels (Pe = U D/α and S_L D/α; Kalantari &
+McDonell 2017). Methane at φ 1 burns at 0.37 m/s and has g_c of a few
+hundred 1/s; stoichiometric hydrogen at 2.1 m/s about ten thousand.
+
+**Write the margin on the walls of the flow.** Add the derived field
+`flashback` and the critical gradient to the case of the premixer (its
+cold flow is enough: the criterion is read upstream of the flame):
+
+```toml
+[output]
+derived = ["flashback"]
+
+[output.flashback]
+laminar_speed = 0.4739            # m/s, from the flamelet
+thermal_diffusivity = 3.186e-5    # m²/s, from the flamelet
+# penetration_peclet = 10.0       # Pe_p of the criterion
+# critical_gradient = 705.0       # or g_c (1/s) directly, in place of the three
+```
+
+The wall blocks of every `fields*.vtkhdf` then carry
+`wall_velocity_gradient` (g_w = |τ_w|/μ, the gradient of the flow at the
+wall; under a wall function u_τ²/ν of the viscous sublayer) and
+`flashback_margin` = g_w/g_c. Colour the walls by the margin: below 1 the
+criterion expects flashback there. In a tube of diameter D with laminar
+flow g_w = 8 U/D, in a plane channel of height H 6 U/H.
+
+**Turbulent premixers.** The criterion was built on laminar burner
+flames. In turbulent boundary layers flames flash back at higher wall
+gradients (Fine 1957, NACA TN 3977, measured about three times the
+laminar ones for hydrogen), and in swirl burners the core flow can carry the flame
+upstream too (a vortex breakdown that the flame itself causes), which no wall
+criterion sees. For a turbulent premixer give the critical gradient
+directly, from measured flashback limits of a similar burner, and read
+the margin as a screening value, not as a guarantee.
+
+**See the flame do it.** `flashback_hydrogen_tube_konnov.toml` puts the
+lean hydrogen flame (φ 0.5) into a cold tube of 4 mm with chemistry in
+every cell; `--set constants.U=...` sets the bulk velocity:
+
+    target/release/foehn flow examples/cases/flow/flashback_hydrogen_tube_konnov.toml --out output/flashback_hydrogen_tube_konnov_u035
+    target/release/foehn flow examples/cases/flow/flashback_hydrogen_tube_konnov.toml --out output/flashback_hydrogen_tube_konnov_u070 --set constants.U=0.7
+    target/release/foehn flow examples/cases/flow/flashback_hydrogen_tube_konnov.toml --out output/flashback_hydrogen_tube_konnov_u140 --set constants.U=1.4
+    python3 -m tools.plot.hydrogen_flashback output/img output
+
+(the plot reads the runs named `flashback_hydrogen_tube_konnov_u035`,
+`_u070`, `_u140` below the folder given). About 40 minutes per run on
+four cores (6 ms in steps of 10 µs).
+
+**Check it.** `python3 tools/check/hydrogen_flashback.py` runs the field's
+tests, the flamelet and the tube at three velocities and judges the wall
+gradient against 8 U/D, the direction the flame moves and its elements.
+
+[Gallery hydrogen-flashback-h7](../gallery/species.md#hydrogen-flashback-h7).
+
+---
+
+<a id="hydrogen-supersonic-h6"></a>
+## hydrogen-supersonic-h6. Run a supersonic hydrogen reacting flow
+
+The all-speed solver (step 33) carries species and finite-rate chemistry
+on the compressible density (stage AS7) with RANS turbulence (stage AS8).
+A supersonic reacting flow puts them together: shocks, mixing layers and
+ignition by the hot stream.
+
+**Write the mesh.** The combustor of Burrows & Kurkov (1973) from the
+coordinates of the NASA NPARC Alliance Validation Archive: a slot of 4 mm
+under a lip of 0.76 mm on the lower wall, a duct of 89 mm above it that
+widens by 1.78° on the lower side, 356 mm long; the air duct ahead of the
+lip so that the air arrives with its boundary layer.
+
+    python3 examples/meshes/burrows_kurkov.py examples/meshes/burrows_kurkov.su2           # 13 992 cells
+    python3 examples/meshes/burrows_kurkov.py output/bk_fine.su2 --scale 1.0             # 28 926 cells
+
+**The keys that matter.**
+
+```toml
+[energy]
+density = "compressible"      # the all-speed solver
+turbulent_prandtl = 0.7
+
+[compressible]
+flux = "hybrid"               # upwind where the flow is fast, central where slow
+
+[species]
+properties = "mixture"        # the gas of the species, not of [materials]
+diffusion = "lewis"
+lewis = 1.0
+turbulent_schmidt = 0.7
+
+[chemistry]
+mechanism = "konnov-h2"
+interaction = "pasr"          # a steady RANS run with chemistry needs pasr or edc
+min_temperature = 600.0
+update_every = 10             # every cell is hot here: renew the rates every 10 iterations
+[chemistry.pasr]
+c_mix = 0.1                   # with the default 0.5 the mixing layer burns too slowly
+
+[boundary.fuel]
+type = "total-pressure-inlet" # a choked slot: give its plenum, not its exit
+total_pressure = 192700.0     # Mach 1 at 1 atm and 254 K (gamma 1.414)
+total_temperature = 306.6
+
+[solver]
+algorithm = "coupled"         # SIMPLEC took a thousand pressure iterations per outer iteration
+```
+
+Start the hydrogen layer along the whole lower wall (the `[initial]`
+expressions take `if(y < 0.0042, …)`): hot air left under it burns at once
+and its water stays in the slow boundary layer of the wall for thousands
+of iterations.
+
+A velocity inlet at Mach 1 is no boundary condition: with its pressure
+from the cells (subsonic) the choked slot pumps itself up (to 146 bar
+here, before the run diverged); with the pressure given as well
+(supersonic) the slot is at Mach 0.999 and the run stops with CMP011.
+
+**Run it.**
+
+    target/release/foehn flow examples/cases/flow/supersonic_hydrogen_burrows_kurkov.toml --out output/supersonic_hydrogen_burrows_kurkov
+
+3000 iterations, about 40 minutes on two threads. A steady all-speed run restarts: `--restart
+output/<run>/restart.h5` continues it.
+
+**Compare the exit.** `line_exit.csv` holds the state across the duct at
+x = 35.6 cm; `tools/plot/supersonic_hydrogen.py` turns it into the
+measured quantities (the total temperature, the Mach number and the mole
+fractions of H₂ and H₂O) and draws them over the measurements of
+`tools/data/burrows_kurkov.py`:
+
+    python3 -m tools.plot.supersonic_hydrogen output/pictures output/supersonic_hydrogen_burrows_kurkov
+
+**Check it.**
+
+    python3 tools/check/supersonic_hydrogen.py
+
+It builds foehn, writes the mesh and checks it against the one in the
+repository, runs the combustor, judges it (hydrogen atoms and first law,
+ignition inside the duct, the heights of the peaks of the total
+temperature and of the water within 0.5 cm of the measured ones, the
+peak total temperature within 15 % of the measured 2984 K) and
+draws the two pictures; about 45 minutes, one PASS or FAIL line per
+step, ending in `ALL 4 STEPS PASSED`.
+
+See the [gallery hydrogen-supersonic-h6](../gallery/species.md#hydrogen-supersonic-h6).
 
 ---
 

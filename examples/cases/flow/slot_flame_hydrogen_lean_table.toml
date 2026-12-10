@@ -1,0 +1,182 @@
+# A turbulent lean hydrogen-air slot flame with a premixed flamelet table
+# (stage H5): steady RANS of a plane slot burner, the fresh mixture at
+# phi 0.5 enclosed by a coflow of its own burnt gas (a pilot along the
+# whole flame), so that the flame is premixed everywhere and its length
+# measures the turbulent flame speed. About 6 minutes on 4 cores.
+#
+#   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_hydrogen_stretched_konnov.toml
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/slot_flame_hydrogen_lean_table.toml
+#
+# The first command writes the stretched table (phi 0.4 to 0.8, Karlovitz
+# numbers 0, 0.3, 1 and 3) where `[chemistry] table` below reads it (run
+# both from the repository root).
+#
+# Burner: a slot of 10 mm (the half of 5 mm here, y = 0 a symmetry plane)
+# with a lip of 0.5 mm, the fresh mixture at 10 m/s, 298 K and 10 %
+# turbulence intensity with a length scale of 1 mm (grid turbulence), the
+# burnt gas at 2 m/s beside it up to a slip wall at 30 mm. Plane 2D,
+# 0.12 m long.
+#
+# Chemistry: the source of the progress variable C = Y_H2O is the
+# turbulent flame speed closure of Zimont, rho_u S_T |grad c| with
+# S_T = A u'^(3/4) S_L^(1/2) alpha_u^(-1/4) l_t^(1/4), A = 0.52, and the
+# laminar speed S_L that of the leading point: the largest consumption
+# speed of the table's stretched flamelets at the mixture fraction of the
+# cell (lean hydrogen burns faster when stretched, its Lewis number is
+# below one; Lipatnikov & Chomiak 2005). The table is read at the
+# Karlovitz number of the turbulence, Ka = Gamma_K (eps/k) delta_L/S_L
+# with the efficiency function of Meneveau & Poinsot (1991), for the
+# temperature, species and density of the cells.
+#
+#   --set chemistry.turbulent_flame_speed.laminar_speed=unstretched
+#       the speed of the unstretched flamelet instead (a longer flame)
+#   --set chemistry.progress_source=table --set chemistry.turbulent_flame_speed.laminar_speed=unstretched
+#       the source of C read from the table at the cell's Karlovitz number
+#       instead of the closure (the closure's section back to its defaults,
+#       since it belongs to the closure)
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.12, 0.03, 0.001]
+cells = [240, 45, 1]
+segments = { x = [ { to = 0.12, cells = 240, ratio = 4.0 } ], y = [ { to = 0.005, cells = 20, ratio = 1.0 }, { to = 0.0055, cells = 1, ratio = 1.0 }, { to = 0.03, cells = 24, ratio = 6.0 } ] }
+split = [
+  { boundary = "xmin", axis = "y", at = 0.0055, name = "pilot" },
+  { boundary = "xmin", axis = "y", at = 0.005, name = "lip" },
+]
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 298.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-epsilon"
+
+# the table holds the temperature of every cell
+[energy]
+initial = 298.0
+density = "variable"
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+initial = { mass_fractions = { H2 = 0.014458, O2 = 0.229554 } }
+properties = "mixture"
+diffusion = "lewis"
+lewis = 1.0
+turbulent_schmidt = 0.85
+
+# one mixture everywhere; the diffusivities come from the table, the
+# numbers here are not used
+[scalars.mixture_fraction]
+diffusivity = 2.0e-5
+initial = 0.014458
+bounds = [0.0, 1.0]
+turbulent_prandtl = 0.85
+
+# burnt beside the jet and downstream of a cone of 30 mm to start
+[scalars.progress]
+diffusivity = 2.0e-5
+initial = "0.1292*(y > 0.0055 - 0.0055*x/0.03)"
+bounds = [0.0, 1.0]
+turbulent_prandtl = 0.85
+
+[chemistry]
+mechanism = "konnov-h2"
+interaction = "table"
+table = "../../../output/table_hydrogen_stretched_konnov/table.json"
+relaxation = 0.2
+karlovitz = "turbulent"
+progress_source = "flame-speed"
+turbulent_flame_speed = { laminar_speed = "leading-point" }
+
+[initial]
+velocity = [2.0, 0.0, 0.0]
+potential_flow = true
+k = 1.5
+epsilon = 1000.0
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [10.0, 0.0, 0.0]
+turbulence_intensity = 0.1
+turbulence_length_scale = 0.001
+[boundary.xmin.energy]
+temperature = 298.0
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.014458, O2 = 0.229554 }
+[boundary.xmin.scalar.mixture_fraction]
+value = 0.014458
+[boundary.xmin.scalar.progress]
+value = 0.0
+
+[boundary.lip]
+type = "wall"
+[boundary.lip.energy]
+heat_flux = 0.0
+
+[boundary.pilot]
+type = "velocity-inlet"
+velocity = [2.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.002
+[boundary.pilot.energy]
+temperature = 1643.9
+[boundary.pilot.species]
+mass_fractions = { O2 = 0.114804, H2O = 0.129195 }
+[boundary.pilot.scalar.mixture_fraction]
+value = 0.014458
+[boundary.pilot.scalar.progress]
+value = 0.1292
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymin]
+type = "symmetry"
+
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-6
+max_iterations = 2000
+log_every = 100
+
+[solver.momentum]
+relaxation = 0.5
+
+[verification]
+require_convergence = false
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+wall_csv = false
+lines = [
+  { name = "axis", from = [0.0, 0.0, 0.0], to = [0.12, 0.0, 0.0], points = 481 },
+  { name = "x10mm", from = [0.01, 0.0, 0.0], to = [0.01, 0.015, 0.0], points = 151 },
+  { name = "x20mm", from = [0.02, 0.0, 0.0], to = [0.02, 0.015, 0.0], points = 151 },
+]

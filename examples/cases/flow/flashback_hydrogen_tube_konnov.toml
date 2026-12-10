@@ -1,0 +1,149 @@
+# Laminar boundary layer flashback of a lean hydrogen-air flame in a tube
+# (stage H7): a premixed flame in a cold tube with fully developed
+# (Poiseuille) flow either runs upstream along the wall or is carried
+# downstream, depending on the velocity gradient of the flow at the wall.
+# Chemistry in every cell (konnov-h2), mixture-averaged diffusion with the
+# thermal diffusion of H and H2, as in the laminar flames of stage H1; the
+# tube is a 2 degree wedge about its axis.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/flashback_hydrogen_tube_konnov.toml
+#   ... --set constants.U=0.7     # another bulk velocity (m/s)
+#
+# Hydrogen and air at phi = 0.5 (17.4 % H2 by volume), 298 K and 1 atm
+# enter a tube of 4 mm diameter at x = 0 with the parabolic profile
+# u = 2 U (1 - (r/R)^2) of the bulk velocity U; the wall is held at 298 K,
+# the far end is open. The start fields put a flat flame front across the
+# tube at x = xf with the products of complete reaction (1644 K) behind
+# it, blended over 0.3 mm, and the burnt gas flowing 5 times faster (the
+# expansion of the front). The front curves into the flow within a few
+# milliseconds; near the wall, where the flow is slow, it either creeps
+# upstream (flashback) or the whole flame is carried to the outlet. The
+# fields every millisecond (every 100 steps) show where it is.
+#
+# The criterion of Lewis & von Elbe (1943): flashback where the velocity
+# gradient at the wall, 8 U/D in a tube, is below g_c = S_L/delta_p, the
+# flame speed over the distance from the wall at which a flame can burn;
+# with delta_p = Pe_p alpha/S_L and Pe_p = 10, g_c = S_L^2/(Pe_p alpha)
+# (Pe_flow = Pe_flame^2/80 of the tube burner data, Kalantari & McDonell
+# 2017). This mixture, from `foehn chemistry flamelet`: S_L = 0.4739 m/s,
+# thermal thickness 0.430 mm, alpha of the fresh gas 31.9 mm2/s, so
+# g_c = 705 1/s and the criterion's critical bulk velocity U_c = g_c D/8 =
+# 0.35 m/s. The derived field `flashback` writes 8 U/D (the gradient of
+# the flow at the wall, g_w = |tau_w|/mu) and g_w/g_c on the wall:
+# below 1 the criterion expects flashback.
+#
+# Cells of 0.067 mm (6.5 across the thermal thickness, as the cellular
+# flame of stage H1 with 7) and 10 us steps with balanced splitting
+# (`[chemistry] splitting = "balanced"`): about 40 minutes for the 6 ms
+# on four cores. With 20 us steps 1.6e-4 of the forced reactors fell back
+# to the reactor alone at 0.7 m/s and 1.6e-3 at 1.4 m/s (CHM002: the
+# front crosses a cell in too few steps where it meets the cold wall).
+# tools/check/hydrogen_flashback.py runs 0.35, 0.7 and 1.4 m/s: at the
+# criterion's U_c the lean flame runs upstream, at 4 U_c it is carried
+# downstream, and the critical velocity of the resolved flame lies between.
+
+case_format = "0.7"
+
+[constants]
+# bulk velocity (m/s), tube radius (m), start position of the front (m),
+# blend width of the start front (m)
+U = 0.35
+R = 0.002
+xf = 0.006
+d = 3.0e-4
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.012, 0.002, 1.0e-4]
+cells = [180, 30, 1]
+wedge = 2.0
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 298.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[energy]
+initial = "298 + 1346*0.5*(1 + tanh((x - xf)/d))"
+density = "variable"
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+initial = { mass_fractions = { H2 = "0.014461*0.5*(1 - tanh((x - xf)/d))", O2 = "0.22955 - 0.11477*0.5*(1 + tanh((x - xf)/d))", H2O = "0.12923*0.5*(1 + tanh((x - xf)/d))" } }
+diffusion = "mixture-averaged"
+soret = true
+
+[chemistry]
+mechanism = "konnov-h2"
+min_temperature = 350.0
+splitting = "balanced"
+
+[chemistry.flame_speed]
+fuel = "H2"
+inlet = "xmin"
+
+[initial]
+velocity = ["2*U*(1 - (y/R)^2)*(1 + 4.04*0.5*(1 + tanh((x - xf)/d)))", 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["2*U*(1 - (y/R)^2)", 0.0, 0.0]
+
+[boundary.xmin.energy]
+temperature = 298.0
+
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.014461, O2 = 0.22955 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymax]
+type = "wall"
+
+[boundary.ymax.energy]
+temperature = 298.0
+
+[boundary.zmin]
+type = "wedge"
+
+[boundary.zmax]
+type = "wedge"
+
+[time]
+scheme = "bdf2"
+time_step = 1.0e-5
+# 6 ms, about 7 flame times (thermal thickness over S_L, 0.9 ms): the
+# front has its shape after about 2 ms and then moves at a steady speed
+steps = 600
+
+[solver]
+outer_iterations = 8
+outer_tolerance = 1e-8
+
+[balance]
+tolerance_step = 1.5e-5
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+wall_csv = false
+fields_every = 100
+derived = ["flashback"]
+
+[output.flashback]
+laminar_speed = 0.4739
+thermal_diffusivity = 3.186e-5
