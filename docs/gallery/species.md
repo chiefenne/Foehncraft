@@ -565,7 +565,7 @@ took the reactor alone (8·10⁻⁴ of the cell steps, CHM002), and atomic
 hydrogen stood below −10⁻⁶ in up to 74 cells (2.7 % of its peak); with
 20 µs none did, so the case runs with 20 µs. Over 2 to 4 ms, before the
 first split, the two steps burn within 0.3 % (0.552 and 0.551 m/s; one
-pass: 1.6 %).
+pass: 1.7 %).
 
 **What is checked.** The elements of the planar flame close to 2·10⁻¹⁰ of
 their inflow and its burnt gas ends at the adiabatic temperature. The
