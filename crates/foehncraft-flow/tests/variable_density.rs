@@ -319,3 +319,71 @@ fn manufactured_solution_converges_at_second_order() {
     let (a, b) = (one("coupled"), one("simplec"));
     assert!((a - b).abs() < 1e-6 * a, "coupled {a}, SIMPLEC {b}");
 }
+
+/// Step 35, BFB-1a: the mean age of the gas (a passive scalar with the
+/// source 1 per unit mass, zero at the inlet) in the heated duct of V7c.1.
+/// The expanding gas speeds up from 1 to 4/3 m/s, so the age at the outlet
+/// is ∫ dx/u = 0.4 + 0.2 · 3 ln(4/3) + 0.4 · 0.75 = 0.8726 s, not the 1 s
+/// of a constant density; and ṁ τ_out equals the mass Σ ρ V in the duct
+/// (the source ρ · 1 of every cell leaves through the outlet). First-order
+/// upwind keeps that balance to round-off; the linear-upwind correction
+/// at the outlet face misses 0.3 % of it (also with a constant density).
+#[test]
+fn mean_age_follows_the_expanding_gas() {
+    let mut t = text("vd_heated_duct.toml");
+    t.push_str(
+        "\n[scalars.age]\ndiffusivity = 1e-6\ninitial = 0.0\nsource = 1.0\n\
+         [boundary.xmin.scalar.age]\nvalue = 0.0\n\
+         [solver.scalar]\ntolerance = 1e-10\nmax_iter = 500\nrelaxation = 1.0\nscheme = \"upwind\"\n",
+    );
+    let rep = run_case(&parse(&t), "age");
+    let s = &rep.solves[0];
+    assert!(s.converged);
+    let age = s.scalars.iter().find(|x| x.name == "age").unwrap();
+    let tau = age
+        .boundaries
+        .iter()
+        .find(|x| x.boundary == "xmax")
+        .and_then(|x| x.mixed_mean)
+        .unwrap();
+    let exact = 0.4 + 0.2 * 3.0 * (4.0_f64 / 3.0).ln() + 0.4 * 0.75;
+    assert!(
+        (tau - exact).abs() < 3e-4 * exact,
+        "outlet age {tau} against {exact}"
+    );
+}
+
+/// Passive scalars with a variable density are refused only with solid
+/// regions or the all-speed form (step 35, BFB-1a).
+#[test]
+fn passive_scalars_with_variable_density_are_accepted() {
+    let mut t = text("vd_heated_duct.toml");
+    t.push_str("\n[scalars.age]\ndiffusivity = 1e-6\nsource = 1.0\n");
+    let c = parse(&t);
+    foehncraft_flow::density::validate(&c).unwrap();
+}
+
+/// Step 35, BFB-1a: a uniform passive scalar stays uniform while the gas
+/// of the heated duct expands in time (the rows take −φ ∇·ṁ with the
+/// continuity of the step, so a uniform φ has no source of its own).
+#[test]
+fn uniform_scalar_stays_uniform_in_an_expanding_gas() {
+    let t = text("vd_heated_duct.toml").replace(
+        "max_iterations = 2000",
+        "outer_iterations = 20\n\n[time]\nscheme = \"bdf2\"\ntime_step = 0.02\nend_time = 0.4",
+    );
+    let mut t = t;
+    t.push_str(
+        "\n[scalars.tag]\ndiffusivity = 1e-5\ninitial = 1.0\n\
+         [boundary.xmin.scalar.tag]\nvalue = 1.0\n",
+    );
+    let rep = run_case(&parse(&t), "tag");
+    let s = rep.solves.last().unwrap();
+    let tag = s.scalars.iter().find(|x| x.name == "tag").unwrap();
+    assert!(
+        (tag.min - 1.0).abs() < 1e-7 && (tag.max - 1.0).abs() < 1e-7,
+        "tag between {} and {}",
+        tag.min,
+        tag.max
+    );
+}

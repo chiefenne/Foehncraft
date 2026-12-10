@@ -723,6 +723,10 @@ struct Field {
     reaction_sp: Option<(Buf, Vec<f64>)>,
     /// The values of `source` per cell of the last upload (empty: none).
     source_cells: Vec<f64>,
+    /// The kinematic molecular diffusivity Γ per face (m²/s) of a passive
+    /// scalar: with a variable density (step 35, BFB-1a) the molecular
+    /// ρ_f Γ_f follows the face density of each refresh.
+    kin_gamma: Option<Vec<f64>>,
 }
 
 /// A thermal condition per boundary face of the energy equation.
@@ -1703,6 +1707,7 @@ impl Scalars {
                 reaction: None,
                 reaction_sp: None,
                 source_cells: Vec::new(),
+                kin_gamma: Some(gam_face.clone()),
             });
         }
         let mut s = Self {
@@ -2307,9 +2312,7 @@ impl Scalars {
                 // where the bounded BDF2 falls back to first order takes
                 // the coefficients of BDF1, as its row
                 let (su, sp) = match (
-                    self.species_storage
-                        .as_ref()
-                        .filter(|_| f.energy.is_none() && species_ix.contains(&idx)),
+                    self.species_storage.as_ref().filter(|_| f.energy.is_none()),
                     time.as_ref(),
                 ) {
                     (Some(r), Some(t)) => {
@@ -3693,6 +3696,41 @@ impl Scalars {
     /// of the last solves took, for the species ledger.
     pub fn species_storage(&self) -> Option<&[[f64; 2]]> {
         self.species_storage.as_deref()
+    }
+
+    /// Sets the molecular ρ_f Γ_f of the passive scalars (not the energy
+    /// equation, not the species, whose diffusivities the mixture gives)
+    /// from the face densities `rho_face` of a variable density (step 35,
+    /// BFB-1a): mean age and exposure scalars of a furnace diffuse with
+    /// the local density.
+    pub fn set_passive_density(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        rho_face: &[f64],
+    ) -> Result<()> {
+        let species: Vec<usize> = self
+            .species
+            .as_deref()
+            .map_or_else(Vec::new, |s| s.fields.clone());
+        for (i, f) in self.fields.iter().enumerate() {
+            if f.energy.is_some() || species.contains(&i) {
+                continue;
+            }
+            let Some(g) = f.kin_gamma.as_deref() else {
+                continue;
+            };
+            anyhow::ensure!(
+                g.len() == rho_face.len(),
+                "scalar {}: {} face diffusivities, {} face densities",
+                f.name,
+                g.len(),
+                rho_face.len()
+            );
+            let v: Vec<f64> = g.iter().zip(rho_face).map(|(g, r)| r * g).collect();
+            dev.upload(f.gamma, &v)?;
+            dev.upload(f.turb.gamma0, &v)?;
+        }
+        Ok(())
     }
 
     /// Sets the variable density of the fluid (stage 7c): it acts from the
@@ -5362,6 +5400,7 @@ impl Scalars {
             reaction: None,
             reaction_sp: None,
             source_cells: Vec::new(),
+            kin_gamma: None,
         });
         Ok(())
     }
@@ -6487,6 +6526,19 @@ impl Scalars {
     /// The species of the case, if it has any.
     pub fn species(&self) -> Option<&crate::species::Link> {
         self.species.as_deref()
+    }
+
+    /// Whether a passive scalar is transported (not the energy equation,
+    /// not a species mass fraction).
+    pub fn has_passive(&self) -> bool {
+        let species = self
+            .species
+            .as_deref()
+            .map_or(&[][..], |s| s.fields.as_slice());
+        self.fields
+            .iter()
+            .enumerate()
+            .any(|(i, f)| f.energy.is_none() && !species.contains(&i))
     }
 
     /// The factor M/M_fluid of the density per cell and per boundary face

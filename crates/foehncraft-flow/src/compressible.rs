@@ -4531,7 +4531,11 @@ impl Flow {
     /// without it drove the air behind it between 3 and 19 m/s from one
     /// step to the next.
     pub(crate) fn species_storage_rates(&self) -> Option<Vec<[f64; 2]>> {
-        self.scalars.as_ref()?.species()?;
+        // the species and the passive scalars (step 35, BFB-1a) store ρφ
+        let sc = self.scalars.as_ref()?;
+        if sc.species().is_none() && !sc.has_passive() {
+            return None;
+        }
         let (_, dt) = self.density_time?;
         // a deforming mesh stores ρ V of each level with its own volume:
         // not covered (its rows store as before)

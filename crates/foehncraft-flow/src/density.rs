@@ -864,8 +864,11 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             .key("energy.thermodynamic_pressure"),
         ));
     }
-    let unsupported = if !case.scalars.is_empty() {
-        Some("passive scalars")
+    // passive scalars (mean age, exposure; step 35, BFB-1a) run with the
+    // low-Mach form of one fluid region; not yet with solid regions (the
+    // energy view of CHT) or the all-speed form
+    let unsupported = if !case.scalars.is_empty() && (compressible || !case.regions.is_empty()) {
+        Some("passive scalars with solid regions or the all-speed form")
     } else if case.run.restart.is_some() && case.time.is_none() && !compressible {
         // (a transient restart file holds p₀, the mass and the density
         // of the time levels, engine stage EN1; the all-speed form
