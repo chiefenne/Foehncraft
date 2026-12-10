@@ -284,7 +284,7 @@ for stoichiometric hydrogen and air, so 20 µm cells) and keep the time
 step near a CFL of 1 in the burnt gas (1 µs at 13 m/s); halving the step
 raises the speed by 0.2 %. A lean flame needs a smaller step for the same
 accuracy: the chemistry is split from the transport to first order in the
-step, and at φ = 0.5 the speed rises from 0.430 to 0.453 and 0.465 m/s with
+step, and at φ = 0.5 the speed rises from 0.429 to 0.452 and 0.464 m/s with
 10, 5 and 2.5 µs. Keep the step below about a hundredth of the flame time
 l_F/S_L and quote the step with the speed, or take
 `[chemistry] splitting = "balanced"`, which removes the step from a steady
@@ -336,16 +336,16 @@ splitting = "balanced"     # default "lie"
     target/release/foehn flow examples/cases/flow/flame_hydrogen_air_phi04_konnov.toml
 
 ```
-chemistry konnov-h2: flame speed 0.20574 m/s (fuel consumption, mean over 2.5000e-2 … 5.0000e-2 s), heat release 2.9867e-3 W
+chemistry konnov-h2: flame speed 0.20433 m/s (fuel consumption, mean over 2.5000e-2 … 5.0000e-2 s), heat release 2.9651e-3 W
 ```
 
-(20 µs steps). The same flame gives 0.2058 and 0.2057 m/s with 40 and
-10 µs steps; `--set chemistry.splitting="lie"` gives 0.170, 0.188 and
-0.197 m/s with 40, 20 and 10 µs, 0.207 m/s extrapolated to a zero step.
-So choose the step for the transport (a CFL near 1 in the burnt gas, a
-fraction of the flame time l_F/S_L for a front that moves) and no longer
-for the coupling: balanced splitting with 40 µs is within 0.6 % of that
-zero-step speed, Lie with 10 µs is still 5 % slow.
+(20 µs steps). The same flame gives 0.2044 and 0.2043 m/s with 40 and
+10 µs steps; `--set chemistry.splitting="lie"` gives 0.169, 0.187 and 0.196 m/s
+with 40, 20 and 10 µs, 0.205 m/s extrapolated to a zero step. So choose
+the step for the transport (a CFL near 1 in the burnt gas, a fraction of
+the flame time l_F/S_L for a front that moves) and no longer for the
+coupling: balanced splitting with 40 µs is within 0.5 % of that
+zero-step speed, Lie with 10 µs is still 4.5 % slow.
 
 **What to know.** Each step runs the reactors twice (`passes = 2`). The
 first pass carries the transport of the step before,
@@ -355,8 +355,8 @@ cell stays the same from step to step, a front that stands still in the
 mesh. So before the second outer iteration the reactors start again from
 the states at the start of the step, now with the transport of the step
 itself. A front that moves across the cells at 0.15 m/s then burns
-within 0.6 % of the one that stands, as it does with Lie splitting or a
-quarter of the step; with `passes = 1` and 40 µs steps it burns 4.7 %
+within 0.7 % of the one that stands (Lie splitting: 1 %; a quarter of
+the step: 0.04 %); with `passes = 1` and 40 µs steps it burns 3.7 %
 slow where it recedes and 4.2 % fast where it advances. The second pass
 costs the chemistry of a step once more, about a fifth of the run time
 of the cellular flame, and a step takes at least two outer iterations.
@@ -438,30 +438,37 @@ in its `flow.json` averages over the continued part only, as
 for the pictures; the fourth argument picks the step of the field picture
 (default the last written):
 
-    python3 -m tools.plot.hydrogen_cellular docs/figures/gallery output/flame_hydrogen_cellular_konnov 0.2057 900
+    python3 -m tools.plot.hydrogen_cellular docs/figures/gallery output/flame_hydrogen_cellular_konnov 0.2043 900
 
 **Choose the numbers.** Cells: 6 or more over the thermal thickness of the
-planar flame (0.1 mm for 0.69 mm here; the published direct simulations
+planar flame (0.1 mm for 0.67 mm here; the published direct simulations
 use 10). Coupling: `[chemistry] splitting = "balanced"` with its two
 reactor passes, so the time step is chosen for the flow and not for the
 chemistry, also where bulges advance and troughs recede across the mesh
 ([recipe balanced-splitting](#balanced-splitting)). Time step: 20 µs here;
-with 40 µs about 20 cells of every step overdrew a radical once the cells
+with 40 µs about 15 cells of every step overdrew a radical once the cells
 were large (troughs that recede fast, pockets of fresh gas that pinch off)
-and took the reactor alone, 10⁻³ of the cell steps, and the run warned
-(CHM002); with 20 µs none did, and the mean speed over 12 to 40 ms moved
-by 1.6 %, less than its two halves differ. Inflow: near the speed of the
+and took the reactor alone, 8·10⁻⁴ of the cell steps, and the run warned
+(CHM002); with 20 µs none did. The two steps burn within 0.3 % over 2 to
+4 ms and 0.4 % over 12 to 26 ms; later the 40 µs run splits its large
+cell at 34 ms and its mean over 12 to 40 ms ends 7 % lower, so compare
+step sizes before the first split, not over a window with splits. Inflow: near the speed of the
 cellular front (0.5 m/s here, 2.4 times the planar speed), or the front
 runs into the inlet or out of the channel. Outer iterations: 8 per step
 close the mass of each step to below 7·10⁻⁷ (5.4·10⁻⁶ in the first step
 from the start fields: `[balance] tolerance_step = 1.5e-5`); 6 leave 10⁻⁵
 and the run fails its mass check at the end. Length: 2000 steps, 40 ms,
 about 12 flame times (thermal thickness over planar speed, 3.3 ms). The
-speed swings between 2.2 and 3.0 times the planar one as cells split and
+speed swings between 2.3 and 3.1 times the planar one as cells split and
 merge: average it over the second half or more (`average_from = 0.5` in
-`[chemistry.flame_speed]`) and compare the two halves of that window (3 %
+`[chemistry.flame_speed]`) and compare the two halves of that window (5 %
 apart here) before you trust a gain to the per cent; the published runs
-average over 50 flame times and more.
+average over 50 flame times and more. Limiter: `[solver.scalar] limiter =
+"mlp"` with `limiter_epsilon = 0`, the strictly bounded form; with the
+default ε of 1 % of a field's range the reconstruction passes the tail of
+water in the cold gas ahead of the front (range 0.1, so ε = 10⁻³), and
+water dipped to −1.4·10⁻⁵ by 40 ms. Strictly bounded it stays at zero, at
+the same cost and burning speed.
 
 ---
 

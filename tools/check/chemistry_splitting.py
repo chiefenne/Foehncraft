@@ -64,7 +64,7 @@ speeds = {}  # step folder -> burning speed
 # steady flame; what is left is the transient of the run)
 STEP_CHANGE = 0.01
 # Lie splitting at the largest step stays at least this far from balanced
-# (first order in the step: 18 % at 40 us for this flame)
+# (first order in the step: 17 % at 40 us for this flame)
 LIE_APART = 0.03
 # a run continued from a restart file has no record of the step before
 # the restart; its first step takes the transport that balances the
@@ -73,17 +73,18 @@ LIE_APART = 0.03
 # run without a restart (0.6 % with one pass; the reactor alone in that
 # step: -52 % and then +17 % in the cellular flame)
 RESTART_CHANGE = 0.02
-# the element accounts of the last step close to about 1e-9 of the inflow
-# with balanced splitting; Lie splitting leaves 4e-9 at 20 us and 5e-8 at
-# 40 us (its flame moves against the cells from step to step), and the lean
-# flame of H0 on its 20 um cells 3e-8 at 20 us (a CFL of 2.6 in the burnt
-# gas, four times the step of its case)
+# the element accounts of the last step close to about 5e-10 of the inflow
+# with balanced splitting; Lie splitting leaves 2e-10 at 20 us and 4e-9 at
+# 40 us (its flame moves against the cells from step to step); the lean
+# flame of H0 on its 20 um cells closes to 2e-13 at 20 us (a CFL of 2.6 in
+# the burnt gas, four times the step of its case; 3e-8 before the species
+# ledger booked the storage of the conservative rows, 2026-12-09)
 ELEMENTS = 1e-8
 ELEMENTS_LOOSE = 1e-7
 # a planar flame whose front moves across the mesh (the inflow above or
 # below its burning speed) burns like the one that stands still: with the
-# two reactor passes of a step within 0.6 % at 40 us where the front moves
-# at 0.15 m/s (with one pass it burns 4.7 % slow where it recedes and
+# two reactor passes of a step within 0.7 % at 40 us where the front moves
+# at 0.15 m/s (with one pass it burns 3.7 % slow where it recedes and
 # 4.2 % fast where it advances)
 MOVING_CHANGE = 0.015
 MOVING_WINDOW = (0.010, 0.012)
@@ -93,8 +94,8 @@ MOVING_WINDOW = (0.010, 0.012)
 # overdrew (with a start clipped at zero the burnt gas of the planar flame
 # held H2O2 at -5e-3 after its first steps and atomic hydrogen stood at
 # -2e-6 ahead of the front that recedes, -1e-5 with one reactor pass).
-# What is left is atomic hydrogen on the cold side: 5e-10 in the flame
-# that stands, 4e-8 ahead of the front that advances
+# What is left is atomic hydrogen on the cold side: 1e-10 in the flame
+# that stands, 3e-8 ahead of the front that advances
 UNDERSHOOT = 1e-7
 MOVING_UNDERSHOOT = 1e-6
 
@@ -266,7 +267,7 @@ def restarted(straight):
 def moving(standing, inflow):
     """A step that runs the planar flame with balanced splitting and 40 us
     steps to 12 ms with the inflow at `inflow` m/s in place of 0.2 (its
-    burning speed is 0.206: the front recedes or advances across the mesh),
+    burning speed is 0.204: the front recedes or advances across the mesh),
     and compares the fuel consumption over MOVING_WINDOW with the run in
     `standing`. The start fields do not fit the other inflow, so the mass
     account of the first step gets the tolerance of the cellular flame; a
@@ -285,7 +286,7 @@ def moving(standing, inflow):
         result = json.loads((out / "flow.json").read_text())
         problems = [str(p)[:90] for p in result["failures"] + result["warnings"]]
         change = mean(production(folder)) / mean(production(standing)) - 1.0
-        front = (inflow - 0.206) * 100.0
+        front = (inflow - 0.204) * 100.0
         low, name = lowest(result)
         checks = [
             ("warnings or failures", not problems),

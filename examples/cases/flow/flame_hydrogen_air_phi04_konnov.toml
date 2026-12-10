@@ -14,13 +14,13 @@
 # x = 4 mm with the products of complete reaction at 1400 K downstream,
 # blended over 0.3 mm. The burning speed is the fuel consumption in
 # `chemistry.csv`, averaged over the second half of the 50 ms run (about
-# 15 flame times l_F/S_L): 0.2057 m/s.
+# 15 flame times l_F/S_L): 0.2043 m/s.
 #
 # Balanced splitting (`[chemistry] splitting = "balanced"`, two reactor
 # passes per step): the reactor of each cell carries the transport rate,
-# so that the flame does not depend on the step: 0.2058, 0.2057 and 0.2057 m/s
-# with 40, 20 and 10 us steps. With splitting = "lie" (the reactor alone,
-# first order in the step) the same flame burns at 0.170, 0.188 and 0.197 m/s.
+# so that the flame does not depend on the step: 0.2043 m/s with 40, 20 and
+# 10 us steps. With splitting = "lie" (the reactor alone, first order in the
+# step) the same flame burns at 0.169, 0.187 and 0.196 m/s.
 
 case_format = "0.7"
 
@@ -111,6 +111,12 @@ tolerance_step = 3.0e-6
 
 [solver.scalar]
 limiter = "mlp"
+# epsilon 0: the vertex limiter strictly bounded. With the default 0.01 of
+# a field's range it lets the reconstruction pass below 1e-3 of water,
+# and the water tail ahead of the cellular front dipped to -1.4e-5 by
+# 40 ms; strictly bounded it stays at zero (this planar flame burns
+# 0.02 % slower; the same numerics as the cellular flame of H1)
+limiter_epsilon = 0.0
 
 [output]
 wall_csv = false
