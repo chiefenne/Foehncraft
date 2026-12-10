@@ -475,9 +475,13 @@ id = "bc.mass-flow-inlet"
 area = "Boundary conditions"
 title = "Mass-flow inlet"
 switch = 'type = "mass-flow-inlet"'
-evidence = []
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/mass_flow_inlet.rs::a_mass_flow_inlet_holds_its_mass_flow_with_variable_density", what = "BFB-2c: a cold mass-flow inlet into a channel started hot on the low-Mach variable density takes its mass flow to 1e-12 and the outlet carries it within 1 % (before the fix the velocity came from the start density: air at 200 °C into gas at 850 °C took 2.4 times its flow)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/variable_density.rs::heated_duct_with_a_mass_flow_inlet_is_the_velocity_inlet_duct", what = "a heated duct with a mass-flow inlet gives the run of the same duct with the velocity inlet of that mass flow" },
+  { kind = "consistency", case = "furnace_staged_reacting", what = "BFB-2c: five mass-flow inlets at 200 and 850 °C into a reacting furnace take 2.737998, 2 × 0.8 and 2 × 0.5 kg/s to round-off (tools/check/fuel_gas_bfb2.py)", doc = "docs/gallery/species.md#furnace-reacting" },
+]
 notes = ["the input checks of `tests/bcs.rs` (`checks_of_the_new_conditions`) cover the keys, not the flow"]
-gaps = ["no case of the catalogue and no flow test uses a mass-flow inlet"]
+gaps = ["no steady case with a constant density uses a mass-flow inlet; the all-speed form has its own path (compressible.flow)"]
 
 [[feature]]
 id = "bc.static-pressure-inlet"
@@ -3203,6 +3207,67 @@ gaps = [
   "the energy equation of a mixture keeps the temperature form with sprays and phase change (their species mass sources carry an enthalpy booked in T form); a steady run starts the h_s correction at a fixed iteration (mixture_enthalpy_start, 500), not by a measure of the species balance (387e)",
   "the first law of a mixture in h_s(T, Y) at the boundaries and the enthalpy of the diffusing species is one rank only: on ranks the material's h_s stays, so E_in, E_out, dE/dt and the first-law balance differ from one rank (a 2-rank species case closes to 16 % instead of 0.5 %); the solution itself is bitwise that of one rank",
   "transient EDC and EDM ran only as a 30-step check on a coarser mesh (bounded, no case of their own in CI); not on ranks; GPU path with per-cell intervals checked through the CPU data-path test only",
+]
+
+[[feature]]
+id = "fuel.surrogate"
+area = "Flow models"
+title = "Solid fuels as an equivalent gas: element- and energy-closing volatile split, the gas at the surface of a bed at a preset temperature (step 35, BFB-2a)"
+switch = "foehn fuel surrogate ([fuel.measured], [fuel.assumed], [bed]); tool fuel.surrogate"
+decisions = ["D463", "D464", "D457", "D468"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/fuel/surrogate.rs::the_split_closes_the_elements_and_the_heating_value", what = "generic refuse-derived fuel: C, H and O of the gas, the char and the residue equal those of the fuel to 1e-12 (2e-16 measured), the lower heating value of the gas and the char is the measured one to 1e-9 (16.3115 MJ/kg)", doc = "docs/gallery/species.md#fuel-surrogate" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fuel/surrogate.rs::higher_and_as_received_heating_values_give_the_same_fuel", what = "the same fuel given by its dry lower, dry higher or as-received heating value gives the same split" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fuel/surrogate.rs::the_bed_stream_closes_the_elements_and_reports_the_bed_heat", what = "the gas at the bed surface: elements of fuel and fluidising air to 1e-12, its mass flow to 1e-6; burning 30 % of the volatiles in the bed raises the bed heat by their heating value less the sensible heat of their products within 5 %; too little oxygen for the char is refused" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/fuel/surrogate.rs::a_heating_value_outside_what_the_species_carry_is_refused_with_the_band", what = "FUE001: a heating value outside the band the species can carry is refused with the band and the species that would widen it; a missing ratio names its feasible range, a ratio outside it is refused" },
+]
+gaps = [
+  "one char of pure carbon (no char H and O), no tar; sulphur and chlorine reported, not carried; fuel nitrogen leaves as N2",
+  "the bed is a balance: what burns in the bed (char_burnt, char_to_co, volatiles_burnt) is assumed (BFB-6a computes it)",
+  "no comparison with measured volatile yields or a pyrolysis model; the volatile species and their ratios are assumptions of the user",
+  "the Python binding is tested only where the native module is built (python/tests/test_tools.py)",
+]
+
+[[feature]]
+id = "chemistry.compare"
+area = "Flow models"
+title = "Global mechanisms for fuel gas (Andersen 2009 refits) and their comparison with a detailed reference over a matrix of 0D reactors (step 35, BFB-2b)"
+switch = "foehn chemistry compare ([compare]); tool chemistry.compare; mechanisms westbrook-dryer-oxy, jones-lindstedt-oxy, westbrook-dryer-oxy-h2"
+decisions = ["D461", "D201"]
+model = true
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/mechanism.rs::the_refitted_pairs_against_their_equilibrium", what = "the CO pair of westbrook-dryer-oxy within 10 % of K_c (1000 to 2000 K); the hydrogen pair as printed by Andersen et al. (2009, via Galletti et al. 2013) is 152, 29 and 12.4 times off K_c at 1000, 1500 and 2000 K, the reverse of westbrook-dryer-oxy-h2 with 87.9 kcal/mol within 5 %; jones-lindstedt-oxy takes its reverse from K_c" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/compare.rs::a_mechanism_against_itself_is_exact_and_the_flue_gas_closes", what = "a mechanism compared with itself gives burnout ratio 1 and zero equilibrium difference in every state; the stoichiometric flue gas of the fuel (recirculated into the oxidiser) to 1e-12; a diluted state burns out later than one in air" },
+  { kind = "reference-data", run = "chemistry compare compare_fuel_gas_mechanisms (216 states, 22 s, run 12-10)", doc = "docs/gallery/species.md#fuel-gas-mechanisms", what = "surrogate gas against GRI-Mech 3.0: equilibrium temperature within 3.7 K up to 5 % O2 (24.5 K at 10 %, 92 K in air); CO burnout within the factor-1.5 band for 9, 5 and 19 of 123 states at T0 >= 1100 K (jones-lindstedt-4, jones-lindstedt-oxy, westbrook-dryer-oxy-h2)" },
+  { kind = "reference-data", run = "chemistry reactor reactor_fuel_surrogate_gri30 (run 12-10)", doc = "docs/gallery/species.md#fuel-gas-mechanisms", what = "the surrogate gas in air at phi 0.8 and 850 °C with GRI-Mech 3.0 ends at its Gibbs equilibrium 2447.7 K within 4e-5 K, elements to 1e-13 (step 35 acceptance of the adiabatic surrogate)" },
+]
+gaps = [
+  "the CO burnout band of a factor 1.5 against GRI-Mech 3.0 (D461) is not met: the Jones-Lindstedt schemes burn CO 3 to 50 times too fast, westbrook-dryer-oxy-h2 is near the band at phi 1 and 4 to 6 times too slow lean; no own refit yet",
+  "Westbrook-Dryer cannot reach the rich equilibrium (no reforming, no shift): up to 134 K hot at phi 2",
+  "ignition delays reported, not judged (global schemes ignite 10 to 2300 times sooner than GRI-Mech 3.0); no shock-tube or flow-reactor measurements",
+  "jones-lindstedt-oxy is too stiff for EDC and PaSR started from a fuel gas without H2O in a furnace (iteration 2 not done in 6 min); the reference runs of BFB-2c use jones-lindstedt-4",
+]
+
+[[feature]]
+id = "chemistry.furnace_staged"
+area = "Flow models"
+title = "A staged furnace burning the gas of a solid fuel above a preset bed: eddy dissipation model over one-way global steps, mean age and exposure (step 35, BFB-2c)"
+switch = "fuel surrogate --toml bed fragment, [chemistry] interaction = \"edm\", mechanism = \"westbrook-dryer-oxy-h2\", min_temperature, relaxation"
+decisions = ["D461", "D463", "D459", "D457"]
+model = true
+evidence = [
+  { kind = "consistency", case = "furnace_staged_reacting", what = "generic 6 m x 20 m freeboard (2D, 1 m deep), EDM, 3000 iterations in about 4 min: heat release 6.89 MW against the 6.87 MW of heating value of the bed gas, first-law balance 0.2 %, inlet mass flows to round-off, exit CO 1.1e-4 and O2 0.069 (mass fractions), mean age 6.0 s, time above 850 °C 4.0 s (tools/check/fuel_gas_bfb2.py)", doc = "docs/gallery/species.md#furnace-reacting" },
+  { kind = "consistency", run = "furnace_staged_reacting with EDC (2000 iterations) and PaSR C_mix 0.1 (1500 iterations), jones-lindstedt-4, runs 12-10", doc = "docs/gallery/species.md#furnace-reacting", what = "finite-rate references of the same case: heat release 6.925 and 6.934 MW (EDM 6.89), first law 0.015 and 0.026 %, exit temperature 1520 and 1521 °C (EDM 1511), exit CO 1.0e-4 and 1.1e-4, time above 850 °C 3.91 and 3.94 s (EDM 4.01); heat released below the secondary air 38 and 35 % (EDM 33 %)" },
+  { kind = "consistency", run = "furnace_staged_reacting with PaSR C_mix 0.5 (converged to 1e-6 in 893 iterations), jones-lindstedt-4, run 12-10", doc = "docs/gallery/species.md#furnace-reacting", what = "the C_mix sensitivity of the partially stirred reactor: no blow-out; heat release 6.729 MW (0.98 of the bed gas), exit CO 1.6e-3 against 1.1e-4 with C_mix 0.1, 17 % of the heat below the secondary air against 35 %" },
+]
+gaps = [
+  "the eddy dissipation model burns the premixed bed gas at the mixing rate of the assumed bed turbulence (TI 0.1, L 0.3 m), not by its kinetics: 60 % of the CH4 left at 2.5 m against 14 to 19 % with EDC and PaSR, 2 to 5 % of the heat release moved above the secondary air (a known flaw of the model for premixed gas)",
+  "the exit CO depends on C_mix of the partially stirred reactor by a factor of 15 (0.1: 1.1e-4, 0.5: 1.6e-3): no measured furnace data to set it (D468: plant data stay internal)",
+  "the EDC and PaSR reference runs are not part of the check (35 and 48 min in the cloud); their cell reactors fail in 6 and 21 of 3840 cells per update (CHM004), and they rest on jones-lindstedt-4, whose CO burnout is 3 to 50 times faster than GRI-Mech 3.0",
+  "no radiation yet (local WSGG of BFB-3c is the next run), so the exit gas is far too hot (1512 °C)",
+  "2D slice with opposed slots; the heat release swings ±2 % between iterations about a steady mean (steady RANS of a swinging plume)",
+  "the bed is preset (temperature, burnt fractions); no measured furnace data (D468: plant data stay internal)",
+  "not on ranks (chemistry and gravity refused)",
 ]
 
 [[feature]]

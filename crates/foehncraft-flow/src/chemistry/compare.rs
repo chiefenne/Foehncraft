@@ -100,7 +100,7 @@ pub struct CompareSection {
     /// Equivalence ratios.
     pub equivalence_ratios: Vec<f64>,
     /// Shares of the oxidiser's diluent that are flue gas (0 … 1);
-    /// default [0].
+    /// default `[0.0]`.
     #[serde(default = "default_recirculation")]
     pub recirculation: Vec<f64>,
     /// The flue gas (mole fractions); default the products of the fuel

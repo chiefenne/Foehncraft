@@ -86,12 +86,17 @@ diffusion = "schmidt"
 schmidt = 0.7
 turbulent_schmidt = 0.7
 
+# the cells of the cold air jets (200 °C) take part too: with a threshold
+# of 500 K, the cells at the edge of the jets switched their sources on and
+# off from one iteration to the next and the heat release swung by ±4 %
+# (the first law open by 4 %); from 300 K and with relaxation 0.1 it swings
+# by ±2 % about a mean that holds to 0.1 % from iteration 1000 on
 [chemistry]
 mechanism = "westbrook-dryer-oxy-h2"
 interaction = "edm"
-min_temperature = 500.0
+min_temperature = 300.0
 update_every = 1
-relaxation = 0.2
+relaxation = 0.1
 
 [initial]
 velocity = [0.0, 1.5, 0.0]

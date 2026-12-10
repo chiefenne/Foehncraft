@@ -55,7 +55,7 @@
 //!    the Rhie–Chow pseudo-time term and, with the coupled algorithm, the
 //!    diagonal D̂ of the preconditioner hold the step of the cell;
 //! 2. the continuity rows the storage ψ_P V_P/Δτ_P δp
-//!    ([`Flow::compressible_rows_in`]);
+//!    (`Flow::compressible_rows_in`);
 //! 3. the energy row the storage of the total enthalpy,
 //!    ρ_P V_P/Δτ_P ((h + K) − (h + K)ᵏ) with K = ½|u|², as
 //!    (ρ c_p)_P V_P/Δτ_P (T − Tᵏ) on the row and the kinetic part as a

@@ -15,6 +15,9 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | hydrogen-lean-premixed-h5 | [Run a turbulent lean hydrogen flame with a stretched table and the leading-point flame speed](#hydrogen-lean-premixed-h5) |
 | hydrogen-flashback-h7 | [Check a premixer for flashback](#hydrogen-flashback-h7) |
 | 351 | [Model a turbulent flame with the eddy dissipation concept or model](#turbulent-flames) |
+| 406d | [Write a solid fuel as a gas and the gas at the surface of a bed](#fuel-surrogate) |
+| 406e | [Compare global mechanisms with a detailed one over furnace conditions](#fuel-gas-mechanisms) |
+| 406g | [Burn the gas of a solid fuel in a staged furnace](#furnace-reacting) |
 
 ---
 
@@ -1075,3 +1078,150 @@ version. The images of the gallery:
     python3 -m tools.plot.jet_flame_fields output/img output/jet_flame output/jet_flame_edm
 
 [Gallery 351](../gallery/species.md#turbulent-flames).
+
+---
+
+<a id="fuel-surrogate"></a>
+## 406d. Write a solid fuel as a gas and the gas at the surface of a bed
+
+**What was measured, what is assumed.** A surrogate case keeps them apart; the report repeats both and marks every value taken from a default:
+
+```toml
+[fuel]
+name = "generic refuse-derived fuel"
+mechanism = "westbrook-dryer-oxy-h2"     # the species the gas is written in
+
+[fuel.measured]
+basis = "dry"                            # ultimate analysis, ash, volatiles
+ultimate = { C = 50.0, H = 6.8, O = 29.4, N = 0.9, S = 0.3, Cl = 0.6 }   # mass %
+ash = 12.0
+moisture = 20.0                          # % of the fuel as received
+volatile_matter = 77.0
+heating_value = 21.0                     # MJ/kg
+heating_value_kind = "lower"             # or "higher"
+heating_value_basis = "dry"              # or "as-received"
+
+[fuel.assumed]
+# volatiles = ["CH4", "CO", "CO2", "H2", "H2O"]   # the default
+ratios = { "CO/CO2" = 10.0 }             # one ratio per species beyond four
+```
+
+```sh
+foehn fuel surrogate examples/cases/fuel/surrogate_generic_rdf.toml
+```
+
+The split closes C, H and O and the heating value exactly. A missing ratio is refused with the range it can take for this fuel; a heating value the species cannot carry is refused with the band and the species that would widen it (FUE001: with `gri30`, add C2H4 or C2H2 to `volatiles` and give its ratio). Sulphur and chlorine are not carried; the report says how much of the heating value they hold.
+
+**The gas at the bed surface.** With `[bed]`, the tool also writes the stream that leaves a bubbling bed held at its temperature:
+
+```toml
+[bed]
+boundary = "ymin"                        # the boundary in the flow case
+
+[bed.measured]
+fuel_mass_flow = 0.6                     # kg/s as received
+temperature = 1123.15                    # K, the preset bed temperature
+fluidising_mass_flow = 2.2               # kg/s
+fluidising_temperature = 473.15          # K (air unless fluidising_mole_fractions)
+
+[bed.assumed]
+char_burnt = 1.0                         # share of the char burnt in the bed
+char_to_co = 0.5                         # share of it burnt to CO
+volatiles_burnt = 0.25                   # share of the volatiles burnt in the bed
+```
+
+```sh
+foehn fuel surrogate examples/cases/fuel/surrogate_generic_rdf.toml --toml bed.toml
+```
+
+`bed.toml` is a `[boundary.ymin]` table of type `mass-flow-inlet` with the temperature and mass fractions; add the turbulence of the bed (`turbulence_intensity`, `turbulence_length_scale`) and paste it into the flow case. The report gives the heat the bed must give off to stay at its temperature (negative: it needs heat, and the tool says so). From Python: `fc.call("fuel.surrogate", case=..., toml=...)`; from an assistant: the MCP tool `fuel.surrogate`.
+
+[Gallery 406d](../gallery/species.md#fuel-surrogate).
+
+---
+
+<a id="fuel-gas-mechanisms"></a>
+## 406e. Compare global mechanisms with a detailed one over furnace conditions
+
+```toml
+[compare]
+reference = "gri30"
+mechanisms = ["jones-lindstedt-4", "jones-lindstedt-oxy", "westbrook-dryer-oxy-h2"]
+end_time = 5.0
+fuel = { CH4 = 0.332816, CO = 0.309615, CO2 = 0.030961, H2O = 0.297328, H2 = 0.022617, N2 = 0.006663 }
+temperatures = [900.0, 1000.0, 1100.0, 1200.0, 1300.0, 1400.0]
+oxygen = [0.02, 0.05, 0.10, 0.21]        # O2 of the oxidiser
+equivalence_ratios = [0.5, 1.0, 2.0]
+recirculation = [0.0, 0.2, 0.4]          # flue gas share of the diluent
+
+[compare.check]                          # the bands of the step 35 page
+equilibrium_temperature = 20.0           # K
+burnout_factor = 1.5
+burnout_min_temperature = 1100.0         # K
+```
+
+```sh
+foehn chemistry compare examples/cases/chemistry/compare_fuel_gas_mechanisms.toml
+python3 -m tools.plot.fuel_gas mechanisms output/img output/compare_fuel_gas_mechanisms/compare.csv
+```
+
+Every state is a constant-pressure adiabatic reactor of each mechanism. The fuel of the example is the gas of recipe 406d as mole fractions (`fuel_gas` in its JSON output). The CSV has one row per state and mechanism: equilibrium and end temperatures, the time of the CO peak, the CO burnout time from the peak to 95 %, the ignition delay (half of the temperature rise), and the differences and ratios against the reference. The run lists the states outside the bands and does not fail on them: it is a study, not a test. For the eddy dissipation model take a mechanism with one-way steps (`westbrook-dryer-oxy-h2`); the reversible ones (`jones-lindstedt-4`, `jones-lindstedt-oxy`) are for the eddy dissipation concept and the partially stirred reactor.
+
+[Gallery 406e](../gallery/species.md#fuel-gas-mechanisms).
+
+---
+
+<a id="furnace-reacting"></a>
+## 406g. Burn the gas of a solid fuel in a staged furnace
+
+**The bed as an inlet.** Write the bed stream with recipe 406d and paste its fragment as the bed boundary, with the turbulence of the bed added:
+
+```toml
+[boundary.ymin]
+type = "mass-flow-inlet"
+mass_flow = 2.737998114
+turbulence_intensity = 0.1
+turbulence_length_scale = 0.3
+[boundary.ymin.energy]
+temperature = 1123.15
+[boundary.ymin.species]
+mass_fractions = { CH4 = 0.033851081867, CO = 0.077469959266, CO2 = 0.106600686739, H2 = 0.000289070236, H2O = 0.071484463318, N2 = 0.617933762003, O2 = 0.092370976570 }
+```
+
+With `[energy] density = "variable"`, a mass-flow inlet holds its mass flow whatever the temperature of the gas inside (since BFB-2c), so the air slots can be mass-flow inlets too.
+
+**The gas phase.** The species are those of the mechanism. The eddy dissipation model needs one-way steps:
+
+```toml
+[species]
+names = ["CH4", "O2", "CO", "CO2", "H2O", "H2", "AR", "N2"]
+
+[chemistry]
+mechanism = "westbrook-dryer-oxy-h2"
+interaction = "edm"
+min_temperature = 300.0   # let the cells of cold air jets take part (no on/off switching)
+update_every = 1
+relaxation = 0.1
+```
+
+Start from a burnt state (hot, with O2, CO2 and H2O, not uniform), and judge the run by the heat release over many iterations (`chemistry.csv`) and the exit values in `result.json`, not by one iteration: a steady run of a swinging plume does not settle to one state.
+
+**Reference runs.** The same case with finite-rate chemistry, by overrides:
+
+```sh
+foehn flow examples/cases/flow/furnace_staged_reacting.toml --out output/furnace_edc \
+  --set 'chemistry.interaction="edc"' --set 'chemistry.mechanism="jones-lindstedt-4"' \
+  --set chemistry.update_every=5 --set chemistry.integrator.rtol=1e-4 --set chemistry.integrator.atol=1e-10
+foehn flow examples/cases/flow/furnace_staged_reacting.toml --out output/furnace_pasr \
+  --set 'chemistry.interaction="pasr"' --set chemistry.pasr.c_mix=0.1 --set 'chemistry.mechanism="jones-lindstedt-4"' \
+  --set chemistry.update_every=5 --set chemistry.integrator.rtol=1e-4 --set chemistry.integrator.atol=1e-10
+```
+
+Set C_mix of the partially stirred reactor for the case (the default 0.5 blew out the H3 jet flame, [recipe hydrogen-turbulent-jets-h3](#hydrogen-turbulent-jets-h3)). Take `jones-lindstedt-4` there, not `jones-lindstedt-oxy`: the refitted hydrogen step is so fast that the cell reactors starting from H2 = 0 did not finish one iteration in six minutes. On 2 threads EDC took 35 minutes for 2000 iterations and PaSR 48 minutes for 1500 (`--set solver.max_iterations=1500`); both were steady after 1000 to 1200. Run PaSR with two values of C_mix at least: in this furnace 0.5 instead of 0.1 left 15 times the CO at the exit (it converged in 893 iterations, 15 minutes). Compare the runs by `chemistry.csv` (heat release, failed cells per update), the exit values of `result.json` and the plot of the three closures:
+
+```sh
+python3 -m tools.plot.fuel_gas models docs/figures/gallery EDM=output/furnace_edm EDC=output/furnace_edc PaSR=output/furnace_pasr
+```
+
+[Gallery 406g](../gallery/species.md#furnace-reacting).
+

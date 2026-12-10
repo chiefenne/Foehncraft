@@ -179,7 +179,7 @@ fn default_volatiles() -> Vec<String> {
 }
 
 /// `[fuel.assumed]`: the model parameters of the split.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Assumed {
     /// The species of the volatile gas (species of the mechanism made of
@@ -194,16 +194,6 @@ pub struct Assumed {
     /// The fuel nitrogen: `N2` (default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nitrogen: Option<Nitrogen>,
-}
-
-impl Default for Assumed {
-    fn default() -> Self {
-        Self {
-            volatiles: None,
-            ratios: BTreeMap::new(),
-            nitrogen: None,
-        }
-    }
 }
 
 /// `[fuel]`.
@@ -507,8 +497,9 @@ fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
         for r in c + 1..n {
             let f = a[r][c] / a[c][c];
             if f != 0.0 {
-                for j in c..n {
-                    a[r][j] -= f * a[c][j];
+                let (top, rest) = a.split_at_mut(r);
+                for (x, y) in rest[0][c..n].iter_mut().zip(&top[c][c..n]) {
+                    *x -= f * y;
                 }
                 b[r] -= f * b[c];
             }
@@ -525,7 +516,7 @@ fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
 /// The fuel as received from the analysis.
 fn as_received(f: &Measured) -> Result<AsReceived> {
     let m = f.moisture / 100.0;
-    if !(m >= 0.0 && m < 1.0) {
+    if !(0.0..1.0).contains(&m) {
         return Err(bad("fuel.measured.moisture", "must lie in [0, 100) %"));
     }
     let mut el = BTreeMap::new();
@@ -553,7 +544,7 @@ fn as_received(f: &Measured) -> Result<AsReceived> {
         }
     }
     let (ash, vm) = (f.ash / 100.0, f.volatile_matter / 100.0);
-    if !(ash >= 0.0 && ash < 1.0) {
+    if !(0.0..1.0).contains(&ash) {
         return Err(bad("fuel.measured.ash", "must lie in [0, 100) %"));
     }
     if !(vm > 0.0 && vm <= 1.0) {
@@ -592,7 +583,7 @@ fn as_received(f: &Measured) -> Result<AsReceived> {
         .collect();
     let fc = match f.fixed_carbon {
         Some(v) => {
-            if !(v >= 0.0 && v < 100.0) {
+            if !(0.0..100.0).contains(&v) {
                 return Err(bad("fuel.measured.fixed_carbon", "must lie in [0, 100) %"));
             }
             let fc = v / 100.0;
@@ -796,15 +787,20 @@ pub fn compute(case: &SurrogateCase, base: Option<&std::path::Path>) -> Result<S
     }
     // the rows of the balances
     let base_rows = |k_of: &dyn Fn(usize) -> usize| -> Vec<Vec<f64>> {
-        let mut rows = vec![vec![0.0; nv]; 4];
-        for j in 0..nv {
-            let k = k_of(j);
-            rows[0][j] = atoms(&mech, "C", k);
-            rows[1][j] = atoms(&mech, "H", k);
-            rows[2][j] = atoms(&mech, "O", k);
-            rows[3][j] = h_molar(&mech.data[k], T_REF);
-        }
-        rows
+        let cols: Vec<[f64; 4]> = (0..nv)
+            .map(|j| {
+                let k = k_of(j);
+                [
+                    atoms(&mech, "C", k),
+                    atoms(&mech, "H", k),
+                    atoms(&mech, "O", k),
+                    h_molar(&mech.data[k], T_REF),
+                ]
+            })
+            .collect();
+        (0..4)
+            .map(|i| cols.iter().map(|c| c[i]).collect())
+            .collect()
     };
     let rows0 = base_rows(&|j| idx[j]);
     let rhs0 = vec![vc, vh, vo, h_vol];
@@ -1117,13 +1113,19 @@ pub fn compute(case: &SurrogateCase, base: Option<&std::path::Path>) -> Result<S
     })
 }
 
+/// A molar ratio row n_a − r n_b = 0 of the split: (a, b, r).
+type Ratio = (usize, usize, f64);
+
+/// The split solved with a set of ratio rows (none if singular).
+type System<'a> = dyn Fn(&[Ratio]) -> Option<Vec<f64>> + 'a;
+
 /// The range of the ratio of a pair of species when one ratio is missing
 /// (the `given` ones held): the pair CO/CO2 when both are volatile species
 /// and not yet in a ratio, else the first pair not in one.
 fn feasible_range(
     names: &[String],
-    given: &[(usize, usize, f64)],
-    system: &dyn Fn(&[(usize, usize, f64)]) -> Option<Vec<f64>>,
+    given: &[Ratio],
+    system: &System,
 ) -> Option<(String, String, f64, f64)> {
     let pos = |s: &str| names.iter().position(|v| v == s);
     let used = |a: usize, b: usize| {
@@ -1148,8 +1150,8 @@ fn ratio_range(
     nv: usize,
     ia: usize,
     ib: usize,
-    given: &[(usize, usize, f64)],
-    system: &dyn Fn(&[(usize, usize, f64)]) -> Option<Vec<f64>>,
+    given: &[Ratio],
+    system: &System,
 ) -> Option<(f64, f64)> {
     let ok = |r: f64| {
         let mut rows = given.to_vec();
@@ -1249,11 +1251,11 @@ fn bed_stream(
     if !(a.char_burnt >= 0.0 && a.char_burnt <= 1.0) {
         return Err(bad("bed.assumed.char_burnt", "must lie in [0, 1]"));
     }
-    if !(a.char_to_co >= 0.0 && a.char_to_co <= 1.0) {
+    if !(0.0..=1.0).contains(&a.char_to_co) {
         return Err(bad("bed.assumed.char_to_co", "must lie in [0, 1]"));
     }
     let f_vol = a.volatiles_burnt.unwrap_or(0.0);
-    if !(f_vol >= 0.0 && f_vol <= 1.0) {
+    if !(0.0..=1.0).contains(&f_vol) {
         return Err(bad("bed.assumed.volatiles_burnt", "must lie in [0, 1]"));
     }
     let cp_res = a.residue_specific_heat.unwrap_or_else(default_residue_cp);

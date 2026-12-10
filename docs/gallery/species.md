@@ -15,6 +15,9 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | hydrogen-lean-premixed-h5 | [A turbulent lean hydrogen slot flame: the stretch of the cells and the leading-point flame speed](#hydrogen-lean-premixed-h5) | H5 (D433) | `[chemistry] karlovitz`, `progress_source = "flame-speed"`, `[chemistry.turbulent_flame_speed]`, fields `karlovitz`, `turbulent_flame_speed` |
 | hydrogen-flashback-h7 | [Lean hydrogen flashes back along a cold wall: the critical gradient of Lewis and von Elbe against a flame with chemistry in every cell](#hydrogen-flashback-h7) | H7 (D436) | `[output] derived = ["flashback"]`, `[output.flashback]`, fields `wall_velocity_gradient`, `flashback_margin`, `foehn chemistry flamelet` (fresh-gas diffusivity, critical gradient) |
 | 351 | [A piloted turbulent jet flame with the eddy dissipation concept and model](#turbulent-flames) | SF3 | `[chemistry] interaction` (`edc`, `edm`), `[chemistry.edc]`, `[chemistry.edm]`, `update_every`, `relaxation`, fields `heat_release_rate`, `fine_structure_fraction`, `fine_structure_time` |
+| 406d | [A solid fuel as a gas: the surrogate of a generic refuse-derived fuel and the gas at the bed surface](#fuel-surrogate) | BFB-2a (D464) | `foehn fuel surrogate`, tool `fuel.surrogate`, `[fuel.measured]`, `[fuel.assumed] volatiles`, `ratios`, `[bed.measured]`, `[bed.assumed]`, `--toml` (FUE001) |
+| 406e | [Global mechanisms for the gas of a solid fuel against GRI-Mech 3.0](#fuel-gas-mechanisms) | BFB-2b (D461) | `foehn chemistry compare`, tool `chemistry.compare`, `[compare]`, `[compare.check]`; mechanisms `westbrook-dryer-oxy`, `jones-lindstedt-oxy`, `westbrook-dryer-oxy-h2` |
+| 406g | [A staged furnace burns the gas of a solid fuel](#furnace-reacting) | BFB-2c | the bed stream as a `mass-flow-inlet` with variable density, `[chemistry] interaction = "edm"` (and `edc`, `pasr`) over the fuel surrogate |
 
 ---
 
@@ -1228,4 +1231,161 @@ renewal), `fields.vtkhdf` with `heat_release_rate`,
 `Y_<species>`. [Recipe 351](../recipes/species.md#turbulent-flames),
 cases in the [catalogue](../cases/flow.md), images by
 `python3 -m tools.plot.jet_flame_fields`.
+
+---
+
+<a id="fuel-surrogate"></a>
+## 406d. A solid fuel as a gas: the surrogate of a generic refuse-derived fuel and the gas at the bed surface
+
+<img src="../figures/gallery/fuel_surrogate_generic_rdf.png" alt="Three panels. Left: one kilogram of a generic refuse-derived fuel as received, stacked: 0.200 moisture, 0.096 ash, volatiles as 0.206 CH4, 0.335 CO, 0.053 CO2 and a little H2 and H2O, 0.088 char, and a thin band of sulphur, chlorine and nitrogen that the gas does not carry. Middle: the lower heating value of 16.31 MJ/kg split into 13.89 MJ/kg in the volatiles, 2.88 in the char, 0.02 in the sulphur and minus 0.49 for the moisture, recovered exactly; the species can carry 16.14 to 16.68 MJ/kg of this fuel. Right: the mole fractions of the gas stream at the bed surface, 2.738 kg/s at 850 degrees Celsius: N2 0.607, H2O 0.109, O2 0.079, CO 0.076, CO2 0.067, CH4 0.058, H2 0.004." width="800" height="283">
+
+A solid fuel enters a gas-phase model as an equivalent gas (step 35, [BFB-2a](../requirements/step35-solid-fuels-fluidized-beds.md), D464). `foehn fuel surrogate` reads what was measured and what is assumed, apart:
+* **Measured (`[fuel.measured]`):** the ultimate analysis (C, H, O, N, S, Cl), ash, moisture, volatile matter, and the heating value, dry or as received, lower or higher.
+* **Assumed (`[fuel.assumed]`):** the volatile species (default CH4, CO, CO2, H2, H2O) and one molar ratio for each species beyond four; the char is the fixed carbon as pure carbon, the fuel nitrogen leaves as N2.
+
+The split solves the C, H and O balances and the energy balance Σ n h°_f = h_volatiles together (Thunman et al. 2001): the formation enthalpy of the fuel follows from its lower heating value, so the gas carries exactly the heating value that was measured. Sulphur and chlorine (as HCl) are not carried and are reported with their share of the heating value.
+
+| Generic refuse-derived fuel (dry: C 50, H 6.8, O 29.4, N 0.9, S 0.3, Cl 0.6, ash 12 %; moisture 20 %, volatiles 77 %; LHV 21.0 MJ/kg dry) | Result |
+|---|---|
+| lower heating value as received | 16.3115 MJ/kg, recovered exactly |
+| elements C, H, O | closed to 2·10⁻¹⁶ |
+| volatiles (CO/CO2 = 10, the assumed ratio) | CH4 0.206, CO 0.335, CO2 0.053, H2 0.0018, H2O 0.0066 kg/kg |
+| the range CO/CO2 may take for this fuel | 7.8 to 19 (outside it a species turns negative) |
+| heating values the five species can carry | 20.8 to 21.4 MJ/kg dry (20.5 to 22.9 with C2H4 of `gri30`) |
+
+The band in the last row is a finding, not a defect: with CH4 the only hydrocarbon, the elements of this fuel fix the heating value within 3 %. The correlation of Channiwala & Parikh (2002) gives 20.7 MJ/kg for this analysis, just outside, and the tool refuses it with the band and the species that would widen it (FUE001). The example therefore takes 21.0 MJ/kg.
+
+With `[bed]` the tool also writes the gas at the surface of a bubbling bed at its preset temperature (D463), as a `mass-flow-inlet` fragment for the flow case (`--toml`): the fluidising air less the oxygen that the char (all of it, half to CO) and a quarter of the volatiles took in the bed, plus the volatiles, the moisture and the char's CO and CO2. For 0.6 kg/s of fuel and 2.2 kg/s of air at 200 °C into a bed at 850 °C: 2.738 kg/s of gas (bed air ratio 0.68) that carries 6.87 MW of the 9.79 MW of the fuel, and the bed must give off 0.39 MW to its tubes or walls to stay at 850 °C. Every stream closes its elements to round-off.
+
+Limitations:
+* **One char, pure carbon:** no char hydrogen or oxygen, no tar.
+* **No sulphur and chlorine chemistry:** they are reported, not carried.
+* **The bed is a balance, not a model:** what burns in the bed is assumed (`char_burnt`, `char_to_co`, `volatiles_burnt`); BFB-6a computes it.
+
+```sh
+target/release/foehn fuel surrogate examples/cases/fuel/surrogate_generic_rdf.toml --toml output/fuel/bed.toml
+target/release/foehn fuel surrogate examples/cases/fuel/surrogate_generic_rdf.toml --json > output/fuel/surrogate.json
+python3 -m tools.plot.fuel_gas surrogate docs/figures/gallery output/fuel/surrogate.json
+python3 tools/check/fuel_gas_bfb2.py
+```
+
+[Recipe 406d](../recipes/species.md#fuel-surrogate) · [↑ back to top](#species-and-reacting-flows)
+
+---
+
+<a id="fuel-gas-mechanisms"></a>
+## 406e. Global mechanisms for the gas of a solid fuel against GRI-Mech 3.0
+
+<img src="../figures/gallery/fuel_gas_mechanisms.png" alt="Three panels over the start temperature of a constant-pressure reactor of the fuel surrogate gas. Left: the ignition delay (half the temperature rise) at 5 percent oxygen falls from 4.4 s at 900 K to 0.01 s at 1400 K with GRI-Mech 3.0; Westbrook-Dryer oxy with hydrogen ignites 10 to 30 times sooner, Jones-Lindstedt about 100 times, Jones-Lindstedt oxy with its fast hydrogen step 400 to 2300 times. Middle: the CO burnout time from the CO peak over that of GRI-Mech 3.0 on a log axis with the band of a factor 1.5 shaded: Westbrook-Dryer oxy with hydrogen stays near the band at 5 percent oxygen and phi 1, and is 2 to 6 times too slow in lean air; both Jones-Lindstedt schemes are 3 to 50 times too fast. Right: the equilibrium temperature of the global species minus that of GRI-Mech 3.0 over the oxygen of the oxidiser: within 5 K at 2 and 5 percent, up to 25 K at 10 percent and 15 to 92 K in air, rising with the start temperature." width="800" height="263">
+
+The gas of a solid fuel burns over global mechanisms in a furnace model (D461). Which one, and how far can it be trusted? `foehn chemistry compare` runs a set of mechanisms against a detailed reference over a matrix of 0D constant-pressure reactors (step 35, [BFB-2b](../requirements/step35-solid-fuels-fluidized-beds.md)). Here the fuel is the surrogate gas of gallery 406d. The matrix spans the conditions of a staged furnace:
+* start temperatures 900 to 1400 K;
+* 2 to 21 % O2 in the oxidiser;
+* equivalence ratios 0.5, 1 and 2;
+* 0 to 40 % flue gas recirculation in the oxidiser.
+
+That is 216 states × 4 mechanisms in 22 s on 4 cores. Each mechanism is judged against GRI-Mech 3.0 by its equilibrium temperature and by its CO burnout time, measured from the CO peak to 95 % burnout. The ignition delay is reported and not judged, since global schemes do not hold it.
+
+New built-in mechanisms, the refits of Andersen et al. (2009) for diluted, CO2- and H2O-rich gas (numbers as reproduced in Galletti et al. 2013):
+* **`westbrook-dryer-oxy`:** the CO oxidation with [H2O]^0.5 and a CO2 dissociation, consistent with K_c to 10 %.
+* **`jones-lindstedt-oxy`:** a refitted hydrogen step. As printed, its forward and reverse rates sit 152, 29 and 12 times off K_c at 1000, 1500 and 2000 K, and a reactor overshot its own equilibrium temperature by up to 170 K. The forward step stays as printed and the reverse rate comes from K_c (maintainer's decision, 2026-12-10).
+* **`westbrook-dryer-oxy-h2`:** the first with the hydrogen step of the second, all steps one-way, so the eddy dissipation model can burn a fuel gas with H2 (the reverse with 87.9 instead of 97.9 kcal/mol holds K_c within 5 %).
+
+| Over the 216 states | Jones–Lindstedt | Jones–Lindstedt oxy | Westbrook–Dryer oxy + H2 |
+|---|---|---|---|
+| T_eq − T_eq,GRI, up to 5 % O2 | ≤ 3.7 K | ≤ 3.7 K | ≤ 3.7 K |
+| T_eq − T_eq,GRI, 10 % O2 / air | ≤ 24.5 K / ≤ 92 K | same | same |
+| CO burnout within a factor 1.5 (T₀ ≥ 1100 K) | 9 of 123 | 5 of 123 | 19 of 123 |
+| CO burnout ratio, φ = 1, 5 % O2 (median) | 0.03 | 0.02 | 0.55 |
+| CO burnout ratio, φ = 0.5, air (median) | 0.20 | 0.20 | 4.2 |
+
+**Read the table with care.** The equilibrium band holds where a furnace burns (diluted, below 10 % O2). In air the global species cannot dissociate, so they end up to 92 K hot. The burnout band fails for all three: the two Jones–Lindstedt schemes burn CO 3 to 50 times faster than GRI-Mech 3.0, while Westbrook–Dryer oxy is near the band at φ = 1 and 4 to 6 times too slow lean. Westbrook–Dryer also cannot reach the rich equilibrium (no reforming, no shift): at φ = 2 it ends up to 134 K above it with CH4 left. In a furnace model with the eddy dissipation model the mixing caps these rates, which is why the schemes are used at all; the gap stays open and is reported, not hidden.
+
+The surrogate gas in GRI-Mech 3.0 alone (`reactor_fuel_surrogate_gri30.toml`, air at φ = 0.8 and 850 °C) ignites after 60 ms and ends at its equilibrium, 2447.7 K, within 4·10⁻⁵ K, with the elements to 10⁻¹³: the step 35 acceptance of the adiabatic surrogate.
+
+Limitations:
+* **0D only:** no flame, no strain.
+* **Ignition not judged:** the global schemes ignite 10 to 2300 times sooner than GRI-Mech 3.0 (5 % O2, φ = 1).
+* **No refit of our own yet:** a fit of the burnout rates to GRI-Mech 3.0 over this matrix would be the next step.
+
+```sh
+target/release/foehn chemistry compare examples/cases/chemistry/compare_fuel_gas_mechanisms.toml
+target/release/foehn chemistry reactor examples/cases/chemistry/reactor_fuel_surrogate_gri30.toml
+python3 -m tools.plot.fuel_gas mechanisms docs/figures/gallery output/compare_fuel_gas_mechanisms/compare.csv
+```
+
+[Recipe 406e](../recipes/species.md#fuel-gas-mechanisms) · [↑ back to top](#species-and-reacting-flows)
+
+---
+
+<a id="furnace-reacting"></a>
+## 406g. A staged furnace burns the gas of a solid fuel
+
+<img src="../figures/gallery/furnace_staged_reacting.png" alt="Five maps of the furnace freeboard 6 m wide and 20 m high with the eddy dissipation model. Temperature: the bed gas heating from 850 to about 1400 degrees Celsius below 2.5 m as it burns, a hot central plume above 1600 degrees from the secondary air at 3 m to the top, cool pockets of air beside the walls between 3 and 8 m; a white line marks 850 degrees. O2: about 0.09 in the bed gas, 0.23 in the air beside the walls, none in the core of the plume up to 13 m, about 0.07 above. CO: 0.077 in the bed gas below the secondary air, a narrow core of CO in the plume that burns out by 13 m, almost none above. Heat release on a scale of 0 to 0.5 MW per cubic metre: an even 0.1 MW per cubic metre in the bed gas below the secondary air, thin sheets where the air jets meet the bed gas, and the plume edges up to 13 m. Time above 850 degrees: 0 to 2 s below 8 m, rising to 4 s at the top beside the walls and 3 s in the plume." width="800" height="493">
+
+The freeboard of [gallery furnace-age-bfb1](scalars.md#furnace-age-bfb1) now burns the gas of a solid fuel instead of a prescribed heat release (step 35, [BFB-2c](../requirements/step35-solid-fuels-fluidized-beds.md)). It is a generic 2D slice, 6 m wide, 20 m high and 1 m deep, with no plant modelled:
+* **Bed:** its surface releases the bed stream of gallery 406d, written by `foehn fuel surrogate --toml`: 2.738 kg/s at the preset bed temperature of 850 °C, carrying CH4, CO, H2, the moisture, the CO and CO2 of the char and the oxygen the bed left over, 6.87 MW of heating value.
+* **Fuel:** 0.6 kg/s of a generic refuse-derived fuel, 9.79 MW per metre of depth.
+* **Staged air:** at 200 °C, secondary at 3 m (2 × 0.8 kg/s) and tertiary at 8 m (2 × 0.5 kg/s); with the fluidising air, 1.48 times the stoichiometric air.
+* **Reacting flows:** the eddy dissipation model over the one-way steps of `westbrook-dryer-oxy-h2` (gallery 406e), each capped by its kinetics; the eddy dissipation concept and the partially stirred reactor with finite-rate chemistry as references (below).
+* **Walls:** membrane walls at 300 °C. No radiation yet, so the walls take heat by convection only and the gas stays far hotter than in a boiler.
+
+| Furnace exit (EDM, 3000 iterations, about four minutes) | Value |
+|---|---|
+| heat release | 6.89 MW; the bed gas carries 6.87 MW of heating value |
+| heat release over the last 2000 iterations | mean steady to 0.1 %, swinging ±2 % between iterations |
+| mass flows of the inlets | as given, to round-off |
+| first-law balance | 0.2 % of the largest term |
+| temperature (mass-weighted) | 1512 °C (no radiation) |
+| CO, O2 (mass fractions) | 1.1·10⁻⁴, 0.069 |
+| mean age; time above 850 °C | 6.0 s; 4.0 s |
+
+**Three closures, one furnace.** The same case with finite-rate chemistry in every cell, as references for the eddy dissipation model (D461): the eddy dissipation concept (EDC) and the partially stirred reactor (PaSR) with C_mix = 0.1, the value that held the H3 jet flame, and with the default 0.5, all over `jones-lindstedt-4` (the refit `jones-lindstedt-oxy` made the cell reactors stall: one iteration took more than six minutes). They are overrides of the same case file (recipe 406g), run in the cloud on 2 threads each.
+
+<img src="../figures/gallery/furnace_reacting_models.png" alt="Eight maps and one line chart. Temperature and heat release of the furnace with the eddy dissipation model, the eddy dissipation concept and the partially stirred reactor with C_mix 0.1 and 0.5. The first three temperature fields look alike, with the hot plume from the secondary air at 3 m to the top and cool air pockets beside the walls below 8 m; with C_mix 0.5 the bed gas stays below 1100 degrees Celsius up to the secondary air and the plume is cooler. Below the secondary air the eddy dissipation model releases an even 0.1 MW per cubic metre over the whole bed gas, EDC and PaSR with C_mix 0.1 release 0.2 to 0.3 MW per cubic metre in the first metre above the bed, PaSR with C_mix 0.5 almost nothing; its plume releases heat up to 15 m. The chart of the share of the heat released below each height: EDM, EDC and PaSR 0.1 close together, 33 to 38 percent below the secondary air and 6.89 to 6.93 MW in all; PaSR 0.5 17 percent and 6.73 MW." width="800" height="280">
+
+| | EDM, `westbrook-dryer-oxy-h2` | EDC | PaSR, C_mix 0.1 | PaSR, C_mix 0.5 |
+|---|---|---|---|---|
+| iterations; run time | 3000; 4 min on 4 threads | 2000; 35 min on 2 threads | 1500; 48 min on 2 threads | 893 (converged to 10⁻⁶); 15 min on 2 threads |
+| heat release, mean of the last 500 iterations | 6.89 MW (±2 % between iterations) | 6.925 MW (±0.1 %) | 6.934 MW (±0.3 %) | 6.729 MW (±0.1 %) |
+| first-law balance | 0.19 % | 0.015 % | 0.026 % | 0.002 % |
+| exit temperature (mass-weighted) | 1511 °C | 1520 °C | 1521 °C | 1498 °C |
+| exit CO, O2 (mass fractions) | 1.1·10⁻⁴, 0.069 | 1.0·10⁻⁴, 0.068 | 1.1·10⁻⁴, 0.068 | 1.6·10⁻³, 0.070 |
+| heat released below the secondary air (2.9 m) | 33 % | 38 % | 35 % | 17 % |
+| CH4 at 0.5 m and 2.5 m (bed gas 0.034) | 0.030, 0.020 | 0.020, 0.005 | 0.022, 0.006 | 0.030, 0.020 |
+| mean temperature at 2.5 m | 1371 °C | 1441 °C | 1398 °C | 1105 °C |
+| mean age; time above 850 °C | 6.04 s; 4.01 s | 5.96 s; 3.91 s | 5.97 s; 3.94 s | 6.23 s; 4.19 s |
+| reactor failures per update (of 3840 cells, CHM004) | none | 6 | 21 | 2.5 |
+
+EDC and PaSR run over `jones-lindstedt-4`.
+
+**Read it with care.** EDM, EDC and PaSR with C_mix 0.1 agree where a furnace is judged: the exit temperature within 10 K, the exit CO within 10 %, the heat release within 0.7 %, the time above 850 °C within 0.1 s. They differ in the bed gas below the secondary air, which is premixed (9 % O2 at 850 °C). The eddy dissipation model burns it at the rate the assumed bed turbulence (10 % intensity, 0.3 m) mixes it, as if fuel and oxygen still had to meet: an even 0.1 MW/m³ over the whole 2.5 m, with 60 % of the CH4 left at 2.5 m. The finite-rate closures burn it by its kinetics: most of the CH4 turns to CO within the first metre and a half, and the gas is 30 to 70 K hotter at 2.5 m. This is the known flaw of the eddy dissipation model for premixed gas; here it moves only 2 to 5 % of the heat release above the secondary air, because the bed gas holds only about half the oxygen its fuel needs, so at most half of its heat can be released before the air jets. The finite-rate references are not free of doubt either: their reactors fail in up to 21 of 3840 cells per chemistry update (CHM004; those cells keep their last rates), and the result depends on the scheme (`jones-lindstedt-4` burns CO 3 to 50 times faster than GRI-Mech 3.0, gallery 406e).
+
+**C_mix decides the burnout.** With the default C_mix = 0.5 the partially stirred reactor does not go out, as the H3 jet flame did, but every cell mixes five times more slowly: the bed gas burns more slowly than under the eddy dissipation model (17 % of the heat below the secondary air, 1105 °C at 2.5 m), the plume releases heat up to 15 m, and the exit keeps 15 times the CO (1.6·10⁻³) with 2 % of the heating value unreleased. The constant of the closure moves the predicted CO at the exit more than the choice between the closures does, and there is no measurement here to set it. C_mix 0.1 stays the case's reference (it held the H3 jet flame); a furnace with measured CO is needed to choose (D468).
+
+Above the secondary air, the jets of 5 m/s reach about a metre into the furnace, so CO survives in the core of the plume up to 13 m with all three closures. A 3D furnace with discrete nozzles would break this plume up.
+
+**Two fixes this case needed.**
+* **Mass-flow inlets with variable density:** the solver set a mass-flow inlet's velocity from the density of the start state. Air at 200 °C entering a furnace started at 850 °C took 2.4 times its mass flow. The inlet now follows the density of its own temperature and composition at every refresh.
+* **Reaction threshold:** with `min_temperature = 500` the cells at the edge of the cold jets switched their sources on and off between iterations, the heat release swung by ±4 % and the first law stayed open by 4 %. From 300 K, with `relaxation = 0.1`, the swing is ±2 % about a steady mean.
+
+Limitations:
+* **2D slice:** opposed slots, no discrete nozzles.
+* **No radiation yet:** the local-composition WSGG of BFB-3c is the next run.
+* **Preset bed:** what burns in the bed is assumed (gallery 406d); BFB-6a computes it.
+* **Bed turbulence assumed:** the inlet's turbulence intensity and length scale are a modelling choice that the result depends on.
+* **Steady RANS of a swinging plume:** judge the means, not one iteration.
+* **References with a global scheme:** EDC and PaSR run over `jones-lindstedt-4`, not GRI-Mech 3.0, and are not part of the check (35 and 48 minutes).
+* **Not on ranks:** chemistry and gravity do not run on ranks yet.
+
+```sh
+target/release/foehn fuel surrogate examples/cases/fuel/surrogate_generic_rdf.toml --toml output/fuel/bed.toml
+target/release/foehn flow examples/cases/flow/furnace_staged_reacting.toml --out output/furnace_edm
+python3 -m tools.plot.fuel_gas furnace docs/figures/gallery output/furnace_edm
+python3 tools/check/fuel_gas_bfb2.py
+# the references (overrides of recipe 406g), then the comparison
+python3 -m tools.plot.fuel_gas models docs/figures/gallery EDM=output/furnace_edm EDC=output/furnace_edc PaSR=output/furnace_pasr
+```
+
+[Recipe 406g](../recipes/species.md#furnace-reacting) · [↑ back to top](#species-and-reacting-flows)
 

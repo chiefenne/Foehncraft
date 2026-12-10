@@ -2,7 +2,10 @@
 
 Status: requirements and plan, 2026-12-10. All twelve cards D457 to D468
 answered by the maintainer on 2026-12-10, each with the recommended option.
-**No production code yet: every stage starts only on the maintainer's go.**
+Every stage starts only on the maintainer's go. Built on the integration
+branch: BFB-1 (gallery furnace-age-bfb1), BFB-3a and BFB-3c (gallery 406r,
+406s), BFB-2a, BFB-2b and BFB-2c with the eddy dissipation model (gallery
+406d, 406e, 406g; section 3a).
 
 Scope: a general-purpose solid fuel capability (drying, devolatilisation,
 char oxidation, ash; reduced-order beds; reacting solid parcels; particle
@@ -106,6 +109,43 @@ all mandatory stages + MPI stage → BFB-9 → BFB-10
 ```
 
 First builds (D459): two threads in parallel, BFB-1 and BFB-3a/3c.
+
+### 3a. BFB-2: what was built and found (2026-12-10)
+
+- **BFB-2a, `fuel.surrogate`:** elements to round-off, heating value
+  exactly. Finding: with CH₄ the only hydrocarbon the elements of a fuel fix
+  the heating value its gas can carry within about 3 % (20.8 to 21.4 MJ/kg
+  dry for the generic RDF; 20.5 to 22.9 with C₂H₄); the tool refuses a value
+  outside that band with FUE001 and names it. The bed stream at the preset
+  temperature closes its elements and reports the heat the bed gives off.
+- **BFB-2b, mechanisms:** the refits of Andersen et al. (2009) as
+  reproduced by Galletti et al. (2013), table 2. The printed hydrogen pair of
+  JL-oxy is off K_c by 152, 29 and 12 times at 1000, 1500 and 2000 K (a 0D
+  reactor overshot its equilibrium by up to 170 K); maintainer's choice
+  (card, 2026-12-10): the forward step as printed, the reverse from K_c. The
+  original paper's table was not checked (not reachable from here). Against
+  GRI-Mech 3.0 over the acceptance matrix: the equilibrium band of 20 K holds
+  up to 5 % O₂ (25 K at 10 %, 92 K in air, no dissociation); the burnout band
+  (a factor 1.5 from the CO peak) is not held by any global scheme
+  (Jones–Lindstedt 5 to 50 times too fast, Westbrook–Dryer oxy near the band
+  at φ = 1 and 4 to 6 times too slow lean). Open: a refit of our own to
+  GRI-Mech 3.0 over this matrix.
+- **BFB-2c, staged furnace with the EDM:** 6.89 MW released against the
+  6.87 MW the bed gas carries, first law 0.2 %. References with
+  finite-rate chemistry over `jones-lindstedt-4` (JL-oxy is too stiff for
+  the cell reactors of EDC and PaSR): EDC 6.925 MW and PaSR (C_mix 0.1)
+  6.934 MW, exit temperature within 10 K and exit CO within 10 % of the
+  EDM. The EDM burns the premixed bed gas at the mixing rate of the
+  assumed bed turbulence instead of its kinetics (a known flaw of the
+  model): 60 % of its CH₄ is left at 2.5 m against 14 to 19 %, and 2 to 5 %
+  of the heat release moves above the secondary air (the bed gas holds
+  only half the oxygen its fuel needs). PaSR with the default C_mix 0.5
+  does not go out but leaves 15 times the CO at the exit (1.6·10⁻³): the
+  constant moves the burnout more than the closure does; measured furnace
+  CO is needed to set it. Found and fixed: mass-flow inlets
+  with the low-Mach variable density took the start density (2.4 times the
+  air flow). Open: the local-WSGG radiation run, a 3D furnace with nozzles,
+  a computed bed (BFB-6a).
 
 ## 4. Conservation
 

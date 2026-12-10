@@ -8,6 +8,10 @@ mechanisms  fuel_gas_mechanisms.png: the global mechanisms against
 furnace     furnace_staged_reacting.png: the reacting staged furnace
             (temperature, O2, CO, heat release, time above 850 °C) from the
             fields of one or more runs, one row per run.
+models      furnace_reacting_models.png: the same furnace with several
+            turbulence-chemistry interactions side by side (temperature and
+            heat release of each run, and the share of the heat released
+            below each height).
 
     pip install matplotlib h5py numpy
     target/release/foehn fuel surrogate examples/cases/fuel/surrogate_generic_rdf.toml --json > output/fuel/surrogate.json
@@ -16,6 +20,7 @@ furnace     furnace_staged_reacting.png: the reacting staged furnace
     python3 -m tools.plot.fuel_gas mechanisms OUT_DIR output/compare_fuel_gas_mechanisms/compare.csv
     target/release/foehn flow examples/cases/flow/furnace_staged_reacting.toml --out output/furnace_edm
     python3 -m tools.plot.fuel_gas furnace OUT_DIR output/furnace_edm [LABEL=RUN_DIR ...]
+    python3 -m tools.plot.fuel_gas models OUT_DIR EDM=output/furnace_edm EDC=output/furnace_edc PaSR=output/furnace_pasr
 """
 
 import csv
@@ -166,7 +171,7 @@ def mechanisms(out_dir, path):
         c, mk, lab = MECH_STYLE.get(m, ("#805ad5", "v", m))
         ax.semilogy(temps, series(m, 0.05, 1.0, 0.0, "ignition_delay"), color=c, marker=mk, label=lab)
     ax.set_xlabel("start temperature (K)")
-    ax.set_ylabel("ignition delay, 400 K rise (s)")
+    ax.set_ylabel("ignition delay, half the temperature rise (s)")
     ax.set_title("ignition: 5 % O2, phi 1 (not judged)", fontsize=10)
     ax.legend(fontsize=8)
 
@@ -214,8 +219,12 @@ def mechanisms(out_dir, path):
     print(f"wrote {out}")
 
 
-def plane(path):
-    """Cell centres (x, y) and the cell fields of a plane mesh, in the original cell order."""
+def plane(path, areas=False):
+    """Cell centres (x, y) and the cell fields of a plane mesh, in the original cell order.
+
+    With areas=True also the area of each cell in the x-y plane (its
+    bounding box: the freeboard mesh is a structured grid of rectangles).
+    """
     import h5py
 
     with h5py.File(path, "r") as f:
@@ -226,7 +235,13 @@ def plane(path):
         data = {k: g["CellData"][k][:] for k in g["CellData"]}
     c = np.add.reduceat(pts[conn], offs[:-1], axis=0) / np.diff(offs)[:, None]
     order = np.argsort(data["OriginalCellIds"]) if "OriginalCellIds" in data else np.arange(len(c))
-    return c[order, 0], c[order, 1], {k: v[order] for k, v in data.items()}
+    out = (c[order, 0], c[order, 1], {k: v[order] for k, v in data.items()})
+    if not areas:
+        return out
+    p = pts[conn]
+    dx = np.maximum.reduceat(p[:, 0], offs[:-1]) - np.minimum.reduceat(p[:, 0], offs[:-1])
+    dy = np.maximum.reduceat(p[:, 1], offs[:-1]) - np.minimum.reduceat(p[:, 1], offs[:-1])
+    return (*out, (dx * dy)[order])
 
 
 def need(d, names, path):
@@ -248,7 +263,7 @@ def furnace(out_dir, runs):
         ("temperature", ("temperature",), "temperature (°C)", (300.0, 1700.0), lambda v: v - 273.15),
         ("O2", ("Y_O2", "O2"), "O2 mass fraction", (0.0, 0.23), None),
         ("CO", ("Y_CO", "CO"), "CO mass fraction", (0.0, 0.03), None),
-        ("heat release", ("heat_release", "reaction_heat"), "heat release (MW/m³)", (0.0, 2.0), lambda v: v / 1e6),
+        ("heat release", ("heat_release_rate",), "heat release (MW/m³)", (0.0, 0.5), lambda v: v / 1e6),
         ("above 850 °C", ("exposure",), "time above 850 °C (s)", (0.0, 4.0), None),
     )
     fig, axes = plt.subplots(len(runs), len(panels), figsize=(13.0, 7.6 * len(runs)), squeeze=False)
@@ -268,7 +283,7 @@ def furnace(out_dir, runs):
             ax.set_xticks([0, 3, 6])
             if col == 0:
                 ax.set_ylabel("height above the bed (m)")
-            fig.colorbar(m, ax=ax, orientation="horizontal", pad=0.06, fraction=0.04, label=cbar)
+            fig.colorbar(m, ax=ax, orientation="horizontal", pad=0.06, fraction=0.04, label=cbar, extend="both")
     fig.suptitle(
         "generic staged furnace freeboard, 6 x 20 m, reacting: the gas surrogate of 0.6 kg/s of RDF "
         "(9.8 MW/m) from the bed at 850 °C, secondary and tertiary air (white line: 850 °C)",
@@ -279,8 +294,68 @@ def furnace(out_dir, runs):
     print(f"wrote {out}")
 
 
+def models(out_dir, runs):
+    """Temperature and heat release of each run, and the heat released below each height."""
+    n = len(runs)
+    fig = plt.figure(figsize=(2.3 * 2 * n + 4.2, 7.0))
+    gs = fig.add_gridspec(1, 2 * n + 1, width_ratios=[1.0] * (2 * n) + [2.4], wspace=0.35)
+    line = fig.add_subplot(gs[0, 2 * n])
+    colours = ("#2b6cb0", "#e53e3e", "#38a169", "#d69e2e")
+    for k, (label, run) in enumerate(runs):
+        path = os.path.join(run, "fields.vtkhdf")
+        x, y, d, a = plane(path, areas=True)
+        t = need(d, ("temperature",), path) - 273.15
+        q = need(d, ("heat_release_rate",), path)
+        for j, (v, lim, cbar, title) in enumerate(
+            (
+                (t, (300.0, 1700.0), "temperature (°C)", "temperature"),
+                (q / 1e6, (0.0, 0.5), "heat release (MW/m³)", "heat release"),
+            )
+        ):
+            ax = fig.add_subplot(gs[0, 2 * k + j])
+            xs, ys, V = grid(x, y, v)
+            m = ax.pcolormesh(xs, ys, V, cmap=RAINBOW, vmin=lim[0], vmax=lim[1], shading="nearest")
+            if j == 0:
+                ax.contour(xs, ys, V, levels=[850.0], colors="white", linewidths=1.0)
+            ax.set_aspect("equal")
+            ax.set_xticks([0, 3, 6])
+            ax.set_title(f"{label}\n{title}", fontsize=10)
+            if k == 0 and j == 0:
+                ax.set_ylabel("height above the bed (m)")
+            fig.colorbar(m, ax=ax, orientation="horizontal", pad=0.05, fraction=0.04, label=cbar, extend="both")
+        # the share of the heat released below each height (per metre of depth)
+        dz = 1.0
+        order = np.argsort(y)
+        hs, w = y[order], (q * a * dz)[order]
+        rows = np.unique(np.round(hs, 9))
+        cum = np.cumsum(np.bincount(np.searchsorted(rows, np.round(hs, 9)), weights=w))
+        total = cum[-1]
+        line.plot(cum / total, rows, color=colours[k % len(colours)], lw=2.0, label=f"{label}: {total / 1e6:.2f} MW")
+    for h, name in ((3.0, "secondary air"), (8.0, "tertiary air")):
+        line.axhline(h, color="0.6", lw=0.8, ls="--")
+        line.text(0.02, h + 0.15, name, fontsize=8, color="0.4")
+    line.set_xlim(0.0, 1.0)
+    line.set_ylim(0.0, 20.0)
+    # as tall as the maps (6 x 20 m each, the line panel 2.4 maps wide)
+    line.set_box_aspect(20.0 / 6.0 / 2.4)
+    line.yaxis.tick_right()
+    line.yaxis.set_label_position("right")
+    line.set_xlabel("share of the heat released below the height")
+    line.set_ylabel("height above the bed (m)")
+    line.grid(alpha=0.3)
+    line.legend(fontsize=8, loc="upper left")
+    fig.suptitle(
+        "generic staged furnace: the same bed gas and air with different turbulence-chemistry interactions "
+        "(white line: 850 °C)",
+        fontsize=10,
+    )
+    out = os.path.join(out_dir, "furnace_reacting_models.png")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
+    print(f"wrote {out}")
+
+
 def main():
-    if len(sys.argv) < 4 or sys.argv[1] not in ("surrogate", "mechanisms", "furnace"):
+    if len(sys.argv) < 4 or sys.argv[1] not in ("surrogate", "mechanisms", "furnace", "models"):
         raise SystemExit(__doc__)
     mode, out_dir = sys.argv[1], sys.argv[2]
     os.makedirs(out_dir, exist_ok=True)
@@ -293,7 +368,7 @@ def main():
         for a in sys.argv[3:]:
             label, _, run = a.rpartition("=")
             runs.append((label or os.path.basename(run.rstrip("/")), run))
-        furnace(out_dir, runs)
+        (furnace if mode == "furnace" else models)(out_dir, runs)
 
 
 if __name__ == "__main__":

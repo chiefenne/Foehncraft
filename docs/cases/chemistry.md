@@ -10,6 +10,8 @@ Part of the [Case catalogue](../cases.md): reactor case files of the gas-phase c
 - [Flamelet case-file keys](#flamelet-case-file-keys)
 - [Table cases](#table-cases)
 - [Table case-file keys](#table-case-file-keys)
+- [Mechanism comparison cases](#compare-cases)
+- [Fuel surrogate cases](#fuel-cases)
 
 <a id="reactor-cases"></a>
 ## Reactor cases
@@ -21,6 +23,7 @@ Part of the [Case catalogue](../cases.md): reactor case files of the gas-phase c
 | `chemistry/reactor_methane_air_wd2.toml` | Westbrook & Dryer 1981 (2 steps) | the same mixture: ends at 3164 K, 277 K above the equilibrium of its species, because its reverse CO step is an Arrhenius rate of its own and not the equilibrium constant (a flaw of the mechanism) | [gallery 289](../gallery/species.md#gas-chemistry) |
 | `chemistry/reactor_hydrogen_air_konnov.toml` | konnov-h2, Lund NH₃ model (11 species, 39 reactions) | stoichiometric hydrogen and air at 1 atm from 1000 K: ignition after 0.207 ms (a regression band, no measurement), end state at the equilibrium at 2689.5 K, element drift 10⁻¹³ | [gallery hydrogen-flames-h0](../gallery/species.md#hydrogen-flames-h0) |
 | `chemistry/reactor_ammonia_hydrogen_air_konnov.toml` | konnov-nh3, Lund NH₃ model (35 species, 346 reactions, 13 PLOG) | a stoichiometric blend of 60 % NH₃ and 40 % H₂ with air at 10 atm from 1400 K: ignition after 36 µs (regression band), end state at the equilibrium at 2842.9 K with its NO | [gallery hydrogen-flames-h0](../gallery/species.md#hydrogen-flames-h0), [recipe hydrogen-flames-h0](../recipes/species.md#hydrogen-flames-h0) |
+| `chemistry/reactor_fuel_surrogate_gri30.toml` | GRI-Mech 3.0 | the gas surrogate of a generic refuse-derived fuel (gallery 406d) with air at φ = 0.8 and 850 °C (step 35, BFB-2b): ignition after 60 ms (regression band), end state 4·10⁻⁵ K from the equilibrium at 2447.7 K, element drift 10⁻¹³ | [gallery 406e](../gallery/species.md#fuel-gas-mechanisms) |
 
 <a id="reactor-case-file-keys"></a>
 ## Reactor case-file keys
@@ -114,3 +117,52 @@ Flamelet tables, `foehn chemistry table <file>` (stage H2): the header goes to `
 | `table.transport`, `table.soret`, `table.grid` | | as `[flamelet]` | the flamelets' transport and grid |
 | `table.transported_species` | list | [] | species too slow to follow the flamelets (stage H4, `["NO"]`): the table also holds their production and destruction (kg/m³/s, `production_<name>`, `destruction_<name>`), each from the reactions that make and use the species at the flamelet's state, Favre-integrated over the PDFs like the source of C; a flow carries them by `[chemistry] transported` |
 | `table.check.fgm_flame_speed` | number | – | premixed: the largest relative difference of a flame of C alone from its flamelet |
+
+<a id="compare-cases"></a>
+## Mechanism comparison cases
+
+Mechanisms against a detailed reference over a matrix of 0D reactors, `foehn chemistry compare <file>` (step 35, BFB-2b); one row per state and mechanism goes to `output/<case name>/compare.csv`.
+
+| File | Mechanisms | What it is | Discussed in |
+|---|---|---|---|
+| `chemistry/compare_fuel_gas_mechanisms.toml` | gri30 (reference), jones-lindstedt-4, jones-lindstedt-oxy, westbrook-dryer-oxy-h2 | the gas surrogate of a generic refuse-derived fuel over 900–1400 K, 2–21 % O₂, φ 0.5–2 and 0–40 % flue gas (216 states, about 20 s): the equilibrium temperature within 20 K up to 5 % O₂ (92 K in air); the CO burnout within a factor 1.5 of GRI-Mech 3.0 in 9, 5 and 19 of 123 states (an open gap, reported) | [gallery 406e](../gallery/species.md#fuel-gas-mechanisms) |
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `compare.reference` | string | – | the reference mechanism (built-in or a file) |
+| `compare.mechanisms` | [string] | – | the mechanisms judged against it |
+| `compare.pressure` | Pa | 101325 | the constant pressure |
+| `compare.end_time` | s | – | the time of every reactor |
+| `compare.fuel` | table | – | the fuel by mole fractions |
+| `compare.temperatures` | [K] | – | the start temperatures |
+| `compare.oxygen` | [number] | – | the O₂ mole fractions of the oxidiser |
+| `compare.equivalence_ratios` | [number] | – | fuel over oxidiser against the stoichiometric ratio |
+| `compare.recirculation` | [number] | [0] | the share of the oxidiser's diluent that is flue gas (the rest N₂) |
+| `compare.flue_gas` | table | complete products with air at φ = 1 | the flue gas by mole fractions |
+| `compare.samples` | integer | 400 | output times of each reactor, evenly in log t |
+| `compare.check.equilibrium_temperature` | K | – | the band of \|T_eq − T_eq,ref\| |
+| `compare.check.burnout_factor` | number | – | the band of the CO burnout time (from the CO peak) over the reference |
+| `compare.check.burnout_min_temperature` | K | – | the burnout band from this start temperature on |
+
+<a id="fuel-cases"></a>
+## Fuel surrogate cases
+
+A solid fuel written as an equivalent gas, `foehn fuel surrogate <file> [--toml FILE]` (step 35, BFB-2a, `examples/cases/fuel/`).
+
+| File | What it is | Discussed in |
+|---|---|---|
+| `fuel/surrogate_generic_rdf.toml` | a generic refuse-derived fuel over the species of `westbrook-dryer-oxy-h2`: the volatiles closing C, H, O and the heating value exactly (16.31 MJ/kg as received), and the gas at the surface of a bubbling bed at 850 °C (0.6 kg/s of fuel, 2.2 kg/s of air: 2.738 kg/s carrying 6.87 MW, 0.39 MW to the bed) | [gallery 406d](../gallery/species.md#fuel-surrogate) |
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `fuel.name`, `fuel.mechanism` | string | – | the fuel's name and the mechanism whose species the gas is written in |
+| `fuel.measured.basis` | `dry`, `as-received` | – | the basis of the ultimate analysis, ash and volatile matter |
+| `fuel.measured.ultimate` | table | – | mass % of C, H, O, N, S, Cl |
+| `fuel.measured.ash`, `moisture`, `volatile_matter`, `fixed_carbon` | mass % | fixed carbon by difference | the proximate analysis (moisture of the fuel as received) |
+| `fuel.measured.heating_value` | MJ/kg | – | with `heating_value_kind` (`lower`, `higher`) and `heating_value_basis` |
+| `fuel.assumed.volatiles` | [string] | CH4, CO, CO2, H2, H2O | the volatile species |
+| `fuel.assumed.ratios` | table | – | molar ratios `"A/B"`, one per species beyond four |
+| `bed.boundary` | string | `bed` | the boundary of the bed surface in the fragment |
+| `bed.measured.fuel_mass_flow`, `temperature`, `fluidising_mass_flow`, `fluidising_temperature`, `fluidising_mole_fractions` | kg/s, K | air | the bed's operating point |
+| `bed.assumed.char_burnt`, `char_to_co`, `volatiles_burnt`, `residue_specific_heat` | – | –, –, 0, 1000 J/(kg K) | what burns in the bed and the heat the ash takes |
+

@@ -44,7 +44,7 @@
 //! ρ_F u_F² = ρ_O u_O², it is a = 4 u_O/L, which sets the nozzle
 //! velocities of a case.
 //!
-//! The solution method is [`super::oned`].
+//! The solution method is `super::oned`.
 
 use super::equilibrium;
 use super::mechanism::{Mechanism, bad};
@@ -522,7 +522,7 @@ pub struct FlameResult {
     pub seconds: f64,
 }
 
-/// The flame as a problem of [`super::oned`].
+/// The flame as a problem of `super::oned`.
 pub struct Flame<'m> {
     mech: &'m Mechanism,
     kind: FlameKind,

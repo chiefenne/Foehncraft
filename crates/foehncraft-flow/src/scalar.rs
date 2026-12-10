@@ -3421,7 +3421,7 @@ impl Scalars {
     /// the last solve, which the restart file keeps). The closure species
     /// takes 1 − Σ of the others; M = 1/Σ max(Y_i, 0)/M_i over the gaseous
     /// species, as the density of the mixture counts it
-    /// ([`crate::mixture_gas`]). A face without flux keeps [1, 1].
+    /// (`crate::mixture_gas`). A face without flux keeps [1, 1].
     ///
     /// `direction`, the mass flux per face at the step start in a time
     /// step, gives the fluxes of the face composition in place of

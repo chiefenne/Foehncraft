@@ -69,6 +69,10 @@ FLOW = {
         # residence time and exposure scalars of a staged furnace freeboard
         # (step 35, BFB-1; 3000 iterations, about two minutes)
         "furnace_staged_freeboard_age",
+        # the same freeboard burning the gas of a solid fuel with the eddy
+        # dissipation model (step 35, BFB-2c; 3000 iterations, about four
+        # minutes)
+        "furnace_staged_reacting",
     ],
     "linux-3": [
         # batch PR 392: fog
@@ -282,8 +286,10 @@ def cases(name: str) -> list[tuple[str, str]]:
         # The one-dimensional flamelets of H2 and the 0D reactors of stage
         # SF2 (each checks its own `[flamelet.check]` or `[reactor.check]`).
         flamelets = [("chemistry flamelet", f) for f in chem if kind[f] == "flamelet"]
-        reactors = [("chemistry reactor", f) for f in chem if kind[f] not in ("table", "flamelet")]
-        flow = flow + flamelets + reactors
+        reactors = [("chemistry reactor", f) for f in chem if kind[f] == "reactor"]
+        # the mechanism matrix of step 35, BFB-2b (216 reactors, about 20 s)
+        compares = [("chemistry compare", f) for f in chem if kind[f] == "compare"]
+        flow = flow + flamelets + reactors + compares
     return _base() + flow if name in ("linux-1", "quick") else flow
 
 

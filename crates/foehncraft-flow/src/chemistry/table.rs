@@ -1898,7 +1898,7 @@ pub struct FgmStart {
 /// A freely propagating flame of the progress variable alone with a
 /// laminar table at the mixture fraction `z` (FGM in one dimension):
 /// U dC/dz = d/dz(ρD_C dC/dz) + ω̇_C(C) with U = ρ_u S_L the eigenvalue,
-/// solved as the detailed flamelets ([`super::oned`]) from a ramp about
+/// solved as the detailed flamelets (`super::oned`) from a ramp about
 /// twenty diffusion lengths wide moving at `speed_guess` (m/s). Returns
 /// S_L.
 pub fn fgm_flame(tab: &Table, z: f64, width: f64, speed_guess: f64) -> Result<f64> {
