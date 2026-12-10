@@ -321,6 +321,15 @@ pub struct PseudoTimeSettings {
     /// share of the step takes min(Co, `courant_acoustic`); in slow flow
     /// `courant` alone, blended linearly in U/c between. Default 20.
     pub courant_acoustic: Option<f64>,
+    /// The acoustic Courant number at the start of a run; it grows to
+    /// `courant_acoustic` over `courant_acoustic_ramp` outer iterations
+    /// (stage AS9b, D454), for example 5 for a violent start. Default
+    /// `courant_acoustic` (no ramp).
+    pub courant_acoustic_start: Option<f64>,
+    /// The outer iterations over which the acoustic Courant number grows
+    /// geometrically from `courant_acoustic_start` to `courant_acoustic`
+    /// (stage AS9b, D454); 0: `courant_acoustic` from the first. Default 500.
+    pub courant_acoustic_ramp: Option<usize>,
     /// The energy equation of a steady all-speed run takes the step per
     /// cell (with the coupled algorithm): the storage ρ_P V_P/Δτ_P of the
     /// total enthalpy h + ½|u|²; false: under-relaxation only.
@@ -337,6 +346,8 @@ impl Default for PseudoTimeSettings {
             courant: None,
             courant_start: None,
             courant_acoustic: None,
+            courant_acoustic_start: None,
+            courant_acoustic_ramp: None,
             energy: true,
         }
     }
@@ -366,6 +377,20 @@ impl PseudoTimeSettings {
             .unwrap_or(crate::local_step::DEFAULT_COURANT_ACOUSTIC)
     }
 
+    /// The acoustic Courant number at the start of the ramp (not above
+    /// `courant_acoustic`; without `courant_acoustic_start`
+    /// `courant_acoustic`, no ramp).
+    pub fn courant_acoustic_start_in_force(&self) -> f64 {
+        let end = self.courant_acoustic_in_force();
+        self.courant_acoustic_start.unwrap_or(end).min(end)
+    }
+
+    /// The outer iterations of the ramp of the acoustic Courant number.
+    pub fn courant_acoustic_ramp_in_force(&self) -> usize {
+        self.courant_acoustic_ramp
+            .unwrap_or(crate::local_step::DEFAULT_COURANT_ACOUSTIC_RAMP)
+    }
+
     /// Checks the ranges.
     pub fn validate(&self) -> Result<()> {
         if let Some(dt) = self.step {
@@ -387,6 +412,13 @@ impl PseudoTimeSettings {
                 c > 0.0 && c.is_finite(),
                 CASE_RANGE,
                 "[solver.pseudo_time] courant_acoustic must be > 0, is {c}"
+            );
+        }
+        if let Some(c) = self.courant_acoustic_start {
+            crate::need!(
+                c > 0.0 && c.is_finite(),
+                CASE_RANGE,
+                "[solver.pseudo_time] courant_acoustic_start must be > 0, is {c}"
             );
         }
         if let Some(c) = self.courant_start {

@@ -381,6 +381,7 @@ its steps to it.
 | AS8b | The enthalpy of the species' face composition in the energy convection of the all-speed form: the hot rim where hydrogen and air mix (section 9.14). The low-Mach forms of a mixture kept the upwind composition (changed in AS8c) | V16 with the rim of the contact; a moving hydrogen–air contact | built 2026-12-09; merged into dev-integration 2026-12-09 (maintainer's "merge", without his Mac run) |
 | AS8c | The face density of the species' face composition (the wiggles at a contact of two gases), and the low-Mach forms of a mixture: the energy of AS8b and the conservative species storage of AS7 (section 9.16) | moving hydrogen–air contacts in the all-speed and the low-Mach form | built 2026-12-09; merged into dev-integration 2026-12-09 (maintainer's "merge", without his Mac run) |
 | AS9a | The jet start (D450 to D452): the pseudo-time step per cell of steady coupled runs with the total enthalpy on the step, the positivity of steady runs (CMP013), start velocity and pressure as expressions, fields of steady runs at chosen iterations, the CMP003 report with the temperature and the lowest cell (section 9.15). The Mach disk V10 stays in AS9 | the jet started from still air; the coupled steady cases again | built 2026-12-09, waits for the maintainer's test |
+| AS9b | The start of a fine mesh (D453 to D456): the acoustic Courant number from `courant_acoustic_start` over `courant_acoustic_ramp` outer iterations (off unless given), the turbulence step bounded in gas at rest and the positive cross diffusion of SST implicit in steady all-speed runs, the start from a run on another mesh by the conservative transfer of EN1 (`[initial.from]`, RUN027, RUN028), the coarse plume to 5000 outer iterations (section 9.17) | the gas film started from its coarse mesh; the AS9a cases with their counts; the plume on 31 284, 171 400 and 381 500 cells | built 2026-12-09, waits for the maintainer's test |
 | AS9 | Under-expanded jet; poppet valve on a flow bench and in blow-down (needs the engine mesher) | V9, V10 | not sized yet |
 | AS10 | Far field, plenum, liquids with a sound speed (water hammer), the semi-implicit variant | V11 | not sized yet |
 
@@ -2241,6 +2242,155 @@ there, fixed in the same stage.
   `hydrogen_air_contact_at_one_temperature_keeps_its_speed` (new) the
   equal-temperature contact within 1 % and 300 Pa; the low-Mach case in
   `low_mach_hydrogen_air_contact_stays_sharp` (new, `species` tests).
+
+### 9.17 Stage AS9b as built: the start of a fine mesh (2026-12-09)
+
+With the step per cell of AS9a the plume of the 2.0 picture converged on
+its check mesh of 31 284 cells, but not on the meshes of the picture
+(171 000 and 381 500 cells): the fine runs grew pockets of near vacuum
+behind the starting vortices, ω ran away in still air, and the coarse run
+that came through (3000 outer iterations) broke down when it was carried
+on to 5000. The maintainer's cards of 2026-12-09 (D453 to D456) asked for
+four items.
+
+- **ω in still air (D455).** Diagnosed on the fine mesh (381 500 cells):
+  at the front of a turbulent region in slow or hot laminar gas ω falls to
+  its floor, k_floor/(0.01 ν) ≈ 10⁻⁷, and the positive cross diffusion of
+  SST, 2 σ_ω2 ∇k·∇ω/ω, which was an explicit source, then grows without a
+  bound: one pseudo step took ω from 10⁻⁷ to 3·10⁵ in a still box, and in
+  the run of the picture to 2·10¹⁷ in the hot cloud ahead of the jet head
+  (x ≈ 1.1 m, 320 m/s), where the step of the cell is small. Two parts:
+  (1) the pseudo step of the turbulence equations, which comes from the
+  convective rates alone, is bounded by the reference speed across the
+  longest side of the cell, 1/Δτ_P ≥ 0.3 U_max/(Co V_P/A_min), so that it
+  no longer grows without a bound where the gas is at rest; (2) in steady
+  all-speed runs the positive cross diffusion is linearised by its tangent
+  (Patankar 1980, §7.2), S_u = 2 CD, S_p = −CD/ω*: the same value at
+  convergence, and at most a doubling of ω per solve. With the bound
+  alone the fine run broke down at its outer iteration 316 (ω 2·10¹⁷);
+  with both it ran clean past 450 (ω from 370 to 1.9·10⁵). No floors of
+  k or ω and no sustaining terms (the card).
+- **The start from another run (D456).** `[initial.from]` names the mesh,
+  the `fields.vtkhdf` and the overlaps (`kofl motion transfer OLD NEW
+  OUT`) of a converged run on another mesh; the fields are handed over by
+  the conservative transfer of the engine hand-over (EN1): the density by
+  its limited second-order reconstruction, velocity, k and ω per unit mass,
+  the temperature from ρT and the absolute pressure as the plain volume
+  average, so that every new cell keeps the equation of state of an ideal
+  gas exactly. `closure` (default 0.05) bounds the share of a cell that
+  the other mesh does not cover (curved walls cut with different chords).
+  Transient cases, restarts, ranks, moving meshes and the potential-flow
+  start are refused (RUN027); the start is reported in the log (RUN028)
+  and in the start values of `flow.json`. The meshes of the plume: 31 284
+  to 171 000 cells with a closure of 3.4·10⁻², all ranges kept.
+  KoflCraft reads the SU2 meshes of the plume for it (2D files extruded by
+  `--thickness`) and measures the moments about the cell's centroid (a
+  partial cover no longer depends on the origin).
+- **The acoustic Courant number (D454).** With
+  `courant_acoustic_start` it starts there and grows geometrically to
+  `courant_acoustic` (20) over `courant_acoustic_ramp` (500) outer
+  iterations: Co_a,n = Co_a,0 (Co_a/Co_a,0)^min(n/N, 1); without it
+  Co_a is `courant_acoustic` from the first outer iteration, as in AS9a.
+  The form was measured on the fine plume (381 500 cells, first order,
+  from rest): its residuals fall by a factor of 100 in the first 60
+  outer iterations, so a ramp tied to them (as the one of `courant`) is
+  at 20 before the starting jet has left the nozzle. At 20 from the
+  start the cores of the starting vortex pair emptied (16 K by outer
+  iteration 400); at 5 throughout the start stayed calm (no limits after
+  the first iteration) but slow, the jet head at x = 0.73 m after 600
+  outer iterations and the vortex pair held beside the nozzle at
+  x ≈ 0.2 m, |y| ≈ 0.23 m; with the ramp from 5 the cores emptied again
+  once Co_a passed about 10 (102 K and 11 kPa at outer iteration 500).
+  No form of the ramp brings a fine mesh from rest to a steady plume; the
+  start from a coarser run does (below).
+  A ramp from 5 as the default kept most counts of AS9a (the gas film 35,
+  98 and 316 outer iterations against 36, 98 and 315, the plates at Mach
+  0.2 and 0.8 641 and 839 against 639 and 848, the diffusers 2511 and
+  2585 against 2507 and 2586), but the supersonic nozzle of
+  `coupled_algorithm_finds_the_same_shock` took 322 outer iterations
+  against 178 (204 with a ramp of 100, 238 with 200), and the jet of the
+  check case settled about 500 outer iterations later. Since the counts
+  of AS9a were to stay within about 10 % (D454), the ramp is off unless
+  `courant_acoustic_start` is given: the nozzle takes 178 outer
+  iterations again, the gas film 36, 98 and 315, and the other counts of
+  AS9a stay within 3 % (the plate at Mach 0.2 641, at Mach 0.8 821
+  against 848, the weak diffuser 2511 against 2507: item B). A violent start may still take
+  `courant_acoustic_start = 5`; the jet of the check case then limits
+  cells in 215 outer iterations instead of 468, with the same plume.
+- **The check jet to 3000.** With items B and C the jet of the check case
+  ends its 2000 outer iterations with a net mass flow of −8.5·10⁻⁷ of the
+  inflow (−8.1·10⁻⁷ in AS9a, 1.4·10⁻⁶ with the ramp from 5): the plume
+  still swings by about 10⁻⁶, the size of the case's mass check. The case
+  now runs 3000 outer iterations (about 13 minutes): the net mass flow is
+  −1.9·10⁻⁷ of the inflow, the first law closes to 1.1 %, the residuals
+  are 9·10⁻⁵ (momentum) and 2 to 6·10⁻⁵, and the plume is the same
+  (Mach 2.96 at most, 298 to 1705 K, lowest pressure 40.9 kPa; limits in
+  457 outer iterations of the start, none at the end).
+- **The diffuser judge.** It measured the Mach number ahead of the
+  strong shock at a dip of 5·10⁻⁴ in front of it; it now takes the
+  largest Mach number of the quarter throat height ahead (band
+  unchanged): the shock at x/h* 2.43, Mach 1.368 ahead, its total
+  pressure 0.996 of the inlet (+1.6 % against the exact normal shock).
+- **The coarse plume to 5000 (item D).** The plume on 171 400 cells
+  (`jet_plume.py --coarse --wide`) from rest with items B and C, 1500
+  outer iterations of first order, 1500 of second order and eight times
+  250 with the Mach number along the axis kept (GitHub run 48397792469,
+  2026-12-09): it is not steady by the card's measure (the shock cells
+  move by less than 1 % of their distance from the exit over the last
+  1000 outer iterations). The first three shock cells (x = 0.028, 0.244
+  and 0.42 m) hold from outer iteration 3250 on; behind x ≈ 0.86 m the
+  maxima along the axis keep moving, and the largest Mach number of the
+  field at the end of the 250-iteration stages is 3.14, 3.17, 3.46,
+  8.67, 17.9, 6.88, 4.48, 2.99 and 4.47: spots of nearly empty, very fast
+  gas on the axis that come and go. Before item B the same run broke down
+  from outer iteration 3750 on.
+- **What item D found: the axis of the second-order plume.** The plume
+  of the check mesh (31 284 cells, converged) handed to 171 400 cells
+  with `[initial.from]` breaks on the axis in second order within 150 to
+  250 outer iterations, whatever the acoustic Courant number (the ramp,
+  or 2 throughout); in first order (upwind momentum, energy and
+  turbulence) the same start runs 1220 outer iterations to residuals of
+  10⁻⁴ with no limit after outer iteration 150. With fields every ten
+  outer iterations the defect is a loss of entropy where the oblique
+  shocks of the shock cells cross on the axis (x = 0.9 to 1.2 m): after
+  90 outer iterations the gas there is 148 J/(kg K) below the entropy of
+  the jet core (−4 J/(kg K) in the converged plume of the check mesh,
+  −11 J/(kg K) in the first-order run), its total temperature 1.4 % above
+  that of the reservoir, and the shock flux is off there (its sensor sees
+  no shock); the loss grows to −800 J/(kg K) by 150 and the cells run
+  away (Mach 30, 10 K). A shock can only raise the entropy. The same
+  loss appears in first order (−209 J/(kg K) at outer iteration 100) and
+  decays there (−18 at 300); first order in momentum alone, in energy
+  alone, in both, or in the turbulence alone does not stop the runaway.
+  The shock flux does: with `[compressible] blending_threshold = 0.001`
+  (default 0.005) it acts at those crossings, the loss stays at −100 to
+  −142 J/(kg K) and falls to −34 by outer iteration 200, and the second-
+  order run goes on without a limit. The pressure switch of the sensor
+  falls with the strength of a wave, so the weak oblique shocks of a
+  finer mesh stay below the default; the plume of the picture runs with
+  0.001. Whether the default or the sensor should change (a check of the
+  entropy, which the pressure switch does not see) is left open.
+- **The plume of the picture.** On 171 400 cells with 0.001 the run goes
+  on to 2500 outer iterations (from the hand-over of the converged
+  31 284-cell plume, `courant_acoustic_start` 5): the first three shock
+  cells on the axis (x = 0.25, 0.42 and 0.90 m) move by less than 0.6 %
+  of their distance from the exit over the last 1000, the loss on the
+  axis is −3 to −6 J/(kg K), Mach 3.01, 293 to 1705 K; the residuals stay
+  near 3·10⁻⁴ and the net mass flow at 1.4·10⁻⁶ of the inflow (the plume
+  still breathes downstream of x = 1.2 m). This is the hero picture of
+  2.0 (maintainer card 2026-12-09, "The 171k plume now"). On 381 500
+  cells, started from it, the run is calm for 300 outer iterations, then
+  loses entropy in its first shock cells, now off the axis where the
+  shock flux acts (−191 J/(kg K) at x = 0.43 m, y = −0.05 m, blending
+  0.8; Mach 3.5 and 213 K by 600): a later item.
+- **Tests.** `the_tangent_cross_diffusion_keeps_its_value_and_bounds_the_growth`
+  (kernels), `a_coarse_run_starts_a_fine_mesh_conservatively` and
+  `broken_starts_end_in_run027` (start_from.rs),
+  `a_fine_gas_film_starts_from_the_coarse_one` (the gas film of V6b on
+  200 × 32 cells started from its 100 × 16 run: the same mass flow, fewer
+  outer iterations), and in KoflCraft
+  `two_su2_meshes_hand_over_and_report_a_partial_cover` and
+  `the_moment_measure_does_not_depend_on_the_origin`.
 
 ## 10. Checks
 

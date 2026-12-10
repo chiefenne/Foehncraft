@@ -2300,8 +2300,8 @@ At Mach 0.8 (the coupled algorithm) its adiabatic wall warms to 333.6 K
 under a stream of 299.8 K: a recovery factor of 0.876 against Pr^⅓ = 0.896,
 and the skin friction falls to 0.9419 of the incompressible value, where
 the transformation of van Driest gives 0.9418. In the diffuser the total
-pressure ahead of the shocks stays at 0.997 and 0.998 of the inlet, and
-behind them it is within −0.5 % and +1.4 % of the ratio of a normal shock
+pressure ahead of the shocks stays at 0.997 and 0.996 of the inlet, and
+behind them it is within −0.5 % and +1.6 % of the ratio of a normal shock
 at the Mach number ahead (the shock is smeared over about six cells and
 the core speeds up behind the strong one).
 
@@ -2345,17 +2345,21 @@ head of the starting jet pushes a strong wave into the still air (top
 picture), the core over-expands to above Mach 3 before a shock closes it
 (middle), and the plume settles into its shock cells (bottom). Before
 this stage the run stopped with a negative pressure in its second outer
-iteration. Now it runs 2000 outer iterations on 31 284 cells in 11
-minutes (three threads), with k-ω SST, the hybrid shock flux and the
-coupled algorithm. The limits act in 468 outer iterations, all during
+iteration. Now it runs 3000 outer iterations on 31 284 cells in about
+13 minutes (three threads), with k-ω SST, the hybrid shock flux and the
+coupled algorithm. The limits act in 457 outer iterations, all during
 the start (the inlet in the first, then the jet head on its way to the
-outlet, the last logged at iteration 500), none at the end; the
-residuals fall to 3·10⁻⁴ (momentum) and 3 to 4·10⁻⁵ (continuity,
-turbulence) at 2000, the mean of a turbulent plume that is nearly
-steady. A run with a fixed acoustic Courant number of 20 gives the same
-plume (peak Mach 2.96, lowest pressure 40.9 kPa), no cell is hotter
-than the total temperature of the inlet (1704.7 K at most against
-1709.7 K), and the air stays above 298 K.
+outlet, the last near iteration 500), none at the end; the residuals
+fall to 9·10⁻⁵ (momentum) and 2 to 6·10⁻⁵ (continuity, turbulence) at
+3000, the mean of a turbulent plume that is nearly steady, and the net
+mass flow out of the box is 2·10⁻⁷ of the inflow (at 2000 it still
+swings by about 10⁻⁶). The plume reaches Mach 2.96 at most and
+40.9 kPa at the least, no cell is hotter than the total temperature of
+the inlet (1704.7 K at most against 1709.7 K), and the air stays above
+298 K. With `courant_acoustic_start = 5` (stage AS9b,
+[gallery 403h](#start-from-coarse)) the acoustic Courant number grows
+from 5 to 20 over 500 outer iterations: the limits act in 215, and the
+same plume settles about 500 outer iterations later.
 
 **What changed.** A steady run of the all-speed form with the coupled
 algorithm takes a pseudo-time step per cell,
@@ -2395,6 +2399,10 @@ python3 examples/meshes/jet_plume.py examples/meshes/jet_start.su2 --small
 target/release/foehn flow examples/cases/flow/underexpanded_jet_start.toml --out output/jet_start
 pip install matplotlib h5py numpy
 python3 -m tools.plot.jet_start docs/figures/gallery output/jet_start
+```
+
+---
+
 <a id="low-mach-contact"></a>
 ## 403g. Hydrogen pushes hot air along a tube in the low-Mach form: the contact keeps its temperatures and its speed
 
@@ -2444,6 +2452,88 @@ target/release/foehn flow examples/cases/flow/hydrogen_air_contact.toml --out ou
     --set energy.initial=300.0
 pip install matplotlib
 python3 -m tools.plot.hydrogen_air_contact docs/figures/gallery output/h2_contact output/h2_contact_300
+```
+
+---
+
+<a id="start-from-coarse"></a>
+## 403h. A fine mesh started from a run on a coarser one: the conservative hand-over of the fields, and a strong jet on 171 400 and 381 500 cells
+
+<img src="../figures/gallery/start_from_mach.png" alt="Three maps of the Mach number of the under-expanded jet stacked, x from −0.28 to 1.6 m and y from −0.35 to 0.35 m, on a rainbow scale from 0 (blue) to 3 (red), white lines at Mach 1. Top, the old run on 31 284 cells: the plane nozzle on the left, a plume about 0.2 m wide with dark red cores between x = 0.15 and 0.45 m and around x = 0.9 m, orange waists at 0.6 m and 1.25 m, green and cyan mixing layers, the air blue; the cells show as small steps at the nozzle lip. Middle, the same fields handed over to 171 400 cells in the first outer iteration: the same picture, smoother. Bottom, the end of the run on 171 400 cells: the same plume with sharper shock cells, an X of crossing shocks at x = 0.1 m and a diamond pattern between 0.15 and 0.45 m in red, the waist at 0.6 m narrower, the cores at 0.9 m and the mixing layers as before" width="705" height="765">
+
+<img src="../figures/gallery/afterburner_plume_hero.jpg" alt="The same plume on 171 400 cells rendered with MurmelCraft, x from 0 to 1.17 m, on a black background, coloured by the gas temperature on an inferno scale from 300 K (black): the jet enters from the left, oblique shocks from the nozzle lip cross in a bright X near the exit and form a chain of diamonds, the core cools behind them and heats again in a bright red shock cell half way along, and the plume widens to the right into dark purple mixing layers" width="900" height="386">
+
+<img src="../figures/gallery/start_from_temperature.png" alt="The temperature of the plume at the end of the run on 171 400 cells on a rainbow scale from 150 K (blue) to 1750 K (red): the nozzle red at its inlet, orange and yellow behind the throat, green at the exit; the plume green and turquoise (600 to 900 K) with lighter diamonds between x = 0.1 and 0.45 m and yellow-green patches at 0.6 m, 1.2 m and 1.5 m; a thin black line, the edge of the hot gas, waves along both sides at |y| = 0.07 to 0.11 m; turquoise and dark blue mixing layers widen to the right into the air at 300 K" width="705" height="293">
+
+**Why.** The jet of [gallery 403d](#all-speed-jet-start) starts from
+still air on 31 284 cells. On finer meshes of the same box it did not
+(step 33, stage AS9b): the starting vortices of the jet emptied their
+cores to near vacuum (16 K) whatever the acoustic Courant number, and ω
+grew without a bound at the front of the turbulent gas in still air
+(10¹⁷). A fine mesh now starts from the converged run on a coarser one.
+
+**What changed.** `[initial.from]` names the mesh, the `fields.vtkhdf`
+and the overlaps of an old run on another mesh of the same domain;
+`kofl motion transfer` (KoflCraft) clips every pair of cells of the two
+meshes and writes the volume and centroid of their overlap, the
+conservative transfer of the engine hand-over. The new cells take the
+density with its limited second-order reconstruction, the velocity, k
+and ω per unit mass, the temperature from ρT and the absolute pressure
+as the volume mean: mass and momentum are kept, and every new cell of an
+ideal gas satisfies its equation of state. The turbulence step of a
+steady all-speed run is bounded where the gas is at rest, and the
+positive cross diffusion of k-ω SST is taken by its tangent (implicit
+where it grows ω), the same converged result. An acoustic Courant number
+that grows from `courant_acoustic_start` may calm a violent start; it is
+off by default, since it slows a run that converges inside the ramp
+(the supersonic nozzle of the checks 322 outer iterations instead of
+178).
+
+**The plume.** The converged plume on 31 284 cells (top) handed to
+171 400 cells (middle) is the same picture on the finer mesh. The run on
+171 400 cells (2500 outer iterations, second order) resolves what the
+coarse run smeared: the oblique shocks from the nozzle lip cross on the
+axis at x = 0.1 m and form diamonds up to x = 0.45 m (bottom). The first
+three shock cells on the axis (x = 0.25, 0.42 and 0.90 m) move by less
+than 0.6 % of their distance from the exit over the last 1000 outer
+iterations; the plume reaches Mach 3.01, 293 to 1705 K (the nozzle's
+total temperature is 1709.7 K). The run needs
+`[compressible] blending_threshold = 0.001`: with the default 0.005 the
+shock sensor of the hybrid flux misses the shock crossings on the axis
+of the finer mesh, the second-order flux loses entropy there (148 J/(kg K)
+below the core of the jet) and the plume runs away within 250 outer
+iterations (Mach 30, 10 K); with 0.001 the loss is 3 to 6 J/(kg K).
+The picture of the plume above is this run, rendered with MurmelCraft
+(`tools/render/afterburner_plume.json`). On 381 500 cells, started from the end of the
+run on 171 400, the plume stays calm for 300 outer iterations and then
+loses entropy again in its first shock cells, now off the axis and where
+the shock flux acts (Mach 3.5 and 213 K at x = 0.43 m by outer iteration
+600): the finest mesh needs more than the threshold, a later item.
+
+**Checks.** The gas film of check V6b on 200 × 32 cells started from its
+run on 100 × 16 reaches its mass flow in 57 outer iterations instead of
+98 from rest (`a_fine_gas_film_starts_from_the_coarse_one`); the unit
+tests hand a coarse run to a fine mesh with its mass and momentum kept to
+rounding, and refuse transient cases, restarts, ranks, moving meshes and
+the potential-flow start (RUN027). The counts of the all-speed checks of
+AS9a stay within 3 %. More in
+[recipe 403h](../recipes/energy.md#start-from-coarse).
+
+```
+cargo build --release -p foehncraft-cli
+python3 examples/meshes/jet_plume.py output/jet_coarse.su2 --coarse --wide
+kofl motion transfer examples/meshes/jet_start.su2 output/jet_coarse.su2 output/xfer \
+    --thickness 0.01 --closure 0.05
+target/release/foehn flow examples/cases/flow/underexpanded_jet_start.toml --out output/jet_start
+# a copy of the case with [mesh] file = output/jet_coarse.su2, [compressible]
+# blending_threshold = 0.001, [solver] max_iterations = 2500,
+# [solver.pseudo_time] courant_acoustic_start = 5, [output] fields_at = [1] and
+# [initial.from] mesh = "examples/meshes/jet_start.su2",
+# fields = "output/jet_start/fields.vtkhdf", transfer = "output/xfer/transfer.h5"
+target/release/foehn flow jet_coarse.toml --out output/jet_coarse
+pip install matplotlib h5py numpy
+python3 -m tools.plot.start_from docs/figures/gallery output/jet_start/fields.vtkhdf output/jet_coarse
+murmel run --script tools/render/afterburner_plume.json   # MurmelCraft
 ```
 
 ---

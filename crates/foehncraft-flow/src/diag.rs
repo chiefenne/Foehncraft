@@ -327,6 +327,9 @@ codes! {
     RUN_CONTROL_REJECTED = "RUN024", Warning, "A setting asked for through the live control port that cannot be applied (not valid for the case at that point); the run goes on with the settings it had.";
     RUN_REREAD = "RUN025", Note, "A setting changed by re-reading the case file (`.read_toml_N`, `[run] reread_every`): key, old and new value (D40, D214).";
     RUN_TABLE_UNKNOWN = "RUN026", Error, "A `rows` request of the live control port names a table the run does not write (`tables` lists them): the name is the file name without `.csv`, such as `residuals` or `monitors` (D425).";
+    // the start from a run on another mesh (step 33, stage AS9b, D456)
+    RUN_START_FROM = "RUN027", Error, "`[initial.from]` cannot be used: a file is missing or of another kind, the fields file lacks a field the case needs, the transfer file is for other meshes (cell counts), its overlaps do not close against the two meshes within `closure`, or the case is transient, restarts, runs on ranks or starts from potential flow; the message names which.";
+    RUN_START_MAPPED = "RUN028", Note, "The case starts from the fields of a run on another mesh (`[initial.from]`), handed over by the conservative overlap transfer: the closure of the overlaps (the largest share of a cell that the other mesh does not cover) and the cells whose gradient the limiter cut.";
     // the causes of a divergence (D63)
     DIV_TIME_STEP = "DIV001", Note, "Divergence cause: the Courant number near the failing cells is large; reduce the time step.";
     DIV_RELAXATION = "DIV002", Note, "Divergence cause: under-relaxation factors too large for the case.";

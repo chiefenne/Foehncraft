@@ -1718,6 +1718,39 @@ page): a strong under-expanded jet started from still air.
   step per cell; the step on top made its shock cases two to three times
   slower.
 
+Found in stage AS9b (2026-12-09; section 9.17 of the step page): the same
+jet on meshes of 171 400 and 381 500 cells.
+
+- **A fine mesh does not start from rest.** Whatever the acoustic Courant
+  number (20, a ramp from 5, or 5 throughout), the starting vortices of a
+  jet that opens into still air either empty their cores (16 K, near
+  vacuum) or stay beside the nozzle for hundreds of iterations. Converge
+  a coarse mesh and start the fine one from it (`[initial.from]`).
+- **Do not tie the acoustic ramp to the residuals.** Those of a jet start
+  fall by a factor of 100 in 60 outer iterations: a ramp that follows
+  them is at its end before the jet has left the nozzle. Count outer
+  iterations.
+- **Do not ramp the acoustic Courant number by default.** A ramp from 5
+  to 20 over 500 outer iterations kept the low-Mach and transonic counts
+  but cost the supersonic nozzle of the coupled check 322 outer
+  iterations instead of 178, and a jet 500 more: a run that converges
+  inside the ramp pays for all of it. It is off unless
+  `courant_acoustic_start` is given.
+- **ω at a turbulence front in still air.** ω falls to its floor there,
+  and the explicit positive cross diffusion of SST then grows it without
+  a bound (10¹⁷ in one run). Bounding the turbulence step where the gas
+  is at rest was not enough: the same happened in hot fast gas. Taking
+  the term by its tangent (S_u = 2 CD, S_p = −CD/ω*) was.
+- **The shock flux must see the shock crossings on an axis.** On the finer
+  mesh the oblique shocks of the shock cells stay below the default
+  pressure switch (0.005) where they cross on the axis; the gas there
+  loses entropy and runs away within 250 outer iterations in second
+  order. `[compressible] blending_threshold = 0.001` keeps it. A gas
+  whose entropy falls below that of every inflow is the sign to look for.
+- **A steady check by the shock positions, not the residuals.** The
+  coarse plume at 3000 outer iterations had residuals of 10⁻⁴ and looked
+  converged; its shock cells behind x = 0.86 m moved on for another 2000.
+
 <a id="hdf5-lock"></a>
 
 ## HDF5 files and started programs

@@ -1,5 +1,5 @@
 """One command that checks the all-speed compressible solver (step 33,
-stages AS1 to AS5, AS7, AS8, AS8b, AS8c and AS9a) on this machine.
+stages AS1 to AS5, AS7, AS8, AS8b, AS8c, AS9a and AS9b) on this machine.
 
     python3 tools/check/all_speed.py
     python3 tools/check/all_speed.py --gpu    (on a machine with an NVIDIA GPU, stage AS5)
@@ -20,7 +20,9 @@ cylinder of hydrogen, a contact of hydrogen and air carried at 100 m/s,
 and one carried at 10 m/s in the low-Mach form with its own tests; k-ω SST
 on the TMR flat plate at Mach 0.2 and 0.8 and in the transonic diffuser
 with a weak and a strong shock; a strong under-expanded jet started from
-still air with the pseudo-time step per cell) and their pictures, and
+still air with the pseudo-time step per cell; stage AS9b: the tests of the
+start from a run on a coarser mesh, of the ramp of the acoustic Courant
+number and of the implicit cross diffusion of k-ω SST) and their pictures, and
 prints one line per step:
 PASS or FAIL and the numbers that matter. The whole output of a step is kept in
 target/all-speed-check/NN-step.log, the results of the cases and the
@@ -1432,7 +1434,7 @@ def main():
         finish()
         return
     print(
-        f"All-speed compressible solver check (step 33, AS1 to AS5, AS7, AS8, AS8b, AS8c and AS9a). Logs and results: {shown(WORK)}/. "
+        f"All-speed compressible solver check (step 33, AS1 to AS5, AS7, AS8, AS8b, AS8c, AS9a and AS9b). Logs and results: {shown(WORK)}/. "
         "About an hour after the build.\n"
     )
     flow_tests = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow"]
@@ -1442,13 +1444,20 @@ def main():
 
     plot = [sys.executable, "-m"]
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(58))
+        step("all-speed tests", flow_tests + ["--test", "flow", "compressible::"], tests(59))
         # stage AS8c: the species mixtures of the low-Mach forms
         step("low-Mach species tests", flow_tests + ["--test", "flow2", "species::"], tests(LOW_MACH_SPECIES_TESTS))
         step(
             "limitation and diagnostic tests",
-            flow_tests + ["--lib", "--", "limitations", "diag", "first_law::tests::total_energy", "local_step"],
+            flow_tests + ["--lib", "--", "limitations", "diag", "first_law::tests::total_energy", "local_step",
+                          "start_from"],
             tests(LIB_TESTS),
+        )
+        # stage AS9b: the positive cross diffusion of k-ω SST taken by its tangent (steady all-speed runs)
+        step(
+            "k-omega SST kernel tests",
+            ["cargo", "test"] + cargo + ["-p", "foehncraft-kernels", "--lib", "turb::sst"],
+            tests(SST_KERNEL_TESTS),
         )
         # stage AS4 changed how a deforming mesh starts a time step with a variable density (a fix of
         # stage MS0): the tests of the deforming mesh and of the motion bundles with the low-Mach form
@@ -1771,8 +1780,11 @@ def finish():
 
 
 # the unit tests of the run limitations, of the diagnostic codes, of the
-# first-law table of the total energy and of the positivity limits (at least this many)
-LIB_TESTS = 13
+# first-law table of the total energy, of the positivity limits and the acoustic ramp, and of the
+# start from another run (at least this many)
+LIB_TESTS = 16
+# the kernel tests of k-ω SST, with the tangent of the cross diffusion (stage AS9b)
+SST_KERNEL_TESTS = 14
 # the tests of the species mixtures of the low-Mach forms (stage AS8c)
 LOW_MACH_SPECIES_TESTS = 4
 FOEHN = ""

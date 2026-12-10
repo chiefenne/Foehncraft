@@ -99,11 +99,13 @@ def normal_shock_total_pressure(mach, gm):
     return a * b
 
 
-def shock(run, name="core", behind=0.005):
+def shock(run, name="core", behind=0.005, ahead=0.25):
     """The normal shock on the line `name`: the steepest fall of the Mach
-    number behind the throat; ahead of it the largest Mach number and its
-    total pressure, behind it the total pressure `behind` metres
-    downstream of the end of the fall."""
+    number behind the throat; ahead of it the largest Mach number within
+    `ahead` throat heights before the fall, and its total pressure (a dip
+    of the Mach number a few 10⁻⁴ deep just ahead of the smeared shock
+    must not stop the search inside it); behind it the total pressure
+    `behind` metres downstream of the end of the fall."""
     g = gas(run)
     pts = core(run, name)
     xs = [p[0] for p in pts]
@@ -115,6 +117,9 @@ def shock(run, name="core", behind=0.005):
     a = i
     while a > 0 and ms[a - 1] > ms[a]:
         a -= 1
+    window = [k for k in range(a + 1) if xs[k] >= xs[i] - ahead * THROAT]
+    if window:
+        a = max(window, key=lambda k: ms[k])
     b = i + 1
     while b < len(pts) - 1 and ms[b + 1] < ms[b]:
         b += 1

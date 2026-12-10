@@ -227,6 +227,11 @@ pub struct InitialSection {
     /// 2/3, isotropy; in (0, 2]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zeta: Option<f64>,
+    /// Start from the fields of a run on another mesh (step 33, stage
+    /// AS9b, D456): its mesh file, its `fields.vtkhdf` and the overlaps of
+    /// the two meshes (`kofl motion transfer`), handed over conservatively.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<crate::start_from::StartFrom>,
 }
 
 impl InitialSection {
@@ -1420,6 +1425,9 @@ impl FlowCase {
         {
             c.run.restart = Some(dir.join(r));
         }
+        if let Some(f) = c.initial.from.as_mut() {
+            f.resolve_paths(dir);
+        }
         for b in c.boundary.values_mut() {
             b.resolve_paths(dir);
         }
@@ -1724,6 +1732,7 @@ impl FlowCase {
     pub fn validate(&self) -> Result<()> {
         crate::frame::validate(self)?;
         crate::start::validate(self)?;
+        crate::start_from::validate(self)?;
         crate::sliding::validate(self)?;
         crate::motion::validate(self)?;
         crate::rotor::validate(self)?;
@@ -3453,7 +3462,30 @@ pub fn run_steered(
         } else {
             // the start values of the regions and parts (D238)
             let mut starts = Vec::new();
-            if let Some((u, p, lines)) = crate::start::initial_flow(
+            // or the fields of a run on another mesh (AS9b, D456)
+            let mapped = if case.initial.from.is_some() {
+                if on.is_some() {
+                    return Err(diag::err(
+                        diag::Diagnostic::new(
+                            diag::RUN_START_FROM,
+                            "[initial.from] does not go with ranks (the start is mapped on one \
+                             rank so far)",
+                        )
+                        .key("initial.from"),
+                    ));
+                }
+                crate::start_from::map(&case, &mesh, &geo)?
+            } else {
+                None
+            };
+            if let (Some(m), Some(from)) = (&mapped, &case.initial.from) {
+                fl.set_start_fields(m)?;
+                fl.initialise(&m.u, &m.p)?;
+                // RUN028: a note in the log and the start values of the
+                // report (not a warning: a mapped start is what was asked)
+                lg.note(&format!("{}: {}", diag::RUN_START_MAPPED, m.line(from)));
+                starts.push(m.start_value(from));
+            } else if let Some((u, p, lines)) = crate::start::initial_flow(
                 &case,
                 &mesh,
                 &geo,
@@ -3475,8 +3507,10 @@ pub fn run_steered(
                 }
                 starts = lines;
             }
-            starts.extend(crate::start::temperature_report(&case, &mesh, &geo)?);
-            starts.extend(crate::start::turbulence_report(&case));
+            if mapped.is_none() {
+                starts.extend(crate::start::temperature_report(&case, &mesh, &geo)?);
+                starts.extend(crate::start::turbulence_report(&case));
+            }
             if li == 0 && !starts.is_empty() {
                 lg.line("");
                 for n in crate::start::notes(&starts) {

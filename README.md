@@ -38,6 +38,9 @@
 
 <table>
   <tr>
+    <td colspan="3"><a href="docs/gallery/energy.md#start-from-coarse"><img src="assets/readme/hero_afterburner_plume.jpg" alt="The exhaust plume of an afterburner nozzle at Mach 2 on a black background, coloured by the gas temperature on an inferno scale: the hot jet enters from the left, oblique shocks from the nozzle lip cross in a bright X near the exit and form a chain of diamonds, the core cools behind them and heats again in a bright red shock cell half way along, and the plume widens to the right into dark purple mixing layers" width="900" height="386"></a></td>
+  </tr>
+  <tr>
     <td colspan="3"><a href="docs/gallery/energy.md#laptop-heat-pipe"><img src="assets/readme/hero_heat_pipe.jpg" alt="Cutaway of a flattened copper heat pipe above two chips and a fin stack: the far half shows the wick surface, red where water evaporates over the chips and blue where the vapour condenses over the fins; the near half shows the liquid pressure in the wick with white arrows of the liquid flowing back; stream lines of the vapour run from the chips to the cold end" width="900" height="506"></a></td>
   </tr>
   <tr>
@@ -58,7 +61,10 @@
   </tr>
 </table>
 
-<sub>Real results of Foehncraft, each linked to its entry: a flattened laptop
+<sub>Real results of Foehncraft, each linked to its entry: the plume of an
+afterburner nozzle at Mach 2 with its shock cells (all-speed compressible
+flow with k-ω SST on 171 400 cells, started from a coarser run, rendered
+with MurmelCraft); a flattened laptop
 heat pipe with evaporation, condensation and the liquid in the wick; a shell
 and tube heat exchanger cut open; water boiling in a heated tube against
 Bartolomei et al. (two-fluid model with wall boiling); the tip vortices of a

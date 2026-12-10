@@ -1312,6 +1312,7 @@
     "no check with the coupled algorithm, on a stretched or an unstructured mesh, or of a shear layer that is not aligned with the mesh (where the compression gate could open)",
     "a weak oblique shock across the mesh (Mach 1.27 normal to it) keeps the blending between 0.2 and 1, and a steady run cycles; the run holds the blending after 200 iterations without progress and says so (CMP008): a tenth of the jump stays as an overshoot, and the shock offset and the overshoot depend in their last digits on the iteration the hold falls on",
     "one oblique shock only (10° at Mach 2); no stronger one, no detached shock, no reflected shock",
+    "the default pressure switch (blending_threshold 0.005) misses the weak oblique shocks that cross on the axis of a plane jet on a fine mesh (the plume on 171 400 cells, stage AS9b): the gas there loses entropy (148 J/(kg K) below the jet core after 90 outer iterations) and runs away in second order; 0.001 keeps the run; the sensor does not check the entropy",
     "the sensor follows the outer iterations: relaxed by 0.5 in a steady run, only growing within a time step, so the faces a step marks depend on its iterates (a face marked by an early iterate stays marked for that step)",
     "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, several ranks, the GPU",
     "no reference-data case"
@@ -1401,7 +1402,6 @@
    "title": "RANS turbulence models in the all-speed form: the static pressure, the viscous heating of the turbulent layer (stage AS8)",
    "grade": "partial",
    "why": [
-    "no exact or manufactured solution",
     "gaps written"
    ],
    "gaps": [
@@ -1412,7 +1412,8 @@
     "no compressibility corrections of the k equation (dilatation dissipation, pressure dilatation): layers and mixing layers above about Mach 3 are not covered",
     "SIMPLEC does not converge on the plate at Mach 0.8 (the coupled algorithm does), and the coupled algorithm stops the diffuser with NaN in its fifth iteration (SIMPLEC runs it)",
     "thin wall cells along a curved wall need cells along the wall of at most √(first/κ) and lines normal to the wall; vertical lines diverged in the first iterations (docs/pitfalls.md)",
-    "not run on several ranks or on the GPU; the shock is smeared over about six cells"
+    "not run on several ranks or on the GPU; the shock is smeared over about six cells",
+    "ω at the front of a turbulent region in slow or hot laminar gas falls to its floor (k_floor/(0.01 ν)); the explicit positive cross diffusion then grew it to 10¹⁷ in one start (the fine plume); steady all-speed runs take that term by its tangent and bound the turbulence step in gas at rest (stage AS9b), transient runs and the low-Mach forms keep the explicit term; the floor itself is still reached at the head of a starting jet"
    ],
    "range": {
     "mach": [
@@ -1434,7 +1435,8 @@
     "the gas film takes about 30 % more outer iterations than with the global step (315 against 247 on the finest mesh)",
     "SIMPLEC and SIMPLE keep their relaxation (D452 asked for the step in every steady all-speed run): with the step as well their shock checks took two to three times the outer iterations, with the step on the energy alone the wedge diverged; the maintainer kept the narrower default (D452, card of 2026-12-09)",
     "the first outer iteration of the jet cuts the temperature fall of about 270 cells at the inlet: the reference speed of the run is not known before it",
-    "not run on several ranks with a jet, nor on the GPU (the step is computed on the host)"
+    "not run on several ranks with a jet, nor on the GPU (the step is computed on the host)",
+    "a fine mesh does not start from rest (the plume on 381 500 cells): at an acoustic Courant number of 20 the cores of the starting vortices empty within 400 outer iterations, with the ramp from 5 once it passes about 10, and at 5 throughout the start is calm but holds the vortex pair beside the nozzle; such meshes start from a coarser run ([initial.from], stage AS9b)"
    ],
    "range": {
     "mach": [
@@ -1454,6 +1456,23 @@
     "the limits are not physics: a run that limits cells in its last outer iteration is not converged (CMP013, flow.json local_step)",
     "time steps are not limited; the positivity acts in steady runs only",
     "the step of a limited cell is halved down to 1/32: a cell limited in every outer iteration holds back only itself, not the run"
+   ],
+   "range": {}
+  },
+  {
+   "id": "compressible.start_from",
+   "title": "Start of a steady case from the converged fields of a run on another mesh, by the conservative overlap transfer of the engine hand-over (stage AS9b)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "steady cases on one rank only: transient cases, restarts, ranks, moving meshes and the potential-flow start are refused (RUN027)",
+    "the overlaps come from the mesher (KoflCraft); the solver checks them against its own volumes and centroids but cannot make them",
+    "cells of the new mesh that the old mesh does not cover at all are refused; partly covered cells take the average of their covered part (closure)",
+    "species, the volume fraction, the scalars and the fields of radiation and particles are not handed over: they start from their start values",
+    "the plume on 381 500 cells started from the one on 171 400 runs calm for 300 outer iterations, then loses entropy in its first shock cells where the shock flux acts (Mach 3.5, 213 K by 600, blending_threshold 0.001): the finest mesh of the plume is not converged yet",
+    "the hand-over needs a transfer file from KoflCraft: no case of a CI set starts from another mesh yet"
    ],
    "range": {}
   },
