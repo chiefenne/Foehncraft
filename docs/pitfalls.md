@@ -1809,8 +1809,13 @@ From the fixes of the cellular hydrogen flame (stage H1, 2026-12-09).
   the planar flames. In the cellular flame with 40 µs steps none
   fell back in the first 4 ms, but later, as troughs recede and pockets of
   fresh gas pinch off, about 20 cells of every step did (6.9·10⁻⁴ of the
-  cell steps over 37 ms, 1.1·10⁻³ over the last 4 ms, CHM002); the same
-  stretch with 20 µs steps had none and burned within 1 %. The overdraft
+  cell steps over 37 ms, 1.1·10⁻³ over the last 4 ms, CHM002; 7.5·10⁻⁴
+  over the whole run after the all-speed species change AS8c); the same
+  stretch with 20 µs steps had none. Compare two time steps of a cellular
+  front before its cells split, not over a long mean: the step moves the
+  time of a split, and after AS8c the 40 µs run split its large cell at
+  34 ms, ending 7 % below the 20 µs run over 12 to 40 ms where the two had
+  burned within 0.4 % over 12 to 26 ms. The overdraft
   of a step grows with the step (the forcing takes c Δt from a cell), so
   a smaller step is the cure, not a looser threshold. The report counts them
   (`chemistry.reactor_fallbacks`), the first ten steps of a run, its

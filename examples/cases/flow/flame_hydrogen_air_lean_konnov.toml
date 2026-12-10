@@ -14,8 +14,8 @@
 # 0.2 mm. The burning speed is the fuel consumption in `chemistry.csv`,
 # averaged over the second half of the 15 ms run (it settles after about
 # 8 ms). The chemistry is split from the transport to first order in the
-# time step: 10 us steps give 0.429 m/s, these 5 us steps 0.453 m/s and
-# 2.5 us steps 0.465 m/s (0.476 m/s extrapolated to a
+# time step: 10 us steps give 0.429 m/s, these 5 us steps 0.452 m/s and
+# 2.5 us steps 0.464 m/s (0.475 m/s extrapolated to a
 # zero step). Lean hydrogen flames have no
 # single accepted measured speed at phi = 0.5 (the stretch correction of
 # the expanding flames scatters the published values), so the case gives

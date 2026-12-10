@@ -60,20 +60,20 @@ FOEHN = ""
 # formed by 2 ms; the run of the gallery has 2.7 there)
 CELLULAR_GAIN = 1.5
 EARLY_GAIN = 1.5
-# the element accounts of the planar flame close to about 4e-9 of the
-# inflow with eight outer iterations per step, and to 9e-7 in its first 20
-# steps, while the front forms from the start fields (6e-4 before the
+# the element accounts of the planar flame close to about 2e-10 of the
+# inflow with eight outer iterations per step, and to 1.2e-6 in its first
+# 20 steps, while the front forms from the start fields (6e-4 before the
 # ledger booked the storage of a cell at first order as its row takes it).
-# Those of a step of the cellular flame close to 1.2e-8 of the element
-# flow at 4 ms and 2e-8 at 40 ms with the 20 us of the case (7.6e-7 at
-# 40 ms with 40 us) (the rest is the residual of the eight
-# outer iterations; 5e-12 with 24)
+# Those of a step of the cellular flame close to 6e-9 of the element
+# flow at 4 ms and 5e-8 at 40 ms with the 20 us of the case (2e-7 at
+# 20 ms; 1.8e-8 at 40 ms with 40 us) (the rest is the residual of the
+# eight outer iterations; 5e-12 with 24; numbers of 2026-12-10)
 ELEMENTS = 1e-8
 START_ELEMENTS = 1e-5
 CELL_ELEMENTS = 1e-4
 # a forced reactor that fails or ends below zero takes the reactor alone in
-# that pass (with 40 us steps about 20 cells of every step late in the
-# 40 ms run, 1e-3 of the cell steps; with the 20 us of the case none);
+# that pass (with 40 us steps about 14 cells of every step late in the
+# 40 ms run, 7e-4 of the cell steps; with the 20 us of the case none);
 # allowed up to 1e-4 of the cell steps (above that the run warns, CHM002)
 FALLBACKS = 1e-4
 # no mass fraction below zero by more than this at the end of a run: the
@@ -81,9 +81,12 @@ FALLBACKS = 1e-4
 # the reactions repay a species that a step overdrew (with a start clipped
 # at zero and one reactor pass, atomic hydrogen stood at -5e-5, half its
 # peak, in 400 to 2100 cells ahead of the troughs of the cellular flame).
-# What is left ahead of a trough that recedes fast is up to 4e-6, 3 % of
-# the peak of atomic hydrogen, with 40 us steps, and below 1e-6 (0.6 %)
-# with the 20 us of the case
+# What is left ahead of a trough that recedes fast is up to 4e-6, 2.7 % of
+# the peak of atomic hydrogen, with 40 us steps, and below 1e-6 (0.4 %)
+# with the 20 us of the case. Water dips further in the cold gas at the
+# foot of the front: -1.4e-5 at 40 ms with 20 us (-3.3e-5 at 34 ms with
+# 40 us), so the 40 ms step of --full fails until that is cured (see the
+# gaps of chemistry.hydrogen in docs/verification/features.toml)
 UNDERSHOOT = 1e-7
 CELL_UNDERSHOOT = 1e-5
 

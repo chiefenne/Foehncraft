@@ -22,7 +22,7 @@ with the output directory of
     target/release/foehn flow examples/cases/flow/flame_hydrogen_cellular_konnov.toml --out output/h2cells
 
 and the burning speed of the planar flame at phi = 0.4 with the same cells
-and time step (`flame_hydrogen_air_phi04_konnov`, default 0.2057 m/s).
+and time step (`flame_hydrogen_air_phi04_konnov`, default 0.2044 m/s).
 """
 import glob
 import os
@@ -150,7 +150,7 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     out, run = sys.argv[1], sys.argv[2]
-    planar = float(sys.argv[3]) if len(sys.argv) > 3 else 0.2057
+    planar = float(sys.argv[3]) if len(sys.argv) > 3 else 0.2044
     os.makedirs(out, exist_ok=True)
     snaps = snapshots(run)
     last = os.path.join(run, "fields.vtkhdf")
