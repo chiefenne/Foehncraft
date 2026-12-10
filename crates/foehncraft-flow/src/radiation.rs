@@ -1,6 +1,9 @@
-//! Thermal radiation in the energy equation of a conjugate case (step 29,
-//! R1b): the Monte Carlo transport of `foehncraft-radiation` on the gas
-//! regions of the case, coupled to the temperature of the full mesh.
+//! Thermal radiation in the energy equation (step 29, R1b): the Monte Carlo
+//! transport of `foehncraft-radiation` on the gas regions of the case,
+//! coupled to the temperature of the full mesh of a conjugate case, or of
+//! the flow's own mesh in a case without solid regions ([`OwnMesh`], step
+//! 35, BFB-3a, D460: the walls of the gas are then the boundaries of the
+//! mesh with their emissivity and their thermal condition).
 //!
 //! `[radiation] regions` names the fluid regions whose gas radiates (`fluid`
 //! for every fluid cell, or fluid regions of `[regions]`); they may be any
@@ -34,10 +37,15 @@
 //!   absorbs goes into the cell behind the face (the opaque surface belongs
 //!   to it), with G = 4 ε σ T_f*³ A ∂T_f/∂T, the face temperature T_f
 //!   interpolated with the conductances k/δ of the two cells;
-//! - at a wall boundary of the mesh, into the gas cell when the wall's heat
-//!   flow is not fixed by a temperature (adiabatic, a flux, a convection
-//!   condition: the massless surface gives it to the gas); a wall at a
-//!   fixed temperature takes it out of the domain.
+//! - at a wall boundary of the mesh whose heat flow is not fixed by a
+//!   temperature (adiabatic, a flux, a convection condition, the water side
+//!   of a circuit), into the wall's own surface balance (BFB-3a): the net
+//!   flux q = c − h_r T_b, h_r = 4 ε σ T*³, joins the condition, k/d (T_b −
+//!   T_P) = q_wall(T_b) + q, implicit in T_b like a convection condition.
+//!   The wall temperature then carries the radiation, and a convection
+//!   condition passes its share to the outside (before BFB-3a the power went
+//!   into the gas cell at the gas temperature); a wall at a fixed
+//!   temperature takes it out of the domain.
 //!
 //! Between two calls the rows stay as they are (the source frozen, its
 //! emission part linearised about T*), so the energy equation stays stable
@@ -72,16 +80,17 @@
 //! plenum in front of a channel inlet); without it the opening looks into
 //! cold surroundings at 0 K.
 //!
-//! The ledger books the sum of the sources as `thermal radiation`: the
+//! The ledger books the sum of the cell sources as `thermal radiation`
+//! (the radiation of a wall with its own surface balance is part of that
+//! wall's heat flow): the
 //! power that leaves through each open boundary and fixed-temperature wall
 //! as a boundary row of that boundary, the rest (zero in a closed enclosure
 //! up to the roulette of the bundles and the statistics of the running
 //! mean, plus the linearised change of the emission since the last call)
 //! as a volume row.
 //!
-//! Not in this version: a case without solid regions (the energy view of a
-//! conjugate case carries the full mesh), ranks, scattering, non-grey gases
-//! and walls.
+//! Not in this version: ranks, moving and sliding meshes, a second phase,
+//! scattering, non-grey walls.
 
 use crate::case::FlowCase;
 use crate::materials::RegionKind;
@@ -1431,6 +1440,9 @@ impl Coupling {
         // what leaves the domain by boundary (W): fixed-temperature walls and
         // openings, for the boundary rows of the ledger
         let mut out: BTreeMap<String, f64> = BTreeMap::new();
+        // the walls whose heat flow is not fixed by a temperature, as
+        // (boundary face, h_r, c, net power at T*)
+        let mut walls: Vec<(usize, f64, f64, f64)> = Vec::new();
         for (f, fc) in self.faces.iter().enumerate() {
             let q = net_face[f];
             let (cell, g, tc) = match fc.role {
@@ -1439,9 +1451,23 @@ impl Coupling {
                     let g = 4.0 * fc.eps * SIGMA * t3(x) * area(f) * w;
                     (other, g, t[other as usize])
                 }
-                Role::Wall { fixed: false, .. } => {
-                    let gas = self.cell[self.mesh.owner[sfirst + f] as usize];
-                    (gas, 0.0, t[gas as usize])
+                Role::Wall {
+                    fixed: false,
+                    bface,
+                } => {
+                    // the wall's own surface balance (BFB-3a, D460): the net
+                    // flux, linearised about the face temperature T*,
+                    // q = c − h_r T_b with h_r = 4 ε σ T*³, joins the wall's
+                    // thermal condition (adiabatic, a flux, a convection
+                    // condition or a circuit), so the wall temperature
+                    // carries the radiation and a convection condition
+                    // passes its share to the outside
+                    let a = area(f);
+                    let x = tf[f];
+                    let h_r = 4.0 * fc.eps * SIGMA * t3(x);
+                    let c = self.mean_face[f] / a - fc.eps * SIGMA * t4(x) + h_r * x;
+                    walls.push((bface as usize, h_r, c, q));
+                    continue;
                 }
                 Role::Wall { fixed: true, bface } | Role::Open { bface, .. } => {
                     let p = match fc.role {
@@ -1461,6 +1487,7 @@ impl Coupling {
             qs.push(q);
         }
         sc.set_energy_radiation(dev, Some((rows, qs)))?;
+        sc.set_energy_radiation_walls(walls);
         sc.set_energy_radiation_out(out.into_iter().collect());
 
         // the summary
@@ -1613,6 +1640,52 @@ impl Coupling {
                 }),
         };
         Ok(())
+    }
+}
+
+/// The radiation of a case without solid regions (BFB-3a, D460): the
+/// coupling on the flow's own mesh, which the energy equation of the flow
+/// solves on (a conjugate case keeps its coupling in the energy view).
+pub struct OwnMesh {
+    /// The coupling (radiation mesh, running mean, controller).
+    pub(crate) coupling: Coupling,
+    mesh: Mesh,
+    geo: Geometry,
+}
+
+impl OwnMesh {
+    /// Attaches `[radiation]` of a case without solid regions to the flow
+    /// `fl`, whose scalars hold the energy equation on `mesh` (no-op
+    /// without `[radiation]` or for a conjugate case).
+    pub(crate) fn attach(
+        fl: &mut crate::simplec::Flow,
+        case: &FlowCase,
+        mesh: &Mesh,
+        geo: &Geometry,
+    ) -> Result<()> {
+        if case.radiation.is_none() || case.fluid_view.is_some() {
+            return Ok(());
+        }
+        let t0 = vec![0.0; mesh.n_cells];
+        let (mat_cell, regions, _) = fl
+            .scalars
+            .as_ref()
+            .and_then(|s| s.energy_cell_materials(&t0))
+            .ok_or_else(|| err("[radiation] needs the energy equation ([energy])".into()))?;
+        fl.radiation = Coupling::build(case, mesh, &mat_cell, &regions)?.map(|coupling| {
+            Box::new(Self {
+                coupling,
+                mesh: mesh.clone(),
+                geo: geo.clone(),
+            })
+        });
+        Ok(())
+    }
+
+    /// Before an energy solve of `fl`: [`Coupling::update`] on the flow's
+    /// own mesh.
+    pub(crate) fn update(&mut self, fl: &mut crate::simplec::Flow) -> Result<()> {
+        self.coupling.update(fl, &self.mesh, &self.geo)
     }
 }
 

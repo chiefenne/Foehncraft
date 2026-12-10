@@ -1,6 +1,6 @@
 # Thermal radiation
 
-Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field; with R1b (recipe 380) `[radiation]` couples it to the energy equation of a conjugate case. Recipe 383 computes line-by-line spectral references with the tool `radiation.lbl` (RA3); recipe 385 makes k-distribution tables, checks FSCK in a slab and fits our own WSGG coefficients from them; recipe 386 makes the SLW tables and checks SLW in a slab; recipe 387 makes FSCK and SLW look-up tables over temperatures and mole fractions.
+Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field; with R1b (recipe 380) `[radiation]` couples it to the energy equation of a conjugate case, and since BFB-3a (recipe 406r) of a case without solid regions. Recipe 383 computes line-by-line spectral references with the tool `radiation.lbl` (RA3); recipe 385 makes k-distribution tables, checks FSCK in a slab and fits our own WSGG coefficients from them; recipe 386 makes the SLW tables and checks SLW in a slab; recipe 387 makes FSCK and SLW look-up tables over temperatures and mole fractions.
 
 | # | Recipe |
 |---|---|
@@ -16,6 +16,7 @@ Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bu
 | 387a | [Let a gas radiate by an FSCK or SLW look-up table in a conjugate case](#kdist-flow) |
 | 387f | [Build FSCK and SLW tables of real flue gas from HITEMP and use them in a flow](#kdist-hitemp) |
 | 393c | [Use spectral groups when a hot gas radiates through cold gas (multi-group FSCK)](#kdist-multigroup) |
+| 406r | [Let the gas of a case without solid regions radiate: walls with their emissivity and thermal condition](#radiation-single-fluid) |
 
 ---
 
@@ -236,7 +237,8 @@ enclosure up to round-off.
 In a transient run, count the outer iterations of a step: an `interval`
 equal to them gives one call per step.
 
-**Limits.** Conjugate cases only (RAD001 without a solid region). Grey
+**Limits.** A case without solid regions radiates too (BFB-3a, recipe
+[406r](#radiation-single-fluid)). Grey
 gas and grey diffuse walls: no scattering, no band models (RA2 and later
 in the [advanced path](../assessments/radiation-advanced-models-path.md)).
 One rank, CPU threads (the GPU transport is not wired into the coupling
@@ -827,5 +829,66 @@ groups.
 
 **Cases**: `examples/cases/radiation/lbl_synthetic_multigroup.toml`,
 `lbl_hitemp_slab.toml`, `lbl_hitemp_tables_groups.toml` (gallery 393c).
+
+[↑ back to top](#thermal-radiation)
+
+---
+
+<a id="radiation-single-fluid"></a>
+## 406r. Let the gas of a case without solid regions radiate: walls with their emissivity and thermal condition
+
+**When.** A furnace, a flue-gas pass or any hot gas whose walls you do not
+want to mesh as solids (D460, step 35 BFB-3a). The walls stay boundary
+conditions; `[radiation]` works on the flow's own mesh.
+
+```toml
+[energy]
+initial = 1000.0
+
+[radiation]
+regions = ["fluid"]                 # every cell of the gas
+bundles = 200000
+interval = 10
+average = 10
+emissivity = { ymin = 0.8 }         # every wall that bounds the gas
+surroundings = { xmin = 1500.0, xmax = 1100.0 }   # inlets and outlets
+
+[boundary.ymin.energy]              # any thermal condition of a wall
+heat_transfer_coefficient = 3333.3  # e.g. 12 mm steel, k = 40, to the water
+ambient_temperature = 600.0
+```
+
+**What each wall does.** The radiation a wall absorbs minus what it emits
+at its surface temperature is the net flux q. It enters the wall's own
+surface balance, linearised about the wall temperature of the last call
+(q = c − h_r T_w, h_r = 4 ε σ T*³):
+
+| Wall condition | Where the radiation goes |
+|---|---|
+| `temperature` | out of the domain through the wall (ledger row of the boundary) |
+| none (adiabatic) or `heat_flux` | into the gas by conduction; T_w rises until the surface balances (a re-radiating refractory) |
+| `heat_transfer_coefficient`, `ambient_temperature` | split between the gas and the outside by the surface balance k/d (T_w − T_P) + h (T_w − T_amb) = q |
+| a circuit (SF7c) | as a convection condition with h and T_amb of the circuit per face |
+
+Symmetry planes and wedges are mirrors; inlets and outlets are openings,
+black at `surroundings.<boundary>` (0 K without it). The steady stop waits
+for the radiation as in a conjugate case (`tolerance`, `balance`).
+
+**Check.** `result.json` → `radiation.walls` gives the net power per wall;
+`wall_<boundary>.csv` the wall temperature `temperature_wall`. The energy
+ledger books the wall's share in that wall's heat flow and the gas cells'
+share as `thermal radiation`; it closes as before.
+
+**Limits.** One rank; no moving or sliding mesh, no second phase
+(RAD001); the gas composition is uniform (local H₂O and CO₂ follow in
+BFB-3c).
+
+**The case** (gallery 406r): the flue-gas pass of 384a with its steel wall
+as a convection condition,
+
+```
+target/release/foehn flow examples/cases/flow/radiation_flue_gas_channel_walls.toml --out output/fg_walls
+python3 tools/check/radiation_single_fluid.py     # tests, both passes, the comparison and the pictures
+```
 
 [↑ back to top](#thermal-radiation)

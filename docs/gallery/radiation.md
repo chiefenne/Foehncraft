@@ -1,6 +1,6 @@
 # Thermal radiation
 
-Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA1 (gallery 384) adds cost control: the bundles of each call from a target error, the calls from the change of the temperature field, and black openings at the temperature of what they look into. RA2 (gallery 384a) lets a gas of H₂O and CO₂ radiate by the weighted sum of grey gases: published coefficients (Bordbar 2014 and 2021 with ten pressures from 0.1 to 80 atm, Ehlmé 2025 up to 5000 K) or an own table, one Monte Carlo call per grey gas. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it, gallery 386 the SLW model and its ALBDF tables, and gallery 387 the FSCK and SLW look-up tables a flow solver reads (RA4).
+Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo transport of energy bundles (step 29, L15). R1a covers grey absorbing-emitting gas on a prescribed temperature field, grey diffuse walls, symmetry planes and open boundaries. Bundles follow the cell walk with exact path lengths per cell and carry integer tallies, so a call gives bitwise the same result on any number of threads and ranks and on the GPU (D255 to D259, D269). The specification is the [radiation page](../requirements/step29-radiation.md). R1b (gallery 380) couples it to the energy equation of conjugate cases, and BFB-3a (gallery 406r) of cases without solid regions: `[radiation]` on any set of gas regions, the faces to the solids as grey walls, periodic pairs that bundles wrap through. RA1 (gallery 384) adds cost control: the bundles of each call from a target error, the calls from the change of the temperature field, and black openings at the temperature of what they look into. RA2 (gallery 384a) lets a gas of H₂O and CO₂ radiate by the weighted sum of grey gases: published coefficients (Bordbar 2014 and 2021 with ten pressures from 0.1 to 80 atm, Ehlmé 2025 up to 5000 K) or an own table, one Monte Carlo call per grey gas. RA3 (gallery 383) is the offline line-by-line reference of the gas spectra, the yardstick of the coming band models; gallery 385 adds the k-distributions, the FSCK slab and our own WSGG coefficients fitted to it, gallery 386 the SLW model and its ALBDF tables, and gallery 387 the FSCK and SLW look-up tables a flow solver reads (RA4).
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
@@ -16,6 +16,7 @@ Part of the [Example gallery](../gallery.md): thermal radiation by Monte Carlo t
 | 387a | [A flue-gas duct whose gas radiates by FSCK and SLW look-up tables](#kdist-flow) | RA4 | `[radiation.gas]` `model = "fsck"`, `"slw"`, `table` |
 | 387f | [The flue-gas duct with real spectra: FSCK and SLW tables built from HITEMP, against WSGG and a grey gas](#kdist-hitemp) | RA4 | `examples/cases/flow/hitemp_fsck.json`, `hitemp_slw.json`; `result.json` `radiation` `in_mean`, `change`, `imbalance`, `settled` |
 | 393c | [Multi-group FSCK: a hot core radiating through cold layers, within 1 to 2 % of line by line](#kdist-multigroup) | RA4 | tool `radiation.lbl`; `[lbl.slab] fsck` `groups`, `correlation`; `[[lbl.table]]` `groups` |
+| 406r | [The flue-gas pass without a solid region: the wall a boundary condition that carries the radiation](#radiation-single-fluid) | BFB-3a | `[radiation]` without solid regions; `emissivity.<boundary>` with any wall condition; `wall_<boundary>.csv` `temperature_wall` |
 
 ---
 
@@ -1056,4 +1057,64 @@ With HITEMP (the lists of recipe 387f next to the repository):
 ```
 target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_hitemp_slab.json          # about 25 minutes
 target/release/foehn call radiation.lbl --input examples/cases/tools/lbl_hitemp_tables_groups.json # about one hour
+```
+
+---
+
+<a id="radiation-single-fluid"></a>
+## 406r. The flue-gas pass without a solid region: the wall a boundary condition that carries the radiation
+
+<img src="../figures/gallery/radiation_single_fluid_temperature.png" alt="Two side views of the plane flue-gas channel 2 m long and 300 mm wide, the height stretched two times, coloured by temperature from 600 K (blue) to 1500 K (red); flue gas enters at the left at 1500 K. Top, the case without a solid region, its steel walls a convection condition to the water side; bottom, the conjugate case of gallery 384a with the steel as cells. The two fields are alike: the core of the gas cools along the channel and thin layers lie on the walls">
+
+<img src="../figures/gallery/radiation_single_fluid_profiles.png" alt="Left: the heat flux into the water side along the channel, the case without solids and the conjugate case. Right: the wall temperature and the gas on the centre plane of both">
+
+**The case.** `radiation_flue_gas_channel_walls.toml` is the made-up,
+generic flue-gas pass of gallery 384a (x_H₂O = 0.18, x_CO₂ = 0.09, 1 atm,
+1500 K and 5 m/s at the inlet, WSGG of Bordbar 2014, laminar with constant
+properties) without its solid region: the 12 mm steel wall (k = 40 W/(m K),
+ε = 0.8) to the water side at 600 K is the convection condition h = k/t =
+3333 W/(m² K), T_amb = 600 K, of the wall boundary, 80 × 50 hexahedra of
+gas only.
+
+```toml
+[radiation]
+regions = ["fluid"]
+bundles = 200000
+interval = 10
+average = 10
+emissivity = { ymin = 0.8 }
+surroundings = { xmin = 1500.0, xmax = 1100.0 }
+
+[boundary.ymin.energy]
+heat_transfer_coefficient = 3333.333333333333   # 12 mm of steel, k = 40 W/(m K)
+ambient_temperature = 600.0                     # the water side
+```
+
+**The model (BFB-3a, D460).** The radiation runs on the flow's own mesh,
+so a furnace needs no artificial solid regions. A wall's net radiative
+flux, linearised about its temperature at the last radiation call, joins
+the wall's thermal condition: here the surface balance k/d (T_w − T_P) +
+h (T_w − T_amb) = q, implicit in T_w. Before this stage only a wall at a
+fixed temperature took the radiation out of the domain; any other wall put
+it into the gas cell. Now a cooled wall passes it on to the water, a
+refractory (adiabatic) wall heats up until it re-radiates what it absorbs.
+
+**Checks.** Exact cases without solids (tests
+`crates/foehncraft-flow/tests/radiation_single_fluid.rs`): the grey slab in
+radiative equilibrium (κL = 1, Ψ = 0.55341 within 1 %), the
+conduction–radiation slab (N = 0.1, total flux within 1 %, radiative flux
+at the hot wall within 2 %), a convection wall facing a black wall at
+1000 K across a transparent gas (wall temperature from σ(T₁⁴ − T_w⁴) =
+h (T_w − T_amb) within 0.5 % of T_w − T_amb), a flux wall that radiates
+its flux away (T_w = (T₂⁴ + q₀/σ)^¼). For this pass the check command
+compares the heat into the water with the conjugate run of 384a, band 3 %
+(the conduction along the steel and its cells differ), and closes the
+surface balance of the wall to 10⁻³.
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/radiation_flue_gas_channel_walls.toml --out output/fg_walls
+target/release/foehn flow examples/cases/flow/cht_flue_gas_channel_wsgg.toml --out output/fg_wsgg
+pip install matplotlib numpy h5py
+python3 -m tools.plot.radiation_single_fluid_channel output/fg_walls output/fg_wsgg docs/figures/gallery
 ```

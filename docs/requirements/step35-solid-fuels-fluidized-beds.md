@@ -43,10 +43,10 @@ Rechecked in the code, not from the feature list.
   (SF3), the mixture h_s energy form, the first-law ledger, Lagrangian
   parcels with steady two-way coupling, wet-solid parcels.
 - **Refused combinations that matter here:**
-  - radiation needs a solid region (RAD001, `crates/foehncraft-flow/src/cht.rs`
-    view check; module note in `radiation.rs`), while species refuse regions
-    other than porous ones (SPE002, `species.rs`): species and radiation
-    cannot meet in one case;
+  - radiation needed a solid region (RAD001); lifted by BFB-3a (gallery
+    406r): a case without solid regions radiates on its own mesh, so species
+    and radiation can now meet in one case (species still refuse solid
+    regions, SPE002, BFB-3b);
   - passive scalars are refused on the variable density (`density.rs`): no
     mean age of fluid in a furnace;
   - expressions know x, y, z, t but no fields (`expr.rs`): no temperature-

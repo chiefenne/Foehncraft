@@ -1,0 +1,110 @@
+# The flue-gas pass of gallery 384a without a solid region (step 35,
+# BFB-3a, D460): the gas radiates on the flow's own mesh and the cooled
+# steel wall is a boundary condition, not cells of steel. A made-up, generic
+# geometry: a plane channel 0.3 m wide and 2 m long, half of it by symmetry.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/radiation_flue_gas_channel_walls.toml
+#
+# The half channel in 2D (ymax is the centre plane of the channel):
+#
+#   0 < y < 150 mm      flue gas, x_H2O = 0.18, x_CO2 = 0.09, 1 atm, 1500 K
+#                       and 5 m/s at the inlet
+#   ymin                the wall: emissivity 0.8, and the 12 mm of steel
+#                       (k = 40 W/(m K)) to the water side at 600 K as a
+#                       convection condition h = k/t = 3333.3 W/(m² K),
+#                       T_amb = 600 K
+#
+# The wall's surface balance carries the radiation: the net radiative flux
+# the wall absorbs, q = c − h_r T_w (linearised about the wall temperature
+# of the last radiation call, h_r = 4 ε σ T*³), joins the conduction into
+# the gas and the convection condition, so T_w rises with the radiation and
+# the radiation the wall absorbs leaves through the steel to the water. The
+# same steady state as the conjugate case
+# examples/cases/flow/cht_flue_gas_channel_wsgg.toml up to the conduction
+# along the steel, which this condition leaves out.
+#
+# A refractory wall would be adiabatic (no `energy` table) or a flux; a
+# wall of a circuit (SF7c) gets h and T_amb per face from the circuit.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.0, 0.15, 0.01]
+cells = [80, 50, 1]
+
+[mesh]
+renumber = "rcm"
+
+# constant made-up properties (a flue gas near 1200 K)
+[materials.flue-gas]
+kind = "gas"
+description = "flue gas of natural gas with constant properties near 1200 K (not a database material)"
+density = 0.29
+viscosity = 4.6e-5
+specific_heat = 1300.0
+conductivity = 0.08
+
+[fluid]
+material = "flue-gas"
+temperature = 1500.0
+
+[energy]
+initial = 1000.0
+temperature_dependent = false
+
+[radiation]
+regions = ["fluid"]
+bundles = 200000
+interval = 10
+average = 10
+emissivity = { ymin = 0.8 }
+surroundings = { xmin = 1500.0, xmax = 1100.0 }
+
+[radiation.gas]
+model = "wsgg"
+coefficients = "bordbar2014"
+x_h2o = 0.18
+x_co2 = 0.09
+
+[initial]
+velocity = [5.0, 0.0, 0.0]
+
+[boundary.xmin]                     # the inlet
+type = "velocity-inlet"
+velocity = [5.0, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 1500.0
+[boundary.xmax]                     # the outlet
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_transfer_coefficient = 3333.333333333333   # 12 mm of steel, k = 40 W/(m K)
+ambient_temperature = 600.0                     # the water side
+[boundary.ymax]
+type = "symmetry"                  # the centre plane of the channel
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-8
+max_iterations = 3000
+
+[solver.momentum]
+relaxation = 0.9
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-12
+max_iter = 300
+
+[output]
+lines = [
+  { name = "gas_centre", from = [0.0125, 0.1485, 0.005], to = [1.9875, 0.1485, 0.005], points = 80 },
+  { name = "across", from = [1.0, 0.0015, 0.005], to = [1.0, 0.1485, 0.005], points = 50 },
+]

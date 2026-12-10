@@ -995,13 +995,29 @@
     "gaps written"
    ],
    "gaps": [
-    "conjugate cases only (RAD001 without a solid region)",
+    "a case without solid regions radiates through radiation.single_fluid (BFB-3a)",
     "grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)",
     "one rank, CPU threads: the GPU transport is not wired into the coupling",
     "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)",
     "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))",
     "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case",
     "the error estimate of the controller comes from unstratified batches (conservative)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "radiation.single_fluid",
+   "title": "Thermal radiation in cases without solid regions: the flow's own mesh, each wall's net flux in its own thermal condition (BFB-3a, D460)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "not run on the maintainer's machine yet (check command pending)",
+    "one rank only; no moving or sliding mesh, no second phase",
+    "uniform gas composition (local H2O/CO2 in BFB-3c)",
+    "the wall's net flux is frozen between calls and linearised about the wall temperature of the last call",
+    "no published coupled furnace benchmark without solids yet"
    ],
    "range": {}
   },
