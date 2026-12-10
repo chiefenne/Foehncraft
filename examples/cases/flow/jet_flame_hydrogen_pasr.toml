@@ -59,12 +59,10 @@ c_epsilon1 = 1.60
 [energy]
 initial = "300 + 1500*exp(-(((exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x)) - 0.3)/0.12)^2)"
 density = "variable"
-# the sensible-enthalpy correction of the mixture holds the species
-# residuals, which jump at every renewal of the reaction sources: switched
-# on at 500 it heated single cells at the flame's outer edge to 3900 K and
-# below 0 K within 100 to 400 iterations, so the flame settles in the
-# temperature form first
-mixture_enthalpy_start = 2000
+# the sensible-enthalpy correction of the mixture from the first
+# iteration: with the species solved before the energy (the order of every
+# steady run with finite-rate chemistry) the start converges in it
+mixture_enthalpy_start = 0
 
 [species]
 names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
@@ -77,11 +75,16 @@ turbulent_schmidt = 0.85
 [chemistry]
 mechanism = "konnov-h2"
 interaction = "pasr"
-min_temperature = 400.0
+min_temperature = 600.0
 relaxation = 0.2
-# the stiff reactors cost most of a run: renew their rates every fifth
-# iteration
-update_every = 5
+# renew the reactor rates every iteration; the reactors run from 600 K
+# (hydrogen and air do not ignite below it within the residence times of
+# the fine structures, well below a millisecond) and integrate to 1e-4
+# relative (1e-6 took about five times the reactor steps)
+update_every = 1
+[chemistry.integrator]
+rtol = 1e-4
+atol = 1e-10
 [chemistry.pasr]
 c_mix = 0.5
 
