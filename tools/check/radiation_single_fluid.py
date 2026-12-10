@@ -132,7 +132,7 @@ def compare(single, conj):
         from tools.plot import radiation_single_fluid_channel as rsf
 
         water, surface = rsf.balance(single)
-        closes = abs(water + surface) / abs(water)
+        closes = abs(water - surface) / abs(water)
         q_cht = cht.wall_power(conj)[2]
         off = water / q_cht - 1.0
         ok = closes < 1e-3 and abs(off) < 0.03

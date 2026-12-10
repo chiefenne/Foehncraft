@@ -64,10 +64,10 @@ def single_total(out):
 
 
 def balance(out):
-    """(heat into the water from the convection condition, conduction into
-    the gas minus the net radiation the wall absorbs), both W per metre of
-    depth over one wall: the surface balance of the wall closes when they
-    are equal and opposite."""
+    """(heat into the water from the convection condition, the net radiation
+    the wall absorbs minus the heat it conducts into the gas), both W per
+    metre of depth over one wall: the surface balance of the wall closes
+    when they are equal."""
     with open(os.path.join(out, "flow.json")) as f:
         s = json.load(f)["solves"][0]
     t = next(x for x in s["scalars"] if x["name"] == "temperature")
