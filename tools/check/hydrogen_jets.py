@@ -309,7 +309,8 @@ def main():
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True, exist_ok=True)
     print(f"Hydrogen jet flames check (reacting flows, stage H3). Logs and results: {shown(WORK)}/. "
-          "About 2 hours after the builds on 4 cores.\n")
+          "About 4 hours after the builds on 4 cloud cores (each finite-rate jet runs "
+          "3000 iterations from its start fields: a steady variable-density run has no restart).\n")
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
         step(
             "tests: PaSR, local EDC, chemical time",
