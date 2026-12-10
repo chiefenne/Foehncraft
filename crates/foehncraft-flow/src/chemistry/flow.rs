@@ -2192,7 +2192,7 @@ mod tests {
         );
         assert_eq!(code(&bad_mix).as_deref(), Some("CHM001"));
         assert_eq!(
-            code(&format!("{edc_turb}").replace(
+            code(&edc_turb.replace(
                 "interaction = \"edc\"",
                 "interaction = \"edc\"\nedc = { constants = \"local\" }"
             )),
