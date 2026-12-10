@@ -317,6 +317,13 @@ pub struct FlameletOutput {
     pub consumption_speed: Option<f64>,
     /// Premixed flames: the thermal thickness (m).
     pub thermal_thickness: Option<f64>,
+    /// Premixed flames: the thermal diffusivity λ/(ρ c_p) of the fresh
+    /// mixture (m²/s).
+    pub fresh_thermal_diffusivity: Option<f64>,
+    /// Free premixed flames: the critical velocity gradient of boundary
+    /// layer flashback S_L²/(Pe_p α) with Pe_p = 10 (1/s; Lewis & von Elbe
+    /// 1943, stage H7).
+    pub flashback_gradient: Option<f64>,
     /// The largest temperature (K).
     pub max_temperature: f64,
     /// Premixed flames: the adiabatic equilibrium temperature (K).
@@ -419,6 +426,30 @@ impl Tool for Flamelet {
             "mm",
             ctx,
         );
+        opt(
+            "fresh thermal diffusivity",
+            res.fresh_thermal_diffusivity.map(|v| v * 1e6),
+            "mm²/s",
+            ctx,
+        );
+        // the critical velocity gradient of flashback of a free flame:
+        // g_c = S_L²/(Pe_p α) with Pe_p = 10 (`[output.flashback]`, H7)
+        let flashback = match (
+            s.kind.name(),
+            res.flame_speed,
+            res.fresh_thermal_diffusivity,
+        ) {
+            ("free", Some(sl), Some(a)) => {
+                Some(sl * sl / (foehncraft_flow::derived::FlashbackValues::PENETRATION_PECLET * a))
+            }
+            _ => None,
+        };
+        opt(
+            "flashback critical gradient (Pe_p 10)",
+            flashback,
+            "1/s",
+            ctx,
+        );
         ctx.line(&format!(
             "  largest temperature {:.2} K",
             res.max_temperature
@@ -471,6 +502,8 @@ impl Tool for Flamelet {
             flame_speed: res.flame_speed,
             consumption_speed: res.consumption_speed,
             thermal_thickness: res.thermal_thickness,
+            fresh_thermal_diffusivity: res.fresh_thermal_diffusivity,
+            flashback_gradient: flashback,
             max_temperature: res.max_temperature,
             equilibrium_temperature: res.equilibrium_temperature,
             strain_rate: res.strain_rate,

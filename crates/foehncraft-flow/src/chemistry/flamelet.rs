@@ -492,6 +492,10 @@ pub struct FlameResult {
     pub consumption_speed: Option<f64>,
     /// Premixed flames: the thermal thickness (T_b − T_u)/max dT/dz (m).
     pub thermal_thickness: Option<f64>,
+    /// Premixed flames: the thermal diffusivity λ/(ρ c_p) of the fresh
+    /// mixture (m²/s), for the critical velocity gradient of flashback
+    /// S_L²/(Pe_p α) (`[output.flashback]` of a flow case, stage H7).
+    pub fresh_thermal_diffusivity: Option<f64>,
     /// The largest temperature (K).
     pub max_temperature: f64,
     /// Premixed flames: the adiabatic equilibrium temperature of the fresh
@@ -1416,6 +1420,7 @@ pub fn result(
         flame_speed: None,
         consumption_speed: None,
         thermal_thickness: None,
+        fresh_thermal_diffusivity: None,
         max_temperature: tmax,
         equilibrium_temperature: su.t_eq,
         strain_rate: s.kind.counterflow().then(|| s.strain_rate.unwrap_or(0.0)),
@@ -1462,6 +1467,10 @@ pub fn result(
             .fold(0.0, f64::max);
         if gmax > 0.0 {
             out.thermal_thickness = Some((t_b - t_u) / gmax);
+        }
+        let a_u = prof.conductivity[0] / (prof.density[0] * prof.cp[0]);
+        if a_u.is_finite() && a_u > 0.0 {
+            out.fresh_thermal_diffusivity = Some(a_u);
         }
         if s.kind == FlameKind::CounterflowPremixed {
             let lim = t_u + 0.05 * (tmax - t_u);

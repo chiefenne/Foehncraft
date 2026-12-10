@@ -2448,6 +2448,21 @@
    "range": {}
   },
   {
+   "id": "chemistry.boundary_layer_flashback",
+   "title": "Boundary layer flashback: the wall velocity gradient and its margin to the critical gradient of Lewis and von Elbe, and a lean hydrogen flame in a cold tube with chemistry in every cell (stage H7)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "the criterion with the planar S_L and Pe_p = 10 is not conservative for lean hydrogen: the resolved tube flame flashes back up to twice its critical gradient (Pe_p about 5) (Lewis number and stretch at the leading edge); no stretch-aware criterion yet",
+    "no measured flashback limit is compared (the tube burner data of lean hydrogen we could read are graphical only); turbulent flashback (LES) comes later (D436)",
+    "one mesh only (6.5 cells across the thermal thickness), isothermal cold walls, no heated walls or confined-duct pressure gradients studied"
+   ],
+   "range": {}
+  },
+  {
    "id": "parallel.flow-models-ranks",
    "title": "Turbulence, energy, scalars, transient runs and the coupled solver on several ranks, bitwise one rank (MPI step W5 part 2)",
    "grade": "partial",
