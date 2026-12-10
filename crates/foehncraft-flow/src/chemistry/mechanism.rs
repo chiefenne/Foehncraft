@@ -852,8 +852,9 @@ mod tests {
         assert!((wd.reactions[1].rate[0] / si(3.98e8, 1.75) - 1.0).abs() < 1e-12);
         assert!((wd.reactions[2].rate[1] + 0.97).abs() < 1e-15);
         let jl = Mechanism::load("jones-lindstedt-oxy", None).unwrap();
-        assert_eq!(jl.reactions.len(), 5);
+        assert_eq!(jl.reactions.len(), 4);
         assert!((jl.reactions[2].rate[0] / si(5.0e20, 1.75) - 1.0).abs() < 1e-12);
+        assert!(jl.reactions[2].reversible != 0);
         let h2 = Mechanism::load("westbrook-dryer-oxy-h2", None).unwrap();
         assert_eq!(h2.reactions.len(), 5);
         assert!(h2.reactions.iter().all(|r| r.reversible == 0));
@@ -890,17 +891,17 @@ mod tests {
             let r = pair_over_equilibrium(&wd, 1, 2, t);
             assert!((r - 1.0).abs() < 0.1, "{t} K: {r}");
         }
-        // JL-oxy as printed: the hydrogen pair is off its equilibrium by a
-        // factor of about 150 at 1000 K, 29 at 1500 K and 12 at 2000 K (a
-        // forward activation energy of 40 instead of 30 kcal/mol would
-        // close it); documented in the mechanism file and on the step 35
-        // page until the original table is checked
-        let jl = Mechanism::load("jones-lindstedt-oxy", None).unwrap();
-        for (t, want) in [(1000.0, 152.0), (1500.0, 29.0), (2000.0, 12.4)] {
-            let r = pair_over_equilibrium(&jl, 2, 3, t);
-            assert!((r / want - 1.0).abs() < 0.1, "{t} K: {r}");
-            let fixed = r * (-(10_000.0 * 4.184 / ks::R) / t).exp();
-            assert!((fixed - 1.0).abs() < 0.05, "{t} K: {fixed}");
+        // the hydrogen pair of JL-oxy as printed (30 and 97.9 kcal/mol) is
+        // off its equilibrium by a factor of about 150 at 1000 K, 29 at
+        // 1500 K and 12 at 2000 K; WD-oxy-h2 writes its reverse with 87.9
+        // kcal/mol, which holds the equilibrium within 5 % (JL-oxy takes
+        // its reverse from the equilibrium constant)
+        let h2 = Mechanism::load("westbrook-dryer-oxy-h2", None).unwrap();
+        for (t, printed) in [(1000.0, 152.0), (1500.0, 29.0), (2000.0, 12.4)] {
+            let r = pair_over_equilibrium(&h2, 3, 4, t);
+            assert!((r - 1.0).abs() < 0.05, "{t} K: {r}");
+            let as_printed = r * (10_000.0 * 4.184 / ks::R / t).exp();
+            assert!((as_printed / printed - 1.0).abs() < 0.1, "{t} K: {as_printed}");
         }
     }
 

@@ -359,6 +359,19 @@ enum ChemistryCmd {
     /// or diffusion (FPV), laminar or over presumed beta PDFs (stage H2);
     /// write `<output>.json` and `<output>.bin`.
     Table(TableArgs),
+    /// Compare mechanisms with a reference over a matrix of 0D reactors
+    /// of a case file (`[compare]`): equilibrium temperatures and CO
+    /// burnout times (step 35, BFB-2b); write the results as CSV.
+    Compare(CompareArgs),
+}
+
+#[derive(clap::Args)]
+struct CompareArgs {
+    /// Comparison case file (TOML with `[compare]`).
+    case: PathBuf,
+    /// CSV file of the results (default: output/<case name>/compare.csv).
+    #[arg(long)]
+    csv: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -870,6 +883,16 @@ fn main() {
                 fuel: None,
                 bed: None,
                 toml: a.toml,
+            },
+            out,
+        ),
+        Command::Chemistry {
+            chemistry: ChemistryCmd::Compare(a),
+        } => typed::<tools::chemistry::Compare>(
+            tools::chemistry::CompareInput {
+                case: Some(a.case),
+                compare: None,
+                csv: a.csv,
             },
             out,
         ),

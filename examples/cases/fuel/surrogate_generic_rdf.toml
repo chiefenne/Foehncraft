@@ -1,0 +1,56 @@
+# The gas surrogate of a generic refuse-derived fuel and the gas stream at
+# the surface of a bubbling fluidized bed (step 35, BFB-2a, D464).
+#
+#   foehn fuel surrogate examples/cases/fuel/surrogate_generic_rdf.toml
+#
+# The fuel is generic: an analysis in the usual range of refuse-derived
+# fuels in the open literature, no plant and no supplier (D457). Its
+# heating value is 1.4 % above the 20.7 MJ/kg of the correlation of
+# Channiwala & Parikh (2002, Fuel 81, 1051-1063) for this analysis: the
+# species of the global mechanisms (CH4 their only hydrocarbon) carry this
+# fuel's C, H and O with 20.8 to 21.4 MJ/kg dry only, and the tool refuses
+# a heating value outside that band and names it. With C2H4 of gri30 as a
+# sixth species the band widens to 20.5 to 22.9 MJ/kg.
+#
+# What was measured goes in [fuel.measured] and [bed.measured]; what is a
+# model choice goes in [fuel.assumed] and [bed.assumed]. The report
+# repeats both and marks every assumed value taken from a default.
+
+[fuel]
+name = "generic refuse-derived fuel"
+mechanism = "westbrook-dryer-oxy-h2"     # the species the gas is written in
+
+[fuel.measured]
+basis = "dry"                            # ultimate analysis, ash, volatiles: dry fuel
+ultimate = { C = 50.0, H = 6.8, O = 29.4, N = 0.9, S = 0.3, Cl = 0.6 }   # mass %
+ash = 12.0                               # mass %, dry
+moisture = 20.0                          # mass % of the fuel as received
+volatile_matter = 77.0                   # mass %, dry (fixed carbon 11 %)
+heating_value = 21.0                     # MJ/kg
+heating_value_kind = "lower"
+heating_value_basis = "dry"
+
+[fuel.assumed]
+# volatiles = ["CH4", "CO", "CO2", "H2", "H2O"]   # the default
+# one ratio closes five species with C, H, O and the energy; without it
+# the tool gives the range that holds for this fuel (7.8 to 19: with CH4
+# the only hydrocarbon the oxygen goes to CO rather than CO2)
+ratios = { "CO/CO2" = 10.0 }
+
+# The bed of a 2D furnace slice 1 m deep (the furnace of
+# examples/cases/flow/furnace_staged_reacting.toml): 0.6 kg/s of fuel per
+# metre of depth, fluidised with air at 200 °C, the bed preset at 850 °C.
+[bed]
+boundary = "ymin"
+
+[bed.measured]
+fuel_mass_flow = 0.6                     # kg/s, as received
+temperature = 1123.15                    # K, the preset bed temperature
+fluidising_mass_flow = 2.2               # kg/s
+fluidising_temperature = 473.15          # K
+# fluidising_mole_fractions = { O2 = 0.21, N2 = 0.79 }   # the default: air
+
+[bed.assumed]
+char_burnt = 1.0                         # all of the char burns in the bed
+char_to_co = 0.5                         # half of its carbon leaves as CO
+volatiles_burnt = 0.25                   # a quarter of the volatiles burn in the bed and splash zone

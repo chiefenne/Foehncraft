@@ -362,6 +362,9 @@ pub struct HeatingValue {
     pub relative_difference: f64,
     /// The formation enthalpy of the fuel as received at 298.15 K.
     pub formation_enthalpy: f64,
+    /// The lower heating values as received that the volatile species can
+    /// carry with the fuel's C, H and O (the measured one lies inside).
+    pub carried_range: [f64; 2],
 }
 
 /// The closure of one element.
@@ -822,6 +825,42 @@ pub fn compute(case: &SurrogateCase, base: Option<&std::path::Path>) -> Result<S
         b[3] /= s;
         solve(a, b)
     };
+    // the heating values the volatile species can carry with these
+    // elements: the extremes of Σ n_k h_k over the amounts ≥ 0 that close
+    // C, H and O, at the vertices (three species at a time)
+    let band = energy_band(&rows0, &[vc, vh, vo]);
+    // the lower heating value as received is h_vol plus a constant
+    let k_lhv = lhv_ar - h_vol;
+    let dry = |x: f64| (x + ar.moisture / w_h2o * H2O_VAPORISATION) / (1.0 - ar.moisture);
+    let band_text = |(lo, hi): (f64, f64)| {
+        format!(
+            "the volatile species {} can carry a fuel lower heating value of {:.3} to {:.3} MJ/kg \
+             as received ({:.3} to {:.3} MJ/kg dry) with this C, H and O; the analysis gives \
+             {:.3} ({:.3} dry): add a species that holds carbon with less hydrogen or energy (with \
+             gri30: C2H2, C2H4), or check the analysis",
+            names.join(", "),
+            (lo + k_lhv) / 1e6,
+            (hi + k_lhv) / 1e6,
+            dry(lo + k_lhv) / 1e6,
+            dry(hi + k_lhv) / 1e6,
+            lhv_ar / 1e6,
+            dry(lhv_ar) / 1e6
+        )
+    };
+    let outside_band = match band {
+        Some((lo, hi)) => h_vol < lo - 1e-9 * lo.abs() || h_vol > hi + 1e-9 * hi.abs(),
+        None => true,
+    };
+    if outside_band && nv >= 4 {
+        let msg = match band {
+            Some(b) => band_text(b),
+            None => format!(
+                "the volatile species {} cannot close the C, H and O of this fuel's volatiles",
+                names.join(", ")
+            ),
+        };
+        return Err(bad("fuel.assumed.volatiles", msg));
+    }
     if ratio_rows.len() != needed || nv < 4 {
         let mut msg = format!(
             "{} volatile species need {} ratio{} (`ratios = {{ \"A/B\" = r }}`), {} given",
@@ -835,9 +874,8 @@ pub fn compute(case: &SurrogateCase, base: Option<&std::path::Path>) -> Result<S
                 "{nv} volatile species cannot close the C, H and O balances and the energy: \
                  give at least four (default CH4, CO, CO2, H2, H2O)"
             );
-        } else if needed == 1
-            && ratio_rows.is_empty()
-            && let Some((a, b, lo, hi)) = feasible_range(&names, &system)
+        } else if ratio_rows.len() + 1 == needed
+            && let Some((a, b, lo, hi)) = feasible_range(&names, &ratio_rows, &system)
         {
             msg.push_str(&format!(
                 "; for this fuel `{a}/{b}` can lie in [{lo:.4}, {hi:.4}] (every amount ≥ 0)"
@@ -857,10 +895,10 @@ pub fn compute(case: &SurrogateCase, base: Option<&std::path::Path>) -> Result<S
              elements and heating value",
             n[j], names[j]
         );
-        if ratio_rows.len() == 1 {
-            let (ia, ib, _) = ratio_rows[0];
+        if let Some(&(ia, ib, _)) = ratio_rows.last() {
+            let held = &ratio_rows[..ratio_rows.len() - 1];
             let (a, b) = (names[ia].clone(), names[ib].clone());
-            if let Some((lo, hi)) = ratio_range(nv, ia, ib, &system) {
+            if let Some((lo, hi)) = ratio_range(nv, ia, ib, held, &system) {
                 msg.push_str(&format!("; `{a}/{b}` can lie in [{lo:.4}, {hi:.4}]"));
             } else {
                 msg.push_str(&format!(
@@ -967,6 +1005,7 @@ pub fn compute(case: &SurrogateCase, base: Option<&std::path::Path>) -> Result<S
         recovered,
         relative_difference: (recovered - lhv_ar).abs() / lhv_ar,
         formation_enthalpy: h_fuel,
+        carried_range: band.map_or([f64::NAN; 2], |(lo, hi)| [lo + k_lhv, hi + k_lhv]),
     };
 
     // element closure of the split (mol per kg fuel)
@@ -1078,32 +1117,44 @@ pub fn compute(case: &SurrogateCase, base: Option<&std::path::Path>) -> Result<S
     })
 }
 
-/// The range of the ratio of the first pair of species when one ratio is
-/// missing: the pair CO/CO2 when both are volatile species, else the
-/// first two.
+/// The range of the ratio of a pair of species when one ratio is missing
+/// (the `given` ones held): the pair CO/CO2 when both are volatile species
+/// and not yet in a ratio, else the first pair not in one.
 fn feasible_range(
     names: &[String],
+    given: &[(usize, usize, f64)],
     system: &dyn Fn(&[(usize, usize, f64)]) -> Option<Vec<f64>>,
 ) -> Option<(String, String, f64, f64)> {
     let pos = |s: &str| names.iter().position(|v| v == s);
-    let (ia, ib) = match (pos("CO"), pos("CO2")) {
-        (Some(a), Some(b)) => (a, b),
-        _ => (0, 1),
+    let used = |a: usize, b: usize| {
+        given
+            .iter()
+            .any(|(x, y, _)| (*x == a && *y == b) || (*x == b && *y == a))
     };
-    let (lo, hi) = ratio_range(names.len(), ia, ib, system)?;
+    let pair = match (pos("CO"), pos("CO2")) {
+        (Some(a), Some(b)) if !used(a, b) => Some((a, b)),
+        _ => (0..names.len())
+            .flat_map(|a| (a + 1..names.len()).map(move |b| (a, b)))
+            .find(|&(a, b)| !used(a, b)),
+    };
+    let (ia, ib) = pair?;
+    let (lo, hi) = ratio_range(names.len(), ia, ib, given, system)?;
     Some((names[ia].clone(), names[ib].clone(), lo, hi))
 }
 
 /// The range of r (in 1e-4 … 1e4) for which the ratio row
-/// n_a − r n_b = 0 gives no negative amount.
+/// n_a − r n_b = 0, with the `given` rows, gives no negative amount.
 fn ratio_range(
     nv: usize,
     ia: usize,
     ib: usize,
+    given: &[(usize, usize, f64)],
     system: &dyn Fn(&[(usize, usize, f64)]) -> Option<Vec<f64>>,
 ) -> Option<(f64, f64)> {
     let ok = |r: f64| {
-        system(&[(ia, ib, r)]).is_some_and(|n| {
+        let mut rows = given.to_vec();
+        rows.push((ia, ib, r));
+        system(&rows).is_some_and(|n| {
             let s: f64 = n.iter().map(|v| v.abs()).sum();
             n.len() == nv && n.iter().all(|v| *v >= -1e-12 * s)
         })
@@ -1136,6 +1187,34 @@ fn ratio_range(
         refine(grid[last], grid[last + 1])
     };
     Some((lo, hi))
+}
+
+/// The smallest and largest Σ n_k h_k over the amounts n ≥ 0 that close
+/// the element rows (the first three rows of `rows`, with the energy row
+/// fourth): a linear program whose extremes lie at vertices, the solutions
+/// with three species.
+fn energy_band(rows: &[Vec<f64>], b: &[f64]) -> Option<(f64, f64)> {
+    let nv = rows[0].len();
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    let total: f64 = b.iter().map(|v| v.abs()).sum();
+    for i in 0..nv {
+        for j in i + 1..nv {
+            for k in j + 1..nv {
+                let a: Vec<Vec<f64>> = (0..3)
+                    .map(|r| vec![rows[r][i], rows[r][j], rows[r][k]])
+                    .collect();
+                let Some(x) = solve(a, b.to_vec()) else {
+                    continue;
+                };
+                if x.iter().all(|v| *v >= -1e-12 * total) {
+                    let e = x[0] * rows[3][i] + x[1] * rows[3][j] + x[2] * rows[3][k];
+                    lo = lo.min(e);
+                    hi = hi.max(e);
+                }
+            }
+        }
+    }
+    (lo <= hi).then_some((lo, hi))
 }
 
 /// The gas stream at the bed surface.
@@ -1517,6 +1596,38 @@ mod tests {
     }
 
     #[test]
+    fn a_heating_value_outside_what_the_species_carry_is_refused_with_the_band() {
+        // CH4, CO, CO2, H2 and H2O carry this fuel's C, H and O with a
+        // lower heating value of about 20.8 to 21.4 MJ/kg dry only
+        let s = compute(&generic(), None).unwrap();
+        let [lo, hi] = s.heating_value.carried_range;
+        assert!(lo < s.heating_value.measured_lower && s.heating_value.measured_lower < hi);
+        let mut c = generic();
+        c.fuel.measured.heating_value = 20.0;
+        let e = compute(&c, None).unwrap_err().to_string();
+        assert!(e.contains("can carry a fuel lower heating value") && e.contains("C2H4"), "{e}");
+        // with C2H4 of GRI-Mech 3.0 as a sixth species (a second ratio)
+        // the fuel with the heating value of the correlation of Channiwala
+        // & Parikh (2002), 20.7 MJ/kg dry, closes; one ratio missing gives
+        // the range of the other
+        c.fuel.measured.heating_value = 20.7;
+        c.fuel.mechanism = "gri30".into();
+        c.fuel.assumed.volatiles = Some(
+            ["CH4", "C2H4", "CO", "CO2", "H2", "H2O"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+        );
+        c.fuel.assumed.ratios = BTreeMap::from([("C2H4/CH4".to_string(), 0.5)]);
+        let e = compute(&c, None).unwrap_err().to_string();
+        assert!(e.contains("`CO/CO2` can lie in"), "{e}");
+        c.fuel.assumed.ratios.insert("CO/CO2".into(), 0.5);
+        let s = compute(&c, None).unwrap();
+        assert!(s.largest_element_difference < 1e-12);
+        assert!(s.heating_value.relative_difference < 1e-12);
+    }
+
+    #[test]
     fn four_species_need_no_ratio() {
         let mut c = generic();
         c.fuel.assumed.ratios.clear();
@@ -1524,8 +1635,11 @@ mod tests {
         match compute(&c, None) {
             Ok(s) => assert!(s.largest_element_difference < 1e-12),
             // the four species may not fit this fuel: then the error
-            // names the negative species
-            Err(e) => assert!(e.to_string().contains("(< 0)"), "{e}"),
+            // names the negative species or the heating values they carry
+            Err(e) => assert!(
+                e.to_string().contains("(< 0)") || e.to_string().contains("can carry"),
+                "{e}"
+            ),
         }
     }
 

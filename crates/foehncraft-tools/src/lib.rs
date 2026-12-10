@@ -462,6 +462,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<chemistry::Equilibrium>(),
         entry::<chemistry::Flamelet>(),
         entry::<chemistry::Table>(),
+        entry::<chemistry::Compare>(),
         entry::<fuel::Surrogate>(),
         entry::<radiation::Lbl>(),
     ]

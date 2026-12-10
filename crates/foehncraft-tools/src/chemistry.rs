@@ -4,7 +4,7 @@
 
 use crate::{Action, Category, Ctx, Tool};
 use anyhow::Result;
-use foehncraft_flow::chemistry::{equilibrium, flamelet, mechanism::Mechanism, reactor, table};
+use foehncraft_flow::chemistry::{compare, equilibrium, flamelet, mechanism::Mechanism, reactor, table};
 use foehncraft_flow::diag;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -688,5 +688,118 @@ impl Tool for Table {
 
     fn exit_code(o: &TableOutput) -> i32 {
         if o.failures.is_empty() { 0 } else { 2 }
+    }
+}
+
+/// Input of `chemistry.compare`, the options of `foehn chemistry compare`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompareInput {
+    /// A comparison case file (TOML with `[compare]`).
+    #[serde(default)]
+    pub case: Option<PathBuf>,
+    /// Or the `[compare]` table inline.
+    #[serde(default)]
+    pub compare: Option<compare::CompareSection>,
+    /// The CSV file of the results (one row per state and mechanism);
+    /// default `output/<case name>/compare.csv`, none for an inline
+    /// comparison.
+    #[serde(default)]
+    pub csv: Option<PathBuf>,
+}
+
+/// Output of `chemistry.compare`.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct CompareOutput {
+    /// `foehncraft.mechanism-comparison`.
+    pub format: &'static str,
+    /// The comparison.
+    #[serde(flatten)]
+    pub result: compare::CompareResult,
+    /// The CSV file written, if one.
+    pub csv: Option<PathBuf>,
+}
+
+fn compare_csv_path(a: &CompareInput) -> Option<PathBuf> {
+    a.csv.clone().or_else(|| {
+        a.case.as_ref().and_then(|c| {
+            c.file_stem()
+                .map(|s| Path::new("output").join(s).join("compare.csv"))
+        })
+    })
+}
+
+/// `chemistry.compare`.
+pub struct Compare;
+
+impl Tool for Compare {
+    const ID: &'static str = "chemistry.compare";
+    const VERSION: u32 = 1;
+    const SUMMARY: &'static str = "Compare reduced or global mechanisms with a detailed reference over a matrix of 0D reactors (start temperature, oxidiser O2, equivalence ratio, flue gas recirculation): equilibrium temperatures and CO burnout times, with the states outside the bands reported (step 35, BFB-2b).";
+    const CATEGORY: Category = Category::Chemistry;
+    const ACTION: Action = Action::WriteFiles;
+    type Input = CompareInput;
+    type Output = CompareOutput;
+
+    fn effects(a: &CompareInput, _ctx: &mut Ctx<'_>) -> Result<crate::Effects> {
+        Ok(crate::Effects {
+            writes: compare_csv_path(a).into_iter().collect(),
+            ..Default::default()
+        })
+    }
+
+    fn call(a: CompareInput, ctx: &mut Ctx<'_>) -> Result<CompareOutput> {
+        let (c, base) = match (&a.case, &a.compare) {
+            (Some(p), None) => {
+                ctx.roots.check_read(p, "the comparison case file")?;
+                compare::read(p)?
+            }
+            (None, Some(c)) => (compare::CompareCase { compare: c.clone() }, None),
+            _ => {
+                return Err(diag::err(
+                    diag::Diagnostic::new(diag::CHEMISTRY, "give one of `case` and `compare`")
+                        .key("compare"),
+                ));
+            }
+        };
+        let csv = compare_csv_path(&a);
+        if let Some(p) = &csv {
+            ctx.roots.check_write(p)?;
+        }
+        let r = compare::run(&c, base.as_deref())?;
+        ctx.line(&format!(
+            "compare: {} states against {} in {:.1} s",
+            r.states.len(),
+            r.reference,
+            r.seconds
+        ));
+        for s in &r.summary {
+            let range = s
+                .burnout_ratio_range
+                .map_or("-".to_string(), |[a, b]| format!("{a:.3} … {b:.3}"));
+            ctx.line(&format!(
+                "  {}: |ΔT_eq| ≤ {:.1} K ({} outside the band); CO burnout {} of {} within the \
+                 factor, ratios {range}; {} failed runs",
+                s.mechanism,
+                s.largest_equilibrium_difference,
+                s.equilibrium_outside,
+                s.burnout_within,
+                s.burnout_judged,
+                s.errors
+            ));
+        }
+        if let Some(p) = &csv {
+            if let Some(d) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(d).map_err(|e| anyhow::anyhow!("{}: {e}", d.display()))?;
+            }
+            std::fs::write(p, compare::csv(&r))
+                .map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
+            ctx.line(&format!("wrote {}", p.display()));
+        }
+        Ok(CompareOutput {
+            format: "foehncraft.mechanism-comparison",
+            result: r,
+            csv,
+        })
     }
 }
