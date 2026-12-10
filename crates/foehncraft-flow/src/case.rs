@@ -4482,6 +4482,9 @@ pub fn run_steered(
                 if let Some(line) = s.fine_structure_line() {
                     lg.line(&line);
                 }
+                if let Some(line) = s.premixed_line() {
+                    lg.line(&line);
+                }
                 if let Some(d) = ch.finding() {
                     lg.warn(&format!("{}: {}", d.code, d.message));
                     rep.warnings.push(d);

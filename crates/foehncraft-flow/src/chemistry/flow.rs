@@ -157,6 +157,25 @@ pub struct ChemistrySection {
     /// Y; the table must hold them (`[table] transported_species`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub transported: std::collections::BTreeMap<String, String>,
+    /// `interaction = "table"` with a premixed table that has a stretch
+    /// axis (stage H5): the Karlovitz number Ka = a δ_L/S_L the cells read
+    /// it at, a number (the whole flow at one stretch, a fixed-strain
+    /// manifold) or `"turbulent"` (with a turbulence model: the ITNFS
+    /// stretch Γ_K ε/k of each cell over S_L/δ_L of the unstretched flamelet
+    /// at its mixture, Meneveau & Poinsot 1991). Default: Ka = 0, the
+    /// unstretched flamelets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub karlovitz: Option<super::premixed::Stretch>,
+    /// `interaction = "table"`, premixed tables with a turbulence model
+    /// (stage H5): the source of the progress variable, `"table"` (the
+    /// flamelets', default) or `"flame-speed"` (the turbulent flame speed
+    /// closure of Zimont, ρ_u S_T |∇c̃| (C_b − C_u), see
+    /// `[chemistry.turbulent_flame_speed]`).
+    #[serde(default)]
+    pub progress_source: super::premixed::ProgressSource,
+    /// The turbulent flame speed closure (stage H5).
+    #[serde(default)]
+    pub turbulent_flame_speed: super::premixed::TurbulentFlameSpeedSection,
 }
 
 /// The reactor passes of a time step with balanced splitting when the
@@ -306,6 +325,13 @@ pub struct Summary {
     /// to the reactor alone, and all forced cell steps of the run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reactor_fallbacks: Option<[u64; 2]>,
+    /// A premixed table (stage H5): the range of the Karlovitz number the
+    /// cells read it at in the last renewal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub karlovitz: Option<[f64; 2]>,
+    /// The turbulent flame speed closure of the last renewal (stage H5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turbulent_flame_speed: Option<super::table_flow::FlameSpeedStats>,
 }
 
 /// The fine structures of a renewal (EDC).
@@ -339,6 +365,24 @@ impl Summary {
                 f.cells, f.tau[0], f.tau[1], f.fraction_max, f.clipped
             )
         })
+    }
+
+    /// The log line of the stretch and of the turbulent flame speed
+    /// closure of a premixed table (stage H5), if any.
+    pub fn premixed_line(&self) -> Option<String> {
+        let ka = self
+            .karlovitz
+            .map(|[a, b]| format!("Karlovitz number of the cells {a:.3} … {b:.3}"));
+        let tfs = self.turbulent_flame_speed.map(|f| {
+            format!(
+                "turbulent flame speed closure: {} cells, S_T up to {:.3} m/s, S_T/S_L up to {:.2}",
+                f.cells, f.largest, f.ratio
+            )
+        });
+        match (ka, tfs) {
+            (None, None) => None,
+            (a, b) => Some(a.into_iter().chain(b).collect::<Vec<_>>().join("; ")),
+        }
     }
 
     /// The failure of the flame-speed band, if any.
@@ -437,11 +481,14 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         && (ch.table.is_some()
             || ch.mixture_fraction.is_some()
             || ch.progress.is_some()
-            || !ch.transported.is_empty())
+            || !ch.transported.is_empty()
+            || ch.karlovitz.is_some()
+            || ch.progress_source != super::premixed::ProgressSource::Table)
     {
         return Err(bad(
             "chemistry.table",
-            "`table`, `mixture_fraction`, `progress` and `transported` belong to interaction = \"table\"",
+            "`table`, `mixture_fraction`, `progress`, `transported`, `karlovitz` and \
+             `progress_source` belong to interaction = \"table\"",
         ));
     }
     if case.time.is_none() && laminar && ch.interaction != Interaction::Table {
@@ -596,6 +643,75 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
 }
 
 /// The checks of `interaction = "table"` (stage H2c).
+/// The stretch of the cells and the turbulent flame speed closure
+/// (stage H5) against the case and the table.
+fn premixed_checks(
+    case: &crate::case::FlowCase,
+    ch: &ChemistrySection,
+    tab: &super::table::Table,
+) -> Result<()> {
+    use super::premixed::{LaminarSpeed, ProgressSource, Stretch};
+    let premixed = tab.header.kind == super::table::TableKind::Premixed;
+    let stretched = tab.header.axes.iter().any(|a| a.name == "karlovitz");
+    let turbulent = case.turbulence.model != crate::turbulence::TurbulenceModel::Laminar;
+    match ch.karlovitz {
+        Some(Stretch::Fixed(k)) if !(k.is_finite() && k >= 0.0) => {
+            return Err(bad(
+                "chemistry.karlovitz",
+                format!("the Karlovitz number must be finite and >= 0, not {k}"),
+            ));
+        }
+        Some(_) if !(premixed && stretched) => {
+            return Err(bad(
+                "chemistry.karlovitz",
+                "the table has no stretch axis: build a premixed table with [table] karlovitz",
+            ));
+        }
+        Some(Stretch::Model(_)) if !turbulent => {
+            return Err(bad(
+                "chemistry.karlovitz",
+                "\"turbulent\" takes the stretch of a turbulence model: give [turbulence] a \
+                 model or a number here",
+            ));
+        }
+        _ => {}
+    }
+    let tfs = &ch.turbulent_flame_speed;
+    if ch.progress_source == ProgressSource::FlameSpeed {
+        if !premixed {
+            return Err(bad(
+                "chemistry.progress_source",
+                "the turbulent flame speed closure needs a premixed table",
+            ));
+        }
+        if !turbulent {
+            return Err(bad(
+                "chemistry.progress_source",
+                "the turbulent flame speed closure needs a turbulence model",
+            ));
+        }
+        if !(tfs.a.is_finite() && tfs.a > 0.0) {
+            return Err(bad(
+                "chemistry.turbulent_flame_speed.a",
+                format!("A must be finite and > 0, not {}", tfs.a),
+            ));
+        }
+        if tfs.laminar_speed == LaminarSpeed::LeadingPoint && !stretched {
+            return Err(bad(
+                "chemistry.turbulent_flame_speed.laminar_speed",
+                "the leading-point speed is the largest speed of stretched flamelets: build the \
+                 table with [table] karlovitz",
+            ));
+        }
+    } else if *tfs != super::premixed::TurbulentFlameSpeedSection::default() {
+        return Err(bad(
+            "chemistry.turbulent_flame_speed",
+            "belongs to progress_source = \"flame-speed\"",
+        ));
+    }
+    Ok(())
+}
+
 fn table_checks(case: &crate::case::FlowCase, ch: &ChemistrySection) -> Result<()> {
     let Some(path) = &ch.table else {
         return Err(bad(
@@ -653,6 +769,7 @@ fn table_checks(case: &crate::case::FlowCase, ch: &ChemistrySection) -> Result<(
             ));
         }
     }
+    premixed_checks(case, ch, &tab)?;
     let sp = case.species.as_ref().context("species")?;
     let names = crate::species::Resolved::of(sp)?.names;
     let h = &tab.header;
@@ -688,6 +805,9 @@ fn table_checks(case: &crate::case::FlowCase, ch: &ChemistrySection) -> Result<(
 /// The reaction state of a run: the mechanism in the order of the
 /// species of the case, and the rows of the reaction log.
 pub struct Chemistry {
+    /// A premixed table (stage H5): the Karlovitz range and the flame
+    /// speed closure of the last renewal.
+    premixed: Option<(Option<[f64; 2]>, Option<super::table_flow::FlameSpeedStats>)>,
     mech: Mechanism,
     /// For each species of the mechanism its index among the species of
     /// the case (closure last).
@@ -884,13 +1004,14 @@ impl Chemistry {
         let table = match (ch.interaction, &ch.table) {
             (Interaction::Table, Some(path)) => {
                 let (zn, cn) = ch.table_scalars();
-                Some(Box::new(super::table_flow::TableLink::new(
-                    path,
-                    zn,
-                    cn,
-                    &names,
-                    &ch.transported,
-                )?))
+                Some(Box::new(
+                    super::table_flow::TableLink::new(path, zn, cn, &names, &ch.transported)?
+                        .with_premixed(
+                            ch.karlovitz,
+                            ch.progress_source,
+                            ch.turbulent_flame_speed.clone(),
+                        )?,
+                ))
             }
             _ => None,
         };
@@ -928,6 +1049,7 @@ impl Chemistry {
             relaxation: ch.relaxation,
             held: None,
             last: None,
+            premixed: None,
             fuel: Vec::new(),
             fuel_index: ch
                 .flame_speed
@@ -1128,6 +1250,8 @@ impl Chemistry {
         // table's by `relaxation` per renewal
         let a = if dt.is_some() { 1.0 } else { self.relaxation };
         let u = tl.update(fl, &self.volume, a)?;
+        self.premixed = (u.karlovitz.is_some() || u.flame_speed.is_some())
+            .then_some((u.karlovitz, u.flame_speed));
         if let Some(dt) = dt {
             // one entry per step: the last renewal of the step replaces
             // the earlier ones
@@ -2009,6 +2133,8 @@ impl Chemistry {
             fine_structures: self.last.as_ref().and_then(|r| r.fine),
             failed_cells: self.failed,
             reactor_fallbacks: self.fallbacks(),
+            karlovitz: self.premixed.and_then(|p| p.0),
+            turbulent_flame_speed: self.premixed.and_then(|p| p.1),
         })
     }
 
@@ -2244,6 +2370,130 @@ mod tests {
         // H4: a slow species carried by its own scalar belongs to a table
         assert_eq!(
             code(&with("transported = { NO = \"nitric_oxide\" }")).as_deref(),
+            Some("CHM001")
+        );
+    }
+
+    /// H5: the stretch of a premixed table and the turbulent flame speed
+    /// closure are checked against the table (its kind, its stretch axis)
+    /// and the turbulence model of the case, and belong to tables only.
+    #[test]
+    fn premixed_keys_are_checked() {
+        use super::super::table::{Axis, Header, Table, TableKind};
+        use super::{ChemistrySection, premixed_checks};
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cases/flow");
+        let case = CASE.replace("\r\n", "\n");
+        let with = |extra: &str| {
+            case.replace(
+                "min_temperature = 400.0",
+                &format!("min_temperature = 400.0\n{extra}"),
+            )
+        };
+        // the keys belong to interaction = "table"
+        assert_eq!(code(&with("karlovitz = 0.5")).as_deref(), Some("CHM001"));
+        assert_eq!(
+            code(&with("progress_source = \"flame-speed\"")).as_deref(),
+            Some("CHM001")
+        );
+        let laminar = FlowCase::from_toml(&case, &dir).expect("laminar case");
+        let turbulent = FlowCase::from_toml(
+            &format!(
+                "{}\n[turbulence]\nmodel = \"k-epsilon\"\n",
+                with("interaction = \"edc\"")
+            ),
+            &dir,
+        )
+        .expect("turbulent case");
+        let table = |kind: TableKind, stretched: bool| {
+            let mut names = vec!["mixture_fraction", "progress"];
+            if stretched {
+                names.push("karlovitz");
+            }
+            Table {
+                header: Header {
+                    format: "foehncraft.flamelet-table".into(),
+                    version: 1,
+                    kind,
+                    mechanism: "test".into(),
+                    species: vec![],
+                    pressure: 101325.0,
+                    fuel: (vec![], 300.0),
+                    oxidiser: (vec![], 300.0),
+                    progress_weights: vec![],
+                    stoichiometric_mixture_fraction: 0.03,
+                    axes: names
+                        .iter()
+                        .map(|n| Axis {
+                            name: (*n).into(),
+                            values: vec![0.0, 1.0],
+                        })
+                        .collect(),
+                    variables: vec![],
+                    progress_unburnt: vec![],
+                    progress_burnt: vec![],
+                    flamelets: vec![],
+                    laminar_speed: vec![],
+                    laminar_thickness: vec![],
+                    data: String::new(),
+                },
+                data: vec![],
+            }
+        };
+        let section = |keys: &str| -> ChemistrySection {
+            toml::from_str(&format!(
+                "mechanism = \"konnov-h2\"\ninteraction = \"table\"\n{keys}"
+            ))
+            .expect("chemistry section")
+        };
+        let check = |case: &FlowCase, keys: &str, tab: &Table| {
+            premixed_checks(case, &section(keys), tab)
+                .err()
+                .map(|e| diag::of_error(&e).code.to_string())
+        };
+        let stretched = table(TableKind::Premixed, true);
+        let plain = table(TableKind::Premixed, false);
+        let diffusion = table(TableKind::Diffusion, false);
+        // nothing asked: every table and case
+        assert_eq!(check(&laminar, "", &plain), None);
+        assert_eq!(check(&laminar, "", &diffusion), None);
+        // a fixed Karlovitz number: a stretch axis, a finite number >= 0
+        assert_eq!(check(&laminar, "karlovitz = 0.5", &stretched), None);
+        assert_eq!(check(&laminar, "karlovitz = 0.0", &stretched), None);
+        assert_eq!(
+            check(&laminar, "karlovitz = -0.5", &stretched).as_deref(),
+            Some("CHM001")
+        );
+        assert_eq!(
+            check(&laminar, "karlovitz = 0.5", &plain).as_deref(),
+            Some("CHM001")
+        );
+        assert_eq!(
+            check(&laminar, "karlovitz = 0.5", &diffusion).as_deref(),
+            Some("CHM001")
+        );
+        // the stretch of the turbulence: a turbulence model
+        assert_eq!(
+            check(&turbulent, "karlovitz = \"turbulent\"", &stretched),
+            None
+        );
+        assert_eq!(
+            check(&laminar, "karlovitz = \"turbulent\"", &stretched).as_deref(),
+            Some("CHM001")
+        );
+        // the turbulent flame speed: a premixed table and turbulence; the
+        // leading point needs the stretched flamelets; A > 0
+        let fs = "progress_source = \"flame-speed\"";
+        assert_eq!(check(&turbulent, fs, &plain), None);
+        assert_eq!(check(&laminar, fs, &plain).as_deref(), Some("CHM001"));
+        assert_eq!(check(&turbulent, fs, &diffusion).as_deref(), Some("CHM001"));
+        let lp = format!("{fs}\nturbulent_flame_speed = {{ laminar_speed = \"leading-point\" }}");
+        assert_eq!(check(&turbulent, &lp, &stretched), None);
+        assert_eq!(check(&turbulent, &lp, &plain).as_deref(), Some("CHM001"));
+        let a0 = format!("{fs}\nturbulent_flame_speed = {{ a = 0.0 }}");
+        assert_eq!(check(&turbulent, &a0, &plain).as_deref(), Some("CHM001"));
+        // the closure's section without the closure
+        assert_eq!(
+            check(&turbulent, "turbulent_flame_speed = { a = 0.6 }", &plain).as_deref(),
             Some("CHM001")
         );
     }

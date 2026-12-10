@@ -39,9 +39,17 @@
 //!   (the flamelets' steady value) stays among the species, for comparison.
 //!
 //! The stretch axis of a premixed table is read at Ka = 0 (the
-//! unstretched flamelets); the Karlovitz number of the cells comes with
-//! the turbulent burner stage (H5).
+//! unstretched flamelets) unless `[chemistry] karlovitz` says otherwise
+//! (stage H5, [`super::premixed`]): one Karlovitz number for the whole
+//! flow, or the ITNFS stretch of the turbulence of each cell. With
+//! `progress_source = "flame-speed"` the source of C is the turbulent flame
+//! speed closure, ρ_u S_T |∇c̃| (C_b − C_u), in place of the table's; the
+//! table still gives the temperature, species and density at the cell's C.
 
+use super::premixed::{
+    LaminarSpeed, ProgressSource, Stretch, TurbulentFlameSpeedSection, interpolate,
+    turbulent_stretch, zimont_speed,
+};
 use super::table::{Point, Table, V_CP, V_DIFF, V_HEAT, V_LAMBDA, V_OMEGA, V_RHO, V_T, V_Y};
 use anyhow::{Context, Result};
 use rayon::prelude::*;
@@ -79,6 +87,39 @@ pub struct TableLink {
     /// The slow species (stage H4): the scalar, the table variables of
     /// production, destruction and mass fraction.
     slow: Vec<Slow>,
+    /// Stage H5: the stretch of the cells and the source of C.
+    premixed: Option<PremixedLink>,
+}
+
+/// The stretch of the cells and the turbulent flame speed closure of a
+/// premixed table (stage H5).
+#[derive(Debug, Clone)]
+struct PremixedLink {
+    stretch: Option<Stretch>,
+    source: ProgressSource,
+    a: f64,
+    leading_point: bool,
+    /// The mixture fraction axis with S_L and δ_L of the unstretched
+    /// flamelets over it (the table's header).
+    z: Vec<f64>,
+    sl: Vec<f64>,
+    delta: Vec<f64>,
+    /// The fresh mixture fraction of each equivalence ratio with the
+    /// largest speed of its flamelets, stretched or not (the leading
+    /// point), ascending in Z.
+    z_lp: Vec<f64>,
+    sl_max: Vec<f64>,
+}
+
+/// What the turbulent flame speed closure found at a renewal (stage H5).
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
+pub struct FlameSpeedStats {
+    /// The cells with a source of C from the closure.
+    pub cells: usize,
+    /// The largest S_T (m/s) of those cells.
+    pub largest: f64,
+    /// The largest S_T/S_L of those cells.
+    pub ratio: f64,
 }
 
 /// A slow species carried by a scalar of its own (stage H4).
@@ -112,6 +153,11 @@ pub struct TableUpdate {
     /// Per slow species (stage H4): its name and the net source
     /// Σ ρ V S at the current fields (kg/s).
     pub slow: Vec<(String, f64)>,
+    /// Stage H5: the range of the Karlovitz number the cells read the
+    /// table at.
+    pub karlovitz: Option<[f64; 2]>,
+    /// Stage H5: what the turbulent flame speed closure found.
+    pub flame_speed: Option<FlameSpeedStats>,
 }
 
 impl TableLink {
@@ -165,7 +211,61 @@ impl TableLink {
             last_y: Vec::new(),
             last_c: Vec::new(),
             slow,
+            premixed: None,
         })
+    }
+
+    /// The stretch of the cells and the source of C of a premixed table
+    /// (stage H5; the case checks have made sure the table fits).
+    pub fn with_premixed(
+        mut self,
+        stretch: Option<Stretch>,
+        source: ProgressSource,
+        tfs: TurbulentFlameSpeedSection,
+    ) -> Result<Self> {
+        if stretch.is_none() && source == ProgressSource::Table {
+            return Ok(self);
+        }
+        let h = &self.table.header;
+        let z = h
+            .axes
+            .first()
+            .context("the mixture fraction axis")?
+            .values
+            .clone();
+        anyhow::ensure!(
+            h.laminar_speed.len() == z.len() && h.laminar_thickness.len() == z.len(),
+            "the table has no laminar speed and thickness over its mixture fraction: build it \
+             again (a premixed table of stage H2 or later)"
+        );
+        // the leading point: the largest speed of the flamelets of each
+        // fresh mixture
+        let mut lp: Vec<(f64, f64)> = Vec::new();
+        for f in &h.flamelets {
+            let Some(v) = f.speed.filter(|v| v.is_finite()) else {
+                continue;
+            };
+            match lp
+                .iter_mut()
+                .find(|(zz, _)| (zz - f.mixture_fraction).abs() < 1e-12)
+            {
+                Some(e) => e.1 = e.1.max(v),
+                None => lp.push((f.mixture_fraction, v)),
+            }
+        }
+        lp.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.premixed = Some(PremixedLink {
+            stretch,
+            source,
+            a: tfs.a,
+            leading_point: tfs.laminar_speed == LaminarSpeed::LeadingPoint,
+            sl: h.laminar_speed.clone(),
+            delta: h.laminar_thickness.clone(),
+            z,
+            z_lp: lp.iter().map(|x| x.0).collect(),
+            sl_max: lp.iter().map(|x| x.1).collect(),
+        });
+        Ok(self)
     }
 
     /// Reads the table at the (Z, C) of every cell and sets the sources,
@@ -226,10 +326,34 @@ impl TableLink {
         }
         let tab = &self.table;
         let nvar = tab.nvar();
+        let pre = self.premixed.as_ref();
+        // the Karlovitz number of a cell (stage H5): the stretch of its
+        // turbulence over S_L/δ_L of the unstretched flamelet at its Z
+        let ka_of = |i: usize| -> f64 {
+            match pre.and_then(|p| p.stretch.map(|s| (p, s))) {
+                None => 0.0,
+                Some((_, Stretch::Fixed(k))) => k,
+                Some((p, Stretch::Model(_))) => match &seg {
+                    Some((k, eps, ..)) => {
+                        let zc = z[i].clamp(0.0, 1.0);
+                        let sl = interpolate(&p.z, &p.sl, zc).unwrap_or(0.0);
+                        let dl = interpolate(&p.z, &p.delta, zc).unwrap_or(0.0);
+                        let kt = turbulent_stretch(k[i], eps[i], sl, dl);
+                        if sl > 0.0 && kt.is_finite() {
+                            kt * dl / sl
+                        } else {
+                            0.0
+                        }
+                    }
+                    None => 0.0,
+                },
+            }
+        };
         // per cell: the table's values and the slope of ω̇_C/ρ in C
         let cells: Vec<(Vec<f64>, f64, f64, f64)> = (0..nc)
             .into_par_iter()
             .map(|i| {
+                let ka = ka_of(i);
                 let (sz, sc) = match &seg {
                     Some((k, eps, nut, gz, gc)) => {
                         // a cell without turbulence (ε at its floor, ν_t
@@ -256,6 +380,7 @@ impl TableLink {
                         let p0 = Point {
                             z: zm,
                             sz,
+                            ka,
                             ..Point::default()
                         };
                         let (_, cu, cb) = tab.normalised(&p0);
@@ -275,7 +400,7 @@ impl TableLink {
                     sz,
                     c: c[i],
                     sc,
-                    ka: 0.0,
+                    ka,
                 };
                 let mut out = vec![0.0; nvar];
                 tab.lookup(&p, &mut out);
@@ -307,8 +432,58 @@ impl TableLink {
         };
         let mut burning = Vec::with_capacity(nc);
         let mut heat = Vec::with_capacity(nc);
+        // the turbulent flame speed closure (stage H5): ω̇_C of each cell,
+        // ρ_u S_T |∇c̃| (C_b − C_u), and its S_T and S_T/S_L
+        let tfc: Option<Vec<(f64, f64, f64)>> = match (pre, &seg) {
+            (Some(p), Some((k, eps, _, _, gc))) if p.source == ProgressSource::FlameSpeed => Some(
+                (0..nc)
+                    .into_par_iter()
+                    .map(|i| {
+                        let (_, cu, d) = (&cells[i].0, cells[i].2, cells[i].3);
+                        let zc = z[i].clamp(0.0, 1.0);
+                        let sl0 = interpolate(&p.z, &p.sl, zc).unwrap_or(0.0);
+                        let sl = if p.leading_point {
+                            interpolate(&p.z_lp, &p.sl_max, zc).unwrap_or(0.0)
+                        } else {
+                            sl0
+                        };
+                        // the fresh mixture of the cell's Z
+                        let mut fresh = vec![0.0; nvar];
+                        tab.lookup(
+                            &Point {
+                                z: zc,
+                                c: cu,
+                                ka: ka_of(i),
+                                ..Point::default()
+                            },
+                            &mut fresh,
+                        );
+                        let rho_u = fresh[V_RHO];
+                        let alpha = fresh[V_LAMBDA] / (fresh[V_RHO] * fresh[V_CP]);
+                        let st = zimont_speed(p.a, k[i], eps[i], sl, alpha);
+                        let g = gc[i];
+                        let grad = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt() / d;
+                        let w = rho_u * st * grad * d;
+                        let ratio = if sl0 > 0.0 { st / sl0 } else { 0.0 };
+                        if w.is_finite() && st.is_finite() {
+                            (w, st, ratio)
+                        } else {
+                            (0.0, 0.0, 0.0)
+                        }
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        };
+        let mut ka_range = [f64::INFINITY, f64::NEG_INFINITY];
+        let mut fs = FlameSpeedStats::default();
         for (i, (out, slope, cu, d)) in cells.iter().enumerate() {
-            let r = out[V_OMEGA] / out[V_RHO];
+            let table_rate = out[V_OMEGA];
+            let omega = match &tfc {
+                Some(t) => t[i].0,
+                None => table_rate,
+            };
+            let r = omega / out[V_RHO];
             let cb = cu + d;
             if c[i] >= cb {
                 // at and above the burnt bound of its Z the cell may not
@@ -318,6 +493,10 @@ impl TableLink {
                 // burnt end would let C run away where the flow leaves it)
                 sp[i] = -STIFF;
                 su[i] = r.min(0.0) + STIFF * cb;
+            } else if tfc.is_some() {
+                // the closure's source does not depend on C itself
+                sp[i] = 0.0;
+                su[i] = r;
             } else {
                 let p = slope.min(0.0);
                 sp[i] = p;
@@ -325,14 +504,34 @@ impl TableLink {
             }
             // a cell held at the burnt bound makes no C and books no heat
             let on = if c[i] >= cb { 0.0 } else { 1.0 };
-            burning.push(on * out[V_OMEGA] * volume[i] / d);
-            heat.push(on * out[V_HEAT] * volume[i]);
+            burning.push(on * omega * volume[i] / d);
+            // the closure's heat: that of the table per unit of C made
+            let q = match &tfc {
+                Some(_) if table_rate.abs() > 1e-30 => out[V_HEAT] * omega / table_rate,
+                Some(_) => 0.0,
+                None => out[V_HEAT],
+            };
+            heat.push(on * q * volume[i]);
+            if let Some(t) = &tfc
+                && on > 0.0
+                && t[i].0 > 0.0
+            {
+                fs.cells += 1;
+                fs.largest = fs.largest.max(t[i].1);
+                fs.ratio = fs.ratio.max(t[i].2);
+            }
+            if pre.is_some_and(|p| p.stretch.is_some()) {
+                let ka = ka_of(i);
+                ka_range = [ka_range[0].min(ka), ka_range[1].max(ka)];
+            }
             upd.temperature[0] = upd.temperature[0].min(out[V_T]);
             upd.temperature[1] = upd.temperature[1].max(out[V_T]);
         }
         use foehncraft_core::exact::ExactSumIter as _;
         upd.burning = burning.iter().exact_sum();
         upd.heat_release = heat.iter().exact_sum();
+        upd.karlovitz = ka_range[0].is_finite().then_some(ka_range);
+        upd.flame_speed = tfc.is_some().then_some(fs);
         let disc = &fl.disc;
         let face = |cell: &dyn Fn(usize) -> f64| -> Vec<f64> {
             (0..disc.n_faces)

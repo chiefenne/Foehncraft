@@ -855,7 +855,10 @@ fn transported_indices(t: &TableSection, m: &Mechanism) -> Result<Vec<usize>> {
             )
         })?;
         if out.contains(&i) {
-            return Err(bad("table.transported_species", format!("`{s}` is named twice")));
+            return Err(bad(
+                "table.transported_species",
+                format!("`{s}` is named twice"),
+            ));
         }
         out.push(i);
     }

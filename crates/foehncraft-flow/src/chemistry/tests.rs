@@ -422,5 +422,8 @@ fn the_production_split_of_no_adds_up_to_its_net_rate() {
     );
     // a species no reaction touches has neither
     let ar = m.index("AR").unwrap();
-    assert_eq!(kc::production_split(&prog, z[n], &c, ar, &mut work), (0.0, 0.0));
+    assert_eq!(
+        kc::production_split(&prog, z[n], &c, ar, &mut work),
+        (0.0, 0.0)
+    );
 }
