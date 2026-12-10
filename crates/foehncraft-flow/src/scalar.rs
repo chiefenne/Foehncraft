@@ -1352,6 +1352,11 @@ pub struct Scalars {
     /// source; under-relaxed, the source of an unconverged iteration would
     /// be κ (1 − α) times the change of the table, stage H2c).
     unrelaxed_species: bool,
+    /// Steady runs: the species before the energy equation (stage H3:
+    /// steady finite-rate chemistry, whose heat release is linear in the
+    /// species of the energy refresh and must take the fractions this
+    /// iteration's rows convert to; see [`Self::set_species_before_energy`]).
+    species_before_energy: bool,
     /// S_u and S_p of the species rows with that storage, per field.
     storage_bufs: BTreeMap<usize, (Buf, Buf)>,
     /// The pseudo-time coefficient ρ c_p V/Δτ_P per cell of the energy
@@ -1741,6 +1746,7 @@ impl Scalars {
             species_storage: None,
             conservative: Vec::new(),
             unrelaxed_species: false,
+            species_before_energy: false,
             storage_bufs: BTreeMap::new(),
             energy_pseudo: None,
             zero_faces: None,
@@ -1768,9 +1774,11 @@ impl Scalars {
 
     /// The fields in the order a step solves them, which is the order of
     /// its residuals ([`ScalarResiduals`]): a transient mixture with the
-    /// energy equation solves its species first and the energy last.
+    /// energy equation, and a steady one with finite-rate chemistry
+    /// ([`Self::set_species_before_energy`]), solves its species first and
+    /// the energy last.
     fn solve_order(&self, transient: bool) -> Vec<usize> {
-        let species_first = transient
+        let species_first = (transient || self.species_before_energy)
             && self.fields.iter().any(|f| f.energy.is_some())
             && self
                 .species
@@ -1974,7 +1982,7 @@ impl Scalars {
             .as_deref()
             .map_or_else(Vec::new, |s| s.fields.clone());
         let unrelaxed_species = self.unrelaxed_species;
-        let species_first = tr
+        let species_first = (tr || self.species_before_energy)
             && self.fields.iter().any(|f| f.energy.is_some())
             && self
                 .species
@@ -4212,6 +4220,21 @@ impl Scalars {
     /// (stage H2c: species held at a flamelet table by a stiff source).
     pub(crate) fn set_unrelaxed_species(&mut self, on: bool) {
         self.unrelaxed_species = on;
+    }
+
+    /// Solves the species of a steady run before its energy equation, as a
+    /// transient run does (stage H3). The heat release of steady
+    /// finite-rate chemistry is linear in the species, q = A + Σ B_j Y_j,
+    /// taken with the fractions of the energy refresh: solved after the
+    /// species, they are those the implicit rows of this iteration convert
+    /// to. With the energy first they were the fractions of the renewal
+    /// itself, and the heat that of the renewal state: larger by
+    /// (a_P + ρ V κ)/a_P than the conversion of the rows while the iterate
+    /// moves. With the fast fine structures of hydrogen (κ near 10⁵ 1/s)
+    /// a steady EDC jet flame ran 300 K above its adiabatic temperature and
+    /// released four times the heat of its fuel before settling.
+    pub(crate) fn set_species_before_energy(&mut self, on: bool) {
+        self.species_before_energy = on;
     }
 
     /// The cell values of the transported scalar `name` (stage H2c).
