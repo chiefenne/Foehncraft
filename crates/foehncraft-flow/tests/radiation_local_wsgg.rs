@@ -101,9 +101,13 @@ type = "periodic"
 [boundary.ymin]
 type = "static-pressure-outlet"
 pressure = 101325.0
+[boundary.ymin.energy]
+temperature = {T_GAS}
 [boundary.ymax]
 type = "static-pressure-outlet"
 pressure = 101325.0
+[boundary.ymax.energy]
+temperature = {T_GAS}
 [boundary.zmin]
 type = "symmetry"
 [boundary.zmax]
