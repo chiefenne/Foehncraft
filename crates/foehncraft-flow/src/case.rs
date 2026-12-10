@@ -3516,6 +3516,13 @@ pub fn run_steered(
         // steady turbulent flames (SF3): the reaction sources renewed every
         // `update_every` outer iterations
         let mut chem = crate::chemistry::flow::Chemistry::of(&case, &geo.cell_volume)?;
+        // a flamelet table (stage H2c): the start fields take the table's
+        // temperature and species at their Z and C
+        if let Some(ch) = chem.as_mut()
+            && case.run.restart.is_none()
+        {
+            ch.start(&mut fl)?;
+        }
         // the tables of the run are written as it goes (D425): a restart
         // keeps the rows up to its first iteration
         let suffix = level.map_or(String::new(), |l| format!("_level{l}"));

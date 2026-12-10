@@ -1,0 +1,24 @@
+# A premixed hydrogen-air flamelet table (FGM, stage H2): freely
+# propagating flamelets from phi 0.4 to 3, mixture-averaged diffusion with
+# Soret, progress variable C = Y_H2O.
+#
+#   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_hydrogen_premixed_konnov.toml
+#
+# Writes output/table_hydrogen_premixed_konnov/table.json and table.bin,
+# then runs a flame of C alone with the table at every flamelet and
+# compares its speed with the detailed flame.
+
+[table]
+mechanism = "konnov-h2"
+kind = "premixed"
+fuel = { H2 = 1.0 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+fuel_temperature = 298.0
+oxidiser_temperature = 298.0
+progress_variable = { H2O = 1.0 }
+equivalence_ratios = [0.4, 0.5, 0.6, 0.8, 1.0, 1.4, 2.0, 3.0]
+width = 0.03
+soret = true
+
+[table.check]
+fgm_flame_speed = 0.03

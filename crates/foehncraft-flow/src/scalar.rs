@@ -1344,6 +1344,9 @@ pub struct Scalars {
     /// (1/s) of the density levels k = n, n − 1, with which the species
     /// rows store ρY conservatively (empty: none).
     species_storage: Option<Vec<[f64; 2]>>,
+    /// Passive scalars whose rows store ρφ as the species do (the mixture
+    /// fraction and the progress variable of a flamelet table, stage H2c).
+    conservative: Vec<String>,
     /// S_u and S_p of the species rows with that storage, per field.
     storage_bufs: BTreeMap<usize, (Buf, Buf)>,
     /// The pseudo-time coefficient ρ c_p V/Δτ_P per cell of the energy
@@ -1731,6 +1734,7 @@ impl Scalars {
             fog_sink: None,
             shock_mass: None,
             species_storage: None,
+            conservative: Vec::new(),
             storage_bufs: BTreeMap::new(),
             energy_pseudo: None,
             zero_faces: None,
@@ -2307,9 +2311,10 @@ impl Scalars {
                 // where the bounded BDF2 falls back to first order takes
                 // the coefficients of BDF1, as its row
                 let (su, sp) = match (
-                    self.species_storage
-                        .as_ref()
-                        .filter(|_| f.energy.is_none() && species_ix.contains(&idx)),
+                    self.species_storage.as_ref().filter(|_| {
+                        f.energy.is_none()
+                            && (species_ix.contains(&idx) || self.conservative.contains(&f.name))
+                    }),
                     time.as_ref(),
                 ) {
                     (Some(r), Some(t)) => {
@@ -4156,6 +4161,86 @@ impl Scalars {
             e.reaction_heat = Some(heat);
             e.reaction_linear = None;
         }
+        Ok(())
+    }
+
+    /// Sets the mass fractions of the transported species per cell (in
+    /// the order of [`crate::species::Link`], one vector per species) and
+    /// refreshes the mixture (stage H2c: the start fields of a flamelet
+    /// table).
+    pub(crate) fn set_species_cells(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        y: &[Vec<f64>],
+    ) -> Result<()> {
+        let idx: Vec<usize> = self
+            .species
+            .as_deref()
+            .map(|s| s.fields.clone())
+            .unwrap_or_default();
+        anyhow::ensure!(
+            idx.len() == y.len(),
+            "mass fractions of {} species, the mixture transports {}",
+            y.len(),
+            idx.len()
+        );
+        for (&i, v) in idx.iter().zip(y) {
+            anyhow::ensure!(v.len() == self.nc, "mass fractions: one value per cell");
+            dev.upload(self.fields[i].phi, v)?;
+        }
+        refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)
+    }
+
+    /// Makes the rows of the passive scalars `names` store ρφ with a
+    /// variable density as the species rows do (stage H2c).
+    pub(crate) fn set_conservative(&mut self, names: Vec<String>) {
+        self.conservative = names;
+    }
+
+    /// The cell values of the transported scalar `name` (stage H2c).
+    pub(crate) fn field_cells(&self, dev: &mut dyn FlowDevice, name: &str) -> Result<Vec<f64>> {
+        let f = self
+            .fields
+            .iter()
+            .find(|f| f.name == name)
+            .with_context(|| format!("no transported scalar `{name}`"))?;
+        dev.download(f.phi)
+    }
+
+    /// Sets the cell values of the transported scalar `name` (stage H2c:
+    /// the start progress variable of a flamelet table).
+    pub(crate) fn set_field_cells(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        name: &str,
+        v: &[f64],
+    ) -> Result<()> {
+        let f = self
+            .fields
+            .iter()
+            .find(|f| f.name == name)
+            .with_context(|| format!("no transported scalar `{name}`"))?;
+        anyhow::ensure!(v.len() == self.nc, "`{name}`: one value per cell");
+        dev.upload(f.phi, v)
+    }
+
+    /// Sets the molecular face diffusivity ρΓ (kg/(m s), one value per
+    /// face) of the transported scalar `name` (stage H2c: the diffusivity
+    /// of a flamelet table); the turbulent part is added to it in each
+    /// solve as to the diffusivity of the case.
+    pub(crate) fn set_field_gamma(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        name: &str,
+        g: &[f64],
+    ) -> Result<()> {
+        let f = self
+            .fields
+            .iter()
+            .find(|f| f.name == name)
+            .with_context(|| format!("no transported scalar `{name}`"))?;
+        dev.upload(f.turb.gamma0, g)?;
+        dev.upload(f.gamma, g)?;
         Ok(())
     }
 
@@ -7440,10 +7525,23 @@ pub(crate) fn summaries_on(
                 largest = largest.max(x.abs());
                 out -= x;
             }
-            if let Some((_, iface, src_held, robin)) = held {
+            if let Some((mask, iface, src_held, robin)) = held {
+                // the reaction heat of the held cells (the temperatures a
+                // flamelet table holds, H2c), as the balance books it
+                let react_held: f64 = formation
+                    .as_deref()
+                    .or(reaction.as_deref())
+                    .filter(|r| r.len() >= mask.len())
+                    .map_or(0.0, |r| {
+                        r.iter()
+                            .zip(mask)
+                            .filter(|(_, h)| **h)
+                            .map(|(q, _)| *q)
+                            .exact_sum()
+                    });
                 // less what the held cells store when their temperature
                 // moves (the skin swing)
-                let h = held_b + iface + src_held - held_stored;
+                let h = held_b + iface + src_held + react_held - held_stored;
                 bal.held = Some(h);
                 largest = largest.max(h.abs());
                 out += h;

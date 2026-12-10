@@ -26,8 +26,12 @@
 pub mod device;
 pub mod edc;
 pub mod equilibrium;
+pub mod flamelet;
+pub mod table;
+pub mod table_flow;
 pub mod flow;
 pub mod mechanism;
+pub(crate) mod oned;
 pub mod reactor;
 
 pub use mechanism::Mechanism;

@@ -126,6 +126,19 @@ pub struct ChemistrySection {
     /// once more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passes: Option<usize>,
+    /// `interaction = "table"` (stage H2c): the header file of the
+    /// flamelet table (`.json`, written by `foehn chemistry table`),
+    /// relative to the case file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+    /// `interaction = "table"`: the `[scalars]` entry that carries the
+    /// mixture fraction (default `mixture_fraction`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mixture_fraction: Option<String>,
+    /// `interaction = "table"`: the `[scalars]` entry that carries the
+    /// progress variable C of the table (default `progress`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<String>,
 }
 
 /// The reactor passes of a time step with balanced splitting when the
@@ -308,6 +321,21 @@ impl ChemistrySection {
         if file && std::path::Path::new(m).is_relative() {
             self.mechanism = dir.join(m).to_string_lossy().into_owned();
         }
+        if let Some(t) = &self.table
+            && std::path::Path::new(t).is_relative()
+        {
+            self.table = Some(dir.join(t).to_string_lossy().into_owned());
+        }
+    }
+
+    /// The `[scalars]` entries of a table: mixture fraction, progress.
+    pub fn table_scalars(&self) -> (String, String) {
+        (
+            self.mixture_fraction
+                .clone()
+                .unwrap_or_else(|| "mixture_fraction".into()),
+            self.progress.clone().unwrap_or_else(|| "progress".into()),
+        )
     }
 }
 
@@ -354,6 +382,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                  dissipation model)",
             ));
         }
+        (Interaction::Table, _) => table_checks(case, ch)?,
         (Interaction::Edc | Interaction::Edm, true) => {
             return Err(unsupported(
                 "chemistry.interaction",
@@ -366,7 +395,15 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         }
         _ => {}
     }
-    if case.time.is_none() && laminar {
+    if ch.interaction != Interaction::Table
+        && (ch.table.is_some() || ch.mixture_fraction.is_some() || ch.progress.is_some())
+    {
+        return Err(bad(
+            "chemistry.table",
+            "`table`, `mixture_fraction` and `progress` belong to interaction = \"table\"",
+        ));
+    }
+    if case.time.is_none() && laminar && ch.interaction != Interaction::Table {
         return Err(unsupported(
             "chemistry",
             "in a steady laminar case: a laminar flame runs in a transient case (a time step \
@@ -507,6 +544,69 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     Ok(())
 }
 
+/// The checks of `interaction = "table"` (stage H2c).
+fn table_checks(case: &crate::case::FlowCase, ch: &ChemistrySection) -> Result<()> {
+    let Some(path) = &ch.table else {
+        return Err(bad(
+            "chemistry.table",
+            "interaction = \"table\" needs the header file of a flamelet table (`foehn \
+             chemistry table`)",
+        ));
+    };
+    if ch.splitting != Splitting::Lie || ch.passes.is_some() {
+        return Err(bad(
+            "chemistry.splitting",
+            "a table has no reactor to split: leave `splitting` and `passes` out",
+        ));
+    }
+    if ch.flame_speed.is_some() && case.time.is_none() {
+        return Err(bad(
+            "chemistry.flame_speed",
+            "the flame speed is an average over the time of a transient run",
+        ));
+    }
+    let (zn, cn) = ch.table_scalars();
+    for (key, n) in [("chemistry.mixture_fraction", &zn), ("chemistry.progress", &cn)] {
+        if !case.scalars.contains_key(n) {
+            return Err(bad(
+                key,
+                format!("the table transports `{n}`: the case needs [scalars.{n}]"),
+            ));
+        }
+    }
+    let tab = super::table::Table::load(std::path::Path::new(path))?;
+    let sp = case.species.as_ref().context("species")?;
+    let names = crate::species::Resolved::of(sp)?.names;
+    let h = &tab.header;
+    let missing: Vec<&str> = h
+        .species
+        .iter()
+        .filter(|s| !names.contains(s))
+        .map(String::as_str)
+        .collect();
+    if !missing.is_empty() || names.len() != h.species.len() {
+        return Err(bad(
+            "species.names",
+            format!(
+                "[species] names must be the species of the table ({}): {}",
+                h.mechanism,
+                h.species.join(", ")
+            ),
+        ));
+    }
+    let p = case.fluid.conditions().pressure;
+    if (p - h.pressure).abs() > 1e-3 * h.pressure {
+        return Err(bad(
+            "chemistry.table",
+            format!(
+                "the table was built at {} Pa, the case runs at {p} Pa",
+                h.pressure
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// The reaction state of a run: the mechanism in the order of the
 /// species of the case, and the rows of the reaction log.
 pub struct Chemistry {
@@ -564,6 +664,9 @@ pub struct Chemistry {
     /// time of the last one.
     started: u64,
     step_start: f64,
+    /// `interaction = "table"` (stage H2c): the flamelet table of the
+    /// cells.
+    table: Option<Box<super::table_flow::TableLink>>,
 }
 
 /// Balanced splitting: the share of the forced cell steps that may fall
@@ -682,7 +785,9 @@ impl Chemistry {
         let mech = Mechanism::load(&ch.mechanism, None)?;
         // the eddy dissipation model runs on the CPU threads (no stiff
         // integration)
-        let gpu = if case.run.backend == "cpu" || ch.interaction == Interaction::Edm {
+        let gpu = if case.run.backend == "cpu"
+            || matches!(ch.interaction, Interaction::Edm | Interaction::Table)
+        {
             None
         } else {
             Some(super::device::create_gpu(
@@ -694,6 +799,15 @@ impl Chemistry {
         };
         let sp = case.species.as_ref().context("species")?;
         let names = crate::species::Resolved::of(sp)?.names;
+        let table = match (ch.interaction, &ch.table) {
+            (Interaction::Table, Some(path)) => {
+                let (zn, cn) = ch.table_scalars();
+                Some(Box::new(super::table_flow::TableLink::new(
+                    path, zn, cn, &names,
+                )?))
+            }
+            _ => None,
+        };
         let to_flow = mech
             .species
             .iter()
@@ -736,7 +850,21 @@ impl Chemistry {
                 Splitting::Lie => 1,
             },
             forced: 0,
+            table,
         }))
+    }
+
+    /// Before the first step or iteration of a run that does not continue
+    /// a restart file: a flamelet table (stage H2c) puts its temperature
+    /// and species at the start values of Z and C into the fields.
+    pub fn start(&mut self, fl: &mut crate::simplec::Flow) -> Result<()> {
+        if let Some(tl) = self.table.as_mut() {
+            tl.update(fl, &self.volume, 1.0)?;
+            tl.impose(fl)?;
+            // the sources and diffusivities at the imposed fields
+            tl.update(fl, &self.volume, 1.0)?;
+        }
+        Ok(())
     }
 
     /// The mechanism.
@@ -758,6 +886,16 @@ impl Chemistry {
         it: usize,
         first: usize,
     ) -> Result<bool> {
+        if self.table.is_some() {
+            let due = it
+                .saturating_sub(first + 1)
+                .is_multiple_of(self.update_every)
+                || self.last.is_none();
+            if due {
+                self.react_table(fl, None, 0.0)?;
+            }
+            return Ok(due);
+        }
         let due = self.held.is_none()
             || it
                 .saturating_sub(first + 1)
@@ -771,6 +909,9 @@ impl Chemistry {
     /// Integrates every cell over `dt` from the current fields and sets
     /// the sources of the step; `time` is the time at the end of the step.
     pub fn react(&mut self, fl: &mut crate::simplec::Flow, dt: f64, time: f64) -> Result<()> {
+        if self.table.is_some() {
+            return self.react_table(fl, Some(dt), time);
+        }
         if self.interaction != Interaction::Laminar {
             return self.react_turbulent(fl, Some(dt), time);
         }
@@ -871,6 +1012,41 @@ impl Chemistry {
     /// The reactions of a turbulent flame (SF3) from the current fields:
     /// over the step `dt` of a transient run, or the renewal of the held
     /// sources of a steady one (`dt` none, `time` the outer iteration).
+    /// The table at the state of the cells (stage H2c): sources,
+    /// diffusivities, species and temperatures of the next outer
+    /// iteration. `dt` is the step of a transient run (the burning rate is
+    /// recorded once per step, at its last renewal).
+    fn react_table(
+        &mut self,
+        fl: &mut crate::simplec::Flow,
+        dt: Option<f64>,
+        time: f64,
+    ) -> Result<()> {
+        let tl = self.table.as_mut().context("table")?;
+        // a steady run moves the temperatures and species towards the
+        // table's by `relaxation` per renewal
+        let a = if dt.is_some() { 1.0 } else { self.relaxation };
+        let u = tl.update(fl, &self.volume, a)?;
+        if let Some(dt) = dt {
+            // one entry per step: the last renewal of the step replaces
+            // the earlier ones
+            if self.fuel.last().is_some_and(|r| (r.0 - time).abs() <= 1e-12 * time.abs().max(1.0)) {
+                self.fuel.pop();
+            }
+            self.fuel.push((time, dt, -u.burning));
+        }
+        self.last = Some(Row {
+            time,
+            heat_release: u.heat_release,
+            production: u.production,
+            steps: [0, 0],
+            cells: self.volume.len(),
+            failed: 0,
+            fine: None,
+        });
+        Ok(())
+    }
+
     fn react_turbulent(
         &mut self,
         fl: &mut crate::simplec::Flow,
@@ -1160,7 +1336,9 @@ impl Chemistry {
                     )
                     .collect()
             }
-            Interaction::Laminar => unreachable!("laminar flames take react_laminar"),
+            Interaction::Laminar | Interaction::Table => {
+                unreachable!("laminar flames take react_laminar, tables react_table")
+            }
         };
         // the sources of the transported species and the heat (W/m³)
         let mut su = vec![vec![0.0; nc]; transported];
@@ -1641,7 +1819,12 @@ impl Chemistry {
                 .collect();
             let dt: f64 = rows.iter().map(|r| r.1).exact_sum();
             let m: f64 = rows.iter().map(|r| r.1 * r.2).exact_sum();
-            let consumed = y[k] - burnt_fuel.unwrap_or(0.0).max(0.0);
+            // a table books its burning rate as fresh mixture (kg/s)
+            let consumed = if self.table.is_some() {
+                1.0
+            } else {
+                y[k] - burnt_fuel.unwrap_or(0.0).max(0.0)
+            };
             if dt > 0.0 && consumed > 0.0 && area > 0.0 {
                 speed = Some(-m / dt / (rho_u * consumed * area));
                 window = Some([from, *t_end]);
@@ -1719,6 +1902,11 @@ impl OuterHook for Step<'_> {
     }
 
     fn before_momentum(&mut self, fl: &mut crate::simplec::Flow, k: usize) -> Result<()> {
+        if self.chem.table.is_some() {
+            // the table at each outer iteration: Z and C move within the
+            // step
+            return self.chem.react_table(fl, Some(self.dt), self.time);
+        }
         if k == 1 {
             self.chem.react(fl, self.dt, self.time)?;
         } else {

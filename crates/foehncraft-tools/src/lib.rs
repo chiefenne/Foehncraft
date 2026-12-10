@@ -455,6 +455,8 @@ pub fn registry() -> Vec<Entry> {
         entry::<journal::Replay>(),
         entry::<chemistry::Reactor>(),
         entry::<chemistry::Equilibrium>(),
+        entry::<chemistry::Flamelet>(),
+        entry::<chemistry::Table>(),
         entry::<radiation::Lbl>(),
     ]
 }

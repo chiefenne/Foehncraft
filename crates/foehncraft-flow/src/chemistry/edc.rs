@@ -81,6 +81,9 @@ pub enum Interaction {
     Edc,
     /// The eddy dissipation model of a global mechanism (SF3).
     Edm,
+    /// A flamelet table (stage H2): the mixture fraction and the progress
+    /// variable are transported, the rest is read from the table.
+    Table,
 }
 
 impl Interaction {
@@ -90,6 +93,7 @@ impl Interaction {
             Self::Laminar => "laminar",
             Self::Edc => "edc",
             Self::Edm => "edm",
+            Self::Table => "table",
         }
     }
 }
