@@ -17,7 +17,11 @@ numbers that matter and the seconds; the whole output of each step goes
 to target/hydrogen-jets-check/NN-<step>.log. Exit status 0 only when every
 step passed.
 
-Judged, never against stored results: the partially stirred reactor
+Judged, never against stored results: a cold hydrogen jet into hot air
+without reactions keeps the total enthalpy of every mixed cell on the
+mixing line of its two inflows (within 12 K, 3 K on average; the energy
+of a turbulent mixture carries the enthalpy of the species' turbulent
+diffusion); the partially stirred reactor
 over the mixing time alone (Li, Cuoci & Parente 2018) lets the jet flame
 go out within 100 iterations; every finite-rate jet stays below
 the hottest equilibrium temperature of its fuel and air (2026 K at
@@ -255,6 +259,66 @@ def lifted(name):
     return judge
 
 
+# the mixing line of the cold jet into hot air: the total enthalpy of a
+# cell against Z h_fuel + (1 - Z) h_air, over a heat capacity of 1500
+# J/(kg K) as a temperature; without the turbulent diffusion of the
+# species' enthalpy the axis was 40 K off
+MIX_LINE = 12.0
+MIX_MEAN = 3.0
+FUEL = {"H2": 0.06713, "N2": 0.93287}
+AIR = {"O2": 0.23292, "N2": 0.76708}
+T_FUEL, T_AIR = 300.0, 1000.0
+
+
+def nasa_h(species, t):
+    """h (J/kg) of one GRI-Mech 3.0 species (its NASA polynomials)."""
+    lo, mid, _ = species["temperature"]
+    a = species["coefficients"][0 if t < mid else 1]
+    hrt = a[0] + a[1] * t / 2 + a[2] * t**2 / 3 + a[3] * t**3 / 4 + a[4] * t**4 / 5 + a[5] / t
+    return hrt * 8.314462618 * t / species["molar_mass"]
+
+
+def mixing_line(name):
+    """The cells of the mixing layer (0.02 < Z < 0.98) hold the total
+    enthalpy of their mixture of the two inflows."""
+
+    def judge(status, out, err):
+        import tomllib  # noqa: PLC0415
+
+        import h5py  # noqa: PLC0415
+        import numpy as np  # noqa: PLC0415
+
+        data = tomllib.loads((REPO / "crates/foehncraft-flow/data/species-gri30.toml").read_text())["species"]
+        folder = WORK / name
+        result = json.loads((folder / "flow.json").read_text())
+        problems = problems_of(result)
+        with h5py.File(folder / "fields.vtkhdf", "r") as f:
+            d = f["VTKHDF/internal"]["CellData"]
+            t = d["temperature"][:]
+            y = {k: d[f"Y_{k}"][:] for k in ("H2", "O2")}
+        y["N2"] = 1.0 - y["H2"] - y["O2"]
+        z = y["H2"] / FUEL["H2"]
+        hf = sum(v * nasa_h(data[k], T_FUEL) for k, v in FUEL.items())
+        ha = sum(v * nasa_h(data[k], T_AIR) for k, v in AIR.items())
+        h = sum(y[k] * np.array([nasa_h(data[k], x) for x in t]) for k in y)
+        dev = (h - (z * hf + (1.0 - z) * ha)) / 1500.0
+        mixed = (z > 0.02) & (z < 0.98)
+        worst, mean = float(np.abs(dev[mixed]).max()), float(np.abs(dev[mixed]).mean())
+        checks = [
+            ("exit status", status == 0),
+            ("failures or warnings", not problems),
+            (f"largest offset within {MIX_LINE:.0f} K", worst <= MIX_LINE),
+            (f"mean offset within {MIX_MEAN:.0f} K", mean <= MIX_MEAN),
+        ]
+        missed = [n for n, ok in checks if not ok]
+        note = f"{int(mixed.sum())} mixed cells off their mixing line by {mean:.1f} K on average, {worst:.1f} K at most"
+        if missed:
+            note += "; OUT: " + ", ".join(missed) + (f" ({problems[0]})" if problems else "")
+        return not missed, note
+
+    return judge
+
+
 def pictures(names):
     def judge(status, out, err):
         if "ModuleNotFoundError" in err:
@@ -321,6 +385,11 @@ def main():
             "tests: case checks",
             ["cargo", "test"] + cargo + ["-p", "foehncraft-flow", "--lib", "--", "chemistry_cases_are_checked"],
             tests(1),
+        )
+        step(
+            "turbulent mixing of hot air",
+            flow("jet_hydrogen_hot_air_mixing", "jet_hydrogen_hot_air_mixing"),
+            mixing_line("jet_hydrogen_hot_air_mixing"),
         )
         header = WORK / "table_hydrogen_nitrogen_konnov" / "table.json"
         step(

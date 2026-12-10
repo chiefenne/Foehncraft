@@ -140,8 +140,10 @@ FLOW = {
         "flame_hydrogen_air_phi04_konnov", "flame_hydrogen_cellular_konnov",
         # flamelet tables (H2): their tables are built first in this set
         "flame_hydrogen_air_phi04_table", "jet_flame_hydrogen_table",
-        # finite-rate hydrogen jets (H3): EDC, the partially stirred reactor, the lifted flame
+        # finite-rate hydrogen jets (H3): EDC, the partially stirred reactor, the lifted flame,
+        # and the mixing line of a cold hydrogen jet into hot air
         "jet_flame_hydrogen_edc", "jet_flame_hydrogen_pasr", "lifted_flame_hydrogen_cabra_pasr",
+        "jet_hydrogen_hot_air_mixing",
         "immersed_stokes_sphere", "immersed_cut_stl_sphere_array", "spray_saturation_steady",
         "spray_breakup", "spray_brno", "spray_chamber_ecn", "motion_piston_cooled_walls", "spray_g_g1",
         "spray_g_g1_grid_aligned", "spray_g_g1_grid_turned",
