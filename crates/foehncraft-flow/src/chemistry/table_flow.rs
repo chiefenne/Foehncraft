@@ -29,6 +29,15 @@
 //! variance equations of the usual FPV/FGM closures with their transport
 //! dropped), S = φ''²/(φ̃(1 − φ̃)).
 //!
+//! - a **slow species** of `[chemistry] transported` (stage H4: NO, whose
+//!   time scale is far longer than the flamelets') is carried by a scalar
+//!   of its own with the table's production ω̃⁺ and destruction ω̃⁻ (per
+//!   unit mass, Favre-averaged), the destruction scaled by the transported
+//!   over the table's mass fraction (Ihme & Pitsch 2008, Combust. Flame
+//!   155:70): S = ω̃⁺/ρ̄ + (ω̃⁻/ρ̄) Y/Ỹ_table, implicit in Y, and the
+//!   diffusivity λ/c_p of Z. The table's own mass fraction of the species
+//!   (the flamelets' steady value) stays among the species, for comparison.
+//!
 //! The stretch axis of a premixed table is read at Ka = 0 (the
 //! unstretched flamelets); the Karlovitz number of the cells comes with
 //! the turbulent burner stage (H5).
@@ -67,7 +76,25 @@ pub struct TableLink {
     /// their Z (the start field: a start value above the burnt bound
     /// starts the cell burnt).
     last_c: Vec<f64>,
+    /// The slow species (stage H4): the scalar, the table variables of
+    /// production, destruction and mass fraction.
+    slow: Vec<Slow>,
 }
+
+/// A slow species carried by a scalar of its own (stage H4).
+#[derive(Debug, Clone)]
+struct Slow {
+    species: String,
+    scalar: String,
+    production: usize,
+    destruction: usize,
+    mass_fraction: usize,
+}
+
+/// The smallest mass fraction of the table that scales the destruction of
+/// a slow species (below it the destruction rate is taken as zero: a
+/// state without the species does not destroy it).
+pub const SLOW_FLOOR: f64 = 1e-20;
 
 /// What one renewal found.
 #[derive(Debug, Clone, Default)]
@@ -82,12 +109,41 @@ pub struct TableUpdate {
     pub production: Vec<f64>,
     /// The table's temperature range over the cells (K).
     pub temperature: [f64; 2],
+    /// Per slow species (stage H4): its name and the net source
+    /// Σ ρ V S at the current fields (kg/s).
+    pub slow: Vec<(String, f64)>,
 }
 
 impl TableLink {
     /// The table of `path` for the case species `names` (closure last).
-    pub fn new(path: &str, z_name: String, c_name: String, names: &[String]) -> Result<Self> {
+    pub fn new(
+        path: &str,
+        z_name: String,
+        c_name: String,
+        names: &[String],
+        transported: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Self> {
         let table = Table::load(std::path::Path::new(path))?;
+        let var = |n: String| {
+            table
+                .header
+                .variables
+                .iter()
+                .position(|v| *v == n)
+                .with_context(|| format!("the table has no variable `{n}`"))
+        };
+        let slow = transported
+            .iter()
+            .map(|(sp, sc)| {
+                Ok(Slow {
+                    species: sp.clone(),
+                    scalar: sc.clone(),
+                    production: var(format!("production_{sp}"))?,
+                    destruction: var(format!("destruction_{sp}"))?,
+                    mass_fraction: var(format!("Y_{sp}"))?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
         let var_of = names[..names.len() - 1]
             .iter()
             .map(|n| {
@@ -108,6 +164,7 @@ impl TableLink {
             last_t: Vec::new(),
             last_y: Vec::new(),
             last_c: Vec::new(),
+            slow,
         })
     }
 
@@ -337,10 +394,42 @@ impl TableLink {
             .zip(c)
             .map(|((_, _, cu, d), &ci)| ci.clamp(*cu, cu + d))
             .collect();
+        // the slow species: production plus the destruction scaled by the
+        // transported over the table's mass fraction, implicit in Y
+        let mut slow_sources = Vec::with_capacity(self.slow.len());
+        for s in &self.slow {
+            let yt = {
+                let sc = fl.scalars.as_ref().context("scalars")?;
+                sc.field_cells(fl.dev.as_mut(), &s.scalar)?
+            };
+            let mut su = vec![0.0; nc];
+            let mut sp = vec![0.0; nc];
+            let mut net = Vec::with_capacity(nc);
+            for i in 0..nc {
+                let out = &cells[i].0;
+                let r = out[V_RHO];
+                su[i] = out[s.production] / r;
+                let y_tab = out[s.mass_fraction];
+                sp[i] = if y_tab > SLOW_FLOOR {
+                    (out[s.destruction] / r / y_tab).min(0.0)
+                } else {
+                    0.0
+                };
+                net.push(fl.phys.rho_at(i) * volume[i] * (su[i] + sp[i] * yt[i]));
+            }
+            upd.slow.push((s.species.clone(), net.iter().exact_sum()));
+            slow_sources.push((s.scalar.clone(), su, sp));
+        }
         let t: Vec<Option<f64>> = self.last_t.iter().map(|&x| Some(x)).collect();
         let dev = fl.dev.as_mut();
         let sc = fl.scalars.as_mut().context("scalars")?;
-        sc.set_conservative(vec![self.z_name.clone(), self.c_name.clone()]);
+        let mut conservative = vec![self.z_name.clone(), self.c_name.clone()];
+        conservative.extend(self.slow.iter().map(|s| s.scalar.clone()));
+        sc.set_conservative(conservative);
+        for (name, su, sp) in slow_sources {
+            sc.set_field_reaction(dev, &name, su, Some(sp))?;
+            sc.set_field_gamma(dev, &name, &g_z)?;
+        }
         sc.set_unrelaxed_species(true);
         sc.set_field_reaction(dev, &self.c_name, su, Some(sp))?;
         sc.set_field_gamma(dev, &self.c_name, &g_c)?;

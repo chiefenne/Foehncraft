@@ -396,3 +396,31 @@ fn hydrogen_and_ammonia_reactors_end_at_the_equilibrium() {
         assert!(r.element_drift < 1e-9, "{mech}: {}", r.element_drift);
     }
 }
+
+/// Stage H4: the production and the destruction of NO in a partly burnt
+/// hydrogen–air state at 2200 K have their signs and add up to the net
+/// rate of the mechanism.
+#[test]
+fn the_production_split_of_no_adds_up_to_its_net_rate() {
+    let m = Mechanism::load("konnov-nh3", None).unwrap();
+    let prog = m.program();
+    let n = m.len();
+    let k = m.index("NO").unwrap();
+    let p = 101_325.0;
+    let mut work = vec![0.0; kc::rates_work_len(n)];
+    let mut c = vec![0.0; n];
+    let mut wdot = vec![0.0; n];
+    let z = partly_burnt_of(&m, &[("H2", 1.0)], 2200.0, p);
+    kc::concentrations(prog.species, p, z[n], &z[..n], &mut c);
+    kc::rates(&prog, z[n], &c, &mut wdot, None, None, &mut work);
+    let (made, used) = kc::production_split(&prog, z[n], &c, k, &mut work);
+    assert!(made > 0.0 && used < 0.0, "{made} {used}");
+    assert!(
+        ((made + used) - wdot[k]).abs() <= 1e-10 * made.max(-used),
+        "{made} + {used} against {}",
+        wdot[k]
+    );
+    // a species no reaction touches has neither
+    let ar = m.index("AR").unwrap();
+    assert_eq!(kc::production_split(&prog, z[n], &c, ar, &mut work), (0.0, 0.0));
+}

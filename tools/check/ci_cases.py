@@ -142,6 +142,8 @@ FLOW = {
         "flame_hydrogen_air_phi04_table", "jet_flame_hydrogen_table",
         # finite-rate hydrogen jets (H3): EDC, the partially stirred reactor, the lifted flame
         "jet_flame_hydrogen_edc", "jet_flame_hydrogen_pasr", "lifted_flame_hydrogen_cabra_pasr",
+        # nitric oxide (H4): the table jet with NO carried by its own equation
+        "jet_flame_hydrogen_nox_table",
         "immersed_stokes_sphere", "immersed_cut_stl_sphere_array", "spray_saturation_steady",
         "spray_breakup", "spray_brno", "spray_chamber_ecn", "motion_piston_cooled_walls", "spray_g_g1",
         "spray_g_g1_grid_aligned", "spray_g_g1_grid_turned",
@@ -187,6 +189,8 @@ ARGS = {
     F + "jet_flame_hydrogen_edc.toml": ["--set", "solver.max_iterations=200"],
     F + "jet_flame_hydrogen_pasr.toml": ["--set", "solver.max_iterations=200"],
     F + "lifted_flame_hydrogen_cabra_pasr.toml": ["--set", "solver.max_iterations=200"],
+    # the hydrogen jet flame with NO (H4): 500 of its 3000 iterations
+    F + "jet_flame_hydrogen_nox_table.toml": ["--set", "solver.max_iterations=500"],
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
     F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],

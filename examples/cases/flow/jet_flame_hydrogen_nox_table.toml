@@ -1,0 +1,179 @@
+# Nitric oxide in the turbulent hydrogen-nitrogen jet flame of the DLR H3
+# burner (stage H4): the steady RANS flame of the flamelet table of stage
+# H2 (jet_flame_hydrogen_table.toml: the same mesh, inlets, k-epsilon and
+# start), with the table of the Lund hydrogen-ammonia mechanism
+# konnov-nh3 (35 species, the thermal, N2O and NNH routes of NO) and NO
+# carried by a transport equation of its own: its source is the table's
+# production of NO plus its destruction scaled by the transported over
+# the table's mass fraction (Ihme & Pitsch 2008), with the diffusivity of
+# Z. NO is far slower than the flamelets: the table's own NO (the species
+# field Y_NO) is that of the flamelets' residence time, the transported
+# one (the scalar nitric_oxide) that of the flow.
+#
+#   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_nox_konnov.toml
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/jet_flame_hydrogen_nox_table.toml
+#
+# The measured NO of the DLR H3 flame is not compared here (the terms of
+# use of the data are not stated; a gap).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.8, 0.15, 0.01]
+cells = [150, 55, 1]
+segments = { x = [ { to = 0.8, cells = 150, ratio = 10.0 } ], y = [ { to = 0.004, cells = 12, ratio = 1.0 }, { to = 0.00425, cells = 1, ratio = 1.0 }, { to = 0.15, cells = 42, ratio = 18.0 } ] }
+split = [
+  { boundary = "xmin", axis = "y", at = 0.00425, name = "coflow" },
+  { boundary = "xmin", axis = "y", at = 0.004, name = "rim" },
+]
+wedge = 2.0
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-epsilon"
+[turbulence.constants]
+c_epsilon1 = 1.60
+
+# the table holds the temperature of every cell
+[energy]
+initial = 300.0
+density = "variable"
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "N", "NH", "NH2", "NH3", "NNH",
+         "tHNNH", "cHNNH", "H2NN", "N2H3", "N2H4", "NO", "HNO", "H2NO", "HNOH", "NH2OH", "N2O",
+         "HNNO", "NO2", "HONO", "HNO2", "NO3", "HNO3", "N2O3", "N2O4", "AR", "N2"]
+initial = { mass_fractions = { O2 = 0.23292 } }
+properties = "mixture"
+diffusion = "lewis"
+lewis = 1.0
+turbulent_schmidt = 0.85
+
+# the jet spreading with x as the start; the diffusivities come from the
+# table (lambda/c_p for Z, rho D_C for C), the numbers here are not used
+[scalars.mixture_fraction]
+diffusivity = 2.0e-5
+initial = "exp(-(y/(0.004 + 0.09*x))^2)/(1 + 12*x)"
+bounds = [0.0, 1.0]
+turbulent_prandtl = 0.85
+
+[scalars.progress]
+diffusivity = 2.0e-5
+initial = 1.0
+bounds = [0.0, 1.0]
+turbulent_prandtl = 0.85
+
+# the mass fraction of NO, carried with the table's production and
+# destruction (its diffusivity is that of Z, from the table)
+[scalars.nitric_oxide]
+diffusivity = 2.0e-5
+initial = 0.0
+bounds = [0.0, 1.0]
+turbulent_prandtl = 0.85
+
+[chemistry]
+mechanism = "konnov-nh3"
+interaction = "table"
+table = "../../../output/table_hydrogen_nitrogen_nox_konnov/table.json"
+transported = { NO = "nitric_oxide" }
+# the held temperatures and the species move a fifth of the way to the
+# table's per iteration (the density follows them)
+relaxation = 0.2
+
+# the potential flow of the inlets to start, with k and epsilon of a
+# spreading shear layer
+[initial]
+velocity = [0.2, 0.0, 0.0]
+potential_flow = true
+k = "0.01 + 20*exp(-((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)"
+epsilon = "1 + 1e5*exp(-((y - 0.004)/(0.002 + 0.08*x))^2)/(1 + 30*x)^3"
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["42.63*max(1 - y/0.004, 0)^(1/7)", 0.0, 0.0]
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.0006
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.06713 }
+[boundary.xmin.scalar.mixture_fraction]
+value = 1.0
+[boundary.xmin.scalar.progress]
+value = 0.0
+[boundary.xmin.scalar.nitric_oxide]
+value = 0.0
+
+[boundary.rim]
+type = "wall"
+[boundary.rim.energy]
+heat_flux = 0.0
+
+[boundary.coflow]
+type = "velocity-inlet"
+velocity = [0.2, 0.0, 0.0]
+turbulence_intensity = 0.01
+turbulence_length_scale = 0.005
+[boundary.coflow.energy]
+temperature = 300.0
+[boundary.coflow.species]
+mass_fractions = { O2 = 0.23292 }
+[boundary.coflow.scalar.mixture_fraction]
+value = 0.0
+[boundary.coflow.scalar.progress]
+value = 0.0
+[boundary.coflow.scalar.nitric_oxide]
+value = 0.0
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+tolerance = 1e-6
+max_iterations = 3000
+log_every = 100
+
+[solver.momentum]
+relaxation = 0.5
+
+[verification]
+require_convergence = false
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+wall_csv = false
+lines = [
+  { name = "axis", from = [0.0, 0.0, 0.0], to = [0.8, 0.0, 0.0], points = 801 },
+  { name = "x10D", from = [0.08, 0.0, 0.0], to = [0.08, 0.04, 0.0], points = 201 },
+  { name = "x20D", from = [0.16, 0.0, 0.0], to = [0.16, 0.04, 0.0], points = 201 },
+  { name = "x40D", from = [0.32, 0.0, 0.0], to = [0.32, 0.06, 0.0], points = 201 },
+]

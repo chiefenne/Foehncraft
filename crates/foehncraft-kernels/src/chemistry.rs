@@ -555,6 +555,76 @@ pub fn rates(
     }
 }
 
+/// The production and the destruction of species `k` (mol/(m³ s)) in the
+/// mixture with the concentrations `c` (mol/m³) at the temperature `t`:
+/// the sums of ν_k q_r over the reactions whose net rate q_r makes k and
+/// over those whose net rate uses it up (≤ 0). Their sum is ω̇_k of
+/// [`rates`] (stage H4: the source of a slow species such as NO split for
+/// its own transport equation, Ihme & Pitsch 2008). `work` holds
+/// [`rates_work_len`] values.
+pub fn production_split(prog: &Program, t: f64, c: &[f64], k: usize, work: &mut [f64]) -> (f64, f64) {
+    let n = prog.n();
+    let (grt, rest) = work.split_at_mut(n);
+    let (hrt, _) = rest.split_at_mut(n);
+    let ln_t = math::ln(t);
+    let mut ctot = 0.0;
+    for j in 0..n {
+        let h = prog.species[j].h_over_rt(t);
+        hrt[j] = h;
+        grt[j] = h - prog.species[j].s_over_r(t);
+        ctot += c[j];
+    }
+    let eps = 1e-12 * ctot.abs().max(1e-300);
+    let (mut made, mut used) = (0.0, 0.0);
+    for rx in prog.reactions {
+        let (t0, t1) = (rx.terms[0] as usize, rx.terms[1] as usize);
+        let mut nu = 0.0;
+        for tm in &prog.terms[t0..t1] {
+            if tm.species as usize == k {
+                nu += tm.product - tm.reactant;
+            }
+        }
+        if nu == 0.0 {
+            continue;
+        }
+        let third = rx.kind != ELEMENTARY;
+        let mut m = 0.0;
+        if third {
+            m = rx.default_efficiency * ctot;
+            for e in &prog.efficiencies[rx.efficiencies[0] as usize..rx.efficiencies[1] as usize] {
+                m += (e.value - rx.default_efficiency) * c[e.species as usize];
+            }
+        }
+        let (kf, _, _) = forward(rx, prog.plogs, t, ln_t, m);
+        let inv_kc = if rx.reversible == 1 {
+            let (lk, _) = equilibrium(prog, rx, t, grt, hrt);
+            math::exp((-lk).max(-700.0).min(700.0))
+        } else {
+            0.0
+        };
+        let kr = kf * inv_kc;
+        let mut pf = 1.0;
+        let mut pr = 1.0;
+        for tm in &prog.terms[t0..t1] {
+            let ck = c[tm.species as usize];
+            pf *= phi(ck, tm.order, eps).0;
+            if rx.reversible == 1 {
+                pr *= phi(ck, tm.order - tm.reactant + tm.product, eps).0;
+            }
+        }
+        if rx.reversible == 0 {
+            pr = 0.0;
+        }
+        let r = nu * (kf * pf - kr * pr);
+        if r > 0.0 {
+            made += r;
+        } else {
+            used += r;
+        }
+    }
+    (made, used)
+}
+
 /// The density (kg/m³) and the concentrations (mol/m³) of the mass
 /// fractions `y` at `p` and `t`; returns (ρ, W̄).
 #[inline(always)]

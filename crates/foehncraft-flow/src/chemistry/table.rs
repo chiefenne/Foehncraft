@@ -42,7 +42,10 @@
 //! Per state: temperature, density, molar mass, c_p, viscosity,
 //! conductivity, the source of C ω̇_C = Σ w_k ω̇_k (kg/(m³ s)), the
 //! diffusivity of C, the heat release, the enthalpy and every mass
-//! fraction. The diffusivity of C of a premixed flamelet is the
+//! fraction, and with `transported_species` (stage H4) the production and
+//! the destruction of each of them, evaluated at the node's own state
+//! (the split of [`kc::production_split`]: the reactions whose net rate
+//! makes the species and those that use it up). The diffusivity of C of a premixed flamelet is the
 //! flamelet's own, ρD_C = −j_C/(dC/dz) with j_C = Σ w_k j_k of its
 //! mixture-averaged fluxes (λ/c_p where dC/dz is below 1 % of its
 //! largest value), so that a one-dimensional flame of C alone with the
@@ -83,6 +86,7 @@ use super::mechanism::{Mechanism, bad};
 use super::oned::{self, Problem};
 use super::reactor;
 use anyhow::Result;
+use foehncraft_kernels::chemistry as kc;
 use foehncraft_kernels::species as ks;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -170,6 +174,13 @@ pub struct TableSection {
     /// Bands the table must meet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<TableCheck>,
+    /// Species too slow to follow the flamelets, such as NO (stage H4): the
+    /// table also holds their production and their destruction
+    /// (kg/(m³ s), `production_<name>` and `destruction_<name>`) at every
+    /// node, for a transport equation of their own in the flow (Ihme &
+    /// Pitsch 2008); their mass fractions in the table are the flamelets'.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transported_species: Vec<String>,
 }
 
 fn p_std() -> f64 {
@@ -738,6 +749,30 @@ pub fn build_with_starts(
             t, &m, &wilke, &w, &fuel, &ox, &bil, &cgrid, &mut rows, base, log,
         )?,
     };
+    // the production and destruction of the transported species at the
+    // state of every node (stage H4)
+    let slow = transported_indices(t, &m)?;
+    let mut lam = lam;
+    if !slow.is_empty() {
+        let prog = m.program();
+        let mut work = vec![0.0; kc::rates_work_len(k)];
+        let mut conc = vec![0.0; k];
+        for node in lam.iter_mut().flatten().flatten() {
+            let (temp, y) = (node[V_T], node[V_Y..V_Y + k].to_vec());
+            kc::concentrations(prog.species, t.pressure, temp, &y, &mut conc);
+            for &i in &slow {
+                let (made, used) = kc::production_split(&prog, temp, &conc, i, &mut work);
+                let mw = m.data[i].molar_mass;
+                node.push(made * mw);
+                node.push(used * mw);
+            }
+        }
+    }
+    let nvar = nvar + 2 * slow.len();
+    let rates: Vec<usize> = [V_OMEGA, V_HEAT]
+        .into_iter()
+        .chain((0..2 * slow.len()).map(|j| V_Y + k + j))
+        .collect();
     let na = aaxis.len();
     let sz = if t.mixture_fraction_segregation.is_empty() {
         vec![0.0]
@@ -757,9 +792,13 @@ pub fn build_with_starts(
             sc.len()
         ));
     }
-    let (data, cu_t, cb_t) = integrate(&lam, &cu, &cb, &zaxis, &cgrid, na, nvar, &sz, &sc);
+    let (data, cu_t, cb_t) = integrate(&lam, &cu, &cb, &zaxis, &cgrid, na, nvar, &rates, &sz, &sc);
     let mut variables: Vec<String> = VARIABLES.iter().map(|s| s.to_string()).collect();
     variables.extend(m.species.iter().map(|s| format!("Y_{s}")));
+    for &i in &slow {
+        variables.push(format!("production_{}", m.species[i]));
+        variables.push(format!("destruction_{}", m.species[i]));
+    }
     let header = Header {
         format: "foehncraft.flamelet-table".into(),
         version: 1,
@@ -802,6 +841,25 @@ pub fn build_with_starts(
         data: String::new(),
     };
     Ok((Table { header, data }, starts))
+}
+
+/// The mechanism indices of `[table] transported_species` (CHM001 for a
+/// species that is not in the mechanism or named twice).
+fn transported_indices(t: &TableSection, m: &Mechanism) -> Result<Vec<usize>> {
+    let mut out = Vec::new();
+    for s in &t.transported_species {
+        let i = m.index(s).ok_or_else(|| {
+            bad(
+                "table.transported_species",
+                format!("`{s}` is not a species of {}", m.name),
+            )
+        })?;
+        if out.contains(&i) {
+            return Err(bad("table.transported_species", format!("`{s}` is named twice")));
+        }
+        out.push(i);
+    }
+    Ok(out)
 }
 
 /// A laminar table: [Z][c][Ka][variable], C_u per Z, C_b per Z and Ka,
@@ -1429,17 +1487,20 @@ fn integrate(
     cgrid: &[f64],
     na: usize,
     nvar: usize,
+    rates: &[usize],
     sz: &[f64],
     sc: &[f64],
 ) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let (nz, nc, nsz, nsc) = (zaxis.len(), cgrid.len(), sz.len(), sc.len());
-    // the Favre forms: 1/ρ, ω̇/ρ, q/ρ
+    // the Favre forms: 1/ρ and every rate per unit mass (ω̇/ρ, q/ρ, the
+    // production and destruction of the transported species)
     let fav = |v: &[f64]| -> Vec<f64> {
         let mut o = v.to_vec();
         let r = v[V_RHO];
         o[V_RHO] = 1.0 / r;
-        o[V_OMEGA] = v[V_OMEGA] / r;
-        o[V_HEAT] = v[V_HEAT] / r;
+        for &i in rates {
+            o[i] = v[i] / r;
+        }
         o
     };
     // over c: l1[Z][c̃][S_c][a][var]
@@ -1507,8 +1568,9 @@ fn integrate(
                         // back from the Favre forms
                         let r = 1.0 / out[o + V_RHO];
                         out[o + V_RHO] = r;
-                        out[o + V_OMEGA] *= r;
-                        out[o + V_HEAT] *= r;
+                        for &i in rates {
+                            out[o + i] *= r;
+                        }
                     }
                 }
             }
