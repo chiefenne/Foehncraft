@@ -1028,7 +1028,6 @@
     "gaps written"
    ],
    "gaps": [
-    "not run on the maintainer's machine yet (check command pending)",
     "no comparison with line-by-line references for non-homogeneous slabs yet (the Bordbar 2014 benchmarks and the own RA3 line-by-line slab with HITEMP: the 10 % band of step 35)",
     "WSGG only: FSCK and SLW tables of the local composition follow RA4 part 3",
     "one total pressure for all cells; no soot"

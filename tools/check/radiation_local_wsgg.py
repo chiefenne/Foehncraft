@@ -161,14 +161,33 @@ def same_bits(now, before):
 
 
 def staged(local, uniform):
-    def judge(status, out, err):
-        from tools.plot import radiation_local_wsgg_channel as p
+    """The exact property of the staged pass: a gas without H2O and CO2
+    neither emits nor absorbs, so the core of the air half (no species
+    mixed in, outside the thermal layer of the wall, which reaches
+    y = 0.24 m at the outlet) keeps its inlet temperature of 1500 K;
+    with the mean composition the same cells radiate and cool. The net
+    radiation of each wall is reported (W per metre of depth)."""
 
-        lo_l, hi_l = p.total(local, "ymin"), p.total(local, "ymax")
-        lo_u, hi_u = p.total(uniform, "ymin"), p.total(uniform, "ymax")
-        ok = lo_l > lo_u and hi_l < hi_u
-        return ok, (f"lower wall (flue gas) {lo_l / 1e3:.1f} kW/m local, {lo_u / 1e3:.1f} uniform; upper wall (air) "
-                    f"{hi_l / 1e3:.1f} local, {hi_u / 1e3:.1f} uniform")
+    def judge(status, out, err):
+        import numpy as np
+        from tools.plot import radiation_local_wsgg_channel as p
+        from tools.plot import flue_gas_channel_wsgg as fg
+
+        def walls(d):
+            s = flow_json(d)["solves"][0]
+            return {w["name"]: w["net"] / 0.01 for w in s["radiation"]["walls"]}
+
+        cen, frac = p.absorbing_fraction(str(Path(local) / "fields.vtkhdf"))
+        _, t_l = fg.cells(str(Path(local) / "fields.vtkhdf"), "temperature")
+        _, t_u = fg.cells(str(Path(uniform) / "fields.vtkhdf"), "temperature")
+        core = (frac < 1e-9) & (cen[:, 1] > 0.19) & (cen[:, 1] < 0.23)
+        off_l = float(np.max(np.abs(t_l[core] - 1500.0)))
+        cool_u = float(1500.0 - np.min(t_u[core]))
+        wl, wu = walls(local), walls(uniform)
+        ok = core.sum() > 100 and off_l < 0.01 and cool_u > 10.0
+        return ok, (f"air core ({core.sum()} cells) at 1500 K within {off_l:.1e} K local, down by {cool_u:.0f} K "
+                    f"with the mean; net radiation into the walls local {wl['ymin'] / 1e3:.1f} (flue gas side) and "
+                    f"{wl['ymax'] / 1e3:.1f} kW/m (air side), mean {wu['ymin'] / 1e3:.1f} and {wu['ymax'] / 1e3:.1f}")
 
     return judge
 
@@ -213,7 +232,7 @@ def main():
              [foehn, "flow", staged_case, "--out", uniform, "--set", 'radiation.gas.composition="uniform"',
               "--set", "radiation.gas.x_h2o=0.09", "--set", "radiation.gas.x_co2=0.045"],
              converged(uniform, False))
-        step("staged pass: walls local against mean", [sys.executable, "-c", "pass"], staged(local, uniform))
+        step("staged pass: transparent air, local against mean", [sys.executable, "-c", "pass"], staged(local, uniform))
         step("pictures of the staged pass",
              [sys.executable, "-m", "tools.plot.radiation_local_wsgg_channel", local, uniform,
               str(WORK / "pictures")],
