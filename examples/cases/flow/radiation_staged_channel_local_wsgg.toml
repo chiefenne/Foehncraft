@@ -1,0 +1,122 @@
+# A staged pass: flue gas and hot air enter side by side and the gas
+# radiates by the weighted sum of grey gases of the local H2O and CO2 of
+# every cell (step 35, BFB-3c). A made-up, generic geometry: a plane
+# channel 2 m long and 0.3 m wide between cooled steel walls, no solid
+# region (the walls are convection conditions, BFB-3a).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/radiation_staged_channel_local_wsgg.toml
+#
+#   0 < y < 150 mm    flue gas, x_H2O = 0.18, x_CO2 = 0.09 (Y 0.1173, 0.1432
+#                     in N2), 1500 K, 5 m/s (xmin)
+#   150 < y < 300 mm  air without H2O and CO2, 1500 K, 5 m/s (inlet_air)
+#   ymin, ymax        walls, emissivity 0.8, 12 mm steel (k = 40 W/(m K))
+#                     to water at 600 K: h = 3333.3 W/(m² K)
+#
+# `[radiation.gas] composition = "local"`: κ_j = K_j(M_r) p_a and a_j(M_r, T)
+# of each cell from its own mole fractions (Bordbar 2014 molar ratio form);
+# the air half is transparent until the species mix into it. Compare with
+# the same case at the mean composition of the inlets (the check command
+# and the gallery script run both):
+#   --set 'radiation.gas.composition="uniform"' --set radiation.gas.x_h2o=0.09 --set radiation.gas.x_co2=0.045
+#
+# Laminar with constant properties to keep the case short; the species
+# mix by molecular diffusion only, so the layers stay apart along the
+# pass.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.0, 0.3, 0.01]
+cells = [80, 100, 1]
+split = [{ boundary = "xmin", axis = "y", at = 0.15, name = "inlet_air" }]
+
+[mesh]
+renumber = "rcm"
+
+[materials.flue-gas]
+kind = "gas"
+description = "flue gas of natural gas with constant properties near 1200 K (not a database material)"
+density = 0.29
+viscosity = 4.6e-5
+specific_heat = 1300.0
+conductivity = 0.08
+
+[fluid]
+material = "flue-gas"
+temperature = 1500.0
+
+[energy]
+initial = 1000.0
+temperature_dependent = false
+
+[species]
+names = ["H2O", "CO2", "N2"]
+properties = "fluid"
+initial = { mass_fractions = { H2O = "0.1173*0.5*(1 - tanh((y - 0.15)/0.01))", CO2 = "0.1432*0.5*(1 - tanh((y - 0.15)/0.01))" } }
+
+[radiation]
+regions = ["fluid"]
+bundles = 200000
+interval = 10
+average = 10
+emissivity = { ymin = 0.8, ymax = 0.8 }
+surroundings = { xmin = 1500.0, inlet_air = 1500.0, xmax = 1100.0 }
+
+[radiation.gas]
+model = "wsgg"
+coefficients = "bordbar2014"
+composition = "local"
+
+[initial]
+velocity = [5.0, 0.0, 0.0]
+
+[boundary.xmin]                     # the flue gas
+type = "velocity-inlet"
+velocity = [5.0, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 1500.0
+[boundary.xmin.species]
+mass_fractions = { H2O = 0.1173, CO2 = 0.1432 }
+[boundary.inlet_air]                # the staged air
+type = "velocity-inlet"
+velocity = [5.0, 0.0, 0.0]
+[boundary.inlet_air.energy]
+temperature = 1500.0
+[boundary.inlet_air.species]
+mass_fractions = { H2O = 0.0, CO2 = 0.0 }
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_transfer_coefficient = 3333.333333333333
+ambient_temperature = 600.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_transfer_coefficient = 3333.333333333333
+ambient_temperature = 600.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-8
+max_iterations = 3000
+
+[solver.momentum]
+relaxation = 0.9
+
+[solver.energy]
+relaxation = 1.0
+tolerance = 1e-12
+max_iter = 300
+
+[output]
+lines = [
+  { name = "across", from = [1.0, 0.0015, 0.005], to = [1.0, 0.2985, 0.005], points = 100 },
+]

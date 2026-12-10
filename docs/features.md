@@ -424,6 +424,13 @@ validated range, one mesh only, …) in its report and its JSON result.
   its steel wall as a condition against the steel as cells
   ([gallery 406r](gallery/radiation.md#radiation-single-fluid)). One rank;
   no moving mesh or second phase with it.
+- **WSGG of the local composition (BFB-3c).** `[radiation.gas]
+  composition = "local"` takes the H₂O and CO₂ of every radiating cell from
+  the species fields: κ_j and a_j from each cell's own molar ratio (the
+  Bordbar 2014 form), held in the range of the set and counted in
+  `result.json`; a cell without them is transparent. `uniform` stays the
+  default, bit for bit. A layered slab matches the exact sum of grey gases
+  to 1 % ([gallery 406s](gallery/radiation.md#radiation-local-wsgg)).
 - **Cost control of coupled radiation (RA1).** `[radiation] error` sets
   the bundles of each call from a target statistical error of the running
   mean, and `max_interval` calls the radiation only when the emission has

@@ -23,6 +23,7 @@ mod mrf;
 mod periodic;
 mod porous;
 mod quality;
+mod radiation_local_wsgg;
 mod radiation_single_fluid;
 mod run_ranks;
 mod schedule;

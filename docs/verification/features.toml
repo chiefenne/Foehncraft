@@ -1229,6 +1229,20 @@ evidence = [
 gaps = ["not run on the maintainer's machine yet (check command pending)", "one rank only; no moving or sliding mesh, no second phase", "uniform gas composition (local H2O/CO2 in BFB-3c)", "the wall's net flux is frozen between calls and linearised about the wall temperature of the last call", "no published coupled furnace benchmark without solids yet"]
 
 [[feature]]
+id = "radiation.wsgg_local"
+area = "Radiation"
+title = "Weighted sum of grey gases of the local H2O and CO2 of every cell, from the species fields (BFB-3c)"
+switch = "[radiation.gas] composition = \"local\""
+decisions = ["D459", "D460", "D367", "D201"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/radiation_local_wsgg.rs::layered_slab_matches_the_exact_sum_of_grey_gases", what = "isothermal slab at 1500 K of two layers of molar ratio 3.7 and 0.27 between cold black boundaries: the flux that leaves each side within 1 % of the exact layered sum of grey gases Σ_j Σ_i 2 a_j,i σT⁴ (E₃(τ_a) − E₃(τ_b)) of Bordbar 2014; the record gives the ratio range and no held cell", doc = "docs/gallery/radiation.md#radiation-local-wsgg" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/radiation_local_wsgg.rs::fresh_air_is_transparent", what = "air without H2O and CO2 beside flue gas: κ = 0 there, the flux through it the exact one of the flue layer within 1 %, no NaN, the transparent cells counted" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/radiation_local_wsgg.rs::local_of_a_homogeneous_gas_is_the_uniform_gas", what = "a homogeneous gas: local within 1 % of uniform and of the exact slab; composition = \"uniform\" given equals the default bit for bit" },
+  { kind = "consistency", case = "radiation_staged_channel_local_wsgg", what = "a staged pass, flue gas beside air: the wall behind the flue gas takes more and the wall behind the air less than with the mean composition (tools/check/radiation_local_wsgg.py, which also compares the pass of gallery 384a bit for bit with the run before BFB-3c)", doc = "docs/gallery/radiation.md#radiation-local-wsgg" },
+]
+gaps = ["not run on the maintainer's machine yet (check command pending)", "no comparison with line-by-line references for non-homogeneous slabs yet (the Bordbar 2014 benchmarks and the own RA3 line-by-line slab with HITEMP: the 10 % band of step 35)", "WSGG only: FSCK and SLW tables of the local composition follow RA4 part 3", "one total pressure for all cells; no soot"]
+
+[[feature]]
 id = "cht.radiation.wsgg"
 area = "Conjugate heat transfer"
 title = "Weighted sum of grey gases for H2O/CO2 gas in coupled radiation: published sets or an own table, one Monte Carlo call per grey gas (RA2, R1f)"
@@ -1243,7 +1257,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-radiation/src/wsgg.rs::ehlme_2025_sets", what = "the sets of Ehlmé et al. (2025), Tables S1 to S3 as printed: within 10 % of Bordbar 2014 where both hold (a narrow-band fit against a line-by-line fit), weights in [0, 1] up to 5000 K, the one-gas sets refused with the other gas" },
   { kind = "consistency", case = "cht_flue_gas_channel_wsgg", what = "RA2: a flue-gas pass (x_H2O 0.18, x_CO2 0.09, 1500 K inlet, steel walls cooled at 600 K), steady, converged in 698 iterations, radiation ledger closed: 210 kW/m into both walls with WSGG (88 % by radiation) against 211 kW/m with a grey gas at the mean beam length of the same set, 277 kW/m at its Planck mean and 23 kW/m without radiation", doc = "docs/gallery/radiation.md#radiation-wsgg" },
 ]
-gaps = ["one uniform composition and pressure over the radiating regions (no species fields)", "Bordbar 2021 only at its ten pressures (no interpolation between the fits)", "no soot, no scattering", "no published coupled WSGG case yet (the method is checked on the exact slab, the set on its table)"]
+gaps = ["one uniform composition unless composition = \"local\" (radiation.wsgg_local, BFB-3c); one pressure", "Bordbar 2021 only at its ten pressures (no interpolation between the fits)", "no soot, no scattering", "no published coupled WSGG case yet (the method is checked on the exact slab, the set on its table)"]
 [[feature]]
 id = "radiation.lbl"
 area = "Radiation"
