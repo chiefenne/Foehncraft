@@ -112,6 +112,12 @@ pub struct Variable {
     start_given: Option<f64>,
     /// The pressure work dp₀/dt enters the energy equation.
     pub pressure_work: bool,
+    /// The mass-flow inlets of the low-Mach form: the boundary faces of
+    /// each and their mass flux density G (kg/(m² s)), so that every
+    /// refresh sets the inlet velocity to G/ρ_b of the inlet's own
+    /// temperature and composition (BFB-2c; the all-speed form keeps its
+    /// own in [`crate::compressible`]).
+    pub(crate) mass_inlets: Vec<(std::ops::Range<usize>, Vec<f64>)>,
     /// The specific heat c_p(T) of the fluid (the speed of sound).
     cp: Curve,
     /// ρ per cell of the last refresh.
@@ -1020,6 +1026,7 @@ pub fn setup(
         of_bface,
         compressible: e.density == DensityModel::Compressible,
         pressure: None,
+        mass_inlets: Vec::new(),
     };
     // the start state at the operating pressure: its mass is that of the
     // closed volume
@@ -1055,11 +1062,44 @@ pub fn attach(
         if let Some(c) = fl.dev.comm() {
             v.mass = c.sum_exact(&v.mass_start);
         }
+        v.mass_inlets = mass_inlets(fl, case, mesh);
         fl.density = Some(Box::new(v));
     }
     // the all-speed form (step 33): its state, before the first density
     crate::compressible::attach(fl, case, mesh)?;
     fl.refresh_density()
+}
+
+/// The faces of the mass-flow inlets of `case` and their mass flux density
+/// G: the start velocity of each face was set with the density of the
+/// physics before the first refresh, so G = ρ u_b·(−n̂) of that density.
+fn mass_inlets(
+    fl: &crate::simplec::Flow,
+    case: &crate::case::FlowCase,
+    mesh: &foehncraft_mesh::Mesh,
+) -> Vec<(std::ops::Range<usize>, Vec<f64>)> {
+    let (ni, nf) = (fl.disc.n_interior, fl.disc.n_faces);
+    let rho_of = crate::bc::Density::from(&fl.phys);
+    mesh.boundaries
+        .iter()
+        .filter(|p| {
+            matches!(
+                case.boundary.get(&p.name),
+                Some(crate::bc::BoundaryCondition::MassFlowInlet { .. })
+            ) && p.start >= ni
+                && p.start + p.len <= nf
+        })
+        .map(|p| {
+            let faces = p.start - ni..p.start + p.len - ni;
+            let g = faces
+                .clone()
+                .map(|fb| {
+                    crate::compressible::inlet_flux(&fl.disc, &fl.bc.ub, fb, rho_of.at(ni + fb))
+                })
+                .collect();
+            (faces, g)
+        })
+        .collect()
 }
 
 /// The variable density at the end of a solve (stage 7c), for the report.

@@ -3442,6 +3442,7 @@ impl Flow {
         // density of those faces is upwind-biased
         let upwind = self.compressible_face_density()?;
         self.compressible_mass_inlets()?;
+        self.density_mass_inlets()?;
         let d = self.density.as_deref_mut().expect("density");
         if let Some(rf) = upwind {
             d.rho_face = rf;

@@ -18,6 +18,7 @@ mod impinging_jet;
 mod keps;
 mod log_detail;
 mod log_tables;
+mod mass_flow_inlet;
 mod monitors;
 mod mrf;
 mod periodic;

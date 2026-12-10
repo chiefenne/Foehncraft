@@ -4,7 +4,9 @@
 
 use crate::{Action, Category, Ctx, Tool};
 use anyhow::Result;
-use foehncraft_flow::chemistry::{compare, equilibrium, flamelet, mechanism::Mechanism, reactor, table};
+use foehncraft_flow::chemistry::{
+    compare, equilibrium, flamelet, mechanism::Mechanism, reactor, table,
+};
 use foehncraft_flow::diag;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

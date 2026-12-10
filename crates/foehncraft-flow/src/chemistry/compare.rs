@@ -22,8 +22,11 @@
 //!   ignition delay, which a global mechanism does not hold (the time of
 //!   the CO peak is reported beside it).
 //!
+//! The ignition delay, the time to half of the temperature rise
+//! T_eq − T₀, is reported and not judged.
+//!
 //! `[compare.check]` gives the bands of the step 35 page: |ΔT_eq| ≤ 20 K,
-//! t₉₅ within a factor 1.5 of the reference for T₀ ≥ 1100 K. A study
+//! t_b within a factor 1.5 of the reference for T₀ ≥ 1100 K. A study
 //! reports the states outside a band; it does not fail on them.
 //!
 //! ```toml
@@ -145,7 +148,9 @@ pub struct Run {
     pub co_peak_time: Option<f64>,
     /// The CO burnout time t₉₅ − t_peak (s), if the CO burnt out.
     pub burnout_time: Option<f64>,
-    /// The ignition delay (s), if the temperature rose by 400 K.
+    /// The ignition delay (s): the time at which the temperature has
+    /// risen by half of T_eq − T₀ (the largest dT/dt of the reactor is
+    /// misled by a little H₂ that a global mechanism burns at once).
     pub ignition_delay: Option<f64>,
     /// T_eq − T_eq,ref (K); 0 for the reference.
     pub equilibrium_difference: f64,
@@ -214,10 +219,10 @@ fn burnout(r: &reactor::ReactorResult) -> (Option<f64>, Option<f64>) {
     };
     let x: Vec<f64> = r.mole_fractions.iter().map(|v| v[k]).collect();
     let eq = r.equilibrium.mole_fractions[k];
-    let (ipk, peak) = x
-        .iter()
-        .enumerate()
-        .fold((0, f64::MIN), |b, (i, v)| if *v > b.1 { (i, *v) } else { b });
+    let (ipk, peak) = x.iter().enumerate().fold(
+        (0, f64::MIN),
+        |b, (i, v)| if *v > b.1 { (i, *v) } else { b },
+    );
     let t_peak = r.time.get(ipk).copied();
     let span = peak - eq;
     if !(span > 1e-9) {
@@ -235,6 +240,24 @@ fn burnout(r: &reactor::ReactorResult) -> (Option<f64>, Option<f64>) {
     let f = (x[i] - lim) / (x[i] - x[j]);
     let t95 = r.time[i] + f * (r.time[j] - r.time[i]);
     (t_peak, t_peak.map(|tp| t95 - tp))
+}
+
+/// The time at which the temperature has risen by half of T_eq − T₀,
+/// interpolated between the output times; none below a rise of 50 K.
+fn half_rise(r: &reactor::ReactorResult) -> Option<f64> {
+    let t0 = *r.temperature.first()?;
+    let rise = r.equilibrium.temperature - t0;
+    if !(rise > 50.0) {
+        return None;
+    }
+    let lim = t0 + 0.5 * rise;
+    let j = r.temperature.iter().position(|&t| t >= lim)?;
+    if j == 0 {
+        return Some(r.time[0]);
+    }
+    let (a, b) = (r.temperature[j - 1], r.temperature[j]);
+    let f = (lim - a) / (b - a);
+    Some(r.time[j - 1] + f * (r.time[j] - r.time[j - 1]))
 }
 
 /// The products of the complete reaction of `fuel` with air at φ = 1.
@@ -394,7 +417,7 @@ pub fn run(case: &CompareCase, base: Option<&std::path::Path>) -> Result<Compare
                         end_temperature: *x.temperature.last().unwrap_or(&t),
                         co_peak_time: t_peak,
                         burnout_time: t95,
-                        ignition_delay: x.ignition_delay,
+                        ignition_delay: half_rise(x),
                         equilibrium_difference: ref_teq.map_or(f64::NAN, |rt| teq - rt),
                         burnout_ratio: match (t95, ref_t95) {
                             (Some(a), Some(b)) if b > 0.0 => Some(a / b),

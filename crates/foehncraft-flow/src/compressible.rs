@@ -1445,7 +1445,7 @@ fn relative_flux(
 
 /// The mass flux density −ρ u_b·n̂ (kg/(m² s), into the domain) of boundary
 /// face `fb` with the boundary velocity `ub` and the density `rho`.
-fn inlet_flux(disc: &Discretisation, ub: &[Vec<f64>; 3], fb: usize, rho: f64) -> f64 {
+pub(crate) fn inlet_flux(disc: &Discretisation, ub: &[Vec<f64>; 3], fb: usize, rho: f64) -> f64 {
     let f = disc.n_interior + fb;
     let s = [
         disc.face_area.x[f],
@@ -2644,11 +2644,68 @@ impl Flow {
         Ok(())
     }
 
+    /// The velocity of the mass-flow inlets of the low-Mach variable
+    /// density (BFB-2c) for the face densities of the last refresh,
+    /// u_b = −n̂ G/ρ_b as in the all-speed form: the mass flow is the given
+    /// one whatever the temperature and the composition of the inlet. With
+    /// the start density alone, air at 200 °C entering a furnace started
+    /// at 850 °C took 2.4 times its mass flow.
+    pub(crate) fn density_mass_inlets(&mut self) -> Result<()> {
+        if self.compressible.is_some() {
+            return Ok(());
+        }
+        let Some(den) = self.density.as_deref() else {
+            return Ok(());
+        };
+        if den.mass_inlets.is_empty() {
+            return Ok(());
+        }
+        let d = &self.disc;
+        let ni = d.n_interior;
+        for b in [self.f.ub_set, self.f.ub] {
+            let mut v = [
+                self.dev.download(b.x)?,
+                self.dev.download(b.y)?,
+                self.dev.download(b.z)?,
+            ];
+            for (faces, g) in &den.mass_inlets {
+                for (fb, g) in faces.clone().zip(g) {
+                    let fa = ni + fb;
+                    let s = [d.face_area.x[fa], d.face_area.y[fa], d.face_area.z[fa]];
+                    let area = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+                    let un = g / den.rho_face[fa];
+                    for (v, s) in v.iter_mut().zip(s) {
+                        v[fb] = -un * s / area;
+                    }
+                }
+            }
+            self.dev.upload(b.x, &v[0])?;
+            self.dev.upload(b.y, &v[1])?;
+            self.dev.upload(b.z, &v[2])?;
+        }
+        Ok(())
+    }
+
     /// New prescribed boundary velocities `ub` ([`Flow::set_boundary_velocity`],
     /// before they replace `bc.ub`): the mass flux density of the faces of
     /// a mass-flow inlet whose value changed. The caller computed it with
     /// the current face densities ([`crate::bc::Density`] of the physics).
     pub(crate) fn compressible_inlet_values(&mut self, ub: &[Vec<f64>; 3]) {
+        // the low-Mach variable density (BFB-2c): the same for its inlets
+        if self.compressible.is_none() {
+            let rho = crate::bc::Density::from(&self.phys);
+            let ni = self.disc.n_interior;
+            if let Some(den) = self.density.as_deref_mut() {
+                for (faces, g) in &mut den.mass_inlets {
+                    for (k, fb) in faces.clone().enumerate() {
+                        if (0..3).any(|i| ub[i][fb] != self.bc.ub[i][fb]) {
+                            g[k] = inlet_flux(&self.disc, ub, fb, rho.at(ni + fb));
+                        }
+                    }
+                }
+            }
+            return;
+        }
         let Some(st) = self.compressible.as_deref_mut() else {
             return;
         };

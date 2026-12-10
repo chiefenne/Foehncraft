@@ -901,7 +901,10 @@ mod tests {
             let r = pair_over_equilibrium(&h2, 3, 4, t);
             assert!((r - 1.0).abs() < 0.05, "{t} K: {r}");
             let as_printed = r * (10_000.0 * 4.184 / ks::R / t).exp();
-            assert!((as_printed / printed - 1.0).abs() < 0.1, "{t} K: {as_printed}");
+            assert!(
+                (as_printed / printed - 1.0).abs() < 0.1,
+                "{t} K: {as_printed}"
+            );
         }
     }
 

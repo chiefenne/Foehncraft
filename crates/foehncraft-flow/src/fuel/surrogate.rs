@@ -1605,7 +1605,10 @@ mod tests {
         let mut c = generic();
         c.fuel.measured.heating_value = 20.0;
         let e = compute(&c, None).unwrap_err().to_string();
-        assert!(e.contains("can carry a fuel lower heating value") && e.contains("C2H4"), "{e}");
+        assert!(
+            e.contains("can carry a fuel lower heating value") && e.contains("C2H4"),
+            "{e}"
+        );
         // with C2H4 of GRI-Mech 3.0 as a sixth species (a second ratio)
         // the fuel with the heating value of the correlation of Channiwala
         // & Parikh (2002), 20.7 MJ/kg dry, closes; one ratio missing gives
