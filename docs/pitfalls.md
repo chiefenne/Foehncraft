@@ -45,6 +45,7 @@ instead.
 - [Turbulence in the all-speed form](#all-speed-turbulence)
 - [HDF5 files and started programs](#hdf5-lock)
 - [Laminar flames: accounts, balanced splitting and periodic sides](#laminar-flames)
+- [Turbulent jet flames in a slow coflow](#jet-flames-coflow)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -1842,3 +1843,28 @@ From the fixes of the cellular hydrogen flame (stage H1, 2026-12-09).
   the cells at the wall differ from the first step (4·10⁻³ m/s) and the
   igniting front amplifies it to 17 K after 20 steps; its heat release
   agrees to 3·10⁻⁴, and that is what the check compares.
+
+<a id="jet-flames-coflow"></a>
+
+## Turbulent jet flames in a slow coflow (stage H3)
+
+- **Solve k and ε to a tight tolerance when they span many decades.** A
+  steady turbulence solve stops at 10⁻² of its starting residual by
+  default. In the DLR H3 jet flame k is 20 m²/s² in the shear layer and
+  6·10⁻⁶ m²/s² in the coflow of 0.2 m/s: the residual is that of the
+  shear layer, the coflow's rows are not solved at all, and within 1000
+  iterations its k sank in a band across the whole coflow to the
+  positivity floor (TURB002 in 394 of the last 400 solves, ε at its floor
+  too), although k/ε there is 12 s against a residence of 2 s. Ambient
+  terms (`[turbulence] ambient`) and start fields at the coflow's own k
+  and ε did not change it; `[solver.turbulence] tolerance = 1e-6` with
+  `max_iter = 200` did (no cell at the floor). The table jet of stage H2
+  happened not to show it.
+- **Start a jet as a jet.** From the potential flow of the inlets the
+  steady EDC jet flame took more than 4000 iterations to carry its
+  momentum down the axis (the axis velocity at x/D 37 was 0.6, 8.8 and
+  18 m/s after 2000, 3000 and 4000 iterations), while its hydrogen atoms
+  and peak temperature looked settled. A start velocity that decays as a
+  spreading jet does, with k of the shear layer and ε ~ k^1.5, puts the
+  jet there from the first iteration. Judge a steady jet by its axis
+  velocity too, not only by its temperatures.
