@@ -20,10 +20,13 @@ every step passed.
 Judged, never against stored results: the nitrogen chemistry leaves the
 flame as it is (the flamelets of both mechanisms within 5 K, the axis
 peak of the two jets within 10 K and 2 jet diameters), the table holds a
-production of NO, the transported NO stays non-negative and below the
-NO of the flamelets (NO is slower than the flamelets), and the emission
-index is positive. The measured NO of the DLR H3 flame is not compared
-(the terms of use of the data are not stated).
+production of NO, the transported NO stays non-negative (to 10^-3 of its
+peak: the undershoot of the convection scheme at the rim) and within a
+factor 2 of the largest NO of the flamelets (it may lie above them where
+the gas stays hot longer than in a flamelet, near the tip of the flame,
+and below them downstream), and the emission index is positive and
+steady (iterations 2500 and 3000 within 1 %). The measured NO of the DLR
+H3 flame is not compared (the terms of use of the data are not stated).
 """
 
 import json
@@ -56,6 +59,13 @@ AXIS_X = 2.0
 # wall functions on the thin lip of the tube (TURB001)
 EXPECTED = ("TURB007", "BAL003", "TURB001")
 Y_H2_FUEL = 0.06713
+# the transported NO: the undershoot of the convection scheme allowed
+# (relative to its peak), the band around the largest NO of the flamelets
+# and the drift of the emission index over the last 500 iterations
+NO_UNDERSHOOT = 1e-3
+NO_FACTOR = 2.0
+EI_BEFORE = 2500
+EI_DRIFT = 0.01
 
 
 def shown(path):
@@ -191,13 +201,13 @@ def h2_jet(status, out, err):
     return ok, note
 
 
-def emission_index(folder):
+def emission_index(folder, fields="fields.vtkhdf"):
     """EI_NO (g NO per kg H2) through the last column of cells (the
     hydrogen flux from the mixture fraction), the smallest and the largest
     transported NO and the largest NO of the table (with h5py)."""
     import h5py  # noqa: PLC0415
 
-    with h5py.File(folder / "fields.vtkhdf", "r") as f:
+    with h5py.File(folder / fields, "r") as f:
         g = f["VTKHDF/internal"]
         pts = g["Points"][:]
         conn = g["Connectivity"][:]
@@ -222,19 +232,22 @@ def nox_jet(status, out, err):
     x, t, at_end = peak(folder)
     x2, t2, _ = peak(WORK / "jet_flame_hydrogen_table")
     ei, lo, hi, tab = emission_index(folder)
+    ei_before = emission_index(folder, f"fields_{EI_BEFORE:06d}.vtkhdf")[0]
+    drift = abs(ei - ei_before) / ei if ei > 0.0 else float("inf")
     checks = [
         ("exit status", status == 0),
         ("failures or warnings", not problems),
         (f"axis peak within {AXIS_T:.0f} K and {AXIS_X:.0f} D of konnov-h2", abs(t - t2) <= AXIS_T and abs(x - x2) / D_H3 <= AXIS_X),
         ("axis peak inside the domain", not at_end),
-        ("transported NO non-negative", lo > -1e-9),
-        ("transported NO below the flamelets' NO", hi < tab),
+        ("transported NO non-negative", lo >= -NO_UNDERSHOOT * hi),
+        (f"transported NO within a factor {NO_FACTOR:.0f} of the flamelets'", tab / NO_FACTOR <= hi <= NO_FACTOR * tab),
         ("EI_NO positive", ei > 0.0),
+        (f"EI_NO steady within {EI_DRIFT:.0%}", drift <= EI_DRIFT),
     ]
     missed = [n for n, ok in checks if not ok]
     note = (
-        f"EI_NO {ei:.3f} g/kg H2, NO max {hi:.2e} (table {tab:.2e}), axis peak {t:.0f} K at "
-        f"x/D {x / D_H3:.1f} (konnov-h2 {t2:.0f} K at {x2 / D_H3:.1f})"
+        f"EI_NO {ei:.3f} g/kg H2 ({EI_BEFORE} it. {ei_before:.3f}), NO max {hi:.2e} (flamelets {tab:.2e}), "
+        f"axis peak {t:.0f} K at x/D {x / D_H3:.1f} (konnov-h2 {t2:.0f} K at {x2 / D_H3:.1f})"
     )
     if missed:
         note += "; OUT: " + ", ".join(missed) + (f" ({problems[0]})" if problems else "")
@@ -315,7 +328,11 @@ def main():
         step("DLR H3 jet, konnov-h2 table", flow("jet_flame_hydrogen_table", "table_hydrogen_nitrogen_konnov"), h2_jet)
         step(
             "DLR H3 jet with NO",
-            flow("jet_flame_hydrogen_nox_table", "table_hydrogen_nitrogen_nox_konnov"),
+            flow(
+                "jet_flame_hydrogen_nox_table",
+                "table_hydrogen_nitrogen_nox_konnov",
+                ["--set", f"output.fields_at=[{EI_BEFORE}]"],
+            ),
             nox_jet,
         )
         step(

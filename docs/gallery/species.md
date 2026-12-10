@@ -11,6 +11,7 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | balanced-splitting | [Balanced splitting: a laminar flame that does not depend on the time step](#balanced-splitting) | D438 | `[chemistry] splitting = "balanced"`, `tools/check/chemistry_splitting.py` |
 | hydrogen-cellular-flame-h1 | [A lean hydrogen flame breaks into cells: the thermodiffusive instability with chemistry in every cell](#hydrogen-cellular-flame-h1) | H1 (D430, D433) | a seeded 2D front, `fields_every`, `heat_release_rate`, the planar reference of the same numerics, `splitting = "balanced"` |
 | hydrogen-flamelet-tables-h2 | [Hydrogen flamelet tables: a lean flame in seconds and the DLR H3 jet flame with a diffusion table](#hydrogen-flamelet-tables-h2) | H2 (D360, D364, D365, D433) | `foehn chemistry flamelet`, `foehn chemistry table`, `[table]`, `[chemistry] interaction = "table"`, `table`, `mixture_fraction`, `progress` |
+| hydrogen-nitric-oxide-h4 | [Nitric oxide of a hydrogen jet flame, carried by its own equation with the flamelets' production and destruction](#hydrogen-nitric-oxide-h4) | H4 (D435) | `[table] transported_species`, `[chemistry] transported`, mechanism `konnov-nh3` in a table |
 | 351 | [A piloted turbulent jet flame with the eddy dissipation concept and model](#turbulent-flames) | SF3 | `[chemistry] interaction` (`edc`, `edm`), `[chemistry.edc]`, `[chemistry.edm]`, `update_every`, `relaxation`, fields `heat_release_rate`, `fine_structure_fraction`, `fine_structure_time` |
 
 ---
@@ -685,6 +686,62 @@ separately.
 cases in the [catalogue](../cases/flow.md), images by
 `python3 -m tools.plot.hydrogen_tables`, check
 `python3 tools/check/hydrogen_tables.py`.
+
+---
+
+<a id="hydrogen-nitric-oxide-h4"></a>
+## hydrogen-nitric-oxide-h4. Nitric oxide of a hydrogen jet flame, carried by its own equation with the flamelets' production and destruction
+
+<img src="../figures/gallery/hydrogen_nox_jet.png" alt="The DLR H3 hydrogen-nitrogen jet flame mirrored about its axis, NO in ppm by volume: above the axis the NO carried by its own transport equation, rising along the flame to a red core of 33 ppm on the axis around x/D 50 and fading downstream; below the axis the NO read from the flamelet table, a similar but lower band up to 26 ppm; the white stoichiometric line closes on the axis at x/D 48. Below, the two along the axis with the temperature: the carried NO lags the table's up to x/D 40, passes it at the tip of the flame and falls below it again past x/D 80" width="1200" height="760">
+
+A hydrogen flame has no carbon, so its NO comes from the nitrogen of the
+air: the thermal (Zeldovich) route, the N₂O route and the NNH route.
+These form NO far more slowly than the flame burns: in a steady flamelet
+NO is still growing where the temperature has long reached its peak, and
+a flamelet table that is read for NO gives the NO the gas would have if it
+had stayed in that flamelet. Stage H4 carries NO by a transport equation
+of its own instead (Ihme & Pitsch 2008, *Phys. Fluids* 20, 055110): the
+table holds, at every point of every flamelet, the production ω⁺ and the
+destruction ω⁻ of NO, each summed over the reactions that make and use it
+at that state, integrated over the PDFs like the source of C. The flow
+gives the scalar the production as it is and the destruction scaled by
+the ratio of the carried to the table's NO, S = ω̃⁺/ρ̄ + (ω̃⁻/ρ̄) Y/Ỹ_table,
+the destruction implicit in Y, with the diffusivity of Z.
+
+**The table.** `table_hydrogen_nitrogen_nox_konnov.toml` is the diffusion
+table of stage H2 with the hydrogen–ammonia mechanism of the Lund group
+(konnov-nh3, 35 species with the nitrogen chemistry) and
+`transported_species = ["NO"]`. The nitrogen chemistry leaves the
+flamelets as they are: 1898.2 K at 10 1/s, as with konnov-h2, and
+extinction between the same strain rates (5750 and 6000 1/s); 4 minutes
+on 4 cloud cores.
+
+**The jet.** `jet_flame_hydrogen_nox_table.toml` is the DLR H3 jet flame
+of stage H2 with that table and `[chemistry] transported = { NO =
+"nitric_oxide" }`. Its flame is that of konnov-h2 (axis peak 1894 K at
+x/D 46 in both runs, heat release 47.8 against 47.4 W). The carried NO
+lags the table's along the first half of the flame, where the gas has not
+been hot long, passes it at the tip, where the slow, hot gas on the axis
+has stayed longer than in any flamelet (33 ppm by volume at x/D 50
+against 26 ppm read from the table), and falls below it again downstream,
+where the table's leaner flamelets still hold more NO than the gas brought
+from the flame. The emission index, the NO over the hydrogen that
+crosses the end of the domain, is 0.66 g NO per kg H₂. The scalar stays
+non-negative to 3·10⁻⁴ of its peak (a few cold cells at the rim, the
+undershoot of the convection scheme).
+
+**What it does not do yet.** The measured NO of the DLR H3 flame is not
+compared: the terms of use of the data are not stated. The routes are not
+told apart (all reactions that make or use NO are in ω⁺ and ω⁻), there is
+no fuel NO yet (an ammonia fuel needs a non-adiabatic table), no NO as a
+step after a converged flow (D118) and no NO₂ or N₂O of their own; the
+radiation that cools the far field of a real flame, and so its NO, is
+left out, as in stage H2.
+
+[Recipe hydrogen-nitric-oxide-h4](../recipes/species.md#hydrogen-nitric-oxide-h4),
+cases in the [catalogue](../cases/flow.md), image by
+`python3 -m tools.plot.hydrogen_nox`, check
+`python3 tools/check/hydrogen_nox.py`.
 
 ---
 

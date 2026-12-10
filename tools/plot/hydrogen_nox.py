@@ -50,9 +50,13 @@ def molar_mass(species):
     return w
 
 
-def mixture_molar_mass(data):
-    """W of every cell (g/mol) from its mass fractions."""
-    inv = sum(v / molar_mass(k[2:]) for k, v in data.items() if k.startswith("Y_") and v.ndim == 1)
+def mixture_molar_mass(data, closure="N2"):
+    """W of every cell (g/mol) from its mass fractions; the closure species
+    (the last of the case's list, N2) is not written: it is 1 − Σ Y."""
+    fractions = {k[2:]: v for k, v in data.items() if k.startswith("Y_") and v.ndim == 1}
+    if closure not in fractions:
+        fractions[closure] = np.clip(1.0 - sum(fractions.values()), 0.0, 1.0)
+    inv = sum(v / molar_mass(k) for k, v in fractions.items())
     return 1.0 / inv
 
 
