@@ -3516,6 +3516,14 @@ pub fn run_steered(
         // steady turbulent flames (SF3): the reaction sources renewed every
         // `update_every` outer iterations
         let mut chem = crate::chemistry::flow::Chemistry::of(&case, &geo.cell_volume)?;
+        // steady finite-rate chemistry (stage H3): the species before the
+        // energy, whose heat release is linear in them
+        if let Some(ch) = chem.as_ref()
+            && ch.interaction() != crate::chemistry::edc::Interaction::Table
+            && let Some(sc) = fl.scalars.as_mut()
+        {
+            sc.set_species_before_energy(true);
+        }
         // a flamelet table (stage H2c): the start fields take the table's
         // temperature and species at their Z and C
         if let Some(ch) = chem.as_mut()
