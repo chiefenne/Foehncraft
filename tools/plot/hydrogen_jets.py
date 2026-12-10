@@ -20,7 +20,7 @@ where WORK holds the run folders jet_flame_hydrogen_table/,
 jet_flame_hydrogen_edc/, jet_flame_hydrogen_edc_local/,
 jet_flame_hydrogen_pasr/ and lifted_flame_hydrogen_cabra_pasr/ (`foehn flow
 examples/cases/flow/<case>.toml --out WORK/<case>`; the local constants
-with `--set chemistry.edc.constants="local"`), as
+with `--set chemistry.edc.constants="local" --set chemistry.relaxation=0.1`), as
 tools/check/hydrogen_jets.py leaves them in target/hydrogen-jets-check. A
 missing run is left out of the first picture.
 """
@@ -41,12 +41,13 @@ D_H3 = 0.008  # the fuel tube of the DLR H3 burner (m)
 D_CABRA = 0.00457  # the fuel tube of the Cabra burner (m)
 OH_LIFT = 2e-4  # the OH mass fraction that marks the flame base
 LIFT_MEASURED = 10.0  # the lift-off height of Cabra et al., in jet diameters
+T_EQUILIBRIUM = 2026.0  # the hottest equilibrium of the DLR H3 fuel with air (phi 1)
 
 CLOSURES = [
     ("jet_flame_hydrogen_table", "flamelet table (H2)", "#1f4e9c", "-"),
     ("jet_flame_hydrogen_edc", "EDC, standard constants", "#d62728", "-"),
     ("jet_flame_hydrogen_edc_local", "EDC, local constants", "#ff9f1c", "--"),
-    ("jet_flame_hydrogen_pasr", "PaSR, C_mix 0.5", "#2ca02c", "-"),
+    ("jet_flame_hydrogen_pasr", "PaSR, C_mix 0.1", "#2ca02c", "-"),
 ]
 
 
@@ -58,28 +59,68 @@ def lift_off(run, d):
     return float(x[hot].min()) / d if hot.any() else float("inf")
 
 
+def per_cell(s, v):
+    """A line samples the value of the cell around each point: one value
+    per cell, at the middle of its points."""
+    runs = np.flatnonzero(np.r_[True, np.diff(v) != 0.0, True])
+    pairs = list(zip(runs[:-1], runs[1:]))
+    return np.array([s[a:b].mean() for a, b in pairs]), np.array([v[a:b].mean() for a, b in pairs])
+
+
 def closures(out, work):
-    fig, (ax, bx) = plt.subplots(1, 2, figsize=(12.0, 4.6), constrained_layout=True)
+    fig = plt.figure(figsize=(12.0, 8.2), constrained_layout=True)
+    gs = fig.add_gridspec(2, 2, height_ratios=[1.0, 1.15])
+    # the temperature field: EDC above the axis, PaSR below
+    fx = fig.add_subplot(gs[0, :])
+    halves = [("jet_flame_hydrogen_edc", 1.0, "EDC"), ("jet_flame_hydrogen_pasr", -1.0, "PaSR")]
+    image = None
+    for folder, side, name in halves:
+        run = os.path.join(work, folder)
+        if not os.path.isfile(os.path.join(run, "fields.vtkhdf")):
+            continue
+        x, r, d = cells(run)
+        keep = (x < 82.0 * D_H3) & (r < 9.0 * D_H3)
+        tri = mtri.Triangulation(x[keep] / D_H3, side * r[keep] / D_H3)
+        xy = np.c_[tri.x, tri.y][tri.triangles]
+        tri.set_mask(np.ptp(xy, axis=1).max(axis=1) > 6.0)
+        image = fx.tripcolor(tri, d["temperature"][keep], cmap=RAINBOW, vmin=300.0, vmax=2000.0,
+                             shading="gouraud", rasterized=True)
+        fx.text(1.0, side * 7.0, name, color="w", fontsize=11, va="center")
+    if image is not None:
+        fig.colorbar(image, ax=fx, label="temperature (K)", shrink=0.9, pad=0.01)
+    fx.axhline(0.0, color="w", lw=0.8)
+    fx.set_xlim(0.0, 80.0)
+    fx.set_ylim(-8.0, 8.0)
+    fx.set_aspect("equal")
+    fx.set_xlabel("x/D (D = 8 mm)")
+    fx.set_ylabel("r/D")
+    fx.set_title("DLR H3 jet flame, steady k-epsilon, konnov-h2 in every cell: EDC (above), PaSR (below)",
+                 fontsize=11)
+    ax = fig.add_subplot(gs[1, 0])
+    bx = fig.add_subplot(gs[1, 1])
     for folder, label, color, ls in CLOSURES:
         run = os.path.join(work, folder)
         if not os.path.isfile(os.path.join(run, "line_axis.csv")):
             continue
         a = line(run, "axis")
-        ax.plot(a["x"] / D_H3, a["temperature"], color=color, ls=ls, lw=1.8, label=label)
+        s, v = per_cell(a["x"], a["temperature"])
+        ax.plot(s / D_H3, v, color=color, ls=ls, lw=1.8, label=label)
         r = line(run, "x20D")
-        bx.plot(r["y"] / D_H3, r["temperature"], color=color, ls=ls, lw=1.8, label=label)
-    ax.set_xlabel("x/D (D = 8 mm)")
+        s, v = per_cell(r["y"], r["temperature"])
+        bx.plot(s / D_H3, v, color=color, ls=ls, lw=1.8, label=label)
+    for z in (ax, bx):
+        z.axhline(T_EQUILIBRIUM, color="0.4", lw=1.0, ls=":")
+        z.set_ylim(250.0, 2200.0)
+        z.grid(alpha=0.3)
+    ax.text(2.0, T_EQUILIBRIUM + 30.0, "equilibrium of the fuel at phi 1 (2026 K)", fontsize=8, color="0.3")
+    ax.set_xlabel("x/D")
     ax.set_ylabel("temperature on the axis (K)")
     ax.set_xlim(0.0, 100.0)
-    ax.set_ylim(250.0, 2400.0)
-    ax.grid(alpha=0.3)
-    ax.legend(fontsize=9, loc="upper left")
-    ax.set_title("DLR H3 jet flame, steady RANS k-epsilon: four closures, one mesh", fontsize=11)
+    ax.legend(fontsize=9, loc="center right")
+    ax.set_title("along the axis: four closures, one mesh", fontsize=11)
     bx.set_xlabel("r/D at x/D = 20")
     bx.set_ylabel("temperature (K)")
     bx.set_xlim(0.0, 5.0)
-    bx.set_ylim(250.0, 2400.0)
-    bx.grid(alpha=0.3)
     bx.set_title("across the flame at x/D = 20", fontsize=11)
     path = os.path.join(out, "hydrogen_jet_closures.png")
     fig.savefig(path, dpi=100)
@@ -91,7 +132,7 @@ def lifted(out, work):
     run = os.path.join(work, "lifted_flame_hydrogen_cabra_pasr")
     h = lift_off(run, D_CABRA)
     x, r, d = cells(run)
-    keep = x < 45.0 * D_CABRA
+    keep = x < 47.0 * D_CABRA
     x, r = x[keep], r[keep]
     d = {k: v[keep] for k, v in d.items() if v.ndim == 1}
     X = np.concatenate([x, x]) / D_CABRA
@@ -100,7 +141,7 @@ def lifted(out, work):
     xy = np.c_[X, R][tri.triangles]
     span = np.ptp(xy, axis=1).max(axis=1)
     tri.set_mask(span > 3.0)
-    fig = plt.figure(figsize=(12.0, 6.4), constrained_layout=True)
+    fig = plt.figure(figsize=(9.6, 6.6), constrained_layout=True)
     gs = fig.add_gridspec(2, 1)
     panels = [
         ("temperature", 1.0, RAINBOW, "temperature (K)"),
@@ -119,8 +160,8 @@ def lifted(out, work):
         ax.set_ylabel("r/D")
         if i == 0:
             ax.set_title(
-                "Lifted H2/N2 jet flame in a vitiated coflow (Cabra et al.: 25 % H2, 107 m/s into "
-                f"1045 K), PaSR; lift-off {h:.1f} D (solid, Y_OH = 2e-4), measured about 10 D (dashed)",
+                "Lifted H2/N2 jet flame in a vitiated coflow (Cabra et al.: 25 % H2, 107 m/s into 1045 K), "
+                f"PaSR\nlift-off {h:.1f} D (solid line, Y_OH = 2e-4), measured about 10 D (dashed)",
                 fontsize=11,
             )
         else:
@@ -138,7 +179,8 @@ def main():
     out, work = sys.argv[1], sys.argv[2]
     os.makedirs(out, exist_ok=True)
     closures(out, work)
-    lifted(out, work)
+    if os.path.isfile(os.path.join(work, "lifted_flame_hydrogen_cabra_pasr", "fields.vtkhdf")):
+        lifted(out, work)
 
 
 if __name__ == "__main__":

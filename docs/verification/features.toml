@@ -3166,6 +3166,30 @@ gaps = [
 ]
 
 [[feature]]
+id = "chemistry.finite_rate_jets"
+area = "Flow models"
+title = "Turbulent hydrogen jet flames with finite-rate chemistry: the partially stirred reactor, the local constants of the eddy dissipation concept, and the energy of steady reacting mixtures (stage H3)"
+switch = "[chemistry] interaction = \"pasr\", [chemistry.pasr], [chemistry.edc] constants = \"local\""
+decisions = ["D361", "D430", "D434"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/edc.rs::pasr_fraction_follows_the_time_scales", what = "the reacting fraction kappa = tau_c/(tau_c + tau_mix) and the rate coefficient over tau* = min(tau_c, tau_mix) or tau_mix (residence \"mixing\") against their closed forms to 1e-12; slow chemistry reacts the whole cell; no k or epsilon gives no PaSR" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/edc.rs::local_constants_follow_da_and_re", what = "C_tau = min(c1/sqrt(Da (Re_t + 1)), 2.1377) and C_gamma = c2 sqrt(Da (Re_t + 1)) within [0.4082, 5] to 1e-12, both bounds reached, and the fine structures of the cell with the local constants" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/edc.rs::chemical_time_is_the_slowest_active_species", what = "the chemical time is the largest Y_i/|dY_i/dt| of the active species (konnov-h2 at 1500 K) to 1e-12; inert species and those below 1e-3 are left out, named species give their own time; a state at 0 K has an infinite one" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::chemistry_cases_are_checked", what = "PaSR without a turbulence model ends in CHM003; PaSR keys without interaction = \"pasr\", C_mix not above zero and local EDC constants without interaction = \"edc\" end in CHM001" },
+  { kind = "consistency", case = "jet_hydrogen_hot_air_mixing", what = "a cold hydrogen-nitrogen jet into air at 1000 K without reactions (unity Lewis number, Pr_t = Sc_t): every mixed cell on the mixing line of the total enthalpy of its two inflows within 9 K (band 12 K), 1.4 K on average (band 3 K); 40 K off before the h-form correction carried the turbulent diffusion of the species; judged by tools/check/hydrogen_jets.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_edc", what = "the DLR H3 jet with the eddy dissipation concept (standard constants), 3000 iterations from a spreading jet with the turbulence solved to 1e-6: it burns (reaction heat 48.1 W, 100.2 % of the lower heating value of the fuel that enters, band 5 %), its axis peaks inside the domain at 1957 K, x/D 50, below the equilibrium bound 2026 K (2111 K before the fixes of the mixture energy), hydrogen atoms to 0.15 % (band 1 %), no failed reactor, no k at its floor; judged by tools/check/hydrogen_jets.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_edc", what = "the same jet with the local constants of the eddy dissipation concept (constants = \"local\", chemistry.relaxation 0.1), 3000 iterations: it burns (reaction heat 48.1 W, 100.3 % of the fuel's, band 5 %), axis peak 1962 K at x/D 47 below 2026 K, hydrogen atoms to 0.39 % (band 1 %); with relaxation 0.2 its heat release swings and the atoms close only to 1.6 %; judged by tools/check/hydrogen_jets.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_pasr", what = "the DLR H3 jet with the partially stirred reactor, C_mix 0.1, 3000 iterations: it burns (reaction heat 48.0 W, 100.1 % of the fuel's, band 5 %), axis peak 1935 K at x/D 50 below 2026 K, hydrogen atoms to 0.14 % (band 1 %), no failed reactor; with the default C_mix 0.5 the flame goes out within 300 iterations (heat release below a fifth of the start's), with the residence over tau_mix alone within 100; judged by tools/check/hydrogen_jets.py" },
+  { kind = "consistency", case = "lifted_flame_hydrogen_cabra_pasr", what = "the lifted hydrogen-nitrogen jet flame of Cabra et al. in a vitiated coflow at 1045 K with the partially stirred reactor (C_mix 0.5), 1500 iterations: the flame base (the first cell with Y_OH >= 2e-4) stands at 5.7 D from iteration 500 on against the measured about 10 D (band 5 to 15 D), axis peak 1508 K, hydrogen atoms to 0.13 % (band 1 %); judged by tools/check/hydrogen_jets.py" },
+]
+gaps = [
+  "no comparison with measurements of the DLR H3 flame or of the Cabra flame beyond its lift-off height (terms of use not stated): the closures are compared with each other and with the flamelet table",
+  "one mesh and one turbulence model (k-epsilon, C_eps1 1.60); the reactors run in every cell above 600 K on the CPU, one rank",
+  "no transported PDF, conditional moment closure, unsteady flamelets or LES of the jets yet",
+]
+
+[[feature]]
 id = "chemistry.nitric_oxide_transport"
 area = "Flow models"
 title = "NO of hydrogen flames by its own transport equation, with the production and destruction of the flamelet table (stage H4)"
