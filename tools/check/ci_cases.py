@@ -180,13 +180,13 @@ ARGS = {
     F + "flame_hydrogen_cellular_konnov.toml": ["--set", "time.steps=200"],
     # the low-Mach hydrogen-air contact (stage AS8c): its first 5 of 20 ms, half a minute
     F + "hydrogen_air_contact.toml": ["--set", "time.end_time=0.005"],
-    # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     # the hydrogen jet flame with a table (H2): 500 of its 3000 iterations, 40 s
     F + "jet_flame_hydrogen_table.toml": ["--set", "solver.max_iterations=500"],
     # the finite-rate hydrogen jets (H3): 200 of their 3000 iterations, about 3 minutes each
     F + "jet_flame_hydrogen_edc.toml": ["--set", "solver.max_iterations=200"],
     F + "jet_flame_hydrogen_pasr.toml": ["--set", "solver.max_iterations=200"],
     F + "lifted_flame_hydrogen_cabra_pasr.toml": ["--set", "solver.max_iterations=200"],
+    # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
     F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],
