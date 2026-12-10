@@ -1,0 +1,220 @@
+# Step 35: solid fuels and fluidized bed furnaces (BFB-0 to BFB-10, D457 to D468)
+
+Status: requirements and plan, 2026-12-10. All twelve cards D457 to D468
+answered by the maintainer on 2026-12-10, each with the recommended option.
+**No production code yet: every stage starts only on the maintainer's go.**
+
+Scope: a general-purpose solid fuel capability (drying, devolatilisation,
+char oxidation, ash; reduced-order beds; reacting solid parcels; particle
+radiation), first applied to a staged bubbling fluidized bed (BFB) furnace
+burning refuse-derived fuel (RDF/SRF). The same models serve biomass,
+pulverised coal, waste, grates, calciners (L31), pyrolysis and gasification.
+Only the bed model, case presets and the demonstrator are BFB-specific.
+
+This page does not start a new roadmap. The labels BFB-0 to BFB-10 map onto
+the existing stages of the [steam furnace path](../assessments/steam-furnace-development-path.md)
+(SF5, SF9, SF16), the [radiation path](../assessments/radiation-advanced-models-path.md)
+(RA2, RA4, RA5), the [hydrogen plan](hydrogen-first-reacting-flows.md) (PaSR,
+local EDC of H3), L28 and L31 (section 3). Public examples use generic
+geometry and generic fuels only (D457).
+
+## 1. Four levels
+
+| Level | What the CFD solves | What represents the fuel |
+|---|---|---|
+| 1 Thermal surrogate | RANS, low-Mach variable density, buoyancy, energy, radiation, walls | prescribed volumetric heat release by zone; bed as an equivalent inlet at the bed surface |
+| 2 Reacting gas phase | + species and finite-rate chemistry (EDM, EDC, PaSR), radiation from the local composition | an equivalent gas stream from the bed (fuel surrogate tool) |
+| 3A Reduced-order bed | as 2 | a 0D / multi-zone bed model on the shared solid fuel kernel, coupled to the freeboard |
+| 3B Reacting parcels | as 2 | + fuel, char and ash parcels in the freeboard, particle radiation |
+| 4 Dense gas–solid | assessment only (D466: MP-PIC on the parcel layer) | — |
+
+The dense bed is never a dilute parcel cloud and, in Levels 1 to 3, not a
+porous zone: it is a boundary (Levels 1, 2) or a reduced-order model (3A).
+
+## 2. What the code has today (dev-integration dbe589d)
+
+Rechecked in the code, not from the feature list.
+
+- **Ready:** RANS (k-ε, SST), low-Mach variable density (7c), buoyancy (7b),
+  temperature-dependent properties, `[energy] source` expressions and
+  `[[energy.sources]]`, inlet profiles, Monte Carlo radiation with WSGG,
+  FSCK and SLW, CHT walls with contact resistance, circuits behind walls
+  (SF7c), species (SF1), mechanisms and the RODAS3 kernel (SF2), EDM and EDC
+  (SF3), the mixture h_s energy form, the first-law ledger, Lagrangian
+  parcels with steady two-way coupling, wet-solid parcels.
+- **Refused combinations that matter here:**
+  - radiation needs a solid region (RAD001, `crates/foehncraft-flow/src/cht.rs`
+    view check; module note in `radiation.rs`), while species refuse regions
+    other than porous ones (SPE002, `species.rs`): species and radiation
+    cannot meet in one case;
+  - passive scalars are refused on the variable density (`density.rs`): no
+    mean age of fluid in a furnace;
+  - expressions know x, y, z, t but no fields (`expr.rs`): no temperature-
+    dependent scalar source;
+  - radiation, WSGG, FSCK and SLW use one prescribed composition
+    (`[radiation.gas] x_h2o, x_co2`);
+  - chemistry refuses parcels (CHM003, `chemistry/flow.rs`); the mixture
+    h_s form is off with parcels; a parcel cloud has one vapour species;
+  - runs on ranks refuse gravity, regions, chemistry, sprays and circuits
+    (`ranks.rs`); radiation is not on ranks.
+- **Missing:** solid fuel conversion, bed models, particle radiation,
+  generic user mass/species sources, gas tracer parcels and residence-time
+  statistics.
+- **Not on the path:** the porous-region limits (POR002), because the bed is
+  not a porous zone here.
+
+## 3. Stages
+
+Kinds: S case setup, I integration of existing models, N new model.
+Sizes are agent code time; runs separately.
+
+| Stage | Content | Kind | Maps onto | Code | Runs |
+|---|---|---|---|---|---|
+| BFB-1a | Passive scalars on the variable density; mean age of fluid (Ghirelli & Leckner 2004); field variables T and Y in scalar and energy source expressions; exposure scalars (time above a temperature, age since the last air injection) | I | new | 60–90 min | minutes |
+| BFB-1b | Generic staged furnace, thermal surrogate: bed-surface inlet, staged air, flue gas recirculation, zone heat release, refractory and membrane wall region, WSGG with a mean composition, first-law check | S | SF5 pattern | 30–45 min | 1–2 h |
+| BFB-1c | Residence-time distribution by pulse; gas tracer parcels with temperature history; tool `residence.analyse` | N | parcel kinds (D465) | 60–90 min | minutes |
+| BFB-3a | Radiation in single-fluid cases: wall emissivity with the wall's thermal condition (temperature, flux, convective, contact resistance, circuits), no artificial solids (D460) | I | SF4/SF5 | 60–90 min | 30 min |
+| BFB-3b | Species with solid regions (the SPE002 item of SF5) | I | SF5 | 90–120 min | 30 min |
+| BFB-3c | WSGG from the local H₂O and CO₂ (ratio-dependent sets), bounds and counters; local FSCK/SLW through RA4 part 3 | N | RA2, RA4 | 60–90 min | 30 min |
+| BFB-2a | Fuel surrogate tool `fuel.surrogate` (CLI, Python, MCP): element- and energy-closing volatile split, measured and assumed inputs marked (D464) | N | new | 45–60 min | minutes |
+| BFB-2b | Reduced mechanism study: Jones–Lindstedt, Westbrook–Dryer and their refits for diluted conditions against GRI-Mech 3.0 in 0D (D461) | I | SF2, D361 | 30–45 min | 30–60 min |
+| BFB-2c | Reacting staged furnace: EDM start, EDC and PaSR reference, local-composition radiation | S/I | SF3, SF5 | 30 min | 1–2 h |
+| BFB-4a | Generic conservative sources `[[sources]]`: mass with its composition, temperature and velocity; species; energy; momentum; explicit and implicit parts; ledger exchange pairs | N | D119, D122 | 90–120 min | minutes |
+| BFB-4b | Mixture h_s form with parcels; several released species per parcel | I | D150 | 60–90 min | 30 min |
+| BFB-5 | Solid fuel conversion kernel (`no_std`, D462): moisture, several volatile fractions, char, ash; drying, devolatilisation (single step, two competing rates, parallel fractions), char kinetic–diffusion with CO/CO₂ split, optional gasification; reference enthalpies from the heating value; tool `foehn fuel particle` | N | SF16, D120, L28, L31 | 2–3 h | minutes |
+| BFB-6a | 0D bed with a preset bed temperature first, a computed bed temperature second (D463); coupling to the freeboard every N iterations like SF7c | N | L31 bed pattern | 90–120 min | 1–2 h |
+| BFB-6b | Multi-zone / bubble–emulsion bed, elutriation | N | — | 90–120 min | 1 h |
+| BFB-7 | Parcel kinds droplet, wet solid, solid, fuel, tracer on one layer (D465); fuel parcels on the BFB-5 kernel; chemistry with parcels (CHM003 lifted by solving the coupling, not by removing the check) | I/N | SF16, L28 | 3–4 h | 1–2 h |
+| BFB-8a | Particle absorption and emission in the Monte Carlo transport | N | RA5 | 90–120 min | 30–60 min |
+| BFB-8b | Thermally thick particles: radial conduction, drying and pyrolysis fronts, Biot check | N | — | 90–120 min | minutes |
+| BFB-9 | Generic BFB furnace demonstrator: operating points, air staging, recirculation, temperature and residence time, wall fluxes, burnout | S | SF9 | 60 min + meshing | 2–4 h; 3D on ranks not sized |
+| BFB-10 | Level 4 assessment (MP-PIC first, D466) | — | MP-PIC of L31 | doc | — |
+
+Before the 3D BFB-9: an MPI stage that lifts gravity, regions, chemistry,
+sprays and radiation on ranks, shared with SF9 (D467). New kernels are
+cell- or parcel-local and `no_std` so that the GPU follows without rework;
+no GPU or ranks claim per combination until tested.
+
+```
+BFB-1a → BFB-1b ; BFB-1a + BFB-7 (tracer kind) → BFB-1c
+BFB-3a → BFB-3c ; BFB-3b (SF5)
+BFB-2a → BFB-2b (with H3 merged) → BFB-2c (with 3a, 3c)
+BFB-4a → BFB-4b ; BFB-2a + BFB-4a → BFB-5 → BFB-6a → BFB-6b
+BFB-5 + BFB-4b → BFB-7 → BFB-8a ; BFB-5 → BFB-8b
+all mandatory stages + MPI stage → BFB-9 → BFB-10
+```
+
+First builds (D459): two threads in parallel, BFB-1 and BFB-3a/3c.
+
+## 4. Conservation
+
+Every new source is a ledger module (D88, D119) with exchange pairs that
+cancel in the global sum: bed ↔ gas, parcel ↔ gas, parcel ↔ radiation.
+Mass sources carry their enthalpy h_s(T, Y) plus formation enthalpy and their
+momentum. The fuel's formation enthalpy is derived from its heating value
+and ultimate analysis, so volatiles and char products close the heating
+value exactly; the heating value basis (lower or higher) is a declared key.
+Latent heat is booked as an enthalpy flow (D92), never twice.
+
+## 5. Verification and acceptance (set before code)
+
+A analytical, N numerical, C code-to-code, E experimental, D demonstration.
+
+| Case | Type | Acceptance |
+|---|---|---|
+| Duct with a prescribed volumetric source | A | outlet mean temperature within 0.1 %; first-law balance ≤ 0.1 % of the source |
+| Mean age in plug flow | A | τ = x/U within 0.5 % on the finest of three meshes |
+| Mean age in a stirred box | A | outlet flux-weighted mean age = V/Q within 1 % |
+| Stirred-reactor residence-time distribution | A | fitted τ within 2 %, ∫E dt = 1 within 0.5 % |
+| Exposure scalar in uniform hot plug flow | A | time above the threshold = L/U within 0.5 % |
+| Single-fluid radiating enclosure (R1a exact cases without solids) | A | R1a tolerances (≤ 1 %, within 3σ of the bundle noise) |
+| Uniform composition unchanged | regression | `composition = "uniform"` results bitwise as before |
+| Isothermal H₂O/CO₂ slab, local composition | C | wall flux within 10 % of the line-by-line reference (RA3) |
+| Non-isothermal, non-homogeneous slabs (Bordbar et al. 2014) | C | WSGG within 10 %, multi-scale FSCK/SLW within 5 % |
+| Fresh-air limit | A | κ = 0 for no H₂O and CO₂; no NaN; clamp counters reported |
+| Fuel surrogate closure | A | elements to 1e-12 relative; heating value recovered within 0.01 % |
+| Adiabatic 0D surrogate | A/C | T_ad within 1 K of our equilibrium; elements 1e-10 |
+| Reduced mechanisms against GRI-Mech 3.0 (900–1400 K, 2–21 % O₂, φ 0.5–2, 0–40 % recirculation) | C | equilibrium T within 20 K; time to 95 % CO burnout within a factor 1.5 at T ≥ 1100 K; failures reported |
+| `[[sources]]` mass, species, momentum, enthalpy | A | ledgers to 1e-10; injected momentum and mixed temperature within 0.5 % and 0.1 % |
+| Inert particle heating | A | 1e-6 relative |
+| Isothermal single-step devolatilisation | A | 1e-8 relative |
+| Char in the kinetic and in the diffusion limit | A | 0.5 % and 1 % |
+| Multi-constituent particle | A | mass, elements and energy closed to 1e-10 |
+| Bed model, preset temperature | A | balances closed to 1e-10; the preset temperature held exactly |
+| Terminal velocity of a solid (Haider & Levenspiel 1989) | A | 0.5 % |
+| Particles competing for oxygen | N | no Y_O₂ below −1e-12; oxygen used = stoichiometric need within 1e-10 |
+| Reacting particle in a closed box | A | final state = equilibrium within 1e-6 |
+| BFB demonstrator | E with plant data (internal, D468), else D | bed temperature, O₂ and CO at the bed surface and exit, wall flux, boiler balance; bands fixed once the data is known |
+
+A local mean age or a single streamline is never presented as evidence that
+a plant meets the 850 °C for 2 s rule of Directive 2010/75/EU, Article 50(2);
+the tools give the distribution over gas paths and say what they assume.
+
+## 6. Decisions (answered 2026-12-10)
+
+| D | Question | Answer |
+|---|---|---|
+| D457 | Named plants and vendors in public material | Never public; generic examples only |
+| D458 | Where the plan lives | This step page, with BFB labels mapped onto existing stages |
+| D459 | Order of the first builds | BFB-1 and BFB-3a/3c in two parallel threads |
+| D460 | Radiation without solid regions | Lift RAD001 with wall emissivity and the wall's thermal condition; no artificial solids |
+| D461 | Gas-side chain for Level 2 | Global schemes and their refits for diluted conditions, checked against GRI-Mech 3.0; EDM to start, EDC and PaSR as reference; tables later |
+| D462 | Home of the solid fuel model | One shared `no_std` kernel for the 0D tool, the bed and the parcels |
+| D463 | Bed energy closure | Preset bed temperature first, computed bed temperature second |
+| D464 | Fuel surrogate generator | Rust tool of the registry (CLI, Python, MCP) |
+| D465 | Solid particles | One parcel layer with kinds; no separate solid-particle solver |
+| D466 | Level 4 route (assessment only) | MP-PIC on the parcel layer, as sugar drying variant B and L31 |
+| D467 | GPU and ranks | CPU first with GPU-ready kernels; an MPI stage before the 3D demonstrator, shared with SF9 |
+| D468 | Validation data | Open literature plus plant data from the maintainer, used internally only |
+
+## 7. References
+
+Verified against the publisher or institutional record unless marked
+*(to check)*. No code from other CFD software; commercial codes appear only
+as the tools of cited papers (D201).
+
+- Kallio, S., Gorshkova, E. & Huttunen, M. (2022) Modelling of effects of
+  process inputs on conditions in a BFB furnace. Proc. 7th World Congress on
+  Momentum, Heat and Mass Transfer (MHMT'22).
+- Hovi, V. et al. (2017) Integrated transient simulation of a BFB boiler with
+  CFD models for the BFB furnace and dynamic system models for the steam
+  cycle and boiler operation. Energy Procedia 120, 508–515.
+- Ravelli, S., Perdichizzi, A. & Barigozzi, G. (2008) Description,
+  applications and numerical modelling of bubbling fluidized bed combustion
+  in waste-to-energy plants. Prog. Energy Combust. Sci. 34(2), 224–253.
+- Costa, M., Curcio, C., Piazzullo, D., Rocco, V. & Tuccillo, R. (2018) RDF
+  incineration modelling through thermo-chemical conversion and gaseous
+  combustion coupling. Energy 161, 974–987. doi:10.1016/j.energy.2018.07.142
+- Thunman, H., Niklasson, F., Johnsson, F. & Leckner, B. (2001) Composition of
+  volatile gases and thermochemical properties of wood for modeling of fixed
+  or fluidized beds. Energy Fuels 15(6), 1488–1497. doi:10.1021/ef010097q
+- Neves, D., Thunman, H., Matos, A., Tarelho, L. & Gómez-Barea, A. (2011)
+  Characterization and prediction of biomass pyrolysis products. Prog.
+  Energy Combust. Sci. 37(5), 611–630. doi:10.1016/j.pecs.2011.01.001
+- Ström, H. & Thunman, H. (2013) CFD simulations of biofuel bed conversion: a
+  submodel for the drying and devolatilization of thermally thick wood
+  particles. Combust. Flame 160(2), 417–431.
+  doi:10.1016/j.combustflame.2012.10.005
+- Andersen, J., Rasmussen, C. L., Giselsson, T. & Glarborg, P. (2009) Global
+  combustion mechanisms for use in CFD modeling under oxy-fuel conditions.
+  Energy Fuels 23, 1379–1389. doi:10.1021/ef8003619
+- Johansson, R., Andersson, K., Leckner, B. & Johnsson, F. (2011) Account for
+  variations in the H₂O to CO₂ molar ratio when modelling gaseous radiative
+  heat transfer with the weighted-sum-of-grey-gases model. Combust. Flame
+  158(5), 893–901. doi:10.1016/j.combustflame.2011.02.001
+- Bordbar, M. H., Węcel, G. & Hyppänen, T. (2014) (built in, see `wsgg.rs`).
+- Ghirelli, F. & Leckner, B. (2004) Transport equation for the local residence
+  time of a fluid. Chem. Eng. Sci. 59, 513–523.
+- Haider, A. & Levenspiel, O. (1989) Drag coefficient and terminal velocity of
+  spherical and nonspherical particles. Powder Technol. 58(1), 63–70.
+  doi:10.1016/0032-5910(89)80008-7
+- Directive 2010/75/EU on industrial emissions, Article 50(2).
+- *(to check)* Kunii, D. & Levenspiel, O. (1991) Fluidization Engineering, 2nd
+  ed.; Basu, P. (2006) Combustion and Gasification in Fluidized Beds; Di
+  Blasi, C. (2008) Prog. Energy Combust. Sci. 34, 47–90; Kobayashi, H.,
+  Howard, J. B. & Sarofim, A. F. (1977) Proc. Combust. Inst. 16, 411–425;
+  Baum, M. M. & Street, P. J. (1971) Combust. Sci. Technol. 3, 231–243;
+  Howard, J. B., Williams, G. C. & Fine, D. H. (1973) Proc. Combust. Inst. 14,
+  975–986; Danckwerts, P. V. (1953) Chem. Eng. Sci. 2, 1–13; Andrews, M. J. &
+  O'Rourke, P. J. (1996) Int. J. Multiphase Flow 22, 379–402; Snider, D. M.
+  (2001) J. Comput. Phys. 170, 523–549.
