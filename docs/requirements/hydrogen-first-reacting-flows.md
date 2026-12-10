@@ -313,7 +313,8 @@ below the equilibrium bound 2026 K (2111 K before the fixes). Finding:
 with the default C_mix 0.5 the PaSR rate where the chemistry is fast is
 the mixing rate 2 ε/k (Y* − Y), half the eddy dissipation model's, and
 the jet flame goes out within 300 iterations; the case runs with 0.1, the
-default stays 0.5 (card to the maintainer).
+default stays 0.5 (maintainer's answer 2026-12-10: "Case 0.1, default 0.5
+(D361)").
 Cabra lifted flame (PaSR, C_mix 0.5): flame base at 5.7 D from
 iteration 500 on against the measured about 10 D, axis peak 1508 K. Finding: in a coflow of 0.2 m/s
 the default tolerance of a steady turbulence solve (10⁻²) leaves the
