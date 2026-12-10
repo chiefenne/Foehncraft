@@ -562,7 +562,13 @@ pub fn rates(
 /// [`rates`] (stage H4: the source of a slow species such as NO split for
 /// its own transport equation, Ihme & Pitsch 2008). `work` holds
 /// [`rates_work_len`] values.
-pub fn production_split(prog: &Program, t: f64, c: &[f64], k: usize, work: &mut [f64]) -> (f64, f64) {
+pub fn production_split(
+    prog: &Program,
+    t: f64,
+    c: &[f64],
+    k: usize,
+    work: &mut [f64],
+) -> (f64, f64) {
     let n = prog.n();
     let (grt, rest) = work.split_at_mut(n);
     let (hrt, _) = rest.split_at_mut(n);
