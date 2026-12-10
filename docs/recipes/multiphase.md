@@ -8,6 +8,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 358 | [Let a liquid evaporate or boil](#vof-phase-change) |
 | 368 | [Put dispersed bubbles into a liquid (two-fluid model)](#two-fluid) |
 | 375a | [Sharper fractions, virtual mass and restart in the two-fluid model](#two-fluid-numerics-base) |
+| 375b | [Let a packed phase become the continuous one (blending)](#two-fluid-blending) |
 
 ---
 
@@ -295,7 +296,7 @@ A boundary named in the inflow of any phase is an inflow for all of them; a phas
 
 **4. Read the results.** With several phases the field files carry `volume_fraction` (the total), `alpha_<name>` and `<name>_velocity_x/y/z` per phase; line files the same names and `alpha_gas` for the total; `two_fluid.csv` the total volume, α range and residual and per phase `volume_<name>` and `alpha_max_<name>`. Two checks of the run are there: `alpha_sum_error`, the largest |α_l + Σ α_k − 1| of the step with the liquid advected with its own flux (about 1 % in the gallery pipes, with short spikes to several percent where a dense blob passes; a growing value means the time step is too long or a phase has run away), and `sum_clipped`, the volume removed where the phases together passed 1 − 10⁻⁵.
 
-**5. What it does not do yet.** The phases do not drag each other (only against the liquid), there is no second liquid, and `[two_fluid.boiling]` works with one dispersed phase only (TWF002). Each is a later card.
+**5. What it does not do yet.** Without `[two_fluid.blending]` (recipe 375b) the phases do not drag each other (only against the liquid); there is no second liquid of its own, and `[two_fluid.boiling]` works with one dispersed phase only (TWF002). Each is a later card.
 
 <a id="two-fluid-numerics-base"></a>
 ## 375a. Sharper fractions, virtual mass and restart in the two-fluid model
@@ -327,3 +328,27 @@ The force C_VM ρ_l α_l α_k (D u_l/Dt − D u_k/Dt) on each dispersed phase k,
 **4. Where the time goes.** The log ends with one line, `two-fluid seconds: transport …, interphase …, momentum <phase> …, momentum liquid …, elimination …, pressure …, turbulence …`, and the share of one dispersed phase. Use it to judge what a further phase costs.
 
 **5. Check it on your machine.** `python3 tools/check/two_fluid_numerics_base.py` builds, runs the tests and the gallery pipe and prints one line per step.
+
+<a id="two-fluid-blending"></a>
+## 375b. Let a packed phase become the continuous one (blending)
+
+The bubbly closures of recipes 368 and 375 assume that the liquid of `[fluid]` is the continuous phase everywhere. Where a phase packs (steam at 98 % in a pipe, an oil layer on water), that is wrong: the liquid has become drops in the other phase. `[two_fluid.blending]` lets every phase be the continuous one by its own fraction (L3, MP5e). Off by default: a case without it gives the same numbers as before.
+
+**1. Switch it on and give the drop size of the liquid.**
+
+```toml
+[two_fluid.blending]
+liquid_diameter = 0.5e-3         # m: the liquid's drops where another phase is continuous
+continuous_start = 0.3           # (default) below this fraction a phase is only dispersed
+continuous_full = 0.7            # (default) from this fraction on it is the continuous phase alone
+```
+
+Between the two fractions a phase's weight as the continuous phase rises smoothly (a smoothstep), and the weights of a cell add up to 1. The drag of each pair of phases is the law of the first dispersed in the second, weighted by how continuous the second is, plus the reverse: a lighter phase in a heavier one takes the bubble law of the phases (Ishii & Zuber, with the mixture viscosity), a heavier one in a lighter one the drop law of Schiller & Naumann with `liquid_diameter` for the liquid and `diameter` for a phase. Two dispersed phases drag each other where one of them is continuous (air bubbles in a packed steam layer); the system of all pairs is solved per cell. Lift, wall force, turbulent dispersion, the bubble-induced viscosity and the virtual mass act with the liquid's weight, so they fade where the liquid is not continuous.
+
+**2. Two liquids.** A second liquid is a dispersed phase with a density below that of `[fluid]` (oil on water). With the blending, the upper layer becomes the oil with water drops in it and the lower one the water with oil drops: `two_fluid_oil_water_settling.toml` separates a 50/50 mix in a closed box in about 7 s. Without it the oil layer keeps about 8 % of water, held by a drag that grows without bound as the water runs out.
+
+**3. Read the results.** The field `liquid_continuous_share` is the liquid's weight (1: bubbly flow, 0: the liquid is drops); `two_fluid.csv` gains `liquid_dispersed_volume` (the volume of the cells where it is below 0.5) and `liquid_share_min`.
+
+**4. Choose the fractions.** 0.3 and 0.7 are common choices, not measured values; the drop size of the liquid in a packed layer is not known either. Treat a packed layer as a region where the model keeps the run going with a plausible drag, not as a validated prediction of it.
+
+**5. Check it on your machine.** `python3 tools/check/two_fluid_blending.py` builds, runs the tests, the settling box with and without the blending and the water, air and steam pipe with virtual mass, and prints one line per step.

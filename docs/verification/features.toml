@@ -3857,12 +3857,38 @@ evidence = [
   { kind = "consistency", case = "bubbly_pipe_air_steam_bounded", what = "water, air and steam pipe with the bounded transport, 1250 steps: alpha_sum_error at most 6e-10 (upwind 0.006 to 0.07), nothing clipped from the sum; at L/D = 35 steam 0.221 and air 0.048 at the axis, air 0.226 and steam 0.038 at the wall (upwind: 0.233, 0.048, 0.226, 0.040)", doc = "docs/gallery/multiphase.md#two-fluid-numerics-base" },
 ]
 gaps = [
-  "the virtual mass runs the turbulent air and steam pipe only up to 0.77 s (1.0 s at half the time step): it stops where the steam packs to 98-99 %, a layer the bubbly closures do not describe; two earlier causes (a lagged face fraction in empty cells, and the added inertia missing from the Rhie-Chow weight) are fixed; the packed layer waits for the continuous-phase blending of MP5e",
+  "without [two_fluid.blending] the virtual mass runs the turbulent air and steam pipe only up to 0.77 s (1.0 s at half the time step): it stops where the steam packs to 98-99 %, a layer the bubbly closures do not describe; two earlier causes (a lagged face fraction in empty cells, and the added inertia missing from the Rhie-Chow weight) are fixed; with the blending of MP5e (multiphase.two-fluid-blending) it runs the 2.5 s",
   "the force is C_VM rho_l alpha_l alpha_k (D u_l/Dt - D u_k/Dt) with a constant C_VM; the liquid fraction in it is a choice that lets the force fade without liquid, not a measured dependence; the time-derivative part of the other phase's acceleration is implicit in the drag elimination, its convective part a lagged source",
   "with the bounded transport the head of the steam column that fills the empty pipe packs to a fraction of 0.99 for a short time (0.93 with upwind) and the fractions need up to 25 sub-steps; the closures describe bubbly flow, no model limits the packing",
   "explicit transport with sub-steps; second order in space for the mixture part only (the pair slip terms use upwind states); time BDF1; one process; the GPU (PTX) entry of the transport kernel is built but was never run on a GPU",
   "the restart is tested on the three-phase column only (identical profiles there); the restart of a boiling case is written and read but has no test of its own, and bitwise equality is not asserted (the test band is 1e-9)",
   "no measured case validates the virtual mass (an oscillating or accelerating bubbly flow) or the sharper transport (measured front or profile development); the pipe is a demonstration",
+]
+
+[[feature]]
+id = "multiphase.two-fluid-blending"
+area = "Multiphase"
+title = "Blending of the continuous phase in the two-fluid model: every phase continuous by its own fraction, drag of every pair of phases, N x N drag solve per cell, forces of bubbles faded with the liquid's weight, hydrostatic rows of walls across gravity (L3, MP5e)"
+switch = "[two_fluid.blending]"
+decisions = []
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::blending_shares_add_up_and_switch_smoothly", what = "the weights of 1 to 5 phases add up to 1, are exactly (1, 0, 0) and (0, 1, 0) where one phase passes continuous_full and no other continuous_start, and change smoothly between" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::drag_of_one_phase_in_another", what = "bubbles in the liquid take the swarm law of MP3; drops in a gas tend to Stokes drag 18 mu_c alpha/d^2 at zero slip and to C_D = 0.44 at a large Reynolds number" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::pair_drag_is_symmetric_and_needs_a_continuous_phase", what = "the drag of a pair of dispersed phases is symmetric in the two and exactly zero where neither is continuous" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::dense_solve_of_a_dominant_system", what = "the direct solve of a random symmetric, diagonally dominant system satisfies every row" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::full_elimination_solves_the_n_by_n_system", what = "without pairs the N x N elimination gives the arrowhead result to 1e-13; with pairs every row of the full system holds to 1e-12, the drag forces of a cell add up to zero and the D coefficients solve the same matrix" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::blending_keeps_a_bubbly_column", what = "gas, oil and water column with the blending, with and without virtual mass: the profiles of the run without the blending to 1e-9 (the liquid is continuous everywhere, its weight exactly 1)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::blending_balances_drops_in_a_steam_column", what = "a steam column (90 %) carrying 0.5 mm water drops and 3 mm air bubbles: the liquid is dispersed everywhere, and the drag of the drops (Schiller & Naumann) and of the air against the steam (a pair of two dispersed phases) balances each phase's weight against the mixture within 0.3 %" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/twofluid.rs::blending_separates_oil_and_water", what = "oil and water in a closed box (two_fluid_oil_water_settling): after 10 s the interface at 50 mm within 2.5 mm, oil above 0.95 in the upper 30 % and below 0.05 in the lower, the water dispersed in half the box within 10 %, the oil volume kept to 1e-6 (found 5e-14), the oil under the lid at rest below 1 mm/s (found 2e-6 m/s; 0.24 m/s before the wall rows)", doc = "docs/gallery/multiphase.md#two-fluid-blending" },
+  { kind = "consistency", case = "two_fluid_oil_water_settling", what = "the case of the test above: the layers form by 7 s; without [two_fluid.blending] the oil layer holds 0.92 oil after 10 s (the water held by the drag of packed oil drops in water)", doc = "docs/gallery/multiphase.md#two-fluid-blending" },
+  { kind = "consistency", case = "bubbly_pipe_air_steam_blended", what = "water, air and steam pipe with virtual mass 0.5 and the blending: runs 1250 steps (2.5 s; it stopped at 0.77 s without the blending), largest steam fraction 0.89 (0.98-0.99 before), alpha_sum_error at most 8e-10; at L/D = 35 steam 0.239 and air 0.045 at the axis, air 0.229 and steam 0.028 at the wall", doc = "docs/gallery/multiphase.md#two-fluid-blending" },
+]
+gaps = [
+  "the blending fractions (0.3 and 0.7) and the drop size of the liquid are choices, not measured; no packed layer, phase inversion or settling time is compared with measurements; the steam core of the pipe and the settling box are demonstrations",
+  "spurious currents at a sharp interface: in the settling box the cell velocities at the interface reach 3 cm/s after 10 s and 9 cm/s at 30 s while the face fluxes keep the layers in place (the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure); a face-based force as D293 (5) of the volume of fluid is not built; the stratified channel and the B-9 boiling case of the plan are not run",
+  "one velocity field per phase: the liquid's drops in a packed layer and the liquid around bubbles share one velocity; a second liquid is a dispersed phase lighter than [fluid] (TWF001 refuses a heavier one)",
+  "the drag between two dispersed phases uses the other phases' velocities of the start of the outer iteration (lagged in the rows, exact in the elimination); transient BDF1, one process; the GPU (PTX) entry two_fluid_blend is built but was never run on a GPU",
 ]
 
 [[feature]]

@@ -3539,6 +3539,11 @@ pub struct TwoFluidArgs {
     pub td: Raw<f64>,
     /// The bubble diameter per cell (MP4; empty: the constant d).
     pub diam: Raw<f64>,
+    /// The continuity share of the liquid per cell (MP5e; empty: no
+    /// blending).
+    pub share_l: Raw<f64>,
+    /// The continuity share of the dispersed phase per cell (MP5e).
+    pub share_g: Raw<f64>,
 }
 
 /// The interphase forces of cell `c` ([`crate::twofluid::cell_forces`])
@@ -3565,6 +3570,8 @@ impl Entry for TwoFluidCells {
                 h: a.cell_h.get(),
                 grad_alpha: a.grad_alpha.v(),
                 diam: a.diam.get(),
+                share_l: a.share_l.get(),
+                share_g: a.share_g.get(),
             };
             let r = crate::twofluid::cell_forces(c, &inp, &a.k);
             *a.kv.out().add(c) = r.kv;
@@ -3625,6 +3632,7 @@ impl Entry for TwoFluidFaces {
                 disp: a.disp.get(),
                 inflow: a.inflow.get(),
                 dgeo: a.m.dgeo.get(),
+                share_l: a.share_l.get(),
             };
             let r = crate::twofluid::face_arrays(f, &inp, &a.k);
             *a.mu_g.out().add(f) = r.mu_g;
@@ -3645,8 +3653,9 @@ pub struct TwoFluidElimArgs {
     pub m: Mesh,
     /// The number of dispersed phases (1 to `MAX_DISP`).
     pub nd: u32,
-    /// Padding to 8 bytes.
-    pub pad: u32,
+    /// 1: drag between dispersed phases too (`pairs`, `ud_lag`; MP5e, the
+    /// N × N solve), 0: the arrowhead of drag with the liquid only.
+    pub full: u32,
     /// α_k per cell of the dispersed phases.
     pub alpha: [Raw<f64>; crate::twofluid::MAX_DISP],
     /// K_k V per cell.
@@ -3668,6 +3677,12 @@ pub struct TwoFluidElimArgs {
     pub ul_lag: Raw3,
     /// d, d^s, d^C of the liquid (as `d_d`).
     pub d_l: [Raw<f64>; 3],
+    /// K V per cell of each pair of dispersed phases
+    /// ([`crate::twofluid::pair_index`]; with `full`).
+    pub pairs: [Raw<f64>; crate::twofluid::MAX_PAIRS],
+    /// The velocities of the dispersed phases in the sources of each
+    /// other's rows (with `full`).
+    pub ud_lag: [Raw3; crate::twofluid::MAX_DISP],
 }
 
 /// The partial elimination of the drag of cell `c`
@@ -3682,11 +3697,20 @@ impl Entry for TwoFluidEliminate {
     #[inline(always)]
     #[allow(clippy::needless_range_loop)]
     unsafe fn run(c: usize, a: &TwoFluidElimArgs) {
-        use crate::twofluid::{MAX_DISP, eliminate_d_many, eliminate_many};
+        use crate::twofluid::{
+            MAX_DISP, MAX_PAIRS, eliminate_d_full, eliminate_d_many, eliminate_full, eliminate_many,
+        };
         // SAFETY: guaranteed by the caller.
         unsafe {
             let nd = (a.nd as usize).min(MAX_DISP);
             let v = a.m.volume.read(c);
+            let full = a.full != 0;
+            let mut pk = [0.0; MAX_PAIRS];
+            if full {
+                for p in 0..(nd * (nd - 1) / 2).min(MAX_PAIRS) {
+                    pk[p] = a.pairs[p].read(c);
+                }
+            }
             // (the drag K V and the virtual mass's coupling of the time
             // terms; d^s carries the added inertia too, see
             // twofluid::momentum)
@@ -3713,15 +3737,33 @@ impl Entry for TwoFluidEliminate {
                     ad[k] = pick(a.diag_d[k]).read(c);
                     ud[k] = pick(a.ud[k]).read(c);
                 }
-                let (o, l) = eliminate_many(
-                    nd,
-                    &kt,
-                    &ad,
-                    pick(a.diag_l).read(c),
-                    &ud,
-                    pick(a.ul).read(c),
-                    pick(a.ul_lag).read(c),
-                );
+                let (o, l) = if full {
+                    let mut lag = [0.0; MAX_DISP];
+                    for k in 0..nd {
+                        lag[k] = pick(a.ud_lag[k]).read(c);
+                    }
+                    eliminate_full(
+                        nd,
+                        &kt,
+                        &pk,
+                        &ad,
+                        pick(a.diag_l).read(c),
+                        &ud,
+                        pick(a.ul).read(c),
+                        pick(a.ul_lag).read(c),
+                        &lag,
+                    )
+                } else {
+                    eliminate_many(
+                        nd,
+                        &kt,
+                        &ad,
+                        pick(a.diag_l).read(c),
+                        &ud,
+                        pick(a.ul).read(c),
+                        pick(a.ul_lag).read(c),
+                    )
+                };
                 for k in 0..nd {
                     *pick(a.ud[k]).out().add(c) = o[k];
                 }
@@ -3732,11 +3774,89 @@ impl Entry for TwoFluidEliminate {
                 for k in 0..nd {
                     dd[k] = a.d_d[k][i].read(c);
                 }
-                let (o, l) = eliminate_d_many(nd, v, &kt, &al, &dd, a.d_l[i].read(c));
+                let (o, l) = if full {
+                    eliminate_d_full(nd, v, &kt, &pk, &al, &dd, a.d_l[i].read(c))
+                } else {
+                    eliminate_d_many(nd, v, &kt, &al, &dd, a.d_l[i].read(c))
+                };
                 for k in 0..nd {
                     *a.d_d[k][i].out().add(c) = o[k];
                 }
                 *a.d_l[i].out().add(c) = l;
+            }
+        }
+    }
+}
+
+/// Arguments of [`TwoFluidBlend`] (MP5e: the continuity shares of all
+/// phases and the drag between dispersed phases).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TwoFluidBlendArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// The number of dispersed phases (1 to `MAX_DISP`).
+    pub nd: u32,
+    /// Padding to 8 bytes.
+    pub pad: u32,
+    /// The fraction from which a phase starts to be continuous.
+    pub a0: f64,
+    /// The fraction from which a phase is fully continuous.
+    pub a1: f64,
+    /// α_k per cell of the dispersed phases.
+    pub alpha: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// The velocities of the dispersed phases (the slip of the pairs).
+    pub ud: [Raw3; crate::twofluid::MAX_DISP],
+    /// The constants of each dispersed phase (`rho_g`, `mu_g`, `d`,
+    /// `sigma` of the phase).
+    pub k: [crate::twofluid::Constants<f64>; crate::twofluid::MAX_DISP],
+    /// The share of each dispersed phase per cell (output).
+    pub share: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// The share of the liquid per cell (output).
+    pub share_l: Raw<f64>,
+    /// K V of each pair of dispersed phases per cell (output; empty: not
+    /// wanted).
+    pub pairs: [Raw<f64>; crate::twofluid::MAX_PAIRS],
+}
+
+/// The continuity shares of all phases of cell `c`
+/// ([`crate::twofluid::blend_shares`]) and the drag K V of each pair of
+/// dispersed phases ([`crate::twofluid::pair_drag`]).
+pub struct TwoFluidBlend;
+impl Entry for TwoFluidBlend {
+    type Args = TwoFluidBlendArgs;
+    const NAME: &'static str = "two_fluid_blend";
+    #[inline(always)]
+    #[allow(clippy::needless_range_loop)]
+    unsafe fn run(c: usize, a: &TwoFluidBlendArgs) {
+        use crate::twofluid::{MAX_DISP, blend_shares, pair_drag, pair_index};
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let nd = (a.nd as usize).min(MAX_DISP);
+            let mut al = [0.0; MAX_DISP];
+            for k in 0..nd {
+                al[k] = a.alpha[k].read(c);
+            }
+            let s = blend_shares(nd, &al, a.a0, a.a1);
+            for k in 0..nd {
+                *a.share[k].out().add(c) = s[k];
+            }
+            *a.share_l.out().add(c) = s[nd];
+            if a.pairs[0].len == 0 {
+                return;
+            }
+            let v = a.m.volume.read(c);
+            for k in 0..nd {
+                let uk = [a.ud[k].x.read(c), a.ud[k].y.read(c), a.ud[k].z.read(c)];
+                for m in (k + 1)..nd {
+                    let um = [a.ud[m].x.read(c), a.ud[m].y.read(c), a.ud[m].z.read(c)];
+                    let r = [uk[0] - um[0], uk[1] - um[1], uk[2] - um[2]];
+                    let ur = foehncraft_core::math::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+                    let ak = al[k].max(0.0).min(1.0);
+                    let am = al[m].max(0.0).min(1.0);
+                    let kk = pair_drag(&a.k[k], ak, s[k], &a.k[m], am, s[m], ur);
+                    *a.pairs[pair_index(nd, k, m)].out().add(c) = kk * v;
+                }
             }
         }
     }
@@ -4054,7 +4174,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 73] = [
+pub const NAMES: [&str; 74] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -4124,6 +4244,7 @@ pub const NAMES: [&str; 73] = [
     TwoFluidCells::NAME,
     TwoFluidFaces::NAME,
     TwoFluidEliminate::NAME,
+    TwoFluidBlend::NAME,
     TwoFluidTransport::NAME,
     BoilingWall::NAME,
     BoilingWallCells::NAME,
@@ -4177,6 +4298,7 @@ mod tests {
             size_of::<QuadGradArgs>(),
             size_of::<TwoFluidArgs>(),
             size_of::<TwoFluidElimArgs>(),
+            size_of::<TwoFluidBlendArgs>(),
             size_of::<TwoFluidTransportArgs>(),
             size_of::<BoilingArgs>(),
             size_of::<VofArgs>(),
@@ -4255,7 +4377,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 73);
+        assert_eq!(NAMES.len(), 74);
         // the elliptic-blending helpers: out += |v|², out3 = s v
         let (vx, vy, vz) = ([1.0, 0.0], [2.0, -3.0], [2.0, 4.0]);
         let s = [0.5, -2.0];

@@ -97,8 +97,10 @@ FLOW = {
         "mixed_convection_channel",
         "spray_duct", "spray_datums", "spray_dispersion",
         "spray_cooling_steady", "spray_heptane_evaporation",
-        # two fluids (L3, MP1); evaporation (MP2); the two-fluid columns (MP3, MP5)
+        # two fluids (L3, MP1); evaporation (MP2); the two-fluid columns (MP3, MP5);
+        # oil and water separating with the blending of the continuous phase (MP5e)
         "vof_static_drop", "vof_stefan", "two_fluid_column", "two_fluid_column_three_phase",
+        "two_fluid_oil_water_settling",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
         "engine_piston_bundle", "engine_piston_expression", "engine_piston_layer_events",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
@@ -129,6 +131,7 @@ FLOW = {
         "vof_dam_break", "vof_scriven", "vof_film_boiling",
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
+        "bubbly_pipe_air_steam_blended",
         "boiling_pipe_bartolomei_b5", "boiling_pipe_bartolomei_b7",
         "boiling_pipe_bartolomei_b11", "boiling_pipe_bartolomei_b12", "boiling_pipe_bartolomei_b13",
         "cylinder_re100", "cylinder_re100_short", "cylinder_re100_statistics", "cylinder_re100_convective", "cylinder_re20_gci",
@@ -188,6 +191,7 @@ ARGS = {
     F + "bubbly_pipe_two_sizes.toml": ["--set", "time.steps=200"],
     F + "bubbly_pipe_air_steam.toml": ["--set", "time.steps=200"],
     F + "bubbly_pipe_air_steam_bounded.toml": ["--set", "time.steps=200"],
+    F + "bubbly_pipe_air_steam_blended.toml": ["--set", "time.steps=200"],
     # wall boiling (MP4): 2 s of flow in the gallery, the first 0.1 s here
     F + "boiling_pipe_bartolomei_b5.toml": ["--set", "time.steps=200"],
     F + "boiling_pipe_bartolomei_b7.toml": ["--set", "time.steps=200"],

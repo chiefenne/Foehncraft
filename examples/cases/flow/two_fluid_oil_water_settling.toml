@@ -1,0 +1,90 @@
+# Oil and water separate in a closed box: phase inversion with the blending
+# of the continuous phase of the two-fluid model (stage MP5e).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_fluid_oil_water_settling.toml --out output/two_fluid_settling/blended
+#
+# A box 40 mm wide and 100 mm high, closed on all sides, starts as a
+# mixture of half water and half oil (density 850 kg/m³, viscosity
+# 5 mPa s) in drops of 1 mm, at rest; laminar, no lift, no wall force. The
+# oil rises and the water sinks. The upper half becomes oil with water
+# drops in it, the lower half water with oil drops: in each half the other
+# liquid is the continuous phase. With `[two_fluid.blending]` the drag of
+# each cell blends the law of oil drops in water (Ishii & Zuber) and of
+# water drops of `liquid_diameter` in oil (Schiller & Naumann) by how
+# continuous each liquid is: fully from 70 %, not at all below 30 %.
+#
+# Checks (tools/check/two_fluid_blending.py): the oil keeps its volume
+# (closed box); after 10 s the interface (α_oil = 0.5 on the centre line)
+# lies at half the height, 50 mm, within one cell (2.5 mm), the upper 30 %
+# of the box holds above 95 % oil and the lower 30 % below 5 %; the volume
+# where the water is the dispersed phase (two_fluid.csv
+# `liquid_dispersed_volume`) is half the box; the oil under the lid is at
+# rest (below 1 mm/s). Without the blending the oil layer keeps about 8 %
+# of water after 10 s: oil drops packed in water, held by a drag that
+# grows without bound as the water runs out. About 20 s.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.04, 0.1, 0.001]
+cells = [16, 40, 1]
+
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[two_fluid]
+surface_tension = 0.03
+lift = "none"
+wall_lubrication = "none"
+transport = "bounded"
+
+[two_fluid.blending]
+liquid_diameter = 1.0e-3
+
+[[two_fluid.phase]]
+name = "oil"
+density = 850.0
+viscosity = 5.0e-3
+diameter = 1.0e-3
+initial = 0.5
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-6
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-2
+steps = 1000
+
+[output]
+fields_every = 1000
+
+[[output.lines]]
+name = "centre"
+from = [0.02, 0.0, 0.0005]
+to = [0.02, 0.1, 0.0005]
+points = 41
+
+[verification]
+require_convergence = false

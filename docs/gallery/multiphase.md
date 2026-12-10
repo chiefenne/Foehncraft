@@ -10,6 +10,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 373 | [Subcooled boiling in a heated tube, against Bartolomei et al. (1982)](#wall-boiling) | MP4 | `[two_fluid.boiling]`, `heat_flux`, `liquid_temperature`, `vapour_temperature`, `vapour_generation`, `two_fluid.csv` heat columns |
 | 375 | [Several dispersed phases in the two-fluid model: gas, oil, two bubble sizes, air and steam](#n-phase-two-fluid) | MP5 | `[[two_fluid.phase]]`, `[two_fluid.phase.inflow.<boundary>]`, `alpha_<name>`, `<name>_velocity_x/y/z`, `alpha_sum_error`, `sum_clipped` |
 | 375a | [Numerics base of the two-fluid model: fractions that keep the sum 1, virtual mass, restart](#two-fluid-numerics-base) | MP5a | `transport`, `virtual_mass`, `--restart`, `alpha_sum_error`, `two-fluid seconds` |
+| 375b | [Blending of the continuous phase: packed steam carries water drops, oil and water separate](#two-fluid-blending) | MP5e | `[two_fluid.blending]`, `liquid_diameter`, `continuous_start`, `continuous_full`, `liquid_continuous_share`, `liquid_dispersed_volume` |
 
 ---
 
@@ -225,7 +226,7 @@ The pipe of the image is `bubbly_pipe_air_steam.toml` of 375 with the bounded tr
 
 What is open, and said plainly:
 
-- **The virtual mass runs this pipe only up to 0.77 s.** It first diverged after 0.51 s. Two causes were found and fixed. (1) In an empty cell beside the gas front a face flux turned during the iterations of a step, but the face fraction stayed that of the full neighbour; the added mass multiplies that momentum flux by C_VM ρ_l/ρ_k (400 to 800 for gas in water), and the cell's equation lost its diagonal. With the virtual mass the convected momentum now takes the face fraction upwind of the current flux. (2) In nearly empty cells the face flux of a gas with added mass kept its old value step after step and drifted 400-fold from the cell velocities; the added inertia now counts in the coefficient without the time term too. Since then the pipe runs to 0.77 s (1.0 s at half the time step) and stops where the steam packs to 98-99 % (x 1.3-1.8 m), a layer the bubbly closures do not describe and where the run without virtual mass is already rough (continuity defect 0.1). Fading lift and dispersion out where the liquid is nearly gone made it worse. The cure is the blending of stage MP5e, where steam becomes the continuous phase.
+- **The virtual mass runs this pipe only up to 0.77 s.** It first diverged after 0.51 s. Two causes were found and fixed. (1) In an empty cell beside the gas front a face flux turned during the iterations of a step, but the face fraction stayed that of the full neighbour; the added mass multiplies that momentum flux by C_VM ρ_l/ρ_k (400 to 800 for gas in water), and the cell's equation lost its diagonal. With the virtual mass the convected momentum now takes the face fraction upwind of the current flux. (2) In nearly empty cells the face flux of a gas with added mass kept its old value step after step and drifted 400-fold from the cell velocities; the added inertia now counts in the coefficient without the time term too. Since then the pipe runs to 0.77 s (1.0 s at half the time step) and stops where the steam packs to 98-99 % (x 1.3-1.8 m), a layer the bubbly closures do not describe and where the run without virtual mass is already rough (continuity defect 0.1). Fading lift and dispersion out where the liquid is nearly gone made it worse. The cure is the blending of stage MP5e, where steam becomes the continuous phase: with it the pipe runs its 2.5 s ([375b](#two-fluid-blending)).
 - **Sharper fronts pack more densely.** The head of the steam column that fills the empty pipe reaches a fraction of 0.99 for a short time (0.93 with the upwind transport); the run passes it, with up to 25 sub-steps of the fractions, but the closures describe bubbly flow.
 - The transport is explicit (sub-steps), transient BDF1 only, one process; the GPU entries of the new kernel are built but were never run on a GPU.
 
@@ -233,4 +234,46 @@ What is open, and said plainly:
 python3 tools/check/two_fluid_numerics_base.py        # every check above, one line per step
 target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam_bounded.toml --out output/bubbly_pipe/air_steam_bounded
 python3 -m tools.plot.two_fluid phases docs/figures/gallery output/bubbly_pipe/air_steam_bounded "air=air bubbles, 3 mm" "steam=steam bubbles, 7 mm"
+```
+
+<a id="two-fluid-blending"></a>
+## 375b. Blending of the continuous phase: packed steam carries water drops, oil and water separate
+
+<img src="../figures/gallery/two_fluid_air_steam_blended.png" alt="Left, two maps of the water, air and steam pipe after 2.5 s with virtual mass and the blending, 42 pipe diameters long, the radius stretched and mirrored about the axis, flow from left to right. Top, the steam fraction: blue near the inlet and the walls, a green and yellow arrow-head from the walls at the inlet to the axis at 10 diameters, an orange core of 0.7 between 10 and 17 diameters, then cyan, about 0.2, in the core to the outlet. Bottom, the share of water as the continuous phase: red, 1, almost everywhere; a blue core of 0, where the water is drops in steam, inside the orange steam core between 11 and 16 diameters, ringed by green and yellow, and thin yellow streaks at the walls near the inlet where the air packs. Right, over time: the largest steam fraction rises to 0.75 by 0.4 s and 0.86 at 0.8 s, past the dashed line at 0.77 s where the run without the blending stopped, peaks at 0.89 at 1.25 s, drops to 0.70 at 1.3 s and stays there; below it the volume where the water is drops rises to 1.5 cubic centimetres, falls at 1.3 s and stays at 0.45." width="800" height="418">
+
+<img src="../figures/gallery/two_fluid_settling.png" alt="Oil and water in a closed box 40 mm wide and 100 mm high, 10 s after a mix of half and half. First map, the oil fraction with the blending: red oil above, blue water below, a sharp yellow and green interface of two cells at 50 mm. Second map, the share of water as the continuous phase: blue, 0, in the oil layer, red, 1, in the water, a thin cyan band at the interface. Third map, the oil fraction without the blending: dark red, 0.85 to 0.95, above an interface at 45 mm, the upper layer still holding water. Right, the oil fraction on the centre line: blended (blue) jumps from 0 to 1 across 50 mm, the dashed line of half the height; not blended (red) jumps at 45 mm to 0.85 and reaches 0.96 at the lid." width="800" height="535">
+
+Stage MP5e drops the assumption of every earlier stage that the liquid of `[fluid]` is the continuous phase everywhere. Where a phase packs, the liquid becomes drops in it: in the steam core of the pipe of 375a, which packed to 98-99 % and stopped the run with virtual mass at 0.77 s, and in the oil layer of a box of oil and water. `[two_fluid.blending]` gives every phase a weight as the continuous phase from its own fraction: none below 30 %, all of it from 70 %, a smoothstep between (`continuous_start`, `continuous_full`); the weights of a cell add up to 1, and they are exactly 1 for the liquid and 0 for the others wherever no phase passes 30 %, so bubbly flow is the model of 375 to round-off.
+
+- **Drag of every pair.** The drag between phases i and j is K_ij = s_j K(i in j) + s_i K(j in i), with s the weights: a lighter phase in a heavier one takes the bubble law of the phases (Ishii & Zuber, with the mixture viscosity of the total fraction), a heavier one in a lighter one the drop law of Schiller & Naumann (C_D Re = 24 (1 + 0.15 Re^0.687), 0.44 Re above Re 1000) with `liquid_diameter` for the liquid. So air bubbles drag against the steam where the steam is continuous: a pair of two dispersed phases.
+- **N × N solve.** With such pairs the partial elimination of the drag is no longer the arrowhead of 375: each cell solves the full system of all phases (a dense Gauss solve, eight phases at most), the other phases' velocities of the start of the outer iteration in the rows. Without pairs the arrowhead path runs as before.
+- **The forces of bubbles in a liquid** (lift, wall force, turbulent dispersion, the bubble-induced viscosity of Sato and the virtual mass) act with the liquid's weight, so they fade where the liquid is drops. Without it the virtual mass gave the steam of the packed core the added mass of 2 % of water, about 16 times its own inertia.
+- **Walls across gravity.** The pressure gradient of a cell at a wall takes a zero normal gradient there. At a lid or a floor the gradient of a cell then misses half the weight of the fluid, and the oil under the lid of the box was pushed into it at 0.24 m/s. The cell force of every phase now carries (ρ_mix − ρ_l) g of those rows, and the oil under the lid is at rest (below 10⁻⁵ m/s). Walls parallel to gravity (every pipe and column so far) are not touched.
+
+The checks:
+
+| Check | Result |
+|---|---|
+| Kernel: weights of 1 to 5 phases | add up to 1, exactly (1, 0, 0) and (0, 1, 0) where one phase passes 70 % and none 30 %, smooth between |
+| Kernel: pair drag, N × N solve | symmetric in the two phases, zero where neither is continuous; every row of the full system holds to 1e-12, the drag forces of a cell add up to zero, without pairs the arrowhead result |
+| Gas, oil and water column with the blending, with and without virtual mass | the profiles of the run without the blending to 1e-9 (liquid continuous everywhere) |
+| Steam column (90 %) carrying 0.5 mm water drops and 3 mm air bubbles (5 % each) | the water is dispersed everywhere; drops and air in drag balance with their weight against the mixture, K (u_steam − u_k) = α_k (ρ_k − ρ_mix) g, within 0.3 % |
+| Oil and water in a closed box (second image), 10 s | interface at 50.0 mm (half the box), oil 1.000 above and 0.000 below, the water dispersed in 0.52 of the box, oil volume kept to 5e-14, oil under the lid at rest; without the blending the oil layer holds 0.92 oil after 10 s |
+| Water, air and steam pipe with virtual mass 0.5 (first image), 1250 steps | runs the 2.5 s (stopped at 0.77 s without the blending); largest steam fraction 0.89 (0.98-0.99 before), `alpha_sum_error` at most 8e-10; at L/D = 35 steam 0.239 and air 0.045 at the axis, air 0.229 and steam 0.028 at the wall (without virtual mass and blending, 375a: 0.221, 0.048, 0.226, 0.038) |
+
+In the pipe the steam core of the start-up packs to 0.89, the water in it becomes drops, and the run passes the point where it stopped; from 1.3 s a core of 0.70 steam stays at the axis between 11 and 16 diameters, with 0.45 cm³ of water as drops in it (the same core, without drops, is in the run of 375a). The run takes 12 minutes on one core: each dispersed phase 14 % of the two-fluid time, the elimination 9 %.
+
+What is open, and said plainly:
+
+- **The fractions 0.3 and 0.7 and the drop size are choices.** No measured packed layer or inversion is compared; the steam core of the pipe is not validated, and the settling box is a demonstration of a qualitative behaviour (the layers form, the water drains from the oil), not of a measured settling time.
+- **Spurious currents at a sharp interface.** At the interface of the box the cell velocities of both phases reach 3 cm/s after 10 s and 9 cm/s at 30 s (vortex pairs along it), while the face fluxes keep the layers in place: the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure. The volume of fluid solves this with a face-based force (D293 (5)); the two-fluid model does not yet. It matters for the stratified channel of the plan, which is not run, nor is the B-9 boiling case.
+- One velocity field per phase still: a second liquid is a dispersed phase lighter than `[fluid]` (TWF001 refuses a heavier one), and the water drops of a packed layer and the water around bubbles share one velocity. Transient BDF1, one process; the GPU entry of the new kernel is built but was never run on a GPU.
+
+```sh
+python3 tools/check/two_fluid_blending.py        # every check above, one line per step
+target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam_blended.toml --out output/bubbly_pipe/air_steam_blended
+python3 -m tools.plot.two_fluid blended docs/figures/gallery output/bubbly_pipe/air_steam_blended
+target/release/foehn flow examples/cases/flow/two_fluid_oil_water_settling.toml --out output/two_fluid_settling/blended
+# the same case without its [two_fluid.blending] table, --out output/two_fluid_settling/plain
+python3 -m tools.plot.two_fluid settling docs/figures/gallery output/two_fluid_settling/blended output/two_fluid_settling/plain
 ```

@@ -791,6 +791,9 @@ pub struct EliminatePhase {
     pub u: Buf3,
     /// d, d^s, d^C of the phase (in and out).
     pub d: [Buf; 3],
+    /// The velocity of the phase in the sources of the other dispersed
+    /// phases' rows (MP5e; with [`EliminateBufs::pairs`]).
+    pub u_lag: Option<Buf3>,
 }
 
 /// The buffers of [`FlowDevice::two_fluid_eliminate`].
@@ -806,6 +809,33 @@ pub struct EliminateBufs {
     pub ul_lag: Buf3,
     /// d, d^s, d^C of the liquid (in and out).
     pub d_l: [Buf; 3],
+    /// K V per cell of each pair of dispersed phases
+    /// (`foehncraft_kernels::twofluid::pair_index`; MP5e): the N × N solve
+    /// of `foehncraft_kernels::twofluid::eliminate_full`. Empty: the
+    /// arrowhead of drag with the liquid only.
+    pub pairs: Vec<Buf>,
+}
+
+/// The buffers of [`FlowDevice::two_fluid_blend`] (MP5e).
+#[derive(Clone, Debug)]
+pub struct BlendBufs {
+    /// α_k per cell of the dispersed phases.
+    pub alpha: Vec<Buf>,
+    /// The velocities of the dispersed phases.
+    pub u: Vec<Buf3>,
+    /// The constants of each dispersed phase.
+    pub k: Vec<foehncraft_kernels::twofluid::Constants<f64>>,
+    /// The fraction from which a phase starts to be continuous.
+    pub start: f64,
+    /// The fraction from which a phase is fully continuous.
+    pub full: f64,
+    /// The share of each dispersed phase per cell (out).
+    pub share: Vec<Buf>,
+    /// The share of the liquid per cell (out).
+    pub share_l: Buf,
+    /// K V of each pair of dispersed phases per cell (out; empty: not
+    /// wanted).
+    pub pairs: Vec<Buf>,
 }
 
 /// The buffers of one dispersed phase of
@@ -912,6 +942,11 @@ pub struct TwoFluidBufs {
     pub td: Option<Buf>,
     /// The bubble diameter per cell (MP4; `None`: the constant d).
     pub diam: Option<Buf>,
+    /// The continuity share of the liquid per cell (MP5e; `None`: no
+    /// blending).
+    pub share_l: Option<Buf>,
+    /// The continuity share of the dispersed phase per cell (MP5e).
+    pub share_g: Option<Buf>,
 }
 
 /// The boiling operations (L3, stage MP4): which body of
@@ -1207,6 +1242,11 @@ pub trait FlowDevice {
     /// phase coefficients D out, see
     /// `foehncraft_kernels::twofluid::eliminate_d_many`).
     fn two_fluid_eliminate(&mut self, b: &EliminateBufs) -> Result<()>;
+    /// The continuity shares of all phases per cell and the drag K V of
+    /// each pair of dispersed phases (MP5e,
+    /// `foehncraft_kernels::twofluid::blend_shares`,
+    /// `foehncraft_kernels::twofluid::pair_drag`).
+    fn two_fluid_blend(&mut self, b: &BlendBufs) -> Result<()>;
     /// The volume fluxes of the fractions of all dispersed phases per face
     /// in the mixture form (MP5a,
     /// `foehncraft_kernels::twofluid::transport_interior`): the fractions

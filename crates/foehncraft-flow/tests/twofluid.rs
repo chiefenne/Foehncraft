@@ -632,3 +632,216 @@ fn restart_continues_a_two_fluid_run() {
     let e = run(&wrong, "rs_wrong", &out("rs_wrong"), |_| {}).unwrap_err();
     assert_eq!(diag::of_error(&e).code.to_string(), "TWF003");
 }
+
+/// The value of column `name` per row of a csv text of a run.
+fn values(text: &str, name: &str) -> Vec<f64> {
+    let mut lines = text.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let c = head
+        .iter()
+        .position(|h| *h == name)
+        .unwrap_or_else(|| panic!("no column {name} in {head:?}"));
+    lines
+        .map(|l| l.split(',').nth(c).unwrap().parse::<f64>().unwrap())
+        .collect()
+}
+
+/// The blending of the continuous phase (MP5e) where the liquid stays the
+/// continuous phase (the three-phase column, every cell below 30 %
+/// dispersed): the shares are exactly 1 for the liquid and 0 for the
+/// dispersed phases, so the drag, the other forces, the virtual mass and
+/// the N × N solve (no drag between air and oil there) give the profiles
+/// of the same case without blending to round-off, and nowhere is the
+/// liquid the dispersed phase.
+#[test]
+fn blending_keeps_a_bubbly_column() {
+    for (vm, tag) in [("", "blend0"), ("virtual_mass = 0.5\n", "blendvm")] {
+        let plain = three_phase_with(&format!("transport = \"bounded\"\n{vm}"));
+        let blended = three_phase_with(&format!(
+            "transport = \"bounded\"\n{vm}blending = {{ liquid_diameter = 1.0e-3 }}"
+        ));
+        let a = run_file(&plain, &format!("{tag}a"), "line_axis.csv");
+        let b = run_file(&blended, &format!("{tag}b"), "line_axis.csv");
+        let mut worst: f64 = 0.0;
+        for n in [
+            "v",
+            "alpha_gas",
+            "alpha_air",
+            "alpha_oil",
+            "air_velocity_y",
+            "oil_velocity_y",
+        ] {
+            let (x, y) = (values(&a, n), values(&b, n));
+            let scale = x.iter().fold(0.0_f64, |m, v| m.max(v.abs())).max(1e-30);
+            for (p, q) in x.iter().zip(&y) {
+                worst = worst.max((p - q).abs() / scale);
+            }
+        }
+        assert!(worst < 1e-9, "{tag}: the profiles differ by {worst:.3e}");
+        let share = values(&b, "liquid_continuous_share");
+        assert!(share.iter().all(|s| *s == 1.0), "{share:?}");
+        let t = run_file(&blended, &format!("{tag}c"), "two_fluid.csv");
+        let v = values(&t, "liquid_dispersed_volume");
+        assert!(v.iter().all(|x| *x == 0.0), "{v:?}");
+        println!("blending, liquid continuous ({tag}): profiles differ by {worst:.1e}");
+    }
+}
+
+/// A uniform up-flow of steam as the continuous phase (90 %) that carries
+/// water drops of 0.5 mm and air bubbles of 3 mm (5 % each) with the
+/// blending (MP5e): in the filled column every phase's drag balances its
+/// weight against the mixture's, K_km (u_m − u_k) = α_k (ρ_k − ρ_mix) |g|
+/// (the pressure carries the mixture), with the drag of a drop in steam
+/// (Schiller & Naumann) for the water against the steam and the drag of
+/// the air against the steam as the pair of two dispersed phases that
+/// the N × N solve couples; the liquid is the dispersed phase everywhere.
+#[test]
+fn blending_balances_drops_in_a_steam_column() {
+    use foehncraft_flow::twofluid::TwoFluid;
+    use foehncraft_kernels::twofluid::{blend_shares, drag_k_in, pair_drag};
+    let base = std::fs::read_to_string(cases().join("two_fluid_column.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let from = "[two_fluid]\nsurface_tension = 0.072\nlift = \"none\"\nwall_lubrication = \"none\"\n[two_fluid.gas]\nname = \"air\"\ndensity = 1.2\nviscosity = 1.8e-5\ndiameter = 4.0e-3\n[two_fluid.inflow.ymin]\nalpha = 0.05\n";
+    assert!(base.contains(from), "the column case file changed");
+    let to = "[two_fluid]\nsurface_tension = 0.0589\nlift = \"none\"\nwall_lubrication = \"none\"\ntransport = \"bounded\"\nblending = { liquid_diameter = 0.5e-3 }\n\
+[[two_fluid.phase]]\nname = \"steam\"\ndensity = 0.5977\nviscosity = 1.227e-5\ndiameter = 7.0e-3\ninitial = 0.9\n[two_fluid.phase.inflow.ymin]\nalpha = 0.9\nvelocity = [0.0, 4.0, 0.0]\n\
+[[two_fluid.phase]]\nname = \"air\"\ndensity = 0.946\nviscosity = 2.19e-5\ndiameter = 3.0e-3\ninitial = 0.05\n[two_fluid.phase.inflow.ymin]\nalpha = 0.05\nvelocity = [0.0, 3.5, 0.0]\n";
+    let text = base
+        .replace(from, to)
+        .replace(
+            "density = 998.2\nviscosity = 1.0e-3",
+            "density = 958.4\nviscosity = 2.82e-4",
+        )
+        .replace("velocity = [0.0, 0.5, 0.0]", "velocity = [0.0, 2.0, 0.0]")
+        .replace("time_step = 2.0e-3", "time_step = 5.0e-4")
+        .replace("steps = 200", "steps = 400");
+    let case = FlowCase::from_toml(&text, &cases()).unwrap();
+    let dir = out("steamcol");
+    run(&case, "steamcol", &dir, |_| {}).unwrap();
+    let (head, rows) = table(&dir.join("line_axis.csv"));
+    let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+    let kcs = TwoFluid::constants_all(&case).unwrap();
+    let (ks, ka) = (&kcs[0], &kcs[1]);
+    let (rho_l, g) = (ks.rho_l, 9.81);
+    let mut n = 0;
+    let mut worst: f64 = 0.0;
+    for r in rows
+        .iter()
+        .filter(|r| r[col("y")] > 0.08 && r[col("y")] < 0.17)
+    {
+        let (a_s, a_a) = (r[col("alpha_steam")], r[col("alpha_air")]);
+        let a_l = 1.0 - a_s - a_a;
+        assert_eq!(
+            r[col("liquid_continuous_share")],
+            0.0,
+            "the liquid must be dispersed"
+        );
+        let s = blend_shares(2, &[a_s, a_a, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 0.3, 0.7);
+        assert_eq!((s[0], s[1], s[2]), (1.0, 0.0, 0.0));
+        let rho_mix = a_l * rho_l + a_s * ks.rho_g + a_a * ka.rho_g;
+        let (ul, us, ua) = (
+            r[col("v")],
+            r[col("steam_velocity_y")],
+            r[col("air_velocity_y")],
+        );
+        // the water drops in the steam
+        let k_l = drag_k_in(
+            a_l,
+            rho_l,
+            0.5e-3,
+            a_s,
+            ks.rho_g,
+            ks.mu_g,
+            ks.sigma,
+            g,
+            (us - ul).abs(),
+            1e-6,
+        );
+        let want_l = a_l * (rho_l - rho_mix) * g;
+        // the air against the steam: the pair of two dispersed phases
+        let k_a = pair_drag(ka, a_a, s[1], ks, a_s, s[0], (us - ua).abs());
+        let want_a = a_a * (ka.rho_g - rho_mix) * g;
+        let (got_l, got_a) = (k_l * (us - ul), k_a * (us - ua));
+        let e = ((got_l - want_l) / want_l)
+            .abs()
+            .max(((got_a - want_a) / want_a).abs());
+        worst = worst.max(e);
+        assert!(
+            e < 3e-3,
+            "y {:.3}: drops K u {got_l:.4} against {want_l:.4}, air {got_a:.4} against {want_a:.4}",
+            r[col("y")]
+        );
+        n += 1;
+    }
+    assert!(n > 8, "too few points in the filled column ({n})");
+    println!(
+        "steam column: drag balance of drops and air within {:.2} %",
+        100.0 * worst
+    );
+}
+
+/// Oil and water in a closed box separate into two layers with the
+/// blending (MP5e, `two_fluid_oil_water_settling.toml`): the oil keeps its
+/// volume, the interface ends at half the height within one cell, the
+/// upper layer is oil with the water dispersed in it, the lower water;
+/// the volume where the water is the dispersed phase is half the box.
+#[test]
+fn blending_separates_oil_and_water() {
+    let text = std::fs::read_to_string(cases().join("two_fluid_oil_water_settling.toml")).unwrap();
+    let case = FlowCase::from_toml(&text, &cases()).unwrap();
+    let dir = out("settling");
+    run(&case, "settling", &dir, |_| {}).unwrap();
+    let (head, rows) = table(&dir.join("two_fluid.csv"));
+    let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+    let (v0, v1) = (rows[0][col("volume")], rows.last().unwrap()[col("volume")]);
+    let box_volume = 0.04 * 0.1 * 0.001;
+    assert!(
+        (v1 / (0.5 * box_volume) - 1.0).abs() < 1e-6,
+        "oil volume {v0} -> {v1}"
+    );
+    let inverted = rows.last().unwrap()[col("liquid_dispersed_volume")];
+    assert!(
+        (inverted / (0.5 * box_volume) - 1.0).abs() < 0.1,
+        "the water is dispersed in {inverted:e} m3 of {box_volume:e}"
+    );
+    let (head, rows) = table(&dir.join("line_centre.csv"));
+    let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+    let (cy, ca) = (col("y"), col("alpha_gas"));
+    // the interface: α_oil = 0.5, interpolated between the line points
+    let mut level = f64::NAN;
+    for w in rows.windows(2) {
+        let (a, b) = (w[0][ca] - 0.5, w[1][ca] - 0.5);
+        if a < 0.0 && b >= 0.0 {
+            level = w[0][cy] + (w[1][cy] - w[0][cy]) * a / (a - b);
+        }
+    }
+    assert!((level - 0.05).abs() < 2.5e-3, "interface at {level} m");
+    let mean = |lo: f64, hi: f64| -> f64 {
+        let v: Vec<f64> = rows
+            .iter()
+            .filter(|r| r[cy] > lo && r[cy] < hi)
+            .map(|r| r[ca])
+            .collect();
+        v.iter().sum::<f64>() / v.len() as f64
+    };
+    let (top, bottom) = (mean(0.07, 0.1), mean(0.0, 0.03));
+    assert!(
+        top > 0.95 && bottom < 0.05,
+        "oil above {top:.4}, below {bottom:.4}"
+    );
+    // the oil under the lid is at rest: the pressure gradient of the cells
+    // at the lid carries the weight of the oil (it was pushed into the lid
+    // at 0.24 m/s before)
+    let lid = rows
+        .iter()
+        .filter(|r| r[cy] > 0.095)
+        .map(|r| r[col("v_gas")].abs())
+        .fold(0.0, f64::max);
+    assert!(lid < 1e-3, "the oil under the lid moves at {lid:e} m/s");
+    println!(
+        "settling: interface at {:.2} mm, oil {top:.4} above and {bottom:.4} below, water dispersed in {:.3} of the box, oil under the lid at {lid:.1e} m/s",
+        1e3 * level,
+        inverted / box_volume
+    );
+}

@@ -31,6 +31,23 @@ the equilibrium quality of every case run, against Bartolomei et al.
     target/release/foehn flow examples/cases/flow/boiling_pipe_bartolomei_b12.toml --out output/boiling_pipe/b12
     (likewise b5, b7, b11, b13)
     python3 -m tools.plot.two_fluid boiling OUT_DIR output/boiling_pipe b12
+
+settling: two_fluid_settling.png (stage MP5e), the oil fraction and the
+share of the water as the continuous phase in the oil and water settling
+box after 10 s, the oil fraction of the same box without the blending and
+the oil fraction on the centre line of both runs.
+
+    target/release/foehn flow examples/cases/flow/two_fluid_oil_water_settling.toml --out output/two_fluid_settling/blended
+    (the same case without its [two_fluid.blending] table, --out output/two_fluid_settling/plain)
+    python3 -m tools.plot.two_fluid settling OUT_DIR output/two_fluid_settling/blended output/two_fluid_settling/plain
+
+blended: two_fluid_<run>.png (stage MP5e), the water, air and steam
+pipe with virtual mass and the blending: the steam fraction and the
+water's weight as the continuous phase at the end of the run, and the
+largest steam fraction and the volume of water drops over time.
+
+    target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam_blended.toml --out output/bubbly_pipe/air_steam_blended
+    python3 -m tools.plot.two_fluid blended OUT_DIR output/bubbly_pipe/air_steam_blended
 """
 import csv
 import os
@@ -243,6 +260,117 @@ def boiling(out_dir, base, show):
     print(f"wrote {out}")
 
 
+def plane(path):
+    """Cell centres (x, y) and the cell fields of a run on a plane mesh, in the original cell order."""
+    with h5py.File(path, "r") as f:
+        g = f["VTKHDF/internal"] if "internal" in f["VTKHDF"] else f["VTKHDF"]
+        pts = g["Points"][:]
+        conn = g["Connectivity"][:]
+        offs = g["Offsets"][:]
+        data = {k: g["CellData"][k][:] for k in g["CellData"]}
+    c = np.add.reduceat(pts[conn], offs[:-1], axis=0) / np.diff(offs)[:, None]
+    order = np.argsort(data["OriginalCellIds"]) if "OriginalCellIds" in data else np.arange(len(c))
+    return c[order, 0], c[order, 1], {k: v[order] for k, v in data.items()}
+
+
+def grid(x, y, v):
+    """The cell values of a structured plane mesh as an array (rows along y)."""
+    xs, ys = np.unique(np.round(x, 9)), np.unique(np.round(y, 9))
+    out = np.full((len(ys), len(xs)), np.nan)
+    out[np.searchsorted(ys, np.round(y, 9)), np.searchsorted(xs, np.round(x, 9))] = v
+    return xs, ys, out
+
+
+def settling(out_dir, blended, plain):
+    fig = plt.figure(figsize=(12.0, 7.0))
+    gs = fig.add_gridspec(1, 4, width_ratios=[1.0, 1.0, 1.0, 1.6], wspace=0.3)
+    fb = os.path.join(blended, "fields.vtkhdf")
+    fp = os.path.join(plain, "fields.vtkhdf")
+    x, y, d = plane(fb)
+    xp, yp, dp = plane(fp)
+    panels = (
+        (x, y, need(d, "volume_fraction", fb), "oil fraction,\nblended", "α oil", RAINBOW),
+        (x, y, need(d, "liquid_continuous_share", fb), "water as the\ncontinuous phase", "share of water", RAINBOW),
+        (xp, yp, need(dp, "volume_fraction", fp), "oil fraction,\nnot blended", "α oil", RAINBOW),
+    )
+    for i, (px, py, v, title, label, cmap) in enumerate(panels):
+        ax = fig.add_subplot(gs[0, i])
+        xs, ys, V = grid(px, py, v)
+        m = ax.pcolormesh(1e3 * xs, 1e3 * ys, V, cmap=cmap, vmin=0.0, vmax=1.0, shading="nearest")
+        ax.set_aspect("equal")
+        ax.set_title(title, fontsize=10)
+        if i == 0:
+            ax.set_ylabel("height (mm)")
+        fig.colorbar(m, ax=ax, orientation="horizontal", pad=0.1, fraction=0.05, label=label)
+    axp = fig.add_subplot(gs[0, 3])
+    for run, colour, name in ((blended, "#1f6fb4", "blended"), (plain, "#d1495b", "not blended")):
+        h, a = line(os.path.join(run, "line_centre.csv"))
+        axp.plot(a, 1e3 * h, color=colour, lw=2.2, label=name)
+    axp.axhline(50.0, color="black", lw=1.0, ls="--", label="half the height")
+    axp.set_xlim(0.0, 1.0)
+    axp.set_ylim(0.0, 100.0)
+    axp.set_xlabel("oil fraction on the centre line")
+    axp.set_ylabel("height (mm)")
+    axp.grid(alpha=0.3)
+    axp.legend(fontsize=8, frameon=False, loc="lower right")
+    fig.suptitle("oil and water separating in a closed box (40 x 100 mm), 10 s after a 50/50 mix", fontsize=11)
+    out = os.path.join(out_dir, "two_fluid_settling.png")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
+    print(f"wrote {out}")
+
+
+def blended(out_dir, run):
+    """The pipe with the blending (stage MP5e): the steam fraction and the
+    liquid's weight as the continuous phase at the end of the run, and the
+    largest steam fraction and the volume of water drops over time."""
+    fpath = os.path.join(run, "fields.vtkhdf")
+    x, r, d = cells(fpath)
+    xs, rs = np.unique(np.round(x, 9)), np.unique(np.round(r, 9))
+    nx, nr = len(xs), len(rs)
+    rr = np.concatenate([-rs[::-1], rs]) / RADIUS
+    fig = plt.figure(figsize=(14.0, 6.8))
+    gs = fig.add_gridspec(2, 2, width_ratios=[2.3, 1.0], hspace=0.35, wspace=0.22)
+    maps = (
+        ("alpha_steam", "steam fraction (7 mm bubbles; radius stretched)", "α (steam)"),
+        ("liquid_continuous_share", "water as the continuous phase (1: bubbly, 0: water drops in steam)", "share of water"),
+    )
+    for row, (key, title, label) in enumerate(maps):
+        a = need(d, key, fpath)
+        A = a.reshape(nr, nx)
+        ax = fig.add_subplot(gs[row, 0])
+        AA = np.concatenate([A[::-1], A])
+        m = ax.pcolormesh(xs / DIAMETER, rr, AA, cmap=RAINBOW, vmin=0.0, vmax=1.0, shading="nearest")
+        ax.set_ylabel("r/R")
+        ax.set_title(title, fontsize=10)
+        if row == 1:
+            ax.set_xlabel("x/D (flow upwards, gas enters uniform at x = 0)")
+        fig.colorbar(m, ax=ax, pad=0.01, label=label)
+    path = os.path.join(run, "two_fluid.csv")
+    with open(path) as f:
+        rd = list(csv.DictReader(r_ for r_ in f if not r_.startswith("#")))
+    for key in ("alpha_max_steam", "liquid_dispersed_volume"):
+        if key not in rd[0]:
+            raise SystemExit(f"{path} has no column `{key}`; it has {', '.join(rd[0].keys())}")
+    t = np.array([float(q["time"]) for q in rd])
+    axt = fig.add_subplot(gs[0, 1])
+    axt.plot(t, [float(q["alpha_max_steam"]) for q in rd], color="#d1495b", lw=2.0)
+    axt.axvline(0.77, color="black", lw=1.0, ls="--")
+    axt.text(0.8, 0.08, "without the blending\nthe run stopped here", fontsize=8)
+    axt.set_ylim(0.0, 1.0)
+    axt.set_ylabel("largest steam fraction")
+    axt.grid(alpha=0.3)
+    axv = fig.add_subplot(gs[1, 1], sharex=axt)
+    axv.plot(t, [1e6 * float(q["liquid_dispersed_volume"]) for q in rd], color="#1f6fb4", lw=2.0)
+    axv.axvline(0.77, color="black", lw=1.0, ls="--")
+    axv.set_ylim(bottom=0.0)
+    axv.set_xlabel("time (s)")
+    axv.set_ylabel("volume where the water is drops (cm³)")
+    axv.grid(alpha=0.3)
+    out = os.path.join(out_dir, f"two_fluid_{os.path.basename(os.path.normpath(run))}.png")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
+    print(f"wrote {out}")
+
+
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "pipe":
         os.makedirs(sys.argv[2], exist_ok=True)
@@ -250,6 +378,12 @@ def main():
     elif len(sys.argv) >= 6 and sys.argv[1] == "phases":
         os.makedirs(sys.argv[2], exist_ok=True)
         phases(sys.argv[2], sys.argv[3], [a.split("=", 1) for a in sys.argv[4:]])
+    elif len(sys.argv) >= 4 and sys.argv[1] == "blended":
+        os.makedirs(sys.argv[2], exist_ok=True)
+        blended(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) >= 5 and sys.argv[1] == "settling":
+        os.makedirs(sys.argv[2], exist_ok=True)
+        settling(sys.argv[2], sys.argv[3], sys.argv[4])
     elif len(sys.argv) >= 5 and sys.argv[1] == "boiling":
         os.makedirs(sys.argv[2], exist_ok=True)
         boiling(sys.argv[2], sys.argv[3], sys.argv[4])

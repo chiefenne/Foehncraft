@@ -2844,12 +2844,28 @@
     "gaps written"
    ],
    "gaps": [
-    "the virtual mass runs the turbulent air and steam pipe only up to 0.77 s (1.0 s at half the time step): it stops where the steam packs to 98-99 %, a layer the bubbly closures do not describe; two earlier causes (a lagged face fraction in empty cells, and the added inertia missing from the Rhie-Chow weight) are fixed; the packed layer waits for the continuous-phase blending of MP5e",
+    "without [two_fluid.blending] the virtual mass runs the turbulent air and steam pipe only up to 0.77 s (1.0 s at half the time step): it stops where the steam packs to 98-99 %, a layer the bubbly closures do not describe; two earlier causes (a lagged face fraction in empty cells, and the added inertia missing from the Rhie-Chow weight) are fixed; with the blending of MP5e (multiphase.two-fluid-blending) it runs the 2.5 s",
     "the force is C_VM rho_l alpha_l alpha_k (D u_l/Dt - D u_k/Dt) with a constant C_VM; the liquid fraction in it is a choice that lets the force fade without liquid, not a measured dependence; the time-derivative part of the other phase's acceleration is implicit in the drag elimination, its convective part a lagged source",
     "with the bounded transport the head of the steam column that fills the empty pipe packs to a fraction of 0.99 for a short time (0.93 with upwind) and the fractions need up to 25 sub-steps; the closures describe bubbly flow, no model limits the packing",
     "explicit transport with sub-steps; second order in space for the mixture part only (the pair slip terms use upwind states); time BDF1; one process; the GPU (PTX) entry of the transport kernel is built but was never run on a GPU",
     "the restart is tested on the three-phase column only (identical profiles there); the restart of a boiling case is written and read but has no test of its own, and bitwise equality is not asserted (the test band is 1e-9)",
     "no measured case validates the virtual mass (an oscillating or accelerating bubbly flow) or the sharper transport (measured front or profile development); the pipe is a demonstration"
+   ],
+   "range": {}
+  },
+  {
+   "id": "multiphase.two-fluid-blending",
+   "title": "Blending of the continuous phase in the two-fluid model: every phase continuous by its own fraction, drag of every pair of phases, N x N drag solve per cell, forces of bubbles faded with the liquid's weight, hydrostatic rows of walls across gravity (L3, MP5e)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "the blending fractions (0.3 and 0.7) and the drop size of the liquid are choices, not measured; no packed layer, phase inversion or settling time is compared with measurements; the steam core of the pipe and the settling box are demonstrations",
+    "spurious currents at a sharp interface: in the settling box the cell velocities at the interface reach 3 cm/s after 10 s and 9 cm/s at 30 s while the face fluxes keep the layers in place (the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure); a face-based force as D293 (5) of the volume of fluid is not built; the stratified channel and the B-9 boiling case of the plan are not run",
+    "one velocity field per phase: the liquid's drops in a packed layer and the liquid around bubbles share one velocity; a second liquid is a dispersed phase lighter than [fluid] (TWF001 refuses a heavier one)",
+    "the drag between two dispersed phases uses the other phases' velocities of the start of the outer iteration (lagged in the rows, exact in the elimination); transient BDF1, one process; the GPU (PTX) entry two_fluid_blend is built but was never run on a GPU"
    ],
    "range": {}
   },

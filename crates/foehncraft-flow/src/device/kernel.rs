@@ -1476,6 +1476,8 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             b.mu_eff,
             b.cell_h,
             b.diam,
+            b.share_l,
+            b.share_g,
         ];
         let three = [b.ul, b.ug, b.wall_n, b.grad_alpha];
         let mut ins: Vec<Buf> = one
@@ -1539,7 +1541,13 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             off_l: o(b.off_l),
             td: o(b.td),
             diam: o(b.diam),
+            share_l: o(b.share_l),
+            share_g: o(b.share_g),
         };
+        ensure!(
+            b.share_l.is_some() == b.share_g.is_some() || op == TwoFluidOp::Faces,
+            "flow device: the two-fluid shares come as a pair"
+        );
         let need = |x: bool, what: &str| -> Result<()> {
             ensure!(
                 x,
@@ -1762,20 +1770,32 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             (1..=MAX_DISP).contains(&nd),
             "flow device: {nd} dispersed phases (1 to {MAX_DISP} are supported)"
         );
+        let full = !b.pairs.is_empty();
+        if full {
+            ensure!(
+                b.pairs.len() == nd * (nd - 1) / 2 && b.phases.iter().all(|p| p.u_lag.is_some()),
+                "flow device: the N x N elimination needs {} pairs and u_lag of every phase",
+                nd * (nd - 1) / 2
+            );
+        }
         let mut outs: Vec<Buf> = b.ul.all().into_iter().chain(b.d_l).collect();
         let mut ins: Vec<Buf> = b.diag_l.all().into_iter().chain(b.ul_lag.all()).collect();
+        ins.extend(b.pairs.iter().copied());
         for p in &b.phases {
             outs.extend(p.u.all());
             outs.extend(p.d);
             ins.extend([p.alpha, p.kv]);
             ins.extend(p.kv_time);
             ins.extend(p.diag.all());
+            if full {
+                ins.extend(p.u_lag.into_iter().flat_map(|u| u.all()));
+            }
         }
         check(&outs, &ins)?;
         let mut args = e::TwoFluidElimArgs {
             m: self.m,
             nd: nd as u32,
-            pad: 0,
+            full: u32::from(full),
             alpha: [Raw::EMPTY; MAX_DISP],
             kv: [Raw::EMPTY; MAX_DISP],
             kv_time: [Raw::EMPTY; MAX_DISP],
@@ -1786,8 +1806,16 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             ul: self.r3(b.ul),
             ul_lag: self.r3(b.ul_lag),
             d_l: b.d_l.map(|x| self.r(x)),
+            pairs: [Raw::EMPTY; foehncraft_kernels::twofluid::MAX_PAIRS],
+            ud_lag: [Raw3::default(); MAX_DISP],
         };
+        for (i, p) in b.pairs.iter().enumerate() {
+            args.pairs[i] = self.r(*p);
+        }
         for (k, p) in b.phases.iter().enumerate() {
+            if let Some(u) = p.u_lag.filter(|_| full) {
+                args.ud_lag[k] = self.r3(u);
+            }
             args.alpha[k] = self.r(p.alpha);
             args.kv[k] = self.r(p.kv);
             if let Some(t) = p.kv_time {
@@ -1798,6 +1826,51 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             args.d_d[k] = p.d.map(|x| self.r(x));
         }
         self.go::<e::TwoFluidEliminate>(self.nc, &args)
+    }
+
+    fn two_fluid_blend(&mut self, b: &super::BlendBufs) -> Result<()> {
+        use foehncraft_kernels::twofluid::{MAX_DISP, MAX_PAIRS};
+        self.not_on_ranks("the two-fluid model")?;
+        let nd = b.alpha.len();
+        ensure!(
+            (1..=MAX_DISP).contains(&nd)
+                && b.u.len() == nd
+                && b.k.len() == nd
+                && b.share.len() == nd
+                && (b.pairs.is_empty() || b.pairs.len() == nd * (nd - 1) / 2),
+            "flow device: the blending of {nd} dispersed phases needs their fractions, \
+             velocities, constants and shares, and none or {} pairs",
+            nd * (nd.max(1) - 1) / 2
+        );
+        let mut outs: Vec<Buf> = b.share.clone();
+        outs.push(b.share_l);
+        outs.extend(b.pairs.iter().copied());
+        let mut ins: Vec<Buf> = b.alpha.clone();
+        ins.extend(b.u.iter().flat_map(|u| u.all()));
+        check(&outs, &ins)?;
+        let mut args = e::TwoFluidBlendArgs {
+            m: self.m,
+            nd: nd as u32,
+            pad: 0,
+            a0: b.start,
+            a1: b.full,
+            alpha: [Raw::EMPTY; MAX_DISP],
+            ud: [Raw3::default(); MAX_DISP],
+            k: [foehncraft_kernels::twofluid::Constants::default(); MAX_DISP],
+            share: [Raw::EMPTY; MAX_DISP],
+            share_l: self.r(b.share_l),
+            pairs: [Raw::EMPTY; MAX_PAIRS],
+        };
+        for k in 0..nd {
+            args.alpha[k] = self.r(b.alpha[k]);
+            args.ud[k] = self.r3(b.u[k]);
+            args.k[k] = b.k[k];
+            args.share[k] = self.r(b.share[k]);
+        }
+        for (i, p) in b.pairs.iter().enumerate() {
+            args.pairs[i] = self.r(*p);
+        }
+        self.go::<e::TwoFluidBlend>(self.nc, &args)
     }
 
     fn two_fluid_transport(&mut self, b: &super::TransportBufs) -> Result<()> {

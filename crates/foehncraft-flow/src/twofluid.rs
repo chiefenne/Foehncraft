@@ -47,7 +47,7 @@
 //! `[solver] outer_iterations` couple the phases.
 
 use crate::device::{
-    Buf, Buf3, EliminateBufs, EliminatePhase, Lsq, Mask, MaterialBufs, TransportBufs,
+    BlendBufs, Buf, Buf3, EliminateBufs, EliminatePhase, Lsq, Mask, MaterialBufs, TransportBufs,
     TransportPhase, TwoFluidBufs, TwoFluidOp, VofBufs, VofOp,
 };
 use crate::diag::{self, Diagnostic};
@@ -224,6 +224,42 @@ pub struct Dispersed {
     pub bubble_viscosity: Option<f64>,
 }
 
+/// `[two_fluid.blending]` (MP5e): every phase is the continuous one where
+/// its fraction is high. A phase of a fraction below `continuous_start`
+/// is dispersed, from `continuous_full` on it is the continuous phase of
+/// the cell, and between its share moves smoothly; the drag of each pair
+/// of phases blends the laws of either dispersed in the other by these
+/// shares (the liquid as droplets of `liquid_diameter` in a phase), so a
+/// layer packed with gas carries liquid droplets in place of bubbles. The
+/// other forces of bubbles in the liquid (lift, wall force, turbulent
+/// dispersion, bubble-induced viscosity, virtual mass) act with the
+/// liquid's share.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BlendingSection {
+    /// The droplet diameter of the liquid where it is dispersed in
+    /// another phase (m).
+    pub liquid_diameter: f64,
+    /// The fraction from which a phase begins to be continuous (default
+    /// 0.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuous_start: Option<f64>,
+    /// The fraction from which a phase is the continuous phase of the cell
+    /// alone (default 0.7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuous_full: Option<f64>,
+}
+
+impl BlendingSection {
+    /// The fractions (start, full) of the blending.
+    pub fn range(&self) -> (f64, f64) {
+        (
+            self.continuous_start.unwrap_or(0.3),
+            self.continuous_full.unwrap_or(0.7),
+        )
+    }
+}
+
 /// `[two_fluid]`: bubbles or droplets dispersed in the liquid of `[fluid]`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -279,6 +315,11 @@ pub struct TwoFluidSection {
     /// liquid (default 0: none; 0.5 for spheres; MP5a).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub virtual_mass: Option<f64>,
+    /// The blending of the continuous phase by the fractions (MP5e):
+    /// where a dispersed phase packs, it becomes the continuous phase and
+    /// the liquid droplets in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blending: Option<BlendingSection>,
     /// Boiling at heated walls with the energy equations of both phases
     /// (MP4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -528,6 +569,27 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             ));
         }
     }
+    if let Some(b) = &t.blending {
+        let (a0, a1) = b.range();
+        if !(b.liquid_diameter > 0.0 && b.liquid_diameter.is_finite()) {
+            return Err(bad(
+                "two_fluid.blending.liquid_diameter",
+                format!(
+                    "[two_fluid.blending] liquid_diameter {} must be > 0",
+                    b.liquid_diameter
+                ),
+            ));
+        }
+        if !(0.0 <= a0 && a0 < a1 && a1 <= 1.0) {
+            return Err(bad(
+                "two_fluid.blending.continuous_start",
+                format!(
+                    "[two_fluid.blending] continuous_start {a0} and continuous_full {a1} must \
+                     satisfy 0 <= start < full <= 1"
+                ),
+            ));
+        }
+    }
     let mut no = Vec::new();
     match &case.time {
         None => no.push("a steady case (the two-fluid model needs [time])"),
@@ -686,6 +748,15 @@ pub struct Totals {
     /// [`TOTAL_MAX`] (m³, more than one phase).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub sum_clipped_volume: f64,
+    /// The volume of the cells where the liquid is no longer the
+    /// continuous phase, its share below one half (m³; MP5e,
+    /// `[two_fluid.blending]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liquid_dispersed_volume: Option<f64>,
+    /// The smallest continuity share of the liquid after the last step
+    /// (MP5e).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liquid_share_min: Option<f64>,
     /// The boiling (MP4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boiling: Option<BoilingTotals>,
@@ -696,8 +767,9 @@ fn is_zero(x: &f64) -> bool {
 }
 
 /// The header of `two_fluid.csv` (`boiling`: with the columns of MP4;
-/// `names`: the phases when there are several, MP5).
-pub fn csv_head(boiling: bool, names: &[String]) -> String {
+/// `names`: the phases when there are several, MP5; `blending`: the
+/// columns of MP5e).
+pub fn csv_head(boiling: bool, names: &[String], blending: bool) -> String {
     let mut h = String::from(
         "step,time,volume,volume_out,clipped,substeps,dispersion_iterations,alpha_min,alpha_max,\
          gas_residual",
@@ -707,6 +779,9 @@ pub fn csv_head(boiling: bool, names: &[String]) -> String {
         for n in names {
             h.push_str(&format!(",volume_{n},alpha_max_{n}"));
         }
+    }
+    if blending {
+        h.push_str(",liquid_dispersed_volume,liquid_share_min");
     }
     if boiling {
         h.push_str(
@@ -752,9 +827,42 @@ struct Disp {
     disp: Buf,
     /// The dispersion conductance of the α equation per face (D354).
     td: Buf,
+    /// The continuity share of the phase per cell (MP5e blending).
+    share: Option<Buf>,
+    /// The drag of the phase's rows with the liquid and every other
+    /// dispersed phase, K V + Σ_m K_km V (MP5e, several phases).
+    kv_row: Option<Buf>,
+    /// The velocity of the phase at the start of the outer iteration: the
+    /// lagged velocity of the drag between dispersed phases (MP5e).
+    u_lag: Option<Buf3>,
     alpha_host: Vec<f64>,
     velocity: [Vec<f64>; 3],
     totals: PhaseTotals,
+}
+
+/// The blending of the continuous phases (MP5e, `[two_fluid.blending]`).
+#[derive(Debug, Clone)]
+struct Blend {
+    /// The fractions from which a phase begins to be and is fully
+    /// continuous.
+    start: f64,
+    full: f64,
+    /// The liquid's continuity share per cell and per face (upwind of the
+    /// liquid's flux, the inflow's share at the inflows).
+    share_l: Buf,
+    share_lf: Buf,
+    /// The liquid's share of the inflow per boundary face.
+    share_b: Buf,
+    /// α_l s_l per cell and α_l,f s_l,f per face: the liquid fraction of
+    /// the virtual mass, which acts between bubbles and a continuous
+    /// liquid.
+    vm_al: Buf,
+    vm_alf: Buf,
+    /// K V of each pair of dispersed phases (`k::pair_index`; several
+    /// phases).
+    pairs: Vec<Buf>,
+    /// The liquid's share per cell of the end of the last step (host).
+    share_host: Vec<f64>,
 }
 
 /// The wall-clock seconds of the parts of the two-fluid steps of a run
@@ -868,6 +976,13 @@ pub struct TwoFluid {
     volume: Vec<f64>,
     /// The boiling (MP4).
     boil: Option<Box<boiling::Boil>>,
+    /// The blending of the continuous phases (MP5e).
+    blend: Option<Blend>,
+    /// The hydrostatic rows of the walls that are not parallel to gravity
+    /// (MP5e): per cell −Σ w_f (g·r̃_f) over its wall and symmetry faces,
+    /// and a cell buffer for ρ_mix − ρ_l; `None` where every such face is
+    /// parallel to gravity ([`wall_rows`]).
+    wall_hydro: Option<(Buf3, Buf)>,
     /// The totals.
     pub totals: Totals,
     /// The seconds of the parts of the steps.
@@ -941,6 +1056,7 @@ impl TwoFluid {
                     .bubble_viscosity
                     .unwrap_or(if turbulent { 0.6 } else { 0.0 }),
                 alpha_min: 1e-6,
+                d_l: t.blending.as_ref().map_or(0.0, |b| b.liquid_diameter),
             })
             .collect())
     }
@@ -973,6 +1089,9 @@ impl TwoFluid {
             for p in &t.phases {
                 r.push_str(&format!(",{:e},{:e}", p.volume, p.alpha_range[1]));
             }
+        }
+        if let (Some(v), Some(s)) = (t.liquid_dispersed_volume, t.liquid_share_min) {
+            r.push_str(&format!(",{v:e},{s:e}"));
         }
         if let Some(b) = &t.boiling {
             r.push_str(&format!(
@@ -1473,6 +1592,64 @@ impl TwoFluid {
         Ok(())
     }
 
+    /// The continuity shares of all phases and the drag between dispersed
+    /// phases of the current fields (MP5e; nothing without blending), at
+    /// the first outer iteration of a step, as the other cell arrays: the
+    /// liquid's share per cell and per face, its virtual-mass fractions
+    /// α_l s_l, and K V of each pair of dispersed phases.
+    fn blend_shares(&self, fl: &mut Flow) -> Result<()> {
+        let Some(b) = &self.blend else {
+            return Ok(());
+        };
+        let lm = fl.f.mass_flux;
+        let dev = fl.dev.as_mut();
+        dev.two_fluid_blend(&BlendBufs {
+            alpha: self.disp.iter().map(|d| d.ph.alpha).collect(),
+            u: self.disp.iter().map(|d| d.f.u).collect(),
+            k: self.disp.iter().map(|d| d.k).collect(),
+            start: b.start,
+            full: b.full,
+            share: self
+                .disp
+                .iter()
+                .map(|d| d.share.context("the share of a dispersed phase"))
+                .collect::<Result<_>>()?,
+            share_l: b.share_l,
+            pairs: b.pairs.clone(),
+        })?;
+        // the face share upwind of the liquid's volume flux
+        dev.lincomb(self.flux, 1.0 / self.liq.rho, lm, 0.0, lm)?;
+        dev.vof(
+            VofOp::Faces,
+            &VofBufs {
+                flux: Some(self.flux),
+                alpha: Some(b.share_l),
+                grad: Some(self.disp[0].grad_alpha),
+                alpha_b: Some(b.share_b),
+                scheme: foehncraft_kernels::vof::SCHEME_UPWIND,
+                dt: 0.0,
+                beta: 1.0,
+                out: Some(b.share_lf),
+                ..Default::default()
+            },
+        )?;
+        dev.product(b.vm_al, 1.0, self.liq.alpha, b.share_l)?;
+        dev.product(b.vm_alf, 1.0, self.liq.alpha_f, b.share_lf)?;
+        Ok(())
+    }
+
+    /// The liquid fraction of the virtual mass per cell: α_l, with the
+    /// blending α_l s_l (MP5e).
+    fn vm_al(&self) -> Buf {
+        self.blend.as_ref().map_or(self.liq.alpha, |b| b.vm_al)
+    }
+
+    /// The liquid fraction of the virtual mass per face (as
+    /// [`Self::vm_al`]).
+    fn vm_alf(&self) -> Buf {
+        self.blend.as_ref().map_or(self.liq.alpha_f, |b| b.vm_alf)
+    }
+
     /// The interphase arrays of the current fields: K V, the lift and wall
     /// forces, μ_BIT, D, the cell forces b_k and the face arrays of every
     /// dispersed phase against the liquid, and the sums the liquid takes.
@@ -1486,10 +1663,14 @@ impl TwoFluid {
     /// With the drag linear in the step the partial elimination is exact.
     /// The face arrays follow μ_t in every iteration.
     fn interphase(&self, fl: &mut Flow, first: bool) -> Result<()> {
+        if first {
+            self.blend_shares(fl)?;
+        }
         let nu_t = fl.turbulence.as_ref().map(|t| t.nu_t_buf());
         let lf = fl.f;
         let several = self.disp.len() > 1;
         let tot = several.then_some(self.alpha_tot);
+        let share_l = self.blend.as_ref().map(|b| b.share_l);
         let dev = fl.dev.as_mut();
         for (i, d) in self.disp.iter().enumerate() {
             if first {
@@ -1528,6 +1709,8 @@ impl TwoFluid {
                         } else {
                             None
                         },
+                        share_l,
+                        share_g: d.share,
                         ..Default::default()
                     },
                     &d.k,
@@ -1539,12 +1722,42 @@ impl TwoFluid {
                 }
             }
         }
+        // the hydrostatic rows of the walls (MP5e): each phase's cell force
+        // takes (ρ_mix − ρ_l) times the part of g that the zero-gradient
+        // rows of the walls leave out of the pressure gradient
+        if let (Some((h, ex)), true) = (self.wall_hydro, first) {
+            dev.fill(ex, 0.0)?;
+            for d in &self.disp {
+                dev.lincomb(ex, 1.0, ex, d.k.rho_g - d.k.rho_l, d.ph.alpha)?;
+            }
+            let bodies =
+                std::iter::once(self.liq.mat.body).chain(self.disp.iter().map(|d| d.ph.mat.body));
+            for body in bodies {
+                for (b, hc) in body.all().into_iter().zip(h.all()) {
+                    dev.product(self.tmp, 1.0, ex, hc)?;
+                    dev.lincomb(b, 1.0, b, 1.0, self.tmp)?;
+                }
+            }
+        }
         if several && first {
             dev.copy(self.disp[0].kv, self.kv_sum)?;
             dev.copy(self.disp[0].mu_bit, self.mu_bit_sum)?;
             for d in &self.disp[1..] {
                 dev.lincomb(self.kv_sum, 1.0, self.kv_sum, 1.0, d.kv)?;
                 dev.lincomb(self.mu_bit_sum, 1.0, self.mu_bit_sum, 1.0, d.mu_bit)?;
+            }
+            // (MP5e: the rows of a dispersed phase carry its drag with the
+            // liquid and with every other dispersed phase)
+            if let Some(b) = self.blend.as_ref().filter(|b| !b.pairs.is_empty()) {
+                let np = self.disp.len();
+                for (i, d) in self.disp.iter().enumerate() {
+                    let Some(row) = d.kv_row else { continue };
+                    dev.copy(d.kv, row)?;
+                    for m in (0..np).filter(|&m| m != i) {
+                        let q = b.pairs[k::pair_index(np, i.min(m), i.max(m))];
+                        dev.lincomb(row, 1.0, row, 1.0, q)?;
+                    }
+                }
             }
         }
         let bit = if several {
@@ -1573,6 +1786,7 @@ impl TwoFluid {
                     off_g: Some(d.ph.mat.jump),
                     off_l: Some(off_l),
                     td: Some(d.td),
+                    share_l,
                     ..Default::default()
                 },
                 &d.k,
@@ -1661,18 +1875,28 @@ impl TwoFluid {
                 match which {
                     Some(_) => {
                         let fac = vm * self.liq.rho / ph.rho;
-                        dev.product(self.flux, fac, ph.conv, self.liq.alpha_f)?;
+                        dev.product(self.flux, fac, ph.conv, self.vm_alf())?;
                         dev.lincomb(ph.conv, 1.0, ph.conv, 1.0, self.flux)?;
                     }
-                    None => {
-                        dev.product(self.flux, vm, ph.conv, self.tmp_f)?;
-                        dev.lincomb(ph.conv, 1.0 + vm, ph.conv, -1.0, self.flux)?;
-                    }
+                    None => match &self.blend {
+                        None => {
+                            dev.product(self.flux, vm, ph.conv, self.tmp_f)?;
+                            dev.lincomb(ph.conv, 1.0 + vm, ph.conv, -1.0, self.flux)?;
+                        }
+                        // (the liquid's added inertia C_VM α_d s_l with the
+                        // liquid's share on the face)
+                        Some(b) => {
+                            dev.product(self.flux, vm, ph.conv, self.tmp_f)?;
+                            dev.lincomb(self.flux, vm, ph.conv, -1.0, self.flux)?;
+                            dev.product(self.flux, 1.0, self.flux, b.share_lf)?;
+                            dev.lincomb(ph.conv, 1.0, ph.conv, 1.0, self.flux)?;
+                        }
+                    },
                 }
             }
             dev.net_outflow(ph.conv, self.tmp)?;
             let kv = match which {
-                Some(i) => self.disp[i].kv,
+                Some(i) => self.disp[i].kv_row.unwrap_or(self.disp[i].kv),
                 None if self.disp.len() == 1 => self.disp[0].kv,
                 None => self.kv_sum,
             };
@@ -1702,6 +1926,21 @@ impl TwoFluid {
                     for ((s, u), q) in ph.src.all().into_iter().zip(dd.f.u.all()).zip(dd.fv.all()) {
                         dev.product(s, 1.0, dd.kv, u)?;
                         dev.lincomb(s, 1.0, s, 1.0, q)?;
+                    }
+                    // (MP5e: the drag of the other dispersed phases with
+                    // their velocities of the start of the outer iteration)
+                    if let Some(b) = self.blend.as_ref().filter(|b| !b.pairs.is_empty()) {
+                        let np = self.disp.len();
+                        for (m, dm) in self.disp.iter().enumerate() {
+                            let Some(ul) = dm.u_lag.filter(|_| m != i) else {
+                                continue;
+                            };
+                            let q = b.pairs[k::pair_index(np, i.min(m), i.max(m))];
+                            for (s, u) in ph.src.all().into_iter().zip(ul.all()) {
+                                dev.product(self.tmp, 1.0, q, u)?;
+                                dev.lincomb(s, 1.0, s, 1.0, self.tmp)?;
+                            }
+                        }
                     }
                 }
                 None => {
@@ -1770,7 +2009,7 @@ impl TwoFluid {
                     } else {
                         self.alpha_tot
                     };
-                    dev.product(self.work, vm * self.liq.rho / dt, tot, self.liq.alpha)?;
+                    dev.product(self.work, vm * self.liq.rho / dt, tot, self.vm_al())?;
                     dev.product(self.work, 1.0, self.work, self.vol)?;
                 }
             }
@@ -1839,19 +2078,19 @@ impl TwoFluid {
                 let ph = dd.ph;
                 // (the liquid's fields are swapped into the phase's slot)
                 dev.product(self.tmp, vm * rl / ph.rho, ph.mat.rho, self.vol)?;
-                dev.product(self.tmp, 1.0, self.tmp, self.liq.alpha)?;
+                dev.product(self.tmp, 1.0, self.tmp, self.vm_al())?;
                 add(dev, ph.src, dd.f.u, self.liq.u_old, &dd.f.grad_u)?;
                 // (the coupling M V/Δt of the two time terms for the
                 // elimination)
                 dev.lincomb(dd.kv_vm, 1.0 / dt, self.tmp, 0.0, self.tmp)?;
-                dev.product(self.work, vm * rl / ph.rho, ph.mat.rho, self.liq.alpha)?;
+                dev.product(self.work, vm * rl / ph.rho, ph.mat.rho, self.vm_al())?;
                 dev.lincomb(d.rho, 1.0, ph.mat.rho, 1.0, self.work)?;
             }
             None => {
                 let ph = self.liq;
                 for dd in &self.disp {
                     dev.product(self.tmp, vm * rl / dd.ph.rho, dd.ph.mat.rho, self.vol)?;
-                    dev.product(self.tmp, 1.0, self.tmp, ph.alpha)?;
+                    dev.product(self.tmp, 1.0, self.tmp, self.vm_al())?;
                     add(dev, ph.src, dd.f.u, dd.ph.u_old, &dd.f.grad_u)?;
                 }
                 let tot = if self.disp.len() == 1 {
@@ -1859,7 +2098,7 @@ impl TwoFluid {
                 } else {
                     self.alpha_tot
                 };
-                dev.product(self.work, vm * rl, tot, ph.alpha)?;
+                dev.product(self.work, vm * rl, tot, self.vm_al())?;
                 dev.lincomb(d.rho, 1.0, ph.mat.rho, 1.0, self.work)?;
             }
         }
@@ -1966,7 +2205,11 @@ impl TwoFluid {
         }
         let q = dev.download(self.mv)?;
         let qb = &q[fl.disc.n_interior..];
-        let big = 0.5 * qb.iter().map(|x| x.abs()).exact_sum();
+        // (a closed vessel, MP5e: the walls carry round-off only, so the
+        // scale is at least 10⁻¹² of the volume flux through the interior
+        // faces; any case with an inflow keeps its own)
+        let inner = 0.5 * q[..fl.disc.n_interior].iter().map(|x| x.abs()).exact_sum();
+        let big = (0.5 * qb.iter().map(|x| x.abs()).exact_sum()).max(1e-12 * inner);
         // (the volume the phase change makes leaves too, MP4)
         let made = match &self.boil {
             Some(b) => -dev.download(b.source())?.into_iter().exact_sum(),
@@ -1977,10 +2220,29 @@ impl TwoFluid {
         } else {
             0.0
         });
+        // the blending (MP5e): the liquid's share and the volume where the
+        // liquid is the dispersed phase
+        if let Some(b) = &mut self.blend {
+            b.share_host = dev.download(b.share_l)?;
+            let lo = b.share_host.iter().copied().fold(f64::INFINITY, f64::min);
+            self.totals.liquid_share_min = Some(lo);
+            self.totals.liquid_dispersed_volume = Some(
+                b.share_host
+                    .iter()
+                    .zip(&self.volume)
+                    .filter(|(s, _)| **s < 0.5)
+                    .map(|(_, v)| *v)
+                    .exact_sum(),
+            );
+        }
         fl.phys.vof_alpha = Some(std::sync::Arc::new(self.alpha_host.clone()));
+        let share = self
+            .blend
+            .as_ref()
+            .map(|b| ("liquid_continuous_share".to_string(), b.share_host.clone()));
         if n == 1 {
             fl.phys.gas_velocity = Some(std::sync::Arc::new(self.gas_velocity.clone()));
-            fl.phys.phase_fields = None;
+            fl.phys.phase_fields = share.map(|s| std::sync::Arc::new(vec![s]));
         } else {
             fl.phys.gas_velocity = None;
             let mut v = Vec::new();
@@ -1990,12 +2252,65 @@ impl TwoFluid {
                     v.push((format!("{}_velocity_{x}", d.name), d.velocity[c].clone()));
                 }
             }
+            v.extend(share);
             fl.phys.phase_fields = Some(std::sync::Arc::new(v));
         }
         boiling::download(fl, self)?;
         self.totals.boiling = self.boil.as_ref().map(|b| b.totals.clone());
         Ok(())
     }
+}
+
+/// The hydrostatic rows of the walls (MP5e). The least-squares gradient
+/// of the pressure takes a zero normal gradient at walls and symmetry
+/// planes (their stencil point projected on the normal, r̃ = (r·n̂) n̂), so
+/// in a fluid at rest the gradient of a cell at a wall that is not
+/// parallel to gravity misses the part −Σ_f w_f ((ρ_mix − ρ_l) g·r̃_f) of
+/// those rows (with the pressure p_rgh of the liquid's density). A layer
+/// of a lighter phase under a ceiling then feels half its buoyancy against
+/// the wall: the oil at the lid of the settling box moved at 0.24 m/s into
+/// the wall. Per cell the vector −Σ_f w_f (g·r̃_f) over those faces; the
+/// cell force of every phase takes it times ρ_mix − ρ_l, so that
+/// ∇p − b_k is zero in a layer at rest at any wall. `None` where every
+/// such face is parallel to gravity (|g·n̂| ≤ 10⁻⁶ |g|: the walls of a
+/// vertical pipe or column), which leaves those runs as before bit for
+/// bit.
+fn wall_rows(fl: &Flow, geo: &Geometry, g: [f64; 3]) -> Option<[Vec<f64>; 3]> {
+    let (nc, ni) = (fl.disc.n_cells, fl.disc.n_interior);
+    let gl = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+    let mut h = [vec![0.0; nc], vec![0.0; nc], vec![0.0; nc]];
+    let mut any = false;
+    for c in 0..nc {
+        let (lo, hi) = (
+            fl.disc.cell_ptr[c] as usize,
+            fl.disc.cell_ptr[c + 1] as usize,
+        );
+        for e in lo..hi {
+            let (f, _) = foehncraft_kernels::unpack_face(fl.disc.cell_faces[e]);
+            if f < ni || fl.bc.p_zero_gradient.get(f - ni).copied().unwrap_or(0.0) == 0.0 {
+                continue;
+            }
+            let s = geo.face_area[f];
+            let a = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+            if a == 0.0 {
+                continue;
+            }
+            let n = [s[0] / a, s[1] / a, s[2] / a];
+            let gn = g[0] * n[0] + g[1] * n[1] + g[2] * n[2];
+            if gn.abs() <= 1e-6 * gl {
+                continue;
+            }
+            let (x, p) = (geo.face_centroid[f], geo.cell_centroid[c]);
+            let rn = (x[0] - p[0]) * n[0] + (x[1] - p[1]) * n[1] + (x[2] - p[2]) * n[2];
+            let jump = rn * gn;
+            let w = [fl.lsq_p.x[e], fl.lsq_p.y[e], fl.lsq_p.z[e]];
+            for (hc, wc) in h.iter_mut().zip(w) {
+                hc[c] -= wc * jump;
+            }
+            any = true;
+        }
+    }
+    any.then_some(h)
 }
 
 /// Attaches `[two_fluid]` of `case` to the flow (after the start fields
@@ -2083,6 +2398,7 @@ pub fn attach(
     for _ in 0..np {
         slots.push(fl.phase_slot()?);
     }
+    let hydro = wall_rows(fl, geo, kc.g);
     let lf = fl.f;
     let dev = fl.dev.as_mut();
     // the device material buffers with a cell force and offsets
@@ -2211,6 +2527,8 @@ pub fn attach(
         }
         let td = face(dev)?;
         dev.fill(td, 0.0)?;
+        let blend = sec.blending.is_some();
+        let pairs = blend && np > 1;
         disp.push(Disp {
             name: g.name.clone(),
             k: *kp,
@@ -2230,6 +2548,9 @@ pub fn attach(
             mu_bit: cell(dev)?,
             disp: cell(dev)?,
             td,
+            share: if blend { Some(cell(dev)?) } else { None },
+            kv_row: if pairs { Some(cell(dev)?) } else { None },
+            u_lag: if pairs { Some(cell3(dev)?) } else { None },
             alpha_host: vec![g.initial; nc],
             velocity: [Vec::new(), Vec::new(), Vec::new()],
             totals: PhaseTotals {
@@ -2239,6 +2560,53 @@ pub fn attach(
         });
     }
     let a0: f64 = specs.iter().map(|g| g.initial).sum();
+    // the blending (MP5e): the liquid's share of the inflows from their
+    // fractions
+    let blend = match &sec.blending {
+        None => None,
+        Some(b) => {
+            let (start, full) = b.range();
+            let sb: Vec<f64> = (0..nb)
+                .map(|fb| {
+                    let mut a = [0.0; k::MAX_DISP];
+                    for (p, x) in a.iter_mut().enumerate().take(np) {
+                        *x = ab[p][fb];
+                    }
+                    if is_in[fb] {
+                        k::blend_shares(np, &a, start, full)[np]
+                    } else {
+                        1.0
+                    }
+                })
+                .collect();
+            let share_b = dev.alloc(nb)?;
+            dev.upload(share_b, &sb)?;
+            let mut pairs = Vec::new();
+            if np > 1 {
+                for _ in 0..np * (np - 1) / 2 {
+                    let q = cell(dev)?;
+                    dev.fill(q, 0.0)?;
+                    pairs.push(q);
+                }
+            }
+            let one = |dev: &mut dyn crate::device::FlowDevice, n: usize| -> Result<Buf> {
+                let x = dev.alloc(n)?;
+                dev.fill(x, 1.0)?;
+                Ok(x)
+            };
+            Some(Blend {
+                start,
+                full,
+                share_l: one(dev, nc)?,
+                share_lf: one(dev, nf)?,
+                share_b,
+                vm_al: cell(dev)?,
+                vm_alf: face(dev)?,
+                pairs,
+                share_host: vec![1.0; nc],
+            })
+        }
+    };
     let tf = TwoFluid {
         section: sec,
         k: kc,
@@ -2268,7 +2636,18 @@ pub fn attach(
         delta: cell(dev)?,
         alpha_chk: cell(dev)?,
         volume,
+        wall_hydro: match hydro {
+            Some(h) => {
+                let b = cell3(dev)?;
+                for (x, v) in b.all().into_iter().zip(&h) {
+                    dev.upload(x, v)?;
+                }
+                Some((b, cell(dev)?))
+            }
+            None => None,
+        },
         boil: None,
+        blend,
         totals: Totals::default(),
         timing: Timing {
             dispersed: vec![0.0; np],
@@ -2559,6 +2938,15 @@ fn step_inner(
         fl.gradients()?;
         tf.interphase(fl, kk == 1)?;
         tf.timing.interphase += clock_loop.elapsed().as_secs_f64();
+        // (MP5e: the velocities of the dispersed phases at the start of
+        // the iteration, which the drag between them lags)
+        for g in &tf.disp {
+            if let Some(ul) = g.u_lag {
+                for (a, b) in g.f.u.all().into_iter().zip(ul.all()) {
+                    fl.dev.copy(a, b)?;
+                }
+            }
+        }
         // the dispersed phases, the liquid lagged
         let mut rg_mom = [0.0_f64; 3];
         for i in 0..np {
@@ -2595,12 +2983,18 @@ fn step_inner(
                     diag: g.w.diag,
                     u: g.f.u,
                     d: [g.w.d, g.w.ds, g.w.dc],
+                    u_lag: g.u_lag,
                 })
                 .collect(),
             diag_l: lw.diag,
             ul: fl.f.u,
             ul_lag: tf.u_lag,
             d_l: [lw.d, lw.ds, lw.dc],
+            pairs: tf
+                .blend
+                .as_ref()
+                .map(|b| b.pairs.clone())
+                .unwrap_or_default(),
         })?;
         for i in 0..np {
             let g = tf.disp[i].ph;
@@ -2786,6 +3180,7 @@ mod tests {
             c_td: 1.0,
             sato: 0.6,
             alpha_min: 1e-6,
+            d_l: 0.0,
         }
     }
 

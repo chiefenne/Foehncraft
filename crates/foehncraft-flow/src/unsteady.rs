@@ -2375,6 +2375,7 @@ fn run_one<F: FnMut(&str)>(
                 .into_iter()
                 .map(|g| g.name)
                 .collect::<Vec<_>>(),
+            case.two_fluid.blending.is_some(),
         );
         Some(History::new(
             out,
