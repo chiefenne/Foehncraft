@@ -766,6 +766,7 @@ fn supported_solver(case: &FlowCase) -> Result<()> {
             "regions (conjugate heat transfer)",
         ),
         (!case.immersed.is_empty(), "immersed bodies"),
+        (case.radiation.is_some(), "thermal radiation ([radiation])"),
         (case.chemistry.is_some(), "chemistry in the cells (SF2b)"),
         (
             case.circuits.is_some(),

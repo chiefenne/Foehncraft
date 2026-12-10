@@ -410,6 +410,20 @@ validated range, one mesh only, …) in its report and its JSON result.
   against the exact 44.226 W/m, and a grey gas slab reaches radiative
   equilibrium with the exact flux to 0.3 %
   ([gallery 380](gallery/radiation.md#radiation-gaps)).
+- **Radiation without solid regions (BFB-3a, D460).** `[radiation]` runs
+  on the flow's own mesh when the case has no solid region: a furnace or
+  flue-gas pass needs no artificial solids. Every wall that bounds the gas
+  takes its `emissivity.<boundary>`, and its net radiative flux joins the
+  wall's own thermal condition, linearised about the wall temperature of
+  the last call and implicit in the wall temperature: a fixed temperature
+  takes it out of the domain, an adiabatic or flux wall heats up until its
+  surface balances, a convection condition or a circuit passes its share
+  to the outside (a contact resistance in front of a convection condition
+  is part of its h). Exact slabs without solids, a convection wall and a
+  flux wall against their surface balance; the flue-gas pass of 384a with
+  its steel wall as a condition against the steel as cells
+  ([gallery 406r](gallery/radiation.md#radiation-single-fluid)). One rank;
+  no moving mesh or second phase with it.
 - **Cost control of coupled radiation (RA1).** `[radiation] error` sets
   the bundles of each call from a target statistical error of the running
   mean, and `max_interval` calls the radiation only when the emission has

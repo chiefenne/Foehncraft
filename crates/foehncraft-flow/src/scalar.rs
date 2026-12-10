@@ -944,6 +944,11 @@ struct EnergyField {
     /// through openings and into walls at a fixed temperature, at the last
     /// radiation call.
     radiation_out: Vec<(String, f64)>,
+    /// The walls of a radiating gas whose heat flow is not fixed by a
+    /// temperature (BFB-3a): per boundary face (face, h_r, c, Q*), the net
+    /// radiative flux into the surface q = c − h_r T_b (W/m²) that joins
+    /// the wall's thermal condition, Q* its power at the last call (W).
+    radiation_walls: Vec<(usize, f64, f64, f64)>,
     /// The heat release of a steady turbulent flame (SF3) linear in the
     /// species: q = A + Σ B_j Y_j per cell (W/m³), with Y_j the current
     /// mass fractions of the species fields `phi` (replaces
@@ -4081,6 +4086,17 @@ impl Scalars {
         }
     }
 
+    /// Sets the radiative flux of the walls whose heat flow is not fixed by
+    /// a temperature (BFB-3a), `(boundary face, h_r, c, Q*)`: q = c − h_r
+    /// T_b (W/m²) adds to the wall's thermal condition from the next
+    /// energy solve, implicit in T_b like a convection condition.
+    pub(crate) fn set_energy_radiation_walls(&mut self, mut v: Vec<(usize, f64, f64, f64)>) {
+        v.sort_by_key(|x| x.0);
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.radiation_walls = v;
+        }
+    }
+
     /// What thermal radiation takes out of the domain by boundary (W, RA1).
     pub(crate) fn energy_radiation_out(&self) -> Vec<(String, f64)> {
         self.fields
@@ -5473,6 +5489,7 @@ impl Scalars {
             reaction_cell: Vec::new(),
             radiation_heat: None,
             radiation_out: Vec::new(),
+            radiation_walls: Vec::new(),
             reaction_linear: None,
             var_rho: None,
             total_energy: None,
@@ -5732,6 +5749,15 @@ fn energy_jumps(
             .cond
             .as_ref()
             .map_or(0.0, |c| c.heat_into(&e.periodic[i].member));
+        // the radiation of the walls with a radiative flux (BFB-3a), at the
+        // temperature of the last radiation call
+        let ni = e.neighbour.len();
+        let q_rad_walls = e
+            .radiation_walls
+            .iter()
+            .filter(|(fb, ..)| e.periodic[i].member.get(e.owner[ni + fb] as usize) == Some(&true))
+            .map(|w| w.3)
+            .exact_sum();
         let p = &mut e.periodic[i];
         let m = dev.gather(conv, &p.hf.faces)?;
         let den = m.iter().copied().exact_sum();
@@ -5748,7 +5774,7 @@ fn energy_jumps(
                 .map(|(_, &q)| q)
                 .exact_sum()
         });
-        p.q = q_if + p.q_walls + q_rad;
+        p.q = q_if + p.q_walls + q_rad + q_rad_walls;
         p.capacity_flow = den;
     }
     // without a fixed temperature the jumps take out exactly the heat of
@@ -6444,7 +6470,7 @@ fn convection_faces(
     xf: &[[f64; 3]],
     t: f64,
 ) -> Result<()> {
-    if !e.conds.iter().any(|c| matches!(c, ECond::Convection(..))) {
+    if e.radiation_walls.is_empty() && !e.conds.iter().any(|c| matches!(c, ECond::Convection(..))) {
         return Ok(());
     }
     let g = dev.download(gamma)?;
@@ -6457,6 +6483,27 @@ fn convection_faces(
             let h = h.at(xf[fb], t);
             a[fb] = kd / (kd + h);
             b[fb] = h * ta.at(xf[fb], t) / (kd + h);
+        }
+    }
+    // the net radiative flux of a wall, q = c − h_r T_b (BFB-3a), in the
+    // surface balance k/d (T_b − T_P) = q_wall(T_b) + c − h_r T_b with the
+    // wall's own condition q_wall: adiabatic 0, a flux q₀, a convection
+    // condition h (T_amb − T_b)
+    for &(fb, h_r, c, _) in &e.radiation_walls {
+        let kd = g[ni + fb] / e.dn[fb];
+        let (h, s) = match &e.conds[fb] {
+            ECond::Temperature(_) => continue,
+            ECond::Zero => (0.0, 0.0),
+            ECond::Flux(v) => (0.0, v.at(xf[fb], t)),
+            ECond::Convection(h, ta) => {
+                let h = h.at(xf[fb], t);
+                (h, h * ta.at(xf[fb], t))
+            }
+        };
+        let den = kd + h + h_r;
+        if den > 0.0 {
+            a[fb] = kd / den;
+            b[fb] = (s + c) / den;
         }
     }
     dev.upload(bc_a, &a)?;
@@ -6549,7 +6596,8 @@ pub fn attach(
     s.add_energy(fl.dev.as_mut(), mesh, geo, &fl.disc, case, &env, transient)?;
     s.add_species(fl.dev.as_mut(), &fl.disc, case, fl.phys.rho)?;
     fl.add_scalars(s);
-    Ok(())
+    // thermal radiation without solid regions (BFB-3a, D460)
+    crate::radiation::OwnMesh::attach(fl, case, mesh, geo)
 }
 
 /// Recomputes the mixture of a species case (SF1) from the current mass

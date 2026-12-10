@@ -1231,6 +1231,9 @@ pub struct Flow {
     /// The energy equation on the full mesh of a conjugate heat transfer
     /// case (stage 7d1): this flow runs on the fluid view.
     pub(crate) cht: Option<Box<crate::cht::Cht>>,
+    /// Thermal radiation of a case without solid regions (BFB-3a, D460):
+    /// the Monte Carlo transport on the flow's own mesh.
+    pub(crate) radiation: Option<Box<crate::radiation::OwnMesh>>,
     /// The turbulence model (stage 6), solved before the scalars.
     pub(crate) turbulence: Option<crate::turbulence::Turbulence>,
     /// The driving of the periodic pairs (D29), one per pair.
@@ -1910,6 +1913,7 @@ impl Flow {
             remediation,
             scalars: None,
             cht: None,
+            radiation: None,
             turbulence: None,
             periodic,
             part_masks,
@@ -3325,6 +3329,13 @@ impl Flow {
                 .turbulence
                 .as_ref()
                 .map(|t| t.scalar_coupling(self.dev.as_ref()));
+            // thermal radiation without solid regions (BFB-3a): the sources
+            // of the running mean into the energy rows before the solve
+            if let Some(mut r) = self.radiation.take() {
+                let u = r.update(self);
+                self.radiation = Some(r);
+                u?;
+            }
             self.solve_scalar_fields(step, res, coupling)?;
         }
         self.refresh_density()?;
