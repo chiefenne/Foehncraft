@@ -82,8 +82,8 @@ def leading(run):
 def main(out, work):
     os.makedirs(out, exist_ok=True)
     shown = [u for u in SHOWN if os.path.isdir(folder(work, u))]
-    fig = plt.figure(figsize=(8.0, 8.1))
-    grid = fig.add_gridspec(len(STEPS) + 1, 2, height_ratios=[1] * len(STEPS) + [1.9], hspace=0.35, wspace=0.08)
+    fig = plt.figure(figsize=(8.0, 8.4))
+    grid = fig.add_gridspec(len(STEPS) + 1, 2, height_ratios=[1] * len(STEPS) + [1.9], hspace=0.48, wspace=0.08)
     image = None
     for j, u in enumerate(shown):
         for i, n in enumerate(STEPS):
@@ -128,6 +128,8 @@ def main(out, work):
         if not os.path.isdir(run):
             continue
         lp = leading(run)
+        if lp.size == 0:
+            continue
         ax.plot(lp[:, 0], lp[:, 1], "o-", color=colour, ms=3, lw=1.5, label=f"U = {u:.2f} m/s (8U/D = {8 * u / 0.004:.0f} 1/s)")
     ax.set_xlabel("time (ms)", fontsize=8)
     ax.set_ylabel("leading point x (mm)", fontsize=8)
@@ -135,7 +137,8 @@ def main(out, work):
     ax.tick_params(labelsize=7)
     ax.grid(alpha=0.3)
     ax.legend(fontsize=7, loc="best")
-    ax.set_title("lean hydrogen (phi 0.5) in a 4 mm tube at 298 K: the criterion's critical wall gradient g_c = S_L^2/(10 alpha) = 705 1/s", fontsize=8)
+    fig.suptitle("lean hydrogen (phi 0.5) in a 4 mm tube at 298 K: the criterion's critical wall gradient g_c = S_L^2/(10 alpha) = 705 1/s",
+                 fontsize=9, y=0.93)
     path = os.path.join(out, "hydrogen_flashback_tube.png")
     fig.savefig(path, dpi=100, bbox_inches="tight")
     plt.close(fig)

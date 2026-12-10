@@ -343,9 +343,11 @@ flashback: lean hydrogen–air (φ 0.5) in a cold 4 mm tube, konnov-h2 in
 every cell with mixture-averaged diffusion, Soret and balanced splitting.
 Numbers: wall gradient 8 U/D within 0.03 %; at the criterion's critical
 bulk velocity 0.35 m/s the flame runs upstream at 0.42 m/s (edge at
-0.6 to 0.8 mm from the wall, about 1.7 S_L against the fresh gas,
-1660 K above the adiabatic 1644 K); at 1.4 m/s it is carried downstream
-at 0.84 m/s; §MID_REQ§ Finding: the criterion with the planar S_L is not
+0.5 to 0.8 mm from the wall, 1.5 to 1.8 S_L against the fresh gas,
+1667 K above the adiabatic 1644 K); at 1.4 m/s it is carried downstream
+at 0.85 m/s; at 0.7 m/s the front stands still at 5.7 mm from 2 to 6 ms,
+so the resolved critical velocity is about 0.7 m/s, twice the criterion's
+(Pe_p ≈ 5). Finding: the criterion with the planar S_L is not
 conservative for lean hydrogen (Lewis number about 0.3: the curved edge
 burns faster than the planar flame), as the literature reports; a
 premixer of lean hydrogen needs a margin well above 1 or a criterion with

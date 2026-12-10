@@ -835,7 +835,7 @@ case in the [catalogue](../cases/flow.md), image by
 <a id="hydrogen-flashback-h7"></a>
 ## hydrogen-flashback-h7. Lean hydrogen flashes back along a cold wall: the critical gradient of Lewis and von Elbe against a flame with chemistry in every cell
 
-<img src="../figures/gallery/hydrogen_flashback_tube.png" alt="§ALT§">
+<img src="../figures/gallery/hydrogen_flashback_tube.png" alt="The lean hydrogen flame in the cold 4 mm tube at 1, 2, 4 and 6 ms, mirrored about the axis and coloured by temperature: at 0.35 m/s, the criterion's critical velocity, the flame curves into the flow and its edges near the wall lead it upstream from 5.4 to 3.3 mm; at 1.4 m/s the flow carries it downstream; below, the leading point over time for 0.35, 0.7 and 1.4 m/s, the 0.7 m/s flame standing still at 5.7 mm" width="761" height="749">
 
 A premixed flame can run upstream into its premixer along a wall, where
 the flow is slow. Stage H7 brings the classic criterion as a field of the
@@ -866,13 +866,16 @@ a flat flame front at 6 mm to start. In this tube the wall gradient is
 
 **What the flame does.** At the criterion's critical velocity the flame
 does not stand still: within 2 ms it curves into the flow, its centre
-falls behind and its edge some 0.6 mm from the wall leads; the edge burns
-at about 1.7 times S_L against the fresh gas and reaches 1660 K, above
+falls behind and its edge 0.5 to 0.8 mm from the wall leads; the edge burns
+at 1.5 to 1.8 times S_L against the fresh gas and reaches 1667 K, above
 the adiabatic 1644 K, because hydrogen diffuses into the curved edge
 faster than heat leaves it (Lewis number about 0.3). The whole flame runs
 upstream at a steady 0.42 m/s. At four times the criterion's gradient
-(1.4 m/s) it is carried downstream at 0.84 m/s. §MID§ The criterion would
-need Pe_p ≈ §PE§ in place of 10 to give this limit: a criterion built on
+(1.4 m/s) it is carried downstream at 0.85 m/s. At twice the criterion's gradient
+(0.7 m/s) the leading point stands still at 5.7 mm from 2 to 6 ms, within
+one cell (0.07 mm): the critical velocity of the resolved flame is about
+0.7 m/s, twice the criterion's. The criterion would
+need Pe_p ≈ 5 in place of 10 to give this limit: a criterion built on
 the planar speed S_L is not conservative for lean hydrogen. This is the
 known trouble of the criterion with hydrogen; the literature finds Lewis
 number and stretch effects at the flame's leading edge that S_L does not
@@ -882,7 +885,7 @@ graphical only in the sources we could read.
 
 **Use it.** For a premixer: the cold flow with `derived = ["flashback"]`
 and g_c from the flamelet, the walls coloured by the margin, and for lean
-hydrogen a margin well above 1 (here the flame needed §FACTOR§ times the
+hydrogen a margin well above 1 (here the flame needed twice the
 criterion's gradient). Turbulent boundary layers need higher gradients
 still (Fine 1957, NACA TN 3977: about three times the laminar ones for
 hydrogen): give the critical gradient directly there.
