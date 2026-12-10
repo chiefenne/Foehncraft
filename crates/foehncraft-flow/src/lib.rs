@@ -117,3 +117,4 @@ pub mod uncertainty;
 pub mod unsteady;
 pub mod vof;
 pub mod water_walls;
+pub mod wedge_swirl;

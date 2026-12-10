@@ -1264,6 +1264,9 @@ pub struct Flow {
     pub(crate) frames: Option<crate::frame::Frames>,
     /// The porous regions (D270), if any.
     pub(crate) porous: Option<crate::porous::Porous>,
+    /// The swirl terms of an axisymmetric wedge (D469), if the case has
+    /// wedge planes.
+    pub(crate) wedge_swirl: Option<crate::wedge_swirl::WedgeSwirl>,
     /// The momentum sources of a two-way coupled spray in the current
     /// outer iteration (SP2, D250), if any.
     pub(crate) spray_momentum: Option<crate::spray::MomentumSource>,
@@ -1923,6 +1926,7 @@ impl Flow {
             pseudo_speed: None,
             frames: None,
             porous: None,
+            wedge_swirl: None,
             spray_momentum: None,
             spray_mass: None,
             fog_mass: None,
@@ -2641,14 +2645,18 @@ impl Flow {
         }
         // the all-speed form (step 33, stage AS3): total conditions,
         // supersonic outflow, non-reflecting boundaries
-        self.compressible_boundaries()
+        self.compressible_boundaries()?;
+        // swirl through the planes of a wedge (D469)
+        self.wedge_swirl_boundaries()
     }
 
     /// Step 2: gradients and limiters.
     pub fn gradients(&mut self) -> Result<()> {
         let f = self.f;
+        // (swirl in a wedge: the turned image on the wedge planes, D469)
+        let gub = self.gradient_ub();
         for i in 0..3 {
-            let (u, ub) = (f.u.all()[i], f.ub.all()[i]);
+            let (u, ub) = (f.u.all()[i], gub.all()[i]);
             self.dev
                 .gradient(Lsq::Velocity, u, Mask::Velocity, ub, f.grad_u[i])?;
         }
@@ -2688,7 +2696,7 @@ impl Flow {
         };
         let kk = s.momentum.limiter_k;
         for i in 0..3 {
-            let (u, ub, psi) = (f.u.all()[i], f.ub.all()[i], f.psi.all()[i]);
+            let (u, ub, psi) = (f.u.all()[i], gub.all()[i], f.psi.all()[i]);
             let eps2 = match lim {
                 LimiterKind::VenkatakrishnanWang => {
                     let (mn, mx) = self.dev.min_max(u)?;
@@ -2765,6 +2773,7 @@ impl Flow {
         }
         self.add_coriolis()?;
         self.add_porous(alpha, theta)?;
+        self.add_wedge_swirl(alpha, theta)?;
         self.add_spray_momentum(alpha, theta)?;
         let alg = self.settings.algorithm(self.transient);
         if alg == Algorithm::Simple
@@ -2879,6 +2888,8 @@ impl Flow {
             self.dev.lincomb(w.defect, 1.0, w.defect, 1.0, src)?;
         }
         self.dev.throughflow(m, w.through)?;
+        // the swirl through the wedge planes (D469)
+        self.wedge_swirl_throughflow(w.through)?;
         let d = self.dev.sum_sq(w.defect)?.sqrt();
         let t = self.dev.sum_sq(w.through)?.sqrt();
         Ok(d / t.max(f64::MIN_POSITIVE))
@@ -3188,7 +3199,8 @@ impl Flow {
     /// pressure correction.
     pub fn add_turbulence(&mut self, mut t: crate::turbulence::Turbulence) -> Result<()> {
         let f = self.f;
-        t.start(self.dev.as_mut(), f.u, f.ub, &self.bc)?;
+        let gub = self.gradient_ub();
+        t.start(self.dev.as_mut(), f.u, gub, &self.bc)?;
         self.turbulence = Some(t);
         Ok(())
     }
@@ -3275,12 +3287,13 @@ impl Flow {
             return Ok(());
         }
         let conv = self.convecting_flux()?;
+        let gub = self.gradient_ub();
         let Some(t) = self.turbulence.as_mut() else {
             return Ok(());
         };
         let tm = Instant::now();
         let f = self.f;
-        res.turbulence = t.solve(self.dev.as_mut(), f.u, f.ub, conv, f.grad_p, &self.bc, step)?;
+        res.turbulence = t.solve(self.dev.as_mut(), f.u, gub, conv, f.grad_p, &self.bc, step)?;
         self.dev.sync()?;
         self.timings.turbulence += tm.elapsed().as_secs_f64();
         if !res.finite() {

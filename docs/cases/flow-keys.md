@@ -156,7 +156,8 @@ Transient cases (stage 5):
 | `verification.evaluation_start` | half the run | start of the evaluation window of 2D-2 (s) |
 | `analytic.type = "taylor-green"` | | the decaying Taylor–Green vortex with `velocity` U (1), `length` L (1, the period) and `pressure` p₀ (0) |
 | `analytic.type = "uniform"` | | uniform flow with `velocity` ([1, 0, 0]), `pressure` (0) and `length` (1, for the Reynolds number): exact between slip walls |
-| `analytic.type = "taylor-couette"` | | laminar Taylor–Couette flow between coaxial cylinders about the z axis with `inner_radius` r₁ (0.05), `outer_radius` r₂ (0.10), `inner_omega` ω₁ (1) and `outer_omega` ω₂ (0): u_θ = A r + B/r; the pressure is known up to a constant, so the error compares the volume means |
+| `analytic.type = "taylor-couette"` | | laminar Taylor–Couette flow between coaxial cylinders about the z axis (or `axis`, a unit vector through the origin: [1, 0, 0] for a wedge, D469) with `inner_radius` r₁ (0.05), `outer_radius` r₂ (0.10; r₁ = 0 for a turning pipe), `inner_omega` ω₁ (1) and `outer_omega` ω₂ (0): u_θ = A r + B/r; the pressure is known up to a constant, so the error compares the volume means |
+| `analytic.type = "swirling-outflow"` | | swirling flow out of a cylinder about the `axis` ([1, 0, 0]), D469: from `inner_radius` r₁ (0.05) at `radial_velocity` U₁ with the swirl `swirl` W₁ (both required) to an outlet at `outer_radius` r₂ (0.10) with `pressure_outlet` (0): u_r = U₁ r₁/r, w = A/r + B r^m with m = 1 + r₁U₁/ν, w(r₁) = W₁ and ∂w/∂r = 0 at r₂; the pressure follows ∂p/∂r = ρ (w²/r + u_r²/r) |
 | `analytic.type = "pipe-poiseuille"` | | Hagen–Poiseuille flow along the x axis with `radius` R (1), `mean_velocity` (1), `x_outlet` (1) and `pressure_outlet` (0) |
 
 Built-in cylinder mesh `[mesh.cylinder]` (D34; boundaries `inlet`, `outlet`,
@@ -421,7 +422,29 @@ an edge on the axis and there is no axis boundary. `zmin` and `zmax` are the
 wedge planes and take `type = "wedge"`. The faces are planar, so a wedge
 of θ is a slice of a pipe whose section is a polygon of 360°/θ sides: the
 result differs from the axisymmetric one by about θ²/8 (1e-3 at 5°); the
-check warns above 10° (BC024).
+check warns above 10° (BC024). `[mesh] wedge = θ` revolves the mesh of a
+file the same way (a 2D SU2 file extruded by `thickness`, y ≥ 0 the
+radius; a marker on the axis disappears).
+
+**Swirl in a wedge** (D469). A wedge carries a swirl, a velocity w about
+the axis, when the start velocity, a prescribed velocity (an inlet, a
+moving wall) or a turning frame has a part along e_θ. Each wedge plane
+then takes the image of its cell turned by the wedge angle in place of
+its mirror: that image gives the face velocity of the gradients (the
+shear ∂w/∂r and the production of turbulence by it) and the viscous flux
+through the plane (the hoop stresses), and the cells get the centrifugal
+and Coriolis terms ρ w/r (w e_r − u_r e_θ). The planes still carry no
+mass. Give the swirl in Cartesian components, about the x axis for
+example `velocity = [u, "-w*z/sqrt(y^2 + z^2)", "w*y/sqrt(y^2 + z^2)"]`.
+The turned image differences the swirl over the wedge angle, an error of
+order θ² of the hoop terms: about 1e-3 of the swirl at 5°, 4e-5 at 1°
+([swirling outflow](../../examples/cases/flow/swirling_outflow_wedge.toml),
+second order to 1e-5 with 1°). The swirl has no pressure to couple it
+across a laminar gap, so at low Reynolds numbers it spreads by viscosity
+alone, slowly with the momentum relaxation 0.8: the laminar verification
+cases take 0.98. A sector of several cells in the angle is refused with
+swirl (give it periodic sides). A wedge without swirl gives the numbers
+of before, bit for bit.
 
 Inlets also take the turbulence values of the
 [turbulence models](#turbulence-d129d139): `turbulence_intensity` with

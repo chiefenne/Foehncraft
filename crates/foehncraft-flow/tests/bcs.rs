@@ -287,3 +287,27 @@ fn checks_of_the_new_conditions() {
     let (ok, all) = check_lines(&parse(&wide));
     assert!(ok && all.contains("BC024"), "{all}");
 }
+
+/// Swirl in a wedge (D469) refuses the curvature correction of SST and the
+/// QCR: both take the gradient of a tensor with a zero normal gradient at
+/// the wedge planes, and with swirl its components turn with the angle.
+#[test]
+fn wedge_swirl_refuses_tensor_gradients() {
+    for (key, value) in [("curvature_correction", "true"), ("qcr", "\"qcr2000\"")] {
+        let t = text("rotating_pipe_wedge.toml")
+            .replace(
+                "[flow]\nconvection = true",
+                &format!("[flow]\nconvection = true\n\n[turbulence]\nmodel = \"k-omega-sst\"\n{key} = {value}"),
+            )
+            .replace("levels = [0, 1, 2]\nexpected_order = [1.8, 2.6]\n", "")
+            .replace("max_iterations = 3000", "max_iterations = 3");
+        let dir = out(&format!("swirl_{key}"));
+        let err = run(&parse(&t), "swirl_tensor", &dir, |_| {}).expect_err("refused");
+        let _ = std::fs::remove_dir_all(&dir);
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains(&format!("turbulence.{key} in a wedge with swirl")),
+            "{msg}"
+        );
+    }
+}

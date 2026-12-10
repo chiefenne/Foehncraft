@@ -3363,6 +3363,20 @@ impl Turbulence {
         dev.explicit_stress_faces(q.tau, Some(q.gtau), bf)
     }
 
+    /// The curvature correction or the QCR, if one is on: both take the
+    /// gradient of a tensor field (S_ij, the QCR stress) with a zero
+    /// normal gradient on every boundary, which a wedge with swirl does
+    /// not have (its components turn with the angle).
+    pub(crate) fn tensor_gradients(&self) -> Option<&'static str> {
+        if self.curv.is_some() {
+            Some("turbulence.curvature_correction")
+        } else if self.qcr.is_some() {
+            Some("turbulence.qcr")
+        } else {
+            None
+        }
+    }
+
     /// The moving reference frames of the curvature correction (D170):
     /// Ω^rot and Ω × (x − x₀) per cell (zero outside the turning zones).
     pub(crate) fn set_curvature_frames(

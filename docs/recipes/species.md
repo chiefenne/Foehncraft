@@ -14,6 +14,8 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | hydrogen-nitric-oxide-h4 | [NOx from a hydrogen burner with a flamelet table](#hydrogen-nitric-oxide-h4) |
 | hydrogen-lean-premixed-h5 | [Run a turbulent lean hydrogen flame with a stretched table and the leading-point flame speed](#hydrogen-lean-premixed-h5) |
 | hydrogen-flashback-h7 | [Check a premixer for flashback](#hydrogen-flashback-h7) |
+| hydrogen-supersonic-h6 | [Run a supersonic hydrogen reacting flow](#hydrogen-supersonic-h6) |
+| hydrogen-swirl-burner-h5 | [Run a swirl burner as an axisymmetric wedge](#hydrogen-swirl-burner-h5) |
 | 351 | [Model a turbulent flame with the eddy dissipation concept or model](#turbulent-flames) |
 
 ---
@@ -999,6 +1001,90 @@ draws the two pictures; about 45 minutes, one PASS or FAIL line per
 step, ending in `ALL 4 STEPS PASSED`.
 
 See the [gallery hydrogen-supersonic-h6](../gallery/species.md#hydrogen-supersonic-h6).
+
+---
+
+<a id="hydrogen-swirl-burner-h5"></a>
+## hydrogen-swirl-burner-h5. Run a swirl burner as an axisymmetric wedge
+
+A swirl burner is axisymmetric in the mean: its swirler turns the air
+about the axis, but the mean flow does not change with the angle. A wedge
+of a few degrees, one cell thick in the angle, holds that mean flow at a
+fraction of the cost of a 3D run (D469).
+
+**The mesh.** Draw the (x, r) half plane of the burner as a 2D mesh in
+the x–y plane (y is the radius, y = 0 the axis) and let the case revolve
+it about the x axis:
+
+```toml
+[mesh]
+file = "../../meshes/tud_swirl_burner.su2"   # a 2D file mesh, y >= 0
+wedge = 5.0                                  # degrees, centred on z = 0
+```
+
+The two side planes are named `zmin` and `zmax` and take `type = "wedge"`.
+`examples/meshes/tud_swirl_burner.py` writes the mesh of the TU Delft
+burner (13 236 cells) with its boundaries named; adapt its block table to
+another burner.
+
+**The swirl.** Give the swirl at the swirler exit as a velocity with a
+part along e_θ = (0, −z, y)/r. A constant vane angle φ₀ gives w = u_x tan φ₀:
+
+```toml
+[boundary.swirl]
+type = "velocity-inlet"
+velocity = [9.059, "-13.316*z/sqrt(y^2 + z^2)", "13.316*y/sqrt(y^2 + z^2)"]
+```
+
+A radial jet (the fuel holes of a tube wall as one slot of their area)
+points along −e_r = −(0, y, z)/r. The wedge planes switch the swirl terms
+on by themselves when the case has swirl (an inlet or a wall with an e_θ
+part, a turning frame, or a start field with swirl): the turned image of
+the cell for the gradients and the viscous stress, and the centrifugal and
+Coriolis terms of the cells. A wedge without swirl runs as before.
+
+**What to watch.**
+
+- **Relaxation of the swirl.** The swirl has no pressure coupling: with
+  momentum relaxation 0.8 a slow swirl (low Reynolds number) converges by
+  a factor e only every 1500 iterations or so. The laminar verification
+  cases use 0.98; a turbulent burner runs with 0.5.
+- **The angle.** The turned image is exact for a rotation; the cell
+  values it turns are those of the cell centre, so a wide wedge leaves an
+  error of order θ² of the swirl (about 1e-3 of the swirl at 5°, which
+  the swirling outflow shows on every mesh). Use 1° to 5°.
+- **Turbulence.** k-ω SST and k-ε take the swirl's shear through the
+  turned gradients. The curvature correction and the QCR of SST are
+  refused in a wedge with swirl: they take the gradient of a tensor, which
+  the wedge planes do not turn yet. Eddy-viscosity models mix a swirling
+  jet too fast (see the gallery): read a steady RANS of a swirl burner as
+  a first look, not as its flow field.
+- **A static-pressure outlet** sets the face pressure; the cell next to
+  it sits ½ ρ u_n² lower (the outlet convention, not the swirl).
+
+**The TU Delft burner on hydrogen.** Build its table once (about 65
+minutes on one core: 15 flamelets of konnov-nh3 with Soret; a flamelet
+at Karlovitz 0.3 would take about 25 minutes of its own), then run the
+wedge (3000 iterations, about 27 minutes on four threads):
+
+    target/release/foehn chemistry table examples/cases/chemistry/table_hydrogen_swirl_burner_konnov.toml
+    target/release/foehn flow examples/cases/flow/swirl_burner_hydrogen_tud.toml --out output/swirl_burner_hydrogen_tud
+    python3 -m tools.plot.swirl_burner_hydrogen output/img output/swirl_burner_hydrogen_tud
+
+The plot script compares the axial velocity with the mean PIV of the
+measurement and writes the temperature, NO, axial and swirl velocity.
+`tools.plot.swirl_burner_hydrogen.outlet_no` gives the NO of the outflow
+dry at 15 % O₂, as the analyser reports it.
+
+**Check it.** `python3 tools/check/hydrogen_swirl_burner.py` runs the
+mesh test, the wedge without swirl and the three swirl verification cases
+(rotating pipe, Taylor–Couette, swirling outflow), builds the table, runs
+the burner and judges its net heat against the hydrogen that enters,
+the hydrogen atoms through the exit and the exit temperature against the
+flamelet; the PIV and the NO are shown, not judged. CI does not build
+this table and skips the burner.
+
+[Gallery hydrogen-swirl-burner-h5](../gallery/species.md#hydrogen-swirl-burner-h5).
 
 ---
 

@@ -1,0 +1,71 @@
+# A pipe turning about its axis: solid-body rotation in an axisymmetric
+# wedge, the cells next to the axis included (stage H5, D469).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/rotating_pipe_wedge.toml
+#
+# A pipe of radius 0.05 m whose wall turns at 10 rad/s about the x axis,
+# symmetry planes at both ends, as the (x, r) plane revolved by 5 degrees.
+# The fluid turns with the wall: u_theta = w r, p = rho w^2 r^2 / 2 up to a
+# constant (the Taylor-Couette solution with r1 = 0). A rigid rotation has
+# no shear stress: with the transposed stress the tangential stress on the
+# wedge planes cancels the transposed flux -mu w/r of the faces between
+# the radial cells, and the swirl ends at the axis without a torque there.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.01, 0.05, 0.01]
+cells = [2, 16, 1]
+wedge = 5.0
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+viscosity = 5e-4
+pressure_values = "gauge"
+
+[constants]
+spin = 10.0
+
+[flow]
+convection = true
+
+[boundary.ymax]
+type = "wall"
+velocity = [0.0, "-spin * z", "spin * y"]
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "symmetry"
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+tolerance = 1e-10
+max_iterations = 3000
+
+[solver.momentum]
+relaxation = 0.98
+
+[analytic]
+type = "taylor-couette"
+inner_radius = 0.0
+outer_radius = 0.05
+inner_omega = 0.0
+outer_omega = 10.0
+axis = [1.0, 0.0, 0.0]
+
+[verification]
+levels = [0, 1, 2]
+expected_order = [1.8, 2.6]
+require_convergence = true
+
+[output]
+vtkhdf = false
+wall_csv = false

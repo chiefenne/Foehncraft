@@ -3401,6 +3401,7 @@ pub fn run_steered(
         crate::density::attach(&mut fl, &case, smesh)?;
         crate::buoyancy::attach(&mut fl, &case)?;
         crate::porous::attach(&mut fl, &case, smesh)?;
+        crate::wedge_swirl::attach(&mut fl, &case, smesh)?;
         let (imm_notes, mut topo) = crate::immersed::attach(&mut fl, &case, smesh, sgeo)?;
         for d in imm_notes {
             if d.severity == diag::Severity::Warning {
