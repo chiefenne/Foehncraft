@@ -630,11 +630,10 @@ pub(super) fn attach(
         dev.upload(b, &q_cell)?;
         Some(b)
     };
-    let vapour = e.phase_change.as_ref().or(case
-        .two_fluid
-        .cavitation
+    let vapour = e
+        .phase_change
         .as_ref()
-        .map(|c| &c.phase));
+        .or(case.two_fluid.cavitation.as_ref().map(|c| &c.phase));
     let pc = match vapour {
         Some(v) => {
             let i = case

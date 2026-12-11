@@ -3315,7 +3315,9 @@ fn run_one<F: FnMut(&str)>(
             // divergence) leaves the rows up to the step before it
             csv.row(&t.csv_row(n, tr.clock.time));
             csv.flush()?;
-            if let (Some(row), Some(c)) = (t.cavitation_row(n, tr.clock.time), cavitation_csv.as_mut()) {
+            if let (Some(row), Some(c)) =
+                (t.cavitation_row(n, tr.clock.time), cavitation_csv.as_mut())
+            {
                 c.row(&row);
                 c.flush()?;
             }

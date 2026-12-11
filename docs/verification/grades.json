@@ -3205,6 +3205,23 @@
    "range": {}
   },
   {
+   "id": "multiphase.two-fluid-cavitation",
+   "title": "Cavitation in the two-fluid model: vapour bubbles of IF97 steam that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size (step 36, CV1)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "water only (IAPWS-IF97); Hord's cryogenic ogive (V13) moved to CV2 for want of cryogen properties; the growth speed has inertia only (no surface tension, viscosity or wall acceleration)",
+    "at most 90 % vapour per cell: sheet cavities need the blending of the continuous phase (CV2); the nuclei are not consumed and bubbles change number only by break-up at the largest size",
+    "the slot orifice is plane and checked for choking with the contraction of a sharp slot, not against Nurick's measured round orifices; no measured case yet (CV2); turbulence of the phases with cavitation not checked; transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU",
+    "once vapour forms the outer iterations stop at their cap of 10 (continuity about 2e-4): the orifice's volume account of the last step is 4.9e-4 at 12 kPa and 7.5e-3 at 8 kPa against the run's 1e-6 (judged to 2e-2 by the check tool)",
+    "dense vapour clouds break runs: the slot at 8 kPa diverges at 2.77 ms in the vapour of the slot (checked to 2.5 ms), at 20 kPa at 2 ms in the outlet corner (liquid fraction 1e-32, SST strain lost)"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.wall-boiling",
    "title": "Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)",
    "grade": "partial",

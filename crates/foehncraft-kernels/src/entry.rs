@@ -4553,7 +4553,8 @@ impl Entry for TwoFluidCavitationRate {
             let (ts, hfg) = cv::interface(&a.cav, tl, pv);
             // the vapour side of the interface: Nu_in k_g/d per area
             let hg = a.phase.nu_in * a.phase.k / r.d * r.area;
-            let (sul, spl, sug, spg) = cv::heat(r.gamma, ts, hfg, tl, tg, a.liquid.cp, a.phase.cp, hg);
+            let (sul, spl, sug, spg) =
+                cv::heat(r.gamma, ts, hfg, tl, tg, a.liquid.cp, a.phase.cp, hg);
             let v = a.m.volume.read(c);
             let kappa = 1.0 / rv - 1.0 / rl;
             *a.gamma.out().add(c) = r.gamma;

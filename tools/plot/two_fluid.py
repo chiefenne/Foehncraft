@@ -85,7 +85,7 @@ the box.
 
     target/release/foehn flow examples/cases/flow/two_fluid_cavitation_box.toml --out output/two_fluid_cavitation/box
     target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice
-    target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice_20kpa --set boundary.xmax.pressure=20000.0 --set initial.pressure=20000.0
+    target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice_8kpa --set boundary.xmax.pressure=8000.0 --set initial.pressure=8000.0
     python3 -m tools.plot.two_fluid cavitation OUT_DIR output/two_fluid_cavitation
 """
 import csv
@@ -651,7 +651,7 @@ def last_cells(path, names):
 
 def axis_line(path):
     t = table(path)
-    return need_col(t, "x", path), need_col(t, "pressure", path)
+    return need_col(t, "x", path), need_col(t, "p", path)
 
 
 def cavitation(out_dir, base):
@@ -666,7 +666,7 @@ def cavitation(out_dir, base):
     speed = np.hypot(d["velocity_x"], d["velocity_y"])
     for k, (v, label, title, vmin, vmax) in enumerate(
         [
-            (d["vapour_fraction"], "vapour fraction", "vapour at the edge of the slot and along the jet", 0.0, None),
+            (d["vapour_fraction"], "vapour fraction", "vapour at the edge of the slot and in a cloud shed downstream", 0.0, None),
             (d["pressure_above_vapour"] / 1e3, "p − p_v (kPa)", "pressure above the vapour pressure 2339 Pa", None, None),
             (speed, "liquid speed (m/s)", "the jet contracts behind the sharp edge", 0.0, None),
         ]
@@ -683,16 +683,20 @@ def cavitation(out_dir, base):
         if k == 2:
             ax.set_xlabel("x (mm), the plate from 0 to 2 mm")
     ax = fig.add_subplot(gs[:, 1])
-    for run, p2, colour in (("orifice", 12000.0, "#1f6fb4"), ("orifice_20kpa", 20000.0, "#d1495b")):
+    for run, p2, colour, when in (
+        ("orifice", 12000.0, "#1f6fb4", "3 ms"),
+        ("orifice_8kpa", 8000.0, "#d1495b", "2.5 ms"),
+    ):
         lp = os.path.join(base, run, "line_axis.csv")
         if not os.path.exists(lp):
             continue
         xl, pl = axis_line(lp)
-        ax.plot(xl * 1e3, pl / 1e3, color=colour, lw=2.0, label=f"outlet {p2 / 1e3:.0f} kPa")
+        pl = pl + p2  # the line has p − p_op; the outlet sets p_op
+        ax.plot(xl * 1e3, pl / 1e3, color=colour, lw=2.0, label=f"outlet {p2 / 1e3:.0f} kPa, at {when}")
     ax.axhline(p_v / 1e3, color="black", ls="--", lw=1.0, label="vapour pressure 2.34 kPa")
     ax.axvspan(0.0, 2.0, color="#cccccc", alpha=0.5, label="slot")
     ax.set_xlabel("x (mm) on the symmetry line")
-    ax.set_ylabel("pressure (kPa)")
+    ax.set_ylabel("absolute pressure (kPa)")
     ax.grid(alpha=0.3)
     ax.legend(fontsize=9, loc="upper right")
     ax.set_title("the upstream pressure does not see the outlet", fontsize=10)
@@ -714,7 +718,7 @@ def cavitation(out_dir, base):
     ax1.set_xlabel("time (ms)")
     ax1.set_ylabel("bubble diameter (mm)")
     worst = np.max(np.abs(dm[1:] / (2.0 / 3.0 * 1e-5 + 2.0 * u * start[1:]) - 1.0))
-    ax1.set_title(f"nuclei of 10 µm at 1000 Pa grow on the line to {worst:.0e}", fontsize=10)
+    ax1.set_title(f"nuclei of 10 µm at 1000 Pa grow on the line to {worst:.1e}", fontsize=10)
     ax1.grid(alpha=0.3)
     ax1.legend(fontsize=9)
     vol = 5e-4 * 5e-4 * 5e-5
@@ -724,11 +728,12 @@ def cavitation(out_dir, base):
     ax2.set_ylabel("vapour fraction")
     ax2.grid(alpha=0.3)
     ax3 = ax2.twinx()
-    ax3.plot(time * 1e3, need_col(t, "bubbles", path), color="#e76f51", lw=1.5, label="bubbles in the box")
-    ax3.set_ylabel("bubbles in the box")
+    nb = need_col(t, "bubbles", path)
+    ax3.plot(time * 1e3, nb / nb[0], color="#e76f51", lw=1.5, label="bubbles in the box, of those at the start")
+    ax3.set_ylabel("bubbles in the box, of those at the start")
     h1, l1 = ax2.get_legend_handles_labels()
     h2, l2 = ax3.get_legend_handles_labels()
-    ax2.legend(h1 + h2, l1 + l2, fontsize=9, loc="center right")
+    ax2.legend(h1 + h2, l1 + l2, fontsize=9, loc="center left")
     ax2.set_title("the vapour pushes water and bubbles out of the top", fontsize=10)
     fig.tight_layout()
     out = os.path.join(out_dir, "two_fluid_cavitation_box.png")

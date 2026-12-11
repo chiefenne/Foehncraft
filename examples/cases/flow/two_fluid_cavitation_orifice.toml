@@ -15,7 +15,7 @@
 # C_d = C_c √K, K = (p₁ − p_v)/(p₁ − p₂) (Nurick 1976), C_c the
 # contraction of the jet, so the upstream pressure p₁ of a given flow
 # stays the same when p₂ changes. The check tool runs the case at two
-# downstream pressures and compares p₁ and C_d/√K.
+# downstream pressures (12 and 8 kPa) and compares p₁ and C_d/√K.
 case_format = "0.7"
 
 [mesh.generate]

@@ -194,7 +194,8 @@ pub fn rate(
     let (an, da) = step(c, a, n, u, dt);
     let mut gamma = rho_v * (an - a) / dt;
     // ∂Γ/∂|Δ| = ρ_v/Δt ∂α/∂|u| · |u|/(2 |Δ|), |Δ| at least dp_min
-    let mut dgdp = rho_v / dt * da * sqrt(2.0 / (3.0 * rho_l)) / (2.0 * sqrt(delta.abs().max(c.dp_min)));
+    let mut dgdp =
+        rho_v / dt * da * sqrt(2.0 / (3.0 * rho_l)) / (2.0 * sqrt(delta.abs().max(c.dp_min)));
     let up = (alpha_l - (1.0 - VAPOUR_MAX)).max(0.0) * rho_v / dt;
     let down = -(alpha - c.floor).max(0.0) * rho_v / dt;
     if gamma > up {
@@ -286,11 +287,15 @@ mod tests {
         let r = rate(&c, p, 2339.0, a, 1.0 - a, 1e10, rv, rl, 1e-9);
         let area = 1e10 * PI * 2.5e-9;
         let exact = rv * area * (2.0 / 3.0 * 1e4 / rl).sqrt();
-        assert!((r.gamma - exact).abs() < 1e-3 * exact, "{} {exact}", r.gamma);
+        assert!(
+            (r.gamma - exact).abs() < 1e-3 * exact,
+            "{} {exact}",
+            r.gamma
+        );
         let s = rate(&c, 2339.0 + 1e4, 2339.0, a, 1.0 - a, 1e10, rv, rl, 1e-9);
         assert!((s.gamma + exact).abs() < 1e-3 * exact);
         // the derivative against a finite difference
-        for (p, dt) in [(p, 1e-4), (2339.0 + 1e4, 1e-6)] {
+        for (p, dt) in [(p, 1e-5), (2339.0 + 1e4, 1e-6)] {
             let r = rate(&c, p, 2339.0, a, 1.0 - a, 1e10, rv, rl, dt);
             let h = 1e-2;
             let up = rate(&c, p + h, 2339.0, a, 1.0 - a, 1e10, rv, rl, dt).gamma;
@@ -344,7 +349,11 @@ mod tests {
         // the change of Σ heat of a cell with the latent part of the
         // vapour ((c_l − c_g) T_s + h_fg per kg) is the sum of the sources
         let (cl, cg, ts, hfg) = (4180.0, 2000.0, 300.0, 2.4e6);
-        for (gamma, tl, tg, hg) in [(0.3, 301.0, 305.0, 0.0), (-0.2, 299.0, 310.0, 50.0), (0.1, 300.5, 290.0, 7.0)] {
+        for (gamma, tl, tg, hg) in [
+            (0.3, 301.0, 305.0, 0.0),
+            (-0.2, 299.0, 310.0, 50.0),
+            (0.1, 300.5, 290.0, 7.0),
+        ] {
             let (sul, spl, sug, spg) = heat(gamma, ts, hfg, tl, tg, cl, cg, hg);
             let sources = sul + spl * tl + sug + spg * tg;
             // the mass moved at the temperatures of its phases and the

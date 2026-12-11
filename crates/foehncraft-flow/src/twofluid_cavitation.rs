@@ -155,8 +155,7 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             ),
         ));
     }
-    if e
-        .phase
+    if e.phase
         .get(&c.phase)
         .is_none_or(|p| p.density != super::DensityModel::If97)
     {
@@ -198,13 +197,11 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         }
         VapourPressure::Liquid { .. } => {
             let range = foehncraft_kernels::steam::T_MIN..=foehncraft_kernels::steam::T_CRIT;
-            for (what, tk) in std::iter::once(("initial_temperature", e.initial_temperature))
-                .chain(
-                    e.inflow_temperature
-                        .values()
-                        .map(|t| ("inflow_temperature", *t)),
-                )
-            {
+            for (what, tk) in std::iter::once(("initial_temperature", e.initial_temperature)).chain(
+                e.inflow_temperature
+                    .values()
+                    .map(|t| ("inflow_temperature", *t)),
+            ) {
                 if !range.contains(&tk) {
                     return Err(bad(
                         diag::CAVITATION_RANGE,
@@ -413,34 +410,6 @@ pub(super) fn rate(fl: &mut Flow, tf: &TwoFluid, en: &Energy, cav: &Cav, dt: f64
 
 /// Step (2), after the pressure rows: −∂(source)/∂p on the diagonal.
 pub(super) fn diagonal(fl: &mut Flow, en: &Energy, cav: &Cav, val: Buf, dt: f64) -> Result<()> {
-    if std::env::var_os("FOEHN_CAV_DEBUG").is_some() {
-        let dev = fl.dev.as_mut();
-        let dg = dev.download(cav.diag)?;
-        let n = dev.download(cav.number)?;
-        let d = dev.download(cav.diam)?;
-        let p = dev.download(fl.f.p)?;
-        let h = &en.disp[cav.phase];
-        let rv = dev.download(h.rho)?;
-        let tg = dev.download(h.t)?;
-        let tl = dev.download(en.liquid.t)?;
-        let src = dev.download(en.src)?;
-        let vb = dev.download(val)?;
-        let g = en.pc.map(|(_, b)| dev.download(b.gamma)).transpose()?.unwrap_or_default();
-        let bad_val = vb.iter().filter(|x| !x.is_finite()).count();
-        let bad_src: Vec<usize> = (0..src.len()).filter(|&c| !src[c].is_finite()).collect();
-        let bad_g: Vec<usize> = (0..g.len()).filter(|&c| !g[c].is_finite()).collect();
-        if bad_val + bad_src.len() + bad_g.len() > 0 {
-            eprintln!("CAVDEBUG val {bad_val} src {:?} gamma {:?}", &bad_src[..bad_src.len().min(5)], &bad_g[..bad_g.len().min(5)]);
-            for &c in bad_src.iter().take(3) {
-                eprintln!("CAVDEBUG cell {c}: n {} d {} p {} rho_v {} T_v {} T_l {} g {}", n[c], d[c], p[c], rv[c], tg[c], tl[c], g.get(c).copied().unwrap_or(0.0));
-            }
-        }
-        for c in 0..dg.len() {
-            if !dg[c].is_finite() || !rv[c].is_finite() || !d[c].is_finite() {
-                eprintln!("CAVDEBUG cell {c}: diag {} n {} d {} p {} rho_v {} T_v {} T_l {}", dg[c], n[c], d[c], p[c], rv[c], tg[c], tl[c]);
-            }
-        }
-    }
     fl.dev.two_fluid_cavitation(
         CavitationOp::Diagonal,
         &CavitationBufs {
@@ -519,11 +488,7 @@ pub(super) fn sums(
     dt: f64,
 ) -> Result<()> {
     let g = dev.download(gamma)?;
-    totals.vaporised = g
-        .iter()
-        .zip(vol)
-        .map(|(g, v)| g.max(0.0) * v)
-        .exact_sum();
+    totals.vaporised = g.iter().zip(vol).map(|(g, v)| g.max(0.0) * v).exact_sum();
     totals.condensed = g
         .iter()
         .zip(vol)

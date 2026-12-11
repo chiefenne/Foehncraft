@@ -1361,7 +1361,11 @@ fn bubbles_collapse_above_the_vapour_pressure() {
         d[1]
     );
     assert!(v[30] > 0.0, "the vapour went too early");
-    assert!(*v.last().unwrap() < 1e-6 * v0, "vapour left {}", v.last().unwrap());
+    assert!(
+        *v.last().unwrap() < 1e-6 * v0,
+        "vapour left {}",
+        v.last().unwrap()
+    );
     assert_eq!(*made.last().unwrap(), 0.0);
     // the vapour mass at the start (IF97 at the pressure of the box) is
     // what condensed and what left through the top
