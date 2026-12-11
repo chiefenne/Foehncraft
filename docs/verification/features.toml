@@ -3249,6 +3249,38 @@ gaps = [
 ]
 
 [[feature]]
+id = "fuel.particle"
+area = "Flow models"
+title = "One solid fuel particle: drying, devolatilisation (single, parallel, competing), char oxidation and gasification on the shared no_std kernel solid_fuel (step 35, BFB-5)"
+switch = "foehn fuel particle ([fuel], [particle], [gas], [run]); tool fuel.particle; kernel foehncraft_kernels::solid_fuel"
+decisions = ["D462", "D467", "D457", "D92"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::an_inert_particle_heats_up_exactly", what = "an inert particle in a hot gas follows T_g - (T_g - T_0) exp(-t/tau) to 1e-12 (band 1e-6)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::thermal_drying_ends_at_the_heat_transfer_limit", what = "thermal drying: the particle holds the evaporation temperature to 1e-9, the water is gone at m_w dh/(h A (T_g - T_e)) to 1e-6, the latent heat within 1 % of 2.257 MJ/kg" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::isothermal_devolatilisation_is_exponential", what = "isothermal single-step devolatilisation V_0 exp(-k t) to 1e-8" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::devolatilisation_follows_a_temperature_ramp", what = "a linear temperature ramp against the quadrature of the Arrhenius integral to 1e-5" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::competing_routes_split_by_their_rates", what = "two competing routes form char V_0 sum Y_r k_r / sum k_r to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::char_in_the_kinetic_limit_burns_out_on_time", what = "char in the kinetic limit burns out at m_0/(pi d_0^2 r) (constant diameter) and rho d_0/(2 r) (constant density, d linear in t) to 1e-9 (band 0.5 %)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::char_in_the_diffusion_limit_follows_the_d2_law", what = "char in the diffusion limit: the burnout of the series formula within 1e-3 and d^2 linear in t within 2e-3 (band 1 %)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::convection_and_radiation_reach_their_balance", what = "an inert grey particle reaches h (T_g - T) + eps sigma (T_r^4 - T^4) = 0 to 1e-6 (band 0.5 %)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::wet_surface_evaporates_by_mass_transfer", what = "diffusion drying of a wet surface at the Spalding rate pi d rho D Sh ln(1 + B_M) to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::char_reactions_close_the_elements", what = "oxidation (CO/CO2 split) and gasification by CO2 and H2O close C, H and O between particle and gas to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::a_whole_particle_closes_mass_and_energy", what = "a wet particle with volatiles and char, with each drying model, closes mass to 1e-12 and energy to 1e-10 and converts everything" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fuel/particle.rs::a_whole_particle_closes_mass_elements_and_energy", what = "the generic refuse-derived fuel particle through the tool: mass, elements and energy to 1e-10, the formation enthalpy of the fuel to 1e-12, events in order, only ash left" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fuel/particle.rs::competing_routes_form_char_by_their_rate_ratio", what = "two competing routes of Kobayashi form through the tool char V_0 Y_1 k_1/(k_1 + k_2) to 1e-10 at 1500 K" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/fuel/particle.rs::bad_inputs_are_refused_with_the_key", what = "FUE002 with the key: volatiles without a rate, two forms of devolatilisation, a char-forming route without products, start fractions not summing to 1, kinetic drying without its rate" },
+  { kind = "exact", run = "tools/check/fuel_particle_bfb5.py, ten exact cases and the generic RDF particle through the CLI (12-11)", doc = "docs/gallery/species.md#fuel-particle", what = "inert heating 6e-10 (1e-6); drying time against the heat-transfer limit 3e-14 (1 %); isothermal release 3e-9 (1e-8); TGA ramp with three fractions 8e-11 of V_0 (1e-5); char kinetic limit to round-off (0.5 %); diffusion limit d^2 law 2.5e-5 of d_0, burnout 5e-4 (1 %); competing routes 2e-16 (1e-10); convection-radiation balance 1e-10 (0.5 %); the generic RDF particle closes mass, elements and energy to 1e-15 and its formation enthalpy exactly" },
+]
+gaps = [
+  "thermally thin: one temperature per particle; RDF pieces of centimetres need a thermally thick model (Ström & Thunman 2013), not built",
+  "no Stefan flow (blowing) correction of heat and mass transfer during drying and devolatilisation",
+  "one char of pure carbon (no char H and O), no tar, no fragmentation; S and HCl leave as species the global mechanisms do not carry",
+  "the kinetic constants of the examples are generic; no comparison with a measured TGA or drop-tube test of a real fuel (D468)",
+  "the gas is frozen: the bed model (BFB-6) and the fuel parcels (BFB-7) do not call the kernel yet; the kernel ran on the CPU only (no GPU build checked)",
+  "the Python binding is tested only where the native module is built (python/tests/test_tools.py)",
+]
+
+[[feature]]
 id = "chemistry.compare"
 area = "Flow models"
 title = "Global mechanisms for fuel gas (Andersen 2009 refits) and their comparison with a detailed reference over a matrix of 0D reactors (step 35, BFB-2b)"

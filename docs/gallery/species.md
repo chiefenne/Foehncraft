@@ -20,6 +20,7 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | 406d | [A solid fuel as a gas: the surrogate of a generic refuse-derived fuel and the gas at the bed surface](#fuel-surrogate) | BFB-2a (D464) | `foehn fuel surrogate`, tool `fuel.surrogate`, `[fuel.measured]`, `[fuel.assumed] volatiles`, `ratios`, `[bed.measured]`, `[bed.assumed]`, `--toml` (FUE001) |
 | 406e | [Global mechanisms for the gas of a solid fuel against GRI-Mech 3.0](#fuel-gas-mechanisms) | BFB-2b (D461) | `foehn chemistry compare`, tool `chemistry.compare`, `[compare]`, `[compare.check]`; mechanisms `westbrook-dryer-oxy`, `jones-lindstedt-oxy`, `westbrook-dryer-oxy-h2` |
 | 406g | [A staged furnace burns the gas of a solid fuel](#furnace-reacting) | BFB-2c | the bed stream as a `mass-flow-inlet` with variable density, `[chemistry] interaction = "edm"` (and `edc`, `pasr`) over the fuel surrogate |
+| 406k | [One solid fuel particle dries, releases its volatiles and burns its char](#fuel-particle) | BFB-5 (D462) | `foehn fuel particle`, tool `fuel.particle`, kernel `solid_fuel`, `[particle]`, `[particle.drying]`, `[particle.devolatilisation]` (`rate`, `fractions`, `routes`), `[particle.char]`, `[gas]`, `[run.temperature]` (FUE002), `tools/check/fuel_particle_bfb5.py` |
 | 406t | [The reacting furnace radiates to its membrane walls](#furnace-radiation) | BFB-3 (D460) | `[radiation]` with `[radiation.gas] composition = "local"`, `emissivity`, `surroundings` of the bed and the openings, `conserve = true`, `radiation_walls.csv`, `tools/check/furnace_radiation.py` |
 
 ---
@@ -1509,6 +1510,71 @@ python3 -m tools.plot.fuel_gas models docs/figures/gallery EDM=output/furnace_ed
 ```
 
 [Recipe 406g](../recipes/species.md#furnace-reacting) · [↑ back to top](#species-and-reacting-flows)
+
+<a id="fuel-particle"></a>
+## 406k. One solid fuel particle dries, releases its volatiles and burns its char
+
+<img src="../figures/gallery/fuel_particle_history.png" alt="Three panels over time, linear to 1 s and logarithmic after. Left: the temperature of a 1 mm particle of a generic refuse-derived fuel fed at 20 degrees Celsius into flue gas at 850 degrees: it holds 100 degrees while it dries until 0.25 s, heats through the release of its volatiles (95 % at 0.77 s) and then burns its char about 37 K above the gas until the burnout at 25 s. Middle: what the particle holds per kilogram at the start, stacked: water 0.20 gone at 0.25 s, volatiles 0.62 gone by 1 s, char 0.09 burning slowly until 25 s, ash 0.10 left. Right: the gas given off per kilogram of particle: water 0.21, CH4 0.21, CO rising to 0.52 as the char burns, CO2 0.08, and oxygen taken, minus 0.13." width="800" height="251">
+
+One particle of a solid fuel in a frozen gas (step 35, [BFB-5](../requirements/step35-solid-fuels-fluidized-beds.md), D462): the first use of the kernel `solid_fuel` that the bed model (BFB-6) and the fuel parcels (BFB-7) will call. It is `no_std` with fixed-size arrays and no allocation, one call per particle and step, so the same source can run on a GPU (D467). The particle holds liquid water, up to six volatile fractions, char (carbon) and ash; `foehn fuel particle` builds it from the `[fuel]` of the surrogate tool (gallery 406d) per kilogram as received:
+* **Drying:** `thermal`, at the heat-transfer limit on a plateau at the boiling point (default); `kinetic`, a first-order rate; `diffusion`, mass transfer from a wet surface below the boiling point.
+* **Devolatilisation:** one step, parallel first-order fractions (pseudo-components of a TGA, below), or two competing routes with their own char yield and products (Kobayashi et al. 1977), each integrated exactly as exp(−∫k dt) along the temperature of the step. The volatiles leave as the surrogate gas, so the particle at 25 °C holds exactly the formation enthalpy of the fuel and its elements close.
+* **Char:** oxidation by O₂ with the kinetic and the film resistance in series (Field's form, per external surface and O₂ partial pressure), the CO/CO₂ ratio at the surface of Arthur (1951); gasification by CO₂ and H₂O if given; the diameter from constant (burning mode 0) to shrinking at constant density (1).
+* **Heat:** Ranz–Marshall convection and grey radiation to the surroundings. Enthalpies are absolute, so the heats of drying, pyrolysis and the char reactions follow from those of the gas species and are booked once (D92).
+
+| A 1 mm particle of the generic RDF (20 % moisture, 77 % volatiles dry) in flue gas at 850 °C, 5 % O₂, walls at 900 °C | Result |
+|---|---|
+| dry; 95 % of the volatiles; char burnout | 0.25 s; 0.77 s; 25.0 s |
+| peak temperature | 887 °C, 37 K above the gas, while the char burns |
+| gas per kg of particle | H₂O 0.21, CH₄ 0.21, CO 0.52, CO₂ 0.08, O₂ −0.13; S and HCl not carried by the mechanism (noted) |
+| mass, elements, energy closed to | 3·10⁻¹⁶, 1·10⁻¹⁵, 2·10⁻¹⁵ (band 10⁻¹⁰) |
+| formation enthalpy of the particle at 25 °C against the fuel's | exact |
+
+The kinetic constants are generic assumptions in the range of the open literature for biomass and waste fuels, not a fit to any fuel: measure them (TGA, drop tube) before a design depends on them.
+
+<img src="../figures/gallery/fuel_particle_map.png" alt="Two colour maps over the particle diameter from 0.2 to 6 mm (logarithmic) and the gas temperature from 700 to 1100 degrees Celsius. Left: the time to burn out, from about 1 s for small particles in hot gas to about 600 s for 6 mm particles at 700 degrees, with contours at 3, 10, 30, 100 and 300 s. Right: how much hotter than the gas the particle gets, from about 15 K for small particles in cool gas to about 65 K for large particles in hot gas, with contours every 10 K." width="800" height="294">
+
+The same particle over 99 sizes and gas temperatures (walls 50 K above the gas, under a second per run): small particles burn their char in the kinetic regime close to the gas temperature, large ones are limited by the oxygen that diffuses to them and run hotter. A 1 mm fine burns out in about 25 s at 850 °C, a 5 mm piece takes several minutes.
+
+<img src="../figures/gallery/fuel_particle_tga.png" alt="Two panels over the temperature of a thermogravimetric run at 10 K per minute in nitrogen. Left: the sample mass falls from 1 to 0.8 when the moisture flashes off at 100 degrees Celsius, then in two steps between 200 and 480 degrees to the char and ash residue of 0.18; the volatiles left fall from 1 to 0. Right: the rate of release in percent of the volatiles per minute: the tool's total, a shaded area with a shoulder near 290 and peaks near 342 and 452 degrees, and the three pseudo-components from quadrature, hemicellulose-like (share 0.30) peaking at 4.5 %/min near 290 degrees, cellulose-like (0.45) at 11 %/min near 342 degrees and plastics-like (0.25) at 5.5 %/min near 452 degrees." width="800" height="293">
+
+`particle_tga_three_components.toml` runs a thermogravimetric ramp with a prescribed temperature: three parallel first-order pseudo-components, a lumped form for the hemicellulose, cellulose and plastics of a waste fuel (generic constants). Fit their shares and rates to a measured TGA of the real fuel; the tool then takes them into the furnace models unchanged.
+
+**Checked against exact solutions.** Eleven tests of the kernel and ten cases through the CLI (`tools/check/fuel_particle_bfb5.py`, bands of the step 35 page set before the code):
+
+| Case | Exact solution | Error | Band |
+|---|---|---|---|
+| inert particle heating | T_g − (T_g − T₀) e^(−t/τ) | 6·10⁻¹⁰ | 10⁻⁶ |
+| drying plateau | heat taken = h A (T_g − T_e) t; latent heat 2.269 MJ/kg | 3·10⁻¹⁴; +0.57 % of the steam tables | 10⁻⁶; 1 % |
+| drying time | m_w L/(h A (T_g − T_e)) | 3·10⁻¹⁴ | 1 % |
+| isothermal devolatilisation | V₀ e^(−kt) to e^(−7) | 3·10⁻⁹ | 10⁻⁸ |
+| TGA ramp, three fractions | quadrature of ∫k(T(t)) dt | 8·10⁻¹¹ of V₀ | 10⁻⁵ |
+| char, kinetic limit, constant diameter; shrinking | m₀/(π d₀² r); 3 m₀/(π d₀² r) | 1·10⁻¹⁴; 6·10⁻¹⁴ | 0.5 % |
+| char, diffusion limit | d² law with the kinetic resistance in series | 2.5·10⁻⁵ of d₀; burnout 5·10⁻⁴ | 1 % |
+| competing routes | char = V₀ Y₁ k₁/(k₁ + k₂) | 2·10⁻¹⁶ | 10⁻¹⁰ |
+| convection–radiation balance | h (T_g − T) + ε σ (T_r⁴ − T⁴) = 0 | 1·10⁻¹⁰ | 0.5 % |
+
+Found and fixed on the way: the end of the drying and the burnout fell on the output grid instead of inside the interval (now extrapolated from the two outputs before, exact on the drying plateau and for the char in the kinetic limit), and a char that ran out a hair after the end of an internal step lost its last rest to rounding, which delayed the burnout of a shrinking particle by one step (0.25 %).
+
+Limitations:
+* **Thermally thin:** one temperature per particle, no gradients inside (Biot number below about 0.1). RDF pieces of several centimetres in a bed need the thermally thick model (Ström & Thunman 2013), not built.
+* **No Stefan flow:** the outflow of volatiles and steam does not thin the boundary layer (no blowing correction of the heat and mass transfer).
+* **One char of pure carbon:** no char hydrogen and oxygen, no tar, no fragmentation; S and HCl are not carried by the global mechanisms.
+* **Frozen gas, one particle:** the gas does not feel the particle; the bed (BFB-6a) and the fuel parcels (BFB-7) couple it.
+
+```sh
+target/release/foehn fuel particle examples/cases/fuel/particle_generic_rdf.toml --csv output/fuel/particle.csv
+target/release/foehn --json fuel particle examples/cases/fuel/particle_generic_rdf.toml > output/fuel/particle.json
+target/release/foehn --json fuel particle examples/cases/fuel/particle_tga_three_components.toml > output/fuel/tga.json
+python3 -m tools.plot.fuel_particle history docs/figures/gallery output/fuel/particle.json
+python3 -m tools.plot.fuel_particle tga docs/figures/gallery output/fuel/tga.json
+python3 -m tools.plot.fuel_particle map docs/figures/gallery target/release/foehn examples/cases/fuel/particle_generic_rdf.toml
+python3 tools/check/fuel_particle_bfb5.py
+```
+
+[Recipe 406k](../recipes/species.md#fuel-particle) · [↑ back to top](#species-and-reacting-flows)
+
+---
 
 <a id="furnace-radiation"></a>
 ## 406t. The reacting furnace radiates to its membrane walls

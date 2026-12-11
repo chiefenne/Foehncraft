@@ -2457,6 +2457,23 @@
    "range": {}
   },
   {
+   "id": "fuel.particle",
+   "title": "One solid fuel particle: drying, devolatilisation (single, parallel, competing), char oxidation and gasification on the shared no_std kernel solid_fuel (step 35, BFB-5)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "thermally thin: one temperature per particle; RDF pieces of centimetres need a thermally thick model (Ström & Thunman 2013), not built",
+    "no Stefan flow (blowing) correction of heat and mass transfer during drying and devolatilisation",
+    "one char of pure carbon (no char H and O), no tar, no fragmentation; S and HCl leave as species the global mechanisms do not carry",
+    "the kinetic constants of the examples are generic; no comparison with a measured TGA or drop-tube test of a real fuel (D468)",
+    "the gas is frozen: the bed model (BFB-6) and the fuel parcels (BFB-7) do not call the kernel yet; the kernel ran on the CPU only (no GPU build checked)",
+    "the Python binding is tested only where the native module is built (python/tests/test_tools.py)"
+   ],
+   "range": {}
+  },
+  {
    "id": "chemistry.compare",
    "title": "Global mechanisms for fuel gas (Andersen 2009 refits) and their comparison with a detailed reference over a matrix of 0D reactors (step 35, BFB-2b)",
    "grade": "partial",

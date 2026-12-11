@@ -20,6 +20,7 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | 406d | [Write a solid fuel as a gas and the gas at the surface of a bed](#fuel-surrogate) |
 | 406e | [Compare global mechanisms with a detailed one over furnace conditions](#fuel-gas-mechanisms) |
 | 406g | [Burn the gas of a solid fuel in a staged furnace](#furnace-reacting) |
+| 406k | [Follow one solid fuel particle as it dries, releases its volatiles and burns its char](#fuel-particle) |
 
 ---
 
@@ -1310,4 +1311,86 @@ python3 -m tools.plot.fuel_gas models docs/figures/gallery EDM=output/furnace_ed
 ```
 
 [Gallery 406g](../gallery/species.md#furnace-reacting).
+
+---
+
+<a id="fuel-particle"></a>
+## 406k. Follow one solid fuel particle as it dries, releases its volatiles and burns its char
+
+**The fuel, then the particle.** A particle case starts with the `[fuel]` table of a surrogate case (recipe 406d): per kilogram as received the particle holds the moisture as water, the volatile matter, the fixed carbon as char and the ash, and its volatiles leave as the surrogate gas. Then the particle and its kinetics:
+
+```toml
+[particle]
+diameter = 1.0e-3            # m
+density = 600.0              # kg/m3
+temperature = 293.15         # K
+emissivity = 0.9
+burning_mode = 1.0           # 1 shrinking sphere, 0 constant diameter
+
+[particle.drying]
+model = "thermal"            # or "kinetic" (with rate) or "diffusion" (wet surface)
+
+[particle.devolatilisation]
+rate = { pre_exponential = 1.0e8, activation_energy = 125.0e3 }   # 1/s, J/mol
+
+[particle.char]
+oxidation = { pre_exponential = 3.0e-3, activation_energy = 100.0e3 }   # kg/(m2 s Pa)
+# co_co2 = { pre_exponential = 2500.0, activation_energy = 51.8e3 }     # Arthur (1951), the default
+# gasification_co2 = { ... }   gasification_h2o = { ... }                # off by default
+```
+
+These constants are generic; take the real fuel's from a TGA and a drop-tube or fluidized-bed test. A char particle or a dry fuel starts from its own fractions: `[particle.start] water, volatiles, char, ash` (summing to 1).
+
+**The gas is frozen.** Temperature, mole fractions over the species of the mechanism, the speed relative to the particle and black surroundings (or `incident_radiation`):
+
+```toml
+[gas]
+temperature = 1123.15
+mole_fractions = { O2 = 0.05, H2O = 0.15, CO2 = 0.12, N2 = 0.68 }
+slip = 0.5                   # m/s
+radiation_temperature = 1173.15
+
+[run]
+end_time = 30.0
+output_interval = 0.02       # the report's history and the events
+```
+
+```sh
+foehn fuel particle examples/cases/fuel/particle_generic_rdf.toml --csv particle.csv
+foehn --json fuel particle examples/cases/fuel/particle_generic_rdf.toml > particle.json
+```
+
+The summary gives the end of drying, 95 % and the end of the devolatilisation, the char burnout, the peak temperature, the gas released per kilogram of particle (O₂ taken is negative) and the closures of mass, elements and energy. Sulphur and chlorine leave as S and HCl that the mechanism does not carry; the notes say so.
+
+**Parallel fractions for a TGA.** Fit the pseudo-components of a measured thermogravimetric curve, then check them with a prescribed ramp:
+
+```toml
+[[particle.devolatilisation.fractions]]
+share = 0.30
+pre_exponential = 1.0e7
+activation_energy = 100.0e3
+# ... up to six fractions, shares summing to 1
+
+[run.temperature]
+rate = 0.1666666666666667    # K/s (10 K/min)
+hold = 1173.15               # K
+```
+
+**Competing routes.** Two routes of one fraction share the volatiles by their rates (Kobayashi et al. 1977); a route that forms char needs the products of the rest, as mass fractions over species of the mechanism, so that the report can close the elements:
+
+```toml
+[[particle.devolatilisation.routes]]
+pre_exponential = 2.0e5
+activation_energy = 104.6e3
+char_yield = 0.7
+products = { CO = 0.1, CO2 = 0.05, H2O = 0.1, CH4 = 0.05 }
+
+[[particle.devolatilisation.routes]]          # no char: the surrogate gas
+pre_exponential = 1.3e7
+activation_energy = 167.0e3
+```
+
+The report gives each route's element difference and the heat of pyrolysis its products imply. Exact checks use `[gas.properties]` (fixed viscosity, conductivity, specific heat, density, `diffusivity = { O2 = ... }`; without a diffusivity the char sees no film resistance). From Python: `fc.call("fuel.particle", case=..., csv=...)`; from an assistant: the MCP tool `fuel.particle`. Check everything with `python3 tools/check/fuel_particle_bfb5.py`.
+
+[Gallery 406k](../gallery/species.md#fuel-particle).
 

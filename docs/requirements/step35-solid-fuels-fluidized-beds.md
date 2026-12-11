@@ -5,8 +5,9 @@ answered by the maintainer on 2026-12-10, each with the recommended option.
 Every stage starts only on the maintainer's go. Built on the integration
 branch: BFB-1 (gallery furnace-age-bfb1), BFB-3a and BFB-3c (gallery 406r,
 406s), BFB-2a, BFB-2b and BFB-2c with the eddy dissipation model (gallery
-406d, 406e, 406g; section 3a), and the reacting furnace with local-WSGG
-radiation (gallery 406t; section 3b).
+406d, 406e, 406g; section 3a), the reacting furnace with local-WSGG
+radiation (gallery 406t; section 3b), and the solid fuel particle kernel
+with its single-particle tool, BFB-5 (gallery 406k; section 3c).
 
 Scope: a general-purpose solid fuel capability (drying, devolatilisation,
 char oxidation, ash; reduced-order beds; reacting solid parcels; particle
@@ -175,6 +176,56 @@ First builds (D459): two threads in parallel, BFB-1 and BFB-3a/3c.
 - **Open:** comparison with measured furnace data (D468), a 3D furnace,
   radiation on ranks.
 
+### 3c. BFB-5: one solid fuel particle on a shared kernel (2026-12-11)
+
+- **Kernel (D462, D467):** `foehncraft_kernels::solid_fuel`, `no_std`,
+  fixed-size arrays (12 gas species, 6 volatile fractions, 2 routes each),
+  no allocation, one call `step(fuel, gas, particle, options)` per particle
+  and interval, for the 0D tool, the bed (BFB-6) and the parcels (BFB-7).
+  Liquid water, volatile fractions, char (carbon) and ash with absolute
+  enthalpies h_f + c (T − 298.15): the heats of drying, pyrolysis and the
+  char reactions follow from the NASA-7 enthalpies of the gas, booked once
+  (D92). Drying `thermal` (heat-transfer limit on a plateau at the
+  boiling point), `kinetic`, `diffusion` (Spalding mass transfer from a
+  wet surface); devolatilisation in one step, parallel fractions or two
+  competing routes with char yields (Kobayashi et al. 1977), each
+  integrated as exp(−∫k dt) along the temperature path (three-point
+  Gauss–Legendre); char oxidation with kinetic and film resistances in
+  series and the CO/CO₂ ratio of Arthur (1951), optional gasification by
+  CO₂ and H₂O, Heun in q = m_c^γ, γ = 1 − 2α/3 (α the burning mode), so the
+  kinetic tail is exact; Ranz–Marshall convection, grey radiation; the
+  temperature by exact exponential relaxation of the balance linearised
+  about the mid-point, with the drying plateau as an event; the
+  convective heat booked as the residual of the enthalpy balance, so the
+  energy closes to round-off.
+- **Tool `fuel.particle` (`foehn fuel particle`):** the particle from the
+  `[fuel]` of the surrogate (BFB-2a) per kg as received; the volatile
+  matter leaves as the surrogate gas, so its formation enthalpy is
+  (h_fuel − M h_w,l)/V and the particle at 298.15 K holds exactly that of
+  the fuel (no heat of pyrolysis at 298.15 K by construction). Routes that
+  form char give their own products; the report gives their element
+  difference and heat of pyrolysis. Frozen gas with mixture properties at
+  the film temperature (or fixed for exact checks), prescribed
+  temperature ramps for TGA, events, released gas, closures (FUE002).
+- **Acceptance (section 5):** inert heating 6·10⁻¹⁰ (band 10⁻⁶); drying
+  time 3·10⁻¹⁴ against the heat-transfer limit (1 %), latent heat 0.57 %
+  above the steam tables at 100 °C; isothermal release 3·10⁻⁹ (10⁻⁸); TGA
+  ramp with three fractions 8·10⁻¹¹ of V₀ against quadrature (10⁻⁵); char
+  kinetic limit to round-off (0.5 %), diffusion limit d² law 2.5·10⁻⁵ of
+  d₀ (1 %); competing routes 2·10⁻¹⁶; convection–radiation balance
+  10⁻¹⁰ (0.5 %); the generic RDF particle closes mass, elements and energy
+  to 10⁻¹⁵ (10⁻¹⁰). `tools/check/fuel_particle_bfb5.py`, gallery 406k.
+- **Found and fixed:** event times on the output grid (now extrapolated
+  inside the interval); a burnout one internal step late when the char
+  ran out within rounding of a step end (the rest was taken as m₀ minus
+  the carbon burnt; the char left is now kept as computed).
+- **Open:** thermally thick particles (Ström & Thunman 2013) for RDF pieces
+  of centimetres; the blowing (Stefan flow) correction of heat and mass
+  transfer; char H and O, tar, fragmentation; measured kinetics of the
+  real fuel (TGA, D468); the GPU build of the kernel; the closed-box
+  equilibrium, oxygen competition and terminal velocity cases belong to
+  BFB-7.
+
 ## 4. Conservation
 
 Every new source is a ledger module (D88, D119) with exchange pairs that
@@ -272,6 +323,13 @@ as the tools of cited papers (D201).
   heat transfer with the weighted-sum-of-grey-gases model. Combust. Flame
   158(5), 893–901. doi:10.1016/j.combustflame.2011.02.001
 - Bordbar, M. H., Węcel, G. & Hyppänen, T. (2014) (built in, see `wsgg.rs`).
+- *(to check, DOI resolves)* Field, M. A. (1969) Combust. Flame 13(3),
+  237–252, doi:10.1016/0010-2180(69)90002-9 (the char rate per external
+  surface and O₂ partial pressure); Arthur, J. R. (1951) Trans. Faraday Soc.
+  47, 164–178, doi:10.1039/TF9514700164 (CO/CO₂ at the char surface);
+  Smith, I. W. (1982) Proc. Combust. Inst. 19, 1045–1065,
+  doi:10.1016/S0082-0784(82)80281-6 (burning modes of char); Ranz, W. E. &
+  Marshall, W. R. (1952) Chem. Eng. Prog. 48, 141–146 and 173–180.
 - Ghirelli, F. & Leckner, B. (2004) Transport equation for the local residence
   time of a fluid. Chem. Eng. Sci. 59, 513–523.
 - Haider, A. & Levenspiel, O. (1989) Drag coefficient and terminal velocity of

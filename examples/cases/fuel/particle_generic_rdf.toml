@@ -1,0 +1,60 @@
+# One particle of a generic refuse-derived fuel thrown into the freeboard
+# of a bubbling fluidized bed (step 35, BFB-5, D462): it dries, releases
+# its volatiles and burns its char in a frozen gas, on the shared kernel
+# that the bed (BFB-6) and the fuel parcels (BFB-7) will call.
+#
+#   foehn fuel particle examples/cases/fuel/particle_generic_rdf.toml --csv particle.csv
+#
+# The fuel is the one of surrogate_generic_rdf.toml (no plant, no
+# supplier, D457). The kinetic constants below are generic assumptions in
+# the range that the open literature gives for biomass and waste fuels and
+# their chars; they are not fitted to this fuel. Measure them (TGA, drop
+# tube) before a design depends on them.
+
+[fuel]
+name = "generic refuse-derived fuel"
+mechanism = "westbrook-dryer-oxy-h2"
+
+[fuel.measured]
+basis = "dry"
+ultimate = { C = 50.0, H = 6.8, O = 29.4, N = 0.9, S = 0.3, Cl = 0.6 }   # mass %
+ash = 12.0                               # mass %, dry
+moisture = 20.0                          # mass % of the fuel as received
+volatile_matter = 77.0                   # mass %, dry (fixed carbon 11 %)
+heating_value = 21.0                     # MJ/kg
+heating_value_kind = "lower"
+heating_value_basis = "dry"
+
+[fuel.assumed]
+ratios = { "CO/CO2" = 10.0 }             # the volatile gas split (BFB-2a)
+
+# A 1 mm fine fed at 20 °C. The particle holds, per kg as received, the
+# moisture, the volatile matter, the fixed carbon as char and the ash.
+[particle]
+diameter = 1.0e-3                        # m
+density = 600.0                          # kg/m3
+temperature = 293.15                     # K
+emissivity = 0.9
+burning_mode = 1.0                       # 1 shrinking sphere, 0 constant diameter
+
+[particle.drying]
+model = "thermal"                        # heat-transfer limited at the boiling point
+
+[particle.devolatilisation]
+rate = { pre_exponential = 1.0e8, activation_energy = 125.0e3 }   # 1/s, J/mol
+
+[particle.char]
+oxidation = { pre_exponential = 3.0e-3, activation_energy = 100.0e3 }   # kg/(m2 s Pa), J/mol
+# co_co2 = { pre_exponential = 2500.0, activation_energy = 51.8e3 }     # Arthur (1951), the default
+
+# The freeboard gas just above an 850 °C bed: lean, wet flue gas; the bed
+# surface and the walls radiate at 900 °C.
+[gas]
+temperature = 1123.15                    # K
+mole_fractions = { O2 = 0.05, H2O = 0.15, CO2 = 0.12, N2 = 0.68 }
+slip = 0.5                               # m/s, gas speed relative to the particle
+radiation_temperature = 1173.15          # K
+
+[run]
+end_time = 30.0                          # s
+output_interval = 0.02                   # s

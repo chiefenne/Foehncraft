@@ -1,9 +1,11 @@
 //! `fuel.*`: solid fuels (step 35): the gas surrogate of a fuel and the
-//! gas stream at the surface of a fluidized bed (BFB-2a, D464).
+//! gas stream at the surface of a fluidized bed (BFB-2a, D464), and one
+//! converting fuel particle on the shared kernel (BFB-5, D462).
 
 use crate::{Action, Category, Ctx, Tool};
 use anyhow::Result;
 use foehncraft_flow::diag;
+use foehncraft_flow::fuel::particle as fp;
 use foehncraft_flow::fuel::surrogate as fs;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -133,5 +135,120 @@ impl Tool for Surrogate {
             ctx.line(&format!("wrote {}", p.display()));
         }
         Ok(s)
+    }
+}
+
+/// Input of `fuel.particle`, the options of `foehn fuel particle`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ParticleInput {
+    /// A particle case file (TOML with `[fuel]`, `[particle]`, `[gas]`,
+    /// `[run]`).
+    #[serde(default)]
+    pub case: Option<PathBuf>,
+    /// Or the case inline.
+    #[serde(default)]
+    pub inline: Option<fp::ParticleCase>,
+    /// Write the history as CSV to this file.
+    #[serde(default)]
+    pub csv: Option<PathBuf>,
+}
+
+/// `fuel.particle`.
+pub struct Particle;
+
+impl Tool for Particle {
+    const ID: &'static str = "fuel.particle";
+    const VERSION: u32 = 1;
+    const SUMMARY: &'static str = "Follow one converting solid fuel particle in a frozen gas on the shared kernel (step 35, BFB-5): drying, devolatilisation (single, parallel or competing rates), char oxidation and gasification with diffusion and kinetics in series; the history, the event times, the gas released and the closures of mass, elements and energy.";
+    const CATEGORY: Category = Category::Fuel;
+    const ACTION: Action = Action::WriteFiles;
+    type Input = ParticleInput;
+    type Output = fp::ParticleReport;
+
+    fn effects(a: &ParticleInput, _ctx: &mut Ctx<'_>) -> Result<crate::Effects> {
+        Ok(crate::Effects {
+            writes: a.csv.iter().cloned().collect(),
+            ..Default::default()
+        })
+    }
+
+    fn call(a: ParticleInput, ctx: &mut Ctx<'_>) -> Result<fp::ParticleReport> {
+        let (case, base) = match (&a.case, &a.inline) {
+            (Some(p), None) => {
+                ctx.roots.check_read(p, "the particle case file")?;
+                fp::read(p)?
+            }
+            (None, Some(c)) => (c.clone(), None),
+            _ => {
+                return Err(diag::err(
+                    diag::Diagnostic::new(diag::FUEL_PARTICLE, "give one of `case` and `inline`")
+                        .key("particle"),
+                ));
+            }
+        };
+        if let Some(p) = &a.csv {
+            ctx.roots.check_write(p)?;
+        }
+        let r = fp::compute(&case, base.as_deref())?;
+        ctx.line(&format!(
+            "fuel particle: {} over {}, d {:.3} mm, {:.4e} kg, start fractions water {:.4} \
+             volatiles {:.4} char {:.4} ash {:.4}",
+            r.name,
+            r.mechanism,
+            1e3 * r.start.diameter,
+            r.start.mass,
+            r.start.fractions[0],
+            r.start.fractions[1],
+            r.start.fractions[2],
+            r.start.fractions[3]
+        ));
+        let ev = &r.events;
+        let t = |x: Option<f64>| x.map_or("not reached".to_string(), |v| format!("{v:.5} s"));
+        ctx.line(&format!(
+            "  drying ends {}, devolatilisation 95 % {}, ends {}, char burnout {}",
+            t(ev.drying_end),
+            t(ev.devolatilisation_95),
+            t(ev.devolatilisation_end),
+            t(ev.burnout)
+        ));
+        ctx.line(&format!(
+            "  peak temperature {:.2} K at {:.4} s; at the end {:.2} K, d {:.4} mm, mass {:.5} of \
+             the start",
+            ev.peak_temperature[0],
+            ev.peak_temperature[1],
+            r.end.temperature,
+            1e3 * r.end.diameter,
+            r.end.mass
+        ));
+        let rel: Vec<String> = r
+            .released
+            .iter()
+            .map(|(k, v)| format!("{k} {v:.5}"))
+            .collect();
+        ctx.line(&format!("  released (kg/kg particle): {}", rel.join(", ")));
+        let worst_el = r.closure.elements.values().fold(0.0f64, |m, v| m.max(*v));
+        ctx.line(&format!(
+            "  closures: mass {:.2e}, energy {:.2e}, elements {:.2e}{}",
+            r.closure.mass,
+            r.closure.energy,
+            worst_el,
+            r.closure
+                .formation
+                .map_or(String::new(), |f| format!(", formation enthalpy {f:.2e}"))
+        ));
+        ctx.line(&format!(
+            "  {} internal steps over {} output intervals",
+            r.totals.inner_steps,
+            r.series.len() - 1
+        ));
+        for n in &r.notes {
+            ctx.line(&format!("  note: {n}"));
+        }
+        if let Some(p) = &a.csv {
+            fp::write_csv(&r, p)?;
+            ctx.line(&format!("wrote {}", p.display()));
+        }
+        Ok(r)
     }
 }

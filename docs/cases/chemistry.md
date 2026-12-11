@@ -12,6 +12,7 @@ Part of the [Case catalogue](../cases.md): reactor case files of the gas-phase c
 - [Table case-file keys](#table-case-file-keys)
 - [Mechanism comparison cases](#compare-cases)
 - [Fuel surrogate cases](#fuel-cases)
+- [Fuel particle cases](#fuel-particle-cases)
 
 <a id="reactor-cases"></a>
 ## Reactor cases
@@ -166,4 +167,37 @@ A solid fuel written as an equivalent gas, `foehn fuel surrogate <file> [--toml 
 | `bed.boundary` | string | `bed` | the boundary of the bed surface in the fragment |
 | `bed.measured.fuel_mass_flow`, `temperature`, `fluidising_mass_flow`, `fluidising_temperature`, `fluidising_mole_fractions` | kg/s, K | air | the bed's operating point |
 | `bed.assumed.char_burnt`, `char_to_co`, `volatiles_burnt`, `residue_specific_heat` | – | –, –, 0, 1000 J/(kg K) | what burns in the bed and the heat the ash takes |
+
+<a id="fuel-particle-cases"></a>
+## Fuel particle cases
+
+One converting solid fuel particle in a frozen gas, `foehn fuel particle <file> [--csv FILE]` (step 35, BFB-5, `examples/cases/fuel/`): drying, devolatilisation and char conversion on the shared kernel `solid_fuel` (D462). The `[fuel]` table is that of the surrogate cases; the particle holds the fuel's moisture, volatile matter, fixed carbon (as char) and ash.
+
+| File | What it is | Discussed in |
+|---|---|---|
+| `fuel/particle_generic_rdf.toml` | a 1 mm particle of the generic refuse-derived fuel fed at 20 °C into flue gas at 850 °C with 5 % O₂, walls at 900 °C: dry at 0.25 s, 95 % of the volatiles at 0.77 s, char burnout at 25 s; mass, elements and energy closed to 10⁻¹⁵ | [gallery 406k](../gallery/species.md#fuel-particle) |
+| `fuel/particle_tga_three_components.toml` | a thermogravimetric ramp of the same fuel, 10 K/min in nitrogen, with three parallel pseudo-components (hemicellulose-, cellulose- and plastics-like; generic constants): DTG peaks near 290, 345 and 450 °C | [gallery 406k](../gallery/species.md#fuel-particle) |
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `particle.diameter`, `density`, `temperature` | m, kg/m³, K | – | the particle at the start |
+| `particle.start.water`, `volatiles`, `char`, `ash` | mass fractions | the fuel as received | other start fractions (a dry fuel, a char particle), summing to 1 |
+| `particle.emissivity` | – | 0.9 | grey emissivity of the surface |
+| `particle.swelling` | – | 1 | diameter after / before the devolatilisation |
+| `particle.burning_mode` | 0 … 1 | 1 | α of d ∝ (m/m₀)^(α/3) while the char burns: 0 constant diameter, 1 shrinking at constant density |
+| `particle.specific_heat.water`, `volatiles`, `char`, `ash` | J/(kg K) | 4186, 1500, 1000, 1000 | specific heats of the constituents |
+| `particle.drying.model` | `thermal`, `kinetic`, `diffusion` | `thermal` | heat-transfer limit at the evaporation temperature; first-order rate; mass transfer from a wet surface |
+| `particle.drying.temperature`, `rate` | K, Arrhenius | boiling point at the gas pressure, – | the evaporation temperature; the rate of `kinetic` |
+| `particle.devolatilisation.rate` | Arrhenius | – | one first-order step into the surrogate gas |
+| `particle.devolatilisation.fractions` | [{share, pre_exponential, activation_energy}] | – | up to 6 parallel first-order fractions |
+| `particle.devolatilisation.routes` | [{pre_exponential, activation_energy, char_yield, products}] | – | two competing routes (Kobayashi et al. 1977); a route that forms char needs its own `products` (mass fractions over species of the mechanism) |
+| `particle.char.oxidation` | Arrhenius, kg/(m² s Pa) | – | apparent char oxidation per external surface and O₂ partial pressure |
+| `particle.char.co_co2` | Arrhenius | 2500 exp(−51.8 kJ/mol/(R T)) | the molar ratio CO/CO₂ at the surface (Arthur 1951) |
+| `particle.char.gasification_co2`, `gasification_h2o` | Arrhenius, kg/(m² s Pa) | off | char gasification by CO₂ and H₂O |
+| `gas.temperature`, `pressure`, `mole_fractions` | K, Pa, table | –, 101 325, – | the frozen gas (species of the mechanism) |
+| `gas.slip` | m/s | 0 | gas speed relative to the particle (Ranz–Marshall Nu and Sh) |
+| `gas.radiation_temperature`, `incident_radiation` | K, W/m² | the gas temperature | black surroundings, or the incident radiation G |
+| `gas.properties` | table | mixture at the film temperature | fixed viscosity, conductivity, specific heat, density and `diffusivity` of O2, CO2, H2O |
+| `run.end_time`, `output_interval`, `tolerance`, `max_inner` | s, s, –, – | –, –, 0.02, 10000 | the run and the step control of the kernel |
+| `run.temperature.rate`, `hold` | K/s, K | – | a prescribed temperature ramp (TGA), held from `hold` on |
 

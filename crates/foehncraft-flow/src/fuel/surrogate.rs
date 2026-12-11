@@ -103,9 +103,9 @@ pub const SO2_FORMATION: f64 = -296_810.0;
 /// ΔfH°(HCl, g) at 298.15 K (J/mol), CODATA key value.
 pub const HCL_FORMATION: f64 = -92_310.0;
 /// Atomic weight of sulphur (kg/mol), IUPAC conventional value.
-const W_S: f64 = 32.06e-3;
+pub(super) const W_S: f64 = 32.06e-3;
 /// Atomic weight of chlorine (kg/mol), IUPAC conventional value.
-const W_CL: f64 = 35.45e-3;
+pub(super) const W_CL: f64 = 35.45e-3;
 
 /// The relative tolerance of the sum of an analysis (100 %).
 const SUM_TOLERANCE: f64 = 5e-3;
@@ -454,7 +454,7 @@ pub struct Surrogate {
 
 /// The thermochemistry of one species: from the mechanism, else from the
 /// built-in species data.
-fn species_data(m: &Mechanism, name: &str) -> Result<Species> {
+pub(super) fn species_data(m: &Mechanism, name: &str) -> Result<Species> {
     if let Some(k) = m.index(name) {
         return Ok(m.data[k]);
     }
@@ -470,7 +470,7 @@ fn species_data(m: &Mechanism, name: &str) -> Result<Species> {
 }
 
 /// Molar enthalpy (J/mol) at `t`, formation included.
-fn h_molar(s: &Species, t: f64) -> f64 {
+pub(super) fn h_molar(s: &Species, t: f64) -> f64 {
     R * t * s.h_over_rt(t)
 }
 
