@@ -50,6 +50,22 @@ def test_every_tool_through_call(tmp_path):
         "oxygen = [0.21]\n"
         "equivalence_ratios = [1.0]\n"
     )
+    # a two-flamelet premixed table of stage H2, small enough for a test
+    table_case = tmp_path / "table.toml"
+    table_case.write_text(
+        "[table]\n"
+        'mechanism = "konnov-h2"\n'
+        'kind = "premixed"\n'
+        "fuel = { H2 = 1.0 }\n"
+        "oxidiser = { O2 = 0.21, N2 = 0.79 }\n"
+        "fuel_temperature = 298.0\n"
+        "oxidiser_temperature = 298.0\n"
+        "progress_variable = { H2O = 1.0 }\n"
+        "equivalence_ratios = [0.8, 1.0]\n"
+        "width = 0.02\n"
+        "mixture_fraction_segregation = [0.0, 1.0]\n"
+        "progress_segregation = [0.0, 1.0]\n"
+    )
     lbl_case = tmp_path / "lbl.toml"
     lbl_case.write_text(
         "[lbl]\n"
@@ -171,6 +187,12 @@ def test_every_tool_through_call(tmp_path):
             "case": ROOT / "examples/cases/fuel/particle_generic_rdf.toml",
             "csv": tmp_path / "particle.csv",
         },
+        # hydrogen flamelets and their table (stage H2)
+        "chemistry.flamelet": {
+            "case": ROOT / "examples/cases/chemistry/flamelet_hydrogen_air_konnov.toml",
+            "csv": tmp_path / "flamelet.csv",
+        },
+        "chemistry.table": {"case": table_case, "output": tmp_path / "table.json"},
         # the line-by-line reference of gas radiation (RA3), a tiny slab
         "radiation.lbl": {"case": lbl_case, "out": tmp_path / "lbl"},
         # the motion bundle of engine stage EN0: the committed example bundle
