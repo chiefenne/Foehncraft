@@ -69,6 +69,8 @@ fn the_analytic_jacobian_matches_finite_differences() {
         ("jones-lindstedt-oxy", 1700.0),
         ("westbrook-dryer-oxy-h2", 1700.0),
         ("westbrook-dryer-oxy-h2", 1100.0),
+        ("fuel-gas-gri-refit", 1700.0),
+        ("fuel-gas-gri-refit", 1100.0),
     ] {
         let m = Mechanism::load(mech, None).unwrap();
         let z = partly_burnt(&m, t);

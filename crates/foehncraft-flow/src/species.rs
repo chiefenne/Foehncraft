@@ -49,7 +49,7 @@ use foehncraft_core::exact::ExactSumIter as _;
 use foehncraft_kernels::species as ks;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 /// The prefix of the scalar field of a transported species (`Y_CH4`).
@@ -211,6 +211,15 @@ pub struct Composition {
     /// Mass fractions Y_i by species: numbers or expressions (D53).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mass_fractions: Option<BTreeMap<String, Scalar>>,
+    /// In `[boundary.<name>.species]` of an inlet only: the species enter
+    /// by convection only, with no diffusion (molecular or turbulent)
+    /// across the faces (the Danckwerts inlet, as `convective_only` of a
+    /// scalar; step 35, BFB-4a). Where the gas next to the inlet holds
+    /// species the inlet gas does not (a volume source over a bed's air
+    /// distributor), a plain inlet lets the turbulent diffusion carry them
+    /// back out through it: 2.8 % of the volatiles of the generic furnace.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub convective_only: bool,
 }
 
 /// `[species] diffusion`: the molecular diffusivity of the species.
@@ -640,6 +649,12 @@ pub fn scalar_sections(
     let r = Resolved::of(s)?;
     let ini = r.mass_fractions(&s.initial, "species.initial")?;
     let mut bvals = BTreeMap::new();
+    let convective: BTreeSet<&String> = case
+        .boundary_species
+        .iter()
+        .filter(|(_, c)| c.convective_only)
+        .map(|(b, _)| b)
+        .collect();
     for (b, c) in &case.boundary_species {
         if !case.boundary.contains_key(b) {
             return Err(bad(
@@ -680,6 +695,7 @@ pub fn scalar_sections(
                 f.clone(),
                 ScalarBoundary {
                     value: Some(v[i].clone()),
+                    convective_only: convective.contains(b),
                     ..Default::default()
                 },
             );
@@ -786,6 +802,26 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                 ),
             ));
         }
+        if !inlet
+            && case
+                .boundary_species
+                .get(b)
+                .is_some_and(|c| c.convective_only)
+        {
+            return Err(bad(
+                format!("boundary.{b}.species.convective_only"),
+                format!(
+                    "[boundary.{b}.species] convective_only (the Danckwerts inlet) needs an \
+                     inlet"
+                ),
+            ));
+        }
+    }
+    if s.initial.convective_only {
+        return Err(bad(
+            "species.initial.convective_only",
+            "[species] initial: convective_only belongs to [boundary.<name>.species] of an inlet",
+        ));
     }
     let variable = crate::density::wanted(case);
     if s.properties == PropertyModel::Mixture && case.energy.is_none() {
@@ -1299,6 +1335,12 @@ pub struct SpeciesFlow {
     /// D400): the liquid species and the mixture lose it.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fog: f64,
+    /// The mass the volume sources give the species (kg/s, `[[sources]]`,
+    /// BFB-4a): S_m Y_s where mass comes in, S_m Y where it leaves; the
+    /// mixture their net mass, against which the continuity defect is
+    /// taken.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub sources: f64,
     /// Where the vapour of `spray` comes from (`spray`, `bed moisture`).
     #[serde(skip)]
     pub vapour_label: &'static str,
@@ -1371,6 +1413,18 @@ pub fn accounts(flows: &[SpeciesFlow], res: &Resolved) -> Vec<crate::balance::Ac
                 .exact_sum();
             a.terms
                 .push(Term::volume("fog to parcels", TermKind::Source, fog));
+        }
+        if flows.iter().any(|s| s.sources != 0.0) {
+            let v: f64 = flows
+                .iter()
+                .enumerate()
+                .map(|(i, s)| weights(i) * s.sources)
+                .exact_sum();
+            a.terms.push(Term::volume(
+                crate::sources::LEDGER_ROW,
+                TermKind::Source,
+                v,
+            ));
         }
         a.storage = Some(
             flows
@@ -1578,6 +1632,27 @@ pub(crate) fn summary_on(
         .unwrap_or_default();
     let fog_field = sc.fog_sink().map(|s| s.field.clone());
     let vapour_label = sc.spray_species().map_or("", |s| s.origin.label());
+    // the volume sources (`[[sources]]`, BFB-4a, refused on ranks): per
+    // row (cell, S_m, the source whose composition comes in; `None` where
+    // the mass leaves at the state of its cell)
+    type VolumeRows = Vec<(usize, f64, Option<usize>)>;
+    let (volume, volume_y): (VolumeRows, Vec<Vec<f64>>) = match fl.volume_sources.as_deref() {
+        Some(v) => (
+            v.rows
+                .iter()
+                .filter(|r| r.mass != 0.0)
+                .map(|r| {
+                    (
+                        r.cell as usize,
+                        r.mass,
+                        (r.mass > 0.0).then_some(r.source as usize),
+                    )
+                })
+                .collect(),
+            v.carried.iter().map(|c| c.y.clone()).collect(),
+        ),
+        None => (Vec::new(), Vec::new()),
+    };
     let rho_const = fl.phys.rho;
     let rho = |c: usize| rho_cells.as_ref().map_or(rho_const, |r| r[c]);
     let n = res.len();
@@ -1601,6 +1676,11 @@ pub(crate) fn summary_on(
     if !fog.is_empty() {
         total.defect += fog.iter().map(|r| r.1).exact_sum();
         total.fog = -fog.iter().map(|r| r.1).exact_sum();
+    }
+    if !volume.is_empty() {
+        let net: f64 = volume.iter().map(|r| r.1).exact_sum();
+        total.defect -= net;
+        total.sources = net;
     }
     for (k, (phi, a, b, gamma, out)) in data.iter().enumerate() {
         let mut s = SpeciesFlow {
@@ -1645,6 +1725,16 @@ pub(crate) fn summary_on(
             if fog_field.as_deref() == Some(field_name(&res.names[k]).as_str()) {
                 s.fog = -fog.iter().map(|r| r.1).exact_sum();
             }
+        }
+        if !volume.is_empty() {
+            s.defect -= volume.iter().map(|r| phi[r.0] * r.1).exact_sum();
+            s.sources = volume
+                .iter()
+                .map(|&(c, m, src)| match src {
+                    Some(j) => m * volume_y[j].get(k).copied().unwrap_or(0.0),
+                    None => m * phi[c],
+                })
+                .exact_sum();
         }
         if let Some((st, levels)) = &old {
             let (o1, o2) = &levels[k];
@@ -1697,6 +1787,7 @@ pub(crate) fn summary_on(
     cl.reaction = -flows.iter().map(|s| s.reaction).exact_sum();
     cl.spray -= flows.iter().map(|s| s.spray).exact_sum();
     cl.fog -= flows.iter().map(|s| s.fog).exact_sum();
+    cl.sources -= flows.iter().map(|s| s.sources).exact_sum();
     let (lo, hi) = closure_y[..nc]
         .iter()
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &v| {
@@ -1713,7 +1804,9 @@ pub(crate) fn summary_on(
             let inflow: f64 = a
                 .terms
                 .iter()
-                .filter(|t| t.boundary.is_some() && t.value > 0.0)
+                .filter(|t| {
+                    (t.boundary.is_some() || t.name == crate::sources::LEDGER_ROW) && t.value > 0.0
+                })
                 .map(|t| t.value)
                 .sum();
             let rel = if inflow > 0.0 {
@@ -1899,6 +1992,7 @@ mod tests {
             names: vec!["CH4".into(), "O2".into(), "N2".into()],
             closure: None,
             initial: Composition {
+                convective_only: false,
                 mole_fractions: Some([("O2".to_string(), 0.21)].into_iter().collect()),
                 mass_fractions: None,
             },
@@ -1919,6 +2013,7 @@ mod tests {
         assert_eq!(y[0].number(), Some(0.0));
         // a sum above one is an error
         let c = Composition {
+            convective_only: false,
             mole_fractions: Some(
                 [("O2".to_string(), 0.5), ("CH4".to_string(), 0.6)]
                     .into_iter()

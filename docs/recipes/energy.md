@@ -3210,6 +3210,61 @@ mixtures).
 
 ---
 
+<a id="volume-sources"></a>
+## 406h. Put mass, species, heat and momentum into a part of the domain, and book every part of it
+
+**When.** Something adds or removes gas, heat or momentum inside the domain rather than at a boundary: volatiles released over a bed's splash zone, flue gas recirculated into a box, a draw-off, a heater or a cooler with a coolant temperature, a fan or a screen. Every part enters conservatively and is booked in the ledger as a `volume sources` row; `result.json` `sources` reports each source at the final state.
+
+```toml
+[[sources]]
+name = "flue gas"                 # unique; the ledger and the report use it
+box = { lower = [0.3, 0.0, 0.0], upper = [0.5, 0.2, 0.1] }   # or zone = "<mesh zone>"
+profile = "1 + 4*y"               # optional weight per cell, an expression of x, y, z (≥ 0)
+mass = 0.002                      # kg/s, the total; negative takes gas out at the state of its cells
+temperature = 900.0               # K: the sensible enthalpy h_s(T, Y) the mass brings
+composition = { mass_fractions = { CO2 = 0.2, H2O = 0.1, O2 = 0.05 } }   # with [species]
+velocity = [0.5, 0.0, 0.0]        # m/s: the momentum the mass brings (default: at rest)
+scalars = { tracer = 1.0 }        # passive scalars the mass brings (default 0)
+
+[[sources]]
+name = "cooler"
+box = { lower = [1.3, 0.0, 0.0], upper = [1.5, 0.2, 0.1] }
+power = 0.0                       # W
+conductance = 1.0                 # W/K, implicit in T ...
+ambient = 350.0                   # ... towards this temperature
+
+[[sources]]
+name = "fan"
+box = { lower = [0.8, 0.0, 0.0], upper = [1.0, 0.2, 0.1] }
+force = [0.002, 0.0, 0.0]         # N
+drag = 0.001                      # kg/s: −drag · u, implicit
+```
+
+`mass`, `power`, `conductance`, `force` and `drag` are totals over the source's cells, shared out by the cell volumes times `profile`; `mass` and `power` may be expressions of t in a transient run (a ramp: `mass = "0.002*min(t/0.5, 1)"`). Mass put in needs its `temperature` (with `[energy]`) and its `composition` (with `[species]`); mass taken out must not have them (SRC002). A box that holds no cell centre is refused (SRC004).
+
+**Next to an inlet.** If the source sits by a turbulent inlet whose gas differs from it (volatiles over an air distributor), the turbulent diffusion carries part of it back out through the inlet: 2.8 % of the volatiles in the furnace of gallery 406h. Stop that with the Danckwerts inlet:
+
+```toml
+[boundary.ymin.species]
+mass_fractions = { O2 = 0.130044150847 }
+convective_only = true            # no diffusion of the species across the inlet
+
+[boundary.ymin.scalar.age]
+value = 0.0
+convective_only = true            # the same for a passive scalar (BFB-1)
+```
+
+**Check it.** The log prints one line per source (cells, volume, mass, enthalpy, chemical enthalpy, heat, force). The mass, species and element accounts carry a `volume sources` row, and the first-law block lists `volume sources` under E_source. A steady mixture case with `[energy]` must run at least 200 iterations past `mixture_enthalpy_start` (default 500) for its first law to close; a small case that converges earlier needs a smaller start (the duct examples use 20).
+
+```
+target/release/foehn flow examples/cases/flow/duct_volume_sources.toml --out output/duct_sources
+python3 tools/check/volume_sources.py
+```
+
+**Not yet.** Ranks, regions, VOF, two-fluid, the all-speed form, the coupled algorithm and a moving mesh refuse `[[sources]]` (SRC003). Mass put in takes the local turbulence.
+
+---
+
 <a id="wall-heat"></a>
 ## 346. Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls
 

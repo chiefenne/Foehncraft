@@ -1,0 +1,57 @@
+description: |-
+  A global mechanism for the gas of a solid fuel (CH4, CO, H2, CO2, H2O, N2)
+  with its CO burnout fitted to GRI-Mech 3.0 in 0D (step 35, BFB-2d). The
+  steps: the methane step of Westbrook & Dryer (1981); the CO oxidation and
+  CO2 dissociation in the form of Andersen, Rasmussen, Giselsson & Glarborg
+  (2009), with the rate constant and the O2 order of the CO oxidation fitted
+  (its H2O order held at 0); the hydrogen pair of westbrook-dryer-oxy-h2;
+  a water-gas shift pair with a fitted rate constant; and the steam
+  reforming step of Jones & Lindstedt (1988), so that rich gas reaches its
+  equilibrium. The fit (tools/data/fuel_gas_refit.py) minimises the mean
+  square of ln(t_b/t_b,GRI), t_b the CO burnout time from the CO peak to
+  95 %, over the 96 states from 1100 K on with an equivalence ratio up to 1
+  where GRI-Mech 3.0 burns its CO out, and the distance of the end state at
+  5 s from equilibrium against that of GRI-Mech 3.0 over the rich states
+  (the 216 start states of compare_fuel_gas_mechanisms.toml: 900-1400 K,
+  2-21 % O2, equivalence ratio 0.5-2, 0-40 % flue gas). The reverse steps
+  are k_f/K_c of the GRI-Mech 3.0 thermo, written as modified Arrhenius laws
+  (within 0.4 % from 1000 to 2500 K). All steps are one-way, so the eddy
+  dissipation model can burn it. A fit, not a published scheme: the 0D
+  comparison is its check (gallery 406u). Units cm, mol, s, cal/mol. The
+  species data come from the built-in species database (GRI-Mech 3.0 thermo
+  and transport). Written for Foehncraft (step 35, BFB-2d).
+
+units: {length: cm, time: s, quantity: mol, activation-energy: cal/mol}
+
+phases:
+- name: fuel-gas-gri-refit
+  thermo: ideal-gas
+  elements: [O, H, C, N, Ar]
+  species: [CH4, O2, CO, CO2, H2O, H2, N2, AR]
+  kinetics: gas
+
+reactions:
+- equation: CH4 + 1.5 O2 => CO + 2 H2O
+  rate-constant: {A: 1.59e+13, b: 0.0, Ea: 47800.0}
+  orders: {CH4: 0.7, O2: 0.8}
+- equation: CO + 0.5 O2 => CO2
+  rate-constant: {A: 1.980547e+10, b: 0.0, Ea: 4614.5}
+  orders: {CO: 1.0, O2: 0.9831}
+  nonreactant-orders: true
+- equation: CO2 => CO + 0.5 O2
+  rate-constant: {A: 8.552800e+15, b: -1.0926, Ea: 73390.2}
+  orders: {CO2: 1.0, O2: 0.4831}
+  nonreactant-orders: true
+- equation: H2 + 0.5 O2 => H2O
+  rate-constant: {A: 5.00e+20, b: -1.0, Ea: 30000.0}
+  orders: {H2: 0.25, O2: 1.5}
+- equation: H2O => H2 + 0.5 O2
+  rate-constant: {A: 2.93e+20, b: -0.877, Ea: 87900.0}
+  orders: {H2: -0.75, O2: 1.0, H2O: 1.0}
+  nonreactant-orders: true
+- equation: CO + H2O => CO2 + H2
+  rate-constant: {A: 8.940381e+08, b: 0.0, Ea: 18580.0}
+- equation: CO2 + H2 => CO + H2O
+  rate-constant: {A: 6.383360e+13, b: -0.9372, Ea: 28634.1}
+- equation: CH4 + H2O => CO + 3 H2
+  rate-constant: {A: 3.00e+11, b: 0.0, Ea: 30000.0}

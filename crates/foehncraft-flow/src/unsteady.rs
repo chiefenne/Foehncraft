@@ -282,6 +282,8 @@ impl TimeValues {
         {
             fl.set_momentum_source(src)?;
         }
+        // the volume sources whose values depend on t (BFB-4a)
+        crate::sources::set_time(fl, t)?;
         Ok(())
     }
 }
@@ -1685,6 +1687,7 @@ fn run_one<F: FnMut(&str)>(
     crate::buoyancy::attach(&mut fl, &case)?;
     crate::porous::attach(&mut fl, &case, smesh)?;
     crate::wedge_swirl::attach(&mut fl, &case, smesh)?;
+    crate::sources::attach(&mut fl, &case, smesh, sgeo)?;
     crate::vof::attach(&mut fl, &case, smesh, sgeo)?;
     for d in crate::immersed::attach(&mut fl, &case, smesh, sgeo)?.0 {
         if d.severity == crate::diag::Severity::Warning {
@@ -4099,6 +4102,8 @@ fn run_one<F: FnMut(&str)>(
     )?;
     // the air that leaves a dryer (moist porous matrices)
     crate::moisture::outlet_air(&case, &mut scalars);
+    // the volume sources (BFB-4a)
+    let source_reports = crate::sources::reports(&mut fl)?;
     let periodic = crate::case::periodic_summaries(&mut fl, mesh, lg)?;
     let turbulence = crate::case::turbulence_summary(
         &mut fl,
@@ -4281,8 +4286,9 @@ fn run_one<F: FnMut(&str)>(
     let wall_crossing_values = crate::case::wall_crossings(&case, mesh, geo, &sol);
     let total: f64 = boundaries.iter().map(|p| p.mass_flow).exact_sum()
         // less the mass an evaporating spray gives the gas (SP4) and the
-        // mass the fog hands over to parcels (C3, D400)
-        - [&fl.spray_mass, &fl.fog_mass]
+        // mass the fog hands over to parcels (C3, D400) and the volume
+        // sources (BFB-4a)
+        - [&fl.spray_mass, &fl.fog_mass, &fl.volume_mass]
             .into_iter()
             .flatten()
             .flat_map(|r| r.iter().map(|x| x.1))
@@ -4598,6 +4604,9 @@ fn run_one<F: FnMut(&str)>(
             )?;
         }
     }
+    for l in crate::sources::report_lines(&source_reports) {
+        lg.line(&l);
+    }
     for sm in &scalars {
         lg.line(&crate::scalar::summary_line(sm));
     }
@@ -4752,6 +4761,7 @@ fn run_one<F: FnMut(&str)>(
         circuits: None,
         phase_change: Vec::new(),
         radiation: crate::cht::radiation_summary(&fl),
+        sources: source_reports,
         benchmark,
     };
     let volume = geo.cell_volume.clone();

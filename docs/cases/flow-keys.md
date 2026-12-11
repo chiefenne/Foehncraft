@@ -580,6 +580,7 @@ fractions are the fields `Y_<name>`:
 | `species.properties` | `mixture` (default, needs `[energy]`): c_p, λ, μ of the mixture (NASA-7, Chapman–Enskog, Wilke, Mathur); `fluid`: the fluid's own (only the molar mass follows the mixture) |
 | `species.exact` | exact mass fractions per transported species (expressions of x, y, z, t), for the verification |
 | `boundary.<name>.species` | composition at a boundary, as `species.initial`; every inlet needs one (SPE001) |
+| `boundary.<name>.species.convective_only` | `true` on an inlet: the species enter by convection only, with no diffusion across its faces (the Danckwerts inlet; step 35, BFB-4a), so that turbulent diffusion does not carry the gas next to the inlet back out through it; refused on other boundaries, in `species.initial` and in `[[sources]]` |
 
 With `[energy] density = "variable"` the density is p₀ M/(R T) with the
 mixture's molar mass; the fluid must be a material with `molar_mass` and
@@ -678,7 +679,7 @@ steady or transient; a steady laminar case, a turbulence model without
 
 | Key | Meaning |
 |---|---|
-| `chemistry.mechanism` | a built-in mechanism (`gri30`, `westbrook-dryer-2`, `jones-lindstedt-4`, and from stage H0 the Lund model: `konnov-h2` for hydrogen, 11 species, and `konnov-nh3` for ammonia and its blends with hydrogen, 35 species with pressure-dependent PLOG rates) or a YAML mechanism file relative to the case file (D103) |
+| `chemistry.mechanism` | a built-in mechanism (`gri30`, `westbrook-dryer-2`, `jones-lindstedt-4`; for the gas of solid fuels `westbrook-dryer-oxy`, `jones-lindstedt-oxy`, `westbrook-dryer-oxy-h2` and our fit `fuel-gas-gri-refit`, gallery 406e and 406u; and from stage H0 the Lund model: `konnov-h2` for hydrogen, 11 species, and `konnov-nh3` for ammonia and its blends with hydrogen, 35 species with pressure-dependent PLOG rates) or a YAML mechanism file relative to the case file (D103) |
 | `chemistry.min_temperature` | cells colder than this (K) do not react (default 0: every cell) |
 | `chemistry.integrator.rtol`, `.atol`, `.atol_temperature`, `.max_steps` | the stiff integrator in every cell (defaults 10⁻⁶, 10⁻¹², 10⁻⁶ K, 100 000); CHM002 when a cell does not reach the end of the step |
 | `chemistry.flame_speed.fuel`, `.inlet` | report the burning velocity S_c = −ṁ_F/(ρ_u (Y_F,u − Y_F,b) A) of a premixed flame from the fuel the reactions consume (the consumption speed); ρ_u, Y_F,u and A of the inlet, Y_F,b the fuel left in the gas that leaves through the outflow boundaries at the end (hydrogen near stoichiometry leaves about 9 %, stage H0) |
@@ -730,6 +731,33 @@ fluid region, or `fluid`) and one of `power` (W over the region, spread by
 volume; a number or an expression of t) and `power_density` (W/m³, a
 number or an expression of x, y, z, t), added to `[energy] source`
 (ENE008).
+
+<a id="volume-sources"></a>
+**Volume sources** (step 35, BFB-4a; [gallery 406h](../gallery/energy.md#volume-sources),
+[recipe 406h](../recipes/energy.md#volume-sources)). Each `[[sources]]`
+table puts mass, species, scalars, heat and momentum into a set of cells
+of the fluid; every part is a `volume sources` row of the ledger and of
+the first law, and `result.json` `sources` reports each source.
+
+| Key | Meaning |
+|---|---|
+| `name` | unique name (SRC001) |
+| `zone`, `box` | the cells: a zone of the mesh, the cells whose centroid lies in `box = { lower, upper }`, or both; no cell: SRC004 |
+| `profile` | weight per cell besides its volume, a number or an expression of x, y, z, ≥ 0 (default 1) |
+| `mass` | kg/s over the cells, a number or an expression of t; negative takes gas out at the state of its cells |
+| `temperature` | K, the temperature of the mass put in: it brings h_s(T, Y) (needed with `[energy]`) |
+| `composition` | `mass_fractions` or `mole_fractions` of the mass put in (needed with `[species]`; numbers) |
+| `velocity` | m/s, the velocity of the mass put in (default at rest) |
+| `scalars` | `{ name = value }`, the passive scalars of the mass put in (default 0) |
+| `power` | W over the cells, a number or an expression of t |
+| `conductance`, `ambient` | a heat exchange G (T_amb − T), G in W/K over the cells, implicit |
+| `force` | N over the cells |
+| `drag` | a linear drag −β u, β in kg/s over the cells, implicit |
+
+Mass taken out must not have `temperature`, `composition`, `velocity` or
+`scalars`; a table with nothing to put in is refused (SRC002). Refused
+with ranks, regions, VOF, two-fluid, the all-speed form, the coupled
+algorithm and a moving mesh (SRC003).
 
 Regions with different viscosities give a viscosity per face, the harmonic
 mean across a zone boundary.

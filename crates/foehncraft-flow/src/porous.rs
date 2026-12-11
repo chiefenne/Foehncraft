@@ -730,6 +730,10 @@ impl crate::simplec::Flow {
             .contains(&foehncraft_kernels::flow::MOM_SYMMETRY)
             || self.porous.is_some()
             || self.spray_momentum.is_some()
+            || self
+                .volume_momentum
+                .as_ref()
+                .is_some_and(|m| m.beta.iter().any(|b| *b != 0.0))
     }
 
     /// Adds the Darcy–Forchheimer sink of the porous regions to the

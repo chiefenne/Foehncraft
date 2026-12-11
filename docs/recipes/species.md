@@ -20,6 +20,8 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | 406d | [Write a solid fuel as a gas and the gas at the surface of a bed](#fuel-surrogate) |
 | 406e | [Compare global mechanisms with a detailed one over furnace conditions](#fuel-gas-mechanisms) |
 | 406g | [Burn the gas of a solid fuel in a staged furnace](#furnace-reacting) |
+| 406k | [Follow one solid fuel particle as it dries, releases its volatiles and burns its char](#fuel-particle) |
+| 406u | [Use our CO burnout fit, or fit a global mechanism to a detailed one](#fuel-gas-refit) |
 
 ---
 
@@ -1311,3 +1313,135 @@ python3 -m tools.plot.fuel_gas models docs/figures/gallery EDM=output/furnace_ed
 
 [Gallery 406g](../gallery/species.md#furnace-reacting).
 
+---
+
+<a id="fuel-particle"></a>
+## 406k. Follow one solid fuel particle as it dries, releases its volatiles and burns its char
+
+**The fuel, then the particle.** A particle case starts with the `[fuel]` table of a surrogate case (recipe 406d): per kilogram as received the particle holds the moisture as water, the volatile matter, the fixed carbon as char and the ash, and its volatiles leave as the surrogate gas. Then the particle and its kinetics:
+
+```toml
+[particle]
+diameter = 1.0e-3            # m
+density = 600.0              # kg/m3
+temperature = 293.15         # K
+emissivity = 0.9
+burning_mode = 1.0           # 1 shrinking sphere, 0 constant diameter
+
+[particle.drying]
+model = "thermal"            # or "kinetic" (with rate) or "diffusion" (wet surface)
+
+[particle.devolatilisation]
+rate = { pre_exponential = 1.0e8, activation_energy = 125.0e3 }   # 1/s, J/mol
+
+[particle.char]
+oxidation = { pre_exponential = 3.0e-3, activation_energy = 100.0e3 }   # kg/(m2 s Pa)
+# co_co2 = { pre_exponential = 2500.0, activation_energy = 51.8e3 }     # Arthur (1951), the default
+# gasification_co2 = { ... }   gasification_h2o = { ... }                # off by default
+```
+
+These constants are generic; take the real fuel's from a TGA and a drop-tube or fluidized-bed test. A char particle or a dry fuel starts from its own fractions: `[particle.start] water, volatiles, char, ash` (summing to 1).
+
+**The gas is frozen.** Temperature, mole fractions over the species of the mechanism, the speed relative to the particle and black surroundings (or `incident_radiation`):
+
+```toml
+[gas]
+temperature = 1123.15
+mole_fractions = { O2 = 0.05, H2O = 0.15, CO2 = 0.12, N2 = 0.68 }
+slip = 0.5                   # m/s
+radiation_temperature = 1173.15
+
+[run]
+end_time = 30.0
+output_interval = 0.02       # the report's history and the events
+```
+
+```sh
+foehn fuel particle examples/cases/fuel/particle_generic_rdf.toml --csv particle.csv
+foehn --json fuel particle examples/cases/fuel/particle_generic_rdf.toml > particle.json
+```
+
+The summary gives the end of drying, 95 % and the end of the devolatilisation, the char burnout, the peak temperature, the gas released per kilogram of particle (O₂ taken is negative) and the closures of mass, elements and energy. Sulphur and chlorine leave as S and HCl that the mechanism does not carry; the notes say so.
+
+**Parallel fractions for a TGA.** Fit the pseudo-components of a measured thermogravimetric curve, then check them with a prescribed ramp:
+
+```toml
+[[particle.devolatilisation.fractions]]
+share = 0.30
+pre_exponential = 1.0e7
+activation_energy = 100.0e3
+# ... up to six fractions, shares summing to 1
+
+[run.temperature]
+rate = 0.1666666666666667    # K/s (10 K/min)
+hold = 1173.15               # K
+```
+
+**Competing routes.** Two routes of one fraction share the volatiles by their rates (Kobayashi et al. 1977); a route that forms char needs the products of the rest, as mass fractions over species of the mechanism, so that the report can close the elements:
+
+```toml
+[[particle.devolatilisation.routes]]
+pre_exponential = 2.0e5
+activation_energy = 104.6e3
+char_yield = 0.7
+products = { CO = 0.1, CO2 = 0.05, H2O = 0.1, CH4 = 0.05 }
+
+[[particle.devolatilisation.routes]]          # no char: the surrogate gas
+pre_exponential = 1.3e7
+activation_energy = 167.0e3
+```
+
+The report gives each route's element difference and the heat of pyrolysis its products imply. Exact checks use `[gas.properties]` (fixed viscosity, conductivity, specific heat, density, `diffusivity = { O2 = ... }`; without a diffusivity the char sees no film resistance). From Python: `fc.call("fuel.particle", case=..., csv=...)`; from an assistant: the MCP tool `fuel.particle`. Check everything with `python3 tools/check/fuel_particle_bfb5.py`.
+
+[Gallery 406k](../gallery/species.md#fuel-particle).
+
+<a id="fuel-gas-refit"></a>
+## 406u. Use our CO burnout fit, or fit a global mechanism to a detailed one
+
+**Use it.** `fuel-gas-gri-refit` is a built-in mechanism with one-way steps over CH4, O2, CO, CO2, H2O, H2, N2 and AR, the species of `westbrook-dryer-oxy-h2`. A case or a fuel surrogate written for that mechanism runs with it unchanged:
+
+```toml
+[chemistry]
+mechanism = "fuel-gas-gri-refit"
+interaction = "edm"            # its steps are one-way, as the eddy dissipation model needs
+```
+
+```sh
+foehn flow examples/cases/flow/furnace_staged_reacting.toml --set 'chemistry.mechanism="fuel-gas-gri-refit"' --set chemistry.relaxation=0.05 --out output/furnace_refit
+```
+
+**Check it on your gas.** It was fitted to the surrogate gas of recipe 406d (CH4 33 %, CO 31 %, H2O 30 %). For another fuel gas, put it into a copy of the comparison case and see how far the burnout holds:
+
+```toml
+[compare]
+reference = "gri30"
+mechanisms = ["westbrook-dryer-oxy-h2", "fuel-gas-gri-refit"]
+end_time = 5.0
+fuel = { CH4 = 0.332816, CO = 0.309615, CO2 = 0.030961, H2O = 0.297328, H2 = 0.022617, N2 = 0.006663 }
+temperatures = [1150.0, 1250.0, 1350.0]
+oxygen = [0.03, 0.08, 0.15]
+equivalence_ratios = [0.7, 0.85, 1.4]
+recirculation = [0.1, 0.3]
+[compare.check]
+equilibrium_temperature = 20.0
+burnout_factor = 1.5
+burnout_min_temperature = 1100.0
+```
+
+```sh
+foehn chemistry compare examples/cases/chemistry/compare_fuel_gas_refit_holdout.toml
+```
+
+Judge the lean and stoichiometric states by the burnout ratio, and the rich ones by `end_temperature` minus `equilibrium_temperature` against the same distance of the reference: a rich burnout time measures a slow approach to a rich equilibrium and jumps between neighbouring states.
+
+**Fit your own.** `tools/data/fuel_gas_refit.py` fits the CO oxidation (rate constant, activation energy, O2 and H2O orders) and, with `--shift`, a water-gas shift pair, to GRI-Mech 3.0 over the matrix of `compare_fuel_gas_mechanisms.toml`. It writes the reverse steps from K_c and calls `foehn chemistry compare` once per try (about 4 s on 2 threads; a few hundred tries):
+
+```sh
+python3 tools/data/fuel_gas_refit.py --foehn target/release/foehn --shift --h2o-order 0 --evaluations 200
+python3 tools/data/fuel_gas_refit.py --foehn target/release/foehn --shift --h2o-order 0 --evaluations 0 \
+    --start 7.1913 2.3221 0.9831 0 0.7603 9.3498 --write     # the numbers of the built-in mechanism
+```
+
+Edit `CASE` in the script to fit another fuel or matrix. Keep the reverse steps from K_c (the script does) and keep orders non-negative for species that can vanish: the kernel regularises orders below 1 so that the rate goes to zero with the concentration.
+
+[Gallery 406u](../gallery/species.md#fuel-gas-refit).

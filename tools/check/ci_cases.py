@@ -73,6 +73,11 @@ FLOW = {
         # dissipation model (step 35, BFB-2c; 3000 iterations, about four
         # minutes)
         "furnace_staged_reacting",
+        # generic conservative volume sources (step 35, BFB-4a): two ducts
+        # in seconds, and the furnace with its fuel gas released over the
+        # splash zone (3000 iterations, about four minutes)
+        "duct_volume_sources", "duct_volume_sources_momentum",
+        "furnace_staged_bed_sources",
     ],
     "linux-3": [
         # batch PR 392: fog

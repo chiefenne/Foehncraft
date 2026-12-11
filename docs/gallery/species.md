@@ -20,7 +20,9 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | 406d | [A solid fuel as a gas: the surrogate of a generic refuse-derived fuel and the gas at the bed surface](#fuel-surrogate) | BFB-2a (D464) | `foehn fuel surrogate`, tool `fuel.surrogate`, `[fuel.measured]`, `[fuel.assumed] volatiles`, `ratios`, `[bed.measured]`, `[bed.assumed]`, `--toml` (FUE001) |
 | 406e | [Global mechanisms for the gas of a solid fuel against GRI-Mech 3.0](#fuel-gas-mechanisms) | BFB-2b (D461) | `foehn chemistry compare`, tool `chemistry.compare`, `[compare]`, `[compare.check]`; mechanisms `westbrook-dryer-oxy`, `jones-lindstedt-oxy`, `westbrook-dryer-oxy-h2` |
 | 406g | [A staged furnace burns the gas of a solid fuel](#furnace-reacting) | BFB-2c | the bed stream as a `mass-flow-inlet` with variable density, `[chemistry] interaction = "edm"` (and `edc`, `pasr`) over the fuel surrogate |
+| 406k | [One solid fuel particle dries, releases its volatiles and burns its char](#fuel-particle) | BFB-5 (D462) | `foehn fuel particle`, tool `fuel.particle`, kernel `solid_fuel`, `[particle]`, `[particle.drying]`, `[particle.devolatilisation]` (`rate`, `fractions`, `routes`), `[particle.char]`, `[gas]`, `[run.temperature]` (FUE002), `tools/check/fuel_particle_bfb5.py` |
 | 406t | [The reacting furnace radiates to its membrane walls](#furnace-radiation) | BFB-3 (D460) | `[radiation]` with `[radiation.gas] composition = "local"`, `emissivity`, `surroundings` of the bed and the openings, `conserve = true`, `radiation_walls.csv`, `tools/check/furnace_radiation.py` |
+| 406u | [Our own fit of the CO burnout to GRI-Mech 3.0](#fuel-gas-refit) | BFB-2d (D461) | mechanism `fuel-gas-gri-refit`, `tools/data/fuel_gas_refit.py`, `compare_fuel_gas_refit.toml` and its hold-out, `tools/check/fuel_gas_refit.py` |
 
 ---
 
@@ -1427,7 +1429,7 @@ The surrogate gas in GRI-Mech 3.0 alone (`reactor_fuel_surrogate_gri30.toml`, ai
 Limitations:
 * **0D only:** no flame, no strain.
 * **Ignition not judged:** the global schemes ignite 10 to 2300 times sooner than GRI-Mech 3.0 (5 % O2, φ = 1).
-* **No refit of our own yet:** a fit of the burnout rates to GRI-Mech 3.0 over this matrix would be the next step.
+* **Our own refit:** `fuel-gas-gri-refit` fits the burnout to GRI-Mech 3.0 over this matrix ([gallery 406u](#fuel-gas-refit)).
 
 ```sh
 target/release/foehn chemistry compare examples/cases/chemistry/compare_fuel_gas_mechanisms.toml
@@ -1510,6 +1512,71 @@ python3 -m tools.plot.fuel_gas models docs/figures/gallery EDM=output/furnace_ed
 
 [Recipe 406g](../recipes/species.md#furnace-reacting) · [↑ back to top](#species-and-reacting-flows)
 
+<a id="fuel-particle"></a>
+## 406k. One solid fuel particle dries, releases its volatiles and burns its char
+
+<img src="../figures/gallery/fuel_particle_history.png" alt="Three panels over time, linear to 1 s and logarithmic after. Left: the temperature of a 1 mm particle of a generic refuse-derived fuel fed at 20 degrees Celsius into flue gas at 850 degrees: it holds 100 degrees while it dries until 0.25 s, heats through the release of its volatiles (95 % at 0.77 s) and then burns its char about 37 K above the gas until the burnout at 25 s. Middle: what the particle holds per kilogram at the start, stacked: water 0.20 gone at 0.25 s, volatiles 0.62 gone by 1 s, char 0.09 burning slowly until 25 s, ash 0.10 left. Right: the gas given off per kilogram of particle: water 0.21, CH4 0.21, CO rising to 0.52 as the char burns, CO2 0.08, and oxygen taken, minus 0.13." width="800" height="251">
+
+One particle of a solid fuel in a frozen gas (step 35, [BFB-5](../requirements/step35-solid-fuels-fluidized-beds.md), D462): the first use of the kernel `solid_fuel` that the bed model (BFB-6) and the fuel parcels (BFB-7) will call. It is `no_std` with fixed-size arrays and no allocation, one call per particle and step, so the same source can run on a GPU (D467). The particle holds liquid water, up to six volatile fractions, char (carbon) and ash; `foehn fuel particle` builds it from the `[fuel]` of the surrogate tool (gallery 406d) per kilogram as received:
+* **Drying:** `thermal`, at the heat-transfer limit on a plateau at the boiling point (default); `kinetic`, a first-order rate; `diffusion`, mass transfer from a wet surface below the boiling point.
+* **Devolatilisation:** one step, parallel first-order fractions (pseudo-components of a TGA, below), or two competing routes with their own char yield and products (Kobayashi et al. 1977), each integrated exactly as exp(−∫k dt) along the temperature of the step. The volatiles leave as the surrogate gas, so the particle at 25 °C holds exactly the formation enthalpy of the fuel and its elements close.
+* **Char:** oxidation by O₂ with the kinetic and the film resistance in series (Field's form, per external surface and O₂ partial pressure), the CO/CO₂ ratio at the surface of Arthur (1951); gasification by CO₂ and H₂O if given; the diameter from constant (burning mode 0) to shrinking at constant density (1).
+* **Heat:** Ranz–Marshall convection and grey radiation to the surroundings. Enthalpies are absolute, so the heats of drying, pyrolysis and the char reactions follow from those of the gas species and are booked once (D92).
+
+| A 1 mm particle of the generic RDF (20 % moisture, 77 % volatiles dry) in flue gas at 850 °C, 5 % O₂, walls at 900 °C | Result |
+|---|---|
+| dry; 95 % of the volatiles; char burnout | 0.25 s; 0.77 s; 25.0 s |
+| peak temperature | 887 °C, 37 K above the gas, while the char burns |
+| gas per kg of particle | H₂O 0.21, CH₄ 0.21, CO 0.52, CO₂ 0.08, O₂ −0.13; S and HCl not carried by the mechanism (noted) |
+| mass, elements, energy closed to | 3·10⁻¹⁶, 1·10⁻¹⁵, 2·10⁻¹⁵ (band 10⁻¹⁰) |
+| formation enthalpy of the particle at 25 °C against the fuel's | exact |
+
+The kinetic constants are generic assumptions in the range of the open literature for biomass and waste fuels, not a fit to any fuel: measure them (TGA, drop tube) before a design depends on them.
+
+<img src="../figures/gallery/fuel_particle_map.png" alt="Two colour maps over the particle diameter from 0.2 to 6 mm (logarithmic) and the gas temperature from 700 to 1100 degrees Celsius. Left: the time to burn out, from about 1 s for small particles in hot gas to about 600 s for 6 mm particles at 700 degrees, with contours at 3, 10, 30, 100 and 300 s. Right: how much hotter than the gas the particle gets, from about 15 K for small particles in cool gas to about 65 K for large particles in hot gas, with contours every 10 K." width="800" height="294">
+
+The same particle over 99 sizes and gas temperatures (walls 50 K above the gas, under a second per run): small particles burn their char in the kinetic regime close to the gas temperature, large ones are limited by the oxygen that diffuses to them and run hotter. A 1 mm fine burns out in about 25 s at 850 °C, a 5 mm piece takes several minutes.
+
+<img src="../figures/gallery/fuel_particle_tga.png" alt="Two panels over the temperature of a thermogravimetric run at 10 K per minute in nitrogen. Left: the sample mass falls from 1 to 0.8 when the moisture flashes off at 100 degrees Celsius, then in two steps between 200 and 480 degrees to the char and ash residue of 0.18; the volatiles left fall from 1 to 0. Right: the rate of release in percent of the volatiles per minute: the tool's total, a shaded area with a shoulder near 290 and peaks near 342 and 452 degrees, and the three pseudo-components from quadrature, hemicellulose-like (share 0.30) peaking at 4.5 %/min near 290 degrees, cellulose-like (0.45) at 11 %/min near 342 degrees and plastics-like (0.25) at 5.5 %/min near 452 degrees." width="800" height="293">
+
+`particle_tga_three_components.toml` runs a thermogravimetric ramp with a prescribed temperature: three parallel first-order pseudo-components, a lumped form for the hemicellulose, cellulose and plastics of a waste fuel (generic constants). Fit their shares and rates to a measured TGA of the real fuel; the tool then takes them into the furnace models unchanged.
+
+**Checked against exact solutions.** Eleven tests of the kernel and ten cases through the CLI (`tools/check/fuel_particle_bfb5.py`, bands of the step 35 page set before the code):
+
+| Case | Exact solution | Error | Band |
+|---|---|---|---|
+| inert particle heating | T_g − (T_g − T₀) e^(−t/τ) | 6·10⁻¹⁰ | 10⁻⁶ |
+| drying plateau | heat taken = h A (T_g − T_e) t; latent heat 2.269 MJ/kg | 3·10⁻¹⁴; +0.57 % of the steam tables | 10⁻⁶; 1 % |
+| drying time | m_w L/(h A (T_g − T_e)) | 3·10⁻¹⁴ | 1 % |
+| isothermal devolatilisation | V₀ e^(−kt) to e^(−7) | 3·10⁻⁹ | 10⁻⁸ |
+| TGA ramp, three fractions | quadrature of ∫k(T(t)) dt | 8·10⁻¹¹ of V₀ | 10⁻⁵ |
+| char, kinetic limit, constant diameter; shrinking | m₀/(π d₀² r); 3 m₀/(π d₀² r) | 1·10⁻¹⁴; 6·10⁻¹⁴ | 0.5 % |
+| char, diffusion limit | d² law with the kinetic resistance in series | 2.5·10⁻⁵ of d₀; burnout 5·10⁻⁴ | 1 % |
+| competing routes | char = V₀ Y₁ k₁/(k₁ + k₂) | 2·10⁻¹⁶ | 10⁻¹⁰ |
+| convection–radiation balance | h (T_g − T) + ε σ (T_r⁴ − T⁴) = 0 | 1·10⁻¹⁰ | 0.5 % |
+
+Found and fixed on the way: the end of the drying and the burnout fell on the output grid instead of inside the interval (now extrapolated from the two outputs before, exact on the drying plateau and for the char in the kinetic limit), and a char that ran out a hair after the end of an internal step lost its last rest to rounding, which delayed the burnout of a shrinking particle by one step (0.25 %).
+
+Limitations:
+* **Thermally thin:** one temperature per particle, no gradients inside (Biot number below about 0.1). RDF pieces of several centimetres in a bed need the thermally thick model (Ström & Thunman 2013), not built.
+* **No Stefan flow:** the outflow of volatiles and steam does not thin the boundary layer (no blowing correction of the heat and mass transfer).
+* **One char of pure carbon:** no char hydrogen and oxygen, no tar, no fragmentation; S and HCl are not carried by the global mechanisms.
+* **Frozen gas, one particle:** the gas does not feel the particle; the bed (BFB-6a) and the fuel parcels (BFB-7) couple it.
+
+```sh
+target/release/foehn fuel particle examples/cases/fuel/particle_generic_rdf.toml --csv output/fuel/particle.csv
+target/release/foehn --json fuel particle examples/cases/fuel/particle_generic_rdf.toml > output/fuel/particle.json
+target/release/foehn --json fuel particle examples/cases/fuel/particle_tga_three_components.toml > output/fuel/tga.json
+python3 -m tools.plot.fuel_particle history docs/figures/gallery output/fuel/particle.json
+python3 -m tools.plot.fuel_particle tga docs/figures/gallery output/fuel/tga.json
+python3 -m tools.plot.fuel_particle map docs/figures/gallery target/release/foehn examples/cases/fuel/particle_generic_rdf.toml
+python3 tools/check/fuel_particle_bfb5.py
+```
+
+[Recipe 406k](../recipes/species.md#fuel-particle) · [↑ back to top](#species-and-reacting-flows)
+
+---
+
 <a id="furnace-radiation"></a>
 ## 406t. The reacting furnace radiates to its membrane walls
 
@@ -1539,7 +1606,9 @@ The gas gives up 2.7 MW to the walls instead of 0.2 MW, so it leaves 439 K coole
 
 **The plume tips.** Between the two opposed rows of air jets the plume can lean to either side. The noise of the bundles tips it after about 1500 iterations (here to the right: the right wall takes 1.47 MW of radiation, the left 1.19 MW). Two runs with different bundles tipped to opposite sides with the same totals within 0.3 %, and the case without radiation tips too when it starts lopsided. Judge the totals, or both walls together, not one side.
 
-**With the eddy dissipation concept.** The same case with EDC over `jones-lindstedt-4` (overrides of recipe 406g, 2000 iterations, 24 minutes on 2 threads, before `conserve`) gives a cooler exit, 910 °C, with 2.47 MW of radiation into the walls. Its heat release oscillates by ±0.25 MW over about 175 iterations, which the run without radiation did not do (±0.1 %). It is a reference, not part of the check.
+**With the eddy dissipation concept.** The same case with EDC over `jones-lindstedt-4` (overrides of recipe 406g, 2 threads). Before `conserve` (2000 iterations, 24 minutes) it gave a cooler exit, 910 °C, with 2.47 MW of radiation into the walls, and its heat release oscillated by ±0.25 MW over about 175 iterations, which the run without radiation did not do (±0.1 %). With `conserve = true` (3000 iterations, 52 minutes) what the gas gives off and what the surfaces take agree to 0.40 % over the first 2000 iterations and to 0.15 % over all 3000 (band 0.5 %). The heat release at the renewals of the fine structures settles at 6.95 MW (standard deviation 0.015 MW over the last 500 iterations). The 910 °C was energy that the unconserved coupling lost: after 2000 iterations the exit is at 1051 °C with 2.99 MW of radiation into the walls, close to the eddy dissipation model (1072 °C, 2.67 MW).
+
+The EDC run is still not steady, and these are its open points. Its exit temperature wanders between 1010 and 1068 °C over about 1000 iterations; at iteration 3000 it is 1010 °C with 2.76 MW into the walls. The fine-structure reactor fails in more and more cells (25 to 76 of 3840 per renewal; those cells keep their rates). At the last iteration the energy equation takes 6.55 MW from the reactions against the 6.93 MW of the last renewal. The rates of a renewal act linearly in the mass fractions, which move between renewals; after 2000 iterations the two still agreed to 0.3 %, and the cause of the larger gap is not yet found. It is a reference, not part of the check.
 
 Limitations:
 * **2D slice:** opposed slots, no discrete nozzles; the bistable plume is partly a product of the slice.
@@ -1558,3 +1627,56 @@ python3 tools/check/furnace_radiation.py
 
 [Recipe 406t](../recipes/radiation.md#furnace-radiation) · [↑ back to top](#species-and-reacting-flows)
 
+
+---
+
+<a id="fuel-gas-refit"></a>
+## 406u. Our own fit of the CO burnout to GRI-Mech 3.0
+
+<img src="../figures/gallery/fuel_gas_refit.png" alt="Three panels. Left and middle: the CO burnout time of the global mechanisms over that of GRI-Mech 3.0 on log axes from 0.2 ms to 1 s, with the factor-1.5 band shaded green. On the fit matrix (left) the hollow red diamonds of Westbrook-Dryer oxy with hydrogen lie mostly above the band, up to ten times too slow, 19 of 96 in it; the filled points of fuel-gas-gri-refit, coloured by start temperature from 1100 to 1400 K, gather along the diagonal, 55 of 96 in the band, with a few blue 1100 K points below it. On the hold-out matrix (middle) the diamonds lie two to six times above the diagonal, 6 of 36 in the band; the refit points follow it, 25 of 36 in the band. Right: for rich mixtures, the temperature at 5 s minus the mechanism's own equilibrium temperature over the oxygen of the oxidiser from 2 to 21 percent: GRI-Mech 3.0 and the refit stay within 12 K of zero, Westbrook-Dryer oxy with hydrogen ends up to 103 K above it at 2 and 5 percent oxygen." width="800" height="261">
+
+None of the published global schemes held the CO burnout of GRI-Mech 3.0 within a factor 1.5 ([gallery 406e](#fuel-gas-mechanisms)). The closest, `westbrook-dryer-oxy-h2`, burnt CO 2.5 times too slowly in the median and up to 11 times too slowly in lean gas. `fuel-gas-gri-refit` is our own fit of the same kind of scheme to GRI-Mech 3.0 in 0D (step 35, [BFB-2d](../requirements/step35-solid-fuels-fluidized-beds.md)). All its steps are one-way, so the eddy dissipation model can burn it:
+
+| Step | Rate (cm, mol, s, cal/mol) | Source |
+|---|---|---|
+| CH₄ + 1.5 O₂ ⇒ CO + 2 H₂O | 1.59·10¹³ e^(−47 800/RT) [CH₄]^0.7 [O₂]^0.8 | Westbrook & Dryer (1981), as in `westbrook-dryer-oxy-h2` |
+| CO + 0.5 O₂ ⇒ CO₂ | **1.98·10¹⁰ e^(−4 614/RT) [CO] [O₂]^0.98** | fitted (Andersen et al. 2009: 3.98·10⁸ e^(−10 000/RT) [CO] [O₂]^0.25 [H₂O]^0.5) |
+| CO₂ ⇒ CO + 0.5 O₂ | k_f/K_c, [CO₂] [O₂]^0.48 | K_c of the GRI-Mech 3.0 thermo, a modified Arrhenius law within 0.4 % from 1000 to 2500 K |
+| H₂ + 0.5 O₂ ⇒ H₂O and its reverse | as in `westbrook-dryer-oxy-h2` | Andersen et al. (2009) |
+| CO + H₂O ⇒ CO₂ + H₂ | **8.94·10⁸ e^(−18 580/RT) [CO] [H₂O]** | fitted |
+| CO₂ + H₂ ⇒ CO + H₂O | k_s/K_c | K_c as above |
+| CH₄ + H₂O ⇒ CO + 3 H₂ | 3.00·10¹¹ e^(−30 000/RT) [CH₄] [H₂O] | Jones & Lindstedt (1988), as in `jones-lindstedt-4` |
+
+**How it was fitted.** `tools/data/fuel_gas_refit.py` searches (Nelder–Mead) for five numbers: the rate constant, the activation energy and the O₂ order of the CO oxidation, and the rate constant and activation energy of the shift. Each try is one `foehn chemistry compare` run over the 216 start states of gallery 406e, about 4 s; GRI-Mech 3.0 runs only once. The fit minimises the mean square of ln(t_b/t_b,GRI), with t_b the CO burnout time from the CO peak to 95 %, over the 96 lean and stoichiometric states from 1100 K where GRI-Mech 3.0 burns its CO out. For the rich states it fits how far the temperature at 5 s is from equilibrium, against GRI-Mech 3.0; 20 K weighs like a factor 1.5. The burnout time of a rich state is not fitted: there it measures the slow approach to a rich equilibrium, and GRI-Mech 3.0's own values jump by factors up to 10⁴ between neighbouring states. Three findings shaped the scheme:
+* **O₂ to the first power.** With O₂^0.25, lean gas with O₂ to spare burns out no faster than stoichiometric gas. GRI-Mech 3.0 burns lean gas out 5 to 10 times faster.
+* **No H₂O order.** The search found H₂O^−0.15. The kernel regularises orders below 1 so that a rate vanishes at zero concentration, so a negative order would stop the step in dry gas. Holding the order at 0 cost nothing.
+* **Shift and reforming steps.** Without them rich gas ends up to 105 K away from its equilibrium at 5 s (CH₄ left, no H₂). With them it ends within 12 K of where GRI-Mech 3.0 stands. The fitted shift is slow (about 0.5 s at 1500 K in 15 % H₂O), so it hardly touches the lean burnout.
+
+| Against GRI-Mech 3.0 | `westbrook-dryer-oxy-h2` | `fuel-gas-gri-refit` |
+|---|---|---|
+| fit matrix: CO burnout within 1.5×, of 96 lean and stoichiometric states from 1100 K | 19 | **55** |
+| median ratio t_b/t_b,GRI (range) | 2.49 (0.18 to 10.9) | 1.15 (0.13 to 3.45) |
+| hold-out: within 1.5×, of 36 lean states between the fit points (1150 to 1350 K, 3 to 15 % O₂, φ 0.7 and 0.85) | 6 | **25** |
+| hold-out median ratio (range) | 2.31 (0.70 to 5.9) | 1.10 (0.37 to 2.9) |
+| rich end state at 5 s against GRI-Mech 3.0 (48 fit and 18 hold-out states from 1100 K) | up to 91 K off | within 12 K |
+| equilibrium temperature up to 5 % O₂ | within 3.7 K | within 3.7 K (same species) |
+| staged furnace with the EDM (gallery 406g): heat release; exit temperature; exit CO | 6.89 MW; 1511 °C; 1.1·10⁻⁴ | 6.89 MW; 1516 °C; 2.0·10⁻⁴ (chemistry relaxation 0.05) |
+
+**Read the table with care.** The band holds in 55 of 96 fit states and 25 of 36 hold-out states, not in all. It holds best at φ = 1 (35 of 48) and in air. Lean gas with 2 to 5 % O₂ still burns out 1.3 to 3.4 times too slowly, and at 1100 K some states burn out 3 to 8 times too fast (there GRI-Mech 3.0 is short of radicals). One global step cannot follow the radical pool of a detailed mechanism everywhere: the fit narrows the gap, and the misses are reported. The burnout time is measured from the CO peak. For the global scheme that peak sits at the start (the fuel gas holds 31 % CO); for GRI-Mech 3.0 it comes after ignition. The global scheme still ignites at once (the ignition delay is not judged).
+
+**In the furnace.** The staged furnace of gallery 406g burns the same 6.89 MW with the refit, leaves the exit 5 K hotter and with twice the CO (2.0·10⁻⁴ against 1.1·10⁻⁴, both far below 10⁻³): the EDM caps the steps by the mixing, so the faster lean burnout shows only where the gas is already mixed. The refit made the iterations swing more. With the case's chemistry relaxation of 0.1 the heat release swung by ±4.6 % and the first law at the last iteration was open by 2 %; with 0.05 it swings by ±2.5 % (6.894 MW mean, standard deviation 0.068 MW over the last 1000 iterations) and the first law closes to 0.03 %. The check runs it with `--set chemistry.relaxation=0.05`; the case file is unchanged.
+
+Limitations:
+* **0D only:** no flame, no strain, no mixing. In a furnace with the EDM the mixing caps the rates.
+* **One fuel gas:** fitted to the surrogate of gallery 406d. Another fuel gas (other CH₄, CO and H₂ shares, drier) needs its own check with `chemistry.compare`, or its own fit with the script.
+* **1 atm, starts at 900 to 1400 K:** outside the matrix it is an extrapolation.
+* **A fit, not a published scheme:** its sources are GRI-Mech 3.0 and the script. It is not checked against measurements; flow-reactor CO data would be the next check.
+
+```sh
+python3 tools/check/fuel_gas_refit.py
+target/release/foehn chemistry compare examples/cases/chemistry/compare_fuel_gas_refit.toml
+target/release/foehn chemistry compare examples/cases/chemistry/compare_fuel_gas_refit_holdout.toml
+python3 -m tools.plot.fuel_gas refit docs/figures/gallery output/compare_fuel_gas_refit/compare.csv output/compare_fuel_gas_refit_holdout/compare.csv
+```
+
+[Recipe 406u](../recipes/species.md#fuel-gas-refit) · [↑ back to top](#species-and-reacting-flows)

@@ -420,8 +420,52 @@ pub fn rates(
             let pd: Vec<f64> = (0..nc).map(|c| sol.p[c] * div[c]).collect();
             (Some(exact_sum(&m)), Some(exact_sum(&pd)))
         }
+        // a constant density with the mass of volume sources (BFB-4a):
+        // the divergence of the velocity is S_m/ρ, and the pressure works
+        // on it as on an expanding gas
+        None if sol
+            .phys
+            .volume
+            .as_ref()
+            .is_some_and(|v| v.rows.iter().any(|r| r.1 != 0.0)) =>
+        {
+            let mut div = vec![0.0; nc];
+            for fc in 0..d.n_faces {
+                let q = sol.mass_flux[fc] / rho;
+                div[d.owner[fc] as usize] += q;
+                if fc < d.periodic.min(ni) {
+                    div[d.neighbour[fc] as usize] -= q;
+                }
+            }
+            let pd: Vec<f64> = (0..nc).map(|c| sol.p[c] * div[c]).collect();
+            (None, Some(exact_sum(&pd)))
+        }
         None => (None, None),
     };
+    // the volume sources of the case (`[[sources]]`, BFB-4a): the mass
+    // they put in or take out and the power of their momentum rows on the
+    // cell velocities, u·(E − β u) − ½|u|² S_m (the kinetic energy of the
+    // added mass, at rest or at its velocity, less what it would carry at
+    // the local velocity)
+    let mut extra = Vec::new();
+    if let Some(v) = &sol.phys.volume {
+        let mut m = Account::new(names::MASS, "kg");
+        m.terms.push(
+            Term::volume(crate::sources::LEDGER_ROW, TermKind::Source, v.mass())
+                .rule(StepRule::End),
+        );
+        extra.push(m);
+        let mut k = Account::new(names::KINETIC, "J");
+        k.terms.push(
+            Term::volume(
+                crate::sources::LEDGER_ROW,
+                TermKind::Source,
+                v.kinetic(&|c| sol.u.get(c)),
+            )
+            .rule(StepRule::End),
+        );
+        extra.push(k);
+    }
     Rates {
         mass,
         mass_rate: sol.phys.mass_rate.filter(|_| mass.is_some()),
@@ -433,7 +477,7 @@ pub fn rates(
         viscous_dissipation: exact_sum(&phi),
         mass_scale: scale,
         rotors: crate::rotor::evaluate(sol, mesh, geo, case),
-        extra: Vec::new(),
+        extra,
     }
 }
 
@@ -1199,6 +1243,15 @@ pub fn thermal_account(
     if let Some(x) = e.moisture {
         a.terms
             .push(Term::volume("bed moisture", TermKind::Source, x));
+    }
+    // the volume sources (`[[sources]]`, BFB-4a): the sensible enthalpy
+    // their mass brings or takes and their heat
+    if let Some(x) = e.volume_sources {
+        a.terms.push(Term::volume(
+            crate::sources::LEDGER_ROW,
+            TermKind::Source,
+            x,
+        ));
     }
     if let Some(h) = e.held {
         a.terms

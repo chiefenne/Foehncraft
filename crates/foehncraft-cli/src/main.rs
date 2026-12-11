@@ -10,6 +10,7 @@
 //! a restart file, D72), `materials` (the material database, D94), `chemistry` (the 0D reactor
 //! and the chemical equilibrium of a mechanism, SF2), `fuel surrogate` (the
 //! gas surrogate of a solid fuel and its bed stream, step 35 BFB-2a),
+//! `fuel particle` (one converting fuel particle, BFB-5),
 //! `case resolve`, `diag codes`, `expression`, and `commands` and `call`
 //! (the tool registry, D196: the catalogue of every tool, and any tool run
 //! from JSON). The commands build the typed input of their tool of
@@ -141,7 +142,8 @@ enum Command {
         chemistry: ChemistryCmd,
     },
     /// Solid fuels (step 35): the gas surrogate of a fuel and the gas
-    /// stream at the surface of a fluidized bed (BFB-2a).
+    /// stream at the surface of a fluidized bed (BFB-2a), one converting
+    /// fuel particle (BFB-5).
     Fuel {
         #[command(subcommand)]
         fuel: FuelCmd,
@@ -382,6 +384,20 @@ enum FuelCmd {
     /// `[bed]` the gas stream at the bed surface and the heat the bed must
     /// give off.
     Surrogate(SurrogateArgs),
+    /// Follow one converting solid fuel particle in a frozen gas from a
+    /// case file (`[fuel]`, `[particle]`, `[gas]`, `[run]`): drying,
+    /// devolatilisation, char oxidation and gasification, with the event
+    /// times and the closures of mass, elements and energy.
+    Particle(ParticleArgs),
+}
+
+#[derive(clap::Args)]
+struct ParticleArgs {
+    /// Particle case file (TOML).
+    case: PathBuf,
+    /// Write the history as CSV to this file.
+    #[arg(long)]
+    csv: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -875,6 +891,16 @@ fn main() {
         Command::Motion {
             motion: MotionCmd::Example(a),
         } => motion_example(a, out),
+        Command::Fuel {
+            fuel: FuelCmd::Particle(a),
+        } => typed::<tools::fuel::Particle>(
+            tools::fuel::ParticleInput {
+                case: Some(a.case),
+                inline: None,
+                csv: a.csv,
+            },
+            out,
+        ),
         Command::Fuel {
             fuel: FuelCmd::Surrogate(a),
         } => typed::<tools::fuel::Surrogate>(

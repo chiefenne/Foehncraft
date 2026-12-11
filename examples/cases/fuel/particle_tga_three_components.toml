@@ -1,0 +1,61 @@
+# A thermogravimetric run of the generic refuse-derived fuel (step 35,
+# BFB-5): a small sample heated at 10 K/min in nitrogen. The volatile
+# matter decomposes in three parallel first-order pseudo-components, a
+# lumped form for the hemicellulose, cellulose and plastics of a waste
+# fuel. Their shares and constants are generic assumptions in the range of
+# the open literature, not a fit to this fuel: fit them to a measured TGA
+# curve (mass and its rate) of the real fuel.
+#
+#   foehn fuel particle examples/cases/fuel/particle_tga_three_components.toml --csv tga.csv
+#
+# The temperature is prescribed ([run.temperature]): the report gives the
+# heat the sample takes. The moisture flashes off at the boiling point.
+
+[fuel]
+name = "generic refuse-derived fuel"
+mechanism = "westbrook-dryer-oxy-h2"
+
+[fuel.measured]
+basis = "dry"
+ultimate = { C = 50.0, H = 6.8, O = 29.4, N = 0.9, S = 0.3, Cl = 0.6 }
+ash = 12.0
+moisture = 20.0
+volatile_matter = 77.0
+heating_value = 21.0
+heating_value_kind = "lower"
+heating_value_basis = "dry"
+
+[fuel.assumed]
+ratios = { "CO/CO2" = 10.0 }
+
+[particle]
+diameter = 1.0e-4                        # m, a fine powder
+density = 600.0                          # kg/m3
+temperature = 303.15                     # K
+
+[[particle.devolatilisation.fractions]]  # hemicellulose-like
+share = 0.30
+pre_exponential = 1.0e7                  # 1/s
+activation_energy = 100.0e3              # J/mol
+
+[[particle.devolatilisation.fractions]]  # cellulose-like
+share = 0.45
+pre_exponential = 1.0e15
+activation_energy = 200.0e3
+
+[[particle.devolatilisation.fractions]]  # plastics-like
+share = 0.25
+pre_exponential = 1.0e16
+activation_energy = 250.0e3
+
+[gas]
+temperature = 303.15                     # K, the purge gas
+mole_fractions = { N2 = 1.0 }
+
+[run]
+end_time = 5400.0                        # s: 303 K to 1173 K at 10 K/min, then a hold
+output_interval = 5.0                    # s
+
+[run.temperature]
+rate = 0.1666666666666667                # K/s (10 K/min)
+hold = 1173.15                           # K

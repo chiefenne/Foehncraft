@@ -5,8 +5,11 @@ answered by the maintainer on 2026-12-10, each with the recommended option.
 Every stage starts only on the maintainer's go. Built on the integration
 branch: BFB-1 (gallery furnace-age-bfb1), BFB-3a and BFB-3c (gallery 406r,
 406s), BFB-2a, BFB-2b and BFB-2c with the eddy dissipation model (gallery
-406d, 406e, 406g; section 3a), and the reacting furnace with local-WSGG
-radiation (gallery 406t; section 3b).
+406d, 406e, 406g; section 3a), our own fit of the CO burnout BFB-2d
+(gallery 406u; section 3a), the reacting furnace with local-WSGG
+radiation (gallery 406t; section 3b), the solid fuel particle kernel
+with its single-particle tool, BFB-5 (gallery 406k; section 3c), and
+the generic volume sources of BFB-4a (gallery 406h; section 3d).
 
 Scope: a general-purpose solid fuel capability (drying, devolatilisation,
 char oxidation, ash; reduced-order beds; reacting solid parcels; particle
@@ -129,8 +132,7 @@ First builds (D459): two threads in parallel, BFB-1 and BFB-3a/3c.
   up to 5 % O₂ (25 K at 10 %, 92 K in air, no dissociation); the burnout band
   (a factor 1.5 from the CO peak) is not held by any global scheme
   (Jones–Lindstedt 5 to 50 times too fast, Westbrook–Dryer oxy near the band
-  at φ = 1 and 4 to 6 times too slow lean). Open: a refit of our own to
-  GRI-Mech 3.0 over this matrix.
+  at φ = 1 and 4 to 6 times too slow lean). Our own refit: BFB-2d below.
 - **BFB-2c, staged furnace with the EDM:** 6.89 MW released against the
   6.87 MW the bed gas carries, first law 0.2 %. References with
   finite-rate chemistry over `jones-lindstedt-4` (JL-oxy is too stiff for
@@ -146,6 +148,24 @@ First builds (D459): two threads in parallel, BFB-1 and BFB-3a/3c.
   CO is needed to set it. Found and fixed: mass-flow inlets
   with the low-Mach variable density took the start density (2.4 times the
   air flow). Open: a 3D furnace with nozzles, a computed bed (BFB-6a).
+- **BFB-2d, our own fit of the CO burnout (2026-12-11):** the mechanism
+  `fuel-gas-gri-refit`, one-way steps (gallery 406u). The CO oxidation is
+  refitted to GRI-Mech 3.0 over the BFB-2b matrix (Nelder–Mead,
+  `tools/data/fuel_gas_refit.py`): first order in O₂ (Andersen: 0.25),
+  4.6 kcal/mol, no H₂O order (a fitted negative order would stop the step
+  in dry gas under the kernel's regularised orders). A fitted water-gas
+  shift pair and the steam reforming step of Jones & Lindstedt let rich gas
+  reach its equilibrium, and all reverse steps come from K_c. The burnout
+  band (a factor 1.5) holds in 55 of 96 lean and stoichiometric states from
+  1100 K (westbrook-dryer-oxy-h2: 19) and in 25 of 36 hold-out states (6).
+  The median ratio is 1.15 (2.49). Rich gas ends within 12 K of
+  GRI-Mech 3.0 at 5 s (91 K). Finding: the burnout time of a rich state is
+  ill-posed, since GRI-Mech 3.0's own values jump by factors up to 10⁴
+  between neighbouring states; rich states are judged by their end state.
+  In the furnace with the EDM: 6.89 MW, exit 1516 °C, CO 2.0·10⁻⁴ (1.1·10⁻⁴),
+  with chemistry relaxation 0.05 (0.1 swung the heat release by ±4.6 %).
+  Open: lean gas at 2 to 5 % O₂ (1.3 to 3.4 times slow), some states at
+  1100 K (3 to 8 times fast), no flow-reactor measurements.
 
 ### 3b. BFB-3: the reacting furnace radiates (2026-12-11)
 
@@ -169,11 +189,107 @@ First builds (D459): two threads in parallel, BFB-1 and BFB-3a/3c.
 - **Found:** the plume between the opposed slots is bistable; the noise of
   the bundles tips it to either side after about 1500 iterations (a
   lopsided start does so without radiation), with the same totals within
-  0.3 %. EDC with radiation (2000 iterations, 24 minutes) gives a cooler
-  exit (910 °C) and a heat release that oscillates by ±0.25 MW over about
-  175 iterations; it is a reference, not part of the check.
+  0.3 %. EDC with radiation before `conserve` (2000 iterations, 24
+  minutes) gave a cooler exit (910 °C) and a heat release that oscillated
+  by ±0.25 MW over about 175 iterations. Rerun with `conserve` (12-11,
+  3000 iterations, 52 minutes on 2 threads): gas minus surfaces 0.40 % over
+  the first 2000 iterations and 0.15 % over all 3000 (band 0.5 %), heat
+  release at the renewals 6.95 MW (standard deviation 0.015 MW over the last
+  500 iterations), 2.99 MW of radiation into the walls and exit 1051 °C
+  after 2000 iterations, close to the EDM (1072 °C). The 910 °C was energy
+  that the unconserved coupling lost. Not steady yet: the exit wanders
+  between 1010 and 1068 °C over about 1000 iterations, the fine-structure
+  reactor fails in 25 to 76 of 3840 cells per renewal, and at iteration
+  3000 the energy equation takes 6.55 MW from the reactions against 6.93 MW
+  at the last renewal (0.3 % apart after 2000 iterations; cause not found
+  yet). It is a reference, not part of the check.
 - **Open:** comparison with measured furnace data (D468), a 3D furnace,
   radiation on ranks.
+
+### 3c. BFB-5: one solid fuel particle on a shared kernel (2026-12-11)
+
+- **Kernel (D462, D467):** `foehncraft_kernels::solid_fuel`, `no_std`,
+  fixed-size arrays (12 gas species, 6 volatile fractions, 2 routes each),
+  no allocation, one call `step(fuel, gas, particle, options)` per particle
+  and interval, for the 0D tool, the bed (BFB-6) and the parcels (BFB-7).
+  Liquid water, volatile fractions, char (carbon) and ash with absolute
+  enthalpies h_f + c (T − 298.15): the heats of drying, pyrolysis and the
+  char reactions follow from the NASA-7 enthalpies of the gas, booked once
+  (D92). Drying `thermal` (heat-transfer limit on a plateau at the
+  boiling point), `kinetic`, `diffusion` (Spalding mass transfer from a
+  wet surface); devolatilisation in one step, parallel fractions or two
+  competing routes with char yields (Kobayashi et al. 1977), each
+  integrated as exp(−∫k dt) along the temperature path (three-point
+  Gauss–Legendre); char oxidation with kinetic and film resistances in
+  series and the CO/CO₂ ratio of Arthur (1951), optional gasification by
+  CO₂ and H₂O, Heun in q = m_c^γ, γ = 1 − 2α/3 (α the burning mode), so the
+  kinetic tail is exact; Ranz–Marshall convection, grey radiation; the
+  temperature by exact exponential relaxation of the balance linearised
+  about the mid-point, with the drying plateau as an event; the
+  convective heat booked as the residual of the enthalpy balance, so the
+  energy closes to round-off.
+- **Tool `fuel.particle` (`foehn fuel particle`):** the particle from the
+  `[fuel]` of the surrogate (BFB-2a) per kg as received; the volatile
+  matter leaves as the surrogate gas, so its formation enthalpy is
+  (h_fuel − M h_w,l)/V and the particle at 298.15 K holds exactly that of
+  the fuel (no heat of pyrolysis at 298.15 K by construction). Routes that
+  form char give their own products; the report gives their element
+  difference and heat of pyrolysis. Frozen gas with mixture properties at
+  the film temperature (or fixed for exact checks), prescribed
+  temperature ramps for TGA, events, released gas, closures (FUE002).
+- **Acceptance (section 5):** inert heating 6·10⁻¹⁰ (band 10⁻⁶); drying
+  time 3·10⁻¹⁴ against the heat-transfer limit (1 %), latent heat 0.57 %
+  above the steam tables at 100 °C; isothermal release 3·10⁻⁹ (10⁻⁸); TGA
+  ramp with three fractions 8·10⁻¹¹ of V₀ against quadrature (10⁻⁵); char
+  kinetic limit to round-off (0.5 %), diffusion limit d² law 2.5·10⁻⁵ of
+  d₀ (1 %); competing routes 2·10⁻¹⁶; convection–radiation balance
+  10⁻¹⁰ (0.5 %); the generic RDF particle closes mass, elements and energy
+  to 10⁻¹⁵ (10⁻¹⁰). `tools/check/fuel_particle_bfb5.py`, gallery 406k.
+- **Found and fixed:** event times on the output grid (now extrapolated
+  inside the interval); a burnout one internal step late when the char
+  ran out within rounding of a step end (the rest was taken as m₀ minus
+  the carbon burnt; the char left is now kept as computed).
+- **Open:** thermally thick particles (Ström & Thunman 2013) for RDF pieces
+  of centimetres; the blowing (Stefan flow) correction of heat and mass
+  transfer; char H and O, tar, fragmentation; measured kinetics of the
+  real fuel (TGA, D468); the GPU build of the kernel; the closed-box
+  equilibrium, oxygen competition and terminal velocity cases belong to
+  BFB-7.
+
+### 3d. BFB-4a: generic conservative volume sources (2026-12-11)
+
+- **Built:** `[[sources]]` puts mass with its temperature, composition,
+  velocity and scalars, heat (`power`, `conductance` to `ambient`) and
+  momentum (`force`, `drag`) into a `zone` or `box` of cells, weighted by
+  a `profile`. Mass taken out leaves at the state of its cells. The
+  scalar and energy rows take S_m (φ_s − φ) in their non-conservative
+  form; the dilution and the exchange go on the diagonal. Every part is a
+  `volume sources` row of the mass, kinetic, thermal, species and element
+  accounts and of the first law; `result.json` `sources` reports each
+  source (sensible and chemical enthalpy apart). SRC001 to SRC004.
+- **Acceptance (section 5):** the duct with a heater and hot gas leaves at
+  the temperature of its heat balance to 1.3·10⁻⁴ of the rise (band
+  0.1 %), first law 5·10⁻⁹; the mixture duct's ledgers close to 2·10⁻¹¹
+  (band 10⁻¹⁰) and its outlet mixes to 10⁻⁹; the plug flow takes the
+  momentum of its sources within 4·10⁻⁵ (band 0.5 %). A ramped transient
+  source at constant density closes its mass in every step to 10⁻¹⁰.
+- **Furnace:** the BFB-2c furnace with its fuel gas released over the
+  splash zone (exp(−y/0.5) over 1.5 m) and the fluidising air through
+  the bed surface: the same heat release (6.90 MW) and exit (1511 °C);
+  28 % of the heat below the secondary air against 33 %, 90 K cooler at
+  2.5 m. Carbon closes to 2·10⁻⁴, the first law to 0.5 % (the EDM swing).
+- **Found and fixed:** the turbulent diffusion carried 2.8 % of the
+  volatiles back out through the bed surface, and the species ledger
+  booked boundary diffusion with the molecular diffusivity alone (the
+  mixture refresh after each species solve put it back into the field):
+  a false element imbalance in every species case with a turbulent inlet
+  whose neighbouring gas differs from the inlet gas. The ledger now books
+  the diffusivity the rows used; `[boundary.<name>.species]
+  convective_only = true` is the Danckwerts inlet for species.
+- **Open:** exchange pairs with a bed model and parcels (BFB-6a, BFB-7);
+  the turbulence of the mass put in; ranks; one-outer-iteration transient
+  steps with variable density close their mass only to about 10⁻³ of the
+  step's flow, sources or not.
 
 ## 4. Conservation
 
@@ -272,6 +388,13 @@ as the tools of cited papers (D201).
   heat transfer with the weighted-sum-of-grey-gases model. Combust. Flame
   158(5), 893–901. doi:10.1016/j.combustflame.2011.02.001
 - Bordbar, M. H., Węcel, G. & Hyppänen, T. (2014) (built in, see `wsgg.rs`).
+- *(to check, DOI resolves)* Field, M. A. (1969) Combust. Flame 13(3),
+  237–252, doi:10.1016/0010-2180(69)90002-9 (the char rate per external
+  surface and O₂ partial pressure); Arthur, J. R. (1951) Trans. Faraday Soc.
+  47, 164–178, doi:10.1039/TF9514700164 (CO/CO₂ at the char surface);
+  Smith, I. W. (1982) Proc. Combust. Inst. 19, 1045–1065,
+  doi:10.1016/S0082-0784(82)80281-6 (burning modes of char); Ranz, W. E. &
+  Marshall, W. R. (1952) Chem. Eng. Prog. 48, 141–146 and 173–180.
 - Ghirelli, F. & Leckner, B. (2004) Transport equation for the local residence
   time of a fluid. Chem. Eng. Sci. 59, 513–523.
 - Haider, A. & Levenspiel, O. (1989) Drag coefficient and terminal velocity of

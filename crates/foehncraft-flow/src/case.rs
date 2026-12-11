@@ -1028,6 +1028,11 @@ pub struct FlowCase {
         skip_serializing_if = "crate::monitors::MonitorsSection::is_empty"
     )]
     pub monitors_cadence: crate::monitors::MonitorsSection,
+    /// Generic conservative volume sources (step 35, BFB-4a):
+    /// `[[sources]]` tables of mass with its temperature, composition and
+    /// velocity, heat and momentum ([`crate::sources`]).
+    #[serde(rename = "sources", skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<crate::sources::SourceSection>,
     /// The fluid view of a conjugate heat transfer case (stage 7d1): set on
     /// the case of the flow, which runs on the fluid cells only, with the
     /// full case and mesh behind it ([`crate::cht`]).
@@ -1264,6 +1269,7 @@ impl FlowCase {
             datums: _,
             monitors: _,
             monitors_cadence: _,
+            sources: _,
             solver: _,
             analytic: _,
             verification: _,
@@ -1668,6 +1674,7 @@ impl FlowCase {
         crate::fluids::validate(self)?;
         crate::porous::validate(self)?;
         crate::moisture::validate(self)?;
+        crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
         let rho = p.density();
@@ -2179,6 +2186,10 @@ pub struct Solve {
     /// Thermal radiation of the gas regions (R1b) at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radiation: Option<crate::radiation::RadiationSummary>,
+    /// The volume sources (`[[sources]]`, BFB-4a) at the end: per source
+    /// its mass, the enthalpy that mass brings, its heat and its force.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<crate::sources::SourceReport>,
     /// Benchmark comparison.
     pub benchmark: Option<crate::monitor::BenchmarkResult>,
     /// Conservation ledger (D88, D89).
@@ -3402,6 +3413,7 @@ pub fn run_steered(
         crate::buoyancy::attach(&mut fl, &case)?;
         crate::porous::attach(&mut fl, &case, smesh)?;
         crate::wedge_swirl::attach(&mut fl, &case, smesh)?;
+        crate::sources::attach(&mut fl, &case, smesh, sgeo)?;
         let (imm_notes, mut topo) = crate::immersed::attach(&mut fl, &case, smesh, sgeo)?;
         for d in imm_notes {
             if d.severity == diag::Severity::Warning {
@@ -4494,8 +4506,9 @@ pub fn run_steered(
         }
         let total: f64 = boundaries.iter().map(|p| p.mass_flow).exact_sum()
             // less the mass an evaporating spray gives the gas (SP4) and the
-            // mass the fog hands over to parcels (C3, D400)
-            - [&fl.spray_mass, &fl.fog_mass]
+            // mass the fog hands over to parcels (C3, D400) and the volume
+            // sources (BFB-4a)
+            - [&fl.spray_mass, &fl.fog_mass, &fl.volume_mass]
                 .into_iter()
                 .flatten()
                 .flat_map(|r| r.iter().map(|x| x.1))
@@ -4715,6 +4728,11 @@ pub fn run_steered(
         )?;
         // the air that leaves a dryer (moist porous matrices)
         crate::moisture::outlet_air(&case, &mut scalars);
+        // the volume sources (BFB-4a)
+        let source_reports = crate::sources::reports(&mut fl)?;
+        for l in crate::sources::report_lines(&source_reports) {
+            lg.line(&l);
+        }
         for sm in &scalars {
             lg.line(&crate::scalar::summary_line(sm));
             if let Some(d) = converged
@@ -4853,6 +4871,7 @@ pub fn run_steered(
             circuits: circuit_final.map(|x| x.0),
             phase_change: phase_final,
             radiation: crate::cht::radiation_summary(&fl),
+            sources: source_reports,
             benchmark,
             balance: Some(summary),
             remediation,

@@ -166,6 +166,11 @@ def test_every_tool_through_call(tmp_path):
             "toml": tmp_path / "bed.toml",
         },
         "chemistry.compare": {"case": compare_case, "csv": tmp_path / "compare.csv"},
+        # one solid fuel particle on the shared kernel (step 35, BFB-5)
+        "fuel.particle": {
+            "case": ROOT / "examples/cases/fuel/particle_generic_rdf.toml",
+            "csv": tmp_path / "particle.csv",
+        },
         # the line-by-line reference of gas radiation (RA3), a tiny slab
         "radiation.lbl": {"case": lbl_case, "out": tmp_path / "lbl"},
         # the motion bundle of engine stage EN0: the committed example bundle
@@ -217,6 +222,9 @@ def test_every_tool_through_call(tmp_path):
     assert results["radiation.lbl"]["slab"]["exact_wall_net"][0] > 0.0
     assert results["fuel.surrogate"]["largest_element_difference"] < 1e-12
     assert (tmp_path / "bed.toml").exists()
+    assert results["fuel.particle"]["closure"]["mass"] < 1e-10
+    assert results["fuel.particle"]["events"]["burnout"] is not None
+    assert (tmp_path / "particle.csv").exists()
     assert len(results["chemistry.compare"]["states"]) == 1
 
 

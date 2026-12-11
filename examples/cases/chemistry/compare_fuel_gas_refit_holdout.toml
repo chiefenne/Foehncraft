@@ -1,0 +1,25 @@
+# The hold-out check of fuel-gas-gri-refit (step 35, BFB-2d): start states
+# between the points of the fit matrix (compare_fuel_gas_refit.toml), none
+# of which the fit saw: 1150 to 1350 K, 3 to 15 % O2, equivalence ratios
+# 0.7, 0.85 and 1.4, and 10 or 30 % recirculated flue gas; 54 states.
+#
+#   foehn chemistry compare examples/cases/chemistry/compare_fuel_gas_refit_holdout.toml
+#
+# Writes output/compare_fuel_gas_refit_holdout/compare.csv.
+
+[compare]
+reference = "gri30"
+mechanisms = ["westbrook-dryer-oxy-h2", "fuel-gas-gri-refit"]
+pressure = 101325.0
+end_time = 5.0
+fuel = { CH4 = 0.332816, CO = 0.309615, CO2 = 0.030961, H2O = 0.297328, H2 = 0.022617, N2 = 0.006663 }
+temperatures = [1150.0, 1250.0, 1350.0]
+oxygen = [0.03, 0.08, 0.15]
+equivalence_ratios = [0.7, 0.85, 1.4]
+recirculation = [0.1, 0.3]
+samples = 400
+
+[compare.check]
+equilibrium_temperature = 20.0
+burnout_factor = 1.5
+burnout_min_temperature = 1100.0

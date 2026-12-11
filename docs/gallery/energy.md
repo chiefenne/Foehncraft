@@ -22,6 +22,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 387c | [The first law of a conjugate case: energy in, out, sources, work and storage, per region and over the run](#first-law) | 7 | `balance.first_law`, `first_law_run`, `balance.csv` `E_in` … `first_law_relative`, BAL004 |
 | 387d | [The heat the reactions release, on a row of its own: a piloted jet flame](#reaction-heat) | 7 | `reaction heat release`, `e_reaction`, `e_radiation`, `reaction_energy_rows`, `balance.csv` `E_source_reaction`, `E_source_radiation` |
 | 387e | [The energy equation of a mixture in its sensible enthalpy: the jet flame closes its balance and burns hotter](#mixture-enthalpy) | 7 | `[energy] mixture_enthalpy`, `mixture_enthalpy_start`, h-form of D150 for mixtures |
+| 406h | [Volume sources: a duct takes hot gas, a draw-off, a fan and a cooler, and a furnace releases its bed volatiles over the splash zone](#volume-sources) | step 35, BFB-4a | `[[sources]]` `zone`, `box`, `profile`, `mass`, `temperature`, `composition`, `velocity`, `scalars`, `power`, `conductance`, `ambient`, `force`, `drag`; `[boundary.<name>.species] convective_only`; `result.json` `sources`; ledger row `volume sources`; SRC001–SRC004; `tools/check/volume_sources.py` |
 | 186 | [A warm strip in a closed air enclosure, and a stratified box that stays at rest](#buoyancy) | 7 | `[gravity]`, `[buoyancy] model = "boussinesq"`, `expansion_coefficient`, `static_pressure` |
 | 195 | [Air between walls at 960 K and 240 K, a heated duct and two closed boxes](#variable-density) | 7 | `[energy] density = "variable"`, `thermodynamic_pressure`, `pressure_work`, `[buoyancy] model = "variable-density"`, `density` |
 | 397c | [Sound waves in a gas: a tone burst from a membrane in a closed box, and a pulse on the exact solution](#all-speed-compressible) | step 33 | `[energy] density = "compressible"`, `[analytic] type = "sound-pulse"`, `flow.json` `density.compressible`, CMP001–CMP003, CMP010 |
@@ -2961,6 +2962,88 @@ target/release/foehn flow examples/cases/flow/jet_flame_edm_wd2.toml --out outpu
 pip install matplotlib h5py numpy
 python3 -m tools.plot.mixture_enthalpy_compare docs/figures/gallery output/jet_flame_edm output/jet_flame_edm_t
 python3 -m tools.plot.first_law_chart docs/figures/gallery output/jet_flame_edm first_law_jet_flame_h_form.png
+```
+
+---
+
+<a id="volume-sources"></a>
+## 406h. Volume sources: a duct takes hot gas, a draw-off, a fan and a cooler, and a furnace releases its bed volatiles over the splash zone
+
+<img src="../figures/gallery/duct_volume_sources.png" alt="Four maps of a duct 2 m long and 0.2 m high with the boxes of four sources drawn as dashed lines: a draw-off from 0.1 to 0.25 m, flue gas from 0.3 to 0.5 m, a fan from 0.8 to 1.0 m and a cooler from 1.3 to 1.5 m. Temperature: 300 K upstream of the flue gas, rising through its box to about 600 K at the top wall and 450 K at the bottom wall because the source is weighted towards the top, then cooling through the cooler box. CO2 mass fraction: zero upstream, up to 0.09 at the top downstream of the flue gas box, layered from top to bottom. The tracer of the flue gas: the same layers up to 0.45. Velocity along the duct: about 0.25 metres per second upstream, slower in the draw-off box, and about 0.5 metres per second downstream of the flue gas, which brings mass at 0.5 metres per second." width="1070" height="691">
+
+**What it is.** `[[sources]]` (step 35, [BFB-4a](../requirements/step35-solid-fuels-fluidized-beds.md)) puts mass, species, passive scalars, momentum and heat into a set of cells, a `zone` of the mesh or a `box`, weighted by a `profile` expression and the cell volumes. Every part is conservative, and every part is booked:
+* **Mass with its state:** `mass` (kg/s) enters the continuity equation. Mass put in brings its `temperature`, `composition`, `velocity` and `scalars`: its sensible enthalpy h_s(T, Y), its species and its momentum ṁ u_s. Its chemical enthalpy is reported apart and is released only where the gas reacts. Mass taken out (a negative `mass`) leaves at the state of its cells.
+* **Heat:** `power` (W), and `conductance` (W/K) to an `ambient` temperature, implicit in T.
+* **Momentum:** `force` (N), and a linear `drag` (kg/s), implicit in the velocity.
+* **Ledger:** a `volume sources` row in the mass, kinetic energy, thermal, species and element accounts and in the first law.
+* **Report:** `result.json` `sources` gives, per source, its mass, sensible and chemical enthalpy, heat and force at the final state. The same lines are in the log.
+
+The equations of the scalars and of the energy are in the non-conservative form (D116, D150), so mass that enters takes S_m (φ_s − φ) in every scalar row and S_m (h_s(T_s, Y_s) − h_s(T, Y)) in the energy row; the dilution goes on the diagonal. Together with the continuity defect this is the conservative form to round-off.
+
+| Mixture duct (`duct_volume_sources.toml`, 309 iterations to 10⁻¹¹, under a second) | Result |
+|---|---|
+| outlet mass flow | 6 g/s to round-off (5 in, 1 out at the draw-off, 2 in with the flue gas) |
+| outlet Y_CO2, Y_H2O and tracer against 0.2·2/6, 0.1·2/6 and 2/6 | within 10⁻⁹ |
+| mass ledger | 8·10⁻¹⁵ |
+| species, element and scalar ledgers | 2.4·10⁻¹¹ |
+| first law | 3.6·10⁻⁹ of the largest term |
+| flue gas: sensible, chemical enthalpy | 1404.1 W, −6261 W (reported apart) |
+| cooler; fan | −159.9 W; 1.55 mN (2 mN less the drag) |
+
+**Exact heat balance.** A test duct with c_p = 950 + 0.2 T takes 2 g/s of hot gas at 900 K and a heater of 300 W. Its outlet temperature is that of the heat balance Σ ṁ h_s(T): 519.255 K against the exact 519.284 K, 1.3·10⁻⁴ of the rise (band 10⁻³). The first law closes to 5·10⁻⁹.
+
+**Momentum.** A plug flow of constant density (`duct_volume_sources_momentum.toml`) takes a jet of 2 g/s at 2 m/s, a fan of 3 mN and a screen with a drag of 1 g/s. The momentum its boundaries see, ṁ_out u_out − ṁ_in u_in plus the forces on the walls, is 6.7153 mN against the sources' 6.7150 mN (4·10⁻⁵; band 0.5 %).
+
+**Transient.** A source that ramps up over 0.5 s at constant density closes its mass in every step to 10⁻¹⁰. Over the run, the ledger books the source at the end of each implicit step, Σ S_m(t_{n+1}) Δt = 0.00155 kg, to 10⁻¹² (the exact integral of the ramp is 0.0015 kg; the difference is the first-order time step).
+
+### The furnace: bed volatiles released over the splash zone
+
+<img src="../figures/gallery/furnace_bed_sources.png" alt="Six maps of the generic staged furnace 6 m wide and 20 m high and one line chart. On the left, the run with the bed volatiles as a volume source over the lowest 1.5 metres (dashed box) and the fluidising air through the bed surface. Temperature: about 870 degrees Celsius at the bed, rising to 1300 degrees at 2.5 m, the hot plume above 1600 degrees from the secondary air at 3 m to the top, cool air pockets beside the walls below 8 m. CH4: about 0.03 in the splash zone, a core of CH4 in the plume up to 11 m. Heat release on a scale of 0 to 0.5 MW per cubic metre: low in the splash zone, sheets where the air jets meet the gas and the plume edges up to 13 m. On the right, the same three maps for the bed stream entering through the bed surface (gallery 406g): nearly the same above 3 m; below it more CH4 at the bed and an even 0.1 MW per cubic metre of heat release. The chart: the share of the heat released below each height; the volume source releases slightly less below the secondary air, 28 against 33 percent, and both release 6.90 and 6.89 MW in all." width="1637" height="640">
+
+The furnace of [gallery 406g](species.md#furnace-reacting) (a generic 2D slice, no plant modelled) with its bed stream split in two: the fluidising air with the oxygen the bed left over (1.945 kg/s at 850 °C, 13 % O₂) enters through the bed surface, and the fuel gas (0.793 kg/s of CH4, CO, CO₂, H₂ and H₂O at 850 °C) is released by a volume source over the splash zone, the lowest 1.5 m, weighted exp(−y/0.5) (`furnace_staged_bed_sources.toml`). The same mass, elements and heating value enter as in 406g.
+
+| | volatiles over the splash zone (source) | bed stream through the bed surface (406g) |
+|---|---|---|
+| heat release (3000 iterations, EDM) | 6.898 MW (1.003 of the bed gas heating value) | 6.888 MW |
+| heat released below the secondary air (2.9 m) | 28 % | 33 % |
+| mean temperature at 2.5 m | 1282 °C | 1371 °C |
+| CH4 at 0.6 m and 2.5 m | 0.027, 0.022 | 0.030, 0.020 |
+| exit temperature; CO; O₂ | 1511 °C; 1.3·10⁻⁴; 0.068 | 1511 °C; 1.1·10⁻⁴; 0.069 |
+| mean age; time above 850 °C | 6.1 s; 4.1 s | 6.0 s; 4.0 s |
+| mass ledger; carbon; hydrogen | 5·10⁻⁹; 2·10⁻⁴; 4·10⁻³ | 3·10⁻⁸; 4·10⁻⁴; 7·10⁻³ |
+| first law | 0.5 % | 0.2 % |
+
+The exit and the totals do not change; the gas below the secondary air does. Released over the splash zone, the fuel gas meets the oxygen more gradually, so less burns below the air jets and the gas there is 90 K cooler. Under the eddy dissipation model the heat release swings by about ±2 % between iterations (as in 406g), and the carbon and hydrogen balances are as open as that swing.
+
+**Found: back-diffusion through a turbulent inlet, booked wrong.** At first the furnace lost 2.8 % of the carbon and hydrogen of its volatiles, even without reactions. The turbulent diffusion carried them back out through the bed surface, a plain inlet with 10 % turbulence. That flow is real for such an inlet, but the species ledger booked the boundary diffusion with the molecular diffusivity alone: the mixture refresh at the end of every species solve puts the molecular diffusivity back into the field, and the ledger read it from there. A 2 m turbulent duct with the flue gas at its inlet shows the same thing, 1.2 % of the carbon unbooked. Two fixes:
+* **Ledger:** it now books the diffusivity the rows used, laminar and turbulent. The turbulent duct closes to 6·10⁻¹¹. This was wrong before BFB-4a in every species case with a turbulent inlet whose neighbouring gas differs from the inlet gas.
+* **`convective_only` for species inlets:** `[boundary.<name>.species] convective_only = true`, the Danckwerts inlet that BFB-1 gave the scalars. The species enter by convection only, and none diffuses back out: the right condition for an air distributor under released volatiles. The furnace uses it.
+
+**What this version does not do.**
+* **Turbulence:** mass put in takes the local turbulence, with no k or ε of its own.
+* **No mass-neutral exchange:** there is no `[[sources]]` way to turn one species into another without mass (a reaction does that); a source puts in or takes out the whole mixture.
+* **Not with:** ranks, regions (solids, several fluids, porous), VOF, two-fluid, the all-speed form, the coupled algorithm, a moving mesh (SRC003).
+* **Transient with variable density:** in a test with one outer iteration per step the mass of a step closed only to about 10⁻³ of the step's flow, with a heater alone as well as with a mass source: the density of such a step lags, sources or not. The transient test runs at constant density.
+* **Exchange pairs:** a source is a boundary of the gas, not yet one side of a pair with a bed model or parcels (BFB-6a, BFB-5).
+
+| | |
+|---|---|
+| Code | `sources.rs` (`SourceSection`, `Sources`, `CellRows`, `prepare`, `reports`), species and energy rows in `scalar.rs`, momentum in `spray.rs` `add_spray_momentum`, `balance.rs` (rows `volume sources`), `species::summary_on`, `Scalars::gamma_used` |
+| Keys | `[[sources]]`, `[boundary.<name>.species] convective_only` ([keys](../keys.md)) |
+| Diagnostics | SRC001 (place), SRC002 (parts), SRC003 (unsupported), SRC004 (no cells) |
+| Tests | `tests/volume_sources.rs` (six tests) |
+| Check | `python3 tools/check/volume_sources.py` |
+| Recipe | [406h](../recipes/energy.md#volume-sources) |
+
+```
+target/release/foehn flow examples/cases/flow/duct_volume_sources.toml --out output/duct_sources
+target/release/foehn flow examples/cases/flow/duct_volume_sources_momentum.toml --out output/duct_momentum
+target/release/foehn flow examples/cases/flow/furnace_staged_bed_sources.toml --out output/bed_sources
+target/release/foehn flow examples/cases/flow/furnace_staged_reacting.toml --out output/furnace_edm
+pip install matplotlib h5py numpy
+python3 -m tools.plot.volume_sources duct docs/figures/gallery output/duct_sources
+python3 -m tools.plot.volume_sources furnace docs/figures/gallery output/bed_sources output/furnace_edm
+python3 tools/check/volume_sources.py
 ```
 
 ---
