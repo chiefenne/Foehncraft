@@ -7,8 +7,9 @@ branch: BFB-1 (gallery furnace-age-bfb1), BFB-3a and BFB-3c (gallery 406r,
 406s), BFB-2a, BFB-2b and BFB-2c with the eddy dissipation model (gallery
 406d, 406e, 406g; section 3a), our own fit of the CO burnout BFB-2d
 (gallery 406u; section 3a), the reacting furnace with local-WSGG
-radiation (gallery 406t; section 3b), and the solid fuel particle kernel
-with its single-particle tool, BFB-5 (gallery 406k; section 3c).
+radiation (gallery 406t; section 3b), the solid fuel particle kernel
+with its single-particle tool, BFB-5 (gallery 406k; section 3c), and
+the generic volume sources of BFB-4a (gallery 406h; section 3d).
 
 Scope: a general-purpose solid fuel capability (drying, devolatilisation,
 char oxidation, ash; reduced-order beds; reacting solid parcels; particle
@@ -254,6 +255,41 @@ First builds (D459): two threads in parallel, BFB-1 and BFB-3a/3c.
   real fuel (TGA, D468); the GPU build of the kernel; the closed-box
   equilibrium, oxygen competition and terminal velocity cases belong to
   BFB-7.
+
+### 3d. BFB-4a: generic conservative volume sources (2026-12-11)
+
+- **Built:** `[[sources]]` puts mass with its temperature, composition,
+  velocity and scalars, heat (`power`, `conductance` to `ambient`) and
+  momentum (`force`, `drag`) into a `zone` or `box` of cells, weighted by
+  a `profile`. Mass taken out leaves at the state of its cells. The
+  scalar and energy rows take S_m (φ_s − φ) in their non-conservative
+  form; the dilution and the exchange go on the diagonal. Every part is a
+  `volume sources` row of the mass, kinetic, thermal, species and element
+  accounts and of the first law; `result.json` `sources` reports each
+  source (sensible and chemical enthalpy apart). SRC001 to SRC004.
+- **Acceptance (section 5):** the duct with a heater and hot gas leaves at
+  the temperature of its heat balance to 1.3·10⁻⁴ of the rise (band
+  0.1 %), first law 5·10⁻⁹; the mixture duct's ledgers close to 2·10⁻¹¹
+  (band 10⁻¹⁰) and its outlet mixes to 10⁻⁹; the plug flow takes the
+  momentum of its sources within 4·10⁻⁵ (band 0.5 %). A ramped transient
+  source at constant density closes its mass in every step to 10⁻¹⁰.
+- **Furnace:** the BFB-2c furnace with its fuel gas released over the
+  splash zone (exp(−y/0.5) over 1.5 m) and the fluidising air through
+  the bed surface: the same heat release (6.90 MW) and exit (1511 °C);
+  28 % of the heat below the secondary air against 33 %, 90 K cooler at
+  2.5 m. Carbon closes to 2·10⁻⁴, the first law to 0.5 % (the EDM swing).
+- **Found and fixed:** the turbulent diffusion carried 2.8 % of the
+  volatiles back out through the bed surface, and the species ledger
+  booked boundary diffusion with the molecular diffusivity alone (the
+  mixture refresh after each species solve put it back into the field):
+  a false element imbalance in every species case with a turbulent inlet
+  whose neighbouring gas differs from the inlet gas. The ledger now books
+  the diffusivity the rows used; `[boundary.<name>.species]
+  convective_only = true` is the Danckwerts inlet for species.
+- **Open:** exchange pairs with a bed model and parcels (BFB-6a, BFB-7);
+  the turbulence of the mass put in; ranks; one-outer-iteration transient
+  steps with variable density close their mass only to about 10⁻³ of the
+  step's flow, sources or not.
 
 ## 4. Conservation
 

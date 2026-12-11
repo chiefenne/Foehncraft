@@ -46,6 +46,7 @@ instead.
 - [HDF5 files and started programs](#hdf5-lock)
 - [Laminar flames: accounts, balanced splitting and periodic sides](#laminar-flames)
 - [Turbulent jet flames in a slow coflow](#jet-flames-coflow)
+- [Volume sources and species next to a turbulent inlet](#volume-sources)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -1922,3 +1923,37 @@ From the fixes of the cellular hydrogen flame (stage H1, 2026-12-09).
   spreading jet does, with k of the shear layer and ε ~ k^1.5, puts the
   jet there from the first iteration. Judge a steady jet by its axis
   velocity too, not only by its temperatures.
+
+<a id="volume-sources"></a>
+
+## Volume sources and species next to a turbulent inlet (step 35, BFB-4a)
+
+- **A plain species inlet lets the gas next to it diffuse back out.** In
+  the staged furnace the volatiles released over the splash zone sit on
+  the bed surface, a mass-flow inlet of air with 10 % turbulence. Its
+  species are fixed values at the faces, so the turbulent diffusion
+  carried 2.8 % of the volatiles' carbon and hydrogen out through the
+  inlet, against the convection. That is what such a condition says, and
+  wrong for an air distributor: give the inlet
+  `[boundary.<name>.species] convective_only = true` (the Danckwerts
+  inlet), as BFB-1 did for the age scalars.
+- **Read a diffusivity where the rows read it.** The species ledger took
+  the face diffusivity from the field after the solve, but the mixture
+  refresh at the end of every species solve puts the molecular one back
+  there: the turbulent diffusion through the inlet went unbooked, and the
+  element balance showed a 2.8 % loss that no term explained (a 2 m
+  turbulent duct showed 1.2 %). The ledger now keeps the diffusivity of
+  the last assembly. To find such a gap, shrink the case until it shows
+  in a second: here a laminar duct closed to 10⁻⁹ and the same duct with
+  k-ε did not, only when the source touched the inlet.
+- **A small steady mixture case converges before its h-form starts.**
+  The h-form correction of a mixture starts at `mixture_enthalpy_start`
+  (default 500) and ramps over 100 iterations; a duct that converged in
+  200 iterations closed its first law to 1.3·10⁻² only. Such cases take
+  `mixture_enthalpy_start = 20`.
+- **One outer iteration per step leaves the density of a variable-density
+  step behind.** A transient duct with a heater alone closed the mass of
+  each step only to about 10⁻³ of the step's flow; the sources are not
+  the cause. Test transient sources at constant density (the mass of
+  every step then closes to 10⁻¹⁶).
+

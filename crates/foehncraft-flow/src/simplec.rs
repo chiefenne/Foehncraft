@@ -887,6 +887,9 @@ pub struct Physics {
     /// balances: it is not in `body_force`, which holds the driving that
     /// acts on every cell. Set by [`Flow::physics`].
     pub part_drive: Option<std::sync::Arc<[Vec<f64>; 3]>>,
+    /// The mass and momentum per cell of the volume sources (step 35,
+    /// BFB-4a), as last set, for the balances.
+    pub volume: Option<std::sync::Arc<crate::sources::CellRows>>,
 }
 
 impl Physics {
@@ -918,6 +921,7 @@ impl Physics {
             all_speed_fields: None,
             mass_rate: None,
             part_drive: None,
+            volume: None,
         }
     }
 
@@ -1279,6 +1283,12 @@ pub struct Flow {
     /// The mass the fog hands over to parcels in the step (fog track C3,
     /// D400): per cell (cell, kg/s, ≤ 0), a sink of the continuity.
     pub(crate) fog_mass: Option<Vec<(u32, f64)>>,
+    /// The volume sources of `[[sources]]` (step 35, BFB-4a), if any.
+    pub(crate) volume_sources: Option<Box<crate::sources::Sources>>,
+    /// Their net mass per cell (cell, kg/s), a source of the continuity.
+    pub(crate) volume_mass: Option<Vec<(u32, f64)>>,
+    /// Their momentum rows, S = E − β u.
+    pub(crate) volume_momentum: Option<crate::spray::MomentumSource>,
     /// The host copy of the least-squares weights of the pressure (the
     /// balanced force of gravity applies the same operator, D154).
     pub(crate) lsq_p: foehncraft_fv::disc::Soa3,
@@ -1934,6 +1944,9 @@ impl Flow {
             spray_momentum: None,
             spray_mass: None,
             fog_mass: None,
+            volume_sources: None,
+            volume_mass: None,
+            volume_momentum: None,
             lsq_p,
             buoyancy: None,
             immersed: None,
@@ -2886,6 +2899,7 @@ impl Flow {
             self.density_time.is_some()
                 || self.spray_mass.is_some()
                 || self.fog_mass.is_some()
+                || self.volume_mass.is_some()
                 || self.vof_mass_source,
         ) {
             // the mass source V ∂ρ/∂t of a variable density (stage 7c)
@@ -3516,7 +3530,10 @@ impl Flow {
         };
         // the vapour of an evaporating spray (SP4): the continuity rows
         // hold V ∂ρ/∂t − S_m
-        for rows in [&self.spray_mass, &self.fog_mass].into_iter().flatten() {
+        for rows in [&self.spray_mass, &self.fog_mass, &self.volume_mass]
+            .into_iter()
+            .flatten()
+        {
             let v = src.get_or_insert_with(|| vec![0.0; d.rho.len()]);
             for &(c, m) in rows {
                 v[c as usize] -= m;
@@ -3539,7 +3556,10 @@ impl Flow {
         let drho_dt: Vec<f64> = ledger_rate
             .or_else(|| {
                 src.filter(|_| self.density_time.is_some()).map(|mut s| {
-                    for rows in [&self.spray_mass, &self.fog_mass].into_iter().flatten() {
+                    for rows in [&self.spray_mass, &self.fog_mass, &self.volume_mass]
+                        .into_iter()
+                        .flatten()
+                    {
                         for &(c, m) in rows {
                             s[c as usize] += m;
                         }
@@ -3615,6 +3635,20 @@ impl Flow {
         }
     }
 
+    /// Sets or clears the net mass of the volume sources (step 35, BFB-4a):
+    /// per cell (cell, kg/s), a source of the continuity.
+    pub(crate) fn set_volume_mass(&mut self, rows: Option<Vec<(u32, f64)>>) -> Result<()> {
+        let had = self.volume_mass.is_some();
+        self.volume_mass = rows;
+        if self.density.is_some() {
+            self.refresh_density()
+        } else if self.volume_mass.is_some() || had {
+            self.upload_spray_mass()
+        } else {
+            Ok(())
+        }
+    }
+
     /// The continuity source −S_m of a spray with a constant density.
     fn upload_spray_mass(&mut self) -> Result<()> {
         // (a volume-of-fluid case keeps the continuity source of its phase
@@ -3622,7 +3656,7 @@ impl Flow {
         if self.vof.is_some() {
             return Ok(());
         }
-        if self.spray_mass.is_none() && self.fog_mass.is_none() {
+        if self.spray_mass.is_none() && self.fog_mass.is_none() && self.volume_mass.is_none() {
             if self.density_source.is_some() && self.density.is_none() {
                 self.dev.set_variable_density(None, None, None)?;
                 self.density_source = None;
@@ -3630,7 +3664,10 @@ impl Flow {
             return Ok(());
         }
         let mut v = vec![0.0; self.disc.n_cells];
-        for rows in [&self.spray_mass, &self.fog_mass].into_iter().flatten() {
+        for rows in [&self.spray_mass, &self.fog_mass, &self.volume_mass]
+            .into_iter()
+            .flatten()
+        {
             for &(c, m) in rows {
                 v[c as usize] -= m;
             }
@@ -4157,6 +4194,8 @@ impl Flow {
         }
         // the moist porous matrices: their rates at the iterate
         crate::moisture::prepare(self, step)?;
+        // the species and scalars the volume sources put in (BFB-4a)
+        crate::sources::prepare(self)?;
         let Some(sc) = self.scalars.as_mut() else {
             return Ok(());
         };

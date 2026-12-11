@@ -103,6 +103,7 @@ pub mod series;
 pub mod session;
 pub mod simplec;
 pub mod sliding;
+pub mod sources;
 pub mod species;
 pub mod spray;
 pub mod spray_steady;

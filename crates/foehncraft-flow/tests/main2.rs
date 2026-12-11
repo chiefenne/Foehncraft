@@ -38,6 +38,7 @@ mod thermal;
 mod turbulence_derived;
 mod twofluid;
 mod uncertainty;
+mod volume_sources;
 mod wall_crossing;
 mod wall_heat;
 mod water_walls;

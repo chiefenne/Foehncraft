@@ -1082,6 +1082,32 @@ evidence = [
 ]
 gaps = ["no reference-data case of the energy equation with turbulence (the passive-scalar path has them; the energy path is checked against it)"]
 
+[[feature]]
+id = "energy.volume_sources"
+area = "Energy"
+title = "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)"
+switch = "[[sources]] zone, box, profile, mass, temperature, composition, velocity, scalars, power, conductance, ambient, force, drag; [boundary.<name>.species] convective_only"
+decisions = ["D88", "D119", "D150", "D116"]
+model = false
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/volume_sources.rs::hot_mass_and_heat_set_the_outlet_temperature_of_the_heat_balance", what = "hot gas (2 g/s at 900 K) and a heater (300 W) in a duct with c_p = 950 + 0.2 T: the outlet temperature of the heat balance Σ ṁ h_s(T) to 1.3e-4 of the rise (band 1e-3), mass exact, the reported enthalpy exact, first law 5e-9" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/volume_sources.rs::a_mixture_keeps_its_species_elements_and_scalars", what = "a draw-off, flue gas with its composition, velocity and tracer, a fan and a cooler in a four-species duct: outlet fractions of the mass flows to 1e-6, species and element accounts 1e-7, first law 1e-6, fractions bounded" },
+  { kind = "exact", case = "duct_volume_sources", what = "the same duct at tolerance 1e-11: outlet Y_CO2, Y_H2O and tracer to 1e-9, mass ledger 8e-15, species, element and scalar ledgers 2.4e-11 (band 1e-10), first law 3.6e-9 (tools/check/volume_sources.py)", doc = "docs/gallery/energy.md#volume-sources" },
+  { kind = "exact", case = "duct_volume_sources_momentum", what = "a plug flow of constant density takes a jet (2 g/s at 2 m/s), a fan (3 mN) and a screen (drag 1 g/s): the momentum of its boundaries against that of the sources to 3.6e-5 (band 0.5 %); test a_plug_flow_takes_the_momentum_of_the_sources", doc = "docs/gallery/energy.md#volume-sources" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/volume_sources.rs::a_ramped_source_closes_its_mass_in_every_step", what = "a source ramped over 0.5 s at constant density: the mass of every step to 1e-10, the source booked over the run, the sum of S_m(t_n+1) dt = 0.00155 kg, to 1e-12, first law of the run 1e-3" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/volume_sources.rs::a_source_at_a_turbulent_inlet_books_or_stops_its_back_diffusion", what = "flue gas at a k-epsilon inlet: the element ledger books the turbulent back-diffusion through the inlet (closure 1e-7; before the fix 1.2 % of the carbon went unbooked); with convective_only none leaves there and the outlet mixes to 1e-6" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/volume_sources.rs::the_reader_names_what_it_refuses", what = "SRC001 to SRC004 for a name twice, mass without its temperature, a sink with a state, nothing to put in, convective_only in a source, several ranks, an empty box" },
+  { kind = "consistency", case = "furnace_staged_bed_sources", what = "the BFB-2c furnace with its fuel gas (0.793 kg/s) as a volume source over the splash zone, EDM, 3000 iterations, about 4 min on 3 threads: inlets to round-off, source mass exact, mass ledger 5e-9, carbon 2e-4, first law 0.5 %, heat release 6.898 MW (1.003 of the bed gas heating value; 6.888 with the bed-surface inlet), exit unchanged at 1511 °C, 28 % of the heat below the secondary air against 33 %", doc = "docs/gallery/energy.md#volume-sources" },
+]
+gaps = [
+  "mass put in takes the local turbulence (no k or epsilon of its own)",
+  "no mass-neutral exchange of one species into another (a reaction does that)",
+  "not with ranks, regions, VOF, two-fluid, the all-speed form, the coupled algorithm or a moving mesh (SRC003)",
+  "transient variable-density steps with one outer iteration close their mass only to about 1e-3 of the step's flow, sources or not; the transient test runs at constant density",
+  "the furnace is judged by its balances and bands: the EDM swings the heat release by about ±2 % and never converges to 1e-6; no measured data (D468)",
+  "a source is a boundary of the gas, not yet one side of an exchange pair with a bed model or parcels (BFB-5, BFB-6a)",
+]
+
 # ---------------------------------------------------------------- conjugate heat transfer
 
 [[feature]]

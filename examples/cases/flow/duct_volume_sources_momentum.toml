@@ -1,0 +1,78 @@
+# The momentum of volume sources (step 35, BFB-4a): a plug flow of
+# constant density between slip walls, 2 m x 0.2 m, takes the momentum of
+# three `[[sources]]` tables: a `jet` of 2 g/s at 2 m/s (mass with its
+# velocity), a `fan` that pushes with 3 mN and a `screen` with a linear
+# drag of 1 g/s, implicit in the velocity.
+#
+#   foehn flow examples/cases/flow/duct_volume_sources_momentum.toml
+#
+# The momentum the boundaries see, ṁ_out u_out − ṁ_in u_in plus the forces
+# of the fluid on them, is the momentum of the sources, S_m u_s + F − β u
+# with u the outlet velocity behind the screen: within 4e-5
+# (tools/check/volume_sources.py; band 0.5 %). The mass the jet brings
+# into the incompressible flow is a source of the continuity: ∇·u = S_m/ρ.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.0, 0.2, 0.1]
+cells = [80, 10, 1]
+
+[materials.gas]
+kind = "gas"
+description = "a gas of constant density"
+molar_mass = 0.0289647
+density = 1.1766
+specific_heat = 1005.0
+conductivity = 0.03
+viscosity = 5e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+pressure_values = "gauge"
+
+[initial]
+velocity = [0.2, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [0.2, 0.0, 0.0]
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[[sources]]
+name = "jet"
+box = { lower = [0.3, 0.0, 0.0], upper = [0.5, 0.2, 0.1] }
+mass = 0.002
+velocity = [2.0, 0.0, 0.0]
+
+[[sources]]
+name = "fan"
+box = { lower = [0.8, 0.0, 0.0], upper = [1.0, 0.2, 0.1] }
+force = [0.003, 0.0, 0.0]
+
+[[sources]]
+name = "screen"
+box = { lower = [1.3, 0.0, 0.0], upper = [1.5, 0.2, 0.1] }
+drag = 0.001
+
+[solver]
+tolerance = 1e-10
+max_iterations = 1500
+log_every = 500
+
+[verification]
+require_convergence = false

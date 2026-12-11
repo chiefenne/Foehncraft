@@ -769,6 +769,10 @@ fn supported_solver(case: &FlowCase) -> Result<()> {
         (case.radiation.is_some(), "thermal radiation ([radiation])"),
         (case.chemistry.is_some(), "chemistry in the cells (SF2b)"),
         (
+            !case.sources.is_empty(),
+            "volume sources ([[sources]], BFB-4a)",
+        ),
+        (
             case.circuits.is_some(),
             "water and steam circuits behind the walls (SF7c)",
         ),

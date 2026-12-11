@@ -257,6 +257,7 @@ impl Session {
         crate::buoyancy::attach(&mut fl, &case)?;
         crate::porous::attach(&mut fl, &case, &mesh)?;
         crate::wedge_swirl::attach(&mut fl, &case, &mesh)?;
+        crate::sources::attach(&mut fl, &case, &mesh, &geo)?;
         for d in crate::immersed::attach(&mut fl, &case, &mesh, &geo)?.0 {
             log(&format!("{}: {}", d.code, d.message));
         }

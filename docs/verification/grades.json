@@ -888,6 +888,23 @@
    "range": {}
   },
   {
+   "id": "energy.volume_sources",
+   "title": "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "mass put in takes the local turbulence (no k or epsilon of its own)",
+    "no mass-neutral exchange of one species into another (a reaction does that)",
+    "not with ranks, regions, VOF, two-fluid, the all-speed form, the coupled algorithm or a moving mesh (SRC003)",
+    "transient variable-density steps with one outer iteration close their mass only to about 1e-3 of the step's flow, sources or not; the transient test runs at constant density",
+    "the furnace is judged by its balances and bands: the EDM swings the heat release by about ±2 % and never converges to 1e-6; no measured data (D468)",
+    "a source is a boundary of the gas, not yet one side of an exchange pair with a bed model or parcels (BFB-5, BFB-6a)"
+   ],
+   "range": {}
+  },
+  {
    "id": "cht.steady",
    "title": "Solid regions, steady",
    "grade": "verified",
