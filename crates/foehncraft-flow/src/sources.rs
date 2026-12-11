@@ -783,7 +783,7 @@ impl Sources {
 
 /// Attaches the volume sources of `case` to the flow `fl` on `mesh`: the
 /// continuity, the momentum and the energy rows (the species rows follow
-/// in every outer iteration, [`prepare`]).
+/// in every outer iteration, `prepare`).
 pub fn attach(
     fl: &mut crate::simplec::Flow,
     case: &crate::case::FlowCase,

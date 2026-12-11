@@ -371,7 +371,7 @@ enum ChemistryCmd {
 struct CompareArgs {
     /// Comparison case file (TOML with `[compare]`).
     case: PathBuf,
-    /// CSV file of the results (default: output/<case name>/compare.csv).
+    /// CSV file of the results (default: output/(case name)/compare.csv).
     #[arg(long)]
     csv: Option<PathBuf>,
 }
@@ -495,7 +495,7 @@ struct ReactorArgs {
 struct FlameletArgs {
     /// Flamelet case file (TOML with `[flamelet]`).
     case: PathBuf,
-    /// CSV file of the profile (default: output/<case name>/flamelet.csv).
+    /// CSV file of the profile (default: output/(case name)/flamelet.csv).
     #[arg(long)]
     csv: Option<PathBuf>,
 }
@@ -504,7 +504,7 @@ struct FlameletArgs {
 struct TableArgs {
     /// Table case file (TOML with `[table]`).
     case: PathBuf,
-    /// Header file of the table (default: output/<case name>/table.json;
+    /// Header file of the table (default: output/(case name)/table.json;
     /// the values go next to it as .bin).
     #[arg(long)]
     output: Option<PathBuf>,
