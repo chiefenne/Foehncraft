@@ -60,6 +60,11 @@ pub const BUILT_IN: &[(&str, &str, &str)] = &[
         include_str!("../../data/mechanisms/westbrook-dryer-oxy-h2.yaml"),
     ),
     (
+        "fuel-gas-gri-refit",
+        "One-way global mechanism for the gas of a solid fuel with its CO burnout fitted to GRI-Mech 3.0 in 0D (step 35, BFB-2d): westbrook-dryer-oxy-h2 with a refitted CO oxidation, a water-gas shift pair and steam reforming",
+        include_str!("../../data/mechanisms/fuel-gas-gri-refit.yaml"),
+    ),
+    (
         "konnov-h2",
         "Hydrogen-oxygen part of the Lund NH3 model of Padhi & Konnov (2026, CC BY 4.0): 11 species, 39 reactions",
         include_str!("../../data/mechanisms/konnov-h2.yaml"),
@@ -905,6 +910,23 @@ mod tests {
                 (as_printed / printed - 1.0).abs() < 0.1,
                 "{t} K: {as_printed}"
             );
+        }
+    }
+
+    #[test]
+    fn the_fitted_pairs_of_the_refit_hold_their_equilibrium() {
+        // fuel-gas-gri-refit (BFB-2d): the CO pair (steps 2, 3) and the
+        // water-gas shift pair (steps 6, 7) are one-way steps whose reverse
+        // is k_f/K_c written as a modified Arrhenius law (from 1000 to
+        // 2500 K, tools/data/fuel_gas_refit.py): within 2 %
+        let m = Mechanism::load("fuel-gas-gri-refit", None).unwrap();
+        assert_eq!(m.reactions.len(), 8);
+        assert!(m.reactions.iter().all(|r| r.reversible == 0));
+        for t in [1000.0, 1250.0, 1500.0, 2000.0, 2500.0] {
+            for (f, r) in [(1, 2), (5, 6)] {
+                let q = pair_over_equilibrium(&m, f, r, t);
+                assert!((q - 1.0).abs() < 0.02, "steps {f}/{r} at {t} K: {q}");
+            }
         }
     }
 

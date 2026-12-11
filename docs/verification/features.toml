@@ -3262,10 +3262,31 @@ evidence = [
   { kind = "reference-data", run = "chemistry reactor reactor_fuel_surrogate_gri30 (run 12-10)", doc = "docs/gallery/species.md#fuel-gas-mechanisms", what = "the surrogate gas in air at phi 0.8 and 850 °C with GRI-Mech 3.0 ends at its Gibbs equilibrium 2447.7 K within 4e-5 K, elements to 1e-13 (step 35 acceptance of the adiabatic surrogate)" },
 ]
 gaps = [
-  "the CO burnout band of a factor 1.5 against GRI-Mech 3.0 (D461) is not met: the Jones-Lindstedt schemes burn CO 3 to 50 times too fast, westbrook-dryer-oxy-h2 is near the band at phi 1 and 4 to 6 times too slow lean; no own refit yet",
+  "the CO burnout band of a factor 1.5 against GRI-Mech 3.0 (D461) is not met by the published schemes: the Jones-Lindstedt schemes burn CO 3 to 50 times too fast, westbrook-dryer-oxy-h2 is near the band at phi 1 and 4 to 6 times too slow lean; our own fit is chemistry.fuel_gas_refit",
   "Westbrook-Dryer cannot reach the rich equilibrium (no reforming, no shift): up to 134 K hot at phi 2",
   "ignition delays reported, not judged (global schemes ignite 10 to 2300 times sooner than GRI-Mech 3.0); no shock-tube or flow-reactor measurements",
   "jones-lindstedt-oxy is too stiff for EDC and PaSR started from a fuel gas without H2O in a furnace (iteration 2 not done in 6 min); the reference runs of BFB-2c use jones-lindstedt-4",
+]
+
+[[feature]]
+id = "chemistry.fuel_gas_refit"
+area = "Flow models"
+title = "Our own fit of the CO burnout of a one-way global mechanism for fuel gas to GRI-Mech 3.0 in 0D: fuel-gas-gri-refit (step 35, BFB-2d)"
+switch = "[chemistry] mechanism = \"fuel-gas-gri-refit\"; fit script tools/data/fuel_gas_refit.py"
+decisions = ["D461", "D201"]
+model = true
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/mechanism.rs::the_fitted_pairs_of_the_refit_hold_their_equilibrium", what = "eight one-way steps; the CO pair and the water-gas shift pair hold K_c of the GRI-Mech 3.0 thermo within 2 % from 1000 to 2500 K (the fit writes them within 0.4 %)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::the_analytic_jacobian_matches_finite_differences", what = "the analytic Jacobian of the reactor with fuel-gas-gri-refit (fractional O2 orders, nonreactant orders) matches central differences at 1100 and 1700 K" },
+  { kind = "reference-data", run = "chemistry compare compare_fuel_gas_refit (216 states, 52 s on 4 cores, tools/check/fuel_gas_refit.py, run 12-11)", doc = "docs/gallery/species.md#fuel-gas-refit", what = "the fit matrix against GRI-Mech 3.0: CO burnout time (CO peak to 95 %) within the factor 1.5 in 55 of the 96 lean and stoichiometric states from 1100 K where GRI-Mech 3.0 burns out (westbrook-dryer-oxy-h2: 19), median ratio 1.15 (2.49), range 0.13 to 3.45; rich states: temperature at 5 s within 12 K of GRI-Mech 3.0's distance from its equilibrium (westbrook-dryer-oxy-h2: 91 K); equilibrium temperature within 3.7 K up to 5 % O2" },
+  { kind = "reference-data", run = "chemistry compare compare_fuel_gas_refit_holdout (54 states the fit did not see, 14 s, run 12-11)", doc = "docs/gallery/species.md#fuel-gas-refit", what = "hold-out against GRI-Mech 3.0 (1150 to 1350 K, 3 to 15 % O2, phi 0.7, 0.85, 1.4, 10 and 30 % flue gas): CO burnout within 1.5x in 25 of 36 lean states (westbrook-dryer-oxy-h2: 6), median ratio 1.10, range 0.37 to 2.91; rich end states within 1 K of GRI-Mech 3.0" },
+  { kind = "consistency", case = "furnace_staged_reacting", what = "the staged furnace of BFB-2c with the EDM over fuel-gas-gri-refit and chemistry relaxation 0.05 (3000 iterations, 6.5 min): heat release 6.891 MW against the 6.87 MW of heating value of the bed gas (mean 6.894, standard deviation 0.068 MW over the last 1000 iterations), first law 0.03 %, inlet mass flows to round-off, exit 1516 °C, CO 2.0e-4 (westbrook-dryer-oxy-h2: 1511 °C, 1.1e-4) (tools/check/fuel_gas_refit.py)", doc = "docs/gallery/species.md#fuel-gas-refit" },
+]
+gaps = [
+  "the burnout band of a factor 1.5 (D461) holds in 55 of 96 fit states and 25 of 36 hold-out states, not all: lean gas at 2 to 5 % O2 burns out 1.3 to 3.4 times too slowly, some states at 1100 K 3 to 8 times too fast (one global step cannot follow the radical pool)",
+  "the burnout time of rich states is not judged: GRI-Mech 3.0's own values jump by factors up to 1e4 between neighbouring states; rich states are judged by their end state at 5 s",
+  "fitted to one fuel gas (the surrogate of gallery 406d) at 1 atm and 900 to 1400 K starts; another gas needs its own check or fit",
+  "ignition not fitted (the global scheme ignites at once); no flow-reactor or flame measurements, the reference is GRI-Mech 3.0 only",
 ]
 
 [[feature]]
@@ -3302,13 +3323,15 @@ evidence = [
   { kind = "consistency", case = "furnace_staged_reacting_radiation", what = "radiation_walls.csv: the net flux times the area of every face, summed over each boundary, equals its ledger row thermal radiation to 1e-9 (5e-16)" },
   { kind = "consistency", case = "furnace_staged_reacting_radiation", what = "against the same furnace without radiation: exit 439 K cooler (1072 against 1511 °C), membrane walls 2.80 MW = 41 % of the heat release (sanity band 30 to 60 %), 95 % of it radiation (band > 80 %), convection 0.13 against 0.21 MW; heat release unchanged (6.893 against 6.894 MW, mean of the last 1000 iterations)", doc = "docs/gallery/species.md#furnace-radiation" },
   { kind = "consistency", run = "furnace_staged_reacting_radiation with EDC over jones-lindstedt-4, 2000 iterations, 24 min on 2 threads, before conserve (run 12-11)", what = "exit 910 °C, 2.47 MW radiation into the walls; the heat release oscillates by ±0.25 MW over about 175 iterations (±0.1 % without radiation); radiation rest averaged 4.4 % without conserve", doc = "docs/gallery/species.md#furnace-radiation" },
+  { kind = "consistency", run = "furnace_staged_reacting_radiation with EDC over jones-lindstedt-4 and conserve = true, 2000 iterations, 28 min on 2 threads (run 12-11)", what = "radiation the gas gives off minus what the surfaces take, averaged over the energy solves, -0.40 % of 3.52 MW (band 0.5 %; 4.4 % before conserve); heat release 6.93 MW, ±0.06 MW over the last 500 iterations (the ±0.25 MW oscillation is gone); 2.99 MW of radiation into the walls; exit 1051 °C (EDM 1072 °C); first law 0.37 %", doc = "docs/gallery/species.md#furnace-radiation" },
+  { kind = "consistency", run = "the same EDC run with conserve = true to 3000 iterations, 52 min on 2 threads (run 12-11; the first 2000 iterations bit for bit those of the 2000-iteration run)", what = "gas minus surfaces -0.15 % of 3.38 MW over all 3000 iterations (band 0.5 %); heat release at the renewals 6.95 MW, standard deviation 0.015 MW over the last 500 iterations; first law 0.13 % at iteration 3000; exit 1010 °C and 2.76 MW into the walls at iteration 3000", doc = "docs/gallery/species.md#furnace-radiation" },
 ]
 gaps = [
   "no measured furnace data (wall fluxes, exit temperature): D468, plant data stay internal",
   "2D slice with opposed slots: the plume is bistable, the noise of the bundles tips it left or right after about 1500 iterations (the totals agree within 0.3 %, the side walls differ by 20 %)",
   "the EDM swings the heat release by ±2 %, so the ledger at one iteration is open by up to a few per cent; only the mean over the iterations is judged",
   "conserve scales all absorbed powers by one factor (within 1 ± 0.01 here); the walls whose heat flow is not fixed by a temperature count at their call temperature in the scale; off by default",
-  "EDC with radiation oscillates slowly and was not rerun with conserve; not part of the check",
+  "the EDC reference is not part of the check (52 min for 3000 iterations) and not steady: with conserve its exit temperature wanders between 1010 and 1068 °C over about 1000 iterations, its fine-structure reactor fails in 25 to 76 of 3840 cells per renewal (CHM004), and at iteration 3000 the energy equation takes 6.55 MW from the reactions against the 6.93 MW of the last renewal (0.3 % apart after 2000 iterations; cause not found yet)",
   "no soot, no particle radiation; grey walls; bed a black opening at a preset temperature",
   "not on ranks (chemistry, gravity and radiation refused)",
 ]

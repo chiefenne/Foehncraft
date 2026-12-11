@@ -678,7 +678,7 @@ steady or transient; a steady laminar case, a turbulence model without
 
 | Key | Meaning |
 |---|---|
-| `chemistry.mechanism` | a built-in mechanism (`gri30`, `westbrook-dryer-2`, `jones-lindstedt-4`, and from stage H0 the Lund model: `konnov-h2` for hydrogen, 11 species, and `konnov-nh3` for ammonia and its blends with hydrogen, 35 species with pressure-dependent PLOG rates) or a YAML mechanism file relative to the case file (D103) |
+| `chemistry.mechanism` | a built-in mechanism (`gri30`, `westbrook-dryer-2`, `jones-lindstedt-4`; for the gas of solid fuels `westbrook-dryer-oxy`, `jones-lindstedt-oxy`, `westbrook-dryer-oxy-h2` and our fit `fuel-gas-gri-refit`, gallery 406e and 406u; and from stage H0 the Lund model: `konnov-h2` for hydrogen, 11 species, and `konnov-nh3` for ammonia and its blends with hydrogen, 35 species with pressure-dependent PLOG rates) or a YAML mechanism file relative to the case file (D103) |
 | `chemistry.min_temperature` | cells colder than this (K) do not react (default 0: every cell) |
 | `chemistry.integrator.rtol`, `.atol`, `.atol_temperature`, `.max_steps` | the stiff integrator in every cell (defaults 10⁻⁶, 10⁻¹², 10⁻⁶ K, 100 000); CHM002 when a cell does not reach the end of the step |
 | `chemistry.flame_speed.fuel`, `.inlet` | report the burning velocity S_c = −ṁ_F/(ρ_u (Y_F,u − Y_F,b) A) of a premixed flame from the fuel the reactions consume (the consumption speed); ρ_u, Y_F,u and A of the inlet, Y_F,b the fuel left in the gas that leaves through the outflow boundaries at the end (hydrogen near stoichiometry leaves about 9 %, stage H0) |
