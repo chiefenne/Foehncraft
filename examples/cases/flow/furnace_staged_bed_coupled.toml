@@ -1,0 +1,306 @@
+# The staged furnace with radiation of furnace_staged_reacting_radiation.toml
+# (BFB-3) standing on a reduced fluidized bed (step 35, Level 3A, BFB-6a,
+# D463): the bed is a 0D model at its preset temperature, 850 °C, coupled
+# to the freeboard. Everything else is the same case; read it first.
+#
+#   foehn flow examples/cases/flow/furnace_staged_bed_coupled.toml
+#
+# In BFB-3 the share of the volatiles burnt in the bed was assumed (0.25).
+# Here the bed solves it: every 20 outer iterations it reads what the
+# radiation of the freeboard computes on the bed surface (the black opening
+# at 850 °C emits, and absorbs the running mean of what the gas and the
+# walls send down), closes its energy balance at the preset temperature,
+#
+#   fuel + fluidising air - gas out - ash = radiation to the freeboard
+#                                          + heat through the bed walls,
+#
+# and the bed inlet takes the composition of the share that closes it
+# (the mass flow and the temperature of the inlet do not change). The run
+# converges with the flow when the bed would be out of balance by less
+# than [bed] tolerance of the fuel heat input with the radiation of the
+# freeboard now. The bed books its own account (region `bed`) whose
+# radiation row pairs with the `thermal radiation` row of the bed boundary
+# in the freeboard's account; result.json `bed` and bed.csv carry the bed
+# balance and its solves.
+#
+# The bed, its fuel and all numbers are generic: no plant is modelled
+# (D457). The bed case is examples/cases/fuel/bed_generic_rdf.toml
+# (`foehn fuel bed` solves it alone with a declared incident radiation).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [6.0, 20.0, 1.0]
+cells = [48, 80, 1]
+segments = { y = [ { to = 2.9, cells = 12, ratio = 1.0 }, { to = 3.1, cells = 2, ratio = 1.0 }, { to = 7.9, cells = 24, ratio = 1.0 }, { to = 8.1, cells = 2, ratio = 1.0 }, { to = 20.0, cells = 40, ratio = 3.0 } ] }
+split = [
+  { boundary = "xmin", axis = "y", at = 8.1, name = "wall_left_upper" },
+  { boundary = "xmin", axis = "y", at = 7.9, name = "tertiary_left" },
+  { boundary = "xmin", axis = "y", at = 3.1, name = "wall_left_middle" },
+  { boundary = "xmin", axis = "y", at = 2.9, name = "secondary_left" },
+  { boundary = "xmax", axis = "y", at = 8.1, name = "wall_right_upper" },
+  { boundary = "xmax", axis = "y", at = 7.9, name = "tertiary_right" },
+  { boundary = "xmax", axis = "y", at = 3.1, name = "wall_right_middle" },
+  { boundary = "xmax", axis = "y", at = 2.9, name = "secondary_right" },
+]
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1150.0
+conductivity = 0.065
+viscosity = 4.2e-5
+
+[fluid]
+material = "gas"
+temperature = 1123.15
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[gravity]
+vector = [0.0, -9.81, 0.0]
+
+[buoyancy]
+model = "variable-density"
+
+[turbulence]
+model = "k-epsilon"
+
+# a burnt start: hot above the secondary air, the flue gas of the whole
+# furnace everywhere
+[energy]
+initial = "1123.15 + 400*exp(-((y - 6)/4)^2)"
+density = "variable"
+
+[species]
+names = ["CH4", "O2", "CO", "CO2", "H2O", "H2", "AR", "N2"]
+initial = { mass_fractions = { O2 = "0.06 + 0.03*exp(-y/2)", CO2 = "0.16 - 0.03*exp(-y/2)", H2O = "0.10 - 0.02*exp(-y/2)" } }
+diffusion = "schmidt"
+schmidt = 0.7
+turbulent_schmidt = 0.7
+
+# the cells of the cold air jets (200 °C) take part too: with a threshold
+# of 500 K, the cells at the edge of the jets switched their sources on and
+# off from one iteration to the next and the heat release swung by ±4 %
+# (the first law open by 4 %); from 300 K and with relaxation 0.1 it swings
+# by ±2 % about a mean that holds to 0.1 % from iteration 1000 on
+[chemistry]
+mechanism = "westbrook-dryer-oxy-h2"
+interaction = "edm"
+min_temperature = 300.0
+update_every = 1
+relaxation = 0.1
+
+# A call every 10 iterations with 200 000 bundles, the mean over the last
+# 10 calls at least. The eddy dissipation model swings the heat release by
+# ±2 % about its mean with a period of 10 to 20 iterations, and the gas
+# emission swings with it. The absorbed powers are a running mean of the
+# calls while the emission follows the temperatures, so without
+# `conserve` the gas gives off about 1 % more than the surfaces take, on
+# average over the iterations (4 % with the eddy dissipation concept).
+# `conserve = true` scales the mean absorbed powers before every energy
+# solve so that they match the emission at the temperatures of the last
+# solve: the averaged gap falls to 0.2 % and only the change of one
+# iteration is left (gallery 406t). A call every 2 iterations (50 000
+# bundles, a mean over 50) does not close the gap and costs three times
+# more.
+# the reduced bed under the freeboard (BFB-6a)
+[bed]
+file = "../fuel/bed_generic_rdf.toml"
+boundary = "ymin"
+every = 20
+tolerance = 1e-3
+relaxation = 0.5
+
+[radiation]
+regions = ["fluid"]
+bundles = 200000
+interval = 10
+average = 10
+conserve = true
+emissivity = { xmin = 0.8, wall_left_middle = 0.8, wall_left_upper = 0.8, xmax = 0.8, wall_right_middle = 0.8, wall_right_upper = 0.8 }
+surroundings = { ymin = 1123.15, secondary_left = 473.15, secondary_right = 473.15, tertiary_left = 473.15, tertiary_right = 473.15, ymax = 773.15 }
+
+[radiation.gas]
+model = "wsgg"
+coefficients = "bordbar2014"
+composition = "local"
+
+[initial]
+velocity = [0.0, 1.5, 0.0]
+potential_flow = true
+
+[scalars.age]
+diffusivity = 5e-5
+initial = "y / 1.5"
+source = 1.0
+
+[scalars.exposure]
+diffusivity = 5e-5
+initial = 0.0
+source = "if(T > 1123.15, 1, 0)"
+
+# the bed surface: the fragment of `foehn fuel bed` (with the turbulence of
+# the bubbling bed added); the bed replaces the composition as it solves
+[boundary.ymin]
+type = "mass-flow-inlet"
+mass_flow = 2.737998114
+turbulence_intensity = 0.1
+turbulence_length_scale = 0.3
+[boundary.ymin.energy]
+temperature = 1123.15
+[boundary.ymin.species]
+mass_fractions = { CH4 = 0.035484244093, CO = 0.080122675359, CO2 = 0.097952460010, H2 = 0.000303016573, H2O = 0.067691828938, N2 = 0.617933762003, O2 = 0.100512013023 }
+[boundary.ymin.scalar.age]
+value = 0.0
+convective_only = true
+[boundary.ymin.scalar.exposure]
+value = 0.0
+convective_only = true
+
+# staged air
+[boundary.secondary_left]
+type = "mass-flow-inlet"
+mass_flow = 0.8
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.02
+[boundary.secondary_left.energy]
+temperature = 473.15
+[boundary.secondary_left.species]
+mass_fractions = { O2 = 0.23292, N2 = 0.76708 }
+[boundary.secondary_left.scalar.age]
+value = 0.0
+convective_only = true
+[boundary.secondary_left.scalar.exposure]
+value = 0.0
+convective_only = true
+
+[boundary.secondary_right]
+type = "mass-flow-inlet"
+mass_flow = 0.8
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.02
+[boundary.secondary_right.energy]
+temperature = 473.15
+[boundary.secondary_right.species]
+mass_fractions = { O2 = 0.23292, N2 = 0.76708 }
+[boundary.secondary_right.scalar.age]
+value = 0.0
+convective_only = true
+[boundary.secondary_right.scalar.exposure]
+value = 0.0
+convective_only = true
+
+[boundary.tertiary_left]
+type = "mass-flow-inlet"
+mass_flow = 0.5
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.02
+[boundary.tertiary_left.energy]
+temperature = 473.15
+[boundary.tertiary_left.species]
+mass_fractions = { O2 = 0.23292, N2 = 0.76708 }
+[boundary.tertiary_left.scalar.age]
+value = 0.0
+convective_only = true
+[boundary.tertiary_left.scalar.exposure]
+value = 0.0
+convective_only = true
+
+[boundary.tertiary_right]
+type = "mass-flow-inlet"
+mass_flow = 0.5
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.02
+[boundary.tertiary_right.energy]
+temperature = 473.15
+[boundary.tertiary_right.species]
+mass_fractions = { O2 = 0.23292, N2 = 0.76708 }
+[boundary.tertiary_right.scalar.age]
+value = 0.0
+convective_only = true
+[boundary.tertiary_right.scalar.exposure]
+value = 0.0
+convective_only = true
+
+# membrane walls
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+temperature = 573.15
+[boundary.wall_left_middle]
+type = "wall"
+[boundary.wall_left_middle.energy]
+temperature = 573.15
+[boundary.wall_left_upper]
+type = "wall"
+[boundary.wall_left_upper.energy]
+temperature = 573.15
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+temperature = 573.15
+[boundary.wall_right_middle]
+type = "wall"
+[boundary.wall_right_middle.energy]
+temperature = 573.15
+[boundary.wall_right_upper]
+type = "wall"
+[boundary.wall_right_upper.energy]
+temperature = 573.15
+
+# the furnace exit
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+# what to watch while it runs (monitors.csv): the exit temperature and the
+# heat the walls of each side take (convection; the radiation of a wall at
+# a fixed temperature is in the ledger rows of result.json)
+[[monitor]]
+name = "exit_temperature"
+quantity = "mass_average"
+field = "temperature"
+boundaries = ["ymax"]
+
+[[monitor]]
+name = "walls_left"
+quantity = "heat_flow"
+boundaries = ["xmin", "wall_left_middle", "wall_left_upper"]
+
+[[monitor]]
+name = "walls_right"
+quantity = "heat_flow"
+boundaries = ["xmax", "wall_right_middle", "wall_right_upper"]
+
+[monitors]
+every = 10
+
+[solver]
+tolerance = 1e-6
+max_iterations = 4000
+log_every = 100
+
+[solver.scalar]
+scheme = "upwind"
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = true
+lines = [
+  { name = "y4", from = [0.0, 4.0, 0.5], to = [6.0, 4.0, 0.5], points = 121 },
+  { name = "y10", from = [0.0, 10.0, 0.5], to = [6.0, 10.0, 0.5], points = 121 },
+  { name = "y19", from = [0.0, 19.0, 0.5], to = [6.0, 19.0, 0.5], points = 121 },
+  { name = "axis", from = [3.0, 0.0, 0.5], to = [3.0, 20.0, 0.5], points = 201 },
+]

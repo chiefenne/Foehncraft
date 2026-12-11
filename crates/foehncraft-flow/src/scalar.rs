@@ -2080,6 +2080,42 @@ impl Scalars {
         Ok(())
     }
 
+    /// New fixed values of the field `name` on the boundary faces `faces`
+    /// (indices among the boundary faces) that already hold a fixed value:
+    /// the composition of a coupled bed inlet that changes during a steady
+    /// run (step 35, BFB-6a). Returns false when there is no such field.
+    pub(crate) fn set_boundary_values(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        name: &str,
+        faces: &[usize],
+        value: f64,
+    ) -> Result<bool> {
+        let Some(f) = self.fields.iter_mut().find(|f| f.name == name) else {
+            return Ok(false);
+        };
+        for &fb in faces {
+            anyhow::ensure!(
+                matches!(f.rules.get(fb), Some(FaceRule::Value(_))),
+                "scalar `{name}`: boundary face {fb} holds no fixed value"
+            );
+            f.rules[fb] = FaceRule::Value(Value::Number(value));
+        }
+        let t = if self.t_set.is_finite() { self.t_set } else { 0.0 };
+        let b: Vec<f64> = f
+            .rules
+            .iter()
+            .zip(&self.xf)
+            .map(|(r, &x)| match r {
+                FaceRule::ZeroGradient => 0.0,
+                FaceRule::Value(v) => v.at(x, t),
+                FaceRule::Flux(v, dn_g) => v.at(x, t) * dn_g,
+            })
+            .collect();
+        dev.upload(f.bc_b, &b)?;
+        Ok(true)
+    }
+
     /// The scalar solves of one outer iteration with the fluxes
     /// `mass_flux`; `step` carries the time terms of a time step (and the
     /// new time, for time-dependent values; `cells` are the cell centroids).

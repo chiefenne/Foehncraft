@@ -1,10 +1,12 @@
 //! `fuel.*`: solid fuels (step 35): the gas surrogate of a fuel and the
 //! gas stream at the surface of a fluidized bed (BFB-2a, D464), and one
-//! converting fuel particle on the shared kernel (BFB-5, D462).
+//! converting fuel particle on the shared kernel (BFB-5, D462), and the
+//! reduced bed at a preset temperature (BFB-6a, D463).
 
 use crate::{Action, Category, Ctx, Tool};
 use anyhow::Result;
 use foehncraft_flow::diag;
+use foehncraft_flow::fuel::bed as fb;
 use foehncraft_flow::fuel::particle as fp;
 use foehncraft_flow::fuel::surrogate as fs;
 use schemars::JsonSchema;
@@ -247,6 +249,125 @@ impl Tool for Particle {
         }
         if let Some(p) = &a.csv {
             fp::write_csv(&r, p)?;
+            ctx.line(&format!("wrote {}", p.display()));
+        }
+        Ok(r)
+    }
+}
+
+/// Input of `fuel.bed`, the options of `foehn fuel bed`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BedInput {
+    /// A bed case file (the surrogate format with `[fuel]`, `[bed]` and
+    /// `[bed.heat]`).
+    #[serde(default)]
+    pub case: Option<PathBuf>,
+    /// Or the case inline.
+    #[serde(default)]
+    pub inline: Option<fs::SurrogateCase>,
+    /// The radiation incident on the bed surface (W/m²), in place of
+    /// `[bed.heat] incident_radiation`.
+    #[serde(default)]
+    pub incident: Option<f64>,
+    /// Write the TOML fragment of the bed inlet to this file.
+    #[serde(default)]
+    pub toml: Option<PathBuf>,
+}
+
+/// `fuel.bed`.
+pub struct Bed;
+
+impl Tool for Bed {
+    const ID: &'static str = "fuel.bed";
+    const VERSION: u32 = 1;
+    const SUMMARY: &'static str = "Solve the reduced fluidized bed at its preset temperature (step 35, BFB-6a): the share of the volatiles that must burn in the bed so that its energy balance closes against the radiation to the freeboard, immersed tubes and walls; the bed balance, the bounds (too hot, oxygen-limited) and the gas stream of the bed inlet.";
+    const CATEGORY: Category = Category::Fuel;
+    const ACTION: Action = Action::WriteFiles;
+    type Input = BedInput;
+    type Output = fb::BedReport;
+
+    fn effects(a: &BedInput, _ctx: &mut Ctx<'_>) -> Result<crate::Effects> {
+        Ok(crate::Effects {
+            writes: a.toml.iter().cloned().collect(),
+            ..Default::default()
+        })
+    }
+
+    fn call(a: BedInput, ctx: &mut Ctx<'_>) -> Result<fb::BedReport> {
+        let (mut case, base) = match (&a.case, &a.inline) {
+            (Some(p), None) => {
+                ctx.roots.check_read(p, "the bed case file")?;
+                fs::read(p)?
+            }
+            (None, Some(c)) => (c.clone(), None),
+            _ => {
+                return Err(diag::err(
+                    diag::Diagnostic::new(diag::FUEL_BED, "give one of `case` and `inline`")
+                        .key("bed"),
+                ));
+            }
+        };
+        if let (Some(g), Some(b)) = (a.incident, case.bed.as_mut()) {
+            b.heat.get_or_insert_with(Default::default).incident_radiation = Some(g);
+        }
+        if let Some(p) = &a.toml {
+            ctx.roots.check_write(p)?;
+        }
+        let r = fb::BedModel::new(case, base)?.solve(fb::Radiation::Declared)?;
+        ctx.line(&format!(
+            "reduced bed: {} over {} at the preset {:.2} K",
+            r.name, r.mechanism, r.temperature
+        ));
+        ctx.line(&format!(
+            "  volatiles burnt in the bed {:.6} (max {:.6} by the oxygen), {:.2} % of the \
+             heating value released in the bed{}",
+            r.volatiles_burnt,
+            r.volatiles_burnt_max,
+            100.0 * r.released_in_bed,
+            match r.limit {
+                fb::Limit::None => String::new(),
+                l => format!(", limit: {}", serde_json::to_value(l)?.as_str().unwrap_or("")),
+            }
+        ));
+        let rad = &r.radiation;
+        ctx.line(&format!(
+            "  radiation of the surface ({}): {:.3} m², emissivity {}, incident {:.1} kW/m²: \
+             emitted {:.4} MW, absorbed {:.4} MW",
+            rad.mode,
+            rad.area,
+            rad.emissivity,
+            rad.incident / 1e3,
+            rad.emitted / 1e6,
+            rad.absorbed / 1e6
+        ));
+        let rows: Vec<String> = r
+            .balance
+            .iter()
+            .filter(|x| x.value != 0.0)
+            .map(|x| format!("{} {:.4}", x.name, x.value / 1e6))
+            .collect();
+        ctx.line(&format!("  balance (MW, into the bed +): {}", rows.join(", ")));
+        ctx.line(&format!(
+            "  closure {:.3e} MW ({:.2e} of the fuel heat input {:.4} MW); elements within {:.2e}",
+            r.imbalance / 1e6,
+            r.imbalance_share,
+            r.stream.fuel_heat_input / 1e6,
+            r.stream.closure.iter().map(|c| c.relative).fold(0.0, f64::max)
+        ));
+        ctx.line(&format!(
+            "  bed stream: {:.6} kg/s at {:.2} K, bed air ratio {:.4}",
+            r.stream.mass_flow, r.stream.temperature, r.stream.bed_air_ratio
+        ));
+        for n in &r.notes {
+            ctx.line(&format!("  note: {n}"));
+        }
+        if let Some(p) = &a.toml {
+            if let Some(d) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(d).map_err(|e| anyhow::anyhow!("{}: {e}", d.display()))?;
+            }
+            std::fs::write(p, &r.boundary_toml)
+                .map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?;
             ctx.line(&format!("wrote {}", p.display()));
         }
         Ok(r)

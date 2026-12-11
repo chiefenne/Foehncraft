@@ -98,7 +98,7 @@ pub enum Category {
     /// The benchmark suite (benchmarks/README.md).
     Bench,
     /// Solid fuels: the gas surrogate of a fuel and its bed stream, one
-    /// converting fuel particle (step 35).
+    /// converting fuel particle, the reduced bed (step 35).
     Fuel,
 }
 
@@ -465,6 +465,7 @@ pub fn registry() -> Vec<Entry> {
         entry::<chemistry::Compare>(),
         entry::<fuel::Surrogate>(),
         entry::<fuel::Particle>(),
+        entry::<fuel::Bed>(),
         entry::<radiation::Lbl>(),
     ]
 }

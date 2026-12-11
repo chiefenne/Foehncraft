@@ -34,6 +34,7 @@ pub mod acceleration;
 mod adjoint_tests;
 pub mod analytic;
 pub mod balance;
+pub mod bed;
 pub mod banner_art;
 pub mod bc;
 pub mod budget;

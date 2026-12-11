@@ -1424,6 +1424,41 @@ impl Coupling {
         &self.summary
     }
 
+    /// The radiation of the boundary `name` (a wall group or an opening;
+    /// step 35, BFB-6a, the coupled bed): the power its faces emit at the
+    /// temperatures of the last call, the running mean of the power they
+    /// absorb (with `conserve` at the scale of the last energy solve, as
+    /// `radiation_walls.csv` and the ledger), and their area. `None` before
+    /// the first call or when the radiation mesh has no such boundary.
+    pub(crate) fn group_powers(&self, name: &str) -> Option<(f64, f64, f64)> {
+        if self.calls == 0 {
+            return None;
+        }
+        let g = self.groups.iter().position(|n| n == name)? as u32;
+        let first = self.mesh.n_interior_faces();
+        let (mut em, mut ab, mut ar) = (Vec::new(), Vec::new(), Vec::new());
+        for (f, fc) in self.faces.iter().enumerate() {
+            if fc.group != g || matches!(fc.role, Role::Mirror) {
+                continue;
+            }
+            let a = self.geo.face_area[first + f];
+            ar.push((a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt());
+            ab.push(self.scale * self.mean_face[f]);
+            em.push(match fc.role {
+                Role::Open { t: 0.0, .. } => 0.0,
+                _ => self.emitted_face[f],
+            });
+        }
+        if ar.is_empty() {
+            return None;
+        }
+        Some((
+            em.iter().copied().exact_sum(),
+            ab.iter().copied().exact_sum(),
+            ar.iter().copied().exact_sum(),
+        ))
+    }
+
     /// `radiation_walls.csv` (BFB-3): per boundary face of the radiation
     /// mesh that the gas sees (walls, interfaces with non-radiating cells,
     /// openings; not the mirror planes), the running mean of the absorbed
