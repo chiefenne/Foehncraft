@@ -1,1 +1,0 @@
-- **The MCP estimate caps are sized for CFD runs.** A run now asks first only above 20 million cells, 32 GB of host memory or 20 GB of output (was 2 million, 8 GB and 5 GB). A project can still set its own caps in the policy file.

@@ -10,12 +10,12 @@
 
 ---
 
-> **Status: release 2.0.0.** Incompressible, low-Mach and all-speed compressible flow, laminar and
+> **Status: release 2.1.0.** Incompressible, low-Mach and all-speed compressible flow, laminar and
 > RANS, the energy equation, conjugate heat transfer with several fluids and
 > solids, buoyancy and rotating machinery, on CPUs and GPUs and on
 > several MPI ranks, with the first multiphysics modules: Lagrangian sprays,
-> species and laminar and turbulent reacting flows, fog in the gas, heat pipes, water and steam with boiler circuits,
-> Monte Carlo radiation, two fluids by the volume of fluid and the two-fluid model, porous regions,
+> species and laminar and turbulent reacting flows (hydrogen flames, solid fuel furnaces), fog in the gas, heat pipes, water and steam with boiler circuits,
+> Monte Carlo radiation, two fluids by the volume of fluid and the two-fluid model with cavitation, porous regions,
 > deforming meshes, a structural solver, immersed walls and topology optimisation of them. The stage plan
 > and every decision are in [docs/requirements.md](docs/requirements.md);
 > [What works today](docs/features.md) lists what is on `main` now and the
