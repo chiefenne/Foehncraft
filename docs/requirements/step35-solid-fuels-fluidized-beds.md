@@ -5,7 +5,8 @@ answered by the maintainer on 2026-12-10, each with the recommended option.
 Every stage starts only on the maintainer's go. Built on the integration
 branch: BFB-1 (gallery furnace-age-bfb1), BFB-3a and BFB-3c (gallery 406r,
 406s), BFB-2a, BFB-2b and BFB-2c with the eddy dissipation model (gallery
-406d, 406e, 406g; section 3a), the reacting furnace with local-WSGG
+406d, 406e, 406g; section 3a), our own fit of the CO burnout BFB-2d
+(gallery 406u; section 3a), the reacting furnace with local-WSGG
 radiation (gallery 406t; section 3b), and the solid fuel particle kernel
 with its single-particle tool, BFB-5 (gallery 406k; section 3c).
 
@@ -130,8 +131,7 @@ First builds (D459): two threads in parallel, BFB-1 and BFB-3a/3c.
   up to 5 % O₂ (25 K at 10 %, 92 K in air, no dissociation); the burnout band
   (a factor 1.5 from the CO peak) is not held by any global scheme
   (Jones–Lindstedt 5 to 50 times too fast, Westbrook–Dryer oxy near the band
-  at φ = 1 and 4 to 6 times too slow lean). Open: a refit of our own to
-  GRI-Mech 3.0 over this matrix.
+  at φ = 1 and 4 to 6 times too slow lean). Our own refit: BFB-2d below.
 - **BFB-2c, staged furnace with the EDM:** 6.89 MW released against the
   6.87 MW the bed gas carries, first law 0.2 %. References with
   finite-rate chemistry over `jones-lindstedt-4` (JL-oxy is too stiff for
@@ -147,6 +147,24 @@ First builds (D459): two threads in parallel, BFB-1 and BFB-3a/3c.
   CO is needed to set it. Found and fixed: mass-flow inlets
   with the low-Mach variable density took the start density (2.4 times the
   air flow). Open: a 3D furnace with nozzles, a computed bed (BFB-6a).
+- **BFB-2d, our own fit of the CO burnout (2026-12-11):** the mechanism
+  `fuel-gas-gri-refit`, one-way steps (gallery 406u). The CO oxidation is
+  refitted to GRI-Mech 3.0 over the BFB-2b matrix (Nelder–Mead,
+  `tools/data/fuel_gas_refit.py`): first order in O₂ (Andersen: 0.25),
+  4.6 kcal/mol, no H₂O order (a fitted negative order would stop the step
+  in dry gas under the kernel's regularised orders). A fitted water-gas
+  shift pair and the steam reforming step of Jones & Lindstedt let rich gas
+  reach its equilibrium, and all reverse steps come from K_c. The burnout
+  band (a factor 1.5) holds in 55 of 96 lean and stoichiometric states from
+  1100 K (westbrook-dryer-oxy-h2: 19) and in 25 of 36 hold-out states (6).
+  The median ratio is 1.15 (2.49). Rich gas ends within 12 K of
+  GRI-Mech 3.0 at 5 s (91 K). Finding: the burnout time of a rich state is
+  ill-posed, since GRI-Mech 3.0's own values jump by factors up to 10⁴
+  between neighbouring states; rich states are judged by their end state.
+  In the furnace with the EDM: 6.89 MW, exit 1516 °C, CO 2.0·10⁻⁴ (1.1·10⁻⁴),
+  with chemistry relaxation 0.05 (0.1 swung the heat release by ±4.6 %).
+  Open: lean gas at 2 to 5 % O₂ (1.3 to 3.4 times slow), some states at
+  1100 K (3 to 8 times fast), no flow-reactor measurements.
 
 ### 3b. BFB-3: the reacting furnace radiates (2026-12-11)
 
@@ -170,9 +188,20 @@ First builds (D459): two threads in parallel, BFB-1 and BFB-3a/3c.
 - **Found:** the plume between the opposed slots is bistable; the noise of
   the bundles tips it to either side after about 1500 iterations (a
   lopsided start does so without radiation), with the same totals within
-  0.3 %. EDC with radiation (2000 iterations, 24 minutes) gives a cooler
-  exit (910 °C) and a heat release that oscillates by ±0.25 MW over about
-  175 iterations; it is a reference, not part of the check.
+  0.3 %. EDC with radiation before `conserve` (2000 iterations, 24
+  minutes) gave a cooler exit (910 °C) and a heat release that oscillated
+  by ±0.25 MW over about 175 iterations. Rerun with `conserve` (12-11,
+  3000 iterations, 52 minutes on 2 threads): gas minus surfaces 0.40 % over
+  the first 2000 iterations and 0.15 % over all 3000 (band 0.5 %), heat
+  release at the renewals 6.95 MW (standard deviation 0.015 MW over the last
+  500 iterations), 2.99 MW of radiation into the walls and exit 1051 °C
+  after 2000 iterations, close to the EDM (1072 °C). The 910 °C was energy
+  that the unconserved coupling lost. Not steady yet: the exit wanders
+  between 1010 and 1068 °C over about 1000 iterations, the fine-structure
+  reactor fails in 25 to 76 of 3840 cells per renewal, and at iteration
+  3000 the energy equation takes 6.55 MW from the reactions against 6.93 MW
+  at the last renewal (0.3 % apart after 2000 iterations; cause not found
+  yet). It is a reference, not part of the check.
 - **Open:** comparison with measured furnace data (D468), a 3D furnace,
   radiation on ranks.
 

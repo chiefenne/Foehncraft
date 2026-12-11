@@ -128,6 +128,8 @@ Mechanisms against a detailed reference over a matrix of 0D reactors, `foehn che
 | File | Mechanisms | What it is | Discussed in |
 |---|---|---|---|
 | `chemistry/compare_fuel_gas_mechanisms.toml` | gri30 (reference), jones-lindstedt-4, jones-lindstedt-oxy, westbrook-dryer-oxy-h2 | the gas surrogate of a generic refuse-derived fuel over 900–1400 K, 2–21 % O₂, φ 0.5–2 and 0–40 % flue gas (216 states, about 20 s): the equilibrium temperature within 20 K up to 5 % O₂ (92 K in air); the CO burnout within a factor 1.5 of GRI-Mech 3.0 in 9, 5 and 19 of 123 states (an open gap, reported) | [gallery 406e](../gallery/species.md#fuel-gas-mechanisms) |
+| `chemistry/compare_fuel_gas_refit.toml` | gri30 (reference), westbrook-dryer-oxy-h2, fuel-gas-gri-refit | our own fit of the CO burnout (BFB-2d) over the 216 states of the fit: CO burnout within a factor 1.5 of GRI-Mech 3.0 in 55 of the 96 lean and stoichiometric states from 1100 K (westbrook-dryer-oxy-h2: 19), median ratio 1.15; rich end states within 12 K of GRI-Mech 3.0 (about 50 s on 4 cores) | [gallery 406u](../gallery/species.md#fuel-gas-refit) |
+| `chemistry/compare_fuel_gas_refit_holdout.toml` | the same | the hold-out check between the fit points: 1150–1350 K, 3–15 % O₂, φ 0.7, 0.85 and 1.4, 10 and 30 % flue gas (54 states, about 15 s): 25 of 36 lean states within 1.5× (westbrook-dryer-oxy-h2: 6), median ratio 1.10 | [gallery 406u](../gallery/species.md#fuel-gas-refit) |
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|

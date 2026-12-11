@@ -12,6 +12,11 @@ models      furnace_reacting_models.png: the same furnace with several
             turbulence-chemistry interactions side by side (temperature and
             heat release of each run, and the share of the heat released
             below each height).
+refit       fuel_gas_refit.png: our own fit of the CO burnout to
+            GRI-Mech 3.0 (fuel-gas-gri-refit, BFB-2d) against the scheme it
+            refits, on the fit matrix and on the hold-out matrix, and the
+            end state of the rich mixtures (the CSVs of `foehn chemistry
+            compare` of compare_fuel_gas_refit and its hold-out).
 
     pip install matplotlib h5py numpy
     target/release/foehn fuel surrogate examples/cases/fuel/surrogate_generic_rdf.toml --json > output/fuel/surrogate.json
@@ -21,6 +26,10 @@ models      furnace_reacting_models.png: the same furnace with several
     target/release/foehn flow examples/cases/flow/furnace_staged_reacting.toml --out output/furnace_edm
     python3 -m tools.plot.fuel_gas furnace OUT_DIR output/furnace_edm [LABEL=RUN_DIR ...]
     python3 -m tools.plot.fuel_gas models OUT_DIR EDM=output/furnace_edm EDC=output/furnace_edc PaSR=output/furnace_pasr
+    target/release/foehn chemistry compare examples/cases/chemistry/compare_fuel_gas_refit.toml
+    target/release/foehn chemistry compare examples/cases/chemistry/compare_fuel_gas_refit_holdout.toml
+    python3 -m tools.plot.fuel_gas refit OUT_DIR output/compare_fuel_gas_refit/compare.csv \
+        output/compare_fuel_gas_refit_holdout/compare.csv
 """
 
 import csv
@@ -137,7 +146,113 @@ MECH_STYLE = {
     "jones-lindstedt-4": ("#2b6cb0", "s", "Jones-Lindstedt"),
     "jones-lindstedt-oxy": ("#38a169", "^", "Jones-Lindstedt oxy"),
     "westbrook-dryer-oxy-h2": ("#e53e3e", "D", "Westbrook-Dryer oxy + H2"),
+    "fuel-gas-gri-refit": ("#805ad5", "o", "fuel-gas-gri-refit (ours)"),
 }
+
+
+def refit(out_dir, path, holdout):
+    """Parity of the CO burnout times against GRI-Mech 3.0 on the fit and the
+    hold-out matrix (lean and stoichiometric states from 1100 K), and the
+    distance of the rich end states from their equilibrium."""
+    num = lambda s: float(s) if s not in ("", "NaN", "nan") else np.nan
+
+    def read(p):
+        with open(p) as f:
+            rows = list(csv.DictReader(f))
+        if not rows:
+            raise SystemExit(f"{p} has no rows")
+        need = {"temperature", "oxygen", "equivalence_ratio", "recirculation", "mechanism", "burnout_time",
+                "end_temperature", "equilibrium_temperature"}
+        missing = need - set(rows[0])
+        if missing:
+            raise SystemExit(f"{p}: no column(s) {sorted(missing)}; it has {sorted(rows[0])}")
+        ref = {}
+        for r in rows:
+            k = (num(r["temperature"]), num(r["oxygen"]), num(r["equivalence_ratio"]), num(r["recirculation"]))
+            ref.setdefault(k, {})[r["mechanism"]] = r
+        return ref
+
+    fit, hold = read(path), read(holdout)
+    mechs = [m for m in next(iter(fit.values())) if m != "gri30"]
+    fig, axes = plt.subplots(1, 3, figsize=(15.0, 4.9))
+
+    def parity(ax, data, title):
+        lo, hi = 2e-4, 1.0
+        xs = np.array([lo, hi])
+        ax.fill_between(xs, xs / 1.5, xs * 1.5, color="#c6f6d5", alpha=0.8, label="factor 1.5 band", zorder=0)
+        ax.plot(xs, xs, color="grey", lw=0.6, zorder=1)
+        sc = None
+        for m in mechs:
+            pts = []
+            for k, by in data.items():
+                if k[0] < 1100.0 or k[2] > 1.0:
+                    continue
+                tr, tm = num(by["gri30"]["burnout_time"]), num(by[m]["burnout_time"])
+                if np.isfinite(tr):
+                    pts.append((tr, tm if np.isfinite(tm) else hi, k[0], k[2]))
+            if not pts:
+                continue
+            pts = np.array(pts)
+            inside = np.sum((pts[:, 1] / pts[:, 0] <= 1.5) & (pts[:, 1] / pts[:, 0] >= 1 / 1.5))
+            c, mk, lab = MECH_STYLE.get(m, ("#805ad5", "v", m))
+            label = f"{lab}: {inside} of {len(pts)} in band"
+            if m == "fuel-gas-gri-refit":
+                for phi, mark in ((0.5, "o"), (0.7, "o"), (0.85, "s"), (1.0, "s")):
+                    sel = pts[:, 3] == phi
+                    if np.any(sel):
+                        sc = ax.scatter(pts[sel, 0], pts[sel, 1], c=pts[sel, 2], cmap=RAINBOW, vmin=1100, vmax=1400,
+                                        marker=mark, s=26, edgecolors="black", linewidths=0.4, zorder=3,
+                                        label=label if label else None)
+                        label = None
+            else:
+                ax.scatter(pts[:, 0], pts[:, 1], facecolors="none", edgecolors=c, marker=mk, s=22, linewidths=0.8,
+                           zorder=2, label=label)
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xlim(lo, hi)
+        ax.set_ylim(lo, hi)
+        ax.set_xlabel("CO burnout time, GRI-Mech 3.0 (s)")
+        ax.set_ylabel("CO burnout time, global mechanism (s)")
+        ax.set_title(title, fontsize=10)
+        ax.legend(fontsize=7, loc="upper left")
+        return sc
+
+    sc = parity(axes[0], fit, "fit matrix: 1100-1400 K, phi 0.5 and 1 (circles, squares)")
+    parity(axes[1], hold, "hold-out: 1150-1350 K, 3-15 % O2, phi 0.7 and 0.85")
+    if sc is not None:
+        fig.colorbar(sc, ax=axes[1], label="start temperature (K)")
+
+    # 3. rich mixtures: how far the end state at end_time is from the
+    # mechanism's own equilibrium, over the O2 of the oxidiser (evenly spaced)
+    ax = axes[2]
+    oxygens = sorted({k[1] for data in (fit, hold) for k in data if k[2] > 1.0 and k[0] >= 1100.0})
+    slot = {o: i for i, o in enumerate(oxygens)}
+    for m, dx in [("gri30", -0.22)] + [(m, -0.22 + 0.22 * (i + 1)) for i, m in enumerate(mechs)]:
+        c, mk, lab = MECH_STYLE.get(m, ("#805ad5", "v", m))
+        x, y = [], []
+        for data in (fit, hold):
+            for k, by in data.items():
+                if k[2] > 1.0 and k[0] >= 1100.0:
+                    r = by[m]
+                    x.append(slot[k[1]] + dx)
+                    y.append(num(r["end_temperature"]) - num(r["equilibrium_temperature"]))
+        ax.scatter(x, y, color=c, marker=mk, s=22, edgecolors="black", linewidths=0.3, label=lab, zorder=2)
+    ax.axhspan(-20, 20, color="#c6f6d5", alpha=0.8, zorder=0, label="20 K")
+    ax.set_xticks(range(len(oxygens)))
+    ax.set_xticklabels([f"{100 * o:g}" for o in oxygens])
+    ax.set_xlabel("O2 of the oxidiser (%)")
+    ax.set_ylabel("T at 5 s minus own equilibrium T (K)")
+    ax.set_title("rich mixtures (phi 1.4 and 2, from 1100 K): the end state", fontsize=10)
+    ax.legend(fontsize=7, loc="upper right")
+    fig.suptitle(
+        "our own fit of the CO burnout to GRI-Mech 3.0 in 0D: the gas surrogate of a generic RDF, "
+        "constant-pressure reactors",
+        fontsize=10,
+    )
+    fig.tight_layout()
+    out = os.path.join(out_dir, "fuel_gas_refit.png")
+    fig.savefig(out, dpi=110)
+    print(f"wrote {out}")
 
 
 def mechanisms(out_dir, path):
@@ -355,7 +470,7 @@ def models(out_dir, runs):
 
 
 def main():
-    if len(sys.argv) < 4 or sys.argv[1] not in ("surrogate", "mechanisms", "furnace", "models"):
+    if len(sys.argv) < 4 or sys.argv[1] not in ("surrogate", "mechanisms", "furnace", "models", "refit"):
         raise SystemExit(__doc__)
     mode, out_dir = sys.argv[1], sys.argv[2]
     os.makedirs(out_dir, exist_ok=True)
@@ -363,6 +478,10 @@ def main():
         surrogate(out_dir, sys.argv[3])
     elif mode == "mechanisms":
         mechanisms(out_dir, sys.argv[3])
+    elif mode == "refit":
+        if len(sys.argv) < 5:
+            raise SystemExit(__doc__)
+        refit(out_dir, sys.argv[3], sys.argv[4])
     else:
         runs = []
         for a in sys.argv[3:]:
