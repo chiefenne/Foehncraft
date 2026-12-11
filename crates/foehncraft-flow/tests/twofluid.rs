@@ -1087,3 +1087,175 @@ fn restart_continues_with_phase_turbulence() {
     println!("restart with the phases' turbulence: profiles differ by {worst:.1e}");
     assert!(worst < 1e-9, "the profiles differ by {worst:.3e}");
 }
+
+/// The value of column `name` in the last row of `two_fluid.csv` of the
+/// run in `dir`.
+fn last_of(dir: &Path, name: &str) -> f64 {
+    let (head, rows) = table(&dir.join("two_fluid.csv"));
+    let c = head
+        .iter()
+        .position(|h| h == name)
+        .unwrap_or_else(|| panic!("no column {name} in {head:?}"));
+    rows.last().unwrap()[c]
+}
+
+/// The case file `name` with `steps` time steps and the text `extra`
+/// appended to its `[two_fluid.energy]` table.
+fn energy_case(name: &str, steps: usize, extra: &str) -> FlowCase {
+    let text = std::fs::read_to_string(cases().join(name))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace(
+            "[two_fluid.energy]\n",
+            &format!("[two_fluid.energy]\n{extra}"),
+        );
+    let mut c = FlowCase::from_toml(&text, &cases()).unwrap();
+    c.time.as_mut().unwrap().steps = Some(steps);
+    c
+}
+
+/// The heat exchange of the phases (MP5c): air at 350 K in water at 300 K
+/// at rest. The implicit exchange of a cell gives the difference
+/// 50 K/(1 + λ Δt)ⁿ, λ = H (1/C_l + 1/C_g), exactly, and keeps C_l T_l +
+/// C_g T_g; with a heated wall the heat content grows by the wall heat.
+#[test]
+fn phase_temperatures_relax_exactly() {
+    let dir = out("relax");
+    run(
+        &energy_case("two_fluid_heat_relaxation.toml", 30, ""),
+        "relax",
+        &dir,
+        |_| {},
+    )
+    .unwrap();
+    let ai = 6.0 * 0.1 / 2e-3;
+    let (hl, hg) = (2.0 * 0.6 / 2e-3 * ai, 2.0 * 0.026 / 2e-3 * ai);
+    let h = hl * hg / (hl + hg);
+    let (cl, cg) = (0.9 * 998.2 * 4180.0, 0.1 * 1.2 * 1005.0);
+    let lam = h * (1.0 / cl + 1.0 / cg);
+    let tl = last_of(&dir, "liquid_temperature_max");
+    let tg = last_of(&dir, "temperature_air_max");
+    let exact = 50.0 / (1.0 + lam * 1e-3_f64).powi(30);
+    assert!(
+        ((tg - tl) - exact).abs() < 1e-9 * exact,
+        "difference {} against {exact}",
+        tg - tl
+    );
+    let sum = cl * tl + cg * tg - (cl * 300.0 + cg * 350.0);
+    assert!(sum.abs() < 1e-12 * cl * 300.0, "the heat changed by {sum}");
+    assert!(last_of(&dir, "heat_imbalance_relative").abs() < 1e-9);
+    // 1 kW/m² into the liquid through one wall: the heat grows by Q t
+    let dir = out("relax_heated");
+    run(
+        &energy_case(
+            "two_fluid_heat_relaxation.toml",
+            30,
+            "heat_flux = { xmin = 1000.0 }\n",
+        ),
+        "relax_heated",
+        &dir,
+        |_| {},
+    )
+    .unwrap();
+    let q = last_of(&dir, "wall_heat");
+    assert!((q - 1000.0 * 0.01 * 0.001).abs() < 1e-12, "wall heat {q}");
+    let e = last_of(&dir, "heat_imbalance_relative");
+    assert!(e.abs() < 1e-8, "heat balance {e}");
+}
+
+/// Flashing at the local saturation temperature (MP5c): water at 10 bar,
+/// 0.5 K superheated, makes steam until it reaches T_sat = 453.0356 K of
+/// IAPWS-IF97; the heat with the latent part of the steam and the
+/// enthalpy that left balance to the lag of the rate (first order).
+#[test]
+fn superheated_water_flashes_to_saturation() {
+    let dir = out("flash");
+    run(
+        &energy_case("two_fluid_flashing_box.toml", 600, ""),
+        "flash",
+        &dir,
+        |_| {},
+    )
+    .unwrap();
+    let ts = foehncraft_kernels::steam::t_sat(1e6);
+    for name in [
+        "liquid_temperature_min",
+        "liquid_temperature_max",
+        "temperature_steam_max",
+    ] {
+        let t = last_of(&dir, name);
+        assert!((t - ts).abs() < 1e-6, "{name} {t} against T_sat {ts}");
+    }
+    let e = last_of(&dir, "heat_imbalance_relative");
+    assert!(e.abs() < 3e-4, "heat balance {e}");
+    // the steam made: about c_p,l ΔT/h_fg of the liquid (0.95 kg/m³)
+    let v = last_of(&dir, "volume") + last_of(&dir, "volume_out");
+    let made = (v - 0.01 * 1e-7) * 5.145 / 1e-7;
+    assert!((0.85..1.0).contains(&made), "steam made {made} kg/m³");
+}
+
+/// A restart of a run with the energy and the phase change continues it.
+#[test]
+fn restart_continues_the_phase_energy() {
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let whole = out("en_whole");
+    run(
+        &energy_case("two_fluid_flashing_box.toml", 60, ""),
+        "en_whole",
+        &whole,
+        |_| {},
+    )
+    .unwrap();
+    let mut first = energy_case("two_fluid_flashing_box.toml", 30, "");
+    first.run.restart_final = true;
+    let a = out("en_a");
+    run(&first, "en_a", &a, |_| {}).unwrap();
+    let mut second = energy_case("two_fluid_flashing_box.toml", 60, "");
+    second.run.restart = Some(a.join("restart.h5"));
+    let b = out("en_b");
+    run(&second, "en_b", &b, |_| {}).unwrap();
+    for name in [
+        "volume",
+        "liquid_temperature_max",
+        "temperature_steam_max",
+        "heat",
+        "heat_imbalance_relative",
+    ] {
+        let (x, y) = (last_of(&whole, name), last_of(&b, name));
+        assert!(
+            (x - y).abs() <= 1e-12 * x.abs().max(1e-300),
+            "{name}: {x} against {y}"
+        );
+    }
+}
+
+/// The settings `[two_fluid.energy]` refuses.
+#[test]
+fn energy_refusals() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_heat_relaxation.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    // a phase without its heat
+    let no_phase = base.replace(
+        "[two_fluid.energy.phase.air]\n",
+        "[two_fluid.energy.phase.oil]\n",
+    );
+    assert_eq!(refused(&no_phase), "TWF001");
+    // an ideal gas without its molar mass
+    let ideal = base.replace(
+        "conductivity = 0.026\n",
+        "conductivity = 0.026\ndensity = \"ideal-gas\"\n",
+    );
+    assert_eq!(refused(&ideal), "TWF001");
+    // phase change of a phase that is not steam of IF97
+    let pc = base.replace(
+        "initial_temperature = 300.0\n",
+        "initial_temperature = 300.0\nphase_change = \"air\"\n",
+    );
+    assert_eq!(refused(&pc), "TWF001");
+    // with [energy]
+    let energy = format!("{base}\n[energy]\n");
+    assert_ne!(refused(&energy), "");
+}

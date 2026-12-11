@@ -113,6 +113,7 @@ pub mod spmv;
 pub mod steam;
 pub mod turb;
 pub mod twofluid;
+pub mod twofluid_energy;
 pub mod vof;
 pub mod walk;
 pub mod wet_particle;

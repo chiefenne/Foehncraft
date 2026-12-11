@@ -12,6 +12,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 375a | [Numerics base of the two-fluid model: fractions that keep the sum 1, virtual mass, restart](#two-fluid-numerics-base) | MP5a | `transport`, `virtual_mass`, `--restart`, `alpha_sum_error`, `two-fluid seconds` |
 | 375b | [Blending of the continuous phase: packed steam carries water drops, oil and water separate](#two-fluid-blending) | MP5e | `[two_fluid.blending]`, `liquid_diameter`, `continuous_start`, `continuous_full`, `liquid_continuous_share`, `liquid_dispersed_volume` |
 | 375c | [Turbulence of the phases: the bubbles stir the water, the air has its own k, against Wang et al.](#two-fluid-phase-turbulence) | MP5b | `[two_fluid.turbulence]`, `bubble_induced`, `dispersed`, `added_mass`, `bubble_turbulence_source`, `k_<phase>`, `nu_t_<phase>` |
+| 407b | [Heat of every phase: gas that expands as it rises, superheated water that flashes](#two-fluid-energy) | MP5c | `[two_fluid.energy]`, `[two_fluid.energy.phase.<name>]`, `density = "ideal-gas"`, `"if97"`, `phase_change`, `<phase>_temperature`, `<phase>_density`, `heat_imbalance_relative` |
 
 ---
 
@@ -318,4 +319,45 @@ target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg04_bit.toml --o
 target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg01.toml --out output/bubbly_pipe/jg01
 target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg04.toml --out output/bubbly_pipe/jg04
 python3 -m tools.plot.two_fluid turbulence docs/figures/gallery output/bubbly_pipe
+```
+
+<a id="two-fluid-energy"></a>
+## 407b. Heat of every phase: gas that expands as it rises, superheated water that flashes
+
+<img src="../figures/gallery/two_fluid_energy.png" alt="Left, three maps of a vertical channel 5 m high and 50 mm wide, laid on its side with the height from 0 to 5 m to the right and the width stretched, air bubbles rising through water to an outlet at 0.5 bar. Top, the gas fraction: blue, 0.05, at the inlet, through cyan, green and yellow to dark red, 0.097, at the top. Middle, the air density: red, 1.11 kg/m³, at the bottom, falling through yellow and green to dark blue, 0.58, at the top. Bottom, the gas volume flux: blue, 0.017 m/s, at the bottom, rising to dark red, 0.031, at the top. Right, the ratios to the bottom cell over the height: the gas volume flux climbs from 1 to 1.92 on top of the dashed ideal-gas curve p_bottom/p, while the gas mass flux stays within 1 % of 1 to the top." width="800" height="420">
+
+<img src="../figures/gallery/two_fluid_flashing.png" alt="Three plots. Left, air bubbles of 2 mm at 350 K in water at 300 K: the temperature difference falls from 50 K to 0 in 0.1 s, the dots of the run on the exact exponential curve with lambda 62.0 per second. Middle, superheated water at 10 bar: the water temperature above saturation falls from 0.5 K to 0 within 0.8 s, the steam stays at zero, the dashed line of saturation. Right, the steam made rises along an S-curve to 0.90 kg per cubic metre of box by 0.8 s and stays there, below the dashed line 0.95 of the superheat of all the water; title: heat balance closed to 1.7e-04." width="800" height="242">
+
+Before stage MP5c the two-fluid model had a temperature only with wall boiling (MP4), for one vapour, at one system pressure, with constant densities. `[two_fluid.energy]` gives every phase its own temperature, lets each phase's density follow its pressure and temperature, and lets a vapour evaporate from and condense into the liquid at the saturation temperature of the local pressure. Without the table a case runs as before, bit for bit.
+
+- **A temperature per phase.** The liquid and every dispersed phase solve the temperature form of their enthalpy with their own c_p and conductivity (and the turbulent conductivity c_p μ_t/Pr_t), convected with their own mass flux, heat capacity α ρ c_p. Heated walls (`heat_flux`) feed the liquid.
+- **Heat between the phases.** Each dispersed phase exchanges heat with the liquid through two resistances in series: Ranz & Marshall on the liquid side (Nu = 2 + 0.6 Re^½ Pr^⅓) and conduction inside the bubble or drop (Nu = 2, `inside_nusselt`), on the interface area 6α/d. The exchange of all phases is solved per cell implicitly at once: the heat of a cell is kept to round-off and no step overshoots, however small the bubbles.
+- **Densities of pressure and temperature.** `density = "ideal-gas"` (with `molar_mass`) or `"if97"` (steam of IAPWS-IF97 for a dispersed phase, liquid water for the liquid's `liquid_density`), at the absolute pressure p_op + p + ρ_l g·(x − x_ref). The momentum keeps the reference density of each phase; the change of ρ along the path of a phase enters its fraction and the volume continuity as −(α/ρ) Dρ/Dt, the pressure part of the time derivative implicit in the pressure equation (α ψ V/(ρ Δt) on its diagonal, ψ = ∂ρ/∂p). The first build applied it a step late and the 5 m column diverged in nine steps: the gas cushion and the incompressible water column form a stiff spring.
+- **Phase change at the local saturation temperature** (`phase_change = "<vapour>"`). The interface of the vapour sits at T_sat(p) of IAPWS-IF97 in each cell; the heat that reaches it from the liquid and the vapour makes vapour (or condenses it), divided by the enthalpy jump of the mass that crosses, as in MP4. So a liquid that is superheated by a pressure drop flashes: the starting point of cavitation (step 36).
+
+The checks:
+
+| Check | Result |
+|---|---|
+| Kernel: densities, ψ, Ranz–Marshall at rest, implicit exchange, phase change | ideal gas exact, IF97 water at 20 °C 998.2 and saturated steam at 1 bar 0.590 kg/m³, ψ against finite differences to 1e-9 (gas) and 1e-3 (water); the exchange keeps Σ C T to 1e-15; a superheated liquid evaporates, a subcooled one condenses with α > 0 at any step |
+| Air at 350 K in water at 300 K, at rest (left of second image) | the temperature difference is 50 K/(1 + λΔt)ⁿ, λ = 62.0 1/s, to 1e-13 (the test asks for 1e-9), the exponential to O(Δt); the heat of the box kept to 1e-15 |
+| The same box with 1 kW/m² through one wall | heat content grows by the wall heat, balance closed to 1e-10 |
+| 5 m air column at 0.5 bar (first image), 30 s | gas mass flux constant to 1.0 % from bottom to top (0.64 % on a mesh twice as fine) while its volume flux grows 1.918 times (the ideal-gas ratio of the cell pressures is 1.898) |
+| Water at 10 bar, 0.5 K superheated, steam bubbles of 0.2 mm, 3 s (second image) | water and steam settle at 453.0356 K = T_sat(10 bar) of IF97 to 1e-9 K; heat balance with the latent part of the steam closed to 1.7e-4 of the heat moved, 9.1e-5 with half the step (first order: the rate lags one step, as in MP2 and MP4); 0.90 kg/m³ of steam made (0.95 would take the superheat of all the water; part of it leaves the box before it flashes) |
+| Restart | 30 + 30 steps of the flashing box from `restart.h5` against 60 in one: identical |
+| Old two-fluid cases without the table | the column, the three-phase column, the oil and water box, the air and steam pipe, Bartolomei B5 and the Wang pipe with the turbulence of the phases: every table identical to the build before |
+
+What is open, and said plainly:
+
+- **The momentum keeps the reference density.** The drag, buoyancy and inertia of a phase use the density of `[two_fluid.gas]` or `[[two_fluid.phase]]`, not ρ(p, T): in the column the air at the top is half as dense as its momentum assumes. For gas bubbles in a liquid the drag balance hardly depends on it; for a gas phase that carries the flow it would.
+- **No pressure work.** The temperature equations have no α Dp/Dt term: a gas that expands without heat from the liquid would not cool. In the column the water keeps the gas at its temperature, so it does not show; a fast expansion of a gas-rich flow would.
+- **Convection of the density is first order.** The u·∇ρ part of the volume source uses the upwind density; with 100 cells over 5 m the mass flux drifts by 1.0 % up to the outlet cell, with 200 cells by 0.64 %.
+- **The phase change is for water** (IF97) and its rate lags one step; `[two_fluid.boiling]` and `[two_fluid.energy]` cannot be used together yet (the wall boiling keeps its own energy equations at one system pressure). Transient BDF1, one process; the GPU entries of the new kernels are built but were never run on a GPU.
+
+```sh
+python3 tools/check/two_fluid_energy.py        # every check above, one line per step
+target/release/foehn flow examples/cases/flow/two_fluid_expanding_column.toml --out output/two_fluid_energy/column
+target/release/foehn flow examples/cases/flow/two_fluid_heat_relaxation.toml --out output/two_fluid_energy/relaxation
+target/release/foehn flow examples/cases/flow/two_fluid_flashing_box.toml --out output/two_fluid_energy/flashing
+python3 -m tools.plot.two_fluid energy docs/figures/gallery output/two_fluid_energy
 ```

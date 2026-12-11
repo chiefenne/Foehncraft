@@ -1,0 +1,72 @@
+# Flashing of superheated water at the local saturation temperature (L3,
+# stage MP5c).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_fluid_flashing_box.toml
+#
+# Water at 10 bar, 0.5 K above its saturation temperature T_sat = 453.036 K
+# (IAPWS-IF97), holds steam bubbles of 0.2 mm (gas fraction 0.01) in a box
+# without gravity whose top is open at 10 bar. The heat flows from the
+# liquid to the interface (Ranz & Marshall, at rest Nu = 2) and makes
+# steam, Γ = H_l (T_l − T_sat)/(h_fg + c_p,l (T_sat − T_l)); the new steam
+# pushes liquid out of the top.
+#
+# Check (exact): the liquid settles at T_sat of the pressure, and the heat
+# content with the latent part of the steam, plus the enthalpy that left,
+# stays: about 0.95 kg/m³ of steam is made (c_p,l ΔT/h_fg of the liquid).
+# Result after 3 s: liquid and steam at 453.0356 K, heat balance closed to
+# 1.7e-4 of the heat moved (first order in the time step: 9.1e-5 with
+# half the step). About 1 s.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.01, 0.01, 0.001]
+cells = [2, 2, 1]
+[fluid]
+density = 887.0
+viscosity = 1.5e-4
+[two_fluid]
+surface_tension = 0.042
+lift = "none"
+wall_lubrication = "none"
+initial = 0.01
+[two_fluid.gas]
+name = "steam"
+density = 5.145
+viscosity = 1.5e-5
+diameter = 2.0e-4
+[two_fluid.energy]
+liquid_specific_heat = 4405.0
+liquid_conductivity = 0.673
+initial_temperature = 453.53
+phase_change = "steam"
+[two_fluid.energy.phase.steam]
+specific_heat = 2711.0
+conductivity = 0.0355
+density = "if97"
+initial_temperature = 453.03
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 1.0e6
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[solver]
+algorithm = "piso"
+outer_iterations = 5
+outer_tolerance = 1.0e-8
+log_every = 100
+[time]
+scheme = "bdf1"
+time_step = 5.0e-3
+steps = 600
+[verification]
+require_convergence = false

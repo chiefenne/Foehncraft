@@ -115,6 +115,8 @@ FLOW = {
         # oil and water separating with the blending of the continuous phase (MP5e)
         "vof_static_drop", "vof_stefan", "two_fluid_column", "two_fluid_column_three_phase",
         "two_fluid_oil_water_settling",
+        # the temperature of every phase, densities of p and T, flashing (MP5c)
+        "two_fluid_heat_relaxation", "two_fluid_flashing_box", "two_fluid_expanding_column",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
         "engine_piston_bundle", "engine_piston_expression", "engine_piston_layer_events",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
@@ -260,6 +262,8 @@ ARGS = {
     F + "bubbly_pipe_air_steam_blended.toml": ["--set", "time.steps=200"],
     F + "bubbly_pipe_wang_jg01_bit.toml": ["--set", "time.steps=200"],
     F + "bubbly_pipe_wang_jg04_bit.toml": ["--set", "time.steps=200"],
+    # the expanding column (MP5c): 30 s in the gallery, the first 2 s here
+    F + "two_fluid_expanding_column.toml": ["--set", "time.steps=200"],
     # wall boiling (MP4): 2 s of flow in the gallery, the first 0.1 s here
     F + "boiling_pipe_bartolomei_b5.toml": ["--set", "time.steps=200"],
     F + "boiling_pipe_bartolomei_b7.toml": ["--set", "time.steps=200"],

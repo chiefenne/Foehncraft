@@ -3190,6 +3190,21 @@
    "range": {}
   },
   {
+   "id": "multiphase.two-fluid-energy",
+   "title": "Full enthalpy of every phase in the two-fluid model: a temperature per phase, heat exchange between the phases (Ranz-Marshall in series with an inside Nusselt number), density as constant, ideal gas or IF97 at the local pressure with the compressibility in the fractions and the pressure equation, flashing and condensation of water at the local saturation temperature (L3, MP5c)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "the momentum equations keep the reference densities of the phases (the buoyancy of an expanding gas is that of its reference density); the energy has no alpha Dp/Dt term and no viscous heating; the density is convected first order upwind in the volume source",
+    "phase change only for water and steam with IF97 phases, the interface at T_sat of the local absolute pressure, the rate lagged by one step; no wall boiling with [two_fluid.energy] (TWF002), no turbulent heat flux of the dispersed phases",
+    "no measured case yet: the checks are closed forms, conservation and a column against the ideal gas law; transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.wall-boiling",
    "title": "Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)",
    "grade": "partial",

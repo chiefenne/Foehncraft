@@ -98,4 +98,11 @@ entries! {
     flow_boiling_wall => e::BoilingWall,
     flow_boiling_wall_cells => e::BoilingWallCells,
     flow_boiling_cells => e::BoilingCells,
+    flow_two_fluid_energy_density => e::TwoFluidEnergyDensity,
+    flow_two_fluid_energy_volume => e::TwoFluidEnergyVolume,
+    flow_two_fluid_energy_faces => e::TwoFluidEnergyFaces,
+    flow_two_fluid_energy_capacity => e::TwoFluidEnergyCapacity,
+    flow_two_fluid_energy_exchange => e::TwoFluidEnergyExchange,
+    flow_two_fluid_energy_change => e::TwoFluidEnergyChange,
+    flow_two_fluid_energy_storage => e::TwoFluidEnergyStorage,
 }

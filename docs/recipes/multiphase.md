@@ -10,6 +10,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 375a | [Sharper fractions, virtual mass and restart in the two-fluid model](#two-fluid-numerics-base) |
 | 375b | [Let a packed phase become the continuous one (blending)](#two-fluid-blending) |
 | 375c | [Give the bubbles their turbulence and every phase its own k](#two-fluid-phase-turbulence) |
+| 407b | [Give every phase its temperature, let gas expand and water flash](#two-fluid-energy) |
 
 ---
 
@@ -378,3 +379,37 @@ added_mass = 0.5              # (default) C_A of a particle's response to the ed
 **5. What to expect, and what has no data.** In the Wang et al. pipes (gallery 375c) the bubbles' source raises the water's k in the core twentyfold (0.002 to 0.04 m²/s² at j_G = 0.4 m/s), and the turbulent dispersion that follows pulls the wall peaks of the void down: 0.14 at j_G = 0.1 m/s (measured 0.16, 0.32 before) and 0.32 at 0.4 m/s (measured 0.42, 0.93 before). The core at 0.4 m/s comes out at 0.22 against 0.12 measured, partly a question of the data: the measured profile holds too little gas for its gas flux at any slip near the bubbles' rise velocity. For gas bubbles the own k of the air changes nothing measurable in the flow (the run with `dispersed = "liquid"` gives the same void to four digits) and costs about a quarter more run time: take `dispersed = "liquid"` for gas in a liquid when time matters, `"own"` for drops and a second liquid. The exchange term (its form and its rate) and the dispersed phase's own production are taken from the theory of particles in turbulence; measured fluctuations of the dispersed phase that would fix them are scarce, so treat `k_<name>` as a model result, not a validated one.
 
 **6. Check it on your machine.** `python3 tools/check/two_fluid_turbulence.py` builds, runs the tests (the exact equilibrium of a bubble column), the two Wang pipes with the turbulence of the phases and draws the pictures, one line per step.
+
+<a id="two-fluid-energy"></a>
+## 407b. Give every phase its temperature, let gas expand and water flash
+
+`[two_fluid.energy]` (L3, MP5c) gives the liquid and every dispersed phase a temperature, the heat exchange between each phase and the liquid, densities that follow pressure and temperature, and the phase change of water at the saturation temperature of the local pressure. Off by default: a case without the table gives the same numbers as before. Not together with `[two_fluid.boiling]` or `[energy]` (TWF002).
+
+**1. Temperatures and heat.** The liquid's properties and start temperature, then one table per dispersed phase, by its name (TWF001 for a phase without one):
+
+```toml
+[two_fluid.energy]
+liquid_specific_heat = 4180.0         # J/(kg K)
+liquid_conductivity = 0.6             # W/(m K)
+initial_temperature = 300.0           # K, the liquid's (and of every phase without its own)
+inflow_temperature = { ymin = 300.0 } # K, all phases at that inflow
+heat_flux = { wall = 5.0e4 }          # W/m², into the liquid, per wall boundary
+# turbulent_prandtl = 0.85            # (default) of the turbulent conductivity
+[two_fluid.energy.phase.air]
+specific_heat = 1005.0
+conductivity = 0.026
+initial_temperature = 350.0           # (default: the liquid's)
+# inside_nusselt = 2.0                # (default) conduction inside a bubble or drop
+```
+
+The heat between a phase and the liquid flows through Ranz & Marshall on the liquid side and conduction inside, in series, on the area 6α/d of the phase's diameter. It is solved implicitly per cell, so even 0.1 mm bubbles, whose temperature follows the liquid's within microseconds, take any time step.
+
+**2. A density of pressure and temperature.** Give a phase `density = "ideal-gas"` with `molar_mass` (kg/mol), or `"if97"` for steam; the liquid takes `liquid_density = "if97"` for liquid water. The pressure of the density is absolute: the operating pressure (from the outlets with absolute pressure values) plus the solver's pressure plus the liquid's hydrostatic part measured from the mean height of the pressure boundaries. The momentum of the phase keeps the density of its `[two_fluid.gas]` or `[[two_fluid.phase]]` table (set it to a typical value); the density change enters the fraction and the volume continuity. In `two_fluid_expanding_column.toml` air bubbles rise 5 m to an outlet at 0.5 bar and their volume flux grows 1.89 times, as the ideal gas law asks.
+
+**3. Let water evaporate and condense.** `phase_change = "<name>"` names the vapour, whose `density` must be `"if97"`. Each cell then has its interface at T_sat of its own pressure: a liquid hotter than that makes vapour, a vapour in colder liquid condenses. The enthalpy of evaporation comes from IF97 too, so set the liquid's and the vapour's c_p near the saturation state. `two_fluid_flashing_box.toml` takes water at 10 bar, 0.5 K above T_sat, to T_sat = 453.036 K in under a second.
+
+**4. Read the results.** Cell fields `liquid_temperature` and `<name>_temperature`, with a varying density `<name>_density` (and `liquid_density`), with the phase change `vapour_generation` (kg/(m³ s)). `two_fluid.csv` has `heat` (J), `wall_heat`, `enthalpy_out` (W), `heat_imbalance_relative` (the balance of the heat content, the wall heat and the enthalpy through the boundaries, with the latent part of the vapour), `volume_source_max`, and the smallest and largest temperature and density of every phase.
+
+**5. What it leaves out.** Drag, buoyancy and inertia use the reference density of each phase; the temperature equations have no pressure work α Dp/Dt (a gas expanding faster than the liquid can heat it would not cool); the phase change is for water only and its rate lags one step. Bubbles keep the one diameter of their phase: their size following the pressure (the bubble number density) comes with cavitation, step 36.
+
+**6. Check it on your machine.** `python3 tools/check/two_fluid_energy.py` builds, runs the tests, the three cases, compares old two-fluid cases with the build before and draws the pictures, one line per step.

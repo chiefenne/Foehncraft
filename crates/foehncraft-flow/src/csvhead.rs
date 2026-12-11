@@ -974,6 +974,45 @@ const VOF: &[Rule] = &[
         "Energy iterations of the {}",
         "linear",
     ),
+    ("heat", "J", "Heat content of all phases", "heat"),
+    (
+        "heat_imbalance_relative",
+        "-",
+        "Relative error of the heat balance",
+        "heat",
+    ),
+    (
+        "volume_source_max",
+        "-",
+        "Largest volume source of the densities per step",
+        "phase",
+    ),
+    (
+        "liquid_temperature_min",
+        "K",
+        "Smallest liquid temperature",
+        "heat",
+    ),
+    (
+        "liquid_temperature_max",
+        "K",
+        "Largest liquid temperature",
+        "heat",
+    ),
+    (
+        "temperature_*_min",
+        "K",
+        "Smallest temperature of {}",
+        "heat",
+    ),
+    (
+        "temperature_*_max",
+        "K",
+        "Largest temperature of {}",
+        "heat",
+    ),
+    ("density_*_min", "kg/m³", "Smallest density of {}", "phase"),
+    ("density_*_max", "kg/m³", "Largest density of {}", "phase"),
 ];
 
 const FOG: &[Rule] = &[

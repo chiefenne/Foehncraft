@@ -1001,6 +1001,93 @@ pub struct BoilingBufs {
     pub src: Buf,
 }
 
+/// The operations of the full enthalpy of the two-fluid model (L3, stage
+/// MP5c): which entry of `foehncraft_kernels::entry` [`FlowDevice::two_fluid_energy`]
+/// runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnergyOp {
+    /// Per cell: ρ of the phase → `rho` (and ψ → `psi` when given) from
+    /// `p`, `p_base`, `t`.
+    Density,
+    /// Per cell: α ψ V/(ρ Δt) added to the diagonal of the pressure matrix
+    /// `val`, from `alpha`, `psi`, `rho`.
+    Storage,
+    /// Per cell: the volume source → `dalpha`, and `src` −= V S, from
+    /// `alpha`, `alpha_f`, `mass`, `rho`, `rho_old`.
+    Volume,
+    /// Per face: the heat-capacity flux → `conv` from `alpha_f`, `mass`,
+    /// `rho`.
+    Faces,
+    /// Per cell: the capacity and the sources → `cap`, `su`, `sp` from
+    /// `alpha`, `rho`, `q_wall` and `qsu`, `qsp` (optional).
+    Capacity,
+    /// Per cell: the phase change of the vapour (the phase of the
+    /// operation) → `alpha_out`, `gamma`, `qsu`, `qsp`, `qsu_l`, `qsp_l`,
+    /// and `src` −= V Γ (1/ρ_g − 1/ρ_l), from `p`, `p_base`, `alpha`, `t`,
+    /// `t_l`, `rho`, `rho_l`, `u_l` and `u_d` (one: the vapour's).
+    Change,
+    /// Per cell: the implicit heat exchange of all dispersed phases with
+    /// the liquid, the temperatures `t_l`, `t_d` in place, from `cap_l`,
+    /// `rho_l`, `u_l`, `cap_d`, `alpha_d`, `u_d`.
+    Exchange,
+}
+
+/// The buffers of [`FlowDevice::two_fluid_energy`]: those of the
+/// operation must be given.
+#[derive(Debug, Clone, Default)]
+#[allow(missing_docs)]
+pub struct EnergyBufs {
+    pub p: Option<Buf>,
+    pub p_base: Option<Buf>,
+    pub t: Option<Buf>,
+    pub alpha: Option<Buf>,
+    pub alpha_f: Option<Buf>,
+    pub mass: Option<Buf>,
+    pub rho: Option<Buf>,
+    pub rho_old: Option<Buf>,
+    pub psi: Option<Buf>,
+    pub val: Option<Buf>,
+    pub q_wall: Option<Buf>,
+    pub conv: Option<Buf>,
+    pub dalpha: Option<Buf>,
+    pub src: Option<Buf>,
+    pub su: Option<Buf>,
+    pub sp: Option<Buf>,
+    pub cap: Option<Buf>,
+    pub qsu: Option<Buf>,
+    pub qsp: Option<Buf>,
+    pub qsu_l: Option<Buf>,
+    pub qsp_l: Option<Buf>,
+    pub gamma: Option<Buf>,
+    pub alpha_out: Option<Buf>,
+    pub t_l: Option<Buf>,
+    pub cap_l: Option<Buf>,
+    pub rho_l: Option<Buf>,
+    pub u_l: Option<Buf3>,
+    /// Per dispersed phase: temperature, capacity, fraction, velocity.
+    pub t_d: Vec<Buf>,
+    pub cap_d: Vec<Buf>,
+    pub alpha_d: Vec<Buf>,
+    pub u_d: Vec<Buf3>,
+}
+
+/// The constants of [`FlowDevice::two_fluid_energy`].
+#[derive(Debug, Clone, Default)]
+pub struct EnergyConsts {
+    /// The time step (s).
+    pub dt: f64,
+    /// The residual fraction of the heat capacities.
+    pub alpha_min: f64,
+    /// The phase of the operation.
+    pub phase: foehncraft_kernels::twofluid_energy::PhaseConst,
+    /// The liquid.
+    pub liquid: foehncraft_kernels::twofluid_energy::PhaseConst,
+    /// Each dispersed phase.
+    pub disp: Vec<foehncraft_kernels::twofluid_energy::PhaseConst>,
+    /// The dispersed phase of the phase change.
+    pub pc: Option<usize>,
+}
+
 /// The device buffers that the momentum, flux and pressure operations read
 /// as the properties of the fluid; a two-fluid case (MP3) copies the
 /// arrays of one phase into them before that phase's operations.
@@ -1273,6 +1360,8 @@ pub trait FlowDevice {
         kc: &foehncraft_kernels::boiling::Constants<f64>,
         dt: f64,
     ) -> Result<()>;
+    /// One operation of the full enthalpy of the two-fluid model (MP5c).
+    fn two_fluid_energy(&mut self, op: EnergyOp, b: &EnergyBufs, k: &EnergyConsts) -> Result<()>;
     /// The continuity source of the pressure rows per cell (m³/s, −the
     /// volume made; MP4), `None`: none.
     fn set_mass_source(&mut self, b: Option<Buf>) -> Result<()>;

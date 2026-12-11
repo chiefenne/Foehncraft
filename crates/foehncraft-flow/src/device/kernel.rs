@@ -1747,6 +1747,183 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         }
     }
 
+    fn two_fluid_energy(
+        &mut self,
+        op: super::EnergyOp,
+        b: &super::EnergyBufs,
+        k: &super::EnergyConsts,
+    ) -> Result<()> {
+        use super::EnergyOp as O;
+        use foehncraft_kernels::twofluid::MAX_DISP;
+        self.not_on_ranks("the two-fluid model")?;
+        let nd = k.disp.len();
+        ensure!(
+            (1..=MAX_DISP).contains(&nd),
+            "flow device: {nd} dispersed phases (1 to {MAX_DISP} are supported)"
+        );
+        let need = |x: Option<Buf>, what: &str| -> Result<Buf> {
+            x.ok_or_else(|| {
+                anyhow::anyhow!("flow device: the energy operation {op:?} needs `{what}`")
+            })
+        };
+        let (outs, ins): (Vec<Buf>, Vec<Buf>) = match op {
+            O::Density => (
+                [need(b.rho, "rho")?].into_iter().chain(b.psi).collect(),
+                vec![need(b.p, "p")?, need(b.p_base, "p_base")?, need(b.t, "t")?],
+            ),
+            O::Storage => (
+                vec![need(b.val, "val")?],
+                vec![
+                    need(b.alpha, "alpha")?,
+                    need(b.psi, "psi")?,
+                    need(b.rho, "rho")?,
+                ],
+            ),
+            O::Volume => (
+                vec![need(b.dalpha, "dalpha")?, need(b.src, "src")?],
+                vec![
+                    need(b.alpha, "alpha")?,
+                    need(b.alpha_f, "alpha_f")?,
+                    need(b.mass, "mass")?,
+                    need(b.rho, "rho")?,
+                    need(b.rho_old, "rho_old")?,
+                ],
+            ),
+            O::Faces => (
+                vec![need(b.conv, "conv")?],
+                vec![
+                    need(b.alpha_f, "alpha_f")?,
+                    need(b.mass, "mass")?,
+                    need(b.rho, "rho")?,
+                ],
+            ),
+            O::Capacity => (
+                vec![need(b.cap, "cap")?, need(b.su, "su")?, need(b.sp, "sp")?],
+                [need(b.alpha, "alpha")?, need(b.rho, "rho")?]
+                    .into_iter()
+                    .chain(b.q_wall)
+                    .chain(b.qsu)
+                    .chain(b.qsp)
+                    .collect(),
+            ),
+            O::Change => {
+                ensure!(
+                    b.u_d.len() == 1,
+                    "flow device: the phase change needs the velocity of the vapour"
+                );
+                need(b.u_l.map(|u| u.x), "u_l")?;
+                let mut ins = vec![
+                    need(b.p, "p")?,
+                    need(b.p_base, "p_base")?,
+                    need(b.alpha, "alpha")?,
+                    need(b.t, "t")?,
+                    need(b.t_l, "t_l")?,
+                    need(b.rho, "rho")?,
+                    need(b.rho_l, "rho_l")?,
+                ];
+                ins.extend(b.u_l.iter().flat_map(|u| u.all()));
+                ins.extend(b.u_d[0].all());
+                (
+                    vec![
+                        need(b.alpha_out, "alpha_out")?,
+                        need(b.gamma, "gamma")?,
+                        need(b.qsu, "qsu")?,
+                        need(b.qsp, "qsp")?,
+                        need(b.qsu_l, "qsu_l")?,
+                        need(b.qsp_l, "qsp_l")?,
+                        need(b.src, "src")?,
+                    ],
+                    ins,
+                )
+            }
+            O::Exchange => {
+                ensure!(
+                    b.t_d.len() == nd
+                        && b.cap_d.len() == nd
+                        && b.alpha_d.len() == nd
+                        && b.u_d.len() == nd,
+                    "flow device: the energy exchange needs the arrays of {nd} phases"
+                );
+                let mut ins = vec![need(b.cap_l, "cap_l")?, need(b.rho_l, "rho_l")?];
+                let ul = b.u_l.ok_or_else(|| {
+                    anyhow::anyhow!("flow device: the energy exchange needs `u_l`")
+                })?;
+                ins.extend(ul.all());
+                ins.extend(b.cap_d.iter().chain(&b.alpha_d).copied());
+                ins.extend(b.u_d.iter().flat_map(|u| u.all()));
+                let mut outs = vec![need(b.t_l, "t_l")?];
+                outs.extend(b.t_d.iter().copied());
+                (outs, ins)
+            }
+        };
+        check(&outs, &ins)?;
+        let o = |x: Option<Buf>| x.map_or(Raw::EMPTY, |x| self.r(x));
+        let mut args = e::TwoFluidEnergyArgs {
+            m: self.m,
+            dt: k.dt,
+            alpha_min: k.alpha_min,
+            nd: nd as u32,
+            pc: k.pc.map_or(u32::MAX, |i| i as u32),
+            phase: k.phase,
+            liquid: k.liquid,
+            disp: [Default::default(); MAX_DISP],
+            p: o(b.p),
+            p_base: o(b.p_base),
+            t: o(b.t),
+            alpha: o(b.alpha),
+            alpha_f: o(b.alpha_f),
+            mass: o(b.mass),
+            rho: o(b.rho),
+            rho_old: o(b.rho_old),
+            psi: o(b.psi),
+            val: o(b.val),
+            q_wall: o(b.q_wall),
+            conv: o(b.conv),
+            dalpha: o(b.dalpha),
+            src: o(b.src),
+            su: o(b.su),
+            sp: o(b.sp),
+            cap: o(b.cap),
+            qsu: o(b.qsu),
+            qsp: o(b.qsp),
+            qsu_l: o(b.qsu_l),
+            qsp_l: o(b.qsp_l),
+            gamma: o(b.gamma),
+            alpha_out: o(b.alpha_out),
+            t_l: o(b.t_l),
+            cap_l: o(b.cap_l),
+            rho_l: o(b.rho_l),
+            u_l: b.u_l.map_or(Raw3::default(), |u| self.r3(u)),
+            t_d: [Raw::EMPTY; MAX_DISP],
+            cap_d: [Raw::EMPTY; MAX_DISP],
+            alpha_d: [Raw::EMPTY; MAX_DISP],
+            u_d: [Raw3::default(); MAX_DISP],
+        };
+        for (i, c) in k.disp.iter().enumerate() {
+            args.disp[i] = *c;
+        }
+        if op == O::Change {
+            args.u_d[0] = self.r3(b.u_d[0]);
+        }
+        if op == O::Exchange {
+            for i in 0..nd {
+                args.t_d[i] = self.r(b.t_d[i]);
+                args.cap_d[i] = self.r(b.cap_d[i]);
+                args.alpha_d[i] = self.r(b.alpha_d[i]);
+                args.u_d[i] = self.r3(b.u_d[i]);
+            }
+        }
+        match op {
+            O::Density => self.go::<e::TwoFluidEnergyDensity>(self.nc, &args),
+            O::Volume => self.go::<e::TwoFluidEnergyVolume>(self.nc, &args),
+            O::Faces => self.go::<e::TwoFluidEnergyFaces>(self.nf, &args),
+            O::Capacity => self.go::<e::TwoFluidEnergyCapacity>(self.nc, &args),
+            O::Exchange => self.go::<e::TwoFluidEnergyExchange>(self.nc, &args),
+            O::Change => self.go::<e::TwoFluidEnergyChange>(self.nc, &args),
+            O::Storage => self.go::<e::TwoFluidEnergyStorage>(self.nc, &args),
+        }
+    }
+
     fn set_mass_source(&mut self, b: Option<Buf>) -> Result<()> {
         self.m.mass_source = match b {
             Some(b) => {

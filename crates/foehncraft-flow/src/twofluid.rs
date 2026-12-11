@@ -67,6 +67,10 @@ pub use boiling::{BoilingSection, BoilingTotals};
 #[path = "twofluid_turbulence.rs"]
 pub mod phase_turbulence;
 
+#[path = "twofluid_energy.rs"]
+pub mod heat;
+pub use heat::{EnergySection, EnergyTotals};
+
 /// The lift model.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
@@ -399,6 +403,11 @@ pub struct TwoFluidSection {
     /// (MP4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boiling: Option<BoilingSection>,
+    /// The temperature of every phase, the heat exchange with the liquid
+    /// and the density of each phase from its pressure and temperature
+    /// (MP5c).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy: Option<EnergySection>,
 }
 
 /// The most dispersed phases of one case.
@@ -706,7 +715,10 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         no.push("[vof]");
     }
     if case.energy.is_some() {
-        no.push("[energy] (with boiling, the phase temperatures come from [two_fluid.boiling])");
+        no.push(
+            "[energy] (the phase temperatures come from [two_fluid.energy] or \
+             [two_fluid.boiling])",
+        );
     }
     if !case.scalars.is_empty() {
         no.push("passive scalars or species");
@@ -750,7 +762,8 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             ),
         )));
     }
-    boiling::validate(case)
+    boiling::validate(case)?;
+    heat::validate(case)
 }
 
 /// The material arrays of one phase (copied into the device's material
@@ -860,6 +873,9 @@ pub struct Totals {
     /// The boiling (MP4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boiling: Option<BoilingTotals>,
+    /// The energy of the phases (MP5c).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy: Option<EnergyTotals>,
 }
 
 fn is_zero(x: &f64) -> bool {
@@ -868,8 +884,8 @@ fn is_zero(x: &f64) -> bool {
 
 /// The header of `two_fluid.csv` (`boiling`: with the columns of MP4;
 /// `names`: the phases when there are several, MP5; `blending`: the
-/// columns of MP5e).
-pub fn csv_head(boiling: bool, names: &[String], blending: bool) -> String {
+/// columns of MP5e; `energy`: those of MP5c).
+pub fn csv_head(boiling: bool, names: &[String], blending: bool, energy: bool) -> String {
     let mut h = String::from(
         "step,time,volume,volume_out,clipped,substeps,dispersion_iterations,alpha_min,alpha_max,\
          gas_residual",
@@ -888,6 +904,17 @@ pub fn csv_head(boiling: bool, names: &[String], blending: bool) -> String {
             ",wall_heat,wall_evaporation_heat,wall_vapour_heat,wall_vapour,interface_vapour,\
              max_wall_temperature,enthalpy_out,energy_iterations_liquid,energy_iterations_vapour",
         );
+    }
+    if energy {
+        h.push_str(
+            ",heat,wall_heat,enthalpy_out,heat_imbalance_relative,volume_source_max,\
+             liquid_temperature_min,liquid_temperature_max",
+        );
+        for n in names {
+            h.push_str(&format!(
+                ",temperature_{n}_min,temperature_{n}_max,density_{n}_min,density_{n}_max"
+            ));
+        }
     }
     h
 }
@@ -1076,6 +1103,8 @@ pub struct TwoFluid {
     volume: Vec<f64>,
     /// The boiling (MP4).
     boil: Option<Box<boiling::Boil>>,
+    /// The energy of the phases (MP5c).
+    energy: Option<Box<heat::Energy>>,
     /// The blending of the continuous phases (MP5e).
     blend: Option<Blend>,
     /// The turbulence of the phases (MP5b).
@@ -1175,6 +1204,16 @@ impl TwoFluid {
         Ok(Self::constants_all(case)?[0])
     }
 
+    /// The continuity source per cell (m³/s, −the volume made) of the
+    /// phase change (MP4) or of the density change (MP5c).
+    fn volume_source(&self) -> Option<Buf> {
+        match (&self.boil, &self.energy) {
+            (Some(b), _) => Some(b.source()),
+            (None, Some(e)) => e.source(),
+            (None, None) => None,
+        }
+    }
+
     /// One row of `two_fluid.csv` after step `n` at `time`.
     pub fn csv_row(&self, n: usize, time: f64) -> String {
         let t = &self.totals;
@@ -1215,6 +1254,21 @@ impl TwoFluid {
                 b.energy_iterations[0],
                 b.energy_iterations[1]
             ));
+        }
+        if let Some(e) = &t.energy {
+            r.push_str(&format!(
+                ",{:e},{:e},{:e},{:e},{:e},{:e},{:e}",
+                e.heat,
+                e.wall_heat,
+                e.enthalpy_out,
+                e.imbalance_relative,
+                e.volume_source_max,
+                e.liquid_temperature[0],
+                e.liquid_temperature[1]
+            ));
+            for (t, d) in e.phase_temperature.iter().zip(&e.phase_density) {
+                r.push_str(&format!(",{:e},{:e},{:e},{:e}", t[0], t[1], d[0], d[1]));
+            }
         }
         r
     }
@@ -1569,8 +1623,8 @@ impl TwoFluid {
         }
         if np > 1 {
             dev.net_outflow(self.mv, self.work)?;
-            if let Some(b) = &self.boil {
-                dev.lincomb(self.work, 1.0, self.work, 1.0, b.source())?;
+            if let Some(b) = self.volume_source() {
+                dev.lincomb(self.work, 1.0, self.work, 1.0, b)?;
             }
             let w = dev.download(self.work)?;
             let e = w
@@ -2322,8 +2376,8 @@ impl TwoFluid {
         let inner = 0.5 * q[..fl.disc.n_interior].iter().map(|x| x.abs()).exact_sum();
         let big = (0.5 * qb.iter().map(|x| x.abs()).exact_sum()).max(1e-12 * inner);
         // (the volume the phase change makes leaves too, MP4)
-        let made = match &self.boil {
-            Some(b) => -dev.download(b.source())?.into_iter().exact_sum(),
+        let made = match self.volume_source() {
+            Some(b) => -dev.download(b)?.into_iter().exact_sum(),
             None => 0.0,
         };
         fl.phys.two_fluid_volume = Some(if big > 0.0 {
@@ -2373,6 +2427,8 @@ impl TwoFluid {
         }
         boiling::download(fl, self)?;
         self.totals.boiling = self.boil.as_ref().map(|b| b.totals.clone());
+        heat::download(fl, self, false)?;
+        self.totals.energy = self.energy.as_ref().map(|e| e.totals.clone());
         Ok(())
     }
 }
@@ -2763,6 +2819,7 @@ pub fn attach(
             None => None,
         },
         boil: None,
+        energy: None,
         blend,
         pt: None,
         totals: Totals::default(),
@@ -2775,6 +2832,7 @@ pub fn attach(
     };
     let mut tf = Box::new(tf);
     tf.boil = boiling::attach(fl, case, mesh, geo)?;
+    tf.energy = heat::attach(fl, &tf, case, mesh, geo)?;
     tf.refresh_fractions(fl)?;
     // the start fluxes: ρ_k ū_k·S of all phases
     let d = fl.dev.material_bufs();
@@ -2801,6 +2859,10 @@ pub fn attach(
     tf.face_fractions(fl)?;
     phase_turbulence::attach_own(fl, &mut tf, case, mesh, geo)?;
     tf.download(fl)?;
+    if tf.energy.is_some() {
+        heat::download(fl, &mut tf, true)?;
+        tf.totals.energy = tf.energy.as_ref().map(|e| e.totals.clone());
+    }
     tf.totals.volume_start = tf.totals.volume;
     for d in &mut tf.disp {
         d.totals.volume_start = d.totals.volume;
@@ -2880,6 +2942,9 @@ pub fn restart_part(fl: &mut Flow) -> Result<Option<crate::restart::TwoFluidRest
         faces.push(("mu_eff".to_string(), dev.download(tf.mu_eff)?));
         if let Some(b) = &tf.boil {
             cells.extend(b.restart_cells(dev)?);
+        }
+        if let Some(e) = &tf.energy {
+            cells.extend(e.restart_cells(dev)?);
         }
         cells.extend(phase_turbulence::restart_cells(fl, &tf)?);
         faces.extend(phase_turbulence::restart_faces(fl, &tf)?);
@@ -2979,6 +3044,9 @@ pub fn restore(
             if let Some(b) = tf.boil.as_mut() {
                 b.restore_cells(dev, &mut |name| get(&r.cells, name, nc))?;
             }
+            if let Some(e) = tf.energy.as_mut() {
+                e.restore_cells(dev, &mut |name| get(&r.cells, name, nc))?;
+            }
         }
         phase_turbulence::restore(fl, &mut tf, &mut |cell, name| {
             if cell {
@@ -2995,6 +3063,9 @@ pub fn restore(
         }
         if let (Some(b), Some(t)) = (tf.boil.as_mut(), saved.totals.boiling.clone()) {
             b.totals = t;
+        }
+        if let (Some(e), Some(t)) = (tf.energy.as_mut(), saved.totals.energy.clone()) {
+            e.totals = t;
         }
         tf.totals = saved.totals;
         tf.refresh_fractions(fl)?;
@@ -3032,6 +3103,7 @@ fn step_inner(
     let clock = Instant::now();
     tf.advance(fl, dt)?;
     boiling::phase_change(fl, tf, dt)?;
+    heat::start(fl, tf, dt)?;
     tf.refresh_fractions(fl)?;
     tf.face_fractions(fl)?;
     tf.timing.transport += clock.elapsed().as_secs_f64();
@@ -3153,6 +3225,8 @@ fn step_inner(
         let clock = Instant::now();
         let t = Instant::now();
         let w = fl.w;
+        // (MP5c: the volume sources of the densities at this pressure)
+        heat::pressure_source(fl, tf, dt)?;
         {
             let dev = fl.dev.as_mut();
             let l = &tf.liq;
@@ -3165,9 +3239,10 @@ fn step_inner(
                 dev.lincomb(tf.mv, 1.0, tf.mv, 1.0, tf.flux)?;
             }
             dev.net_outflow(tf.mv, w.defect)?;
-            if let Some(b) = &tf.boil {
-                // (less the volume the phase change makes, MP4)
-                dev.lincomb(w.defect, 1.0, w.defect, 1.0, b.source())?;
+            if let Some(b) = tf.volume_source() {
+                // (less the volume the phase change makes, MP4, and the
+                // density change, MP5c)
+                dev.lincomb(w.defect, 1.0, w.defect, 1.0, b)?;
             }
             dev.throughflow(tf.mv, w.through)?;
             let dd = dev.sum_sq(w.defect)?.sqrt();
@@ -3175,6 +3250,7 @@ fn step_inner(
             res.continuity = dd / tt.max(f64::MIN_POSITIVE);
             dev.pressure_rows(tf.cv, tf.mv, w.pval, w.prhs)?;
         }
+        heat::storage(fl, tf, w.pval, dt)?;
         if let Some(r) = fl.reference_cell {
             let pos = fl.disc.sell.pos(r, 0);
             fl.dev.scale_entry(w.pval, pos, 2.0)?;
@@ -3281,6 +3357,7 @@ fn step_inner(
     let l = tf.liq;
     TwoFluid::finish_phase(fl, &l, &d)?;
     boiling::energy(fl, tf, dt)?;
+    heat::energy(fl, tf, dt)?;
     tf.download(fl)?;
     tf.timing.rest += (clock_rest.elapsed().as_secs_f64() - in_loop).max(0.0);
     let cfl = tr.courant(fl, dt)?;

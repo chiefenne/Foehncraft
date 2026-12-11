@@ -62,6 +62,19 @@ the bubbles' source of turbulence and the air's k of the run at j_G =
     target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg01_bit.toml --out output/bubbly_pipe/jg01_bit
     target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg04_bit.toml --out output/bubbly_pipe/jg04_bit
     python3 -m tools.plot.two_fluid turbulence OUT_DIR output/bubbly_pipe
+energy: two_fluid_energy.png and two_fluid_flashing.png (stage MP5c). The
+first: the gas fraction, the air density and the gas volume flux along the
+5 m expanding column (height to the right, the width stretched), and the
+profiles of the gas volume flux and mass flux over the height against the
+ideal gas law. The second: the heat exchange of air at 350 K in water at
+300 K against the exact decay, and the flashing of superheated water at
+10 bar to its saturation temperature with the steam made and the heat
+balance.
+
+    target/release/foehn flow examples/cases/flow/two_fluid_expanding_column.toml --out output/two_fluid_energy/column
+    target/release/foehn flow examples/cases/flow/two_fluid_heat_relaxation.toml --out output/two_fluid_energy/relaxation
+    target/release/foehn flow examples/cases/flow/two_fluid_flashing_box.toml --out output/two_fluid_energy/flashing
+    python3 -m tools.plot.two_fluid energy OUT_DIR output/two_fluid_energy
 """
 import csv
 import os
@@ -483,6 +496,128 @@ def turbulence(out_dir, base):
     print(f"wrote {out}")
 
 
+def table(path):
+    """The columns of a run table (comment lines skipped), as arrays."""
+    with open(path) as f:
+        rows = [r for r in f if not r.startswith("#")]
+    rd = list(csv.DictReader(rows))
+    return {k: np.array([float(r[k]) for r in rd]) for k in rd[0]}
+
+
+def need_col(t, name, path):
+    if name not in t:
+        raise SystemExit(f"{path} has no column `{name}`; it has {', '.join(sorted(t))}")
+    return t[name]
+
+
+def energy(out_dir, base):
+    r_air = 8.314462618 / 0.028965
+    # 1. the expanding column
+    path = os.path.join(base, "column", "fields.vtkhdf")
+    with h5py.File(path, "r") as f:
+        g = f["VTKHDF/internal"]
+        pts, conn, offs = g["Points"][:], g["Connectivity"][:], g["Offsets"][:]
+        d = {k: g["CellData"][k][:] for k in g["CellData"]}
+    c = np.add.reduceat(pts[conn], offs[:-1], axis=0) / np.diff(offs)[:, None]
+    a = need(d, "volume_fraction", path)
+    rho = need(d, "air_density", path)
+    vg = need(d, "gas_velocity_y", path)
+    xs, ys = np.unique(np.round(c[:, 0], 9)), np.unique(np.round(c[:, 1], 9))
+    ix = np.searchsorted(xs, np.round(c[:, 0], 9))
+    iy = np.searchsorted(ys, np.round(c[:, 1], 9))
+
+    def grid(v):
+        out = np.zeros((len(xs), len(ys)))
+        out[ix, iy] = v
+        return out
+
+    fig = plt.figure(figsize=(14.0, 6.4))
+    gs = fig.add_gridspec(3, 2, width_ratios=[2.2, 1.0], hspace=0.55, wspace=0.2)
+    width = np.linspace(-1.0, 1.0, len(xs))
+    for k, (v, label, title) in enumerate(
+        [
+            (a, "gas fraction", "gas fraction: 0.05 at the inlet, 0.097 at the top"),
+            (rho, "air density (kg/m³)", "air density p/(R T): 1.11 at the bottom, 0.58 at the top"),
+            (a * vg, "gas volume flux (m/s)", "gas volume flux α v_g: grows as 1/p"),
+        ]
+    ):
+        ax = fig.add_subplot(gs[k, 0])
+        m = ax.pcolormesh(ys, width, grid(v), cmap=RAINBOW, shading="nearest")
+        ax.set_yticks([])
+        ax.set_title(title, fontsize=10)
+        fig.colorbar(m, ax=ax, pad=0.01, label=label)
+        if k == 2:
+            ax.set_xlabel("height (m)")
+    ax = fig.add_subplot(gs[:, 1])
+    sel = ix == 0
+    order = np.argsort(c[sel, 1])
+    y = c[sel, 1][order]
+    j = (a * vg)[sel][order]
+    m = (a * vg * rho)[sel][order]
+    p = rho[sel][order] * r_air * 300.0
+    ax.plot(y, j / j[0], color="#1f6fb4", lw=2.0, label="gas volume flux / bottom")
+    ax.plot(y, p[0] / p, color="black", ls="--", lw=1.2, label="ideal gas p_bottom/p (300 K)")
+    ax.plot(y, m / m[0], color="#d1495b", lw=2.0, label="gas mass flux / bottom")
+    ax.set_xlabel("height (m)")
+    ax.set_ylabel("ratio to the bottom cell")
+    ax.set_ylim(0.9, 2.0)
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=9, loc="upper left")
+    ax.set_title("after 30 s: mass flux kept to 1 %", fontsize=10)
+    out = os.path.join(out_dir, "two_fluid_energy.png")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
+    print(f"wrote {out}")
+    # 2. the relaxation and the flashing box
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(15.0, 4.6))
+    path = os.path.join(base, "relaxation", "two_fluid.csv")
+    t = table(path)
+    time = need_col(t, "time", path)
+    tl = need_col(t, "liquid_temperature_max", path)
+    tg = need_col(t, "temperature_air_max", path)
+    ai = 6.0 * 0.1 / 2e-3
+    hl, hg = 2.0 * 0.6 / 2e-3 * ai, 2.0 * 0.026 / 2e-3 * ai
+    h = hl * hg / (hl + hg)
+    cl, cg = 0.9 * 998.2 * 4180.0, 0.1 * 1.2 * 1005.0
+    lam = h * (1.0 / cl + 1.0 / cg)
+    tt = np.linspace(0.0, time[-1], 200)
+    ax1.plot(np.concatenate([[0.0], time]), np.concatenate([[50.0], tg - tl]), "o", ms=3.5,
+             color="#1f6fb4", label="T_air − T_water, run")
+    ax1.plot(tt, 50.0 * np.exp(-lam * tt), color="black", lw=1.2, label="exact 50 K exp(−λt)")
+    ax1.set_xlabel("time (s)")
+    ax1.set_ylabel("temperature difference (K)")
+    ax1.set_title(f"air bubbles 2 mm in water: λ = {lam:.1f} 1/s", fontsize=10)
+    ax1.grid(alpha=0.3)
+    ax1.legend(fontsize=9)
+    path = os.path.join(base, "flashing", "two_fluid.csv")
+    t = table(path)
+    time = need_col(t, "time", path)
+    tl = need_col(t, "liquid_temperature_max", path)
+    ts = 453.0356
+    ax2.plot(time, tl - ts, color="#d1495b", lw=2.0, label="water T − T_sat")
+    ax2.plot(time, need_col(t, "temperature_steam_max", path) - ts, color="#1f6fb4", lw=1.5,
+             label="steam T − T_sat")
+    ax2.axhline(0.0, color="black", lw=0.8, ls="--")
+    ax2.set_xlabel("time (s)")
+    ax2.set_ylabel("temperature − T_sat(10 bar) (K)")
+    ax2.set_title("superheated water flashes to T_sat = 453.036 K", fontsize=10)
+    ax2.grid(alpha=0.3)
+    ax2.legend(fontsize=9)
+    v = need_col(t, "volume", path) + need_col(t, "volume_out", path)
+    made = (v - 0.01 * 1e-7) * 5.145 / 1e-7
+    ax3.plot(time, made, color="#2a9d8f", lw=2.0, label="steam made (kg/m³)")
+    ax3.axhline(0.948, color="black", lw=1.0, ls="--", label="c_p,l ΔT/h_fg of all the water (part leaves the box)")
+    ax3.set_xlabel("time (s)")
+    ax3.set_ylabel("steam made (kg per m³ of box)")
+    e = need_col(t, "heat_imbalance_relative", path)
+    ax3.set_title(f"heat balance closed to {abs(e[-1]):.1e}", fontsize=10)
+    ax3.grid(alpha=0.3)
+    ax3.legend(fontsize=9, loc="lower right")
+    fig.tight_layout()
+    out = os.path.join(out_dir, "two_fluid_flashing.png")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
+    print(f"wrote {out}")
+
+
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "pipe":
         os.makedirs(sys.argv[2], exist_ok=True)
@@ -493,6 +628,9 @@ def main():
     elif len(sys.argv) >= 4 and sys.argv[1] == "turbulence":
         os.makedirs(sys.argv[2], exist_ok=True)
         turbulence(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) >= 4 and sys.argv[1] == "energy":
+        os.makedirs(sys.argv[2], exist_ok=True)
+        energy(sys.argv[2], sys.argv[3])
     elif len(sys.argv) >= 4 and sys.argv[1] == "blended":
         os.makedirs(sys.argv[2], exist_ok=True)
         blended(sys.argv[2], sys.argv[3])
