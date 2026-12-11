@@ -342,6 +342,107 @@ pub fn gauss_weights(d: &Discretisation) -> Soa3 {
     out
 }
 
+/// EXPERIMENT (FOEHN_GAUSS_IMPLICIT): the Gauss weights with the
+/// extrapolated boundary pressure p_b = p_P + ∇p_P·r_b taken implicitly:
+/// ∇p = (I − M)⁻¹ Σ_other w_k Δp_k, M = Σ_b S_b r_bᵀ / V over the faces
+/// whose pressure is extrapolated (their own weight becomes zero).
+pub fn gauss_weights_implicit(d: &Discretisation, pb_rule: &[u32]) -> Soa3 {
+    let ni = d.n_interior;
+    let mut out = gauss_weights(d);
+    let (mut folded, mut kept, mut over_half, mut over_one) = (0usize, 0usize, 0usize, 0usize);
+    let mut worst = (0.0f64, 0usize);
+    for c in 0..d.n_cells {
+        let v = d.cell_volume[c];
+        let lo = d.cell_ptr[c] as usize;
+        let hi = d.cell_ptr[c + 1] as usize;
+        let mut m = [[0.0f64; 3]; 3];
+        let mut any = false;
+        for k in lo..hi {
+            let (f, _) = foehncraft_kernels::unpack_face(d.cell_faces[k]);
+            if f < ni || pb_rule[f - ni] != k::PB_EXTRAPOLATE {
+                continue;
+            }
+            any = true;
+            let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
+            let r = [
+                d.face_centroid.x[f] - d.cell_centroid.x[c],
+                d.face_centroid.y[f] - d.cell_centroid.y[c],
+                d.face_centroid.z[f] - d.cell_centroid.z[c],
+            ];
+            for i in 0..3 {
+                for j in 0..3 {
+                    m[i][j] += s[i] * r[j] / v;
+                }
+            }
+        }
+        if !any {
+            continue;
+        }
+        let tr = m[0][0] + m[1][1] + m[2][2];
+        if tr > worst.0 {
+            worst = (tr, c);
+        }
+        if tr > 0.5 {
+            over_half += 1;
+        }
+        if tr > 1.0 {
+            over_one += 1;
+        }
+        let a = [
+            [1.0 - m[0][0], -m[0][1], -m[0][2]],
+            [-m[1][0], 1.0 - m[1][1], -m[1][2]],
+            [-m[2][0], -m[2][1], 1.0 - m[2][2]],
+        ];
+        let det = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1])
+            - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+            + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+        if det.abs() < 1e-2 {
+            kept += 1;
+            continue;
+        }
+        let inv = [
+            [
+                (a[1][1] * a[2][2] - a[1][2] * a[2][1]) / det,
+                (a[0][2] * a[2][1] - a[0][1] * a[2][2]) / det,
+                (a[0][1] * a[1][2] - a[0][2] * a[1][1]) / det,
+            ],
+            [
+                (a[1][2] * a[2][0] - a[1][0] * a[2][2]) / det,
+                (a[0][0] * a[2][2] - a[0][2] * a[2][0]) / det,
+                (a[0][2] * a[1][0] - a[0][0] * a[1][2]) / det,
+            ],
+            [
+                (a[1][0] * a[2][1] - a[1][1] * a[2][0]) / det,
+                (a[0][1] * a[2][0] - a[0][0] * a[2][1]) / det,
+                (a[0][0] * a[1][1] - a[0][1] * a[1][0]) / det,
+            ],
+        ];
+        folded += 1;
+        for k in lo..hi {
+            let (f, _) = foehncraft_kernels::unpack_face(d.cell_faces[k]);
+            if f >= ni && pb_rule[f - ni] == k::PB_EXTRAPOLATE {
+                out.set(k, [0.0; 3]);
+                continue;
+            }
+            let w = [out.x[k], out.y[k], out.z[k]];
+            out.set(
+                k,
+                [
+                    inv[0][0] * w[0] + inv[0][1] * w[1] + inv[0][2] * w[2],
+                    inv[1][0] * w[0] + inv[1][1] * w[1] + inv[1][2] * w[2],
+                    inv[2][0] * w[0] + inv[2][1] * w[1] + inv[2][2] * w[2],
+                ],
+            );
+        }
+    }
+    eprintln!(
+        "DIAG gauss implicit: {} cells folded, {} kept (near singular), trace(M) > 0.5 in {}, > 1 in {}, largest {:.3} at cell {} ({:.2},{:.2},{:.2})",
+        folded, kept, over_half, over_one, worst.0, worst.1,
+        d.cell_centroid.x[worst.1], d.cell_centroid.y[worst.1], d.cell_centroid.z[worst.1]
+    );
+    out
+}
+
 /// Default α_u of the coupled algorithm: a local Courant number of at most
 /// α/(1 − α) = 49. (A larger cap saves outer iterations, but the momentum
 /// sweeps of the preconditioner, BiCGStab with a diagonal preconditioner,
@@ -1603,8 +1704,19 @@ impl Flow {
         // the Gauss pressure gradient: its weights, every boundary pressure
         // enters
         let lsq_p = if settings.pressure_gradient == PressureGradient::Gauss {
-            bc.p_zero_gradient.iter_mut().for_each(|a| *a = 0.0);
-            gauss_weights(&disc)
+            if std::env::var_os("FOEHN_GAUSS_ZG").is_none() {
+                bc.p_zero_gradient.iter_mut().for_each(|a| *a = 0.0);
+            } else {
+                let rules = bc.pb_rule.clone();
+                for (a, r) in bc.p_zero_gradient.iter_mut().zip(rules) {
+                    *a = if r == k::PB_EXTRAPOLATE { 1.0 } else { 0.0 };
+                }
+            }
+            if std::env::var_os("FOEHN_GAUSS_IMPLICIT").is_some() {
+                gauss_weights_implicit(&disc, &bc.pb_rule)
+            } else {
+                gauss_weights(&disc)
+            }
         } else {
             lsq_p
         };
@@ -3134,6 +3246,173 @@ impl Flow {
         Ok(())
     }
 
+    /// EXPERIMENT (FOEHN_DIAG): the SIMPLEC factor D^C / D per cell.
+    fn diag_simplec_factor(&mut self, alpha: f64) -> Result<()> {
+        let (d, mut dc) = (self.dev.download(self.w.d)?, self.dev.download(self.w.dc)?);
+        let r0 = 1.0 / (1.0 - alpha);
+        if std::env::var_os("FOEHN_DC_BOUND").is_some() {
+            let mut clipped = 0usize;
+            for c in 0..dc.len().min(d.len()) {
+                let cap = r0 * d[c];
+                if dc[c] > cap {
+                    dc[c] = cap;
+                    clipped += 1;
+                }
+            }
+            self.dev.upload(self.w.dc, &dc)?;
+            eprintln!("DIAG it={} DC bound: {} cells clipped to D/(1-alpha)", self.iteration, clipped);
+        }
+        let g = &self.disc;
+        let n = g.n_cells;
+        let mut worst = (0.0f64, 0usize);
+        let mut counts = [0usize; 3];
+        for c in 0..n {
+            let r = dc[c] / d[c];
+            if r > worst.0 {
+                worst = (r, c);
+            }
+            for (i, f) in [2.0, 10.0, 100.0].iter().enumerate() {
+                if r > f * r0 {
+                    counts[i] += 1;
+                }
+            }
+        }
+        let c = worst.1;
+        eprintln!(
+            "DIAG it={} DC/D balanced {:.3} max {:.3e} at cell {} ({:.3},{:.3},{:.3}) vol {:.3e}; cells >2x {} >10x {} >100x {}",
+            self.iteration, r0, worst.0, c, g.cell_centroid.x[c], g.cell_centroid.y[c], g.cell_centroid.z[c],
+            g.cell_volume[c], counts[0], counts[1], counts[2]
+        );
+        Ok(())
+    }
+
+    /// EXPERIMENT (FOEHN_DIAG): velocity change and mass imbalance per cell.
+    fn diag_after_correction(&mut self, cg: usize) -> Result<()> {
+        use std::sync::Mutex;
+        static PREV: Mutex<Option<Vec<[f64; 3]>>> = Mutex::new(None);
+        let u = [
+            self.dev.download(self.f.u.x)?,
+            self.dev.download(self.f.u.y)?,
+            self.dev.download(self.f.u.z)?,
+        ];
+        let mc = self.dev.download(self.w.mc)?;
+        let g = &self.disc;
+        let n = g.n_cells;
+        let mut net = vec![0.0f64; n];
+        let mut abs = vec![0.0f64; n];
+        for f in 0..g.n_faces {
+            let o = g.owner[f] as usize;
+            if o < n {
+                net[o] += mc[f];
+                abs[o] += mc[f].abs();
+            }
+            if f < g.n_interior {
+                let nb = g.neighbour[f] as usize;
+                if nb < n {
+                    net[nb] -= mc[f];
+                    abs[nb] += mc[f].abs();
+                }
+            }
+        }
+        let cur: Vec<[f64; 3]> = (0..n).map(|c| [u[0][c], u[1][c], u[2][c]]).collect();
+        let mut prev = PREV.lock().unwrap();
+        let mut speed = (0.0f64, 0usize);
+        let mut change: Vec<(f64, usize)> = Vec::new();
+        let mut imb = (0.0f64, 0usize);
+        for c in 0..n {
+            let s = (cur[c][0].powi(2) + cur[c][1].powi(2) + cur[c][2].powi(2)).sqrt();
+            if s > speed.0 {
+                speed = (s, c);
+            }
+            if let Some(p) = prev.as_ref() {
+                let du = ((cur[c][0] - p[c][0]).powi(2)
+                    + (cur[c][1] - p[c][1]).powi(2)
+                    + (cur[c][2] - p[c][2]).powi(2))
+                .sqrt();
+                change.push((du, c));
+            }
+            if abs[c] > 0.0 {
+                let r = net[c].abs() / abs[c];
+                if r > imb.0 {
+                    imb = (r, c);
+                }
+            }
+        }
+        change.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let at = |c: usize| {
+            format!(
+                "{} ({:.2},{:.2},{:.2}) vol {:.2e}",
+                c, g.cell_centroid.x[c], g.cell_centroid.y[c], g.cell_centroid.z[c], g.cell_volume[c]
+            )
+        };
+        let mut line = format!(
+            "DIAG it={} cg {} max speed {:.3e} at {}; max imbalance {:.3e} at {}",
+            self.iteration, cg, speed.0, at(speed.1), imb.0, at(imb.1)
+        );
+        for (du, c) in change.iter().take(5) {
+            line.push_str(&format!("; du {:.3e} at {}", du, at(*c)));
+        }
+        eprintln!("{line}");
+        let at_it: Option<usize> = std::env::var("FOEHN_DIAG_AT").ok().and_then(|v| v.parse().ok());
+        if at_it == Some(self.iteration) {
+            let p = self.dev.download(self.f.p)?;
+            for (_, c) in change.iter().take(2) {
+                let c = *c;
+                eprintln!(
+                    "DIAGCELL {} at ({:.3},{:.3},{:.3}) vol {:.3e} u ({:.3e},{:.3e},{:.3e}) p {:.3e} net {:.3e} abs {:.3e}",
+                    c, g.cell_centroid.x[c], g.cell_centroid.y[c], g.cell_centroid.z[c], g.cell_volume[c],
+                    cur[c][0], cur[c][1], cur[c][2], p[c], net[c], abs[c]
+                );
+                for k in g.cell_ptr[c] as usize..g.cell_ptr[c + 1] as usize {
+                    let (f, is_nb) = foehncraft_kernels::unpack_face(g.cell_faces[k]);
+                    let s = [g.face_area.x[f], g.face_area.y[f], g.face_area.z[f]];
+                    let area = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+                    let xf = [g.face_centroid.x[f], g.face_centroid.y[f], g.face_centroid.z[f]];
+                    let kk = [g.k.x[f], g.k.y[f], g.k.z[f]];
+                    let kn = (kk[0] * kk[0] + kk[1] * kk[1] + kk[2] * kk[2]).sqrt();
+                    let other = if f < g.n_interior {
+                        if is_nb { g.owner[f] as usize } else { g.neighbour[f] as usize }
+                    } else {
+                        usize::MAX
+                    };
+                    let (xo, vo, uo, po) = if other != usize::MAX && other < n {
+                        (
+                            [g.cell_centroid.x[other], g.cell_centroid.y[other], g.cell_centroid.z[other]],
+                            g.cell_volume[other],
+                            cur[other],
+                            p[other],
+                        )
+                    } else {
+                        (xf, 0.0, [0.0; 3], 0.0)
+                    };
+                    let xc = [g.cell_centroid.x[c], g.cell_centroid.y[c], g.cell_centroid.z[c]];
+                    let d = [xo[0] - xc[0], xo[1] - xc[1], xo[2] - xc[2]];
+                    let dl = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                    let sign = if is_nb { -1.0 } else { 1.0 };
+                    let cosang = sign * (d[0] * s[0] + d[1] * s[1] + d[2] * s[2]) / (dl * area);
+                    eprintln!(
+                        "  face {} {} other {} vol {:.3e} area {:.3e} |d| {:.3e} angle {:.1} dgeo {:.3e} |k| {:.3e} flux {:.3e} u_o ({:.2e},{:.2e},{:.2e}) p_o {:.3e} n ({:.2},{:.2},{:.2})",
+                        f,
+                        if f < g.n_interior { "int" } else { "bnd" },
+                        other as i64,
+                        vo,
+                        area,
+                        dl,
+                        cosang.clamp(-1.0, 1.0).acos().to_degrees(),
+                        g.dgeo[f],
+                        kn,
+                        sign * mc[f],
+                        uo[0], uo[1], uo[2],
+                        po,
+                        sign * s[0] / area, sign * s[1] / area, sign * s[2] / area
+                    );
+                }
+            }
+        }
+        *prev = Some(cur);
+        Ok(())
+    }
+
     /// One steady outer iteration; returns the residuals before the solves.
     pub fn iterate(&mut self) -> Result<Residuals> {
         if self.settings.algorithm(false) == Algorithm::Coupled {
@@ -3197,6 +3476,9 @@ impl Flow {
         let scale = self.momentum_assembly(conv, alpha, 1.0, time)?;
         self.dev.sync()?;
         self.timings.momentum_assembly += t.elapsed().as_secs_f64();
+        if std::env::var_os("FOEHN_DIAG").is_some() || std::env::var_os("FOEHN_DC_BOUND").is_some() {
+            self.diag_simplec_factor(alpha)?;
+        }
         let t = Instant::now();
         self.momentum_solve(scale, &mut res)?;
         self.dev.sync()?;
@@ -3221,6 +3503,9 @@ impl Flow {
         self.corrections(self.w.m, s.alpha_p(false))?;
         self.dev.sync()?;
         self.timings.pressure_assembly += t.elapsed().as_secs_f64();
+        if std::env::var_os("FOEHN_DIAG").is_some() {
+            self.diag_after_correction(res.pressure_iterations)?;
+        }
         if !res.finite() {
             self.diverged = Some(res.clone());
             return Err(crate::diag::err(crate::diag::Diagnostic::new(
