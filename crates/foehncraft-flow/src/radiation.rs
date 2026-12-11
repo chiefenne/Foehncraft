@@ -100,6 +100,7 @@
 use crate::case::FlowCase;
 use crate::materials::RegionKind;
 use anyhow::{Result, anyhow};
+use foehncraft_core::exact::ExactSumIter as _;
 use foehncraft_mesh::builder::MeshBuilder;
 use foehncraft_mesh::{Geometry, Mesh};
 use foehncraft_radiation::kdist_table::KdistTable;
@@ -107,6 +108,7 @@ use foehncraft_radiation::wsgg::{self, GreyGas, Mixture, Model};
 use foehncraft_radiation::{Domain, SIGMA, Settings, Wall};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::time::Instant;
 
 /// The boundary of the radiation mesh between a radiating gas and the
@@ -168,6 +170,17 @@ pub struct RadiationSection {
     /// not, the temperatures still move and the window stays at `average`
     /// calls.
     pub balance: f64,
+    /// Rescale the running mean of the absorbed powers before every energy
+    /// solve so that, at the temperatures of the last solve, the gas, walls
+    /// and openings absorb what they emit (BFB-3): the mean of earlier
+    /// calls and the emission linearised about the call temperatures then
+    /// no longer leave a rest in the ledger while the temperatures move
+    /// (a swinging steady run, a reacting flow). The scale is one factor
+    /// for all absorbers (about 1 ± the statistical error); the walls whose
+    /// heat flow is not fixed by a temperature count at their call
+    /// temperature. Off by default.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub conserve: bool,
     /// Emissivity of the walls (boundaries of the mesh of `type = "wall"`
     /// or `"slip-wall"`) that bound a radiating gas, by boundary.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -370,6 +383,7 @@ impl Default for RadiationSection {
             batches: 8,
             tolerance: 1e-3,
             balance: 1e-2,
+            conserve: false,
             emissivity: BTreeMap::new(),
             surroundings: BTreeMap::new(),
             gas: None,
@@ -425,6 +439,25 @@ pub struct RadiationSummary {
     /// Whether the radiation counts as settled for a steady stop: the
     /// window full, `change` below `tolerance`, `imbalance` below `balance`.
     pub settled: bool,
+    /// The volume row `thermal radiation` of the ledger (W: the heat the
+    /// cell sources put into the gas plus what the fixed-temperature walls
+    /// and openings take out; the statistics of the running mean and the
+    /// linearised change of the emission since the last call), averaged
+    /// over the energy solves of the last `interval` × `average` solves or
+    /// the last quarter of the run, whichever is longer (BFB-3). The row of
+    /// the ledger is that of the last solve; when the temperatures swing
+    /// from solve to solve (a swinging steady run), this mean says whether
+    /// the coupling conserves energy over the swing.
+    pub rest_mean: f64,
+    /// What thermal radiation takes out through fixed-temperature walls and
+    /// openings (W), averaged like `rest_mean`.
+    pub out_mean: f64,
+    /// With `conserve`: the factor on the mean absorbed powers of the last
+    /// energy solve (1 without).
+    pub scale: f64,
+    /// With `conserve`: the largest |scale − 1| of the last `interval` ×
+    /// `average` solves or the last quarter of the run (0 without).
+    pub scale_spread: f64,
     /// The WSGG model and the source of its coefficients (RA2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spectral: Option<RadiationGas>,
@@ -531,7 +564,35 @@ pub struct Coupling {
     /// of the radiation mesh.
     mean_cell: Vec<f64>,
     mean_face: Vec<f64>,
+    /// The volume rest of the ledger and what leaves by boundary (W),
+    /// averaged over the energy solves (BFB-3), and the solves in it.
+    rest_mean: f64,
+    out_mean: f64,
+    rest_solves: u64,
+    /// With `conserve`: the rows of the last call at scale 1 and the factor
+    /// of the last solve, with its recent spread (BFB-3).
+    base: Option<ConserveBase>,
+    scale: f64,
+    scale_spread: Vec<f64>,
     summary: RadiationSummary,
+}
+
+/// The sources of the last radiation call at scale 1, each with the part
+/// that is a mean absorbed power (W), for `conserve` (BFB-3): a scale s
+/// turns the part a of a source q into q + (s − 1) a.
+#[derive(Debug, Clone, Default)]
+struct ConserveBase {
+    /// (cell, Q + G T*, G), Q and the absorbed part of Q.
+    rows: Vec<(u32, f64, f64)>,
+    qs: Vec<f64>,
+    rows_a: Vec<f64>,
+    /// (boundary face, h_r, c, Q*), the absorbed part of Q* and the area.
+    walls: Vec<(usize, f64, f64, f64)>,
+    walls_a: Vec<(f64, f64)>,
+    /// What leaves by boundary at scale 1 and its absorbed part.
+    out: BTreeMap<String, (f64, f64)>,
+    /// Σ of the absorbed parts.
+    absorbed: f64,
 }
 
 fn err(msg: String) -> anyhow::Error {
@@ -1214,6 +1275,12 @@ impl Coupling {
             mean_escaped: 0.0,
             mean_cell: vec![0.0; n_cells],
             mean_face: vec![0.0; nb],
+            rest_mean: 0.0,
+            out_mean: 0.0,
+            rest_solves: 0,
+            base: None,
+            scale: 1.0,
+            scale_spread: Vec::new(),
             summary: RadiationSummary::default(),
         }))
     }
@@ -1357,6 +1424,101 @@ impl Coupling {
         &self.summary
     }
 
+    /// `radiation_walls.csv` (BFB-3): per boundary face of the radiation
+    /// mesh that the gas sees (walls, interfaces with non-radiating cells,
+    /// openings; not the mirror planes), the running mean of the absorbed
+    /// power, the emission at the temperatures of the last call and the net
+    /// flux into the surface, in W/m², in the face order of the radiation
+    /// mesh. The net fluxes times the face areas, summed over the faces of a
+    /// group, are the `net` of `walls` in the summary and, for a wall at a
+    /// fixed temperature or an opening, its `thermal radiation` row of the
+    /// ledger (an opening to cold surroundings: what leaves through it, its
+    /// ledger row; the summary counts it as escaped). Only a header before
+    /// the first call.
+    pub(crate) fn walls_csv(&self, case: &str, at: Option<(usize, Option<f64>)>) -> String {
+        let head = "boundary,x,y,z,area,temperature,emissivity,absorbed,emitted,net";
+        let mut csv = crate::csvhead::Header::new("radiation_walls", case, head)
+            .at(at)
+            .block();
+        csv.push_str(head);
+        csv.push('\n');
+        if self.calls == 0 {
+            return csv;
+        }
+        let first = self.mesh.n_interior_faces();
+        for (f, fc) in self.faces.iter().enumerate() {
+            if matches!(fc.role, Role::Mirror) {
+                continue;
+            }
+            let a = self.geo.face_area[first + f];
+            let area = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+            if area <= 0.0 {
+                continue;
+            }
+            let x = self.geo.face_centroid[first + f];
+            // with `conserve` the scale of the last energy solve, so that
+            // the table is what the ledger booked
+            let absorbed = self.scale * self.mean_face[f] / area;
+            let emitted = self.emitted_face[f] / area;
+            let (eps, t, net) = match fc.role {
+                Role::Open { t: 0.0, .. } => (1.0, 0.0, absorbed),
+                Role::Open { t, .. } => (1.0, t, absorbed - emitted),
+                _ => {
+                    let t = if fc.eps > 0.0 {
+                        (emitted / (fc.eps * SIGMA)).max(0.0).powf(0.25)
+                    } else {
+                        0.0
+                    };
+                    (fc.eps, t, absorbed - emitted)
+                }
+            };
+            let _ = writeln!(
+                csv,
+                "{},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e}",
+                self.groups[fc.group as usize],
+                x[0],
+                x[1],
+                x[2],
+                area,
+                t,
+                eps,
+                absorbed,
+                emitted,
+                net
+            );
+        }
+        csv
+    }
+
+    /// The volume rest of the ledger at the temperatures of the last energy
+    /// solve, folded into its mean over the solves (BFB-3): a plain mean
+    /// while it fills, then an exponential mean over the window of
+    /// `interval` × `average` solves or a quarter of the solves made,
+    /// whichever is longer.
+    fn track_rest(&mut self, fe: &mut crate::simplec::Flow) -> Result<()> {
+        let Some(sc) = fe.scalars.as_ref() else {
+            return Ok(());
+        };
+        let dev = fe.dev.as_mut();
+        let Some(t) = sc.temperature(dev)? else {
+            return Ok(());
+        };
+        let Some(total) = sc.energy_radiation_total(&t) else {
+            return Ok(());
+        };
+        let out: f64 = sc.energy_radiation_out().iter().map(|o| o.1).sum();
+        let window = (u64::from(self.section.interval) * u64::from(self.section.average))
+            .max(self.solves / 4)
+            .max(1);
+        self.rest_solves += 1;
+        let w = 1.0 / self.rest_solves.min(window) as f64;
+        self.rest_mean += w * (total + out - self.rest_mean);
+        self.out_mean += w * (out - self.out_mean);
+        self.summary.rest_mean = self.rest_mean;
+        self.summary.out_mean = self.out_mean;
+        Ok(())
+    }
+
     /// Before an energy solve of the energy view `fe` (on the full mesh
     /// `mesh`, `geo`): when a call is due (every `interval` solves, or as
     /// the controller of `max_interval` decides) a radiation call, and the
@@ -1367,8 +1529,96 @@ impl Coupling {
         mesh: &Mesh,
         geo: &Geometry,
     ) -> Result<()> {
+        self.call_if_due(fe, mesh, geo)?;
+        if self.section.conserve {
+            self.rescale(fe)?;
+        }
+        Ok(())
+    }
+
+    /// With `conserve` (BFB-3): the sources of the last call with the mean
+    /// absorbed powers scaled by s, so that at the temperatures of the last
+    /// energy solve the rest of the ledger is nil, s = 1 − rest(1) / Σ
+    /// absorbed. The energy solve then moves the rest only by the change of
+    /// the emission over one solve.
+    fn rescale(&mut self, fe: &mut crate::simplec::Flow) -> Result<()> {
+        let Some(base) = self.base.as_ref() else {
+            return Ok(());
+        };
+        let Some(sc) = fe.scalars.as_mut() else {
+            return Ok(());
+        };
+        let dev = fe.dev.as_mut();
+        let Some(t) = sc.temperature(dev)? else {
+            return Ok(());
+        };
+        // the rest at scale 1 and the temperatures of the last solve (the
+        // walls whose heat flow is not fixed at their call temperature)
+        let rest1 = base
+            .rows
+            .iter()
+            .map(|&(c, q, g)| q - g * t[c as usize])
+            .chain(base.walls.iter().map(|w| w.3))
+            .chain(base.out.values().map(|o| o.0))
+            .exact_sum();
+        let s = if base.absorbed > 0.0 {
+            1.0 - rest1 / base.absorbed
+        } else {
+            1.0
+        };
+        let d = s - 1.0;
+        let rows: Vec<(u32, f64, f64)> = base
+            .rows
+            .iter()
+            .zip(&base.rows_a)
+            .map(|(&(c, q, g), a)| (c, q + d * a, g))
+            .collect();
+        let qs: Vec<f64> = base
+            .qs
+            .iter()
+            .zip(&base.rows_a)
+            .map(|(q, a)| q + d * a)
+            .collect();
+        let walls: Vec<(usize, f64, f64, f64)> = base
+            .walls
+            .iter()
+            .zip(&base.walls_a)
+            .map(|(&(b, h, c, q), &(a, ar))| (b, h, c + d * a / ar, q + d * a))
+            .collect();
+        let out: Vec<(String, f64)> = base
+            .out
+            .iter()
+            .map(|(k, (v, a))| (k.clone(), v + d * a))
+            .collect();
+        sc.set_energy_radiation(dev, Some((rows, qs)))?;
+        sc.set_energy_radiation_walls(walls);
+        sc.set_energy_radiation_out(out);
+        self.scale = s;
+        let window = (u64::from(self.section.interval) * u64::from(self.section.average))
+            .max(self.solves / 4)
+            .max(1) as usize;
+        self.scale_spread.push(d.abs());
+        if self.scale_spread.len() > window {
+            let cut = self.scale_spread.len() - window;
+            self.scale_spread.drain(..cut);
+        }
+        self.summary.scale = s;
+        self.summary.scale_spread = self.scale_spread.iter().fold(0.0, |m: f64, x| m.max(*x));
+        Ok(())
+    }
+
+    /// The radiation call of [`Self::update`], when one is due.
+    fn call_if_due(
+        &mut self,
+        fe: &mut crate::simplec::Flow,
+        mesh: &Mesh,
+        geo: &Geometry,
+    ) -> Result<()> {
         let k = self.solves;
         self.solves += 1;
+        if self.calls > 0 {
+            self.track_rest(fe)?;
+        }
         let since = k - self.last_call;
         let first = self.calls == 0;
         if !first && since < u64::from(self.section.interval) {
@@ -1651,6 +1901,52 @@ impl Coupling {
             rows.push((cell, q + g * tc, g));
             qs.push(q);
         }
+        if self.section.conserve {
+            // the absorbed part of every source, in the order of the rows
+            let mut rows_a: Vec<f64> = Vec::with_capacity(rows.len());
+            for (c, _) in self.cell.iter().enumerate() {
+                let g = 16.0 * kap[c] * SIGMA * t3(t_sub[c]) * self.geo.cell_volume[c];
+                if net_cell[c] != 0.0 || g != 0.0 {
+                    rows_a.push(self.mean_cell[c]);
+                }
+            }
+            let mut walls_a = Vec::new();
+            let mut out_a: BTreeMap<String, f64> = BTreeMap::new();
+            for (f, fc) in self.faces.iter().enumerate() {
+                match fc.role {
+                    Role::Interface { .. } => rows_a.push(self.mean_face[f]),
+                    Role::Wall { fixed: false, .. } => walls_a.push((self.mean_face[f], area(f))),
+                    Role::Wall { fixed: true, bface } | Role::Open { bface, .. } => {
+                        let name = &mesh.boundaries[mesh
+                            .boundary_of(ni + bface as usize)
+                            .expect("a boundary face")]
+                        .name;
+                        *out_a.entry(name.clone()).or_insert(0.0) += self.mean_face[f];
+                    }
+                    Role::Mirror => {}
+                }
+            }
+            debug_assert_eq!(rows_a.len(), rows.len());
+            // the order of `walls` is that of the faces until the setter
+            // sorts it, so keep the pairs together
+            let absorbed = rows_a
+                .iter()
+                .chain(walls_a.iter().map(|w| &w.0))
+                .sum::<f64>()
+                + out_a.values().sum::<f64>();
+            self.base = Some(ConserveBase {
+                rows: rows.clone(),
+                qs: qs.clone(),
+                rows_a,
+                walls: walls.clone(),
+                walls_a,
+                out: out
+                    .iter()
+                    .map(|(k, v)| (k.clone(), (*v, out_a.get(k).copied().unwrap_or(0.0))))
+                    .collect(),
+                absorbed,
+            });
+        }
         sc.set_energy_radiation(dev, Some((rows, qs)))?;
         sc.set_energy_radiation_walls(walls);
         sc.set_energy_radiation_out(out.into_iter().collect());
@@ -1773,6 +2069,10 @@ impl Coupling {
             settled: self.calls >= self.since + u64::from(self.section.average).max(2)
                 && self.change < self.section.tolerance
                 && self.imbalance < self.section.balance,
+            rest_mean: self.rest_mean,
+            scale: self.scale,
+            scale_spread: self.scale_spread.iter().fold(0.0, |m: f64, x| m.max(*x)),
+            out_mean: self.out_mean,
             spectral: self
                 .wsgg
                 .as_ref()

@@ -18,6 +18,7 @@ Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bu
 | 393c | [Use spectral groups when a hot gas radiates through cold gas (multi-group FSCK)](#kdist-multigroup) |
 | 406r | [Let the gas of a case without solid regions radiate: walls with their emissivity and thermal condition](#radiation-single-fluid) |
 | 406s | [Let WSGG follow the local H₂O and CO₂ of every cell](#radiation-local-wsgg) |
+| 406t | [Let a reacting furnace radiate to its walls](#furnace-radiation) |
 
 ---
 
@@ -311,7 +312,12 @@ or accept the larger error. In the thermal account of the ledger, the rows
 `thermal radiation` per boundary show what radiation takes out through
 openings and into fixed-temperature walls; the volume row of the same name
 holds the rest (statistics of the mean and the linearised change since
-the last call).
+the last call). When the temperatures swing from one iteration to the
+next (a steady run of a swinging flame), that rest swings with them; its
+mean over the solves is `rest_mean` in `result.json` (W), against
+`out_mean`, what the walls and openings take out (406t). `conserve =
+true` scales the mean absorbed powers before every energy solve so that
+this rest is nil at the temperatures of the last solve (406t).
 
 **Choosing.** `error = 0.01` and `max_interval` of 50 to 200 solves suit
 most steady and frozen-flow runs. For a transient run with few outer
@@ -938,3 +944,83 @@ python3 tools/check/radiation_local_wsgg.py   # tests, uniform bit for bit, loca
 ```
 
 [↑ back to top](#thermal-radiation)
+
+<a id="furnace-radiation"></a>
+## 406t. Let a reacting furnace radiate to its walls
+
+**When.** A case with reacting flows whose walls take most of their heat
+by radiation: a furnace or a boiler, where the gas would stay far too hot
+without it (step 35, BFB-3).
+
+```toml
+[radiation]
+regions = ["fluid"]
+bundles = 200000
+interval = 10                       # a call every 10 iterations
+average = 10                        # the mean over at least 10 calls
+conserve = true                     # absorbed = emitted at every energy solve
+emissivity = { wall_left = 0.8, wall_right = 0.8 }   # every wall the gas sees
+# what each inlet and outlet opens to (black at that temperature):
+surroundings = { bed = 1123.15, air_left = 473.15, air_right = 473.15, exit = 773.15 }
+
+[radiation.gas]
+model = "wsgg"
+coefficients = "bordbar2014"
+composition = "local"               # the H2O and CO2 of every cell (recipe 406s)
+```
+
+**The walls.** A wall at a fixed temperature (`[boundary.<name>.energy]
+temperature`, a membrane wall) takes its radiation out of the domain; a
+convective, flux or adiabatic wall carries it in its own surface balance
+(recipe 406r). Give every wall the gas sees an emissivity, or the case
+stops with RAD001.
+
+**The openings.** Without `surroundings` an inlet or outlet looks into
+surroundings at 0 K and the gas loses its radiation there. A bed surface
+is a black opening at the bed temperature; an air slot at the air
+temperature; a furnace exit at the temperature of what lies behind it
+(here the tube banks of the next pass).
+
+**What to read.**
+* `radiation_walls.csv`: per wall face the absorbed, emitted and net
+  radiation (W/m²) along the walls; the net times the area, summed over a
+  boundary, is that boundary's `thermal radiation` row of the ledger.
+* `wall_<name>.csv` (`[output] wall_csv = true`): the convective flux
+  (`temperature_flux`, into the fluid) beside it.
+* `result.json` → `solves[-1].balance.first_law`: the rows `thermal
+  radiation` per wall and opening, and the volume row with the rest;
+  `solves[-1].radiation`: `rest_mean` and `out_mean`, that rest averaged
+  over the solves against what the walls and openings take out.
+
+**A swinging steady run.** The eddy dissipation model swings the heat
+release by about ±2 % between iterations, and the gas emission swings
+with it. The absorbed powers are a running mean of the calls while the
+emission follows the temperatures, so the radiation the gas gives off and
+what the gas and the walls take differ: by about 1 % averaged over the
+iterations with the eddy dissipation model, 4 % with the eddy dissipation
+concept, whose heat release drifts slowly. `conserve = true` scales the
+mean absorbed powers by one factor before every energy solve, so that at
+the temperatures of the last solve they add up to the emission; the gap
+that is left is the change of the emission over one iteration, and it
+averages out (0.2 % in gallery 406t). The factor stays within the noise of
+the mean (`scale`, `scale_spread` in `solves[-1].radiation`: about 1 ±
+0.01). A call at every second iteration does not close the gap. Judge the
+mean (`rest_mean`), the heat release over many iterations
+(`chemistry.csv`) and the monitored quantities, not one iteration. Watch
+the exit temperature and the heat of each side wall with `[[monitor]]`
+tables.
+
+**Symmetric furnaces tip.** A plume between two opposed rows of air jets
+can lean to either side: the noise of the bundles picks one after 1000 to
+2000 iterations (a lopsided start does the same without radiation). Both
+sides give the same totals; run 4000 iterations and compare the side
+walls before reading a profile.
+
+**The case** (gallery 406t):
+
+```
+target/release/foehn flow examples/cases/flow/furnace_staged_reacting_radiation.toml --out output/furnace_radiation
+python3 tools/check/furnace_radiation.py   # with and without radiation, the ledger, the picture
+```
+
+[Gallery 406t](../gallery/species.md#furnace-radiation) · [↑ back to top](#thermal-radiation)

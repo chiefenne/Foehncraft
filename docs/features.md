@@ -441,6 +441,17 @@ validated range, one mesh only, …) in its report and its JSON result.
   `result.json`; a cell without them is transparent. `uniform` stays the
   default, bit for bit. A layered slab matches the exact sum of grey gases
   to 1 % ([gallery 406s](gallery/radiation.md#radiation-local-wsgg)).
+- **A reacting furnace with radiation (BFB-3).** The staged furnace of
+  BFB-2c with local-composition WSGG and membrane walls of emissivity 0.8:
+  the exit gas 439 K cooler than without radiation, 41 % of the heat
+  release into the walls, 95 % of it by radiation. `[radiation] conserve =
+  true` scales the mean absorbed powers before every energy solve so that
+  the gas, walls and openings take what the gas emits, also while the
+  temperatures swing (0.18 % averaged over the run against 0.9 % without).
+  `radiation_walls.csv` gives the absorbed, emitted and net radiation of
+  every wall face; `result.json` → `radiation.rest_mean` the radiation row
+  of the ledger averaged over the solves
+  ([gallery 406t](gallery/species.md#furnace-radiation)).
 - **Cost control of coupled radiation (RA1).** `[radiation] error` sets
   the bundles of each call from a target statistical error of the running
   mean, and `max_interval` calls the radiation only when the emission has

@@ -135,6 +135,9 @@ FLOW = {
         "sajben_diffuser",
         # an under-expanded jet started from still air (step 33, stages AS9a and AS9b; thirteen minutes)
         "underexpanded_jet_start",
+        # the reacting staged furnace with radiation, WSGG of the local
+        # composition (step 35, BFB-3; 4000 iterations, about ten minutes)
+        "furnace_staged_reacting_radiation",
         # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3);
         # wall boiling in the Bartolomei tube (MP4)
         "vof_dam_break", "vof_scriven", "vof_film_boiling",

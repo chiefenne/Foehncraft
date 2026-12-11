@@ -4546,6 +4546,14 @@ fn run_one<F: FnMut(&str)>(
                 Some((tr.clock.step, Some(tr.clock.time))),
             )?,
         }
+        if lead {
+            crate::case::write_radiation_walls(
+                &case,
+                out,
+                &fl,
+                Some((tr.clock.step, Some(tr.clock.time))),
+            )?;
+        }
         let ff = out.join("fields.vtkhdf");
         if let Some(se) = series.as_mut()
             && ff.exists()

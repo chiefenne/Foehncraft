@@ -1045,7 +1045,7 @@ pub fn radiation_summary(fl: &crate::simplec::Flow) -> Option<crate::radiation::
 
 /// The radiation of a case: that of the energy view of a conjugate case,
 /// or that on the flow's own mesh (BFB-3a).
-fn radiation_of(fl: &crate::simplec::Flow) -> Option<&crate::radiation::Coupling> {
+pub(crate) fn radiation_of(fl: &crate::simplec::Flow) -> Option<&crate::radiation::Coupling> {
     match fl.cht.as_deref() {
         Some(c) => c.radiation.as_deref(),
         None => fl.radiation.as_deref().map(|r| &r.coupling),

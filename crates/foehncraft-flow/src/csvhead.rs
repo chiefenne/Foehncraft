@@ -1224,6 +1224,46 @@ const TOPOLOGY: &[Rule] = &[
     ("stage", "-", "Stage", "monitor"),
 ];
 
+/// `radiation_walls.csv` (BFB-3): the radiation of every boundary face the
+/// radiating gas sees, from the running mean of the last call.
+const RADIATION_WALLS: &[Rule] = &[
+    ("boundary", "", "Boundary (wall group) name", "index"),
+    ("x", "m", "Face centroid x", "geometry"),
+    ("y", "m", "Face centroid y", "geometry"),
+    ("z", "m", "Face centroid z", "geometry"),
+    ("area", "m²", "Face area", "geometry"),
+    (
+        "temperature",
+        "K",
+        "Surface temperature at the last call (of the surroundings for an opening)",
+        "radiation",
+    ),
+    (
+        "emissivity",
+        "-",
+        "Emissivity (1 for an opening)",
+        "radiation",
+    ),
+    (
+        "absorbed",
+        "W/m²",
+        "Absorbed radiation, running mean (for an opening: what passes out through it)",
+        "radiation",
+    ),
+    (
+        "emitted",
+        "W/m²",
+        "Emitted radiation at the temperature of the last call",
+        "radiation",
+    ),
+    (
+        "net",
+        "W/m²",
+        "Net radiation into the surface, absorbed minus emitted (out of the gas)",
+        "radiation",
+    ),
+];
+
 /// `monitors.csv` (D425 part 3): the index columns; the monitor columns
 /// are described by [`crate::monitors::Monitors::columns`].
 const MONITORS: &[Rule] = &[INDEX_ITERATION, INDEX_STEP, TIME];
@@ -1255,6 +1295,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "circuit" => vec![CIRCUIT],
         "topology" => vec![TOPOLOGY],
         "monitors" => vec![MONITORS],
+        "radiation_walls" => vec![RADIATION_WALLS],
         _ => Vec::new(),
     }
 }
@@ -1286,6 +1327,7 @@ pub const KINDS: &[&str] = &[
     "circuit",
     "topology",
     "monitors",
+    "radiation_walls",
 ];
 
 /// Matches `name` against the glob `pat` (`*`: any text, shortest first);

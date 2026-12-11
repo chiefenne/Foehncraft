@@ -4696,6 +4696,9 @@ pub fn run_steered(
                 )?,
                 _ => {}
             }
+            if lead {
+                write_radiation_walls(&case, out, &fl, Some((iters, None)))?;
+            }
             if let Some(r) = &reference {
                 write_reference_svg(out, name, r)?;
             }
@@ -5849,6 +5852,23 @@ pub(crate) fn case_name(case: &FlowCase) -> String {
 /// the run advances, the iteration or step and time of the state it holds,
 /// and `[columns]`, one entry per column of the CSV `header` row) written
 /// by [`crate::csvhead`]. The header row itself is not part of it.
+/// `radiation_walls.csv` of a case with `[radiation]` (BFB-3): the
+/// radiative flux of every surface the gas sees, from the last call.
+pub(crate) fn write_radiation_walls(
+    case: &FlowCase,
+    out: &Path,
+    fl: &crate::simplec::Flow,
+    at: Option<(usize, Option<f64>)>,
+) -> Result<()> {
+    if let Some(r) = crate::cht::radiation_of(fl) {
+        std::fs::write(
+            out.join("radiation_walls.csv"),
+            r.walls_csv(&case_name(case), at),
+        )?;
+    }
+    Ok(())
+}
+
 pub(crate) fn csv_preamble(
     kind: &str,
     case: &str,

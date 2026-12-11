@@ -20,6 +20,7 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | 406d | [A solid fuel as a gas: the surrogate of a generic refuse-derived fuel and the gas at the bed surface](#fuel-surrogate) | BFB-2a (D464) | `foehn fuel surrogate`, tool `fuel.surrogate`, `[fuel.measured]`, `[fuel.assumed] volatiles`, `ratios`, `[bed.measured]`, `[bed.assumed]`, `--toml` (FUE001) |
 | 406e | [Global mechanisms for the gas of a solid fuel against GRI-Mech 3.0](#fuel-gas-mechanisms) | BFB-2b (D461) | `foehn chemistry compare`, tool `chemistry.compare`, `[compare]`, `[compare.check]`; mechanisms `westbrook-dryer-oxy`, `jones-lindstedt-oxy`, `westbrook-dryer-oxy-h2` |
 | 406g | [A staged furnace burns the gas of a solid fuel](#furnace-reacting) | BFB-2c | the bed stream as a `mass-flow-inlet` with variable density, `[chemistry] interaction = "edm"` (and `edc`, `pasr`) over the fuel surrogate |
+| 406t | [The reacting furnace radiates to its membrane walls](#furnace-radiation) | BFB-3 (D460) | `[radiation]` with `[radiation.gas] composition = "local"`, `emissivity`, `surroundings` of the bed and the openings, `conserve = true`, `radiation_walls.csv`, `tools/check/furnace_radiation.py` |
 
 ---
 
@@ -1491,7 +1492,7 @@ Above the secondary air, the jets of 5 m/s reach about a metre into the furnace,
 
 Limitations:
 * **2D slice:** opposed slots, no discrete nozzles.
-* **No radiation yet:** the local-composition WSGG of BFB-3c is the next run.
+* **No radiation:** the walls take heat by convection only; [gallery 406t](#furnace-radiation) adds radiation.
 * **Preset bed:** what burns in the bed is assumed (gallery 406d); BFB-6a computes it.
 * **Bed turbulence assumed:** the inlet's turbulence intensity and length scale are a modelling choice that the result depends on.
 * **Steady RANS of a swinging plume:** judge the means, not one iteration.
@@ -1508,4 +1509,52 @@ python3 -m tools.plot.fuel_gas models docs/figures/gallery EDM=output/furnace_ed
 ```
 
 [Recipe 406g](../recipes/species.md#furnace-reacting) · [↑ back to top](#species-and-reacting-flows)
+
+<a id="furnace-radiation"></a>
+## 406t. The reacting furnace radiates to its membrane walls
+
+<img src="../figures/gallery/furnace_reacting_radiation.png" alt="Four maps of the furnace freeboard 6 m wide and 20 m high and one line chart. Temperature without radiation: a plume above 1600 degrees Celsius from the secondary air at 3 m to the top, about 1500 degrees at the exit. Temperature with radiation: the same plume cooler and leaning to the right, the upper furnace at 900 to 1200 degrees, the white 850 degree line reaching up to 10 m beside the walls. Heat release with radiation on a scale of 0 to 0.5 MW per cubic metre: the bed gas below the secondary air, sheets where the air jets meet it, the plume edges up to 13 m. The H2O plus CO2 mole fraction the gas radiates by: 0.3 in the bed gas and the plume, near zero in the air beside the walls below 8 m. The chart: the net radiation into each membrane wall, 80 to 97 kW per square metre beside the bed gas, 50 to 65 below the tertiary air and 60 to 90 above, the right wall higher; convection below 10 kW per square metre, close to the convection without radiation." width="800" height="456">
+
+The furnace of [gallery 406g](#furnace-reacting) with thermal radiation (step 35, [BFB-3](../requirements/step35-solid-fuels-fluidized-beds.md)): the first case of Foehncraft that joins reacting flows and radiation. It is the same generic 2D slice (6 m wide, 20 m high, 1 m deep, no plant modelled), with:
+* **Gas:** Monte Carlo radiation on the flow's own mesh (BFB-3a), the weighted sum of grey gases of Bordbar et al. (2014) from the H₂O and CO₂ of every cell (BFB-3c, gallery 406s), 200 000 bundles every 10 iterations.
+* **Walls:** membrane walls at 300 °C with emissivity 0.8; their radiation leaves the domain through the ledger row `thermal radiation` of each wall.
+* **Openings:** the bed surface is black at the bed temperature of 850 °C, the air slots at 200 °C, the exit at 500 °C (what lies behind it).
+* **Coupling:** `conserve = true` (below).
+
+| Furnace (EDM, 4000 iterations, five minutes on 2 threads) | without radiation | with radiation |
+|---|---|---|
+| heat release, mean of the last 1000 iterations | 6.894 MW (±0.12) | 6.893 MW (±0.15) |
+| exit temperature (mass-weighted) | 1511 °C | 1072 °C, 439 K cooler |
+| heat into the membrane walls | 0.21 MW, convection | 2.80 MW = 41 % of the heat release: 2.67 MW radiation (95 %), 0.13 MW convection |
+| radiation out of the exit; into the air slots | | 0.44 MW; 0.07 MW |
+| radiation from the bed surface into the gas, net | | 0.03 MW |
+| exit CO, O₂ (mass fractions) | 1.1·10⁻⁴, 0.069 | 1.2·10⁻⁴, 0.068 |
+| mean age; time above 850 °C | 6.0 s; 4.0 s | 7.4 s; 5.0 s |
+| first-law balance (last iteration) | 0.19 % | 0.7 % (the swing of one iteration) |
+| radiation the gas gives off minus what the surfaces take, mean over the iterations | | 0.18 % of 3.19 MW (band 0.5 %) |
+
+The gas gives up 2.7 MW to the walls instead of 0.2 MW, so it leaves 439 K cooler; the cooler gas is denser and stays longer (7.4 s), and longer above 850 °C (5.0 s against 4.0 s). The wall flux is highest beside the hot bed gas (80 to 97 kW/m²), falls in front of the cool air pockets between the secondary and the tertiary air, and rises again beside the plume. Convection hardly changes: the walls stay at 300 °C and the gas beside them is cool air in both runs. The heat release and the burnout do not change: what radiates away is heat already released.
+
+**A coupling that conserves energy.** The absorbed powers of the radiation calls are a running mean (the noise of one call falls with the window), while the emission follows the temperatures of every iteration, linearised about those of the last call. In a run whose temperatures do not move this closes. The eddy dissipation model swings the heat release by ±2 % with a period of 10 to 20 iterations, and the gas emission swings with it. Averaged over the iterations the gas then gave off 0.9 % more than the gas and the surfaces took, and with the eddy dissipation concept, whose heat release drifts slowly (below), 4.4 %. A call at every second iteration did not change this (1.1 %). The new key `[radiation] conserve = true` scales the mean absorbed powers by one factor before every energy solve, so that at the temperatures of the last solve they add up to the emission; what is left is the change of the emission over one iteration, which averages out: 0.18 % over the run, against the band of 0.5 % set before the run. The factor stayed within 1 ± 0.009 (`scale`, `scale_spread` in `result.json`). The key is off by default; without it the coupling computes exactly what it did before.
+
+**The plume tips.** Between the two opposed rows of air jets the plume can lean to either side. The noise of the bundles tips it after about 1500 iterations (here to the right: the right wall takes 1.47 MW of radiation, the left 1.19 MW). Two runs with different bundles tipped to opposite sides with the same totals within 0.3 %, and the case without radiation tips too when it starts lopsided. Judge the totals, or both walls together, not one side.
+
+**With the eddy dissipation concept.** The same case with EDC over `jones-lindstedt-4` (overrides of recipe 406g, 2000 iterations, 24 minutes on 2 threads, before `conserve`) gives a cooler exit, 910 °C, with 2.47 MW of radiation into the walls. Its heat release oscillates by ±0.25 MW over about 175 iterations, which the run without radiation did not do (±0.1 %). It is a reference, not part of the check.
+
+Limitations:
+* **2D slice:** opposed slots, no discrete nozzles; the bistable plume is partly a product of the slice.
+* **Grey walls, no soot, no particles:** ash and fuel particles would add to the radiation of the gas (BFB-7).
+* **Preset bed:** the bed surface is a black opening at a preset temperature (BFB-6a computes the bed).
+* **Not compared with a furnace:** no measured wall fluxes or exit temperature (D468).
+* **Steady RANS of a swinging plume:** judge the means over the iterations, not one iteration.
+* **Not on ranks:** chemistry, gravity and radiation do not run on ranks yet.
+
+```sh
+target/release/foehn flow examples/cases/flow/furnace_staged_reacting.toml --set output.wall_csv=true --out output/furnace_edm
+target/release/foehn flow examples/cases/flow/furnace_staged_reacting_radiation.toml --out output/furnace_radiation
+python3 -m tools.plot.furnace_radiation docs/figures/gallery output/furnace_edm output/furnace_radiation
+python3 tools/check/furnace_radiation.py
+```
+
+[Recipe 406t](../recipes/radiation.md#furnace-radiation) · [↑ back to top](#species-and-reacting-flows)
 

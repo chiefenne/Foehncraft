@@ -3284,10 +3284,33 @@ gaps = [
   "the eddy dissipation model burns the premixed bed gas at the mixing rate of the assumed bed turbulence (TI 0.1, L 0.3 m), not by its kinetics: 60 % of the CH4 left at 2.5 m against 14 to 19 % with EDC and PaSR, 2 to 5 % of the heat release moved above the secondary air (a known flaw of the model for premixed gas)",
   "the exit CO depends on C_mix of the partially stirred reactor by a factor of 15 (0.1: 1.1e-4, 0.5: 1.6e-3): no measured furnace data to set it (D468: plant data stay internal)",
   "the EDC and PaSR reference runs are not part of the check (35 and 48 min in the cloud); their cell reactors fail in 6 and 21 of 3840 cells per update (CHM004), and they rest on jones-lindstedt-4, whose CO burnout is 3 to 50 times faster than GRI-Mech 3.0",
-  "no radiation yet (local WSGG of BFB-3c is the next run), so the exit gas is far too hot (1512 °C)",
+  "without radiation the exit gas is far too hot (1512 °C); with radiation see radiation.reacting_furnace (BFB-3, 1072 °C)",
   "2D slice with opposed slots; the heat release swings ±2 % between iterations about a steady mean (steady RANS of a swinging plume)",
   "the bed is preset (temperature, burnt fractions); no measured furnace data (D468: plant data stay internal)",
   "not on ranks (chemistry and gravity refused)",
+]
+
+[[feature]]
+id = "radiation.reacting_furnace"
+area = "Radiation"
+title = "A reacting furnace radiates to its walls: Monte Carlo radiation with local WSGG beside reacting flows, membrane walls and black openings, an energy-conserving coupling and a per-face wall table (step 35, BFB-3)"
+switch = "[radiation] with [radiation.gas] composition = \"local\", emissivity, surroundings, conserve = true; [chemistry] interaction = \"edm\"; output radiation_walls.csv"
+decisions = ["D460", "D459", "D461", "D457"]
+model = true
+evidence = [
+  { kind = "consistency", case = "furnace_staged_reacting_radiation", what = "generic 6 m x 20 m freeboard (2D), EDM, 4000 iterations in 5 min on 2 threads: radiation the gas gives off minus what the gas and surfaces take, averaged over the energy solves, 0.18 % of 3.19 MW (band 0.5 %, set before the run; 0.9 % without conserve), every call's bundles closed, first law 0.7 % at the last iteration (EDM swing), inlet mass flows to round-off (tools/check/furnace_radiation.py, run 12-11)", doc = "docs/gallery/species.md#furnace-radiation" },
+  { kind = "consistency", case = "furnace_staged_reacting_radiation", what = "radiation_walls.csv: the net flux times the area of every face, summed over each boundary, equals its ledger row thermal radiation to 1e-9 (5e-16)" },
+  { kind = "consistency", case = "furnace_staged_reacting_radiation", what = "against the same furnace without radiation: exit 439 K cooler (1072 against 1511 °C), membrane walls 2.80 MW = 41 % of the heat release (sanity band 30 to 60 %), 95 % of it radiation (band > 80 %), convection 0.13 against 0.21 MW; heat release unchanged (6.893 against 6.894 MW, mean of the last 1000 iterations)", doc = "docs/gallery/species.md#furnace-radiation" },
+  { kind = "consistency", run = "furnace_staged_reacting_radiation with EDC over jones-lindstedt-4, 2000 iterations, 24 min on 2 threads, before conserve (run 12-11)", what = "exit 910 °C, 2.47 MW radiation into the walls; the heat release oscillates by ±0.25 MW over about 175 iterations (±0.1 % without radiation); radiation rest averaged 4.4 % without conserve", doc = "docs/gallery/species.md#furnace-radiation" },
+]
+gaps = [
+  "no measured furnace data (wall fluxes, exit temperature): D468, plant data stay internal",
+  "2D slice with opposed slots: the plume is bistable, the noise of the bundles tips it left or right after about 1500 iterations (the totals agree within 0.3 %, the side walls differ by 20 %)",
+  "the EDM swings the heat release by ±2 %, so the ledger at one iteration is open by up to a few per cent; only the mean over the iterations is judged",
+  "conserve scales all absorbed powers by one factor (within 1 ± 0.01 here); the walls whose heat flow is not fixed by a temperature count at their call temperature in the scale; off by default",
+  "EDC with radiation oscillates slowly and was not rerun with conserve; not part of the check",
+  "no soot, no particle radiation; grey walls; bed a black opening at a preset temperature",
+  "not on ranks (chemistry, gravity and radiation refused)",
 ]
 
 [[feature]]

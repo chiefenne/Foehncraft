@@ -5,7 +5,8 @@ answered by the maintainer on 2026-12-10, each with the recommended option.
 Every stage starts only on the maintainer's go. Built on the integration
 branch: BFB-1 (gallery furnace-age-bfb1), BFB-3a and BFB-3c (gallery 406r,
 406s), BFB-2a, BFB-2b and BFB-2c with the eddy dissipation model (gallery
-406d, 406e, 406g; section 3a).
+406d, 406e, 406g; section 3a), and the reacting furnace with local-WSGG
+radiation (gallery 406t; section 3b).
 
 Scope: a general-purpose solid fuel capability (drying, devolatilisation,
 char oxidation, ash; reduced-order beds; reacting solid parcels; particle
@@ -144,8 +145,35 @@ First builds (D459): two threads in parallel, BFB-1 and BFB-3a/3c.
   constant moves the burnout more than the closure does; measured furnace
   CO is needed to set it. Found and fixed: mass-flow inlets
   with the low-Mach variable density took the start density (2.4 times the
-  air flow). Open: the local-WSGG radiation run, a 3D furnace with nozzles,
-  a computed bed (BFB-6a).
+  air flow). Open: a 3D furnace with nozzles, a computed bed (BFB-6a).
+
+### 3b. BFB-3: the reacting furnace radiates (2026-12-11)
+
+- **Case:** the furnace of BFB-2c with `[radiation]`, WSGG (Bordbar 2014)
+  of the local H₂O and CO₂, membrane walls at 300 °C with ε = 0.8, the bed
+  surface a black opening at 850 °C, the air slots at 200 °C, the exit at
+  500 °C (gallery 406t).
+- **Result (EDM):** the exit is about 430 K cooler than without radiation
+  (about 1070 against 1511 °C); the walls take 2.8 to 2.9 MW, about 41 % of
+  the heat release, 95 % of it by radiation (0.21 MW by convection
+  without); the exit opening takes 0.43 to 0.46 MW. New output
+  `radiation_walls.csv` (per wall face, absorbed, emitted and net).
+- **Found and fixed:** the running mean of the absorbed powers with the
+  emission linearised about the call temperatures does not conserve
+  energy while the temperatures move. With the swinging EDM the gas gave
+  off 0.9 % more than the surfaces took, averaged over the iterations; with
+  the slowly drifting EDC, 4.4 %. The new key `[radiation] conserve = true`
+  scales the mean absorbed powers before every energy solve to the
+  emission of the last solve: 0.2 % with the EDM (band 0.5 %, set before
+  the run). Off by default (existing cases unchanged).
+- **Found:** the plume between the opposed slots is bistable; the noise of
+  the bundles tips it to either side after about 1500 iterations (a
+  lopsided start does so without radiation), with the same totals within
+  0.3 %. EDC with radiation (2000 iterations, 24 minutes) gives a cooler
+  exit (910 °C) and a heat release that oscillates by ±0.25 MW over about
+  175 iterations; it is a reference, not part of the check.
+- **Open:** comparison with measured furnace data (D468), a 3D furnace,
+  radiation on ranks.
 
 ## 4. Conservation
 
