@@ -2618,6 +2618,14 @@ pub(crate) fn report_remediation<F: FnMut(&str)>(
     warnings: &mut Vec<diag::Diagnostic>,
 ) -> Option<crate::simplec::RemediationReport> {
     let r = &fl.remediation;
+    if r.wall_cells > 0 {
+        lg.line(&format!(
+            "Gauss pressure gradient (D478): {} boundary cells take their wall and inlet pressure \
+             as the cell value (feedback of the extrapolated pressure at least {})",
+            r.wall_cells,
+            crate::simplec::WALL_FEEDBACK_LIMIT
+        ));
+    }
     if r.skewed_faces == 0 {
         return None;
     }
@@ -6381,6 +6389,14 @@ impl FlowReport {
                         )
                     }
                 );
+                if r.wall_cells > 0 {
+                    let _ = writeln!(
+                        s,
+                        "The Gauss pressure gradient takes the wall and inlet pressure of {} boundary cells as the cell value (D478): there the extrapolated pressure would feed back on the gradient by a factor of at least {}.",
+                        r.wall_cells,
+                        crate::simplec::WALL_FEEDBACK_LIMIT
+                    );
+                }
             }
         }
         for v in &self.solves {

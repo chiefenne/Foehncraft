@@ -154,13 +154,15 @@ id = "mesh.quality-remediation"
 area = "Meshes"
 title = "Quality report and automatic remediation of skewed cells"
 switch = 'solver.remediation = "auto"'
-decisions = ["D50"]
+decisions = ["D50", "D478"]
 evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/quality.rs::the_bounded_face_velocity_is_exact_for_a_linear_field_and_bounded_on_skewed_faces", what = "bounded face velocity exact for a linear field" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/quality.rs::the_wall_feedback_is_one_half_on_hexahedra_three_quarters_on_tetrahedra_and_one_with_few_inner_faces", what = "feedback of the extrapolated wall pressure on the Gauss gradient: 1/2, 3/4 and 1 as derived (D478)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/quality.rs::the_lagged_gauss_gradient_settles_once_strong_wall_feedback_takes_the_cell_value", what = "with the wall pressure as the cell value where the feedback is 0.8 or more, the lagged Gauss gradient forgets its start (D478)" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/quality.rs::the_gauss_weights_give_the_exact_gradient_of_a_linear_field_without_skewness", what = "Gauss gradient exact for a linear field" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/quality.rs::raw_gmsh_tetrahedra_converge_with_the_remediation", what = "raw Gmsh tetrahedra converge with it and fail without it" },
 ]
-gaps = ["no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)"]
+gaps = ["no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)", "the divergence that D478 cures was seen only on a confidential industrial polyhedral mesh; no public mesh with a feedback above 1 reproduces it in a flow run yet"]
 
 [[feature]]
 id = "mesh.operator-check"

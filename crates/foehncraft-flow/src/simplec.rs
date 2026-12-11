@@ -89,7 +89,10 @@ pub enum PressureGradient {
     /// interior faces and the boundary pressure on boundary faces. Robust on
     /// tetrahedra with skewed faces, where least squares can make the steady
     /// iteration diverge; exact for a linear pressure only where faces are
-    /// not skewed.
+    /// not skewed. The wall and inlet pressure, extrapolated with the
+    /// gradient of the last iteration, is the cell value in the cells where
+    /// that extrapolation would feed back on the gradient by
+    /// [`WALL_FEEDBACK_LIMIT`] or more ([`wall_feedback`], D478).
     Gauss,
 }
 
@@ -219,6 +222,11 @@ pub struct RemediationReport {
     /// Changes of the schemes, `key: old -> new`; empty with
     /// `remediation = "off"` or when the case already uses them.
     pub changes: Vec<String>,
+    /// Boundary cells whose wall and inlet pressure the Gauss pressure
+    /// gradient takes as the cell value (D478): the feedback of the
+    /// extrapolated pressure, [`wall_feedback`], is at least
+    /// [`WALL_FEEDBACK_LIMIT`] there. Zero with the least-squares gradient.
+    pub wall_cells: usize,
 }
 
 /// Face skewness (D50, as the mesh quality report): the distance between
@@ -337,6 +345,96 @@ pub fn gauss_weights(d: &Discretisation) -> Soa3 {
     }
     out
 }
+
+/// The feedback of the extrapolated boundary pressure on the Gauss pressure
+/// gradient (D478), per cell. With the boundary value
+/// p_b = p_P + ∇p_P·r_b of the last iteration (`PB_EXTRAPOLATE`: walls,
+/// velocity inlets, symmetry planes), the Gauss gradient of the next one is
+/// g' = A + M g with
+///
+/// M = Σ_b S_b r_bᵀ / V_P
+///
+/// over those faces of the cell (r_b from the cell centroid to the face
+/// centroid). The value is the spectral radius ρ(M): 1/2 for a hexahedron
+/// or prism with one or more faces on a wall, 3/4 for a tetrahedron or
+/// pyramid with one (the largest of a convex cell with one wall face), 1
+/// for a cell with fewer than three faces inside the domain (M = I −
+/// Σ_inside S rᵀ / V has the eigenvalue 1 there: one component of the
+/// gradient is never set by the neighbours), and above 1 on some
+/// non-convex polyhedra of dual meshes (folded or merged cells). From 1 on
+/// the gradient feeds on itself; on an industrial polyhedral mesh the velocity
+/// grew by 12 % per outer iteration in a thin cell of 0.88 until SIMPLEC
+/// diverged. Zero for a cell without such faces.
+///
+/// ρ is taken as ‖M^(2⁸)‖^(1/2⁸) by repeated squaring (Gelfand's formula;
+/// exact for M of rank one up to the factor (‖M‖/ρ)^(1/256)).
+pub fn wall_feedback(d: &Discretisation, pb_rule: &[u32]) -> Vec<f64> {
+    let ni = d.n_interior;
+    let mut out = vec![0.0; d.n_cells];
+    for (c, rho) in out.iter_mut().enumerate() {
+        let v = d.cell_volume[c];
+        let mut m = [[0.0f64; 3]; 3];
+        let mut any = false;
+        for k in d.cell_ptr[c] as usize..d.cell_ptr[c + 1] as usize {
+            let (f, _) = foehncraft_kernels::unpack_face(d.cell_faces[k]);
+            if f < ni || pb_rule[f - ni] != k::PB_EXTRAPOLATE {
+                continue;
+            }
+            any = true;
+            let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
+            let r = [
+                d.face_centroid.x[f] - d.cell_centroid.x[c],
+                d.face_centroid.y[f] - d.cell_centroid.y[c],
+                d.face_centroid.z[f] - d.cell_centroid.z[c],
+            ];
+            for (mi, si) in m.iter_mut().zip(s) {
+                for (mij, rj) in mi.iter_mut().zip(r) {
+                    *mij += si * rj / v;
+                }
+            }
+        }
+        if any && v > 0.0 {
+            *rho = spectral_radius(m);
+        }
+    }
+    out
+}
+
+/// ρ(M) ≈ ‖M^(2⁸)‖_F^(1/2⁸), squared eight times with the norm taken out
+/// at each step (no overflow).
+fn spectral_radius(m: [[f64; 3]; 3]) -> f64 {
+    const SQUARINGS: i32 = 8;
+    let norm = |a: &[[f64; 3]; 3]| a.iter().flatten().map(|x| x * x).sum::<f64>().sqrt();
+    let n0 = norm(&m);
+    if n0 == 0.0 || !n0.is_finite() {
+        return 0.0;
+    }
+    let mut a = m.map(|r| r.map(|x| x / n0));
+    let mut log = n0.ln();
+    for _ in 0..SQUARINGS {
+        let mut b = [[0.0f64; 3]; 3];
+        for (i, bi) in b.iter_mut().enumerate() {
+            for (j, bij) in bi.iter_mut().enumerate() {
+                *bij = (0..3).map(|l| a[i][l] * a[l][j]).sum();
+            }
+        }
+        let n = norm(&b);
+        if n == 0.0 {
+            return 0.0;
+        }
+        a = b.map(|r| r.map(|x| x / n));
+        log = 2.0 * log + n.ln();
+    }
+    (log / f64::from(1 << SQUARINGS)).exp()
+}
+
+/// Feedback of the extrapolated wall pressure ([`wall_feedback`]) from
+/// which the Gauss pressure gradient takes the wall and inlet pressure of a
+/// cell as the cell value, p_b = p_P (the zero normal gradient that the
+/// least-squares gradient takes at walls), in place of p_P + ∇p_P·r_b
+/// (D478): above the 3/4 of a convex cell with one wall face, below the
+/// 0.88 of the thin cell that made an industrial polyhedral mesh diverge.
+pub const WALL_FEEDBACK_LIMIT: f64 = 0.8;
 
 /// Default α_u of the coupled algorithm: a local Courant number of at most
 /// α/(1 − α) = 49. (A larger cap saves outer iterations, but the momentum
@@ -1559,7 +1657,7 @@ impl Flow {
             None => max_skewness,
         };
         let (settings, changes) = settings.remedied(max_skewness);
-        let remediation = {
+        let mut remediation = {
             let lim = settings.skewness_limit;
             let (skewed_faces, poor_cells) = skew_counts(&disc, &skew, lim);
             RemediationReport {
@@ -1568,12 +1666,22 @@ impl Flow {
                 poor_cells,
                 max_skewness,
                 changes,
+                wall_cells: 0,
             }
         };
         // the Gauss pressure gradient: its weights, every boundary pressure
-        // enters
+        // enters, extrapolated with the last gradient; where that feeds back
+        // on the gradient too strongly (D478) the wall and inlet pressure
+        // is the cell value
         let lsq_p = if settings.pressure_gradient == PressureGradient::Gauss {
-            bc.p_zero_gradient.iter_mut().for_each(|a| *a = 0.0);
+            let rho = wall_feedback(&disc, &bc.pb_rule);
+            let ni = disc.n_interior;
+            for (fb, a) in bc.p_zero_gradient.iter_mut().enumerate() {
+                let c = disc.owner[ni + fb] as usize;
+                let strong = bc.pb_rule[fb] == k::PB_EXTRAPOLATE && rho[c] >= WALL_FEEDBACK_LIMIT;
+                *a = if strong { 1.0 } else { 0.0 };
+            }
+            remediation.wall_cells = rho.iter().filter(|&&r| r >= WALL_FEEDBACK_LIMIT).count();
             gauss_weights(&disc)
         } else {
             lsq_p

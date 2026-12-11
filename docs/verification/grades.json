@@ -124,7 +124,8 @@
     "gaps written"
    ],
    "gaps": [
-    "no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)"
+    "no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)",
+    "the divergence that D478 cures was seen only on a confidential industrial polyhedral mesh; no public mesh with a feedback above 1 reproduces it in a flow run yet"
    ],
    "range": {}
   },
