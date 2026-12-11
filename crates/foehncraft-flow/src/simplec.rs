@@ -219,6 +219,10 @@ pub struct RemediationReport {
     /// Changes of the schemes, `key: old -> new`; empty with
     /// `remediation = "off"` or when the case already uses them.
     pub changes: Vec<String>,
+    /// The non-orthogonality limit of the check, degrees (D478).
+    pub nonorth_limit: f64,
+    /// Faces above it that take the orthogonal part only.
+    pub bounded_faces: usize,
 }
 
 /// Face skewness (D50, as the mesh quality report): the distance between
@@ -408,6 +412,11 @@ pub struct Settings {
     pub operator_tolerance: f64,
     /// Non-orthogonal correction of the viscous term (D26).
     pub nonorth_correction: bool,
+    /// Faces whose non-orthogonality exceeds this angle (degrees) are poor
+    /// (D478): with `remediation = "auto"` their diffusion and pressure
+    /// coupling take the orthogonal part only (|S|/|d|, no explicit
+    /// correction).
+    pub nonorth_limit: f64,
     /// Largest number of outer iterations (steady).
     pub max_iterations: usize,
     /// Convergence: every residual below this value (steady).
@@ -544,6 +553,7 @@ impl Default for Settings {
             skewness_limit: 0.9,
             operator_tolerance: 0.01,
             nonorth_correction: true,
+            nonorth_limit: 80.0,
             max_iterations: 2000,
             tolerance: 1e-8,
             amg_rebuild: 10,
@@ -738,6 +748,11 @@ impl Settings {
             self.skewness_limit > 0.0,
             CASE_RANGE,
             "[solver] skewness_limit must be > 0"
+        );
+        crate::need!(
+            self.nonorth_limit > 0.0 && self.nonorth_limit < 90.0,
+            CASE_RANGE,
+            "[solver] nonorth_limit must lie between 0 and 90 degrees"
         );
         crate::need!(
             self.operator_tolerance > 0.0,
@@ -1558,7 +1573,20 @@ impl Flow {
             Some(r) => r.comm.max(max_skewness),
             None => max_skewness,
         };
-        let (settings, changes) = settings.remedied(max_skewness);
+        let (settings, mut changes) = settings.remedied(max_skewness);
+        // poor non-orthogonal faces (D478): the orthogonal part only
+        let mut disc = disc;
+        let bounded_faces = if settings.remediation == Remediation::Auto {
+            disc.bound_poor_faces(settings.nonorth_limit)
+        } else {
+            0
+        };
+        if bounded_faces > 0 {
+            changes.push(format!(
+                "{bounded_faces} faces above {}° of non-orthogonality: orthogonal part only",
+                settings.nonorth_limit
+            ));
+        }
         let remediation = {
             let lim = settings.skewness_limit;
             let (skewed_faces, poor_cells) = skew_counts(&disc, &skew, lim);
@@ -1568,6 +1596,8 @@ impl Flow {
                 poor_cells,
                 max_skewness,
                 changes,
+                nonorth_limit: settings.nonorth_limit,
+                bounded_faces,
             }
         };
         // the Gauss pressure gradient: its weights, every boundary pressure

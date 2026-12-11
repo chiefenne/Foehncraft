@@ -204,6 +204,85 @@ fn inverse3(m: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
 }
 
 impl Discretisation {
+    /// Bounds the face fluxes at poor interior faces (D478): where the
+    /// non-orthogonality of a face (of a pair of cells, for the pieces of
+    /// one pair) exceeds `limit_deg`, the implicit part of the diffusion is
+    /// that of an orthogonal face of the same area, |S|/|d| instead of the
+    /// over-relaxed |S|²/(d·S), which grows as 1/cos θ, and the explicit
+    /// non-orthogonal correction k is dropped there. The face loses the
+    /// second-order accuracy of its diffusion and keeps a bounded coupling
+    /// (the remedy of production solvers for poor cells). Boundary faces
+    /// keep theirs: there |S|²/(d·S) is |S| over the wall distance of the
+    /// cell centre, also where a wall face is one of several pieces under a
+    /// thin layer cell and so far to the side of its centre. Returns the
+    /// number of faces changed.
+    pub fn bound_poor_faces(&mut self, limit_deg: f64) -> usize {
+        let cos_limit = limit_deg.to_radians().cos();
+        let c = &self.cell_centroid;
+        let centre = |i: usize| [c.x[i], c.y[i], c.z[i]];
+        let mut changed = Vec::new();
+        let mut f = 0;
+        while f < self.n_interior {
+            let p = self.owner[f] as usize;
+            // the faces of one pair of cells (adjacent, before the periodic
+            // faces) are taken as one
+            let mut e = f + 1;
+            if f < self.periodic {
+                while e < self.periodic
+                    && self.owner[e] == self.owner[f]
+                    && self.neighbour[e] == self.neighbour[f]
+                {
+                    e += 1;
+                }
+            }
+            let (xp, x) = (centre(p), self.neighbour_centroid(f));
+            let d = [x[0] - xp[0], x[1] - xp[1], x[2] - xp[2]];
+            let mut s = [0.0f64; 3];
+            let mut area = 0.0f64;
+            for g in f..e {
+                let a = [self.face_area.x[g], self.face_area.y[g], self.face_area.z[g]];
+                s = [s[0] + a[0], s[1] + a[1], s[2] + a[2]];
+                area += (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+            }
+            let dn = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            let sn = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+            let cos = (d[0] * s[0] + d[1] * s[1] + d[2] * s[2]) / (dn * sn);
+            if cos.is_finite() && cos < cos_limit && dn > 0.0 && area > 0.0 {
+                for g in f..e {
+                    let a = (self.face_area.x[g].powi(2)
+                        + self.face_area.y[g].powi(2)
+                        + self.face_area.z[g].powi(2))
+                    .sqrt();
+                    changed.push((g, sn / dn * a / area));
+                }
+            }
+            f = e;
+        }
+        if std::env::var_os("FOEHN_POOR_BOUNDARY").is_some() {
+            for g in self.n_interior..self.n_faces {
+                let p = self.owner[g] as usize;
+                let xp = centre(p);
+                let d = [self.face_centroid.x[g] - xp[0], self.face_centroid.y[g] - xp[1], self.face_centroid.z[g] - xp[2]];
+                let s = [self.face_area.x[g], self.face_area.y[g], self.face_area.z[g]];
+                let dn = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                let sn = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+                let cos = (d[0] * s[0] + d[1] * s[1] + d[2] * s[2]) / (dn * sn);
+                if cos.is_finite() && cos < cos_limit {
+                    changed.push((g, self.dgeo[g]));
+                }
+            }
+        }
+        for &(g, dgeo) in &changed {
+            if std::env::var_os("FOEHN_POOR_ORTH").is_some() {
+                self.dgeo[g] = dgeo;
+            }
+            self.k.x[g] = 0.0;
+            self.k.y[g] = 0.0;
+            self.k.z[g] = 0.0;
+        }
+        changed.len()
+    }
+
     /// The centroid of the neighbour of interior face `f` as the face sees
     /// it: moved by the period next to a periodic face (D29).
     pub fn neighbour_centroid(&self, f: usize) -> [f64; 3] {
