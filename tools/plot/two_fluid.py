@@ -75,6 +75,18 @@ balance.
     target/release/foehn flow examples/cases/flow/two_fluid_heat_relaxation.toml --out output/two_fluid_energy/relaxation
     target/release/foehn flow examples/cases/flow/two_fluid_flashing_box.toml --out output/two_fluid_energy/flashing
     python3 -m tools.plot.two_fluid energy OUT_DIR output/two_fluid_energy
+cavitation: two_fluid_cavitation.png and two_fluid_cavitation_box.png
+(step 36, stage CV1). The first: the vapour fraction, the pressure above
+the vapour pressure and the liquid speed around the cavitating slot, and
+the pressure along the symmetry line at both outlet pressures. The
+second: the bubble diameter of the box opened below the vapour pressure
+against the growth of Rayleigh and Plesset, and the vapour and bubbles in
+the box.
+
+    target/release/foehn flow examples/cases/flow/two_fluid_cavitation_box.toml --out output/two_fluid_cavitation/box
+    target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice
+    target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice_20kpa --set boundary.xmax.pressure=20000.0 --set initial.pressure=20000.0
+    python3 -m tools.plot.two_fluid cavitation OUT_DIR output/two_fluid_cavitation
 """
 import csv
 import os
@@ -618,6 +630,112 @@ def energy(out_dir, base):
     print(f"wrote {out}")
 
 
+def last_cells(path, names):
+    """Cell centres and the named cell fields of the last output of a run."""
+    with h5py.File(path, "r") as f:
+        g = f["VTKHDF/internal"] if "internal" in f["VTKHDF"] else f["VTKHDF"]
+        n_cells = int(g["NumberOfCells"][-1])
+        n_points = int(g["NumberOfPoints"][-1])
+        n_conn = int(g["NumberOfConnectivityIds"][-1])
+        pts = g["Points"][-n_points:]
+        conn = g["Connectivity"][-n_conn:]
+        offs = g["Offsets"][-(n_cells + 1):]
+        d = {}
+        for name in names:
+            if name not in g["CellData"]:
+                raise SystemExit(f"{path} has no cell field `{name}`; it has {', '.join(sorted(g['CellData']))}")
+            d[name] = g["CellData"][name][-n_cells:]
+    c = np.add.reduceat(pts[conn], offs[:-1], axis=0) / np.diff(offs)[:, None]
+    return c, d
+
+
+def axis_line(path):
+    t = table(path)
+    return need_col(t, "x", path), need_col(t, "pressure", path)
+
+
+def cavitation(out_dir, base):
+    p_v = 2339.0
+    # 1. the slot orifice
+    path = os.path.join(base, "orifice", "fields.vtkhdf")
+    c, d = last_cells(path, ["vapour_fraction", "pressure_above_vapour", "velocity_x", "velocity_y"])
+    sel = (c[:, 0] > -1.5e-3) & (c[:, 0] < 8e-3)
+    x, y = c[sel, 0] * 1e3, c[sel, 1] * 1e3
+    fig = plt.figure(figsize=(14.0, 7.4))
+    gs = fig.add_gridspec(3, 2, width_ratios=[2.0, 1.0], hspace=0.5, wspace=0.18)
+    speed = np.hypot(d["velocity_x"], d["velocity_y"])
+    for k, (v, label, title, vmin, vmax) in enumerate(
+        [
+            (d["vapour_fraction"], "vapour fraction", "vapour at the edge of the slot and along the jet", 0.0, None),
+            (d["pressure_above_vapour"] / 1e3, "p − p_v (kPa)", "pressure above the vapour pressure 2339 Pa", None, None),
+            (speed, "liquid speed (m/s)", "the jet contracts behind the sharp edge", 0.0, None),
+        ]
+    ):
+        ax = fig.add_subplot(gs[k, 0])
+        m = ax.tripcolor(x, y, v[sel], cmap=RAINBOW, shading="gouraud", vmin=vmin, vmax=vmax)
+        ax.fill_between([0.0, 2.0], 0.5, 2.0, color="#555555", zorder=3)
+        ax.set_aspect("equal")
+        ax.set_xlim(-1.5, 8.0)
+        ax.set_ylim(0.0, 2.0)
+        ax.set_ylabel("y (mm)")
+        ax.set_title(title, fontsize=10)
+        fig.colorbar(m, ax=ax, pad=0.01, label=label)
+        if k == 2:
+            ax.set_xlabel("x (mm), the plate from 0 to 2 mm")
+    ax = fig.add_subplot(gs[:, 1])
+    for run, p2, colour in (("orifice", 12000.0, "#1f6fb4"), ("orifice_20kpa", 20000.0, "#d1495b")):
+        lp = os.path.join(base, run, "line_axis.csv")
+        if not os.path.exists(lp):
+            continue
+        xl, pl = axis_line(lp)
+        ax.plot(xl * 1e3, pl / 1e3, color=colour, lw=2.0, label=f"outlet {p2 / 1e3:.0f} kPa")
+    ax.axhline(p_v / 1e3, color="black", ls="--", lw=1.0, label="vapour pressure 2.34 kPa")
+    ax.axvspan(0.0, 2.0, color="#cccccc", alpha=0.5, label="slot")
+    ax.set_xlabel("x (mm) on the symmetry line")
+    ax.set_ylabel("pressure (kPa)")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=9, loc="upper right")
+    ax.set_title("the upstream pressure does not see the outlet", fontsize=10)
+    out = os.path.join(out_dir, "two_fluid_cavitation.png")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
+    print(f"wrote {out}")
+    # 2. the box opened below the vapour pressure
+    path = os.path.join(base, "box", "cavitation.csv")
+    t = table(path)
+    time = need_col(t, "time", path)
+    dm = need_col(t, "bubble_diameter_max", path)
+    u = (2.0 * (p_v - 1000.0) / (3.0 * 998.2)) ** 0.5
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.0, 4.6))
+    start = time - 1e-5  # the size at the start of each step
+    tt = np.linspace(0.0, start[-1], 200)
+    ax1.plot(start[::4] * 1e3, dm[::4] * 1e3, "o", ms=4, color="#1f6fb4", label="run, bubble diameter")
+    ax1.plot(tt * 1e3, (2.0 / 3.0 * 1e-5 + 2.0 * u * tt) * 1e3, color="black", lw=1.2,
+             label=f"Rayleigh–Plesset, 2Ṙ = {2 * u:.3f} m/s")
+    ax1.set_xlabel("time (ms)")
+    ax1.set_ylabel("bubble diameter (mm)")
+    worst = np.max(np.abs(dm[1:] / (2.0 / 3.0 * 1e-5 + 2.0 * u * start[1:]) - 1.0))
+    ax1.set_title(f"nuclei of 10 µm at 1000 Pa grow on the line to {worst:.0e}", fontsize=10)
+    ax1.grid(alpha=0.3)
+    ax1.legend(fontsize=9)
+    vol = 5e-4 * 5e-4 * 5e-5
+    ax2.plot(time * 1e3, need_col(t, "vapour_volume", path) / vol, color="#2a9d8f", lw=2.0,
+             label="vapour fraction of the box")
+    ax2.set_xlabel("time (ms)")
+    ax2.set_ylabel("vapour fraction")
+    ax2.grid(alpha=0.3)
+    ax3 = ax2.twinx()
+    ax3.plot(time * 1e3, need_col(t, "bubbles", path), color="#e76f51", lw=1.5, label="bubbles in the box")
+    ax3.set_ylabel("bubbles in the box")
+    h1, l1 = ax2.get_legend_handles_labels()
+    h2, l2 = ax3.get_legend_handles_labels()
+    ax2.legend(h1 + h2, l1 + l2, fontsize=9, loc="center right")
+    ax2.set_title("the vapour pushes water and bubbles out of the top", fontsize=10)
+    fig.tight_layout()
+    out = os.path.join(out_dir, "two_fluid_cavitation_box.png")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
+    print(f"wrote {out}")
+
+
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "pipe":
         os.makedirs(sys.argv[2], exist_ok=True)
@@ -631,6 +749,9 @@ def main():
     elif len(sys.argv) >= 4 and sys.argv[1] == "energy":
         os.makedirs(sys.argv[2], exist_ok=True)
         energy(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) >= 4 and sys.argv[1] == "cavitation":
+        os.makedirs(sys.argv[2], exist_ok=True)
+        cavitation(sys.argv[2], sys.argv[3])
     elif len(sys.argv) >= 4 and sys.argv[1] == "blended":
         os.makedirs(sys.argv[2], exist_ok=True)
         blended(sys.argv[2], sys.argv[3])

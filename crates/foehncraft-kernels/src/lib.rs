@@ -114,6 +114,7 @@ pub mod steam;
 pub mod turb;
 pub mod twofluid;
 pub mod twofluid_energy;
+pub mod cavitation;
 pub mod vof;
 pub mod walk;
 pub mod wet_particle;

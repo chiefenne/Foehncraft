@@ -11,6 +11,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 375b | [Let a packed phase become the continuous one (blending)](#two-fluid-blending) |
 | 375c | [Give the bubbles their turbulence and every phase its own k](#two-fluid-phase-turbulence) |
 | 407b | [Give every phase its temperature, let gas expand and water flash](#two-fluid-energy) |
+| 407c | [Let a liquid cavitate (two-fluid model)](#two-fluid-cavitation) |
 
 ---
 
@@ -404,7 +405,7 @@ initial_temperature = 350.0           # (default: the liquid's)
 
 The heat between a phase and the liquid flows through Ranz & Marshall on the liquid side and conduction inside, in series, on the area 6α/d of the phase's diameter. It is solved implicitly per cell, so even 0.1 mm bubbles, whose temperature follows the liquid's within microseconds, take any time step.
 
-**2. A density of pressure and temperature.** Give a phase `density = "ideal-gas"` with `molar_mass` (kg/mol), or `"if97"` for steam; the liquid takes `liquid_density = "if97"` for liquid water. The pressure of the density is absolute: the operating pressure (from the outlets with absolute pressure values) plus the solver's pressure plus the liquid's hydrostatic part measured from the mean height of the pressure boundaries. The momentum of the phase keeps the density of its `[two_fluid.gas]` or `[[two_fluid.phase]]` table (set it to a typical value); the density change enters the fraction and the volume continuity. In `two_fluid_expanding_column.toml` air bubbles rise 5 m to an outlet at 0.5 bar and their volume flux grows 1.89 times, as the ideal gas law asks.
+**2. A density of pressure and temperature.** Give a phase `density = "ideal-gas"` with `molar_mass` (kg/mol), or `"if97"` for steam; the liquid takes `liquid_density = "if97"` for liquid water. The pressure of the density is absolute: the operating pressure (from the outlets with absolute pressure values) plus the solver's pressure plus the liquid's hydrostatic part measured from the mean height of the pressure boundaries. The momentum of the phase keeps the density of its `[two_fluid.gas]` or `[[two_fluid.phase]]` table (set it to a typical value); the density change enters the fraction and the volume continuity. In `two_fluid_expanding_column.toml` air bubbles rise 5 m to an outlet at 0.5 bar and their volume flux grows 1.92 times, as the ideal gas law asks (1.90).
 
 **3. Let water evaporate and condense.** `phase_change = "<name>"` names the vapour, whose `density` must be `"if97"`. Each cell then has its interface at T_sat of its own pressure: a liquid hotter than that makes vapour, a vapour in colder liquid condenses. The enthalpy of evaporation comes from IF97 too, so set the liquid's and the vapour's c_p near the saturation state. `two_fluid_flashing_box.toml` takes water at 10 bar, 0.5 K above T_sat, to T_sat = 453.036 K in under a second.
 
@@ -413,3 +414,50 @@ The heat between a phase and the liquid flows through Ranz & Marshall on the liq
 **5. What it leaves out.** Drag, buoyancy and inertia use the reference density of each phase; the temperature equations have no pressure work α Dp/Dt (a gas expanding faster than the liquid can heat it would not cool); the phase change is for water only and its rate lags one step. Bubbles keep the one diameter of their phase: their size following the pressure (the bubble number density) comes with cavitation, step 36.
 
 **6. Check it on your machine.** `python3 tools/check/two_fluid_energy.py` builds, runs the tests, the three cases, compares old two-fluid cases with the build before and draws the pictures, one line per step.
+
+<a id="two-fluid-cavitation"></a>
+## 407c. Let a liquid cavitate (two-fluid model)
+
+`[two_fluid.cavitation]` (step 36, CV1) lets the pressure make vapour bubbles in a liquid and collapse them again: the Rayleigh–Plesset growth speed on a transported number of bubbles. It needs `[two_fluid.energy]` with the vapour as a dispersed phase of IF97 steam (CAV002 without the energy table, or with `phase_change` or `[two_fluid.boiling]`; CAV001 for a phase that is not IF97 steam). Water only in this version.
+
+**1. The vapour phase and its heat.** A dispersed phase for the vapour (its `density` is the reference density of its momentum, near ρ_v of the vapour pressure; its `diameter` the default largest bubble), and the energy table:
+
+```toml
+[two_fluid.gas]
+name = "vapour"
+density = 0.02            # kg/m³, the momentum's reference density
+viscosity = 1.0e-5
+diameter = 1.0e-4         # m, the default maximum_diameter
+
+[two_fluid.energy]
+liquid_specific_heat = 4182.0
+liquid_conductivity = 0.6
+initial_temperature = 293.15
+inflow_temperature = { xmin = 293.15 }
+[two_fluid.energy.phase.vapour]
+specific_heat = 1900.0
+conductivity = 0.019
+density = "if97"
+```
+
+**2. Cavitation.**
+
+```toml
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = 2339.0      # Pa; or { liquid = "water" }: p_sat(T_l) of IF97
+nuclei_density = 1.0e12       # bubbles per m³ at the start and at the inlets
+nucleus_diameter = 2.0e-6     # m, the size of a nucleus
+maximum_diameter = 1.0e-4     # m, larger bubbles break up (default: the phase's diameter)
+# condensation_floor = 0.0    # the vapour fraction that condensation leaves
+```
+
+Pressures are absolute (case format 0.7): the vapour pressure is compared with the operating pressure plus the solver's pressure plus the liquid head. A vapour pressure at or above the critical pressure (22.064 MPa), or a liquid temperature outside 273.15 to 647.096 K with `{ liquid = "water" }`, is refused (CAV003).
+
+**3. The time step.** The rate of a step integrates the bubble growth exactly, so a long step does not overshoot; the step is limited by the flow (the jet's Courant number) and by the vapour's sub-steps (`number_substeps` in `cavitation.csv` says how many the bubble number needed). Start a nozzle or orifice from rest with a ramped inflow (a `[tables]` ramp of a few ms): an impulsive start puts the whole liquid under tension at once.
+
+**4. Read the results.** Cell fields `vapour_fraction`, `bubble_number` (1/m³), `bubble_diameter` (m), `mass_transfer` (kg/(m³ s), positive where vapour is made) and `pressure_above_vapour` (Pa, p − p_v, negative where the liquid is in tension). `cavitation.csv` per step: `vapour_volume`, `vaporised` and `condensed` (kg/s) and their sums (kg), `pressure_above_vapour_min`, `bubbles`, `bubble_diameter_max`, `number_substeps`. The heat columns of `two_fluid.csv` include the latent heat.
+
+**5. What it leaves out.** Surface tension and viscosity in the growth speed (bubbles of micrometres in kPa of tension are right, the incubation of tiny nuclei is not), coalescence and shear break-up of the bubbles, cryogenic liquids (CV2), sheet cavities above about 90 % vapour, rotating zones, ranks and the GPU.
+
+**6. Check it on your machine.** `python3 tools/check/two_fluid_cavitation.py` builds, runs the tests and the cases, compares old two-fluid cases and draws the pictures, one line per step (`--quick`: without the orifice runs, about a minute after the build).

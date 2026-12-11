@@ -46,6 +46,10 @@ use foehncraft_mesh::{Geometry, Mesh};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+#[path = "twofluid_cavitation.rs"]
+pub mod cavitation;
+pub use cavitation::{CavitationSection, CavitationTotals};
+
 /// The universal gas constant (J/(mol K)).
 const R_UNIVERSAL: f64 = 8.314_462_618;
 
@@ -320,6 +324,9 @@ pub struct EnergyTotals {
     /// See `vapour_made`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vapour_made_sum: Option<f64>,
+    /// The totals of cavitation (step 36, CV1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cavitation: Option<CavitationTotals>,
 }
 
 /// The temperature state of one phase.
@@ -366,8 +373,12 @@ pub struct Energy {
     src_base: Buf,
     /// Any density not constant: the volume sources are on.
     compressible: bool,
-    /// The phase change: the dispersed phase of the vapour and its arrays.
+    /// The phase change: the dispersed phase of the vapour and its arrays
+    /// (also of cavitation).
     pc: Option<(usize, ChangeBufs)>,
+    /// Cavitation (step 36, CV1): the rate of the vapour `pc` from the
+    /// pressure in place of the heat at the interface.
+    cav: Option<cavitation::Cav>,
     conv: Buf,
     gam: Buf,
     grad: Buf3,
@@ -381,6 +392,13 @@ pub struct Energy {
 }
 
 impl Energy {
+    /// The bubble diameter per cell of the dispersed phase `i` when it is
+    /// the vapour of cavitation (step 36): drag, lift, wall force and
+    /// dispersion act on bubbles of that size.
+    pub fn bubble_diameter(&self, i: usize) -> Option<Buf> {
+        self.cav.as_ref().and_then(|c| c.diameter_of(i))
+    }
+
     /// The continuity source per cell (m³/s) when a density changes.
     pub fn source(&self) -> Option<Buf> {
         self.compressible.then_some(self.src)
@@ -404,6 +422,9 @@ impl Energy {
             v.push((format!("energy_source_{i}"), dev.download(h.dalpha)?));
         }
         v.push(("energy_source".to_string(), dev.download(self.src)?));
+        if let Some(c) = &self.cav {
+            v.extend(c.restart_cells(dev)?);
+        }
         Ok(v)
     }
 
@@ -420,7 +441,11 @@ impl Energy {
             dev.upload(h.rho_old, &get(&format!("energy_rho_old_{i}"))?)?;
             dev.upload(h.dalpha, &get(&format!("energy_source_{i}"))?)?;
         }
-        dev.upload(self.src, &get("energy_source")?)
+        dev.upload(self.src, &get("energy_source")?)?;
+        if let Some(c) = &self.cav {
+            c.restore_cells(dev, get)?;
+        }
+        Ok(())
     }
 }
 
@@ -605,7 +630,12 @@ pub(super) fn attach(
         dev.upload(b, &q_cell)?;
         Some(b)
     };
-    let pc = match &e.phase_change {
+    let vapour = e.phase_change.as_ref().or(case
+        .two_fluid
+        .cavitation
+        .as_ref()
+        .map(|c| &c.phase));
+    let pc = match vapour {
         Some(v) => {
             let i = case
                 .two_fluid
@@ -627,8 +657,11 @@ pub(super) fn attach(
         }
         None => None,
     };
+    let cav = cavitation::attach(fl, case, mesh)?;
+    let dev = fl.dev.as_mut();
     let en = Energy {
         pc,
+        cav,
         liquid,
         disp,
         prt: e.turbulent_prandtl.unwrap_or(0.85),
@@ -760,6 +793,10 @@ fn start_inner(fl: &mut Flow, tf: &TwoFluid, en: &mut Energy, dt: f64) -> Result
         dev.copy(h.rho, h.rho_old)?;
     }
     en.totals.volume_source_max = smax;
+    // cavitation: the vapour of the last step's rate, the bubble size
+    if let Some(c) = &en.cav {
+        return cavitation::start(fl, tf, en, c, dt);
+    }
     // the phase change at the saturation temperature of the local pressure
     if let Some((i, b)) = en.pc {
         let h = en.disp[i];
@@ -850,6 +887,9 @@ pub(super) fn pressure_source(fl: &mut Flow, tf: &mut TwoFluid, dt: f64) -> Resu
             &kc,
         )?;
     }
+    if let Some(c) = &en.cav {
+        cavitation::rate(fl, tf, en, c, dt)?;
+    }
     Ok(())
 }
 
@@ -880,6 +920,9 @@ pub(super) fn storage(fl: &mut Flow, tf: &mut TwoFluid, val: Buf, dt: f64) -> Re
                 ..k.clone()
             },
         )?;
+    }
+    if let Some(c) = &en.cav {
+        cavitation::diagonal(fl, en, c, val, dt)?;
     }
     Ok(())
 }
@@ -1071,6 +1114,14 @@ fn energy_inner(fl: &mut Flow, tf: &TwoFluid, en: &mut Energy, dt: f64) -> Resul
             }
         }
     }
+    if let (Some(c), Some((_, b))) = (&en.cav, en.pc) {
+        cavitation::grow(fl, tf, c)?;
+        let it = cavitation::transport(fl, tf, en, c, dt)?;
+        let mut ct = en.totals.cavitation.take().unwrap_or_default();
+        cavitation::sums(fl.dev.as_mut(), &fl.disc.cell_volume, b.gamma, &mut ct, dt)?;
+        ct.iterations = it;
+        en.totals.cavitation = Some(ct);
+    }
     let t = &mut en.totals;
     t.enthalpy_out = parts.into_iter().exact_sum();
     t.wall_heat = en.q_total;
@@ -1088,6 +1139,22 @@ fn latent_heat(dev: &mut dyn crate::device::FlowDevice, p: Buf, en: &Energy) -> 
     let pv = dev.download(p)?;
     let base = dev.download(en.p_base)?;
     let (cl, cg) = (en.liquid.c.cp, en.disp[i].c.cp);
+    if let Some(c) = &en.cav {
+        // the interface of cavitation: T_sat(p_v), or T_l itself
+        let tl = dev.download(en.liquid.t)?;
+        let k = c.constants();
+        return Ok(tl
+            .iter()
+            .map(|t| {
+                let (ts, hfg) = foehncraft_kernels::cavitation::interface(
+                    &k,
+                    *t,
+                    foehncraft_kernels::cavitation::vapour_pressure(&k, *t),
+                );
+                (cl - cg) * ts + hfg
+            })
+            .collect());
+    }
     Ok(pv
         .iter()
         .zip(&base)
@@ -1155,8 +1222,17 @@ pub(super) fn download(fl: &mut Flow, tf: &mut TwoFluid, start: bool) -> Result<
         .max(1e-6 * t.heat_start.abs())
         .max(f64::MIN_POSITIVE);
     t.imbalance_relative = t.imbalance / scale;
-    if let Some((_, b)) = en.pc {
-        fields.push(("vapour_generation".to_string(), dev.download(b.gamma)?));
+    match (&en.cav, en.pc) {
+        (Some(c), Some((i, b))) => {
+            let mut ct = t.cavitation.take().unwrap_or_default();
+            let bufs = [tf.disp[i].ph.alpha, fl.f.p, en.p_base, en.liquid.t, b.gamma];
+            cavitation::download(dev, vol, c, bufs, &mut ct, &mut fields)?;
+            t.cavitation = Some(ct);
+        }
+        (None, Some((_, b))) => {
+            fields.push(("vapour_generation".to_string(), dev.download(b.gamma)?));
+        }
+        _ => {}
     }
     fl.phys.boiling_fields = Some(std::sync::Arc::new(fields));
     Ok(())

@@ -2396,6 +2396,24 @@ fn run_one<F: FnMut(&str)>(
             cont,
         )?)
     };
+    let mut cavitation_csv = if case.two_fluid.cavitation.is_none() {
+        None
+    } else {
+        let head = crate::twofluid::CAVITATION_CSV_HEAD;
+        Some(History::new(
+            out,
+            &suffix_name("cavitation", desc, last),
+            &crate::case::csv_preamble(
+                "cavitation",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                head,
+            ),
+            head,
+            cont,
+        )?)
+    };
     // a flamelet table (stage H2c): the start fields take the table's
     // temperature and species at their Z and C
     if let Some(ch) = chem.as_mut()
@@ -3094,6 +3112,9 @@ fn run_one<F: FnMut(&str)>(
                 if let Some(f) = two_fluid_csv.as_mut() {
                     f.flush()?;
                 }
+                if let Some(f) = cavitation_csv.as_mut() {
+                    f.flush()?;
+                }
                 lg.sync(&mut steer.record);
                 steer.record.flush();
                 std::fs::write(out.join("flow.log"), &lg.text)?;
@@ -3294,6 +3315,10 @@ fn run_one<F: FnMut(&str)>(
             // divergence) leaves the rows up to the step before it
             csv.row(&t.csv_row(n, tr.clock.time));
             csv.flush()?;
+            if let (Some(row), Some(c)) = (t.cavitation_row(n, tr.clock.time), cavitation_csv.as_mut()) {
+                c.row(&row);
+                c.flush()?;
+            }
         }
         if let (Some(ch), Some(csv)) = (chem.as_ref(), chem_csv.as_mut())
             && let Some(row) = ch.csv_row(n)
@@ -3653,6 +3678,9 @@ fn run_one<F: FnMut(&str)>(
             if let Some(f) = two_fluid_csv.as_mut() {
                 f.flush()?;
             }
+            if let Some(f) = cavitation_csv.as_mut() {
+                f.flush()?;
+            }
             if let Some(f) = forces.as_mut() {
                 f.flush()?;
             }
@@ -3966,6 +3994,9 @@ fn run_one<F: FnMut(&str)>(
         f.flush()?;
     }
     if let Some(f) = two_fluid_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(f) = cavitation_csv.as_mut() {
         f.flush()?;
     }
     if let Some(t) = fl.two_fluid.as_deref() {

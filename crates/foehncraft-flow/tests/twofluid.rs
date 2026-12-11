@@ -1259,3 +1259,183 @@ fn energy_refusals() {
     let energy = format!("{base}\n[energy]\n");
     assert_ne!(refused(&energy), "");
 }
+
+/// The cavitation box (CV1) with `steps` time steps, each `(from, to)` of
+/// `edits` replaced in the case file.
+fn cavitation_case(steps: usize, edits: &[(&str, &str)]) -> FlowCase {
+    let mut text = std::fs::read_to_string(cases().join("two_fluid_cavitation_box.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    for (from, to) in edits {
+        assert!(text.contains(from), "no `{from}` in the case");
+        text = text.replace(from, to);
+    }
+    let mut c = FlowCase::from_toml(&text, &cases()).unwrap();
+    c.time.as_mut().unwrap().steps = Some(steps);
+    c
+}
+
+/// A column of `cavitation.csv` of the run in `dir`.
+fn cavitation_column(dir: &Path, name: &str) -> Vec<f64> {
+    let (head, rows) = table(&dir.join("cavitation.csv"));
+    let c = head
+        .iter()
+        .position(|h| h == name)
+        .unwrap_or_else(|| panic!("no column {name} in {head:?}"));
+    rows.iter().map(|r| r[c]).collect()
+}
+
+/// Cavitation after a pressure step (CV1, check V1): the bubbles of a box
+/// opened at 1000 Pa, below the vapour pressure 2339 Pa, grow at the
+/// speed of Rayleigh and Plesset Ṙ = √(2/3 (p_v − p)/ρ_l). The nuclei
+/// fill first (a time d₀/(6Ṙ)), then the diameter at the start of step n
+/// is d₀ + 2Ṙ (t_{n−1} − d₀/(6Ṙ)); the heat ledger stays closed.
+#[test]
+fn bubbles_grow_at_the_rayleigh_plesset_speed() {
+    let dir = out("cav_grow");
+    run(&cavitation_case(100, &[]), "cav_grow", &dir, |_| {}).unwrap();
+    let d = cavitation_column(&dir, "bubble_diameter_max");
+    let t = cavitation_column(&dir, "time");
+    let margin = cavitation_column(&dir, "pressure_above_vapour_min");
+    let (d0, dt, rho): (f64, f64, f64) = (1e-5, 1e-5, 998.2);
+    // with the pressure of the outlet
+    let u = (2.0 * (2339.0 - 1000.0) / (3.0 * rho)).sqrt();
+    // with the pressure of the run, step by step
+    let mut grown = 2.0 / 3.0 * d0;
+    for n in 0..d.len() {
+        let line = 2.0 / 3.0 * d0 + 2.0 * u * (t[n] - dt);
+        if n > 0 {
+            assert!(
+                (d[n] / line - 1.0).abs() < 2e-3,
+                "step {}: diameter {} against {line}",
+                n + 1,
+                d[n]
+            );
+            assert!(
+                (d[n] / grown - 1.0).abs() < 1e-3,
+                "step {}: diameter {} against {grown}",
+                n + 1,
+                d[n]
+            );
+        }
+        grown += 2.0 * (2.0 * (-margin[n]) / (3.0 * rho)).sqrt() * dt;
+    }
+    assert!(margin.iter().all(|&m| m < -1300.0 && m > -1340.0));
+    let a = last_of(&dir, "volume");
+    assert!(a > 0.0, "no vapour");
+    let e = last_of(&dir, "heat_imbalance_relative");
+    // (first order: the heat of the water that leaves lags its fraction)
+    assert!(e.abs() < 3e-3, "heat balance {e}");
+}
+
+/// Collapse (CV1): vapour bubbles of 1.24 mm in water whose box is open at
+/// 5000 Pa, above the vapour pressure, shrink at the speed of Rayleigh and
+/// Plesset and are gone within d/(2Ṙ) = 0.47 ms; the vapour condensed and
+/// the vapour that left the box are the vapour that was there. (The water
+/// that the collapse draws in through the open top mixes into the mean
+/// bubble size, so only the first step is compared with one bubble.)
+#[test]
+fn bubbles_collapse_above_the_vapour_pressure() {
+    let dir = out("cav_collapse");
+    let case = cavitation_case(
+        80,
+        &[
+            ("pressure = 1000.0", "pressure = 5000.0"),
+            ("initial = 0.0\n", "initial = 0.01\n"),
+        ],
+    );
+    run(&case, "cav_collapse", &dir, |_| {}).unwrap();
+    let v = cavitation_column(&dir, "vapour_volume");
+    let d = cavitation_column(&dir, "bubble_diameter_max");
+    let margin = cavitation_column(&dir, "pressure_above_vapour_min");
+    let cond = cavitation_column(&dir, "condensed_sum");
+    let made = cavitation_column(&dir, "vaporised_sum");
+    let v0 = 0.01 * 5e-4 * 5e-4 * 5e-5;
+    let d_start = (6.0 * 0.01 / (std::f64::consts::PI * 1e7)).cbrt();
+    assert!((d[0] / d_start - 1.0).abs() < 1e-9, "start size {}", d[0]);
+    let u: f64 = (2.0 * margin[0] / (3.0 * 998.2)).sqrt();
+    let line = d_start - 2.0 * u * 1e-5;
+    assert!(
+        (d[1] / line - 1.0).abs() < 2e-3,
+        "diameter {} against {line}",
+        d[1]
+    );
+    assert!(v[30] > 0.0, "the vapour went too early");
+    assert!(*v.last().unwrap() < 1e-6 * v0, "vapour left {}", v.last().unwrap());
+    assert_eq!(*made.last().unwrap(), 0.0);
+    // the vapour mass at the start (IF97 at the pressure of the box) is
+    // what condensed and what left through the top
+    let rho_v = last_of(&dir, "density_vapour_max");
+    let gone = last_of(&dir, "volume_out") * rho_v;
+    let m0 = v0 * rho_v;
+    let e = (cond.last().unwrap() + gone) / m0 - 1.0;
+    assert!(e.abs() < 1e-2, "vapour mass off by {e}");
+}
+
+/// A restart continues cavitation: 50 + 50 steps give the vapour, the
+/// bubbles and their size of 100.
+#[test]
+fn restart_continues_cavitation() {
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let whole = out("cav_whole");
+    run(&cavitation_case(100, &[]), "cav_whole", &whole, |_| {}).unwrap();
+    let mut first = cavitation_case(50, &[]);
+    first.run.restart_final = true;
+    let a = out("cav_a");
+    run(&first, "cav_a", &a, |_| {}).unwrap();
+    let mut second = cavitation_case(100, &[]);
+    second.run.restart = Some(a.join("restart.h5"));
+    let b = out("cav_b");
+    run(&second, "cav_b", &b, |_| {}).unwrap();
+    for name in ["vapour_volume", "bubbles", "bubble_diameter_max"] {
+        let x = *cavitation_column(&whole, name).last().unwrap();
+        let y = *cavitation_column(&b, name).last().unwrap();
+        assert!(
+            (x - y).abs() <= 1e-12 * x.abs().max(1e-300),
+            "{name}: {x} against {y}"
+        );
+    }
+}
+
+/// The settings `[two_fluid.cavitation]` refuses.
+#[test]
+fn cavitation_refusals() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_cavitation_box.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let edit = |from: &str, to: &str| {
+        assert!(base.contains(from), "no `{from}`");
+        base.replace(from, to)
+    };
+    // without [two_fluid.energy]
+    let start = base.find("[two_fluid.energy]").unwrap();
+    let end = base.find("[two_fluid.cavitation]").unwrap();
+    let no_energy = format!("{}{}", &base[..start], &base[end..]);
+    assert_eq!(refused(&no_energy), "CAV002");
+    // with the thermal phase change
+    let pc = edit(
+        "initial_temperature = 293.15\n",
+        "initial_temperature = 293.15\nphase_change = \"vapour\"\n",
+    );
+    assert_eq!(refused(&pc), "CAV002");
+    // a vapour that is not IF97 steam
+    let ideal = edit("density = \"if97\"", "density = \"constant\"");
+    assert_eq!(refused(&ideal), "CAV001");
+    // a phase that is not in the case
+    let phase = edit("phase = \"vapour\"", "phase = \"air\"");
+    assert_eq!(refused(&phase), "CAV001");
+    // another liquid
+    let liquid = edit(
+        "vapour_pressure = 2339.0",
+        "vapour_pressure = { liquid = \"nitrogen\" }",
+    );
+    assert_eq!(refused(&liquid), "CAV001");
+    // a largest size below the nuclei
+    let size = edit("maximum_diameter = 5.0e-3", "maximum_diameter = 1.0e-6");
+    assert_eq!(refused(&size), "CAV001");
+    // above the critical pressure
+    let crit = edit("vapour_pressure = 2339.0", "vapour_pressure = 3.0e7");
+    assert_eq!(refused(&crit), "CAV003");
+}

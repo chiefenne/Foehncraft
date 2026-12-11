@@ -1,0 +1,86 @@
+# Cavitation after a pressure step (step 36, stage CV1, check V1).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_fluid_cavitation_box.toml
+#
+# Water at 20 °C with 10⁷ nuclei of 10 µm per m³ in a box of 0.5 mm
+# without gravity whose top is open at 1000 Pa, below the vapour pressure
+# 2339 Pa. The bubbles grow at the speed of Rayleigh and Plesset,
+# Ṙ = √(2/3 (p_v − p)/ρ_l) = 0.946 m/s; the vapour made pushes water out
+# of the top (the box is small, so the water's inertia keeps the pressure
+# within 10 Pa of the outlet's).
+#
+# Check (exact): once the vapour fills the nuclei (a time d₀/(6Ṙ)), the
+# bubble diameter grows linearly, d = d₀ + 2 Ṙ (t − d₀/(6 Ṙ)): 1.88 mm
+# after 1 ms; the rate of a step integrates that growth over the step,
+# so the diameter of every step (the size at its start) is on the line.
+# Result: within 4.3e-4 of the growth at each step's own pressure
+# (1.3e-3 of the line at the outlet pressure), vapour fraction 0.029.
+# Drag, lift and wall force take the bubble size. Under a second.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [5.0e-4, 5.0e-4, 5.0e-5]
+cells = [2, 2, 1]
+
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+
+[two_fluid]
+surface_tension = 0.0728
+lift = "none"
+wall_lubrication = "none"
+initial = 0.0
+
+[two_fluid.gas]
+name = "vapour"
+density = 0.0074
+viscosity = 1.0e-5
+diameter = 1.0e-4
+
+[two_fluid.energy]
+liquid_specific_heat = 4182.0
+liquid_conductivity = 0.6
+initial_temperature = 293.15
+
+[two_fluid.energy.phase.vapour]
+specific_heat = 1900.0
+conductivity = 0.019
+density = "if97"
+
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = 2339.0
+nuclei_density = 1.0e7
+nucleus_diameter = 1.0e-5
+maximum_diameter = 5.0e-3
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 1000.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 5
+outer_tolerance = 1.0e-8
+log_every = 10
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-5
+steps = 100
+
+[verification]
+require_convergence = false

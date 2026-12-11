@@ -4453,6 +4453,200 @@ impl Entry for TwoFluidEnergyExchange {
     }
 }
 
+/// The arguments of the cavitation entries of the two-fluid model (step
+/// 36, CV1, [`crate::cavitation`]): the vapour phase (`phase`) and the
+/// liquid.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct TwoFluidCavitationArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// The time step (s).
+    pub dt: f64,
+    /// The constants of cavitation.
+    pub cav: crate::cavitation::CavitationConst,
+    /// The constants of the liquid and of the vapour phase.
+    pub liquid: crate::twofluid_energy::PhaseConst,
+    /// See `liquid`.
+    pub phase: crate::twofluid_energy::PhaseConst,
+    /// The pressure of the solver and the part it lacks of the absolute
+    /// pressure per cell.
+    pub p: Raw<f64>,
+    /// See `p`.
+    pub p_base: Raw<f64>,
+    /// α of the vapour and of the liquid per cell.
+    pub alpha: Raw<f64>,
+    /// See `alpha`.
+    pub alpha_l: Raw<f64>,
+    /// T of the vapour and of the liquid per cell.
+    pub t: Raw<f64>,
+    /// See `t`.
+    pub t_l: Raw<f64>,
+    /// ρ of the vapour and of the liquid per cell.
+    pub rho: Raw<f64>,
+    /// See `rho`.
+    pub rho_l: Raw<f64>,
+    /// Bubbles per volume (1/m³); in and out of [`TwoFluidCavitationSize`].
+    pub number: Raw<f64>,
+    /// The volume flux F = ṁ_v/ρ_ref of the vapour's velocity per face
+    /// (m³/s).
+    pub flux: Raw<f64>,
+    /// The bubbles per volume of the inflow per boundary face (< 0: the
+    /// face's cell value).
+    pub inflow: Raw<f64>,
+    /// The pressure matrix whose diagonal [`TwoFluidCavitationDiagonal`]
+    /// adds to.
+    pub val: Raw<f64>,
+    /// Out: Γ (kg/(m³ s)), Δt Γ/ρ_v, the diagonal V (1/ρ_v − 1/ρ_l)
+    /// (−∂Γ/∂p) (m³/(s Pa)) and the diameter per cell.
+    pub gamma: Raw<f64>,
+    /// See `gamma`.
+    pub dalpha: Raw<f64>,
+    /// See `gamma`.
+    pub diag: Raw<f64>,
+    /// See `gamma`.
+    pub diam: Raw<f64>,
+    /// In and out: the continuity source per cell (m³/s), −V Γ (1/ρ_v −
+    /// 1/ρ_l) added.
+    pub src: Raw<f64>,
+    /// Out: the heat sources su + sp T (W/m³) of the vapour and the liquid.
+    pub qsu: Raw<f64>,
+    /// See `qsu`.
+    pub qsp: Raw<f64>,
+    /// See `qsu`.
+    pub qsu_l: Raw<f64>,
+    /// See `qsu`.
+    pub qsp_l: Raw<f64>,
+    /// Out of [`TwoFluidCavitationNumber`]: the number density after the
+    /// sub-step.
+    pub number_new: Raw<f64>,
+}
+
+/// The rate of cavitation in cell `c` at the current pressure
+/// ([`crate::cavitation::rate`]): Γ, its volume source and diagonal, and
+/// the heat sources of the mass transfer.
+pub struct TwoFluidCavitationRate;
+impl Entry for TwoFluidCavitationRate {
+    type Args = TwoFluidCavitationArgs;
+    const NAME: &'static str = "two_fluid_cavitation_rate";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidCavitationArgs) {
+        use crate::cavitation as cv;
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let p = a.p_base.read(c) + a.p.read(c);
+            let (tl, tg) = (a.t_l.read(c), a.t.read(c));
+            let (rv, rl) = (a.rho.read(c), a.rho_l.read(c));
+            let alpha = a.alpha.read(c);
+            let pv = cv::vapour_pressure(&a.cav, tl);
+            let r = cv::rate(
+                &a.cav,
+                p,
+                pv,
+                alpha,
+                a.alpha_l.read(c),
+                a.number.read(c),
+                rv,
+                rl,
+                a.dt,
+            );
+            let (ts, hfg) = cv::interface(&a.cav, tl, pv);
+            // the vapour side of the interface: Nu_in k_g/d per area
+            let hg = a.phase.nu_in * a.phase.k / r.d * r.area;
+            let (sul, spl, sug, spg) = cv::heat(r.gamma, ts, hfg, tl, tg, a.liquid.cp, a.phase.cp, hg);
+            let v = a.m.volume.read(c);
+            let kappa = 1.0 / rv - 1.0 / rl;
+            *a.gamma.out().add(c) = r.gamma;
+            *a.dalpha.out().add(c) = a.dt * r.gamma / rv;
+            *a.diag.out().add(c) = v * kappa * r.dgdp;
+            *a.diam.out().add(c) = r.d;
+            *a.src.out().add(c) = a.src.read(c) - v * r.gamma * kappa;
+            *a.qsu_l.out().add(c) = sul;
+            *a.qsp_l.out().add(c) = spl;
+            *a.qsu.out().add(c) = sug;
+            *a.qsp.out().add(c) = spg;
+        }
+    }
+}
+
+/// The rate's −∂(source)/∂p of cell `c` on the diagonal of the volume
+/// continuity.
+pub struct TwoFluidCavitationDiagonal;
+impl Entry for TwoFluidCavitationDiagonal {
+    type Args = TwoFluidCavitationArgs;
+    const NAME: &'static str = "two_fluid_cavitation_diagonal";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidCavitationArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let at = a.val.out().add(a.m.layout().pos(c, 0));
+            *at += a.diag.read(c);
+        }
+    }
+}
+
+/// The bubble size of cell `c` and the break-up of bubbles larger than
+/// the cap ([`crate::cavitation::size`]): the number density in place.
+pub struct TwoFluidCavitationSize;
+impl Entry for TwoFluidCavitationSize {
+    type Args = TwoFluidCavitationArgs;
+    const NAME: &'static str = "two_fluid_cavitation_size";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidCavitationArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let (d, n) = crate::cavitation::size(&a.cav, a.alpha.read(c), a.number.read(c));
+            *a.number.out().add(c) = n;
+            *a.diam.out().add(c) = d;
+        }
+    }
+}
+
+/// One explicit sub-step `dt` of the number density in cell `c`,
+/// conservative and upwind: n − (Δt/V) Σ_f F_f n_up, the inflow value at
+/// the inlets (the same explicit form as the fractions, so that the size
+/// α/n of a uniform cloud is kept).
+pub struct TwoFluidCavitationNumber;
+impl Entry for TwoFluidCavitationNumber {
+    type Args = TwoFluidCavitationArgs;
+    const NAME: &'static str = "two_fluid_cavitation_number";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidCavitationArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let ni = a.m.n_interior as usize;
+            let nc = a.number.read(c);
+            let (lo, hi) = (
+                a.m.cell_ptr.read(c) as usize,
+                a.m.cell_ptr.read(c + 1) as usize,
+            );
+            let mut g = 0.0;
+            let mut k = lo;
+            while k < hi {
+                let (f, is_nb) = crate::unpack_face(a.m.cell_faces.read(k));
+                // the flux out of the cell
+                let q = a.flux.read(f);
+                let q = if is_nb { -q } else { q };
+                if q > 0.0 {
+                    g += q * nc;
+                } else if f < ni {
+                    let o = if is_nb {
+                        a.m.owner.read(f)
+                    } else {
+                        a.m.neighbour.read(f)
+                    } as usize;
+                    g += q * a.number.read(o);
+                } else {
+                    let b = a.inflow.read(f - ni);
+                    g += q * if b >= 0.0 { b } else { nc };
+                }
+                k += 1;
+            }
+            *a.number_new.out().add(c) = (nc - a.dt * g / a.m.volume.read(c)).max(0.0);
+        }
+    }
+}
+
 send_sync!(
     LinArgs,
     VofArgs,
@@ -4461,6 +4655,7 @@ send_sync!(
     TwoFluidTransportArgs,
     BoilingArgs,
     TwoFluidEnergyArgs,
+    TwoFluidCavitationArgs,
     VecArgs,
     PseudoArgs,
     BlockArgs,
@@ -4499,7 +4694,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 81] = [
+pub const NAMES: [&str; 85] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -4581,6 +4776,10 @@ pub const NAMES: [&str; 81] = [
     TwoFluidEnergyExchange::NAME,
     TwoFluidEnergyChange::NAME,
     TwoFluidEnergyStorage::NAME,
+    TwoFluidCavitationRate::NAME,
+    TwoFluidCavitationDiagonal::NAME,
+    TwoFluidCavitationSize::NAME,
+    TwoFluidCavitationNumber::NAME,
 ];
 
 #[cfg(test)]
@@ -4634,6 +4833,7 @@ mod tests {
             size_of::<TwoFluidTransportArgs>(),
             size_of::<BoilingArgs>(),
             size_of::<TwoFluidEnergyArgs>(),
+            size_of::<TwoFluidCavitationArgs>(),
             size_of::<VofArgs>(),
         ];
         for s in sizes {
@@ -4710,7 +4910,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 81);
+        assert_eq!(NAMES.len(), 85);
         // the elliptic-blending helpers: out += |v|², out3 = s v
         let (vx, vy, vz) = ([1.0, 0.0], [2.0, -3.0], [2.0, 4.0]);
         let s = [0.5, -2.0];

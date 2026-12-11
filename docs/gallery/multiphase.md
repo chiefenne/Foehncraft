@@ -13,6 +13,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 375b | [Blending of the continuous phase: packed steam carries water drops, oil and water separate](#two-fluid-blending) | MP5e | `[two_fluid.blending]`, `liquid_diameter`, `continuous_start`, `continuous_full`, `liquid_continuous_share`, `liquid_dispersed_volume` |
 | 375c | [Turbulence of the phases: the bubbles stir the water, the air has its own k, against Wang et al.](#two-fluid-phase-turbulence) | MP5b | `[two_fluid.turbulence]`, `bubble_induced`, `dispersed`, `added_mass`, `bubble_turbulence_source`, `k_<phase>`, `nu_t_<phase>` |
 | 407b | [Heat of every phase: gas that expands as it rises, superheated water that flashes](#two-fluid-energy) | MP5c | `[two_fluid.energy]`, `[two_fluid.energy.phase.<name>]`, `density = "ideal-gas"`, `"if97"`, `phase_change`, `<phase>_temperature`, `<phase>_density`, `heat_imbalance_relative` |
+| 407c | [Cavitation: bubbles that grow at the Rayleigh–Plesset speed, a slot orifice that chokes](#two-fluid-cavitation) | CV1 | `[two_fluid.cavitation]`, `vapour_pressure`, `nuclei_density`, `nucleus_diameter`, `maximum_diameter`, `vapour_fraction`, `bubble_number`, `bubble_diameter`, `pressure_above_vapour`, `cavitation.csv` |
 
 ---
 
@@ -360,4 +361,42 @@ target/release/foehn flow examples/cases/flow/two_fluid_expanding_column.toml --
 target/release/foehn flow examples/cases/flow/two_fluid_heat_relaxation.toml --out output/two_fluid_energy/relaxation
 target/release/foehn flow examples/cases/flow/two_fluid_flashing_box.toml --out output/two_fluid_energy/flashing
 python3 -m tools.plot.two_fluid energy docs/figures/gallery output/two_fluid_energy
+```
+
+<a id="two-fluid-cavitation"></a>
+## 407c. Cavitation: bubbles that grow at the Rayleigh–Plesset speed, a slot orifice that chokes
+
+<img src="../figures/gallery/two_fluid_cavitation.png" alt="Left, three maps of the flow through a sharp-edged slot, 1 mm wide in a channel 4 mm high, half of it drawn above the symmetry line, the plate in grey from 0 to 2 mm. Top, the vapour fraction: blue, 0, everywhere except a thin red and yellow layer that starts at the sharp edge of the plate and runs along the jet boundary, up to @AMAX@. Middle, the pressure above the vapour pressure: red, @P1KPA@ kPa, upstream, falling through yellow and green into the slot to dark blue, below zero, at the edge. Bottom, the liquid speed: blue at rest behind the plate, a red jet of @UJET@ m/s that contracts behind the edge. Right, the pressure along the symmetry line for outlets at 12 and 20 kPa: both start at the same upstream pressure, fall through the slot to the dashed vapour pressure and recover to their outlets." width="800" height="420">
+
+<img src="../figures/gallery/two_fluid_cavitation_box.png" alt="Two plots. Left, the bubble diameter in a box opened at 1000 Pa against time: the dots of the run lie on the straight black line of Rayleigh and Plesset, from 10 micrometres to 1.88 mm in 1 ms. Right, the vapour fraction of the box rising to 0.029 in 1 ms, and the number of bubbles in it falling slowly as the vapour pushes water and bubbles out of the open top." width="800" height="306">
+
+Stage CV1 of step 36 ([requirements](../requirements/step36-cavitation.md), D470 to D477) puts cavitation into the two-fluid model: the vapour is a dispersed phase of IF97 steam on the full enthalpy of stage MP5c, and its bubbles grow and collapse with the pressure of each cell.
+
+- **Rayleigh–Plesset rate.** A bubble below the vapour pressure grows with Ṙ = √(2/3 |p_v − p|/ρ_l) (inertia, without surface tension and viscosity), above it collapses at the same speed. The rate of a step integrates the bubble's growth over the step exactly (the nuclei fill first), so a step of any length lands on the growth curve. Γ = ρ_v Δα_v/Δt enters the volume continuity, its pressure derivative on the diagonal of the pressure matrix, and is recomputed in every outer iteration; it never takes more volume than the liquid of the cell or condenses below `condensation_floor`.
+- **Transported bubble number.** The number of bubbles per volume n moves with the vapour's velocity (explicit, conservative, upwind, sub-stepped like the fractions) and enters with `nuclei_density` at the inlets. The bubble size is d = (6α_v/(πn))^⅓ between `nucleus_diameter` and `maximum_diameter` (larger bubbles break up: n grows). Drag, lift and wall force take that size, cell by cell.
+- **Heat.** The liquid gives the latent heat of the vapour made at the interface temperature (T_sat(p_v), or the liquid's temperature with `vapour_pressure = { liquid = "water" }`, p_v = p_sat(T_l) of IF97); the vapour then exchanges heat with the liquid like any MP5c phase, and the heat ledger stays closed.
+
+| Check | Result |
+|---|---|
+| Kernel: the Rayleigh–Plesset speed, the exact step, bounds, size, heat, vapour pressure | the rate equals ρ_v n π d² Ṙ for a short step and its derivative the finite difference to 1e-5; steps follow a growing and a collapsing bubble exactly; the heat of the mass transfer is kept; p_sat(293.15 K) = 2339 Pa |
+| Box of 0.5 mm, water with 10⁷ nuclei of 10 µm per m³, opened at 1000 Pa (second image), 1 ms | the bubble diameter of every step on the growth at the cell's pressure to 4.3e-4 (1.3e-3 of the line at the outlet pressure), 1.88 mm after 1 ms; heat ledger closed |
+| The same box at 5000 Pa with 1 % vapour | the bubbles of 1.24 mm collapse at Ṙ = 1.33 m/s and are gone after 0.47 ms; what condensed is what was there to 5 % |
+| Restart | 50 + 50 steps of the box from `restart.h5` against 100 in one: vapour, bubbles and size identical |
+| Slot orifice (first image), 1.6 m/s into a slot of a quarter of the channel, 4 ms | @ORIFICE@ |
+
+What is open, and said plainly:
+
+- **The orifice is a plane slot, not Nurick's round orifices.** Its check is the choking that Nurick's correlation describes, C_d = C_c √K with the contraction of a sharp slot, not his measured points; the round orifice (axisymmetric) and the cavity length come with the measured cases of CV2.
+- **Hord's cryogenic ogive (V13) moved to CV2**: it needs nitrogen and hydrogen properties, and this version has water (IAPWS-IF97) only (CAV001 for any other liquid).
+- **Inertia only.** The growth speed leaves out surface tension, viscosity and the bubble's wall acceleration: right for bubbles above about 10 µm and pressure differences of kPa; the incubation of very small nuclei is not modelled. The nuclei are not consumed: where all vapour condenses, the bubbles stay as nuclei.
+- **The velocity of the bubbles carries their number.** Where the vapour slips strongly (vortex cores, pressure minima) bubbles gather, as they do, but no break-up by shear or coalescence changes their number besides `maximum_diameter`; size groups (MP6) may replace the one size.
+- **No sheet cavities yet.** The rate stops at 90 % vapour in a cell (a cell without liquid has no row of the liquid momentum); sheet cavities need the blending of the continuous phase (MP5e) with cavitation, CV2.
+- The MP5b turbulence of the phases with cavitation is not yet checked; transient BDF1 only, one process; the GPU entries of the new kernels are built but were never run on a GPU.
+
+```sh
+python3 tools/check/two_fluid_cavitation.py        # every check above, one line per step
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_box.toml --out output/two_fluid_cavitation/box
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice_20kpa --set boundary.xmax.pressure=20000.0 --set initial.pressure=20000.0
+python3 -m tools.plot.two_fluid cavitation docs/figures/gallery output/two_fluid_cavitation
 ```

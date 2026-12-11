@@ -2,7 +2,11 @@
 
 Status: requirements and plan, 2026-12-11. All eight cards D470 to D477
 answered by the maintainer on 2026-12-11. **Every stage starts only on the
-maintainer's go; nothing is built.** The assessment (model families, what the
+maintainer's go.** CV0 merged; **CV1 implemented 2026-12-11** on the
+integration branch ([gallery 407c](../gallery/multiphase.md#two-fluid-cavitation)):
+V1 and V3 checked, V13 (Hord) moved to CV2 because it needs the properties
+of liquid nitrogen and hydrogen; the rate stops at 90 % vapour per cell
+until CV2 brings the blending to sheet cavities. The assessment (model families, what the
 code has, data, risks) is the [cavitation assessment](../assessments/cavitation-model.md);
 its sections 1 to 9 are the first draft (mixture transport on the volume of
 fluid as the lead), sections 10 and 11 the decisions that stand.
@@ -91,8 +95,8 @@ fit).
 | (MP5b) | Per-phase turbulence | MP5a, MP5e | **merged** | – |
 | (MP5c) | Full enthalpy per phase, IF97 and ideal gas, flashing | MP4, MP5 | not sized yet (1 to 2 h in its plan) | not sized yet |
 | CV0 | This page, D470 to D477, assessment, L3 row | – | 0.3 to 0.5 h | – |
-| CV1 | `[two_fluid.cavitation]`: rate, number density, Γ implicit in the pressure rows, on the MP5c phase states; checks V1 (pressure-step box), V3 (Nurick), V13 (Hord, thermal) | MP4, MP5, MP5c | 5 to 7 h | 2 to 3 h |
-| CV2 | V4 (Rouse–McNown), V5 (Delft venturi), V7 (NACA 66) with the MP5b turbulence; gallery, cases, recipes | CV1, MP5b | 1 to 2 h | 3 to 5 h |
+| CV1 | `[two_fluid.cavitation]`: rate, number density, Γ implicit in the pressure rows, on the MP5c phase states; checks V1 (pressure-step box), V3 (Nurick) (**implemented 2026-12-11**; V13 moved to CV2) | MP4, MP5, MP5c | 5 to 7 h | 2 to 3 h |
+| CV2 | V4 (Rouse–McNown), V5 (Delft venturi), V7 (NACA 66) with the MP5b turbulence, blending for sheet cavities, cryogen properties and V13 (Hord); gallery, cases, recipes | CV1, MP5b | 1 to 2 h | 3 to 5 h |
 | CV4 | Nozzle hand-over file, injector table reader; V10 (Winklhofer), V11 and V12 (ECN Spray C, A) | CV1, CV2, SP6, step 28 | 1.5 to 2 h | 2 to 4 h |
 | MP6, MP5f | Size groups; rotating zones, ranks, GPU | MP plan | not sized yet | not sized yet |
 | CV6 | Erosion indicators (collapse pressure and energy) | CV2 | not sized yet | not sized yet |
@@ -108,7 +112,7 @@ runs after MP5c; long runs are tracked background tasks.
 |---|---|---|---|---|
 | V1 | Box with a pressure step: α_v(t) against the ODE of the rate | exact | analytic | CV1 |
 | V3 | Sharp-edged orifice: discharge coefficient C_c √((p_in − p_v)/(p_in − p_out)) | correlation | Nurick 1976 | CV1 |
-| V13 | Cryogenic ogive: temperature depression in the cavity | measurement | Hord, NASA CR-2156 (1973) and companion reports | CV1 |
+| V13 | Cryogenic ogive: temperature depression in the cavity | measurement | Hord, NASA CR-2156 (1973) and companion reports | CV2 (moved from CV1: needs cryogen properties) |
 | V4 | Hemispherical head form, pressure coefficient at several cavitation numbers | measurement | Rouse and McNown 1948 | CV2 |
 | V5 | Axisymmetric venturi, re-entrant jet and bubbly shock, void fraction by X-ray tomography | measurement | Jahangir et al. 2018, 2019; 4TU data sets (the void fraction set is CC0; the licence of the nozzle set is still to read) | CV2 |
 | V7 | NACA 66 hydrofoil, pressure under a sheet cavity | measurement | Shen and Dimotakis 1989 | CV2 |

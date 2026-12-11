@@ -69,7 +69,7 @@ pub mod phase_turbulence;
 
 #[path = "twofluid_energy.rs"]
 pub mod heat;
-pub use heat::{EnergySection, EnergyTotals};
+pub use heat::{CavitationSection, CavitationTotals, EnergySection, EnergyTotals};
 
 /// The lift model.
 #[derive(
@@ -408,6 +408,11 @@ pub struct TwoFluidSection {
     /// (MP5c).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub energy: Option<EnergySection>,
+    /// Vapour made where the pressure falls below the vapour pressure:
+    /// the rate of Rayleigh and Plesset on a transported number density of
+    /// bubbles (step 36, CV1; needs `[two_fluid.energy]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cavitation: Option<CavitationSection>,
 }
 
 /// The most dispersed phases of one case.
@@ -763,7 +768,8 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         )));
     }
     boiling::validate(case)?;
-    heat::validate(case)
+    heat::validate(case)?;
+    heat::cavitation::validate(case)
 }
 
 /// The material arrays of one phase (copied into the device's material
@@ -1212,6 +1218,24 @@ impl TwoFluid {
             (None, Some(e)) => e.source(),
             (None, None) => None,
         }
+    }
+
+    /// One row of `cavitation.csv` after step `n` at `time` (step 36,
+    /// CV1), `None` without cavitation.
+    pub fn cavitation_row(&self, n: usize, time: f64) -> Option<String> {
+        let c = self.totals.energy.as_ref()?.cavitation.as_ref()?;
+        Some(format!(
+            "{n},{time:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{}",
+            c.vapour_volume,
+            c.vaporised,
+            c.condensed,
+            c.vaporised_sum,
+            c.condensed_sum,
+            c.margin_min,
+            c.bubbles,
+            c.diameter_max,
+            c.iterations
+        ))
     }
 
     /// One row of `two_fluid.csv` after step `n` at `time`.
@@ -1867,10 +1891,14 @@ impl TwoFluid {
                         disp: Some(d.disp),
                         body_g: Some(d.ph.mat.body),
                         body_l: Some(body_l),
-                        diam: if i == 0 {
-                            self.boil.as_ref().map(|b| b.diameter())
+                        // the local bubble size of wall boiling (MP4) or of
+                        // cavitation (step 36)
+                        diam: if i == 0
+                            && let Some(b) = self.boil.as_ref()
+                        {
+                            Some(b.diameter())
                         } else {
-                            None
+                            self.energy.as_deref().and_then(|e| e.bubble_diameter(i))
                         },
                         share_l,
                         share_g: d.share,
@@ -3074,6 +3102,10 @@ pub fn restore(
     fl.two_fluid = Some(tf);
     res
 }
+
+/// The head of `cavitation.csv` (step 36, CV1).
+pub const CAVITATION_CSV_HEAD: &str = "step,time,vapour_volume,vaporised,condensed,vaporised_sum,\
+     condensed_sum,pressure_above_vapour_min,bubbles,bubble_diameter_max,number_substeps";
 
 /// One backward-Euler time step of size `dt` of a two-fluid flow.
 pub fn step(

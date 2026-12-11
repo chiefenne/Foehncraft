@@ -4349,6 +4349,31 @@ gaps = [
 ]
 
 [[feature]]
+id = "multiphase.two-fluid-cavitation"
+area = "Multiphase"
+title = "Cavitation in the two-fluid model: vapour bubbles of IF97 steam that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size (step 36, CV1)"
+switch = "[two_fluid.cavitation]"
+decisions = ["D470", "D471", "D473"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::rate_is_the_rayleigh_plesset_speed", what = "for a short step the rate is rho_v n pi d^2 Rdot with Rdot = sqrt(2/3 |p_v - p|/rho_l), growth and collapse; its pressure derivative equals the finite difference to 1e-5" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::steps_follow_the_bubble_exactly", what = "steps of any length follow a growing bubble on d = d0 + 2 Rdot t and a collapsing one to zero" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::bounds_of_one_step", what = "one step makes vapour up to 0.9 of the cell at most and condenses down to the floor at most, with no pressure derivative where a bound acts" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::heat_of_the_mass_transfer_is_kept", what = "the heat sources of liquid and vapour equal the latent part of the vapour made" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubbles_grow_at_the_rayleigh_plesset_speed", what = "a box opened at 1000 Pa: the bubble diameter of every step on the growth at the run's pressure to 1e-3 (found 4.3e-4) and on the line of the outlet pressure to 2e-3 (found 1.3e-3); heat ledger to 1e-6" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubbles_collapse_above_the_vapour_pressure", what = "bubbles of 1.24 mm at 5000 Pa shrink at the Rayleigh-Plesset speed (5e-3 at 0.1 ms) and are gone; the mass condensed is the vapour there to 5 %" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::restart_continues_cavitation", what = "50 + 50 steps of the box from restart.h5 against 100 in one: vapour, bubbles and size to 1e-12" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/twofluid.rs::cavitation_refusals", what = "CAV002 without [two_fluid.energy] and with phase_change; CAV001 for a vapour that is not IF97, a phase not in the case, another liquid, a largest size below the nuclei; CAV003 above the critical pressure" },
+  { kind = "exact", case = "two_fluid_cavitation_box", what = "the Rayleigh-Plesset growth after a pressure step to 4.3e-4, 1.88 mm after 1 ms", doc = "docs/gallery/multiphase.md#two-fluid-cavitation" },
+  { kind = "consistency", case = "two_fluid_cavitation_orifice", what = "@TOMLORIFICE@", doc = "docs/gallery/multiphase.md#two-fluid-cavitation" },
+]
+gaps = [
+  "water only (IAPWS-IF97); Hord's cryogenic ogive (V13) moved to CV2 for want of cryogen properties; the growth speed has inertia only (no surface tension, viscosity or wall acceleration)",
+  "at most 90 % vapour per cell: sheet cavities need the blending of the continuous phase (CV2); the nuclei are not consumed and bubbles change number only by break-up at the largest size",
+  "the slot orifice is plane and checked for choking with the contraction of a sharp slot, not against Nurick's measured round orifices; no measured case yet (CV2); turbulence of the phases with cavitation not checked; transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU",
+]
+
+[[feature]]
 id = "multiphase.wall-boiling"
 area = "Multiphase"
 title = "Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)"

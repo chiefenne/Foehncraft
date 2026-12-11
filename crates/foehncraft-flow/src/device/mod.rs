@@ -1071,6 +1071,68 @@ pub struct EnergyBufs {
     pub u_d: Vec<Buf3>,
 }
 
+/// The operations of cavitation in the two-fluid model (step 36, CV1):
+/// which entry [`FlowDevice::two_fluid_cavitation`] runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CavitationOp {
+    /// Per cell: Γ → `gamma`, Δt Γ/ρ_v → `dalpha`, the diagonal → `diag`,
+    /// the diameter → `diam`, the heat sources → `qsu`, `qsp`, `qsu_l`,
+    /// `qsp_l`, and `src` −= V Γ (1/ρ_v − 1/ρ_l), from `p`, `p_base`,
+    /// `alpha`, `alpha_l`, `t`, `t_l`, `rho`, `rho_l`, `number`.
+    Rate,
+    /// Per cell: `diag` added to the diagonal of the pressure matrix `val`.
+    Diagonal,
+    /// Per cell: the bubble size → `diam` and the number density after
+    /// break-up, `number` in place, from `alpha`.
+    Size,
+    /// Per cell: one explicit upwind sub-step of the number density →
+    /// `number_new` from `number`, the face flux `flux` and the boundary
+    /// values `inflow`, over `dt` of the constants.
+    Number,
+}
+
+/// The buffers of [`FlowDevice::two_fluid_cavitation`]: those of the
+/// operation must be given.
+#[derive(Debug, Clone, Default)]
+#[allow(missing_docs)]
+pub struct CavitationBufs {
+    pub p: Option<Buf>,
+    pub p_base: Option<Buf>,
+    pub alpha: Option<Buf>,
+    pub alpha_l: Option<Buf>,
+    pub t: Option<Buf>,
+    pub t_l: Option<Buf>,
+    pub rho: Option<Buf>,
+    pub rho_l: Option<Buf>,
+    pub number: Option<Buf>,
+    pub flux: Option<Buf>,
+    pub inflow: Option<Buf>,
+    pub number_new: Option<Buf>,
+    pub val: Option<Buf>,
+    pub gamma: Option<Buf>,
+    pub dalpha: Option<Buf>,
+    pub diag: Option<Buf>,
+    pub diam: Option<Buf>,
+    pub src: Option<Buf>,
+    pub qsu: Option<Buf>,
+    pub qsp: Option<Buf>,
+    pub qsu_l: Option<Buf>,
+    pub qsp_l: Option<Buf>,
+}
+
+/// The constants of [`FlowDevice::two_fluid_cavitation`].
+#[derive(Debug, Clone, Default)]
+pub struct CavitationConsts {
+    /// The time step (s).
+    pub dt: f64,
+    /// The settings of cavitation.
+    pub cav: foehncraft_kernels::cavitation::CavitationConst,
+    /// The liquid and the vapour phase.
+    pub liquid: foehncraft_kernels::twofluid_energy::PhaseConst,
+    /// See `liquid`.
+    pub phase: foehncraft_kernels::twofluid_energy::PhaseConst,
+}
+
 /// The constants of [`FlowDevice::two_fluid_energy`].
 #[derive(Debug, Clone, Default)]
 pub struct EnergyConsts {
@@ -1362,6 +1424,13 @@ pub trait FlowDevice {
     ) -> Result<()>;
     /// One operation of the full enthalpy of the two-fluid model (MP5c).
     fn two_fluid_energy(&mut self, op: EnergyOp, b: &EnergyBufs, k: &EnergyConsts) -> Result<()>;
+    /// One operation of cavitation in the two-fluid model (step 36, CV1).
+    fn two_fluid_cavitation(
+        &mut self,
+        op: CavitationOp,
+        b: &CavitationBufs,
+        k: &CavitationConsts,
+    ) -> Result<()>;
     /// The continuity source of the pressure rows per cell (m³/s, −the
     /// volume made; MP4), `None`: none.
     fn set_mass_source(&mut self, b: Option<Buf>) -> Result<()>;

@@ -1924,6 +1924,97 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         }
     }
 
+    fn two_fluid_cavitation(
+        &mut self,
+        op: super::CavitationOp,
+        b: &super::CavitationBufs,
+        k: &super::CavitationConsts,
+    ) -> Result<()> {
+        use super::CavitationOp as O;
+        self.not_on_ranks("the two-fluid model")?;
+        let need = |x: Option<Buf>, what: &str| -> Result<Buf> {
+            x.ok_or_else(|| {
+                anyhow::anyhow!("flow device: the cavitation operation {op:?} needs `{what}`")
+            })
+        };
+        let (outs, ins): (Vec<Buf>, Vec<Buf>) = match op {
+            O::Rate => (
+                vec![
+                    need(b.gamma, "gamma")?,
+                    need(b.dalpha, "dalpha")?,
+                    need(b.diag, "diag")?,
+                    need(b.diam, "diam")?,
+                    need(b.src, "src")?,
+                    need(b.qsu, "qsu")?,
+                    need(b.qsp, "qsp")?,
+                    need(b.qsu_l, "qsu_l")?,
+                    need(b.qsp_l, "qsp_l")?,
+                ],
+                vec![
+                    need(b.p, "p")?,
+                    need(b.p_base, "p_base")?,
+                    need(b.alpha, "alpha")?,
+                    need(b.alpha_l, "alpha_l")?,
+                    need(b.t, "t")?,
+                    need(b.t_l, "t_l")?,
+                    need(b.rho, "rho")?,
+                    need(b.rho_l, "rho_l")?,
+                    need(b.number, "number")?,
+                ],
+            ),
+            O::Diagonal => (vec![need(b.val, "val")?], vec![need(b.diag, "diag")?]),
+            O::Size => (
+                vec![need(b.number, "number")?, need(b.diam, "diam")?],
+                vec![need(b.alpha, "alpha")?],
+            ),
+            O::Number => (
+                vec![need(b.number_new, "number_new")?],
+                vec![
+                    need(b.flux, "flux")?,
+                    need(b.inflow, "inflow")?,
+                    need(b.number, "number")?,
+                ],
+            ),
+        };
+        check(&outs, &ins)?;
+        let o = |x: Option<Buf>| x.map_or(Raw::EMPTY, |x| self.r(x));
+        let args = e::TwoFluidCavitationArgs {
+            m: self.m,
+            dt: k.dt,
+            cav: k.cav,
+            liquid: k.liquid,
+            phase: k.phase,
+            p: o(b.p),
+            p_base: o(b.p_base),
+            alpha: o(b.alpha),
+            alpha_l: o(b.alpha_l),
+            t: o(b.t),
+            t_l: o(b.t_l),
+            rho: o(b.rho),
+            rho_l: o(b.rho_l),
+            number: o(b.number),
+            flux: o(b.flux),
+            inflow: o(b.inflow),
+            val: o(b.val),
+            gamma: o(b.gamma),
+            dalpha: o(b.dalpha),
+            diag: o(b.diag),
+            diam: o(b.diam),
+            src: o(b.src),
+            qsu: o(b.qsu),
+            qsp: o(b.qsp),
+            qsu_l: o(b.qsu_l),
+            qsp_l: o(b.qsp_l),
+            number_new: o(b.number_new),
+        };
+        match op {
+            O::Rate => self.go::<e::TwoFluidCavitationRate>(self.nc, &args),
+            O::Diagonal => self.go::<e::TwoFluidCavitationDiagonal>(self.nc, &args),
+            O::Size => self.go::<e::TwoFluidCavitationSize>(self.nc, &args),
+            O::Number => self.go::<e::TwoFluidCavitationNumber>(self.nc, &args),
+        }
+    }
+
     fn set_mass_source(&mut self, b: Option<Buf>) -> Result<()> {
         self.m.mass_source = match b {
             Some(b) => {
