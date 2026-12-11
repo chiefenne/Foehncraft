@@ -144,6 +144,8 @@ FLOW = {
         "bubbly_pipe_wang_jg01", "bubbly_pipe_wang_jg04",
         "bubbly_pipe_two_sizes", "bubbly_pipe_air_steam", "bubbly_pipe_air_steam_bounded",
         "bubbly_pipe_air_steam_blended",
+        # the turbulence of the phases (MP5b)
+        "bubbly_pipe_wang_jg01_bit", "bubbly_pipe_wang_jg04_bit",
         "boiling_pipe_bartolomei_b5", "boiling_pipe_bartolomei_b7",
         "boiling_pipe_bartolomei_b11", "boiling_pipe_bartolomei_b12", "boiling_pipe_bartolomei_b13",
         "cylinder_re100", "cylinder_re100_short", "cylinder_re100_statistics", "cylinder_re100_convective", "cylinder_re20_gci",
@@ -251,6 +253,8 @@ ARGS = {
     F + "bubbly_pipe_air_steam.toml": ["--set", "time.steps=200"],
     F + "bubbly_pipe_air_steam_bounded.toml": ["--set", "time.steps=200"],
     F + "bubbly_pipe_air_steam_blended.toml": ["--set", "time.steps=200"],
+    F + "bubbly_pipe_wang_jg01_bit.toml": ["--set", "time.steps=200"],
+    F + "bubbly_pipe_wang_jg04_bit.toml": ["--set", "time.steps=200"],
     # wall boiling (MP4): 2 s of flow in the gallery, the first 0.1 s here
     F + "boiling_pipe_bartolomei_b5.toml": ["--set", "time.steps=200"],
     F + "boiling_pipe_bartolomei_b7.toml": ["--set", "time.steps=200"],

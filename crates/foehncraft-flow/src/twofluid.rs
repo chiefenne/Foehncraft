@@ -64,6 +64,9 @@ use std::time::Instant;
 pub mod boiling;
 pub use boiling::{BoilingSection, BoilingTotals};
 
+#[path = "twofluid_turbulence.rs"]
+pub mod phase_turbulence;
+
 /// The lift model.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
@@ -260,6 +263,74 @@ impl BlendingSection {
     }
 }
 
+/// The source of the liquid's turbulence that the bubbles make
+/// (`[two_fluid.turbulence] bubble_induced`, MP5b).
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum BubbleInduced {
+    /// The sources of Ma, Santarelli, Ziegenhein, Lucas & Fröhlich (2017,
+    /// Phys. Rev. Fluids 2, 034301), fitted to direct simulations of
+    /// bubbly channel flow: S_k = min(0.18 Re_b^0.23, 1) F_D·u_r in k and
+    /// S_ε = 0.3 C_D S_k/τ with τ = d/|u_r| in ε (in ω: S_ε/(C_μ k) −
+    /// (ω/k) S_k).
+    #[default]
+    Ma2017,
+    /// None: the bubbles act on the liquid's turbulence only through
+    /// Sato's viscosity (the model before MP5b).
+    None,
+}
+
+/// The turbulence of the dispersed phases (`[two_fluid.turbulence]
+/// dispersed`, MP5b).
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum DispersedTurbulence {
+    /// Each dispersed phase solves its own k and ε (or ω) with the model
+    /// of `[turbulence]`, convected with its own velocity, and relaxes
+    /// towards the response of a particle of its inertia to the liquid's
+    /// eddies (Tchen's theory) by an exchange term with the time scale of
+    /// the drag; its eddy viscosity ρ_k C_μ k_k²/ε_k enters its momentum.
+    #[default]
+    Own,
+    /// The liquid's eddy viscosity scaled by the density, μ_t ρ_k/ρ_l (the
+    /// model before MP5b).
+    Liquid,
+}
+
+/// `[two_fluid.turbulence]` (L3 stage MP5b): the bubble-induced
+/// turbulence in the liquid's model and the turbulence of each dispersed
+/// phase. Without the section the model is that of MP5e bit for bit.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhaseTurbulenceSection {
+    /// The bubbles' source in the liquid's k and ε or ω (default
+    /// `ma2017`). With it Sato's viscosity is off unless
+    /// `bubble_viscosity` is given: both describe the same turbulence.
+    #[serde(default)]
+    pub bubble_induced: BubbleInduced,
+    /// The turbulence of the dispersed phases (default `own`).
+    #[serde(default)]
+    pub dispersed: DispersedTurbulence,
+    /// C_A of the added mass in the response of a dispersed particle to
+    /// the liquid's eddies (default 0.5, a sphere): the inertia ρ_k + C_A
+    /// ρ_l of the response time and the amplitude ratio of Tchen's theory.
+    /// Independent of `virtual_mass`, which is the force in the momentum
+    /// equations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_mass: Option<f64>,
+}
+
+impl PhaseTurbulenceSection {
+    /// C_A of the response (default 0.5).
+    pub fn c_a(&self) -> f64 {
+        self.added_mass.unwrap_or(0.5)
+    }
+}
+
 /// `[two_fluid]`: bubbles or droplets dispersed in the liquid of `[fluid]`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -320,6 +391,10 @@ pub struct TwoFluidSection {
     /// the liquid droplets in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blending: Option<BlendingSection>,
+    /// The bubble-induced turbulence and the turbulence of each dispersed
+    /// phase (MP5b).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turbulence: Option<PhaseTurbulenceSection>,
     /// Boiling at heated walls with the energy equations of both phases
     /// (MP4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -591,6 +666,31 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         }
     }
     let mut no = Vec::new();
+    if let Some(pt) = &t.turbulence {
+        let ca = pt.c_a();
+        if !(ca >= 0.0 && ca.is_finite()) {
+            return Err(bad(
+                "two_fluid.turbulence.added_mass",
+                format!("[two_fluid.turbulence] added_mass {ca} must be >= 0"),
+            ));
+        }
+        if case.turbulence.is_laminar() {
+            return Err(bad(
+                "two_fluid.turbulence",
+                "[two_fluid.turbulence] needs a turbulence model in [turbulence]".into(),
+            ));
+        }
+        let m = case.turbulence.model;
+        if pt.dispersed == DispersedTurbulence::Own
+            && !(m.is_keps() || m == crate::turbulence::TurbulenceModel::KOmegaSst)
+        {
+            no.push(
+                "an own turbulence per dispersed phase with a model other than k-epsilon, \
+                 realizable-k-epsilon or k-omega-sst ([two_fluid.turbulence] dispersed = \
+                 \"liquid\" works with every model)",
+            );
+        }
+    }
     match &case.time {
         None => no.push("a steady case (the two-fluid model needs [time])"),
         Some(tm) => {
@@ -978,6 +1078,8 @@ pub struct TwoFluid {
     boil: Option<Box<boiling::Boil>>,
     /// The blending of the continuous phases (MP5e).
     blend: Option<Blend>,
+    /// The turbulence of the phases (MP5b).
+    pt: Option<Box<phase_turbulence::PhaseTurb>>,
     /// The hydrostatic rows of the walls that are not parallel to gravity
     /// (MP5e): per cell −Σ w_f (g·r̃_f) over its wall and symmetry faces,
     /// and a cell buffer for ρ_mix − ρ_l; `None` where every such face is
@@ -1021,6 +1123,10 @@ impl TwoFluid {
     pub fn constants_all(case: &crate::case::FlowCase) -> Result<Vec<k::Constants<f64>>> {
         let t = &case.two_fluid;
         let turbulent = case.turbulence.model != crate::turbulence::TurbulenceModel::Laminar;
+        let bit = t
+            .turbulence
+            .as_ref()
+            .is_some_and(|s| s.bubble_induced == BubbleInduced::Ma2017);
         let ph = t.dispersed();
         anyhow::ensure!(!ph.is_empty(), "[two_fluid.gas] or [[two_fluid.phase]]");
         Ok(ph
@@ -1052,9 +1158,12 @@ impl TwoFluid {
                 } else {
                     0.0
                 },
+                // (MP5b: with the bubbles' sources in k and ε or ω, Sato's
+                // viscosity only when it is asked for: both describe the
+                // turbulence the bubbles make)
                 sato: g
                     .bubble_viscosity
-                    .unwrap_or(if turbulent { 0.6 } else { 0.0 }),
+                    .unwrap_or(if turbulent && !bit { 0.6 } else { 0.0 }),
                 alpha_min: 1e-6,
                 d_l: t.blending.as_ref().map_or(0.0, |b| b.liquid_diameter),
             })
@@ -1795,7 +1904,9 @@ impl TwoFluid {
                 dev.lincomb(self.liq.mat.jump, 1.0, self.liq.mat.jump, 1.0, self.tmp_f)?;
             }
         }
-        Ok(())
+        // (MP5b: the phases with their own turbulence take their own eddy
+        // viscosity)
+        phase_turbulence::phase_viscosity(fl, self)
     }
 
     /// The momentum equation of dispersed phase `which` (`Some(i)`, its
@@ -2240,9 +2351,13 @@ impl TwoFluid {
             .blend
             .as_ref()
             .map(|b| ("liquid_continuous_share".to_string(), b.share_host.clone()));
+        // (MP5b: the bubbles' source of turbulence, k and ν_t of the phases)
+        let turb = phase_turbulence::download(fl, self)?;
         if n == 1 {
             fl.phys.gas_velocity = Some(std::sync::Arc::new(self.gas_velocity.clone()));
-            fl.phys.phase_fields = share.map(|s| std::sync::Arc::new(vec![s]));
+            let mut v: Vec<(String, Vec<f64>)> = share.into_iter().collect();
+            v.extend(turb);
+            fl.phys.phase_fields = (!v.is_empty()).then(|| std::sync::Arc::new(v));
         } else {
             fl.phys.gas_velocity = None;
             let mut v = Vec::new();
@@ -2253,6 +2368,7 @@ impl TwoFluid {
                 }
             }
             v.extend(share);
+            v.extend(turb);
             fl.phys.phase_fields = Some(std::sync::Arc::new(v));
         }
         boiling::download(fl, self)?;
@@ -2648,6 +2764,7 @@ pub fn attach(
         },
         boil: None,
         blend,
+        pt: None,
         totals: Totals::default(),
         timing: Timing {
             dispersed: vec![0.0; np],
@@ -2682,6 +2799,7 @@ pub fn attach(
         }
     }
     tf.face_fractions(fl)?;
+    phase_turbulence::attach_own(fl, &mut tf, case, mesh, geo)?;
     tf.download(fl)?;
     tf.totals.volume_start = tf.totals.volume;
     for d in &mut tf.disp {
@@ -2752,6 +2870,10 @@ pub fn restart_part(fl: &mut Flow) -> Result<Option<crate::restart::TwoFluidRest
             faces.push((format!("mass_flux_{i}"), dev.download(d.f.mass_flux)?));
             faces.push((format!("x_old_{i}"), dev.download(d.ph.x_old)?));
             faces.push((format!("alpha_f_{i}"), dev.download(d.ph.alpha_f)?));
+            // the face coefficients of the turbulent dispersion of the last
+            // interphase forces: the transport of the next step's start
+            // uses them before the forces are evaluated again
+            faces.push((format!("td_{i}"), dev.download(d.td)?));
         }
         faces.push(("x_old_l".to_string(), dev.download(tf.liq.x_old)?));
         faces.push(("alpha_f_l".to_string(), dev.download(tf.liq.alpha_f)?));
@@ -2759,6 +2881,8 @@ pub fn restart_part(fl: &mut Flow) -> Result<Option<crate::restart::TwoFluidRest
         if let Some(b) = &tf.boil {
             cells.extend(b.restart_cells(dev)?);
         }
+        cells.extend(phase_turbulence::restart_cells(fl, &tf)?);
+        faces.extend(phase_turbulence::restart_faces(fl, &tf)?);
         let saved = Saved {
             phases: tf.disp.iter().map(|d| d.name.clone()).collect(),
             cells: cells.iter().map(|(n, _)| n.clone()).collect(),
@@ -2842,6 +2966,12 @@ pub fn restore(
                 )?;
                 dev.upload(d.ph.x_old, &get(&r.faces, &format!("x_old_{i}"), nf)?)?;
                 dev.upload(d.ph.alpha_f, &get(&r.faces, &format!("alpha_f_{i}"), nf)?)?;
+                // (files written before 2026-12-11 lack them: the start
+                // values of the attach stay)
+                let td = format!("td_{i}");
+                if r.faces.iter().any(|(k, _)| *k == td) {
+                    dev.upload(d.td, &get(&r.faces, &td, nf)?)?;
+                }
             }
             dev.upload(tf.liq.x_old, &get(&r.faces, "x_old_l", nf)?)?;
             dev.upload(tf.liq.alpha_f, &get(&r.faces, "alpha_f_l", nf)?)?;
@@ -2850,6 +2980,13 @@ pub fn restore(
                 b.restore_cells(dev, &mut |name| get(&r.cells, name, nc))?;
             }
         }
+        phase_turbulence::restore(fl, &mut tf, &mut |cell, name| {
+            if cell {
+                get(&r.cells, name, nc)
+            } else {
+                get(&r.faces, name, nf)
+            }
+        })?;
         if saved.phase_totals.len() != tf.disp.len() {
             return Err(bad("the totals of its phases do not fit the case".into()));
         }
@@ -2914,6 +3051,7 @@ fn step_inner(
     if let Some(t) = fl.turbulence.as_mut() {
         t.step_start(fl.dev.as_mut(), levels >= 1, None)?;
     }
+    phase_turbulence::step_start(fl, tf, levels >= 1)?;
     let scalar_step = fl.turbulence.as_ref().map(|_| crate::scalar::StepTime {
         time: tr.clock.time + dt,
         dt,
@@ -3093,8 +3231,12 @@ fn step_inner(
             if let Some(t) = fl.turbulence.as_mut() {
                 t.amg_rebuild = kk == 1;
             }
+            // (MP5b: the bubbles' sources in the liquid's model, then the
+            // phases' own models with the liquid's new fields)
+            phase_turbulence::liquid_sources(fl, tf)?;
             fl.solve_scalars(scalar_step, &mut res)?;
             fl.dev.copy(d.mu, tf.mu_eff)?;
+            phase_turbulence::solve_dispersed(fl, tf, &d, scalar_step, kk == 1, &mut res)?;
         }
         tf.timing.turbulence += clock.elapsed().as_secs_f64();
         in_loop += clock_loop.elapsed().as_secs_f64();

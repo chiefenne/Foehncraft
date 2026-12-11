@@ -48,6 +48,20 @@ largest steam fraction and the volume of water drops over time.
 
     target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam_blended.toml --out output/bubbly_pipe/air_steam_blended
     python3 -m tools.plot.two_fluid blended OUT_DIR output/bubbly_pipe/air_steam_blended
+
+turbulence: two_fluid_turbulence.png and two_fluid_turbulence_fields.png
+(stage MP5b), the Wang et al. pipes with the turbulence of the phases
+(the sources of Ma et al. 2017 in the water's k and ω, an own k and ω for
+the air) against the same pipes without it: the void along the pipe and
+the profiles at L/D = 35 against the measurements, then the water's k,
+the bubbles' source of turbulence and the air's k of the run at j_G =
+0.4 m/s with the profiles of k at L/D = 35.
+
+    target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg01.toml --out output/bubbly_pipe/jg01
+    target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg04.toml --out output/bubbly_pipe/jg04
+    target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg01_bit.toml --out output/bubbly_pipe/jg01_bit
+    target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg04_bit.toml --out output/bubbly_pipe/jg04_bit
+    python3 -m tools.plot.two_fluid turbulence OUT_DIR output/bubbly_pipe
 """
 import csv
 import os
@@ -371,6 +385,104 @@ def blended(out_dir, run):
     print(f"wrote {out}")
 
 
+def columns(path, names):
+    """The columns `names` of a line file (the available ones listed when one is missing)."""
+    with open(path) as f:
+        rows = [r for r in f if not r.startswith("#")]
+    rd = list(csv.DictReader(rows))
+    have = list(rd[0].keys()) if rd else []
+    for n in names:
+        if n not in have:
+            raise SystemExit(f"{path} has no column `{n}`; it has {', '.join(have)}")
+    return {n: np.array([float(r[n]) for r in rd]) for n in names}
+
+
+def pipe_map(ax, fig, x, r, v, label, title, vmax=None, cmap=RAINBOW):
+    """A field along the pipe, mirrored about the axis, the radius stretched."""
+    xs, rs = np.unique(np.round(x, 9)), np.unique(np.round(r, 9))
+    V = v.reshape(len(rs), len(xs))
+    rr = np.concatenate([-rs[::-1], rs]) / RADIUS
+    VV = np.concatenate([V[::-1], V])
+    vmax = vmax if vmax is not None else float(np.quantile(v, 0.995))
+    m = ax.pcolormesh(xs / DIAMETER, rr, VV, cmap=cmap, vmin=0.0, vmax=vmax, shading="nearest")
+    ax.axvline(35.0, color="white", lw=1.0, ls="--")
+    ax.set_ylabel("r/R")
+    ax.set_title(title, fontsize=10)
+    fig.colorbar(m, ax=ax, pad=0.01, label=label)
+
+
+def turbulence(out_dir, base):
+    data = measured()
+    colours = {0.1: "#1f6fb4", 0.4: "#d1495b"}
+    # 1. the void with and without the turbulence of the phases
+    fig = plt.figure(figsize=(14.0, 6.8))
+    gs = fig.add_gridspec(2, 2, width_ratios=[2.3, 1.0], hspace=0.35, wspace=0.18)
+    axp = fig.add_subplot(gs[:, 1])
+    for row, (key, jg) in enumerate(RUNS):
+        run = os.path.join(base, key + "_bit")
+        fpath = os.path.join(run, "fields.vtkhdf")
+        x, r, d = cells(fpath)
+        a = need(d, "volume_fraction", fpath)
+        ax = fig.add_subplot(gs[row, 0])
+        pipe_map(
+            ax, fig, x, r, a, "α_g",
+            f"gas fraction with the bubble-induced turbulence, $j_G$ = {jg} m/s (radius stretched)",
+            vmax=max(0.05, float(np.quantile(a, 0.995))),
+        )
+        if row == 1:
+            ax.set_xlabel("x/D (flow upwards, gas enters uniform at x = 0)")
+        y, al = line(os.path.join(run, "line_ld35.csv"))
+        axp.plot(y / RADIUS, al, color=colours[jg], lw=2.2, label=f"MP5b, $j_G$ = {jg} m/s")
+        plain = os.path.join(base, key, "line_ld35.csv")
+        if os.path.exists(plain):
+            y0, a0 = line(plain)
+            axp.plot(y0 / RADIUS, a0, color=colours[jg], lw=1.2, ls="--", label=f"before (Sato only), $j_G$ = {jg} m/s")
+        px, py = zip(*data[jg])
+        axp.plot(px, py, "o", color=colours[jg], mfc="white", mew=1.6, label=f"Wang et al. 1987, $j_G$ = {jg} m/s")
+    axp.set_xlim(0.0, 1.0)
+    axp.set_ylim(bottom=0.0)
+    axp.set_xlabel("r/R")
+    axp.set_ylabel("void fraction α_g at L/D = 35")
+    axp.grid(alpha=0.3)
+    axp.legend(fontsize=8, frameon=False, loc="upper left")
+    out = os.path.join(out_dir, "two_fluid_turbulence.png")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
+    print(f"wrote {out}")
+    plt.close(fig)
+    # 2. the turbulence of the phases at j_G = 0.4 m/s
+    run = os.path.join(base, "jg04_bit")
+    fpath = os.path.join(run, "fields.vtkhdf")
+    x, r, d = cells(fpath)
+    kl = need(d, "k", fpath)
+    src = need(d, "bubble_turbulence_source", fpath)
+    kg = need(d, "k_air", fpath)
+    fig = plt.figure(figsize=(14.0, 9.0))
+    gs = fig.add_gridspec(3, 2, width_ratios=[2.3, 1.0], hspace=0.45, wspace=0.18)
+    vk = float(np.quantile(np.concatenate([kl, kg]), 0.995))
+    pipe_map(fig.add_subplot(gs[0, 0]), fig, x, r, kl, "k (m²/s²)", "water: turbulent kinetic energy k, $j_G$ = 0.4 m/s", vmax=float(np.quantile(kl, 0.995)))
+    pipe_map(fig.add_subplot(gs[1, 0]), fig, x, r, src / 1e3, "S_k (kW/m³)", "bubbles: source of the water's turbulence S_k (Ma et al. 2017)")
+    ax = fig.add_subplot(gs[2, 0])
+    pipe_map(ax, fig, x, r, kg, "k (m²/s²)", "air: its own turbulent kinetic energy", vmax=vk)
+    ax.set_xlabel("x/D (flow upwards)")
+    axk = fig.add_subplot(gs[:, 1])
+    c = columns(os.path.join(run, "line_ld35.csv"), ["y", "k", "k_air"])
+    axk.plot(c["y"] / RADIUS, c["k"], color="#1f6fb4", lw=2.2, label="water, MP5b")
+    plain = os.path.join(base, "jg04", "line_ld35.csv")
+    if os.path.exists(plain):
+        c0 = columns(plain, ["y", "k"])
+        axk.plot(c0["y"] / RADIUS, c0["k"], color="#1f6fb4", lw=1.2, ls="--", label="water, before (Sato only)")
+    axk.plot(c["y"] / RADIUS, c["k_air"], color="#e8871e", lw=2.2, label="air, own k (MP5b)")
+    axk.set_xlim(0.0, 1.0)
+    axk.set_ylim(bottom=0.0)
+    axk.set_xlabel("r/R")
+    axk.set_ylabel("k (m²/s²) at L/D = 35, $j_G$ = 0.4 m/s")
+    axk.grid(alpha=0.3)
+    axk.legend(fontsize=8, frameon=False, loc="upper left")
+    out = os.path.join(out_dir, "two_fluid_turbulence_fields.png")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
+    print(f"wrote {out}")
+
+
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "pipe":
         os.makedirs(sys.argv[2], exist_ok=True)
@@ -378,6 +490,9 @@ def main():
     elif len(sys.argv) >= 6 and sys.argv[1] == "phases":
         os.makedirs(sys.argv[2], exist_ok=True)
         phases(sys.argv[2], sys.argv[3], [a.split("=", 1) for a in sys.argv[4:]])
+    elif len(sys.argv) >= 4 and sys.argv[1] == "turbulence":
+        os.makedirs(sys.argv[2], exist_ok=True)
+        turbulence(sys.argv[2], sys.argv[3])
     elif len(sys.argv) >= 4 and sys.argv[1] == "blended":
         os.makedirs(sys.argv[2], exist_ok=True)
         blended(sys.argv[2], sys.argv[3])

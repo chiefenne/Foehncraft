@@ -11,6 +11,7 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 375 | [Several dispersed phases in the two-fluid model: gas, oil, two bubble sizes, air and steam](#n-phase-two-fluid) | MP5 | `[[two_fluid.phase]]`, `[two_fluid.phase.inflow.<boundary>]`, `alpha_<name>`, `<name>_velocity_x/y/z`, `alpha_sum_error`, `sum_clipped` |
 | 375a | [Numerics base of the two-fluid model: fractions that keep the sum 1, virtual mass, restart](#two-fluid-numerics-base) | MP5a | `transport`, `virtual_mass`, `--restart`, `alpha_sum_error`, `two-fluid seconds` |
 | 375b | [Blending of the continuous phase: packed steam carries water drops, oil and water separate](#two-fluid-blending) | MP5e | `[two_fluid.blending]`, `liquid_diameter`, `continuous_start`, `continuous_full`, `liquid_continuous_share`, `liquid_dispersed_volume` |
+| 375c | [Turbulence of the phases: the bubbles stir the water, the air has its own k, against Wang et al.](#two-fluid-phase-turbulence) | MP5b | `[two_fluid.turbulence]`, `bubble_induced`, `dispersed`, `added_mass`, `bubble_turbulence_source`, `k_<phase>`, `nu_t_<phase>` |
 
 ---
 
@@ -276,4 +277,45 @@ python3 -m tools.plot.two_fluid blended docs/figures/gallery output/bubbly_pipe/
 target/release/foehn flow examples/cases/flow/two_fluid_oil_water_settling.toml --out output/two_fluid_settling/blended
 # the same case without its [two_fluid.blending] table, --out output/two_fluid_settling/plain
 python3 -m tools.plot.two_fluid settling docs/figures/gallery output/two_fluid_settling/blended output/two_fluid_settling/plain
+```
+
+<a id="two-fluid-phase-turbulence"></a>
+## 375c. Turbulence of the phases: the bubbles stir the water, the air has its own k, against Wang et al.
+
+<img src="../figures/gallery/two_fluid_turbulence.png" alt="Left, two maps of the gas fraction in the upward bubbly pipe of Wang et al. with the turbulence of the phases, 42 pipe diameters long, the radius stretched and mirrored about the axis, flow from left to right. Top, j_G 0.1 m/s: a yellow-green core of 0.08 at the inlet turns cyan, 0.045, after 10 diameters, with dark red bands of 0.12 to 0.14 at both walls. Bottom, j_G 0.4 m/s: an orange core of 0.22 with dark red bands of 0.3 at the walls. Right, the void at L/D 35 over r/R: the solid MP5b lines are flat in the core (0.047 and 0.22) and rise to wall peaks of 0.14 and 0.32; the dashed lines of the runs before (Sato only) stay low in the core (0.022 and 0.11) and climb to 0.32 and 0.93 at the wall; the circles of Wang et al. lie at 0.04 and 0.12 in the core with peaks of 0.16 and 0.42 near r/R 0.95." width="800" height="414">
+
+<img src="../figures/gallery/two_fluid_turbulence_fields.png" alt="Three maps of the pipe at j_G 0.4 m/s, flow from left to right. Top, the water's turbulent kinetic energy: cyan at the inlet, red, 0.04 square metres per square second, in the whole pipe from 3 diameters on. Middle, the source of the water's turbulence from the bubbles: orange, about 0.3 kilowatt per cubic metre, everywhere, dark red in the wall bands where the gas packs. Bottom, the air's own turbulent kinetic energy: red, 0.17, in the core, lower at the walls. Right, the profiles at L/D 35: the air's k at 0.175 in the core falling to 0.09 at the wall, the water's k with the bubbles at 0.041 falling to 0.027, and the water's k before (dashed) near 0.002 in the core with a peak of 0.03 at the wall." width="800" height="533">
+
+Until stage MP5b the bubbles acted on the water's turbulence only through Sato's viscosity, and every dispersed phase borrowed the water's eddy viscosity scaled by its density. `[two_fluid.turbulence]` adds two things (off by default; a case without the table gives the numbers of 375 bit for bit):
+
+- **The turbulence the bubbles make in the liquid** (`bubble_induced = "ma2017"`, the default of the table). The drag work of every dispersed phase feeds the liquid's k, S_k = C_k K |u_r|² with C_k = min(0.18 Re_b^0.23, 1), and its dissipation with the time scale of the bubble, S_ε = 0.3 C_D S_k/τ with τ = d/|u_r| (Ma et al. 2017, fitted to direct simulations of bubbly channel flow); for k-ω the source of ω follows from both (Rzehak & Krepper 2013). The sources are scaled with the liquid's weight of the blending of 375b. With them Sato's viscosity is off unless it is set: both describe the same turbulence.
+- **An own k and ε or ω for every dispersed phase** (`dispersed = "own"`, the default). Each phase solves the equations of the case's model with its own velocity, density, mass flux and fraction-weighted face viscosity, and an exchange term relaxes its k and ε (or ω) at the rate 2/τ_r to the response of one of its particles to the liquid's eddies: k_k → R k_l with Tchen's ratio R = (b² + η)/(1 + η), b = (1 + C_A)/(ρ_k/ρ_l + C_A), τ_r = (ρ_k + C_A ρ_l)/(K/α_k), η the ratio of the eddies' Lagrangian time 1.5 C_μ k/ε to τ_r. For 3 mm air bubbles b = 3 and k_air is 3.4 to 4.9 times the water's k in the pipe. The phase's own eddy viscosity enters its momentum equation. `dispersed = "liquid"` keeps the borrowed viscosity.
+
+The checks:
+
+| Check | Result |
+|---|---|
+| Unit: C_k, the ε source, Tchen's ratio | C_k = 0.18 Re^0.23 capped at 1; S_ε/S_k = 0.3 C_D |u_r|/d to 1e-12; R → b² for fast eddies, → 1 for slow ones, and R equals the spectral integral of an exponential correlation to 1e-6 |
+| Bubble column (gas rising through water at rest, k-ε, 300 steps), every cell against the closed-form balance | the bubbles' source S_k to 8e-7, the water's ε to 5e-5 and k to 5e-5 of their balance (production of the bubbles = dissipation), the air's own k to 4e-6 of the root of its exchange balance, the air's ν_t within 2 %; with `dispersed = "liquid"` the same water to 1e-6 |
+| Restart | 20 + 20 steps from `restart.h5` against 40 in one: identical (0 difference in every field of the pipe; the column test asks for 1e-9) |
+| Refusals | TWF001 without a turbulence model or with a negative `added_mass`; TWF002 for an own model with the ζ-f family |
+| Wang et al. pipe, j_G = 0.1 m/s, 2000 steps (first image) | gas flux at L/D 35: 0.100 of 0.1, water 1.080 of 1.08; core void 0.047 (measured 0.038, before 0.022), wall peak 0.138 at r/R 0.93 (measured 0.16 at 0.96, before 0.32) |
+| Wang et al. pipe, j_G = 0.4 m/s, 2000 steps (both images) | gas flux 0.400 of 0.4, water 1.080; core void 0.219 (measured 0.118, before 0.114), wall peak 0.315 at r/R 0.93 (measured 0.42, before 0.93); water's k at the axis 0.041 m²/s² (before 0.002), the air's 0.176 |
+
+The bubbles' source turns the water from nearly laminar in the core (k 0.002 before, with Sato's viscosity only) into the turbulence of a bubbly pipe (0.04, a fluctuation of about 0.16 m/s), and the turbulent dispersion that follows from it pushes the wall peaks back into the core: at j_G = 0.1 m/s the profile now follows the measured points to the wall within 0.01 to 0.02 but for the outermost point; at 0.4 m/s the wall peak, more than twice the measured one before, is now 25 % below it, and the core is twice as high as measured.
+
+What the numbers do not show, said plainly:
+
+- **The core at j_G = 0.4 m/s and the data.** The measured profile at 0.4 m/s holds a void of only 0.17 on the area mean (0.067 at 0.1 m/s; the model 0.246 and 0.073). With a gas flux of 0.4 m/s that would need a mean slip of about 1 m/s, four times the rise velocity of 3 mm bubbles, unless most of the gas sits in a thin wall layer between the last measured point and the wall. A model that keeps the gas flux (to 0.1 % here) and a slip near the rise velocity cannot reach the measured core and the measured wall peak at once; at 0.1 m/s the means agree within 10 %.
+- **The own turbulence of the air changes nothing measurable here.** The run with `dispersed = "liquid"` gives the same void and the same water's k as the run with the own k of the air to four digits; it costs 2.2 times the turbulence time (the turbulence 40 % of the two-fluid time against 22 %, the run 25 % longer). For gas bubbles the air's viscous stress is small against its drag; the own model matters for heavier dispersed phases (drops, a second liquid) and for the sources of the size groups that follow (MP6).
+- **Little data for the phase-to-phase terms.** The exchange term (Tchen's response with an exponential correlation, at the rate 2/τ_r), the production of a dispersed phase by its own shear and its wall treatment are theory, not fitted to measurements: measured fluctuations of bubbles or drops in a pipe are scarce. The data of Hosokawa & Tomiyama (2009), with the liquid's fluctuations in bubbly pipes, could not be reached from here. Treat `k_<name>` as a model result. The constants of Ma et al. were fitted to direct simulations of channel flow at void fractions up to about 0.03 and bubbles that stay spherical; the pipe at 0.4 m/s is past both.
+- Transient BDF1, one process. The own models of the phases solve on the host's device like the liquid's model; no GPU run.
+
+```sh
+python3 tools/check/two_fluid_turbulence.py        # every check above, one line per step
+target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg01_bit.toml --out output/bubbly_pipe/jg01_bit
+target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg04_bit.toml --out output/bubbly_pipe/jg04_bit
+target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg01.toml --out output/bubbly_pipe/jg01
+target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg04.toml --out output/bubbly_pipe/jg04
+python3 -m tools.plot.two_fluid turbulence docs/figures/gallery output/bubbly_pipe
 ```

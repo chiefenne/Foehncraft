@@ -3124,6 +3124,22 @@
    "range": {}
   },
   {
+   "id": "multiphase.two-fluid-phase-turbulence",
+   "title": "Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "the core void at j_G = 0.4 m/s is twice the measured one (0.22 against 0.12) and both wall peaks are below the measured ones (0.14 against 0.16, 0.32 against 0.42); the measured profile at 0.4 m/s holds an area mean of only 0.17 (0.246 in the model), which with the gas flux of 0.4 m/s needs a mean slip of about 1 m/s, four times the rise velocity of 3 mm bubbles: the data are not consistent with any flux-conserving model at that slip unless much gas sits between the last point and the wall; no band against the measurement is asserted",
+    "the exchange term of the phases' turbulence (Tchen's response with an exponential correlation at the rate 2/tau_r), the production of a dispersed phase by its own shear and its wall treatment are theory without measured fluctuations of the dispersed phase to fit or test them; Hosokawa & Tomiyama (2009), with measured liquid fluctuations in bubbly pipes, could not be reached from the cloud; the liquid's k of the pipe is not compared with a measurement",
+    "the constants of Ma et al. (2017) come from direct simulations of bubbly channel flow up to about 3 % void with near-spherical bubbles; the pipe at j_G = 0.4 m/s is past both",
+    "for gas bubbles the own k of the air changes the pipe by nothing measurable (same void to four digits) and costs 2.2 times the turbulence time (the run about 25 % longer); the own models are built for k-epsilon, realizable k-epsilon and SST only (TWF002 otherwise); transient BDF1, one process, no GPU run"
+   ],
+   "range": {}
+  },
+  {
    "id": "multiphase.wall-boiling",
    "title": "Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)",
    "grade": "partial",

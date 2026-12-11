@@ -851,3 +851,239 @@ fn blending_separates_oil_and_water() {
         inverted / box_volume
     );
 }
+
+/// The bubble column of `two_fluid_column.toml` with the standard k-ε for
+/// the liquid and `[two_fluid.turbulence]` (MP5b, `setting` its keys),
+/// started and fed at the equilibrium of the bubble-induced turbulence of
+/// the column (`start`: α, u_l, k, ε).
+fn column_with_turbulence(setting: &str, start: [f64; 4]) -> String {
+    let base = std::fs::read_to_string(cases().join("two_fluid_column.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let [a, ul, k, e] = start;
+    let omega = e / (0.09 * k);
+    let mut text = base
+        .replace(
+            "[initial]\nvelocity = [0.0, 0.5, 0.0]\n",
+            &format!(
+                "[turbulence]\nmodel = \"k-epsilon\"\n\n[initial]\nvelocity = [0.0, {ul}, 0.0]\nk = {k}\nomega = {omega}\n"
+            ),
+        )
+        .replace(
+            "[two_fluid]\nsurface_tension = 0.072\n",
+            &format!("[two_fluid]\nsurface_tension = 0.072\ninitial = {a}\n"),
+        )
+        .replace(
+            "type = \"velocity-inlet\"\nvelocity = [0.0, 0.5, 0.0]\n",
+            &format!("type = \"velocity-inlet\"\nvelocity = [0.0, 0.5, 0.0]\nk = {k}\nepsilon = {e}\n"),
+        )
+        .replace("steps = 200", "steps = 300");
+    text.push_str(&format!("\n[two_fluid.turbulence]\n{setting}\n"));
+    assert!(
+        text.contains("k-epsilon") && text.contains("initial = "),
+        "the column case file changed"
+    );
+    text
+}
+
+/// The column's state of the drag balance (Ishii & Zuber, distorted
+/// regime): α, u_l, slip and K for the inflow of the case (j_L = 0.475,
+/// j_G = 0.05 (0.5 + U_T)).
+fn column_balance(c: &foehncraft_kernels::twofluid::Constants<f64>) -> (f64, f64, f64, f64) {
+    use foehncraft_kernels::twofluid::drag_k_swarm;
+    let g = 9.81;
+    let ut = 2.0_f64.sqrt() * (g * (c.rho_l - c.rho_g) * c.sigma).powf(0.25) / c.rho_l.sqrt();
+    let (jl, jg) = (0.5 * 0.95, 0.05 * (0.5 + ut));
+    let mut a: f64 = 0.05;
+    for _ in 0..200 {
+        let ul = jl / (1.0 - a);
+        let slip = ut * (1.0 - a).sqrt();
+        a = jg / (ul + slip);
+    }
+    let ul = jl / (1.0 - a);
+    let slip = ut * (1.0 - a).sqrt();
+    (a, ul, slip, drag_k_swarm(c, a, a, slip, c.d))
+}
+
+/// The bubble-induced turbulence of Ma et al. (2017) in a uniform bubble
+/// column (MP5b): no shear, so the liquid's standard k-ε holds the
+/// equilibrium of the sources alone, ε = S_k/(ρ_l α_l) and
+/// k = C_ε2 ε²/(S_ε/(ρ_l α_l)), with S_k = min(0.18 Re^0.23, 1) K u_r²
+/// and S_ε = 0.3 C_D (u_r/d) S_k of the local fraction and slip; the
+/// gas's own k holds the equilibrium of its exchange with the liquid,
+/// (2/τ_r)(R k_l − k_g) = ε_g and (2/τ_r)(R ε_l − ε_g) = C_ε2 ε_g²/k_g,
+/// with Tchen's ratio R of the response time τ_r = (ρ_g + C_A ρ_l)/(K/α).
+/// The source written as a field is S_k per unit volume.
+#[test]
+fn bubble_induced_turbulence_column_equilibrium() {
+    use foehncraft_flow::twofluid::TwoFluid;
+    use foehncraft_flow::twofluid::phase_turbulence::{amplitude, bubble_sources, response_ratio};
+    use foehncraft_kernels::twofluid::drag_k_swarm;
+    let probe = column_with_turbulence("", [0.05, 0.5, 1e-3, 1e-3]);
+    let c = TwoFluid::constants(&FlowCase::from_toml(&probe, &cases()).unwrap()).unwrap();
+    assert_eq!(
+        c.sato, 0.0,
+        "Sato's viscosity is off with the sources of Ma et al."
+    );
+    let c2 = 1.92;
+    let (rho_l, mu_l) = (c.rho_l, c.mu_l);
+    // the sources per unit liquid mass at fraction a and slip s
+    let sources = |a: f64, s: f64| {
+        let k = drag_k_swarm(&c, a, a, s, c.d);
+        let (sk, se) = bubble_sources(k, a, c.alpha_min, s, c.d, rho_l, mu_l);
+        let m = rho_l * (1.0 - a);
+        (sk, sk / m, se / m, k)
+    };
+    let (a0, ul0, s0, _) = column_balance(&c);
+    let (_, e0, se0, _) = sources(a0, s0);
+    let k0 = c2 * e0 * e0 / se0;
+    let text = column_with_turbulence("", [a0, ul0, k0, e0]);
+    let case = FlowCase::from_toml(&text, &cases()).unwrap();
+    let dir = out("bit_column");
+    run(&case, "bit_column", &dir, |_| {}).unwrap();
+    let (head, rows) = table(&dir.join("line_axis.csv"));
+    let col = |n: &str| {
+        head.iter()
+            .position(|h| h == n)
+            .unwrap_or_else(|| panic!("no column {n} in {head:?}"))
+    };
+    let (cy, cv, ca, cg) = (col("y"), col("v"), col("alpha_gas"), col("v_gas"));
+    let (ck, ce, cs) = (col("k"), col("epsilon"), col("bubble_turbulence_source"));
+    let (ckg, cng) = (col("k_air"), col("nu_t_air"));
+    let ca_resp = 0.5;
+    let b = amplitude(c.rho_g, rho_l, ca_resp);
+    let mut n = 0;
+    let mut worst: [f64; 4] = [0.0; 4];
+    for r in rows.iter().filter(|r| r[cy] > 0.06 && r[cy] < 0.18) {
+        let (a, slip) = (r[ca], r[cg] - r[cv]);
+        let (sk, e, se, kd) = sources(a, slip);
+        let kl = c2 * e * e / se;
+        let dev = |x: f64, y: f64| (x - y).abs() / y.abs();
+        worst[0] = worst[0].max(dev(r[cs], sk));
+        worst[1] = worst[1].max(dev(r[ce], e));
+        worst[2] = worst[2].max(dev(r[ck], kl));
+        // the gas: its exchange balance, solved for k_g by bisection
+        let tau_r = (c.rho_g + ca_resp * rho_l) / (kd / a);
+        let el = r[ce];
+        let rr = response_ratio(1.5 * 0.09 * r[ck] / el / tau_r, b);
+        let rate = 2.0 / tau_r;
+        // ε_g of the k balance, then the residual of the ε balance
+        let f = |kg: f64| {
+            let eg = rate * (rr * r[ck] - kg);
+            rate * (rr * el - eg) - c2 * eg * eg / kg
+        };
+        let (mut lo, mut hi) = (1e-9 * r[ck], rr * r[ck]);
+        for _ in 0..200 {
+            let mid = 0.5 * (lo + hi);
+            if f(lo) * f(mid) <= 0.0 {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        let kg = 0.5 * (lo + hi);
+        worst[3] = worst[3].max(dev(r[ckg], kg));
+        // the gas's eddy viscosity is C_μ k_g²/ε_g
+        let eg = rate * (rr * r[ck] - kg);
+        assert!(
+            dev(r[cng], 0.09 * kg * kg / eg) < 0.02,
+            "y {:.3}: nu_t_air {} against {}",
+            r[cy],
+            r[cng],
+            0.09 * kg * kg / eg
+        );
+        n += 1;
+    }
+    println!(
+        "bubble-induced turbulence column: S_k {:.1e}, eps {:.1e}, k {:.1e}, k_air {:.1e} (largest relative deviations)",
+        worst[0], worst[1], worst[2], worst[3]
+    );
+    assert!(n > 20, "too few points ({n})");
+    assert!(worst[0] < 2e-3, "S_k off by {:.3e}", worst[0]);
+    assert!(worst[1] < 5e-3, "epsilon off by {:.3e}", worst[1]);
+    assert!(worst[2] < 5e-3, "k off by {:.3e}", worst[2]);
+    assert!(worst[3] < 1e-2, "k_air off by {:.3e}", worst[3]);
+    // the run table of the steps: few outer iterations
+    let (head, rows) = table(&dir.join("history.csv"));
+    let outer = head.iter().position(|h| h == "outer").unwrap();
+    assert!(rows.last().unwrap()[outer] <= 4.0);
+    // with the liquid's eddy viscosity for the gas (dispersed = "liquid")
+    // the liquid's k and ε are the same but for the gas's viscous stress,
+    // which differs by its eddy viscosity (found 1e-6), and no gas fields
+    // are written
+    let liquid = column_with_turbulence("dispersed = \"liquid\"", [a0, ul0, k0, e0]);
+    let l = run_file(&liquid, "bit_column_liquid", "line_axis.csv");
+    let own = std::fs::read_to_string(dir.join("line_axis.csv")).unwrap();
+    let own: String = own
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for name in ["k", "epsilon", "alpha_gas"] {
+        let (x, y) = (values(&own, name), values(&l, name));
+        for (p, q) in x.iter().zip(&y) {
+            assert!(
+                (p - q).abs() <= 1e-4 * p.abs().max(1e-12),
+                "{name}: {p} against {q}"
+            );
+        }
+    }
+    assert!(!l.lines().next().unwrap().contains("k_air"));
+}
+
+/// The settings `[two_fluid.turbulence]` does not work with (MP5b).
+#[test]
+fn phase_turbulence_refusals() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_column.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    // without a turbulence model
+    assert_eq!(
+        refused(&format!("{base}\n[two_fluid.turbulence]\n")),
+        "TWF001"
+    );
+    let keps = column_with_turbulence("", [0.05, 0.5, 1e-3, 1e-3]);
+    // a negative added mass
+    assert_eq!(refused(&format!("{keps}added_mass = -0.5\n")), "TWF001");
+    // an own model per phase with k-ε-ζ-f (the liquid's works)
+    let zf = keps.replace("model = \"k-epsilon\"", "model = \"k-epsilon-zeta-f\"");
+    assert_eq!(refused(&zf), "TWF002");
+}
+
+/// A run with the turbulence of the phases (MP5b) continues from its
+/// restart file as if it had not stopped: the own k and ε of the gas are
+/// in the file.
+#[test]
+fn restart_continues_with_phase_turbulence() {
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let text = column_with_turbulence("", [0.05, 0.5, 1e-2, 1e-1]);
+    let steps = |n: usize| -> FlowCase {
+        let mut c = FlowCase::from_toml(&text, &cases()).unwrap();
+        c.time.as_mut().unwrap().steps = Some(n);
+        c
+    };
+    let whole = out("pt_whole");
+    run(&steps(40), "pt_whole", &whole, |_| {}).unwrap();
+    let mut first = steps(20);
+    first.run.restart_final = true;
+    let a = out("pt_a");
+    run(&first, "pt_a", &a, |_| {}).unwrap();
+    let mut second = steps(40);
+    second.run.restart = Some(a.join("restart.h5"));
+    let b = out("pt_b");
+    run(&second, "pt_b", &b, |_| {}).unwrap();
+    let (h1, r1) = table(&whole.join("line_axis.csv"));
+    let (h2, r2) = table(&b.join("line_axis.csv"));
+    assert_eq!(h1, h2);
+    assert!(h1.iter().any(|h| h == "k_air"));
+    let mut worst: f64 = 0.0;
+    for (x, y) in r1.iter().zip(&r2) {
+        for (p, q) in x.iter().zip(y) {
+            worst = worst.max((p - q).abs() / p.abs().max(1e-12));
+        }
+    }
+    println!("restart with the phases' turbulence: profiles differ by {worst:.1e}");
+    assert!(worst < 1e-9, "the profiles differ by {worst:.3e}");
+}

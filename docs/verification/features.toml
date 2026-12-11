@@ -4217,6 +4217,31 @@ gaps = [
 ]
 
 [[feature]]
+id = "multiphase.two-fluid-phase-turbulence"
+area = "Multiphase"
+title = "Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)"
+switch = "[two_fluid.turbulence]"
+decisions = []
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/twofluid_turbulence.rs::c_k_of_ma", what = "C_k = 0.18 Re^0.23, exactly 1 above Re of about 1720 and 0 at Re 0" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/twofluid_turbulence.rs::epsilon_source_time_scale", what = "S_k = C_k K u_r^2 and S_eps/S_k = 0.3 C_D u_r/d with C_D from K = 3/4 C_D rho_l alpha u_r/d, to 1e-12; no drag, no source" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/twofluid_turbulence.rs::tchen_ratio_limits", what = "Tchen's ratio tends to b^2 for eddies much faster than the particle's response and to 1 for slow ones; b = 3 for a massless bubble with C_A = 1/2, b = 1 for a particle of the liquid's density" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/twofluid_turbulence.rs::tchen_ratio_is_the_spectral_integral", what = "R = (b^2 + eta)/(1 + eta) equals the quadrature of the particle's response over the spectrum of an exponential Lagrangian correlation to 1e-6" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubble_induced_turbulence_column_equilibrium", what = "bubble column with k-epsilon: in every cell the bubbles' source S_k to 2e-3 (found 8e-7), the water's eps to 5e-3 (5e-5) and k to 5e-3 (5e-5) of the balance production = dissipation, the air's own k to 1e-2 (4e-6) of the root of its exchange balance, its nu_t within 2 %; Sato's viscosity off by default; with dispersed = liquid the same water to 1e-4 (found 1e-6) and no fields of the air" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::restart_continues_with_phase_turbulence", what = "20 + 20 steps from restart.h5 against 40 in one, with the own models of the phases: the profiles to 1e-9 (found 0)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::phase_turbulence_refusals", what = "TWF001 without a turbulence model and for a negative added_mass, TWF002 for an own model with the zeta-f family" },
+  { kind = "consistency", case = "bubbly_pipe_wang_jg01_bit", what = "Wang et al. (1987) at j_G = 0.1 m/s, 2000 steps: gas flux at L/D = 35 0.100 of 0.1, water 1.080 of 1.08; core void 0.047 (measured 0.038, before 0.022), wall peak 0.138 at r/R 0.93 (measured 0.16, before 0.32)", doc = "docs/gallery/multiphase.md#two-fluid-phase-turbulence" },
+  { kind = "consistency", case = "bubbly_pipe_wang_jg04_bit", what = "Wang et al. (1987) at j_G = 0.4 m/s, 2000 steps: gas flux 0.400 of 0.4, water 1.080; core void 0.219 (measured 0.118, before 0.114), wall peak 0.315 (measured 0.42, before 0.93); the water's k at the axis 0.041 m2/s2 (before 0.002), the air's 0.176; with dispersed = liquid the same void and water's k to four digits", doc = "docs/gallery/multiphase.md#two-fluid-phase-turbulence" },
+]
+gaps = [
+  "the core void at j_G = 0.4 m/s is twice the measured one (0.22 against 0.12) and both wall peaks are below the measured ones (0.14 against 0.16, 0.32 against 0.42); the measured profile at 0.4 m/s holds an area mean of only 0.17 (0.246 in the model), which with the gas flux of 0.4 m/s needs a mean slip of about 1 m/s, four times the rise velocity of 3 mm bubbles: the data are not consistent with any flux-conserving model at that slip unless much gas sits between the last point and the wall; no band against the measurement is asserted",
+  "the exchange term of the phases' turbulence (Tchen's response with an exponential correlation at the rate 2/tau_r), the production of a dispersed phase by its own shear and its wall treatment are theory without measured fluctuations of the dispersed phase to fit or test them; Hosokawa & Tomiyama (2009), with measured liquid fluctuations in bubbly pipes, could not be reached from the cloud; the liquid's k of the pipe is not compared with a measurement",
+  "the constants of Ma et al. (2017) come from direct simulations of bubbly channel flow up to about 3 % void with near-spherical bubbles; the pipe at j_G = 0.4 m/s is past both",
+  "for gas bubbles the own k of the air changes the pipe by nothing measurable (same void to four digits) and costs 2.2 times the turbulence time (the run about 25 % longer); the own models are built for k-epsilon, realizable k-epsilon and SST only (TWF002 otherwise); transient BDF1, one process, no GPU run",
+]
+
+[[feature]]
 id = "multiphase.wall-boiling"
 area = "Multiphase"
 title = "Subcooled wall boiling in the two-fluid model: Kurul-Podowski heat flux partitioning, energy equations of liquid and vapour, dryout to the vapour, interface condensation and evaporation (L3, MP4, D357 to D359)"

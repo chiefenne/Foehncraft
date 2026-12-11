@@ -1,0 +1,92 @@
+# Bubbly up-flow of air and water in a vertical pipe against the measured
+# void profiles of Wang et al. (1987), j_G = 0.1 m/s, with the turbulence of
+# the phases (L3, stage MP5b): the bubble-induced sources of Ma et al.
+# (2017) in the water's k and ω, and an own k and ω for the air.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/bubbly_pipe_wang_jg01_bit.toml --out output/bubbly_pipe/jg01_bit
+#   python3 examples/studies/bubbly_pipe/compare.py output/bubbly_pipe
+#
+# The case is bubbly_pipe_wang_jg01.toml (mesh, inflow, closures, k-ω SST
+# for the water) with [two_fluid.turbulence] added; everything else is
+# the same, so the two runs compare the turbulence alone. With the
+# sources of Ma et al. Sato's viscosity is off (both describe the same
+# turbulence). The air's own k and ω relax towards the response of a
+# 3 mm bubble to the water's eddies (Tchen's theory with the added mass
+# C_A = 0.5); its eddy viscosity enters the air's momentum. The
+# turbulence of the air has no measured profile here: only the void is
+# compared.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.4, 0.028575, 0.001]
+cells = [240, 24, 1]
+wedge = 2.0
+
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+
+[gravity]
+vector = [-9.81, 0.0, 0.0]
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [1.1635, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 100.0
+
+[two_fluid]
+surface_tension = 0.072
+[two_fluid.turbulence]
+bubble_induced = "ma2017"
+dispersed = "own"
+
+[two_fluid.gas]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 3.0e-3
+[two_fluid.inflow.xmin]
+alpha = 0.0717
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.1635, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 100.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-5
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-3
+steps = 2000
+
+[output]
+fields_every = 1000
+
+[[output.lines]]
+name = "ld35"
+from = [2.0, 0.0, 0.0]
+to = [2.0, 0.028575, 0.0]
+points = 58
+
+[verification]
+require_convergence = false

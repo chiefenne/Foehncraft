@@ -2734,6 +2734,33 @@ impl Turbulence {
         self.k.phi
     }
 
+    /// The device buffer of the second variable per cell (ω, or ε for the
+    /// k-ε family and k-ε-ζ-f).
+    pub fn w_buf(&self) -> Buf {
+        self.w.phi
+    }
+
+    /// The second variable is ε (else ω).
+    pub fn is_epsilon(&self) -> bool {
+        self.eps
+    }
+
+    /// C_μ (β* of SST): ε = C_μ k ω.
+    pub fn c_mu_value(&self) -> f64 {
+        self.c_mu
+    }
+
+    /// Makes this model the one of a dispersed phase of the two-fluid
+    /// model (MP5b): it leaves the pressure boundaries alone (the flow's
+    /// pressure belongs to the liquid's model, D130) and its transport
+    /// solves take the Jacobi preconditioner, so that it never uses the
+    /// multigrid slots of the liquid's model on the same device.
+    pub(crate) fn as_phase_model(&mut self) {
+        self.pressure_faces.clear();
+        self.pressure_owners.clear();
+        self.transport_pc = TransportPreconditioner::Jacobi;
+    }
+
     /// Sets the wall distance (verification: a manufactured solution with
     /// its own distance field).
     pub fn set_wall_distance(&mut self, dev: &mut dyn FlowDevice, d: &[f64]) -> Result<()> {

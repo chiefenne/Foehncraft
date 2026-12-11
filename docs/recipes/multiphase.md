@@ -9,6 +9,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 368 | [Put dispersed bubbles into a liquid (two-fluid model)](#two-fluid) |
 | 375a | [Sharper fractions, virtual mass and restart in the two-fluid model](#two-fluid-numerics-base) |
 | 375b | [Let a packed phase become the continuous one (blending)](#two-fluid-blending) |
+| 375c | [Give the bubbles their turbulence and every phase its own k](#two-fluid-phase-turbulence) |
 
 ---
 
@@ -352,3 +353,28 @@ Between the two fractions a phase's weight as the continuous phase rises smoothl
 **4. Choose the fractions.** 0.3 and 0.7 are common choices, not measured values; the drop size of the liquid in a packed layer is not known either. Treat a packed layer as a region where the model keeps the run going with a plausible drag, not as a validated prediction of it.
 
 **5. Check it on your machine.** `python3 tools/check/two_fluid_blending.py` builds, runs the tests, the settling box with and without the blending and the water, air and steam pipe with virtual mass, and prints one line per step.
+
+<a id="two-fluid-phase-turbulence"></a>
+<a id="two-fluid-phase-turbulence"></a>
+## 375c. Give the bubbles their turbulence and every phase its own k
+
+Before stage MP5b the bubbles acted on the liquid's turbulence only through Sato's viscosity, and a dispersed phase borrowed the liquid's eddy viscosity scaled by its density. `[two_fluid.turbulence]` (L3, MP5b) adds the turbulence the bubbles make in the liquid as sources in its k and ε or ω, and gives every dispersed phase its own k and ε or ω. Off by default: a case without the table gives the same numbers as before.
+
+**1. Switch it on.** The case needs a turbulence model for the liquid (`[turbulence]`; TWF001 without one).
+
+```toml
+[two_fluid.turbulence]
+bubble_induced = "ma2017"     # (default) the sources of Ma et al. (2017) in the liquid's k and ε or ω; "none": Sato only
+dispersed = "own"             # (default) an own k and ε or ω per dispersed phase; "liquid": μ_t ρ_k/ρ_l as before
+added_mass = 0.5              # (default) C_A of a particle's response to the eddies (not the virtual mass force)
+```
+
+**2. The bubbles' source in the liquid.** The drag work of the bubbles feeds the liquid's k: S_k = C_k K |u_r|², C_k = min(0.18 Re_b^0.23, 1), and its ε (or ω): S_ε = 0.3 C_D S_k/τ with τ = d/|u_r|, the closure of Ma et al. (2017) fitted to direct simulations of bubbly channel flow. It works with every turbulence model of the liquid. With it, Sato's viscosity is off unless you give `bubble_viscosity` yourself: both describe the same turbulence, and adding them counts it twice.
+
+**3. The turbulence of a dispersed phase.** With `dispersed = "own"` each dispersed phase solves the k and ε (or ω) of the case's model on its own velocity, with its own production, wall treatment and inflow values (those of the boundary, at the phase's inflow velocity). An exchange term relaxes it towards the response of one of its particles to the liquid's eddies, at the rate 2/τ_r of its response time τ_r = (ρ_k + C_A ρ_l)/(K/α_k): k_k → R k_l with Tchen's ratio R = (b² + η)/(1 + η), b = (1 + C_A)/(ρ_k/ρ_l + C_A), η the ratio of the eddies' time scale 1.5 C_μ k/ε to τ_r. A 3 mm air bubble in water moves with 3.4 to 4.9 times the water's k in the Wang pipe (b = 3: a bubble is accelerated three times as hard as the water around it); an oil drop of 850 kg/m³ with about 1.1 times. The phase's eddy viscosity ρ_k C_μ k_k²/ε_k then enters its momentum. Works with `k-epsilon`, `realizable-k-epsilon` and `k-omega-sst` (TWF002 with the ζ-f family; `dispersed = "liquid"` works with every model).
+
+**4. Read the results.** New cell fields and line columns: `bubble_turbulence_source` (S_k of all phases, W/m³), and per dispersed phase `k_<name>` and `nu_t_<name>` (with `dispersed = "own"`). The liquid's `k`, `omega` or `epsilon` and `nu_t` are written as before.
+
+**5. What to expect, and what has no data.** In the Wang et al. pipes (gallery 375c) the bubbles' source raises the water's k in the core twentyfold (0.002 to 0.04 m²/s² at j_G = 0.4 m/s), and the turbulent dispersion that follows pulls the wall peaks of the void down: 0.14 at j_G = 0.1 m/s (measured 0.16, 0.32 before) and 0.32 at 0.4 m/s (measured 0.42, 0.93 before). The core at 0.4 m/s comes out at 0.22 against 0.12 measured, partly a question of the data: the measured profile holds too little gas for its gas flux at any slip near the bubbles' rise velocity. For gas bubbles the own k of the air changes nothing measurable in the flow (the run with `dispersed = "liquid"` gives the same void to four digits) and costs about a quarter more run time: take `dispersed = "liquid"` for gas in a liquid when time matters, `"own"` for drops and a second liquid. The exchange term (its form and its rate) and the dispersed phase's own production are taken from the theory of particles in turbulence; measured fluctuations of the dispersed phase that would fix them are scarce, so treat `k_<name>` as a model result, not a validated one.
+
+**6. Check it on your machine.** `python3 tools/check/two_fluid_turbulence.py` builds, runs the tests (the exact equilibrium of a bubble column), the two Wang pipes with the turbulence of the phases and draws the pictures, one line per step.
