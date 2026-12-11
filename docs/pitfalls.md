@@ -137,6 +137,17 @@ maintainer before starting more.
   Gauss pressure gradient with a limiter and to the bounded Rhie-Chow face
   velocity (`solver.face_velocity = "bounded"`) when a face is skewed
   beyond `solver.skewness_limit`.
+- **The Gauss gradient can feed on its own wall pressure (D478).** It takes
+  the wall and inlet pressure extrapolated with the gradient of the last
+  iteration, p_b = p_P + ∇p_P·r_b. In a thin, folded or merged polyhedron
+  on a wall, or a cell with fewer than three faces inside the domain, that
+  feedback reaches a factor of 1 or more and the gradient grows by itself:
+  the residuals stop falling after a few dozen iterations and climb, the
+  speed in a few wall cells rises by a fixed percentage per iteration, and
+  the pressure solve hits its iteration limit only at the very end. The
+  solver now takes the cell value as the wall pressure of the cells with a
+  feedback of 0.8 or more and names their number in the log. Taking the
+  extrapolation implicitly is no cure: (I − M)⁻¹ is near singular there.
 - **Not the cause on the stirred tank** (ruled out by switching terms off):
   the turning shaft, the pseudo-time step, the Coriolis term, the Reynolds
   number, the non-closure of the MRF interface (MRF003), non-orthogonal
