@@ -108,6 +108,29 @@ pub struct PorousSection {
     /// ε ρ_f c_f + (1 − ε) ρ_s c_s.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effective_conductivity: Option<EffectiveK>,
+    /// A file with the mean Nusselt number of the channels over the
+    /// channel Reynolds number (and the gas temperature), from resolved
+    /// unit-channel runs or a datasheet (D273): the heat transfer
+    /// coefficient of a honeycomb then comes from it ([`NuTable`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+    /// The storage outputs of the region (D275): the temperatures of a
+    /// charged and of a discharged matrix.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage: Option<StorageSection>,
+}
+
+/// `storage = { hot, cold }`: the two temperatures between which a
+/// thermal store works (D275). With them the region reports its stored
+/// heat relative to `cold`, its utilisation, and the depth and thickness
+/// of the thermocline of the matrix along its first axis.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StorageSection {
+    /// The temperature of the charging gas (K).
+    pub hot: f64,
+    /// The temperature of the discharged matrix (K).
+    pub cold: f64,
 }
 
 /// `effective_conductivity` of a porous region with one temperature.
@@ -210,11 +233,218 @@ pub struct Honeycomb {
     /// (default 10⁴: closed walls).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocking: Option<f64>,
-    /// Nusselt number of the channels, h d_h / k_gas (default 2.98: fully
+    /// Nusselt number of the channels, h d_h / k_gas, fixed. Left out:
+    /// with `length` the mean Nusselt number of the developing flow over
+    /// one brick ([`developing_nusselt`], D273), without it 2.98 (fully
     /// developed laminar flow in a square duct at constant wall
     /// temperature, Shah & London 1978).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nusselt: Option<f64>,
+    /// What develops anew at each brick joint (with `length`):
+    /// `"simultaneous"` (default: velocity and temperature profiles both
+    /// restart, the channels of two bricks do not line up) or `"thermal"`
+    /// (the velocity profile stays developed, only the temperature
+    /// profile restarts).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub development: Option<Development>,
+}
+
+/// What restarts at each brick joint of a honeycomb.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Development {
+    /// Velocity and temperature profiles.
+    Simultaneous,
+    /// The temperature profile only.
+    Thermal,
+}
+
+/// The Lévêque coefficient of the mean Nusselt number of the thermally
+/// developing flow in a square duct, Nu_m = C (x*)^(−1/3): C₂ C₃ (f Re)^(1/3)
+/// with the Fanning f Re = 56.9/4 on the square root of the area (equal to
+/// d_h for a square), C₂ = 3/2 (mean), C₃ = 0.409 (constant wall
+/// temperature) (Muzychka & Yovanovich 2004).
+pub fn leveque_coefficient() -> f64 {
+    1.5 * 0.409 * (SQUARE_DUCT_FRE / 4.0).cbrt()
+}
+
+/// The mean Nusselt number h̄ d_h / k of laminar flow in a square duct
+/// at a constant wall temperature over the length L from the entrance,
+/// with x* = L/(d_h Re Pr), by the asymptotic model of Muzychka &
+/// Yovanovich (2004, J. Heat Transfer 126:54):
+///
+///   Nu_m = { [ (C x*^(−1/3))⁵ + Nu_T⁵ ]^(m/5) + (C₄ f(Pr) x*^(−1/2))^m }^(1/m)
+///
+/// with the Lévêque term C x*^(−1/3) ([`leveque_coefficient`]), the fully
+/// developed Nu_T = 2.98 (Shah & London 1978), the developing velocity
+/// profile (`simultaneous`) through the flat-plate term C₄ f(Pr) x*^(−1/2),
+/// C₄ = 2, f(Pr) = 0.564/[1 + (1.664 Pr^(1/6))^(9/2)]^(2/9), and the
+/// blending exponent m = 2.27 + 1.65 Pr^(1/3). Without the flat-plate
+/// term (`simultaneous` false) the velocity profile is developed from the
+/// entrance (the Graetz problem). x* → ∞ gives 2.98; the model is within
+/// a few per cent of the series solutions and the measurements its
+/// authors compared (0.1 < Pr < 1 for the flat-plate term; gases).
+pub fn developing_nusselt(x_star: f64, pr: f64, simultaneous: bool) -> f64 {
+    if !(x_star.is_finite() && x_star > 0.0) {
+        return SQUARE_DUCT_NU_T;
+    }
+    let lev = leveque_coefficient() * x_star.powf(-1.0 / 3.0);
+    let graetz = (lev.powi(5) + SQUARE_DUCT_NU_T.powi(5)).powf(0.2);
+    if !simultaneous || !(pr > 0.0 && pr.is_finite()) {
+        return graetz;
+    }
+    let fpr = 0.564 / (1.0 + (1.664 * pr.powf(1.0 / 6.0)).powf(4.5)).powf(2.0 / 9.0);
+    let plate = 2.0 * fpr / x_star.sqrt();
+    let m = 2.27 + 1.65 * pr.cbrt();
+    (graetz.powf(m) + plate.powf(m)).powf(1.0 / m)
+}
+
+/// A table of the mean Nusselt number of the channels (D273): read from
+/// the TOML file of `table`,
+///
+/// ```toml
+/// source = "resolved quarter channel, 2 bricks, study run 2026-12-12"
+/// reynolds = [50.0, 100.0, 200.0, 500.0, 1000.0]   # channel Re, rising
+/// temperature = [400.0, 800.0]                     # optional (K), rising
+/// nusselt = [[4.1, 4.6, 5.4, 7.0, 8.9],            # one row per temperature
+///            [4.0, 4.5, 5.3, 6.9, 8.7]]
+/// ```
+///
+/// (without `temperature`, `nusselt` is one row). Values in between are
+/// linear in ln Re and in T. A cell outside the range takes the value at
+/// the end of the range (no extrapolation) and is counted; the run then
+/// warns with the range it met (POR004).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NuTable {
+    /// Where the values come from.
+    #[serde(default)]
+    pub source: Option<String>,
+    /// The channel Reynolds numbers ρ u_c d_h / μ.
+    pub reynolds: Vec<f64>,
+    /// The gas temperatures (K).
+    #[serde(default)]
+    pub temperature: Option<Vec<f64>>,
+    /// Nu_m per temperature (rows) and Reynolds number (columns).
+    pub nusselt: NuRows,
+}
+
+/// One row of Nu or a row per temperature.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum NuRows {
+    /// Without `temperature`.
+    One(Vec<f64>),
+    /// One row per temperature.
+    Many(Vec<Vec<f64>>),
+}
+
+impl NuTable {
+    /// Reads and checks the table file `path`.
+    pub fn read(path: &str) -> std::result::Result<Self, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("table \"{path}\" cannot be read: {e}"))?;
+        let t: Self =
+            toml::from_str(&text).map_err(|e| format!("table \"{path}\": {e}"))?;
+        t.check().map_err(|m| format!("table \"{path}\": {m}"))?;
+        Ok(t)
+    }
+
+    fn rows(&self) -> Vec<&[f64]> {
+        match &self.nusselt {
+            NuRows::One(r) => vec![r.as_slice()],
+            NuRows::Many(r) => r.iter().map(Vec::as_slice).collect(),
+        }
+    }
+
+    /// The checks of the values; `Err` with the reason.
+    pub fn check(&self) -> std::result::Result<(), String> {
+        let rising = |v: &[f64]| v.windows(2).all(|w| w[1] > w[0]);
+        if self.reynolds.len() < 2
+            || !rising(&self.reynolds)
+            || self.reynolds[0] <= 0.0
+            || self.reynolds.iter().any(|x| !x.is_finite())
+        {
+            return Err("reynolds needs at least two positive, rising values".into());
+        }
+        let rows = self.rows();
+        match (&self.temperature, &self.nusselt) {
+            (None, NuRows::One(_)) => {}
+            (Some(t), NuRows::Many(r)) => {
+                if t.is_empty()
+                    || !rising(t)
+                    || t.iter().any(|x| !(x.is_finite() && *x > 0.0))
+                    || r.len() != t.len()
+                {
+                    return Err(
+                        "temperature needs positive, rising values (K) and nusselt one row \
+                         per temperature"
+                            .into(),
+                    );
+                }
+            }
+            (None, NuRows::Many(_)) => {
+                return Err("nusselt has several rows: give temperature, one per row".into());
+            }
+            (Some(_), NuRows::One(_)) => {
+                return Err("with temperature, nusselt is one row per temperature".into());
+            }
+        }
+        for r in rows {
+            if r.len() != self.reynolds.len() {
+                return Err(format!(
+                    "a row of nusselt has {} values, reynolds {}",
+                    r.len(),
+                    self.reynolds.len()
+                ));
+            }
+            if r.iter().any(|x| !(x.is_finite() && *x > 0.0)) {
+                return Err("nusselt: positive values".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Nu_m at `re` and `t`, and whether the point was inside the range.
+    pub fn at(&self, re: f64, t: f64) -> (f64, bool) {
+        let (u, inside_re) = locate(&self.reynolds, re.max(f64::MIN_POSITIVE), true);
+        let rows = self.rows();
+        let row = |r: &[f64]| r[u.0] + (r[u.0 + 1] - r[u.0]) * u.1;
+        match &self.temperature {
+            Some(tt) if tt.len() > 1 => {
+                let (v, inside_t) = locate(tt, t, false);
+                let a = row(rows[v.0]);
+                let b = row(rows[v.0 + 1]);
+                (a + (b - a) * v.1, inside_re && inside_t)
+            }
+            Some(tt) => {
+                let inside_t = (t - tt[0]).abs() <= 1e-9 * tt[0];
+                (row(rows[0]), inside_re && inside_t)
+            }
+            None => (row(rows[0]), inside_re),
+        }
+    }
+}
+
+/// The interval of `x` in the rising `v` and the weight in it (linear in
+/// ln x with `log`), clamped at the ends; and whether `x` was inside.
+fn locate(v: &[f64], x: f64, log: bool) -> ((usize, f64), bool) {
+    let n = v.len();
+    let tol = 1e-9 * v[n - 1].abs().max(v[0].abs());
+    if x <= v[0] {
+        return ((0, 0.0), x >= v[0] - tol);
+    }
+    if x >= v[n - 1] {
+        return ((n - 2, 1.0), x <= v[n - 1] + tol);
+    }
+    let i = v.partition_point(|&a| a <= x) - 1;
+    let i = i.min(n - 2);
+    let w = if log {
+        (x.ln() - v[i].ln()) / (v[i + 1].ln() - v[i].ln())
+    } else {
+        (x - v[i]) / (v[i + 1] - v[i])
+    };
+    ((i, w), true)
 }
 
 /// Nu of fully developed laminar flow in a square duct at a constant wall
@@ -222,7 +452,7 @@ pub struct Honeycomb {
 pub const SQUARE_DUCT_NU_T: f64 = 2.98;
 
 /// How the heat transfer coefficient of a porous region is given.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Transfer {
     /// h (W/(m² K)).
     Fixed(f64),
@@ -233,10 +463,39 @@ pub enum Transfer {
         /// d_h (m).
         dh: f64,
     },
+    /// h = Nu_m k_gas(T) / d_h with the mean Nusselt number of the
+    /// developing flow over one brick ([`developing_nusselt`]), per cell
+    /// from its channel Reynolds and Prandtl numbers.
+    Developing {
+        /// d_h (m).
+        dh: f64,
+        /// The brick length (m).
+        length: f64,
+        /// ε (the channel velocity is the superficial one over ε).
+        eps: f64,
+        /// The velocity profile restarts too.
+        simultaneous: bool,
+    },
+    /// h = Nu_m(Re, T) k_gas(T) / d_h from a table ([`NuTable`]).
+    Table {
+        /// d_h (m).
+        dh: f64,
+        /// ε.
+        eps: f64,
+        /// The table.
+        table: std::sync::Arc<NuTable>,
+    },
+}
+
+impl Transfer {
+    /// True when h depends on the flow through the cell.
+    pub fn needs_flow(&self) -> bool {
+        matches!(self, Self::Developing { .. } | Self::Table { .. })
+    }
 }
 
 /// The resolved thermal values of a porous region (D271, D272).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Thermal {
     /// ε.
     pub porosity: f64,
@@ -370,11 +629,14 @@ impl PorousSection {
             || self.solid_conductivity.is_some()
             || self.solid_initial.is_some()
             || self.moisture.is_some()
+            || self.table.is_some()
+            || self.storage.is_some()
         {
             return Err(
                 "effective_conductivity gives the region one temperature: leave out \
-                 heat_transfer_coefficient, specific_area, solid_conductivity, solid_initial \
-                 and moisture (the keys of a matrix with a temperature of its own)"
+                 heat_transfer_coefficient, specific_area, solid_conductivity, solid_initial, \
+                 moisture, table and storage (the keys of a matrix with a temperature of its \
+                 own)"
                     .into(),
             );
         }
@@ -408,13 +670,60 @@ impl PorousSection {
         };
         positive(self.heat_transfer_coefficient, "heat_transfer_coefficient")?;
         positive(self.specific_area, "specific_area")?;
+        if let Some(st) = self.storage
+            && !(st.hot.is_finite()
+                && st.cold.is_finite()
+                && st.hot > 0.0
+                && st.cold > 0.0
+                && st.hot != st.cold)
+        {
+            return Err(format!(
+                "storage hot = {} K and cold = {} K: two different positive temperatures",
+                st.hot, st.cold
+            ));
+        }
         let (area, transfer, factors) = match &self.honeycomb {
             Some(h) => {
-                let nu = h.nusselt.unwrap_or(SQUARE_DUCT_NU_T);
-                positive(Some(nu), "honeycomb nusselt")?;
-                let transfer = match self.heat_transfer_coefficient {
-                    Some(v) => Transfer::Fixed(v),
-                    None => Transfer::Nusselt { nu, dh: h.channel },
+                positive(h.nusselt, "honeycomb nusselt")?;
+                let given = [
+                    self.heat_transfer_coefficient.is_some(),
+                    h.nusselt.is_some(),
+                    self.table.is_some(),
+                ];
+                if given.iter().filter(|&&g| g).count() > 1 {
+                    return Err(
+                        "give one of heat_transfer_coefficient, honeycomb nusselt and table"
+                            .into(),
+                    );
+                }
+                if h.development.is_some() && (h.length.is_none() || given.iter().any(|&g| g)) {
+                    return Err(
+                        "honeycomb development belongs to the developing flow of a brick: \
+                         give `length` and leave out nusselt, heat_transfer_coefficient and \
+                         table"
+                            .into(),
+                    );
+                }
+                let transfer = match (self.heat_transfer_coefficient, h.nusselt, &self.table) {
+                    (Some(v), _, _) => Transfer::Fixed(v),
+                    (_, Some(nu), _) => Transfer::Nusselt { nu, dh: h.channel },
+                    (_, _, Some(path)) => Transfer::Table {
+                        dh: h.channel,
+                        eps,
+                        table: std::sync::Arc::new(NuTable::read(path)?),
+                    },
+                    _ => match h.length {
+                        Some(length) => Transfer::Developing {
+                            dh: h.channel,
+                            length,
+                            eps,
+                            simultaneous: h.development != Some(Development::Thermal),
+                        },
+                        None => Transfer::Nusselt {
+                            nu: SQUARE_DUCT_NU_T,
+                            dh: h.channel,
+                        },
+                    },
                 };
                 let across = 1.0 - eps.sqrt();
                 (
@@ -424,6 +733,13 @@ impl PorousSection {
                 )
             }
             None => {
+                if self.table.is_some() {
+                    return Err(
+                        "table gives the Nusselt number of the channels of a honeycomb: \
+                         give `honeycomb` (the channel width is d_h)"
+                            .into(),
+                    );
+                }
                 let (Some(h), Some(a)) = (self.heat_transfer_coefficient, self.specific_area)
                 else {
                     return Err(
@@ -500,6 +816,18 @@ pub fn validate(case: &FlowCase) -> Result<()> {
                 Diagnostic::new(diag::POROUS, format!("[regions.{name}.porous] {m}")).key(&key),
             )
         })?;
+        if case.energy.is_none() && (p.table.is_some() || p.storage.is_some()) {
+            return Err(diag::err(
+                Diagnostic::new(
+                    diag::POROUS,
+                    format!(
+                        "[regions.{name}.porous] table and storage belong to the temperatures \
+                         of the matrix: they need [energy]"
+                    ),
+                )
+                .key(&key),
+            ));
+        }
         let isotropic = |a: [f64; 3]| a[1] == a[0] && a[2] == a[0];
         let mut solid_aniso = false;
         if case.energy.is_some() && p.equilibrium() {

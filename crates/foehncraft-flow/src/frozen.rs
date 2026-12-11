@@ -151,8 +151,8 @@ impl Controller {
         time_dependent: bool,
         t0: f64,
     ) -> Result<Self> {
-        let (sc, _) = crate::cht::energy_fields(fl).ok_or_else(|| {
-            anyhow::anyhow!("[energy.frozen_flow] needs the energy equation of a conjugate case")
+        let (sc, _) = crate::cht::energy_fields_any(fl).ok_or_else(|| {
+            anyhow::anyhow!("[energy.frozen_flow] needs the energy equation of a conjugate or porous case")
         })?;
         let follows = buoyancy || sc.energy_viscosity_follows();
         let mut diagnostics = Vec::new();
@@ -513,8 +513,8 @@ fn velocity(fl: &mut Flow) -> Result<Vec<f64>> {
 /// The temperatures of the fluid cells of the energy equation, in the
 /// order of the cells.
 fn fluid_temperatures(fl: &mut Flow) -> Result<Vec<f64>> {
-    let (sc, dev) = crate::cht::energy_fields(fl).ok_or_else(|| {
-        anyhow::anyhow!("[energy.frozen_flow] needs the energy equation of a conjugate case")
+    let (sc, dev) = crate::cht::energy_fields_any(fl).ok_or_else(|| {
+        anyhow::anyhow!("[energy.frozen_flow] needs the energy equation of a conjugate or porous case")
     })?;
     let regions = sc.energy_cell_regions();
     let t = sc.energy_temperature(dev)?;

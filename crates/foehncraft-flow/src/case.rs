@@ -1459,6 +1459,12 @@ impl FlowCase {
         {
             g.table = dir.join(&g.table).to_string_lossy().into_owned();
         }
+        // the Nusselt tables of porous regions (D273)
+        for r in c.regions.values_mut() {
+            if let Some(t) = r.porous.as_mut().and_then(|p| p.table.as_mut()) {
+                *t = dir.join(&*t).to_string_lossy().into_owned();
+            }
+        }
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
         // reference of the loop, `--set energy.cycle.enabled=false`)

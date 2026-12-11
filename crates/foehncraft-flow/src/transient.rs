@@ -1144,13 +1144,13 @@ impl Transient {
     ) -> Result<StepReport> {
         ensure!(dt > 0.0 && dt.is_finite(), "time step {dt} must be > 0");
         ensure!(
-            fl.cht.is_some(),
-            "the energy-only step of the frozen flow needs a conjugate case"
+            fl.cht.is_some() || fl.scalars.as_ref().is_some_and(|s| s.porous_matrix().is_some()),
+            "the energy-only step of the frozen flow needs a conjugate case or a porous matrix"
         );
         let second = !restart && self.scheme != TimeScheme::Bdf1 && self.clock.levels >= 1;
         let omega = if second { dt / self.clock.dt_prev } else { 1.0 };
         let t = Instant::now();
-        let mut prev = match crate::cht::energy_fields(fl) {
+        let mut prev = match crate::cht::energy_fields_any(fl) {
             Some((sc, dev)) => {
                 sc.step_start(dev, self.clock.levels >= 1, second.then_some(omega))?;
                 sc.energy_temperature(dev)?
@@ -1173,7 +1173,13 @@ impl Transient {
                 iteration: fl.iteration,
                 ..Default::default()
             };
-            crate::cht::solve(fl, Some(step), &mut res)?;
+            if fl.cht.is_some() {
+                crate::cht::solve(fl, Some(step), &mut res)?;
+            } else {
+                // a porous matrix without solid regions: the energy
+                // equation of the flow itself, gas and matrix rows (PM3)
+                fl.solve_scalar_fields(Some(step), &mut res, None)?;
+            }
             if !res.finite() {
                 fl.diverged = Some(res.clone());
                 return Err(crate::diag::err(crate::diag::Diagnostic::new(
@@ -1187,7 +1193,7 @@ impl Transient {
                     ),
                 )));
             }
-            let now = match crate::cht::energy_fields(fl) {
+            let now = match crate::cht::energy_fields_any(fl) {
                 Some((sc, dev)) => sc.energy_temperature(dev)?,
                 None => Vec::new(),
             };

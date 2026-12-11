@@ -1,0 +1,144 @@
+# Charging a honeycomb heat store in 3D: hot air from the top through a
+# stack of ceramic honeycomb bricks in an insulated housing (porous plan
+# PM3: developing flow per brick, storage outputs, frozen-flow march,
+# contact of the bricks with the housing).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/porous_storage_stack_3d.toml
+#
+# The store: 2 × 2 bricks across and 5 bricks high (bricks of 150 mm with
+# 11 × 11 square channels of 6.9 mm on a pitch of 13.6 mm, ε = 0.257,
+# channels vertical), inside a refractory housing 60 mm thick, between a
+# plenum below and a plenum above, each with a square duct of 180 mm.
+# Air at 873 K enters through the top duct at 1 m/s; the bricks, the
+# housing and the air start at 293 K. The heat transfer of the channels is
+# the mean Nusselt number of the developing flow over one brick (velocity
+# and temperature profiles restart at each joint, D273; about 4.3 here
+# against 2.98 of fully developed flow); the bricks conduct into the
+# housing through their wall share (D274).
+#
+# The flow is held at 5 s (`[energy.frozen_flow] start`): from then on only
+# the gas and matrix temperatures march, with steps of 20 s. `storage.csv`
+# gives the stored heat, the utilisation and the depth and thickness of the
+# thermocline over time (D275).
+#
+# Simplifications: constant gas properties (air at about 600 K; a density
+# that follows T with two temperatures comes later), laminar flow (the
+# porous regions do not take a turbulence model yet), no radiation in the
+# channels (R1b, porous plan PM4). Open-literature values of a cordierite-
+# like ceramic and of an insulating refractory (chosen values, D201 entry
+# of the porous plan).
+
+case_format = "0.6"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [0.42, 0.42, 1.35]
+cells = [28, 28, 90]
+# the ducts: the top and bottom layers stay only in the middle
+remove = [
+  { lower = [0.0, 0.0, 1.23], upper = [0.12, 0.42, 1.35], name = "duct_wall" },
+  { lower = [0.30, 0.0, 1.23], upper = [0.42, 0.42, 1.35], name = "duct_wall" },
+  { lower = [0.0, 0.0, 1.23], upper = [0.42, 0.12, 1.35], name = "duct_wall" },
+  { lower = [0.0, 0.30, 1.23], upper = [0.42, 0.42, 1.35], name = "duct_wall" },
+  { lower = [0.0, 0.0, 0.0], upper = [0.12, 0.42, 0.12], name = "duct_wall" },
+  { lower = [0.30, 0.0, 0.0], upper = [0.42, 0.42, 0.12], name = "duct_wall" },
+  { lower = [0.0, 0.0, 0.0], upper = [0.42, 0.12, 0.12], name = "duct_wall" },
+  { lower = [0.0, 0.30, 0.0], upper = [0.42, 0.42, 0.12], name = "duct_wall" },
+]
+# the stack inside, the housing around stack and plenums
+zones = [
+  { name = "stack", lower = [0.06, 0.06, 0.30], upper = [0.36, 0.36, 1.05] },
+  { name = "housing_xmin", lower = [0.0, 0.0, 0.12], upper = [0.06, 0.42, 1.23] },
+  { name = "housing_xmax", lower = [0.36, 0.0, 0.12], upper = [0.42, 0.42, 1.23] },
+  { name = "housing_ymin", lower = [0.0, 0.0, 0.12], upper = [0.42, 0.06, 1.23] },
+  { name = "housing_ymax", lower = [0.0, 0.36, 0.12], upper = [0.42, 0.42, 1.23] },
+]
+
+[materials.ceramic]
+kind = "solid"
+description = "a fired cordierite-like ceramic of honeycomb bricks (chosen values: textbook range)"
+density = 2300.0
+specific_heat = 900.0
+conductivity = 2.0
+
+[materials.refractory]
+kind = "solid"
+description = "an insulating refractory lining (chosen values: textbook range)"
+density = 800.0
+specific_heat = 1000.0
+conductivity = 0.25
+
+[fluid]
+density = 0.59
+viscosity = 3.0e-5
+specific_heat = 1050.0
+conductivity = 0.046
+
+[regions.stack]
+kind = "porous"
+zones = ["stack"]
+axes = [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]
+[regions.stack.porous]
+honeycomb = { channel = 6.9e-3, pitch = 13.6e-3, length = 0.15 }
+solid = "ceramic"
+storage = { hot = 873.0, cold = 293.0 }
+source = "square channels of laminar duct flow, Shah & London 1978; developing flow per brick, Muzychka & Yovanovich 2004"
+
+[regions.housing]
+kind = "solid"
+zones = ["housing_xmin", "housing_xmax", "housing_ymin", "housing_ymax"]
+material = "refractory"
+
+[energy]
+initial = 293.0
+
+[energy.frozen_flow]
+time_step = 20.0
+start = 5.0
+
+[boundary.zmax]
+type = "velocity-inlet"
+velocity = [0.0, 0.0, -1.0]
+[boundary.zmax.energy]
+temperature = 873.0
+[boundary.zmin]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.duct_wall]
+type = "wall"
+[boundary.duct_wall.energy]
+heat_flux = 0.0
+[boundary.xmin]
+type = "wall"
+[boundary.xmin.energy]
+heat_flux = 0.0
+[boundary.xmax]
+type = "wall"
+[boundary.xmax.energy]
+heat_flux = 0.0
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[time]
+scheme = "bdf2"
+time_step = 0.1
+end_time = 3000.0
+
+[solver]
+outer_iterations = 10
+outer_tolerance = 1e-8
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false
+fields_times = [800.0, 1600.0, 3000.0]
+lines = [{ name = "axis", from = [0.21, 0.21, 0.0], to = [0.21, 0.21, 1.35], points = 271 }]

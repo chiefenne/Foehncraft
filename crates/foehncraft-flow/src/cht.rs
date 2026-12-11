@@ -863,6 +863,23 @@ pub(crate) fn energy_fields(
     Some((fe.scalars.as_mut()?, fe.dev.as_mut()))
 }
 
+/// The energy equation of a conjugate case, or else of the flow itself
+/// (a porous matrix with a temperature of its own, the frozen-flow march
+/// of porous plan PM3).
+pub(crate) fn energy_fields_any(
+    fl: &mut crate::simplec::Flow,
+) -> Option<(
+    &mut crate::scalar::Scalars,
+    &mut dyn crate::device::FlowDevice,
+)> {
+    if fl.cht.is_some() {
+        return energy_fields(fl);
+    }
+    let dev = fl.dev.as_mut();
+    let sc = fl.scalars.as_mut()?;
+    Some((sc, dev))
+}
+
 /// The energy equation of a conjugate case for a restart file: the
 /// temperature on the full mesh, its level before (transient) and the
 /// states of the cycle-averaged loop and of the frozen-flow march, if
