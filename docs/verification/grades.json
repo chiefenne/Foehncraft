@@ -2307,13 +2307,29 @@
     "gaps written"
    ],
    "gaps": [
-    "the matrix is adiabatic at the faces of the region: no contact with a housing or a neighbouring solid (D274, PM3)",
-    "constant gas properties: no density that follows T in porous cases (POR002); no cycle-averaged or accelerated energy modes, no frozen-flow march (PM3)",
+    "constant gas properties: no density that follows T in porous cases (POR002); no cycle-averaged or accelerated energy modes",
     "the extended system is solved on the host (BiCGStab, Jacobi), one process, CPU only (PM5)",
-    "no radiation in the channels (R1b); the Nusselt number is the fully developed one, the developing flow per brick is PM3 (D273)",
-    "a CHT restart does not carry the matrix temperature (a flow restart does)",
+    "no radiation in the channels (R1b, PM4)",
     "no measured reference case (a packed bed or a honeycomb store with measured temperatures)",
     "in porous_storage_charge the plenum swirl does not converge within 10 outer iterations at Courant 2400 (the stack flow is uniform within 1 %)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "porous.storage-pm3",
+   "title": "Honeycomb thermal stores: developing flow per brick, Nusselt tables, storage outputs, frozen-flow march, housing contact (D273 to D275, PM3)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "the developing-flow correlation (Muzychka & Yovanovich 2004) is a model of the series solutions within a few per cent; no resolved unit-channel table yet (PM4)",
+    "a friction table f_app(Re) is not read: the resistance of the channels stays that of D270 (PM4)",
+    "the thermocline thickness is zero while the hot end is below 90 %, and ends at the cold end of the stack while the 10 % level has left it (a lower bound then)",
+    "a restart of a porous run without solids in a frozen phase starts the march again from coupled steps (the state of the march is stored for conjugate cases only)",
+    "the housing's own region balance does not list the heat from the matrix (the run's balance and the matrix account do)",
+    "no measured reference case of a honeycomb store"
    ],
    "range": {}
   },
@@ -2486,8 +2502,24 @@
     "no Stefan flow (blowing) correction of heat and mass transfer during drying and devolatilisation",
     "one char of pure carbon (no char H and O), no tar, no fragmentation; S and HCl leave as species the global mechanisms do not carry",
     "the kinetic constants of the examples are generic; no comparison with a measured TGA or drop-tube test of a real fuel (D468)",
-    "the gas is frozen: the bed model (BFB-6) and the fuel parcels (BFB-7) do not call the kernel yet; the kernel ran on the CPU only (no GPU build checked)",
+    "the gas is frozen: the fuel parcels (BFB-7) do not call the kernel yet, and the preset-temperature bed (BFB-6a) does not need it; the kernel ran on the CPU only (no GPU build checked)",
     "the Python binding is tested only where the native module is built (python/tests/test_tools.py)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "fuel.bed",
+   "title": "Reduced fluidized bed at its preset temperature, alone and coupled to the radiating freeboard of a steady flow (step 35, Level 3A, BFB-6a)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "preset temperature only: the computed bed temperature (D463 (b)) is not built",
+    "one well-stirred zone: no bubble and emulsion phases, no elutriation of char fines (BFB-6b); the char share burnt in the bed is declared",
+    "no comparison with published 0D bed results (Costa et al. 2018 type, class C) or plant data (D468, internal)",
+    "steady and one rank only: transient beds, regions, ranks, multiphase and the all-speed form are refused (FUE003); one bed inlet with a uniform composition",
+    "the coupled run was checked on the generic 2D furnace only; the EDM furnace swings by about 2 % and the plume between the opposed slots is bistable, so the share moves within 0.243-0.247 over the run"
    ],
    "range": {}
   },

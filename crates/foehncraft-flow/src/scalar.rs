@@ -2080,6 +2080,46 @@ impl Scalars {
         Ok(())
     }
 
+    /// New fixed values of the field `name` on the boundary faces `faces`
+    /// (indices among the boundary faces) that already hold a fixed value:
+    /// the composition of a coupled bed inlet that changes during a steady
+    /// run (step 35, BFB-6a). Returns false when there is no such field.
+    pub(crate) fn set_boundary_values(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        name: &str,
+        faces: &[usize],
+        value: f64,
+    ) -> Result<bool> {
+        let Some(f) = self.fields.iter_mut().find(|f| f.name == name) else {
+            return Ok(false);
+        };
+        for &fb in faces {
+            anyhow::ensure!(
+                matches!(f.rules.get(fb), Some(FaceRule::Value(_))),
+                "scalar `{name}`: boundary face {fb} holds no fixed value"
+            );
+            f.rules[fb] = FaceRule::Value(Value::Number(value));
+        }
+        let t = if self.t_set.is_finite() {
+            self.t_set
+        } else {
+            0.0
+        };
+        let b: Vec<f64> = f
+            .rules
+            .iter()
+            .zip(&self.xf)
+            .map(|(r, &x)| match r {
+                FaceRule::ZeroGradient => 0.0,
+                FaceRule::Value(v) => v.at(x, t),
+                FaceRule::Flux(v, dn_g) => v.at(x, t) * dn_g,
+            })
+            .collect();
+        dev.upload(f.bc_b, &b)?;
+        Ok(true)
+    }
+
     /// The scalar solves of one outer iteration with the fluxes
     /// `mass_flux`; `step` carries the time terms of a time step (and the
     /// new time, for time-dependent values; `cells` are the cell centroids).
@@ -5572,6 +5612,12 @@ impl Scalars {
                     dependent: sec.temperature_dependent,
                     thermal: th,
                     k_gas: f.k.clone(),
+                    mu_gas: f
+                        .mu
+                        .clone()
+                        .unwrap_or_else(|| crate::materials::Curve::constant(case.mu())),
+                    cp_gas: f.cp.clone(),
+                    storage: p.storage,
                     axes,
                     cells: Vec::new(),
                 },
@@ -5694,6 +5740,12 @@ impl Scalars {
             }
             let names: Vec<String> = specs.iter().map(|s| s.name.clone()).collect();
             let mut pm = crate::porous_energy::Matrix::new(disc, specs, &ts0, transient)?;
+            // the contact of the matrices with the solid regions (D274)
+            let solid_of: Vec<Option<u32>> = mat_cell
+                .iter()
+                .map(|&m| (!mats[m as usize].fluid).then_some(m))
+                .collect();
+            pm.set_contact(disc, &solid_of, mats.clone());
             // the moisture of moist matrices (crate::moisture)
             if let Some((field, models)) = crate::moisture::of(case) {
                 let mut x0 = vec![0.0; nc];
@@ -6337,6 +6389,10 @@ fn refresh_energy(
     let ni = e.neighbour.len();
     let nb = nf - ni;
     let m = dev.download(mass_flux)?;
+    // the heat transfer of porous matrices that follows the flow (D273)
+    if let Some(pm) = e.porous.as_deref_mut() {
+        pm.set_flow(&m, &tv);
+    }
     let mut tf: Vec<f64> = (0..nf)
         .map(|f| {
             let o = e.owner[f] as usize;
@@ -7531,6 +7587,10 @@ pub struct RegionBalance {
     /// negative while it dries).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub latent: Option<f64>,
+    /// The matrix of a porous region in contact with solid regions
+    /// (D274): the heat from those solids into it (W).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub solid_heat: Option<f64>,
     /// The heat stored in the last time step (W), zero in a steady run.
     pub storage: f64,
 }
@@ -8274,6 +8334,7 @@ pub(crate) fn summaries_on(
                         region,
                         gas_heat: Some(p.exchange),
                         latent: p.latent,
+                        solid_heat: p.contact.map(|q| -q),
                         storage,
                         ..Default::default()
                     });

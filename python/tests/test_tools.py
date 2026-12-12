@@ -171,6 +171,11 @@ def test_every_tool_through_call(tmp_path):
             "case": ROOT / "examples/cases/fuel/particle_generic_rdf.toml",
             "csv": tmp_path / "particle.csv",
         },
+        # the reduced bed at its preset temperature (step 35, BFB-6a)
+        "fuel.bed": {
+            "case": ROOT / "examples/cases/fuel/bed_generic_rdf.toml",
+            "toml": tmp_path / "bed_fragment.toml",
+        },
         # the line-by-line reference of gas radiation (RA3), a tiny slab
         "radiation.lbl": {"case": lbl_case, "out": tmp_path / "lbl"},
         # the motion bundle of engine stage EN0: the committed example bundle
@@ -224,6 +229,7 @@ def test_every_tool_through_call(tmp_path):
     assert (tmp_path / "bed.toml").exists()
     assert results["fuel.particle"]["closure"]["mass"] < 1e-10
     assert results["fuel.particle"]["events"]["burnout"] is not None
+    assert abs(results["fuel.bed"]["imbalance_share"]) < 1e-10
     assert (tmp_path / "particle.csv").exists()
     assert len(results["chemistry.compare"]["states"]) == 1
 

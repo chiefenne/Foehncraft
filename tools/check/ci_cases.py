@@ -42,6 +42,8 @@ FLOW = {
         "ubend_sst", "ubend_channel_profile",
         # moved from linux-3 to balance the sets (2026-11-26)
         "porous_storage_charge", "spray_evaporation", "porous_honeycomb_channel",
+        # the 3D honeycomb store (porous PM3): on 14 x 14 x 45 cells for 50 minutes (ARGS)
+        "porous_storage_stack_3d",
         "backstep_validation", "spray_cooling", "cht_heated_wall_periodic_accelerated",
         # batch PR 392: moist porous beds and spray condensation
         "porous_sugar_batch_bed", "porous_sugar_silo", "spray_condensation",
@@ -148,6 +150,9 @@ FLOW = {
         # the reacting staged furnace with radiation, WSGG of the local
         # composition (step 35, BFB-3; 4000 iterations, about ten minutes)
         "furnace_staged_reacting_radiation",
+        # the same furnace on a reduced bed at its preset temperature
+        # (step 35, BFB-6a; 4000 iterations, about five minutes)
+        "furnace_staged_bed_coupled",
         # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3);
         # wall boiling in the Bartolomei tube (MP4)
         "vof_dam_break", "vof_scriven", "vof_film_boiling",
@@ -251,6 +256,8 @@ ARGS = {
     F + "supersonic_hydrogen_burrows_kurkov.toml": ["--set", "solver.max_iterations=40"],
     # the turbulent jet flame (SF3): 300 of its 1500 iterations, 3 minutes
     F + "jet_flame_edc_jl4.toml": ["--set", "solver.max_iterations=300"],
+    # the 3D honeycomb store (PM3, 15 minutes on 31,904 cells): 14 x 14 x 45 cells, 50 minutes of charging, about 15 s
+    F + "porous_storage_stack_3d.toml": ["--set", "mesh.generate.cells=[14,14,45]", "--set", "time.end_time=3000"],
     # the honeycomb channel (20 minutes of charging, about 140 s): its first 2 minutes
     F + "cht_honeycomb_channel_radiation.toml": ["--set", "time.end_time=120.0"],
     # film boiling (MP2): 1 s of boiling in the gallery, its first 0.04 s here

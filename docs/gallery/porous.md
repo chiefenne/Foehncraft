@@ -1,12 +1,12 @@
 # Porous regions
 
 Part of the [Example gallery](../gallery.md): flow through porous matrices such as packed beds, foams and ceramic honeycombs, with a direction-dependent Darcy–Forchheimer resistance (D270) and gas and matrix with temperatures of their own (D271, [porous plan](../assessments/porous-two-temperature-plan.md)).
-Part of the [Example gallery](../gallery.md): flow through porous matrices such as packed beds, foams and ceramic honeycombs, with a direction-dependent Darcy–Forchheimer resistance (D270, [porous plan](../assessments/porous-two-temperature-plan.md); two temperatures follow in PM2).
 
 | # | Example | Stage | Feature |
 |---|---|---|---|
 | 273 | [A ceramic honeycomb in an air channel, and a porous block against the exact pressure drop](#porous-flow) | PM1 | `kind = "porous"`, `[regions.<name>.porous]`, `viscous`, `inertial`, `honeycomb`, `axes` |
 | 275 | [Charging a honeycomb heat store, and Schumann's bed against the exact solution](#porous-two-temperatures) | PM2 | `porous.solid`, `heat_transfer_coefficient`, `specific_area`, `solid_conductivity`, `honeycomb.nusselt`, field `matrix_temperature` |
+| 407p | [A 3D honeycomb heat store: developing flow per brick, thermocline, housing](#porous-storage-3d) | PM3 | `honeycomb.length` (developing flow), `development`, `table`, `storage = { hot, cold }`, `storage.csv`, `[energy.frozen_flow]` with porous matrices, contact with solid regions |
 | 392d | [Sugar drying: a conditioning silo and a batch of wet sugar](#porous-moisture) | sugar drying baseline | `[regions.<name>.porous.moisture]`, `isotherm` (`gab`, `table`, `sucrose-film`), fields `matrix_moisture`, `matrix_water_activity`, `matrix_drying_rate`, `moisture.csv`, `dryer` |
 
 ---
@@ -109,16 +109,15 @@ loop between two equations, so a large h a costs no extra iterations and
 the two temperatures relax to each other exactly (V3). The storage of the
 matrix is in enthalpy form with the time scheme of the run (Euler or BDF2).
 
-**What this version does not do.** The matrix is adiabatic at the faces of
-the stack: it exchanges heat with the gas only, not with a housing or a
-neighbouring solid (D274, PM3). Gas properties are constant (no density
-that follows T in porous cases, POR002), no radiation in the channels
-(R1b), no cycle-averaged or accelerated energy modes, no frozen-flow march
-yet (PM3). The extended system is solved on the host, one process. In the
+**What this version does not do.** This case keeps the matrix adiabatic at
+the stack faces and the fully developed Nu = 2.98 (`nusselt = 2.98`); the
+contact with a housing, the developing flow per brick and the frozen-flow
+march came with PM3 ([407p](#porous-storage-3d)). Gas properties are
+constant (no density that follows T in porous cases, POR002), no radiation
+in the channels (R1b), no cycle-averaged or accelerated energy modes. The extended system is solved on the host, one process. In the
 store the swirl in the upper plenum does not converge within the 10 outer
 iterations of a step at a Courant number of 2 400; the stack flow is not
-affected. A CHT restart does not carry the matrix temperature yet (a flow
-restart does).
+affected.
 
 **What is checked.** V3: a closed box of gas and matrix relaxes to the
 exact discrete decay, heat kept to 10⁻⁹. V4: Schumann's bed on 25, 50 and
@@ -130,6 +129,88 @@ heat balance to 10⁻⁹.
 Files: `fields.vtkhdf` (`temperature`, `matrix_temperature`), `line_axis.csv`,
 `heat.csv`, `result.json`. [Recipe 275](../recipes/porous.md#porous-two-temperatures),
 [case rows](../cases/flow.md#porous-regions).
+
+---
+
+<a id="porous-storage-3d"></a>
+## 407p. A 3D honeycomb heat store: developing flow per brick, thermocline, housing
+
+<img src="../figures/gallery/porous_storage_stack_3d.png" alt="Middle plane of the 3D honeycomb store: matrix temperature at 1500, 3000 and 6000 s, the thermocline moving down the stack and bending back near the housing; gas and housing temperature with streamlines at 3000 s" width="800" height="560">
+
+`porous_storage_stack_3d.toml` charges a whole store in 3D: a stack of
+2 × 2 × 5 ceramic honeycomb bricks (150 mm, 11 × 11 channels of 6.9 mm,
+ε = 0.257, channels vertical) inside a refractory housing 60 mm thick,
+between a plenum above and below, each fed by a square duct of 180 mm. Air
+at 873 K enters at the top at 1 m/s; bricks, housing and air start at
+293 K. The stack is one porous region with two temperatures (D271); what
+stage PM3 adds is visible in the picture:
+
+- **Developing flow per brick (D273).** Without a `nusselt` the honeycomb
+  takes the mean Nusselt number of the developing laminar flow over one
+  brick length, the velocity and temperature profiles restarting at each
+  joint (the maintainer's choice of 2026-11-24), per cell from its channel
+  Reynolds and Prandtl numbers: Nu = 3.35 at a channel Reynolds number of
+  190 for these bricks, 13 % above the fully developed 2.98.
+- **The bricks conduct into the housing (D274).** The matrix of the cells
+  at the side walls exchanges heat with the housing through its effective
+  conductivity across the channels in series with the refractory; the
+  housing warms along the hot part of the stack (right panel).
+- **Frozen-flow march (D118 with porous matrices).** The flow is held after
+  5 s (`[energy.frozen_flow] start = 5.0`); from then on only gas, matrix
+  and housing temperatures march, with steps of 20 s: 50 flow steps and
+  300 energy steps for 100 minutes of charging, about 15 minutes on one
+  process for 31,904 cells.
+- **Storage outputs (D275).** With `storage = { hot = 873.0, cold = 293.0 }`
+  the region writes `storage.csv` every step and its figures into
+  `result.json`: the stored heat above `cold`, the utilisation (stored heat
+  over the heat of a stack all at `hot`), the depth of the thermocline (the
+  matrix half way between cold and hot) from the hot end and its thickness
+  (90 % to 10 %; once the 10 % level has left the stack, up to its cold
+  end), with the mean Nusselt and Reynolds numbers of the channels.
+
+<img src="../figures/gallery/porous_storage_stack_curves.png" alt="Gas and brick temperatures on the axis at three times, thermocline depth, thickness and utilisation over 100 minutes, and the pressure on the middle plane" width="800" height="345">
+
+The hot air spreads over the stack in the upper plenum and passes the
+channels nearly uniformly; the pressure falls by about 23 Pa, almost all of
+it in the bricks. The front of the charge moves down at a steady 0.75 cm
+per minute, but it is not flat: near the side walls the bricks give heat to
+the cold refractory (1.76 kW of the 5.18 kW the air gives to the bricks at
+the end), so the thermocline lags there and bends back. After 100 minutes
+the thermocline is 0.71 m deep in the 0.75 m stack, the store holds 76 %
+of the heat it could hold at 873 K, and the air leaves at about 670 K: the
+store is close to full. The thermocline is thick, about 0.6 m after 39
+minutes: the channels are laminar and the bricks short. From then on its
+cold end has left the stack (the kink), the curve counts to the end of the
+stack and falls as the hot part follows. The heat balance of every step closes to 4 × 10⁻¹⁰.
+
+**What is checked** (`crates/foehncraft-flow/tests/porous_pm3.rs`). The
+correlation has its limits (2.98 for long bricks, the Lévêque term for
+short ones); in a duct of bricks every cell takes the correlation at its
+own channel Reynolds number to 10⁻⁶; a Nusselt table is linear in ln Re
+and T and warns (POR004) where a cell is outside its range; on Schumann's
+bed the thermocline depth is within 0.02 m and the utilisation within 0.01
+of the exact solution; the frozen-flow march of the bed reproduces the
+coupled run with the same step and the exact utilisation within 1 % with
+four times the step; a matrix beside a steel housing closes its own
+balance (heat from the gas and from the housing against its storage); a
+conjugate run continued from `restart.h5` keeps the matrix temperature.
+
+**What this version does not do.** Constant gas properties (a density that
+follows T beside a matrix with a temperature of its own comes later),
+laminar flow only, no radiation in the channels (R1b, PM4), no friction
+table (the resistance stays that of `honeycomb`, D270), one process on the
+CPU (PM5). The correlation of the developing flow is a model of the series
+solutions, good to a few per cent; resolved unit-channel tables are PM4.
+
+Files: `fields.vtkhdf` (`temperature`, `matrix_temperature`, `pressure`),
+`storage.csv`, `heat.csv`, `line_axis.csv`, `result.json`.
+[Recipe](../recipes/porous.md#porous-storage-3d),
+[case rows](../cases/flow.md#porous-regions).
+
+```bash
+target/release/foehn flow examples/cases/flow/porous_storage_stack_3d.toml --out output/store3d
+python3 -m tools.plot.porous_storage_stack docs/figures/gallery output/store3d
+```
 
 ---
 

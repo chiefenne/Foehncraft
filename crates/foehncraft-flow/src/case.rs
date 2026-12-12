@@ -971,6 +971,10 @@ pub struct FlowCase {
     /// `[circuits]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub circuits: Option<crate::water_walls::CircuitsSection>,
+    /// The reduced fluidized bed under the freeboard (step 35, BFB-6a):
+    /// `[bed]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bed: Option<crate::bed::BedCoupling>,
     /// The energy equation of the fluid (stage 7a1): `[energy]`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub energy: Option<crate::energy::EnergySection>,
@@ -1285,6 +1289,7 @@ impl FlowCase {
             engine: _,
             compressible: _,
             circuits: _,
+            bed: _,
         } = from;
         self.notes = notes.clone();
         self.boundary_scalar = boundary_scalar.clone();
@@ -1452,12 +1457,21 @@ impl FlowCase {
         if let Some(w) = c.circuits.as_mut() {
             w.resolve_paths(dir);
         }
+        if let Some(b) = c.bed.as_mut() {
+            b.resolve_paths(dir);
+        }
         crate::datum::resolve_paths(&mut c.datums, dir);
         crate::immersed::resolve_paths(&mut c.immersed, dir);
         if let Some(g) = c.radiation.as_mut().and_then(|r| r.gas.as_mut())
             && !g.table.is_empty()
         {
             g.table = dir.join(&g.table).to_string_lossy().into_owned();
+        }
+        // the Nusselt tables of porous regions (D273)
+        for r in c.regions.values_mut() {
+            if let Some(t) = r.porous.as_mut().and_then(|p| p.table.as_mut()) {
+                *t = dir.join(&*t).to_string_lossy().into_owned();
+            }
         }
         c.solver.reduction_defaults = crate::turbulence::reduction_defaults(&c);
         // `[energy.cycle] enabled = false` runs the case fully coupled (the
@@ -1658,6 +1672,7 @@ impl FlowCase {
         crate::chemistry::flow::validate(self)?;
         crate::fog::validate(self)?;
         crate::water_walls::validate(self)?;
+        crate::bed::validate(self)?;
         let (scalars, boundary_scalar) = crate::species::scalar_sections(self)?;
         crate::scalar::validate(
             &scalars,
@@ -2180,6 +2195,9 @@ pub struct Solve {
     /// The water and steam circuit behind the walls (SF7c) at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub circuits: Option<crate::water_walls::CircuitSummary>,
+    /// The reduced bed under the freeboard (BFB-6a) at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bed: Option<crate::bed::BedSummary>,
     /// The phase-change interfaces (heat pipes, D401) at the end.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub phase_change: Vec<crate::phase::Summary>,
@@ -3572,6 +3590,15 @@ pub fn run_steered(
         if let Some(w) = walls.as_mut() {
             w.start(&mut fl)?;
         }
+        // the reduced bed under the freeboard (step 35, BFB-6a): its start
+        // solve and its gas on the bed inlet before the first iteration
+        let mut bed = crate::bed::Bed::create(&case, &mesh, &geo, first)?;
+        if let Some(b) = bed.as_mut() {
+            b.start(&mut fl)?;
+            for n in b.take_notes() {
+                lg.warn(&n);
+            }
+        }
         // the phase-change interfaces (heat pipes, D401)
         let mut phase = crate::phase::Interfaces::create(&case, &mesh)?;
         crate::spray::device_warnings(&case, &mut lg, &mut rep.warnings);
@@ -3783,6 +3810,13 @@ pub fn run_steered(
                     lg.warn(&n);
                 }
             }
+            if let Some(b) = bed.as_mut() {
+                let next = fl.iteration() + 1;
+                b.before_iteration(&mut fl, next)?;
+                for n in b.take_notes() {
+                    lg.warn(&n);
+                }
+            }
             if let Some(ph) = phase.as_mut() {
                 ph.before_iteration(&mut fl)?;
             }
@@ -3920,6 +3954,14 @@ pub fn run_steered(
                 let settled = w.settled(&mut fl, it, done)?;
                 done = done && settled;
                 for n in w.take_notes() {
+                    lg.warn(&n);
+                }
+            }
+            // the coupling residual of the reduced bed (BFB-6a)
+            if let Some(b) = bed.as_mut() {
+                let settled = b.settled(&mut fl, it, done)?;
+                done = done && settled;
+                for n in b.take_notes() {
                     lg.warn(&n);
                 }
             }
@@ -4376,6 +4418,42 @@ pub fn run_steered(
             }
             circuit_final = Some((sm, acc));
         }
+        // the reduced bed at the converged flow (BFB-6a)
+        let mut bed_final = None;
+        if let Some(b) = bed.as_mut() {
+            let (sm, acc) = b.finish(&fl)?;
+            for n in b.take_notes() {
+                lg.warn(&n);
+            }
+            let tol = case.bed.as_ref().map_or(0.0, |c| c.tolerance);
+            for l in crate::bed::lines(&sm, tol) {
+                lg.line(&l);
+            }
+            if sm.report.limit != crate::fuel::bed::Limit::None {
+                rep.warnings.push(diag::Diagnostic::new(
+                    diag::FUEL_BED_LIMIT,
+                    sm.report.notes.first().cloned().unwrap_or_default(),
+                ));
+            }
+            if !sm.converged {
+                let d = diag::Diagnostic::new(
+                    diag::FUEL_BED_NOT_COUPLED,
+                    format!(
+                        "the coupling residual of the reduced bed is {:.3e}, above [bed] \
+                         tolerance {:.1e}: the bed is not converged with the flow",
+                        sm.residual, tol
+                    ),
+                );
+                lg.warn(&format!("{}: {}", d.code, d.message));
+                rep.warnings.push(d);
+                converged = false;
+            }
+            if li == last {
+                std::fs::write(out.join("bed.csv"), b.csv(name))?;
+                lg.note("bed file written (bed.csv)");
+            }
+            bed_final = Some((sm, acc));
+        }
         {
             let wall = ts.elapsed().as_secs_f64();
             let _ = secs;
@@ -4761,6 +4839,11 @@ pub fn run_steered(
             if circuit_final.is_some() {
                 crate::water_walls::Walls::pair_domain(&case, &mut a);
             }
+            // the radiation of the bed boundary: one side of the pair with
+            // the bed's account (BFB-6a)
+            if bed_final.is_some() {
+                crate::bed::Bed::pair_domain(&case, &mut a);
+            }
             summary.last.book(a);
             // the regions of a conjugate case
             for ra in balance::region_accounts(e, &sm.boundaries) {
@@ -4768,6 +4851,9 @@ pub fn run_steered(
             }
         }
         if let Some((_, acc)) = &circuit_final {
+            summary.last.book(acc.clone());
+        }
+        if let Some((_, acc)) = &bed_final {
             summary.last.book(acc.clone());
         }
         // the species and element accounts (SF1, D119)
@@ -4877,6 +4963,7 @@ pub fn run_steered(
             spray: None,
             spray_steady: spray_final.map(|x| x.0),
             circuits: circuit_final.map(|x| x.0),
+            bed: bed_final.map(|x| x.0),
             phase_change: phase_final,
             radiation: crate::cht::radiation_summary(&fl),
             sources: source_reports,

@@ -6,6 +6,7 @@ Part of the [Recipes](../recipes.md): flow through porous matrices. The keys are
 |---|---|
 | 273 | [Put a porous block or a honeycomb into a flow](#porous-flow) |
 | 275 | [Give the matrix a temperature of its own: a packed bed or a heat store](#porous-two-temperatures) |
+| 407p | [Charge a honeycomb heat store: developing flow per brick, storage outputs, housing, frozen flow](#porous-storage-3d) |
 
 ---
 
@@ -103,8 +104,9 @@ solid = "ceramic"
 ```
 
 The gas in the region takes ε ρ c and ε k of `[fluid]`; the velocity
-stays the superficial one. The matrix is adiabatic at the faces of the
-region (contact with a housing is PM3).
+stays the superficial one. The matrix conducts into the solid regions it
+touches and is adiabatic elsewhere at the faces of the region (recipe
+[407p](#porous-storage-3d)).
 
 **Run and look.**
 
@@ -120,9 +122,79 @@ in the log and in `heat.csv` books the matrix as an account of its own
 (`<region> matrix` in the storage). POR001 names a missing `solid`,
 `porosity`, `heat_transfer_coefficient` or `specific_area`; POR002 refuses
 `[energy.cycle]`, `[energy.acceleration]` and a density that follows the
-temperature in porous cases.
+temperature in porous cases. A conjugate restart (with solid regions)
+carries the matrix too.
 support (energy, scalars, turbulence, rotating zones, the GPU, axes turned
 against the mesh).
+
+<a id="porous-storage-3d"></a>
+## 407p. Charge a honeycomb heat store: developing flow per brick, storage outputs, housing, frozen flow
+
+**Give the brick length and leave out `nusselt`.** A honeycomb with
+`length` takes the mean Nusselt number of the developing laminar flow over
+one brick, per cell from its channel Reynolds number ρ u d_h/(ε μ) and the
+Prandtl number of the gas (Muzychka & Yovanovich 2004; 2.98 for long
+bricks): the velocity and temperature profiles restart at every joint
+(`development = "simultaneous"`, the default) or only the temperature
+profile (`"thermal"`, channels that line up from brick to brick).
+`nusselt = 2.98` (or any number) keeps a fixed value.
+
+```toml
+[regions.stack]
+kind = "porous"
+zones = ["stack"]
+axes = [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]   # channels along z
+[regions.stack.porous]
+honeycomb = { channel = 6.9e-3, pitch = 13.6e-3, length = 0.15 }
+solid = "ceramic"
+storage = { hot = 873.0, cold = 293.0 }      # the storage outputs (D275)
+# development = "thermal"                    # only the temperature profile restarts
+# table = "brick_nusselt.toml"               # Nu_m(Re[, T]) from resolved runs or a datasheet
+```
+
+**Or read the Nusselt number from a table** (D273): a TOML file next to the
+case, linear in ln Re and in T; a cell outside the range takes the value
+at the end of the range, and the run warns (POR004) with the range it met.
+
+```toml
+# brick_nusselt.toml
+source = "resolved quarter channel, one brick"
+reynolds = [50.0, 100.0, 200.0, 500.0, 1000.0]    # channel Re, rising
+temperature = [400.0, 800.0]                      # optional (K)
+nusselt = [[3.4, 3.7, 4.2, 5.4, 6.9],             # one row per temperature
+           [3.3, 3.6, 4.1, 5.3, 6.8]]
+```
+
+**Put a housing around it.** A solid region that touches the porous region
+takes heat from the matrix through the effective conductivity of the
+matrix across the channels in series with its own (D274), and from the gas
+as before; nothing to set.
+
+**March the charge.** A charge lasts hours, the flow settles in seconds:
+hold it and march only the temperatures (D118, now also for a porous
+matrix without solid regions).
+
+```toml
+[energy.frozen_flow]
+time_step = 20.0      # the step of the march (s)
+start = 5.0           # hold the flow at 5 s ("settled": by the window test)
+```
+
+**Run and look.**
+
+```bash
+foehn flow examples/cases/flow/porous_storage_stack_3d.toml --out output/store3d
+python3 -m tools.plot.porous_storage_stack OUT_DIR output/store3d
+```
+
+`storage.csv` has per step and region the stored heat above `cold` (J),
+the utilisation, the thermocline depth from the hot end and its thickness
+(m; zero until the hot end passes 90 %), the mean matrix and gas
+temperature, the exchange (W) and the mean channel Nu and Re. The same
+figures are in `result.json` (`porous[].storage`); `contact` there is the
+heat from the matrix into the housing.
+
+---
 
 <a id="porous-moisture"></a>
 ## Sugar drying. Dry or wet a moist bed with humid air: a sugar silo, a batch dryer

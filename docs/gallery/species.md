@@ -21,6 +21,7 @@ Part of the [Example gallery](../gallery.md): mixtures of ideal gases whose spec
 | 406e | [Global mechanisms for the gas of a solid fuel against GRI-Mech 3.0](#fuel-gas-mechanisms) | BFB-2b (D461) | `foehn chemistry compare`, tool `chemistry.compare`, `[compare]`, `[compare.check]`; mechanisms `westbrook-dryer-oxy`, `jones-lindstedt-oxy`, `westbrook-dryer-oxy-h2` |
 | 406g | [A staged furnace burns the gas of a solid fuel](#furnace-reacting) | BFB-2c | the bed stream as a `mass-flow-inlet` with variable density, `[chemistry] interaction = "edm"` (and `edc`, `pasr`) over the fuel surrogate |
 | 406k | [One solid fuel particle dries, releases its volatiles and burns its char](#fuel-particle) | BFB-5 (D462) | `foehn fuel particle`, tool `fuel.particle`, kernel `solid_fuel`, `[particle]`, `[particle.drying]`, `[particle.devolatilisation]` (`rate`, `fractions`, `routes`), `[particle.char]`, `[gas]`, `[run.temperature]` (FUE002), `tools/check/fuel_particle_bfb5.py` |
+| 406o | [A reduced fluidized bed holds its preset temperature under a radiating freeboard](#bed-reduced) | BFB-6a (D463) | `foehn fuel bed`, tool `fuel.bed`, `[bed.heat]` (`surface_area`, `emissivity`, `incident_radiation`, `tubes`, `walls`, `other`), `[bed]` of a flow case (`file`, `boundary`, `every`, `tolerance`, `relaxation`), `bed.csv`, `result.json` `bed` (FUE003 to FUE005), `tools/check/bed_reduced_bfb6.py` |
 | 406t | [The reacting furnace radiates to its membrane walls](#furnace-radiation) | BFB-3 (D460) | `[radiation]` with `[radiation.gas] composition = "local"`, `emissivity`, `surroundings` of the bed and the openings, `conserve = true`, `radiation_walls.csv`, `tools/check/furnace_radiation.py` |
 | 406u | [Our own fit of the CO burnout to GRI-Mech 3.0](#fuel-gas-refit) | BFB-2d (D461) | mechanism `fuel-gas-gri-refit`, `tools/data/fuel_gas_refit.py`, `compare_fuel_gas_refit.toml` and its hold-out, `tools/check/fuel_gas_refit.py` |
 
@@ -1574,6 +1575,55 @@ python3 tools/check/fuel_particle_bfb5.py
 ```
 
 [Recipe 406k](../recipes/species.md#fuel-particle) · [↑ back to top](#species-and-reacting-flows)
+
+<a id="bed-reduced"></a>
+## 406o. A reduced fluidized bed holds its preset temperature under a radiating freeboard
+
+<img src="../figures/gallery/bed_reduced_balance.png" alt="Two panels. Left: bars of the energy balance of a generic fluidized bed held at 850 degrees Celsius, in megawatts into the bed, for the bed alone with 130 kilowatts per square metre of declared radiation and for the bed coupled to the furnace: the fuel minus 3.6 (its formation enthalpy is negative), the air plus 0.39, the gas out plus 3.4 alone and plus 3.6 coupled, the ash minus 0.05, the radiation plus 0.24 alone and minus 0.03 coupled, the walls minus 0.33; each set sums to zero. Right: the share of the volatiles burnt in the bed falls in a straight line from 0.31 at no incident radiation to zero near 430 kilowatts per square metre, where a shaded band marks the bed as too hot; the share of the heating value released in the bed runs parallel above it; a dotted line at 0.66 marks the upper bound the oxygen of the air sets; an orange point marks the coupled furnace at 86 kilowatts per square metre and a share of 0.246." width="800" height="369">
+
+The bed of a bubbling fluidized bed furnace as a reduced model (step 35, Level 3A, [BFB-6a](../requirements/step35-solid-fuels-fluidized-beds.md), D463): the freeboard by CFD, the bed by a 0D well-stirred model **at its preset temperature**, the practice of the published industrial method (the bed temperature is what the plant measures and controls). The bed converts its fuel as the surrogate does (gallery 406d): the moisture and the volatiles leave as gas, the declared share of the char burns in the bed to CO and CO₂, the ash leaves at the bed temperature. What is not declared is the share of the combustible volatiles that burns in the bed and its splash zone: the bed solves it so that its energy balance closes,
+
+  fuel + fluidising gas − gas out − ash = radiation to the freeboard + tubes + walls + other,
+
+with all enthalpies absolute (formation included). At a fixed temperature every flow is linear in the moles of the gas and the moles are affine in the share, so the solve is exact: the gas leaves at the preset temperature to the last bit and the balance closes to round-off. The share is bounded by the oxygen of the fluidising gas; a bed that cannot hold its temperature is reported as **too hot** (the char alone releases more than the routes take: the share is 0 and the report gives the surplus) or **oxygen-limited** (the share is at its bound and the report gives the shortfall), FUE004.
+
+| The generic bed: RDF 0.6 kg/s (LHV 16.3 MJ/kg as received), air 2.2 kg/s at 200 °C, 6 m² at 850 °C, walls 600 W/K to 300 °C | Result |
+|---|---|
+| alone, 130 kW/m² declared: volatiles burnt in the bed; heating value released in it | 0.214 of at most 0.661; 26.7 % |
+| balance, elements, surrogate heat against the routes | 4·10⁻¹⁷, 1·10⁻¹⁶, 3·10⁻¹⁷ of the 9.79 MW fuel heat (band 10⁻¹⁰) |
+| d(share)/d(incident radiation) against −ε A/(dQ_bed/df) over 0 to 200 kW/m² | to 10⁻¹⁵ (band 10⁻⁹): 0.072 less per 100 kW/m² |
+| 1 MW/m² incident; tubes of 10 kW/K in the bed | too hot by 3.44 MW; oxygen-limited at 0.661 |
+
+<img src="../figures/gallery/bed_coupled_furnace.png" alt="Four panels. Three colour maps of the generic staged furnace 6 metres wide and 20 metres high on the reduced bed: the temperature, about 850 degrees Celsius over the bed, a hot plume above 1500 degrees rising from the secondary air at 3 metres to about 14 metres and leaning to the left, cold air jets at 3 and 8 metres; the CO mass fraction, near 0.08 between the bed and the secondary air and burnt out above 12 metres; the O2 mass fraction, low in the plume and up to 0.2 in the air jets. Right: the share of the volatiles burnt in the bed at each bed solve every 20 iterations, the share that closes the bed and the relaxed share on the inlet, jumping from 0.214 to 0.26 at the first solves and settling between 0.243 and 0.247; the coupling residual on a logarithmic axis between one millionth and about one thousandth of the fuel heat input." width="800" height="454">
+
+`furnace_staged_bed_coupled.toml` stands the radiating furnace of gallery 406t on this bed (`[bed] file = "../fuel/bed_generic_rdf.toml"`). In 406t the bed burnt an assumed quarter of its volatiles and was a black opening at 850 °C. Here, every 20 outer iterations, the bed reads what the Monte Carlo radiation computes on its boundary (the emission of the black opening and the running mean of the power it absorbs, at the scale the ledger books), solves its balance and puts the composition of the relaxed share on the bed inlet; mass flow and temperature of the inlet stay. The run converges when the bed would be out of balance by less than `tolerance` of the fuel heat input with the radiation of the freeboard now.
+
+| Coupled furnace, EDM over `westbrook-dryer-oxy-h2`, local WSGG, 4000 iterations | Result |
+|---|---|
+| run | 5 min 20 s on 4 threads, 200 bed solves |
+| volatiles burnt in the bed; heating value released in it | 0.246 (406t assumed 0.25); 29.4 % |
+| radiation of the bed surface | emits 0.541 MW, absorbs 0.514 MW (86 kW/m² incident): 27 kW net to the freeboard |
+| coupling residual; bed account closure | 3.6·10⁻⁵ of the fuel heat (tolerance 10⁻³); 348 W, the same number |
+| bed radiation row against the freeboard's `thermal radiation` row of the bed boundary (pair 2902) | 2·10⁻¹¹ W |
+| first law of the freeboard | 4.8·10⁻⁴ (the EDM swing) |
+
+The bed books its own thermal account (region `bed`) next to the freeboard's: fuel, air, gas out, ash, walls, tubes and the radiation it exchanges, the last one an exchange pair with the freeboard. `result.json` `bed` carries the bed report at the end (its balance at the applied share, the radiation, the bounds) and every solve; `bed.csv` has one row per solve.
+
+Limitations:
+* **Preset temperature only.** The computed bed temperature (the second closure of D463: the bed temperature from the same balance with the shares declared) is next; with it a bed that is too hot or oxygen-limited finds its own temperature.
+* **One well-stirred zone.** No bubble and emulsion phases, no elutriation of char fines (BFB-6b); all fed char burns in the bed or leaves as bottom ash at the declared share; the particle kernel (BFB-5) sets only the char inventory of a steady bed, which this mode does not need.
+* **Steady, one rank, one fluid.** Transient beds, regions, ranks, multiphase and the all-speed form are refused (FUE003). The bed surface is one mass-flow inlet with a uniform composition.
+* **Generic numbers.** Fuel, bed and furnace are generic (D457); plant data stay internal (D468).
+
+```sh
+target/release/foehn fuel bed examples/cases/fuel/bed_generic_rdf.toml
+target/release/foehn fuel bed examples/cases/fuel/bed_generic_rdf.toml --incident 85700 --toml output/bed/fragment.toml
+target/release/foehn flow examples/cases/flow/furnace_staged_bed_coupled.toml --out output/bed_coupled
+python3 -m tools.plot.bed_reduced docs/figures/gallery target/release/foehn examples/cases/fuel/bed_generic_rdf.toml output/bed_coupled
+python3 tools/check/bed_reduced_bfb6.py
+```
+
+[Recipe 406o](../recipes/species.md#bed-reduced) · [↑ back to top](#species-and-reacting-flows)
 
 ---
 

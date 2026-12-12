@@ -13,6 +13,7 @@ Part of the [Case catalogue](../cases.md): reactor case files of the gas-phase c
 - [Mechanism comparison cases](#compare-cases)
 - [Fuel surrogate cases](#fuel-cases)
 - [Fuel particle cases](#fuel-particle-cases)
+- [Reduced bed cases](#bed-cases)
 
 <a id="reactor-cases"></a>
 ## Reactor cases
@@ -202,4 +203,22 @@ One converting solid fuel particle in a frozen gas, `foehn fuel particle <file> 
 | `gas.properties` | table | mixture at the film temperature | fixed viscosity, conductivity, specific heat, density and `diffusivity` of O2, CO2, H2O |
 | `run.end_time`, `output_interval`, `tolerance`, `max_inner` | s, s, –, – | –, –, 0.02, 10000 | the run and the step control of the kernel |
 | `run.temperature.rate`, `hold` | K/s, K | – | a prescribed temperature ramp (TGA), held from `hold` on |
+
+<a id="bed-cases"></a>
+## Reduced bed cases
+
+The reduced fluidized bed at its preset temperature, `foehn fuel bed <file> [--incident W/m2] [--toml FILE]` (step 35, BFB-6a, D463, `examples/cases/fuel/`): the surrogate case format (section [Fuel surrogate cases](#fuel-cases)) with `[bed.heat]`; the share of the volatiles burnt in the bed is solved, not given. A flow case couples it to the freeboard with `[bed]` ([flow cases](flow.md), `furnace_staged_bed_coupled.toml`).
+
+| File | What it is | Discussed in |
+|---|---|---|
+| `fuel/bed_generic_rdf.toml` | the bed of the generic refuse-derived fuel (0.6 kg/s, air 2.2 kg/s at 200 °C) held at 850 °C, 6 m² of black surface under 130 kW/m², walls of 600 W/K to 300 °C: 0.214 of the volatiles burnt in the bed (bound 0.661 from the oxygen), 26.7 % of the heating value released in it, the balance closed to 4·10⁻¹⁷ | [gallery 406o](../gallery/species.md#bed-reduced), [recipe 406o](../recipes/species.md#bed-reduced) |
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `bed.heat.surface_area` | m² | no radiation | the bed surface for its radiation exchange (a coupled bed checks it against its boundary) |
+| `bed.heat.emissivity` | – | 1 | grey emissivity of the bed surface (alone; a coupled bed takes the freeboard's radiation) |
+| `bed.heat.incident_radiation` | W/m² | 0 | radiation from the freeboard (alone; the start value of a coupled bed) |
+| `bed.heat.tubes`, `walls` | {conductance W/K, temperature K} | none | heat out as UA (T_bed − T) |
+| `bed.heat.other` | W | 0 | any other heat out |
+| `bed.assumed.volatiles_burnt` | – | solved | ignored by the bed model (a note says so) |
 

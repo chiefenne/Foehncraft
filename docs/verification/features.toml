@@ -3028,13 +3028,37 @@ evidence = [
   { kind = "consistency", case = "porous_storage_charge", what = "charging a honeycomb store: the thermocline moves at the speed of the stored heat, heat balance closed to 3e-9 of the largest flow", doc = "docs/cases/flow.md#porous-regions" },
 ]
 gaps = [
-  "the matrix is adiabatic at the faces of the region: no contact with a housing or a neighbouring solid (D274, PM3)",
-  "constant gas properties: no density that follows T in porous cases (POR002); no cycle-averaged or accelerated energy modes, no frozen-flow march (PM3)",
+  "constant gas properties: no density that follows T in porous cases (POR002); no cycle-averaged or accelerated energy modes",
   "the extended system is solved on the host (BiCGStab, Jacobi), one process, CPU only (PM5)",
-  "no radiation in the channels (R1b); the Nusselt number is the fully developed one, the developing flow per brick is PM3 (D273)",
-  "a CHT restart does not carry the matrix temperature (a flow restart does)",
+  "no radiation in the channels (R1b, PM4)",
   "no measured reference case (a packed bed or a honeycomb store with measured temperatures)",
   "in porous_storage_charge the plenum swirl does not converge within 10 outer iterations at Courant 2400 (the stack flow is uniform within 1 %)",
+]
+
+[[feature]]
+id = "porous.storage-pm3"
+area = "Flow models"
+title = "Honeycomb thermal stores: developing flow per brick, Nusselt tables, storage outputs, frozen-flow march, housing contact (D273 to D275, PM3)"
+switch = "[regions.<name>.porous] honeycomb.length, table, storage; [energy.frozen_flow] with a porous matrix"
+decisions = ["D273", "D274", "D275"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/porous_pm3.rs::the_developing_nusselt_number_has_its_limits", what = "the mean Nusselt number of the developing flow: 2.98 for long bricks, the Leveque term for short ones, falling with x*, 3.8 to 4.3 for the brick of the plan" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/porous_pm3.rs::the_honeycomb_takes_the_developing_flow_per_brick", what = "a duct of honeycomb bricks at two speeds: the channel Re from the face mass fluxes and Nu of every cell equal to the correlation to 1e-6 (simultaneous and thermal development)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/porous_pm3.rs::a_nusselt_table_is_interpolated_and_its_range_is_reported", what = "a Nusselt table linear in ln Re and T within 0.05; a table above the channel Re holds its end value and warns POR004; contradicting keys give POR001" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/porous_pm3.rs::the_storage_outputs_follow_schumanns_bed", what = "Schumann's bed with storage = { hot, cold }: the thermocline depth within 0.02 m and the utilisation within 0.01 of the exact solution, the stored heat equal to the utilisation times the capacity" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/porous_pm3.rs::the_frozen_flow_march_carries_a_porous_matrix", what = "the frozen-flow march of Schumann's bed: with the step of the flow equal to the coupled run within 1e-3 K (its first frozen step is BDF1), with four times the step the exact utilisation within 1 %" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/porous_pm3.rs::the_matrix_conducts_into_a_solid_housing", what = "a warm matrix beside a cold steel housing: the matrix heats the housing through the contact, its own balance (gas heat plus solid heat against storage) and the run's heat balance close" },
+  { kind = "contract", property = "equivalence", test = "crates/foehncraft-flow/tests/porous_pm3.rs::a_conjugate_restart_carries_the_matrix", what = "a conjugate porous run continued from restart.h5 ends with the matrix of the run without it (1e-9)" },
+  { kind = "consistency", case = "porous_storage_stack_3d", what = "a 3D store of 2 x 2 x 5 bricks in a refractory housing charged at 873 K: flat thermocline, heat balance closed, storage.csv", doc = "docs/gallery/porous.md#porous-storage-3d" },
+]
+gaps = [
+  "the developing-flow correlation (Muzychka & Yovanovich 2004) is a model of the series solutions within a few per cent; no resolved unit-channel table yet (PM4)",
+  "a friction table f_app(Re) is not read: the resistance of the channels stays that of D270 (PM4)",
+  "the thermocline thickness is zero while the hot end is below 90 %, and ends at the cold end of the stack while the 10 % level has left it (a lower bound then)",
+  "a restart of a porous run without solids in a frozen phase starts the march again from coupled steps (the state of the march is stored for conjugate cases only)",
+  "the housing's own region balance does not list the heat from the matrix (the run's balance and the matrix account do)",
+  "no measured reference case of a honeycomb store",
 ]
 
 [[feature]]
@@ -3304,8 +3328,29 @@ gaps = [
   "no Stefan flow (blowing) correction of heat and mass transfer during drying and devolatilisation",
   "one char of pure carbon (no char H and O), no tar, no fragmentation; S and HCl leave as species the global mechanisms do not carry",
   "the kinetic constants of the examples are generic; no comparison with a measured TGA or drop-tube test of a real fuel (D468)",
-  "the gas is frozen: the bed model (BFB-6) and the fuel parcels (BFB-7) do not call the kernel yet; the kernel ran on the CPU only (no GPU build checked)",
+  "the gas is frozen: the fuel parcels (BFB-7) do not call the kernel yet, and the preset-temperature bed (BFB-6a) does not need it; the kernel ran on the CPU only (no GPU build checked)",
   "the Python binding is tested only where the native module is built (python/tests/test_tools.py)",
+]
+
+[[feature]]
+id = "fuel.bed"
+area = "Flow models"
+title = "Reduced fluidized bed at its preset temperature, alone and coupled to the radiating freeboard of a steady flow (step 35, Level 3A, BFB-6a)"
+switch = "foehn fuel bed ([fuel], [bed], [bed.heat]); tool fuel.bed; [bed] of a flow case (file, boundary, every, tolerance, relaxation)"
+decisions = ["D463", "D457", "D468", "D92", "D119"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/fuel/bed.rs::the_preset_bed_closes_its_balance_at_its_temperature", what = "the bed at its preset temperature: share inside its bounds, balance to 1e-12 of the fuel heat, gas at the preset temperature exactly, elements to 1e-12, the surrogate's heat from the bed = the routes' heat to 1e-9" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fuel/bed.rs::more_incident_radiation_burns_less_in_the_bed_linearly", what = "the share against the incident radiation: slope -eps A/(dQ_bed/df) to 1e-9" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/fuel/bed.rs::the_bounds_are_reported", what = "too hot (f = 0, surplus > 0) and oxygen-limited (f = f_max, shortfall < 0) are reported (FUE004)" },
+  { kind = "exact", run = "tools/check/bed_reduced_bfb6.py, the generic RDF bed through the CLI (12-12)", doc = "docs/gallery/species.md#bed-reduced", what = "balance 4e-17, elements 1e-16, surrogate heat 3e-17 of the fuel heat (band 1e-10); gas at the preset temperature exactly; d f/dG to 1e-15 over 0-200 kW/m2 (band 1e-9); f_max = (O2 in - O2 to char)/O2 all volatiles to 1e-12 with no O2 left; fuel.surrogate at the solved share gives the routes' heat to 3e-17" },
+  { kind = "consistency", case = "furnace_staged_bed_coupled", what = "the radiating BFB-3 furnace on the bed, EDM, local WSGG, 4000 iterations in 5 min 20 s on 4 threads: 200 bed solves, share 0.246 (BFB-3 assumed 0.25), 86 kW/m2 incident, coupling residual 3.6e-5 of the fuel heat (tolerance 1e-3), bed account closes to the same 348 W, bed radiation row paired with the freeboard's thermal radiation row of the bed boundary to 2e-11 W, first law 4.8e-4" },
+]
+gaps = [
+  "preset temperature only: the computed bed temperature (D463 (b)) is not built",
+  "one well-stirred zone: no bubble and emulsion phases, no elutriation of char fines (BFB-6b); the char share burnt in the bed is declared",
+  "no comparison with published 0D bed results (Costa et al. 2018 type, class C) or plant data (D468, internal)",
+  "steady and one rank only: transient beds, regions, ranks, multiphase and the all-speed form are refused (FUE003); one bed inlet with a uniform composition",
+  "the coupled run was checked on the generic 2D furnace only; the EDM furnace swings by about 2 % and the plume between the opposed slots is bistable, so the share moves within 0.243-0.247 over the run",
 ]
 
 [[feature]]
