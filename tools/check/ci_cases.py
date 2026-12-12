@@ -187,6 +187,8 @@ FLOW = {
         "supersonic_hydrogen_burrows_kurkov",
         # the TU Delft hydrogen swirl burner (stage H5, D469)
         "swirl_burner_hydrogen_tud",
+        # flamelet tables with heat-loss levels (F1, F2): the cooled slot flames
+        "slot_flame_hydrogen_cooled_wall", "slot_flame_ammonia_hydrogen_cooled_wall",
         "immersed_stokes_sphere", "immersed_cut_stl_sphere_array", "spray_saturation_steady",
         "spray_breakup", "spray_brno", "spray_chamber_ecn", "motion_piston_cooled_walls", "spray_g_g1",
         "spray_g_g1_grid_aligned", "spray_g_g1_grid_turned",
@@ -211,11 +213,19 @@ LINUX = ("linux-1", "linux-2", "linux-3", "long")
 # D469) takes about 65 minutes on one core (35 species with Soret, ten
 # stretched flamelets). The stretched table of the slot flame (9 minutes)
 # is built in the long set with the others.
-SLOW_TABLES = {"examples/cases/chemistry/table_hydrogen_swirl_burner_konnov.toml"}
+# The table of the ammonia-hydrogen blend with heat-loss levels (stage F2)
+# takes about 31 minutes on one core (35 species, 30 burner flamelets).
+SLOW_TABLES = {
+    "examples/cases/chemistry/table_hydrogen_swirl_burner_konnov.toml",
+    "examples/cases/chemistry/table_ammonia_hydrogen_heat_loss_konnov.toml",
+}
 # Flow cases that read a table of SLOW_TABLES: in a set, so that --check
 # still sees every case, but not run in CI; the named check script builds
 # the table and runs them.
-NEEDS_SLOW_TABLE = {F + "swirl_burner_hydrogen_tud.toml": "tools/check/hydrogen_swirl_burner.py"}
+NEEDS_SLOW_TABLE = {
+    F + "swirl_burner_hydrogen_tud.toml": "tools/check/hydrogen_swirl_burner.py",
+    F + "slot_flame_ammonia_hydrogen_cooled_wall.toml": "tools/check/flamelet_heat_loss.py",
+}
 
 # Files named *_injectors.toml are included by a case (D246), not run.
 # Cases whose expected exit code is not 0: the steady cylinder that sheds is
@@ -251,6 +261,8 @@ ARGS = {
     F + "jet_flame_hydrogen_nox_table.toml": ["--set", "solver.max_iterations=500"],
     # the turbulent lean hydrogen slot flame (H5): 300 of its 2000 iterations, about a minute
     F + "slot_flame_hydrogen_lean_table.toml": ["--set", "solver.max_iterations=300"],
+    # the lean hydrogen slot flame beside a cooled wall (F1): 300 of its 3000 iterations, about 30 s
+    F + "slot_flame_hydrogen_cooled_wall.toml": ["--set", "solver.max_iterations=300"],
     # the flashback tube (H7): 50 of its 600 steps (0.5 ms, the front starts to curve), about 2 minutes
     F + "flashback_hydrogen_tube_konnov.toml": ["--set", "time.steps=50"],
     # the Burrows-Kurkov combustor (H6): 40 of its 3000 iterations (four chemistry renewals), about a minute

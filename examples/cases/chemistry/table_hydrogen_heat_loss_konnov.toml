@@ -1,0 +1,32 @@
+# A premixed hydrogen-air flamelet table with heat-loss levels (stage F1):
+# lean freely propagating flamelets (phi 0.4 to 0.6) of konnov-h2 with
+# mixture-averaged diffusion and Soret, progress variable C = Y_H2O, and
+# every state also at six levels of heat loss.
+#
+#   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_hydrogen_heat_loss_konnov.toml
+#
+# At level eta a state keeps the composition of its adiabatic node and
+# gives up the share eta of its sensible enthalpy above the floor
+# temperature (here the 298 K of the streams), h = h_ad - eta (h_ad -
+# h(Y, T_floor)); its temperature, density and mixture properties follow,
+# and the source of C and the heat release are the mechanism's kinetics at
+# the cooled state (a burnt state at eta 0.5 sits near 970 K and makes
+# almost no more water). A flow reads the table at the level whose
+# enthalpy lies the transported enthalpy deficit below the adiabatic one
+# ([chemistry] enthalpy_deficit). A few seconds on one core.
+
+[table]
+mechanism = "konnov-h2"
+kind = "premixed"
+fuel = { H2 = 1.0 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+fuel_temperature = 298.0
+oxidiser_temperature = 298.0
+progress_variable = { H2O = 1.0 }
+equivalence_ratios = [0.4, 0.5, 0.6]
+width = 0.02
+soret = true
+heat_loss = [0.0, 0.1, 0.2, 0.35, 0.5, 0.7, 0.85, 1.0]
+
+[table.check]
+fgm_flame_speed = 0.03

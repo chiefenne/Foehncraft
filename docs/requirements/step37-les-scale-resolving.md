@@ -1,0 +1,105 @@
+# Step 37: LES and scale-resolving simulation (LES0 to LES8, D480 to D487)
+
+Status: requirements and plan, 2026-12-12. All seven cards answered by the
+maintainer on 2026-12-12. This page continues
+[step 21](step21-les-high-prandtl.md) (D172 to D175, L39 to L43, which stay
+valid and are scheduled here). Stage LES0 starts on the maintainer's go of
+2026-12-12; every later stage waits for its own go. Method sources are the
+cited papers only (D201); other codes are not named.
+
+Contents
+
+1. [What the code has today](#1-what-the-code-has-today)
+2. [Decisions](#2-decisions)
+3. [Stages](#3-stages)
+4. [Validation cases](#4-validation-cases)
+5. [Quality measures](#5-quality-measures)
+6. [References](#6-references)
+
+## 1. What the code has today
+
+Checked on the integration branch, 2026-12-12: no subgrid model, no
+kinetic-energy-preserving (KEP) face scheme, no filter width, no synthetic
+inflow, no hybrid RANS-LES, no wall-modelled LES, and D172 (`kays-crawford-hp`)
+and D173 (`integrated`) are not built. What is there: the kinetic-energy
+ledger with a pressure part and a scheme part (`balance.rs`), PISO in
+increment form, BDF1, BDF2 and Crank–Nicolson with outer correctors, running
+means, RMS and covariances with batch-means confidence intervals
+(`output.statistics`), mass-flow and pressure-gradient periodic forcing,
+the exact wall distance with nearest face and normal (D48), the shielding
+function f_d of delayed DES in `turb/invariants.rs` (unused), Q-criterion
+output, one kernel source for CPU, CUDA and HIP, ranks bitwise equal to one
+rank, and the counter-based random streams of D122. The `central` momentum
+scheme is bounded central with distance weights and a gradient correction; it
+is not KEP, and `central_blending` is one number for all faces.
+
+## 2. Decisions
+
+| Id | Question | Decision |
+|---|---|---|
+| D480 | Order | Pure LES first (LES0 to LES2), the hybrid RANS-LES (LES3) right after. |
+| D481 | Default subgrid model | **σ model** (Nicoud et al. 2011) by default; WALE as the option for comparison with industry runs; Vreman and the anisotropic minimum-dissipation model (AMD) as extras in the same equation-free slot (D175). The dynamic procedure stays P17. |
+| D482 | Hybrid models | DDES and IDDES on SST (the IDDES wall-modelled branch included), the shear-layer-adapted filter width Δ_SLA against the grey area, and an own **shielded stress blend**: RANS and LES stresses blended by the published shielding, the explicit subgrid model (σ or WALE) in the LES region, a grey-area flag in the output. SAS is not built. |
+| D483 | Time integration | Crank–Nicolson with converged outer correctors first (energy-conserving). Explicit or IMEX Runge–Kutta projection (pseudo-symplectic and segregated schemes) follows in LES7 as a `time.scheme` option, judged by the ledger and the wall time. |
+| D484 | Wall-modelled LES | The equilibrium thin boundary-layer ODE with an exchange point above the first cell and time filtering of its input (against the log-layer mismatch), on the same kernel as the thermal wall function D173; **and** the total-shear-stress-conserved correction of the near-wall subgrid viscosity (Liu, Xu & Huang 2024) as an option (LES5). A data-driven wall model waits for a licence check (D168). |
+| D485 | Validation runs | Tracked cloud background runs of at most 2 h on coarse meshes (3D Taylor–Green 64³, channel Re_τ 180 on about 0.5 M cells); no hand-over to the maintainer; fine meshes wait for hardware. |
+| D486 | Start | Requirements page into the integration branch, then LES0. |
+| D487 | Numerics rules | `kep` face scheme (arithmetic face mean, no gradient correction, no bounding); the blending becomes a per-face field (D174: `constant`, `mesh-quality`, `wiggle`; never Ducros); the filter width is a mesh field with the cube root of the cell volume as reference, the rational length scale (Trias et al. 2025), the largest cell extent and the Scotti correction as options; the numerical dissipation of convection, time stepping and pressure coupling and the subgrid dissipation are reported per run from the ledger. |
+
+## 3. Stages
+
+Times are agent time (code and checks), runs 1 to 2 h in the background.
+Every stage adds a gallery entry with one to three field images (vorticity,
+Q, instantaneous and mean velocity), case files, a recipe, the README
+"What works today" and current docs (D18).
+
+| Stage | Content | Code | Checks and runs |
+|---|---|---|---|
+| LES0 | `kep` scheme, per-face blending field (D174), filter width field, converged-CN mode, ledger rows for the subgrid and the numerical dissipation | 3 to 5 h | inviscid 3D Taylor–Green 32³ (minutes), Re 1600 at 64³ (1 to 2 h) |
+| LES1 | Equation-free subgrid slot (D175), σ, WALE, Vreman, AMD; scalar flux with Pr_sgs (D172 `sgs`); quality fields | 3 to 4 h | analytic model properties, decaying isotropic turbulence, channel Re_τ 180 |
+| LES2 | LES statistics: averaging over homogeneous directions, spectra and two-point correlations along lines, stop on statistics convergence, JSON verdict for agents | 2 to 3 h | channel planes |
+| LES3 | DDES, IDDES, Δ_SLA, shielded stress blend, grey-area flag | 4 to 5 h | cylinder Re 3 900, periodic hill Re 10 595 |
+| LES4 | Divergence-free synthetic eddy inlet (D122 streams, partition independent); mapping from a periodic precursor | 2 to 4 h | channel inflow development length |
+| LES5 | Wall-modelled LES (D484), builds D172 `kays-crawford-hp` and D173 `integrated` | 5 to 8 h | channel Re_τ 1000 and 2000, heated channel |
+| LES6 | LES kernels on GPU and ranks; cost per cell and step | 2 to 4 h | GPU against CPU, ranks bitwise |
+| LES7 | Explicit or IMEX Runge–Kutta projection option | 3 to 5 h | against CN: ledger, spectra, wall time |
+| LES8 | Show cases: thermal mixing in a T-junction, a jet | 2 to 3 h and runs | gallery images |
+
+Later, without a size yet: dynamic procedure, one-equation k_sgs,
+data-driven wall model, zonal embedded LES with a volumetric synthetic
+source, LES of reacting flows with filtered flamelet tables, acoustic
+sources.
+
+## 4. Validation cases
+
+Inviscid Taylor–Green 3D (K constant); analytic checks of every subgrid
+model; decaying isotropic turbulence (Comte-Bellot & Corrsin 1971);
+Taylor–Green at Re 1 600 (van Rees et al. 2011); channels at Re_τ 180 and
+395 (Moser, Kim & Mansour 1999) and wall-modelled at 1 000 to 5 200 (Lee &
+Moser 2015); periodic hill Re 10 595 (Breuer et al. 2009); cylinder Re 3 900
+(Parnaudeau et al. 2008); backward-facing step (Le, Moin & Kim 1997); heated
+channel and pipe (open Pirozzoli 2023; other DNS data only as published
+values and local scripts, see the DNS licence rule). Pass bands are set after
+the first runs from the reference uncertainty and the GCI, never before.
+
+## 5. Quality measures
+
+Per run, in the run record and as fields: ν_sgs/ν, the resolved share of the
+turbulent kinetic energy, the Courant number, y⁺, Δx⁺ and Δz⁺ at walls, the
+share of numerical against subgrid dissipation (ledger), the grey-area flag
+of hybrids and the confidence interval of every statistic. An agent action
+returns one structured verdict "resolved and converged or not, and why".
+
+## 6. References
+
+Artiano, Capuano, De Michele & Coppola, arXiv 2409.08851 (2024); Bakhvalov,
+arXiv 2506.09519 (2025); Bose & Park, Annu. Rev. Fluid Mech. 50 (2018);
+Felten & Lund, J. Comput. Phys. 215 (2006); Gritskevich, Garbaruk, Schütze &
+Menter, Flow Turb. Combust. 88 (2012); Kawai & Larsson, Phys. Fluids 24
+(2012); Liu, Xu & Huang, arXiv 2411.12402 (2024); Nicoud & Ducros, Flow Turb.
+Combust. 62 (1999); Nicoud et al., Phys. Fluids 23 (2011); Poletto, Craft &
+Revell, Flow Turb. Combust. 91 (2013); Rozema et al., Phys. Fluids 27 (2015);
+Shur, Spalart, Strelets & Travin, Int. J. Heat Fluid Flow 29 (2008) and Flow
+Turb. Combust. 95 (2015); Spalart et al., Theor. Comput. Fluid Dyn. 20
+(2006); Trias, Ruano, Duben & Gorobets, arXiv 2512.22717 (2025); Trias et
+al., arXiv 2502.08165 (2025); Yang, Park & Moin, Phys. Rev. Fluids 2 (2017).

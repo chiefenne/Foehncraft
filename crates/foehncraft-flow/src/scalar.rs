@@ -4029,6 +4029,32 @@ impl Scalars {
         ))
     }
 
+    /// The boundary coefficients of the energy equation per boundary face
+    /// of its last refresh, T_b = a T_P + b, with the face conductivity k_f
+    /// (the wall function included) and T_P of the owner cell (stage F1:
+    /// the heat a wall takes from a non-adiabatic flamelet table's flow,
+    /// k_f dgeo (T_b − T_P) per face); `None` without the energy equation.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn energy_boundary_coefficients(
+        &self,
+        dev: &mut dyn FlowDevice,
+    ) -> Result<Option<(Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>)>> {
+        let Some(f) = self.fields.iter().find(|f| f.energy.is_some()) else {
+            return Ok(None);
+        };
+        let e = f.energy.as_deref().expect("energy");
+        let ni = e.neighbour.len();
+        let t = dev.download(f.phi)?;
+        let a = dev.download(f.bc_a)?;
+        let b = dev.download(f.bc_b)?;
+        let g = dev.download(f.gamma)?;
+        let gb = g[g.len() - a.len()..].to_vec();
+        let tp = (0..a.len())
+            .map(|fb| t[e.owner[ni + fb] as usize])
+            .collect();
+        Ok(Some((a, b, gb, tp)))
+    }
+
     /// Sets the temperature of boundary faces (boundary-face index, K) that
     /// the all-speed form computes (step 33, stage AS3): on the faces of
     /// an inlet with a temperature it replaces the given value, on the

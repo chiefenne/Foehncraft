@@ -1,0 +1,28 @@
+# A freely propagating stoichiometric flame of 60 % ammonia and 40 %
+# hydrogen (by volume) in air (stage F2): the one-dimensional flamelet
+# solver with the Lund hydrogen-ammonia model (konnov-nh3, CC BY 4.0) and
+# mixture-averaged diffusion.
+#
+#   cargo run --release -p foehncraft-cli -- chemistry flamelet examples/cases/chemistry/flamelet_ammonia_hydrogen_air_konnov.toml
+#
+# 298 K, 1 atm, phi = 1. Measured: about 35 cm/s for 40 % hydrogen in the
+# fuel (Ichikawa et al., as quoted in the review of laminar burning
+# velocities of ammonia flames, Energies 18 (2025) 6000, CC BY), against
+# 6 to 7 cm/s of pure ammonia (flamelet_ammonia_air_konnov.toml): a
+# fraction of hydrogen lifts the slow ammonia flame to the speed of a
+# methane flame. Band: the measured value +- 20 %.
+
+[flamelet]
+mechanism = "konnov-nh3"
+kind = "free"
+pressure = 101325.0
+temperature = 298.0
+equivalence_ratio = 1.0
+fuel = { NH3 = 0.6, H2 = 0.4 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+width = 0.03
+speed_guess = 0.3
+
+[flamelet.check]
+flame_speed = [0.28, 0.42]
+element_drift = 1e-6
