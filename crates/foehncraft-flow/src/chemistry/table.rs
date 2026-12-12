@@ -2245,8 +2245,10 @@ impl Table {
             ));
         }
         let data: Vec<f64> = bytes
-            .chunks_exact(8)
-            .map(|c| f64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| f64::from_le_bytes(*c))
             .collect();
         Ok(Self { header, data })
     }

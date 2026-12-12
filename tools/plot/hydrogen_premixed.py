@@ -99,7 +99,7 @@ def slot(out, work):
             continue
         t, dd = mirrored(run)
         c = dd["progress"] / C_BURNT
-        cs = ax.tricontour(t, c, [0.5], colors=[color], linestyles=[style], linewidths=2.0)
+        ax.tricontour(t, c, [0.5], colors=[color], linestyles=[style], linewidths=2.0)
         handles.append(plt.Line2D([], [], color=color, ls=style, lw=2.0, label=lab))
     ax.legend(handles=handles, loc="upper right", fontsize=9, framealpha=0.85)
     fig.suptitle(
