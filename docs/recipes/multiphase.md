@@ -542,3 +542,6 @@ The ogive case takes 10 µm too: with 0.1 mm the vapour of its sheet ran away at
 
 **6. The bubbly shock of the venturi.** `two_fluid_cavitation_venturi.toml` at σ = 0.40 (recipe 407m step 4): `--set boundary.outlet.pressure=39808.0 --set initial.pressure=39808.0 --set 'boundary.inlet.velocity=["1.5222 * ramp(t)", 0.0, 0.0]'`, then `compare.py OUT --sigma 0.4` and `python3 -m tools.plot.two_fluid venturi OUT_DIR OUT 0.01 0.4` (pictures `two_fluid_venturi_s040*.png`).
 
+**5. What it leaves out.** Surface tension and viscosity in the growth speed (bubbles of micrometres in kPa of tension are right, the incubation of tiny nuclei is not), coalescence and shear break-up of the bubbles, cryogenic liquids (CV2), sheet cavities above about 90 % vapour, rotating zones, ranks and the GPU.
+
+**6. Check it on your machine.** `python3 tools/check/two_fluid_cavitation.py` builds, runs the tests and the cases, compares old two-fluid cases and draws the pictures, one line per step (`--quick`: without the orifice runs, about a minute after the build).

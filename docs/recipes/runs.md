@@ -538,7 +538,7 @@ overwrite-results = "ask"
 write-outside-root = "refuse"
 
 [estimate]
-max_cells = 2000000          # above it, a run is the kind exceed-estimate
+max_cells = 20000000         # above it, a run is the kind exceed-estimate
 ```
 
 A host that cannot ask gets `MCP005` for a call of kind `ask`; set the
