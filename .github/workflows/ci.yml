@@ -238,6 +238,13 @@ jobs:
       BUILD_PROFILE: ${{ needs.plan.outputs.profile }}
     steps:
       - uses: actions/checkout@v4
+      # the Linux runners lost their process while compiling the test
+      # binaries (memory, 12-11 and 12-12): a swap file keeps the peak
+      # within reach of the disk instead of killing the job
+      - if: startsWith(matrix.os, 'ubuntu')
+        run: |
+          sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile
+          sudo mkswap /swapfile && sudo swapon /swapfile && free -m
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
