@@ -117,8 +117,9 @@ FLOW = {
         "two_fluid_oil_water_settling",
         # the temperature of every phase, densities of p and T, flashing (MP5c)
         "two_fluid_heat_relaxation", "two_fluid_flashing_box", "two_fluid_expanding_column",
-        # cavitation: Rayleigh-Plesset growth and the bubble number density (step 36, CV1)
-        "two_fluid_cavitation_box", "two_fluid_cavitation_orifice",
+        # cavitation: Rayleigh-Plesset growth and the bubble number density (step 36, CV1);
+        # the Delft venturi (CV2)
+        "two_fluid_cavitation_box", "two_fluid_cavitation_orifice", "two_fluid_cavitation_venturi",
         "porous_darcy_block", "porous_schumann",         "motion_free_stream", "motion_piston_adiabatic", "motion_channel_ranks",
         "engine_piston_bundle", "engine_piston_expression", "engine_piston_layer_events",
         "steam_heated_duct", "steam_superheater_channel", "circuit_wall_slab", "circuit_evaporator_pass", "spray_multihole_device",
@@ -266,8 +267,10 @@ ARGS = {
     F + "bubbly_pipe_wang_jg04_bit.toml": ["--set", "time.steps=200"],
     # the expanding column (MP5c): 30 s in the gallery, the first 2 s here
     F + "two_fluid_expanding_column.toml": ["--set", "time.steps=200"],
-    # the cavitating slot (CV1): 4 ms in the gallery, the first 0.4 ms here
+    # the cavitating slot (CV1, CV2): 3 ms in the gallery, the first 0.2 ms here
     F + "two_fluid_cavitation_orifice.toml": ["--set", "time.steps=200"],
+    # the Delft venturi (CV2): 40 ms in the gallery, the first 1 ms here
+    F + "two_fluid_cavitation_venturi.toml": ["--set", "time.steps=200"],
     # wall boiling (MP4): 2 s of flow in the gallery, the first 0.1 s here
     F + "boiling_pipe_bartolomei_b5.toml": ["--set", "time.steps=200"],
     F + "boiling_pipe_bartolomei_b7.toml": ["--set", "time.steps=200"],

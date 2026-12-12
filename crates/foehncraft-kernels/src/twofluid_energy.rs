@@ -55,6 +55,10 @@ pub const DENSITY_IDEAL_GAS: u32 = 1;
 pub const DENSITY_IF97_LIQUID: u32 = 2;
 /// Steam of IAPWS-IF97 region 2 at (p, T).
 pub const DENSITY_IF97_VAPOUR: u32 = 3;
+/// Saturated steam of IAPWS-IF97 at its temperature, ρ₂(p_s(T), T), at
+/// any pressure of the liquid: the vapour inside cavitation bubbles, which
+/// Rayleigh and Plesset hold at the vapour pressure (CV2).
+pub const DENSITY_IF97_SATURATED: u32 = 4;
 
 /// The lowest pressure (Pa) of the IF97 densities: the triple point.
 pub const P_MIN: f64 = steam::P_SAT_MIN;
@@ -103,9 +107,17 @@ pub fn density(c: &PhaseConst, p: f64, t: f64) -> f64 {
             let (q, f) = vapour_point(p, t);
             steam::region2(q, t).rho * f
         }
+        DENSITY_IF97_SATURATED => {
+            let t = t.clamp(T_RANGE[0], T_SATURATED_MAX);
+            steam::region2(steam::p_sat(t).max(P_MIN), t).rho
+        }
         _ => c.rho_ref,
     }
 }
+
+/// The highest temperature (K) of [`DENSITY_IF97_SATURATED`]: just below
+/// the critical point, where region 2 still holds on the saturation line.
+pub const T_SATURATED_MAX: f64 = 623.15;
 
 /// The lowest pressure (Pa) at which region 2 of IF97 gives the density
 /// of the vapour; below it the vapour is an ideal gas down to zero
@@ -140,7 +152,7 @@ pub fn vapour_point(p: f64, t: f64) -> (f64, f64) {
 }
 
 /// ψ = (∂ρ/∂p)_T (s²/m²) of a phase of constants `c` at (`p`, `t`): 0 for
-/// a constant density.
+/// a constant density and for the saturated vapour of cavitation.
 #[inline(always)]
 pub fn compressibility(c: &PhaseConst, p: f64, t: f64) -> f64 {
     match c.model {
@@ -390,6 +402,31 @@ mod tests {
         assert!((half - 0.5 * r1).abs() < 1e-12 * r1);
         assert!(density(&s, -5.0, t) > 0.0);
         assert!((compressibility(&s, 0.5, t) - r1 / P_VAPOUR_LOW).abs() < 1e-15);
+    }
+
+    #[test]
+    fn bubbles_of_cavitation_hold_saturated_vapour() {
+        // the vapour of the bubbles at its own temperature, whatever the
+        // pressure of the liquid: ρ₂(p_s(T), T), without compressibility
+        let s = PhaseConst {
+            model: DENSITY_IF97_SATURATED,
+            ..Default::default()
+        };
+        let v = PhaseConst {
+            model: DENSITY_IF97_VAPOUR,
+            ..Default::default()
+        };
+        for t in [280.0, 293.15, 373.15, 450.0] {
+            let at = density(&v, steam::p_sat(t), t);
+            for p in [-500.0, 0.0, 800.0, 9.33e4, 1e6] {
+                assert_eq!(density(&s, p, t), at, "{t} K, {p} Pa");
+                assert_eq!(compressibility(&s, p, t), 0.0);
+            }
+        }
+        assert!((density(&s, 1e5, 293.15) - 0.01731).abs() < 1e-4);
+        // near the critical point the temperature is held at T_SATURATED_MAX
+        assert_eq!(density(&s, 1e5, 640.0), density(&s, 1e5, T_SATURATED_MAX));
+        assert!(density(&s, 1e5, 640.0).is_finite());
     }
 
     #[test]

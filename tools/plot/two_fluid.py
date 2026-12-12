@@ -87,6 +87,16 @@ the box.
     target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice
     target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice_8kpa --set boundary.xmax.pressure=8000.0 --set initial.pressure=8000.0
     python3 -m tools.plot.two_fluid cavitation OUT_DIR output/two_fluid_cavitation
+venturi: two_fluid_venturi.png and two_fluid_venturi_profiles.png (step
+36, stage CV2). The first: the time-mean and the last vapour fraction, the
+pressure above the vapour pressure and the liquid speed in the throat and
+the diverging cone of the Delft venturi (mirrored about the axis). The
+second: the time-mean void profiles at the six stations against the X-ray
+measurements of Jahangir et al. (2019), from
+examples/studies/venturi_delft/compare.py.
+
+    target/release/foehn flow examples/cases/flow/two_fluid_cavitation_venturi.toml --out output/two_fluid_cavitation/venturi
+    python3 -m tools.plot.two_fluid venturi OUT_DIR output/two_fluid_cavitation/venturi [FROM_SECONDS]
 """
 import csv
 import os
@@ -741,6 +751,70 @@ def cavitation(out_dir, base):
     print(f"wrote {out}")
 
 
+
+def venturi_study():
+    """The comparison of examples/studies/venturi_delft (its functions)."""
+    import importlib.util
+
+    path = os.path.join(os.path.dirname(__file__), "..", "..", "examples", "studies", "venturi_delft", "compare.py")
+    spec = importlib.util.spec_from_file_location("venturi_compare", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def venturi(out_dir, run, start):
+    vs = venturi_study()
+    x, r, mean, (t0, t1, n) = vs.mean_field(vs.Path(run), start)
+    last = sorted(f for f in os.listdir(run) if f.startswith("fields_") and f.endswith(".vtkhdf"))[-1]
+    c, d = last_cells(os.path.join(run, last), ["vapour_fraction", "pressure_above_vapour", "velocity_x", "velocity_y"])
+    ids = None
+    with h5py.File(os.path.join(run, last), "r") as f:
+        g = f["VTKHDF/internal"] if "internal" in f["VTKHDF"] else f["VTKHDF"]
+        if "OriginalCellIds" in g["CellData"]:
+            n_cells = int(g["NumberOfCells"][-1])
+            ids = np.asarray(g["CellData"]["OriginalCellIds"][-n_cells:])
+    if ids is not None:  # the cell order of the mean
+        order = np.argsort(ids)
+        c = c[order]
+        d = {k: np.asarray(v)[order] for k, v in d.items()}
+    xl, rl = c[:, 0], np.hypot(c[:, 1], c[:, 2])
+    sel = (xl > -0.012) & (xl < 0.065)
+    speed = np.hypot(d["velocity_x"], d["velocity_y"])
+    fig, axes = plt.subplots(4, 1, figsize=(12.0, 10.4), sharex=True)
+    for ax, (v, label, title, vmin, vmax) in zip(
+        axes,
+        [
+            (mean, "vapour fraction", f"time-mean vapour fraction ({n} fields, {1e3 * t0:.1f} to {1e3 * t1:.1f} ms)", 0.0, 1.0),
+            (np.asarray(d["vapour_fraction"]), "vapour fraction", f"vapour fraction at {1e3 * t1:.1f} ms", 0.0, 1.0),
+            (np.asarray(d["pressure_above_vapour"]) / 1e3, "p − p_v (kPa)", "pressure above the vapour pressure 2339 Pa", -2.0, 95.0),
+            (speed, "liquid speed (m/s)", "liquid speed: the jet of the throat, 13.5 m/s", 0.0, 16.0),
+        ],
+    ):
+        xs, rs, vv = xl[sel] * 1e3, rl[sel] * 1e3, v[sel]
+        m = ax.tripcolor(np.concatenate([xs, xs]), np.concatenate([rs, -rs]), np.concatenate([vv, vv]),
+                         cmap=RAINBOW, shading="gouraud", vmin=vmin, vmax=vmax)
+        xw = np.linspace(-12.0, 65.0, 200)
+        rw = np.where(xw < 0.0, 50.0 / 6.0 - np.tan(np.radians(18.0)) * xw, 50.0 / 6.0 + np.sin(np.radians(8.0)) * xw)
+        for sgn in (1.0, -1.0):
+            ax.fill_between(xw, sgn * rw, sgn * 26.0, color="#555555", zorder=3)
+        for xs_ in (0.0675, 0.1432, 0.2187, 0.2939, 0.3697, 0.4454):
+            ax.axvline(xs_ * 93.0, color="white", lw=0.6, ls=":", zorder=4)
+        ax.set_aspect("equal")
+        ax.set_xlim(-12.0, 65.0)
+        ax.set_ylim(-18.0, 18.0)
+        ax.set_ylabel("r (mm)")
+        ax.set_title(title, fontsize=10)
+        fig.colorbar(m, ax=ax, pad=0.01, label=label)
+    axes[-1].set_xlabel("x (mm) from the throat; dotted: the stations of the X-ray profiles")
+    fig.tight_layout()
+    out = os.path.join(out_dir, "two_fluid_venturi.png")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
+    print(f"wrote {out}")
+    out = os.path.join(out_dir, "two_fluid_venturi_profiles.png")
+    sys.argv = ["compare.py", run, "--from", str(start), "--chart", out]
+    vs.main()
+
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == "pipe":
         os.makedirs(sys.argv[2], exist_ok=True)
@@ -757,6 +831,9 @@ def main():
     elif len(sys.argv) >= 4 and sys.argv[1] == "cavitation":
         os.makedirs(sys.argv[2], exist_ok=True)
         cavitation(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) >= 4 and sys.argv[1] == "venturi":
+        os.makedirs(sys.argv[2], exist_ok=True)
+        venturi(sys.argv[2], sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 0.01)
     elif len(sys.argv) >= 4 and sys.argv[1] == "blended":
         os.makedirs(sys.argv[2], exist_ok=True)
         blended(sys.argv[2], sys.argv[3])

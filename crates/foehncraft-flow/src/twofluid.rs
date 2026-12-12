@@ -3280,20 +3280,6 @@ fn step_inner(
             let dd = dev.sum_sq(w.defect)?.sqrt();
             let tt = dev.sum_sq(w.through)?.sqrt();
             res.continuity = dd / tt.max(f64::MIN_POSITIVE);
-            if std::env::var_os("FOEHN_DEBUG_DEFECT").is_some() {
-                let dv = dev.download(w.defect)?;
-                let mut ix: Vec<usize> = (0..dv.len()).collect();
-                ix.sort_by(|a, b| dv[*b].abs().total_cmp(&dv[*a].abs()));
-                let src = tf.volume_source().map(|b| dev.download(b)).transpose()?;
-                let ag = dev.download(tf.disp[0].ph.alpha)?;
-                let pp = dev.download(fl.f.p)?;
-                eprint!("DEFECT it {kk} rel {:.3e}:", res.continuity);
-                for &c in ix.iter().take(4) {
-                    let x = [fl.disc.cell_centroid.x[c], fl.disc.cell_centroid.y[c]];
-                    eprint!(" [c{c} ({:.3},{:.3})mm d {:.2e} src {:.2e} a {:.3} p {:.0}]", x[0]*1e3, x[1]*1e3, dv[c], src.as_ref().map_or(0.0, |s| s[c]), ag[c], pp[c]);
-                }
-                eprintln!();
-            }
             dev.pressure_rows(tf.cv, tf.mv, w.pval, w.prhs)?;
         }
         heat::storage(fl, tf, w.pval, dt)?;

@@ -16,6 +16,15 @@
 # contraction of the jet, so the upstream pressure p₁ of a given flow
 # stays the same when p₂ changes. The check tool runs the case at two
 # downstream pressures (12 and 8 kPa) and compares p₁ and C_d/√K.
+#
+# Volume account (CV2): the cavitation rate and the volume sources are
+# corrected with the pressure correction after each pressure solve, so
+# the outer iterations converge in about 7 per step once vapour forms
+# (CV1: at the cap of 10) and the volume account of the run closes to
+# about 1e-10. At 20 kPa the slot runs on (CV1 diverged at 2 ms). With the
+# outlet at 8 kPa the dense cloud shed behind the plate still diverges
+# after about 2.8 ms at 2 µs steps (3.1 ms at 1 µs): the check tool stops
+# that run at 2.5 ms (CV2b).
 case_format = "0.7"
 
 [mesh.generate]

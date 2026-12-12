@@ -26,7 +26,7 @@ cavity and its re-entrant jet), longer before and after; rows are
 geometric from the wall (first cell 0.04 mm at the throat, the same
 fraction of the local radius at every station). The lines across are
 vertical: the cones meet them at 18° and 8°. `--scale` multiplies the
-number of cells in each direction (default 1: 9 600 cells).
+number of cells in each direction (default 1: 270 × 40 = 10 800 cells).
 """
 
 import math

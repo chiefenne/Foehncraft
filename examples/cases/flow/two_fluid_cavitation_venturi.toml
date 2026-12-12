@@ -22,14 +22,18 @@
 # fraction at six stations X/L of the diverging cone (L = 93 mm), from
 # X-ray computed tomography (Jahangir, Wagner, Mudde & Poelma 2019, Int.
 # J. Multiphase Flow 120, 103085; data set doi
-# 10.4121/uuid:d09a932c-15a3-476b-a0a9-0396097865b8, CC0). The check tool
-# averages the fields written every 0.5 ms after the start-up.
+# 10.4121/uuid:d09a932c-15a3-476b-a0a9-0396097865b8, CC0, in
+# examples/studies/venturi_delft/data). The comparison averages the
+# fields written every 0.5 ms after the start-up.
 #
 # The vapour is a dispersed phase of the two-fluid model (D470) with the
 # Rayleigh-Plesset rate on a transported bubble number density (D471),
 # k-omega SST with the bubbles' sources (MP5b, D472) and the blending of
 # the continuous phase (MP5e), so that the vapour of the sheet becomes
-# the continuous phase of its cells (up to 99 % vapour, CV2).
+# the continuous phase of its cells (up to 99 % vapour, CV2). The bubbles
+# hold saturated vapour at its temperature (CV2). A run takes about
+# 1.5 to 2 h on four cores; `python3 examples/studies/venturi_delft/compare.py`
+# prints the comparison with the measured profiles.
 case_format = "0.7"
 
 [mesh]
@@ -116,8 +120,8 @@ log_every = 200
 
 [time]
 scheme = "bdf1"
-time_step = 1.0e-5
-steps = 4000
+time_step = 5.0e-6                # Courant number 0.7 in the throat jet (1.4 at 10 µs diverged at 5.9 ms)
+steps = 4000                      # 20 ms: start-up to about 10 ms, then about one cycle of the sheet
 
 [output]
 fields_interval = 5.0e-4

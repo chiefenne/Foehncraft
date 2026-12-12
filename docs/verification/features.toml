@@ -4353,28 +4353,33 @@ gaps = [
 [[feature]]
 id = "multiphase.two-fluid-cavitation"
 area = "Multiphase"
-title = "Cavitation in the two-fluid model: vapour bubbles of IF97 steam that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size (step 36, CV1)"
+title = "Cavitation in the two-fluid model: vapour bubbles of IF97 steam that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size; the rate and volume sources corrected after the pressure solve, saturated vapour in the bubbles, sheet cavities up to 99 % vapour with the blending, the Delft venturi against X-ray void fractions (step 36, CV1, CV2)"
 switch = "[two_fluid.cavitation]"
-decisions = ["D470", "D471", "D473"]
+decisions = ["D470", "D471", "D472", "D473", "D476"]
 model = true
 evidence = [
   { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::rate_is_the_rayleigh_plesset_speed", what = "for a short step the rate is rho_v n pi d^2 Rdot with Rdot = sqrt(2/3 |p_v - p|/rho_l), growth and collapse; its pressure derivative equals the finite difference to 1e-5" },
   { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::steps_follow_the_bubble_exactly", what = "steps of any length follow a growing bubble on d = d0 + 2 Rdot t and a collapsing one to zero" },
-  { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::bounds_of_one_step", what = "one step makes vapour up to 0.9 of the cell at most and condenses down to the floor at most, with no pressure derivative where a bound acts" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::bounds_of_one_step", what = "one step makes vapour up to 0.9 of the cell at most (0.99 with the blending) and condenses down to the floor at most, with no pressure derivative where a bound acts" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::rate_after_the_pressure_correction", what = "the rate corrected with the pressure correction (the chord through p_v): zero for a correction to p_v, the rate of the new pressure for a 1 % correction to 0.6 %, within the bounds of the step for any correction" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid_energy.rs::bubbles_of_cavitation_hold_saturated_vapour", what = "the density of the cavitation bubbles equals the IF97 vapour density at p_sat(T) at 280 to 450 K for any pressure, with no compressibility" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid_energy.rs::subcooled_vapour_is_an_ideal_gas_from_saturation", what = "IF97 vapour above its saturation pressure is the ideal gas from the saturation state, continuous at p_sat" },
   { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::heat_of_the_mass_transfer_is_kept", what = "the heat sources of liquid and vapour equal the latent part of the vapour made" },
-  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubbles_grow_at_the_rayleigh_plesset_speed", what = "a box opened at 1000 Pa: the bubble diameter of every step on the growth at the run's pressure to 1e-3 (found 4.3e-4) and on the line of the outlet pressure to 2e-3 (found 1.3e-3); heat ledger to 1e-6" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubbles_grow_at_the_rayleigh_plesset_speed", what = "a box opened at 1000 Pa: the bubble diameter of every step on the growth at the run's pressure to 1e-3 (found 4.3e-4) and on the line of the outlet pressure to 2e-3 (found 1.3e-3); heat ledger to 3e-3 (found 1.0e-3, first order in the step)" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubbles_collapse_above_the_vapour_pressure", what = "bubbles of 1.24 mm at 5000 Pa shrink at the Rayleigh-Plesset speed (first step to 2e-3) and are gone; the mass condensed plus the vapour that left through the outlet is the vapour there to 1e-2" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::restart_continues_cavitation", what = "50 + 50 steps of the box from restart.h5 against 100 in one: vapour, bubbles and size to 1e-12" },
-  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/twofluid.rs::cavitation_refusals", what = "CAV002 without [two_fluid.energy] and with phase_change; CAV001 for a vapour that is not IF97, a phase not in the case, another liquid, a largest size below the nuclei; CAV003 above the critical pressure" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/twofluid.rs::cavitation_refusals", what = "CAV002 without [two_fluid.energy] and with phase_change; CAV001 for a vapour that is not IF97, a phase not in the case, another liquid, a largest size below the nuclei, vapour_max outside (0, 1); CAV003 above the critical pressure" },
   { kind = "exact", case = "two_fluid_cavitation_box", what = "the Rayleigh-Plesset growth after a pressure step to 4.3e-4, 1.88 mm after 1 ms", doc = "docs/gallery/multiphase.md#two-fluid-cavitation" },
-  { kind = "consistency", case = "two_fluid_cavitation_orifice", what = "with outlets at 12 and 8 kPa the upstream pressure stays the same to 0.24 % (choked), C_d/sqrt(K) 0.649 against 0.611 for a sharp slot", doc = "docs/gallery/multiphase.md#two-fluid-cavitation" },
+  { kind = "consistency", case = "two_fluid_cavitation_orifice", what = "with outlets at 12 and 8 kPa the upstream pressure stays the same to 0.24 % (choked), C_d/sqrt(K) 0.649 against 0.611 for a sharp slot; at 20 kPa the same C_d/sqrt(K) 0.649; volume account of the run 1.1e-10 with 6.8 outer iterations per step (CV2)", doc = "docs/gallery/multiphase.md#two-fluid-cavitation-venturi" },
+  { kind = "reference-data", case = "two_fluid_cavitation_venturi", what = "@@FTVENTURI@@", doc = "docs/gallery/multiphase.md#two-fluid-cavitation-venturi" },
 ]
 gaps = [
-  "water only (IAPWS-IF97); Hord's cryogenic ogive (V13) moved to CV2 for want of cryogen properties; the growth speed has inertia only (no surface tension, viscosity or wall acceleration)",
-  "at most 90 % vapour per cell: sheet cavities need the blending of the continuous phase (CV2); the nuclei are not consumed and bubbles change number only by break-up at the largest size",
-  "the slot orifice is plane and checked for choking with the contraction of a sharp slot, not against Nurick's measured round orifices; no measured case yet (CV2); turbulence of the phases with cavitation not checked; transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU",
-  "once vapour forms the outer iterations stop at their cap of 10 (continuity about 2e-4): the orifice's volume account of the last step is 4.9e-4 at 12 kPa and 7.5e-3 at 8 kPa against the run's 1e-6 (judged to 2e-2 by the check tool)",
-  "dense vapour clouds break runs: the slot at 8 kPa diverges at 2.77 ms in the vapour of the slot (checked to 2.5 ms), at 20 kPa at 2 ms in the outlet corner (liquid fraction 1e-32, SST strain lost)",
+  "water only (IAPWS-IF97); Hord's cryogenic ogive (V13) moved to CV2b for want of cryogen properties; the growth speed has inertia only (no surface tension, viscosity or wall acceleration)",
+  "the nuclei are not consumed and bubbles change number only by break-up at the largest size",
+  "the slot orifice is plane and checked for choking with the contraction of a sharp slot, not against Nurick's measured round orifices; Rouse-McNown (V4) and NACA 66 (V7) not yet run (CV2b); transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU",
+  "dense vapour clouds break runs: the slot at 8 kPa diverges after 2.8 ms at 2 us steps (3.1 ms at 1 us), with the continuity residual growing over about 100 steps; half the step, blending, a 0.99 cap, stronger drag, more pressure iterations and saturated vapour do not cure it (checked to 2.5 ms; CV2b)",
+  "the collapse heat ledger is off by 6 %: the share of vapour volume that leaves through an open boundary while liquid enters (the boundary faces of the fraction transport, MP5a), not the cavitation",
+  "@@FTGAP@@",
 ]
 
 [[feature]]

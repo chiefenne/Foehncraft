@@ -12,6 +12,7 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 375c | [Give the bubbles their turbulence and every phase its own k](#two-fluid-phase-turbulence) |
 | 407b | [Give every phase its temperature, let gas expand and water flash](#two-fluid-energy) |
 | 407c | [Let a liquid cavitate (two-fluid model)](#two-fluid-cavitation) |
+| 407m | [Cavitate a venturi and compare the void with X-ray data](#two-fluid-cavitation-venturi) |
 
 ---
 
@@ -458,6 +459,39 @@ Pressures are absolute (case format 0.7): the vapour pressure is compared with t
 
 **4. Read the results.** Cell fields `vapour_fraction`, `bubble_number` (1/m³), `bubble_diameter` (m), `mass_transfer` (kg/(m³ s), positive where vapour is made) and `pressure_above_vapour` (Pa, p − p_v, negative where the liquid is in tension). `cavitation.csv` per step: `vapour_volume`, `vaporised` and `condensed` (kg/s) and their sums (kg), `pressure_above_vapour_min`, `bubbles`, `bubble_diameter_max`, `number_substeps`. The heat columns of `two_fluid.csv` include the latent heat.
 
-**5. What it leaves out.** Surface tension and viscosity in the growth speed (bubbles of micrometres in kPa of tension are right, the incubation of tiny nuclei is not), coalescence and shear break-up of the bubbles, cryogenic liquids (CV2), sheet cavities above about 90 % vapour, rotating zones, ranks and the GPU.
+**5. What it leaves out.** Surface tension and viscosity in the growth speed (bubbles of micrometres in kPa of tension are right, the incubation of tiny nuclei is not), coalescence and shear break-up of the bubbles, cryogenic liquids (CV2b), rotating zones, ranks and the GPU. Sheet cavities with up to 99 % vapour per cell need the blending (recipe 407m).
 
 **6. Check it on your machine.** `python3 tools/check/two_fluid_cavitation.py` builds, runs the tests and the cases, compares old two-fluid cases and draws the pictures, one line per step (`--quick`: without the orifice runs, about a minute after the build).
+
+<a id="two-fluid-cavitation-venturi"></a>
+## 407m. Cavitate a venturi and compare the void with X-ray data
+
+A sheet cavity fills the cells behind the throat with vapour; in the two-fluid model the vapour there must become the continuous phase of its cells. `two_fluid_cavitation_venturi.toml` (step 36, CV2) sets this up for the converging-diverging nozzle of Jahangir et al. and compares the result with their X-ray void fractions.
+
+**1. The mesh.** `examples/meshes/venturi_delft.py` writes the axisymmetric nozzle as a wedge of 2° (pipe of 50 mm, cone of 18° to the throat of 50/3 mm, cone of 8° back; 270 × 40 cells, columns of 0.4 mm over the first 60 mm behind the throat, rows graded to 0.04 mm at the wall); the `.su2` file is committed. Its boundaries are `inlet`, `outlet` and `wall`; revolved by `[mesh] wedge`, the axis disappears and the sides are `zmin` and `zmax` (type `wedge`).
+
+**2. Cavitation with the blending.** On top of recipe 407c, the blending of the continuous phase (recipe 375b) lets a cell hold up to 99 % vapour; without it the rate stops at 90 % (a cell without liquid has no row of the liquid momentum). `vapour_max` sets another limit in (0, 1):
+
+```toml
+[two_fluid.blending]
+liquid_diameter = 1.0e-4      # m, the droplets where the vapour is continuous
+
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = 2339.0
+nuclei_density = 1.0e12
+nucleus_diameter = 2.0e-6
+maximum_diameter = 1.0e-4
+# vapour_max = 0.99           # default with blending (0.9 without)
+```
+
+The vapour phase keeps `density = "if97"` in `[two_fluid.energy.phase.vapour]`: with cavitation its bubbles hold saturated vapour at their temperature, ρ'' (T) of IF97 (0.0173 kg/m³ at 20 °C), whatever the pressure of the liquid around them, as in the Rayleigh–Plesset model.
+
+**3. Turbulence and the time step.** k-ω SST with the bubbles' sources (`[two_fluid.turbulence] bubble_induced = "ma2017"`, `dispersed = "liquid"`, recipe 375c). The inflow is ramped up over 5 ms; 5 µs keeps the Courant number of the throat jet near 0.7 (10 µs diverged after about 6 ms).
+
+**4. The cavitation number.** σ = (p_out − p_v)/(½ ρ u₀²) with the throat velocity u₀: the case is σ = 1.0 (the sheet with a re-entrant jet), outlet 93 301 Pa at 1.5 m/s in the pipe (13.5 m/s in the throat). σ = 0.40 (the bubbly shock) is `--set boundary.outlet.pressure=39808.0 --set initial.pressure=39808.0` with 1.5222 m/s at the inlet.
+
+**5. Compare with the measurement.** `python3 examples/studies/venturi_delft/compare.py OUT --from 0.01` averages `vapour_fraction` over the fields written after 10 ms and prints, at the six stations of the measurement, the cross-section mean ∫ α 2r dr/R² and the peak of the run and of the X-ray data, then the length of the sheet (the last station with a mean void above 0.02); `--sigma 0.4` takes the other data set, `--chart FILE` draws the profiles, `--json FILE` writes the numbers. `python3 -m tools.plot.two_fluid venturi OUT_DIR OUT 0.01` draws the maps (time-mean and last void, pressure above the vapour pressure, liquid speed) and the profiles. The data (CC0) and their notes are in `examples/studies/venturi_delft/data`.
+
+**6. What it leaves out.** A wedge cannot hold the three-dimensional break-up of the re-entrant jet; the mean over 10 to 20 ms holds about one cycle of the sheet (`--set time.steps=8000` for 40 ms); the strongest clouds (a slot at 8 kPa) still break the run after a few ms (CV2b). Check: `python3 tools/check/two_fluid_cavitation.py --long`.
+

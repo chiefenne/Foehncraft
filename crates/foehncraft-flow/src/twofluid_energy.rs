@@ -657,6 +657,14 @@ pub(super) fn attach(
         None => None,
     };
     let cav = cavitation::attach(fl, case, mesh)?;
+    if let Some(c) = &cav {
+        // (CV2: the bubbles of cavitation hold saturated vapour at its own
+        // temperature, the content of a bubble of Rayleigh and Plesset at
+        // the vapour pressure, not steam at the pressure of the liquid
+        // around it, which below p_v let the vapour of a cell at the
+        // largest fraction expand without a bound)
+        disp[c.phase].c.model = ke::DENSITY_IF97_SATURATED;
+    }
     let dev = fl.dev.as_mut();
     let en = Energy {
         pc,
