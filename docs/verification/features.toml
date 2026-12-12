@@ -3304,8 +3304,29 @@ gaps = [
   "no Stefan flow (blowing) correction of heat and mass transfer during drying and devolatilisation",
   "one char of pure carbon (no char H and O), no tar, no fragmentation; S and HCl leave as species the global mechanisms do not carry",
   "the kinetic constants of the examples are generic; no comparison with a measured TGA or drop-tube test of a real fuel (D468)",
-  "the gas is frozen: the bed model (BFB-6) and the fuel parcels (BFB-7) do not call the kernel yet; the kernel ran on the CPU only (no GPU build checked)",
+  "the gas is frozen: the fuel parcels (BFB-7) do not call the kernel yet, and the preset-temperature bed (BFB-6a) does not need it; the kernel ran on the CPU only (no GPU build checked)",
   "the Python binding is tested only where the native module is built (python/tests/test_tools.py)",
+]
+
+[[feature]]
+id = "fuel.bed"
+area = "Flow models"
+title = "Reduced fluidized bed at its preset temperature, alone and coupled to the radiating freeboard of a steady flow (step 35, Level 3A, BFB-6a)"
+switch = "foehn fuel bed ([fuel], [bed], [bed.heat]); tool fuel.bed; [bed] of a flow case (file, boundary, every, tolerance, relaxation)"
+decisions = ["D463", "D457", "D468", "D92", "D119"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/fuel/bed.rs::the_preset_bed_closes_its_balance_at_its_temperature", what = "the bed at its preset temperature: share inside its bounds, balance to 1e-12 of the fuel heat, gas at the preset temperature exactly, elements to 1e-12, the surrogate's heat from the bed = the routes' heat to 1e-9" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fuel/bed.rs::more_incident_radiation_burns_less_in_the_bed_linearly", what = "the share against the incident radiation: slope -eps A/(dQ_bed/df) to 1e-9" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/fuel/bed.rs::the_bounds_are_reported", what = "too hot (f = 0, surplus > 0) and oxygen-limited (f = f_max, shortfall < 0) are reported (FUE004)" },
+  { kind = "exact", run = "tools/check/bed_reduced_bfb6.py, the generic RDF bed through the CLI (12-12)", doc = "docs/gallery/species.md#bed-reduced", what = "balance 4e-17, elements 1e-16, surrogate heat 3e-17 of the fuel heat (band 1e-10); gas at the preset temperature exactly; d f/dG to 1e-15 over 0-200 kW/m2 (band 1e-9); f_max = (O2 in - O2 to char)/O2 all volatiles to 1e-12 with no O2 left; fuel.surrogate at the solved share gives the routes' heat to 3e-17" },
+  { kind = "consistency", case = "furnace_staged_bed_coupled", what = "the radiating BFB-3 furnace on the bed, EDM, local WSGG, 4000 iterations in 5 min 20 s on 4 threads: 200 bed solves, share 0.246 (BFB-3 assumed 0.25), 86 kW/m2 incident, coupling residual 3.6e-5 of the fuel heat (tolerance 1e-3), bed account closes to the same 348 W, bed radiation row paired with the freeboard's thermal radiation row of the bed boundary to 2e-11 W, first law 4.8e-4" },
+]
+gaps = [
+  "preset temperature only: the computed bed temperature (D463 (b)) is not built",
+  "one well-stirred zone: no bubble and emulsion phases, no elutriation of char fines (BFB-6b); the char share burnt in the bed is declared",
+  "no comparison with published 0D bed results (Costa et al. 2018 type, class C) or plant data (D468, internal)",
+  "steady and one rank only: transient beds, regions, ranks, multiphase and the all-speed form are refused (FUE003); one bed inlet with a uniform composition",
+  "the coupled run was checked on the generic 2D furnace only; the EDM furnace swings by about 2 % and the plume between the opposed slots is bistable, so the share moves within 0.243-0.247 over the run",
 ]
 
 [[feature]]

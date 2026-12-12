@@ -36,6 +36,7 @@ pub mod analytic;
 pub mod balance;
 pub mod banner_art;
 pub mod bc;
+pub mod bed;
 pub mod budget;
 pub mod bundle;
 pub mod bundle_example;

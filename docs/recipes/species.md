@@ -22,6 +22,7 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | 406e | [Compare global mechanisms with a detailed one over furnace conditions](#fuel-gas-mechanisms) |
 | 406g | [Burn the gas of a solid fuel in a staged furnace](#furnace-reacting) |
 | 406k | [Follow one solid fuel particle as it dries, releases its volatiles and burns its char](#fuel-particle) |
+| 406o | [Hold a fluidized bed at its preset temperature and couple it to the freeboard](#bed-reduced) |
 | 406u | [Use our CO burnout fit, or fit a global mechanism to a detailed one](#fuel-gas-refit) |
 
 ---
@@ -1493,6 +1494,52 @@ activation_energy = 167.0e3
 The report gives each route's element difference and the heat of pyrolysis its products imply. Exact checks use `[gas.properties]` (fixed viscosity, conductivity, specific heat, density, `diffusivity = { O2 = ... }`; without a diffusivity the char sees no film resistance). From Python: `fc.call("fuel.particle", case=..., csv=...)`; from an assistant: the MCP tool `fuel.particle`. Check everything with `python3 tools/check/fuel_particle_bfb5.py`.
 
 [Gallery 406k](../gallery/species.md#fuel-particle).
+
+<a id="bed-reduced"></a>
+## 406o. Hold a fluidized bed at its preset temperature and couple it to the freeboard
+
+**The bed alone.** Take the surrogate case of recipe 406d, leave `volatiles_burnt` out of `[bed.assumed]` and add the routes the heat of the bed leaves by:
+
+```toml
+[bed.heat]
+surface_area = 6.0                       # m², the bed surface
+emissivity = 1.0                         # default: a bubbling bed is close to black
+incident_radiation = 130000.0            # W/m² from the freeboard (a coupled run: the start value)
+walls = { conductance = 600.0, temperature = 573.15 }   # UA (W/K) and the temperature behind
+# tubes = { conductance = 2000.0, temperature = 573.15 } # immersed tubes
+# other = 0.0                            # any other heat out (W)
+```
+
+```sh
+foehn fuel bed examples/cases/fuel/bed_generic_rdf.toml
+foehn fuel bed examples/cases/fuel/bed_generic_rdf.toml --incident 85700 --toml output/bed/fragment.toml
+```
+
+It prints the share of the volatiles burnt in the bed, its bound from the oxygen, the balance row by row and the closure. `limit = "too-hot"` means the char alone releases more than the routes take: burn less char in the bed (`char_burnt`), more of it to CO, or take more heat out. `limit = "oxygen"` means the air cannot burn enough: fluidise with more air or take less heat out.
+
+**Coupled to the freeboard.** Write the fragment of the tool as the bed inlet of the flow case (add the turbulence of the bed), and point `[bed]` at the bed case:
+
+```toml
+[bed]
+file = "../fuel/bed_generic_rdf.toml"   # relative to the flow case
+boundary = "ymin"                       # the mass-flow inlet of the bed surface
+every = 20                              # outer iterations between bed solves
+tolerance = 1e-3                        # of the fuel heat input
+relaxation = 0.5                        # of the share burnt in the bed
+
+[radiation]
+surroundings = { ymin = 1123.15 }       # the bed surface: a black opening at the bed temperature
+```
+
+The inlet's `mass_flow` and `[boundary.ymin.energy] temperature` must be those of the bed (the case is refused with the right numbers otherwise, FUE003); its composition is replaced as the bed solves, so the fragment's is only the start. Without `[radiation]` the bed does not depend on the flow and is solved once.
+
+```sh
+foehn flow examples/cases/flow/furnace_staged_bed_coupled.toml --out output/bed_coupled
+```
+
+Read `bed` in `result.json` (`converged`, `residual`, `volatiles_burnt`, `report.balance`, `report.radiation`) and `bed.csv`. The bed's ledger account (region `bed`) closes to the coupling residual, and its radiation row pairs with the freeboard's row of the bed boundary (pair 2902).
+
+[Gallery 406o](../gallery/species.md#bed-reduced).
 
 <a id="fuel-gas-refit"></a>
 ## 406u. Use our CO burnout fit, or fit a global mechanism to a detailed one
