@@ -189,8 +189,9 @@ pub struct TableSection {
     /// (`burner_flux_ratios`), which lose heat to the burner, between the
     /// adiabatic flame and the coolest of them; past the coolest one (and
     /// in diffusion tables past the adiabatic node) the composition
-    /// freezes and the sources fade to zero at η = 1 (quenched). Empty:
-    /// adiabatic.
+    /// freezes, the enthalpy goes on linearly to that of the frozen
+    /// mixture at the floor temperature at η = 1, and the sources fade to
+    /// zero there (quenched). Empty: adiabatic.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub heat_loss: Vec<f64>,
     /// Premixed tables with `heat_loss`: the mass fluxes of the
@@ -965,14 +966,17 @@ pub fn build_with_starts(
 /// The heat-loss levels of a laminar table (stage F1): every node of
 /// `lam` ([Z][c][Ka][var], the transported species' production and
 /// destruction after the mass fractions) at each level η of `levels`,
-/// returned as [Z][c][Ka × η][var] (η inner). Level η has the enthalpy
-/// h = h_ad − η (h_ad − h(Y_ad, T_floor)) (no loss where the adiabatic node
-/// is at or below the floor). The burner-stabilised flamelets `cooled`
+/// returned as [Z][c][Ka × η][var] (η inner). Up to the coolest burner
+/// state level η has the enthalpy h = h_ad − η (h_ad − h(Y_ad, T_floor))
+/// (no loss where the adiabatic node is at or below the floor). The burner-stabilised flamelets `cooled`
 /// ([flux][Z][c][var], unstretched) sit at the levels their own enthalpy
 /// gives at the node's progress; between them and the adiabatic node the
 /// mass fractions and sources are linear in η. Past the coolest one (and
 /// with no burner flames, as in diffusion tables or stretched nodes, past
-/// the adiabatic node) the mass fractions freeze and the sources (ω̇_C,
+/// the adiabatic node) the mass fractions freeze, the enthalpy goes on
+/// linearly to that of the frozen mixture at the floor temperature at
+/// η = 1 (so that η = 1 is the floor whatever the composition), and the
+/// sources (ω̇_C,
 /// the heat release, the transported species' production and
 /// destruction) fade linearly to zero at η = 1: a state cooled that far is
 /// quenched; the kinetics of a cooled state that kept the radicals of a hot
@@ -1039,10 +1043,18 @@ fn heat_loss_levels(
                                 let wt = (eta - ea) / (eb - ea);
                                 a.iter().zip(b).map(|(x, y)| x + wt * (y - x)).collect()
                             };
-                            let h = h0 - eta * span;
                             let y: Vec<f64> = v[V_Y..V_Y + k].iter().map(|q| q.max(0.0)).collect();
                             let sum: f64 = y.iter().sum::<f64>().max(1e-30);
                             let y: Vec<f64> = y.iter().map(|q| q / sum).collect();
+                            let h = if eta > el {
+                                // frozen: on to the floor temperature with
+                                // the frozen composition at η = 1
+                                let (h1, hf) =
+                                    (h0 - el * span, equilibrium::enthalpy(m, &y, t_floor));
+                                h1 + (eta - el) / (1.0 - el) * (hf - h1)
+                            } else {
+                                h0 - eta * span
+                            };
                             let tt = flamelet::temperature_of(m, &y, h, v[V_T].min(t0));
                             let mix = ks::mixture_with(&m.data, wilke, &y, tt);
                             if eta >= el {
@@ -2757,6 +2769,28 @@ mod tests {
         for (e, s) in levels.iter().zip(v) {
             assert!(near(s[V_H], hot[V_H] - e * span, 1e-12));
         }
+        // a burner state of another composition: η = 1 is still the floor
+        let mut other = cold.clone();
+        let (iw, io) = (V_Y + m.index("H2O").unwrap(), V_Y + m.index("O2").unwrap());
+        other[iw] = 0.10;
+        other[io] = 0.13;
+        other[V_H] = equilibrium::enthalpy(&m, &other[V_Y..], 1300.0);
+        let out = heat_loss_levels(
+            &lam,
+            &[vec![vec![other]]],
+            &m,
+            &wilke,
+            101_325.0,
+            &[0.0, 0.5, 1.0],
+            t_floor,
+            0,
+        );
+        assert!(
+            (out[0][0][2][V_T] - t_floor).abs() < 1e-3,
+            "{}",
+            out[0][0][2][V_T]
+        );
+        assert!(out[0][0][2][V_H] < out[0][0][1][V_H]);
         // no burner flames: frozen from the adiabatic node
         let out = heat_loss_levels(&lam, &[], &m, &wilke, 101_325.0, &[0.0, 0.5], t_floor, 0);
         assert!(near(out[0][0][1][V_OMEGA], 50.0, 1e-12));
