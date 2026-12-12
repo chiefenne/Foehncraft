@@ -206,7 +206,7 @@ def levels_table(name):
         # the largest source of C and heat release per level over the
         # laminar slice of every flamelet's Z
         falling = True
-        peaks = []
+        peaks, best = [], float("inf")
         z = np.array(head["axes"][0]["values"])
         for f in rows:
             if f.get("burner_flux_ratio") or f["strain_rate"] != 0.0:
@@ -216,12 +216,13 @@ def levels_table(name):
             for v in ("progress_source", "heat_release"):
                 top = s[:, :, var.index(v)].max(axis=0)
                 falling &= all(b < a for a, b in zip(top, top[1:-1])) and abs(top[-1]) <= 1e-12 * top[0]
-                if v == "progress_source" and abs(f["mixture_fraction"] - head["stoichiometric_mixture_fraction"]) < 1.0:
-                    peaks = top
+                near = abs(f["mixture_fraction"] - head["stoichiometric_mixture_fraction"])
+                if v == "progress_source" and near <= best:
+                    best, peaks = near, top
         note = (
             f"axes {[len(a['values']) for a in head['axes']]}, {len(rows)} flamelets; burner flames "
             + ", ".join(coolest)
-            + "; largest source of C by level "
+            + "; largest source of C by level (flamelet nearest Z_st) "
             + ", ".join(f"{p:.3g}" for p in peaks)
         )
         return verdict(
