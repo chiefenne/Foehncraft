@@ -4598,6 +4598,31 @@ gaps = [
 ]
 
 [[feature]]
+id = "fog.nuclei"
+area = "Multiphase"
+title = "Fog on condensation nuclei: kappa-Koehler and Fletcher activation, liquid carried once (C5, C6)"
+switch = "[[fog.nuclei]] name, number, median_radius, spread, kappa, contact_angle, initial, boundary"
+model = true
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::nuclei_activate_at_a_small_supersaturation_with_exact_books", what = "a closed box at S = 1.0185 activates 99.8 % of its 1.1e5 nuclei in the first step (the log-normal above the activation radius), no homogeneous nucleation, droplets of about 3 um, first law to 1e-10, with BDF1 and BDF2 (no BDF2 overshoot of the burst)" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_reader_refuses_broken_nuclei", what = "broken [[fog.nuclei]] tables are refused (FOG001)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/nucleation.rs::kohler_critical_point_is_the_maximum_of_the_equilibrium_curve", what = "the critical point of kappa-Koehler theory is the maximum of the equilibrium curve (2 % in ln S_c, the dilute form) and its inverse gives the dry radius to 1e-9" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/nucleation.rs::fletcher_has_its_limits", what = "Fletcher's factor is 1 without a particle and for a non-wetting one, (2 + m)(1 - m)^2/4 on a flat surface (1e-5), 0 and 1 for a wetting particle above and below r*" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/nucleation.rs::wetting_insoluble_particles_activate_at_their_kelvin_size", what = "wetting insoluble particles activate at the Kelvin size r* (1e-6); a contact angle of 30 degrees needs larger ones" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/nucleation.rs::erf_meets_its_table", what = "erf meets Abramowitz and Stegun table 7.1 to 2e-7" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/nucleation.rs::an_activated_droplet_grows_and_a_haze_droplet_does_not", what = "a droplet born at 1.05 r_c above S_c grows; in sub-saturated air a droplet on its nucleus shrinks to its haze radius and never below its core" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::an_implicit_sink_takes_exactly_its_part", what = "the implicit sink of a nuclei field takes exactly the part of the step (BDF1 and BDF2 coefficients, 1e-8)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::falling_droplets_free_their_nuclei_and_never_outnumber_them", what = "droplets that fall back free their nuclei in proportion to the populations, a handover takes them away, activated nuclei never outnumber the droplets" },
+  { kind = "consistency", case = "fog_nuclei_plume", what = "exhaust at 40 C, 95 % into air at 0 C, 90 %: S up to 1.9, no homogeneous nucleation, about 1e3 droplets per cm3 of 2 to 10 um on the nuclei", doc = "docs/gallery/fog.md#fog-nuclei" },
+]
+gaps = [
+  "no measured fog on nuclei (droplet numbers, sizes, visibility of a plume) compared yet",
+  "activation and nucleation see the cell-mean saturation, not its turbulent fluctuations (fog track C7)",
+  "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets; no coagulation or deposition (C8)",
+  "the moments keep the soft sink of 390d (f/dt), so an evaporating fog leaves a small remnant per step; an exact sink re-nucleated the quench duct (EQMOM or a positivity-preserving transport of the moments would cure both)",
+]
+
+[[feature]]
 id = "fog.handover"
 area = "Multiphase"
 title = "Fog droplets above a radius handed over to spray parcels (C3, D400)"
