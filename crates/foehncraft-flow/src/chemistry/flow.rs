@@ -157,6 +157,16 @@ pub struct ChemistrySection {
     /// Y; the table must hold them (`[table] transported_species`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub transported: std::collections::BTreeMap<String, String>,
+    /// `interaction = "table"` with a table that has heat-loss levels
+    /// (stage F1, `[table] heat_loss`): the `[scalars]` entry that carries
+    /// the enthalpy deficit ψ (J/kg), the heat a unit of mass has given to
+    /// the walls (≤ 0). The flow gives it the heat that the walls of the
+    /// energy equation take from each wall cell; the table is read at the
+    /// level whose enthalpy lies ψ below its adiabatic one. Inlets at the
+    /// table's stream temperatures take the value 0. Without it a table
+    /// with levels is read at η = 0 (adiabatic).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enthalpy_deficit: Option<String>,
     /// `interaction = "table"` with a premixed table that has a stretch
     /// axis (stage H5): the Karlovitz number Ka = a δ_L/S_L the cells read
     /// it at, a number (the whole flow at one stretch, a fixed-strain
@@ -332,6 +342,10 @@ pub struct Summary {
     /// The turbulent flame speed closure of the last renewal (stage H5).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turbulent_flame_speed: Option<super::table_flow::FlameSpeedStats>,
+    /// A table with heat-loss levels (stage F1): the wall heat, the range
+    /// of the levels and the cells beyond the last level, last renewal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heat_loss: Option<super::table_flow::HeatLossStats>,
 }
 
 /// The fine structures of a renewal (EDC).
@@ -379,10 +393,14 @@ impl Summary {
                 f.cells, f.largest, f.ratio
             )
         });
-        match (ka, tfs) {
-            (None, None) => None,
-            (a, b) => Some(a.into_iter().chain(b).collect::<Vec<_>>().join("; ")),
-        }
+        let hl = self.heat_loss.map(|h| {
+            format!(
+                "heat loss: walls {:.4e} W, levels {:.3} … {:.3}, {} cells beyond the last level",
+                h.wall_heat, h.level[0], h.level[1], h.beyond
+            )
+        });
+        let parts: Vec<String> = ka.into_iter().chain(tfs).chain(hl).collect();
+        (!parts.is_empty()).then(|| parts.join("; "))
     }
 
     /// The failure of the flame-speed band, if any.
@@ -482,13 +500,14 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             || ch.mixture_fraction.is_some()
             || ch.progress.is_some()
             || !ch.transported.is_empty()
+            || ch.enthalpy_deficit.is_some()
             || ch.karlovitz.is_some()
             || ch.progress_source != super::premixed::ProgressSource::Table)
     {
         return Err(bad(
             "chemistry.table",
-            "`table`, `mixture_fraction`, `progress`, `transported`, `karlovitz` and \
-             `progress_source` belong to interaction = \"table\"",
+            "`table`, `mixture_fraction`, `progress`, `transported`, `enthalpy_deficit`, \
+             `karlovitz` and `progress_source` belong to interaction = \"table\"",
         ));
     }
     if case.time.is_none() && laminar && ch.interaction != Interaction::Table {
@@ -769,6 +788,27 @@ fn table_checks(case: &crate::case::FlowCase, ch: &ChemistrySection) -> Result<(
             ));
         }
     }
+    // the enthalpy deficit of a table with heat-loss levels (stage F1)
+    if let Some(n) = &ch.enthalpy_deficit {
+        if !case.scalars.contains_key(n) {
+            return Err(bad(
+                "chemistry.enthalpy_deficit",
+                format!("the table reads the enthalpy deficit `{n}`: the case needs [scalars.{n}]"),
+            ));
+        }
+        if [zn.clone(), cn.clone()].contains(n) || ch.transported.values().any(|s| s == n) {
+            return Err(bad(
+                "chemistry.enthalpy_deficit",
+                format!("`{n}` already carries Z, C or a slow species of the table"),
+            ));
+        }
+        if tab.heat_loss_axis().len() < 2 {
+            return Err(bad(
+                "chemistry.enthalpy_deficit",
+                "the table has no heat-loss levels: build it with [table] heat_loss = [0.0, …]",
+            ));
+        }
+    }
     premixed_checks(case, ch, &tab)?;
     let sp = case.species.as_ref().context("species")?;
     let names = crate::species::Resolved::of(sp)?.names;
@@ -808,6 +848,8 @@ pub struct Chemistry {
     /// A premixed table (stage H5): the Karlovitz range and the flame
     /// speed closure of the last renewal.
     premixed: Option<(Option<[f64; 2]>, Option<super::table_flow::FlameSpeedStats>)>,
+    /// Stage F1: the heat-loss levels of the last renewal.
+    heat_loss: Option<super::table_flow::HeatLossStats>,
     mech: Mechanism,
     /// For each species of the mechanism its index among the species of
     /// the case (closure last).
@@ -1006,6 +1048,7 @@ impl Chemistry {
                 let (zn, cn) = ch.table_scalars();
                 Some(Box::new(
                     super::table_flow::TableLink::new(path, zn, cn, &names, &ch.transported)?
+                        .with_heat_loss(ch.enthalpy_deficit.clone())?
                         .with_premixed(
                             ch.karlovitz,
                             ch.progress_source,
@@ -1050,6 +1093,7 @@ impl Chemistry {
             held: None,
             last: None,
             premixed: None,
+            heat_loss: None,
             fuel: Vec::new(),
             fuel_index: ch
                 .flame_speed
@@ -1252,6 +1296,7 @@ impl Chemistry {
         let u = tl.update(fl, &self.volume, a)?;
         self.premixed = (u.karlovitz.is_some() || u.flame_speed.is_some())
             .then_some((u.karlovitz, u.flame_speed));
+        self.heat_loss = u.heat_loss;
         if let Some(dt) = dt {
             // one entry per step: the last renewal of the step replaces
             // the earlier ones
@@ -2135,6 +2180,7 @@ impl Chemistry {
             reactor_fallbacks: self.fallbacks(),
             karlovitz: self.premixed.and_then(|p| p.0),
             turbulent_flame_speed: self.premixed.and_then(|p| p.1),
+            heat_loss: self.heat_loss,
         })
     }
 
@@ -2434,6 +2480,7 @@ mod tests {
                     flamelets: vec![],
                     laminar_speed: vec![],
                     laminar_thickness: vec![],
+                    floor_temperature: None,
                     data: String::new(),
                 },
                 data: vec![],

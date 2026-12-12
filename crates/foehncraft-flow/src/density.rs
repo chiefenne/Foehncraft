@@ -876,10 +876,12 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     let table_scalars = case.chemistry.as_ref().is_some_and(|ch| {
         let (z, c) = ch.table_scalars();
         ch.interaction == crate::chemistry::edc::Interaction::Table
-            && case
-                .scalars
-                .keys()
-                .all(|k| *k == z || *k == c || ch.transported.values().any(|s| s == k))
+            && case.scalars.keys().all(|k| {
+                *k == z
+                    || *k == c
+                    || ch.transported.values().any(|s| s == k)
+                    || ch.enthalpy_deficit.as_deref() == Some(k.as_str())
+            })
     });
     // other passive scalars (mean age, exposure; step 35, BFB-1a) run with
     // the low-Mach form of one fluid region; not yet with solid regions

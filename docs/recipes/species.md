@@ -16,6 +16,7 @@ Part of the [Recipes](../recipes.md): mixtures of ideal gases carried by the flo
 | hydrogen-flashback-h7 | [Check a premixer for flashback](#hydrogen-flashback-h7) |
 | hydrogen-supersonic-h6 | [Run a supersonic hydrogen reacting flow](#hydrogen-supersonic-h6) |
 | hydrogen-swirl-burner-h5 | [Run a swirl burner as an axisymmetric wedge](#hydrogen-swirl-burner-h5) |
+| flamelet-heat-loss-f1 | [Cool a tabulated flame at its walls, and burn ammonia with hydrogen](#flamelet-heat-loss-f1) |
 | 351 | [Model a turbulent flame with the eddy dissipation concept or model](#turbulent-flames) |
 | 406d | [Write a solid fuel as a gas and the gas at the surface of a bed](#fuel-surrogate) |
 | 406e | [Compare global mechanisms with a detailed one over furnace conditions](#fuel-gas-mechanisms) |
@@ -1091,6 +1092,105 @@ flamelet; the PIV and the NO are shown, not judged. CI does not build
 this table and skips the burner.
 
 [Gallery hydrogen-swirl-burner-h5](../gallery/species.md#hydrogen-swirl-burner-h5).
+
+---
+
+<a id="flamelet-heat-loss-f1"></a>
+## flamelet-heat-loss-f1. Cool a tabulated flame at its walls, and burn ammonia with hydrogen
+
+A premixed flamelet table is adiabatic unless it has heat-loss levels.
+Give it some when walls take heat from the burnt gas (liners, burner
+plates, heat exchangers), when NO near cold walls matters, or when the
+flame stands close to a cooled surface.
+
+**The table.** Add the levels to `[table]`; the defaults fill them with
+six burner-stabilised flamelets per equivalence ratio:
+
+```toml
+[table]
+mechanism = "konnov-nh3"
+kind = "premixed"
+fuel = { NH3 = 0.6, H2 = 0.4 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+fuel_temperature = 298.0
+oxidiser_temperature = 298.0
+progress_variable = { H2O = 1.0 }
+equivalence_ratios = [0.8, 0.9, 1.0, 1.1, 1.2]
+width = 0.03
+transported_species = ["NO"]
+heat_loss = [0.0, 0.1, 0.2, 0.35, 0.5, 0.7, 0.85, 1.0]
+# burner_flux_ratios = [0.7, 0.45, 0.3, 0.2, 0.12, 0.07]   # the default
+# floor_temperature = 298.0                               # default: the colder stream
+```
+
+Level η is the share of the sensible enthalpy above the floor that a
+state has lost. Put η = 1 (the floor) below the coldest wall: a cell past
+the last level is held there and counted in the log ("cells beyond the
+last level"). The burner flamelets reach about η 0.3; past the coolest
+one the composition freezes and the state cools on to the floor at
+η = 1 with its sources faded to zero. More
+levels near 0 resolve the burnt gas that loses a little heat; the table
+grows by the number of levels. Each burner flamelet costs about as much
+as a free one: the hydrogen table of the gallery takes 88 s, the
+35-species ammonia blend 31 minutes on one core.
+
+**The flow.** Carry the deficit as a scalar and name it in
+`[chemistry]`:
+
+```toml
+[scalars.enthalpy_deficit]
+diffusivity = 2.0e-5        # not used: the table's lambda/c_p
+initial = 0.0
+bounds = [-3.0e6, 1.0e5]
+
+[boundary.xmin.scalar.enthalpy_deficit]
+value = 0.0                 # every inlet: 0 (fresh or adiabatic burnt gas)
+
+[chemistry]
+mechanism = "konnov-nh3"
+interaction = "table"
+table = "../../../output/table_ammonia_hydrogen_heat_loss_konnov/table.json"
+enthalpy_deficit = "enthalpy_deficit"
+transported = { NO = "nitric_oxide" }
+```
+
+The walls of the energy equation (fixed temperature, heat flux, heat
+transfer coefficient) give ψ their heat; adiabatic walls and symmetry
+planes give nothing. Without `enthalpy_deficit` the same table is read at
+η = 0, the adiabatic flame.
+
+**What to watch.**
+
+- **The first law.** The deficit leaving through the outlets is the heat
+  the walls took, give or take the heat conducted across the inlets: ψ
+  diffuses with λ/c_p while the ledger conducts the held temperature, and
+  the held cells of the ledger show the same mismatch (a few per cent).
+  `tools/check/flamelet_heat_loss.py` integrates ρuψ over the outlet.
+- **Turbulent flames.** The turbulent flame speed closure takes S_L of
+  the adiabatic flamelets; read the table's own source of C (the default)
+  when the levels matter for the flame position.
+- **Diffusion tables** take levels too, but only frozen and faded (no
+  non-adiabatic counterflow flamelets yet).
+- **Ammonia.** konnov-nh3 gives NH₃–air 7.4 cm/s (measured 6 to 7) and
+  the 60/40 blend 28 cm/s (measured about 35): use the blend's table for
+  NO trends, and keep its S_L in mind for a flame's position.
+
+**Run it.**
+
+    target/release/foehn chemistry flamelet examples/cases/chemistry/flamelet_ammonia_air_konnov.toml
+    target/release/foehn chemistry table examples/cases/chemistry/table_hydrogen_heat_loss_konnov.toml
+    target/release/foehn flow examples/cases/flow/slot_flame_hydrogen_cooled_wall.toml
+    target/release/foehn chemistry table examples/cases/chemistry/table_ammonia_hydrogen_heat_loss_konnov.toml
+    target/release/foehn flow examples/cases/flow/slot_flame_ammonia_hydrogen_cooled_wall.toml
+    python3 -m tools.plot.flamelet_heat_loss output/img output/table_ammonia_hydrogen_heat_loss_konnov/table.json output/slot_flame_ammonia_hydrogen_cooled_wall
+
+**Check it.** `python3 tools/check/flamelet_heat_loss.py` (about 60
+minutes after the build) solves the two ammonia flamelets, builds both
+tables and the hydrogen table without levels, compares its η = 0 level
+bit for bit, runs both cooled flames and judges the first law, the held
+heat and the cooling of the burnt gas.
+
+[Gallery flamelet-heat-loss-f1](../gallery/species.md#flamelet-heat-loss-f1).
 
 ---
 

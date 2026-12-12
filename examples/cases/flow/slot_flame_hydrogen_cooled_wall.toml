@@ -1,0 +1,166 @@
+# A laminar lean hydrogen-air slot flame beside a cooled wall, with a
+# premixed flamelet table that has heat-loss levels (stage F1): steady 2D,
+# the flow carries the mixture fraction Z, the progress variable C = Y_H2O
+# and the enthalpy deficit psi, the heat a unit of mass has given to the
+# walls. The table is read at the level whose enthalpy lies psi below the
+# adiabatic one, so the burnt gas along the wall at 350 K cools. About 5
+# minutes on 4 cores.
+#
+#   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_hydrogen_heat_loss_konnov.toml
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/slot_flame_hydrogen_cooled_wall.toml
+#
+# Burner: a slot of 6 mm (the half of 3 mm here, y = 0 a symmetry plane)
+# with the fresh mixture at phi 0.5, 1.5 m/s and 298 K, a lip of 0.5 mm, a
+# pilot of the mixture's own burnt gas at 1 m/s up to the wall at 8 mm
+# (350 K, as a water-cooled liner). The flame stands as a cone on the
+# pilot's edge; the burnt gas loses heat to the wall along the 30 mm.
+#
+# First law: the enthalpy deficit carried out through the outlet is the
+# heat the walls took (tools/check/flamelet_heat_loss.py integrates
+# rho u psi over the outlet line and compares it with the wall heat of the
+# energy ledger).
+#
+# Without `enthalpy_deficit` in [chemistry] the flow reads the same table
+# at eta = 0, the adiabatic flame: the same as a table without levels, bit
+# for bit.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.03, 0.008, 0.0005]
+cells = [150, 65, 1]
+segments = { x = [ { to = 0.03, cells = 150, ratio = 3.0 } ], y = [ { to = 0.003, cells = 30, ratio = 1.0 }, { to = 0.0035, cells = 5, ratio = 1.0 }, { to = 0.008, cells = 30, ratio = 0.3 } ] }
+split = [
+  { boundary = "xmin", axis = "y", at = 0.0035, name = "pilot" },
+  { boundary = "xmin", axis = "y", at = 0.003, name = "lip" },
+]
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 298.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+# the table holds the temperature of every cell
+[energy]
+initial = 298.0
+density = "variable"
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+initial = { mass_fractions = { H2 = 0.014458, O2 = 0.229554 } }
+properties = "mixture"
+diffusion = "lewis"
+lewis = 1.0
+
+# one mixture everywhere; the diffusivities come from the table, the
+# numbers here are not used
+[scalars.mixture_fraction]
+diffusivity = 2.0e-5
+initial = 0.014458
+bounds = [0.0, 1.0]
+
+# burnt beside the slot and downstream of a cone of 10 mm to start
+[scalars.progress]
+diffusivity = 2.0e-5
+initial = "0.1292*(y > 0.0035 - 0.0035*x/0.01)"
+bounds = [0.0, 1.0]
+
+# the heat given to the walls per unit mass (J/kg, <= 0)
+[scalars.enthalpy_deficit]
+diffusivity = 2.0e-5
+initial = 0.0
+bounds = [-3.0e6, 1.0e5]
+
+[chemistry]
+mechanism = "konnov-h2"
+interaction = "table"
+table = "../../../output/table_hydrogen_heat_loss_konnov/table.json"
+relaxation = 0.3
+enthalpy_deficit = "enthalpy_deficit"
+
+[initial]
+velocity = [1.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.5, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 298.0
+[boundary.xmin.species]
+mass_fractions = { H2 = 0.014458, O2 = 0.229554 }
+[boundary.xmin.scalar.mixture_fraction]
+value = 0.014458
+[boundary.xmin.scalar.progress]
+value = 0.0
+[boundary.xmin.scalar.enthalpy_deficit]
+value = 0.0
+
+[boundary.lip]
+type = "wall"
+[boundary.lip.energy]
+temperature = 350.0
+
+[boundary.pilot]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+[boundary.pilot.energy]
+temperature = 1643.9
+[boundary.pilot.species]
+mass_fractions = { O2 = 0.114804, H2O = 0.129195 }
+[boundary.pilot.scalar.mixture_fraction]
+value = 0.014458
+[boundary.pilot.scalar.progress]
+value = 0.1292
+[boundary.pilot.scalar.enthalpy_deficit]
+value = 0.0
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymin]
+type = "symmetry"
+
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+temperature = 350.0
+
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+tolerance = 1e-7
+max_iterations = 3000
+log_every = 100
+
+[solver.momentum]
+relaxation = 0.3
+
+[verification]
+require_convergence = false
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+wall_csv = true
+lines = [
+  { name = "outlet", from = [0.0299, 0.0, 0.00025], to = [0.0299, 0.008, 0.00025], points = 401 },
+  { name = "axis", from = [0.0, 0.0, 0.00025], to = [0.03, 0.0, 0.00025], points = 301 },
+  { name = "x20mm", from = [0.02, 0.0, 0.00025], to = [0.02, 0.008, 0.00025], points = 201 },
+]

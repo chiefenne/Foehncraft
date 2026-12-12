@@ -1336,7 +1336,7 @@ Category `chemistry`, action `write-files`, version 1.
 | `mechanism` | string | The mechanism. |
 | `header` | string | The header file written. |
 | `data` | string | The values file written. |
-| `shape` | array of integer | The lengths of the axes: mixture fraction, its segregation, progress, its segregation, strain rate. |
+| `shape` | array of integer | The lengths of the axes: mixture fraction, its segregation, progress, its segregation, Karlovitz number, heat-loss level. |
 | `variables` | integer | The variables per node. |
 | `stoichiometric_mixture_fraction` | number | The stoichiometric mixture fraction. |
 | `flamelets` | array of object | The flamelets the table was built from. |
