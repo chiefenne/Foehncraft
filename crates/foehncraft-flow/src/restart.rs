@@ -283,6 +283,12 @@ pub struct ChtRestart {
     /// The face viscosity μ(T) of the fluid view as the energy equation
     /// last passed it to the flow, when the viscosity follows T.
     pub viscosity: Option<Vec<f64>>,
+    /// The matrix temperature of porous regions per cell of the full mesh
+    /// (K; the gas temperature elsewhere), and its level before (D271,
+    /// porous plan PM3).
+    pub matrix: Option<Vec<f64>>,
+    /// See `matrix`.
+    pub matrix_old: Option<Vec<f64>>,
 }
 
 /// Point coordinates and cell volumes of the time levels (D91): optional
@@ -549,6 +555,12 @@ mod io {
                 }
                 if let Some(m) = &c.viscosity {
                     ds(&g, "cht_viscosity", m)?;
+                }
+                if let Some(m) = &c.matrix {
+                    ds(&g, "cht_matrix_temperature", m)?;
+                }
+                if let Some(m) = &c.matrix_old {
+                    ds(&g, "cht_matrix_temperature_old", m)?;
                 }
             }
             if let Some(b) = &r.spray {
@@ -1074,6 +1086,16 @@ mod io {
                 },
                 viscosity: if g.link_exists("cht_viscosity") {
                     Some(rd(&g, "cht_viscosity")?)
+                } else {
+                    None
+                },
+                matrix: if g.link_exists("cht_matrix_temperature") {
+                    Some(rd(&g, "cht_matrix_temperature")?)
+                } else {
+                    None
+                },
+                matrix_old: if g.link_exists("cht_matrix_temperature_old") {
+                    Some(rd(&g, "cht_matrix_temperature_old")?)
                 } else {
                     None
                 },

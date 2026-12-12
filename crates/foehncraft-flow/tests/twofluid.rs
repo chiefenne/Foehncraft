@@ -1367,8 +1367,8 @@ fn bubbles_collapse_above_the_vapour_pressure() {
         v.last().unwrap()
     );
     assert_eq!(*made.last().unwrap(), 0.0);
-    // the vapour mass at the start (IF97 at the pressure of the box) is
-    // what condensed and what left through the top
+    // the vapour mass at the start (saturated vapour at the temperature of
+    // the bubbles, CV2) is what condensed and what left through the top
     let rho_v = last_of(&dir, "density_vapour_max");
     let gone = last_of(&dir, "volume_out") * rho_v;
     let m0 = v0 * rho_v;
@@ -1442,4 +1442,12 @@ fn cavitation_refusals() {
     // above the critical pressure
     let crit = edit("vapour_pressure = 2339.0", "vapour_pressure = 3.0e7");
     assert_eq!(refused(&crit), "CAV003");
+    // a largest vapour fraction outside (0, 1) (CV2)
+    for m in ["1.0", "0.0"] {
+        let cap = edit(
+            "maximum_diameter = 5.0e-3",
+            &format!("maximum_diameter = 5.0e-3\nvapour_max = {m}"),
+        );
+        assert_eq!(refused(&cap), "CAV001");
+    }
 }

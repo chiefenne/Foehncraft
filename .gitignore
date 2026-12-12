@@ -68,6 +68,9 @@ examples/meshes/*.su2
 # the TU Delft hydrogen swirl burner (stage H5, D469: 13 236 cells, 0.9 MB),
 # written by tud_swirl_burner.py, read by swirl_burner_hydrogen_tud.toml
 !examples/meshes/tud_swirl_burner.su2
+# the Delft cavitating venturi (step 36, stage CV2; 10 800 cells, 0.6 MB),
+# written by venturi_delft.py, read by two_fluid_cavitation_venturi.toml
+!examples/meshes/venturi_delft.su2
 
 # Python package
 __pycache__/

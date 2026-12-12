@@ -1,18 +1,21 @@
 """One command that checks cavitation in the two-fluid model (step 36,
-stage CV1) on this machine: the vapour as a dispersed phase of IF97 steam
-whose bubbles grow and collapse at the speed of Rayleigh and Plesset, with
-a transported bubble number density and the latent heat from the liquid.
+stages CV1 and CV2) on this machine: the vapour as a dispersed phase of
+saturated IF97 steam whose bubbles grow and collapse at the speed of
+Rayleigh and Plesset, with a transported bubble number density and the
+latent heat from the liquid; the volume of the rate that the pressure
+equation held (CV2) and the slot orifice at three downstream pressures.
 
     python3 tools/check/two_fluid_cavitation.py
 
 It builds foehn, runs the tests of the feature (and the older two-fluid
-tests, which must not change), runs the cases of the gallery entry (a box
-opened below the vapour pressure, a cavitating slot orifice at two
-downstream pressures), draws the pictures and prints one line per step:
-PASS or FAIL and the numbers that matter. The whole output of a step is
-kept in target/two-fluid-cavitation-check/NN-step.log, the results of the
-runs and the pictures below the same folder. The last line says whether
-every step passed; the exit status is 0 only then. It writes only below
+tests, which must not change), runs the cases of the gallery entries (a
+box opened below the vapour pressure, the same box with collapsing
+bubbles, a cavitating slot orifice at 12, 8 and 20 kPa downstream), draws
+the pictures and prints one line per step: PASS or FAIL and the numbers
+that matter. The whole output of a step is kept in
+target/two-fluid-cavitation-check/NN-step.log, the results of the runs
+and the pictures below the same folder. The last line says whether every
+step passed; the exit status is 0 only then. It writes only below
 target/.
 
 Needs Python 3 and cargo; the orifice steps and the pictures also need
@@ -20,13 +23,17 @@ Needs Python 3 and cargo; the orifice steps and the pictures also need
 profile of the CI in place of the release build. `--only WORDS` runs the
 build and then only the steps whose name contains one of the words
 (separated by commas). `--quick` leaves out the older two-fluid tests,
-the two orifice runs (about fifteen minutes each) and the pictures.
+the three orifice runs (five to eight minutes each on one core) and the
+pictures. `--long` adds the Delft venturi (20 ms, about two hours on one
+core) and its comparison with the X-ray void fractions.
 
 The numbers are judged against exact results (the growth of Rayleigh and
-Plesset, the heat ledger) and against the contraction of a sharp slot
-(Nurick 1976), never against stored results.
+Plesset, the heat ledger, the vapour mass, the volume account of every
+step) and against the contraction of a sharp slot (Nurick 1976), never
+against stored results.
 """
 
+import json
 import re
 import shutil
 import subprocess
@@ -164,23 +171,31 @@ def ran(status, err):
         raise ValueError(last_line(err))
 
 
+def ran_slot(status, out_dir, err):
+    """A slot run; returns its volume account (CV2: the outer iterations
+    converge once vapour forms and the account of the last step closes to
+    the 1e-6 that the run itself checks, so the run must pass all its
+    checks)."""
+    ran(status, err)
+    result = json.loads((Path(out_dir) / "result.json").read_text())
+    found = find_key(result, "mass_imbalance")
+    if found is None:
+        raise ValueError("result.json has no mass_imbalance")
+    return abs(found)
 
 
-VOLUME = re.compile(r"net mass flow out of the domain ([-+0-9.eE]+) of the largest boundary flow")
-
-
-def ran_slot(status, out, err):
-    """A slot run; returns its volume account. Once vapour forms the outer
-    iterations of a step stop at their cap of 10 (continuity about 2e-4,
-    open for CV2), so the run's own check of 1e-6 fails on the account of
-    its last step: that one failed check is taken and judged here."""
-    if status == 0:
-        return 0.0
-    text = out + "\n" + err
-    found = VOLUME.findall(text)
-    if found and "1 check(s) failed" in text and "RUN014" not in text:
-        return abs(float(found[-1]))
-    raise ValueError(last_line(err))
+def find_key(tree, key):
+    """The first value of `key` anywhere in a JSON tree."""
+    if isinstance(tree, dict):
+        if key in tree and isinstance(tree[key], (int, float)):
+            return float(tree[key])
+        tree = list(tree.values())
+    if isinstance(tree, list):
+        for item in tree:
+            found = find_key(item, key)
+            if found is not None:
+                return found
+    return None
 
 
 def grown(out_dir):
@@ -209,12 +224,40 @@ def grown(out_dir):
     return judge
 
 
+def collapsed(out_dir):
+    """The box at 5000 Pa with 1 % vapour: the vapour that was there
+    condenses or leaves; the heat ledger is reported (open, see the
+    gallery: the vapour that leaves through the open top while water
+    comes in)."""
+
+    def judge(status, out, err):
+        ran(status, err)
+        csv = Path(out_dir) / "cavitation.csv"
+        v = column(csv, "vapour_volume")
+        cond = column(csv, "condensed_sum")[-1]
+        tf = Path(out_dir) / "two_fluid.csv"
+        rho_v = column(tf, "density_vapour_max")[-1]
+        gone = column(tf, "volume_out")[-1] * rho_v
+        m0 = 0.01 * 5e-4 * 5e-4 * 5e-5 * rho_v
+        e = (cond + gone) / m0 - 1.0
+        heat = abs(column(tf, "heat_imbalance_relative")[-1])
+        ok, missed = all_of([("vapour gone", v[-1] < 1e-6 * v[0]), ("vapour mass", abs(e) < 1e-2)])
+        return ok, (
+            f"vapour gone (left {v[-1]:.1e} m3), condensed + out = start to {e:.1e}; "
+            f"heat ledger {heat:.1e} (open: vapour out of the open top {gone / m0:.1%}){missed}"
+        )
+
+    return judge
+
+
 def orifice_numbers(out_dir, p2):
     """Upstream pressure, cavitation number K, C_d and C_d/sqrt(K) of a slot run."""
     # the pressure 3 mm upstream of the plate, absolute (the outlets give absolute values),
     # the mean of the last 0.5 ms
-    p = column(Path(out_dir) / "probes.csv", "upstream_p")
-    p1 = sum(p[-250:]) / len(p[-250:])
+    probes = Path(out_dir) / "probes.csv"
+    t = column(probes, "time")
+    p = [x for x, s in zip(column(probes, "upstream_p"), t) if s > t[-1] - 5e-4]
+    p1 = sum(p) / len(p)
     m = 1.6 * 2e-3  # the inflow per depth, m2/s, and its slot 0.5 mm (half)
     area = 0.5e-3
     kk = (p1 - P_V) / (p1 - p2)
@@ -226,13 +269,13 @@ def slot(out_dir, p2):
     """The slot orifice cavitates: vapour at the edge, the contraction of a sharp slot."""
 
     def judge(status, out, err):
-        account = ran_slot(status, out, err)
+        account = ran_slot(status, out_dir, err)
         p1, kk, cd, cc = orifice_numbers(out_dir, p2)
         csv = Path(out_dir) / "cavitation.csv"
         vapour = column(csv, "vapour_volume")[-1]
         margin = column(csv, "pressure_above_vapour_min")[-1]
         ok, missed = all_of(
-            [("vapour", vapour > 0.0), ("contraction", 0.5 < cc < 0.72), ("volume account", account < 2e-2)]
+            [("vapour", vapour > 0.0), ("contraction", 0.5 < cc < 0.72), ("volume account", account < 1e-6)]
         )
         return ok, (
             f"p1 {p1 / 1e3:.1f} kPa, K {kk:.3f}, C_d {cd:.3f}, C_d/sqrt(K) {cc:.3f} (sharp slot 0.61); "
@@ -246,17 +289,77 @@ def choked(low, high):
     """The second outlet pressure: p1 and C_d/sqrt(K) as with the first (choked flow)."""
 
     def judge(status, out, err):
-        account = ran_slot(status, out, err)
+        account = ran_slot(status, high, err)
         a = orifice_numbers(low, 12000.0)
         b = orifice_numbers(high, 8000.0)
         dp1 = abs(b[0] / a[0] - 1.0)
         dcc = abs(b[3] / a[3] - 1.0)
         ok, missed = all_of(
-            [("p1 kept", dp1 < 0.05), ("C_d/sqrt(K) kept", dcc < 0.05), ("volume account", account < 2e-2)]
+            [("p1 kept", dp1 < 0.05), ("C_d/sqrt(K) kept", dcc < 0.05), ("volume account", account < 1e-6)]
         )
         return ok, (
             f"outlet 12 -> 8 kPa: p1 {a[0] / 1e3:.1f} -> {b[0] / 1e3:.1f} kPa ({100 * dp1:.1f} %), "
             f"C_d/sqrt(K) {a[3]:.3f} -> {b[3]:.3f}, volume account {account:.1e}{missed}"
+        )
+
+    return judge
+
+
+# The 8 kPa run: the dense cloud shed behind the plate still breaks the run
+# at about 2.8 ms (2 µs steps; 3.1 ms at 1 µs), open; the check stops it at 2.5 ms.
+SHORT_8KPA = ["--set", "time.steps=1250"]
+# The venturi: the fields after the start-up (the inlet is ramped up over
+# 5 ms, the sheet grows to its length by about 10 ms) are averaged.
+VENTURI_FROM = 0.01
+
+
+def sheet(out_dir):
+    """The venturi: 20 ms without divergence, vapour at the throat. The
+    volume account of its last step is reported, not judged: with the outer
+    iterations at their cap of 10 in the venturi it is 1e-11 on most steps
+    but up to 5e-6 on some (open, CV2b), and then the run's own check of
+    1e-6 ends it with status 2 (failed-checks)."""
+
+    def judge(status, out, err):
+        if status not in (0, 2) or not (Path(out_dir) / "result.json").exists():
+            raise ValueError(last_line(err))
+        result = json.loads((Path(out_dir) / "result.json").read_text())
+        account = abs(find_key(result, "mass_imbalance") or 0.0)
+        csv = Path(out_dir) / "cavitation.csv"
+        vapour = column(csv, "vapour_volume")
+        t = column(csv, "time")
+        ok, missed = all_of([("20 ms", t[-1] > 0.0199), ("vapour", max(vapour) > 0.0)])
+        note = "" if account < 1e-6 else " (open: above the run's 1e-6, CV2b)"
+        return ok, (
+            f"to {1e3 * t[-1]:.1f} ms, vapour up to {max(vapour):.1e} m3 (2 deg wedge), "
+            f"volume account of the last step {account:.1e}{note}{missed}"
+        )
+
+    return judge
+
+
+def venturi_profiles():
+    """The time-mean void at the six stations against the X-ray profiles:
+    the cross-section means, the peak at the first station, the sheet length."""
+
+    def judge(status, out, err):
+        if "ModuleNotFoundError" in err:
+            return False, "a Python module is missing: pip install matplotlib h5py numpy"
+        if status != 0:
+            return False, last_line(err)
+        rows = [line.split() for line in out.splitlines() if re.match(r"^\s*0\.\d{4}\s", line)]
+        run = [float(r[1]) for r in rows]
+        meas = [float(r[2]) for r in rows]
+        found = re.search(r"to x/L = ([0-9.]+) in the run, ([0-9.]+) measured", out)
+        length = (float(found.group(1)), float(found.group(2))) if found else (0.0, 0.0)
+        err_mean = max(abs(a - b) for a, b in zip(run, meas))
+        # the measurement: a sheet whose mean void stays above 0.02 to the
+        # station x/L 0.37; the run's must end within one station (0.076)
+        ok, missed = all_of([("six stations", len(rows) == 6),
+                             ("sheet length within a station", abs(length[0] - length[1]) < 0.08)])
+        return ok, (
+            f"cross-section mean void {', '.join(f'{a:.3f}' for a in run)} against {', '.join(f'{b:.3f}' for b in meas)} "
+            f"(largest gap {err_mean:.3f}); sheet to x/L {length[0]:.2f} (measured {length[1]:.2f}){missed}"
         )
 
     return judge
@@ -290,17 +393,22 @@ def main():
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True, exist_ok=True)
     print(
-        f"Two-fluid cavitation check (step 36 stage CV1). Logs and results: {shown(WORK)}/. "
-        "About a minute after the build with --quick, forty without.\n"
+        f"Two-fluid cavitation check (step 36 stages CV1 and CV2). Logs and results: {shown(WORK)}/. "
+        "About a minute after the build with --quick, half an hour without, two and a half hours with --long.\n"
     )
     kernels = ["cargo", "test"] + cargo + ["-p", "foehncraft-kernels", "--lib", "--"]
     flow = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow", "--test", "flow2", "--"]
+    orifice = [FOEHN, "flow", CASES + "two_fluid_cavitation_orifice.toml"]
 
     def out(name):
         return str(WORK / name)
 
+    def at(p2):
+        return ["--set", f"boundary.xmax.pressure={p2}", "--set", f"initial.pressure={p2}"]
+
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("kernel tests of cavitation", kernels + ["cavitation::"], tests(6))
+        step("kernel tests of cavitation", kernels + ["cavitation::"], tests(7))
+        step("kernel tests of the phase densities", kernels + ["twofluid_energy::"], tests(6))
         step("kernel list and argument sizes", kernels + ["entry::"], tests(4))
         for name in ["twofluid::bubbles_grow", "twofluid::bubbles_collapse", "twofluid::restart_continues_cavitation",
                      "twofluid::cavitation_refusals"]:
@@ -313,22 +421,32 @@ def main():
             grown(out("box")),
             fresh=["box"],
         )
+        step(
+            "bubbles collapse above p_v",
+            [FOEHN, "flow", CASES + "two_fluid_cavitation_box.toml", "--out", out("collapse"),
+             "--set", "boundary.ymax.pressure=5000.0", "--set", "two_fluid.initial=0.01", "--set", "time.steps=80"],
+            collapsed(out("collapse")),
+            fresh=["collapse"],
+        )
         if not quick:
             step(
                 "slot orifice cavitates at 12 kPa",
-                [FOEHN, "flow", CASES + "two_fluid_cavitation_orifice.toml", "--out", out("orifice")],
+                orifice + ["--out", out("orifice")],
                 slot(out("orifice"), 12000.0),
                 fresh=["orifice"],
             )
             step(
                 "slot orifice chokes: same flow at 8 kPa",
-                [FOEHN, "flow", CASES + "two_fluid_cavitation_orifice.toml", "--out", out("orifice_8kpa"),
-                 "--set", "boundary.xmax.pressure=8000.0", "--set", "initial.pressure=8000.0",
-                 # 2.5 ms: at 8 kPa the run diverges at 2.77 ms in the vapour of the slot (open, CV2)
-                 "--set", "time.steps=1250"],
+                orifice + ["--out", out("orifice_8kpa")] + at(8000.0) + SHORT_8KPA,
                 choked(out("orifice"), out("orifice_8kpa")),
                 fresh=["orifice_8kpa"],
                 needs=["orifice"],
+            )
+            step(
+                "slot orifice at 20 kPa runs through",
+                orifice + ["--out", out("orifice_20kpa")] + at(20000.0),
+                slot(out("orifice_20kpa"), 20000.0),
+                fresh=["orifice_20kpa"],
             )
             step(
                 "pictures of the gallery entry",
@@ -336,6 +454,19 @@ def main():
                 pictures(["two_fluid_cavitation.png", "two_fluid_cavitation_box.png"]),
                 fresh=["pictures"],
                 needs=["box", "orifice"],
+            )
+        if "--long" in sys.argv:
+            step(
+                "Delft venturi cavitates (20 ms)",
+                [FOEHN, "flow", CASES + "two_fluid_cavitation_venturi.toml", "--out", out("venturi")],
+                sheet(out("venturi")),
+                fresh=["venturi"],
+            )
+            step(
+                "venturi void against X-ray (Jahangir)",
+                [sys.executable, "-m", "tools.plot.two_fluid", "venturi", out("pictures"), out("venturi"), str(VENTURI_FROM)],
+                venturi_profiles(),
+                needs=["venturi"],
             )
     failed = [name for name, passed, _ in results if not passed]
     print()

@@ -1797,6 +1797,15 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     need(b.rho, "rho")?,
                 ],
             ),
+            O::Correct => (
+                vec![need(b.dalpha, "dalpha")?, need(b.src, "src")?],
+                vec![
+                    need(b.alpha, "alpha")?,
+                    need(b.psi, "psi")?,
+                    need(b.rho, "rho")?,
+                    need(b.dp, "dp")?,
+                ],
+            ),
             O::Capacity => (
                 vec![need(b.cap, "cap")?, need(b.su, "su")?, need(b.sp, "sp")?],
                 [need(b.alpha, "alpha")?, need(b.rho, "rho")?]
@@ -1898,6 +1907,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             cap_d: [Raw::EMPTY; MAX_DISP],
             alpha_d: [Raw::EMPTY; MAX_DISP],
             u_d: [Raw3::default(); MAX_DISP],
+            dp: o(b.dp),
         };
         for (i, c) in k.disp.iter().enumerate() {
             args.disp[i] = *c;
@@ -1921,6 +1931,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             O::Exchange => self.go::<e::TwoFluidEnergyExchange>(self.nc, &args),
             O::Change => self.go::<e::TwoFluidEnergyChange>(self.nc, &args),
             O::Storage => self.go::<e::TwoFluidEnergyStorage>(self.nc, &args),
+            O::Correct => self.go::<e::TwoFluidEnergyCorrect>(self.nc, &args),
         }
     }
 
@@ -1975,6 +1986,29 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
                     need(b.number, "number")?,
                 ],
             ),
+            O::Correct => (
+                vec![
+                    need(b.gamma, "gamma")?,
+                    need(b.dalpha, "dalpha")?,
+                    need(b.src, "src")?,
+                    need(b.qsu, "qsu")?,
+                    need(b.qsp, "qsp")?,
+                    need(b.qsu_l, "qsu_l")?,
+                    need(b.qsp_l, "qsp_l")?,
+                ],
+                vec![
+                    need(b.p, "p")?,
+                    need(b.p_base, "p_base")?,
+                    need(b.alpha, "alpha")?,
+                    need(b.alpha_l, "alpha_l")?,
+                    need(b.t, "t")?,
+                    need(b.t_l, "t_l")?,
+                    need(b.rho, "rho")?,
+                    need(b.rho_l, "rho_l")?,
+                    need(b.number, "number")?,
+                    need(b.dp, "dp")?,
+                ],
+            ),
         };
         check(&outs, &ins)?;
         let o = |x: Option<Buf>| x.map_or(Raw::EMPTY, |x| self.r(x));
@@ -2006,8 +2040,10 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             qsu_l: o(b.qsu_l),
             qsp_l: o(b.qsp_l),
             number_new: o(b.number_new),
+            dp: o(b.dp),
         };
         match op {
+            O::Correct => self.go::<e::TwoFluidCavitationCorrect>(self.nc, &args),
             O::Rate => self.go::<e::TwoFluidCavitationRate>(self.nc, &args),
             O::Diagonal => self.go::<e::TwoFluidCavitationDiagonal>(self.nc, &args),
             O::Size => self.go::<e::TwoFluidCavitationSize>(self.nc, &args),

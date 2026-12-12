@@ -109,4 +109,6 @@ entries! {
     flow_two_fluid_cavitation_diagonal => e::TwoFluidCavitationDiagonal,
     flow_two_fluid_cavitation_size => e::TwoFluidCavitationSize,
     flow_two_fluid_cavitation_number => e::TwoFluidCavitationNumber,
+    flow_two_fluid_cavitation_correct => e::TwoFluidCavitationCorrect,
+    flow_two_fluid_energy_correct => e::TwoFluidEnergyCorrect,
 }

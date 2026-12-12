@@ -670,11 +670,17 @@ fn validate_frozen(case: &crate::case::FlowCase, f: &FrozenFlow, e: &EnergySecti
         );
         unreachable!()
     };
+    // a porous matrix with a temperature of its own is a slow part as a
+    // solid region is (porous plan PM3: charge cycles of a thermal store)
+    let matrix = case.regions.values().any(|r| {
+        r.kind == crate::materials::RegionKind::Porous
+            && r.porous.as_ref().is_some_and(|p| !p.equilibrium())
+    });
     crate::need!(
-        crate::cht::is_cht(case),
+        crate::cht::is_cht(case) || matrix,
         FRZ_SETTING,
-        "[{key}] without solid regions: the fluid temperatures follow the flow within a \
-         flow-through time, so there is no slow part to march with large steps"
+        "[{key}] without solid regions or porous matrices: the fluid temperatures follow the \
+         flow within a flow-through time, so there is no slow part to march with large steps"
     );
     crate::need!(
         e.acceleration.is_none(),
@@ -1796,6 +1802,14 @@ pub struct Aniso {
 }
 
 impl Material {
+    /// The conductivity along the unit normal `n` at `t` (K): nᵀ K n.
+    pub fn k_along(&self, t: f64, n: [f64; 3]) -> f64 {
+        let m = self.tensor(t);
+        (0..3)
+            .map(|i| (0..3).map(|j| n[i] * m[i][j] * n[j]).sum::<f64>())
+            .sum()
+    }
+
     /// The conductivity tensor at `t` (K): K = Σᵢ kᵢ eᵢ eᵢᵀ, or k I.
     pub fn tensor(&self, t: f64) -> [[f64; 3]; 3] {
         match &self.aniso {
