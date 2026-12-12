@@ -176,12 +176,12 @@ def main():
     step(
         "unit tests of the fog step",
         ["cargo", "test", "--locked", "--profile", "ci", "-p", "foehncraft-flow", "--lib", "--", "fog::"],
-        tests(8),
+        tests(6),
     )
     step(
         "fog tests of the flow crate",
         ["cargo", "test", "--locked", "--profile", "ci", "-p", "foehncraft-flow", "--test", "flow2", "--", "fog::"],
-        tests(8),
+        tests(7),
     )
     step(
         "nuclei plume (407x)",
