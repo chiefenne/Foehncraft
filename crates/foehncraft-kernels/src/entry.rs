@@ -4223,6 +4223,9 @@ pub struct TwoFluidEnergyArgs {
     pub alpha_d: [Raw<f64>; crate::twofluid::MAX_DISP],
     /// See `t_d`.
     pub u_d: [Raw3; crate::twofluid::MAX_DISP],
+    /// The pressure correction p′ of the solver per cell (Pa), into
+    /// [`TwoFluidEnergyCorrect`].
+    pub dp: Raw<f64>,
 }
 
 /// The density of the phase in cell `c` ([`crate::twofluid_energy::density`]).
@@ -4302,6 +4305,27 @@ impl Entry for TwoFluidEnergyStorage {
             let at = a.val.out().add(a.m.layout().pos(c, 0));
             let v = a.m.volume.read(c);
             *at += a.alpha.read(c).max(0.0) * a.psi.read(c) * v / (a.rho.read(c) * a.dt);
+        }
+    }
+}
+
+/// The volume source of the phase in cell `c` after the pressure
+/// correction p′ (`pc`): S − α ψ p′/(ρ Δt), the density linear in p′ as
+/// the storage on the diagonal held it, into `dalpha` and `src` (CV2: the
+/// fractions take the volume the corrected fluxes carry).
+pub struct TwoFluidEnergyCorrect;
+impl Entry for TwoFluidEnergyCorrect {
+    type Args = TwoFluidEnergyArgs;
+    const NAME: &'static str = "two_fluid_energy_correct";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidEnergyArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let v = a.m.volume.read(c);
+            let ds = -a.alpha.read(c).max(0.0) * a.psi.read(c) * a.dp.read(c)
+                / (a.rho.read(c) * a.dt);
+            *a.dalpha.out().add(c) = a.dalpha.read(c) + ds;
+            *a.src.out().add(c) = a.src.read(c) - v * ds;
         }
     }
 }
@@ -4520,6 +4544,9 @@ pub struct TwoFluidCavitationArgs {
     /// Out of [`TwoFluidCavitationNumber`]: the number density after the
     /// sub-step.
     pub number_new: Raw<f64>,
+    /// The pressure correction p′ of the solver per cell (Pa), into
+    /// [`TwoFluidCavitationCorrect`].
+    pub dp: Raw<f64>,
 }
 
 /// The rate of cavitation in cell `c` at the current pressure
@@ -4562,6 +4589,53 @@ impl Entry for TwoFluidCavitationRate {
             *a.diag.out().add(c) = v * kappa * r.dgdp;
             *a.diam.out().add(c) = r.d;
             *a.src.out().add(c) = a.src.read(c) - v * r.gamma * kappa;
+            *a.qsu_l.out().add(c) = sul;
+            *a.qsp_l.out().add(c) = spl;
+            *a.qsu.out().add(c) = sug;
+            *a.qsp.out().add(c) = spg;
+        }
+    }
+}
+
+/// The rate of cell `c` after the pressure correction p′
+/// ([`crate::cavitation::corrected`]): Γ, Δt Γ/ρ_v, the continuity source
+/// and the heat sources of the rate that the pressure equation held, from
+/// the same inputs as [`TwoFluidCavitationRate`] (the pressure before the
+/// correction) and `pc`.
+pub struct TwoFluidCavitationCorrect;
+impl Entry for TwoFluidCavitationCorrect {
+    type Args = TwoFluidCavitationArgs;
+    const NAME: &'static str = "two_fluid_cavitation_correct";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidCavitationArgs) {
+        use crate::cavitation as cv;
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let p = a.p_base.read(c) + a.p.read(c);
+            let (tl, tg) = (a.t_l.read(c), a.t.read(c));
+            let (rv, rl) = (a.rho.read(c), a.rho_l.read(c));
+            let (alpha, alpha_l) = (a.alpha.read(c), a.alpha_l.read(c));
+            let pv = cv::vapour_pressure(&a.cav, tl);
+            let r = cv::rate(
+                &a.cav,
+                p,
+                pv,
+                alpha,
+                alpha_l,
+                a.number.read(c),
+                rv,
+                rl,
+                a.dt,
+            );
+            let g = cv::corrected(&a.cav, &r, a.dp.read(c), alpha, alpha_l, rv, a.dt);
+            let (ts, hfg) = cv::interface(&a.cav, tl, pv);
+            let hg = a.phase.nu_in * a.phase.k / r.d * r.area;
+            let (sul, spl, sug, spg) = cv::heat(g, ts, hfg, tl, tg, a.liquid.cp, a.phase.cp, hg);
+            let v = a.m.volume.read(c);
+            let kappa = 1.0 / rv - 1.0 / rl;
+            *a.gamma.out().add(c) = g;
+            *a.dalpha.out().add(c) = a.dt * g / rv;
+            *a.src.out().add(c) = a.src.read(c) - v * (g - r.gamma) * kappa;
             *a.qsu_l.out().add(c) = sul;
             *a.qsp_l.out().add(c) = spl;
             *a.qsu.out().add(c) = sug;
@@ -4695,7 +4769,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 85] = [
+pub const NAMES: [&str; 87] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -4781,6 +4855,8 @@ pub const NAMES: [&str; 85] = [
     TwoFluidCavitationDiagonal::NAME,
     TwoFluidCavitationSize::NAME,
     TwoFluidCavitationNumber::NAME,
+    TwoFluidCavitationCorrect::NAME,
+    TwoFluidEnergyCorrect::NAME,
 ];
 
 #[cfg(test)]
@@ -4911,7 +4987,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 85);
+        assert_eq!(NAMES.len(), 87);
         // the elliptic-blending helpers: out += |v|², out3 = s v
         let (vx, vy, vz) = ([1.0, 0.0], [2.0, -3.0], [2.0, 4.0]);
         let s = [0.5, -2.0];

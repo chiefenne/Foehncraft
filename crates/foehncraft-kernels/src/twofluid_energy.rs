@@ -100,10 +100,43 @@ pub fn density(c: &PhaseConst, p: f64, t: f64) -> f64 {
         }
         DENSITY_IF97_VAPOUR => {
             let t = t.clamp(T_RANGE[0], T_RANGE[1]);
-            steam::region2(p.max(P_MIN), t).rho
+            let (q, f) = vapour_point(p, t);
+            steam::region2(q, t).rho * f
         }
         _ => c.rho_ref,
     }
+}
+
+/// The lowest pressure (Pa) at which region 2 of IF97 gives the density
+/// of the vapour; below it the vapour is an ideal gas down to zero
+/// pressure ([`vapour_point`]).
+pub const P_VAPOUR_LOW: f64 = 1.0;
+
+/// The pressure (Pa) at which region 2 of IF97 gives the density of the
+/// vapour at (`p`, `t`), and the factor on that density (CV2).
+///
+/// Above the saturation pressure p_s(T) the vapour is subcooled: region 2
+/// there is an extrapolation that holds a few times p_s at most (at 20 °C
+/// and 93 kPa, forty times p_s, it gives a negative density), so the
+/// vapour follows the ideal-gas law from its saturated state, ρ = ρ₂(p_s,
+/// T) p/p_s (the nuclei of cavitation in the liquid at its pressure).
+/// Region 2 itself holds down to zero pressure; below [`P_VAPOUR_LOW`]
+/// the density goes on linearly in p (an ideal gas), so that a cavity
+/// whose pressure the solver drives low keeps a density that answers the
+/// pressure (a constant density there left the pressure without a bound:
+/// the slot orifice at 8 kPa reached −2 kPa absolute in CV1).
+#[inline(always)]
+pub fn vapour_point(p: f64, t: f64) -> (f64, f64) {
+    if p < P_VAPOUR_LOW {
+        return (P_VAPOUR_LOW, p.max(1e-6 * P_VAPOUR_LOW) / P_VAPOUR_LOW);
+    }
+    if t < steam::T_CRIT {
+        let ps = steam::p_sat(t).max(P_MIN);
+        if p > ps {
+            return (ps, p / ps);
+        }
+    }
+    (p, 1.0)
 }
 
 /// ψ = (∂ρ/∂p)_T (s²/m²) of a phase of constants `c` at (`p`, `t`): 0 for
@@ -118,7 +151,13 @@ pub fn compressibility(c: &PhaseConst, p: f64, t: f64) -> f64 {
         }
         DENSITY_IF97_VAPOUR => {
             let t = t.clamp(T_RANGE[0], T_RANGE[1]);
-            steam::region2(p.max(P_MIN), t).drho_dp.max(0.0)
+            let (q, f) = vapour_point(p, t);
+            if f != 1.0 {
+                // ρ₂(q, T)/q of the ideal-gas extensions
+                steam::region2(q, t).rho / q
+            } else {
+                steam::region2(q, t).drho_dp.max(0.0)
+            }
         }
         _ => 0.0,
     }
@@ -318,6 +357,39 @@ mod tests {
         let w = water();
         let fd = (density(&w, 1.01e5, 300.0) - density(&w, 0.99e5, 300.0)) / 2e3;
         assert!((compressibility(&w, 1e5, 300.0) - fd).abs() < 1e-3 * fd);
+    }
+
+    #[test]
+    fn subcooled_vapour_is_an_ideal_gas_from_saturation() {
+        // vapour at 20 °C above its saturation pressure 2339 Pa (the nuclei
+        // of cavitation in water at 93 kPa): positive, continuous at p_s,
+        // linear in p with the slope ψ
+        let s = PhaseConst {
+            model: DENSITY_IF97_VAPOUR,
+            ..Default::default()
+        };
+        let t = 293.15;
+        let ps = steam::p_sat(t);
+        let at = density(&s, ps, t);
+        assert!((at - 0.01731).abs() < 1e-4, "{at}");
+        for p in [1.2e4, 9.33e4, 1e6] {
+            let v = density(&s, p, t);
+            assert!((v - at * p / ps).abs() < 1e-12 * v, "{p}: {v}");
+            assert!((compressibility(&s, p, t) - at / ps).abs() < 1e-15, "{p}");
+        }
+        // below p_s region 2 itself, continuous across p_s
+        let below = density(&s, ps * (1.0 - 1e-12), t);
+        assert!((below - at).abs() < 1e-9 * at);
+        assert_eq!(vapour_point(1000.0, t), (1000.0, 1.0));
+        // region 2 down to low pressures (no floor at the triple point),
+        // then an ideal gas to zero pressure, with a density that answers p
+        let low = density(&s, 100.0, t);
+        assert!((low - 100.0 / (461.526 * t)).abs() < 1e-3 * low, "{low}");
+        let r1 = density(&s, P_VAPOUR_LOW, t);
+        let half = density(&s, 0.5 * P_VAPOUR_LOW, t);
+        assert!((half - 0.5 * r1).abs() < 1e-12 * r1);
+        assert!(density(&s, -5.0, t) > 0.0);
+        assert!((compressibility(&s, 0.5, t) - r1 / P_VAPOUR_LOW).abs() < 1e-15);
     }
 
     #[test]

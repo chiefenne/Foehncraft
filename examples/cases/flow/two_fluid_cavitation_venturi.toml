@@ -1,0 +1,134 @@
+# Partial cavitation in the Delft venturi (step 36, stage CV2, check V5
+# against the X-ray void fractions of Jahangir et al. 2019).
+#
+#   python3 examples/meshes/venturi_delft.py examples/meshes/venturi_delft.su2   (committed)
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_fluid_cavitation_venturi.toml
+#
+# The converging-diverging nozzle of Jahangir, Hogendoorn & Poelma (2018,
+# Int. J. Multiphase Flow 106, 34-45): a pipe of 50 mm, a cone of 18° to
+# the axis down to the throat of 50/3 mm, a cone of 8° back to 50 mm
+# (examples/meshes/venturi_delft.py), revolved by 2° about its axis.
+# Water at 20 °C enters at 1.5 m/s (13.5 m/s in the throat, ramped up
+# from rest over 5 ms) and leaves at the pressure of the cavitation
+# number σ = (p − p_v)/(½ ρ u₀²) = 1.0 of the re-entrant jet regime
+# (u₀ = 13.5 m/s, as in the paper): p = 93.3 kPa. The pressure in the
+# throat falls to the vapour pressure 2339 Pa and a sheet of vapour
+# grows from the throat edge into the diverging cone. The run with
+# `--set boundary.outlet.pressure=39808.0 --set initial.pressure=39808.0`
+# is the bubbly shock regime σ = 0.40 (u₀ = 13.7 m/s, set the inlet to
+# 1.5222 m/s).
+#
+# Check (measurement): the time-averaged radial profiles of the void
+# fraction at six stations X/L of the diverging cone (L = 93 mm), from
+# X-ray computed tomography (Jahangir, Wagner, Mudde & Poelma 2019, Int.
+# J. Multiphase Flow 120, 103085; data set doi
+# 10.4121/uuid:d09a932c-15a3-476b-a0a9-0396097865b8, CC0). The check tool
+# averages the fields written every 0.5 ms after the start-up.
+#
+# The vapour is a dispersed phase of the two-fluid model (D470) with the
+# Rayleigh-Plesset rate on a transported bubble number density (D471),
+# k-omega SST with the bubbles' sources (MP5b, D472) and the blending of
+# the continuous phase (MP5e), so that the vapour of the sheet becomes
+# the continuous phase of its cells (up to 99 % vapour, CV2).
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/venturi_delft.su2"
+wedge = 2.0
+
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+pressure = 93301.0
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[two_fluid]
+surface_tension = 0.0728
+lift = "none"
+wall_lubrication = "none"
+initial = 0.0
+
+[two_fluid.turbulence]
+bubble_induced = "ma2017"
+dispersed = "liquid"
+
+[two_fluid.blending]
+liquid_diameter = 1.0e-4
+
+[two_fluid.gas]
+name = "vapour"
+density = 0.02
+viscosity = 1.0e-5
+diameter = 1.0e-4
+
+[two_fluid.inflow.inlet]
+alpha = 0.0
+
+[two_fluid.energy]
+liquid_specific_heat = 4182.0
+liquid_conductivity = 0.6
+initial_temperature = 293.15
+inflow_temperature = { inlet = 293.15 }
+
+[two_fluid.energy.phase.vapour]
+specific_heat = 1900.0
+conductivity = 0.019
+density = "if97"
+
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = 2339.0
+nuclei_density = 1.0e12
+nucleus_diameter = 2.0e-6
+maximum_diameter = 1.0e-4
+
+[tables.ramp]
+x = [0.0, 5.0e-3]
+y = [0.0, 1.0]
+
+[boundary.inlet]
+type = "velocity-inlet"
+velocity = ["1.5 * ramp(t)", 0.0, 0.0]
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 93301.0
+[boundary.wall]
+type = "wall"
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-5
+log_every = 200
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-5
+steps = 4000
+
+[output]
+fields_interval = 5.0e-4
+
+[[output.probes]]
+name = "throat"                  # just behind the throat edge, at the wall
+point = [0.002, 0.0085, 0.0]
+
+[[output.probes]]
+name = "upstream"                # in the inlet pipe
+point = [-0.1, 0.0, 0.0]
+
+[verification]
+require_convergence = false

@@ -26,14 +26,29 @@
 //! integrated at the frozen pressure ([`step`]: the diameter moves by
 //! 2 Ṙ Δt, the nuclei first fill to d₀), so a step of any size follows the
 //! bubble's growth exactly and Γ is the vapour of that step. Its
-//! derivative −∂Γ/∂p ≥ 0 goes onto the diagonal of the pressure equation (the
+//! slope −∂Γ/∂p ≥ 0 goes onto the diagonal of the pressure equation (the
 //! continuity source Γ (1/ρ_v − 1/ρ_l) implicit in p, as Senocak & Shyy
-//! 2002 in the one-fluid form), with |Δ| at least `dp_min`. Bounds: one
-//! step makes vapour until [`VAPOUR_MAX`] at most (the liquid momentum of
-//! a cell without liquid has no row; sheet cavities wait for the blending
-//! of the continuous phase, CV2) and condenses
-//! at most the vapour above `floor`; a bound that acts makes the rate
-//! independent of p (no diagonal).
+//! 2002 in the one-fluid form). The slope is the chord |Γ|/|Δ| through
+//! Γ = 0 at p = p_v (the source linearisation of Patankar 1980, section
+//! 7.2), at least the tangent with |Δ| at least `dp_min`: the tangent of
+//! Γ ∝ √|Δ| is half the chord, and Newton's step with it takes a cell
+//! near p_v from Δ to −Δ, so the outer iterations of a cavity swung
+//! between growth and collapse without converging (CV1: the continuity
+//! of every outer iteration stayed at 5e-4 to 2e-3 of the throughflow);
+//! the chord takes it to p_v ([`CHORD_DP_MIN`]). Bounds: one
+//! step makes vapour until `alpha_max` at most ([`VAPOUR_MAX`] by default:
+//! the liquid momentum of a cell without liquid has no row; with the
+//! blending of the continuous phase a sheet cavity fills its cells to
+//! [`VAPOUR_MAX_BLENDED`], CV2) and condenses at most the vapour above
+//! `floor`; a bound that acts makes the rate independent of p (no
+//! diagonal).
+//!
+//! **After the pressure correction** ([`corrected`]): the pressure
+//! equation holds the rate linear in the correction p′, Γ − s p′ with the
+//! slope s;
+//! the vapour, the continuity source and the heat of the step take that
+//! rate, so the fluxes and the fractions carry the same volume in every
+//! outer iteration, also when the iterations stop at their cap (CV2).
 //!
 //! **Vapour pressure**: a number, or p_sat(T_l) of IF97 from the liquid's
 //! temperature, so that the heat the vapour takes lowers p_v (the thermal
@@ -51,11 +66,24 @@ pub const VAPOUR_PRESSURE_CONSTANT: u32 = 0;
 /// The vapour pressure is p_sat(T_l) of IAPWS-IF97.
 pub const VAPOUR_PRESSURE_WATER: u32 = 1;
 
-/// The largest vapour fraction the rate makes in a cell: the liquid keeps
-/// at least a tenth of the cell.
+/// The largest vapour fraction the rate makes in a cell by default: the
+/// liquid keeps at least a tenth of the cell.
 pub const VAPOUR_MAX: f64 = 0.9;
 
+/// The default largest vapour fraction with the blending of the
+/// continuous phase (MP5e): the vapour becomes the continuous phase of a
+/// sheet cavity and the liquid keeps a hundredth (CV2).
+pub const VAPOUR_MAX_BLENDED: f64 = 0.99;
+
 const PI: f64 = core::f64::consts::PI;
+
+/// The smallest |p_v − p| (Pa) of the chord slope: a cell of a cavity sits
+/// within a few pascals of p_v, where the chord |Γ|/|Δ| of Γ ∝ √|Δ| is
+/// steep; floored at `dp_min` (10 Pa) the slope fell below the chord there
+/// and Newton's step swung such cells between growth and collapse (the
+/// cloud of the slot orifice, p − p_v = ±4 Pa from one outer iteration to
+/// the next, CV2).
+pub const CHORD_DP_MIN: f64 = 1e-3;
 
 /// The constants of cavitation (shared by the CPU and the GPU: `repr(C)`).
 #[repr(C)]
@@ -77,6 +105,8 @@ pub struct CavitationConst {
     pub dp_min: f64,
     /// The bubbles per volume (1/m³) at the inflows and at the start.
     pub n0: f64,
+    /// The largest vapour fraction the rate makes in a cell.
+    pub alpha_max: f64,
 }
 
 /// The vapour pressure (Pa) at the liquid temperature `t_l` (K).
@@ -125,7 +155,8 @@ pub fn size(c: &CavitationConst, alpha: f64, n: f64) -> (f64, f64) {
 pub struct Rate {
     /// Vapour made per volume (kg/(m³ s)); negative: condensed.
     pub gamma: f64,
-    /// −∂Γ/∂p (kg/(m³ s Pa)), 0 where a bound acts.
+    /// The slope −∂Γ/∂p of the pressure equation (kg/(m³ s Pa)): the
+    /// chord |Γ|/|p_v − p|, at least the tangent; 0 where a bound acts.
     pub dgdp: f64,
     /// The interfacial area per volume (1/m).
     pub area: f64,
@@ -193,11 +224,13 @@ pub fn rate(
     let a = alpha.max(0.0);
     let (an, da) = step(c, a, n, u, dt);
     let mut gamma = rho_v * (an - a) / dt;
-    // ∂Γ/∂|Δ| = ρ_v/Δt ∂α/∂|u| · |u|/(2 |Δ|), |Δ| at least dp_min
-    let mut dgdp =
+    // the tangent ∂Γ/∂|Δ| = ρ_v/Δt ∂α/∂|u| · |u|/(2 |Δ|), |Δ| at least
+    // dp_min, and the chord |Γ|/|Δ|: the larger
+    let tangent =
         rho_v / dt * da * sqrt(2.0 / (3.0 * rho_l)) / (2.0 * sqrt(delta.abs().max(c.dp_min)));
-    let up = (alpha_l - (1.0 - VAPOUR_MAX)).max(0.0) * rho_v / dt;
-    let down = -(alpha - c.floor).max(0.0) * rho_v / dt;
+    let chord = gamma.abs() / delta.abs().max(CHORD_DP_MIN);
+    let mut dgdp = tangent.max(chord);
+    let (down, up) = bounds(c, alpha, alpha_l, rho_v, dt);
     if gamma > up {
         gamma = up;
         dgdp = 0.0;
@@ -211,6 +244,32 @@ pub fn rate(
         area,
         d,
     }
+}
+
+/// The bounds (down ≤ 0 ≤ up) of the rate of one step: the vapour above
+/// `floor` condenses at most, the vapour grows until `alpha_max` at most.
+#[inline(always)]
+pub fn bounds(c: &CavitationConst, alpha: f64, alpha_l: f64, rho_v: f64, dt: f64) -> (f64, f64) {
+    let up = (alpha_l - (1.0 - c.alpha_max)).max(0.0) * rho_v / dt;
+    let down = -(alpha - c.floor).max(0.0) * rho_v / dt;
+    (down, up)
+}
+
+/// The rate `r` after the pressure correction `dp` (Pa) of the solver:
+/// Γ − s p′ with the slope s of [`Rate::dgdp`], the rate the pressure
+/// equation held (linear in p′), within the [`bounds`] of the step.
+#[inline(always)]
+pub fn corrected(
+    c: &CavitationConst,
+    r: &Rate,
+    dp: f64,
+    alpha: f64,
+    alpha_l: f64,
+    rho_v: f64,
+    dt: f64,
+) -> f64 {
+    let (down, up) = bounds(c, alpha.max(0.0), alpha_l, rho_v, dt);
+    (r.gamma - r.dgdp * dp).max(down).min(up)
 }
 
 /// The heat sources of the liquid and the vapour (W/m³ and W/(m³ K)) of
@@ -258,6 +317,7 @@ mod tests {
             floor: 0.0,
             dp_min: 10.0,
             n0: 1e10,
+            alpha_max: VAPOUR_MAX,
         }
     }
 
@@ -294,15 +354,25 @@ mod tests {
         );
         let s = rate(&c, 2339.0 + 1e4, 2339.0, a, 1.0 - a, 1e10, rv, rl, 1e-9);
         assert!((s.gamma + exact).abs() < 1e-3 * exact);
-        // the derivative against a finite difference
-        for (p, dt) in [(p, 1e-5), (2339.0 + 1e4, 1e-6)] {
+        // the slope: the chord |Γ|/|Δ|, twice the tangent of a short step
+        // (Γ ∝ √|Δ|), against a finite difference
+        for (p, dt) in [(p, 1e-9), (2339.0 + 1e4, 1e-9)] {
             let r = rate(&c, p, 2339.0, a, 1.0 - a, 1e10, rv, rl, dt);
+            assert!((r.dgdp - r.gamma.abs() / 1e4).abs() < 1e-12 * r.dgdp);
             let h = 1e-2;
             let up = rate(&c, p + h, 2339.0, a, 1.0 - a, 1e10, rv, rl, dt).gamma;
             let dn = rate(&c, p - h, 2339.0, a, 1.0 - a, 1e10, rv, rl, dt).gamma;
             let fd = -(up - dn) / (2.0 * h);
-            assert!((r.dgdp - fd).abs() < 1e-5 * fd, "{} {fd}", r.dgdp);
+            assert!((r.dgdp - 2.0 * fd).abs() < 1e-3 * fd, "{} {fd}", r.dgdp);
         }
+        // near p_v (within dp_min) still the chord
+        let r = rate(&c, 2339.0 - 4.0, 2339.0, a, 1.0 - a, 1e10, rv, rl, 1e-9);
+        assert!((r.dgdp - r.gamma.abs() / 4.0).abs() < 1e-12 * r.dgdp);
+        // at p_v itself (no rate) the tangent with |Δ| = dp_min
+        let r = rate(&c, 2339.0, 2339.0, a, 1.0 - a, 1e10, rv, rl, 1e-9);
+        let tangent = rv / 1e-9 * 1e10 * PI * 2.5e-9 * 1e-9 * (2.0 / (3.0 * rl)).sqrt()
+            / (2.0 * c.dp_min.sqrt());
+        assert!(r.gamma.abs() < 1e-9 && (r.dgdp / tangent - 1.0).abs() < 1e-6, "{r:?}");
     }
 
     #[test]
@@ -342,6 +412,40 @@ mod tests {
         let f = CavitationConst { floor: 0.01, ..c };
         let r = rate(&f, 1e9, 2339.0, 0.5, 0.5, 1e14, 0.0173, 998.0, 1.0);
         assert!((r.gamma + 0.49 * 0.0173).abs() < 1e-15);
+        // with the blending: up to VAPOUR_MAX_BLENDED
+        let b = CavitationConst {
+            alpha_max: VAPOUR_MAX_BLENDED,
+            ..c
+        };
+        let r = rate(&b, -1e9, 2339.0, 0.5, 0.5, 1e14, 0.0173, 998.0, 1.0);
+        assert!((r.gamma - (VAPOUR_MAX_BLENDED - 0.5) * 0.0173).abs() < 1e-15);
+    }
+
+    #[test]
+    fn rate_after_the_pressure_correction() {
+        // Γ − s p′ with the chord s: zero where the correction brings the
+        // pressure to p_v, the rate of the new pressure where it brings it
+        // halfway for Γ ∝ √|Δ| (within 1/(2 + √2) of the change), and always
+        // within the bounds of the step
+        let c = water();
+        let (rv, rl, dt) = (0.0173, 998.0, 1e-9);
+        let a = 1e10 * PI * 5e-5_f64.powi(3) / 6.0;
+        for p in [2339.0 - 3e3, 2339.0 + 2e3] {
+            let r = rate(&c, p, 2339.0, a, 1.0 - a, 1e10, rv, rl, dt);
+            let g = corrected(&c, &r, 2339.0 - p, a, 1.0 - a, rv, dt);
+            assert!(g.abs() < 1e-12 * r.gamma.abs(), "{g}");
+            // a correction of 1 %: the chord is the secant through p_v
+            let dp = 0.01 * (2339.0 - p);
+            let g = corrected(&c, &r, dp, a, 1.0 - a, rv, dt);
+            let exact = rate(&c, p + dp, 2339.0, a, 1.0 - a, 1e10, rv, rl, dt).gamma;
+            assert!((g - exact).abs() < 0.006 * exact.abs(), "{g} {exact}");
+            // a large correction stays within the bounds
+            let (down, up) = bounds(&c, a, 1.0 - a, rv, dt);
+            for dp in [-1e12, 1e12] {
+                let g = corrected(&c, &r, dp, a, 1.0 - a, rv, dt);
+                assert!((down..=up).contains(&g), "{g}");
+            }
+        }
     }
 
     #[test]

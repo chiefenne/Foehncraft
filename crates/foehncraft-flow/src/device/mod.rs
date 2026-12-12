@@ -1030,6 +1030,10 @@ pub enum EnergyOp {
     /// the liquid, the temperatures `t_l`, `t_d` in place, from `cap_l`,
     /// `rho_l`, `u_l`, `cap_d`, `alpha_d`, `u_d`.
     Exchange,
+    /// Per cell: the volume source after the pressure correction `dp`,
+    /// `dalpha` −= α ψ p′/(ρ Δt) and `src` likewise, from `alpha`, `psi`,
+    /// `rho` (CV2).
+    Correct,
 }
 
 /// The buffers of [`FlowDevice::two_fluid_energy`]: those of the
@@ -1069,6 +1073,8 @@ pub struct EnergyBufs {
     pub cap_d: Vec<Buf>,
     pub alpha_d: Vec<Buf>,
     pub u_d: Vec<Buf3>,
+    /// The pressure correction p′ of the solver (`Correct`).
+    pub dp: Option<Buf>,
 }
 
 /// The operations of cavitation in the two-fluid model (step 36, CV1):
@@ -1089,6 +1095,10 @@ pub enum CavitationOp {
     /// `number_new` from `number`, the face flux `flux` and the boundary
     /// values `inflow`, over `dt` of the constants.
     Number,
+    /// Per cell: the rate after the pressure correction `dp` → `gamma`,
+    /// `dalpha`, the heat sources, and `src` by the change of the rate,
+    /// from the inputs of `Rate` (CV2).
+    Correct,
 }
 
 /// The buffers of [`FlowDevice::two_fluid_cavitation`]: those of the
@@ -1118,6 +1128,7 @@ pub struct CavitationBufs {
     pub qsp: Option<Buf>,
     pub qsu_l: Option<Buf>,
     pub qsp_l: Option<Buf>,
+    pub dp: Option<Buf>,
 }
 
 /// The constants of [`FlowDevice::two_fluid_cavitation`].

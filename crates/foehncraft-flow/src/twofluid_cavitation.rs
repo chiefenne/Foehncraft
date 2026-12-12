@@ -75,6 +75,11 @@ pub struct CavitationSection {
     /// The vapour fraction that condensation leaves in a cell (default 0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub condensation_floor: Option<f64>,
+    /// The largest vapour fraction that the rate makes in a cell (default
+    /// 0.9; 0.99 with `[two_fluid.blending]`, where the vapour of a sheet
+    /// cavity becomes the continuous phase).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vapour_max: Option<f64>,
 }
 
 /// The totals of cavitation per step.
@@ -241,6 +246,14 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             ),
         ));
     }
+    if let Some(m) = c.vapour_max
+        && !(m > 0.0 && m < 1.0)
+    {
+        return Err(cfg(
+            "two_fluid.cavitation.vapour_max",
+            format!("[two_fluid.cavitation] vapour_max {m} must be in (0, 1)"),
+        ));
+    }
     if let Some(f) = c.condensation_floor
         && !(0.0..1.0).contains(&f)
     {
@@ -291,6 +304,11 @@ pub(super) fn attach(
         floor: c.condensation_floor.unwrap_or(0.0),
         dp_min: 10.0,
         n0: c.nuclei_density,
+        alpha_max: c.vapour_max.unwrap_or(if case.two_fluid.blending.is_some() {
+            kc::VAPOUR_MAX_BLENDED
+        } else {
+            kc::VAPOUR_MAX
+        }),
     };
     let (nc, nf, ni) = (fl.disc.n_cells, fl.disc.n_faces, fl.disc.n_interior);
     let nb = nf - ni;
@@ -397,6 +415,48 @@ pub(super) fn rate(fl: &mut Flow, tf: &TwoFluid, en: &Energy, cav: &Cav, dt: f64
             dalpha: Some(cav.dalpha),
             diag: Some(cav.diag),
             diam: Some(cav.diam),
+            src: Some(en.src),
+            qsu: Some(b.qsu_g),
+            qsp: Some(b.qsp_g),
+            qsu_l: Some(b.qsu_l),
+            qsp_l: Some(b.qsp_l),
+            ..Default::default()
+        },
+        &consts(en, cav, dt),
+    )
+}
+
+/// Step (2), after the pressure solve and before the pressure moves: the
+/// rate that the pressure equation held, Γ − (−∂Γ/∂p) p′ with the
+/// correction `pc`, into the vapour of the step, the continuity source and
+/// the heat sources (CV2).
+pub(super) fn correct(
+    fl: &mut Flow,
+    tf: &TwoFluid,
+    en: &Energy,
+    cav: &Cav,
+    pc: Buf,
+    dt: f64,
+) -> Result<()> {
+    let Some((_, b)) = en.pc else {
+        return Ok(());
+    };
+    let h = &en.disp[cav.phase];
+    fl.dev.two_fluid_cavitation(
+        CavitationOp::Correct,
+        &CavitationBufs {
+            p: Some(fl.f.p),
+            p_base: Some(en.p_base),
+            alpha: Some(tf.disp[cav.phase].ph.alpha),
+            alpha_l: Some(tf.liq.alpha),
+            t: Some(h.t),
+            t_l: Some(en.liquid.t),
+            rho: Some(h.rho),
+            rho_l: Some(en.liquid.rho),
+            number: Some(cav.number),
+            dp: Some(pc),
+            gamma: Some(b.gamma),
+            dalpha: Some(cav.dalpha),
             src: Some(en.src),
             qsu: Some(b.qsu_g),
             qsp: Some(b.qsp_g),

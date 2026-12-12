@@ -926,6 +926,46 @@ pub(super) fn storage(fl: &mut Flow, tf: &mut TwoFluid, val: Buf, dt: f64) -> Re
     Ok(())
 }
 
+/// Step (2), after the pressure solve and before the pressure moves: the
+/// volume sources of the densities and the rate of cavitation linear in
+/// the correction `pc`, as the diagonal of the pressure equation held them
+/// (CV2). The fractions then take the volume that the corrected fluxes
+/// carry, so the volume account of the step closes to the tolerance of the
+/// pressure solve, also when the outer iterations stop at their cap.
+pub(super) fn correct(fl: &mut Flow, tf: &mut TwoFluid, pc: Buf, dt: f64) -> Result<()> {
+    let Some(en) = tf.energy.as_deref() else {
+        return Ok(());
+    };
+    if !en.compressible {
+        return Ok(());
+    }
+    let k = consts(tf, en, dt);
+    let list = compressible_phases(fl, tf, en);
+    let dev = fl.dev.as_mut();
+    for (h, alpha, _, _, _) in list {
+        dev.two_fluid_energy(
+            EnergyOp::Correct,
+            &EnergyBufs {
+                alpha: Some(alpha),
+                psi: Some(h.psi),
+                rho: Some(h.rho),
+                dalpha: Some(h.dalpha),
+                src: Some(en.src),
+                dp: Some(pc),
+                ..Default::default()
+            },
+            &EnergyConsts {
+                phase: h.c,
+                ..k.clone()
+            },
+        )?;
+    }
+    if let Some(c) = &en.cav {
+        cavitation::correct(fl, tf, en, c, pc, dt)?;
+    }
+    Ok(())
+}
+
 /// Step (3): the temperature equations of all phases over `dt` with the
 /// final fluxes of the step, then the heat exchange of every cell.
 pub(super) fn energy(fl: &mut Flow, tf: &mut TwoFluid, dt: f64) -> Result<()> {
