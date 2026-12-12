@@ -3566,6 +3566,31 @@ gaps = [
 ]
 
 [[feature]]
+id = "chemistry.flamelet_heat_loss"
+area = "Flow models"
+title = "Flamelet tables with heat-loss levels from burner-stabilised flamelets and the enthalpy deficit of cooled walls; ammonia and ammonia-hydrogen flamelets and tables (stages F1, F2)"
+switch = "[table] heat_loss, burner_flux_ratios, floor_temperature; [chemistry] enthalpy_deficit"
+decisions = ["D360", "D364", "D435"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/table.rs::heat_loss_levels_blend_burner_states_and_fade", what = "level 0 is the adiabatic node bit for bit, a burner state sits at the level of its own enthalpy with its temperature to 1e-3 K, the sources are linear in eta between the states and fade linearly to zero at eta = 1 past the coolest one, the enthalpy of every level is h_ad - eta (h_ad - h(Y, T_floor)) to 1e-12, eta = 1 reaches the floor temperature" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/table.rs::heat_loss_level_inverts_the_enthalpy", what = "the level read for an enthalpy deficit inverts the table's enthalpy exactly between the levels, clamps past the last one and counts it, and a gain reads eta = 0" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/table.rs::heat_loss_keys_are_checked", what = "levels that do not start at 0 or ascend to at most 1, burner flux ratios without levels or outside (0, 1) or not descending, and a floor below 100 K end in CHM001" },
+  { kind = "reference-data", run = "foehn chemistry flamelet examples/cases/chemistry/flamelet_ammonia_air_konnov.toml", doc = "docs/gallery/species.md#flamelet-heat-loss-f1", what = "the stoichiometric ammonia-air flame of konnov-nh3, mixture-averaged, 298 K, 1 atm: 7.38 cm/s against the measured 6 to 7 cm/s (review Energies 18 (2025) 6000, CC BY; band 5 to 8 cm/s); judged by its [flamelet.check] and tools/check/flamelet_heat_loss.py" },
+  { kind = "reference-data", run = "foehn chemistry flamelet examples/cases/chemistry/flamelet_ammonia_hydrogen_air_konnov.toml", doc = "docs/gallery/species.md#flamelet-heat-loss-f1", what = "60 % ammonia and 40 % hydrogen in air at phi 1: 28.1 cm/s against about 35 cm/s (Ichikawa et al. as quoted in the same review; band +-20 %, at its lower edge)" },
+  { kind = "consistency", run = "foehn chemistry table examples/cases/chemistry/table_hydrogen_heat_loss_konnov.toml", doc = "docs/cases/chemistry.md#table-cases", what = "the lean hydrogen table with eight levels: every burner flamelet colder than the one of the next higher flux (phi 0.5: 1644 K free, 1248 K at 0.07 rho_u S_L), the largest source of C and heat release fall from each level to the next and vanish at eta = 1, the eta = 0 level equals the table built without levels bit for bit; judged by tools/check/flamelet_heat_loss.py" },
+  { kind = "consistency", case = "slot_flame_hydrogen_cooled_wall", what = "the laminar lean hydrogen slot flame beside a wall at 350 K, 3000 iterations: the heat the table link gives the deficit (-0.8809 W) equals the ledger's conduction through the cooled walls (0.8807 W) within 1e-3 (2e-4), the deficit out through the outlet (-0.8002 W) equals the walls plus the heat conducted across the inlets within 5 % (+2.2 %), held cells -3.6 % of the reaction heat (band 5 %), the burnt gas at the wall end of the outlet 1246 K below the axis (band 100 K); reading the same table without the deficit gives the same outlet as the adiabatic table; judged by tools/check/flamelet_heat_loss.py" },
+  { kind = "consistency", case = "slot_flame_ammonia_hydrogen_cooled_wall", what = "NH3_TOML_TEXT" },
+]
+gaps = [
+  "the deficit diffuses with lambda/c_p while the ledger conducts the temperature the table holds: the two closures of the first law differ by a few per cent (+2.2 % of the wall heat in the hydrogen flame); the 5 % band was set after the first run with burner flamelets (0.2 % with the first, frozen-composition levels, whose rates rose with the loss and were dropped)",
+  "the burner flamelets reach about eta 0.3; past them the composition is frozen and the sources fade linearly to zero at eta = 1, a model of quenching, not a flamelet",
+  "the turbulent flame speed closure ignores the levels; radiation and the interfaces of conjugate heat transfer do not feed the deficit; diffusion tables get only the frozen, faded levels",
+  "the 60/40 ammonia-hydrogen flamelet is 20 % below the measured speed (konnov-nh3, mixture-averaged); no measured comparison of the cooled flames (model demonstrations); laminar, one mesh; the steady slot flames stall above their residual targets (LIM003)",
+  "the ammonia-hydrogen table takes 31 minutes and is not built in CI; its slot flame runs only in the check script",
+]
+
+[[feature]]
 id = "parallel.flow-models-ranks"
 area = "Backends and interfaces"
 title = "Turbulence, energy, scalars, transient runs and the coupled solver on several ranks, bitwise one rank (MPI step W5 part 2)"

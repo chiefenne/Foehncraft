@@ -452,3 +452,29 @@ ignition 7.8 cm, exit peak 2697 K at 2.0 cm (−9.6 %), H₂O peak 0.47. Gaps:
 compressibility corrections of the turbulence model, the
 supersonic lifted flame of Cheng et al. (1994), a hydrogen explosion in a
 closed vessel (V12).
+
+**F1, heat-loss levels of flamelet tables, and F2, ammonia (2026-12-12,
+branch `flamelet-heat-loss-ammonia`; D360, D364, D435).** `[table]
+heat_loss` gives a premixed table a sixth axis η, the share of the
+sensible enthalpy above a floor temperature that a state has lost. The
+states come from burner-stabilised flamelets at 0.7 to 0.07 of ρ_u S_L
+(`burner_flux_ratios`; van Oijen & de Goey 2000), linear in η between
+them at each progress; past the coolest one (about η 0.3) the
+composition freezes and the sources fade to zero at η = 1. The first
+version kept the adiabatic composition at every level and took the
+rates of the mechanism at the cooled state: the hot radicals made the
+rates rise with the loss (40 times the adiabatic peak at the wall
+temperature), and it was dropped. `[chemistry] enthalpy_deficit`
+carries ψ, fed by the heat the walls of the energy equation take; the
+cells read the level whose enthalpy lies ψ below the adiabatic one. The
+η = 0 level equals the table without levels bit for bit. Lean hydrogen
+slot flame beside a wall at 350 K: the walls' heat in ψ equals the
+ledger's conduction to 2e-4, ψ out matches walls and inlets within
+2.2 % (band 5 %, set after the first run with burner flamelets), held
+cells −3.6 %. Ammonia (konnov-nh3): NH₃–air 7.38 cm/s (measured 6 to
+7), 60/40 NH₃–H₂ 28.1 cm/s (measured about 35); its table φ 0.8 to 1.2
+with levels and NO (31 minutes) and its cooled slot flame
+NH3_REQ_TEXT. Gaps: the flame speed closure ignores the levels,
+radiation and conjugate interfaces do not feed ψ, non-adiabatic
+counterflow flamelets for diffusion tables, unsteady flamelets, H
+cross-diffusion, the blend's speed 20 % low.

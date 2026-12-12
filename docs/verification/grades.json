@@ -2688,6 +2688,22 @@
    "range": {}
   },
   {
+   "id": "chemistry.flamelet_heat_loss",
+   "title": "Flamelet tables with heat-loss levels from burner-stabilised flamelets and the enthalpy deficit of cooled walls; ammonia and ammonia-hydrogen flamelets and tables (stages F1, F2)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "the deficit diffuses with lambda/c_p while the ledger conducts the temperature the table holds: the two closures of the first law differ by a few per cent (+2.2 % of the wall heat in the hydrogen flame); the 5 % band was set after the first run with burner flamelets (0.2 % with the first, frozen-composition levels, whose rates rose with the loss and were dropped)",
+    "the burner flamelets reach about eta 0.3; past them the composition is frozen and the sources fade linearly to zero at eta = 1, a model of quenching, not a flamelet",
+    "the turbulent flame speed closure ignores the levels; radiation and the interfaces of conjugate heat transfer do not feed the deficit; diffusion tables get only the frozen, faded levels",
+    "the 60/40 ammonia-hydrogen flamelet is 20 % below the measured speed (konnov-nh3, mixture-averaged); no measured comparison of the cooled flames (model demonstrations); laminar, one mesh; the steady slot flames stall above their residual targets (LIM003)",
+    "the ammonia-hydrogen table takes 31 minutes and is not built in CI; its slot flame runs only in the check script"
+   ],
+   "range": {}
+  },
+  {
    "id": "parallel.flow-models-ranks",
    "title": "Turbulence, energy, scalars, transient runs and the coupled solver on several ranks, bitwise one rank (MPI step W5 part 2)",
    "grade": "partial",
