@@ -4132,8 +4132,16 @@ fn run_one<F: FnMut(&str)>(
         f.flush()?;
     }
     // a porous Nusselt table held at the end of its range (POR004)
-    if let Some(pm) = fl.scalars.as_ref().and_then(|s| s.porous_matrix())
-        .or_else(|| fl.cht.as_deref().and_then(|c| c.fe.scalars.as_ref()).and_then(|s| s.porous_matrix()))
+    if let Some(pm) = fl
+        .scalars
+        .as_ref()
+        .and_then(|s| s.porous_matrix())
+        .or_else(|| {
+            fl.cht
+                .as_deref()
+                .and_then(|c| c.fe.scalars.as_ref())
+                .and_then(|s| s.porous_matrix())
+        })
         && pm.table_outside.0 > 0
     {
         let (o, a, lo, hi) = pm.table_outside;

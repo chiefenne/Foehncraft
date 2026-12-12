@@ -901,14 +901,22 @@ pub(crate) fn restart_part(
     let Some((sc, dev)) = energy_fields(fl) else {
         return Ok(None);
     };
-    let Some(st) = sc
-        .states(dev)?
-        .into_iter()
-        .find(|s| s.name == crate::energy::FIELD)
-    else {
+    let states = sc.states(dev)?;
+    // the matrix of porous regions (porous plan PM3)
+    let matrix = states
+        .iter()
+        .find(|s| s.name == crate::porous_energy::FIELD)
+        .cloned();
+    let Some(st) = states.into_iter().find(|s| s.name == crate::energy::FIELD) else {
         return Ok(None);
     };
+    let (matrix, matrix_old) = match matrix {
+        Some(m) => (Some(m.phi), m.old),
+        None => (None, None),
+    };
     Ok(Some(crate::restart::ChtRestart {
+        matrix,
+        matrix_old,
         cell_id,
         t: st.phi,
         t_old: st.old,
@@ -973,8 +981,20 @@ pub(crate) fn load_restart(
         psi: r.psi.as_deref().map(remap),
         wall: None,
     };
+    let mut states = vec![st];
+    // the matrix of porous regions (porous plan PM3); an older file without
+    // it leaves the matrix at its start values
+    if let Some(m) = &r.matrix {
+        states.push(crate::scalar::ScalarState {
+            name: crate::porous_energy::FIELD.into(),
+            phi: remap(m),
+            old: r.matrix_old.as_deref().map(remap),
+            psi: None,
+            wall: None,
+        });
+    }
     if let Some((sc, dev)) = energy_fields(fl) {
-        sc.load(dev, &[st])?;
+        sc.load(dev, &states)?;
     }
     // μ(T) as the energy last passed it to the flow (else the first
     // momentum solve would take the viscosity of the case temperature)

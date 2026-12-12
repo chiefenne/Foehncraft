@@ -129,7 +129,7 @@ heat_flux = 0.0
 [time]
 scheme = "bdf2"
 time_step = 0.1
-end_time = 3000.0
+end_time = 6000.0
 
 [solver]
 outer_iterations = 10
@@ -140,5 +140,5 @@ require_convergence = false
 
 [output]
 wall_csv = false
-fields_times = [800.0, 1600.0, 3000.0]
+fields_times = [1500.0, 3000.0, 6000.0]
 lines = [{ name = "axis", from = [0.21, 0.21, 0.0], to = [0.21, 0.21, 1.35], points = 271 }]

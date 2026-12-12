@@ -344,8 +344,7 @@ impl NuTable {
     pub fn read(path: &str) -> std::result::Result<Self, String> {
         let text = std::fs::read_to_string(path)
             .map_err(|e| format!("table \"{path}\" cannot be read: {e}"))?;
-        let t: Self =
-            toml::from_str(&text).map_err(|e| format!("table \"{path}\": {e}"))?;
+        let t: Self = toml::from_str(&text).map_err(|e| format!("table \"{path}\": {e}"))?;
         t.check().map_err(|m| format!("table \"{path}\": {m}"))?;
         Ok(t)
     }
@@ -692,8 +691,7 @@ impl PorousSection {
                 ];
                 if given.iter().filter(|&&g| g).count() > 1 {
                     return Err(
-                        "give one of heat_transfer_coefficient, honeycomb nusselt and table"
-                            .into(),
+                        "give one of heat_transfer_coefficient, honeycomb nusselt and table".into(),
                     );
                 }
                 if h.development.is_some() && (h.length.is_none() || given.iter().any(|&g| g)) {

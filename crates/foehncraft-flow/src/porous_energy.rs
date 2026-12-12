@@ -201,15 +201,16 @@ pub struct Storage {
     /// The depth of the thermocline (the matrix half way between cold and
     /// hot) from the hot end along the first axis (m).
     pub front: f64,
-    /// Its thickness, from 90 % to 10 % of the way (m); zero where the
-    /// profile does not cross both.
+    /// Its thickness, from 90 % to 10 % of the way (m), clipped to the
+    /// region: from the hot end while that is below 90 %, to the cold end
+    /// while that is above 10 %; zero for a matrix above 90 % everywhere.
     pub thickness: f64,
     /// The length of the region along its first axis (m).
     pub length: f64,
 }
 
 /// The depth of θ = 0.5 from the hot end and the distance between θ = 0.9
-/// and θ = 0.1, of the slab profile `slabs` = (s, θ) rising in s, over a
+/// and θ = 0.1 (clipped to the region), of the slab profile `slabs` = (s, θ) rising in s, over a
 /// region from `start` with `length` along s. The hot end is the end
 /// with the larger θ; a profile above (below) one half everywhere has its
 /// front at the cold (hot) end.
@@ -242,9 +243,11 @@ pub fn thermocline(slabs: &[(f64, f64)], start: f64, length: f64) -> (f64, f64) 
         None
     };
     let front = cross(0.5).unwrap_or(length);
-    let thickness = match (cross(0.9), cross(0.1)) {
-        (Some(a), Some(b)) if prof[0].1 >= 0.9 => b - a,
-        _ => 0.0,
+    // clipped to the region: from the hot end while it is below 90 %, to
+    // the cold end while that is above 10 %
+    let thickness = match cross(0.9) {
+        Some(a) => cross(0.1).unwrap_or(length) - a,
+        None => 0.0,
     };
     (front, thickness)
 }
@@ -753,7 +756,6 @@ impl Matrix {
         }
     }
 
-
     /// True when the heat transfer coefficient of a region follows the
     /// flow (developing flow per brick or a Nusselt table, D273).
     pub fn needs_flow(&self) -> bool {
@@ -889,32 +891,39 @@ impl Matrix {
                 let s = s_of(r);
                 smin = smin.min(s);
                 smax = smax.max(s);
-                hsum += self.vol[r].cbrt();
+                // the cell's length along the axis: V over its cross
+                // section, Σ (n·e₁)² |S| / 2 (two end faces of a hexahedron)
+                hsum += if self.flow_area[r] > 0.0 {
+                    2.0 * self.vol[r] / self.flow_area[r]
+                } else {
+                    self.vol[r].cbrt()
+                };
             }
             if rows.is_empty() {
                 out.push(None);
                 continue;
             }
-            // slabs of about one cell size across the axis
-            let h = hsum / rows.len() as f64;
-            let nb = (((smax - smin) / h).round() as usize + 1).clamp(1, 100_000);
-            let width = ((smax - smin) / nb as f64).max(f64::MIN_POSITIVE);
+            // slabs of one cell length along the axis, centred on the cells
+            let h = (hsum / rows.len() as f64).max(f64::MIN_POSITIVE);
+            let range = smax - smin;
+            let nb = ((range / h).round() as usize + 1).clamp(1, 100_000);
+            let width = if nb > 1 { range / (nb - 1) as f64 } else { h };
             let (mut tv, mut vv) = (vec![0.0; nb], vec![0.0; nb]);
             for &r in &rows {
-                let b = (((s_of(r) - smin) / width) as usize).min(nb - 1);
+                let b = (((s_of(r) - smin) / width).round() as usize).min(nb - 1);
                 tv[b] += self.vol[r] * self.ts[r];
                 vv[b] += self.vol[r];
             }
             let slabs: Vec<(f64, f64)> = (0..nb)
                 .filter(|&b| vv[b] > 0.0)
                 .map(|b| {
-                    let s = smin + (b as f64 + 0.5) * width;
+                    let s = smin + b as f64 * width;
                     let theta = (tv[b] / vv[b] - st.cold) / (st.hot - st.cold);
                     (s, theta)
                 })
                 .collect();
-            let length = smax - smin + width;
-            let (front, thickness) = thermocline(&slabs, smin - 0.5 * width, length);
+            let length = range + h;
+            let (front, thickness) = thermocline(&slabs, smin - 0.5 * h, length);
             out.push(Some(Storage {
                 stored_heat: q,
                 utilisation: if qmax != 0.0 { q / qmax } else { 0.0 },
@@ -1458,6 +1467,30 @@ fn bicgstab(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_thermocline_of_a_linear_profile() {
+        // θ falls linearly from 1 at s = 0 to 0 at s = 1 (ten slabs)
+        let slabs: Vec<(f64, f64)> = (0..10)
+            .map(|i| {
+                let s = 0.05 + 0.1 * i as f64;
+                (s, 1.0 - s)
+            })
+            .collect();
+        let (f, t) = super::thermocline(&slabs, 0.0, 1.0);
+        assert!((f - 0.5).abs() < 1e-12 && (t - 0.8).abs() < 1e-12, "{f} {t}");
+        // the hot end at the top of s: the same from the other side
+        let rev: Vec<(f64, f64)> = slabs.iter().map(|&(s, th)| (1.0 - s, th)).rev().collect();
+        let (f2, t2) = super::thermocline(&rev, 0.0, 1.0);
+        assert!((f2 - f).abs() < 1e-12 && (t2 - t).abs() < 1e-12);
+        // a hot end below 90 % and a cold end above 10 %: clipped
+        let warm: Vec<(f64, f64)> = slabs.iter().map(|&(s, th)| (s, 0.15 + 0.7 * th)).collect();
+        let (_, t3) = super::thermocline(&warm, 0.0, 1.0);
+        assert!((t3 - 1.0).abs() < 1e-12, "{t3}");
+        // all charged: no front left
+        let hot: Vec<(f64, f64)> = slabs.iter().map(|&(s, _)| (s, 0.95)).collect();
+        assert_eq!(super::thermocline(&hot, 0.0, 1.0), (1.0, 0.0));
+    }
+
     use super::*;
 
     #[test]

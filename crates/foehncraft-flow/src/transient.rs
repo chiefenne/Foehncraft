@@ -1144,7 +1144,11 @@ impl Transient {
     ) -> Result<StepReport> {
         ensure!(dt > 0.0 && dt.is_finite(), "time step {dt} must be > 0");
         ensure!(
-            fl.cht.is_some() || fl.scalars.as_ref().is_some_and(|s| s.porous_matrix().is_some()),
+            fl.cht.is_some()
+                || fl
+                    .scalars
+                    .as_ref()
+                    .is_some_and(|s| s.porous_matrix().is_some()),
             "the energy-only step of the frozen flow needs a conjugate case or a porous matrix"
         );
         let second = !restart && self.scheme != TimeScheme::Bdf1 && self.clock.levels >= 1;
