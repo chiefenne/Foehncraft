@@ -2557,6 +2557,15 @@ fn run_one<F: FnMut(&str)>(
         }
         crate::statistics::FieldMoments::new(names, pairs, mesh.n_cells)
     });
+    // the spectra along the homogeneous directions (step 37, LES2)
+    let mut stat_spectra: Vec<crate::homogeneous::Spectra> = match stat_cfg.as_ref() {
+        Some(c) if c.spectra => c
+            .homogeneous
+            .iter()
+            .map(|&a| crate::homogeneous::Spectra::new(&geo.cell_centroid[..mesh.n_cells], a))
+            .collect::<Result<_>>()?,
+        _ => Vec::new(),
+    };
     let mut ledger = {
         let mut sol = out_sol!();
         // a state loaded on a deforming mesh (a restart from a file, the
@@ -3538,6 +3547,9 @@ fn run_one<F: FnMut(&str)>(
                     }
                 }
                 m.add(h, &x);
+            }
+            for sp in stat_spectra.iter_mut() {
+                sp.add(h, [&sol.u.x, &sol.u.y, &sol.u.z]);
             }
             if let Some(ser) = stat_series.as_mut() {
                 let here = moving.then(|| probes.relocated(mesh, geo));
@@ -4751,9 +4763,11 @@ fn run_one<F: FnMut(&str)>(
             s0,
             ser,
             stat_fields.as_ref(),
+            &stat_spectra,
             out,
             name,
             mesh,
+            geo,
             (tr.clock.step, tr.clock.time),
             lg,
             warnings,

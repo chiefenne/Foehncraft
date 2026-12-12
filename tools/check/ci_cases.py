@@ -144,6 +144,10 @@ FLOW = {
         "tmr_plate_sst_compressible",
     ],
     "long": [
+        # the Taylor-Green vortex at Re 1600 with the sigma model (step 37, LES1; three minutes)
+        "les_taylor_green_re1600",
+        # the channel LES at Re_tau 180 (step 37, LES2): its first 10 of 200 time units
+        "les_channel_re180",
         # a shock rolls up a cylinder of hydrogen (step 33, stage AS7; eight minutes)
         "hydrogen_bubble_shock",
         # the transonic diffuser with k-ω SST (step 33, stage AS8, check V4; twelve minutes)
@@ -245,6 +249,8 @@ ALLOWED_FAILURE = {
 # minutes on 4 threads) and the Spray A run (0.6 ms, about 30 minutes on 2
 # threads) run their first 0.1 ms there; the gallery has the whole runs.
 ARGS = {
+    # the channel LES (LES2): 200 of its 4000 steps; the statistics start at t = 5
+    F + "les_channel_re180.toml": ["--set", "time.end_time=10", "--set", "output.statistics.start=5"],
     F + "spray_g_g1.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_g_g1_grid_aligned.toml": ["--set", "time.end_time=1e-4"],
     F + "spray_g_g1_grid_turned.toml": ["--set", "time.end_time=1e-4"],

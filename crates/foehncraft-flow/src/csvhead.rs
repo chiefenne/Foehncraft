@@ -59,6 +59,8 @@ pub const UNITS: &[&str] = &[
     "deg",
     "m³/s",
     "rad/s",
+    "1/m",
+    "m³/s²",
 ];
 
 /// How the run that writes a table advances.
@@ -1121,6 +1123,60 @@ const STATISTICS_PHASE: &[Rule] = &[
     ("weight", "s", "Time in the bin", "statistics"),
 ];
 
+/// The profile over the homogeneous directions (step 37, LES2).
+const STATISTICS_PROFILE: &[Rule] = &[
+    ("x", "m", "x of the profile point", "index"),
+    ("y", "m", "y of the profile point", "index"),
+    ("z", "m", "z of the profile point", "index"),
+    ("cells", "-", "Cells averaged", "statistics"),
+    ("volume", "m³", "Volume averaged", "statistics"),
+    ("mean_velocity_*", "m/s", "Mean velocity {}", "statistics"),
+    (
+        "rms_velocity_*",
+        "m/s",
+        "RMS of the velocity {}",
+        "statistics",
+    ),
+    ("mean_pressure", "Pa", "Mean pressure", "statistics"),
+    ("rms_pressure", "Pa", "RMS of the pressure", "statistics"),
+    (
+        "mean_k",
+        "m²/s²",
+        "Mean turbulent kinetic energy",
+        "statistics",
+    ),
+    (
+        "rms_k",
+        "m²/s²",
+        "RMS of the turbulent kinetic energy",
+        "statistics",
+    ),
+    (
+        "covariance_velocity_*",
+        "",
+        "Covariance of the velocity {}",
+        "statistics",
+    ),
+    ("mean_*", "", "Mean of {}", "statistics"),
+    ("rms_*", "", "RMS of {}", "statistics"),
+];
+
+/// The energy spectra along a homogeneous direction (step 37, LES2).
+const STATISTICS_SPECTRA: &[Rule] = &[
+    ("wavenumber", "1/m", "Wavenumber", "index"),
+    ("E_uu", "m³/s²", "Energy spectrum of u", "statistics"),
+    ("E_vv", "m³/s²", "Energy spectrum of v", "statistics"),
+    ("E_ww", "m³/s²", "Energy spectrum of w", "statistics"),
+];
+
+/// The two-point correlations along a homogeneous direction (LES2).
+const STATISTICS_CORRELATION: &[Rule] = &[
+    ("separation", "m", "Separation", "index"),
+    ("R_uu", "-", "Two-point correlation of u", "statistics"),
+    ("R_vv", "-", "Two-point correlation of v", "statistics"),
+    ("R_ww", "-", "Two-point correlation of w", "statistics"),
+];
+
 const CYCLE_COUPLING: &[Rule] = &[
     ("update", "", "Update", "index"),
     ("time", "s", "End of the fluid phase", "time"),
@@ -1378,6 +1434,9 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "statistics" => vec![STATISTICS],
         // the phase means of every series of the run's tables
         "statistics_phase" => vec![STATISTICS_PHASE, FORCES, PROBES, DATUMS, HEAT, RESIDUALS],
+        "statistics_profile" => vec![STATISTICS_PROFILE],
+        "statistics_spectra" => vec![STATISTICS_SPECTRA],
+        "statistics_correlation" => vec![STATISTICS_CORRELATION],
         "cycle_coupling" => vec![CYCLE_COUPLING],
         "cycle_faces" => vec![CYCLE_FACES],
         "events" => vec![EVENTS],
@@ -1411,6 +1470,9 @@ pub const KINDS: &[&str] = &[
     "fog",
     "statistics",
     "statistics_phase",
+    "statistics_profile",
+    "statistics_spectra",
+    "statistics_correlation",
     "cycle_coupling",
     "cycle_faces",
     "events",
