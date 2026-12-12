@@ -1360,6 +1360,7 @@ pub fn region_accounts(
             ("phase change", r.phase_change),
             ("spray heat", r.spray),
             ("heat from the gas", r.gas_heat),
+            ("heat from the solids it touches", r.solid_heat),
             ("bed moisture: latent heat", r.latent),
         ] {
             if let Some(v) = v {

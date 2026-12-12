@@ -3028,13 +3028,37 @@ evidence = [
   { kind = "consistency", case = "porous_storage_charge", what = "charging a honeycomb store: the thermocline moves at the speed of the stored heat, heat balance closed to 3e-9 of the largest flow", doc = "docs/cases/flow.md#porous-regions" },
 ]
 gaps = [
-  "the matrix is adiabatic at the faces of the region: no contact with a housing or a neighbouring solid (D274, PM3)",
-  "constant gas properties: no density that follows T in porous cases (POR002); no cycle-averaged or accelerated energy modes, no frozen-flow march (PM3)",
+  "constant gas properties: no density that follows T in porous cases (POR002); no cycle-averaged or accelerated energy modes",
   "the extended system is solved on the host (BiCGStab, Jacobi), one process, CPU only (PM5)",
-  "no radiation in the channels (R1b); the Nusselt number is the fully developed one, the developing flow per brick is PM3 (D273)",
-  "a CHT restart does not carry the matrix temperature (a flow restart does)",
+  "no radiation in the channels (R1b, PM4)",
   "no measured reference case (a packed bed or a honeycomb store with measured temperatures)",
   "in porous_storage_charge the plenum swirl does not converge within 10 outer iterations at Courant 2400 (the stack flow is uniform within 1 %)",
+]
+
+[[feature]]
+id = "porous.storage-pm3"
+area = "Flow models"
+title = "Honeycomb thermal stores: developing flow per brick, Nusselt tables, storage outputs, frozen-flow march, housing contact (D273 to D275, PM3)"
+switch = "[regions.<name>.porous] honeycomb.length, table, storage; [energy.frozen_flow] with a porous matrix"
+decisions = ["D273", "D274", "D275"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/porous_pm3.rs::the_developing_nusselt_number_has_its_limits", what = "the mean Nusselt number of the developing flow: 2.98 for long bricks, the Leveque term for short ones, falling with x*, 3.8 to 4.3 for the brick of the plan" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/porous_pm3.rs::the_honeycomb_takes_the_developing_flow_per_brick", what = "a duct of honeycomb bricks at two speeds: the channel Re from the face mass fluxes and Nu of every cell equal to the correlation to 1e-6 (simultaneous and thermal development)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/porous_pm3.rs::a_nusselt_table_is_interpolated_and_its_range_is_reported", what = "a Nusselt table linear in ln Re and T within 0.05; a table above the channel Re holds its end value and warns POR004; contradicting keys give POR001" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/porous_pm3.rs::the_storage_outputs_follow_schumanns_bed", what = "Schumann's bed with storage = { hot, cold }: the thermocline depth within 0.02 m and the utilisation within 0.01 of the exact solution, the stored heat equal to the utilisation times the capacity" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/porous_pm3.rs::the_frozen_flow_march_carries_a_porous_matrix", what = "the frozen-flow march of Schumann's bed: with the step of the flow equal to the coupled run within 1e-3 K (its first frozen step is BDF1), with four times the step the exact utilisation within 1 %" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/porous_pm3.rs::the_matrix_conducts_into_a_solid_housing", what = "a warm matrix beside a cold steel housing: the matrix heats the housing through the contact, its own balance (gas heat plus solid heat against storage) and the run's heat balance close" },
+  { kind = "contract", property = "equivalence", test = "crates/foehncraft-flow/tests/porous_pm3.rs::a_conjugate_restart_carries_the_matrix", what = "a conjugate porous run continued from restart.h5 ends with the matrix of the run without it (1e-9)" },
+  { kind = "consistency", case = "porous_storage_stack_3d", what = "a 3D store of 2 x 2 x 5 bricks in a refractory housing charged at 873 K: flat thermocline, heat balance closed, storage.csv", doc = "docs/gallery/porous.md#porous-storage-3d" },
+]
+gaps = [
+  "the developing-flow correlation (Muzychka & Yovanovich 2004) is a model of the series solutions within a few per cent; no resolved unit-channel table yet (PM4)",
+  "a friction table f_app(Re) is not read: the resistance of the channels stays that of D270 (PM4)",
+  "the thermocline thickness is zero while the hot end is below 90 %, and ends at the cold end of the stack while the 10 % level has left it (a lower bound then)",
+  "a restart of a porous run without solids in a frozen phase starts the march again from coupled steps (the state of the march is stored for conjugate cases only)",
+  "the housing's own region balance does not list the heat from the matrix (the run's balance and the matrix account do)",
+  "no measured reference case of a honeycomb store",
 ]
 
 [[feature]]

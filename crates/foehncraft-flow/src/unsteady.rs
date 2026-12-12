@@ -2183,6 +2183,39 @@ fn run_one<F: FnMut(&str)>(
     } else {
         None
     };
+    // the thermal stores (D275, porous plan PM3): stored heat, utilisation,
+    // thermocline, and the heat transfer of the channels
+    let store_regions: Vec<String> = case
+        .regions
+        .iter()
+        .filter(|(_, r)| r.porous.as_ref().is_some_and(|p| p.storage.is_some()))
+        .map(|(n, _)| n.clone())
+        .collect();
+    let mut storage_csv = if last && case.energy.is_some() && !store_regions.is_empty() {
+        let mut head = String::from("step,time");
+        for r in &store_regions {
+            let _ = write!(
+                head,
+                ",{r}_stored_heat,{r}_utilisation,{r}_front,{r}_thickness,{r}_matrix_temperature,\
+                 {r}_gas_temperature,{r}_exchange,{r}_nusselt,{r}_reynolds"
+            );
+        }
+        Some(History::new(
+            out,
+            "storage.csv",
+            &crate::case::csv_preamble(
+                "storage",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                &head,
+            ),
+            &head,
+            cont,
+        )?)
+    } else {
+        None
+    };
     let mut heat_csv = if last && !heat_regions.is_empty() {
         let mut head = String::from("step,time,conduction,convection,source,storage");
         for r in &heat_regions {
@@ -2757,6 +2790,7 @@ fn run_one<F: FnMut(&str)>(
                 for f in [
                     &mut heat_csv,
                     &mut moisture_csv,
+                    &mut storage_csv,
                     &mut forces,
                     &mut probe_csv,
                 ]
@@ -3109,6 +3143,9 @@ fn run_one<F: FnMut(&str)>(
                 if let Some(f) = moisture_csv.as_mut() {
                     f.flush()?;
                 }
+                if let Some(f) = storage_csv.as_mut() {
+                    f.flush()?;
+                }
                 if let Some(f) = two_fluid_csv.as_mut() {
                     f.flush()?;
                 }
@@ -3229,6 +3266,35 @@ fn run_one<F: FnMut(&str)>(
                     }
                 }
                 mc.row(&row);
+            }
+        }
+        if let Some(sc_csv) = storage_csv.as_mut()
+            && n.is_multiple_of(case.output.history_every)
+            && let Some((sc, dev)) = crate::cht::energy_fields_any(&mut fl)
+        {
+            let tg = sc.energy_temperature(dev)?;
+            if let Some(pm) = sc.porous_matrix() {
+                let rep = pm.report(&tg);
+                let mut row = format!("{n},{:e}", rp.time);
+                for r in &store_regions {
+                    if let Some(p) = rep.iter().find(|p| &p.region == r) {
+                        let st = p.storage.unwrap_or_default();
+                        let _ = write!(
+                            row,
+                            ",{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e}",
+                            st.stored_heat,
+                            st.utilisation,
+                            st.front,
+                            st.thickness,
+                            p.matrix_mean,
+                            p.gas_mean,
+                            p.exchange,
+                            p.nusselt_mean.unwrap_or(f64::NAN),
+                            p.reynolds_mean.unwrap_or(f64::NAN)
+                        );
+                    }
+                }
+                sc_csv.row(&row);
             }
         }
         if let Some(acc) = accel.as_mut() {
@@ -3677,6 +3743,9 @@ fn run_one<F: FnMut(&str)>(
             if let Some(f) = moisture_csv.as_mut() {
                 f.flush()?;
             }
+            if let Some(f) = storage_csv.as_mut() {
+                f.flush()?;
+            }
             if let Some(f) = two_fluid_csv.as_mut() {
                 f.flush()?;
             }
@@ -4058,6 +4127,34 @@ fn run_one<F: FnMut(&str)>(
     }
     if let Some(f) = moisture_csv.as_mut() {
         f.flush()?;
+    }
+    if let Some(f) = storage_csv.as_mut() {
+        f.flush()?;
+    }
+    // a porous Nusselt table held at the end of its range (POR004)
+    if let Some(pm) = fl
+        .scalars
+        .as_ref()
+        .and_then(|s| s.porous_matrix())
+        .or_else(|| {
+            fl.cht
+                .as_deref()
+                .and_then(|c| c.fe.scalars.as_ref())
+                .and_then(|s| s.porous_matrix())
+        })
+        && pm.table_outside.0 > 0
+    {
+        let (o, a, lo, hi) = pm.table_outside;
+        let d = crate::diag::Diagnostic::new(
+            crate::diag::POROUS_TABLE_RANGE,
+            format!(
+                "porous Nusselt table: {o} of {a} cells outside its range at the end of the run \
+                 (channel Re met {lo:.3e} to {hi:.3e}); they took the value at the end of the \
+                 range"
+            ),
+        );
+        lg.warn(&format!("{}: {}", d.code, d.message));
+        warnings.push(d);
     }
     if let Some(f) = forces.as_mut() {
         f.flush()?;

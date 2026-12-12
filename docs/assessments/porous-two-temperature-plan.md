@@ -333,6 +333,27 @@ housing (D274), variable density, frozen-flow march, CHT restart of the
 matrix (PM3); the benchmark against a segregated loop was not run, the
 monolithic system converges in one solve per outer iteration.
 
+**PM3 as built (407p, 2026-12-12).** The default heat transfer of a
+honeycomb with `length` is the mean Nusselt number of the developing
+laminar flow over one brick (Q1), per matrix row from the superficial mass
+flux along the channels (from the face mass fluxes of the energy mesh), the
+channel Reynolds number ρ u d_h/(ε μ) and the Prandtl number of the gas,
+by the asymptotic model of Muzychka & Yovanovich (2004): Lévêque and
+fully developed (2.98) blended, plus the flat-plate term of the developing
+velocity (`development = "simultaneous"`, default) or without it
+(`"thermal"`). The brick of section 2 at Re 430 takes about 4.0. A
+Nusselt table (`table`) gives Nu_m(Re[, T]); cells outside its range hold
+the end value and the run warns (POR004), because a refusal would stop
+every run whose stack starts at rest. The matrix conducts into solid
+regions (D274, porous–solid), the frozen-flow march (D118) runs with a
+porous matrix with or without solids, a conjugate restart carries the
+matrix, and `storage = { hot, cold }` gives the outputs of D275 in
+`storage.csv` and `result.json`. Not built in PM3: the friction table
+(PM4 with the pipeline), K_c/K_e as face jumps, a density that follows T
+beside a matrix with a temperature of its own, cycle efficiency of
+charge–discharge cycles. Gallery 407p: the 3D stack of Q4 (2 × 2 × 5
+bricks, refractory housing, two plenums with ducts).
+
 ## 13. Questions and answers
 
 All five answered by the maintainer on 2026-11-24 (18:36 to 18:40 UTC).
