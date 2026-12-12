@@ -185,7 +185,8 @@ pub struct MomentumInputs<'a, T> {
     /// the rest takes the linear-upwind correction of `blend`).
     pub central: T,
     /// β of the normalised-variable bounding of the central value (0:
-    /// plain central), see [`crate::fv::central_weight`].
+    /// plain central), see [`crate::fv::central_weight`]. A negative β is
+    /// the kinetic-energy-preserving face value ½ (u_P + u_N) (LES0).
     pub beta: T,
     /// 1 with the non-orthogonal diffusion correction, 0 without.
     pub nonorth: T,
@@ -281,7 +282,19 @@ pub unsafe fn momentum_face<T: Real>(f: usize, inp: &MomentumInputs<T>) -> (T, T
                     w * gp[i][1] + wn * gn[i][1],
                     w * gp[i][2] + wn * gn[i][2],
                 ];
-                let conv = if inp.central > T::ZERO {
+                let conv = if inp.central > T::ZERO && inp.beta < T::ZERO {
+                    // kinetic-energy-preserving (LES): the arithmetic face
+                    // mean on top of implicit upwind, no gradient
+                    // correction, limiter or bounding; with divergence-free
+                    // fluxes Σ ṁ_f ½ (u_P + u_N)·u is skew-symmetric
+                    let (uu, _) = if m >= T::ZERO {
+                        (up[i], un[i])
+                    } else {
+                        (un[i], up[i])
+                    };
+                    let uf = half * (up[i] + un[i]);
+                    m * ((T::ONE - inp.central) * inp.blend * ho + inp.central * (uf - uu))
+                } else if inp.central > T::ZERO {
                     let uc = w * up[i] + wn * un[i] + dot(gf, rw);
                     let (uu, ud, gu, d, psi_u) = if m >= T::ZERO {
                         (up[i], un[i], gp[i], sub(xc_n, xc_p), psi_p[i])

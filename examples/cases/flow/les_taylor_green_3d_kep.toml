@@ -1,0 +1,75 @@
+# Inviscid Taylor–Green vortex in a periodic box, the numerics check of LES
+# (step 37, stage LES0, D487):
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_taylor_green_3d_kep.toml
+#
+# u = (sin x cos y cos z, −cos x sin y cos z, 0) in the box of side 2π with
+# no viscosity (1e-12), so the kinetic energy must stay constant and every
+# loss the energy ledger shows is numerical. Two LES keys:
+#   [solver.momentum] kinetic_energy_preserving: the arithmetic face mean
+#       ½ (u_P + u_N), no gradient correction, no limiter, no bounding;
+#   [solver] rhie_chow = "transient": the pressure smoothing scales with the
+#       time step (the default keeps it at its steady size, D27).
+# `tools/check/les0_numerics.py` runs this case with the other schemes and
+# draws the ledger; the table of the gallery entry (gallery 479a) is its output.
+# Crank–Nicolson with converged outer iterations, 24³ cells, 40 steps of 0.05.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [6.283185307179586, 6.283185307179586, 6.283185307179586]
+cells = [24, 24, 24]
+
+[fluid]
+density = 1.0
+viscosity = 1e-12
+operating_pressure = 100000.0
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "periodic"
+partner = "ymax"
+[boundary.ymax]
+type = "periodic"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+
+[initial]
+velocity = ["sin(x)*cos(y)*cos(z)", "-cos(x)*sin(y)*cos(z)", "0"]
+pressure = "(cos(2*x)+cos(2*y))*(cos(2*z)+2)/16"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 20
+outer_tolerance = 1e-9
+correctors = 2
+rhie_chow = "transient"
+
+[solver.pressure]
+tolerance = 1e-10
+
+[solver.momentum]
+tolerance = 1e-10
+scheme = "central"
+kinetic_energy_preserving = true
+
+[time]
+scheme = "crank-nicolson"
+time_step = 0.05
+end_time = 2.0
+
+[balance]
+every = 10
+
+[output]
+vtkhdf = false
+wall_csv = false

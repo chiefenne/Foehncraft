@@ -380,7 +380,7 @@ Terminology: the project says *reacting flows*, not "combustion", everywhere.
 | D484 | 37 | LES: wall-modelled LES | Maintainer decision 2026-12-12 (card 5, not the recommendation): equilibrium wall model with exchange point and time filter, and the total-shear-stress-conserved correction as option; data-driven wall model later | Shares the kernel of D173 |
 | D485 | 37 | LES: validation runs | Maintainer decision 2026-12-12 (card 6): tracked cloud background runs of at most 2 h on coarse meshes, no hand-over | |
 | D486 | 37 | LES: start | Maintainer decision 2026-12-12 (card 7): requirements page, then LES0 | |
-| D487 | 37 | LES: numerics rules | `kep` face scheme, per-face blending field (D174), filter width field (cube root, rational length scale, largest extent, Scotti), numerical and subgrid dissipation reported from the ledger | Step 37 |
+| D487 | 37 | LES: numerics rules | LES0a implemented 2026-12-12 (`kinetic_energy_preserving`, `solver.rhie_chow`); `kep` face scheme, per-face blending field (D174), filter width field (cube root, rational length scale, largest extent, Scotti), numerical and subgrid dissipation reported from the ledger | Step 37 |
 
 
 ## 2a. Language assessment (step 2)

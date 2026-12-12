@@ -3,7 +3,10 @@
 Status: requirements and plan, 2026-12-12. All seven cards answered by the
 maintainer on 2026-12-12. This page continues
 [step 21](step21-les-high-prandtl.md) (D172 to D175, L39 to L43, which stay
-valid and are scheduled here). Stage LES0 starts on the maintainer's go of
+valid and are scheduled here). **LES0a implemented 2026-12-12** (`kinetic_energy_preserving`,
+`rhie_chow = "transient"`, [gallery 479a](../gallery/les.md#les-numerics)); the
+rest of LES0 (filter width, per-face blending, subgrid rows of the ledger)
+follows as LES0b. Stage LES0 started on the maintainer's go of
 2026-12-12; every later stage waits for its own go. Method sources are the
 cited papers only (D201); other codes are not named.
 
@@ -44,7 +47,7 @@ is not KEP, and `central_blending` is one number for all faces.
 | D484 | Wall-modelled LES | The equilibrium thin boundary-layer ODE with an exchange point above the first cell and time filtering of its input (against the log-layer mismatch), on the same kernel as the thermal wall function D173; **and** the total-shear-stress-conserved correction of the near-wall subgrid viscosity (Liu, Xu & Huang 2024) as an option (LES5). A data-driven wall model waits for a licence check (D168). |
 | D485 | Validation runs | Tracked cloud background runs of at most 2 h on coarse meshes (3D Taylor–Green 64³, channel Re_τ 180 on about 0.5 M cells); no hand-over to the maintainer; fine meshes wait for hardware. |
 | D486 | Start | Requirements page into the integration branch, then LES0. |
-| D487 | Numerics rules | `kep` face scheme (arithmetic face mean, no gradient correction, no bounding); the blending becomes a per-face field (D174: `constant`, `mesh-quality`, `wiggle`; never Ducros); the filter width is a mesh field with the cube root of the cell volume as reference, the rational length scale (Trias et al. 2025), the largest cell extent and the Scotti correction as options; the numerical dissipation of convection, time stepping and pressure coupling and the subgrid dissipation are reported per run from the ledger. |
+| D487 | Numerics rules (LES0a implemented: `kep` and the transient Rhie–Chow form; a cell-velocity correction after Mahesh et al. was tested in the diagnosis and not needed: the loss sat in the steady-size smoothing of D27) | `kep` face scheme (arithmetic face mean, no gradient correction, no bounding); the blending becomes a per-face field (D174: `constant`, `mesh-quality`, `wiggle`; never Ducros); the filter width is a mesh field with the cube root of the cell volume as reference, the rational length scale (Trias et al. 2025), the largest cell extent and the Scotti correction as options; the numerical dissipation of convection, time stepping and pressure coupling and the subgrid dissipation are reported per run from the ledger. |
 
 ## 3. Stages
 

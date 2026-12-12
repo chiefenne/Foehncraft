@@ -4575,6 +4575,23 @@ gaps = [
 ]
 
 [[feature]]
+id = "les.numerics"
+area = "Turbulence"
+title = "Numerics for large-eddy simulation: kinetic-energy-preserving convection and the transient Rhie-Chow form (LES0a)"
+switch = "[solver.momentum] kinetic_energy_preserving, [solver] rhie_chow"
+decisions = ["D487"]
+model = false
+evidence = [
+  { kind = "exact", case = "les_taylor_green_3d_kep", what = "the inviscid 3D Taylor-Green vortex keeps its kinetic energy, so the ledger's numerical dissipation is the whole loss: the scheme part of the kinetic-energy-preserving face value is 54 times below bounded central and 210 times below linear upwind (24^3 cells, Crank-Nicolson); with the transient Rhie-Chow form the pressure part falls 6.6 times and then 1.9 times when the step is halved", doc = "docs/gallery/les.md#les-numerics" },
+  { kind = "contract", property = "diagnostics", case = "les_taylor_green_3d_kep", what = "kinetic_energy_preserving with another scheme, and rhie_chow = transient in a steady run, are refused (CASE004)", doc = "docs/cases/flow-keys.md#les-numerics" },
+]
+gaps = [
+  "no viscous check yet: Taylor-Green at Re 1600 against the spectral reference and decaying isotropic turbulence follow with the subgrid models (LES1)",
+  "the pressure part of the ledger still falls only with the first power of the time step, and the case is on a uniform hex mesh: perturbed polyhedra are not run",
+  "not run on a GPU or on ranks (LES6)",
+]
+
+[[feature]]
 id = "fog.qmom"
 area = "Multiphase"
 title = "Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)"

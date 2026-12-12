@@ -876,3 +876,15 @@ defaulted), TURB005 (no wall), TURB006 (a scheme the model does not allow),
 TURB007 (changed constants), TURB008 (ν_t capped).
 The log shows the first-cell y⁺ per wall, the largest ν_t/ν and the floor
 counts; `run.jsonl` adds the rows `turbulence` and `turbulence_floors`.
+
+<a id="les-numerics"></a>
+**Numerics for large-eddy simulation** (step 37, LES0a, D487). Two keys for
+transient runs whose numerical dissipation must stay below the subgrid
+dissipation; both off by default, so no existing result changes
+([gallery 479a](../gallery/les.md#les-numerics),
+[recipe 479a](../recipes/les.md#les-numerics)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `solver.momentum.kinetic_energy_preserving` | false | with `scheme = "central"` and `central_blending = 1`: the face value of convection is the arithmetic mean ½ (u_P + u_N), no gradient correction, no limiter, no bounding; the convective term is then skew-symmetric when the face fluxes are divergence free (CASE004 otherwise) |
+| `solver.rhie_chow` | `"step-independent"` | `"transient"`: the old-level term of D27 is dropped, so the pressure smoothing and the kinetic energy it dissipates scale with the time step; transient runs only (CASE004 in a steady run) |

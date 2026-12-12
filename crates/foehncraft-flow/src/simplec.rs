@@ -138,6 +138,25 @@ impl FaceVelocity {
     }
 }
 
+/// Time-step term of the Rhie–Chow mass flux (D27, step 37 LES0).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum RhieChow {
+    /// The form whose converged result does not depend on Δt or on the
+    /// relaxation (D27): the old-level term γ_f Y_f keeps the pressure
+    /// smoothing at its steady size. Right for RANS; in LES its numerical
+    /// dissipation does not fall with Δt.
+    #[default]
+    StepIndependent,
+    /// The plain transient form: D includes the time term and the old-level
+    /// term is dropped, so the pressure smoothing, and the kinetic energy
+    /// it dissipates, scales with Δt (LES; transient runs only; results
+    /// then depend on Δt at a steady state).
+    Transient,
+}
+
 /// The transposed part ∇·[μ_eff (∇u)ᵀ] of the viscous stress in turbulent
 /// flow (stage 6 specification 2.4), explicit (D50).
 #[derive(
@@ -486,6 +505,10 @@ pub struct Settings {
     /// `bounded`, the mean of the two limited extrapolations to the face
     /// centroid (robust on skewed faces).
     pub face_velocity: FaceVelocity,
+    /// Time-step term of the Rhie–Chow mass flux (D27): `step-independent`
+    /// (default), or `transient`, the form for LES whose pressure smoothing
+    /// scales with the time step (transient runs only).
+    pub rhie_chow: RhieChow,
     /// Transposed part of the viscous stress in turbulent flow (D50):
     /// `full`, or `trace-free` (the same term where ∇·u = 0, without the
     /// grad-div part that cell gradients on tetrahedra leave in it; a
@@ -555,6 +578,13 @@ pub struct MomentumSettings {
     /// scheme moves to upwind where the normalised upwind value leaves
     /// [β, 1) (0: plain central, unbounded).
     pub central_bounding: f64,
+    /// `scheme = "central"`: the kinetic-energy-preserving form for LES
+    /// (step 37, LES0, D487): the face value is the arithmetic mean
+    /// ½ (u_P + u_N) with no gradient correction, no limiter and no
+    /// bounding, so the convective term is skew-symmetric on any mesh when
+    /// the face mass fluxes are divergence-free. `central_blending` must be
+    /// 1 and `central_bounding` is not read.
+    pub kinetic_energy_preserving: bool,
     /// Limiter of the velocity gradients.
     pub limiter: LimiterKind,
     /// Constant K of the limiter.
@@ -577,6 +607,7 @@ impl Default for MomentumSettings {
             scheme: Scheme::LinearUpwind,
             central_blending: 1.0,
             central_bounding: 0.1,
+            kinetic_energy_preserving: false,
             limiter: LimiterKind::None,
             limiter_k: 5.0,
             relaxation: None,
@@ -637,6 +668,7 @@ impl Default for Settings {
             elliptic: crate::turbulence::EllipticSettings::default(),
             pressure_gradient: PressureGradient::LeastSquares,
             face_velocity: FaceVelocity::Interpolated,
+            rhie_chow: RhieChow::StepIndependent,
             transposed_stress: TransposedStress::Full,
             remediation: Remediation::Auto,
             skewness_limit: 0.9,
@@ -851,6 +883,19 @@ impl Settings {
             (0.0..1.0).contains(&self.momentum.central_bounding),
             CASE_RANGE,
             "[solver.momentum] central_bounding must lie in [0, 1)"
+        );
+        crate::need!(
+            transient || self.rhie_chow == RhieChow::StepIndependent,
+            CASE_RANGE,
+            "[solver] rhie_chow = \"transient\" is for transient runs only"
+        );
+        crate::need!(
+            !self.momentum.kinetic_energy_preserving
+                || (self.momentum.scheme == Scheme::Central
+                    && self.momentum.central_blending == 1.0),
+            CASE_RANGE,
+            "[solver.momentum] kinetic_energy_preserving needs scheme = \"central\" and \
+             central_blending = 1"
         );
         crate::need!(
             self.momentum.limiter != LimiterKind::Mlp,
@@ -2732,7 +2777,11 @@ impl Flow {
             ub: f.ub,
             d,
             relax,
-            time,
+            time: if self.settings.rhie_chow == RhieChow::Transient {
+                None
+            } else {
+                time
+            },
             bounded: (self.settings.face_velocity == FaceVelocity::Bounded).then_some(f.psi),
         }
     }
@@ -2934,7 +2983,13 @@ impl Flow {
             } else {
                 0.0
             },
-            beta: s.momentum.central_bounding,
+            // a negative β is the kinetic-energy-preserving face value
+            // (the arithmetic mean, kernels `momentum_face`)
+            beta: if s.momentum.kinetic_energy_preserving {
+                -1.0
+            } else {
+                s.momentum.central_bounding
+            },
             nonorth: if s.nonorth_correction { 1.0 } else { 0.0 },
             convection: if self.phys.convection { 1.0 } else { 0.0 },
             // the variable density (stage 7c): the full stress μ (∇u +

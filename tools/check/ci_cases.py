@@ -82,6 +82,8 @@ FLOW = {
         "furnace_staged_bed_sources",
     ],
     "linux-3": [
+        # LES numerics (step 37, LES0)
+        "les_taylor_green_3d_kep",
         # batch PR 392: fog
         "fog_humid_plume", "fog_quench_duct",
         "species_binary_diffusion", "species_coaxial_jet", "flame_methane_air_jl4",

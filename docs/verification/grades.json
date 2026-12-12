@@ -3358,6 +3358,20 @@
    "range": {}
   },
   {
+   "id": "les.numerics",
+   "title": "Numerics for large-eddy simulation: kinetic-energy-preserving convection and the transient Rhie-Chow form (LES0a)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "no viscous check yet: Taylor-Green at Re 1600 against the spectral reference and decaying isotropic turbulence follow with the subgrid models (LES1)",
+    "the pressure part of the ledger still falls only with the first power of the time step, and the case is on a uniform hex mesh: perturbed polyhedra are not run",
+    "not run on a GPU or on ranks (LES6)"
+   ],
+   "range": {}
+  },
+  {
    "id": "fog.qmom",
    "title": "Fog that nucleates in a supersaturated gas: QMOM moments of the droplet sizes (C2, C4)",
    "grade": "partial",
