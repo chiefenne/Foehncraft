@@ -1,0 +1,1 @@
+- **LES plan (step 37).** Requirements page for scale-resolving simulation: σ model default with WALE, Vreman and AMD, DDES/IDDES with a shielded stress blend, wall-modelled LES with an exchange point and the total-shear-stress-conserved correction, converged Crank–Nicolson first and Runge–Kutta later, stages LES0 to LES8 (D480 to D487).
