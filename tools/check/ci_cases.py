@@ -83,7 +83,7 @@ FLOW = {
     ],
     "linux-3": [
         # batch PR 392: fog
-        "fog_humid_plume", "fog_quench_duct",
+        "fog_humid_plume", "fog_quench_duct", "fog_nuclei_plume",
         "species_binary_diffusion", "species_coaxial_jet", "flame_methane_air_jl4",
         "jet_flame_edm_wd2",
         # hydrogen chemistry base (stage H0)

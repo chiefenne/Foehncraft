@@ -3372,6 +3372,22 @@
    "range": {}
   },
   {
+   "id": "fog.nuclei",
+   "title": "Fog on condensation nuclei: kappa-Koehler and Fletcher activation, liquid carried once (C5, C6)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured fog on nuclei (droplet numbers, sizes, visibility of a plume) compared yet",
+    "activation and nucleation see the cell-mean saturation, not its turbulent fluctuations (fog track C7)",
+    "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets; no coagulation or deposition (C8)",
+    "the moments keep the soft sink of 390d (f/dt), so an evaporating fog leaves a small remnant per step; an exact sink re-nucleated the quench duct (EQMOM or a positivity-preserving transport of the moments would cure both)"
+   ],
+   "range": {}
+  },
+  {
    "id": "fog.handover",
    "title": "Fog droplets above a radius handed over to spray parcels (C3, D400)",
    "grade": "partial",

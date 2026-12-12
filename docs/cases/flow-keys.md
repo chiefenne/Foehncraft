@@ -603,7 +603,10 @@ Fuchs–Sutugin transition regime); the vapour goes to the liquid as a
 reaction H2O → H2O(L), its heat in the energy equation and in the first
 law (row `reaction heat release`, the standard heat of condensation).
 The fog takes at most the supersaturated excess, which shares the vapour
-safely with a spray. History in `fog.csv`. Transient cases with
+safely with a spray. With `[[fog.nuclei]]` (fog track C6) the
+droplets also form on condensation nuclei: soluble ones are activated after
+κ-Köhler theory, insoluble ones after the heterogeneous rate of Fletcher
+([below](#fog-nuclei)). History in `fog.csv`. Transient cases with
 `[energy]`, `properties = "mixture"` and `[solver] outer_iterations` ≥ 2
 only (the mixture's h-form correction is deferred in the temperature:
 with the species solved before the energy equation one outer iteration
@@ -612,14 +615,27 @@ leaves 7·10⁻⁴ of the first law open in a fog box, 2 per step close it to
 
 Each moment is transported and limited on its own, so the moments of a
 cell need not stay a realisable set (for example μ₀ near zero with μ₁
-not, at the edge of a fog). The fog step starts from the nearest
-realisable set (no fog without droplets or liquid; node radii held
-between 0.1 nm and 50 µm), and the sinks of the moments (evaporating fog,
-the correction to a realisable set) sit on the diagonal, so they cannot
-drive a moment below zero. Use `[time] scheme = "bdf1"` for fog cases:
-BDF2 is not positivity preserving, and at the sharp edge of a nucleation
-front it undershoots the moments by up to a tenth of the fog (BDF1: below
-10⁻³; [recipe 390d](../recipes/fog.md#fog-mixing)).
+not, at the edge of a fog). The fog step (fog track C5) takes the liquid
+from the species `H2O(L)` alone: μ₃ is set to it (one node: the radius of
+the liquid over the number), so liquid and moments cannot drift apart.
+It then starts from the nearest realisable set (no fog without
+droplets or liquid; node radii held between 0.1 nm and 50 µm). A node
+that shrinks below its critical size leaves the fog at the end of the step
+(QMOM has no flux through r = 0): in a sub-saturated gas, a node that
+shrinks below the larger of the Köhler critical radius of the mean nucleus
+of its droplets, 1.05 times their mean core and 1 nm frees its nuclei
+again and gives its liquid back to the vapour (a growing node never
+leaves); `fog.csv` counts them in `removed_s`. The sinks of the nuclei
+fields sit on the diagonal with the rate that takes exactly the change of
+the step (a₀ f/((1 + f) Δt) for the part f with the leading BDF
+coefficient a₀), so a population cannot be activated twice. The moments
+keep the sink of 390d (f/Δt, at most the whole moment per step): it is
+softer, and the exact sink made the quench duct of 390d nucleate again
+where the fog had just evaporated. The fog fields (moments,
+nuclei, core and solute) are integrated to first order in time also in a
+BDF2 case: their sources are events (a burst of nucleation or activation)
+that BDF2 carries on as a trend (half as many droplets again after one
+burst); flow, energy and species keep BDF2.
 
 | Key | Meaning |
 |---|---|
@@ -631,6 +647,50 @@ front it undershoots the moments by up to a tenth of the fog (BDF1: below
 | `fog.diffusivity` | molecular diffusivity of the moments (m²/s, default 10⁻⁹) |
 | `fog.max_sub_steps` | sub-steps of a cell's fog step at most (default 400); FOG002 when used up |
 | `fog.handover_radius` | radius (m) above which a quadrature node is handed over to spray parcels (fog track C3, D400; off by default) |
+| `fog.nuclei` | populations of condensation nuclei, `[[fog.nuclei]]` tables (C6, at most 4; [below](#fog-nuclei)) |
+
+<a id="fog-nuclei"></a>
+**Condensation nuclei** (fog track C6, [recipe 407x](../recipes/fog.md#fog-nuclei)).
+Each `[[fog.nuclei]]` table is a population of particles in the gas with
+log-normal dry radii. Two scalars carry it: all its nuclei per kg
+(`fog_nuclei_<name>`) and those not yet activated (`fog_free_<name>`);
+the droplets carry the dry volume of their nuclei, Σ r_d³ (`fog_core`), and
+its hygroscopic part, Σ κ r_d³ (`fog_solute`), per kg. At every sub-step
+of a cell's fog step the free nuclei above the dry radius activated at the
+saturation S become droplets: soluble ones (κ > 0) above r_d = (4a³/(27 κ
+ln²S))^⅓ (κ-Köhler theory of Petters and Kreidenweis 2007, a = 2σ/(ρ_l
+R_v T)), born at 1.05 times their critical radius √(3κ r_d³/a);
+insoluble ones (κ = 0) above the radius where the heterogeneous rate of
+Fletcher (1958), with the homogeneous barrier times f(cos θ, R/r*)/2,
+reaches one event per particle and second, born at the larger of 1.05
+times their radius and of r*. The activated nuclei are the largest of a
+population (they activate first), so the free ones are the log-normal
+below the radius that holds their share. The water of the new droplets
+comes from the supersaturated excess. The droplets then grow with the
+water activity of κ-Köhler theory, (r³ − r_d³)/(r³ − r_d³ + κ r_d³), in
+the growth law (mean core and solute per droplet), and fall back to free
+nuclei when they shrink below the critical radius in a sub-saturated
+gas. Homogeneous nucleation runs alongside
+(`fog.nucleation = "none"` switches it off). `fog.csv` gains
+`activated_s` and `removed_s`.
+
+| Key | Meaning |
+|---|---|
+| `name` | name of the population: letters, digits, `_` (in the field names) |
+| `number` | nuclei per kg of gas at the start and in the gas of every inlet that gives its species |
+| `median_radius` | median dry radius (m, 1 nm to 10 µm) |
+| `spread` | geometric standard deviation of the dry radii (1 to 4, default 1.8; 1 is one size) |
+| `kappa` | hygroscopicity κ (0 to 2): sodium chloride about 1.28, ammonium sulphate 0.61, aged organic aerosol about 0.1; 0 for insoluble particles (soot, dust) |
+| `contact_angle` | contact angle of water on insoluble particles (degrees, 0 wets fully; needed with κ = 0, refused with κ > 0) |
+| `initial` | nuclei per kg at the start (default `number`) |
+| `boundary` | nuclei per kg in the gas entering through a boundary, by boundary name (default `number`) |
+
+The kinetic prefactor of the heterogeneous rate is fixed at 10²⁹ m⁻² s⁻¹
+(Pruppacher and Klett 1997); the threshold it gives is insensitive to it.
+Not yet: the core volume in the moments (μ₃ is the whole droplet, the core
+is at most about 10⁻³ of a newly activated droplet), nuclei that are
+scavenged by droplets, and the activation in the fluctuations of a
+turbulent mixing layer (fog track C7).
 
 **Handover to parcels** (fog track C3, D400). With `fog.handover_radius`
 the fog is the Eulerian part of a hybrid: after each cell's fog step,
