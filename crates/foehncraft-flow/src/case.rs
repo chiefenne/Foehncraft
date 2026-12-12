@@ -6184,6 +6184,10 @@ pub(crate) fn write_fields(
         ] {
             fields.push(CellField { name, values });
         }
+        // hybrid RANS-LES (step 37, LES3)
+        for (name, values) in &t.hybrid {
+            fields.push(CellField { name, values });
+        }
         if let Some(z) = &t.zeta {
             v2 = z.zeta.iter().zip(&t.k).map(|(z, k)| z * k).collect();
             // the elliptic-blending k-ε: φ and α in the slots of ζ and f
@@ -6260,6 +6264,8 @@ pub(crate) fn write_fields(
         },
         if les.is_some() {
             crate::les::LesFields::UNITS
+        } else if case.turbulence.hybrid.is_some() {
+            "; les_region 1; hybrid_length m"
         } else {
             ""
         },

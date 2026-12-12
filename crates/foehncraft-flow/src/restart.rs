@@ -777,6 +777,7 @@ mod io {
             } else {
                 None
             },
+            hybrid: Vec::new(),
         }))
     }
 
@@ -1353,6 +1354,7 @@ pub(crate) fn map_state(s: &State, m: &mut dyn FieldMap) -> Result<State> {
                     kept
                 },
                 fr1: opt(m, &t.fr1, cells)?,
+                hybrid: Vec::new(),
             }),
         },
     })

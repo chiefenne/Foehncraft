@@ -1908,6 +1908,17 @@ pub struct SstCellArgs {
     pub dw: Raw<f64>,
     /// Output 1 where the cap of ν_t/ν acted.
     pub capped: Raw<f64>,
+    /// Hybrid RANS-LES (step 37, LES3): [`crate::turb::hybrid::OFF`],
+    /// `DDES` or `IDDES`.
+    pub hyb_mode: u32,
+    /// Δ of DDES per cell (empty without a hybrid model).
+    pub hyb_delta: Raw<f64>,
+    /// The largest extent h_max per cell (IDDES).
+    pub hyb_hmax: Raw<f64>,
+    /// The smallest extent per cell (IDDES).
+    pub hyb_hmin: Raw<f64>,
+    /// Output: the LES-mode indicator per cell (empty: not written).
+    pub hyb_les: Raw<f64>,
 }
 
 /// The k-ω SST model per cell ([`crate::turb::sst::sst_cell`]).
@@ -1940,6 +1951,37 @@ impl Entry for SstCells {
                 },
             };
             let r = crate::turb::sst::sst_cell(&inp, &a.c, &a.o);
+            // hybrid RANS-LES: the destruction of k with l_hyb (LES3)
+            let fac = if a.hyb_mode != 0 && a.hyb_delta.len > 0 {
+                let hi = crate::turb::hybrid::HybridInputs {
+                    k: inp.k,
+                    w: inp.w,
+                    f1: r.f1,
+                    nu_t: r.nu_t,
+                    nu: inp.nu,
+                    d: inp.d,
+                    grad_u: inp.grad_u,
+                    delta: ld(a.hyb_delta.get(), c),
+                    h_max: if a.hyb_hmax.len > 0 {
+                        ld(a.hyb_hmax.get(), c)
+                    } else {
+                        ld(a.hyb_delta.get(), c)
+                    },
+                    h_min: if a.hyb_hmin.len > 0 {
+                        ld(a.hyb_hmin.get(), c)
+                    } else {
+                        ld(a.hyb_delta.get(), c)
+                    },
+                };
+                let (fac, les, _) =
+                    crate::turb::hybrid::destruction(a.hyb_mode, a.c.beta_star, &hi);
+                if a.hyb_les.len > 0 {
+                    *a.hyb_les.out().add(c) = les;
+                }
+                fac
+            } else {
+                1.0
+            };
             *a.nu_t.out().add(c) = r.nu_t;
             *a.f1.out().add(c) = r.f1;
             *a.pk.out().add(c) = r.pk;
@@ -1965,7 +2007,7 @@ impl Entry for SstCells {
                     r.su_k
                 };
                 *a.su_k.out().add(c) = su_k + ak.max(0.0);
-                *a.sp_k.out().add(c) = r.sp_k + ak.min(0.0) / k.max(1e-300);
+                *a.sp_k.out().add(c) = r.sp_k * fac + ak.min(0.0) / k.max(1e-300);
                 *a.su_w.out().add(c) = r.su_w + aw.max(0.0);
                 *a.sp_w.out().add(c) = r.sp_w + aw.min(0.0) / w.max(1e-300);
             }

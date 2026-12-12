@@ -437,6 +437,23 @@ pub struct SstCellOps {
     pub dw: Buf,
     /// Output: 1 where the ν_t cap acted.
     pub capped: Buf,
+    /// Hybrid RANS-LES (step 37, LES3), if any.
+    pub hybrid: Option<HybridOps>,
+}
+
+/// The hybrid RANS-LES part of [`SstCellOps`] (step 37, LES3).
+#[derive(Debug, Clone, Copy)]
+pub struct HybridOps {
+    /// `foehncraft_kernels::turb::hybrid::DDES` or `IDDES`.
+    pub mode: u32,
+    /// Δ of DDES per cell.
+    pub delta: Buf,
+    /// The largest extent per cell.
+    pub h_max: Buf,
+    /// The smallest extent per cell.
+    pub h_min: Buf,
+    /// Output: the LES-mode indicator per cell.
+    pub les: Buf,
 }
 
 /// Inputs and outputs of [`FlowDevice::curvature_cells`] (D170).

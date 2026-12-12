@@ -1,0 +1,94 @@
+# Hybrid RANS-LES of a plane channel at Re_tau ≈ 1000: IDDES on k-ω SST
+# as a wall-modelled LES (step 37, stage LES3, D482):
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_channel_iddes_re1000.toml
+#
+# Half height δ = 1, box 2π × 2 × π, U_b = 1 held by the mass flow, Re_b =
+# 40 000 (Re_tau ≈ 1000 by Dean's correlation). 32 × 48 × 24 cells are far
+# too coarse for a wall-resolved LES (Δx⁺ ≈ 200, Δz⁺ ≈ 130): IDDES keeps
+# SST in the inner layer (first cell at y⁺ ≈ 1) and resolves the outer
+# layer, so the mean profile should follow the log law without the
+# log-layer mismatch of DDES. `tools/check/les_hybrid.py` runs it with
+# `model = "ddes"` too and compares U⁺ with the log law.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [0.0, 0.0, 0.0]
+upper = [6.283185307179586, 2.0, 3.141592653589793]
+cells = [32, 48, 24]
+[mesh.generate.grading.y]
+ratio = 60.0
+symmetric = true
+
+[fluid]
+density = 1.0
+viscosity = 5.0e-5
+operating_pressure = 100000.0
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+mass_flow = 6.283185307179586       # U_b = 1 over the 2 × π section
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+
+[initial]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+# a bulk profile with streaks (in z) and streamwise vortices
+velocity = [
+  "1.2*(1 - (y-1)^8) + 0.35*(1 - (y-1)^2)*sin(4*z)*cos(x) + 0.1*sin(3*x)*sin(2*z)*(1-(y-1)^2)",
+  "0.15*(1 - (y-1)^2)^2*sin(x)*sin(2*z) + 0.05*sin(2*x)*cos(3*z)*(1-(y-1)^2)^2",
+  "0.25*(1 - (y-1)^2)*cos(4*z)*sin(x) - 0.1*(y-1)*cos(2*x)*sin(z)*(1-(y-1)^2)",
+]
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+correctors = 2
+rhie_chow = "transient"
+
+[solver.pressure]
+tolerance = 1e-7
+
+[solver.momentum]
+tolerance = 1e-8
+scheme = "central"
+kinetic_energy_preserving = true
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "low-re"
+
+[turbulence.hybrid]
+model = "iddes"
+
+[time]
+scheme = "crank-nicolson"
+time_step = 0.05
+end_time = 160.0
+
+[balance]
+every = 25
+
+[output]
+vtkhdf = true
+wall_csv = false
+derived = ["q-criterion", "vorticity"]
+
+[output.statistics]
+start = 80.0
+homogeneous = ["x", "z"]
+spectra = true

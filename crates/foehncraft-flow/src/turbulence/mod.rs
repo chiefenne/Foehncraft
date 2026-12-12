@@ -55,6 +55,7 @@
 //! pressure of the solver is p̂, the output and the forces take the static
 //! pressure p = p̂ − ⅔ρk ([`crate::simplec::Flow::state`]).
 
+pub mod hybrid;
 pub mod inlet;
 #[cfg(test)]
 mod mms;
@@ -387,6 +388,9 @@ pub struct TurbulenceSection {
     /// makes C*_ε2 constant); TURB007.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub constants: BTreeMap<String, f64>,
+    /// k-ω SST: hybrid RANS-LES (step 37, LES3): `[turbulence.hybrid]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hybrid: Option<hybrid::HybridSection>,
 }
 
 impl Default for TurbulenceSection {
@@ -404,6 +408,7 @@ impl Default for TurbulenceSection {
             qcr: QcrMode::None,
             k_sink: None,
             constants: BTreeMap::new(),
+            hybrid: None,
         }
     }
 }
@@ -772,6 +777,11 @@ impl TurbulenceSection {
             !self.curvature_correction || !(self.model.has_zeta() || self.model.is_epsilon()),
             CASE_INCONSISTENT,
             "turbulence.curvature_correction is an option of k-ω SST (Smirnov & Menter 2009)"
+        );
+        crate::need!(
+            self.hybrid.is_none() || !(self.model.has_zeta() || self.model.is_epsilon()),
+            CASE_INCONSISTENT,
+            "[turbulence.hybrid] (DDES, IDDES, shielded-sigma) is an option of k-ω SST"
         );
         crate::need!(
             self.qcr == QcrMode::None || !(self.model.has_zeta() || self.model.is_epsilon()),
@@ -1367,6 +1377,8 @@ pub struct TurbState {
     /// f_r1 of the curvature correction per cell (output only; not in the
     /// restart file, recomputed in every iteration).
     pub fr1: Option<Vec<f64>>,
+    /// The fields of the hybrid RANS-LES model (LES3; output only).
+    pub hybrid: Vec<(String, Vec<f64>)>,
 }
 
 /// The ζ-f part of a [`TurbState`].
@@ -1700,6 +1712,8 @@ pub struct Turbulence {
     curv_fresh: CurvFresh,
     /// The QCR of SST.
     qcr: Option<QcrDev>,
+    /// Hybrid RANS-LES of SST (step 37, LES3).
+    hybrid: Option<hybrid::HybridDev>,
     /// Multigrid settings of the turbulence and elliptic solves (those of
     /// the pressure).
     amg: foehncraft_fv::amg::AmgSettings,
@@ -1907,6 +1921,11 @@ impl Turbulence {
         cells: Option<(Vec<f64>, Vec<f64>)>,
     ) -> Result<Self> {
         let section = case.turbulence.clone();
+        // hybrid RANS-LES of SST (step 37, LES3)
+        let hybrid = match &section.hybrid {
+            Some(h) => Some(hybrid::HybridDev::new(dev, h, disc)?),
+            None => None,
+        };
         let settings = case.solver.turbulence.clone();
         let transient = case.time.is_some();
         let env = case.env()?;
@@ -2402,6 +2421,7 @@ impl Turbulence {
             curv,
             curv_fresh: CurvFresh::default(),
             qcr,
+            hybrid,
             amg: foehncraft_fv::amg::AmgSettings {
                 scaled_pivots: true,
                 ..case.solver.pressure.amg.clone()
@@ -3171,6 +3191,7 @@ impl Turbulence {
             dk: self.dk,
             dw: self.dw,
             capped: self.capped,
+            hybrid: self.hybrid.as_ref().map(|h| h.ops()),
         })
     }
 
@@ -3481,7 +3502,13 @@ impl Turbulence {
         self.walls(dev, u, ub, None)?;
         self.boundary_values(dev)?;
         self.gradients(dev)?;
+        if let Some(h) = &self.hybrid {
+            h.update(dev, self.gu)?;
+        }
         self.cells(dev, false)?;
+        if let Some(h) = &self.hybrid {
+            h.blend(dev, self.gu, self.nu_t)?;
+        }
         self.faces(dev)?;
         self.modified_pressure(dev, bc)
     }
@@ -3531,6 +3558,10 @@ impl Turbulence {
         // 1. velocity gradient of the corrected velocity, the wall
         // treatment, gradients of k and ω
         self.velocity_gradient(dev, u, ub)?;
+        // the shear-layer-adapted length of the hybrid model (LES3)
+        if let Some(h) = &self.hybrid {
+            h.update(dev, self.gu)?;
+        }
         self.walls(dev, u, ub, Some(grad_p))?;
         self.boundary_values(dev)?;
         self.gradients(dev)?;
@@ -3627,6 +3658,10 @@ impl Turbulence {
         }
         // 3. ν_t from the new fields
         self.cells(dev, false)?;
+        // the stress blend of shielded-sigma (LES3)
+        if let Some(h) = &self.hybrid {
+            h.blend(dev, self.gu, self.nu_t)?;
+        }
         if let Some(prev) = self.nu_t_prev {
             let a = s.viscosity_relaxation;
             dev.lincomb(self.nu_t, a, self.nu_t, 1.0 - a, prev)?;
@@ -4200,6 +4235,10 @@ impl Turbulence {
             fr1: match self.curv {
                 Some(c) => Some(dev.download(c.fr1)?),
                 None => None,
+            },
+            hybrid: match &self.hybrid {
+                Some(h) => h.fields(dev)?,
+                None => Vec::new(),
             },
         })
     }

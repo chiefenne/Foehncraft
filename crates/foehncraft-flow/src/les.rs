@@ -149,6 +149,20 @@ fn refused(case: &FlowCase) -> Option<&'static str> {
 
 /// Checks `[les]` of a flow case without its mesh.
 pub fn validate(case: &FlowCase) -> Result<()> {
+    if case.turbulence.hybrid.is_some() {
+        if case.time.is_none() {
+            return Err(bad(
+                "turbulence.hybrid",
+                "[turbulence.hybrid] (hybrid RANS-LES) needs a transient case",
+            ));
+        }
+        if case.run.ranks.iter().any(|&r| r > 1) {
+            return Err(bad(
+                "turbulence.hybrid",
+                "[turbulence.hybrid] does not work with several ranks yet (stage LES6)",
+            ));
+        }
+    }
     let Some(c) = &case.les else {
         return Ok(());
     };
@@ -180,7 +194,7 @@ pub fn filter_width(d: &Discretisation, kind: FilterWidth) -> Vec<f64> {
         let (a, b) = (d.cell_ptr[c] as usize, d.cell_ptr[c + 1] as usize);
         let (mut mx, mut sa, mut sad) = (0.0f64, 0.0, 0.0);
         for &fc in &d.cell_faces[a..b] {
-            let fc = fc as usize;
+            let fc = foehncraft_kernels::unpack_face(fc).0;
             let s = d.face_area.get(fc);
             let area = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
             if d.dgeo[fc] <= 0.0 || area <= 0.0 {

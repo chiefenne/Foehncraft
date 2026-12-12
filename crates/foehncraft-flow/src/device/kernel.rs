@@ -2470,9 +2470,15 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         if let Some(x) = a.fr1 {
             ins.push(x);
         }
+        if let Some(h) = a.hybrid {
+            ins.extend([h.delta, h.h_max, h.h_min]);
+        }
         let mut outs = vec![a.nu_t, a.f1, a.pk, a.dk, a.dw, a.capped];
         if let Some(s) = a.sources {
             outs.extend(s);
+        }
+        if let Some(h) = a.hybrid {
+            outs.push(h.les);
         }
         check(&outs, &ins)?;
         let src = a.sources.map(|s| s.map(|b| self.r(b)));
@@ -2503,6 +2509,11 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             dk: self.r(a.dk),
             dw: self.r(a.dw),
             capped: self.r(a.capped),
+            hyb_mode: a.hybrid.map_or(0, |h| h.mode),
+            hyb_delta: a.hybrid.map_or(none, |h| self.r(h.delta)),
+            hyb_hmax: a.hybrid.map_or(none, |h| self.r(h.h_max)),
+            hyb_hmin: a.hybrid.map_or(none, |h| self.r(h.h_min)),
+            hyb_les: a.hybrid.map_or(none, |h| self.r(h.les)),
         };
         self.go::<e::SstCells>(self.nc, &args)?;
         // (ν_t and F1 are read at faces)

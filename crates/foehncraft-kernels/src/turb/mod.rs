@@ -16,6 +16,8 @@
 //! - [`keps`]: the standard and the realizable k-ε model (D131);
 //! - [`zeta_f`]: the k-ε-ζ-f model (D132), its time and length scales and
 //!   the right-hand side of the elliptic f equation;
+//! - [`hybrid`]: DDES and IDDES on SST and the vortex-tilting measure of
+//!   Δ_SLA (step 37, LES3);
 //! - [`sgs`]: the equation-free subgrid models of large-eddy simulation
 //!   (σ, WALE, Vreman, AMD; step 37, LES1);
 //! - [`eb`]: the elliptic-blending k-ε (D133) on the fields and solvers of
@@ -25,6 +27,7 @@
 //! hard form for a width w = 0, the C¹ form of section 2.6 otherwise.
 
 pub mod eb;
+pub mod hybrid;
 pub mod invariants;
 pub mod keps;
 pub mod sgs;

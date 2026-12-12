@@ -11,21 +11,39 @@ import numpy as np
 
 
 def read_cells(path, names):
+    """Cell centroids and cell fields of a VTKHDF unstructured grid, all
+    pieces, ghost cells left out."""
     import h5py
 
     with h5py.File(path, "r") as f:
         g = f["VTKHDF"]["internal"] if "internal" in f["VTKHDF"] else f["VTKHDF"]
+        ncells = g["NumberOfCells"][()]
+        npoints = g["NumberOfPoints"][()]
+        nconn = g["NumberOfConnectivityIds"][()]
         points = g["Points"][()]
         conn = g["Connectivity"][()]
         offsets = g["Offsets"][()]
-        n = len(offsets) - 1
-        sizes = np.diff(offsets)
+        ghost = g["CellData"]["vtkGhostType"][()] if "vtkGhostType" in g["CellData"] else None
+        data_all = {k: g["CellData"][k][()] for k in names}
+    cents, keep = [], []
+    p0 = c0 = k0 = o0 = 0
+    for nc, npt, ncn in zip(ncells, npoints, nconn):
+        off = offsets[o0 : o0 + nc + 1]
+        pts = points[p0 : p0 + npt]
+        cn = conn[k0 : k0 + ncn]
+        sizes = np.diff(off)
         if np.all(sizes == sizes[0]):
-            centroids = points[conn.reshape(n, sizes[0])].mean(axis=1)
+            cents.append(pts[cn[off[0] : off[-1]].reshape(nc, sizes[0])].mean(axis=1))
         else:
-            centroids = np.array([points[conn[offsets[i]:offsets[i + 1]]].mean(axis=0) for i in range(n)])
-        data = {k: g["CellData"][k][()] for k in names}
-    return centroids, data
+            cents.append(np.array([pts[cn[off[i] : off[i + 1]]].mean(axis=0) for i in range(nc)]))
+        idx = np.arange(c0, c0 + nc)
+        if ghost is not None:
+            idx = idx[ghost[c0 : c0 + nc] == 0]
+            cents[-1] = cents[-1][ghost[c0 : c0 + nc] == 0]
+        keep.append(idx)
+        p0, c0, k0, o0 = p0 + npt, c0 + nc, k0 + ncn, o0 + nc + 1
+    keep = np.concatenate(keep)
+    return np.concatenate(cents), {k: v[keep] for k, v in data_all.items()}
 
 
 def plane(centroids, values, axis, at):
