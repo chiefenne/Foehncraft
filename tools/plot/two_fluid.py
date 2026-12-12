@@ -85,7 +85,7 @@ the box.
 
     target/release/foehn flow examples/cases/flow/two_fluid_cavitation_box.toml --out output/two_fluid_cavitation/box
     target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice
-    target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice_8kpa --set boundary.xmax.pressure=8000.0 --set initial.pressure=8000.0
+    target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice_8kpa --set boundary.xmax.pressure=8000.0 --set initial.pressure=8000.0 --set time.steps=2000
     python3 -m tools.plot.two_fluid cavitation OUT_DIR output/two_fluid_cavitation
 venturi: two_fluid_venturi.png and two_fluid_venturi_profiles.png (step
 36, stage CV2). The first: the time-mean and the last vapour fraction, the
@@ -96,7 +96,22 @@ measurements of Jahangir et al. (2019), from
 examples/studies/venturi_delft/compare.py.
 
     target/release/foehn flow examples/cases/flow/two_fluid_cavitation_venturi.toml --out output/two_fluid_cavitation/venturi
-    python3 -m tools.plot.two_fluid venturi OUT_DIR output/two_fluid_cavitation/venturi [FROM_SECONDS]
+    python3 -m tools.plot.two_fluid venturi OUT_DIR output/two_fluid_cavitation/venturi [FROM_SECONDS [SIGMA]]
+
+ogive: two_fluid_hord_ogive.png and two_fluid_hord_ogive_wall.png (step
+36, stage CV2b). Liquid nitrogen at 83 K on Hord's quarter-caliber ogive
+(run 312D): the time-mean vapour fraction and liquid temperature, the
+pressure above the vapour pressure and the speed around the nose and the
+cavity, then the wall pressure and temperature against the measurement,
+from examples/studies/hord_ogive/compare.py.
+
+    python3 examples/meshes/hord_ogive.py examples/meshes/hord_ogive.su2
+    target/release/foehn flow examples/cases/flow/two_fluid_cavitation_hord_ogive.toml --out output/two_fluid_cavitation/ogive
+    python3 -m tools.plot.two_fluid ogive OUT_DIR output/two_fluid_cavitation/ogive [FROM_SECONDS]
+
+With SIGMA 0.4 (the bubbly shock, CV2b: the outlet at 39808 Pa) the
+pictures are two_fluid_venturi_s040.png and _s040_profiles.png, over the
+cone to 90 mm with the stations of that data set.
 
 (RUN may be several folders separated by commas: a run and its
 continuations from restart.h5.)
@@ -698,7 +713,7 @@ def cavitation(out_dir, base):
     ax = fig.add_subplot(gs[:, 1])
     for run, p2, colour, when in (
         ("orifice", 12000.0, "#1f6fb4", "3 ms"),
-        ("orifice_8kpa", 8000.0, "#d1495b", "2.5 ms"),
+        ("orifice_8kpa", 8000.0, "#d1495b", "4 ms"),
     ):
         lp = os.path.join(base, run, "line_axis.csv")
         if not os.path.exists(lp):
@@ -766,8 +781,19 @@ def venturi_study():
     return mod
 
 
-def venturi(out_dir, run, start):
+VENTURI_STATIONS = {
+    1.0: (0.0675, 0.1432, 0.2187, 0.2939, 0.3697, 0.4454),
+    0.4: (0.0864, 0.2480, 0.4090, 0.5719, 0.7348, 0.8977),
+}
+
+
+def venturi(out_dir, run, start, sigma=1.0):
+    """The venturi maps and profiles; sigma 0.40 (the bubbly shock) writes
+    two_fluid_venturi_s040*.png over the longer cone of its stations."""
     vs = venturi_study()
+    stations = VENTURI_STATIONS[min(VENTURI_STATIONS, key=lambda s: abs(s - sigma))]
+    x_end = 65.0 if sigma > 0.7 else 90.0
+    tag = "" if sigma > 0.7 else f"_s{round(100 * sigma):03d}"
     x, r, mean, (t0, t1, n) = vs.mean_field(run, start)
     folder = str(vs.runs_of(run)[-1])  # several folders: a run and its continuations
     last = sorted(f for f in os.listdir(folder) if f.startswith("fields_") and f.endswith(".vtkhdf"))[-1]
@@ -783,44 +809,109 @@ def venturi(out_dir, run, start):
         c = c[order]
         d = {k: np.asarray(v)[order] for k, v in d.items()}
     xl, rl = c[:, 0], np.hypot(c[:, 1], c[:, 2])
-    sel = (xl > -0.012) & (xl < 0.065)
+    sel = (xl > -0.012) & (xl < x_end / 1e3)
     speed = np.hypot(d["velocity_x"], d["velocity_y"])
-    fig, axes = plt.subplots(4, 1, figsize=(12.0, 10.4), sharex=True)
+    fig, axes = plt.subplots(4, 1, figsize=(12.0, 10.4) if sigma > 0.7 else (13.0, 9.2), sharex=True)
     for ax, (v, label, title, vmin, vmax) in zip(
         axes,
         [
             (mean, "vapour fraction", f"time-mean vapour fraction ({n} fields, {1e3 * t0:.1f} to {1e3 * t1:.1f} ms)", 0.0, 1.0),
             (np.asarray(d["vapour_fraction"]), "vapour fraction", f"vapour fraction at {1e3 * t1:.1f} ms", 0.0, 1.0),
             (np.asarray(d["pressure_above_vapour"]) / 1e3, "p − p_v (kPa)", "pressure above the vapour pressure 2339 Pa", -2.0, 95.0),
-            (speed, "liquid speed (m/s)", "liquid speed: the jet of the throat, 13.5 m/s", 0.0, 16.0),
+            (speed, "liquid speed (m/s)", f"liquid speed: the jet of the throat, {13.5 if sigma > 0.7 else 13.7} m/s", 0.0, 16.0),
         ],
     ):
         xs, rs, vv = xl[sel] * 1e3, rl[sel] * 1e3, v[sel]
         m = ax.tripcolor(np.concatenate([xs, xs]), np.concatenate([rs, -rs]), np.concatenate([vv, vv]),
                          cmap=RAINBOW, shading="gouraud", vmin=vmin, vmax=vmax)
-        xw = np.linspace(-12.0, 65.0, 200)
+        xw = np.linspace(-12.0, x_end, 200)
         rw = np.where(xw < 0.0, 50.0 / 6.0 - np.tan(np.radians(18.0)) * xw, 50.0 / 6.0 + np.sin(np.radians(8.0)) * xw)
         for sgn in (1.0, -1.0):
             ax.fill_between(xw, sgn * rw, sgn * 26.0, color="#555555", zorder=3)
-        for xs_ in (0.0675, 0.1432, 0.2187, 0.2939, 0.3697, 0.4454):
+        for xs_ in stations:
             ax.axvline(xs_ * 93.0, color="white", lw=0.6, ls=":", zorder=4)
         ax.set_aspect("equal")
-        ax.set_xlim(-12.0, 65.0)
-        ax.set_ylim(-18.0, 18.0)
+        ax.set_xlim(-12.0, x_end)
+        ax.set_ylim(-18.0, 18.0) if sigma > 0.7 else ax.set_ylim(-22.0, 22.0)
         ax.set_ylabel("r (mm)")
         ax.set_title(title, fontsize=10)
         fig.colorbar(m, ax=ax, pad=0.01, label=label)
     axes[-1].set_xlabel("x (mm) from the throat; dotted: the stations of the X-ray profiles")
     fig.tight_layout()
-    out = os.path.join(out_dir, "two_fluid_venturi.png")
+    out = os.path.join(out_dir, f"two_fluid_venturi{tag}.png")
     fig.savefig(out, dpi=110, bbox_inches="tight")
     print(f"wrote {out}")
-    out = os.path.join(out_dir, "two_fluid_venturi_profiles.png")
-    sys.argv = ["compare.py", run, "--from", str(start), "--chart", out]
+    out = os.path.join(out_dir, f"two_fluid_venturi{tag}_profiles.png")
+    sys.argv = ["compare.py", run, "--sigma", str(sigma), "--from", str(start), "--chart", out]
     vs.main()
 
+def study(name, folder, file):
+    """A script of examples/ (its functions), loaded by path."""
+    import importlib.util
+
+    path = os.path.join(os.path.dirname(__file__), "..", "..", "examples", folder, file)
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def ogive(out_dir, run, start):
+    """Hord's ogive in liquid nitrogen: maps around the nose and the cavity
+    (mirrored about the axis) and the wall pressure and temperature against
+    run 312D, from examples/studies/hord_ogive/compare.py."""
+    hc = study("hord_compare", "studies/hord_ogive", "compare.py")
+    hm = study("hord_mesh", "meshes", "hord_ogive.py")
+    files = hc.field_files(run, start)
+    names = ["vapour_fraction", "liquid_temperature", "pressure_above_vapour", "velocity_x", "velocity_y", "velocity_z"]
+    acc = None
+    for _, path in files:
+        x, r, vals = hc.cells(path, names)
+        acc = np.asarray(vals[:2]) if acc is None else acc + np.asarray(vals[:2])
+    mean_alpha, mean_t = acc / len(files)
+    last = vals
+    t0, t1 = files[0][0], files[-1][0]
+    t_inflow = 83.0
+    speed = np.sqrt(last[3] ** 2 + last[4] ** 2 + last[5] ** 2)
+    sel = (x > -4e-3) & (x < 40e-3) & (r < 9e-3)
+    xs, rs = x[sel] * 1e3, r[sel] * 1e3
+    xb = np.linspace(0.0, 40.0, 400)
+    rb = np.array([hm.body(v / 1e3) for v in xb]) * 1e3
+    fig, axes = plt.subplots(4, 1, figsize=(11.0, 10.0), sharex=True)
+    for ax, (v, label, title, vmin, vmax) in zip(
+        axes,
+        [
+            (mean_alpha[sel], "vapour fraction", f"time-mean vapour fraction ({len(files)} fields, {1e3 * t0:.2f} to {1e3 * t1:.2f} ms)", 0.0, 1.0),
+            (mean_t[sel] - t_inflow, "T_l − T₀ (K)", "time-mean liquid temperature below the inflow's 83 K: the vapour takes its latent heat", None, 0.0),
+            (last[2][sel] / 1e3, "p − p_v (kPa)", f"pressure above the vapour pressure of the local liquid at {1e3 * t1:.2f} ms", -20.0, None),
+            (speed[sel], "liquid speed (m/s)", f"liquid speed at {1e3 * t1:.2f} ms (23.5 m/s at the inlet)", 0.0, None),
+        ],
+    ):
+        m = ax.tripcolor(np.concatenate([xs, xs]), np.concatenate([rs, -rs]), np.concatenate([v, v]),
+                         cmap=RAINBOW, shading="gouraud", vmin=vmin, vmax=vmax)
+        for sgn in (1.0, -1.0):
+            ax.fill_between(np.concatenate([[0.0], xb]), 0.0, sgn * np.concatenate([[0.0], rb]), color="#555555", zorder=3)
+        ax.set_aspect("equal")
+        ax.set_xlim(-4.0, 40.0)
+        ax.set_ylim(-9.0, 9.0)
+        ax.set_ylabel("r (mm)")
+        ax.set_title(title, fontsize=10)
+        fig.colorbar(m, ax=ax, pad=0.01, label=label)
+    axes[-1].set_xlabel("x (mm) from the nose of the 9.07 mm ogive")
+    fig.tight_layout()
+    out = os.path.join(out_dir, "two_fluid_hord_ogive.png")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
+    print(f"wrote {out}")
+    out = os.path.join(out_dir, "two_fluid_hord_ogive_wall.png")
+    sys.argv = ["compare.py", run, "--from", str(start), "--chart", out]
+    hc.main()
+
+
 def main():
-    if len(sys.argv) >= 4 and sys.argv[1] == "pipe":
+    if len(sys.argv) >= 4 and sys.argv[1] == "ogive":
+        os.makedirs(sys.argv[2], exist_ok=True)
+        ogive(sys.argv[2], sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 0.005)
+    elif len(sys.argv) >= 4 and sys.argv[1] == "pipe":
         os.makedirs(sys.argv[2], exist_ok=True)
         pipe(sys.argv[2], sys.argv[3])
     elif len(sys.argv) >= 6 and sys.argv[1] == "phases":
@@ -837,7 +928,8 @@ def main():
         cavitation(sys.argv[2], sys.argv[3])
     elif len(sys.argv) >= 4 and sys.argv[1] == "venturi":
         os.makedirs(sys.argv[2], exist_ok=True)
-        venturi(sys.argv[2], sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 0.01)
+        venturi(sys.argv[2], sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else 0.01,
+                float(sys.argv[5]) if len(sys.argv) > 5 else 1.0)
     elif len(sys.argv) >= 4 and sys.argv[1] == "blended":
         os.makedirs(sys.argv[2], exist_ok=True)
         blended(sys.argv[2], sys.argv[3])

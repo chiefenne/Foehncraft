@@ -48,9 +48,13 @@ pub enum VapourPressure {
     /// IF97 at that pressure.
     Value(f64),
     /// The vapour pressure of the liquid at its temperature: `{ liquid =
-    /// "water" }` (IAPWS-IF97).
+    /// "water" }` (IAPWS-IF97) or a liquid of the library, e.g. `{ liquid =
+    /// "nitrogen" }` or `"parahydrogen"` (the fits of
+    /// `foehncraft_kernels::liquids` to the NIST tables; CV2b).
     Liquid {
-        /// The liquid: `"water"`.
+        /// The liquid: `"water"`, or a name of the liquid library
+        /// (`"n-heptane"`, `"n-dodecane"`, `"iso-octane"`, `"nitrogen"`,
+        /// `"parahydrogen"`).
         liquid: String,
     },
 }
@@ -59,10 +63,12 @@ pub enum VapourPressure {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CavitationSection {
-    /// The dispersed phase that is the vapour (its density `"if97"` in
-    /// `[two_fluid.energy.phase.<name>]`).
+    /// The dispersed phase that is the vapour (its density `"if97"` or
+    /// `"saturated"` in `[two_fluid.energy.phase.<name>]`; `"saturated"`
+    /// for a liquid of the library).
     pub phase: String,
-    /// The vapour pressure: a number (Pa) or `{ liquid = "water" }`.
+    /// The vapour pressure: a number (Pa) or `{ liquid = "water" }` (or
+    /// another liquid of the library).
     pub vapour_pressure: VapourPressure,
     /// Bubbles (nuclei) per m³ in the liquid at the start and at the inlets.
     pub nuclei_density: f64,
@@ -160,14 +166,28 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             ),
         ));
     }
-    if e.phase
-        .get(&c.phase)
-        .is_none_or(|p| p.density != super::DensityModel::If97)
-    {
+    let library = match &c.vapour_pressure {
+        VapourPressure::Liquid { liquid } if liquid != "water" => Some(liquid.as_str()),
+        _ => None,
+    };
+    let density = e.phase.get(&c.phase).map(|p| p.density);
+    let fits = match library {
+        None => matches!(
+            density,
+            Some(super::DensityModel::If97 | super::DensityModel::Saturated)
+        ),
+        Some(_) => density == Some(super::DensityModel::Saturated),
+    };
+    if !fits {
+        let want = if library.is_some() {
+            "density = \"saturated\""
+        } else {
+            "density = \"if97\" or \"saturated\""
+        };
         return Err(cfg(
             "two_fluid.cavitation.phase",
             format!(
-                "[two_fluid.cavitation] the vapour `{}` needs density = \"if97\" in \
+                "[two_fluid.cavitation] the vapour `{}` needs {want} in \
                  [two_fluid.energy.phase.{}]",
                 c.phase, c.phase
             ),
@@ -192,13 +212,38 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             ));
         }
         VapourPressure::Liquid { liquid } if liquid != "water" => {
-            return Err(cfg(
-                "two_fluid.cavitation.vapour_pressure",
-                format!(
-                    "[two_fluid.cavitation] vapour_pressure liquid `{liquid}`: this version has \
-                     water (IAPWS-IF97) only"
-                ),
-            ));
+            let Some(l) = foehncraft_kernels::liquids::by_name(liquid) else {
+                let names: Vec<&str> = foehncraft_kernels::liquids::ALL
+                    .iter()
+                    .map(|l| l.name)
+                    .collect();
+                return Err(cfg(
+                    "two_fluid.cavitation.vapour_pressure",
+                    format!(
+                        "[two_fluid.cavitation] vapour_pressure liquid `{liquid}` is not in the \
+                         liquid library ({})",
+                        names.join(", ")
+                    ),
+                ));
+            };
+            let range = l.t_min..=l.tc;
+            for (what, tk) in std::iter::once(("initial_temperature", e.initial_temperature)).chain(
+                e.inflow_temperature
+                    .values()
+                    .map(|t| ("inflow_temperature", *t)),
+            ) {
+                if !range.contains(&tk) {
+                    return Err(bad(
+                        diag::CAVITATION_RANGE,
+                        &format!("two_fluid.energy.{what}"),
+                        format!(
+                            "[two_fluid.cavitation] the liquid's {what} {tk} K is outside {} K \
+                             to {} K, where the fits give the vapour pressure of {liquid}",
+                            l.t_min, l.tc
+                        ),
+                    ));
+                }
+            }
         }
         VapourPressure::Liquid { .. } => {
             let range = foehncraft_kernels::steam::T_MIN..=foehncraft_kernels::steam::T_CRIT;
@@ -291,13 +336,21 @@ pub(super) fn attach(
         .iter()
         .position(|g| g.name == c.phase)
         .ok_or_else(|| anyhow::anyhow!("[two_fluid.cavitation] phase `{}`", c.phase))?;
-    let (model, p_v) = match &c.vapour_pressure {
-        VapourPressure::Value(p) => (kc::VAPOUR_PRESSURE_CONSTANT, *p),
-        VapourPressure::Liquid { .. } => (kc::VAPOUR_PRESSURE_WATER, 0.0),
+    let (model, liquid, p_v) = match &c.vapour_pressure {
+        VapourPressure::Value(p) => (kc::VAPOUR_PRESSURE_CONSTANT, 0, *p),
+        VapourPressure::Liquid { liquid } if liquid == "water" => {
+            (kc::VAPOUR_PRESSURE_WATER, 0, 0.0)
+        }
+        VapourPressure::Liquid { liquid } => (
+            kc::VAPOUR_PRESSURE_LIBRARY,
+            foehncraft_kernels::liquids::index_of(liquid)
+                .ok_or_else(|| anyhow::anyhow!("[two_fluid.cavitation] liquid `{liquid}`"))?,
+            0.0,
+        ),
     };
     let k = kc::CavitationConst {
         model,
-        pad: 0,
+        liquid,
         p_v,
         d0: c.nucleus_diameter,
         d_max: c.maximum_diameter.unwrap_or(dispersed[phase].diameter),
@@ -603,6 +656,12 @@ impl Cav {
     }
 
     /// The constants of the kernels.
+    /// The index of the liquid of the library whose vapour this is
+    /// (CV2b); `None` for water and for a constant vapour pressure.
+    pub(super) fn library_liquid(&self) -> Option<u32> {
+        (self.k.model == kc::VAPOUR_PRESSURE_LIBRARY).then_some(self.k.liquid)
+    }
+
     pub(super) fn constants(&self) -> kc::CavitationConst {
         self.k
     }

@@ -13,7 +13,8 @@
 //! - density: ρ = ρ_c (1 + Σ a_k t^e_k), e = 0.35, 2/3, 1, 4/3, 5/3, 16/3;
 //! - specific heat: c_l = a + b/t + c t + d t²;
 //! - latent heat (Watson form): L = t^0.38 (a + b t + c t² + d t³);
-//! - surface tension: σ = t^1.26 (a + b t + c t² + d t³);
+//! - surface tension: σ = t^e (a + b t + c t² + d t³), e = 1.26 (1.06 for
+//!   parahydrogen);
 //! - viscosity: ln μ = Σ a_k T_r^e_k, e = 0, −1, −2, −3, −4, 1.
 //!
 //! The largest relative error of each fit is written with each liquid.
@@ -64,6 +65,8 @@ pub struct LiquidData {
     pub latent: [f64; 4],
     /// Surface tension a, b, c, d (N/m).
     pub sigma: [f64; 4],
+    /// The exponent e of the surface tension (1.26; 1.06 for parahydrogen).
+    pub sigma_exp: f64,
     /// Viscosity a₁ … a₆ (ln of Pa s).
     pub viscosity: [f64; 6],
 }
@@ -138,7 +141,7 @@ impl LiquidData {
         }
         let (th, _) = self.reduced(t);
         let a = &self.sigma;
-        powf(th, 1.26) * (a[0] + th * (a[1] + th * (a[2] + th * a[3])))
+        powf(th, self.sigma_exp) * (a[0] + th * (a[1] + th * (a[2] + th * a[3])))
     }
 
     /// Dynamic viscosity of the saturated liquid (Pa s) at `t` (K).
@@ -152,6 +155,55 @@ impl LiquidData {
         }
         s.exp_of()
     }
+
+    /// dp_sat/dT (Pa/K) of the vapour-pressure fit at `t` (K), below T_c.
+    #[inline]
+    pub fn saturation_slope(&self, t: f64) -> f64 {
+        let (th, tr) = self.reduced(t);
+        let a = &self.psat;
+        let s = th.sqrt_of();
+        let th2 = th * th;
+        let sum = a[0] * th + a[1] * th * s + a[2] * th2 * s + a[3] * th2 * th2 * th;
+        // d(sum)/dθ, dθ/dT = −1/T_c
+        let dsum = a[0] + 1.5 * a[1] * s + 2.5 * a[2] * th * s + 5.0 * a[3] * th2 * th2;
+        let p = self.pc * (sum / tr).exp_of();
+        // ln(p/p_c) = sum/T_r: d/dT = (−dsum/T_c T_r − sum/T_c)/T_r²
+        p * (-dsum * tr - sum) / (self.tc * tr * tr)
+    }
+
+    /// Density of the saturated vapour (kg/m³) at `t` (K), of the
+    /// Clausius–Clapeyron equation with the fits of the vapour pressure,
+    /// the liquid density and the latent heat:
+    /// 1/ρ'' = 1/ρ' + L/(T dp_sat/dT) (CV2b; within 0.8 % of the NIST
+    /// tables of water, nitrogen and parahydrogen up to 0.95 T_c).
+    #[inline]
+    pub fn vapour_density(&self, t: f64) -> f64 {
+        let t = t.max_of(self.t_min).min_of(0.95 * self.tc);
+        let v = 1.0 / self.density(t) + self.latent_heat(t) / (t * self.saturation_slope(t));
+        1.0 / v
+    }
+
+    /// Saturation temperature (K) at the pressure `p` (Pa): the inverse of
+    /// [`Self::saturation_pressure`] by Newton's method in ln p, kept within
+    /// the fits (t_min to 0.999 T_c).
+    #[inline]
+    pub fn saturation_temperature(&self, p: f64) -> f64 {
+        let lo = self.t_min;
+        let hi = 0.999 * self.tc;
+        let lp = p.max_of(1e-300).ln_of();
+        let mut t = self.tb.max_of(lo).min_of(hi);
+        for _ in 0..30 {
+            let ps = self.saturation_pressure(t);
+            // d ln p/dT
+            let g = self.saturation_slope(t) / ps;
+            let dt = (lp - ps.ln_of()) / g;
+            t = (t + dt).max_of(lo).min_of(hi);
+            if dt.abs() < 1e-10 * t {
+                break;
+            }
+        }
+        t
+    }
 }
 
 /// The liquids of the library, by the name of `[spray.liquid] library`.
@@ -159,8 +211,34 @@ pub fn by_name(name: &str) -> Option<&'static LiquidData> {
     ALL.iter().copied().find(|l| l.name == name)
 }
 
+/// The liquid of index `i` in [`ALL`] (water for an index outside it): the
+/// form the kernels take, whose constants carry the index.
+#[inline(always)]
+pub fn by_index(i: u32) -> &'static LiquidData {
+    match i {
+        1 => &N_HEPTANE,
+        2 => &N_DODECANE,
+        3 => &ISO_OCTANE,
+        4 => &NITROGEN,
+        5 => &PARAHYDROGEN,
+        _ => &WATER,
+    }
+}
+
+/// The index of the liquid `name` in [`ALL`].
+pub fn index_of(name: &str) -> Option<u32> {
+    ALL.iter().position(|l| l.name == name).map(|i| i as u32)
+}
+
 /// Every liquid of the library.
-pub const ALL: [&LiquidData; 4] = [&WATER, &N_HEPTANE, &N_DODECANE, &ISO_OCTANE];
+pub const ALL: [&LiquidData; 6] = [
+    &WATER,
+    &N_HEPTANE,
+    &N_DODECANE,
+    &ISO_OCTANE,
+    &NITROGEN,
+    &PARAHYDROGEN,
+];
 
 // Written by tools/data/liquid_properties.py from the NIST WebBook
 // saturation tables (SRD 69) and, for iso-octane, isooctane_table.py;
@@ -216,6 +294,7 @@ pub const WATER: LiquidData = LiquidData {
         5.8638378155e-02,
         -5.4583644193e-02,
     ],
+    sigma_exp: 1.26,
     viscosity: [
         1.4123940799e+02,
         -1.9029023379e+02,
@@ -276,6 +355,7 @@ pub const N_HEPTANE: LiquidData = LiquidData {
         -6.2222953589e-02,
         5.8826107660e-02,
     ],
+    sigma_exp: 1.26,
     viscosity: [
         1.3203078790e+02,
         -1.6884677266e+02,
@@ -336,6 +416,7 @@ pub const N_DODECANE: LiquidData = LiquidData {
         3.8265751460e-01,
         -3.4829386370e-01,
     ],
+    sigma_exp: 1.26,
     viscosity: [
         3.5820097678e+02,
         -4.6239907431e+02,
@@ -396,6 +477,7 @@ pub const ISO_OCTANE: LiquidData = LiquidData {
         1.4264966506e-01,
         -1.3174600878e-01,
     ],
+    sigma_exp: 1.26,
     viscosity: [
         2.4082341241e+02,
         -3.0719165470e+02,
@@ -403,6 +485,129 @@ pub const ISO_OCTANE: LiquidData = LiquidData {
         -5.7679395885e+01,
         7.0079251358e+00,
         -8.2096363620e+01,
+    ],
+};
+
+/// nitrogen: largest relative errors of the fits against the NIST table:
+/// vapour pressure 6.6e-05 to 0.9 Tc, 6.6e-05 to 126 K.
+/// density 1.6e-05 to 0.9 Tc, 6.7e-05 to 124 K.
+/// specific heat (Tr < 0.95) 5.8e-03 to 0.9 Tc, 5.8e-03 to 120 K.
+/// latent heat 4.6e-03 to 0.9 Tc, 4.6e-03 to 124 K.
+/// surface tension 5.1e-03 to 0.9 Tc, 5.1e-03 to 124 K.
+/// viscosity (Tr < 0.95) 1.0e-02 to 0.9 Tc, 1.0e-02 to 120 K.
+#[allow(clippy::excessive_precision)]
+pub const NITROGEN: LiquidData = LiquidData {
+    name: "nitrogen",
+    molar_mass: 0.0280134,
+    tc: 126.192,
+    pc: 3395800.0,
+    rho_c: 313.300000,
+    vc: 8.941398e-05,
+    zc: 0.289389,
+    omega: 0.037230,
+    tb: 77.3553,
+    t_min: 63.151,
+    psat: [
+        -6.1242479372e+00,
+        1.2627526410e+00,
+        -7.6492728572e-01,
+        -1.7809436865e+00,
+    ],
+    density: [
+        1.8458496512e+00,
+        -5.4980282812e-01,
+        3.3473550455e+00,
+        -4.3225845172e+00,
+        2.2665102149e+00,
+        -2.1474647862e-01,
+    ],
+    cp: [
+        1.6973023490e+03,
+        1.3939067729e+02,
+        -4.5357445843e+02,
+        1.0501828237e+03,
+    ],
+    latent: [
+        2.8438468882e+05,
+        1.2443684627e+05,
+        -5.0693241757e+05,
+        4.9582001490e+05,
+    ],
+    sigma: [
+        3.0674732556e-02,
+        -9.8763804002e-03,
+        2.9126721302e-02,
+        -3.1249048368e-02,
+    ],
+    sigma_exp: 1.26,
+    viscosity: [
+        2.4635867688e+02,
+        -3.3290406712e+02,
+        2.1665818825e+02,
+        -6.9820596553e+01,
+        8.9477616465e+00,
+        -7.9685833070e+01,
+    ],
+};
+/// parahydrogen: largest relative errors of the fits against the NIST table:
+/// vapour pressure 1.0e-03 to 0.9 Tc, 1.0e-03 to 33 K.
+/// density 6.5e-05 to 0.9 Tc, 2.1e-04 to 32 K.
+/// specific heat (Tr < 0.95) 1.2e-02 to 0.9 Tc, 1.2e-02 to 31 K.
+/// latent heat 6.9e-03 to 0.9 Tc, 8.4e-03 to 32 K.
+/// surface tension 1.5e-05 to 0.9 Tc, 6.9e-05 to 32 K.
+/// viscosity (Tr < 0.95) 1.2e-02 to 0.9 Tc, 1.2e-02 to 31 K.
+#[allow(clippy::excessive_precision)]
+pub const PARAHYDROGEN: LiquidData = LiquidData {
+    name: "parahydrogen",
+    molar_mass: 0.00201588,
+    tc: 32.938,
+    pc: 1285800.0,
+    rho_c: 31.322700,
+    vc: 6.435844e-05,
+    zc: 0.302167,
+    omega: -0.218642,
+    tb: 20.2712,
+    t_min: 13.8033,
+    psat: [
+        -4.8675583867e+00,
+        9.7805013023e-01,
+        8.1161412930e-01,
+        6.1336589353e-02,
+    ],
+    density: [
+        1.1786374787e+00,
+        2.4749296968e+00,
+        -5.3205866003e+00,
+        6.3059392319e+00,
+        -2.9952851021e+00,
+        1.0184541918e-01,
+    ],
+    cp: [
+        9.2001424423e+03,
+        1.6455884453e+03,
+        -1.1257795238e+04,
+        3.9846109227e+03,
+    ],
+    latent: [
+        7.2733174118e+05,
+        1.2410228169e+05,
+        -1.2868093888e+06,
+        9.7867070336e+05,
+    ],
+    sigma: [
+        5.3140018080e-03,
+        -5.5044893252e-08,
+        2.5608551362e-07,
+        -2.9432435410e-07,
+    ],
+    sigma_exp: 1.06,
+    viscosity: [
+        7.1649638208e+01,
+        -9.7993513049e+01,
+        5.8004161910e+01,
+        -1.6894317514e+01,
+        1.9450066867e+00,
+        -2.9022637493e+01,
     ],
 };
 
@@ -540,6 +745,52 @@ mod tests {
             assert!((r - 1.0).abs() < 2e-3, "{t} {r}");
         }
         assert!(by_name("n-heptane").is_some() && by_name("benzene").is_none());
+        for (i, l) in ALL.iter().enumerate() {
+            assert_eq!(by_index(i as u32).name, l.name);
+            assert_eq!(index_of(l.name), Some(i as u32));
+        }
+    }
+
+    #[test]
+    fn cryogens_on_their_saturation_line() {
+        // NIST WebBook (SRD 69): T, p_sat, rho', rho''
+        let nist = [
+            (&NITROGEN, 82.0, 169_468.0, 784.556, 7.42370),
+            (&NITROGEN, 88.0, 302_509.0, 755.244, 12.7703),
+            (&PARAHYDROGEN, 20.0, 93_414.4, 71.1353, 1.24398),
+            (&PARAHYDROGEN, 25.0, 329_169.0, 64.4848, 4.01777),
+        ];
+        for (l, t, p, rl, rv) in nist {
+            assert!(
+                (l.saturation_pressure(t) / p - 1.0).abs() < 1.5e-3,
+                "{} p {t}",
+                l.name
+            );
+            assert!(
+                (l.density(t) / rl - 1.0).abs() < 3e-4,
+                "{} rho' {t}",
+                l.name
+            );
+            assert!(
+                (l.vapour_density(t) / rv - 1.0).abs() < 8e-3,
+                "{} rho'' {t}",
+                l.name
+            );
+            // the inverse
+            let ts = l.saturation_temperature(l.saturation_pressure(t));
+            assert!((ts - t).abs() < 1e-8, "{} T_sat {t} {ts}", l.name);
+            // the slope against a difference quotient
+            let h = 1e-4;
+            let d = (l.saturation_pressure(t + h) - l.saturation_pressure(t - h)) / (2.0 * h);
+            assert!(
+                (l.saturation_slope(t) / d - 1.0).abs() < 1e-7,
+                "{} slope {t}",
+                l.name
+            );
+        }
+        // nitrogen boils at 77.355 K, parahydrogen at 20.271 K
+        assert!((NITROGEN.saturation_temperature(101_325.0) - 77.355).abs() < 0.01);
+        assert!((PARAHYDROGEN.saturation_temperature(101_325.0) - 20.271).abs() < 0.01);
     }
 
     #[test]
