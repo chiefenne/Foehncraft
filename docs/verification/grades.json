@@ -2486,8 +2486,24 @@
     "no Stefan flow (blowing) correction of heat and mass transfer during drying and devolatilisation",
     "one char of pure carbon (no char H and O), no tar, no fragmentation; S and HCl leave as species the global mechanisms do not carry",
     "the kinetic constants of the examples are generic; no comparison with a measured TGA or drop-tube test of a real fuel (D468)",
-    "the gas is frozen: the bed model (BFB-6) and the fuel parcels (BFB-7) do not call the kernel yet; the kernel ran on the CPU only (no GPU build checked)",
+    "the gas is frozen: the fuel parcels (BFB-7) do not call the kernel yet, and the preset-temperature bed (BFB-6a) does not need it; the kernel ran on the CPU only (no GPU build checked)",
     "the Python binding is tested only where the native module is built (python/tests/test_tools.py)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "fuel.bed",
+   "title": "Reduced fluidized bed at its preset temperature, alone and coupled to the radiating freeboard of a steady flow (step 35, Level 3A, BFB-6a)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "preset temperature only: the computed bed temperature (D463 (b)) is not built",
+    "one well-stirred zone: no bubble and emulsion phases, no elutriation of char fines (BFB-6b); the char share burnt in the bed is declared",
+    "no comparison with published 0D bed results (Costa et al. 2018 type, class C) or plant data (D468, internal)",
+    "steady and one rank only: transient beds, regions, ranks, multiphase and the all-speed form are refused (FUE003); one bed inlet with a uniform composition",
+    "the coupled run was checked on the generic 2D furnace only; the EDM furnace swings by about 2 % and the plume between the opposed slots is bistable, so the share moves within 0.243-0.247 over the run"
    ],
    "range": {}
   },

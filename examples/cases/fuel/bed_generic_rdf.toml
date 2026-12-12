@@ -1,0 +1,59 @@
+# The reduced fluidized bed at a preset temperature (step 35, Level 3A,
+# BFB-6a, D463): the bed of examples/cases/fuel/surrogate_generic_rdf.toml
+# with the routes its heat leaves by.
+#
+#   foehn fuel bed examples/cases/fuel/bed_generic_rdf.toml
+#   foehn fuel bed examples/cases/fuel/bed_generic_rdf.toml --incident 120000
+#
+# The bed is held at its preset temperature (from plant data, here a
+# generic 850 °C). What is not preset is the share of the volatiles that
+# burns in the bed and its splash zone: the tool solves it so that the
+# energy balance of the bed closes,
+#
+#   fuel + fluidising gas - gas out - residue = radiation to the freeboard
+#                                               + tubes + walls,
+#
+# and reports it with the bounds the oxygen of the fluidising gas sets.
+# Coupled to the freeboard of a flow case (`[bed] file = ...`), the
+# radiation comes from the flow and `incident_radiation` is only the start.
+#
+# The fuel, the bed and all numbers are generic: no plant is modelled (D457).
+
+[fuel]
+name = "generic refuse-derived fuel"
+mechanism = "westbrook-dryer-oxy-h2"
+
+[fuel.measured]
+basis = "dry"
+ultimate = { C = 50.0, H = 6.8, O = 29.4, N = 0.9, S = 0.3, Cl = 0.6 }   # mass %
+ash = 12.0
+moisture = 20.0
+volatile_matter = 77.0
+heating_value = 21.0
+heating_value_kind = "lower"
+heating_value_basis = "dry"
+
+[fuel.assumed]
+ratios = { "CO/CO2" = 10.0 }
+
+# a 2D furnace slice 1 m deep, the bed 6 m wide (the furnace of
+# examples/cases/flow/furnace_staged_bed_coupled.toml)
+[bed]
+boundary = "ymin"
+
+[bed.measured]
+fuel_mass_flow = 0.6                     # kg/s, as received
+temperature = 1123.15                    # K, the preset bed temperature
+fluidising_mass_flow = 2.2               # kg/s of air
+fluidising_temperature = 473.15          # K
+
+[bed.assumed]
+char_burnt = 1.0                         # the char burns in the bed
+char_to_co = 0.5                         # half of its carbon leaves as CO
+# volatiles_burnt: solved, not given
+
+[bed.heat]
+surface_area = 6.0                       # m² (6 m x 1 m)
+emissivity = 1.0                         # a bubbling bed: close to black
+incident_radiation = 130000.0            # W/m² from the freeboard (start value when coupled)
+walls = { conductance = 600.0, temperature = 573.15 }   # refractory-lined walls of the bed (UA, W/K)

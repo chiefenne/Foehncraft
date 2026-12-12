@@ -147,6 +147,9 @@ FLOW = {
         # the reacting staged furnace with radiation, WSGG of the local
         # composition (step 35, BFB-3; 4000 iterations, about ten minutes)
         "furnace_staged_reacting_radiation",
+        # the same furnace on a reduced bed at its preset temperature
+        # (step 35, BFB-6a; 4000 iterations, about five minutes)
+        "furnace_staged_bed_coupled",
         # two fluids (L3, MP1); evaporation and film boiling (MP2); bubbly pipes (MP3);
         # wall boiling in the Bartolomei tube (MP4)
         "vof_dam_break", "vof_scriven", "vof_film_boiling",

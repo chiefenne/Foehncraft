@@ -9,7 +9,9 @@ branch: BFB-1 (gallery furnace-age-bfb1), BFB-3a and BFB-3c (gallery 406r,
 (gallery 406u; section 3a), the reacting furnace with local-WSGG
 radiation (gallery 406t; section 3b), the solid fuel particle kernel
 with its single-particle tool, BFB-5 (gallery 406k; section 3c), and
-the generic volume sources of BFB-4a (gallery 406h; section 3d).
+the generic volume sources of BFB-4a (gallery 406h; section 3d), and
+the reduced bed at its preset temperature coupled to the freeboard,
+BFB-6a (gallery 406o; section 3e).
 
 Scope: a general-purpose solid fuel capability (drying, devolatilisation,
 char oxidation, ash; reduced-order beds; reacting solid parcels; particle
@@ -290,6 +292,47 @@ First builds (D459): two threads in parallel, BFB-1 and BFB-3a/3c.
   the turbulence of the mass put in; ranks; one-outer-iteration transient
   steps with variable density close their mass only to about 10⁻³ of the
   step's flow, sources or not.
+
+### 3e. BFB-6a: the reduced bed at its preset temperature (2026-12-12)
+
+- **Built:** `fuel/bed.rs`, the 0D well-stirred bed at the preset
+  temperature (D463 (a)) on the surrogate's bed stream: the share f of
+  the combustible volatiles burnt in the bed is solved so that fuel +
+  fluidising gas − gas out − ash = radiation to the freeboard + tubes +
+  walls + other (`[bed.heat]`). Q_bed is affine in f at a fixed
+  temperature, so two surrogate evaluations and one at the answer solve
+  it exactly; f ≤ f_max from the oxygen of the fluidising gas; the bounds
+  are reported as too hot (f = 0, surplus) or oxygen-limited (f = f_max,
+  shortfall), FUE004. Tool `fuel.bed` (`foehn fuel bed`, `--incident`,
+  `--toml`). `[bed]` of a steady flow case (`bed.rs`): every `every`
+  outer iterations the bed reads the emission and the absorbed running
+  mean of the Monte Carlo radiation on its boundary
+  (`Coupling::group_powers`), solves and puts the composition of the
+  relaxed share on the bed inlet (`Scalars::set_boundary_values`); the
+  mass flow and temperature do not depend on f. Converged when the bed
+  would be out of balance by less than `tolerance` of the fuel heat with
+  the radiation now (FUE005). Own thermal account (region `bed`), its
+  radiation row the exchange pair 2902 with the freeboard's `thermal
+  radiation` row of the bed boundary. FUE003 for invalid input and the
+  refused settings (transient, regions, ranks, multiphase, all-speed).
+- **Acceptance (section 5, "Bed 0D model"):** the bed alone closes its
+  balance to 4·10⁻¹⁷ of the fuel heat (band 10⁻¹⁰), the elements to
+  10⁻¹⁶, the gas leaves at the preset temperature exactly; the share
+  falls linearly with the incident radiation, d f/dG = −ε A/(dQ/df) to
+  10⁻¹⁵; the surrogate at the solved share gives the heat of the routes
+  to 3·10⁻¹⁷; both bounds are reported. Not done: a comparison with
+  published 0D bed results (Costa et al. 2018 type), class C.
+- **Furnace:** the radiating furnace of BFB-3 on the bed
+  (`furnace_staged_bed_coupled.toml`): 200 bed solves in 4000
+  iterations (5 min 20 s on 4 threads), the share settles at 0.246
+  against the 0.25 assumed in BFB-3, 86 kW/m² incident and 27 kW net
+  radiation from the bed to the freeboard, coupling residual 3.6·10⁻⁵
+  (tolerance 10⁻³), the bed account closing to the same 348 W, the
+  radiation pair to 2·10⁻¹¹ W, the first law to 5·10⁻⁴.
+- **Open:** the computed bed temperature (D463 (b)); multi-zone bed and
+  elutriation (BFB-6b); the particle kernel for the char inventory and a
+  transient bed; several bed inlets or a bed split between an inlet and
+  volume sources (BFB-4a); ranks.
 
 ## 4. Conservation
 

@@ -10,7 +10,8 @@
 //! a restart file, D72), `materials` (the material database, D94), `chemistry` (the 0D reactor
 //! and the chemical equilibrium of a mechanism, SF2), `fuel surrogate` (the
 //! gas surrogate of a solid fuel and its bed stream, step 35 BFB-2a),
-//! `fuel particle` (one converting fuel particle, BFB-5),
+//! `fuel particle` (one converting fuel particle, BFB-5), `fuel bed` (the
+//! reduced bed at a preset temperature, BFB-6a),
 //! `case resolve`, `diag codes`, `expression`, and `commands` and `call`
 //! (the tool registry, D196: the catalogue of every tool, and any tool run
 //! from JSON). The commands build the typed input of their tool of
@@ -143,7 +144,8 @@ enum Command {
     },
     /// Solid fuels (step 35): the gas surrogate of a fuel and the gas
     /// stream at the surface of a fluidized bed (BFB-2a), one converting
-    /// fuel particle (BFB-5).
+    /// fuel particle (BFB-5), the reduced bed at a preset temperature
+    /// (BFB-6a).
     Fuel {
         #[command(subcommand)]
         fuel: FuelCmd,
@@ -389,6 +391,24 @@ enum FuelCmd {
     /// devolatilisation, char oxidation and gasification, with the event
     /// times and the closures of mass, elements and energy.
     Particle(ParticleArgs),
+    /// Solve the reduced fluidized bed at its preset temperature from a
+    /// case file (`[fuel]`, `[bed]`, `[bed.heat]`): the share of the
+    /// volatiles burnt in the bed that closes its energy balance, the bed
+    /// balance and the gas stream of the bed inlet.
+    Bed(BedArgs),
+}
+
+#[derive(clap::Args)]
+struct BedArgs {
+    /// Bed case file (TOML).
+    case: PathBuf,
+    /// The radiation incident on the bed surface (W/m²), in place of the
+    /// file's `[bed.heat] incident_radiation`.
+    #[arg(long)]
+    incident: Option<f64>,
+    /// Write the TOML fragment of the bed inlet to this file.
+    #[arg(long)]
+    toml: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -898,6 +918,17 @@ fn main() {
                 case: Some(a.case),
                 inline: None,
                 csv: a.csv,
+            },
+            out,
+        ),
+        Command::Fuel {
+            fuel: FuelCmd::Bed(a),
+        } => typed::<tools::fuel::Bed>(
+            tools::fuel::BedInput {
+                case: Some(a.case),
+                inline: None,
+                incident: a.incident,
+                toml: a.toml,
             },
             out,
         ),
