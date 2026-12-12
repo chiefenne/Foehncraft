@@ -2337,7 +2337,7 @@ fn run_one<F: FnMut(&str)>(
     // the conservation ledger (D88, D89, D90 part 4), booked every step
     // from the state at the start or the restart
     let nonorth = case.solver.nonorth_correction;
-    let mut bhead = balance::csv_head(true, !case.turning().is_empty());
+    let mut bhead = balance::csv_head(true, !case.turning().is_empty(), case.les.is_some());
     // the first-law summary of the domain on every row with a heat balance
     // (with the energy equation)
     let first_law_cols = case.energy.is_some();

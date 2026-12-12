@@ -1,0 +1,79 @@
+# Viscous Taylor–Green vortex at Re = 1600, the large-eddy simulation check
+# of the subgrid models (step 37, stages LES0b and LES1, D481):
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_taylor_green_re1600.toml
+#
+# u = (sin x cos y cos z, −cos x sin y cos z, 0) in the periodic box of side
+# 2π, ν = 1/1600: the vortex breaks down into turbulence, the dissipation
+# rate −dK/dt peaks near t = 9 at about 0.0127 per unit volume (DNS of
+# Brachet et al. 1983, the reference of the high-order workshops,
+# DeBonis 2013). 32³ cells are an LES: the σ model ([les]) adds the
+# subgrid viscosity, and the ledger (balance.csv) splits the dissipation
+# into its resolved, subgrid and numerical parts. Kinetic-energy-preserving
+# convection and the transient Rhie–Chow form (LES0a) keep the numerical
+# part small. `tools/check/les_subgrid.py` runs the models side by side.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+upper = [6.283185307179586, 6.283185307179586, 6.283185307179586]
+cells = [32, 32, 32]
+
+[fluid]
+density = 1.0
+viscosity = 6.25e-4
+operating_pressure = 100000.0
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "periodic"
+partner = "ymax"
+[boundary.ymax]
+type = "periodic"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+
+[initial]
+velocity = ["sin(x)*cos(y)*cos(z)", "-cos(x)*sin(y)*cos(z)", "0"]
+pressure = "(cos(2*x)+cos(2*y))*(cos(2*z)+2)/16"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1e-7
+correctors = 2
+rhie_chow = "transient"
+
+[solver.pressure]
+tolerance = 1e-8
+
+[solver.momentum]
+tolerance = 1e-8
+scheme = "central"
+kinetic_energy_preserving = true
+
+[time]
+scheme = "crank-nicolson"
+time_step = 0.05
+end_time = 12.0
+
+[les]
+model = "sigma"
+filter_width = "cube-root"
+
+[balance]
+every = 4
+
+[output]
+vtkhdf = true
+derived = ["q-criterion", "vorticity"]
+wall_csv = false

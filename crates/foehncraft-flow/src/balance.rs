@@ -295,6 +295,10 @@ pub fn rates(
     // skewness corrections included); it converges to ∫ μ ∇u:∇u dV and
     // is what the discrete momentum equation dotted with u removes
     let mut phi = vec![0.0; d.n_faces];
+    // its part of the subgrid viscosity of a large-eddy simulation (step
+    // 37, LES1): the flux is linear in μ_f, the part is μ_sgs,f/μ_f of it
+    let les = sol.phys.les.as_ref();
+    let mut phi_sgs = vec![0.0; if les.is_some() { d.n_faces } else { 0 }];
     for (fc, ph) in phi.iter_mut().enumerate().take(ni) {
         let (p, n) = (d.owner[fc] as usize, d.neighbour[fc] as usize);
         let (up, un) = (sol.u.get(p), sol.u.get(n));
@@ -324,6 +328,11 @@ pub fn rates(
         }
         // a periodic pair carries the face twice, once from each side
         *ph = if fc >= d.periodic { 0.5 * e } else { e };
+        if let Some(l) = les {
+            if mu > 0.0 {
+                phi_sgs[fc] = *ph * l.mu_sgs_face[fc] / mu;
+            }
+        }
     }
     let mut boundaries = Vec::with_capacity(mesh.boundaries.len());
     let mut scale = 0.0f64;
@@ -448,6 +457,15 @@ pub fn rates(
     // added mass, at rest or at its velocity, less what it would carry at
     // the local velocity)
     let mut extra = Vec::new();
+    if les.is_some() {
+        let mut k = Account::new(names::KINETIC, "J");
+        k.terms.push(Term::volume(
+            names::SUBGRID_DISSIPATION,
+            TermKind::Part,
+            -exact_sum(&phi_sgs),
+        ));
+        extra.push(k);
+    }
     if let Some(v) = &sol.phys.volume {
         let mut m = Account::new(names::MASS, "kg");
         m.terms.push(
@@ -831,6 +849,9 @@ pub mod names {
     pub const BODY_FORCE: &str = "body force";
     /// Physical viscous dissipation.
     pub const VISCOUS_DISSIPATION: &str = "viscous dissipation";
+    /// The part of it of the subgrid viscosity (large-eddy simulation,
+    /// step 37).
+    pub const SUBGRID_DISSIPATION: &str = "subgrid dissipation";
     /// Power of the pressure source of the momentum rows (a part).
     pub const PRESSURE_SOURCE: &str = "pressure source";
     /// Pressure dilatation of a variable density.
@@ -999,6 +1020,10 @@ pub struct EnergyBalance {
     pub pressure_dissipation: f64,
     /// Its scheme part: of the convection and time schemes (the rest).
     pub scheme_dissipation: f64,
+    /// The part of the viscous dissipation of the subgrid viscosity of a
+    /// large-eddy simulation (step 37; `None` without `[les]`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subgrid_dissipation: Option<f64>,
     /// Numerical dissipation over the largest term (-).
     pub relative: f64,
 }
@@ -1461,6 +1486,7 @@ fn close(
             numerical_dissipation: num,
             pressure_dissipation: pressure,
             scheme_dissipation: num - pressure,
+            subgrid_dissipation: ke.term(SUBGRID_DISSIPATION, None).map(|t| -t.value),
             relative: if ck.largest > 0.0 {
                 num / ck.largest
             } else {
@@ -1943,6 +1969,9 @@ pub fn table(title: &str, b: &Balance, integrated: bool) -> String {
         row(&mut s, "  body force", k.body_force, e);
     }
     row(&mut s, "  viscous dissipation", k.viscous_dissipation, e);
+    if let Some(v) = k.subgrid_dissipation {
+        row(&mut s, "    of it subgrid", v, e);
+    }
     row(&mut s, "  storage", k.storage, e);
     row(
         &mut s,
@@ -2039,10 +2068,13 @@ scheme_dissipation";
 /// The header of `balance.csv`: per time step with the time (transient),
 /// or per outer iteration (steady); with rotors (D184) a last column
 /// `shaft_power`. The units are in [`crate::csvhead`].
-pub fn csv_head(transient: bool, shaft: bool) -> String {
+pub fn csv_head(transient: bool, shaft: bool, subgrid: bool) -> String {
     let mut terms = String::from(CSV_TERMS);
     if shaft {
         terms.push_str(",shaft_power");
+    }
+    if subgrid {
+        terms.push_str(",subgrid_dissipation");
     }
     if transient {
         format!("step,time,{terms}")
@@ -2076,6 +2108,9 @@ pub fn csv_row(b: &Balance) -> String {
     if !b.shafts.is_empty() {
         s.push_str(&format!(",{:e}", k.shaft));
     }
+    if let Some(v) = k.subgrid_dissipation {
+        s.push_str(&format!(",{v:e}"));
+    }
     s
 }
 
@@ -2097,6 +2132,9 @@ pub fn record_row(b: &Balance) -> serde_json::Value {
         "scheme_dissipation": k.scheme_dissipation,
     });
     if let Some(m) = v.as_object_mut() {
+        if let Some(x) = k.subgrid_dissipation {
+            m.insert("subgrid_dissipation".into(), x.into());
+        }
         if !b.shafts.is_empty() {
             m.insert("shaft_power".into(), k.shaft.into());
         }

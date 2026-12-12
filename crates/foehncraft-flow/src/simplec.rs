@@ -1025,6 +1025,9 @@ pub struct Physics {
     /// total energy, the total enthalpy and the entropy), as computed for
     /// the last host copy of the fields ([`Flow::state`]).
     pub all_speed_fields: Option<ReactionFields>,
+    /// The subgrid fields of a large-eddy simulation (step 37, LES1) of
+    /// the last update ([`crate::les::update`]).
+    pub les: Option<std::sync::Arc<crate::les::LesFields>>,
     /// The driving force per unit volume (N/m³) per cell of the periodic
     /// pairs that act on their own fluid part (several parts, D29), for the
     /// balances: it is not in `body_force`, which holds the driving that
@@ -1062,6 +1065,7 @@ impl Physics {
             boiling_fields: None,
             phase_fields: None,
             all_speed_fields: None,
+            les: None,
             mass_rate: None,
             part_drive: None,
             volume: None,
@@ -1262,7 +1266,8 @@ impl Solution<'_> {
     pub fn mu_eff_at(&self, f: usize) -> f64 {
         match &self.state.turbulence {
             Some(t) => t.mu_eff[f],
-            None => self.phys.mu_at(f),
+            // (large-eddy simulation: μ + ρ ν_sgs)
+            None => self.phys.mu_at(f) + self.phys.les.as_ref().map_or(0.0, |l| l.mu_sgs_face[f]),
         }
     }
 }
@@ -1383,6 +1388,8 @@ pub struct Flow {
     pub(crate) radiation: Option<Box<crate::radiation::OwnMesh>>,
     /// The turbulence model (stage 6), solved before the scalars.
     pub(crate) turbulence: Option<crate::turbulence::Turbulence>,
+    /// The subgrid model of a large-eddy simulation (step 37, LES1).
+    pub(crate) les: Option<crate::les::Les>,
     /// The driving of the periodic pairs (D29), one per pair.
     pub(crate) periodic: Vec<PeriodicDriving>,
     /// Host copies of the cell masks of the periodic drivings that act on
@@ -2081,6 +2088,7 @@ impl Flow {
             cht: None,
             radiation: None,
             turbulence: None,
+            les: None,
             periodic,
             part_masks,
             unit_flux,
@@ -2994,7 +3002,8 @@ impl Flow {
             convection: if self.phys.convection { 1.0 } else { 0.0 },
             // the variable density (stage 7c): the full stress μ (∇u +
             // ∇uᵀ − ⅔ (∇·u) I), the transposed part with ⅔ of the trace
-            transposed: if self.turbulence.is_some() || self.density.is_some() {
+            transposed: if self.turbulence.is_some() || self.density.is_some() || self.les.is_some()
+            {
                 1.0
             } else {
                 0.0

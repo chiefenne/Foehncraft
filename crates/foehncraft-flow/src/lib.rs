@@ -71,6 +71,7 @@ pub mod frozen;
 pub mod fuel;
 pub mod handover;
 pub mod immersed;
+pub mod les;
 pub mod limitations;
 pub mod limiter;
 pub mod live;

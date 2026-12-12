@@ -954,6 +954,8 @@ impl Transient {
             if !(k == 1 && extrapolate) {
                 fl.gradients()?;
             }
+            // the subgrid viscosity of the iterate (step 37, LES1)
+            crate::les::update(fl)?;
             fl.dev.sync()?;
             fl.timings.gradients += t.elapsed().as_secs_f64();
             if let Some(h) = hook.as_deref_mut() {

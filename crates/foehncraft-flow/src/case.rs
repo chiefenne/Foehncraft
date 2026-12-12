@@ -975,6 +975,10 @@ pub struct FlowCase {
     /// `[bed]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bed: Option<crate::bed::BedCoupling>,
+    /// Large-eddy simulation with an equation-free subgrid model (step 37,
+    /// LES1): `[les]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub les: Option<crate::les::LesSection>,
     /// The energy equation of the fluid (stage 7a1): `[energy]`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub energy: Option<crate::energy::EnergySection>,
@@ -1290,6 +1294,7 @@ impl FlowCase {
             compressible: _,
             circuits: _,
             bed: _,
+            les: _,
         } = from;
         self.notes = notes.clone();
         self.boundary_scalar = boundary_scalar.clone();
@@ -1673,6 +1678,7 @@ impl FlowCase {
         crate::fog::validate(self)?;
         crate::water_walls::validate(self)?;
         crate::bed::validate(self)?;
+        crate::les::validate(self)?;
         let (scalars, boundary_scalar) = crate::species::scalar_sections(self)?;
         crate::scalar::validate(
             &scalars,
@@ -3707,7 +3713,7 @@ pub fn run_steered(
             &head,
             table_cont,
         )?;
-        let mut bhead = balance::csv_head(false, !case.turning().is_empty());
+        let mut bhead = balance::csv_head(false, !case.turning().is_empty(), false);
         // the first-law summary of the domain (with the energy equation),
         // on the final row
         let first_law_cols = case.energy.is_some();
@@ -6145,6 +6151,13 @@ pub(crate) fn write_fields(
             fields.push(CellField { name, values });
         }
     }
+    // the subgrid fields of a large-eddy simulation (step 37, LES1)
+    let les = fl.phys.les.clone();
+    if let Some(l) = &les {
+        for (name, values) in l.output() {
+            fields.push(CellField { name, values });
+        }
+    }
     let err: Vec<f64>;
     if let Some(a) = analytic {
         err = (0..mesh.n_cells)
@@ -6204,7 +6217,7 @@ pub(crate) fn write_fields(
         .collect();
     let name = case_name(case);
     let units = format!(
-        "{FIELD_UNITS}{}{}{}{}",
+        "{FIELD_UNITS}{}{}{}{}{}",
         if hydro.is_some() {
             "; static_pressure Pa"
         } else {
@@ -6244,6 +6257,11 @@ pub(crate) fn write_fields(
                 "; k m2/s2; omega 1/s; nu_t m2/s; turbulence_wall_distance m; modified_pressure Pa"
             }
             None => "",
+        },
+        if les.is_some() {
+            crate::les::LesFields::UNITS
+        } else {
+            ""
         },
         crate::derived::Fields::units(&case.output.derived)
     );

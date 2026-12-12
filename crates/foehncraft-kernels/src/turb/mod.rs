@@ -16,6 +16,8 @@
 //! - [`keps`]: the standard and the realizable k-ε model (D131);
 //! - [`zeta_f`]: the k-ε-ζ-f model (D132), its time and length scales and
 //!   the right-hand side of the elliptic f equation;
+//! - [`sgs`]: the equation-free subgrid models of large-eddy simulation
+//!   (σ, WALE, Vreman, AMD; step 37, LES1);
 //! - [`eb`]: the elliptic-blending k-ε (D133) on the fields and solvers of
 //!   ζ-f.
 //!
@@ -25,6 +27,7 @@
 pub mod eb;
 pub mod invariants;
 pub mod keps;
+pub mod sgs;
 pub mod sst;
 pub mod thermal;
 pub mod wall;

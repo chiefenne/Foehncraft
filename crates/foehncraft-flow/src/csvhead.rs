@@ -240,6 +240,12 @@ const BALANCE: &[Rule] = &[
         "balance",
     ),
     ("shaft_power", "W", "Shaft power of the rotors", "balance"),
+    (
+        "subgrid_dissipation",
+        "W",
+        "Subgrid part of the viscous dissipation (large-eddy simulation)",
+        "balance",
+    ),
     ("E_in", "W", "Energy flowing in", "heat"),
     ("E_out", "W", "Energy flowing out", "heat"),
     ("E_source", "W", "Energy sources", "heat"),
