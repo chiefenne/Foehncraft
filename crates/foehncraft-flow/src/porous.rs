@@ -1159,6 +1159,7 @@ mod tests {
                 length: None,
                 blocking: None,
                 nusselt: None,
+                development: None,
             }),
             solid: Some("ceramic".into()),
             ..Default::default()

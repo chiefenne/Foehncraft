@@ -135,7 +135,7 @@ Files: `fields.vtkhdf` (`temperature`, `matrix_temperature`), `line_axis.csv`,
 <a id="porous-storage-3d"></a>
 ## 407p. A 3D honeycomb heat store: developing flow per brick, thermocline, housing
 
-<img src="../figures/gallery/porous_storage_stack_3d.png" alt="ALT3D">
+<img src="../figures/gallery/porous_storage_stack_3d.png" alt="Middle plane of the 3D honeycomb store: matrix temperature at 1500, 3000 and 6000 s, the thermocline moving down the stack and bending back near the housing; gas and housing temperature with streamlines at 3000 s" width="800" height="560">
 
 `porous_storage_stack_3d.toml` charges a whole store in 3D: a stack of
 2 × 2 × 5 ceramic honeycomb bricks (150 mm, 11 × 11 channels of 6.9 mm,
@@ -149,7 +149,8 @@ stage PM3 adds is visible in the picture:
   takes the mean Nusselt number of the developing laminar flow over one
   brick length, the velocity and temperature profiles restarting at each
   joint (the maintainer's choice of 2026-11-24), per cell from its channel
-  Reynolds and Prandtl numbers: NUSSELT_TEXT
+  Reynolds and Prandtl numbers: Nu = 3.35 at a channel Reynolds number of
+  190 for these bricks, 13 % above the fully developed 2.98.
 - **The bricks conduct into the housing (D274).** The matrix of the cells
   at the side walls exchanges heat with the housing through its effective
   conductivity across the channels in series with the refractory; the
@@ -157,19 +158,30 @@ stage PM3 adds is visible in the picture:
 - **Frozen-flow march (D118 with porous matrices).** The flow is held after
   5 s (`[energy.frozen_flow] start = 5.0`); from then on only gas, matrix
   and housing temperatures march, with steps of 20 s: 50 flow steps and
-  FROZEN_STEPS energy steps for 100 minutes of charging, RUN_TIME on one
-  process.
+  300 energy steps for 100 minutes of charging, about 15 minutes on one
+  process for 31,904 cells.
 - **Storage outputs (D275).** With `storage = { hot = 873.0, cold = 293.0 }`
   the region writes `storage.csv` every step and its figures into
   `result.json`: the stored heat above `cold`, the utilisation (stored heat
   over the heat of a stack all at `hot`), the depth of the thermocline (the
   matrix half way between cold and hot) from the hot end and its thickness
-  (90 % to 10 %), with the mean Nusselt and Reynolds numbers of the
-  channels.
+  (90 % to 10 %; once the 10 % level has left the stack, up to its cold
+  end), with the mean Nusselt and Reynolds numbers of the channels.
 
-<img src="../figures/gallery/porous_storage_stack_curves.png" alt="ALTCURVES">
+<img src="../figures/gallery/porous_storage_stack_curves.png" alt="Gas and brick temperatures on the axis at three times, thermocline depth, thickness and utilisation over 100 minutes, and the pressure on the middle plane" width="800" height="345">
 
-STORY_TEXT
+The hot air spreads over the stack in the upper plenum and passes the
+channels nearly uniformly; the pressure falls by about 23 Pa, almost all of
+it in the bricks. The front of the charge moves down at a steady 0.75 cm
+per minute, but it is not flat: near the side walls the bricks give heat to
+the cold refractory (1.76 kW of the 5.18 kW the air gives to the bricks at
+the end), so the thermocline lags there and bends back. After 100 minutes
+the thermocline is 0.71 m deep in the 0.75 m stack, the store holds 76 %
+of the heat it could hold at 873 K, and the air leaves at about 670 K: the
+store is close to full. The thermocline is thick, about 0.6 m after 39
+minutes: the channels are laminar and the bricks short. From then on its
+cold end has left the stack (the kink), the curve counts to the end of the
+stack and falls as the hot part follows. The heat balance of every step closes to 4 × 10⁻¹⁰.
 
 **What is checked** (`crates/foehncraft-flow/tests/porous_pm3.rs`). The
 correlation has its limits (2.98 for long bricks, the Lévêque term for

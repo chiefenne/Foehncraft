@@ -3055,7 +3055,7 @@ evidence = [
 gaps = [
   "the developing-flow correlation (Muzychka & Yovanovich 2004) is a model of the series solutions within a few per cent; no resolved unit-channel table yet (PM4)",
   "a friction table f_app(Re) is not read: the resistance of the channels stays that of D270 (PM4)",
-  "the thermocline thickness is zero until the hot end passes 90 % of the way",
+  "the thermocline thickness is zero while the hot end is below 90 %, and ends at the cold end of the stack while the 10 % level has left it (a lower bound then)",
   "a restart of a porous run without solids in a frozen phase starts the march again from coupled steps (the state of the march is stored for conjugate cases only)",
   "the housing's own region balance does not list the heat from the matrix (the run's balance and the matrix account do)",
   "no measured reference case of a honeycomb store",

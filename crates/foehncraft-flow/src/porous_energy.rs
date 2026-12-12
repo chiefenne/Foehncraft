@@ -1477,7 +1477,10 @@ mod tests {
             })
             .collect();
         let (f, t) = super::thermocline(&slabs, 0.0, 1.0);
-        assert!((f - 0.5).abs() < 1e-12 && (t - 0.8).abs() < 1e-12, "{f} {t}");
+        assert!(
+            (f - 0.5).abs() < 1e-12 && (t - 0.8).abs() < 1e-12,
+            "{f} {t}"
+        );
         // the hot end at the top of s: the same from the other side
         let rev: Vec<(f64, f64)> = slabs.iter().map(|&(s, th)| (1.0 - s, th)).rev().collect();
         let (f2, t2) = super::thermocline(&rev, 0.0, 1.0);
