@@ -1,0 +1,84 @@
+# Swirling flow out of a cylinder: the Coriolis term of an axisymmetric
+# wedge against the exact solution (stage H5, D469).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/swirling_outflow_wedge.toml
+#
+# Fluid leaves a cylinder of radius 0.05 m at 0.1 m/s with a swirl of
+# 0.2 m/s and flows outwards between two symmetry planes to an outlet at
+# 0.15 m, as the (x, r) plane revolved by 1 degree about the x axis. The
+# radial velocity is Q/r (Q = r1 U1); the swirl follows
+#   rho u_r (dw/dr + w/r) = mu (d2w/dr2 + dw/dr/r - w/r^2),
+# the Coriolis term against the hoop and shear stresses, with the exact
+# solution w = A/r + B r^m, m = 1 + Q/nu = 3, w(r1) = 0.2 m/s and dw/dr = 0
+# at the outlet; the pressure rises outwards by rho (Q^2/r^3 + w^2/r).
+# The swirl crosses the wedge planes, so the run needs both the turned
+# image there and the centrifugal and Coriolis terms of the cells.
+#
+# The turned image differences the swirl over the angle of the wedge, an
+# error of order θ² of the hoop terms: about 1e-3 of the swirl with 5°
+# (8e-5 m/s at the outlet, the same on every mesh), 4e-5 with the 1° of
+# this case, below the error of the meshes, which falls at second order
+# (orders 1.92 and 1.99 when built). The swirl has no pressure to couple
+# it across the gap, and at this Reynolds number of 2 it spreads by
+# viscosity alone: the momentum relaxation 0.98 lets the outer iterations
+# take it across 128 cells in about 2 000 iterations (with 0.8 it falls
+# by e only every 1 500 iterations).
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [0.0, 0.05, 0.0]
+upper = [0.01, 0.15, 0.01]
+cells = [2, 32, 1]
+wedge = 1.0
+
+[mesh]
+renumber = "rcm"
+
+[fluid]
+density = 1.0
+viscosity = 2.5e-3
+pressure_values = "gauge"
+
+[flow]
+convection = true
+
+[boundary.ymin]
+type = "velocity-inlet"
+profile = "analytic"     # u_r = 0.1 m/s, w = 0.2 m/s
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "symmetry"
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+tolerance = 1e-10
+max_iterations = 3000
+
+[solver.momentum]
+relaxation = 0.98
+
+[analytic]
+type = "swirling-outflow"
+inner_radius = 0.05
+outer_radius = 0.15
+radial_velocity = 0.1
+swirl = 0.2
+
+[verification]
+levels = [0, 1, 2]
+expected_order = [1.8, 2.6]
+require_convergence = true
+
+[output]
+vtkhdf = false
+wall_csv = false

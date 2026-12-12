@@ -1,0 +1,124 @@
+# Cavitating flow through a sharp-edged slot orifice (step 36, stage CV1,
+# check V3 against Nurick 1976).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_fluid_cavitation_orifice.toml
+#
+# Water at 20 °C enters at 1.6 m/s (ramped up from rest over 2 ms) and
+# flows through a slot of 1 mm (a quarter of the channel, plane flow,
+# half of it with the symmetry plane at y = 0) and 2 mm long into a
+# channel at 12 kPa. The jet contracts behind the
+# sharp edge; the pressure at the vena contracta falls to the vapour
+# pressure 2339 Pa and vapour forms at the edge.
+#
+# Check (correlation): once the orifice cavitates the flow no longer
+# depends on the downstream pressure: the discharge coefficient is
+# C_d = C_c √K, K = (p₁ − p_v)/(p₁ − p₂) (Nurick 1976), C_c the
+# contraction of the jet, so the upstream pressure p₁ of a given flow
+# stays the same when p₂ changes. The check tool runs the case at two
+# downstream pressures (12 and 8 kPa) and compares p₁ and C_d/√K.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+lower = [-0.004, 0.0, 0.0]
+upper = [0.012, 0.002, 1.0e-4]
+cells = [140, 44, 1]
+segments = { x = [ { to = 0.0, cells = 40, ratio = 0.1 }, { to = 0.002, cells = 40 }, { to = 0.012, cells = 60, ratio = 10.0 } ], y = [ { to = 5.0e-4, cells = 20 }, { to = 0.002, cells = 24, ratio = 5.0 } ] }
+remove = [ { lower = [0.0, 5.0e-4, 0.0], upper = [0.002, 0.002, 1.0e-4], name = "plate" } ]
+
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [0.0, 0.0, 0.0]
+pressure = 12000.0
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[two_fluid]
+surface_tension = 0.0728
+lift = "none"
+wall_lubrication = "none"
+initial = 0.0
+
+[two_fluid.gas]
+name = "vapour"
+density = 0.02
+viscosity = 1.0e-5
+diameter = 1.0e-4
+
+[two_fluid.inflow.xmin]
+alpha = 0.0
+
+[two_fluid.energy]
+liquid_specific_heat = 4182.0
+liquid_conductivity = 0.6
+initial_temperature = 293.15
+inflow_temperature = { xmin = 293.15 }
+
+[two_fluid.energy.phase.vapour]
+specific_heat = 1900.0
+conductivity = 0.019
+density = "if97"
+
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = 2339.0
+nuclei_density = 1.0e12
+nucleus_diameter = 2.0e-6
+maximum_diameter = 1.0e-4
+
+[tables.ramp]
+x = [0.0, 2.0e-3]
+y = [0.0, 1.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = ["1.6 * ramp(t)", 0.0, 0.0]
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 12000.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "wall"
+[boundary.plate]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-5
+log_every = 200
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-6
+steps = 1500
+
+[output]
+fields_every = 500
+
+[[output.probes]]
+name = "upstream"                 # 3 mm before the plate: p1
+point = [-0.003, 2.5e-4, 5.0e-5]
+
+[[output.lines]]
+name = "axis"
+from = [-0.004, 0.0, 0.0]
+to = [0.012, 0.0, 0.0]
+points = 161
+
+[verification]
+require_convergence = false

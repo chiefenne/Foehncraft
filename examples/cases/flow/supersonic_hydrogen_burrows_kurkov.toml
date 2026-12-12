@@ -1,0 +1,167 @@
+# Supersonic hydrogen reacting flow of Burrows & Kurkov (1973), stage H6
+# of the hydrogen-first reacting flows: hydrogen enters a Mach 2.44 stream
+# of hot vitiated air through a slot parallel to the wall and burns in the
+# mixing layer downstream. Steady RANS on the all-speed (compressible)
+# solver, k-omega SST, konnov-h2 (11 species) in every cell with the
+# partially stirred reactor (stage H3).
+#
+#   python3 examples/meshes/burrows_kurkov.py examples/meshes/burrows_kurkov.su2
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/supersonic_hydrogen_burrows_kurkov.toml
+#
+# Conditions of the NASA NPARC Alliance Validation Archive (study 2 of the
+# Burrows-Kurkov case, a work of the United States government): air
+# vitiated by burning hydrogen (mass fractions O2 0.2576, H2O 0.2562,
+# N2 0.4862) at Mach 2.44, 1270 K and 1 atm (1784 m/s: the speed of sound
+# of this mixture is 731 m/s with the thermo of konnov-h2); hydrogen at
+# Mach 1, 254 K and 1 atm (1216 m/s) at the exit of a slot of 4 mm under
+# a lip of 0.76 mm (given here by its plenum state, see [boundary.fuel]); walls at 298 K; 107.6 kPa at the outlet where the flow is
+# subsonic (the boundary layers). Turbulent Schmidt and Prandtl numbers
+# 0.7 as in the archive's study. Measured at the exit (x = 35.6 cm): total
+# temperature, Mach number and the mole fractions of H2 and H2O across the
+# duct (Burrows & Kurkov, NASA TM X-2828; ignition observed near 18 cm).
+
+case_format = "0.7"
+
+[constants]
+u_air = 1784.0
+t_air = 1270.0
+u_fuel = 1216.0
+t_fuel = 254.0
+p0 = 101325.0
+
+[mesh]
+file = "../../meshes/burrows_kurkov.su2"
+thickness = 0.01
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas; the mixture of species replaces its molar mass, c_p, k and mu"
+molar_mass = 0.0252
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1400.0
+conductivity = 0.08
+viscosity = 4.8e-5
+
+[fluid]
+material = "gas"
+temperature = 1270.0
+operating_pressure = 101325.0
+
+[flow]
+convection = true
+
+[initial]
+# air at the inflow state above the lip, hydrogen below it: in the slot and
+# along the lower wall to the exit. Started with air there (the slot alone
+# full of hydrogen), the hot air under the hydrogen burnt at once and its
+# water stayed in the slow boundary layer of the lower wall: still 0.36 by
+# mass at the exit after 3000 iterations
+velocity = ["if(y < 0.0042, u_fuel, u_air)", 0.0, 0.0]
+pressure = "p0"
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+
+[energy]
+initial = "if(y < 0.0042, t_fuel, t_air)"
+density = "compressible"
+turbulent_prandtl = 0.7
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[compressible]
+flux = "hybrid"
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "AR", "N2"]
+initial = { mass_fractions = { H2 = "if(y < 0.0042, 1, 0)", O2 = "if(y < 0.0042, 0, 0.2576)", H2O = "if(y < 0.0042, 0, 0.2562)" } }
+properties = "mixture"
+diffusion = "lewis"
+lewis = 1.0
+turbulent_schmidt = 0.7
+
+# every cell is hotter than 600 K (the vitiated air is at 1270 K), so the
+# reactors of all cells run at each renewal (about 10 s on 4 cores): they
+# are renewed every 10 iterations of the steady run
+[chemistry]
+mechanism = "konnov-h2"
+interaction = "pasr"
+min_temperature = 600.0
+update_every = 10
+[chemistry.integrator]
+rtol = 1e-4
+atol = 1e-10
+# C_mix 0.1 as the DLR H3 jet flame (jet_flame_hydrogen_pasr.toml): with
+# the default 0.5 the mixing layer burns too slowly, the exit peak of the
+# total temperature stays 18 % under the measured one and no cell reaches
+# 1944 K before the exit
+[chemistry.pasr]
+c_mix = 0.1
+
+[boundary.air]
+type = "velocity-inlet"
+velocity = ["u_air", 0.0, 0.0]
+pressure = "p0"
+turbulence_intensity = 0.02
+viscosity_ratio = 10.0
+[boundary.air.energy]
+temperature = "t_air"
+[boundary.air.species]
+mass_fractions = { O2 = 0.2576, H2O = 0.2562 }
+
+[boundary.fuel]
+# the hydrogen from its plenum: the total pressure and temperature of
+# Mach 1 at 1 atm and 254 K (gamma 1.414 of konnov-h2's H2 there:
+# p0 = 1.901 p, T0 = 1.207 T); the slot accelerates it to the speed of
+# sound at its exit. A velocity inlet at Mach 1 is no boundary condition:
+# with the pressure taken from the cells (subsonic) the choked slot pumped
+# its pressure up to 146 bar; given whole (supersonic) it is 0.999 there
+type = "total-pressure-inlet"
+total_pressure = 192700.0
+total_temperature = 306.6
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+[boundary.fuel.species]
+mass_fractions = { H2 = 1.0 }
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 107560.0
+
+[boundary.wall]
+type = "wall"
+[boundary.wall.energy]
+temperature = 298.0
+
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+# the coupled algorithm with a pseudo-time step per cell (the default of a
+# steady all-speed run with it: Courant 20 for the sound): SIMPLEC took a
+# thousand pressure iterations per outer iteration here
+[solver]
+algorithm = "coupled"
+max_iterations = 3000
+tolerance = 1e-6
+log_every = 50
+
+# the chemistry is renewed every 10 iterations, so the residuals settle
+# near 1e-5 and the mass of the final state closes to some 1e-7 (the run
+# is judged on its exit, its elements and its first law)
+[verification]
+require_convergence = false
+
+[balance]
+tolerance_step = 1e-6
+
+[[output.lines]]
+name = "exit"
+from = [0.3555, -0.0110, 0.005]
+to = [0.3555, 0.09376, 0.005]
+points = 200
+
+[output]
+wall_csv = false

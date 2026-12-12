@@ -33,6 +33,11 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 397k | [Continue a compressible run from a restart file, start time steps from a steady solution, and check a blow-down against its exact law](#all-speed-vessel) |
 | 397l | [Run a compressible flow on several ranks, continue it on another number of ranks, and check that it gives the bits of one rank](#all-speed-ranks) |
 | 397m | [Compute a gas at high pressure as a real gas: a cubic equation of state in the all-speed form, and how to check it against its exact solutions](#all-speed-real-gas) |
+| 403a | [Compute a compressible flow of several gases, or one that reacts: hydrogen and air in the all-speed form, and how to check it](#all-speed-species) |
+| 403b | [Compute a turbulent flow with sound speed and shocks: a RANS model in the all-speed form, and the mesh a curved wall needs](#all-speed-turbulence) |
+| 403d | [Start a strong jet or any steady compressible flow from rest: the pseudo-time step per cell, the limits, start fields as expressions, and what to do when a run still fails](#all-speed-jet-start) |
+| 403g | [Check that a species mixture of variable density carries a contact cleanly: a moving hydrogen–air contact in the low-Mach form](#low-mach-contact) |
+| 403h | [Start a fine mesh from a run on a coarser one: the conservative hand-over of the fields, and the start of a strong jet on a fine mesh](#start-from-coarse) |
 | 272 | [Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow](#natural-convection) |
 | 346 | [Write the wall heat flux, the heat transfer coefficient and the Nusselt number on the walls](#wall-heat) |
 
@@ -1212,7 +1217,7 @@ is a steady algorithm: a case with `[time]` runs PISO.
 
 **SIMPLEC or coupled.** Both work. Where the pressure field itself is
 the unknown of the problem, as in the gas film, the coupled algorithm
-needs far fewer outer iterations (27 against 385 on 1600 cells), because
+needs far fewer outer iterations (36 against 385 on 1600 cells), because
 SIMPLEC's pressure correction sees only the local response of the
 velocity. A closed cavity at a low Mach number takes about the same
 number with both. The pseudo-time step and the relaxation of the coupled
@@ -1371,7 +1376,8 @@ without under-relaxation:
 relaxation = 1.0
 ```
 
-The gas film then closes to 10⁻¹⁰ W in the same 27 outer iterations.
+The gas film then closes to 10⁻¹⁰ W in the same 27 outer iterations (36
+since the step per cell of stage AS9a).
 
 **A thin film is at the wall temperature only if the gas conducts.** In
 a gap friction heats the gas at the walls and expansion cools it in the
@@ -2430,6 +2436,363 @@ hour with the build):
 python3 tools/check/all_speed.py
 ```
 
+---
+
+<a id="all-speed-species"></a>
+## 403a. Compute a compressible flow of several gases, or one that reacts: hydrogen and air in the all-speed form, and how to check it
+
+**When.** A flow with sound waves or shocks in which the gas is a
+mixture whose composition changes from place to place: hydrogen
+released into air, a shock that meets a light gas, a closed vessel or a
+tube in which a mixture reacts and its pressure rises, the exhaust of a
+burner at high speed. With one gas, or a fixed composition, the gas of
+the `[fluid]` is enough (recipe 397c). The all-speed form only
+([gallery 403a](../gallery/energy.md#all-speed-species)).
+
+**How.** Add `[species]` (and `[chemistry]` for a reaction) to an
+all-speed case, as for the low-Mach form of the furnace stages:
+
+```toml
+[energy]
+density = "compressible"
+
+[species]
+names = ["H2", "O2", "N2"]          # the last one is the closure species
+initial = { mass_fractions = { H2 = "if(x < 0.4, 1, 0)", O2 = "if(x < 0.4, 0, 0.2329)" } }
+
+[compressible]
+flux = "hybrid"                     # any shock that meets a contact of two gases
+
+[solver.scalar]
+limiter = "barth-jespersen"         # keeps 0 <= Y <= 1 at a contact of light and heavy gas
+```
+
+The gas constant R/M, c_p(T), γ and the sensible enthalpy of every cell
+then follow its mass fractions (NASA polynomials of the species data).
+Keep `[species] properties = "mixture"` (the default) and the default
+`[energy] mixture_enthalpy`: both are refused otherwise (CMP001, the
+message names the key). With `[chemistry]` the reactor of each cell
+runs at the pressure of that cell; it runs on the CPU (`[run] backend =
+"cpu"`). Take `[time] scheme = "bdf1"` when the chemistry is faster than
+the time step: with BDF2 a species that runs out within a step
+overshoots, and the vessel of the gallery ended 159 K too hot
+([pitfalls](../pitfalls.md#all-speed-species)). Sprays and fog are not
+run with the all-speed form yet.
+
+For a shock tube of two gases give the gas on the right in the
+`[analytic]` table; the run starts from the exact solution of two gases
+with constant heat capacities:
+
+```toml
+[analytic]
+type = "shock-tube"
+position = 0.4
+left_pressure = 1.0e6
+right_pressure = 1.0e5
+left_temperature = 300.0
+right_temperature = 300.0
+gas_constant = 4124.4829          # hydrogen
+heat_capacity_ratio = 1.40487
+right_gas_constant = 288.19359    # air (O2 and N2)
+right_heat_capacity_ratio = 1.39922
+```
+
+**What you get.** The species fields `Y_<name>` next to `mach`,
+`sound_speed` (of the composition), `density`, `total_enthalpy` and
+`entropy` (with the entropy of mixing); the species and element
+accounts of the ledger; with `[chemistry]` the heat release on its row
+of the first-law table (recipe 387d) and the reactor statistics in
+`flow.json`.
+
+**Check it.**
+
+```
+python3 -m tools.plot.two_gas_tube_exact output/h2_tube
+python3 -m tools.plot.closed_vessel_exact output/h2_vessel
+```
+
+The first prints the mean differences of pressure, velocity and
+temperature of a two-gas tube from its exact solution with c_p(T) of the
+species, where the shock and the contact stand (the contact in mass and
+in mole fraction), how far the hottest cell at the contact lies above
+the gases beside it (below 1 K; more points to an energy flux that does
+not carry the enthalpy of the species, section 9.14 of the step page),
+and the range of the mass fractions. The second
+prints the exact end state of a closed vessel of hydrogen and air (the
+equilibrium of H₂ + ½ O₂ ⇌ H₂O at the internal energy of the start) and
+the end state of the run beside it. `python3 tools/check/all_speed.py`
+runs both with the build and the tests.
+
+<a id="all-speed-turbulence"></a>
+## 403b. Compute a turbulent flow with sound speed and shocks: a RANS model in the all-speed form, and the mesh a curved wall needs
+
+**When.** A turbulent flow fast enough that the density follows the
+pressure: a transonic diffuser or inlet, a nozzle with a boundary layer,
+a valve or a jet above Mach 0.3, a wall heated by its own friction at
+high speed. Below Mach 0.3 the low-Mach form with a turbulence model is
+cheaper and the same ([gallery 403b](../gallery/energy.md#all-speed-turbulence)).
+
+**How.** Add the turbulence model to an all-speed case, as for any
+other flow:
+
+```toml
+[energy]
+density = "compressible"
+
+[turbulence]
+model = "k-omega-sst"               # or "k-epsilon", "k-epsilon-zeta-f"
+wall_treatment = "automatic"        # "low-re" when the first cell has y+ below 1
+
+[compressible]
+flux = "hybrid"                     # where there are shocks
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 135000.0
+total_temperature = 277.8
+turbulence_intensity = 0.01
+viscosity_ratio = 10.0
+```
+
+The model is that of the low-Mach forms; the solver works with the
+static pressure, so the term ⅔ρk is left out of the momentum and the
+energy (the field `modified_pressure` equals the pressure). Viscous
+heating with μ + μ_t is always on in the total energy. Mind:
+
+- **Mesh along a curved wall.** Thin wall cells (y⁺ ≈ 1) on a curved
+  wall need lines that meet the wall at a right angle and cells along
+  the wall no longer than √(h₁/κ) (h₁ the first cell height, κ the
+  curvature): with vertical lines on a sloping, curving wall every run
+  of the diffuser diverged in its first iteration
+  ([pitfalls](../pitfalls.md#all-speed-turbulence)).
+  `examples/meshes/sajben.py` shows both (the function `along`).
+- **Algorithm.** The plate at Mach 0.8 converges only with
+  `[solver] algorithm = "coupled"`; the diffuser only with SIMPLEC (the
+  coupled algorithm gives NaN in its fifth iteration) and
+  `[solver.pressure] relaxation = 0.3`. Try SIMPLEC first and look at
+  the residuals after 2 000 to 3 000 iterations.
+- **Wall functions.** Keep y⁺ of the first cell below about 5: the log
+  law of the wall functions takes the density of the wall cell, without
+  the compressible (van Driest) velocity, which matters with large
+  temperature differences across the layer.
+
+**What you get.** `k`, `omega`, `nu_t` next to `mach`, `density`,
+`total_enthalpy` and the other all-speed fields; `wall_<name>.csv` with
+`tau_x`, `y_plus` and the wall temperature; the probes of
+`[output] wall_probes` with C_f.
+
+**Check it.**
+
+```
+python3 -m tools.plot.sajben_diffuser --shock output/sajben_weak output/sajben_strong
+```
+
+prints the normal shock on the middle line of the diffuser: where it
+stands, the Mach number ahead of and behind it, the total pressure ahead
+of it against the inlet (a loss there is numerical) and the total
+pressure behind it against the ratio of a normal shock at the Mach
+number ahead. For a flat plate compare the skin friction with that of
+the incompressible run on the same mesh (Mach 0.2: within 1 %) and,
+faster, with the transformation of van Driest; an adiabatic wall takes
+the recovery temperature T_e + r u_e²/(2 c_p) with r ≈ Pr^⅓.
+`python3 tools/check/all_speed.py` runs the plates and both diffusers
+with the build and the tests.
+
+<a id="all-speed-jet-start"></a>
+## 403d. Start a strong jet or any steady compressible flow from rest: the pseudo-time step per cell, the limits, start fields as expressions, and what to do when a run still fails
+
+**When.** A steady run of the all-speed form (`[energy] density =
+"compressible"` without `[time]`) whose start is far from its solution:
+a jet into still air, a nozzle opened at a high pressure ratio, a valve,
+a plume. Take the coupled algorithm (`[solver] algorithm = "coupled"`);
+nothing else has to be switched on: every steady all-speed run of the
+coupled algorithm takes the step per cell since stage AS9a, and every
+steady all-speed run the limits
+([gallery 403d](../gallery/energy.md#all-speed-jet-start)). SIMPLEC and
+SIMPLE keep their relaxation, which is a step per cell of its own (with
+the step above as well their shock cases took two to three times the
+outer iterations).
+
+**How.** The defaults, written out:
+
+```toml
+[solver]
+algorithm = "coupled"
+
+[solver.pseudo_time]
+courant = 200.0            # faces where the flow is slow; 0: one global step (D177)
+courant_acoustic = 20.0    # faces where the sound sets the step (fast flow, a wave)
+courant_start = 2.0        # the first outer iteration; grows as the residuals fall
+energy = true              # the energy row takes the step too (total enthalpy)
+
+[solver.limits]
+positivity_rate = 0.2      # a fall of p or T by more than this fraction per outer iteration is cut
+temperature_min = 10.0     # K
+temperature_max = 5000.0   # K
+# pressure_min: 1e-3 of the operating pressure
+
+[initial]
+# a start that is already near the solution helps: expressions of x, y, z
+velocity = ["if(abs(y) < 0.05 and x > 0.0, 600.0, 20.0)", 0.0, 0.0]
+pressure = 101325.0
+```
+
+Mind:
+
+- **When a run still fails.** CMP003 names the cell with the lowest
+  pressure or temperature, counts the cells and writes
+  `fields_last_valid.vtkhdf`, `restart.h5` and `divergence.md`. Lower
+  `courant_acoustic` (10, 5) first; a jet with a laminar (nearly
+  inviscid) plume never becomes steady, take a turbulence model.
+- **CMP013 in the log.** The limits acted in that outer iteration (the
+  counts and the cell of the largest fall). During the start that is
+  normal; in the last iteration it means the run is not converged.
+  `flow.json` gives `local_step` with the counts of the last iteration.
+- **Watch the start.** `[output] fields_at = [100, 300]` (or
+  `fields_every`) writes the fields of a steady run at those outer
+  iterations.
+- **Low-Mach and viscous cases.** They keep large steps; the gas film
+  takes 36 outer iterations (27 with the global step), the TMR plate at
+  Mach 0.8 848 (906). Where the old behaviour is wanted, `courant = 0.0`
+  gives the global step back.
+- **Thin wall cells.** The reference speed of a face is at least 0.3
+  times the largest flow speed of the run, so the thin cells of a
+  boundary layer take small steps across their thin side; the turbulence
+  equations take the convective share of the step alone.
+
+**What you get.** The Courant number and the range of Δτ_P of the last
+outer iteration and the outer iterations with limits, in the
+convergence block of the log and in `flow.json`
+(`density.compressible.local_step`).
+
+**Check it.** The converged result does not depend on the steps: a
+run with `courant = 0.0`, or with another `courant_acoustic`, ends at
+the same fields. `python3 tools/check/all_speed.py` runs the jet with
+the build and the tests and checks that no cell is limited at its end
+and none is hotter than the total temperature of the inlet.
+<a id="low-mach-contact"></a>
+## 403g. Check that a species mixture of variable density carries a contact cleanly: a moving hydrogen–air contact in the low-Mach form
+
+**When.** A low-Mach case with `[species]` and `[energy] density =
+"variable"` in which gases of very different densities meet and move:
+hydrogen or helium released into air, a fuel jet, a purge of a vessel.
+Before trusting the temperatures and velocities at the boundary of the
+two gases, run the contact of the gallery
+([gallery 403g](../gallery/energy.md#low-mach-contact)) with your gases,
+temperatures and time step.
+
+**How.** Copy `examples/cases/flow/hydrogen_air_contact.toml` and change
+the two gases (`[species] names` and the two compositions of
+`initial`), the two temperatures of `[energy] initial` and the inflow
+of `[boundary.xmin]`. Nothing has to be switched on: the energy of a
+mixture convects the enthalpy of the composition the species carry
+through a face, the face density takes the molar mass of that
+composition, and the species rows store ρY conservatively in every
+form (stage AS8c). A sharp contact needs 20 to 40 outer iterations per
+step to close its mass account to 10⁻⁸, up to 60 at a density ratio
+of 14 (both gases at 300 K):
+
+```toml
+[solver]
+outer_iterations = 60
+outer_tolerance = 1e-8
+
+[solver.scalar]
+limiter = "barth-jespersen"   # keeps 0 <= Y <= 1 at a contact of light and heavy gas
+```
+
+**What you get.** `line_axis.csv` along the tube at the end and
+`probes.csv` with the velocity of the air 0.3 m behind the contact at
+every step.
+
+**Check it.**
+
+```
+python3 -m tools.plot.hydrogen_air_contact output output/h2_contact output/h2_contact_300
+```
+
+prints the temperatures at the contact (exact: the two start
+temperatures, no cell outside them) and the range of the air's velocity
+(exact: the inflow speed). Expect about ±2 % of the velocity when the
+two gases have different temperatures and ±0.2 % at one temperature; a
+larger spread, or a temperature outside the two, points to a species
+mixture without these terms (section 9.16 of the step 33 page).
+
+<a id="start-from-coarse"></a>
+## 403h. Start a fine mesh from a run on a coarser one: the conservative hand-over of the fields, and the start of a strong jet on a fine mesh
+
+**When.** A steady case whose fine mesh does not start from rest, or
+starts slowly: a strong jet or plume, a nozzle at a high pressure
+ratio, any steady run whose start transient takes most of its outer
+iterations. Run it first on a coarser mesh of the same domain, then
+start the fine mesh from that solution
+([gallery 403h](../gallery/energy.md#start-from-coarse)). The two
+meshes need not be nested: any two meshes of one domain work.
+
+**How.** Three commands and one table:
+
+```
+foehn flow coarse.toml --out output/coarse          # converge the coarse mesh
+kofl motion transfer coarse.su2 fine.su2 output/xfer --thickness 0.01 --closure 0.05
+foehn flow fine.toml --out output/fine              # with [initial.from] below
+```
+
+```toml
+[initial.from]
+mesh = "coarse.su2"                       # the mesh of the old run, read with this case's [mesh] settings
+fields = "output/coarse/fields.vtkhdf"    # its fields
+transfer = "output/xfer/transfer.h5"      # the overlaps of the two meshes (old mesh first)
+closure = 0.05                            # the largest share of a cell the other mesh may leave uncovered
+```
+
+`kofl motion transfer` (KoflCraft) clips every pair of cells exactly and
+writes the volume and centroid of their overlap; `--thickness` extrudes
+2D SU2 files as the solver does (`[mesh] thickness`). The solver checks
+the overlaps against its own volumes and centroids, then hands over the
+density with its limited second-order reconstruction, the velocity, k
+and ω per unit mass, the temperature from ρT and the absolute pressure
+as the volume mean: mass and momentum are kept, and every new cell of an
+ideal gas satisfies its equation of state exactly.
+
+Mind:
+
+- **Curved walls.** Two meshes whose curved walls are cut with
+  different chords do not fill the same volume: a cell the other mesh
+  covers only in part takes the average of its covered part, up to
+  `closure`. A cell of the new mesh that the old one does not touch is
+  refused.
+- **What is refused (RUN027).** Transient cases, restarts, `[run]
+  ranks`, moving meshes and the potential-flow start. Species, volume
+  fractions, scalars, radiation and particles start from their start
+  values.
+- **A jet on a fine mesh.** Started from rest, the vortices of a jet
+  that opens into still air empty their cores on a fine mesh whatever
+  the acoustic Courant number: start it from a coarser run. A violent
+  start may take `[solver.pseudo_time] courant_acoustic_start = 5`, which
+  grows to `courant_acoustic` (20) over `courant_acoustic_ramp` (500)
+  outer iterations and limits fewer cells, at the price of a later
+  steady state (off by default). ω no longer runs away in still air
+  (stage AS9b): the turbulence step is bounded where the gas is at rest,
+  and the positive cross diffusion of k-ω SST is implicit in steady
+  all-speed runs.
+- **Shock cells on the axis of a fine mesh.** The oblique shocks of a
+  plume cross on its axis in a pressure jump that the shock sensor of
+  the hybrid flux (`[compressible] blending_threshold`, 0.005) can miss
+  on a fine mesh: the second-order flux then loses entropy there and the
+  plume breaks down (Mach 30, 10 K) after a few hundred outer
+  iterations. `blending_threshold = 0.001` holds it. Watch the shock
+  positions on the axis, not only the residuals: a plume whose shock
+  cells still move is not steady.
+
+**What you get.** The log names the start (RUN028: the two meshes, the
+closure, the cells whose gradient the limiter cut) and `flow.json` lists
+it with the start values (source `initial.from`).
+
+**Check it.** The converged result does not depend on the start: the
+gas film of the tests reaches the mass flow of its run from rest on
+200 × 32 cells in 57 outer iterations instead of 98
+(`a_fine_gas_film_starts_from_the_coarse_one`).
+
 <a id="natural-convection"></a>
 ## 272. Set up a natural convection case and check it: a closed cavity, an open plate, a channel with a net flow
 
@@ -2844,6 +3207,61 @@ Its first-law balance then misses a few per cent (5.7 % on the jet flame).
 form: their mass sources carry an enthalpy that the spray's heat books in
 that form. Not on ranks (one rank only, as the variable density of
 mixtures).
+
+---
+
+<a id="volume-sources"></a>
+## 406h. Put mass, species, heat and momentum into a part of the domain, and book every part of it
+
+**When.** Something adds or removes gas, heat or momentum inside the domain rather than at a boundary: volatiles released over a bed's splash zone, flue gas recirculated into a box, a draw-off, a heater or a cooler with a coolant temperature, a fan or a screen. Every part enters conservatively and is booked in the ledger as a `volume sources` row; `result.json` `sources` reports each source at the final state.
+
+```toml
+[[sources]]
+name = "flue gas"                 # unique; the ledger and the report use it
+box = { lower = [0.3, 0.0, 0.0], upper = [0.5, 0.2, 0.1] }   # or zone = "<mesh zone>"
+profile = "1 + 4*y"               # optional weight per cell, an expression of x, y, z (≥ 0)
+mass = 0.002                      # kg/s, the total; negative takes gas out at the state of its cells
+temperature = 900.0               # K: the sensible enthalpy h_s(T, Y) the mass brings
+composition = { mass_fractions = { CO2 = 0.2, H2O = 0.1, O2 = 0.05 } }   # with [species]
+velocity = [0.5, 0.0, 0.0]        # m/s: the momentum the mass brings (default: at rest)
+scalars = { tracer = 1.0 }        # passive scalars the mass brings (default 0)
+
+[[sources]]
+name = "cooler"
+box = { lower = [1.3, 0.0, 0.0], upper = [1.5, 0.2, 0.1] }
+power = 0.0                       # W
+conductance = 1.0                 # W/K, implicit in T ...
+ambient = 350.0                   # ... towards this temperature
+
+[[sources]]
+name = "fan"
+box = { lower = [0.8, 0.0, 0.0], upper = [1.0, 0.2, 0.1] }
+force = [0.002, 0.0, 0.0]         # N
+drag = 0.001                      # kg/s: −drag · u, implicit
+```
+
+`mass`, `power`, `conductance`, `force` and `drag` are totals over the source's cells, shared out by the cell volumes times `profile`; `mass` and `power` may be expressions of t in a transient run (a ramp: `mass = "0.002*min(t/0.5, 1)"`). Mass put in needs its `temperature` (with `[energy]`) and its `composition` (with `[species]`); mass taken out must not have them (SRC002). A box that holds no cell centre is refused (SRC004).
+
+**Next to an inlet.** If the source sits by a turbulent inlet whose gas differs from it (volatiles over an air distributor), the turbulent diffusion carries part of it back out through the inlet: 2.8 % of the volatiles in the furnace of gallery 406h. Stop that with the Danckwerts inlet:
+
+```toml
+[boundary.ymin.species]
+mass_fractions = { O2 = 0.130044150847 }
+convective_only = true            # no diffusion of the species across the inlet
+
+[boundary.ymin.scalar.age]
+value = 0.0
+convective_only = true            # the same for a passive scalar (BFB-1)
+```
+
+**Check it.** The log prints one line per source (cells, volume, mass, enthalpy, chemical enthalpy, heat, force). The mass, species and element accounts carry a `volume sources` row, and the first-law block lists `volume sources` under E_source. A steady mixture case with `[energy]` must run at least 200 iterations past `mixture_enthalpy_start` (default 500) for its first law to close; a small case that converges earlier needs a smaller start (the duct examples use 20).
+
+```
+target/release/foehn flow examples/cases/flow/duct_volume_sources.toml --out output/duct_sources
+python3 tools/check/volume_sources.py
+```
+
+**Not yet.** Ranks, regions, VOF, two-fluid, the all-speed form, the coupled algorithm and a moving mesh refuse `[[sources]]` (SRC003). Mass put in takes the local turbulence.
 
 ---
 

@@ -1,0 +1,123 @@
+# A contact of hydrogen and hot air that moves with the flow, in the
+# low-Mach form of a species mixture (stage AS8c).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/hydrogen_air_contact.toml
+#
+# A tube of 1 m: hydrogen at 300 K left of x0 = 0.4 m, air (O2 and N2) at
+# 560 K right of it, one pressure, both moving at 10 m/s. Hydrogen enters
+# at the left end at 10 m/s, the right end is open. Without diffusion
+# (the mixture has no `diffusion` key) the exact solution is the start
+# state carried along at 10 m/s: the contact stands at x0 + 10 m/s t, the
+# gases keep 300 K and 560 K, the velocity stays 10 m/s and the pressure
+# is that of the open end everywhere. The scheme smears the contact over
+# a few cells; between the two gases the temperature must stay within
+# 300 K and 560 K and the velocity at 10 m/s.
+#
+# The variable density of the mixture, ρ = p₀ M(Y)/(R T), jumps by a
+# factor of 8 at the contact (0.082 kg/m³ of hydrogen, 0.63 kg/m³ of the
+# hot air). Three things keep the contact clean (step 33 page, section
+# 9.16): the energy convects the enthalpy of the composition the species
+# convect through a face (their limited face values, not the upwind
+# cell's), the density of a face is that of the same composition, and the
+# species rows store ρY conservatively in a time step. Before
+# stage AS8c the air beside the contact came out 587 K, the velocity at
+# the contact moved between 7.9 and 10.9 m/s, and with both gases at
+# 300 K the air behind the contact jumped between 3 and 19 m/s from one
+# step to the next.
+#
+# What the check looks at: the temperature within [299.9, 560.1] K and
+# the velocity within 3 % of 10 m/s along the tube, and the mass account
+# of the ledger (the mass in the tube falls as hydrogen replaces air).
+# With both gases at 300 K (`--set energy.initial=300.0`) the velocity
+# stays within 0.3 % of 10 m/s. About two minutes on four cores.
+
+case_format = "0.7"
+
+[constants]
+x0 = 0.4
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [1.0, 0.0025, 0.0025]
+cells = [400, 1, 1]
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas; the mixture of species replaces its molar mass, c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 300.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[energy]
+initial = "if(x < x0, 300.0, 560.0)"
+density = "variable"
+
+[species]
+names = ["H2", "O2", "N2"]
+initial = { mass_fractions = { H2 = "if(x < x0, 1.0, 0.0)", O2 = "if(x < x0, 0.0, 0.2329)" } }
+
+[initial]
+velocity = [10.0, 0.0, 0.0]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [10.0, 0.0, 0.0]
+[boundary.xmin.energy]
+temperature = 300.0
+[boundary.xmin.species]
+mass_fractions = { H2 = 1.0 }
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+[boundary.ymin]
+type = "symmetry"
+[boundary.ymax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf2"
+time_step = 2.5e-5
+end_time = 0.02
+
+# a step needs 20 to 40 outer iterations to close its mass account to
+# 10⁻⁸ at the contact, up to 59 when both gases are at 300 K (density
+# ratio 14 instead of 8)
+[solver]
+outer_iterations = 60
+outer_tolerance = 1e-8
+
+# the strict limiter of Barth & Jespersen keeps the mass fractions within
+# [0, 1] at a contact with a density ratio of 8
+[solver.scalar]
+limiter = "barth-jespersen"
+
+[verification]
+require_convergence = false
+
+# the air 0.3 m behind the contact at the end of the run: its velocity
+# over time
+[[output.probes]]
+name = "air"
+point = [0.9, 0.00125, 0.00125]
+
+[[output.lines]]
+name = "axis"
+from = [0.00125, 0.00125, 0.00125]
+to = [0.99875, 0.00125, 0.00125]
+points = 400
+
+[output]
+wall_csv = false

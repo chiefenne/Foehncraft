@@ -145,8 +145,10 @@ def read_line(run, name="axis"):
     with open(path, encoding="utf-8") as f:
         for line in f:
             if line.startswith("#"):
-                if "time" in line:
-                    time = float(line.split("time")[1].split("s")[0])
+                # `# time = 3.4e-4` (the TOML header of format 2)
+                words = line[1:].replace("=", " ").split()
+                if words[:1] == ["time"] and len(words) > 1:
+                    time = float(words[1])
                 continue
             cells = line.strip().split(",")
             if header is None:

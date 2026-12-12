@@ -919,6 +919,7 @@ impl Transient {
         let time = TimeTerms {
             a: [a0, -a1, -a2],
             dt,
+            inv_dt: None,
             u_old,
             u_old2,
             explicit: (ew, l.r_old),

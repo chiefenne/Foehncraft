@@ -112,6 +112,12 @@ pub struct Variable {
     start_given: Option<f64>,
     /// The pressure work dp₀/dt enters the energy equation.
     pub pressure_work: bool,
+    /// The mass-flow inlets of the low-Mach form: the boundary faces of
+    /// each and their mass flux density G (kg/(m² s)), so that every
+    /// refresh sets the inlet velocity to G/ρ_b of the inlet's own
+    /// temperature and composition (BFB-2c; the all-speed form keeps its
+    /// own in [`crate::compressible`]).
+    pub(crate) mass_inlets: Vec<(std::ops::Range<usize>, Vec<f64>)>,
     /// The specific heat c_p(T) of the fluid (the speed of sound).
     cp: Curve,
     /// ρ per cell of the last refresh.
@@ -122,6 +128,15 @@ pub struct Variable {
     pub old: Option<[Vec<f64>; 2]>,
     /// The levels before the last `start_step` (taking a step back).
     saved: Option<([Vec<f64>; 2], [f64; 2])>,
+    /// A species mixture in a time step (stage AS8c): the mass flux per
+    /// face at the step start, whose direction gives the upwind cell of
+    /// the face composition in the face density
+    /// ([`crate::scalar::Scalars::species_face_molar`]). With the direction
+    /// of the current flux the contact face of the hydrogen tube changed
+    /// its upwind cell from one outer iteration to the next in the first
+    /// step and the iterations cycled (the mass account of the step open
+    /// at 10⁻³ after 120 iterations).
+    pub(crate) step_flux: Option<Vec<f64>>,
     /// ρ and p₀ of the current level before the mesh moved (a deforming
     /// mesh, stage MS0): level n of the next step.
     moved: Option<(Vec<f64>, f64)>,
@@ -493,6 +508,7 @@ impl Variable {
 
     /// Takes the last `start_step` back (a rejected step).
     pub fn step_back(&mut self) {
+        self.step_flux = None;
         if let Some(o) = self.old.as_ref() {
             self.rho = o[0].clone();
             self.p0 = self.p0_old[0];
@@ -854,24 +870,59 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             .key("energy.thermodynamic_pressure"),
         ));
     }
-    let unsupported = if !case.scalars.is_empty() {
-        Some("passive scalars")
-    } else if case.run.restart.is_some() && case.time.is_none() && !compressible {
-        // (a transient restart file holds p₀, the mass and the density
-        // of the time levels, engine stage EN1; the all-speed form
-        // continues a steady run as well, step 33 stage AS4c)
-        Some("a restart of a steady run")
-    } else if case.boundary.values().any(|b| b.is_periodic()) {
-        Some("a periodic mesh")
-    } else if case.boundary.values().any(|b| b.is_convective_outlet()) {
-        Some("a convective outlet")
-    } else if case.boundary.values().any(|b| b.has_wall_mass_flux()) {
-        Some("a wall with a mass flux")
-    } else if !case.mrf.is_empty() || !case.sliding.is_empty() {
-        Some("a rotating zone")
-    } else {
-        None
-    };
+    // the mixture fraction and the progress variable of a flamelet table
+    // (stage H2c) and the scalars of its slow species (stage H4) store ρφ
+    // as the species do
+    let table_scalars = case.chemistry.as_ref().is_some_and(|ch| {
+        let (z, c) = ch.table_scalars();
+        ch.interaction == crate::chemistry::edc::Interaction::Table
+            && case
+                .scalars
+                .keys()
+                .all(|k| *k == z || *k == c || ch.transported.values().any(|s| s == k))
+    });
+    // other passive scalars (mean age, exposure; step 35, BFB-1a) run with
+    // the low-Mach form of one fluid region; not yet with solid regions
+    // (the energy view of CHT) or the all-speed form
+    let unsupported =
+        if !case.scalars.is_empty() && !table_scalars && (compressible || !case.regions.is_empty())
+        {
+            Some("passive scalars with solid regions or the all-speed form")
+        } else if case.run.restart.is_some() && case.time.is_none() && !compressible {
+            // (a transient restart file holds p₀, the mass and the density
+            // of the time levels, engine stage EN1; the all-speed form
+            // continues a steady run as well, step 33 stage AS4c)
+            Some("a restart of a steady run")
+        } else if compressible && case.boundary.values().any(|b| b.is_periodic()) {
+            Some("a periodic mesh")
+        } else if case.boundary.values().any(|b| {
+            matches!(
+                b,
+                crate::bc::BoundaryCondition::Periodic {
+                    mass_flow,
+                    pressure_gradient,
+                    ..
+                } if mass_flow.is_some() || pressure_gradient.is_some()
+            )
+        }) {
+            // (a periodic pair without a driving, such as the sides of a
+            // channel, runs: the host loops count a periodic face once)
+            Some("a periodic pair with a driving (`mass_flow` or `pressure_gradient`)")
+        } else if case
+            .boundary_energy
+            .values()
+            .any(|t| t.periodic == Some(crate::scalar::PeriodicMode::HeatFlux))
+        {
+            Some("a periodic pair in the heat-flux mode (`periodic = \"heat-flux\"`)")
+        } else if case.boundary.values().any(|b| b.is_convective_outlet()) {
+            Some("a convective outlet")
+        } else if case.boundary.values().any(|b| b.has_wall_mass_flux()) {
+            Some("a wall with a mass flux")
+        } else if !case.mrf.is_empty() || !case.sliding.is_empty() {
+            Some("a rotating zone")
+        } else {
+            None
+        };
     if let Some(what) = unsupported {
         return Err(diag::err(
             Diagnostic::new(
@@ -962,6 +1013,7 @@ pub fn setup(
         rho_face: Vec::new(),
         old: None,
         saved: None,
+        step_flux: None,
         moved: None,
         owner: d.owner.clone(),
         neighbour: d.neighbour[..ni].to_vec(),
@@ -974,6 +1026,7 @@ pub fn setup(
         of_bface,
         compressible: e.density == DensityModel::Compressible,
         pressure: None,
+        mass_inlets: Vec::new(),
     };
     // the start state at the operating pressure: its mass is that of the
     // closed volume
@@ -1009,11 +1062,44 @@ pub fn attach(
         if let Some(c) = fl.dev.comm() {
             v.mass = c.sum_exact(&v.mass_start);
         }
+        v.mass_inlets = mass_inlets(fl, case, mesh);
         fl.density = Some(Box::new(v));
     }
     // the all-speed form (step 33): its state, before the first density
     crate::compressible::attach(fl, case, mesh)?;
     fl.refresh_density()
+}
+
+/// The faces of the mass-flow inlets of `case` and their mass flux density
+/// G: the start velocity of each face was set with the density of the
+/// physics before the first refresh, so G = ρ u_b·(−n̂) of that density.
+fn mass_inlets(
+    fl: &crate::simplec::Flow,
+    case: &crate::case::FlowCase,
+    mesh: &foehncraft_mesh::Mesh,
+) -> Vec<(std::ops::Range<usize>, Vec<f64>)> {
+    let (ni, nf) = (fl.disc.n_interior, fl.disc.n_faces);
+    let rho_of = crate::bc::Density::from(&fl.phys);
+    mesh.boundaries
+        .iter()
+        .filter(|p| {
+            matches!(
+                case.boundary.get(&p.name),
+                Some(crate::bc::BoundaryCondition::MassFlowInlet { .. })
+            ) && p.start >= ni
+                && p.start + p.len <= nf
+        })
+        .map(|p| {
+            let faces = p.start - ni..p.start + p.len - ni;
+            let g = faces
+                .clone()
+                .map(|fb| {
+                    crate::compressible::inlet_flux(&fl.disc, &fl.bc.ub, fb, rho_of.at(ni + fb))
+                })
+                .collect();
+            (faces, g)
+        })
+        .collect()
 }
 
 /// The variable density at the end of a solve (stage 7c), for the report.

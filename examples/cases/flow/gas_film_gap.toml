@@ -24,7 +24,8 @@
 # pressure, and with `algorithm = "coupled"` the continuity row of the
 # coupled system and the pressure block of its preconditioner carry the
 # convection of the density (stage AS1b). The coupled algorithm converges
-# in 27 outer iterations on the first mesh; SIMPLEC
+# in 36 outer iterations on the first mesh (with the pseudo-time step
+# per cell of stage AS9a; 27 with the global step); SIMPLEC
 # (`--set 'solver.algorithm="simplec"'`) reaches the same solution in 385.
 #
 # Three meshes (100 × 16 to 400 × 64 cells) give the mass flow with its

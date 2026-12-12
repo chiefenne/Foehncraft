@@ -22,6 +22,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 387c | [The first law of a conjugate case: energy in, out, sources, work and storage, per region and over the run](#first-law) | 7 | `balance.first_law`, `first_law_run`, `balance.csv` `E_in` … `first_law_relative`, BAL004 |
 | 387d | [The heat the reactions release, on a row of its own: a piloted jet flame](#reaction-heat) | 7 | `reaction heat release`, `e_reaction`, `e_radiation`, `reaction_energy_rows`, `balance.csv` `E_source_reaction`, `E_source_radiation` |
 | 387e | [The energy equation of a mixture in its sensible enthalpy: the jet flame closes its balance and burns hotter](#mixture-enthalpy) | 7 | `[energy] mixture_enthalpy`, `mixture_enthalpy_start`, h-form of D150 for mixtures |
+| 406h | [Volume sources: a duct takes hot gas, a draw-off, a fan and a cooler, and a furnace releases its bed volatiles over the splash zone](#volume-sources) | step 35, BFB-4a | `[[sources]]` `zone`, `box`, `profile`, `mass`, `temperature`, `composition`, `velocity`, `scalars`, `power`, `conductance`, `ambient`, `force`, `drag`; `[boundary.<name>.species] convective_only`; `result.json` `sources`; ledger row `volume sources`; SRC001–SRC004; `tools/check/volume_sources.py` |
 | 186 | [A warm strip in a closed air enclosure, and a stratified box that stays at rest](#buoyancy) | 7 | `[gravity]`, `[buoyancy] model = "boussinesq"`, `expansion_coefficient`, `static_pressure` |
 | 195 | [Air between walls at 960 K and 240 K, a heated duct and two closed boxes](#variable-density) | 7 | `[energy] density = "variable"`, `thermodynamic_pressure`, `pressure_work`, `[buoyancy] model = "variable-density"`, `density` |
 | 397c | [Sound waves in a gas: a tone burst from a membrane in a closed box, and a pulse on the exact solution](#all-speed-compressible) | step 33 | `[energy] density = "compressible"`, `[analytic] type = "sound-pulse"`, `flow.json` `density.compressible`, CMP001–CMP003, CMP010 |
@@ -34,6 +35,10 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 397k | [A vessel empties through a choked nozzle: the pressure on its exact law, a shock that walks to the throat, and runs that continue bit for bit from a restart file](#all-speed-vessel) | step 33 | `[run] restart`, `restart_at` with `density = "compressible"`, time steps from a steady file, `examples/meshes/nozzle.py --vessel`, `fields_times`, `[[output.probes]]` |
 | 397l | [A wedge at Mach 2 on three ranks: the all-speed form on several ranks, every output file byte for byte that of one rank](#all-speed-ranks) | step 33 | `[run] rank_count`, `--ranks` and `[run] ranks` with `density = "compressible"`, a restart file read on another number of ranks, `ranks.vtkhdf`, `tools/check/ranks_same.py` |
 | 397m | [Carbon dioxide at 100 bar as a real gas: the equations of Peng–Robinson and Soave–Redlich–Kwong in a shock tube and a nozzle](#all-speed-real-gas) | step 33 | `density = { form = "peng-robinson" }` or `"soave-redlich-kwong"` with `density = "compressible"`, field `compressibility_factor`, `flow.json` `real_gas`, first-law rows `real-gas enthalpy departure`, CMP009 |
+| 403a | [Hydrogen and air in the all-speed form: a shock rolls up a cylinder of hydrogen, a hydrogen-driven shock tube, and a closed vessel that burns to its exact equilibrium](#all-speed-species) | step 33 | `[species]` and `[chemistry]` with `density = "compressible"`, `[analytic]` `right_gas_constant`, `right_heat_capacity_ratio`, sound-pulse `density`, `tools/plot/two_gas_tube_exact.py`, `tools/plot/closed_vessel_exact.py` |
+| 403b | [A transonic diffuser with k-ω SST: a weak and a strong shock, and the layer that separates behind the strong one](#all-speed-turbulence) | step 33 | `[turbulence]` with `density = "compressible"`, `examples/meshes/sajben.py`, `tools/plot/sajben_diffuser.py` |
+| 403d | [An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive](#all-speed-jet-start) | step 33 | `[solver.pseudo_time]` `courant`, `courant_acoustic`, `courant_start`, `energy`, `[solver.limits]`, expressions in `[initial]` `velocity` and `pressure`, steady `fields_at`, `flow.json` `local_step`, CMP013, `examples/meshes/jet_plume.py`, `tools/plot/jet_start.py` |
+| 403g | [Hydrogen pushes hot air along a tube in the low-Mach form: the contact keeps its temperatures and its speed](#low-mach-contact) | step 33 | `[species]` with `properties = "mixture"`, `[solver.scalar] limiter = "barth-jespersen"`, `examples/cases/flow/hydrogen_air_contact.toml`, `tools/plot/hydrogen_air_contact.py` |
 | 272 | [Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal](#natural-convection) | 7 | `[buoyancy] model = "boussinesq"`, `[analytic] type = "buoyant-slot"` `mean_velocity`, periodic `mass_flow` with gravity, `wall_probes` heat flux |
 | 346 | [Wall heat flux, heat transfer coefficient and Nusselt number on a laminar flat plate](#wall-heat) | 7 | `[output] derived` `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number`, `[output.reference] length`, `foehn post derive` |
 
@@ -1188,8 +1193,9 @@ pressure falls linearly, and it carries two thirds of the mass flow
 (0.66668 here). `[energy] density = "compressible"` takes the local
 pressure. With `[solver] algorithm = "coupled"` the continuity row of the
 coupled system and the pressure block of its preconditioner carry the
-convection of the density (D416), so the steady flow converges in 27
-outer iterations on 100 × 16 cells; SIMPLEC needs 385 for the same
+convection of the density (D416), so the steady flow converges in 36
+outer iterations on 100 × 16 cells (27 with the global pseudo-time step
+before the step per cell of stage AS9a); SIMPLEC needs 385 for the same
 solution (the mass flows agree to 3 × 10⁻¹⁰ with both converged to
 10⁻¹¹). On three meshes up to 400 × 64 cells the mass flow has the
 observed order 2.02; on N cells across the gap it is 1 + 2/N² times the
@@ -2171,6 +2177,368 @@ python3 -m tools.plot.pressure_solves docs/figures/gallery output/plane_20.0 out
 
 ---
 
+<a id="all-speed-species"></a>
+## 403a. Hydrogen and air in the all-speed form: a shock rolls up a cylinder of hydrogen, a hydrogen-driven shock tube, and a closed vessel that burns to its exact equilibrium
+
+<img src="../figures/gallery/hydrogen_bubble_shock.png" alt="Three coloured maps stacked, at 0.1, 0.2 and 0.3 ms, each a channel 200 mm long and 90 mm high with a white line along its middle. Above the line the share of the volume that is hydrogen: blue (none) everywhere except a red half-disc (all hydrogen) with a thin rim of green, cyan and yellow. At 0.1 ms the half-disc stands between x = 58 and 100 mm and is pressed flat on its left side; at 0.2 ms it has moved to 82 to 112 mm and its left side bends in; at 0.3 ms, between 85 and 127 mm, it is a kidney whose lower left part curls in towards the axis. Below the line the pressure on a dark-to-yellow scale from 100 to 200 kPa: black (100 kPa) ahead of the shock on the right, orange-red (160 kPa) behind it on the left; at 0.1 ms a dark purple bulge of lower pressure around the cylinder runs ahead of the shock near the axis, and a bright yellow spot sits where the shock meets the outer wall at x = 75 mm; at 0.2 and 0.3 ms curved bright yellow fronts near x = 120 and x = 175 mm run to the right and a patchwork of orange and purple waves fills the gas behind them" width="800" height="871">
+
+<img src="../figures/gallery/hydrogen_bubble_schlieren.png" alt="One map at 0.3 ms of the same channel. Above the white middle line the density on a rainbow scale from 0.1 to 1.85 kg/m³: dark red (1.6 to 1.7) air in most of the channel, yellow (1.2) undisturbed air at the right end beyond a curved red shock near x = 178 mm and at the left inlet, and a blue kidney (0.1, the hydrogen) between x = 85 and 127 mm with a thin cyan, green and yellow rim. Below the line a grey-scale numerical schlieren picture, white where the density is smooth: a thick black kidney outline (the interface) between x = 85 and 130 mm whose lower end curls up towards the axis, a pair of curved grey lines near x = 175 mm (the shock and its reflection from the wall), and faint grey arcs of the waves behind it" width="800" height="329">
+
+**A shock meets hydrogen (step 33, stage AS7).** In
+`hydrogen_bubble_shock.toml` a plane shock of Mach 1.22 runs through air
+and hits a cylinder of hydrogen of 50 mm at the same pressure and
+temperature, in a channel as wide as the shock tube of Haas & Sturtevant
+(1987), whose light gas was helium. Hydrogen is 14 times lighter than
+air and carries sound 3.8 times faster: the shock races ahead inside
+the cylinder and bends around it, and the pressure jump across the
+tilted interface spins the gas up (the baroclinic term ∇p × ∇ρ), so that
+the cylinder is pressed into a kidney whose rear curls in towards the
+axis. The upper half of each picture is the hydrogen, the lower half
+the pressure, mirrored at the axis; the second picture shows the
+density and a numerical schlieren picture of the interface and the
+waves. The run takes 300 steps of 1 µs on 200 × 45 cells of the half
+channel, about eight minutes; the shock flux of the hybrid form acts on
+at most 579 of the 17 755 interior faces.
+
+**What changed.** `[species]` with `properties = "mixture"` and
+`[chemistry]` now run with `[energy] density = "compressible"`. The gas
+constant R/M = R Σ Y_i/M_i, c_p(T) = Σ Y_i c_p,i(T), γ and the sensible
+enthalpy of every cell come from its mass fractions (NASA polynomials of
+the GRI-Mech data), so the speed of sound, the Mach number, the shock
+sensor and the boundaries follow the composition: 1 320 m/s in hydrogen,
+348 m/s in air. At the faces of shocks the mass fractions get their own
+part of the shock flux, which keeps them between 0 and 1. The heat of
+reaction enters the total energy through the chemistry, whose reactor
+now runs at the pressure of each cell. Sprays and fog still wait.
+
+**Three checks against exact solutions.**
+
+| Case | Exact solution | Result |
+|---|---|---|
+| `hydrogen_shock_tube.toml`: hydrogen at 10 bar against air at 1 bar, 400 cells | the Riemann problem of two gases with c_p(T), `tools/plot/two_gas_tube_exact.py`: 5.626 bar and 517.2 m/s between the waves, 559 K behind the shock | mean errors 0.26 % (pressure), 0.27 % (velocity), 0.50 % (temperature); the shock 0.03 cells from its place; the contact 0.6 K above the shocked air; mass fractions within [−6·10⁻¹⁴, 1] |
+| `hydrogen_closed_vessel.toml`: lean hydrogen and air (equivalence ratio 0.5) at 1 000 K and 1 bar, the hydrogen step of Jones–Lindstedt | the equilibrium of H₂ + ½ O₂ ⇌ H₂O at the internal energy of the start, `tools/plot/closed_vessel_exact.py`: 2 532.947 K, 231 628.5 Pa | 2 532.947 K (1·10⁻⁴ K off), 231 628.5 Pa (4·10⁻⁸), Y_H2 = 2.1149·10⁻⁴ (5·10⁻⁷); the elements H and O to 10⁻⁶ |
+| `sound_pulse_hydrogen_air.toml`: a pulse of 100 Pa in stoichiometric hydrogen and air | d'Alembert's solution at the speed of the mixture, 408.78 m/s (air 347.2 m/s) | velocity error 1.2·10⁻³ (in air 1.0·10⁻³); at the speed of air it is 0.26 |
+
+**Fixed: the hot rim where hydrogen and air mix.** The first version
+made the mixing layer too hot: in the cylinder above, at 0.3 ms the
+cells where 5 to 20 % of the volume is hydrogen were up to 32 K hotter
+than the air and the hydrogen within three cells, and a contact moved
+through the tube at 100 m/s left the air next to it 48 K too hot (608 K
+for 560 K). The energy convected the enthalpy of the upwind composition
+while the species convected their second-order face values, and
+hydrogen carries 14 times the enthalpy of air at 560 K. Now the energy
+convects the enthalpy of the composition the species carry: the
+cylinder's mixing layer is at most 0.7 K above the pure gases, the
+moving contact keeps 560.5 K, the tube's contact is 1.4 K above the
+shocked air (section 9.14 of the step page). The pictures above are of
+the fixed version.
+
+**Fixed: the wiggles at a contact (stage AS8c).** At a contact of two
+gases the pressure wiggled by about 1 % and the velocity by up to 15 %
+(a known trait of conservative schemes at such contacts): the density of
+a face was interpolated between hydrogen and air while the gas crossing
+it had the composition the species convect. The face density now takes
+the molar mass of that composition; a contact of hydrogen and air at
+300 K moved at 100 m/s keeps 99.6 to 100.0 m/s and its pressure within
+40 Pa, one of hydrogen at 300 K and air at 560 K 98.2 to 101.9 m/s (the
+temperature's part, which one gas shows as well; section 9.16 of the
+step page and [entry 403g](#low-mach-contact) for the low-Mach form).
+
+**Limits found.** The closed vessel needs BDF1: with BDF2 the hydrogen
+that burns within one step overshoots and the vessel ends 159 K too hot.
+More in [recipe 403a](../recipes/energy.md#all-speed-species).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/hydrogen_bubble_shock.toml --out output/h2_bubble
+target/release/foehn flow examples/cases/flow/hydrogen_shock_tube.toml --out output/h2_tube
+target/release/foehn flow examples/cases/flow/hydrogen_closed_vessel.toml --out output/h2_vessel
+target/release/foehn flow examples/cases/flow/sound_pulse_hydrogen_air.toml --out output/h2_pulse
+python3 -m tools.plot.two_gas_tube_exact output/h2_tube
+python3 -m tools.plot.closed_vessel_exact output/h2_vessel
+pip install matplotlib h5py numpy
+python3 -m tools.plot.hydrogen_bubble docs/figures/gallery output/h2_bubble
+```
+
+---
+
+<a id="all-speed-turbulence"></a>
+## 403b. A transonic diffuser with k-ω SST: a weak and a strong shock, and the layer that separates behind the strong one
+
+<img src="../figures/gallery/sajben_diffuser_mach.png" alt="Two maps of the Mach number in a long plane channel, stacked, x/h* from −4 to 8.7 and y/h* from 0 to 1.5, on a rainbow scale from 0 (blue) to 1.4 (red). The upper wall falls from 1.41 to the throat at x = 0 and rises slowly to 1.5. Upper map, exit pressure 0.82 p0: cyan (0.45) air at the inlet, green, yellow and orange towards the throat, a red supersonic region enclosed by a white sonic line from x = 0 to 1.7, where a straight vertical shock drops it to yellow; behind it the core is green (0.6) and thin blue layers line both walls, thicker at the top. Lower map, exit pressure 0.72 p0: the supersonic region runs on to x = 2.4 and reaches Mach 1.37; the shock bends forward near the upper wall, and behind it a thick dark blue layer of slow and reversed flow fills the upper third of the channel to the exit while the core stays yellow (0.8 to 0.9)" width="800" height="269">
+
+<img src="../figures/gallery/sajben_diffuser_turbulence.png" alt="The same two channels coloured by the logarithm of the ratio of the eddy viscosity to the molecular one, from −1 (blue) to 3.5 (red). Ahead of the shocks the core is green (about 10) and thin yellow lines mark the boundary layers. Behind the weak shock at x = 1.7 the layers on both walls grow into dark red bands (about 1 000) that fill a third of the channel at the exit. Behind the strong shock at x = 2.4 the upper layer swells into a red region (about 3 000) over the upper half of the channel, with a black line from the wall at x = 2.2 to the wall at x = 6.6 that encloses the flow turned back, and a yellow and orange shear layer along its lower edge to the exit" width="800" height="269">
+
+**A diffuser with a shock (step 33, stage AS8, check V4).** The
+channel of Bogar, Sajben & Kroutil (1983) has a flat lower wall and an
+upper wall that narrows to a throat of h* = 44 mm and opens again; air
+from a reservoir at 135 kPa and 277.8 K speeds up to sound at the throat
+and beyond it, until a normal shock brings it back below sound. The
+pressure at the exit sets where: at 0.82 of the total pressure the shock
+stands at x/h* = 1.68 with Mach 1.22 ahead of it (the weak shock), at
+0.72 it moves to 2.43 with Mach 1.37 (the strong shock). Behind the
+strong shock the boundary layer of the upper wall cannot climb the rise
+of pressure and separates: the flow along the wall turns back from
+x/h* = 2.17 to 6.59 (black line in the second picture), the separated
+layer fills the upper third of the channel and the core speeds up again
+beside it. The weak shock only lifts the layers at its foot. Both runs
+use k-ω SST with the automatic wall treatment, the hybrid shock flux and
+SIMPLEC on 29 120 cells, and converge in about 2 550 iterations (12
+minutes each).
+
+**What changed.** The RANS models (`k-omega-sst`, `k-epsilon`,
+`k-epsilon-zeta-f`) now run with `[energy] density = "compressible"`.
+The all-speed form solves the static pressure, which the equation of
+state and the boundaries need; the term ⅔ρk, which the low-Mach forms
+carry in their modified pressure, is left out (allowed by the NASA
+Turbulence Modeling Resource, at most 1.6 % of the total pressure here).
+The friction heats the turbulent layer through the effective viscosity
+in the total energy.
+
+**Checks.** The TMR flat plate in air (`tmr_plate_sst_compressible.toml`)
+at Mach 0.2 has the skin friction of the incompressible plate to 0.4 %.
+At Mach 0.8 (the coupled algorithm) its adiabatic wall warms to 333.6 K
+under a stream of 299.8 K: a recovery factor of 0.876 against Pr^⅓ = 0.896,
+and the skin friction falls to 0.9419 of the incompressible value, where
+the transformation of van Driest gives 0.9418. In the diffuser the total
+pressure ahead of the shocks stays at 0.997 and 0.996 of the inlet, and
+behind them it is within −0.5 % and +1.6 % of the ratio of a normal shock
+at the Mach number ahead (the shock is smeared over about six cells and
+the core speeds up behind the strong one).
+
+**Not compared yet.** The measured wall pressures and shock positions of
+the experiment (the NASA NPARC archive) stay out of the repository; the
+comparison waits for a decision of its own. Only the 81 points of the
+upper wall come from the archive, in `examples/meshes/sajben.py`.
+Thin wall cells on a curved wall need lines normal to the wall and short
+cells where it curves: the first meshes with vertical lines diverged in
+their first iteration (docs/pitfalls.md). More in
+[recipe 403b](../recipes/energy.md#all-speed-turbulence).
+
+```
+cargo build --release -p foehncraft-cli
+python3 examples/meshes/sajben.py examples/meshes/sajben.su2
+target/release/foehn flow examples/cases/flow/sajben_diffuser.toml --out output/sajben_weak
+target/release/foehn flow examples/cases/flow/sajben_diffuser.toml --out output/sajben_strong \
+    --set boundary.outlet.pressure=97216.0
+target/release/foehn flow examples/cases/flow/tmr_plate_sst_compressible.toml --out output/plate_mach02
+pip install matplotlib h5py numpy
+python3 -m tools.plot.sajben_diffuser --shock output/sajben_weak output/sajben_strong
+python3 -m tools.plot.sajben_diffuser docs/figures/gallery output/sajben_weak output/sajben_strong
+```
+
+---
+
+<a id="all-speed-jet-start"></a>
+## 403d. An under-expanded jet started from still air in a steady run: a pseudo-time step per cell, and limits that keep the pressure and the temperature positive
+
+<img src="../figures/gallery/jet_start_mach.png" alt="Three maps of the Mach number stacked, x from −0.28 to 1.6 m and y from −0.35 to 0.35 m, on a rainbow scale from 0 (blue) to 3 (red), white lines at Mach 1. On the left in each a plane nozzle narrows from 0.18 m to a throat at x = −0.15 m and widens to 0.1 m at its exit at x = 0. Top, after 100 outer iterations: the jet leaves the nozzle at about Mach 2 and spreads into an arrow-shaped head reaching x = 0.7 m, red and orange arms bending back to the top and bottom near x = 0.25 m, cyan and green gas round them, the air on the right still blue. Middle, after 300: a long red core at Mach 3 and more to x = 1.0 m ends at a bright shock, behind which the gas spreads in a wide yellow and green fan to the right edge; the air round the core dark blue. Bottom, at the end of the run: a straight plume about 0.2 m wide with dark red cells at x = 0.25 m and 0.9 m and narrower orange waists at 0.6 m and 1.25 m, framed by thin white sonic lines, the air round it blue" width="640" height="694">
+
+<img src="../figures/gallery/jet_start_temperature.png" alt="The temperature of the same plume at the end of the run on a rainbow scale from 150 K (blue) to 1750 K (red): the nozzle red at its inlet, orange behind the throat, yellow further on and green at the exit (about 800 K); the plume green and turquoise (600 to 900 K) with lighter diamond patterns at x = 0.3 m and 0.6 m and yellow-green spots at 0.6 m and 1.25 m, edged by turquoise and dark blue mixing layers that widen to the right; a thin black line marks the edge of the hot gas; the air round it dark blue at 300 K" width="800" height="332">
+
+**A jet from rest (step 33, stage AS9a).** A plane converging–diverging
+nozzle (exit Mach 2.0) is fed from a reservoir at 13.9 times the ambient
+pressure and 1709.7 K, the state of an afterburner exhaust, and opens
+into a box of still air at 1 bar and 300 K. The jet leaves the nozzle
+under-expanded (about 1.8 times the ambient pressure at the exit) and
+forms shock cells. A steady run has to march it there from rest: the
+head of the starting jet pushes a strong wave into the still air (top
+picture), the core over-expands to above Mach 3 before a shock closes it
+(middle), and the plume settles into its shock cells (bottom). Before
+this stage the run stopped with a negative pressure in its second outer
+iteration. Now it runs 3000 outer iterations on 31 284 cells in about
+13 minutes (three threads), with k-ω SST, the hybrid shock flux and the
+coupled algorithm. The limits act in 457 outer iterations, all during
+the start (the inlet in the first, then the jet head on its way to the
+outlet, the last near iteration 500), none at the end; the residuals
+fall to 9·10⁻⁵ (momentum) and 2 to 6·10⁻⁵ (continuity, turbulence) at
+3000, the mean of a turbulent plume that is nearly steady, and the net
+mass flow out of the box is 2·10⁻⁷ of the inflow (at 2000 it still
+swings by about 10⁻⁶). The plume reaches Mach 2.96 at most and
+40.9 kPa at the least, no cell is hotter than the total temperature of
+the inlet (1704.7 K at most against 1709.7 K), and the air stays above
+298 K. With `courant_acoustic_start = 5` (stage AS9b,
+[gallery 403h](#start-from-coarse)) the acoustic Courant number grows
+from 5 to 20 over 500 outer iterations: the limits act in 215, and the
+same plume settles about 500 outer iterations later.
+
+**What changed.** A steady run of the all-speed form with the coupled
+algorithm takes a pseudo-time step per cell,
+Δτ_P = Co V_P/Σ(|ṁ|/ρ + U|S|): every cell marches at its own Courant
+number (local time stepping), in momentum, continuity, energy and
+turbulence. U is the reference speed of low-Mach preconditioning: the
+speed of sound where the flow is fast or a pressure wave crosses a face,
+the flow speed (at least 0.3 times the largest of the run) where it is
+slow, so the low-Mach cases keep large steps (`courant` 200) and the
+faces that carry sound take `courant_acoustic` 20. SIMPLEC and SIMPLE
+keep their relaxation, a step per cell of its own. The
+energy equation stores the total enthalpy in pseudo time; with the
+enthalpy alone the jet reached three times its total temperature. Cells
+whose pressure or temperature would fall by more than a fifth in one
+outer iteration take that fifth and half their step (`[solver.limits]`,
+counted as CMP013); a run that still limits a cell at its end is not
+converged. The start velocity and pressure take expressions of x, y and
+z, a steady run writes fields at chosen iterations (`fields_at`), and a
+run that fails with a negative pressure or temperature (CMP003) now
+names the lowest cell, counts the cells and leaves the last valid
+fields and the report of a diverged run.
+
+**Checks.** The step per cell is the default of every steady coupled
+all-speed run: the gas film still meets the Reynolds equation of a gas
+film (36, 98 and 315 outer iterations on its three meshes, 27, 74 and
+247 with the global step), the TMR plate at Mach 0.8 the recovery
+temperature and the friction of van Driest (848 iterations, 906 before),
+the coupled cavity at Mach 0.003 the flow of SIMPLEC, and the gas film
+on two and four ranks the bits of one rank. All 56 tests of the
+all-speed form pass. The Mach-disk position of under-expanded jets
+against measurements is check V10 of stage AS9. More in
+[recipe 403d](../recipes/energy.md#all-speed-jet-start).
+
+```
+cargo build --release -p foehncraft-cli
+python3 examples/meshes/jet_plume.py examples/meshes/jet_start.su2 --small
+target/release/foehn flow examples/cases/flow/underexpanded_jet_start.toml --out output/jet_start
+pip install matplotlib h5py numpy
+python3 -m tools.plot.jet_start docs/figures/gallery output/jet_start
+```
+
+---
+
+<a id="low-mach-contact"></a>
+## 403g. Hydrogen pushes hot air along a tube in the low-Mach form: the contact keeps its temperatures and its speed
+
+<img src="../figures/gallery/hydrogen_air_contact.png" alt="Two charts. Top: the tube between x = 0.45 and 0.75 m at 20 ms. A red temperature curve rises from 300 K on the left to 560 K on the right through an S-shaped front between x = 0.575 and 0.615 m, close to a grey dashed step at x = 0.6 m (the exact contact); a blue curve, the hydrogen mass fraction, falls from 1 to 0 over a few cells at x = 0.6 m; a green curve, the velocity over 10 m/s, stays at 1 with a step of 2 % at the contact. Bottom: the velocity of the air at x = 0.9 m over the 20 ms of the run against a grey dashed line at 10 m/s: an orange saw-tooth between 9.8 and 10.25 m/s (hydrogen at 300 K, air at 560 K), one tooth for each cell the contact crosses, and a purple line that stays within 0.02 m/s of 10 m/s (both gases at 300 K)" width="1100" height="800">
+
+**A contact in the low-Mach form (stage AS8c).** In
+`hydrogen_air_contact.toml` hydrogen at 300 K enters a tube of 1 m at
+10 m/s and pushes air at 560 K ahead of it; the right end is open. The
+exact solution is the start state carried along: the contact moves at
+10 m/s, the two gases keep their temperatures, the velocity stays
+10 m/s everywhere. The density of the mixture, p₀ M(Y)/(R T), jumps by
+a factor of eight at the contact. The upper chart is the tube at 20 ms:
+temperature, hydrogen and velocity across the contact. The lower chart
+is the air 0.3 m behind it, every time step; the saw-tooth has one tooth
+per cell the contact crosses. 800 steps of 25 µs on 400 cells, about two
+minutes.
+
+**What changed.** Three things the all-speed form already had, or got
+in section 9.14 of the step page, now hold for the low-Mach forms of a
+species mixture too: the energy convects the enthalpy of the
+composition the species carry through a face, the density of a face is
+that of the same composition, and in a time step the species rows store
+ρY conservatively. Without the last one the air behind a contact of
+hydrogen and air at 300 K jumped between 3 and 19 m/s from one step to
+the next; the air beside the contact of the picture came out 587 K for
+560 K without the first.
+
+| Contact carried at 10 m/s, 20 ms | Before | Now |
+|---|---|---|
+| hydrogen 300 K, air 560 K: temperature at the contact | 299.7 to 586.9 K | 300.00 to 560.00 K |
+| the same: air at x = 0.9 m, from step 41 on | 9.65 to 10.83 m/s | 9.80 to 10.25 m/s |
+| both at 300 K: air at x = 0.9 m | 3.2 to 19.0 m/s | 9.987 to 10.016 m/s |
+| mass account of a step, largest | 3·10⁻⁷ | 7·10⁻¹⁰ |
+
+**Limits found.** With gases of different temperatures the velocity
+still moves by about 2 % as the contact crosses a cell: the part of the
+temperature, which one gas with the same density ratio shows as well in
+the all-speed form. These changes move the results of every low-Mach
+species mixture a little (reacting flows, sprays, fog); their tests and
+catalogue cases keep their bands. More in
+[recipe 403g](../recipes/energy.md#low-mach-contact).
+
+```
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/hydrogen_air_contact.toml --out output/h2_contact
+target/release/foehn flow examples/cases/flow/hydrogen_air_contact.toml --out output/h2_contact_300 \
+    --set energy.initial=300.0
+pip install matplotlib
+python3 -m tools.plot.hydrogen_air_contact docs/figures/gallery output/h2_contact output/h2_contact_300
+```
+
+---
+
+<a id="start-from-coarse"></a>
+## 403h. A fine mesh started from a run on a coarser one: the conservative hand-over of the fields, and a strong jet on 171 400 and 381 500 cells
+
+<img src="../figures/gallery/start_from_mach.png" alt="Three maps of the Mach number of the under-expanded jet stacked, x from −0.28 to 1.6 m and y from −0.35 to 0.35 m, on a rainbow scale from 0 (blue) to 3 (red), white lines at Mach 1. Top, the old run on 31 284 cells: the plane nozzle on the left, a plume about 0.2 m wide with dark red cores between x = 0.15 and 0.45 m and around x = 0.9 m, orange waists at 0.6 m and 1.25 m, green and cyan mixing layers, the air blue; the cells show as small steps at the nozzle lip. Middle, the same fields handed over to 171 400 cells in the first outer iteration: the same picture, smoother. Bottom, the end of the run on 171 400 cells: the same plume with sharper shock cells, an X of crossing shocks at x = 0.1 m and a diamond pattern between 0.15 and 0.45 m in red, the waist at 0.6 m narrower, the cores at 0.9 m and the mixing layers as before" width="705" height="765">
+
+<img src="../figures/gallery/afterburner_plume_hero.jpg" alt="The same plume on 171 400 cells rendered with MurmelCraft, x from 0 to 1.17 m, on a black background, coloured by the gas temperature on an inferno scale from 300 K (black): the jet enters from the left, oblique shocks from the nozzle lip cross in a bright X near the exit and form a chain of diamonds, the core cools behind them and heats again in a bright red shock cell half way along, and the plume widens to the right into dark purple mixing layers" width="900" height="386">
+
+<img src="../figures/gallery/start_from_temperature.png" alt="The temperature of the plume at the end of the run on 171 400 cells on a rainbow scale from 150 K (blue) to 1750 K (red): the nozzle red at its inlet, orange and yellow behind the throat, green at the exit; the plume green and turquoise (600 to 900 K) with lighter diamonds between x = 0.1 and 0.45 m and yellow-green patches at 0.6 m, 1.2 m and 1.5 m; a thin black line, the edge of the hot gas, waves along both sides at |y| = 0.07 to 0.11 m; turquoise and dark blue mixing layers widen to the right into the air at 300 K" width="705" height="293">
+
+**Why.** The jet of [gallery 403d](#all-speed-jet-start) starts from
+still air on 31 284 cells. On finer meshes of the same box it did not
+(step 33, stage AS9b): the starting vortices of the jet emptied their
+cores to near vacuum (16 K) whatever the acoustic Courant number, and ω
+grew without a bound at the front of the turbulent gas in still air
+(10¹⁷). A fine mesh now starts from the converged run on a coarser one.
+
+**What changed.** `[initial.from]` names the mesh, the `fields.vtkhdf`
+and the overlaps of an old run on another mesh of the same domain;
+`kofl motion transfer` (KoflCraft) clips every pair of cells of the two
+meshes and writes the volume and centroid of their overlap, the
+conservative transfer of the engine hand-over. The new cells take the
+density with its limited second-order reconstruction, the velocity, k
+and ω per unit mass, the temperature from ρT and the absolute pressure
+as the volume mean: mass and momentum are kept, and every new cell of an
+ideal gas satisfies its equation of state. The turbulence step of a
+steady all-speed run is bounded where the gas is at rest, and the
+positive cross diffusion of k-ω SST is taken by its tangent (implicit
+where it grows ω), the same converged result. An acoustic Courant number
+that grows from `courant_acoustic_start` may calm a violent start; it is
+off by default, since it slows a run that converges inside the ramp
+(the supersonic nozzle of the checks 322 outer iterations instead of
+178).
+
+**The plume.** The converged plume on 31 284 cells (top) handed to
+171 400 cells (middle) is the same picture on the finer mesh. The run on
+171 400 cells (2500 outer iterations, second order) resolves what the
+coarse run smeared: the oblique shocks from the nozzle lip cross on the
+axis at x = 0.1 m and form diamonds up to x = 0.45 m (bottom). The first
+three shock cells on the axis (x = 0.25, 0.42 and 0.90 m) move by less
+than 0.6 % of their distance from the exit over the last 1000 outer
+iterations; the plume reaches Mach 3.01, 293 to 1705 K (the nozzle's
+total temperature is 1709.7 K). The run needs
+`[compressible] blending_threshold = 0.001`: with the default 0.005 the
+shock sensor of the hybrid flux misses the shock crossings on the axis
+of the finer mesh, the second-order flux loses entropy there (148 J/(kg K)
+below the core of the jet) and the plume runs away within 250 outer
+iterations (Mach 30, 10 K); with 0.001 the loss is 3 to 6 J/(kg K).
+The picture of the plume above is this run, rendered with MurmelCraft
+(`tools/render/afterburner_plume.json`). On 381 500 cells, started from the end of the
+run on 171 400, the plume stays calm for 300 outer iterations and then
+loses entropy again in its first shock cells, now off the axis and where
+the shock flux acts (Mach 3.5 and 213 K at x = 0.43 m by outer iteration
+600): the finest mesh needs more than the threshold, a later item.
+
+**Checks.** The gas film of check V6b on 200 × 32 cells started from its
+run on 100 × 16 reaches its mass flow in 57 outer iterations instead of
+98 from rest (`a_fine_gas_film_starts_from_the_coarse_one`); the unit
+tests hand a coarse run to a fine mesh with its mass and momentum kept to
+rounding, and refuse transient cases, restarts, ranks, moving meshes and
+the potential-flow start (RUN027). The counts of the all-speed checks of
+AS9a stay within 3 %. More in
+[recipe 403h](../recipes/energy.md#start-from-coarse).
+
+```
+cargo build --release -p foehncraft-cli
+python3 examples/meshes/jet_plume.py output/jet_coarse.su2 --coarse --wide
+kofl motion transfer examples/meshes/jet_start.su2 output/jet_coarse.su2 output/xfer \
+    --thickness 0.01 --closure 0.05
+target/release/foehn flow examples/cases/flow/underexpanded_jet_start.toml --out output/jet_start
+# a copy of the case with [mesh] file = output/jet_coarse.su2, [compressible]
+# blending_threshold = 0.001, [solver] max_iterations = 2500,
+# [solver.pseudo_time] courant_acoustic_start = 5, [output] fields_at = [1] and
+# [initial.from] mesh = "examples/meshes/jet_start.su2",
+# fields = "output/jet_start/fields.vtkhdf", transfer = "output/xfer/transfer.h5"
+target/release/foehn flow jet_coarse.toml --out output/jet_coarse
+pip install matplotlib h5py numpy
+python3 -m tools.plot.start_from docs/figures/gallery output/jet_start/fields.vtkhdf output/jet_coarse
+murmel run --script tools/render/afterburner_plume.json   # MurmelCraft
+```
+
+---
+
 <a id="natural-convection"></a>
 ## 272. Natural convection benchmarks: a heated square cavity at Ra 10³ to 10⁶, a vertical plate and mixed convection with flow reversal
 
@@ -2594,6 +2962,88 @@ target/release/foehn flow examples/cases/flow/jet_flame_edm_wd2.toml --out outpu
 pip install matplotlib h5py numpy
 python3 -m tools.plot.mixture_enthalpy_compare docs/figures/gallery output/jet_flame_edm output/jet_flame_edm_t
 python3 -m tools.plot.first_law_chart docs/figures/gallery output/jet_flame_edm first_law_jet_flame_h_form.png
+```
+
+---
+
+<a id="volume-sources"></a>
+## 406h. Volume sources: a duct takes hot gas, a draw-off, a fan and a cooler, and a furnace releases its bed volatiles over the splash zone
+
+<img src="../figures/gallery/duct_volume_sources.png" alt="Four maps of a duct 2 m long and 0.2 m high with the boxes of four sources drawn as dashed lines: a draw-off from 0.1 to 0.25 m, flue gas from 0.3 to 0.5 m, a fan from 0.8 to 1.0 m and a cooler from 1.3 to 1.5 m. Temperature: 300 K upstream of the flue gas, rising through its box to about 600 K at the top wall and 450 K at the bottom wall because the source is weighted towards the top, then cooling through the cooler box. CO2 mass fraction: zero upstream, up to 0.09 at the top downstream of the flue gas box, layered from top to bottom. The tracer of the flue gas: the same layers up to 0.45. Velocity along the duct: about 0.25 metres per second upstream, slower in the draw-off box, and about 0.5 metres per second downstream of the flue gas, which brings mass at 0.5 metres per second." width="1070" height="691">
+
+**What it is.** `[[sources]]` (step 35, [BFB-4a](../requirements/step35-solid-fuels-fluidized-beds.md)) puts mass, species, passive scalars, momentum and heat into a set of cells, a `zone` of the mesh or a `box`, weighted by a `profile` expression and the cell volumes. Every part is conservative, and every part is booked:
+* **Mass with its state:** `mass` (kg/s) enters the continuity equation. Mass put in brings its `temperature`, `composition`, `velocity` and `scalars`: its sensible enthalpy h_s(T, Y), its species and its momentum ṁ u_s. Its chemical enthalpy is reported apart and is released only where the gas reacts. Mass taken out (a negative `mass`) leaves at the state of its cells.
+* **Heat:** `power` (W), and `conductance` (W/K) to an `ambient` temperature, implicit in T.
+* **Momentum:** `force` (N), and a linear `drag` (kg/s), implicit in the velocity.
+* **Ledger:** a `volume sources` row in the mass, kinetic energy, thermal, species and element accounts and in the first law.
+* **Report:** `result.json` `sources` gives, per source, its mass, sensible and chemical enthalpy, heat and force at the final state. The same lines are in the log.
+
+The equations of the scalars and of the energy are in the non-conservative form (D116, D150), so mass that enters takes S_m (φ_s − φ) in every scalar row and S_m (h_s(T_s, Y_s) − h_s(T, Y)) in the energy row; the dilution goes on the diagonal. Together with the continuity defect this is the conservative form to round-off.
+
+| Mixture duct (`duct_volume_sources.toml`, 309 iterations to 10⁻¹¹, under a second) | Result |
+|---|---|
+| outlet mass flow | 6 g/s to round-off (5 in, 1 out at the draw-off, 2 in with the flue gas) |
+| outlet Y_CO2, Y_H2O and tracer against 0.2·2/6, 0.1·2/6 and 2/6 | within 10⁻⁹ |
+| mass ledger | 8·10⁻¹⁵ |
+| species, element and scalar ledgers | 2.4·10⁻¹¹ |
+| first law | 3.6·10⁻⁹ of the largest term |
+| flue gas: sensible, chemical enthalpy | 1404.1 W, −6261 W (reported apart) |
+| cooler; fan | −159.9 W; 1.55 mN (2 mN less the drag) |
+
+**Exact heat balance.** A test duct with c_p = 950 + 0.2 T takes 2 g/s of hot gas at 900 K and a heater of 300 W. Its outlet temperature is that of the heat balance Σ ṁ h_s(T): 519.255 K against the exact 519.284 K, 1.3·10⁻⁴ of the rise (band 10⁻³). The first law closes to 5·10⁻⁹.
+
+**Momentum.** A plug flow of constant density (`duct_volume_sources_momentum.toml`) takes a jet of 2 g/s at 2 m/s, a fan of 3 mN and a screen with a drag of 1 g/s. The momentum its boundaries see, ṁ_out u_out − ṁ_in u_in plus the forces on the walls, is 6.7153 mN against the sources' 6.7150 mN (4·10⁻⁵; band 0.5 %).
+
+**Transient.** A source that ramps up over 0.5 s at constant density closes its mass in every step to 10⁻¹⁰. Over the run, the ledger books the source at the end of each implicit step, Σ S_m(t_{n+1}) Δt = 0.00155 kg, to 10⁻¹² (the exact integral of the ramp is 0.0015 kg; the difference is the first-order time step).
+
+### The furnace: bed volatiles released over the splash zone
+
+<img src="../figures/gallery/furnace_bed_sources.png" alt="Six maps of the generic staged furnace 6 m wide and 20 m high and one line chart. On the left, the run with the bed volatiles as a volume source over the lowest 1.5 metres (dashed box) and the fluidising air through the bed surface. Temperature: about 870 degrees Celsius at the bed, rising to 1300 degrees at 2.5 m, the hot plume above 1600 degrees from the secondary air at 3 m to the top, cool air pockets beside the walls below 8 m. CH4: about 0.03 in the splash zone, a core of CH4 in the plume up to 11 m. Heat release on a scale of 0 to 0.5 MW per cubic metre: low in the splash zone, sheets where the air jets meet the gas and the plume edges up to 13 m. On the right, the same three maps for the bed stream entering through the bed surface (gallery 406g): nearly the same above 3 m; below it more CH4 at the bed and an even 0.1 MW per cubic metre of heat release. The chart: the share of the heat released below each height; the volume source releases slightly less below the secondary air, 28 against 33 percent, and both release 6.90 and 6.89 MW in all." width="1637" height="640">
+
+The furnace of [gallery 406g](species.md#furnace-reacting) (a generic 2D slice, no plant modelled) with its bed stream split in two: the fluidising air with the oxygen the bed left over (1.945 kg/s at 850 °C, 13 % O₂) enters through the bed surface, and the fuel gas (0.793 kg/s of CH4, CO, CO₂, H₂ and H₂O at 850 °C) is released by a volume source over the splash zone, the lowest 1.5 m, weighted exp(−y/0.5) (`furnace_staged_bed_sources.toml`). The same mass, elements and heating value enter as in 406g.
+
+| | volatiles over the splash zone (source) | bed stream through the bed surface (406g) |
+|---|---|---|
+| heat release (3000 iterations, EDM) | 6.898 MW (1.003 of the bed gas heating value) | 6.888 MW |
+| heat released below the secondary air (2.9 m) | 28 % | 33 % |
+| mean temperature at 2.5 m | 1282 °C | 1371 °C |
+| CH4 at 0.6 m and 2.5 m | 0.027, 0.022 | 0.030, 0.020 |
+| exit temperature; CO; O₂ | 1511 °C; 1.3·10⁻⁴; 0.068 | 1511 °C; 1.1·10⁻⁴; 0.069 |
+| mean age; time above 850 °C | 6.1 s; 4.1 s | 6.0 s; 4.0 s |
+| mass ledger; carbon; hydrogen | 5·10⁻⁹; 2·10⁻⁴; 4·10⁻³ | 3·10⁻⁸; 4·10⁻⁴; 7·10⁻³ |
+| first law | 0.5 % | 0.2 % |
+
+The exit and the totals do not change; the gas below the secondary air does. Released over the splash zone, the fuel gas meets the oxygen more gradually, so less burns below the air jets and the gas there is 90 K cooler. Under the eddy dissipation model the heat release swings by about ±2 % between iterations (as in 406g), and the carbon and hydrogen balances are as open as that swing.
+
+**Found: back-diffusion through a turbulent inlet, booked wrong.** At first the furnace lost 2.8 % of the carbon and hydrogen of its volatiles, even without reactions. The turbulent diffusion carried them back out through the bed surface, a plain inlet with 10 % turbulence. That flow is real for such an inlet, but the species ledger booked the boundary diffusion with the molecular diffusivity alone: the mixture refresh at the end of every species solve puts the molecular diffusivity back into the field, and the ledger read it from there. A 2 m turbulent duct with the flue gas at its inlet shows the same thing, 1.2 % of the carbon unbooked. Two fixes:
+* **Ledger:** it now books the diffusivity the rows used, laminar and turbulent. The turbulent duct closes to 6·10⁻¹¹. This was wrong before BFB-4a in every species case with a turbulent inlet whose neighbouring gas differs from the inlet gas.
+* **`convective_only` for species inlets:** `[boundary.<name>.species] convective_only = true`, the Danckwerts inlet that BFB-1 gave the scalars. The species enter by convection only, and none diffuses back out: the right condition for an air distributor under released volatiles. The furnace uses it.
+
+**What this version does not do.**
+* **Turbulence:** mass put in takes the local turbulence, with no k or ε of its own.
+* **No mass-neutral exchange:** there is no `[[sources]]` way to turn one species into another without mass (a reaction does that); a source puts in or takes out the whole mixture.
+* **Not with:** ranks, regions (solids, several fluids, porous), VOF, two-fluid, the all-speed form, the coupled algorithm, a moving mesh (SRC003).
+* **Transient with variable density:** in a test with one outer iteration per step the mass of a step closed only to about 10⁻³ of the step's flow, with a heater alone as well as with a mass source: the density of such a step lags, sources or not. The transient test runs at constant density.
+* **Exchange pairs:** a source is a boundary of the gas, not yet one side of a pair with a bed model or parcels (BFB-6a, BFB-5).
+
+| | |
+|---|---|
+| Code | `sources.rs` (`SourceSection`, `Sources`, `CellRows`, `prepare`, `reports`), species and energy rows in `scalar.rs`, momentum in `spray.rs` `add_spray_momentum`, `balance.rs` (rows `volume sources`), `species::summary_on`, `Scalars::gamma_used` |
+| Keys | `[[sources]]`, `[boundary.<name>.species] convective_only` ([keys](../keys.md)) |
+| Diagnostics | SRC001 (place), SRC002 (parts), SRC003 (unsupported), SRC004 (no cells) |
+| Tests | `tests/volume_sources.rs` (six tests) |
+| Check | `python3 tools/check/volume_sources.py` |
+| Recipe | [406h](../recipes/energy.md#volume-sources) |
+
+```
+target/release/foehn flow examples/cases/flow/duct_volume_sources.toml --out output/duct_sources
+target/release/foehn flow examples/cases/flow/duct_volume_sources_momentum.toml --out output/duct_momentum
+target/release/foehn flow examples/cases/flow/furnace_staged_bed_sources.toml --out output/bed_sources
+target/release/foehn flow examples/cases/flow/furnace_staged_reacting.toml --out output/furnace_edm
+pip install matplotlib h5py numpy
+python3 -m tools.plot.volume_sources duct docs/figures/gallery output/duct_sources
+python3 -m tools.plot.volume_sources furnace docs/figures/gallery output/bed_sources output/furnace_edm
+python3 tools/check/volume_sources.py
 ```
 
 ---

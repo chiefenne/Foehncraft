@@ -218,7 +218,7 @@ impl Session {
         let p0 = if reference_cell.is_some() {
             case.pressure.reference_value
         } else {
-            case.initial.pressure
+            case.initial.uniform_pressure()
         };
         let target = Target {
             device: case.run.backend.clone(),
@@ -243,7 +243,7 @@ impl Session {
                 arrays,
                 phys,
                 case.solver.clone(),
-                case.initial.velocity,
+                case.initial.uniform_velocity(),
                 p0,
                 reference_cell,
                 &target,
@@ -256,6 +256,8 @@ impl Session {
         crate::density::attach(&mut fl, &case, &mesh)?;
         crate::buoyancy::attach(&mut fl, &case)?;
         crate::porous::attach(&mut fl, &case, &mesh)?;
+        crate::wedge_swirl::attach(&mut fl, &case, &mesh)?;
+        crate::sources::attach(&mut fl, &case, &mesh, &geo)?;
         for d in crate::immersed::attach(&mut fl, &case, &mesh, &geo)?.0 {
             log(&format!("{}: {}", d.code, d.message));
         }
@@ -270,7 +272,7 @@ impl Session {
             &case,
             &mesh,
             &geo,
-            case.initial.velocity,
+            case.initial.uniform_velocity(),
             p0,
             reference_cell.is_some(),
         )?;
@@ -278,7 +280,7 @@ impl Session {
             Some((u, p, _)) => fl.initialise(&u, &p)?,
             None if transient => {
                 let nc = mesh.n_cells;
-                let u0 = case.initial.velocity;
+                let u0 = case.initial.uniform_velocity();
                 let u = foehncraft_fv::disc::Soa3 {
                     x: vec![u0[0]; nc],
                     y: vec![u0[1]; nc],
@@ -594,11 +596,17 @@ impl Session {
             }
         }
         // the solver's modified pressure p̂ = p + ⅔ρk of a turbulence model
+        // (the static pressure in the all-speed form, stage AS8)
+        let c23 = self
+            .fl
+            .turbulence
+            .as_ref()
+            .map_or(2.0 / 3.0, |t| t.modified_pressure_factor());
         if let Some(t) = s.turbulence.as_mut()
             && (pressure || k_set)
         {
             for c in 0..nc {
-                t.p_modified[c] = s.p[c] + 2.0 / 3.0 * self.fl.phys.rho_at(c) * t.k[c];
+                t.p_modified[c] = s.p[c] + c23 * self.fl.phys.rho_at(c) * t.k[c];
             }
         }
         self.fl.load(&s)?;

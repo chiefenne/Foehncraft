@@ -1,0 +1,31 @@
+# Constant-pressure adiabatic reactor of a stoichiometric blend of 60 %
+# ammonia and 40 % hydrogen (by volume) with air (stage H0): ignition from
+# 1400 K at 10 atm and the approach to the chemical equilibrium, with
+# konnov-nh3 (the Lund NH3 model, CC BY 4.0: 35 species, 346 reactions,
+# 13 of them pressure-dependent in the PLOG form).
+#
+#   foehn chemistry reactor examples/cases/chemistry/reactor_ammonia_hydrogen_air_konnov.toml
+#
+# Writes the trace to output/reactor_ammonia_hydrogen_air_konnov/reactor.csv:
+# time, temperature and the mole fractions of every species (NO among them).
+
+[reactor]
+mechanism = "konnov-nh3"
+pressure = 1013250.0
+temperature = 1400.0
+end_time = 0.05
+equivalence_ratio = 1.0
+fuel = { NH3 = 0.6, H2 = 0.4 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+samples = 600
+spacing = "log"            # output times evenly in log t from 1e-7 s
+
+[reactor.check]
+# the end state is the Gibbs equilibrium of the same NASA-7 data
+temperature_difference = 0.01
+mole_fraction_difference = 1e-6
+equilibrium_temperature = [2830.0, 2855.0]
+element_drift = 1e-10
+# the ignition delay of this mechanism and integrator (36 us; a
+# regression band, not a measurement)
+ignition_delay = [3.2e-5, 4.0e-5]

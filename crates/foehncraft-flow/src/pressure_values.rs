@@ -535,10 +535,13 @@ pub fn resolve(case: &mut FlowCase, given: &Given) -> Result<()> {
             ));
         }
     }
-    if given.initial && case.initial.pressure <= 0.0 {
+    if given.initial
+        && let Some(v) = case.initial.pressure.number()
+        && v <= 0.0
+    {
         return Err(not_positive(
             "[initial] pressure",
-            case.initial.pressure,
+            v,
             "initial.pressure".into(),
         ));
     }
@@ -617,16 +620,33 @@ pub fn resolve(case: &mut FlowCase, given: &Given) -> Result<()> {
                 "[pressure] reference_value".to_string(),
             )
         } else if given.initial {
-            (case.initial.pressure, "[initial] pressure".to_string())
+            // (an expression gives no operating pressure, stage AS9a)
+            let Some(v) = case.initial.pressure.number() else {
+                return Err(diag::err(
+                    Diagnostic::new(
+                        diag::PRS_NO_OPERATING,
+                        format!(
+                            "fluid part {} has no pressure boundary and its start pressure \
+                             `[initial] pressure` is an expression, so its operating pressure \
+                             cannot be taken from either (D239): give `[fluid] \
+                             operating_pressure` in Pa",
+                            parts.len() + 1
+                        ),
+                    )
+                    .key("fluid.operating_pressure"),
+                ));
+            };
+            (v, "[initial] pressure".to_string())
         } else {
             (
                 DEFAULT_PRESSURE,
                 "default (no pressure boundary)".to_string(),
             )
         };
-        if given.initial {
-            smallest =
-                Some(smallest.map_or(case.initial.pressure, |m| m.min(case.initial.pressure)));
+        if given.initial
+            && let Some(v) = case.initial.pressure.number()
+        {
+            smallest = Some(smallest.map_or(v, |m| m.min(v)));
         }
         parts.push(PartFrame {
             operating_pressure: op,
@@ -675,7 +695,7 @@ pub fn resolve(case: &mut FlowCase, given: &Given) -> Result<()> {
                 .key("initial.pressure"),
             ));
         }
-        case.initial.pressure -= first;
+        case.initial.pressure = scalar_minus(&case.initial.pressure, first);
     }
     if given.reference {
         // the reference cell serves a part without a pressure boundary

@@ -471,6 +471,9 @@ pub struct PseudoArgs {
     pub m: Mesh,
     /// 1/Δτ_max.
     pub inv_dt: f64,
+    /// 1/Δτ_max per cell in place of `inv_dt` (the step per cell of a
+    /// steady all-speed run, stage AS9a; empty: `inv_dt`).
+    pub cells: Raw<f64>,
     /// Factor f of the rate f · num / den.
     pub factor: f64,
     /// Numerator per cell (empty: 1).
@@ -491,10 +494,14 @@ impl Entry for PseudoCoefficient {
     unsafe fn run(c: usize, a: &PseudoArgs) {
         // SAFETY: guaranteed by the caller; index c only.
         unsafe {
-            let (num, den) = (a.num.get(), a.den.get());
+            let (num, den, cells) = (a.num.get(), a.den.get(), a.cells.get());
             *a.out.out().add(c) = crate::scalar::pseudo_coefficient(
                 ld(a.m.rho.get(), c) * ld(a.m.volume.get(), c),
-                a.inv_dt,
+                if cells.is_empty() {
+                    a.inv_dt
+                } else {
+                    ld(cells, c)
+                },
                 a.factor,
                 if num.is_empty() { 1.0 } else { ld(num, c) },
                 if den.is_empty() { 1.0 } else { ld(den, c) },
@@ -1080,6 +1087,8 @@ pub struct MomentumRowArgs {
     pub time_a: [f64; 3],
     /// Δt.
     pub dt: f64,
+    /// 1/Δτ_P per cell in place of `dt` (stage AS9a; empty: `dt`).
+    pub inv_dt: Raw<f64>,
     /// uⁿ.
     pub u_old: Raw3,
     /// uⁿ⁻¹.
@@ -1133,6 +1142,7 @@ impl Entry for MomentumRows {
                 rho_old2: a.m.rho_old2.get(),
                 time_a: a.time_a,
                 dt: a.dt,
+                inv_dt: a.inv_dt.get(),
                 u_old: a.u_old.v(),
                 u_old2: a.u_old2.v(),
                 explicit_weight: a.explicit_weight,
@@ -3529,6 +3539,11 @@ pub struct TwoFluidArgs {
     pub td: Raw<f64>,
     /// The bubble diameter per cell (MP4; empty: the constant d).
     pub diam: Raw<f64>,
+    /// The continuity share of the liquid per cell (MP5e; empty: no
+    /// blending).
+    pub share_l: Raw<f64>,
+    /// The continuity share of the dispersed phase per cell (MP5e).
+    pub share_g: Raw<f64>,
 }
 
 /// The interphase forces of cell `c` ([`crate::twofluid::cell_forces`])
@@ -3555,6 +3570,8 @@ impl Entry for TwoFluidCells {
                 h: a.cell_h.get(),
                 grad_alpha: a.grad_alpha.v(),
                 diam: a.diam.get(),
+                share_l: a.share_l.get(),
+                share_g: a.share_g.get(),
             };
             let r = crate::twofluid::cell_forces(c, &inp, &a.k);
             *a.kv.out().add(c) = r.kv;
@@ -3615,6 +3632,7 @@ impl Entry for TwoFluidFaces {
                 disp: a.disp.get(),
                 inflow: a.inflow.get(),
                 dgeo: a.m.dgeo.get(),
+                share_l: a.share_l.get(),
             };
             let r = crate::twofluid::face_arrays(f, &inp, &a.k);
             *a.mu_g.out().add(f) = r.mu_g;
@@ -3635,12 +3653,16 @@ pub struct TwoFluidElimArgs {
     pub m: Mesh,
     /// The number of dispersed phases (1 to `MAX_DISP`).
     pub nd: u32,
-    /// Padding to 8 bytes.
-    pub pad: u32,
+    /// 1: drag between dispersed phases too (`pairs`, `ud_lag`; MP5e, the
+    /// N × N solve), 0: the arrowhead of drag with the liquid only.
+    pub full: u32,
     /// α_k per cell of the dispersed phases.
     pub alpha: [Raw<f64>; crate::twofluid::MAX_DISP],
     /// K_k V per cell.
     pub kv: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// The coupling of the time terms per cell (the virtual mass
+    /// C_VM ρ_l α_l α_k V/Δt); empty: none.
+    pub kv_time: [Raw<f64>; crate::twofluid::MAX_DISP],
     /// The diagonals of the rows of the dispersed phases.
     pub diag_d: [Raw3; crate::twofluid::MAX_DISP],
     /// The solved velocities of the dispersed phases (in and out).
@@ -3655,6 +3677,12 @@ pub struct TwoFluidElimArgs {
     pub ul_lag: Raw3,
     /// d, d^s, d^C of the liquid (as `d_d`).
     pub d_l: [Raw<f64>; 3],
+    /// K V per cell of each pair of dispersed phases
+    /// ([`crate::twofluid::pair_index`]; with `full`).
+    pub pairs: [Raw<f64>; crate::twofluid::MAX_PAIRS],
+    /// The velocities of the dispersed phases in the sources of each
+    /// other's rows (with `full`).
+    pub ud_lag: [Raw3; crate::twofluid::MAX_DISP],
 }
 
 /// The partial elimination of the drag of cell `c`
@@ -3669,15 +3697,32 @@ impl Entry for TwoFluidEliminate {
     #[inline(always)]
     #[allow(clippy::needless_range_loop)]
     unsafe fn run(c: usize, a: &TwoFluidElimArgs) {
-        use crate::twofluid::{MAX_DISP, eliminate_d_many, eliminate_many};
+        use crate::twofluid::{
+            MAX_DISP, MAX_PAIRS, eliminate_d_full, eliminate_d_many, eliminate_full, eliminate_many,
+        };
         // SAFETY: guaranteed by the caller.
         unsafe {
             let nd = (a.nd as usize).min(MAX_DISP);
             let v = a.m.volume.read(c);
+            let full = a.full != 0;
+            let mut pk = [0.0; MAX_PAIRS];
+            if full {
+                for p in 0..(nd * (nd - 1) / 2).min(MAX_PAIRS) {
+                    pk[p] = a.pairs[p].read(c);
+                }
+            }
+            // (the drag K V and the virtual mass's coupling of the time
+            // terms; d^s carries the added inertia too, see
+            // twofluid::momentum)
             let mut kv = [0.0; MAX_DISP];
+            let mut kt = [0.0; MAX_DISP];
             let mut al = [0.0; MAX_DISP];
             for k in 0..nd {
                 kv[k] = a.kv[k].read(c);
+                kt[k] = kv[k];
+                if a.kv_time[k].len != 0 {
+                    kt[k] += a.kv_time[k].read(c);
+                }
                 al[k] = a.alpha[k].read(c);
             }
             for comp in 0..3 {
@@ -3692,15 +3737,33 @@ impl Entry for TwoFluidEliminate {
                     ad[k] = pick(a.diag_d[k]).read(c);
                     ud[k] = pick(a.ud[k]).read(c);
                 }
-                let (o, l) = eliminate_many(
-                    nd,
-                    &kv,
-                    &ad,
-                    pick(a.diag_l).read(c),
-                    &ud,
-                    pick(a.ul).read(c),
-                    pick(a.ul_lag).read(c),
-                );
+                let (o, l) = if full {
+                    let mut lag = [0.0; MAX_DISP];
+                    for k in 0..nd {
+                        lag[k] = pick(a.ud_lag[k]).read(c);
+                    }
+                    eliminate_full(
+                        nd,
+                        &kt,
+                        &pk,
+                        &ad,
+                        pick(a.diag_l).read(c),
+                        &ud,
+                        pick(a.ul).read(c),
+                        pick(a.ul_lag).read(c),
+                        &lag,
+                    )
+                } else {
+                    eliminate_many(
+                        nd,
+                        &kt,
+                        &ad,
+                        pick(a.diag_l).read(c),
+                        &ud,
+                        pick(a.ul).read(c),
+                        pick(a.ul_lag).read(c),
+                    )
+                };
                 for k in 0..nd {
                     *pick(a.ud[k]).out().add(c) = o[k];
                 }
@@ -3711,11 +3774,176 @@ impl Entry for TwoFluidEliminate {
                 for k in 0..nd {
                     dd[k] = a.d_d[k][i].read(c);
                 }
-                let (o, l) = eliminate_d_many(nd, v, &kv, &al, &dd, a.d_l[i].read(c));
+                let (o, l) = if full {
+                    eliminate_d_full(nd, v, &kt, &pk, &al, &dd, a.d_l[i].read(c))
+                } else {
+                    eliminate_d_many(nd, v, &kt, &al, &dd, a.d_l[i].read(c))
+                };
                 for k in 0..nd {
                     *a.d_d[k][i].out().add(c) = o[k];
                 }
                 *a.d_l[i].out().add(c) = l;
+            }
+        }
+    }
+}
+
+/// Arguments of [`TwoFluidBlend`] (MP5e: the continuity shares of all
+/// phases and the drag between dispersed phases).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TwoFluidBlendArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// The number of dispersed phases (1 to `MAX_DISP`).
+    pub nd: u32,
+    /// Padding to 8 bytes.
+    pub pad: u32,
+    /// The fraction from which a phase starts to be continuous.
+    pub a0: f64,
+    /// The fraction from which a phase is fully continuous.
+    pub a1: f64,
+    /// α_k per cell of the dispersed phases.
+    pub alpha: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// The velocities of the dispersed phases (the slip of the pairs).
+    pub ud: [Raw3; crate::twofluid::MAX_DISP],
+    /// The constants of each dispersed phase (`rho_g`, `mu_g`, `d`,
+    /// `sigma` of the phase).
+    pub k: [crate::twofluid::Constants<f64>; crate::twofluid::MAX_DISP],
+    /// The share of each dispersed phase per cell (output).
+    pub share: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// The share of the liquid per cell (output).
+    pub share_l: Raw<f64>,
+    /// K V of each pair of dispersed phases per cell (output; empty: not
+    /// wanted).
+    pub pairs: [Raw<f64>; crate::twofluid::MAX_PAIRS],
+}
+
+/// The continuity shares of all phases of cell `c`
+/// ([`crate::twofluid::blend_shares`]) and the drag K V of each pair of
+/// dispersed phases ([`crate::twofluid::pair_drag`]).
+pub struct TwoFluidBlend;
+impl Entry for TwoFluidBlend {
+    type Args = TwoFluidBlendArgs;
+    const NAME: &'static str = "two_fluid_blend";
+    #[inline(always)]
+    // max then min, not clamp: a NaN fraction gives 0, and no panic path
+    // in the device code.
+    #[allow(clippy::needless_range_loop, clippy::manual_clamp)]
+    unsafe fn run(c: usize, a: &TwoFluidBlendArgs) {
+        use crate::twofluid::{MAX_DISP, blend_shares, pair_drag, pair_index};
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let nd = (a.nd as usize).min(MAX_DISP);
+            let mut al = [0.0; MAX_DISP];
+            for k in 0..nd {
+                al[k] = a.alpha[k].read(c);
+            }
+            let s = blend_shares(nd, &al, a.a0, a.a1);
+            for k in 0..nd {
+                *a.share[k].out().add(c) = s[k];
+            }
+            *a.share_l.out().add(c) = s[nd];
+            if a.pairs[0].len == 0 {
+                return;
+            }
+            let v = a.m.volume.read(c);
+            for k in 0..nd {
+                let uk = [a.ud[k].x.read(c), a.ud[k].y.read(c), a.ud[k].z.read(c)];
+                for m in (k + 1)..nd {
+                    let um = [a.ud[m].x.read(c), a.ud[m].y.read(c), a.ud[m].z.read(c)];
+                    let r = [uk[0] - um[0], uk[1] - um[1], uk[2] - um[2]];
+                    let ur = foehncraft_core::math::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+                    let ak = al[k].max(0.0).min(1.0);
+                    let am = al[m].max(0.0).min(1.0);
+                    let kk = pair_drag(&a.k[k], ak, s[k], &a.k[m], am, s[m], ur);
+                    *a.pairs[pair_index(nd, k, m)].out().add(c) = kk * v;
+                }
+            }
+        }
+    }
+}
+
+/// Arguments of [`TwoFluidTransport`] (MP5a: the bounded transport of the
+/// fractions of up to [`crate::twofluid::MAX_DISP`] dispersed phases).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TwoFluidTransportArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// The number of dispersed phases (1 to `MAX_DISP`).
+    pub nd: u32,
+    /// The face scheme ([`crate::twofluid::TRANSPORT_VAN_LEER`] …).
+    pub scheme: u32,
+    /// α_k per cell of the dispersed phases.
+    pub alpha: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// ∇α_k per cell.
+    pub grad: [Raw3; crate::twofluid::MAX_DISP],
+    /// α_k of the inflow per boundary face.
+    pub alpha_b: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// The mass flux of each dispersed phase per face (kg/s).
+    pub mass: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// 1/ρ_k of the dispersed phases.
+    pub inv_rho: [f64; crate::twofluid::MAX_DISP],
+    /// The mass flux of the liquid per face.
+    pub mass_l: Raw<f64>,
+    /// 1/ρ_l.
+    pub inv_rho_l: f64,
+    /// The mixture volume flux j per face (m³/s).
+    pub mix: Raw<f64>,
+    /// The volume flux G_k of each fraction per face (out).
+    pub out: [Raw<f64>; crate::twofluid::MAX_DISP],
+}
+
+/// The fluxes of the fractions of all dispersed phases through face `f`
+/// ([`crate::twofluid::transport_interior`],
+/// [`crate::twofluid::transport_boundary`]).
+pub struct TwoFluidTransport;
+impl Entry for TwoFluidTransport {
+    type Args = TwoFluidTransportArgs;
+    const NAME: &'static str = "two_fluid_transport";
+    #[inline(always)]
+    #[allow(clippy::needless_range_loop)]
+    unsafe fn run(f: usize, a: &TwoFluidTransportArgs) {
+        use crate::twofluid::{MAX_DISP, transport_boundary, transport_interior};
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let nd = (a.nd as usize).min(MAX_DISP);
+            let ni = a.m.n_interior as usize;
+            let p = a.m.owner.read(f) as usize;
+            let mut phi = [0.0; MAX_DISP];
+            let mut ap = [0.0; MAX_DISP];
+            for k in 0..nd {
+                phi[k] = a.mass[k].read(f) * a.inv_rho[k];
+                ap[k] = a.alpha[k].read(p);
+            }
+            let phi_l = a.mass_l.read(f) * a.inv_rho_l;
+            let j = a.mix.read(f);
+            let g = if f >= ni {
+                let mut ab = [0.0; MAX_DISP];
+                for k in 0..nd {
+                    ab[k] = a.alpha_b[k].read(f - ni);
+                }
+                transport_boundary(nd, &ap, &ab, &phi, phi_l, j)
+            } else {
+                let n = a.m.neighbour.read(f) as usize;
+                let cc = a.m.cell_centroid.v();
+                let (xp, xn) = (cc.at(p), cc.at(n));
+                let d = [xn[0] - xp[0], xn[1] - xp[1], xn[2] - xp[2]];
+                let mut an = [0.0; MAX_DISP];
+                let mut sp = [0.0; MAX_DISP];
+                let mut sn = [0.0; MAX_DISP];
+                for k in 0..nd {
+                    an[k] = a.alpha[k].read(n);
+                    let gr = a.grad[k].v();
+                    let (gp, gn) = (gr.at(p), gr.at(n));
+                    sp[k] = gp[0] * d[0] + gp[1] * d[1] + gp[2] * d[2];
+                    sn[k] = gn[0] * d[0] + gn[1] * d[1] + gn[2] * d[2];
+                }
+                transport_interior(nd, a.scheme, &ap, &an, &sp, &sn, &phi, phi_l, j)
+            };
+            for k in 0..nd {
+                *a.out[k].out().add(f) = g[k];
             }
         }
     }
@@ -3903,12 +4131,532 @@ impl Entry for BoilingCells {
     }
 }
 
+/// Arguments of the entries of the full enthalpy of the two-fluid model
+/// (L3 MP5c, [`crate::twofluid_energy`]). The single arrays are those of
+/// the phase of the launch (`phase`); the exchange reads all phases.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct TwoFluidEnergyArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// The time step (s).
+    pub dt: f64,
+    /// The residual fraction of the heat capacities.
+    pub alpha_min: f64,
+    /// The number of dispersed phases.
+    pub nd: u32,
+    /// The dispersed phase of the phase change (`u32::MAX`: none).
+    pub pc: u32,
+    /// The constants of the phase of the launch, of the liquid and of each
+    /// dispersed phase.
+    pub phase: crate::twofluid_energy::PhaseConst,
+    /// See `phase`.
+    pub liquid: crate::twofluid_energy::PhaseConst,
+    /// See `phase`.
+    pub disp: [crate::twofluid_energy::PhaseConst; crate::twofluid::MAX_DISP],
+    /// The pressure of the solver per cell and the part it lacks of the
+    /// absolute pressure (p_op + ρ_l g·x).
+    pub p: Raw<f64>,
+    /// See `p`.
+    pub p_base: Raw<f64>,
+    /// T, α per cell, α_f per face, the mass flux per face of the phase.
+    pub t: Raw<f64>,
+    /// See `t`.
+    pub alpha: Raw<f64>,
+    /// See `t`.
+    pub alpha_f: Raw<f64>,
+    /// See `t`.
+    pub mass: Raw<f64>,
+    /// ρ of the phase per cell now and one step before.
+    pub rho: Raw<f64>,
+    /// See `rho`.
+    pub rho_old: Raw<f64>,
+    /// Out of [`TwoFluidEnergyDensity`] (empty: not wanted): ψ = ∂ρ/∂p
+    /// of the phase per cell.
+    pub psi: Raw<f64>,
+    /// The pressure matrix whose diagonal [`TwoFluidEnergyStorage`] adds
+    /// to.
+    pub val: Raw<f64>,
+    /// Wall heat into the phase per cell (W/m³; empty: none).
+    pub q_wall: Raw<f64>,
+    /// Out: the heat-capacity flux c_p α_f ṁ ρ_up/ρ_ref per face.
+    pub conv: Raw<f64>,
+    /// Out: the volume source S per cell (1/s).
+    pub dalpha: Raw<f64>,
+    /// In and out: the continuity source −V Σ S per cell (m³/s).
+    pub src: Raw<f64>,
+    /// The heat sources of the phase change per cell (W/m³ and W/(m³ K);
+    /// empty: none): out of [`TwoFluidEnergyChange`] for the vapour (`qsu`,
+    /// `qsp`) and the liquid (`qsu_l`, `qsp_l`), into
+    /// [`TwoFluidEnergyCapacity`] as `qsu`, `qsp` of its phase.
+    pub qsu: Raw<f64>,
+    /// See `qsu`.
+    pub qsp: Raw<f64>,
+    /// See `qsu`.
+    pub qsu_l: Raw<f64>,
+    /// See `qsu`.
+    pub qsp_l: Raw<f64>,
+    /// Out: the vapour made per volume Γ (kg/(m³ s)) and α_g of the new
+    /// level of the phase change.
+    pub gamma: Raw<f64>,
+    /// See `gamma`.
+    pub alpha_out: Raw<f64>,
+    /// Out: S_u, S_p per unit capacity and the capacity per cell.
+    pub su: Raw<f64>,
+    /// See `su`.
+    pub sp: Raw<f64>,
+    /// See `su`.
+    pub cap: Raw<f64>,
+    /// The liquid's temperature, capacity, density and velocity.
+    pub t_l: Raw<f64>,
+    /// See `t_l`.
+    pub cap_l: Raw<f64>,
+    /// See `t_l`.
+    pub rho_l: Raw<f64>,
+    /// See `t_l`.
+    pub u_l: Raw3,
+    /// Per dispersed phase: temperature, capacity, fraction and velocity.
+    pub t_d: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// See `t_d`.
+    pub cap_d: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// See `t_d`.
+    pub alpha_d: [Raw<f64>; crate::twofluid::MAX_DISP],
+    /// See `t_d`.
+    pub u_d: [Raw3; crate::twofluid::MAX_DISP],
+}
+
+/// The density of the phase in cell `c` ([`crate::twofluid_energy::density`]).
+pub struct TwoFluidEnergyDensity;
+impl Entry for TwoFluidEnergyDensity {
+    type Args = TwoFluidEnergyArgs;
+    const NAME: &'static str = "two_fluid_energy_density";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidEnergyArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let p = a.p_base.read(c) + a.p.read(c);
+            let t = a.t.read(c);
+            *a.rho.out().add(c) = crate::twofluid_energy::density(&a.phase, p, t);
+            if a.psi.len > 0 {
+                *a.psi.out().add(c) = crate::twofluid_energy::compressibility(&a.phase, p, t);
+            }
+        }
+    }
+}
+
+/// The volume source S = −(α/ρ) Dρ/Dt of the phase in cell `c`, added
+/// to the continuity source (`src` −= V S).
+pub struct TwoFluidEnergyVolume;
+impl Entry for TwoFluidEnergyVolume {
+    type Args = TwoFluidEnergyArgs;
+    const NAME: &'static str = "two_fluid_energy_volume";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidEnergyArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let ni = a.m.n_interior as usize;
+            let rp = a.rho.read(c);
+            let inv = 1.0 / a.phase.rho_ref;
+            let (lo, hi) = (
+                a.m.cell_ptr.read(c) as usize,
+                a.m.cell_ptr.read(c + 1) as usize,
+            );
+            let mut g = 0.0;
+            let mut k = lo;
+            while k < hi {
+                let (f, is_nb) = crate::unpack_face(a.m.cell_faces.read(k));
+                // the volume flux of the phase out of the cell
+                let q = a.alpha_f.read(f) * a.mass.read(f) * inv;
+                let q = if is_nb { -q } else { q };
+                if f < ni && q < 0.0 {
+                    let o = if is_nb {
+                        a.m.owner.read(f)
+                    } else {
+                        a.m.neighbour.read(f)
+                    } as usize;
+                    g += q * (a.rho.read(o) - rp);
+                }
+                k += 1;
+            }
+            let v = a.m.volume.read(c);
+            // α u·∇ρ ≈ (1/V) Σ_f q_f (ρ_up − ρ_P): outflow faces carry ρ_P
+            let conv = g / v;
+            let s = -(a.alpha.read(c).max(0.0) * (rp - a.rho_old.read(c)) / a.dt + conv) / rp;
+            *a.dalpha.out().add(c) = s;
+            *a.src.out().add(c) = a.src.read(c) - v * s;
+        }
+    }
+}
+
+/// The storage of the pressure in the density of the phase in cell `c`:
+/// α ψ V/(ρ Δt) added to the diagonal of the volume continuity (the time
+/// term of the density implicit in the pressure correction).
+pub struct TwoFluidEnergyStorage;
+impl Entry for TwoFluidEnergyStorage {
+    type Args = TwoFluidEnergyArgs;
+    const NAME: &'static str = "two_fluid_energy_storage";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidEnergyArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let at = a.val.out().add(a.m.layout().pos(c, 0));
+            let v = a.m.volume.read(c);
+            *at += a.alpha.read(c).max(0.0) * a.psi.read(c) * v / (a.rho.read(c) * a.dt);
+        }
+    }
+}
+
+/// The heat-capacity flux of the phase through face `f`.
+pub struct TwoFluidEnergyFaces;
+impl Entry for TwoFluidEnergyFaces {
+    type Args = TwoFluidEnergyArgs;
+    const NAME: &'static str = "two_fluid_energy_faces";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &TwoFluidEnergyArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let m = a.mass.read(f);
+            let ni = a.m.n_interior as usize;
+            let up = if f < ni && m < 0.0 {
+                a.m.neighbour.read(f)
+            } else {
+                a.m.owner.read(f)
+            } as usize;
+            *a.conv.out().add(f) =
+                a.phase.cp * a.alpha_f.read(f) * m * (a.rho.read(up) / a.phase.rho_ref);
+        }
+    }
+}
+
+/// The heat capacity α ρ c_p (with the residual fraction) of the phase in
+/// cell `c` and its sources per unit capacity: the wall heat.
+pub struct TwoFluidEnergyCapacity;
+impl Entry for TwoFluidEnergyCapacity {
+    type Args = TwoFluidEnergyArgs;
+    const NAME: &'static str = "two_fluid_energy_capacity";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidEnergyArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let cap = a.alpha.read(c).max(a.alpha_min) * a.rho.read(c) * a.phase.cp;
+            *a.cap.out().add(c) = cap;
+            let mut q = if a.q_wall.len > 0 {
+                a.q_wall.read(c)
+            } else {
+                0.0
+            };
+            let mut qp = 0.0;
+            if a.qsu.len > 0 {
+                q += a.qsu.read(c);
+                qp = a.qsp.read(c);
+            }
+            *a.su.out().add(c) = q / cap;
+            *a.sp.out().add(c) = qp / cap;
+        }
+    }
+}
+
+/// The phase change of the vapour (the phase of the launch) in cell `c` at
+/// the local saturation temperature ([`crate::twofluid_energy::phase_change`]):
+/// α_g of the new level, Γ, the heat sources of both temperatures towards
+/// T_sat (mass leaves a phase at its own enthalpy and arrives at
+/// saturation, MP4) and the continuity source −V Γ (1/ρ_g − 1/ρ_l).
+pub struct TwoFluidEnergyChange;
+impl Entry for TwoFluidEnergyChange {
+    type Args = TwoFluidEnergyArgs;
+    const NAME: &'static str = "two_fluid_energy_change";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidEnergyArgs) {
+        use crate::twofluid_energy as te;
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let p = a.p_base.read(c) + a.p.read(c);
+            let (ul, ug) = (a.u_l.v().at(c), a.u_d[0].v().at(c));
+            let r = [ug[0] - ul[0], ug[1] - ul[1], ug[2] - ul[2]];
+            let slip = foehncraft_core::math::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+            let rl = a.rho_l.read(c);
+            let (hl, hg) = te::sides(&a.liquid, &a.phase, rl, 1.0, slip);
+            let rg = a.rho.read(c);
+            let o = te::phase_change(
+                &a.liquid,
+                &a.phase,
+                p,
+                a.alpha.read(c),
+                a.t_l.read(c),
+                a.t.read(c),
+                hl,
+                hg,
+                rg,
+                a.dt,
+            );
+            let to_l = (-o.gamma).max(0.0);
+            let to_g = o.gamma.max(0.0);
+            let al = o.h_l + to_l * a.liquid.cp;
+            let ag = o.h_g + to_g * a.phase.cp;
+            *a.alpha_out.out().add(c) = o.alpha;
+            *a.gamma.out().add(c) = o.gamma;
+            *a.qsu_l.out().add(c) = al * o.t_sat;
+            *a.qsp_l.out().add(c) = -al;
+            *a.qsu.out().add(c) = ag * o.t_sat;
+            *a.qsp.out().add(c) = -ag;
+            let v = a.m.volume.read(c);
+            *a.src.out().add(c) = a.src.read(c) - v * o.gamma * (1.0 / rg - 1.0 / rl);
+        }
+    }
+}
+
+/// The implicit heat exchange of all dispersed phases with the liquid in
+/// cell `c` ([`crate::twofluid_energy::exchange`]); the temperatures in
+/// place.
+pub struct TwoFluidEnergyExchange;
+impl Entry for TwoFluidEnergyExchange {
+    type Args = TwoFluidEnergyArgs;
+    const NAME: &'static str = "two_fluid_energy_exchange";
+    #[inline(always)]
+    #[allow(clippy::needless_range_loop)]
+    unsafe fn run(c: usize, a: &TwoFluidEnergyArgs) {
+        use crate::twofluid::MAX_DISP;
+        use crate::twofluid_energy as te;
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let nd = (a.nd as usize).min(MAX_DISP);
+            let ul = a.u_l.v().at(c);
+            let rl = a.rho_l.read(c);
+            let mut t = [0.0; MAX_DISP];
+            let mut cap = [0.0; MAX_DISP];
+            let mut h = [0.0; MAX_DISP];
+            for k in 0..nd {
+                t[k] = a.t_d[k].read(c);
+                cap[k] = a.cap_d[k].read(c);
+                if k as u32 != a.pc {
+                    let u = a.u_d[k].v().at(c);
+                    let r = [u[0] - ul[0], u[1] - ul[1], u[2] - ul[2]];
+                    let slip = foehncraft_core::math::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+                    let (hl, hk) = te::sides(&a.liquid, &a.disp[k], rl, a.alpha_d[k].read(c), slip);
+                    h[k] = te::series(hl, hk);
+                }
+            }
+            let mut tl = a.t_l.read(c);
+            te::exchange(
+                a.dt,
+                &mut tl,
+                a.cap_l.read(c),
+                &mut t[..nd],
+                &cap[..nd],
+                &h[..nd],
+            );
+            *a.t_l.out().add(c) = tl;
+            for k in 0..nd {
+                *a.t_d[k].out().add(c) = t[k];
+            }
+        }
+    }
+}
+
+/// The arguments of the cavitation entries of the two-fluid model (step
+/// 36, CV1, [`crate::cavitation`]): the vapour phase (`phase`) and the
+/// liquid.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct TwoFluidCavitationArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// The time step (s).
+    pub dt: f64,
+    /// The constants of cavitation.
+    pub cav: crate::cavitation::CavitationConst,
+    /// The constants of the liquid and of the vapour phase.
+    pub liquid: crate::twofluid_energy::PhaseConst,
+    /// See `liquid`.
+    pub phase: crate::twofluid_energy::PhaseConst,
+    /// The pressure of the solver and the part it lacks of the absolute
+    /// pressure per cell.
+    pub p: Raw<f64>,
+    /// See `p`.
+    pub p_base: Raw<f64>,
+    /// α of the vapour and of the liquid per cell.
+    pub alpha: Raw<f64>,
+    /// See `alpha`.
+    pub alpha_l: Raw<f64>,
+    /// T of the vapour and of the liquid per cell.
+    pub t: Raw<f64>,
+    /// See `t`.
+    pub t_l: Raw<f64>,
+    /// ρ of the vapour and of the liquid per cell.
+    pub rho: Raw<f64>,
+    /// See `rho`.
+    pub rho_l: Raw<f64>,
+    /// Bubbles per volume (1/m³); in and out of [`TwoFluidCavitationSize`].
+    pub number: Raw<f64>,
+    /// The volume flux F = ṁ_v/ρ_ref of the vapour's velocity per face
+    /// (m³/s).
+    pub flux: Raw<f64>,
+    /// The bubbles per volume of the inflow per boundary face (< 0: the
+    /// face's cell value).
+    pub inflow: Raw<f64>,
+    /// The pressure matrix whose diagonal [`TwoFluidCavitationDiagonal`]
+    /// adds to.
+    pub val: Raw<f64>,
+    /// Out: Γ (kg/(m³ s)), Δt Γ/ρ_v, the diagonal V (1/ρ_v − 1/ρ_l)
+    /// (−∂Γ/∂p) (m³/(s Pa)) and the diameter per cell.
+    pub gamma: Raw<f64>,
+    /// See `gamma`.
+    pub dalpha: Raw<f64>,
+    /// See `gamma`.
+    pub diag: Raw<f64>,
+    /// See `gamma`.
+    pub diam: Raw<f64>,
+    /// In and out: the continuity source per cell (m³/s), −V Γ (1/ρ_v −
+    /// 1/ρ_l) added.
+    pub src: Raw<f64>,
+    /// Out: the heat sources su + sp T (W/m³) of the vapour and the liquid.
+    pub qsu: Raw<f64>,
+    /// See `qsu`.
+    pub qsp: Raw<f64>,
+    /// See `qsu`.
+    pub qsu_l: Raw<f64>,
+    /// See `qsu`.
+    pub qsp_l: Raw<f64>,
+    /// Out of [`TwoFluidCavitationNumber`]: the number density after the
+    /// sub-step.
+    pub number_new: Raw<f64>,
+}
+
+/// The rate of cavitation in cell `c` at the current pressure
+/// ([`crate::cavitation::rate`]): Γ, its volume source and diagonal, and
+/// the heat sources of the mass transfer.
+pub struct TwoFluidCavitationRate;
+impl Entry for TwoFluidCavitationRate {
+    type Args = TwoFluidCavitationArgs;
+    const NAME: &'static str = "two_fluid_cavitation_rate";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidCavitationArgs) {
+        use crate::cavitation as cv;
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let p = a.p_base.read(c) + a.p.read(c);
+            let (tl, tg) = (a.t_l.read(c), a.t.read(c));
+            let (rv, rl) = (a.rho.read(c), a.rho_l.read(c));
+            let alpha = a.alpha.read(c);
+            let pv = cv::vapour_pressure(&a.cav, tl);
+            let r = cv::rate(
+                &a.cav,
+                p,
+                pv,
+                alpha,
+                a.alpha_l.read(c),
+                a.number.read(c),
+                rv,
+                rl,
+                a.dt,
+            );
+            let (ts, hfg) = cv::interface(&a.cav, tl, pv);
+            // the vapour side of the interface: Nu_in k_g/d per area
+            let hg = a.phase.nu_in * a.phase.k / r.d * r.area;
+            let (sul, spl, sug, spg) =
+                cv::heat(r.gamma, ts, hfg, tl, tg, a.liquid.cp, a.phase.cp, hg);
+            let v = a.m.volume.read(c);
+            let kappa = 1.0 / rv - 1.0 / rl;
+            *a.gamma.out().add(c) = r.gamma;
+            *a.dalpha.out().add(c) = a.dt * r.gamma / rv;
+            *a.diag.out().add(c) = v * kappa * r.dgdp;
+            *a.diam.out().add(c) = r.d;
+            *a.src.out().add(c) = a.src.read(c) - v * r.gamma * kappa;
+            *a.qsu_l.out().add(c) = sul;
+            *a.qsp_l.out().add(c) = spl;
+            *a.qsu.out().add(c) = sug;
+            *a.qsp.out().add(c) = spg;
+        }
+    }
+}
+
+/// The rate's −∂(source)/∂p of cell `c` on the diagonal of the volume
+/// continuity.
+pub struct TwoFluidCavitationDiagonal;
+impl Entry for TwoFluidCavitationDiagonal {
+    type Args = TwoFluidCavitationArgs;
+    const NAME: &'static str = "two_fluid_cavitation_diagonal";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidCavitationArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let at = a.val.out().add(a.m.layout().pos(c, 0));
+            *at += a.diag.read(c);
+        }
+    }
+}
+
+/// The bubble size of cell `c` and the break-up of bubbles larger than
+/// the cap ([`crate::cavitation::size`]): the number density in place.
+pub struct TwoFluidCavitationSize;
+impl Entry for TwoFluidCavitationSize {
+    type Args = TwoFluidCavitationArgs;
+    const NAME: &'static str = "two_fluid_cavitation_size";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidCavitationArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let (d, n) = crate::cavitation::size(&a.cav, a.alpha.read(c), a.number.read(c));
+            *a.number.out().add(c) = n;
+            *a.diam.out().add(c) = d;
+        }
+    }
+}
+
+/// One explicit sub-step `dt` of the number density in cell `c`,
+/// conservative and upwind: n − (Δt/V) Σ_f F_f n_up, the inflow value at
+/// the inlets (the same explicit form as the fractions, so that the size
+/// α/n of a uniform cloud is kept).
+pub struct TwoFluidCavitationNumber;
+impl Entry for TwoFluidCavitationNumber {
+    type Args = TwoFluidCavitationArgs;
+    const NAME: &'static str = "two_fluid_cavitation_number";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &TwoFluidCavitationArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let ni = a.m.n_interior as usize;
+            let nc = a.number.read(c);
+            let (lo, hi) = (
+                a.m.cell_ptr.read(c) as usize,
+                a.m.cell_ptr.read(c + 1) as usize,
+            );
+            let mut g = 0.0;
+            let mut k = lo;
+            while k < hi {
+                let (f, is_nb) = crate::unpack_face(a.m.cell_faces.read(k));
+                // the flux out of the cell
+                let q = a.flux.read(f);
+                let q = if is_nb { -q } else { q };
+                if q > 0.0 {
+                    g += q * nc;
+                } else if f < ni {
+                    let o = if is_nb {
+                        a.m.owner.read(f)
+                    } else {
+                        a.m.neighbour.read(f)
+                    } as usize;
+                    g += q * a.number.read(o);
+                } else {
+                    let b = a.inflow.read(f - ni);
+                    g += q * if b >= 0.0 { b } else { nc };
+                }
+                k += 1;
+            }
+            *a.number_new.out().add(c) = (nc - a.dt * g / a.m.volume.read(c)).max(0.0);
+        }
+    }
+}
+
 send_sync!(
     LinArgs,
     VofArgs,
     TwoFluidArgs,
     TwoFluidElimArgs,
+    TwoFluidTransportArgs,
     BoilingArgs,
+    TwoFluidEnergyArgs,
+    TwoFluidCavitationArgs,
     VecArgs,
     PseudoArgs,
     BlockArgs,
@@ -3947,7 +4695,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 72] = [
+pub const NAMES: [&str; 85] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -4017,9 +4765,22 @@ pub const NAMES: [&str; 72] = [
     TwoFluidCells::NAME,
     TwoFluidFaces::NAME,
     TwoFluidEliminate::NAME,
+    TwoFluidBlend::NAME,
+    TwoFluidTransport::NAME,
     BoilingWall::NAME,
     BoilingWallCells::NAME,
     BoilingCells::NAME,
+    TwoFluidEnergyDensity::NAME,
+    TwoFluidEnergyVolume::NAME,
+    TwoFluidEnergyFaces::NAME,
+    TwoFluidEnergyCapacity::NAME,
+    TwoFluidEnergyExchange::NAME,
+    TwoFluidEnergyChange::NAME,
+    TwoFluidEnergyStorage::NAME,
+    TwoFluidCavitationRate::NAME,
+    TwoFluidCavitationDiagonal::NAME,
+    TwoFluidCavitationSize::NAME,
+    TwoFluidCavitationNumber::NAME,
 ];
 
 #[cfg(test)]
@@ -4069,7 +4830,11 @@ mod tests {
             size_of::<QuadGradArgs>(),
             size_of::<TwoFluidArgs>(),
             size_of::<TwoFluidElimArgs>(),
+            size_of::<TwoFluidBlendArgs>(),
+            size_of::<TwoFluidTransportArgs>(),
             size_of::<BoilingArgs>(),
+            size_of::<TwoFluidEnergyArgs>(),
+            size_of::<TwoFluidCavitationArgs>(),
             size_of::<VofArgs>(),
         ];
         for s in sizes {
@@ -4146,7 +4911,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 72);
+        assert_eq!(NAMES.len(), 85);
         // the elliptic-blending helpers: out += |v|², out3 = s v
         let (vx, vy, vz) = ([1.0, 0.0], [2.0, -3.0], [2.0, 4.0]);
         let s = [0.5, -2.0];

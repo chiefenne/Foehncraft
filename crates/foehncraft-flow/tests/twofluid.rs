@@ -385,3 +385,1061 @@ fn boiling_refusals() {
     assert_ne!(second, listed);
     assert_eq!(refused(&second), "TWF002");
 }
+
+/// The three-phase column with a setting added under `[two_fluid]`.
+fn three_phase_with(setting: &str) -> String {
+    let base = std::fs::read_to_string(cases().join("two_fluid_column_three_phase.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let from = "[two_fluid]\nsurface_tension = 0.072\n";
+    assert!(base.contains(from), "the three-phase case file changed");
+    base.replace(from, &format!("{from}{setting}\n"))
+}
+
+/// The bounded transport (MP5a): all phases move in the mixture form, so
+/// the fractions keep the sum 1 (the check is the volume defect of the
+/// mixture flux, the tolerance of the pressure solution, far below the
+/// 0.02 of the upwind transport), and the drag balance of the three-phase
+/// column holds as with the upwind transport; the first-order mixture form
+/// keeps the sum as well.
+#[test]
+fn bounded_transport_keeps_the_sum() {
+    use foehncraft_flow::twofluid::TwoFluid;
+    use foehncraft_kernels::twofluid::drag_k_swarm;
+    for (mode, tag) in [("bounded", "bnd"), ("bounded-upwind", "bndup")] {
+        let text = three_phase_with(&format!("transport = \"{mode}\""));
+        let case = FlowCase::from_toml(&text, &cases()).unwrap();
+        let dir = out(tag);
+        run(&case, tag, &dir, |_| {}).unwrap();
+        let (head, rows) = table(&dir.join("two_fluid.csv"));
+        let e = head.iter().position(|h| h == "alpha_sum_error").unwrap();
+        // (the first step starts from fluxes no pressure solution made)
+        let worst = rows[1..].iter().map(|r| r[e]).fold(0.0, f64::max);
+        assert!(worst < 1e-6, "{mode}: the sum check {worst:.3e}");
+        println!("{mode}: sum check {worst:.1e}");
+        let c = head.iter().position(|h| h == "sum_clipped").unwrap();
+        assert_eq!(rows.last().unwrap()[c], 0.0, "{mode}: volume was clipped");
+        let (head, rows) = table(&dir.join("line_axis.csv"));
+        let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+        let (cy, cv, ct) = (col("y"), col("v"), col("alpha_gas"));
+        let kcs = TwoFluid::constants_all(&case).unwrap();
+        let names = ["air", "oil"];
+        let g = 9.81;
+        let mut n = 0;
+        for r in rows.iter().filter(|r| r[cy] > 0.09 && r[cy] < 0.17) {
+            let at = r[ct];
+            let a: Vec<f64> = names
+                .iter()
+                .map(|m| r[col(&format!("alpha_{m}"))])
+                .collect();
+            let buoy: f64 = a
+                .iter()
+                .zip(&kcs)
+                .map(|(a, c)| a * (c.rho_l - c.rho_g))
+                .sum::<f64>()
+                * g;
+            for (i, m) in names.iter().enumerate() {
+                let slip = r[col(&format!("{m}_velocity_y"))] - r[cv];
+                let c = &kcs[i];
+                let k = drag_k_swarm(c, a[i], at, slip.abs(), c.d);
+                let want = a[i] * ((c.rho_l - c.rho_g) * g - buoy);
+                assert!(
+                    (k * slip - want).abs() < 3e-3 * want,
+                    "{mode} y {:.3} {m}: K u {:.5} against {want:.5}",
+                    r[cy],
+                    k * slip
+                );
+            }
+            n += 1;
+        }
+        assert!(n > 8, "too few points in the filled column ({n})");
+    }
+}
+
+/// The gas front that rises through the column is sharper with the
+/// second-order transport: fewer rows of the axis line lie between 10 %
+/// and 90 % of the fraction behind the front, and no row exceeds it by
+/// more than 2 %.
+#[test]
+fn bounded_transport_sharpens_the_front() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_column.toml"))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace("steps = 200", "steps = 60");
+    let front = |text: &str, tag: &str| -> (usize, f64) {
+        let case = FlowCase::from_toml(text, &cases()).unwrap();
+        let dir = out(tag);
+        run(&case, tag, &dir, |_| {}).unwrap();
+        let (head, rows) = table(&dir.join("line_axis.csv"));
+        let a = head.iter().position(|h| h == "alpha_gas").unwrap();
+        let top = rows.iter().map(|r| r[a]).fold(0.0, f64::max);
+        let behind = 0.0504;
+        let n = rows
+            .iter()
+            .filter(|r| r[a] > 0.1 * behind && r[a] < 0.9 * behind)
+            .count();
+        (n, top / behind)
+    };
+    let (up, _) = front(&base, "front_up");
+    let bounded = base.replace("[two_fluid]\n", "[two_fluid]\ntransport = \"bounded\"\n");
+    assert!(
+        bounded.contains("transport"),
+        "the column case file changed"
+    );
+    let (vl, top) = front(&bounded, "front_vl");
+    println!("front: {vl} rows bounded, {up} rows upwind, peak {top:.4}");
+    assert!(vl * 3 <= up * 2, "rows in the front: {vl} against {up}");
+    assert!(top < 1.02, "overshoot behind the front: {top}");
+}
+
+/// The virtual mass (MP5a). (a) With it the bubbles start with the
+/// liquid, at rest against it: with the drag still at its small Stokes
+/// value, the slip of the first short step is the acceleration of the
+/// pair times Δt, a_g = Δρ g/(ρ_g + ρ_l α_g/α_l + C_VM ρ_l/α_l) and slip
+/// a_g/α_l, for two coefficients. (b) The steady drag balance of the
+/// column is unchanged.
+#[test]
+fn virtual_mass_slows_the_start_only() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_column.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let start = |cvm: f64, tag: &str| -> f64 {
+        let text = base
+            .replace(
+                "[two_fluid]\n",
+                &format!("[two_fluid]\ninitial = 0.05\nvirtual_mass = {cvm}\n"),
+            )
+            // (the gas enters at the liquid's speed, or the larger volume
+            // flux of the inlet would push the whole column in the first step)
+            .replace(
+                "[two_fluid.inflow.ymin]\nalpha = 0.05\n",
+                "[two_fluid.inflow.ymin]\nalpha = 0.05\nvelocity = [0.0, 0.5, 0.0]\n",
+            )
+            .replace(
+                "time_step = 2.0e-3\nsteps = 200",
+                "time_step = 1.0e-4\nsteps = 1",
+            )
+            .replace("outer_iterations = 10", "outer_iterations = 60")
+            .replace("outer_tolerance = 1.0e-6", "outer_tolerance = 1.0e-10");
+        assert!(text.contains("steps = 1\n") && text.contains("initial = 0.05"));
+        assert!(
+            text.contains("velocity = [0.0, 0.5, 0.0]\n[boundary")
+                || text.matches("velocity = [0.0, 0.5, 0.0]").count() >= 3
+        );
+        let case = FlowCase::from_toml(&text, &cases()).unwrap();
+        let dir = out(tag);
+        run(&case, tag, &dir, |_| {}).unwrap();
+        let (head, rows) = table(&dir.join("line_axis.csv"));
+        let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+        let (cy, cv, cg) = (col("y"), col("v"), col("v_gas"));
+        let mid: Vec<f64> = rows
+            .iter()
+            .filter(|r| r[cy] > 0.06 && r[cy] < 0.14)
+            .map(|r| r[cg] - r[cv])
+            .collect();
+        mid.iter().sum::<f64>() / mid.len() as f64
+    };
+    let (rho_l, rho_g, g, a) = (998.2_f64, 1.2_f64, 9.81_f64, 0.05_f64);
+    let al = 1.0 - a;
+    let slip =
+        |cvm: f64| (rho_l - rho_g) * g / (rho_g + rho_l * a / al + cvm * rho_l / al) / al * 1e-4;
+    for (cvm, tag) in [(0.5, "vm_half"), (2.0, "vm_two")] {
+        let s = start(cvm, tag);
+        println!(
+            "start: C_VM {cvm}: slip {s:.4e} m/s, exact {:.4e}",
+            slip(cvm)
+        );
+        assert!(
+            (s - slip(cvm)).abs() < 0.03 * slip(cvm),
+            "C_VM {cvm}: slip {s:.5e} against {:.5e}",
+            slip(cvm)
+        );
+    }
+    // (b) the steady column
+    let text = base.replace("[two_fluid]\n", "[two_fluid]\nvirtual_mass = 0.5\n");
+    let case = FlowCase::from_toml(&text, &cases()).unwrap();
+    let dir = out("vm_column");
+    run(&case, "vm_column", &dir, |_| {}).unwrap();
+    let (head, rows) = table(&dir.join("line_axis.csv"));
+    let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+    let (cy, cv, ca, cg) = (col("y"), col("v"), col("alpha_gas"), col("v_gas"));
+    let ut = 2.0_f64.sqrt() * (g * (rho_l - rho_g) * 0.072).powf(0.25) / rho_l.sqrt();
+    let mut n = 0;
+    for r in rows.iter().filter(|r| r[cy] > 0.02 && r[cy] < 0.18) {
+        let exact = ut * (1.0 - r[ca]).sqrt();
+        let s = r[cg] - r[cv];
+        assert!(
+            (s - exact).abs() < 2e-3 * exact,
+            "slip {s:.5} against {exact:.5}"
+        );
+        n += 1;
+    }
+    assert!(n > 20);
+}
+
+/// A restart (MP5a): the three-phase column with the bounded transport
+/// and the virtual mass, run in one piece and run in two with a restart
+/// file between them, gives the same profile and the same totals.
+#[test]
+fn restart_continues_a_two_fluid_run() {
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let text =
+        three_phase_with("transport = \"bounded\"\nvirtual_mass = 0.5").replace("\r\n", "\n");
+    let steps = |n: usize| -> FlowCase {
+        let mut c = FlowCase::from_toml(&text, &cases()).unwrap();
+        c.time.as_mut().unwrap().steps = Some(n);
+        c
+    };
+    let whole = out("rs_whole");
+    run(&steps(60), "rs_whole", &whole, |_| {}).unwrap();
+    let mut first = steps(30);
+    first.run.restart_final = true;
+    let a = out("rs_a");
+    run(&first, "rs_a", &a, |_| {}).unwrap();
+    let mut second = steps(60);
+    second.run.restart = Some(a.join("restart.h5"));
+    let b = out("rs_b");
+    run(&second, "rs_b", &b, |_| {}).unwrap();
+    let (h1, r1) = table(&whole.join("line_axis.csv"));
+    let (h2, r2) = table(&b.join("line_axis.csv"));
+    assert_eq!(h1, h2);
+    let mut worst: f64 = 0.0;
+    for (x, y) in r1.iter().zip(&r2) {
+        for (p, q) in x.iter().zip(y) {
+            worst = worst.max((p - q).abs());
+        }
+    }
+    println!("restart: profiles differ by {worst:.1e}");
+    assert!(worst < 1e-9, "the profiles differ by {worst:.3e}");
+    let (h1, t1) = table(&whole.join("two_fluid.csv"));
+    let (_, t2) = table(&b.join("two_fluid.csv"));
+    let (x, y) = (t1.last().unwrap(), t2.last().unwrap());
+    for name in ["volume", "volume_out", "volume_air", "volume_oil"] {
+        let c = h1.iter().position(|h| h == name).unwrap();
+        assert!(
+            (x[c] - y[c]).abs() < 1e-12 + 1e-9 * x[c].abs(),
+            "{name}: {} against {}",
+            x[c],
+            y[c]
+        );
+    }
+    // a file of a run without the model is refused
+    let mut wrong = steps(60);
+    wrong.two_fluid.phase.pop();
+    wrong.run.restart = Some(a.join("restart.h5"));
+    let e = run(&wrong, "rs_wrong", &out("rs_wrong"), |_| {}).unwrap_err();
+    assert_eq!(diag::of_error(&e).code.to_string(), "TWF003");
+}
+
+/// The value of column `name` per row of a csv text of a run.
+fn values(text: &str, name: &str) -> Vec<f64> {
+    let mut lines = text.lines();
+    let head: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let c = head
+        .iter()
+        .position(|h| *h == name)
+        .unwrap_or_else(|| panic!("no column {name} in {head:?}"));
+    lines
+        .map(|l| l.split(',').nth(c).unwrap().parse::<f64>().unwrap())
+        .collect()
+}
+
+/// The blending of the continuous phase (MP5e) where the liquid stays the
+/// continuous phase (the three-phase column, every cell below 30 %
+/// dispersed): the shares are exactly 1 for the liquid and 0 for the
+/// dispersed phases, so the drag, the other forces, the virtual mass and
+/// the N × N solve (no drag between air and oil there) give the profiles
+/// of the same case without blending to round-off, and nowhere is the
+/// liquid the dispersed phase.
+#[test]
+fn blending_keeps_a_bubbly_column() {
+    for (vm, tag) in [("", "blend0"), ("virtual_mass = 0.5\n", "blendvm")] {
+        let plain = three_phase_with(&format!("transport = \"bounded\"\n{vm}"));
+        let blended = three_phase_with(&format!(
+            "transport = \"bounded\"\n{vm}blending = {{ liquid_diameter = 1.0e-3 }}"
+        ));
+        let a = run_file(&plain, &format!("{tag}a"), "line_axis.csv");
+        let b = run_file(&blended, &format!("{tag}b"), "line_axis.csv");
+        let mut worst: f64 = 0.0;
+        for n in [
+            "v",
+            "alpha_gas",
+            "alpha_air",
+            "alpha_oil",
+            "air_velocity_y",
+            "oil_velocity_y",
+        ] {
+            let (x, y) = (values(&a, n), values(&b, n));
+            let scale = x.iter().fold(0.0_f64, |m, v| m.max(v.abs())).max(1e-30);
+            for (p, q) in x.iter().zip(&y) {
+                worst = worst.max((p - q).abs() / scale);
+            }
+        }
+        assert!(worst < 1e-9, "{tag}: the profiles differ by {worst:.3e}");
+        let share = values(&b, "liquid_continuous_share");
+        assert!(share.iter().all(|s| *s == 1.0), "{share:?}");
+        let t = run_file(&blended, &format!("{tag}c"), "two_fluid.csv");
+        let v = values(&t, "liquid_dispersed_volume");
+        assert!(v.iter().all(|x| *x == 0.0), "{v:?}");
+        println!("blending, liquid continuous ({tag}): profiles differ by {worst:.1e}");
+    }
+}
+
+/// A uniform up-flow of steam as the continuous phase (90 %) that carries
+/// water drops of 0.1 mm and air bubbles of 3 mm (5 % each) with the
+/// blending (MP5e): in the filled column every phase's drag balances its
+/// weight against the mixture's, K_km (u_m − u_k) = α_k (ρ_k − ρ_mix) |g|
+/// (the pressure carries the mixture), with the drag of a drop in steam
+/// (Schiller & Naumann) for the water against the steam and the drag of
+/// the air against the steam as the pair of two dispersed phases that
+/// the N × N solve couples; the liquid is the dispersed phase everywhere.
+/// The water and the air enter with the velocities of that balance at
+/// the inflow fractions (steam 4 m/s, water 3.6659, air 6.1577: the air is
+/// lighter than the mixture and rises through the steam), so the column
+/// is uniform once the start has died out (0.4 s, ten relaxation times
+/// ρ_l d²/18μ_g of the drops); a column that enters off the balance
+/// develops over some 0.15 m.
+#[test]
+fn blending_balances_drops_in_a_steam_column() {
+    use foehncraft_flow::twofluid::TwoFluid;
+    use foehncraft_kernels::twofluid::{blend_shares, drag_k_in, pair_drag};
+    let base = std::fs::read_to_string(cases().join("two_fluid_column.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let from = "[two_fluid]\nsurface_tension = 0.072\nlift = \"none\"\nwall_lubrication = \"none\"\n[two_fluid.gas]\nname = \"air\"\ndensity = 1.2\nviscosity = 1.8e-5\ndiameter = 4.0e-3\n[two_fluid.inflow.ymin]\nalpha = 0.05\n";
+    assert!(base.contains(from), "the column case file changed");
+    let to = "[two_fluid]\nsurface_tension = 0.0589\nlift = \"none\"\nwall_lubrication = \"none\"\ntransport = \"bounded\"\nblending = { liquid_diameter = 0.1e-3 }\n\
+[[two_fluid.phase]]\nname = \"steam\"\ndensity = 0.5977\nviscosity = 1.227e-5\ndiameter = 7.0e-3\ninitial = 0.9\n[two_fluid.phase.inflow.ymin]\nalpha = 0.9\nvelocity = [0.0, 4.0, 0.0]\n\
+[[two_fluid.phase]]\nname = \"air\"\ndensity = 0.946\nviscosity = 2.19e-5\ndiameter = 3.0e-3\ninitial = 0.05\n[two_fluid.phase.inflow.ymin]\nalpha = 0.05\nvelocity = [0.0, 6.1577, 0.0]\n";
+    let text = base
+        .replace(from, to)
+        .replace(
+            "density = 998.2\nviscosity = 1.0e-3",
+            "density = 958.4\nviscosity = 2.82e-4",
+        )
+        .replace(
+            "velocity = [0.0, 0.5, 0.0]",
+            "velocity = [0.0, 3.6659, 0.0]",
+        )
+        .replace("time_step = 2.0e-3", "time_step = 5.0e-4")
+        .replace("steps = 200", "steps = 800");
+    let case = FlowCase::from_toml(&text, &cases()).unwrap();
+    let dir = out("steamcol");
+    run(&case, "steamcol", &dir, |_| {}).unwrap();
+    let (head, rows) = table(&dir.join("line_axis.csv"));
+    let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+    let kcs = TwoFluid::constants_all(&case).unwrap();
+    let (ks, ka) = (&kcs[0], &kcs[1]);
+    let (rho_l, g) = (ks.rho_l, 9.81);
+    let mut n = 0;
+    let mut worst: f64 = 0.0;
+    for r in rows
+        .iter()
+        .filter(|r| r[col("y")] > 0.08 && r[col("y")] < 0.17)
+    {
+        let (a_s, a_a) = (r[col("alpha_steam")], r[col("alpha_air")]);
+        let a_l = 1.0 - a_s - a_a;
+        assert_eq!(
+            r[col("liquid_continuous_share")],
+            0.0,
+            "the liquid must be dispersed"
+        );
+        let s = blend_shares(2, &[a_s, a_a, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 0.3, 0.7);
+        assert_eq!((s[0], s[1], s[2]), (1.0, 0.0, 0.0));
+        let rho_mix = a_l * rho_l + a_s * ks.rho_g + a_a * ka.rho_g;
+        let (ul, us, ua) = (
+            r[col("v")],
+            r[col("steam_velocity_y")],
+            r[col("air_velocity_y")],
+        );
+        // the water drops in the steam
+        let k_l = drag_k_in(
+            a_l,
+            rho_l,
+            0.1e-3,
+            a_s,
+            ks.rho_g,
+            ks.mu_g,
+            ks.sigma,
+            g,
+            (us - ul).abs(),
+            1e-6,
+        );
+        let want_l = a_l * (rho_l - rho_mix) * g;
+        // the air against the steam: the pair of two dispersed phases
+        let k_a = pair_drag(ka, a_a, s[1], ks, a_s, s[0], (us - ua).abs());
+        let want_a = a_a * (ka.rho_g - rho_mix) * g;
+        let (got_l, got_a) = (k_l * (us - ul), k_a * (us - ua));
+        let e = ((got_l - want_l) / want_l)
+            .abs()
+            .max(((got_a - want_a) / want_a).abs());
+        worst = worst.max(e);
+        assert!(
+            e < 3e-3,
+            "y {:.3}: drops K u {got_l:.4} against {want_l:.4}, air {got_a:.4} against {want_a:.4}",
+            r[col("y")]
+        );
+        n += 1;
+    }
+    assert!(n > 8, "too few points in the filled column ({n})");
+    println!("steam column: drag balance of drops and air within {worst:.1e} (relative)");
+}
+
+/// Oil and water in a closed box separate into two layers with the
+/// blending (MP5e, `two_fluid_oil_water_settling.toml`): the oil keeps its
+/// volume, the interface ends at half the height within one cell, the
+/// upper layer is oil with the water dispersed in it, the lower water;
+/// the volume where the water is the dispersed phase is half the box.
+#[test]
+fn blending_separates_oil_and_water() {
+    let text = std::fs::read_to_string(cases().join("two_fluid_oil_water_settling.toml")).unwrap();
+    let case = FlowCase::from_toml(&text, &cases()).unwrap();
+    let dir = out("settling");
+    run(&case, "settling", &dir, |_| {}).unwrap();
+    let (head, rows) = table(&dir.join("two_fluid.csv"));
+    let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+    let (v0, v1) = (rows[0][col("volume")], rows.last().unwrap()[col("volume")]);
+    let box_volume = 0.04 * 0.1 * 0.001;
+    assert!(
+        (v1 / (0.5 * box_volume) - 1.0).abs() < 1e-6,
+        "oil volume {v0} -> {v1}"
+    );
+    let inverted = rows.last().unwrap()[col("liquid_dispersed_volume")];
+    assert!(
+        (inverted / (0.5 * box_volume) - 1.0).abs() < 0.1,
+        "the water is dispersed in {inverted:e} m3 of {box_volume:e}"
+    );
+    let (head, rows) = table(&dir.join("line_centre.csv"));
+    let col = |n: &str| head.iter().position(|h| h == n).unwrap();
+    let (cy, ca) = (col("y"), col("alpha_gas"));
+    // the interface: α_oil = 0.5, interpolated between the line points
+    let mut level = f64::NAN;
+    for w in rows.windows(2) {
+        let (a, b) = (w[0][ca] - 0.5, w[1][ca] - 0.5);
+        if a < 0.0 && b >= 0.0 {
+            level = w[0][cy] + (w[1][cy] - w[0][cy]) * a / (a - b);
+        }
+    }
+    assert!((level - 0.05).abs() < 2.5e-3, "interface at {level} m");
+    let mean = |lo: f64, hi: f64| -> f64 {
+        let v: Vec<f64> = rows
+            .iter()
+            .filter(|r| r[cy] > lo && r[cy] < hi)
+            .map(|r| r[ca])
+            .collect();
+        v.iter().sum::<f64>() / v.len() as f64
+    };
+    let (top, bottom) = (mean(0.07, 0.1), mean(0.0, 0.03));
+    assert!(
+        top > 0.95 && bottom < 0.05,
+        "oil above {top:.4}, below {bottom:.4}"
+    );
+    // the oil under the lid is at rest: the pressure gradient of the cells
+    // at the lid carries the weight of the oil (it was pushed into the lid
+    // at 0.24 m/s before)
+    let lid = rows
+        .iter()
+        .filter(|r| r[cy] > 0.095)
+        .map(|r| r[col("v_gas")].abs())
+        .fold(0.0, f64::max);
+    assert!(lid < 1e-3, "the oil under the lid moves at {lid:e} m/s");
+    println!(
+        "settling: interface at {:.2} mm, oil {top:.4} above and {bottom:.4} below, water dispersed in {:.3} of the box, oil under the lid at {lid:.1e} m/s",
+        1e3 * level,
+        inverted / box_volume
+    );
+}
+
+/// The bubble column of `two_fluid_column.toml` with the standard k-ε for
+/// the liquid and `[two_fluid.turbulence]` (MP5b, `setting` its keys),
+/// started and fed at the equilibrium of the bubble-induced turbulence of
+/// the column (`start`: α, u_l, k, ε).
+fn column_with_turbulence(setting: &str, start: [f64; 4]) -> String {
+    let base = std::fs::read_to_string(cases().join("two_fluid_column.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let [a, ul, k, e] = start;
+    let omega = e / (0.09 * k);
+    let mut text = base
+        .replace(
+            "[initial]\nvelocity = [0.0, 0.5, 0.0]\n",
+            &format!(
+                "[turbulence]\nmodel = \"k-epsilon\"\n\n[initial]\nvelocity = [0.0, {ul}, 0.0]\nk = {k}\nomega = {omega}\n"
+            ),
+        )
+        .replace(
+            "[two_fluid]\nsurface_tension = 0.072\n",
+            &format!("[two_fluid]\nsurface_tension = 0.072\ninitial = {a}\n"),
+        )
+        .replace(
+            "type = \"velocity-inlet\"\nvelocity = [0.0, 0.5, 0.0]\n",
+            &format!("type = \"velocity-inlet\"\nvelocity = [0.0, 0.5, 0.0]\nk = {k}\nepsilon = {e}\n"),
+        )
+        .replace("steps = 200", "steps = 300");
+    text.push_str(&format!("\n[two_fluid.turbulence]\n{setting}\n"));
+    assert!(
+        text.contains("k-epsilon") && text.contains("initial = "),
+        "the column case file changed"
+    );
+    text
+}
+
+/// The column's state of the drag balance (Ishii & Zuber, distorted
+/// regime): α, u_l, slip and K for the inflow of the case (j_L = 0.475,
+/// j_G = 0.05 (0.5 + U_T)).
+fn column_balance(c: &foehncraft_kernels::twofluid::Constants<f64>) -> (f64, f64, f64, f64) {
+    use foehncraft_kernels::twofluid::drag_k_swarm;
+    let g = 9.81;
+    let ut = 2.0_f64.sqrt() * (g * (c.rho_l - c.rho_g) * c.sigma).powf(0.25) / c.rho_l.sqrt();
+    let (jl, jg) = (0.5 * 0.95, 0.05 * (0.5 + ut));
+    let mut a: f64 = 0.05;
+    for _ in 0..200 {
+        let ul = jl / (1.0 - a);
+        let slip = ut * (1.0 - a).sqrt();
+        a = jg / (ul + slip);
+    }
+    let ul = jl / (1.0 - a);
+    let slip = ut * (1.0 - a).sqrt();
+    (a, ul, slip, drag_k_swarm(c, a, a, slip, c.d))
+}
+
+/// The bubble-induced turbulence of Ma et al. (2017) in a uniform bubble
+/// column (MP5b): no shear, so the liquid's standard k-ε holds the
+/// equilibrium of the sources alone, ε = S_k/(ρ_l α_l) and
+/// k = C_ε2 ε²/(S_ε/(ρ_l α_l)), with S_k = min(0.18 Re^0.23, 1) K u_r²
+/// and S_ε = 0.3 C_D (u_r/d) S_k of the local fraction and slip; the
+/// gas's own k holds the equilibrium of its exchange with the liquid,
+/// (2/τ_r)(R k_l − k_g) = ε_g and (2/τ_r)(R ε_l − ε_g) = C_ε2 ε_g²/k_g,
+/// with Tchen's ratio R of the response time τ_r = (ρ_g + C_A ρ_l)/(K/α).
+/// The source written as a field is S_k per unit volume.
+#[test]
+fn bubble_induced_turbulence_column_equilibrium() {
+    use foehncraft_flow::twofluid::TwoFluid;
+    use foehncraft_flow::twofluid::phase_turbulence::{amplitude, bubble_sources, response_ratio};
+    use foehncraft_kernels::twofluid::drag_k_swarm;
+    let probe = column_with_turbulence("", [0.05, 0.5, 1e-3, 1e-3]);
+    let c = TwoFluid::constants(&FlowCase::from_toml(&probe, &cases()).unwrap()).unwrap();
+    assert_eq!(
+        c.sato, 0.0,
+        "Sato's viscosity is off with the sources of Ma et al."
+    );
+    let c2 = 1.92;
+    let (rho_l, mu_l) = (c.rho_l, c.mu_l);
+    // the sources per unit liquid mass at fraction a and slip s
+    let sources = |a: f64, s: f64| {
+        let k = drag_k_swarm(&c, a, a, s, c.d);
+        let (sk, se) = bubble_sources(k, a, c.alpha_min, s, c.d, rho_l, mu_l);
+        let m = rho_l * (1.0 - a);
+        (sk, sk / m, se / m, k)
+    };
+    let (a0, ul0, s0, _) = column_balance(&c);
+    let (_, e0, se0, _) = sources(a0, s0);
+    let k0 = c2 * e0 * e0 / se0;
+    let text = column_with_turbulence("", [a0, ul0, k0, e0]);
+    let case = FlowCase::from_toml(&text, &cases()).unwrap();
+    let dir = out("bit_column");
+    run(&case, "bit_column", &dir, |_| {}).unwrap();
+    let (head, rows) = table(&dir.join("line_axis.csv"));
+    let col = |n: &str| {
+        head.iter()
+            .position(|h| h == n)
+            .unwrap_or_else(|| panic!("no column {n} in {head:?}"))
+    };
+    let (cy, cv, ca, cg) = (col("y"), col("v"), col("alpha_gas"), col("v_gas"));
+    let (ck, ce, cs) = (col("k"), col("epsilon"), col("bubble_turbulence_source"));
+    let (ckg, cng) = (col("k_air"), col("nu_t_air"));
+    let ca_resp = 0.5;
+    let b = amplitude(c.rho_g, rho_l, ca_resp);
+    let mut n = 0;
+    let mut worst: [f64; 4] = [0.0; 4];
+    for r in rows.iter().filter(|r| r[cy] > 0.06 && r[cy] < 0.18) {
+        let (a, slip) = (r[ca], r[cg] - r[cv]);
+        let (sk, e, se, kd) = sources(a, slip);
+        let kl = c2 * e * e / se;
+        let dev = |x: f64, y: f64| (x - y).abs() / y.abs();
+        worst[0] = worst[0].max(dev(r[cs], sk));
+        worst[1] = worst[1].max(dev(r[ce], e));
+        worst[2] = worst[2].max(dev(r[ck], kl));
+        // the gas: its exchange balance, solved for k_g by bisection
+        let tau_r = (c.rho_g + ca_resp * rho_l) / (kd / a);
+        let el = r[ce];
+        let rr = response_ratio(1.5 * 0.09 * r[ck] / el / tau_r, b);
+        let rate = 2.0 / tau_r;
+        // ε_g of the k balance, then the residual of the ε balance
+        let f = |kg: f64| {
+            let eg = rate * (rr * r[ck] - kg);
+            rate * (rr * el - eg) - c2 * eg * eg / kg
+        };
+        let (mut lo, mut hi) = (1e-9 * r[ck], rr * r[ck]);
+        for _ in 0..200 {
+            let mid = 0.5 * (lo + hi);
+            if f(lo) * f(mid) <= 0.0 {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        let kg = 0.5 * (lo + hi);
+        worst[3] = worst[3].max(dev(r[ckg], kg));
+        // the gas's eddy viscosity is C_μ k_g²/ε_g
+        let eg = rate * (rr * r[ck] - kg);
+        assert!(
+            dev(r[cng], 0.09 * kg * kg / eg) < 0.02,
+            "y {:.3}: nu_t_air {} against {}",
+            r[cy],
+            r[cng],
+            0.09 * kg * kg / eg
+        );
+        n += 1;
+    }
+    println!(
+        "bubble-induced turbulence column: S_k {:.1e}, eps {:.1e}, k {:.1e}, k_air {:.1e} (largest relative deviations)",
+        worst[0], worst[1], worst[2], worst[3]
+    );
+    assert!(n > 20, "too few points ({n})");
+    assert!(worst[0] < 2e-3, "S_k off by {:.3e}", worst[0]);
+    assert!(worst[1] < 5e-3, "epsilon off by {:.3e}", worst[1]);
+    assert!(worst[2] < 5e-3, "k off by {:.3e}", worst[2]);
+    assert!(worst[3] < 1e-2, "k_air off by {:.3e}", worst[3]);
+    // the run table of the steps: few outer iterations
+    let (head, rows) = table(&dir.join("history.csv"));
+    let outer = head.iter().position(|h| h == "outer").unwrap();
+    assert!(rows.last().unwrap()[outer] <= 4.0);
+    // with the liquid's eddy viscosity for the gas (dispersed = "liquid")
+    // the liquid's k and ε are the same but for the gas's viscous stress,
+    // which differs by its eddy viscosity (found 1e-6), and no gas fields
+    // are written
+    let liquid = column_with_turbulence("dispersed = \"liquid\"", [a0, ul0, k0, e0]);
+    let l = run_file(&liquid, "bit_column_liquid", "line_axis.csv");
+    let own = std::fs::read_to_string(dir.join("line_axis.csv")).unwrap();
+    let own: String = own
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for name in ["k", "epsilon", "alpha_gas"] {
+        let (x, y) = (values(&own, name), values(&l, name));
+        for (p, q) in x.iter().zip(&y) {
+            assert!(
+                (p - q).abs() <= 1e-4 * p.abs().max(1e-12),
+                "{name}: {p} against {q}"
+            );
+        }
+    }
+    assert!(!l.lines().next().unwrap().contains("k_air"));
+}
+
+/// The settings `[two_fluid.turbulence]` does not work with (MP5b).
+#[test]
+fn phase_turbulence_refusals() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_column.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    // without a turbulence model
+    assert_eq!(
+        refused(&format!("{base}\n[two_fluid.turbulence]\n")),
+        "TWF001"
+    );
+    let keps = column_with_turbulence("", [0.05, 0.5, 1e-3, 1e-3]);
+    // a negative added mass
+    assert_eq!(refused(&format!("{keps}added_mass = -0.5\n")), "TWF001");
+    // an own model per phase with k-ε-ζ-f (the liquid's works)
+    let zf = keps.replace("model = \"k-epsilon\"", "model = \"k-epsilon-zeta-f\"");
+    assert_eq!(refused(&zf), "TWF002");
+}
+
+/// A run with the turbulence of the phases (MP5b) continues from its
+/// restart file as if it had not stopped: the own k and ε of the gas are
+/// in the file.
+#[test]
+fn restart_continues_with_phase_turbulence() {
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let text = column_with_turbulence("", [0.05, 0.5, 1e-2, 1e-1]);
+    let steps = |n: usize| -> FlowCase {
+        let mut c = FlowCase::from_toml(&text, &cases()).unwrap();
+        c.time.as_mut().unwrap().steps = Some(n);
+        c
+    };
+    let whole = out("pt_whole");
+    run(&steps(40), "pt_whole", &whole, |_| {}).unwrap();
+    let mut first = steps(20);
+    first.run.restart_final = true;
+    let a = out("pt_a");
+    run(&first, "pt_a", &a, |_| {}).unwrap();
+    let mut second = steps(40);
+    second.run.restart = Some(a.join("restart.h5"));
+    let b = out("pt_b");
+    run(&second, "pt_b", &b, |_| {}).unwrap();
+    let (h1, r1) = table(&whole.join("line_axis.csv"));
+    let (h2, r2) = table(&b.join("line_axis.csv"));
+    assert_eq!(h1, h2);
+    assert!(h1.iter().any(|h| h == "k_air"));
+    let mut worst: f64 = 0.0;
+    for (x, y) in r1.iter().zip(&r2) {
+        for (p, q) in x.iter().zip(y) {
+            worst = worst.max((p - q).abs() / p.abs().max(1e-12));
+        }
+    }
+    println!("restart with the phases' turbulence: profiles differ by {worst:.1e}");
+    assert!(worst < 1e-9, "the profiles differ by {worst:.3e}");
+}
+
+/// The value of column `name` in the last row of `two_fluid.csv` of the
+/// run in `dir`.
+fn last_of(dir: &Path, name: &str) -> f64 {
+    let (head, rows) = table(&dir.join("two_fluid.csv"));
+    let c = head
+        .iter()
+        .position(|h| h == name)
+        .unwrap_or_else(|| panic!("no column {name} in {head:?}"));
+    rows.last().unwrap()[c]
+}
+
+/// The case file `name` with `steps` time steps and the text `extra`
+/// appended to its `[two_fluid.energy]` table.
+fn energy_case(name: &str, steps: usize, extra: &str) -> FlowCase {
+    let text = std::fs::read_to_string(cases().join(name))
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace(
+            "[two_fluid.energy]\n",
+            &format!("[two_fluid.energy]\n{extra}"),
+        );
+    let mut c = FlowCase::from_toml(&text, &cases()).unwrap();
+    c.time.as_mut().unwrap().steps = Some(steps);
+    c
+}
+
+/// The heat exchange of the phases (MP5c): air at 350 K in water at 300 K
+/// at rest. The implicit exchange of a cell gives the difference
+/// 50 K/(1 + λ Δt)ⁿ, λ = H (1/C_l + 1/C_g), exactly, and keeps C_l T_l +
+/// C_g T_g; with a heated wall the heat content grows by the wall heat.
+#[test]
+fn phase_temperatures_relax_exactly() {
+    let dir = out("relax");
+    run(
+        &energy_case("two_fluid_heat_relaxation.toml", 30, ""),
+        "relax",
+        &dir,
+        |_| {},
+    )
+    .unwrap();
+    let ai = 6.0 * 0.1 / 2e-3;
+    let (hl, hg) = (2.0 * 0.6 / 2e-3 * ai, 2.0 * 0.026 / 2e-3 * ai);
+    let h = hl * hg / (hl + hg);
+    let (cl, cg) = (0.9 * 998.2 * 4180.0, 0.1 * 1.2 * 1005.0);
+    let lam = h * (1.0 / cl + 1.0 / cg);
+    let tl = last_of(&dir, "liquid_temperature_max");
+    let tg = last_of(&dir, "temperature_air_max");
+    let exact = 50.0 / (1.0 + lam * 1e-3_f64).powi(30);
+    assert!(
+        ((tg - tl) - exact).abs() < 1e-9 * exact,
+        "difference {} against {exact}",
+        tg - tl
+    );
+    let sum = cl * tl + cg * tg - (cl * 300.0 + cg * 350.0);
+    assert!(sum.abs() < 1e-12 * cl * 300.0, "the heat changed by {sum}");
+    assert!(last_of(&dir, "heat_imbalance_relative").abs() < 1e-9);
+    // 1 kW/m² into the liquid through one wall: the heat grows by Q t
+    let dir = out("relax_heated");
+    run(
+        &energy_case(
+            "two_fluid_heat_relaxation.toml",
+            30,
+            "heat_flux = { xmin = 1000.0 }\n",
+        ),
+        "relax_heated",
+        &dir,
+        |_| {},
+    )
+    .unwrap();
+    let q = last_of(&dir, "wall_heat");
+    assert!((q - 1000.0 * 0.01 * 0.001).abs() < 1e-12, "wall heat {q}");
+    let e = last_of(&dir, "heat_imbalance_relative");
+    assert!(e.abs() < 1e-8, "heat balance {e}");
+}
+
+/// Flashing at the local saturation temperature (MP5c): water at 10 bar,
+/// 0.5 K superheated, makes steam until it reaches T_sat = 453.0356 K of
+/// IAPWS-IF97; the heat with the latent part of the steam and the
+/// enthalpy that left balance to the lag of the rate (first order).
+#[test]
+fn superheated_water_flashes_to_saturation() {
+    let dir = out("flash");
+    run(
+        &energy_case("two_fluid_flashing_box.toml", 600, ""),
+        "flash",
+        &dir,
+        |_| {},
+    )
+    .unwrap();
+    let ts = foehncraft_kernels::steam::t_sat(1e6);
+    for name in [
+        "liquid_temperature_min",
+        "liquid_temperature_max",
+        "temperature_steam_max",
+    ] {
+        let t = last_of(&dir, name);
+        assert!((t - ts).abs() < 1e-6, "{name} {t} against T_sat {ts}");
+    }
+    let e = last_of(&dir, "heat_imbalance_relative");
+    assert!(e.abs() < 3e-4, "heat balance {e}");
+    // the steam made: about c_p,l ΔT/h_fg of the liquid (0.95 kg/m³)
+    let v = last_of(&dir, "volume") + last_of(&dir, "volume_out");
+    let made = (v - 0.01 * 1e-7) * 5.145 / 1e-7;
+    assert!((0.85..1.0).contains(&made), "steam made {made} kg/m³");
+}
+
+/// A restart of a run with the energy and the phase change continues it.
+#[test]
+fn restart_continues_the_phase_energy() {
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let whole = out("en_whole");
+    run(
+        &energy_case("two_fluid_flashing_box.toml", 60, ""),
+        "en_whole",
+        &whole,
+        |_| {},
+    )
+    .unwrap();
+    let mut first = energy_case("two_fluid_flashing_box.toml", 30, "");
+    first.run.restart_final = true;
+    let a = out("en_a");
+    run(&first, "en_a", &a, |_| {}).unwrap();
+    let mut second = energy_case("two_fluid_flashing_box.toml", 60, "");
+    second.run.restart = Some(a.join("restart.h5"));
+    let b = out("en_b");
+    run(&second, "en_b", &b, |_| {}).unwrap();
+    for name in [
+        "volume",
+        "liquid_temperature_max",
+        "temperature_steam_max",
+        "heat",
+        "heat_imbalance_relative",
+    ] {
+        let (x, y) = (last_of(&whole, name), last_of(&b, name));
+        assert!(
+            (x - y).abs() <= 1e-12 * x.abs().max(1e-300),
+            "{name}: {x} against {y}"
+        );
+    }
+}
+
+/// The settings `[two_fluid.energy]` refuses.
+#[test]
+fn energy_refusals() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_heat_relaxation.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    // a phase without its heat
+    let no_phase = base.replace(
+        "[two_fluid.energy.phase.air]\n",
+        "[two_fluid.energy.phase.oil]\n",
+    );
+    assert_eq!(refused(&no_phase), "TWF001");
+    // an ideal gas without its molar mass
+    let ideal = base.replace(
+        "conductivity = 0.026\n",
+        "conductivity = 0.026\ndensity = \"ideal-gas\"\n",
+    );
+    assert_eq!(refused(&ideal), "TWF001");
+    // phase change of a phase that is not steam of IF97
+    let pc = base.replace(
+        "initial_temperature = 300.0\n",
+        "initial_temperature = 300.0\nphase_change = \"air\"\n",
+    );
+    assert_eq!(refused(&pc), "TWF001");
+    // with [energy]
+    let energy = format!("{base}\n[energy]\n");
+    assert_ne!(refused(&energy), "");
+}
+
+/// The cavitation box (CV1) with `steps` time steps, each `(from, to)` of
+/// `edits` replaced in the case file.
+fn cavitation_case(steps: usize, edits: &[(&str, &str)]) -> FlowCase {
+    let mut text = std::fs::read_to_string(cases().join("two_fluid_cavitation_box.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    for (from, to) in edits {
+        assert!(text.contains(from), "no `{from}` in the case");
+        text = text.replace(from, to);
+    }
+    let mut c = FlowCase::from_toml(&text, &cases()).unwrap();
+    c.time.as_mut().unwrap().steps = Some(steps);
+    c
+}
+
+/// A column of `cavitation.csv` of the run in `dir`.
+fn cavitation_column(dir: &Path, name: &str) -> Vec<f64> {
+    let (head, rows) = table(&dir.join("cavitation.csv"));
+    let c = head
+        .iter()
+        .position(|h| h == name)
+        .unwrap_or_else(|| panic!("no column {name} in {head:?}"));
+    rows.iter().map(|r| r[c]).collect()
+}
+
+/// Cavitation after a pressure step (CV1, check V1): the bubbles of a box
+/// opened at 1000 Pa, below the vapour pressure 2339 Pa, grow at the
+/// speed of Rayleigh and Plesset Ṙ = √(2/3 (p_v − p)/ρ_l). The nuclei
+/// fill first (a time d₀/(6Ṙ)), then the diameter at the start of step n
+/// is d₀ + 2Ṙ (t_{n−1} − d₀/(6Ṙ)); the heat ledger stays closed.
+#[test]
+fn bubbles_grow_at_the_rayleigh_plesset_speed() {
+    let dir = out("cav_grow");
+    run(&cavitation_case(100, &[]), "cav_grow", &dir, |_| {}).unwrap();
+    let d = cavitation_column(&dir, "bubble_diameter_max");
+    let t = cavitation_column(&dir, "time");
+    let margin = cavitation_column(&dir, "pressure_above_vapour_min");
+    let (d0, dt, rho): (f64, f64, f64) = (1e-5, 1e-5, 998.2);
+    // with the pressure of the outlet
+    let u = (2.0 * (2339.0 - 1000.0) / (3.0 * rho)).sqrt();
+    // with the pressure of the run, step by step
+    let mut grown = 2.0 / 3.0 * d0;
+    for n in 0..d.len() {
+        let line = 2.0 / 3.0 * d0 + 2.0 * u * (t[n] - dt);
+        if n > 0 {
+            assert!(
+                (d[n] / line - 1.0).abs() < 2e-3,
+                "step {}: diameter {} against {line}",
+                n + 1,
+                d[n]
+            );
+            assert!(
+                (d[n] / grown - 1.0).abs() < 1e-3,
+                "step {}: diameter {} against {grown}",
+                n + 1,
+                d[n]
+            );
+        }
+        grown += 2.0 * (2.0 * (-margin[n]) / (3.0 * rho)).sqrt() * dt;
+    }
+    assert!(margin.iter().all(|&m| m < -1300.0 && m > -1340.0));
+    let a = last_of(&dir, "volume");
+    assert!(a > 0.0, "no vapour");
+    let e = last_of(&dir, "heat_imbalance_relative");
+    // (first order: the heat of the water that leaves lags its fraction)
+    assert!(e.abs() < 3e-3, "heat balance {e}");
+}
+
+/// Collapse (CV1): vapour bubbles of 1.24 mm in water whose box is open at
+/// 5000 Pa, above the vapour pressure, shrink at the speed of Rayleigh and
+/// Plesset and are gone within d/(2Ṙ) = 0.47 ms; the vapour condensed and
+/// the vapour that left the box are the vapour that was there. (The water
+/// that the collapse draws in through the open top mixes into the mean
+/// bubble size, so only the first step is compared with one bubble.)
+#[test]
+fn bubbles_collapse_above_the_vapour_pressure() {
+    let dir = out("cav_collapse");
+    let case = cavitation_case(
+        80,
+        &[
+            ("pressure = 1000.0", "pressure = 5000.0"),
+            ("initial = 0.0\n", "initial = 0.01\n"),
+        ],
+    );
+    run(&case, "cav_collapse", &dir, |_| {}).unwrap();
+    let v = cavitation_column(&dir, "vapour_volume");
+    let d = cavitation_column(&dir, "bubble_diameter_max");
+    let margin = cavitation_column(&dir, "pressure_above_vapour_min");
+    let cond = cavitation_column(&dir, "condensed_sum");
+    let made = cavitation_column(&dir, "vaporised_sum");
+    let v0 = 0.01 * 5e-4 * 5e-4 * 5e-5;
+    let d_start = (6.0 * 0.01 / (std::f64::consts::PI * 1e7)).cbrt();
+    assert!((d[0] / d_start - 1.0).abs() < 1e-9, "start size {}", d[0]);
+    let u: f64 = (2.0 * margin[0] / (3.0 * 998.2)).sqrt();
+    let line = d_start - 2.0 * u * 1e-5;
+    assert!(
+        (d[1] / line - 1.0).abs() < 2e-3,
+        "diameter {} against {line}",
+        d[1]
+    );
+    assert!(v[30] > 0.0, "the vapour went too early");
+    assert!(
+        *v.last().unwrap() < 1e-6 * v0,
+        "vapour left {}",
+        v.last().unwrap()
+    );
+    assert_eq!(*made.last().unwrap(), 0.0);
+    // the vapour mass at the start (IF97 at the pressure of the box) is
+    // what condensed and what left through the top
+    let rho_v = last_of(&dir, "density_vapour_max");
+    let gone = last_of(&dir, "volume_out") * rho_v;
+    let m0 = v0 * rho_v;
+    let e = (cond.last().unwrap() + gone) / m0 - 1.0;
+    assert!(e.abs() < 1e-2, "vapour mass off by {e}");
+}
+
+/// A restart continues cavitation: 50 + 50 steps give the vapour, the
+/// bubbles and their size of 100.
+#[test]
+fn restart_continues_cavitation() {
+    if !foehncraft_flow::restart::AVAILABLE {
+        return;
+    }
+    let whole = out("cav_whole");
+    run(&cavitation_case(100, &[]), "cav_whole", &whole, |_| {}).unwrap();
+    let mut first = cavitation_case(50, &[]);
+    first.run.restart_final = true;
+    let a = out("cav_a");
+    run(&first, "cav_a", &a, |_| {}).unwrap();
+    let mut second = cavitation_case(100, &[]);
+    second.run.restart = Some(a.join("restart.h5"));
+    let b = out("cav_b");
+    run(&second, "cav_b", &b, |_| {}).unwrap();
+    for name in ["vapour_volume", "bubbles", "bubble_diameter_max"] {
+        let x = *cavitation_column(&whole, name).last().unwrap();
+        let y = *cavitation_column(&b, name).last().unwrap();
+        assert!(
+            (x - y).abs() <= 1e-12 * x.abs().max(1e-300),
+            "{name}: {x} against {y}"
+        );
+    }
+}
+
+/// The settings `[two_fluid.cavitation]` refuses.
+#[test]
+fn cavitation_refusals() {
+    let base = std::fs::read_to_string(cases().join("two_fluid_cavitation_box.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let edit = |from: &str, to: &str| {
+        assert!(base.contains(from), "no `{from}`");
+        base.replace(from, to)
+    };
+    // without [two_fluid.energy]
+    let start = base.find("[two_fluid.energy]").unwrap();
+    let end = base.find("[two_fluid.cavitation]").unwrap();
+    let no_energy = format!("{}{}", &base[..start], &base[end..]);
+    assert_eq!(refused(&no_energy), "CAV002");
+    // with the thermal phase change
+    let pc = edit(
+        "initial_temperature = 293.15\n",
+        "initial_temperature = 293.15\nphase_change = \"vapour\"\n",
+    );
+    assert_eq!(refused(&pc), "CAV002");
+    // a vapour that is not IF97 steam
+    let ideal = edit("density = \"if97\"", "density = \"constant\"");
+    assert_eq!(refused(&ideal), "CAV001");
+    // a phase that is not in the case
+    let phase = edit("phase = \"vapour\"", "phase = \"air\"");
+    assert_eq!(refused(&phase), "CAV001");
+    // another liquid
+    let liquid = edit(
+        "vapour_pressure = 2339.0",
+        "vapour_pressure = { liquid = \"nitrogen\" }",
+    );
+    assert_eq!(refused(&liquid), "CAV001");
+    // a largest size below the nuclei
+    let size = edit("maximum_diameter = 5.0e-3", "maximum_diameter = 1.0e-6");
+    assert_eq!(refused(&size), "CAV001");
+    // above the critical pressure
+    let crit = edit("vapour_pressure = 2339.0", "vapour_pressure = 3.0e7");
+    assert_eq!(refused(&crit), "CAV003");
+}

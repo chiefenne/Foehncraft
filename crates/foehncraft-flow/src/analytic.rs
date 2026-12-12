@@ -189,8 +189,9 @@ pub enum Analytic {
         #[serde(default)]
         pressure_outlet: f64,
     },
-    /// Laminar Taylor–Couette flow between coaxial cylinders about the z
-    /// axis through the origin (a 2D case, or 3D with free ends): the
+    /// Laminar Taylor–Couette flow between coaxial cylinders about an axis
+    /// through the origin, z by default (a 2D case, 3D with free ends, or an
+    /// axisymmetric wedge about x with `axis = [1, 0, 0]`): the
     /// azimuthal velocity u_θ = A r + B/r with
     /// A = (ω₂ r₂² − ω₁ r₁²)/(r₂² − r₁²), B = (ω₁ − ω₂) r₁² r₂²/(r₂² − r₁²),
     /// and the pressure from dp/dr = ρ u_θ²/r, p = ρ (A² r²/2 + 2 A B ln r
@@ -209,9 +210,44 @@ pub enum Analytic {
         /// Angular velocity of the outer cylinder ω₂ (rad/s).
         #[serde(default)]
         outer_omega: f64,
+        /// Direction of the axis (through the origin); z by default.
+        #[serde(default = "unit_z")]
+        axis: [f64; 3],
         /// Density (kg/m³), set by the case from `[fluid]`.
         #[serde(skip, default)]
         rho: f64,
+    },
+    /// Laminar swirling flow out of an inner cylinder of radius r₁ to an
+    /// outer radius r₂ between two planes normal to the axis (an
+    /// axisymmetric wedge about the axis through the origin, x by default):
+    /// the radial velocity u_r = Q/r with Q = r₁ U₁, and the swirl of
+    /// ρ u_r (∂w/∂r + w/r) = μ (∂²w/∂r² + ∂w/∂r/r − w/r²), the Coriolis
+    /// term against the hoop and the shear stresses: w = A/r + B r^m with
+    /// m = 1 + Q/ν, w(r₁) = W₁ and ∂w/∂r = 0 at the outlet r₂. The pressure
+    /// of ∂p/∂r = ρ (Q²/r³ + w²/r) is `pressure_outlet` at r₂.
+    SwirlingOutflow {
+        /// Inner (inlet) radius r₁ (m).
+        #[serde(default = "inner_radius")]
+        inner_radius: f64,
+        /// Outer (outlet) radius r₂ (m).
+        #[serde(default = "outer_radius")]
+        outer_radius: f64,
+        /// Radial velocity at the inlet U₁ (m/s).
+        radial_velocity: f64,
+        /// Swirl at the inlet W₁ (m/s).
+        swirl: f64,
+        /// Static pressure at the outlet (Pa).
+        #[serde(default)]
+        pressure_outlet: f64,
+        /// Direction of the axis (through the origin); x by default.
+        #[serde(default = "unit_x")]
+        axis: [f64; 3],
+        /// Density (kg/m³), set by the case from `[fluid]`.
+        #[serde(skip, default)]
+        rho: f64,
+        /// Kinematic viscosity ν (m²/s), set by the case from `[fluid]`.
+        #[serde(skip, default)]
+        nu: f64,
     },
     /// Decaying Taylor–Green vortex in the x–y plane, period L in x and y,
     /// k = 2π/L, F(t) = exp(−2 ν k² t):
@@ -259,7 +295,13 @@ pub enum Analytic {
         /// Mean pressure p₀ (Pa), relative to the operating pressure.
         #[serde(default)]
         pressure: f64,
-        /// Density (kg/m³), set by the case from `[fluid]`.
+        /// Density of the gas at rest (kg/m³) in the velocity of the waves,
+        /// p'/(ρ a); default the density of `[fluid]`. A mixture of species
+        /// (stage AS7) has the molar mass of its composition, which
+        /// `[fluid]` does not know: give ρ = p M/(R T) of the mixture.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        density: Option<f64>,
+        /// Density (kg/m³), set by the case: `density` or that of `[fluid]`.
         #[serde(skip, default)]
         rho: f64,
         /// Time (s) at which the solution is evaluated, set by the solver.
@@ -298,6 +340,21 @@ pub enum Analytic {
         gas_constant: f64,
         /// Ratio γ of the heat capacities, c_p/(c_p − R) of the material.
         heat_capacity_ratio: f64,
+        /// Gas constant of the right state when the right side holds
+        /// another gas (J/(kg K); stage AS7, a mixture of species whose
+        /// composition differs left and right, such as hydrogen beside
+        /// air); default `gas_constant`. The two gases do not mix: they
+        /// meet at the contact surface.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        right_gas_constant: Option<f64>,
+        /// Ratio γ of the heat capacities of the gas of the right state
+        /// (stage AS7); default `heat_capacity_ratio`. The solution is
+        /// that of two gases with constant heat capacities; a mixture of
+        /// species has c_p(T), within a few tenths of a percent of it for
+        /// moderate shocks (`tools/plot/two_gas_tube_exact.py` has the
+        /// solution with c_p(T)).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        right_heat_capacity_ratio: Option<f64>,
         /// Operating pressure (Pa), set by the case: the pressure of the
         /// solution is relative to it, as the pressure of the solver.
         #[serde(skip, default)]
@@ -370,27 +427,30 @@ pub struct GasState {
 }
 
 /// The pressure p* and the velocity u* between the two waves of the
-/// Riemann problem with the states `l` and `r` and the ratio `g` of the
-/// heat capacities (Toro 2009, section 4.3): the root of
+/// Riemann problem with the states `l` and `r` and the ratios `g` = [γ_L,
+/// γ_R] of the heat capacities of the gas on either side (Toro 2009,
+/// section 4.3; one gas: γ_L = γ_R): the root of
 /// f_L(p) + f_R(p) + u_R − u_L = 0, where f_K is the fall of the velocity
 /// across the wave of side K, a shock for p > p_K (Rankine–Hugoniot) and a
-/// rarefaction otherwise (isentropic). `None` for a state that is no gas
-/// (density or pressure not positive, γ ≤ 1) and when the two sides move
-/// apart so fast that a vacuum opens between them.
-fn riemann_star(l: GasState, r: GasState, g: f64) -> Option<(f64, f64)> {
+/// rarefaction otherwise (isentropic), each with the γ of its own side.
+/// `None` for a state that is no gas (density or pressure not positive,
+/// γ ≤ 1) and when the two sides move apart so fast that a vacuum opens
+/// between them.
+fn riemann_star(l: GasState, r: GasState, g: [f64; 2]) -> Option<(f64, f64)> {
     let gas = |s: GasState| s.density > 0.0 && s.pressure > 0.0 && s.velocity.is_finite();
-    if !(g > 1.0 && g.is_finite() && gas(l) && gas(r)) {
+    let ratio_ok = |g: f64| g > 1.0 && g.is_finite();
+    if !(ratio_ok(g[0]) && ratio_ok(g[1]) && gas(l) && gas(r)) {
         return None;
     }
-    let sound = |s: GasState| (g * s.pressure / s.density).sqrt();
-    let (al, ar) = (sound(l), sound(r));
+    let sound = |s: GasState, g: f64| (g * s.pressure / s.density).sqrt();
+    let (al, ar) = (sound(l, g[0]), sound(r, g[1]));
     let du = r.velocity - l.velocity;
     // (all four are finite here) the states move apart too fast: a vacuum
-    if 2.0 * (al + ar) / (g - 1.0) <= du {
+    if 2.0 * al / (g[0] - 1.0) + 2.0 * ar / (g[1] - 1.0) <= du {
         return None;
     }
     // f_K(p) and its derivative
-    let side = |p: f64, s: GasState, a: f64| -> (f64, f64) {
+    let side = |p: f64, s: GasState, a: f64, g: f64| -> (f64, f64) {
         if p > s.pressure {
             let ak = 2.0 / ((g + 1.0) * s.density);
             let bk = (g - 1.0) / (g + 1.0) * s.pressure;
@@ -407,15 +467,20 @@ fn riemann_star(l: GasState, r: GasState, g: f64) -> Option<(f64, f64)> {
             )
         }
     };
-    // Newton's method from the value for two rarefactions (exact then);
-    // f is monotone and concave, so the iteration converges from there
-    let z = (g - 1.0) / (2.0 * g);
-    let mut p = ((al + ar - 0.5 * (g - 1.0) * du)
+    // Newton's method from the value for two rarefactions (exact then for
+    // one gas; with the mean γ for two); f is monotone and concave, so the
+    // iteration converges from any positive start
+    let gm = 0.5 * (g[0] + g[1]);
+    let z = (gm - 1.0) / (2.0 * gm);
+    let mut p = ((al + ar - 0.5 * (gm - 1.0) * du)
         / (al / l.pressure.powf(z) + ar / r.pressure.powf(z)))
     .powf(1.0 / z);
+    if !(p > 0.0 && p.is_finite()) {
+        p = 0.5 * (l.pressure + r.pressure);
+    }
     for _ in 0..200 {
-        let (fl, dl) = side(p, l, al);
-        let (fr, dr) = side(p, r, ar);
+        let (fl, dl) = side(p, l, al, g[0]);
+        let (fr, dr) = side(p, r, ar, g[1]);
         let next = (p - (fl + fr + du) / (dl + dr)).max(1e-6 * p);
         let change = (next - p).abs() / (0.5 * (next + p));
         p = next;
@@ -423,8 +488,8 @@ fn riemann_star(l: GasState, r: GasState, g: f64) -> Option<(f64, f64)> {
             break;
         }
     }
-    let (fl, _) = side(p, l, al);
-    let (fr, _) = side(p, r, ar);
+    let (fl, _) = side(p, l, al, g[0]);
+    let (fr, _) = side(p, r, ar, g[1]);
     Some((p, 0.5 * (l.velocity + r.velocity) + 0.5 * (fr - fl)))
 }
 
@@ -434,11 +499,18 @@ fn riemann_star(l: GasState, r: GasState, g: f64) -> Option<(f64, f64)> {
 /// sections 4.3 to 4.5). `None` where the problem has no solution: a state
 /// that is not positive, or a vacuum between the two waves.
 pub fn riemann(l: GasState, r: GasState, g: f64, xi: f64) -> Option<GasState> {
+    riemann_two_gases(l, r, [g, g], xi)
+}
+
+/// [`riemann`] with another gas on either side (stage AS7): `g` = [γ_L,
+/// γ_R]. Each wave lives in the gas of its side; the gases meet at the
+/// contact surface, across which pressure and velocity are continuous.
+pub fn riemann_two_gases(l: GasState, r: GasState, g: [f64; 2], xi: f64) -> Option<GasState> {
     let (ps, us) = riemann_star(l, r, g)?;
-    let (gm, gp) = (g - 1.0, g + 1.0);
     // the solution left of the contact surface for a tube whose left side
     // is `s`; the right side is its mirror image (sign = −1)
-    let half = |s: GasState, sign: f64| -> GasState {
+    let half = |s: GasState, sign: f64, g: f64| -> GasState {
+        let (gm, gp) = (g - 1.0, g + 1.0);
         let (u, x, star) = (sign * s.velocity, sign * xi, sign * us);
         let a = (g * s.pressure / s.density).sqrt();
         let ratio = ps / s.pressure;
@@ -478,9 +550,9 @@ pub fn riemann(l: GasState, r: GasState, g: f64, xi: f64) -> Option<GasState> {
         }
     };
     Some(if xi <= us {
-        half(l, 1.0)
+        half(l, 1.0, g[0])
     } else {
-        half(r, -1.0)
+        half(r, -1.0, g[1])
     })
 }
 
@@ -507,6 +579,35 @@ fn taylor_couette_ab(r1: f64, r2: f64, w1: f64, w2: f64) -> (f64, f64) {
 
 fn unit_x() -> [f64; 3] {
     [1.0, 0.0, 0.0]
+}
+
+fn unit_z() -> [f64; 3] {
+    [0.0, 0.0, 1.0]
+}
+
+/// The unit axis, the radius vector of `x` from the axis through the
+/// origin and â × x (|â × x| = r).
+fn about_axis(axis: [f64; 3], x: [f64; 3]) -> ([f64; 3], [f64; 3], [f64; 3]) {
+    let l = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+    let a = [axis[0] / l, axis[1] / l, axis[2] / l];
+    let ax = a[0] * x[0] + a[1] * x[1] + a[2] * x[2];
+    let rv = [x[0] - ax * a[0], x[1] - ax * a[1], x[2] - ax * a[2]];
+    let t = [
+        a[1] * x[2] - a[2] * x[1],
+        a[2] * x[0] - a[0] * x[2],
+        a[0] * x[1] - a[1] * x[0],
+    ];
+    (a, rv, t)
+}
+
+/// The constants A, B and the exponent m of the swirl w = A/r + B r^m of
+/// [`Analytic::SwirlingOutflow`].
+fn swirling_outflow_abm(r1: f64, r2: f64, u1: f64, w1: f64, nu: f64) -> (f64, f64, f64) {
+    let m = 1.0 + r1 * u1 / nu;
+    // ∂w/∂r = 0 at r₂: B = A/(m r₂^(m+1)); w(r₁) = W₁
+    let c = 1.0 / (m * r2.powf(m + 1.0));
+    let a = w1 / (1.0 / r1 + c * r1.powf(m));
+    (a, a * c, m)
 }
 
 impl Analytic {
@@ -584,13 +685,35 @@ impl Analytic {
                 outer_radius: r2,
                 inner_omega: w1,
                 outer_omega: w2,
+                axis,
                 ..
             } => {
                 let (a, b) = taylor_couette_ab(r1, r2, w1, w2);
-                let r2x = x[0] * x[0] + x[1] * x[1];
-                // u_θ/r = A + B/r²
+                let (_, rv, t) = about_axis(axis, x);
+                let r2x = rv[0] * rv[0] + rv[1] * rv[1] + rv[2] * rv[2];
+                // u_θ/r = A + B/r²; u = (u_θ/r) â × x
                 let g = a + b / r2x;
-                [-g * x[1], g * x[0], 0.0]
+                [g * t[0], g * t[1], g * t[2]]
+            }
+            Self::SwirlingOutflow {
+                inner_radius: r1,
+                outer_radius: r2,
+                radial_velocity: u1,
+                swirl: w1,
+                axis,
+                nu,
+                ..
+            } => {
+                let (a, b, m) = swirling_outflow_abm(r1, r2, u1, w1, nu);
+                let (_, rv, t) = about_axis(axis, x);
+                let r = (rv[0] * rv[0] + rv[1] * rv[1] + rv[2] * rv[2]).sqrt();
+                // u_r/r = Q/r², w/r = A/r² + B r^(m−1)
+                let (g, h) = (r1 * u1 / (r * r), a / (r * r) + b * r.powf(m - 1.0));
+                [
+                    g * rv[0] + h * t[0],
+                    g * rv[1] + h * t[1],
+                    g * rv[2] + h * t[2],
+                ]
             }
             Self::VariableDensity {
                 flux, temperature, ..
@@ -692,11 +815,35 @@ impl Analytic {
                 outer_radius: r2,
                 inner_omega: w1,
                 outer_omega: w2,
+                axis,
                 rho,
             } => {
                 let (a, b) = taylor_couette_ab(r1, r2, w1, w2);
-                let r = (x[0] * x[0] + x[1] * x[1]).sqrt();
+                let (_, rv, _) = about_axis(axis, x);
+                let r = (rv[0] * rv[0] + rv[1] * rv[1] + rv[2] * rv[2]).sqrt();
                 rho * (0.5 * a * a * r * r + 2.0 * a * b * r.ln() - 0.5 * b * b / (r * r))
+            }
+            Self::SwirlingOutflow {
+                inner_radius: r1,
+                outer_radius: r2,
+                radial_velocity: u1,
+                swirl: w1,
+                pressure_outlet,
+                axis,
+                rho,
+                nu,
+            } => {
+                let (a, b, m) = swirling_outflow_abm(r1, r2, u1, w1, nu);
+                let q = r1 * u1;
+                // p = ρ (−(Q² + A²)/(2 r²) + 2 A B r^(m−1)/(m − 1) + B² r^(2m)/(2 m))
+                let p = |r: f64| {
+                    rho * (-(q * q + a * a) / (2.0 * r * r)
+                        + 2.0 * a * b * r.powf(m - 1.0) / (m - 1.0)
+                        + b * b * r.powf(2.0 * m) / (2.0 * m))
+                };
+                let (_, rv, _) = about_axis(axis, x);
+                let r = (rv[0] * rv[0] + rv[1] * rv[1] + rv[2] * rv[2]).sqrt();
+                pressure_outlet + p(r) - p(r2)
             }
             Self::TaylorGreen {
                 velocity,
@@ -754,40 +901,70 @@ impl Analytic {
         )
     }
 
-    /// The state of the gas at `x` for a solution that is one (the shock
-    /// tube): density, velocity along x and absolute pressure. `None` for
-    /// the other solutions and for a shock tube without a solution (states
-    /// that are no gas, or a vacuum between the two sides).
-    pub fn gas(&self, x: [f64; 3]) -> Option<GasState> {
+    /// The gas constants and the ratios of the heat capacities of the
+    /// left and the right gas of a shock tube.
+    fn shock_tube_gases(&self) -> Option<([f64; 2], [f64; 2])> {
         let Self::ShockTube {
-            position,
+            gas_constant,
+            heat_capacity_ratio,
+            right_gas_constant,
+            right_heat_capacity_ratio,
+            ..
+        } = *self
+        else {
+            return None;
+        };
+        Some((
+            [gas_constant, right_gas_constant.unwrap_or(gas_constant)],
+            [
+                heat_capacity_ratio,
+                right_heat_capacity_ratio.unwrap_or(heat_capacity_ratio),
+            ],
+        ))
+    }
+
+    /// The two states of a shock tube at t = 0.
+    fn shock_tube_states(&self) -> Option<(GasState, GasState)> {
+        let Self::ShockTube {
             left_pressure,
             left_temperature,
             left_velocity,
             right_pressure,
             right_temperature,
             right_velocity,
-            gas_constant,
-            heat_capacity_ratio,
-            time,
             ..
         } = *self
         else {
             return None;
         };
-        let state = |p: f64, t: f64, u: f64| GasState {
-            density: p / (gas_constant * t),
+        let (r, _) = self.shock_tube_gases()?;
+        let state = |p: f64, t: f64, u: f64, r: f64| GasState {
+            density: p / (r * t),
             velocity: u,
             pressure: p,
         };
-        let l = state(left_pressure, left_temperature, left_velocity);
-        let r = state(right_pressure, right_temperature, right_velocity);
+        Some((
+            state(left_pressure, left_temperature, left_velocity, r[0]),
+            state(right_pressure, right_temperature, right_velocity, r[1]),
+        ))
+    }
+
+    /// The state of the gas at `x` for a solution that is one (the shock
+    /// tube): density, velocity along x and absolute pressure. `None` for
+    /// the other solutions and for a shock tube without a solution (states
+    /// that are no gas, or a vacuum between the two sides).
+    pub fn gas(&self, x: [f64; 3]) -> Option<GasState> {
+        let Self::ShockTube { position, time, .. } = *self else {
+            return None;
+        };
+        let (l, r) = self.shock_tube_states()?;
+        let (_, g) = self.shock_tube_gases()?;
         let xi = x[0] - position;
         if time > 0.0 {
-            riemann(l, r, heat_capacity_ratio, xi / time)
+            riemann_two_gases(l, r, g, xi / time)
         } else {
             // (the start: the two states; checked as the solution is)
-            riemann_star(l, r, heat_capacity_ratio)?;
+            riemann_star(l, r, g)?;
             Some(if xi < 0.0 { l } else { r })
         }
     }
@@ -795,40 +972,26 @@ impl Analytic {
     /// The velocity of the gas between the two waves of a shock tube
     /// (m/s), that of its contact surface.
     pub fn star_velocity(&self) -> Option<f64> {
-        let Self::ShockTube {
-            left_pressure,
-            left_temperature,
-            left_velocity,
-            right_pressure,
-            right_temperature,
-            right_velocity,
-            gas_constant,
-            heat_capacity_ratio,
-            ..
-        } = *self
-        else {
-            return None;
-        };
-        let state = |p: f64, t: f64, u: f64| GasState {
-            density: p / (gas_constant * t),
-            velocity: u,
-            pressure: p,
-        };
-        riemann_star(
-            state(left_pressure, left_temperature, left_velocity),
-            state(right_pressure, right_temperature, right_velocity),
-            heat_capacity_ratio,
-        )
-        .map(|(_, u)| u)
+        let (l, r) = self.shock_tube_states()?;
+        let (_, g) = self.shock_tube_gases()?;
+        riemann_star(l, r, g).map(|(_, u)| u)
     }
 
     /// The temperature (K) of the solution at `x` for a solution that
-    /// has one (the shock tube): p/(ρ R).
+    /// has one (the shock tube): p/(ρ R), R of the gas on the side of the
+    /// contact surface where `x` is.
     pub fn temperature(&self, x: [f64; 3]) -> Option<f64> {
-        let Self::ShockTube { gas_constant, .. } = *self else {
+        let Self::ShockTube { position, time, .. } = *self else {
             return None;
         };
-        self.gas(x).map(|g| g.pressure / (g.density * gas_constant))
+        let (r, _) = self.shock_tube_gases()?;
+        let contact = position + self.star_velocity()? * time;
+        let side = if x[0] < contact || (time <= 0.0 && x[0] < position) {
+            r[0]
+        } else {
+            r[1]
+        };
+        self.gas(x).map(|g| g.pressure / (g.density * side))
     }
 
     /// True when the pressure of the exact solution is known only up to a
@@ -862,7 +1025,14 @@ impl Analytic {
                 *nu = viscosity / density;
                 *rho = density;
             }
-            Self::TaylorCouette { rho, .. } | Self::SoundPulse { rho, .. } => *rho = density,
+            Self::TaylorCouette { rho, .. } => *rho = density,
+            Self::SwirlingOutflow { rho, nu, .. } => {
+                *rho = density;
+                *nu = viscosity / density;
+            }
+            Self::SoundPulse {
+                rho, density: d, ..
+            } => *rho = d.unwrap_or(density),
             Self::CouetteTranspiration { nu, .. } | Self::BuoyantSlot { nu, .. } => {
                 *nu = viscosity / density
             }
@@ -906,6 +1076,11 @@ impl Analytic {
             Self::TaylorGreen { length, .. } => length,
             Self::SoundPulse { width, .. } => width,
             Self::TaylorCouette {
+                inner_radius,
+                outer_radius,
+                ..
+            }
+            | Self::SwirlingOutflow {
                 inner_radius,
                 outer_radius,
                 ..
@@ -980,6 +1155,11 @@ impl Analytic {
             } => (inner_omega * inner_radius)
                 .abs()
                 .max((outer_omega * outer_radius).abs()),
+            Self::SwirlingOutflow {
+                radial_velocity,
+                swirl,
+                ..
+            } => radial_velocity.abs().max(swirl.abs()),
         }
     }
 

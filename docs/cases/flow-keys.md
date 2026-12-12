@@ -105,13 +105,14 @@ line (recipe 26).
 | `output.wall_probes` | none | wall probes `[[output.wall_probes]]` with `name`, `boundary`, `point`: wall shear stress, C_f (with `output.reference.velocity`), y⁺ and the wall value and flux of each passive scalar (the Nusselt number of a heated wall, 6g) at a point of a wall, in the report and the uncertainty table of a level sweep |
 | `output.wall_crossings` | none | wall crossings `[[output.wall_crossings]]` with `name`, `boundary`, `from`, `direction` (x), `kind` (`reattachment`: the wall shear along `direction` turns from negative to positive; `separation`: from positive to negative), `width` (only the faces within this distance of the line; default all), `skip` (leave out the faces closer than this to `from`, e.g. the corner vortices behind a step; default 0): the first such point after `from`, linear between the two face centroids, as the distance from `from` (the reattachment length of a step), in the report and with its GCI in a level sweep (6g) |
 | `output.coefficients` | none | force coefficients C = 2F/(ρU²A) of the sum over `boundaries`, with `velocity` U, `area` A, `drag_direction` (x), `lift_direction` (y) |
-| `output.derived` | none | derived fields in every `fields*.vtkhdf` (D72): `vorticity`, `q-criterion`, `lambda2`, `enstrophy`, `strain-rate`, `pressure-coefficient`, `total-pressure`, `relative-velocity`, `frame-velocity`, `turbomachinery`, `relative-total-pressure`, `rothalpy` (with a turning zone, D183), `wall-shear-stress`, `y-plus`, `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number` (with `[energy]`), `wall-distance`, `turbulence-features`, `turbulence-scales`, `reynolds-stress`, `wall-normal` (EB), `turbulence-wall` (with a turbulence model), `curvature-correction` (SST with `turbulence.curvature_correction`), `humidity` (with `[energy]` and the species `H2O`); see [Derived fields](#derived-fields-d72) |
+| `output.derived` | none | derived fields in every `fields*.vtkhdf` (D72): `vorticity`, `q-criterion`, `lambda2`, `enstrophy`, `strain-rate`, `pressure-coefficient`, `total-pressure`, `relative-velocity`, `frame-velocity`, `turbomachinery`, `relative-total-pressure`, `rothalpy` (with a turning zone, D183), `wall-shear-stress`, `y-plus`, `wall-heat-flux`, `heat-transfer-coefficient`, `nusselt-number` (with `[energy]`), `wall-distance`, `turbulence-features`, `turbulence-scales`, `reynolds-stress`, `wall-normal` (EB), `turbulence-wall` (with a turbulence model), `curvature-correction` (SST with `turbulence.curvature_correction`), `humidity` (with `[energy]` and the species `H2O`), `flashback` (with a wall and `[output.flashback]`, stage H7); see [Derived fields](#derived-fields-d72) |
 | `output.statistics` | none | transient: time means, RMS and covariances of the fields, probes and force coefficients from `start` (s), the batch-means confidence interval with `batches` (20) and the phase averages over `phase_period` (s) in `phase_bins` (24) bins, `tolerance` (10⁻³) of the verdict; `fields` (true) writes `statistics.vtkhdf` (D71); see [Statistics](#statistics-of-transient-runs-d71) |
 | `output.machines` | none | `[[output.machines]]` tables `name`, `rotor` (a turning zone; default: the only one), `inlet`, `outlet` (lists of boundaries) and `gravity` (9.80665 m/s²): volume flow, total pressure rise, head, hydraulic and total-to-static efficiency and Euler work between inlet and outlet (D184, [recipe 101](../recipes/flow.md#torque-power)) |
 | `mrf.walls`, `sliding.walls` | the walls inside the zone | the walls of the rotor, whose torque gives the shaft power −Ω·T (D184) |
 | `output.frame` | none | the `zone` of an `[[mrf]]` or `[[sliding]]` table whose frame the fields of rotating machinery take in every cell (D183); default: each turning zone in its own frame, the rest in the fixed one |
 | `output.reference.velocity`, `.pressure`, `.density` | `[output.coefficients] velocity`, 0, `[fluid] density` | reference state U_ref (m/s), p_ref (Pa), ρ_ref (kg/m³) of `pressure-coefficient` |
 | `output.reference.length` | none | reference length L_ref (m) of `nusselt-number` |
+| `output.flashback.critical_gradient` or `.laminar_speed`, `.thermal_diffusivity`, `.penetration_peclet` | none, none, none, 10 | the critical velocity gradient g_c (1/s) of boundary layer flashback for the derived field `flashback`: given directly, or g_c = S_L²/(Pe_p α) from the laminar burning speed S_L (m/s, for example of `foehn chemistry flamelet`) and the thermal diffusivity α = λ/(ρ c_p) of the fresh mixture (m²/s), with the Péclet number Pe_p = δ_p S_L/α of the penetration distance δ_p (Lewis & von Elbe 1943; stage H7, [recipe hydrogen-flashback-h7](../recipes/species.md#hydrogen-flashback-h7)) |
 
 Transient cases (stage 5):
 
@@ -155,7 +156,8 @@ Transient cases (stage 5):
 | `verification.evaluation_start` | half the run | start of the evaluation window of 2D-2 (s) |
 | `analytic.type = "taylor-green"` | | the decaying Taylor–Green vortex with `velocity` U (1), `length` L (1, the period) and `pressure` p₀ (0) |
 | `analytic.type = "uniform"` | | uniform flow with `velocity` ([1, 0, 0]), `pressure` (0) and `length` (1, for the Reynolds number): exact between slip walls |
-| `analytic.type = "taylor-couette"` | | laminar Taylor–Couette flow between coaxial cylinders about the z axis with `inner_radius` r₁ (0.05), `outer_radius` r₂ (0.10), `inner_omega` ω₁ (1) and `outer_omega` ω₂ (0): u_θ = A r + B/r; the pressure is known up to a constant, so the error compares the volume means |
+| `analytic.type = "taylor-couette"` | | laminar Taylor–Couette flow between coaxial cylinders about the z axis (or `axis`, a unit vector through the origin: [1, 0, 0] for a wedge, D469) with `inner_radius` r₁ (0.05), `outer_radius` r₂ (0.10; r₁ = 0 for a turning pipe), `inner_omega` ω₁ (1) and `outer_omega` ω₂ (0): u_θ = A r + B/r; the pressure is known up to a constant, so the error compares the volume means |
+| `analytic.type = "swirling-outflow"` | | swirling flow out of a cylinder about the `axis` ([1, 0, 0]), D469: from `inner_radius` r₁ (0.05) at `radial_velocity` U₁ with the swirl `swirl` W₁ (both required) to an outlet at `outer_radius` r₂ (0.10) with `pressure_outlet` (0): u_r = U₁ r₁/r, w = A/r + B r^m with m = 1 + r₁U₁/ν, w(r₁) = W₁ and ∂w/∂r = 0 at r₂; the pressure follows ∂p/∂r = ρ (w²/r + u_r²/r) |
 | `analytic.type = "pipe-poiseuille"` | | Hagen–Poiseuille flow along the x axis with `radius` R (1), `mean_velocity` (1), `x_outlet` (1) and `pressure_outlet` (0) |
 
 Built-in cylinder mesh `[mesh.cylinder]` (D34; boundaries `inlet`, `outlet`,
@@ -279,6 +281,7 @@ least-squares gradient of the solver), S = ½ (G + Gᵀ), Ω = ½ (G − Gᵀ),
 | `reynolds-stress` | `reynolds_stress_xx`, `_yy`, `_zz`, `_xy`, `_yz`, `_xz` | the Boussinesq estimate ⅔ k δᵢⱼ − 2 ν_t Sᵢⱼ of u'ᵢu'ⱼ; with a turbulence model only | m²/s² |
 | `wall-normal` | `wall_normal_x`, `_y`, `_z` | n = ∇α/\|∇α\| of the elliptic-blending k-ε (zero where ∇α vanishes), the wall direction of the GGDH of stage 7; EB only | - |
 | `turbulence-wall` | `friction_velocity`, `y_star`, `blending`, on the boundary blocks | u_τ of the wall treatment, y* = d C_μ^¼ k_P^½/ν of the wall cell and the viscous weight of the wall treatment (1 where the wall is resolved, `low-re` and the sublayer of `standard`; 1 − tanh((y⁺/5)²) of `automatic`; e^{−Γ} of `compound`; Γ = dU⁺/dy⁺ of `compound-2023`; 0 in the log layer and for `scalable`), zero off walls; with a turbulence model only. h_w and T⁺ of the scalars are the columns `<name>_h` and `<name>_t_plus` of `wall_<boundary>.csv` | m/s, -, - |
+| `flashback` | `wall_velocity_gradient`, `flashback_margin`, on the boundary blocks | g_w = \|τ_w\|/μ_w, the velocity gradient of the flow at the wall (u_τ²/ν of the viscous sublayer under a wall function), and g_w/g_c against the critical gradient of `[output.flashback]`: a premixed flame runs upstream along the wall where the margin is below 1 (Lewis & von Elbe 1943; in a tube g_w = 8U/D, in a plane channel 6U/H); zero off walls; needs a wall and `[output.flashback]` | 1/s, - |
 | `curvature-correction` | `rotation_function` | f_r1 of the curvature correction of SST (D170): 1 in pure shear, above 1 where curvature or system rotation amplify the turbulence, below where they damp it, 1.25 where the vorticity vanishes; with `turbulence.curvature_correction` only | - |
 | `humidity` | `relative_humidity`, `saturation_ratio`, `dew_point`, `humidity_ratio` | water vapour in the gas from `Y_H2O`, T and the absolute pressure (operating pressure): p_v = X_v p with X_v the vapour mole fraction against the molar mass of the other species, S = p_v/p_sat(T) (IAPWS-95 auxiliary equation, over liquid; above 1 supersaturated, not capped), the relative humidity (= S), the dew point (p_sat(T_d) = p_v; NaN without vapour) and x = Y/(1 − Y); needs `[energy]` and the species `H2O` | -, -, K, kg/kg |
 
@@ -377,8 +380,11 @@ boundary that gives it towards its partner, β = G) or adjusted after every
 pressure correction so that the mass flow through the pair is `mass_flow`
 (kg/s, from the boundary that gives it towards its partner). The log, the
 report (`periodic`: `mass_flow`, `driving_force`) and the restart file
-carry β. Without a driving and without a body force the check warns
-(BC031): the flow decays. The mesh needs at least two cells across the
+carry β. Without a driving, without a body force and without an inlet or
+an outlet in the case the check warns (BC031): the flow decays. A pair
+without a driving beside an inlet and an outlet makes the sides of a
+channel periodic; this form also runs with the variable density, species
+and chemistry (a driven pair and the heat-flux mode do not, ENE006). The mesh needs at least two cells across the
 periodic direction, is renumbered before the pairing and runs on one
 partition for now; generated boxes keep the perturbed nodes of
 `xmin`–`xmax` (and of y, z) translated copies when the case pairs them.
@@ -416,7 +422,29 @@ an edge on the axis and there is no axis boundary. `zmin` and `zmax` are the
 wedge planes and take `type = "wedge"`. The faces are planar, so a wedge
 of θ is a slice of a pipe whose section is a polygon of 360°/θ sides: the
 result differs from the axisymmetric one by about θ²/8 (1e-3 at 5°); the
-check warns above 10° (BC024).
+check warns above 10° (BC024). `[mesh] wedge = θ` revolves the mesh of a
+file the same way (a 2D SU2 file extruded by `thickness`, y ≥ 0 the
+radius; a marker on the axis disappears).
+
+**Swirl in a wedge** (D469). A wedge carries a swirl, a velocity w about
+the axis, when the start velocity, a prescribed velocity (an inlet, a
+moving wall) or a turning frame has a part along e_θ. Each wedge plane
+then takes the image of its cell turned by the wedge angle in place of
+its mirror: that image gives the face velocity of the gradients (the
+shear ∂w/∂r and the production of turbulence by it) and the viscous flux
+through the plane (the hoop stresses), and the cells get the centrifugal
+and Coriolis terms ρ w/r (w e_r − u_r e_θ). The planes still carry no
+mass. Give the swirl in Cartesian components, about the x axis for
+example `velocity = [u, "-w*z/sqrt(y^2 + z^2)", "w*y/sqrt(y^2 + z^2)"]`.
+The turned image differences the swirl over the wedge angle, an error of
+order θ² of the hoop terms: about 1e-3 of the swirl at 5°, 4e-5 at 1°
+([swirling outflow](../../examples/cases/flow/swirling_outflow_wedge.toml),
+second order to 1e-5 with 1°). The swirl has no pressure to couple it
+across a laminar gap, so at low Reynolds numbers it spreads by viscosity
+alone, slowly with the momentum relaxation 0.8: the laminar verification
+cases take 0.98. A sector of several cells in the angle is refused with
+swirl (give it periodic sides). A wedge without swirl gives the numbers
+of before, bit for bit.
 
 Inlets also take the turbulence values of the
 [turbulence models](#turbulence-d129d139): `turbulence_intensity` with
@@ -542,15 +570,17 @@ fractions are the fields `Y_<name>`:
 
 | Key | Meaning |
 |---|---|
-| `species.names` | the species, names of GRI-Mech 3.0 (`CH4`, `O2`, `N2`, `H2O`, `CO2`, `CO`, `H2`, `AR`, …); at least two |
+| `species.names` | the species, names of GRI-Mech 3.0 (`CH4`, `O2`, `N2`, `H2O`, `CO2`, `CO`, `H2`, `AR`, …); at least two. With `[chemistry]` they are the mechanism's species and take its thermo and transport data |
 | `species.closure` | the species by Y = 1 − Σ of the others (default: the last name) |
 | `species.initial` | start composition: `mole_fractions = { … }` (numbers) or `mass_fractions = { … }` (numbers or expressions of x, y, z); a species left out is 0, the closure species takes the rest |
-| `species.diffusion` | `schmidt` (ρ D_i = μ/Sc_i, default) or `lewis` (ρ D_i = λ/(c_p Le_i), needs `[energy]`) |
+| `species.diffusion` | `schmidt` (ρ D_i = μ/Sc_i, default), `lewis` (ρ D_i = λ/(c_p Le_i), needs `[energy]`) or `mixture-averaged` (ρ D_km from the binary coefficients of kinetic theory with the ∇ln W̄ term and a correction velocity, needs `[energy]` and Lennard-Jones data for every species; stage H0) |
+| `species.soret` | `true`: the thermal diffusion of the light species H and H₂ (needs `mixture-averaged`; default `false`) |
 | `species.schmidt`, `species.lewis` | one number, or one per species `{ CH4 = 0.71 }` (defaults 0.7 and 1) |
 | `species.turbulent_schmidt` | Sc_t of the turbulent diffusivity μ_t/Sc_t (default 0.7) |
 | `species.properties` | `mixture` (default, needs `[energy]`): c_p, λ, μ of the mixture (NASA-7, Chapman–Enskog, Wilke, Mathur); `fluid`: the fluid's own (only the molar mass follows the mixture) |
 | `species.exact` | exact mass fractions per transported species (expressions of x, y, z, t), for the verification |
 | `boundary.<name>.species` | composition at a boundary, as `species.initial`; every inlet needs one (SPE001) |
+| `boundary.<name>.species.convective_only` | `true` on an inlet: the species enter by convection only, with no diffusion across its faces (the Danckwerts inlet; step 35, BFB-4a), so that turbulent diffusion does not carry the gas next to the inlet back out through it; refused on other boundaries, in `species.initial` and in `[[sources]]` |
 
 With `[energy] density = "variable"` the density is p₀ M/(R T) with the
 mixture's molar mass; the fluid must be a material with `molar_mass` and
@@ -649,20 +679,33 @@ steady or transient; a steady laminar case, a turbulence model without
 
 | Key | Meaning |
 |---|---|
-| `chemistry.mechanism` | a built-in mechanism (`gri30`, `westbrook-dryer-2`, `jones-lindstedt-4`) or a YAML mechanism file relative to the case file (D103) |
+| `chemistry.mechanism` | a built-in mechanism (`gri30`, `westbrook-dryer-2`, `jones-lindstedt-4`; for the gas of solid fuels `westbrook-dryer-oxy`, `jones-lindstedt-oxy`, `westbrook-dryer-oxy-h2` and our fit `fuel-gas-gri-refit`, gallery 406e and 406u; and from stage H0 the Lund model: `konnov-h2` for hydrogen, 11 species, and `konnov-nh3` for ammonia and its blends with hydrogen, 35 species with pressure-dependent PLOG rates) or a YAML mechanism file relative to the case file (D103) |
 | `chemistry.min_temperature` | cells colder than this (K) do not react (default 0: every cell) |
 | `chemistry.integrator.rtol`, `.atol`, `.atol_temperature`, `.max_steps` | the stiff integrator in every cell (defaults 10⁻⁶, 10⁻¹², 10⁻⁶ K, 100 000); CHM002 when a cell does not reach the end of the step |
-| `chemistry.flame_speed.fuel`, `.inlet` | report the burning velocity S_c = −ṁ_F/(ρ_u Y_F,u A) of a premixed flame from the fuel the reactions consume; ρ_u, Y_F,u and A of the inlet |
+| `chemistry.flame_speed.fuel`, `.inlet` | report the burning velocity S_c = −ṁ_F/(ρ_u (Y_F,u − Y_F,b) A) of a premixed flame from the fuel the reactions consume (the consumption speed); ρ_u, Y_F,u and A of the inlet, Y_F,b the fuel left in the gas that leaves through the outflow boundaries at the end (hydrogen near stoichiometry leaves about 9 %, stage H0) |
 | `chemistry.flame_speed.average_from` | average over the part of the run after this fraction of the end time (default 0.5) |
 | `chemistry.flame_speed.range` | `[low, high]` (m/s): the run fails when the mean is outside, as a `[verification]` band |
-| `chemistry.interaction` | `"laminar"` (default: the cell's own rates), `"edc"` (eddy dissipation concept: the fine structures integrated over their residence time τ*, mean rate ρ κ (Y* − Y)) or `"edm"` (eddy dissipation model: each reaction at the mixing rate A ε/k, capped by its Arrhenius rate); `edc` and `edm` need a turbulence model (SF3, D349) |
+| `chemistry.interaction` | `"laminar"` (default: the cell's own rates), `"edc"` (eddy dissipation concept: the fine structures integrated over their residence time τ*, mean rate ρ κ (Y* − Y)) or `"edm"` (eddy dissipation model: each reaction at the mixing rate A ε/k, capped by its Arrhenius rate); `edc` and `edm` need a turbulence model (SF3, D349); `"table"` (stage H2: a flamelet table, laminar or with a turbulence model; the flow transports Z and C, the table gives temperature, species, density and the source of C); `"pasr"` (stage H3, D361: the partially stirred reactor, a fraction κ = τ_c/(τ_c + τ_mix) of each cell reacts, τ_mix = C_mix k/ε, the reactor runs from the mean state over the residence time τ* and the mean rate is ρ κ (Y* − Y)/τ*; needs a turbulence model) |
 | `chemistry.edc.version` | `"2005"` (default: γ* = γ_λ², Magnussen 2005) or `"1981"` (γ* = γ_λ³) |
 | `chemistry.edc.c_gamma`, `.c_tau` | the constants of γ_λ = C_γ (ν ε/k²)^¼ and τ* = C_τ (ν/ε)^½ (defaults 2.1377 and 0.4083) |
+| `chemistry.edc.constants` | `"standard"` (default: C_γ and C_τ as given) or `"local"` (stage H3, D361: C_τ = min(c₁/√(Da (Re_t + 1)), 2.1377) and C_γ = c₂ √(Da (Re_t + 1)) within [0.4082, 5] in each cell, with Re_t = k²/(ν ε) and Da = (ν/ε)^½/τ_c within [10⁻¹⁰, 10]: the closed form of the Sandia Fuego theory manual of the local constants of Parente et al. 2016) |
+| `chemistry.edc.c1`, `.c2` | the constants of the local C_τ and C_γ (defaults 0.05774 and 0.5) |
+| `chemistry.pasr.c_mix` | the mixing constant of τ_mix = C_mix k/ε (default 0.5 = 1/C_d of the algebraic scalar variance; Ferrarotti et al. 2018 found 0.5 to 0.7 best) |
+| `chemistry.pasr.residence` | the residence time τ* of the reacting part: `"shorter"` (default: τ* = min(τ_c, τ_mix), rate ρ κ (Y* − Y)/τ*; where the chemistry is fast it goes to the mixing rate ρ (Y* − Y)/τ_mix) or `"mixing"` (τ* = τ_mix in every cell, Li, Cuoci & Parente 2018; the same where τ_c ≥ τ_mix, but where the chemistry is fast κ lowers the rate once more, and the DLR H3 jet flame died with it) |
+| `chemistry.pasr.species` | the species whose rates give the chemical time τ_c = max Y_i/\|dY_i/dt\| of a cell, the slowest of them (default: every species with Y ≥ 10⁻³ in the cell); also used by the local EDC constants. Fields `chemical_time`, and with PaSR `reacting_fraction`, `mixing_time` and `residence_time` |
 | `chemistry.edc.max_fine_fraction` | the guard on γ* (default 0.75, below 1); cells held at it are counted in the log and `chemistry.csv` |
 | `chemistry.edm.a`, `.b` | the constants of the eddy dissipation model (defaults 4.0 and 0.5) |
 | `chemistry.edm.kinetic_limit` | cap every reaction at its Arrhenius rate (default true; a reaction and its exact reverse are then capped as a pair, their net rate by the mixing rate); the mechanism must have reactions in one direction only (CHM001 otherwise) |
 | `chemistry.update_every` | steady runs: renew the reaction sources every N outer iterations (default 1) |
-| `chemistry.relaxation` | steady runs: relax the rate and its implicit part between renewals, in (0, 1] (default 1) |
+| `chemistry.relaxation` | steady runs: relax the rate and its implicit part between renewals, in (0, 1] (default 1); with `interaction = "table"` the held temperatures and the species move by this fraction towards the table's per iteration |
+| `chemistry.splitting` | laminar flames: `"lie"` (default: each cell's reactor alone over the step, its change the source of the flow; first order in the step) or `"balanced"` (the reactor also carries the transport rate of the cell as a constant forcing c, first that of the last step, c = (z^n − z^{n−1})/Δt − S, then in a second pass that of the step itself (`passes`), and the flow takes the reactor's change less c Δt, so a steady flame balances transport and reaction exactly, whatever the step; the forced reactor starts from the mass fractions as the flow holds them, and one that fails or ends with a mass fraction below −10⁻⁶ takes the reactor alone in that pass; CPU threads, laminar flames and the low-Mach density only, CHM003 otherwise; the first step of a new run takes c = 0 in its first pass, the first after a restart c = −R(z^n)) |
+| `chemistry.passes` | balanced splitting: the reactor passes of a time step, 1 to 3 (default 2). The first pass carries the transport rate of the step before. A second pass, before the second outer iteration, starts again from the states at the start of the step and carries the transport of this step; a front that moves across the mesh needs it (a lean hydrogen flame whose front moves at 0.15 m/s with 40 µs steps burns 4.7 % slow where it recedes and 4.2 % fast where it advances with one pass, 0.6 % with two; a third brings nothing more). Each pass costs the chemistry of a step once more, and a step takes at least as many outer iterations as passes. CHM001 with another splitting or outside 1 to 3 |
+| `chemistry.table` | `interaction = "table"`: the header file of the flamelet table (`table.json` of `foehn chemistry table`), relative to the case file; `[species] names` must be the table's species |
+| `chemistry.mixture_fraction`, `.progress` | `interaction = "table"`: the `[scalars]` entries that carry Z and C (defaults `mixture_fraction`, `progress`); their diffusivities come from the table (λ/c_p for Z, ρD_C for C), with a turbulence model plus μ_t over their `turbulent_prandtl`; the segregations follow from the algebraic balance of the variances ([recipe hydrogen-flamelet-tables-h2](../recipes/species.md#hydrogen-flamelet-tables-h2)) |
+| `chemistry.transported` | `interaction = "table"` (stage H4): a species too slow to follow the flamelets, carried by a `[scalars]` entry of its own, `{ NO = "nitric_oxide" }`; the table must hold its production and destruction (`[table] transported_species`). The scalar's source is the table's production plus its destruction scaled by the ratio of the carried to the table's mass fraction, S = ω̃⁺/ρ̄ + (ω̃⁻/ρ̄) Y/Ỹ_table (Ihme & Pitsch 2008; the destruction implicit in Y), its diffusivity that of Z; its rows store ρY like those of Z and C. The field of the scalar is the carried mass fraction, `Y_<species>` the table's |
+| `chemistry.karlovitz` | `interaction = "table"` with a premixed table that has a stretch axis (`[table] karlovitz`, stage H5): the Karlovitz number Ka = a δ_L/S_L the cells read it at. A number reads the whole flow at one stretch (a fixed-strain manifold); `"turbulent"` gives each cell the stretch of its turbulence by the intermittent turbulent net flame stretch model (ITNFS, Meneveau & Poinsot 1991), K_t = Γ_K ε/k, over S_L/δ_L of the unstretched flamelet at its mixture fraction; eddies smaller than about 0.4 δ_L do not strain the flame. Default Ka = 0 (the unstretched flamelets). The field `karlovitz` shows it. CHM001 without a stretch axis, with a diffusion table, or `"turbulent"` without a turbulence model |
+| `chemistry.progress_source` | `interaction = "table"`, premixed table and a turbulence model (stage H5): the source of the progress variable C. `"table"` (default) reads the flamelets' source; `"flame-speed"` takes the turbulent flame speed closure of Zimont (2000), ω̇_C = ρ_u S_T \|∇c̃\| (C_b − C_u), with c̃ the progress normalised between its fresh and burnt bounds at the cell's Z and ρ_u the density of the fresh mixture there. The heat of the closure is that of the flamelets' formation enthalpies per unit of C. The field `turbulent_flame_speed` shows S_T. CHM001 with a diffusion table or without a turbulence model |
+| `chemistry.turbulent_flame_speed.a`, `.laminar_speed` | `progress_source = "flame-speed"`: S_T = A u'^¾ S_L^½ α_u^−¼ l_t^¼ with u' = (2k/3)^½, l_t = 0.37 u'³/ε and α_u = λ/(ρ c_p) of the fresh mixture; `a` (default 0.52, Zimont 2000) and the laminar speed: `"unstretched"` (default, S_L of the unstretched flamelet at the cell's Z) or `"leading-point"` (the largest consumption speed of the stretched flamelets at that Z, S_L,max, Lipatnikov & Chomiak 2005; needs a stretch axis): a lean hydrogen flame burns faster when stretched, which S_L alone misses ([recipe hydrogen-lean-premixed-h5](../recipes/species.md#hydrogen-lean-premixed-h5)) |
 
 With `[run] backend = "cuda"` the cells are integrated on the GPU (PTX
 entry `chemistry_react`, the same body as the CPU threads). The log has a
@@ -688,6 +731,33 @@ fluid region, or `fluid`) and one of `power` (W over the region, spread by
 volume; a number or an expression of t) and `power_density` (W/m³, a
 number or an expression of x, y, z, t), added to `[energy] source`
 (ENE008).
+
+<a id="volume-sources"></a>
+**Volume sources** (step 35, BFB-4a; [gallery 406h](../gallery/energy.md#volume-sources),
+[recipe 406h](../recipes/energy.md#volume-sources)). Each `[[sources]]`
+table puts mass, species, scalars, heat and momentum into a set of cells
+of the fluid; every part is a `volume sources` row of the ledger and of
+the first law, and `result.json` `sources` reports each source.
+
+| Key | Meaning |
+|---|---|
+| `name` | unique name (SRC001) |
+| `zone`, `box` | the cells: a zone of the mesh, the cells whose centroid lies in `box = { lower, upper }`, or both; no cell: SRC004 |
+| `profile` | weight per cell besides its volume, a number or an expression of x, y, z, ≥ 0 (default 1) |
+| `mass` | kg/s over the cells, a number or an expression of t; negative takes gas out at the state of its cells |
+| `temperature` | K, the temperature of the mass put in: it brings h_s(T, Y) (needed with `[energy]`) |
+| `composition` | `mass_fractions` or `mole_fractions` of the mass put in (needed with `[species]`; numbers) |
+| `velocity` | m/s, the velocity of the mass put in (default at rest) |
+| `scalars` | `{ name = value }`, the passive scalars of the mass put in (default 0) |
+| `power` | W over the cells, a number or an expression of t |
+| `conductance`, `ambient` | a heat exchange G (T_amb − T), G in W/K over the cells, implicit |
+| `force` | N over the cells |
+| `drag` | a linear drag −β u, β in kg/s over the cells, implicit |
+
+Mass taken out must not have `temperature`, `composition`, `velocity` or
+`scalars`; a table with nothing to put in is refused (SRC002). Refused
+with ranks, regions, VOF, two-fluid, the all-speed form, the coupled
+algorithm and a moving mesh (SRC003).
 
 Regions with different viscosities give a viscosity per face, the harmonic
 mean across a zone boundary.

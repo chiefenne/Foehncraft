@@ -32,6 +32,12 @@
 //!   log F_c/(1 + ((log P_r + c)/(n − 0.14 (log P_r + c)))²), c = −0.4 −
 //!   0.67 log F_c, n = 0.75 − 1.27 log F_c, F_c = (1 − a) exp(−T/T₃) +
 //!   a exp(−T/T₁) + exp(−T₂/T);
+//! - pressure-dependent reactions (the PLOG form of CHEMKIN, stage H0)
+//!   give k at a list of pressures P_i, each a sum of modified Arrhenius
+//!   terms, and interpolate ln k linearly in ln P between the two
+//!   neighbours of the local pressure P = C_tot R T; outside the list the
+//!   end value holds (Kee, Rupley, Meeks & Miller, CHEMKIN-III manual,
+//!   1996, section 3.5.3);
 //! - reversible reactions take k_r = k_f/K_c with K_c = K_p (p°/(R T))^Δν
 //!   and ln K_p = −Σ ν_k g_k°/(R T) from the NASA-7 polynomials (Kee,
 //!   Coltrin & Glarborg 2003, chapter 9).
@@ -93,12 +99,27 @@ pub const THREE_BODY: u32 = 1;
 pub const LINDEMANN: u32 = 2;
 /// A fall-off reaction with the Troe broadening.
 pub const TROE: u32 = 3;
+/// A pressure-dependent reaction (PLOG): ln k interpolated in ln P.
+pub const PLOG: u32 = 4;
+
+/// One rate of a pressure-dependent reaction ([`PLOG`]): the modified
+/// Arrhenius term A T^b exp(−T_a/T) at the pressure exp(`ln_p`). Terms of
+/// one pressure follow each other and are summed.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Plog {
+    /// ln of the pressure (Pa).
+    pub ln_p: f64,
+    /// A (SI units: m, mol, s), b, T_a (K).
+    pub rate: [f64; 3],
+}
 
 /// One reaction of a mechanism, flat (`repr(C)`, for the GPU as well).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Reaction {
-    /// [`ELEMENTARY`], [`THREE_BODY`], [`LINDEMANN`] or [`TROE`].
+    /// [`ELEMENTARY`], [`THREE_BODY`], [`LINDEMANN`], [`TROE`] or
+    /// [`PLOG`].
     pub kind: u32,
     /// 1: reversible with k_r = k_f/K_c; 0: forward only.
     pub reversible: u32,
@@ -117,6 +138,10 @@ pub struct Reaction {
     pub troe: [f64; 4],
     /// 1 when the Troe form has its fourth parameter T₂.
     pub has_t2: u32,
+    /// The range of the rates of a [`PLOG`] reaction in the PLOG array,
+    /// sorted by pressure (its \[M\] is the total concentration: default
+    /// efficiency 1, none listed).
+    pub plog: [u32; 2],
 }
 
 /// One species of a reaction.
@@ -154,6 +179,8 @@ pub struct Program<'a> {
     pub terms: &'a [Term],
     /// The third-body efficiencies of all reactions.
     pub efficiencies: &'a [Efficiency],
+    /// The rates of the pressure-dependent reactions.
+    pub plogs: &'a [Plog],
 }
 
 impl Program<'_> {
@@ -231,9 +258,13 @@ fn arrhenius(r: &[f64; 3], t: f64, ln_t: f64) -> (f64, f64) {
 
 /// The forward rate coefficient of reaction `rx` with its derivatives
 /// (k, ∂k/∂T, ∂k/∂\[M\]) at the third-body concentration `m` (the factor
-/// \[M\] of a three-body reaction included).
+/// \[M\] of a three-body reaction included; for [`PLOG`] \[M\] is the
+/// total concentration, P = \[M\] R T).
 #[inline(always)]
-fn forward(rx: &Reaction, t: f64, ln_t: f64, m: f64) -> (f64, f64, f64) {
+fn forward(rx: &Reaction, plogs: &[Plog], t: f64, ln_t: f64, m: f64) -> (f64, f64, f64) {
+    if rx.kind == PLOG {
+        return pressure_dependent(&plogs[rx.plog[0] as usize..rx.plog[1] as usize], t, ln_t, m);
+    }
     let (k, dl) = arrhenius(&rx.rate, t, ln_t);
     match rx.kind {
         THREE_BODY => (k * m, k * m * dl, k),
@@ -258,6 +289,67 @@ fn forward(rx: &Reaction, t: f64, ln_t: f64, m: f64) -> (f64, f64, f64) {
             (kf, dt, dm)
         }
         _ => (k, k * dl, 0.0),
+    }
+}
+
+/// The rate of one pressure of a [`PLOG`] list starting at `rates[i]`:
+/// (k, d ln k/dT, the index after its terms).
+#[inline(always)]
+fn plog_level(rates: &[Plog], i: usize, t: f64, ln_t: f64) -> (f64, f64, usize) {
+    let lp = rates[i].ln_p;
+    let mut k = 0.0;
+    let mut dk = 0.0;
+    let mut j = i;
+    while j < rates.len() && rates[j].ln_p == lp {
+        let (kj, dlj) = arrhenius(&rates[j].rate, t, ln_t);
+        k += kj;
+        dk += kj * dlj;
+        j += 1;
+    }
+    let dl = if k != 0.0 { dk / k } else { 0.0 };
+    (k, dl, j)
+}
+
+/// k of a [`PLOG`] reaction with (k, ∂k/∂T, ∂k/∂\[M\]) at fixed
+/// concentrations, P = \[M\] R T: ln k linear in ln P between the two
+/// pressures around P, the end value outside the list.
+#[inline(always)]
+fn pressure_dependent(rates: &[Plog], t: f64, ln_t: f64, m: f64) -> (f64, f64, f64) {
+    if rates.is_empty() || !(m > 0.0) {
+        return (0.0, 0.0, 0.0);
+    }
+    let lnp = math::ln(m * R * t);
+    // the first pressure
+    let (mut k1, mut dl1, mut next) = plog_level(rates, 0, t, ln_t);
+    let mut lp1 = rates[0].ln_p;
+    if lnp <= lp1 || next >= rates.len() {
+        // below the first pressure, or a single pressure: its rate
+        return (k1, k1 * dl1, 0.0);
+    }
+    loop {
+        let lp2 = rates[next].ln_p;
+        let (k2, dl2, after) = plog_level(rates, next, t, ln_t);
+        if lnp <= lp2 {
+            if !(k1 > 0.0) || !(k2 > 0.0) {
+                // a sum that is not positive has no logarithm
+                let w = (lnp - lp1) / (lp2 - lp1);
+                let k = (1.0 - w) * k1 + w * k2;
+                return (k, (1.0 - w) * k1 * dl1 + w * k2 * dl2, 0.0);
+            }
+            let s = (math::ln(k2) - math::ln(k1)) / (lp2 - lp1);
+            let w = (lnp - lp1) / (lp2 - lp1);
+            let k = math::exp((1.0 - w) * math::ln(k1) + w * math::ln(k2));
+            let dl = (1.0 - w) * dl1 + w * dl2 + s / t;
+            return (k, k * dl, k * s / m);
+        }
+        if after >= rates.len() {
+            // above the last pressure
+            return (k2, k2 * dl2, 0.0);
+        }
+        k1 = k2;
+        dl1 = dl2;
+        lp1 = lp2;
+        next = after;
     }
 }
 
@@ -380,7 +472,7 @@ pub fn rates(
                 m += (e.value - rx.default_efficiency) * c[e.species as usize];
             }
         }
-        let (kf, dkf_dt, dkf_dm) = forward(rx, t, ln_t, m);
+        let (kf, dkf_dt, dkf_dm) = forward(rx, prog.plogs, t, ln_t, m);
         let (inv_kc, dlnkc) = if rx.reversible == 1 {
             let (lk, dlk) = equilibrium(prog, rx, t, grt, hrt);
             (math::exp((-lk).max(-700.0).min(700.0)), dlk)
@@ -461,6 +553,82 @@ pub fn rates(
             }
         }
     }
+}
+
+/// The production and the destruction of species `k` (mol/(m³ s)) in the
+/// mixture with the concentrations `c` (mol/m³) at the temperature `t`:
+/// the sums of ν_k q_r over the reactions whose net rate q_r makes k and
+/// over those whose net rate uses it up (≤ 0). Their sum is ω̇_k of
+/// [`rates`] (stage H4: the source of a slow species such as NO split for
+/// its own transport equation, Ihme & Pitsch 2008). `work` holds
+/// [`rates_work_len`] values.
+pub fn production_split(
+    prog: &Program,
+    t: f64,
+    c: &[f64],
+    k: usize,
+    work: &mut [f64],
+) -> (f64, f64) {
+    let n = prog.n();
+    let (grt, rest) = work.split_at_mut(n);
+    let (hrt, _) = rest.split_at_mut(n);
+    let ln_t = math::ln(t);
+    let mut ctot = 0.0;
+    for j in 0..n {
+        let h = prog.species[j].h_over_rt(t);
+        hrt[j] = h;
+        grt[j] = h - prog.species[j].s_over_r(t);
+        ctot += c[j];
+    }
+    let eps = 1e-12 * ctot.abs().max(1e-300);
+    let (mut made, mut used) = (0.0, 0.0);
+    for rx in prog.reactions {
+        let (t0, t1) = (rx.terms[0] as usize, rx.terms[1] as usize);
+        let mut nu = 0.0;
+        for tm in &prog.terms[t0..t1] {
+            if tm.species as usize == k {
+                nu += tm.product - tm.reactant;
+            }
+        }
+        if nu == 0.0 {
+            continue;
+        }
+        let third = rx.kind != ELEMENTARY;
+        let mut m = 0.0;
+        if third {
+            m = rx.default_efficiency * ctot;
+            for e in &prog.efficiencies[rx.efficiencies[0] as usize..rx.efficiencies[1] as usize] {
+                m += (e.value - rx.default_efficiency) * c[e.species as usize];
+            }
+        }
+        let (kf, _, _) = forward(rx, prog.plogs, t, ln_t, m);
+        let inv_kc = if rx.reversible == 1 {
+            let (lk, _) = equilibrium(prog, rx, t, grt, hrt);
+            math::exp((-lk).max(-700.0).min(700.0))
+        } else {
+            0.0
+        };
+        let kr = kf * inv_kc;
+        let mut pf = 1.0;
+        let mut pr = 1.0;
+        for tm in &prog.terms[t0..t1] {
+            let ck = c[tm.species as usize];
+            pf *= phi(ck, tm.order, eps).0;
+            if rx.reversible == 1 {
+                pr *= phi(ck, tm.order - tm.reactant + tm.product, eps).0;
+            }
+        }
+        if rx.reversible == 0 {
+            pr = 0.0;
+        }
+        let r = nu * (kf * pf - kr * pr);
+        if r > 0.0 {
+            made += r;
+        } else {
+            used += r;
+        }
+    }
+    (made, used)
 }
 
 /// The density (kg/m³) and the concentrations (mol/m³) of the mass
@@ -735,6 +903,23 @@ pub fn integrate(
     set: &Settings,
     work: &mut [f64],
 ) -> Stats {
+    integrate_forced(prog, p, z, dt, set, None, work)
+}
+
+/// [`integrate`] with a constant rate added to the right-hand side,
+/// dz/dt = f(z) + `forcing` (N + 1 values, the mass fractions and the
+/// temperature): the transport of the balanced splitting of a reacting
+/// flow (Speth et al. 2013). The Jacobian is that of f; without `forcing`
+/// the arithmetic is that of [`integrate`], bit for bit.
+pub fn integrate_forced(
+    prog: &Program,
+    p: f64,
+    z: &mut [f64],
+    dt: f64,
+    set: &Settings,
+    forcing: Option<&[f64]>,
+    work: &mut [f64],
+) -> Stats {
     let n = prog.n();
     let nz = n + 1;
     let (jac, rest) = work.split_at_mut(nz * nz);
@@ -767,6 +952,11 @@ pub fn integrate(
             st.status = 2;
             return st;
         }
+        if let Some(c) = forcing {
+            for i in 0..nz {
+                f0[i] += c[i];
+            }
+        }
         loop {
             // the matrix I/(γh) − J
             let d = 1.0 / (GAMMA * h);
@@ -793,6 +983,11 @@ pub fn integrate(
                     zt[i] = z[i] + A31 * k1[i] + A32 * k2[i];
                 }
                 good = reactor_rhs(prog, p, zt, ft, None, rw);
+                if good && let Some(c) = forcing {
+                    for i in 0..nz {
+                        ft[i] += c[i];
+                    }
+                }
                 if good {
                     for i in 0..nz {
                         k3[i] = ft[i] + (C31 * k1[i] + C32 * k2[i]) / h;
@@ -803,6 +998,11 @@ pub fn integrate(
                         zt[i] = z[i] + A41 * k1[i] + A42 * k2[i] + A43 * k3[i];
                     }
                     good = reactor_rhs(prog, p, zt, ft, None, rw);
+                    if good && let Some(c) = forcing {
+                        for i in 0..nz {
+                            ft[i] += c[i];
+                        }
+                    }
                 }
                 if good {
                     for i in 0..nz {
@@ -871,16 +1071,38 @@ pub fn react_cell(
     min_temperature: f64,
     work: &mut [f64],
 ) -> Stats {
+    react_cell_forced(prog, p, z, dt, set, min_temperature, None, work)
+}
+
+/// [`react_cell`] with the constant rate `forcing` added to the reactor
+/// ([`integrate_forced`]): the balanced splitting of a laminar flame. With
+/// a forcing the mass fractions are not clipped at zero.
+#[allow(clippy::too_many_arguments)]
+pub fn react_cell_forced(
+    prog: &Program,
+    p: f64,
+    z: &mut [f64],
+    dt: f64,
+    set: &Settings,
+    min_temperature: f64,
+    forcing: Option<&[f64]>,
+    work: &mut [f64],
+) -> Stats {
     let n = prog.n();
     let t = z[n];
     if !(t >= min_temperature) || !(t > 0.0) {
         return Stats::default();
     }
-    for y in z[..n].iter_mut() {
-        *y = y.max(0.0);
+    // a forced reactor takes the mass fractions as they are: a species
+    // below zero (overdrawn by the forcing of an earlier step) is repaid
+    // by the reactions; the caller judges the end state
+    if forcing.is_none() {
+        for y in z[..n].iter_mut() {
+            *y = y.max(0.0);
+        }
     }
     let s = Settings { h0: 0.0, ..*set };
-    integrate(prog, p, z, dt, &s, work)
+    integrate_forced(prog, p, z, dt, &s, forcing, work)
 }
 
 /// The argument block of the PTX entry `chemistry_react` (one GPU thread
@@ -897,6 +1119,8 @@ pub struct ReactArgs {
     pub terms: Raw<Term>,
     /// Their third-body efficiencies.
     pub efficiencies: Raw<Efficiency>,
+    /// The rates of the pressure-dependent reactions.
+    pub plogs: Raw<Plog>,
     /// The integrator settings.
     pub settings: Settings,
     /// The pressure (Pa).
@@ -934,6 +1158,7 @@ pub unsafe fn react_entry(i: usize, a: &ReactArgs) {
             reactions: a.reactions.get(),
             terms: a.terms.get(),
             efficiencies: a.efficiencies.get(),
+            plogs: a.plogs.get(),
         };
         let nz = prog.n() + 1;
         let wl = work_len(prog.n());
@@ -952,6 +1177,55 @@ pub unsafe fn react_entry(i: usize, a: &ReactArgs) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pressure_dependent_rates_interpolate_in_ln_p() {
+        // two pressures, 1 bar and 10 bar; the second with two terms
+        let (p1, p2) = (1e5f64, 1e6f64);
+        let rates = [
+            Plog {
+                ln_p: math::ln(p1),
+                rate: [2.0e3, 0.5, 1000.0],
+            },
+            Plog {
+                ln_p: math::ln(p2),
+                rate: [1.0e4, 0.0, 800.0],
+            },
+            Plog {
+                ln_p: math::ln(p2),
+                rate: [5.0e2, 1.0, 1500.0],
+            },
+        ];
+        let t = 1300.0f64;
+        let lt = math::ln(t);
+        let k1 = arrhenius(&rates[0].rate, t, lt).0;
+        let k2 = arrhenius(&rates[1].rate, t, lt).0 + arrhenius(&rates[2].rate, t, lt).0;
+        let m_of = |p: f64| p / (R * t);
+        // at the listed pressures: their rates (a sum at the second)
+        let (k, _, _) = pressure_dependent(&rates, t, lt, m_of(p1));
+        assert!((k / k1 - 1.0).abs() < 1e-12, "{k} {k1}");
+        let (k, _, _) = pressure_dependent(&rates, t, lt, m_of(p2));
+        assert!((k / k2 - 1.0).abs() < 1e-12, "{k} {k2}");
+        // between: ln k linear in ln P (at √(p1 p2) the geometric mean)
+        let (k, _, _) = pressure_dependent(&rates, t, lt, m_of((p1 * p2).sqrt()));
+        assert!((k / (k1 * k2).sqrt() - 1.0).abs() < 1e-12, "{k}");
+        // outside: the end values, with no pressure slope
+        let (k, _, dm) = pressure_dependent(&rates, t, lt, m_of(1e3));
+        assert!((k / k1 - 1.0).abs() < 1e-12 && dm == 0.0);
+        let (k, _, dm) = pressure_dependent(&rates, t, lt, m_of(1e8));
+        assert!((k / k2 - 1.0).abs() < 1e-12 && dm == 0.0);
+        // the derivatives against central differences at 3 bar
+        let m = m_of(3e5);
+        let (_, dt, dm) = pressure_dependent(&rates, t, lt, m);
+        let h = 1e-3;
+        let kt = |tt: f64| pressure_dependent(&rates, tt, math::ln(tt), m).0;
+        let fd_t = (kt(t + h) - kt(t - h)) / (2.0 * h);
+        assert!((dt / fd_t - 1.0).abs() < 1e-6, "{dt} {fd_t}");
+        let hm = 1e-6 * m;
+        let km = |mm: f64| pressure_dependent(&rates, t, lt, mm).0;
+        let fd_m = (km(m + hm) - km(m - hm)) / (2.0 * hm);
+        assert!((dm / fd_m - 1.0).abs() < 1e-6, "{dm} {fd_m}");
+    }
 
     #[test]
     fn phi_is_smooth_below_order_one() {
@@ -1016,6 +1290,7 @@ mod tests {
             low: [0.0; 3],
             troe: [0.0; 4],
             has_t2: 0,
+            plog: [0, 0],
         }];
         let terms = [
             Term {
@@ -1036,6 +1311,7 @@ mod tests {
             reactions: &reactions,
             terms: &terms,
             efficiencies: &[],
+            plogs: &[],
         };
         let mut work = [0.0; work_len(2)];
         let fixed = Settings {
@@ -1080,6 +1356,126 @@ mod tests {
         assert!((z[0] / math::exp(-5.0) - 1.0).abs() < 1e-6, "{}", z[0]);
     }
 
+    /// A forced reactor (balanced splitting) follows dY/dt = R + c: for
+    /// A → B at rate k with a constant c it reaches the exact
+    /// Y_A = c/k + (Y_0 − c/k) e^{−kt}, also from a start below zero, and
+    /// a forcing that balances the rate at the start keeps the state
+    /// where it is.
+    #[test]
+    fn a_forced_reactor_follows_the_rate_plus_the_forcing() {
+        let sp = Species {
+            molar_mass: 0.028,
+            t_range: [200.0, 1000.0, 3500.0],
+            low: [3.5, 0.0, 0.0, 0.0, 0.0, -1000.0, 3.0],
+            high: [3.5, 0.0, 0.0, 0.0, 0.0, -1000.0, 3.0],
+            well_depth: 100.0,
+            diameter: 3.6,
+            dipole: 0.0,
+            geometry: 1,
+        };
+        let species = [sp, sp];
+        let reactions = [Reaction {
+            kind: ELEMENTARY,
+            reversible: 0,
+            terms: [0, 2],
+            efficiencies: [0, 0],
+            default_efficiency: 0.0,
+            rate: [10.0, 0.0, 0.0],
+            low: [0.0; 3],
+            troe: [0.0; 4],
+            has_t2: 0,
+            plog: [0, 0],
+        }];
+        let terms = [
+            Term {
+                species: 0,
+                reactant: 1.0,
+                product: 0.0,
+                order: 1.0,
+            },
+            Term {
+                species: 1,
+                reactant: 0.0,
+                product: 1.0,
+                order: 0.0,
+            },
+        ];
+        let prog = Program {
+            species: &species,
+            reactions: &reactions,
+            terms: &terms,
+            efficiencies: &[],
+            plogs: &[],
+        };
+        let mut work = [0.0; work_len(2)];
+        let set = Settings {
+            rtol: 1e-9,
+            atol: 1e-14,
+            ..Default::default()
+        };
+        // c = 2 1/s into A, out of B; k = 10 1/s
+        let mut z = [1.0, 0.0, 1000.0];
+        let st = react_cell_forced(
+            &prog,
+            1e5,
+            &mut z,
+            0.5,
+            &set,
+            0.0,
+            Some(&[2.0, -2.0, 0.0]),
+            &mut work,
+        );
+        assert_eq!(st.status, 0);
+        let exact = 0.2 + 0.8 * math::exp(-5.0);
+        assert!((z[0] / exact - 1.0).abs() < 1e-6, "{} {exact}", z[0]);
+        assert!((z[0] + z[1] - 1.0).abs() < 1e-12);
+        assert!((z[2] - 1000.0).abs() < 1e-9);
+        // c = −R at the start: the state stays
+        let mut z = [0.3, 0.7, 1000.0];
+        let st = react_cell_forced(
+            &prog,
+            1e5,
+            &mut z,
+            0.5,
+            &set,
+            0.0,
+            Some(&[3.0, -3.0, 0.0]),
+            &mut work,
+        );
+        assert_eq!(st.status, 0);
+        assert!(
+            (z[0] - 0.3).abs() < 1e-12 && (z[1] - 0.7).abs() < 1e-12,
+            "{z:?}"
+        );
+        // a forced reactor starts from the state as it is: a species below
+        // zero (overdrawn by the forcing of an earlier step) is repaid by
+        // the reaction, here the exact solution from Y_0 = −0.1
+        let mut z = [-0.1, 1.1, 1000.0];
+        let st = react_cell_forced(
+            &prog,
+            1e5,
+            &mut z,
+            0.5,
+            &set,
+            0.0,
+            Some(&[2.0, -2.0, 0.0]),
+            &mut work,
+        );
+        assert_eq!(st.status, 0);
+        let exact = 0.2 - 0.3 * math::exp(-5.0);
+        assert!((z[0] / exact - 1.0).abs() < 1e-6, "{} {exact}", z[0]);
+        assert!((z[0] + z[1] - 1.0).abs() < 1e-12);
+        // the reactor alone clips it at zero before the step
+        let mut z = [-0.1, 1.1, 1000.0];
+        react_cell(&prog, 1e5, &mut z, 0.5, &set, 0.0, &mut work);
+        assert!(z[0].abs() < 1e-14, "{}", z[0]);
+        // no forcing: the reactor alone, the bits of react_cell
+        let (mut a, mut b) = ([0.3, 0.7, 1000.0], [0.3, 0.7, 1000.0]);
+        react_cell_forced(&prog, 1e5, &mut a, 0.5, &set, 0.0, None, &mut work);
+        react_cell(&prog, 1e5, &mut b, 0.5, &set, 0.0, &mut work);
+        assert_eq!(a.map(f64::to_bits), b.map(f64::to_bits));
+    }
+
     /// The argument block and the rows of the PTX entry give the bits of
     /// the per-cell body (the data path of the GPU, run on the CPU).
     #[test]
@@ -1106,6 +1502,7 @@ mod tests {
             low: [0.0; 3],
             troe: [0.0; 4],
             has_t2: 0,
+            plog: [0, 0],
         }];
         let terms = [
             Term {
@@ -1126,6 +1523,7 @@ mod tests {
             reactions: &reactions,
             terms: &terms,
             efficiencies: &[],
+            plogs: &[],
         };
         let (nc, nz, wl) = (6, 3, work_len(2));
         let mut start = [0.0; 18];
@@ -1156,6 +1554,7 @@ mod tests {
             reactions: Raw::new(reactions.as_ptr() as u64, 1),
             terms: Raw::new(terms.as_ptr() as u64, 2),
             efficiencies: Raw::EMPTY,
+            plogs: Raw::EMPTY,
             settings: set,
             pressure: p,
             dt,

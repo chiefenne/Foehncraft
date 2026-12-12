@@ -1,0 +1,27 @@
+# A freely propagating stoichiometric hydrogen-air flame (stage H2): the
+# one-dimensional flamelet solver with the H2/O2 part of the Lund NH3 model
+# (konnov-h2, 11 species, CC BY 4.0), mixture-averaged diffusion and the
+# thermal diffusion of H and H2 (Soret).
+#
+#   cargo run --release -p foehncraft-cli -- chemistry flamelet examples/cases/chemistry/flamelet_hydrogen_air_konnov.toml
+#
+# 298 K, 1 atm, phi = 1. Measured: 2.11 +- 0.11 m/s (the experimental
+# target fls_H2_1_5 of FFCM-2, Stanford, the mean of the measurements at
+# phi = 1.0, 298 K, 1 atm). The same flame in the cells of the 3D code
+# (stage H0, flame_hydrogen_air_konnov.toml) burns at 2.093 m/s.
+
+[flamelet]
+mechanism = "konnov-h2"
+kind = "free"
+pressure = 101325.0
+temperature = 298.0
+equivalence_ratio = 1.0
+fuel = { H2 = 1.0 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+width = 0.02
+speed_guess = 2.0
+soret = true
+
+[flamelet.check]
+flame_speed = [2.0, 2.22]
+element_drift = 1e-6

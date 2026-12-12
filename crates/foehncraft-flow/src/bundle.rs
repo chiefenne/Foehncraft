@@ -857,6 +857,184 @@ pub struct Transfer {
     pub centroids: Vec<[f64; 3]>,
 }
 
+/// What a transfer file must agree with: the event of a bundle, or
+/// nothing beyond the format for a file of its own (`[initial.from]`,
+/// step 33, stage AS9b).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TransferWanted<'a> {
+    /// The number the transfer takes (the event of a bundle).
+    pub event: usize,
+    /// The format version of the bundle.
+    pub version: Option<&'a str>,
+    /// The epochs the file must lead from and to.
+    pub epochs: Option<(usize, usize)>,
+    /// The cells of the two meshes, where known.
+    pub cells: Option<(Option<u64>, Option<u64>)>,
+    /// The angle of the event.
+    pub theta: Option<f64>,
+}
+
+/// Reads a transfer file (`koflcraft.motion-transfer`, MOVE section 6):
+/// the overlap volumes and centroids between the cells of two meshes, in
+/// the cell numbers of their files (`CellData/OriginalCellIds`), checked
+/// against `want`; every error goes through `fail`.
+#[cfg(feature = "hdf5")]
+pub fn read_transfer_file(
+    path: &Path,
+    want: &TransferWanted<'_>,
+    fail: &dyn Fn(String) -> anyhow::Error,
+) -> Result<Transfer> {
+    use hdf5_metno as h5;
+    let at = |msg: String| fail(format!("{}: {msg}", path.display()));
+    let len = std::fs::metadata(path)
+        .map_err(|x| at(format!("{x}")))?
+        .len() as usize;
+    let file = foehncraft_mesh::vtkhdf::hdf5_file()
+        .open(path)
+        .map_err(|x| at(format!("no HDF5 file ({x})")))?;
+    let text = |name: &str| -> Result<String> {
+        use h5::types::{FixedAscii, FixedUnicode, TypeDescriptor as T};
+        use h5::types::{VarLenAscii, VarLenUnicode};
+        let a = file
+            .attr(name)
+            .map_err(|_| at(format!("no attribute `{name}`")))?;
+        let d = a
+            .dtype()
+            .and_then(|t| t.to_descriptor())
+            .map_err(|x| at(format!("attribute `{name}`: {x}")))?;
+        let bad = |x: h5::Error| at(format!("attribute `{name}`: {x}"));
+        let v = match d {
+            T::FixedAscii(n) if n <= 256 => a
+                .read_raw::<FixedAscii<256>>()
+                .map_err(bad)?
+                .first()
+                .map(|s| s.as_str().to_string()),
+            T::FixedUnicode(n) if n <= 256 => a
+                .read_raw::<FixedUnicode<256>>()
+                .map_err(bad)?
+                .first()
+                .map(|s| s.as_str().to_string()),
+            T::VarLenAscii => a
+                .read_raw::<VarLenAscii>()
+                .map_err(bad)?
+                .first()
+                .map(|s| s.as_str().to_string()),
+            T::VarLenUnicode => a
+                .read_raw::<VarLenUnicode>()
+                .map_err(bad)?
+                .first()
+                .map(|s| s.as_str().to_string()),
+            _ => None,
+        };
+        v.map(|s| s.trim_end_matches('\0').to_string())
+            .ok_or_else(|| at(format!("attribute `{name}` is no text")))
+    };
+    let int = |name: &str| -> Result<i64> {
+        file.attr(name)
+            .and_then(|a| a.read_raw::<i64>())
+            .ok()
+            .and_then(|v| v.first().copied())
+            .ok_or_else(|| at(format!("no whole-number attribute `{name}`")))
+    };
+    let format = text("format")?;
+    if format != TRANSFER_FORMAT {
+        return Err(at(format!(
+            "format `{format}`: this solver reads `{TRANSFER_FORMAT}`"
+        )));
+    }
+    let version = text("format_version")?;
+    if want.version.is_some_and(|v| v != version) {
+        return Err(at(format!(
+            "format version {version}, the bundle has {}",
+            want.version.unwrap_or_default()
+        )));
+    }
+    let (from, to) = (int("from_epoch")?, int("to_epoch")?);
+    if let Some((ef, et)) = want.epochs
+        && (from != ef as i64 || to != et as i64)
+    {
+        return Err(at(format!(
+            "the file leads from epoch {from} to epoch {to}, the event from {ef} to {et}"
+        )));
+    }
+    let count = |name: &str, epoch: i64, cells: Option<u64>| -> Result<usize> {
+        let n = int(name)?;
+        if n <= 0 || cells.is_some_and(|w| w != n as u64) {
+            return Err(at(format!(
+                "`{name}` = {n}, epoch {epoch} has {} cells",
+                cells.map_or("an unknown number of".to_string(), |w| w.to_string())
+            )));
+        }
+        Ok(n as usize)
+    };
+    let (fc, tc) = want.cells.unwrap_or((None, None));
+    let from_cells = count("from_cells", from, fc)?;
+    let to_cells = count("to_cells", to, tc)?;
+    // a data set with the number of entries it must have, checked
+    // against the size of the file before it is read
+    let open = |name: &str, entries: Option<usize>, width: usize| -> Result<h5::Dataset> {
+        let d = file
+            .dataset(name)
+            .map_err(|_| at(format!("no data set `{name}`")))?;
+        let shape = d.shape();
+        let n = d.size();
+        let ok = match width {
+            1 => shape.len() == 1,
+            w => shape.len() == 2 && shape[1] == w,
+        };
+        if !ok
+            || n.checked_mul(8).is_none_or(|b| b > len)
+            || entries.is_some_and(|e| e.checked_mul(width) != Some(n))
+        {
+            return Err(at(format!(
+                "data set `{name}` has the shape {shape:?}{}",
+                entries.map_or(String::new(), |e| format!(", expected {e} entries"))
+            )));
+        }
+        Ok(d)
+    };
+    let ints = |name: &str, entries: Option<usize>| -> Result<Vec<i64>> {
+        open(name, entries, 1)?
+            .read_raw::<i64>()
+            .map_err(|x| at(format!("data set `{name}`: {x}")))
+    };
+    let floats = |name: &str, entries: Option<usize>, width: usize| -> Result<Vec<f64>> {
+        open(name, entries, width)?
+            .read_raw::<f64>()
+            .map_err(|x| at(format!("data set `{name}`: {x}")))
+    };
+    let theta = floats("theta", Some(1), 1)?[0];
+    if let Some(et) = want.theta
+        && !((theta - et).abs() <= ANGLE_TOLERANCE)
+    {
+        return Err(at(format!(
+            "the file is for the angle {theta} degrees, the event is at {et}"
+        )));
+    }
+    let identity = ints("cells/identity", Some(to_cells))?;
+    let rows = ints("cells/rows", None)?;
+    let offsets = ints("cells/offsets", Some(rows.len() + 1))?;
+    let columns = ints("cells/columns", None)?;
+    let pairs = columns.len();
+    let volumes = floats("cells/volumes", Some(pairs), 1)?;
+    let flat = floats("cells/centroids", Some(pairs), 3)?;
+    let centroids: Vec<[f64; 3]> = flat.as_chunks::<3>().0.to_vec();
+    let t = Transfer {
+        event: want.event,
+        theta,
+        from_cells,
+        to_cells,
+        identity,
+        rows,
+        offsets,
+        columns,
+        volumes,
+        centroids,
+    };
+    t.check().map_err(at)?;
+    Ok(t)
+}
+
 impl Transfer {
     /// The rules of the format that need no mesh: every new cell is an
     /// identity cell or has a row, never both; the rows rise; every row
@@ -1602,7 +1780,6 @@ impl Bundle {
     /// the bundle (`CellData/OriginalCellIds` of the epoch files).
     #[cfg(feature = "hdf5")]
     pub fn read_transfer(&self, ev: usize) -> Result<Transfer> {
-        use hdf5_metno as h5;
         let event = &self.index.events[ev];
         let fail = |msg: String| -> anyhow::Error {
             diag::err(
@@ -1620,153 +1797,17 @@ impl Bundle {
                 event.theta, event.from, event.to
             )));
         };
-        let path = self.dir.join(rel);
-        let at = |msg: String| fail(format!("{}: {msg}", path.display()));
-        let len = std::fs::metadata(&path)
-            .map_err(|x| at(format!("{x}")))?
-            .len() as usize;
-        let file = foehncraft_mesh::vtkhdf::hdf5_file()
-            .open(&path)
-            .map_err(|x| at(format!("no HDF5 file ({x})")))?;
-        let text = |name: &str| -> Result<String> {
-            use h5::types::{FixedAscii, FixedUnicode, TypeDescriptor as T};
-            use h5::types::{VarLenAscii, VarLenUnicode};
-            let a = file
-                .attr(name)
-                .map_err(|_| at(format!("no attribute `{name}`")))?;
-            let d = a
-                .dtype()
-                .and_then(|t| t.to_descriptor())
-                .map_err(|x| at(format!("attribute `{name}`: {x}")))?;
-            let bad = |x: h5::Error| at(format!("attribute `{name}`: {x}"));
-            let v = match d {
-                T::FixedAscii(n) if n <= 256 => a
-                    .read_raw::<FixedAscii<256>>()
-                    .map_err(bad)?
-                    .first()
-                    .map(|s| s.as_str().to_string()),
-                T::FixedUnicode(n) if n <= 256 => a
-                    .read_raw::<FixedUnicode<256>>()
-                    .map_err(bad)?
-                    .first()
-                    .map(|s| s.as_str().to_string()),
-                T::VarLenAscii => a
-                    .read_raw::<VarLenAscii>()
-                    .map_err(bad)?
-                    .first()
-                    .map(|s| s.as_str().to_string()),
-                T::VarLenUnicode => a
-                    .read_raw::<VarLenUnicode>()
-                    .map_err(bad)?
-                    .first()
-                    .map(|s| s.as_str().to_string()),
-                _ => None,
-            };
-            v.map(|s| s.trim_end_matches('\0').to_string())
-                .ok_or_else(|| at(format!("attribute `{name}` is no text")))
-        };
-        let int = |name: &str| -> Result<i64> {
-            file.attr(name)
-                .and_then(|a| a.read_raw::<i64>())
-                .ok()
-                .and_then(|v| v.first().copied())
-                .ok_or_else(|| at(format!("no whole-number attribute `{name}`")))
-        };
-        let format = text("format")?;
-        if format != TRANSFER_FORMAT {
-            return Err(at(format!(
-                "format `{format}`: this solver reads `{TRANSFER_FORMAT}`"
-            )));
-        }
-        let version = text("format_version")?;
-        if version != self.index.format_version {
-            return Err(at(format!(
-                "format version {version}, the bundle has {}",
-                self.index.format_version
-            )));
-        }
-        let (from, to) = (int("from_epoch")?, int("to_epoch")?);
-        if from != event.from as i64 || to != event.to as i64 {
-            return Err(at(format!(
-                "the file leads from epoch {from} to epoch {to}, the event from {} to {}",
-                event.from, event.to
-            )));
-        }
-        let count = |name: &str, epoch: usize| -> Result<usize> {
-            let n = int(name)?;
-            let want = self.index.epochs[epoch].cells;
-            if n <= 0 || want.is_some_and(|w| w != n as u64) {
-                return Err(at(format!(
-                    "`{name}` = {n}, epoch {epoch} has {} cells",
-                    want.map_or("an unknown number of".to_string(), |w| w.to_string())
-                )));
-            }
-            Ok(n as usize)
-        };
-        let from_cells = count("from_cells", event.from)?;
-        let to_cells = count("to_cells", event.to)?;
-        // a data set with the number of entries it must have, checked
-        // against the size of the file before it is read
-        let open = |name: &str, entries: Option<usize>, width: usize| -> Result<h5::Dataset> {
-            let d = file
-                .dataset(name)
-                .map_err(|_| at(format!("no data set `{name}`")))?;
-            let shape = d.shape();
-            let n = d.size();
-            let ok = match width {
-                1 => shape.len() == 1,
-                w => shape.len() == 2 && shape[1] == w,
-            };
-            if !ok
-                || n.checked_mul(8).is_none_or(|b| b > len)
-                || entries.is_some_and(|e| e.checked_mul(width) != Some(n))
-            {
-                return Err(at(format!(
-                    "data set `{name}` has the shape {shape:?}{}",
-                    entries.map_or(String::new(), |e| format!(", expected {e} entries"))
-                )));
-            }
-            Ok(d)
-        };
-        let ints = |name: &str, entries: Option<usize>| -> Result<Vec<i64>> {
-            open(name, entries, 1)?
-                .read_raw::<i64>()
-                .map_err(|x| at(format!("data set `{name}`: {x}")))
-        };
-        let floats = |name: &str, entries: Option<usize>, width: usize| -> Result<Vec<f64>> {
-            open(name, entries, width)?
-                .read_raw::<f64>()
-                .map_err(|x| at(format!("data set `{name}`: {x}")))
-        };
-        let theta = floats("theta", Some(1), 1)?[0];
-        if !((theta - event.theta).abs() <= ANGLE_TOLERANCE) {
-            return Err(at(format!(
-                "the file is for the angle {theta} degrees, the event is at {}",
-                event.theta
-            )));
-        }
-        let identity = ints("cells/identity", Some(to_cells))?;
-        let rows = ints("cells/rows", None)?;
-        let offsets = ints("cells/offsets", Some(rows.len() + 1))?;
-        let columns = ints("cells/columns", None)?;
-        let pairs = columns.len();
-        let volumes = floats("cells/volumes", Some(pairs), 1)?;
-        let flat = floats("cells/centroids", Some(pairs), 3)?;
-        let centroids: Vec<[f64; 3]> = flat.as_chunks::<3>().0.to_vec();
-        let t = Transfer {
+        let wanted = TransferWanted {
             event: ev,
-            theta,
-            from_cells,
-            to_cells,
-            identity,
-            rows,
-            offsets,
-            columns,
-            volumes,
-            centroids,
+            version: Some(&self.index.format_version),
+            epochs: Some((event.from, event.to)),
+            cells: Some((
+                self.index.epochs[event.from].cells,
+                self.index.epochs[event.to].cells,
+            )),
+            theta: Some(event.theta),
         };
-        t.check().map_err(at)?;
-        Ok(t)
+        read_transfer_file(&self.dir.join(rel), &wanted, &fail)
     }
 
     /// Without HDF5 no transfer file can be read.

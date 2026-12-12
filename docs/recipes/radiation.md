@@ -1,6 +1,6 @@
 # Thermal radiation
 
-Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field; with R1b (recipe 380) `[radiation]` couples it to the energy equation of a conjugate case. Recipe 383 computes line-by-line spectral references with the tool `radiation.lbl` (RA3); recipe 385 makes k-distribution tables, checks FSCK in a slab and fits our own WSGG coefficients from them; recipe 386 makes the SLW tables and checks SLW in a slab; recipe 387 makes FSCK and SLW look-up tables over temperatures and mole fractions.
+Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bundles (step 29, L15). In R1a the radiation is called from Rust on a prescribed temperature field; with R1b (recipe 380) `[radiation]` couples it to the energy equation of a conjugate case, and since BFB-3a (recipe 406r) of a case without solid regions. Recipe 383 computes line-by-line spectral references with the tool `radiation.lbl` (RA3); recipe 385 makes k-distribution tables, checks FSCK in a slab and fits our own WSGG coefficients from them; recipe 386 makes the SLW tables and checks SLW in a slab; recipe 387 makes FSCK and SLW look-up tables over temperatures and mole fractions.
 
 | # | Recipe |
 |---|---|
@@ -16,6 +16,9 @@ Part of the [Recipes](../recipes.md): thermal radiation by Monte Carlo energy bu
 | 387a | [Let a gas radiate by an FSCK or SLW look-up table in a conjugate case](#kdist-flow) |
 | 387f | [Build FSCK and SLW tables of real flue gas from HITEMP and use them in a flow](#kdist-hitemp) |
 | 393c | [Use spectral groups when a hot gas radiates through cold gas (multi-group FSCK)](#kdist-multigroup) |
+| 406r | [Let the gas of a case without solid regions radiate: walls with their emissivity and thermal condition](#radiation-single-fluid) |
+| 406s | [Let WSGG follow the local H₂O and CO₂ of every cell](#radiation-local-wsgg) |
+| 406t | [Let a reacting furnace radiate to its walls](#furnace-radiation) |
 
 ---
 
@@ -236,7 +239,8 @@ enclosure up to round-off.
 In a transient run, count the outer iterations of a step: an `interval`
 equal to them gives one call per step.
 
-**Limits.** Conjugate cases only (RAD001 without a solid region). Grey
+**Limits.** A case without solid regions radiates too (BFB-3a, recipe
+[406r](#radiation-single-fluid)). Grey
 gas and grey diffuse walls: no scattering, no band models (RA2 and later
 in the [advanced path](../assessments/radiation-advanced-models-path.md)).
 One rank, CPU threads (the GPU transport is not wired into the coupling
@@ -308,7 +312,12 @@ or accept the larger error. In the thermal account of the ledger, the rows
 `thermal radiation` per boundary show what radiation takes out through
 openings and into fixed-temperature walls; the volume row of the same name
 holds the rest (statistics of the mean and the linearised change since
-the last call).
+the last call). When the temperatures swing from one iteration to the
+next (a steady run of a swinging flame), that rest swings with them; its
+mean over the solves is `rest_mean` in `result.json` (W), against
+`out_mean`, what the walls and openings take out (406t). `conserve =
+true` scales the mean absorbed powers before every energy solve so that
+this rest is nil at the temperatures of the last solve (406t).
 
 **Choosing.** `error = 0.01` and `max_interval` of 50 to 200 solves suit
 most steady and frozen-flow runs. For a transient run with few outer
@@ -829,3 +838,189 @@ groups.
 `lbl_hitemp_slab.toml`, `lbl_hitemp_tables_groups.toml` (gallery 393c).
 
 [↑ back to top](#thermal-radiation)
+
+---
+
+<a id="radiation-single-fluid"></a>
+## 406r. Let the gas of a case without solid regions radiate: walls with their emissivity and thermal condition
+
+**When.** A furnace, a flue-gas pass or any hot gas whose walls you do not
+want to mesh as solids (D460, step 35 BFB-3a). The walls stay boundary
+conditions; `[radiation]` works on the flow's own mesh.
+
+```toml
+[energy]
+initial = 1000.0
+
+[radiation]
+regions = ["fluid"]                 # every cell of the gas
+bundles = 200000
+interval = 10
+average = 10
+emissivity = { ymin = 0.8 }         # every wall that bounds the gas
+surroundings = { xmin = 1500.0, xmax = 1100.0 }   # inlets and outlets
+
+[boundary.ymin.energy]              # any thermal condition of a wall
+heat_transfer_coefficient = 3333.3  # e.g. 12 mm steel, k = 40, to the water
+ambient_temperature = 600.0
+```
+
+**What each wall does.** The radiation a wall absorbs minus what it emits
+at its surface temperature is the net flux q. It enters the wall's own
+surface balance, linearised about the wall temperature of the last call
+(q = c − h_r T_w, h_r = 4 ε σ T*³):
+
+| Wall condition | Where the radiation goes |
+|---|---|
+| `temperature` | out of the domain through the wall (ledger row of the boundary) |
+| none (adiabatic) or `heat_flux` | into the gas by conduction; T_w rises until the surface balances (a re-radiating refractory) |
+| `heat_transfer_coefficient`, `ambient_temperature` | split between the gas and the outside by the surface balance k/d (T_w − T_P) + h (T_w − T_amb) = q |
+| a circuit (SF7c) | as a convection condition with h and T_amb of the circuit per face |
+
+Symmetry planes and wedges are mirrors; inlets and outlets are openings,
+black at `surroundings.<boundary>` (0 K without it). The steady stop waits
+for the radiation as in a conjugate case (`tolerance`, `balance`).
+
+**Check.** `result.json` → `radiation.walls` gives the net power per wall;
+`wall_<boundary>.csv` the wall temperature `temperature_wall`. The energy
+ledger books the wall's share in that wall's heat flow and the gas cells'
+share as `thermal radiation`; it closes as before.
+
+**Limits.** One rank; no moving or sliding mesh, no second phase
+(RAD001). For the local H₂O and CO₂ of a species case see recipe 406s.
+
+**The case** (gallery 406r): the flue-gas pass of 384a with its steel wall
+as a convection condition,
+
+```
+target/release/foehn flow examples/cases/flow/radiation_flue_gas_channel_walls.toml --out output/fg_walls
+python3 tools/check/radiation_single_fluid.py     # tests, both passes, the comparison and the pictures
+```
+
+[↑ back to top](#thermal-radiation)
+
+---
+
+<a id="radiation-local-wsgg"></a>
+## 406s. Let WSGG follow the local H₂O and CO₂ of every cell
+
+**When.** A case with `[species]` that carries H₂O and CO₂ (a reacting
+flow, staged air, recirculated flue gas): the radiation of each cell
+should follow its own composition (BFB-3c).
+
+```toml
+[species]
+names = ["H2O", "CO2", "N2"]        # H2O and/or CO2 among the names
+
+[radiation.gas]
+model = "wsgg"
+coefficients = "bordbar2014"        # the molar-ratio form; any WSGG set works
+composition = "local"               # leave out x_h2o and x_co2
+```
+
+**What it does.** Every radiation call takes the mole fractions of H₂O
+and CO₂ of each radiating cell from its mass fractions (x_k = (Y_k/W_k) /
+Σ Y_i/W_i). Each cell gets κ_j = K_j(M_r) p_a and its weights a_j(M_r, T)
+from its own molar ratio M_r = x_H₂O/x_CO₂; a wall takes the weights at its
+own temperature with the mixture of the gas cell in front of it. A cell
+without H₂O and CO₂ is transparent (κ = 0). `composition = "uniform"` (the
+default) keeps one composition for all cells and is unchanged to the bit.
+
+**Bounds and counters.** M_r is held in the range of the set (0.01 to 4
+for Bordbar 2014) and T in its temperatures; mass fractions outside [0, 1]
+are held. `result.json` → `radiation.spectral.local` gives the ranges of
+x_H₂O, x_CO₂ and M_r of the last call and the cells held (`ratio_held`,
+`temperature_held`, `fractions_held`, `transparent`, `ratio_held_total`).
+
+**Limits.** WSGG only (FSCK and SLW tables of the local composition follow
+RA4); the total pressure is `[radiation.gas] pressure`, one for all cells;
+no soot.
+
+**The case** (gallery 406s):
+
+```
+target/release/foehn flow examples/cases/flow/radiation_staged_channel_local_wsgg.toml --out output/staged_local
+python3 tools/check/radiation_local_wsgg.py   # tests, uniform bit for bit, local against mean, pictures
+```
+
+[↑ back to top](#thermal-radiation)
+
+<a id="furnace-radiation"></a>
+## 406t. Let a reacting furnace radiate to its walls
+
+**When.** A case with reacting flows whose walls take most of their heat
+by radiation: a furnace or a boiler, where the gas would stay far too hot
+without it (step 35, BFB-3).
+
+```toml
+[radiation]
+regions = ["fluid"]
+bundles = 200000
+interval = 10                       # a call every 10 iterations
+average = 10                        # the mean over at least 10 calls
+conserve = true                     # absorbed = emitted at every energy solve
+emissivity = { wall_left = 0.8, wall_right = 0.8 }   # every wall the gas sees
+# what each inlet and outlet opens to (black at that temperature):
+surroundings = { bed = 1123.15, air_left = 473.15, air_right = 473.15, exit = 773.15 }
+
+[radiation.gas]
+model = "wsgg"
+coefficients = "bordbar2014"
+composition = "local"               # the H2O and CO2 of every cell (recipe 406s)
+```
+
+**The walls.** A wall at a fixed temperature (`[boundary.<name>.energy]
+temperature`, a membrane wall) takes its radiation out of the domain; a
+convective, flux or adiabatic wall carries it in its own surface balance
+(recipe 406r). Give every wall the gas sees an emissivity, or the case
+stops with RAD001.
+
+**The openings.** Without `surroundings` an inlet or outlet looks into
+surroundings at 0 K and the gas loses its radiation there. A bed surface
+is a black opening at the bed temperature; an air slot at the air
+temperature; a furnace exit at the temperature of what lies behind it
+(here the tube banks of the next pass).
+
+**What to read.**
+* `radiation_walls.csv`: per wall face the absorbed, emitted and net
+  radiation (W/m²) along the walls; the net times the area, summed over a
+  boundary, is that boundary's `thermal radiation` row of the ledger.
+* `wall_<name>.csv` (`[output] wall_csv = true`): the convective flux
+  (`temperature_flux`, into the fluid) beside it.
+* `result.json` → `solves[-1].balance.first_law`: the rows `thermal
+  radiation` per wall and opening, and the volume row with the rest;
+  `solves[-1].radiation`: `rest_mean` and `out_mean`, that rest averaged
+  over the solves against what the walls and openings take out.
+
+**A swinging steady run.** The eddy dissipation model swings the heat
+release by about ±2 % between iterations, and the gas emission swings
+with it. The absorbed powers are a running mean of the calls while the
+emission follows the temperatures, so the radiation the gas gives off and
+what the gas and the walls take differ: by about 1 % averaged over the
+iterations with the eddy dissipation model, 4 % with the eddy dissipation
+concept, whose heat release drifts slowly. `conserve = true` scales the
+mean absorbed powers by one factor before every energy solve, so that at
+the temperatures of the last solve they add up to the emission; the gap
+that is left is the change of the emission over one iteration, and it
+averages out (0.2 % in gallery 406t). The factor stays within the noise of
+the mean (`scale`, `scale_spread` in `solves[-1].radiation`: about 1 ±
+0.01). A call at every second iteration does not close the gap. Judge the
+mean (`rest_mean`), the heat release over many iterations
+(`chemistry.csv`) and the monitored quantities, not one iteration. Watch
+the exit temperature and the heat of each side wall with `[[monitor]]`
+tables.
+
+**Symmetric furnaces tip.** A plume between two opposed rows of air jets
+can lean to either side: the noise of the bundles picks one after 1000 to
+2000 iterations (a lopsided start does the same without radiation). Both
+sides give the same totals; run 4000 iterations and compare the side
+walls before reading a profile.
+
+**The case** (gallery 406t):
+
+```
+target/release/foehn flow examples/cases/flow/furnace_staged_reacting_radiation.toml --out output/furnace_radiation
+python3 tools/check/furnace_radiation.py   # with and without radiation, the ledger, the picture
+```
+
+[Gallery 406t](../gallery/species.md#furnace-radiation) · [↑ back to top](#thermal-radiation)

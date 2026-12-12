@@ -1,0 +1,85 @@
+# Gas that expands as it rises: the density of a phase from its pressure
+# and temperature (L3, stage MP5c).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_fluid_expanding_column.toml
+#
+# Air bubbles of 4 mm rise with water through a vertical channel 5 m high
+# (50 mm wide, slip side walls, laminar, no lift or wall force). The water
+# enters at 0.1 m/s with a gas fraction of 0.05 at 300 K; the outlet at the
+# top is at 0.5 bar absolute, so the pressure at the bottom is about 0.95
+# bar. The air is an ideal gas, ρ = p M/(R T): the momentum keeps its
+# reference density 1.2 kg/m³, and the change of ρ along the path of the
+# gas enters its fraction and the volume continuity as −(α/ρ) Dρ/Dt, the
+# pressure part implicit in the pressure equation.
+#
+# Check (exact): at steady state the mass flux of the gas α ρ v_g is the
+# same at every height, so its volume flux α v_g grows as 1/p from the
+# bottom to the top (the liquid keeps the gas at 300 K): by a factor
+# 95 110/50 442 = 1.886. Result after 30 s: mass flux constant to 1.0 %
+# from the bottom to the top (0.64 % with 200 cells), volume flux 1.918 times
+# larger at the top cell (ratio of the cell pressures 1.898).
+# About 20 s.
+case_format = "0.7"
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.05, 5.0, 0.001]
+cells = [2, 100, 1]
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+[gravity]
+vector = [0.0, -9.81, 0.0]
+[initial]
+velocity = [0.0, 0.1, 0.0]
+[two_fluid]
+surface_tension = 0.072
+lift = "none"
+wall_lubrication = "none"
+[two_fluid.gas]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 4.0e-3
+[two_fluid.inflow.ymin]
+alpha = 0.05
+[two_fluid.energy]
+liquid_specific_heat = 4180.0
+liquid_conductivity = 0.6
+initial_temperature = 300.0
+inflow_temperature = { ymin = 300.0 }
+[two_fluid.energy.phase.air]
+specific_heat = 1005.0
+conductivity = 0.026
+density = "ideal-gas"
+molar_mass = 0.028965
+[boundary.ymin]
+type = "velocity-inlet"
+velocity = [0.0, 0.1, 0.0]
+[boundary.ymax]
+type = "static-pressure-outlet"
+pressure = 50000.0
+[boundary.xmin]
+type = "symmetry"
+[boundary.xmax]
+type = "symmetry"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-6
+log_every = 500
+[time]
+scheme = "bdf1"
+time_step = 1.0e-2
+steps = 3000
+[[output.lines]]
+name = "axis"
+from = [0.0125, 0.0, 0.0005]
+to = [0.0125, 5.0, 0.0005]
+points = 101
+[verification]
+require_convergence = false

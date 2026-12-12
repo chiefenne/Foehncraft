@@ -7,6 +7,11 @@ Part of the [Recipes](../recipes.md): two immiscible fluids with a sharp interfa
 | 317 | [Put water and air into one case](#vof-two-fluids) |
 | 358 | [Let a liquid evaporate or boil](#vof-phase-change) |
 | 368 | [Put dispersed bubbles into a liquid (two-fluid model)](#two-fluid) |
+| 375a | [Sharper fractions, virtual mass and restart in the two-fluid model](#two-fluid-numerics-base) |
+| 375b | [Let a packed phase become the continuous one (blending)](#two-fluid-blending) |
+| 375c | [Give the bubbles their turbulence and every phase its own k](#two-fluid-phase-turbulence) |
+| 407b | [Give every phase its temperature, let gas expand and water flash](#two-fluid-energy) |
+| 407c | [Let a liquid cavitate (two-fluid model)](#two-fluid-cavitation) |
 
 ---
 
@@ -294,4 +299,165 @@ A boundary named in the inflow of any phase is an inflow for all of them; a phas
 
 **4. Read the results.** With several phases the field files carry `volume_fraction` (the total), `alpha_<name>` and `<name>_velocity_x/y/z` per phase; line files the same names and `alpha_gas` for the total; `two_fluid.csv` the total volume, α range and residual and per phase `volume_<name>` and `alpha_max_<name>`. Two checks of the run are there: `alpha_sum_error`, the largest |α_l + Σ α_k − 1| of the step with the liquid advected with its own flux (about 1 % in the gallery pipes, with short spikes to several percent where a dense blob passes; a growing value means the time step is too long or a phase has run away), and `sum_clipped`, the volume removed where the phases together passed 1 − 10⁻⁵.
 
-**5. What it does not do yet.** The phases do not drag each other (only against the liquid), there is no second liquid, and `[two_fluid.boiling]` works with one dispersed phase only (TWF002). Each is a later card.
+**5. What it does not do yet.** Without `[two_fluid.blending]` (recipe 375b) the phases do not drag each other (only against the liquid); there is no second liquid of its own, and `[two_fluid.boiling]` works with one dispersed phase only (TWF002). Each is a later card.
+
+<a id="two-fluid-numerics-base"></a>
+## 375a. Sharper fractions, virtual mass and restart in the two-fluid model
+
+Three settings of `[two_fluid]` for runs of recipes 368 and 375 that need more than the first-order start (L3, MP5a). All are off by default: a case without them gives the same numbers as before.
+
+**1. Bounded transport of the fractions.**
+
+```toml
+[two_fluid]
+transport = "bounded"            # default "upwind"
+```
+
+All phases, the liquid too, are moved in one step with the mixture form of their fluxes: second order with the van Leer limiter, one limiter for all phases of a face, so the fractions of a cell add up to 1 to the tolerance of the pressure solution. Read the check in `two_fluid.csv`: `alpha_sum_error` is then the volume defect of the mixture flux (1e-9 and below in the gallery pipe, against 0.006 to 0.07 with `upwind`), and `sum_clipped` stays 0. A front is much narrower (2 rows of cells in place of 9 in the bubble column test). `"bounded-upwind"` is the same form in first order, for a comparison or a run that needs the smearing.
+
+Sharper also means less forgiving: the head of a gas column that fills an empty pipe packs more densely than with `upwind` (above 0.95 for a short time in the gallery pipe), and the closures describe bubbly flow. Give the phases a start fraction (`initial`) close to the inflow when the start-up is not what you are after.
+
+**2. Virtual mass.**
+
+```toml
+[two_fluid]
+virtual_mass = 0.5               # C_VM; 0.5 for spheres, default 0: none
+```
+
+The force C_VM ρ_l α_l α_k (D u_l/Dt − D u_k/Dt) on each dispersed phase k, and its opposite on the liquid. It matters where bubbles accelerate: at the start, behind an inlet, in an oscillating or strongly curved flow; a bubble released from rest starts with 2 g in place of about 800 g. In steady developed flow it changes nothing. It is checked for a starting bubble and for columns. In the turbulent pipe of the gallery it runs to 0.77 s (1.0 s at half the time step) and stops where the steam packs to 98-99 %, a layer the bubbly closures do not describe ([gallery 375a](../gallery/multiphase.md#two-fluid-numerics-base)); use it in pipe cases with `lift` and `turbulent_dispersion` only where the gas stays well below packing. The liquid fraction α_l in it lets the force fade where little liquid is left. With the virtual mass the phases start with the velocity of the liquid (without it: with their terminal rise speed alone, which the drag corrects within the first step).
+
+**3. Restart.** `--restart-final` (or `[run] restart_final = true`) and `--restart FILE` work as for single-phase runs. The file holds the fractions, velocities, fluxes and totals of every phase and the temperatures of `[two_fluid.boiling]`; the run continues with the same numbers as a run without a stop (identical profiles in the test of the three-phase column). A file of another set of phases, or of a run without `[two_fluid]`, is refused with TWF003.
+
+**4. Where the time goes.** The log ends with one line, `two-fluid seconds: transport …, interphase …, momentum <phase> …, momentum liquid …, elimination …, pressure …, turbulence …`, and the share of one dispersed phase. Use it to judge what a further phase costs.
+
+**5. Check it on your machine.** `python3 tools/check/two_fluid_numerics_base.py` builds, runs the tests and the gallery pipe and prints one line per step.
+
+<a id="two-fluid-blending"></a>
+## 375b. Let a packed phase become the continuous one (blending)
+
+The bubbly closures of recipes 368 and 375 assume that the liquid of `[fluid]` is the continuous phase everywhere. Where a phase packs (steam at 98 % in a pipe, an oil layer on water), that is wrong: the liquid has become drops in the other phase. `[two_fluid.blending]` lets every phase be the continuous one by its own fraction (L3, MP5e). Off by default: a case without it gives the same numbers as before.
+
+**1. Switch it on and give the drop size of the liquid.**
+
+```toml
+[two_fluid.blending]
+liquid_diameter = 0.5e-3         # m: the liquid's drops where another phase is continuous
+continuous_start = 0.3           # (default) below this fraction a phase is only dispersed
+continuous_full = 0.7            # (default) from this fraction on it is the continuous phase alone
+```
+
+Between the two fractions a phase's weight as the continuous phase rises smoothly (a smoothstep), and the weights of a cell add up to 1. The drag of each pair of phases is the law of the first dispersed in the second, weighted by how continuous the second is, plus the reverse: a lighter phase in a heavier one takes the bubble law of the phases (Ishii & Zuber, with the mixture viscosity), a heavier one in a lighter one the drop law of Schiller & Naumann with `liquid_diameter` for the liquid and `diameter` for a phase. Two dispersed phases drag each other where one of them is continuous (air bubbles in a packed steam layer); the system of all pairs is solved per cell. Lift, wall force, turbulent dispersion, the bubble-induced viscosity and the virtual mass act with the liquid's weight, so they fade where the liquid is not continuous.
+
+**2. Two liquids.** A second liquid is a dispersed phase with a density below that of `[fluid]` (oil on water). With the blending, the upper layer becomes the oil with water drops in it and the lower one the water with oil drops: `two_fluid_oil_water_settling.toml` separates a 50/50 mix in a closed box in about 7 s. Without it the oil layer keeps about 8 % of water, held by a drag that grows without bound as the water runs out.
+
+**3. Read the results.** The field `liquid_continuous_share` is the liquid's weight (1: bubbly flow, 0: the liquid is drops); `two_fluid.csv` gains `liquid_dispersed_volume` (the volume of the cells where it is below 0.5) and `liquid_share_min`.
+
+**4. Choose the fractions.** 0.3 and 0.7 are common choices, not measured values; the drop size of the liquid in a packed layer is not known either. Treat a packed layer as a region where the model keeps the run going with a plausible drag, not as a validated prediction of it.
+
+**5. Check it on your machine.** `python3 tools/check/two_fluid_blending.py` builds, runs the tests, the settling box with and without the blending and the water, air and steam pipe with virtual mass, and prints one line per step.
+
+<a id="two-fluid-phase-turbulence"></a>
+<a id="two-fluid-phase-turbulence"></a>
+## 375c. Give the bubbles their turbulence and every phase its own k
+
+Before stage MP5b the bubbles acted on the liquid's turbulence only through Sato's viscosity, and a dispersed phase borrowed the liquid's eddy viscosity scaled by its density. `[two_fluid.turbulence]` (L3, MP5b) adds the turbulence the bubbles make in the liquid as sources in its k and ε or ω, and gives every dispersed phase its own k and ε or ω. Off by default: a case without the table gives the same numbers as before.
+
+**1. Switch it on.** The case needs a turbulence model for the liquid (`[turbulence]`; TWF001 without one).
+
+```toml
+[two_fluid.turbulence]
+bubble_induced = "ma2017"     # (default) the sources of Ma et al. (2017) in the liquid's k and ε or ω; "none": Sato only
+dispersed = "own"             # (default) an own k and ε or ω per dispersed phase; "liquid": μ_t ρ_k/ρ_l as before
+added_mass = 0.5              # (default) C_A of a particle's response to the eddies (not the virtual mass force)
+```
+
+**2. The bubbles' source in the liquid.** The drag work of the bubbles feeds the liquid's k: S_k = C_k K |u_r|², C_k = min(0.18 Re_b^0.23, 1), and its ε (or ω): S_ε = 0.3 C_D S_k/τ with τ = d/|u_r|, the closure of Ma et al. (2017) fitted to direct simulations of bubbly channel flow. It works with every turbulence model of the liquid. With it, Sato's viscosity is off unless you give `bubble_viscosity` yourself: both describe the same turbulence, and adding them counts it twice.
+
+**3. The turbulence of a dispersed phase.** With `dispersed = "own"` each dispersed phase solves the k and ε (or ω) of the case's model on its own velocity, with its own production, wall treatment and inflow values (those of the boundary, at the phase's inflow velocity). An exchange term relaxes it towards the response of one of its particles to the liquid's eddies, at the rate 2/τ_r of its response time τ_r = (ρ_k + C_A ρ_l)/(K/α_k): k_k → R k_l with Tchen's ratio R = (b² + η)/(1 + η), b = (1 + C_A)/(ρ_k/ρ_l + C_A), η the ratio of the eddies' time scale 1.5 C_μ k/ε to τ_r. A 3 mm air bubble in water moves with 3.4 to 4.9 times the water's k in the Wang pipe (b = 3: a bubble is accelerated three times as hard as the water around it); an oil drop of 850 kg/m³ with about 1.1 times. The phase's eddy viscosity ρ_k C_μ k_k²/ε_k then enters its momentum. Works with `k-epsilon`, `realizable-k-epsilon` and `k-omega-sst` (TWF002 with the ζ-f family; `dispersed = "liquid"` works with every model).
+
+**4. Read the results.** New cell fields and line columns: `bubble_turbulence_source` (S_k of all phases, W/m³), and per dispersed phase `k_<name>` and `nu_t_<name>` (with `dispersed = "own"`). The liquid's `k`, `omega` or `epsilon` and `nu_t` are written as before.
+
+**5. What to expect, and what has no data.** In the Wang et al. pipes (gallery 375c) the bubbles' source raises the water's k in the core twentyfold (0.002 to 0.04 m²/s² at j_G = 0.4 m/s), and the turbulent dispersion that follows pulls the wall peaks of the void down: 0.14 at j_G = 0.1 m/s (measured 0.16, 0.32 before) and 0.32 at 0.4 m/s (measured 0.42, 0.93 before). The core at 0.4 m/s comes out at 0.22 against 0.12 measured, partly a question of the data: the measured profile holds too little gas for its gas flux at any slip near the bubbles' rise velocity. For gas bubbles the own k of the air changes nothing measurable in the flow (the run with `dispersed = "liquid"` gives the same void to four digits) and costs about a quarter more run time: take `dispersed = "liquid"` for gas in a liquid when time matters, `"own"` for drops and a second liquid. The exchange term (its form and its rate) and the dispersed phase's own production are taken from the theory of particles in turbulence; measured fluctuations of the dispersed phase that would fix them are scarce, so treat `k_<name>` as a model result, not a validated one.
+
+**6. Check it on your machine.** `python3 tools/check/two_fluid_turbulence.py` builds, runs the tests (the exact equilibrium of a bubble column), the two Wang pipes with the turbulence of the phases and draws the pictures, one line per step.
+
+<a id="two-fluid-energy"></a>
+## 407b. Give every phase its temperature, let gas expand and water flash
+
+`[two_fluid.energy]` (L3, MP5c) gives the liquid and every dispersed phase a temperature, the heat exchange between each phase and the liquid, densities that follow pressure and temperature, and the phase change of water at the saturation temperature of the local pressure. Off by default: a case without the table gives the same numbers as before. Not together with `[two_fluid.boiling]` or `[energy]` (TWF002).
+
+**1. Temperatures and heat.** The liquid's properties and start temperature, then one table per dispersed phase, by its name (TWF001 for a phase without one):
+
+```toml
+[two_fluid.energy]
+liquid_specific_heat = 4180.0         # J/(kg K)
+liquid_conductivity = 0.6             # W/(m K)
+initial_temperature = 300.0           # K, the liquid's (and of every phase without its own)
+inflow_temperature = { ymin = 300.0 } # K, all phases at that inflow
+heat_flux = { wall = 5.0e4 }          # W/m², into the liquid, per wall boundary
+# turbulent_prandtl = 0.85            # (default) of the turbulent conductivity
+[two_fluid.energy.phase.air]
+specific_heat = 1005.0
+conductivity = 0.026
+initial_temperature = 350.0           # (default: the liquid's)
+# inside_nusselt = 2.0                # (default) conduction inside a bubble or drop
+```
+
+The heat between a phase and the liquid flows through Ranz & Marshall on the liquid side and conduction inside, in series, on the area 6α/d of the phase's diameter. It is solved implicitly per cell, so even 0.1 mm bubbles, whose temperature follows the liquid's within microseconds, take any time step.
+
+**2. A density of pressure and temperature.** Give a phase `density = "ideal-gas"` with `molar_mass` (kg/mol), or `"if97"` for steam; the liquid takes `liquid_density = "if97"` for liquid water. The pressure of the density is absolute: the operating pressure (from the outlets with absolute pressure values) plus the solver's pressure plus the liquid's hydrostatic part measured from the mean height of the pressure boundaries. The momentum of the phase keeps the density of its `[two_fluid.gas]` or `[[two_fluid.phase]]` table (set it to a typical value); the density change enters the fraction and the volume continuity. In `two_fluid_expanding_column.toml` air bubbles rise 5 m to an outlet at 0.5 bar and their volume flux grows 1.92 times, as the ideal gas law asks (1.90).
+
+**3. Let water evaporate and condense.** `phase_change = "<name>"` names the vapour, whose `density` must be `"if97"`. Each cell then has its interface at T_sat of its own pressure: a liquid hotter than that makes vapour, a vapour in colder liquid condenses. The enthalpy of evaporation comes from IF97 too, so set the liquid's and the vapour's c_p near the saturation state. `two_fluid_flashing_box.toml` takes water at 10 bar, 0.5 K above T_sat, to T_sat = 453.036 K in under a second.
+
+**4. Read the results.** Cell fields `liquid_temperature` and `<name>_temperature`, with a varying density `<name>_density` (and `liquid_density`), with the phase change `vapour_generation` (kg/(m³ s)). `two_fluid.csv` has `heat` (J), `wall_heat`, `enthalpy_out` (W), `heat_imbalance_relative` (the balance of the heat content, the wall heat and the enthalpy through the boundaries, with the latent part of the vapour), `volume_source_max`, and the smallest and largest temperature and density of every phase.
+
+**5. What it leaves out.** Drag, buoyancy and inertia use the reference density of each phase; the temperature equations have no pressure work α Dp/Dt (a gas expanding faster than the liquid can heat it would not cool); the phase change is for water only and its rate lags one step. Bubbles keep the one diameter of their phase: their size following the pressure (the bubble number density) comes with cavitation, step 36.
+
+**6. Check it on your machine.** `python3 tools/check/two_fluid_energy.py` builds, runs the tests, the three cases, compares old two-fluid cases with the build before and draws the pictures, one line per step.
+
+<a id="two-fluid-cavitation"></a>
+## 407c. Let a liquid cavitate (two-fluid model)
+
+`[two_fluid.cavitation]` (step 36, CV1) lets the pressure make vapour bubbles in a liquid and collapse them again: the Rayleigh–Plesset growth speed on a transported number of bubbles. It needs `[two_fluid.energy]` with the vapour as a dispersed phase of IF97 steam (CAV002 without the energy table, or with `phase_change` or `[two_fluid.boiling]`; CAV001 for a phase that is not IF97 steam). Water only in this version.
+
+**1. The vapour phase and its heat.** A dispersed phase for the vapour (its `density` is the reference density of its momentum, near ρ_v of the vapour pressure; its `diameter` the default largest bubble), and the energy table:
+
+```toml
+[two_fluid.gas]
+name = "vapour"
+density = 0.02            # kg/m³, the momentum's reference density
+viscosity = 1.0e-5
+diameter = 1.0e-4         # m, the default maximum_diameter
+
+[two_fluid.energy]
+liquid_specific_heat = 4182.0
+liquid_conductivity = 0.6
+initial_temperature = 293.15
+inflow_temperature = { xmin = 293.15 }
+[two_fluid.energy.phase.vapour]
+specific_heat = 1900.0
+conductivity = 0.019
+density = "if97"
+```
+
+**2. Cavitation.**
+
+```toml
+[two_fluid.cavitation]
+phase = "vapour"
+vapour_pressure = 2339.0      # Pa; or { liquid = "water" }: p_sat(T_l) of IF97
+nuclei_density = 1.0e12       # bubbles per m³ at the start and at the inlets
+nucleus_diameter = 2.0e-6     # m, the size of a nucleus
+maximum_diameter = 1.0e-4     # m, larger bubbles break up (default: the phase's diameter)
+# condensation_floor = 0.0    # the vapour fraction that condensation leaves
+```
+
+Pressures are absolute (case format 0.7): the vapour pressure is compared with the operating pressure plus the solver's pressure plus the liquid head. A vapour pressure at or above the critical pressure (22.064 MPa), or a liquid temperature outside 273.15 to 647.096 K with `{ liquid = "water" }`, is refused (CAV003).
+
+**3. The time step.** The rate of a step integrates the bubble growth exactly, so a long step does not overshoot; the step is limited by the flow (the jet's Courant number) and by the vapour's sub-steps (`number_substeps` in `cavitation.csv` says how many the bubble number needed). Start a nozzle or orifice from rest with a ramped inflow (a `[tables]` ramp of a few ms): an impulsive start puts the whole liquid under tension at once.
+
+**4. Read the results.** Cell fields `vapour_fraction`, `bubble_number` (1/m³), `bubble_diameter` (m), `mass_transfer` (kg/(m³ s), positive where vapour is made) and `pressure_above_vapour` (Pa, p − p_v, negative where the liquid is in tension). `cavitation.csv` per step: `vapour_volume`, `vaporised` and `condensed` (kg/s) and their sums (kg), `pressure_above_vapour_min`, `bubbles`, `bubble_diameter_max`, `number_substeps`. The heat columns of `two_fluid.csv` include the latent heat.
+
+**5. What it leaves out.** Surface tension and viscosity in the growth speed (bubbles of micrometres in kPa of tension are right, the incubation of tiny nuclei is not), coalescence and shear break-up of the bubbles, cryogenic liquids (CV2), sheet cavities above about 90 % vapour, rotating zones, ranks and the GPU.
+
+**6. Check it on your machine.** `python3 tools/check/two_fluid_cavitation.py` builds, runs the tests and the cases, compares old two-fluid cases and draws the pictures, one line per step (`--quick`: without the orifice runs, about a minute after the build).

@@ -8,7 +8,9 @@
 //! and `bench g1` (the GPU kernel gate of stage 0), `schema` (the JSON
 //! Schema of the flow case file, D77), `post derive` (derived fields from
 //! a restart file, D72), `materials` (the material database, D94), `chemistry` (the 0D reactor
-//! and the chemical equilibrium of a mechanism, SF2),
+//! and the chemical equilibrium of a mechanism, SF2), `fuel surrogate` (the
+//! gas surrogate of a solid fuel and its bed stream, step 35 BFB-2a),
+//! `fuel particle` (one converting fuel particle, BFB-5),
 //! `case resolve`, `diag codes`, `expression`, and `commands` and `call`
 //! (the tool registry, D196: the catalogue of every tool, and any tool run
 //! from JSON). The commands build the typed input of their tool of
@@ -138,6 +140,13 @@ enum Command {
     Chemistry {
         #[command(subcommand)]
         chemistry: ChemistryCmd,
+    },
+    /// Solid fuels (step 35): the gas surrogate of a fuel and the gas
+    /// stream at the surface of a fluidized bed (BFB-2a), one converting
+    /// fuel particle (BFB-5).
+    Fuel {
+        #[command(subcommand)]
+        fuel: FuelCmd,
     },
     /// Motion bundles of moving meshes (engine stage EN0): replay a bundle
     /// without flow, or write an example bundle.
@@ -344,6 +353,60 @@ enum ChemistryCmd {
     /// The chemical equilibrium of the mixture of a reactor case file at
     /// its enthalpy (adiabatic flame) or its temperature, and its pressure.
     Equilibrium(EquilibriumArgs),
+    /// Solve a one-dimensional laminar flame of a case file (`[flamelet]`):
+    /// free or burner premixed, strained premixed or counterflow diffusion
+    /// (stage H2); write the profile as CSV.
+    Flamelet(FlameletArgs),
+    /// Build a flamelet table of a case file (`[table]`): premixed (FGM)
+    /// or diffusion (FPV), laminar or over presumed beta PDFs (stage H2);
+    /// write `<output>.json` and `<output>.bin`.
+    Table(TableArgs),
+    /// Compare mechanisms with a reference over a matrix of 0D reactors
+    /// of a case file (`[compare]`): equilibrium temperatures and CO
+    /// burnout times (step 35, BFB-2b); write the results as CSV.
+    Compare(CompareArgs),
+}
+
+#[derive(clap::Args)]
+struct CompareArgs {
+    /// Comparison case file (TOML with `[compare]`).
+    case: PathBuf,
+    /// CSV file of the results (default: output/(case name)/compare.csv).
+    #[arg(long)]
+    csv: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum FuelCmd {
+    /// Write a solid fuel as an equivalent gas over the species of a
+    /// mechanism from a case file (`[fuel]`, optionally `[bed]`): the
+    /// volatile split closing the elements and the heating value, and with
+    /// `[bed]` the gas stream at the bed surface and the heat the bed must
+    /// give off.
+    Surrogate(SurrogateArgs),
+    /// Follow one converting solid fuel particle in a frozen gas from a
+    /// case file (`[fuel]`, `[particle]`, `[gas]`, `[run]`): drying,
+    /// devolatilisation, char oxidation and gasification, with the event
+    /// times and the closures of mass, elements and energy.
+    Particle(ParticleArgs),
+}
+
+#[derive(clap::Args)]
+struct ParticleArgs {
+    /// Particle case file (TOML).
+    case: PathBuf,
+    /// Write the history as CSV to this file.
+    #[arg(long)]
+    csv: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct SurrogateArgs {
+    /// Surrogate case file (TOML with `[fuel]` and optionally `[bed]`).
+    case: PathBuf,
+    /// Write the TOML fragment of the bed inlet to this file.
+    #[arg(long)]
+    toml: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -426,6 +489,25 @@ struct ReactorArgs {
     /// CSV file of the trace (default: the case file with `.csv`).
     #[arg(long)]
     csv: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct FlameletArgs {
+    /// Flamelet case file (TOML with `[flamelet]`).
+    case: PathBuf,
+    /// CSV file of the profile (default: output/(case name)/flamelet.csv).
+    #[arg(long)]
+    csv: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct TableArgs {
+    /// Table case file (TOML with `[table]`).
+    case: PathBuf,
+    /// Header file of the table (default: output/(case name)/table.json;
+    /// the values go next to it as .bin).
+    #[arg(long)]
+    output: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -748,6 +830,7 @@ fn main() {
         Command::Case { .. } => "case",
         Command::Post { .. } => "post",
         Command::Motion { .. } => "motion",
+        Command::Fuel { .. } => "fuel",
         Command::Chemistry { .. } => "chemistry",
         Command::Diag { .. } => "diag",
         Command::Expression(_) => "expression",
@@ -808,6 +891,37 @@ fn main() {
         Command::Motion {
             motion: MotionCmd::Example(a),
         } => motion_example(a, out),
+        Command::Fuel {
+            fuel: FuelCmd::Particle(a),
+        } => typed::<tools::fuel::Particle>(
+            tools::fuel::ParticleInput {
+                case: Some(a.case),
+                inline: None,
+                csv: a.csv,
+            },
+            out,
+        ),
+        Command::Fuel {
+            fuel: FuelCmd::Surrogate(a),
+        } => typed::<tools::fuel::Surrogate>(
+            tools::fuel::SurrogateInput {
+                case: Some(a.case),
+                fuel: None,
+                bed: None,
+                toml: a.toml,
+            },
+            out,
+        ),
+        Command::Chemistry {
+            chemistry: ChemistryCmd::Compare(a),
+        } => typed::<tools::chemistry::Compare>(
+            tools::chemistry::CompareInput {
+                case: Some(a.case),
+                compare: None,
+                csv: a.csv,
+            },
+            out,
+        ),
         Command::Chemistry {
             chemistry: ChemistryCmd::Reactor(a),
         } => typed::<tools::chemistry::Reactor>(
@@ -815,6 +929,26 @@ fn main() {
                 case: Some(a.case),
                 reactor: None,
                 csv: a.csv,
+            },
+            out,
+        ),
+        Command::Chemistry {
+            chemistry: ChemistryCmd::Flamelet(a),
+        } => typed::<tools::chemistry::Flamelet>(
+            tools::chemistry::FlameletInput {
+                case: Some(a.case),
+                flamelet: None,
+                csv: a.csv,
+            },
+            out,
+        ),
+        Command::Chemistry {
+            chemistry: ChemistryCmd::Table(a),
+        } => typed::<tools::chemistry::Table>(
+            tools::chemistry::TableInput {
+                case: Some(a.case),
+                table: None,
+                output: a.output,
             },
             out,
         ),

@@ -640,16 +640,18 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         &mut self,
         out: Buf,
         inv_dt: f64,
+        cells: Option<Buf>,
         factor: f64,
         num: Option<Buf>,
         den: Option<Buf>,
     ) -> Result<()> {
-        let ins: Vec<Buf> = num.into_iter().chain(den).collect();
+        let ins: Vec<Buf> = num.into_iter().chain(den).chain(cells).collect();
         check(&[out], &ins)?;
         let opt = |b: Option<Buf>| b.map_or(Raw::EMPTY, |b| self.r(b));
         let args = e::PseudoArgs {
             m: self.m,
             inv_dt,
+            cells: opt(cells),
             factor,
             num: opt(num),
             den: opt(den),
@@ -1146,6 +1148,7 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             ins.extend(t.u_old.all());
             ins.extend(t.u_old2.all());
             ins.extend(t.explicit.1.all());
+            ins.extend(t.inv_dt);
         }
         if let Some(s) = a.sink {
             ins.push(s);
@@ -1177,6 +1180,11 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             transient,
             time_a,
             dt,
+            inv_dt: a
+                .time
+                .as_ref()
+                .and_then(|t| t.inv_dt)
+                .map_or(Raw::EMPTY, |b| self.r(b)),
             u_old,
             u_old2,
             explicit_weight: ew,
@@ -1468,6 +1476,8 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             b.mu_eff,
             b.cell_h,
             b.diam,
+            b.share_l,
+            b.share_g,
         ];
         let three = [b.ul, b.ug, b.wall_n, b.grad_alpha];
         let mut ins: Vec<Buf> = one
@@ -1531,7 +1541,13 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             off_l: o(b.off_l),
             td: o(b.td),
             diam: o(b.diam),
+            share_l: o(b.share_l),
+            share_g: o(b.share_g),
         };
+        ensure!(
+            b.share_l.is_some() == b.share_g.is_some() || op == TwoFluidOp::Faces,
+            "flow device: the two-fluid shares come as a pair"
+        );
         let need = |x: bool, what: &str| -> Result<()> {
             ensure!(
                 x,
@@ -1731,6 +1747,274 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         }
     }
 
+    fn two_fluid_energy(
+        &mut self,
+        op: super::EnergyOp,
+        b: &super::EnergyBufs,
+        k: &super::EnergyConsts,
+    ) -> Result<()> {
+        use super::EnergyOp as O;
+        use foehncraft_kernels::twofluid::MAX_DISP;
+        self.not_on_ranks("the two-fluid model")?;
+        let nd = k.disp.len();
+        ensure!(
+            (1..=MAX_DISP).contains(&nd),
+            "flow device: {nd} dispersed phases (1 to {MAX_DISP} are supported)"
+        );
+        let need = |x: Option<Buf>, what: &str| -> Result<Buf> {
+            x.ok_or_else(|| {
+                anyhow::anyhow!("flow device: the energy operation {op:?} needs `{what}`")
+            })
+        };
+        let (outs, ins): (Vec<Buf>, Vec<Buf>) = match op {
+            O::Density => (
+                [need(b.rho, "rho")?].into_iter().chain(b.psi).collect(),
+                vec![need(b.p, "p")?, need(b.p_base, "p_base")?, need(b.t, "t")?],
+            ),
+            O::Storage => (
+                vec![need(b.val, "val")?],
+                vec![
+                    need(b.alpha, "alpha")?,
+                    need(b.psi, "psi")?,
+                    need(b.rho, "rho")?,
+                ],
+            ),
+            O::Volume => (
+                vec![need(b.dalpha, "dalpha")?, need(b.src, "src")?],
+                vec![
+                    need(b.alpha, "alpha")?,
+                    need(b.alpha_f, "alpha_f")?,
+                    need(b.mass, "mass")?,
+                    need(b.rho, "rho")?,
+                    need(b.rho_old, "rho_old")?,
+                ],
+            ),
+            O::Faces => (
+                vec![need(b.conv, "conv")?],
+                vec![
+                    need(b.alpha_f, "alpha_f")?,
+                    need(b.mass, "mass")?,
+                    need(b.rho, "rho")?,
+                ],
+            ),
+            O::Capacity => (
+                vec![need(b.cap, "cap")?, need(b.su, "su")?, need(b.sp, "sp")?],
+                [need(b.alpha, "alpha")?, need(b.rho, "rho")?]
+                    .into_iter()
+                    .chain(b.q_wall)
+                    .chain(b.qsu)
+                    .chain(b.qsp)
+                    .collect(),
+            ),
+            O::Change => {
+                ensure!(
+                    b.u_d.len() == 1,
+                    "flow device: the phase change needs the velocity of the vapour"
+                );
+                need(b.u_l.map(|u| u.x), "u_l")?;
+                let mut ins = vec![
+                    need(b.p, "p")?,
+                    need(b.p_base, "p_base")?,
+                    need(b.alpha, "alpha")?,
+                    need(b.t, "t")?,
+                    need(b.t_l, "t_l")?,
+                    need(b.rho, "rho")?,
+                    need(b.rho_l, "rho_l")?,
+                ];
+                ins.extend(b.u_l.iter().flat_map(|u| u.all()));
+                ins.extend(b.u_d[0].all());
+                (
+                    vec![
+                        need(b.alpha_out, "alpha_out")?,
+                        need(b.gamma, "gamma")?,
+                        need(b.qsu, "qsu")?,
+                        need(b.qsp, "qsp")?,
+                        need(b.qsu_l, "qsu_l")?,
+                        need(b.qsp_l, "qsp_l")?,
+                        need(b.src, "src")?,
+                    ],
+                    ins,
+                )
+            }
+            O::Exchange => {
+                ensure!(
+                    b.t_d.len() == nd
+                        && b.cap_d.len() == nd
+                        && b.alpha_d.len() == nd
+                        && b.u_d.len() == nd,
+                    "flow device: the energy exchange needs the arrays of {nd} phases"
+                );
+                let mut ins = vec![need(b.cap_l, "cap_l")?, need(b.rho_l, "rho_l")?];
+                let ul = b.u_l.ok_or_else(|| {
+                    anyhow::anyhow!("flow device: the energy exchange needs `u_l`")
+                })?;
+                ins.extend(ul.all());
+                ins.extend(b.cap_d.iter().chain(&b.alpha_d).copied());
+                ins.extend(b.u_d.iter().flat_map(|u| u.all()));
+                let mut outs = vec![need(b.t_l, "t_l")?];
+                outs.extend(b.t_d.iter().copied());
+                (outs, ins)
+            }
+        };
+        check(&outs, &ins)?;
+        let o = |x: Option<Buf>| x.map_or(Raw::EMPTY, |x| self.r(x));
+        let mut args = e::TwoFluidEnergyArgs {
+            m: self.m,
+            dt: k.dt,
+            alpha_min: k.alpha_min,
+            nd: nd as u32,
+            pc: k.pc.map_or(u32::MAX, |i| i as u32),
+            phase: k.phase,
+            liquid: k.liquid,
+            disp: [Default::default(); MAX_DISP],
+            p: o(b.p),
+            p_base: o(b.p_base),
+            t: o(b.t),
+            alpha: o(b.alpha),
+            alpha_f: o(b.alpha_f),
+            mass: o(b.mass),
+            rho: o(b.rho),
+            rho_old: o(b.rho_old),
+            psi: o(b.psi),
+            val: o(b.val),
+            q_wall: o(b.q_wall),
+            conv: o(b.conv),
+            dalpha: o(b.dalpha),
+            src: o(b.src),
+            su: o(b.su),
+            sp: o(b.sp),
+            cap: o(b.cap),
+            qsu: o(b.qsu),
+            qsp: o(b.qsp),
+            qsu_l: o(b.qsu_l),
+            qsp_l: o(b.qsp_l),
+            gamma: o(b.gamma),
+            alpha_out: o(b.alpha_out),
+            t_l: o(b.t_l),
+            cap_l: o(b.cap_l),
+            rho_l: o(b.rho_l),
+            u_l: b.u_l.map_or(Raw3::default(), |u| self.r3(u)),
+            t_d: [Raw::EMPTY; MAX_DISP],
+            cap_d: [Raw::EMPTY; MAX_DISP],
+            alpha_d: [Raw::EMPTY; MAX_DISP],
+            u_d: [Raw3::default(); MAX_DISP],
+        };
+        for (i, c) in k.disp.iter().enumerate() {
+            args.disp[i] = *c;
+        }
+        if op == O::Change {
+            args.u_d[0] = self.r3(b.u_d[0]);
+        }
+        if op == O::Exchange {
+            for i in 0..nd {
+                args.t_d[i] = self.r(b.t_d[i]);
+                args.cap_d[i] = self.r(b.cap_d[i]);
+                args.alpha_d[i] = self.r(b.alpha_d[i]);
+                args.u_d[i] = self.r3(b.u_d[i]);
+            }
+        }
+        match op {
+            O::Density => self.go::<e::TwoFluidEnergyDensity>(self.nc, &args),
+            O::Volume => self.go::<e::TwoFluidEnergyVolume>(self.nc, &args),
+            O::Faces => self.go::<e::TwoFluidEnergyFaces>(self.nf, &args),
+            O::Capacity => self.go::<e::TwoFluidEnergyCapacity>(self.nc, &args),
+            O::Exchange => self.go::<e::TwoFluidEnergyExchange>(self.nc, &args),
+            O::Change => self.go::<e::TwoFluidEnergyChange>(self.nc, &args),
+            O::Storage => self.go::<e::TwoFluidEnergyStorage>(self.nc, &args),
+        }
+    }
+
+    fn two_fluid_cavitation(
+        &mut self,
+        op: super::CavitationOp,
+        b: &super::CavitationBufs,
+        k: &super::CavitationConsts,
+    ) -> Result<()> {
+        use super::CavitationOp as O;
+        self.not_on_ranks("the two-fluid model")?;
+        let need = |x: Option<Buf>, what: &str| -> Result<Buf> {
+            x.ok_or_else(|| {
+                anyhow::anyhow!("flow device: the cavitation operation {op:?} needs `{what}`")
+            })
+        };
+        let (outs, ins): (Vec<Buf>, Vec<Buf>) = match op {
+            O::Rate => (
+                vec![
+                    need(b.gamma, "gamma")?,
+                    need(b.dalpha, "dalpha")?,
+                    need(b.diag, "diag")?,
+                    need(b.diam, "diam")?,
+                    need(b.src, "src")?,
+                    need(b.qsu, "qsu")?,
+                    need(b.qsp, "qsp")?,
+                    need(b.qsu_l, "qsu_l")?,
+                    need(b.qsp_l, "qsp_l")?,
+                ],
+                vec![
+                    need(b.p, "p")?,
+                    need(b.p_base, "p_base")?,
+                    need(b.alpha, "alpha")?,
+                    need(b.alpha_l, "alpha_l")?,
+                    need(b.t, "t")?,
+                    need(b.t_l, "t_l")?,
+                    need(b.rho, "rho")?,
+                    need(b.rho_l, "rho_l")?,
+                    need(b.number, "number")?,
+                ],
+            ),
+            O::Diagonal => (vec![need(b.val, "val")?], vec![need(b.diag, "diag")?]),
+            O::Size => (
+                vec![need(b.number, "number")?, need(b.diam, "diam")?],
+                vec![need(b.alpha, "alpha")?],
+            ),
+            O::Number => (
+                vec![need(b.number_new, "number_new")?],
+                vec![
+                    need(b.flux, "flux")?,
+                    need(b.inflow, "inflow")?,
+                    need(b.number, "number")?,
+                ],
+            ),
+        };
+        check(&outs, &ins)?;
+        let o = |x: Option<Buf>| x.map_or(Raw::EMPTY, |x| self.r(x));
+        let args = e::TwoFluidCavitationArgs {
+            m: self.m,
+            dt: k.dt,
+            cav: k.cav,
+            liquid: k.liquid,
+            phase: k.phase,
+            p: o(b.p),
+            p_base: o(b.p_base),
+            alpha: o(b.alpha),
+            alpha_l: o(b.alpha_l),
+            t: o(b.t),
+            t_l: o(b.t_l),
+            rho: o(b.rho),
+            rho_l: o(b.rho_l),
+            number: o(b.number),
+            flux: o(b.flux),
+            inflow: o(b.inflow),
+            val: o(b.val),
+            gamma: o(b.gamma),
+            dalpha: o(b.dalpha),
+            diag: o(b.diag),
+            diam: o(b.diam),
+            src: o(b.src),
+            qsu: o(b.qsu),
+            qsp: o(b.qsp),
+            qsu_l: o(b.qsu_l),
+            qsp_l: o(b.qsp_l),
+            number_new: o(b.number_new),
+        };
+        match op {
+            O::Rate => self.go::<e::TwoFluidCavitationRate>(self.nc, &args),
+            O::Diagonal => self.go::<e::TwoFluidCavitationDiagonal>(self.nc, &args),
+            O::Size => self.go::<e::TwoFluidCavitationSize>(self.nc, &args),
+            O::Number => self.go::<e::TwoFluidCavitationNumber>(self.nc, &args),
+        }
+    }
+
     fn set_mass_source(&mut self, b: Option<Buf>) -> Result<()> {
         self.m.mass_source = match b {
             Some(b) => {
@@ -1754,21 +2038,35 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             (1..=MAX_DISP).contains(&nd),
             "flow device: {nd} dispersed phases (1 to {MAX_DISP} are supported)"
         );
+        let full = !b.pairs.is_empty();
+        if full {
+            ensure!(
+                b.pairs.len() == nd * (nd - 1) / 2 && b.phases.iter().all(|p| p.u_lag.is_some()),
+                "flow device: the N x N elimination needs {} pairs and u_lag of every phase",
+                nd * (nd - 1) / 2
+            );
+        }
         let mut outs: Vec<Buf> = b.ul.all().into_iter().chain(b.d_l).collect();
         let mut ins: Vec<Buf> = b.diag_l.all().into_iter().chain(b.ul_lag.all()).collect();
+        ins.extend(b.pairs.iter().copied());
         for p in &b.phases {
             outs.extend(p.u.all());
             outs.extend(p.d);
             ins.extend([p.alpha, p.kv]);
+            ins.extend(p.kv_time);
             ins.extend(p.diag.all());
+            if full {
+                ins.extend(p.u_lag.into_iter().flat_map(|u| u.all()));
+            }
         }
         check(&outs, &ins)?;
         let mut args = e::TwoFluidElimArgs {
             m: self.m,
             nd: nd as u32,
-            pad: 0,
+            full: u32::from(full),
             alpha: [Raw::EMPTY; MAX_DISP],
             kv: [Raw::EMPTY; MAX_DISP],
+            kv_time: [Raw::EMPTY; MAX_DISP],
             diag_d: [Raw3::default(); MAX_DISP],
             ud: [Raw3::default(); MAX_DISP],
             d_d: [[Raw::EMPTY; 3]; MAX_DISP],
@@ -1776,15 +2074,116 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             ul: self.r3(b.ul),
             ul_lag: self.r3(b.ul_lag),
             d_l: b.d_l.map(|x| self.r(x)),
+            pairs: [Raw::EMPTY; foehncraft_kernels::twofluid::MAX_PAIRS],
+            ud_lag: [Raw3::default(); MAX_DISP],
         };
+        for (i, p) in b.pairs.iter().enumerate() {
+            args.pairs[i] = self.r(*p);
+        }
         for (k, p) in b.phases.iter().enumerate() {
+            if let Some(u) = p.u_lag.filter(|_| full) {
+                args.ud_lag[k] = self.r3(u);
+            }
             args.alpha[k] = self.r(p.alpha);
             args.kv[k] = self.r(p.kv);
+            if let Some(t) = p.kv_time {
+                args.kv_time[k] = self.r(t);
+            }
             args.diag_d[k] = self.r3(p.diag);
             args.ud[k] = self.r3(p.u);
             args.d_d[k] = p.d.map(|x| self.r(x));
         }
         self.go::<e::TwoFluidEliminate>(self.nc, &args)
+    }
+
+    fn two_fluid_blend(&mut self, b: &super::BlendBufs) -> Result<()> {
+        use foehncraft_kernels::twofluid::{MAX_DISP, MAX_PAIRS};
+        self.not_on_ranks("the two-fluid model")?;
+        let nd = b.alpha.len();
+        ensure!(
+            (1..=MAX_DISP).contains(&nd)
+                && b.u.len() == nd
+                && b.k.len() == nd
+                && b.share.len() == nd
+                && (b.pairs.is_empty() || b.pairs.len() == nd * (nd - 1) / 2),
+            "flow device: the blending of {nd} dispersed phases needs their fractions, \
+             velocities, constants and shares, and none or {} pairs",
+            nd * (nd.max(1) - 1) / 2
+        );
+        let mut outs: Vec<Buf> = b.share.clone();
+        outs.push(b.share_l);
+        outs.extend(b.pairs.iter().copied());
+        let mut ins: Vec<Buf> = b.alpha.clone();
+        ins.extend(b.u.iter().flat_map(|u| u.all()));
+        check(&outs, &ins)?;
+        let mut args = e::TwoFluidBlendArgs {
+            m: self.m,
+            nd: nd as u32,
+            pad: 0,
+            a0: b.start,
+            a1: b.full,
+            alpha: [Raw::EMPTY; MAX_DISP],
+            ud: [Raw3::default(); MAX_DISP],
+            k: [foehncraft_kernels::twofluid::Constants::default(); MAX_DISP],
+            share: [Raw::EMPTY; MAX_DISP],
+            share_l: self.r(b.share_l),
+            pairs: [Raw::EMPTY; MAX_PAIRS],
+        };
+        for k in 0..nd {
+            args.alpha[k] = self.r(b.alpha[k]);
+            args.ud[k] = self.r3(b.u[k]);
+            args.k[k] = b.k[k];
+            args.share[k] = self.r(b.share[k]);
+        }
+        for (i, p) in b.pairs.iter().enumerate() {
+            args.pairs[i] = self.r(*p);
+        }
+        self.go::<e::TwoFluidBlend>(self.nc, &args)
+    }
+
+    fn two_fluid_transport(&mut self, b: &super::TransportBufs) -> Result<()> {
+        use foehncraft_kernels::twofluid::MAX_DISP;
+        self.not_on_ranks("the two-fluid model")?;
+        let nd = b.phases.len();
+        ensure!(
+            (1..=MAX_DISP).contains(&nd),
+            "flow device: {nd} dispersed phases (1 to {MAX_DISP} are supported)"
+        );
+        let outs: Vec<Buf> = b.phases.iter().map(|p| p.out).collect();
+        let mut ins: Vec<Buf> = vec![b.mass_l, b.mix];
+        for p in &b.phases {
+            ins.extend([p.alpha, p.alpha_b, p.mass]);
+            ins.extend(p.grad.all());
+        }
+        check(&outs, &ins)?;
+        let mut args = e::TwoFluidTransportArgs {
+            m: self.m,
+            nd: nd as u32,
+            scheme: b.scheme,
+            alpha: [Raw::EMPTY; MAX_DISP],
+            grad: [Raw3::default(); MAX_DISP],
+            alpha_b: [Raw::EMPTY; MAX_DISP],
+            mass: [Raw::EMPTY; MAX_DISP],
+            inv_rho: [0.0; MAX_DISP],
+            mass_l: self.r(b.mass_l),
+            inv_rho_l: 1.0 / b.rho_l,
+            mix: self.r(b.mix),
+            out: [Raw::EMPTY; MAX_DISP],
+        };
+        for (k, p) in b.phases.iter().enumerate() {
+            ensure!(
+                self.r(p.alpha_b).len as usize >= self.nb,
+                "flow device: inflow fractions of {} boundary faces expected",
+                self.nb
+            );
+            args.alpha[k] = self.r(p.alpha);
+            args.grad[k] = self.r3(p.grad);
+            args.alpha_b[k] = self.r(p.alpha_b);
+            args.mass[k] = self.r(p.mass);
+            args.inv_rho[k] = 1.0 / p.rho;
+            args.out[k] = self.r(p.out);
+        }
+        self.go::<e::TwoFluidTransport>(self.nf, &args)
     }
 
     fn material_bufs(&self) -> super::MaterialBufs {

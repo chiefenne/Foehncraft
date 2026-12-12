@@ -180,8 +180,8 @@ pub fn steady_flow(case: &crate::case::FlowCase, threads: Option<usize>) -> Resu
         arrays,
         phys,
         case.solver.clone(),
-        case.initial.velocity,
-        case.initial.pressure,
+        case.initial.uniform_velocity(),
+        case.initial.uniform_pressure(),
         reference,
         &crate::simplec::Target {
             device: "cpu".into(),

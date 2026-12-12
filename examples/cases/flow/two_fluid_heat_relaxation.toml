@@ -1,0 +1,71 @@
+# Heat exchange of the two-fluid energy (L3, stage MP5c): exact check.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/two_fluid_heat_relaxation.toml
+#
+# Air bubbles of 2 mm at 350 K sit in water at 300 K (gas fraction 0.1, no
+# gravity, a closed box at rest). The heat moves only between the phases:
+# the liquid side H_l = Nu_l (k_l/d) 6α/d with Nu_l = 2 of Ranz & Marshall
+# at rest, the inside H_g = 2 (k_g/d) 6α/d, in series H = H_l H_g/(H_l + H_g)
+# = 7 476 W/(m³ K). With the capacities C_l = α_l ρ_l c_p,l and C_g = α_g ρ_g
+# c_p,g the sum C_l T_l + C_g T_g stays and the difference decays at
+# λ = H (1/C_l + 1/C_g) = 62.0 1/s: T_g − T_l = 50 K exp(−λ t). The implicit
+# exchange of each cell gives exactly 50 K/(1 + λ Δt)ⁿ after n steps, the
+# exponential to O(Δt). About 1 s.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.01, 0.01, 0.001]
+cells = [2, 2, 1]
+
+[fluid]
+density = 998.2
+viscosity = 1.0e-3
+
+[two_fluid]
+surface_tension = 0.072
+lift = "none"
+wall_lubrication = "none"
+initial = 0.1
+[two_fluid.gas]
+name = "air"
+density = 1.2
+viscosity = 1.8e-5
+diameter = 2.0e-3
+
+[two_fluid.energy]
+liquid_specific_heat = 4180.0
+liquid_conductivity = 0.6
+initial_temperature = 300.0
+[two_fluid.energy.phase.air]
+specific_heat = 1005.0
+conductivity = 0.026
+initial_temperature = 350.0
+
+[boundary.xmin]
+type = "wall"
+[boundary.xmax]
+type = "wall"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+outer_tolerance = 1.0e-8
+log_every = 20
+
+[time]
+scheme = "bdf1"
+time_step = 1.0e-3
+steps = 100
+
+[verification]
+require_convergence = false

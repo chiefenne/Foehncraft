@@ -9,6 +9,11 @@ Part of the [Example gallery](../gallery.md): two immiscible fluids such as wate
 | 368 | [Bubbly up-flow in a pipe with the two-fluid model, against Wang et al. (1987)](#two-fluid-pipe) | MP3 | `[two_fluid]`, `[two_fluid.gas]`, `[two_fluid.inflow.<boundary>]`, `volume_fraction`, `gas_velocity_x/y/z`, line columns `alpha_gas` |
 | 373 | [Subcooled boiling in a heated tube, against Bartolomei et al. (1982)](#wall-boiling) | MP4 | `[two_fluid.boiling]`, `heat_flux`, `liquid_temperature`, `vapour_temperature`, `vapour_generation`, `two_fluid.csv` heat columns |
 | 375 | [Several dispersed phases in the two-fluid model: gas, oil, two bubble sizes, air and steam](#n-phase-two-fluid) | MP5 | `[[two_fluid.phase]]`, `[two_fluid.phase.inflow.<boundary>]`, `alpha_<name>`, `<name>_velocity_x/y/z`, `alpha_sum_error`, `sum_clipped` |
+| 375a | [Numerics base of the two-fluid model: fractions that keep the sum 1, virtual mass, restart](#two-fluid-numerics-base) | MP5a | `transport`, `virtual_mass`, `--restart`, `alpha_sum_error`, `two-fluid seconds` |
+| 375b | [Blending of the continuous phase: packed steam carries water drops, oil and water separate](#two-fluid-blending) | MP5e | `[two_fluid.blending]`, `liquid_diameter`, `continuous_start`, `continuous_full`, `liquid_continuous_share`, `liquid_dispersed_volume` |
+| 375c | [Turbulence of the phases: the bubbles stir the water, the air has its own k, against Wang et al.](#two-fluid-phase-turbulence) | MP5b | `[two_fluid.turbulence]`, `bubble_induced`, `dispersed`, `added_mass`, `bubble_turbulence_source`, `k_<phase>`, `nu_t_<phase>` |
+| 407b | [Heat of every phase: gas that expands as it rises, superheated water that flashes](#two-fluid-energy) | MP5c | `[two_fluid.energy]`, `[two_fluid.energy.phase.<name>]`, `density = "ideal-gas"`, `"if97"`, `phase_change`, `<phase>_temperature`, `<phase>_density`, `heat_imbalance_relative` |
+| 407c | [Cavitation: bubbles that grow at the Rayleigh–Plesset speed, a slot orifice that chokes](#two-fluid-cavitation) | CV1 | `[two_fluid.cavitation]`, `vapour_pressure`, `nuclei_density`, `nucleus_diameter`, `maximum_diameter`, `vapour_fraction`, `bubble_number`, `bubble_diameter`, `pressure_above_vapour`, `cavitation.csv` |
 
 ---
 
@@ -194,4 +199,206 @@ target/release/foehn flow examples/cases/flow/bubbly_pipe_two_sizes.toml --out o
 target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam.toml --out output/bubbly_pipe/air_steam
 python3 -m tools.plot.two_fluid phases docs/figures/gallery output/bubbly_pipe/two_sizes "small=small bubbles, 3 mm" "large=large bubbles, 7 mm"
 python3 -m tools.plot.two_fluid phases docs/figures/gallery output/bubbly_pipe/air_steam "air=air bubbles, 3 mm" "steam=steam bubbles, 7 mm"
+```
+
+<a id="two-fluid-numerics-base"></a>
+## 375a. Numerics base of the two-fluid model: fractions that keep the sum 1, virtual mass, restart
+
+<img src="../figures/gallery/two_fluid_air_steam_bounded.png" alt="Left, two maps of the pipe with water at 100 degrees, 42 pipe diameters long, the radius stretched and mirrored about the axis, flow from left to right, computed with the bounded transport. Top, the 3 mm air bubbles: red and orange layers of 0.25 to 0.38 at both walls from the inlet on, yellow further down, the core dark blue below 0.05 after 10 diameters. Bottom, the 7 mm steam bubbles: a red arrow-head shaped blob of 0.7 at the axis between 9 and 17 diameters with sharp green and yellow edges, then cyan to green, about 0.2, in the core, blue at the walls. Right, the radial profiles at L/D = 35: air (blue) rises from 0.05 at the axis to 0.23 at the wall, steam (red) falls from 0.22 at the axis to 0.04 at the wall, the total (black) lies between 0.20 and 0.28, with the measured points of Wang et al. for 3 mm bubbles for reference." width="800" height="414">
+
+Stage MP5a makes the numerics of the N-phase model of 375 fit for the stages that follow. Four parts, all off by default (a case without the new keys gives the numbers of 375 bit for bit):
+
+- **Bounded transport of the fractions** (`[two_fluid] transport = "bounded"`). Until now every dispersed phase was moved on its own with first-order upwind fluxes and sub-steps, and the liquid was the remainder; where the fractions were large the sum of all phases drifted from 1 (`alpha_sum_error` 0.006 to 0.07 in the air and steam pipe of 375). Now all phases, the liquid included, are moved together. The volume flux of phase k through a face is written as G_k = α_k,f j + Σ_m α_k,f α_m,f (φ_k − φ_m), with j the mixture volume flux of the last pressure solution (free of divergence) and φ_k the volume flux of phase k alone. The face fractions of the first part are second order with the van Leer limiter and one limiter for all phases of a face (the smallest), so they add up to 1; the pair terms are antisymmetric and cancel in the sum. The fractions of a cell then add up to 1 as exactly as j is free of divergence. `"bounded-upwind"` is the same form in first order.
+- **Virtual mass** (`[two_fluid] virtual_mass = 0.5`): the force C_VM ρ_l α_l α_k (D u_l/Dt − D u_k/Dt) on each dispersed phase and its opposite on the liquid. The acceleration of the phase of a row is implicit (added inertia in the time term and in the convecting flux), that of the other phase a source that the outer iterations of the step bring up to date.
+- **Restart**: the restart file carries the fractions, velocities, fluxes and totals of every phase and the temperatures of the boiling model. A file that does not fit the phases of the case is refused (TWF003).
+- **Timing line**: the log ends with the seconds of the transport, the interphase forces, the momentum of each phase, the elimination, the pressure and the turbulence, and the share of one dispersed phase.
+
+The checks:
+
+| Check | Result |
+|---|---|
+| Three-phase column (air, oil, water), `alpha_sum_error` | 5e-16 with both new forms (the test asks for 1e-6); drag balance of each phase within 0.3 % as before |
+| Gas front rising through the column, rows between 10 % and 90 % | 2 rows against 9 with the upwind transport (the test asks for two thirds at most), peak 0.9999 of the value behind the front |
+| Kernel: a step profile moved through a row of cells | bounded between 0 and its maximum (within 0.1 %), sum of the phase fluxes equal to the mixture flux to round-off |
+| Bubble released at rest, slip after 0.1 ms, C_VM 0.5 and 2 | 1.777e-3 and 4.777e-4 m/s against the exact 1.778e-3 and 4.777e-4 m/s (Δρ g/(ρ_g + ρ_l α_g/α_l + C_VM ρ_l/α_l)/α_l Δt) |
+| Steady column with C_VM 0.5 | slip unchanged, within 0.2 % of the drag balance |
+| Run of 60 steps in one piece and as 30 + 30 with a restart file | profiles and totals identical (the test asks for 1e-9) |
+| Water, air and steam pipe (image), 1250 steps, `transport = "bounded"` | `alpha_sum_error` at most 6e-10 (upwind: 0.006 to 0.07), nothing clipped from the sum |
+
+The pipe of the image is `bubbly_pipe_air_steam.toml` of 375 with the bounded transport. At L/D = 35 the steam holds the core (0.221 against air 0.048) and the air the wall (0.226 against steam 0.038), close to the upwind run (0.233, 0.048, 0.226, 0.040); the edges of the steam blob of the start-up are sharper. The timing line of this run: pressure 23 %, turbulence 20 %, liquid momentum 20 %, each dispersed phase 9 %, elimination 7 %, transport 6 %, interphase forces 4 % of the two-fluid time.
+
+What is open, and said plainly:
+
+- **The virtual mass runs this pipe only up to 0.77 s.** It first diverged after 0.51 s. Two causes were found and fixed. (1) In an empty cell beside the gas front a face flux turned during the iterations of a step, but the face fraction stayed that of the full neighbour; the added mass multiplies that momentum flux by C_VM ρ_l/ρ_k (400 to 800 for gas in water), and the cell's equation lost its diagonal. With the virtual mass the convected momentum now takes the face fraction upwind of the current flux. (2) In nearly empty cells the face flux of a gas with added mass kept its old value step after step and drifted 400-fold from the cell velocities; the added inertia now counts in the coefficient without the time term too. Since then the pipe runs to 0.77 s (1.0 s at half the time step) and stops where the steam packs to 98-99 % (x 1.3-1.8 m), a layer the bubbly closures do not describe and where the run without virtual mass is already rough (continuity defect 0.1). Fading lift and dispersion out where the liquid is nearly gone made it worse. The cure is the blending of stage MP5e, where steam becomes the continuous phase: with it the pipe runs its 2.5 s ([375b](#two-fluid-blending)).
+- **Sharper fronts pack more densely.** The head of the steam column that fills the empty pipe reaches a fraction of 0.99 for a short time (0.93 with the upwind transport); the run passes it, with up to 25 sub-steps of the fractions, but the closures describe bubbly flow.
+- The transport is explicit (sub-steps), transient BDF1 only, one process; the GPU entries of the new kernel are built but were never run on a GPU.
+
+```sh
+python3 tools/check/two_fluid_numerics_base.py        # every check above, one line per step
+target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam_bounded.toml --out output/bubbly_pipe/air_steam_bounded
+python3 -m tools.plot.two_fluid phases docs/figures/gallery output/bubbly_pipe/air_steam_bounded "air=air bubbles, 3 mm" "steam=steam bubbles, 7 mm"
+```
+
+<a id="two-fluid-blending"></a>
+## 375b. Blending of the continuous phase: packed steam carries water drops, oil and water separate
+
+<img src="../figures/gallery/two_fluid_air_steam_blended.png" alt="Left, two maps of the water, air and steam pipe after 2.5 s with virtual mass and the blending, 42 pipe diameters long, the radius stretched and mirrored about the axis, flow from left to right. Top, the steam fraction: blue near the inlet and the walls, a green and yellow arrow-head from the walls at the inlet to the axis at 10 diameters, an orange core of 0.7 between 10 and 17 diameters, then cyan, about 0.2, in the core to the outlet. Bottom, the share of water as the continuous phase: red, 1, almost everywhere; a blue core of 0, where the water is drops in steam, inside the orange steam core between 11 and 16 diameters, ringed by green and yellow, and thin yellow streaks at the walls near the inlet where the air packs. Right, over time: the largest steam fraction rises to 0.75 by 0.4 s and 0.86 at 0.8 s, past the dashed line at 0.77 s where the run without the blending stopped, peaks at 0.89 at 1.25 s, drops to 0.70 at 1.3 s and stays there; below it the volume where the water is drops rises to 1.5 cubic centimetres, falls at 1.3 s and stays at 0.45." width="800" height="418">
+
+<img src="../figures/gallery/two_fluid_settling.png" alt="Oil and water in a closed box 40 mm wide and 100 mm high, 10 s after a mix of half and half. First map, the oil fraction with the blending: red oil above, blue water below, a sharp yellow and green interface of two cells at 50 mm. Second map, the share of water as the continuous phase: blue, 0, in the oil layer, red, 1, in the water, a thin cyan band at the interface. Third map, the oil fraction without the blending: dark red, 0.85 to 0.95, above an interface at 45 mm, the upper layer still holding water. Right, the oil fraction on the centre line: blended (blue) jumps from 0 to 1 across 50 mm, the dashed line of half the height; not blended (red) jumps at 45 mm to 0.85 and reaches 0.96 at the lid." width="800" height="535">
+
+Stage MP5e drops the assumption of every earlier stage that the liquid of `[fluid]` is the continuous phase everywhere. Where a phase packs, the liquid becomes drops in it: in the steam core of the pipe of 375a, which packed to 98-99 % and stopped the run with virtual mass at 0.77 s, and in the oil layer of a box of oil and water. `[two_fluid.blending]` gives every phase a weight as the continuous phase from its own fraction: none below 30 %, all of it from 70 %, a smoothstep between (`continuous_start`, `continuous_full`); the weights of a cell add up to 1, and they are exactly 1 for the liquid and 0 for the others wherever no phase passes 30 %, so bubbly flow is the model of 375 to round-off.
+
+- **Drag of every pair.** The drag between phases i and j is K_ij = s_j K(i in j) + s_i K(j in i), with s the weights: a lighter phase in a heavier one takes the bubble law of the phases (Ishii & Zuber, with the mixture viscosity of the total fraction), a heavier one in a lighter one the drop law of Schiller & Naumann (C_D Re = 24 (1 + 0.15 Re^0.687), 0.44 Re above Re 1000) with `liquid_diameter` for the liquid. So air bubbles drag against the steam where the steam is continuous: a pair of two dispersed phases.
+- **N × N solve.** With such pairs the partial elimination of the drag is no longer the arrowhead of 375: each cell solves the full system of all phases (a dense Gauss solve, eight phases at most), the other phases' velocities of the start of the outer iteration in the rows. Without pairs the arrowhead path runs as before.
+- **The forces of bubbles in a liquid** (lift, wall force, turbulent dispersion, the bubble-induced viscosity of Sato and the virtual mass) act with the liquid's weight, so they fade where the liquid is drops. Without it the virtual mass gave the steam of the packed core the added mass of 2 % of water, about 16 times its own inertia.
+- **Walls across gravity.** The pressure gradient of a cell at a wall takes a zero normal gradient there. At a lid or a floor the gradient of a cell then misses half the weight of the fluid, and the oil under the lid of the box was pushed into it at 0.24 m/s. The cell force of every phase now carries (ρ_mix − ρ_l) g of those rows, and the oil under the lid is at rest (below 10⁻⁵ m/s). Walls parallel to gravity (every pipe and column so far) are not touched.
+
+The checks:
+
+| Check | Result |
+|---|---|
+| Kernel: weights of 1 to 5 phases | add up to 1, exactly (1, 0, 0) and (0, 1, 0) where one phase passes 70 % and none 30 %, smooth between |
+| Kernel: pair drag, N × N solve | symmetric in the two phases, zero where neither is continuous; every row of the full system holds to 1e-12, the drag forces of a cell add up to zero, without pairs the arrowhead result |
+| Gas, oil and water column with the blending, with and without virtual mass | the profiles of the run without the blending to 1e-9 (liquid continuous everywhere) |
+| Steam column (90 %) carrying 0.1 mm water drops and 3 mm air (5 % each), rising at 4 m/s | the water is dispersed everywhere; drops and air in drag balance with their weight against the mixture, K (u_steam − u_k) = α_k (ρ_k − ρ_mix) g, to 3e-5 (the test asks for 0.3 %); the air, lighter than the mixture, rises 2.2 m/s faster than the steam, held by its drag against the steam alone |
+| Oil and water in a closed box (second image), 10 s | interface at 50.0 mm (half the box), oil 1.000 above and 0.000 below, the water dispersed in 0.52 of the box, oil volume kept to 5e-14, oil under the lid at rest; without the blending the upper 30 mm hold 0.91 oil after 10 s (interface at 45 mm) |
+| Water, air and steam pipe with virtual mass 0.5 (first image), 1250 steps | runs the 2.5 s (stopped at 0.77 s without the blending); largest steam fraction 0.89 (0.98-0.99 before), `alpha_sum_error` at most 8e-10; at L/D = 35 steam 0.239 and air 0.045 at the axis, air 0.229 and steam 0.028 at the wall (without virtual mass and blending, 375a: 0.221, 0.048, 0.226, 0.038) |
+
+In the pipe the steam core of the start-up packs to 0.89, the water in it becomes drops, and the run passes the point where it stopped; from 1.3 s a core of 0.70 steam stays at the axis between 11 and 16 diameters, with 0.45 cm³ of water as drops in it (the same core, without drops, is in the run of 375a). The run takes 12 minutes on one core: each dispersed phase 14 % of the two-fluid time, the elimination 9 %.
+
+What is open, and said plainly:
+
+- **The fractions 0.3 and 0.7 and the drop size are choices.** No measured packed layer or inversion is compared; the steam core of the pipe is not validated, and the settling box is a demonstration of a qualitative behaviour (the layers form, the water drains from the oil), not of a measured settling time.
+- **Spurious currents at a sharp interface.** At the interface of the box the cell velocities of both phases reach 3 cm/s after 10 s and 9 cm/s at 30 s (vortex pairs along it), while the face fluxes keep the layers in place: the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure. The volume of fluid solves this with a face-based force (D293 (5)); the two-fluid model does not yet. It matters for the stratified channel of the plan, which is not run, nor is the B-9 boiling case.
+- One velocity field per phase still: a second liquid is a dispersed phase lighter than `[fluid]` (TWF001 refuses a heavier one), and the water drops of a packed layer and the water around bubbles share one velocity. Transient BDF1, one process; the GPU entry of the new kernel is built but was never run on a GPU.
+
+```sh
+python3 tools/check/two_fluid_blending.py        # every check above, one line per step
+target/release/foehn flow examples/cases/flow/bubbly_pipe_air_steam_blended.toml --out output/bubbly_pipe/air_steam_blended
+python3 -m tools.plot.two_fluid blended docs/figures/gallery output/bubbly_pipe/air_steam_blended
+target/release/foehn flow examples/cases/flow/two_fluid_oil_water_settling.toml --out output/two_fluid_settling/blended
+# the same case without its [two_fluid.blending] table, --out output/two_fluid_settling/plain
+python3 -m tools.plot.two_fluid settling docs/figures/gallery output/two_fluid_settling/blended output/two_fluid_settling/plain
+```
+
+<a id="two-fluid-phase-turbulence"></a>
+## 375c. Turbulence of the phases: the bubbles stir the water, the air has its own k, against Wang et al.
+
+<img src="../figures/gallery/two_fluid_turbulence.png" alt="Left, two maps of the gas fraction in the upward bubbly pipe of Wang et al. with the turbulence of the phases, 42 pipe diameters long, the radius stretched and mirrored about the axis, flow from left to right. Top, j_G 0.1 m/s: a yellow-green core of 0.08 at the inlet turns cyan, 0.045, after 10 diameters, with dark red bands of 0.12 to 0.14 at both walls. Bottom, j_G 0.4 m/s: an orange core of 0.22 with dark red bands of 0.3 at the walls. Right, the void at L/D 35 over r/R: the solid MP5b lines are flat in the core (0.047 and 0.22) and rise to wall peaks of 0.14 and 0.32; the dashed lines of the runs before (Sato only) stay low in the core (0.022 and 0.11) and climb to 0.32 and 0.93 at the wall; the circles of Wang et al. lie at 0.04 and 0.12 in the core with peaks of 0.16 and 0.42 near r/R 0.95." width="800" height="414">
+
+<img src="../figures/gallery/two_fluid_turbulence_fields.png" alt="Three maps of the pipe at j_G 0.4 m/s, flow from left to right. Top, the water's turbulent kinetic energy: cyan at the inlet, red, 0.04 square metres per square second, in the whole pipe from 3 diameters on. Middle, the source of the water's turbulence from the bubbles: orange, about 0.3 kilowatt per cubic metre, everywhere, dark red in the wall bands where the gas packs. Bottom, the air's own turbulent kinetic energy: red, 0.17, in the core, lower at the walls. Right, the profiles at L/D 35: the air's k at 0.175 in the core falling to 0.09 at the wall, the water's k with the bubbles at 0.041 falling to 0.027, and the water's k before (dashed) near 0.002 in the core with a peak of 0.03 at the wall." width="800" height="533">
+
+Until stage MP5b the bubbles acted on the water's turbulence only through Sato's viscosity, and every dispersed phase borrowed the water's eddy viscosity scaled by its density. `[two_fluid.turbulence]` adds two things (off by default; a case without the table gives the numbers of 375 bit for bit):
+
+- **The turbulence the bubbles make in the liquid** (`bubble_induced = "ma2017"`, the default of the table). The drag work of every dispersed phase feeds the liquid's k, S_k = C_k K |u_r|² with C_k = min(0.18 Re_b^0.23, 1), and its dissipation with the time scale of the bubble, S_ε = 0.3 C_D S_k/τ with τ = d/|u_r| (Ma et al. 2017, fitted to direct simulations of bubbly channel flow); for k-ω the source of ω follows from both (Rzehak & Krepper 2013). The sources are scaled with the liquid's weight of the blending of 375b. With them Sato's viscosity is off unless it is set: both describe the same turbulence.
+- **An own k and ε or ω for every dispersed phase** (`dispersed = "own"`, the default). Each phase solves the equations of the case's model with its own velocity, density, mass flux and fraction-weighted face viscosity, and an exchange term relaxes its k and ε (or ω) at the rate 2/τ_r to the response of one of its particles to the liquid's eddies: k_k → R k_l with Tchen's ratio R = (b² + η)/(1 + η), b = (1 + C_A)/(ρ_k/ρ_l + C_A), τ_r = (ρ_k + C_A ρ_l)/(K/α_k), η the ratio of the eddies' Lagrangian time 1.5 C_μ k/ε to τ_r. For 3 mm air bubbles b = 3 and k_air is 3.4 to 4.9 times the water's k in the pipe. The phase's own eddy viscosity enters its momentum equation. `dispersed = "liquid"` keeps the borrowed viscosity.
+
+The checks:
+
+| Check | Result |
+|---|---|
+| Unit: C_k, the ε source, Tchen's ratio | C_k = 0.18 Re^0.23 capped at 1; S_ε/S_k = 0.3 C_D |u_r|/d to 1e-12; R → b² for fast eddies, → 1 for slow ones, and R equals the spectral integral of an exponential correlation to 1e-6 |
+| Bubble column (gas rising through water at rest, k-ε, 300 steps), every cell against the closed-form balance | the bubbles' source S_k to 8e-7, the water's ε to 5e-5 and k to 5e-5 of their balance (production of the bubbles = dissipation), the air's own k to 4e-6 of the root of its exchange balance, the air's ν_t within 2 %; with `dispersed = "liquid"` the same water to 1e-6 |
+| Restart | 20 + 20 steps from `restart.h5` against 40 in one: identical (0 difference in every field of the pipe; the column test asks for 1e-9) |
+| Refusals | TWF001 without a turbulence model or with a negative `added_mass`; TWF002 for an own model with the ζ-f family |
+| Wang et al. pipe, j_G = 0.1 m/s, 2000 steps (first image) | gas flux at L/D 35: 0.100 of 0.1, water 1.080 of 1.08; core void 0.047 (measured 0.038, before 0.022), wall peak 0.138 at r/R 0.93 (measured 0.16 at 0.96, before 0.32) |
+| Wang et al. pipe, j_G = 0.4 m/s, 2000 steps (both images) | gas flux 0.400 of 0.4, water 1.080; core void 0.219 (measured 0.118, before 0.114), wall peak 0.315 at r/R 0.93 (measured 0.42, before 0.93); water's k at the axis 0.041 m²/s² (before 0.002), the air's 0.176 |
+
+The bubbles' source turns the water from nearly laminar in the core (k 0.002 before, with Sato's viscosity only) into the turbulence of a bubbly pipe (0.04, a fluctuation of about 0.16 m/s), and the turbulent dispersion that follows from it pushes the wall peaks back into the core: at j_G = 0.1 m/s the profile now follows the measured points to the wall within 0.01 to 0.02 but for the outermost point; at 0.4 m/s the wall peak, more than twice the measured one before, is now 25 % below it, and the core is twice as high as measured.
+
+What the numbers do not show, said plainly:
+
+- **The core at j_G = 0.4 m/s and the data.** The measured profile at 0.4 m/s holds a void of only 0.17 on the area mean (0.067 at 0.1 m/s; the model 0.246 and 0.073). With a gas flux of 0.4 m/s that would need a mean slip of about 1 m/s, four times the rise velocity of 3 mm bubbles, unless most of the gas sits in a thin wall layer between the last measured point and the wall. A model that keeps the gas flux (to 0.1 % here) and a slip near the rise velocity cannot reach the measured core and the measured wall peak at once; at 0.1 m/s the means agree within 10 %.
+- **The own turbulence of the air changes nothing measurable here.** The run with `dispersed = "liquid"` gives the same void and the same water's k as the run with the own k of the air to four digits; it costs 2.2 times the turbulence time (the turbulence 40 % of the two-fluid time against 22 %, the run 25 % longer). For gas bubbles the air's viscous stress is small against its drag; the own model matters for heavier dispersed phases (drops, a second liquid) and for the sources of the size groups that follow (MP6).
+- **Little data for the phase-to-phase terms.** The exchange term (Tchen's response with an exponential correlation, at the rate 2/τ_r), the production of a dispersed phase by its own shear and its wall treatment are theory, not fitted to measurements: measured fluctuations of bubbles or drops in a pipe are scarce. The data of Hosokawa & Tomiyama (2009), with the liquid's fluctuations in bubbly pipes, could not be reached from here. Treat `k_<name>` as a model result. The constants of Ma et al. were fitted to direct simulations of channel flow at void fractions up to about 0.03 and bubbles that stay spherical; the pipe at 0.4 m/s is past both.
+- Transient BDF1, one process. The own models of the phases solve on the host's device like the liquid's model; no GPU run.
+
+```sh
+python3 tools/check/two_fluid_turbulence.py        # every check above, one line per step
+target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg01_bit.toml --out output/bubbly_pipe/jg01_bit
+target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg04_bit.toml --out output/bubbly_pipe/jg04_bit
+target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg01.toml --out output/bubbly_pipe/jg01
+target/release/foehn flow examples/cases/flow/bubbly_pipe_wang_jg04.toml --out output/bubbly_pipe/jg04
+python3 -m tools.plot.two_fluid turbulence docs/figures/gallery output/bubbly_pipe
+```
+
+<a id="two-fluid-energy"></a>
+## 407b. Heat of every phase: gas that expands as it rises, superheated water that flashes
+
+<img src="../figures/gallery/two_fluid_energy.png" alt="Left, three maps of a vertical channel 5 m high and 50 mm wide, laid on its side with the height from 0 to 5 m to the right and the width stretched, air bubbles rising through water to an outlet at 0.5 bar. Top, the gas fraction: blue, 0.05, at the inlet, through cyan, green and yellow to dark red, 0.097, at the top. Middle, the air density: red, 1.11 kg/m³, at the bottom, falling through yellow and green to dark blue, 0.58, at the top. Bottom, the gas volume flux: blue, 0.017 m/s, at the bottom, rising to dark red, 0.031, at the top. Right, the ratios to the bottom cell over the height: the gas volume flux climbs from 1 to 1.92 on top of the dashed ideal-gas curve p_bottom/p, while the gas mass flux stays within 1 % of 1 to the top." width="800" height="420">
+
+<img src="../figures/gallery/two_fluid_flashing.png" alt="Three plots. Left, air bubbles of 2 mm at 350 K in water at 300 K: the temperature difference falls from 50 K to 0 in 0.1 s, the dots of the run on the exact exponential curve with lambda 62.0 per second. Middle, superheated water at 10 bar: the water temperature above saturation falls from 0.5 K to 0 within 0.8 s, the steam stays at zero, the dashed line of saturation. Right, the steam made rises along an S-curve to 0.90 kg per cubic metre of box by 0.8 s and stays there, below the dashed line 0.95 of the superheat of all the water; title: heat balance closed to 1.7e-04." width="800" height="242">
+
+Before stage MP5c the two-fluid model had a temperature only with wall boiling (MP4), for one vapour, at one system pressure, with constant densities. `[two_fluid.energy]` gives every phase its own temperature, lets each phase's density follow its pressure and temperature, and lets a vapour evaporate from and condense into the liquid at the saturation temperature of the local pressure. Without the table a case runs as before, bit for bit.
+
+- **A temperature per phase.** The liquid and every dispersed phase solve the temperature form of their enthalpy with their own c_p and conductivity (and the turbulent conductivity c_p μ_t/Pr_t), convected with their own mass flux, heat capacity α ρ c_p. Heated walls (`heat_flux`) feed the liquid.
+- **Heat between the phases.** Each dispersed phase exchanges heat with the liquid through two resistances in series: Ranz & Marshall on the liquid side (Nu = 2 + 0.6 Re^½ Pr^⅓) and conduction inside the bubble or drop (Nu = 2, `inside_nusselt`), on the interface area 6α/d. The exchange of all phases is solved per cell implicitly at once: the heat of a cell is kept to round-off and no step overshoots, however small the bubbles.
+- **Densities of pressure and temperature.** `density = "ideal-gas"` (with `molar_mass`) or `"if97"` (steam of IAPWS-IF97 for a dispersed phase, liquid water for the liquid's `liquid_density`), at the absolute pressure p_op + p + ρ_l g·(x − x_ref). The momentum keeps the reference density of each phase; the change of ρ along the path of a phase enters its fraction and the volume continuity as −(α/ρ) Dρ/Dt, the pressure part of the time derivative implicit in the pressure equation (α ψ V/(ρ Δt) on its diagonal, ψ = ∂ρ/∂p). The first build applied it a step late and the 5 m column diverged in nine steps: the gas cushion and the incompressible water column form a stiff spring.
+- **Phase change at the local saturation temperature** (`phase_change = "<vapour>"`). The interface of the vapour sits at T_sat(p) of IAPWS-IF97 in each cell; the heat that reaches it from the liquid and the vapour makes vapour (or condenses it), divided by the enthalpy jump of the mass that crosses, as in MP4. So a liquid that is superheated by a pressure drop flashes: the starting point of cavitation (step 36).
+
+The checks:
+
+| Check | Result |
+|---|---|
+| Kernel: densities, ψ, Ranz–Marshall at rest, implicit exchange, phase change | ideal gas exact, IF97 water at 20 °C 998.2 and saturated steam at 1 bar 0.590 kg/m³, ψ against finite differences to 1e-9 (gas) and 1e-3 (water); the exchange keeps Σ C T to 1e-15; a superheated liquid evaporates, a subcooled one condenses with α > 0 at any step |
+| Air at 350 K in water at 300 K, at rest (left of second image) | the temperature difference is 50 K/(1 + λΔt)ⁿ, λ = 62.0 1/s, to 1e-13 (the test asks for 1e-9), the exponential to O(Δt); the heat of the box kept to 1e-15 |
+| The same box with 1 kW/m² through one wall | heat content grows by the wall heat, balance closed to 1e-10 |
+| 5 m air column at 0.5 bar (first image), 30 s | gas mass flux constant to 1.0 % from bottom to top (0.64 % on a mesh twice as fine) while its volume flux grows 1.918 times (the ideal-gas ratio of the cell pressures is 1.898) |
+| Water at 10 bar, 0.5 K superheated, steam bubbles of 0.2 mm, 3 s (second image) | water and steam settle at 453.0356 K = T_sat(10 bar) of IF97 to 1e-9 K; heat balance with the latent part of the steam closed to 1.7e-4 of the heat moved, 9.1e-5 with half the step (first order: the rate lags one step, as in MP2 and MP4); 0.90 kg/m³ of steam made (0.95 would take the superheat of all the water; part of it leaves the box before it flashes) |
+| Restart | 30 + 30 steps of the flashing box from `restart.h5` against 60 in one: identical |
+| Old two-fluid cases without the table | the column, the three-phase column, the oil and water box, the air and steam pipe, Bartolomei B5 and the Wang pipe with the turbulence of the phases: every table identical to the build before |
+
+What is open, and said plainly:
+
+- **The momentum keeps the reference density.** The drag, buoyancy and inertia of a phase use the density of `[two_fluid.gas]` or `[[two_fluid.phase]]`, not ρ(p, T): in the column the air at the top is half as dense as its momentum assumes. For gas bubbles in a liquid the drag balance hardly depends on it; for a gas phase that carries the flow it would.
+- **No pressure work.** The temperature equations have no α Dp/Dt term: a gas that expands without heat from the liquid would not cool. In the column the water keeps the gas at its temperature, so it does not show; a fast expansion of a gas-rich flow would.
+- **Convection of the density is first order.** The u·∇ρ part of the volume source uses the upwind density; with 100 cells over 5 m the mass flux drifts by 1.0 % up to the outlet cell, with 200 cells by 0.64 %.
+- **The phase change is for water** (IF97) and its rate lags one step; `[two_fluid.boiling]` and `[two_fluid.energy]` cannot be used together yet (the wall boiling keeps its own energy equations at one system pressure). Transient BDF1, one process; the GPU entries of the new kernels are built but were never run on a GPU.
+
+```sh
+python3 tools/check/two_fluid_energy.py        # every check above, one line per step
+target/release/foehn flow examples/cases/flow/two_fluid_expanding_column.toml --out output/two_fluid_energy/column
+target/release/foehn flow examples/cases/flow/two_fluid_heat_relaxation.toml --out output/two_fluid_energy/relaxation
+target/release/foehn flow examples/cases/flow/two_fluid_flashing_box.toml --out output/two_fluid_energy/flashing
+python3 -m tools.plot.two_fluid energy docs/figures/gallery output/two_fluid_energy
+```
+
+<a id="two-fluid-cavitation"></a>
+## 407c. Cavitation: bubbles that grow at the Rayleigh–Plesset speed, a slot orifice that chokes
+
+<img src="../figures/gallery/two_fluid_cavitation.png" alt="Left, three maps of the flow through a sharp-edged slot, 1 mm wide in a channel 4 mm high, half of it drawn above the symmetry line, the plate in grey from 0 to 2 mm. Top, the vapour fraction: blue, 0, almost everywhere; a thin red layer under the plate that starts at its sharp edge and runs 1.5 mm into the slot, and a red cloud shed from it between 3.5 and 6.5 mm, up to 0.94. Middle, the pressure above the vapour pressure: red, 48 kPa, upstream, falling through yellow and green at the edge to dark blue, near zero, in the slot and behind it, rising to light blue near 10 kPa towards the outlet. Bottom, the liquid speed: blue at rest behind the plate, a red jet of 10 m/s that contracts behind the edge and runs along the symmetry line, with a slow eddy above it. Right, the pressure along the symmetry line for outlets at 12 kPa (3 ms) and 8 kPa (2.5 ms): both start at the same upstream pressure, fall through the slot to the dashed vapour pressure and recover to their outlets." width="800" height="456">
+
+<img src="../figures/gallery/two_fluid_cavitation_box.png" alt="Two plots. Left, the bubble diameter in a box opened at 1000 Pa against time: the dots of the run lie on the straight black line of Rayleigh and Plesset, from 10 micrometres to 1.88 mm in 1 ms. Right, the mean vapour fraction of the box rising to 0.020 in 1 ms (0.029 in the lowest cell), and the number of bubbles in it falling to 0.57 of those at the start as the vapour pushes water and bubbles out of the open top." width="800" height="303">
+
+Stage CV1 of step 36 ([requirements](../requirements/step36-cavitation.md), D470 to D477) puts cavitation into the two-fluid model: the vapour is a dispersed phase of IF97 steam on the full enthalpy of stage MP5c, and its bubbles grow and collapse with the pressure of each cell.
+
+- **Rayleigh–Plesset rate.** A bubble below the vapour pressure grows with Ṙ = √(2/3 |p_v − p|/ρ_l) (inertia, without surface tension and viscosity), above it collapses at the same speed. The rate of a step integrates the bubble's growth over the step exactly (the nuclei fill first), so a step of any length lands on the growth curve. Γ = ρ_v Δα_v/Δt enters the volume continuity, its pressure derivative on the diagonal of the pressure matrix, and is recomputed in every outer iteration; it never takes more volume than the liquid of the cell or condenses below `condensation_floor`.
+- **Transported bubble number.** The number of bubbles per volume n moves with the vapour's velocity (explicit, conservative, upwind, sub-stepped like the fractions) and enters with `nuclei_density` at the inlets. The bubble size is d = (6α_v/(πn))^⅓ between `nucleus_diameter` and `maximum_diameter` (larger bubbles break up: n grows). Drag, lift and wall force take that size, cell by cell.
+- **Heat.** The liquid gives the latent heat of the vapour made at the interface temperature (T_sat(p_v), or the liquid's temperature with `vapour_pressure = { liquid = "water" }`, p_v = p_sat(T_l) of IF97); the vapour then exchanges heat with the liquid like any MP5c phase, and the heat ledger stays closed.
+
+| Check | Result |
+|---|---|
+| Kernel: the Rayleigh–Plesset speed, the exact step, bounds, size, heat, vapour pressure | the rate equals ρ_v n π d² Ṙ for a short step and its derivative the finite difference to 1e-5; steps follow a growing and a collapsing bubble exactly; the heat of the mass transfer is kept; p_sat(293.15 K) = 2339 Pa |
+| Box of 0.5 mm, water with 10⁷ nuclei of 10 µm per m³, opened at 1000 Pa (second image), 1 ms | the bubble diameter of every step on the growth at the cell's pressure to 4.3e-4 (1.3e-3 of the line at the outlet pressure), 1.88 mm after 1 ms; heat ledger closed |
+| The same box at 5000 Pa with 1 % vapour | the bubbles of 1.24 mm collapse at Ṙ = 1.33 m/s (the first step on the Rayleigh–Plesset shrinkage to 2e-3) and are gone after 0.47 ms; what condensed plus what left through the outlet is the vapour that was there to 0.2 % (test band 1 %) |
+| Restart | 50 + 50 steps of the box from `restart.h5` against 100 in one: vapour, bubbles and size identical |
+| Slot orifice (first image), 1.6 m/s into a slot of a quarter of the channel, 3 ms, outlet at 12 kPa and at 8 kPa | vapour at the sharp edge, as a thin layer 1.5 mm into the slot and as a cloud shed between 3.5 and 6.5 mm (α_v up to 0.94); the upstream pressure p₁ is 50.94 kPa at 12 kPa and 51.07 kPa at 8 kPa (2.0 to 2.5 ms), 0.24 % apart: the slot chokes; K = 1.248, C_d = 0.725, C_d/√K = 0.649 against 0.611 for the contraction of a sharp slot (6 % high on this mesh) |
+
+What is open, and said plainly:
+
+- **The orifice is a plane slot, not Nurick's round orifices.** Its check is the choking that Nurick's correlation describes, C_d = C_c √K with the contraction of a sharp slot, not his measured points; the round orifice (axisymmetric) and the cavity length come with the measured cases of CV2.
+- **Hord's cryogenic ogive (V13) moved to CV2**: it needs nitrogen and hydrogen properties, and this version has water (IAPWS-IF97) only (CAV001 for any other liquid).
+- **Inertia only.** The growth speed leaves out surface tension, viscosity and the bubble's wall acceleration: right for bubbles above about 10 µm and pressure differences of kPa; the incubation of very small nuclei is not modelled. The nuclei are not consumed: where all vapour condenses, the bubbles stay as nuclei.
+- **The velocity of the bubbles carries their number.** Where the vapour slips strongly (vortex cores, pressure minima) bubbles gather, as they do, but no break-up by shear or coalescence changes their number besides `maximum_diameter`; size groups (MP6) may replace the one size.
+- **No sheet cavities yet.** The rate stops at 90 % vapour in a cell (a cell without liquid has no row of the liquid momentum); sheet cavities need the blending of the continuous phase (MP5e) with cavitation, CV2.
+- **Dense vapour clouds can break the run.** With the outlet at 8 kPa the slot runs to 2.77 ms and then diverges in the vapour inside the slot (α_v about 0.94, the pressure solver at its iteration limit, Courant number 1.09 there; 300 in place of 100 pressure iterations fail at the same step, half the time step is not tried yet), so the check stops it at 2.5 ms; at 20 kPa a run diverged at 2 ms in the outlet corner, where the liquid fraction fell to 1e-32 and k-ω SST lost its strain rate. Both need the sheet-cavity work of CV2 (liquid fraction near zero) before longer runs.
+- **The outer iterations do not converge once vapour forms.** In the orifice every step stops at the cap of 10 outer iterations with a continuity residual of about 2e-4 (3 iterations before inception), so the run's volume account of its last step is 4.9e-4 (12 kPa) and 7.5e-3 (8 kPa), against the 1e-6 the run checks; the check tool judges it to 2e-2 and says so. A rate linear in the last pressure correction did not help and was taken out; the stiff ∂Γ/∂p near p_v (∝ 1/√|p_v − p|) is the suspect, work for CV2.
+- The MP5b turbulence of the phases with cavitation is not yet checked; transient BDF1 only, one process; the GPU entries of the new kernels are built but were never run on a GPU.
+
+```sh
+python3 tools/check/two_fluid_cavitation.py        # every check above, one line per step
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_box.toml --out output/two_fluid_cavitation/box
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice
+target/release/foehn flow examples/cases/flow/two_fluid_cavitation_orifice.toml --out output/two_fluid_cavitation/orifice_8kpa --set boundary.xmax.pressure=8000.0 --set initial.pressure=8000.0 --set time.steps=1250
+python3 -m tools.plot.two_fluid cavitation docs/figures/gallery output/two_fluid_cavitation
 ```

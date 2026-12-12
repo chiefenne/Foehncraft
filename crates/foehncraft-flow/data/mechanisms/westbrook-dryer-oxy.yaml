@@ -1,0 +1,40 @@
+description: |-
+  The two-step global mechanism of methane of Westbrook & Dryer (1981) as
+  refined by Andersen, Rasmussen, Giselsson & Glarborg (2009), "Global
+  combustion mechanisms for use in CFD modeling under oxy-fuel
+  conditions", Energy Fuels 23, 1379-1389, doi:10.1021/ef8003619: the fuel
+  step of their WD baseline unchanged, the CO/CO2 subset refitted against
+  a detailed mechanism for CO burnout and the CO equilibrium in diluted,
+  CO2- and H2O-rich gas, the reverse step thermodynamically consistent
+  with the forward one. Numbers as reproduced in table 2 ("WDoxy") of
+  Galletti, Coraggio & Tognotti (2013), "Numerical investigation of
+  oxy-natural-gas combustion in a semi-industrial furnace: validation of
+  CFD sub-models", Fuel, doi:10.1016/j.fuel.2013.02.061; units cm, mol,
+  s, cal/mol as there.
+  The reverse step has the order -0.25 of O2 (regularised at O2 = 0 by
+  the kernel, chemistry.rs). The species data come from the built-in
+  species database (GRI-Mech 3.0 thermo and transport). One-way
+  reactions only: usable with the eddy dissipation model. Written for
+  Foehncraft (step 35, BFB-2b).
+
+units: {length: cm, time: s, quantity: mol, activation-energy: cal/mol}
+
+phases:
+- name: westbrook-dryer-oxy
+  thermo: ideal-gas
+  elements: [O, H, C, N, Ar]
+  species: [CH4, O2, CO, CO2, H2O, N2, AR]
+  kinetics: gas
+
+reactions:
+- equation: CH4 + 1.5 O2 => CO + 2 H2O
+  rate-constant: {A: 1.59e+13, b: 0.0, Ea: 47800.0}
+  orders: {CH4: 0.7, O2: 0.8}
+- equation: CO + 0.5 O2 => CO2
+  rate-constant: {A: 3.98e+08, b: 0.0, Ea: 10000.0}
+  orders: {CO: 1.0, O2: 0.25, H2O: 0.5}
+  nonreactant-orders: true
+- equation: CO2 => CO + 0.5 O2
+  rate-constant: {A: 6.16e+13, b: -0.97, Ea: 78400.0}
+  orders: {CO2: 1.0, H2O: 0.5, O2: -0.25}
+  nonreactant-orders: true

@@ -81,7 +81,10 @@ pub struct ScalarSection {
     pub initial: Scalar,
     /// Source per unit mass S (the unit of the scalar per second): a number
     /// or an expression of x, y, z and, in a transient case, t (D53);
-    /// explicit in the equation.
+    /// explicit in the equation. It may read the solution fields `T` (the
+    /// temperature, with `[energy]`) and the scalars by name (species as
+    /// `Y_<species>`), renewed every outer iteration: the mean age of the
+    /// gas is `1`, the time above 850 °C `if(T > 1123.15, 1, 0)`.
     #[serde(default)]
     pub source: Scalar,
     /// Lower and upper bound of the scalar (a mixture fraction: [0, 1]).
@@ -175,6 +178,13 @@ struct TurbField {
     prt: f64,
     /// d_n per boundary face.
     dn: Vec<f64>,
+    /// ρ Γ per face with the turbulent part of the current turbulence, as
+    /// the solve of the species takes it (a species of a mixture with the
+    /// energy equation in a turbulent flow; empty otherwise), for the
+    /// h-form correction of the mixture, which carries the enthalpy of the
+    /// turbulent diffusion of the species with it
+    /// ([`Scalars::species_turbulent_gamma`]).
+    gamma_turbulent: Vec<f64>,
 }
 
 /// `[boundary.<name>.scalar.<scalar>]`: the condition of a scalar on a
@@ -206,6 +216,14 @@ pub struct ScalarBoundary {
     /// 0; a transient run keeps the level of the start value).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bulk: Option<f64>,
+    /// With `value` on an inlet: the scalar enters by convection only, with
+    /// no diffusion (molecular or turbulent) across the faces (the
+    /// Danckwerts inlet; step 35, BFB-1). For the mean age, zero where the
+    /// gas enters: with a plain `value` the turbulent diffusion carries age
+    /// out through a turbulent inlet, and the mean age at the outlet falls
+    /// short of the mass of gas over its mass flow.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub convective_only: bool,
 }
 
 /// How a scalar crosses a periodic pair (D109 (1), (2)).
@@ -457,6 +475,20 @@ fn side(b: &BoundaryCondition) -> Option<Side> {
     })
 }
 
+/// The environment of the sources of `[scalars]` (step 35, BFB-1b): the
+/// case's constants and tables, and the solution fields `T` (with the
+/// energy equation) and every scalar by name (the species as
+/// `Y_<species>`), so that a source such as the time above a temperature,
+/// `if(T > 1123.15, 1, 0)`, reads the cell values of the current fields.
+pub fn source_env(env: &Env, scalars: &BTreeMap<String, ScalarSection>, energy: bool) -> Env {
+    let mut f: Vec<String> = Vec::new();
+    if energy {
+        f.push("T".into());
+    }
+    f.extend(scalars.keys().cloned());
+    env.with_fields(f)
+}
+
 /// Checks the `[scalars]` tables and the boundary sub-tables of a case.
 pub fn validate(
     scalars: &BTreeMap<String, ScalarSection>,
@@ -464,9 +496,11 @@ pub fn validate(
     boundary: &BTreeMap<String, BoundaryCondition>,
     settings: &ScalarSettings,
     env: &Env,
+    energy: bool,
     transient: bool,
 ) -> Result<()> {
     let time = if transient { Vars::T } else { Vars::NONE };
+    let senv = source_env(env, scalars, energy);
     for (name, s) in scalars {
         let ok = name
             .chars()
@@ -516,8 +550,8 @@ pub fn validate(
         }
         expr::value(
             &s.source,
-            env,
-            Vars::SPACE.with(time),
+            &senv,
+            Vars::SPACE.with(time).with(Vars::FIELDS),
             &format!("scalars.{name}.source"),
         )?;
         if let Some([lo, hi]) = s.bounds {
@@ -723,6 +757,16 @@ struct Field {
     reaction_sp: Option<(Buf, Vec<f64>)>,
     /// The values of `source` per cell of the last upload (empty: none).
     source_cells: Vec<f64>,
+    /// The kinematic molecular diffusivity Γ per face (m²/s) of a passive
+    /// scalar: with a variable density (step 35, BFB-1a) the molecular
+    /// ρ_f Γ_f follows the face density of each refresh.
+    kin_gamma: Option<Vec<f64>>,
+    /// `source` reads solution fields (`T`, scalars; step 35, BFB-1b): it
+    /// is evaluated at the start of every solve from the current fields.
+    field_source: bool,
+    /// The boundary faces with `convective_only` (step 35, BFB-1): their
+    /// face diffusivity is zero in every solve.
+    no_diffusion: Vec<usize>,
 }
 
 /// A thermal condition per boundary face of the energy equation.
@@ -779,6 +823,10 @@ struct EnergyField {
     /// Host copies of the connectivity and geometry.
     owner: Vec<u32>,
     neighbour: Vec<u32>,
+    /// The first periodic face (the number of interior faces without
+    /// periodic faces, D29): a periodic face stands once on each side of
+    /// its pair, so what a host loop adds per face goes to its owner alone.
+    inner: usize,
     weight: Vec<f64>,
     /// d_n per boundary face.
     dn: Vec<f64>,
@@ -884,6 +932,8 @@ struct EnergyField {
     /// The heat of a two-way coupled spray (SP2b, D250), per spray cell
     /// (cell, Q + G T*, G): S = Q − G (T − T*) in W, G on the diagonal.
     spray_heat: Option<Vec<(u32, f64, f64)>>,
+    /// The rows of the volume sources (step 35, BFB-4a).
+    volume_heat: Option<VolumeHeat>,
     /// The latent heat of the phase change of a volume-of-fluid case (MP2):
     /// per interface cell (cell, Q + G T_sat, G) in W and W/K, the cell held
     /// near T_sat by S = Q − G (T − T_sat).
@@ -903,6 +953,11 @@ struct EnergyField {
     /// through openings and into walls at a fixed temperature, at the last
     /// radiation call.
     radiation_out: Vec<(String, f64)>,
+    /// The walls of a radiating gas whose heat flow is not fixed by a
+    /// temperature (BFB-3a): per boundary face (face, h_r, c, Q*), the net
+    /// radiative flux into the surface q = c − h_r T_b (W/m²) that joins
+    /// the wall's thermal condition, Q* its power at the last call (W).
+    radiation_walls: Vec<(usize, f64, f64, f64)>,
     /// The heat release of a steady turbulent flame (SF3) linear in the
     /// species: q = A + Σ B_j Y_j per cell (W/m³), with Y_j the current
     /// mass fractions of the species fields `phi` (replaces
@@ -969,6 +1024,10 @@ struct MixtureEnthalpy {
     /// ρD_i |S|²/(d·S) per face of each transported species (with the
     /// turbulent part of its last solve).
     diff: Vec<Vec<f64>>,
+    /// The explicit diffusive mass flux of each transported species into
+    /// the owner per face (kg/s) of the mixture-averaged diffusion (stage
+    /// H0; empty otherwise).
+    extra: Vec<Vec<f64>>,
     /// −V Σ_i h°_f,i ω_i per cell (W), with reactions.
     formation: Option<Vec<f64>>,
     /// An evaporating spray: the vapour species and the vapour mass source
@@ -977,6 +1036,16 @@ struct MixtureEnthalpy {
     /// The liquid the fog hands over to parcels (C3, D400): the liquid
     /// species and the mass source per cell (cell, kg/s, ≤ 0).
     fog: Option<(foehncraft_kernels::species::Species, Vec<(u32, f64)>)>,
+    /// Per transported species per interior face (stage AS8b, the low-Mach
+    /// forms since stage AS8c), the increment Y_f − Y_U of the face value
+    /// that its convection takes over the upwind value (the linear-upwind
+    /// reconstruction with its limiter); empty: none. The energy then
+    /// convects h_s(T_U, Y_f) in place of h_s(T_U, Y_U), so that it carries
+    /// the enthalpy of the mass the species carry: with the upwind
+    /// composition a hydrogen–air contact took the enthalpy of the
+    /// hydrogen-rich side into the air beside it, which came out 48 K too
+    /// hot (step page section 9.14).
+    dy: Vec<Vec<f64>>,
 }
 
 /// The weight of the mixture's h-form correction in steady refresh `k`
@@ -1019,20 +1088,21 @@ impl MixtureEnthalpy {
     }
 
     /// The enthalpy that the diffusion of the species carries into the
-    /// owner through face `f` (W): Σ_i (h_s,i − h_s,N)(T_f) ρD_i
-    /// |S|²/(d·S) (Y_i,N − Y_i,P), the closure species N taking the rest of
-    /// the mass flux; `y_n` the neighbour's (or the boundary face's)
-    /// fractions at index `j`.
+    /// owner through face `f` (W): Σ_i (h_s,i − h_s,N)(T_f) (ρD_i
+    /// |S|²/(d·S) (Y_i,N − Y_i,P) + the explicit mixture-averaged flux),
+    /// the closure species N taking the rest of the mass flux; `y_n` the
+    /// neighbour's (or the boundary face's) fractions at index `j`.
     fn diffusion(&self, f: usize, o: usize, y_n: &[Vec<f64>], j: usize, t: f64) -> f64 {
         let n = self.species.len();
         let hn = species_sensible(&self.species[n - 1], t);
         (0..n - 1)
             .map(|i| {
                 let d = self.diff[i][f];
-                if d == 0.0 {
+                let x = self.extra.get(i).map_or(0.0, |e| e[f]);
+                if d == 0.0 && x == 0.0 {
                     return 0.0;
                 }
-                (species_sensible(&self.species[i], t) - hn) * d * (y_n[i][j] - self.y[i][o])
+                (species_sensible(&self.species[i], t) - hn) * (d * (y_n[i][j] - self.y[i][o]) + x)
             })
             .sum()
     }
@@ -1283,6 +1353,11 @@ pub struct Scalars {
     order: Buf,
     /// Boundary face centroids (for the expressions).
     xf: Vec<[f64; 3]>,
+    /// The solution fields the sources may read, variable 4 + i of their
+    /// programs ([`source_env`]; step 35, BFB-1b).
+    source_fields: Vec<String>,
+    /// The cell centroids, for the sources that read solution fields.
+    source_cells_x: Vec<[f64; 3]>,
     /// ρ |S| per boundary face and ρ V per cell (the heat input of the
     /// heat-flux mode).
     rho_area: Vec<f64>,
@@ -1293,13 +1368,20 @@ pub struct Scalars {
     /// balance, stage 7d6).
     last_step: Option<StepTime>,
     /// The vertex stencil on the device, once a field uses
-    /// `limiter = "mlp"` (one per mesh, shared by the fields).
+    /// `limiter = "mlp"` (one per mesh, shared by the fields); on a
+    /// periodic mesh with the cells across the pairs.
     vert: Option<usize>,
+    /// The vertex stencil of the fields that jump across a periodic pair
+    /// (the heat-flux mode): the cells on a vertex's own side of the pair.
+    vert_side: Option<usize>,
     /// The factors of `limiter_epsilon_scaling = "cell"` on the device.
     eps_cell: Option<Buf>,
     /// The species of a mixture (stage SF1): their fields among the
     /// scalars and the mixture of the last refresh.
     species: Option<Box<crate::species::Link>>,
+    /// The source buffer of a species with the explicit part of the
+    /// mixture-averaged diffusion (stage H0) added.
+    extra_su: Option<Buf>,
     /// The vapour and the mass a spray gives the gas (SP4, SP5), per
     /// spray cell, for the species equations.
     spray_species: Option<SpraySpecies>,
@@ -1308,6 +1390,57 @@ pub struct Scalars {
     /// The liquid the fog hands over to parcels in the step (fog track C3,
     /// D400).
     fog_sink: Option<FogSink>,
+    /// The mass the volume sources put in (step 35, BFB-4a).
+    volume_species: Option<VolumeSpecies>,
+    /// The face diffusivity ρΓ (molecular and turbulent) of the last
+    /// assembly of each species field (by field index), for the ledger:
+    /// the mixture refresh at the end of a solve puts the molecular one
+    /// back into the field's buffer, and the boundary diffusion of a
+    /// turbulent inlet booked with it fell short (BFB-4a: 2.8 % of the
+    /// carbon of a source next to a bed inlet went unbooked)
+    gamma_used: BTreeMap<usize, Vec<f64>>,
+    /// The all-speed form with the hybrid flux (step 33, stage AS7): the
+    /// coefficient k ρ̄ (kg/s) per interior face of the part k ρ̄ (Y_P − Y_N)
+    /// of the shock flux of each mass fraction, implicit in the species
+    /// rows (empty: no shock face).
+    shock_mass: Option<Vec<f64>>,
+    /// A variable density in a time step (stage AS7 for the all-speed form,
+    /// stage AS8c for the low-Mach forms): per own cell (ρ_k − ρ)/(ρ Δt)
+    /// (1/s) of the density levels k = n, n − 1, with which the species
+    /// rows store ρY conservatively (empty: none).
+    species_storage: Option<Vec<[f64; 2]>>,
+    /// Passive scalars whose diffusivities a flamelet table sets (the
+    /// mixture fraction, the progress variable and the slow species of a
+    /// table, stages H2c and H4): [`Self::set_passive_density`] leaves
+    /// them alone. Their rows store ρφ as every passive scalar does.
+    conservative: Vec<String>,
+    /// Steady runs: the species rows solved without under-relaxation (a
+    /// flamelet table holds them at its mass fractions through a stiff
+    /// source; under-relaxed, the source of an unconverged iteration would
+    /// be κ (1 − α) times the change of the table, stage H2c).
+    unrelaxed_species: bool,
+    /// Steady runs: the species before the energy equation (stage H3:
+    /// steady finite-rate chemistry, whose heat release is linear in the
+    /// species of the energy refresh and must take the fractions this
+    /// iteration's rows convert to; see [`Self::set_species_before_energy`]).
+    species_before_energy: bool,
+    /// S_u and S_p of the species rows with that storage, per field.
+    storage_bufs: BTreeMap<usize, (Buf, Buf)>,
+    /// The pseudo-time coefficient ρ c_p V/Δτ_P per cell of the energy
+    /// equation in a steady all-speed run with a step per cell (step 33,
+    /// stage AS9a); `None`: the steady energy row without one.
+    pub(crate) energy_pseudo: Option<Buf>,
+    /// ρΓ = 0 per face: the face values of the species' convection alone.
+    zero_faces: Option<Buf>,
+    /// Scratch per face and per boundary face for the turbulent face
+    /// diffusivities of the species ([`Scalars::species_turbulent_gamma`]).
+    turbulent_scratch: Option<(Buf, Buf)>,
+    /// The gradient and the limiter of one species per cell and the face
+    /// coefficients (c_P, c_N, b) of its convection, for the face
+    /// composition of the face density ([`Scalars::species_face_molar`]):
+    /// its own buffers, because the energy ledger reads the coefficients
+    /// of the last energy solve after the density refresh.
+    face_scratch: Option<(Buf3, [Buf; 5])>,
 }
 
 /// The liquid the fog hands over to parcels in a time step (fog track C3,
@@ -1365,6 +1498,38 @@ impl VapourOrigin {
     }
 }
 
+/// The mass the volume sources put in (step 35, BFB-4a), for the species
+/// and scalar rows: per cell and source (cell, S_m > 0 in kg/s, source,
+/// ρ V of the current density). In the non-conservative form of the
+/// equations (D116) a field takes S_m (φ_s − φ), with φ_s the value the
+/// source carries (0 where it carries none), the dilution −S_m φ on the
+/// diagonal; mass that leaves takes the cell's own values and needs no row.
+#[derive(Debug, Clone, Default)]
+pub struct VolumeSpecies {
+    /// (cell, S_m, source, ρ V).
+    pub rows: Vec<(u32, f64, u32, f64)>,
+    /// What the mass of each source carries.
+    pub carried: Vec<crate::sources::Carried>,
+}
+
+/// The rows of the volume sources in the energy equation (step 35,
+/// BFB-4a): the mass, the heat and the exchange per cell and source, and
+/// the value-plus-slope rows of the last refresh.
+#[derive(Debug, Clone, Default)]
+pub struct VolumeHeat {
+    /// The rows of the sources.
+    pub rows: Vec<crate::sources::Row>,
+    /// What the mass of each source carries.
+    pub carried: Vec<crate::sources::Carried>,
+    /// (cell, Q + G T*, G) per row of the last refresh: S = Q − G (T − T*)
+    /// in W, with S_m (h_s(T_s, Y_s) − h_s(T*, Y)) + power + G_x (T_amb −
+    /// T*) in Q and S_m c_p + G_x in G.
+    pub last: Vec<(u32, f64, f64)>,
+    /// Whether the last refresh took the mixture's h_s(T, Y) (the h-form
+    /// of a species mixture) or the material's h(T).
+    pub mixture: bool,
+}
+
 impl SpraySpecies {
     /// The source of field `is_vapour` at the value `y` of row `r` (kg/s).
     pub fn source(r: &(u32, f64, f64, f64, f64), is_vapour: bool, y: f64) -> f64 {
@@ -1392,9 +1557,11 @@ impl Scalars {
         boundary: &BTreeMap<String, BoundaryCondition>,
         settings: &ScalarSettings,
         env: &Env,
+        energy: bool,
         transient: bool,
     ) -> Result<Self> {
         let (nc, nf, ni) = (disc.n_cells, disc.n_faces, disc.n_interior);
+        let senv = source_env(env, scalars, energy);
         let nb = nf - ni;
         let stored = disc.sell.stored();
         let time = if transient { Vars::T } else { Vars::NONE };
@@ -1420,7 +1587,7 @@ impl Scalars {
             })
             .collect();
         let mut fields = Vec::new();
-        let mut vert = None;
+        let (mut vert, mut vert_side) = (None, None);
         let eps_cell = if settings.limiter == LimiterKind::Mlp
             && settings.limiter_epsilon_scaling == EpsilonScaling::Cell
             && !scalars.is_empty()
@@ -1485,6 +1652,32 @@ impl Scalars {
                 points.insert(p.name.clone(), kind);
                 per_boundary.push(rule);
             }
+            let convective: Vec<bool> = mesh
+                .boundaries
+                .iter()
+                .map(|p| {
+                    tables
+                        .get(&p.name)
+                        .and_then(|m| m.get(name))
+                        .is_some_and(|t| t.convective_only)
+                })
+                .collect();
+            for (p, &c) in mesh.boundaries.iter().zip(&convective) {
+                if c {
+                    let ok = boundary.get(&p.name).and_then(side) == Some(Side::Inlet)
+                        && tables
+                            .get(&p.name)
+                            .and_then(|m| m.get(name))
+                            .is_some_and(|t| t.value.is_some());
+                    anyhow::ensure!(
+                        ok,
+                        "[boundary.{}.scalar.{name}] convective_only needs an inlet and a `value`",
+                        p.name
+                    );
+                }
+            }
+            let no_diffusion: Vec<usize> =
+                (0..nb).filter(|&fb| convective[fb_boundary[fb]]).collect();
             for fb in 0..nb {
                 let r = per_boundary[fb_boundary[fb]].clone();
                 rules.push(match r {
@@ -1531,6 +1724,7 @@ impl Scalars {
                         PrandtlModel::KaysCrawford => th::KC_PRT_INF,
                     },
                     dn: dn.clone(),
+                    gamma_turbulent: Vec::new(),
                 }
             };
             let a: Vec<f64> = rules
@@ -1555,10 +1749,11 @@ impl Scalars {
             let bc_b = dev.alloc(nb)?;
             let src = expr::value(
                 &s.source,
-                env,
-                Vars::SPACE.with(time),
+                &senv,
+                Vars::SPACE.with(time).with(Vars::FIELDS),
                 &format!("scalars.{name}.source"),
             )?;
+            let field_source = src.uses().fields();
             let source = (src.constant() != Some(0.0)).then_some(src);
             time_dependent |= source.as_ref().is_some_and(|v| v.uses().time());
             let su = match &source {
@@ -1573,10 +1768,21 @@ impl Scalars {
             } else {
                 None
             };
-            if settings.limiter == LimiterKind::Mlp && vert.is_none() {
-                vert = Some(dev.vertex_setup(&crate::limiter::vertex_stencil(mesh))?);
-            }
-            let mlp = vert.filter(|_| settings.limiter == LimiterKind::Mlp);
+            // (a scalar that jumps across a periodic pair, the heat-flux
+            // mode, keeps the bounds of the cells on its own side of it)
+            let jumps = tables.values().any(|m| {
+                m.get(name)
+                    .is_some_and(|t| t.periodic == Some(PeriodicMode::HeatFlux))
+            });
+            let mlp = if settings.limiter == LimiterKind::Mlp {
+                let slot = if jumps { &mut vert_side } else { &mut vert };
+                if slot.is_none() {
+                    *slot = Some(dev.vertex_setup(&crate::limiter::vertex_stencil(mesh, !jumps))?);
+                }
+                *slot
+            } else {
+                None
+            };
             let psi = dev.alloc(nc)?;
             dev.fill(psi, 1.0)?;
             let old = if transient {
@@ -1642,6 +1848,9 @@ impl Scalars {
                 reaction: None,
                 reaction_sp: None,
                 source_cells: Vec::new(),
+                kin_gamma: Some(gam_face.clone()),
+                field_source,
+                no_diffusion,
             });
         }
         let mut s = Self {
@@ -1656,20 +1865,93 @@ impl Scalars {
             diag: dev.alloc(nc)?,
             order: dev.alloc(nc)?,
             xf,
+            source_fields: senv.fields.clone(),
+            source_cells_x: geo.cell_centroid[..nc].to_vec(),
             rho_area: (ni..nf).map(|f| rho * geo.normal_area(f).1).collect(),
             rho_volume: geo.cell_volume[..nc].iter().map(|v| rho * v).collect(),
             t_set: f64::NAN,
             last_step: None,
             vert,
+            vert_side,
             eps_cell,
             species: None,
+            extra_su: None,
             spray_species: None,
             spray_bufs: BTreeMap::new(),
             fog_sink: None,
+            volume_species: None,
+            gamma_used: BTreeMap::new(),
+            shock_mass: None,
+            species_storage: None,
+            conservative: Vec::new(),
+            unrelaxed_species: false,
+            species_before_energy: false,
+            storage_bufs: BTreeMap::new(),
+            energy_pseudo: None,
+            zero_faces: None,
+            turbulent_scratch: None,
+            face_scratch: None,
         };
         let cells: Vec<[f64; 3]> = geo.cell_centroid[..nc].to_vec();
         s.set_values(dev, &cells, 0.0, true)?;
         Ok(s)
+    }
+
+    /// The sources that read solution fields (step 35, BFB-1b), from the
+    /// current cell values of `T` and the scalars: explicit, renewed at
+    /// the start of every solve (an outer iteration, a time step).
+    fn refresh_field_sources(&mut self, dev: &mut dyn FlowDevice, t: f64) -> Result<()> {
+        if !self.fields.iter().any(|f| f.field_source) {
+            return Ok(());
+        }
+        let cells = &self.source_cells_x;
+        let n = cells.len();
+        let mut vals: Vec<Vec<f64>> = Vec::with_capacity(self.source_fields.len());
+        for name in &self.source_fields {
+            let f = if name == "T" {
+                self.fields.iter().find(|f| f.energy.is_some())
+            } else {
+                self.fields
+                    .iter()
+                    .find(|f| f.energy.is_none() && f.name == *name)
+            };
+            let Some(f) = f else {
+                anyhow::bail!("a source reads `{name}`, which this run does not solve");
+            };
+            let mut v = dev.download(f.phi)?;
+            v.truncate(n);
+            vals.push(v);
+        }
+        let mut vars = vec![0.0; 4 + vals.len()];
+        for f in &mut self.fields {
+            if !f.field_source {
+                continue;
+            }
+            let (Some(src), Some(su)) = (&f.source, f.su) else {
+                continue;
+            };
+            let src_v: Vec<f64> = cells
+                .iter()
+                .enumerate()
+                .map(|(c, x)| {
+                    vars[..3].copy_from_slice(x);
+                    vars[3] = t;
+                    for (k, v) in vals.iter().enumerate() {
+                        vars[4 + k] = v[c];
+                    }
+                    src.at_vars(&vars)
+                })
+                .collect();
+            match &f.reaction {
+                Some(r) => {
+                    let v: Vec<f64> = src_v.iter().zip(r).map(|(a, b)| a + b).collect();
+                    dev.upload(su, &v)?;
+                }
+                None => dev.upload(su, &src_v)?,
+            }
+            f.source_cells = src_v;
+        }
+        Ok(())
     }
 
     /// Number of scalars.
@@ -1682,9 +1964,50 @@ impl Scalars {
         self.fields.is_empty()
     }
 
-    /// The names, in the order of the residuals.
+    /// The names, in the order of the fields.
     pub fn names(&self) -> Vec<String> {
         self.fields.iter().map(|f| f.name.clone()).collect()
+    }
+
+    /// The fields in the order a step solves them, which is the order of
+    /// its residuals ([`ScalarResiduals`]): a transient mixture with the
+    /// energy equation, and a steady one with finite-rate chemistry
+    /// ([`Self::set_species_before_energy`]), solves its species first and
+    /// the energy last.
+    fn solve_order(&self, transient: bool) -> Vec<usize> {
+        let species_first = (transient || self.species_before_energy)
+            && self.fields.iter().any(|f| f.energy.is_some())
+            && self
+                .species
+                .as_deref()
+                .is_some_and(|sp| !sp.fields.is_empty());
+        let mut order: Vec<usize> = (0..self.fields.len()).collect();
+        if species_first && let Some(ei) = self.fields.iter().position(|f| f.energy.is_some()) {
+            order.retain(|&i| i != ei);
+            order.push(ei);
+        }
+        order
+    }
+
+    /// The columns of `history.csv` of the scalars of a transient run, a
+    /// pair per residual in the order of [`ScalarResiduals`]: the residual
+    /// (`energy`, or `scalar_` and the field name) and the cells at first
+    /// order (`first_order_` and the name).
+    pub fn history_columns(&self) -> Vec<(String, String)> {
+        self.solve_order(true)
+            .into_iter()
+            .map(|i| {
+                let f = &self.fields[i];
+                if f.energy.is_some() {
+                    ("energy".to_string(), "first_order_energy".to_string())
+                } else {
+                    (
+                        format!("scalar_{}", f.name),
+                        format!("first_order_{}", f.name),
+                    )
+                }
+            })
+            .collect()
     }
 
     /// Boundary values and sources at time `t` (only those that depend on
@@ -1723,7 +2046,11 @@ impl Scalars {
                 .collect();
             dev.upload(f.turb.fq, &fq)?;
             let mut src_v = Vec::new();
-            if let (Some(src), Some(su)) = (&f.source, f.su) {
+            if f.field_source {
+                // evaluated from the current fields at the start of each
+                // solve ([`Scalars::refresh_field_sources`])
+                src_v.clone_from(&f.source_cells);
+            } else if let (Some(src), Some(su)) = (&f.source, f.su) {
                 src_v = cells.iter().map(|&x| src.at(x, t)).collect();
                 match &f.reaction {
                     Some(r) => {
@@ -1777,6 +2104,7 @@ impl Scalars {
         }
         let tr = step.is_some();
         let time_now = step.map_or(0.0, |st| st.time);
+        self.refresh_field_sources(dev, time_now)?;
         let mut out = ScalarResiduals::default();
         // the jumps of the heat-flux mode: Δ = Q/ṁ with the mass flow of
         // the current fluxes, so that the scalar balance of the module
@@ -1793,6 +2121,19 @@ impl Scalars {
                 dev.lincomb(jump, hf.delta, hf.sign, 0.0, hf.sign)?;
             }
         }
+        // ρΓ = 0 per face for the species' face values
+        // ([`Scalars::species_face_flux`])
+        if self.zero_faces.is_none()
+            && let Some(nf) = self
+                .species
+                .as_deref()
+                .filter(|sp| !sp.fields.is_empty())
+                .map(|sp| sp.dgeo.len())
+        {
+            let b = dev.alloc(nf)?;
+            dev.upload(b, &vec![0.0; nf])?;
+            self.zero_faces = Some(b);
+        }
         let (w_cp, w_cn, w_bf, w_val, w_rhs, w_diag, w_order) = (
             self.cp, self.cn, self.bf, self.val, self.rhs, self.diag, self.order,
         );
@@ -1801,7 +2142,17 @@ impl Scalars {
         // the h-form of a species mixture (D150 for mixtures): the fractions,
         // the species' face diffusivities and the standard heat of reaction
         // of this solve's start
-        let mix_h = self.mixture_enthalpy(dev, tr)?;
+        Self::species_turbulent_gamma(
+            &mut self.fields,
+            self.species.as_deref(),
+            &mut self.turbulent_scratch,
+            dev,
+            turb,
+        )?;
+        let mut mix_h = self.mixture_enthalpy(dev, tr)?;
+        if let Some(mx) = mix_h.as_mut() {
+            self.species_face_flux(dev, mass_flux, mx)?;
+        }
         if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
             e.mix_h = mix_h;
         }
@@ -1833,29 +2184,66 @@ impl Scalars {
         // iteration per step the correction lagged a step, a fog box missed
         // 2.2 % of its first law; with the species first 7e-4, and 1e-10 with
         // two outer iterations)
-        let species_first = tr
+        // the transported species (the shock flux of their mass fractions,
+        // stage AS7)
+        let species_ix: Vec<usize> = self
+            .species
+            .as_deref()
+            .map_or_else(Vec::new, |s| s.fields.clone());
+        let unrelaxed_species = self.unrelaxed_species;
+        let species_first = (tr || self.species_before_energy)
             && self.fields.iter().any(|f| f.energy.is_some())
             && self
                 .species
                 .as_deref()
                 .is_some_and(|sp| !sp.fields.is_empty());
         let energy_ix = self.fields.iter().position(|f| f.energy.is_some());
-        let mut order: Vec<usize> = (0..self.fields.len()).collect();
-        if species_first && let Some(ei) = energy_ix {
-            order.retain(|&i| i != ei);
-            order.push(ei);
-        }
+        let order = self.solve_order(tr);
         for idx in order {
             if species_first && Some(idx) == energy_ix {
                 refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)?;
-                let mix_h = self.mixture_enthalpy(dev, tr)?;
+                Self::species_turbulent_gamma(
+                    &mut self.fields,
+                    self.species.as_deref(),
+                    &mut self.turbulent_scratch,
+                    dev,
+                    turb,
+                )?;
+                let mut mix_h = self.mixture_enthalpy(dev, tr)?;
+                if let Some(mx) = mix_h.as_mut() {
+                    self.species_face_flux(dev, mass_flux, mx)?;
+                }
                 if let Some(e) = self.fields[idx].energy.as_deref_mut() {
                     e.mix_h = mix_h;
                 }
             }
+            // the explicit part of the mixture-averaged diffusion of a
+            // species (stage H0) per unit ρ V of the current density
+            let extra: Option<Vec<f64>> = match (
+                self.species.as_deref().filter(|sp| sp.mixture_averaged()),
+                self.fields.iter().find_map(|f| f.energy.as_deref()),
+            ) {
+                (Some(sp), Some(e)) => sp
+                    .fields
+                    .iter()
+                    .position(|&i| i == idx)
+                    .and_then(|k| sp.extra_cell.get(k))
+                    .map(|ec| {
+                        ec.iter()
+                            .enumerate()
+                            .map(|(c, v)| v / (e.cell_rho(c) * e.volume[c]))
+                            .collect()
+                    }),
+                _ => None,
+            };
+            let extra_buf = self.extra_su;
             let f = &mut self.fields[idx];
             let s = f.settings.clone();
-            let alpha = s.alpha(tr);
+            let alpha = if unrelaxed_species && species_ix.contains(&idx) {
+                1.0
+            } else {
+                s.alpha(tr)
+            };
             // the heat-flux mode in a domain whose temperature no boundary
             // fixes: the steady rows alone are singular (all flux
             // conditions), and the Krylov solver stalls on them; the
@@ -1880,6 +2268,7 @@ impl Scalars {
                         || e.spray_heat.is_some()
                         || e.phase_heat.is_some()
                         || e.radiation_heat.is_some()
+                        || e.volume_heat.is_some()
                 })
                 .and_then(|e| e.robin_sp);
             let mut mus = turb.map(|tc| (tc.mu, tc.mu_eff));
@@ -1957,6 +2346,19 @@ impl Scalars {
             if let Some(e) = f.energy.as_deref() {
                 convection_faces(dev, e, f.bc_a, f.bc_b, f.gamma, xf, time_now)?;
             }
+            // the Danckwerts inlets (`convective_only`): no diffusion
+            // across their faces
+            if !f.no_diffusion.is_empty() {
+                let mut g = dev.download(f.gamma)?;
+                let ni = g.len() - f.rules.len();
+                for &fb in &f.no_diffusion {
+                    g[ni + fb] = 0.0;
+                }
+                dev.upload(f.gamma, &g)?;
+            }
+            if species_ix.contains(&idx) {
+                self.gamma_used.insert(idx, dev.download(f.gamma)?);
+            }
             let mut res = f64::NAN;
             let mut its = 0;
             let mut first = 0;
@@ -2033,6 +2435,25 @@ impl Scalars {
                 {
                     cd.correct(dev, gamma_b, w_bf)?;
                 }
+                // the shock flux of the all-speed form (stage AS7): the part
+                // k ρ̄ (Y_P − Y_N) of a mass fraction, implicit, so that ρY
+                // has the flux of ρ, ρu and ρE (its mass part, the shock
+                // flux in the mass flux, carries the upwind Y): a positive
+                // coefficient on both sides keeps 0 ≤ Y ≤ 1
+                if let Some(k) = self
+                    .shock_mass
+                    .as_ref()
+                    .filter(|_| f.energy.is_none() && species_ix.contains(&idx))
+                {
+                    let mut cp = dev.download(w_cp)?;
+                    let mut cn = dev.download(w_cn)?;
+                    for ((p, n), k) in cp.iter_mut().zip(cn.iter_mut()).zip(k) {
+                        *p += k;
+                        *n -= k;
+                    }
+                    dev.upload(w_cp, &cp)?;
+                    dev.upload(w_cn, &cn)?;
+                }
                 // the shock flux of the all-speed form (stage AS3b): its
                 // temperature part k ρ̄ c̄_p (T_P − T_N) out of the owner
                 if let Some(k) = f.energy.as_deref().and_then(|e| e.shock_faces.as_ref()) {
@@ -2058,11 +2479,12 @@ impl Scalars {
                 // the vapour and the dilution of an evaporating spray
                 // (SP4, SP5): S_u and S_p per unit ρ V, the slope implicit
                 let fog = fog_rows.as_ref().filter(|_| f.energy.is_none());
+                let vs = self.volume_species.as_ref().filter(|_| f.energy.is_none());
                 let (su, sp) = match (
                     self.spray_species.as_ref().filter(|_| f.energy.is_none()),
                     self.spray_bufs.get(&f.name),
                 ) {
-                    (ss, Some(&(bu, bp))) if ss.is_some() || fog.is_some() => {
+                    (ss, Some(&(bu, bp))) if ss.is_some() || fog.is_some() || vs.is_some() => {
                         let y = dev.download(f.phi)?;
                         let mut u = match f.su {
                             Some(b) => dev.download(b)?,
@@ -2107,12 +2529,108 @@ impl Scalars {
                                 u[c] += m * y[c] / rv;
                             }
                         }
+                        // the mass the volume sources put in (BFB-4a):
+                        // S_m (φ_s − φ), the dilution on the diagonal
+                        if let Some(vs) = vs {
+                            for &(c, m, k, rv) in &vs.rows {
+                                let c = c as usize;
+                                let phi_s = vs
+                                    .carried
+                                    .get(k as usize)
+                                    .and_then(|x| x.fields.get(&f.name))
+                                    .copied()
+                                    .unwrap_or(0.0);
+                                u[c] += m * phi_s / rv;
+                                p[c] -= m / rv;
+                            }
+                        }
                         dev.upload(bu, &u)?;
                         dev.upload(bp, &p)?;
                         (Some(bu), Some(bp))
                     }
                     _ => (f.su, robin_sp.or(f.reaction_sp.as_ref().map(|r| r.0))),
                 };
+                let su = match (&extra, extra_buf) {
+                    (Some(x), Some(b)) => {
+                        let mut u = match su {
+                            Some(b0) => dev.download(b0)?,
+                            None => vec![0.0; x.len()],
+                        };
+                        for (u, x) in u.iter_mut().zip(x) {
+                            *u += x;
+                        }
+                        dev.upload(b, &u)?;
+                        Some(b)
+                    }
+                    _ => su,
+                };
+                // a species mixture with a variable density (stage AS7, the
+                // low-Mach forms since stage AS8c): the
+                // rows store ρ (a₀Y + a₁Yⁿ + a₂Yⁿ⁻¹) and take −Y ∇·ṁ with
+                // the continuity of the step, which differs from the change
+                // of ρY by Σ_k a_k (ρ_k − ρ)(Y_k − Y) (k = n, n − 1): a
+                // species gained or lost mass where a shock and a contact
+                // meet (hydrogen 6·10⁻⁵ in the tube of check V16). That sum
+                // is added (per unit ρV, with r_k = (ρ_k − ρ)/(ρ Δt) of the
+                // flow), implicit where it adds to the diagonal; a cell
+                // where the bounded BDF2 falls back to first order takes
+                // the coefficients of BDF1, as its row
+                let (su, sp) = match (
+                    self.species_storage.as_ref().filter(|_| f.energy.is_none()),
+                    time.as_ref(),
+                ) {
+                    (Some(r), Some(t)) => {
+                        let y = dev.download(f.phi)?;
+                        let y1 = dev.download(t.old)?;
+                        let y2 = if t.a[2] == 0.0 {
+                            vec![0.0; y.len()]
+                        } else {
+                            dev.download(t.old2)?
+                        };
+                        let n = y.len();
+                        let mut u = match su {
+                            Some(b) => dev.download(b)?,
+                            None => vec![0.0; n],
+                        };
+                        let mut p = match sp {
+                            Some(b) => dev.download(b)?,
+                            None => vec![0.0; n],
+                        };
+                        let [a0, a1, a2] = t.a;
+                        for (c, rc) in r.iter().enumerate().take(n) {
+                            let star = -(a1 * y1[c] + a2 * y2[c]) / a0;
+                            let (b1, b2) = if star >= t.bounds.0 && star <= t.bounds.1 {
+                                (a1, a2)
+                            } else {
+                                (-1.0, 0.0)
+                            };
+                            let w = b1 * rc[0] + b2 * rc[1];
+                            u[c] -= b1 * rc[0] * y1[c] + b2 * rc[1] * y2[c];
+                            if w <= 0.0 {
+                                p[c] = p[c].min(0.0) + w;
+                            } else {
+                                u[c] += w * y[c];
+                            }
+                        }
+                        let (bu, bp) = match self.storage_bufs.get(&idx) {
+                            Some(&b) => b,
+                            None => {
+                                let b = (dev.alloc(n)?, dev.alloc(n)?);
+                                self.storage_bufs.insert(idx, b);
+                                b
+                            }
+                        };
+                        dev.upload(bu, &u)?;
+                        dev.upload(bp, &p)?;
+                        (Some(bu), Some(bp))
+                    }
+                    _ => (su, sp),
+                };
+                // the step per cell of a steady all-speed run (stage AS9a):
+                // the energy equation marches with the momentum equations
+                let energy_pseudo = self
+                    .energy_pseudo
+                    .filter(|_| f.energy.is_some() && time.is_none());
                 dev.scalar_rows(&ScalarRowArgs {
                     cp: w_cp,
                     cn: w_cn,
@@ -2125,7 +2643,7 @@ impl Scalars {
                     time,
                     fix: frozen,
                     positive: false,
-                    pseudo: None,
+                    pseudo: energy_pseudo,
                     capacity,
                     val: w_val,
                     rhs: w_rhs,
@@ -2150,7 +2668,7 @@ impl Scalars {
                         s.max_iter,
                     )?
                 } else {
-                    let scale = dev.scalar_scale(f.phi, w_rhs, w_diag, alpha, None)?;
+                    let scale = dev.scalar_scale(f.phi, w_rhs, w_diag, alpha, energy_pseudo)?;
                     let amg = s.preconditioner == ScalarPreconditioner::Reduction
                         && match dev.reduction_setup_slot(
                             SCALAR_SLOT,
@@ -2784,6 +3302,85 @@ impl Scalars {
         Ok(Some(out))
     }
 
+    /// The face diffusivities ρΓ of the species of a mixture with the
+    /// energy equation in a turbulent flow, with the turbulent part of the
+    /// current turbulence as their solves take it (D135), for the h-form
+    /// correction of the mixture ([`MixtureEnthalpy::diff`]). The working
+    /// `gamma` of a species does not hold it there: the mixture refresh
+    /// puts the molecular values back after every solve, and the
+    /// correction then missed the enthalpy that the turbulent diffusion of
+    /// the species carries (a hydrogen jet at 300 K into air at 1000 K
+    /// left its mixing line by up to 40 K on the axis, a turbulent hydrogen
+    /// flame ran 190 K above its equilibrium temperature). A function of
+    /// the current state, so that a restart continues bit for bit.
+    fn species_turbulent_gamma(
+        fields: &mut [Field],
+        species: Option<&crate::species::Link>,
+        scratch: &mut Option<(Buf, Buf)>,
+        dev: &mut dyn FlowDevice,
+        turb: Option<TurbCoupling>,
+    ) -> Result<()> {
+        let on = fields
+            .iter()
+            .find_map(|f| f.energy.as_deref())
+            .is_some_and(|e| e.mix_on);
+        let Some(sp) = species else {
+            return Ok(());
+        };
+        let ix = &sp.fields;
+        let (Some(tc), true) = (turb, on) else {
+            for &i in ix {
+                fields[i].turb.gamma_turbulent.clear();
+            }
+            return Ok(());
+        };
+        let Some(first) = ix.first() else {
+            return Ok(());
+        };
+        let (g, b) = match *scratch {
+            Some(x) => x,
+            None => {
+                let f = &fields[*first];
+                let nf = dev.download(f.gamma)?.len();
+                let nb = dev.download(f.bc_b)?.len();
+                let x = (dev.alloc(nf)?, dev.alloc(nb)?);
+                *scratch = Some(x);
+                x
+            }
+        };
+        for &i in ix {
+            let f = &fields[i];
+            dev.scalar_turb_faces(&ScalarTurbOps {
+                mu: tc.mu,
+                mu_eff: tc.mu_eff,
+                gamma0: f.turb.gamma0,
+                wall: tc.wall,
+                fq: f.turb.fq,
+                bc_a: f.bc_a,
+                prt: (f.turb.prt_model, f.turb.prt),
+                gamma: g,
+                bc_b: b,
+            })?;
+            if let (Some(y_plus), true) = (tc.y_plus, f.turb.law != thermal::NONE) {
+                dev.scalar_wall_faces(&ScalarWallOps {
+                    y_plus,
+                    mu: tc.mu,
+                    gamma0: f.turb.gamma0,
+                    fq: f.turb.fq,
+                    bc_a: f.bc_a,
+                    law: f.turb.law,
+                    prt: f.turb.prt,
+                    y_floor: tc.y_floor,
+                    gamma: g,
+                    bc_b: b,
+                    t_plus: None,
+                })?;
+            }
+            fields[i].turb.gamma_turbulent = dev.download(g)?;
+        }
+        Ok(())
+    }
+
     /// With `properties = "mixture"` and the energy equation: what the
     /// h-form correction of the mixture takes ([`MixtureEnthalpy`]), from
     /// the mixture of the last refresh, the old levels of the fractions in
@@ -2835,7 +3432,13 @@ impl Scalars {
         let nf = sp.dgeo.len();
         let mut diff = Vec::with_capacity(sp.fields.len());
         for &i in &sp.fields {
-            let g = dev.download(self.fields[i].gamma)?;
+            // with its turbulent part, as its last solve had it
+            let kept = &self.fields[i].turb.gamma_turbulent;
+            let g = if kept.len() == nf {
+                kept.clone()
+            } else {
+                dev.download(self.fields[i].gamma)?
+            };
             diff.push(if g.len() == nf {
                 g.iter().zip(&sp.dgeo).map(|(g, d)| g * d).collect()
             } else {
@@ -2846,29 +3449,7 @@ impl Scalars {
             diff.clear();
         }
         let old = if transient {
-            let mut l1 = Vec::with_capacity(sp.res.len());
-            let mut l2 = Vec::with_capacity(sp.res.len());
-            let mut ok = true;
-            for &i in &sp.fields {
-                let f = &self.fields[i];
-                match f.old {
-                    Some((o1, o2, _)) => {
-                        l1.push(dev.download(f.content.map_or(o1, |c| c.0))?);
-                        l2.push(dev.download(f.content.map_or(o2, |c| c.1))?);
-                    }
-                    None => ok = false,
-                }
-            }
-            ok.then(|| {
-                for l in [&mut l1, &mut l2] {
-                    let n = l.first().map_or(0, Vec::len);
-                    let last = (0..n)
-                        .map(|c| (1.0 - l.iter().map(|y| y[c]).sum::<f64>()).max(0.0))
-                        .collect();
-                    l.push(last);
-                }
-                (l1, l2)
-            })
+            self.species_old_levels(dev)?.map(|[l1, l2]| (l1, l2))
         } else {
             None
         };
@@ -2878,10 +3459,275 @@ impl Scalars {
             yb: sp.y_bface.clone(),
             old,
             diff,
+            extra: if sp.mixture_averaged() {
+                sp.extra_face.clone()
+            } else {
+                Vec::new()
+            },
             formation: self.formation_cells(dev)?,
             spray,
             fog,
+            dy: Vec::new(),
         }))
+    }
+
+    /// A species mixture with a variable density (stage AS8c): per interior
+    /// face the ratios M(Y_f)/M(Y_o) and M(Y_f)/M(Y_n) of the molar mass of
+    /// the composition that the species convect through it with the fluxes
+    /// `mass_flux` to those of its owner and neighbour cells, for the face
+    /// density ([`crate::simplec::Flow::refresh_density`]); `None` without
+    /// transported species.
+    ///
+    /// Y_f is the face value of each species' convection, Y_U plus the
+    /// increment of its scheme (linear upwind with its limiter), from
+    /// gradients and limiters of the current fields: a function of the
+    /// state (the fields, their boundary values and the fluxes), so that a
+    /// restart continues bit for bit (with `limiter = "mlp"` the limiter of
+    /// the last solve, which the restart file keeps). The closure species
+    /// takes 1 − Σ of the others; M = 1/Σ max(Y_i, 0)/M_i over the gaseous
+    /// species, as the density of the mixture counts it
+    /// (`crate::mixture_gas`). A face without flux keeps [1, 1].
+    ///
+    /// `direction`, the mass flux per face at the step start in a time
+    /// step, gives the fluxes of the face composition in place of
+    /// `mass_flux`: its upwind cells do not change between the outer
+    /// iterations of the step.
+    pub fn species_face_molar(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        mass_flux: Buf,
+        direction: Option<&[f64]>,
+    ) -> Result<Option<Vec<[f64; 2]>>> {
+        let Some((nf, transported)) = self
+            .species
+            .as_deref()
+            .map(|sp| (sp.dgeo.len(), sp.fields.clone()))
+        else {
+            return Ok(None);
+        };
+        if transported.is_empty() {
+            return Ok(None);
+        }
+        if self.zero_faces.is_none() {
+            let b = dev.alloc(nf)?;
+            dev.upload(b, &vec![0.0; nf])?;
+            self.zero_faces = Some(b);
+        }
+        if self.face_scratch.is_none() {
+            let nc = self.nc;
+            let g = Buf3 {
+                x: dev.alloc(nc)?,
+                y: dev.alloc(nc)?,
+                z: dev.alloc(nc)?,
+            };
+            let b = [
+                dev.alloc(nc)?,
+                dev.alloc(nf)?,
+                dev.alloc(nf)?,
+                dev.alloc(nf)?,
+                dev.alloc(nf)?,
+            ];
+            self.face_scratch = Some((g, b));
+        }
+        let (Some(zero), Some((g, [psi_s, w_cp, w_cn, w_bf, w_m]))) =
+            (self.zero_faces, self.face_scratch)
+        else {
+            return Ok(None);
+        };
+        let (mass_flux, m) = match direction {
+            Some(d) if d.len() == nf => {
+                dev.upload(w_m, d)?;
+                (w_m, d.to_vec())
+            }
+            _ => (mass_flux, dev.download(mass_flux)?),
+        };
+        let ni = nf - self.xf.len();
+        let mut dy = Vec::with_capacity(transported.len());
+        for &i in &transported {
+            let f = &self.fields[i];
+            let s = &f.settings;
+            let upwind = s.scheme == Scheme::Upwind;
+            // the gradient and the limiter of the current field, as the
+            // species' own solve takes them (`Scalars::solve`)
+            let (grad, psi) = if upwind {
+                (f.grad, f.psi)
+            } else {
+                dev.gradient_with(f.lsq, f.phi, f.bc_a, f.bc_b, f.jump, g)?;
+                if f.mlp.is_some() || s.limiter == LimiterKind::None {
+                    (g, f.psi)
+                } else {
+                    let eps2 = match (s.limiter, f.eps2) {
+                        (LimiterKind::Venkatakrishnan, Some(b)) => Eps2::Cells(b),
+                        (LimiterKind::BarthJespersen, _) => Eps2::Single(-1.0),
+                        _ => {
+                            let (mn, mx) = dev.min_max(f.phi)?;
+                            let e = s.limiter_k * (mx - mn);
+                            Eps2::Single(e * e)
+                        }
+                    };
+                    dev.limiter_with(f.phi, f.bc_a, f.bc_b, f.jump, g, eps2, psi_s)?;
+                    (g, psi_s)
+                }
+            };
+            dev.scalar_faces(&ScalarFaceArgs {
+                bc_a: f.bc_a,
+                bc_b: f.bc_b,
+                jump: f.jump,
+                mass_flux,
+                gamma: zero,
+                phi: f.phi,
+                grad,
+                psi,
+                blend: if upwind { 0.0 } else { 1.0 },
+                central: if s.scheme == Scheme::Central {
+                    s.central_blending
+                } else {
+                    0.0
+                },
+                beta: s.central_bounding,
+                nonorth: 0.0,
+                bound: if s.bounded { 1.0 } else { 0.0 },
+                cp: w_cp,
+                cn: w_cn,
+                bf: w_bf,
+            })?;
+            // b_f = ṁ (Y_f − Y_U) on an interior face without diffusion
+            let b = dev.download(w_bf)?;
+            dy.push(
+                (0..ni)
+                    .map(|f| if m[f] != 0.0 { b[f] / m[f] } else { 0.0 })
+                    .collect::<Vec<f64>>(),
+            );
+        }
+        let Some(sp) = self.species.as_deref() else {
+            return Ok(None);
+        };
+        let data = &sp.res.data;
+        let n = data.len();
+        if dy.len() + 1 != n || sp.y_cell.len() != n {
+            return Ok(None);
+        }
+        let molar = |y: &dyn Fn(usize) -> f64| {
+            let mut inv = 0.0;
+            for (i, s) in data.iter().enumerate() {
+                if !s.is_condensed() {
+                    inv += y(i).max(0.0) / s.molar_mass;
+                }
+            }
+            1.0 / inv
+        };
+        let yc = &sp.y_cell;
+        let out = (0..ni)
+            .map(|f| {
+                if m[f] == 0.0 {
+                    return [1.0, 1.0];
+                }
+                let (o, nb) = (sp.owner_of(f), sp.neighbour_of(f));
+                let u = if m[f] > 0.0 { o } else { nb };
+                let mf = molar(&|i| {
+                    if i + 1 < n {
+                        yc[i][u] + dy[i][f]
+                    } else {
+                        yc[i][u] - (0..n - 1).map(|k| dy[k][f]).sum::<f64>()
+                    }
+                });
+                [mf / molar(&|i| yc[i][o]), mf / molar(&|i| yc[i][nb])]
+            })
+            .collect();
+        Ok(Some(out))
+    }
+
+    /// The increments Y_f − Y_U of the species' face values on the
+    /// interior faces with the fluxes `mass_flux` (from the face kernel of
+    /// their own convection, with their gradients and limiters of the last
+    /// solve, ρΓ = 0), into `mx`: the energy of a species mixture convects
+    /// the enthalpy of the face composition that the species convect
+    /// (stage AS8b for the all-speed form, stage AS8c for the low-Mach
+    /// forms). Boundary faces keep the composition of the boundary
+    /// (inflow) or of the owner (outflow), as the ledger books it.
+    fn species_face_flux(
+        &self,
+        dev: &mut dyn FlowDevice,
+        mass_flux: Buf,
+        mx: &mut MixtureEnthalpy,
+    ) -> Result<()> {
+        let (Some(sp), Some(zero)) = (self.species.as_deref(), self.zero_faces) else {
+            return Ok(());
+        };
+        let nf = sp.dgeo.len();
+        let m = dev.download(mass_flux)?;
+        let ni = nf - self.xf.len();
+        let mut dy = Vec::with_capacity(sp.fields.len());
+        for &i in &sp.fields {
+            let f = &self.fields[i];
+            let s = &f.settings;
+            dev.scalar_faces(&ScalarFaceArgs {
+                bc_a: f.bc_a,
+                bc_b: f.bc_b,
+                jump: f.jump,
+                mass_flux,
+                gamma: zero,
+                phi: f.phi,
+                grad: f.grad,
+                psi: f.psi,
+                blend: if s.scheme == Scheme::Upwind { 0.0 } else { 1.0 },
+                central: if s.scheme == Scheme::Central {
+                    s.central_blending
+                } else {
+                    0.0
+                },
+                beta: s.central_bounding,
+                nonorth: 0.0,
+                bound: if s.bounded { 1.0 } else { 0.0 },
+                cp: self.cp,
+                cn: self.cn,
+                bf: self.bf,
+            })?;
+            // b_f = ṁ (Y_f − Y_U) on an interior face without diffusion
+            let b = dev.download(self.bf)?;
+            dy.push(
+                (0..ni)
+                    .map(|f| if m[f] != 0.0 { b[f] / m[f] } else { 0.0 })
+                    .collect(),
+            );
+        }
+        mx.dy = dy;
+        Ok(())
+    }
+
+    /// The mass fractions of a species mixture (closure last) per own cell
+    /// at the old levels n and n − 1 of a time step (`None` without species
+    /// or outside a time step).
+    pub(crate) fn species_old_levels(
+        &self,
+        dev: &mut dyn FlowDevice,
+    ) -> Result<Option<[Vec<Vec<f64>>; 2]>> {
+        let Some(sp) = self.species.as_deref() else {
+            return Ok(None);
+        };
+        if sp.fields.is_empty() {
+            return Ok(None);
+        }
+        let mut l1 = Vec::with_capacity(sp.res.len());
+        let mut l2 = Vec::with_capacity(sp.res.len());
+        for &i in &sp.fields {
+            let f = &self.fields[i];
+            match f.old {
+                Some((o1, o2, _)) => {
+                    l1.push(dev.download(f.content.map_or(o1, |c| c.0))?);
+                    l2.push(dev.download(f.content.map_or(o2, |c| c.1))?);
+                }
+                None => return Ok(None),
+            }
+        }
+        for l in [&mut l1, &mut l2] {
+            let n = l.first().map_or(0, Vec::len);
+            let last = (0..n)
+                .map(|c| (1.0 - l.iter().map(|y| y[c]).sum::<f64>()).max(0.0))
+                .collect();
+            l.push(last);
+        }
+        Ok(Some([l1, l2]))
     }
 
     /// The species data of the vapour of an evaporating spray, when the
@@ -3180,6 +4026,62 @@ impl Scalars {
         }
     }
 
+    /// Sets the coefficients k ρ̄ (kg/s) per interior face of the mass
+    /// fractions' part of the shock flux of the all-speed form (stage
+    /// AS7): they act in the next species solves.
+    pub fn set_shock_mass(&mut self, v: Option<Vec<f64>>) {
+        self.shock_mass = v;
+    }
+
+    /// Sets (ρ_k − ρ)/(ρ Δt) per own cell of the density levels n and
+    /// n − 1, with which the species rows of a time step with a variable
+    /// density store ρY conservatively (stages AS7 and AS8c): they act in
+    /// the next species solves.
+    pub fn set_species_storage(&mut self, v: Option<Vec<[f64; 2]>>) {
+        self.species_storage = v;
+    }
+
+    /// The rates of [`Self::set_species_storage`] that the species rows
+    /// of the last solves took, for the species ledger.
+    pub fn species_storage(&self) -> Option<&[[f64; 2]]> {
+        self.species_storage.as_deref()
+    }
+
+    /// Sets the molecular ρ_f Γ_f of the passive scalars (not the energy
+    /// equation, not the species, whose diffusivities the mixture gives)
+    /// from the face densities `rho_face` of a variable density (step 35,
+    /// BFB-1a): mean age and exposure scalars of a furnace diffuse with
+    /// the local density.
+    pub fn set_passive_density(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        rho_face: &[f64],
+    ) -> Result<()> {
+        let species: Vec<usize> = self
+            .species
+            .as_deref()
+            .map_or_else(Vec::new, |s| s.fields.clone());
+        for (i, f) in self.fields.iter().enumerate() {
+            if f.energy.is_some() || species.contains(&i) || self.conservative.contains(&f.name) {
+                continue;
+            }
+            let Some(g) = f.kin_gamma.as_deref() else {
+                continue;
+            };
+            anyhow::ensure!(
+                g.len() == rho_face.len(),
+                "scalar {}: {} face diffusivities, {} face densities",
+                f.name,
+                g.len(),
+                rho_face.len()
+            );
+            let v: Vec<f64> = g.iter().zip(rho_face).map(|(g, r)| r * g).collect();
+            dev.upload(f.gamma, &v)?;
+            dev.upload(f.turb.gamma0, &v)?;
+        }
+        Ok(())
+    }
+
     /// Sets the variable density of the fluid (stage 7c): it acts from the
     /// next energy solve.
     pub fn set_energy_density(&mut self, v: Option<VarRho>) {
@@ -3382,6 +4284,17 @@ impl Scalars {
     pub(crate) fn set_energy_radiation_out(&mut self, out: Vec<(String, f64)>) {
         if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
             e.radiation_out = out;
+        }
+    }
+
+    /// Sets the radiative flux of the walls whose heat flow is not fixed by
+    /// a temperature (BFB-3a), `(boundary face, h_r, c, Q*)`: q = c − h_r
+    /// T_b (W/m²) adds to the wall's thermal condition from the next
+    /// energy solve, implicit in T_b like a convection condition.
+    pub(crate) fn set_energy_radiation_walls(&mut self, mut v: Vec<(usize, f64, f64, f64)>) {
+        v.sort_by_key(|x| x.0);
+        if let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) {
+            e.radiation_walls = v;
         }
     }
 
@@ -3644,6 +4557,107 @@ impl Scalars {
         Ok(())
     }
 
+    /// Sets the mass fractions of the transported species per cell (in
+    /// the order of [`crate::species::Link`], one vector per species) and
+    /// refreshes the mixture (stage H2c: the start fields of a flamelet
+    /// table).
+    pub(crate) fn set_species_cells(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        y: &[Vec<f64>],
+    ) -> Result<()> {
+        let idx: Vec<usize> = self
+            .species
+            .as_deref()
+            .map(|s| s.fields.clone())
+            .unwrap_or_default();
+        anyhow::ensure!(
+            idx.len() == y.len(),
+            "mass fractions of {} species, the mixture transports {}",
+            y.len(),
+            idx.len()
+        );
+        for (&i, v) in idx.iter().zip(y) {
+            anyhow::ensure!(v.len() == self.nc, "mass fractions: one value per cell");
+            dev.upload(self.fields[i].phi, v)?;
+        }
+        refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)
+    }
+
+    /// Marks the passive scalars `names` as set by a flamelet table (stage
+    /// H2c): their face diffusivities stay those the table gives.
+    pub(crate) fn set_conservative(&mut self, names: Vec<String>) {
+        self.conservative = names;
+    }
+
+    /// Solves the species rows of a steady run without under-relaxation
+    /// (stage H2c: species held at a flamelet table by a stiff source).
+    pub(crate) fn set_unrelaxed_species(&mut self, on: bool) {
+        self.unrelaxed_species = on;
+    }
+
+    /// Solves the species of a steady run before its energy equation, as a
+    /// transient run does (stage H3). The heat release of steady
+    /// finite-rate chemistry is linear in the species, q = A + Σ B_j Y_j,
+    /// taken with the fractions of the energy refresh: solved after the
+    /// species, they are those the implicit rows of this iteration convert
+    /// to. With the energy first they were the fractions of the renewal
+    /// itself, and the heat that of the renewal state: larger by
+    /// (a_P + ρ V κ)/a_P than the conversion of the rows while the iterate
+    /// moves. With the fast fine structures of hydrogen (κ near 10⁵ 1/s)
+    /// a steady EDC jet flame ran 300 K above its adiabatic temperature and
+    /// released four times the heat of its fuel before settling.
+    pub(crate) fn set_species_before_energy(&mut self, on: bool) {
+        self.species_before_energy = on;
+    }
+
+    /// The cell values of the transported scalar `name` (stage H2c).
+    pub(crate) fn field_cells(&self, dev: &mut dyn FlowDevice, name: &str) -> Result<Vec<f64>> {
+        let f = self
+            .fields
+            .iter()
+            .find(|f| f.name == name)
+            .with_context(|| format!("no transported scalar `{name}`"))?;
+        dev.download(f.phi)
+    }
+
+    /// Sets the cell values of the transported scalar `name` (stage H2c:
+    /// the start progress variable of a flamelet table).
+    pub(crate) fn set_field_cells(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        name: &str,
+        v: &[f64],
+    ) -> Result<()> {
+        let f = self
+            .fields
+            .iter()
+            .find(|f| f.name == name)
+            .with_context(|| format!("no transported scalar `{name}`"))?;
+        anyhow::ensure!(v.len() == self.nc, "`{name}`: one value per cell");
+        dev.upload(f.phi, v)
+    }
+
+    /// Sets the molecular face diffusivity ρΓ (kg/(m s), one value per
+    /// face) of the transported scalar `name` (stage H2c: the diffusivity
+    /// of a flamelet table); the turbulent part is added to it in each
+    /// solve as to the diffusivity of the case.
+    pub(crate) fn set_field_gamma(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        name: &str,
+        g: &[f64],
+    ) -> Result<()> {
+        let f = self
+            .fields
+            .iter()
+            .find(|f| f.name == name)
+            .with_context(|| format!("no transported scalar `{name}`"))?;
+        dev.upload(f.turb.gamma0, g)?;
+        dev.upload(f.gamma, g)?;
+        Ok(())
+    }
+
     /// The source of the step of one transported scalar by its name (per
     /// m³ and s of ρφ; the fog moments, C2), added to its own source like
     /// a reaction of the species; `implicit` S_p ≤ 0 (1/s) puts a sink on
@@ -3779,6 +4793,179 @@ impl Scalars {
         }
         self.fog_sink = s;
         Ok(())
+    }
+
+    /// Sets or clears the mass the volume sources put in, for the species
+    /// and scalar rows (step 35, BFB-4a).
+    pub(crate) fn set_volume_species(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        s: Option<VolumeSpecies>,
+    ) -> Result<()> {
+        if s.is_some() {
+            for f in &self.fields {
+                if f.energy.is_none() && !self.spray_bufs.contains_key(&f.name) {
+                    let a = dev.alloc(self.nc)?;
+                    let b = dev.alloc(self.nc)?;
+                    self.spray_bufs.insert(f.name.clone(), (a, b));
+                }
+            }
+        }
+        self.volume_species = s;
+        Ok(())
+    }
+
+    /// Sets or clears the rows of the volume sources in the energy
+    /// equation (step 35, BFB-4a).
+    pub(crate) fn set_energy_volume(
+        &mut self,
+        dev: &mut dyn FlowDevice,
+        rows: Option<VolumeHeat>,
+    ) -> Result<()> {
+        let nc = self.nc;
+        let Some(e) = self.fields.iter_mut().find_map(|f| f.energy.as_deref_mut()) else {
+            return Ok(());
+        };
+        if rows.is_some() && e.robin_sp.is_none() {
+            e.robin_sp = Some(dev.alloc(nc)?);
+        }
+        // keep the rows of the last refresh while the cells stay
+        let last = e
+            .volume_heat
+            .take()
+            .filter(|v| rows.as_ref().is_some_and(|r| r.rows.len() == v.rows.len()));
+        e.volume_heat = rows.map(|mut r| {
+            if let Some(l) = last {
+                r.last = l.last;
+                r.mixture = l.mixture;
+            }
+            r
+        });
+        Ok(())
+    }
+
+    /// h(T) of cell `c` as the energy equation counts it: the mixture's
+    /// h_s(T, Y) with the current fractions (`mixture`), else the
+    /// material's.
+    fn cell_enthalpy(&self, e: &EnergyField, mixture: bool, c: usize, t: f64) -> f64 {
+        if mixture
+            && let Some(sp) = self.species.as_deref()
+            && sp.y_cell.len() == sp.res.data.len()
+            && sp.y_cell.first().is_some_and(|y| y.len() > c)
+        {
+            return sp
+                .res
+                .data
+                .iter()
+                .zip(&sp.y_cell)
+                .map(|(d, y)| y[c] * species_sensible(d, t))
+                .sum();
+        }
+        e.h[e.mat_cell.get(c).copied().unwrap_or(0) as usize].at(t)
+    }
+
+    /// The enthalpy that the mass of a volume source brings, per kg: the
+    /// mixture's h_s(T_s, Y_s) (`mixture`) or the material's h(T_s) of cell
+    /// `c`; with its chemical enthalpy Σ Y_i h°_f,i (J/kg) with species.
+    fn carried_enthalpy(
+        &self,
+        e: &EnergyField,
+        mixture: bool,
+        c: usize,
+        src: &crate::sources::Carried,
+    ) -> (f64, Option<f64>) {
+        let Some(ts) = src.temperature else {
+            return (0.0, None);
+        };
+        let data = self.species.as_deref().map(|sp| &sp.res.data);
+        let formation = data.filter(|d| d.len() == src.y.len()).map(|d| {
+            d.iter()
+                .zip(&src.y)
+                .map(|(d, y)| y * species_sensible_zero(d))
+                .sum()
+        });
+        match data.filter(|d| mixture && d.len() == src.y.len()) {
+            Some(d) => (
+                d.iter()
+                    .zip(&src.y)
+                    .map(|(d, y)| y * species_sensible(d, ts))
+                    .sum(),
+                formation,
+            ),
+            None => (
+                e.h[e.mat_cell.get(c).copied().unwrap_or(0) as usize].at(ts),
+                formation,
+            ),
+        }
+    }
+
+    /// The heat the volume sources give the gas at the temperature `t`
+    /// (W), as the ledger of the energy equation sees it: the rows of the
+    /// last refresh, Σ (Q + G T* − G T), and the enthalpy the mass takes in
+    /// the non-conservative form, Σ S_m h(T_P), so that together they are
+    /// the enthalpy the mass brings (out: takes) and the heat; `None`
+    /// without them.
+    pub(crate) fn energy_volume_total(&self, t: &[f64]) -> Option<f64> {
+        let e = self.fields.iter().find_map(|f| f.energy.as_deref())?;
+        let vh = e.volume_heat.as_ref()?;
+        let mut v: Vec<f64> = vh
+            .last
+            .iter()
+            .map(|&(c, q, g)| q - g * t[c as usize])
+            .collect();
+        for r in vh.rows.iter().filter(|r| r.mass != 0.0) {
+            let c = r.cell as usize;
+            v.push(r.mass * self.cell_enthalpy(e, vh.mixture, c, t[c]));
+        }
+        Some(v.iter().exact_sum())
+    }
+
+    /// Per volume source at the current temperature: the sensible enthalpy
+    /// its mass brings or takes (W), the chemical enthalpy it brings (W,
+    /// with species) and its heat (W, power and exchange); `None` without
+    /// the energy equation or volume sources.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn volume_source_heat(
+        &self,
+        dev: &mut dyn FlowDevice,
+    ) -> Result<Option<Vec<(f64, Option<f64>, f64)>>> {
+        let Some(e) = self.fields.iter().find_map(|f| f.energy.as_deref()) else {
+            return Ok(None);
+        };
+        let Some(vh) = e.volume_heat.as_ref() else {
+            return Ok(None);
+        };
+        let t = self.energy_temperature(dev)?;
+        let n = vh.carried.len();
+        let mut h = vec![Vec::new(); n];
+        let mut f: Vec<Option<Vec<f64>>> = vec![None; n];
+        let mut q = vec![Vec::new(); n];
+        for r in &vh.rows {
+            let k = r.source as usize;
+            let c = r.cell as usize;
+            let src = &vh.carried[k];
+            if r.mass > 0.0 {
+                let (hs, hf) = self.carried_enthalpy(e, vh.mixture, c, src);
+                h[k].push(r.mass * hs);
+                if let Some(hf) = hf {
+                    f[k].get_or_insert_with(Vec::new).push(r.mass * hf);
+                }
+            } else if r.mass < 0.0 {
+                h[k].push(r.mass * self.cell_enthalpy(e, vh.mixture, c, t[c]));
+            }
+            q[k].push(r.power + r.conductance * (src.ambient - t[c]));
+        }
+        Ok(Some(
+            (0..n)
+                .map(|k| {
+                    (
+                        h[k].iter().exact_sum(),
+                        f[k].as_ref().map(|v| v.iter().exact_sum()),
+                        q[k].iter().exact_sum(),
+                    )
+                })
+                .collect(),
+        ))
     }
 
     /// The enthalpy (W, ≤ 0) the liquid the fog hands over to parcels takes
@@ -4409,16 +5596,28 @@ impl Scalars {
             .collect();
         let es = &case.solver.energy;
         let mlp = if es.limiter == LimiterKind::Mlp {
-            if self.vert.is_none() {
-                self.vert = Some(dev.vertex_setup(&crate::limiter::vertex_stencil(mesh))?);
+            // (a temperature that jumps across a periodic pair, the
+            // heat-flux mode, keeps the bounds of the cells on its own side)
+            let jumps = case
+                .boundary_energy
+                .values()
+                .any(|t| t.periodic == Some(PeriodicMode::HeatFlux));
+            let slot = if jumps {
+                &mut self.vert_side
+            } else {
+                &mut self.vert
+            };
+            if slot.is_none() {
+                *slot = Some(dev.vertex_setup(&crate::limiter::vertex_stencil(mesh, !jumps))?);
             }
+            let stencil = *slot;
             if es.limiter_epsilon_scaling == EpsilonScaling::Cell && self.eps_cell.is_none() {
                 let b = dev.alloc(nc)?;
                 let f = crate::limiter::cell_factors(&disc.cell_volume[..nc], dev.comm().as_ref());
                 dev.upload(b, &f)?;
                 self.eps_cell = Some(b);
             }
-            self.vert
+            stencil
         } else {
             None
         };
@@ -4614,6 +5813,7 @@ impl Scalars {
                 PrandtlModel::KaysCrawford => th::KC_PRT_INF,
             },
             dn: dn.clone(),
+            gamma_turbulent: Vec::new(),
         };
         let cap0: Vec<f64> = mat_cell
             .iter()
@@ -4728,6 +5928,7 @@ impl Scalars {
             conds,
             owner: mesh.owner[..nf].to_vec(),
             neighbour: mesh.neighbour[..ni].to_vec(),
+            inner: mesh.periodic_start().min(ni),
             weight: disc.weight[..ni].to_vec(),
             dn,
             volume: geo.cell_volume[..nc].to_vec(),
@@ -4758,12 +5959,14 @@ impl Scalars {
             robin_sp: None,
             extra_heat: None,
             spray_heat: None,
+            volume_heat: None,
             phase_heat: None,
             phase_carry: None,
             reaction_heat: None,
             reaction_cell: Vec::new(),
             radiation_heat: None,
             radiation_out: Vec::new(),
+            radiation_walls: Vec::new(),
             reaction_linear: None,
             var_rho: None,
             total_energy: None,
@@ -4834,6 +6037,9 @@ impl Scalars {
             reaction: None,
             reaction_sp: None,
             source_cells: Vec::new(),
+            kin_gamma: None,
+            field_source: false,
+            no_diffusion: Vec::new(),
         });
         Ok(())
     }
@@ -5020,6 +6226,15 @@ fn energy_jumps(
             .cond
             .as_ref()
             .map_or(0.0, |c| c.heat_into(&e.periodic[i].member));
+        // the radiation of the walls with a radiative flux (BFB-3a), at the
+        // temperature of the last radiation call
+        let ni = e.neighbour.len();
+        let q_rad_walls = e
+            .radiation_walls
+            .iter()
+            .filter(|(fb, ..)| e.periodic[i].member.get(e.owner[ni + fb] as usize) == Some(&true))
+            .map(|w| w.3)
+            .exact_sum();
         let p = &mut e.periodic[i];
         let m = dev.gather(conv, &p.hf.faces)?;
         let den = m.iter().copied().exact_sum();
@@ -5036,7 +6251,7 @@ fn energy_jumps(
                 .map(|(_, &q)| q)
                 .exact_sum()
         });
-        p.q = q_if + p.q_walls + q_rad;
+        p.q = q_if + p.q_walls + q_rad + q_rad_walls;
         p.capacity_flow = den;
     }
     // without a fixed temperature the jumps take out exactly the heat of
@@ -5516,7 +6731,7 @@ fn refresh_energy(
                 let o = e.owner[f] as usize;
                 sum[o] += mu_f[f];
                 cnt[o] += 1.0;
-                if f < ni {
+                if f < e.inner {
                     let n = e.neighbour[f] as usize;
                     sum[n] += mu_f[f];
                     cnt[n] += 1.0;
@@ -5575,6 +6790,23 @@ fn refresh_energy(
                 } else {
                     (tf[f], hb(f, o, tf[f]))
                 };
+                // the enthalpy of the face composition the species
+                // convect (stages AS8b and AS8c), h_s(T_U, Y_f) =
+                // h_s(T_U, Y_U) + Σ_i (Y_i,f − Y_i,U)(h_s,i − h_s,N)(T_U)
+                let hu = match &mix {
+                    Some(mx)
+                        if f < ni
+                            && mx.dy.len() + 1 == mx.species.len()
+                            && mx.dy.iter().all(|d| d.len() >= ni) =>
+                    {
+                        let n = mx.species.len();
+                        let hn = species_sensible(&mx.species[n - 1], tu);
+                        hu + (0..n - 1)
+                            .map(|i| mx.dy[i][f] * (species_sensible(&mx.species[i], tu) - hn))
+                            .sum::<f64>()
+                    }
+                    _ => hu,
+                };
                 // the enthalpy the diffusing species carry into the owner
                 let jd = match &mix {
                     Some(mx) if mx.diff.first().is_some_and(|d| d.len() == nf) => {
@@ -5591,7 +6823,9 @@ fn refresh_energy(
                 if o < nc {
                     corr[o] += cf[f] * (tu - tv[o]) - mf * (hu - hv[o]) + jd;
                 }
-                if f < ni {
+                // (the partner of a periodic face gives the cell across
+                // the period its share)
+                if f < e.inner {
                     let n = e.neighbour[f] as usize;
                     if n < nc {
                         corr[n] += -cf[f] * (tu - tv[n]) + mf * (hu - hv[n]) - jd;
@@ -5663,6 +6897,50 @@ fn refresh_energy(
                 corr.iter_mut().for_each(|c| *c *= w);
             }
         }
+        // the volume sources (step 35, BFB-4a): the mass put in brings
+        // h_s(T_s, Y_s) and the cell's h_s(T, Y) leaves the row (the
+        // non-conservative form), linearised at the iterate with the slope
+        // S_m c_p on the diagonal; the heat, and the exchange G (T_amb − T)
+        // implicit; mass that leaves takes h_s(T, Y) and needs no row
+        if let Some(vh) = e.volume_heat.as_ref() {
+            let mixture = mix
+                .as_ref()
+                .filter(|mx| mx.y.first().is_some_and(|y| y.len() >= nc));
+            let mut last = Vec::with_capacity(vh.rows.len());
+            for r in &vh.rows {
+                let c = r.cell as usize;
+                let src = &vh.carried[r.source as usize];
+                let mut q = r.power + r.conductance * src.ambient;
+                let mut g = r.conductance;
+                if r.mass > 0.0
+                    && let Some(ts) = src.temperature
+                {
+                    let (h_in, h_c) = match mixture {
+                        Some(mx) if src.y.len() == mx.species.len() => (
+                            mx.species
+                                .iter()
+                                .zip(&src.y)
+                                .map(|(d, y)| y * species_sensible(d, ts))
+                                .sum::<f64>(),
+                            mx.cell(c, tv[c]),
+                        ),
+                        _ => {
+                            let h = &e.h[mc(c) as usize];
+                            (h.at(ts), h.at(tv[c]))
+                        }
+                    };
+                    let cp = e.cp_cell[c];
+                    q += r.mass * (h_in - h_c + cp * tv[c]);
+                    g += r.mass * cp;
+                }
+                last.push((r.cell, q, g));
+            }
+            let on = mixture.is_some();
+            if let Some(vh) = e.volume_heat.as_mut() {
+                vh.last = last;
+                vh.mixture = on;
+            }
+        }
         let mut v: Vec<f64> = (0..nc)
             .map(|c| (heat[c] + corr[c] / e.volume[c]) / cap[c])
             .collect();
@@ -5679,7 +6957,8 @@ fn refresh_energy(
             && (robin.is_some()
                 || e.spray_heat.is_some()
                 || e.phase_heat.is_some()
-                || e.radiation_heat.is_some())
+                || e.radiation_heat.is_some()
+                || e.volume_heat.is_some())
         {
             let mut sp = vec![0.0; nc];
             let rows = robin.iter().flat_map(|(_, rs)| rs.iter());
@@ -5687,6 +6966,7 @@ fn refresh_energy(
                 .chain(e.spray_heat.iter().flatten())
                 .chain(e.phase_heat.iter().flatten())
                 .chain(e.radiation_heat.iter().flat_map(|r| r.0.iter()))
+                .chain(e.volume_heat.iter().flat_map(|v| v.last.iter()))
             {
                 let c = c as usize;
                 let w = e.volume[c] * cap[c];
@@ -5713,7 +6993,7 @@ fn convection_faces(
     xf: &[[f64; 3]],
     t: f64,
 ) -> Result<()> {
-    if !e.conds.iter().any(|c| matches!(c, ECond::Convection(..))) {
+    if e.radiation_walls.is_empty() && !e.conds.iter().any(|c| matches!(c, ECond::Convection(..))) {
         return Ok(());
     }
     let g = dev.download(gamma)?;
@@ -5726,6 +7006,27 @@ fn convection_faces(
             let h = h.at(xf[fb], t);
             a[fb] = kd / (kd + h);
             b[fb] = h * ta.at(xf[fb], t) / (kd + h);
+        }
+    }
+    // the net radiative flux of a wall, q = c − h_r T_b (BFB-3a), in the
+    // surface balance k/d (T_b − T_P) = q_wall(T_b) + c − h_r T_b with the
+    // wall's own condition q_wall: adiabatic 0, a flux q₀, a convection
+    // condition h (T_amb − T_b)
+    for &(fb, h_r, c, _) in &e.radiation_walls {
+        let kd = g[ni + fb] / e.dn[fb];
+        let (h, s) = match &e.conds[fb] {
+            ECond::Temperature(_) => continue,
+            ECond::Zero => (0.0, 0.0),
+            ECond::Flux(v) => (0.0, v.at(xf[fb], t)),
+            ECond::Convection(h, ta) => {
+                let h = h.at(xf[fb], t);
+                (h, h * ta.at(xf[fb], t))
+            }
+        };
+        let den = kd + h + h_r;
+        if den > 0.0 {
+            a[fb] = kd / den;
+            b[fb] = (s + c) / den;
         }
     }
     dev.upload(bc_a, &a)?;
@@ -5812,12 +7113,14 @@ pub fn attach(
         &case.boundary,
         &case.solver.scalar,
         &env,
+        case.energy.is_some(),
         transient,
     )?;
     s.add_energy(fl.dev.as_mut(), mesh, geo, &fl.disc, case, &env, transient)?;
     s.add_species(fl.dev.as_mut(), &fl.disc, case, fl.phys.rho)?;
     fl.add_scalars(s);
-    Ok(())
+    // thermal radiation without solid regions (BFB-3a, D460)
+    crate::radiation::OwnMesh::attach(fl, case, mesh, geo)
 }
 
 /// Recomputes the mixture of a species case (SF1) from the current mass
@@ -5920,7 +7223,11 @@ impl Scalars {
             None
         };
         let _ = rho;
-        let link = crate::species::Link::new(res, fields, disc, t_fluid, (mu, k, cp), m_fluid);
+        let mut link = crate::species::Link::new(res, fields, disc, t_fluid, (mu, k, cp), m_fluid);
+        link.pressure = case.fluid.conditions().pressure;
+        if link.mixture_averaged() {
+            self.extra_su = Some(dev.alloc(self.nc)?);
+        }
         self.species = Some(Box::new(link));
         refresh_species(dev, self.species.as_deref_mut(), &mut self.fields)
     }
@@ -5936,6 +7243,19 @@ impl Scalars {
     /// The species of the case, if it has any.
     pub fn species(&self) -> Option<&crate::species::Link> {
         self.species.as_deref()
+    }
+
+    /// Whether a passive scalar is transported (not the energy equation,
+    /// not a species mass fraction).
+    pub fn has_passive(&self) -> bool {
+        let species = self
+            .species
+            .as_deref()
+            .map_or(&[][..], |s| s.fields.as_slice());
+        self.fields
+            .iter()
+            .enumerate()
+            .any(|(i, f)| f.energy.is_none() && !species.contains(&i))
     }
 
     /// The factor M/M_fluid of the density per cell and per boundary face
@@ -5965,11 +7285,16 @@ impl Scalars {
             } else {
                 0.0
             };
+            // the diffusivity the rows took (see `gamma_used`)
+            let gamma = match self.gamma_used.get(&i) {
+                Some(g) => g.clone(),
+                None => dev.download(f.gamma)?,
+            };
             out.push((
                 dev.download(f.phi)?,
                 dev.download(f.bc_a)?,
                 dev.download(f.bc_b)?,
-                dev.download(f.gamma)?,
+                gamma,
                 Outflow {
                     grad: [
                         dev.download(f.grad.x)?,
@@ -6007,6 +7332,16 @@ impl Scalars {
             v.push((dev.download(o1)?, dev.download(o2)?));
         }
         Ok(Some((st, v)))
+    }
+
+    /// The bounds [lo, hi] of the bounded BDF2 (D28 (1)) of each
+    /// transported species, in the order of the mixture: a cell whose
+    /// second-order old value leaves them takes that step at first order,
+    /// and the ledger takes the storage of that cell the same way.
+    pub fn species_bounds(&self) -> Vec<(f64, f64)> {
+        self.species.as_deref().map_or_else(Vec::new, |sp| {
+            sp.fields.iter().map(|&i| self.fields[i].bounds).collect()
+        })
     }
 }
 
@@ -6256,6 +7591,11 @@ pub struct EnergyBalance {
     /// the vapour brings the gas.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moisture: Option<f64>,
+    /// The heat of the volume sources (W, step 35, BFB-4a): the sensible
+    /// enthalpy their mass brings (or takes where it leaves), their heat
+    /// and their exchange.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume_sources: Option<f64>,
     /// The figures of a dryer with moist porous matrices.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dryer: Option<DryerSummary>,
@@ -6860,6 +8200,13 @@ pub(crate) fn summaries_on(
                     });
                 }
             }
+            // the volume sources (BFB-4a): the enthalpy of their mass and
+            // their heat
+            if let Some(x) = sc.energy_volume_total(&phi) {
+                bal.volume_sources = Some(x);
+                largest = largest.max(x.abs());
+                out -= x;
+            }
             // the latent heat of a volume-of-fluid case (MP2)
             if let Some(x) = sc.energy_phase_total(&phi) {
                 bal.phase_change = Some(x);
@@ -6879,10 +8226,23 @@ pub(crate) fn summaries_on(
                 largest = largest.max(x.abs());
                 out -= x;
             }
-            if let Some((_, iface, src_held, robin)) = held {
+            if let Some((mask, iface, src_held, robin)) = held {
+                // the reaction heat of the held cells (the temperatures a
+                // flamelet table holds, H2c), as the balance books it
+                let react_held: f64 = formation
+                    .as_deref()
+                    .or(reaction.as_deref())
+                    .filter(|r| r.len() >= mask.len())
+                    .map_or(0.0, |r| {
+                        r.iter()
+                            .zip(mask)
+                            .filter(|(_, h)| **h)
+                            .map(|(q, _)| *q)
+                            .exact_sum()
+                    });
                 // less what the held cells store when their temperature
                 // moves (the skin swing)
-                let h = held_b + iface + src_held - held_stored;
+                let h = held_b + iface + src_held + react_held - held_stored;
                 bal.held = Some(h);
                 largest = largest.max(h.abs());
                 out += h;
@@ -7183,7 +8543,7 @@ pub fn check_sweep(
     }
 }
 /// h_i(T) − h_i(T₀) of one species (J/kg), T₀ = 298.15 K.
-fn species_sensible(d: &foehncraft_kernels::species::Species, t: f64) -> f64 {
+pub(crate) fn species_sensible(d: &foehncraft_kernels::species::Species, t: f64) -> f64 {
     let r = foehncraft_kernels::species::R / d.molar_mass;
     r * (t * d.h_over_rt(t)) - species_sensible_zero(d)
 }

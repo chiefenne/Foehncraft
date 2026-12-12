@@ -499,3 +499,173 @@ fn the_trace_free_transposed_stress_differs_only_by_the_divergence() {
         }
     }
 }
+
+/// A box of `kind` cells (all faces walls) and its discretisation.
+fn walled_box(kind: foehncraft_mesh::generate::Kind) -> foehncraft_fv::Discretisation {
+    use foehncraft_fv::problem::{Boundary, Problem};
+    use foehncraft_mesh::Geometry;
+    use foehncraft_mesh::generate::BoxSpec;
+    let spec = BoxSpec {
+        kind,
+        upper: [2.0, 1.0, 0.5],
+        cells: [6, 4, 3],
+        ..Default::default()
+    };
+    let m = spec.generate().unwrap();
+    let g = Geometry::compute(&m);
+    let mut prob = Problem::default();
+    for p in &m.boundaries {
+        prob.boundary
+            .insert(p.name.clone(), Boundary::zero_gradient());
+    }
+    foehncraft_fv::Discretisation::new(&m, &g, &prob).unwrap()
+}
+
+/// Boundary faces per cell.
+fn wall_faces(d: &foehncraft_fv::Discretisation) -> Vec<usize> {
+    let mut n = vec![0; d.n_cells];
+    for f in d.n_interior..d.n_faces {
+        n[d.owner[f] as usize] += 1;
+    }
+    n
+}
+
+#[test]
+fn the_wall_feedback_is_one_half_on_hexahedra_three_quarters_on_tetrahedra_and_one_with_few_inner_faces()
+ {
+    use foehncraft_flow::simplec::{WALL_FEEDBACK_LIMIT, wall_feedback};
+    use foehncraft_kernels::flow::{PB_EXTRAPOLATE, PB_FIXED};
+    use foehncraft_mesh::generate::Kind;
+    // hexahedra: 1/2 with one, two or three wall faces, 0 inside
+    let d = walled_box(Kind::Hex);
+    let nb = d.n_faces - d.n_interior;
+    let rho = wall_feedback(&d, &vec![PB_EXTRAPOLATE; nb]);
+    let walls = wall_faces(&d);
+    for c in 0..d.n_cells {
+        let want = if walls[c] == 0 { 0.0 } else { 0.5 };
+        assert!((rho[c] - want).abs() < 5e-3, "hexahedron {c}: {}", rho[c]);
+    }
+    // a fixed pressure does not feed back
+    let rho = wall_feedback(&d, &vec![PB_FIXED; nb]);
+    assert!(rho.iter().all(|&r| r == 0.0));
+    // tetrahedra: 3/4 with one wall face (any tetrahedron), 1 with fewer
+    // than three faces inside the domain
+    let d = walled_box(Kind::Tet);
+    let nb = d.n_faces - d.n_interior;
+    let rho = wall_feedback(&d, &vec![PB_EXTRAPOLATE; nb]);
+    let walls = wall_faces(&d);
+    let (mut one, mut more) = (0, 0);
+    for c in 0..d.n_cells {
+        match walls[c] {
+            0 => assert_eq!(rho[c], 0.0),
+            1 => {
+                one += 1;
+                assert!((rho[c] - 0.75).abs() < 2e-2, "tetrahedron {c}: {}", rho[c]);
+                assert!(rho[c] < WALL_FEEDBACK_LIMIT);
+            }
+            _ => {
+                more += 1;
+                assert!((rho[c] - 1.0).abs() < 2e-2, "tetrahedron {c}: {}", rho[c]);
+            }
+        }
+    }
+    assert!(one > 0 && more > 0, "{one} {more}");
+}
+
+/// The Gauss gradient of `phi` with the boundary values `pb` (per boundary
+/// face).
+fn gauss(d: &foehncraft_fv::Discretisation, phi: &[f64], pb: &[f64]) -> Vec<[f64; 3]> {
+    let w = foehncraft_flow::simplec::gauss_weights(d);
+    let ni = d.n_interior;
+    (0..d.n_cells)
+        .map(|c| {
+            let mut g = [0.0; 3];
+            for k in d.cell_ptr[c] as usize..d.cell_ptr[c + 1] as usize {
+                let (f, is_nb) = foehncraft_kernels::unpack_face(d.cell_faces[k]);
+                let other = if f >= ni {
+                    pb[f - ni]
+                } else if is_nb {
+                    phi[d.owner[f] as usize]
+                } else {
+                    phi[d.neighbour[f] as usize]
+                };
+                for (i, gi) in g.iter_mut().enumerate() {
+                    *gi += [w.x[k], w.y[k], w.z[k]][i] * (other - phi[c]);
+                }
+            }
+            g
+        })
+        .collect()
+}
+
+#[test]
+fn the_lagged_gauss_gradient_settles_once_strong_wall_feedback_takes_the_cell_value() {
+    use foehncraft_flow::simplec::{WALL_FEEDBACK_LIMIT, wall_feedback};
+    use foehncraft_kernels::flow::PB_EXTRAPOLATE;
+    use foehncraft_mesh::generate::Kind;
+    // a linear pressure on tetrahedra; the boundary pressure extrapolated
+    // with the gradient of the last pass, as between two outer iterations
+    let d = walled_box(Kind::Tet);
+    let ni = d.n_interior;
+    let nb = d.n_faces - ni;
+    let a = [0.7, -1.3, 2.1];
+    let x = |c: usize| {
+        [
+            d.cell_centroid.x[c],
+            d.cell_centroid.y[c],
+            d.cell_centroid.z[c],
+        ]
+    };
+    let phi: Vec<f64> = (0..d.n_cells)
+        .map(|c| {
+            let p = x(c);
+            0.4 + a[0] * p[0] + a[1] * p[1] + a[2] * p[2]
+        })
+        .collect();
+    let rho = wall_feedback(&d, &vec![PB_EXTRAPOLATE; nb]);
+    let passes = |switch: bool, start: f64| {
+        let mut g = vec![[start; 3]; d.n_cells];
+        for _ in 0..120 {
+            let pb: Vec<f64> = (0..nb)
+                .map(|fb| {
+                    let f = ni + fb;
+                    let c = d.owner[f] as usize;
+                    if switch && rho[c] >= WALL_FEEDBACK_LIMIT {
+                        return phi[c];
+                    }
+                    let r = [
+                        d.face_centroid.x[f] - x(c)[0],
+                        d.face_centroid.y[f] - x(c)[1],
+                        d.face_centroid.z[f] - x(c)[2],
+                    ];
+                    phi[c] + g[c][0] * r[0] + g[c][1] * r[1] + g[c][2] * r[2]
+                })
+                .collect();
+            g = gauss(&d, &phi, &pb);
+        }
+        g
+    };
+    let apart = |a: &[[f64; 3]], b: &[[f64; 3]], c: usize| {
+        (0..3)
+            .map(|i| (a[c][i] - b[c][i]).abs())
+            .fold(0.0, f64::max)
+    };
+    // with the extrapolation everywhere, a cell with fewer than three faces
+    // inside keeps one gradient component where the start put it: the
+    // gradient there depends on the start
+    let (g0, g1) = (passes(false, 0.0), passes(false, 1.0));
+    let strong: Vec<usize> = (0..d.n_cells)
+        .filter(|&c| rho[c] >= WALL_FEEDBACK_LIMIT)
+        .collect();
+    let worst = strong
+        .iter()
+        .map(|&c| apart(&g0, &g1, c))
+        .fold(0.0, f64::max);
+    assert!(worst > 0.1, "{worst}");
+    // with the switch the passes forget the start in every cell
+    let (g0, g1) = (passes(true, 0.0), passes(true, 1.0));
+    let worst = (0..d.n_cells)
+        .map(|c| apart(&g0, &g1, c))
+        .fold(0.0, f64::max);
+    assert!(worst < 1e-8, "{worst}");
+}

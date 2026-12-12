@@ -339,13 +339,42 @@ pub fn view(case: &FlowCase, mesh: Mesh, geo: Geometry) -> Result<(FlowCase, Mes
             "[interfaces] needs the energy equation and a solid region ([energy] and \
              [regions.<name>] kind = \"solid\")"
         );
+        // a single-fluid case radiates on the flow's own mesh (BFB-3a, D460):
+        // its walls with their thermal condition, no solid region needed
         crate::need!(
-            full_case.radiation.is_none(),
+            full_case.radiation.is_none() || full_case.energy.is_some(),
             RAD_CONFIG,
-            "[radiation] needs the energy equation and a solid region ([energy] and \
-             [regions.<name>] kind = \"solid\"): thermal radiation runs in conjugate cases in \
-             this version"
+            "[radiation] needs the energy equation ([energy])"
         );
+        if full_case.radiation.is_some() {
+            let moving = [
+                (
+                    !full_case.sliding.is_empty(),
+                    "a sliding mesh ([[sliding]])",
+                ),
+                (
+                    full_case.mesh_motion.is_some(),
+                    "a moving mesh ([mesh_motion])",
+                ),
+                (full_case.engine.is_some(), "an engine mesh ([engine])"),
+                (
+                    !full_case.vof.phase.is_empty(),
+                    "two phases with an interface ([vof])",
+                ),
+                (
+                    !full_case.two_fluid.is_empty(),
+                    "dispersed phases ([two_fluid])",
+                ),
+            ];
+            for (on, what) in moving {
+                crate::need!(
+                    !on,
+                    RAD_CONFIG,
+                    "[radiation] with {what} is not in this version: the radiation mesh is \
+                     built once on the fixed cells of one gas"
+                );
+            }
+        }
         return Ok((full_case, mesh, geo));
     }
     for (name, r) in &full_case.regions {
@@ -1005,16 +1034,22 @@ pub fn attach(fl: &mut crate::simplec::Flow, view: Arc<FluidView>) -> Result<()>
 /// Whether the radiation of a conjugate case lets a steady run stop (R1b,
 /// [`crate::radiation::Coupling::settled`]); true without radiation.
 pub fn radiation_settled(fl: &crate::simplec::Flow) -> bool {
-    fl.cht
-        .as_deref()
-        .and_then(|c| c.radiation.as_deref())
-        .is_none_or(|r| r.settled())
+    radiation_of(fl).is_none_or(|r| r.settled())
 }
 
-/// The radiation summary of a conjugate case with `[radiation]` (R1b).
+/// The radiation summary of a case with `[radiation]` (R1b; a case
+/// without solid regions too, BFB-3a).
 pub fn radiation_summary(fl: &crate::simplec::Flow) -> Option<crate::radiation::RadiationSummary> {
-    let c = fl.cht.as_deref()?;
-    c.radiation.as_deref().map(|r| r.summary().clone())
+    radiation_of(fl).map(|r| r.summary().clone())
+}
+
+/// The radiation of a case: that of the energy view of a conjugate case,
+/// or that on the flow's own mesh (BFB-3a).
+pub(crate) fn radiation_of(fl: &crate::simplec::Flow) -> Option<&crate::radiation::Coupling> {
+    match fl.cht.as_deref() {
+        Some(c) => c.radiation.as_deref(),
+        None => fl.radiation.as_deref().map(|r| &r.coupling),
+    }
 }
 
 /// The energy solve of an outer iteration: the fluxes of the fluid view

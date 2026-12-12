@@ -39,6 +39,33 @@ def test_every_tool_through_call(tmp_path):
         spray_out
         / json.loads((spray_out / "series.json").read_text())["entries"][-1]["files"]["parcels"]
     )
+    compare_case = tmp_path / "compare.toml"
+    compare_case.write_text(
+        "[compare]\n"
+        'reference = "jones-lindstedt-4"\n'
+        'mechanisms = ["westbrook-dryer-oxy-h2"]\n'
+        "end_time = 0.5\n"
+        "fuel = { CH4 = 0.5, CO = 0.3, H2 = 0.2 }\n"
+        "temperatures = [1300.0]\n"
+        "oxygen = [0.21]\n"
+        "equivalence_ratios = [1.0]\n"
+    )
+    # a two-flamelet premixed table of stage H2, small enough for a test
+    table_case = tmp_path / "table.toml"
+    table_case.write_text(
+        "[table]\n"
+        'mechanism = "konnov-h2"\n'
+        'kind = "premixed"\n'
+        "fuel = { H2 = 1.0 }\n"
+        "oxidiser = { O2 = 0.21, N2 = 0.79 }\n"
+        "fuel_temperature = 298.0\n"
+        "oxidiser_temperature = 298.0\n"
+        "progress_variable = { H2O = 1.0 }\n"
+        "equivalence_ratios = [0.8, 1.0]\n"
+        "width = 0.02\n"
+        "mixture_fraction_segregation = [0.0, 1.0]\n"
+        "progress_segregation = [0.0, 1.0]\n"
+    )
     lbl_case = tmp_path / "lbl.toml"
     lbl_case.write_text(
         "[lbl]\n"
@@ -148,6 +175,24 @@ def test_every_tool_through_call(tmp_path):
         "chemistry.equilibrium": {
             "case": ROOT / "examples/cases/chemistry/reactor_methane_air_gri30.toml",
         },
+        # the gas surrogate of a solid fuel and global mechanisms against a
+        # reference in 0D (step 35, BFB-2a and BFB-2b)
+        "fuel.surrogate": {
+            "case": ROOT / "examples/cases/fuel/surrogate_generic_rdf.toml",
+            "toml": tmp_path / "bed.toml",
+        },
+        "chemistry.compare": {"case": compare_case, "csv": tmp_path / "compare.csv"},
+        # one solid fuel particle on the shared kernel (step 35, BFB-5)
+        "fuel.particle": {
+            "case": ROOT / "examples/cases/fuel/particle_generic_rdf.toml",
+            "csv": tmp_path / "particle.csv",
+        },
+        # hydrogen flamelets and their table (stage H2)
+        "chemistry.flamelet": {
+            "case": ROOT / "examples/cases/chemistry/flamelet_hydrogen_air_konnov.toml",
+            "csv": tmp_path / "flamelet.csv",
+        },
+        "chemistry.table": {"case": table_case, "output": tmp_path / "table.json"},
         # the line-by-line reference of gas radiation (RA3), a tiny slab
         "radiation.lbl": {"case": lbl_case, "out": tmp_path / "lbl"},
         # the motion bundle of engine stage EN0: the committed example bundle
@@ -197,6 +242,12 @@ def test_every_tool_through_call(tmp_path):
     assert results["chemistry.reactor"]["failures"] == []
     assert 2690.0 < results["chemistry.equilibrium"]["state"]["temperature"] < 2705.0
     assert results["radiation.lbl"]["slab"]["exact_wall_net"][0] > 0.0
+    assert results["fuel.surrogate"]["largest_element_difference"] < 1e-12
+    assert (tmp_path / "bed.toml").exists()
+    assert results["fuel.particle"]["closure"]["mass"] < 1e-10
+    assert results["fuel.particle"]["events"]["burnout"] is not None
+    assert (tmp_path / "particle.csv").exists()
+    assert len(results["chemistry.compare"]["states"]) == 1
 
 
 @needs_native

@@ -154,13 +154,15 @@ id = "mesh.quality-remediation"
 area = "Meshes"
 title = "Quality report and automatic remediation of skewed cells"
 switch = 'solver.remediation = "auto"'
-decisions = ["D50"]
+decisions = ["D50", "D478"]
 evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/quality.rs::the_bounded_face_velocity_is_exact_for_a_linear_field_and_bounded_on_skewed_faces", what = "bounded face velocity exact for a linear field" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/quality.rs::the_wall_feedback_is_one_half_on_hexahedra_three_quarters_on_tetrahedra_and_one_with_few_inner_faces", what = "feedback of the extrapolated wall pressure on the Gauss gradient: 1/2, 3/4 and 1 as derived (D478)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/quality.rs::the_lagged_gauss_gradient_settles_once_strong_wall_feedback_takes_the_cell_value", what = "with the wall pressure as the cell value where the feedback is 0.8 or more, the lagged Gauss gradient forgets its start (D478)" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/quality.rs::the_gauss_weights_give_the_exact_gradient_of_a_linear_field_without_skewness", what = "Gauss gradient exact for a linear field" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/quality.rs::raw_gmsh_tetrahedra_converge_with_the_remediation", what = "raw Gmsh tetrahedra converge with it and fail without it" },
 ]
-gaps = ["no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)"]
+gaps = ["no order of accuracy on remediated meshes (the remediation is first order on the skewed faces by design)", "the divergence that D478 cures was seen only on a confidential industrial polyhedral mesh; no public mesh with a feedback above 1 reproduces it in a flow run yet"]
 
 [[feature]]
 id = "mesh.operator-check"
@@ -239,6 +241,8 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/tests/scalars.rs::mlp_limiter_bounds_the_oblique_step", what = "within ε of the bounds with c = 0.01, within 10⁻⁹ with c = 0, the face limiter outside" },
   { kind = "consistency", test = "crates/foehncraft-kernels/src/fv.rs::nishikawa_functions_are_bounded_and_smooth", what = "R3, R4 and R5 bounded at ε = 0 and smooth" },
   { kind = "consistency", test = "crates/foehncraft-flow/src/limiter.rs::a_strip_of_two_hexahedra_shares_four_vertices", what = "the vertex stencil of a small mesh" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/limiter.rs::a_vertex_on_a_periodic_pair_takes_the_cells_across", what = "on 3 x 4 cells periodic in y a vertex on the pair takes the cells of its twin vertex across the pair (four cells, as an inner vertex), so the limiter does not see where the pair lies; the own-side stencil stays for fields that jump across the pair (heat-flux mode)" },
+  { kind = "consistency", case = "flame_hydrogen_cellular_konnov", what = "a strip of the case (6 x 3.2 mm, periodic sides) with its start fields shifted by 8 of 32 cells across the pair: the temperature after 20 steps of 20 us is the shifted field to 3.5e-7 K (3.5 K after 20 steps of 40 us before the vertex stencil reached across the pair); judged by tools/check/periodic_sides.py" },
   { kind = "consistency", case = "tjunction_mixing", what = "θ of the T-junction within [−0.0019, 1.0015], the scalar difference converges at order 2.1 over three meshes", doc = "docs/gallery/flow.md#tjunction-mixing" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/scalars.rs::mlp_limiter_restart_continues_bit_identically", what = "ψ of the relaxation in restart.h5 (`scalar_psi_<name>`): a steady run continued from the middle ends bit-identically" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/cht_cycle.rs::steady_cht_restart_with_the_mlp_energy_limiter_is_bit_identical", what = "the energy's ψ in restart.h5 (`cht_psi`): a steady conjugate run continued from the middle ends bit-identically" },
@@ -473,9 +477,13 @@ id = "bc.mass-flow-inlet"
 area = "Boundary conditions"
 title = "Mass-flow inlet"
 switch = 'type = "mass-flow-inlet"'
-evidence = []
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/mass_flow_inlet.rs::a_mass_flow_inlet_holds_its_mass_flow_with_variable_density", what = "BFB-2c: a cold mass-flow inlet into a channel started hot on the low-Mach variable density takes its mass flow to 1e-12 and the outlet carries it within 1 % (before the fix the velocity came from the start density: air at 200 °C into gas at 850 °C took 2.4 times its flow)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/variable_density.rs::heated_duct_with_a_mass_flow_inlet_is_the_velocity_inlet_duct", what = "a heated duct with a mass-flow inlet gives the run of the same duct with the velocity inlet of that mass flow" },
+  { kind = "consistency", case = "furnace_staged_reacting", what = "BFB-2c: five mass-flow inlets at 200 and 850 °C into a reacting furnace take 2.737998, 2 × 0.8 and 2 × 0.5 kg/s to round-off (tools/check/fuel_gas_bfb2.py)", doc = "docs/gallery/species.md#furnace-reacting" },
+]
 notes = ["the input checks of `tests/bcs.rs` (`checks_of_the_new_conditions`) cover the keys, not the flow"]
-gaps = ["no case of the catalogue and no flow test uses a mass-flow inlet"]
+gaps = ["no steady case with a constant density uses a mass-flow inlet; the all-speed form has its own path (compressible.flow)"]
 
 [[feature]]
 id = "bc.static-pressure-inlet"
@@ -569,6 +577,26 @@ switch = 'type = "wedge"'
 evidence = [
   { kind = "exact", case = "pipe_wedge", what = "Hagen–Poiseuille flow, second order" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/symmetry_stress.rs::the_stress_of_a_radial_flow_balances_on_a_wedge", what = "the stress of a radial flow balances" },
+]
+
+[[feature]]
+id = "bc.wedge-swirl"
+area = "Boundary conditions"
+title = "Swirl in axisymmetric wedges (turned image of the wedge planes, centrifugal and Coriolis terms)"
+switch = 'type = "wedge" with a velocity along e_θ; [mesh] wedge for file meshes'
+evidence = [
+  { kind = "exact", case = "swirling_outflow_wedge", what = "D469: swirling outflow w = A/r + B r³ at Re 2 in a 1° wedge, the Coriolis term; observed order 1.92 and 1.99", doc = "docs/gallery/species.md#hydrogen-swirl-burner-h5" },
+  { kind = "exact", case = "taylor_couette_wedge", what = "D469: laminar Taylor–Couette flow in a 1° wedge, the hoop stress of the turned image; observed order 2.52 and 2.38" },
+  { kind = "exact", case = "rotating_pipe_wedge", what = "D469: rigid rotation in a turning pipe in a 5° wedge, the swirl to the axis; observed order 2.54 and 2.51" },
+  { kind = "exact", test = "crates/foehncraft-mesh/tests/su2.rs::case_revolves_a_2d_file_into_a_wedge", what = "D469: `[mesh] wedge` revolves an extruded SU2 file: volume sin θ ∫∫ y to 1e-12, the planes at ∓θ/2, the axis marker gone" },
+  { kind = "consistency", case = "pipe_wedge", what = "a wedge without swirl gives the residuals of before bit for bit (also the H4 NO jet)" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/bcs.rs::wedge_swirl_refuses_tensor_gradients", what = "the curvature correction and the QCR of SST stop with an error in a wedge with swirl (their tensor gradients are not turned at the wedge planes)" },
+]
+gaps = [
+  "the turned image differences the swirl over the wedge angle: an error of order θ² of the hoop terms, 1e-3 of the swirl at 5°",
+  "a sector of several cells in the angle with swirl is refused (needs rotationally periodic sides)",
+  "the curvature correction and the QCR of SST are refused with swirl: the gradients of S_ij and of the QCR stress take a zero normal gradient at the wedge planes, where the tensor turns with the angle",
+  "the terms are added on the host: a GPU run copies the velocity, its gradient and the momentum rows each outer iteration",
 ]
 
 [[feature]]
@@ -939,6 +967,20 @@ evidence = [
 ]
 
 [[feature]]
+id = "scalar.passive-variable-density"
+area = "Heat and passive scalars"
+title = "Passive scalars with a variable density: mean age, exposure, Danckwerts inlet"
+switch = "[scalars.<name>] with [energy] variable density; source reads T and scalars; convective_only"
+evidence = [
+  { kind = "exact", case = "furnace_staged_freeboard_age", what = "mass-weighted mean age at the furnace exit 2.3595 s against Σ ρV/ṁ = 2.3596 s; share of staged air 0.75993 against ṁ_air/ṁ = 0.75990", doc = "docs/gallery/scalars.md#furnace-age-bfb1-how-long-the-gas-stays-in-a-staged-furnace-and-how-long-above-850-c" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/variable_density.rs::mean_age_follows_the_expanding_gas", what = "the mean age of an expanding gas" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/variable_density.rs::uniform_scalar_stays_uniform_in_an_expanding_gas", what = "a uniform scalar stays uniform while the gas expands" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/variable_density.rs::convective_only_inlet_keeps_the_age_balance", what = "the Danckwerts inlet keeps the age balance" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/variable_density.rs::exposure_source_reads_the_temperature", what = "a source that reads the temperature" },
+]
+gaps = ["mean values only: the distribution per gas parcel follows in BFB-6", "not yet with solid regions or the all-speed form"]
+
+[[feature]]
 id = "scalar.turbulent-prandtl"
 area = "Heat and passive scalars"
 title = "Turbulent Prandtl number (constant, Kays–Crawford)"
@@ -1041,6 +1083,32 @@ evidence = [
   { kind = "consistency", case = "cht_turbulent_channel", what = "the heat flow of the independent wall-function path to 10⁻⁴", doc = "docs/gallery/energy.md#cht-turbulent" },
 ]
 gaps = ["no reference-data case of the energy equation with turbulence (the passive-scalar path has them; the energy path is checked against it)"]
+
+[[feature]]
+id = "energy.volume_sources"
+area = "Energy"
+title = "Generic conservative volume sources: mass with its enthalpy, species, scalars and momentum, heat and forces in a zone or box of cells, each booked in the ledger (step 35, BFB-4a)"
+switch = "[[sources]] zone, box, profile, mass, temperature, composition, velocity, scalars, power, conductance, ambient, force, drag; [boundary.<name>.species] convective_only"
+decisions = ["D88", "D119", "D150", "D116"]
+model = false
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/volume_sources.rs::hot_mass_and_heat_set_the_outlet_temperature_of_the_heat_balance", what = "hot gas (2 g/s at 900 K) and a heater (300 W) in a duct with c_p = 950 + 0.2 T: the outlet temperature of the heat balance Σ ṁ h_s(T) to 1.3e-4 of the rise (band 1e-3), mass exact, the reported enthalpy exact, first law 5e-9" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/volume_sources.rs::a_mixture_keeps_its_species_elements_and_scalars", what = "a draw-off, flue gas with its composition, velocity and tracer, a fan and a cooler in a four-species duct: outlet fractions of the mass flows to 1e-6, species and element accounts 1e-7, first law 1e-6, fractions bounded" },
+  { kind = "exact", case = "duct_volume_sources", what = "the same duct at tolerance 1e-11: outlet Y_CO2, Y_H2O and tracer to 1e-9, mass ledger 8e-15, species, element and scalar ledgers 2.4e-11 (band 1e-10), first law 3.6e-9 (tools/check/volume_sources.py)", doc = "docs/gallery/energy.md#volume-sources" },
+  { kind = "exact", case = "duct_volume_sources_momentum", what = "a plug flow of constant density takes a jet (2 g/s at 2 m/s), a fan (3 mN) and a screen (drag 1 g/s): the momentum of its boundaries against that of the sources to 3.6e-5 (band 0.5 %); test a_plug_flow_takes_the_momentum_of_the_sources", doc = "docs/gallery/energy.md#volume-sources" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/volume_sources.rs::a_ramped_source_closes_its_mass_in_every_step", what = "a source ramped over 0.5 s at constant density: the mass of every step to 1e-10, the source booked over the run, the sum of S_m(t_n+1) dt = 0.00155 kg, to 1e-12, first law of the run 1e-3" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/volume_sources.rs::a_source_at_a_turbulent_inlet_books_or_stops_its_back_diffusion", what = "flue gas at a k-epsilon inlet: the element ledger books the turbulent back-diffusion through the inlet (closure 1e-7; before the fix 1.2 % of the carbon went unbooked); with convective_only none leaves there and the outlet mixes to 1e-6" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/volume_sources.rs::the_reader_names_what_it_refuses", what = "SRC001 to SRC004 for a name twice, mass without its temperature, a sink with a state, nothing to put in, convective_only in a source, several ranks, an empty box" },
+  { kind = "consistency", case = "furnace_staged_bed_sources", what = "the BFB-2c furnace with its fuel gas (0.793 kg/s) as a volume source over the splash zone, EDM, 3000 iterations, about 4 min on 3 threads: inlets to round-off, source mass exact, mass ledger 5e-9, carbon 2e-4, first law 0.5 %, heat release 6.898 MW (1.003 of the bed gas heating value; 6.888 with the bed-surface inlet), exit unchanged at 1511 °C, 28 % of the heat below the secondary air against 33 %", doc = "docs/gallery/energy.md#volume-sources" },
+]
+gaps = [
+  "mass put in takes the local turbulence (no k or epsilon of its own)",
+  "no mass-neutral exchange of one species into another (a reaction does that)",
+  "not with ranks, regions, VOF, two-fluid, the all-speed form, the coupled algorithm or a moving mesh (SRC003)",
+  "transient variable-density steps with one outer iteration close their mass only to about 1e-3 of the step's flow, sources or not; the transient test runs at constant density",
+  "the furnace is judged by its balances and bands: the EDM swings the heat release by about ±2 % and never converges to 1e-6; no measured data (D468)",
+  "a source is a boundary of the gas, not yet one side of an exchange pair with a bed model or parcels (BFB-5, BFB-6a)",
+]
 
 # ---------------------------------------------------------------- conjugate heat transfer
 
@@ -1208,8 +1276,37 @@ evidence = [
   { kind = "exact", test = "crates/foehncraft-radiation/src/exact.rs::exact_limits", what = "the own slab solution in its exact limits: radiative equilibrium (N = 0) to 2·10⁻⁴ of the integral equation, the linear profile (N → ∞), conduction plus 1 − θ₂⁴ (τ → 0), Rosseland diffusion (τ = 200) to 2 %" },
   { kind = "consistency", case = "cht_honeycomb_channel_radiation", what = "RA1: a honeycomb store quarter channel charged for 20 minutes (frozen-flow march), transparent air between ceramic walls, openings black at 1073 K and 300 K: the heat balance of every step closes to 10⁻¹², 248 radiation calls with 2.5 million bundles; against the same case on a fixed dense schedule (own reference, 193 times the bundles) the controlled run agrees to 1.3 K in the outlet air and 2.2 K in the ceramic, radiation itself moving them by up to 20 K and 25 K", doc = "docs/gallery/radiation.md#radiation-honeycomb" },
 ]
-gaps = ["conjugate cases only (RAD001 without a solid region)", "grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)", "one rank, CPU threads: the GPU transport is not wired into the coupling", "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)", "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))", "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case", "the error estimate of the controller comes from unstratified batches (conservative)"]
+gaps = ["a case without solid regions radiates through radiation.single_fluid (BFB-3a)", "grey diffuse walls, no scattering; the gas grey, WSGG (cht.radiation.wsgg) or FSCK and SLW tables (cht.radiation.kdist)", "one rank, CPU threads: the GPU transport is not wired into the coupling", "no measured or published participating annulus case yet (the participating coupling is checked on the equilibrium slab)", "the face temperature of a wall leaves out the radiative flux in its own interpolation (error q δ/(k₁ + k₂))", "transient runs have only the own reference of a fixed dense schedule (honeycomb channel), no published transient case", "the error estimate of the controller comes from unstratified batches (conservative)"]
 
+
+[[feature]]
+id = "radiation.single_fluid"
+area = "Radiation"
+title = "Thermal radiation in cases without solid regions: the flow's own mesh, each wall's net flux in its own thermal condition (BFB-3a, D460)"
+switch = "[radiation] regions, emissivity.<boundary> without [regions] of kind solid; [boundary.<name>.energy] of the walls"
+decisions = ["D460", "D107", "D255"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/radiation_single_fluid.rs::grey_slab_without_solids_reaches_radiative_equilibrium", what = "grey gas slab κL = 1 between black walls at 1000 K and 500 K, no solid region: Ψ within 1 % of 0.55341 (Heaslet and Warming 1965), the gas keeps nothing, energy ledger to 10⁻³", doc = "docs/gallery/radiation.md#radiation-single-fluid" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/radiation_single_fluid.rs::conduction_radiation_slab_without_solids_matches_the_exact_solution", what = "conduction–radiation slab N = 0.1 without solids: total flux within 1 %, radiative flux at the hot wall within 2 % of the own exact solution (Viskanta and Grosh 1962 problem)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/radiation_single_fluid.rs::convection_wall_passes_the_radiation_to_the_outside", what = "black convection wall facing a black wall at 1000 K across a transparent gas: T_w within 0.5 % (of T_w − T_amb) of σ(T₁⁴ − T_w⁴) = h(T_w − T_amb), the absorbed radiation leaves through the condition, not into the gas" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/radiation_single_fluid.rs::flux_wall_radiates_its_heat_away", what = "black wall with a heat flux q₀ facing a black wall at 500 K across a transparent gas: T_w within 0.5 % of (T₂⁴ + q₀/σ)^¼, net flux −q₀ within 1 %" },
+  { kind = "consistency", case = "radiation_flue_gas_channel_walls", what = "the flue-gas pass of gallery 384a with its 12 mm steel wall as a convection condition (h = k/t): heat into the water within 3 % of the conjugate run with the steel as cells (run 12-10: +0.1 %); the wall's surface balance closes to 10⁻³ (4e-7) (tools/check/radiation_single_fluid.py)", doc = "docs/gallery/radiation.md#radiation-single-fluid" },
+]
+gaps = ["one rank only; no moving or sliding mesh, no second phase", "uniform gas composition (local H2O/CO2 in BFB-3c)", "the wall's net flux is frozen between calls and linearised about the wall temperature of the last call", "no published coupled furnace benchmark without solids yet"]
+
+[[feature]]
+id = "radiation.wsgg_local"
+area = "Radiation"
+title = "Weighted sum of grey gases of the local H2O and CO2 of every cell, from the species fields (BFB-3c)"
+switch = "[radiation.gas] composition = \"local\""
+decisions = ["D459", "D460", "D367", "D201"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/radiation_local_wsgg.rs::layered_slab_matches_the_exact_sum_of_grey_gases", what = "isothermal slab at 1500 K of two layers of molar ratio 3.7 and 0.27 between cold black boundaries: the flux that leaves each side within 1 % of the exact layered sum of grey gases Σ_j Σ_i 2 a_j,i σT⁴ (E₃(τ_a) − E₃(τ_b)) of Bordbar 2014; the record gives the ratio range and no held cell", doc = "docs/gallery/radiation.md#radiation-local-wsgg" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/radiation_local_wsgg.rs::fresh_air_is_transparent", what = "air without H2O and CO2 beside flue gas: κ = 0 there, the flux through it the exact one of the flue layer within 1 %, no NaN, the transparent cells counted" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/radiation_local_wsgg.rs::local_of_a_homogeneous_gas_is_the_uniform_gas", what = "a homogeneous gas: local within 1 % of uniform and of the exact slab; composition = \"uniform\" given equals the default bit for bit" },
+  { kind = "consistency", case = "radiation_staged_channel_local_wsgg", what = "a staged pass, flue gas beside air: the core of the air half keeps its inlet temperature (transparent, run 12-10: 1e-5 K), while with the mean composition it cools by 163 K; net wall radiation 75.2/79.7 kW/m local against 81.5 mean (tools/check/radiation_local_wsgg.py, which also compares the pass of gallery 384a bit for bit with the run before BFB-3c)", doc = "docs/gallery/radiation.md#radiation-local-wsgg" },
+]
+gaps = ["no comparison with line-by-line references for non-homogeneous slabs yet (the Bordbar 2014 benchmarks and the own RA3 line-by-line slab with HITEMP: the 10 % band of step 35)", "WSGG only: FSCK and SLW tables of the local composition follow RA4 part 3", "one total pressure for all cells; no soot"]
 
 [[feature]]
 id = "cht.radiation.wsgg"
@@ -1226,7 +1323,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-radiation/src/wsgg.rs::ehlme_2025_sets", what = "the sets of Ehlmé et al. (2025), Tables S1 to S3 as printed: within 10 % of Bordbar 2014 where both hold (a narrow-band fit against a line-by-line fit), weights in [0, 1] up to 5000 K, the one-gas sets refused with the other gas" },
   { kind = "consistency", case = "cht_flue_gas_channel_wsgg", what = "RA2: a flue-gas pass (x_H2O 0.18, x_CO2 0.09, 1500 K inlet, steel walls cooled at 600 K), steady, converged in 698 iterations, radiation ledger closed: 210 kW/m into both walls with WSGG (88 % by radiation) against 211 kW/m with a grey gas at the mean beam length of the same set, 277 kW/m at its Planck mean and 23 kW/m without radiation", doc = "docs/gallery/radiation.md#radiation-wsgg" },
 ]
-gaps = ["one uniform composition and pressure over the radiating regions (no species fields)", "Bordbar 2021 only at its ten pressures (no interpolation between the fits)", "no soot, no scattering", "no published coupled WSGG case yet (the method is checked on the exact slab, the set on its table)"]
+gaps = ["one uniform composition unless composition = \"local\" (radiation.wsgg_local, BFB-3c); one pressure", "Bordbar 2021 only at its ten pressures (no interpolation between the fits)", "no soot, no scattering", "no published coupled WSGG case yet (the method is checked on the exact slab, the set on its table)"]
 [[feature]]
 id = "radiation.lbl"
 area = "Radiation"
@@ -1400,10 +1497,12 @@ evidence = [
   { kind = "manufactured", test = "crates/foehncraft-flow/tests/variable_density.rs::manufactured_solution_converges_at_second_order", what = "second order on hexahedra and polygons; SIMPLEC and the coupled algorithm on the same discrete solution" },
   { kind = "consistency", case = "vd_cavity_large_dt", what = "air in a cavity with walls at 960 K and 240 K: heat flow order 2.13, GCI 0.020 %; p₀ order 2.2, GCI 0.003 %", doc = "docs/gallery/energy.md#variable-density" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/variable_density.rs::variable_density_settings_are_checked", what = "the settings without a low-Mach meaning or not built yet are refused with their codes" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/periodic.rs::heated_duct_runs_with_periodic_sides", what = "the heated duct with a periodic pair in place of its slip walls: the same three one-dimensional balances and heat ledger, no BC031; a pair with a mass flow is refused (ENE006)" },
+  { kind = "consistency", case = "flame_hydrogen_cellular_konnov", what = "a strip of the case (variable density, species, chemistry; 6 x 3.2 mm) with periodic sides is translation invariant: start fields shifted by 8 of 32 cells across the pair give the shifted temperature to 3.5e-7 K after 20 steps of 20 us; the half strip between mirror planes releases the same heat to 4e-5; judged by tools/check/periodic_sides.py" },
 ]
 gaps = [
   "no reference-data case (a measured flow with a large temperature difference)",
-  "not yet with passive scalars, a restart, periodic meshes, convective outlets, wall mass fluxes or rotating zones (ENE006)",
+  "not yet with passive scalars, a restart of a steady run, a periodic pair with a driving or in the heat-flux mode (a pair without a driving, the sides of a channel, runs since 2026-12-09), convective outlets, wall mass fluxes or rotating zones (ENE006)",
   "the turbulence outlet value ⅔ρk uses the reference density",
 ]
 
@@ -1454,7 +1553,7 @@ evidence = [
 gaps = [
   "no reference-data case; above Mach 0.3 the evidence is the steady nozzle of compressible.boundaries (to Mach 3.3, exact) and the shock tubes of compressible.hybrid_flux (exact)",
   "the exact sound pulse is one-dimensional; the two-dimensional pulse of check V1 is open",
-  "laminar: turbulence, gravity, regions, species, sprays, immersed bodies, radiation and motion bundles of several epochs are refused (CMP001, CMP002)",
+  "laminar: turbulence, gravity, regions, sprays and fog, immersed bodies, radiation and motion bundles of several epochs are refused (CMP001, CMP002); species mixtures and reacting flows run since stage AS7 (compressible.species)",
   "stage AS5: on a GPU (cuda, hip) on one rank only, with the compressible terms assembled on the host (a download and an upload per pressure matrix): small cases are slower than on the CPU (on a Colab L4 the vessel of 180 cells 720 s against 66 s, the Sod tube 110 s against 29 s); the wedge on 86 400 cells is 3 to 5 times faster (35 s against 106 s, and 47 s against 249 s on another Colab machine)",
   "stage AS5: where the switch of the shock flux flips in some cells, CPU and GPU differ as much as two CPU runs whose inputs differ in the last bit, and such runs are judged by their exact solutions only (tools/check/gpu_same.py counts the cells): the pushed piston 10⁻² of the range in about 10 of 400 cells; the steady wedge, whose blending is held, up to 0.26 of the range in 1000 of 5400 cells near the shock, with p₂/p₁ 1.7066 or 1.7070 and Mach 1.6399 or 1.6394 against the exact 1.7065 and 1.6406: the field of a steady run with a held blending depends on its path",
   "stage AS5: the GPU check ran on Colab, not on the T4: the first run, on an L4 (sm_89), passed 14 of 16 steps, the two others (wedge, piston) failed on the band of the field comparison and on a step mass account at the warning level, both fixed in the check and the case; the second Colab run (2026-12-06) passed all 16 steps (switch flipped in 545 cells of the wedge and 12 of the piston, both in the bands of their exact solutions)",
@@ -1476,7 +1575,7 @@ decisions = ["D416"]
 model = true
 range = { mach = [0.0, 2.1] }
 evidence = [
-  { kind = "exact", case = "gas_film_gap", what = "a gas creeping through a gap from 2 bar to 1 bar (the density falls to half): the pressure within 1 Pa of the square-root law away from the ends, the mass flow of observed order 2.02 and its extrapolated value within 3·10⁻⁵ of h³(p₁² − p₂²)/(24 μ R T L); 27, 74 and 247 outer iterations on 1 600 to 25 600 cells", doc = "docs/gallery/energy.md#all-speed-coupled" },
+  { kind = "exact", case = "gas_film_gap", what = "a gas creeping through a gap from 2 bar to 1 bar (the density falls to half): the pressure within 1 Pa of the square-root law away from the ends, the mass flow of observed order 2.02 and its extrapolated value within 3·10⁻⁵ of h³(p₁² − p₂²)/(24 μ R T L); 36, 98 and 315 outer iterations on 1 600 to 25 600 cells with the step per cell (27, 74 and 247 with the global step)", doc = "docs/gallery/energy.md#all-speed-coupled" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::gas_film_follows_the_square_root_law", what = "the mass flow on two meshes against the film solution times 1 + 2/N², the extrapolated value to 10⁻⁴; SIMPLEC gives the same flow to 10⁻⁵, the low-Mach form two thirds of it" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::coupled_algorithm_gives_the_simplec_solution", what = "the lid cavity at Mach 0.003, both converged to 10⁻¹⁰: the centre-line velocities of SIMPLEC to 10⁻⁷, the same pressure level and mass of the closed cavity" },
 ]
@@ -1486,7 +1585,7 @@ gaps = [
   "the energy equation stays segregated: where the gas conducts well on thin cells the temperature is solved without under-relaxation ([solver.energy] relaxation = 1.0), else the heat balance is still open when the flow has converged (ENE007, BAL004; the gas film)",
   "the error norms of the gas film stop falling at 10⁻³: within one gap height of the outlet the flow adjusts to the outlet condition, which the film solution does not satisfy",
   "on cells several hundred times longer than high the pressure block does not converge (BiCGStab with the multigrid of the symmetric part); the run stops with CMP003",
-  "the outer iterations grow with the mesh (27, 74, 247 on the three meshes of the gas film) with the automatic pseudo-time step; not studied (no speed work without a go)",
+  "the outer iterations grow with the mesh (36, 98, 315 on the three meshes of the gas film with the step per cell; 27, 74, 247 with the automatic global step); not studied (no speed work without a go)",
 ]
 
 [[feature]]
@@ -1508,7 +1607,7 @@ evidence = [
 ]
 gaps = [
   "across a steady normal shock the total enthalpy is kept (the nozzle of compressible.boundaries) and a closed shock tube keeps its total energy (compressible.hybrid_flux); across the oblique shock of the wedge (V5, stage AS3c) the total enthalpy is not measured",
-  "the work of the viscous stress is checked as a sum (the lid cavity), not as a field: a Couette flow heated by its friction needs a periodic mesh, which the variable density does not run on",
+  "the work of the viscous stress is checked as a sum (the lid cavity), not as a field: a Couette flow heated by its friction needs a periodic mesh, which the all-speed form does not run on",
   "the terms of the total energy are explicit in the outer iteration: a time step takes three outer iterations below an acoustic Courant number of one and eight to twelve above it; one diverges",
   "the first-law table of the total energy (compressible.moving_mesh, stage AS4) adds the rates at the ends of the time steps: with BDF2 its sum over a run differs from the change of the total energy of the fields by about half the change of one step (0.30056 J against 0.30021 J for the compression of the closed cylinder); with BDF1 the two agree to round-off",
   "no reference-data case",
@@ -1598,6 +1697,7 @@ gaps = [
   "no check with the coupled algorithm, on a stretched or an unstructured mesh, or of a shear layer that is not aligned with the mesh (where the compression gate could open)",
   "a weak oblique shock across the mesh (Mach 1.27 normal to it) keeps the blending between 0.2 and 1, and a steady run cycles; the run holds the blending after 200 iterations without progress and says so (CMP008): a tenth of the jump stays as an overshoot, and the shock offset and the overshoot depend in their last digits on the iteration the hold falls on",
   "one oblique shock only (10° at Mach 2); no stronger one, no detached shock, no reflected shock",
+  "the default pressure switch (blending_threshold 0.005) misses the weak oblique shocks that cross on the axis of a plane jet on a fine mesh (the plume on 171 400 cells, stage AS9b): the gas there loses entropy (148 J/(kg K) below the jet core after 90 outer iterations) and runs away in second order; 0.001 keeps the run; the sensor does not check the entropy",
   "the sensor follows the outer iterations: relaxed by 0.5 in a steady run, only growing within a time step, so the faces a step marks depend on its iterates (a face marked by an early iterate stays marked for that step)",
   "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, several ranks, the GPU",
   "no reference-data case",
@@ -1664,6 +1764,132 @@ gaps = [
   "the exact checks run with the gas away from its critical point (compressibility factor 0.83 to 0.95): near-critical flow has the run of the tube with 10 and 8 MPa at 350 K only (mean differences below 10⁻³), no case",
   "the real gas is evaluated in every cell and on every boundary face in every outer iteration: the plane nozzle needs about six times the time of the ideal gas (53 s against 9 s)",
   "what the all-speed form itself does not have yet (compressible.all_speed): turbulence, gravity, the GPU",
+]
+
+[[feature]]
+id = "compressible.species"
+area = "Flow models"
+title = "Species mixtures and reacting flows in the all-speed form: the gas of the composition of every cell (stage AS7)"
+switch = "[energy] density = \"compressible\" with [species] (properties = \"mixture\") and [chemistry]"
+decisions = ["D414", "D415", "D420"]
+model = true
+range = { mach = [0.0, 1.2] }
+evidence = [
+  { kind = "exact", case = "hydrogen_shock_tube", what = "hydrogen at 10 bar drives a shock into air at 1 bar (check V16), 400 cells, hybrid flux: after 0.25 ms the mean differences from the exact Riemann solution of two gases with c_p(T) (tools/plot/two_gas_tube_exact.py: 5.626 bar, 517.2 m/s, 559 K behind the shock) are 0.26 % in pressure, 0.27 % in velocity and 0.50 % in temperature, the shock 0.03 cells from its place, the hottest cell at the contact 0.6 K above the shocked air (52 K before section 9.14 of the step page, 1.4 K before section 9.16), the mass fractions within [−6·10⁻¹⁴, 1], the mass to 2·10⁻¹⁰ and the total energy to 2·10⁻⁹", doc = "docs/gallery/energy.md#all-speed-species" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::hydrogen_drives_a_shock_into_air", what = "the tube against the exact solution (pressure, velocity, temperature), the shock within half a cell, the contact at most 5 K above the shocked air (559.12 K with c_p(T)), the mass fractions within [0, 1] to 10⁻¹⁰, the masses of hydrogen and oxygen, the mass and the total energy of the closed tube" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::hydrogen_air_contact_keeps_its_temperatures", what = "a contact of hydrogen at 300 K and air at 560 K at one pressure moved at 100 m/s keeps the two temperatures and its speed (exact: it only moves): 299.9 to 560.3 K and 98.2 to 101.9 m/s within 20 cells of it, bands 295 to 565 K and 3 % (608 K while the energy convected the enthalpy of the upwind composition; −9 to +13 % of the velocity with the interpolated face density)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::hydrogen_air_contact_at_one_temperature_keeps_its_speed", what = "the same contact with both gases at 300 K: velocity 99.6 to 100.0 m/s and pressure −39 to +1 Pa off 1 bar within 20 cells of it, bands 1 % and 300 Pa (±15 % and ±1.7 kPa with the interpolated face density, section 9.16 of the step page)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::riemann_solution_of_two_gases", what = "the exact solution of two gases of [analytic] type = \"shock-tube\" with right_gas_constant and right_heat_capacity_ratio against the Rankine–Hugoniot relations and the isentropes of either gas" },
+  { kind = "exact", case = "hydrogen_closed_vessel", what = "a closed vessel of lean hydrogen and air (equivalence ratio 0.5) at 1 000 K and 1 bar reacts by the hydrogen step of Jones–Lindstedt to the exact equilibrium at its internal energy (check V12, tools/plot/closed_vessel_exact.py): 2 532.947 K to 10⁻⁴ K, 231 628.5 Pa to 4·10⁻⁸, Y_H2 to 5·10⁻⁷, the elements to 10⁻⁶", doc = "docs/gallery/energy.md#all-speed-species" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::closed_vessel_of_hydrogen_and_air_ends_in_equilibrium", what = "the end temperature to 0.01 K, Y_H2 to 10⁻³, Y_H2O to 2·10⁻⁶, the elements H and O to 10⁻⁶, the end pressure to 2·10⁻⁵, the mass to 10⁻¹², no failed reactor" },
+  { kind = "exact", case = "sound_pulse_hydrogen_air", what = "a pulse of 100 Pa in stoichiometric hydrogen and air runs at the speed of sound of the composition, 408.78 m/s (check V12): velocity error 1.2·10⁻³ against d'Alembert's solution (air 1.0·10⁻³); at the speed of air 0.26", doc = "docs/gallery/energy.md#all-speed-species" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::sound_pulse_in_hydrogen_and_air_runs_at_its_speed", what = "the pulse at the speed of the mixture to 3·10⁻³; at the speed of air far off" },
+  { kind = "consistency", case = "hydrogen_bubble_shock", what = "a shock of Mach 1.22 in air rolls up a cylinder of hydrogen (the shock–bubble problem of Haas & Sturtevant 1987 with hydrogen): mass fractions within [0, 1] to 10⁻⁹, no warning; at 0.3 ms 7 of the 72 cells with 5 to 20 % of hydrogen by volume next to a pure gas are hotter than every pure gas within three cells, by at most 0.7 K (up to 31.6 K before section 9.14); no exact solution", doc = "docs/gallery/energy.md#all-speed-species" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::species_settings_are_checked", what = "properties = \"fluid\", mixture_enthalpy = false and [chemistry] on a GPU backend are refused with CMP001 and their key, a species mixture with a cubic equation of state with SPE001" },
+]
+gaps = [
+  "a contact of two gases of different temperatures moved at 100 m/s keeps wiggles of about ±2 % in velocity (hydrogen at 300 K, air at 560 K; ±0.2 % at one temperature): the part of the temperature, which one gas with the same density ratio shows as well (step page section 9.16)",
+  "the contact of the two-gas tube is smeared over about five cells (the middle of the hydrogen mass fraction 2.7 cells behind the exact place, of its mole fraction 1.8 cells ahead)",
+  "the chemistry at the local pressure runs on the CPU only ([chemistry] with a GPU backend is refused, CMP001); sprays and fog and mixtures of real gases are refused; species with a turbulence model (allowed since stage AS8) have no check yet",
+  "a reaction faster than the time step needs BDF1: with BDF2 the closed vessel ended 159 K too hot, 9 % above its pressure",
+  "molecular diffusion with Schmidt or Lewis numbers per species only: mixture-averaged diffusion coefficients come with the hydrogen stage H0 (D432)",
+  "on a deforming mesh the species rows store ρY non-conservatively (not exactly conservative where the density changes fast), and the face density stays interpolated; rotating frames keep the interpolated face density too",
+  "the first acoustic mode of a cylinder (check V12) was not run; the pulse checks the same speed of sound",
+]
+
+[[feature]]
+id = "compressible.turbulence"
+area = "Flow models"
+title = "RANS turbulence models in the all-speed form: the static pressure, the viscous heating of the turbulent layer (stage AS8)"
+switch = "[energy] density = \"compressible\" with [turbulence] model = \"k-omega-sst\", \"k-epsilon\" or \"k-epsilon-zeta-f\""
+decisions = ["D414", "D415", "D420"]
+model = true
+range = { mach = [0.0, 1.4] }
+evidence = [
+  { kind = "consistency", case = "tmr_plate_sst_compressible", what = "the TMR flat plate in air at Mach 0.2 with k-ω SST (low-re walls, the mesh and Re of tmr_plate_sst): C_f at x = 0.97 m 2.6579·10⁻³ against 2.6680·10⁻³ of the incompressible plate (−0.38 %), 639 iterations", doc = "docs/gallery/energy.md#all-speed-turbulence" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::turbulent_plate_at_mach_0_2_has_the_friction_of_the_incompressible_plate", what = "C_f of the plate at Mach 0.2 within 1 % of the incompressible plate, both converged" },
+  { kind = "reference-data", test = "crates/foehncraft-flow/tests/compressible.rs::adiabatic_plate_at_mach_0_8_has_the_recovery_temperature_and_the_friction_of_van_driest", what = "the plate at Mach 0.8 (coupled algorithm, Re and Pr kept): the adiabatic wall at the recovery factor 0.8756 against Pr^⅓ = 0.896 (band 0.03; measured factors of turbulent layers in air 0.87 to 0.91), C_f/C_f,inc 0.9419 against 0.9418 of van Driest II with the wall temperature of the run (band 2 %)", doc = "docs/requirements/step33-all-speed-compressible.md#913-stage-as8-as-built-2026-12-09" },
+  { kind = "consistency", case = "sajben_diffuser", what = "the transonic diffuser of Bogar, Sajben & Kroutil (check V4, wall of the NPARC archive, 29 120 cells, k-ω SST, hybrid flux), weak shock (exit 0.82 p₀) and strong shock (0.72 p₀): normal shocks at x/h* = 1.68 and 2.43 with Mach 1.224 and 1.368 ahead; total pressure ahead of them 0.997 and 0.996 of the inlet; behind them −0.5 % and +1.6 % from the normal-shock ratio at that Mach number (stage AS9b; the largest Mach number within 0.25 h* ahead of the fall is the state ahead); reversed flow along the upper wall from x/h* 2.17 to 6.59 in the strong case; converged to 10⁻⁶ in about 2 550 iterations", doc = "docs/gallery/energy.md#all-speed-turbulence" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::compressible_settings_are_checked", what = "k-ω SST, k-ε and k-ε-ζ-f pass the checks of the all-speed form (CMP001 before stage AS8)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/turb/sst.rs::the_tangent_cross_diffusion_keeps_its_value_and_bounds_the_growth", what = "the tangent of the positive cross diffusion of SST (S_u = 2 CD, S_p = −CD/ω*, steady all-speed runs, stage AS9b) gives the source of the explicit form at ω = ω* and at most doubles ω in one solve where the explicit form grows it without a bound" },
+]
+gaps = [
+  "the comparison of the diffuser with the measured wall pressures and shock positions of Bogar, Sajben & Kroutil was not made: the data stay out of the repository and the comparison waits for the maintainer's decision (A10 of the step page)",
+  "the term ⅔ρk of the Boussinesq relation is left out (the all-speed form solves the static pressure, TMR variant SSTm): up to 1.6 % of the total pressure in the shear layer of the strong-shock diffuser",
+  "the recovery factor of the plate at Mach 0.8 is 2.3 % below Pr^⅓ (0.8756 for 0.896)",
+  "wall functions with the compressible log law (van Driest velocity) are not built: the log law of the automatic and wall-function treatments takes the density and viscosity of the wall cell; the checks integrate to the wall (y⁺ ≤ 4)",
+  "no compressibility corrections of the k equation (dilatation dissipation, pressure dilatation): layers and mixing layers above about Mach 3 are not covered",
+  "SIMPLEC does not converge on the plate at Mach 0.8 (the coupled algorithm does), and the coupled algorithm stops the diffuser with NaN in its fifth iteration (SIMPLEC runs it)",
+  "thin wall cells along a curved wall need cells along the wall of at most √(first/κ) and lines normal to the wall; vertical lines diverged in the first iterations (docs/pitfalls.md)",
+  "not run on several ranks or on the GPU; the shock is smeared over about six cells",
+  "ω at the front of a turbulent region in slow or hot laminar gas falls to its floor (k_floor/(0.01 ν)); the explicit positive cross diffusion then grew it to 10¹⁷ in one start (the fine plume); steady all-speed runs take that term by its tangent and bound the turbulence step in gas at rest (stage AS9b), transient runs and the low-Mach forms keep the explicit term; the floor itself is still reached at the head of a starting jet",
+]
+
+[[feature]]
+id = "compressible.local_step"
+area = "Flow models"
+title = "Pseudo-time step per cell of steady all-speed runs of the coupled algorithm, with the total enthalpy on the step (stage AS9a)"
+switch = "[energy] density = \"compressible\" in a steady run with [solver] algorithm = \"coupled\" (the default there; [solver.pseudo_time] courant, courant_acoustic, courant_acoustic_start, courant_acoustic_ramp, courant_start, energy)"
+decisions = ["D450", "D452", "D454", "D455"]
+range = { mach = [0.0, 3.0] }
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::gas_film_follows_the_square_root_law", what = "the gas film of check V6b against the Reynolds equation of a gas film with the step per cell (the default): the same mass flows as with the global step; 36, 98 and 315 coupled iterations on the three meshes (27, 74 and 247 with the global step); at the end the step has ramped to Courant 200 and limits no cell, and SIMPLEC reports the positivity without a step" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/compressible.rs::adiabatic_plate_at_mach_0_8_has_the_recovery_temperature_and_the_friction_of_van_driest", what = "the TMR plate at Mach 0.8 with k-ω SST and the step per cell: the recovery factor and the friction of van Driest II within the bands of stage AS8, 848 outer iterations (906 with the global step; more than 2000 with the whole largest speed as the cut-off of the reference speed)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::coupled_algorithm_gives_the_simplec_solution", what = "the lid cavity at Mach 0.003: the coupled algorithm with the step per cell gives the centre-line velocities of SIMPLEC to 10⁻⁷" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::ranks_find_the_bits_of_one_rank", what = "the gas film (coupled, with the step per cell) on two and four ranks byte for byte as on one rank" },
+  { kind = "consistency", case = "underexpanded_jet_start", what = "a plane nozzle at 13.9 times the ambient pressure and 1709.7 K (exit Mach 2.0) started from still air with k-ω SST on 31 284 cells: no failure, the limits only during the start (457 of 3000 outer iterations; 215 with courant_acoustic_start = 5), none at the end, residuals 9·10⁻⁵ (momentum) to 2·10⁻⁵ and a net mass flow of 2·10⁻⁷ of the inflow after 3000 (Mach 2.96, lowest pressure 40.9 kPa); no cell above the total temperature of the inlet. With the global step the case stopped with a negative pressure in its second outer iteration", doc = "docs/gallery/energy.md#all-speed-jet-start" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::steady_restart_continues_bit_identically", what = "steady all-speed runs (wedge, nozzle, cavity, coupled cavity) continue from their restart file bit for bit, with the Courant number, its ramp and the factors of the cut cells in the file" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/local_step.rs::the_acoustic_courant_number_grows_geometrically_to_its_end", what = "the acoustic Courant number grows from courant_acoustic_start to courant_acoustic over courant_acoustic_ramp outer iterations (the geometric mean half way), never falls, and is courant_acoustic from the first iteration without a ramp (stage AS9b, D454)" },
+  { kind = "consistency", run = "the AS9a cases with the ramp of the acoustic Courant number (stage AS9b, 2026-12-09, CPU, tools/check/all_speed.py)", doc = "docs/requirements/step33-all-speed-compressible.md#917-stage-as9b-as-built-the-start-of-a-fine-mesh-2026-12-09", what = "with a ramp from 5 over 500 outer iterations as the default the gas film took 35, 98 and 316 outer iterations (36, 98, 315 before), the plates at Mach 0.2 and 0.8 641 and 839 (639, 848), the diffusers 2511 and 2585 (2507, 2586), but the supersonic nozzle of coupled_algorithm_finds_the_same_shock 322 (178) and the check jet settled 500 outer iterations later; so the ramp is off unless courant_acoustic_start is given: the nozzle 178 again, the gas film 36, 98 and 315, the plates 641 and 821 (639, 848), the weak diffuser 2511 (2507), within 3 %" },
+]
+gaps = [
+  "no reference data of the jet: the Mach-disk check V10 (measured positions) comes with stage AS9",
+  "the turbulent plume of the check case does not converge below about 10⁻⁴ (a mean that is nearly steady); the nearly inviscid (laminar) plume does not become steady at all: its shear layers keep cells limited",
+  "the gas film takes about 30 % more outer iterations than with the global step (315 against 247 on the finest mesh)",
+  "SIMPLEC and SIMPLE keep their relaxation (D452 asked for the step in every steady all-speed run): with the step as well their shock checks took two to three times the outer iterations, with the step on the energy alone the wedge diverged; the maintainer kept the narrower default (D452, card of 2026-12-09)",
+  "the first outer iteration of the jet cuts the temperature fall of about 270 cells at the inlet: the reference speed of the run is not known before it",
+  "not run on several ranks with a jet, nor on the GPU (the step is computed on the host)",
+  "a fine mesh does not start from rest (the plume on 381 500 cells): at an acoustic Courant number of 20 the cores of the starting vortices empty within 400 outer iterations, with the ramp from 5 once it passes about 10, and at 5 throughout the start is calm but holds the vortex pair beside the nozzle; such meshes start from a coarser run ([initial.from], stage AS9b)",
+]
+
+[[feature]]
+id = "compressible.limits"
+area = "Flow models"
+title = "Positivity of steady all-speed runs: falls of pressure and temperature cut, values clipped, the step of those cells cut (stage AS9a)"
+switch = "[solver.limits] (on in every steady run of the all-speed form)"
+decisions = ["D451"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/local_step.rs::falls_are_cut_to_the_rate", what = "a fall above positivity_rate is cut to exactly that fraction and counted, a smaller fall and a rise pass, rate 0 and the first outer iteration cut nothing" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/local_step.rs::values_are_clipped_to_the_limits", what = "negative pressures and temperatures and a hot spot are set to pressure_min, temperature_min and temperature_max" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/local_step.rs::limit_line_names_counts_and_cell", what = "CMP013 names the counts and the cell with the largest fall" },
+  { kind = "consistency", case = "underexpanded_jet_start", what = "the jet start limits cells in 457 of 3000 outer iterations (468 of 2000 in AS9a: 266 cells at the inlet in the first one, the jet head and its arrival at the outlet later, the last logged at 500; 215 with courant_acoustic_start = 5) and none at the end; flow.json says so (local_step)", doc = "docs/gallery/energy.md#all-speed-jet-start" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::supersonic_inflow_without_its_pressure_is_listed", what = "a run that still fails (the global step, one pressure iteration) stops with CMP003, names the unconverged pressure solves and leaves the report of D63" },
+]
+gaps = [
+  "the limits are not physics: a run that limits cells in its last outer iteration is not converged (CMP013, flow.json local_step)",
+  "time steps are not limited; the positivity acts in steady runs only",
+  "the step of a limited cell is halved down to 1/32: a cell limited in every outer iteration holds back only itself, not the run",
+]
+
+[[feature]]
+id = "compressible.start_from"
+area = "Flow models"
+title = "Start of a steady case from the converged fields of a run on another mesh, by the conservative overlap transfer of the engine hand-over (stage AS9b)"
+switch = "[initial.from] mesh, fields, transfer, closure (overlaps from `kofl motion transfer OLD NEW OUT`)"
+decisions = ["D453", "D456"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/start_from.rs::a_coarse_run_starts_a_fine_mesh_conservatively", what = "a gas at rest with a density and temperature that vary in space, handed from 4 to 8 layers: the mass and Σ ρφV of velocity, k and ω kept to round-off, ρT (p/R of an ideal gas) the same in every new cell, the absolute pressure the volume mean and the gauge pressure against the operating pressure" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/start_from.rs::broken_starts_end_in_run027", what = "a transient case, a restart, ranks, the potential-flow start, a moving mesh, a closure outside (0, 1), a transfer file of other meshes and missing fields end in RUN027 before the run; none panics" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::a_fine_gas_film_starts_from_the_coarse_one", what = "the gas film of check V6b on 200 × 32 cells started from its converged run on 100 × 16: the mass flow of the film law (1 + 2/N²) to 10⁻⁴ as the run from rest, in 57 outer iterations against 98 from rest; the start is reported in flow.json (start values, source initial.from) and in the log (RUN028)" },
+  { kind = "consistency", run = "the afterburner plume of the 2.0 picture (stage AS9b, 2026-12-09, CPU)", doc = "docs/requirements/step33-all-speed-compressible.md#917-stage-as9b-as-built-the-start-of-a-fine-mesh-2026-12-09", what = "the converged plume of 31 284 cells handed to 171 400 cells: closure 3.4·10⁻² (curved nozzle walls cut with different chords), every field inside the range of the old run; with [compressible] blending_threshold = 0.001 the run on 171 400 cells (2500 outer iterations, second order) keeps its first three shock cells on the axis within 0.6 % of their distance from the exit over the last 1000 outer iterations, Mach 3.01, 293 to 1705 K" },
+]
+gaps = [
+  "steady cases on one rank only: transient cases, restarts, ranks, moving meshes and the potential-flow start are refused (RUN027)",
+  "the overlaps come from the mesher (KoflCraft); the solver checks them against its own volumes and centroids but cannot make them",
+  "cells of the new mesh that the old mesh does not cover at all are refused; partly covered cells take the average of their covered part (closure)",
+  "species, the volume fraction, the scalars and the fields of radiation and particles are not handed over: they start from their start values",
+  "the plume on 381 500 cells started from the one on 171 400 runs calm for 300 outer iterations, then loses entropy in its first shock cells where the shock flux acts (Mach 3.5, 213 K by 600, blending_threshold 0.001): the finest mesh of the plume is not converged yet",
+  "the hand-over needs a transfer file from KoflCraft: no case of a CI set starts from another mesh yet",
 ]
 
 # ---------------------------------------------------------------- rotating machinery
@@ -1917,6 +2143,7 @@ evidence = [
   { kind = "consistency", test = "crates/foehncraft-flow/src/start.rs::a_part_between_two_pressures_starts_on_the_laplace_solution", what = "a channel between 10 Pa and 0 Pa starts on the exact straight line (1e-9)" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/start_values.rs::every_region_and_part_starts_on_its_own", what = "two parts at their own outlet pressures, inlet temperatures per region, REG010 and `start_values`" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/start_values.rs::region_tables_are_checked", what = "REG007 for a velocity in a solid region, REG009 for an inlet temperature without an inlet" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/compressible.rs::start_fields_take_expressions", what = "stage AS9a: the case-wide start velocity and pressure as expressions of x, y, z (a nozzle on two ramps), named in REG010 and `start_values`; an expression of the time is refused in a steady case" },
 ]
 gaps = [
   "the hydrostatic start pressure per part with gravity is not built (gravity keeps the case-wide start)",
@@ -2822,20 +3049,24 @@ evidence = [
   { kind = "exact", case = "species_binary_diffusion", what = "the same run from the command line, largest error 1.3e-5 (scalar_max_error 1e-4)", doc = "docs/cases/flow.md#species" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/species.rs::coaxial_jet_closes_the_element_accounts", what = "a methane jet in air on the variable density: C, H, O, N accounts closed below 1e-6 of the inflow (6.4e-9 measured), mass fractions in [0, 1] within the MLP allowance, jet density p0 M_CH4/(R T) to 1e-5 (3e-6 measured, the MLP allowance)" },
   { kind = "consistency", case = "species_coaxial_jet", what = "the gallery jet from the command line: converged, element accounts closed", doc = "docs/gallery/species.md#species-transport" },
+  { kind = "exact", case = "hydrogen_air_contact", what = "a contact of hydrogen at 300 K and air at 560 K carried along a tube at 10 m/s in the low-Mach form (stage AS8c), 400 cells, 20 ms: the temperature within 300.00 and 560.00 K (586.9 K before), the air 0.3 m behind the contact between 9.80 and 10.25 m/s (9.65 to 10.83), with both gases at 300 K between 9.987 and 10.016 m/s (3.2 to 19.0 before the conservative storage of ρY), the mass account of a step to 7·10⁻¹⁰", doc = "docs/gallery/energy.md#low-mach-contact" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/species.rs::low_mach_hydrogen_air_contact_stays_sharp", what = "the contact after 5 ms: temperature within 299.9 and 560.1 K (300.00 to 560.00), velocity within 3 % of 10 m/s (9.83 to 10.21); with both gases at 300 K within 1 % (9.953 to 10.000); the mass account of the ledger closed" },
   { kind = "reference-data", test = "crates/foehncraft-flow/src/species.rs::pure_gas_properties_match_measured_values", what = "viscosity of N2, O2, CH4, Ar, H2, CO2 at 300 K within 3 % and conductivity within 5 % of measured values (Poling et al. 2001)" },
   { kind = "reference-data", test = "crates/foehncraft-flow/src/species.rs::air_as_a_mixture", what = "air as O2, N2, Ar: M, c_p within 0.3 %, mu within 3 %, lambda within 4 % of Lemmon et al. (2004)" },
   { kind = "reference-data", test = "crates/foehncraft-flow/src/species.rs::binary_diffusion_of_methane_in_nitrogen", what = "D of CH4-N2 at 298 K within 6 % of the measured 2.15e-5 m2/s (Marrero and Mason 1972)" },
   { kind = "consistency", test = "crates/foehncraft-flow/src/species.rs::nasa_polynomials_give_the_formation_enthalpy", what = "the NASA-7 enthalpy of formation of CH4 within 0.2 % of the Active Thermochemical Tables, c_p continuous at the middle temperature" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/ranks.rs::flow_on_ranks_is_bitwise_one_rank", what = "three species with mixture properties and the energy equation on 1 to 4 ranks, bitwise one rank" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/species.rs::the_accounts_close_where_cells_fall_back_to_first_order", what = "a steep CH4 front in N2 with a large time step: cells whose BDF2 row falls back to first order (bounded BDF2, D28) are booked at first order in the storage, so the species and element accounts of the step close to 1e-13 (before the fix of 2026-12-09 the accounts of a step of a 2D hydrogen front were out by up to 2e-2 of the element flow)" },
   { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/species.rs::the_reader_refuses_broken_species_tables", what = "SPE001 for unknown species, missing inlet compositions, fractions above one, mixture properties without energy, boundary tables without [species]" },
 ]
 gaps = [
   "no chemistry and no heat release (SF2, SF3); no enthalpy flux of the species diffusion in the energy equation (zero for isothermal mixing, needed with SF2)",
+  "a contact of gases of different temperatures carried at 10 m/s moves the velocity by about ±2 % from step to step as it crosses the cells (±0.2 % at one temperature; step 33 page, section 9.16)",
   "Schmidt or Lewis numbers only: no mixture-averaged or multicomponent diffusion with a correction velocity (differential diffusion of hydrogen, SF2h)",
   "one fluid region: no solids, porous regions or several fluids with species (SPE002)",
   "the mixture is evaluated on the host once per outer iteration (as the energy properties); its device kernel follows with SF2; not run on a GPU in this PR",
   "the MLP limiter lets mass fractions leave [0, 1] by its smooth-extremum allowance (a few 1e-6 in the jet); strictly bounded (limiter_epsilon = 0) stalls the steady residual",
-  "the ledger takes the linear-upwind reconstruction without the clip of bounded = true, and the bounded BDF2 fallback is not booked in the storage",
+  "the ledger takes the linear-upwind reconstruction without the clip of bounded = true (the first-order fallback of the bounded BDF2 is booked in the storage since 2026-12-09)",
   "no measured reference case of turbulent mixing yet (a jet with measured mass fractions)",
   "on ranks (parallel.run-ranks-species) without a closed volume and without chemistry in the cells",
 ]
@@ -2913,14 +3144,88 @@ evidence = [
   { kind = "consistency", run = "Tesla T4 (sm_75), tools/notebooks/sf2_chemistry_colab.ipynb, 2026-11-25", doc = "docs/gallery/species.md#reacting-flow-cells", what = "example chemistry_gpu: 4096 methane-air cells (900 to 2400 K, fresh, half and fully burnt) over one flow step, end states and step counts bitwise equal on CPU and GPU for GRI-Mech 3.0 and Jones-Lindstedt; GPU 1.7x (GRI) and 8.5x (Jones-Lindstedt) faster per cell than the 2 Colab CPU cores" },
 ]
 gaps = [
-  "first-order Lie splitting at the first outer iteration of each step: on 100 um cells halving the time step from 10 to 5 us raises the GRI-Mech flame speed at 4 ms from 0.264 to 0.285 m/s; no Strang splitting yet",
-  "species diffusion is Fickian with constant Lewis numbers per species (no mixture-averaged or multicomponent diffusion, no thermal diffusion); on 100 um cells Lewis 1 for every species gives 0.29 m/s for the GRI-Mech flame, the species Lewis numbers 0.33 m/s",
+  "first-order Lie splitting at the first outer iteration of each step (the default): on 100 um cells halving the time step from 10 to 5 us raises the GRI-Mech flame speed at 4 ms from 0.264 to 0.285 m/s; splitting = \"balanced\" (chemistry.balanced_splitting, D438) removes the step from a steady flame, checked on hydrogen flames only; no Strang splitting",
+  "the methane flames use Fickian diffusion with constant Lewis numbers per species (mixture-averaged diffusion with thermal diffusion came with stage H0, species.mixture_averaged, and is checked on hydrogen only; no multicomponent diffusion); on 100 um cells Lewis 1 for every species gives 0.29 m/s for the GRI-Mech flame, the species Lewis numbers 0.33 m/s",
   "the first steps after the start fields are out of mass balance by up to 6e-4 (BAL001 warning) while the flow adjusts to the expansion; 1e-7 later",
   "the energy balance books the convected enthalpy with the fluid's c_p, not the mixture's: its imbalance shows about 26 % in a flame although the temperature equation uses the mixture c_p",
   "laminar flames transient only (CHM003 for steady laminar runs; turbulent flames are chemistry.turbulent, SF3), no sprays with chemistry",
   "not on ranks: the variable density it needs (stage 7c) is not on ranks yet",
   "GPU checked on one device only, the Tesla T4 (sm_75); one thread per cell with a dense Jacobian makes GRI-Mech 3.0 only 1.7x faster than 2 CPU cores (register spill; a block per cell or a sparse Jacobian would be needed); the flame cases themselves have not run with backend = \"cuda\"",
   "the burning velocity oscillates by a few per cent as the flame crosses cells (period dx/(S_L - u_inlet)); the case averages over the second half of the run",
+]
+
+[[feature]]
+id = "chemistry.hydrogen"
+area = "Flow models"
+title = "Hydrogen and ammonia chemistry of the Lund model with pressure-dependent (PLOG) rates (stage H0)"
+switch = "[chemistry] mechanism = \"konnov-h2\" | \"konnov-nh3\""
+decisions = ["D430", "D431", "D120"]
+model = true
+evidence = [
+  { kind = "reference-data", case = "flame_hydrogen_air_konnov", what = "stoichiometric H2-air at 298 K, 1 atm, konnov-h2 with mixture-averaged diffusion and Soret, 20 um cells: consumption speed 2.093 m/s (2.098 m/s with 0.5 us steps on 20 um cells, 2.100 m/s on 10 um cells; mean over 0.5 to 1 ms) against the measured 2.11 +- 0.11 m/s (FFCM-2 experimental target fls_H2_1_5); band of the case [2.00, 2.22] m/s" },
+  { kind = "reference-data", test = "crates/foehncraft-flow/src/chemistry/tests.rs::adiabatic_flame_temperature_of_hydrogen_and_air", what = "stoichiometric H2-air from 298.15 K at 1 atm: Gibbs equilibrium at fixed enthalpy within 25 K of 2400 K (Glassman & Yetter 2008)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/chemistry.rs::pressure_dependent_rates_interpolate_in_ln_p", what = "PLOG: the rates of the listed pressures (a sum of terms at one pressure), ln k linear in ln P between them (the geometric mean at the mean of ln P), the end values outside, and dk/dT and dk/d[M] against central differences" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::the_jacobian_of_the_hydrogen_and_ammonia_mechanisms_matches_finite_differences", what = "the analytic Jacobian of konnov-h2 and konnov-nh3 (13 PLOG reactions) against central differences at 1000 and 1700 K, 1 and 20 atm, row-scaled error below 1e-4" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::hydrogen_and_ammonia_reactions_stop_at_the_gibbs_equilibrium", what = "every reversible reaction of both mechanisms, PLOG included, has a net rate below 1e-6 of its forward rate at the Gibbs equilibrium at 2000 K, 1 and 20 atm" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::hydrogen_and_ammonia_reactors_end_at_the_equilibrium", what = "H2-air from 1100 K and NH3/H2-air from 1500 K ignite, end within 0.5 K and 2e-4 in mole fraction of their equilibrium, elements conserved to 1e-9" },
+  { kind = "consistency", case = "flame_hydrogen_air_phi04_konnov", what = "planar H2-air at phi = 0.4, 0.1 mm cells, balanced splitting with 20 us steps and two passes: 0.2043 m/s, burnt gas at the adiabatic 1427 K within 2 K, elements to 1e-8 of the inflow" },
+  { kind = "consistency", case = "flame_hydrogen_cellular_konnov", what = "2D lean H2-air at phi = 0.4 from a front with three sine waves, periodic sides, balanced splitting with two passes, 40 ms: 0.556 m/s over 12 to 40 ms, 2.72 times the planar flame of the same cells and step (0.2043 m/s), between 2.3 and 3.1 times; front 1.5 to 2.2 times the width; burnt gas up to 1580 K against the adiabatic 1427 K; water stays at zero or above in every written field with the strictly bounded limiter (limiter_epsilon = 0); 40 us steps give 0.545 against 0.543 m/s over 12 to 26 ms (+0.4 %), then split the large cell at 34 ms and end at 0.516 m/s over 12 to 40 ms (-7 %; numbers of 2026-12-10)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::the_hydrogen_and_ammonia_mechanisms_load", what = "11 species and 39 reactions, 35 species and 346 reactions with 13 PLOG reactions sorted by pressure, N2 last" },
+]
+gaps = [
+  "no measured ignition delays of hydrogen or ammonia yet: the reactor cases carry regression bands of the code (0.207 ms for H2-air from 1000 K, 36 us for NH3/H2-air from 1400 K at 10 atm)",
+  "no measured lean hydrogen burning velocity with a band yet: the phi = 0.5 flame gives its speed without a band (the stretch corrections of the published measurements scatter)",
+  "Chebyshev rates and specific colliders (+N2) are still refused (CHM001); PLOG takes the total concentration as [M] (no efficiencies), as the CHEMKIN form",
+  "the adiabatic flame temperature reference (Glassman & Yetter) is to be re-read against the book",
+  "the cellular flame of H1 is 2D on 7 points per thermal thickness (published direct simulations use 10) in a channel of 12 mm, about 18 thermal thicknesses (published runs use about 100; 62 mm here would take about 70 hours on three cloud cores), 40 ms (about 12 flame times, published runs average over 50 and more) (the means over 12 to 26 and 26 to 40 ms differ by 5 %); no measured band for cell sizes or the gain of the front",
+  "the element accounts of a step of the 2D cellular front close to 5e-8 at 40 ms (6e-9 at 4 ms, 7e-8 at 16 ms) of the element flow with eight outer iterations (5e-12 with 24); the forced reactor falls back to the reactor alone in none of the 37.8 M cell steps counted with 20 us steps (all of the run but the first ten steps of each of its three parts; 7.7e-4 of them with 40 us steps, CHM002)",
+  "with splitting = \"lie\" (the default) the chemistry is split from the transport to first order in the time step: lean hydrogen flames burn 5 % slow at phi = 0.5 with 5 us steps and 9 % slow at phi = 0.4 with 20 us against the speed extrapolated to a zero step; splitting = \"balanced\" removes the step from a steady flame (chemistry.balanced_splitting, D438)",
+]
+
+[[feature]]
+id = "chemistry.balanced_splitting"
+area = "Flow models"
+title = "Balanced splitting of transport and chemistry in a laminar flame: the reactor of each cell forced by the transport rate, in two passes per step (D438)"
+switch = "[chemistry] splitting = \"balanced\", passes"
+decisions = ["D438"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/chemistry.rs::a_forced_reactor_follows_the_rate_plus_the_forcing", what = "A -> B at k = 10 1/s with a constant forcing c = 2 1/s ends at the exact Y_A = c/k + (1 - c/k) e^(-5) to 1e-6, also from a start at Y_A = -0.1 (the forced reactor does not clip its start); a forcing equal to minus the rate keeps the state to 1e-12; no forcing gives the bits of react_cell, which clips the start at zero" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/flow.rs::the_forcing_is_the_transport_rate_of_the_last_step", what = "the forcing of a step is (z^n - z^(n-1))/dt - S of the step before; a repeated step keeps the step before; the first step, a step after a gap and a step back have none" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/flow.rs::a_forced_reactor_that_ends_below_zero_is_overdrawn", what = "the range check: a forced reactor that ends below -1e-6 and below its start falls back to the reactor alone; a small undershoot, or a species below zero that the reactions are repaying, does not" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::chemistry_cases_are_checked", what = "splitting = \"balanced\" with a turbulence-chemistry interaction, a GPU backend or the all-speed form ends in CHM003; an unknown splitting, passes outside 1 to 3 and passes with Lie splitting end in CHM001" },
+  { kind = "consistency", case = "flame_hydrogen_air_phi04_konnov", what = "the planar lean H2-air flame at phi = 0.4 (konnov-h2, mixture-averaged diffusion with Soret, 0.1 mm cells, 50 ms, two passes): 0.20439, 0.20433 and 0.20431 m/s with 40, 20 and 10 us steps (0.04 % over a factor 4 in the step), elements conserved to 1e-8 of the inflow, no mass fraction below -1e-7; Lie splitting gives 0.169, 0.187 and 0.196 m/s and extrapolates linearly to 0.205 m/s at a zero step; judged by tools/check/chemistry_splitting.py" },
+  { kind = "consistency", case = "flame_hydrogen_air_phi04_konnov", what = "Galilean invariance: with the inflow at 0.35 or 0.05 m/s the planar flame moves across the mesh at 0.15 m/s; with 40 us steps and two passes it burns -0.6 % (receding) and +0.7 % (advancing) against the standing flame, limit 1.5 %, no mass fraction below -1e-6 (one pass: -3.7 % and +4.2 %; three passes: -0.8 % and +0.9 %; Lie -1.0 % and +0.9 %; two passes with 10 us steps within 0.04 %); judged by tools/check/chemistry_splitting.py" },
+  { kind = "consistency", case = "flame_hydrogen_air_lean_konnov", what = "the lean H2-air flame at phi = 0.5 on 20 um cells (15 ms) with splitting = \"balanced\": 0.47329, 0.47337 and 0.47340 m/s with 20, 10 and 5 us (0.02 % over a factor 4); Lie gives 0.429, 0.452, 0.464 m/s with 10, 5, 2.5 us and extrapolates to 0.475 m/s; judged by tools/check/chemistry_splitting.py --full" },
+  { kind = "consistency", case = "flame_hydrogen_cellular_konnov", what = "the 2D cellular lean H2-air flame of H1 (0.5 m/s inflow, two passes) over 2 to 4 ms: 0.552 m/s with 40 us steps and 0.551 m/s with 20 us (0.3 %; one pass 1.7 %); over 4 to 12 ms Lie splitting with 40 us gives 0.355 m/s against 0.427 m/s with balanced splitting (17 % slow, as the planar flame); with one pass and a reactor start clipped at zero atomic hydrogen stood below -1e-6 in 400 to 2100 of the 19 200 cells of every written field, with two passes and the unclipped start at most 74 cells with 40 us steps (atomic hydrogen -3.8e-6, 2.7 % of its peak, at 18 ms) and none with 20 us steps over the whole 40 ms (-5.5e-7, 0.4 %; numbers of 2026-12-10)" },
+  { kind = "consistency", case = "flame_hydrogen_air_phi04_konnov", what = "restart: the planar phi = 0.4 flame continued from a restart file at 12 ms (its first step forced by c = -R(z^n)) keeps the fuel consumption of the 25 steps after the restart within 0.1 % of the run without a restart (limit 2 %); the reactor alone in that step had put the cellular flame 52 % low and then 17 % high; judged by tools/check/chemistry_splitting.py" },
+]
+gaps = [
+  "CPU threads only: the GPU reactor has no forcing yet (CHM003 with a GPU backend); laminar flames and the low-Mach density only (interaction = \"laminar\"; the all-speed form is refused)",
+  "the first pass of the first step of a new run takes the reactor alone; the first step after a restart takes c = -R(z^n), the balance of a steady flame: a restarted run is not bitwise the run without the restart (the planar flame stays within 0.1 %)",
+  "the forcing is constant over a step: a front that moves across the mesh keeps an error of the order of the change of its transport within the step (-0.6 and +0.7 % at 0.15 m/s and 40 us with two passes, about as Lie splitting with its own standing flame, -1.0 and +0.9 %); ahead of a trough of the cellular flame that recedes fast, atomic hydrogen undershoots zero by up to 3 % of its peak with 40 us steps and about 15 cells per step overdraw a radical and take the reactor alone (7.7e-4 of the cell steps, CHM002); with 20 us 0.4 % and no fallback in the steps counted, so the cellular case runs with 20 us; the second pass costs about 20 % of the run time; a model problem with stiff transport and stiff chemistry decays slowly (by b dt/(1 + b dt) per step for a diffusion number b dt) where Lie decays at once",
+  "checked on lean hydrogen flames only; the methane flames of gallery 298 still run with Lie splitting",
+]
+
+[[feature]]
+id = "species.mixture_averaged"
+area = "Flow models"
+title = "Mixture-averaged species diffusion with the thermal diffusion of H and H2 (stage H0)"
+switch = "[species] diffusion = \"mixture-averaged\", soret"
+decisions = ["D432"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/species.rs::mixture_averaged_coefficients_reduce_to_the_binary_ones", what = "for two species D_km = D W_j/W-bar, which gives back Fick's law j = -rho D grad Y exactly (to 1e-9 with the mole-fraction floor); with three species (1 - X_k)/(1 - Y_k) D_km lies between the binary values" },
+  { kind = "reference-data", test = "crates/foehncraft-kernels/src/species.rs::pair_diffusion_is_the_binary_coefficient", what = "the pair constants give the Chapman-Enskog binary coefficient; H2-N2 at 293 K within 10 % of 0.77 cm2/s (Marrero & Mason 1972)" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/species.rs::the_recursion_of_the_collision_integrals_holds", what = "A* and C* from the Omega(1,1)* recursion within their known ranges" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/species.rs::hydrogen_moves_towards_the_heat", what = "the thermal diffusion factor of H2 in N2 at 300 K is negative (towards the heat) and antisymmetric" },
+  { kind = "reference-data", case = "flame_hydrogen_air_konnov", what = "the stoichiometric H2-air flame at its measured speed (chemistry.hydrogen), which depends on the fast diffusion of H2 and H" },
+  { kind = "consistency", case = "flame_hydrogen_air_lean_konnov", what = "the lean H2-air flame at phi = 0.5 (the base flame of the cellular flame of H1): a steady 1D flame with elements conserved; its speed is reported without a band: 0.452 m/s with 5 us steps over 7.5 to 15 ms, 0.429 and 0.464 m/s with 10 and 2.5 us (first order in the step, 0.475 m/s extrapolated)" },
+]
+gaps = [
+  "the W-bar, Soret and correction-velocity parts are explicit at the last iterate (a cell source); the boundary faces carry only the implicit Fickian part",
+  "no polar corrections of the binary coefficients (H2O pairs, the Stockmayer potential of the TRANSPORT package) and no Dufour effect",
+  "not coupled to spray evaporation (refused) and checked on 1D laminar flames only; the pure-species conductivity stays the Eucken mean of SF1",
 ]
 
 [[feature]]
@@ -2946,10 +3251,297 @@ gaps = [
   "steady residuals level at about 3e-5 (EDC) and swing about 2e-4 (EDM, relaxation 0.2) while the monitored temperatures and heat release are steady: the cases do not require the residual tolerance",
   "no OH images: the 4-step mechanism has no OH and the jet flame has not run with GRI-Mech 3.0",
   "the jet inlet is uniform (49.6 m/s), not the fully developed pipe profile of the experiment; no radiation",
-  "no partially stirred reactor, local EDC constants (Parente et al. 2016) or flamelet tables",
+  "no partially stirred reactor or local EDC constants (Parente et al. 2016); flamelet tables are an interaction of their own (chemistry.flamelet_tables, stage H2)",
   "the energy equation of a mixture keeps the temperature form with sprays and phase change (their species mass sources carry an enthalpy booked in T form); a steady run starts the h_s correction at a fixed iteration (mixture_enthalpy_start, 500), not by a measure of the species balance (387e)",
   "the first law of a mixture in h_s(T, Y) at the boundaries and the enthalpy of the diffusing species is one rank only: on ranks the material's h_s stays, so E_in, E_out, dE/dt and the first-law balance differ from one rank (a 2-rank species case closes to 16 % instead of 0.5 %); the solution itself is bitwise that of one rank",
   "transient EDC and EDM ran only as a 30-step check on a coarser mesh (bounded, no case of their own in CI); not on ranks; GPU path with per-cell intervals checked through the CPU data-path test only",
+]
+
+[[feature]]
+id = "fuel.surrogate"
+area = "Flow models"
+title = "Solid fuels as an equivalent gas: element- and energy-closing volatile split, the gas at the surface of a bed at a preset temperature (step 35, BFB-2a)"
+switch = "foehn fuel surrogate ([fuel.measured], [fuel.assumed], [bed]); tool fuel.surrogate"
+decisions = ["D463", "D464", "D457", "D468"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/fuel/surrogate.rs::the_split_closes_the_elements_and_the_heating_value", what = "generic refuse-derived fuel: C, H and O of the gas, the char and the residue equal those of the fuel to 1e-12 (2e-16 measured), the lower heating value of the gas and the char is the measured one to 1e-9 (16.3115 MJ/kg)", doc = "docs/gallery/species.md#fuel-surrogate" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fuel/surrogate.rs::higher_and_as_received_heating_values_give_the_same_fuel", what = "the same fuel given by its dry lower, dry higher or as-received heating value gives the same split" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fuel/surrogate.rs::the_bed_stream_closes_the_elements_and_reports_the_bed_heat", what = "the gas at the bed surface: elements of fuel and fluidising air to 1e-12, its mass flow to 1e-6; burning 30 % of the volatiles in the bed raises the bed heat by their heating value less the sensible heat of their products within 5 %; too little oxygen for the char is refused" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/fuel/surrogate.rs::a_heating_value_outside_what_the_species_carry_is_refused_with_the_band", what = "FUE001: a heating value outside the band the species can carry is refused with the band and the species that would widen it; a missing ratio names its feasible range, a ratio outside it is refused" },
+]
+gaps = [
+  "one char of pure carbon (no char H and O), no tar; sulphur and chlorine reported, not carried; fuel nitrogen leaves as N2",
+  "the bed is a balance: what burns in the bed (char_burnt, char_to_co, volatiles_burnt) is assumed (BFB-6a computes it)",
+  "no comparison with measured volatile yields or a pyrolysis model; the volatile species and their ratios are assumptions of the user",
+  "the Python binding is tested only where the native module is built (python/tests/test_tools.py)",
+]
+
+[[feature]]
+id = "fuel.particle"
+area = "Flow models"
+title = "One solid fuel particle: drying, devolatilisation (single, parallel, competing), char oxidation and gasification on the shared no_std kernel solid_fuel (step 35, BFB-5)"
+switch = "foehn fuel particle ([fuel], [particle], [gas], [run]); tool fuel.particle; kernel foehncraft_kernels::solid_fuel"
+decisions = ["D462", "D467", "D457", "D92"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::an_inert_particle_heats_up_exactly", what = "an inert particle in a hot gas follows T_g - (T_g - T_0) exp(-t/tau) to 1e-12 (band 1e-6)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::thermal_drying_ends_at_the_heat_transfer_limit", what = "thermal drying: the particle holds the evaporation temperature to 1e-9, the water is gone at m_w dh/(h A (T_g - T_e)) to 1e-6, the latent heat within 1 % of 2.257 MJ/kg" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::isothermal_devolatilisation_is_exponential", what = "isothermal single-step devolatilisation V_0 exp(-k t) to 1e-8" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::devolatilisation_follows_a_temperature_ramp", what = "a linear temperature ramp against the quadrature of the Arrhenius integral to 1e-5" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::competing_routes_split_by_their_rates", what = "two competing routes form char V_0 sum Y_r k_r / sum k_r to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::char_in_the_kinetic_limit_burns_out_on_time", what = "char in the kinetic limit burns out at m_0/(pi d_0^2 r) (constant diameter) and rho d_0/(2 r) (constant density, d linear in t) to 1e-9 (band 0.5 %)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::char_in_the_diffusion_limit_follows_the_d2_law", what = "char in the diffusion limit: the burnout of the series formula within 1e-3 and d^2 linear in t within 2e-3 (band 1 %)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::convection_and_radiation_reach_their_balance", what = "an inert grey particle reaches h (T_g - T) + eps sigma (T_r^4 - T^4) = 0 to 1e-6 (band 0.5 %)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::wet_surface_evaporates_by_mass_transfer", what = "diffusion drying of a wet surface at the Spalding rate pi d rho D Sh ln(1 + B_M) to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::char_reactions_close_the_elements", what = "oxidation (CO/CO2 split) and gasification by CO2 and H2O close C, H and O between particle and gas to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/solid_fuel.rs::a_whole_particle_closes_mass_and_energy", what = "a wet particle with volatiles and char, with each drying model, closes mass to 1e-12 and energy to 1e-10 and converts everything" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fuel/particle.rs::a_whole_particle_closes_mass_elements_and_energy", what = "the generic refuse-derived fuel particle through the tool: mass, elements and energy to 1e-10, the formation enthalpy of the fuel to 1e-12, events in order, only ash left" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/fuel/particle.rs::competing_routes_form_char_by_their_rate_ratio", what = "two competing routes of Kobayashi form through the tool char V_0 Y_1 k_1/(k_1 + k_2) to 1e-10 at 1500 K" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/fuel/particle.rs::bad_inputs_are_refused_with_the_key", what = "FUE002 with the key: volatiles without a rate, two forms of devolatilisation, a char-forming route without products, start fractions not summing to 1, kinetic drying without its rate" },
+  { kind = "exact", run = "tools/check/fuel_particle_bfb5.py, ten exact cases and the generic RDF particle through the CLI (12-11)", doc = "docs/gallery/species.md#fuel-particle", what = "inert heating 6e-10 (1e-6); drying time against the heat-transfer limit 3e-14 (1 %); isothermal release 3e-9 (1e-8); TGA ramp with three fractions 8e-11 of V_0 (1e-5); char kinetic limit to round-off (0.5 %); diffusion limit d^2 law 2.5e-5 of d_0, burnout 5e-4 (1 %); competing routes 2e-16 (1e-10); convection-radiation balance 1e-10 (0.5 %); the generic RDF particle closes mass, elements and energy to 1e-15 and its formation enthalpy exactly" },
+]
+gaps = [
+  "thermally thin: one temperature per particle; RDF pieces of centimetres need a thermally thick model (Ström & Thunman 2013), not built",
+  "no Stefan flow (blowing) correction of heat and mass transfer during drying and devolatilisation",
+  "one char of pure carbon (no char H and O), no tar, no fragmentation; S and HCl leave as species the global mechanisms do not carry",
+  "the kinetic constants of the examples are generic; no comparison with a measured TGA or drop-tube test of a real fuel (D468)",
+  "the gas is frozen: the bed model (BFB-6) and the fuel parcels (BFB-7) do not call the kernel yet; the kernel ran on the CPU only (no GPU build checked)",
+  "the Python binding is tested only where the native module is built (python/tests/test_tools.py)",
+]
+
+[[feature]]
+id = "chemistry.compare"
+area = "Flow models"
+title = "Global mechanisms for fuel gas (Andersen 2009 refits) and their comparison with a detailed reference over a matrix of 0D reactors (step 35, BFB-2b)"
+switch = "foehn chemistry compare ([compare]); tool chemistry.compare; mechanisms westbrook-dryer-oxy, jones-lindstedt-oxy, westbrook-dryer-oxy-h2"
+decisions = ["D461", "D201"]
+model = true
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/mechanism.rs::the_refitted_pairs_against_their_equilibrium", what = "the CO pair of westbrook-dryer-oxy within 10 % of K_c (1000 to 2000 K); the hydrogen pair as printed by Andersen et al. (2009, via Galletti et al. 2013) is 152, 29 and 12.4 times off K_c at 1000, 1500 and 2000 K, the reverse of westbrook-dryer-oxy-h2 with 87.9 kcal/mol within 5 %; jones-lindstedt-oxy takes its reverse from K_c" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/compare.rs::a_mechanism_against_itself_is_exact_and_the_flue_gas_closes", what = "a mechanism compared with itself gives burnout ratio 1 and zero equilibrium difference in every state; the stoichiometric flue gas of the fuel (recirculated into the oxidiser) to 1e-12; a diluted state burns out later than one in air" },
+  { kind = "reference-data", run = "chemistry compare compare_fuel_gas_mechanisms (216 states, 22 s, run 12-10)", doc = "docs/gallery/species.md#fuel-gas-mechanisms", what = "surrogate gas against GRI-Mech 3.0: equilibrium temperature within 3.7 K up to 5 % O2 (24.5 K at 10 %, 92 K in air); CO burnout within the factor-1.5 band for 9, 5 and 19 of 123 states at T0 >= 1100 K (jones-lindstedt-4, jones-lindstedt-oxy, westbrook-dryer-oxy-h2)" },
+  { kind = "reference-data", run = "chemistry reactor reactor_fuel_surrogate_gri30 (run 12-10)", doc = "docs/gallery/species.md#fuel-gas-mechanisms", what = "the surrogate gas in air at phi 0.8 and 850 °C with GRI-Mech 3.0 ends at its Gibbs equilibrium 2447.7 K within 4e-5 K, elements to 1e-13 (step 35 acceptance of the adiabatic surrogate)" },
+]
+gaps = [
+  "the CO burnout band of a factor 1.5 against GRI-Mech 3.0 (D461) is not met by the published schemes: the Jones-Lindstedt schemes burn CO 3 to 50 times too fast, westbrook-dryer-oxy-h2 is near the band at phi 1 and 4 to 6 times too slow lean; our own fit is chemistry.fuel_gas_refit",
+  "Westbrook-Dryer cannot reach the rich equilibrium (no reforming, no shift): up to 134 K hot at phi 2",
+  "ignition delays reported, not judged (global schemes ignite 10 to 2300 times sooner than GRI-Mech 3.0); no shock-tube or flow-reactor measurements",
+  "jones-lindstedt-oxy is too stiff for EDC and PaSR started from a fuel gas without H2O in a furnace (iteration 2 not done in 6 min); the reference runs of BFB-2c use jones-lindstedt-4",
+]
+
+[[feature]]
+id = "chemistry.fuel_gas_refit"
+area = "Flow models"
+title = "Our own fit of the CO burnout of a one-way global mechanism for fuel gas to GRI-Mech 3.0 in 0D: fuel-gas-gri-refit (step 35, BFB-2d)"
+switch = "[chemistry] mechanism = \"fuel-gas-gri-refit\"; fit script tools/data/fuel_gas_refit.py"
+decisions = ["D461", "D201"]
+model = true
+evidence = [
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/mechanism.rs::the_fitted_pairs_of_the_refit_hold_their_equilibrium", what = "eight one-way steps; the CO pair and the water-gas shift pair hold K_c of the GRI-Mech 3.0 thermo within 2 % from 1000 to 2500 K (the fit writes them within 0.4 %)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/tests.rs::the_analytic_jacobian_matches_finite_differences", what = "the analytic Jacobian of the reactor with fuel-gas-gri-refit (fractional O2 orders, nonreactant orders) matches central differences at 1100 and 1700 K" },
+  { kind = "reference-data", run = "chemistry compare compare_fuel_gas_refit (216 states, 52 s on 4 cores, tools/check/fuel_gas_refit.py, run 12-11)", doc = "docs/gallery/species.md#fuel-gas-refit", what = "the fit matrix against GRI-Mech 3.0: CO burnout time (CO peak to 95 %) within the factor 1.5 in 55 of the 96 lean and stoichiometric states from 1100 K where GRI-Mech 3.0 burns out (westbrook-dryer-oxy-h2: 19), median ratio 1.15 (2.49), range 0.13 to 3.45; rich states: temperature at 5 s within 12 K of GRI-Mech 3.0's distance from its equilibrium (westbrook-dryer-oxy-h2: 91 K); equilibrium temperature within 3.7 K up to 5 % O2" },
+  { kind = "reference-data", run = "chemistry compare compare_fuel_gas_refit_holdout (54 states the fit did not see, 14 s, run 12-11)", doc = "docs/gallery/species.md#fuel-gas-refit", what = "hold-out against GRI-Mech 3.0 (1150 to 1350 K, 3 to 15 % O2, phi 0.7, 0.85, 1.4, 10 and 30 % flue gas): CO burnout within 1.5x in 25 of 36 lean states (westbrook-dryer-oxy-h2: 6), median ratio 1.10, range 0.37 to 2.91; rich end states within 1 K of GRI-Mech 3.0" },
+  { kind = "consistency", case = "furnace_staged_reacting", what = "the staged furnace of BFB-2c with the EDM over fuel-gas-gri-refit and chemistry relaxation 0.05 (3000 iterations, 6.5 min): heat release 6.891 MW against the 6.87 MW of heating value of the bed gas (mean 6.894, standard deviation 0.068 MW over the last 1000 iterations), first law 0.03 %, inlet mass flows to round-off, exit 1516 °C, CO 2.0e-4 (westbrook-dryer-oxy-h2: 1511 °C, 1.1e-4) (tools/check/fuel_gas_refit.py)", doc = "docs/gallery/species.md#fuel-gas-refit" },
+]
+gaps = [
+  "the burnout band of a factor 1.5 (D461) holds in 55 of 96 fit states and 25 of 36 hold-out states, not all: lean gas at 2 to 5 % O2 burns out 1.3 to 3.4 times too slowly, some states at 1100 K 3 to 8 times too fast (one global step cannot follow the radical pool)",
+  "the burnout time of rich states is not judged: GRI-Mech 3.0's own values jump by factors up to 1e4 between neighbouring states; rich states are judged by their end state at 5 s",
+  "fitted to one fuel gas (the surrogate of gallery 406d) at 1 atm and 900 to 1400 K starts; another gas needs its own check or fit",
+  "ignition not fitted (the global scheme ignites at once); no flow-reactor or flame measurements, the reference is GRI-Mech 3.0 only",
+]
+
+[[feature]]
+id = "chemistry.furnace_staged"
+area = "Flow models"
+title = "A staged furnace burning the gas of a solid fuel above a preset bed: eddy dissipation model over one-way global steps, mean age and exposure (step 35, BFB-2c)"
+switch = "fuel surrogate --toml bed fragment, [chemistry] interaction = \"edm\", mechanism = \"westbrook-dryer-oxy-h2\", min_temperature, relaxation"
+decisions = ["D461", "D463", "D459", "D457"]
+model = true
+evidence = [
+  { kind = "consistency", case = "furnace_staged_reacting", what = "generic 6 m x 20 m freeboard (2D, 1 m deep), EDM, 3000 iterations in about 4 min: heat release 6.89 MW against the 6.87 MW of heating value of the bed gas, first-law balance 0.2 %, inlet mass flows to round-off, exit CO 1.1e-4 and O2 0.069 (mass fractions), mean age 6.0 s, time above 850 °C 4.0 s (tools/check/fuel_gas_bfb2.py)", doc = "docs/gallery/species.md#furnace-reacting" },
+  { kind = "consistency", run = "furnace_staged_reacting with EDC (2000 iterations) and PaSR C_mix 0.1 (1500 iterations), jones-lindstedt-4, runs 12-10", doc = "docs/gallery/species.md#furnace-reacting", what = "finite-rate references of the same case: heat release 6.925 and 6.934 MW (EDM 6.89), first law 0.015 and 0.026 %, exit temperature 1520 and 1521 °C (EDM 1511), exit CO 1.0e-4 and 1.1e-4, time above 850 °C 3.91 and 3.94 s (EDM 4.01); heat released below the secondary air 38 and 35 % (EDM 33 %)" },
+  { kind = "consistency", run = "furnace_staged_reacting with PaSR C_mix 0.5 (converged to 1e-6 in 893 iterations), jones-lindstedt-4, run 12-10", doc = "docs/gallery/species.md#furnace-reacting", what = "the C_mix sensitivity of the partially stirred reactor: no blow-out; heat release 6.729 MW (0.98 of the bed gas), exit CO 1.6e-3 against 1.1e-4 with C_mix 0.1, 17 % of the heat below the secondary air against 35 %" },
+]
+gaps = [
+  "the eddy dissipation model burns the premixed bed gas at the mixing rate of the assumed bed turbulence (TI 0.1, L 0.3 m), not by its kinetics: 60 % of the CH4 left at 2.5 m against 14 to 19 % with EDC and PaSR, 2 to 5 % of the heat release moved above the secondary air (a known flaw of the model for premixed gas)",
+  "the exit CO depends on C_mix of the partially stirred reactor by a factor of 15 (0.1: 1.1e-4, 0.5: 1.6e-3): no measured furnace data to set it (D468: plant data stay internal)",
+  "the EDC and PaSR reference runs are not part of the check (35 and 48 min in the cloud); their cell reactors fail in 6 and 21 of 3840 cells per update (CHM004), and they rest on jones-lindstedt-4, whose CO burnout is 3 to 50 times faster than GRI-Mech 3.0",
+  "without radiation the exit gas is far too hot (1512 °C); with radiation see radiation.reacting_furnace (BFB-3, 1072 °C)",
+  "2D slice with opposed slots; the heat release swings ±2 % between iterations about a steady mean (steady RANS of a swinging plume)",
+  "the bed is preset (temperature, burnt fractions); no measured furnace data (D468: plant data stay internal)",
+  "not on ranks (chemistry and gravity refused)",
+]
+
+[[feature]]
+id = "radiation.reacting_furnace"
+area = "Radiation"
+title = "A reacting furnace radiates to its walls: Monte Carlo radiation with local WSGG beside reacting flows, membrane walls and black openings, an energy-conserving coupling and a per-face wall table (step 35, BFB-3)"
+switch = "[radiation] with [radiation.gas] composition = \"local\", emissivity, surroundings, conserve = true; [chemistry] interaction = \"edm\"; output radiation_walls.csv"
+decisions = ["D460", "D459", "D461", "D457"]
+model = true
+evidence = [
+  { kind = "consistency", case = "furnace_staged_reacting_radiation", what = "generic 6 m x 20 m freeboard (2D), EDM, 4000 iterations in 5 min on 2 threads: radiation the gas gives off minus what the gas and surfaces take, averaged over the energy solves, 0.18 % of 3.19 MW (band 0.5 %, set before the run; 0.9 % without conserve), every call's bundles closed, first law 0.7 % at the last iteration (EDM swing), inlet mass flows to round-off (tools/check/furnace_radiation.py, run 12-11)", doc = "docs/gallery/species.md#furnace-radiation" },
+  { kind = "consistency", case = "furnace_staged_reacting_radiation", what = "radiation_walls.csv: the net flux times the area of every face, summed over each boundary, equals its ledger row thermal radiation to 1e-9 (5e-16)" },
+  { kind = "consistency", case = "furnace_staged_reacting_radiation", what = "against the same furnace without radiation: exit 439 K cooler (1072 against 1511 °C), membrane walls 2.80 MW = 41 % of the heat release (sanity band 30 to 60 %), 95 % of it radiation (band > 80 %), convection 0.13 against 0.21 MW; heat release unchanged (6.893 against 6.894 MW, mean of the last 1000 iterations)", doc = "docs/gallery/species.md#furnace-radiation" },
+  { kind = "consistency", run = "furnace_staged_reacting_radiation with EDC over jones-lindstedt-4, 2000 iterations, 24 min on 2 threads, before conserve (run 12-11)", what = "exit 910 °C, 2.47 MW radiation into the walls; the heat release oscillates by ±0.25 MW over about 175 iterations (±0.1 % without radiation); radiation rest averaged 4.4 % without conserve", doc = "docs/gallery/species.md#furnace-radiation" },
+  { kind = "consistency", run = "furnace_staged_reacting_radiation with EDC over jones-lindstedt-4 and conserve = true, 2000 iterations, 28 min on 2 threads (run 12-11)", what = "radiation the gas gives off minus what the surfaces take, averaged over the energy solves, -0.40 % of 3.52 MW (band 0.5 %; 4.4 % before conserve); heat release 6.93 MW, ±0.06 MW over the last 500 iterations (the ±0.25 MW oscillation is gone); 2.99 MW of radiation into the walls; exit 1051 °C (EDM 1072 °C); first law 0.37 %", doc = "docs/gallery/species.md#furnace-radiation" },
+  { kind = "consistency", run = "the same EDC run with conserve = true to 3000 iterations, 52 min on 2 threads (run 12-11; the first 2000 iterations bit for bit those of the 2000-iteration run)", what = "gas minus surfaces -0.15 % of 3.38 MW over all 3000 iterations (band 0.5 %); heat release at the renewals 6.95 MW, standard deviation 0.015 MW over the last 500 iterations; first law 0.13 % at iteration 3000; exit 1010 °C and 2.76 MW into the walls at iteration 3000", doc = "docs/gallery/species.md#furnace-radiation" },
+]
+gaps = [
+  "no measured furnace data (wall fluxes, exit temperature): D468, plant data stay internal",
+  "2D slice with opposed slots: the plume is bistable, the noise of the bundles tips it left or right after about 1500 iterations (the totals agree within 0.3 %, the side walls differ by 20 %)",
+  "the EDM swings the heat release by ±2 %, so the ledger at one iteration is open by up to a few per cent; only the mean over the iterations is judged",
+  "conserve scales all absorbed powers by one factor (within 1 ± 0.01 here); the walls whose heat flow is not fixed by a temperature count at their call temperature in the scale; off by default",
+  "the EDC reference is not part of the check (52 min for 3000 iterations) and not steady: with conserve its exit temperature wanders between 1010 and 1068 °C over about 1000 iterations, its fine-structure reactor fails in 25 to 76 of 3840 cells per renewal (CHM004), and at iteration 3000 the energy equation takes 6.55 MW from the reactions against the 6.93 MW of the last renewal (0.3 % apart after 2000 iterations; cause not found yet)",
+  "no soot, no particle radiation; grey walls; bed a black opening at a preset temperature",
+  "not on ranks (chemistry, gravity and radiation refused)",
+]
+
+[[feature]]
+id = "chemistry.flamelet_tables"
+area = "Flow models"
+title = "Hydrogen flamelet tables: one-dimensional flamelets, premixed and diffusion tables with beta PDFs and a stretch axis, read by laminar and turbulent flows (stage H2)"
+switch = "foehn chemistry flamelet ([flamelet]), foehn chemistry table ([table]), [chemistry] interaction = \"table\", table, mixture_fraction, progress"
+decisions = ["D430", "D433", "D360", "D364", "D365"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/oned.rs::newton_and_refinement_solve_a_poisson_problem", what = "the damped Newton solver of the flamelets with its block-tridiagonal Jacobian and grid refinement solves a two-point problem with a known solution" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/table.rs::beta_weights_keep_mass_and_mean", what = "the beta-PDF weights of a segregation sum to 1 to 1e-10 and give back the mean to 1e-8, from no segregation to full" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/table.rs::incomplete_beta_matches_closed_forms", what = "the regularised incomplete beta function against its closed forms (a or b = 1, the symmetric midpoint) to 1e-12" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/table.rs::lookup_is_exact_for_multilinear_data", what = "the look-up of a table whose values are multilinear in its axes is exact between the nodes and held at the ends" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/table.rs::table_files_round_trip", what = "table.json and table.bin read back to the same table, bit for bit" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/chemistry/flamelet.rs::strain_scaling_follows_similarity", what = "the start of a counterflow flamelet at a new strain rate scales the width by (a_old/a)^(1/2) and the velocities by the similarity of the counterflow" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::chemistry_cases_are_checked", what = "table keys without interaction = \"table\", a table interaction without a header file, with reactor splitting or without its two transported scalars end in CHM001" },
+  { kind = "reference-data", run = "foehn chemistry flamelet examples/cases/chemistry/flamelet_hydrogen_air_konnov.toml", doc = "docs/cases/chemistry.md#flamelet-cases", what = "the freely propagating stoichiometric hydrogen-air flamelet (konnov-h2, mixture-averaged with Soret, central differences): 2.098 m/s against the measured 2.11 +- 0.11 m/s (FFCM-2 target fls_H2_1_5); band [2.00, 2.22]; the same flame in the cells of the flow solver 2.093 m/s; judged by tools/check/hydrogen_tables.py" },
+  { kind = "consistency", run = "foehn chemistry table examples/cases/chemistry/table_hydrogen_premixed_konnov.toml", doc = "docs/cases/chemistry.md#table-cases", what = "each premixed flamelet from phi 0.4 to 3 against a flame of C alone with the table's source and rho D_C: within 0.09 % (band 3 %); judged by tools/check/hydrogen_tables.py" },
+  { kind = "consistency", run = "foehn chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_konnov.toml", doc = "docs/cases/chemistry.md#table-cases", what = "the unity-Lewis diffusion flamelets of the DLR H3 fuel cool with the strain rate (1898 K at 10 1/s to 1290 K at 5750 1/s) and the strain continuation finds extinction between 5750 and 6000 1/s by bisection; the mixture-averaged flamelets with Soret burn hotter (2317 K) and are extinguished later (9690 1/s); judged by tools/check/hydrogen_tables.py" },
+  { kind = "consistency", case = "flame_hydrogen_air_phi04_table", what = "the planar lean flame at phi 0.4 with the premixed table (0.1 mm cells, 20 us steps): 0.2035 m/s against 0.2046 m/s of its flamelet (-0.6 %, band 1.5 %) and 0.2044 m/s with chemistry in every cell; the held table temperatures add 4.0e-4 of the heat release of the run in the first-law ledger (band 1e-3); judged by tools/check/hydrogen_tables.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_table", what = "the DLR H3 hydrogen-nitrogen jet flame, steady k-epsilon with the unity-Lewis diffusion table, 3000 iterations: axis peak 1894 K at x/D 46 where Z 0.314 (Z_st 0.304), no hotter than the table, flame closed at x/D 48; enthalpy out 48.0 W against 47.4 W of reaction heat (98.7 % of the fuel's lower heating value), held temperatures 0.45 W (0.9 %, band 5 %), hydrogen atoms to 0.15 % of the inflow; axis steady to 4 K between iterations 2500 and 3000; judged by tools/check/hydrogen_tables.py" },
+]
+gaps = [
+  "no comparison with measurements of the DLR H3 flame (their terms of use are not stated) and no a-priori comparison with lean hydrogen DNS (no data with known terms yet)",
+  "turbulent diffusion tables need unity Lewis number: mixture-averaged flamelets of the H3 fuel burn 420 K hotter and, read in a flow that mixes Z with unity Lewis number, carried 60 % more heat out of the jet than its fuel releases; differential diffusion in a turbulent flow is not modelled",
+  "no unsteady igniting flamelets (Cabra lifted flame, H3), no enthalpy-deficit axis (heat loss to walls and radiation), no cross-diffusion of the H radical in the progress variable (D433); the stretch axis is read at Ka = 0 until the Karlovitz number of the cells comes with H5",
+  "the steady jet keeps a scaled residual of C near 3e-2: a few cells at the base of the flame's outer edge flip between iterations by up to 70 K; Z and each species are limited separately, so the element ledger closes to 0.15 % and not to round-off",
+  "one rank on the CPU only; the table is held in memory whole (13 MB for the jet's table)",
+]
+
+[[feature]]
+id = "chemistry.finite_rate_jets"
+area = "Flow models"
+title = "Turbulent hydrogen jet flames with finite-rate chemistry: the partially stirred reactor, the local constants of the eddy dissipation concept, and the energy of steady reacting mixtures (stage H3)"
+switch = "[chemistry] interaction = \"pasr\", [chemistry.pasr], [chemistry.edc] constants = \"local\""
+decisions = ["D361", "D430", "D434"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/edc.rs::pasr_fraction_follows_the_time_scales", what = "the reacting fraction kappa = tau_c/(tau_c + tau_mix) and the rate coefficient over tau* = min(tau_c, tau_mix) or tau_mix (residence \"mixing\") against their closed forms to 1e-12; slow chemistry reacts the whole cell; no k or epsilon gives no PaSR" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/edc.rs::local_constants_follow_da_and_re", what = "C_tau = min(c1/sqrt(Da (Re_t + 1)), 2.1377) and C_gamma = c2 sqrt(Da (Re_t + 1)) within [0.4082, 5] to 1e-12, both bounds reached, and the fine structures of the cell with the local constants" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/edc.rs::chemical_time_is_the_slowest_active_species", what = "the chemical time is the largest Y_i/|dY_i/dt| of the active species (konnov-h2 at 1500 K) to 1e-12; inert species and those below 1e-3 are left out, named species give their own time; a state at 0 K has an infinite one" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::chemistry_cases_are_checked", what = "PaSR without a turbulence model ends in CHM003; PaSR keys without interaction = \"pasr\", C_mix not above zero and local EDC constants without interaction = \"edc\" end in CHM001" },
+  { kind = "consistency", case = "jet_hydrogen_hot_air_mixing", what = "a cold hydrogen-nitrogen jet into air at 1000 K without reactions (unity Lewis number, Pr_t = Sc_t): every mixed cell on the mixing line of the total enthalpy of its two inflows within 9 K (band 12 K), 1.4 K on average (band 3 K); 40 K off before the h-form correction carried the turbulent diffusion of the species; judged by tools/check/hydrogen_jets.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_edc", what = "the DLR H3 jet with the eddy dissipation concept (standard constants), 3000 iterations from a spreading jet with the turbulence solved to 1e-6: it burns (reaction heat 48.1 W, 100.2 % of the lower heating value of the fuel that enters, band 5 %), its axis peaks inside the domain at 1957 K, x/D 50, below the equilibrium bound 2026 K (2111 K before the fixes of the mixture energy), hydrogen atoms to 0.15 % (band 1 %), no failed reactor, no k at its floor; judged by tools/check/hydrogen_jets.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_edc", what = "the same jet with the local constants of the eddy dissipation concept (constants = \"local\", chemistry.relaxation 0.1), 3000 iterations: it burns (reaction heat 48.1 W, 100.3 % of the fuel's, band 5 %), axis peak 1962 K at x/D 47 below 2026 K, hydrogen atoms to 0.39 % (band 1 %); with relaxation 0.2 its heat release swings and the atoms close only to 1.6 %; judged by tools/check/hydrogen_jets.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_pasr", what = "the DLR H3 jet with the partially stirred reactor, C_mix 0.1, 3000 iterations: it burns (reaction heat 48.0 W, 100.1 % of the fuel's, band 5 %), axis peak 1935 K at x/D 50 below 2026 K, hydrogen atoms to 0.14 % (band 1 %), no failed reactor; with the default C_mix 0.5 the flame goes out within 300 iterations (heat release below a fifth of the start's), with the residence over tau_mix alone within 100; judged by tools/check/hydrogen_jets.py" },
+  { kind = "consistency", case = "lifted_flame_hydrogen_cabra_pasr", what = "the lifted hydrogen-nitrogen jet flame of Cabra et al. in a vitiated coflow at 1045 K with the partially stirred reactor (C_mix 0.5), 1500 iterations: the flame base (the first cell with Y_OH >= 2e-4) stands at 5.7 D from iteration 500 on against the measured about 10 D (band 5 to 15 D), axis peak 1508 K, hydrogen atoms to 0.13 % (band 1 %); judged by tools/check/hydrogen_jets.py" },
+]
+gaps = [
+  "no comparison with measurements of the DLR H3 flame or of the Cabra flame beyond its lift-off height (terms of use not stated): the closures are compared with each other and with the flamelet table",
+  "one mesh and one turbulence model (k-epsilon, C_eps1 1.60); the reactors run in every cell above 600 K on the CPU, one rank",
+  "no transported PDF, conditional moment closure, unsteady flamelets or LES of the jets yet",
+]
+
+[[feature]]
+id = "chemistry.nitric_oxide_transport"
+area = "Flow models"
+title = "NO of hydrogen flames by its own transport equation, with the production and destruction of the flamelet table (stage H4)"
+switch = "[table] transported_species, [chemistry] transported"
+decisions = ["D435", "D364"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/tests.rs::the_production_split_of_no_adds_up_to_its_net_rate", what = "the production and destruction of NO from the reactions of konnov-nh3 at a hot partly burnt hydrogen-air state add up to the net rate of the mechanism to 1e-10; production positive, destruction negative, an inert species gives zero" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::chemistry_cases_are_checked", what = "transported species without interaction = \"table\" end in CHM001" },
+  { kind = "consistency", run = "foehn chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_nox_konnov.toml", doc = "docs/cases/chemistry.md#table-cases", what = "the konnov-nh3 diffusion table of the DLR H3 fuel with the rates of NO has the flamelets of konnov-h2: hottest 1898.2 K at 10 1/s (band 5 K); judged by tools/check/hydrogen_nox.py" },
+  { kind = "consistency", case = "jet_flame_hydrogen_nox_table", what = "the DLR H3 jet flame with the konnov-nh3 table and NO carried by its own equation, 3000 iterations: the flame of the konnov-h2 table (axis peak 1894 K at x/D 46.3 in both, band 10 K and 2 D); EI_NO 0.66 g/kg H2 (0.63 at iteration 2500, drift band 5 %); carried NO non-negative to 3e-4 of its peak (band 1e-3) and up to 33 ppm against 26 ppm of the table (band: within a factor 2); judged by tools/check/hydrogen_nox.py" },
+]
+gaps = [
+  "no comparison with the measured NO of the DLR H3 flame (the terms of use of the data are not stated); the emission index is a result, not checked against a reference",
+  "no fuel NO of ammonia (it needs a non-adiabatic table), the NO routes (thermal, N2O, NNH) are not told apart, no NO as a step after a converged flow (D118), NO2 and N2O not carried",
+  "the scalar's scaled residual stalls near 3e-2 with that of C: cells at the base of the flame flip between iterations by up to 80 K and the emission index still moves by 4 % between iterations 2500 and 3000 (band 5 %); a NO step on the converged, frozen flow (D118) would settle it",
+  "one rank on the CPU only, as the tables of stage H2",
+]
+
+[[feature]]
+id = "chemistry.turbulent_premixed_flame_speed"
+area = "Flow models"
+title = "Turbulent lean premixed hydrogen with a stretched table: the Karlovitz number of the cells and the turbulent flame speed closure with the leading-point speed (stage H5)"
+switch = "[chemistry] karlovitz, progress_source, [chemistry.turbulent_flame_speed]"
+decisions = ["D433", "D430"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/premixed.rs::itnfs_efficiency_has_its_limits", what = "the ITNFS efficiency of Meneveau & Poinsot: zero for eddies below 0.4 flame thicknesses and continuous past that size, the large-eddy asymptote log10 Gamma = sigma1 s - 0.11 to 1e-9, rising with the eddy size and the turbulent velocity, one value by hand to 1e-14" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/premixed.rs::turbulent_scales_and_speeds", what = "u' = (2k/3)^1/2, l_t = 0.37 u'^3/eps, Zimont's S_T = A u'^3/4 S_L^1/2 alpha^-1/4 l_t^1/4 and the stretch Gamma_K eps/k against the formulas to 1e-12; S_T doubles with four times S_L; no speed without turbulence or laminar speed" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/chemistry/premixed.rs::interpolation_is_held_at_the_ends", what = "the flamelets' speeds are interpolated linearly in the mixture fraction, exact at the points, and held at the ends of the table" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/src/chemistry/flow.rs::premixed_keys_are_checked", what = "a Karlovitz number without a stretch axis, \"turbulent\" without a turbulence model, the closure with a diffusion table or without turbulence, the leading point without a stretch axis and a non-positive A end in CHM001" },
+  { kind = "consistency", case = "slot_flame_hydrogen_lean_table", what = "the plane turbulent slot flame at phi 0.5 with the leading-point speed, 2000 iterations: global consumption speed 1.30 m/s against 1.37 m/s of the closure on the mean front (band 10 %); the reaction heat within 2 % of the hydrogen's heating value (0.5 %), the closure's heat within 2 % of the ledger, elements within 1e-3; judged by tools/check/hydrogen_premixed.py" },
+  { kind = "consistency", case = "slot_flame_hydrogen_lean_table", what = "with the unstretched speed: global 1.01 m/s (closure 1.08 m/s, band 10 %); the leading-point flame 1.28 times as fast against sqrt(S_L,max/S_L) = 1.231 of the closure (band 10 %); judged by tools/check/hydrogen_premixed.py" },
+]
+gaps = [
+  "no measured comparison: the slot flame is a model demonstration; the TU Delft swirl burner of the plan (measured fields, CC BY) is not built",
+  "the table's own source of C in the RANS flame does not settle (heat release swings by about 82 to 91 W between iterations); only the closure runs steady",
+  "no heat-loss axis (flames near cooled walls), no cross-diffusion of H in the progress variable, the leading-point speed at the cell's mean Z (not at the leading edge of a PDF of Z)",
+  "one rank on the CPU only, as the tables of stage H2",
+]
+
+[[feature]]
+id = "chemistry.boundary_layer_flashback"
+area = "Flow models"
+title = "Boundary layer flashback: the wall velocity gradient and its margin to the critical gradient of Lewis and von Elbe, and a lean hydrogen flame in a cold tube with chemistry in every cell (stage H7)"
+switch = "[output] derived = [\"flashback\"], [output.flashback]"
+decisions = ["D436", "D430"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/tests/derived.rs::couette_derived_fields_are_exact_on_every_mesh_type", what = "plane Couette flow on hex, tet, polyhedral and mixed meshes: the wall velocity gradient |tau_w|/mu = U/H = 1 1/s to 1e-8 on both walls, zero off the walls, and the margin g_w/g_c = 0.5 for g_c = 2 1/s" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/derived.rs::checks_of_the_derived_keys", what = "the field without a critical gradient, S_L without alpha and g_c given together with S_L end in CASE005, a negative g_c in CASE004; g_c = S_L^2/(10 alpha) from S_L and alpha" },
+  { kind = "consistency", case = "flashback_hydrogen_tube_konnov", what = "the parabolic inflow of a 4 mm tube: the derived wall gradient 8 U/D within 2 % (+0.03 %), the margin g_w/g_c; the hydrogen atoms of each run within 1e-4 of the inflow; judged by tools/check/hydrogen_flashback.py" },
+  { kind = "consistency", case = "flashback_hydrogen_tube_konnov", what = "lean hydrogen (phi 0.5) with chemistry in every cell: at the criterion's critical bulk velocity (0.35 m/s, margin 1) the flame runs upstream along the wall (-0.42 m/s), at four times the gradient it is carried downstream (+0.85 m/s), at twice the gradient its leading point stands within one cell for 5 ms (resolved critical velocity about 0.7 m/s, Pe_p about 5), and the speed of its leading point rises with the velocity; judged by tools/check/hydrogen_flashback.py" },
+]
+gaps = [
+  "the criterion with the planar S_L and Pe_p = 10 is not conservative for lean hydrogen: the resolved tube flame flashes back up to twice its critical gradient (Pe_p about 5) (Lewis number and stretch at the leading edge); no stretch-aware criterion yet",
+  "no measured flashback limit is compared (the tube burner data of lean hydrogen we could read are graphical only); turbulent flashback (LES) comes later (D436)",
+  "one mesh only (6.5 cells across the thermal thickness), isothermal cold walls, no heated walls or confined-duct pressure gradients studied",
+]
+
+[[feature]]
+id = "chemistry.supersonic_hydrogen"
+area = "Flow models"
+title = "Supersonic hydrogen reacting flow on the all-speed solver: the combustor of Burrows and Kurkov with k-omega SST and the partially stirred reactor against its measured exit profiles (stage H6)"
+switch = "[energy] density = \"compressible\" with [species], [chemistry] interaction = \"pasr\" and [turbulence]"
+decisions = ["D437", "D430", "D361"]
+model = true
+evidence = [
+  { kind = "consistency", case = "supersonic_hydrogen_burrows_kurkov", what = "the mesh written from the coordinates of the NASA NPARC archive is the one in the repository (same cells, points within 1e-9 m); judged by tools/check/supersonic_hydrogen.py" },
+  { kind = "reference-data", case = "supersonic_hydrogen_burrows_kurkov", what = "hydrogen at Mach 1 into vitiated air at Mach 2.44 and 1270 K (Burrows & Kurkov 1973, NASA TM X-2828; exit profiles of the NASA NPARC archive), steady RANS, k-omega SST, konnov-h2 with the partially stirred reactor (C_mix 0.1), 3000 iterations: the peaks of the exit total temperature and water within 0.5 cm of the measured heights (1.8 cm against 1.9 and 2.2 cm), the peak total temperature 2684 K against 2984 K (10 % low, band 15 %; the first draft of 10 % was set before any run), ignition (first cell above 3500 R, 1944 K) inside the duct at 7.5 cm (measured onset 18 cm), hydrogen atoms to 0.1 % (band 1 %), first law to 5e-4; judged by tools/check/supersonic_hydrogen.py", doc = "docs/gallery/species.md#hydrogen-supersonic-h6" },
+]
+gaps = [
+  "the flame ignites too early (7.5 cm against the measured 18 cm; the archive's own computation 14 cm): the reactor's mixing time in the wake of the lip holds it there; with the default C_mix 0.5 the layer burns too slowly (no cell above 1944 K, the exit peak 18 % low)",
+  "the freestream above the mixing layer reads 2390 to 2420 K total temperature and an H2O mole fraction of 0.39 at the exit where the archive's inflow state gives 2253 K (konnov-h2 thermo) and 0.359: the inflow is taken as the archive states it, not fitted",
+  "the case is judged on 13 992 cells; a finer mesh of 28 926 (--scale 1.0) gives the same (ignition 7.8 cm, exit peak 2697 K, -9.6 %) but is not judged; steady RANS only, no compressibility corrections of the turbulence model; the other cases of the plan (the supersonic lifted flame of Cheng et al. 1994, a hydrogen explosion in a closed vessel) come later",
+]
+
+[[feature]]
+id = "chemistry.hydrogen_swirl_burner"
+area = "Flow models"
+title = "A hydrogen swirl burner as an axisymmetric wedge: the TU Delft partially premixed swirl burner with k-omega SST and the stretched premixed table against its PIV, OH-PLIF and NO (stage H5 part 2)"
+switch = "[mesh] wedge with a swirling inlet, [chemistry] interaction = \"table\" with karlovitz = \"turbulent\" and progress_source = \"flame-speed\""
+decisions = ["D469", "D433", "D435"]
+model = true
+evidence = [
+  { kind = "reference-data", case = "swirl_burner_hydrogen_tud", what = "the TU Delft partially premixed swirl burner on pure hydrogen (4TU.ResearchData, doi 10.4121/7e680c48-7408-4e35-8880-10220814afd5.v1, CC BY 4.0; PIV case Sw11_AAI20_P12_H2_100, phi 0.62, 11.1 kW, swirl number 1.1, 20 % axial air) in a 5 degree wedge of 13 236 cells, steady RANS, k-omega SST, the premixed konnov-nh3 table (Karlovitz 1 and 3, NO transported), 3000 iterations: the net heat of the first-law ledger (reaction plus held cells) -1.2 % of the hydrogen's lower heating value (band 5 %), the hydrogen atoms through the exit line -0.7 % (band 2 %), the exit mixing-cup temperature 1873 K against the phi 0.62 flamelet's 1874 K (band 1 %); these definitions were chosen after the first run (the booked reaction heat carries the water excess of the stretched flamelets, which the held cells give back, 20 %); shown, not judged: the axial velocity against the mean PIV (RMS 7.76 m/s, 63 % of the bulk velocity; the 30 % band drafted before the run is missed, maintainer's choice of 2026-12-10), the flame against the OH-PLIF, the NO 8.9 ppm dry at 15 % O2 against 6.28; judged by tools/check/hydrogen_swirl_burner.py", doc = "docs/gallery/species.md#hydrogen-swirl-burner-h5" },
+]
+gaps = [
+  "the axial air jet: steady k-omega SST mixes it out in the swirling mixing tube (12 m/s at the dump against 15.2 to 16.5 m/s of the cold tube PIV) and opens an inner recirculation zone from 26 mm that the measurement does not have; the curvature correction is refused in a wedge with swirl; a Reynolds stress model or LES (the authors' choice) is not done",
+  "the flame anchors at the tube lip as the OH-PLIF shows, but opens wider (to 43 mm and r 27 mm against 29 mm and r 20 mm) and closes on the axis at 32 mm (measured 5 to 21 mm)",
+  "adiabatic table and walls: the NO (8.9 ppm against 6.28) is an upper bound, not a test of the NO model; the four fuel holes are one slot of their area; one mesh; no precessing vortex core or thermoacoustics in a steady axisymmetric run; the methane-hydrogen sweep of the data set is not run",
+  "the table takes about 65 minutes and is not built in CI; the burner runs only in its check script",
 ]
 
 [[feature]]
@@ -3651,6 +4243,138 @@ gaps = [
   "the liquid-advection check alpha_sum_error is 0.009 in the two-size pipe and 0.006 to 0.011 in the air-steam pipe with spikes to 0.07 and 0.045 at its last step (the face fractions of the pressure equation and of the advection are not the same upwind values, and the steam blob at the axis reaches a total fraction of 0.93); it is a health number, not a bound, and the air-steam pipe is not a converged result",
   "memory and time grow with the number of phases: one full field set and one momentum solve per dispersed phase and outer iteration; at most 8 phases in one device call; one bubble size per phase until MP6; transient BDF1, one process; the GPU (PTX) entries are built but not yet run on a GPU",
   "the explicit alpha advection of several phases can overshoot the total fraction; where it passes 1 - 1e-5 the phases are scaled down together (sum_clipped), a limiter, not a closure",
+]
+
+[[feature]]
+id = "multiphase.two-fluid-numerics-base"
+area = "Multiphase"
+title = "Numerics base of the two-fluid model: bounded second-order transport of the fractions in the mixture form with exact sum, virtual mass, restart, timing line (L3, MP5a)"
+switch = "[two_fluid] transport, virtual_mass"
+decisions = []
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::van_leer_limiter", what = "the limiter is 0 at extrema, 1 for a linear profile and at most 2" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::transport_fluxes_add_up_to_the_mixture_flux", what = "the volume fluxes of the liquid and of three dispersed phases through a face add up to the mixture flux to round-off, for both schemes and both flow directions" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::transport_of_equal_velocities_and_uniform_fields", what = "phases of equal velocity move with the mixture flux alone; a uniform field gives the upwind flux exactly" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::transport_boundary_faces", what = "inflow faces take the boundary fractions, outflow faces the cell's, and the sum is the mixture flux" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::transport_in_a_row_of_cells_is_bounded_and_sharp", what = "a step profile moved through a row of cells stays between 0 and its maximum within 0.1 % and is sharper than with upwind" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bounded_transport_keeps_the_sum", what = "three-phase column: |sum of the fractions - 1| below 1e-6 over the run with the second-order and the first-order mixture form, nothing clipped, drag balance of each phase within 0.3 %" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/twofluid.rs::bounded_transport_sharpens_the_front", what = "the gas front of the bubble column spans at most two thirds of the rows of the upwind transport (found: 2 rows against 9), peak within 2 % of the value behind it" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::virtual_mass_slows_the_start_only", what = "a bubble released at rest in the column: slip after 0.1 ms within 3 % (found: 0.02 %) of the exact acceleration with the added mass for C_VM 0.5 and 2; the steady slip of the column is unchanged within 0.2 %" },
+  { kind = "contract", property = "round-trip", test = "crates/foehncraft-flow/tests/twofluid.rs::restart_continues_a_two_fluid_run", what = "three-phase column with bounded transport and virtual mass: 60 steps in one piece and as 30 + 30 with a restart file agree to 1e-9 in the profiles and totals; a file of other phases is refused with TWF003" },
+  { kind = "consistency", case = "bubbly_pipe_air_steam_bounded", what = "water, air and steam pipe with the bounded transport, 1250 steps: alpha_sum_error at most 6e-10 (upwind 0.006 to 0.07), nothing clipped from the sum; at L/D = 35 steam 0.221 and air 0.048 at the axis, air 0.226 and steam 0.038 at the wall (upwind: 0.233, 0.048, 0.226, 0.040)", doc = "docs/gallery/multiphase.md#two-fluid-numerics-base" },
+]
+gaps = [
+  "without [two_fluid.blending] the virtual mass runs the turbulent air and steam pipe only up to 0.77 s (1.0 s at half the time step): it stops where the steam packs to 98-99 %, a layer the bubbly closures do not describe; two earlier causes (a lagged face fraction in empty cells, and the added inertia missing from the Rhie-Chow weight) are fixed; with the blending of MP5e (multiphase.two-fluid-blending) it runs the 2.5 s",
+  "the force is C_VM rho_l alpha_l alpha_k (D u_l/Dt - D u_k/Dt) with a constant C_VM; the liquid fraction in it is a choice that lets the force fade without liquid, not a measured dependence; the time-derivative part of the other phase's acceleration is implicit in the drag elimination, its convective part a lagged source",
+  "with the bounded transport the head of the steam column that fills the empty pipe packs to a fraction of 0.99 for a short time (0.93 with upwind) and the fractions need up to 25 sub-steps; the closures describe bubbly flow, no model limits the packing",
+  "explicit transport with sub-steps; second order in space for the mixture part only (the pair slip terms use upwind states); time BDF1; one process; the GPU (PTX) entry of the transport kernel is built but was never run on a GPU",
+  "the restart is tested on the three-phase column only (identical profiles there); the restart of a boiling case is written and read but has no test of its own, and bitwise equality is not asserted (the test band is 1e-9)",
+  "no measured case validates the virtual mass (an oscillating or accelerating bubbly flow) or the sharper transport (measured front or profile development); the pipe is a demonstration",
+]
+
+[[feature]]
+id = "multiphase.two-fluid-blending"
+area = "Multiphase"
+title = "Blending of the continuous phase in the two-fluid model: every phase continuous by its own fraction, drag of every pair of phases, N x N drag solve per cell, forces of bubbles faded with the liquid's weight, hydrostatic rows of walls across gravity (L3, MP5e)"
+switch = "[two_fluid.blending]"
+decisions = []
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::blending_shares_add_up_and_switch_smoothly", what = "the weights of 1 to 5 phases add up to 1, are exactly (1, 0, 0) and (0, 1, 0) where one phase passes continuous_full and no other continuous_start, and change smoothly between" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::drag_of_one_phase_in_another", what = "bubbles in the liquid take the swarm law of MP3; drops in a gas tend to Stokes drag 18 mu_c alpha/d^2 at zero slip and to C_D = 0.44 at a large Reynolds number" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::pair_drag_is_symmetric_and_needs_a_continuous_phase", what = "the drag of a pair of dispersed phases is symmetric in the two and exactly zero where neither is continuous" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::dense_solve_of_a_dominant_system", what = "the direct solve of a random symmetric, diagonally dominant system satisfies every row" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid.rs::full_elimination_solves_the_n_by_n_system", what = "without pairs the N x N elimination gives the arrowhead result to 1e-13; with pairs every row of the full system holds to 1e-12, the drag forces of a cell add up to zero and the D coefficients solve the same matrix" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::blending_keeps_a_bubbly_column", what = "gas, oil and water column with the blending, with and without virtual mass: the profiles of the run without the blending to 1e-9 (the liquid is continuous everywhere, its weight exactly 1)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::blending_balances_drops_in_a_steam_column", what = "a steam column (90 %) carrying 0.1 mm water drops and 3 mm air (5 % each): the liquid is dispersed everywhere, and the drag of the drops (Schiller & Naumann) and of the air against the steam (a pair of two dispersed phases) balances each phase's weight against the mixture within 0.3 % (found 3e-5)" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/twofluid.rs::blending_separates_oil_and_water", what = "oil and water in a closed box (two_fluid_oil_water_settling): after 10 s the interface at 50 mm within 2.5 mm, oil above 0.95 in the upper 30 % and below 0.05 in the lower, the water dispersed in half the box within 10 %, the oil volume kept to 1e-6 (found 5e-14), the oil under the lid at rest below 1 mm/s (found 2e-6 m/s; 0.24 m/s before the wall rows)", doc = "docs/gallery/multiphase.md#two-fluid-blending" },
+  { kind = "consistency", case = "two_fluid_oil_water_settling", what = "the case of the test above: the layers form by 7 s; without [two_fluid.blending] the upper 30 mm hold 0.91 oil after 10 s (the water held by the drag of packed oil drops in water)", doc = "docs/gallery/multiphase.md#two-fluid-blending" },
+  { kind = "consistency", case = "bubbly_pipe_air_steam_blended", what = "water, air and steam pipe with virtual mass 0.5 and the blending: runs 1250 steps (2.5 s; it stopped at 0.77 s without the blending), largest steam fraction 0.89 (0.98-0.99 before), alpha_sum_error at most 8e-10; at L/D = 35 steam 0.239 and air 0.045 at the axis, air 0.229 and steam 0.028 at the wall", doc = "docs/gallery/multiphase.md#two-fluid-blending" },
+]
+gaps = [
+  "the blending fractions (0.3 and 0.7) and the drop size of the liquid are choices, not measured; no packed layer, phase inversion or settling time is compared with measurements; the steam core of the pipe and the settling box are demonstrations",
+  "spurious currents at a sharp interface: in the settling box the cell velocities at the interface reach 3 cm/s after 10 s and 9 cm/s at 30 s while the face fluxes keep the layers in place (the cell-centred pressure force of a cell that holds the kink of the hydrostatic pressure); a face-based force as D293 (5) of the volume of fluid is not built; the stratified channel and the B-9 boiling case of the plan are not run",
+  "one velocity field per phase: the liquid's drops in a packed layer and the liquid around bubbles share one velocity; a second liquid is a dispersed phase lighter than [fluid] (TWF001 refuses a heavier one)",
+  "the drag between two dispersed phases uses the other phases' velocities of the start of the outer iteration (lagged in the rows, exact in the elimination); transient BDF1, one process; the GPU (PTX) entry two_fluid_blend is built but was never run on a GPU",
+]
+
+[[feature]]
+id = "multiphase.two-fluid-phase-turbulence"
+area = "Multiphase"
+title = "Turbulence of the phases in the two-fluid model: bubble-induced sources in the liquid's k and epsilon or omega (Ma et al. 2017), an own k and epsilon or omega per dispersed phase relaxed to Tchen's response with added mass (L3, MP5b)"
+switch = "[two_fluid.turbulence]"
+decisions = []
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/twofluid_turbulence.rs::c_k_of_ma", what = "C_k = 0.18 Re^0.23, exactly 1 above Re of about 1720 and 0 at Re 0" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/twofluid_turbulence.rs::epsilon_source_time_scale", what = "S_k = C_k K u_r^2 and S_eps/S_k = 0.3 C_D u_r/d with C_D from K = 3/4 C_D rho_l alpha u_r/d, to 1e-12; no drag, no source" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/twofluid_turbulence.rs::tchen_ratio_limits", what = "Tchen's ratio tends to b^2 for eddies much faster than the particle's response and to 1 for slow ones; b = 3 for a massless bubble with C_A = 1/2, b = 1 for a particle of the liquid's density" },
+  { kind = "exact", test = "crates/foehncraft-flow/src/twofluid_turbulence.rs::tchen_ratio_is_the_spectral_integral", what = "R = (b^2 + eta)/(1 + eta) equals the quadrature of the particle's response over the spectrum of an exponential Lagrangian correlation to 1e-6" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubble_induced_turbulence_column_equilibrium", what = "bubble column with k-epsilon: in every cell the bubbles' source S_k to 2e-3 (found 8e-7), the water's eps to 5e-3 (5e-5) and k to 5e-3 (5e-5) of the balance production = dissipation, the air's own k to 1e-2 (4e-6) of the root of its exchange balance, its nu_t within 2 %; Sato's viscosity off by default; with dispersed = liquid the same water to 1e-4 (found 1e-6) and no fields of the air" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::restart_continues_with_phase_turbulence", what = "20 + 20 steps from restart.h5 against 40 in one, with the own models of the phases: the profiles to 1e-9 (found 0)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::phase_turbulence_refusals", what = "TWF001 without a turbulence model and for a negative added_mass, TWF002 for an own model with the zeta-f family" },
+  { kind = "consistency", case = "bubbly_pipe_wang_jg01_bit", what = "Wang et al. (1987) at j_G = 0.1 m/s, 2000 steps: gas flux at L/D = 35 0.100 of 0.1, water 1.080 of 1.08; core void 0.047 (measured 0.038, before 0.022), wall peak 0.138 at r/R 0.93 (measured 0.16, before 0.32)", doc = "docs/gallery/multiphase.md#two-fluid-phase-turbulence" },
+  { kind = "consistency", case = "bubbly_pipe_wang_jg04_bit", what = "Wang et al. (1987) at j_G = 0.4 m/s, 2000 steps: gas flux 0.400 of 0.4, water 1.080; core void 0.219 (measured 0.118, before 0.114), wall peak 0.315 (measured 0.42, before 0.93); the water's k at the axis 0.041 m2/s2 (before 0.002), the air's 0.176; with dispersed = liquid the same void and water's k to four digits", doc = "docs/gallery/multiphase.md#two-fluid-phase-turbulence" },
+]
+gaps = [
+  "the core void at j_G = 0.4 m/s is twice the measured one (0.22 against 0.12) and both wall peaks are below the measured ones (0.14 against 0.16, 0.32 against 0.42); the measured profile at 0.4 m/s holds an area mean of only 0.17 (0.246 in the model), which with the gas flux of 0.4 m/s needs a mean slip of about 1 m/s, four times the rise velocity of 3 mm bubbles: the data are not consistent with any flux-conserving model at that slip unless much gas sits between the last point and the wall; no band against the measurement is asserted",
+  "the exchange term of the phases' turbulence (Tchen's response with an exponential correlation at the rate 2/tau_r), the production of a dispersed phase by its own shear and its wall treatment are theory without measured fluctuations of the dispersed phase to fit or test them; Hosokawa & Tomiyama (2009), with measured liquid fluctuations in bubbly pipes, could not be reached from the cloud; the liquid's k of the pipe is not compared with a measurement",
+  "the constants of Ma et al. (2017) come from direct simulations of bubbly channel flow up to about 3 % void with near-spherical bubbles; the pipe at j_G = 0.4 m/s is past both",
+  "for gas bubbles the own k of the air changes the pipe by nothing measurable (same void to four digits) and costs 2.2 times the turbulence time (the run about 25 % longer); the own models are built for k-epsilon, realizable k-epsilon and SST only (TWF002 otherwise); transient BDF1, one process, no GPU run",
+]
+
+[[feature]]
+id = "multiphase.two-fluid-energy"
+area = "Multiphase"
+title = "Full enthalpy of every phase in the two-fluid model: a temperature per phase, heat exchange between the phases (Ranz-Marshall in series with an inside Nusselt number), density as constant, ideal gas or IF97 at the local pressure with the compressibility in the fractions and the pressure equation, flashing and condensation of water at the local saturation temperature (L3, MP5c)"
+switch = "[two_fluid.energy]"
+decisions = []
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid_energy.rs::densities_of_the_models", what = "ideal gas to 1e-12, IF97 water 998.2 and steam 0.5903 kg/m3 at 1 bar, constant density without compressibility; the compressibility d rho/dp equals the finite difference (ideal gas 1e-9, IF97 1e-3)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid_energy.rs::exchange_keeps_the_heat_and_relaxes", what = "the implicit exchange of a liquid with two dispersed phases keeps the sum of C T to 1e-15 and moves every temperature toward the liquid's without overshoot" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid_energy.rs::ranz_marshall_at_rest_is_conduction", what = "at zero slip both sides are Nu = 2 conduction times the interfacial area 6 alpha/d, in series below either side" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/twofluid_energy.rs::superheated_liquid_flashes_and_subcooled_condenses", what = "water above T_sat(p) makes vapour, below it condenses it, the fraction stays in (0, 1)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::phase_temperatures_relax_exactly", what = "air bubbles of 2 mm at 350 K in water at 300 K: the temperature difference equals the backward-Euler closed form 50/(1 + lambda dt)^n to 1e-9 (found 1e-13), the heat kept to 1e-12; a heated box closes its ledger to 1e-8 (found 1e-10)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::superheated_water_flashes_to_saturation", what = "water 0.5 K superheated at 10 bar ends at T_sat = 453.036 K to 1e-6 K, steam made 0.90 kg/m3 (band 0.85 to 1.0), heat ledger to 3e-4 (found 1.7e-4)" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::restart_continues_the_phase_energy", what = "30 + 30 steps of the flashing box from restart.h5 against 60 in one: temperatures, heat, volume and ledger to 1e-12" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/twofluid.rs::energy_refusals", what = "TWF001 for a dispersed phase without its energy table, an ideal gas without molar mass, phase change without IF97 phases; the old [energy] table still refused" },
+  { kind = "exact", case = "two_fluid_heat_relaxation", what = "the closed form of the relaxation, lambda = 62.0 1/s, to 1e-13", doc = "docs/gallery/multiphase.md#two-fluid-energy" },
+  { kind = "consistency", case = "two_fluid_expanding_column", what = "air bubbles rise 5 m to 0.5 bar: the gas mass flux constant to 1.0 % over the height (0.64 % with 200 cells) while the volume flux grows 1.918 times against the pressure ratio of the cells 1.898; the air density 1.11 to 0.58 kg/m3", doc = "docs/gallery/multiphase.md#two-fluid-energy" },
+  { kind = "exact", case = "two_fluid_flashing_box", what = "superheated water at 10 bar flashes to T_sat(p) = 453.036 K; the heat ledger closes to 1.7e-4 at dt 5 ms and 9.1e-5 at 2.5 ms (first order)", doc = "docs/gallery/multiphase.md#two-fluid-energy" },
+]
+gaps = [
+  "the momentum equations keep the reference densities of the phases (the buoyancy of an expanding gas is that of its reference density); the energy has no alpha Dp/Dt term and no viscous heating; the density is convected first order upwind in the volume source",
+  "phase change only for water and steam with IF97 phases, the interface at T_sat of the local absolute pressure, the rate lagged by one step; no wall boiling with [two_fluid.energy] (TWF002), no turbulent heat flux of the dispersed phases",
+  "no measured case yet: the checks are closed forms, conservation and a column against the ideal gas law; transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU",
+]
+
+[[feature]]
+id = "multiphase.two-fluid-cavitation"
+area = "Multiphase"
+title = "Cavitation in the two-fluid model: vapour bubbles of IF97 steam that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size (step 36, CV1)"
+switch = "[two_fluid.cavitation]"
+decisions = ["D470", "D471", "D473"]
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::rate_is_the_rayleigh_plesset_speed", what = "for a short step the rate is rho_v n pi d^2 Rdot with Rdot = sqrt(2/3 |p_v - p|/rho_l), growth and collapse; its pressure derivative equals the finite difference to 1e-5" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::steps_follow_the_bubble_exactly", what = "steps of any length follow a growing bubble on d = d0 + 2 Rdot t and a collapsing one to zero" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::bounds_of_one_step", what = "one step makes vapour up to 0.9 of the cell at most and condenses down to the floor at most, with no pressure derivative where a bound acts" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/cavitation.rs::heat_of_the_mass_transfer_is_kept", what = "the heat sources of liquid and vapour equal the latent part of the vapour made" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubbles_grow_at_the_rayleigh_plesset_speed", what = "a box opened at 1000 Pa: the bubble diameter of every step on the growth at the run's pressure to 1e-3 (found 4.3e-4) and on the line of the outlet pressure to 2e-3 (found 1.3e-3); heat ledger to 1e-6" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::bubbles_collapse_above_the_vapour_pressure", what = "bubbles of 1.24 mm at 5000 Pa shrink at the Rayleigh-Plesset speed (first step to 2e-3) and are gone; the mass condensed plus the vapour that left through the outlet is the vapour there to 1e-2" },
+  { kind = "exact", test = "crates/foehncraft-flow/tests/twofluid.rs::restart_continues_cavitation", what = "50 + 50 steps of the box from restart.h5 against 100 in one: vapour, bubbles and size to 1e-12" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/twofluid.rs::cavitation_refusals", what = "CAV002 without [two_fluid.energy] and with phase_change; CAV001 for a vapour that is not IF97, a phase not in the case, another liquid, a largest size below the nuclei; CAV003 above the critical pressure" },
+  { kind = "exact", case = "two_fluid_cavitation_box", what = "the Rayleigh-Plesset growth after a pressure step to 4.3e-4, 1.88 mm after 1 ms", doc = "docs/gallery/multiphase.md#two-fluid-cavitation" },
+  { kind = "consistency", case = "two_fluid_cavitation_orifice", what = "with outlets at 12 and 8 kPa the upstream pressure stays the same to 0.24 % (choked), C_d/sqrt(K) 0.649 against 0.611 for a sharp slot", doc = "docs/gallery/multiphase.md#two-fluid-cavitation" },
+]
+gaps = [
+  "water only (IAPWS-IF97); Hord's cryogenic ogive (V13) moved to CV2 for want of cryogen properties; the growth speed has inertia only (no surface tension, viscosity or wall acceleration)",
+  "at most 90 % vapour per cell: sheet cavities need the blending of the continuous phase (CV2); the nuclei are not consumed and bubbles change number only by break-up at the largest size",
+  "the slot orifice is plane and checked for choking with the contraction of a sharp slot, not against Nurick's measured round orifices; no measured case yet (CV2); turbulence of the phases with cavitation not checked; transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU",
+  "once vapour forms the outer iterations stop at their cap of 10 (continuity about 2e-4): the orifice's volume account of the last step is 4.9e-4 at 12 kPa and 7.5e-3 at 8 kPa against the run's 1e-6 (judged to 2e-2 by the check tool)",
+  "dense vapour clouds break runs: the slot at 8 kPa diverges at 2.77 ms in the vapour of the slot (checked to 2.5 ms), at 20 kPa at 2 ms in the outlet corner (liquid fraction 1e-32, SST strain lost)",
 ]
 
 [[feature]]

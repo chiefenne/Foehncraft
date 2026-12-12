@@ -190,10 +190,13 @@ impl Default for FlowSection {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct InitialSection {
-    /// Start velocity (m/s).
-    pub velocity: [f64; 3],
-    /// Start pressure (Pa).
-    pub pressure: f64,
+    /// Start velocity (m/s): numbers, or expressions of x, y, z and the
+    /// case constants (step 33, stage AS9a), e.g. a jet that is already
+    /// there.
+    pub velocity: crate::expr::Vector,
+    /// Start pressure (Pa): a number, or an expression of x, y, z and the
+    /// case constants (stage AS9a).
+    pub pressure: crate::expr::Scalar,
     /// Start from potential flow (D52) instead of `velocity`: the
     /// irrotational velocity that carries the inflow through the domain to
     /// the pressure boundaries, from one Laplace solve with the pressure
@@ -224,6 +227,31 @@ pub struct InitialSection {
     /// 2/3, isotropy; in (0, 2]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zeta: Option<f64>,
+    /// Start from the fields of a run on another mesh (step 33, stage
+    /// AS9b, D456): its mesh file, its `fields.vtkhdf` and the overlaps of
+    /// the two meshes (`kofl motion transfer`), handed over conservatively.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<crate::start_from::StartFrom>,
+}
+
+impl InitialSection {
+    /// The uniform part of the start velocity: the numbers (0 for an
+    /// expression; [`crate::start::flow_fields`] sets the field of an
+    /// expression).
+    pub fn uniform_velocity(&self) -> [f64; 3] {
+        std::array::from_fn(|i| self.velocity[i].number().unwrap_or(0.0))
+    }
+
+    /// The uniform start pressure: the number (0 for an expression, whose
+    /// field [`crate::start::flow_fields`] sets).
+    pub fn uniform_pressure(&self) -> f64 {
+        self.pressure.number().unwrap_or(0.0)
+    }
+
+    /// The start velocity or the start pressure is an expression.
+    pub fn has_expressions(&self) -> bool {
+        self.velocity.iter().any(crate::expr::Scalar::is_expr) || self.pressure.is_expr()
+    }
 }
 
 /// `[pressure]`
@@ -768,10 +796,12 @@ pub struct OutputSection {
     pub wall_csv: bool,
     /// Sample lines.
     pub lines: Vec<Line>,
-    /// Transient: write `fields_<step>.vtkhdf` every N steps (0: none; the
-    /// final fields are `fields.vtkhdf`).
+    /// Write `fields_<step>.vtkhdf` every N time steps, in a steady run
+    /// every N outer iterations (0: none; the final fields are
+    /// `fields.vtkhdf`).
     pub fields_every: usize,
-    /// Transient: also write the fields at these steps.
+    /// Also write the fields at these time steps (steady: outer
+    /// iterations).
     pub fields_at: Vec<usize>,
     /// Transient: write `fields_<step>.vtkhdf` every this much simulated
     /// time (s), at the multiples of it; the time step is shortened to
@@ -810,10 +840,15 @@ pub struct OutputSection {
     /// heat values, stage 7), turbulence-features (with a turbulence model:
     /// the invariant features of D166), cell-diagnostics (the mass
     /// imbalance and the worst face quality of each cell, to find where a
-    /// run has trouble).
+    /// run has trouble), flashback (the wall velocity gradient and its
+    /// margin to boundary layer flashback, with `[output.flashback]`).
     pub derived: Vec<crate::derived::Derived>,
     /// Reference values of the pressure coefficient and the Nusselt number.
     pub reference: crate::derived::ReferenceValues,
+    /// The critical velocity gradient of boundary layer flashback for the
+    /// derived field `flashback` (stage H7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flashback: Option<crate::derived::FlashbackValues>,
     /// The turning zone (`zone` of an `[[mrf]]` or `[[sliding]]` table) whose
     /// frame the relative velocity of every cell is taken in (D183); default:
     /// each turning zone in its own frame, the rest in the fixed one.
@@ -849,6 +884,7 @@ impl Default for OutputSection {
             coefficients: None,
             derived: Vec::new(),
             reference: Default::default(),
+            flashback: None,
             frame: None,
             machines: Vec::new(),
             statistics: None,
@@ -992,6 +1028,11 @@ pub struct FlowCase {
         skip_serializing_if = "crate::monitors::MonitorsSection::is_empty"
     )]
     pub monitors_cadence: crate::monitors::MonitorsSection,
+    /// Generic conservative volume sources (step 35, BFB-4a):
+    /// `[[sources]]` tables of mass with its temperature, composition and
+    /// velocity, heat and momentum ([`crate::sources`]).
+    #[serde(rename = "sources", skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<crate::sources::SourceSection>,
     /// The fluid view of a conjugate heat transfer case (stage 7d1): set on
     /// the case of the flow, which runs on the fluid cells only, with the
     /// full case and mesh behind it ([`crate::cht`]).
@@ -1228,6 +1269,7 @@ impl FlowCase {
             datums: _,
             monitors: _,
             monitors_cadence: _,
+            sources: _,
             solver: _,
             analytic: _,
             verification: _,
@@ -1252,6 +1294,8 @@ impl FlowCase {
         self.source = source.clone();
         self.overrides = overrides.clone();
         self.pressure_frame = pressure_frame.clone();
+        // the mechanism's species data (stage H0), not part of the TOML
+        crate::species::attach_mechanism_records(self);
     }
 
     /// Reads and validates a case file; relative paths are taken from its
@@ -1376,6 +1420,7 @@ impl FlowCase {
         c.boundary_scalar = boundary_scalar;
         c.boundary_energy = boundary_energy;
         c.boundary_species = boundary_species;
+        crate::species::attach_mechanism_records(&mut c);
         c.notes = notes;
         c.overrides = sets.to_vec();
         if let Some(f) = &c.mesh.file {
@@ -1391,6 +1436,9 @@ impl FlowCase {
             && r.as_os_str() != LATEST
         {
             c.run.restart = Some(dir.join(r));
+        }
+        if let Some(f) = c.initial.from.as_mut() {
+            f.resolve_paths(dir);
         }
         for b in c.boundary.values_mut() {
             b.resolve_paths(dir);
@@ -1617,6 +1665,7 @@ impl FlowCase {
             &self.boundary,
             &self.solver.scalar,
             &env,
+            self.energy.is_some(),
             transient,
         )?;
         crate::energy::validate(self, &env)?;
@@ -1625,6 +1674,7 @@ impl FlowCase {
         crate::fluids::validate(self)?;
         crate::porous::validate(self)?;
         crate::moisture::validate(self)?;
+        crate::sources::validate(self)?;
         crate::turbulence::validate(self)?;
         let p = self.properties()?;
         let rho = p.density();
@@ -1696,6 +1746,7 @@ impl FlowCase {
     pub fn validate(&self) -> Result<()> {
         crate::frame::validate(self)?;
         crate::start::validate(self)?;
+        crate::start_from::validate(self)?;
         crate::sliding::validate(self)?;
         crate::motion::validate(self)?;
         crate::rotor::validate(self)?;
@@ -2135,6 +2186,10 @@ pub struct Solve {
     /// Thermal radiation of the gas regions (R1b) at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radiation: Option<crate::radiation::RadiationSummary>,
+    /// The volume sources (`[[sources]]`, BFB-4a) at the end: per source
+    /// its mass, the enthalpy that mass brings, its heat and its force.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<crate::sources::SourceReport>,
     /// Benchmark comparison.
     pub benchmark: Option<crate::monitor::BenchmarkResult>,
     /// Conservation ledger (D88, D89).
@@ -2563,6 +2618,14 @@ pub(crate) fn report_remediation<F: FnMut(&str)>(
     warnings: &mut Vec<diag::Diagnostic>,
 ) -> Option<crate::simplec::RemediationReport> {
     let r = &fl.remediation;
+    if r.wall_cells > 0 {
+        lg.line(&format!(
+            "Gauss pressure gradient (D478): {} boundary cells take their wall and inlet pressure \
+             as the cell value (feedback of the extrapolated pressure at least {})",
+            r.wall_cells,
+            crate::simplec::WALL_FEEDBACK_LIMIT
+        ));
+    }
     if r.skewed_faces == 0 {
         return None;
     }
@@ -2916,6 +2979,7 @@ fn steady_restart(fl: &mut Flow, mesh: &Mesh, name: &str) -> Result<Restart> {
         spray: None,
         density: None,
         all_speed: fl.compressible_restart(),
+        two_fluid: None,
     })
 }
 
@@ -3322,14 +3386,14 @@ pub fn run_steered(
         let p0 = if reference_cell.is_some() {
             case.pressure.reference_value
         } else {
-            case.initial.pressure
+            case.initial.uniform_pressure()
         };
         let mut fl = Flow::new(
             disc,
             arrays,
             phys,
             case.solver.clone(),
-            case.initial.velocity,
+            case.initial.uniform_velocity(),
             p0,
             reference_cell,
             &crate::simplec::Target {
@@ -3356,6 +3420,8 @@ pub fn run_steered(
         crate::density::attach(&mut fl, &case, smesh)?;
         crate::buoyancy::attach(&mut fl, &case)?;
         crate::porous::attach(&mut fl, &case, smesh)?;
+        crate::wedge_swirl::attach(&mut fl, &case, smesh)?;
+        crate::sources::attach(&mut fl, &case, smesh, sgeo)?;
         let (imm_notes, mut topo) = crate::immersed::attach(&mut fl, &case, smesh, sgeo)?;
         for d in imm_notes {
             if d.severity == diag::Severity::Warning {
@@ -3424,11 +3490,34 @@ pub fn run_steered(
         } else {
             // the start values of the regions and parts (D238)
             let mut starts = Vec::new();
-            if let Some((u, p, lines)) = crate::start::initial_flow(
+            // or the fields of a run on another mesh (AS9b, D456)
+            let mapped = if case.initial.from.is_some() {
+                if on.is_some() {
+                    return Err(diag::err(
+                        diag::Diagnostic::new(
+                            diag::RUN_START_FROM,
+                            "[initial.from] does not go with ranks (the start is mapped on one \
+                             rank so far)",
+                        )
+                        .key("initial.from"),
+                    ));
+                }
+                crate::start_from::map(&case, &mesh, &geo)?
+            } else {
+                None
+            };
+            if let (Some(m), Some(from)) = (&mapped, &case.initial.from) {
+                fl.set_start_fields(m)?;
+                fl.initialise(&m.u, &m.p)?;
+                // RUN028: a note in the log and the start values of the
+                // report (not a warning: a mapped start is what was asked)
+                lg.note(&format!("{}: {}", diag::RUN_START_MAPPED, m.line(from)));
+                starts.push(m.start_value(from));
+            } else if let Some((u, p, lines)) = crate::start::initial_flow(
                 &case,
                 &mesh,
                 &geo,
-                case.initial.velocity,
+                case.initial.uniform_velocity(),
                 p0,
                 reference_cell.is_some(),
             )? {
@@ -3446,8 +3535,10 @@ pub fn run_steered(
                 }
                 starts = lines;
             }
-            starts.extend(crate::start::temperature_report(&case, &mesh, &geo)?);
-            starts.extend(crate::start::turbulence_report(&case));
+            if mapped.is_none() {
+                starts.extend(crate::start::temperature_report(&case, &mesh, &geo)?);
+                starts.extend(crate::start::turbulence_report(&case));
+            }
             if li == 0 && !starts.is_empty() {
                 lg.line("");
                 for n in crate::start::notes(&starts) {
@@ -3487,6 +3578,21 @@ pub fn run_steered(
         // steady turbulent flames (SF3): the reaction sources renewed every
         // `update_every` outer iterations
         let mut chem = crate::chemistry::flow::Chemistry::of(&case, &geo.cell_volume)?;
+        // steady finite-rate chemistry (stage H3): the species before the
+        // energy, whose heat release is linear in them
+        if let Some(ch) = chem.as_ref()
+            && ch.interaction() != crate::chemistry::edc::Interaction::Table
+            && let Some(sc) = fl.scalars.as_mut()
+        {
+            sc.set_species_before_energy(true);
+        }
+        // a flamelet table (stage H2c): the start fields take the table's
+        // temperature and species at their Z and C
+        if let Some(ch) = chem.as_mut()
+            && case.run.restart.is_none()
+        {
+            ch.start(&mut fl)?;
+        }
         // the tables of the run are written as it goes (D425): a restart
         // keeps the rows up to its first iteration
         let suffix = level.map_or(String::new(), |l| format!("_level{l}"));
@@ -3691,6 +3797,7 @@ pub fn run_steered(
                 Err(e) if divergence::is_divergence(&e, &mut fl) => {
                     // D63: the last valid state, the snapshot and the report
                     lg.line(&crate::console::tagged("error", &format!("{e:#}")));
+                    let first_error = diag::of_error(&e);
                     let at = fl.iteration();
                     let ctx = divergence::Context {
                         name,
@@ -3761,6 +3868,7 @@ pub fn run_steered(
                             )
                         }
                     };
+                    let e = divergence::keep_code(&first_error, e);
                     lg.sync(&mut steer.record);
                     steer.record.flush();
                     std::fs::write(out.join("flow.log"), &lg.text)?;
@@ -3796,6 +3904,16 @@ pub fn run_steered(
                         crate::phase::LEVEL_TOLERANCE,
                         case.solver.tolerance.max(1e-9),
                     );
+            }
+            // the positivity of a steady all-speed run (step 33, stage AS9a,
+            // D451): an outer iteration that limited a cell is not converged
+            if let Some((c, _)) = fl.limit_counts()
+                && c.any()
+            {
+                done = false;
+                if it == first + 1 || it % case.solver.log_every == 0 {
+                    lg.warn(&crate::local_step::limit_line(&c, it));
+                }
             }
             // the coupling residual of the circuit behind the walls (SF7c)
             if let Some(w) = walls.as_mut() {
@@ -4031,7 +4149,14 @@ pub fn run_steered(
             } else {
                 restart_asked
             };
-            if req.result && li == last {
+            // a steady run writes its fields every `fields_every` outer
+            // iterations and at `fields_at` too (step 33, stage AS9a), so
+            // that a run on its way to a failure shows its path
+            let o = &case.output;
+            let fields_due = o.vtkhdf
+                && ((o.fields_every > 0 && it.is_multiple_of(o.fields_every))
+                    || o.fields_at.contains(&it));
+            if (req.result || fields_due) && li == last {
                 // as for the ledger: the run goes on from the boundary
                 // values and gradients it had (D31)
                 let lagged = fl.lagged()?;
@@ -4268,6 +4393,34 @@ pub fn run_steered(
                 },
             );
             f.push_kv("Largest scaled residual", crate::console::sci3(res.max()));
+            // the step per cell and the positivity (step 33, stage AS9a)
+            if let Some((co, lo, hi)) = fl.local_step_report() {
+                f.push_kv(
+                    "Pseudo-time step per cell",
+                    format!(
+                        "Courant number {}, {} to {} s (last iteration)",
+                        crate::console::sci3(co),
+                        crate::console::sci3(lo),
+                        crate::console::sci3(hi)
+                    ),
+                );
+            }
+            if let Some((c, n)) = fl.limit_counts()
+                && n > 0
+            {
+                f.push_kv(
+                    "Positivity limits",
+                    format!(
+                        "{n} outer iteration{} limited cells; last iteration: {}",
+                        if n == 1 { "" } else { "s" },
+                        if c.any() {
+                            crate::local_step::limit_summary(&c)
+                        } else {
+                            "none".to_string()
+                        }
+                    ),
+                );
+            }
             if let Some(dt) = res.pseudo_step {
                 f.push_kv(
                     "Pseudo-time step",
@@ -4361,8 +4514,9 @@ pub fn run_steered(
         }
         let total: f64 = boundaries.iter().map(|p| p.mass_flow).exact_sum()
             // less the mass an evaporating spray gives the gas (SP4) and the
-            // mass the fog hands over to parcels (C3, D400)
-            - [&fl.spray_mass, &fl.fog_mass]
+            // mass the fog hands over to parcels (C3, D400) and the volume
+            // sources (BFB-4a)
+            - [&fl.spray_mass, &fl.fog_mass, &fl.volume_mass]
                 .into_iter()
                 .flatten()
                 .flat_map(|r| r.iter().map(|x| x.1))
@@ -4383,17 +4537,16 @@ pub fn run_steered(
         // the steady turbulent flame (SF3)
         let chemistry_summary = match chem.as_ref() {
             Some(ch) => {
-                let s = ch.summary(&case, &boundaries)?;
+                let s = ch.summary(&case, &boundaries, None)?;
                 lg.line(&format!(
                     "chemistry {} ({}): heat release {:.4e} W",
                     s.mechanism, s.interaction, s.heat_release
                 ));
-                if let Some(f) = &s.fine_structures {
-                    lg.line(&format!(
-                        "fine structures: {} cells, tau* {:.3e} … {:.3e} s, largest gamma* {:.3}, \
-                         {} cells at max_fine_fraction",
-                        f.cells, f.tau[0], f.tau[1], f.fraction_max, f.clipped
-                    ));
+                if let Some(line) = s.fine_structure_line() {
+                    lg.line(&line);
+                }
+                if let Some(line) = s.premixed_line() {
+                    lg.line(&line);
                 }
                 if let Some(d) = ch.finding() {
                     lg.warn(&format!("{}: {}", d.code, d.message));
@@ -4564,6 +4717,9 @@ pub fn run_steered(
                 )?,
                 _ => {}
             }
+            if lead {
+                write_radiation_walls(&case, out, &fl, Some((iters, None)))?;
+            }
             if let Some(r) = &reference {
                 write_reference_svg(out, name, r)?;
             }
@@ -4580,6 +4736,11 @@ pub fn run_steered(
         )?;
         // the air that leaves a dryer (moist porous matrices)
         crate::moisture::outlet_air(&case, &mut scalars);
+        // the volume sources (BFB-4a)
+        let source_reports = crate::sources::reports(&mut fl)?;
+        for l in crate::sources::report_lines(&source_reports) {
+            lg.line(&l);
+        }
         for sm in &scalars {
             lg.line(&crate::scalar::summary_line(sm));
             if let Some(d) = converged
@@ -4718,6 +4879,7 @@ pub fn run_steered(
             circuits: circuit_final.map(|x| x.0),
             phase_change: phase_final,
             radiation: crate::cht::radiation_summary(&fl),
+            sources: source_reports,
             benchmark,
             balance: Some(summary),
             remediation,
@@ -5717,6 +5879,23 @@ pub(crate) fn case_name(case: &FlowCase) -> String {
 /// the run advances, the iteration or step and time of the state it holds,
 /// and `[columns]`, one entry per column of the CSV `header` row) written
 /// by [`crate::csvhead`]. The header row itself is not part of it.
+/// `radiation_walls.csv` of a case with `[radiation]` (BFB-3): the
+/// radiative flux of every surface the gas sees, from the last call.
+pub(crate) fn write_radiation_walls(
+    case: &FlowCase,
+    out: &Path,
+    fl: &crate::simplec::Flow,
+    at: Option<(usize, Option<f64>)>,
+) -> Result<()> {
+    if let Some(r) = crate::cht::radiation_of(fl) {
+        std::fs::write(
+            out.join("radiation_walls.csv"),
+            r.walls_csv(&case_name(case), at),
+        )?;
+    }
+    Ok(())
+}
+
 pub(crate) fn csv_preamble(
     kind: &str,
     case: &str,
@@ -6210,6 +6389,14 @@ impl FlowReport {
                         )
                     }
                 );
+                if r.wall_cells > 0 {
+                    let _ = writeln!(
+                        s,
+                        "The Gauss pressure gradient takes the wall and inlet pressure of {} boundary cells as the cell value (D478): there the extrapolated pressure would feed back on the gradient by a factor of at least {}.",
+                        r.wall_cells,
+                        crate::simplec::WALL_FEEDBACK_LIMIT
+                    );
+                }
             }
         }
         for v in &self.solves {

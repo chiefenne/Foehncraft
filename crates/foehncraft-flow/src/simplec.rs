@@ -89,7 +89,10 @@ pub enum PressureGradient {
     /// interior faces and the boundary pressure on boundary faces. Robust on
     /// tetrahedra with skewed faces, where least squares can make the steady
     /// iteration diverge; exact for a linear pressure only where faces are
-    /// not skewed.
+    /// not skewed. The wall and inlet pressure, extrapolated with the
+    /// gradient of the last iteration, is the cell value in the cells where
+    /// that extrapolation would feed back on the gradient by
+    /// [`WALL_FEEDBACK_LIMIT`] or more ([`wall_feedback`], D478).
     Gauss,
 }
 
@@ -219,6 +222,11 @@ pub struct RemediationReport {
     /// Changes of the schemes, `key: old -> new`; empty with
     /// `remediation = "off"` or when the case already uses them.
     pub changes: Vec<String>,
+    /// Boundary cells whose wall and inlet pressure the Gauss pressure
+    /// gradient takes as the cell value (D478): the feedback of the
+    /// extrapolated pressure, [`wall_feedback`], is at least
+    /// [`WALL_FEEDBACK_LIMIT`] there. Zero with the least-squares gradient.
+    pub wall_cells: usize,
 }
 
 /// Face skewness (D50, as the mesh quality report): the distance between
@@ -338,6 +346,96 @@ pub fn gauss_weights(d: &Discretisation) -> Soa3 {
     out
 }
 
+/// The feedback of the extrapolated boundary pressure on the Gauss pressure
+/// gradient (D478), per cell. With the boundary value
+/// p_b = p_P + ∇p_P·r_b of the last iteration (`PB_EXTRAPOLATE`: walls,
+/// velocity inlets, symmetry planes), the Gauss gradient of the next one is
+/// g' = A + M g with
+///
+/// M = Σ_b S_b r_bᵀ / V_P
+///
+/// over those faces of the cell (r_b from the cell centroid to the face
+/// centroid). The value is the spectral radius ρ(M): 1/2 for a hexahedron
+/// or prism with one or more faces on a wall, 3/4 for a tetrahedron or
+/// pyramid with one (the largest of a convex cell with one wall face), 1
+/// for a cell with fewer than three faces inside the domain (M = I −
+/// Σ_inside S rᵀ / V has the eigenvalue 1 there: one component of the
+/// gradient is never set by the neighbours), and above 1 on some
+/// non-convex polyhedra of dual meshes (folded or merged cells). From 1 on
+/// the gradient feeds on itself; on an industrial polyhedral mesh the velocity
+/// grew by 12 % per outer iteration in a thin cell of 0.88 until SIMPLEC
+/// diverged. Zero for a cell without such faces.
+///
+/// ρ is taken as ‖M^(2⁸)‖^(1/2⁸) by repeated squaring (Gelfand's formula;
+/// exact for M of rank one up to the factor (‖M‖/ρ)^(1/256)).
+pub fn wall_feedback(d: &Discretisation, pb_rule: &[u32]) -> Vec<f64> {
+    let ni = d.n_interior;
+    let mut out = vec![0.0; d.n_cells];
+    for (c, rho) in out.iter_mut().enumerate() {
+        let v = d.cell_volume[c];
+        let mut m = [[0.0f64; 3]; 3];
+        let mut any = false;
+        for k in d.cell_ptr[c] as usize..d.cell_ptr[c + 1] as usize {
+            let (f, _) = foehncraft_kernels::unpack_face(d.cell_faces[k]);
+            if f < ni || pb_rule[f - ni] != k::PB_EXTRAPOLATE {
+                continue;
+            }
+            any = true;
+            let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
+            let r = [
+                d.face_centroid.x[f] - d.cell_centroid.x[c],
+                d.face_centroid.y[f] - d.cell_centroid.y[c],
+                d.face_centroid.z[f] - d.cell_centroid.z[c],
+            ];
+            for (mi, si) in m.iter_mut().zip(s) {
+                for (mij, rj) in mi.iter_mut().zip(r) {
+                    *mij += si * rj / v;
+                }
+            }
+        }
+        if any && v > 0.0 {
+            *rho = spectral_radius(m);
+        }
+    }
+    out
+}
+
+/// ρ(M) ≈ ‖M^(2⁸)‖_F^(1/2⁸), squared eight times with the norm taken out
+/// at each step (no overflow).
+fn spectral_radius(m: [[f64; 3]; 3]) -> f64 {
+    const SQUARINGS: i32 = 8;
+    let norm = |a: &[[f64; 3]; 3]| a.iter().flatten().map(|x| x * x).sum::<f64>().sqrt();
+    let n0 = norm(&m);
+    if n0 == 0.0 || !n0.is_finite() {
+        return 0.0;
+    }
+    let mut a = m.map(|r| r.map(|x| x / n0));
+    let mut log = n0.ln();
+    for _ in 0..SQUARINGS {
+        let mut b = [[0.0f64; 3]; 3];
+        for (i, bi) in b.iter_mut().enumerate() {
+            for (j, bij) in bi.iter_mut().enumerate() {
+                *bij = (0..3).map(|l| a[i][l] * a[l][j]).sum();
+            }
+        }
+        let n = norm(&b);
+        if n == 0.0 {
+            return 0.0;
+        }
+        a = b.map(|r| r.map(|x| x / n));
+        log = 2.0 * log + n.ln();
+    }
+    (log / f64::from(1 << SQUARINGS)).exp()
+}
+
+/// Feedback of the extrapolated wall pressure ([`wall_feedback`]) from
+/// which the Gauss pressure gradient takes the wall and inlet pressure of a
+/// cell as the cell value, p_b = p_P (the zero normal gradient that the
+/// least-squares gradient takes at walls), in place of p_P + ∇p_P·r_b
+/// (D478): above the 3/4 of a convex cell with one wall face, below the
+/// 0.88 of the thin cell that made an industrial polyhedral mesh diverge.
+pub const WALL_FEEDBACK_LIMIT: f64 = 0.8;
+
 /// Default α_u of the coupled algorithm: a local Courant number of at most
 /// α/(1 − α) = 49. (A larger cap saves outer iterations, but the momentum
 /// sweeps of the preconditioner, BiCGStab with a diagonal preconditioner,
@@ -367,6 +465,9 @@ pub struct Settings {
     pub coupled: crate::coupled::CoupledSettings,
     /// The pseudo-time steps of a steady run (`[solver.pseudo_time]`).
     pub pseudo_time: crate::coupled::PseudoTimeSettings,
+    /// The positivity of a steady all-speed run (`[solver.limits]`, step 33,
+    /// stage AS9a, D451).
+    pub limits: crate::local_step::LimitSettings,
     /// The passive scalars (`[solver.scalar]`, D51).
     pub scalar: crate::scalar::ScalarSettings,
     /// The energy equation (`[solver.energy]`, stage 7a1): the settings of
@@ -529,6 +630,7 @@ impl Default for Settings {
             pressure: PressureSettings::default(),
             coupled: crate::coupled::CoupledSettings::default(),
             pseudo_time: crate::coupled::PseudoTimeSettings::default(),
+            limits: crate::local_step::LimitSettings::default(),
             scalar: crate::scalar::ScalarSettings::default(),
             energy: crate::scalar::ScalarSettings::default(),
             turbulence: crate::turbulence::TurbulenceSettings::default(),
@@ -697,6 +799,7 @@ impl Settings {
                 "[solver] algorithm = \"piso\" is transient and needs a [time] table"
             );
             self.pseudo_time.validate()?;
+            self.limits.validate()?;
             if alg == Algorithm::Coupled {
                 self.coupled.validate()?;
                 crate::need!(
@@ -882,6 +985,9 @@ pub struct Physics {
     /// balances: it is not in `body_force`, which holds the driving that
     /// acts on every cell. Set by [`Flow::physics`].
     pub part_drive: Option<std::sync::Arc<[Vec<f64>; 3]>>,
+    /// The mass and momentum per cell of the volume sources (step 35,
+    /// BFB-4a), as last set, for the balances.
+    pub volume: Option<std::sync::Arc<crate::sources::CellRows>>,
 }
 
 impl Physics {
@@ -913,6 +1019,7 @@ impl Physics {
             all_speed_fields: None,
             mass_rate: None,
             part_drive: None,
+            volume: None,
         }
     }
 
@@ -1226,6 +1333,9 @@ pub struct Flow {
     /// The energy equation on the full mesh of a conjugate heat transfer
     /// case (stage 7d1): this flow runs on the fluid view.
     pub(crate) cht: Option<Box<crate::cht::Cht>>,
+    /// Thermal radiation of a case without solid regions (BFB-3a, D460):
+    /// the Monte Carlo transport on the flow's own mesh.
+    pub(crate) radiation: Option<Box<crate::radiation::OwnMesh>>,
     /// The turbulence model (stage 6), solved before the scalars.
     pub(crate) turbulence: Option<crate::turbulence::Turbulence>,
     /// The driving of the periodic pairs (D29), one per pair.
@@ -1259,6 +1369,9 @@ pub struct Flow {
     pub(crate) frames: Option<crate::frame::Frames>,
     /// The porous regions (D270), if any.
     pub(crate) porous: Option<crate::porous::Porous>,
+    /// The swirl terms of an axisymmetric wedge (D469), if the case has
+    /// wedge planes.
+    pub(crate) wedge_swirl: Option<crate::wedge_swirl::WedgeSwirl>,
     /// The momentum sources of a two-way coupled spray in the current
     /// outer iteration (SP2, D250), if any.
     pub(crate) spray_momentum: Option<crate::spray::MomentumSource>,
@@ -1268,6 +1381,12 @@ pub struct Flow {
     /// The mass the fog hands over to parcels in the step (fog track C3,
     /// D400): per cell (cell, kg/s, ≤ 0), a sink of the continuity.
     pub(crate) fog_mass: Option<Vec<(u32, f64)>>,
+    /// The volume sources of `[[sources]]` (step 35, BFB-4a), if any.
+    pub(crate) volume_sources: Option<Box<crate::sources::Sources>>,
+    /// Their net mass per cell (cell, kg/s), a source of the continuity.
+    pub(crate) volume_mass: Option<Vec<(u32, f64)>>,
+    /// Their momentum rows, S = E − β u.
+    pub(crate) volume_momentum: Option<crate::spray::MomentumSource>,
     /// The host copy of the least-squares weights of the pressure (the
     /// balanced force of gravity applies the same operator, D154).
     pub(crate) lsq_p: foehncraft_fv::disc::Soa3,
@@ -1287,6 +1406,9 @@ pub struct Flow {
     /// momentum time terms) and Δt of the current time step (`None` in a
     /// steady run): the mass source V ∂ρ/∂t of the continuity.
     pub(crate) density_time: Option<([f64; 3], f64)>,
+    /// The step per cell and the positivity of a steady all-speed run
+    /// (step 33, stage AS9a).
+    pub(crate) local: Option<Box<crate::local_step::LocalStep>>,
     /// The mass source V ∂ρ/∂t per cell on the device (the continuity
     /// residual adds it).
     density_source: Option<Buf>,
@@ -1535,7 +1657,7 @@ impl Flow {
             None => max_skewness,
         };
         let (settings, changes) = settings.remedied(max_skewness);
-        let remediation = {
+        let mut remediation = {
             let lim = settings.skewness_limit;
             let (skewed_faces, poor_cells) = skew_counts(&disc, &skew, lim);
             RemediationReport {
@@ -1544,12 +1666,22 @@ impl Flow {
                 poor_cells,
                 max_skewness,
                 changes,
+                wall_cells: 0,
             }
         };
         // the Gauss pressure gradient: its weights, every boundary pressure
-        // enters
+        // enters, extrapolated with the last gradient; where that feeds back
+        // on the gradient too strongly (D478) the wall and inlet pressure
+        // is the cell value
         let lsq_p = if settings.pressure_gradient == PressureGradient::Gauss {
-            bc.p_zero_gradient.iter_mut().for_each(|a| *a = 0.0);
+            let rho = wall_feedback(&disc, &bc.pb_rule);
+            let ni = disc.n_interior;
+            for (fb, a) in bc.p_zero_gradient.iter_mut().enumerate() {
+                let c = disc.owner[ni + fb] as usize;
+                let strong = bc.pb_rule[fb] == k::PB_EXTRAPOLATE && rho[c] >= WALL_FEEDBACK_LIMIT;
+                *a = if strong { 1.0 } else { 0.0 };
+            }
+            remediation.wall_cells = rho.iter().filter(|&&r| r >= WALL_FEEDBACK_LIMIT).count();
             gauss_weights(&disc)
         } else {
             lsq_p
@@ -1902,6 +2034,7 @@ impl Flow {
             remediation,
             scalars: None,
             cht: None,
+            radiation: None,
             turbulence: None,
             periodic,
             part_masks,
@@ -1915,9 +2048,13 @@ impl Flow {
             pseudo_speed: None,
             frames: None,
             porous: None,
+            wedge_swirl: None,
             spray_momentum: None,
             spray_mass: None,
             fog_mass: None,
+            volume_sources: None,
+            volume_mass: None,
+            volume_momentum: None,
             lsq_p,
             buoyancy: None,
             immersed: None,
@@ -1926,6 +2063,7 @@ impl Flow {
             vof: None,
             two_fluid: None,
             density_time: None,
+            local: None,
             grid: None,
             density_source: None,
             vof_mass_source: false,
@@ -2147,6 +2285,13 @@ impl Flow {
         // the kept hierarchies of the momentum sweeps belong to later
         // matrices
         self.sweep = Default::default();
+        // a steady run of the all-speed form (stage AS9a): the density of
+        // the state put back (a time step takes its own back,
+        // `density_step_back`)
+        if self.compressible.is_some() && self.density_time.is_none() {
+            self.local_step_rewind();
+            self.refresh_density()?;
+        }
         self.refresh_buoyancy()?;
         self.update_boundaries()?;
         self.gradients()?;
@@ -2367,14 +2512,18 @@ impl Flow {
         let turbulence = match &self.turbulence {
             Some(t) => {
                 let ts = t.state(self.dev.as_mut(), &p, &pb)?;
-                // the static pressure p = p̂ − ⅔ρk
-                for (c, (pi, ki)) in p.iter_mut().zip(&ts.k).enumerate() {
-                    *pi -= 2.0 / 3.0 * self.phys.rho_at(c) * ki;
-                }
-                let kf = t.k_face(&ts.k, &ts.k_b, &self.disc.owner);
-                let ni = self.disc.n_interior;
-                for (fb, (pi, ki)) in pb.iter_mut().zip(&kf).enumerate() {
-                    *pi -= 2.0 / 3.0 * self.phys.rho_face_at(ni + fb) * ki;
+                // the static pressure p = p̂ − ⅔ρk (the all-speed form
+                // solves for the static pressure, stage AS8)
+                let c23 = t.modified_pressure_factor();
+                if c23 != 0.0 {
+                    for (c, (pi, ki)) in p.iter_mut().zip(&ts.k).enumerate() {
+                        *pi -= c23 * self.phys.rho_at(c) * ki;
+                    }
+                    let kf = t.k_face(&ts.k, &ts.k_b, &self.disc.owner);
+                    let ni = self.disc.n_interior;
+                    for (fb, (pi, ki)) in pb.iter_mut().zip(&kf).enumerate() {
+                        *pi -= c23 * self.phys.rho_face_at(ni + fb) * ki;
+                    }
                 }
                 Some(ts)
             }
@@ -2621,14 +2770,18 @@ impl Flow {
         }
         // the all-speed form (step 33, stage AS3): total conditions,
         // supersonic outflow, non-reflecting boundaries
-        self.compressible_boundaries()
+        self.compressible_boundaries()?;
+        // swirl through the planes of a wedge (D469)
+        self.wedge_swirl_boundaries()
     }
 
     /// Step 2: gradients and limiters.
     pub fn gradients(&mut self) -> Result<()> {
         let f = self.f;
+        // (swirl in a wedge: the turned image on the wedge planes, D469)
+        let gub = self.gradient_ub();
         for i in 0..3 {
-            let (u, ub) = (f.u.all()[i], f.ub.all()[i]);
+            let (u, ub) = (f.u.all()[i], gub.all()[i]);
             self.dev
                 .gradient(Lsq::Velocity, u, Mask::Velocity, ub, f.grad_u[i])?;
         }
@@ -2668,7 +2821,7 @@ impl Flow {
         };
         let kk = s.momentum.limiter_k;
         for i in 0..3 {
-            let (u, ub, psi) = (f.u.all()[i], f.ub.all()[i], f.psi.all()[i]);
+            let (u, ub, psi) = (f.u.all()[i], gub.all()[i], f.psi.all()[i]);
             let eps2 = match lim {
                 LimiterKind::VenkatakrishnanWang => {
                     let (mn, mx) = self.dev.min_max(u)?;
@@ -2745,6 +2898,7 @@ impl Flow {
         }
         self.add_coriolis()?;
         self.add_porous(alpha, theta)?;
+        self.add_wedge_swirl(alpha, theta)?;
         self.add_spray_momentum(alpha, theta)?;
         let alg = self.settings.algorithm(self.transient);
         if alg == Algorithm::Simple
@@ -2853,12 +3007,15 @@ impl Flow {
             self.density_time.is_some()
                 || self.spray_mass.is_some()
                 || self.fog_mass.is_some()
+                || self.volume_mass.is_some()
                 || self.vof_mass_source,
         ) {
             // the mass source V ∂ρ/∂t of a variable density (stage 7c)
             self.dev.lincomb(w.defect, 1.0, w.defect, 1.0, src)?;
         }
         self.dev.throughflow(m, w.through)?;
+        // the swirl through the wedge planes (D469)
+        self.wedge_swirl_throughflow(w.through)?;
         let d = self.dev.sum_sq(w.defect)?.sqrt();
         let t = self.dev.sum_sq(w.through)?.sqrt();
         Ok(d / t.max(f64::MIN_POSITIVE))
@@ -3078,8 +3235,15 @@ impl Flow {
         // current iterate as the old level: Y = ṁ − ρ ū·S into the scratch
         // `w.mc` (free until the corrections)
         let t = Instant::now();
-        let step = self.buoyancy_step();
-        res.pseudo_step = step;
+        // the step per cell of a steady all-speed run (step 33, stage AS9a,
+        // D450, D452) in place of the buoyancy step
+        let local = self.local_step_prepare()?;
+        let step = if local.is_some() {
+            Some(1.0)
+        } else {
+            self.buoyancy_step()
+        };
+        res.pseudo_step = step.filter(|_| local.is_none());
         let w = self.w;
         let time = match step {
             Some(dt) => {
@@ -3087,10 +3251,15 @@ impl Flow {
                 self.dev.mass_flux(&a, w.mc)?;
                 self.dev
                     .scaled_difference(w.mc, 1.0, self.f.mass_flux, w.mc)?;
+                // (the shock flux of the all-speed form is no part of it)
+                if local.is_some() {
+                    self.compressible_shock_memory(w.mc, 1.0)?;
+                }
                 self.dev.lincomb(w.relax, 1.0 - alpha, w.mc, 0.0, w.mc)?;
                 Some(TimeTerms {
                     a: [1.0, 1.0, 0.0],
                     dt,
+                    inv_dt: local,
                     u_old: self.f.u,
                     u_old2: self.f.u,
                     explicit: (0.0, self.f.u),
@@ -3147,6 +3316,7 @@ impl Flow {
         self.turbulence_step(None)?;
         self.solve_scalars(None, &mut res)?;
         self.compressible_residual(res.max(), self.iteration);
+        self.local_step_finish(res.max());
         Ok(res)
     }
 
@@ -3155,7 +3325,8 @@ impl Flow {
     /// pressure correction.
     pub fn add_turbulence(&mut self, mut t: crate::turbulence::Turbulence) -> Result<()> {
         let f = self.f;
-        t.start(self.dev.as_mut(), f.u, f.ub, &self.bc)?;
+        let gub = self.gradient_ub();
+        t.start(self.dev.as_mut(), f.u, gub, &self.bc)?;
         self.turbulence = Some(t);
         Ok(())
     }
@@ -3242,12 +3413,13 @@ impl Flow {
             return Ok(());
         }
         let conv = self.convecting_flux()?;
+        let gub = self.gradient_ub();
         let Some(t) = self.turbulence.as_mut() else {
             return Ok(());
         };
         let tm = Instant::now();
         let f = self.f;
-        res.turbulence = t.solve(self.dev.as_mut(), f.u, f.ub, conv, f.grad_p, &self.bc, step)?;
+        res.turbulence = t.solve(self.dev.as_mut(), f.u, gub, conv, f.grad_p, &self.bc, step)?;
         self.dev.sync()?;
         self.timings.turbulence += tm.elapsed().as_secs_f64();
         if !res.finite() {
@@ -3292,6 +3464,13 @@ impl Flow {
                 .turbulence
                 .as_ref()
                 .map(|t| t.scalar_coupling(self.dev.as_ref()));
+            // thermal radiation without solid regions (BFB-3a): the sources
+            // of the running mean into the energy rows before the solve
+            if let Some(mut r) = self.radiation.take() {
+                let u = r.update(self);
+                self.radiation = Some(r);
+                u?;
+            }
             self.solve_scalar_fields(step, res, coupling)?;
         }
         self.refresh_density()?;
@@ -3340,11 +3519,27 @@ impl Flow {
         let Some(t) = self.fluid_temperature_with_halo()? else {
             return Ok(());
         };
+        // the positivity of a steady all-speed run (step 33, stage AS9a,
+        // D451): falls of p and T cut to `[solver.limits]`
+        let t = self.positivity_fields(t)?;
         let tb = self.fluid_boundary_temperature(&t)?;
         // the molar mass of a species mixture (SF1)
         let molar = self.scalars.as_ref().and_then(|s| s.species_molar_factor());
         // the local pressure of the all-speed form (step 33)
         let factor = self.compressible_pressure_factor(&t)?;
+        // the molar mass of the species' face composition (stage AS8c),
+        // in a time step with the directions of the fluxes at the step
+        // start
+        let ratios = match (
+            self.density.as_deref(),
+            self.grid.is_none() && self.frames.is_none(),
+            self.scalars.as_mut(),
+        ) {
+            (Some(d), true, Some(sc)) => {
+                sc.species_face_molar(self.dev.as_mut(), self.f.mass_flux, d.step_flux.as_deref())?
+            }
+            _ => None,
+        };
         {
             let d = self.density.as_deref_mut().expect("density");
             if molar.is_some() {
@@ -3355,10 +3550,34 @@ impl Flow {
             }
             d.refresh(&t, &tb);
         }
+        // a species mixture (stage AS8c): the density of an interior face
+        // is the molar concentration p/(R T) of its cells, interpolated,
+        // times the molar mass of the composition the species convect
+        // through it, so that the mass the continuity moves and the mass
+        // of the species agree (an interpolated density made a hydrogen–air
+        // contact at one pressure and temperature wiggle by ±1.7 % in
+        // pressure and ±15 % in velocity in the all-speed form, and the
+        // cells of a contact carried at 10 m/s in the low-Mach form
+        // between 9.1 and 13.1 m/s). The same as before where the
+        // composition is uniform; a deforming mesh and rotating frames keep
+        // the interpolated one
+        if let Some(r) = ratios {
+            let d = self.density.as_deref_mut().expect("density");
+            let disc = &self.disc;
+            for (f, r) in r.iter().enumerate().take(disc.n_interior) {
+                if *r == [1.0, 1.0] {
+                    continue;
+                }
+                let (o, n) = (disc.owner[f] as usize, disc.neighbour[f] as usize);
+                let w = disc.weight[f];
+                d.rho_face[f] = w * d.rho[o] * r[0] + (1.0 - w) * d.rho[n] * r[1];
+            }
+        }
         // the all-speed form above Mach 0.9 (step 33, stage AS3): the
         // density of those faces is upwind-biased
         let upwind = self.compressible_face_density()?;
         self.compressible_mass_inlets()?;
+        self.density_mass_inlets()?;
         let d = self.density.as_deref_mut().expect("density");
         if let Some(rf) = upwind {
             d.rho_face = rf;
@@ -3419,7 +3638,10 @@ impl Flow {
         };
         // the vapour of an evaporating spray (SP4): the continuity rows
         // hold V ∂ρ/∂t − S_m
-        for rows in [&self.spray_mass, &self.fog_mass].into_iter().flatten() {
+        for rows in [&self.spray_mass, &self.fog_mass, &self.volume_mass]
+            .into_iter()
+            .flatten()
+        {
             let v = src.get_or_insert_with(|| vec![0.0; d.rho.len()]);
             for &(c, m) in rows {
                 v[c as usize] -= m;
@@ -3442,7 +3664,10 @@ impl Flow {
         let drho_dt: Vec<f64> = ledger_rate
             .or_else(|| {
                 src.filter(|_| self.density_time.is_some()).map(|mut s| {
-                    for rows in [&self.spray_mass, &self.fog_mass].into_iter().flatten() {
+                    for rows in [&self.spray_mass, &self.fog_mass, &self.volume_mass]
+                        .into_iter()
+                        .flatten()
+                    {
                         for &(c, m) in rows {
                             s[c as usize] += m;
                         }
@@ -3475,6 +3700,10 @@ impl Flow {
                 }));
             }
         } else if let Some(s) = self.scalars.as_mut() {
+            // the passive scalars diffuse with ρ_f Γ (step 35, BFB-1a)
+            if let Some(rv) = self.phys.rho_var.as_deref() {
+                s.set_passive_density(self.dev.as_mut(), &rv.1)?;
+            }
             s.set_energy_density(Some(crate::scalar::VarRho {
                 rho,
                 drho_dt,
@@ -3514,6 +3743,20 @@ impl Flow {
         }
     }
 
+    /// Sets or clears the net mass of the volume sources (step 35, BFB-4a):
+    /// per cell (cell, kg/s), a source of the continuity.
+    pub(crate) fn set_volume_mass(&mut self, rows: Option<Vec<(u32, f64)>>) -> Result<()> {
+        let had = self.volume_mass.is_some();
+        self.volume_mass = rows;
+        if self.density.is_some() {
+            self.refresh_density()
+        } else if self.volume_mass.is_some() || had {
+            self.upload_spray_mass()
+        } else {
+            Ok(())
+        }
+    }
+
     /// The continuity source −S_m of a spray with a constant density.
     fn upload_spray_mass(&mut self) -> Result<()> {
         // (a volume-of-fluid case keeps the continuity source of its phase
@@ -3521,7 +3764,7 @@ impl Flow {
         if self.vof.is_some() {
             return Ok(());
         }
-        if self.spray_mass.is_none() && self.fog_mass.is_none() {
+        if self.spray_mass.is_none() && self.fog_mass.is_none() && self.volume_mass.is_none() {
             if self.density_source.is_some() && self.density.is_none() {
                 self.dev.set_variable_density(None, None, None)?;
                 self.density_source = None;
@@ -3529,7 +3772,10 @@ impl Flow {
             return Ok(());
         }
         let mut v = vec![0.0; self.disc.n_cells];
-        for rows in [&self.spray_mass, &self.fog_mass].into_iter().flatten() {
+        for rows in [&self.spray_mass, &self.fog_mass, &self.volume_mass]
+            .into_iter()
+            .flatten()
+        {
             for &(c, m) in rows {
                 v[c as usize] -= m;
             }
@@ -3825,6 +4071,13 @@ impl Flow {
             return Ok(());
         };
         d.start_step();
+        // a species mixture (stage AS8c): the direction of the face
+        // composition for the step
+        d.step_flux = if self.scalars.as_ref().and_then(|s| s.species()).is_some() {
+            Some(self.dev.download(self.f.mass_flux)?)
+        } else {
+            None
+        };
         self.density_time = Some((a, dt));
         self.compressible_step_start()?;
         self.refresh_density()
@@ -4032,8 +4285,25 @@ impl Flow {
             sc.set_shock_faces(shock);
             sc.set_capacity_ratio(capacity);
         }
+        // the species rows store ρY conservatively with a variable
+        // density (stage AS7, the low-Mach forms since stage AS8c)
+        if self.density.is_some() {
+            let r = self.species_storage_rates();
+            if let Some(sc) = self.scalars.as_mut() {
+                sc.set_species_storage(r);
+            }
+        }
+        // the mass fractions' part of the shock flux (stage AS7)
+        if self.compressible.is_some() {
+            let k = self.compressible_shock_mass();
+            if let Some(sc) = self.scalars.as_mut() {
+                sc.set_shock_mass(k);
+            }
+        }
         // the moist porous matrices: their rates at the iterate
         crate::moisture::prepare(self, step)?;
+        // the species and scalars the volume sources put in (BFB-4a)
+        crate::sources::prepare(self)?;
         let Some(sc) = self.scalars.as_mut() else {
             return Ok(());
         };

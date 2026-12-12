@@ -219,6 +219,43 @@ pub fn flow_fields(
     let nc = mesh.n_cells;
     let mut rep = Vec::new();
     let mut fixed_p = vec![false; nc];
+    // the case-wide start values as expressions (step 33, stage AS9a): on
+    // every flow cell, before the region tables
+    let i = &case.initial;
+    if i.velocity.iter().any(crate::expr::Scalar::is_expr) {
+        let vv = crate::expr::vector_value(&i.velocity, env, Vars::SPACE, "initial.velocity")?;
+        for (c, &x) in geo.cell_centroid.iter().enumerate().take(nc) {
+            u.set(c, [vv[0].at(x, 0.0), vv[1].at(x, 0.0), vv[2].at(x, 0.0)]);
+        }
+        rep.push(StartValue {
+            scope: "case".into(),
+            quantity: "velocity".into(),
+            value: format!(
+                "({}, {}, {})",
+                describe(&i.velocity[0]),
+                describe(&i.velocity[1]),
+                describe(&i.velocity[2])
+            ),
+            source: "given".into(),
+        });
+    }
+    if i.pressure.is_expr() && !reference {
+        let pv = crate::expr::value(&i.pressure, env, Vars::SPACE, "initial.pressure")?;
+        for (c, pc) in p.iter_mut().enumerate().take(nc) {
+            *pc = pv.at(geo.cell_centroid[c], 0.0);
+            fixed_p[c] = true;
+        }
+        rep.push(StartValue {
+            scope: "case".into(),
+            quantity: if case.pressure_frame.as_deref().is_some_and(|f| f.absolute()) {
+                "pressure (p - p_op of its part)".into()
+            } else {
+                "pressure".into()
+            },
+            value: describe(&i.pressure),
+            source: "given".into(),
+        });
+    }
     // the region tables
     for (name, r) in &case.regions {
         let Some(i) = &r.initial else { continue };
@@ -853,8 +890,8 @@ type = "symmetry"
             c,
             &mesh,
             &geo,
-            c.initial.velocity,
-            c.initial.pressure,
+            c.initial.uniform_velocity(),
+            c.initial.uniform_pressure(),
             false,
         )
         .unwrap()

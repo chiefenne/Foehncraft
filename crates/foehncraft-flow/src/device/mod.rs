@@ -204,6 +204,9 @@ pub struct TimeTerms {
     pub a: [f64; 3],
     /// Δt.
     pub dt: f64,
+    /// 1/Δτ_P per cell in place of `dt`: the pseudo-time step of each cell
+    /// of a steady all-speed run (step 33, stage AS9a).
+    pub inv_dt: Option<Buf>,
     /// uⁿ.
     pub u_old: Buf3,
     /// uⁿ⁻¹ (used when `a[2]` is not zero).
@@ -777,12 +780,20 @@ pub struct EliminatePhase {
     pub alpha: Buf,
     /// K_k V per cell.
     pub kv: Buf,
+    /// The coupling of the time terms per cell, the virtual mass
+    /// C_VM ρ_l α_l α_k V/Δt (MP5a fix); `None`: none. It couples the
+    /// velocities and the coefficients d, d^s, d^C with the drag (d^s
+    /// carries the added inertia, `twofluid::momentum`).
+    pub kv_time: Option<Buf>,
     /// The diagonals of the phase's rows.
     pub diag: Buf3,
     /// The solved velocity of the phase (in and out).
     pub u: Buf3,
     /// d, d^s, d^C of the phase (in and out).
     pub d: [Buf; 3],
+    /// The velocity of the phase in the sources of the other dispersed
+    /// phases' rows (MP5e; with [`EliminateBufs::pairs`]).
+    pub u_lag: Option<Buf3>,
 }
 
 /// The buffers of [`FlowDevice::two_fluid_eliminate`].
@@ -798,6 +809,67 @@ pub struct EliminateBufs {
     pub ul_lag: Buf3,
     /// d, d^s, d^C of the liquid (in and out).
     pub d_l: [Buf; 3],
+    /// K V per cell of each pair of dispersed phases
+    /// (`foehncraft_kernels::twofluid::pair_index`; MP5e): the N × N solve
+    /// of `foehncraft_kernels::twofluid::eliminate_full`. Empty: the
+    /// arrowhead of drag with the liquid only.
+    pub pairs: Vec<Buf>,
+}
+
+/// The buffers of [`FlowDevice::two_fluid_blend`] (MP5e).
+#[derive(Clone, Debug)]
+pub struct BlendBufs {
+    /// α_k per cell of the dispersed phases.
+    pub alpha: Vec<Buf>,
+    /// The velocities of the dispersed phases.
+    pub u: Vec<Buf3>,
+    /// The constants of each dispersed phase.
+    pub k: Vec<foehncraft_kernels::twofluid::Constants<f64>>,
+    /// The fraction from which a phase starts to be continuous.
+    pub start: f64,
+    /// The fraction from which a phase is fully continuous.
+    pub full: f64,
+    /// The share of each dispersed phase per cell (out).
+    pub share: Vec<Buf>,
+    /// The share of the liquid per cell (out).
+    pub share_l: Buf,
+    /// K V of each pair of dispersed phases per cell (out; empty: not
+    /// wanted).
+    pub pairs: Vec<Buf>,
+}
+
+/// The buffers of one dispersed phase of
+/// [`FlowDevice::two_fluid_transport`].
+#[derive(Clone, Copy, Debug)]
+pub struct TransportPhase {
+    /// α_k per cell.
+    pub alpha: Buf,
+    /// ∇α_k per cell.
+    pub grad: Buf3,
+    /// α_k of the inflow per boundary face.
+    pub alpha_b: Buf,
+    /// The mass flux of the phase per face.
+    pub mass: Buf,
+    /// ρ_k.
+    pub rho: f64,
+    /// The volume flux of the fraction per face (out).
+    pub out: Buf,
+}
+
+/// The buffers of [`FlowDevice::two_fluid_transport`].
+#[derive(Clone, Debug)]
+pub struct TransportBufs {
+    /// The dispersed phases (1 to `foehncraft_kernels::twofluid::MAX_DISP`).
+    pub phases: Vec<TransportPhase>,
+    /// The mass flux of the liquid per face.
+    pub mass_l: Buf,
+    /// ρ_l.
+    pub rho_l: f64,
+    /// The mixture volume flux per face.
+    pub mix: Buf,
+    /// The face scheme (`foehncraft_kernels::twofluid::TRANSPORT_VAN_LEER`
+    /// …).
+    pub scheme: u32,
 }
 
 /// The two-fluid operations (L3, stage MP3): which body of
@@ -870,6 +942,11 @@ pub struct TwoFluidBufs {
     pub td: Option<Buf>,
     /// The bubble diameter per cell (MP4; `None`: the constant d).
     pub diam: Option<Buf>,
+    /// The continuity share of the liquid per cell (MP5e; `None`: no
+    /// blending).
+    pub share_l: Option<Buf>,
+    /// The continuity share of the dispersed phase per cell (MP5e).
+    pub share_g: Option<Buf>,
 }
 
 /// The boiling operations (L3, stage MP4): which body of
@@ -922,6 +999,155 @@ pub struct BoilingBufs {
     pub cap_l: Buf,
     pub cap_g: Buf,
     pub src: Buf,
+}
+
+/// The operations of the full enthalpy of the two-fluid model (L3, stage
+/// MP5c): which entry of `foehncraft_kernels::entry` [`FlowDevice::two_fluid_energy`]
+/// runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnergyOp {
+    /// Per cell: ρ of the phase → `rho` (and ψ → `psi` when given) from
+    /// `p`, `p_base`, `t`.
+    Density,
+    /// Per cell: α ψ V/(ρ Δt) added to the diagonal of the pressure matrix
+    /// `val`, from `alpha`, `psi`, `rho`.
+    Storage,
+    /// Per cell: the volume source → `dalpha`, and `src` −= V S, from
+    /// `alpha`, `alpha_f`, `mass`, `rho`, `rho_old`.
+    Volume,
+    /// Per face: the heat-capacity flux → `conv` from `alpha_f`, `mass`,
+    /// `rho`.
+    Faces,
+    /// Per cell: the capacity and the sources → `cap`, `su`, `sp` from
+    /// `alpha`, `rho`, `q_wall` and `qsu`, `qsp` (optional).
+    Capacity,
+    /// Per cell: the phase change of the vapour (the phase of the
+    /// operation) → `alpha_out`, `gamma`, `qsu`, `qsp`, `qsu_l`, `qsp_l`,
+    /// and `src` −= V Γ (1/ρ_g − 1/ρ_l), from `p`, `p_base`, `alpha`, `t`,
+    /// `t_l`, `rho`, `rho_l`, `u_l` and `u_d` (one: the vapour's).
+    Change,
+    /// Per cell: the implicit heat exchange of all dispersed phases with
+    /// the liquid, the temperatures `t_l`, `t_d` in place, from `cap_l`,
+    /// `rho_l`, `u_l`, `cap_d`, `alpha_d`, `u_d`.
+    Exchange,
+}
+
+/// The buffers of [`FlowDevice::two_fluid_energy`]: those of the
+/// operation must be given.
+#[derive(Debug, Clone, Default)]
+#[allow(missing_docs)]
+pub struct EnergyBufs {
+    pub p: Option<Buf>,
+    pub p_base: Option<Buf>,
+    pub t: Option<Buf>,
+    pub alpha: Option<Buf>,
+    pub alpha_f: Option<Buf>,
+    pub mass: Option<Buf>,
+    pub rho: Option<Buf>,
+    pub rho_old: Option<Buf>,
+    pub psi: Option<Buf>,
+    pub val: Option<Buf>,
+    pub q_wall: Option<Buf>,
+    pub conv: Option<Buf>,
+    pub dalpha: Option<Buf>,
+    pub src: Option<Buf>,
+    pub su: Option<Buf>,
+    pub sp: Option<Buf>,
+    pub cap: Option<Buf>,
+    pub qsu: Option<Buf>,
+    pub qsp: Option<Buf>,
+    pub qsu_l: Option<Buf>,
+    pub qsp_l: Option<Buf>,
+    pub gamma: Option<Buf>,
+    pub alpha_out: Option<Buf>,
+    pub t_l: Option<Buf>,
+    pub cap_l: Option<Buf>,
+    pub rho_l: Option<Buf>,
+    pub u_l: Option<Buf3>,
+    /// Per dispersed phase: temperature, capacity, fraction, velocity.
+    pub t_d: Vec<Buf>,
+    pub cap_d: Vec<Buf>,
+    pub alpha_d: Vec<Buf>,
+    pub u_d: Vec<Buf3>,
+}
+
+/// The operations of cavitation in the two-fluid model (step 36, CV1):
+/// which entry [`FlowDevice::two_fluid_cavitation`] runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CavitationOp {
+    /// Per cell: Γ → `gamma`, Δt Γ/ρ_v → `dalpha`, the diagonal → `diag`,
+    /// the diameter → `diam`, the heat sources → `qsu`, `qsp`, `qsu_l`,
+    /// `qsp_l`, and `src` −= V Γ (1/ρ_v − 1/ρ_l), from `p`, `p_base`,
+    /// `alpha`, `alpha_l`, `t`, `t_l`, `rho`, `rho_l`, `number`.
+    Rate,
+    /// Per cell: `diag` added to the diagonal of the pressure matrix `val`.
+    Diagonal,
+    /// Per cell: the bubble size → `diam` and the number density after
+    /// break-up, `number` in place, from `alpha`.
+    Size,
+    /// Per cell: one explicit upwind sub-step of the number density →
+    /// `number_new` from `number`, the face flux `flux` and the boundary
+    /// values `inflow`, over `dt` of the constants.
+    Number,
+}
+
+/// The buffers of [`FlowDevice::two_fluid_cavitation`]: those of the
+/// operation must be given.
+#[derive(Debug, Clone, Default)]
+#[allow(missing_docs)]
+pub struct CavitationBufs {
+    pub p: Option<Buf>,
+    pub p_base: Option<Buf>,
+    pub alpha: Option<Buf>,
+    pub alpha_l: Option<Buf>,
+    pub t: Option<Buf>,
+    pub t_l: Option<Buf>,
+    pub rho: Option<Buf>,
+    pub rho_l: Option<Buf>,
+    pub number: Option<Buf>,
+    pub flux: Option<Buf>,
+    pub inflow: Option<Buf>,
+    pub number_new: Option<Buf>,
+    pub val: Option<Buf>,
+    pub gamma: Option<Buf>,
+    pub dalpha: Option<Buf>,
+    pub diag: Option<Buf>,
+    pub diam: Option<Buf>,
+    pub src: Option<Buf>,
+    pub qsu: Option<Buf>,
+    pub qsp: Option<Buf>,
+    pub qsu_l: Option<Buf>,
+    pub qsp_l: Option<Buf>,
+}
+
+/// The constants of [`FlowDevice::two_fluid_cavitation`].
+#[derive(Debug, Clone, Default)]
+pub struct CavitationConsts {
+    /// The time step (s).
+    pub dt: f64,
+    /// The settings of cavitation.
+    pub cav: foehncraft_kernels::cavitation::CavitationConst,
+    /// The liquid and the vapour phase.
+    pub liquid: foehncraft_kernels::twofluid_energy::PhaseConst,
+    /// See `liquid`.
+    pub phase: foehncraft_kernels::twofluid_energy::PhaseConst,
+}
+
+/// The constants of [`FlowDevice::two_fluid_energy`].
+#[derive(Debug, Clone, Default)]
+pub struct EnergyConsts {
+    /// The time step (s).
+    pub dt: f64,
+    /// The residual fraction of the heat capacities.
+    pub alpha_min: f64,
+    /// The phase of the operation.
+    pub phase: foehncraft_kernels::twofluid_energy::PhaseConst,
+    /// The liquid.
+    pub liquid: foehncraft_kernels::twofluid_energy::PhaseConst,
+    /// Each dispersed phase.
+    pub disp: Vec<foehncraft_kernels::twofluid_energy::PhaseConst>,
+    /// The dispersed phase of the phase change.
+    pub pc: Option<usize>,
 }
 
 /// The device buffers that the momentum, flux and pressure operations read
@@ -1013,11 +1239,13 @@ pub trait FlowDevice {
     /// out = ρ V max(inv_dt, factor · num/den) per cell: the pseudo-time
     /// coefficient of a scalar row with the step min(Δτ_max, T/factor)
     /// ([`foehncraft_kernels::scalar::pseudo_coefficient`]; `num`, `den`
-    /// absent: 1).
+    /// absent: 1). `cells`: 1/Δτ_max per cell in place of `inv_dt` (the
+    /// step per cell of a steady all-speed run, stage AS9a).
     fn pseudo_coefficient(
         &mut self,
         out: Buf,
         inv_dt: f64,
+        cells: Option<Buf>,
         factor: f64,
         num: Option<Buf>,
         den: Option<Buf>,
@@ -1163,6 +1391,16 @@ pub trait FlowDevice {
     /// phase coefficients D out, see
     /// `foehncraft_kernels::twofluid::eliminate_d_many`).
     fn two_fluid_eliminate(&mut self, b: &EliminateBufs) -> Result<()>;
+    /// The continuity shares of all phases per cell and the drag K V of
+    /// each pair of dispersed phases (MP5e,
+    /// `foehncraft_kernels::twofluid::blend_shares`,
+    /// `foehncraft_kernels::twofluid::pair_drag`).
+    fn two_fluid_blend(&mut self, b: &BlendBufs) -> Result<()>;
+    /// The volume fluxes of the fractions of all dispersed phases per face
+    /// in the mixture form (MP5a,
+    /// `foehncraft_kernels::twofluid::transport_interior`): the fractions
+    /// of all phases keep the sum 1.
+    fn two_fluid_transport(&mut self, b: &TransportBufs) -> Result<()>;
     /// The heated wall faces of the boiling (MP4): per slot its near-wall
     /// cell, area (m²), cell-centre wall distance (m) and heat flux (W/m²);
     /// the near-wall cells (ascending) with the start of their slots.
@@ -1183,6 +1421,15 @@ pub trait FlowDevice {
         b: &BoilingBufs,
         kc: &foehncraft_kernels::boiling::Constants<f64>,
         dt: f64,
+    ) -> Result<()>;
+    /// One operation of the full enthalpy of the two-fluid model (MP5c).
+    fn two_fluid_energy(&mut self, op: EnergyOp, b: &EnergyBufs, k: &EnergyConsts) -> Result<()>;
+    /// One operation of cavitation in the two-fluid model (step 36, CV1).
+    fn two_fluid_cavitation(
+        &mut self,
+        op: CavitationOp,
+        b: &CavitationBufs,
+        k: &CavitationConsts,
     ) -> Result<()>;
     /// The continuity source of the pressure rows per cell (m³/s, −the
     /// volume made; MP4), `None`: none.

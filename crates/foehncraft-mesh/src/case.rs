@@ -73,6 +73,13 @@ pub struct MeshSection {
     /// into one layer, in the units of the file (before `scale`); default the
     /// median edge length of the 2D cells.
     pub thickness: Option<f64>,
+    /// Revolve the mesh of a file, one cell layer in z with y ≥ 0 the
+    /// radius (a 2D SU2 file extruded by `thickness`), by this angle in
+    /// degrees about the x axis into an axisymmetric wedge, as
+    /// `[mesh.generate] wedge` does (D3, D29): `zmin` and `zmax` become the
+    /// wedge planes, a boundary on the axis disappears (stage H5, D469).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wedge: Option<f64>,
     /// Join coincident nodes of a multi-zone file (SU2 with `NZONE` > 1, CGNS
     /// with several zones). Off: the zones are kept apart, each a cell zone,
     /// and the interface is two boundaries, as `[[sliding]]` wants it. On:
@@ -107,6 +114,7 @@ impl Default for MeshSection {
             file: None,
             format: None,
             thickness: None,
+            wedge: None,
             merge_nodes: false,
             scale: 1.0,
             generate: None,
@@ -335,7 +343,12 @@ pub fn build_mesh(case: &MeshSection) -> Result<(Mesh, String, Vec<String>)> {
                     *p = p.map(|x| x * case.scale);
                 }
             }
-            (mesh, format!("{} ({})", f.display(), g.format), g.warnings)
+            let mut source = format!("{} ({})", f.display(), g.format);
+            if let Some(a) = case.wedge {
+                mesh = crate::wedge::revolve(&mesh, a).map_err(anyhow::Error::msg)?;
+                source += &format!(", revolved by {a} degrees about the x axis");
+            }
+            (mesh, source, g.warnings)
         }
         (None, Some(spec)) => {
             let mesh = spec.generate().map_err(anyhow::Error::msg)?;

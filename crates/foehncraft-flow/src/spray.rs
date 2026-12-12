@@ -1501,11 +1501,19 @@ impl crate::simplec::Flow {
     /// just assembled (relaxation `alpha`), as the porous sink does: β on
     /// the diagonal of each component (Patankar 1980), E + β u* on the
     /// right-hand side, and β to D, D^s and D^C of the pressure correction.
+    ///
+    /// The momentum rows of the volume sources (step 35, BFB-4a) take the
+    /// same path.
     pub(crate) fn add_spray_momentum(&mut self, alpha: f64, theta: f64) -> Result<()> {
-        let Some(src) = self.spray_momentum.as_ref() else {
-            return Ok(());
-        };
-        if src.cells.is_empty() {
+        // (the volume sources marked: their explicit rows leave D alone)
+        let srcs: Vec<(&MomentumSource, bool)> = [
+            (self.spray_momentum.as_ref(), false),
+            (self.volume_momentum.as_ref(), true),
+        ]
+        .into_iter()
+        .filter_map(|(s, v)| s.filter(|s| !s.cells.is_empty()).map(|s| (s, v)))
+        .collect();
+        if srcs.is_empty() {
             return Ok(());
         }
         let (f, w) = (self.f, self.w);
@@ -1530,17 +1538,26 @@ impl crate::simplec::Flow {
         let mut ds = self.dev.download(w.ds)?;
         let mut dc = self.dev.download(w.dc)?;
         let vol = &self.disc.cell_volume;
-        for (j, &c) in src.cells.iter().enumerate() {
-            let c = c as usize;
-            let b = src.beta[j];
-            for i in 0..3 {
-                diag[i][c] += b / alpha;
-                rhs[i][c] += src.e[j][i] + b * src.ustar[j][i] + (b / alpha - b) * u[i][c];
+        for (src, volume) in srcs {
+            for (j, &c) in src.cells.iter().enumerate() {
+                let c = c as usize;
+                let b = src.beta[j];
+                if volume && b == 0.0 {
+                    // an explicit force alone (D, D^s, D^C unchanged)
+                    for (r, e) in rhs.iter_mut().zip(src.e[j]) {
+                        r[c] += e;
+                    }
+                    continue;
+                }
+                for i in 0..3 {
+                    diag[i][c] += b / alpha;
+                    rhs[i][c] += src.e[j][i] + b * src.ustar[j][i] + (b / alpha - b) * u[i][c];
+                }
+                let add = b / (alpha * vol[c]);
+                d[c] = 1.0 / (1.0 / d[c] + add);
+                dc[c] = 1.0 / (1.0 / dc[c] + add);
+                ds[c] = 1.0 / (1.0 / ds[c] + add / theta);
             }
-            let add = b / (alpha * vol[c]);
-            d[c] = 1.0 / (1.0 / d[c] + add);
-            dc[c] = 1.0 / (1.0 / dc[c] + add);
-            ds[c] = 1.0 / (1.0 / ds[c] + add / theta);
         }
         for (b, x) in w.diag.all().into_iter().zip(&diag) {
             self.dev.upload(b, x)?;

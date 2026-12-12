@@ -1,0 +1,32 @@
+# The diffusion flamelet table of the DLR H3 fuel with nitrogen chemistry
+# (stage H4): the table of stage H2 (counterflow flamelets of 50 % H2 and
+# 50 % N2 by volume against air, 300 K, unity Lewis number, C = Y_H2O,
+# beta PDFs) with the Lund hydrogen-ammonia mechanism konnov-nh3 (35
+# species, the thermal, N2O and NNH routes of NO and the chemistry of
+# fuel nitrogen), and the production and the destruction of NO at every
+# node for the transport equation of NO in the flow
+# (`transported_species`; Ihme & Pitsch 2008).
+#
+#   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_hydrogen_nitrogen_nox_konnov.toml
+#
+# Writes output/table_hydrogen_nitrogen_nox_konnov/table.json and
+# table.bin, which examples/cases/flow/jet_flame_hydrogen_nox_table.toml
+# reads. NO is slow: in a flamelet at a strain rate of 10 1/s it keeps
+# forming in the hot burnt gas, so the flamelets' NO (read straight from
+# the table) is that of a gas that has stayed in the flame for the
+# flamelet's own residence time, and not the flow's.
+
+[table]
+mechanism = "konnov-nh3"
+kind = "diffusion"
+fuel = { H2 = 0.5, N2 = 0.5 }
+oxidiser = { O2 = 0.21, N2 = 0.79 }
+fuel_temperature = 300.0
+oxidiser_temperature = 300.0
+progress_variable = { H2O = 1.0 }
+strain_rates = [10.0, 100.0, 1000.0, 3000.0, 6000.0, 10000.0, 20000.0]
+width = 0.05
+transport = "unity-lewis"
+mixture_fraction_segregation = [0.0, 0.01, 0.03, 0.1, 0.3, 1.0]
+progress_segregation = [0.0, 0.1, 0.4, 1.0]
+transported_species = ["NO"]

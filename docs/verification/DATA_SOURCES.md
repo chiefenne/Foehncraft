@@ -671,6 +671,44 @@ Published reference values, quoted by the test
   the same equation of state (`tools/plot/real_gas_exact.py`), not
   against data.
 
+## 3p. Hydrogen and ammonia chemistry and flame speeds (stage H0, D431, D432)
+
+### 3p.1 The Lund NH₃ model (mechanism data, shipped)
+
+- Citation: U. P. Padhi, A. A. Konnov, *A detailed chemical kinetic model of
+  NH3 combustion*, Zenodo (2026).
+- DOI: 10.5281/zenodo.19725531 (**verified**: the Zenodo record carries this
+  DOI and the licence CC BY 4.0).
+- What is in the repository: the mechanism, thermo and transport data,
+  converted from CHEMKIN to the YAML format of D103 as the built-in
+  mechanisms `konnov-h2` and `konnov-nh3`
+  (`crates/foehncraft-flow/data/mechanisms/`), with the citation, the licence
+  link and the changes in the head of each file: the excited species and He
+  left out with their reactions and efficiencies, the photon of the
+  light-emitting reactions removed; no rate, thermo or transport number
+  changed. Written by `tools/data/konnov_mechanisms.py` from the Zenodo files.
+  CC BY 4.0 allows the redistribution with attribution.
+
+### 3p.2 Burning velocity of stoichiometric hydrogen and air
+
+- Source: the experimental target `fls_H2_1_5` of FFCM-2 (Stanford, H. Wang
+  and co-workers), https://web.stanford.edu/group/haiwanglab/FFCM2/docs/ValidationPages/fls_H2_1_5/
+  (**verified**, 2026-12-08): 29.59 % H₂, 14.79 % O₂, 55.62 % N₂, 298 K,
+  1 atm, 211.17 ± 10.99 cm/s, the mean of the measurements of Tse, Zhu &
+  Law (2000), Aung, Hassan & Faeth (1997), Vagelopoulos, Egolfopoulos & Law
+  (1994), Tang et al. (2008), Hu et al. (2009), Bradley et al. (2007),
+  Lamoureux, Djebaïli-Chaumeix & Paillard (2003), Taylor (1991) and Huang et
+  al. (2006), as listed there.
+- Quantities used: the value and its uncertainty, as the band of
+  `examples/cases/flow/flame_hydrogen_air_konnov.toml`. The pages are
+  copyright Stanford: only the two numbers are used, no files or figures.
+
+### 3p.3 Adiabatic flame temperature of stoichiometric hydrogen and air
+
+- Source: I. Glassman, R. A. Yetter, *Combustion*, 4th ed., Academic Press
+  (2008): 2400 K at 298 K and 1 atm (**to verify** the table against the
+  book; the test band is ± 25 K).
+
 ## 4. Rules for adding an entry
 
 1. A value goes into the repository only when a test or a validation page

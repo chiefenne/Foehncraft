@@ -10,12 +10,12 @@
 
 ---
 
-> **Status: release 2.0.0.** Incompressible, low-Mach and all-speed compressible flow, laminar and
+> **Status: release 2.1.0.** Incompressible, low-Mach and all-speed compressible flow, laminar and
 > RANS, the energy equation, conjugate heat transfer with several fluids and
-> solids, buoyancy and rotating machinery, on CPUs and NVIDIA GPUs and on
+> solids, buoyancy and rotating machinery, on CPUs and GPUs and on
 > several MPI ranks, with the first multiphysics modules: Lagrangian sprays,
-> species and laminar and turbulent reacting flows, fog in the gas, heat pipes, water and steam with boiler circuits,
-> Monte Carlo radiation, two fluids by the volume of fluid and the two-fluid model, porous regions,
+> species and laminar and turbulent reacting flows (hydrogen flames, solid fuel furnaces), fog in the gas, heat pipes, water and steam with boiler circuits,
+> Monte Carlo radiation, two fluids by the volume of fluid and the two-fluid model with cavitation, porous regions,
 > deforming meshes, a structural solver, immersed walls and topology optimisation of them. The stage plan
 > and every decision are in [docs/requirements.md](docs/requirements.md);
 > [What works today](docs/features.md) lists what is on `main` now and the
@@ -38,6 +38,9 @@
 
 <table>
   <tr>
+    <td colspan="3"><a href="docs/gallery/energy.md#start-from-coarse"><img src="assets/readme/hero_afterburner_plume.jpg" alt="The exhaust plume of an afterburner nozzle at Mach 2 on a black background, coloured by the gas temperature on an inferno scale: the hot jet enters from the left, oblique shocks from the nozzle lip cross in a bright X near the exit and form a chain of diamonds, the core cools behind them and heats again in a bright red shock cell half way along, and the plume widens to the right into dark purple mixing layers" width="900" height="386"></a></td>
+  </tr>
+  <tr>
     <td colspan="3"><a href="docs/gallery/energy.md#laptop-heat-pipe"><img src="assets/readme/hero_heat_pipe.jpg" alt="Cutaway of a flattened copper heat pipe above two chips and a fin stack: the far half shows the wick surface, red where water evaporates over the chips and blue where the vapour condenses over the fins; the near half shows the liquid pressure in the wick with white arrows of the liquid flowing back; stream lines of the vapour run from the chips to the cold end" width="900" height="506"></a></td>
   </tr>
   <tr>
@@ -58,7 +61,10 @@
   </tr>
 </table>
 
-<sub>Real results of Foehncraft, each linked to its entry: a flattened laptop
+<sub>Real results of Foehncraft, each linked to its entry: the plume of an
+afterburner nozzle at Mach 2 with its shock cells (all-speed compressible
+flow with k-ω SST on 171 400 cells, started from a coarser run, rendered
+with MurmelCraft); a flattened laptop
 heat pipe with evaporation, condensation and the liquid in the wick; a shell
 and tube heat exchanger cut open; water boiling in a heated tube against
 Bartolomei et al. (two-fluid model with wall boiling); the tip vortices of a
@@ -121,10 +127,10 @@ slips and the refusals of the action table:
 
 - **Meshes.** Polyhedral cells in 2D and 3D, read from Gmsh, SU2, CGNS, OpenFOAM, Fluent `.msh`, VTK and VTKHDF.
 - **Flow.** Steady and transient; SIMPLEC, PISO and a coupled solver; RANS from k-ω SST to k-ε-ζ-f₀, with model-correction fields (production multiplier and sources) for learned or inferred corrections.
-- **Heat.** The energy equation, conjugate heat transfer with several fluids and solids (also as one periodic module of a long exchanger), heat pipes with a wick and evaporation and condensation at its surface, buoyancy, low-Mach density, all-speed compressible flow in its first stages (a laminar ideal or real gas with the conservative total energy: sound waves, compression heating, gas films, total-state inlets, supersonic outlets and non-reflecting ends, a nozzle with a normal shock up to Mach 3.3, a shock flux that takes the ringing out of shocks, shock tubes against the exact Riemann solution, a supersonic inflow with a wedge and an expansion corner at Mach 2 against the oblique shock and the Prandtl–Meyer fan, deforming meshes with pistons that drive a shock and an expansion wave against their exact solutions and the work of the moving wall in the first law, a restart that continues bit for bit, a vessel that empties through a choked nozzle on its exact law, runs on several ranks byte for byte as one rank, and a real gas with the cubic equations of Peng–Robinson and Soave–Redlich–Kwong, carbon dioxide at 100 bar in a shock tube and a nozzle against the exact solutions of its equation, pressure solves whose preconditioner and iterations the solver chooses itself, and the GPU backends on one rank; step 33), Monte Carlo radiation, also across the gas gaps of a conjugate case with its cost held by a target error and of H₂O/CO₂ flue gas by the weighted sum of grey gases, and an offline line-by-line reference of gas spectra (HITRAN/HITEMP lists, exact slab, spectral Monte Carlo, k-distribution tables, FSCK slab, own WSGG fit, SLW slab and ALBDF tables, FSCK and SLW look-up tables over temperature and mole fractions, multi-group FSCK for hot gas in front of cold gas, which the gas of a conjugate case can radiate by; tables of real flue gas built from HITEMP ship with the examples).
-- **More physics.** Rotating machinery (moving frame, sliding mesh), Lagrangian sprays with evaporation and condensation (water and fuel liquids, 1/3-rule film, high-pressure droplet surface), breakup and drop collisions, fog that nucleates in a supersaturated gas (moments of the droplet sizes, QMOM), multi-hole injectors described by their mounting and holes and drawn as standard or own tips, species and reacting flows (laminar, and turbulent with the eddy dissipation concept or model), water and steam (IAPWS-IF97) with boiler tube circuits coupled to the walls of a 3D flow, two fluids by the volume of fluid with evaporation and film boiling, dispersed bubbles by the two-fluid (Euler–Euler) model with any number of dispersed phases (sizes, air and steam, oil) and subcooled wall boiling (Kurul & Podowski, liquid and vapour temperatures), wet solid particles (sugar crystals and sugar-solution droplets drying in flash and spray dryers, stickiness and wall deposits), porous regions (with moist beds dried by humid air: sugar silos and batch dryers), immersed bodies (penalised or cut out of the mesh, primitive shapes and STL surfaces, wall functions on cut walls, conjugate heat transfer through cut cells, inlets and turning walls on cut bodies, near-body refinement with hanging-node faces), deforming meshes (by an expression, or by a motion bundle of the mesher for engine in-cylinder flow, with a conservative hand-over of the solution between its epoch meshes where cell layers change, and a replay tool that checks a bundle without flow), linear structures.
-- **Balances.** Every run books mass, kinetic and thermal energy per boundary, region and module, and reports the energy in first-law form (in, out, sources, work, storage) for the domain and each fluid and solid; in a reacting flow the heat release of the reactions is a source row of its own, and the energy equation of a gas mixture conserves its sensible enthalpy h_s(T, Y), so a flame closes its first-law balance.
-- **Hardware.** CPUs and NVIDIA GPUs in one process; AMD GPUs (Instinct MI200/MI300/MI350, Radeon RX 6000 to 9000) through HIP with the same kernels (`--features hip`, built and checked, first runs on AMD hardware pending); MPI ranks with results bitwise equal to one rank.
+- **Heat.** The energy equation, conjugate heat transfer with several fluids and solids (also as one periodic module of a long exchanger), heat pipes with a wick and evaporation and condensation at its surface, buoyancy, low-Mach density, all-speed compressible flow in its first stages (an ideal or real gas with the conservative total energy, laminar or with a RANS model: sound waves, compression heating, gas films, total-state inlets, supersonic outlets and non-reflecting ends, a nozzle with a normal shock up to Mach 3.3, a shock flux that takes the ringing out of shocks, shock tubes against the exact Riemann solution, a supersonic inflow with a wedge and an expansion corner at Mach 2 against the oblique shock and the Prandtl–Meyer fan, deforming meshes with pistons that drive a shock and an expansion wave against their exact solutions and the work of the moving wall in the first law, a restart that continues bit for bit, a vessel that empties through a choked nozzle on its exact law, runs on several ranks byte for byte as one rank, and a real gas with the cubic equations of Peng–Robinson and Soave–Redlich–Kwong, carbon dioxide at 100 bar in a shock tube and a nozzle against the exact solutions of its equation, pressure solves whose preconditioner and iterations the solver chooses itself, the GPU backends on one rank, and species mixtures and reacting flows with the gas of the composition of every cell: hydrogen driving a shock into air, a closed vessel of hydrogen and air that burns to its exact equilibrium, and a shock that rolls up a cylinder of hydrogen, and turbulent layers with their friction heating, a flat plate at Mach 0.8 on the recovery temperature and the friction law of van Driest, and a transonic diffuser with a weak and a strong shock that separates the boundary layer, and a strong under-expanded jet started from still air in a steady run by a pseudo-time step per cell and limits that keep the pressure and temperature positive; step 33), Monte Carlo radiation, also in cases without solid regions with each wall's emissivity in its own thermal condition and with the weighted sum of grey gases of the local H₂O and CO₂, across the gas gaps of a conjugate case with its cost held by a target error and of H₂O/CO₂ flue gas by the weighted sum of grey gases, and an offline line-by-line reference of gas spectra (HITRAN/HITEMP lists, exact slab, spectral Monte Carlo, k-distribution tables, FSCK slab, own WSGG fit, SLW slab and ALBDF tables, FSCK and SLW look-up tables over temperature and mole fractions, multi-group FSCK for hot gas in front of cold gas, which the gas of a conjugate case can radiate by; tables of real flue gas built from HITEMP ship with the examples).
+- **More physics.** Rotating machinery (moving frame, sliding mesh), Lagrangian sprays with evaporation and condensation (water and fuel liquids, 1/3-rule film, high-pressure droplet surface), breakup and drop collisions, fog that nucleates in a supersaturated gas (moments of the droplet sizes, QMOM), multi-hole injectors described by their mounting and holes and drawn as standard or own tips, species and reacting flows (laminar, and turbulent with the eddy dissipation concept or model; hydrogen and ammonia chemistry of the Lund model with mixture-averaged diffusion and the thermal diffusion of H and H₂, a stoichiometric hydrogen–air flame at its measured speed, balanced splitting of transport and chemistry so that a laminar flame does not depend on the time step, a lean hydrogen flame that breaks into cells, one-dimensional flamelets and flamelet tables, premixed and diffusion with beta PDFs and a stretch axis, read by laminar and turbulent flows: a lean hydrogen flame in seconds and the turbulent DLR H3 hydrogen jet flame, with its NO carried by a transport equation of its own; the same jet with finite-rate chemistry under the partially stirred reactor or the eddy dissipation concept with constants of each cell, a hydrogen flame lifted in a hot coflow, and a turbulent lean hydrogen flame read at the stretch of its turbulence and burnt by a turbulent flame speed closure with the leading-point speed of lean hydrogen; the flashback margin of the walls by the critical velocity gradient of Lewis and von Elbe, and a lean hydrogen flame that flashes back along the wall of a cold tube; hydrogen burning in a Mach 2.44 stream of hot air on the all-speed solver, the combustor of Burrows and Kurkov against its measured exit profiles; swirl in axisymmetric wedges, and the TU Delft hydrogen swirl burner as a 5° wedge against its PIV, OH-PLIF and NO; a solid fuel as an equivalent gas that keeps its elements and its measured heating value, global mechanisms for that gas compared with GRI-Mech 3.0 over a matrix of reactors and one of our own whose CO burnout is fitted to it, and a staged furnace that burns it above a bed (also with the volatiles released over the splash zone) and radiates its heat to the membrane walls by the weighted sum of grey gases of the local H₂O and CO₂; one solid fuel particle that dries, releases its volatiles and burns its char on a kernel shared with the coming bed and fuel parcels), water and steam (IAPWS-IF97) with boiler tube circuits coupled to the walls of a 3D flow, two fluids by the volume of fluid with evaporation and film boiling, dispersed bubbles by the two-fluid (Euler–Euler) model with any number of dispersed phases (sizes, air and steam, oil; second-order transport that keeps the sum of the fractions, virtual mass, restart; blending of the continuous phase, so packed steam carries water drops and oil and water separate into layers; the turbulence the bubbles make in the liquid after Ma et al. and an own k and ε or ω for every dispersed phase; a temperature and a density for every phase, ideal gas or IF97, so that gas expands as it rises and superheated water flashes; cavitation, with vapour bubbles that grow and collapse at the Rayleigh–Plesset speed on a transported bubble number, and a slot orifice that chokes) and subcooled wall boiling (Kurul & Podowski, liquid and vapour temperatures), wet solid particles (sugar crystals and sugar-solution droplets drying in flash and spray dryers, stickiness and wall deposits), porous regions (with moist beds dried by humid air: sugar silos and batch dryers), immersed bodies (penalised or cut out of the mesh, primitive shapes and STL surfaces, wall functions on cut walls, conjugate heat transfer through cut cells, inlets and turning walls on cut bodies, near-body refinement with hanging-node faces), deforming meshes (by an expression, or by a motion bundle of the mesher for engine in-cylinder flow, with a conservative hand-over of the solution between its epoch meshes where cell layers change, and a replay tool that checks a bundle without flow), linear structures.
+- **Balances.** Every run books mass, kinetic and thermal energy per boundary, region and module, and reports the energy in first-law form (in, out, sources, work, storage) for the domain and each fluid and solid; in a reacting flow the heat release of the reactions is a source row of its own, and the energy equation of a gas mixture conserves its sensible enthalpy h_s(T, Y), so a flame closes its first-law balance. Volume sources (`[[sources]]`: mass with its enthalpy, species and momentum, heat and forces put into a part of the domain) are rows of their own in every account.
+- **Hardware.** CPUs and GPUs in one process, with two GPU backends that share the same kernels (`--features cuda`, and `--features hip`, which is built and checked, with first runs on its hardware pending); MPI ranks with results bitwise equal to one rank.
 - **Driving it.** TOML case files, the `foehn` command, a Python package with a stepping API (the solver held in memory: advance n steps, fields in and out as arrays, snapshots) and a training-data export of whole studies (fields, face graph, manifest), field inversion of model corrections from measurements (ensemble Kalman, no adjoint needed), and an MCP server for AI assistants.
 
 **[The full list, with the evidence for each feature →](docs/features.md)** ·
@@ -158,7 +164,7 @@ The guiding targets are:
 Version 1.0 (milestone 1): incompressible flow, steady and transient, on
 unstructured 3D meshes with the RANS models above, heat transfer with the
 energy equation, buoyancy and conjugate heat transfer (stage 7), the
-internal-flow cases of stage 8, on NVIDIA GPUs and CPUs in one process.
+internal-flow cases of stage 8, on GPUs and CPUs in one process.
 
 Version 1.1: runs on several MPI ranks with the output of one rank, and the
 first version of each multiphysics module (sprays, species and laminar
@@ -169,16 +175,17 @@ sprays; version 1.3 adds turbulent flames, boiler circuits at the walls,
 cut bodies with wall functions, heat transfer and refinement, injector
 devices and ready-to-run programs for every release. Everything after that follows the roadmap in the [requirements](docs/requirements.md):
 the steam furnace (its turbulent flames started on `main`), boiling, fluid–structure
-coupling, radiation in flows without solids and with band models, and
-scale-resolving turbulence. Radiation across the gas gaps of conjugate
-cases is on `main`.
+coupling, radiation with band models, and scale-resolving turbulence.
+Radiation across the gas gaps of conjugate cases is on `main`; radiation in
+cases without solid regions, also with reacting flows, is on the integration
+branch.
 
 ## Install
 
 ### Quick install with Kraxn
 
 > **Download Kraxn, latest release:** [macOS](https://github.com/chiefenne/Foehncraft/releases/latest/download/kraxn-macos-universal.dmg) · [Windows](https://github.com/chiefenne/Foehncraft/releases/latest/download/kraxn-windows-x86_64.exe) · [Linux x86-64](https://github.com/chiefenne/Foehncraft/releases/latest/download/kraxn-linux-x86_64.tar.gz) · [Linux ARM](https://github.com/chiefenne/Foehncraft/releases/latest/download/kraxn-linux-aarch64.tar.gz)  
-> macOS 11 or newer (Apple silicon and Intel), Windows 10 or 11, Linux with glibc 2.28 or newer. All files and checksums: [releases](https://github.com/chiefenne/Foehncraft/releases/latest).
+> macOS 11 or newer (ARM and x86-64), Windows 10 or 11, Linux with glibc 2.28 or newer. All files and checksums: [releases](https://github.com/chiefenne/Foehncraft/releases/latest).
 
 **Kraxn** is the installer of FoehnCraft, MurmelCraft and KoflCraft: one file for your
 system that needs nothing else on the computer (no Rust, no Python, no
@@ -187,7 +194,7 @@ against `SHA256SUMS.txt` and installs them for you or for every user, with
 versions side by side and the PATH set. If you want, it also sets up
 FoehnCraft's Python with Gmsh, NumPy, Matplotlib and h5py, the examples, the MCP servers of your AI assistants, and the
 build environment for building from source (Rust, a C compiler, CMake, on
-the Mac Apple's Command Line Tools).
+the Mac the Command Line Tools).
 
 1. Download Kraxn with the links above (they work from release 1.5.0 on), or from the
    [latest release](https://github.com/chiefenne/Foehncraft/releases/latest),
@@ -195,7 +202,7 @@ the Mac Apple's Command Line Tools).
 
    | System | File |
    |---|---|
-   | macOS 11 or newer, Apple silicon and Intel | `kraxn-macos-universal.dmg` |
+   | macOS 11 or newer, ARM and x86-64 | `kraxn-macos-universal.dmg` |
    | Windows 10 or 11, x86-64 | `kraxn-windows-x86_64.exe` |
    | Linux x86-64 or 64-bit ARM (glibc 2.28 or newer) | `kraxn-linux-x86_64.tar.gz` or `kraxn-linux-aarch64.tar.gz` |
 
@@ -241,7 +248,7 @@ each [release](https://github.com/chiefenne/Foehncraft/releases/latest), with
 
 | System | File | Then |
 |---|---|---|
-| macOS 11 or newer, Apple silicon and Intel | `foehncraft-<version>-macos-universal.tar.gz` | unpack, run `./foehn info` |
+| macOS 11 or newer, ARM and x86-64 | `foehncraft-<version>-macos-universal.tar.gz` | unpack, run `./foehn info` |
 | Linux x86-64 (glibc 2.28 or newer: RHEL/Rocky/Alma 8 and 9, Debian 11-13, Ubuntu 20.04 and newer; v1.2.0 needs 2.39) | `foehncraft-<version>-linux-x86_64.tar.gz` | unpack, run `./foehn info` |
 | Linux aarch64, 64-bit ARM (glibc 2.28 or newer; from v1.4.0 on) | `foehncraft-<version>-linux-aarch64.tar.gz` | unpack, run `./foehn info` |
 | Windows 10 or 11, x86-64 | `foehncraft-<version>-windows-x86_64.zip` | unpack, run `foehn.exe info` |
@@ -430,12 +437,12 @@ The [changelog](CHANGELOG.md) lists every release.
 | `foehncraft-fv` | finite-volume operators on a scalar (gradients, limiters, convection, diffusion, assembly), BiCGStab, and the pressure solver: CG with smoothed-aggregation multigrid in mixed precision, optional hypre reference; CPU backend (the GPU backend is in `foehncraft-cuda`) |
 | `foehncraft-flow` | incompressible flow: SIMPLEC and SIMPLE (steady), PISO with BDF2 and Crank–Nicolson (transient), the coupled algorithm, the Rhie–Chow interpolation, boundary conditions and their check, turbulence models and wall treatments, passive scalars and thermal wall functions, the moving reference frame and sliding meshes, torque and machine performance, restart and control files, probes and force coefficients, the flow device written once over a CPU or GPU executor, the `foehn flow` case, exact solutions, reference and benchmark data |
 | `foehncraft-bench` | gate G1: kernel benchmark, CPU backends |
-| `foehncraft-cuda` | all NVIDIA GPU code (D60): the flow executor, the scalar and multigrid backend, the radiation transport, water and steam states, the G1 backends with the CUDA C reference |
-| `foehncraft-hip` | all AMD GPU code (D60, L16): the same backends on the HIP runtime, loaded at run time, and the G1 backends with the CUDA C reference compiled by HIPRTC |
+| `foehncraft-cuda` | the first GPU backend (D60): the flow executor, the scalar and multigrid backend, the radiation transport, water and steam states, the G1 backends with their C reference kernels |
+| `foehncraft-hip` | the second GPU backend (D60, L16): the same backends on a second GPU runtime, loaded at run time, and the G1 backends with the same C reference kernels compiled at run time |
 | `foehncraft-tools` | the tool registry (D196): every engine function as a typed tool with a stable id, its JSON schemas, the catalogue and `call` by id, what a call would write and the action table of agent calls (D198); the front ends call it |
 | `foehncraft-cli` | the `foehn` command, with the MCP server `foehn mcp` |
 | `foehncraft-py` | the Python package `foehncraft` (in `python/`) |
-| `gpu/ptx-kernels` | the kernels compiled to NVIDIA PTX and to AMD code objects (nightly toolchain) |
+| `gpu/ptx-kernels` | the kernels compiled for both GPU backends (nightly toolchain) |
 
 ## How it is built
 

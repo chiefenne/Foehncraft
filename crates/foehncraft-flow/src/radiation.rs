@@ -1,6 +1,9 @@
-//! Thermal radiation in the energy equation of a conjugate case (step 29,
-//! R1b): the Monte Carlo transport of `foehncraft-radiation` on the gas
-//! regions of the case, coupled to the temperature of the full mesh.
+//! Thermal radiation in the energy equation (step 29, R1b): the Monte Carlo
+//! transport of `foehncraft-radiation` on the gas regions of the case,
+//! coupled to the temperature of the full mesh of a conjugate case, or of
+//! the flow's own mesh in a case without solid regions ([`OwnMesh`], step
+//! 35, BFB-3a, D460: the walls of the gas are then the boundaries of the
+//! mesh with their emissivity and their thermal condition).
 //!
 //! `[radiation] regions` names the fluid regions whose gas radiates (`fluid`
 //! for every fluid cell, or fluid regions of `[regions]`); they may be any
@@ -19,7 +22,12 @@
 //!   are open to cold surroundings.
 //!
 //! The gas absorbs with the `absorption_coefficient` κ of its material (0,
-//! the default, is a transparent gas: radiation from wall to wall only).
+//! the default, is a transparent gas: radiation from wall to wall only), or
+//! by `[radiation.gas]`: WSGG of one composition, or (BFB-3c, `composition =
+//! "local"`) of the H₂O and CO₂ of every cell from the species fields, κ_j
+//! = K_j(M_r) p_a and a_j(M_r, T) of each cell from its own molar ratio
+//! (held in the range of the set and counted), a wall's a_j at its
+//! temperature with the mixture of the gas cell in front of it.
 //!
 //! **Coupling.** Every `interval` energy solves (the first one included) a
 //! radiation call takes the temperatures of the last solve. Its net powers
@@ -34,10 +42,15 @@
 //!   absorbs goes into the cell behind the face (the opaque surface belongs
 //!   to it), with G = 4 ε σ T_f*³ A ∂T_f/∂T, the face temperature T_f
 //!   interpolated with the conductances k/δ of the two cells;
-//! - at a wall boundary of the mesh, into the gas cell when the wall's heat
-//!   flow is not fixed by a temperature (adiabatic, a flux, a convection
-//!   condition: the massless surface gives it to the gas); a wall at a
-//!   fixed temperature takes it out of the domain.
+//! - at a wall boundary of the mesh whose heat flow is not fixed by a
+//!   temperature (adiabatic, a flux, a convection condition, the water side
+//!   of a circuit), into the wall's own surface balance (BFB-3a): the net
+//!   flux q = c − h_r T_b, h_r = 4 ε σ T*³, joins the condition, k/d (T_b −
+//!   T_P) = q_wall(T_b) + q, implicit in T_b like a convection condition.
+//!   The wall temperature then carries the radiation, and a convection
+//!   condition passes its share to the outside (before BFB-3a the power went
+//!   into the gas cell at the gas temperature); a wall at a fixed
+//!   temperature takes it out of the domain.
 //!
 //! Between two calls the rows stay as they are (the source frozen, its
 //! emission part linearised about T*), so the energy equation stays stable
@@ -72,20 +85,22 @@
 //! plenum in front of a channel inlet); without it the opening looks into
 //! cold surroundings at 0 K.
 //!
-//! The ledger books the sum of the sources as `thermal radiation`: the
+//! The ledger books the sum of the cell sources as `thermal radiation`
+//! (the radiation of a wall with its own surface balance is part of that
+//! wall's heat flow): the
 //! power that leaves through each open boundary and fixed-temperature wall
 //! as a boundary row of that boundary, the rest (zero in a closed enclosure
 //! up to the roulette of the bundles and the statistics of the running
 //! mean, plus the linearised change of the emission since the last call)
 //! as a volume row.
 //!
-//! Not in this version: a case without solid regions (the energy view of a
-//! conjugate case carries the full mesh), ranks, scattering, non-grey gases
-//! and walls.
+//! Not in this version: ranks, moving and sliding meshes, a second phase,
+//! scattering, non-grey walls.
 
 use crate::case::FlowCase;
 use crate::materials::RegionKind;
 use anyhow::{Result, anyhow};
+use foehncraft_core::exact::ExactSumIter as _;
 use foehncraft_mesh::builder::MeshBuilder;
 use foehncraft_mesh::{Geometry, Mesh};
 use foehncraft_radiation::kdist_table::KdistTable;
@@ -93,6 +108,7 @@ use foehncraft_radiation::wsgg::{self, GreyGas, Mixture, Model};
 use foehncraft_radiation::{Domain, SIGMA, Settings, Wall};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::time::Instant;
 
 /// The boundary of the radiation mesh between a radiating gas and the
@@ -154,6 +170,17 @@ pub struct RadiationSection {
     /// not, the temperatures still move and the window stays at `average`
     /// calls.
     pub balance: f64,
+    /// Rescale the running mean of the absorbed powers before every energy
+    /// solve so that, at the temperatures of the last solve, the gas, walls
+    /// and openings absorb what they emit (BFB-3): the mean of earlier
+    /// calls and the emission linearised about the call temperatures then
+    /// no longer leave a rest in the ledger while the temperatures move
+    /// (a swinging steady run, a reacting flow). The scale is one factor
+    /// for all absorbers (about 1 ± the statistical error); the walls whose
+    /// heat flow is not fixed by a temperature count at their call
+    /// temperature. Off by default.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub conserve: bool,
     /// Emissivity of the walls (boundaries of the mesh of `type = "wall"`
     /// or `"slip-wall"`) that bound a radiating gas, by boundary.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -188,6 +215,27 @@ pub enum GasModel {
     Slw,
 }
 
+/// Where the H₂O and CO₂ of a WSGG gas come from (BFB-3c).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Composition {
+    /// One composition for every cell: `x_h2o`, `x_co2` (the default).
+    #[default]
+    Uniform,
+    /// The composition of every cell from the species fields `H2O` and
+    /// `CO2` of `[species]`: κ_j and a_j of each cell from its own mole
+    /// fractions (the molar ratio form of Bordbar et al. 2014).
+    Local,
+}
+
+impl Composition {
+    fn is_uniform(&self) -> bool {
+        *self == Composition::Uniform
+    }
+}
+
 /// `[radiation.gas]`: the spectral model of the radiating gas (RA2).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -207,6 +255,12 @@ pub struct GasSection {
     /// or `table` for the own table of `k`, `b`, `reference_temperature`,
     /// `temperature_range`.
     pub coefficients: String,
+    /// WSGG: `uniform` (the default: `x_h2o` and `x_co2` in every cell) or
+    /// `local` (BFB-3c: the mole fractions of the species `H2O` and `CO2`
+    /// of `[species]` in each cell; the molar ratio is held in the range of
+    /// the set and the temperature in its range, both counted).
+    #[serde(skip_serializing_if = "Composition::is_uniform")]
+    pub composition: Composition,
     /// Mole fraction of H₂O in the radiating gas.
     pub x_h2o: f64,
     /// Mole fraction of CO₂ in the radiating gas.
@@ -238,6 +292,7 @@ impl Default for GasSection {
         Self {
             model: GasModel::Grey,
             coefficients: String::new(),
+            composition: Composition::Uniform,
             x_h2o: 0.0,
             x_co2: 0.0,
             pressure: wsgg::ATM,
@@ -268,6 +323,37 @@ pub struct RadiationGas {
     pub partial_pressure: f64,
     /// κ_j of the grey gases (1/m).
     pub absorption: Vec<f64>,
+    /// The local composition (BFB-3c), with its bounds and counters; absent
+    /// for a uniform one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local: Option<LocalComposition>,
+}
+
+/// The local composition of a WSGG gas over the radiating cells at the last
+/// call, and what had to be held (BFB-3c).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
+pub struct LocalComposition {
+    /// Smallest and largest x_H₂O.
+    pub x_h2o: [f64; 2],
+    /// Smallest and largest x_CO₂.
+    pub x_co2: [f64; 2],
+    /// Smallest and largest molar ratio x_H₂O/x_CO₂ of the cells that
+    /// absorb (before it is held in the range of the set).
+    pub ratio: [f64; 2],
+    /// The molar ratios of the set (the ratio is held inside).
+    pub ratio_range: [f64; 2],
+    /// Cells of the last call whose ratio was held in the range of the set.
+    pub ratio_held: u64,
+    /// Cells of the last call whose temperature lay outside the range of
+    /// the set (the weights take the edge).
+    pub temperature_held: u64,
+    /// Cells of the last call without H₂O and CO₂: transparent (κ = 0).
+    pub transparent: u64,
+    /// Mass fractions held in [0, 1] (or not finite, taken as 0) in the last
+    /// call.
+    pub fractions_held: u64,
+    /// Cells of all calls whose ratio was held.
+    pub ratio_held_total: u64,
 }
 
 /// The tallies of one radiation call summed over the grey gases (W).
@@ -297,6 +383,7 @@ impl Default for RadiationSection {
             batches: 8,
             tolerance: 1e-3,
             balance: 1e-2,
+            conserve: false,
             emissivity: BTreeMap::new(),
             surroundings: BTreeMap::new(),
             gas: None,
@@ -352,6 +439,25 @@ pub struct RadiationSummary {
     /// Whether the radiation counts as settled for a steady stop: the
     /// window full, `change` below `tolerance`, `imbalance` below `balance`.
     pub settled: bool,
+    /// The volume row `thermal radiation` of the ledger (W: the heat the
+    /// cell sources put into the gas plus what the fixed-temperature walls
+    /// and openings take out; the statistics of the running mean and the
+    /// linearised change of the emission since the last call), averaged
+    /// over the energy solves of the last `interval` × `average` solves or
+    /// the last quarter of the run, whichever is longer (BFB-3). The row of
+    /// the ledger is that of the last solve; when the temperatures swing
+    /// from solve to solve (a swinging steady run), this mean says whether
+    /// the coupling conserves energy over the swing.
+    pub rest_mean: f64,
+    /// What thermal radiation takes out through fixed-temperature walls and
+    /// openings (W), averaged like `rest_mean`.
+    pub out_mean: f64,
+    /// With `conserve`: the factor on the mean absorbed powers of the last
+    /// energy solve (1 without).
+    pub scale: f64,
+    /// With `conserve`: the largest |scale − 1| of the last `interval` ×
+    /// `average` solves or the last quarter of the run (0 without).
+    pub scale_spread: f64,
     /// The WSGG model and the source of its coefficients (RA2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spectral: Option<RadiationGas>,
@@ -410,6 +516,9 @@ pub struct Coupling {
     wsgg: Option<(Model, Mixture, Vec<f64>)>,
     /// The FSCK or SLW look-up table and the mixture (RA4).
     kdist: Option<Kdist>,
+    /// The local composition of the WSGG gas (BFB-3c): the mixture per cell
+    /// of the radiation mesh at the last call and its record.
+    local: Option<(Vec<Mixture>, LocalComposition)>,
     /// Per boundary face of the radiation mesh.
     faces: Vec<Face>,
     /// Names of the wall groups.
@@ -455,7 +564,35 @@ pub struct Coupling {
     /// of the radiation mesh.
     mean_cell: Vec<f64>,
     mean_face: Vec<f64>,
+    /// The volume rest of the ledger and what leaves by boundary (W),
+    /// averaged over the energy solves (BFB-3), and the solves in it.
+    rest_mean: f64,
+    out_mean: f64,
+    rest_solves: u64,
+    /// With `conserve`: the rows of the last call at scale 1 and the factor
+    /// of the last solve, with its recent spread (BFB-3).
+    base: Option<ConserveBase>,
+    scale: f64,
+    scale_spread: Vec<f64>,
     summary: RadiationSummary,
+}
+
+/// The sources of the last radiation call at scale 1, each with the part
+/// that is a mean absorbed power (W), for `conserve` (BFB-3): a scale s
+/// turns the part a of a source q into q + (s − 1) a.
+#[derive(Debug, Clone, Default)]
+struct ConserveBase {
+    /// (cell, Q + G T*, G), Q and the absorbed part of Q.
+    rows: Vec<(u32, f64, f64)>,
+    qs: Vec<f64>,
+    rows_a: Vec<f64>,
+    /// (boundary face, h_r, c, Q*), the absorbed part of Q* and the area.
+    walls: Vec<(usize, f64, f64, f64)>,
+    walls_a: Vec<(f64, f64)>,
+    /// What leaves by boundary at scale 1 and its absorbed part.
+    out: BTreeMap<String, (f64, f64)>,
+    /// Σ of the absorbed parts.
+    absorbed: f64,
 }
 
 fn err(msg: String) -> anyhow::Error {
@@ -773,7 +910,48 @@ impl Coupling {
             }
         }
         // the spectral model of the gas
+        let local_wanted = sec
+            .gas
+            .as_ref()
+            .is_some_and(|g| g.composition == Composition::Local);
+        if let Some(g) = sec.gas.as_ref().filter(|_| local_wanted) {
+            if g.model != GasModel::Wsgg {
+                return Err(err(
+                    "[radiation.gas] composition = \"local\" is for model = \"wsgg\" in this \
+                     version (FSCK and SLW tables of the local composition follow RA4)"
+                        .into(),
+                ));
+            }
+            if g.x_h2o != 0.0 || g.x_co2 != 0.0 {
+                return Err(err(
+                    "[radiation.gas] composition = \"local\" takes x_H₂O and x_CO₂ of every \
+                     cell from [species]: leave out x_h2o and x_co2"
+                        .into(),
+                ));
+            }
+            let names = case
+                .species
+                .as_ref()
+                .and_then(|sp| crate::species::Resolved::of(sp).ok())
+                .map(|r| r.names)
+                .unwrap_or_default();
+            if !names.iter().any(|n| n == "H2O" || n == "CO2") {
+                return Err(err(
+                    "[radiation.gas] composition = \"local\" needs [species] with H2O or CO2 \
+                     among its names"
+                        .into(),
+                ));
+            }
+        }
         let wsgg = match &sec.gas {
+            Some(g) if g.model == GasModel::Wsgg && local_wanted => {
+                // the set is chosen at the pressure of the case; the
+                // composition of each cell comes with each call
+                let mut probe = g.clone();
+                probe.x_h2o = 0.1;
+                probe.x_co2 = 0.1;
+                Some(gas_model(&probe)?)
+            }
             Some(g) if g.model == GasModel::Wsgg => Some(gas_model(g)?),
             _ => None,
         };
@@ -1072,6 +1250,7 @@ impl Coupling {
             kappa,
             wsgg,
             kdist,
+            local: local_wanted.then(|| (Vec::new(), LocalComposition::default())),
             faces,
             groups,
             solves: 0,
@@ -1096,6 +1275,12 @@ impl Coupling {
             mean_escaped: 0.0,
             mean_cell: vec![0.0; n_cells],
             mean_face: vec![0.0; nb],
+            rest_mean: 0.0,
+            out_mean: 0.0,
+            rest_solves: 0,
+            base: None,
+            scale: 1.0,
+            scale_spread: Vec::new(),
             summary: RadiationSummary::default(),
         }))
     }
@@ -1192,7 +1377,36 @@ impl Coupling {
             });
         };
         let walls: Vec<Wall> = (0..nf).map(|f| wall(f, 1.0)).collect();
-        let sum = model.solve(&dom, mixture, t, &walls, &settings(bundles, self.calls))?;
+        let sum = match &self.local {
+            // the local composition (BFB-3c): κ_j and a_j of every cell from
+            // its own mixture, a wall's a_j at its temperature with the
+            // mixture of the gas cell in front of it
+            Some((mixes, _)) => {
+                let sfirst = self.mesh.n_interior_faces();
+                let nc = t.len();
+                let kap: Vec<Vec<f64>> = mixes.iter().map(|m| model.absorption(m)).collect();
+                let a_cell: Vec<Vec<f64>> =
+                    (0..nc).map(|c| model.weights(&mixes[c], t[c])).collect();
+                let a_face: Vec<Vec<f64>> = (0..nf)
+                    .map(|f| {
+                        let c = self.mesh.owner[sfirst + f] as usize;
+                        model.weights(&mixes[c], walls[f].temperature)
+                    })
+                    .collect();
+                let gases: Vec<GreyGas> = (0..=model.gases())
+                    .map(|j| GreyGas {
+                        kappa: kap
+                            .iter()
+                            .map(|k| if j == 0 { 0.0 } else { k[j - 1] })
+                            .collect(),
+                        cell_weight: a_cell.iter().map(|a| a[j]).collect(),
+                        face_weight: a_face.iter().map(|a| a[j]).collect(),
+                    })
+                    .collect();
+                wsgg::solve_grey_sum(&dom, t, &walls, &gases, &settings(bundles, self.calls))?
+            }
+            None => model.solve(&dom, mixture, t, &walls, &settings(bundles, self.calls))?,
+        };
         Ok(Tally {
             absorbed: sum.absorbed,
             source_error: sum.source_error,
@@ -1210,6 +1424,101 @@ impl Coupling {
         &self.summary
     }
 
+    /// `radiation_walls.csv` (BFB-3): per boundary face of the radiation
+    /// mesh that the gas sees (walls, interfaces with non-radiating cells,
+    /// openings; not the mirror planes), the running mean of the absorbed
+    /// power, the emission at the temperatures of the last call and the net
+    /// flux into the surface, in W/m², in the face order of the radiation
+    /// mesh. The net fluxes times the face areas, summed over the faces of a
+    /// group, are the `net` of `walls` in the summary and, for a wall at a
+    /// fixed temperature or an opening, its `thermal radiation` row of the
+    /// ledger (an opening to cold surroundings: what leaves through it, its
+    /// ledger row; the summary counts it as escaped). Only a header before
+    /// the first call.
+    pub(crate) fn walls_csv(&self, case: &str, at: Option<(usize, Option<f64>)>) -> String {
+        let head = "boundary,x,y,z,area,temperature,emissivity,absorbed,emitted,net";
+        let mut csv = crate::csvhead::Header::new("radiation_walls", case, head)
+            .at(at)
+            .block();
+        csv.push_str(head);
+        csv.push('\n');
+        if self.calls == 0 {
+            return csv;
+        }
+        let first = self.mesh.n_interior_faces();
+        for (f, fc) in self.faces.iter().enumerate() {
+            if matches!(fc.role, Role::Mirror) {
+                continue;
+            }
+            let a = self.geo.face_area[first + f];
+            let area = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+            if area <= 0.0 {
+                continue;
+            }
+            let x = self.geo.face_centroid[first + f];
+            // with `conserve` the scale of the last energy solve, so that
+            // the table is what the ledger booked
+            let absorbed = self.scale * self.mean_face[f] / area;
+            let emitted = self.emitted_face[f] / area;
+            let (eps, t, net) = match fc.role {
+                Role::Open { t: 0.0, .. } => (1.0, 0.0, absorbed),
+                Role::Open { t, .. } => (1.0, t, absorbed - emitted),
+                _ => {
+                    let t = if fc.eps > 0.0 {
+                        (emitted / (fc.eps * SIGMA)).max(0.0).powf(0.25)
+                    } else {
+                        0.0
+                    };
+                    (fc.eps, t, absorbed - emitted)
+                }
+            };
+            let _ = writeln!(
+                csv,
+                "{},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e},{:e}",
+                self.groups[fc.group as usize],
+                x[0],
+                x[1],
+                x[2],
+                area,
+                t,
+                eps,
+                absorbed,
+                emitted,
+                net
+            );
+        }
+        csv
+    }
+
+    /// The volume rest of the ledger at the temperatures of the last energy
+    /// solve, folded into its mean over the solves (BFB-3): a plain mean
+    /// while it fills, then an exponential mean over the window of
+    /// `interval` × `average` solves or a quarter of the solves made,
+    /// whichever is longer.
+    fn track_rest(&mut self, fe: &mut crate::simplec::Flow) -> Result<()> {
+        let Some(sc) = fe.scalars.as_ref() else {
+            return Ok(());
+        };
+        let dev = fe.dev.as_mut();
+        let Some(t) = sc.temperature(dev)? else {
+            return Ok(());
+        };
+        let Some(total) = sc.energy_radiation_total(&t) else {
+            return Ok(());
+        };
+        let out: f64 = sc.energy_radiation_out().iter().map(|o| o.1).sum();
+        let window = (u64::from(self.section.interval) * u64::from(self.section.average))
+            .max(self.solves / 4)
+            .max(1);
+        self.rest_solves += 1;
+        let w = 1.0 / self.rest_solves.min(window) as f64;
+        self.rest_mean += w * (total + out - self.rest_mean);
+        self.out_mean += w * (out - self.out_mean);
+        self.summary.rest_mean = self.rest_mean;
+        self.summary.out_mean = self.out_mean;
+        Ok(())
+    }
+
     /// Before an energy solve of the energy view `fe` (on the full mesh
     /// `mesh`, `geo`): when a call is due (every `interval` solves, or as
     /// the controller of `max_interval` decides) a radiation call, and the
@@ -1220,8 +1529,96 @@ impl Coupling {
         mesh: &Mesh,
         geo: &Geometry,
     ) -> Result<()> {
+        self.call_if_due(fe, mesh, geo)?;
+        if self.section.conserve {
+            self.rescale(fe)?;
+        }
+        Ok(())
+    }
+
+    /// With `conserve` (BFB-3): the sources of the last call with the mean
+    /// absorbed powers scaled by s, so that at the temperatures of the last
+    /// energy solve the rest of the ledger is nil, s = 1 − rest(1) / Σ
+    /// absorbed. The energy solve then moves the rest only by the change of
+    /// the emission over one solve.
+    fn rescale(&mut self, fe: &mut crate::simplec::Flow) -> Result<()> {
+        let Some(base) = self.base.as_ref() else {
+            return Ok(());
+        };
+        let Some(sc) = fe.scalars.as_mut() else {
+            return Ok(());
+        };
+        let dev = fe.dev.as_mut();
+        let Some(t) = sc.temperature(dev)? else {
+            return Ok(());
+        };
+        // the rest at scale 1 and the temperatures of the last solve (the
+        // walls whose heat flow is not fixed at their call temperature)
+        let rest1 = base
+            .rows
+            .iter()
+            .map(|&(c, q, g)| q - g * t[c as usize])
+            .chain(base.walls.iter().map(|w| w.3))
+            .chain(base.out.values().map(|o| o.0))
+            .exact_sum();
+        let s = if base.absorbed > 0.0 {
+            1.0 - rest1 / base.absorbed
+        } else {
+            1.0
+        };
+        let d = s - 1.0;
+        let rows: Vec<(u32, f64, f64)> = base
+            .rows
+            .iter()
+            .zip(&base.rows_a)
+            .map(|(&(c, q, g), a)| (c, q + d * a, g))
+            .collect();
+        let qs: Vec<f64> = base
+            .qs
+            .iter()
+            .zip(&base.rows_a)
+            .map(|(q, a)| q + d * a)
+            .collect();
+        let walls: Vec<(usize, f64, f64, f64)> = base
+            .walls
+            .iter()
+            .zip(&base.walls_a)
+            .map(|(&(b, h, c, q), &(a, ar))| (b, h, c + d * a / ar, q + d * a))
+            .collect();
+        let out: Vec<(String, f64)> = base
+            .out
+            .iter()
+            .map(|(k, (v, a))| (k.clone(), v + d * a))
+            .collect();
+        sc.set_energy_radiation(dev, Some((rows, qs)))?;
+        sc.set_energy_radiation_walls(walls);
+        sc.set_energy_radiation_out(out);
+        self.scale = s;
+        let window = (u64::from(self.section.interval) * u64::from(self.section.average))
+            .max(self.solves / 4)
+            .max(1) as usize;
+        self.scale_spread.push(d.abs());
+        if self.scale_spread.len() > window {
+            let cut = self.scale_spread.len() - window;
+            self.scale_spread.drain(..cut);
+        }
+        self.summary.scale = s;
+        self.summary.scale_spread = self.scale_spread.iter().fold(0.0, |m: f64, x| m.max(*x));
+        Ok(())
+    }
+
+    /// The radiation call of [`Self::update`], when one is due.
+    fn call_if_due(
+        &mut self,
+        fe: &mut crate::simplec::Flow,
+        mesh: &Mesh,
+        geo: &Geometry,
+    ) -> Result<()> {
         let k = self.solves;
         self.solves += 1;
+        if self.calls > 0 {
+            self.track_rest(fe)?;
+        }
         let since = k - self.last_call;
         let first = self.calls == 0;
         if !first && since < u64::from(self.section.interval) {
@@ -1274,6 +1671,26 @@ impl Coupling {
                 Role::Open { t: x, .. } => x,
             })
             .collect();
+        // the local composition of a WSGG gas (BFB-3c): the mole fractions
+        // of H₂O and CO₂ of every radiating cell from the species fields
+        if let (Some((model, mix0, _)), Some((mixes, rec))) =
+            (self.wsgg.as_ref(), self.local.as_mut())
+        {
+            let link = sc.species().ok_or_else(|| {
+                err("[radiation.gas] composition = \"local\" needs the species fields".into())
+            })?;
+            let (x, held) = link.mole_fractions(&["H2O", "CO2"], &self.cell);
+            *mixes = (0..self.cell.len())
+                .map(|c| Mixture {
+                    x_h2o: x[0][c],
+                    x_co2: x[1][c],
+                    pressure: mix0.pressure,
+                })
+                .collect();
+            let total = rec.ratio_held_total;
+            *rec = local_record(model, mixes, &t_sub, held);
+            rec.ratio_held_total = total + rec.ratio_held;
+        }
         // FSCK or SLW (RA4): κ_j and the emission shares of the g points at
         // the cell and wall temperatures, looked up in the table
         let points = self.kdist.as_mut().map(|k| k.points(&t_sub, &tf));
@@ -1284,7 +1701,14 @@ impl Coupling {
             (Some((k, sh, _)), _) => (0..t_sub.len())
                 .map(|c| k.iter().zip(sh).map(|(k, s)| k[c] * s[c]).sum())
                 .collect(),
-            (None, Some((m, x, _))) => t_sub.iter().map(|&tc| m.planck_mean(x, tc)).collect(),
+            (None, Some((m, x, _))) => match &self.local {
+                Some((mixes, _)) => t_sub
+                    .iter()
+                    .zip(mixes)
+                    .map(|(&tc, x)| m.planck_mean(x, tc))
+                    .collect(),
+                None => t_sub.iter().map(|&tc| m.planck_mean(x, tc)).collect(),
+            },
             (None, None) => self.kappa.clone(),
         };
         let sfirst = self.mesh.n_interior_faces();
@@ -1431,6 +1855,9 @@ impl Coupling {
         // what leaves the domain by boundary (W): fixed-temperature walls and
         // openings, for the boundary rows of the ledger
         let mut out: BTreeMap<String, f64> = BTreeMap::new();
+        // the walls whose heat flow is not fixed by a temperature, as
+        // (boundary face, h_r, c, net power at T*)
+        let mut walls: Vec<(usize, f64, f64, f64)> = Vec::new();
         for (f, fc) in self.faces.iter().enumerate() {
             let q = net_face[f];
             let (cell, g, tc) = match fc.role {
@@ -1439,9 +1866,23 @@ impl Coupling {
                     let g = 4.0 * fc.eps * SIGMA * t3(x) * area(f) * w;
                     (other, g, t[other as usize])
                 }
-                Role::Wall { fixed: false, .. } => {
-                    let gas = self.cell[self.mesh.owner[sfirst + f] as usize];
-                    (gas, 0.0, t[gas as usize])
+                Role::Wall {
+                    fixed: false,
+                    bface,
+                } => {
+                    // the wall's own surface balance (BFB-3a, D460): the net
+                    // flux, linearised about the face temperature T*,
+                    // q = c − h_r T_b with h_r = 4 ε σ T*³, joins the wall's
+                    // thermal condition (adiabatic, a flux, a convection
+                    // condition or a circuit), so the wall temperature
+                    // carries the radiation and a convection condition
+                    // passes its share to the outside
+                    let a = area(f);
+                    let x = tf[f];
+                    let h_r = 4.0 * fc.eps * SIGMA * t3(x);
+                    let c = self.mean_face[f] / a - fc.eps * SIGMA * t4(x) + h_r * x;
+                    walls.push((bface as usize, h_r, c, q));
+                    continue;
                 }
                 Role::Wall { fixed: true, bface } | Role::Open { bface, .. } => {
                     let p = match fc.role {
@@ -1460,7 +1901,54 @@ impl Coupling {
             rows.push((cell, q + g * tc, g));
             qs.push(q);
         }
+        if self.section.conserve {
+            // the absorbed part of every source, in the order of the rows
+            let mut rows_a: Vec<f64> = Vec::with_capacity(rows.len());
+            for (c, _) in self.cell.iter().enumerate() {
+                let g = 16.0 * kap[c] * SIGMA * t3(t_sub[c]) * self.geo.cell_volume[c];
+                if net_cell[c] != 0.0 || g != 0.0 {
+                    rows_a.push(self.mean_cell[c]);
+                }
+            }
+            let mut walls_a = Vec::new();
+            let mut out_a: BTreeMap<String, f64> = BTreeMap::new();
+            for (f, fc) in self.faces.iter().enumerate() {
+                match fc.role {
+                    Role::Interface { .. } => rows_a.push(self.mean_face[f]),
+                    Role::Wall { fixed: false, .. } => walls_a.push((self.mean_face[f], area(f))),
+                    Role::Wall { fixed: true, bface } | Role::Open { bface, .. } => {
+                        let name = &mesh.boundaries[mesh
+                            .boundary_of(ni + bface as usize)
+                            .expect("a boundary face")]
+                        .name;
+                        *out_a.entry(name.clone()).or_insert(0.0) += self.mean_face[f];
+                    }
+                    Role::Mirror => {}
+                }
+            }
+            debug_assert_eq!(rows_a.len(), rows.len());
+            // the order of `walls` is that of the faces until the setter
+            // sorts it, so keep the pairs together
+            let absorbed = rows_a
+                .iter()
+                .chain(walls_a.iter().map(|w| &w.0))
+                .sum::<f64>()
+                + out_a.values().sum::<f64>();
+            self.base = Some(ConserveBase {
+                rows: rows.clone(),
+                qs: qs.clone(),
+                rows_a,
+                walls: walls.clone(),
+                walls_a,
+                out: out
+                    .iter()
+                    .map(|(k, v)| (k.clone(), (*v, out_a.get(k).copied().unwrap_or(0.0))))
+                    .collect(),
+                absorbed,
+            });
+        }
         sc.set_energy_radiation(dev, Some((rows, qs)))?;
+        sc.set_energy_radiation_walls(walls);
         sc.set_energy_radiation_out(out.into_iter().collect());
 
         // the summary
@@ -1581,17 +2069,40 @@ impl Coupling {
             settled: self.calls >= self.since + u64::from(self.section.average).max(2)
                 && self.change < self.section.tolerance
                 && self.imbalance < self.section.balance,
+            rest_mean: self.rest_mean,
+            scale: self.scale,
+            scale_spread: self.scale_spread.iter().fold(0.0, |m: f64, x| m.max(*x)),
+            out_mean: self.out_mean,
             spectral: self
                 .wsgg
                 .as_ref()
-                .map(|(m, x, k)| RadiationGas {
-                    model: "wsgg".into(),
-                    coefficients: m.name.clone(),
-                    source: m.source.clone(),
-                    gases: m.gases(),
-                    ratio: x.ratio(),
-                    partial_pressure: x.partial_pressure(),
-                    absorption: k.clone(),
+                .map(|(m, x, k)| match &self.local {
+                    // the local composition: the means over the cells, the
+                    // ranges and counters in `local`
+                    Some((mixes, rec)) => {
+                        let n = mixes.len().max(1) as f64;
+                        let pa = mixes.iter().map(Mixture::partial_pressure).sum::<f64>() / n;
+                        RadiationGas {
+                            model: "wsgg".into(),
+                            coefficients: m.name.clone(),
+                            source: m.source.clone(),
+                            gases: m.gases(),
+                            ratio: 0.5 * (rec.ratio[0] + rec.ratio[1]),
+                            partial_pressure: pa,
+                            absorption: Vec::new(),
+                            local: Some(rec.clone()),
+                        }
+                    }
+                    None => RadiationGas {
+                        model: "wsgg".into(),
+                        coefficients: m.name.clone(),
+                        source: m.source.clone(),
+                        gases: m.gases(),
+                        ratio: x.ratio(),
+                        partial_pressure: x.partial_pressure(),
+                        absorption: k.clone(),
+                        local: None,
+                    },
                 })
                 .or_else(|| {
                     self.kdist.as_ref().map(|k| RadiationGas {
@@ -1609,10 +2120,103 @@ impl Coupling {
                         ratio: k.mixture.ratio(),
                         partial_pressure: k.mixture.partial_pressure(),
                         absorption: Vec::new(),
+                        local: None,
                     })
                 }),
         };
         Ok(())
+    }
+}
+
+/// The record of the local composition of the radiating cells `mixes` at
+/// the cell temperatures `t` (BFB-3c); `held` mass fractions were held.
+fn local_record(model: &Model, mixes: &[Mixture], t: &[f64], held: u64) -> LocalComposition {
+    let range = |v: &mut [f64; 2], x: f64| {
+        v[0] = v[0].min(x);
+        v[1] = v[1].max(x);
+    };
+    let empty = [f64::INFINITY, f64::NEG_INFINITY];
+    let mut r = LocalComposition {
+        x_h2o: empty,
+        x_co2: empty,
+        ratio: empty,
+        ratio_range: [model.ratio.0, model.ratio.1],
+        fractions_held: held,
+        ..Default::default()
+    };
+    for (m, &tc) in mixes.iter().zip(t) {
+        range(&mut r.x_h2o, m.x_h2o);
+        range(&mut r.x_co2, m.x_co2);
+        if m.x_h2o + m.x_co2 <= 0.0 {
+            r.transparent += 1;
+            continue;
+        }
+        let mr = m.ratio();
+        if mr.is_finite() {
+            range(&mut r.ratio, mr);
+        }
+        if mr < model.ratio.0 || mr > model.ratio.1 {
+            r.ratio_held += 1;
+        }
+        if tc < model.temperature.0 || tc > model.temperature.1 {
+            r.temperature_held += 1;
+        }
+    }
+    // JSON has no infinities: an empty range reads 0 (a cell without CO₂
+    // has an infinite ratio: it is counted as held, not in the range)
+    for v in [&mut r.x_h2o, &mut r.x_co2, &mut r.ratio] {
+        for x in v.iter_mut() {
+            if !x.is_finite() {
+                *x = 0.0;
+            }
+        }
+    }
+    r
+}
+
+/// The radiation of a case without solid regions (BFB-3a, D460): the
+/// coupling on the flow's own mesh, which the energy equation of the flow
+/// solves on (a conjugate case keeps its coupling in the energy view).
+pub struct OwnMesh {
+    /// The coupling (radiation mesh, running mean, controller).
+    pub(crate) coupling: Coupling,
+    mesh: Mesh,
+    geo: Geometry,
+}
+
+impl OwnMesh {
+    /// Attaches `[radiation]` of a case without solid regions to the flow
+    /// `fl`, whose scalars hold the energy equation on `mesh` (no-op
+    /// without `[radiation]` or for a conjugate case).
+    pub(crate) fn attach(
+        fl: &mut crate::simplec::Flow,
+        case: &FlowCase,
+        mesh: &Mesh,
+        geo: &Geometry,
+    ) -> Result<()> {
+        if case.radiation.is_none() || case.fluid_view.is_some() {
+            return Ok(());
+        }
+        let t0 = vec![0.0; mesh.n_cells];
+        let (mat_cell, regions, _) = fl
+            .scalars
+            .as_ref()
+            .and_then(|s| s.energy_cell_materials(&t0))
+            .ok_or_else(|| err("[radiation] needs the energy equation ([energy])".into()))?;
+        fl.radiation = Coupling::build(case, mesh, &mat_cell, &regions)?.map(|coupling| {
+            Box::new(Self {
+                coupling,
+                mesh: mesh.clone(),
+                geo: geo.clone(),
+            })
+        });
+        Ok(())
+    }
+
+    /// Before an energy solve of `fl`: [`Coupling::update`] on the flow's
+    /// own mesh.
+    pub(crate) fn update(&mut self, fl: &mut crate::simplec::Flow) -> Result<()> {
+        self.coupling.update(fl, &self.mesh, &self.geo)
     }
 }
 

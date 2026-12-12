@@ -15,7 +15,7 @@ use crate::hip::{
 use anyhow::{Context, Result, ensure};
 use foehncraft_flow::chemistry::device::Device;
 use foehncraft_kernels::chemistry::{
-    Efficiency, Program, ReactArgs, Reaction, Settings, Stats, Term, work_len,
+    Efficiency, Plog, Program, ReactArgs, Reaction, Settings, Stats, Term, work_len,
 };
 use foehncraft_kernels::entry::Raw;
 use foehncraft_kernels::species::Species;
@@ -74,6 +74,7 @@ pub struct HipChemistry {
     _reactions: Up<Reaction>,
     _terms: Up<Term>,
     _efficiencies: Up<Efficiency>,
+    _plogs: Up<Plog>,
     /// The argument block with the mechanism filled in.
     mech: ReactArgs,
 }
@@ -92,11 +93,13 @@ impl HipChemistry {
         let reactions = up(&s, prog.reactions)?;
         let terms = up(&s, prog.terms)?;
         let efficiencies = up(&s, prog.efficiencies)?;
+        let plogs = up(&s, prog.plogs)?;
         let mech = ReactArgs {
             species: species.raw,
             reactions: reactions.raw,
             terms: terms.raw,
             efficiencies: efficiencies.raw,
+            plogs: plogs.raw,
             settings: Settings::default(),
             pressure: 0.0,
             dt: 0.0,
@@ -116,6 +119,7 @@ impl HipChemistry {
             _reactions: reactions,
             _terms: terms,
             _efficiencies: efficiencies,
+            _plogs: plogs,
             mech,
         })
     }

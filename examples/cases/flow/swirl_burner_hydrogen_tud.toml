@@ -1,0 +1,226 @@
+# The TU Delft partially premixed swirl burner on pure hydrogen, as an
+# axisymmetric wedge with swirl (stage H5 of the hydrogen-first reacting
+# flows, D469), against its PIV and NO measurements.
+#
+#   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_hydrogen_swirl_burner_konnov.toml --output output/table_hydrogen_swirl_burner_konnov/table.json
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/swirl_burner_hydrogen_tud.toml
+#
+# The burner of the 4TU.ResearchData set "Experimental data of the TU
+# Delft partially premixed swirl stabilized CH4/H2 burner" (Link, de
+# Domenico, Gangoli Rao, Eitelberg; CC BY 4.0, doi 10.4121/7e680c48-7408-
+# 4e35-8880-10220814afd5.v1), geometry of Link et al., Int. J. Hydrogen
+# Energy (2025), doi 10.1016/j.ijhydene.2024.12.286: an axial swirler
+# (swirl number 1.1, hub 5 mm, outer radius 12 mm) feeds a mixing tube
+# 24 mm across and 60 mm long that dumps into a chamber 150 mm across
+# and 400 mm long. The run is the PIV case Sw11_AAI20_P12_H2_100 of the
+# set: 5.1 g/s of air at 293 K, 20 % of it through the axial air port
+# (8 mm, in the hub), hydrogen through four holes of 3.175 mm in the tube
+# wall 6 mm after the swirler, φ 0.62 overall (11.1 kW).
+#
+# The mesh (examples/meshes/tud_swirl_burner.py) is the (x, r) half plane
+# revolved by 5° (`[mesh] wedge`). In the axisymmetric form the four fuel
+# holes are one slot of their area in the tube wall (0.42 mm wide), so the
+# fuel enters with the speed of the holes; the swirl comes in at the
+# swirler exit as a constant vane angle, w = u_x tan φ₀ with tan φ₀ =
+# 1.4699 (swirl number 1.1 of an annulus with the hub ratio 5/12). The
+# wedge planes carry the swirl (D469).
+#
+# Reacting flow: the premixed flamelet table of konnov-nh3 (φ 0.4 to 1,
+# Karlovitz 1 and 3, NO as a slow species, H4) with the turbulent flame
+# speed closure of H5 (leading-point laminar speed, the ITNFS stretch of
+# each cell). The table is adiabatic: the walls are adiabatic (the real
+# chamber loses heat through its quartz and steel walls, so the NO of
+# the run is an upper bound). Steady RANS with k-ω SST: the run gives the
+# mean flow only; the precessing vortex core and the thermoacoustics of
+# the burner are out of reach of a steady axisymmetric run.
+#
+# Lines for the comparison with the PIV (axial velocity on the axis,
+# radial profiles of the axial and radial velocity at 5 to 60 mm after
+# the dump) and the outlet for the NO (ppm at 15 % O2, dry).
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/tud_swirl_burner.su2"
+wedge = 5.0
+renumber = "rcm"
+
+[materials.gas]
+kind = "gas"
+description = "the start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.85e-5
+
+[fluid]
+material = "gas"
+temperature = 293.0
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+
+[energy]
+initial = 293.0
+density = "variable"
+
+[species]
+names = ["H2", "H", "O", "O2", "OH", "H2O", "HO2", "H2O2", "O3", "N", "NH", "NH2", "NH3", "NNH",
+         "tHNNH", "cHNNH", "H2NN", "N2H3", "N2H4", "NO", "HNO", "H2NO", "HNOH", "NH2OH", "N2O",
+         "HNNO", "NO2", "HONO", "HNO2", "NO3", "HNO3", "N2O3", "N2O4", "AR", "N2"]
+initial = { mass_fractions = { O2 = 0.23292 } }
+properties = "mixture"
+diffusion = "lewis"
+lewis = 1.0
+turbulent_schmidt = 0.85
+
+# Z: hydrogen mixed into the air downstream of the fuel slot (0.017873 =
+# φ 0.62), C: burnt in the chamber at the start
+[scalars.mixture_fraction]
+diffusivity = 2.0e-5
+initial = "0.017873*(x > -0.054)"
+bounds = [0.0, 1.0]
+turbulent_prandtl = 0.85
+
+[scalars.progress]
+diffusivity = 2.0e-5
+initial = "0.155*(x > 0)"
+bounds = [0.0, 1.0]
+turbulent_prandtl = 0.85
+
+[scalars.nitric_oxide]
+diffusivity = 2.0e-5
+initial = 0.0
+bounds = [0.0, 1.0]
+turbulent_prandtl = 0.85
+
+[chemistry]
+mechanism = "konnov-nh3"
+interaction = "table"
+table = "../../../output/table_hydrogen_swirl_burner_konnov/table.json"
+transported = { NO = "nitric_oxide" }
+relaxation = 0.2
+karlovitz = "turbulent"
+progress_source = "flame-speed"
+turbulent_flame_speed = { laminar_speed = "leading-point" }
+
+[initial]
+velocity = [1.0, 0.0, 0.0]
+potential_flow = true
+k = 0.5
+omega = 500.0
+
+# the axial air port in the hub: 20 % of the air
+[boundary.aai]
+type = "velocity-inlet"
+velocity = [16.84, 0.0, 0.0]
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.001
+[boundary.aai.energy]
+temperature = 293.0
+[boundary.aai.species]
+mass_fractions = { O2 = 0.23292 }
+[boundary.aai.scalar.mixture_fraction]
+value = 0.0
+[boundary.aai.scalar.progress]
+value = 0.0
+[boundary.aai.scalar.nitric_oxide]
+value = 0.0
+
+# the swirler exit: 80 % of the air, axial 9.059 m/s and swirl 13.316 m/s
+[boundary.swirl]
+type = "velocity-inlet"
+velocity = [9.059, "-13.316*z/sqrt(y^2 + z^2)", "13.316*y/sqrt(y^2 + z^2)"]
+turbulence_intensity = 0.1
+turbulence_length_scale = 0.001
+[boundary.swirl.energy]
+temperature = 293.0
+[boundary.swirl.species]
+mass_fractions = { O2 = 0.23292 }
+[boundary.swirl.scalar.mixture_fraction]
+value = 0.0
+[boundary.swirl.scalar.progress]
+value = 0.0
+[boundary.swirl.scalar.nitric_oxide]
+value = 0.0
+
+# the four fuel holes as one slot of their area: 92.8 mg/s of hydrogen
+# at 34.95 m/s towards the axis
+[boundary.fuel]
+type = "velocity-inlet"
+velocity = [0.0, "-34.95*y/sqrt(y^2 + z^2)", "-34.95*z/sqrt(y^2 + z^2)"]
+turbulence_intensity = 0.05
+turbulence_length_scale = 0.0005
+[boundary.fuel.energy]
+temperature = 293.0
+[boundary.fuel.species]
+mass_fractions = { H2 = 1.0 }
+[boundary.fuel.scalar.mixture_fraction]
+value = 1.0
+[boundary.fuel.scalar.progress]
+value = 0.0
+[boundary.fuel.scalar.nitric_oxide]
+value = 0.0
+
+[boundary.hub]
+type = "wall"
+[boundary.hub.energy]
+heat_flux = 0.0
+
+[boundary.tube]
+type = "wall"
+[boundary.tube.energy]
+heat_flux = 0.0
+
+[boundary.dump]
+type = "wall"
+[boundary.dump.energy]
+heat_flux = 0.0
+
+[boundary.liner]
+type = "wall"
+[boundary.liner.energy]
+heat_flux = 0.0
+
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.zmin]
+type = "wedge"
+
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+tolerance = 1e-6
+max_iterations = 3000
+log_every = 100
+
+[solver.momentum]
+relaxation = 0.5
+
+[solver.turbulence]
+tolerance = 1e-6
+max_iter = 200
+
+[solver.scalar]
+limiter = "mlp"
+
+[verification]
+require_convergence = false
+
+[output]
+wall_csv = false
+lines = [
+  { name = "axis", from = [-0.06, 0.0, 0.0], to = [0.4, 0.0, 0.0], points = 461 },
+  { name = "x5mm", from = [0.005, 0.0, 0.0], to = [0.005, 0.046, 0.0], points = 93 },
+  { name = "x10mm", from = [0.01, 0.0, 0.0], to = [0.01, 0.046, 0.0], points = 93 },
+  { name = "x20mm", from = [0.02, 0.0, 0.0], to = [0.02, 0.046, 0.0], points = 93 },
+  { name = "x40mm", from = [0.04, 0.0, 0.0], to = [0.04, 0.046, 0.0], points = 93 },
+  { name = "x60mm", from = [0.06, 0.0, 0.0], to = [0.06, 0.046, 0.0], points = 93 },
+  { name = "exit", from = [0.39, 0.0, 0.0], to = [0.39, 0.075, 0.0], points = 151 },
+]

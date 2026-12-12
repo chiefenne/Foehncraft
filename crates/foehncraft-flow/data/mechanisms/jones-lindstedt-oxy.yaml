@@ -1,0 +1,44 @@
+description: |-
+  The four-step global mechanism of methane of Jones & Lindstedt (1988)
+  as refined by Andersen, Rasmussen, Giselsson & Glarborg (2009), "Global
+  combustion mechanisms for use in CFD modeling under oxy-fuel
+  conditions", Energy Fuels 23, 1379-1389, doi:10.1021/ef8003619: the two
+  fuel steps and the water-gas shift unchanged, the hydrogen step
+  refitted. Numbers as reproduced in table 2 ("JLoxy") of Galletti,
+  Coraggio & Tognotti (2013), "Numerical investigation of
+  oxy-natural-gas combustion in a semi-industrial furnace: validation of
+  CFD sub-models", Fuel, doi:10.1016/j.fuel.2013.02.061; units cm, mol,
+  s, cal/mol as there. The forward orders of the hydrogen step are
+  H2^0.25 O2^1.5 as in Jones & Lindstedt; the printed reverse orders
+  H2^-0.75 O2 H2O follow from them. The printed reverse step (2.93e20,
+  -0.877, 97.9 kcal/mol) is not in the equilibrium of H2 + 0.5 O2 = H2O
+  with the printed forward step (30 kcal/mol): k_f/k_r is about 29 times
+  the equilibrium constant at 1500 K (152 at 1000 K, 12 at 2000 K), and a
+  0D reactor with both steps overshoots its own equilibrium temperature
+  by up to 170 K. Here the forward step is kept as printed and the step
+  is reversible: its reverse rate comes from the equilibrium constant,
+  with the printed reverse orders (step 35 page, BFB-2b). The water-gas
+  shift is reversible, its reverse rate from the equilibrium constant.
+  The species data come from the built-in species database (GRI-Mech 3.0
+  thermo and transport). Written for Foehncraft (step 35, BFB-2b).
+
+units: {length: cm, time: s, quantity: mol, activation-energy: cal/mol}
+
+phases:
+- name: jones-lindstedt-oxy
+  thermo: ideal-gas
+  elements: [O, H, C, N, Ar]
+  species: [CH4, O2, CO, CO2, H2O, H2, N2, AR]
+  kinetics: gas
+
+reactions:
+- equation: CH4 + 0.5 O2 => CO + 2 H2
+  rate-constant: {A: 7.82e+13, b: 0.0, Ea: 30000.0}
+  orders: {CH4: 0.5, O2: 1.25}
+- equation: CH4 + H2O => CO + 3 H2
+  rate-constant: {A: 3.00e+11, b: 0.0, Ea: 30000.0}
+- equation: H2 + 0.5 O2 <=> H2O
+  rate-constant: {A: 5.00e+20, b: -1.0, Ea: 30000.0}
+  orders: {H2: 0.25, O2: 1.5}
+- equation: CO + H2O <=> CO2 + H2
+  rate-constant: {A: 2.75e+12, b: 0.0, Ea: 20000.0}

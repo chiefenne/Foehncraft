@@ -1,0 +1,47 @@
+description: |-
+  The refined two-step mechanism of Westbrook & Dryer of Andersen,
+  Rasmussen, Giselsson & Glarborg (2009), Energy Fuels 23, 1379-1389
+  (westbrook-dryer-oxy), with the hydrogen step of their refined
+  Jones-Lindstedt scheme (jones-lindstedt-oxy) added, so that a fuel gas
+  with H2 (the volatiles of a solid fuel, step 35) burns with the eddy
+  dissipation model, which needs one-way reactions. The combination is
+  ours, not a published scheme: the 0D comparison with GRI-Mech 3.0
+  (BFB-2b) is its check. Numbers and units (cm, mol, s, cal/mol) as
+  reproduced in table 2 of Galletti, Coraggio & Tognotti (2013), Fuel,
+  doi:10.1016/j.fuel.2013.02.061. The hydrogen step is written as a
+  one-way pair: the forward step as printed, the reverse step with the
+  printed A, b and orders but an activation energy of 87.9 instead of
+  97.9 kcal/mol, which puts the pair in the equilibrium of
+  H2 + 0.5 O2 = H2O within 5 % from 1000 to 2000 K (as printed it is off
+  by a factor of 12 to 152; see jones-lindstedt-oxy). The species data
+  come from the built-in species database (GRI-Mech 3.0 thermo and
+  transport). Written for Foehncraft (step 35, BFB-2b).
+
+units: {length: cm, time: s, quantity: mol, activation-energy: cal/mol}
+
+phases:
+- name: westbrook-dryer-oxy-h2
+  thermo: ideal-gas
+  elements: [O, H, C, N, Ar]
+  species: [CH4, O2, CO, CO2, H2O, H2, N2, AR]
+  kinetics: gas
+
+reactions:
+- equation: CH4 + 1.5 O2 => CO + 2 H2O
+  rate-constant: {A: 1.59e+13, b: 0.0, Ea: 47800.0}
+  orders: {CH4: 0.7, O2: 0.8}
+- equation: CO + 0.5 O2 => CO2
+  rate-constant: {A: 3.98e+08, b: 0.0, Ea: 10000.0}
+  orders: {CO: 1.0, O2: 0.25, H2O: 0.5}
+  nonreactant-orders: true
+- equation: CO2 => CO + 0.5 O2
+  rate-constant: {A: 6.16e+13, b: -0.97, Ea: 78400.0}
+  orders: {CO2: 1.0, H2O: 0.5, O2: -0.25}
+  nonreactant-orders: true
+- equation: H2 + 0.5 O2 => H2O
+  rate-constant: {A: 5.00e+20, b: -1.0, Ea: 30000.0}
+  orders: {H2: 0.25, O2: 1.5}
+- equation: H2O => H2 + 0.5 O2
+  rate-constant: {A: 2.93e+20, b: -0.877, Ea: 87900.0}
+  orders: {H2: -0.75, O2: 1.0, H2O: 1.0}
+  nonreactant-orders: true

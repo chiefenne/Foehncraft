@@ -1,0 +1,97 @@
+# Transonic diffuser of Bogar, Sajben & Kroutil (1983), the weak-shock
+# case, with the all-speed form and k-ω SST (step 33, stage AS8, check V4).
+#
+#   python3 examples/meshes/sajben.py examples/meshes/sajben.su2
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/sajben_diffuser.toml
+#
+# Air enters a plane converging-diverging channel at the total pressure
+# 19.58 psia (135 000 Pa) and total temperature 500 °R (277.8 K) and
+# leaves against the static pressure 16.05 psia (110 661 Pa, 0.82 of the
+# total pressure; the strong-shock case has 14.10 psia, 97 216 Pa, 0.72):
+# the flow turns supersonic behind the throat of h* = 44.0 mm, a normal
+# shock stands in the diverging part and the turbulent boundary layers
+# behind it thicken (the strong shock separates the layer of the
+# contoured wall). Upper wall from the NASA NPARC Alliance Validation
+# Archive (examples/meshes/sajben.py), flat lower wall, both adiabatic.
+# Inlet turbulence 1 % with ν_t/ν = 10 (the paper gives none).
+#
+# Checks (tools/check/all_speed.py): the total pressure upstream of the
+# shock and the mass flow against the isentropic choked flow through the
+# throat, the static pressure at the outlet, y⁺ of the walls. The measured
+# wall pressures are not in the repository (A10 of the step page).
+
+case_format = "0.7"
+
+[mesh]
+file = "../../meshes/sajben.su2"
+thickness = 0.01
+
+[materials.air]
+kind = "gas"
+description = "dry air as an ideal gas, Sutherland viscosity, constant c_p"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0242
+viscosity = { form = "sutherland", mu_ref = 1.716e-5, t_ref = 273.15, s = 110.4, source = "Sutherland's law for air (White, Viscous Fluid Flow, 3rd ed., table 1-2)" }
+
+[fluid]
+material = "air"
+temperature = 277.8
+operating_pressure = 135000.0
+
+[flow]
+convection = true
+
+[initial]
+velocity = [20.0, 0.0, 0.0]
+turbulence_intensity = 0.01
+viscosity_ratio = 10.0
+
+[energy]
+initial = 277.8
+density = "compressible"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[compressible]
+flux = "hybrid"
+
+[boundary.inlet]
+type = "total-pressure-inlet"
+total_pressure = 135000.0
+total_temperature = 277.8
+turbulence_intensity = 0.01
+viscosity_ratio = 10.0
+[boundary.outlet]
+type = "static-pressure-outlet"
+pressure = 110661.0
+[boundary.top]
+type = "wall"
+[boundary.bottom]
+type = "wall"
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[solver]
+max_iterations = 5000
+tolerance = 1e-6
+log_every = 100
+
+[solver.pressure]
+relaxation = 0.3
+
+# the core of the channel at half the throat height, where the shock is
+# normal
+[[output.lines]]
+name = "core"
+from = [-0.175, 0.022, 0.005]
+to = [0.378, 0.022, 0.005]
+points = 600
+
+[output]
+wall_csv = true

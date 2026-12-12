@@ -40,6 +40,7 @@
 //! | `wall-heat-flux` | `wall_heat_flux`, `wall_temperature` | q_w, the heat conducted from the wall into the fluid (positive where the wall heats the fluid, the sign of `heat_flux` in `[boundary.<name>.energy]`), and T_w; needs `[energy]` | W/m², K |
 //! | `heat-transfer-coefficient` | `heat_transfer_coefficient` | h = q_w / (T_w − T_P) with T_P the temperature of the wall cell (0 where T_w = T_P): k_f/d_n of a laminar wall, which depends on the mesh only, the coefficient of the thermal wall function of a turbulent one; needs `[energy]` | W/(m² K) |
 //! | `nusselt-number` | `nusselt_number` | Nu = h L_ref / k(T_w), with L_ref = `[output.reference] length` and k of the `[fluid]` at the wall temperature; needs `[energy]` | - |
+//! | `flashback` | `wall_velocity_gradient`, `flashback_margin` | g_w = \|τ_w\|/μ_w, the velocity gradient of the flow at the wall (the gradient of the viscous sublayer u_τ²/ν with a wall function), and g_w/g_c against the critical gradient of boundary layer flashback of `[output.flashback]` (Lewis & von Elbe 1943: the flame runs upstream along the wall where g_w < g_c; stage H7, D436) | 1/s, - |
 //! | `turbulence-wall` | `friction_velocity`, `y_star`, `blending` | u_τ of the wall treatment, y* = d C_μ^¼ k_P^½ / ν of the wall-adjacent cell (β* for SST), and the viscous weight of the wall treatment (spec 2.3): 1 where the wall is resolved (`low-re`, the sublayer of `standard`), 1 − tanh((y⁺/5)²) of `automatic`, e^{−Γ} of `compound`, Γ = dU⁺/dy⁺ of `compound-2023`, 0 in the log layer and for `scalable`; needs a turbulence model | m/s, -, - |
 //!
 //! The wall heat values come from the boundary coefficients of the last
@@ -175,6 +176,9 @@ pub enum Derived {
     WallNormal,
     /// u_τ and y* of the wall treatment, on the walls (D72).
     TurbulenceWall,
+    /// The wall velocity gradient and its margin to boundary layer
+    /// flashback, on the walls (1/s, -; stage H7, D436).
+    Flashback,
     /// f_r1 of the curvature correction of SST (-, D170).
     CurvatureCorrection,
     /// χ, the solid fraction of the immersed bodies (-, L13 stage 1).
@@ -189,7 +193,7 @@ pub enum Derived {
 
 impl Derived {
     /// Every derived field, in the order they are written.
-    pub const ALL: [Derived; 27] = [
+    pub const ALL: [Derived; 28] = [
         Derived::Vorticity,
         Derived::QCriterion,
         Derived::Lambda2,
@@ -213,6 +217,7 @@ impl Derived {
         Derived::ReynoldsStress,
         Derived::WallNormal,
         Derived::TurbulenceWall,
+        Derived::Flashback,
         Derived::CurvatureCorrection,
         Derived::SolidFraction,
         Derived::Humidity,
@@ -245,6 +250,7 @@ impl Derived {
             Derived::ReynoldsStress => "reynolds-stress",
             Derived::WallNormal => "wall-normal",
             Derived::TurbulenceWall => "turbulence-wall",
+            Derived::Flashback => "flashback",
             Derived::CurvatureCorrection => "curvature-correction",
             Derived::SolidFraction => "solid-fraction",
             Derived::Humidity => "humidity",
@@ -303,6 +309,7 @@ impl Derived {
                 ("wall_shear_stress_magnitude", "Pa"),
             ],
             Derived::YPlus => &[("y_plus", "-")],
+            Derived::Flashback => &[("wall_velocity_gradient", "1/s"), ("flashback_margin", "-")],
             Derived::WallHeatFlux => &[("wall_heat_flux", "W/m²"), ("wall_temperature", "K")],
             Derived::HeatTransferCoefficient => &[("heat_transfer_coefficient", "W/(m² K)")],
             Derived::NusseltNumber => &[("nusselt_number", "-")],
@@ -369,6 +376,7 @@ impl Derived {
             self,
             Derived::WallShearStress
                 | Derived::YPlus
+                | Derived::Flashback
                 | Derived::TurbulenceWall
                 | Derived::WallHeatFlux
                 | Derived::HeatTransferCoefficient
@@ -532,6 +540,50 @@ pub struct ReferenceValues {
     pub length: Option<f64>,
 }
 
+/// `[output.flashback]`: the critical velocity gradient of boundary layer
+/// flashback for the derived field `flashback` (stage H7, D436). A premixed
+/// flame runs upstream along a wall where the velocity gradient of the flow
+/// at the wall, g_w, is below g_c = S_L/δ_p, the flame's speed over the
+/// distance from the wall at which it can burn (Lewis & von Elbe 1943,
+/// *J. Chem. Phys.* 11:75). With δ_p = Pe_p α/S_L (Putnam & Jensen 1949)
+/// g_c = S_L²/(Pe_p α); in a tube, where g_w = 8 U/D, that is the
+/// correlation Pe_flow = Pe_flame²/(8 Pe_p) of the flashback limits of
+/// tube burners (Pe = U D/α and S_L D/α; 1/(8 Pe_p) = 0.0125 for the
+/// default Pe_p = 10, the fit quoted by Kalantari & McDonell 2017, *Prog.
+/// Energy Combust. Sci.* 61:249).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct FlashbackValues {
+    /// The critical velocity gradient g_c (1/s), given directly (in place
+    /// of `laminar_speed` and `thermal_diffusivity`).
+    pub critical_gradient: Option<f64>,
+    /// The laminar burning speed S_L of the fresh mixture (m/s), for
+    /// example from `foehn chemistry flamelet`.
+    pub laminar_speed: Option<f64>,
+    /// The thermal diffusivity α = λ/(ρ c_p) of the fresh mixture (m²/s).
+    pub thermal_diffusivity: Option<f64>,
+    /// The Péclet number of the penetration distance, Pe_p = δ_p S_L/α
+    /// (default 10).
+    pub penetration_peclet: Option<f64>,
+}
+
+impl FlashbackValues {
+    /// The default Péclet number of the penetration distance.
+    pub const PENETRATION_PECLET: f64 = 10.0;
+
+    /// The critical velocity gradient g_c (1/s), if the values give one.
+    pub fn critical(&self) -> Option<f64> {
+        if let Some(g) = self.critical_gradient {
+            return Some(g);
+        }
+        let pe = self.penetration_peclet.unwrap_or(Self::PENETRATION_PECLET);
+        match (self.laminar_speed, self.thermal_diffusivity) {
+            (Some(s), Some(a)) => Some(s * s / (pe * a)),
+            _ => None,
+        }
+    }
+}
+
 /// The reference dynamic pressure ½ ρ_ref U_ref² of `case` and p_ref.
 fn reference(case: &FlowCase) -> Option<(f64, f64)> {
     let r = &case.output.reference;
@@ -569,6 +621,37 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             l > 0.0 && l.is_finite(),
             CASE_RANGE,
             "[output.reference] length must be > 0 (m)"
+        );
+    }
+    if let Some(f) = &case.output.flashback {
+        for (key, v) in [
+            ("critical_gradient", f.critical_gradient),
+            ("laminar_speed", f.laminar_speed),
+            ("thermal_diffusivity", f.thermal_diffusivity),
+            ("penetration_peclet", f.penetration_peclet),
+        ] {
+            if let Some(v) = v {
+                crate::need!(
+                    v > 0.0 && v.is_finite(),
+                    CASE_RANGE,
+                    "[output.flashback] {key} must be > 0"
+                );
+            }
+        }
+        crate::need!(
+            f.critical_gradient.is_none()
+                || (f.laminar_speed.is_none()
+                    && f.thermal_diffusivity.is_none()
+                    && f.penetration_peclet.is_none()),
+            CASE_INCONSISTENT,
+            "[output.flashback]: give critical_gradient, or laminar_speed and \
+             thermal_diffusivity, not both"
+        );
+        crate::need!(
+            f.critical().is_some(),
+            CASE_INCONSISTENT,
+            "[output.flashback] needs critical_gradient (1/s), or laminar_speed (m/s) and \
+             thermal_diffusivity (m²/s)"
         );
     }
     if let Some(f) = &case.output.frame {
@@ -660,6 +743,22 @@ pub fn validate_list(case: &FlowCase, list: &[Derived]) -> Result<()> {
             CASE_INCONSISTENT,
             "derived field `{}` needs a turning zone ([[mrf]] or [[sliding]], D183)",
             d.name()
+        );
+    }
+    if list.contains(&Derived::Flashback) {
+        crate::need!(
+            case.boundary
+                .values()
+                .any(|b| matches!(b, BoundaryCondition::Wall { .. })),
+            CASE_INCONSISTENT,
+            "derived field `flashback` needs at least one wall boundary"
+        );
+        let f = case.output.flashback.as_ref();
+        crate::need!(
+            f.and_then(FlashbackValues::critical).is_some(),
+            CASE_INCONSISTENT,
+            "derived field `flashback` needs the critical gradient: set [output.flashback] \
+             critical_gradient (1/s), or laminar_speed (m/s) and thermal_diffusivity (m²/s)"
         );
     }
     if list.contains(&Derived::PressureCoefficient) {
@@ -1022,8 +1121,10 @@ pub fn compute(
             .push((names[3], turbo.iter().map(|t| norm(v(t))).collect()));
     };
     let nb = mesh.n_boundary_faces();
-    let walls = (list.contains(&Derived::WallShearStress) || list.contains(&Derived::YPlus))
-        .then(|| wall_values(case, mesh, geo, fl));
+    let walls = (list.contains(&Derived::WallShearStress)
+        || list.contains(&Derived::YPlus)
+        || list.contains(&Derived::Flashback))
+    .then(|| wall_values(case, mesh, geo, fl));
     let heat = match list.iter().any(|d| d.of_energy()) {
         true => Some(wall_heat(case, mesh, geo, fl)?),
         false => None,
@@ -1191,6 +1292,33 @@ pub fn compute(
             Derived::YPlus => {
                 let w = walls.as_ref().expect("computed above");
                 out.faces.push(("y_plus", w.iter().map(|v| v.1).collect()));
+            }
+            Derived::Flashback => {
+                let w = walls.as_ref().expect("computed above");
+                let g_c = case
+                    .output
+                    .flashback
+                    .as_ref()
+                    .and_then(FlashbackValues::critical)
+                    .ok_or_else(|| {
+                        crate::diag::err(crate::diag::Diagnostic::new(
+                            crate::diag::CASE_INCONSISTENT,
+                            "derived field `flashback` needs [output.flashback]",
+                        ))
+                    })?;
+                let ni = mesh.n_interior_faces();
+                let g: Vec<f64> = w
+                    .iter()
+                    .enumerate()
+                    .map(|(b, v)| {
+                        let mu = fl.phys.mu_at(ni + b);
+                        let t = norm(v.0);
+                        if t > 0.0 && mu > 0.0 { t / mu } else { 0.0 }
+                    })
+                    .collect();
+                let margin = g.iter().map(|g| g / g_c).collect();
+                out.faces.push(("wall_velocity_gradient", g));
+                out.faces.push(("flashback_margin", margin));
             }
             Derived::WallHeatFlux => {
                 let w = heat.as_ref().expect("computed above");

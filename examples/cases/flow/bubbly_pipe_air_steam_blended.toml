@@ -1,0 +1,105 @@
+# Bubbly up-flow of water, air and steam bubbles with virtual mass and the
+# blending of the continuous phase (stage MP5e): the case
+# bubbly_pipe_air_steam_bounded.toml with `virtual_mass = 0.5` and
+# `[two_fluid.blending]`.
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/bubbly_pipe_air_steam_blended.toml --out output/bubbly_pipe/air_steam_blended
+#
+# Phases, fluxes, mesh and turbulence as bubbly_pipe_air_steam.toml (water
+# at 100 °C, air bubbles of 3 mm, steam bubbles of 7 mm, isothermal). In
+# the start-up the head of the steam column packs to 98-99 % steam near the
+# axis; with virtual mass and the bubbly closures alone this pipe stopped
+# there at 0.77 s (gallery 375a). With the blending, a cell where the
+# steam holds more than 70 % has steam as its continuous phase: the water
+# in it is droplets of 0.5 mm (drag of a drop in steam), the air bubbles in
+# it drag against the steam, and lift, wall force, turbulent dispersion,
+# bubble-induced viscosity and virtual mass, which act between bubbles and
+# a continuous liquid, fade out. two_fluid.csv gets the columns
+# `liquid_dispersed_volume` (the volume where the liquid's share is below
+# one half) and `liquid_share_min`; the field `liquid_continuous_share`
+# shows where the liquid is the continuous phase.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [2.4, 0.028575, 0.001]
+cells = [240, 24, 1]
+wedge = 2.0
+
+[fluid]
+density = 958.4
+viscosity = 2.82e-4
+
+[gravity]
+vector = [-9.81, 0.0, 0.0]
+
+[turbulence]
+model = "k-omega-sst"
+
+[initial]
+velocity = [1.4243, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 100.0
+
+[two_fluid]
+surface_tension = 0.0589
+transport = "bounded"
+virtual_mass = 0.5
+
+[two_fluid.blending]
+liquid_diameter = 0.5e-3
+
+[[two_fluid.phase]]
+name = "air"
+density = 0.946
+viscosity = 2.19e-5
+diameter = 3.0e-3
+[two_fluid.phase.inflow.xmin]
+alpha = 0.0970
+
+[[two_fluid.phase]]
+name = "steam"
+density = 0.5977
+viscosity = 1.227e-5
+diameter = 7.0e-3
+[two_fluid.phase.inflow.xmin]
+alpha = 0.1447
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.4243, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 100.0
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 101325.0
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[solver]
+algorithm = "piso"
+outer_iterations = 10
+outer_tolerance = 1.0e-5
+log_every = 100
+
+[time]
+scheme = "bdf1"
+time_step = 2.0e-3
+steps = 1250
+
+[output]
+fields_every = 1250
+
+[[output.lines]]
+name = "ld35"
+from = [2.0, 0.0, 0.0]
+to = [2.0, 0.028575, 0.0]
+points = 58
+
+[verification]
+require_convergence = false

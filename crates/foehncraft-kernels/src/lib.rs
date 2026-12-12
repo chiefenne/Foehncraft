@@ -51,6 +51,11 @@
 //!   sound;
 //! - [`species`]: the properties of an ideal-gas mixture (stage SF1):
 //!   NASA-7 specific heat, Chapman–Enskog viscosity, Wilke and Mathur rules;
+//! - [`solid_fuel`]: a converting solid fuel particle (step 35, BFB-5,
+//!   D462): drying, devolatilisation over parallel and competing routes,
+//!   char oxidation and gasification with diffusion and kinetics in series,
+//!   absolute enthalpies from the heating value, for the single-particle
+//!   tool, the bed and the fuel parcels;
 //! - [`motion`]: the geometry of a moving mesh (engine stage EN0): node
 //!   positions from the weights of a motion bundle, face area vectors and
 //!   centroids, swept volumes, cell volumes and centroids.
@@ -83,6 +88,7 @@ pub mod amg;
 pub mod blas;
 pub mod boiling;
 pub mod breakup;
+pub mod cavitation;
 pub mod chemistry;
 pub mod cubic;
 pub mod distortion;
@@ -101,12 +107,14 @@ pub mod radiation;
 pub mod realfluid;
 pub mod reverse;
 pub mod scalar;
+pub mod solid_fuel;
 pub mod sorption;
 pub mod species;
 pub mod spmv;
 pub mod steam;
 pub mod turb;
 pub mod twofluid;
+pub mod twofluid_energy;
 pub mod vof;
 pub mod walk;
 pub mod wet_particle;

@@ -8,6 +8,8 @@
 //!   T and p or h and p;
 //! - [`reactor`]: the 0D constant-pressure adiabatic reactor, run by the
 //!   tool `chemistry.reactor` (`foehn chemistry reactor`);
+//! - [`compare`]: mechanisms against a reference over a matrix of 0D
+//!   reactors (step 35, BFB-2b), run by the tool `chemistry.compare`;
 //! - [`flow`]: chemistry in the cells of a flow (`[chemistry]`): laminar
 //!   flames (SF2b) and turbulent flames, steady or transient (SF3);
 //! - [`edc`]: the turbulence–chemistry interaction of SF3, the eddy
@@ -23,12 +25,18 @@
 // and `max(..).min(..)` keeps a NaN out where clamp would pass it on.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::manual_clamp)]
 
+pub mod compare;
 pub mod device;
 pub mod edc;
 pub mod equilibrium;
+pub mod flamelet;
 pub mod flow;
 pub mod mechanism;
+pub(crate) mod oned;
+pub mod premixed;
 pub mod reactor;
+pub mod table;
+pub mod table_flow;
 
 pub use mechanism::Mechanism;
 

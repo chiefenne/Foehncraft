@@ -735,6 +735,7 @@ impl TurbulenceSection {
                 ProductionLimiter::None => ksst::LIMITER_NONE,
             },
             newton: u32::from(s.destruction.unwrap_or_default() == Destruction::Newton),
+            cross_newton: 0,
             c_lim: self.durbin_coefficient,
             smooth: if self.smooth_limits {
                 SMOOTH_WIDTH
@@ -1551,6 +1552,9 @@ impl Clone for CurvFresh {
 pub(crate) struct PseudoStep {
     /// 1/Δτ_max.
     pub inv_dt: f64,
+    /// 1/Δτ_max per cell in place of `inv_dt` (the step per cell of a
+    /// steady all-speed run, stage AS9a).
+    pub cells: Option<crate::device::Buf>,
     /// 1/c_T.
     pub rate_factor: f64,
 }
@@ -1745,6 +1749,12 @@ pub struct Turbulence {
     /// The pressure faces (boundary face index) and their owners.
     pressure_faces: Vec<u32>,
     pressure_owners: Vec<u32>,
+    /// The solver's pressure is the modified one p̂ = p + ⅔ρk (D130): not
+    /// in the all-speed form (step 33, stage AS8), whose density follows
+    /// the static pressure and which drops the isotropic part ⅔ρk of the
+    /// Reynolds stress, as the compressible forms of the NASA Turbulence
+    /// Modeling Resource allow.
+    modified: bool,
     added: Option<(Buf, Buf)>,
     /// The production multiplier β of the correction fields (D104), if any:
     /// β, 1 − β and the work buffers of the weighted wall production.
@@ -1918,7 +1928,18 @@ impl Turbulence {
         } else {
             section.sst_constants()?
         };
-        let o = section.sst_options(&settings);
+        let mut o = section.sst_options(&settings);
+        // a steady run of the all-speed form takes the cross diffusion of
+        // ω implicitly where it is positive (step 33, stage AS9b): at the
+        // edge of a turbulent region in slow or laminar gas ω falls to its
+        // floor, and the explicit 2σ_ω2 ∇k·∇ω/ω then grows without bound
+        // (the fine jet start: ω from 1e-7 to 2e17 in a few iterations).
+        // The tangent linearisation (Patankar 1980, section 7.2) lets the
+        // term at most double ω per iteration and has the same converged
+        // solution.
+        if !transient && crate::compressible::wanted(case) {
+            o.cross_newton = 1;
+        }
         // the ζ-f constants are read only for the ζ-f family: the
         // overrides of SST (`gamma2`) or k-ε (`a0`) are not ζ-f names
         let zc = if model.has_zeta() {
@@ -2308,11 +2329,14 @@ impl Turbulence {
             Some(wd)
         };
         let fix_mask = up(dev, &vec![0.0; nc])?;
+        // (none in the all-speed form, stage AS8: its pressure is the
+        // static one)
+        let modified = !crate::compressible::wanted(case);
         let pressure: Vec<u32> = bc_arrays
             .pb_rule
             .iter()
             .enumerate()
-            .filter(|(_, r)| **r != foehncraft_kernels::flow::PB_EXTRAPOLATE)
+            .filter(|(_, r)| modified && **r != foehncraft_kernels::flow::PB_EXTRAPOLATE)
             .map(|(fb, _)| fb as u32)
             .collect();
         let pressure_owners = pressure
@@ -2402,6 +2426,7 @@ impl Turbulence {
             bf_state: Vec::new(),
             pressure_faces: pressure,
             pressure_owners,
+            modified,
             added: None,
             beta: None,
             added_z: None,
@@ -2496,7 +2521,7 @@ impl Turbulence {
     ) -> Result<(Vec<f64>, Vec<f64>)> {
         let nc = self.nc;
         let i = &case.initial;
-        let u0 = i.velocity;
+        let u0 = i.uniform_velocity();
         let speed0 = (u0[0] * u0[0] + u0[1] * u0[1] + u0[2] * u0[2]).sqrt();
         let speed0 = if speed0 > 0.0 { speed0 } else { 1.0 };
         let cells = &geo.cell_centroid[..nc];
@@ -2707,6 +2732,33 @@ impl Turbulence {
     /// The device buffer of k per cell.
     pub fn k_buf(&self) -> Buf {
         self.k.phi
+    }
+
+    /// The device buffer of the second variable per cell (ω, or ε for the
+    /// k-ε family and k-ε-ζ-f).
+    pub fn w_buf(&self) -> Buf {
+        self.w.phi
+    }
+
+    /// The second variable is ε (else ω).
+    pub fn is_epsilon(&self) -> bool {
+        self.eps
+    }
+
+    /// C_μ (β* of SST): ε = C_μ k ω.
+    pub fn c_mu_value(&self) -> f64 {
+        self.c_mu
+    }
+
+    /// Makes this model the one of a dispersed phase of the two-fluid
+    /// model (MP5b): it leaves the pressure boundaries alone (the flow's
+    /// pressure belongs to the liquid's model, D130) and its transport
+    /// solves take the Jacobi preconditioner, so that it never uses the
+    /// multigrid slots of the liquid's model on the same device.
+    pub(crate) fn as_phase_model(&mut self) {
+        self.pressure_faces.clear();
+        self.pressure_owners.clear();
+        self.transport_pc = TransportPreconditioner::Jacobi;
     }
 
     /// Sets the wall distance (verification: a manufactured solution with
@@ -3338,6 +3390,20 @@ impl Turbulence {
         dev.explicit_stress_faces(q.tau, Some(q.gtau), bf)
     }
 
+    /// The curvature correction or the QCR, if one is on: both take the
+    /// gradient of a tensor field (S_ij, the QCR stress) with a zero
+    /// normal gradient on every boundary, which a wedge with swirl does
+    /// not have (its components turn with the angle).
+    pub(crate) fn tensor_gradients(&self) -> Option<&'static str> {
+        if self.curv.is_some() {
+            Some("turbulence.curvature_correction")
+        } else if self.qcr.is_some() {
+            Some("turbulence.qcr")
+        } else {
+            None
+        }
+    }
+
     /// The moving reference frames of the curvature correction (D170):
     /// Ω^rot and Ω × (x − x₀) per cell (zero outside the turning zones).
     pub(crate) fn set_curvature_frames(
@@ -3484,7 +3550,7 @@ impl Turbulence {
                     None if self.eps => (p.rate_factor, Some(self.w.phi), Some(self.k.phi)),
                     None => (p.rate_factor * self.c.beta_star, Some(self.w.phi), None),
                 };
-                dev.pseudo_coefficient(self.pseudo_coef, p.inv_dt, factor, num, den)?;
+                dev.pseudo_coefficient(self.pseudo_coef, p.inv_dt, p.cells, factor, num, den)?;
                 Some(self.pseudo_coef)
             }
             None => None,
@@ -4139,6 +4205,12 @@ impl Turbulence {
     }
 
     /// k on the boundary faces, a k_P + b.
+    /// The factor of k in the modified pressure p̂ = p + c ρ k: ⅔, and 0
+    /// in the all-speed form (stage AS8), whose pressure is the static one.
+    pub(crate) fn modified_pressure_factor(&self) -> f64 {
+        if self.modified { 2.0 / 3.0 } else { 0.0 }
+    }
+
     pub(crate) fn k_face(&self, k: &[f64], k_b: &[f64], owner: &[u32]) -> Vec<f64> {
         (0..self.nb)
             .map(|fb| self.ka_host[fb] * k[owner[self.ni + fb] as usize] + k_b[fb])

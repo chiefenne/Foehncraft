@@ -367,7 +367,7 @@ checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
 
 [[package]]
 name = "foehncraft-bench"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "foehncraft-core",
@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-circuits"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "foehncraft-kernels",
  "schemars",
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-cli"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -408,11 +408,11 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-core"
-version = "2.0.0"
+version = "2.1.0"
 
 [[package]]
 name = "foehncraft-cuda"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "cudarc",
@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-flow"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -454,7 +454,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-fv"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "cc",
@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-hip"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "foehncraft-bench",
@@ -485,14 +485,14 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-kernels"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "foehncraft-core",
 ]
 
 [[package]]
 name = "foehncraft-mesh"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "foehncraft-core",
@@ -511,11 +511,11 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-opt"
-version = "2.0.0"
+version = "2.1.0"
 
 [[package]]
 name = "foehncraft-parallel"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "foehncraft-core",
  "mpi",
@@ -524,7 +524,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-particles"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "foehncraft-core",
@@ -539,7 +539,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-radiation"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "foehncraft-core",
@@ -553,7 +553,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-structure"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "foehncraft-core",
  "foehncraft-mesh",
@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "foehncraft-tools"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "foehncraft-bench",

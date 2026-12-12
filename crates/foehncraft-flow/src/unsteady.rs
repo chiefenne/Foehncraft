@@ -282,6 +282,8 @@ impl TimeValues {
         {
             fl.set_momentum_source(src)?;
         }
+        // the volume sources whose values depend on t (BFB-4a)
+        crate::sources::set_time(fl, t)?;
         Ok(())
     }
 }
@@ -1007,6 +1009,7 @@ fn restart_part(
             .as_deref()
             .map(crate::density::Variable::restart_part),
         all_speed: fl.compressible_restart(),
+        two_fluid: crate::twofluid::restart_part(fl)?,
     })
 }
 
@@ -1683,6 +1686,8 @@ fn run_one<F: FnMut(&str)>(
     crate::density::attach(&mut fl, &case, smesh)?;
     crate::buoyancy::attach(&mut fl, &case)?;
     crate::porous::attach(&mut fl, &case, smesh)?;
+    crate::wedge_swirl::attach(&mut fl, &case, smesh)?;
+    crate::sources::attach(&mut fl, &case, smesh, sgeo)?;
     crate::vof::attach(&mut fl, &case, smesh, sgeo)?;
     for d in crate::immersed::attach(&mut fl, &case, smesh, sgeo)?.0 {
         if d.severity == crate::diag::Severity::Warning {
@@ -1871,6 +1876,8 @@ fn run_one<F: FnMut(&str)>(
             }
             fl.load(&r.state)?;
             fl.compressible_loaded(&r.state)?;
+            // the dispersed phases of the two-fluid model (MP5a)
+            crate::twofluid::restore(&mut fl, r.two_fluid.as_ref(), path)?;
             // the mass of a closed volume, p₀ and the densities of the
             // levels (engine stage EN1; a file without them continues
             // from the density of its temperature)
@@ -1973,7 +1980,7 @@ fn run_one<F: FnMut(&str)>(
                 (u, p)
             }
             None => {
-                let u0 = case.initial.velocity;
+                let u0 = case.initial.uniform_velocity();
                 (
                     Soa3 {
                         x: vec![u0[0]; nc],
@@ -1981,10 +1988,14 @@ fn run_one<F: FnMut(&str)>(
                         z: vec![u0[2]; nc],
                     },
                     vec![
-                        if reference_cell.is_some() {
+                        // (a closed domain of the all-speed form has no
+                        // reference cell, BC015: its pressure level is that
+                        // of its mass, so the start pressure gives the mass;
+                        // stage AS7, the closed vessel V12)
+                        if reference_cell.is_some() && !crate::compressible::wanted(&case) {
                             case.pressure.reference_value
                         } else {
-                            case.initial.pressure
+                            case.initial.uniform_pressure()
                         };
                         nc
                     ],
@@ -2001,7 +2012,7 @@ fn run_one<F: FnMut(&str)>(
                     &case,
                     mesh,
                     geo,
-                    case.initial.velocity,
+                    case.initial.uniform_velocity(),
                     p[0],
                     reference_cell.is_some(),
                 )
@@ -2036,6 +2047,7 @@ fn run_one<F: FnMut(&str)>(
             }
             None => fl.initialise(&u, &p)?,
         }
+        crate::twofluid::start_with_liquid(&mut fl)?;
         if case.initial.potential_flow {
             let it = fl.potential_flow(smesh, sgeo)?;
             lg.note(&format!(
@@ -2086,11 +2098,23 @@ fn run_one<F: FnMut(&str)>(
             let _ = write!(hhead, ",{s}");
         }
     }
-    for s in case.scalars.keys() {
-        let _ = write!(hhead, ",scalar_{s},first_order_{s}");
-    }
-    if case.energy.is_some() {
-        hhead.push_str(",energy,first_order_energy");
+    // a pair of columns per scalar equation in the order of the residuals
+    // of a step (the species of a mixture too: their columns had no names,
+    // so every name after `cg` stood over the wrong column)
+    match fl.scalars() {
+        Some(sc) => {
+            for (residual, first_order) in sc.history_columns() {
+                let _ = write!(hhead, ",{residual},{first_order}");
+            }
+        }
+        None => {
+            for s in case.scalars.keys() {
+                let _ = write!(hhead, ",scalar_{s},first_order_{s}");
+            }
+            if case.energy.is_some() {
+                hhead.push_str(",energy,first_order_energy");
+            }
+        }
     }
     let vd_csv = crate::density::wanted(&case);
     if vd_csv {
@@ -2355,6 +2379,8 @@ fn run_one<F: FnMut(&str)>(
                 .into_iter()
                 .map(|g| g.name)
                 .collect::<Vec<_>>(),
+            case.two_fluid.blending.is_some(),
+            case.two_fluid.energy.is_some(),
         );
         Some(History::new(
             out,
@@ -2370,6 +2396,31 @@ fn run_one<F: FnMut(&str)>(
             cont,
         )?)
     };
+    let mut cavitation_csv = if case.two_fluid.cavitation.is_none() {
+        None
+    } else {
+        let head = crate::twofluid::CAVITATION_CSV_HEAD;
+        Some(History::new(
+            out,
+            &suffix_name("cavitation", desc, last),
+            &crate::case::csv_preamble(
+                "cavitation",
+                name,
+                crate::csvhead::Solve::Transient,
+                None,
+                head,
+            ),
+            head,
+            cont,
+        )?)
+    };
+    // a flamelet table (stage H2c): the start fields take the table's
+    // temperature and species at their Z and C
+    if let Some(ch) = chem.as_mut()
+        && case.run.restart.is_none()
+    {
+        ch.start(&mut fl)?;
+    }
     let mut chem_csv = match (&chem, &case.species) {
         (Some(_), Some(sp)) => {
             let names = crate::species::Resolved::of(sp)?.names;
@@ -2955,6 +3006,7 @@ fn run_one<F: FnMut(&str)>(
             Err(e) if crate::divergence::is_divergence(&e, &mut fl) => {
                 // D63: the last valid state, the snapshot and the report
                 lg.line(&crate::console::tagged("error", &format!("{e:#}")));
+                let first_error = crate::diag::of_error(&e);
                 let ctx = crate::divergence::Context {
                     name,
                     case: &case,
@@ -3048,6 +3100,7 @@ fn run_one<F: FnMut(&str)>(
                         )
                     }
                 };
+                let e = crate::divergence::keep_code(&first_error, e);
                 history.flush()?;
                 balance_csv.flush()?;
                 if let Some(f) = heat_csv.as_mut() {
@@ -3057,6 +3110,9 @@ fn run_one<F: FnMut(&str)>(
                     f.flush()?;
                 }
                 if let Some(f) = two_fluid_csv.as_mut() {
+                    f.flush()?;
+                }
+                if let Some(f) = cavitation_csv.as_mut() {
                     f.flush()?;
                 }
                 lg.sync(&mut steer.record);
@@ -3259,6 +3315,12 @@ fn run_one<F: FnMut(&str)>(
             // divergence) leaves the rows up to the step before it
             csv.row(&t.csv_row(n, tr.clock.time));
             csv.flush()?;
+            if let (Some(row), Some(c)) =
+                (t.cavitation_row(n, tr.clock.time), cavitation_csv.as_mut())
+            {
+                c.row(&row);
+                c.flush()?;
+            }
         }
         if let (Some(ch), Some(csv)) = (chem.as_ref(), chem_csv.as_mut())
             && let Some(row) = ch.csv_row(n)
@@ -3618,6 +3680,9 @@ fn run_one<F: FnMut(&str)>(
             if let Some(f) = two_fluid_csv.as_mut() {
                 f.flush()?;
             }
+            if let Some(f) = cavitation_csv.as_mut() {
+                f.flush()?;
+            }
             if let Some(f) = forces.as_mut() {
                 f.flush()?;
             }
@@ -3933,6 +3998,12 @@ fn run_one<F: FnMut(&str)>(
     if let Some(f) = two_fluid_csv.as_mut() {
         f.flush()?;
     }
+    if let Some(f) = cavitation_csv.as_mut() {
+        f.flush()?;
+    }
+    if let Some(t) = fl.two_fluid.as_deref() {
+        lg.line(&t.timing.line(&t.names()));
+    }
     if let Some(t) = fl.vof.as_deref().map(|v| &v.totals)
         && t.clipped_volume.abs() > 1e-6 * t.volume_start.abs()
     {
@@ -4065,6 +4136,8 @@ fn run_one<F: FnMut(&str)>(
     )?;
     // the air that leaves a dryer (moist porous matrices)
     crate::moisture::outlet_air(&case, &mut scalars);
+    // the volume sources (BFB-4a)
+    let source_reports = crate::sources::reports(&mut fl)?;
     let periodic = crate::case::periodic_summaries(&mut fl, mesh, lg)?;
     let turbulence = crate::case::turbulence_summary(
         &mut fl,
@@ -4247,8 +4320,9 @@ fn run_one<F: FnMut(&str)>(
     let wall_crossing_values = crate::case::wall_crossings(&case, mesh, geo, &sol);
     let total: f64 = boundaries.iter().map(|p| p.mass_flow).exact_sum()
         // less the mass an evaporating spray gives the gas (SP4) and the
-        // mass the fog hands over to parcels (C3, D400)
-        - [&fl.spray_mass, &fl.fog_mass]
+        // mass the fog hands over to parcels (C3, D400) and the volume
+        // sources (BFB-4a)
+        - [&fl.spray_mass, &fl.fog_mass, &fl.volume_mass]
             .into_iter()
             .flatten()
             .flat_map(|r| r.iter().map(|x| x.1))
@@ -4284,21 +4358,27 @@ fn run_one<F: FnMut(&str)>(
                 0.0
             }
         });
+    // reactions, a fog and a species mixture of variable density (whose
+    // mass in the domain changes as the gases move, stage AS8c): the mass
+    // account of the ledger
     let mass_imbalance = match (
         &last_balance,
-        case.chemistry.is_some() || case.fog.is_some(),
+        case.chemistry.is_some()
+            || case.fog.is_some()
+            || (case.species.is_some() && density.is_some()),
     ) {
         _ if vof_volume.is_some() => vof_volume.unwrap_or(0.0),
         // two phases (MP3): the volume account of both
         _ if sol.phys.two_fluid_volume.is_some() => sol.phys.two_fluid_volume.unwrap_or(0.0),
-        (Some(b), true) => b.mass.relative,
         // the all-speed form (step 33): the gas stores mass, the check is
         // the continuity of the last step with the weights of its time
-        // scheme
+        // scheme (also with reactions, stage AS7: the mass account of the
+        // ledger has no scale in a closed vessel at rest)
         _ if density.as_ref().is_some_and(|d| d.compressible.is_some()) => density
             .as_ref()
             .and_then(|d| d.compressible.as_ref()?.continuity)
             .unwrap_or(0.0),
+        (Some(b), true) => b.mass.relative,
         _ if big > 0.0 => total / big,
         _ => 0.0,
     };
@@ -4429,6 +4509,7 @@ fn run_one<F: FnMut(&str)>(
         }
     }
     // the species and element accounts of the last step (SF1, D119)
+    let species_sum_flows = species_sum.as_ref().map(|s| s.flows.clone());
     if let Some(sp) = species_sum {
         for l in crate::species::summary_lines(&sp) {
             lg.line(&l);
@@ -4505,6 +4586,14 @@ fn run_one<F: FnMut(&str)>(
                 Some((tr.clock.step, Some(tr.clock.time))),
             )?,
         }
+        if lead {
+            crate::case::write_radiation_walls(
+                &case,
+                out,
+                &fl,
+                Some((tr.clock.step, Some(tr.clock.time))),
+            )?;
+        }
         let ff = out.join("fields.vtkhdf");
         if let Some(se) = series.as_mut()
             && ff.exists()
@@ -4549,6 +4638,9 @@ fn run_one<F: FnMut(&str)>(
             )?;
         }
     }
+    for l in crate::sources::report_lines(&source_reports) {
+        lg.line(&l);
+    }
     for sm in &scalars {
         lg.line(&crate::scalar::summary_line(sm));
     }
@@ -4586,7 +4678,15 @@ fn run_one<F: FnMut(&str)>(
     let immersed = crate::immersed::forces(&case, mesh, geo, &sol.u, &sol.phys)?;
     let chemistry = match chem.as_ref() {
         Some(ch) => {
-            let s = ch.summary(&case, &boundaries)?;
+            // the fuel left in the burnt gas (stage H0)
+            let burnt = match (
+                species_sum_flows.as_ref(),
+                case.chemistry.as_ref().and_then(|c| c.flame_speed.as_ref()),
+            ) {
+                (Some(fl), Some(f)) => crate::species::outflow_fraction(fl, &f.fuel, &boundaries),
+                _ => None,
+            };
+            let s = ch.summary(&case, &boundaries, burnt)?;
             match s.flame_speed {
                 Some(v) => {
                     let w = s.flame_speed_window.unwrap_or_default();
@@ -4602,12 +4702,14 @@ fn run_one<F: FnMut(&str)>(
                     s.mechanism, s.interaction, s.heat_release
                 )),
             }
-            if let Some(f) = &s.fine_structures {
-                lg.line(&format!(
-                    "fine structures: {} cells, tau* {:.3e} … {:.3e} s, largest gamma* {:.3}, {} \
-                     cells at max_fine_fraction",
-                    f.cells, f.tau[0], f.tau[1], f.fraction_max, f.clipped
-                ));
+            if let Some(line) = s.fine_structure_line() {
+                lg.line(&line);
+            }
+            if let Some(line) = s.premixed_line() {
+                lg.line(&line);
+            }
+            if let Some(n) = ch.fallback_note() {
+                lg.note(&n);
             }
             if let Some(d) = ch.finding() {
                 lg.warn(&format!("{}: {}", d.code, d.message));
@@ -4693,6 +4795,7 @@ fn run_one<F: FnMut(&str)>(
         circuits: None,
         phase_change: Vec::new(),
         radiation: crate::cht::radiation_summary(&fl),
+        sources: source_reports,
         benchmark,
     };
     let volume = geo.cell_volume.clone();

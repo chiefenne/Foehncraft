@@ -92,6 +92,47 @@ pub fn react_cpu(
     state: &mut [f64],
     stats: &mut [Stats],
 ) {
+    react_cells(prog, |_| p, dt, dt_cell, min_temperature, set, state, stats);
+}
+
+/// [`react_cpu`] with the pressure `p_cell[c]` (Pa) of each cell: the
+/// all-speed form (step 33, stage AS7), whose density follows the local
+/// pressure, integrates every cell at its own pressure.
+#[allow(clippy::too_many_arguments)]
+pub fn react_cpu_at(
+    prog: &Program<'_>,
+    p_cell: &[f64],
+    dt: f64,
+    dt_cell: Option<&[f64]>,
+    min_temperature: f64,
+    set: &Settings,
+    state: &mut [f64],
+    stats: &mut [Stats],
+) {
+    react_cells(
+        prog,
+        |c| p_cell.get(c).copied().unwrap_or(f64::NAN),
+        dt,
+        dt_cell,
+        min_temperature,
+        set,
+        state,
+        stats,
+    );
+}
+
+/// The cells on the CPU threads with the pressure `p(c)` of cell `c`.
+#[allow(clippy::too_many_arguments)]
+fn react_cells(
+    prog: &Program<'_>,
+    p: impl Fn(usize) -> f64 + Sync,
+    dt: f64,
+    dt_cell: Option<&[f64]>,
+    min_temperature: f64,
+    set: &Settings,
+    state: &mut [f64],
+    stats: &mut [Stats],
+) {
     let n = prog.n();
     state
         .par_chunks_mut(n + 1)
@@ -101,7 +142,34 @@ pub fn react_cpu(
             || vec![0.0; kc::work_len(n)],
             |work, (c, (z, st))| {
                 let d = dt_cell.map_or(dt, |d| d[c]);
-                *st = kc::react_cell(prog, p, z, d, set, min_temperature, work);
+                *st = kc::react_cell(prog, p(c), z, d, set, min_temperature, work);
+            },
+        );
+}
+
+/// The CPU threads with a constant forcing per cell (balanced splitting):
+/// cell `c` integrates dz/dt = R(z) + `forcing[c]` (species + 1 values per
+/// cell, cell-major) over `dt`.
+#[allow(clippy::too_many_arguments)]
+pub fn react_cpu_forced(
+    prog: &Program<'_>,
+    p: f64,
+    dt: f64,
+    min_temperature: f64,
+    set: &Settings,
+    forcing: &[f64],
+    state: &mut [f64],
+    stats: &mut [Stats],
+) {
+    let n = prog.n();
+    state
+        .par_chunks_mut(n + 1)
+        .zip(forcing.par_chunks(n + 1))
+        .zip(stats.par_iter_mut())
+        .for_each_init(
+            || vec![0.0; kc::work_len(n)],
+            |work, ((z, f), st)| {
+                *st = kc::react_cell_forced(prog, p, z, dt, set, min_temperature, Some(f), work);
             },
         );
 }

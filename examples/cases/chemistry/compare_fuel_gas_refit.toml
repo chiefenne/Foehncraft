@@ -1,0 +1,34 @@
+# Our own fit of the CO burnout against GRI-Mech 3.0 (step 35, BFB-2d, D461):
+# the mechanism fuel-gas-gri-refit beside westbrook-dryer-oxy-h2, whose
+# steps it refits, over the 216 start states of BFB-2b
+# (compare_fuel_gas_mechanisms.toml): the fuel gas of a generic
+# refuse-derived fuel in constant-pressure adiabatic reactors from 900 to
+# 1400 K, oxidisers of 2 to 21 % O2, equivalence ratios 0.5 to 2 and 0 to
+# 40 % of the oxidiser's diluent as recirculated flue gas.
+#
+#   foehn chemistry compare examples/cases/chemistry/compare_fuel_gas_refit.toml
+#
+# The fit (tools/data/fuel_gas_refit.py) ran over this matrix; the hold-out
+# matrix compare_fuel_gas_refit_holdout.toml checks it between the points.
+# Bands of the step 35 page: the equilibrium temperature within 20 K of
+# GRI-Mech 3.0, the CO burnout time within a factor 1.5 from 1100 K on. The
+# comparison reports the states outside the bands; it does not fail on them.
+# Writes output/compare_fuel_gas_refit/compare.csv.
+
+[compare]
+reference = "gri30"
+mechanisms = ["westbrook-dryer-oxy-h2", "fuel-gas-gri-refit"]
+pressure = 101325.0
+end_time = 5.0
+# the fuel gas of the surrogate (mole fractions, fuel.surrogate)
+fuel = { CH4 = 0.332816, CO = 0.309615, CO2 = 0.030961, H2O = 0.297328, H2 = 0.022617, N2 = 0.006663 }
+temperatures = [900.0, 1000.0, 1100.0, 1200.0, 1300.0, 1400.0]
+oxygen = [0.02, 0.05, 0.10, 0.21]
+equivalence_ratios = [0.5, 1.0, 2.0]
+recirculation = [0.0, 0.2, 0.4]
+samples = 400
+
+[compare.check]
+equilibrium_temperature = 20.0
+burnout_factor = 1.5
+burnout_min_temperature = 1100.0

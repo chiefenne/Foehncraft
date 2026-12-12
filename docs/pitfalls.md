@@ -41,7 +41,12 @@ instead.
 - [The all-speed form on several ranks](#all-speed-ranks)
 - [A real gas in the all-speed form](#all-speed-real-gas)
 - [Pressure solves of the all-speed form](#all-speed-pressure-solves)
+- [Species mixtures in the all-speed form](#all-speed-species)
+- [Turbulence in the all-speed form](#all-speed-turbulence)
 - [HDF5 files and started programs](#hdf5-lock)
+- [Laminar flames: accounts, balanced splitting and periodic sides](#laminar-flames)
+- [Turbulent jet flames in a slow coflow](#jet-flames-coflow)
+- [Volume sources and species next to a turbulent inlet](#volume-sources)
 
 <a id="steady-runs"></a>
 ## Steady runs: budget and stopping
@@ -132,6 +137,17 @@ maintainer before starting more.
   Gauss pressure gradient with a limiter and to the bounded Rhie-Chow face
   velocity (`solver.face_velocity = "bounded"`) when a face is skewed
   beyond `solver.skewness_limit`.
+- **The Gauss gradient can feed on its own wall pressure (D478).** It takes
+  the wall and inlet pressure extrapolated with the gradient of the last
+  iteration, p_b = p_P + ∇p_P·r_b. In a thin, folded or merged polyhedron
+  on a wall, or a cell with fewer than three faces inside the domain, that
+  feedback reaches a factor of 1 or more and the gradient grows by itself:
+  the residuals stop falling after a few dozen iterations and climb, the
+  speed in a few wall cells rises by a fixed percentage per iteration, and
+  the pressure solve hits its iteration limit only at the very end. The
+  solver now takes the cell value as the wall pressure of the cells with a
+  feedback of 0.8 or more and names their number in the log. Taking the
+  extrapolation implicitly is no cure: (I − M)⁻¹ is near singular there.
 - **Not the cause on the stirred tank** (ruled out by switching terms off):
   the turning shaft, the pseudo-time step, the Coriolis term, the Reynolds
   number, the non-closure of the MRF interface (MRF003), non-orthogonal
@@ -955,6 +971,40 @@ Found with the circuits behind the walls (SF7c, #356):
 
 ## Several dispersed phases in the two-fluid model
 
+- **A light phase hides a wrong start velocity.** The dispersed phases
+  started with their terminal rise speed alone, without the liquid's start
+  velocity (the phases are set up before the start field of the liquid).
+  Nobody saw it: a bubble without added mass follows the drag within one
+  step. With the virtual mass the first step was a jolt of the whole
+  column. Check a start field with the heaviest inertia the model can
+  have, and test a start from rest against the exact acceleration (MP5a).
+- **An inlet that brings more volume than the start field pushes the
+  whole column in the first step.** In the virtual mass test the gas
+  entered at the liquid's speed plus its rise speed: the liquid jumped by
+  0.012 m/s in the first step and the bubbles by three times that, which
+  is the right answer to the wrong question. Let the gas enter at the
+  liquid's speed when the start acceleration is what is measured (MP5a).
+- **The virtual mass needs the liquid fraction.** C_VM ρ_l α_k alone
+  keeps its full size where no liquid is left; the lagged pair of
+  accelerations then stops converging. The force is C_VM ρ_l α_l α_k.
+- **Added mass makes a nearly empty cell's momentum equation fragile.**
+  The convecting flux of a phase with virtual mass is C_VM ρ_l/ρ_k (400
+  to 800 for gas in water) times its own, while the time term of an
+  empty cell holds only the residual fraction. Two things went wrong in
+  the turbulent pipe: a face flux that turned in the outer iterations
+  kept the step-start face fraction of the full neighbour (the cell's
+  diagonal fell to 1/250 of its neighbours'), and the Rhie-Chow weight
+  1 − D/D^s stayed near 1 because the added inertia was only in D (the
+  face flux drifted 400-fold from the cell velocities). With virtual
+  mass the face fraction is upwind of the current flux and d^s carries
+  the added inertia. Look at one cell's row (diagonal, sink, faces) in
+  the step that fails before changing time step or iterations: neither
+  helped here.
+- **Do not try again: fading lift and dispersion where the gas packs.**
+  A smooth fade of both between 30 % and 10 % liquid made the pipe with
+  virtual mass fail earlier (0.64 s against 0.77 s). The packed steam
+  layer needs the continuous-phase blending of MP5e.
+
 - **"Bit for bit" includes the order of the sums of the booking.** The
   first version added the boundary volume of a step to `volume_out` once
   per step instead of once per α sub-step: the solution and every field
@@ -1461,7 +1511,8 @@ place of the ideal gas.
   solutions of the same equation of state (`tools/plot/real_gas_exact.py`).
 - **A gas at rest gives false alarms** (any gas): the relative accounts
   of a closed domain whose flow is zero divide round-off by round-off
-  (BAL001, BAL004, the check of the net mass flow), and every step runs
+  (BAL001, BAL004; the check of the net mass flow until stage AS7, which
+  gave the continuity a floor), and every step runs
   to the limit of its outer iterations. Not fixed; a stationary contact
   is judged by its pressure and velocity (5·10⁻¹² and 10⁻⁹ m/s for CO₂
   between 320 and 450 K at 10 MPa).
@@ -1525,6 +1576,194 @@ and of the iterations; `crates/foehncraft-flow/src/compressible.rs`).
   3·10⁻¹⁰. A margin of less than ten under a band is a case setting to
   fix, not a pass.
 
+<a id="all-speed-species"></a>
+## Species mixtures in the all-speed form
+
+Found in stage AS7 of step 33 (2026-12-09; section 9.12 of the step
+page): hydrogen and air as a species mixture, with and without a
+reaction.
+
+- **BDF2 and a reaction that uses up a species within one step.** The
+  chemistry sub-step hands the flow a source held over the step; BDF2
+  extrapolates with it, the mass fraction of the species that runs out
+  overshoots below zero, and the reactor clips it, which makes elements.
+  The closed hydrogen vessel ended 159 K too hot with 9 % too much
+  pressure and 0.019 too much water. With `[time] scheme = "bdf1"` it
+  ends on the exact equilibrium (to 10⁻⁴ K). Take BDF1 where the
+  chemistry is faster than the time step; judge a reacting case by its
+  element accounts.
+- **Mass fractions at a contact with a large density ratio.** At the
+  hydrogen–air contact (density ratio 14) the limiter of Venkatakrishnan
+  let mass fractions 10⁻⁴ out of [0, 1], MLP 10⁻³;
+  `[solver.scalar] limiter = "barth-jespersen"` keeps them to round-off
+  (−3·10⁻¹³). The shock flux of the species is implicit with a
+  positive coefficient and does not cause it; the reconstruction does.
+- **The middle of a smeared contact depends on what you measure.** With
+  a density ratio of 14 the middle of the jump of the hydrogen mass
+  fraction lies 2.7 cells behind the exact contact and that of its mole
+  fraction 1.8 cells ahead. Neither is an error of the contact speed
+  (the velocity is right to 0.3 %); `tools/plot/two_gas_tube_exact.py`
+  prints both.
+- **A closed domain starts at `[initial] pressure`.** The all-speed form
+  of a closed domain started at the reference pressure (1.01325 bar), so
+  a vessel meant to be at 1 bar held 1.3 % more mass. Fixed in AS7; the
+  low-Mach form keeps its reference value.
+- **A vessel at rest and the continuity of the run.** Nothing flows
+  through the walls and nothing circulates, so the continuity was
+  scaled with zero and the run failed with "net mass flow" while every
+  step closed its mass to 10⁻¹². The scale has a floor of 10⁻⁶ of the
+  mass per step. BAL001 and BAL004 of a gas at rest stay (see
+  [A real gas](#all-speed-real-gas)).
+- **The non-conservative storage of a mass fraction loses species.**
+  The rows ρ (a₀Y + a₁Yⁿ + a₂Yⁿ⁻¹) − Y ∇·ṁ of the low-Mach stages miss
+  Σ_k a_k (ρ_k − ρ)(Y_k − Y): not harmless even at low speed. Where a
+  shock meets a contact the hydrogen tube gained 6·10⁻⁵ of its hydrogen
+  while its mass stayed to 3·10⁻¹¹, and in the low-Mach form a
+  hydrogen–air contact carried at 10 m/s drove the air behind it between
+  3 and 19 m/s from one step to the next (the mass of the cells and their
+  equation of state disagreed every time the contact entered a cell).
+  Check the mass of each species, not only the total, and the velocity
+  behind a moving contact over time, not only at the end. Every form
+  adds the sum since stage AS8c (all-speed since AS7).
+- **Too hot where two gases mix.** An energy equation that convects the
+  enthalpy of the upwind composition while the species convect their
+  second-order face values books a different enthalpy than the species
+  carry: a hydrogen–air contact moved at 100 m/s left the air next to it
+  48 K too hot, and Barth–Jespersen on T too made it worse (621 K); in
+  the low-Mach form 27 K at 10 m/s. The energy now convects
+  h_s(T_U, Y_f) with the species' own face values in every form (step
+  page sections 9.14 and 9.16). Test any change of the species or energy fluxes with a
+  moving contact of two gases at one pressure (exact: nothing changes;
+  `hydrogen_air_contact_keeps_its_temperatures`), at two different
+  temperatures: at equal temperatures near 298 K the enthalpies of the
+  gases nearly agree and the error does not show.
+- **An interpolated face density at a contact of two gases.** The
+  continuity moves ρ_f u with ρ_f interpolated between hydrogen and air,
+  the species move the composition of their face values: the cell gets
+  the mass of one gas with the species of the other, and the pressure
+  answers with waves (±1.7 % of the pressure and ±15 % of the velocity at
+  100 m/s). The face density takes the molar mass of the species' face
+  composition since stage AS8c. Take the upwind side of that composition
+  from the flux at the step start: with the current flux a contact face
+  whose flux nearly vanishes flips its upwind cell between outer
+  iterations, and the first step of the hydrogen tube never converged.
+- **Do not add the composition part of the shock flux twice.** The
+  explicit part of the energy's shock flux (`Flow::shock_energy`)
+  already takes h_s(T, Y) of both cells; a second composition term in
+  the h-form correction let the hydrogen cylinder stop with BAL001 at its
+  outer-iteration limit.
+- **The pressure-based flux does not run the hydrogen tube.** Without
+  the shock flux the tube of 10 bar hydrogen against 1 bar air stops
+  with CMP003; take `[compressible] flux = "hybrid"` for any shock that
+  meets a contact of two gases.
+
+<a id="all-speed-turbulence"></a>
+## Turbulence in the all-speed form
+
+Found in stage AS8 of step 33 (2026-12-09; section 9.13 of the step
+page): k-ω SST on a flat plate at Mach 0.2 and 0.8 and in the transonic
+diffuser of Bogar, Sajben & Kroutil.
+
+- **Thin wall cells on a curved wall.** The diffuser meshes with
+  vertical lines and wall cells of 10 to 50 µm diverged in the first or
+  second iteration at the upper wall where it curves into the throat:
+  with SST, laminar, with slip walls and even in the low-Mach form, so
+  the mesh, not the model. Two things skew such cells by many cell
+  heights: vertical lines on a sloping wall shift the centres of
+  neighbouring wall cells by the slope times their length, and along a
+  wall of the curvature κ the centres of two cells of the length Δx lie
+  κΔx²/4 off the line between them. Let the lines meet the wall at a
+  right angle and keep Δx ≤ √(h₁/κ) where the wall curves (h₁ the first
+  cell height): `examples/meshes/sajben.py`, function `along`; skewness
+  at most 0.24. A mesh with a first cell of 0.2 mm ran before, which
+  hid it. Starting from a potential-flow field does not help (the run
+  still diverged).
+- **Which algorithm.** The plate at Mach 0.8 does not converge with
+  SIMPLEC (its residuals rise again after 400 iterations; with a
+  symmetry top it stops with CMP003 ahead of the leading edge); the
+  coupled algorithm converges in 906 iterations. The diffuser is the
+  other way round: the coupled algorithm gives NaN in its fifth
+  iteration, SIMPLEC with `[solver.pressure] relaxation = 0.3`
+  converges in about 2 550. Try both before changing the mesh or the
+  model.
+- **The modified pressure.** The low-Mach forms solve p + ⅔ρk; the
+  all-speed form solves the static pressure and leaves ⅔ρk out
+  (`Turbulence::modified_pressure_factor` is 0). Code that turns the
+  solver's pressure into the static one, or back, must take that factor,
+  never ⅔ directly.
+- **Comparing with the measurements.** The measured wall pressures of
+  the diffuser are not in the repository and a comparison with them needs
+  the maintainer's decision first (A10 of the step page); the checks use
+  the normal-shock relations and the plate correlations only.
+
+## Starting steady all-speed runs (the step per cell)
+
+Found in stage AS9a of step 33 (2026-12-09; section 9.15 of the step
+page): a strong under-expanded jet started from still air.
+
+- **One limited cell must not brake the run.** A ramp of the Courant
+  number that also held every cell back while any cell was limited kept
+  the jet at Co 2 for 500 iterations because of one cell at the outlet.
+  Cut the step of the limited cell alone.
+- **The reference speed needs a cut-off, and not a whole one.** With the
+  local flow speed alone the still air round a jet takes steps a hundred
+  times those of the jet and is clipped at 5000 K within a few
+  iterations; with the largest speed of the run as the cut-off the thin
+  wall cells of a boundary layer take that speed across their thin side
+  and a flat plate needs more than twice the iterations; with a tenth of
+  it the still air cools to 237 K. 0.3 of the largest speed keeps both.
+  The first iteration knows only the speed of the start field: the
+  pressure jump of a face (√(δp/ρ), also towards a boundary's pressure)
+  gives the sound to a total-pressure inlet that opens onto still gas.
+- **Store the total enthalpy, not h.** An energy row whose pseudo-time
+  storage holds h alone runs ahead of the momentum rows that accelerate
+  the gas: the jet reached three times its total temperature. The
+  kinetic part K − Kᵏ goes in as a source with the same step as the
+  momentum rows, which is also why the step on the energy alone (with
+  SIMPLEC's relaxation on the momentum) diverged.
+- **Sums per cell in the cell's order.** A per-cell sum of face values
+  added in the order of the faces is not the same bits on several ranks;
+  sum over each cell's faces (`add_by_cell`). A host decision before an
+  upload must be the same on every rank (the upload swaps the halo): the
+  first positivity uploaded only on the ranks that changed a value, and
+  the halo exchange of the ranks no longer matched.
+- **SIMPLEC keeps its relaxation.** Its under-relaxation is already a
+  step per cell; the step on top made its shock cases two to three times
+  slower.
+
+Found in stage AS9b (2026-12-09; section 9.17 of the step page): the same
+jet on meshes of 171 400 and 381 500 cells.
+
+- **A fine mesh does not start from rest.** Whatever the acoustic Courant
+  number (20, a ramp from 5, or 5 throughout), the starting vortices of a
+  jet that opens into still air either empty their cores (16 K, near
+  vacuum) or stay beside the nozzle for hundreds of iterations. Converge
+  a coarse mesh and start the fine one from it (`[initial.from]`).
+- **Do not tie the acoustic ramp to the residuals.** Those of a jet start
+  fall by a factor of 100 in 60 outer iterations: a ramp that follows
+  them is at its end before the jet has left the nozzle. Count outer
+  iterations.
+- **Do not ramp the acoustic Courant number by default.** A ramp from 5
+  to 20 over 500 outer iterations kept the low-Mach and transonic counts
+  but cost the supersonic nozzle of the coupled check 322 outer
+  iterations instead of 178, and a jet 500 more: a run that converges
+  inside the ramp pays for all of it. It is off unless
+  `courant_acoustic_start` is given.
+- **ω at a turbulence front in still air.** ω falls to its floor there,
+  and the explicit positive cross diffusion of SST then grows it without
+  a bound (10¹⁷ in one run). Bounding the turbulence step where the gas
+  is at rest was not enough: the same happened in hot fast gas. Taking
+  the term by its tangent (S_u = 2 CD, S_p = −CD/ω*) was.
+- **The shock flux must see the shock crossings on an axis.** On the finer
+  mesh the oblique shocks of the shock cells stay below the default
+  pressure switch (0.005) where they cross on the axis; the gas there
+  loses entropy and runs away within 250 outer iterations in second
+  order. `[compressible] blending_threshold = 0.001` keeps it. A gas
+  whose entropy falls below that of every inflow is the sign to look for.
+- **A steady check by the shock positions, not the residuals.** The
+  coarse plume at 3000 outer iterations had residuals of 10⁻⁴ and looked
+  converged; its shock cells behind x = 0.86 m moved on for another 2000.
+
 <a id="hdf5-lock"></a>
 
 ## HDF5 files and started programs
@@ -1547,3 +1786,185 @@ From the engine-bundle tests that failed now and then on a Mac only
   don't match"); a test that opens a file directly with
   `hdf5_metno::File::open` while a dataset handle of it is still alive
   fails then. Tests open files through `hdf5_file()` too.
+
+<a id="laminar-flames"></a>
+
+## Laminar flames: accounts, balanced splitting and periodic sides
+
+From the fixes of the cellular hydrogen flame (stage H1, 2026-12-09).
+
+- **The ledger must book the storage as the row takes it.** A cell whose
+  BDF2 start value leaves the bounds of its field takes the first-order
+  row (bounded BDF2, D28). The species ledger booked every cell at second
+  order, so the element accounts of a step of the two-dimensional front
+  looked open by up to 2·10⁻² of the element flow, and a run without
+  chemistry showed the same. Nothing was lost: with the storage booked by
+  `scalar::bounded_difference`, the selection of the kernel, the accounts
+  close to 10⁻⁵ with eight outer iterations and to 5·10⁻¹² with 24. Two
+  guesses cost time first, the lag of the outer iterations and a missing
+  diffusion term. When an account does not close, compare the row of one
+  cell with the formula of the ledger before changing the solver.
+- **Name the columns of a table from the order the solver takes.** The
+  species are solved before the energy in a transient mixture; the header
+  of `history.csv` listed the energy first, so every column after `cg`
+  carried the wrong name. `Scalars::history_columns` gives the names in
+  the solve order.
+- **Test a splitting on a front that moves across the mesh, not only on
+  one that stands.** Balanced splitting with one reactor pass carries the
+  transport of the step before. A planar flame that stands still in the
+  mesh is its best case: the transport of a cell does not change from
+  step to step, and the step study (0.2063, 0.2059, 0.2058 m/s at 40, 20,
+  10 µs) looked finished. With the inflow at 0.35 or 0.05 m/s in place of
+  0.2 the same flame moves across the cells at 0.15 m/s, and with 40 µs
+  steps it burned 4.7 % slow where the front recedes and 4.2 % fast where
+  it advances (1.4 % at 20 µs, 0.5 % at 10 µs): the reactor of a cell
+  spends the supply of radicals of the step before, and when the supply
+  falls, the cell is overdrawn. In the cellular flame every bulge advances
+  and every trough recedes, so the error fed the instability the case was
+  built to show. A second reactor pass with the transport of the current
+  step (`[chemistry] passes`, default 2) leaves 0.5 and 0.6 %, which Lie
+  splitting and the 10 µs runs show too: the time discretisation of the
+  moving front, no longer the coupling. A third pass brings nothing more.
+  The steps "front recedes" and "front advances" of
+  `tools/check/chemistry_splitting.py` keep it.
+- **Do not clip the start of a forced reactor at zero.** The reactor took
+  max(Y, 0) as its start, a habit from Lie splitting, where it is
+  harmless. With a forcing it hides a species that an earlier step
+  overdrew from the reactions: the flow holds −5·10⁻⁵ of atomic hydrogen,
+  the reactor starts from zero, nothing repays the debt, and the forcing
+  forgets it only by 1/(k Δt) per step. Atomic hydrogen stayed below
+  −10⁻⁶ in 400 to 2100 of the 19 200 cells of every written field, ahead
+  of the troughs, at up to half its peak; with a second pass the first
+  steps left H₂O₂ at −5·10⁻³ in the burnt gas. Started from the mass
+  fractions as the flow holds them, the reverse rates repay an overdrawn
+  species within the step, the transport of a step is exactly the change
+  of the flow less its source, and after 4 ms no radical of the cellular
+  flame is below −2·10⁻⁷. Look at every radical in the first fields, not
+  only at the one the last error showed.
+- **A forced reactor can leave the physical range.** The forcing is a
+  constant over the step; where the transport takes more of a species
+  than the cell holds and makes, the reactor ends below zero (balanced
+  splitting gives no guarantee that concentrations stay positive: Speth,
+  Green, MacNamara & Strang 2013), and a reaction of second order in a
+  negative species then runs away (HO₂ at −3·10⁻² in a pinching trough;
+  the integrator's step becomes too small, and more steps or a looser
+  tolerance do not help). A forced reactor that fails, or ends below
+  −10⁻⁶ and below its start, takes the reactor alone for that pass, from
+  Y ≥ 0. The threshold matters: at 10⁻⁹ the reactor alone took 37 cells
+  of every step of the cellular flame, 2 % of its front; at 10⁻⁶ none of
+  the planar flames. In the cellular flame with 40 µs steps none
+  fell back in the first 4 ms, but later, as troughs recede and pockets of
+  fresh gas pinch off, about 20 cells of every step did (6.9·10⁻⁴ of the
+  cell steps over 37 ms, 1.1·10⁻³ over the last 4 ms, CHM002; 7.7·10⁻⁴
+  over the whole run after the all-speed species change AS8c and with the
+  strictly bounded limiter of the species); the same
+  stretch with 20 µs steps had none. Compare two time steps of a cellular
+  front before its cells split, not over a long mean: the step moves the
+  time of a split, and after AS8c the 40 µs run split its large cell at
+  34 ms, ending 7 % below the 20 µs run over 12 to 40 ms where the two had
+  burned within 0.4 % over 12 to 26 ms. The overdraft
+  of a step grows with the step (the forcing takes c Δt from a cell), so
+  a smaller step is the cure, not a looser threshold. The report counts them
+  (`chemistry.reactor_fallbacks`), the first ten steps of a run, its
+  start-up, left out.
+- **Host loops that add to both cells of a face count a periodic face
+  twice** ([the same lesson on ranks](#all-speed-ranks)). With periodic
+  sides and the variable density these were: the explicit part of the
+  mixture-averaged species flux and its divergence in the summary
+  (species.rs), the enthalpy-form correction and the mean of the viscous
+  heating (scalar.rs), the face mean of the viscosity for the chemistry
+  (chemistry/flow.rs) and the pressure dilatation of the kinetic energy
+  account (balance.rs). Add the neighbour part only for faces below
+  `periodic_start`.
+- **A vertex stencil must reach across a periodic pair.** The MLP limiter
+  took, at a vertex on the pair, only the cells of its own side: tighter
+  bounds there, so the solution knew where the pair lay (a flame shifted
+  by 8 cells across the pair differed by 3.5 K after 20 steps of 40 µs;
+  4·10⁻⁹ K with the cells of the twin vertex, 3.5·10⁻⁷ K after 20 steps
+  of the case's 20 µs with two reactor passes, `limiter::vertex_stencil`). A field
+  that jumps across the pair (the heat-flux mode) keeps the own-side
+  stencil.
+- **Test periodic sides by a shift, not by a mirror.** A seed
+  cos(2π y/W) puts the pair on a mirror line: nothing crosses it and a
+  double-counted face passes unseen. Shift the start fields by a
+  quarter of the period, so that the pair lies in the flank of a wave,
+  and compare the fields shifted back (`tools/check/periodic_sides.py`).
+  A half channel between slip walls or symmetry planes is no field
+  reference either: the pressure gradient at a wall face is one-sided,
+  the cells at the wall differ from the first step (4·10⁻³ m/s) and the
+  igniting front amplifies it to 17 K after 20 steps; its heat release
+  agrees to 3·10⁻⁴, and that is what the check compares.
+- **The limiter's ε lets a thin tail go below zero.** The vertex limiter
+  (MLP) lets smooth extrema pass within ε, 1 % of a field's range over the
+  domain by default (`limiter_epsilon`, the value that keeps steady runs
+  converging). For water, whose range in a lean hydrogen flame is 0.1,
+  that is 10⁻³, far above its tail in the cold gas ahead of the front:
+  there the reconstruction carried more water out of a cell than it held,
+  and the tail dipped to −1.4·10⁻⁵ by 40 ms of the cellular flame,
+  growing as the cells grew (−3.3·10⁻⁵ with 40 µs steps). The drift part
+  of the mixture-averaged diffusion was suspected first; a face value
+  bounded by the cell it drains changed nothing (the same −1.65·10⁻⁵ after
+  1 ms from the 40 ms state). With ε = 0 the dip was gone within that
+  millisecond (−6·10⁻²⁸), the burning speed the same to 10⁻⁵ and the run
+  as fast. A transient flame takes `limiter_epsilon = 0` for its species;
+  test a suspect by continuing the state that shows the error with and
+  without the change, before re-running a whole study.
+
+<a id="jet-flames-coflow"></a>
+
+## Turbulent jet flames in a slow coflow (stage H3)
+
+- **Solve k and ε to a tight tolerance when they span many decades.** A
+  steady turbulence solve stops at 10⁻² of its starting residual by
+  default. In the DLR H3 jet flame k is 20 m²/s² in the shear layer and
+  6·10⁻⁶ m²/s² in the coflow of 0.2 m/s: the residual is that of the
+  shear layer, the coflow's rows are not solved at all, and within 1000
+  iterations its k sank in a band across the whole coflow to the
+  positivity floor (TURB002 in 394 of the last 400 solves, ε at its floor
+  too), although k/ε there is 12 s against a residence of 2 s. Ambient
+  terms (`[turbulence] ambient`) and start fields at the coflow's own k
+  and ε did not change it; `[solver.turbulence] tolerance = 1e-6` with
+  `max_iter = 200` did (no cell at the floor). The table jet of stage H2
+  happened not to show it.
+- **Start a jet as a jet.** From the potential flow of the inlets the
+  steady EDC jet flame took more than 4000 iterations to carry its
+  momentum down the axis (the axis velocity at x/D 37 was 0.6, 8.8 and
+  18 m/s after 2000, 3000 and 4000 iterations), while its hydrogen atoms
+  and peak temperature looked settled. A start velocity that decays as a
+  spreading jet does, with k of the shear layer and ε ~ k^1.5, puts the
+  jet there from the first iteration. Judge a steady jet by its axis
+  velocity too, not only by its temperatures.
+
+<a id="volume-sources"></a>
+
+## Volume sources and species next to a turbulent inlet (step 35, BFB-4a)
+
+- **A plain species inlet lets the gas next to it diffuse back out.** In
+  the staged furnace the volatiles released over the splash zone sit on
+  the bed surface, a mass-flow inlet of air with 10 % turbulence. Its
+  species are fixed values at the faces, so the turbulent diffusion
+  carried 2.8 % of the volatiles' carbon and hydrogen out through the
+  inlet, against the convection. That is what such a condition says, and
+  wrong for an air distributor: give the inlet
+  `[boundary.<name>.species] convective_only = true` (the Danckwerts
+  inlet), as BFB-1 did for the age scalars.
+- **Read a diffusivity where the rows read it.** The species ledger took
+  the face diffusivity from the field after the solve, but the mixture
+  refresh at the end of every species solve puts the molecular one back
+  there: the turbulent diffusion through the inlet went unbooked, and the
+  element balance showed a 2.8 % loss that no term explained (a 2 m
+  turbulent duct showed 1.2 %). The ledger now keeps the diffusivity of
+  the last assembly. To find such a gap, shrink the case until it shows
+  in a second: here a laminar duct closed to 10⁻⁹ and the same duct with
+  k-ε did not, only when the source touched the inlet.
+- **A small steady mixture case converges before its h-form starts.**
+  The h-form correction of a mixture starts at `mixture_enthalpy_start`
+  (default 500) and ramps over 100 iterations; a duct that converged in
+  200 iterations closed its first law to 1.3·10⁻² only. Such cases take
+  `mixture_enthalpy_start = 20`.
+- **One outer iteration per step leaves the density of a variable-density
+  step behind.** A transient duct with a heater alone closed the mass of
+  each step only to about 10⁻³ of the step's flow; the sources are not
+  the cause. Test transient sources at constant density (the mass of
+  every step then closes to 10⁻¹⁶).
+

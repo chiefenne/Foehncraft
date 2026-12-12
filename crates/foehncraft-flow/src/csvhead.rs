@@ -974,6 +974,89 @@ const VOF: &[Rule] = &[
         "Energy iterations of the {}",
         "linear",
     ),
+    ("heat", "J", "Heat content of all phases", "heat"),
+    (
+        "vapour_volume",
+        "m³",
+        "Vapour volume of cavitation",
+        "phase",
+    ),
+    ("vaporised", "kg/s", "Vapour made by cavitation", "phase"),
+    (
+        "condensed",
+        "kg/s",
+        "Vapour condensed by cavitation",
+        "phase",
+    ),
+    (
+        "vaporised_sum",
+        "kg",
+        "Vapour made by cavitation so far",
+        "phase",
+    ),
+    (
+        "condensed_sum",
+        "kg",
+        "Vapour condensed by cavitation so far",
+        "phase",
+    ),
+    (
+        "pressure_above_vapour_min",
+        "Pa",
+        "Lowest pressure above the vapour pressure",
+        "field",
+    ),
+    ("bubbles", "-", "Bubbles in the domain", "phase"),
+    (
+        "bubble_diameter_max",
+        "m",
+        "Largest bubble diameter",
+        "phase",
+    ),
+    (
+        "number_substeps",
+        "-",
+        "Sub-steps of the bubble number density",
+        "linear",
+    ),
+    (
+        "heat_imbalance_relative",
+        "-",
+        "Relative error of the heat balance",
+        "heat",
+    ),
+    (
+        "volume_source_max",
+        "-",
+        "Largest volume source of the densities per step",
+        "phase",
+    ),
+    (
+        "liquid_temperature_min",
+        "K",
+        "Smallest liquid temperature",
+        "heat",
+    ),
+    (
+        "liquid_temperature_max",
+        "K",
+        "Largest liquid temperature",
+        "heat",
+    ),
+    (
+        "temperature_*_min",
+        "K",
+        "Smallest temperature of {}",
+        "heat",
+    ),
+    (
+        "temperature_*_max",
+        "K",
+        "Largest temperature of {}",
+        "heat",
+    ),
+    ("density_*_min", "kg/m³", "Smallest density of {}", "phase"),
+    ("density_*_max", "kg/m³", "Largest density of {}", "phase"),
 ];
 
 const FOG: &[Rule] = &[
@@ -1224,6 +1307,46 @@ const TOPOLOGY: &[Rule] = &[
     ("stage", "-", "Stage", "monitor"),
 ];
 
+/// `radiation_walls.csv` (BFB-3): the radiation of every boundary face the
+/// radiating gas sees, from the running mean of the last call.
+const RADIATION_WALLS: &[Rule] = &[
+    ("boundary", "", "Boundary (wall group) name", "index"),
+    ("x", "m", "Face centroid x", "geometry"),
+    ("y", "m", "Face centroid y", "geometry"),
+    ("z", "m", "Face centroid z", "geometry"),
+    ("area", "m²", "Face area", "geometry"),
+    (
+        "temperature",
+        "K",
+        "Surface temperature at the last call (of the surroundings for an opening)",
+        "radiation",
+    ),
+    (
+        "emissivity",
+        "-",
+        "Emissivity (1 for an opening)",
+        "radiation",
+    ),
+    (
+        "absorbed",
+        "W/m²",
+        "Absorbed radiation, running mean (for an opening: what passes out through it)",
+        "radiation",
+    ),
+    (
+        "emitted",
+        "W/m²",
+        "Emitted radiation at the temperature of the last call",
+        "radiation",
+    ),
+    (
+        "net",
+        "W/m²",
+        "Net radiation into the surface, absorbed minus emitted (out of the gas)",
+        "radiation",
+    ),
+];
+
 /// `monitors.csv` (D425 part 3): the index columns; the monitor columns
 /// are described by [`crate::monitors::Monitors::columns`].
 const MONITORS: &[Rule] = &[INDEX_ITERATION, INDEX_STEP, TIME];
@@ -1244,7 +1367,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "spray-histogram" => vec![SPRAY_HISTOGRAM],
         "datums" => vec![DATUMS],
         "chemistry" => vec![CHEMISTRY],
-        "vof" | "two_fluid" => vec![VOF],
+        "vof" | "two_fluid" | "cavitation" => vec![VOF],
         "fog" => vec![FOG],
         "statistics" => vec![STATISTICS],
         // the phase means of every series of the run's tables
@@ -1255,6 +1378,7 @@ fn rules(kind: &str) -> Vec<&'static [Rule]> {
         "circuit" => vec![CIRCUIT],
         "topology" => vec![TOPOLOGY],
         "monitors" => vec![MONITORS],
+        "radiation_walls" => vec![RADIATION_WALLS],
         _ => Vec::new(),
     }
 }
@@ -1277,6 +1401,7 @@ pub const KINDS: &[&str] = &[
     "chemistry",
     "vof",
     "two_fluid",
+    "cavitation",
     "fog",
     "statistics",
     "statistics_phase",
@@ -1286,6 +1411,7 @@ pub const KINDS: &[&str] = &[
     "circuit",
     "topology",
     "monitors",
+    "radiation_walls",
 ];
 
 /// Matches `name` against the glob `pat` (`*`: any text, shortest first);
