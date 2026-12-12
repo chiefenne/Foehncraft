@@ -252,6 +252,9 @@ jobs:
             sudo mkswap /swapfile && sudo swapon /swapfile
           fi
           free -m
+          # two compile jobs at a time: the shards lost their runner with
+          # the default (all cores) on 12-11, 12-12 and again on main a3851ab
+          echo "CARGO_BUILD_JOBS=2" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
