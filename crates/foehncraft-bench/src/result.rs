@@ -110,6 +110,9 @@ pub enum Status {
     Ok,
     /// Ran, but the check value did not match: not ranked.
     Invalid,
+    /// Ran, but there is no reference value for this case, size and iteration
+    /// count to check it against: not ranked.
+    NoReference,
     /// The size did not fit in memory.
     OutOfMemory,
     /// Failed for another reason.
@@ -121,7 +124,8 @@ pub enum Status {
 pub struct Metrics {
     /// Outcome.
     pub status: Status,
-    /// Seconds per iteration (median); required for `ok` and `invalid`.
+    /// Seconds per iteration (median); required for `ok`, `invalid` and
+    /// `no_reference`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seconds_per_iteration: Option<f64>,
     /// Million cell-iterations per second; derived, kept for the table.
@@ -142,10 +146,10 @@ pub struct Metrics {
     /// Value of the check quantity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_value: Option<f64>,
-    /// Reference value of the check quantity.
+    /// Reference value of the check quantity; absent for `no_reference`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_reference: Option<f64>,
-    /// Free text for `failed` and `out_of_memory`.
+    /// Free text for `failed`, `no_reference` and `out_of_memory`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -205,7 +209,7 @@ impl BenchResult {
             return Err("case.cells, threads and ranks must be positive".into());
         }
         let m = &self.metrics;
-        let timed = matches!(m.status, Status::Ok | Status::Invalid);
+        let timed = matches!(m.status, Status::Ok | Status::Invalid | Status::NoReference);
         if timed {
             match m.seconds_per_iteration {
                 Some(t) if t.is_finite() && t > 0.0 => {}
@@ -214,8 +218,14 @@ impl BenchResult {
             if self.case.iterations == 0 {
                 return Err("case.iterations must be positive for a timed run".into());
             }
-            if m.check_value.is_none() || m.check_reference.is_none() {
-                return Err("a timed run needs check_value and check_reference".into());
+            if m.check_value.is_none() {
+                return Err("a timed run needs check_value".into());
+            }
+            if (m.status == Status::NoReference) != m.check_reference.is_none() {
+                return Err(
+                    "check_reference is required for ok and invalid runs and absent for no_reference"
+                        .into(),
+                );
             }
         }
         for (name, v) in [
@@ -306,5 +316,17 @@ mod tests {
         r.metrics.status = Status::OutOfMemory;
         r.metrics.seconds_per_iteration = None;
         assert!(r.validate().is_ok());
+    }
+
+    #[test]
+    fn a_run_without_reference_carries_none() {
+        let mut r = sample();
+        r.metrics.status = Status::NoReference;
+        assert!(r.validate().is_err(), "a reference value with no_reference");
+        r.metrics.check_reference = None;
+        assert!(r.validate().is_ok());
+        assert!(r.to_json().contains("\"no_reference\""));
+        r.metrics.status = Status::Ok;
+        assert!(r.validate().is_err(), "ok without a reference value");
     }
 }

@@ -6,8 +6,8 @@
 
 One file per run (format `foehncraft.bench-result`, version 1; see
 benchmarks/README.md). Only `ok` runs are ranked; `out_of_memory` runs are
-listed as the size limit of a machine; `invalid` and `failed` runs are
-counted but not shown. The rules mirror crates/foehncraft-bench/src/result.rs.
+listed as the size limit of a machine; `invalid`, `no_reference` and
+`failed` runs are counted but not shown. The rules mirror crates/foehncraft-bench/src/result.rs.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "benchmarks" / "results"
 PAGE = ROOT / "docs" / "benchmarks" / "results.md"
-STATUSES = {"ok", "invalid", "out_of_memory", "failed"}
+STATUSES = {"ok", "invalid", "no_reference", "out_of_memory", "failed"}
 
 
 def validate(r: dict) -> str | None:
@@ -47,12 +47,14 @@ def validate(r: dict) -> str | None:
         m = r["metrics"]
         if m["status"] not in STATUSES:
             return "unknown status"
-        if m["status"] in ("ok", "invalid"):
+        if m["status"] in ("ok", "invalid", "no_reference"):
             t = m.get("seconds_per_iteration")
             if not isinstance(t, (int, float)) or t <= 0:
                 return "seconds_per_iteration must be positive"
-            if m.get("check_value") is None or m.get("check_reference") is None:
-                return "a timed run needs check_value and check_reference"
+            if m.get("check_value") is None:
+                return "a timed run needs check_value"
+            if (m["status"] == "no_reference") != (m.get("check_reference") is None):
+                return "check_reference is required for ok and invalid runs and absent for no_reference"
     except (KeyError, TypeError) as e:
         return f"missing or wrong field: {e}"
     return None
@@ -159,7 +161,7 @@ def render(runs: list[dict]) -> str:
     if not runs:
         out += ["No results yet.", ""]
         return "\n".join(out)
-    out += [f"{len(ok)} ranked runs, {bad} runs not ranked (invalid or failed).", ""]
+    out += [f"{len(ok)} ranked runs, {bad} runs not ranked (invalid, no reference or failed).", ""]
     for case in sorted({r["case"]["id"] for r in runs}):
         out += [f"## {case}", ""]
         out += [
