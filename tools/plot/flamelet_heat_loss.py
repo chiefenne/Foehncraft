@@ -127,14 +127,23 @@ def slot_picture(out, run):
     # = p W/(R T)
     w_mix = d["density"] * 8.314462618 * d["temperature"] / 101325.0
     no_ppm = d["nitric_oxide"] * w_mix / W_NO * 1e6
-    fig, axes = plt.subplots(3, 1, figsize=(8.0, 8.4), constrained_layout=True)
+    # the level means nothing in the fresh gas (its levels span no
+    # enthalpy): shown only where the gas has begun to burn
+    c = d["progress"] / d["progress"].max()
+    eta = np.where(c > 0.05, d["heat_loss_level"], np.nan)
+    fig, axes = plt.subplots(3, 1, figsize=(8.6, 12.0), constrained_layout=True)
     panels = [
         (d["temperature"], "inferno", "T (K)", "temperature"),
-        (d["heat_loss_level"], RAINBOW, "η (-)", "heat-loss level the cells read the table at"),
+        (eta, RAINBOW, "η (-)", "heat-loss level the cells read the table at (grey: fresh gas, c < 0.05)"),
         (no_ppm, RAINBOW, "NO (ppm)", "NO, carried by its own equation (fuel NO of the ammonia)"),
     ]
     for ax, (v, cmap, label, title) in zip(axes, panels):
-        cf = ax.tricontourf(tri, v, 41, cmap=cmap)
+        t = tri
+        if np.isnan(v).any():
+            t = mtri.Triangulation(tri.x, tri.y, tri.triangles, mask=tri.mask | np.isnan(v)[tri.triangles].any(axis=1))
+            v = np.nan_to_num(v)
+            ax.set_facecolor("0.75")
+        cf = ax.tricontourf(t, v, 41, cmap=cmap)
         fig.colorbar(cf, ax=ax, label=label, shrink=0.92, pad=0.01)
         ax.tricontour(tri, d["progress"] / d["progress"].max(), [0.5], colors=["white"], linewidths=1.2)
         ax.set_title(title, fontsize=11)

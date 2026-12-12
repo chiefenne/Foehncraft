@@ -6,7 +6,7 @@ and reads the table at the level of that deficit; ammonia and an
 ammonia-hydrogen blend burn as free flamelets and as a cooled slot flame
 with fuel NO.
 
-    python3 tools/check/flamelet_heat_loss.py        # about 40 minutes after the build
+    python3 tools/check/flamelet_heat_loss.py        # about an hour after the build
 
 It builds foehn, runs the tests of the heat-loss axis and of the case
 checks, solves the free flamelets of ammonia and of the 60/40 blend,
@@ -69,7 +69,7 @@ DEPTH = 0.0005  # the slot flames' thickness in z (m)
 # the deficit carried out against the heat the walls took and the heat
 # conducted across the inlets (energy ledger): the deficit diffuses with
 # lambda/c_p, the ledger conducts the held temperature, so they differ by
-# the model (+2.2 % for the hydrogen flame when built; the held cells
+# the model (+2.0 % for the hydrogen flame when built; the held cells
 # measure the same mismatch)
 FIRST_LAW = 0.05
 # the table's wall heat against the ledger's wall conduction (1e-5 when
@@ -432,7 +432,7 @@ def main():
     WORK.mkdir(parents=True, exist_ok=True)
     print(
         "Flamelet heat-loss and ammonia check (reacting flows, stages F1, F2). "
-        f"Logs and results: {shown(WORK)}/. About 40 minutes after the build.\n"
+        f"Logs and results: {shown(WORK)}/. About an hour after the build.\n"
     )
     chem = f"{CASES}/chemistry"
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):

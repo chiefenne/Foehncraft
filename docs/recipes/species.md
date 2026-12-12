@@ -1127,7 +1127,8 @@ Level η is the share of the sensible enthalpy above the floor that a
 state has lost. Put η = 1 (the floor) below the coldest wall: a cell past
 the last level is held there and counted in the log ("cells beyond the
 last level"). The burner flamelets reach about η 0.3; past the coolest
-one the composition freezes and the sources fade to zero at η = 1. More
+one the composition freezes and the state cools on to the floor at
+η = 1 with its sources faded to zero. More
 levels near 0 resolve the burnt gas that loses a little heat; the table
 grows by the number of levels. Each burner flamelet costs about as much
 as a free one: the hydrogen table of the gallery takes 88 s, the
@@ -1183,7 +1184,7 @@ planes give nothing. Without `enthalpy_deficit` the same table is read at
     target/release/foehn flow examples/cases/flow/slot_flame_ammonia_hydrogen_cooled_wall.toml
     python3 -m tools.plot.flamelet_heat_loss output/img output/table_ammonia_hydrogen_heat_loss_konnov/table.json output/slot_flame_ammonia_hydrogen_cooled_wall
 
-**Check it.** `python3 tools/check/flamelet_heat_loss.py` (about 50
+**Check it.** `python3 tools/check/flamelet_heat_loss.py` (about 60
 minutes after the build) solves the two ammonia flamelets, builds both
 tables and the hydrogen table without levels, compares its η = 0 level
 bit for bit, runs both cooled flames and judges the first law, the held

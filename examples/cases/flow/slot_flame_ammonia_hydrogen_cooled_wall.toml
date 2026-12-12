@@ -5,7 +5,7 @@
 # mixture fraction Z, the progress variable C = Y_H2O, the enthalpy
 # deficit psi (the heat a unit of mass has given to the walls) and NO in
 # an equation of its own (fuel NO: ammonia brings its nitrogen into the
-# flame). About 10 minutes on 4 cores.
+# flame). About 13 minutes on 4 cores.
 #
 #   cargo run --release -p foehncraft-cli -- chemistry table examples/cases/chemistry/table_ammonia_hydrogen_heat_loss_konnov.toml
 #   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/slot_flame_ammonia_hydrogen_cooled_wall.toml
@@ -18,12 +18,14 @@
 #
 # The NO of the pilot and of the flame is fuel NO: the stoichiometric
 # flamelet ends with 1 % NO by mass (about 9000 ppm, the reason ammonia
-# burners stage their air). Along the cooled wall the burnt gas cools,
-# and the table's rates of NO at the cooled states stop its formation.
+# burners stage their air). Along the cooled walls the burnt gas cools,
+# and the carried NO falls towards the NO of the coolest burner flamelets
+# of the table (1.3e-3 by mass): their destruction is first order in NO
+# (a limit of the manifold, see the gallery).
 #
 # First law: the enthalpy deficit carried out through the outlet is the
-# heat the walls took less the conduction into the pilot inlet
-# (tools/check/flamelet_heat_loss.py).
+# heat the walls took plus the heat conducted in across the inlets, within
+# 5 % (tools/check/flamelet_heat_loss.py).
 
 case_format = "0.7"
 [mesh.generate]

@@ -1245,7 +1245,7 @@ images by `python3 -m tools.plot.swirl_burner_hydrogen`, check
 <a id="flamelet-heat-loss-f1"></a>
 ## flamelet-heat-loss-f1. Flames beside cooled walls: flamelet tables with heat-loss levels, and ammonia with hydrogen
 
-<img src="../figures/gallery/slot_flame_ammonia_hydrogen_cooled.png" alt="A laminar slot flame of 60 % ammonia and 40 % hydrogen in air between two walls at 350 K, mirrored about its symmetry plane: the temperature falls from 2136 K in the burnt gas to the wall temperature in thin layers along both walls, the heat-loss level the cells read the table at rises towards the walls, and NO formed in the flame cools with the gas">
+<img src="../figures/gallery/slot_flame_ammonia_hydrogen_cooled.png" alt="A laminar slot flame of 60 % ammonia and 40 % hydrogen in air between two walls at 350 K, mirrored about its symmetry plane: the temperature falls from 2136 K in the burnt gas to the wall temperature in thin layers along both walls, the heat-loss level the cells read the table at rises towards the walls, and NO formed in the flame cools with the gas" width="800" height="1116">
 
 A flamelet table holds the states of flames that lose no heat. Next to a
 water-cooled liner the burnt gas does: it gives its heat to the wall, its
@@ -1265,8 +1265,9 @@ Each equivalence ratio gets six of them, at 0.7, 0.45, 0.3, 0.2, 0.12 and
 0.07 of its own ρ_u S_L (`burner_flux_ratios`). At each progress c they
 sit at the level their own enthalpy gives, and the table is linear in η
 between them; past the coolest one (about η 0.3) the composition
-freezes and the sources fade linearly to zero at η = 1, where a state is
-quenched. The first version kept the composition of every adiabatic
+freezes, the enthalpy runs on to that of the frozen mixture at the floor
+temperature at η = 1, and the sources fade linearly to zero there, where
+a state is quenched. The first version kept the composition of every adiabatic
 node at all levels and took the rates of the mechanism at the cooled
 state: its hot radicals at low temperature made the source of C *rise*
 with the loss, about 40 times the adiabatic peak at the wall temperature.
@@ -1274,7 +1275,7 @@ A table without `heat_loss` is the same as before; the η = 0 level of a
 table with levels is the table without them, bit for bit, and a flow
 reads both alike.
 
-<img src="../figures/gallery/flamelet_heat_loss_levels.png" alt="Four panels of the premixed table of the stoichiometric ammonia-hydrogen blend: temperature, source of the progress variable and production of NO over the normalised progress, one line per heat-loss level; the temperature falls with each level, and the two sources fall from peaks of about 180 and 53 kg per cubic metre and second to almost nothing by level 0.35; the fourth panel shows the laminar speeds of the ammonia and blend flamelets against measurements">
+<img src="../figures/gallery/flamelet_heat_loss_levels.png" alt="Four panels of the premixed table of the stoichiometric ammonia-hydrogen blend: temperature, source of the progress variable and production of NO over the normalised progress, one line per heat-loss level; the temperature falls with each level, and the two sources fall from peaks of about 180 and 53 kg per cubic metre and second to almost nothing by level 0.35; the fourth panel shows the laminar speeds of the ammonia and blend flamelets against measurements" width="800" height="608">
 
 **The deficit.** `[chemistry] enthalpy_deficit = "<scalar>"` carries ψ
 (J/kg, ≤ 0) with the diffusivity λ/c_p. Its source is the heat that the
@@ -1289,13 +1290,16 @@ log gives the heat of the walls and the range of the levels.
 (`slot_flame_hydrogen_cooled_wall.toml`, konnov-h2, φ 0.5, laminar
 steady 2D, 9750 cells, 3000 iterations, about 5 minutes on four
 threads): a 6 mm slot at 1.5 m/s with a pilot of its own burnt gas up to a
-wall at 350 K, 30 mm long. The heat the table link gives ψ, −0.8809 W,
-is the conduction of the ledger through the two cooled walls, 0.8807 W
-(2e-4). The deficit leaving through the outlet, −0.8002 W, is the wall
+wall at 350 K, 30 mm long. The heat the table link gives ψ, −0.8799 W,
+is the conduction of the ledger through the two cooled walls, 0.8797 W
+(2e-4). The deficit leaving through the outlet, −0.7972 W, is the wall
 heat plus the heat conducted in across the inlets (+0.098 W) within
-+2.2 % (band 5 %): ψ diffuses with λ/c_p, the ledger conducts the held
-temperature, and the cells held by the table give −0.141 W (−3.6 % of
-the reaction heat 3.97 W, band 5 %) for the same mismatch. The burnt gas
++2.0 % (band 5 %): ψ diffuses with λ/c_p, the ledger conducts the held
+temperature. The cells held by the table give −0.203 W (−5.0 % of the
+reaction heat 4.04 W, shown): the lean hydrogen table of mixture-averaged
+flamelets holds about −0.15 W with adiabatic walls already, since the
+adiabatic enthalpy of its nodes varies with c (hydrogen diffuses ahead
+of the heat) while the flow carries Z and C with one diffusivity. The burnt gas
 at the outlet runs from 1641 K at the axis to 395 K at the wall.
 
 **Ammonia.** The free flamelets of konnov-nh3 (mixture-averaged, 298 K,
@@ -1311,7 +1315,22 @@ alone with it burns within 0.045 % of each free flamelet).
 
 **The blend beside a cooled wall** (top picture,
 `slot_flame_ammonia_hydrogen_cooled_wall.toml`, φ 1 at 1 m/s, pilot at
-2136 K): NH3_FLOW_TEXT
+2136 K, 3000 iterations, about 13 minutes on four threads): the cone
+stands on the pilot's edge and closes at 10 mm, the burnt gas cools
+along both walls to 411 K at the outlet (2102 K on the axis). The walls'
+heat in ψ, −1.3653 W, is the ledger's wall conduction 1.3648 W (4e-4);
+the deficit out, −1.2003 W, matches the walls plus the heat conducted in
+across the inlets (+0.207 W) within +3.7 % (band 5 %); the held cells
+give −0.074 W (−1.8 % of the reaction heat 4.12 W, shown). 194 cells of
+fresh gas (c < 5·10⁻⁴, below 311 K) next to the lip read the last level:
+there the levels span almost no enthalpy. NO: the stoichiometric blend
+makes fuel NO, about 1 % by mass in its burnt gas (11 000 ppm dry at the
+outlet, shown). Along the cooled walls the carried NO falls towards the
+1.3·10⁻³ of the coolest burner flamelets: the table's destruction at the
+cooled states is first order in NO, and those flames lost their heat
+before they made their NO. Cooled burnt gas of a real liner would keep
+more of it; NO near cold walls needs flamelets that cool after they
+burn (a gap below).
 
 **What it does not do yet.** The turbulent flame speed closure ignores
 the levels (it takes S_L of the adiabatic flamelets); radiation and the

@@ -470,11 +470,11 @@ cells read the level whose enthalpy lies ψ below the adiabatic one. The
 η = 0 level equals the table without levels bit for bit. Lean hydrogen
 slot flame beside a wall at 350 K: the walls' heat in ψ equals the
 ledger's conduction to 2e-4, ψ out matches walls and inlets within
-2.2 % (band 5 %, set after the first run with burner flamelets), held
-cells −3.6 %. Ammonia (konnov-nh3): NH₃–air 7.38 cm/s (measured 6 to
+2.0 % (band 5 %, set after the first run with burner flamelets), held
+cells −5.0 % (shown: about −4 % with adiabatic walls already). Ammonia (konnov-nh3): NH₃–air 7.38 cm/s (measured 6 to
 7), 60/40 NH₃–H₂ 28.1 cm/s (measured about 35); its table φ 0.8 to 1.2
 with levels and NO (31 minutes) and its cooled slot flame
-NH3_REQ_TEXT. Gaps: the flame speed closure ignores the levels,
+(walls' heat to 4e-4, deficit out +3.7 %, held −1.8 %; NO near the walls falls to the 1.3·10⁻³ of the cooled flamelets, shown). Gaps: the flame speed closure ignores the levels,
 radiation and conjugate interfaces do not feed ψ, non-adiabatic
-counterflow flamelets for diffusion tables, unsteady flamelets, H
+counterflow flamelets for diffusion tables, flamelets that cool after they burn (NO near cold walls), unsteady flamelets, H
 cross-diffusion, the blend's speed 20 % low.
