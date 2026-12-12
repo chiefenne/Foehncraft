@@ -766,7 +766,8 @@ struct SuiteArgs {
     /// Output directory (default output/bench-suite).
     #[arg(long)]
     out: Option<PathBuf>,
-    /// Reference table (default benchmarks/references.json).
+    /// Reference table (default benchmarks/references.json, or the built-in
+    /// table when that file does not exist).
     #[arg(long)]
     references: Option<PathBuf>,
     /// Write this run's check values into the reference table.

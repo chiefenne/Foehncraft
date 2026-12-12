@@ -1181,7 +1181,7 @@ Category `bench`, action `start-run`, version 1.
 | `gpu_memory_type` | string | – | GPU memory type to record, e.g. `HBM2e` (not detectable). |
 | `submitter` | string | – | Name or handle to record in the result files (optional). |
 | `out` | string | – | Directory for the result files and run output (default `output/bench-suite`). |
-| `references` | string | – | Reference table (default `benchmarks/references.json`). |
+| `references` | string | – | Reference table (default `benchmarks/references.json`, or the table built into the program when that file does not exist). |
 | `record_reference` | boolean | `false` | Write the check values of this run into the reference table instead of comparing (for the reference machine). |
 | `tolerance` | number | – | Relative tolerance of the check (default 1e-6). |
 
