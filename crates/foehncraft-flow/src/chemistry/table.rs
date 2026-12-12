@@ -181,6 +181,29 @@ pub struct TableSection {
     /// Pitsch 2008); their mass fractions in the table are the flamelets'.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transported_species: Vec<String>,
+    /// The heat-loss levels η of a non-adiabatic table (stage F1), starting
+    /// at 0 (adiabatic) and ascending to at most 1: at level η a state has
+    /// given up the share η of the sensible enthalpy of its adiabatic node
+    /// above `floor_temperature`, h = h_ad − η (h_ad − h(Y_ad, T_floor)).
+    /// Premixed tables take the states of burner-stabilised flamelets
+    /// (`burner_flux_ratios`), which lose heat to the burner, between the
+    /// adiabatic flame and the coolest of them; past the coolest one (and
+    /// in diffusion tables past the adiabatic node) the composition
+    /// freezes and the sources fade to zero at η = 1 (quenched). Empty:
+    /// adiabatic.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heat_loss: Vec<f64>,
+    /// Premixed tables with `heat_loss`: the mass fluxes of the
+    /// burner-stabilised flamelets of each equivalence ratio, as fractions
+    /// of the fresh mass flux ρ_u S_L of its free flame, descending in
+    /// (0, 1) (the lower the flux, the closer the flame sits to the burner
+    /// and the more heat it loses); default 0.7, 0.45, 0.3, 0.2, 0.12, 0.07.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub burner_flux_ratios: Vec<f64>,
+    /// The temperature a state reaches at η = 1 (K); default the colder
+    /// of the two streams.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floor_temperature: Option<f64>,
 }
 
 fn p_std() -> f64 {
@@ -267,7 +290,7 @@ pub const V_Y: usize = 10;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Axis {
     /// `mixture_fraction`, `mixture_fraction_segregation`, `progress`,
-    /// `progress_segregation` or `karlovitz`.
+    /// `progress_segregation`, `karlovitz` or `heat_loss`.
     pub name: String,
     /// The nodes, ascending.
     pub values: Vec<f64>,
@@ -298,6 +321,10 @@ pub struct FlameletRow {
     /// (free flames; [`fgm_flame`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fgm_speed: Option<f64>,
+    /// A burner-stabilised flamelet of the heat-loss levels (stage F1):
+    /// its mass flux as a fraction of ρ_u S_L of the free flame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub burner_flux_ratio: Option<f64>,
 }
 
 /// The header of a table file.
@@ -324,7 +351,8 @@ pub struct Header {
     /// The stoichiometric mixture fraction.
     pub stoichiometric_mixture_fraction: f64,
     /// The axes: mixture fraction, its segregation, progress, its
-    /// segregation, strain rate.
+    /// segregation, the Karlovitz number, the heat-loss level (version 2;
+    /// a table of version 1 has the first five).
     pub axes: Vec<Axis>,
     /// The variables.
     pub variables: Vec<String>,
@@ -343,6 +371,10 @@ pub struct Header {
     /// over the mixture fraction axis.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub laminar_thickness: Vec<f64>,
+    /// Stage F1: the temperature of the heat-loss level η = 1 (K), of a
+    /// table with heat-loss levels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floor_temperature: Option<f64>,
     /// The file of the values, next to the header.
     pub data: String,
 }
@@ -636,6 +668,45 @@ fn validate(t: &TableSection) -> Result<()> {
     if t.progress_variable.is_empty() {
         return Err(bad("table.progress_variable", "give the weights of C"));
     }
+    if !t.heat_loss.is_empty() {
+        let h = &t.heat_loss;
+        if h[0] != 0.0
+            || h.iter().any(|v| !(*v >= 0.0 && *v <= 1.0))
+            || h.windows(2).any(|w| w[1] <= w[0])
+            || h.len() > 20
+        {
+            return Err(bad(
+                "table.heat_loss",
+                "heat-loss levels start at 0 (adiabatic) and ascend to at most 1, at most 20",
+            ));
+        }
+    }
+    if !t.burner_flux_ratios.is_empty() {
+        let b = &t.burner_flux_ratios;
+        if t.heat_loss.is_empty() || t.kind != TableKind::Premixed {
+            return Err(bad(
+                "table.burner_flux_ratios",
+                "burner flamelets are the heat-loss levels of premixed tables: give `heat_loss`",
+            ));
+        }
+        if b.iter().any(|v| !(*v > 0.0 && *v < 1.0))
+            || b.windows(2).any(|w| w[1] >= w[0])
+            || b.len() > 12
+        {
+            return Err(bad(
+                "table.burner_flux_ratios",
+                "the burner flux ratios descend in (0, 1), at most 12",
+            ));
+        }
+    }
+    if let Some(tf) = t.floor_temperature
+        && !(tf.is_finite() && tf > 100.0)
+    {
+        return Err(bad(
+            "table.floor_temperature",
+            "the floor temperature must be finite and above 100 K",
+        ));
+    }
     Ok(())
 }
 
@@ -730,6 +801,7 @@ pub fn build_with_starts(
         cb,
         sl,
         dl,
+        cooled,
     } = match t.kind {
         TableKind::Premixed => premixed(
             t,
@@ -753,11 +825,13 @@ pub fn build_with_starts(
     // state of every node (stage H4)
     let slow = transported_indices(t, &m)?;
     let mut lam = lam;
+    let mut cooled = cooled;
     if !slow.is_empty() {
         let prog = m.program();
         let mut work = vec![0.0; kc::rates_work_len(k)];
         let mut conc = vec![0.0; k];
-        for node in lam.iter_mut().flatten().flatten() {
+        let burnt = cooled.iter_mut().flatten().flatten();
+        for node in lam.iter_mut().flatten().flatten().chain(burnt) {
             let (temp, y) = (node[V_T], node[V_Y..V_Y + k].to_vec());
             kc::concentrations(prog.species, t.pressure, temp, &y, &mut conc);
             for &i in &slow {
@@ -769,6 +843,27 @@ pub fn build_with_starts(
         }
     }
     let nvar = nvar + 2 * slow.len();
+    // the heat-loss levels (stage F1): [Z][c][Ka × η]
+    let levels = if t.heat_loss.is_empty() {
+        vec![0.0]
+    } else {
+        t.heat_loss.clone()
+    };
+    let t_floor = t.floor_temperature.unwrap_or(fuel.t.min(ox.t));
+    let ne = levels.len();
+    if ne > 1 {
+        log(&format!("heat-loss levels {levels:?} down to {t_floor} K"));
+        lam = heat_loss_levels(
+            &lam,
+            &cooled,
+            &m,
+            &wilke,
+            t.pressure,
+            &levels,
+            t_floor,
+            slow.len(),
+        );
+    }
     let rates: Vec<usize> = [V_OMEGA, V_HEAT]
         .into_iter()
         .chain((0..2 * slow.len()).map(|j| V_Y + k + j))
@@ -792,7 +887,26 @@ pub fn build_with_starts(
             sc.len()
         ));
     }
-    let (data, cu_t, cb_t) = integrate(&lam, &cu, &cb, &zaxis, &cgrid, na, nvar, &rates, &sz, &sc);
+    // C_u and C_b do not depend on the heat loss (the composition of a
+    // node is that of its adiabatic state): integrated over Ka × η as one
+    // axis and taken at η = 0
+    let cb_e: Vec<Vec<f64>> = cb
+        .iter()
+        .map(|v| v.iter().flat_map(|&x| std::iter::repeat_n(x, ne)).collect())
+        .collect();
+    let (data, cu_t, cb_e_t) = integrate(
+        &lam,
+        &cu,
+        &cb_e,
+        &zaxis,
+        &cgrid,
+        na * ne,
+        nvar,
+        &rates,
+        &sz,
+        &sc,
+    );
+    let cb_t: Vec<f64> = cb_e_t.iter().step_by(ne).copied().collect();
     let mut variables: Vec<String> = VARIABLES.iter().map(|s| s.to_string()).collect();
     variables.extend(m.species.iter().map(|s| format!("Y_{s}")));
     for &i in &slow {
@@ -801,7 +915,7 @@ pub fn build_with_starts(
     }
     let header = Header {
         format: "foehncraft.flamelet-table".into(),
-        version: 1,
+        version: 2,
         kind: t.kind,
         mechanism: m.name.clone(),
         species: m.species.clone(),
@@ -831,6 +945,10 @@ pub fn build_with_starts(
                 name: "karlovitz".into(),
                 values: aaxis,
             },
+            Axis {
+                name: "heat_loss".into(),
+                values: levels,
+            },
         ],
         variables,
         progress_unburnt: cu_t,
@@ -838,9 +956,114 @@ pub fn build_with_starts(
         flamelets: rows,
         laminar_speed: sl,
         laminar_thickness: dl,
+        floor_temperature: (ne > 1).then_some(t_floor),
         data: String::new(),
     };
     Ok((Table { header, data }, starts))
+}
+
+/// The heat-loss levels of a laminar table (stage F1): every node of
+/// `lam` ([Z][c][Ka][var], the transported species' production and
+/// destruction after the mass fractions) at each level η of `levels`,
+/// returned as [Z][c][Ka × η][var] (η inner). Level η has the enthalpy
+/// h = h_ad − η (h_ad − h(Y_ad, T_floor)) (no loss where the adiabatic node
+/// is at or below the floor). The burner-stabilised flamelets `cooled`
+/// ([flux][Z][c][var], unstretched) sit at the levels their own enthalpy
+/// gives at the node's progress; between them and the adiabatic node the
+/// mass fractions and sources are linear in η. Past the coolest one (and
+/// with no burner flames, as in diffusion tables or stretched nodes, past
+/// the adiabatic node) the mass fractions freeze and the sources (ω̇_C,
+/// the heat release, the transported species' production and
+/// destruction) fade linearly to zero at η = 1: a state cooled that far is
+/// quenched; the kinetics of a cooled state that kept the radicals of a hot
+/// one would rise with the loss. Temperature, density and mixture
+/// properties follow from (Y, h); ρD_C of a frozen state scales with λ/c_p.
+/// Level 0 is the node itself, bit for bit.
+#[allow(clippy::too_many_arguments)]
+fn heat_loss_levels(
+    lam: &[Vec<Vec<Vec<f64>>>],
+    cooled: &[Vec<Vec<Vec<f64>>>],
+    m: &Mechanism,
+    wilke: &[f64],
+    p: f64,
+    levels: &[f64],
+    t_floor: f64,
+    nslow: usize,
+) -> Vec<Vec<Vec<Vec<f64>>>> {
+    use rayon::prelude::*;
+    let k = m.len();
+    let rates: Vec<usize> = [V_OMEGA, V_HEAT]
+        .into_iter()
+        .chain((0..2 * nslow).map(|j| V_Y + k + j))
+        .collect();
+    lam.par_iter()
+        .enumerate()
+        .map(|(iz, row)| {
+            row.iter()
+                .enumerate()
+                .map(|(ic, cnodes)| {
+                    let mut out = Vec::with_capacity(cnodes.len() * levels.len());
+                    for (ia, node) in cnodes.iter().enumerate() {
+                        let y0 = &node[V_Y..V_Y + k];
+                        let (t0, h0) = (node[V_T], node[V_H]);
+                        let span = (h0 - equilibrium::enthalpy(m, y0, t_floor)).max(0.0);
+                        // the states of this node by level, η ascending
+                        let mut curve: Vec<(f64, &[f64])> = vec![(0.0, node)];
+                        if ia == 0 && span > 0.0 {
+                            for b in cooled {
+                                let v = &b[iz][ic];
+                                let e = (h0 - v[V_H]) / span;
+                                let last = curve.last().map_or(0.0, |c| c.0);
+                                if e > last + 1e-6 && e < 1.0 - 1e-6 {
+                                    curve.push((e, v));
+                                }
+                            }
+                        }
+                        for &eta in levels {
+                            if eta == 0.0 || span == 0.0 {
+                                out.push(node.clone());
+                                continue;
+                            }
+                            let (el, last) = *curve.last().expect("curve");
+                            let mut v: Vec<f64> = if eta >= el {
+                                // frozen, the sources faded to zero at η = 1
+                                let mut v = last.to_vec();
+                                let f = (1.0 - eta) / (1.0 - el);
+                                for &r in &rates {
+                                    v[r] *= f;
+                                }
+                                v
+                            } else {
+                                let i = curve.iter().position(|c| c.0 > eta).unwrap_or(1);
+                                let ((ea, a), (eb, b)) = (curve[i - 1], curve[i]);
+                                let wt = (eta - ea) / (eb - ea);
+                                a.iter().zip(b).map(|(x, y)| x + wt * (y - x)).collect()
+                            };
+                            let h = h0 - eta * span;
+                            let y: Vec<f64> = v[V_Y..V_Y + k].iter().map(|q| q.max(0.0)).collect();
+                            let sum: f64 = y.iter().sum::<f64>().max(1e-30);
+                            let y: Vec<f64> = y.iter().map(|q| q / sum).collect();
+                            let tt = flamelet::temperature_of(m, &y, h, v[V_T].min(t0));
+                            let mix = ks::mixture_with(&m.data, wilke, &y, tt);
+                            if eta >= el {
+                                v[V_DIFF] *= (mix.conductivity / mix.cp) / (v[V_LAMBDA] / v[V_CP]);
+                            }
+                            v[V_T] = tt;
+                            v[V_W] = mix.molar_mass;
+                            v[V_RHO] = p * mix.molar_mass / (ks::R * tt);
+                            v[V_CP] = mix.cp;
+                            v[V_MU] = mix.viscosity;
+                            v[V_LAMBDA] = mix.conductivity;
+                            v[V_H] = h;
+                            v[V_Y..V_Y + k].copy_from_slice(&y);
+                            out.push(v);
+                        }
+                    }
+                    out
+                })
+                .collect()
+        })
+        .collect()
 }
 
 /// The mechanism indices of `[table] transported_species` (CHM001 for a
@@ -875,6 +1098,98 @@ struct Laminar {
     cb: Vec<Vec<f64>>,
     sl: Vec<f64>,
     dl: Vec<f64>,
+    /// Premixed tables with heat loss: the burner-stabilised flamelets,
+    /// [flux ratio][Z][c][variable], at the progress of the adiabatic
+    /// flame (Ka = 0).
+    cooled: Vec<Vec<Vec<Vec<f64>>>>,
+}
+
+/// The streams at the ends of the Z axis of a premixed table.
+struct ZEnds<'a> {
+    ox: &'a Stream,
+    fuel: &'a Stream,
+    ox_raw: &'a Raw,
+    fu_raw: &'a Raw,
+    c_ox: f64,
+    c_fu: f64,
+}
+
+/// The nodes [Z][c][variable] of a premixed table from one curve per
+/// flamelet, `cur(i)`, sampled at the normalised progress c over the range
+/// `rng(i)` of C (the curve's own, or the adiabatic flame's for a burner
+/// flame), blended at equal c between the flamelets and with the streams
+/// at the ends; with C_u and C_b of the range per Z.
+#[allow(clippy::too_many_arguments)]
+fn z_nodes<'c>(
+    m: &Mechanism,
+    wilke: &[f64],
+    p: f64,
+    ends: &ZEnds,
+    zaxis: &[f64],
+    zf: &[f64],
+    cgrid: &[f64],
+    cur: &dyn Fn(usize) -> &'c Curve,
+    rng: &dyn Fn(usize) -> (f64, f64),
+) -> (Vec<Vec<Vec<f64>>>, Vec<f64>, Vec<f64>) {
+    let nf = zf.len();
+    let nvar = V_Y + m.len();
+    let (c_ox, c_fu) = (ends.c_ox, ends.c_fu);
+    let mut nodes = vec![vec![vec![0.0; nvar]; cgrid.len()]; zaxis.len()];
+    let mut cu = vec![0.0; zaxis.len()];
+    let mut cb = vec![0.0; zaxis.len()];
+    for (iz, &z) in zaxis.iter().enumerate() {
+        // the bracketing flamelets (or a stream) and the weight
+        let pos = zf.iter().position(|&v| v >= z - 1e-15);
+        let (c_u, c_b, state): (f64, f64, Box<dyn Fn(f64) -> Raw>) = match pos {
+            Some(0) if z < zf[0] - 1e-15 => {
+                let wz = z / zf[0];
+                let c0 = cur(0);
+                let (a0, a1) = rng(0);
+                let oxr = ends.ox_raw.clone();
+                (
+                    c_ox + wz * (a0 - c_ox),
+                    c_ox + wz * (a1 - c_ox),
+                    Box::new(move |c| Raw::blend(&oxr, &c0.at(a0 + c * (a1 - a0)), wz)),
+                )
+            }
+            Some(i) if (zf[i] - z).abs() <= 1e-15 || i == 0 => {
+                let ci = cur(i);
+                let (a0, a1) = rng(i);
+                (a0, a1, Box::new(move |c| ci.at(a0 + c * (a1 - a0))))
+            }
+            Some(i) => {
+                let wz = (z - zf[i - 1]) / (zf[i] - zf[i - 1]);
+                let (pc, qc) = (cur(i - 1), cur(i));
+                let ((p0, p1), (q0, q1)) = (rng(i - 1), rng(i));
+                (
+                    p0 + wz * (q0 - p0),
+                    p1 + wz * (q1 - p1),
+                    Box::new(move |c| {
+                        Raw::blend(&pc.at(p0 + c * (p1 - p0)), &qc.at(q0 + c * (q1 - q0)), wz)
+                    }),
+                )
+            }
+            None => {
+                let wz = (z - zf[nf - 1]) / (1.0 - zf[nf - 1]);
+                let cl = cur(nf - 1);
+                let (a0, a1) = rng(nf - 1);
+                let fur = ends.fu_raw.clone();
+                (
+                    a0 + wz * (c_fu - a0),
+                    a1 + wz * (c_fu - a1),
+                    Box::new(move |c| Raw::blend(&cl.at(a0 + c * (a1 - a0)), &fur, wz)),
+                )
+            }
+        };
+        cu[iz] = c_u;
+        cb[iz] = c_b;
+        let tg = flamelet::mix(m, ends.ox, ends.fuel, z.clamp(0.0, 1.0)).t;
+        for (ic, &c) in cgrid.iter().enumerate() {
+            let r = state(c);
+            finish(m, wilke, p, &r, tg, &mut nodes[iz][ic]);
+        }
+    }
+    (nodes, cu, cb)
 }
 
 /// The laminar table of a premixed case.
@@ -959,6 +1274,7 @@ fn premixed(
             max_temperature: res.max_temperature,
             points: res.points,
             fgm_speed: None,
+            burner_flux_ratio: None,
         });
         zf[i] = z;
         sl[i] = speed;
@@ -1032,10 +1348,69 @@ fn premixed(
                 max_temperature: res.max_temperature,
                 points: res.points,
                 fgm_speed: None,
+                burner_flux_ratio: None,
             });
             let fr = fresh[i].as_ref().expect("fresh mixture");
             curves[ia][i] = Some(premixed_curve(&prof, w, m, fr));
             prev = Some((st, a, sec.width));
+        }
+    }
+    // the heat-loss levels (stage F1): burner-stabilised flames of each
+    // fresh mixture at fractions of its free mass flux ρ_u S_L, each from
+    // the one of the next higher flux
+    let ratios: Vec<f64> = if t.heat_loss.is_empty() {
+        vec![]
+    } else if t.burner_flux_ratios.is_empty() {
+        vec![0.7, 0.45, 0.3, 0.2, 0.12, 0.07]
+    } else {
+        t.burner_flux_ratios.clone()
+    };
+    let mut burners: Vec<Vec<Option<Curve>>> = ratios
+        .iter()
+        .map(|_| (0..nf).map(|_| None).collect())
+        .collect();
+    for i in 0..nf {
+        let phi = phis[i];
+        let fr = fresh[i].as_ref().expect("fresh mixture");
+        let mix = ks::mixture_with(&m.data, wilke, &fr.y, fr.t);
+        let rho_u = t.pressure * mix.molar_mass / (ks::R * fr.t);
+        let mut prev: Option<flamelet::Start> = None;
+        for (j, &f) in ratios.iter().enumerate() {
+            let mut sec = flame_section(t, FlameKind::Burner);
+            sec.equivalence_ratio = Some(phi);
+            sec.temperature = Some(fr.t);
+            sec.mass_flux = Some(f * rho_u * sl[i]);
+            let su = flamelet::setup(&sec, base)?;
+            let (prof, _, st) = match flamelet::solve(&sec, &su, prev.as_ref()) {
+                Ok(v) => v,
+                Err(e) if prev.is_some() => {
+                    log(&format!(
+                        "phi {phi} burner {f}: from the higher flux failed ({e:#}), again \
+                         from the start"
+                    ));
+                    flamelet::solve(&sec, &su, None)?
+                }
+                Err(e) => return Err(e),
+            };
+            let res = flamelet::result(&sec, &su, prof.clone(), [0; 4], 0.0);
+            log(&format!(
+                "flamelet phi {phi:.3} burner {f} rho_u S_L: {} points, T max {:.1} K",
+                res.points, res.max_temperature
+            ));
+            rows.push(FlameletRow {
+                equivalence_ratio: phi,
+                mixture_fraction: zf[i],
+                strain_rate: 0.0,
+                karlovitz: 0.0,
+                thickness: None,
+                speed: None,
+                max_temperature: res.max_temperature,
+                points: res.points,
+                fgm_speed: None,
+                burner_flux_ratio: Some(f),
+            });
+            burners[j][i] = Some(premixed_curve(&prof, w, m, fr));
+            prev = Some(st);
         }
     }
     // the Z axis: oxidiser, the lean end, the flamelets, the rich end, fuel
@@ -1060,63 +1435,52 @@ fn premixed(
     let mut lam = vec![vec![vec![vec![0.0; nvar]; na]; nc]; nz];
     let mut cu = vec![0.0; nz];
     let mut cb = vec![vec![0.0; na]; nz];
-    for (iz, &z) in zaxis.iter().enumerate() {
-        // the bracketing flamelets (or a stream) and the weight
-        let pos = zf.iter().position(|&v| v >= z - 1e-15);
-        for ia in 0..na {
-            let cur = |i: usize| curves[ia][i].as_ref().expect("curve");
-            let (c_u, c_b, state): (f64, f64, Box<dyn Fn(f64) -> Raw>) = match pos {
-                Some(0) if z < zf[0] - 1e-15 => {
-                    let wz = z / zf[0];
-                    let c0 = cur(0);
-                    let (a0, a1) = (c0.c0(), c0.c1());
-                    let oxr = ox_raw.clone();
-                    (
-                        c_ox + wz * (a0 - c_ox),
-                        c_ox + wz * (a1 - c_ox),
-                        Box::new(move |c| Raw::blend(&oxr, &c0.at(a0 + c * (a1 - a0)), wz)),
-                    )
-                }
-                Some(i) if (zf[i] - z).abs() <= 1e-15 || i == 0 => {
-                    let ci = cur(i);
-                    let (a0, a1) = (ci.c0(), ci.c1());
-                    (a0, a1, Box::new(move |c| ci.at(a0 + c * (a1 - a0))))
-                }
-                Some(i) => {
-                    let wz = (z - zf[i - 1]) / (zf[i] - zf[i - 1]);
-                    let (p, q) = (cur(i - 1), cur(i));
-                    let (p0, p1, q0, q1) = (p.c0(), p.c1(), q.c0(), q.c1());
-                    (
-                        p0 + wz * (q0 - p0),
-                        p1 + wz * (q1 - p1),
-                        Box::new(move |c| {
-                            Raw::blend(&p.at(p0 + c * (p1 - p0)), &q.at(q0 + c * (q1 - q0)), wz)
-                        }),
-                    )
-                }
-                None => {
-                    let wz = (z - zf[nf - 1]) / (1.0 - zf[nf - 1]);
-                    let cl = cur(nf - 1);
-                    let (a0, a1) = (cl.c0(), cl.c1());
-                    let fur = fu_raw.clone();
-                    (
-                        a0 + wz * (c_fu - a0),
-                        a1 + wz * (c_fu - a1),
-                        Box::new(move |c| Raw::blend(&cl.at(a0 + c * (a1 - a0)), &fur, wz)),
-                    )
-                }
-            };
+    let ends = ZEnds {
+        ox,
+        fuel,
+        ox_raw: &ox_raw,
+        fu_raw: &fu_raw,
+        c_ox,
+        c_fu,
+    };
+    for ia in 0..na {
+        let cur = |i: usize| curves[ia][i].as_ref().expect("curve");
+        let (nodes, c_u, c_b) = z_nodes(
+            m,
+            wilke,
+            t.pressure,
+            &ends,
+            &zaxis,
+            &zf,
+            cgrid,
+            &cur,
+            &|i| (cur(i).c0(), cur(i).c1()),
+        );
+        for (iz, row) in nodes.into_iter().enumerate() {
+            for (ic, node) in row.into_iter().enumerate() {
+                lam[iz][ic][ia] = node;
+            }
             if ia == 0 {
-                cu[iz] = c_u;
+                cu[iz] = c_u[iz];
             }
-            cb[iz][ia] = c_b;
-            let tg = flamelet::mix(m, ox, fuel, z.clamp(0.0, 1.0)).t;
-            for (ic, &c) in cgrid.iter().enumerate() {
-                let r = state(c);
-                finish(m, wilke, t.pressure, &r, tg, &mut lam[iz][ic][ia]);
-            }
+            cb[iz][ia] = c_b[iz];
         }
     }
+    // the burner flames at the progress of the adiabatic ones
+    let adiabatic = |i: usize| {
+        let c = curves[0][i].as_ref().expect("curve");
+        (c.c0(), c.c1())
+    };
+    let cooled: Vec<Vec<Vec<Vec<f64>>>> = burners
+        .iter()
+        .map(|bj| {
+            let cur = |i: usize| bj[i].as_ref().expect("burner curve");
+            z_nodes(
+                m, wilke, t.pressure, &ends, &zaxis, &zf, cgrid, &cur, &adiabatic,
+            )
+            .0
+        })
+        .collect();
     // S_L and δ_L over Z: linear between the flamelets, held outside
     let along = |v: &[f64]| -> Vec<f64> {
         zaxis
@@ -1143,6 +1507,7 @@ fn premixed(
         cb,
         sl: slz,
         dl: dlz,
+        cooled,
     })
 }
 
@@ -1245,6 +1610,7 @@ fn diffusion(
             max_temperature: res.max_temperature,
             points: res.points,
             fgm_speed: None,
+            burner_flux_ratio: None,
         });
         // Z along the flame from the fuel (1) to the oxidiser (0), made
         // monotone
@@ -1341,6 +1707,7 @@ fn diffusion(
         cb,
         sl: vec![],
         dl: vec![],
+        cooled: vec![],
     })
 }
 
@@ -1620,6 +1987,9 @@ pub struct Point {
     pub sc: f64,
     /// Karlovitz number a δ_L/S_L of a premixed table (0 otherwise).
     pub ka: f64,
+    /// The heat-loss level η of a non-adiabatic table (stage F1; 0:
+    /// adiabatic).
+    pub eta: f64,
 }
 
 impl Table {
@@ -1676,19 +2046,78 @@ impl Table {
         c
     }
 
+    /// The heat-loss levels η of the table (`[0]`: adiabatic).
+    pub fn heat_loss_axis(&self) -> &[f64] {
+        self.axis(5)
+    }
+
+    /// The heat-loss level η at which the table's enthalpy at the point
+    /// (normalised progress `c`, the point's own η ignored) lies `dh`
+    /// (J/kg) from its adiabatic value (stage F1). The enthalpy is linear in
+    /// η between the levels (every node loses the share η of its sensible
+    /// enthalpy above the floor), so the level is found exactly from the
+    /// enthalpies at the levels. Returns η and whether `dh` lay outside the
+    /// table (held at the last level for a larger loss, at 0 for a gain).
+    pub fn heat_loss_level(&self, p: &Point, c: f64, dh: f64) -> (f64, bool) {
+        let e = self.axis(5);
+        if e.len() == 1 {
+            return (0.0, dh != 0.0);
+        }
+        let h0 = self.value_normalised(&Point { eta: 0.0, ..*p }, c, V_H);
+        if dh >= 0.0 {
+            return (0.0, dh > 0.0);
+        }
+        let mut prev = (0.0, 0.0);
+        for &eta in &e[1..] {
+            let d = self.value_normalised(&Point { eta, ..*p }, c, V_H) - h0;
+            if d <= dh {
+                let w = if prev.1 - d > 0.0 {
+                    (prev.1 - dh) / (prev.1 - d)
+                } else {
+                    1.0
+                };
+                return (prev.0 + w * (eta - prev.0), false);
+            }
+            prev = (eta, d);
+        }
+        (prev.0, true)
+    }
+
+    /// One variable of [`Table::lookup_normalised`].
+    pub fn value_normalised(&self, p: &Point, c: f64, var: usize) -> f64 {
+        let mut v = 0.0;
+        self.corners(p, c, |o, f| v += f * self.data[o + var]);
+        v
+    }
+
     /// [`Table::lookup`] with the normalised progress `c` given.
     pub fn lookup_normalised(&self, p: &Point, c: f64, out: &mut [f64]) {
         let nvar = self.nvar();
-        let ax: [&[f64]; 5] = [
+        for v in out.iter_mut().take(nvar) {
+            *v = 0.0;
+        }
+        self.corners(p, c, |o, f| {
+            for v in 0..nvar {
+                out[v] += f * self.data[o + v];
+            }
+        });
+    }
+
+    /// Calls `add(offset, weight)` for every corner of the cell of the
+    /// point with a weight > 0 (multilinear in the six axes).
+    fn corners(&self, p: &Point, c: f64, mut add: impl FnMut(usize, f64)) {
+        let nvar = self.nvar();
+        let ax: [&[f64]; 6] = [
             self.axis(0),
             self.axis(1),
             self.axis(2),
             self.axis(3),
             self.axis(4),
+            self.axis(5),
         ];
-        let x = [p.z, p.sz, c, p.sc, p.ka];
-        let mut cell = [(0usize, 0.0f64); 5];
-        for d in 0..5 {
+        let x = [p.z, p.sz, c, p.sc, p.ka, p.eta];
+        let mut cell = [(0usize, 0.0f64); 6];
+        for d in 0..6 {
             cell[d] = locate(ax[d], x[d]);
         }
         let len = [
@@ -1697,15 +2126,13 @@ impl Table {
             ax[2].len(),
             ax[3].len(),
             ax[4].len(),
+            ax[5].len(),
         ];
-        for v in out.iter_mut().take(nvar) {
-            *v = 0.0;
-        }
-        for corner in 0..32usize {
+        for corner in 0..64usize {
             let mut f = 1.0;
             let mut idx = 0usize;
             let mut skip = false;
-            for d in 0..5 {
+            for d in 0..6 {
                 let up = (corner >> d) & 1;
                 let (i, w) = cell[d];
                 let wd = if up == 1 { w } else { 1.0 - w };
@@ -1723,10 +2150,7 @@ impl Table {
             if skip || f == 0.0 {
                 continue;
             }
-            let o = idx * nvar;
-            for v in 0..nvar {
-                out[v] += f * self.data[o + v];
-            }
+            add(idx * nvar, f);
         }
     }
 
@@ -1757,14 +2181,23 @@ impl Table {
             .map_err(|e| bad("chemistry.table", format!("{}: {e}", path.display())))?;
         let header: Header = serde_json::from_str(&text)
             .map_err(|e| bad("chemistry.table", format!("{}: {e}", path.display())))?;
-        if header.format != "foehncraft.flamelet-table" || header.version != 1 {
+        let mut header = header;
+        if header.format != "foehncraft.flamelet-table" || !(1..=2).contains(&header.version) {
             return Err(bad(
                 "chemistry.table",
-                format!("{}: not a flamelet table of version 1", path.display()),
+                format!("{}: not a flamelet table of version 1 or 2", path.display()),
             ));
         }
-        if header.axes.len() != 5 || header.axes.iter().any(|a| a.values.is_empty()) {
-            return Err(bad("chemistry.table", "a table needs five axes"));
+        // a table of version 1 (stage H2 to H5) has no heat-loss axis: its
+        // values are those of a single level η = 0
+        if header.version == 1 && header.axes.len() == 5 {
+            header.axes.push(Axis {
+                name: "heat_loss".into(),
+                values: vec![0.0],
+            });
+        }
+        if header.axes.len() != 6 || header.axes.iter().any(|a| a.values.is_empty()) {
+            return Err(bad("chemistry.table", "a table needs six axes"));
         }
         let count = header
             .axes
@@ -2151,6 +2584,7 @@ mod tests {
             ("progress", vec![0.0, 0.4, 1.0]),
             ("progress_segregation", vec![0.0]),
             ("karlovitz", vec![0.0, 2.0]),
+            ("heat_loss", vec![0.0]),
         ];
         let f = |x: [f64; 5]| {
             [
@@ -2207,14 +2641,160 @@ mod tests {
                 flamelets: vec![],
                 laminar_speed: vec![],
                 laminar_thickness: vec![],
+                floor_temperature: None,
                 data: String::new(),
             },
             data,
         }
     }
 
+    /// The heat-loss level is found exactly where the enthalpy is linear in
+    /// η between the levels, held at the last level beyond it and at 0 for
+    /// a gain; a table without levels reads η = 0.
+    #[test]
+    fn heat_loss_level_inverts_the_enthalpy() {
+        let mut t = linear_table();
+        let nvar = V_Y;
+        t.header.variables = (0..nvar).map(|i| format!("v{i}")).collect();
+        let levels = vec![0.0, 0.3, 1.0];
+        let span = |z: f64, c: f64| 1.0e6 * (1.0 + z + c);
+        let ax: Vec<Vec<f64>> = t.header.axes.iter().map(|a| a.values.clone()).collect();
+        let mut data = Vec::new();
+        for &z in &ax[0] {
+            for _ in &ax[1] {
+                for &c in &ax[2] {
+                    for _ in &ax[3] {
+                        for _ in &ax[4] {
+                            for &e in &levels {
+                                let mut v = vec![0.0; nvar];
+                                v[V_H] = 2.0e6 - e * span(z, c);
+                                v[V_T] = 2000.0 - 1500.0 * e;
+                                data.extend(v);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        t.data = data;
+        t.header.axes[5].values = levels;
+        let p = Point {
+            z: 0.3,
+            c: 0.0,
+            ..Point::default()
+        };
+        let cn = 0.4;
+        // a loss of 0.2 of the span lies inside the first interval
+        let (eta, out) = t.heat_loss_level(&p, cn, -0.2 * span(0.3, 0.4));
+        assert!((eta - 0.2).abs() < 1e-12 && !out, "eta {eta}");
+        let (eta, out) = t.heat_loss_level(&p, cn, -0.65 * span(0.3, 0.4));
+        assert!((eta - 0.65).abs() < 1e-12 && !out, "eta {eta}");
+        let tt = t.value_normalised(&Point { eta, ..p }, cn, V_T);
+        assert!((tt - (2000.0 - 1500.0 * 0.65)).abs() < 1e-9);
+        assert_eq!(
+            t.heat_loss_level(&p, cn, -2.0 * span(0.3, 0.4)),
+            (1.0, true)
+        );
+        assert_eq!(t.heat_loss_level(&p, cn, 10.0), (0.0, true));
+        assert_eq!(t.heat_loss_level(&p, cn, 0.0), (0.0, false));
+        let t1 = linear_table();
+        assert_eq!(t1.heat_loss_level(&p, cn, -5.0), (0.0, true));
+    }
+
     /// The lookup is exact for multilinear data, normalises C between the
     /// interpolated bounds and holds the values outside the axes.
+    /// The heat-loss levels: level 0 is the node bit for bit, a burner
+    /// flamelet's state sits at its own level, between the two the sources
+    /// are linear in η, past the coolest state they fade to zero at η = 1
+    /// with the composition frozen, and the temperature follows the
+    /// enthalpy down to the floor.
+    #[test]
+    fn heat_loss_levels_blend_burner_states_and_fade() {
+        let m = Mechanism::load("konnov-h2", None).unwrap();
+        let k = m.len();
+        let mut wilke = vec![0.0; k * k];
+        ks::wilke_pairs(&m.data, &mut wilke);
+        let mut y = vec![0.0; k];
+        y[m.index("H2O").unwrap()] = 0.12;
+        y[m.index("O2").unwrap()] = 0.11;
+        y[m.index("N2").unwrap()] = 0.77;
+        let node = |t: f64, omega: f64| {
+            let mix = ks::mixture_with(&m.data, &wilke, &y, t);
+            let mut v = vec![0.0; V_Y + k];
+            v[V_T] = t;
+            v[V_W] = mix.molar_mass;
+            v[V_RHO] = 101_325.0 * mix.molar_mass / (ks::R * t);
+            v[V_CP] = mix.cp;
+            v[V_MU] = mix.viscosity;
+            v[V_LAMBDA] = mix.conductivity;
+            v[V_OMEGA] = omega;
+            v[V_DIFF] = mix.conductivity / mix.cp;
+            v[V_HEAT] = 1e7 * omega;
+            v[V_H] = equilibrium::enthalpy(&m, &y, t);
+            v[V_Y..].copy_from_slice(&y);
+            v
+        };
+        let (hot, cold) = (node(1600.0, 100.0), node(1300.0, 40.0));
+        let t_floor = 300.0;
+        let span = hot[V_H] - equilibrium::enthalpy(&m, &y, t_floor);
+        let ec = (hot[V_H] - cold[V_H]) / span;
+        let levels = [0.0, 0.5 * ec, ec, 0.5 * (1.0 + ec), 1.0];
+        let lam = vec![vec![vec![hot.clone()]]];
+        let cooled = vec![vec![vec![cold.clone()]]];
+        let out = heat_loss_levels(&lam, &cooled, &m, &wilke, 101_325.0, &levels, t_floor, 0);
+        let v = &out[0][0];
+        assert_eq!(v.len(), levels.len());
+        assert_eq!(v[0], hot);
+        let near = |a: f64, b: f64, tol: f64| (a - b).abs() <= tol * b.abs().max(1.0);
+        assert!(near(v[1][V_OMEGA], 70.0, 1e-12), "{}", v[1][V_OMEGA]);
+        assert!(near(v[2][V_OMEGA], 40.0, 1e-12));
+        assert!((v[2][V_T] - 1300.0).abs() < 1e-3, "{}", v[2][V_T]);
+        assert!(near(v[3][V_OMEGA], 20.0, 1e-12), "{}", v[3][V_OMEGA]);
+        assert!(near(v[3][V_HEAT], 2e8, 1e-12));
+        assert_eq!(v[4][V_OMEGA], 0.0);
+        assert_eq!(v[4][V_HEAT], 0.0);
+        assert!((v[4][V_T] - t_floor).abs() < 1e-3, "{}", v[4][V_T]);
+        for (e, s) in levels.iter().zip(v) {
+            assert!(near(s[V_H], hot[V_H] - e * span, 1e-12));
+        }
+        // no burner flames: frozen from the adiabatic node
+        let out = heat_loss_levels(&lam, &[], &m, &wilke, 101_325.0, &[0.0, 0.5], t_floor, 0);
+        assert!(near(out[0][0][1][V_OMEGA], 50.0, 1e-12));
+    }
+
+    /// Burner flamelets belong to premixed tables with heat-loss levels.
+    #[test]
+    fn heat_loss_keys_are_checked() {
+        let base = r#"
+            mechanism = "konnov-h2"
+            fuel = { H2 = 1.0 }
+            oxidiser = { O2 = 0.21, N2 = 0.79 }
+            fuel_temperature = 298.0
+            oxidiser_temperature = 298.0
+            progress_variable = { H2O = 1.0 }
+            equivalence_ratios = [0.5, 0.6]
+        "#;
+        let t =
+            |extra: &str| -> TableSection { toml::from_str(&format!("{base}\n{extra}")).unwrap() };
+        assert!(validate(&t("heat_loss = [0.0, 0.5, 1.0]")).is_ok());
+        assert!(
+            validate(&t(
+                "heat_loss = [0.0, 0.5, 1.0]\nburner_flux_ratios = [0.5, 0.2]"
+            ))
+            .is_ok()
+        );
+        assert!(validate(&t("burner_flux_ratios = [0.5]")).is_err());
+        assert!(
+            validate(&t(
+                "heat_loss = [0.0, 1.0]\nburner_flux_ratios = [0.2, 0.5]"
+            ))
+            .is_err()
+        );
+        assert!(validate(&t("heat_loss = [0.0, 1.0]\nburner_flux_ratios = [1.0]")).is_err());
+        assert!(validate(&t("heat_loss = [0.1, 1.0]")).is_err());
+        assert!(validate(&t("heat_loss = [0.0, 1.0]\nfloor_temperature = 50.0")).is_err());
+    }
+
     #[test]
     fn lookup_is_exact_for_multilinear_data() {
         let t = linear_table();
@@ -2231,6 +2811,7 @@ mod tests {
                 c: cu + cn * (cb - cu),
                 sc: 0.0,
                 ka,
+                eta: 0.0,
             };
             let c = t.lookup(&p, &mut out);
             assert!((c - cn).abs() < 1e-12, "c {c} for {cn}");
@@ -2245,6 +2826,7 @@ mod tests {
             c: 5.0,
             sc: 0.0,
             ka: 3.0,
+            eta: 0.0,
         };
         assert_eq!(t.lookup(&p, &mut out), 1.0);
         assert!((out[0] - (1.0 + 2.0 + 4.0 + 10.0 + 1.0)).abs() < 1e-12);

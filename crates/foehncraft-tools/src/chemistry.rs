@@ -557,8 +557,8 @@ pub struct TableOutput {
     /// The values file written.
     pub data: PathBuf,
     /// The lengths of the axes: mixture fraction, its segregation,
-    /// progress, its segregation, strain rate.
-    pub shape: [usize; 5],
+    /// progress, its segregation, Karlovitz number, heat-loss level.
+    pub shape: Vec<usize>,
     /// The variables per node.
     pub variables: usize,
     /// The stoichiometric mixture fraction.
@@ -639,24 +639,19 @@ impl Tool for Table {
         let mut tab = run.table;
         let data = tab.write(&path)?;
         let h = &tab.header;
-        let shape = [
-            h.axes[0].values.len(),
-            h.axes[1].values.len(),
-            h.axes[2].values.len(),
-            h.axes[3].values.len(),
-            h.axes[4].values.len(),
-        ];
+        let shape: Vec<usize> = h.axes.iter().map(|a| a.values.len()).collect();
         let kind = match s.kind {
             table::TableKind::Premixed => "premixed",
             table::TableKind::Diffusion => "diffusion",
         };
         ctx.line(&format!(
-            "table: {kind}, {} ({} species), {} flamelets, axes {:?}, {} variables, {:.1} s",
+            "table: {kind}, {} ({} species), {} flamelets, axes {:?}, {} variables, {:.1} MB, {:.1} s",
             h.mechanism,
             h.species.len(),
             h.flamelets.len(),
             shape,
             h.variables.len(),
+            8.0 * tab.data.len() as f64 / 1.0e6,
             run.seconds
         ));
         if let Some(e) = run.fgm_error {

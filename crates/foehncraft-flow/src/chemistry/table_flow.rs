@@ -38,6 +38,19 @@
 //!   diffusivity λ/c_p of Z. The table's own mass fraction of the species
 //!   (the flamelets' steady value) stays among the species, for comparison.
 //!
+//! - a table with **heat-loss levels** (stage F1, `[table] heat_loss`)
+//!   is read at the level η whose enthalpy lies ψ below the adiabatic
+//!   one at the cell's (Z, C), ψ the enthalpy deficit of `[chemistry]
+//!   enthalpy_deficit`, a conserved scalar (λ/c_p, stored as ρψ) whose
+//!   only source is the heat the walls of the energy equation take from
+//!   the wall cells: q_f = k_f dgeo_f (T_b − T_P) per wall face with the
+//!   held temperature T_P of the table, linearised in ψ through
+//!   ∂T/∂ψ = 1/c_p (the composition of a level is that of its adiabatic
+//!   node). Inlets at the table's stream temperatures carry ψ = 0. The
+//!   energy ledger books the same wall heat from the same faces, so the
+//!   first law closes on ψ: the deficit carried out of the domain is the
+//!   heat the walls took.
+//!
 //! The stretch axis of a premixed table is read at Ka = 0 (the
 //! unstretched flamelets) unless `[chemistry] karlovitz` says otherwise
 //! (stage H5, [`super::premixed`]): one Karlovitz number for the whole
@@ -89,6 +102,20 @@ pub struct TableLink {
     slow: Vec<Slow>,
     /// Stage H5: the stretch of the cells and the source of C.
     premixed: Option<PremixedLink>,
+    /// Stage F1: the scalar of the enthalpy deficit ψ (J/kg).
+    deficit: Option<String>,
+}
+
+/// What the heat-loss levels found at a renewal (stage F1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
+pub struct HeatLossStats {
+    /// The heat the walls give to the flow (W; negative: the flow loses
+    /// heat), from the held temperatures of the renewal.
+    pub wall_heat: f64,
+    /// The range of the level η over the cells.
+    pub level: [f64; 2],
+    /// The cells whose deficit lies beyond the last level (held there).
+    pub beyond: usize,
 }
 
 /// The stretch of the cells and the turbulent flame speed closure of a
@@ -158,6 +185,8 @@ pub struct TableUpdate {
     pub karlovitz: Option<[f64; 2]>,
     /// Stage H5: what the turbulent flame speed closure found.
     pub flame_speed: Option<FlameSpeedStats>,
+    /// Stage F1: what the heat-loss levels found.
+    pub heat_loss: Option<HeatLossStats>,
 }
 
 impl TableLink {
@@ -212,7 +241,21 @@ impl TableLink {
             last_c: Vec::new(),
             slow,
             premixed: None,
+            deficit: None,
         })
+    }
+
+    /// Reads the table at the enthalpy deficit carried by the scalar `name`
+    /// (stage F1; `None`: at η = 0, adiabatic).
+    pub fn with_heat_loss(mut self, name: Option<String>) -> Result<Self> {
+        if name.is_some() {
+            anyhow::ensure!(
+                self.table.heat_loss_axis().len() > 1,
+                "the table has no heat-loss levels"
+            );
+        }
+        self.deficit = name;
+        Ok(self)
     }
 
     /// The stretch of the cells and the source of C of a premixed table
@@ -324,6 +367,17 @@ impl TableLink {
                 g(gc)
             );
         }
+        // stage F1: the enthalpy deficit and the heat the walls take from
+        // each wall cell (W) with its slope in T_P (W/K)
+        let deficit: Option<(Vec<f64>, Vec<f64>, Vec<f64>)> = match &self.deficit {
+            None => None,
+            Some(name) => {
+                let sc = fl.scalars.as_ref().context("scalars")?;
+                let psi = sc.field_cells(fl.dev.as_mut(), name)?;
+                let (q, dq) = wall_heat_cells(fl, nc)?;
+                Some((psi[..nc].to_vec(), q, dq))
+            }
+        };
         let tab = &self.table;
         let nvar = tab.nvar();
         let pre = self.premixed.as_ref();
@@ -349,7 +403,11 @@ impl TableLink {
                 },
             }
         };
-        // per cell: the table's values and the slope of ω̇_C/ρ in C
+        // per cell: the table's values and the slope of ω̇_C/ρ in C (and of
+        // a heat-loss table the level η and whether the deficit lay
+        // beyond the last level)
+        let levels: Vec<(f64, bool)> = vec![(0.0, false); nc];
+        let levels = std::sync::Mutex::new(levels);
         let cells: Vec<(Vec<f64>, f64, f64, f64)> = (0..nc)
             .into_par_iter()
             .map(|i| {
@@ -395,13 +453,25 @@ impl TableLink {
                     }
                     None => (0.0, 0.0),
                 };
-                let p = Point {
+                let mut p = Point {
                     z: z[i].clamp(0.0, 1.0),
                     sz,
                     c: c[i],
                     sc,
                     ka,
+                    eta: 0.0,
                 };
+                if let Some((psi, ..)) = &deficit {
+                    let (cn, _, _) = tab.normalised(&p);
+                    let lv = tab.heat_loss_level(&p, cn, psi[i]);
+                    p.eta = lv.0;
+                    // a gain (ψ > 0) is not a level: only a loss beyond the
+                    // last one counts
+                    let beyond = lv.1 && psi[i] < 0.0;
+                    if let Ok(mut l) = levels.lock() {
+                        l[i] = (lv.0, beyond);
+                    }
+                }
                 let mut out = vec![0.0; nvar];
                 tab.lookup(&p, &mut out);
                 let (_, cu, cb) = tab.normalised(&p);
@@ -595,7 +665,7 @@ impl TableLink {
                 t.iter().map(|x| x.1).collect(),
             ));
         }
-        fl.phys.reaction_fields = Some(std::sync::Arc::new(fields));
+        fl.phys.reaction_fields = Some(std::sync::Arc::new(fields.clone()));
         let disc = &fl.disc;
         let face = |cell: &dyn Fn(usize) -> f64| -> Vec<f64> {
             (0..disc.n_faces)
@@ -683,12 +753,44 @@ impl TableLink {
             upd.slow.push((s.species.clone(), net.iter().exact_sum()));
             slow_sources.push((s.scalar.clone(), su, sp));
         }
+        // stage F1: the enthalpy deficit takes the heat of the walls,
+        // q + (∂q/∂T_P)(1/c_p)(ψ − ψ_now) per unit ρ V, implicit in ψ
+        let mut deficit_source: Option<(String, Vec<f64>, Vec<f64>)> = None;
+        if let (Some(name), Some((psi, q, dq))) = (&self.deficit, &deficit) {
+            let mut su = vec![0.0; nc];
+            let mut sp = vec![0.0; nc];
+            for i in 0..nc {
+                let m = fl.phys.rho_at(i) * volume[i];
+                let p = (dq[i] / cells[i].0[V_CP] / m).min(0.0);
+                sp[i] = p;
+                su[i] = q[i] / m - p * psi[i];
+            }
+            let lv = levels.into_inner().unwrap_or_default();
+            let mut st = HeatLossStats {
+                wall_heat: q.iter().exact_sum(),
+                level: [f64::INFINITY, f64::NEG_INFINITY],
+                beyond: 0,
+            };
+            for &(e, b) in &lv {
+                st.level = [st.level[0].min(e), st.level[1].max(e)];
+                st.beyond += usize::from(b);
+            }
+            upd.heat_loss = Some(st);
+            fields.push(("heat_loss_level".into(), lv.iter().map(|x| x.0).collect()));
+            fl.phys.reaction_fields = Some(std::sync::Arc::new(fields.clone()));
+            deficit_source = Some((name.clone(), su, sp));
+        }
         let t: Vec<Option<f64>> = self.last_t.iter().map(|&x| Some(x)).collect();
         let dev = fl.dev.as_mut();
         let sc = fl.scalars.as_mut().context("scalars")?;
         let mut conservative = vec![self.z_name.clone(), self.c_name.clone()];
         conservative.extend(self.slow.iter().map(|s| s.scalar.clone()));
+        conservative.extend(self.deficit.iter().cloned());
         sc.set_conservative(conservative);
+        if let Some((name, su, sp)) = deficit_source {
+            sc.set_field_reaction(dev, &name, su, Some(sp))?;
+            sc.set_field_gamma(dev, &name, &g_z)?;
+        }
         for (name, su, sp) in slow_sources {
             sc.set_field_reaction(dev, &name, su, Some(sp))?;
             sc.set_field_gamma(dev, &name, &g_z)?;
@@ -755,4 +857,49 @@ fn gradient(d: &foehncraft_fv::disc::Discretisation, phi: &[f64]) -> Vec<[f64; 3
         }
     }
     g
+}
+
+/// The heat (W) the walls give to each cell through its wall faces, from
+/// the boundary coefficients of the last energy refresh, Σ k_f dgeo_f
+/// (T_b − T_P), and its slope in T_P (W/K; ≤ 0), stage F1. Wall faces are
+/// the boundary faces without flow through them: no-slip faces whose
+/// prescribed velocity has no normal part and the faces of slip walls
+/// and symmetry planes (a symmetry plane is adiabatic, T_b = T_P); inlets
+/// and outlets carry the deficit by its own boundary values.
+fn wall_heat_cells(fl: &mut crate::simplec::Flow, nc: usize) -> Result<(Vec<f64>, Vec<f64>)> {
+    use foehncraft_kernels::flow::{MOM_FIXED, MOM_SYMMETRY};
+    let mut q = vec![0.0; nc];
+    let mut dq = vec![0.0; nc];
+    let sc = fl.scalars.as_ref().context("scalars")?;
+    let Some((a, b, g, tp)) = sc.energy_boundary_coefficients(fl.dev.as_mut())? else {
+        return Ok((q, dq));
+    };
+    let d = &fl.disc;
+    let ni = d.n_interior;
+    for fb in 0..a.len() {
+        let f = ni + fb;
+        let wall = match fl.bc.mom_kind[fb] {
+            MOM_SYMMETRY => true,
+            MOM_FIXED => {
+                let s = [d.face_area.x[f], d.face_area.y[f], d.face_area.z[f]];
+                let u = [fl.bc.ub[0][fb], fl.bc.ub[1][fb], fl.bc.ub[2][fb]];
+                let un = u[0] * s[0] + u[1] * s[1] + u[2] * s[2];
+                let us = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt()
+                    * (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+                un.abs() <= 1e-12 * us.max(1e-300)
+            }
+            _ => false,
+        };
+        if !wall {
+            continue;
+        }
+        let o = d.owner[f] as usize;
+        if o >= nc {
+            continue;
+        }
+        let k = g[fb] * d.dgeo[f];
+        q[o] += k * ((a[fb] - 1.0) * tp[fb] + b[fb]);
+        dq[o] += k * (a[fb] - 1.0);
+    }
+    Ok((q, dq))
 }
