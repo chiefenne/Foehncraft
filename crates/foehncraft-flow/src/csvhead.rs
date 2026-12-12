@@ -977,7 +977,7 @@ const VOF: &[Rule] = &[
     ("heat", "J", "Heat content of all phases", "heat"),
     (
         "vapour_volume",
-        "m3",
+        "m³",
         "Vapour volume of cavitation",
         "phase",
     ),

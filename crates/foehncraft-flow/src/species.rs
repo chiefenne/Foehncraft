@@ -702,23 +702,47 @@ pub fn scalar_sections(
         }
     }
     // the fog moments (fog track C2): no fog enters with the gas of an
-    // inlet, none is there at the start
+    // inlet, none is there at the start. They are bounded below by 0, so
+    // that BDF2 falls back to first order in a cell where its
+    // extrapolated old value would be negative (C5: the undershoot at a
+    // nucleation front)
     if let Some(fog) = &case.fog {
-        for k in 0..fog.moments() {
-            let f = crate::fog::moment_field(k);
+        let mut extra: Vec<(String, f64, std::collections::BTreeMap<String, f64>)> = Vec::new();
+        for n in &fog.nuclei {
+            let ini = n.initial.unwrap_or(n.number) * crate::fog::NUCLEI_SCALE;
+            let bc: std::collections::BTreeMap<String, f64> = bvals
+                .keys()
+                .map(|b| {
+                    let v = n.boundary.get(b).copied().unwrap_or(n.number);
+                    (b.clone(), v * crate::fog::NUCLEI_SCALE)
+                })
+                .collect();
+            extra.push((crate::fog::nuclei_field(&n.name), ini, bc.clone()));
+            extra.push((crate::fog::free_field(&n.name), ini, bc));
+        }
+        if !fog.nuclei.is_empty() {
+            for f in [crate::fog::CORE_FIELD, crate::fog::SOLUTE_FIELD] {
+                extra.push((f.to_string(), 0.0, Default::default()));
+            }
+        }
+        let names: Vec<(String, f64, std::collections::BTreeMap<String, f64>)> = (0..fog.moments())
+            .map(|k| (crate::fog::moment_field(k), 0.0, Default::default()))
+            .chain(extra)
+            .collect();
+        for (f, ini, bc) in names {
             if sc.contains_key(&f) {
                 return Err(bad(
                     format!("scalars.{f}"),
-                    format!("[scalars.{f}] has the name of a fog moment"),
+                    format!("[scalars.{f}] has the name of a fog field"),
                 ));
             }
             sc.insert(
                 f.clone(),
                 ScalarSection {
                     diffusivity: Scalar::Number(fog.diffusivity),
-                    initial: Scalar::Number(0.0),
+                    initial: Scalar::Number(ini),
                     source: Scalar::Number(0.0),
-                    bounds: None,
+                    bounds: Some([0.0, 1e300]),
                     exact: None,
                     turbulent_prandtl: s.turbulent_schmidt,
                     turbulent_prandtl_model: crate::scalar::PrandtlModel::Constant,
@@ -726,10 +750,12 @@ pub fn scalar_sections(
                 },
             );
             for b in bvals.keys() {
+                let v = bc.get(b).copied().unwrap_or(0.0);
                 tb.entry(b.clone()).or_default().insert(
                     f.clone(),
                     ScalarBoundary {
-                        value: Some(Scalar::Number(0.0)),
+                        value: Some(Scalar::Number(v)),
+                        convective_only: convective.contains(b),
                         ..Default::default()
                     },
                 );

@@ -4566,17 +4566,19 @@ impl Entry for TwoFluidCavitationRate {
             let (rv, rl) = (a.rho.read(c), a.rho_l.read(c));
             let alpha = a.alpha.read(c);
             let pv = cv::vapour_pressure(&a.cav, tl);
+            let alpha_l = a.alpha_l.read(c);
             let r = cv::rate(
                 &a.cav,
                 p,
                 pv,
                 alpha,
-                a.alpha_l.read(c),
+                alpha_l,
                 a.number.read(c),
                 rv,
                 rl,
                 a.dt,
             );
+            let r = cv::thermal_bound(&a.cav, r, p, tl, alpha_l, rl, a.liquid.cp, a.dt);
             let (ts, hfg) = cv::interface(&a.cav, tl, pv);
             // the vapour side of the interface: Nu_in k_g/d per area
             let hg = a.phase.nu_in * a.phase.k / r.d * r.area;
@@ -4627,6 +4629,7 @@ impl Entry for TwoFluidCavitationCorrect {
                 rl,
                 a.dt,
             );
+            let r = cv::thermal_bound(&a.cav, r, p, tl, alpha_l, rl, a.liquid.cp, a.dt);
             let g = cv::corrected(&a.cav, &r, a.dp.read(c), alpha, alpha_l, rv, a.dt);
             let (ts, hfg) = cv::interface(&a.cav, tl, pv);
             let hg = a.phase.nu_in * a.phase.k / r.d * r.area;

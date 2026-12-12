@@ -143,9 +143,9 @@ overwrite-results = "ask"
 publish = "refuse"
 
 [estimate]
-max_cells = 2000000
-max_host_memory = 8e9   # bytes
-max_output = 5e9        # bytes
+max_cells = 20000000
+max_host_memory = 32e9  # bytes
+max_output = 20e9       # bytes
 max_wall_time = 3600    # s, when the estimate has a wall time
 ```
 

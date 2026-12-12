@@ -1430,12 +1430,27 @@ fn cavitation_refusals() {
     // a phase that is not in the case
     let phase = edit("phase = \"vapour\"", "phase = \"air\"");
     assert_eq!(refused(&phase), "CAV001");
-    // another liquid
+    // a liquid of the library whose vapour is not its saturated vapour
     let liquid = edit(
         "vapour_pressure = 2339.0",
         "vapour_pressure = { liquid = \"nitrogen\" }",
     );
     assert_eq!(refused(&liquid), "CAV001");
+    // a liquid that is not in the library (CV2b)
+    let unknown = edit(
+        "vapour_pressure = 2339.0",
+        "vapour_pressure = { liquid = \"mercury\" }",
+    );
+    assert_eq!(refused(&unknown), "CAV001");
+    // nitrogen with its saturated vapour at 293 K: above its critical point
+    let warm = liquid.replace("density = \"if97\"", "density = \"saturated\"");
+    assert_eq!(refused(&warm), "CAV003");
+    // the saturated vapour is the vapour of cavitation only
+    let liquid_sat = edit(
+        "liquid_conductivity = 0.6\n",
+        "liquid_conductivity = 0.6\nliquid_density = \"saturated\"\n",
+    );
+    assert_eq!(refused(&liquid_sat), "TWF001");
     // a largest size below the nuclei
     let size = edit("maximum_diameter = 5.0e-3", "maximum_diameter = 1.0e-6");
     assert_eq!(refused(&size), "CAV001");

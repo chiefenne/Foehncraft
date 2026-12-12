@@ -738,6 +738,10 @@ struct Field {
     /// The last valid value (D63).
     valid: Option<Buf>,
     bounds: (f64, f64),
+    /// Integrated to first order in time in a BDF2 case: the fields of
+    /// the fog (C5), whose sources are events (bursts of nucleation,
+    /// activation) that BDF2 would carry on as trends.
+    first_order: bool,
     rules: Vec<FaceRule>,
     /// The source S, when it is not zero.
     source: Option<Value>,
@@ -1818,6 +1822,7 @@ impl Scalars {
                 }
             }
             fields.push(Field {
+                first_order: false,
                 name: name.clone(),
                 phi,
                 grad: Buf3 {
@@ -2509,7 +2514,7 @@ impl Scalars {
                 let time = match (step, f.old) {
                     (Some(st), Some((o1, o2, _))) => Some(ScalarTime {
                         inv_dt: 1.0 / st.dt,
-                        a: st.a,
+                        a: if f.first_order { bdf(false, 1.0) } else { st.a },
                         old: f.content.map_or(o1, |c| c.0),
                         old2: f.content.map_or(o2, |c| c.1),
                         bounds: f.bounds,
@@ -6089,6 +6094,7 @@ impl Scalars {
             z: dev.alloc(nc)?,
         };
         self.fields.push(Field {
+            first_order: false,
             name: crate::energy::FIELD.to_string(),
             phi,
             grad,
@@ -7200,6 +7206,9 @@ pub fn attach(
     )?;
     s.add_energy(fl.dev.as_mut(), mesh, geo, &fl.disc, case, &env, transient)?;
     s.add_species(fl.dev.as_mut(), &fl.disc, case, fl.phys.rho)?;
+    for f in &mut s.fields {
+        f.first_order = crate::fog::is_fog_field(case, &f.name);
+    }
     fl.add_scalars(s);
     // thermal radiation without solid regions (BFB-3a, D460)
     crate::radiation::OwnMesh::attach(fl, case, mesh, geo)

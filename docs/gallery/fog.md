@@ -7,6 +7,7 @@ distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 | # | Example | Stage | Feature |
 |---|---|---|---|
 | 390d | [Fog where warm humid gas mixes with cold air](#fog-mixing) | C2, C4 | `[fog]` in a turbulent flow with the variable density: homogeneous nucleation (Girshick-Chiu, factor 1) on the mixing line of two unsaturated streams, QMOM moments, fog liquid as the species H2O(L), `fog.csv`, the realisable start set of the fog step, BDF1 |
+| 407x | [Fog on condensation nuclei](#fog-nuclei) | C5, C6 | `[[fog.nuclei]]`: soluble nuclei activated after κ-Köhler theory, droplets that grow with the water activity of their nucleus, the liquid carried once, nodes that shrink below their critical size fall back, the fog fields first order in time |
 
 ---
 
@@ -57,14 +58,12 @@ sinks implicit). The cases use BDF1: BDF2 is not positivity preserving
 and undershoots the moments at the sharp edge of a nucleation front by up
 to a tenth of the fog.
 
-**What this version does not do.** No condensation nuclei (heterogeneous
-nucleation), no coagulation, no slip or settling of the fog droplets, no
-handover of large drops to spray parcels (fog track C3). The fog liquid
-and μ₃ are transported apart and can drift by a few per cent; at the thin
-edge of a fog a cell can keep liquid while its moments say "no droplets"
-(white in the size panel). A spray condenser (cold spray in steam-rich
-air) reaches only S ≈ 2 in the cell mean, too little for homogeneous
-nucleation: its fog needs the nuclei.
+**What this version does not do.** No coagulation, no slip or settling
+of the fog droplets. A spray condenser (cold spray in steam-rich air)
+reaches only S ≈ 2 in the cell mean, too little for homogeneous
+nucleation: its fog needs the nuclei. *(C3: large drops can be handed over
+to spray parcels, `fog.handover_radius`. C5: the liquid is carried once,
+so liquid and μ₃ no longer drift apart. C6: condensation nuclei, [407x](#fog-nuclei).)*
 
 ```bash
 cargo build --release -p foehncraft-cli
@@ -75,4 +74,61 @@ python3 -m tools.plot.fog_fields docs/figures/gallery output/fog_humid_plume out
 ```
 
 Recipe: [390d](../recipes/fog.md#fog-mixing). Cases:
+[case catalogue](../cases/flow.md).
+
+---
+
+<a id="fog-nuclei"></a>
+## 407x. Fog on condensation nuclei
+
+<img src="../figures/gallery/fog_nuclei_plume.png" alt="Exhaust at 40 °C entering air at 0 °C from the left, mirrored about its axis, five field panels and a history. Temperature: the red core cools through yellow and green to cyan downstream. Saturation ratio: a yellow band of about 1.9 along the mixing layer, green near 1.5 downstream. Fog liquid: dark near the nozzle, purple in the mixing layer, rising to about 0.4 g per kg at the outlet. Droplets per cubic centimetre: a yellow cone of about 1000 from 30 mm on, grey 500 downstream. Mean droplet diameter: purple 2 µm at the edge of the cone, orange and yellow 6 to 10 µm downstream. History: about 3·10⁴ nuclei activated per second from the first steps, the vapour turned into fog rising to 0.02 mg/s." width="1200" height="1550">
+
+Real fog does not wait for homogeneous nucleation. Air holds 10⁸ to 10¹⁰
+particles per kg (salt, sulphate, soot, dust), and the soluble ones take
+water up long before saturation: at a supersaturation of a few tenths of
+a per cent they pass the maximum of their Köhler curve and grow freely.
+The plume of `fog_nuclei_plume.toml` shows the difference. Exhaust at
+40 °C and 95 % relative humidity mixes into air at 0 °C and 90 %: their
+mixing line peaks at a saturation ratio of about 1.9, where the classical
+rate is zero (homogeneous nucleation needs about 4 to 8, [390d](#fog-mixing)),
+so without nuclei the plume stays clear. With 2·10⁹ soluble nuclei per kg
+in the exhaust and 3·10⁸ in the air (`[[fog.nuclei]]`, median dry radius
+40 nm, spread 1.8, κ = 0.6 as ammonium sulphate) the nuclei activate in
+the mixing layer from about 30 mm on and grow to droplets of 2 to 10 µm,
+about 10³ per cm³: the numbers and sizes of real fog, instead of the 10¹²
+to 10¹³ per cm³ of 0.1 µm of homogeneous fog.
+
+**What the run shows.** The saturation ratio stays high in this small
+jet: 10³ droplets per cm³ of a few micrometres take the excess vapour in
+about a second (1/(4π D N r)), longer than the gas stays in the 0.4 m of
+the domain, so the fog keeps growing downstream (up to 0.4 g of liquid per
+kg of gas at the outlet) while the gas remains supersaturated. Every
+nucleus that enters the mixing layer is activated, the jet's in the core
+from about 100 mm on, where its own humidity has mixed with the cold air.
+
+**What is checked.** A closed box at S = 1.0185 activates 99.8 % of its
+1.1·10⁵ nuclei in the first step, as the log-normal above the activation
+radius of about 9 nm says, and grows them to droplets of about 3 µm with
+the books of mass and energy to 10⁻¹¹, with BDF1 and with BDF2 (the fog
+fields are first order in time, so the burst is not carried on as a
+trend). The kernel's critical point of κ-Köhler theory is the maximum of
+its equilibrium curve, Fletcher's factor meets its limits (no particle, a
+non-wetting and a flat surface), wetting insoluble particles activate at
+their Kelvin size.
+
+**What this version does not do.** The activation of the nuclei and the
+nucleation see the cell mean of the saturation, not its fluctuations in
+the turbulent mixing layer (fog track C7, a presumed β-PDF over the
+mixture fraction). No coagulation, settling or wall deposition (C8), no
+nuclei scavenged by droplets. μ₃ counts the whole droplet, core included
+(at most about 10⁻³ of a newly activated droplet).
+
+```bash
+cargo build --release -p foehncraft-cli
+target/release/foehn flow examples/cases/flow/fog_nuclei_plume.toml --out output/fog_nuclei_plume
+pip install matplotlib h5py numpy
+python3 -m tools.plot.fog_nuclei docs/figures/gallery output/fog_nuclei_plume
+```
+
+Recipe: [407x](../recipes/fog.md#fog-nuclei). Cases:
 [case catalogue](../cases/flow.md).

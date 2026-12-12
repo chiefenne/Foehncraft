@@ -71,6 +71,9 @@ examples/meshes/*.su2
 # the Delft cavitating venturi (step 36, stage CV2; 10 800 cells, 0.6 MB),
 # written by venturi_delft.py, read by two_fluid_cavitation_venturi.toml
 !examples/meshes/venturi_delft.su2
+# Hord's cryogenic ogive (step 36, stage CV2b; 15 440 cells, 1.0 MB),
+# written by hord_ogive.py, read by two_fluid_cavitation_hord_ogive.toml
+!examples/meshes/hord_ogive.su2
 
 # Python package
 __pycache__/

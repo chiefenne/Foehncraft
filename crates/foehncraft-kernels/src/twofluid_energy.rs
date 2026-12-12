@@ -60,6 +60,12 @@ pub const DENSITY_IF97_VAPOUR: u32 = 3;
 /// Rayleigh and Plesset hold at the vapour pressure (CV2).
 pub const DENSITY_IF97_SATURATED: u32 = 4;
 
+/// The saturated vapour of a liquid of the library at its temperature,
+/// ρ''(T) of [`crate::liquids::LiquidData::vapour_density`], at any
+/// pressure of the liquid (`liquid` the index of the liquid): the vapour
+/// of cavitation in the cryogens (CV2b).
+pub const DENSITY_LIBRARY_SATURATED: u32 = 5;
+
 /// The lowest pressure (Pa) of the IF97 densities: the triple point.
 pub const P_MIN: f64 = steam::P_SAT_MIN;
 /// The temperature range (K) of the IF97 densities (regions 1 and 2).
@@ -73,8 +79,9 @@ pub const IDEAL_MIN: [f64; 2] = [1.0, 1.0];
 pub struct PhaseConst {
     /// The density model (`DENSITY_*`).
     pub model: u32,
-    /// Padding.
-    pub pad: u32,
+    /// The index of the liquid in [`crate::liquids::ALL`]
+    /// ([`DENSITY_LIBRARY_SATURATED`]).
+    pub liquid: u32,
     /// The reference density of the momentum and the mass fluxes (kg/m³).
     pub rho_ref: f64,
     /// The specific gas constant R/M of the ideal gas (J/(kg K)).
@@ -111,6 +118,7 @@ pub fn density(c: &PhaseConst, p: f64, t: f64) -> f64 {
             let t = t.clamp(T_RANGE[0], T_SATURATED_MAX);
             steam::region2(steam::p_sat(t).max(P_MIN), t).rho
         }
+        DENSITY_LIBRARY_SATURATED => crate::liquids::by_index(c.liquid).vapour_density(t),
         _ => c.rho_ref,
     }
 }
@@ -427,6 +435,23 @@ mod tests {
         // near the critical point the temperature is held at T_SATURATED_MAX
         assert_eq!(density(&s, 1e5, 640.0), density(&s, 1e5, T_SATURATED_MAX));
         assert!(density(&s, 1e5, 640.0).is_finite());
+    }
+
+    #[test]
+    fn bubbles_of_a_cryogen_hold_its_saturated_vapour() {
+        // nitrogen of the library (CV2b): ρ''(T) at any pressure, no
+        // compressibility; NIST 7.4237 kg/m³ at 82 K, 12.770 at 88 K
+        let s = PhaseConst {
+            model: DENSITY_LIBRARY_SATURATED,
+            liquid: crate::liquids::index_of("nitrogen").unwrap(),
+            ..Default::default()
+        };
+        for (t, rho) in [(82.0, 7.4237), (88.0, 12.770)] {
+            for p in [-500.0, 0.0, 1.5e5, 3e5] {
+                assert!((density(&s, p, t) / rho - 1.0).abs() < 8e-3, "{t} K {p} Pa");
+                assert_eq!(compressibility(&s, p, t), 0.0);
+            }
+        }
     }
 
     #[test]

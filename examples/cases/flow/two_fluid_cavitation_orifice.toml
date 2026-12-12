@@ -21,12 +21,19 @@
 # corrected with the pressure correction after each pressure solve, so
 # the outer iterations converge in about 6 per step once vapour forms
 # (CV1: at the cap of 10) and the volume account of the run closes to
-# about 1e-11 (8 kPa: 6e-10). At 20 kPa the slot runs on (CV1 diverged at 2 ms). With the
-# outlet at 8 kPa the dense cloud shed behind the plate still diverges
-# after about 2.8 ms at 2 µs steps (3.1 ms at 1 µs); laminar it runs on
-# (model = "laminar" without the turbulence values of the start and the
-# inlet, to 3.6 ms), so the k-omega SST coupling in the cloud is the lead
-# for CV2b. The check tool stops that run at 2.5 ms.
+# about 1e-11 (8 kPa: 6e-10). At 20 kPa the slot runs on (CV1 diverged at 2 ms).
+#
+# Dense cloud (CV2b): with the outlet at 8 kPa the cloud shed behind the
+# plate turns cells almost fully to vapour. The bubbly model alone (vapour
+# fraction capped at 0.9) broke the run at about 2.8 ms, with k-omega SST
+# and laminar alike; it is ill-posed once the liquid is a thin film. With
+# the blending of the interface forces (`[two_fluid.blending]`, MP5e) the
+# vapour becomes the continuous phase above a fraction of 0.7 and carries
+# the liquid as drops. Drops of 0.1 mm hold the vapour too loosely (drag on
+# a drop in vapour is weak): at 1 µs steps the vapour of a dense cell runs
+# away (2 km/s) and the run breaks at 2.3 ms. Drops of 10 µm, the mist of a
+# shredded sheet, couple the phases 100 times more strongly and the run
+# goes through 4 ms at 1 and 2 µs steps.
 case_format = "0.7"
 
 [mesh.generate]
@@ -56,6 +63,9 @@ surface_tension = 0.0728
 lift = "none"
 wall_lubrication = "none"
 initial = 0.0
+
+[two_fluid.blending]
+liquid_diameter = 1.0e-5          # the liquid as drops where vapour is continuous (CV2b)
 
 [two_fluid.gas]
 name = "vapour"

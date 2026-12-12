@@ -184,13 +184,9 @@ fn pressure_convention(path: &Path) -> Result<(Option<String>, Option<f64>)> {
     Ok((text, op))
 }
 
-#[cfg(not(feature = "hdf5"))]
-fn pressure_convention(_: &Path) -> Result<(Option<String>, Option<f64>)> {
-    Err(fail("[initial.from] needs a build with HDF5".into()))
-}
-
 /// The mesh of the old run, built as this case builds its own (with the
 /// file of `[initial.from]`).
+#[cfg(feature = "hdf5")]
 fn old_mesh_of(case: &FlowCase, from: &StartFrom) -> Result<(Mesh, Geometry)> {
     let mut old = case.clone();
     old.mesh.file = Some(from.mesh.clone());
@@ -367,6 +363,8 @@ pub fn map(case: &FlowCase, mesh: &Mesh, geo: &Geometry) -> Result<Option<Mapped
     }))
 }
 
+/// The fields of `[initial.from]` on the mesh of the case: without HDF5
+/// there is no file to read, so a case that names one is refused.
 #[cfg(not(feature = "hdf5"))]
 pub fn map(case: &FlowCase, _: &Mesh, _: &Geometry) -> Result<Option<Mapped>> {
     if case.initial.from.is_some() {

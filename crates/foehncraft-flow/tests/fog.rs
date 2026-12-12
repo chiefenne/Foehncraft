@@ -392,3 +392,115 @@ fn the_reader_refuses_a_handover_without_its_spray() {
     assert_eq!(c, "FOG001");
     assert!(m.contains("metres"), "{m}");
 }
+
+/// The box of [`BOX`] at a saturation ratio of 1.0185, too little for
+/// homogeneous nucleation, with condensation nuclei (fog track C6):
+/// 10⁹ salt nuclei per kg (median dry radius 50 nm, spread 1.8, κ = 0.6).
+fn nuclei_box(scheme: &str) -> String {
+    BOX.replace(
+        "H2O = 0.068, O2 = 0.217, N2 = 0.715",
+        "H2O = 0.0225, O2 = 0.2278, N2 = 0.7497",
+    )
+    .replace(
+        "[fog]\nfactor = 1e12",
+        "[fog]\n\n[[fog.nuclei]]\nname = \"salt\"\nnumber = 1e9\nmedian_radius = 5e-8\nspread = 1.8\nkappa = 0.6",
+    )
+    .replace(
+        "scheme = \"bdf2\"\ntime_step = 1e-4\nend_time = 2e-2",
+        &format!("scheme = \"{scheme}\"\ntime_step = 1e-2\nend_time = 1.5"),
+    )
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only")]
+fn nuclei_activate_at_a_small_supersaturation_with_exact_books() {
+    for scheme in ["bdf1", "bdf2"] {
+        let case = FlowCase::from_toml(&nuclei_box(scheme), &dir()).unwrap();
+        let o = out(&format!("nuclei_{scheme}"));
+        let rep = run(&case, "fog_nuclei_box", &o, |_| {}).unwrap();
+        // the books of the whole run close to round-off; the last step sits
+        // near equilibrium, where the change of the step (the reference of
+        // its relative law) is tiny, so it is held to 1e-9
+        let f = &rep.solves[0].balance.as_ref().unwrap().first_law[0];
+        assert!(
+            f.relative.abs() < 1e-9,
+            "{scheme}: first law of the last step {}",
+            f.relative
+        );
+        let md = std::fs::read_to_string(o.join("flow.md")).unwrap();
+        let run_law: f64 = md
+            .lines()
+            .find(|l| l.starts_with("| relative (-) |"))
+            .and_then(|l| l.split('|').nth(2))
+            .and_then(|v| v.trim().parse().ok())
+            .expect("flow.md has the first law of the run");
+        assert!(
+            run_law.abs() < 1e-10,
+            "{scheme}: first law of the run {run_law}"
+        );
+        let csv = std::fs::read_to_string(o.join("fog.csv")).unwrap();
+        let rows: Vec<Vec<f64>> = csv
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.starts_with("time"))
+            .map(|l| l.split(',').map(|v| v.parse().unwrap()).collect())
+            .collect();
+        let last = rows.last().unwrap();
+        // the box holds 1.1e-4 kg of gas, so 1.1e5 nuclei; at S = 1.0185
+        // the nuclei above a dry radius of about 9 nm activate: 99.8 % of
+        // them (log-normal, 2.9 spreads below the median)
+        let (liquid, number, smax) = (last[4], last[5], last[6]);
+        assert!(
+            number > 0.99 * 1.1e5 && number <= 1.1e5,
+            "{scheme}: droplets {number}"
+        );
+        // no homogeneous nucleation at this saturation
+        assert!(
+            rows.iter().all(|r| r[3] == 0.0),
+            "{scheme}: homogeneous nucleation"
+        );
+        // the activation is a burst in the first step; BDF2 does not carry
+        // it on as a trend (the fog fields are first order in time, C5)
+        let act: f64 = rows.iter().map(|r| r[12] * 1e-2).sum();
+        assert!(
+            (act / number - 1.0).abs() < 1e-6,
+            "{scheme}: activated {act} vs {number}"
+        );
+        // droplets of a few µm (not 0.1 µm of homogeneous fog), the gas
+        // relaxing towards saturation
+        let r = (liquid / number / (4.0 / 3.0 * std::f64::consts::PI * 998.0)).cbrt();
+        assert!(r > 1.5e-6 && r < 5e-6, "{scheme}: mean radius {r}");
+        assert!(smax < 1.01, "{scheme}: saturation ratio {smax}");
+    }
+}
+
+#[test]
+fn the_reader_refuses_broken_nuclei() {
+    let bad = |from: &str, to: &str, code: &str| {
+        let t = nuclei_box("bdf1").replace(from, to);
+        let e = FlowCase::from_toml(&t, &dir()).unwrap_err();
+        let s = format!("{e:#}");
+        assert!(s.contains(code), "{to}: {s}");
+    };
+    bad("kappa = 0.6", "kappa = 0.0", "contact_angle");
+    bad(
+        "kappa = 0.6",
+        "kappa = 0.6\ncontact_angle = 20.0",
+        "insoluble",
+    );
+    bad(
+        "median_radius = 5e-8",
+        "median_radius = 50.0",
+        "median_radius",
+    );
+    bad("spread = 1.8", "spread = 0.5", "spread");
+    bad("name = \"salt\"", "name = \"sea salt\"", "letters");
+    bad("number = 1e9", "number = -1.0", "number");
+    bad(
+        "kappa = 0.6",
+        "kappa = 0.6\nboundary = { nowhere = 1e8 }",
+        "no such boundary",
+    );
+    // an insoluble population with its contact angle is fine
+    let t = nuclei_box("bdf1").replace("kappa = 0.6", "kappa = 0.0\ncontact_angle = 20.0");
+    FlowCase::from_toml(&t, &dir()).unwrap();
+}

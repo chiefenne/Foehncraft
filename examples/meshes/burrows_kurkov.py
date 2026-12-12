@@ -30,7 +30,6 @@ slot). The case file takes `thickness` for the one layer in z:
     python3 examples/meshes/burrows_kurkov.py examples/meshes/burrows_kurkov.su2
 """
 
-import math
 import sys
 
 INCH = 0.0254  # m

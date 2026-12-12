@@ -1,0 +1,127 @@
+# Fog on condensation nuclei: a warm, nearly saturated exhaust mixes into
+# cold humid air, as above a cooling tower, a dryer or a wet scrubber stack
+# (fog track C6; [[fog.nuclei]], κ-Köhler activation, QMOM moments).
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/fog_nuclei_plume.toml
+#
+# Exhaust at 40 °C and 95 % relative humidity (Y_H2O = 0.0443) leaves a
+# round nozzle of 10 mm radius at 4 m/s into a slow coflow of air at 0 °C
+# and 90 % (Y_H2O = 0.0034). Their mixtures reach a saturation ratio of
+# about 1.9, far too little for homogeneous nucleation (which needs about
+# 4 to 8 near room temperature, gallery fog-mixing): without nuclei this
+# plume stays clear. The exhaust carries 2·10⁹ soluble nuclei per kg
+# (median dry radius 40 nm, spread 1.8, κ = 0.6 as ammonium sulphate), the
+# air 3·10⁸ per kg; at a supersaturation of a few tenths of a per cent they
+# activate and grow to droplets of several micrometres, the fog of real
+# plumes. Axisymmetric (wedge of 2°), SST k-ω, the variable density of the
+# mixture, BDF1, 4 outer iterations per step.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.4, 0.1, 0.01]
+cells = [100, 44, 1]
+segments = { x = [ { to = 0.4, cells = 100, ratio = 4.0 } ], y = [ { to = 0.01, cells = 12, ratio = 1.0 }, { to = 0.1, cells = 32, ratio = 6.0 } ] }
+split = [ { boundary = "xmin", axis = "y", at = 0.01, name = "coflow" } ]
+wedge = 2.0
+
+[materials.gas]
+kind = "gas"
+description = "start values of an ideal gas with the molar mass of air; the mixture replaces c_p, k and mu"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas, rho = p M / (R T)" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 273.15
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+velocity = [0.3, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+
+[energy]
+initial = 273.15
+density = "variable"
+
+[species]
+names = ["H2O", "H2O(L)", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.0034, O2 = 0.2322, N2 = 0.7644 } }
+diffusion = "schmidt"
+schmidt = 0.7
+properties = "mixture"
+
+[fog]
+nucleation = "self-consistent"
+nodes = 2
+max_sub_steps = 2000
+
+[[fog.nuclei]]
+name = "sulphate"
+number = 3e8
+median_radius = 4e-8
+spread = 1.8
+kappa = 0.6
+boundary = { xmin = 2e9 }
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [4.0, 0.0, 0.0]
+turbulence_intensity = 0.05
+viscosity_ratio = 10.0
+[boundary.xmin.energy]
+temperature = 313.15
+[boundary.xmin.species]
+mass_fractions = { H2O = 0.0443, O2 = 0.2227, N2 = 0.7330 }
+
+[boundary.coflow]
+type = "velocity-inlet"
+velocity = [0.3, 0.0, 0.0]
+[boundary.coflow.energy]
+temperature = 273.15
+[boundary.coflow.species]
+mass_fractions = { H2O = 0.0034, O2 = 0.2322, N2 = 0.7644 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymax]
+type = "slip-wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+
+[boundary.zmin]
+type = "wedge"
+[boundary.zmax]
+type = "wedge"
+
+[time]
+scheme = "bdf1"
+time_step = 1e-3
+end_time = 0.6
+
+[solver]
+tolerance = 1e-6
+max_iterations = 300
+outer_iterations = 4
+
+[solver.scalar]
+limiter = "mlp"
+
+[output]
+derived = ["humidity"]
+
+[verification]
+require_convergence = false

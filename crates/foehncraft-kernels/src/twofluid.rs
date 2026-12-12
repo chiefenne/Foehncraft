@@ -266,9 +266,7 @@ pub fn transport_interior<T: Real>(
         }
     }
     let mut out = [T::ZERO; MAX_DISP];
-    for k in 0..nd {
-        out[k] = g[k];
-    }
+    out[..nd].copy_from_slice(&g[..nd]);
     out
 }
 

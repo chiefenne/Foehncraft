@@ -22,9 +22,9 @@
 //! # the estimate caps: a run whose estimate (D81) exceeds one is the kind
 //! # `exceed-estimate`
 //! [estimate]
-//! max_cells = 2000000
-//! max_host_memory = 8e9   # bytes
-//! max_output = 5e9        # bytes
+//! max_cells = 20000000
+//! max_host_memory = 32e9  # bytes
+//! max_output = 20e9       # bytes
 //! max_wall_time = 3600    # s, when the estimate has a wall time
 //! ```
 //!
@@ -147,9 +147,9 @@ pub struct Caps {
 impl Default for Caps {
     fn default() -> Self {
         Self {
-            max_cells: 2_000_000,
-            max_host_memory: 8e9,
-            max_output: 5e9,
+            max_cells: 20_000_000,
+            max_host_memory: 32e9,
+            max_output: 20e9,
             max_wall_time: 3600.0,
         }
     }

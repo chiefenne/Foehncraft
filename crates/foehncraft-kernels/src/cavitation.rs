@@ -58,13 +58,17 @@
 //! own superheat back (the form of the phase change of MP5c, so the heat
 //! ledger with the latent part of the vapour closes).
 
-use crate::steam;
+use crate::{liquids, steam};
 use foehncraft_core::math::{pow, sqrt};
 
 /// The vapour pressure is the number `p_v`.
 pub const VAPOUR_PRESSURE_CONSTANT: u32 = 0;
 /// The vapour pressure is p_sat(T_l) of IAPWS-IF97.
 pub const VAPOUR_PRESSURE_WATER: u32 = 1;
+/// The vapour pressure is p_sat(T_l) of a liquid of the library
+/// ([`crate::liquids`], `liquid` its index in [`crate::liquids::ALL`]):
+/// the cryogens of Hord's experiments (CV2b).
+pub const VAPOUR_PRESSURE_LIBRARY: u32 = 2;
 
 /// The largest vapour fraction the rate makes in a cell by default: the
 /// liquid keeps at least a tenth of the cell.
@@ -89,10 +93,12 @@ pub const CHORD_DP_MIN: f64 = 1e-3;
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct CavitationConst {
-    /// [`VAPOUR_PRESSURE_CONSTANT`] or [`VAPOUR_PRESSURE_WATER`].
+    /// [`VAPOUR_PRESSURE_CONSTANT`], [`VAPOUR_PRESSURE_WATER`] or
+    /// [`VAPOUR_PRESSURE_LIBRARY`].
     pub model: u32,
-    /// Padding.
-    pub pad: u32,
+    /// The index of the liquid in [`crate::liquids::ALL`]
+    /// ([`VAPOUR_PRESSURE_LIBRARY`]).
+    pub liquid: u32,
     /// The vapour pressure (Pa) of the constant model.
     pub p_v: f64,
     /// The nucleus diameter d₀ and the largest diameter (m).
@@ -114,15 +120,23 @@ pub struct CavitationConst {
 pub fn vapour_pressure(c: &CavitationConst, t_l: f64) -> f64 {
     if c.model == VAPOUR_PRESSURE_WATER {
         steam::p_sat(t_l.clamp(steam::T_MIN, steam::T_CRIT - 1e-6))
+    } else if c.model == VAPOUR_PRESSURE_LIBRARY {
+        liquids::by_index(c.liquid).saturation_pressure(t_l)
     } else {
         c.p_v
     }
 }
 
 /// The interface temperature T_s (K) and h_fg (J/kg) at T_s: T_sat(p_v)
-/// of IF97 (T_l itself for the vapour pressure of the liquid).
+/// of IF97 (T_l itself for the vapour pressure of the liquid; for a liquid
+/// of the library its latent heat at T_l within the range of its fits).
 #[inline(always)]
 pub fn interface(c: &CavitationConst, t_l: f64, p_v: f64) -> (f64, f64) {
+    if c.model == VAPOUR_PRESSURE_LIBRARY {
+        let l = liquids::by_index(c.liquid);
+        let ts = t_l.clamp(l.t_min, 0.999 * l.tc);
+        return (ts, l.latent_heat(ts));
+    }
     let p = p_v.clamp(steam::P_SAT_MIN, steam::P_CRIT * (1.0 - 1e-9));
     let ts = if c.model == VAPOUR_PRESSURE_WATER {
         t_l.clamp(steam::T_MIN, steam::T_CRIT - 1e-6)
@@ -246,6 +260,72 @@ pub fn rate(
     }
 }
 
+/// The saturation temperature (K) at the absolute pressure `p` and the
+/// slope dp_s/dT (Pa/K) there, of the liquid of a temperature-dependent
+/// vapour pressure ([`VAPOUR_PRESSURE_WATER`], [`VAPOUR_PRESSURE_LIBRARY`]),
+/// the pressure held within the range of the saturation line.
+#[inline(always)]
+pub fn saturation_at(c: &CavitationConst, p: f64) -> (f64, f64) {
+    if c.model == VAPOUR_PRESSURE_LIBRARY {
+        let l = liquids::by_index(c.liquid);
+        let ts = l.saturation_temperature(p);
+        return (ts, l.saturation_slope(ts));
+    }
+    let lo = steam::p_sat(steam::T_MIN + 0.02);
+    let ts = steam::t_sat(p.clamp(lo, steam::P_CRIT * 0.999));
+    let dt = 0.01;
+    let slope = (steam::p_sat(ts + dt) - steam::p_sat(ts - dt)) / (2.0 * dt);
+    (ts, slope)
+}
+
+/// The thermal bound of the rate `r` (CV2b): the latent heat of one step
+/// cannot take the liquid of the cell past the saturation temperature of
+/// its pressure, T_s(p). Vapour made cools the liquid by Γ Δt h_fg/C_l,
+/// C_l = α_l ρ_l c_l, and the growth stops where p_v(T_l) has fallen to
+/// p, so Γ ≤ C_l (T_l − T_s(p))/(h_fg Δt); condensed vapour heats it at
+/// most to T_s(p) likewise. Where the bound acts, its own slope
+/// C_l/(h_fg Δt dp_s/dT) is −∂Γ/∂p. In water at room temperature the
+/// liquid's heat holds hundreds of times the vapour of a step and the
+/// bound does not act; in a cryogen, whose vapour is hundreds of times
+/// denser, it is the thermal delay of cavitation, and without it the few
+/// per cent of liquid in a sheet cavity were heated by condensation past
+/// the critical temperature (Hord's ogive in nitrogen, liquid at 180 K).
+/// Only for a vapour pressure of the liquid temperature.
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+pub fn thermal_bound(
+    c: &CavitationConst,
+    r: Rate,
+    p: f64,
+    t_l: f64,
+    alpha_l: f64,
+    rho_l: f64,
+    cp_l: f64,
+    dt: f64,
+) -> Rate {
+    if c.model == VAPOUR_PRESSURE_CONSTANT || r.gamma == 0.0 {
+        return r;
+    }
+    let (_, h_fg) = interface(c, t_l, vapour_pressure(c, t_l));
+    let (ts, slope) = saturation_at(c, p);
+    let cap = alpha_l.max(0.0) * rho_l * cp_l / (h_fg.max(1.0) * dt);
+    let mut out = r;
+    if r.gamma > 0.0 {
+        let most = cap * (t_l - ts).max(0.0);
+        if r.gamma > most {
+            out.gamma = most;
+            out.dgdp = cap / slope.max(1e-12);
+        }
+    } else {
+        let most = cap * (ts - t_l).max(0.0);
+        if -r.gamma > most {
+            out.gamma = -most;
+            out.dgdp = cap / slope.max(1e-12);
+        }
+    }
+    out
+}
+
 /// The bounds (down ≤ 0 ≤ up) of the rate of one step: the vapour above
 /// `floor` condenses at most, the vapour grows until `alpha_max` at most.
 #[inline(always)]
@@ -276,6 +356,15 @@ pub fn corrected(
 /// the rate `gamma` with the interface at `t_s` (h_fg `h_fg`), the vapour
 /// exchanging `h_g` (W/(m³ K)) with the interface: (su_l, sp_l, su_g,
 /// sp_g), the source of a phase su + sp T.
+///
+/// Where the interface sits at the liquid's own temperature (`t_s ==
+/// t_l`: a vapour pressure of the liquid temperature), the heat the vapour
+/// gives the interface, and the superheat of the vapour condensed, reach
+/// the liquid implicit in T_l, (h_g + Γ⁻ c_g)(T_g − T_l) with its slope on
+/// the liquid's diagonal; the sum of the sources at T_l is the same. Taken
+/// explicitly, the exchange of a cell with a few per cent of liquid, h_g
+/// Δt hundreds of times its heat capacity α_l ρ_l c_l, swung the liquid's
+/// temperature by hundreds of kelvin (CV2b, Hord's ogive in nitrogen).
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub fn heat(
@@ -296,6 +385,11 @@ pub fn heat(
     // the liquid: the latent heat of the vapour made (and its heating to
     // T_s), the latent heat and the superheat of the vapour condensed,
     // the condensate arriving at T_s
+    if t_s == t_l {
+        let k = h_g + gone * cp_g;
+        let su_l = (gone - made) * h_fg + k * t_g + gone * cp_l * t_s;
+        return (su_l, -gone * cp_l - k, ag * t_s, -ag);
+    }
     let su_l = -made * (h_fg + cp_l * (t_s - t_l))
         + gone * (h_fg + cp_g * (t_g - t_s))
         + h_g * (t_g - t_s)
@@ -310,7 +404,7 @@ mod tests {
     fn water() -> CavitationConst {
         CavitationConst {
             model: VAPOUR_PRESSURE_CONSTANT,
-            pad: 0,
+            liquid: 0,
             p_v: 2339.0,
             d0: 1e-5,
             d_max: 1e-3,
@@ -470,6 +564,16 @@ mod tests {
                 (sources + change).abs() < 1e-9 * hfg,
                 "{gamma}: {sources} {change}"
             );
+            // the interface at the liquid's temperature (CV2b): the same
+            // sum, the vapour's exchange implicit in T_l
+            let (sul, spl, sug, spg) = heat(gamma, tl, hfg, tl, tg, cl, cg, hg);
+            let sources = sul + spl * tl + sug + spg * tg;
+            let change = -gamma * cl * tl + gamma * cg * tg + gamma * ((cl - cg) * tl + hfg);
+            assert!(
+                (sources + change).abs() < 1e-9 * hfg,
+                "{gamma}: {sources} {change}"
+            );
+            assert_eq!(spl, -(-gamma).max(0.0) * cl - hg - (-gamma).max(0.0) * cg);
         }
     }
 
@@ -484,5 +588,95 @@ mod tests {
         let (ts, hfg) = interface(&c, 293.15, p);
         assert_eq!(ts, 293.15);
         assert!((hfg - 2.4535e6).abs() < 2e3, "{hfg}");
+    }
+
+    #[test]
+    fn vapour_pressure_of_a_cryogen() {
+        // liquid nitrogen of the library (CV2b): Hord's run 312D gives
+        // 18.75 N/cm² at 83.00 K (NIST about 187.3 kPa)
+        let i = crate::liquids::index_of("nitrogen").unwrap();
+        let c = CavitationConst {
+            model: VAPOUR_PRESSURE_LIBRARY,
+            liquid: i,
+            ..water()
+        };
+        let p = vapour_pressure(&c, 83.0);
+        assert!((p / 187_500.0 - 1.0).abs() < 3e-3, "{p}");
+        // the interface at the liquid's temperature with its latent heat
+        // (NIST: 191.4 kJ/kg at 83 K)
+        let (ts, hfg) = interface(&c, 83.0, p);
+        assert_eq!(ts, 83.0);
+        assert!((hfg / 191.4e3 - 1.0).abs() < 5e-3, "{hfg}");
+        // below the triple point the fits hold their lowest temperature
+        let (ts, _) = interface(&c, 50.0, p);
+        assert_eq!(ts, crate::liquids::NITROGEN.t_min);
+    }
+
+    #[test]
+    fn latent_heat_stops_at_the_saturation_temperature() {
+        // CV2b: a cloud cell of liquid nitrogen at 83 K with 20 % liquid,
+        // 2 kPa below p_v: the Rayleigh–Plesset rate of a 2 µs step would
+        // cool its liquid past T_s(p) (0.11 K lower), where the growth stops
+        let i = crate::liquids::index_of("nitrogen").unwrap();
+        let c = CavitationConst {
+            model: VAPOUR_PRESSURE_LIBRARY,
+            liquid: i,
+            alpha_max: VAPOUR_MAX_BLENDED,
+            ..water()
+        };
+        let (rho_l, cp_l, rho_v, dt, t_l, alpha_l) = (779.75, 2075.6, 7.6, 2e-6, 83.0, 0.2);
+        let pv = vapour_pressure(&c, t_l);
+        let p = pv - 2e3;
+        let n = 1e12;
+        let r = rate(&c, p, pv, 1.0 - alpha_l, alpha_l, n, rho_v, rho_l, dt);
+        let b = thermal_bound(&c, r, p, t_l, alpha_l, rho_l, cp_l, dt);
+        let (ts, slope) = saturation_at(&c, p);
+        let (_, h_fg) = interface(&c, t_l, pv);
+        let cooled = b.gamma * dt * h_fg / (alpha_l * rho_l * cp_l);
+        assert!(
+            r.gamma > b.gamma && b.gamma > 0.0,
+            "{} {}",
+            r.gamma,
+            b.gamma
+        );
+        assert!((t_l - cooled - ts).abs() < 1e-9, "{cooled} {ts}");
+        // its slope is that of the bound: C_l/(h_fg Δt dp_s/dT)
+        let cap = alpha_l * rho_l * cp_l / (h_fg * dt);
+        assert!((b.dgdp * slope / cap - 1.0).abs() < 1e-12);
+        // the saturation temperature of the pressure: p_s(T_s) = p
+        let ps = crate::liquids::NITROGEN.saturation_pressure(ts);
+        assert!((ps / p - 1.0).abs() < 1e-9, "{ps} {p}");
+        // vapour of a sheet cell (1 % liquid) condensing 60 kPa above p_v
+        // would heat the liquid by about 100 K in one step (the ogive run
+        // that diverged with liquid at 180 K); it heats it to T_s(p)
+        let p = pv + 60e3;
+        let r = rate(&c, p, pv, 0.99, 0.01, n, rho_v, rho_l, dt);
+        let b = thermal_bound(&c, r, p, t_l, 0.01, rho_l, cp_l, dt);
+        let (ts, _) = saturation_at(&c, p);
+        let free = -r.gamma * dt * h_fg / (0.01 * rho_l * cp_l);
+        let heated = -b.gamma * dt * h_fg / (0.01 * rho_l * cp_l);
+        assert!(free > 20.0, "{free}");
+        assert!(b.gamma < 0.0 && b.gamma > r.gamma);
+        assert!((t_l + heated - ts).abs() < 1e-9, "{heated} {ts}");
+        // water at 20 °C with half its volume liquid: the liquid's heat
+        // holds far more than the vapour of the step, the bound does not act
+        let w = CavitationConst {
+            model: VAPOUR_PRESSURE_WATER,
+            alpha_max: VAPOUR_MAX_BLENDED,
+            ..water()
+        };
+        let pv = vapour_pressure(&w, 293.15);
+        let p = pv - 1000.0;
+        let r = rate(&w, p, pv, 0.5, 0.5, 1e12, 0.0173, 998.2, 5e-6);
+        let b = thermal_bound(&w, r, p, 293.15, 0.5, 998.2, 4182.0, 5e-6);
+        assert!(r.gamma > 0.0);
+        assert_eq!(b, r);
+        // and a constant vapour pressure has no bound
+        let k = water();
+        let r = rate(&k, 1000.0, 2339.0, 0.5, 0.5, 1e12, 0.0173, 998.2, 5e-6);
+        assert_eq!(
+            thermal_bound(&k, r, 1000.0, 293.15, 1e-6, 998.2, 4182.0, 5e-6),
+            r
+        );
     }
 }

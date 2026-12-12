@@ -1,9 +1,11 @@
 """One command that checks cavitation in the two-fluid model (step 36,
-stages CV1 and CV2) on this machine: the vapour as a dispersed phase of
-saturated IF97 steam whose bubbles grow and collapse at the speed of
+stages CV1, CV2 and CV2b) on this machine: the vapour as a dispersed phase
+of saturated vapour whose bubbles grow and collapse at the speed of
 Rayleigh and Plesset, with a transported bubble number density and the
 latent heat from the liquid; the volume of the rate that the pressure
-equation held (CV2) and the slot orifice at three downstream pressures.
+equation held (CV2), the slot orifice at three downstream pressures with
+the dense cloud of 8 kPa carried by the blending (CV2b), and the cryogens
+of the liquid library (nitrogen and parahydrogen, CV2b).
 
     python3 tools/check/two_fluid_cavitation.py
 
@@ -25,7 +27,8 @@ build and then only the steps whose name contains one of the words
 (separated by commas). `--quick` leaves out the older two-fluid tests,
 the three orifice runs (five to eight minutes each on one core) and the
 pictures. `--long` adds the Delft venturi (20 ms, about two hours on one
-core) and its comparison with the X-ray void fractions.
+core) and its comparison with the X-ray void fractions, and Hord's ogive
+in liquid nitrogen (6 ms at 1 µs, about 45 minutes) against run 312D.
 
 The numbers are judged against exact results (the growth of Rayleigh and
 Plesset, the heat ledger, the vapour mass, the volume account of every
@@ -305,9 +308,28 @@ def choked(low, high):
     return judge
 
 
-# The 8 kPa run: the dense cloud shed behind the plate still breaks the run
-# at about 2.8 ms (2 µs steps; 3.1 ms at 1 µs), open; the check stops it at 2.5 ms.
-SHORT_8KPA = ["--set", "time.steps=1250"]
+# The 8 kPa run: the dense cloud shed behind the plate broke the run at
+# about 2.8 ms until the liquid became drops of 10 µm where the vapour is
+# continuous (CV2b); the check runs it to 4 ms.
+LONG_8KPA = ["--set", "time.steps=2000"]
+
+
+def ran_ogive(out_dir):
+    """The ogive ran to 6 ms (status 0, or 2 for a failed check of the run)."""
+
+    def judge(status, out, err):
+        if status not in (0, 2) or not (Path(out_dir) / "result.json").exists():
+            raise ValueError(last_line(err))
+        csv = Path(out_dir) / "cavitation.csv"
+        t = column(csv, "time")
+        vapour = column(csv, "vapour_volume")
+        tl = column(Path(out_dir) / "two_fluid.csv", "liquid_temperature_min")
+        ok, missed = all_of([("6 ms", t[-1] > 0.00599), ("vapour", vapour[-1] > 0.0)])
+        return ok, f"to {1e3 * t[-1]:.2f} ms, vapour {vapour[-1]:.2e} m3 (2 deg wedge), coldest liquid {min(tl):.2f} K{missed}"
+
+    return judge
+
+
 # The venturi: the fields after the start-up (the inlet is ramped up over
 # 5 ms, the sheet grows to its length by about 10 ms) are averaged.
 VENTURI_FROM = 0.01
@@ -365,6 +387,34 @@ def venturi_profiles():
     return judge
 
 
+def ogive_wall():
+    """Hord's ogive in liquid nitrogen against run 312D: the thermal delay
+    of a cryogen. Judged on what the measurement shows plainly: the liquid
+    at the wall of the cavity is colder than the free stream (Hord: 1.6 K
+    at the first thermocouple), and the wall pressure in the cavity lies
+    below the free stream's vapour pressure (Hord: 24.8 kPa below at the
+    first tap). The numbers at the five stations are printed."""
+
+    def judge(status, out, err):
+        if "ModuleNotFoundError" in err:
+            return False, "a Python module is missing: pip install matplotlib h5py numpy"
+        if status != 0:
+            return False, last_line(err)
+        js = json.loads((WORK / "ogive.json").read_text())
+        st = js["stations"]
+        pv = 187_500.0
+        cool = 83.0 - st[0]["t_run"]
+        below = pv - st[0]["p_run"]
+        ok, missed = all_of([("liquid cooled in the cavity", cool > 0.3), ("cavity below the free-stream p_v", below > 0.0)])
+        rows = ", ".join(f"{o['p_run'] / 1e3:.1f}/{o['p_measured'] / 1e3:.1f} kPa {o['t_run']:.2f}/{o['t_measured']:.2f} K" for o in st)
+        return ok, (
+            f"inlet {js['inlet_pressure'] / 1e3:.1f} kPa (K {js['cavitation_number']:.3f}, measured 0.46), "
+            f"cavity {100 * js['cavity_length']:.2f} cm (1.52); run/measured at the stations: {rows}{missed}"
+        )
+
+    return judge
+
+
 def pictures(names):
     def judge(status, out, err):
         if "ModuleNotFoundError" in err:
@@ -393,8 +443,8 @@ def main():
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True, exist_ok=True)
     print(
-        f"Two-fluid cavitation check (step 36 stages CV1 and CV2). Logs and results: {shown(WORK)}/. "
-        "About a minute after the build with --quick, half an hour without, two and a half hours with --long.\n"
+        f"Two-fluid cavitation check (step 36 stages CV1, CV2 and CV2b). Logs and results: {shown(WORK)}/. "
+        "About a minute after the build with --quick, half an hour without, three hours with --long.\n"
     )
     kernels = ["cargo", "test"] + cargo + ["-p", "foehncraft-kernels", "--lib", "--"]
     flow = ["cargo", "test"] + cargo + ["-p", "foehncraft-flow", "--test", "flow2", "--"]
@@ -407,8 +457,9 @@ def main():
         return ["--set", f"boundary.xmax.pressure={p2}", "--set", f"initial.pressure={p2}"]
 
     if step("build foehn", ["cargo", "build"] + cargo + ["-p", "foehncraft-cli"], built):
-        step("kernel tests of cavitation", kernels + ["cavitation::"], tests(7))
-        step("kernel tests of the phase densities", kernels + ["twofluid_energy::"], tests(6))
+        step("kernel tests of cavitation", kernels + ["cavitation::"], tests(9))
+        step("kernel tests of the phase densities", kernels + ["twofluid_energy::"], tests(7))
+        step("kernel tests of the liquid library", kernels + ["liquids::"], tests(5))
         step("kernel list and argument sizes", kernels + ["entry::"], tests(4))
         for name in ["twofluid::bubbles_grow", "twofluid::bubbles_collapse", "twofluid::restart_continues_cavitation",
                      "twofluid::cavitation_refusals"]:
@@ -437,7 +488,7 @@ def main():
             )
             step(
                 "slot orifice chokes: same flow at 8 kPa",
-                orifice + ["--out", out("orifice_8kpa")] + at(8000.0) + SHORT_8KPA,
+                orifice + ["--out", out("orifice_8kpa")] + at(8000.0) + LONG_8KPA,
                 choked(out("orifice"), out("orifice_8kpa")),
                 fresh=["orifice_8kpa"],
                 needs=["orifice"],
@@ -467,6 +518,19 @@ def main():
                 [sys.executable, "-m", "tools.plot.two_fluid", "venturi", out("pictures"), out("venturi"), str(VENTURI_FROM)],
                 venturi_profiles(),
                 needs=["venturi"],
+            )
+            step(
+                "Hord's ogive in liquid nitrogen (6 ms)",
+                [FOEHN, "flow", CASES + "two_fluid_cavitation_hord_ogive.toml", "--out", out("ogive")],
+                ran_ogive(out("ogive")),
+                fresh=["ogive"],
+            )
+            step(
+                "ogive wall against Hord's run 312D",
+                [sys.executable, "examples/studies/hord_ogive/compare.py", out("ogive"), "--from", "0.005",
+                 "--json", out("ogive.json"), "--chart", str(WORK / "pictures" / "two_fluid_hord_ogive_wall.png")],
+                ogive_wall(),
+                needs=["ogive"],
             )
     failed = [name for name, passed, _ in results if not passed]
     print()

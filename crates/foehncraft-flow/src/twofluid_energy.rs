@@ -67,6 +67,10 @@ pub enum DensityModel {
     /// Water (the liquid) or steam (a dispersed phase) of IAPWS-IF97 at
     /// (p, T).
     If97,
+    /// The saturated vapour of the liquid of `[two_fluid.cavitation]` at
+    /// its temperature: IF97 for water, the fits of the liquid library for
+    /// the others, e.g. nitrogen (only the vapour of cavitation; CV2b).
+    Saturated,
 }
 
 /// One `[two_fluid.energy.phase.<name>]`: the heat of a dispersed phase.
@@ -152,11 +156,14 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
             "[two_fluid.energy] liquid_specific_heat and liquid_conductivity must be > 0".into(),
         ));
     }
-    if e.liquid_density == DensityModel::IdealGas {
+    if matches!(
+        e.liquid_density,
+        DensityModel::IdealGas | DensityModel::Saturated
+    ) {
         return Err(bad(
             "two_fluid.energy.liquid_density",
-            "[two_fluid.energy] liquid_density = \"ideal-gas\" is not a liquid; use \
-             \"constant\" or \"if97\""
+            "[two_fluid.energy] liquid_density = \"ideal-gas\" or \"saturated\" is not a \
+             liquid; use \"constant\" or \"if97\""
                 .into(),
         ));
     }
@@ -254,7 +261,19 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
                     format!("[{key}] density = \"ideal-gas\" needs molar_mass > 0 (kg/mol)"),
                 ));
             }
-            DensityModel::IdealGas | DensityModel::Constant | DensityModel::If97 => {}
+            DensityModel::Saturated if t.cavitation.as_ref().is_none_or(|c| c.phase != g.name) => {
+                return Err(bad(
+                    &key,
+                    format!(
+                        "[{key}] density = \"saturated\" is the vapour of [two_fluid.cavitation] \
+                         only"
+                    ),
+                ));
+            }
+            DensityModel::IdealGas
+            | DensityModel::Constant
+            | DensityModel::If97
+            | DensityModel::Saturated => {}
         }
     }
     if let Some(v) = &e.phase_change {
@@ -469,8 +488,10 @@ fn constants(
             DensityModel::IdealGas => ke::DENSITY_IDEAL_GAS,
             DensityModel::If97 if liquid => ke::DENSITY_IF97_LIQUID,
             DensityModel::If97 => ke::DENSITY_IF97_VAPOUR,
+            // set by the cavitation's attach
+            DensityModel::Saturated => ke::DENSITY_IF97_SATURATED,
         },
-        pad: 0,
+        liquid: 0,
         rho_ref: rho,
         r_gas: molar_mass.map_or(0.0, |m| R_UNIVERSAL / m),
         cp,
@@ -664,6 +685,11 @@ pub(super) fn attach(
         // around it, which below p_v let the vapour of a cell at the
         // largest fraction expand without a bound)
         disp[c.phase].c.model = ke::DENSITY_IF97_SATURATED;
+        if let Some(i) = c.library_liquid() {
+            // the saturated vapour of a cryogen of the library (CV2b)
+            disp[c.phase].c.model = ke::DENSITY_LIBRARY_SATURATED;
+            disp[c.phase].c.liquid = i;
+        }
     }
     let dev = fl.dev.as_mut();
     let en = Energy {

@@ -196,7 +196,6 @@ def leading_points(folder, dt=DT):
     """(t, x of the leading point) of every fields file of a tube run; x is
     the tube length once no cell is hotter than T_MID."""
     import h5py
-    import numpy as np
 
     out = []
     for f in sorted(folder.glob("fields_*.vtkhdf")):

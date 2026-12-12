@@ -573,6 +573,7 @@ fn coupled_algorithm_gives_the_simplec_solution() {
 /// two meshes that nest): the mass flow of the film law as from rest, in
 /// fewer outer iterations, and the mapped start reported.
 #[test]
+#[cfg(feature = "hdf5")]
 #[cfg_attr(debug_assertions, ignore = "release builds only (CI runs it)")]
 fn a_fine_gas_film_starts_from_the_coarse_one() {
     let t = with(
