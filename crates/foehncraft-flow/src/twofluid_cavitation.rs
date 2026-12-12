@@ -304,11 +304,13 @@ pub(super) fn attach(
         floor: c.condensation_floor.unwrap_or(0.0),
         dp_min: 10.0,
         n0: c.nuclei_density,
-        alpha_max: c.vapour_max.unwrap_or(if case.two_fluid.blending.is_some() {
-            kc::VAPOUR_MAX_BLENDED
-        } else {
-            kc::VAPOUR_MAX
-        }),
+        alpha_max: c
+            .vapour_max
+            .unwrap_or(if case.two_fluid.blending.is_some() {
+                kc::VAPOUR_MAX_BLENDED
+            } else {
+                kc::VAPOUR_MAX
+            }),
     };
     let (nc, nf, ni) = (fl.disc.n_cells, fl.disc.n_faces, fl.disc.n_interior);
     let nb = nf - ni;

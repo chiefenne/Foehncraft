@@ -939,7 +939,8 @@ pub(super) fn storage(fl: &mut Flow, tf: &mut TwoFluid, val: Buf, dt: f64) -> Re
 /// the correction `pc`, as the diagonal of the pressure equation held them
 /// (CV2). The fractions then take the volume that the corrected fluxes
 /// carry, so the volume account of the step closes to the tolerance of the
-/// pressure solve, also when the outer iterations stop at their cap.
+/// pressure solve (the cavitating slot: 7e-12; single steps of the venturi,
+/// whose outer iterations stop at their cap, still reach 5e-6: CV2b).
 pub(super) fn correct(fl: &mut Flow, tf: &mut TwoFluid, pc: Buf, dt: f64) -> Result<()> {
     let Some(en) = tf.energy.as_deref() else {
         return Ok(());

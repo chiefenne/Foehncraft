@@ -5,6 +5,10 @@ cone against the X-ray measurements of Jahangir et al. (2019).
     foehn flow examples/cases/flow/two_fluid_cavitation_venturi.toml --out OUT
     python3 examples/studies/venturi_delft/compare.py OUT [--sigma 1.0] [--from 0.01] [--chart FILE] [--json FILE]
 
+OUT may name several run folders separated by commas, a run and its
+continuations from `restart.h5` (`--restart`), in the order of time; where
+two hold a field of the same time, the later folder's counts.
+
 Reads the fields OUT/fields_NNNNNN.vtkhdf written after the time `--from`
 (s, default 10 ms: the inlet is ramped up over 5 ms), averages the vapour
 fraction over them and samples the mean on the radial lines of the six
@@ -97,15 +101,25 @@ def cells(path: Path, name: str):
     return c[:, 0], np.hypot(c[:, 1], c[:, 2]), v
 
 
-def mean_field(run: Path, start: float):
-    """Cell centres and the vapour fraction averaged over the fields written after `start`."""
-    clock = times(run)
-    files = []
-    for p in sorted(run.glob("fields_*.vtkhdf")):
-        m = re.fullmatch(r"fields_(\d+)\.vtkhdf", p.name)
-        t = clock.get(int(m.group(1))) if m else None
-        if t is not None and t >= start - 1e-9:
-            files.append((t, p))
+def runs_of(arg) -> list[Path]:
+    """The run folders of an argument: one path, or several separated by commas."""
+    if isinstance(arg, Path):
+        return [arg]
+    return [Path(a) for a in str(arg).split(",") if a]
+
+
+def mean_field(run, start: float):
+    """Cell centres and the vapour fraction averaged over the fields written
+    after `start` (one run folder, or several: see runs_of)."""
+    by_time = {}
+    for folder in runs_of(run):
+        clock = times(folder)
+        for p in sorted(folder.glob("fields_*.vtkhdf")):
+            m = re.fullmatch(r"fields_(\d+)\.vtkhdf", p.name)
+            t = clock.get(int(m.group(1))) if m else None
+            if t is not None and t >= start - 1e-9:
+                by_time[round(t, 9)] = (t, p)
+    files = [by_time[k] for k in sorted(by_time)]
     if not files:
         sys.exit(f"{run}: no fields_NNNNNN.vtkhdf after t = {start} s (written with [output] fields_interval)")
     total = None
@@ -151,7 +165,7 @@ def main() -> None:
     args = sys.argv[1:]
     if not args or args[0].startswith("-"):
         sys.exit(__doc__)
-    run = Path(args[0])
+    run = args[0]
     sigma = float(args[args.index("--sigma") + 1]) if "--sigma" in args else 1.0
     start = float(args[args.index("--from") + 1]) if "--from" in args else 0.01
     chart = Path(args[args.index("--chart") + 1]) if "--chart" in args else None

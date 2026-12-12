@@ -97,6 +97,9 @@ examples/studies/venturi_delft/compare.py.
 
     target/release/foehn flow examples/cases/flow/two_fluid_cavitation_venturi.toml --out output/two_fluid_cavitation/venturi
     python3 -m tools.plot.two_fluid venturi OUT_DIR output/two_fluid_cavitation/venturi [FROM_SECONDS]
+
+(RUN may be several folders separated by commas: a run and its
+continuations from restart.h5.)
 """
 import csv
 import os
@@ -765,11 +768,12 @@ def venturi_study():
 
 def venturi(out_dir, run, start):
     vs = venturi_study()
-    x, r, mean, (t0, t1, n) = vs.mean_field(vs.Path(run), start)
-    last = sorted(f for f in os.listdir(run) if f.startswith("fields_") and f.endswith(".vtkhdf"))[-1]
-    c, d = last_cells(os.path.join(run, last), ["vapour_fraction", "pressure_above_vapour", "velocity_x", "velocity_y"])
+    x, r, mean, (t0, t1, n) = vs.mean_field(run, start)
+    folder = str(vs.runs_of(run)[-1])  # several folders: a run and its continuations
+    last = sorted(f for f in os.listdir(folder) if f.startswith("fields_") and f.endswith(".vtkhdf"))[-1]
+    c, d = last_cells(os.path.join(folder, last), ["vapour_fraction", "pressure_above_vapour", "velocity_x", "velocity_y"])
     ids = None
-    with h5py.File(os.path.join(run, last), "r") as f:
+    with h5py.File(os.path.join(folder, last), "r") as f:
         g = f["VTKHDF/internal"] if "internal" in f["VTKHDF"] else f["VTKHDF"]
         if "OriginalCellIds" in g["CellData"]:
             n_cells = int(g["NumberOfCells"][-1])

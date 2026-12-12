@@ -3207,18 +3207,18 @@
   },
   {
    "id": "multiphase.two-fluid-cavitation",
-   "title": "Cavitation in the two-fluid model: vapour bubbles of IF97 steam that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size (step 36, CV1)",
+   "title": "Cavitation in the two-fluid model: vapour bubbles of IF97 steam that grow and collapse at the Rayleigh-Plesset speed, a transported bubble number density with nuclei and break-up, the mass transfer implicit in the pressure rows, latent heat from the liquid, forces on the local bubble size; the rate and volume sources corrected after the pressure solve, saturated vapour in the bubbles, sheet cavities up to 99 % vapour with the blending, the Delft venturi against X-ray void fractions (step 36, CV1, CV2)",
    "grade": "partial",
    "why": [
-    "a model without reference data",
     "gaps written"
    ],
    "gaps": [
-    "water only (IAPWS-IF97); Hord's cryogenic ogive (V13) moved to CV2 for want of cryogen properties; the growth speed has inertia only (no surface tension, viscosity or wall acceleration)",
-    "at most 90 % vapour per cell: sheet cavities need the blending of the continuous phase (CV2); the nuclei are not consumed and bubbles change number only by break-up at the largest size",
-    "the slot orifice is plane and checked for choking with the contraction of a sharp slot, not against Nurick's measured round orifices; no measured case yet (CV2); turbulence of the phases with cavitation not checked; transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU",
-    "once vapour forms the outer iterations stop at their cap of 10 (continuity about 2e-4): the orifice's volume account of the last step is 4.9e-4 at 12 kPa and 7.5e-3 at 8 kPa against the run's 1e-6 (judged to 2e-2 by the check tool)",
-    "dense vapour clouds break runs: the slot at 8 kPa diverges at 2.77 ms in the vapour of the slot (checked to 2.5 ms), at 20 kPa at 2 ms in the outlet corner (liquid fraction 1e-32, SST strain lost)"
+    "water only (IAPWS-IF97); Hord's cryogenic ogive (V13) moved to CV2b for want of cryogen properties; the growth speed has inertia only (no surface tension, viscosity or wall acceleration)",
+    "the nuclei are not consumed and bubbles change number only by break-up at the largest size",
+    "the slot orifice is plane and checked for choking with the contraction of a sharp slot, not against Nurick's measured round orifices; Rouse-McNown (V4) and NACA 66 (V7) not yet run (CV2b); transient BDF1, one process; the GPU (PTX) entries are built but not run on a GPU",
+    "dense vapour clouds break runs: the slot at 8 kPa diverges after 2.8 ms at 2 us steps (3.1 ms at 1 us), with the continuity residual growing over about 100 steps; half the step, blending, a 0.99 cap, stronger drag, more pressure and outer iterations and saturated vapour do not cure it; without turbulence it runs to 3.6 ms, so the k-omega SST coupling in the cloud is the lead (checked to 2.5 ms; CV2b)",
+    "the collapse heat ledger is off by 6 %: the share of vapour volume that leaves through an open boundary while liquid enters (the boundary faces of the fraction transport, MP5a), not the cavitation",
+    "the Delft venturi is a 2 degree wedge at sigma 1.0 only, averaged over 10 ms (about one cycle): near the throat the time-mean void is less than half the measured (0.007 against 0.090 at x/L 0.14, a thin sheet) and the shed clouds lie in a band at r/R 0.8 where the measured void is flat; the outer iterations stay at their cap of 10 there and the volume account of single steps reaches 5e-6 (the 20 ms run ends with RUN007, status 2)"
    ],
    "range": {}
   },

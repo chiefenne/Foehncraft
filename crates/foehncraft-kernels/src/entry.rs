@@ -4322,8 +4322,8 @@ impl Entry for TwoFluidEnergyCorrect {
         // SAFETY: guaranteed by the caller.
         unsafe {
             let v = a.m.volume.read(c);
-            let ds = -a.alpha.read(c).max(0.0) * a.psi.read(c) * a.dp.read(c)
-                / (a.rho.read(c) * a.dt);
+            let ds =
+                -a.alpha.read(c).max(0.0) * a.psi.read(c) * a.dp.read(c) / (a.rho.read(c) * a.dt);
             *a.dalpha.out().add(c) = a.dalpha.read(c) + ds;
             *a.src.out().add(c) = a.src.read(c) - v * ds;
         }

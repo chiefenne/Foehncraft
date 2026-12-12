@@ -103,7 +103,7 @@ fit).
 | CV0 | This page, D470 to D477, assessment, L3 row | – | 0.3 to 0.5 h | – |
 | CV1 | `[two_fluid.cavitation]`: rate, number density, Γ implicit in the pressure rows, on the MP5c phase states; checks V1 (pressure-step box), V3 (Nurick) (**implemented 2026-12-11**; V13 moved to CV2) | MP4, MP5, MP5c | 5 to 7 h | 2 to 3 h |
 | CV2 | V4 (Rouse–McNown), V5 (Delft venturi), V7 (NACA 66) with the MP5b turbulence, blending for sheet cavities, cryogen properties and V13 (Hord); gallery, cases, recipes (**implemented 2026-12-12**: consistent volume account, saturated vapour, blending to 99 %, V5 at σ = 1.0; V4, V7, V13 and the divergence of dense clouds moved to CV2b) | CV1, MP5b | 1 to 2 h | 3 to 5 h |
-| CV2b | Dense vapour clouds (the slot at 8 kPa), V4 (Rouse–McNown, data digitised from the figures), V7 (NACA 66), cryogen properties and V13 (Hord) | CV2 | not sized yet | not sized yet |
+| CV2b | Dense vapour clouds (the slot at 8 kPa diverges with k-ω SST after about 3 ms, laminar it runs on: the turbulence in the cloud), V4 (Rouse–McNown, data digitised from the figures), V7 (NACA 66), cryogen properties and V13 (Hord) | CV2 | not sized yet | not sized yet |
 | CV4 | Nozzle hand-over file, injector table reader; V10 (Winklhofer), V11 and V12 (ECN Spray C, A) | CV1, CV2, SP6, step 28 | 1.5 to 2 h | 2 to 4 h |
 | MP6, MP5f | Size groups; rotating zones, ranks, GPU | MP plan | not sized yet | not sized yet |
 | CV6 | Erosion indicators (collapse pressure and energy) | CV2 | not sized yet | not sized yet |

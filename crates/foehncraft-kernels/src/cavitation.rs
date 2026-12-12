@@ -372,7 +372,10 @@ mod tests {
         let r = rate(&c, 2339.0, 2339.0, a, 1.0 - a, 1e10, rv, rl, 1e-9);
         let tangent = rv / 1e-9 * 1e10 * PI * 2.5e-9 * 1e-9 * (2.0 / (3.0 * rl)).sqrt()
             / (2.0 * c.dp_min.sqrt());
-        assert!(r.gamma.abs() < 1e-9 && (r.dgdp / tangent - 1.0).abs() < 1e-6, "{r:?}");
+        assert!(
+            r.gamma.abs() < 1e-9 && (r.dgdp / tangent - 1.0).abs() < 1e-6,
+            "{r:?}"
+        );
     }
 
     #[test]
