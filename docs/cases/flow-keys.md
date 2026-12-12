@@ -948,3 +948,23 @@ dissipation; both off by default, so no existing result changes
 |---|---|---|
 | `solver.momentum.kinetic_energy_preserving` | false | with `scheme = "central"` and `central_blending = 1`: the face value of convection is the arithmetic mean ½ (u_P + u_N), no gradient correction, no limiter, no bounding; the convective term is then skew-symmetric when the face fluxes are divergence free (CASE004 otherwise) |
 | `solver.rhie_chow` | `"step-independent"` | `"transient"`: the old-level term of D27 is dropped, so the pressure smoothing and the kinetic energy it dissipates scale with the time step; transient runs only (CASE004 in a steady run) |
+
+<a id="les-subgrid"></a>
+**Large-eddy simulation: `[les]`** (step 37, LES1, D481). An equation-free
+subgrid viscosity from the resolved velocity gradient and the filter width,
+added to the face viscosity of the momentum rows every outer iteration;
+transient laminar cases only, one rank, no regions, multiphase, all-speed
+form, energy, species or scalars yet (LES001)
+([gallery 479b](../gallery/les.md#les-subgrid),
+[recipe 479b](../recipes/les.md#les-subgrid)).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `les.model` | `"sigma"` | `sigma` (Nicoud et al. 2011), `wale` (Nicoud & Ducros 1999), `vreman` (Vreman 2004), `amd` (Rozema et al. 2015), or `none` (implicit LES: no model, the same fields and ledger rows) |
+| `les.constant` | the published value | σ 1.35, WALE 0.325, Vreman 0.07, AMD 0.3; > 0; not with `none` |
+| `les.filter_width` | `"cube-root"` | `cube-root` V^{1/3}, `max-extent` the largest face-normal distance δ_f = \|S_f\|/(d_f·n_f) of the cell (twice the centroid-to-face distance on a boundary), `face-distance` the area-weighted rms of the δ_f |
+
+Output: cell fields `nu_sgs` (m²/s), `filter_width` (m) and
+`sgs_viscosity_ratio` (ν_sgs/ν); the column `subgrid_dissipation` (W) of
+`balance.csv` and `result.json`, the part of the viscous dissipation that the
+subgrid viscosity makes.

@@ -4,10 +4,13 @@ Status: requirements and plan, 2026-12-12. All seven cards answered by the
 maintainer on 2026-12-12. This page continues
 [step 21](step21-les-high-prandtl.md) (D172 to D175, L39 to L43, which stay
 valid and are scheduled here). **LES0a implemented 2026-12-12** (`kinetic_energy_preserving`,
-`rhie_chow = "transient"`, [gallery 479a](../gallery/les.md#les-numerics)); the
-rest of LES0 (filter width, per-face blending, subgrid rows of the ledger)
-follows as LES0b. Stage LES0 started on the maintainer's go of
-2026-12-12; every later stage waits for its own go. Method sources are the
+`rhie_chow = "transient"`, [gallery 479a](../gallery/les.md#les-numerics)).
+**LES1 implemented 2026-12-13** with the filter widths and the subgrid row
+of the ledger of LES0b (`[les]`: σ, WALE, Vreman, AMD, none,
+[gallery 479b](../gallery/les.md#les-subgrid)); the per-face blending field
+(D174) and the subgrid scalar flux are still open. Stage LES0 started on the
+maintainer's go of 2026-12-12; on 2026-12-12 the maintainer asked for the
+stages to be built one after the other in plan order. Method sources are the
 cited papers only (D201); other codes are not named.
 
 Contents
