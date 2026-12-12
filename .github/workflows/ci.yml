@@ -243,8 +243,15 @@ jobs:
       # within reach of the disk instead of killing the job
       - if: startsWith(matrix.os, 'ubuntu')
         run: |
-          sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile
-          sudo mkswap /swapfile && sudo swapon /swapfile && free -m
+          # the runner image may already have a swap file mounted (12-12
+          # run 48971368564 failed on fallocate "Text file busy"): reuse it
+          if swapon --show=NAME --noheadings | grep -q .; then
+            echo "swap already active"
+          else
+            sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile
+            sudo mkswap /swapfile && sudo swapon /swapfile
+          fi
+          free -m
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
