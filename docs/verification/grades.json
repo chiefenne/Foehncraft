@@ -3445,8 +3445,22 @@
    "gaps": [
     "the 32^3 runs reach the peak early (t 6.3 instead of 9) for sigma, Vreman and AMD; 64^3 sigma peaks at 0.0102 at t 5.5 and does not reproduce the DNS peak time; 128^3 waits for faster hardware",
     "the subgrid heat and scalar flux is a gradient diffusion at the turbulent Prandtl/Schmidt number of the scalar (0.85 default) with molecular walls; only smoke-checked (heat balance closes to 2e-9), no heated-channel check against DNS; species are still refused",
-    "no dynamic procedure; the models run in device kernels (LES6) but have not run on a GPU yet (no GPU in the cloud checks); the wall model brings nu_sgs to the host",
+    "the models run in device kernels (LES6) but have not run on a GPU yet (no GPU in the cloud checks); the wall model brings nu_sgs to the host; the dynamic procedure is the row les.dynamic",
     "checked on uniform hex meshes; on polyhedra only in the T-junction show case (no reference data)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "les.dynamic",
+   "title": "Dynamic procedure of the subgrid models: Germano identity with Lilly's least squares on a polyhedral test filter (step 37, item 7, P17)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "planes need cells that share their coordinates outside the homogeneous directions (structured meshes); on other meshes only lagrangian, volume or local",
+    "the test filter is one face-neighbour average (no second filter pass, no explicit filter of the resolved field); the Lagrangian average uses the time step of the run and one upwind sweep",
+    "not run on a GPU (device entries sgs_dyn_*, CPU-tested only); no dynamic Prandtl number for the subgrid heat flux; checked on uniform hexahedra and one graded channel, polyhedra only through the unit tests"
    ],
    "range": {}
   },

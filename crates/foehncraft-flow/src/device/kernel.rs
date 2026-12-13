@@ -13,7 +13,7 @@
 use super::{
     BlendFaceArgs, BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3, CurvatureOps, Eps2, FlowDevice,
     FluxArgs, KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs, MomentumRowArgs, ScalarFaceArgs,
-    ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsOps, SstCellOps, TurbFaceOps,
+    ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsDynOps, SgsOps, SstCellOps, TurbFaceOps,
     TwoFluidBufs, TwoFluidOp, VertexStencil, VofBufs, VofOp, WallCellOps, WallFaceOps, WallStatic,
     ZetaFCellOps,
 };
@@ -378,6 +378,33 @@ impl<E: Exec> KernelFlow<E> {
             mu: self.r(a.mu),
             wall: a.wall.map_or(Raw::EMPTY, |b| self.r(b)),
             out: Raw::EMPTY,
+        }
+    }
+
+    /// The argument block of the entries of the dynamic procedure.
+    fn sgs_dyn_args(&self, a: &SgsDynOps) -> e::SgsDynArgs {
+        e::SgsDynArgs {
+            m: self.m,
+            grad_u: self.rg(&a.grad_u),
+            u: self.r3(a.u),
+            delta: self.r(a.delta),
+            model: u64::from(a.model),
+            q: a.q.map(|b| self.r(b)),
+            ratio2: a.ratio2,
+            lm: self.r(a.lm),
+            mm: self.r(a.mm),
+            i_lm: self.r(a.i_lm),
+            i_mm: self.r(a.i_mm),
+            i_lm_new: self.r(a.i_lm_new),
+            i_mm_new: self.r(a.i_mm_new),
+            mass: self.r(a.mass),
+            dt: a.dt,
+            theta: a.theta,
+            first: u64::from(a.first),
+            c0: a.c0,
+            cmax: a.cmax,
+            coef: self.r(a.coef),
+            nu: self.r(a.nu),
         }
     }
 
@@ -1161,6 +1188,48 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
         let args = self.sgs_args(a);
         self.go::<e::SgsCells>(self.nc, &args)?;
         // (ν_sgs is read at the faces)
+        self.x.exchange(&[a.nu])
+    }
+
+    fn sgs_dyn_germano(&mut self, a: &SgsDynOps) -> Result<()> {
+        let mut ins: Vec<Buf> = a.grad_u.iter().flat_map(|g| g.all()).collect();
+        ins.extend(a.u.all());
+        ins.push(a.delta);
+        check(&a.q, &ins)?;
+        let args = self.sgs_dyn_args(a);
+        self.go::<e::SgsDynInputs>(self.nc, &args)?;
+        // (the filter reads the neighbours)
+        self.x.exchange(&a.q)?;
+        let mut ins = a.q.to_vec();
+        ins.push(a.delta);
+        check(&[a.lm, a.mm], &ins)?;
+        self.go::<e::SgsDynGermano>(self.nc, &args)
+    }
+
+    fn sgs_dyn_average(&mut self, a: &SgsDynOps, lagrangian: bool) -> Result<()> {
+        let args = self.sgs_dyn_args(a);
+        if lagrangian {
+            // (the upwind sweep reads the neighbours' averages)
+            self.x.exchange(&[a.i_lm, a.i_mm])?;
+            check(
+                &[a.i_lm_new, a.i_mm_new, a.coef],
+                &[a.lm, a.mm, a.i_lm, a.i_mm, a.mass, a.delta],
+            )?;
+            self.go::<e::SgsDynLagrangian>(self.nc, &args)
+        } else {
+            self.x.exchange(&[a.lm, a.mm])?;
+            check(&[a.coef], &[a.lm, a.mm])?;
+            self.go::<e::SgsDynLocal>(self.nc, &args)
+        }
+    }
+
+    fn sgs_dyn_cells(&mut self, a: &SgsDynOps) -> Result<()> {
+        let mut ins: Vec<Buf> = a.grad_u.iter().flat_map(|g| g.all()).collect();
+        ins.push(a.delta);
+        ins.push(a.coef);
+        check(&[a.nu], &ins)?;
+        let args = self.sgs_dyn_args(a);
+        self.go::<e::SgsDynCells>(self.nc, &args)?;
         self.x.exchange(&[a.nu])
     }
 

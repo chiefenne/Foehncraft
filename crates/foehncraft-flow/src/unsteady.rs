@@ -1010,6 +1010,7 @@ fn restart_part(
             .map(crate::density::Variable::restart_part),
         all_speed: fl.compressible_restart(),
         two_fluid: crate::twofluid::restart_part(fl)?,
+        les_dynamic: crate::les::restart_part(fl)?,
     })
 }
 
@@ -1922,6 +1923,8 @@ fn run_one<F: FnMut(&str)>(
             fl.compressible_loaded(&r.state)?;
             // the dispersed phases of the two-fluid model (MP5a)
             crate::twofluid::restore(&mut fl, r.two_fluid.as_ref(), path)?;
+            // the Lagrangian averages of the dynamic subgrid procedure
+            crate::les::restore(&mut fl, r.les_dynamic.as_ref());
             // the mass of a closed volume, p₀ and the densities of the
             // levels (engine stage EN1; a file without them continues
             // from the density of its temperature)

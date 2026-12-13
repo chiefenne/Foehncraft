@@ -19,7 +19,11 @@
 //! - [`hybrid`]: DDES and IDDES on SST and the vortex-tilting measure of
 //!   Δ_SLA (step 37, LES3);
 //! - [`sgs`]: the equation-free subgrid models of large-eddy simulation
-//!   (σ, WALE, Vreman, AMD; step 37, LES1);
+//!   (σ, WALE, Vreman, AMD; step 37, LES1; Smagorinsky with the dynamic
+//!   procedure);
+//! - [`sgs_dynamic`]: the dynamic procedure of the subgrid models
+//!   (Germano identity, Lilly's least squares, Lagrangian averages; step
+//!   37, item 7);
 //! - [`wall_model`]: the equilibrium wall model of wall-modelled LES (step
 //!   37, LES5);
 //! - [`wall_layer`]: the integrated thermal wall layer of D173 (the thermal
@@ -35,6 +39,7 @@ pub mod hybrid;
 pub mod invariants;
 pub mod keps;
 pub mod sgs;
+pub mod sgs_dynamic;
 pub mod sst;
 pub mod thermal;
 pub mod wall;

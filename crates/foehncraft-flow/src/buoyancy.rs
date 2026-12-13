@@ -563,7 +563,7 @@ pub struct Balanced {
     /// of its prescribed temperatures and of the last cell temperatures.
     pub delta_t: f64,
     /// The reference density of every cell with several fluids (stage
-    /// HP6: one per fluid, [`crate::fluids::part_reference_densities`]);
+    /// HP6: one per fluid, `crate::fluids::part_reference_densities`);
     /// empty: `constants.rho_ref` everywhere.
     pub reference: Vec<f64>,
 }

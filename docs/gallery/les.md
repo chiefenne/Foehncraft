@@ -21,6 +21,7 @@ keys on the [key page](../cases/flow-keys.md#les-numerics)).
 | 479l | [Runge–Kutta steps past the diffusion limit of a wall-resolved mesh](#les-imex) | LES7 (D483) | `[time] scheme = "rk3-imex"`; `tools/check/les_imex.py` |
 | 479m | [A free jet fed by synthetic turbulence](#les-jet) | LES8 | `[[synthetic_inflow]]` on a nozzle cut out of a generated box (`remove`), pressure openings for the entrained air, `blending = "wiggle"`, `[output.statistics]`; `tools/check/les_jet.py` |
 | 479n | [A periodic channel LES on three ranks](#les-ranks-periodic) | MPI step W10 | `[run] rank_count` / `foehn flow --ranks N` on meshes with periodic pairs (the pairs cut by the partition, the mass flow held as an exact sum over the ranks); `tools/check/ranks_periodic.py` |
+| 479o | [The subgrid model finds its own coefficient](#les-dynamic) | item 7 (P17) | `[les.dynamic]` (`averaging` lagrangian, volume, planes, local; `homogeneous`, `filter_ratio`, `max_coefficient`, `lagrangian_theta`), `[les] model = "smagorinsky"`, field `sgs_dynamic_coefficient`, restart datasets `les_dynamic_lm`, `les_dynamic_mm`, kernels `sgs_dyn_*`; `tools/check/les_dynamic.py` |
 
 ---
 
@@ -943,3 +944,103 @@ recipe [479n](../recipes/les.md#les-ranks-periodic).
   by periodic pairs (the conjugate periodic modules). MPI processes run in
   CI with the steady laminar case only; the threads of the tests run the
   same code.
+
+---
+
+<a id="les-dynamic"></a>
+## 479o. The subgrid model finds its own coefficient
+
+<img src="../figures/gallery/les_dynamic_taylor_green.png" alt="Left, the dissipation rate minus dK/dt per unit volume of the Taylor–Green vortex at Re 1600 on 32 cubed cells against time for four runs. The static Smagorinsky (C_s 0.17) and sigma models, dotted, rise first and peak near 0.012 at t 6.2; dynamic Smagorinsky with one coefficient over the volume, solid red, rises later and peaks at 0.0112 at t 8.55, close to the time of the DNS peak, a black star at 0.0127 and t 9; dynamic sigma with Lagrangian averages, solid blue, peaks at 0.0110 at t 6.8 and stays near 0.0105 to t 8.6. Right, the coefficient the procedure finds against time: C_s of dynamic Smagorinsky between 0.09 at t 1 and 0.135 at t 9, below Lilly's 0.17 drawn as a grey dotted line; the volume mean of the dynamic sigma coefficient, scaled to the same axis, near 0.10 to 0.11." width="800" height="283">
+
+<img src="../figures/gallery/les_dynamic_channel.png" alt="Three panels of the plane channel at Re_tau 172 on 48 cubed cells with the dynamic Smagorinsky model averaged over the planes y = const. Left, C_s against y+ on a logarithmic axis for both halves: 0.002 at the wall cell, rising almost linearly to 0.04 at y+ 21 and to 0.09 to 0.105 in the core, well below the static 0.17 drawn as a dotted line. Middle, the mean velocity U+ against y+: on U+ = y+ near the wall and up to 0.9 above the log law 2.5 ln y+ + 5.5 further out. Right, a colour map of the ratio of the subgrid to the molecular viscosity on the cross-section z = pi/2: black at both walls, patches up to about 0.35 in the outer layer." width="800" height="230">
+
+The static models of [479b](#les-subgrid) carry one constant, fitted
+once to decaying isotropic turbulence. Where the flow is not that, in a
+laminar vortex sheet that is only starting to roll up or near a wall,
+the constant is too large. The dynamic procedure (Germano, Piomelli, Moin
+& Cabot 1991, with Lilly's least squares of 1992) measures the
+coefficient from the resolved field: filter the velocity once more with a
+test filter of width Δ̂ > Δ; the stress between the two filter levels,
+L = (u u)ˆ − û û, is resolved. If the model holds at both levels with the
+same coefficient, L ≈ C M with M = 2[(Δ² 𝒟 S)ˆ − Δ̂² 𝒟(Ŝ) Ŝ], and
+C = ⟨L:M⟩/⟨M:M⟩ clipped to [0, `max_coefficient`]. `[les.dynamic]` does
+that in every outer iteration for every eddy-viscosity model: C = C_s²
+for the new static Smagorinsky model (C_s 0.17) and for σ and WALE, C = c
+for Vreman and AMD.
+
+The test filter is the volume mean over a cell and its face neighbours, on
+any polyhedron and across periodic pairs. Its width follows from the
+second moment m of that stencil, Δ̂² = Δ² + 4m: 2.10 Δ on hexahedra
+(√(1 + 24/7)), without a ratio to set. The averages ⟨·⟩ keep C from
+jumping from cell to cell:
+
+| `averaging` | ⟨·⟩ over | for |
+|---|---|---|
+| `lagrangian` (default) | the path line of each cell (Meneveau, Lund & Cabot 1996): the averages of the last step carried by one implicit upwind sweep, bounded for any Courant number, and relaxed over T = 1.5 Δ (⟨L:M⟩⟨M:M⟩)^{−1/8} | any mesh and flow |
+| `volume` | the whole fluid, one C | homogeneous turbulence |
+| `planes` | the cells that share their coordinates outside `homogeneous` (exact sums) | channels, boundary layers on structured meshes |
+| `local` | the test-filter stencil | with a `max_coefficient` |
+
+The Taylor–Green vortex of [479b](#les-subgrid) at Re 1 600 on 32³
+cells, Crank–Nicolson with Δt = 0.05, to t = 10 (about 2 minutes per run
+on four cores):
+
+| Model | Coefficient | Peak −dK/dt (DNS 0.0127 at t 9) | at t | subgrid / numerical at the peak |
+|---|---|---|---|---|
+| Smagorinsky | C_s = 0.17 | 0.0121 (−5 %) | 6.2 | 0.0077 / 0.0023 |
+| dynamic Smagorinsky, `volume` | C_s 0.09 (t 1) to 0.13 (t 8), 0.11 at t 10 | 0.0112 (−12 %) | 8.55 | 0.0062 / 0.0023 |
+| σ | c = 1.35 (C = 1.82) | 0.0119 (−6 %) | 6.25 | 0.0077 / 0.0019 |
+| dynamic σ, `lagrangian` | C 0.61 to 0.82 in the mean (√C 0.78 to 0.90), 0.10 to 1.76 per cell at t 8 | 0.0110 (−14 %) | 6.8 | 0.0060 / 0.0021 |
+
+The procedure lowers the coefficient by itself where the static constant
+is too large: dynamic Smagorinsky finds C_s ≈ 0.09 while the vortex is
+still laminar and 0.12 to 0.13 once it has broken down, the values
+reported for the Taylor–Green vortex and for channels, not Lilly's 0.17 of
+isotropic turbulence. The early rise of the static models, which reach
+their peak at t ≈ 6.2, is gone: dynamic Smagorinsky peaks at t = 8.55,
+close to the DNS time of 9. The peak itself is 12 % low; 32³ cells resolve
+less of the cascade than a smaller constant assumes. The model, not the
+scheme, still carries the cascade (subgrid 2.7 to 2.9 times numerical
+dissipation at the peak). Dynamic σ keeps C ≥ 0 in every cell with
+Lagrangian averages and no clip; its mean coefficient is about a third of
+the static one.
+
+The plane channel of [479c](#les-statistics) at Re_τ ≈ 180 on 48³ cells
+(explicit Runge–Kutta, statistics from t = 70 to 150, 1 h 47 min on
+four cores shared with other runs), with dynamic Smagorinsky and one
+coefficient per plane y = const (`averaging = "planes"`,
+`homogeneous = ["x", "z"]`): the procedure takes C_s down to 0.002 at the
+wall cell and 0.04 at y⁺ ≈ 20 without a damping function, and finds
+0.09 to 0.105 in the core. Against the bands of
+`tools/check/les_statistics.py`: Re_τ 172 from the wall gradient (Dean
+182, −5 %, band 12 %), U⁺ = y⁺ within 1.4 % below y⁺ 3, U⁺ within 0.94 of
+the log law for 30 < y⁺ < 100 (band 2; the static σ model on the same
+mesh: 1.26), u_rms⁺ peak 2.88 at y⁺ 14, the total shear stress on its
+line within 0.011 u_τ². The subgrid viscosity stays below 0.6 ν
+everywhere.
+
+On ranks every averaging gives the bits of one rank (the plane groups and
+the volume means are exact sums, the Lagrangian transport exchanges its
+halo), and a restart continues bitwise: the Lagrangian averages are in the
+restart file (`les_dynamic_lm`, `les_dynamic_mm`); a restart without them
+starts again from the static constant and leaves the uninterrupted run.
+
+Run `python3 tools/check/les_dynamic.py` (the kernel and flow tests, three
+refusals, the two dynamic Taylor–Green runs against the bands, and a small
+vortex with each averaging on three ranks and through a restart; about
+8 minutes after the build); `--channel FOLDER` judges a finished channel
+run against the bands and `--figure PREFIX` also runs the static models
+and draws the pictures. Cases
+[`les_taylor_green_dynamic.toml`](../cases/flow.md#transient-flow) and
+[`les_channel_dynamic_re180.toml`](../cases/flow.md#transient-flow), recipe
+[479o](../recipes/les.md#les-dynamic), keys on the
+[key page](../cases/flow-keys.md#les-dynamic).
+
+* **Not yet.** A run on a GPU (the device entries `sgs_dyn_*` are tested
+  on the CPU); a dynamic turbulent Prandtl number for the subgrid heat
+  flux; polyhedra beyond the unit tests; a second test-filter pass or an
+  explicit filter of the resolved field. The data-driven wall model of
+  the same item is not built: the published models (Lozano-Durán & Bae
+  2023; Ling et al. 2025) carry no licence for their weights or code
+  (D168).
+

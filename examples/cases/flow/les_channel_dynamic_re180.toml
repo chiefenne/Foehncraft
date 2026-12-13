@@ -1,0 +1,96 @@
+# Wall-resolved large-eddy simulation of a plane channel at Re_tau ≈ 180
+# with the dynamic Smagorinsky model (step 37, item 7 of the LES list: the
+# dynamic procedure, Germano, Piomelli, Moin & Cabot 1991, Lilly 1992):
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_channel_dynamic_re180.toml
+#
+# The channel of les_channel_re180.toml (box 2π × 2 × π, 48³ cells, Re_b
+# 5600, bulk velocity 1 from the mass flow of the periodic pair, rk3) with
+# the Smagorinsky model, whose static form does not vanish at a wall and
+# needs a wall damping. Here the coefficient C = C_s² comes from the
+# resolved field in every stage: the test filter over each cell and its
+# face neighbours, L:M and M:M averaged over the planes y = const
+# (`averaging = "planes"`, the homogeneous x and z, the original procedure
+# of Germano et al.). C falls toward the walls by itself. The field
+# `sgs_dynamic_coefficient` is C per cell; statistics from t = 70 as in the
+# σ channel. `tools/check/les_dynamic.py --channel` reads the profile.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [0.0, 0.0, 0.0]
+upper = [6.283185307179586, 2.0, 3.141592653589793]
+cells = [48, 48, 48]
+[mesh.generate.grading.y]
+ratio = 12.0
+symmetric = true
+
+[fluid]
+density = 1.0
+viscosity = 3.5714285714285714e-4
+operating_pressure = 100000.0
+
+[boundary.xmin]
+type = "periodic"
+partner = "xmax"
+mass_flow = 6.283185307179586       # U_b = 1 over the 2 × π section
+[boundary.xmax]
+type = "periodic"
+[boundary.ymin]
+type = "wall"
+[boundary.ymax]
+type = "wall"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+
+[initial]
+# a bulk profile with streaks (in z) and streamwise vortices
+velocity = [
+  "1.2*(1 - (y-1)^8) + 0.35*(1 - (y-1)^2)*sin(4*z)*cos(x) + 0.1*sin(3*x)*sin(2*z)*(1-(y-1)^2)",
+  "0.15*(1 - (y-1)^2)^2*sin(x)*sin(2*z) + 0.05*sin(2*x)*cos(3*z)*(1-(y-1)^2)^2",
+  "0.25*(1 - (y-1)^2)*cos(4*z)*sin(x) - 0.1*(y-1)*cos(2*x)*sin(z)*(1-(y-1)^2)",
+]
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3                # used by crank-nicolson; rk3 projects each stage once
+correctors = 2
+rhie_chow = "transient"
+
+[solver.pressure]
+tolerance = 1e-7
+
+[solver.momentum]
+tolerance = 1e-8
+scheme = "central"
+kinetic_energy_preserving = true
+
+[les]
+model = "smagorinsky"
+
+[les.dynamic]
+averaging = "planes"
+homogeneous = ["x", "z"]
+
+[time]
+scheme = "rk3"
+time_step = 0.05
+end_time = 150.0
+
+[balance]
+every = 25
+
+[output]
+vtkhdf = true
+wall_csv = false
+derived = ["q-criterion", "vorticity"]
+
+[output.statistics]
+start = 70.0
+homogeneous = ["x", "z"]
+spectra = true
