@@ -17,6 +17,7 @@ simulation (step 37; keys on the
 | 479i | [Keep an LES on polyhedra stable without damping it everywhere](#les-blend) |
 | 479j | [Get the wall heat flux of a wall-modelled LES right, also at high Pr](#les-thermal-wall) |
 | 479k | [Run an LES on ranks](#les-ranks) |
+| 479l | [Take Runge–Kutta steps on a wall-resolved mesh](#les-imex) |
 
 ---
 
@@ -480,3 +481,49 @@ length_scale = 0.15
   with columns that cross the cuts. Case
   `les_wmles_channel_inflow_ranks.toml`: a heated channel entrance with the
   wall model and synthetic inflow on four ranks.
+
+---
+
+<a id="les-imex"></a>
+## 479l. Take Runge–Kutta steps on a wall-resolved mesh
+
+**Set `scheme = "rk3-imex"`: the convection stays explicit, the diffusion
+becomes implicit in every stage, and the step is sized by the Courant
+number alone.**
+
+```toml
+[solver]
+algorithm = "piso"
+correctors = 2               # keep two: one diverges on stiff wall cells
+rhie_chow = "transient"
+
+[time]
+scheme = "rk3-imex"          # Wray RK3 for convection, implicit diffusion
+time_step = 0.2              # 125 times the explicit diffusion limit at the wall
+# adaptive = true            # or follow the Courant number:
+# max_cfl = 0.8
+```
+
+- On a wall-resolved mesh (Δy⁺ ≈ 1) the diffusion number ν Δt/Δy² of the
+  wall cells, not the Courant number, limits the explicit `rk3` (about 0.6
+  in one direction). `rk3-imex` lifts that limit: the suddenly forced
+  channel of [479l](../gallery/les.md#les-imex), whose first cell is
+  0.0048 high, runs at Δt = 0.4 (250 times the explicit limit) within
+  0.08 % of the analytic solution, where `rk3` diverges above Δt = 0.0016.
+- The scheme is the low-storage RK3 of Spalart, Moser & Rogers (1991) in
+  Butcher form: third order for convection, second order with diffusion
+  (measured 2.0 on the channel and 3.0 on the convection-dominated shear
+  wave). The implicit part is the two-point difference of the molecular
+  and subgrid stress; the gradient corrections of graded or skewed meshes
+  and the transposed stress stay explicit.
+- A step costs about 10 % more than `rk3` (one more face assembly per
+  stage, a Jacobi-preconditioned solve with neighbours); where the
+  diffusion does not limit the step, `rk3` is the cheaper choice.
+- Keep `correctors = 2`: with one PISO corrector the stiff start-up
+  diverges, as it does with Crank–Nicolson.
+- The same refusals as `rk3` (LES003): laminar and LES only, no RANS or
+  hybrid model, no variable density, multiphase, sprays, moving meshes.
+- `python3 tools/check/les_imex.py` runs the stiff channel start-up against
+  the analytic series, the order studies and the Taylor–Green vortex
+  against `rk3`; `--full` the vortex to t = 12. Case
+  `les_imex_channel_startup.toml`.

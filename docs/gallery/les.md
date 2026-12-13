@@ -18,6 +18,7 @@ keys on the [key page](../cases/flow-keys.md#les-numerics)).
 | 479i | [Kinetic-energy-preserving LES on polyhedra: where the energy came from](#les-blend) | D174 | `[solver.momentum] blending` (`constant`, `mesh-quality`, `wiggle`, `mesh-quality-wiggle`), `blending_upwind`, the Gauss pressure gradient for `kinetic_energy_preserving` on skewed meshes; `tools/check/les_blend.py` |
 | 479j | [The wall heat flux of a wall-modelled LES, also at high Pr](#les-thermal-wall) | D172, D173 | the heat flux of `[les.wall_model]` walls from the exchange point; `wall_function = "integrated"`, `"integrated-van-driest"`; `turbulent_prandtl_model = "kays-crawford-hp"`, `"kays-crawford-hp-2016"`; `tools/check/les_thermal_wall.py` |
 | 479k | [LES on ranks, and the subgrid model as a device kernel](#les-ranks) | LES6 | `[run] rank_count` / `foehn flow --ranks N` with `[les]`, `[les.wall_model]`, `[[synthetic_inflow]]` and `[turbulence.hybrid]`; kernels `sgs_cells`, `sgs_faces`; `tools/check/les_ranks.py` |
+| 479l | [Runge–Kutta steps past the diffusion limit of a wall-resolved mesh](#les-imex) | LES7 (D483) | `[time] scheme = "rk3-imex"`; `tools/check/les_imex.py` |
 
 ---
 
@@ -418,10 +419,10 @@ study for both schemes and a short vortex against Crank–Nicolson, about
 [479g](../recipes/les.md#les-time), key `time.scheme` on the
 [key page](../cases/flow-keys.md).
 
-* **Not yet.** An IMEX variant with implicit diffusion for wall-resolved
-  meshes (their diffusion number limits the explicit step), time-dependent
-  boundary values per stage, rk3 with RANS, multiphase or variable density,
-  a step size from the diffusion number, a GPU measurement.
+* **Not yet.** Time-dependent boundary values per stage, rk3 with RANS,
+  multiphase or variable density, a step size from the diffusion number, a
+  GPU measurement. The IMEX variant for wall-resolved meshes, whose
+  diffusion number limits the explicit step, is [479l](#les-imex).
 
 ---
 
@@ -738,3 +739,74 @@ recipe [479k](../recipes/les.md#les-ranks).
   ranks: without start values of k and ω in `[initial]` the k-ω and k-ε
   start values (the mean over the first inlet's faces) differ between
   ranks (the cases here set them).
+
+---
+
+<a id="les-imex"></a>
+## 479l. Runge–Kutta steps past the diffusion limit of a wall-resolved mesh
+
+<img src="../figures/gallery/les_imex_startup.png" alt="Left, the kinetic energy of a suddenly forced plane channel against time on a logarithmic axis, from 1e-6 to 1: the analytic Fourier series (thick grey) rises from zero to 0.33 at t 20; rk3 at step 0.0015 (grey, 13333 steps, 30 s) lies on it, rk3 at step 0.0017 (red) leaves it near t 1 and shoots off the top of the chart; rk3-imex at step 0.4 (blue dots, 50 steps, 0.3 s) and 0.1 (green dashes, 200 steps, 1 s) lie on the analytic curve. Right, a log-log plot of the error of the kinetic energy against the time step from 0.025 to 0.4: the channel start-up falls with slope 2 (order 2.02) from 1e-6 to 1.5e-8, the advected shear wave with slope 3 (order 3.02) from 2.4e-3 to 4.7e-6; dotted reference lines lie on both." width="1920" height="768">
+
+On a wall-resolved LES mesh the first cell is about one wall unit high, and
+the explicit step of [479g](#les-time) is held by the diffusion number
+ν Δt/Δy² of the wall cells (about 0.6 in one direction), not by the Courant
+number of the eddies. `scheme = "rk3-imex"`
+([D483](../requirements/step37-les-scale-resolving.md#2-decisions)) takes the
+convection with the explicit third-order Runge–Kutta scheme of Wray and the
+diffusion (molecular and subgrid stress) implicitly in every stage, with the
+coefficients of Spalart, Moser & Rogers (J. Comput. Phys. 96, 297, 1991). It
+is written in Butcher form, so that every stage starts from uⁿ and is
+projected by the pressure of the stage as in `rk3`; the stage matrix is the
+time term and the stage's share of the diffusion. The implicit part is the
+compact two-point difference with the boundary values; the gradient
+corrections of graded and skewed meshes and the transposed stress stay in
+the explicit part. (With them in the implicit part, where they are made of
+the gradients of the stage's start, the step was first order on a graded
+mesh.)
+
+**Stiff diffusion.** A plane channel of half height 1, at rest at t = 0 and
+driven by a body force from then on (2D, 64 cells across with a wall
+grading of 20, the first cell 0.0048 high, ν = 0.01), has the analytic
+solution u = G/(2ν)(1 − η²) − Σ 16G(−1)ⁿ/(νπ³(2n+1)³) cos((2n+1)πη/2)
+exp(−(2n+1)²π²νt/4). `rk3` runs at Δt = 0.0015 and diverges at 0.0017 (13 333
+steps to t = 20). `rk3-imex` runs at Δt = 0.4, 250 times that limit, in 50
+steps: its kinetic energy at t = 20 lies within 0.08 % of the series for
+Δt = 0.4 to 0.05 (the spatial error of the mesh), and its error against
+Δt = 0.00625 falls with order 2.0. The stages reproduce the amplification
+factor of the scheme to 15 digits on a periodic diffusion mode, also at
+λΔt = 100, where it damps by 0.42 a step.
+
+**Convection.** On the advected shear wave of [479g](#les-time) (ν k/U =
+0.01, no pressure) the error falls with order 3.0: the explicit convection
+rules it.
+
+**Cost.** Where diffusion does not limit the step the IMEX step brings
+nothing: on the Taylor–Green vortex at Re 1 600 (32³ cells, σ model, to
+t = 12, one core per run) `rk3` and `rk3-imex` agree, and the implicit
+part costs about 10 % more per step.
+
+| Step | peak −dK/dt (DNS 0.0127) | wall time |
+|---|---|---|
+| rk3, Δt 0.05 | 0.01186 at t 6.2 | 74 s |
+| rk3-imex, Δt 0.05 | 0.01190 at t 6.3 | 83 s |
+| rk3-imex, Δt 0.1 | 0.01232 at t 6.3 | 44 s |
+
+Keep `correctors = 2`: with one PISO corrector the stiff start-up diverges
+(Crank–Nicolson does the same). The flux takes its old deviation with
+γ_f = D^s_op/(D^s_op + D) in place of the 1 − D/D^s of `rk3`, which would
+grow the deviation on stiff wall cells, where D/D^s_op tends to 1/θ > 2.
+
+Run `python3 tools/check/les_imex.py` (the table test, a refusal, the
+start-up channel against the series and with `rk3`, the order on the shear
+wave and a short vortex against `rk3`, about 3 minutes after the build);
+`--full` adds the three vortex runs and `--figure PATH` the chart (with the
+two `rk3` runs at its limit). Case
+[`les_imex_channel_startup.toml`](../cases/flow.md#transient-flow), recipe
+[479l](../recipes/les.md#les-imex), key `time.scheme` on the
+[key page](../cases/flow-keys.md).
+
+* **Not yet.** A wall-resolved channel LES measured against `rk3` and
+  Crank–Nicolson; runs on ranks and on the GPU (the scheme uses the kernels
+  of the other steps, not run here); a restart test (a restart continues to
+  the last digit of the kinetic energy, as for `rk3` and Crank–Nicolson);
+  RANS, multiphase and variable density, as for `rk3`.

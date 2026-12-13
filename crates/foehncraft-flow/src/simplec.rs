@@ -3177,6 +3177,18 @@ impl Flow {
         time: Option<TimeTerms>,
     ) -> Result<f64> {
         self.momentum_assembly_faces(conv)?;
+        self.momentum_assembly_rows(alpha, theta, time)
+    }
+
+    /// The momentum rows and their sources from the face coefficients in
+    /// `w.cp`, `w.cn`, `w.bf` (the second half of
+    /// [`Self::momentum_assembly`]); returns the residual scale.
+    pub(crate) fn momentum_assembly_rows(
+        &mut self,
+        alpha: f64,
+        theta: f64,
+        time: Option<TimeTerms>,
+    ) -> Result<f64> {
         let (f, w) = (self.f, self.w);
         self.dev.momentum_rows(&MomentumRowArgs {
             cp: w.cp,
@@ -3303,9 +3315,28 @@ impl Flow {
         }
     }
 
+    /// The momentum face coefficients of the compact diffusion alone into
+    /// `w.cp`, `w.cn`, `w.bf`: the two-point difference of the viscous and
+    /// subgrid stress with the boundary values, without convection, the
+    /// gradient corrections (non-orthogonal and skewness parts) and the
+    /// transposed stress. This is the implicit part of the IMEX step (step
+    /// 37, [`crate::rk`]); everything else of the operator stays explicit,
+    /// so that no term made of the gradients of the stage's start carries
+    /// an implicit weight (that would make the step first order on graded
+    /// meshes).
+    pub(crate) fn momentum_assembly_faces_diffusion(&mut self, conv: Buf) -> Result<()> {
+        self.momentum_faces(conv, true)
+    }
+
     /// The momentum face coefficients of the current fields convected by
     /// `conv` into `w.cp`, `w.cn`, `w.bf`.
     pub(crate) fn momentum_assembly_faces(&mut self, conv: Buf) -> Result<()> {
+        self.momentum_faces(conv, false)
+    }
+
+    /// The face coefficients of [`Self::momentum_assembly_faces`], or with
+    /// `compact` those of [`Self::momentum_assembly_faces_diffusion`].
+    fn momentum_faces(&mut self, conv: Buf, compact: bool) -> Result<()> {
         let face_central = self.face_central()?;
         let s = &self.settings;
         let (f, w) = (self.f, self.w);
@@ -3335,11 +3366,20 @@ impl Flow {
             } else {
                 s.momentum.central_bounding
             },
-            nonorth: if s.nonorth_correction { 1.0 } else { 0.0 },
-            convection: if self.phys.convection { 1.0 } else { 0.0 },
+            nonorth: if s.nonorth_correction && !compact {
+                1.0
+            } else {
+                0.0
+            },
+            convection: if self.phys.convection && !compact {
+                1.0
+            } else {
+                0.0
+            },
             // the variable density (stage 7c): the full stress μ (∇u +
             // ∇uᵀ − ⅔ (∇·u) I), the transposed part with ⅔ of the trace
-            transposed: if self.turbulence.is_some() || self.density.is_some() || self.les.is_some()
+            transposed: if !compact
+                && (self.turbulence.is_some() || self.density.is_some() || self.les.is_some())
             {
                 1.0
             } else {
@@ -3356,6 +3396,9 @@ impl Flow {
             cn: w.cn,
             bf: w.bf,
         })?;
+        if compact {
+            return Ok(());
+        }
         if let Some(t) = self.turbulence.as_ref() {
             t.add_explicit_stress(&mut *self.dev, f.grad_u, f.u, f.ub, w.bf)?;
         }

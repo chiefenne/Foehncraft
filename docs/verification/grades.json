@@ -321,8 +321,24 @@
    ],
    "gaps": [
     "with rhie_chow = \"transient\" the pressure smoothing scales with dt, so quantities like the kinetic energy of a vortex converge at first order in dt for every scheme; the third order holds for the time step itself (shown without pressure)",
-    "time-dependent boundary values are those of the end of the step in all stages; no restart check of an rk3 run yet; no IMEX variant (implicit diffusion) for wall-resolved meshes; laminar and LES only, not with RANS, multiphase or variable density",
-    "no adaptive step from the diffusion number; GPU not measured"
+    "time-dependent boundary values are those of the end of the step in all stages; no restart check of an rk3 run yet; laminar and LES only, not with RANS, multiphase or variable density",
+    "no adaptive step from the diffusion number (rk3-imex removes that limit); GPU not measured"
+   ],
+   "range": {}
+  },
+  {
+   "id": "time.rk3-imex",
+   "title": "IMEX Runge–Kutta 3: explicit convection, implicit diffusion (LES7)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "one PISO corrector diverges on the stiff wall cells of the start-up channel (Crank–Nicolson does the same); keep correctors = 2",
+    "with rhie_chow = \"transient\" the pressure smoothing scales with dt, as for every scheme; the old flux deviation decays with D^s = D^s_op + D, so a converged state carries a Rhie–Chow coefficient that grows with dt in stiff cells",
+    "no wall-resolved channel LES measured against rk3 or Crank–Nicolson yet; not checked on ranks or the GPU; no restart check; laminar and LES only",
+    "`les_imex_channel_startup` has no run in the verification manual or in CI",
+    "`les_imex_channel_startup` has no run in the verification manual or in CI"
    ],
    "range": {}
   },

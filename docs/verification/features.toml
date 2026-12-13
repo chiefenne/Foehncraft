@@ -443,8 +443,27 @@ evidence = [
 ]
 gaps = [
   "with rhie_chow = \"transient\" the pressure smoothing scales with dt, so quantities like the kinetic energy of a vortex converge at first order in dt for every scheme; the third order holds for the time step itself (shown without pressure)",
-  "time-dependent boundary values are those of the end of the step in all stages; no restart check of an rk3 run yet; no IMEX variant (implicit diffusion) for wall-resolved meshes; laminar and LES only, not with RANS, multiphase or variable density",
-  "no adaptive step from the diffusion number; GPU not measured",
+  "time-dependent boundary values are those of the end of the step in all stages; no restart check of an rk3 run yet; laminar and LES only, not with RANS, multiphase or variable density",
+  "no adaptive step from the diffusion number (rk3-imex removes that limit); GPU not measured",
+]
+
+[[feature]]
+id = "time.rk3-imex"
+area = "Time stepping"
+title = "IMEX Runge–Kutta 3: explicit convection, implicit diffusion (LES7)"
+switch = 'time.scheme = "rk3-imex"'
+decisions = ["D483"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/rk.rs::the_imex_tables_are_those_of_the_low_storage_scheme", what = "the explicit table meets the third-order conditions, the implicit one sum b = 1 and sum b c = 1/2, both have the stage times c, and the low-storage form of Spalart, Moser & Rogers (1991) gives the same tables" },
+  { kind = "exact", case = "les_imex_channel_startup", what = "suddenly forced plane channel, first cell 0.0048 high: rk3-imex at dt 0.4 to 0.05 (250 to 31 times the explicit diffusion limit; rk3 runs at dt 0.0015 and diverges at 0.0017) within 0.08 % of the analytic Fourier series at t = 20 (the spatial error), order 2.0 in dt against dt 0.00625; tools/check/les_imex.py", doc = "docs/gallery/les.md#les-imex" },
+  { kind = "exact", run = "advected shear wave of tools/check/les_imex.py, 32 x 32 periodic, dt 0.2 to 0.00625", what = "advected decaying shear wave (no pressure, nu k/U = 0.01): order 3.0 for dt 0.2 to 0.025, the order of the explicit convection", doc = "docs/gallery/les.md#les-imex" },
+  { kind = "reference-data", case = "les_taylor_green_rk3", what = "Taylor–Green vortex Re 1600, 32^3, sigma model: kinetic energy at t = 2 within 0.01 % of rk3 at the same step", doc = "docs/gallery/les.md#les-imex" },
+  { kind = "contract", property = "diagnostics", case = "les_imex_channel_startup", what = "rk3-imex with a RANS model and the other refusals of rk3 is refused (LES003)", doc = "docs/cases/flow-keys.md" },
+]
+gaps = [
+  "one PISO corrector diverges on the stiff wall cells of the start-up channel (Crank–Nicolson does the same); keep correctors = 2",
+  "with rhie_chow = \"transient\" the pressure smoothing scales with dt, as for every scheme; the old flux deviation decays with D^s = D^s_op + D, so a converged state carries a Rhie–Chow coefficient that grows with dt in stiff cells",
+  "no wall-resolved channel LES measured against rk3 or Crank–Nicolson yet; not checked on ranks or the GPU; no restart check; laminar and LES only",
 ]
 
 [[feature]]

@@ -43,7 +43,9 @@ periodic meshes on ranks (the decomposition, all models), a GPU run.
 **LES7 implemented 2026-12-13**: `[time] scheme = "rk3"`, the explicit
 third-order SSP Runge–Kutta step with a projection per stage, measured
 against Crank–Nicolson ([gallery 479g](../gallery/les.md#les-time)); the
-IMEX variant is open. **LES8 in part, 2026-12-13**: the thermal-mixing
+IMEX variant `scheme = "rk3-imex"` (explicit convection, implicit compact
+diffusion, Spalart, Moser & Rogers 1991) followed the same day
+([gallery 479l](../gallery/les.md#les-imex)). **LES8 in part, 2026-12-13**: the thermal-mixing
 T-junction ([gallery 479h](../gallery/les.md#les-tjunction)); the jet show
 case is open. **D174 implemented 2026-12-13**: the per-face blending field
 (`[solver.momentum] blending`: `constant`, `mesh-quality`, `wiggle`,
