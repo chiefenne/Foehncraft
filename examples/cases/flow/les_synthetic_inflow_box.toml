@@ -1,0 +1,88 @@
+# Synthetic turbulence at a velocity inlet (step 37, stage LES4, D485):
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_synthetic_inflow_box.toml
+#
+# A box 4 × 1 × 1 with periodic sides, U = 1 at xmin and a pressure outlet
+# at xmax. `[[synthetic_inflow]]` lays fluctuations with the Reynolds
+# stresses uu = vv = ww = 0.01 (10 % turbulence intensity) and the eddy
+# size σ = 0.15 on the inlet faces: the divergence-free eddies (curl of a
+# vector potential) by default, `method = "sem"` for the synthetic-eddy
+# method of Jarrin et al. (2006). The σ subgrid model carries the decay of
+# the turbulence along the box. The statistics average over the planes
+# x = const (`homogeneous = ["y", "z"]`): statistics_profile.csv gives
+# ⟨u'u'⟩(x), which starts at the set 0.01 and decays downstream.
+# 64 × 16 × 16 cells, 400 steps, a few minutes on 4 cores.
+# `tools/check/les_inflow.py` compares the two methods.
+
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [0.0, 0.0, 0.0]
+upper = [4.0, 1.0, 1.0]
+cells = [64, 16, 16]
+
+[fluid]
+density = 1.0
+viscosity = 1.0e-4
+operating_pressure = 100000.0
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 100000.0
+[boundary.ymin]
+type = "periodic"
+partner = "ymax"
+[boundary.ymax]
+type = "periodic"
+[boundary.zmin]
+type = "periodic"
+partner = "zmax"
+[boundary.zmax]
+type = "periodic"
+
+[[synthetic_inflow]]
+boundary = "xmin"
+reynolds_stress = [0.01, 0.01, 0.01, 0.0, 0.0, 0.0]
+length_scale = 0.15
+
+[initial]
+velocity = [1.0, 0.0, 0.0]
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+correctors = 2
+rhie_chow = "transient"
+
+[solver.pressure]
+tolerance = 1e-7
+
+[solver.momentum]
+tolerance = 1e-8
+scheme = "central"
+kinetic_energy_preserving = true
+
+[les]
+model = "sigma"
+
+[time]
+scheme = "crank-nicolson"
+time_step = 0.02
+end_time = 8.0
+
+[balance]
+every = 25
+
+[output]
+vtkhdf = true
+wall_csv = false
+derived = ["q-criterion", "vorticity"]
+
+[output.statistics]
+start = 4.0
+homogeneous = ["y", "z"]

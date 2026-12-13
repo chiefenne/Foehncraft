@@ -979,6 +979,10 @@ pub struct FlowCase {
     /// LES1): `[les]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub les: Option<crate::les::LesSection>,
+    /// Synthetic turbulence at velocity inlets (step 37, LES4):
+    /// `[[synthetic_inflow]]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub synthetic_inflow: Vec<crate::synthetic::SyntheticSection>,
     /// The energy equation of the fluid (stage 7a1): `[energy]`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub energy: Option<crate::energy::EnergySection>,
@@ -1295,6 +1299,7 @@ impl FlowCase {
             circuits: _,
             bed: _,
             les: _,
+            synthetic_inflow: _,
         } = from;
         self.notes = notes.clone();
         self.boundary_scalar = boundary_scalar.clone();
@@ -1679,6 +1684,7 @@ impl FlowCase {
         crate::water_walls::validate(self)?;
         crate::bed::validate(self)?;
         crate::les::validate(self)?;
+        crate::synthetic::validate(self)?;
         let (scalars, boundary_scalar) = crate::species::scalar_sections(self)?;
         crate::scalar::validate(
             &scalars,

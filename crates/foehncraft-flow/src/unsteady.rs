@@ -1763,6 +1763,18 @@ fn run_one<F: FnMut(&str)>(
         sl.install(&mut fl, &mut tr, on.as_ref())?;
     }
     let mut af = AnalyticFaces::new(&case, smesh, &ub0);
+    // synthetic turbulence at velocity inlets (step 37, LES4)
+    let analytic_moves = !af.faces.is_empty()
+        && case
+            .analytic_at(time0.start_time)
+            .is_some_and(|a| a.is_transient());
+    let mut sy =
+        crate::synthetic::Faces::new(&case, smesh, sgeo, &ub0, tv.boundary || analytic_moves)?;
+    if let Some(sy) = &sy {
+        for (b, n) in sy.eddies() {
+            lg.line(&format!("synthetic inflow `{b}`: {n} eddies"));
+        }
+    }
     let mut dt = acc.as_ref().map_or(dt0, |a| a.dt);
     let mut restart_from = acc.as_mut().and_then(|a| a.restart_from.take());
     let mut start_values = acc
@@ -1818,6 +1830,9 @@ fn run_one<F: FnMut(&str)>(
         };
         af.update(&case, smesh, sgeo, &mut fl, clock.time)?;
         tv.update(&case, smesh, sgeo, &mut fl, clock.time)?;
+        if let Some(sy) = sy.as_mut() {
+            sy.update(&mut fl, clock.time)?;
+        }
         let repair = fl.finish_hand_over(&mut tr, &r, grid, repair_dt, &outflow, &boundary_flow)?;
         fl.iteration = r.iteration;
         if time0.adaptive {
@@ -1959,6 +1974,9 @@ fn run_one<F: FnMut(&str)>(
             fl.compressible_restore(r.all_speed.as_ref(), r.amg_setups, path, true)?;
             af.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
             tv.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
+            if let Some(sy) = sy.as_mut() {
+                sy.update(&mut fl, time0.start_time)?;
+            }
             tr.start(&mut fl)?;
             lg.note(&format!(
                 "start from the steady solution of {} (iteration {}) at t = {:.6e} s",
@@ -2035,6 +2053,9 @@ fn run_one<F: FnMut(&str)>(
         }
         af.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
         tv.update(&case, smesh, sgeo, &mut fl, time0.start_time)?;
+        if let Some(sy) = sy.as_mut() {
+            sy.update(&mut fl, time0.start_time)?;
+        }
         match &on {
             // computed on the whole mesh, each rank its cells (W5)
             Some(o) => {
@@ -2978,6 +2999,9 @@ fn run_one<F: FnMut(&str)>(
         let stepped = loop {
             af.update(&case, smesh, sgeo, &mut fl, t0 + h)?;
             tv.update(&case, smesh, sgeo, &mut fl, t0 + h)?;
+            if let Some(sy) = sy.as_mut() {
+                sy.update(&mut fl, t0 + h)?;
+            }
             fl.keep_valid()?;
             if let Some(fg) = fog.as_mut() {
                 fg.react(&mut fl, h, t0 + h)?;
@@ -3038,6 +3062,9 @@ fn run_one<F: FnMut(&str)>(
                 ));
                 af.update(&case, smesh, sgeo, &mut fl, t0)?;
                 tv.update(&case, smesh, sgeo, &mut fl, t0)?;
+                if let Some(sy) = sy.as_mut() {
+                    sy.update(&mut fl, t0)?;
+                }
                 tr.reject(&mut fl)?;
                 h = hn;
                 continue;
