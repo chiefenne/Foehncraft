@@ -128,12 +128,14 @@ jobs:
           linux='{"os":"ubuntu-latest","set":"linux-1"},{"os":"ubuntu-latest","set":"linux-2"},{"os":"ubuntu-latest","set":"linux-3"}'
           long='{"os":"ubuntu-latest","set":"long"}'
           quick='{"os":"macos-latest","set":"quick"},{"os":"windows-latest","set":"quick"}'
+          # macOS long-running jobs are skipped altogether (owner, 12-13):
+          # no macOS test, MPI or debug jobs; macOS keeps only its quick cases
           if [ "$EVENT" = "pull_request" ] && [ "$LABEL_FULL" != "true" ]; then
             tier=pr; profile=ci; gate=true; debug=false; warm=false
             debug_os='[]'
             if [ "$PLATFORM" = "true" ]; then
-              test_os='["ubuntu-latest","macos-latest","windows-latest"]'
-              mpi_os='["ubuntu-latest","macos-latest"]'
+              test_os='["ubuntu-latest","windows-latest"]'
+              mpi_os='["ubuntu-latest"]'
               cases="[$linux,$quick]"
             else
               test_os='["ubuntu-latest"]'
@@ -146,14 +148,14 @@ jobs:
             # when the dependencies changed
             tier=main; profile=ci; gate=false; debug=true; warm=$DEPS
             debug_os='["ubuntu-latest"]'
-            test_os='["ubuntu-latest","macos-latest","windows-latest"]'
-            mpi_os='["macos-latest"]'
+            test_os='["ubuntu-latest","windows-latest"]'
+            mpi_os='["ubuntu-latest"]'
             cases="[$long,$quick]"
           else
             tier=full; profile=release; gate=true; debug=true; warm=true
-            debug_os='["ubuntu-latest","macos-latest","windows-latest"]'
-            test_os='["ubuntu-latest","macos-latest","windows-latest"]'
-            mpi_os='["ubuntu-latest","macos-latest"]'
+            debug_os='["ubuntu-latest","windows-latest"]'
+            test_os='["ubuntu-latest","windows-latest"]'
+            mpi_os='["ubuntu-latest"]'
             cases="[$linux,$long,$quick]"
           fi
           full=false; [ "$tier" = "full" ] && full=true
