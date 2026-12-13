@@ -51,11 +51,12 @@ refused (POR002): the Rhie–Chow factor of the solver is one number per
 cell and cannot hold the tensor, and a turned honeycomb stalls; a tensor
 factor is follow-up work. Channels across the main flow (a block that
 closes the channel) converge slowly. No scalars or turbulence in porous cases
-(POR002; energy came with [275](#porous-two-temperatures)), one process, CPU only. The kinetic-energy ledger does not book the
-closes the channel) converge slowly. No energy, scalars or turbulence in
-porous cases yet (POR002; the two temperatures of gas and solid are stage
-PM2), one process, CPU only. The kinetic-energy ledger does not book the
-work of the porous sink.
+(POR002; energy came with [275](#porous-two-temperatures)), one process. The
+GPU backend accepts porous flow without the energy equation and regions of
+one temperature (stage HP9 of the heat pipes, its GPU check passed on a
+Colab GPU); a
+matrix with a temperature of its own runs on the CPU only (PM5). The
+kinetic-energy ledger does not book the work of the porous sink.
 
 **What is checked.** The exact drop of a filled duct, along and across the
 channels of a direction-dependent matrix (to 10⁻⁸), the order of the drop

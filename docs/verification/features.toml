@@ -1260,15 +1260,19 @@ evidence = [
   { kind = "consistency", case = "heat_pipe_flat_3d_tilted", test = "crates/foehncraft-flow/tests/heat_pipe.rs::tilted_heat_pipe_lifts_the_water_against_gravity", what = "HP6: the 3D pipe tilted by 30 degrees with the chips up: the hydrostatic head along the wick surface within 1 % of (rho_l - rho_v) g.dx by hand (869 Pa), the capillary use rises by it within 5 %, the capillary limit within 5 % of the 1D estimate Q (2 sigma/r - head) / dp_friction of the flat pipe; with the chips down the limit rises; a wick of 2 sigma/r below the head gives a capillary limit of 0 and CHT005", doc = "docs/gallery/energy.md#heat-pipe-tilt" },
   { kind = "exact", test = "crates/foehncraft-flow/tests/heat_pipe.rs::capillary_scale_of_friction_and_head", what = "HP6: the load factor of the capillary limit with a head that does not scale, on hand-made face values (along, against, above the limit, no friction)" },
   { kind = "consistency", case = "heat_pipe_flat_3d_dryout", test = "crates/foehncraft-flow/tests/heat_pipe.rs::wick_dries_out_where_it_cannot_hold_the_liquid", what = "HP7: the 3D pipe at 60 degrees with the chips up and 100 um pores (classic capillary limit 0 W) with and without dry-out: 22.5 % of the wick surface dry (test: 15 to 35 %), saturation down to 0.03, heat in equal to heat out within 1e-3, more than 99 % latent, the evaporator 24 K hotter (test: more than 10 K) and the condenser within 0.5 K, R_th 1.85 against 0.63 K/W, CHT005 says the wick drains; below the capillary limit the wick stays full (dry share 0, saturation 1)", doc = "docs/gallery/energy.md#heat-pipe-dryout" },
+  { kind = "consistency", case = "heat_pipe_flat_3d_boiling", test = "crates/foehncraft-flow/tests/heat_pipe.rs::boiling_limit_from_the_wall_superheat", what = "HP8: the boiling limit of the 3D pipe decided under the GPU on the wall of the powder; 2 sigma/r_n within 1 % of 0.524 MPa (sigma of water by IAPWS 1994; check script exact), the nucleation superheat T_sat(p_l + 2 sigma/r_n) - T0 against IAPWS-IF97 by hand to 1e-9 K (check script), the limit equal to the load times the ratio of the two superheats; 159 W with 0.254 um nuclei, 19.4 W with 10 um (case), below the load with 20 um (test: nucleation use above 1, limiting boiling, CHT006, the same wall superheat to 1e-9)", doc = "docs/gallery/energy.md#heat-pipe-boiling" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/heat_pipe.rs::heat_pipe_is_not_refused_on_the_gpu", what = "HP9: the slab heat pipe on the cuda backend passes the case checks (a build without the feature refuses at the device, not with POR002); a store with a matrix of its own temperature stays POR002" },
   { kind = "consistency", test = "crates/foehncraft-flow/tests/heat_pipe.rs::dry_out_keys_are_checked", what = "HP7: dry_out without pore_radius, residual_saturation 1, pore_size_index 0, saturation_relaxation 0 and permeability_floor 0 are refused before the run" },
 ]
 gaps = [
   "no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh",
   "HP7 dry-out: one Brooks-Corey curve with textbook lambda = 2, not a measured p_c(s) of a screen or powder; the wick conductivity does not fall when it drains; no hysteresis between draining and wetting; steady only (the time to dry out is not resolved); the permeability floor shows in a strongly dried pipe (60 degrees: mean evaporator 88.5 / 90.8 / 92.2 C at floors 1e-3 / 1e-4 / 1e-5); a pipe whose evaporator dries completely converges slowly (90 degrees: not converged in 4000 iterations); no measured dry-out",
-  "steady and laminar only, no restart, CPU, one process",
+  "steady and laminar only, no restart, one process",
+  "HP9 GPU: tools/check/heat_pipe_gpu.py --gpu passed on a Colab GPU (maintainer's report, 2026-12-13), but its CPU-GPU differences and run times were not kept: no recorded numbers, no speed-up; the porous and interface rows go through host vectors once per outer iteration (a transfer per iteration, no device kernels)",
   "HP6: one reference density per closed part, the volume mean at the start; the head of a tilted pipe is checked against a hand calculation, not against a measured pipe at several tilts; the capillary limit with gravity assumes a head that does not change with the load and pressure drops that scale with it",
   "the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop",
-  "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick",
+  "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas; boiling in the wick is a limit (HP8), not modelled",
+  "HP8 boiling limit: one nucleation radius for the whole wall (no cavity size distribution, no wetting angle), the wall superheat taken to grow in proportion to the load, the liquid pressure at the face as at the run's load; no measured boiling limit",
   "HP4: the sonic and entrainment limits are one-dimensional correlations (Levy, Cotter); the capillary and viscous limits assume pressure drops that scale with the load (Darcy liquid, laminar vapour); the 3D box pipe diverges with the cooling air at 270 K or colder (saturation below about 25 °C), not investigated",
 ]
 
@@ -3053,7 +3057,7 @@ gaps = [
   "axes turned against the mesh axes are refused: the scalar Rhie-Chow factor cannot hold the tensor (a tensor factor is follow-up work)",
   "channels across the main flow (a block that closes the channel) converge slowly",
   "the drop at a jump of the resistance is second order, not exact (the pressure gradient sees the jump over one cell)",
-  "no scalars or turbulence in porous regions; one process, CPU only",
+  "no scalars or turbulence in porous regions; one process; the GPU backend since heat pipe stage HP9 (the sink added on the host once per outer iteration; the GPU check passed on a Colab GPU, numbers not kept)",
   "the kinetic-energy ledger does not book the work of the porous sink",
   "no measured reference case (a packed bed with the Ergun law, a honeycomb with a measured drop)",
 ]
@@ -4886,9 +4890,80 @@ evidence = [
 ]
 gaps = [
   "no measured fog on nuclei (droplet numbers, sizes, visibility of a plume) compared yet",
-  "activation and nucleation see the cell-mean saturation, not its turbulent fluctuations (fog track C7)",
+  "without [fog.turbulence] activation and nucleation see the cell-mean saturation; with it the PDF of the mixture fraction (fog.turbulence, C7)",
   "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets; no coagulation or deposition (C8)",
   "the moments keep the soft sink of 390d (f/dt), so an evaporating fog leaves a small remnant per step; an exact sink re-nucleated the quench duct (EQMOM or a positivity-preserving transport of the moments would cure both)",
+]
+
+[[feature]]
+id = "fog.turbulence"
+area = "Multiphase"
+title = "Fog in turbulent mixing: nucleation and activation over a presumed beta-PDF of the mixture fraction (C7, D488)"
+switch = "[fog.turbulence] model, stream, ambient, variance, points, diffusivity, initial"
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/beta_pdf.rs::ln_gamma_meets_its_table", what = "ln Gamma meets its table to 1e-12 (1, 2, 1/2, 5, 10.5, 0.1)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/beta_pdf.rs::incomplete_beta_meets_its_closed_forms", what = "the incomplete beta function meets I_x(1,1) = x, I_x(a,1) = x^a, I_x(1,b) = 1 - (1-x)^b and its symmetry to 1e-13, also for a narrow PDF (a = b = 2e4)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/beta_pdf.rs::the_quadrature_keeps_mass_mean_and_nearly_the_variance", what = "the binned quadrature keeps the mass to 1e-12 and the mean to 1e-10, at least 95 % of the variance, all points in [0, 1]" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/beta_pdf.rs::the_quadrature_has_its_limits", what = "no variance or a mean at the edge gives one point at the mean, full segregation the two deltas of the streams" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/beta_pdf.rs::a_sharp_peak_is_integrated_like_by_a_fine_quadrature", what = "a peak of width 0.02 (a nucleation rate on the mixing line) integrated with 32 bins within 5 % and 128 bins within 1 % of a direct integral on 20000 intervals" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::the_points_of_the_pdf_lie_on_the_mixing_line", what = "a cell on the mixing line of the streams: each point of its PDF is the adiabatic mixture at its mixture fraction (temperature to 1e-6 K, vapour to 1e-12), the weights sum to 1 and keep the mean vapour; no variance, no PDF" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::the_pdf_nucleates_on_the_flank_and_less_at_the_peak", what = "at the peak of the rate on the mixing line the PDF nucleates less than the cell mean; on the flank, where the cell mean is too warm to nucleate, it nucleates more than 1e3 times the cell mean" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::a_closed_cell_on_the_pdf_settles_at_saturation_with_more_droplets", what = "a closed cell at a third of jet fluid, half segregated, five steps of 1 ms: with the PDF and with the cell mean it settles at S = 0.9 to 1.1 within 3 K of the same temperature and never hotter (growth averaged over the PDF had overheated it by 56 K), the PDF nucleates more than 100 times the droplets" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::the_beta_pdf_fog_mixes_two_streams_with_closed_books", what = "a turbulent duct of hot humid and cold air, algebraic and transported variance: the mixing layer integrates over the PDF, nucleates and makes fog, the first law of the run closes to 2e-4" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_reader_refuses_a_broken_fog_turbulence_table", what = "broken [fog.turbulence] tables are refused (FOG001): laminar, no or unknown stream boundaries, streams without a constant state, equal streams, points or initial out of range" },
+  { kind = "consistency", case = "fog_pdf_plume", what = "the humid plume of 390d with the beta-PDF: nucleation keeps going in the mixing layer where the cell mean stops after the first steps", doc = "docs/gallery/fog.md#fog-turbulence" },
+]
+gaps = [
+  "no measured fog in turbulent mixing compared yet (droplet numbers and sizes of a plume)",
+  "the droplets grow and evaporate at the cell mean, not in their pockets (no conditional moments); growth averaged over the PDF with droplets uncorrelated with the mixture fraction overheated cells and was dropped",
+  "the droplets of the pockets are kept only where the critical radius of the cell mean is below 0.1 um (S above about 1.01): a fogged cell near saturation nucleates no more, as with the cell mean",
+  "two streams only (one mixture fraction); the conditional states lie on the mixing line through the cell mean, so heat losses and the latent heat shift the whole line",
+  "RANS only (SST, k-epsilon and the like); with LES the sub-grid variance would replace the algebraic one",
+]
+
+[[feature]]
+id = "fog.optics"
+area = "Multiphase"
+title = "Fog optics and the fog in the thermal radiation: Lorenz-Mie table of water, visibility, droplets that absorb and scatter (C9, D497)"
+switch = "[fog.optics] model, table, radiation, scattering, clear_visibility; derived field fog-optics; tool radiation.mie"
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-radiation/src/mie.rs::against_an_independent_code", what = "Q_ext, Q_sca and g of six spheres (x = 1 to 100, real and absorbing indices) meet an independent implementation of the Mie series (miepython 3.4.0) to 1e-6" },
+  { kind = "exact", test = "crates/foehncraft-radiation/src/mie.rs::rayleigh_limit_and_energy", what = "a small sphere meets the Rayleigh laws of absorption and scattering to 1e-3; Q_ext = Q_sca + Q_abs" },
+  { kind = "exact", test = "crates/foehncraft-radiation/src/mie.rs::large_spheres_extinguish_twice_their_area", what = "large spheres approach Q_ext = 2 from above within 2.5 x^(-2/3) (the edge term)" },
+  { kind = "consistency", test = "crates/foehncraft-radiation/src/mie.rs::water_index_interpolates_the_table", what = "the refractive index of water meets the rows of Hale and Querry 1973 and interpolates between them" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::optics_of_a_monodisperse_fog", what = "a monodisperse fog of 1e8 droplets/m3 at 5 um: Sauter diameter exact, green Q_ext near 2, Planck-mean Q_abs, Q_sca and g in their bands, the geometric limits, the cloud scaled with the fog liquid, no fog no cloud" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::fog_droplets_absorb_and_scatter_thermal_radiation", what = "a fog box beside a wall at 400 K: the droplets absorb and scatter, the fog takes net power from the radiation, the ledger closes; with radiation = false the gas is transparent" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_reader_refuses_broken_fog_optics", what = "broken [fog.optics] tables are refused (FOG001): a table with the geometric model, a missing table, a clear-air visibility of 0" },
+  { kind = "consistency", case = "fog_optics_duct", what = "the quench duct under a ceiling at 200 C: the fog absorbs (kappa up to 1.8 1/m, visibility down to 17 cm) and shields the floor by 12 % against the transparent fog", doc = "docs/gallery/fog.md#fog-optics" },
+]
+gaps = [
+  "no measured fog visibility or infrared transmission compared yet",
+  "grey droplets: Planck means at the cell temperature, not spectral properties per grey gas or band of a non-grey gas model",
+  "the Henyey-Greenstein phase function with the Mie asymmetry factor, not the Mie phase function",
+  "the number of droplets is scaled to the conserved liquid because the QMOM moments of fog-front cells drift from it (up to 200 times); the sizes still come from the drifted moments",
+  "water only by default (other liquids through a table of the tool radiation.mie); the droplets of spray parcels do not radiate",
+]
+
+[[feature]]
+id = "radiation.scattering"
+area = "Radiation"
+title = "Scattering particles in the Monte Carlo radiation: Henyey-Greenstein, absorption added to every grey gas (C9, D497)"
+switch = "radiation Domain::with_particles (from [fog.optics])"
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-radiation/tests/scattering.rs::scattering_slab_against_the_exact_solution", what = "plane slab between black walls with isotropic scattering, seven cases (purely scattering up to optical thickness 4, absorbing, emitting) against the exact integral-equation solution, within three standard deviations" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/radiation.rs::henyey_greenstein_has_its_mean_cosine", what = "the sampled Henyey-Greenstein directions have the mean cosine g (to 2e-3) and stay unit vectors; g = 0 is isotropic" },
+  { kind = "consistency", test = "crates/foehncraft-radiation/tests/scattering.rs::forward_scattering_transmits_more", what = "forward scattering (g = 0.8) transmits more than isotropic and within 8 % of the isotropic slab of sigma (1 - g)" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-radiation/tests/scattering.rs::scattering_on_ranks_is_bitwise_one_rank", what = "a scattering slab on 2, 3 and 4 ranks gives the bits of one rank" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-radiation/tests/scattering.rs::a_cloud_without_scattering_is_the_old_call", what = "a cloud that only absorbs gives the bits of the same absorption in the gas; no particles, the old call" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-radiation/tests/scattering.rs::a_device_refuses_scattering", what = "a GPU device refuses a scattering cloud with an error instead of ignoring the scattering" },
+]
+gaps = [
+  "CPU threads only: the GPU bundle transport does not scatter yet",
+  "grey particles: one absorption and scattering coefficient per cell for all grey gases",
+  "anisotropic scattering checked against the scaled isotropic slab only (no exact anisotropic reference)",
 ]
 
 [[feature]]

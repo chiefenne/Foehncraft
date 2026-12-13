@@ -26,7 +26,7 @@ const QUANTA: f64 = 4_503_599_627_370_496.0;
 
 /// Numbers after the walk in a hand-over record: w, w0, emitter, index,
 /// event, batch.
-const PAYLOAD: usize = 6;
+const PAYLOAD: usize = 7;
 
 /// The radiation condition of one boundary.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -231,6 +231,24 @@ pub struct Domain<'a> {
     max_steps: u32,
     /// The device that moves the bundles, if not the CPU threads.
     device: Option<Mutex<Box<dyn Transport + 'a>>>,
+    /// A particle cloud in the medium (C9): its absorption joins the gas's
+    /// in every call, its scattering moves the bundles.
+    particles: Option<Particles<'a>>,
+}
+
+/// A cloud of particles in the radiating medium (fog track C9, D497): per
+/// own cell its absorption coefficient, which adds to that of the gas of
+/// every call (it emits at the cell's temperature with it), its scattering
+/// coefficient and the asymmetry factor of its Henyey–Greenstein phase
+/// function ([`crate::mie`] makes them from droplet sizes).
+#[derive(Debug, Clone, Copy)]
+pub struct Particles<'a> {
+    /// Absorption coefficient (1/m) per own cell.
+    pub absorption: &'a [f64],
+    /// Scattering coefficient (1/m) per own cell.
+    pub scattering: &'a [f64],
+    /// Asymmetry factor g per own cell (empty: isotropic).
+    pub asymmetry: &'a [f64],
 }
 
 /// Where bundles start: the tetrahedra of the cells and the fan triangles
@@ -379,7 +397,50 @@ impl<'a> Domain<'a> {
             boundary,
             max_steps: step_limit(n_global),
             device: None,
+            particles: None,
         }
+    }
+
+    /// The particle cloud `p` in the medium of every call (C9). Scattering
+    /// runs on the CPU threads only: a device refuses a cloud that scatters.
+    pub fn with_particles(mut self, p: Particles<'a>) -> Self {
+        let n = self.mesh.n_cells;
+        assert_eq!(
+            p.absorption.len(),
+            n,
+            "one particle absorption per own cell"
+        );
+        assert_eq!(
+            p.scattering.len(),
+            n,
+            "one particle scattering per own cell"
+        );
+        assert!(
+            p.asymmetry.is_empty() || p.asymmetry.len() == n,
+            "one asymmetry factor per own cell, or none"
+        );
+        self.particles = Some(p);
+        self
+    }
+
+    /// The absorption coefficient of the gas `kappa` with that of the
+    /// particles.
+    pub(crate) fn with_cloud<'k>(&self, kappa: &'k [f64]) -> std::borrow::Cow<'k, [f64]> {
+        match &self.particles {
+            Some(p) => kappa
+                .iter()
+                .zip(p.absorption)
+                .map(|(k, a)| k + a)
+                .collect::<Vec<f64>>()
+                .into(),
+            None => kappa.into(),
+        }
+    }
+
+    /// Whether the particles of the medium scatter.
+    fn scatters(&self) -> bool {
+        self.particles
+            .is_some_and(|p| p.scattering.iter().any(|&s| s > 0.0))
     }
 
     /// Moves the bundles on `device` instead of the CPU threads (D259):
@@ -474,6 +535,13 @@ impl<'a> Domain<'a> {
         assert_eq!(kappa.len(), nc, "one absorption coefficient per own cell");
         assert_eq!(walls.len(), nb, "one wall per boundary face");
         assert!(s.batches >= 2, "at least two batches");
+        anyhow::ensure!(
+            self.device.is_none() || !self.scatters(),
+            "scattering particles (fog, C9) run on the CPU threads: the GPU path of the radiation \
+             does not scatter yet"
+        );
+        let kappa = self.with_cloud(kappa);
+        let kappa: &[f64] = &kappa;
         let comm = self.comm();
         let first = mesh.n_interior_faces();
         let Some(Setup {
@@ -559,6 +627,7 @@ impl<'a> Domain<'a> {
                         f64::from(x.index),
                         f64::from(x.event),
                         f64::from(x.batch),
+                        x.depth,
                     ];
                     hand.pack(&x.walk, &payload, &mut outbox);
                 }
@@ -574,6 +643,7 @@ impl<'a> Domain<'a> {
                         index: p[3] as u32,
                         event: p[4] as u32,
                         batch: p[5] as u32,
+                        depth: p[6],
                     })
                     .collect();
                 queue = arrived
@@ -655,6 +725,8 @@ impl<'a> Domain<'a> {
     /// `temperature`) and the grey walls emit (W), summed exactly over the
     /// ranks: the total of a call.
     pub fn emitted_power(&self, temperature: &[f64], kappa: &[f64], walls: &[Wall]) -> f64 {
+        let kappa = self.with_cloud(kappa);
+        let kappa: &[f64] = &kappa;
         let first = self.mesh.n_interior_faces();
         let t4 = |t: f64| t * t * t * t;
         let mut total = ExactSum::new();
@@ -778,11 +850,17 @@ impl<'a> Domain<'a> {
         kinds: &'m [WallKind],
         emissivity: &'m [f64],
     ) -> Medium<'m> {
+        let (sigma, asymmetry): (&[f64], &[f64]) = match &self.particles {
+            Some(p) if self.scatters() => (p.scattering, p.asymmetry),
+            _ => (&[], &[]),
+        };
         Medium {
             kappa,
             wall: kinds,
             emissivity,
             normal: &self.shapes.normal,
+            sigma,
+            asymmetry,
             first_boundary: self.mesh.n_interior_faces(),
             reach: self.shapes.reach,
             max_steps: self.max_steps,
@@ -892,6 +970,7 @@ impl Shapes {
             index: k,
             event: 0,
             batch,
+            depth: -1.0,
         }
     }
 }

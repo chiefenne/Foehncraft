@@ -21,7 +21,8 @@ temperature of the vapour as an input. This step resolves the pipe:
 | Vapour | fluid region of its own, ideal gas, variable density at its own pressure | D194 (MF-B) |
 | Wick surface | phase-change interface: saturation temperature of the local pressure, mass flux from the energy jump, optional kinetic resistance | D401 |
 | Operating point | saturation level from the mass balance of the closed pipe | D401 |
-| Limits | capillary pressure against 2σ/r, later sonic, entrainment and boiling limits, dry-out | D403 |
+| Limits | capillary pressure against 2σ/r with the hydrostatic head (HP6); sonic, entrainment and viscous limits (HP4); the boiling limit from the resolved wall superheat (HP8); dry-out of the wick on its capillary pressure curve (HP7) | D403 |
+| Device | the CPU threads or one GPU (HP9): the porous terms and the rows of the interface pass through the device as host vectors once per outer iteration, the same code on every device | D401, D402 |
 
 ## 2. The phase-change interface (D401)
 
@@ -169,6 +170,32 @@ and `halpin-tsai` with a shape factor. The two-temperature model of D271
 stays for beds and stores with a finite heat transfer between gas and
 matrix.
 
+### GPU (stage HP9)
+
+A heat pipe runs on the GPU backend like any conjugate case:
+`[run] backend = "cuda"` (or `--backend cuda`, `"hip"` for AMD) with foehn
+built with the feature (`cargo build --release -p foehncraft-cli --features
+cuda`). The flow and energy solves are the device kernels; the porous
+resistance (`add_porous`), the rows of the phase-change interface, the
+saturation level, the wick saturation of HP7 and the report read the device
+fields as host vectors and write their rows back once per outer iteration,
+the same code the CPU device runs (the CPU device and the GPU share the
+kernels, `KernelFlow`). POR002 now refuses the GPU only for a porous matrix
+with a temperature of its own (the two-temperature model, stage PM5 of the
+porous plan); regions of one temperature (`effective_conductivity`) and
+porous regions without the energy equation are accepted.
+
+Run on a GPU: `python3 tools/check/heat_pipe_gpu.py --gpu` runs the five
+heat pipe cases and two porous cases on the CPU and on the GPU and compares
+every cell field (10⁻³ of its range) and the numbers of the heat pipe
+report (R_th and the limits to 10⁻³, the temperatures to 0.02 K, the dry
+share to 0.5 %). The maintainer ran it on a Colab GPU on 2026-12-13
+([`tools/notebooks/heat_pipe_gpu_colab.ipynb`](https://colab.research.google.com/github/chiefenne/Foehncraft/blob/main/tools/notebooks/heat_pipe_gpu_colab.ipynb)) and
+reported every step passed; the printed differences and run times were
+not kept, so no CPU–GPU numbers or speed-up are quoted here. The
+transfer of the porous and interface rows per outer iteration costs time on
+large meshes; device kernels for them are later work.
+
 ## 4. Outputs and limits (D403)
 
 Per interface, in the log, `flow.json` and the result summary
@@ -213,7 +240,26 @@ The limits:
   surface, Q_e = A_v h_fg √(σ ρ_v / (2 r)) with r = `pore_radius`.
 - *viscous* (Busse 1973): the vapour pressure falls to zero at the end of
   the condenser, from the resolved drop: Q_v = Q p₀ / Δp_v.
-- *boiling*: bubbles form in the wick at the heated wall (stage HP8).
+- *boiling* (stage HP8): bubbles grow in the wick at the heated wall
+  where the liquid is superheated enough for the vapour nuclei in the
+  cavities of the wall, of radius r_n (`nucleation_radius`, default
+  2.54·10⁻⁷ m; Chi 1976). Over the faces between a solid cell and a wet
+  cell of the wick (s_e ≥ 0.5, so a dry patch does not count), with the
+  face temperature T_f from the two cell temperatures and their
+  conductances and the static liquid pressure p_l of the wick cell
+  (absolute: the vapour level at the wettest face, where the meniscus is
+  flat, minus the capillary pressure, with its head), a bubble grows when
+  p_sat(T_f) − p_l reaches 2σ/r_n, that is when the wall superheat
+  T_f − T₀ reaches T_sat(p_l + 2σ/r_n) − T₀. The superheat of the wall
+  grows with the load (conduction through the wall and the wick), so
+  Q_b = Q min over the faces of (T_sat(p_l + 2σ/r_n) − T₀)/(T_f − T₀).
+  The report gives the face that decides it (`boiling`: position, wall
+  temperature, liquid pressure, 2σ/r_n, the two superheats) and the
+  largest (p_sat(T_f) − p_l)/(2σ/r_n) (`nucleation_use`). The textbook
+  limit (Chi 1976) takes the same criterion with a one-dimensional
+  conduction through a cylindrical wick and the Clausius–Clapeyron slope;
+  here the superheat comes from the resolved wall and wick, so the hot
+  spot of the chip decides, and T_sat comes from the steam tables.
 
 Above the capillary limit the run warns with CHT005 (as before; with
 dry-out it says how much of the wick surface is dry), above any other
@@ -231,16 +277,16 @@ two pressure drops are given separately.
 | Stage | Content | State |
 |---|---|---|
 | MF-B (part) | variable density per fluid | implemented 2026-12-03 |
-| HP1 | porous region of one temperature | implemented 2026-12-03 |
-| HP2 | phase-change interface, saturation level, capillary use | implemented 2026-12-03 (steady, laminar) |
+| HP1 | porous region of one temperature (`porous_equilibrium_wick_wall`) | implemented 2026-12-03 |
+| HP2 | phase-change interface, saturation level, capillary use (`heat_pipe_flat_slab`, gallery 396) | implemented 2026-12-03 (steady, laminar) |
 | HP3 | a flattened pipe in 3D with a composite wick (two wick layers), convective cooling (`heat_pipe_flat_3d`) | implemented 2026-12-03 |
+| HP4 | outputs: thermal resistance, equivalent conductivity, temperature uniformity, vapour Mach and Weber numbers, capillary, sonic, entrainment and viscous limits, the `heat_pipe` block (gallery 396f) | implemented 2026-12-13 |
 | HP5 | Engineering Gallery: a laptop heat pipe between a chip and a fin stack (gallery 396b) | implemented 2026-12-04 |
-| HP4 | outputs: thermal resistance, equivalent conductivity, temperature uniformity, vapour Mach and Weber numbers, capillary, sonic, entrainment and viscous limits, the `heat_pipe` block | implemented 2026-12-13 |
-| HP6 | gravity and tilt: a reference density per closed fluid part, the hydrostatic head in the interface temperature and the capillary balance, the capillary limit with a head that does not scale (`heat_pipe_flat_3d_tilted`) | implemented 2026-12-13 |
-| HP7 | dry-out: liquid saturation in the wick from the capillary pressure curve p_c(s) (Brooks–Corey), relative permeability (Burdine), faces that run dry stop evaporating, a dry-out front (`heat_pipe_flat_3d_dryout`) | implemented 2026-12-13 |
-| HP8 | boiling limit: the superheat of the liquid at the heated wall against the nucleation pressure 2σ/r_n, locally from the resolved fields | next (go 2026-12-13) |
-| HP9 | GPU: porous regions and the phase-change interface on the GPU backend | next (go 2026-12-13) |
-| Later | transient start-up, non-condensable gas, implicit pressure coupling, ranks | not sized yet |
+| HP6 | gravity and tilt: a reference density per closed fluid part, the hydrostatic head in the interface temperature and the capillary balance, the capillary limit with a head that does not scale (`heat_pipe_flat_3d_tilted`, gallery 396g) | implemented 2026-12-13 |
+| HP7 | dry-out: liquid saturation in the wick from the capillary pressure curve p_c(s) (Brooks–Corey), relative permeability (Burdine), faces that run dry stop evaporating, a dry-out front (`heat_pipe_flat_3d_dryout`, gallery 396h) | implemented 2026-12-13 |
+| HP8 | boiling limit: the superheat of the liquid at the heated wall against the nucleation superheat T_sat(p_l + 2σ/r_n) − T₀, locally from the resolved fields (`heat_pipe_flat_3d_boiling`, gallery 396i) | implemented 2026-12-13 |
+| HP9 | GPU: heat pipes, porous regions of one temperature and porous flow without the energy equation on the GPU backend (`[run] backend = "cuda"` or `"hip"`); a matrix with a temperature of its own stays PM5 | implemented 2026-12-13 (GPU check passed on a Colab GPU, maintainer's report; numbers not kept) |
+| Later | transient start-up, non-condensable gas, implicit pressure coupling, ranks, recorded CPU–GPU differences and run times (`tools/check/heat_pipe_gpu.py --gpu`) | not sized yet |
 
 ## 6. Checks
 
@@ -261,6 +307,17 @@ two pressure drops are given separately.
   evaporator more than 10 K hotter than with a wet wick and the condenser
   within 0.5 K; below the capillary limit the wick stays full; the five
   keys checked (`heat_pipe_flat_3d_dryout`);
+- the boiling limit of the 3D pipe: 2σ/r_n against σ(T₀) of water by
+  hand, the limit equal to the load times the ratio of the two superheats,
+  decided under the GPU on the wall of the powder; 10 µm nuclei put it
+  below the load (CHT006) with the same wall superheat
+  (`heat_pipe_flat_3d_boiling`);
+- the GPU backend (HP9): the heat pipe cases and the porous cases of one
+  temperature pass the case checks and reach the device, a two-temperature
+  store is refused with POR002, and the comparison of the GPU check passes
+  against itself with the CPU in place of the GPU
+  (`tools/check/heat_pipe_gpu.py`); with `--gpu` on a Colab GPU every
+  CPU–GPU comparison passed (maintainer, 2026-12-13; numbers not kept);
 - open: a measured pipe (wall temperatures along the pipe at several
   loads), a level sweep.
 

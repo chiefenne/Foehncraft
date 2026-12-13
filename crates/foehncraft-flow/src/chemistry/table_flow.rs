@@ -822,7 +822,7 @@ impl TableLink {
 
 /// The Green–Gauss gradient per cell of a cell field (faces linearly
 /// interpolated, boundary faces at the cell value).
-fn gradient(d: &foehncraft_fv::disc::Discretisation, phi: &[f64]) -> Vec<[f64; 3]> {
+pub(crate) fn gradient(d: &foehncraft_fv::disc::Discretisation, phi: &[f64]) -> Vec<[f64; 3]> {
     let nc = phi.len();
     let mut g = vec![[0.0; 3]; nc];
     for f in 0..d.n_faces {

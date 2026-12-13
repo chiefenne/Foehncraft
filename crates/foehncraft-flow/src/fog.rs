@@ -33,12 +33,23 @@
 //! The transported scalars are scaled so that their values are of order 1
 //! for a dense fog: φ_k = μ_k/ρ × 10⁻¹² × (10⁶)^k (numbers in 10¹² per kg,
 //! radii in µm).
+//!
+//! With `[fog.turbulence] model = "beta-pdf"` (fog track C7, D488) the fog
+//! carries the mixture fraction ξ of its two streams and its variance, and
+//! each cell's fog step averages the nucleation and the activation of
+//! nuclei over a presumed β-PDF of ξ ([`foehncraft_kernels::beta_pdf`]),
+//! with the state at each ξ on the mixing line through the cell mean
+//! (`docs/cases/flow-keys.md`, "Turbulence–nucleation interaction"). The
+//! PDF decides how many droplets form; they grow and evaporate at the
+//! cell mean (see [`pdf_sources`]). The books are kept as before: the PDF
+//! changes the rates of the step, not the way it is booked.
 
 // `!(x > 0.0)` is deliberate (a NaN is refused); the moment loops index
 // several arrays by the same counter.
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::needless_range_loop)]
 
 use anyhow::{Context, Result};
+use foehncraft_kernels::beta_pdf as bp;
 use foehncraft_kernels::evaporation::water;
 use foehncraft_kernels::nucleation as nk;
 use foehncraft_kernels::species as ks;
@@ -115,7 +126,295 @@ pub struct FogSection {
     /// homogeneous nucleation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nuclei: Vec<NucleiSection>,
+    /// The fluctuations of the turbulent mixing (`[fog.turbulence]`, fog
+    /// track C7, D488): `model = "beta-pdf"` integrates nucleation and the
+    /// activation of nuclei over a presumed β-PDF of the two-stream
+    /// mixture fraction (the droplets grow at the cell mean); without the
+    /// table (or `model = "mean"`) the fog sees the cell mean.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turbulence: Option<FogTurbulence>,
+    /// The optics of the fog (`[fog.optics]`, fog track C9, D497): the
+    /// table or limit of the droplets' efficiencies for the derived field
+    /// `fog-optics` and for the radiation. Without it: the built-in Mie
+    /// table of liquid water, and with `[radiation]` the droplets absorb
+    /// and scatter in every radiation call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub optics: Option<FogOptics>,
 }
+
+/// `[fog.optics] model`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum OpticsModel {
+    /// Lorenz–Mie efficiencies of the droplets from a table
+    /// (`foehncraft_radiation::mie`; the default).
+    #[default]
+    Mie,
+    /// The limit of large opaque droplets: Q_abs = 1, no scattering (the
+    /// diffracted light counts as unscattered), visible Q_ext = 2.
+    Geometric,
+}
+
+/// `[fog.optics]`: the optics of the fog droplets (C9, D497).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct FogOptics {
+    /// `mie` (the default) or `geometric`.
+    pub model: OpticsModel,
+    /// With `mie`: a Mie table (JSON of the tool `radiation.mie`, format
+    /// `foehncraft-mie-table-1`) relative to the case file; empty (the
+    /// default): the built-in table of liquid water (Hale & Querry 1973).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub table: String,
+    /// With `[radiation]`: the droplets join the radiation (default true):
+    /// their Planck-mean absorption adds to the gas's in every call and
+    /// they emit at the gas temperature.
+    pub radiation: bool,
+    /// With `radiation`: the droplets also scatter (default true;
+    /// Henyey–Greenstein with their asymmetry factor). Off: absorption
+    /// only (the GPU path of the radiation does not scatter yet).
+    pub scattering: bool,
+    /// The visibility of clear air (m, default 100 000): the field
+    /// `fog_visibility` is 3.912/β of the visible extinction β, at most
+    /// this.
+    pub clear_visibility: f64,
+}
+
+impl Default for FogOptics {
+    fn default() -> Self {
+        Self {
+            model: OpticsModel::Mie,
+            table: String::new(),
+            radiation: true,
+            scattering: true,
+            clear_visibility: 1e5,
+        }
+    }
+}
+
+/// The optics of a fog, ready for the cells (C9, D497).
+#[derive(Debug, Clone)]
+pub struct FogOpticsSetup {
+    /// The options.
+    pub cfg: FogOptics,
+    /// The Mie table (`None`: the geometric limit).
+    table: Option<std::sync::Arc<foehncraft_radiation::mie::MieTable>>,
+    /// Quadrature nodes and transported moments.
+    nodes: usize,
+    nm: usize,
+    /// Density of the fog liquid (kg/m³) and the field of the liquid
+    /// species.
+    rho_l: f64,
+    liquid_field: String,
+}
+
+/// The optics of the fog of one cell.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct CellOptics {
+    /// Absorption, scattering coefficient (1/m), asymmetry factor, visible
+    /// extinction (1/m): see [`foehncraft_radiation::mie::Cloud`].
+    pub cloud: foehncraft_radiation::mie::Cloud,
+    /// Droplets per m³ (μ₀).
+    pub number: f64,
+    /// Sauter mean diameter 2 Σ w r³ / Σ w r² of the quadrature (m; 0
+    /// without droplets).
+    pub d32: f64,
+}
+
+impl FogOpticsSetup {
+    /// The optics of the fog `f`: reads its Mie table (a broken one ends
+    /// in FOG001).
+    pub fn of(f: &FogSection) -> Result<Self> {
+        let cfg = f.optics.clone().unwrap_or_default();
+        if !(cfg.clear_visibility > 0.0 && cfg.clear_visibility.is_finite()) {
+            return Err(bad(
+                "fog.optics.clear_visibility",
+                "[fog.optics] clear_visibility must be > 0 (m)",
+            ));
+        }
+        let table = match cfg.model {
+            OpticsModel::Geometric => None,
+            OpticsModel::Mie if cfg.table.is_empty() => Some(std::sync::Arc::new(
+                foehncraft_radiation::mie::MieTable::water().clone(),
+            )),
+            OpticsModel::Mie => Some(std::sync::Arc::new(
+                foehncraft_radiation::mie::MieTable::read(std::path::Path::new(&cfg.table))
+                    .map_err(|e| bad("fog.optics.table", format!("[fog.optics] table: {e:#}")))?,
+            )),
+        };
+        Ok(Self {
+            cfg,
+            table,
+            nodes: f.nodes,
+            nm: f.moments(),
+            rho_l: f.liquid_density,
+            liquid_field: crate::species::field_name(&f.liquid),
+        })
+    }
+
+    /// The scalar field of the fog liquid (`Y_H2O(L)`).
+    pub fn liquid_field(&self) -> &str {
+        &self.liquid_field
+    }
+
+    /// Number of transported moments.
+    pub fn moments(&self) -> usize {
+        self.nm
+    }
+
+    /// The optics of a cell with the moments `mu` (per m³, radii in m; the
+    /// first [`Self::moments`]) at temperature `t` (K), with the fog liquid
+    /// `liquid` (kg/m³, the species field) when it is known: the sizes come
+    /// from the quadrature of the moments, the number from the liquid. The
+    /// liquid is the conserved quantity of the fog (its species is exact to
+    /// round-off), while the moments drift from it where the transport
+    /// limits them apart (a few cells at the edges of a fog front, by up to
+    /// two decades in the quench duct): without this the drift would show
+    /// as a hundredfold absorption there. Without the liquid (or without
+    /// μ₃ of a one-node fog in it) the moments alone.
+    pub fn cell(&self, mu: &[f64], t: f64, liquid: Option<f64>) -> CellOptics {
+        let mut m = [0.0; 2 * nk::MAX_NODES];
+        m[..self.nm].copy_from_slice(&mu[..self.nm]);
+        let m = realisable(m, self.nm, self.nodes);
+        if !(m[0] > 0.0) {
+            return CellOptics::default();
+        }
+        let mut q = nk::quadrature(&m[..self.nm], self.nodes);
+        if let Some(l) = liquid {
+            let v: f64 = (0..q.n)
+                .map(|i| q.w[i] * 4.0 / 3.0 * std::f64::consts::PI * q.r[i].powi(3))
+                .sum();
+            let lm = v * self.rho_l;
+            if !(l > 0.0) {
+                return CellOptics::default();
+            }
+            if lm > 0.0 {
+                let f = l / lm;
+                for wi in &mut q.w[..q.n] {
+                    *wi *= f;
+                }
+            }
+        }
+        let (w, r) = (&q.w[..q.n], &q.r[..q.n]);
+        let cloud = match &self.table {
+            Some(tab) => tab.cloud(w, r, t),
+            None => foehncraft_radiation::mie::geometric_cloud(w, r),
+        };
+        let (s2, s3) = w.iter().zip(r).fold((0.0, 0.0), |(a, b), (&wi, &ri)| {
+            (a + wi * ri * ri, b + wi * ri * ri * ri)
+        });
+        CellOptics {
+            cloud,
+            number: w.iter().sum(),
+            d32: if s2 > 0.0 { 2.0 * s3 / s2 } else { 0.0 },
+        }
+    }
+
+    /// Koschmieder's visibility (m) of the cell's visible extinction.
+    pub fn visibility(&self, o: &CellOptics) -> f64 {
+        foehncraft_radiation::mie::visibility(o.cloud.visible, self.cfg.clear_visibility)
+    }
+}
+
+/// The moments per m³ (radii in m) of cell `c` from the transported fields
+/// `phi` (per kg, scaled) and the density `rho`.
+pub fn moments_per_volume(phi: &[Vec<f64>], rho: f64, c: usize) -> [f64; 2 * nk::MAX_NODES] {
+    let mut mu = [0.0; 2 * nk::MAX_NODES];
+    for (k, f) in phi.iter().enumerate().take(2 * nk::MAX_NODES) {
+        mu[k] = f[c].max(0.0) * rho / (NUMBER_SCALE * RADIUS_SCALE.powi(k as i32));
+    }
+    mu
+}
+
+/// `[fog.turbulence] model`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum FogTurbulenceModel {
+    /// The cell mean of the saturation (no turbulence–nucleation
+    /// interaction; the default).
+    #[default]
+    Mean,
+    /// A presumed β-PDF of the two-stream mixture fraction (C7).
+    BetaPdf,
+}
+
+/// `[fog.turbulence] variance`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum FogVariance {
+    /// The balance of production and dissipation, ξ''² = (ν_t/Sc_t)(k/ε)
+    /// |∇ξ̃|² (the default; that of the flamelet tables).
+    #[default]
+    Algebraic,
+    /// A transported variance, with the production 2 (ν_t/Sc_t)|∇ξ̃|² and
+    /// the dissipation C_d (ε/k) ξ''², C_d = 2.
+    Transported,
+}
+
+/// `[fog.turbulence]`: the turbulence–nucleation interaction (fog track
+/// C7, D488).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FogTurbulence {
+    /// `mean` (default) or `beta-pdf`.
+    #[serde(default)]
+    pub model: FogTurbulenceModel,
+    /// The boundaries of stream 1 (mixture fraction 1): the gas that
+    /// enters there sets the state of that stream (constant temperature
+    /// and mass fractions). Every other boundary with `[boundary.<b>.species]`
+    /// carries mixture fraction 0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stream: Vec<String>,
+    /// The boundary whose gas is stream 0 (mixture fraction 0); default:
+    /// the start gas of the domain (`[energy] initial`, `[species] initial`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ambient: Option<String>,
+    /// `algebraic` (default) or `transported`.
+    #[serde(default)]
+    pub variance: FogVariance,
+    /// Bins of the quadrature of the PDF (8 to 128, default 32).
+    #[serde(default = "default_points")]
+    pub points: usize,
+    /// Molecular diffusivity of the mixture fraction and its variance
+    /// (m²/s, default 2e-5, about that of water vapour in air; the
+    /// turbulent part comes with the turbulent Schmidt number of
+    /// `[species]`).
+    #[serde(default = "default_mixing_diffusivity")]
+    pub diffusivity: f64,
+    /// The mixture fraction at the start (default 0: the start gas is
+    /// stream 0).
+    #[serde(default)]
+    pub initial: f64,
+}
+
+fn default_points() -> usize {
+    32
+}
+fn default_mixing_diffusivity() -> f64 {
+    2e-5
+}
+
+impl Default for FogTurbulence {
+    fn default() -> Self {
+        Self {
+            model: FogTurbulenceModel::default(),
+            stream: Vec::new(),
+            ambient: None,
+            variance: FogVariance::default(),
+            points: default_points(),
+            diffusivity: default_mixing_diffusivity(),
+            initial: 0.0,
+        }
+    }
+}
+
+/// The field of the mixture fraction ξ̃ of the fog's two streams (C7).
+pub const MIXTURE_FIELD: &str = "fog_mixture_fraction";
+/// The field of its transported variance ξ''² (C7).
+pub const VARIANCE_FIELD: &str = "fog_mixture_variance";
+/// C_d of the dissipation of the variance (the ratio of the scalar to the
+/// turbulence time scale, 2 as in the flamelet tables).
+pub const VARIANCE_C_D: f64 = 2.0;
 
 /// Most nuclei populations of a fog.
 pub const MAX_NUCLEI: usize = 4;
@@ -209,6 +508,8 @@ impl Default for FogSection {
             max_sub_steps: default_sub_steps(),
             handover_radius: None,
             nuclei: Vec::new(),
+            turbulence: None,
+            optics: None,
         }
     }
 }
@@ -217,6 +518,20 @@ impl FogSection {
     /// Number of transported moments, 2N.
     pub fn moments(&self) -> usize {
         2 * self.nodes
+    }
+
+    /// The β-PDF of the turbulence–nucleation interaction (C7), `None`
+    /// with the cell mean.
+    pub fn pdf(&self) -> Option<&FogTurbulence> {
+        self.turbulence
+            .as_ref()
+            .filter(|t| t.model == FogTurbulenceModel::BetaPdf)
+    }
+
+    /// The variance of the mixture fraction is a transported field (C7).
+    pub fn transports_variance(&self) -> bool {
+        self.pdf()
+            .is_some_and(|t| t.variance == FogVariance::Transported)
     }
 }
 
@@ -296,6 +611,7 @@ pub fn is_fog_field(case: &crate::case::FlowCase, name: &str) -> bool {
     (0..f.moments()).any(|k| moment_field(k) == name)
         || name == CORE_FIELD && !f.nuclei.is_empty()
         || name == SOLUTE_FIELD && !f.nuclei.is_empty()
+        || name == VARIANCE_FIELD && f.transports_variance()
         || f.nuclei
             .iter()
             .any(|n| nuclei_field(&n.name) == name || free_field(&n.name) == name)
@@ -395,7 +711,179 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
         validate_handover(case, r)?;
     }
     validate_nuclei(case, f)?;
+    if f.pdf().is_some() {
+        streams(case)?;
+    }
+    if let Some(o) = &f.optics {
+        if o.model == OpticsModel::Geometric && !o.table.is_empty() {
+            return Err(bad(
+                "fog.optics.table",
+                "[fog.optics] a table goes with model = \"mie\", not \"geometric\"",
+            ));
+        }
+        FogOpticsSetup::of(f)?;
+    }
     Ok(())
+}
+
+/// The two streams of the fog's mixture fraction (C7): temperature (K) and
+/// mass fractions of all species (the closure last), stream 0 first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Streams {
+    /// Temperatures of stream 0 and stream 1.
+    pub t: [f64; 2],
+    /// Mass fractions of stream 0 and stream 1.
+    pub y: [Vec<f64>; 2],
+}
+
+/// The two streams of `[fog.turbulence]` (FOG001): stream 1 the gas of the
+/// `stream` boundaries (all the same), stream 0 that of `ambient` or the
+/// start gas. Each is a constant temperature and constant mass fractions.
+pub fn streams(case: &crate::case::FlowCase) -> Result<Streams> {
+    const KEY: &str = "fog.turbulence";
+    let Some(f) = &case.fog else {
+        return Err(bad("fog", "[fog] is missing"));
+    };
+    let Some(tu) = f.pdf() else {
+        return Err(bad(KEY, "[fog.turbulence] model is not beta-pdf"));
+    };
+    let s = case.species.as_ref().context("[species]")?;
+    let r = crate::species::Resolved::of(s)?;
+    if case.turbulence.is_laminar() || case.les.is_some() {
+        return Err(bad(
+            "fog.turbulence.model",
+            "[fog.turbulence] model = \"beta-pdf\" needs a RANS turbulence model ([turbulence] model): \
+             the variance of the mixture fraction comes from its k, ε and ν_t",
+        ));
+    }
+    if !(8..=foehncraft_kernels::beta_pdf::MAX_POINTS).contains(&tu.points) {
+        return Err(bad(
+            "fog.turbulence.points",
+            format!(
+                "[fog.turbulence] points must be 8 to {}",
+                foehncraft_kernels::beta_pdf::MAX_POINTS
+            ),
+        ));
+    }
+    if !(tu.diffusivity >= 0.0 && tu.diffusivity.is_finite()) {
+        return Err(bad(
+            "fog.turbulence.diffusivity",
+            "[fog.turbulence] diffusivity must be ≥ 0 (m²/s)",
+        ));
+    }
+    if !(0.0..=1.0).contains(&tu.initial) {
+        return Err(bad(
+            "fog.turbulence.initial",
+            "[fog.turbulence] initial (the mixture fraction at the start) must be 0 to 1",
+        ));
+    }
+    if tu.stream.is_empty() {
+        return Err(bad(
+            "fog.turbulence.stream",
+            "[fog.turbulence] stream: name the boundaries of stream 1 (mixture fraction 1), \
+             e.g. stream = [\"nozzle\"]",
+        ));
+    }
+    let number = |v: &crate::expr::Scalar| v.number();
+    let closed = |y: &[crate::expr::Scalar], key: &str, what: &str| -> Result<Vec<f64>> {
+        let mut v = Vec::with_capacity(y.len() + 1);
+        for s in y {
+            match s.number() {
+                Some(x) => v.push(x),
+                None => {
+                    return Err(bad(
+                        key,
+                        format!("[fog.turbulence] the mass fractions of {what} must be numbers"),
+                    ));
+                }
+            }
+        }
+        let rest: f64 = v.iter().sum();
+        v.push((1.0 - rest).max(0.0));
+        Ok(v)
+    };
+    // the state of the gas that enters through boundary `b`
+    let of_boundary = |b: &str, key: &str| -> Result<(f64, Vec<f64>)> {
+        if !case.boundary.contains_key(b) {
+            return Err(bad(
+                key,
+                format!("[fog.turbulence] boundary `{b}`: there is no such boundary"),
+            ));
+        }
+        let t = case
+            .boundary_energy
+            .get(b)
+            .and_then(|e| e.temperature.as_ref())
+            .and_then(number);
+        let y = case.boundary_species.get(b);
+        let (Some(t), Some(y)) = (t, y) else {
+            return Err(bad(
+                key,
+                format!(
+                    "[fog.turbulence] boundary `{b}` needs a constant temperature \
+                     ([boundary.{b}.energy] temperature) and constant mass fractions \
+                     ([boundary.{b}.species]): its gas is a stream of the mixture fraction"
+                ),
+            ));
+        };
+        let y = r.mass_fractions(y, &format!("boundary.{b}.species"))?;
+        Ok((t, closed(&y, key, b)?))
+    };
+    let one = {
+        let mut first: Option<(f64, Vec<f64>)> = None;
+        for b in &tu.stream {
+            let st = of_boundary(b, "fog.turbulence.stream")?;
+            if let Some(f0) = &first {
+                let same = (f0.0 - st.0).abs() < 1e-6
+                    && f0.1.iter().zip(&st.1).all(|(a, b)| (a - b).abs() < 1e-9);
+                if !same {
+                    return Err(bad(
+                        "fog.turbulence.stream",
+                        "[fog.turbulence] stream: the boundaries of stream 1 must carry the same gas",
+                    ));
+                }
+            }
+            first.get_or_insert(st);
+        }
+        first.context("stream 1")?
+    };
+    let zero = match &tu.ambient {
+        Some(b) => {
+            if tu.stream.contains(b) {
+                return Err(bad(
+                    "fog.turbulence.ambient",
+                    format!("[fog.turbulence] ambient `{b}` is also a boundary of stream 1"),
+                ));
+            }
+            of_boundary(b, "fog.turbulence.ambient")?
+        }
+        None => {
+            let e = case.energy.as_ref().context("[energy]")?;
+            let Some(t) = e.initial.number() else {
+                return Err(bad(
+                    "fog.turbulence.ambient",
+                    "[fog.turbulence] without `ambient` the start gas is stream 0: it needs a \
+                     constant [energy] initial (or name the boundary of stream 0 in `ambient`)",
+                ));
+            };
+            let y = r.mass_fractions(&s.initial, "species.initial")?;
+            (t, closed(&y, "fog.turbulence.ambient", "the start gas")?)
+        }
+    };
+    let iv = r.names.iter().position(|n| *n == f.vapour);
+    let il = r.names.iter().position(|n| *n == f.liquid);
+    let water = |y: &[f64]| iv.map_or(0.0, |i| y[i]) + il.map_or(0.0, |i| y[i]);
+    if (one.0 - zero.0).abs() < 1e-3 && (water(&one.1) - water(&zero.1)).abs() < 1e-7 {
+        return Err(bad(
+            "fog.turbulence.stream",
+            "[fog.turbulence] the two streams have the same temperature and water: their mixing \
+             makes no fluctuations of the saturation",
+        ));
+    }
+    Ok(Streams {
+        t: [zero.0, one.0],
+        y: [zero.1, one.1],
+    })
 }
 
 /// The checks of `[[fog.nuclei]]` (FOG001).
@@ -576,6 +1064,19 @@ pub struct Row {
     /// Droplets that fell back to nuclei or evaporated away per second
     /// (1/s; C5, C6).
     pub removed_s: f64,
+    /// Cells whose fog step integrated over the β-PDF of the mixture
+    /// fraction (C7).
+    pub pdf_cells: usize,
+    /// Largest saturation ratio of a cell averaged over its β-PDF at the
+    /// start of the step (C7).
+    pub max_pdf_saturation: f64,
+    /// Droplets the nucleation rate averaged over the β-PDF gives per
+    /// second at the start state of the step, in the cells that keep them
+    /// (1/s; C7).
+    pub pdf_nucleation_s: f64,
+    /// Droplets the rate at the cell-mean state gives per second at the
+    /// start state of the step, for comparison (1/s; C7).
+    pub mean_nucleation_s: f64,
 }
 
 /// The fog of a case.
@@ -605,6 +1106,55 @@ pub struct Fog {
     second_order: bool,
     /// (end time, Δt) of the steps taken: the last and the one before.
     steps: [(f64, f64); 2],
+    /// The β-PDF of the turbulence–nucleation interaction (C7).
+    pdf: Option<PdfSetup>,
+}
+
+/// The β-PDF of a fog's mixture fraction (C7, D488): what does not change
+/// over the run.
+#[derive(Debug, Clone)]
+struct PdfSetup {
+    /// Bins of the quadrature.
+    points: usize,
+    /// The variance is a transported field (else algebraic).
+    transported: bool,
+    /// The turbulent Schmidt number of ξ and its variance (`[species]`).
+    sc_t: f64,
+    /// dY_i/dξ of every species (the closure last): the difference of the
+    /// streams; the vapour takes that of the whole water (vapour and fog
+    /// liquid), the liquid none (the fog liquid of a cell is the same at
+    /// every ξ of its PDF).
+    dy: Vec<f64>,
+    /// dh/dξ (J/kg): the difference of the mixture enthalpies of the
+    /// streams (formation included).
+    dh: f64,
+    /// The difference of the streams' temperatures (K): the first guess of
+    /// the temperature at a ξ.
+    dt: f64,
+}
+
+/// The points of the β-PDF of one cell at the start of its fog step (C7):
+/// probability, temperature, vapour mass fraction (before the clamp at 0)
+/// and moles per kg of the gas other than the vapour; the start mean of
+/// the cell, whose changes in the step shift every point alike.
+#[derive(Clone, Copy)]
+struct PdfCell {
+    n: usize,
+    w: [f64; bp::MAX_POINTS],
+    t: [f64; bp::MAX_POINTS],
+    yv: [f64; bp::MAX_POINTS],
+    rest: [f64; bp::MAX_POINTS],
+    t0: f64,
+    yv0: f64,
+}
+
+/// One point of the β-PDF during a sub-step (C7): probability, the state
+/// of the fog kernel there and its saturation ratio.
+#[derive(Clone, Copy)]
+struct Pt {
+    w: f64,
+    inp: nk::FogInput,
+    s: f64,
 }
 
 /// The nuclei of a cell (per m³; C6).
@@ -698,6 +1248,13 @@ struct CellStep {
     nhand: usize,
     /// Temperature at the end of the fog step.
     t_end: f64,
+    /// The step integrated over the β-PDF (C7).
+    pdf: bool,
+    /// At the start of the step (C7): the saturation ratio over the PDF,
+    /// the nucleation rate over the PDF and at the cell mean (1/(m³ s)).
+    s_pdf: f64,
+    j_pdf: f64,
+    j_mean: f64,
 }
 
 impl Fog {
@@ -724,6 +1281,30 @@ impl Fog {
             .iter()
             .map(|n| crate::species::field_name(n))
             .collect();
+        let pdf = match cfg.pdf() {
+            None => None,
+            Some(tu) => {
+                let st = streams(case)?;
+                let h = |y: &[f64], t: f64| -> f64 {
+                    r.data
+                        .iter()
+                        .zip(y)
+                        .map(|(sp, yi)| yi * sp.h_over_rt(t) * ks::R * t / sp.molar_mass)
+                        .sum()
+                };
+                let mut dy: Vec<f64> = st.y[1].iter().zip(&st.y[0]).map(|(a, b)| a - b).collect();
+                dy[iv] += dy[il];
+                dy[il] = 0.0;
+                Some(PdfSetup {
+                    points: tu.points,
+                    transported: tu.variance == FogVariance::Transported,
+                    sc_t: s.turbulent_schmidt,
+                    dh: h(&st.y[1], st.t[1]) - h(&st.y[0], st.t[0]),
+                    dt: st.t[1] - st.t[0],
+                    dy,
+                })
+            }
+        };
         Ok(Some(Self {
             cfg,
             species: r.data.clone(),
@@ -742,6 +1323,7 @@ impl Fog {
                 .as_ref()
                 .is_some_and(|t| t.scheme != crate::transient::TimeScheme::Bdf1),
             steps: [(f64::NAN, 0.0); 2],
+            pdf,
         }))
     }
 
@@ -772,6 +1354,68 @@ impl Fog {
     fn h(&self, i: usize, t: f64) -> f64 {
         let s = &self.species[i];
         s.h_over_rt(t) * ks::R * t / s.molar_mass
+    }
+
+    /// The points of the β-PDF of a cell (C7, D488) from its closed mass
+    /// fractions `y`, temperature `t`, mean mixture fraction `xi` and
+    /// segregation `seg`; `None` where the PDF is a delta (the cell mean
+    /// serves). The state at a point ξ lies on the mixing line through the
+    /// cell mean: every species moves by (ξ − ξ̃) dY/dξ of the streams (the
+    /// vapour by that of the whole water, the fog liquid not at all: the
+    /// liquid of a cell is taken the same at every ξ), the mixture enthalpy
+    /// by (ξ − ξ̃) dh/dξ, and the temperature follows from the enthalpy
+    /// (Newton). So the mean over the PDF is the cell mean, and what the
+    /// cell holds beyond adiabatic mixing (latent heat, wall heat, fog
+    /// liquid) is held at every point.
+    fn pdf_cell(&self, ps: &PdfSetup, y: &[f64], t: f64, xi: f64, seg: f64) -> Option<PdfCell> {
+        let q = bp::quadrature(xi, seg, ps.points);
+        if q.n <= 1 {
+            return None;
+        }
+        let n = y.len();
+        let xi = xi.clamp(0.0, 1.0);
+        let h0: f64 = (0..n).map(|i| y[i] * self.h(i, t)).sum();
+        let mut pc = PdfCell {
+            n: q.n,
+            w: [0.0; bp::MAX_POINTS],
+            t: [0.0; bp::MAX_POINTS],
+            yv: [0.0; bp::MAX_POINTS],
+            rest: [0.0; bp::MAX_POINTS],
+            t0: t,
+            yv0: y[self.iv],
+        };
+        let mut yj = [0.0; ks::MAX_SPECIES];
+        for j in 0..q.n {
+            let d = q.x[j] - xi;
+            for i in 0..n {
+                yj[i] = (y[i] + d * ps.dy[i]).max(0.0);
+            }
+            let hj = h0 + d * ps.dh;
+            let mut tj = (t + d * ps.dt).clamp(150.0, 3000.0);
+            for _ in 0..6 {
+                let (mut f, mut fp) = (-hj, 0.0);
+                for i in 0..n {
+                    f += yj[i] * self.h(i, tj);
+                    fp += yj[i] * self.species[i].cp(tj);
+                }
+                if !(fp > 0.0) {
+                    break;
+                }
+                let step = f / fp;
+                tj = (tj - step).clamp(100.0, 4000.0);
+                if step.abs() < 1e-9 * tj {
+                    break;
+                }
+            }
+            pc.w[j] = q.w[j];
+            pc.t[j] = tj;
+            pc.yv[j] = y[self.iv] + d * ps.dy[self.iv];
+            pc.rest[j] = (0..n)
+                .filter(|&i| i != self.iv && !self.species[i].is_condensed())
+                .map(|i| yj[i] / self.species[i].molar_mass)
+                .sum();
+        }
+        Some(pc)
     }
 
     /// The fog step of the time step of size `dt` that ends at `time`: the
@@ -820,6 +1464,69 @@ impl Fog {
                 nf.push(sc.field_values(dev, f)?.context("a fog nuclei field")?);
             }
         }
+        // the mixture fraction and its segregation (C7), and the sources of
+        // a transported variance
+        let mut mixing: Option<(Vec<f64>, Vec<f64>)> = None;
+        let mut variance_src: Option<(Vec<f64>, Vec<f64>)> = None;
+        if let Some(ps) = &self.pdf {
+            let xi = sc
+                .field_values(dev, MIXTURE_FIELD)?
+                .context("the fog's mixture fraction field")?;
+            let tu = fl
+                .turbulence
+                .as_ref()
+                .context("[fog.turbulence] beta-pdf needs a turbulence model")?;
+            let (k, eps) = tu.k_and_epsilon(dev)?;
+            let nut = dev.download(tu.nu_t_buf())?;
+            let g = crate::chemistry::table_flow::gradient(&fl.disc, &xi[..nc]);
+            let g2: Vec<f64> = g
+                .iter()
+                .map(|v| {
+                    let x = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+                    if x.is_finite() { x } else { 0.0 }
+                })
+                .collect();
+            let dt_of = |c: usize| nut[c].max(0.0) / ps.sc_t;
+            let var: Vec<f64> = if ps.transported {
+                sc.field_values(dev, VARIANCE_FIELD)?
+                    .context("the fog's variance field")?
+            } else {
+                (0..nc)
+                    .map(|c| {
+                        // a cell without turbulence (ε at its floor) has
+                        // no variance
+                        let tau = if eps[c] > 0.0 {
+                            k[c].max(0.0) / eps[c]
+                        } else {
+                            0.0
+                        };
+                        let v = 2.0 / VARIANCE_C_D * dt_of(c) * tau * g2[c];
+                        if v.is_finite() { v } else { 0.0 }
+                    })
+                    .collect()
+            };
+            let seg: Vec<f64> = (0..nc)
+                .map(|c| {
+                    let m = xi[c];
+                    if m > 0.0 && m < 1.0 && var[c] > 0.0 {
+                        (var[c] / (m * (1.0 - m))).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    }
+                })
+                .collect();
+            if ps.transported {
+                let su: Vec<f64> = (0..nc).map(|c| 2.0 * dt_of(c) * g2[c]).collect();
+                let sp: Vec<f64> = (0..nc)
+                    .map(|c| {
+                        let r = -VARIANCE_C_D * eps[c].max(0.0) / k[c].max(1e-12);
+                        if r.is_finite() { r } else { 0.0 }
+                    })
+                    .collect();
+                variance_src = Some((su, sp));
+            }
+            mixing = Some((xi[..nc].to_vec(), seg));
+        }
         let phys = fl.physics();
         let rho: Vec<f64> = (0..nc).map(|c| phys.rho_at(c)).collect();
         let scale = |k: usize| NUMBER_SCALE * RADIUS_SCALE.powi(k as i32);
@@ -849,7 +1556,11 @@ impl Fog {
                     nu.core = (nf[2 * np][c] * rho[c] / vscale).max(0.0);
                     nu.solute = (nf[2 * np + 1][c] * rho[c] / vscale).max(0.0);
                 }
-                self.cell_step(&yc[..n], t[c], rho[c], mu, nu, dt)
+                let pc = match (&self.pdf, &mixing) {
+                    (Some(ps), Some((xi, seg))) => self.pdf_cell(ps, &yc[..n], t[c], xi[c], seg[c]),
+                    _ => None,
+                };
+                self.cell_step(&yc[..n], t[c], rho[c], mu, nu, dt, pc.as_ref())
             })
             .collect();
         // the sources of the step
@@ -868,6 +1579,7 @@ impl Fog {
         };
         let (mut cond, mut lat, mut nuc) = (Vec::new(), Vec::new(), Vec::new());
         let (mut liq, mut num, mut water) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut pdf_j, mut mean_j) = (Vec::new(), Vec::new());
         // the handover to parcels (C3, D400): the droplets and per cell the
         // mass the gas gives up (kg/s)
         self.pending.clear();
@@ -948,6 +1660,12 @@ impl Fog {
             water.push(rho[c] * v * (y[self.il][c].max(0.0) + yv_of(&y, self.iv, n, c)));
             num.push(phi[0][c].max(0.0) * rho[c] * v / NUMBER_SCALE);
             row.max_saturation = row.max_saturation.max(o.s0);
+            if o.pdf {
+                row.pdf_cells += 1;
+                row.max_pdf_saturation = row.max_pdf_saturation.max(o.s_pdf);
+            }
+            pdf_j.push(o.j_pdf * v);
+            mean_j.push(o.j_mean * v);
             row.sub_steps += u64::from(o.steps);
             if o.capped {
                 row.capped_cells += 1;
@@ -961,6 +1679,8 @@ impl Fog {
         row.water_kg = exact(&water);
         row.activated_s = exact(&act);
         row.removed_s = exact(&gone);
+        row.pdf_nucleation_s = exact(&pdf_j);
+        row.mean_nucleation_s = exact(&mean_j);
         row.handover_parcels = self.pending.len();
         row.handover_kg_s = exact(&sink.iter().map(|r| r.1).collect::<Vec<_>>());
         self.capped += row.capped_cells;
@@ -985,6 +1705,27 @@ impl Fog {
             for ((f, s), p) in names.iter().zip(nsrc).zip(nsp) {
                 sc.set_field_reaction(fl.dev.as_mut(), f, s, Some(p))?;
             }
+        }
+        // the variance's production and dissipation, and the fields of the
+        // PDF for the output (C7)
+        if let Some((su, sp)) = variance_src {
+            sc.set_field_reaction(fl.dev.as_mut(), VARIANCE_FIELD, su, Some(sp))?;
+        }
+        if let Some((_, seg)) = mixing {
+            let mut s_pdf = Vec::with_capacity(nc);
+            let mut j_pdf = Vec::with_capacity(nc);
+            let mut j_mean = Vec::with_capacity(nc);
+            for o in &out {
+                s_pdf.push(if o.pdf { o.s_pdf } else { o.s0 });
+                j_pdf.push(o.j_pdf);
+                j_mean.push(o.j_mean);
+            }
+            fl.phys.fog_fields = Some(std::sync::Arc::new(vec![
+                ("fog_segregation".to_string(), seg),
+                ("fog_pdf_saturation".to_string(), s_pdf),
+                ("fog_pdf_nucleation".to_string(), j_pdf),
+                ("fog_mean_nucleation".to_string(), j_mean),
+            ]));
         }
         if self.cfg.handover_radius.is_some() {
             let on = !sink.is_empty();
@@ -1046,6 +1787,7 @@ impl Fog {
         mu: [f64; 2 * nk::MAX_NODES],
         nu: Nuclei,
         dt: f64,
+        pdf: Option<&PdfCell>,
     ) -> CellStep {
         let nm = self.cfg.moments();
         let np = self.cfg.nuclei.len();
@@ -1153,6 +1895,60 @@ impl Fog {
                 solute,
             }
         };
+        // the points of the β-PDF at the state of a sub-step (C7): every
+        // point moves with the change of the cell mean since the start
+        let points = |st: &CellState, nu: &Nuclei, pts: &mut [Pt; bp::MAX_POINTS]| -> usize {
+            let Some(pc) = pdf else {
+                return 0;
+            };
+            let base = input(st, nu);
+            let (dtm, dym) = (st.t - pc.t0, st.yv - pc.yv0);
+            for j in 0..pc.n {
+                let tj = (pc.t[j] + dtm).max(100.0);
+                let yv = (pc.yv[j] + dym).max(0.0);
+                let nv = yv / sp_v.molar_mass;
+                let pv = if nv + pc.rest[j] > 0.0 {
+                    self.p0 * nv / (nv + pc.rest[j])
+                } else {
+                    0.0
+                };
+                let psat = water::saturation_pressure(tj);
+                pts[j] = Pt {
+                    w: pc.w[j],
+                    inp: nk::FogInput {
+                        t: tj,
+                        p_v: pv,
+                        p_sat: psat,
+                        sigma: nk::water_surface_tension(tj),
+                        ..base
+                    },
+                    s: if psat > 0.0 { pv / psat } else { 0.0 },
+                };
+            }
+            pc.n
+        };
+        let blank = Pt {
+            w: 0.0,
+            inp: input(&st, &nu),
+            s: 0.0,
+        };
+        let mut pts = [blank; bp::MAX_POINTS];
+        // the PDF at the start of the step, for the output (C7)
+        if pdf.is_some() {
+            let k = points(&st, &nu, &mut pts);
+            out.pdf = true;
+            out.s_pdf = pts[..k].iter().map(|p| p.w * p.s).sum();
+            if model != 0 && pdf_birth_radius(&input(&st, &nu)).is_some() {
+                // the rate of the droplets the cell keeps
+                out.j_pdf = pts[..k]
+                    .iter()
+                    .map(|p| p.w * nk::nucleation(&p.inp).j)
+                    .sum();
+            }
+            if model != 0 {
+                out.j_mean = nk::nucleation(&input(&st, &nu)).j;
+            }
+        }
         let mut left = dt;
         let mut steps = 0u32;
         while left > 1e-14 * dt {
@@ -1161,41 +1957,69 @@ impl Fog {
                 break;
             }
             steps += 1;
+            let mut npts = points(&st, &nu, &mut pts);
             // the activation of nuclei at the saturation of the sub-step
             // (C6): an event, the new droplets at their critical radius
             if np > 0 {
-                out.activated +=
-                    self.activate(&mut st, &mut nu, rho, vol, &input, &ysat, &latent, cp);
+                let born = self.activate(
+                    &mut st,
+                    &mut nu,
+                    rho,
+                    vol,
+                    &input,
+                    &ysat,
+                    &latent,
+                    cp,
+                    &pts[..npts],
+                );
+                out.activated += born;
+                if born > 0.0 && npts > 0 {
+                    npts = points(&st, &nu, &mut pts);
+                }
             }
+            let pp = &pts[..npts];
             let inp = input(&st, &nu);
             let q = nk::quadrature(&st.mu[..nm], self.cfg.nodes);
             let mut ds = [0.0; 2 * nk::MAX_NODES];
-            let nuc = nk::moment_sources(&inp, &q, &mut ds[..nm]);
-            let nrate = if model == 0 { 0.0 } else { nuc.j };
-            if model == 0 && nuc.j > 0.0 {
-                // (the factor 0 switched nucleation off)
-                for (k, d) in ds.iter_mut().enumerate().take(nm) {
-                    *d -= nuc.j * nk_pow(nk::BIRTH_RADIUS * nuc.r_crit, k);
-                }
-            }
-            // the vapour rate (kg/(m³ s), + condensing): the liquid of the
-            // fog, ρ_l 4π/3 dμ₃/dt (one node: μ₃ is not transported, so
-            // from its nodes: Σ w 3 r² G plus J r*³)
-            let m3 = if nm > 3 {
-                ds[3]
+            let (nrate, m3) = if npts > 0 {
+                pdf_sources(&inp, pp, &q, nm, &mut ds)
             } else {
-                let mut s = nrate * nk_pow(nk::BIRTH_RADIUS * nuc.r_crit, 3);
-                for i in 0..q.n {
-                    s += 3.0 * q.w[i] * q.r[i] * q.r[i] * nk::growth(&inp, q.r[i]);
+                let nuc = nk::moment_sources(&inp, &q, &mut ds[..nm]);
+                let nrate = if model == 0 { 0.0 } else { nuc.j };
+                if model == 0 && nuc.j > 0.0 {
+                    // (the factor 0 switched nucleation off)
+                    for (k, d) in ds.iter_mut().enumerate().take(nm) {
+                        *d -= nuc.j * nk_pow(nk::BIRTH_RADIUS * nuc.r_crit, k);
+                    }
                 }
-                s
+                // the vapour rate (kg/(m³ s), + condensing): the liquid of
+                // the fog, ρ_l 4π/3 dμ₃/dt (one node: μ₃ is not
+                // transported, so from its nodes: Σ w 3 r² G plus J r*³)
+                let m3 = if nm > 3 {
+                    ds[3]
+                } else {
+                    let mut s = nrate * nk_pow(nk::BIRTH_RADIUS * nuc.r_crit, 3);
+                    for i in 0..q.n {
+                        s += 3.0 * q.w[i] * q.r[i] * q.r[i] * nk::growth(&inp, q.r[i]);
+                    }
+                    s
+                };
+                (nrate, m3)
             };
             let mdot = vol * m3;
             if mdot == 0.0 && ds[..nm].iter().all(|d| *d == 0.0) {
                 break;
             }
+            // a condensing rate with no supersaturated excess to take
+            // changes nothing for the rest of the step (the cap below
+            // takes none): stop. Over the PDF (C7) the pockets of a
+            // saturated cell keep nucleating, so its sub-steps would
+            // otherwise run out at `max_sub_steps` doing nothing
+            if mdot > 0.0 && !(st.yv > ysat(st.t)) {
+                break;
+            }
             // the sub-step: the vapour moves by at most a fifth of its
-            // distance to saturation; the liquid falls by at most half
+            // distance to saturation, the liquid falls by at most half
             let gap = rho * (st.yv - ysat(st.t)).abs();
             let mut h = left;
             if mdot > 0.0 {
@@ -1308,6 +2132,7 @@ impl Fog {
         ysat: &dyn Fn(f64) -> f64,
         latent: &dyn Fn(f64) -> f64,
         cp: f64,
+        pts: &[Pt],
     ) -> f64 {
         let inp = input(st, nu);
         let s = if inp.p_sat > 0.0 {
@@ -1315,7 +2140,12 @@ impl Fog {
         } else {
             0.0
         };
-        if !(s > 1.0) {
+        // over the β-PDF (C7): the nuclei activate in the pockets above
+        // their critical saturation, but the new droplets grow at the
+        // cell mean and take their water from its supersaturated excess,
+        // so a sub-saturated cell activates none (its pockets' droplets
+        // would evaporate as they mix out)
+        if !(s > 1.0) || (!pts.is_empty() && !pts.iter().any(|p| p.s > 1.0)) {
             return 0.0;
         }
         let a = nk::kelvin_length(&inp);
@@ -1326,16 +2156,49 @@ impl Fog {
             if !(nf > 0.0) || !(n > 0.0) {
                 continue;
             }
-            let rd = if pop.kappa > 0.0 {
-                nk::kohler_dry_radius(a, pop.kappa, s)
-            } else {
-                nk::fletcher_dry_radius(&inp, pop.cos_contact())
-            };
-            if rd == f64::INFINITY {
-                continue;
-            }
             let d = pop.distribution();
-            let mut new = nf - n * d.below(rd, 0);
+            let dry = |inp: &nk::FogInput, s: f64| {
+                if pop.kappa > 0.0 {
+                    nk::kohler_dry_radius(nk::kelvin_length(inp), pop.kappa, s)
+                } else {
+                    nk::fletcher_dry_radius(inp, pop.cos_contact())
+                }
+            };
+            let (rd, below) = if pts.is_empty() {
+                let rd = if pop.kappa > 0.0 {
+                    nk::kohler_dry_radius(a, pop.kappa, s)
+                } else {
+                    nk::fletcher_dry_radius(&inp, pop.cos_contact())
+                };
+                if rd == f64::INFINITY {
+                    continue;
+                }
+                (rd, d.below(rd, 0))
+            } else {
+                // the fraction of the population not activated, over the
+                // PDF, and the radius below which the log-normal holds it
+                let f: f64 = pts
+                    .iter()
+                    .map(|q| {
+                        let r = if q.s > 1.0 {
+                            dry(&q.inp, q.s)
+                        } else {
+                            f64::INFINITY
+                        };
+                        q.w * if r == f64::INFINITY {
+                            1.0
+                        } else {
+                            d.below(r, 0)
+                        }
+                    })
+                    .sum();
+                let f = f.clamp(0.0, 1.0);
+                if f >= 1.0 {
+                    continue;
+                }
+                (d.radius_at(f), f)
+            };
+            let mut new = nf - n * below;
             if !(new > 1e-12 * n) {
                 continue;
             }
@@ -1397,11 +2260,14 @@ impl Fog {
             return (0.0, 0.0);
         }
         let q = nk::quadrature(&st.mu[..nm], self.cfg.nodes);
+        // (also with the β-PDF of C7: the droplets grow and shrink at the
+        // cell mean)
         let s = if inp.p_sat > 0.0 {
             inp.p_v / inp.p_sat
         } else {
             0.0
         };
+        let grows = |r: f64| -> f64 { nk::growth(inp, r) };
         let a = nk::kelvin_length(inp);
         let (rc, _) = nk::kohler_critical(a, inp.solute);
         // only in a sub-saturated gas: at S > 1 a cluster below r* is a
@@ -1413,7 +2279,7 @@ impl Fog {
         let (mut w_out, mut m_out) = (0.0, 0.0);
         for i in 0..q.n {
             let r = q.r[i];
-            let out = sub && r < floor && nk::growth(inp, r) < 0.0;
+            let out = sub && r < floor && grows(r) < 0.0;
             if out && q.w[i] > 0.0 {
                 w_out += q.w[i];
                 m_out += vol * q.w[i] * r * r * r;
@@ -1439,14 +2305,14 @@ impl Fog {
 
     /// The header of `fog.csv`.
     pub fn csv_head() -> &'static str {
-        "time,condensed_kg_s,latent_w,nucleated_s,liquid_kg,number,max_saturation,capped_cells,sub_steps,handover_kg_s,handover_parcels,water_kg,activated_s,removed_s"
+        "time,condensed_kg_s,latent_w,nucleated_s,liquid_kg,number,max_saturation,capped_cells,sub_steps,handover_kg_s,handover_parcels,water_kg,activated_s,removed_s,pdf_cells,max_pdf_saturation,pdf_nucleation_s,mean_nucleation_s"
     }
 
     /// The row of the last step.
     pub fn csv_row(&self) -> Option<String> {
         self.rows.last().map(|r| {
             format!(
-                "{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{},{},{:.9e},{},{:.9e},{:.9e},{:.9e}",
+                "{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{:.9e},{},{},{:.9e},{},{:.9e},{:.9e},{:.9e},{},{:.9e},{:.9e},{:.9e}",
                 r.time,
                 r.condensed_kg_s,
                 r.latent_w,
@@ -1460,7 +2326,11 @@ impl Fog {
                 r.handover_parcels,
                 r.water_kg,
                 r.activated_s,
-                r.removed_s
+                r.removed_s,
+                r.pdf_cells,
+                r.max_pdf_saturation,
+                r.pdf_nucleation_s,
+                r.mean_nucleation_s
             )
         })
     }
@@ -1533,6 +2403,96 @@ fn handover_nodes(
     (hand, j)
 }
 
+/// The sources of the moments (per m³ and s) of a cell over the points
+/// `pts` of its β-PDF (C7, D488) with the quadrature `q` of its droplets,
+/// into `ds`; returns (nucleation rate, dμ₃/dt). The PDF decides how many
+/// droplets form, the cell mean how they grow: the nucleation rate is the
+/// average over the PDF of those of its points (the closure of
+/// presumed-PDF precipitation models), while growth and evaporation are
+/// those of the cell mean `inp`. Growth averaged over the PDF with the
+/// droplets the same at every ξ (the uncorrelated closure) lets a few
+/// cold pockets of high S drive the condensation of the whole cell: a
+/// closed cell at ξ = 0.35 condensed 27 g/kg in one step of 1 ms and
+/// overheated by 56 K past its saturation, since the latent heat of the
+/// pockets warmed every point, not the pockets. A cluster born in a
+/// pocket grows out of its Kelvin barrier there within microseconds, far
+/// below the time the pocket takes to mix, so the new droplets join the
+/// cell's fog at 1.05 times the larger of their critical radius and the
+/// radius a/ln S̄ that the saturation S̄ of the cell mean holds; a
+/// sub-saturated cell keeps none (they would evaporate as their pockets
+/// mix out).
+/// The largest critical radius of the cell mean at which the droplets of
+/// the PDF's pockets are kept (C7; m): 0.1 µm, which a cluster passes in
+/// its pocket within well under a millisecond at the saturations that
+/// nucleate. Near S̄ = 1 the radius a/ln S̄ that a newborn must outgrow
+/// diverges, and so would the water of each new droplet: its sub-steps
+/// shrank without end in the cold edge of a plume. A cell mean below
+/// S̄ = exp(a/0.1 µm) ≈ 1.01 keeps no newborns, as the cell mean itself,
+/// whose rate vanishes there.
+const PDF_BIRTH_RADIUS_MAX: f64 = 1e-7;
+
+/// The critical radius a/ln S̄ of the cell mean `inp` that the droplets of
+/// the PDF's pockets must outgrow, `None` where it holds none of them
+/// (sub-saturated, or the radius above [`PDF_BIRTH_RADIUS_MAX`]).
+fn pdf_birth_radius(inp: &nk::FogInput) -> Option<f64> {
+    let s = if inp.p_sat > 0.0 {
+        inp.p_v / inp.p_sat
+    } else {
+        0.0
+    };
+    if !(s > 1.0) {
+        return None;
+    }
+    let rk = nk::kelvin_length(inp) / ln(s);
+    (rk <= PDF_BIRTH_RADIUS_MAX).then_some(rk)
+}
+
+fn pdf_sources(
+    inp: &nk::FogInput,
+    pts: &[Pt],
+    q: &nk::Quadrature,
+    nm: usize,
+    ds: &mut [f64; 2 * nk::MAX_NODES],
+) -> (f64, f64) {
+    // a newborn lives only if it outgrows the critical radius of the cell
+    // mean, at which it grows once its pocket has mixed out: none in a
+    // sub-saturated cell
+    let (mut jm, mut birth3) = (0.0, 0.0);
+    if let Some(rk) = pdf_birth_radius(inp) {
+        for p in pts {
+            let nuc = nk::nucleation(&p.inp);
+            if nuc.j > 0.0 {
+                let rb = nk::BIRTH_RADIUS * nuc.r_crit.max(rk);
+                let wj = p.w * nuc.j;
+                for (k, d) in ds.iter_mut().enumerate().take(nm) {
+                    *d += wj * nk_pow(rb, k);
+                }
+                jm += wj;
+                birth3 += wj * rb * rb * rb;
+            }
+        }
+    }
+    // growth and evaporation at the cell mean
+    let mut g = [0.0; nk::MAX_NODES];
+    for i in 0..q.n {
+        g[i] = nk::growth(inp, q.r[i]);
+    }
+    for k in 1..nm {
+        for i in 0..q.n {
+            ds[k] += k as f64 * q.w[i] * nk_pow(q.r[i], k - 1) * g[i];
+        }
+    }
+    let m3 = if nm > 3 {
+        ds[3]
+    } else {
+        birth3
+            + (0..q.n)
+                .map(|i| 3.0 * q.w[i] * q.r[i] * q.r[i] * g[i])
+                .sum::<f64>()
+    };
+    (jm, m3)
+}
+
 /// The implicit rate S_p (1/s, ≤ 0) that takes the part `f` (−1 ≤ f < 0)
 /// of a scalar in a step of size `dt` with the leading BDF coefficient
 /// `a0`, without transport: (a₀/Δt − S_p) φ_new = (a₀/Δt) φ_old gives
@@ -1582,6 +2542,59 @@ mod tests {
         let mut a = [0.0; 2 * nk::MAX_NODES];
         a[..m.len()].copy_from_slice(m);
         a
+    }
+
+    /// The optics of a monodisperse fog (C9): one node of 5 µm droplets,
+    /// 10⁸ per m³; green light sees about twice the cross section, the
+    /// Sauter diameter is the droplet diameter, the geometric limit absorbs
+    /// the cross section and does not scatter.
+    #[test]
+    fn optics_of_a_monodisperse_fog() {
+        let f = FogSection {
+            nodes: 1,
+            ..FogSection::default()
+        };
+        let (n, r) = (1e8, 5e-6);
+        let mu = [n, n * r, 0.0, 0.0, 0.0, 0.0];
+        let o = FogOpticsSetup::of(&f).unwrap();
+        let c = o.cell(&mu, 290.0, None);
+        let area = std::f64::consts::PI * r * r * n;
+        assert!((c.number - n).abs() < 1e-6 * n);
+        assert!((c.d32 - 2.0 * r).abs() < 1e-9 * r, "{}", c.d32);
+        // Q_ext of green light at x = 57 is 2.0 to 2.2
+        let q = c.cloud.visible / area;
+        assert!(q > 1.95 && q < 2.25, "{q}");
+        assert!((o.visibility(&c) - 3.912 / c.cloud.visible).abs() < 1e-9);
+        // 5 µm water droplets in the thermal infrared: Planck-mean Q_abs
+        // near 0.6 to 1, scattering with g of 0.6 to 0.9
+        let qa = c.cloud.absorption / area;
+        let qs = c.cloud.scattering / area;
+        assert!(qa > 0.5 && qa < 1.05, "Q_abs {qa}");
+        assert!(qs > 0.2 && qs < 1.5, "Q_sca {qs}");
+        assert!(c.cloud.asymmetry > 0.5 && c.cloud.asymmetry < 0.95);
+        let g = FogSection {
+            nodes: 1,
+            optics: Some(FogOptics {
+                model: OpticsModel::Geometric,
+                ..FogOptics::default()
+            }),
+            ..FogSection::default()
+        };
+        let cg = FogOpticsSetup::of(&g).unwrap().cell(&mu, 290.0, None);
+        assert!((cg.cloud.absorption / area - 1.0).abs() < 1e-12);
+        assert_eq!(cg.cloud.scattering, 0.0);
+        assert!((cg.cloud.visible / area - 2.0).abs() < 1e-12);
+        // the liquid sets the number at the sizes of the moments
+        let lwc = 4.0 / 3.0 * std::f64::consts::PI * r.powi(3) * n * 998.0;
+        let c2 = o.cell(&mu, 290.0, Some(2.0 * lwc));
+        assert!((c2.number / (2.0 * n) - 1.0).abs() < 1e-9);
+        assert!((c2.d32 - 2.0 * r).abs() < 1e-9 * r);
+        assert!((c2.cloud.visible / c.cloud.visible - 2.0).abs() < 1e-9);
+        assert_eq!(o.cell(&mu, 290.0, Some(0.0)), CellOptics::default());
+        // no droplets, no optics
+        let none = o.cell(&[0.0; 6], 290.0, None);
+        assert_eq!(none, CellOptics::default());
+        assert_eq!(o.visibility(&none), 1e5);
     }
 
     #[test]
@@ -1701,5 +2714,294 @@ mod tests {
         // a node below the radius stays
         let mut mu = mono(w, 1e-6);
         assert_eq!(handover_nodes(&mut mu, 4, 2, rh, vol, rho, 1e-3).1, 0);
+    }
+
+    /// A turbulent duct (C7): moist air at 90 °C (Y_H2O = 0.40) through the
+    /// lower half of the inlet, dry air at −5 °C through the upper half.
+    pub(crate) const DUCT: &str = r#"
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.2, 0.04, 0.01]
+cells = [24, 8, 1]
+split = [ { boundary = "xmin", axis = "y", at = 0.02, name = "cold" } ]
+
+[materials.gas]
+kind = "gas"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 268.15
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+velocity = [1.0, 0.0, 0.0]
+turbulence_intensity = 0.1
+viscosity_ratio = 50.0
+
+[energy]
+initial = 268.15
+density = "variable"
+
+[species]
+names = ["H2O", "H2O(L)", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.002, O2 = 0.2325, N2 = 0.7655 } }
+diffusion = "schmidt"
+schmidt = 0.7
+properties = "mixture"
+
+[fog]
+max_sub_steps = 2000
+
+[fog.turbulence]
+model = "beta-pdf"
+stream = ["xmin"]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+turbulence_intensity = 0.1
+viscosity_ratio = 50.0
+[boundary.xmin.energy]
+temperature = 363.15
+[boundary.xmin.species]
+mass_fractions = { H2O = 0.40, O2 = 0.1399, N2 = 0.4601 }
+
+[boundary.cold]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+turbulence_intensity = 0.1
+viscosity_ratio = 50.0
+[boundary.cold.energy]
+temperature = 268.15
+[boundary.cold.species]
+mass_fractions = { H2O = 0.002, O2 = 0.2325, N2 = 0.7655 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 1e-3
+end_time = 0.03
+
+[solver]
+tolerance = 1e-6
+max_iterations = 200
+outer_iterations = 4
+
+[solver.scalar]
+limiter = "mlp"
+
+[verification]
+require_convergence = false
+"#;
+
+    fn duct_fog() -> (Fog, Streams) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let case = crate::case::FlowCase::from_toml(DUCT, dir).unwrap();
+        let st = streams(&case).unwrap();
+        (Fog::of(&case, &[1.0]).unwrap().unwrap(), st)
+    }
+
+    /// The adiabatic mixture of the two streams at ξ, without fog: the
+    /// mass fractions and the temperature of the mixed enthalpy.
+    fn frozen(fog: &Fog, st: &Streams, xi: f64) -> (Vec<f64>, f64) {
+        let n = fog.species.len();
+        let hm = |y: &[f64], t: f64| (0..n).map(|i| y[i] * fog.h(i, t)).sum::<f64>();
+        let y: Vec<f64> = (0..n)
+            .map(|i| (1.0 - xi) * st.y[0][i] + xi * st.y[1][i])
+            .collect();
+        let h = (1.0 - xi) * hm(&st.y[0], st.t[0]) + xi * hm(&st.y[1], st.t[1]);
+        let mut t = (1.0 - xi) * st.t[0] + xi * st.t[1];
+        for _ in 0..30 {
+            let cp: f64 = (0..n).map(|i| y[i] * fog.species[i].cp(t)).sum();
+            t -= (hm(&y, t) - h) / cp;
+        }
+        (y, t)
+    }
+
+    /// The saturation ratio of mass fractions `y` at `t`.
+    fn saturation(fog: &Fog, y: &[f64], t: f64) -> f64 {
+        let moles: f64 = (0..y.len())
+            .filter(|&i| !fog.species[i].is_condensed())
+            .map(|i| y[i] / fog.species[i].molar_mass)
+            .sum();
+        let xv = y[fog.iv] / fog.species[fog.iv].molar_mass / moles;
+        fog.p0 * xv / water::saturation_pressure(t)
+    }
+
+    #[test]
+    fn the_points_of_the_pdf_lie_on_the_mixing_line() {
+        let (fog, st) = duct_fog();
+        let ps = fog.pdf.as_ref().unwrap();
+        for (xi, seg) in [(0.3, 0.2), (0.12, 0.05), (0.7, 0.6)] {
+            let (y, t) = frozen(&fog, &st, xi);
+            let pc = fog.pdf_cell(ps, &y, t, xi, seg).unwrap();
+            let q = bp::quadrature(xi, seg, ps.points);
+            assert_eq!(pc.n, q.n);
+            let (mut w, mut yv) = (0.0, 0.0);
+            for j in 0..pc.n {
+                // a cell on the frozen mixing line: its points are the
+                // adiabatic mixtures of the streams at their ξ
+                let (yj, tj) = frozen(&fog, &st, q.x[j]);
+                assert!(
+                    (pc.t[j] - tj).abs() < 1e-6,
+                    "ξ {}: T {} vs {tj}",
+                    q.x[j],
+                    pc.t[j]
+                );
+                assert!((pc.yv[j] - yj[fog.iv]).abs() < 1e-12);
+                w += pc.w[j];
+                yv += pc.w[j] * pc.yv[j];
+            }
+            assert!((w - 1.0).abs() < 1e-12);
+            assert!(
+                (yv - y[fog.iv]).abs() < 1e-12,
+                "mean vapour {yv} vs {}",
+                y[fog.iv]
+            );
+        }
+        // no variance: no PDF (the cell mean)
+        let (y, t) = frozen(&fog, &st, 0.3);
+        assert!(fog.pdf_cell(ps, &y, t, 0.3, 0.0).is_none());
+    }
+
+    #[test]
+    fn the_pdf_nucleates_on_the_flank_and_less_at_the_peak() {
+        let (fog, st) = duct_fog();
+        let ps = fog.pdf.as_ref().unwrap();
+        // the peak of the saturation on the mixing line (about 8 at a
+        // seventh of the jet's gas)
+        let (mut xp, mut sp) = (0.0, 0.0);
+        for i in 1..400 {
+            let xi = i as f64 / 400.0;
+            let (y, t) = frozen(&fog, &st, xi);
+            let s = saturation(&fog, &y, t);
+            if s > sp {
+                (xp, sp) = (xi, s);
+            }
+        }
+        assert!(
+            sp > 6.0 && sp < 10.0 && xp > 0.08 && xp < 0.25,
+            "peak S {sp} at {xp}"
+        );
+        let step = |xi: f64, seg: f64| {
+            let (y, t) = frozen(&fog, &st, xi);
+            let mw: f64 = (0..y.len())
+                .filter(|&i| !fog.species[i].is_condensed())
+                .map(|i| y[i] / fog.species[i].molar_mass)
+                .sum();
+            let rho = fog.p0 / (ks::R * t * mw);
+            let pc = fog.pdf_cell(ps, &y, t, xi, seg).unwrap();
+            fog.cell_step(
+                &y,
+                t,
+                rho,
+                [0.0; 2 * nk::MAX_NODES],
+                Nuclei::default(),
+                1e-7,
+                Some(&pc),
+            )
+        };
+        // on the warm flank the cell mean nucleates (next to) nothing, its
+        // cold pockets near the peak a great deal
+        let o = step(0.5, 0.3);
+        assert!(
+            o.pdf && o.j_pdf > 1e3 * o.j_mean.max(1.0),
+            "flank: {} vs {}",
+            o.j_pdf,
+            o.j_mean
+        );
+        assert!(o.s_pdf > 0.0 && o.nucleated > 0.0);
+        // at the peak of the rate on the mixing line (a little warmer than
+        // that of S: the rate rises with T at the same S) the PDF spreads
+        // the cell over lower rates
+        let (mut xj, mut jp) = (0.0, 0.0);
+        for i in 1..200 {
+            let xi = i as f64 / 400.0;
+            let o = step(xi, 0.05);
+            if o.j_mean > jp {
+                (xj, jp) = (xi, o.j_mean);
+            }
+        }
+        let o = step(xj, 0.05);
+        assert!(xj >= xp - 0.01, "the rate peaks at {xj}, S at {xp}");
+        assert!(o.j_pdf < o.j_mean, "peak: {} vs {}", o.j_pdf, o.j_mean);
+    }
+    #[test]
+    fn a_closed_cell_on_the_pdf_settles_at_saturation_with_more_droplets() {
+        // a closed cell at a third of jet fluid, half segregated, run for
+        // a few steps of 1 ms with the cell mean and over the PDF: both
+        // settle near saturation at the same temperature (growth at the
+        // cell mean), the PDF's pockets near the peak of the mixing line
+        // nucleate far more droplets; growth averaged over the PDF had
+        // condensed 27 g/kg in the first step and overheated it by 56 K
+        let (fog, st) = duct_fog();
+        let ps = fog.pdf.as_ref().unwrap();
+        let (xi, seg) = (0.35, 0.28);
+        let run = |use_pdf: bool| {
+            let (mut y, mut t) = frozen(&fog, &st, xi);
+            let mut mu = [0.0; 2 * nk::MAX_NODES];
+            let mut tmax = t;
+            for _ in 0..5 {
+                let mw: f64 = (0..y.len())
+                    .filter(|&i| !fog.species[i].is_condensed())
+                    .map(|i| y[i] / fog.species[i].molar_mass)
+                    .sum();
+                let rho = fog.p0 / (ks::R * t * mw);
+                let pc = if use_pdf {
+                    fog.pdf_cell(ps, &y, t, xi, seg)
+                } else {
+                    None
+                };
+                let o = fog.cell_step(&y, t, rho, mu, Nuclei::default(), 1e-3, pc.as_ref());
+                assert_eq!(o.pdf, use_pdf);
+                y[fog.iv] += o.dyv;
+                y[fog.il] -= o.dyv;
+                t = o.t_end;
+                tmax = tmax.max(t);
+                for k in 0..4 {
+                    mu[k] = (mu[k] + o.dmu[k]).max(0.0);
+                }
+            }
+            (t, tmax, saturation(&fog, &y, t), mu[0], y[fog.il])
+        };
+        let (tm, tmaxm, sm, nm_, _) = run(false);
+        let (tp, tmaxp, sp, np_, ylp) = run(true);
+        assert!((0.9..1.1).contains(&sm), "cell mean: S {sm}");
+        assert!((0.9..1.1).contains(&sp), "PDF: S {sp}");
+        assert!((tp - tm).abs() < 3.0, "T {tp} vs {tm}");
+        assert!(tmaxp < tmaxm + 3.0, "the PDF overheats: {tmaxp} vs {tmaxm}");
+        assert!(
+            ylp > 0.0 && np_ > 100.0 * nm_,
+            "droplets {np_:e} vs {nm_:e}"
+        );
     }
 }

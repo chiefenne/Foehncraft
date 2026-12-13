@@ -1085,6 +1085,27 @@ const FOG: &[Rule] = &[
     ("handover_kg_s", "kg/s", "Fog handed over to parcels", "fog"),
     ("handover_parcels", "-", "Parcels handed over", "fog"),
     ("water_kg", "kg", "Water in the domain", "fog"),
+    ("activated_s", "1/s", "Nuclei activated", "fog"),
+    ("removed_s", "1/s", "Droplets removed", "fog"),
+    ("pdf_cells", "-", "Cells on the beta-PDF", "fog"),
+    (
+        "max_pdf_saturation",
+        "-",
+        "Largest saturation ratio over the PDF",
+        "fog",
+    ),
+    (
+        "pdf_nucleation_s",
+        "1/s",
+        "Nucleation rate over the PDF",
+        "fog",
+    ),
+    (
+        "mean_nucleation_s",
+        "1/s",
+        "Nucleation rate at the cell mean",
+        "fog",
+    ),
 ];
 
 const STATISTICS: &[Rule] = &[

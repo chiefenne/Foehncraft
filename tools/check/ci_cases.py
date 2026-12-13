@@ -51,6 +51,7 @@ FLOW = {
         "heat_pipe_flat_slab", "heat_pipe_flat_slab_medium", "heat_pipe_flat_slab_fine",
         "porous_equilibrium_wick_wall",
         "heat_pipe_flat_3d", "heat_pipe_flat_3d_tilted", "heat_pipe_flat_3d_dryout",
+        "heat_pipe_flat_3d_boiling",
     ],
     "linux-2": [
         # evaporation (L3, MP2)
@@ -86,7 +87,8 @@ FLOW = {
         "les_taylor_green_3d_kep",
         "les_imex_channel_startup",
         # batch PR 392: fog
-        "fog_humid_plume", "fog_quench_duct", "fog_nuclei_plume",
+        "fog_humid_plume", "fog_quench_duct", "fog_nuclei_plume", "fog_pdf_plume",
+        "fog_optics_duct",
         "species_binary_diffusion", "species_coaxial_jet", "flame_methane_air_jl4",
         "jet_flame_edm_wd2",
         # hydrogen chemistry base (stage H0)

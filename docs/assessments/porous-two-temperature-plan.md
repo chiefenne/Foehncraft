@@ -254,6 +254,13 @@ exchange are pointwise kernels; the extended matrix uses the existing device
 path of the energy equation. Ranks and GPU come in PM5, after the serial
 stages (Q2).
 
+The GPU for porous flow without the energy equation and for regions of one
+temperature (`effective_conductivity`, D402) came early, with stage HP9 of
+the heat pipes (2026-12-13): the sink is added on the host to the device
+matrix once per outer iteration, the same code on every device. PM5 keeps
+the GPU for the two-temperature matrix (POR002 refuses it until then), the
+ranks, and device kernels for the sink.
+
 ## 10. Verification and validation (D278)
 
 Exact or analytic, no other solver:

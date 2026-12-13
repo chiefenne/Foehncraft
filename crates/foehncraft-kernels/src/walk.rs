@@ -260,6 +260,33 @@ fn settle(m: &WalkMesh<'_>, w: &mut Walk) {
     w.entered = NONE;
 }
 
+/// The tetrahedron (face, edge) of local cell `cell` that holds the point
+/// `x` of the cell (C9: a bundle scattered inside a cell goes on from
+/// there): the one whose smallest inner side, over the size of the
+/// tetrahedron, is the largest (`x` lies inside or on a side of it; a
+/// point a round-off outside the cell still finds the nearest one).
+/// `None` for a cell without faces.
+pub fn locate(m: &WalkMesh<'_>, cell: usize, x: [f64; 3]) -> Option<(u32, u32)> {
+    let cf = m.cell_ptr[cell] as usize..m.cell_ptr[cell + 1] as usize;
+    let mut best: Option<(f64, u32, u32)> = None;
+    for &entry in &m.cell_faces[cf] {
+        let (g, _) = unpack_face(entry);
+        for e in 0..m.face(g).len() {
+            let t = m.tet(cell, g, e);
+            let vol = inner(t[0], t[1], t[2], t[3]).abs().max(f64::MIN_POSITIVE);
+            let s = sides(&t, x);
+            let worst = s[0].min(s[1]).min(s[2]).min(s[3]) / vol;
+            if best.is_none_or(|b| worst > b.0) {
+                best = Some((worst, g as u32, e as u32));
+            }
+            if worst >= 0.0 {
+                return Some((g as u32, e as u32));
+            }
+        }
+    }
+    best.map(|b| (b.1, b.2))
+}
+
 impl WalkMesh<'_> {
     /// Nodes of face `f`.
     #[inline(always)]

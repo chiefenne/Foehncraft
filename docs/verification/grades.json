@@ -1024,10 +1024,12 @@
    "gaps": [
     "no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh",
     "HP7 dry-out: one Brooks-Corey curve with textbook lambda = 2, not a measured p_c(s) of a screen or powder; the wick conductivity does not fall when it drains; no hysteresis between draining and wetting; steady only (the time to dry out is not resolved); the permeability floor shows in a strongly dried pipe (60 degrees: mean evaporator 88.5 / 90.8 / 92.2 C at floors 1e-3 / 1e-4 / 1e-5); a pipe whose evaporator dries completely converges slowly (90 degrees: not converged in 4000 iterations); no measured dry-out",
-    "steady and laminar only, no restart, CPU, one process",
+    "steady and laminar only, no restart, one process",
+    "HP9 GPU: tools/check/heat_pipe_gpu.py --gpu passed on a Colab GPU (maintainer's report, 2026-12-13), but its CPU-GPU differences and run times were not kept: no recorded numbers, no speed-up; the porous and interface rows go through host vectors once per outer iteration (a transfer per iteration, no device kernels)",
     "HP6: one reference density per closed part, the volume mean at the start; the head of a tilted pipe is checked against a hand calculation, not against a measured pipe at several tilts; the capillary limit with gravity assumes a head that does not change with the load and pressure drops that scale with it",
     "the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop",
-    "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick",
+    "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas; boiling in the wick is a limit (HP8), not modelled",
+    "HP8 boiling limit: one nucleation radius for the whole wall (no cavity size distribution, no wetting angle), the wall superheat taken to grow in proportion to the load, the liquid pressure at the face as at the run's load; no measured boiling limit",
     "HP4: the sonic and entrainment limits are one-dimensional correlations (Levy, Cotter); the capillary and viscous limits assume pressure drops that scale with the load (Darcy liquid, laminar vapour); the 3D box pipe diverges with the cooling air at 270 K or colder (saturation below about 25 °C), not investigated"
    ],
    "range": {}
@@ -2321,7 +2323,7 @@
     "axes turned against the mesh axes are refused: the scalar Rhie-Chow factor cannot hold the tensor (a tensor factor is follow-up work)",
     "channels across the main flow (a block that closes the channel) converge slowly",
     "the drop at a jump of the resistance is second order, not exact (the pressure gradient sees the jump over one cell)",
-    "no scalars or turbulence in porous regions; one process, CPU only",
+    "no scalars or turbulence in porous regions; one process; the GPU backend since heat pipe stage HP9 (the sink added on the host once per outer iteration; the GPU check passed on a Colab GPU, numbers not kept)",
     "the kinetic-energy ledger does not book the work of the porous sink",
     "no measured reference case (a packed bed with the Ergun law, a honeycomb with a measured drop)"
    ],
@@ -3574,9 +3576,58 @@
    ],
    "gaps": [
     "no measured fog on nuclei (droplet numbers, sizes, visibility of a plume) compared yet",
-    "activation and nucleation see the cell-mean saturation, not its turbulent fluctuations (fog track C7)",
+    "without [fog.turbulence] activation and nucleation see the cell-mean saturation; with it the PDF of the mixture fraction (fog.turbulence, C7)",
     "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets; no coagulation or deposition (C8)",
     "the moments keep the soft sink of 390d (f/dt), so an evaporating fog leaves a small remnant per step; an exact sink re-nucleated the quench duct (EQMOM or a positivity-preserving transport of the moments would cure both)"
+   ],
+   "range": {}
+  },
+  {
+   "id": "fog.turbulence",
+   "title": "Fog in turbulent mixing: nucleation and activation over a presumed beta-PDF of the mixture fraction (C7, D488)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured fog in turbulent mixing compared yet (droplet numbers and sizes of a plume)",
+    "the droplets grow and evaporate at the cell mean, not in their pockets (no conditional moments); growth averaged over the PDF with droplets uncorrelated with the mixture fraction overheated cells and was dropped",
+    "the droplets of the pockets are kept only where the critical radius of the cell mean is below 0.1 um (S above about 1.01): a fogged cell near saturation nucleates no more, as with the cell mean",
+    "two streams only (one mixture fraction); the conditional states lie on the mixing line through the cell mean, so heat losses and the latent heat shift the whole line",
+    "RANS only (SST, k-epsilon and the like); with LES the sub-grid variance would replace the algebraic one"
+   ],
+   "range": {}
+  },
+  {
+   "id": "fog.optics",
+   "title": "Fog optics and the fog in the thermal radiation: Lorenz-Mie table of water, visibility, droplets that absorb and scatter (C9, D497)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "no measured fog visibility or infrared transmission compared yet",
+    "grey droplets: Planck means at the cell temperature, not spectral properties per grey gas or band of a non-grey gas model",
+    "the Henyey-Greenstein phase function with the Mie asymmetry factor, not the Mie phase function",
+    "the number of droplets is scaled to the conserved liquid because the QMOM moments of fog-front cells drift from it (up to 200 times); the sizes still come from the drifted moments",
+    "water only by default (other liquids through a table of the tool radiation.mie); the droplets of spray parcels do not radiate"
+   ],
+   "range": {}
+  },
+  {
+   "id": "radiation.scattering",
+   "title": "Scattering particles in the Monte Carlo radiation: Henyey-Greenstein, absorption added to every grey gas (C9, D497)",
+   "grade": "partial",
+   "why": [
+    "a model without reference data",
+    "gaps written"
+   ],
+   "gaps": [
+    "CPU threads only: the GPU bundle transport does not scatter yet",
+    "grey particles: one absorption and scattering coefficient per cell for all grey gases",
+    "anisotropic scattering checked against the scaled isotropic slab only (no exact anisotropic reference)"
    ],
    "range": {}
   },
