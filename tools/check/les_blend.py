@@ -234,7 +234,8 @@ def fields(folder, prefix):
     inside = ((xm >= 0) & (xm <= 0.8) & (np.abs(ym) <= 0.05)) | ((np.abs(xm - 0.2) <= 0.025) & (ym >= 0) & (ym <= 0.25))
     tri.set_mask(~inside | (edge > 0.02))
     fig, ax = plt.subplots(2, 1, figsize=(12, 6.2), dpi=160, constrained_layout=True)
-    top = float(math.ceil(np.percentile(vort, 99)))
+    # the walls hold the largest vorticity; the scale shows the jet
+    top = float(10 * math.ceil(np.percentile(vort, 90) / 10))
     panels = (
         (speed, "speed |u| (m/s)", "viridis", np.linspace(0, 1.2, 41)),
         (vort, "vorticity magnitude |ω| (1/s)", "magma", np.linspace(0, top, 41)),

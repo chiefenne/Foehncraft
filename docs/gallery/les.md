@@ -426,7 +426,7 @@ study for both schemes and a short vortex against Crank–Nicolson, about
 <a id="les-tjunction"></a>
 ## 479h. Thermal mixing in a T-junction
 
-<img src="../figures/gallery/les_tjunction_thermal_mixing.png" alt="Three colour maps of the plane through the axes of a T-junction: a main pipe from left to right and a branch from the top at x = 0.2 m. Top, the instantaneous temperature: cold main flow (black, 300 K), the hot branch jet (yellow, 330 K) bends into the pipe along its lower half and breaks into warm puffs that fill the pipe downstream. Middle, the mean temperature: a smooth hot tongue along the lower half that spreads and cools to about 310 K at the outlet. Bottom, the rms of the temperature: two bands of 3 to 4.5 K along the edges of the jet from x = 0.3 to 0.5 m, the lower one close to the bottom wall, fading downstream." width="1920" height="1440">
+<img src="../figures/gallery/les_tjunction_thermal_mixing.png" alt="Three colour maps of the plane through the axes of a T-junction: a main pipe from left to right and a branch from the top at x = 0.2 m. Top, the instantaneous temperature: cold main flow (black, 300 K), the hot branch jet (yellow, 330 K) bends into the lower half of the pipe and breaks into warm puffs from x = 0.3 m that fill the pipe downstream. Middle, the mean temperature: a smooth hot tongue bending from the branch into the lower half, spreading and cooling to about 309 K at the outlet. Bottom, the rms of the temperature: a bright band of 6 to 9 K along the upstream and lower edge of the jet from the branch to x = 0.35 m, close to the bottom wall from x = 0.3 m, fading to 2 to 3 K downstream" width="1920" height="1440">
 
 A hot branch flow mixing into a cold main pipe swings the wall temperature
 and can crack the pipe by thermal fatigue. This show case puts the pieces
@@ -439,22 +439,24 @@ number 0.49) and the time statistics of the temperature.
 
 Main pipe D = 0.1 m with fluid at 0.5 m/s and 300 K, branch d = 0.05 m from
 above with fluid at 1 m/s and 330 K, Re = 5 000 in both, Pr = 1, no
-buoyancy; 5 000 steps to t = 2.5 s, statistics from t = 1 s, 53 minutes on
-four cores. The branch jet bends into the lower half of the pipe and breaks
-up from x ≈ 0.35 m. The temperature swings most along both edges of the
-jet, with an rms up to 4.8 K. The lower band comes within a few
-millimetres of the bottom wall from x ≈ 0.4 to 0.55 m: that is where a pipe
-would see thermal fatigue. The
-heat balance of every step closes to 1.8 × 10⁻⁹ of the largest heat flow,
-and the mean temperature stays between the inlet temperatures. Over the
-statistics window the pipe still takes up 3.1 W (5 % of the 58.9 W the
+buoyancy; 5 000 steps to t = 2.5 s, statistics from t = 1 s, 49 minutes on
+four cores. The convection is the kinetic-energy-preserving face value with
+no linear upwind; on these skewed faces the solver gives it the Gauss
+pressure gradient ([479i](#les-blend) shows why). The branch jet bends into
+the lower half of the pipe, reaches the bottom wall from x ≈ 0.3 m and
+breaks up downstream. The temperature swings most in the shear layer
+where the jet enters, with an rms up to 9.4 K at the upstream edge of the
+branch, and along the lower edge of the jet; near the bottom wall the rms
+reaches 5.6 K at x ≈ 0.37 m: that is where a pipe would see thermal
+fatigue. The heat balance of every step closes to 1.6 × 10⁻⁹ of the
+largest heat flow, and the mean temperature stays between the inlet
+temperatures (309.2 K at the outlet, 310 K for complete mixing). Over the
+statistics window the pipe still takes up 3.9 W (7 % of the 58.9 W the
 branch brings in): a longer window would settle it further.
 
-The kinetic-energy-preserving face value of [479a](#les-numerics) was not
-stable on these polyhedra: the velocity grew without bound within 0.15 s,
-with rk3 and with Crank–Nicolson alike. The case keeps 10 % linear upwind
-(`central_blending = 0.9`), whose dissipation the ledger shows. The
-per-face blending field (D174) is the planned cure.
+The first version of this case kept 10 % linear upwind
+(`central_blending = 0.9`), which damped the shear layer: its rms reached
+only 4.8 K.
 
 Run `python3 tools/check/les_tjunction.py` (makes the mesh with Gmsh, runs
 40 steps and checks the heat balance, about 1 minute after the build);
@@ -465,15 +467,15 @@ recipe [479h](../recipes/les.md#les-tjunction).
 * **Not yet.** A comparison with a measured T-junction (the published
   benchmarks use other diameters and a hot main flow; their data need a
   licence check), the wall temperature of a conjugate pipe wall (regions are
-  refused with `[les]`), buoyancy, the kinetic-energy-preserving form on
-  polyhedra, a mesh fine enough for the near-wall layer, the jet show case.
+  refused with `[les]`), buoyancy, a mesh fine enough for the near-wall
+  layer, the jet show case.
 
 <a id="les-blend"></a>
 ## 479i. Kinetic-energy-preserving LES on polyhedra: where the energy came from
 
 <img src="../figures/gallery/les_kep_polyhedra_energy.png" alt="Two line charts over time for four LES runs of the T-junction on 46 000 polyhedra, all with the kinetic-energy-preserving convection. Left, the kinetic energy in the pipe: with the least-squares pressure gradient it leaves the chart at t = 0.1 s (the run diverges at step 414); with the Gauss gradient, and with the wiggle sensor on either gradient, it rises slowly from 1.8 to 2.1 mJ as the branch jet fills the pipe. Right, the pressure part of the numerical dissipation on a signed logarithmic axis: least squares falls below minus 100 mW, least squares with the wiggle sensor stays at about minus 0.2 mW, Gauss with the wiggle sensor at about minus 0.03 mW, and Gauss alone wanders around zero and turns positive, a small dissipation of about 0.1 mW." width="1920" height="736">
 
-FIELDS_IMAGE
+<img src="../figures/gallery/les_kep_tjunction_fields.png" alt="Two colour maps of the plane through the axes of the T-junction at t = 2.5 s, run with the kinetic-energy-preserving convection and no linear upwind. Top, the speed: the branch jet at about 1 m/s enters from above, bends along the lower half of the main pipe, reaches the bottom wall from x = 0.3 m and breaks into eddies downstream; a slow recirculation sits under the upper wall behind the branch. Bottom, the vorticity magnitude: thin bright layers on the walls and on the edges of the jet, and small eddies filling the pipe downstream of the junction." width="1920" height="992">
 
 The kinetic-energy-preserving face value of [479a](#les-numerics) adds no
 numerical dissipation, so nothing hides an energy source in the
@@ -494,7 +496,7 @@ relation, and on skewed faces its pressure work has either sign.
 | least-squares gradient | −0.98 | diverges at step 414 |
 | least squares, `blending = "mesh-quality"` | −0.98 | as without (2 200 of 306 000 faces touched; the mesh is good) |
 | least squares, `blending = "wiggle"` | −0.23 | stable to step 980; the convection's upwind share pays for the pressure's energy |
-| Gauss gradient | −0.03 | stable, no upwind: FULL_RUN |
+| Gauss gradient | −0.03 | stable, no upwind: the whole show case of [479h](#les-tjunction), 5 000 steps, numerical dissipation +0.02 to +0.09 of the viscous one at the end |
 | Gauss, `blending = "wiggle"` | −0.06 | stable to step 1 000 |
 
 So the solver now gives `kinetic_energy_preserving = true` the Gauss
@@ -518,6 +520,12 @@ still need damping:
   skewness 0.17 and 27°.
 - `mesh-quality-wiggle` combines both; `constant` is `central_blending` on
   every face, bit for bit as before.
+
+The speed field of the pure form shows a fine cell-to-cell grain on top of
+the eddies: with no damping at all, the shortest waves the mesh holds are
+kept too. The ledger counts them as resolved energy; the wiggle sensor is
+the tool to take them out where they zigzag, at the cost of a small
+dissipation that the scheme part reports.
 
 Run `python3 tools/check/les_blend.py` (the sensor and quality tests, the
 Taylor–Green vortex with each blend, and 100 steps of the T-junction with
