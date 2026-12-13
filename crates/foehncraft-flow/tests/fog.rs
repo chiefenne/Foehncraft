@@ -718,3 +718,82 @@ fn the_reader_refuses_a_broken_fog_turbulence_table() {
     );
     FlowCase::from_toml(&t, &dir()).unwrap();
 }
+
+/// The fog box of the first test with a hot black wall (C9, D497): the fog
+/// droplets join the radiation (the gas itself is transparent), absorb and
+/// scatter; with `[fog.optics] radiation = false` the gas takes no part.
+fn radiating_box(couple: bool) -> String {
+    let mut t = BOX.replacen(
+        "[boundary.xmin.energy]\nheat_flux = 0.0",
+        "[boundary.xmin.energy]\ntemperature = 400.0",
+        1,
+    );
+    t.push_str(&format!(
+        r#"
+[fog.optics]
+radiation = {couple}
+
+[radiation]
+regions = ["fluid"]
+bundles = 20000
+interval = 20
+emissivity = {{ xmin = 1.0, xmax = 1.0, ymin = 1.0, ymax = 1.0 }}
+"#
+    ));
+    t
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only")]
+fn fog_droplets_absorb_and_scatter_thermal_radiation() {
+    let run_box = |couple: bool| {
+        let case = FlowCase::from_toml(&radiating_box(couple), &dir()).unwrap();
+        let o = out(&format!("radiating_{couple}"));
+        run(&case, "fog_radiation", &o, |_| {}).unwrap()
+    };
+    let on = run_box(true);
+    let rad = on.solves[0]
+        .radiation
+        .as_ref()
+        .expect("a radiation summary");
+    let fog = rad.fog.as_ref().expect("the fog in the radiation");
+    eprintln!("{fog:?}, gas net {} W", rad.gas);
+    assert!(rad.ledger_closed);
+    assert_eq!(fog.model, "mie");
+    assert!(
+        fog.absorption_max > 0.0 && fog.scattering_max > 0.0,
+        "{fog:?}"
+    );
+    assert!(fog.emitted > 0.0);
+    assert!(fog.asymmetry_mean >= 0.0 && fog.asymmetry_mean < 1.0);
+    // the hot wall heats the fog by radiation: the gas cells absorb more
+    // than they emit
+    assert!(rad.gas > 0.0, "net power into the fog {} W", rad.gas);
+    let off = run_box(false);
+    let rad = off.solves[0].radiation.as_ref().unwrap();
+    assert!(rad.fog.is_none());
+    assert_eq!(rad.gas, 0.0, "a transparent gas without the fog");
+}
+
+#[test]
+fn the_reader_refuses_broken_fog_optics() {
+    let refused = |text: &str| -> String {
+        let e = FlowCase::from_toml(text, &dir()).expect_err("the case was accepted");
+        diag::of_error(&e).code.to_string()
+    };
+    let with = |optics: &str| {
+        BOX.replace(
+            "[fog]\nfactor = 1e12",
+            &format!("[fog]\nfactor = 1e12\n[fog.optics]\n{optics}"),
+        )
+    };
+    // a table with the geometric limit, a table that is not there, no
+    // clear-air visibility
+    assert_eq!(
+        refused(&with("model = \"geometric\"\ntable = \"x.json\"")),
+        "FOG001"
+    );
+    assert_eq!(refused(&with("table = \"no_such_table.json\"")), "FOG001");
+    assert_eq!(refused(&with("clear_visibility = 0.0")), "FOG001");
+    assert!(FlowCase::from_toml(&with("model = \"geometric\""), &dir()).is_ok());
+}

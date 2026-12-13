@@ -4921,6 +4921,50 @@ gaps = [
 ]
 
 [[feature]]
+id = "fog.optics"
+area = "Multiphase"
+title = "Fog optics and the fog in the thermal radiation: Lorenz-Mie table of water, visibility, droplets that absorb and scatter (C9, D497)"
+switch = "[fog.optics] model, table, radiation, scattering, clear_visibility; derived field fog-optics; tool radiation.mie"
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-radiation/src/mie.rs::against_an_independent_code", what = "Q_ext, Q_sca and g of six spheres (x = 1 to 100, real and absorbing indices) meet an independent implementation of the Mie series (miepython 3.4.0) to 1e-6" },
+  { kind = "exact", test = "crates/foehncraft-radiation/src/mie.rs::rayleigh_limit_and_energy", what = "a small sphere meets the Rayleigh laws of absorption and scattering to 1e-3; Q_ext = Q_sca + Q_abs" },
+  { kind = "exact", test = "crates/foehncraft-radiation/src/mie.rs::large_spheres_extinguish_twice_their_area", what = "large spheres approach Q_ext = 2 from above within 2.5 x^(-2/3) (the edge term)" },
+  { kind = "consistency", test = "crates/foehncraft-radiation/src/mie.rs::water_index_interpolates_the_table", what = "the refractive index of water meets the rows of Hale and Querry 1973 and interpolates between them" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::optics_of_a_monodisperse_fog", what = "a monodisperse fog of 1e8 droplets/m3 at 5 um: Sauter diameter exact, green Q_ext near 2, Planck-mean Q_abs, Q_sca and g in their bands, the geometric limits, the cloud scaled with the fog liquid, no fog no cloud" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::fog_droplets_absorb_and_scatter_thermal_radiation", what = "a fog box beside a wall at 400 K: the droplets absorb and scatter, the fog takes net power from the radiation, the ledger closes; with radiation = false the gas is transparent" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_reader_refuses_broken_fog_optics", what = "broken [fog.optics] tables are refused (FOG001): a table with the geometric model, a missing table, a clear-air visibility of 0" },
+  { kind = "consistency", case = "fog_optics_duct", what = "the quench duct under a ceiling at 200 C: the fog absorbs (kappa up to 1.8 1/m, visibility down to 17 cm) and shields the floor by 12 % against the transparent fog", doc = "docs/gallery/fog.md#fog-optics" },
+]
+gaps = [
+  "no measured fog visibility or infrared transmission compared yet",
+  "grey droplets: Planck means at the cell temperature, not spectral properties per grey gas or band of a non-grey gas model",
+  "the Henyey-Greenstein phase function with the Mie asymmetry factor, not the Mie phase function",
+  "the number of droplets is scaled to the conserved liquid because the QMOM moments of fog-front cells drift from it (up to 200 times); the sizes still come from the drifted moments",
+  "water only by default (other liquids through a table of the tool radiation.mie); the droplets of spray parcels do not radiate",
+]
+
+[[feature]]
+id = "radiation.scattering"
+area = "Radiation"
+title = "Scattering particles in the Monte Carlo radiation: Henyey-Greenstein, absorption added to every grey gas (C9, D497)"
+switch = "radiation Domain::with_particles (from [fog.optics])"
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-radiation/tests/scattering.rs::scattering_slab_against_the_exact_solution", what = "plane slab between black walls with isotropic scattering, seven cases (purely scattering up to optical thickness 4, absorbing, emitting) against the exact integral-equation solution, within three standard deviations" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/radiation.rs::henyey_greenstein_has_its_mean_cosine", what = "the sampled Henyey-Greenstein directions have the mean cosine g (to 2e-3) and stay unit vectors; g = 0 is isotropic" },
+  { kind = "consistency", test = "crates/foehncraft-radiation/tests/scattering.rs::forward_scattering_transmits_more", what = "forward scattering (g = 0.8) transmits more than isotropic and within 8 % of the isotropic slab of sigma (1 - g)" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-radiation/tests/scattering.rs::scattering_on_ranks_is_bitwise_one_rank", what = "a scattering slab on 2, 3 and 4 ranks gives the bits of one rank" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-radiation/tests/scattering.rs::a_cloud_without_scattering_is_the_old_call", what = "a cloud that only absorbs gives the bits of the same absorption in the gas; no particles, the old call" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-radiation/tests/scattering.rs::a_device_refuses_scattering", what = "a GPU device refuses a scattering cloud with an error instead of ignoring the scattering" },
+]
+gaps = [
+  "CPU threads only: the GPU bundle transport does not scatter yet",
+  "grey particles: one absorption and scattering coefficient per cell for all grey gases",
+  "anisotropic scattering checked against the scaled isotropic slab only (no exact anisotropic reference)",
+]
+
+[[feature]]
 id = "fog.handover"
 area = "Multiphase"
 title = "Fog droplets above a radius handed over to spray parcels (C3, D400)"

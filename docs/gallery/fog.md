@@ -9,6 +9,7 @@ distribution (QMOM; fog track, `[fog]`, [keys](../cases/flow-keys.md#fog)).
 | 390d | [Fog where warm humid gas mixes with cold air](#fog-mixing) | C2, C4 | `[fog]` in a turbulent flow with the variable density: homogeneous nucleation (Girshick-Chiu, factor 1) on the mixing line of two unsaturated streams, QMOM moments, fog liquid as the species H2O(L), `fog.csv`, the realisable start set of the fog step, BDF1 |
 | 407x | [Fog on condensation nuclei](#fog-nuclei) | C5, C6 | `[[fog.nuclei]]`: soluble nuclei activated after κ-Köhler theory, droplets that grow with the water activity of their nucleus, the liquid carried once, nodes that shrink below their critical size fall back, the fog fields first order in time |
 | 407y | [Fog nucleating in the fluctuations of turbulent mixing](#fog-turbulence) | C7 | `[fog.turbulence]`: the mixture fraction of two streams and its variance (algebraic or transported), nucleation, the activation of nuclei and the growth of the droplets averaged over a presumed β-PDF, the state of each point on the mixing line through the cell mean |
+| 407z | [Fog that absorbs and scatters thermal radiation](#fog-optics) | C9 | `[fog.optics]`: a Lorenz-Mie table of liquid water (Hale & Querry), Planck-mean absorption and scattering of the droplets from the QMOM nodes, Henyey-Greenstein scattering in the Monte Carlo radiation, the droplets added to every grey gas, the derived field `fog-optics` (visible extinction, visibility, liquid content, Sauter diameter), the tool `radiation.mie` |
 
 ---
 
@@ -215,4 +216,89 @@ python3 -m tools.plot.fog_turbulence_pdf docs/figures/gallery output/fog_humid_p
 ```
 
 Recipe: [407y](../recipes/fog.md#fog-turbulence). Cases:
+[case catalogue](../cases/flow.md).
+
+<a id="fog-optics"></a>
+## 407z. Fog that absorbs and scatters thermal radiation
+
+<img src="../figures/gallery/fog_optics_duct.png" alt="The exhaust duct of 390d, 1 m by 0.2 m, with hot humid exhaust entering from the left, cold air rising through a slot in the floor at the inlet and a ceiling at 200 °C, five field panels and a profile. Fog liquid: up to about 12 g per cubic metre in a cream-coloured dome behind the slot that reaches 0.15 m high and ends at 0.55 m, a thinner pink fog trails along the floor to the outlet. Sauter diameter of the droplets: 0.1 to 0.3 µm, smallest (purple) in the young fog near the slot, yellow at the outlet. Visibility in green light: 10 to 20 cm (dark blue) in the dense fog, about 1 m (grey) in the thin fog, yellow (100 m, clear) above. Droplet absorption coefficient: up to about 2 per metre in the dense fog. Temperature: 15 to 30 °C (blue) in the fog, 90 °C (yellow) in the exhaust, red near the hot ceiling. Profile: the radiation the floor absorbs along x, about 1600 W/m² under the dense fog with the fog in the radiation against 1800 to 2300 W/m² with the fog transparent, the two curves meet beyond 0.8 m." width="1200" height="1500">
+
+<img src="../figures/gallery/fog_optics_mie.png" alt="Four plots of the Mie table of liquid water against the droplet radius from 1 nm to 100 µm. Planck-mean efficiencies at 300, 600 and 1200 K: the absorption efficiency rises in proportion to the radius below 1 µm and levels off near 1 above 10 µm, the scattering efficiency rises with the fourth power of the radius and peaks at about 2 near 3 µm. Asymmetry factor: zero below 0.1 µm, rising to 0.8 near 2 µm and to 0.95 at 100 µm, earlier for hotter radiation. Extinction efficiency in green light: zero below 0.05 µm, a peak of 3.9 at 0.55 µm, ripples and then 2 for large droplets. Absorption per gram of liquid: flat at 0.10 to 0.15 square metres per gram below 1 µm, falling as one over the radius above 10 µm." width="1200" height="850">
+
+Fog droplets are small spheres of water, and water is nearly black in the
+thermal infrared: from 3 µm upwards its imaginary refractive index is 0.01
+to 0.4. A cloud of droplets therefore takes part in the radiation of hot
+walls, flue gas and exhaust like a gas, and its extinction of visible light
+decides how far one sees through it. `[fog.optics]` gives the fog both:
+the efficiencies of the droplets from Lorenz-Mie theory (Bohren & Huffman's
+series, the refractive index of liquid water of Hale & Querry 1973) are
+tabulated once over radius and temperature (81 radii from 1 nm to 100 µm,
+47 temperatures, Planck means over 300 wavelengths from 0.2 to 200 µm), and
+each cell sums them over the QMOM nodes of its fog. The Monte Carlo
+radiation learned to scatter for it: a bundle draws an optical depth, the
+cells use it up at the scattering coefficient, and at the event the bundle
+turns by the Henyey-Greenstein phase function with the droplets'
+asymmetry factor.
+
+`fog_optics_duct.toml` is the quench duct of [390d](#fog-mixing) on 100 by
+32 cells under a ceiling at 200 °C (emissivity 0.9), with an insulated
+floor (0.9) and the gas itself transparent, so that only the droplets take
+part. A radiation call every 5 energy solves, 40 000 bundles, 0.4 s.
+
+**What the run shows.** The fog behind the slot holds up to 12.5 g of
+water per m³ in droplets of 0.1 to 0.3 µm (Sauter diameter; the median
+0.18 µm), an absorption coefficient of up to 1.8 per metre and a visible
+extinction of up to 22 per metre: one sees 17 cm into it. Droplets that
+small absorb about 0.15 m² per gram of water and hardly scatter thermal
+radiation (scattering coefficient below 10⁻³ per metre, asymmetry factor
+near 0); in visible light they scatter strongly (the peak of Q_ext at
+0.55 µm). The fog takes 31 W (per 0.1 m of depth) of the ceiling's
+radiation and shields the floor below it: the floor absorbs 93 W against
+107 W with the fog transparent (`--set fog.optics.radiation=false`), 12 %
+less, under the dense fog 1600 against 2200 W/m². The cold fog draws more
+from the ceiling (169 against 156 W), and the insulated floor settles 7 K
+cooler (91 against 98 °C). The ledger of the bundles closes, the first law
+of the run closes to 2.3·10⁻⁴ in both runs, and the run takes 1 minute 33 seconds, the
+radiation 28 against 16 s of it.
+
+**Why the liquid decides the number.** In the first build the droplets
+came from the moments alone, and in the cells of the fog front the moments
+had drifted far from the conserved liquid (one cell carried 710 g/m³ in
+μ₃ against 3.5 g/m³ of H2O(L), the drift C5 found). The fog came out
+nearly black (κ up to 107 per metre, 6 m² per gram), and the radiation it
+absorbed re-evaporated so much fog that the capped cell steps rose from
+748 to 39 318. The optics now take the sizes from the moments and the
+number from the liquid ρY_L, which the fog step conserves; κ then stays
+below 2 per metre and the capped cell steps fall to 560.
+
+**What is checked.** The Mie series meets an independent implementation
+(miepython) to 10⁻⁶ from x = 1 to 100, also for absorbing spheres, the
+Rayleigh limit, energy (Q_ext = Q_sca + Q_abs) and the large-sphere limit
+Q_ext → 2. The scattering Monte Carlo meets the exact solution of a plane
+slab between black walls with isotropic scattering (integral equation with
+exact E-function layer integrals) in seven cases from a purely scattering
+slab of optical thickness 4 to an emitting, absorbing and scattering gas,
+within three standard deviations; forward scattering (g = 0.8) transmits
+within 8 % of the scaled isotropic slab. Scattering is bitwise the same on
+1 to 4 ranks, and with no particles the calls are bitwise the old ones. A
+monodisperse fog of 10⁸ droplets of 5 µm per m³ gives the expected Sauter
+diameter, a green Q_ext near 2 and a liquid-scaled cloud.
+
+**What this version does not do.** Grey droplets: the Planck mean at the
+cell temperature, not a spectral cloud per gray gas or band, and the
+Henyey-Greenstein phase function, not the Mie phase function. Scattering
+runs on the CPU threads only (a GPU device refuses it). Water only; the
+droplets of `[spray]` parcels do not yet radiate. No measured fog
+visibility or transmission compared yet.
+
+```bash
+cargo build --profile ci -p foehncraft-cli
+target/ci/foehn flow examples/cases/flow/fog_optics_duct.toml --out output/fog_optics_duct
+target/ci/foehn flow examples/cases/flow/fog_optics_duct.toml --out output/fog_optics_duct_off --set fog.optics.radiation=false
+echo '{"output":"output/water_mie.json"}' | target/ci/foehn call radiation.mie --input -
+pip install matplotlib h5py numpy
+python3 -m tools.plot.fog_optics docs/figures/gallery output/fog_optics_duct output/fog_optics_duct_off output/water_mie.json
+```
+
+Recipe: [407z](../recipes/fog.md#fog-optics). Cases:
 [case catalogue](../cases/flow.md).

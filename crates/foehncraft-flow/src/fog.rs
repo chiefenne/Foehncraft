@@ -133,6 +133,197 @@ pub struct FogSection {
     /// table (or `model = "mean"`) the fog sees the cell mean.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turbulence: Option<FogTurbulence>,
+    /// The optics of the fog (`[fog.optics]`, fog track C9, D497): the
+    /// table or limit of the droplets' efficiencies for the derived field
+    /// `fog-optics` and for the radiation. Without it: the built-in Mie
+    /// table of liquid water, and with `[radiation]` the droplets absorb
+    /// and scatter in every radiation call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub optics: Option<FogOptics>,
+}
+
+/// `[fog.optics] model`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum OpticsModel {
+    /// Lorenz–Mie efficiencies of the droplets from a table
+    /// (`foehncraft_radiation::mie`; the default).
+    #[default]
+    Mie,
+    /// The limit of large opaque droplets: Q_abs = 1, no scattering (the
+    /// diffracted light counts as unscattered), visible Q_ext = 2.
+    Geometric,
+}
+
+/// `[fog.optics]`: the optics of the fog droplets (C9, D497).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct FogOptics {
+    /// `mie` (the default) or `geometric`.
+    pub model: OpticsModel,
+    /// With `mie`: a Mie table (JSON of the tool `radiation.mie`, format
+    /// `foehncraft-mie-table-1`) relative to the case file; empty (the
+    /// default): the built-in table of liquid water (Hale & Querry 1973).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub table: String,
+    /// With `[radiation]`: the droplets join the radiation (default true):
+    /// their Planck-mean absorption adds to the gas's in every call and
+    /// they emit at the gas temperature.
+    pub radiation: bool,
+    /// With `radiation`: the droplets also scatter (default true;
+    /// Henyey–Greenstein with their asymmetry factor). Off: absorption
+    /// only (the GPU path of the radiation does not scatter yet).
+    pub scattering: bool,
+    /// The visibility of clear air (m, default 100 000): the field
+    /// `fog_visibility` is 3.912/β of the visible extinction β, at most
+    /// this.
+    pub clear_visibility: f64,
+}
+
+impl Default for FogOptics {
+    fn default() -> Self {
+        Self {
+            model: OpticsModel::Mie,
+            table: String::new(),
+            radiation: true,
+            scattering: true,
+            clear_visibility: 1e5,
+        }
+    }
+}
+
+/// The optics of a fog, ready for the cells (C9, D497).
+#[derive(Debug, Clone)]
+pub struct FogOpticsSetup {
+    /// The options.
+    pub cfg: FogOptics,
+    /// The Mie table (`None`: the geometric limit).
+    table: Option<std::sync::Arc<foehncraft_radiation::mie::MieTable>>,
+    /// Quadrature nodes and transported moments.
+    nodes: usize,
+    nm: usize,
+    /// Density of the fog liquid (kg/m³) and the field of the liquid
+    /// species.
+    rho_l: f64,
+    liquid_field: String,
+}
+
+/// The optics of the fog of one cell.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct CellOptics {
+    /// Absorption, scattering coefficient (1/m), asymmetry factor, visible
+    /// extinction (1/m): see [`foehncraft_radiation::mie::Cloud`].
+    pub cloud: foehncraft_radiation::mie::Cloud,
+    /// Droplets per m³ (μ₀).
+    pub number: f64,
+    /// Sauter mean diameter 2 Σ w r³ / Σ w r² of the quadrature (m; 0
+    /// without droplets).
+    pub d32: f64,
+}
+
+impl FogOpticsSetup {
+    /// The optics of the fog `f`: reads its Mie table (a broken one ends
+    /// in FOG001).
+    pub fn of(f: &FogSection) -> Result<Self> {
+        let cfg = f.optics.clone().unwrap_or_default();
+        if !(cfg.clear_visibility > 0.0 && cfg.clear_visibility.is_finite()) {
+            return Err(bad(
+                "fog.optics.clear_visibility",
+                "[fog.optics] clear_visibility must be > 0 (m)",
+            ));
+        }
+        let table = match cfg.model {
+            OpticsModel::Geometric => None,
+            OpticsModel::Mie if cfg.table.is_empty() => Some(std::sync::Arc::new(
+                foehncraft_radiation::mie::MieTable::water().clone(),
+            )),
+            OpticsModel::Mie => Some(std::sync::Arc::new(
+                foehncraft_radiation::mie::MieTable::read(std::path::Path::new(&cfg.table))
+                    .map_err(|e| bad("fog.optics.table", format!("[fog.optics] table: {e:#}")))?,
+            )),
+        };
+        Ok(Self {
+            cfg,
+            table,
+            nodes: f.nodes,
+            nm: f.moments(),
+            rho_l: f.liquid_density,
+            liquid_field: crate::species::field_name(&f.liquid),
+        })
+    }
+
+    /// The scalar field of the fog liquid (`Y_H2O(L)`).
+    pub fn liquid_field(&self) -> &str {
+        &self.liquid_field
+    }
+
+    /// Number of transported moments.
+    pub fn moments(&self) -> usize {
+        self.nm
+    }
+
+    /// The optics of a cell with the moments `mu` (per m³, radii in m; the
+    /// first [`Self::moments`]) at temperature `t` (K), with the fog liquid
+    /// `liquid` (kg/m³, the species field) when it is known: the sizes come
+    /// from the quadrature of the moments, the number from the liquid. The
+    /// liquid is the conserved quantity of the fog (its species is exact to
+    /// round-off), while the moments drift from it where the transport
+    /// limits them apart (a few cells at the edges of a fog front, by up to
+    /// two decades in the quench duct): without this the drift would show
+    /// as a hundredfold absorption there. Without the liquid (or without
+    /// μ₃ of a one-node fog in it) the moments alone.
+    pub fn cell(&self, mu: &[f64], t: f64, liquid: Option<f64>) -> CellOptics {
+        let mut m = [0.0; 2 * nk::MAX_NODES];
+        m[..self.nm].copy_from_slice(&mu[..self.nm]);
+        let m = realisable(m, self.nm, self.nodes);
+        if !(m[0] > 0.0) {
+            return CellOptics::default();
+        }
+        let mut q = nk::quadrature(&m[..self.nm], self.nodes);
+        if let Some(l) = liquid {
+            let v: f64 = (0..q.n)
+                .map(|i| q.w[i] * 4.0 / 3.0 * std::f64::consts::PI * q.r[i].powi(3))
+                .sum();
+            let lm = v * self.rho_l;
+            if !(l > 0.0) {
+                return CellOptics::default();
+            }
+            if lm > 0.0 {
+                let f = l / lm;
+                for wi in &mut q.w[..q.n] {
+                    *wi *= f;
+                }
+            }
+        }
+        let (w, r) = (&q.w[..q.n], &q.r[..q.n]);
+        let cloud = match &self.table {
+            Some(tab) => tab.cloud(w, r, t),
+            None => foehncraft_radiation::mie::geometric_cloud(w, r),
+        };
+        let (s2, s3) = w.iter().zip(r).fold((0.0, 0.0), |(a, b), (&wi, &ri)| {
+            (a + wi * ri * ri, b + wi * ri * ri * ri)
+        });
+        CellOptics {
+            cloud,
+            number: w.iter().sum(),
+            d32: if s2 > 0.0 { 2.0 * s3 / s2 } else { 0.0 },
+        }
+    }
+
+    /// Koschmieder's visibility (m) of the cell's visible extinction.
+    pub fn visibility(&self, o: &CellOptics) -> f64 {
+        foehncraft_radiation::mie::visibility(o.cloud.visible, self.cfg.clear_visibility)
+    }
+}
+
+/// The moments per m³ (radii in m) of cell `c` from the transported fields
+/// `phi` (per kg, scaled) and the density `rho`.
+pub fn moments_per_volume(phi: &[Vec<f64>], rho: f64, c: usize) -> [f64; 2 * nk::MAX_NODES] {
+    let mut mu = [0.0; 2 * nk::MAX_NODES];
+    for (k, f) in phi.iter().enumerate().take(2 * nk::MAX_NODES) {
+        mu[k] = f[c].max(0.0) * rho / (NUMBER_SCALE * RADIUS_SCALE.powi(k as i32));
+    }
+    mu
 }
 
 /// `[fog.turbulence] model`.
@@ -318,6 +509,7 @@ impl Default for FogSection {
             handover_radius: None,
             nuclei: Vec::new(),
             turbulence: None,
+            optics: None,
         }
     }
 }
@@ -521,6 +713,15 @@ pub fn validate(case: &crate::case::FlowCase) -> Result<()> {
     validate_nuclei(case, f)?;
     if f.pdf().is_some() {
         streams(case)?;
+    }
+    if let Some(o) = &f.optics {
+        if o.model == OpticsModel::Geometric && !o.table.is_empty() {
+            return Err(bad(
+                "fog.optics.table",
+                "[fog.optics] a table goes with model = \"mie\", not \"geometric\"",
+            ));
+        }
+        FogOpticsSetup::of(f)?;
     }
     Ok(())
 }
@@ -2341,6 +2542,59 @@ mod tests {
         let mut a = [0.0; 2 * nk::MAX_NODES];
         a[..m.len()].copy_from_slice(m);
         a
+    }
+
+    /// The optics of a monodisperse fog (C9): one node of 5 µm droplets,
+    /// 10⁸ per m³; green light sees about twice the cross section, the
+    /// Sauter diameter is the droplet diameter, the geometric limit absorbs
+    /// the cross section and does not scatter.
+    #[test]
+    fn optics_of_a_monodisperse_fog() {
+        let f = FogSection {
+            nodes: 1,
+            ..FogSection::default()
+        };
+        let (n, r) = (1e8, 5e-6);
+        let mu = [n, n * r, 0.0, 0.0, 0.0, 0.0];
+        let o = FogOpticsSetup::of(&f).unwrap();
+        let c = o.cell(&mu, 290.0, None);
+        let area = std::f64::consts::PI * r * r * n;
+        assert!((c.number - n).abs() < 1e-6 * n);
+        assert!((c.d32 - 2.0 * r).abs() < 1e-9 * r, "{}", c.d32);
+        // Q_ext of green light at x = 57 is 2.0 to 2.2
+        let q = c.cloud.visible / area;
+        assert!(q > 1.95 && q < 2.25, "{q}");
+        assert!((o.visibility(&c) - 3.912 / c.cloud.visible).abs() < 1e-9);
+        // 5 µm water droplets in the thermal infrared: Planck-mean Q_abs
+        // near 0.6 to 1, scattering with g of 0.6 to 0.9
+        let qa = c.cloud.absorption / area;
+        let qs = c.cloud.scattering / area;
+        assert!(qa > 0.5 && qa < 1.05, "Q_abs {qa}");
+        assert!(qs > 0.2 && qs < 1.5, "Q_sca {qs}");
+        assert!(c.cloud.asymmetry > 0.5 && c.cloud.asymmetry < 0.95);
+        let g = FogSection {
+            nodes: 1,
+            optics: Some(FogOptics {
+                model: OpticsModel::Geometric,
+                ..FogOptics::default()
+            }),
+            ..FogSection::default()
+        };
+        let cg = FogOpticsSetup::of(&g).unwrap().cell(&mu, 290.0, None);
+        assert!((cg.cloud.absorption / area - 1.0).abs() < 1e-12);
+        assert_eq!(cg.cloud.scattering, 0.0);
+        assert!((cg.cloud.visible / area - 2.0).abs() < 1e-12);
+        // the liquid sets the number at the sizes of the moments
+        let lwc = 4.0 / 3.0 * std::f64::consts::PI * r.powi(3) * n * 998.0;
+        let c2 = o.cell(&mu, 290.0, Some(2.0 * lwc));
+        assert!((c2.number / (2.0 * n) - 1.0).abs() < 1e-9);
+        assert!((c2.d32 - 2.0 * r).abs() < 1e-9 * r);
+        assert!((c2.cloud.visible / c.cloud.visible - 2.0).abs() < 1e-9);
+        assert_eq!(o.cell(&mu, 290.0, Some(0.0)), CellOptics::default());
+        // no droplets, no optics
+        let none = o.cell(&[0.0; 6], 290.0, None);
+        assert_eq!(none, CellOptics::default());
+        assert_eq!(o.visibility(&none), 1e5);
     }
 
     #[test]

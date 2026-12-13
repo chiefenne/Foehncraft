@@ -1617,3 +1617,201 @@ fn quadrature(points: usize, split: f64) -> Result<GQuadrature> {
     }
     Ok(GQuadrature::two_panel(points, split))
 }
+
+/// Input of `radiation.mie` (fog track C9, D497).
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MieInput {
+    /// The table to write (JSON, format `foehncraft-mie-table-1`).
+    pub output: PathBuf,
+    /// The refractive index: a CSV file of wavelength (µm), n, k per line
+    /// (a header line is skipped); none: liquid water (Hale & Querry 1973).
+    #[serde(default)]
+    pub index: Option<PathBuf>,
+    /// The name of the material in the table (default `water`, or the file
+    /// stem of `index`).
+    #[serde(default)]
+    pub material: Option<String>,
+    /// Radii: smallest, largest (m) and points per decade (default 1 nm,
+    /// 100 µm, 16).
+    #[serde(default)]
+    pub radii: Option<(f64, f64, usize)>,
+    /// Temperatures: lowest, highest, step (K; default 200, 2500, 50).
+    #[serde(default)]
+    pub temperatures: Option<(f64, f64, f64)>,
+}
+
+/// One radius of [`MieOutput`] at 300 K.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct MiePoint {
+    /// Radius (m).
+    pub radius: f64,
+    /// Planck-mean absorption efficiency at 300 K.
+    pub q_abs: f64,
+    /// Planck-mean scattering efficiency at 300 K.
+    pub q_sca: f64,
+    /// Asymmetry factor at 300 K.
+    pub g: f64,
+    /// Extinction efficiency of green light.
+    pub q_ext_visible: f64,
+}
+
+/// Output of `radiation.mie`.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct MieOutput {
+    /// The table written.
+    pub file: PathBuf,
+    /// The material.
+    pub material: String,
+    /// The source of its refractive index.
+    pub provenance: String,
+    /// Radii of the table.
+    pub radii: usize,
+    /// Temperatures of the table.
+    pub temperatures: usize,
+    /// The table at 0.1, 1 and 10 µm and 300 K.
+    pub samples: Vec<MiePoint>,
+    /// Seconds.
+    pub seconds: f64,
+}
+
+/// `radiation.mie`.
+pub struct Mie;
+
+impl Tool for Mie {
+    const ID: &'static str = "radiation.mie";
+    const VERSION: u32 = 1;
+    const SUMMARY: &'static str = "Lorenz-Mie table of a cloud of spheres for the radiation (fog track C9): per radius and temperature the Planck-mean absorption and scattering efficiencies and the asymmetry factor over 0.2 to 200 µm, and the extinction of green light, from the refractive index of liquid water (Hale & Querry 1973) or of any material given as a CSV of wavelength, n, k; the table `[fog.optics] table` reads.";
+    const CATEGORY: Category = Category::Radiation;
+    const ACTION: Action = Action::WriteFiles;
+    type Input = MieInput;
+    type Output = MieOutput;
+
+    fn effects(a: &MieInput, _ctx: &mut Ctx<'_>) -> Result<Effects> {
+        Ok(Effects {
+            writes: vec![a.output.clone()],
+            ..Default::default()
+        })
+    }
+
+    fn call(a: MieInput, ctx: &mut Ctx<'_>) -> Result<MieOutput> {
+        use foehncraft_radiation::mie;
+        let t0 = Instant::now();
+        ctx.roots.check_write(&a.output)?;
+        let (mut radius, mut temperature, wavelengths) = mie::default_grids();
+        if let Some((r0, r1, per)) = a.radii {
+            if !(r0 > 0.0 && r1 > r0 && per >= 1) {
+                return Err(bad(
+                    "radii: 0 < smallest < largest and at least 1 per decade",
+                ));
+            }
+            let n = ((r1 / r0).log10() * per as f64).ceil() as usize;
+            radius = (0..=n)
+                .map(|i| r0 * 10f64.powf(i as f64 / per as f64))
+                .collect();
+        }
+        if let Some((tl, th, dt)) = a.temperatures {
+            if !(tl > 0.0 && th >= tl && dt > 0.0) {
+                return Err(bad("temperatures: 0 < lowest ≤ highest and step > 0"));
+            }
+            let n = ((th - tl) / dt).round() as usize;
+            temperature = (0..=n).map(|i| tl + dt * i as f64).collect();
+        }
+        let table = match &a.index {
+            None => mie::MieTable::build(
+                a.material.as_deref().unwrap_or("water"),
+                "Hale & Querry, Appl. Opt. 12 (1973) 555, liquid water at 25 °C",
+                mie::water_index,
+                radius,
+                temperature,
+                wavelengths,
+            )?,
+            Some(p) => {
+                ctx.roots.check_read(p, "the refractive index")?;
+                let text = std::fs::read_to_string(p)
+                    .map_err(|e| bad(format!("cannot read {}: {e}", p.display())))?;
+                let mut rows: Vec<(f64, f64, f64)> = Vec::new();
+                for (i, line) in text.lines().enumerate() {
+                    let v: Vec<&str> = line
+                        .split([',', ' ', '\t'])
+                        .filter(|x| !x.is_empty())
+                        .collect();
+                    if v.is_empty() || line.trim_start().starts_with('#') {
+                        continue;
+                    }
+                    let num: Vec<f64> = v.iter().filter_map(|x| x.parse().ok()).collect();
+                    if num.len() != 3 {
+                        if i == 0 {
+                            continue;
+                        }
+                        return Err(bad(format!(
+                            "{} line {}: wavelength (µm), n, k",
+                            p.display(),
+                            i + 1
+                        )));
+                    }
+                    rows.push((num[0], num[1], num[2]));
+                }
+                if rows.len() < 2 || !rows.windows(2).all(|w| w[0].0 < w[1].0) || rows[0].0 <= 0.0 {
+                    return Err(bad(format!(
+                        "{}: at least two rows with ascending wavelengths > 0",
+                        p.display()
+                    )));
+                }
+                let name = a.material.clone().unwrap_or_else(|| {
+                    p.file_stem()
+                        .map_or("material".into(), |s| s.to_string_lossy().into_owned())
+                });
+                mie::MieTable::build(
+                    &name,
+                    &format!("refractive index from {}", p.display()),
+                    move |l| mie::index_of(&rows, l),
+                    radius,
+                    temperature,
+                    wavelengths,
+                )?
+            }
+        };
+        table.write(&a.output)?;
+        let samples: Vec<MiePoint> = [1e-7, 1e-6, 1e-5]
+            .iter()
+            .map(|&r| {
+                let (q_abs, q_sca, g) = table.planck(r, 300.0);
+                MiePoint {
+                    radius: r,
+                    q_abs,
+                    q_sca,
+                    g,
+                    q_ext_visible: table.visible(r),
+                }
+            })
+            .collect();
+        ctx.line(&format!(
+            "Mie table of {} ({}): {} radii, {} temperatures",
+            table.material,
+            table.provenance,
+            table.radius.len(),
+            table.temperature.len()
+        ));
+        for s in &samples {
+            ctx.line(&format!(
+                "  r {:.1} µm, 300 K: Q_abs {:.4}, Q_sca {:.4}, g {:.3}; green Q_ext {:.4}",
+                s.radius * 1e6,
+                s.q_abs,
+                s.q_sca,
+                s.g,
+                s.q_ext_visible
+            ));
+        }
+        ctx.line(&format!("wrote {}", a.output.display()));
+        Ok(MieOutput {
+            file: a.output.clone(),
+            material: table.material.clone(),
+            provenance: table.provenance.clone(),
+            radii: table.radius.len(),
+            temperatures: table.temperature.len(),
+            samples,
+            seconds: t0.elapsed().as_secs_f64(),
+        })
+    }
+}
