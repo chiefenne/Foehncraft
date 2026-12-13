@@ -16,8 +16,9 @@ synthetic inflow turbulence, divergence-free eddies and SEM
 ([gallery 479e](../gallery/les.md#les-inflow)). The log-law band of the
 Re_τ 180 channel, missed on 32 × 48 × 32 cells (2.24 against 2), is met on
 48 × 48 × 48 cells with the explicit Runge–Kutta step (1.26, Re_τ 170).
-Open from these stages: the stop on statistics convergence, a grey-area
-case, the precursor mapping and the anisotropic DFSEM. **LES5 implemented 2026-12-13**: the equilibrium
+Open from these stages: the stop on statistics convergence, the precursor
+mapping and the anisotropic DFSEM (the grey-area case followed with item 7,
+[gallery 479p](../gallery/les.md#les-grey-area)). **LES5 implemented 2026-12-13**: the equilibrium
 wall model with the exchange point, the time filter and our form of the
 total-shear-stress-conserved correction (`[les.wall_model]`,
 [gallery 479f](../gallery/les.md#les-wall-model)). **The thermal wall
@@ -70,7 +71,13 @@ neighbours of any polyhedron with its width from the stencil's second
 moment, and Lagrangian, volume, plane and local averaging, on ranks and
 through a restart bitwise ([gallery 479o](../gallery/les.md#les-dynamic)).
 The data-driven wall model of the same item waits for a model whose weights
-carry a licence (D168). Stage LES0 started on the
+carry a licence (D168). **The grey-area case followed the same day**: SST-DDES
+of the backward-facing step of Driver & Seegmiller with `max-extent` against
+Δ_SLA, the inflow from a 2D SST precursor; Δ_SLA makes the shear layer
+turbulent at once and reattaches at x_r/H 6.00 (6.26 measured), `max-extent`
+at 7.47 ([gallery 479p](../gallery/les.md#les-grey-area)). Its first mesh,
+with y⁺ ≈ 1 at the step top, went unstable where those cells cross the wake;
+cases now get checked against published practice before their runs. Stage LES0 started on the
 maintainer's go of 2026-12-12; on 2026-12-12 the maintainer asked for the
 stages to be built one after the other in plan order. Method sources are the
 cited papers only (D201); other codes are not named.

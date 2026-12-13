@@ -22,6 +22,7 @@ keys on the [key page](../cases/flow-keys.md#les-numerics)).
 | 479m | [A free jet fed by synthetic turbulence](#les-jet) | LES8 | `[[synthetic_inflow]]` on a nozzle cut out of a generated box (`remove`), pressure openings for the entrained air, `blending = "wiggle"`, `[output.statistics]`; `tools/check/les_jet.py` |
 | 479n | [A periodic channel LES on three ranks](#les-ranks-periodic) | MPI step W10 | `[run] rank_count` / `foehn flow --ranks N` on meshes with periodic pairs (the pairs cut by the partition, the mass flow held as an exact sum over the ranks); `tools/check/ranks_periodic.py` |
 | 479o | [The subgrid model finds its own coefficient](#les-dynamic) | item 7 (P17) | `[les.dynamic]` (`averaging` lagrangian, volume, planes, local; `homogeneous`, `filter_ratio`, `max_coefficient`, `lagrangian_theta`), `[les] model = "smagorinsky"`, field `sgs_dynamic_coefficient`, restart datasets `les_dynamic_lm`, `les_dynamic_mm`, kernels `sgs_dyn_*`; `tools/check/les_dynamic.py` |
+| 479p | [The grey area of DDES behind a backward-facing step](#les-grey-area) | LES3 (D482), item 7 | `[turbulence.hybrid] length` max-extent against sla on a separated shear layer, inlet `profile = "table"` with `u_n`, `k`, `omega` from a 2D RANS precursor, `[output.statistics] homogeneous = ["z"]`; `tools/check/les_grey_area.py` |
 
 ---
 
@@ -253,10 +254,10 @@ draws these pictures. Case
 [479d](../recipes/les.md#les-hybrid), keys on the
 [key page](../cases/flow-keys.md#les-hybrid).
 
-* **Not yet.** A free shear layer or a backward-facing step to show Δ_SLA
-  and shielded-sigma against the grey area (only smoke runs here), synthetic
+* **Not yet.** Shielded-sigma in a separated flow (Δ_SLA against the grey
+  area behind a backward-facing step is [479p](#les-grey-area)), synthetic
   turbulence at the RANS-LES interface of an inlet (LES4 has it at inlets of
-  a pure LES), ranks and GPU (LES6).
+  a pure LES), the GPU (ranks: [479k](#les-ranks)).
 
 ---
 
@@ -1044,3 +1045,88 @@ and draws the pictures. Cases
   2023; Ling et al. 2025) carry no licence for their weights or code
   (D168).
 
+---
+
+<a id="les-grey-area"></a>
+## 479p. The grey area of DDES behind a backward-facing step
+
+<img src="../figures/gallery/les_grey_area_fields.png" alt="Two colour maps of the vorticity magnitude on a logarithmic scale, black 0.05 to yellow 50, on the plane z = 0.94 H through the backward-facing step, x/H from −2 to 14 and y/H from 0 to 3, with the step as a grey block at the left and the instantaneous field at t = 70 H/U. Top, DDES with the largest cell extent as its length: the shear layer leaves the step edge as a smooth orange band that waves and rolls up into a few large smooth rollers between x/H 1 and 7, with a dark, quiet recirculation below it; small-scale turbulence appears only behind x/H 8. Bottom, DDES with the shear-layer-adapted length: the shear layer breaks into small orange and yellow eddies within half a step height of the edge and fills the recirculation down to the wall with fine-grained turbulence by x/H 2." width="800" height="406">
+
+<img src="../figures/gallery/les_grey_area_profiles.png" alt="Four charts against the measurements of Driver and Seegmiller (black dots). Left, 1000 C_f of the lower wall against x/H from 0 to 16: both runs go negative behind x/H 2 and recover; the shear-layer-adapted run (blue) crosses zero at x_r 6.00 H next to the measured 6.26 and follows the measured points, the max-extent run (red) stays negative longer, crosses at 7.47 H and lies below the points up to x/H 12. Second, the mean velocity profiles at x/H 1, 4, 6 and 10 drawn at x/H + 1.8 u/U: both runs lie on the measured profiles above y/H 1.2; at x/H 6 the red profile still has backflow at the wall, the blue one has none. Third and fourth, the resolved shear stress −1000 u'v'/U² against y/H at x/H 1 and 4: at x/H 1 the blue profile peaks at 7.2 at y/H 0.97 like the measured 7.05 at y/H 0.9, the red one at only 3.5; at x/H 4 the blue profile peaks at 11.1 and the red at 9.2 near y/H 0.7, against the measured 12.0 lower down." width="800" height="192">
+
+The shield of DDES ([479d](#les-hybrid)) keeps an attached boundary layer
+in RANS. Where the layer separates at an edge, the free shear layer that
+leaves it starts with the eddy viscosity of the RANS layer and has to make
+its resolved turbulence on its own. With the LES length of DDES taken as
+the largest cell extent (`max-extent`), that is the eddy viscosity of a
+coarse LES on the spanwise cell size: it damps the Kelvin–Helmholtz
+roll-up, so the shear layer stays quasi-laminar for a while (the grey
+area), carries too little shear stress and the recirculation grows. The
+shear-layer-adapted length `length = "sla"` (Shur, Spalart, Strelets &
+Travin 2015) takes the cell extent normal to the vorticity and multiplies
+it by a factor that falls to 0.1 where the vorticity is still
+two-dimensional, so the shear layer gets almost no eddy viscosity until it
+is three-dimensional.
+
+The backward-facing step of Driver & Seegmiller (1985), Re_H = 36 000
+(step height H, the reference speed U at x/H = −4, y/H = 5), the measured
+reattachment at x_r/H = 6.26: SST-DDES on 116 480 cells (x/H from −4 to
+30, span 2 H periodic, slip top at 9 H; Δx 0.09 H at the edge, Δz
+0.125 H, Δy 0.01 H at y = H), the inflow at x = −4 H from a 2D SST run of
+the same model (x_r/H 6.53 in 2D), Crank–Nicolson with Δt = 0.075
+H/U and four outer iterations per step, statistics over the span and in
+time from t = 20 to 70 H/U (50 H/U, as the published DDES of steps
+average over 40 to 80 H/U; about 1 h 25 min per run on two cores, both runs at once on four):
+
+| LES length | x_r/H (6.26) | resolved −1000 u'v'/U², peak at x/H = 1, 4, 6, 10 (measured 7.05, 12.0, 8.24, 4.61) | rms of (U − U_exp)/U at x/H = 1, 4, 6, 10 | rms of C_f, C_p for x/H ≤ 12 |
+|---|---|---|---|---|
+| `max-extent` | 7.47 (+19 %) | 3.5, 9.2, 7.0, 3.6 | 0.046, 0.077, 0.105, 0.062 | 0.00040, 0.032 |
+| `sla` | 6.00 (−4 %) | 7.2, 11.1, 10.9, 6.0 | 0.038, 0.048, 0.066, 0.047 | 0.00014, 0.029 |
+| 2D SST (RANS) | 6.53 (+4 %) | — (modelled) | | |
+
+With Δ_SLA the shear layer is turbulent within half a step height of the
+edge: at x/H = 1 its resolved shear stress peaks at 7.2 against the
+measured 7.05, and the flow reattaches at 6.00 H. With `max-extent` the
+shear layer rolls up into large, smooth two-dimensional rollers and breaks
+into small eddies only behind x/H ≈ 7: half the measured stress at
+x/H = 1, a bubble 19 % too long with backflow still on the wall at
+x/H = 6, and C_f too low after reattachment. The 2D SST run that feeds the
+inlet is closer to the experiment (6.53 H) than DDES with
+`max-extent`: the grey area makes the hybrid worse than the RANS model it
+starts from, which is what Δ_SLA is for. The two halves of the window
+(t = 20 to 45 and 45 to 70) give x_r/H 6.18 and 5.61 with `sla`, 7.07 and
+7.86 with `max-extent`: the bubble breathes on time scales of tens of H/U,
+and the grey area of `max-extent` grows rather than shrinks once the
+disturbances of the start have left (its stress at x/H = 1 falls from 4.6
+to 2.6). Behind the reattachment, on cells of 0.15 to 0.2 H, the resolved
+stress of `sla` is 30 % above the measured at x/H = 6 and 10.
+
+The mesh has a lesson of its own. A block mesh carries the cells of the
+step-top wall through the whole wake at y = H. A first mesh had y⁺ ≈ 1
+there (Δy 0.001 H, the low-Re wall of SST): once the `max-extent` shear
+layer rolled up, at t ≈ 16, its eddies crossed that sheet of cells at
+Courant numbers above 100, the scheme began to feed kinetic energy that
+the eddy viscosity took out again (the ledger showed it first), and the
+run went unstable. With cells of 0.01 H at y = H and the automatic wall
+treatment of SST the Courant number stays at or below 5 and both runs stay
+clean. On the first mesh Δ_SLA had also left the shear layer at the edge
+almost without eddy viscosity (Δ ≈ 0.005 H): with two outer iterations
+per step it diverged there, so the case keeps four.
+
+Run `python3 tools/check/les_grey_area.py` (the 2D precursor against the
+experiment and against the committed inflow table, and four steps with
+each length; about 2 minutes after the build); `--output MAX_DIR SLA_DIR`
+judges finished runs (each may list the folders of a run and its
+continuations from the restart file, comma-separated), `--figure PREFIX`
+draws the pictures. Cases
+[`les_backstep_ddes.toml`](../cases/flow.md#transient-flow) and
+[`les_backstep_ddes_precursor.toml`](../cases/flow.md#transient-flow),
+recipe [479p](../recipes/les.md#les-grey-area).
+
+* **Coarse.** One mesh, three to nine times coarser than the published
+  DDES of steps (0.014 to 0.04 H in the shear layer), with walls at y⁺ 2
+  to 7 instead of below 1; a span of 2 H with 16 cells. The modelled part
+  of the shear stress is not in the statistics, so the profiles compare
+  the resolved part with the measured total. The shielded-σ blend and
+  IDDES are not run here; the outlet is a pressure outlet behind cells
+  that grow to 2.6 H, not a convective one.
