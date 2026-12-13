@@ -13,8 +13,9 @@
 use super::{
     BlendFaceArgs, BoilingBufs, BoilingOp, BoundaryArgs, Buf, Buf3, CurvatureOps, Eps2, FlowDevice,
     FluxArgs, KepsCellOps, Lsq, Mask, MlpOps, MomentumFaceArgs, MomentumRowArgs, ScalarFaceArgs,
-    ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SstCellOps, TurbFaceOps, TwoFluidBufs,
-    TwoFluidOp, VertexStencil, VofBufs, VofOp, WallCellOps, WallFaceOps, WallStatic, ZetaFCellOps,
+    ScalarRowArgs, ScalarTurbOps, ScalarWallOps, Setup, SgsOps, SstCellOps, TurbFaceOps,
+    TwoFluidBufs, TwoFluidOp, VertexStencil, VofBufs, VofOp, WallCellOps, WallFaceOps, WallStatic,
+    ZetaFCellOps,
 };
 use anyhow::{Result, ensure};
 use foehncraft_core::repro::{BLOCK, combine_block_sums};
@@ -362,6 +363,21 @@ impl<E: Exec> KernelFlow<E> {
             x: self.r(b.x),
             y: self.r(b.y),
             z: self.r(b.z),
+        }
+    }
+
+    /// The argument block of the subgrid entries (no output face array).
+    fn sgs_args(&self, a: &SgsOps) -> e::SgsArgs {
+        e::SgsArgs {
+            m: self.m,
+            grad_u: self.rg(&a.grad_u),
+            delta: self.r(a.delta),
+            constant: a.constant,
+            model: u64::from(a.model),
+            nu: self.r(a.nu),
+            mu: self.r(a.mu),
+            wall: a.wall.map_or(Raw::EMPTY, |b| self.r(b)),
+            out: Raw::EMPTY,
         }
     }
 
@@ -1136,6 +1152,28 @@ impl<E: Exec> FlowDevice for KernelFlow<E> {
             bf: self.r3(a.bf),
         };
         self.go::<e::MomentumFaces>(self.nf, &args)
+    }
+
+    fn sgs_cells(&mut self, a: &SgsOps) -> Result<()> {
+        let mut ins: Vec<Buf> = a.grad_u.iter().flat_map(|g| g.all()).collect();
+        ins.push(a.delta);
+        check(&[a.nu], &ins)?;
+        let args = self.sgs_args(a);
+        self.go::<e::SgsCells>(self.nc, &args)?;
+        // (ν_sgs is read at the faces)
+        self.x.exchange(&[a.nu])
+    }
+
+    fn sgs_faces(&mut self, a: &SgsOps) -> Result<()> {
+        let out = self.face_viscosity();
+        let mut ins = vec![a.nu, a.mu];
+        ins.extend(a.wall);
+        check(&[out], &ins)?;
+        let args = e::SgsArgs {
+            out: self.r(out),
+            ..self.sgs_args(a)
+        };
+        self.go::<e::SgsFaces>(self.nf, &args)
     }
 
     fn blend_faces(&mut self, a: &BlendFaceArgs) -> Result<()> {

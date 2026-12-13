@@ -2500,6 +2500,12 @@ impl Turbulence {
             .copied()
             .fold(0.0, f64::max)
             .max(t.inlet_k_max(bc_arrays));
+        // the largest over all ranks (LES6): a rank without the inlet
+        // floors k and ω as the one rank does
+        let kref = match dev.comm() {
+            Some(c) => c.all_gather_f64(kref).into_iter().fold(0.0, f64::max),
+            None => kref,
+        };
         let kref = if kref > 0.0 { kref } else { 1e-6 };
         t.k.floor = 1e-10 * kref;
         // ω_min and ε_min from k_min and the viscosity ratio 10⁻²
@@ -4741,7 +4747,9 @@ pub fn attach_with(
     wall_distance: Option<Vec<f64>>,
 ) -> Result<()> {
     // the subgrid model of a large-eddy simulation (step 37, LES1)
-    fl.les = crate::les::Les::new(case, &fl.disc, mesh)?;
+    // (on ranks the wall model comes with `les::wall_on_ranks`)
+    let ranks = fl.dev.comm().is_some();
+    fl.les = crate::les::Les::new(case, &fl.disc, mesh, ranks)?;
     if case.turbulence.is_laminar() {
         return Ok(());
     }

@@ -2928,7 +2928,10 @@
     "refused on ranks: the thermal acceleration, cycle loop and frozen-flow march, sweeps over time steps, several fluids with a turbulence model, and what [run] ranks refuses",
     "the scalar summary stops with an error on ranks for orthotropic solids, porous matrices, heat-flux periodic pairs and sprays (all refused before the run by the rules above)",
     "Crank-Nicolson and PISO without outer iterations are not tested on ranks in this step (the solver on ranks is, W5)",
-    "MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code"
+    "MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code",
+    "found in LES6: without turbulence_intensity/viscosity_ratio (or k with omega) in [initial], the start values of k and omega are the mean of the first inlet's faces of each rank's own part, so a run on ranks differs from one rank (a rank without inlet faces takes 1 % intensity); the tests set the start values",
+    "found and fixed in LES6: the floors of k and omega came from the largest inlet k of each rank's own part, so transient k-omega runs on ranks left the one-rank result where omega reached its floor (the earlier tests were steady or never reached the floor); the reference is now the largest over all ranks, and the LES6 hybrid cases of the rank test cover it",
+    "periodic meshes are refused on ranks (the decomposition does not split periodic pairs; LES6 made the refusal a clear message instead of an index error)"
    ],
    "range": {}
   },
@@ -3412,7 +3415,7 @@
    "gaps": [
     "the 32^3 runs reach the peak early (t 6.3 instead of 9) for sigma, Vreman and AMD; 64^3 sigma peaks at 0.0102 at t 5.5 and does not reproduce the DNS peak time; 128^3 waits for faster hardware",
     "the subgrid heat and scalar flux is a gradient diffusion at the turbulent Prandtl/Schmidt number of the scalar (0.85 default) with molecular walls; only smoke-checked (heat balance closes to 2e-9), no heated-channel check against DNS; species are still refused",
-    "no dynamic procedure; the models run on the host (one gradient download per outer iteration); not on a GPU (LES6 covers ranks)",
+    "no dynamic procedure; the models run in device kernels (LES6) but have not run on a GPU yet (no GPU in the cloud checks); the wall model brings nu_sgs to the host",
     "checked on uniform hex meshes; on polyhedra only in the T-junction show case (no reference data)"
    ],
    "range": {}
@@ -3441,7 +3444,7 @@
    ],
    "gaps": [
     "Delta_SLA and shielded-sigma have smoke runs only: no free shear layer or backward-facing step against the grey area yet",
-    "Delta_SLA and the shielded blend are computed on the host every outer iteration; not on a GPU or on ranks (LES6)",
+    "Delta_SLA and the shielded blend are computed on the host every outer iteration (on ranks bitwise since LES6); not on a GPU",
     "no synthetic turbulence at a RANS-LES interface"
    ],
    "range": {}
@@ -3457,7 +3460,7 @@
    "gaps": [
     "the divergence-free method is our own vector-potential construction; the anisotropic DFSEM of Poletto, Craft & Revell (2013) is not built (its divergence-free property holds for isotropic stresses only in our form)",
     "uniform Reynolds stresses and length scale over the inlet: no profiles from a table or a RANS solution yet",
-    "no check of the development length behind the inlet against a channel or boundary-layer reference; no mapping from a periodic precursor run; not on ranks or GPU"
+    "no check of the development length behind the inlet against a channel or boundary-layer reference; no mapping from a periodic precursor run; the fluctuations are computed on the host every step (on ranks since LES6), not on a GPU"
    ],
    "range": {}
   },
@@ -3470,7 +3473,7 @@
    ],
    "gaps": [
     "TSSC is our form after Liu, Xu & Huang (2024) (per-column running averages, a linear total stress), not their exact procedure",
-    "the columns walk through opposite faces (hexahedra, prisms); not on several ranks or GPU; the filter and TSSC averages start again after a restart",
+    "the columns walk through opposite faces (hexahedra, prisms); computed on the host (on ranks every rank updates all columns), not on the GPU; the filter and TSSC averages start again after a restart (one rank and ranks); on ranks not with a sliding or deforming mesh (stops with a message after the first rebuild)",
     "checked on the plane channel only; no separated flow"
    ],
    "range": {}
@@ -3486,7 +3489,8 @@
    "gaps": [
     "constant properties across the wall layer (the variable-property integration of D173, H-2, is not built)",
     "checked on the plane channel with a heat source only; no reference LES or DNS of a heated wall-modelled flow compared yet (TU Graz WMLES, H-3)",
-    "the wall conductivity carries the exchange-point flux only while T_w - T_P has the sign of T_w - T_e and the ratio stays within a factor 4 of the equilibrium profile's; one rank, as the wall model"
+    "the wall conductivity carries the exchange-point flux only while T_w - T_P has the sign of T_w - T_e and the ratio stays within a factor 4 of the equilibrium profile's",
+    "LES6 show case (heated channel entrance, Re_b 40 000, les_wmles_channel_inflow_ranks): where the heated layer is thinner than the exchange height the exchange point sees the core temperature, so the wall flux stays flat along the entrance (St 3.2e-3, 17 % above Gnielinski's developed-channel value); no band"
    ],
    "range": {}
   },

@@ -332,9 +332,11 @@ pub struct RunSection {
     /// and the all-speed compressible form with its shock flux, ledger and
     /// restart since step 33 stage AS4d),
     /// k-ω SST and k-ε, statistics, the rotating zones of `[[mrf]]` and the
-    /// sliding mesh, in conformal stepping and by imprinting, and the
-    /// deforming mesh of `[mesh_motion]` (refused: a closed volume, the
-    /// time-saving loops of conjugate runs, what `[run] ranks` refuses).
+    /// sliding mesh, in conformal stepping and by imprinting, the deforming
+    /// mesh of `[mesh_motion]`, and large-eddy simulation with synthetic
+    /// inflow, the wall model and the hybrid RANS-LES models (step 37,
+    /// LES6) (refused: a closed volume, the time-saving loops of conjugate
+    /// runs, a mesh with periodic pairs, what `[run] ranks` refuses).
     #[serde(skip_serializing_if = "is_one")]
     pub rank_count: usize,
 }

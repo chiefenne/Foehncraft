@@ -3915,6 +3915,9 @@ gaps = [
   "the scalar summary stops with an error on ranks for orthotropic solids, porous matrices, heat-flux periodic pairs and sprays (all refused before the run by the rules above)",
   "Crank-Nicolson and PISO without outer iterations are not tested on ranks in this step (the solver on ranks is, W5)",
   "MPI processes are run in CI with the steady laminar case only; the threads tests cover the same code",
+  "found in LES6: without turbulence_intensity/viscosity_ratio (or k with omega) in [initial], the start values of k and omega are the mean of the first inlet's faces of each rank's own part, so a run on ranks differs from one rank (a rank without inlet faces takes 1 % intensity); the tests set the start values",
+  "found and fixed in LES6: the floors of k and omega came from the largest inlet k of each rank's own part, so transient k-omega runs on ranks left the one-rank result where omega reached its floor (the earlier tests were steady or never reached the floor); the reference is now the largest over all ranks, and the LES6 hybrid cases of the rank test cover it",
+  "periodic meshes are refused on ranks (the decomposition does not split periodic pairs; LES6 made the refusal a clear message instead of an index error)",
 ]
 
 [[feature]]
@@ -4652,11 +4655,13 @@ evidence = [
   { kind = "contract", property = "diagnostics", case = "les_taylor_green_re1600", what = "[les] in a steady case, with a RANS model, with regions, multiphase, all-speed or species is refused (LES001)", doc = "docs/cases/flow-keys.md#les-subgrid" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/ranks.rs::flow_on_ranks_is_bitwise_one_rank", what = "a sigma LES of a polyhedral channel with Crank-Nicolson on two and four ranks is bitwise the one-rank run (LES6); the subgrid viscosity of the halo cells comes through the halo exchange" },
   { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/ranks.rs::restart_written_on_four_ranks_continues_on_two", what = "the subgrid viscosity is computed again at the start of each step, before the explicit Crank-Nicolson operator, so a restart continues bitwise (LES6)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/entry.rs::subgrid_entries", what = "the device entries sgs_cells and sgs_faces (LES6, one body for CPU and GPU) give the kernel formula per cell, the interpolated face viscosity, mu on a boundary face and mu_w where the wall model sets one; on the CPU the Taylor-Green and polyhedral runs are bitwise those of the former host path" },
+  { kind = "contract", property = "bitwise", case = "les_inflow_box_ranks", what = "foehn flow --ranks 1 to 4 (run on ranks, W7): every table, field file (nu_sgs, filter_width, sgs_viscosity_ratio) and the restart file bitwise one rank for the sigma model on polyhedra and with synthetic inflow; before LES6 the output of an LES on ranks stopped with an index error", doc = "docs/gallery/les.md#les-ranks" },
 ]
 gaps = [
   "the 32^3 runs reach the peak early (t 6.3 instead of 9) for sigma, Vreman and AMD; 64^3 sigma peaks at 0.0102 at t 5.5 and does not reproduce the DNS peak time; 128^3 waits for faster hardware",
   "the subgrid heat and scalar flux is a gradient diffusion at the turbulent Prandtl/Schmidt number of the scalar (0.85 default) with molecular walls; only smoke-checked (heat balance closes to 2e-9), no heated-channel check against DNS; species are still refused",
-  "no dynamic procedure; the models run on the host (one gradient download per outer iteration); not on a GPU (LES6 covers ranks)",
+  "no dynamic procedure; the models run in device kernels (LES6) but have not run on a GPU yet (no GPU in the cloud checks); the wall model brings nu_sgs to the host",
   "checked on uniform hex meshes; on polyhedra only in the T-junction show case (no reference data)",
 ]
 
@@ -4686,11 +4691,12 @@ model = true
 evidence = [
   { kind = "reference-data", case = "les_channel_iddes_re1000", what = "channel at Re_tau 1000 on 32 x 48 x 24 cells: IDDES Re_tau 965 (Dean 1978: 1016, band 15 %), U+ within 0.86 of the log law for 50 < y+ < 500 (band 2), the outer layer resolved (resolved -u'v'+ up to 0.67); DDES stays shielded (steady SST in effect, Re_tau 1021, no resolved turbulence)", doc = "docs/gallery/les.md#les-hybrid" },
   { kind = "consistency", test = "crates/foehncraft-kernels/src/turb/hybrid.rs::ddes_shields_the_boundary_layer_and_switches_far_from_walls", what = "DDES keeps the RANS length inside the shield and switches to C_DES Delta far from walls; IDDES is LES far from walls with its own length; the vortex-tilting measure is zero in a plane shear layer" },
-  { kind = "contract", property = "diagnostics", case = "les_channel_iddes_re1000", what = "[turbulence.hybrid] in a steady case or on ranks is refused (LES001), with another turbulence model (CASE_INCONSISTENT)", doc = "docs/cases/flow-keys.md#les-hybrid" },
+  { kind = "contract", property = "diagnostics", case = "les_channel_iddes_re1000", what = "[turbulence.hybrid] in a steady case is refused (LES001), with another turbulence model (CASE_INCONSISTENT)", doc = "docs/cases/flow-keys.md#les-hybrid" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/ranks.rs::flow_on_ranks_is_bitwise_one_rank", what = "DDES with the shear-layer-adapted length and shielded sigma on polyhedra, 1 to 4 ranks, bitwise one rank (LES6): the vortex-tilting measure of the halo cells comes from their owners; tools/check/les_ranks.py also runs IDDES and compares every output file of foehn flow --ranks N", doc = "docs/gallery/les.md#les-ranks" },
 ]
 gaps = [
   "Delta_SLA and shielded-sigma have smoke runs only: no free shear layer or backward-facing step against the grey area yet",
-  "Delta_SLA and the shielded blend are computed on the host every outer iteration; not on a GPU or on ranks (LES6)",
+  "Delta_SLA and the shielded blend are computed on the host every outer iteration (on ranks bitwise since LES6); not on a GPU",
   "no synthetic turbulence at a RANS-LES interface",
 ]
 
@@ -4703,12 +4709,13 @@ model = true
 evidence = [
   { kind = "exact", test = "crates/foehncraft-flow/src/synthetic.rs::the_stresses_are_the_set_ones", what = "sampled over 4000 steps, the fluctuations of both methods reproduce the set Reynolds stresses (uu, vv, ww, uv) within 12 % and have zero mean" },
   { kind = "consistency", case = "les_synthetic_inflow_box", what = "box with a velocity inlet at 10 % intensity: the rms of each component at the first plane 0.093 to 0.099 against the set 0.1, the mean velocity within 0.2 % (divergence-free) and 0.8 % (SEM); the turbulence decays downstream; the SEM fluctuations make 3.6 times the inlet pressure noise of the divergence-free eddies", doc = "docs/gallery/les.md#les-inflow" },
-  { kind = "contract", property = "diagnostics", case = "les_synthetic_inflow_box", what = "a steady case, ranks, a boundary that is not a velocity inlet, time-dependent inlet values, a non-realizable stress tensor or a length scale <= 0 are refused (LES002)", doc = "docs/cases/flow-keys.md#les-inflow" },
+  { kind = "contract", property = "diagnostics", case = "les_synthetic_inflow_box", what = "a steady case, the solver check of [run] ranks, a boundary that is not a velocity inlet, time-dependent inlet values, a non-realizable stress tensor or a length scale <= 0 are refused (LES002)", doc = "docs/cases/flow-keys.md#les-inflow" },
+  { kind = "contract", property = "bitwise", case = "les_inflow_box_ranks", what = "the box with synthetic inflow on 4 ranks (LES6): every rank takes the eddies of the whole inlet from the whole mesh, so the inlet faces of its part get the velocity of one rank; every table, field and statistics file and the restart file bitwise one rank", doc = "docs/gallery/les.md#les-ranks" },
 ]
 gaps = [
   "the divergence-free method is our own vector-potential construction; the anisotropic DFSEM of Poletto, Craft & Revell (2013) is not built (its divergence-free property holds for isotropic stresses only in our form)",
   "uniform Reynolds stresses and length scale over the inlet: no profiles from a table or a RANS solution yet",
-  "no check of the development length behind the inlet against a channel or boundary-layer reference; no mapping from a periodic precursor run; not on ranks or GPU",
+  "no check of the development length behind the inlet against a channel or boundary-layer reference; no mapping from a periodic precursor run; the fluctuations are computed on the host every step (on ranks since LES6), not on a GPU",
 ]
 
 [[feature]]
@@ -4721,11 +4728,13 @@ model = true
 evidence = [
   { kind = "exact", test = "crates/foehncraft-kernels/src/turb/wall_model.rs::the_wall_stress_reproduces_the_profile", what = "the wall-model profile gives U+ = y+ at the wall and the log slope 1/kappa far out; u_tau from U at the exchange point reproduces the profile it came from" },
   { kind = "reference-data", case = "les_channel_wmles_re1000", what = "channel at Re_tau 1000 on 32 x 24 x 24 uniform cells (dy+ 85): Re_tau 1016 with the wall model and 1004 with TSSC against Dean's 1016; U+ within 0.69 of the log law for 150 < y+ < 600; without a wall model Re_tau 623 and U+ 12.9 too high", doc = "docs/gallery/les.md#les-wall-model" },
-  { kind = "contract", property = "diagnostics", case = "les_channel_wmles_re1000", what = "an exchange layer outside 1 to 20, a boundary that is not a wall, a negative time filter or the wall model on several ranks is refused (LES001)", doc = "docs/cases/flow-keys.md#les-wall-model" },
+  { kind = "contract", property = "diagnostics", case = "les_channel_wmles_re1000", what = "an exchange layer outside 1 to 20, a boundary that is not a wall, a negative time filter or the wall model in the [run] ranks check is refused (LES001)", doc = "docs/cases/flow-keys.md#les-wall-model" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/ranks.rs::flow_on_ranks_is_bitwise_one_rank", what = "LES6: the wall model and the thermal wall model on a polyhedral channel, 1 to 4 ranks: fields, gradients and residuals bitwise one rank (every rank updates the columns of all wall faces from gathered cell values); restart_written_on_four_ranks_continues_on_two continues it bitwise" },
+  { kind = "contract", property = "bitwise", case = "les_wmles_channel_inflow_ranks", what = "LES6: tools/check/les_ranks.py runs a box whose cuts run parallel to the walls (columns of exchange layer 5 with TSSC cross them) on 2, 3 and 4 ranks: history, balance, heat, wall tables, field files and restart byte for byte one rank", doc = "docs/gallery/les.md#les-ranks" },
 ]
 gaps = [
   "TSSC is our form after Liu, Xu & Huang (2024) (per-column running averages, a linear total stress), not their exact procedure",
-  "the columns walk through opposite faces (hexahedra, prisms); not on several ranks or GPU; the filter and TSSC averages start again after a restart",
+  "the columns walk through opposite faces (hexahedra, prisms); computed on the host (on ranks every rank updates all columns), not on the GPU; the filter and TSSC averages start again after a restart (one rank and ranks); on ranks not with a sliding or deforming mesh (stops with a message after the first rebuild)",
   "checked on the plane channel only; no separated flow",
 ]
 
@@ -4744,7 +4753,8 @@ evidence = [
 gaps = [
   "constant properties across the wall layer (the variable-property integration of D173, H-2, is not built)",
   "checked on the plane channel with a heat source only; no reference LES or DNS of a heated wall-modelled flow compared yet (TU Graz WMLES, H-3)",
-  "the wall conductivity carries the exchange-point flux only while T_w - T_P has the sign of T_w - T_e and the ratio stays within a factor 4 of the equilibrium profile's; one rank, as the wall model",
+  "the wall conductivity carries the exchange-point flux only while T_w - T_P has the sign of T_w - T_e and the ratio stays within a factor 4 of the equilibrium profile's",
+  "LES6 show case (heated channel entrance, Re_b 40 000, les_wmles_channel_inflow_ranks): where the heated layer is thinner than the exchange height the exchange point sees the core temperature, so the wall flux stays flat along the entrance (St 3.2e-3, 17 % above Gnielinski's developed-channel value); no band",
 ]
 
 [[feature]]

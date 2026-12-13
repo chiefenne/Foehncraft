@@ -19,7 +19,10 @@
 //! downstream re-enters upstream at a new transverse position with new
 //! signs. Positions and signs are a function of the time alone (a hash of
 //! the seed, the eddy and the number of passages), so a repeated step and
-//! a restart see the same eddies.
+//! a restart see the same eddies. On ranks (LES6) every rank builds the
+//! eddies of the whole inlet from the whole mesh and keeps the inlet faces
+//! of its part ([`Faces::on_ranks`]), so a face gets the velocity of one
+//! rank.
 //!
 //! - `sem`: the synthetic-eddy method of Jarrin, Benhamadouche, Laurence
 //!   & Prosser (Int. J. Heat Fluid Flow 27, 585–593 (2006)):
@@ -116,7 +119,8 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         if case.run.ranks.iter().any(|&r| r > 1) {
             return Err(bad(
                 &key,
-                "synthetic inflow does not work on several ranks yet (LES6)",
+                "the check of [run] ranks does not apply synthetic inflow; run the case on \
+                 ranks with [run] rank_count (foehn flow --ranks N)",
             ));
         }
         match case.boundary.get(&s.boundary) {
@@ -456,6 +460,48 @@ impl Faces {
             inlets,
             ub: ub.clone(),
         }))
+    }
+
+    /// The inlets of `case` on one rank's part of a run on ranks (LES6):
+    /// the eddies of the whole inlet, from the whole mesh `mesh`, `geo` and
+    /// its set boundary velocity `ub_global`, so that every inlet face gets
+    /// bitwise the velocity of one rank; `ub` is the set boundary velocity
+    /// of the part and `faces` maps its boundary faces to those of the
+    /// whole mesh (local, global).
+    pub fn on_ranks(
+        case: &FlowCase,
+        mesh: &foehncraft_mesh::Mesh,
+        geo: &foehncraft_mesh::Geometry,
+        ub_global: &[Vec<f64>; 3],
+        ub: &[Vec<f64>; 3],
+        faces: &[(usize, usize)],
+        time_dependent_boundaries: bool,
+    ) -> Result<Option<Self>> {
+        let Some(mut whole) = Self::new(case, mesh, geo, ub_global, time_dependent_boundaries)?
+        else {
+            return Ok(None);
+        };
+        let mut local = vec![usize::MAX; ub_global[0].len()];
+        for &(l, g) in faces {
+            if let Some(x) = local.get_mut(g) {
+                *x = l;
+            }
+        }
+        for inlet in &mut whole.inlets {
+            let mut kept = Vec::new();
+            let mut base = Vec::new();
+            for (&(fb, x), b) in inlet.faces.iter().zip(&inlet.base) {
+                let l = local.get(fb).copied().unwrap_or(usize::MAX);
+                if l != usize::MAX {
+                    kept.push((l, x));
+                    base.push(*b);
+                }
+            }
+            inlet.faces = kept;
+            inlet.base = base;
+        }
+        whole.ub = ub.clone();
+        Ok(Some(whole))
     }
 
     /// The number of eddies of each inlet.

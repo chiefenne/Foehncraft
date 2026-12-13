@@ -17,6 +17,7 @@ keys on the [key page](../cases/flow-keys.md#les-numerics)).
 | 479h | [Thermal mixing in a T-junction](#les-tjunction) | LES8 | the pieces of step 37 together on polyhedra: `[les]` with energy, `[[synthetic_inflow]]`, `scheme = "rk3"`, `[output.statistics]`; `tools/check/les_tjunction.py` |
 | 479i | [Kinetic-energy-preserving LES on polyhedra: where the energy came from](#les-blend) | D174 | `[solver.momentum] blending` (`constant`, `mesh-quality`, `wiggle`, `mesh-quality-wiggle`), `blending_upwind`, the Gauss pressure gradient for `kinetic_energy_preserving` on skewed meshes; `tools/check/les_blend.py` |
 | 479j | [The wall heat flux of a wall-modelled LES, also at high Pr](#les-thermal-wall) | D172, D173 | the heat flux of `[les.wall_model]` walls from the exchange point; `wall_function = "integrated"`, `"integrated-van-driest"`; `turbulent_prandtl_model = "kays-crawford-hp"`, `"kays-crawford-hp-2016"`; `tools/check/les_thermal_wall.py` |
+| 479k | [LES on ranks, and the subgrid model as a device kernel](#les-ranks) | LES6 | `[run] rank_count` / `foehn flow --ranks N` with `[les]`, `[les.wall_model]`, `[[synthetic_inflow]]` and `[turbulence.hybrid]`; kernels `sgs_cells`, `sgs_faces`; `tools/check/les_ranks.py` |
 
 ---
 
@@ -623,3 +624,117 @@ recipe [479j](../recipes/les.md#les-thermal-wall), keys on the
   across the layer, H-2) and the high-Pr checks against the published DNS
   numbers of the step 21 page; the thermal wall model on several ranks
   (the wall model is one rank only); a heated LES at Pr above 7; a GPU run.
+
+---
+
+<a id="les-ranks"></a>
+## 479k. LES on ranks, and the subgrid model as a device kernel
+
+<img src="../figures/gallery/les_ranks_box_fields.png" alt="Four colour maps of the plane y = 0.47 through a box 4 long and 1 wide with synthetic turbulence entering at the left, solved on four ranks. Top, the rank of every cell: four slabs along the flow, x from 0 to 1, 1 to 2, 2 to 3 and 3 to 4. Second, the speed at t = 8: blobs of fast and slow fluid between 0.85 and 1.25 m/s near the inlet, weaker further downstream, crossing the slab borders without a seam. Third, the vorticity magnitude: up to 4 per second near the inlet, fading to below 1 at the outlet. Bottom, the ratio of subgrid to molecular viscosity of the sigma model as cell values: up to 6 near the inlet, mostly 1 to 2 downstream." width="1920" height="1696">
+
+An LES runs on ranks with `[run] rank_count` or `foehn flow --ranks N`
+(MPI step W7: threads of the process, or the processes of `mpirun` with
+the `mpi` build), and every output file is bitwise that of one rank
+(D93). Step 37 had put the σ model of LES1 on the solver of ranks; LES6
+closes the rest:
+
+- **The output.** The subgrid fields (`nu_sgs`, `filter_width`,
+  `sgs_viscosity_ratio`) and the subgrid row of the ledger are gathered
+  into the order of the whole mesh, as the other fields are. Before, the
+  first field file of an LES on ranks stopped with an index error. The
+  output fields of the hybrid models (`les_region`, `hybrid_length`) are
+  gathered too.
+- **Synthetic inflow** ([479e](#les-inflow)). The box of the eddies, their
+  number and their path come from the whole inlet: every rank builds them
+  from the whole mesh, which each rank holds at the start, and keeps the
+  inlet faces of its part. So a face gets the same eddies on any number of
+  ranks.
+- **Hybrid RANS-LES** ([479d](#les-hybrid)). DDES, IDDES and the shielded
+  σ blend run on ranks; the shear-layer-adapted length averages the
+  vortex-tilting measure over the cell and its face neighbours, and a
+  neighbour in the halo now takes the value of its owner. The rank test
+  found an older fault of every transient k-ω run on ranks: the floors of
+  k and ω came from the largest inlet k of each rank's own part, so a rank
+  without the inlet floored ω 1 % lower and the run left the one-rank
+  result after a few steps where ω reached its floor. The reference is now
+  the largest over all ranks.
+- **The wall model** ([479f](#les-wall-model), and its thermal part
+  [479j](#les-thermal-wall)). Its columns run from each wall face along
+  the wall normal to the exchange layer and may cross the cuts. Every rank
+  now builds the columns of all wall faces from the whole mesh (which each
+  rank holds at the start), gathers the velocity, density, viscosity and
+  ν_sgs of their cells from the ranks that own them once per outer
+  iteration, and updates every column as one rank does; it keeps the μ_w
+  of its own wall faces and the TSSC values of its own cells. The time
+  filter and the TSSC averages are thus the same on every rank, and the
+  thermal wall model gathers the scalar at the exchange cells the same way.
+- **The subgrid model as a device kernel.** ν_sgs per cell and the face
+  viscosity μ + ρ_f ν_sgs,f are now the kernel entries `sgs_cells` and
+  `sgs_faces`, one body for the CPU loops and the PTX module. Each outer
+  iteration used to download nine gradient components and upload two face
+  arrays; now nothing leaves the device unless the wall model needs ν_sgs,
+  and the output fields come to the host only with the field files. On the
+  CPU the Taylor–Green vortex of [479b](#les-subgrid) and a polyhedral
+  channel are bitwise the former host path. The D174 sensor `blend_faces`
+  was missing from the list of entries the CUDA backend loads; a kernel test
+  now checks that every entry has its name.
+
+What `tools/check/les_ranks.py` runs (`foehn flow --ranks N` against
+`--ranks 1`, every table, field file and the restart file compared byte for
+byte):
+
+| Case | Ranks | Files bitwise one rank |
+|---|---|---|
+| σ model, polyhedral channel, Crank–Nicolson | 2, 3 | 11 |
+| synthetic inflow and σ model, the box of the picture (64 × 16 × 16) | 4 | 8, with the statistics |
+| DDES with the shear-layer-adapted length, polyhedra | 3 | 11 |
+| IDDES, polyhedra | 2 | 11 |
+| shielded σ, polyhedra | 4 | 11 |
+| wall model with TSSC, the time filter and the thermal wall model; a box tallest along the wall normal, so the cuts run parallel to the walls and the columns (exchange layer 5) cross them | 2, 3, 4 | 12, with the wall tables |
+
+The picture is the box of [479e](#les-inflow) with slip sides instead of
+periodic ones: synthetic turbulence at 10 % intensity enters at the left
+and decays along the box, solved on four ranks of a recursive coordinate
+bisection (ranks.vtkhdf holds the rank of every cell). The eddies cross the
+slab borders without a seam, as they must when every rank computes what
+one rank computes.
+
+<img src="../figures/gallery/les_ranks_wall_fields.png" alt="Four colour maps of the mid-span plane z = 1 of a channel 8 long and 2 high, solved on four ranks with the wall model. Top, the rank of every cell: four slabs along the flow, x from 0 to 2, 2 to 4, 4 to 6 and 6 to 8. Second, the speed at t = 12: turbulent blobs between 0.8 and 1.1 m/s fill the channel from the inlet on the left, slower in thin layers at both walls, crossing the slab borders without a seam. Third, the temperature on a power scale: the core stays at 290 K, thin heated layers at both walls grow downstream from about 291 K to 296 K at the outlet. Bottom, the ratio of subgrid to molecular viscosity as cell values: up to 35 at the inlet where the synthetic eddies enter, 5 to 15 elsewhere, small in the wall cells." width="1920" height="1984">
+
+The second picture is the entrance of a heated channel with the wall model
+on four ranks (case `les_wmles_channel_inflow_ranks.toml`): Re_b = 40 000,
+the Reynolds number of the channel of [479f](#les-wall-model), synthetic
+eddies at the inlet, air at 290 K between walls at 310 K whose heat flux
+comes from the exchange point in the third cell. Here the cuts run across
+the flow, so the columns stay in their parts; the check above cuts them on
+purpose. The wall stress gives u_τ = 0.052 (Re_τ 1 040; Dean's correlation
+gives 1 016 for the developed channel), the wall heat flux is 63 to 66 W/m²
+along the whole wall, a Stanton number of 3.2·10⁻³ against 2.75·10⁻³ of
+Gnielinski's correlation for the developed channel. That the flux does not
+fall along the entrance is the model's limit here: the heated layer (one or
+two cells) is thinner than the exchange height, so the exchange point
+still sees the core temperature, where the model assumes an equilibrium
+layer between the wall and that point.
+
+Run `python3 tools/check/les_ranks.py` (the kernel tests and the rank
+comparisons, about 1 minute after the build); `--figure PREFIX` also runs
+the box (to t = 8, about 2 minutes) and the heated channel entrance (to
+t = 12, about 4 minutes) on four ranks and draws both pictures.
+Cases [`les_inflow_box_ranks.toml`](../cases/flow.md#transient-flow) and
+[`les_wmles_channel_inflow_ranks.toml`](../cases/flow.md#transient-flow),
+recipe [479k](../recipes/les.md#les-ranks).
+
+* **Not yet.** Periodic meshes on ranks: the decomposition does not split
+  periodic pairs, so the channels and the Taylor–Green vortex run on one
+  rank (refused with a message now, an index error before); a run on a GPU
+  (the entries are in the PTX module, not run in the cloud); the hybrid
+  length, the synthetic eddies and the wall model are computed on the host
+  (the wall model on every rank for all wall faces, which costs little next
+  to the cells); the wall model on ranks of a sliding or deforming mesh
+  (stops with a message); the `[run] ranks` check of a case with the wall
+  model (refused; use `rank_count`). The state of the wall model (time
+  filter, TSSC averages) is not in the restart file, on one rank or on
+  ranks: a restarted run builds it again. A pre-existing gap of runs on
+  ranks: without start values of k and ω in `[initial]` the k-ω and k-ε
+  start values (the mean over the first inlet's faces) differ between
+  ranks (the cases here set them).

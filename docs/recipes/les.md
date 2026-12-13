@@ -16,6 +16,7 @@ simulation (step 37; keys on the
 | 479h | [Run an LES of thermal mixing in a pipe junction](#les-tjunction) |
 | 479i | [Keep an LES on polyhedra stable without damping it everywhere](#les-blend) |
 | 479j | [Get the wall heat flux of a wall-modelled LES right, also at high Pr](#les-thermal-wall) |
+| 479k | [Run an LES on ranks](#les-ranks) |
 
 ---
 
@@ -425,3 +426,57 @@ temperature = 300.0                 # or heat_flux: the flux stays, the model
   step 21 tables), the RANS pipe at three Prandtl numbers and short heated
   channel runs; with `--output` it reads full runs.
 
+---
+
+<a id="les-ranks"></a>
+## 479k. Run an LES on ranks
+
+**Set `rank_count` (or pass `--ranks N`); the output is that of one
+rank. Keep periodic pairs out of the mesh for now.**
+
+```toml
+[run]
+rank_count = 4          # threads of this process, or mpirun -n 4 foehn flow (mpi build)
+
+[les]
+model = "sigma"
+
+[les.wall_model]        # the columns of all walls on every rank
+exchange_layer = 3
+
+[[synthetic_inflow]]    # the eddies of the whole inlet on every rank
+boundary = "xmin"
+reynolds_stress = [0.01, 0.01, 0.01, 0.0, 0.0, 0.0]
+length_scale = 0.15
+
+# or hybrid RANS-LES:
+# [turbulence]
+# model = "k-omega-sst"
+# [turbulence.hybrid]
+# model = "ddes"
+# length = "sla"
+# [initial]
+# turbulence_intensity = 0.05   # give the start values of k and omega on ranks
+# viscosity_ratio = 10.0
+```
+
+- `foehn flow case.toml --ranks 1` runs the same case on one rank; every
+  table, field file and the restart file have the same bytes
+  ([479k](../gallery/les.md#les-ranks)). ranks.vtkhdf holds the rank of
+  every cell.
+- Refused on ranks: a mesh with periodic pairs (the plane channels, the
+  Taylor–Green vortex: run them on one rank, whose worker threads still run
+  in parallel with `--threads`). The wall model runs on ranks with
+  `rank_count` (also its TSSC correction and the thermal wall model), not in
+  the `[run] ranks` check.
+- With k-ω or k-ε, set the start values of k and ω (or ε) in `[initial]`:
+  the default from the inlet faces is taken per rank and differs from one
+  rank.
+- `--backend cuda` runs the subgrid model in the device kernels
+  `sgs_cells` and `sgs_faces` (build the PTX module with
+  `python3 gpu/ptx-kernels/build.py`).
+- `python3 tools/check/les_ranks.py` compares one and several ranks for the
+  σ model, synthetic inflow, DDES, IDDES, shielded σ and the wall model
+  with columns that cross the cuts. Case
+  `les_wmles_channel_inflow_ranks.toml`: a heated channel entrance with the
+  wall model and synthetic inflow on four ranks.

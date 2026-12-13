@@ -1449,7 +1449,7 @@ pub struct Scalars {
     extra_su: Option<Buf>,
     /// The wall faces of the LES wall model (step 37): their wall flux
     /// comes from the exchange point ([`crate::les_wall`]).
-    les_wall: Vec<crate::les_wall::HeatFace>,
+    les_wall: crate::les::WallHeat,
     /// The vapour and the mass a spray gives the gas (SP4, SP5), per
     /// spray cell, for the species equations.
     spray_species: Option<SpraySpecies>,
@@ -1934,7 +1934,7 @@ impl Scalars {
             eps_cell,
             species: None,
             extra_su: None,
-            les_wall: Vec::new(),
+            les_wall: crate::les::WallHeat::default(),
             spray_species: None,
             spray_bufs: BTreeMap::new(),
             fog_sink: None,
@@ -2443,7 +2443,7 @@ impl Scalars {
                     })?;
                 }
                 // the thermal wall model of wall-modelled LES (step 37)
-                if !les_wall.is_empty() && f.turb.law != thermal::NONE {
+                if les_wall.active() && f.turb.law != thermal::NONE {
                     les_wall_faces(dev, les_wall, f, mu_t)?;
                 }
             }
@@ -4947,7 +4947,7 @@ impl Scalars {
 
     /// Sets (non-empty) or clears the wall faces of the LES wall model
     /// whose scalar wall flux comes from the exchange point (step 37).
-    pub(crate) fn set_les_wall(&mut self, faces: Vec<crate::les_wall::HeatFace>) {
+    pub(crate) fn set_les_wall(&mut self, faces: crate::les::WallHeat) {
         self.les_wall = faces;
     }
 
@@ -7131,12 +7131,18 @@ fn refresh_energy(
 /// the equilibrium ratio on every wall that does not fix the value.
 fn les_wall_faces(
     dev: &mut dyn FlowDevice,
-    faces: &[crate::les_wall::HeatFace],
+    heat: &crate::les::WallHeat,
     f: &Field,
     mu: Buf,
 ) -> Result<()> {
     let mut gamma = dev.download(f.gamma)?;
     let phi = dev.download(f.phi)?;
+    // on ranks (LES6) the exchange cells are column cells of any part
+    let exchange = heat
+        .gather
+        .as_ref()
+        .map(|g| g.gather(&[&phi]).pop().unwrap_or_default());
+    let faces = &heat.faces;
     let a = dev.download(f.bc_a)?;
     let mut b = dev.download(f.bc_b)?;
     let mu = dev.download(mu)?;
@@ -7149,7 +7155,11 @@ fn les_wall_faces(
         let Some(fb) = fc.checked_sub(ni).filter(|&fb| fb < a.len()) else {
             continue;
         };
-        let (Some(&p1), Some(&pe)) = (phi.get(hf.wall_cell), phi.get(hf.exchange_cell)) else {
+        let pe = match &exchange {
+            Some(v) => v.get(hf.exchange_cell),
+            None => phi.get(hf.exchange_cell),
+        };
+        let (Some(&p1), Some(&pe)) = (phi.get(hf.wall_cell), pe) else {
             continue;
         };
         if !(g0[fc] > 0.0 && mu[fc] > 0.0) {

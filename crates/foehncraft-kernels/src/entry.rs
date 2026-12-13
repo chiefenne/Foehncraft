@@ -1109,6 +1109,86 @@ impl Entry for BlendFaces {
     }
 }
 
+/// Arguments of [`SgsCells`] and [`SgsFaces`] (step 37, LES6).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct SgsArgs {
+    /// Mesh.
+    pub m: Mesh,
+    /// Velocity gradient.
+    pub grad_u: RawGrad,
+    /// The filter width Δ per cell.
+    pub delta: Raw<f64>,
+    /// The model constant.
+    pub constant: f64,
+    /// The model ([`crate::turb::sgs::SIGMA`] …).
+    pub model: u64,
+    /// ν_sgs per cell: the output of [`SgsCells`], an input of
+    /// [`SgsFaces`] (own and halo cells).
+    pub nu: Raw<f64>,
+    /// The laminar viscosity per face.
+    pub mu: Raw<f64>,
+    /// μ_w of the wall model per boundary face (used where > 0); empty:
+    /// no wall model.
+    pub wall: Raw<f64>,
+    /// Output of [`SgsFaces`]: μ + ρ_f ν_sgs,f per face.
+    pub out: Raw<f64>,
+}
+
+/// ν_sgs per cell from the resolved velocity gradient
+/// ([`crate::turb::sgs::eddy_viscosity`]).
+pub struct SgsCells;
+impl Entry for SgsCells {
+    type Args = SgsArgs;
+    const NAME: &'static str = "sgs_cells";
+    #[inline(always)]
+    unsafe fn run(c: usize, a: &SgsArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let g = a.grad_u.v();
+            let t = [g.x.at(c), g.y.at(c), g.z.at(c)];
+            *a.nu.out().add(c) = crate::turb::sgs::eddy_viscosity(
+                a.model as u32,
+                a.constant,
+                ld(a.delta.get(), c),
+                &t,
+            );
+        }
+    }
+}
+
+/// The face viscosity of a large-eddy simulation: μ_f + ρ_f (w ν_P +
+/// (1 − w) ν_N) on the interior faces, μ_f on the boundary faces, μ_w on
+/// the faces of the wall model.
+pub struct SgsFaces;
+impl Entry for SgsFaces {
+    type Args = SgsArgs;
+    const NAME: &'static str = "sgs_faces";
+    #[inline(always)]
+    unsafe fn run(f: usize, a: &SgsArgs) {
+        // SAFETY: guaranteed by the caller.
+        unsafe {
+            let ni = a.m.n_interior as usize;
+            let mu = ld(a.mu.get(), f);
+            let v = if f < ni {
+                let p = ld(a.m.owner.get(), f) as usize;
+                let n = ld(a.m.neighbour.get(), f) as usize;
+                let w = ld(a.m.weight.get(), f);
+                let nu = a.nu.get();
+                mu + ld(a.m.rho_face.get(), f) * (w * ld(nu, p) + (1.0 - w) * ld(nu, n))
+            } else {
+                let wm = if a.wall.len > 0 {
+                    ld(a.wall.get(), f - ni)
+                } else {
+                    0.0
+                };
+                if wm > 0.0 { wm } else { mu }
+            };
+            *a.out.out().add(f) = v;
+        }
+    }
+}
+
 /// Arguments of [`MomentumRows`].
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -4864,7 +4944,7 @@ send_sync!(
 );
 
 /// Names of all entries (the PTX module has `flow_<name>` for each).
-pub const NAMES: [&str; 87] = [
+pub const NAMES: [&str; 90] = [
     Lincomb::NAME,
     ScaledDifference::NAME,
     SquaresAdd::NAME,
@@ -4952,6 +5032,9 @@ pub const NAMES: [&str; 87] = [
     TwoFluidCavitationNumber::NAME,
     TwoFluidCavitationCorrect::NAME,
     TwoFluidEnergyCorrect::NAME,
+    BlendFaces::NAME,
+    SgsCells::NAME,
+    SgsFaces::NAME,
 ];
 
 #[cfg(test)]
@@ -5007,10 +5090,109 @@ mod tests {
             size_of::<TwoFluidEnergyArgs>(),
             size_of::<TwoFluidCavitationArgs>(),
             size_of::<VofArgs>(),
+            size_of::<BlendFaceArgs>(),
+            size_of::<SgsArgs>(),
         ];
         for s in sizes {
             assert!(s + 8 <= 4096, "argument block of {s} bytes");
         }
+    }
+
+    /// The subgrid entries (LES6) give the kernel formula per cell and
+    /// the interpolated face viscosity, μ on a boundary face and μ_w where
+    /// the wall model sets one.
+    #[test]
+    fn subgrid_entries() {
+        use crate::turb::sgs;
+        let r = |v: &[f64]| Raw::<f64>::new(v.as_ptr() as u64, v.len());
+        let ru = |v: &[u32]| Raw::<u32>::new(v.as_ptr() as u64, v.len());
+        // two cells, the interior face 0 (owner 0, neighbour 1), the
+        // boundary face 1 of cell 1
+        let g = [
+            [[0.3, 1.2, -0.1], [0.2, -0.5, 0.4]],
+            [[0.1, 0.0, 0.7], [-0.3, 0.6, 0.2]],
+            [[-0.4, 0.5, 0.2], [0.1, -0.1, 0.3]],
+        ];
+        let comp = |i: usize, d: usize| [g[i][0][d], g[i][1][d]];
+        let gx: [[f64; 2]; 3] = [comp(0, 0), comp(0, 1), comp(0, 2)];
+        let gy: [[f64; 2]; 3] = [comp(1, 0), comp(1, 1), comp(1, 2)];
+        let gz: [[f64; 2]; 3] = [comp(2, 0), comp(2, 1), comp(2, 2)];
+        let r3 = |v: &[[f64; 2]; 3]| Raw3 {
+            x: r(&v[0]),
+            y: r(&v[1]),
+            z: r(&v[2]),
+        };
+        let (owner, neighbour) = ([0u32, 1], [1u32]);
+        let (weight, rho_face) = ([0.4, 1.0], [1.3, 1.1]);
+        let m = Mesh {
+            n_cells: 2,
+            n_faces: 2,
+            n_interior: 1,
+            owner: ru(&owner),
+            neighbour: ru(&neighbour),
+            weight: r(&weight),
+            rho_face: r(&rho_face),
+            ..Mesh::default()
+        };
+        let delta = [0.1, 0.2];
+        let mu = [1e-3, 2e-3];
+        let mut nu = [0.0; 2];
+        let mut out = [0.0; 2];
+        let mut a = SgsArgs {
+            m,
+            grad_u: RawGrad {
+                g: [r3(&gx), r3(&gy), r3(&gz)],
+            },
+            delta: r(&delta),
+            constant: 1.35,
+            model: u64::from(sgs::SIGMA),
+            nu: Raw::new(nu.as_mut_ptr() as u64, 2),
+            mu: r(&mu),
+            wall: Raw::EMPTY,
+            out: Raw::new(out.as_mut_ptr() as u64, 2),
+        };
+        for c in 0..2 {
+            // SAFETY: index c of arrays of length 2.
+            unsafe { SgsCells::run(c, &a) };
+            let t = [g[0][c], g[1][c], g[2][c]];
+            assert_eq!(nu[c], sgs::eddy_viscosity(sgs::SIGMA, 1.35, delta[c], &t));
+        }
+        assert!(nu[0] > 0.0 && nu[1] > 0.0);
+        for f in 0..2 {
+            // SAFETY: index f of arrays of length 2.
+            unsafe { SgsFaces::run(f, &a) };
+        }
+        assert_eq!(out[0], mu[0] + 1.3 * (0.4 * nu[0] + (1.0 - 0.4) * nu[1]));
+        assert_eq!(out[1], mu[1]);
+        let wall = [2.5];
+        a.wall = r(&wall);
+        // SAFETY: index 1 of arrays of length 2, the boundary face 0.
+        unsafe { SgsFaces::run(1, &a) };
+        assert_eq!(out[1], 2.5);
+    }
+
+    /// Every entry is in [`NAMES`]: the CUDA backend loads the entry
+    /// points by these names, so an entry left out fails only when a GPU
+    /// run launches it (D174's `blend_faces` was missing until LES6).
+    #[test]
+    fn every_entry_has_its_name() {
+        let src = include_str!("entry.rs");
+        let names = &src[src.find("pub const NAMES").unwrap()..];
+        let names = &names[..names.find("];").unwrap()];
+        let mut count = 0;
+        for line in src.lines() {
+            if let Some(rest) = line.strip_prefix("impl Entry for ") {
+                let entry = rest.trim_end_matches(" {").trim();
+                count += 1;
+                assert!(
+                    names
+                        .lines()
+                        .any(|l| l.trim().strip_suffix("::NAME,") == Some(entry)),
+                    "{entry} is not in NAMES"
+                );
+            }
+        }
+        assert_eq!(count, NAMES.len());
     }
 
     /// The layout the PTX entries see: 64-bit addresses and lengths, 8-byte
@@ -5082,7 +5264,7 @@ mod tests {
             unsafe { Product::run(i, &a) };
         }
         assert_eq!(z, [-4.0, -16.0, -36.0]);
-        assert_eq!(NAMES.len(), 87);
+        assert_eq!(NAMES.len(), 90);
         // the elliptic-blending helpers: out += |v|², out3 = s v
         let (vx, vy, vz) = ([1.0, 0.0], [2.0, -3.0], [2.0, 4.0]);
         let s = [0.5, -2.0];

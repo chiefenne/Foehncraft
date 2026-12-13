@@ -1738,6 +1738,17 @@ fn run_one<F: FnMut(&str)>(
             turning_distance.as_mut().map(|(_, d)| std::mem::take(d)),
         )?,
     }
+    // the LES wall model on ranks: the columns of the whole mesh (LES6)
+    if let Some(o) = &on {
+        crate::les::wall_on_ranks(
+            &mut fl,
+            &case,
+            mesh,
+            &o.disc,
+            &o.local.cell_position,
+            &o.boundary_faces(),
+        )?;
+    }
     // the model-correction fields (D104)
     crate::corrections::attach(&mut fl, &case, sgeo, smesh.n_cells)?;
     // gas bubbles by the two-fluid model (MP3), after the turbulence model
@@ -1773,8 +1784,21 @@ fn run_one<F: FnMut(&str)>(
         && case
             .analytic_at(time0.start_time)
             .is_some_and(|a| a.is_transient());
-    let mut sy =
-        crate::synthetic::Faces::new(&case, smesh, sgeo, &ub0, tv.boundary || analytic_moves)?;
+    let tdep = tv.boundary || analytic_moves;
+    let mut sy = match &on {
+        // on ranks (LES6): the eddies of the whole inlet, the faces of the
+        // part
+        Some(o) => crate::synthetic::Faces::on_ranks(
+            &case,
+            mesh,
+            geo,
+            &o.arrays.ub,
+            &ub0,
+            &o.boundary_faces(),
+            tdep,
+        )?,
+        None => crate::synthetic::Faces::new(&case, smesh, sgeo, &ub0, tdep)?,
+    };
     if let Some(sy) = &sy {
         for (b, n) in sy.eddies() {
             lg.line(&format!("synthetic inflow `{b}`: {n} eddies"));

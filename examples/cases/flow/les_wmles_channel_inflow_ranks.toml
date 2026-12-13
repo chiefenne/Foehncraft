@@ -1,0 +1,115 @@
+# Wall-modelled large-eddy simulation on four ranks (step 37, LES6): the
+# entrance of a heated channel, synthetic turbulence at the inlet, the
+# equilibrium wall model with its exchange point in the third cell and the
+# thermal wall model on both walls, solved on four ranks:
+#
+#   cargo run --release -p foehncraft-cli -- flow examples/cases/flow/les_wmles_channel_inflow_ranks.toml
+#
+# A channel of height 2 (8 × 2 × 2, U_b = 1, ν = 5·10⁻⁵: Re_b = 40 000,
+# the Reynolds number of les_channel_wmles_re1000.toml) with a velocity
+# inlet carrying synthetic eddies (u'u' = 0.008, length 0.2) and air at
+# 290 K, walls at 310 K (Pr 0.71, Kader's law) and slip sides instead of
+# periodic ones: the decomposition does not split periodic pairs yet.
+# Every rank holds the wall columns of the whole mesh and gathers the
+# velocity of their cells from the ranks that own them, so u_τ, the wall
+# stress and the wall heat flux are those of one rank, also where a
+# column crosses a cut (tools/check/les_ranks.py cuts a column on
+# purpose); the output is bitwise that of one rank
+# (`foehn flow ... --ranks 1`). ranks.vtkhdf holds the rank of every cell.
+# 64 × 16 × 16 cells, 300 steps, about three minutes on four cores.
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 3
+lower = [0.0, 0.0, 0.0]
+upper = [8.0, 2.0, 2.0]
+cells = [64, 16, 16]
+
+[fluid]
+density = 1.0
+viscosity = 5.0e-5
+specific_heat = 1000.0
+conductivity = 0.07042253521126761   # Pr = μ c_p/k = 0.71
+temperature = 290.0
+operating_pressure = 100000.0
+
+[energy]
+initial = 290.0
+wall_function = "kader"
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+
+[boundary.xmin.energy]
+temperature = 290.0
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 100000.0
+
+[boundary.ymin]
+type = "wall"
+
+[boundary.ymin.energy]
+temperature = 310.0
+
+[boundary.ymax]
+type = "wall"
+
+[boundary.ymax.energy]
+temperature = 310.0
+
+[boundary.zmin]
+type = "symmetry"
+
+[boundary.zmax]
+type = "symmetry"
+
+[[synthetic_inflow]]
+boundary = "xmin"
+reynolds_stress = [0.008, 0.004, 0.005, 0.0, 0.0, 0.0]
+length_scale = 0.2
+
+[initial]
+velocity = [1.0, 0.0, 0.0]
+
+[solver]
+algorithm = "piso"
+outer_iterations = 3
+correctors = 2
+rhie_chow = "transient"
+
+[solver.pressure]
+tolerance = 1e-7
+
+[solver.momentum]
+tolerance = 1e-8
+scheme = "central"
+kinetic_energy_preserving = true
+
+[les]
+model = "sigma"
+
+[les.wall_model]
+exchange_layer = 3          # the exchange point in the third cell from the wall
+
+[time]
+scheme = "crank-nicolson"
+time_step = 0.04
+end_time = 12.0
+
+[balance]
+every = 25
+
+[output]
+vtkhdf = true
+derived = ["vorticity"]
+
+[output.statistics]
+start = 8.0
+homogeneous = ["z"]
+
+[run]
+rank_count = 4

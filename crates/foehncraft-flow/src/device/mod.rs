@@ -218,6 +218,27 @@ pub struct BlendFaceArgs {
     pub out: Buf,
 }
 
+/// Inputs and outputs of [`FlowDevice::sgs_cells`] and
+/// [`FlowDevice::sgs_faces`] (the subgrid model of LES, step 37, LES6).
+#[derive(Debug, Clone, Copy)]
+pub struct SgsOps {
+    /// Velocity gradients.
+    pub grad_u: [Buf3; 3],
+    /// The filter width Δ per cell.
+    pub delta: Buf,
+    /// The model (`foehncraft_kernels::turb::sgs::SIGMA` …).
+    pub model: u32,
+    /// The model constant.
+    pub constant: f64,
+    /// ν_sgs per cell: written by `sgs_cells` (with its halo on ranks),
+    /// read by `sgs_faces`.
+    pub nu: Buf,
+    /// The laminar viscosity per face.
+    pub mu: Buf,
+    /// μ_w of the wall model per boundary face (where > 0).
+    pub wall: Option<Buf>,
+}
+
 /// Time terms of a momentum row.
 #[derive(Debug, Clone, Copy)]
 pub struct TimeTerms {
@@ -1395,6 +1416,13 @@ pub trait FlowDevice {
     /// The per-face central fraction of the momentum convection with the
     /// wiggle sensor (D174, kernels `blend_face`).
     fn blend_faces(&mut self, a: &BlendFaceArgs) -> Result<()>;
+    /// ν_sgs per cell of the subgrid model from the velocity gradient
+    /// (step 37, LES6, kernels `sgs_cells`); on ranks with the halo filled.
+    fn sgs_cells(&mut self, a: &SgsOps) -> Result<()>;
+    /// The face viscosity of a large-eddy simulation from ν_sgs:
+    /// μ + ρ_f ν_sgs,f on the interior faces, μ on the boundary faces and
+    /// μ_w on the faces of the wall model (kernels `sgs_faces`).
+    fn sgs_faces(&mut self, a: &SgsOps) -> Result<()>;
     /// Momentum rows.
     fn momentum_rows(&mut self, a: &MomentumRowArgs) -> Result<()>;
     /// Spatial operator of the momentum equations with the coefficients

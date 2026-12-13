@@ -1356,7 +1356,12 @@ pub(crate) fn map_state(s: &State, m: &mut dyn FieldMap) -> Result<State> {
                     kept
                 },
                 fr1: opt(m, &t.fr1, cells)?,
-                hybrid: Vec::new(),
+                // the output fields of the hybrid RANS-LES model (LES3)
+                hybrid: t
+                    .hybrid
+                    .iter()
+                    .map(|(name, v)| Ok((name.clone(), m.cells(v)?)))
+                    .collect::<Result<_>>()?,
             }),
         },
     })

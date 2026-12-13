@@ -963,8 +963,11 @@ added to the face viscosity of the momentum rows every outer iteration;
 transient laminar cases only, no regions, multiphase, all-speed form or
 species yet (LES001). Energy and passive scalars get a subgrid flux
 ν_sgs/Pr_t with the `turbulent_prandtl` of the scalar (0.85 by default;
-walls conduct molecularly). Several ranks give the bits of one rank (LES6)
-([gallery 479b](../gallery/les.md#les-subgrid),
+walls conduct molecularly). The subgrid viscosity is computed in the
+device entries `sgs_cells` and `sgs_faces` (CPU and GPU). Several ranks
+give the bits of one rank, also in the output (LES6,
+[gallery 479k](../gallery/les.md#les-ranks)); periodic meshes run on one
+rank ([gallery 479b](../gallery/les.md#les-subgrid),
 [recipe 479b](../recipes/les.md#les-subgrid)).
 
 | Key | Default | Meaning |
@@ -983,7 +986,10 @@ subgrid viscosity makes.
 stress of the walls from the equilibrium wall model, U⁺(h⁺) = ∫ dy⁺/(1 +
 κ y⁺ D), D = (1 − e^{−y⁺/A})², κ 0.41, A 17, with the velocity of the
 exchange cell; it enters as the wall-face viscosity ρ u_τ² d_n/|u_t,P| of
-the wall cell. One rank only (LES001)
+the wall cell. On ranks (`rank_count`, LES6) every rank updates the
+columns of all wall faces from the gathered cell values, so the result is
+bitwise that of one rank ([gallery 479k](../gallery/les.md#les-ranks));
+the `[run] ranks` check refuses it (LES001)
 ([gallery 479f](../gallery/les.md#les-wall-model),
 [recipe 479f](../recipes/les.md#les-wall-model)).
 
@@ -1017,7 +1023,8 @@ flux and gets the wall temperature of the equilibrium profile
 of k-ω SST: SST near walls, LES away from them; the destruction of k is
 multiplied by l_RANS/l_hybrid, with l_RANS = √k/(β*ω) and l_hybrid the
 model's blend of l_RANS and C_DES Δ; transient
-cases on one rank only (LES001; another turbulence model: CASE_INCONSISTENT)
+cases only (LES001; another turbulence model: CASE_INCONSISTENT); on ranks
+bitwise one rank (LES6)
 ([gallery 479d](../gallery/les.md#les-hybrid),
 [recipe 479d](../recipes/les.md#les-hybrid)).
 
@@ -1047,8 +1054,9 @@ spacing along the homogeneous directions (structured hex meshes)
 a velocity inlet, every time step, on top of the set velocity; eddies ride
 through a box around the inlet with its mean normal speed (Taylor's frozen
 turbulence) and are a function of the time alone, so a repeated step or a
-restart sees the same ones. Transient cases on one rank, a velocity inlet
-whose set values do not change in time (LES002)
+restart sees the same ones. Transient cases, a velocity inlet whose set
+values do not change in time (LES002); on ranks (`run.rank_count`) every
+rank takes the eddies of the whole inlet, bitwise one rank (LES6)
 ([gallery 479e](../gallery/les.md#les-inflow),
 [recipe 479e](../recipes/les.md#les-inflow)).
 

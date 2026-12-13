@@ -2819,6 +2819,8 @@ impl Flow {
     pub fn state(&mut self) -> Result<State> {
         // the fields of the all-speed form for the output (step 33)
         self.compressible_fields()?;
+        // the subgrid fields of a large-eddy simulation (step 37)
+        crate::les::refresh_fields(self)?;
         let f = self.f;
         let mut p = self.dev.download(f.p)?;
         let mut pb = self.dev.download(f.pb)?;

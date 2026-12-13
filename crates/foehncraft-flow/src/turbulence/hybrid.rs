@@ -91,8 +91,11 @@ pub(crate) struct HybridDev {
     h_max_host: Vec<f64>,
     /// The face centroids of each cell relative to its centroid (SLA).
     rel: Vec<Vec<[f64; 3]>>,
-    /// The face neighbours of each cell (SLA).
+    /// The face neighbours of each cell (SLA; on ranks also halo cells).
     neighbours: Vec<Vec<usize>>,
+    /// The vortex-tilting measure per cell, for its halo values on ranks
+    /// (SLA, LES6).
+    vtm: Option<Buf>,
 }
 
 /// The largest and smallest face-normal distance of every cell.
@@ -152,15 +155,19 @@ impl HybridDev {
                     let xf = d.face_centroid.get(fc);
                     rel[c].push([xf[0] - xc[0], xf[1] - xc[1], xf[2] - xc[2]]);
                     if fc < d.n_interior {
+                        // (on ranks a neighbour may be a halo cell, whose
+                        // measure comes from its owner)
                         let (p, n) = (d.owner[fc] as usize, d.neighbour[fc] as usize);
-                        let o = if p == c { n } else { p };
-                        if o < nc {
-                            neighbours[c].push(o);
-                        }
+                        neighbours[c].push(if p == c { n } else { p });
                     }
                 }
             }
         }
+        let vtm = if dev.comm().is_some() && !rel.is_empty() {
+            Some(dev.alloc(nc)?)
+        } else {
+            None
+        };
         Ok(Self {
             section: section.clone(),
             delta,
@@ -170,6 +177,7 @@ impl HybridDev {
             h_max_host: hi,
             rel,
             neighbours,
+            vtm,
         })
     }
 
@@ -214,7 +222,13 @@ impl HybridDev {
         }
         let g = Self::gradient(dev, gu)?;
         let nc = self.rel.len();
-        let vtm: Vec<f64> = g.iter().take(nc).map(kh::vortex_tilting).collect();
+        let mut vtm: Vec<f64> = g.iter().take(nc).map(kh::vortex_tilting).collect();
+        // on ranks (LES6): the halo cells take the measure of their owners,
+        // so the neighbour means are bitwise those of one rank
+        if let Some(b) = self.vtm {
+            dev.upload(b, &vtm)?;
+            vtm = dev.download_with_halo(b)?;
+        }
         let inv3 = 1.0 / 3f64.sqrt();
         let delta: Vec<f64> = (0..nc)
             .map(|c| {

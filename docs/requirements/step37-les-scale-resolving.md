@@ -29,6 +29,17 @@ variable-property integration of D173 (H-2). **LES6 in part, 2026-12-13**: `[les
 one rank and through a restart, and the subgrid heat and scalar flux at the
 turbulent Prandtl number (energy and passive scalars); the GPU kernels, the
 wall model, the hybrid models and synthetic inflow on ranks are open.
+**LES6 continued 2026-12-13**: the subgrid model as the device entries
+`sgs_cells` and `sgs_faces` (one body for CPU and GPU; on the CPU bitwise
+the former host path), the LES output on ranks (the subgrid and hybrid
+fields gathered; it stopped with an index error before), synthetic inflow,
+DDES, IDDES and shielded σ and the wall model (with TSSC and the thermal
+wall model; every rank updates the columns of all wall faces from gathered
+cell values, so columns may cross the cuts) on ranks, every output file
+bitwise one rank ([gallery 479k](../gallery/les.md#les-ranks)). Found and
+fixed on the way: the k and ω floors of a rank came from its own inlet
+faces (transient k-ω runs on ranks left the one-rank result). Open:
+periodic meshes on ranks (the decomposition, all models), a GPU run.
 **LES7 implemented 2026-12-13**: `[time] scheme = "rk3"`, the explicit
 third-order SSP Runge–Kutta step with a projection per stage, measured
 against Crank–Nicolson ([gallery 479g](../gallery/les.md#les-time)); the

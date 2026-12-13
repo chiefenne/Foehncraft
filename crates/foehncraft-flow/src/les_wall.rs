@@ -55,6 +55,13 @@
 //! profile, T⁺(h⁺)/T⁺(y⁺_P), which it is where the resolved profile
 //! follows the wall law; a heat-flux wall takes the equilibrium ratio (its
 //! flux is given, the conductivity only gives its wall temperature).
+//!
+//! On ranks (LES6) the columns may cross the cuts: every rank builds the
+//! columns of all wall faces from the whole mesh, gathers the values of
+//! their cells from the ranks that own them ([`crate::les::Gather`]),
+//! updates every column as one rank does ([`WallModel::compact`] numbers
+//! the column cells) and keeps its own wall faces and cells, so the
+//! filter and TSSC state and the results are bitwise those of one rank.
 
 use crate::case::FlowCase;
 use crate::diag::{self, Diagnostic};
@@ -326,15 +333,45 @@ impl WallModel {
         )
     }
 
+    /// Renumbers the columns for ranks (LES6): their cells become
+    /// positions in the returned list of cells (sorted), their wall faces
+    /// the column number, so that [`Self::update`] with `n_interior = 0`
+    /// reads the boundary velocity of column k at k. Returns the cells and
+    /// the boundary face (face − `n_interior`) of every column.
+    pub fn compact(&mut self, n_interior: usize) -> (Vec<usize>, Vec<usize>) {
+        let mut cells: Vec<usize> = self
+            .columns
+            .iter()
+            .flat_map(|c| c.cells.iter().copied())
+            .collect();
+        cells.sort_unstable();
+        cells.dedup();
+        let faces = self
+            .columns
+            .iter()
+            .map(|c| c.face.saturating_sub(n_interior))
+            .collect();
+        for (k, col) in self.columns.iter_mut().enumerate() {
+            for c in &mut col.cells {
+                // (every column cell is in the list)
+                *c = cells.binary_search(c).unwrap_or_else(|i| i);
+            }
+            col.face = k;
+        }
+        (cells, faces)
+    }
+
     /// The wall-face viscosities (face, μ_w) and the corrected cell
-    /// viscosities: `u` the cell velocity, `ub` the boundary velocity (per
-    /// boundary face), `nu` the cell ν (kinematic, laminar), `rho` the
-    /// cell density, `nu_sgs` the subgrid viscosity per cell (corrected in
-    /// place with `tssc`); `step` and `dt` of the time step.
+    /// viscosities: `n_interior` the number of interior faces (a face f
+    /// takes the boundary values at f − `n_interior`), `u` the cell
+    /// velocity, `ub` the boundary velocity (per boundary face), `nu` the
+    /// cell ν (kinematic, laminar), `rho` the cell density, `nu_sgs` the
+    /// subgrid viscosity per cell (corrected in place with `tssc`); `step`
+    /// and `dt` of the time step.
     #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
-        d: &Discretisation,
+        n_interior: usize,
         u: &[Vec<f64>; 3],
         ub: &[Vec<f64>; 3],
         nu: &[f64],
@@ -345,7 +382,7 @@ impl WallModel {
     ) -> Vec<(usize, f64)> {
         let new_step = self.step != Some(step);
         self.step = Some(step);
-        let ni = d.n_interior;
+        let ni = n_interior;
         let filter = self.section.time_filter;
         let t_avg = self.section.tssc_average.unwrap_or(100.0 * dt);
         let mut out = Vec::with_capacity(self.columns.len());
