@@ -952,6 +952,8 @@ recipe [479n](../recipes/les.md#les-ranks-periodic).
 
 <img src="../figures/gallery/les_dynamic_taylor_green.png" alt="Left, the dissipation rate minus dK/dt per unit volume of the Taylor–Green vortex at Re 1600 on 32 cubed cells against time for four runs. The static Smagorinsky (C_s 0.17) and sigma models, dotted, rise first and peak near 0.012 at t 6.2; dynamic Smagorinsky with one coefficient over the volume, solid red, rises later and peaks at 0.0112 at t 8.55, close to the time of the DNS peak, a black star at 0.0127 and t 9; dynamic sigma with Lagrangian averages, solid blue, peaks at 0.0110 at t 6.8 and stays near 0.0105 to t 8.6. Right, the coefficient the procedure finds against time: C_s of dynamic Smagorinsky between 0.09 at t 1 and 0.135 at t 9, below Lilly's 0.17 drawn as a grey dotted line; the volume mean of the dynamic sigma coefficient, scaled to the same axis, near 0.10 to 0.11." width="800" height="283">
 
+<img src="../figures/gallery/les_dynamic_channel.png" alt="Three panels of the plane channel at Re_tau 172 on 48 cubed cells with the dynamic Smagorinsky model averaged over the planes y = const. Left, C_s against y+ on a logarithmic axis for both halves: 0.002 at the wall cell, rising almost linearly to 0.04 at y+ 21 and to 0.09 to 0.105 in the core, well below the static 0.17 drawn as a dotted line. Middle, the mean velocity U+ against y+: on U+ = y+ near the wall and up to 0.9 above the log law 2.5 ln y+ + 5.5 further out. Right, a colour map of the ratio of the subgrid to the molecular viscosity on the cross-section z = pi/2: black at both walls, patches up to about 0.35 in the outer layer." width="800" height="230">
+
 The static models of [479b](#les-subgrid) carry one constant, fitted
 once to decaying isotropic turbulence. Where the flow is not that, in a
 laminar vortex sheet that is only starting to roll up or near a wall,
@@ -1003,6 +1005,20 @@ dissipation at the peak). Dynamic σ keeps C ≥ 0 in every cell with
 Lagrangian averages and no clip; its mean coefficient is about a third of
 the static one.
 
+The plane channel of [479c](#les-statistics) at Re_τ ≈ 180 on 48³ cells
+(explicit Runge–Kutta, statistics from t = 70 to 150, 1 h 47 min on
+four cores shared with other runs), with dynamic Smagorinsky and one
+coefficient per plane y = const (`averaging = "planes"`,
+`homogeneous = ["x", "z"]`): the procedure takes C_s down to 0.002 at the
+wall cell and 0.04 at y⁺ ≈ 20 without a damping function, and finds
+0.09 to 0.105 in the core. Against the bands of
+`tools/check/les_statistics.py`: Re_τ 172 from the wall gradient (Dean
+182, −5 %, band 12 %), U⁺ = y⁺ within 1.4 % below y⁺ 3, U⁺ within 0.94 of
+the log law for 30 < y⁺ < 100 (band 2; the static σ model on the same
+mesh: 1.26), u_rms⁺ peak 2.88 at y⁺ 14, the total shear stress on its
+line within 0.011 u_τ². The subgrid viscosity stays below 0.6 ν
+everywhere.
+
 On ranks every averaging gives the bits of one rank (the plane groups and
 the volume means are exact sums, the Lagrangian transport exchanges its
 halo), and a restart continues bitwise: the Lagrangian averages are in the
@@ -1012,8 +1028,9 @@ starts again from the static constant and leaves the uninterrupted run.
 Run `python3 tools/check/les_dynamic.py` (the kernel and flow tests, three
 refusals, the two dynamic Taylor–Green runs against the bands, and a small
 vortex with each averaging on three ranks and through a restart; about
-8 minutes after the build); `--figure PREFIX` also runs the static models
-and draws the picture. Cases
+8 minutes after the build); `--channel FOLDER` judges a finished channel
+run against the bands and `--figure PREFIX` also runs the static models
+and draws the pictures. Cases
 [`les_taylor_green_dynamic.toml`](../cases/flow.md#transient-flow) and
 [`les_channel_dynamic_re180.toml`](../cases/flow.md#transient-flow), recipe
 [479o](../recipes/les.md#les-dynamic), keys on the
