@@ -133,6 +133,37 @@ pub struct PhaseChangeSection {
     /// its length along the axis.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vapour_cross_section: Option<f64>,
+    /// Dry-out of the wick (stage HP7; default on with `pore_radius`):
+    /// where the capillary pressure the wick has to hold rises above its
+    /// entry pressure 2σ/r, the wick drains (the curve of Brooks and
+    /// Corey), its liquid permeability falls, and the part of the wick
+    /// surface it no longer wets stops evaporating and only conducts.
+    /// `false` keeps the wick saturated (above the capillary limit the
+    /// run then only warns, CHT005).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dry_out: Option<bool>,
+    /// λ of the capillary pressure curve of Brooks and Corey (default 2):
+    /// the effective saturation s_e = (p_e/p_c)^λ above the entry pressure
+    /// p_e = 2σ/r, and the relative permeability of the liquid
+    /// k_rl = s_e^(3 + 2/λ) (Burdine).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pore_size_index: Option<f64>,
+    /// The residual liquid saturation s_r of the wick (default 0): the
+    /// saturation s = s_r + (1 − s_r) s_e.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub residual_saturation: Option<f64>,
+    /// Under-relaxation of the saturation per outer iteration (default
+    /// 0.1; 0.5 lets the saturation and the saturation level swing
+    /// against each other).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saturation_relaxation: Option<f64>,
+    /// The lowest relative permeability of the liquid in a drained wick
+    /// (default 1e-4): below it the liquid is taken as immobile, and the
+    /// share of the face the wick wets falls with the permeability it
+    /// would have, so that a dry patch stops evaporating instead of
+    /// drawing liquid through the floor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permeability_floor: Option<f64>,
 }
 
 /// The saturation line of an interface.
@@ -240,6 +271,45 @@ pub struct Interfaces {
     ni: usize,
     /// `[gravity]`: g and x_ref (stage HP6).
     gravity: Option<([f64; 3], [f64; 3])>,
+    /// The cells of the wicks (stage HP7; set at the first iteration).
+    wick: Option<Wick>,
+}
+
+/// The default lowest relative permeability of a drained wick: the dry
+/// cells keep a little, so that their pressure stays defined (HP7).
+const KR_MIN: f64 = 1e-4;
+/// Default under-relaxation of the wick saturation (HP7).
+const SATURATION_RELAXATION: f64 = 0.1;
+/// The wick of an interface starts to drain once its operating point has
+/// formed (the saturation level changes by less than this, K, and the net
+/// mass flow is below `DRAIN_START.1` of the evaporating one), at the
+/// latest after `DRAIN_START.2` outer iterations: the first iterations
+/// overshoot the capillary pressure, and a wick that drains in them can
+/// run away (HP7).
+const DRAIN_START: (f64, f64, usize) = (1e-2, 1e-3, 200);
+/// The largest change of the saturation in an outer iteration at which a
+/// run with dry-out may stop.
+const SATURATION_SETTLED: f64 = 1e-5;
+
+/// The liquid-filled porous cells of the heat pipes (stage HP7).
+#[derive(Debug, Clone)]
+struct Wick {
+    /// Per cell: the flow cell, the interface and the face of the nearest
+    /// face of the wick surface, and the hydrostatic head of the liquid at
+    /// the cell centre (Pa; 0 without gravity).
+    cells: Vec<(u32, u32, u32, f64)>,
+    /// The effective saturation s_e of every cell of the flow (1 outside
+    /// the wick).
+    se: Vec<f64>,
+    /// The share of the faces next to every cell the wick wets: s_e,
+    /// lowered further where the liquid is all but immobile.
+    wet: Vec<f64>,
+    /// Per interface: whether the wick may drain yet (see `DRAIN_START`).
+    started: Vec<bool>,
+    /// The outer iterations so far.
+    calls: usize,
+    /// The largest change of s_e in the last outer iteration.
+    change: f64,
 }
 
 /// The names of the two walls of interface `name` between `liquid` and
@@ -305,6 +375,24 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         positive(pc.saturation_temperature, "saturation_temperature")?;
         positive(pc.cross_section, "cross_section")?;
         positive(pc.vapour_cross_section, "vapour_cross_section")?;
+        positive(pc.pore_size_index, "pore_size_index")?;
+        if let Some(s) = pc.residual_saturation
+            && !(0.0..1.0).contains(&s)
+        {
+            return Err(bad(
+                name,
+                format!("[interfaces.{name}] phase_change residual_saturation = {s}: 0 ≤ s_r < 1"),
+            ));
+        }
+        if pc.dry_out == Some(true) && pc.pore_radius.is_none() {
+            return Err(bad(
+                name,
+                format!(
+                    "[interfaces.{name}] phase_change dry_out = true needs pore_radius (the entry \
+                     pressure 2σ/r of the wick)"
+                ),
+            ));
+        }
         for (list, what) in [(&pc.evaporator, "evaporator"), (&pc.condenser, "condenser")] {
             if let Some(l) = list
                 && (l.is_empty() || l.iter().any(|b| !case.boundary.contains_key(b)))
@@ -321,6 +409,8 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         for (v, what) in [
             (pc.pressure_relaxation, "pressure_relaxation"),
             (pc.mass_relaxation, "mass_relaxation"),
+            (pc.saturation_relaxation, "saturation_relaxation"),
+            (pc.permeability_floor, "permeability_floor"),
         ] {
             if let Some(x) = v
                 && !(x > 0.0 && x <= 1.0)
@@ -468,7 +558,12 @@ impl Interfaces {
             });
         }
         let gravity = full.gravity.as_ref().map(|g| (g.vector, g.reference_point));
-        Ok(Some(Self { list, ni, gravity }))
+        Ok(Some(Self {
+            list,
+            ni,
+            gravity,
+            wick: None,
+        }))
     }
 
     /// Before outer iteration `next`: the saturation level, the interface
@@ -479,6 +574,8 @@ impl Interfaces {
         let ni = self.ni;
         self.set_heads(fl);
         let p = fl.dev.download(fl.f.p)?;
+        self.set_wick(fl);
+        self.update_saturation(fl, &p);
         let mut ub = fl.bc.ub.clone();
         let mut rows: Vec<(u32, f64, f64)> = Vec::new();
         let mut carry: Vec<(u32, f64)> = Vec::new();
@@ -495,6 +592,7 @@ impl Interfaces {
                 .as_ref()
                 .and_then(|s| s.energy_cell_materials(&t))
                 .expect("the energy equation");
+            let wet = self.wick.as_ref().map(|w| &w.wet);
             for i in &mut self.list {
                 // the dynamic pressure of the vapour along the interface
                 // about its area mean
@@ -534,17 +632,29 @@ impl Interfaces {
                     let new = slope * (pv - pm);
                     *o += wp * (new - *o);
                 }
-                let g: Vec<(f64, f64, f64)> = i
+                // the share of each face the wick wets (HP7): the rest
+                // neither evaporates nor condenses, it only conducts
+                let dries = i.dries();
+                let g: Vec<(f64, f64, f64, f64)> = i
                     .faces
                     .iter()
                     .enumerate()
                     .map(|(j, f)| {
+                        let w = match (dries, wet) {
+                            (true, Some(s)) => s[f.liquid_flow as usize],
+                            _ => 1.0,
+                        };
                         let rho_v = fl.phys.rho_face_at(ni + f.vapour_b);
                         let rl = f.dl / k[f.liquid as usize]
                             + i.sec.accommodation.map_or(0.0, |a| {
                                 1.0 / kinetic_coefficient(a, h_fg, rho_v, t_old, p0)
                             });
-                        (f.area / rl, f.area * k[f.vapour as usize] / f.dv, solved[j])
+                        (
+                            f.area / rl,
+                            f.area * k[f.vapour as usize] / f.dv,
+                            solved[j],
+                            w,
+                        )
                     })
                     .collect();
                 // the enthalpy jump of the mass that crosses a face: the
@@ -569,11 +679,11 @@ impl Interfaces {
                     i.faces
                         .iter()
                         .zip(&g)
-                        .map(|(f, &(gl, gv, d))| {
+                        .map(|(f, &(gl, gv, d, w))| {
                             let (tl, tv) = (t[f.liquid as usize], t[f.vapour as usize]);
                             let ti = lv + d;
                             let q = gl * (tl - ti) + gv * (tv - ti);
-                            q / jump(q > 0.0, ti, tl, tv)
+                            w * q / jump(q > 0.0, ti, tl, tv)
                         })
                         .collect()
                 };
@@ -583,15 +693,18 @@ impl Interfaces {
                 let mut tc = t_old;
                 for _ in 0..4 {
                     let (mut num, mut den) = (Vec::new(), Vec::new());
-                    for (f, &(gl, gv, d)) in i.faces.iter().zip(&g) {
+                    for (f, &(gl, gv, d, w)) in i.faces.iter().zip(&g) {
                         let (tl, tv) = (t[f.liquid as usize], t[f.vapour as usize]);
                         let ti = tc + d;
                         let q = gl * (tl - ti) + gv * (tv - ti);
                         let j = jump(q > 0.0, ti, tl, tv);
-                        num.push((gl * (tl - d) + gv * (tv - d)) / j);
-                        den.push((gl + gv) / j);
+                        num.push(w * (gl * (tl - d) + gv * (tv - d)) / j);
+                        den.push(w * (gl + gv) / j);
                     }
-                    tc = num.iter().exact_sum() / den.iter().exact_sum();
+                    let den: f64 = den.iter().exact_sum();
+                    if den > 0.0 {
+                        tc = num.iter().exact_sum() / den;
+                    }
                 }
                 // the level of the energy equation: the net mass flow M
                 // the last solve left at the interface is zero at
@@ -623,17 +736,22 @@ impl Interfaces {
                     f64::INFINITY
                 };
                 let balanced = flows(tc);
-                for (j, (f, &(gl, gv, _))) in i.faces.iter().zip(&g).enumerate() {
+                for (j, (f, &(gl, gv, _, w))) in i.faces.iter().zip(&g).enumerate() {
                     let ti = i.t0 + i.offset[j];
                     let m = balanced[j];
-                    i.ti[j] = ti;
+                    // the part of the face the wick no longer wets conducts
+                    // from one cell to the other through a face temperature
+                    // of the current cell temperatures (HP7)
+                    let (tl, tv) = (t[f.liquid as usize], t[f.vapour as usize]);
+                    let td = (gl * tl + gv * tv) / (gl + gv);
+                    i.ti[j] = w * ti + (1.0 - w) * td;
                     i.mdot[j] = m;
                     // each side conducts to T_i; mass that enters a side
                     // comes in at T_i
                     let cl = (-m).max(0.0) * i.cp_l.at(ti);
                     let cv = m.max(0.0) * i.cp_v.at(ti);
-                    rows.push((f.liquid, (gl + cl) * ti, gl + cl));
-                    rows.push((f.vapour, (gv + cv) * ti, gv + cv));
+                    rows.push((f.liquid, (w * gl + cl) * ti + (1.0 - w) * gl * td, gl + cl));
+                    rows.push((f.vapour, (w * gv + cv) * ti + (1.0 - w) * gv * td, gv + cv));
                     // the wall velocities: out of the liquid, into the
                     // vapour
                     let rho_l = fl.phys.rho_face_at(ni + f.liquid_b);
@@ -672,6 +790,10 @@ impl Interfaces {
         self.list
             .iter()
             .all(|i| i.change <= level && i.residual <= tolerance)
+            && self
+                .wick
+                .as_ref()
+                .is_none_or(|w| w.change <= SATURATION_SETTLED)
     }
 
     /// The worst change of the saturation level (K) and the worst net mass
@@ -688,7 +810,8 @@ impl Interfaces {
         Ok(self
             .list
             .iter()
-            .map(|i| {
+            .enumerate()
+            .map(|(k, i)| {
                 let area: f64 = i.faces.iter().map(|f| f.area).exact_sum();
                 let evap: f64 = i.mdot.iter().map(|m| m.max(0.0)).exact_sum();
                 let cond: f64 = i.mdot.iter().map(|m| (-m).max(0.0)).exact_sum();
@@ -717,6 +840,7 @@ impl Interfaces {
                         .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| {
                             (a.min(x), b.max(x))
                         });
+                let (dry_fraction, saturation_min) = self.dry_out(k, i);
                 Summary {
                     interface: i.name.clone(),
                     liquid: i.liquid.clone(),
@@ -742,6 +866,8 @@ impl Interfaces {
                     gravity_head: range(&gh),
                     capillary_limit: limit,
                     capillary_use: limit.map(|l| (hi - lo) / l),
+                    dry_fraction,
+                    saturation_min,
                     level_change: i.change,
                     level_residual: i.residual,
                 }
@@ -836,8 +962,8 @@ impl Interfaces {
                 "# phase-change interface {} (liquid {}, vapour {}): one row per face; \
                  p_vapour, p_liquid static, relative to the saturation pressure {:.6e} Pa; \
                  capillary = p_vapour - p_liquid, zero at the wettest face; head = its \
-                 hydrostatic part\n\
-                 x,y,z,area,t_interface,mass_flux,p_vapour,p_liquid,capillary,head\n",
+                 hydrostatic part; wetness = the share of the face the wick wets\n\
+                 x,y,z,area,t_interface,mass_flux,p_vapour,p_liquid,capillary,head,wetness\n",
                 i.name,
                 i.liquid,
                 i.vapour,
@@ -855,7 +981,7 @@ impl Interfaces {
                 let pv = i.vapour_static(&p, j) - pm;
                 let _ = writeln!(
                     t,
-                    "{:.9e},{:.9e},{:.9e},{:.6e},{:.9e},{:.6e},{:.6e},{:.6e},{:.6e},{:.6e}",
+                    "{:.9e},{:.9e},{:.9e},{:.6e},{:.9e},{:.6e},{:.6e},{:.6e},{:.6e},{:.6e},{:.6e}",
                     x[0],
                     x[1],
                     x[2],
@@ -865,7 +991,8 @@ impl Interfaces {
                     pv,
                     pv - (pc[j] - lo),
                     pc[j] - lo,
-                    i.head_difference(j)
+                    i.head_difference(j),
+                    self.wetness(i, j)
                 );
             }
             std::fs::write(dir.join(format!("phase_{}.csv", i.name)), t)?;
@@ -1465,7 +1592,205 @@ impl Interfaces {
     }
 }
 
+impl Interfaces {
+    /// The wick cells (HP7), at the first call: the cells of the porous
+    /// regions of the `[fluid]` (the liquid), each with the nearest face of
+    /// a wick surface and its hydrostatic head.
+    fn set_wick(&mut self, fl: &crate::simplec::Flow) {
+        if self.wick.is_some() || !self.list.iter().any(Interface::dries) {
+            return;
+        }
+        let (Some(view), Some(po)) = (
+            fl.cht.as_deref().map(|c| c.view.clone()),
+            fl.porous.as_ref(),
+        ) else {
+            return;
+        };
+        let geo = &view.geo;
+        let targets: Vec<(u32, u32, [f64; 3])> = self
+            .list
+            .iter()
+            .enumerate()
+            .flat_map(|(k, i)| {
+                i.faces
+                    .iter()
+                    .enumerate()
+                    .map(move |(j, f)| (k as u32, j as u32, geo.face_centroid[f.full]))
+            })
+            .collect();
+        let own = crate::fluids::part_reference_densities(fl);
+        let rho = |c: usize| match fl.buoyancy.as_deref() {
+            Some(b) => b.reference_of(c),
+            None => own.as_ref().map_or(fl.phys.rho_at(c), |r| r[c]),
+        };
+        let d2 = |a: [f64; 3], b: [f64; 3]| {
+            (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)
+        };
+        let mut cells = Vec::new();
+        for b in &po.blocks {
+            if crate::energy::own_fluid(&view.full_case, &b.name) {
+                continue;
+            }
+            for &c in &b.cells {
+                let x = geo.cell_centroid[view.cell[c] as usize];
+                let Some(&(k, j, _)) = targets
+                    .iter()
+                    .min_by(|a, b| d2(a.2, x).total_cmp(&d2(b.2, x)))
+                else {
+                    continue;
+                };
+                let head = self.gravity.map_or(0.0, |(g, x0)| {
+                    rho(c) * (g[0] * (x[0] - x0[0]) + g[1] * (x[1] - x0[1]) + g[2] * (x[2] - x0[2]))
+                });
+                cells.push((c as u32, k, j, head));
+            }
+        }
+        self.wick = Some(Wick {
+            cells,
+            se: vec![1.0; fl.disc.n_cells],
+            wet: vec![1.0; fl.disc.n_cells],
+            started: vec![false; self.list.len()],
+            calls: 0,
+            change: 0.0,
+        });
+    }
+
+    /// The saturation of the wick from the capillary pressure it has to
+    /// hold (HP7): p_c = p_v − p_l of the static pressures, with p_v of the
+    /// nearest face of the wick surface and zero at the wettest face;
+    /// s_e = 1 up to the entry pressure p_e = 2σ/r, (p_e/p_c)^λ above it
+    /// (Brooks and Corey), relaxed; the relative permeability
+    /// k_rl = s_e^(3 + 2/λ) of the liquid goes to the porous resistance.
+    fn update_saturation(&mut self, fl: &mut crate::simplec::Flow, p: &[f64]) {
+        let Some(w) = self.wick.as_mut() else {
+            return;
+        };
+        let zero: Vec<f64> = self
+            .list
+            .iter()
+            .map(|i| {
+                (0..i.faces.len())
+                    .map(|j| i.vapour_static(p, j) - i.liquid_static(p, j))
+                    .fold(f64::INFINITY, f64::min)
+            })
+            .collect();
+        w.calls += 1;
+        for (k, i) in self.list.iter().enumerate() {
+            let (level, net, latest) = DRAIN_START;
+            if (i.change < level && i.residual < net) || w.calls > latest {
+                w.started[k] = true;
+            }
+        }
+        w.change = 0.0;
+        let mut kr = vec![1.0; w.se.len()];
+        for &(c, k, j, head) in &w.cells {
+            if !w.started[k as usize] {
+                continue;
+            }
+            let i = &self.list[k as usize];
+            let (Some(r), true) = (i.sec.pore_radius, i.dries() && i.t0.is_finite()) else {
+                continue;
+            };
+            let lambda = i.sec.pore_size_index.unwrap_or(2.0);
+            let relax = i.sec.saturation_relaxation.unwrap_or(SATURATION_RELAXATION);
+            let entry = 2.0 * i.sigma(i.t0) / r;
+            let pc = i.vapour_static(p, j as usize) - (p[c as usize] + head) - zero[k as usize];
+            let target = if pc <= entry {
+                1.0
+            } else {
+                (entry / pc).powf(lambda)
+            };
+            let s = &mut w.se[c as usize];
+            let step = relax * (target - *s);
+            *s += step;
+            w.change = w.change.max(step.abs());
+            // below the floor the liquid is all but immobile: the face it
+            // wets shrinks with the permeability it would have, else a dry
+            // patch would draw its liquid through the floor
+            let floor = i.sec.permeability_floor.unwrap_or(KR_MIN);
+            let k = s.powf(3.0 + 2.0 / lambda);
+            kr[c as usize] = k.max(floor);
+            w.wet[c as usize] = *s * (k / floor).min(1.0);
+        }
+        if let Some(po) = fl.porous.as_mut() {
+            po.relative = kr;
+        }
+    }
+
+    /// The share of face `j` of interface `i` the wick wets (1 without
+    /// dry-out).
+    fn wetness(&self, i: &Interface, j: usize) -> f64 {
+        match (&self.wick, i.dries()) {
+            (Some(w), true) => w.wet[i.faces[j].liquid_flow as usize],
+            _ => 1.0,
+        }
+    }
+
+    /// The dry share of the area of interface `i` (number `k`) and the
+    /// lowest saturation of its wick, with dry-out.
+    fn dry_out(&self, k: usize, i: &Interface) -> (Option<f64>, Option<f64>) {
+        if !i.dries() {
+            return (None, None);
+        }
+        let area: f64 = i.faces.iter().map(|f| f.area).exact_sum();
+        let dry: f64 = (0..i.faces.len())
+            .map(|j| (1.0 - self.wetness(i, j)) * i.faces[j].area)
+            .exact_sum();
+        let sr = i.sec.residual_saturation.unwrap_or(0.0);
+        let low = self.wick.as_ref().map_or(1.0, |w| {
+            w.cells
+                .iter()
+                .filter(|x| x.1 as usize == k)
+                .map(|x| w.se[x.0 as usize])
+                .fold(1.0, f64::min)
+        });
+        (Some(dry / area), Some(sr + (1.0 - sr) * low))
+    }
+
+    /// The saturation of the wick as a cell field of the full mesh for
+    /// `fields.vtkhdf` (HP7; NaN outside the wick).
+    pub fn saturation_field(&self, fl: &mut crate::simplec::Flow) {
+        let Some(w) = self
+            .wick
+            .as_ref()
+            .filter(|_| self.list.iter().any(Interface::dries))
+        else {
+            return;
+        };
+        let Some(c) = fl.cht.as_deref_mut() else {
+            return;
+        };
+        let n = c.view.mesh.n_cells;
+        let mut s = vec![f64::NAN; n];
+        for &(cell, k, _, _) in &w.cells {
+            let sr = self.list[k as usize].sec.residual_saturation.unwrap_or(0.0);
+            s[c.view.cell[cell as usize] as usize] = sr + (1.0 - sr) * w.se[cell as usize];
+        }
+        let mut fields =
+            c.fe.phys
+                .phase_fields
+                .as_deref()
+                .cloned()
+                .unwrap_or_default();
+        fields.retain(|(name, _)| name != "saturation");
+        fields.push(("saturation".to_string(), s));
+        c.fe.phys.phase_fields = Some(std::sync::Arc::new(fields));
+    }
+}
+
 impl Interface {
+    /// Whether the wick of this interface can dry out (HP7).
+    fn dries(&self) -> bool {
+        self.sec.pore_radius.is_some() && self.sec.dry_out.unwrap_or(true)
+    }
+
+    /// σ at `t` (N/m).
+    fn sigma(&self, t: f64) -> f64 {
+        self.sec
+            .surface_tension
+            .unwrap_or_else(|| steam::surface_tension(t))
+    }
+
     /// The static pressure of the vapour at face `j` from the reduced
     /// pressure `p` of the flow (Pa, relative to the operating level).
     fn vapour_static(&self, p: &[f64], j: usize) -> f64 {
@@ -1597,6 +1922,14 @@ pub struct Summary {
     /// `capillary_pressure` over the limit: above 1 the wick dries out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capillary_use: Option<f64>,
+    /// With dry-out (stage HP7): the share of the interface area the wick
+    /// no longer wets, Σ (1 − w) A / Σ A over the faces (w = s_e, lower
+    /// where the liquid is all but immobile).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dry_fraction: Option<f64>,
+    /// With dry-out: the lowest liquid saturation s of the wick.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saturation_min: Option<f64>,
     /// The last change of the saturation level (K).
     pub level_change: f64,
     /// The net mass flow the last energy solve left at the interface over

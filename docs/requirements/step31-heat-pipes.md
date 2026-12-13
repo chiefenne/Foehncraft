@@ -91,6 +91,75 @@ expansion coefficient for all fluids) stays refused there, and so does
 gravity with several fluids outside a heat pipe (a buoyancy model per
 fluid comes with stage MF-C).
 
+### Dry-out (stage HP7)
+
+A wick with a `pore_radius` dries out where it cannot hold the
+capillary pressure (on by default; `dry_out = false` keeps it wet). Each
+cell of the wick takes the capillary pressure it has to hold,
+
+  p_c = p_v(f) − p_l − p_c,0,
+
+with the static vapour pressure at the nearest face f of the wick
+surface, the static liquid pressure of the cell (its head included) and
+p_c,0 the lowest p_v − p_l over the faces: the meniscus is flat at the
+wettest point (the condenser end). Up to the entry pressure p_e = 2σ/r
+the wick stays full; above it the larger pores empty along the curve of
+Brooks and Corey (1964),
+
+  s_e = (p_e / p_c)^λ,   s = s_r + (1 − s_r) s_e,
+
+with the pore size index λ (`pore_size_index`, default 2) and the
+residual saturation s_r (`residual_saturation`, default 0, reported
+only). The liquid permeability falls with the relative permeability of
+Burdine, k_rl = s_e^(3 + 2/λ), which divides the permeability of the
+wick (the viscous resistance of the porous region grows by 1/k_rl). A
+face of the wick surface evaporates and condenses on the share w the wick
+wets, w = s_e of the cell behind it; the dry share 1 − w conducts from
+the wick cell to the vapour cell through the face temperature
+T_d = (g_l T_l + g_v T_v)/(g_l + g_v) of the two half-cell conductances,
+and carries no mass. Where k_rl falls below `permeability_floor`
+(default 10⁻⁴) the permeability is held at the floor, so that the
+pressure of a drained cell stays defined, and w falls with the
+permeability the cell would have, w = s_e k_rl / floor: a dry patch
+stops evaporating instead of drawing liquid through the floor. The
+saturation is relaxed from one outer iteration to the next
+(`saturation_relaxation`, default 0.1; 0.5 lets the saturation and the
+saturation level swing against each other). The wick starts to drain
+once the operating point has formed (the level moves by less than
+0.01 K and the net mass flow is below 10⁻³ of the evaporating one, at the
+latest after 200 outer iterations): the first iterations overshoot the
+capillary pressure, and a pipe near its limit (the slab at 92 %) ran
+away when its wick drained in them. A run with dry-out stops only when
+the saturation changes by less than 10⁻⁵ per iteration.
+
+`pore_radius` is the radius of the largest pores (the bubble point), so
+the classic capillary limit at 2σ/r is where the wick starts to drain;
+the smaller pores still hold liquid at higher capillary pressures (with
+λ = 2, at s_e = 0.25 the wick holds 2 p_e). Below the limit the wick
+stays full and nothing changes. The `phase_change` block reports the dry
+share of the interface area, Σ(1 − w)A/ΣA (`dry_fraction`), and the
+lowest saturation (`saturation_min`); `phase_<name>.csv` gets a
+`wetness` column, `fields.vtkhdf` a cell field `saturation` (NaN outside
+the wick), and CHT005 says how much of the surface is dry.
+
+The case `heat_pipe_flat_3d_dryout` stands the 3D pipe at 60° with the
+chips up and gives it 100 µm pores: 2σ/r = 1.33 kPa against 1.5 kPa of
+head, a classic capillary limit of 0 W. The CPU end drains (22.5 % of
+the surface dry, saturation down to 0.03), the mean evaporator runs at
+90.8 °C instead of 66.4 °C with a wet wick, the wall over the CPU at
+119 °C, R_th 1.85 instead of 0.63 K/W, and all 20 W still leave as
+latent heat. Over the tilt: no change up to 15°, 1 % dry at 30°, 10 % at
+45° (the hottest wall 0.8 K warmer), 120 °C at 60°, 214 °C at 75°.
+
+Not modelled: a measured p_c(s) of a screen or a powder (one Brooks–Corey
+curve with textbook λ), the lower conductivity of a drained wick,
+hysteresis between draining and wetting, the time a pipe takes to dry
+out (steady only). The floor shows in a strongly dried pipe: at 60° the
+mean evaporator temperature is 88.5, 90.8 and 92.2 °C with floors 10⁻³,
+10⁻⁴ and 10⁻⁵ (the dry share 22.4 to 22.5 % for all three). A pipe whose
+evaporator dries completely converges slowly (upright: not converged in
+4000 outer iterations).
+
 ## 3. One temperature in a porous region (D402)
 
 `effective_conductivity` as a number or a model of k_f, k_s and ε:
@@ -146,8 +215,9 @@ The limits:
   the condenser, from the resolved drop: Q_v = Q p₀ / Δp_v.
 - *boiling*: bubbles form in the wick at the heated wall (stage HP8).
 
-Above the capillary limit the run warns with CHT005 (as before), above
-any other limit with CHT006. The usual tools compute the same limits from
+Above the capillary limit the run warns with CHT005 (as before; with
+dry-out it says how much of the wick surface is dry), above any other
+limit with CHT006. The usual tools compute the same limits from
 one-dimensional correlations of the vapour and liquid flow; here the
 capillary and the viscous limits come from the resolved pressure drops of
 the actual geometry, and the vapour Mach and Weber numbers of the resolved
@@ -167,7 +237,7 @@ two pressure drops are given separately.
 | HP5 | Engineering Gallery: a laptop heat pipe between a chip and a fin stack (gallery 396b) | implemented 2026-12-04 |
 | HP4 | outputs: thermal resistance, equivalent conductivity, temperature uniformity, vapour Mach and Weber numbers, capillary, sonic, entrainment and viscous limits, the `heat_pipe` block | implemented 2026-12-13 |
 | HP6 | gravity and tilt: a reference density per closed fluid part, the hydrostatic head in the interface temperature and the capillary balance, the capillary limit with a head that does not scale (`heat_pipe_flat_3d_tilted`) | implemented 2026-12-13 |
-| HP7 | dry-out: liquid saturation in the wick from the capillary pressure curve p_c(s), relative permeability, faces that run dry stop evaporating, a dry-out front | next (go 2026-12-13) |
+| HP7 | dry-out: liquid saturation in the wick from the capillary pressure curve p_c(s) (Brooks–Corey), relative permeability (Burdine), faces that run dry stop evaporating, a dry-out front (`heat_pipe_flat_3d_dryout`) | implemented 2026-12-13 |
 | HP8 | boiling limit: the superheat of the liquid at the heated wall against the nucleation pressure 2σ/r_n, locally from the resolved fields | next (go 2026-12-13) |
 | HP9 | GPU: porous regions and the phase-change interface on the GPU backend | next (go 2026-12-13) |
 | Later | transient start-up, non-condensable gas, implicit pressure coupling, ranks | not sized yet |
@@ -186,6 +256,11 @@ two pressure drops are given separately.
   capillary limit against the 1D estimate Q (2σ/r − head)/Δp_friction;
   the chips down raise the limit; a coarse wick below the head warns
   CHT005 (`heat_pipe_flat_3d_tilted`);
+- the same pipe at 60° with 100 µm pores: with dry-out 15 to 35 % of the
+  surface dry, the saturation below 0.1, the heat balance to 10⁻³, the
+  evaporator more than 10 K hotter than with a wet wick and the condenser
+  within 0.5 K; below the capillary limit the wick stays full; the five
+  keys checked (`heat_pipe_flat_3d_dryout`);
 - open: a measured pipe (wall temperatures along the pipe at several
   loads), a level sweep.
 
@@ -197,4 +272,6 @@ two pressure drops are given separately.
 - R. W. Schrage, *A Theoretical Study of Interphase Mass Transfer*, Columbia University Press, 1953.
 - C. A. Busse, Theory of the ultimate heat transfer limit of cylindrical heat pipes, *Int. J. Heat Mass Transfer* 16 (1973) 169–186.
 - E. K. Levy, Theoretical investigation of heat pipes operating at low vapor pressures, *J. Eng. Industry* 90 (1968) 547–552.
+- R. H. Brooks, A. T. Corey, *Hydraulic Properties of Porous Media*, Hydrology Papers 3, Colorado State University, 1964.
+- N. T. Burdine, Relative permeability calculations from pore size distribution data, *Trans. AIME* 198 (1953) 71–78.
 - T. P. Cotter, *Heat Pipe Startup Dynamics*, Thermionic Conversion Specialist Conference, Palo Alto, 1967.

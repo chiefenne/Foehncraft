@@ -424,6 +424,9 @@ fn tilted_heat_pipe_lifts_the_water_against_gravity() {
     assert!(s.converged);
     let (p0, p) = (&r0.solves[0].phase_change[0], &s.phase_change[0]);
     assert_eq!(p0.gravity_head, 0.0);
+    // below the capillary limit the dry-out model (HP7, on by default with
+    // a pore radius) keeps the wick wet
+    assert_eq!((p.dry_fraction, p.saturation_min), (Some(0.0), Some(1.0)));
     // the range of g·x over the face centres of the wick surface is
     // 0.8830 m²/s² (x from 0.7 to 179.3 mm, y from 0.84 to 1.66 mm at the
     // ends), times ρ_l − ρ_v ≈ 984.7 − 0.11 kg/m³
@@ -462,7 +465,11 @@ fn tilted_heat_pipe_lifts_the_water_against_gravity() {
     let hd = &rd.solves[0].heat_pipe[0];
     assert!(hd.limits.capillary.unwrap() > 1.2 * q0, "{hd:?}");
     // a coarse wick: 2σ/r = 2 × 0.066 / 200 µm = 660 Pa, below the head
-    let coarse = tilted.replace("pore_radius = 50e-6", "pore_radius = 200e-6");
+    // (a wet wick: the dry-out of such a pipe is the test below)
+    let coarse = tilted.replace(
+        "pore_radius = 50e-6",
+        "pore_radius = 200e-6, dry_out = false",
+    );
     assert!(coarse.contains("200e-6"));
     let rc = run_text(&coarse, "coarse3d");
     let hc = &rc.solves[0].heat_pipe[0];
@@ -473,4 +480,95 @@ fn tilted_heat_pipe_lifts_the_water_against_gravity() {
         "{:?}",
         rc.warnings
     );
+}
+
+/// Dry-out (stage HP7): tilted 60 degrees with the chips up, the 100 µm
+/// pores of `heat_pipe_flat_3d_dryout.toml` hold 2σ/r = 1.33 kPa, less
+/// than the 1.5 kPa of the climb. The wick drains at the CPU end (Brooks
+/// and Corey), the dry surface stops evaporating, and the evaporator runs
+/// far hotter than with a wet wick, while the pipe still carries the
+/// whole load as latent heat.
+#[test]
+fn wick_dries_out_where_it_cannot_hold_the_liquid() {
+    let dry = std::fs::read_to_string(cases().join("heat_pipe_flat_3d_dryout.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let wet = dry.replace(
+        "phase_change = { pore_radius = 100e-6 }",
+        "phase_change = { pore_radius = 100e-6, dry_out = false }",
+    );
+    assert!(wet.contains("dry_out = false"));
+    let (rd, rw) = (run_text(&dry, "dryout"), run_text(&wet, "dryout_wet"));
+    for r in [&rd, &rw] {
+        assert!(r.failures.is_empty(), "{:?}", r.failures);
+        assert!(r.solves[0].converged);
+        assert!(r.warnings.iter().any(|w| w.code == "CHT005"));
+    }
+    let (pd, pw) = (&rd.solves[0].phase_change[0], &rw.solves[0].phase_change[0]);
+    let (hd, hw) = (&rd.solves[0].heat_pipe[0], &rw.solves[0].heat_pipe[0]);
+    // the wet wick knows no dry-out
+    assert_eq!((pw.dry_fraction, pw.saturation_min), (None, None));
+    // about a fifth of the surface dries (the CPU end), nearly empty
+    let share = pd.dry_fraction.unwrap();
+    assert!((0.15..0.35).contains(&share), "{share}");
+    assert!(pd.saturation_min.unwrap() < 0.1, "{pd:?}");
+    // the load still leaves at the condenser, as latent heat
+    assert!(
+        (hd.heat_rejected - hd.heat_load).abs() < 1e-3 * hd.heat_load,
+        "{hd:?}"
+    );
+    assert!(hd.latent_share > 0.99, "{hd:?}");
+    // the CPU end has to pass its heat through the copper to the wet wick:
+    // the evaporator runs well over 10 K hotter, the condenser is the same
+    assert!(
+        hd.evaporator_temperature > hw.evaporator_temperature + 10.0,
+        "{} {}",
+        hd.evaporator_temperature,
+        hw.evaporator_temperature
+    );
+    assert!((hd.condenser_temperature - hw.condenser_temperature).abs() < 0.5);
+    assert!(hd.thermal_resistance > 2.0 * hw.thermal_resistance);
+    let w = rd.warnings.iter().find(|w| w.code == "CHT005").unwrap();
+    assert!(w.message.contains("drains"), "{}", w.message);
+}
+
+/// The keys of the dry-out model are checked before the run.
+#[test]
+fn dry_out_keys_are_checked() {
+    for (key, word) in [
+        ("dry_out = true", "needs pore_radius"),
+        (
+            "pore_radius = 40e-6, residual_saturation = 1.0",
+            "residual_saturation",
+        ),
+        (
+            "pore_radius = 40e-6, pore_size_index = 0.0",
+            "pore_size_index",
+        ),
+        (
+            "pore_radius = 40e-6, saturation_relaxation = 0.0",
+            "saturation_relaxation",
+        ),
+        (
+            "pore_radius = 40e-6, permeability_floor = 0.0",
+            "permeability_floor",
+        ),
+    ] {
+        let t = text().replace(
+            "phase_change = { pore_radius = 40e-6 }",
+            &format!("phase_change = {{ {key} }}"),
+        );
+        assert!(t.contains(key));
+        let e = FlowCase::from_toml(&t, &cases())
+            .and_then(|c| {
+                run(
+                    &c,
+                    "refused",
+                    &std::env::temp_dir().join("foehncraft_hp_dry_keys"),
+                    |_| {},
+                )
+            })
+            .expect_err(key);
+        assert!(format!("{e:#}").contains(word), "{key}: {e:#}");
+    }
 }

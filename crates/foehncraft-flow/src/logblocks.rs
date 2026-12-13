@@ -734,7 +734,11 @@ pub fn phase_change(v: &[crate::phase::Summary]) -> Frame {
                     sci3(s.capillary_pressure),
                     sci3(l),
                     u,
-                    if u > 1.0 { ": THE WICK DRIES OUT" } else { "" }
+                    match (u > 1.0, s.dry_fraction.is_some()) {
+                        (true, true) => ": the wick drains",
+                        (true, false) => ": THE WICK DRIES OUT",
+                        _ => "",
+                    }
                 ),
             ),
             _ => f.push_kv(
@@ -744,6 +748,16 @@ pub fn phase_change(v: &[crate::phase::Summary]) -> Frame {
                     sci3(s.capillary_pressure)
                 ),
             ),
+        }
+        if let (Some(d), Some(m)) = (s.dry_fraction, s.saturation_min) {
+            f.push_kv(
+                "  Dry-out",
+                format!(
+                    "{:.1} % of the surface dry, lowest saturation {:.3}",
+                    100.0 * d,
+                    m
+                ),
+            );
         }
     }
     f

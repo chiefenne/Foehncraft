@@ -17,6 +17,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 396 | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](#heat-pipe) |
 | 396f | [Read the heat pipe report: thermal resistance, equivalent conductivity, uniformity and the heat transport limits](#heat-pipe-report) |
 | 396g | [Tilt a heat pipe: gravity on the wick, the hydrostatic head and the capillary limit against gravity](#heat-pipe-tilt) |
+| 396h | [Let a heat pipe dry out: a drained wick, the dry share of the wick surface and the saturation field](#heat-pipe-dryout) |
 | 379 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
@@ -3093,6 +3094,66 @@ python3 -m tools.plot.heat_pipe_tilt output/tilt_pictures output/tilt_-30 output
 Check the head by hand: (ρ_l − ρ_v) g L sin φ over the length L of the
 wick surface along the pipe (plus the thickness of the core times
 cos φ). See the [gallery](../gallery/energy.md#heat-pipe-tilt).
+
+<a id="heat-pipe-dryout"></a>
+## 396h. Let a heat pipe dry out: a drained wick, the dry share of the wick surface and the saturation field
+
+*The entry takes its number with the batch pull request.* A wick with a
+`pore_radius` dries out where it cannot hold the capillary pressure
+(stage HP7, on by default): above the entry pressure 2σ/r it drains
+(Brooks and Corey), its liquid permeability falls, and the part of the
+wick surface it no longer wets stops evaporating.
+
+```toml
+[interfaces.wick-surface]
+regions = ["screen", "core"]
+phase_change = { pore_radius = 100e-6 }   # the largest pores: the entry pressure 2σ/r
+# phase_change = { pore_radius = 100e-6, pore_size_index = 2.0, residual_saturation = 0.0,
+#                  saturation_relaxation = 0.1, permeability_floor = 1e-4 }
+# phase_change = { pore_radius = 100e-6, dry_out = false }   # keep the wick wet (warns CHT005)
+```
+
+- `pore_size_index` λ (default 2): the spread of the pore sizes; the
+  saturation s_e = (2σ/r / p_c)^λ above the entry pressure, the relative
+  permeability s_e^(3+2/λ). A larger λ means pores of nearly one size:
+  the wick empties over a smaller rise of the capillary pressure.
+- `residual_saturation` s_r (default 0): the liquid that stays in the
+  pores, s = s_r + (1 − s_r) s_e (reported, does not change the flow).
+- `saturation_relaxation` (default 0.1): under-relaxation of the
+  saturation per outer iteration; lower it if `dTsat` and `NetMass`
+  swing.
+- `permeability_floor` (default 10⁻⁴): the lowest relative permeability
+  of a drained cell; below it the wetted share of the face falls with
+  the permeability. Run a strongly dried pipe at 10⁻³ and 10⁻⁵ as well to
+  see what the floor does to your result.
+
+What comes out:
+
+- `phase_change[].dry_fraction` (the dry share of the interface area) and
+  `saturation_min` (the lowest saturation of the wick), the log line
+  "Dry-out";
+- a `wetness` column in `phase_<name>.csv` (the share of each face the
+  wick wets) and a `saturation` cell field in `fields.vtkhdf` (NaN
+  outside the wick);
+- CHT005 above the entry pressure says how much of the surface is dry.
+
+`pore_radius` is the radius of the largest pores (bubble point), so the
+classic capillary limit Q at 2σ/r is where the wick starts to drain. Below
+it nothing changes (the wick stays full, the result is the same bit for
+bit). Compare a run with `dry_out = false` to see what the dry patch costs
+in wall temperature:
+
+```
+F=target/release/foehn; C=examples/cases/flow/heat_pipe_flat_3d_dryout.toml
+$F flow $C --out output/dry
+$F flow $C --out output/wet --set interfaces.wick-surface.phase_change.dry_out=false
+python3 -m tools.plot.heat_pipe_dryout output/pictures output/wet output/dry
+```
+
+A pipe whose evaporator dries completely is a failed heat pipe: the run
+converges slowly (several thousand outer iterations) and the heated wall
+runs to temperatures the water properties of the dry wick were not made
+for. See the [gallery](../gallery/energy.md#heat-pipe-dryout).
 
 <a id="periodic-cht"></a>
 ## 379. Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid

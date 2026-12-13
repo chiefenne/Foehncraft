@@ -1006,6 +1006,10 @@ pub struct Block {
 pub struct Porous {
     /// The regions.
     pub blocks: Vec<Block>,
+    /// The relative permeability of every cell of the flow (empty: 1): a
+    /// wick that dries out (heat pipes, stage HP7) divides its viscous
+    /// resistance by it.
+    pub relative: Vec<f64>,
 }
 
 /// The porous regions of `case` on `mesh` (`None` without any).
@@ -1034,7 +1038,10 @@ pub fn setup(case: &FlowCase, mesh: &foehncraft_mesh::Mesh) -> Result<Option<Por
             values,
         });
     }
-    Ok(Some(Porous { blocks }))
+    Ok(Some(Porous {
+        blocks,
+        relative: Vec::new(),
+    }))
 }
 
 /// Attaches the porous regions of `case` to the flow.
@@ -1103,7 +1110,8 @@ impl crate::simplec::Flow {
                     (uc[0] * uc[0] + uc[1] * uc[1] + uc[2] * uc[2]).sqrt()
                 };
                 let q = 0.5 * self.phys.rho_at(c) * speed;
-                let a = |i: usize, j: usize| (mu * b.viscous[i][j] + q * b.inertial[i][j]) * v;
+                let kr = p.relative.get(c).copied().unwrap_or(1.0);
+                let a = |i: usize, j: usize| (mu * b.viscous[i][j] / kr + q * b.inertial[i][j]) * v;
                 let mut amin = f64::INFINITY;
                 for i in 0..3 {
                     // the off-diagonal coupling of axes turned against the

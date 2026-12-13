@@ -1023,7 +1023,7 @@
    ],
    "gaps": [
     "no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh",
-    "the wick stays saturated: no dry-out front, no liquid saturation, no meniscus radius that follows the load; the capillary use against 2σ/r and the warning CHT005 are the only limit",
+    "HP7 dry-out: one Brooks-Corey curve with textbook lambda = 2, not a measured p_c(s) of a screen or powder; the wick conductivity does not fall when it drains; no hysteresis between draining and wetting; steady only (the time to dry out is not resolved); the permeability floor shows in a strongly dried pipe (60 degrees: mean evaporator 88.5 / 90.8 / 92.2 C at floors 1e-3 / 1e-4 / 1e-5); a pipe whose evaporator dries completely converges slowly (90 degrees: not converged in 4000 iterations); no measured dry-out",
     "steady and laminar only, no restart, CPU, one process",
     "HP6: one reference density per closed part, the volume mean at the start; the head of a tilted pipe is checked against a hand calculation, not against a measured pipe at several tilts; the capillary limit with gravity assumes a head that does not change with the load and pressure drops that scale with it",
     "the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop",

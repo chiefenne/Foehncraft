@@ -18,6 +18,7 @@ Part of the [Example gallery](../gallery.md): the energy equation of the fluid (
 | 396b | [Laptop heat pipe: a flattened pipe in 3D with a two-layer wick, two chips and a fin stack](#laptop-heat-pipe) | step 31 | `[interfaces.<name>] phase_change` in 3D on a Gmsh mesh, two porous regions of one liquid |
 | 396f | [Heat pipe report: thermal resistance, equivalent conductivity, wall uniformity and the heat transport limits over the operating temperature](#heat-pipe-report) | step 31 | the `heat_pipe` block of `result.json` (HP4) |
 | 396g | [A heat pipe against gravity: the tilted laptop pipe, the hydrostatic head in the wick and the capillary limit over the tilt](#heat-pipe-tilt) | step 31 | `[gravity]` with a `phase_change` interface (HP6), `gravity_head`, `phase_<name>.csv` |
+| 396h | [A heat pipe that dries out: the tilted pipe with coarse pores, a drained wick and a hot CPU](#heat-pipe-dryout) | step 31 | `phase_change` `dry_out`, `pore_size_index`, `residual_saturation`, `saturation_relaxation`, `permeability_floor` (HP7), `dry_fraction`, `saturation_min`, the `saturation` field |
 | 379 | [Two concentric pipes with an air gap, one periodic module: three fluids and three solids](#periodic-cht) | 7 | periodic pairs through solid regions, `[boundary.<name>.energy] periodic = "heat-flux"`, `bulk_temperature`, a `mass_flow` drive per fluid part |
 | 221 | [Start values per region and per fluid part: every domain of an exchanger starts on its own](#start-values) | 7 | `[regions.<name>.initial]`, `temperature = "inlet"`, the start pressure of every fluid part from its own boundaries, REG007–REG010, `flow.json` `start_values` |
 | 238 | [The conservation ledger as data: a heated cavity's mass, kinetic and thermal accounts](#ledger) | 7 | `result.json` `balance.last.ledger` and `pairs`, `Rates::book`, thermal account |
@@ -1093,8 +1094,9 @@ hand-made face values.
 
 **What is open.** One reference density per part, taken at the start;
 the head is checked by hand, not against a measured pipe at several
-tilts. The wick stays saturated: above the capillary limit the run warns
-(CHT005) but does not yet dry out (stage HP7).
+tilts. The wick stays saturated here (the pipe runs below its capillary
+limit at every tilt); a wick that cannot hold the liquid dries out
+(stage HP7, gallery [396h](#heat-pipe-dryout)).
 
 ```
 cargo build --release -p foehncraft-cli
@@ -1106,6 +1108,136 @@ python3 -m tools.plot.heat_pipe_tilt docs/figures/gallery output/tilt_-30 output
 
 Recipe: [heat pipe against gravity](../recipes/energy.md#heat-pipe-tilt).
 Case file: `heat_pipe_flat_3d_tilted.toml`.
+
+<a id="heat-pipe-dryout"></a>
+## 396h. A heat pipe that dries out: the tilted pipe with coarse pores, a drained wick and a hot CPU
+
+*The entry takes its number with the batch pull request.*
+
+<img src="../figures/gallery/heat_pipe_dryout.png" alt="Three panels of the flat 3D heat pipe tilted 60 degrees with the chips up, 100 µm pores, 20 W. Top: the wick surface unrolled, the pipe axis from the evaporator end (left, x = 0) to the condenser end (right, 180 mm) and the way round the vapour core from the lower face over the side to the upper face, coloured by the share of the surface the wick wets from 0 (pale yellow) to 1 (dark blue): pale yellow from the end to about x = 25 mm over the CPU, a band through green and light blue over the GPU, dark blue from 65 mm to the condenser end; 22.5 percent of the surface dry, the saturation down to 0.03. Middle: the mass flux, red where water evaporates, blue where it condenses: nothing evaporates over the dry CPU end, a strong red band from 25 to 55 mm with the darkest red over the GPU on the lower face, light blue over the fin stack from 110 mm on. Bottom: the temperature of the lower copper wall along the pipe; with the wick kept wet (blue) it stays between 59 and 69 degrees Celsius with two bumps over the chips; with dry-out (orange) it rises to 119 degrees over the CPU, falls through 73 over the GPU and joins the wet curve from 55 mm on; a dashed line marks the saturation temperature 58.2 degrees" width="1650" height="1260">
+
+<img src="../figures/gallery/heat_pipe_dryout_tilt.png" alt="Two charts over the tilt from 0 to 75 degrees with the chips up, six runs each. Left: the dry share of the wick surface, 0 at 0 and 15 degrees, 1.1 percent at 30, 9.5 at 45, 22.5 at 60 and 28.5 percent at 75 degrees. Right: the hottest wall temperature, with dry-out (orange circles) 70.5 degrees Celsius up to 30 degrees, 71.3 at 45, 120.5 at 60 and 214.2 at 75 degrees; with the wick kept wet (blue squares) 70.5 degrees at every tilt. A dashed vertical line at about 26 degrees in both charts marks where the classic capillary limit falls below the 20 W load" width="1500" height="630">
+
+**The case.** `heat_pipe_flat_3d_dryout.toml` is the tilted pipe of
+gallery [396g](#heat-pipe-tilt), standing at 60° with the chips up, with
+a coarser screen: pores of 100 µm instead of 50 µm. The wick holds
+2σ/r = 1.33 kPa before it starts to drain, but the water has to climb
+156 mm (1.5 kPa of head) to the CPU end: the classic capillary limit is
+0 W. Before HP7 the run kept the wick wet and warned (CHT005); its
+temperatures did not know that the wick cannot feed the CPU end. Dry-out
+is on by default with a pore radius:
+
+```toml
+[interfaces.wick-surface]
+regions = ["screen", "core"]
+phase_change = { pore_radius = 100e-6 }   # dry_out = true by default; pore_size_index = 2,
+                                          # residual_saturation = 0, saturation_relaxation = 0.1,
+                                          # permeability_floor = 1e-4
+```
+
+**The model (stage HP7).** Every cell of the wick takes the capillary
+pressure it has to hold, p_c = p_v − p_l from the static pressures (the
+vapour at the nearest face of the wick surface, the liquid in the cell
+with its head), counted from the wettest face, where the meniscus is
+flat. Up to the entry pressure p_e = 2σ/r the wick stays full; above it
+the larger pores empty (Brooks and Corey): the effective saturation
+s_e = (p_e/p_c)^λ, and the permeability of the liquid falls with
+k_rl = s_e^(3+2/λ) (Burdine), which raises the friction of the liquid
+that still flows. A face of the wick surface evaporates on the share the
+wick wets (s_e of the cell behind it); the dry share neither evaporates
+nor condenses, it only conducts from the wick to the vapour. Where the
+liquid is all but immobile (k_rl below the floor) the wetted share falls
+with the permeability, so a dry patch stops evaporating instead of
+drawing its liquid through the floor. The saturation is under-relaxed
+from one outer iteration to the next (0.1).
+
+```
+Interface wick-surface  (liquid screen, vapour core, 752 faces)
+  Saturation state                 331.3944 K, 1.84E+04 Pa
+  Interface temperature            331.2667 to 393.4669 K
+  Pressure drop                    liquid 5.75E+03 Pa, vapour 2.56E+02 Pa
+  Hydrostatic head                 1.50E+03 Pa of the capillary pressure (gravity)
+  Capillary pressure               7.50E+03 Pa of 2σ/r = 1.33E+03 Pa  (5.637: the wick drains)
+  Dry-out                          22.5 % of the surface dry, lowest saturation 0.031
+
+Interface wick-surface  (evaporator gpu, cpu, condenser condenser)
+  Heat load, rejected              2.00E+01 W, 2.00E+01 W  (0.9989 as latent heat)
+  Evaporator, condenser            363.994 K, 327.047 K  (mean of the faces)
+  Thermal resistance               1.85E+00 K/W  (evaporator 1.63E+00, condenser 2.17E-01)
+...
+[W] CHT005: interface wick-surface: the wick has to hold 7.502e3 Pa, 5.64 times its entry
+    pressure 2σ/r: it drains, and 22.5 % of its surface is dry (dry-out model)
+```
+
+**What it says.** The CPU end of the wick drains: 22.5 % of the wick
+surface is dry, the saturation falls to 0.03 at the far end. Nothing
+evaporates there; the heat of the CPU has to spread through the 0.25 mm
+copper wall and the powder to the wick that is still wet, over the GPU.
+The wall over the CPU reaches 119 °C (65 °C with a wet wick), the mean
+evaporator temperature rises from 66.4 °C to 90.8 °C, and the thermal
+resistance from 0.63 to 1.85 K/W. The pipe still carries all 20 W as
+latent heat: the evaporation moves to the band over the GPU, where the
+smaller pores still hold their water. The condenser side does not change
+(54 °C, the same saturation state within 0.01 K).
+
+The tilt sweep (right picture) shows the course. Up to 15° the wick holds
+the liquid everywhere and dry-out changes nothing (the same result bit
+for bit). The classic capillary limit falls below the 20 W load at about
+26°; from there the wick drains, slowly at first (1 % dry at 30°, 10 % at
+45°, the hottest wall 0.8 K warmer), then the dry patch reaches the CPU
+and the wall heats up fast: 120 °C at 60°, 214 °C at 75°. The classic
+limit marks where the wick starts to drain, not where the pipe fails:
+`pore_radius` is the radius of the largest pores (the entry pressure),
+and the smaller pores still hold liquid at higher capillary pressures.
+With the wet wick (`dry_out = false`) the hottest wall stays at 70.5 °C
+at every tilt.
+
+**Convergence.** The wet pipe converges in 464 outer iterations (13 s),
+the dried pipe at 60° in 2119 (1.5 min), at 75° in 3715; upright (90°) it
+was not converged after 4000 iterations (the evaporator near 194 °C and
+still moving). The saturation relaxation 0.1 is the default because 0.5
+lets the saturation and the saturation level swing against each other at
+30° and the run stalls. The wick starts to drain only once the operating
+point has formed (the saturation level moves by less than 0.01 K and the
+net mass flow is below 10⁻³ of the evaporating one, at the latest after
+200 outer iterations): the first iterations overshoot the capillary
+pressure, and the flat slab of gallery [396](#heat-pipe), which runs at
+92 % of its capillary limit, diverged when its wick drained in them. A
+run with dry-out stops only when the saturation also changes by less than
+10⁻⁵ per iteration.
+
+**Checks.** Test `wick_dries_out_where_it_cannot_hold_the_liquid` runs the
+case with and without dry-out: 15 to 35 % of the surface dry, the
+saturation below 0.1, heat in equal to heat out within 10⁻³, more than
+99 % latent, the evaporator more than 10 K hotter and the condenser
+within 0.5 K, R_th more than doubled, CHT005 saying "drains". Test
+`tilted_heat_pipe_lifts_the_water_against_gravity` checks that below the
+capillary limit the wick stays full (dry share 0, saturation 1); test
+`dry_out_keys_are_checked` the five keys.
+
+**What is open.** One Brooks–Corey curve with textbook λ = 2, not a
+measured p_c(s) of a screen or powder; the conductivity of the wick does
+not fall when it drains (the dry pores hold vapour, not water); no
+hysteresis between draining and wetting again; steady only, so the time
+a pipe takes to dry out is not resolved. The floor of the permeability
+is a numerical choice that shows in the result of a strongly dried pipe:
+at 60° the mean evaporator temperature is 88.5, 90.8 and 92.2 °C with
+floors 10⁻³, 10⁻⁴ and 10⁻⁵ (dry share 22.4 to 22.5 % for all three);
+`permeability_floor` lets a study check its own case. No measured pipe
+yet.
+
+```
+cargo build --release -p foehncraft-cli
+F=target/release/foehn; C=examples/cases/flow/heat_pipe_flat_3d_dryout.toml
+$F flow $C --out output/dry
+$F flow $C --out output/wet --set interfaces.wick-surface.phase_change.dry_out=false
+for a in 0 15 30 45 60 75; do g="$(python3 -c "import math; a = math.radians($a); print([9.81*math.sin(a), -9.81*math.cos(a), 0.0])")"; $F flow $C --out output/dry_$a --set "gravity.vector=$g"; $F flow $C --out output/wet_$a --set "gravity.vector=$g" --set interfaces.wick-surface.phase_change.dry_out=false; done
+pip install matplotlib h5py numpy
+python3 -m tools.plot.heat_pipe_dryout docs/figures/gallery output/wet output/dry output/dry_{0,15,30,45,60,75} output/wet_{0,15,30,45,60,75}
+```
+
+Recipe: [let a heat pipe dry out](../recipes/energy.md#heat-pipe-dryout).
+Case file: `heat_pipe_flat_3d_dryout.toml`.
 
 <a id="periodic-cht"></a>
 ## 379. Two concentric pipes with an air gap, one periodic module: three fluids and three solids
