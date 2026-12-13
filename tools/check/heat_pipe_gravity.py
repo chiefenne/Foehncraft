@@ -270,7 +270,8 @@ def main():
         f"{foehn} flow {tilted_case} --out {WORK / f'tilt_{a}'} --set 'gravity.vector={gravity(a)}'" for a in SWEEP)]
     step("tilt sweep", sweep_cmd, sweep)
     step("coarse wick cannot lift", [foehn, "flow", tilted_case, "--out", str(WORK / "coarse"),
-                                     "--set", "interfaces.wick-surface.phase_change.pore_radius=2e-4"], coarse)
+                                     "--set", "interfaces.wick-surface.phase_change.pore_radius=2e-4",
+                                     "--set", "interfaces.wick-surface.phase_change.dry_out=false"], coarse)
     step(
         "pictures of gallery 396g",
         [sys.executable, "-m", "tools.plot.heat_pipe_tilt", str(WORK / "pictures")]

@@ -4417,6 +4417,7 @@ pub fn run_steered(
         // the faces of each interface (phase_<name>.csv)
         if let (Some(ph), true) = (phase.as_ref(), lead) {
             ph.write_faces(&mut fl, out)?;
+            ph.saturation_field(&mut fl);
         }
         let mut circuit_final = None;
         if let Some(w) = walls.as_mut() {
@@ -4734,13 +4735,20 @@ pub fn run_steered(
             lg.frame(&crate::logblocks::phase_change(&phase_final));
             for s in &phase_final {
                 if let Some(u) = s.capillary_use.filter(|u| *u > 1.0) {
-                    let d = diag::Diagnostic::new(
-                        diag::CAPILLARY_LIMIT,
-                        format!(
+                    let message = match s.dry_fraction {
+                        Some(dry) => format!(
+                            "interface {}: the wick has to hold {:.3e} Pa, {:.2} times its entry pressure 2σ/r: it drains, and {:.1} % of its surface is dry (dry-out model)",
+                            s.interface,
+                            s.capillary_pressure,
+                            u,
+                            100.0 * dry
+                        ),
+                        None => format!(
                             "interface {}: the wick has to hold {:.3e} Pa, {:.2} times its capillary limit 2σ/r: it dries out at this load (the result assumes a wet wick)",
                             s.interface, s.capillary_pressure, u
                         ),
-                    );
+                    };
+                    let d = diag::Diagnostic::new(diag::CAPILLARY_LIMIT, message);
                     lg.warn(&format!("{}: {}", d.code, d.message));
                     rep.warnings.push(d);
                 }
