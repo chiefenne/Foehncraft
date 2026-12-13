@@ -225,7 +225,7 @@ jobs:
   # (about 9 minutes on Linux, the warm cache holds the dependencies); the
   # tests are about 30 CPU minutes, 8 minutes on one runner.
   test:
-    name: Test (${{ matrix.os }}, ${{ matrix.part }}/2)
+    name: Test (${{ matrix.os }}, ${{ matrix.part }}/${{ startsWith(matrix.os, 'macos') && 3 || 2 }})
     needs: plan
     if: needs.plan.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
@@ -233,7 +233,14 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.test_os) }}
-        part: [1, 2]
+        # macOS runs the tests in three parts: one part hit the 6 h job
+        # limit twice on 12-13 (PR #413); Linux and Windows keep two
+        part: [1, 2, 3]
+        exclude:
+          - os: ubuntu-latest
+            part: 3
+          - os: windows-latest
+            part: 3
     env:
       BUILD_PROFILE: ${{ needs.plan.outputs.profile }}
     steps:
@@ -266,12 +273,12 @@ jobs:
           tool: cargo-nextest
       # the debug-assertion run and the run without HDF5 and METIS are jobs
       # of their own (below), so that they run beside this one
-      - run: cargo nextest run --workspace --locked --cargo-profile "$BUILD_PROFILE" --no-fail-fast --partition count:${{ matrix.part }}/2
+      - run: cargo nextest run --workspace --locked --cargo-profile "$BUILD_PROFILE" --no-fail-fast --partition count:${{ matrix.part }}/${{ startsWith(matrix.os, 'macos') && 3 || 2 }}
       - if: matrix.part == 1
         run: cargo test --workspace --doc --locked --profile "$BUILD_PROFILE"
       - name: Slow tests (marked #[ignore]; nightly and manual runs)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        run: cargo nextest run --workspace --locked --cargo-profile "$BUILD_PROFILE" --no-fail-fast --run-ignored only --no-tests=pass --partition count:${{ matrix.part }}/2
+        run: cargo nextest run --workspace --locked --cargo-profile "$BUILD_PROFILE" --no-fail-fast --run-ignored only --no-tests=pass --partition count:${{ matrix.part }}/${{ startsWith(matrix.os, 'macos') && 3 || 2 }}
       # the tests of foehncraft-cli have already built the command line
       # (target/<profile>/foehn); `cargo run -p foehncraft-cli` would build
       # it a second time with other features
