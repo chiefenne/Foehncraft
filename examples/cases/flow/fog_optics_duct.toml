@@ -1,4 +1,4 @@
-# Fog that sees thermal radiation (fog track C9, D489): the exhaust duct
+# Fog that sees thermal radiation (fog track C9, D497): the exhaust duct
 # of fog_quench_duct.toml (humid exhaust at 90 °C diluted by cold air
 # through a slot in the floor, fog nucleates in the mixing layer) under a
 # heated ceiling at 200 °C. The fog droplets absorb and scatter the thermal

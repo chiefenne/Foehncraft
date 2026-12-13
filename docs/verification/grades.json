@@ -3600,7 +3600,7 @@
   },
   {
    "id": "fog.optics",
-   "title": "Fog optics and the fog in the thermal radiation: Lorenz-Mie table of water, visibility, droplets that absorb and scatter (C9, D489)",
+   "title": "Fog optics and the fog in the thermal radiation: Lorenz-Mie table of water, visibility, droplets that absorb and scatter (C9, D497)",
    "grade": "partial",
    "why": [
     "a model without reference data",
@@ -3617,7 +3617,7 @@
   },
   {
    "id": "radiation.scattering",
-   "title": "Scattering particles in the Monte Carlo radiation: Henyey-Greenstein, absorption added to every grey gas (C9, D489)",
+   "title": "Scattering particles in the Monte Carlo radiation: Henyey-Greenstein, absorption added to every grey gas (C9, D497)",
    "grade": "partial",
    "why": [
     "a model without reference data",

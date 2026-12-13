@@ -236,7 +236,7 @@ pub struct Domain<'a> {
     particles: Option<Particles<'a>>,
 }
 
-/// A cloud of particles in the radiating medium (fog track C9, D489): per
+/// A cloud of particles in the radiating medium (fog track C9, D497): per
 /// own cell its absorption coefficient, which adds to that of the gas of
 /// every call (it emits at the cell's temperature with it), its scattering
 /// coefficient and the asymmetry factor of its Henyey–Greenstein phase

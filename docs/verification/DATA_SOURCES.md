@@ -753,7 +753,7 @@ Published reference values, quoted by the test
   J. Fluids Eng. 98, 681-687, doi:10.1115/1.3448452 (**verified**, the DOI
   resolves to the ASME article): C_d = C_c √K, the contraction coefficient of a sharp slot about 0.61.
 
-## 3r. Optics of fog droplets (fog track C9, D489)
+## 3r. Optics of fog droplets (fog track C9, D497)
 
 ### 3r.1 Refractive index of liquid water
 

@@ -1618,7 +1618,7 @@ fn quadrature(points: usize, split: f64) -> Result<GQuadrature> {
     Ok(GQuadrature::two_panel(points, split))
 }
 
-/// Input of `radiation.mie` (fog track C9, D489).
+/// Input of `radiation.mie` (fog track C9, D497).
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MieInput {

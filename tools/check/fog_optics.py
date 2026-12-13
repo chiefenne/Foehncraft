@@ -1,5 +1,5 @@
 """One command that checks the optics of the fog and the fog in the thermal
-radiation (fog track C9, D489: a Lorenz-Mie table of water, the visibility,
+radiation (fog track C9, D497: a Lorenz-Mie table of water, the visibility,
 droplets that absorb and scatter in the Monte Carlo radiation) on this
 machine.
 

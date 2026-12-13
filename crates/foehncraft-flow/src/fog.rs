@@ -133,7 +133,7 @@ pub struct FogSection {
     /// table (or `model = "mean"`) the fog sees the cell mean.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turbulence: Option<FogTurbulence>,
-    /// The optics of the fog (`[fog.optics]`, fog track C9, D489): the
+    /// The optics of the fog (`[fog.optics]`, fog track C9, D497): the
     /// table or limit of the droplets' efficiencies for the derived field
     /// `fog-optics` and for the radiation. Without it: the built-in Mie
     /// table of liquid water, and with `[radiation]` the droplets absorb
@@ -155,7 +155,7 @@ pub enum OpticsModel {
     Geometric,
 }
 
-/// `[fog.optics]`: the optics of the fog droplets (C9, D489).
+/// `[fog.optics]`: the optics of the fog droplets (C9, D497).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct FogOptics {
@@ -192,7 +192,7 @@ impl Default for FogOptics {
     }
 }
 
-/// The optics of a fog, ready for the cells (C9, D489).
+/// The optics of a fog, ready for the cells (C9, D497).
 #[derive(Debug, Clone)]
 pub struct FogOpticsSetup {
     /// The options.

@@ -719,7 +719,7 @@ fn the_reader_refuses_a_broken_fog_turbulence_table() {
     FlowCase::from_toml(&t, &dir()).unwrap();
 }
 
-/// The fog box of the first test with a hot black wall (C9, D489): the fog
+/// The fog box of the first test with a hot black wall (C9, D497): the fog
 /// droplets join the radiation (the gas itself is transparent), absorb and
 /// scatter; with `[fog.optics] radiation = false` the gas takes no part.
 fn radiating_box(couple: bool) -> String {

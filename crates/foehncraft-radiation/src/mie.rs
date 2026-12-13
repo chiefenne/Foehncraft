@@ -1,5 +1,5 @@
 //! Optical properties of spherical particles in thermal radiation (fog
-//! track C9, D489): the Lorenz–Mie efficiencies of a sphere, the refractive
+//! track C9, D497): the Lorenz–Mie efficiencies of a sphere, the refractive
 //! index of liquid water, and the tables of Planck-mean efficiencies that
 //! the flow solver looks up per cell. One module for every particle cloud
 //! of the radiation (fog droplets now, soot, ash and sprays of the RA track

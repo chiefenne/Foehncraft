@@ -4921,7 +4921,7 @@ gaps = [
 [[feature]]
 id = "fog.optics"
 area = "Multiphase"
-title = "Fog optics and the fog in the thermal radiation: Lorenz-Mie table of water, visibility, droplets that absorb and scatter (C9, D489)"
+title = "Fog optics and the fog in the thermal radiation: Lorenz-Mie table of water, visibility, droplets that absorb and scatter (C9, D497)"
 switch = "[fog.optics] model, table, radiation, scattering, clear_visibility; derived field fog-optics; tool radiation.mie"
 model = true
 evidence = [
@@ -4945,7 +4945,7 @@ gaps = [
 [[feature]]
 id = "radiation.scattering"
 area = "Radiation"
-title = "Scattering particles in the Monte Carlo radiation: Henyey-Greenstein, absorption added to every grey gas (C9, D489)"
+title = "Scattering particles in the Monte Carlo radiation: Henyey-Greenstein, absorption added to every grey gas (C9, D497)"
 switch = "radiation Domain::with_particles (from [fog.optics])"
 model = true
 evidence = [

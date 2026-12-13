@@ -466,7 +466,7 @@ pub struct RadiationSummary {
     pub fog: Option<FogRadiation>,
 }
 
-/// The fog droplets of the last radiation call (C9, D489).
+/// The fog droplets of the last radiation call (C9, D497).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, schemars::JsonSchema)]
 pub struct FogRadiation {
     /// `mie` or `geometric`.
@@ -1815,7 +1815,7 @@ impl Coupling {
             },
             (None, None) => self.kappa.clone(),
         };
-        // the fog droplets (C9, D489): Planck-mean absorption, scattering
+        // the fog droplets (C9, D497): Planck-mean absorption, scattering
         // and asymmetry of every radiating cell at its temperature; their
         // absorption adds to every grey gas, so they emit 4 κ_p σ T⁴ times
         // the sum of the emission weights of the grey gases (1 for a grey

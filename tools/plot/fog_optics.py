@@ -1,4 +1,4 @@
-"""Fog optics and the fog in the radiation (fog track C9, D489; gallery and
+"""Fog optics and the fog in the radiation (fog track C9, D497; gallery and
 recipe `fog-optics`).
 
 fog_optics_duct.png: the exhaust duct of fog_optics_duct.toml under its

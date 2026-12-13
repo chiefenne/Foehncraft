@@ -1,5 +1,5 @@
 //! Scattering particle clouds in the Monte Carlo transport (fog track C9,
-//! D489): the isotropically scattering grey slab against the exact
+//! D497): the isotropically scattering grey slab against the exact
 //! solution of its integral equation, the exact energy account, the
 //! Henyey–Greenstein phase function, and bitwise the same tallies on any
 //! number of ranks.

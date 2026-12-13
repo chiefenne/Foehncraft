@@ -26,7 +26,7 @@
 //!   roulette; the weight it adds or removes is tallied, so the ledger still
 //!   closes exactly.
 //!
-//! - **Scattering** (fog track C9, D489): where the medium scatters
+//! - **Scattering** (fog track C9, D497): where the medium scatters
 //!   (`Medium::sigma`), a bundle carries the scattering optical depth it
 //!   has still to travel, drawn as −ln u; the cells it crosses use it up at
 //!   σ_s ℓ, and where it runs out the bundle stops inside the cell (having
