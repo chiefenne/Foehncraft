@@ -363,6 +363,18 @@ model whose weights carry a licence, D168); size groups under LES (E5).
 
 ## 10. Decisions for the maintainer (cards, one at a time)
 
+**Answered 2026-12-13**: card 1 Euler–Euler LES first (recommended);
+card 2 interface closures from the start (NOT the recommendation: the
+first LES-VOF stage LM3 includes the subgrid α flux and surface tension
+closures behind switches, after an a-priori tool); card 3 one-equation
+k_sgs from the start (NOT the recommendation: LM1 transports k_sgs with the
+bubble sources); card 4 refuse DDES with the two-fluid model now
+(recommended); card 5 core validation set of four (recommended). Stage
+changes: LM1 grows to 6 to 9 h, LM3 to 8 to 12 h, LM4 shrinks to the Favre
+dynamic procedure, LM5 becomes the a-posteriori comparison of the closure
+variants; the step 38 page holds the final table. The list below is the
+original proposal.
+
 1. **Order** (D489): EE-LES first, then multiphase on ranks, then LES-VOF
    (recommended); or LES-VOF first; or both basic stages together.
 2. **LES-VOF level** (D490): basic interface practice first and interface
