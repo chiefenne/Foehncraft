@@ -8,6 +8,7 @@ grow in a supersaturated gas (`[fog]`; the keys are on the
 |---|---|
 | 390d | [Let fog form where humid gas meets cold air](#fog-mixing) |
 | 407x | [Let fog form on condensation nuclei](#fog-nuclei) |
+| 407y | [Let fog nucleate in the fluctuations of turbulent mixing](#fog-turbulence) |
 
 ---
 
@@ -64,7 +65,11 @@ python3 -m tools.plot.fog_fields OUT_DIR output/fog_humid_plume output/fog_quenc
 (W), the droplets nucleated per second, the fog liquid and droplets in the
 domain, the largest saturation ratio, and the cells whose fog step used up
 `max_sub_steps` (FOG002 at the end of the run; more sub-steps or a
-shorter time step). The fields have `Y_H2O_L` (the fog liquid) and the
+shorter time step). Look at the first law of the run in `flow.md`: where
+much fog forms in a flow that is still filling, four outer iterations may
+not converge the step (a small duct of 40 % water lost 6·10⁻⁴ of its
+energy with four and 4·10⁻⁵ with ten, with the cell mean and with the
+β-PDF of [407y](#fog-turbulence) alike). The fields have `Y_H2O_L` (the fog liquid) and the
 moments; the mean diameter is d10 = 2 μ₁/μ₀ (the scaled fields give µm:
 `2 * fog_m1 / fog_m0`).
 
@@ -122,3 +127,61 @@ homogeneous `nucleated_s`. The droplets per m³ are `fog_m0` × ρ × 10¹²,
 the free nuclei per kg `fog_free_<name>` × 10⁹.
 
 Gallery: [407x](../gallery/fog.md#fog-nuclei).
+
+---
+
+<a id="fog-turbulence"></a>
+## 407y. Let fog nucleate in the fluctuations of turbulent mixing
+
+**Add `[fog.turbulence]` with `model = "beta-pdf"` and name the inlet of
+the second stream.** The fog then carries the mixture fraction of its two
+streams and averages nucleation and the activation of nuclei over a
+presumed β-PDF of it (fog track C7); the droplets then grow and evaporate
+at the cell mean. It needs a RANS model; stream 0 is the start gas unless
+`ambient` names its inlet.
+
+```toml
+[turbulence]
+model = "k-omega-sst"
+
+[fog]
+nodes = 2
+max_sub_steps = 2000
+
+[fog.turbulence]
+model = "beta-pdf"          # "mean" (default): the cell mean
+stream = ["xmin"]           # the inlet(s) of stream 1: mixture fraction 1
+# ambient = "coflow"        # stream 0: the start gas by default
+variance = "algebraic"      # or "transported" (field fog_mixture_variance)
+points = 32                 # bins of the PDF, 8 to 128
+```
+
+Both streams need a constant temperature and constant mass fractions, and
+they must differ in temperature or water. Use it where fog forms by
+mixing (plumes, exhausts diluted with cold air, breath): the nucleation
+rate rises like exp(−c/ln²S), so the cold, moist pockets of a mixing layer
+nucleate where the cell mean does not, while an unmixed cell (two peaks
+at the streams) and a cell at the peak of the mixing line nucleate less
+than their mean state. The plume of 407y took about 1.2 times the run time
+of the cell mean (5.5 against 4.6 minutes; 32 points per mixing-layer cell
+and sub-step, and more sub-steps in the dense fog). Use the transported
+variance where the variance made in a shear layer is carried far
+downstream (a jet); the algebraic one is the balance of production and
+dissipation at each cell.
+
+**Run and look.**
+
+```bash
+target/release/foehn flow examples/cases/flow/fog_humid_plume.toml --out output/fog_humid_plume
+target/release/foehn flow examples/cases/flow/fog_pdf_plume.toml --out output/fog_pdf_plume
+python3 -m tools.plot.fog_turbulence_pdf OUT_DIR output/fog_humid_plume output/fog_pdf_plume
+python3 tools/check/fog_turbulence_pdf.py      # tests, both runs, the picture
+```
+
+The fields `fog_mixture_fraction`, `fog_segregation`,
+`fog_pdf_saturation`, `fog_pdf_nucleation` and `fog_mean_nucleation`
+(the rate at the cell mean of the same state) show where the PDF matters;
+`fog.csv` sums the two rates over the domain in `pdf_nucleation_s` and
+`mean_nucleation_s` and counts the cells on the PDF in `pdf_cells`.
+
+Gallery: [407y](../gallery/fog.md#fog-turbulence).

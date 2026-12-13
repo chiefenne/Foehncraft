@@ -4884,9 +4884,36 @@ evidence = [
 ]
 gaps = [
   "no measured fog on nuclei (droplet numbers, sizes, visibility of a plume) compared yet",
-  "activation and nucleation see the cell-mean saturation, not its turbulent fluctuations (fog track C7)",
+  "without [fog.turbulence] activation and nucleation see the cell-mean saturation; with it the PDF of the mixture fraction (fog.turbulence, C7)",
   "mu_3 counts the whole droplet, core included; no scavenging of nuclei by droplets; no coagulation or deposition (C8)",
   "the moments keep the soft sink of 390d (f/dt), so an evaporating fog leaves a small remnant per step; an exact sink re-nucleated the quench duct (EQMOM or a positivity-preserving transport of the moments would cure both)",
+]
+
+[[feature]]
+id = "fog.turbulence"
+area = "Multiphase"
+title = "Fog in turbulent mixing: nucleation and activation over a presumed beta-PDF of the mixture fraction (C7, D488)"
+switch = "[fog.turbulence] model, stream, ambient, variance, points, diffusivity, initial"
+model = true
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-kernels/src/beta_pdf.rs::ln_gamma_meets_its_table", what = "ln Gamma meets its table to 1e-12 (1, 2, 1/2, 5, 10.5, 0.1)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/beta_pdf.rs::incomplete_beta_meets_its_closed_forms", what = "the incomplete beta function meets I_x(1,1) = x, I_x(a,1) = x^a, I_x(1,b) = 1 - (1-x)^b and its symmetry to 1e-13, also for a narrow PDF (a = b = 2e4)" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/beta_pdf.rs::the_quadrature_keeps_mass_mean_and_nearly_the_variance", what = "the binned quadrature keeps the mass to 1e-12 and the mean to 1e-10, at least 95 % of the variance, all points in [0, 1]" },
+  { kind = "exact", test = "crates/foehncraft-kernels/src/beta_pdf.rs::the_quadrature_has_its_limits", what = "no variance or a mean at the edge gives one point at the mean, full segregation the two deltas of the streams" },
+  { kind = "consistency", test = "crates/foehncraft-kernels/src/beta_pdf.rs::a_sharp_peak_is_integrated_like_by_a_fine_quadrature", what = "a peak of width 0.02 (a nucleation rate on the mixing line) integrated with 32 bins within 5 % and 128 bins within 1 % of a direct integral on 20000 intervals" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::the_points_of_the_pdf_lie_on_the_mixing_line", what = "a cell on the mixing line of the streams: each point of its PDF is the adiabatic mixture at its mixture fraction (temperature to 1e-6 K, vapour to 1e-12), the weights sum to 1 and keep the mean vapour; no variance, no PDF" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::the_pdf_nucleates_on_the_flank_and_less_at_the_peak", what = "at the peak of the rate on the mixing line the PDF nucleates less than the cell mean; on the flank, where the cell mean is too warm to nucleate, it nucleates more than 1e3 times the cell mean" },
+  { kind = "consistency", test = "crates/foehncraft-flow/src/fog.rs::a_closed_cell_on_the_pdf_settles_at_saturation_with_more_droplets", what = "a closed cell at a third of jet fluid, half segregated, five steps of 1 ms: with the PDF and with the cell mean it settles at S = 0.9 to 1.1 within 3 K of the same temperature and never hotter (growth averaged over the PDF had overheated it by 56 K), the PDF nucleates more than 100 times the droplets" },
+  { kind = "consistency", test = "crates/foehncraft-flow/tests/fog.rs::the_beta_pdf_fog_mixes_two_streams_with_closed_books", what = "a turbulent duct of hot humid and cold air, algebraic and transported variance: the mixing layer integrates over the PDF, nucleates and makes fog, the first law of the run closes to 2e-4" },
+  { kind = "contract", property = "diagnostics", test = "crates/foehncraft-flow/tests/fog.rs::the_reader_refuses_a_broken_fog_turbulence_table", what = "broken [fog.turbulence] tables are refused (FOG001): laminar, no or unknown stream boundaries, streams without a constant state, equal streams, points or initial out of range" },
+  { kind = "consistency", case = "fog_pdf_plume", what = "the humid plume of 390d with the beta-PDF: nucleation keeps going in the mixing layer where the cell mean stops after the first steps", doc = "docs/gallery/fog.md#fog-turbulence" },
+]
+gaps = [
+  "no measured fog in turbulent mixing compared yet (droplet numbers and sizes of a plume)",
+  "the droplets grow and evaporate at the cell mean, not in their pockets (no conditional moments); growth averaged over the PDF with droplets uncorrelated with the mixture fraction overheated cells and was dropped",
+  "the droplets of the pockets are kept only where the critical radius of the cell mean is below 0.1 um (S above about 1.01): a fogged cell near saturation nucleates no more, as with the cell mean",
+  "two streams only (one mixture fraction); the conditional states lie on the mixing line through the cell mean, so heat losses and the latent heat shift the whole line",
+  "RANS only (SST, k-epsilon and the like); with LES the sub-grid variance would replace the algebraic one",
 ]
 
 [[feature]]

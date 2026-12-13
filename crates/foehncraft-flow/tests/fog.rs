@@ -504,3 +504,217 @@ fn the_reader_refuses_broken_nuclei() {
     let t = nuclei_box("bdf1").replace("kappa = 0.6", "kappa = 0.0\ncontact_angle = 20.0");
     FlowCase::from_toml(&t, &dir()).unwrap();
 }
+
+/// A turbulent duct with the turbulence–nucleation interaction (fog track
+/// C7, D488): moist air at 90 °C (Y_H2O = 0.40) through the lower half of
+/// the inlet, dry air at −5 °C through the upper half; their mixing line
+/// peaks at S ≈ 8, and the fog step averages over a presumed β-PDF of the
+/// mixture fraction. Ten outer iterations: with four, the filling duct
+/// leaves 6·10⁻⁴ of its energy unconverged in the steps, with the cell
+/// mean as well (4·10⁻⁵ with ten, both closures).
+const PDF_DUCT: &str = r#"
+case_format = "0.7"
+
+[mesh.generate]
+type = "hex"
+dimension = 2
+upper = [0.2, 0.04, 0.01]
+cells = [24, 8, 1]
+split = [ { boundary = "xmin", axis = "y", at = 0.02, name = "cold" } ]
+
+[materials.gas]
+kind = "gas"
+molar_mass = 0.0289647
+density = { form = "ideal-gas", source = "ideal gas" }
+specific_heat = 1005.0
+conductivity = 0.0263
+viscosity = 1.8e-5
+
+[fluid]
+material = "gas"
+temperature = 268.15
+operating_pressure = 101325.0
+pressure_values = "gauge"
+
+[turbulence]
+model = "k-omega-sst"
+wall_treatment = "automatic"
+
+[initial]
+velocity = [1.0, 0.0, 0.0]
+turbulence_intensity = 0.1
+viscosity_ratio = 50.0
+
+[energy]
+initial = 268.15
+density = "variable"
+
+[species]
+names = ["H2O", "H2O(L)", "O2", "N2"]
+initial = { mass_fractions = { H2O = 0.002, O2 = 0.2325, N2 = 0.7655 } }
+diffusion = "schmidt"
+schmidt = 0.7
+properties = "mixture"
+
+[fog]
+max_sub_steps = 2000
+
+[fog.turbulence]
+model = "beta-pdf"
+stream = ["xmin"]
+
+[boundary.xmin]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+turbulence_intensity = 0.1
+viscosity_ratio = 50.0
+[boundary.xmin.energy]
+temperature = 363.15
+[boundary.xmin.species]
+mass_fractions = { H2O = 0.40, O2 = 0.1399, N2 = 0.4601 }
+
+[boundary.cold]
+type = "velocity-inlet"
+velocity = [1.0, 0.0, 0.0]
+turbulence_intensity = 0.1
+viscosity_ratio = 50.0
+[boundary.cold.energy]
+temperature = 268.15
+[boundary.cold.species]
+mass_fractions = { H2O = 0.002, O2 = 0.2325, N2 = 0.7655 }
+
+[boundary.xmax]
+type = "static-pressure-outlet"
+pressure = 0.0
+
+[boundary.ymin]
+type = "wall"
+[boundary.ymin.energy]
+heat_flux = 0.0
+[boundary.ymax]
+type = "wall"
+[boundary.ymax.energy]
+heat_flux = 0.0
+[boundary.zmin]
+type = "symmetry"
+[boundary.zmax]
+type = "symmetry"
+
+[time]
+scheme = "bdf1"
+time_step = 1e-3
+end_time = 0.03
+
+[solver]
+tolerance = 1e-6
+max_iterations = 200
+outer_iterations = 10
+
+[solver.scalar]
+limiter = "mlp"
+
+[verification]
+require_convergence = false
+"#;
+
+/// Reads `fog.csv` of a run as rows of numbers and the header.
+fn fog_rows(o: &Path) -> (Vec<String>, Vec<Vec<f64>>) {
+    let csv = std::fs::read_to_string(o.join("fog.csv")).unwrap();
+    let mut lines = csv.lines().filter(|l| !l.starts_with('#'));
+    let head: Vec<String> = lines.next().unwrap().split(',').map(String::from).collect();
+    let rows = lines
+        .map(|l| l.split(',').map(|v| v.parse().unwrap()).collect())
+        .collect();
+    (head, rows)
+}
+
+fn run_law(o: &Path) -> f64 {
+    std::fs::read_to_string(o.join("flow.md"))
+        .unwrap()
+        .lines()
+        .find(|l| l.starts_with("| relative (-) |"))
+        .and_then(|l| l.split('|').nth(2))
+        .and_then(|v| v.trim().parse().ok())
+        .expect("flow.md has the first law of the run")
+}
+
+#[test]
+#[cfg_attr(debug_assertions, ignore = "release builds only")]
+fn the_beta_pdf_fog_mixes_two_streams_with_closed_books() {
+    for variance in ["algebraic", "transported"] {
+        let text = PDF_DUCT.replace(
+            "stream = [\"xmin\"]",
+            &format!("stream = [\"xmin\"]\nvariance = \"{variance}\""),
+        );
+        let case = FlowCase::from_toml(&text, &dir()).unwrap();
+        let o = out(&format!("pdf_{variance}"));
+        run(&case, "fog_pdf_duct", &o, |_| {}).unwrap();
+        let (head, rows) = fog_rows(&o);
+        let col = |name: &str| head.iter().position(|h| h == name).unwrap();
+        let last = rows.last().unwrap();
+        // the mixing layer integrates over the PDF and makes fog
+        let cells = rows.iter().map(|r| r[col("pdf_cells")]).fold(0.0, f64::max);
+        assert!(cells > 10.0, "{variance}: {cells} cells on the PDF");
+        assert!(last[col("liquid_kg")] > 0.0, "{variance}: no fog liquid");
+        assert!(
+            rows.iter().any(|r| r[col("pdf_nucleation_s")] > 0.0),
+            "{variance}: no nucleation over the PDF"
+        );
+        // the books close as with the cell mean (the PDF changes the
+        // rates, not the way the step books them)
+        let law = run_law(&o);
+        assert!(law.abs() < 2e-4, "{variance}: first law of the run {law}");
+    }
+}
+
+#[test]
+fn the_reader_refuses_a_broken_fog_turbulence_table() {
+    let bad = |from: &str, to: &str, code: &str| {
+        let t = PDF_DUCT.replace(from, to);
+        let e = FlowCase::from_toml(&t, &dir()).unwrap_err();
+        let s = format!("{e:#}");
+        assert!(s.contains(code), "{to}: {s}");
+    };
+    bad(
+        "model = \"k-omega-sst\"\nwall_treatment = \"automatic\"",
+        "model = \"laminar\"",
+        "RANS",
+    );
+    bad("stream = [\"xmin\"]", "stream = []", "name the boundaries");
+    bad(
+        "stream = [\"xmin\"]",
+        "stream = [\"nozzle\"]",
+        "no such boundary",
+    );
+    bad(
+        "stream = [\"xmin\"]",
+        "stream = [\"xmin\"]\npoints = 4",
+        "points",
+    );
+    bad(
+        "stream = [\"xmin\"]",
+        "stream = [\"xmin\"]\nambient = \"xmax\"",
+        "constant temperature",
+    );
+    bad(
+        "stream = [\"xmin\"]",
+        "stream = [\"xmin\", \"cold\"]",
+        "same gas",
+    );
+    bad(
+        "temperature = 363.15\n[boundary.xmin.species]\nmass_fractions = { H2O = 0.40, O2 = 0.1399, N2 = 0.4601 }",
+        "temperature = 268.15\n[boundary.xmin.species]\nmass_fractions = { H2O = 0.002, O2 = 0.2325, N2 = 0.7655 }",
+        "same temperature and water",
+    );
+    bad(
+        "stream = [\"xmin\"]",
+        "stream = [\"xmin\"]\ninitial = 2.0",
+        "initial",
+    );
+    // with the coflow named as stream 0 it reads
+    let t = PDF_DUCT.replace(
+        "stream = [\"xmin\"]",
+        "stream = [\"xmin\"]\nambient = \"cold\"",
+    );
+    FlowCase::from_toml(&t, &dir()).unwrap();
+}

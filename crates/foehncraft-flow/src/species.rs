@@ -729,7 +729,36 @@ pub fn scalar_sections(
             .map(|k| (crate::fog::moment_field(k), 0.0, Default::default()))
             .chain(extra)
             .collect();
-        for (f, ini, bc) in names {
+        // the mixture fraction of the two streams and its variance (C7):
+        // 1 in the gas of the `stream` boundaries, 0 in that of every other
+        // boundary with species; a passive scalar in [0, 1] (its variance
+        // in [0, ¼]) with the molecular diffusivity of the table
+        let mut mixing: Vec<(String, f64, std::collections::BTreeMap<String, f64>, f64)> =
+            Vec::new();
+        if let Some(tu) = fog.pdf() {
+            let bc: std::collections::BTreeMap<String, f64> = bvals
+                .keys()
+                .map(|b| (b.clone(), if tu.stream.contains(b) { 1.0 } else { 0.0 }))
+                .collect();
+            mixing.push((crate::fog::MIXTURE_FIELD.to_string(), tu.initial, bc, 1.0));
+            if fog.transports_variance() {
+                mixing.push((
+                    crate::fog::VARIANCE_FIELD.to_string(),
+                    0.0,
+                    Default::default(),
+                    0.25,
+                ));
+            }
+        }
+        let names = names
+            .into_iter()
+            .map(|(f, i, b)| (f, i, b, 1e300, fog.diffusivity))
+            .chain(
+                mixing
+                    .into_iter()
+                    .map(|(f, i, b, hi)| (f, i, b, hi, fog.pdf().map_or(0.0, |t| t.diffusivity))),
+            );
+        for (f, ini, bc, upper, diffusivity) in names {
             if sc.contains_key(&f) {
                 return Err(bad(
                     format!("scalars.{f}"),
@@ -739,10 +768,10 @@ pub fn scalar_sections(
             sc.insert(
                 f.clone(),
                 ScalarSection {
-                    diffusivity: Scalar::Number(fog.diffusivity),
+                    diffusivity: Scalar::Number(diffusivity),
                     initial: Scalar::Number(ini),
                     source: Scalar::Number(0.0),
-                    bounds: Some([0.0, 1e300]),
+                    bounds: Some([0.0, upper]),
                     exact: None,
                     turbulent_prandtl: s.turbulent_schmidt,
                     turbulent_prandtl_model: crate::scalar::PrandtlModel::Constant,
