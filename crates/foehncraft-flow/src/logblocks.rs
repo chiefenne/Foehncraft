@@ -717,6 +717,15 @@ pub fn phase_change(v: &[crate::phase::Summary]) -> Frame {
                 sci3(s.vapour_pressure_drop)
             ),
         );
+        if s.gravity_head > 0.0 {
+            f.push_kv(
+                "  Hydrostatic head",
+                format!(
+                    "{} Pa of the capillary pressure (gravity)",
+                    sci3(s.gravity_head)
+                ),
+            );
+        }
         match (s.capillary_limit, s.capillary_use) {
             (Some(l), Some(u)) => f.push_kv(
                 "  Capillary pressure",
@@ -821,7 +830,11 @@ pub fn heat_pipe(v: &[crate::phase::HeatPipe]) -> Frame {
         f.push_kv("  Limits (W)", parts.join(", "));
         f.push_kv(
             "  Limiting",
-            format!("{}: load {:.3} of it", h.limiting, h.limit_use),
+            if h.limit_use.is_finite() {
+                format!("{}: load {:.3} of it", h.limiting, h.limit_use)
+            } else {
+                format!("{}: 0 W, the wick cannot lift the liquid", h.limiting)
+            },
         );
     }
     f

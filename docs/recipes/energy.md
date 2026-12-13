@@ -16,6 +16,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 206 | [Put several fluids in one conjugate case (water and air in a heat exchanger)](#two-fluids) |
 | 396 | [Model a heat pipe or a vapour chamber: wall, wick, vapour and the phase change between them](#heat-pipe) |
 | 396f | [Read the heat pipe report: thermal resistance, equivalent conductivity, uniformity and the heat transport limits](#heat-pipe-report) |
+| 396g | [Tilt a heat pipe: gravity on the wick, the hydrostatic head and the capillary limit against gravity](#heat-pipe-tilt) |
 | 379 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
@@ -3044,6 +3045,54 @@ with CHT006. A performance map (the limits over the operating
 temperature) is a sweep of the cooling: one run per air temperature with
 `--set boundary.condenser.energy.ambient_temperature=...`, as in the
 [gallery](../gallery/energy.md#heat-pipe-report).
+
+<a id="heat-pipe-tilt"></a>
+## 396g. Tilt a heat pipe: gravity on the wick, the hydrostatic head and the capillary limit against gravity
+
+*The entry takes its number with the batch pull request.* Add gravity to
+a case with a `phase_change` interface (stage HP6). The direction is that
+of the pipe in the device: the evaporator up makes the liquid climb.
+
+```toml
+[gravity]
+vector = [4.905, -8.4957, 0.0]   # 30° about z, the evaporator (x = 0) up
+
+[buoyancy]
+model = "variable-density"       # or none: then gravity enters only the interface
+```
+
+Each closed fluid part (the liquid in the wick, the vapour) takes its own
+reference density, the volume mean of its density at the start; nothing
+to set. The Boussinesq model is refused with several fluids (REG006: one
+density and one expansion coefficient cannot serve water and its vapour).
+
+What changes in the output:
+
+- `phase_change[].gravity_head`: the range of the hydrostatic part of
+  p_v − p_l along the interface (Pa), and the log line "Hydrostatic head";
+- `capillary_pressure` and `capillary_use` include it;
+  `vapour_pressure_drop` and `liquid_pressure_drop` stay the frictional
+  drops (ranges of the reduced pressures);
+- `heat_pipe[].limits.capillary`: the load at which friction (scaled) plus
+  head (not scaled) reaches 2σ/r; 0 when the head alone reaches it, and
+  then `limit_use` is `null` and the log says "the wick cannot lift the
+  liquid";
+- every run with an interface writes `phase_<name>.csv`, one row per face:
+  position, area, interface temperature, mass flux, static vapour and
+  liquid pressures, capillary pressure and head, for maps of the wick
+  surface.
+
+A tilt sweep is one run per angle:
+
+```
+F=target/release/foehn; C=examples/cases/flow/heat_pipe_flat_3d_tilted.toml
+for a in -30 0 30 60 90; do $F flow $C --out output/tilt_$a --set "gravity.vector=$(python3 -c "import math; a = math.radians($a); print([9.81*math.sin(a), -9.81*math.cos(a), 0.0])")"; done
+python3 -m tools.plot.heat_pipe_tilt output/tilt_pictures output/tilt_-30 output/tilt_0 output/tilt_30 output/tilt_60 output/tilt_90
+```
+
+Check the head by hand: (ρ_l − ρ_v) g L sin φ over the length L of the
+wick surface along the pipe (plus the thickness of the core times
+cos φ). See the [gallery](../gallery/energy.md#heat-pipe-tilt).
 
 <a id="periodic-cht"></a>
 ## 379. Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid

@@ -381,3 +381,96 @@ fn heat_pipe_report_in_3d_and_the_limit_warning() {
         .expect_err("refused");
     assert_eq!(diag::of_error(&e).code.to_string(), "CHT004", "{e:#}");
 }
+
+/// The load factor of the capillary limit with gravity (HP6): the
+/// frictional part f of p_v − p_l scales with the load, the hydrostatic
+/// part g does not; the limit is reached where the range of s f + g is
+/// 2σ/r.
+#[test]
+fn capillary_scale_of_friction_and_head() {
+    use foehncraft_flow::phase::capillary_scale;
+    let f = [0.0, 100.0, 200.0];
+    // no gravity: the load can grow by limit / range(f)
+    assert!((capillary_scale(&f, &[0.0; 3], 1000.0) - 5.0).abs() < 1e-12);
+    // a head along the friction (the evaporator up): (1000 − 100) / 200
+    assert!((capillary_scale(&f, &[0.0, 50.0, 100.0], 1000.0) - 4.5).abs() < 1e-12);
+    // against it (the evaporator down): 200 s − 100 = 1000
+    assert!((capillary_scale(&f, &[100.0, 50.0, 0.0], 1000.0) - 5.5).abs() < 1e-12);
+    // a head of the limit or more: the wick cannot lift the liquid at all
+    assert_eq!(capillary_scale(&f, &[0.0, 600.0, 1200.0], 1000.0), 0.0);
+    // no friction and a small head: no capillary limit
+    assert!(capillary_scale(&[0.0; 3], &[0.0, 1.0, 2.0], 1000.0).is_infinite());
+}
+
+/// The flat heat pipe of the 3D case tilted by 30 degrees with the chips
+/// up (HP6): the water in the wick climbs 90 mm from the condenser to the
+/// evaporator. The interface reports the hydrostatic head of the water
+/// along it, the capillary use rises by it, and the capillary limit falls
+/// as the 1D estimate Q (2σ/r − head) / Δp_friction says. With the chips
+/// down the head helps; a coarse wick (2σ/r below the head) cannot lift
+/// the water at all and warns CHT005.
+#[test]
+fn tilted_heat_pipe_lifts_the_water_against_gravity() {
+    let tilted = std::fs::read_to_string(cases().join("heat_pipe_flat_3d_tilted.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let flat = std::fs::read_to_string(cases().join("heat_pipe_flat_3d.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let r0 = run_text(&flat, "flat3d");
+    let r = run_text(&tilted, "tilted3d");
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    let s = &r.solves[0];
+    assert!(s.converged);
+    let (p0, p) = (&r0.solves[0].phase_change[0], &s.phase_change[0]);
+    assert_eq!(p0.gravity_head, 0.0);
+    // the range of g·x over the face centres of the wick surface is
+    // 0.8830 m²/s² (x from 0.7 to 179.3 mm, y from 0.84 to 1.66 mm at the
+    // ends), times ρ_l − ρ_v ≈ 984.7 − 0.11 kg/m³
+    assert!(
+        (p.gravity_head - 869.4).abs() < 0.01 * 869.4,
+        "{}",
+        p.gravity_head
+    );
+    // the same load and nearly the same operating point
+    assert!((p.heat - p0.heat).abs() < 1e-3 * p0.heat);
+    assert!((p.saturation_temperature - p0.saturation_temperature).abs() < 0.05);
+    // the head adds to the friction of the flat pipe (the two grow along
+    // the pipe together)
+    let limit = p.capillary_limit.unwrap();
+    let (u0, u) = (p0.capillary_use.unwrap(), p.capillary_use.unwrap());
+    let added = (u - u0) * limit;
+    assert!(
+        (added - p.gravity_head).abs() < 0.05 * p.gravity_head,
+        "{u0} {u} {added}"
+    );
+    // the capillary limit falls from about 91 W to about 60 W, as the 1D
+    // estimate Q (2σ/r − head) / Δp_friction of the flat pipe
+    let (h0, h) = (&r0.solves[0].heat_pipe[0], &s.heat_pipe[0]);
+    let (q0, q) = (h0.limits.capillary.unwrap(), h.limits.capillary.unwrap());
+    let estimate = h0.heat_load * (limit - p.gravity_head) / (u0 * limit);
+    assert!(q < 0.75 * q0, "{q0} {q}");
+    assert!((q - estimate).abs() < 0.05 * estimate, "{q} {estimate}");
+    assert_eq!(h.limiting, "capillary");
+    // the chips down: the head helps the wick
+    let down = tilted.replace(
+        "vector = [4.905, -8.4957, 0.0]",
+        "vector = [-4.905, -8.4957, 0.0]",
+    );
+    assert!(down.contains("[-4.905"));
+    let rd = run_text(&down, "down3d");
+    let hd = &rd.solves[0].heat_pipe[0];
+    assert!(hd.limits.capillary.unwrap() > 1.2 * q0, "{hd:?}");
+    // a coarse wick: 2σ/r = 2 × 0.066 / 200 µm = 660 Pa, below the head
+    let coarse = tilted.replace("pore_radius = 50e-6", "pore_radius = 200e-6");
+    assert!(coarse.contains("200e-6"));
+    let rc = run_text(&coarse, "coarse3d");
+    let hc = &rc.solves[0].heat_pipe[0];
+    assert_eq!(hc.limits.capillary, Some(0.0));
+    assert_eq!(hc.limiting, "capillary");
+    assert!(
+        rc.warnings.iter().any(|w| w.code == "CHT005"),
+        "{:?}",
+        rc.warnings
+    );
+}

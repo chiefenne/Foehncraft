@@ -4414,6 +4414,10 @@ pub fn run_steered(
             Some(ph) => ph.heat_pipes(&mut fl, &phase_final)?,
             None => Vec::new(),
         };
+        // the faces of each interface (phase_<name>.csv)
+        if let (Some(ph), true) = (phase.as_ref(), lead) {
+            ph.write_faces(&mut fl, out)?;
+        }
         let mut circuit_final = None;
         if let Some(w) = walls.as_mut() {
             let (wm, wg) = match &case.fluid_view {
@@ -6094,8 +6098,11 @@ pub(crate) fn write_fields(
         },
     ];
     // gravity (stage 7b1): `pressure` is the reduced pressure p′, the
-    // static pressure p = p′ + ρ_ref g·(x − x_ref) beside it (D153)
-    let hydro = crate::buoyancy::hydrostatic(case);
+    // static pressure p = p′ + ρ_ref g·(x − x_ref) beside it (D153); with
+    // several fluids (a heat pipe, stage HP6) every fluid has a reference
+    // density of its own, which the run report uses: no field of one
+    // reference here
+    let hydro = crate::buoyancy::hydrostatic(case).filter(|_| !crate::fluids::several(case));
     let static_p: Vec<f64>;
     if let Some(h) = hydro {
         static_p = (0..mesh.n_cells)

@@ -27,6 +27,7 @@ use crate::case::FlowCase;
 use crate::diag::{self, Diagnostic};
 use crate::materials::RegionKind;
 use anyhow::Result;
+use foehncraft_core::exact::ExactSumIter as _;
 use foehncraft_mesh::Mesh;
 use serde::Serialize;
 
@@ -140,8 +141,17 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             "a closed volume of a variable density (the thermodynamic pressure of each closed \
              part comes with the phase-change interface of the heat pipe stage)",
         )
-    } else if case.gravity.is_some() {
-        Some("gravity and buoyancy (a buoyancy model per fluid comes with stage MF-C)")
+    } else if case.gravity.is_some() && !crate::phase::any(case) {
+        Some(
+            "gravity and buoyancy outside a heat pipe (closed fluid parts of a phase-change \
+             interface take gravity with a reference density per part, stage HP6; a buoyancy \
+             model per fluid comes with stage MF-C)",
+        )
+    } else if case.gravity.is_some() && case.buoyancy.model == crate::buoyancy::Model::Boussinesq {
+        Some(
+            "the Boussinesq model (one density and one expansion coefficient for all fluids); \
+             use model = \"variable-density\" or none",
+        )
     } else if !case.mrf.is_empty() || !case.sliding.is_empty() {
         Some("a rotating zone ([[mrf]] or [[sliding]])")
     } else if case.flow.frame_rotation != [0.0; 3] {
@@ -166,6 +176,59 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         )),
         None => Ok(()),
     }
+}
+
+/// The reference density of every cell of the flow of a case of several
+/// fluids with gravity (stage HP6): the volume mean of the density of the
+/// cell's fluid at the time of the call (the start), one number per fluid.
+/// The reduced pressure of each fluid is then p′ = p − ρ_ref g·(x − x_ref)
+/// with its own ρ_ref, so that a fluid at rest at its own density needs no
+/// pressure gradient, and the body force of a cell is (ρ − ρ_ref) g with
+/// the reference of its fluid. `None` with one fluid or outside a
+/// conjugate case.
+pub(crate) fn part_reference_densities(fl: &crate::simplec::Flow) -> Option<Vec<f64>> {
+    let view = fl.cht.as_deref()?.view.clone();
+    let full = &view.full_case;
+    if !several(full) {
+        return None;
+    }
+    // the fluid of a flow cell: the region of its zone when that region has
+    // a fluid of its own, else the `[fluid]` (porous regions of the liquid
+    // included)
+    let zone_fluid: Vec<usize> = view
+        .mesh
+        .zones
+        .iter()
+        .map(|z| {
+            full.regions
+                .iter()
+                .enumerate()
+                .find(|(_, (n, r))| r.zones.contains(z) && crate::energy::own_fluid(full, n))
+                .map_or(0, |(i, _)| i + 1)
+        })
+        .collect();
+    let n = fl.disc.n_cells;
+    let of: Vec<usize> = (0..n)
+        .map(|c| zone_fluid[view.mesh.cell_zone[view.cell[c] as usize] as usize])
+        .collect();
+    let k = full.regions.len() + 1;
+    let (mut mass, mut vol) = (vec![Vec::new(); k], vec![Vec::new(); k]);
+    for c in 0..n {
+        let v = fl.disc.cell_volume[c];
+        mass[of[c]].push(fl.phys.rho_at(c) * v);
+        vol[of[c]].push(v);
+    }
+    let rho: Vec<f64> = (0..k)
+        .map(|i| {
+            let v: f64 = vol[i].iter().exact_sum();
+            if v > 0.0 {
+                mass[i].iter().exact_sum() / v
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    Some(of.iter().map(|&i| rho[i]).collect())
 }
 
 /// One fluid part, for the log and the report.

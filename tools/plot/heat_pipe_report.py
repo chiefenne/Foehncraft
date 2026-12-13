@@ -150,20 +150,28 @@ def limits_map(runs, out):
     rows.sort(key=lambda x: x[0])
     ts = np.array([r[0] for r in rows]) - 273.15
     fig, ax = plt.subplots(figsize=(9, 5.6), dpi=150, constrained_layout=True)
-    styles = (("capillary", "#2e86ab", "capillary (wick, 2σ/r)"),
-              ("entrainment", "#8e44ad", "entrainment (Cotter)"),
-              ("sonic", "#d1495b", "sonic (Levy)"),
-              ("viscous", "#ef8a17", "viscous (Busse, resolved Δp_v)"))
+    # the categorical order of the limits in all heat pipe pictures
+    styles = (("capillary", "#257de0", "o", "capillary (wick, 2σ/r)"),
+              ("sonic", "#f47230", "s", "sonic (Levy)"),
+              ("entrainment", "#00b894", "^", "entrainment (Cotter)"),
+              ("viscous", "#f2a600", "D", "viscous (Busse, resolved Δp_v)"))
     lowest = np.full(len(rows), np.inf)
-    for key, col, label in styles:
+    for key, col, mk, label in styles:
         y = np.array([r[1]["limits"].get(key) or np.nan for r in rows])
         lowest = np.fmin(lowest, y)
-        ax.plot(ts, y, "o-", color=col, lw=2.2, ms=5, label=label)
+        ax.plot(ts, y, "-", color=col, lw=2, marker=mk, ms=8, label=label,
+                markeredgecolor="white", markeredgewidth=1.2)
+        # the name at the last point inside the plot
+        top = max(np.nanmax([r[1]["limits"]["sonic"] for r in rows]), 2e3) * 1.5
+        k = max(i for i in range(len(y)) if np.isfinite(y[i]) and y[i] < top)
+        ax.annotate(key, (ts[k], y[k]), xytext=(6, 0) if k == len(y) - 1 else (8, -4),
+                    textcoords="offset points", va="center", fontsize=8, color="0.2")
     load = rows[0][1]["heat_load"]
     ax.fill_between(ts, 1e-3, lowest, color="#4f9d69", alpha=0.12, label="the pipe works")
     ax.axhline(load, color="k", lw=1.4, ls="--", label=f"load {load:.0f} W (half model)")
     ax.set_yscale("log")
-    ax.set_ylim(load / 4, max(np.nanmax([r[1]["limits"]["sonic"] for r in rows]), 2e3))
+    ax.set_ylim(load / 4, max(np.nanmax([r[1]["limits"]["sonic"] for r in rows]), 2e3) * 1.5)
+    ax.set_xlim(ts[0] - 3, ts[-1] + 12)
     ax.set_xlabel("saturation temperature the pipe settles at (°C)")
     ax.set_ylabel("heat transport limit (W)")
     ax.set_title("Heat transport limits of the flat 3D pipe over its operating temperature\n"

@@ -1007,7 +1007,7 @@
    "gaps": [
     "V7.33 in its planar form only for inlet / outlet exchangers (the double pipe runs as a periodic module, feature cht.periodic; no thin-wall run: thin walls between fluids come with MF-D)",
     "V7.34 (closed parts with their own reference and p₀) and V7.35 (tube-and-fin cell) not built yet (MF-B, MF-D)",
-    "variable density, gravity, rotating zones and passive scalars refused with several fluids (REG006)",
+    "variable density (outside a heat pipe), gravity (outside a heat pipe, and Boussinesq in one), rotating zones and passive scalars refused with several fluids (REG006)",
     "one turbulence model for all fluids (models per region: MF-C)",
     "the shell and tube exchanger (application 203) is a demonstration: one mesh, the water-side heat flows swing by a few percent (C3), constant fluid properties, no comparison with a tube-bank correlation"
    ],
@@ -1018,14 +1018,14 @@
    "title": "Heat pipes: phase-change interface between a wick and its vapour (D401, D403)",
    "grade": "partial",
    "why": [
-    "no exact or manufactured solution",
     "a model without reference data",
     "gaps written"
    ],
    "gaps": [
     "no comparison with a measured heat pipe yet (wall temperatures along the pipe at several loads); checked by balances and hand calculations on one mesh",
     "the wick stays saturated: no dry-out front, no liquid saturation, no meniscus radius that follows the load; the capillary use against 2σ/r and the warning CHT005 are the only limit",
-    "steady and laminar only, no gravity (no hydrostatic pressure in the capillary balance), no restart, CPU, one process",
+    "steady and laminar only, no restart, CPU, one process",
+    "HP6: one reference density per closed part, the volume mean at the start; the head of a tilted pipe is checked against a hand calculation, not against a measured pipe at several tilts; the capillary limit with gravity assumes a head that does not change with the load and pressure drops that scale with it",
     "the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop",
     "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick",
     "HP4: the sonic and entrainment limits are one-dimensional correlations (Levy, Cotter); the capillary and viscous limits assume pressure drops that scale with the load (Darcy liquid, laminar vapour); the 3D box pipe diverges with the cooling air at 270 K or colder (saturation below about 25 °C), not investigated"

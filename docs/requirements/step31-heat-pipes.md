@@ -58,6 +58,39 @@ under-relaxation; taken consistently the loop needs none
 (`pressure_relaxation`, `mass_relaxation` default 1). The residual table
 shows the change of the level (`dTsat`) and the net mass (`NetMass`).
 
+### Gravity and tilt (stage HP6)
+
+With `[gravity]` every closed fluid part of a heat pipe (the liquid in the
+wick, the vapour in the core) gets its own reference density ρ_ref, the
+volume mean of its density at the start. Its reduced pressure
+p′ = p − ρ_ref g·(x − x_ref) then needs no hydrostatic gradient, and the
+body force of a cell is (ρ − ρ_ref) g with the reference of its own part
+(`[buoyancy] model = "variable-density"`; with `none` there is no body
+force and gravity enters only through the head). One reference for both
+parts would leave a hydrostatic gradient of (ρ_l − ρ_v) g in one of them,
+800 times the density of the vapour: the balance of the pressure gradient
+and the body force would then decide the result.
+
+At the interface the static pressures come back:
+p_v = p′_v + ρ_v,ref g·(x_f − x_ref) and the same of the liquid. The
+vapour's static pressure sets the interface temperature T_sat(p₀ + p_v),
+and the capillary pressure p_c = p_v − p_l, which the wick has to hold,
+includes the hydrostatic head (ρ_v − ρ_l) g·Δx: with the evaporator up
+the liquid must climb, with the evaporator down gravity helps. The
+`phase_change` block gives the range of the head along the interface
+(`gravity_head`); `vapour_pressure_drop` and `liquid_pressure_drop` stay
+the ranges of the reduced pressures (friction and inertia), and the run
+writes the faces of each interface to `phase_<name>.csv` (position, area,
+temperature, mass flux, static pressures, capillary pressure, head) for
+maps of the wick surface.
+
+Gravity with several fluids was refused (REG006) before HP6; it is now
+allowed in the closed parts of a phase-change interface with the
+`variable-density` model or none. Boussinesq (one density and one
+expansion coefficient for all fluids) stays refused there, and so does
+gravity with several fluids outside a heat pipe (a buoyancy model per
+fluid comes with stage MF-C).
+
 ## 3. One temperature in a porous region (D402)
 
 `effective_conductivity` as a number or a model of k_f, k_s and ε:
@@ -94,14 +127,17 @@ the limit.
 | `vapour_mach` | the largest Mach number |u|/√(γ R T) of the resolved vapour, with R = p₀/(ρ_v T₀) and γ = c_p/(c_p − R) |
 | `weber` | the largest Weber number ρ_v u_t² 2r/σ of the vapour along the wick surface (u_t the tangential velocity of the vapour cell; entrainment above about 1) |
 | `limits` | the heat transport limits (W) at the operating point, below |
-| `limiting`, `limit_use` | the smallest limit and Q over it |
+| `limiting`, `limit_use` | the smallest limit and Q over it (`null` when the capillary limit is 0: with gravity, a wick that cannot lift the liquid at all) |
 
 The limits:
 
 - *capillary*: Q / capillary use. The pressure drops of the liquid
   (Darcy) and of the laminar vapour scale with the load, so the load at
   which the capillary pressure reaches 2σ/r follows from the resolved
-  drops of one run (gravity adds a part that does not scale: stage HP6).
+  drops of one run. With gravity (HP6) the hydrostatic part of p_v − p_l
+  does not scale with the load: the limit is the load factor at which the
+  range of s·(friction) + (head) over the faces reaches 2σ/r, and 0 when
+  the head alone reaches it (the wick cannot lift the liquid at all).
 - *sonic* (Levy 1968; Chi 1976): the vapour chokes at the end of the
   evaporator, Q_s = A_v ρ_v h_fg √(γ R T₀ / (2(γ + 1))).
 - *entrainment* (Cotter 1967): the vapour tears liquid from the wick
@@ -130,7 +166,7 @@ two pressure drops are given separately.
 | HP3 | a flattened pipe in 3D with a composite wick (two wick layers), convective cooling (`heat_pipe_flat_3d`) | implemented 2026-12-03 |
 | HP5 | Engineering Gallery: a laptop heat pipe between a chip and a fin stack (gallery 396b) | implemented 2026-12-04 |
 | HP4 | outputs: thermal resistance, equivalent conductivity, temperature uniformity, vapour Mach and Weber numbers, capillary, sonic, entrainment and viscous limits, the `heat_pipe` block | implemented 2026-12-13 |
-| HP6 | gravity and tilt: the hydrostatic pressure of each fluid part in the capillary balance (a pipe against gravity) | next (maintainer's go 2026-12-13) |
+| HP6 | gravity and tilt: a reference density per closed fluid part, the hydrostatic head in the interface temperature and the capillary balance, the capillary limit with a head that does not scale (`heat_pipe_flat_3d_tilted`) | implemented 2026-12-13 |
 | HP7 | dry-out: liquid saturation in the wick from the capillary pressure curve p_c(s), relative permeability, faces that run dry stop evaporating, a dry-out front | next (go 2026-12-13) |
 | HP8 | boiling limit: the superheat of the liquid at the heated wall against the nucleation pressure 2σ/r_n, locally from the resolved fields | next (go 2026-12-13) |
 | HP9 | GPU: porous regions and the phase-change interface on the GPU backend | next (go 2026-12-13) |
@@ -145,6 +181,11 @@ two pressure drops are given separately.
   pressure drop against Darcy's law by hand, vapour pressure drop against
   plane Poiseuille flow, the kinetic resistance warms the heated wall
   (`heat_pipe_flat_slab`, tests `heat_pipe.rs`);
+- the 3D pipe tilted by 30° with the chips up: the head along the wick
+  against ρ_l g·Δx by hand (869 Pa), the capillary use rises by it, the
+  capillary limit against the 1D estimate Q (2σ/r − head)/Δp_friction;
+  the chips down raise the limit; a coarse wick below the head warns
+  CHT005 (`heat_pipe_flat_3d_tilted`);
 - open: a measured pipe (wall temperatures along the pipe at several
   loads), a level sweep.
 
