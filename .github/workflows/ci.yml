@@ -273,7 +273,9 @@ jobs:
           tool: cargo-nextest
       # the debug-assertion run and the run without HDF5 and METIS are jobs
       # of their own (below), so that they run beside this one
-      - run: cargo nextest run --workspace --locked --cargo-profile "$BUILD_PROFILE" --no-fail-fast --partition count:${{ matrix.part }}/${{ startsWith(matrix.os, 'macos') && 3 || 2 }}
+      # macOS leaves the xtask dev tool out: its compile hung on the runner
+      # for 3 h on PR #413 (12-13), so the job hit the 6 h limit
+      - run: cargo nextest run --workspace ${{ startsWith(matrix.os, 'macos') && '--exclude xtask' || '' }} --locked --cargo-profile "$BUILD_PROFILE" --no-fail-fast --partition count:${{ matrix.part }}/${{ startsWith(matrix.os, 'macos') && 3 || 2 }}
       - if: matrix.part == 1
         run: cargo test --workspace --doc --locked --profile "$BUILD_PROFILE"
       - name: Slow tests (marked #[ignore]; nightly and manual runs)
