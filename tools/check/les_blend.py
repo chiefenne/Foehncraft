@@ -2,7 +2,7 @@
 kinetic-energy-preserving convection on polyhedra (step 37) on this
 machine.
 
-    python3 tools/check/les_blend.py [--only WORDS] [--figure PREFIX RUN=FOLDER ...]
+    python3 tools/check/les_blend.py [--only WORDS] [--fields FOLDER PREFIX] [--figure PREFIX RUN=FOLDER ...]
 
 It builds foehn, runs the kernel tests of the wiggle sensor and the unit
 tests of the mesh-quality field, runs the inviscid 3D Taylor–Green vortex
@@ -27,6 +27,8 @@ step 414).
 
 `--only taylor,kernel` runs only the steps whose names contain one of the
 comma-separated words (and the build).
+`--fields FOLDER PREFIX` draws the field picture (PREFIX_fields.png) from
+the output folder of the full T-junction run.
 `--figure PREFIX RUN=FOLDER ...` draws the chart of gallery entry 479i
 (PREFIX_energy.png) from the output folders of longer runs, for example
 `least-squares=... gauss=... wiggle=... gauss-wiggle=...`.
@@ -205,6 +207,52 @@ def figure(prefix, runs):
     plt.close(fig)
 
 
+def fields(folder, prefix):
+    """The field picture of gallery entry 479i from the full T-junction run
+    (fields.vtkhdf at its end): speed and vorticity magnitude in the plane
+    z = 0, kinetic-energy-preserving convection without linear upwind."""
+    import math
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import matplotlib.tri as mtri
+    import numpy as np
+
+    sys.path.insert(0, str(REPO / "tools" / "check"))
+    from les_fields import read_cells
+
+    c, f = read_cells(str(Path(folder) / "fields.vtkhdf"), ["velocity_x", "velocity_y", "velocity_z", "vorticity_magnitude"])
+    keep = np.abs(c[:, 2]) < 0.004
+    x, y = c[keep, 0], c[keep, 1]
+    speed = np.sqrt(f["velocity_x"] ** 2 + f["velocity_y"] ** 2 + f["velocity_z"] ** 2)[keep]
+    vort = f["vorticity_magnitude"][keep]
+    tri = mtri.Triangulation(x, y)
+    xm, ym = x[tri.triangles].mean(axis=1), y[tri.triangles].mean(axis=1)
+    edge = np.max(np.hypot(np.diff(x[tri.triangles][:, [0, 1, 2, 0]], axis=1), np.diff(y[tri.triangles][:, [0, 1, 2, 0]], axis=1)), axis=1)
+    inside = ((xm >= 0) & (xm <= 0.8) & (np.abs(ym) <= 0.05)) | ((np.abs(xm - 0.2) <= 0.025) & (ym >= 0) & (ym <= 0.25))
+    tri.set_mask(~inside | (edge > 0.02))
+    fig, ax = plt.subplots(2, 1, figsize=(12, 6.2), dpi=160, constrained_layout=True)
+    top = float(math.ceil(np.percentile(vort, 99)))
+    panels = (
+        (speed, "speed |u| (m/s)", "viridis", np.linspace(0, 1.2, 41)),
+        (vort, "vorticity magnitude |ω| (1/s)", "magma", np.linspace(0, top, 41)),
+    )
+    for a, (val, title, cmap, levels) in zip(ax, panels):
+        im = a.tricontourf(tri, val, levels=levels, cmap=cmap, extend="max")
+        a.set_aspect("equal")
+        a.set_xlim(-0.01, 0.81)
+        a.set_ylim(-0.055, 0.15)
+        a.set_title(title, fontsize=10)
+        a.set_xlabel("x (m)")
+        a.set_ylabel("y (m)")
+        fig.colorbar(im, ax=a, shrink=0.9, pad=0.01)
+    fig.suptitle("T-junction LES with kinetic-energy-preserving convection, no linear upwind, t = 2.5 s, plane z = 0")
+    fig.savefig(f"{prefix}_fields.png")
+    plt.close(fig)
+
+
 def main():
     WORK.mkdir(parents=True, exist_ok=True)
     print("D174 per-face convection blend; kinetic-energy-preserving LES on polyhedra")
@@ -226,6 +274,9 @@ def main():
     if ok:
         tjunction("tj_gauss", "", True)
         tjunction("tj_least_squares", 'remediation = "off"', False)
+    if "--fields" in sys.argv:
+        at = sys.argv.index("--fields")
+        fields(sys.argv[at + 1], sys.argv[at + 2])
     if "--figure" in sys.argv:
         at = sys.argv.index("--figure")
         runs = [a.split("=", 1) for a in sys.argv[at + 2 :] if "=" in a]
