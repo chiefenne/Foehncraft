@@ -164,7 +164,16 @@ pub struct PhaseChangeSection {
     /// drawing liquid through the floor.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permeability_floor: Option<f64>,
+    /// The radius r_n of the vapour nuclei in the cavities of the heated
+    /// wall (m) for the boiling limit (stage HP8): a bubble grows where
+    /// p_sat(T_wall) − p_l reaches 2σ/r_n. Default 2.54·10⁻⁷ m (Chi
+    /// 1976; Faghri gives 10⁻⁷ to 10⁻⁶ m for conventional wicks).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nucleation_radius: Option<f64>,
 }
+
+/// The default radius of the vapour nuclei at the heated wall (m).
+pub const NUCLEATION_RADIUS: f64 = 2.54e-7;
 
 /// The saturation line of an interface.
 #[derive(Debug, Clone, Copy)]
@@ -198,6 +207,56 @@ impl Line {
         let h = 0.01;
         2.0 * h / (self.p_sat(t + h) - self.p_sat(t - h))
     }
+
+    /// The saturation temperature at `p` (K): Newton steps on ln p over
+    /// 1/T from 373 K (Clausius–Clapeyron makes that nearly a line), kept
+    /// below the critical point of water.
+    fn t_sat(self, p: f64) -> f64 {
+        let mut t: f64 = 373.15;
+        for _ in 0..60 {
+            let ps = self.p_sat(t);
+            // d ln p / d(1/T) = −T² (dp/dT) / p
+            let slope = -t * t / (ps * self.dt_dp(t));
+            let next = (1.0 / (1.0 / t - (ps / p).ln() / slope)).clamp(150.0, 640.0);
+            let done = (next - t).abs() < 1e-10;
+            t = next;
+            if done {
+                break;
+            }
+        }
+        t
+    }
+}
+
+/// The nucleation in a wick at its wall (HP8).
+struct Nucleation {
+    /// The largest (p_sat(T_wall) − p_l)/(2σ/r_n).
+    used: f64,
+    /// The face where the boiling limit is decided.
+    boiling: Option<Boiling>,
+}
+
+/// Where the boiling limit of a heat pipe is decided (stage HP8): the face
+/// of the wall of the wick whose superheat comes closest to the one at
+/// which bubbles grow. The limit is the load times
+/// `nucleation_superheat / wall_superheat` (the superheat of the wall
+/// grows with the load).
+#[derive(Debug, Clone, Serialize)]
+pub struct Boiling {
+    /// The face centroid (m).
+    pub at: [f64; 3],
+    /// The wall temperature T_f at the face (K), from the two cell
+    /// temperatures and their conductances.
+    pub wall_temperature: f64,
+    /// The static pressure p_l of the liquid in the wick cell (Pa,
+    /// absolute).
+    pub liquid_pressure: f64,
+    /// 2σ/r_n (Pa).
+    pub nucleation_pressure: f64,
+    /// T_f − T₀ (K), with T₀ the saturation level of the interface.
+    pub wall_superheat: f64,
+    /// T_sat(p_l + 2σ/r_n) − T₀ (K): the superheat at which bubbles grow.
+    pub nucleation_superheat: f64,
 }
 
 /// One face of a phase-change interface.
@@ -376,6 +435,7 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         positive(pc.cross_section, "cross_section")?;
         positive(pc.vapour_cross_section, "vapour_cross_section")?;
         positive(pc.pore_size_index, "pore_size_index")?;
+        positive(pc.nucleation_radius, "nucleation_radius")?;
         if let Some(s) = pc.residual_saturation
             && !(0.0..1.0).contains(&s)
         {
@@ -932,9 +992,28 @@ impl Interfaces {
         let t = c.fe.dev.download(phi)?;
         let walls = Walls::of(&view, &a, &b, &gb, &tp, &booked);
         let regions = RegionOf::of(&view);
+        let (_, _, kc) = sc.energy_cell_materials(&t).expect("the energy equation");
         let mut out = Vec::new();
-        for ((i, s), &rho) in self.list.iter().zip(sums).zip(&rho_v) {
-            out.push(i.heat_pipe(&view, &walls, &regions, s, rho, &u, &p, &t)?);
+        for (k, ((i, s), &rho)) in self.list.iter().zip(sums).zip(&rho_v).enumerate() {
+            let mut h = i.heat_pipe(&view, &walls, &regions, s, rho, &u, &p, &t)?;
+            // the boiling limit (HP8): the superheat at the heated wall
+            // grows with the load, as does the capillary pressure
+            if let Some(n) = self.nucleation(k, &view, &p, &t, &kc) {
+                h.nucleation_use = Some(n.used);
+                h.limits.boiling = n
+                    .boiling
+                    .as_ref()
+                    .map(|b| h.heat_load * (b.nucleation_superheat / b.wall_superheat).max(0.0));
+                h.boiling = n.boiling;
+                let (limiting, limit) = h.limits.smallest();
+                h.limiting = limiting.to_string();
+                h.limit_use = if limit > 0.0 {
+                    h.heat_load / limit
+                } else {
+                    f64::INFINITY
+                };
+            }
+            out.push(h);
         }
         Ok(out)
     }
@@ -1366,6 +1445,8 @@ impl Interface {
             } else {
                 f64::INFINITY
             },
+            nucleation_use: None,
+            boiling: None,
         })
     }
 }
@@ -1559,6 +1640,13 @@ pub struct HeatPipe {
     /// See `limiting` (infinite, `null` in result.json, when the limit is
     /// 0).
     pub limit_use: f64,
+    /// The largest (p_sat(T_wall) − p_l)/(2σ/r_n) at the wall of the wick
+    /// (HP8): above 1 bubbles grow in the wick at the heated wall.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nucleation_use: Option<f64>,
+    /// Where the boiling limit is decided (HP8).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boiling: Option<Boiling>,
 }
 
 impl Interfaces {
@@ -1597,7 +1685,7 @@ impl Interfaces {
     /// regions of the `[fluid]` (the liquid), each with the nearest face of
     /// a wick surface and its hydrostatic head.
     fn set_wick(&mut self, fl: &crate::simplec::Flow) {
-        if self.wick.is_some() || !self.list.iter().any(Interface::dries) {
+        if self.wick.is_some() {
             return;
         }
         let (Some(view), Some(po)) = (
@@ -1715,6 +1803,102 @@ impl Interfaces {
         if let Some(po) = fl.porous.as_mut() {
             po.relative = kr;
         }
+    }
+
+    /// The nucleation of the wick of interface `k` at the wall (HP8): over
+    /// the faces between a solid cell and a wet cell of its wick
+    /// (s_e ≥ 0.5), with T_f the face temperature from the two cell
+    /// temperatures and their conductances and p_l the static pressure of
+    /// the liquid in the wick cell (the operating pressure plus the reduced
+    /// pressure, the hydrostatic head and the level of the vapour at the
+    /// wettest face, where the meniscus is flat), the largest
+    /// (p_sat(T_f) − p_l)/(2σ/r_n) (above 1 bubbles grow at the wall and
+    /// block the liquid return) and the smallest ratio of the superheat at
+    /// which they would, T_sat(p_l + 2σ/r_n) − T₀, to the superheat of the
+    /// wall, T_f − T₀ (the superheat grows with the load).
+    fn nucleation(
+        &self,
+        k: usize,
+        view: &FluidView,
+        p: &[f64],
+        t: &[f64],
+        kc: &[f64],
+    ) -> Option<Nucleation> {
+        let w = self.wick.as_ref()?;
+        let i = &self.list[k];
+        if !i.t0.is_finite() {
+            return None;
+        }
+        let (mesh, geo) = (&view.mesh, &view.geo);
+        let n = i.faces.len();
+        let zero = (0..n)
+            .map(|j| i.vapour_static(p, j) - i.liquid_static(p, j))
+            .fold(f64::INFINITY, f64::min);
+        let pm = {
+            let area: f64 = i.faces.iter().map(|f| f.area).exact_sum();
+            (0..n)
+                .map(|j| i.vapour_static(p, j) * i.faces[j].area)
+                .exact_sum()
+                / area
+        };
+        let p0 = i.line.p_sat(i.t0);
+        let limit = 2.0 * i.sigma(i.t0) / i.sec.nucleation_radius.unwrap_or(NUCLEATION_RADIUS);
+        // the wick cells of this interface by their cell of the full mesh
+        let mut of = vec![u32::MAX; mesh.n_cells];
+        for (x, &(c, kk, _, _)) in w.cells.iter().enumerate() {
+            if kk as usize == k && w.se[c as usize] >= 0.5 {
+                of[view.cell[c as usize] as usize] = x as u32;
+            }
+        }
+        let dist = |c: usize, f: usize, n: [f64; 3]| {
+            let (xc, xf) = (geo.cell_centroid[c], geo.face_centroid[f]);
+            ((xf[0] - xc[0]) * n[0] + (xf[1] - xc[1]) * n[1] + (xf[2] - xc[2]) * n[2])
+                .abs()
+                .max(1e-300)
+        };
+        let mut used = f64::NEG_INFINITY;
+        let mut decided: Option<(f64, Boiling)> = None;
+        for f in 0..mesh.n_interior_faces() {
+            let (o, nb) = (mesh.owner[f] as usize, mesh.neighbour[f] as usize);
+            let (wick, solid) = match (of[o] != u32::MAX, of[nb] != u32::MAX) {
+                (true, false) if view.solid[nb].is_some() => (o, nb),
+                (false, true) if view.solid[o].is_some() => (nb, o),
+                _ => continue,
+            };
+            let s = geo.face_area[f];
+            let a = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+            let nrm = [s[0] / a, s[1] / a, s[2] / a];
+            let (gw, gs) = (
+                kc[wick] / dist(wick, f, nrm),
+                kc[solid] / dist(solid, f, nrm),
+            );
+            let tf = (gw * t[wick] + gs * t[solid]) / (gw + gs);
+            let (c, _, _, head) = w.cells[of[wick] as usize];
+            let pl = p0 + p[c as usize] + head + zero - pm;
+            used = used.max((i.line.p_sat(tf) - pl) / limit);
+            let superheat = tf - i.t0;
+            if superheat > 1e-9 {
+                let grow = i.line.t_sat(pl + limit) - i.t0;
+                let r = grow / superheat;
+                if r.is_finite() && decided.as_ref().is_none_or(|b| r < b.0) {
+                    decided = Some((
+                        r,
+                        Boiling {
+                            at: geo.face_centroid[f],
+                            wall_temperature: tf,
+                            liquid_pressure: pl,
+                            nucleation_pressure: limit,
+                            wall_superheat: superheat,
+                            nucleation_superheat: grow,
+                        },
+                    ));
+                }
+            }
+        }
+        used.is_finite().then(|| Nucleation {
+            used,
+            boiling: decided.map(|d| d.1),
+        })
     }
 
     /// The share of face `j` of interface `i` the wick wets (1 without

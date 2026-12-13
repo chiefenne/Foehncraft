@@ -18,6 +18,7 @@ Part of the [Recipes](../recipes.md): the energy equation of the fluid (stage 7,
 | 396f | [Read the heat pipe report: thermal resistance, equivalent conductivity, uniformity and the heat transport limits](#heat-pipe-report) |
 | 396g | [Tilt a heat pipe: gravity on the wick, the hydrostatic head and the capillary limit against gravity](#heat-pipe-tilt) |
 | 396h | [Let a heat pipe dry out: a drained wick, the dry share of the wick surface and the saturation field](#heat-pipe-dryout) |
+| 396i | [Check the boiling limit of a heat pipe: the nucleation radius, the wall superheat and the face that decides it](#heat-pipe-boiling) |
 | 379 | [Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid](#periodic-cht) |
 | 221 | [Start every region and fluid part on its own](#start-values) |
 | 238 | [Read the conservation ledger of a run as data, and book a module's rows on it](#ledger) |
@@ -3154,6 +3155,48 @@ A pipe whose evaporator dries completely is a failed heat pipe: the run
 converges slowly (several thousand outer iterations) and the heated wall
 runs to temperatures the water properties of the dry wick were not made
 for. See the [gallery](../gallery/energy.md#heat-pipe-dryout).
+
+<a id="heat-pipe-boiling"></a>
+## 396i. Check the boiling limit of a heat pipe: the nucleation radius, the wall superheat and the face that decides it
+
+*The entry takes its number with the batch pull request.* Every run with
+a `phase_change` interface and a porous wick reports a boiling limit
+(stage HP8): bubbles grow in the wick at the wall where the wall
+superheat reaches T_sat(p_l + 2σ/r_n) − T₀. Give the radius of the vapour
+nuclei in the cavities of your wall:
+
+```toml
+phase_change = { pore_radius = 50e-6, nucleation_radius = 1e-6 }   # m; default 2.54e-7
+```
+
+The textbooks give 10⁻⁷ to 10⁻⁶ m for the walls of conventional heat
+pipes (Chi 1976; Faghri 2016); rough or machined walls have larger
+cavities and boil earlier. What comes out:
+
+- `heat_pipe[].limits.boiling` (W): the load times the smallest ratio of
+  the nucleation superheat to the wall superheat over the faces between
+  the wall and the wet wick;
+- `heat_pipe[].boiling`: that face (`at`, m), its `wall_temperature`,
+  the `liquid_pressure` of the wick cell (absolute), the
+  `nucleation_pressure` 2σ/r_n, and the two superheats
+  (`wall_superheat`, `nucleation_superheat`, K);
+- `heat_pipe[].nucleation_use`: the largest (p_sat(T_wall) − p_l)/(2σ/r_n)
+  of the faces; above 1 bubbles grow at this load;
+- the log line "Boiling", and CHT006 when the load is above the limit.
+
+Check the nucleation superheat by hand: σ of water at T₀ (IAPWS 1994),
+2σ/r_n, then T_sat(p_l + 2σ/r_n) from the steam tables, less T₀. The
+radius enters only the limit, so a sweep over r_n runs the same pipe:
+
+```
+F=target/release/foehn; C=examples/cases/flow/heat_pipe_flat_3d.toml
+for r in 1e-7 1e-6 1e-5; do $F flow $C --out output/r_$r --set interfaces.wick-surface.phase_change.nucleation_radius=$r; done
+python3 -m tools.plot.heat_pipe_boiling output/boiling output/r_1e-7 output/r_1e-6 output/r_1e-5
+```
+
+A dried part of the wick (s_e below 0.5, gallery 396h) does not count:
+there is no liquid to boil. See the
+[gallery](../gallery/energy.md#heat-pipe-boiling).
 
 <a id="periodic-cht"></a>
 ## 379. Model one periodic module of a long exchanger: periodic pairs through fluids and solids, a developed temperature per fluid

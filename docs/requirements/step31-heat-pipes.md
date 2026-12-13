@@ -213,7 +213,26 @@ The limits:
   surface, Q_e = A_v h_fg √(σ ρ_v / (2 r)) with r = `pore_radius`.
 - *viscous* (Busse 1973): the vapour pressure falls to zero at the end of
   the condenser, from the resolved drop: Q_v = Q p₀ / Δp_v.
-- *boiling*: bubbles form in the wick at the heated wall (stage HP8).
+- *boiling* (stage HP8): bubbles grow in the wick at the heated wall
+  where the liquid is superheated enough for the vapour nuclei in the
+  cavities of the wall, of radius r_n (`nucleation_radius`, default
+  2.54·10⁻⁷ m; Chi 1976). Over the faces between a solid cell and a wet
+  cell of the wick (s_e ≥ 0.5, so a dry patch does not count), with the
+  face temperature T_f from the two cell temperatures and their
+  conductances and the static liquid pressure p_l of the wick cell
+  (absolute: the vapour level at the wettest face, where the meniscus is
+  flat, minus the capillary pressure, with its head), a bubble grows when
+  p_sat(T_f) − p_l reaches 2σ/r_n, that is when the wall superheat
+  T_f − T₀ reaches T_sat(p_l + 2σ/r_n) − T₀. The superheat of the wall
+  grows with the load (conduction through the wall and the wick), so
+  Q_b = Q min over the faces of (T_sat(p_l + 2σ/r_n) − T₀)/(T_f − T₀).
+  The report gives the face that decides it (`boiling`: position, wall
+  temperature, liquid pressure, 2σ/r_n, the two superheats) and the
+  largest (p_sat(T_f) − p_l)/(2σ/r_n) (`nucleation_use`). The textbook
+  limit (Chi 1976) takes the same criterion with a one-dimensional
+  conduction through a cylindrical wick and the Clausius–Clapeyron slope;
+  here the superheat comes from the resolved wall and wick, so the hot
+  spot of the chip decides, and T_sat comes from the steam tables.
 
 Above the capillary limit the run warns with CHT005 (as before; with
 dry-out it says how much of the wick surface is dry), above any other
@@ -238,7 +257,7 @@ two pressure drops are given separately.
 | HP4 | outputs: thermal resistance, equivalent conductivity, temperature uniformity, vapour Mach and Weber numbers, capillary, sonic, entrainment and viscous limits, the `heat_pipe` block | implemented 2026-12-13 |
 | HP6 | gravity and tilt: a reference density per closed fluid part, the hydrostatic head in the interface temperature and the capillary balance, the capillary limit with a head that does not scale (`heat_pipe_flat_3d_tilted`) | implemented 2026-12-13 |
 | HP7 | dry-out: liquid saturation in the wick from the capillary pressure curve p_c(s) (Brooks–Corey), relative permeability (Burdine), faces that run dry stop evaporating, a dry-out front (`heat_pipe_flat_3d_dryout`) | implemented 2026-12-13 |
-| HP8 | boiling limit: the superheat of the liquid at the heated wall against the nucleation pressure 2σ/r_n, locally from the resolved fields | next (go 2026-12-13) |
+| HP8 | boiling limit: the superheat of the liquid at the heated wall against the nucleation superheat T_sat(p_l + 2σ/r_n) − T₀, locally from the resolved fields (`heat_pipe_flat_3d_boiling`) | implemented 2026-12-13 |
 | HP9 | GPU: porous regions and the phase-change interface on the GPU backend | next (go 2026-12-13) |
 | Later | transient start-up, non-condensable gas, implicit pressure coupling, ranks | not sized yet |
 
@@ -261,6 +280,11 @@ two pressure drops are given separately.
   evaporator more than 10 K hotter than with a wet wick and the condenser
   within 0.5 K; below the capillary limit the wick stays full; the five
   keys checked (`heat_pipe_flat_3d_dryout`);
+- the boiling limit of the 3D pipe: 2σ/r_n against σ(T₀) of water by
+  hand, the limit equal to the load times the ratio of the two superheats,
+  decided under the GPU on the wall of the powder; 10 µm nuclei put it
+  below the load (CHT006) with the same wall superheat
+  (`heat_pipe_flat_3d_boiling`);
 - open: a measured pipe (wall temperatures along the pipe at several
   loads), a level sweep.
 

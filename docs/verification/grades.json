@@ -1027,7 +1027,8 @@
     "steady and laminar only, no restart, CPU, one process",
     "HP6: one reference density per closed part, the volume mean at the start; the head of a tilted pipe is checked against a hand calculation, not against a measured pipe at several tilts; the capillary limit with gravity assumes a head that does not change with the load and pressure drops that scale with it",
     "the vapour pressure acts on the saturation temperature through the next energy solve (explicit); no relaxation needed on the slab up to 400 x 72 cells, not tried on pipes with a large vapour pressure drop",
-    "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas, no boiling in the wick",
+    "no non-orthogonal correction in the heat fluxes of the interface faces; no non-condensable gas; boiling in the wick is a limit (HP8), not modelled",
+    "HP8 boiling limit: one nucleation radius for the whole wall (no cavity size distribution, no wetting angle), the wall superheat taken to grow in proportion to the load, the liquid pressure at the face as at the run's load; no measured boiling limit",
     "HP4: the sonic and entrainment limits are one-dimensional correlations (Levy, Cotter); the capillary and viscous limits assume pressure drops that scale with the load (Darcy liquid, laminar vapour); the 3D box pipe diverges with the cooling air at 270 K or colder (saturation below about 25 °C), not investigated"
    ],
    "range": {}

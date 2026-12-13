@@ -51,6 +51,7 @@ FLOW = {
         "heat_pipe_flat_slab", "heat_pipe_flat_slab_medium", "heat_pipe_flat_slab_fine",
         "porous_equilibrium_wick_wall",
         "heat_pipe_flat_3d", "heat_pipe_flat_3d_tilted", "heat_pipe_flat_3d_dryout",
+        "heat_pipe_flat_3d_boiling",
     ],
     "linux-2": [
         # evaporation (L3, MP2)
