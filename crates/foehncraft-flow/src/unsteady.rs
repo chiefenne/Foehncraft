@@ -4962,6 +4962,7 @@ fn run_one<F: FnMut(&str)>(
         circuits: None,
         bed: None,
         phase_change: Vec::new(),
+        heat_pipe: Vec::new(),
         radiation: crate::cht::radiation_summary(&fl),
         sources: source_reports,
         benchmark,

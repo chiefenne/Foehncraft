@@ -562,6 +562,10 @@ pub struct Balanced {
     /// The temperature difference of the case (K): the larger of the range
     /// of its prescribed temperatures and of the last cell temperatures.
     pub delta_t: f64,
+    /// The reference density of every cell with several fluids (stage
+    /// HP6: one per fluid, [`crate::fluids::part_reference_densities`]);
+    /// empty: `constants.rho_ref` everywhere.
+    pub reference: Vec<f64>,
 }
 
 /// Fills the halo cells of B_P on a rank's part of the mesh
@@ -631,7 +635,16 @@ impl Balanced {
             force: Vec::new(),
             wall_part: Vec::new(),
             delta_t: 0.0,
+            reference: Vec::new(),
         }
+    }
+
+    /// The reference density of cell `c` (kg/m³).
+    pub fn reference_of(&self, c: usize) -> f64 {
+        self.reference
+            .get(c)
+            .copied()
+            .unwrap_or(self.constants.rho_ref)
     }
 
     /// Sets the walls that accelerate along their normal: `a` holds the
@@ -731,6 +744,14 @@ impl Balanced {
         let ni = self.n_interior;
         let nf = self.owner.len();
         let b: Vec<[f64; 3]> = match rho {
+            Some(r) if !self.reference.is_empty() => r
+                .iter()
+                .zip(&self.reference)
+                .map(|(&x, &rr)| {
+                    let g = self.constants.g;
+                    [(x - rr) * g[0], (x - rr) * g[1], (x - rr) * g[2]]
+                })
+                .collect(),
             Some(r) => r
                 .iter()
                 .map(|&x| self.constants.force_of_density(x))
@@ -855,6 +876,14 @@ pub fn attach(fl: &mut crate::simplec::Flow, case: &crate::case::FlowCase) -> Re
             {
                 b.delta_t = b.delta_t.max(hi - lo);
             }
+            // several fluids (a heat pipe, stage HP6): each fluid has its
+            // own reference density
+            if let Some(r) = crate::fluids::part_reference_densities(fl)
+                && let Some(b) = fl.buoyancy.as_mut()
+            {
+                b.reference = r;
+                fl.refresh_buoyancy()?;
+            }
             Ok(())
         }
         None => Ok(()),
@@ -897,6 +926,7 @@ mod tests {
             force: Vec::new(),
             wall_part: Vec::new(),
             delta_t: 0.0,
+            reference: Vec::new(),
         }
     }
 

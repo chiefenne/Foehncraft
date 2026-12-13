@@ -114,6 +114,25 @@ pub struct PhaseChangeSection {
     /// balance alone leaves the temperature level open.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saturation_temperature: Option<f64>,
+    /// The boundaries where the heat enters (the evaporator: CPU, GPU) for
+    /// the heat pipe report (HP4); default: every boundary of the case
+    /// through which heat enters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evaporator: Option<Vec<String>>,
+    /// The boundaries where the heat leaves (the condenser); default:
+    /// every boundary through which heat leaves.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condenser: Option<Vec<String>>,
+    /// The cross-section of the whole pipe (m²) for the equivalent
+    /// conductivity; default: the volume of the case over its length
+    /// along the pipe axis (exact for a straight pipe of one section).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cross_section: Option<f64>,
+    /// The cross-section of the vapour space (m²) for the sonic and the
+    /// entrainment limits; default: the volume of the vapour region over
+    /// its length along the axis.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vapour_cross_section: Option<f64>,
 }
 
 /// The saturation line of an interface.
@@ -168,6 +187,8 @@ struct Face {
     /// Normal distances of the two cell centroids to the face (m).
     dl: f64,
     dv: f64,
+    /// The face of the full mesh.
+    full: usize,
 }
 
 /// One phase-change interface of a flow.
@@ -202,6 +223,12 @@ pub struct Interface {
     /// The net mass flow the last energy solve left at the interface
     /// over the mass flow that evaporates: the residual of the level.
     residual: f64,
+    /// With gravity (stage HP6): the hydrostatic part of the static
+    /// pressure at each face, ρ_ref g·(x_f − x_ref), with the reference
+    /// density of the liquid and of the vapour (Pa; empty without gravity
+    /// or before the first iteration).
+    head_l: Vec<f64>,
+    head_v: Vec<f64>,
 }
 
 /// The phase-change interfaces of a flow (`None` without any).
@@ -211,6 +238,8 @@ pub struct Interfaces {
     /// Number of boundary faces before the first face (the interior
     /// faces of the flow).
     ni: usize,
+    /// `[gravity]`: g and x_ref (stage HP6).
+    gravity: Option<([f64; 3], [f64; 3])>,
 }
 
 /// The names of the two walls of interface `name` between `liquid` and
@@ -274,6 +303,21 @@ pub fn validate(case: &FlowCase) -> Result<()> {
         positive(pc.surface_tension, "surface_tension")?;
         positive(pc.initial_temperature, "initial_temperature")?;
         positive(pc.saturation_temperature, "saturation_temperature")?;
+        positive(pc.cross_section, "cross_section")?;
+        positive(pc.vapour_cross_section, "vapour_cross_section")?;
+        for (list, what) in [(&pc.evaporator, "evaporator"), (&pc.condenser, "condenser")] {
+            if let Some(l) = list
+                && (l.is_empty() || l.iter().any(|b| !case.boundary.contains_key(b)))
+            {
+                return Err(bad(
+                    name,
+                    format!(
+                        "[interfaces.{name}] phase_change {what} = {l:?}: one or more boundaries \
+                         of the case with an energy condition ([boundary.<name>])"
+                    ),
+                ));
+            }
+        }
         for (v, what) in [
             (pc.pressure_relaxation, "pressure_relaxation"),
             (pc.mass_relaxation, "mass_relaxation"),
@@ -326,8 +370,6 @@ pub fn validate(case: &FlowCase) -> Result<()> {
             )
         } else if !case.turbulence.is_laminar() {
             Some("a turbulence model")
-        } else if case.gravity.is_some() {
-            Some("gravity")
         } else if case.run.restart.is_some() {
             Some("a restart")
         } else {
@@ -421,9 +463,12 @@ impl Interfaces {
                 applied: vec![0.0; n],
                 previous: None,
                 residual: f64::INFINITY,
+                head_l: Vec::new(),
+                head_v: Vec::new(),
             });
         }
-        Ok(Some(Self { list, ni }))
+        let gravity = full.gravity.as_ref().map(|g| (g.vector, g.reference_point));
+        Ok(Some(Self { list, ni, gravity }))
     }
 
     /// Before outer iteration `next`: the saturation level, the interface
@@ -432,6 +477,7 @@ impl Interfaces {
     /// and the pressure of the vapour.
     pub fn before_iteration(&mut self, fl: &mut crate::simplec::Flow) -> Result<()> {
         let ni = self.ni;
+        self.set_heads(fl);
         let p = fl.dev.download(fl.f.p)?;
         let mut ub = fl.bc.ub.clone();
         let mut rows: Vec<(u32, f64, f64)> = Vec::new();
@@ -453,10 +499,14 @@ impl Interfaces {
                 // the dynamic pressure of the vapour along the interface
                 // about its area mean
                 let area: f64 = i.faces.iter().map(|f| f.area).exact_sum();
+                // the static pressure of the vapour at the faces (the
+                // reduced pressure plus its hydrostatic part with gravity)
+                let pvs: Vec<f64> = (0..i.faces.len()).map(|j| i.vapour_static(&p, j)).collect();
                 let pm: f64 = i
                     .faces
                     .iter()
-                    .map(|f| p[f.vapour_flow as usize] * f.area)
+                    .zip(&pvs)
+                    .map(|(f, pv)| pv * f.area)
                     .exact_sum()
                     / area;
                 if i.t0.is_nan() {
@@ -480,8 +530,8 @@ impl Interfaces {
                 // fluxes of that solution (`solved`); the pressure acts
                 // on them through the next energy solve only
                 let solved = i.offset.clone();
-                for (o, f) in i.offset.iter_mut().zip(&i.faces) {
-                    let new = slope * (p[f.vapour_flow as usize] - pm);
+                for (o, pv) in i.offset.iter_mut().zip(&pvs) {
+                    let new = slope * (pv - pm);
                     *o += wp * (new - *o);
                 }
                 let g: Vec<(f64, f64, f64)> = i
@@ -643,13 +693,12 @@ impl Interfaces {
                 let evap: f64 = i.mdot.iter().map(|m| m.max(0.0)).exact_sum();
                 let cond: f64 = i.mdot.iter().map(|m| (-m).max(0.0)).exact_sum();
                 let h_fg = i.h_fg(i.t0);
-                // p_c = p_v − p_l, zero at its smallest value (a flat
-                // meniscus at the wettest point)
-                let pc: Vec<f64> = i
-                    .faces
-                    .iter()
-                    .map(|f| p[f.vapour_flow as usize] - p[f.liquid_flow as usize])
+                // p_c = p_v − p_l of the static pressures, zero at its
+                // smallest value (a flat meniscus at the wettest point)
+                let pc: Vec<f64> = (0..i.faces.len())
+                    .map(|j| i.vapour_static(&p, j) - i.liquid_static(&p, j))
                     .collect();
+                let gh: Vec<f64> = (0..i.faces.len()).map(|j| i.head_difference(j)).collect();
                 let lo = pc.iter().copied().fold(f64::INFINITY, f64::min);
                 let hi = pc.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                 let pv: Vec<f64> = i.faces.iter().map(|f| p[f.vapour_flow as usize]).collect();
@@ -690,6 +739,7 @@ impl Interfaces {
                     vapour_pressure_drop: range(&pv),
                     liquid_pressure_drop: range(&pl),
                     capillary_pressure: hi - lo,
+                    gravity_head: range(&gh),
                     capillary_limit: limit,
                     capillary_use: limit.map(|l| (hi - lo) / l),
                     level_change: i.change,
@@ -700,7 +750,738 @@ impl Interfaces {
     }
 }
 
+impl Interfaces {
+    /// The heat pipe report of each interface at the end of a run (HP4,
+    /// D403): the heat load and where it enters and leaves, the thermal
+    /// resistance and the equivalent conductivity, the uniformity of the
+    /// wall temperature, the vapour Mach and Weber numbers of the resolved
+    /// flow and the heat transport limits. `sums` are the
+    /// [`Interfaces::summaries`] of the same state.
+    pub fn heat_pipes(
+        &self,
+        fl: &mut crate::simplec::Flow,
+        sums: &[Summary],
+    ) -> Result<Vec<HeatPipe>> {
+        let ni = self.ni;
+        let u: Vec<Vec<f64>> =
+            fl.f.u
+                .all()
+                .into_iter()
+                .map(|b| fl.dev.download(b))
+                .collect::<Result<_>>()?;
+        let p = fl.dev.download(fl.f.p)?;
+        // the vapour density at the faces of each interface
+        let rho_v: Vec<f64> = self
+            .list
+            .iter()
+            .map(|i| {
+                let area: f64 = i.faces.iter().map(|f| f.area).exact_sum();
+                i.faces
+                    .iter()
+                    .map(|f| fl.phys.rho_face_at(ni + f.vapour_b) * f.area)
+                    .exact_sum()
+                    / area
+            })
+            .collect();
+        // the heat flow of each boundary as the heat balance books it
+        // (with the non-orthogonal part of the flux)
+        let booked: Vec<(String, f64)> = crate::cht::summaries(fl, 3, 0.0)?
+            .into_iter()
+            .find(|s| s.name == crate::energy::FIELD)
+            .map(|s| {
+                s.boundaries
+                    .into_iter()
+                    .filter(|b| b.interface.is_none())
+                    .filter_map(|b| b.heat_flow.map(|q| (b.boundary, q)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let c = fl.cht.as_deref_mut().expect("a conjugate case");
+        let view = c.view.clone();
+        let sc = c.fe.scalars.as_ref().expect("the energy equation");
+        let Some((a, b, gb, tp)) = sc.energy_boundary_coefficients(c.fe.dev.as_mut())? else {
+            anyhow::bail!("a phase-change interface needs the energy equation");
+        };
+        let phi = sc.energy_phi().expect("the energy equation");
+        let t = c.fe.dev.download(phi)?;
+        let walls = Walls::of(&view, &a, &b, &gb, &tp, &booked);
+        let regions = RegionOf::of(&view);
+        let mut out = Vec::new();
+        for ((i, s), &rho) in self.list.iter().zip(sums).zip(&rho_v) {
+            out.push(i.heat_pipe(&view, &walls, &regions, s, rho, &u, &p, &t)?);
+        }
+        Ok(out)
+    }
+}
+
+impl Interfaces {
+    /// Writes `phase_<name>.csv` per interface into `dir`: one row per face
+    /// with its centroid, area, interface temperature, mass flux (positive:
+    /// evaporation), the static pressures of the vapour and of the liquid
+    /// relative to the saturation pressure, the capillary pressure
+    /// p_v − p_l (zero at the wettest point) and its hydrostatic part.
+    pub fn write_faces(&self, fl: &mut crate::simplec::Flow, dir: &std::path::Path) -> Result<()> {
+        use std::fmt::Write as _;
+        let p = fl.dev.download(fl.f.p)?;
+        let Some(view) = fl.cht.as_deref().map(|c| c.view.clone()) else {
+            return Ok(());
+        };
+        for i in &self.list {
+            let n = i.faces.len();
+            let pc: Vec<f64> = (0..n)
+                .map(|j| i.vapour_static(&p, j) - i.liquid_static(&p, j))
+                .collect();
+            let lo = pc.iter().copied().fold(f64::INFINITY, f64::min);
+            let mut t = format!(
+                "# phase-change interface {} (liquid {}, vapour {}): one row per face; \
+                 p_vapour, p_liquid static, relative to the saturation pressure {:.6e} Pa; \
+                 capillary = p_vapour - p_liquid, zero at the wettest face; head = its \
+                 hydrostatic part\n\
+                 x,y,z,area,t_interface,mass_flux,p_vapour,p_liquid,capillary,head\n",
+                i.name,
+                i.liquid,
+                i.vapour,
+                i.line.p_sat(i.t0)
+            );
+            let pm = {
+                let area: f64 = i.faces.iter().map(|f| f.area).exact_sum();
+                (0..n)
+                    .map(|j| i.vapour_static(&p, j) * i.faces[j].area)
+                    .exact_sum()
+                    / area
+            };
+            for (j, f) in i.faces.iter().enumerate() {
+                let x = view.geo.face_centroid[f.full];
+                let pv = i.vapour_static(&p, j) - pm;
+                let _ = writeln!(
+                    t,
+                    "{:.9e},{:.9e},{:.9e},{:.6e},{:.9e},{:.6e},{:.6e},{:.6e},{:.6e},{:.6e}",
+                    x[0],
+                    x[1],
+                    x[2],
+                    f.area,
+                    i.ti[j],
+                    i.mdot[j] / f.area,
+                    pv,
+                    pv - (pc[j] - lo),
+                    pc[j] - lo,
+                    i.head_difference(j)
+                );
+            }
+            std::fs::write(dir.join(format!("phase_{}.csv", i.name)), t)?;
+        }
+        Ok(())
+    }
+}
+
+/// The boundary faces of the full mesh with their temperature and the
+/// heat they let into the domain.
+struct Walls {
+    /// Per boundary: name, symmetry-like, and its faces.
+    list: Vec<(String, bool, Vec<WallFace>)>,
+}
+
+/// A boundary face of the full mesh: (full face, temperature K, heat into
+/// the domain W, area m²).
+type WallFace = (usize, f64, f64, f64);
+
+impl Walls {
+    /// The faces with T_b = a T_P + b and the orthogonal part of the
+    /// conduction k_f |S|²/(d·S) (T_b − T_P), scaled per boundary to the
+    /// heat flow the balance books for it (`booked`).
+    fn of(
+        view: &FluidView,
+        a: &[f64],
+        b: &[f64],
+        gb: &[f64],
+        tp: &[f64],
+        booked: &[(String, f64)],
+    ) -> Self {
+        let (mesh, geo, full) = (&view.mesh, &view.geo, &view.full_case);
+        let ni = mesh.n_inner_faces;
+        let dot = |u: [f64; 3], v: [f64; 3]| u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+        let list = mesh
+            .boundaries
+            .iter()
+            .map(|p| {
+                let sym = full
+                    .boundary
+                    .get(&p.name)
+                    .is_some_and(|c| c.is_symmetry_like());
+                let mut faces: Vec<(usize, f64, f64, f64)> = p
+                    .range()
+                    .map(|f| {
+                        let fb = f - ni;
+                        let tb = a[fb] * tp[fb] + b[fb];
+                        let s = geo.face_area[f];
+                        let o = geo.cell_centroid[mesh.owner[f] as usize];
+                        let x = geo.face_centroid[f];
+                        let d = [x[0] - o[0], x[1] - o[1], x[2] - o[2]];
+                        let area2 = dot(s, s);
+                        let ds = dot(d, s);
+                        let dgeo = if ds.abs() > 0.0 { area2 / ds } else { 0.0 };
+                        (f, tb, gb[fb] * dgeo * (tb - tp[fb]), area2.sqrt())
+                    })
+                    .collect();
+                if let Some((_, q)) = booked.iter().find(|x| x.0 == p.name) {
+                    let own: f64 = faces.iter().map(|x| x.2).exact_sum();
+                    if own.abs() > 1e-12 * q.abs().max(1e-300) {
+                        let k = q / own;
+                        for x in &mut faces {
+                            x.2 *= k;
+                        }
+                    }
+                }
+                (p.name.clone(), sym, faces)
+            })
+            .collect();
+        Self { list }
+    }
+
+    /// The net heat into the domain through each boundary (W).
+    fn heat(&self) -> Vec<(String, f64)> {
+        self.list
+            .iter()
+            .map(|(n, _, f)| (n.clone(), f.iter().map(|x| x.2).exact_sum()))
+            .collect()
+    }
+
+    fn faces<'a>(
+        &'a self,
+        names: &'a [String],
+    ) -> impl Iterator<Item = &'a (usize, f64, f64, f64)> {
+        self.list
+            .iter()
+            .filter(move |(n, _, _)| names.contains(n))
+            .flat_map(|(_, _, f)| f.iter())
+    }
+}
+
+/// The region of each cell of the full mesh (by its zone) and whether it
+/// is a solid.
+struct RegionOf {
+    zone: Vec<Option<(String, bool)>>,
+}
+
+impl RegionOf {
+    fn of(view: &FluidView) -> Self {
+        let zone = view
+            .mesh
+            .zones
+            .iter()
+            .map(|z| {
+                view.full_case
+                    .regions
+                    .iter()
+                    .find(|(_, r)| r.zones.contains(z))
+                    .map(|(n, r)| (n.clone(), r.kind == RegionKind::Solid))
+            })
+            .collect();
+        Self { zone }
+    }
+
+    fn of_cell(&self, view: &FluidView, c: usize) -> Option<&(String, bool)> {
+        self.zone
+            .get(view.mesh.cell_zone[c] as usize)
+            .and_then(|z| z.as_ref())
+    }
+}
+
+/// The area mean, the smallest and the largest temperature of faces
+/// (full face, T, Q, area).
+fn face_stats<'a>(faces: impl Iterator<Item = &'a (usize, f64, f64, f64)>) -> [f64; 4] {
+    let (mut ta, mut aa, mut lo, mut hi) =
+        (Vec::new(), Vec::new(), f64::INFINITY, f64::NEG_INFINITY);
+    for &(_, t, _, area) in faces {
+        ta.push(t * area);
+        aa.push(area);
+        lo = lo.min(t);
+        hi = hi.max(t);
+    }
+    let area = aa.iter().exact_sum();
+    [ta.iter().exact_sum() / area, lo, hi, area]
+}
+
+/// The centre of the heat of boundaries: the area centroid of each
+/// boundary, weighted with the magnitude of its net heat. For one heated
+/// and one cooled section this gives L_eff = L_a + (L_e + L_c)/2 whatever
+/// the distribution of the heat on each; of several chips it is the centre
+/// of their heat.
+fn heat_centre(geo: &foehncraft_mesh::Geometry, walls: &Walls, names: &[String]) -> [f64; 3] {
+    let (mut w, mut x) = (Vec::new(), [Vec::new(), Vec::new(), Vec::new()]);
+    for (_, _, faces) in walls.list.iter().filter(|(n, _, _)| names.contains(n)) {
+        let area: f64 = faces.iter().map(|f| f.3).exact_sum();
+        let q: f64 = faces.iter().map(|f| f.2).exact_sum();
+        if area <= 0.0 {
+            continue;
+        }
+        let c = [0, 1, 2].map(|d| {
+            faces
+                .iter()
+                .map(|f| f.3 * geo.face_centroid[f.0][d])
+                .exact_sum()
+                / area
+        });
+        let wb = q.abs().max(1e-300);
+        w.push(wb);
+        for d in 0..3 {
+            x[d].push(wb * c[d]);
+        }
+    }
+    let ws = w.iter().exact_sum();
+    [0, 1, 2].map(|d| x[d].iter().exact_sum() / ws)
+}
+
 impl Interface {
+    #[allow(clippy::too_many_arguments)]
+    fn heat_pipe(
+        &self,
+        view: &FluidView,
+        walls: &Walls,
+        regions: &RegionOf,
+        s: &Summary,
+        rho_v: f64,
+        u: &[Vec<f64>],
+        p: &[f64],
+        t: &[f64],
+    ) -> Result<HeatPipe> {
+        let (mesh, geo) = (&view.mesh, &view.geo);
+        let heat = walls.heat();
+        let scale = 0.5 * heat.iter().map(|h| h.1.abs()).exact_sum();
+        let pick = |given: &Option<Vec<String>>, sign: f64| -> Vec<String> {
+            given.clone().unwrap_or_else(|| {
+                heat.iter()
+                    .filter(|(_, q)| sign * q > 1e-3 * scale)
+                    .map(|(n, _)| n.clone())
+                    .collect()
+            })
+        };
+        let evaporator = pick(&self.sec.evaporator, 1.0);
+        let condenser = pick(&self.sec.condenser, -1.0);
+        let sum_of = |names: &[String]| -> f64 {
+            heat.iter()
+                .filter(|(n, _)| names.contains(n))
+                .map(|h| h.1)
+                .exact_sum()
+        };
+        let q_in = sum_of(&evaporator);
+        let q_out = -sum_of(&condenser);
+        let [te, te_lo, te_hi, _] = face_stats(walls.faces(&evaporator));
+        let [tc, tc_lo, tc_hi, _] = face_stats(walls.faces(&condenser));
+        // the outer surface of the wall: the boundary faces of the solids
+        // that are no symmetry planes
+        let outer: Vec<&(usize, f64, f64, f64)> = walls
+            .list
+            .iter()
+            .filter(|(_, sym, _)| !sym)
+            .flat_map(|(_, _, f)| f.iter())
+            .filter(|x| {
+                regions
+                    .of_cell(view, mesh.owner[x.0] as usize)
+                    .is_some_and(|r| r.1)
+            })
+            .collect();
+        let [tw, tw_lo, tw_hi, aw] = face_stats(outer.iter().copied());
+        let deviation = (outer
+            .iter()
+            .map(|x| (x.1 - tw) * (x.1 - tw) * x.3)
+            .exact_sum()
+            / aw)
+            .sqrt();
+        // the axis from the centre of the heat input to the centre of the
+        // heat output, and the length of the pipe along it
+        let xe = heat_centre(geo, walls, &evaporator);
+        let xc = heat_centre(geo, walls, &condenser);
+        let d = [xc[0] - xe[0], xc[1] - xe[1], xc[2] - xe[2]];
+        let l_eff = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        let axis = if l_eff > 0.0 {
+            d.map(|x| x / l_eff)
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        let along = |x: [f64; 3]| x[0] * axis[0] + x[1] * axis[1] + x[2] * axis[2];
+        let extent = |it: &mut dyn Iterator<Item = [f64; 3]>| {
+            let (lo, hi) = it.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
+                let a = along(x);
+                (lo.min(a), hi.max(a))
+            });
+            hi - lo
+        };
+        let nb = mesh.owner.len();
+        let length = extent(&mut (mesh.n_inner_faces..nb).map(|f| geo.face_centroid[f]));
+        let volume: f64 = geo.cell_volume[..mesh.n_cells].iter().exact_sum();
+        let area = self.sec.cross_section.unwrap_or(volume / length);
+        // the vapour space
+        let vapour_cells: Vec<usize> = (0..mesh.n_cells)
+            .filter(|&c| regions.of_cell(view, c).is_some_and(|r| r.0 == self.vapour))
+            .collect();
+        let v_vapour: f64 = vapour_cells.iter().map(|&c| geo.cell_volume[c]).exact_sum();
+        let l_vapour = extent(&mut vapour_cells.iter().flat_map(|&c| {
+            mesh.cell_face_iter(c)
+                .map(|(f, _)| geo.face_centroid[f])
+                .collect::<Vec<_>>()
+        }));
+        let area_v = self.sec.vapour_cross_section.unwrap_or(v_vapour / l_vapour);
+        // the vapour as a gas: R from p₀ = ρ R T₀, c_p and γ
+        let (t0, p0, h_fg) = (
+            s.saturation_temperature,
+            s.saturation_pressure,
+            s.latent_heat,
+        );
+        let r_gas = p0 / (rho_v * t0);
+        let cp = self.cp_v.at(t0);
+        let gamma = if cp > r_gas {
+            cp / (cp - r_gas)
+        } else {
+            4.0 / 3.0
+        };
+        // the largest Mach number of the vapour (the flow cells of the
+        // vapour region)
+        let mut mach: f64 = 0.0;
+        for (cf, &cfull) in view.cell.iter().enumerate() {
+            let cfull = cfull as usize;
+            if regions
+                .of_cell(view, cfull)
+                .is_some_and(|r| r.0 == self.vapour)
+            {
+                let speed =
+                    (u[0][cf] * u[0][cf] + u[1][cf] * u[1][cf] + u[2][cf] * u[2][cf]).sqrt();
+                mach = mach.max(speed / (gamma * r_gas * t[cfull].max(1.0)).sqrt());
+            }
+        }
+        // the largest Weber number of the vapour along the wick surface,
+        // ρ_v |u_t|² 2r/σ with the tangential velocity of the vapour cell
+        let sigma = self
+            .sec
+            .surface_tension
+            .unwrap_or_else(|| steam::surface_tension(t0));
+        let weber = self.sec.pore_radius.map(|r| {
+            self.faces
+                .iter()
+                .map(|f| {
+                    let c = f.vapour_flow as usize;
+                    let v = [u[0][c], u[1][c], u[2][c]];
+                    let un = v[0] * f.normal[0] + v[1] * f.normal[1] + v[2] * f.normal[2];
+                    let ut2 = (0..3)
+                        .map(|k| (v[k] - un * f.normal[k]).powi(2))
+                        .sum::<f64>();
+                    rho_v * ut2 * 2.0 * r / sigma
+                })
+                .fold(0.0, f64::max)
+        });
+        // the limits (W): the capillary limit from the resolved pressure
+        // drops (both scale with the load), the sonic limit of the choked
+        // vapour at the evaporator end (Levy 1968; Chi 1976), the
+        // entrainment limit (Cotter 1967) and the viscous limit (Busse
+        // 1973: the vapour pressure falls to zero at the condenser end; the
+        // resolved vapour pressure drop scales with the load)
+        // (with gravity a part of the capillary pressure does not scale
+        // with the load: the load factor at which the range of
+        // p_c = s (p′_v − p′_l) + (ρ_v − ρ_l) g·x reaches 2σ/r)
+        let capillary = s.capillary_limit.map(|limit| {
+            let f: Vec<f64> = self
+                .faces
+                .iter()
+                .map(|x| p[x.vapour_flow as usize] - p[x.liquid_flow as usize])
+                .collect();
+            let g: Vec<f64> = (0..self.faces.len())
+                .map(|j| self.head_difference(j))
+                .collect();
+            q_in * capillary_scale(&f, &g, limit)
+        });
+        let sonic = area_v * rho_v * h_fg * (gamma * r_gas * t0 / (2.0 * (gamma + 1.0))).sqrt();
+        let entrainment = self
+            .sec
+            .pore_radius
+            .map(|r| area_v * h_fg * (sigma * rho_v / (2.0 * r)).sqrt());
+        let viscous = (s.vapour_pressure_drop > 0.0).then(|| q_in * p0 / s.vapour_pressure_drop);
+        let limits = Limits {
+            capillary,
+            sonic,
+            entrainment,
+            viscous,
+            boiling: None,
+        };
+        let (limiting, limit) = limits.smallest();
+        let dt = te - tc;
+        Ok(HeatPipe {
+            interface: self.name.clone(),
+            evaporator,
+            condenser,
+            heat_load: q_in,
+            heat_rejected: q_out,
+            latent_share: s.heat / q_in,
+            evaporator_temperature: te,
+            condenser_temperature: tc,
+            thermal_resistance: dt / q_in,
+            evaporator_resistance: (te - t0) / q_in,
+            condenser_resistance: (t0 - tc) / q_in,
+            effective_length: l_eff,
+            length,
+            cross_section: area,
+            vapour_cross_section: area_v,
+            equivalent_conductivity: q_in * l_eff / (area * dt),
+            uniformity: Uniformity {
+                evaporator_spread: te_hi - te_lo,
+                condenser_spread: tc_hi - tc_lo,
+                wall_spread: tw_hi - tw_lo,
+                wall_deviation: deviation,
+                wall_range: [tw_lo, tw_hi],
+            },
+            vapour_mach: mach,
+            weber,
+            limits,
+            limiting: limiting.to_string(),
+            // (infinite, null in result.json, when the limit is 0: a wick
+            // that cannot lift the liquid against gravity)
+            limit_use: if limit > 0.0 {
+                q_in / limit
+            } else {
+                f64::INFINITY
+            },
+        })
+    }
+}
+
+/// The load factor s ≥ 0 at which the range of s f + g over the faces
+/// reaches `limit`: the frictional part `f` of the capillary pressure
+/// scales with the load, the hydrostatic part `g` does not. 0 when `g`
+/// alone reaches the limit (the wick cannot lift the liquid at all); with
+/// g = 0 it is limit / range(f).
+pub fn capillary_scale(f: &[f64], g: &[f64], limit: f64) -> f64 {
+    let range = |s: f64| {
+        let (lo, hi) =
+            f.iter()
+                .zip(g)
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), (a, b)| {
+                    let x = s * a + b;
+                    (lo.min(x), hi.max(x))
+                });
+        hi - lo
+    };
+    if range(0.0) >= limit {
+        return 0.0;
+    }
+    let mut hi = 1.0;
+    while range(hi) < limit {
+        hi *= 2.0;
+        if hi > 1e15 {
+            return f64::INFINITY;
+        }
+    }
+    // the range is convex in s and below the limit at 0: one crossing
+    let mut lo = 0.0;
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        if range(mid) < limit {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+        if hi - lo <= 1e-15 * hi {
+            break;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
+/// CHT006 when the heat load is above a limit other than the capillary
+/// one (CHT005 has that).
+pub fn limit_warning(h: &HeatPipe) -> Option<Diagnostic> {
+    let l = &h.limits;
+    let over: Vec<String> = [
+        ("sonic", Some(l.sonic)),
+        ("entrainment", l.entrainment),
+        ("viscous", l.viscous),
+        ("boiling", l.boiling),
+    ]
+    .into_iter()
+    .filter_map(|(n, v)| {
+        v.filter(|x| h.heat_load > *x)
+            .map(|x| format!("{n} {x:.3e} W"))
+    })
+    .collect();
+    (!over.is_empty()).then(|| {
+        Diagnostic::new(
+            diag::HEAT_PIPE_LIMIT,
+            format!(
+                "interface {}: the heat load {:.3e} W is above the {} limit of the pipe",
+                h.interface,
+                h.heat_load,
+                over.join(", ")
+            ),
+        )
+    })
+}
+
+/// The heat transport limits of a heat pipe (W) at its operating point
+/// (HP4).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Limits {
+    /// The capillary limit: the load at which the capillary pressure the
+    /// wick has to hold reaches 2σ/r (`pore_radius`); with gravity the
+    /// hydrostatic part of the capillary pressure stays as it is (0 when
+    /// it alone reaches the limit).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capillary: Option<f64>,
+    /// The sonic limit: choked vapour at the end of the evaporator,
+    /// A_v ρ_v h_fg √(γ R T/(2(γ + 1))) (Levy 1968).
+    pub sonic: f64,
+    /// The entrainment limit: the vapour tears liquid from the wick
+    /// surface, A_v h_fg √(σ ρ_v/(2 r)) (Cotter 1967), with `pore_radius`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entrainment: Option<f64>,
+    /// The viscous limit: the vapour pressure drop reaches the vapour
+    /// pressure (Busse 1973), from the resolved drop.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub viscous: Option<f64>,
+    /// The boiling limit: bubbles form in the wick at the heated wall.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boiling: Option<f64>,
+}
+
+impl Limits {
+    /// The name and the value of the smallest limit.
+    pub fn smallest(&self) -> (&'static str, f64) {
+        [
+            ("capillary", self.capillary),
+            ("sonic", Some(self.sonic)),
+            ("entrainment", self.entrainment),
+            ("viscous", self.viscous),
+            ("boiling", self.boiling),
+        ]
+        .into_iter()
+        .filter_map(|(n, v)| v.filter(|x| x.is_finite() && *x >= 0.0).map(|x| (n, x)))
+        .fold(
+            ("sonic", f64::INFINITY),
+            |a, b| if b.1 < a.1 { b } else { a },
+        )
+    }
+}
+
+/// How even the wall temperature of a heat pipe is (K).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Uniformity {
+    /// The largest minus the smallest temperature of the evaporator faces.
+    pub evaporator_spread: f64,
+    /// The same of the condenser faces.
+    pub condenser_spread: f64,
+    /// The same of the whole outer surface of the wall (the boundary faces
+    /// of the solids that are no symmetry planes).
+    pub wall_spread: f64,
+    /// The area-weighted standard deviation of the outer wall temperature.
+    pub wall_deviation: f64,
+    /// The smallest and the largest outer wall temperature.
+    pub wall_range: [f64; 2],
+}
+
+/// The heat pipe report of one phase-change interface (HP4, D403): the
+/// `heat_pipe` block of `result.json`.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct HeatPipe {
+    /// The `[interfaces]` entry.
+    pub interface: String,
+    /// The boundaries of the heat input and of the heat output.
+    pub evaporator: Vec<String>,
+    /// See `evaporator`.
+    pub condenser: Vec<String>,
+    /// The heat that enters through the evaporator (W): Q.
+    pub heat_load: f64,
+    /// The heat that leaves through the condenser (W).
+    pub heat_rejected: f64,
+    /// The share of Q the vapour carries as latent heat.
+    pub latent_share: f64,
+    /// The area-mean temperatures of the evaporator and the condenser
+    /// faces (K).
+    pub evaporator_temperature: f64,
+    /// See `evaporator_temperature`.
+    pub condenser_temperature: f64,
+    /// R_th = (T̄_e − T̄_c)/Q (K/W).
+    pub thermal_resistance: f64,
+    /// (T̄_e − T_sat)/Q and (T_sat − T̄_c)/Q (K/W): the two ends of R_th
+    /// (wall and wick of the evaporator; vapour, wick and wall of the
+    /// condenser).
+    pub evaporator_resistance: f64,
+    /// See `evaporator_resistance`.
+    pub condenser_resistance: f64,
+    /// L_eff (m): the distance between the centres of the heat input and
+    /// the heat output (the area centroid of each boundary, boundaries
+    /// weighted with their heat).
+    pub effective_length: f64,
+    /// The length of the pipe along that axis (m).
+    pub length: f64,
+    /// The cross-sections of the pipe and of the vapour space (m²).
+    pub cross_section: f64,
+    /// See `cross_section`.
+    pub vapour_cross_section: f64,
+    /// k_eq = Q L_eff/(A (T̄_e − T̄_c)) (W/(m K)): the conductivity of a
+    /// solid bar of the same section that carries Q at the same ΔT.
+    pub equivalent_conductivity: f64,
+    /// The spreads of the wall temperature.
+    pub uniformity: Uniformity,
+    /// The largest Mach number of the vapour.
+    pub vapour_mach: f64,
+    /// The largest Weber number of the vapour along the wick surface,
+    /// ρ_v u_t² 2r/σ (entrainment above about 1), with `pore_radius`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weber: Option<f64>,
+    /// The heat transport limits (W).
+    pub limits: Limits,
+    /// The smallest limit and Q over it.
+    pub limiting: String,
+    /// See `limiting` (infinite, `null` in result.json, when the limit is
+    /// 0).
+    pub limit_use: f64,
+}
+
+impl Interfaces {
+    /// The hydrostatic parts of the interface faces with gravity, at the
+    /// first call (stage HP6): the reference densities of the buoyancy
+    /// model, or of the fluids at the start without one.
+    fn set_heads(&mut self, fl: &crate::simplec::Flow) {
+        let Some((g, x0)) = self.gravity else {
+            return;
+        };
+        if self.list.iter().all(|i| !i.head_l.is_empty()) {
+            return;
+        }
+        let own = crate::fluids::part_reference_densities(fl);
+        let rho = |c: usize| match fl.buoyancy.as_deref() {
+            Some(b) => b.reference_of(c),
+            None => own.as_ref().map_or(fl.phys.rho_at(c), |r| r[c]),
+        };
+        let Some(view) = fl.cht.as_deref().map(|c| c.view.clone()) else {
+            return;
+        };
+        for i in &mut self.list {
+            let h = |f: &Face, c: u32| {
+                let x = view.geo.face_centroid[f.full];
+                rho(c as usize)
+                    * (g[0] * (x[0] - x0[0]) + g[1] * (x[1] - x0[1]) + g[2] * (x[2] - x0[2]))
+            };
+            i.head_l = i.faces.iter().map(|f| h(f, f.liquid_flow)).collect();
+            i.head_v = i.faces.iter().map(|f| h(f, f.vapour_flow)).collect();
+        }
+    }
+}
+
+impl Interface {
+    /// The static pressure of the vapour at face `j` from the reduced
+    /// pressure `p` of the flow (Pa, relative to the operating level).
+    fn vapour_static(&self, p: &[f64], j: usize) -> f64 {
+        p[self.faces[j].vapour_flow as usize] + self.head_v.get(j).copied().unwrap_or(0.0)
+    }
+
+    /// The same of the liquid.
+    fn liquid_static(&self, p: &[f64], j: usize) -> f64 {
+        p[self.faces[j].liquid_flow as usize] + self.head_l.get(j).copied().unwrap_or(0.0)
+    }
+
+    /// The hydrostatic part of p_v − p_l at face `j` (Pa).
+    fn head_difference(&self, j: usize) -> f64 {
+        self.head_v.get(j).copied().unwrap_or(0.0) - self.head_l.get(j).copied().unwrap_or(0.0)
+    }
+
     fn h_fg(&self, t: f64) -> f64 {
         match (self.sec.latent_heat, self.line) {
             (Some(h), _) => h,
@@ -763,6 +1544,7 @@ fn faces_of(
             normal,
             dl: dist(lc),
             dv: dist(vc),
+            full,
         });
     }
     Ok(out)
@@ -806,6 +1588,9 @@ pub struct Summary {
     /// The largest capillary pressure p_v − p_l the wick has to hold
     /// (Pa), with a flat meniscus at the wettest point.
     pub capillary_pressure: f64,
+    /// With gravity (stage HP6): the range of the hydrostatic part of
+    /// p_v − p_l along the interface, (ρ_v − ρ_l) g·Δx (Pa; 0 without).
+    pub gravity_head: f64,
     /// The capillary limit 2σ/r (Pa), with `pore_radius`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capillary_limit: Option<f64>,
