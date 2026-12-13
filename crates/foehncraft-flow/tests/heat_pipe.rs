@@ -640,3 +640,36 @@ fn boiling_limit_from_the_wall_superheat() {
         .expect_err("refused");
     assert!(format!("{e:#}").contains("nucleation_radius"), "{e:#}");
 }
+
+/// GPU (stage HP9): heat pipes and porous regions of one temperature
+/// (`effective_conductivity`) pass the case checks on the GPU backend; the
+/// porous terms and the interface rows go through the device as host
+/// vectors, the same code on every device. A build without the `cuda`
+/// feature refuses at the device, not with POR002; a build with it on a
+/// machine with a GPU runs. A matrix with a temperature of its own stays
+/// refused (POR002, stage PM5 of the porous plan).
+#[test]
+fn heat_pipe_is_not_refused_on_the_gpu() {
+    let on_gpu = |t: String, name: &str| {
+        let t = format!("{t}\n[run]\nbackend = \"cuda\"\n");
+        FlowCase::from_toml(&t, &cases()).and_then(|c| {
+            run(
+                &c,
+                name,
+                &std::env::temp_dir().join(format!("foehncraft_hp_{name}_{}", std::process::id())),
+                |_| {},
+            )
+        })
+    };
+    if let Err(e) = on_gpu(text(), "gpu_slab") {
+        let code = diag::of_error(&e).code.to_string();
+        assert_ne!(code, "POR002", "{e:#}");
+        assert!(format!("{e:#}").to_lowercase().contains("cuda"), "{e:#}");
+    }
+    let store = std::fs::read_to_string(cases().join("porous_storage_charge.toml"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let e = on_gpu(store, "gpu_store").expect_err("a matrix of its own temperature");
+    assert_eq!(diag::of_error(&e).code.to_string(), "POR002", "{e:#}");
+    assert!(format!("{e:#}").contains("matrix"), "{e:#}");
+}
