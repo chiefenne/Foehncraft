@@ -678,6 +678,7 @@ mod io {
             TimeScheme::Bdf1 => "bdf1",
             TimeScheme::Bdf2 => "bdf2",
             TimeScheme::CrankNicolson => "crank-nicolson",
+            TimeScheme::Rk3 => "rk3",
         }
     }
 
@@ -877,6 +878,7 @@ mod io {
                 "bdf1" => TimeScheme::Bdf1,
                 "bdf2" => TimeScheme::Bdf2,
                 "crank-nicolson" => TimeScheme::CrankNicolson,
+                "rk3" => TimeScheme::Rk3,
                 other => bail!("unknown time scheme `{other}` in the restart file"),
             };
             Some((

@@ -118,7 +118,7 @@ Transient cases (stage 5):
 
 | Key | Default | Meaning |
 |---|---|---|
-| `time.scheme` | `"bdf2"` | `bdf1` (backward Euler), `bdf2` (variable steps) or `crank-nicolson`; the first step of BDF2 and Crank–Nicolson is a BDF1 step |
+| `time.scheme` | `"bdf2"` | `bdf1` (backward Euler), `bdf2` (variable steps), `crank-nicolson` or `rk3` (explicit, step 37, LES7: three projected stages of the third-order strong-stability-preserving Runge–Kutta scheme, the momentum matrix only the time term; laminar and LES runs with `algorithm = "piso"`, no RANS model, regions, multiphase, variable density, sprays, moving meshes, rotating frames, immersed bodies or convective outlets, LES003; the outer iterations are not used, the scalars take one BDF2 step after the last stage; [recipe 479g](../recipes/les.md#les-time)); the first step of BDF2 and Crank–Nicolson is a BDF1 step |
 | `time.time_step` | required | Δt (s); with `adaptive` the first step |
 | `time.end_time`, `time.steps` | one of them required | end time (s), number of steps |
 | `time.start_time` | 0 | time of the initial fields (s) |

@@ -429,6 +429,25 @@ evidence = [
 ]
 
 [[feature]]
+id = "time.rk3"
+area = "Time stepping"
+title = "Explicit SSP Runge–Kutta 3 with a projection per stage (LES7)"
+switch = 'time.scheme = "rk3"'
+decisions = ["D483"]
+evidence = [
+  { kind = "exact", test = "crates/foehncraft-flow/src/rk.rs::the_butcher_table_is_third_order", what = "the Butcher table meets the four order conditions of a third-order scheme" },
+  { kind = "exact", case = "les_taylor_green_rk3", what = "advected decaying shear wave (no pressure): the kinetic-energy error at t = 2 falls with order 3.0 for dt 0.2 to 0.025 (Crank–Nicolson 2.0), tools/check/les_time.py", doc = "docs/gallery/les.md#les-time" },
+  { kind = "reference-data", case = "les_taylor_green_rk3", what = "Taylor–Green vortex Re 1600, 32^3, sigma model: peak dissipation 0.01186 at dt 0.05 (Crank–Nicolson 0.01190), 0.0124 at dt 0.1, 0.0127 at dt 0.2, against the DNS 0.0127; 1.7 times (dt 0.05) and 3.3 times (dt 0.1) faster than Crank–Nicolson at dt 0.05", doc = "docs/gallery/les.md#les-time" },
+  { kind = "contract", property = "bitwise", test = "crates/foehncraft-flow/tests/ranks.rs::flow_on_ranks_is_bitwise_one_rank", what = "an rk3 LES of a polyhedral channel on two and four ranks is bitwise the one-rank run" },
+  { kind = "contract", property = "diagnostics", case = "les_taylor_green_rk3", what = "rk3 with a RANS model, regions, multiphase, variable density, sprays, moving meshes, rotating frames, immersed bodies, convective outlets, SIMPLE/coupled or error_tolerance is refused (LES003)", doc = "docs/cases/flow-keys.md" },
+]
+gaps = [
+  "with rhie_chow = \"transient\" the pressure smoothing scales with dt, so quantities like the kinetic energy of a vortex converge at first order in dt for every scheme; the third order holds for the time step itself (shown without pressure)",
+  "time-dependent boundary values are those of the end of the step in all stages; no restart check of an rk3 run yet; no IMEX variant (implicit diffusion) for wall-resolved meshes; laminar and LES only, not with RANS, multiphase or variable density",
+  "no adaptive step from the diffusion number; GPU not measured",
+]
+
+[[feature]]
 id = "time.error-controlled-step"
 area = "Time stepping"
 title = "Time step from the time-integration error"

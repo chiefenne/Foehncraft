@@ -519,6 +519,9 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
             (inp.body_force[2] - gp[2]) * vol,
         ];
         let mut diag = T::ZERO;
+        // the face part of the diagonal without θ, for D^s of an explicit
+        // step (θ = 0, LES7), where θ a_P / θ has no value
+        let mut diag_face = T::ZERO;
         let mut sym = [T::ZERO; 3];
         let mut off = T::ZERO;
         let mut j = 1;
@@ -528,6 +531,7 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
             let bf = inp.bf.at(f);
             let th = inp.theta;
             if is_nb {
+                diag_face -= ld(inp.cn, f);
                 diag -= th * ld(inp.cn, f);
                 b[0] += th * bf[0];
                 b[1] += th * bf[1];
@@ -545,6 +549,7 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
                     sym[1] += th * (c * s[1] * s[1] / a2);
                     sym[2] += th * (c * s[2] * s[2] / a2);
                 } else {
+                    diag_face += ld(inp.cp, f);
                     diag += th * ld(inp.cp, f);
                 }
                 b[0] -= th * bf[0];
@@ -568,7 +573,14 @@ pub unsafe fn momentum_row<T: Real>(c: usize, inp: &MomentumRowInputs<T>, out: &
         // operator (Crank–Nicolson: the steady state is then the SIMPLEC
         // one, and the face flux follows the same θ-scheme as the cells);
         // × θ is exact for θ = 1
-        let ds = vol / (diag / inp.alpha) * inp.theta;
+        // an explicit step (θ = 0, LES7): D^s of the face operator without
+        // θ, the limit of the θ-weighted form (with D^s = ∞, γ_f = α, the
+        // old difference of the start fields would never decay)
+        let ds = if inp.theta == T::ZERO {
+            vol / (diag_face / inp.alpha)
+        } else {
+            vol / (diag / inp.alpha) * inp.theta
+        };
         let mut src = [T::ZERO; 3];
         if inp.transient {
             // ρ_P a₀ / Δt in this order: a constant density gives the

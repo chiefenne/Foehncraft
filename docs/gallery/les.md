@@ -13,6 +13,7 @@ keys on the [key page](../cases/flow-keys.md#les-numerics)).
 | 479d | [Hybrid RANS-LES of a channel at Re_τ 1 000: DDES and IDDES](#les-hybrid) | LES3 (D482) | `[turbulence.hybrid]` (`model` ddes, iddes, shielded-sigma; `length` max-extent, sla), fields `les_region`, `hybrid_length`; `tools/check/les_hybrid.py` |
 | 479e | [Synthetic turbulence at a velocity inlet](#les-inflow) | LES4 | `[[synthetic_inflow]]` (`reynolds_stress`, `length_scale`, `method` divergence-free, sem; `eddies`, `seed`), LES002; `tools/check/les_inflow.py` |
 | 479f | [Wall-modelled LES of a channel at Re_τ 1 000](#les-wall-model) | LES5 (D484) | `[les.wall_model]` (`boundaries`, `exchange_layer`, `time_filter`, `tssc`, `tssc_average`), LES001; `tools/check/les_wall_model.py` |
+| 479g | [Explicit Runge–Kutta steps against Crank–Nicolson](#les-time) | LES7 (D483) | `[time] scheme = "rk3"`, LES003; `tools/check/les_time.py` |
 
 ---
 
@@ -361,3 +362,60 @@ draws these pictures. Case
   opposite faces of hexahedra and prisms), the wall model on several ranks
   and GPU, the filter and TSSC averages kept in the restart file (they start
   again after a restart).
+
+---
+
+<a id="les-time"></a>
+## 479g. Explicit Runge–Kutta steps against Crank–Nicolson
+
+<img src="../figures/gallery/les_time_rk3.png" alt="Left, the dissipation rate of the Taylor-Green vortex at Re 1600 against time for Crank-Nicolson at step 0.05 (grey) and rk3 at steps 0.05 (blue), 0.1 (green, dashed) and 0.2 (red, dotted), with the wall times in the legend; the curves rise to a peak near t 6.2, rk3 at 0.05 lies on Crank-Nicolson, the larger steps peak slightly higher; a star marks the DNS peak 0.0127 at t 9. Right, a log-log plot of the error of the kinetic energy of an advected shear wave against the time step: rk3 falls with slope 3, Crank-Nicolson with slope 2, rk3 lower at every step." width="1920" height="736">
+
+An LES needs small steps for the time accuracy of the resolved eddies
+anyway, so an implicit step with outer iterations pays for a stability it
+does not use. `scheme = "rk3"`
+([D483](../requirements/step37-les-scale-resolving.md#2-decisions)) takes
+the three-stage, third-order strong-stability-preserving Runge–Kutta scheme
+of Shu & Osher (1988) and projects every stage: the stage velocity
+u = uⁿ + Δt Σ a_sj R_j (R the convection and diffusion of the earlier
+stages with their own fluxes and subgrid viscosity) is made divergence free
+by the pressure of the stage, solved with the PISO correctors on a momentum
+matrix that holds only the time term (the explicit projection methods of
+Sanderse & Koren 2012). The pressure of the last stage is pⁿ⁺¹.
+
+**Order.** On a periodic shear wave u = sin(y − t) e^(−νt), v = 1 (32 × 32
+cells, convection and diffusion without pressure), the error of the kinetic
+energy at t = 2 falls with order 3.0 for rk3 and 2.0 for Crank–Nicolson,
+and rk3 is the more accurate one at every step.
+
+**Cost.** The Taylor–Green vortex at Re 1 600 of
+[479b](#les-subgrid) (32³ cells, σ model), to t = 12, one core per run:
+
+| Step | Courant number | peak −dK/dt (DNS 0.0127) | wall time |
+|---|---|---|---|
+| Crank–Nicolson, Δt 0.05 | 0.25 | 0.01190 at t 6.25 | 142 s |
+| rk3, Δt 0.05 | 0.25 | 0.01186 at t 6.20 | 83 s |
+| rk3, Δt 0.1 | 0.42 | 0.01237 at t 6.20 | 42 s |
+| rk3, Δt 0.2 | 0.83 | 0.01265 at t 6.20 | 22 s |
+
+At the same step rk3 gives the result of Crank–Nicolson for 60 % of the
+time, as three stage solves cost less than the outer iterations of
+Crank–Nicolson. At larger steps it stays stable, but the numerical part of
+the ledger grows (the mean numerical dissipation is 1.5 and 2.1 times that
+of Δt 0.05 at Δt 0.1 and 0.2). With `rhie_chow = "transient"` the pressure
+smoothing scales with the step for both schemes, which is why the kinetic
+energy of the vortex itself converges at first order in Δt; the shear wave
+has no pressure and shows the order of the step.
+
+Run `python3 tools/check/les_time.py` (Butcher table, a refusal, the order
+study for both schemes and a short vortex against Crank–Nicolson, about
+1 minute after the build); `--full` adds the four vortex runs and
+`--figure PATH` draws this chart. Case
+[`les_taylor_green_rk3.toml`](../cases/flow.md#transient-flow), recipe
+[479g](../recipes/les.md#les-time), key `time.scheme` on the
+[key page](../cases/flow-keys.md).
+
+* **Not yet.** An IMEX variant with implicit diffusion for wall-resolved
+  meshes (their diffusion number limits the explicit step), time-dependent
+  boundary values per stage, rk3 with RANS, multiphase or variable density,
+  a step size from the diffusion number, a GPU measurement.
+

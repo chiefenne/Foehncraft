@@ -146,6 +146,8 @@ FLOW = {
     "long": [
         # the Taylor-Green vortex at Re 1600 with the sigma model (step 37, LES1; three minutes)
         "les_taylor_green_re1600",
+        # the same vortex with the explicit Runge-Kutta step (step 37, LES7; under a minute)
+        "les_taylor_green_rk3",
         # the channel LES at Re_tau 180 (step 37, LES2): its first 10 of 200 time units
         "les_channel_re180",
         # the channel at Re_tau 1000 with IDDES on SST (step 37, LES3): its first 10 of 160 time units

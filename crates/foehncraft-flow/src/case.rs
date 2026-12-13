@@ -1684,6 +1684,7 @@ impl FlowCase {
         crate::water_walls::validate(self)?;
         crate::bed::validate(self)?;
         crate::les::validate(self)?;
+        crate::rk::validate(self)?;
         crate::synthetic::validate(self)?;
         let (scalars, boundary_scalar) = crate::species::scalar_sections(self)?;
         crate::scalar::validate(

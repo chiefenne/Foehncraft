@@ -181,6 +181,7 @@ pub fn features_in_use(case: &FlowCase) -> Vec<&'static str> {
                 TimeScheme::Bdf1 => "time.bdf1",
                 TimeScheme::Bdf2 => "time.bdf2",
                 TimeScheme::CrankNicolson => "time.crank-nicolson",
+                TimeScheme::Rk3 => "time.rk3",
             });
         }
         None => f.push(if case.solver.algorithm == Some(Algorithm::Coupled) {

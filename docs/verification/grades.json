@@ -313,6 +313,20 @@
    "range": {}
   },
   {
+   "id": "time.rk3",
+   "title": "Explicit SSP Runge–Kutta 3 with a projection per stage (LES7)",
+   "grade": "partial",
+   "why": [
+    "gaps written"
+   ],
+   "gaps": [
+    "with rhie_chow = \"transient\" the pressure smoothing scales with dt, so quantities like the kinetic energy of a vortex converge at first order in dt for every scheme; the third order holds for the time step itself (shown without pressure)",
+    "time-dependent boundary values are those of the end of the step in all stages; no restart check of an rk3 run yet; no IMEX variant (implicit diffusion) for wall-resolved meshes; laminar and LES only, not with RANS, multiphase or variable density",
+    "no adaptive step from the diffusion number; GPU not measured"
+   ],
+   "range": {}
+  },
+  {
    "id": "time.error-controlled-step",
    "title": "Time step from the time-integration error",
    "grade": "partial",

@@ -12,6 +12,7 @@ simulation (step 37; keys on the
 | 479d | [Run a hybrid RANS-LES on k-ω SST](#les-hybrid) |
 | 479e | [Feed turbulence into an LES through a velocity inlet](#les-inflow) |
 | 479f | [Run a wall-modelled LES on a mesh that does not resolve the wall layer](#les-wall-model) |
+| 479g | [Take explicit Runge–Kutta steps instead of Crank–Nicolson](#les-time) |
 
 ---
 
@@ -229,4 +230,46 @@ exchange_layer = 3           # the exchange point in the third cell from the wal
   model is not built yet, so wall heat fluxes are wrong on such meshes.
 - `python3 tools/check/les_wall_model.py` runs the kernel tests, two
   refusals and short channel runs, and with `--output` reads full runs.
+
+---
+
+<a id="les-time"></a>
+## 479g. Take explicit Runge–Kutta steps instead of Crank–Nicolson
+
+**Set `scheme = "rk3"` in `[time]` and size the step by the Courant
+number; the outer iterations go.**
+
+```toml
+[solver]
+algorithm = "piso"
+correctors = 2               # per stage; the momentum matrix is diagonal
+rhie_chow = "transient"
+
+[time]
+scheme = "rk3"               # three projected stages per step, third order
+time_step = 0.1              # Courant number about 0.45 on the 32³ vortex
+# adaptive = true            # or follow the Courant number:
+# max_cfl = 0.8
+```
+
+- One rk3 step costs three momentum assemblies and three pressure solves,
+  but no outer iterations: on the Taylor–Green vortex at Re 1 600 it is
+  1.7 times faster than Crank–Nicolson at the same step with the same peak
+  dissipation, and 3.3 times faster at twice the step (peak +4 %,
+  [479g](../gallery/les.md#les-time)).
+- The step is stable up to a Courant number of about 1.7 (√3) for central
+  convection and a diffusion number ν Δt/Δx² of about 0.6 in one
+  direction (0.2 on a cube mesh in 3D, with ν + ν_sgs); the vortex runs
+  at 0.83 without trouble, but the numerical dissipation in the ledger
+  doubles. Keep the Courant number below about 0.5 for LES statistics.
+- With `rhie_chow = "transient"` the pressure smoothing scales with the
+  step for every scheme, so the kinetic energy of a vortex converges at
+  first order in Δt; the step itself is third order (the shear wave of the
+  check has no pressure).
+- Laminar and LES runs only (no RANS or hybrid model) on the plain
+  incompressible solver; energy and passive scalars take one BDF2 step
+  after the last stage (LES003 lists what is refused). Several ranks give
+  the bits of one rank.
+- `python3 tools/check/les_time.py` checks the order and a short vortex
+  against Crank–Nicolson; `--full` runs the four vortex runs of the gallery.
 

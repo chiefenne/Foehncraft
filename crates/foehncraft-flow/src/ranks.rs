@@ -540,6 +540,24 @@ pub fn check_cases() -> Result<Vec<CheckCase>> {
             iterations: 5,
         },
         CheckCase {
+            name: "channel, polyhedra, large-eddy simulation (sigma), explicit Runge-Kutta 3 (LES7)",
+            case: with(
+                poly,
+                r#"algorithm = "piso"
+                [solver.momentum]
+                scheme = "central"
+                kinetic_energy_preserving = true"#,
+                "",
+                r#"[les]
+                model = "sigma"
+                [time]
+                scheme = "rk3"
+                time_step = 0.02
+                steps = 5"#,
+            )?,
+            iterations: 5,
+        },
+        CheckCase {
             name: "channel, polyhedra, passive scalar",
             case: with(
                 poly,

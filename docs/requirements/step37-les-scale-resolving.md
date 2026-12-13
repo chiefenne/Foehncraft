@@ -23,7 +23,11 @@ total-shear-stress-conserved correction (`[les.wall_model]`,
 built yet. **LES6 in part, 2026-12-13**: `[les]` on ranks, bitwise against
 one rank and through a restart, and the subgrid heat and scalar flux at the
 turbulent Prandtl number (energy and passive scalars); the GPU kernels, the
-wall model, the hybrid models and synthetic inflow on ranks are open. Stage LES0 started on the
+wall model, the hybrid models and synthetic inflow on ranks are open.
+**LES7 implemented 2026-12-13**: `[time] scheme = "rk3"`, the explicit
+third-order SSP Runge–Kutta step with a projection per stage, measured
+against Crank–Nicolson ([gallery 479g](../gallery/les.md#les-time)); the
+IMEX variant is open. Stage LES0 started on the
 maintainer's go of 2026-12-12; on 2026-12-12 the maintainer asked for the
 stages to be built one after the other in plan order. Method sources are the
 cited papers only (D201); other codes are not named.
