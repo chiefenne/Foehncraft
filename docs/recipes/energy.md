@@ -2997,7 +2997,8 @@ cell zone per layer, from boxes of the generated mesh
 for AMD). The heat pipe report is the same; the porous and interface rows
 go through the device once per outer iteration (stage HP9, not yet run on
 a GPU: `python3 tools/check/heat_pipe_gpu.py --gpu` compares the two runs
-on a machine with one).
+on a machine with one, [`tools/notebooks/heat_pipe_gpu_colab.ipynb`](https://colab.research.google.com/github/chiefenne/Foehncraft/blob/main/tools/notebooks/heat_pipe_gpu_colab.ipynb)
+on a Colab GPU).
 
 Limits of this version: steady, laminar, one process, no restart. Gravity:
 [396g](#heat-pipe-tilt); dry-out: [396h](#heat-pipe-dryout). Example:

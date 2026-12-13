@@ -188,7 +188,9 @@ porous regions without the energy equation are accepted.
 Not yet: a run on a GPU (the cloud machines of this stage have none);
 `python3 tools/check/heat_pipe_gpu.py --gpu` runs the five heat pipe cases
 and two porous cases on the CPU and on the GPU and compares every cell
-field (10⁻³ of its range) and the numbers of the heat pipe report. The
+field (10⁻³ of its range) and the numbers of the heat pipe report
+([`tools/notebooks/heat_pipe_gpu_colab.ipynb`](https://colab.research.google.com/github/chiefenne/Foehncraft/blob/main/tools/notebooks/heat_pipe_gpu_colab.ipynb) runs it on a Colab
+GPU). The
 transfer of the porous and interface rows per outer iteration costs time on
 large meshes; device kernels for them are later work.
 

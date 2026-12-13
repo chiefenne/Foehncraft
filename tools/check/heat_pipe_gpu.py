@@ -269,6 +269,7 @@ def gpu_found(status, out, err):
 
 def gpu_main(profile):
     """`--gpu`: the cases on the CPU and the GPU of this machine."""
+    sys.path.insert(0, str(REPO))  # (run as a script: the repository is not on the path)
     from tools.bench.stage5_cloud import rust
 
     query = ["nvidia-smi", "--query-gpu=name,compute_cap", "--format=csv,noheader"]
